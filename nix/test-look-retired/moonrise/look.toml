@@ -1,0 +1,7 @@
+# A user look named like a look retired in 0.8 (`nix/tests.nix`): a
+# declared source by that name is the user's own and keeps its name.
+schema = 1
+name = "moonrise"
+title = "My Moonrise"
+description = "A test look named like a retired one."
+extends = "hearth"

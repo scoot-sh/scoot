@@ -1,0 +1,105 @@
+# Nocturne: the r/unixporn tiled look. A Tokyo Night-derived palette
+# (deep indigo, periwinkle accent, violet and cyan support), crisp 2 px
+# rings, 10 px gaps, a floating mono bar, terminals at foot's own alpha over
+# an aurora wallpaper whose curtains are columns of light.
+schema = 1
+name = "nocturne"
+title = "Nocturne"
+description = "Indigo night, periwinkle rings, aurora columns over faceted peaks."
+polarity = "dark"
+license = "MIT"
+
+[palette]
+background = "#16161f"
+foreground = "#c6cdf2"
+dim = "#7c84ad"
+accent = "#7da6ff"
+urgent = "#f7768e"
+surface = "#1c1d2b"
+hover = "#a6c1ff"
+focus = "#7da6ff"
+border = "#2a2c40"
+accent-fg = "#12121a"
+selection = "#2b3458"
+selection-text = "#d8ddf7"
+match = "#ff9e64"
+
+[terminal]
+colors = ["#1f2030", "#f7768e", "#9ece6a", "#e0af68", "#7da6ff", "#bb9af7", "#7dcfff", "#a9b1d6", "#474c6e", "#ff8ea3", "#b4dc84", "#ecc186", "#9ebcff", "#cbb0fa", "#9adcff", "#d0d6f5"]
+
+[fonts]
+ui = "JetBrains Mono"
+sans = "Inter"
+mono = "JetBrains Mono"
+size = 9.5
+popup-size = 10
+app-size = 10
+terminal-size = 10
+
+
+[opacity]
+bar = 1.0
+popups = 1.0
+terminal = 0.86
+
+[shape]
+radius = 10
+ring-width = 2
+ring-inactive-width = 2
+
+[effects]
+shadow = "none"
+motion = "spring"
+motion-duration-ms = 220
+motion-bounce = 0.1
+
+[cursor]
+theme = "Mocu"
+size = 24
+
+[wallpaper]
+image = "wallpaper.webp"
+mode = "fill"
+fill = "#16161f"
+transition = "fade"
+
+[night]
+temperature = 3600
+
+[apps.scootbar]
+"bar.padding" = 10
+"bar.spacing" = 4
+"workspaces.pill-shape" = "pill"
+"workspaces.inactive-color" = "#565c84"
+
+[apps.scootlaunch]
+radius = 12
+font-size = 14
+"colors.focus" = "#262940"
+"colors.background" = "#c6cdf2"
+
+[apps.scootnotify]
+radius = 12
+"colors.focus" = "#7da6ff"
+"colors.border" = "#2a2c40"
+"card.enter" = "slide"
+"card.exit" = "fade"
+
+# --- scoot design lab: proposed tokens (gap effects; scoot ignores comments) ---
+# lab.ring-gradient = ["#7da6ff", "#bb9af7"]
+# lab.ring-gradient-angle = 135
+# lab.window-glass = "baked"
+# lab.glass = "baked"
+# lab.glass-blur = 24
+# lab.hairline = 0.06
+# lab.minimap = true
+# lab.parallax = 0.15
+# lab.ring-glow = 0.3
+# lab.notify-card = "header"
+# lab.notify-origin = true
+# lab.launcher-hints = true
+# lab.launcher-style = "spotlight"
+# lab.scrim = 0.35
+# lab.app-accents = true
+# lab.tabular-nums = true
+# lab.agent-color = "#9ece6a"

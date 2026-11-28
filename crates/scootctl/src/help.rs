@@ -159,7 +159,7 @@ pub const REQUESTS: &[RequestDoc] = &[
         verb: "look-apply",
         syntax: "look-apply NAME",
         description: "swap the active look and wait for the swap to land (answered when the swap's child exits)",
-        example: "scoot msg look-apply moonrise",
+        example: "scoot msg look-apply hearth",
         reply: "`{\"type\":\"look_applied\",...}`",
     },
     RequestDoc {

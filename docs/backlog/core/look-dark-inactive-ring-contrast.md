@@ -159,3 +159,12 @@ Validator truncation (compare unrounded, print truncated to two decimals
 everywhere, lock re-pinned at 1.51/1.52/2.52/2.87), the `border` foreground-label
 pin (unit + shipped-looks tests, proven to fail under mutation), and
 the audit fixes above. Docs updated in the same PR.
+
+## Update 2026-11-28: the five looks retired
+
+The looks measured above were retired. The eight that replaced them keep
+the inactive ring quieter still (`border/background`: afterglow 1.30,
+frostline 1.41, graphite 1.24, hearth 1.27, linen 1.25, matte-ink 1.30,
+nocturne 1.31, sumi 1.24; afterglow and frostline draw no inactive ring
+at all, `ring-inactive-width = 0`). The decision this ticket asks for now
+applies to them; the old candidates above no longer apply.

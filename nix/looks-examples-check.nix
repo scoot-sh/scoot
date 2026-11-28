@@ -1,6 +1,8 @@
 # The shipped-looks agreement check: each `looks/<name>/look.toml`
-# agrees with its example files (`docs/examples/<name>/`), over the
-# fields both have (the style tokens and the foot hues). The look
+# agrees with its example desktop (`docs/examples/<name>/`): the example
+# configs carry the desktop around the look (gaps, bar geometry and
+# modules) and none of the look's own keys, so the look layer shows
+# through, and the example's foot hues are the look's. The look
 # directories are the single source of truth -- the Nix side reads the
 # same manifests at evaluation (see `nix/lib/look-shipped.nix`) -- so
 # there is no registry counterpart left to compare against.
@@ -18,9 +20,22 @@ let
   lookShipped = import ./lib/look-shipped.nix { inherit lib; };
 
   toml = name: builtins.fromTOML (builtins.readFile ../looks/${name}/look.toml);
-  exampleScoot =
-    name: (builtins.fromTOML (builtins.readFile ../docs/examples/${name}/scoot.toml)).appearance;
+  exampleScoot = name: builtins.fromTOML (builtins.readFile ../docs/examples/${name}/scoot.toml);
   exampleBar = name: builtins.fromTOML (builtins.readFile ../docs/examples/${name}/bar.toml);
+
+  # The `[appearance]` keys a look owns (its rendered `scoot.toml`): an
+  # example that set one would shadow the look.
+  lookAppearance = [
+    "background_color"
+    "focus_ring_width"
+    "focus_ring_inactive_width"
+    "focus_ring_active_color"
+    "focus_ring_inactive_color"
+    "corner_radius"
+    "cursor_theme"
+    "cursor_size"
+    "cursor_color"
+  ];
 
   # One foot hue out of the example's `foot.ini` (bare `key=rrggbb`
   # lines, always lowercase hex): the `[terminal]` table's source.
@@ -59,14 +74,8 @@ let
       t = toml name;
       wall = t.wallpaper or { };
       image = wall.image or null;
-      exRingInactive =
-        (exampleScoot name).focus_ring_inactive_width or (exampleScoot name).focus_ring_width;
+      exScoot = exampleScoot name;
       exBar = exampleBar name;
-      exInactive = exBar.workspaces."inactive-color" or null;
-      exSeparator = exBar.bar.separator or null;
-      barOverrides = t.apps.scootbar or { };
-      lookInactive = barOverrides."workspaces.inactive-color" or null;
-      lookSeparator = barOverrides."bar.separator" or null;
       hues = builtins.genList (i: footHue name (builtins.elemAt terminalKeys i)) 16;
     in
     [
@@ -96,8 +105,7 @@ let
       if image == null then
         [
           # A color-only look shows the flat background (no shipped
-          # look is color-only now that vinyl-sunset bundles the
-          # maintainer's image; the branch stays for custom looks).
+          # look is color-only; the branch stays for custom looks).
           (
             assert (wall.mode or null) == null;
             true
@@ -111,7 +119,7 @@ let
         [
           # The image lives in the look directory, beside its manifest.
           (
-            assert image == "wallpaper.png";
+            assert image == "wallpaper.webp";
             true
           )
           (
@@ -121,41 +129,25 @@ let
         ]
     )
     ++ [
-      # Against the examples: the style values. The corner radius is the
-      # example's (D15, raised once look-layer-scoot's pixman benchmark
-      # passed: +5-6% per frame at 1, 10 and 50 windows); the bar opacity
-      # is the example's too, raised once the bar-opacity pixman benchmark
-      # passed (no extra idle wakeups, per-repaint deltas inside +10%).
+      # The example desktop leaves the look's keys to the look.
       (
-        assert t.shape.radius == (exampleScoot name).corner_radius;
+        assert !(exScoot ? wallpaper);
         true
       )
       (
-        assert t.shape."ring-width" == (exampleScoot name).focus_ring_width;
+        assert builtins.all (key: !((exScoot.appearance or { }) ? ${key})) lookAppearance;
         true
       )
       (
-        assert (t.shape."ring-inactive-width" or t.shape."ring-width") == exRingInactive;
+        assert !(exBar ? colors);
         true
       )
       (
-        assert t.opacity.bar == exBar.bar.opacity;
-        true
-      )
-      (
-        assert barOverrides."bar.padding" == exBar.bar.padding;
-        true
-      )
-      (
-        assert barOverrides."bar.spacing" == exBar.bar.spacing;
-        true
-      )
-      (
-        assert lookSeparator == exSeparator;
-        true
-      )
-      (
-        assert lookInactive == exInactive;
+        assert builtins.all (key: !((exBar.bar or { }) ? ${key})) [
+          "opacity"
+          "font"
+          "font-size"
+        ];
         true
       )
       # foot's 16 hues, in ANSI order, lowercase as the files spell them.

@@ -31,78 +31,29 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------
 
-docs/assets/wallpapers/radial-burst.png and the identical
-looks/radial-burst/wallpaper.png are not part of scoot's MIT-licensed
-code and are not covered by its license. It is "Colorful radial lines exploding
-on a dark background" by Sufyan pir, published on Unsplash on June 18, 2026:
+The wallpapers of the shipped looks (looks/*/wallpaper.webp) are drawn by
+scoot's design lab from the scene specs beside them
+(looks/*/wallpaper.scene.json) and ship under this repository's MIT
+license, as do the screenshots of those looks (site/public/looks/,
+site/src/assets/*-preview.webp, *-desktop.webp).
 
-  https://unsplash.com/illustrations/colorful-radial-lines-exploding-on-a-dark-background-ETTtKnva9MM
+Looks retired in 0.8 used third-party images. Some screenshots in
+docs/assets/ and site/src/assets/ (the full-look, launcher, scootlaunch,
+clipboard, lock screen, chooser and OSD images) were taken under those
+looks and may show their wallpapers:
 
-Its page (checked 2026-09-30) says "Free to use under the Unsplash License"
-(https://unsplash.com/license), which allows downloading, copying, modifying and
-distributing it, including commercially and without attribution, but not
-compiling images to build a similar or competing service. It is used by the
-optional example in docs/examples/radial-burst and the shipped look in
-looks/radial-burst; scoot, scootbar and scootbg do
-not embed it. It stays under the Unsplash License wherever scoot is
-redistributed; remove both files to drop it. The preview
-docs/assets/radial-burst-preview.png is a screenshot of that example and shows
-the image, so the same applies to it.
-
-----------------------------------------------------------------------------
-
-docs/assets/wallpapers/music-desk.png and the identical
-looks/music-desk/wallpaper.png are not part of scoot's MIT-licensed
-code and are not covered by its license. It is the illustration "Musical
-instruments and audio equipment on a white surface" by Alghozy (@artgho),
-published on Unsplash:
-
-  https://unsplash.com/illustrations/musical-instruments-and-audio-equipment-on-a-white-surface-b6Us5E-BO8w
-
-It is free to use under the Unsplash License (https://unsplash.com/license),
-which allows downloading, copying, modifying and distributing it, including
-commercially and without attribution, but not compiling images to build a
-similar or competing service. It is used by the optional example in
-docs/examples/music-desk and the shipped look in looks/music-desk; scoot,
-scootbar and scootbg do not embed it. It
-stays under the Unsplash License wherever scoot is redistributed; remove both
-files (and the `[wallpaper]` table in the example) to drop it. The preview
-docs/assets/music-desk-preview.png is a screenshot of that example and shows
-the image, so the same applies to it.
-
-----------------------------------------------------------------------------
-
-docs/assets/wallpapers/vinyl-sunset.png and the identical
-looks/vinyl-sunset/wallpaper.png are an AI-generated image made by the
-maintainer: a sunset over a bay and city seen through a window, with a
-wooden desk, laptop, turntable, headphones, plants and a sleeping cat.
-They ship under this repository's MIT license. The preview
-docs/assets/vinyl-sunset-preview.png is a screenshot of the example in
-docs/examples/vinyl-sunset with that wallpaper. The docs site carries
-the same screenshot as site/src/assets/vinyl-sunset-preview.png (the theming
-page) and as the thumbnail site/public/looks/vinyl-sunset-480.webp (the home
-page's Looks strip). The other site/public/looks/*-480.webp thumbnails are
-screenshots of scoot's own looks, each under its look's terms in this file.
-
-----------------------------------------------------------------------------
-
-docs/assets/wallpapers/moonrise.png and the identical
-looks/moonrise/wallpaper.png are not part of scoot's MIT-licensed
-code and are not covered by its license. It is "Silhouetted trees under moon
-and stars" by saatvik 5554 (@saatvik_reddy_suravaram), published on Unsplash:
-
-  https://unsplash.com/illustrations/silhouetted-trees-under-moon-and-stars-jwBJOj6gakI
-
-Its page (checked 2026-10-04) says "Free to use under the Unsplash License"
-(https://unsplash.com/license), which allows downloading, copying, modifying and
-distributing it, including commercially and without attribution, but not
-compiling images to build a similar or competing service. It is used by the
-optional example in docs/examples/moonrise and the shipped look in
-looks/moonrise; scoot, scootbar and scootbg do
-not embed it. It stays under the Unsplash License wherever scoot is
-redistributed; remove both files (and the `[wallpaper]` table in the example) to
-drop it. The preview docs/assets/moonrise-preview.png is a screenshot of that
-example and shows the image, so the same applies to it.
+- "Colorful radial lines exploding on a dark background" by Sufyan pir
+  (radial-burst), "Musical instruments and audio equipment on a white
+  surface" by Alghozy (@artgho) (music-desk), and "Silhouetted trees under
+  moon and stars" by saatvik 5554 (@saatvik_reddy_suravaram) (moonrise),
+  each published on Unsplash and free to use under the Unsplash License
+  (https://unsplash.com/license), which allows downloading, copying,
+  modifying and distributing them, including commercially and without
+  attribution, but not compiling images to build a similar or competing
+  service. They stay under that license wherever a screenshot showing them
+  is redistributed.
+- The vinyl-sunset and ginger-night images, made by the maintainer, under
+  this repository's MIT license.
 
 ----------------------------------------------------------------------------
 

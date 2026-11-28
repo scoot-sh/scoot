@@ -43,6 +43,7 @@ let
   # directory scan in the catalog: order among declared entries is the
   # catalog's own, and the runtime scan sorts within a directory).
   shippedNames = (import ./lib/look-shipped.nix { inherit lib; }).shippedNames;
+  retired = (import ./lib/look-shipped.nix { inherit lib; }).retired;
 
   # Whether `value` is a look name (`[a-z0-9-]{1,32}`, the grammar
   # `scoot-look` enforces).
@@ -216,8 +217,18 @@ let
       )
     );
 
-  # An entry by name, for `extends` walks below.
-  findEntry = entries: name: lib.findFirst (entry: entry.name == name) null entries;
+  # An entry by name, for `extends` walks below. A retired shipped base
+  # the entries no longer declare is the look that replaced it, as
+  # `scoot-look build` resolves it.
+  findEntry =
+    entries: name:
+    let
+      exact = lib.findFirst (entry: entry.name == name) null entries;
+    in
+    if exact == null && retired ? ${name} then
+      lib.findFirst (entry: entry.name == retired.${name}) null entries
+    else
+      exact;
 
   # The first non-null `get entry` walking down the `extends` chain
   # from `entry` (the child wins, mirroring `resolve`), with the entry
@@ -303,6 +314,7 @@ let
         want=$(printf '%s' "$family" | norm)
         files=$(find -L "$fontPackage/share/fonts" -type f \( -iname '*.ttf' -o -iname '*.otf' \) 2>/dev/null | sort || true)
         pick=
+        variable=
         while IFS= read -r file; do
           [ -n "$file" ] || continue
           base=$(basename "$file"); base=''${base%.*}
@@ -311,7 +323,13 @@ let
             pick=$file
             break
           fi
+          # A family shipped only as a variable font (Inter): its default
+          # instance is the regular face. Used only without a static one.
+          if [ -z "$variable" ] && [ "$have" = "''${want}variable" ]; then
+            variable=$file
+          fi
         done <<<"$files"
+        if [ -z "$pick" ]; then pick=$variable; fi
         mkdir $out
         : > $out/warning
         if [ -z "$pick" ]; then

@@ -31,15 +31,14 @@
 //! `bin/` dir above, never the host's. In particular no `scootbg` is
 //! reachable, so the compositor's `[wallpaper]` spawn fails with NotFound
 //! and every image-wallpaper look renders its flat background color
-//! instead (four of the five shipped looks name an image). The
+//! instead (every shipped look names an image). The
 //! `scoot look apply` child the compositor spawns still finds its
 //! `scootbar` beside its own binary, so the bar-fragment check runs for
 //! real. Every `scoot msg` child also runs with a scratch `HOME`,
 //! `XDG_*` and `TMPDIR`, so no test command can read or write the real
 //! ones.
 //!
-//! Fonts: the looks' families (`DroidSansM Nerd Font Propo`, `FiraCode
-//! Nerd Font`, `DejaVu Sans`, `DejaVu Sans Mono`) are answered by a stub
+//! Fonts: the looks' families (`Inter`, `JetBrains Mono`) are answered by a stub
 //! `fc-match` on `PATH` with a copy of a real font file, the way
 //! `look_apply_cli.rs` and the smoke test's looks section do, so the test
 //! needs no Nerd Fonts. The bar draws its digit with that same file
@@ -65,10 +64,10 @@
 //!
 //! ```sh
 //! cargo build -p scootbar
-//! SCOOT_GOLDEN_REGENERATE=1 cargo nextest run -p scoot --test look_golden_screenshots golden_ginger_night
+//! SCOOT_GOLDEN_REGENERATE=1 cargo nextest run -p scoot --test look_golden_screenshots golden_hearth
 //! ```
 //!
-//! which writes `tests/goldens/look-ginger-night.png` and passes. Repeat
+//! which writes `tests/goldens/look-hearth.png` and passes. Repeat
 //! for each `golden_<name>` test. Inspect the
 //! diff before committing: a regenerate that also moves pixels it should
 //! not have moved is a bug, not a baseline update. CI never regenerates;
@@ -91,7 +90,7 @@
 //! `every_shipped_look_has_a_golden` keeps the set complete: a look added
 //! to `looks/` without a golden (or a golden without a look) fails it.
 //! `a_broken_look_is_nothing_like_its_golden` is the negative control: a
-//! look with a white focus ring must mismatch ginger-night's golden by a
+//! look with a white focus ring must mismatch hearth's golden by a
 //! mile, proving the comparison is not vacuous.
 
 use std::ffi::OsString;
@@ -130,11 +129,14 @@ const MAGENTA: [u8; 3] = [0xFF, 0x00, 0xFF];
 /// `every_shipped_look_has_a_golden` fails if this drifts from either the
 /// catalog or the goldens directory.
 const LOOKS: &[&str] = &[
-    "ginger-night",
-    "moonrise",
-    "music-desk",
-    "radial-burst",
-    "vinyl-sunset",
+    "afterglow",
+    "frostline",
+    "graphite",
+    "hearth",
+    "linen",
+    "matte-ink",
+    "nocturne",
+    "sumi",
 ];
 
 fn goldens_dir() -> PathBuf {
@@ -273,7 +275,7 @@ fn stub_fc_match_dir(scratch: &Scratch) -> PathBuf {
 fmt="$1"
 fam="$2"
 case "$fam" in
-  "DroidSansM Nerd Font Propo"|"DejaVu Sans"|"FiraCode Nerd Font"|"DejaVu Sans Mono")
+  "Inter"|"JetBrains Mono"|"DejaVu Sans"|"DejaVu Sans Mono")
     case "$fmt" in
       *{{file}}*) printf '%s\n' "{font}" ;;
       *) printf '%s\n' "$fam" ;;
@@ -1061,7 +1063,7 @@ fn diff(expected: &Image, actual: &Image) -> Diff {
         .enumerate()
     {
         // One pixel: past tolerance when ANY channel is, so a recolor
-        // that keeps one channel (white over ginger keeps red) still
+        // that keeps one channel (white over clay keeps red) still
         // counts every pixel it moves.
         let mut miss = 0;
         for (want, got) in want_px.iter().zip(got_px) {
@@ -1201,28 +1203,43 @@ fn golden_case(name: &str) {
 }
 
 #[test]
-fn golden_ginger_night() {
-    golden_case("ginger-night");
+fn golden_afterglow() {
+    golden_case("afterglow");
 }
 
 #[test]
-fn golden_moonrise() {
-    golden_case("moonrise");
+fn golden_frostline() {
+    golden_case("frostline");
 }
 
 #[test]
-fn golden_music_desk() {
-    golden_case("music-desk");
+fn golden_graphite() {
+    golden_case("graphite");
 }
 
 #[test]
-fn golden_radial_burst() {
-    golden_case("radial-burst");
+fn golden_hearth() {
+    golden_case("hearth");
 }
 
 #[test]
-fn golden_vinyl_sunset() {
-    golden_case("vinyl-sunset");
+fn golden_linen() {
+    golden_case("linen");
+}
+
+#[test]
+fn golden_matte_ink() {
+    golden_case("matte-ink");
+}
+
+#[test]
+fn golden_nocturne() {
+    golden_case("nocturne");
+}
+
+#[test]
+fn golden_sumi() {
+    golden_case("sumi");
 }
 
 /// The set stays complete: a look added to `looks/` without a golden (or
@@ -1278,10 +1295,10 @@ fn every_shipped_look_has_a_golden() {
     );
 }
 
-/// The negative control: ginger-night with a white focus ring must miss
-/// its golden by a mile, proving the comparison is not vacuous. The ring
-/// is the only change, so the failure is all ring pixels: thousands of
-/// them, off by up to 207 in blue (`#FF9A30` to `#FFFFFF`).
+/// The negative control: hearth with a white focus ring must miss its
+/// golden by a mile, proving the comparison is not vacuous. The ring is
+/// the only change, so the failure is all ring pixels: thousands of them,
+/// off by up to 171 in blue (`#d97a54` to `#FFFFFF`).
 #[test]
 fn a_broken_look_is_nothing_like_its_golden() {
     let Some(bar_bin) = bar_or_skip() else {
@@ -1289,13 +1306,13 @@ fn a_broken_look_is_nothing_like_its_golden() {
     };
     let scratch = Scratch::new("broken");
     let catalog = scratch.dir.join("catalog").join("broken-white");
-    let source = shipped_looks_dir().join("ginger-night");
+    let source = shipped_looks_dir().join("hearth");
     copy_dir(&source, &catalog);
     let manifest = catalog.join("look.toml");
     let text = std::fs::read_to_string(&manifest).expect("a look manifest");
     let text = text
-        .replace("name = \"ginger-night\"", "name = \"broken-white\"")
-        .replace("focus = \"#FF9A30\"", "focus = \"#FFFFFF\"");
+        .replace("name = \"hearth\"", "name = \"broken-white\"")
+        .replace("focus = \"#d97a54\"", "focus = \"#FFFFFF\"");
     assert!(
         text.contains("focus = \"#FFFFFF\""),
         "the broken look really changed the focus ring"
@@ -1308,7 +1325,7 @@ fn a_broken_look_is_nothing_like_its_golden() {
         &bar_bin,
     )
     .expect("a screenshot");
-    let golden = golden_path("ginger-night");
+    let golden = golden_path("hearth");
     assert!(
         golden.is_file(),
         "regenerate first (see the module doc): {}",
@@ -1327,7 +1344,7 @@ fn a_broken_look_is_nothing_like_its_golden() {
         compared.worst
     );
     eprintln!(
-        "the broken look misses ginger-night by {} pixels past {}/channel, worst {} at ({}, {})",
+        "the broken look misses hearth by {} pixels past {}/channel, worst {} at ({}, {})",
         compared.mismatched, TOLERANCE, compared.worst, compared.worst_at.0, compared.worst_at.1,
     );
 }

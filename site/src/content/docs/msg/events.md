@@ -31,7 +31,7 @@ $ scoot msg subscribe lock
 {"type":"lock_changed","locked":true}
 $ scoot msg subscribe look
 {"type":"subscribed","events":["look"]}
-{"type":"look_changed","name":"moonrise","source_hash":"9f2c"}
+{"type":"look_changed","name":"hearth","source_hash":"9f2c"}
 $ scoot msg subscribe global-shortcut
 {"type":"subscribed","events":["global_shortcut"]}
 {"type":"shortcut_activated","app_id":"org.example.recorder","shortcut_id":"toggle-record","timestamp_ms":4242}

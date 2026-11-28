@@ -29,55 +29,26 @@ Open `http://127.0.0.1:6080`. Click the desktop. Press `Alt+Return` for a second
 
 ## Looks
 
-Five looks ship with the desktop — picking
-one themes the compositor, the bar and the wallpaper together (the
-default is ginger-night):
+Eight looks ship with the desktop. Picking one themes the compositor,
+the bar and the wallpaper together (the default is afterglow):
 
 <div class="looks">
-<a href="./scoot/theming/"><img src="./looks/ginger-night-480.webp" alt="The ginger-night look: a floating translucent bar over two translucent terminal columns, the cat-peeking illustration behind" loading="lazy" decoding="async" /><span>ginger-night (default)</span></a>
-<a href="./scoot/theming/"><img src="./looks/vinyl-sunset-480.webp" alt="The vinyl-sunset look: a floating translucent bar over two translucent terminal columns, a sunset illustration behind" loading="lazy" decoding="async" /><span>vinyl-sunset</span></a>
-<a href="./scoot/theming/"><img src="./looks/moonrise-480.webp" alt="The moonrise look: a calm amber-on-navy desktop" loading="lazy" decoding="async" /><span>moonrise</span></a>
-<a href="./scoot/theming/"><img src="./looks/music-desk-480.webp" alt="The music-desk look: a blue-on-paper desktop" loading="lazy" decoding="async" /><span>music-desk</span></a>
-<a href="./scoot/theming/"><img src="./looks/radial-burst-480.webp" alt="The radial-burst look: a blue-on-plum desktop" loading="lazy" decoding="async" /><span>radial-burst</span></a>
+<a href="./scoot/theming/"><img src="./looks/afterglow-480.webp" alt="The afterglow look: charcoal cards on a lavender-to-amber gradient with a banded sun" loading="lazy" decoding="async" /><span>afterglow (default)</span></a>
+<a href="./scoot/theming/"><img src="./looks/hearth-480.webp" alt="The hearth look: warm graphite, a clay ring and desert spires against a banded sun" loading="lazy" decoding="async" /><span>hearth</span></a>
+<a href="./scoot/theming/"><img src="./looks/linen-480.webp" alt="The linen look: paper, ink blue and a risograph landscape" loading="lazy" decoding="async" /><span>linen</span></a>
+<a href="./scoot/theming/"><img src="./looks/nocturne-480.webp" alt="The nocturne look: deep indigo, periwinkle and aurora over low-poly peaks" loading="lazy" decoding="async" /><span>nocturne</span></a>
+<a href="./scoot/theming/"><img src="./looks/sumi-480.webp" alt="The sumi look: ink, paper and gold, a red sun over misty ridges" loading="lazy" decoding="async" /><span>sumi</span></a>
+<a href="./scoot/theming/"><img src="./looks/frostline-480.webp" alt="The frostline look: navy and rose-peach, a snow peak at dusk with a lit cabin" loading="lazy" decoding="async" /><span>frostline</span></a>
+<a href="./scoot/theming/"><img src="./looks/graphite-480.webp" alt="The graphite look: near-black and indigo, a faint bloom over a dot grid" loading="lazy" decoding="async" /><span>graphite</span></a>
+<a href="./scoot/theming/"><img src="./looks/matte-ink-480.webp" alt="The matte-ink look: black and amber, square corners, an amber halftone field" loading="lazy" decoding="async" /><span>matte-ink</span></a>
 </div>
 
-The default look running the full desktop — bar, launcher and
-notifications over two terminals:
+The default look on a real session: the bar, two terminals and a
+notification:
 
-![The full scoot desktop in the ginger-night look: the bar with an unread count, two terminals, the launcher mid-search and two notification cards](../../assets/full-look.png)
+![The scoot desktop in the afterglow look: a translucent capsule bar, two dark terminal cards with a coral focus ring, a notification card, and a banded poster sun on a lavender-to-amber gradient in the open third](../../assets/afterglow-desktop.webp)
 
-## Three ways in
-
-Pick one:
-
-- **[The scoot desktop](./desktop/index.md)** — the easy mode, on NixOS
-  with a flake and home-manager. One switch plus a look gets the full
-  lightweight desktop: compositor, bar, wallpaper, idle and lock,
-  notifications, launcher, screenshots, hardware keys, all themed
-  together. Start here if you run NixOS.
-- **[Any Linux](./start/install.md#use-it-every-day)** — one command
-  installs the compositor, the bar and the wallpaper on any glibc
-  distro, puts scoot on your login screen, and can write a look.
-  [Build your desktop](./start/compose.md) adds the lock, launcher and
-  notifications from your distro.
-- **[Agents, headless and webtop](./agents/index.md)** — drive scoot from
-  code. The IPC socket, screenshots, `--help --json`, `llms.txt` sets for
-  every section, and the webtop recipe for containers.
-
-## Start here, in order
-
-1. [Install](./start/install.md) — try it in your browser, then keep it on any Linux or NixOS.
-2. [First run](./start/first-session.md) — run scoot, open a terminal,
-   learn three keys.
-3. [Build your desktop](./start/compose.md) — bar, wallpaper, launcher
-   and notifications.
-4. [Keybindings](./scoot/keybindings.md) — the full default map and how to
-   make it yours.
-
-## Why scoot
-
-- **Scrolling columns, not a grid.** Focus follows position; nothing ever hides.
 - **No GPU required.** The CPU renderer draws without a GPU, so scoot runs on a webtop container, a VM, and real hardware alike — and the same build scans out from the GPU where there is one ([picking takes one look](./start/install.md#which-build-do-i-need)).
 - **Scriptable to the core.** Every action in [Keybindings](./scoot/keybindings.md) is also an IPC action an agent can send — windows, screenshots, input, the lot.
 
-*Home-page art: the project logo (`docs/assets/logo.png`). Look previews: [vinyl-sunset](https://github.com/scoot-sh/scoot/tree/main/docs/examples/vinyl-sunset), moonrise, music-desk and radial-burst.*
+*Home-page art: the project logo (`docs/assets/logo.png`). Look previews: screenshots of each shipped look on a headless scoot session; the wallpapers are drawn by scoot's [design lab](https://github.com/scoot-sh/scoot/tree/main/lab) and ship under its MIT license.*

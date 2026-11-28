@@ -157,16 +157,24 @@ export function lookFromPixels(p: Pixels, o: FromPixelsOptions, base?: { look: L
   return { look, generated: g }
 }
 
+/** The look a generated look extends when no base is named: from_image.rs `default_base`. */
+export function defaultBase(polarity: "dark" | "light"): string {
+  return polarity === "light" ? "linen" : "afterglow"
+}
+
 export interface LookFromImageOptions {
   file?: Blob
   dataUrl?: string
   polarity?: "dark" | "light"
   name?: string
   slot?: "a" | "b"
-  /** A preset (shipped or lab look) to start from, as `--base`: keeps its fonts, shape, effects, per-app keys, gap tokens and desktop config; only the colors and wallpaper change. */
-  base?: string
+  /**
+   * A preset (shipped or lab look) to start from, as `--base`: keeps its fonts, shape, effects, per-app keys, gap tokens and desktop config; only the colors and wallpaper change.
+   * Unset starts from afterglow for a dark image and linen for a light one, as `scoot look new --from-image` does; `null` makes a complete look (`--no-base`).
+   */
+  base?: string | null
   /** The same as base (generateLook's name for it). */
-  from?: string
+  from?: string | null
 }
 
 type Fail = { ok: false; error: string }
@@ -214,9 +222,9 @@ export async function lookFromImage(opts: LookFromImageOptions) {
   if (presetByName(name)) return fail(`name ${name} is taken by a preset; pick another`)
   if ((opts.file === undefined) === (opts.dataUrl === undefined)) return fail("give one of file or dataUrl")
   if (opts.from !== undefined && opts.base !== undefined && opts.from !== opts.base) return fail("from and base are the same option: give one")
-  const baseName = opts.base ?? opts.from
-  const preset = baseName === undefined ? undefined : typeof baseName === "string" ? presetByName(baseName) : undefined
-  if (baseName !== undefined && !preset) return fail(`base must name a look (${PRESETS.map((p) => p.name).join(", ")})`)
+  const baseName = opts.base !== undefined ? opts.base : opts.from
+  let preset = typeof baseName === "string" ? presetByName(baseName) : undefined
+  if (baseName !== undefined && baseName !== null && !preset) return fail(`base must name a look (${PRESETS.map((p) => p.name).join(", ")}) or be null for a complete look`)
   let blob: Blob
   let source: string
   if (opts.file !== undefined) {
@@ -243,6 +251,12 @@ export async function lookFromImage(opts: LookFromImageOptions) {
   // Named after the look, not `wallpaper.<ext>` as the CLI names it: an
   // upload shadows a preset's file of the same name in this page.
   const file = `${name}.${kind.ext}`
+  if (baseName === undefined) {
+    // The default base follows the image's polarity (from_image.rs
+    // `default_base`); without that preset the look is complete.
+    const { generated } = lookFromPixels(pixels, { name, polarity: opts.polarity, file, source })
+    preset = presetByName(defaultBase(generated.polarity))
+  }
   const base = preset ? { look: preset.look, palette: resolveLook(preset.look).palette as Record<PaletteRole, string> } : undefined
   const { look, generated } = lookFromPixels(pixels, { name, polarity: opts.polarity, file, source }, base)
   // A rerun under the same name replaces the upload: free the old blob.

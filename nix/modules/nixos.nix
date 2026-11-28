@@ -121,8 +121,22 @@ let
   # catalog entry's image file. Null for a color-only, URL, or missing
   # image: ReGreet then keeps its own background. The greeter never
   # fetches: a URL wallpaper resolves at the first session swap, which
-  # the login screen cannot run.
-  greeterBackdrop =
+  # the login screen cannot run. A WebP (every shipped look's wallpaper)
+  # is converted to PNG at build time: ReGreet decodes through glycin or
+  # GStreamer, and neither has a WebP decoder in the greeter's closure.
+  greeterBackdrop = greeterDecodable greeterImage;
+  greeterDecodable =
+    image:
+    if image == null || !(lib.hasSuffix ".webp" (lib.toLower (toString image))) then
+      image
+    else
+      pkgs.runCommand
+        "scoot-greeter-${lib.strings.sanitizeDerivationName (baseNameOf (dirOf (toString image)))}.png"
+        { nativeBuildInputs = [ pkgs.libwebp ]; }
+        ''
+          dwebp ${lib.escapeShellArg "${image}"} -o "$out"
+        '';
+  greeterImage =
     if greeterRegistry != null then
       (if greeterRegistry.wallpaper == null then null else greeterRegistry.wallpaper.image)
     else
@@ -1032,22 +1046,32 @@ in
         fonts.uiPackage = lib.mkOption {
           type = lib.types.nullOr lib.types.package;
           default =
-            if pkgs.stdenv.hostPlatform.isLinux then pkgs.nerd-fonts.droid-sans-mono or null else null;
-          defaultText = lib.literalExpression "if pkgs.stdenv.hostPlatform.isLinux then pkgs.nerd-fonts.droid-sans-mono else null";
+            if pkgs.stdenv.hostPlatform.isLinux then
+              lookShipped.fontPackage pkgs (lookShipped.lookFor cfg) "ui" (
+                pkgs.nerd-fonts.droid-sans-mono or null
+              )
+            else
+              null;
+          defaultText = lib.literalMD "the package of the shipped look's `ui` family (else `pkgs.nerd-fonts.droid-sans-mono`); null off Linux";
           description = ''
-            The look's bar face to install system-wide. Null installs
-            nothing. Linux-only: null off Linux.
+            The look's bar face to install system-wide: the shipped
+            look's `ui` family's package. Null installs nothing.
+            Linux-only: null off Linux.
           '';
         };
 
         fonts.sansPackage = lib.mkOption {
           type = lib.types.nullOr lib.types.package;
-          default = if pkgs.stdenv.hostPlatform.isLinux then pkgs.dejavu_fonts.minimal or null else null;
-          defaultText = lib.literalExpression "if pkgs.stdenv.hostPlatform.isLinux then pkgs.dejavu_fonts.minimal else null";
+          default =
+            if pkgs.stdenv.hostPlatform.isLinux then
+              lookShipped.fontPackage pkgs (lookShipped.lookFor cfg) "sans" (pkgs.dejavu_fonts.minimal or null)
+            else
+              null;
+          defaultText = lib.literalMD "the package of the shipped look's `sans` family (else `pkgs.dejavu_fonts.minimal`); null off Linux";
           description = ''
             The look's proportional UI sans to install system-wide
-            (the greeter's font). Null installs nothing. Linux-only:
-            null off Linux.
+            (the greeter's font): the shipped look's `sans` family's
+            package. Null installs nothing. Linux-only: null off Linux.
           '';
         };
 
@@ -1055,18 +1079,14 @@ in
           type = lib.types.nullOr lib.types.package;
           default =
             if pkgs.stdenv.hostPlatform.isLinux then
-              (
-                if cfg.look == "radial-burst" then
-                  (if pkgs ? dejavu_fonts then pkgs.dejavu_fonts else null)
-                else
-                  (pkgs.nerd-fonts.fira-code or null)
-              )
+              lookShipped.fontPackage pkgs (lookShipped.lookFor cfg) "mono" (pkgs.nerd-fonts.fira-code or null)
             else
               null;
-          defaultText = lib.literalExpression "if pkgs.stdenv.hostPlatform.isLinux then per-look monospace package else null";
+          defaultText = lib.literalMD "the package of the shipped look's `mono` family (else `pkgs.nerd-fonts.fira-code`); null off Linux";
           description = ''
-            The look's terminal face to install system-wide.
-            Null installs nothing. Linux-only: null off Linux.
+            The look's terminal face to install system-wide: the
+            shipped look's `mono` family's package. Null installs
+            nothing. Linux-only: null off Linux.
           '';
         };
 
@@ -1147,9 +1167,12 @@ in
       default = lookShipped.shippedNames;
       defaultText = lib.literalExpression "every shipped look";
       example = [
-        "ginger-night"
-        "moonrise"
+        "hearth"
+        "linen"
       ];
+      # A retired shipped name becomes the look that replaced it, with an
+      # evaluation warning.
+      apply = map (item: lookShipped.migrateName [ ] item);
       description = ''
         The looks the system installs: shipped look names or paths to
         source look directories, or look packs (a directory whose
@@ -1165,17 +1188,20 @@ in
     # nothing is recorded, switches to it when it changed, falls back to
     # it when the live choice left the catalog, and otherwise keeps the
     # live choice. With the profile on and no choice, the look is
-    # `ginger-night` (the profile sets it below). An unknown name fails
-    # the evaluation naming the catalog. Moved here from
+    # `afterglow` (the profile sets it below). A retired shipped name
+    # becomes the look that replaced it, with a warning, unless `looks`
+    # declares a look of that name. An unknown name fails the evaluation
+    # naming the catalog. Moved here from
     # `programs.scoot.desktop.look` (breaking): update the path.
     look = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
       defaultText = lib.literalMD ''
-        `"ginger-night"` when `desktop.enable` is on (the profile sets it),
+        `"afterglow"` when `desktop.enable` is on (the profile sets it),
         `"stylix"` when Stylix synthesis is on, `null` (nothing themed) otherwise
       '';
-      example = "moonrise";
+      example = "linen";
+      apply = lookShipped.migrateName lookCatalog.names;
       description = ''
         One name from `looks`: the declared default look. Setting
         `look = null` explicitly is the opt-out, and themes nothing.
@@ -1201,11 +1227,18 @@ in
 
       extends = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
-        default = if (cfg.desktop.enable or false) then "ginger-night" else null;
+        default = if (cfg.desktop.enable or false) then "afterglow" else null;
         defaultText = lib.literalExpression ''
-          "ginger-night" when programs.scoot.desktop.enable is on, null otherwise
+          "afterglow" when programs.scoot.desktop.enable is on, null otherwise
         '';
-        example = "moonrise";
+        example = "linen";
+        # A retired base follows its replacement unless `looks` declares a
+        # source of that name (the user's own look).
+        apply = lookShipped.migrateName (
+          map (entry: entry.name) (
+            lookCatalogLib.mkEntries (builtins.filter (item: item != "stylix") cfg.looks)
+          )
+        );
         description = ''
           The look the synthesized `stylix` look extends. Null extends
           nothing: a standalone look of the Stylix palette alone.
@@ -1419,7 +1452,8 @@ in
         defaultText = lib.literalMD ''
           the declared `programs.scoot.look`
         '';
-        example = "moonrise";
+        example = "linen";
+        apply = lookShipped.migrateName lookCatalog.names;
         description = ''
           One name from `programs.scoot.looks`: the login screen's look.
           Null follows the declared default look (an explicit null
@@ -2679,7 +2713,7 @@ in
         }
       ];
     })
-    # The default look, with the profile only: ginger-night when enabled
+    # The default look, with the profile only: afterglow when enabled
     # without a choice (a value the user sets wins over this default,
     # including an explicit null to theme nothing). One rung above the
     # Stylix source's `mkDefault` (1000) and below the option's own
@@ -2690,7 +2724,7 @@ in
     # keeps firing then, except for the synthesized `stylix` look,
     # which installs its own catalog).
     (lib.mkIf cfg.desktop.enable {
-      programs.scoot.look = lib.mkOverride 1200 "ginger-night";
+      programs.scoot.look = lib.mkOverride 1200 "afterglow";
     })
     # The Stylix source, when synthesized: the declared default
     # `stylix` at `mkDefault` (1000), above the profile's `mkOverride

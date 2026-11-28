@@ -289,7 +289,7 @@ fn rows_draw_the_icon_of_the_desktop_entry_their_app_id_names() {
         return;
     };
     let theme = fixture_icon_theme(&data_home);
-    let fragment = render_launch_fragment("moonrise");
+    let fragment = render_launch_fragment("hearth");
     let mut table: toml::Table = fragment.parse().expect("launch.toml parses");
     table
         .get_mut("icons")
@@ -305,6 +305,7 @@ fn rows_draw_the_icon_of_the_desktop_entry_their_app_id_names() {
     let table: toml::Table = fragment.parse().unwrap();
     let colors = table["colors"].as_table().unwrap();
     let color = |key: &str| rgb(colors[key].as_str().unwrap());
+    // Plain rows fill their letter tile with `accent`.
     let (focus, accent) = (color("focus"), color("accent"));
     let em = table["font-size"].as_integer().unwrap() as f32;
     panel.wait_shown(focus);

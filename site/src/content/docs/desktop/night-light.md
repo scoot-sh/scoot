@@ -47,8 +47,8 @@ as the location-based fallback (`daemon = "gammastep"` with
 is, instead of fixed times.
 
 The night temperature follows the look. Each look warms to its own
-default (its palette's warmth: vinyl-sunset 3200, moonrise 3400,
-radial-burst 3500, music-desk 4000); a value you set in `nightTemp`
+default (its palette's warmth: hearth, sumi, frostline, graphite and
+matte-ink 3400, afterglow and nocturne 3600, linen 4200); a value you set in `nightTemp`
 wins per key, and `theme.targets.nightlight.enable = false` keeps the
 plain 3500 while the rest follows the look. Day stays 6500 everywhere
 (changes nothing).

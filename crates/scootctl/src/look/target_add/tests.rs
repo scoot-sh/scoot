@@ -100,10 +100,10 @@ fn a_pack_adds_the_exact_reviewed_bytes_and_then_discovers_and_renders() {
 }
 
 fn fixture_look() -> scoot_look::ResolvedLook {
-    // The shipped moonrise look, straight from the repo.
+    // The shipped sumi look, straight from the repo.
     let looks = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../looks");
     let catalog = scoot_look::catalog::discover_ordered(&[(looks, scoot_look::Origin::Shipped)]);
-    scoot_look::resolve(&catalog.sources(), "moonrise").expect("resolves")
+    scoot_look::resolve(&catalog.sources(), "sumi").expect("resolves")
 }
 
 #[test]

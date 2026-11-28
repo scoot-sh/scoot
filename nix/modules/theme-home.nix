@@ -421,24 +421,33 @@ in
 
     fonts.uiPackage = lib.mkOption {
       type = lib.types.nullOr lib.types.package;
-      default = if isLinux then (pkgs.nerd-fonts.droid-sans-mono or null) else null;
-      defaultText = lib.literalExpression "if pkgs.stdenv.hostPlatform.isLinux then pkgs.nerd-fonts.droid-sans-mono else null";
+      default =
+        if isLinux then
+          themeLook.fontPackage pkgs look "ui" (pkgs.nerd-fonts.droid-sans-mono or null)
+        else
+          null;
+      defaultText = lib.literalMD "the package of the shipped look's `ui` family (else `pkgs.nerd-fonts.droid-sans-mono`); null off Linux";
       description = ''
-        The look's bar face (whose Nerd glyphs carry the bar's module
-        icons) as a package. Null installs nothing. Linux-only: null
-        off Linux.
+        The look's bar face as a package: the shipped look's
+        `ui` family's package (Inter, or JetBrains Mono for
+        nocturne and matte-ink). Null installs nothing. Linux-only:
+        null off Linux.
       '';
     };
 
     fonts.sansPackage = lib.mkOption {
       type = lib.types.nullOr lib.types.package;
-      default = if isLinux then (pkgs.dejavu_fonts.minimal or null) else null;
-      defaultText = lib.literalExpression "if pkgs.stdenv.hostPlatform.isLinux then pkgs.dejavu_fonts.minimal else null";
+      default =
+        if isLinux then
+          themeLook.fontPackage pkgs look "sans" (pkgs.dejavu_fonts.minimal or null)
+        else
+          null;
+      defaultText = lib.literalMD "the package of the shipped look's `sans` family (else `pkgs.dejavu_fonts.minimal`); null off Linux";
       description = ''
         The look's proportional UI sans (GTK/Qt apps, the greeter,
-        fontconfig sans-serif) as a package: DejaVu Sans, already
-        shipped as the bar's own fallback file, so it adds zero
-        closure. Null installs nothing. Linux-only: null off Linux.
+        fontconfig sans-serif) as a package: the shipped look's
+        `sans` family's package (Inter, except matte-ink's JetBrains
+        Mono). Null installs nothing. Linux-only: null off Linux.
       '';
     };
 
@@ -446,20 +455,15 @@ in
       type = lib.types.nullOr lib.types.package;
       default =
         if isLinux then
-          (
-            if cfg.look == "radial-burst" then
-              (if pkgs ? dejavu_fonts then pkgs.dejavu_fonts else null)
-            else
-              (pkgs.nerd-fonts.fira-code or null)
-          )
+          themeLook.fontPackage pkgs look "mono" (pkgs.nerd-fonts.fira-code or null)
         else
           null;
-      defaultText = lib.literalExpression "if pkgs.stdenv.hostPlatform.isLinux then per-look monospace package else null";
+      defaultText = lib.literalMD "the package of the shipped look's `mono` family (else `pkgs.nerd-fonts.fira-code`); null off Linux";
       description = ''
         The look's terminal face (foot, fontconfig monospace) as a
-        package: FiraCode Nerd Font, or DejaVu for the radial-burst
-        look (whose foot config names it). Null installs nothing.
-        Linux-only: null off Linux.
+        package: the shipped look's `mono` family's package
+        (JetBrains Mono). Null installs nothing. Linux-only: null off
+        Linux.
       '';
     };
 
@@ -742,8 +746,8 @@ in
       xdg.configFile."btop/btop.conf".source = look.appFiles.btopConf;
     })
     # The btop theme beside the config, under its own name (which is
-    # what the config's `color_theme` names); music-desk ships no
-    # theme file (its `color_theme` stays commented out).
+    # what the config's `color_theme` names); an example without a
+    # theme file installs only the config.
     (lib.mkIf
       (themeOn && monitorThemed && toolsReady && !upstreamOwns "btop" && look.appFiles.btopTheme != null)
       {

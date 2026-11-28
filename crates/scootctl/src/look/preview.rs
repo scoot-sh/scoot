@@ -81,6 +81,16 @@ pub fn resolve_preview_target(
                 })?;
                 Ok((raw.name, dir, origin))
             } else {
+                let given = match catalog.migrate(given) {
+                    Some(new) => {
+                        crate::output::warn(format_args!(
+                            "note: {}",
+                            scoot_look::retired::note(given, new)
+                        ));
+                        new
+                    }
+                    None => given,
+                };
                 let entry = catalog.find(given).ok_or_else(|| {
                     let mut names: Vec<&str> = catalog
                         .entries

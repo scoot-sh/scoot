@@ -1,0 +1,90 @@
+# Graphite: Linear-grade neutral dark (research B §7.1). Quiet,
+# precise: 1.5 L* surface steps, 8% hairlines, accent only on the ring.
+schema = 1
+name = "graphite"
+title = "Graphite"
+description = "Near-black pro-tool neutrals, indigo ring, flush hairline bar."
+polarity = "dark"
+license = "MIT"
+
+[palette]
+background = "#0f1011"
+foreground = "#f7f8f8"
+dim = "#8a8f98"
+accent = "#7170ff"
+urgent = "#eb5757"
+surface = "#141516"
+hover = "#828fff"
+focus = "#7170ff"
+border = "#23252a"
+accent-fg = "#08090a"
+selection = "#1f2023"
+selection-text = "#f7f8f8"
+match = "#a5a4ff"
+
+[terminal]
+colors = ["#1c1d20", "#eb5757", "#4cb782", "#f2c94c", "#7170ff", "#b48cff", "#5ec2d0", "#d0d6e0", "#62666d", "#ff7a7a", "#6fd09c", "#f7d774", "#9a99ff", "#c9a8ff", "#7fd6e2", "#f7f8f8"]
+
+[fonts]
+ui = "Inter"
+sans = "Inter"
+mono = "JetBrains Mono"
+size = 10
+popup-size = 10.5
+app-size = 10
+terminal-size = 10
+
+
+[shape]
+radius = 10
+ring-width = 2
+ring-inactive-width = 1
+
+[effects]
+shadow = "soft"
+
+[cursor]
+theme = "Mocu"
+size = 24
+
+[wallpaper]
+image = "wallpaper.webp"
+mode = "fill"
+fill = "#0f1011"
+transition = "fade"
+
+[night]
+temperature = 3400
+
+[apps.scootbar]
+"bar.padding" = 10
+"workspaces.pill-shape" = "rect"
+"workspaces.inactive-color" = "#62666d"
+
+[apps.scootlaunch]
+radius = 12
+shadow = "deep"
+"colors.focus" = "#2a2c31"
+"colors.background" = "#f7f8f8"
+
+[apps.scootnotify]
+radius = 8
+"colors.focus" = "#23252a"
+
+# --- scoot design lab: proposed tokens (gap effects; scoot ignores comments) ---
+# lab.surface-2 = "#191a1b"
+# lab.surface-3 = "#1f2022"
+# lab.hairline = 0.08
+# lab.highlight = 0.06
+# lab.state-alpha = 0.05
+# lab.workspace-style = "underline"
+# lab.ui-weight = 510
+# lab.tracking = -0.011
+# lab.tabular-nums = true
+# lab.launcher-hints = true
+# lab.notify-card = "header"
+# lab.minimap = true
+# lab.ring-glow = 0.3
+# lab.notify-origin = true
+# lab.agent-color = "#2fd4a3"
+# lab.app-accents = true

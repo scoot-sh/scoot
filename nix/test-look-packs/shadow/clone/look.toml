@@ -1,7 +1,7 @@
 # Fixture for the look-pack checks in nix/tests.nix.
 schema = 1
-name = "ginger-night"
-title = "ginger-night"
+name = "hearth"
+title = "hearth"
 description = "Pack fixture."
 polarity = "dark"
 license = "MIT"

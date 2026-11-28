@@ -60,7 +60,7 @@ async function fromImage(e: Event) {
   const r = await lab.lookFromImage({
     file,
     polarity: fromImagePolarity.value === "auto" ? undefined : fromImagePolarity.value,
-    base: fromImageBase.value || undefined,
+    base: fromImageBase.value === "" ? undefined : fromImageBase.value === "none" ? null : fromImageBase.value,
   })
   fromImageNote.value = r.ok
     ? `${r.polarity} look, accent ${r.palette.accent}${"cluster" in (r.accentSource as object) ? " from the image" : ""}.${r.warnings.length ? ` Warning: ${r.warnings.join(" ")}` : ""}`
@@ -93,7 +93,8 @@ function upload(e: Event) {
       <label class="polarity wide">
         base
         <select v-model="fromImageBase" aria-label="from-image base">
-          <option value="">none: scoot's default fonts and shape</option>
+          <option value="">default: afterglow (dark image) or linen (light)</option>
+          <option value="none">none: scoot's default fonts and shape</option>
           <option v-for="b in bases" :key="b" :value="b">{{ b }}: keep its structure, repaint it</option>
         </select>
       </label>

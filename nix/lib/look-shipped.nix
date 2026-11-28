@@ -21,16 +21,39 @@
 #   not derivable from the roles without inventing colors): present
 #   where the example ships the file, else null;
 # - `wallpaper`: null for a color-only look, else the image, its mode
-#   and its fill where the manifest names one. The image resolves by
-#   convention, in order: `docs/assets/wallpapers/<name>.png` (the
-#   shared illustration the session themes from), then
-#   `docs/examples/<name>/wallpaper.png`, else null.
+#   and its fill where the manifest names one. The image is the file
+#   the manifest's `[wallpaper] image` names inside `looks/<name>/`;
+#   a color-only manifest (or a missing file) has none.
 { lib }:
 
 let
   lookDir = ../../looks;
   exampleDir = ../../docs/examples;
-  assetsDir = ../../docs/assets/wallpapers;
+
+  # Looks retired from the shipped catalog, each with the shipped look
+  # that replaced it. The runtime carries the same table
+  # (`crates/scoot-look/src/retired.rs`); change both together.
+  retired = {
+    "ginger-night" = "hearth";
+    "moonrise" = "sumi";
+    "music-desk" = "linen";
+    "radial-burst" = "afterglow";
+    "vinyl-sunset" = "frostline";
+  };
+
+  # A retired shipped name as the look that replaced it, with an
+  # evaluation warning; any other name unchanged. `names` are names the
+  # catalog declares itself (a source directory named like a retired
+  # look is the user's own, and keeps its name); pass `[ ]` where every
+  # string is a shipped name. Null passes through.
+  migrateName =
+    names: name:
+    if builtins.isString name && retired ? ${name} && !(builtins.elem name names) then
+      lib.warn
+        "programs.scoot: the look `${name}` is retired from scoot's shipped looks; using `${retired.${name}}`, which replaced it (set `${retired.${name}}` to silence this)"
+        retired.${name}
+    else
+      name;
 
   # Every directory under `looks/` carrying a manifest, sorted (like
   # every directory scan in the catalog: order among declared entries
@@ -75,10 +98,8 @@ let
       wall = t.wallpaper or { };
       fill = wall.fill or null;
       image =
-        if builtins.pathExists (assetsDir + "/${name}.png") then
-          assetsDir + "/${name}.png"
-        else if builtins.pathExists (exampleDir + "/${name}/wallpaper.png") then
-          exampleDir + "/${name}/wallpaper.png"
+        if (wall.image or null) != null && builtins.pathExists (lookDir + "/${name}/${wall.image}") then
+          lookDir + "/${name}/${wall.image}"
         else
           null;
       helixConfig = exampleFile name "helix/config.toml";
@@ -160,7 +181,30 @@ let
       looks.${name} or null;
 in
 {
-  inherit shippedNames looks lookFor;
+  inherit
+    shippedNames
+    looks
+    lookFor
+    retired
+    migrateName
+    ;
+
+  # A look's font package for `slot` (`ui`, `sans` or `mono`): the
+  # nixpkgs package of the family the look names there, else `fallback`
+  # (no look, or a family this table does not know). One entry per
+  # family a shipped look names; a look of your own names its packages
+  # in `[fonts.nix]` or sets `desktop.theme.fonts.*Package`.
+  fontPackage =
+    pkgs: look: slot: fallback:
+    let
+      family = if look == null then null else (look.fonts or { }).${slot} or null;
+      byFamily = {
+        "Inter" = pkgs.inter or null;
+        "JetBrains Mono" = pkgs.jetbrains-mono or null;
+      };
+      hit = if family == null then null else byFamily.${family} or null;
+    in
+    if hit == null then fallback else hit;
 
   # Whether a theme target applies: a look is set (a shipped look or
   # the synthesized `stylix` one), and its
@@ -178,14 +222,13 @@ in
 
   # The app colors derived from a look's palette: the accent apps
   # carry (the bar's own accent, so a selected row or slider reads as
-  # the look's -- amber on moonrise, not Adwaita's default blue) and
+  # the look's -- clay on hearth, not Adwaita's default blue) and
   # the surfaces they sit on (the bar's background/foreground, so app
   # text contrast equals bar text contrast, already AA -- measured in
-  # `nix/tests.nix`). `accentFg` is the background color: on all five
-  # looks the background on the accent passes AA (6.2-7.0, ginger-night
-  # 6.8) while the foreground on the accent fails (1.7-2.4), so dark
-  # text sits on the
-  # bright accent -- and a future look that breaks either pairing fails
+  # `nix/tests.nix`). `accentFg` is the background color: on every
+  # shipped look the background on the accent passes AA (4.96-9.77,
+  # hearth 5.62) while the foreground on the accent fails (1.37-3.61),
+  # so background-colored text sits on the accent -- and a future look that breaks either pairing fails
   # the AA content check loudly instead of shipping pale-on-pale text.
   # Read by the GTK `gtk.css` and the Qt color scheme in
   # `theme-home.nix`, never hand-mapped per target.

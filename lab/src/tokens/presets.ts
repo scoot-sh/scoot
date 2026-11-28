@@ -1,13 +1,14 @@
 // The presets. Two kinds, both read at build time from files, never a hand
 // copy that can drift:
 //
-// - shipped: the five looks in ../looks/*/look.toml with their example
-//   desktops from ../docs/examples/<look>/;
-// - lab: design proposals in lab/src/looks/<look>/, each a look.toml plus
-//   the desktop config around it (scoot.toml, bar.toml, foot.ini,
-//   launch.toml, notify.toml) and a procedural wallpaper
-//   rendered from its scene spec (wallpaper.scene.json, which the lab also
-//   loads as the look's lab.wallpaper-scene). They never ship from here.
+// - shipped: the looks in ../looks/*/look.toml, each with its wallpaper's
+//   scene spec beside it (wallpaper.scene.json, loaded as the look's
+//   lab.wallpaper-scene) and its example desktop from
+//   ../docs/examples/<look>/ (scoot.toml, bar.toml, foot.ini, launch.toml,
+//   notify.toml);
+// - lab: design proposals in lab/src/looks/<look>/ (none today), laid out
+//   the same way with the desktop files beside the look. They never ship
+//   from here: a proposal ships by moving to ../looks/.
 
 import { desktopFromExamples, defaultDesktop, type DesktopConfig } from "./desktop"
 import type { Look } from "./schema"
@@ -18,7 +19,8 @@ import { validateSpec } from "../wallpaper/spec.ts"
 
 const shippedLooks = import.meta.glob("../../../looks/*/look.toml", { query: "?raw", import: "default", eager: true }) as Record<string, string>
 const shippedWallpapers = import.meta.glob("../../../looks/*/wallpaper.{png,jpg,jpeg,webp}", { query: "?url", import: "default", eager: true }) as Record<string, string>
-const examples = import.meta.glob("../../../docs/examples/*/{scoot.toml,bar.toml,foot.ini}", { query: "?raw", import: "default", eager: true }) as Record<string, string>
+const shippedScenes = import.meta.glob("../../../looks/*/wallpaper.scene.json", { query: "?raw", import: "default", eager: true }) as Record<string, string>
+const examples = import.meta.glob("../../../docs/examples/*/{scoot.toml,bar.toml,foot.ini,launch.toml,notify.toml}", { query: "?raw", import: "default", eager: true }) as Record<string, string>
 
 const labLooks = import.meta.glob("../looks/*/look.toml", { query: "?raw", import: "default", eager: true }) as Record<string, string>
 const labWallpapers = import.meta.glob("../looks/*/wallpaper.{png,jpg,jpeg,webp}", { query: "?url", import: "default", eager: true }) as Record<string, string>
@@ -102,23 +104,24 @@ export function mergePresets(shipped: Preset[], lab: Preset[], errorsOut: Preset
     errorsOut.push({ dir: p.name, errors: [{ path: "name", message: `lab look ${p.name} shadows a shipped look; skipped` }] })
     return false
   })
-  // ginger-night is the desktop profile's default look: list it first.
-  // Shipped looks, then lab flagships, then the other lab concepts.
-  shipped.sort((a, b) => (a.name === "ginger-night" ? -1 : b.name === "ginger-night" ? 1 : a.name.localeCompare(b.name)))
+  // Shipped looks first, flagships in FLAGSHIPS order (afterglow, the default
+  // look, leads), then the rest by name; lab proposals after them.
   const rank = (p: Preset) => {
     const i = FLAGSHIPS.indexOf(p.name)
     return i < 0 ? FLAGSHIPS.length : i
   }
-  kept.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
+  const order = (a: Preset, b: Preset) => rank(a) - rank(b) || a.name.localeCompare(b.name)
+  shipped.sort(order)
+  kept.sort(order)
   return [...shipped, ...kept]
 }
 
-/** The lab's flagship looks, in the order the picker lists them. */
-export const FLAGSHIPS = ["hearth", "linen", "nocturne", "afterglow", "sumi", "frostline"]
+/** The flagship looks, in the order the picker lists them. The first is scoot's default look. */
+export const FLAGSHIPS = ["afterglow", "hearth", "linen", "nocturne", "sumi", "frostline"]
 
 export const PRESET_ERRORS: PresetError[] = []
 export const PRESETS: Preset[] = mergePresets(
-  load("shipped", shippedLooks, shippedWallpapers, (dir, file) => examples[`../../../docs/examples/${dir}/${file}`], PRESET_ERRORS),
+  load("shipped", shippedLooks, shippedWallpapers, (dir, file) => examples[`../../../docs/examples/${dir}/${file}`], PRESET_ERRORS, (dir) => shippedScenes[`../../../looks/${dir}/wallpaper.scene.json`]),
   load("lab", labLooks, labWallpapers, (dir, file) => labDesktops[`../looks/${dir}/${file}`], PRESET_ERRORS, (dir) => labScenes[`../looks/${dir}/wallpaper.scene.json`]),
   PRESET_ERRORS,
 )

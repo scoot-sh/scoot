@@ -147,8 +147,8 @@ export interface GenerateOptions {
   /** A scene spec for the wallpaper; default: the base look's scene, re-themed (none for a clean start). */
   wallpaperSpec?: unknown
   /**
-   * The lab look to start from (fonts, shape, effects, gap effects, desktop
-   * config, wallpaper scene); default hearth (dark seeds) or linen (light).
+   * The preset to start from (fonts, shape, effects, gap effects, desktop
+   * config, wallpaper scene); default afterglow (dark seeds) or linen (light).
    * `null` is a clean start: scoot's defaults, no gap effects, no app
    * overrides, the default desktop. `base` is the same option.
    */
@@ -213,12 +213,12 @@ export function generateLook(opts: unknown) {
     if (o[k] !== undefined && (typeof o[k] !== "string" || o[k]!.length > 120)) return fail(`${k} must be text up to 120 characters`)
   if (o.from !== undefined && o.base !== undefined && o.from !== o.base) return fail("from and base are the same option: give one")
   const dark = resolveDark(o.seeds.base)
-  const fallback = dark ? "hearth" : "linen"
+  const fallback = dark ? "afterglow" : "linen"
   const pick = o.from !== undefined ? o.from : o.base
   const clean = pick === null
   const from = clean ? fallback : (pick ?? fallback)
   const base = typeof from === "string" ? presetByName(from) : undefined
-  if (!base || base.origin !== "lab") return fail(`from must name a lab look (${PRESETS.filter((p) => p.origin === "lab").map((p) => p.name).join(", ")}) or be null for a clean start`)
+  if (!base) return fail(`from must name a preset (${PRESETS.map((p) => p.name).join(", ")}) or be null for a clean start`)
   // Check the spec before changing anything.
   const specIn = o.wallpaperSpec ?? (clean ? undefined : base.look.lab?.["wallpaper-scene"])
   const v = specIn === undefined ? null : validateSpec(specIn)

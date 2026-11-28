@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use scoot_look::Origin;
 
-use super::{Command, NewSource, parse_look};
+use super::{Command, ImageBase, NewSource, parse_look};
 use crate::cli::Error;
 use scoot_look::schema::Polarity;
 
@@ -519,7 +519,7 @@ fn new_takes_an_image_and_a_polarity() {
         source: NewSource::Image {
             path: PathBuf::from(path),
             polarity,
-            base: None,
+            base: ImageBase::Default,
         },
     };
     assert_eq!(
@@ -584,7 +584,7 @@ fn new_takes_an_image_and_a_polarity() {
             source: NewSource::Image {
                 path: PathBuf::from("a.png"),
                 polarity: None,
-                base: Some("moonrise".to_owned()),
+                base: ImageBase::Named("moonrise".to_owned()),
             },
         })
     );
@@ -601,7 +601,7 @@ fn new_takes_an_image_and_a_polarity() {
             source: NewSource::Image {
                 path: PathBuf::from("a.png"),
                 polarity: Some(Polarity::Light),
-                base: Some("hearth".to_owned()),
+                base: ImageBase::Named("hearth".to_owned()),
             },
         })
     );
@@ -619,9 +619,53 @@ fn new_takes_an_image_and_a_polarity() {
     assert_eq!(
         command(&["new", "mine", "--from", "moonrise", "--base", "hearth"]),
         Err(Error::Invalid {
-            what: "flag (--base goes with --from-image; --from already names the base)",
+            what: "flag (--base and --no-base go with --from-image; --from already names the base)",
             value: "--base".to_owned(),
         })
+    );
+    assert_eq!(
+        command(&["new", "mine", "--from", "hearth", "--no-base"]),
+        Err(Error::Invalid {
+            what: "flag (--base and --no-base go with --from-image; --from already names the base)",
+            value: "--no-base".to_owned(),
+        })
+    );
+    assert_eq!(
+        command(&["new", "mine", "--from-image", "a.png", "--no-base"]),
+        Ok(Command::New {
+            name: "mine".to_owned(),
+            source: NewSource::Image {
+                path: PathBuf::from("a.png"),
+                polarity: None,
+                base: ImageBase::None,
+            },
+        })
+    );
+    assert_eq!(
+        command(&[
+            "new",
+            "mine",
+            "--from-image",
+            "a.png",
+            "--base",
+            "hearth",
+            "--no-base"
+        ]),
+        Err(Error::Invalid {
+            what: "flag (give --base LOOK or --no-base, not both)",
+            value: "--no-base".to_owned(),
+        })
+    );
+    assert_eq!(
+        command(&[
+            "new",
+            "mine",
+            "--from-image",
+            "a.png",
+            "--no-base",
+            "--no-base"
+        ]),
+        Err(Error::Unknown("--no-base".to_owned()))
     );
 }
 

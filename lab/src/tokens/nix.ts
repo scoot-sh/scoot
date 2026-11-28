@@ -79,7 +79,7 @@ export function barSettings(d: DesktopConfig): Record<string, unknown> {
   const bar = defined({
     edge: b.edge === "bottom" ? "bottom" : undefined,
     height: b.height,
-    margin: t === r && r === bo && bo === l ? t : `${t} ${r} ${bo} ${l}`,
+    margin: t === r && r === bo && bo === l ? t : `${t},${r},${bo},${l}`,
     radius: b.radius,
     "popup-radius": b.popupRadius,
     opacity: b.opacity,

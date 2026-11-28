@@ -23,15 +23,15 @@ look also renders a `greet.toml` fragment, which nothing reads yet.
 
 | Option | Type | Default | Reload | Meaning |
 |---|---|---|---|---|
-| `programs.scoot.greeter.look` | null or string | `null` (follow `programs.scoot.look`) | system rebuild | the login screen's look (e.g. `"moonrise"`); an explicit `null` themes nothing |
+| `programs.scoot.greeter.look` | null or string | `null` (follow `programs.scoot.look`) | system rebuild | the login screen's look (e.g. `"sumi"`); an explicit `null` themes nothing |
 
 Set it to pin the login screen while the session starts elsewhere:
 
 ```nix title="configuration.nix"
 programs.scoot.desktop.enable = true;
 programs.scoot.greeter.enable = true;
-programs.scoot.look = "moonrise";
-programs.scoot.greeter.look = "ginger-night";  # or null for an unthemed login screen
+programs.scoot.look = "sumi";
+programs.scoot.greeter.look = "hearth";  # or null for an unthemed login screen
 ```
 
 The theming applies only with `greeter.enable` and `desktop.enable`

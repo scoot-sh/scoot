@@ -110,7 +110,7 @@ export const lab = {
    * `polarity` forces dark or light; `name` defaults to "from-image";
    * `base` (or `from`) keeps a designed look's structure and repaints it.
    */
-  lookFromImage(opts: { file?: Blob; dataUrl?: string; polarity?: "dark" | "light"; name?: string; slot?: Slot; base?: string; from?: string }) {
+  lookFromImage(opts: { file?: Blob; dataUrl?: string; polarity?: "dark" | "light"; name?: string; slot?: Slot; base?: string | null; from?: string | null }) {
     return lookFromImage(opts)
   },
   /** Repaint a slot from three seeds; keeps fonts, shape, effects, wallpaper. */
@@ -312,7 +312,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   {
     name: "lab_generate_look",
     description:
-      "Build a whole look in slot a from three seeds, a name and optionally a wallpaper scene spec. It starts from a lab look (from; default hearth for dark seeds, linen for light) and keeps its fonts, shape, effects, gap-effect tokens and desktop config; the result's `inherited` lists exactly what was kept. from: null is a clean start (scoot defaults, no gap effects). The look picker shows the new name.",
+      "Build a whole look in slot a from three seeds, a name and optionally a wallpaper scene spec. It starts from a preset (from; default afterglow for dark seeds, linen for light) and keeps its fonts, shape, effects, gap-effect tokens and desktop config; the result's `inherited` lists exactly what was kept. from: null is a clean start (scoot defaults, no gap effects). The look picker shows the new name.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -331,8 +331,8 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
         title: { type: "string", maxLength: 120 },
         description: { type: "string", maxLength: 120 },
         wallpaperSpec: { ...sceneSubschema(), description: "a scene spec (lab_wallpaper_schema); default: the base look's scene, re-themed; none for a clean start" },
-        from: { anyOf: [{ enum: PRESETS.filter((p) => p.origin === "lab").map((p) => p.name) }, { type: "null" }], description: "the lab look to start from, or null for a clean start" },
-        base: { anyOf: [{ enum: PRESETS.filter((p) => p.origin === "lab").map((p) => p.name) }, { type: "null" }], description: "the same as from" },
+        from: { anyOf: [{ enum: PRESETS.map((p) => p.name) }, { type: "null" }], description: "the look to start from, or null for a clean start" },
+        base: { anyOf: [{ enum: PRESETS.map((p) => p.name) }, { type: "null" }], description: "the same as from" },
       },
       required: ["seeds", "name"],
     },
@@ -374,11 +374,11 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
         polarity: { enum: ["dark", "light"], description: "force dark or light; default: from the image" },
         name: { type: "string", pattern: "^[a-z0-9-]{1,32}$", description: 'the look\'s name (not a preset\'s); default "from-image"' },
         slot: { enum: ["a", "b"] },
-        base: { enum: PRESETS.map((p) => p.name), description: "a look to start from, as --base: keeps its fonts, bar shape and spacing, radii, effects, per-app keys and desktop config, and repaints only the colors and wallpaper; default: a complete look with scoot's default structure" },
+        base: { anyOf: [{ enum: PRESETS.map((p) => p.name) }, { type: "null" }], description: "a look to start from, as --base: keeps its fonts, bar shape and spacing, radii, effects, per-app keys and desktop config, and repaints only the colors and wallpaper; default: afterglow for a dark image, linen for a light one; null: a complete look with scoot's default structure (--no-base)" },
       },
       required: ["dataUrl"],
     },
-    run: (i) => lab.lookFromImage({ dataUrl: i.dataUrl as string, polarity: i.polarity as "dark" | "light" | undefined, name: i.name as string | undefined, slot: (i.slot as Slot) ?? "a", base: i.base as string | undefined }),
+    run: (i) => lab.lookFromImage({ dataUrl: i.dataUrl as string, polarity: i.polarity as "dark" | "light" | undefined, name: i.name as string | undefined, slot: (i.slot as Slot) ?? "a", base: i.base as string | null | undefined }),
   },
   { name: "lab_generate_from_seeds", description: "Repaint a look from three seeds (base, accent hex; contrast 30-100) in OKLCH, keeping fonts, shape and wallpaper.", inputSchema: { type: "object", properties: { base: { type: "string" }, accent: { type: "string" }, contrast: { type: "number" }, slot: { enum: ["a", "b"] } }, required: ["base", "accent"] }, run: (i) => lab.generateFromSeeds({ base: String(i.base), accent: String(i.accent), contrast: Number(i.contrast ?? 60) }, (i.slot as Slot) ?? "a") },
   { name: "lab_toggle_surface", description: `Show or hide a surface: ${SURFACES.join(", ")}.`, inputSchema: { type: "object", properties: { name: { enum: [...SURFACES] }, on: { type: "boolean" } }, required: ["name"] }, run: (i) => lab.toggleSurface(i.name as SurfaceKey, i.on as boolean | undefined) },

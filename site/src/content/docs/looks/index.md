@@ -6,8 +6,9 @@ description: "Pick a look, swap it live, and see what changes now and what chang
 List, inspect and swap the desktop's looks. A look is presentation only
 (colors, fonts, opacity, shape, cursor, the wallpaper): one choice themes
 the compositor, the bar and the wallpaper together. The format is
-[documented](../reference/look-format.md); the five shipped looks are
-listed under [Theming](../scoot/theming.md). No step here needs Nix: a
+[documented](../reference/look-format.md); the eight shipped looks are
+listed under [Theming](../scoot/theming.md), with the names that
+[retired in 0.8](../scoot/theming.md#looks-from-before-08). No step here needs Nix: a
 plain binary install lists, previews, applies and authors looks with
 these commands alone, once the catalog has looks in it.
 
@@ -27,24 +28,24 @@ flag.
 
 ```sh
 scoot look list                       # the catalog, in search order
-scoot look show moonrise              # tokens, wallpaper, fonts, contrast
-scoot look apply moonrise             # render, validate, swap, reload
+scoot look show hearth              # tokens, wallpaper, fonts, contrast
+scoot look apply hearth             # render, validate, swap, reload
 scoot look next                       # step through the catalog (wraps)
 scoot look prev                       # step back through the catalog
 scoot look random                     # a look other than the active one
 scoot look pick                       # choose a look in fuzzel, apply it
-scoot look apply moonrise --for 20    # preview 20 seconds, then revert
+scoot look apply hearth --for 20    # preview 20 seconds, then revert
 scoot look current                    # the active look and shadowed keys
 scoot look wiring                     # the one-time setup still missing
 scoot look validate ./my-look         # check a directory without touching anything
 scoot look build ./my-look --out /tmp/my-look   # render without applying
 scoot look sync                       # follow the Nix declared default (below)
-scoot look new my-look --from moonrise  # start a user look extending moonrise
+scoot look new my-look --from hearth  # start a user look extending hearth
 scoot look watch ./my-look             # validate and apply on every save
 scoot look preview my-look --capture   # screenshot the look into preview.png
-scoot look auto --light dawn --dark moonrise --schedule 07:00/19:00   # switch by the clock
-scoot look auto --light dawn --dark moonrise --sun --latitude 51.5074 --longitude -0.1278   # switch at sunrise and sunset
-scoot look auto --light dawn --dark moonrise --follow-portal            # follow the desktop's light/dark setting
+scoot look auto --light linen --dark hearth --schedule 07:00/19:00   # switch by the clock
+scoot look auto --light linen --dark hearth --sun --latitude 51.5074 --longitude -0.1278   # switch at sunrise and sunset
+scoot look auto --light linen --dark hearth --follow-portal            # follow the desktop's light/dark setting
 ```
 
 ## Cycle and preview
@@ -88,9 +89,9 @@ a systemd user manager. Pick one trigger:
   (a settings app, a quick toggle).
 
 ```sh
-scoot look auto --light dawn --dark moonrise --schedule 07:00/19:00
-scoot look auto --light dawn --dark moonrise --sun --latitude 51.5074 --longitude -0.1278
-scoot look auto --light dawn --dark moonrise --follow-portal
+scoot look auto --light linen --dark hearth --schedule 07:00/19:00
+scoot look auto --light linen --dark hearth --sun --latitude 51.5074 --longitude -0.1278
+scoot look auto --light linen --dark hearth --follow-portal
 scoot look auto                # show what is installed
 scoot look auto --off          # remove everything it created
 ```
@@ -104,8 +105,8 @@ and `journalctl --user -u scoot-look-auto` show the refusal.
 ### On a schedule
 
 `--schedule LIGHT_FROM/DARK_FROM` takes two times as `HH:MM`, `00:00` to
-`23:59`, two digits each, and they must differ. `dawn` is applied from
-07:00 until 19:00 and `moonrise` from 19:00 until 07:00; either window may
+`23:59`, two digits each, and they must differ. `linen` is applied from
+07:00 until 19:00 and `hearth` from 19:00 until 07:00; either window may
 cross midnight (`22:00/06:00` is light overnight). `auto` applies the look
 that is due right now when you run it, so the screen matches the schedule
 at once, then the timer does the rest.
@@ -137,7 +138,7 @@ the look that is due right now when you run it, then the timers do the
 rest.
 
 ```sh
-scoot look auto --light dawn --dark moonrise --sun --latitude 40.7128 --longitude=-74.006
+scoot look auto --light linen --dark hearth --sun --latitude 40.7128 --longitude=-74.006
 scoot look auto            # shows the place, the side due now and the next boundary
 ```
 
@@ -329,7 +330,7 @@ swaps, as it does for every `scoot look` command.
 > run with the side it wanted and the next boundary it armed; `not armed:`
 > there says why a boundary was not scheduled.
 
-> **Symptom:** `` `moonrise` is a dark look: --follow-portal needs a light look there``.
+> **Symptom:** `` `hearth` is a dark look: --follow-portal needs a light look there``.
 > The two names are the wrong way round, or the look's polarity is not what
 > you expect (`scoot look list` shows it). Nothing was written.
 
@@ -414,7 +415,7 @@ JSON](#exit-codes-and-json).
 |---|---|
 | Compositor ring, background, corners, cursor | Live, on apply |
 | Bar colors, radius, opacity, fonts | Live, on apply |
-| Wallpaper image or color | Live, on apply; the five shipped looks fade over 500 ms (`transition = "fade"` in the look's `[wallpaper]`; `"none"` swaps at once) |
+| Wallpaper image or color | Live, on apply; the shipped looks fade over 500 ms (`transition = "fade"` in the look's `[wallpaper]`; `"none"` swaps at once) |
 | Dark mode, GTK theme, icons, cursor, app font (`color-scheme`, `gtk-theme`, `icon-theme`, `cursor-theme`, `cursor-size`, `font-name`) | Live, on apply (see below) |
 | GTK `gtk.css` colors | Next launch: GTK 3 text selection plus libadwaita accent and surfaces follow; plain GTK 4 keeps its stock accent; running apps keep their palette |
 | Qt style variant and palette | Next launch of each app; under the Adwaita style QWidget apps keep Adwaita's fixed palette (see below) |
@@ -601,8 +602,7 @@ prompt, so the next prompt draws the look with no signal. Neovim
 recolors itself live with no signal either: the colorscheme watches
 itself (and the state directory behind the look link) and re-sources
 on change, within about a second. A look without an `apps/` file
-renders no leaf for it (radial-burst ships none; music-desk ships no
-btop theme).
+renders no leaf for it (every shipped look carries all four).
 
 A leaf must be a regular file, with no symlink anywhere below the look
 directory (the look directory itself may be a link, as home-manager makes
@@ -610,7 +610,7 @@ it). `apply` and `scoot-look build` both refuse a symlinked leaf or a
 symlinked `apps/` directory, whatever it points at, and name the link:
 
 ```text
-refused: ~/.local/share/scoot/user-looks/moonrise/apps/helix.toml is a symlink
+refused: ~/.local/share/scoot/user-looks/hearth/apps/helix.toml is a symlink
 ```
 
 Copy the file into the look instead of linking it.
@@ -685,7 +685,7 @@ look; add paths to your own source look directories, or a pack of
 them ([look packs](#look-packs)), beside the names); each look renders at build time and installs as
 `~/.local/share/scoot/looks/<name>` (sources) beside
 `~/.local/share/scoot/rendered/<name>` (renders).
-`programs.scoot.look` is the declared default (`ginger-night` with the
+`programs.scoot.look` is the declared default (`afterglow` with the
 profile on, `null` for no layer), written to
 `~/.config/scoot/look-default`. Each activation runs `scoot look sync`
 after the links and dconf land: with no state it starts on the
@@ -721,9 +721,9 @@ outputs = { self, ... }: {
 ```nix title="home.nix"
 # your configuration
 programs.scoot.looks = [
-  "ginger-night"
+  "hearth"
   inputs.friend.lookPacks.default
-  ./my-looks/moonrise-green        # a single look directory still works
+  ./my-looks/hearth-green        # a single look directory still works
 ];
 ```
 
@@ -770,7 +770,7 @@ Hydra).
 > Two looks claim one name. Rename one look's `name` in its `look.toml`,
 > or drop one of the entries. You cannot edit a look in someone else's
 > flake, so two third-party packs that share a name, or a third-party look
-> named like a shipped one (`ginger-night`), cannot be combined: drop the
+> named like a shipped one (`hearth`), cannot be combined: drop the
 > entry you want least, or fork the pack and rename the look.
 
 > **Symptom:** ``programs.scoot.looks: look pack /nix/store/...-source:
@@ -824,7 +824,7 @@ Your own looks live in `~/.local/share/scoot/user-looks/<name>/`. No step
 here needs Nix.
 
 ```sh
-scoot look new my-green --from moonrise   # writes user-looks/my-green/look.toml
+scoot look new my-green --from hearth   # writes user-looks/my-green/look.toml
 scoot look new dusk --from-image dusk.jpg # a whole look from your wallpaper
 scoot look watch ./my-green --no-toolkit  # validate and apply on every save
 scoot look preview my-green --capture     # screenshot the look into preview.png
@@ -840,14 +840,16 @@ written.
 
 ### From your own wallpaper
 
-`new NAME --from-image PATH` builds a whole look from an image: the
-palette, the sixteen terminal colors and the wallpaper. No Nix or Stylix
-is involved.
+`new NAME --from-image PATH` builds a look from an image: the palette,
+the sixteen terminal colors and the wallpaper, over a designed look's
+fonts, bar and shape. By default it extends `afterglow` for a dark image
+and `linen` for a light one. No Nix or Stylix is involved.
 
 ```sh
 scoot look new dusk --from-image ~/Pictures/dusk.jpg          # polarity from the image
 scoot look new dusk-light --from-image ~/Pictures/dusk.jpg --light
-scoot look new dusk-glass --from-image ~/Pictures/dusk.jpg --base vinyl-sunset
+scoot look new dusk-glass --from-image ~/Pictures/dusk.jpg --base frostline
+scoot look new dusk-plain --from-image ~/Pictures/dusk.jpg --no-base
 scoot look apply dusk
 ```
 
@@ -859,8 +861,8 @@ scoot look apply dusk
 - `--dark`, `--light`: force the polarity. By default, a mostly light
   image (mean OKLab lightness 0.66 or more, weighted as below) gives a
   light look, anything else a dark one.
-- `--base LOOK`: extend a designed look instead of writing a complete
-  one. The new look keeps the base's fonts, bar shape and spacing, radii,
+- `--base LOOK`: extend this look instead of the default (`afterglow` for a
+  dark look, `linen` for a light one). The new look keeps the base's fonts, bar shape and spacing, radii,
   opacity, effects, cursor, `[state]` ladder and module settings, and
   overrides only what the image decides: polarity, every palette role, the
   terminal colors and the wallpaper. Colors the base sets per app (for
@@ -869,8 +871,11 @@ scoot look apply dusk
   that role, the workspaces' active and inactive colors take the accent
   and `dim`, and any other color takes the role it matched in the base.
   `LOOK` names a shipped, declared or user-authored source look, never an
-  installed one. Without `--base` the look is complete, with scoot's
-  default fonts and shape.
+  installed one. A retired name extends the look that replaced it.
+- `--no-base`: write a complete look instead, with scoot's default fonts
+  and shape and nothing extended. A catalog without the default base (no
+  shipped looks installed) makes a complete look too, and says so in a
+  note. Cannot be combined with `--base`.
 - `--json`: the generated palette, terminal colors, where the accent came
   from, the bar-band measurement and the validation result as one
   document.
@@ -911,14 +916,15 @@ The same image gives the same `look.toml` on the same scoot build and
 platform. Edit it like any other look afterwards.
 
 `--from-image` needs `scootbg`, which decodes the image. It cannot be
-combined with `--from`; use `--base` for the look to extend. `scoot look new` takes well under a second for a
+combined with `--from`; use `--base` for the look to extend. The report
+names the base in an `extends:` line (`"extends"` under `--json`). `scoot look new` takes well under a second for a
 4K image.
 
 > **Symptom:** `warning: NAME: the image is busy behind the bar (local
 > lightness spread 0.18, calm is under 0.06) and the bar is 90 % opaque`.
 > The top of the image has fine detail (rays, foliage, window frames)
-> where the bar's text sits, and the bar is translucent: 90 % opaque
-> without `--base`, the base's own opacity with it. The look is still
+> where the bar's text sits, and the bar is translucent: the base's own
+> opacity, or 90 % opaque with `--no-base`. The look is still
 > written and valid. Crop or pick an image with a calmer top edge and run
 > `new` again, or set `[opacity] bar = 1.0` in its `look.toml`. A bar that
 > is already opaque hides the image, so it gets no warning.
@@ -969,7 +975,7 @@ Hand a look over as a tarball, or install one someone handed you, from a
 file or from a git repository. No step here needs Nix.
 
 ```sh
-scoot look export moonrise --out moonrise.tar   # a tarball of the source look
+scoot look export hearth --out hearth.tar   # a tarball of the source look
 scoot look install ./handed-over                # a directory or a tarball
 scoot look install https://example.org/me/my-look   # a git repository
 scoot look target add ./pack                    # review a pack of app targets

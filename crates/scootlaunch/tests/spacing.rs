@@ -141,11 +141,11 @@ fn spacing_one(name: &str) {
 }
 
 #[test]
-fn spacing_music_desk() {
-    spacing_one("music-desk");
+fn spacing_linen() {
+    spacing_one("linen");
 }
 
 #[test]
-fn spacing_moonrise() {
-    spacing_one("moonrise");
+fn spacing_hearth() {
+    spacing_one("hearth");
 }

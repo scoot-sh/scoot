@@ -2,7 +2,7 @@
 # child of greeter-oak with no `apps/regreet.css` leaf of its own, so
 # the greeter's CSS walk inherits its base's sheet. No polarity, fonts
 # or wallpaper of its own either: light through greeter-oak, DejaVu
-# Sans through ginger-night, no backdrop from a color wallpaper.
+# Sans through hearth, no backdrop from a color wallpaper.
 schema = 1
 name = "greeter-pine"
 title = "Greeter Pine"

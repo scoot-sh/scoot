@@ -104,16 +104,23 @@ CASES = {
     "packaging/rpm/scoot.spec": set(),
     "scripts/backlog": {"backlog"},
     # read at flake evaluation by the shipped-looks agreement check
-    "docs/examples/music-desk/scoot.toml": {"scoot", "lab"},
-    "docs/examples/music-desk/bar.toml": {"scoot", "lab"},
-    "docs/examples/music-desk/foot.ini": {"scoot", "lab"},
+    "docs/examples/hearth/scoot.toml": {"scoot", "lab"},
+    "docs/examples/hearth/bar.toml": {"scoot", "lab"},
+    "docs/examples/hearth/foot.ini": {"scoot", "lab"},
+    "docs/examples/hearth/launch.toml": {"lab"},
+    "docs/examples/hearth/notify.toml": {"lab"},
     # the design lab, and what it reads (presets from looks/, their
-    # desktops from docs/examples/*/{scoot.toml,bar.toml,foot.ini})
+    # desktops from docs/examples/*/{scoot.toml,bar.toml,foot.ini,
+    # launch.toml,notify.toml})
     "lab/src/state.ts": {"lab"},
     "lab/package.json": {"lab"},
     "lab/README.md": set(),
-    "looks/moonrise/look.toml": {"scoot", "look", "lab"},
-    "docs/examples/music-desk/regreet.css": {"docs_site"},
+    "looks/hearth/look.toml": {"scoot", "look", "scootbg", "lab"},
+    "docs/examples/hearth/regreet.css": {"docs_site", "lab"},
+    # generated leaves pinned by lab/scripts/look-leaves.py --check
+    "docs/examples/hearth/helix/config.toml": {"lab"},
+    "docs/examples/hearth/btop/btop.conf": {"lab"},
+    "docs/examples/hearth/starship.toml": {"lab"},
     "vm/compositor-deps.nix": {"scoot", "scootbg", "scootbar", "scootlaunch",
                                "scootnotify", "portal", "look", "lab"},
     "resources/scoot-session": {"session"},
@@ -125,10 +132,9 @@ NOT_RUN = {
     # the macOS shell is Linux-gated, so this file cannot change a Mac run
     "vm/compositor-deps.nix": {"macos"},
     # example prose and assets nothing evaluates
-    "docs/examples/music-desk/README.md": {"scoot", "lab"},
-    "docs/examples/music-desk/wallpaper.png": {"scoot", "lab"},
-    # the lab reads only the three desktop files from docs/examples/
-    "docs/examples/music-desk/regreet.css": {"lab"},
+    "docs/examples/hearth/README.md": {"scoot", "lab"},
+    "docs/examples/hearth/launch.toml": {"scoot"},
+    "docs/examples/hearth/helix/config.toml": {"scoot"},
     # the lab runs its own job only, never the catch-all
     "lab/src/state.ts": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
                          "scootnotify", "portal", "look", "backlog",

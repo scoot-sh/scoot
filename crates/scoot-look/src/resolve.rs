@@ -41,10 +41,23 @@ fn resolve_into(
             ),
         ));
     }
+    // A base retired from the shipped catalog resolves to the look that
+    // replaced it, before the cycle check sees it. Only through `extends`:
+    // the root is the caller's name, already migrated by the caller.
+    let renamed = if chain.is_empty() {
+        None
+    } else {
+        crate::retired::migrate(name, |n| sources.contains_key(n))
+    };
+    let retired = renamed.map(|_| name);
+    let name = renamed.unwrap_or(name);
     if chain.contains(&name.to_string()) {
         return Err(GrammarError::new(
             "extends",
-            format!("extends cycle: {} -> {name}", chain.join(" -> ")),
+            match retired {
+                Some(old) => crate::retired::cycle_message(chain, old, name),
+                None => format!("extends cycle: {} -> {name}", chain.join(" -> ")),
+            },
         ));
     }
     let (raw, origin) = sources

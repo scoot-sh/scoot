@@ -303,7 +303,7 @@ false`](../../desktop/notifications/) writes.
 | Border, normal | `focus` (default `accent`) |
 | Border, low | `border` (default `dim`) |
 | Border, critical | `urgent` |
-| Progress bar | `selection` (default `accent`) |
+| Progress bar | `accent` over a `dim` track; when `accent` is under 3:1 on `dim`, a track an eighth of the way from `surface` to `foreground` |
 | Action button outline / hovered fill | `focus` / `hover` |
 | Link text (underlined, never clickable in v1) | `accent` |
 | Font | `fonts.ui`, found by name (see [Fonts](#fonts)), at `fonts.popup-size` |
@@ -662,10 +662,11 @@ and returns to the stack's height when it lands. A spring settling toward
 the screen edge the stack is anchored to stops at the edge instead of
 overshooting off it.
 
-The `radial-burst` look ships with a glow shadow, a spring and a scale entrance;
-`ginger-night`, the default look, sets no motion. `ginger-night` also draws
-the `stripe` marker; `radial-burst` the `badge` marker with per-app color, the
-`pill` shape and a heavier, spaced summary.
+`afterglow`, the default look, sets a soft shadow, a 240 ms spring with
+a little bounce, and cards that slide in and fade out (so do `hearth`,
+`linen` and `nocturne`; `nocturne` has no shadow). `frostline` moves
+with a 260 ms spring; `graphite` and `sumi` keep the shadow and no motion;
+`matte-ink` has neither.
 
 There is no reduced-motion setting to follow: scoot has none yet, and the
 compositor's `[animation] enabled` is a separate opt-in for window

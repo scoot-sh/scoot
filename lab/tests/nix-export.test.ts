@@ -27,7 +27,7 @@ describe("nix printer", () => {
   })
   it("maps the bar to bar.toml's own keys", () => {
     const b = barSettings(presetByName("hearth")!.desktop)
-    expect(b.bar).toMatchObject({ height: 36, margin: "8 16 0 16", radius: 18 })
+    expect(b.bar).toMatchObject({ height: 36, margin: "8,16,0,16", radius: 18 })
     expect(Object.keys(b)).toEqual(expect.arrayContaining(["left", "center", "right", "bar", "workspaces"]))
   })
   it("look.nix imports its own folder and declares the look", () => {
@@ -49,7 +49,7 @@ describe.skipIf(!run)("nix export evaluates against nix/modules/home.nix", () =>
     const keep = process.env.NIX_EXPORT_DIR
     const root = keep ?? mkdtempSync(join(tmpdir(), "scoot-nix-export-"))
     try {
-      const looks = resolve(__dirname, "../src/looks")
+      const looks = resolve(__dirname, "../../looks")
       const hearth = presetByName("hearth")!
       const seeded = generateFromSeeds({ base: "#1a1b26", accent: "#7aa2f7", contrast: 60 }, "seeded-night", hearth.look).look
       const cases = [

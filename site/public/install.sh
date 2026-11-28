@@ -2,7 +2,7 @@
 # scoot installer for any glibc Linux: https://www.scoot.sh/install.sh
 #
 #   curl -fsSL https://www.scoot.sh/install.sh | sh
-#   curl -fsSL https://www.scoot.sh/install.sh | sh -s -- --system --look ginger-night
+#   curl -fsSL https://www.scoot.sh/install.sh | sh -s -- --system --look afterglow
 #
 # What it does, and nothing else:
 #   1. picks a release: the newest tagged one (a single `vX.Y.Z`, or the
@@ -54,7 +54,16 @@ REPO=scoot-sh/scoot
 RELEASES_URL=${SCOOT_INSTALL_RELEASES_URL:-https://api.github.com/repos/$REPO/releases?per_page=100}
 DOWNLOAD_URL=${SCOOT_INSTALL_DOWNLOAD_URL:-https://github.com/$REPO/releases/download}
 RAW_URL=${SCOOT_INSTALL_RAW_URL:-https://raw.githubusercontent.com/$REPO}
-LOOKS="ginger-night moonrise music-desk radial-burst vinyl-sunset"
+# The shipped looks. Releases before LOOKS_SINCE ship the five that the
+# current eight replaced (RETIRED, each with its replacement): a release
+# older than that installs those, and a retired name given for a newer
+# release installs its replacement. LOOKS_SINCE is the first release whose
+# looks/ holds the eight.
+LOOKS="afterglow hearth linen nocturne sumi frostline graphite matte-ink"
+LOOKS_SINCE=0.8.0
+OLD_LOOKS_LAST=0.7.24
+RETIRED="ginger-night:hearth moonrise:sumi music-desk:linen radial-burst:afterglow vinyl-sunset:frostline"
+OLD_LOOKS="ginger-night moonrise music-desk radial-burst vinyl-sunset"
 
 system=0
 uninstall=0
@@ -90,9 +99,10 @@ Usage: install.sh [options]
                       screen (needs root; writes
                       /usr/share/wayland-sessions/scoot.desktop and leaves
                       your greeter and its config alone)
-  --look NAME         install the shipped looks and apply one:
-                      ginger-night, moonrise, music-desk, radial-burst
-                      or vinyl-sunset
+  --look NAME         install the shipped looks and apply one: afterglow,
+                      hearth, linen, nocturne, sumi, frostline,
+                      graphite or matte-ink (a retired name such as
+                      ginger-night installs the look that replaced it)
   --version V         install scoot V (a tag vV, else scoot-vV, must exist)
   --bar-version V     install scootbar V (a tag scootbar-vV must exist;
                       retired once releases share one vV tag: use --version)
@@ -163,8 +173,19 @@ while [ $# -gt 0 ]; do
     shift
 done
 
+# The look that replaced a retired one, or nothing.
+replacement_of() {
+    for pair in $RETIRED; do
+        if [ "${pair%%:*}" = "$1" ]; then
+            printf '%s\n' "${pair#*:}"
+            return 0
+        fi
+    done
+    return 1
+}
+
 if [ -n "$look" ]; then
-    case " $LOOKS " in
+    case " $LOOKS $OLD_LOOKS " in
     *" $look "*) ;;
     *) die "unknown look '$look' (one of: $LOOKS)" ;;
     esac
@@ -523,6 +544,35 @@ if [ -n "$look" ] && [ "$unified" = 1 ]; then
     fi
 fi
 
+# Which five or eight looks this release ships, and what --look means for
+# it. A per-package tag predates the unified releases, so it ships the old
+# five; the catalog fetch decides as before.
+if [ -n "$look" ]; then
+    since_major=${LOOKS_SINCE%%.*}
+    since_rest=${LOOKS_SINCE#*.}
+    since_minor=${since_rest%%.*}
+    old_release=1
+    if [ "$unified" = 1 ]; then
+        look_major=${version%%.*}
+        look_rest=${version#*.}
+        look_minor=${look_rest%%.*}
+        if [ "$look_major" -gt "$since_major" ] 2>/dev/null \
+            || { [ "$look_major" -eq "$since_major" ] 2>/dev/null && [ "$look_minor" -ge "$since_minor" ] 2>/dev/null; }; then
+            old_release=0
+        fi
+    fi
+    if [ "$old_release" = 1 ]; then
+        case " $OLD_LOOKS " in
+        *" $look "*) ;;
+        *) die "this release ($scoot_tag) predates the look '$look' (it ships: $OLD_LOOKS); install v$LOOKS_SINCE or later for it" ;;
+        esac
+        LOOKS=$OLD_LOOKS
+    elif new_look=$(replacement_of "$look"); then
+        note "the look '$look' is retired: installing '$new_look', which replaced it"
+        look=$new_look
+    fi
+fi
+
 # What is already installed (the record written by an earlier run, beside
 # the manifest). Absent before this change: then nothing is current.
 # bin_dir pins the record to its destination: a re-run with a different
@@ -819,10 +869,53 @@ install_look_catalog() {
         # The look's static terminal leaves, when the release ships
         # them: best-effort (older releases and looks without leaves
         # 404, and that is fine -- apply renders whatever is there).
-        for leaf in apps/helix.toml apps/btop.theme apps/starship.toml; do
+        for leaf in apps/helix.toml apps/btop.theme apps/starship.toml apps/nvim.lua; do
             place_look_optional "$l/$leaf"
         done
     done
+}
+
+# On a release that ships the current looks, remove the retired five from
+# the catalog this script installed earlier: only files the manifest
+# records under <looks_dest>/<retired>/, never anything else (a user's own
+# look, a file added by hand), then the directories they emptied. Their
+# names then resolve to the looks that replaced them, as everywhere else.
+prune_retired_looks() {
+    [ "$LOOKS" != "$OLD_LOOKS" ] || return 0
+    [ -f "$manifest" ] || return 0
+    : >"$tmp/pruned"
+    for l in $OLD_LOOKS; do
+        grep -F -- "$looks_dest/$l/" "$manifest" >>"$tmp/pruned" || true
+    done
+    [ -s "$tmp/pruned" ] || return 0
+    while IFS= read -r path; do
+        case "$path" in
+        "$looks_dest"/*/*) ;;
+        *) continue ;;
+        esac
+        if [ "$dry_run" = 1 ]; then
+            say "would remove the retired look file $path"
+        elif [ -f "$path" ] && [ ! -L "$path" ]; then
+            $sudo rm -f -- "$path"
+        fi
+    done <"$tmp/pruned"
+    for l in $OLD_LOOKS; do
+        rmdir_empty "$looks_dest/$l/apps"
+        rmdir_empty "$looks_dest/$l"
+    done
+    [ "$dry_run" = 0 ] || return 0
+    grep -F -x -v -f "$tmp/pruned" "$manifest" >"$tmp/manifest.kept" || true
+    $sudo install -m 644 "$tmp/manifest.kept" "$manifest"
+    note "removed the looks retired in 0.8 ($OLD_LOOKS) from $looks_dest; their names now apply the looks that replaced them"
+}
+
+# The ref to read look L's example configs from: this release's for a
+# look it ships, else the last release that shipped the retired look.
+examples_ref() {
+    case " $LOOKS " in
+    *" $1 "*) printf '%s\n' "$source_ref" ;;
+    *) printf 'v%s\n' "$OLD_LOOKS_LAST" ;;
+    esac
 }
 
 # What an earlier --look run wrote for look L: the example's whole
@@ -837,7 +930,7 @@ old_look_file() {
     l=$1
     which=$2
     out=$3
-    fetch "$RAW_URL/$source_ref/docs/examples/$l/$which" "$out" || {
+    fetch "$RAW_URL/$(examples_ref "$l")/docs/examples/$l/$which" "$out" || {
         note "could not download the $l example for comparison; its configs are left alone"
         return 1
     }
@@ -930,7 +1023,9 @@ migrate_look_configs() {
         name=${cfg##*:}
         file=$user_config_home/scoot/$name
         [ -f "$file" ] || continue
-        for l in $LOOKS; do
+        # Only the five looks before LOOKS_SINCE had whole example
+        # configs an earlier run could have written.
+        for l in $OLD_LOOKS; do
             old_look_file "$l" "$which" "$tmp/old-$l-$which" || continue
             if cmp -s "$file" "$tmp/old-$l-$which"; then
                 # A symlink (home-manager, dotfiles) is never written
@@ -952,7 +1047,14 @@ migrate_look_configs() {
                     note "could not migrate $file (no temp file); left alone"
                     break
                 }
-                if strip_look_keys "$which" "$looks_dest/$l/look.toml" <"$file" >"$tmp_new"; then
+                old_toml=$looks_dest/$l/look.toml
+                if [ ! -f "$old_toml" ]; then
+                    # A retired look is not in this catalog: read its
+                    # bar overrides from the release that shipped it.
+                    old_toml=$tmp/old-$l-look.toml
+                    fetch "$RAW_URL/$(examples_ref "$l")/looks/$l/look.toml" "$old_toml" 2>/dev/null || rm -f "$old_toml"
+                fi
+                if strip_look_keys "$which" "$old_toml" <"$file" >"$tmp_new"; then
                     mode=$(stat -c %a "$file" 2>/dev/null || stat -f %Lp "$file" 2>/dev/null || true)
                     if [ -n "$mode" ]; then chmod "$mode" "$tmp_new" 2>/dev/null || true; fi
                     mv -f "$tmp_new" "$file"
@@ -1051,6 +1153,7 @@ if [ -n "$look" ]; then
     run_look_apply || look_error="the look was not applied (see above); the binaries and the catalog are installed, so fix the cause and re-run with --look"
     if [ -z "$look_error" ]; then
         migrate_look_configs
+        prune_retired_looks
     fi
 fi
 

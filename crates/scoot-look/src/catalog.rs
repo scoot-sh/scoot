@@ -61,6 +61,13 @@ impl Catalog {
         self.entries.iter().find(|entry| entry.name == name)
     }
 
+    /// The replacement to use for `name` when it names a look retired from
+    /// the shipped catalog that this catalog no longer holds
+    /// ([`crate::retired::migrate`]): `None` for every name it holds.
+    pub fn migrate(&self, name: &str) -> Option<&'static str> {
+        crate::retired::migrate(name, |n| self.find(n).is_some())
+    }
+
     /// The `(RawLook, Origin)` map `resolve` takes, over winning entries.
     pub fn sources(&self) -> BTreeMap<String, (RawLook, Origin)> {
         self.entries

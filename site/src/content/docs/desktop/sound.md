@@ -33,7 +33,7 @@ and unbound; see the keymap below).
 The OSD draws on the **`overlay`** layer with the look's colors
 (background and text, accent fill, active-ring border, dim while
 muted, urgent past full), above fullscreen windows, so a fullscreen
-game never swallows the volume bar (music-desk paper and blue over a
+game never swallows the volume bar (here in paper and blue over a
 fullscreen terminal):
 
 ![The volume OSD over a fullscreen terminal: the bar draws above the fullscreen window](../../../assets/audio-osd-fullscreen.png)

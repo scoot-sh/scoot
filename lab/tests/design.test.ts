@@ -219,7 +219,7 @@ describe("generateLook", () => {
   it("says what it inherited, and starts clean with from: null", () => {
     const r = d.generateLook({ seeds, name: "harbor" }) as Extract<ReturnType<Design["generateLook"]>, { ok: true }>
     expect(r.ok).toBe(true)
-    expect(r.inherited.from).toBe("hearth")
+    expect(r.inherited.from).toBe("afterglow")
     expect(r.inherited.wallpaper).toBe("base scene")
     expect(r.note).toContain("from: null")
     const clean = d.generateLook({ seeds, name: "harbor", base: null }) as typeof r

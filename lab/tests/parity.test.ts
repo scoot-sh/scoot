@@ -32,6 +32,7 @@ const BIN = process.env.SCOOT_LOOK_BIN
 const REQUIRE = process.env.SCOOT_LOOK_REQUIRE === "1"
 const LOOKS = fileURLToPath(new URL("../../looks", import.meta.url))
 const LAB_LOOKS = fileURLToPath(new URL("../src/looks", import.meta.url))
+const looksIn = (root: string) => (existsSync(root) ? readdirSync(root).filter((d) => existsSync(join(root, d, "look.toml"))) : [])
 const ORIGINS: Origin[] = ["user", "shipped"]
 
 type Verdict = "accept" | "refuse"
@@ -91,7 +92,6 @@ describe("parity with scoot-look validate", () => {
   afterAll(() => root && rmSync(root, { recursive: true, force: true }))
 
   it("covers every shipped and lab look, and loads them all", () => {
-    const looksIn = (root: string) => readdirSync(root).filter((d) => existsSync(join(root, d, "look.toml")))
     expect(PRESETS.filter((p) => p.origin === "shipped").map((p) => p.name).sort()).toEqual(looksIn(LOOKS).sort())
     expect(PRESETS.filter((p) => p.origin === "lab").map((p) => p.name).sort()).toEqual(looksIn(LAB_LOOKS).sort())
     expect(PRESET_ERRORS).toEqual([])

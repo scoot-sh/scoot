@@ -52,8 +52,8 @@ export interface Case {
 }
 
 export const CASES: Case[] = [
-  // Real images, sampled by `scootbg sample-image`: three shipped
-  // wallpapers and a lab wallpaper rendered by scripts/wallpapers.cjs.
+  // Real images, sampled by `scootbg sample-image`: the wallpapers of three
+  // looks retired in 0.8 and afterglow's, rendered by scripts/wallpapers.cjs.
   { name: "moonrise", pixels: "moonrise.ppm" },
   { name: "music-desk", pixels: "music-desk.ppm" },
   { name: "music-desk-dark", pixels: "music-desk.ppm", polarity: "dark" },

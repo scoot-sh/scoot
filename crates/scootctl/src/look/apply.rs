@@ -253,6 +253,7 @@ pub fn validate_entry(
     let merged = resolve(&catalog.sources(), name)
         .map_err(|error| format!("cannot resolve `{name}`: {error}"))?;
     let mut validation = Validation::default();
+    validation.notes.extend(retired_base_notes(&chain, catalog));
     let report = check_contrast(&merged, entry.origin);
     for refusal in report.refusals() {
         validation.errors.push(format!(
@@ -379,6 +380,7 @@ pub fn validate_dir(
         return Ok(validation);
     }
     let (chain, merged) = resolve_dir(raw, origin, bytes, canonical, catalog)?;
+    validation.notes.extend(retired_base_notes(&chain, catalog));
     let report = check_contrast(&merged, origin);
     for refusal in report.refusals() {
         validation.errors.push(format!(
@@ -1335,6 +1337,24 @@ pub(crate) fn collect_chain(catalog: &Catalog, name: &str) -> Result<Vec<ChainEn
     collect_chain_from(catalog, name, true)
 }
 
+/// One note per look in `chain` whose `extends` names a retired shipped
+/// look that resolved to its replacement ([`scoot_look::retired`]).
+pub(crate) fn retired_base_notes(chain: &[ChainEntry], catalog: &Catalog) -> Vec<String> {
+    chain
+        .iter()
+        .filter_map(|link| {
+            let base = link.entry.raw.extends.as_deref()?;
+            let new = catalog.migrate(base)?;
+            Some(format!(
+                "`{}` extends `{base}`, which is retired from scoot's shipped looks: it now extends `{new}` \
+                 (set `extends = \"{new}\"` in {} to stop this note)",
+                link.entry.name,
+                link.entry.manifest_dir.join("look.toml").display()
+            ))
+        })
+        .collect()
+}
+
 /// [`collect_chain`], with the root flag explicit: a directory resolving
 /// its own `extends` base walks the base as a non-root, so an installed
 /// base is refused the same way `resolve` refuses it.
@@ -1363,8 +1383,15 @@ fn collect_into(
             chain.join(" -> ")
         ));
     }
+    // A retired shipped base follows its replacement, as `resolve` does.
+    let renamed = if root { None } else { catalog.migrate(name) };
+    let retired = renamed.map(|_| name);
+    let name = renamed.unwrap_or(name);
     if chain.contains(&name.to_owned()) {
-        return Err(format!("extends cycle: {} -> {name}", chain.join(" -> ")));
+        return Err(match retired {
+            Some(old) => scoot_look::retired::cycle_message(chain, old, name),
+            None => format!("extends cycle: {} -> {name}", chain.join(" -> ")),
+        });
     }
     let entry = catalog
         .find(name)
@@ -3172,6 +3199,15 @@ pub fn apply_with_live(
     })?;
     let _lock = acquire_lock(state_dir, options.lock_wait).map_err(refuse)?;
     let mut report = ApplyReport::default();
+    // A retired shipped name (from a script, a `look auto` unit or habit)
+    // applies the look that replaced it, and says so.
+    let name = match catalog.migrate(name) {
+        Some(new) => {
+            report.notes.push(scoot_look::retired::note(name, new));
+            new
+        }
+        None => name,
+    };
     // The link is derived from the record: repair it first, so a crash
     // between the two renames heals here.
     match ensure_link(state_dir).map_err(refuse)? {
@@ -3210,6 +3246,7 @@ pub fn apply_with_live(
         .find(name)
         .ok_or_else(|| refuse(unknown_look(name, catalog)))?;
     let chain = collect_chain(catalog, name).map_err(refuse)?;
+    report.notes.extend(retired_base_notes(&chain, catalog));
     let merged = resolve(&catalog.sources(), name)
         .map_err(|error| refuse(format!("cannot resolve `{name}`: {error}")))?;
     let contrast = check_contrast(&merged, entry.origin);

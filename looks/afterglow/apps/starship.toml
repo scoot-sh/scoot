@@ -1,0 +1,20 @@
+# The "afterglow" prompt for starship, in Afterglow's palette. The look's
+# apps/starship.toml static leaf.
+add_newline = false
+format = "$directory$git_branch$nix_shell$cmd_duration$character"
+[directory]
+style = "bold #FD8C60"
+truncation_length = 3
+[git_branch]
+symbol = " "
+style = "#ECBAF7"
+format = "[$symbol$branch]($style) "
+[nix_shell]
+symbol = " "
+style = "#A7E0D5"
+format = "[$symbol]($style)"
+[cmd_duration]
+style = "#8E918D"
+[character]
+success_symbol = "[❯](bold #FD8C60)"
+error_symbol = "[❯](bold #FF9580)"

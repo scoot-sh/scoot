@@ -1,0 +1,20 @@
+# The "frostline" prompt for starship, in Frostline's palette. The look's
+# apps/starship.toml static leaf.
+add_newline = false
+format = "$directory$git_branch$nix_shell$cmd_duration$character"
+[directory]
+style = "bold #FFB199"
+truncation_length = 3
+[git_branch]
+symbol = " "
+style = "#E2C2FF"
+format = "[$symbol$branch]($style) "
+[nix_shell]
+symbol = " "
+style = "#AAEEF2"
+format = "[$symbol]($style)"
+[cmd_duration]
+style = "#B0B9D0"
+[character]
+success_symbol = "[❯](bold #FFB199)"
+error_symbol = "[❯](bold #FFA6A6)"

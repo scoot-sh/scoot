@@ -1,7 +1,7 @@
 // A look whose wallpaper owns one gradient (the Superlogical idea) takes
 // its accent from that gradient instead of from a separate seed, so the
 // bar, ring and launcher matches read as part of the picture. The gradient
-// is data (src/looks/<look>/gradient.json), shared by the wallpaper
+// is data (looks/<look>/gradient.json (the repository's looks/)), shared by the wallpaper
 // generator and by the test that pins the look's accent to it.
 
 import { contrastRatio, hexToOklch, mixOklab } from "./color"

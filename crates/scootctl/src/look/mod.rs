@@ -168,10 +168,23 @@ pub enum NewSource {
     Image {
         path: PathBuf,
         polarity: Option<scoot_look::schema::Polarity>,
-        /// `--base LOOK`: extend this source look, overriding only the
-        /// colors the image decides.
-        base: Option<String>,
+        /// What the generated look extends.
+        base: ImageBase,
     },
+}
+
+/// What a look generated from an image extends.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ImageBase {
+    /// No flag: the shipped look for the image's polarity
+    /// ([`scoot_look::from_image::default_base`]), or a complete look when
+    /// the catalog does not hold it.
+    Default,
+    /// `--base LOOK`: extend this source look, overriding only the colors
+    /// the image decides.
+    Named(String),
+    /// `--no-base`: a complete look with scoot's default structure.
+    None,
 }
 
 /// Which catalog step a `Cycle` command takes.
@@ -202,7 +215,7 @@ pub const LOOK_USAGE: &str = "\
     look pick [--json]
     look sync [--no-toolkit] [--json]
     look toolkit [on|off] [--json]
-    look new NAME (--from BASE | --from-image PATH [--dark | --light] [--base LOOK]) [--json]
+    look new NAME (--from BASE | --from-image PATH [--dark | --light] [--base LOOK | --no-base]) [--json]
     look watch DIR [--no-toolkit] [--origin shipped|declared|user|installed] [--json]
     look preview [NAME] [--capture] [--out FILE] [--width N] [--height N] [--timeout SECS] [--origin shipped|declared|user|installed] [--json]
     look install PATH|GIT-URL [--trust] [--json]
@@ -463,8 +476,10 @@ COMMANDS:
                 installed), or generated from an image (`--from-image`:
                 palette, terminal colors and wallpaper from the picture,
                 every contrast pair held to the shipped bars; polarity
-                from the image unless --dark or --light; --base LOOK
-                extends a designed look and overrides only its colors)
+                from the image unless --dark or --light; the look extends
+                afterglow (dark) or linen (light) and overrides only its
+                colors; --base LOOK names another base, --no-base makes
+                a complete look)
     watch       validate and apply a source directory on every save,
                 debounced, rendering into one reused cache slot; an invalid
                 save is refused loudly and the last good look stays; runs
@@ -904,6 +919,7 @@ fn parse_new(positionals: &[String]) -> Result<Command, Error> {
     let mut base: Option<String> = None;
     let mut image: Option<String> = None;
     let mut image_base: Option<String> = None;
+    let mut no_base = false;
     let mut polarity: Option<scoot_look::schema::Polarity> = None;
     let mut words = positionals.iter();
     while let Some(word) = words.next() {
@@ -928,7 +944,12 @@ fn parse_new(positionals: &[String]) -> Result<Command, Error> {
         )? {
             continue;
         }
-        if word == "--dark" || word == "--light" {
+        if word == "--no-base" {
+            if no_base {
+                return Err(Error::Unknown(word.clone()));
+            }
+            no_base = true;
+        } else if word == "--dark" || word == "--light" {
             if polarity.is_some() {
                 return Err(Error::Unknown(word.clone()));
             }
@@ -954,10 +975,10 @@ fn parse_new(positionals: &[String]) -> Result<Command, Error> {
             });
         }
         (Some(base), None) => {
-            if image_base.is_some() {
+            if image_base.is_some() || no_base {
                 return Err(Error::Invalid {
-                    what: "flag (--base goes with --from-image; --from already names the base)",
-                    value: "--base".to_owned(),
+                    what: "flag (--base and --no-base go with --from-image; --from already names the base)",
+                    value: if no_base { "--no-base" } else { "--base" }.to_owned(),
                 });
             }
             if let Some(polarity) = polarity {
@@ -970,13 +991,24 @@ fn parse_new(positionals: &[String]) -> Result<Command, Error> {
             NewSource::Base(base)
         }
         (None, Some(image)) => {
-            if let Some(base) = &image_base {
-                check_name(base)?;
-            }
+            let base = match (image_base, no_base) {
+                (Some(_), true) => {
+                    return Err(Error::Invalid {
+                        what: "flag (give --base LOOK or --no-base, not both)",
+                        value: "--no-base".to_owned(),
+                    });
+                }
+                (Some(base), false) => {
+                    check_name(&base)?;
+                    ImageBase::Named(base)
+                }
+                (None, true) => ImageBase::None,
+                (None, false) => ImageBase::Default,
+            };
             NewSource::Image {
                 path: PathBuf::from(image),
                 polarity,
-                base: image_base,
+                base,
             }
         }
         (None, None) => return Err(Error::Missing(MISSING)),
@@ -1366,7 +1398,7 @@ pub fn run(look: &Look) -> Result<(), String> {
                     polarity,
                     base,
                 },
-        } => new::run_new_from_image(look, name, path, *polarity, base.as_deref()),
+        } => new::run_new_from_image(look, name, path, *polarity, base),
         Command::Watch {
             dir,
             no_toolkit,
@@ -1396,6 +1428,22 @@ pub fn run(look: &Look) -> Result<(), String> {
         Command::Save { name } => run_save(look, name),
         Command::Wiring => run_wiring(look),
         Command::Auto { action } => auto::run(look, action),
+    }
+}
+
+/// `name`, or the shipped look that replaced it when `name` is a retired
+/// shipped look the catalog no longer holds (said once on stderr, so a
+/// `--json` document on stdout stays whole).
+fn migrated<'a>(catalog: &Catalog, name: &'a str) -> &'a str {
+    match catalog.migrate(name) {
+        Some(new) => {
+            output::warn(format_args!(
+                "note: {}",
+                scoot_look::retired::note(name, new)
+            ));
+            new
+        }
+        None => name,
     }
 }
 
@@ -1573,6 +1621,7 @@ fn run_current(look: &Look) -> Result<(), String> {
 
 fn run_show(look: &Look, name: &str) -> Result<(), String> {
     let catalog = discover();
+    let name = migrated(&catalog, name);
     let entry = catalog
         .find(name)
         .ok_or_else(|| unknown_look_here(name, &catalog))?;
@@ -1786,6 +1835,7 @@ fn run_validate(look: &Look, target: &str, origin: Origin, trust: bool) -> Resul
             return Err(not_a_dir(target, "validate"));
         }
     } else {
+        let target = migrated(&catalog, target);
         let mut validation = validate_entry(&catalog, target, &checks, trust, None)?;
         if origin != Origin::User {
             validation.notes.push(
@@ -1854,7 +1904,7 @@ fn run_build(
                 "note: `--origin` ignored for catalog names: the origin comes from the directory"
             ));
         }
-        BuildTarget::Name(target.to_owned())
+        BuildTarget::Name(migrated(&catalog, target).to_owned())
     };
     let report = build_to_out(&build_target, out, &catalog, &checks, trust, None)?;
     let notes = dedup_notes(report.notes.clone());
@@ -2676,6 +2726,7 @@ fn run_toolkit(look: &Look, action: Option<bool>) -> Result<(), String> {
 /// along, but only a hard refusal fails the run.
 fn run_new(look: &Look, name: &str, base: &str) -> Result<(), String> {
     let catalog = discover();
+    let base = migrated(&catalog, base);
     let dir = new::create_new(name, base, &catalog)?;
     let checks = apply::ProdChecks::new();
     let validation = apply::validate_dir(&dir, Origin::User, &catalog, &checks, false, None)?;

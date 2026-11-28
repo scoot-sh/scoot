@@ -61,7 +61,7 @@ fn spec() -> Vec<SpecRow> {
             globals(vec![("--names", None)]),
         ),
         ("current", vec!["current"], globals(vec![])),
-        ("show", vec!["show", "moonrise"], globals(vec![])),
+        ("show", vec!["show", "hearth"], globals(vec![])),
         (
             "validate",
             vec!["validate", "./my-look"],
@@ -78,7 +78,7 @@ fn spec() -> Vec<SpecRow> {
         ),
         (
             "apply",
-            vec!["apply", "moonrise"],
+            vec!["apply", "hearth"],
             globals(vec![
                 ("--for", Some("20")),
                 ("--keep", None),
@@ -99,8 +99,8 @@ fn spec() -> Vec<SpecRow> {
         ("toolkit", vec!["toolkit", "off"], globals(vec![])),
         (
             "new",
-            vec!["new", "mine", "--from", "moonrise"],
-            globals(vec![("--from", Some("moonrise"))]),
+            vec!["new", "mine", "--from", "hearth"],
+            globals(vec![("--from", Some("hearth"))]),
         ),
         (
             "new",
@@ -109,7 +109,8 @@ fn spec() -> Vec<SpecRow> {
                 ("--from-image", Some("wall.jpg")),
                 ("--dark", None),
                 ("--light", None),
-                ("--base", Some("moonrise")),
+                ("--base", Some("hearth")),
+                ("--no-base", None),
             ]),
         ),
         (
@@ -119,7 +120,7 @@ fn spec() -> Vec<SpecRow> {
         ),
         (
             "preview",
-            vec!["preview", "moonrise"],
+            vec!["preview", "hearth"],
             globals(vec![
                 ("--capture", None),
                 ("--out", Some("/tmp/shot.png")),
@@ -141,8 +142,8 @@ fn spec() -> Vec<SpecRow> {
         ),
         (
             "export",
-            vec!["export", "moonrise"],
-            globals(vec![("--out", Some("/tmp/moonrise.tar"))]),
+            vec!["export", "hearth"],
+            globals(vec![("--out", Some("/tmp/hearth.tar"))]),
         ),
         ("save", vec!["save", "my-tweak"], globals(vec![])),
         ("wiring", vec!["wiring"], globals(vec![])),
@@ -153,13 +154,13 @@ fn spec() -> Vec<SpecRow> {
                 "--light",
                 "dawn",
                 "--dark",
-                "moonrise",
+                "hearth",
                 "--schedule",
                 "07:00/19:00",
             ],
             globals(vec![
                 ("--light", Some("dawn")),
-                ("--dark", Some("moonrise")),
+                ("--dark", Some("hearth")),
                 ("--schedule", Some("07:00/19:00")),
             ]),
         ),
@@ -170,12 +171,12 @@ fn spec() -> Vec<SpecRow> {
                 "--light",
                 "dawn",
                 "--dark",
-                "moonrise",
+                "hearth",
                 "--follow-portal",
             ],
             globals(vec![
                 ("--light", Some("dawn")),
-                ("--dark", Some("moonrise")),
+                ("--dark", Some("hearth")),
                 ("--follow-portal", None),
             ]),
         ),
@@ -186,7 +187,7 @@ fn spec() -> Vec<SpecRow> {
                 "--light",
                 "dawn",
                 "--dark",
-                "moonrise",
+                "hearth",
                 "--sun",
                 "--latitude",
                 "51.5074",
@@ -195,7 +196,7 @@ fn spec() -> Vec<SpecRow> {
             ],
             globals(vec![
                 ("--light", Some("dawn")),
-                ("--dark", Some("moonrise")),
+                ("--dark", Some("hearth")),
                 ("--sun", None),
                 ("--latitude", Some("51.5074")),
                 ("--longitude", Some("-0.1278")),

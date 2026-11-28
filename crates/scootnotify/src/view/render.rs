@@ -603,8 +603,9 @@ fn paint_line(
     }
 }
 
-/// Paints the progress bar into its track (`bar`, in device pixels): a dim
-/// track, the `selection` fill for the first `value` percent.
+/// Paints the progress bar into its track (`bar`, in device pixels): the
+/// [`Look::progress_track`], the `accent` fill for the first `value`
+/// percent.
 fn paint_progress(canvas: &mut Canvas<'_>, bar: Rect, look: &Look, value: u8) {
     canvas.fill_rect(
         Span {
@@ -613,7 +614,7 @@ fn paint_progress(canvas: &mut Canvas<'_>, bar: Rect, look: &Look, value: u8) {
         },
         bar.y,
         bar.y + bar.height,
-        look.theme.dim,
+        look.progress_track(),
     );
     let fill = bar.width * u32::from(value.min(100)) / 100;
     if fill > 0 {

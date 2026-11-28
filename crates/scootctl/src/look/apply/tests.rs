@@ -884,6 +884,170 @@ fn an_unknown_look_refuses_and_touches_nothing() {
 }
 
 #[test]
+fn a_retired_shipped_name_applies_its_replacement_with_a_note() {
+    // `vinyl-sunset` left the shipped catalog; a script or `look auto`
+    // unit that still names it applies `frostline`, which replaced it.
+    let scratch = scratch("retired");
+    let root = scratch.path();
+    let sources = root.join("looks");
+    write_look(&sources, "frostline", "");
+    let catalog = discover_ordered(&[(sources, Origin::Shipped)]);
+    let fonts = root.join("fonts");
+    std::fs::create_dir_all(&fonts).expect("a fonts dir");
+    let checks = FakeChecks::with_fonts(&fonts);
+    let mut compositor = FakeCompositor::not_running();
+    let report = apply_with_live(
+        "vinyl-sunset",
+        &options(),
+        &catalog,
+        &root.join("cache"),
+        &root.join("state"),
+        Some(&root.join("config")),
+        &mut compositor,
+        &[],
+        &checks,
+        &FakeDconf::absent(),
+        &ScriptedLeaves::failing(),
+        &[],
+    )
+    .expect("the replacement applies");
+    assert_eq!(report.name, "frostline");
+    assert_eq!(record_of(&root.join("state")).name, "frostline");
+    assert!(
+        report
+            .notes
+            .iter()
+            .any(|note| note.contains("`vinyl-sunset`") && note.contains("`frostline`")),
+        "{:?}",
+        report.notes
+    );
+}
+
+#[test]
+fn a_user_look_named_like_a_retired_one_applies_as_itself() {
+    let scratch = scratch("retired-own");
+    let root = scratch.path();
+    let sources = root.join("looks");
+    write_look(&sources, "frostline", "");
+    write_look(&sources, "vinyl-sunset", "");
+    let catalog = discover_ordered(&[(sources, Origin::User)]);
+    let fonts = root.join("fonts");
+    std::fs::create_dir_all(&fonts).expect("a fonts dir");
+    let checks = FakeChecks::with_fonts(&fonts);
+    let mut compositor = FakeCompositor::not_running();
+    let report = apply_with_live(
+        "vinyl-sunset",
+        &options(),
+        &catalog,
+        &root.join("cache"),
+        &root.join("state"),
+        Some(&root.join("config")),
+        &mut compositor,
+        &[],
+        &checks,
+        &FakeDconf::absent(),
+        &ScriptedLeaves::failing(),
+        &[],
+    )
+    .expect("the user's own look applies");
+    assert_eq!(report.name, "vinyl-sunset");
+    assert!(
+        !report
+            .notes
+            .iter()
+            .any(|note| note.contains("is retired from")),
+        "{:?}",
+        report.notes
+    );
+}
+
+#[test]
+fn a_user_look_extending_a_retired_base_applies_over_its_replacement() {
+    let scratch = scratch("retired-base");
+    let root = scratch.path();
+    let shipped = root.join("shipped");
+    write_look(&shipped, "sumi", "");
+    let user = root.join("user");
+    let child = user.join("mine");
+    std::fs::create_dir_all(&child).expect("a look dir");
+    std::fs::write(
+        child.join("look.toml"),
+        "schema = 1\nname = \"mine\"\ntitle = \"Mine\"\nextends = \"moonrise\"\n",
+    )
+    .expect("a child look");
+    let catalog = discover_ordered(&[(user, Origin::User), (shipped, Origin::Shipped)]);
+    let fonts = root.join("fonts");
+    std::fs::create_dir_all(&fonts).expect("a fonts dir");
+    let checks = FakeChecks::with_fonts(&fonts);
+    let mut compositor = FakeCompositor::not_running();
+    let report = apply_with_live(
+        "mine",
+        &options(),
+        &catalog,
+        &root.join("cache"),
+        &root.join("state"),
+        Some(&root.join("config")),
+        &mut compositor,
+        &[],
+        &checks,
+        &FakeDconf::absent(),
+        &ScriptedLeaves::failing(),
+        &[],
+    )
+    .expect("a child of a retired base applies");
+    assert_eq!(report.name, "mine");
+    assert!(
+        report
+            .notes
+            .iter()
+            .any(|note| note.contains("extends `moonrise`") && note.contains("`sumi`")),
+        "{:?}",
+        report.notes
+    );
+}
+
+#[test]
+fn a_look_extending_its_retired_predecessor_names_the_retirement() {
+    // A user `sumi` that still extends `moonrise`: moonrise now means sumi,
+    // so the chain is itself. The refusal says why and how to fix it.
+    let scratch = scratch("retired-self");
+    let root = scratch.path();
+    let user = root.join("user");
+    let own = user.join("sumi");
+    std::fs::create_dir_all(&own).expect("a look dir");
+    std::fs::write(
+        own.join("look.toml"),
+        "schema = 1\nname = \"sumi\"\ntitle = \"Mine\"\nextends = \"moonrise\"\n",
+    )
+    .expect("a look");
+    let catalog = discover_ordered(&[(user, Origin::User)]);
+    let checks = FakeChecks::default();
+    let mut compositor = FakeCompositor::not_running();
+    let failure = apply_with_live(
+        "sumi",
+        &options(),
+        &catalog,
+        &root.join("cache"),
+        &root.join("state"),
+        Some(&root.join("config")),
+        &mut compositor,
+        &[],
+        &checks,
+        &FakeDconf::absent(),
+        &ScriptedLeaves::failing(),
+        &[],
+    )
+    .expect_err("a self-extension refuses");
+    assert!(
+        failure
+            .message
+            .contains("`moonrise` is retired and now means `sumi`"),
+        "{}",
+        failure.message
+    );
+}
+
+#[test]
 fn an_invalid_name_refuses_before_any_path_join() {
     let fixture = fixture("badname");
     let checks = FakeChecks::default();

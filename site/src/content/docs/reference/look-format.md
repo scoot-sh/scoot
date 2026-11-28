@@ -13,7 +13,7 @@ with the same binary a Nix install uses at build time.
 A source look is what an author writes:
 
 ```sh
-ls ~/.local/share/scoot/user-looks/moonrise/
+ls ~/.local/share/scoot/user-looks/dusk/
 # look.toml  wallpaper.png  fonts/  preview.png  apps/
 ```
 
@@ -44,8 +44,8 @@ overrides.
 
 ```toml
 schema = 1
-name = "moonrise"
-title = "Moonrise"
+name = "dusk"
+title = "Dusk"
 description = "Slate navy."
 polarity = "dark"
 license = "MIT"
@@ -79,7 +79,7 @@ color = "#2B3648"
 | Section | Keys (type, default) |
 |---|---|
 | `palette` | Thirteen `#rrggbb` roles. Required: `background`, `foreground`, `dim`, `accent`, `urgent`. Defaults: `surface` = `background`; `hover` = `accent`; `focus` = `accent`; `border` = `dim`; `accent-fg` = `background`; `selection` = `accent`; `selection-text` = `accent-fg`; `match` = `hover`. |
-| `terminal` | `colors`: exactly 16 `#rrggbb` hues, hand-placed. No table means no foot fragment, never a synthesized palette. Renders the themed fragment (`[main]` `initial-color-theme` plus `[colors-dark]`/`[colors-light]`, needs foot 1.26+); against an older foot the apply renders the legacy `[colors]` fragment instead, with a note. |
+| `terminal` | `colors`: exactly 16 `#rrggbb` hues, hand-placed. No table means no foot fragment, never a synthesized palette. Renders the themed fragment (`[main]` `initial-color-theme` plus `[colors-dark]`/`[colors-light]`, each with the look's `background` and `foreground` and the 16 hues; needs foot 1.26+); against an older foot the apply renders the legacy `[colors]` fragment instead, with a note. |
 | `fonts` | `ui`, `sans`, `mono`: family names. `size`: points, desktop text. `popup-size`: default = `size`. `app-size`: default = `12`. `terminal-size`: default = `size`. Sizes convert to pixels as `clamp(1, 256, (pt * 4 + 1) / 3)`. A named family that is not installed falls back with a note (the look's other families first, then fontconfig's generic answer); only a box with no usable font file at all refuses. |
 | `fonts.files` | Bundled files in `fonts/`: `ui`, `sans` or `mono` to a `.ttf` or `.otf` path. License required. A bundled face wins over the fallback chain for its key. |
 | `fonts.nix` | Nixpkgs attribute paths: `ui`, `sans` or `mono` to one to eight `Name.segment` paths. Resolved only with `lib.attrByPath` against `pkgs`. Nix-only; a non-Nix box resolves families with `fc-match`. |
@@ -88,7 +88,7 @@ color = "#2B3648"
 | `effects` | Depth and motion tokens, all optional and unset by default. `shadow`: `none`, `soft`, `deep` or `glow`. `fill`: `solid` or `gradient`. `motion`: `none`, `ease-out` or `spring`. `motion-duration-ms`: 0 to 1000. `motion-bounce`: 0.0 to 1.0. `scootnotify`, `scootlaunch` and `scootbar` read them. A look that sets none renders exactly the fragments it did before. See [notification depth](../scootnotify/configure.md#depth) and [motion](../scootnotify/configure.md#motion), the [launcher's](../scootlaunch/panel.md#depth-and-motion), and the [bar's](../scootbar/configure.md#shape-opacity-and-depth). To set them for every look without editing one, use the `[effects]`, `[card]` and `[title]` tables of `notify.toml` and `launch.toml` ([notifier](../scootnotify/configure.md#effects-over-any-look), [launcher](../scootlaunch/panel.md#effects-over-any-look)), and the `[effects]` table of `bar.toml` (the [bar's own](../scootbar/configure.md#effects-over-any-look)). |
 | `state` | The state ladder, optional: popup row fills, the frame's hairline and a lit top edge, each a color role at an alpha. Absent: nothing changes. See [State ladder](#state-ladder). |
 | `cursor` | `theme`: name, required. `size`: 4 to 256, default 24. `accent`: `#rrggbb` or `"none"`, default = `focus`. `body`: optional `#rrggbb`; a look leaves it alone unless set. |
-| `wallpaper` | One unit, never merged per key: `image` or `color`, never both. `image` is a path inside the look dir, or `https://` plus a required 64-hex `sha256`. `mode`: `fill`, `fit`, `stretch`, `center` or `tile` (image only; a color wallpaper carries no `mode` or `fill`). `fill`: default = `background`. `transition`: `none`, `fade`, `wipe` or `grow` (default `none`; the five shipped looks set `fade`, which animates at scootbg's defaults: 500 ms, `ease-out`). |
+| `wallpaper` | One unit, never merged per key: `image` or `color`, never both. `image` is a path inside the look dir, or `https://` plus a required 64-hex `sha256`. `mode`: `fill`, `fit`, `stretch`, `center` or `tile` (image only; a color wallpaper carries no `mode` or `fill`). `fill`: default = `background`. `transition`: `none`, `fade`, `wipe` or `grow` (default `none`; the shipped looks set `fade`, which animates at scootbg's defaults: 500 ms, `ease-out`). |
 | `icons` | `theme`: name. Default `Adwaita`. |
 | `night` | `temperature`: 1000 to 10000. |
 | `targets.<name>` | Overrides for your own look target of that name: quoted `palette.*` and `terminal.color0` to `terminal.color15` keys set to `#rrggbb`, `fonts.ui`/`fonts.sans`/`fonts.mono` set to a font family, and the four font sizes set to a number from 4 to 192; nothing else. Ignored when you have no such target. See [Look targets](./look-targets.md#overrides-from-a-look). |
@@ -346,8 +346,9 @@ named colors libadwaita paints with, plus the matching `:root` vars
 (plain GTK 4 widgets keep the stock accent). `qt/scoot-look.conf` carries the
 Qt color scheme.
 `foot.ini` carries `[main]` with `initial-color-theme` from the look's
-polarity, and the 16 `[terminal]` hues as `regular0-7` then
-`bright0-7` in both `[colors-dark]` and `[colors-light]` (foot 1.28
+polarity, and the look's `background` and `foreground` plus the 16
+`[terminal]` hues as `regular0-7` then `bright0-7` in both
+`[colors-dark]` and `[colors-light]` (foot 1.28
 has no `[colors]`), each with `alpha` from `opacity.terminal`. Both
 themes hold the same hues, so new terminals match whatever theme is
 in effect.
@@ -418,8 +419,8 @@ beside them under `targets/` — see [Look targets](./look-targets.md).
 ## Validate and build
 
 ```sh
-scoot-look validate ./moonrise --origin user
-scoot-look build ./moonrise --out /tmp/moonrise --wallpaper-abs /tmp/moonrise/wallpaper.png --ui-font-file /usr/share/fonts/TTF/DejaVuSans.ttf
+scoot-look validate ./dusk --origin user
+scoot-look build ./dusk --out /tmp/dusk --wallpaper-abs /tmp/dusk/wallpaper.png --ui-font-file /usr/share/fonts/TTF/DejaVuSans.ttf
 ```
 
 `validate` refuses malformed files, unknown keys, values outside
@@ -467,14 +468,16 @@ over a binary pixel map: `P6`, at most 256 pixels a side, maxval 255, no
 comments, which is what `scootbg sample-image` writes. It prints the
 palette, terminal colors, clusters and bar-band measurement as JSON, or
 with `--toml` the `look.toml` (named `--name`, default `from-pixels`,
-with a color wallpaper since it has no image to copy). `--dark` and
+with a color wallpaper since it has no image to copy). It is always a
+complete look: `from-pixels` reads no catalog, so it extends nothing,
+unlike `scoot look new --from-image`. `--dark` and
 `--light` force the polarity. The same pixels always give the same output.
 
 ## Import from base16
 
 ```sh
 scoot-look import-base16 scheme.yaml --out ~/.local/share/scoot/user-looks/solarized-dark
-scoot-look import-base16 scheme.yaml --extends ginger-night --out ~/.local/share/scoot/user-looks/solarized-green
+scoot-look import-base16 scheme.yaml --extends hearth --out ~/.local/share/scoot/user-looks/solarized-green
 scoot-look import-base16 scheme.yaml --name my-look --out /tmp/my-look
 ```
 

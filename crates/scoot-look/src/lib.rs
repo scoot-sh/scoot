@@ -62,6 +62,9 @@
 //! startup, the seed a private session copies at startup, and the lock
 //! every writer takes for the `scoot look apply` tool.
 //!
+//! [`retired`] maps the names of looks retired from the shipped catalog to
+//! the shipped looks that replaced them.
+//!
 //! [`sun`] is the solar position behind `scoot look auto --sun`: sunrise and
 //! sunset for a place and an instant, polar day and night included.
 //!
@@ -81,6 +84,7 @@ pub mod leaves;
 pub mod render;
 pub mod resolve;
 pub mod resolved;
+pub mod retired;
 pub mod schema;
 pub mod state;
 pub mod static_leaves;

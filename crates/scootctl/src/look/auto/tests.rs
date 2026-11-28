@@ -201,13 +201,19 @@ fn every_minute_has_exactly_one_side_and_each_boundary_starts_its_own() {
 fn fire_skips_a_look_that_is_already_active() {
     let s = schedule("07:00", "19:00");
     assert_eq!(
-        fire_target(&s, clock("08:00"), Some("moonrise"), false),
+        fire_target(&s, clock("08:00"), Some("moonrise"), false, |_| None),
         Some("dawn")
     );
-    assert_eq!(fire_target(&s, clock("08:00"), Some("dawn"), false), None);
-    assert_eq!(fire_target(&s, clock("08:00"), None, false), Some("dawn"));
     assert_eq!(
-        fire_target(&s, clock("20:00"), Some("dawn"), false),
+        fire_target(&s, clock("08:00"), Some("dawn"), false, |_| None),
+        None
+    );
+    assert_eq!(
+        fire_target(&s, clock("08:00"), None, false, |_| None),
+        Some("dawn")
+    );
+    assert_eq!(
+        fire_target(&s, clock("20:00"), Some("dawn"), false, |_| None),
         Some("moonrise")
     );
 }
@@ -219,12 +225,29 @@ fn a_pending_preview_is_not_the_active_look() {
     // (and keeps) it even though it is the previewed look.
     let s = schedule("07:00", "19:00");
     assert_eq!(
-        fire_target(&s, clock("19:00"), Some("moonrise"), true),
+        fire_target(&s, clock("19:00"), Some("moonrise"), true, |_| None),
         Some("moonrise")
     );
     assert_eq!(
-        fire_target(&s, clock("19:00"), Some("moonrise"), false),
+        fire_target(&s, clock("19:00"), Some("moonrise"), false, |_| None),
         None
+    );
+}
+
+#[test]
+fn a_unit_naming_a_retired_look_does_not_swap_onto_its_active_replacement() {
+    // A unit installed when `moonrise` shipped, firing after it retired:
+    // the active look is `sumi` (what `apply moonrise` applied), so the
+    // boundary is already right and nothing churns.
+    let s = schedule("07:00", "19:00");
+    let migrate = |name: &str| scoot_look::retired::migrate(name, |n| n == "sumi" || n == "dawn");
+    assert_eq!(
+        fire_target(&s, clock("20:00"), Some("sumi"), false, migrate),
+        None
+    );
+    assert_eq!(
+        fire_target(&s, clock("20:00"), Some("dawn"), false, migrate),
+        Some("sumi")
     );
 }
 
