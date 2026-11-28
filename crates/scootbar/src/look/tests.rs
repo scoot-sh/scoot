@@ -790,3 +790,19 @@ fn a_bar_without_popups_drops_the_looks_state_ladder_with_a_note() {
     assert_eq!(notes.len(), 2, "{notes:?}");
     assert!(notes.iter().all(|n| n.contains("popup")), "{notes:?}");
 }
+
+#[test]
+fn the_layer_carries_the_renderers_tints_and_refuses_a_malformed_one() {
+    // Not author overrides (`scoot-look` refuses them under
+    // `[apps.scootbar]`), but the renderer's own keys from `[state]`.
+    let layer = value("[colors]\nhairline = \"#dddddd1a\"\nstate-hover = \"#dddddd\"\n");
+    let (merged, _, notes) = merge(&value(""), &layer, &FULL, &origin()).expect("merges");
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(merged["colors"]["hairline"].as_str(), Some("#dddddd1a"));
+    assert_eq!(merged["colors"]["state-hover"].as_str(), Some("#dddddd"));
+    for bad in ["\"grey\"", "\"#dddddd1\"", "7"] {
+        let layer = value(&format!("[colors]\nhairline = {bad}\n"));
+        let error = merge(&value(""), &layer, &FULL, &origin()).unwrap_err();
+        assert!(error.contains("colors.hairline"), "{bad}: {error}");
+    }
+}

@@ -18,8 +18,7 @@
 //! bar's surface.
 
 use crate::grammar::{
-    GrammarError, check_glyph, check_relative_path, is_hex_color, is_hex_tint, is_identifier,
-    is_image_file_name,
+    GrammarError, check_glyph, check_relative_path, is_hex_color, is_identifier, is_image_file_name,
 };
 
 /// Dotted keys a look may set in scoot's fragment.
@@ -54,6 +53,20 @@ pub const SCOOT_ALLOWLIST: &[&str] = &[
 /// (`--ui-font-file`), never overrides an author writes (round 2
 /// finding 3), so they are absent here; the loader still accepts the
 /// renderer's own `bar.font` as a fragment key.
+/// The bar fragment's state-ladder tints: rendered from a look's `[state]`
+/// and read by a bar with popups, but never an `[apps.scootbar]` override.
+/// An override would bypass `[state]` and the contrast pairs measured on
+/// it, so the parse refuses one and points at `[state]` instead. The bar's
+/// look layer accepts them as the renderer's own keys (as it does
+/// `bar.font`); a user's own `bar.toml` sets them freely.
+pub const BAR_STATE_KEYS: &[&str] = &[
+    "colors.state-hover",
+    "colors.state-pressed",
+    "colors.state-selected",
+    "colors.hairline",
+    "colors.highlight",
+];
+
 pub const SCOOTBAR_ALLOWLIST: &[&str] = &[
     "colors.background",
     "colors.foreground",
@@ -61,13 +74,6 @@ pub const SCOOTBAR_ALLOWLIST: &[&str] = &[
     "colors.hover",
     "colors.dim",
     "colors.urgent",
-    // The state ladder (`[state]`, resolved by the renderer), read only
-    // by a bar with popups.
-    "colors.state-hover",
-    "colors.state-pressed",
-    "colors.state-selected",
-    "colors.hairline",
-    "colors.highlight",
     "bar.radius",
     "bar.popup-radius",
     "bar.opacity",
@@ -377,9 +383,6 @@ fn is_output_name(name: &str) -> bool {
 pub enum ValueKind {
     /// Exactly `#rrggbb`.
     Color,
-    /// `#rrggbb` (opaque) or `#rrggbbaa` (a color at an alpha): the bar's
-    /// state-ladder tints.
-    Tint,
     /// A TOML integer in `min..=max`.
     IntRange { min: i64, max: i64 },
     /// `0.0..=1.0`: a float, or an integer `0` or `1`, like the bar's own
@@ -441,11 +444,6 @@ pub fn value_kind(app: &str, key: &str) -> Option<ValueKind> {
         "scootbar" => match key {
             "colors.background" | "colors.foreground" | "colors.accent" | "colors.hover"
             | "colors.dim" | "colors.urgent" => Some(ValueKind::Color),
-            "colors.state-hover"
-            | "colors.state-pressed"
-            | "colors.state-selected"
-            | "colors.hairline"
-            | "colors.highlight" => Some(ValueKind::Tint),
             "bar.radius" | "bar.popup-radius" => Some(ValueKind::IntRange { min: 0, max: 512 }),
             "bar.opacity" => Some(ValueKind::Opacity),
             "bar.font-size" => Some(ValueKind::IntRange { min: 1, max: 256 }),
@@ -549,6 +547,11 @@ pub fn check_app_value(app: &str, key: &str, value: &toml::Value) -> Option<Gram
     let refused = |reason: String| Some(GrammarError::new(field.clone(), reason));
     let kind = match value_kind(app, key) {
         Some(kind) => kind,
+        None if app == "scootbar" && BAR_STATE_KEYS.contains(&key) => {
+            return refused(format!(
+                "`{key}` is a popup state tint: set it with the look's `[state]` table, which renders it and checks its contrast"
+            ));
+        }
         None => {
             return refused(format!("key `{key}` is not in the `{app}` look allowlist"));
         }
@@ -557,8 +560,6 @@ pub fn check_app_value(app: &str, key: &str, value: &toml::Value) -> Option<Gram
         (ValueKind::Color, toml::Value::String(s)) => {
             (!is_hex_color(s)).then(|| refused("must be exactly #rrggbb".to_string()))?
         }
-        (ValueKind::Tint, toml::Value::String(s)) => (!is_hex_tint(s))
-            .then(|| refused("must be exactly #rrggbb or #rrggbbaa".to_string()))?,
         (ValueKind::IntRange { min, max }, toml::Value::Integer(i)) => {
             (!(min..=max).contains(i)).then(|| {
                 refused(format!("must be a whole number from {min} to {max}"))
@@ -632,7 +633,6 @@ pub fn check_app_value(app: &str, key: &str, value: &toml::Value) -> Option<Gram
         (ValueKind::Bool, toml::Value::Boolean(_)) => None,
         _ => refused(match kind {
             ValueKind::Color => "must be exactly #rrggbb".to_string(),
-            ValueKind::Tint => "must be exactly #rrggbb or #rrggbbaa".to_string(),
             ValueKind::IntRange { min, max } => {
                 format!("must be a whole number from {min} to {max}")
             }

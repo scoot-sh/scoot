@@ -116,9 +116,7 @@ key. No override names an `image`: only the top-level
 `wallpaper.image`, resolved to an absolute path at build time, does.
 Per-output and per-workspace images belong in the user's own file.
 
-`scootbar` takes its six colors, the five state colors
-(`colors.state-hover`, `colors.state-pressed`, `colors.state-selected`,
-`colors.hairline`, `colors.highlight`), bar style and per-module visual
+`scootbar` takes its six colors, bar style and per-module visual
 keys, plus `bar.shadow`, `bar.fill`, `bar.motion`, `bar.motion-duration-ms`
 and `bar.motion-bounce` (the `[effects]` tokens, per app). The bar's
 `font` and `fallback-fonts` are not overrides: scootbar reads file
@@ -142,7 +140,6 @@ value gets only a length check.
 | Key | Value |
 |---|---|
 | color keys (`appearance.*_color`, `colors.*`, `wallpaper.color`, `wallpaper.fill`, `workspaces.*-color`) | exactly `#rrggbb` |
-| scootbar state keys (`colors.state-hover`, `colors.state-pressed`, `colors.state-selected`, `colors.hairline`, `colors.highlight`) | exactly `#rrggbb` (opaque) or `#rrggbbaa` (alpha last) |
 | `appearance.focus_ring_width`, `appearance.focus_ring_inactive_width`, `appearance.corner_radius` | whole number, 0 to 64 |
 | `appearance.cursor_size` | whole number, 4 to 256 |
 | `appearance.cursor_theme`, shell `font` | identifier (see Values) |
@@ -219,6 +216,13 @@ override of `colors.foreground` or `colors.accent` replaces the look's.
 Under `extends`, each key a child sets replaces the base's whole
 `{ role, alpha }`. Keys the child leaves out keep the base's value.
 
+The five tints are set only through `[state]`. An `[apps.scootbar]`
+override of `colors.state-hover`, `colors.state-pressed`,
+`colors.state-selected`, `colors.hairline` or `colors.highlight` refuses
+and names `[state]`, so every tint a look renders is one the contrast
+check measured. Your own `bar.toml` can still set them
+([popup and tooltip states](../scootbar/configure.md#popup-and-tooltip-states)).
+
 On a translucent popup (`opacity.bar` below 1) each tint is one more
 layer on the fill: a frame or lit-edge pixel ends at the fill's alpha
 plus the tint's share of the rest, `op + alpha × (1 − op)`, so it is
@@ -230,6 +234,11 @@ new colors for the next popup or tooltip it draws.
 > **Symptom:** a `[state]` key refuses with
 > `invalid type: floating point`. Write the inline table,
 > `hover = { alpha = 0.08 }`, not a bare number.
+
+> **Symptom:** `validate` refuses `apps.scootbar[colors.hairline]` (or
+> another state tint) with "set it with the look's `[state]` table".
+> Move it into `[state]` as a role and alpha:
+> `hairline = { alpha = 0.14 }`.
 
 > **Symptom:** the lit edge is invisible on a light look. White at 6 %
 > over a near-white background changes almost nothing. Raise it
@@ -301,7 +310,8 @@ each label a popup draws on a state fill: `foreground` on
 `state-hover` and on `state-pressed` at 4.5, and `accent` (the selected
 row's label) on `state-selected` and on `state-pressed` at 3.0. Each
 tint is measured blended over the popup's fill in the bar's own colors
-(an `[apps.scootbar]` `colors.*` or `bar.fill` override included): the
+(an `[apps.scootbar]` override of `colors.background`,
+`colors.foreground`, `colors.accent` or `bar.fill` included): the
 background, or with a `gradient` fill whichever of its two stops the
 pair reads worse on. The hairline and the lit edge are not text and
 outline no control, so they are not measured.

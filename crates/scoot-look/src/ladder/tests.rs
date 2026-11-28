@@ -337,12 +337,6 @@ fn the_tints_and_their_contrast_follow_the_bars_overridden_colors() {
     let hover = pair(&report, "foreground/state-hover").unwrap();
     assert_eq!(hover.foreground, "#ffffff");
     assert_eq!(hover.background, "#141414");
-    // And an override of a state color itself wins over the derived one.
-    let look = look_with("[state]\n\n[apps.scootbar]\n\"colors.hairline\" = \"#123456\"\n");
-    assert_eq!(
-        bar_colors(&look, &popup_inputs())["hairline"].as_str(),
-        Some("#123456")
-    );
 }
 
 #[test]
@@ -366,4 +360,39 @@ fn on_a_gradient_contrast_measures_the_worse_stop() {
         gradient.background,
         mix(&mix("#2B3648", "#ffffff", 26).unwrap(), "#F6EEDC", 20).unwrap()
     );
+}
+
+#[test]
+fn a_state_tint_is_never_an_app_override() {
+    // The review's repro: moonrise, an empty `[state]`, and the hover tint
+    // overridden to the foreground itself (fg on fg, an invisible label)
+    // would have built as a shipped look with its contrast pair measuring
+    // only `[state]`. And without `[state]` the override would have
+    // carried a tint no pair measures at all. Both refuse, naming
+    // `[state]`.
+    for extra in [
+        "[state]\n\n[apps.scootbar]\n\"colors.state-hover\" = \"#F6EEDC\"\n",
+        "[apps.scootbar]\n\"colors.state-hover\" = \"#F6EEDC\"\n",
+    ] {
+        let errors = refusals(extra);
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.contains("colors.state-hover") && e.contains("[state]")),
+            "{extra}: {errors:?}"
+        );
+    }
+    for key in crate::allowlist::BAR_STATE_KEYS {
+        let errors = refusals(&format!("[apps.scootbar]\n\"{key}\" = \"#123456\"\n"));
+        assert!(
+            errors.iter().any(|e| e.contains("[state]")),
+            "{key}: {errors:?}"
+        );
+        assert!(!crate::allowlist::allows("scootbar", key), "{key}");
+    }
+    // The fragment still carries them when `[state]` renders them.
+    let colors = bar_colors(&look_with("[state]\n"), &popup_inputs());
+    for key in STATE_KEYS {
+        assert!(colors.contains_key(key), "{key}");
+    }
 }

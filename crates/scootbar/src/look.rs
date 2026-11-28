@@ -10,8 +10,9 @@
 //!
 //! The layer holds only what `scoot-look`'s scootbar allowlist holds,
 //! plus the renderer's own `bar.font` and `bar.fallback-fonts` (resolved
-//! file paths, never author overrides, which `scoot-look` refuses to
-//! spell). Anything else in the layer refuses the whole layer; a key
+//! file paths) and the five state-ladder tints (rendered from `[state]`),
+//! never author overrides, which `scoot-look` refuses to spell. Anything
+//! else in the layer refuses the whole layer; a key
 //! whose feature is not compiled in is dropped from the layer with a
 //! note, while the user's own file keeps `deny_unknown_fields`.
 //!
@@ -586,6 +587,24 @@ fn merge(
                             ));
                         }
                     }
+                }
+                staged.push((section.clone(), key.clone(), value.clone()));
+                continue;
+            }
+            // The renderer's state-ladder tints (from the look's `[state]`):
+            // never author overrides (`scoot-look` refuses those), so not in
+            // the allowlist, but the layer carries them.
+            if scoot_look::allowlist::BAR_STATE_KEYS.contains(&dotted.as_str()) {
+                if !value.as_str().is_some_and(scoot_look::grammar::is_hex_tint) {
+                    return Err(failed(format!(
+                        "`{dotted}` takes a tint, \"#rrggbb\" or \"#rrggbbaa\""
+                    )));
+                }
+                if let Some(feature) = gated_off(&dotted, features) {
+                    notes.push(format!(
+                        "look layer: `{dotted}` dropped (this build has no `{feature}`)"
+                    ));
+                    continue;
                 }
                 staged.push((section.clone(), key.clone(), value.clone()));
                 continue;

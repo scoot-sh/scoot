@@ -3120,9 +3120,9 @@ fn value(path: &Path, key: &'static str, message: impl fmt::Display) -> Error {
     }
 }
 
-/// A color the file names, or `None` when it names none: a bad one is a
-/// loud error naming its key.
-/// A state-ladder tint under `key` ([`crate::theme::Tint::parse`]).
+/// A state-ladder tint under `key` ([`crate::theme::Tint::parse`]), or
+/// `None` when the file names none: a bad one is a loud error naming its
+/// key.
 #[cfg(feature = "popup")]
 fn tint_opt(
     path: &Path,
@@ -3139,6 +3139,8 @@ fn tint_opt(
     .transpose()
 }
 
+/// A color the file names, or `None` when it names none: a bad one is a
+/// loud error naming its key.
 fn color_opt(
     path: &Path,
     key: &'static str,
