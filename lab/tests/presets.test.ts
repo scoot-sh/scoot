@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest"
 import { scootPairs } from "../src/tokens/contrast"
-import { PRESETS } from "../src/tokens/presets"
+import { FLAGSHIPS, PRESETS, presetByName } from "../src/tokens/presets"
+import { GAP_BY_ID } from "../src/fidelity"
+import { activeGaps, validateLab } from "../src/tokens/lab-ext"
+import { accentFromGradient, type Stop } from "../src/tokens/wallpaper"
+import afterglow from "../src/looks/afterglow/gradient.json"
 import { barLook, compositorLook, launchLook, notifyLook, resolveLook } from "../src/tokens/resolve"
 import { exportLook, importLook } from "../src/tokens/toml"
 import { validateLook } from "../src/tokens/validate"
 
 describe("shipped looks as presets", () => {
-  it("loads all five, default first", () => {
-    expect(PRESETS.map((p) => p.name)).toEqual(["ginger-night", "moonrise", "music-desk", "radial-burst", "vinyl-sunset"])
+  it("loads all five shipped looks first, default first, then the lab looks", () => {
+    expect(PRESETS.filter((p) => p.origin === "shipped").map((p) => p.name)).toEqual(["ginger-night", "moonrise", "music-desk", "radial-burst", "vinyl-sunset"])
+    expect(PRESETS.slice(0, 5).every((p) => p.origin === "shipped")).toBe(true)
+    expect(PRESETS.slice(5).every((p) => p.origin === "lab")).toBe(true)
   })
 
   it.each(PRESETS.map((p) => [p.name, p] as const))("%s validates and round-trips", (_, p) => {
@@ -15,7 +21,8 @@ describe("shipped looks as presets", () => {
     const again = importLook(exportLook(p.look))
     expect(again.errors).toEqual([])
     expect(again.look).toEqual(p.look)
-    expect(p.assets["wallpaper.png"]).toBeTruthy()
+    // The wallpaper the look names is bundled.
+    expect(p.assets[p.look.wallpaper!.image!]).toBeTruthy()
   })
 
   it.each(PRESETS.map((p) => [p.name, p] as const))("%s passes scoot's refusing contrast pairs", (_, p) => {
@@ -53,5 +60,52 @@ describe("shipped looks as presets", () => {
     const p = PRESETS.find((x) => x.name === "music-desk")!
     const bar = barLook(p.look, resolveLook(p.look), p.desktop)
     expect(bar).toMatchObject({ margin: [0, 0, 0, 0], radius: 0, popupRadius: 14, height: 40, opacity: 0.7 })
+  })
+})
+
+describe("lab looks as presets", () => {
+  const lab = PRESETS.filter((p) => p.origin === "lab")
+
+  it("lists the flagships first, then the eight research concepts and the light twin", () => {
+    expect(lab.slice(0, 3).map((p) => p.name)).toEqual(FLAGSHIPS)
+    expect(lab.map((p) => p.name).sort()).toEqual(
+      ["afterglow", "daylight", "ember-paper", "ember-paper-light", "frostline", "graphite", "hearth", "linen", "matte-ink", "mint-slate", "monolith", "sumi"],
+    )
+  })
+
+  it.each(lab.map((p) => [p.name, p] as const))("%s: lab tokens validate and every gap they name is known", (_, p) => {
+    expect(validateLab(p.look.lab ?? {})).toEqual([])
+    for (const id of activeGaps(p.look.lab)) expect(GAP_BY_ID.has(id), id).toBe(true)
+  })
+
+  it.each(lab.map((p) => [p.name, p] as const))("%s: its own desktop config, with a capsule or flush bar and a real gap", (_, p) => {
+    const bar = barLook(p.look, resolveLook(p.look), p.desktop)
+    expect(p.desktop.layout.gap).toBeGreaterThanOrEqual(6)
+    // A floating bar is a capsule: radius = height/2, never more.
+    if (bar.margin[0] > 0) expect(bar.radius).toBeLessThanOrEqual(Math.floor(bar.height / 2))
+    // The focus ring fits the gap (the compositor clamps it to gap/2).
+    expect(resolveLook(p.look).ringWidth).toBeLessThanOrEqual(Math.floor(p.desktop.layout.gap / 2))
+  })
+
+  it("flagships float the bar half a gap from the top and align its sides with the windows", () => {
+    for (const name of FLAGSHIPS) {
+      const p = presetByName(name)!
+      const gap = p.desktop.layout.gap
+      expect(p.desktop.bar.margin, name).toEqual([gap / 2, gap, 0, gap])
+      expect(p.desktop.notify.borderPx, name).toBe(1)
+    }
+  })
+
+  it("reads launch.toml and notify.toml into the desktop", () => {
+    const h = presetByName("hearth")!
+    expect(h.desktop.launcher).toEqual({ widthEm: 36, rows: 8 })
+    expect(h.desktop.notify).toEqual({ widthPx: 380, borderPx: 1, marginPx: 16 })
+  })
+
+  it("afterglow's accent is the one its wallpaper gradient implies", () => {
+    const p = presetByName("afterglow")!
+    const accent = accentFromGradient(afterglow.stops as Stop[], p.look.palette.background!)
+    expect(p.look.palette.accent?.toLowerCase()).toBe(accent)
+    expect(p.look.palette.focus?.toLowerCase()).toBe(accent)
   })
 })

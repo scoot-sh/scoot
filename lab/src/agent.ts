@@ -34,10 +34,10 @@ function lookOf(slot: Slot) {
 const POPUPS: PopupKind[] = ["volume", "network", "power", "looks", "tray", "tooltip"]
 
 export const lab = {
-  /** The shipped looks and which one each slot shows. */
+  /** The presets (shipped and lab) and which one each slot shows. */
   listLooks() {
     return {
-      presets: PRESETS.map((p) => ({ name: p.name, title: p.look.title, polarity: p.look.polarity })),
+      presets: PRESETS.map((p) => ({ name: p.name, title: p.look.title, polarity: p.look.polarity, origin: p.origin })),
       a: state.look.name,
       b: state.compare?.look.name ?? null,
     }
@@ -108,6 +108,11 @@ export const lab = {
   toggleFidelity() {
     state.fidelity = state.fidelity === "native" ? "aspirational" : "native"
     return { ok: true, mode: state.fidelity }
+  },
+  /** Show or hide the gap badges in aspirational mode (for clean captures). */
+  setBadges(on: boolean) {
+    state.badges = !!on
+    return { ok: true }
   },
   setOutput(output: OutputKey) {
     if (!(output in OUTPUTS)) return { ok: false, error: Object.keys(OUTPUTS).join(" | ") }

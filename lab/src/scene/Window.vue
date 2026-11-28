@@ -8,7 +8,7 @@ import { computed } from "vue"
 import type { WindowModel } from "../state"
 import { rgba } from "../tokens/color"
 import { clampRadius, clampRing, staircaseClip, type Rect } from "./layout"
-import { useTheme } from "./theme"
+import { cornerShape, useTheme } from "./theme"
 import Terminal from "./clients/Terminal.vue"
 import Editor from "./clients/Editor.vue"
 import Browser from "./clients/Browser.vue"
@@ -42,8 +42,13 @@ const frame = computed(() => {
     borderRadius: `${r}px`,
     boxShadow: shadows.join(", ") || "none",
     transition: props.transition,
+    ...smooth.value,
   }
 })
+
+// gap:continuous-corners on windows rides on gap:aa-window-corners: the
+// staircase cut has no profile to change.
+const smooth = computed(() => (t.value.fx("aa-window-corners") ? cornerShape(t.value) : {}))
 
 const gradientRing = computed(() => {
   const th = t.value
@@ -55,11 +60,12 @@ const gradientRing = computed(() => {
     borderRadius: `${radius.value + w}px`,
     padding: `${w}px`,
     background: `linear-gradient(${th.lab["ring-gradient-angle"] ?? 45}deg, ${g[0]}, ${g[1]})`,
+    ...smooth.value,
   }
 })
 
 const clip = computed(() => {
-  if (t.value.fx("aa-window-corners")) return { borderRadius: `${radius.value}px`, overflow: "hidden" }
+  if (t.value.fx("aa-window-corners")) return { borderRadius: `${radius.value}px`, overflow: "hidden", ...smooth.value }
   const path = staircaseClip(props.rect.w, props.rect.h, radius.value)
   return path === "none" ? {} : { clipPath: path }
 })

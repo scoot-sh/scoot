@@ -41,6 +41,28 @@ const sections = computed(() => {
 })
 
 const island = computed(() => t.value.fx("bar-island") && t.value.lab["bar-shape"] === "island")
+// gap:bar-islands: each section is its own capsule on a transparent bar.
+const islands = computed(() => t.value.fx("bar-islands") && t.value.lab["bar-shape"] === "islands")
+
+const surface = computed(() => {
+  const b = t.value.bar
+  return surfaceStyle(t.value, {
+    fill: b.colors.background,
+    stops: b.fillStops,
+    opacity: b.opacity,
+    shadow: b.shadow,
+    glowTint: b.colors.accent,
+    surface: "bar",
+    capsule: b.radius * 2 >= b.height,
+  })
+})
+const sectionStyle = (side: "left" | "center" | "right", count: number): Record<string, string> => {
+  const pad: Record<string, string> = side === "left" ? { paddingLeft: `${endInset.value}px` } : side === "right" ? { paddingRight: `${endInset.value}px` } : {}
+  if (!islands.value) return pad
+  if (!count) return { visibility: "hidden" }
+  const r = `${t.value.bar.radius}px`
+  return { ...surface.value, borderRadius: r, paddingLeft: `${endInset.value}px`, paddingRight: `${endInset.value}px` }
+}
 
 const barStyle = computed(() => {
   const b = t.value.bar
@@ -58,14 +80,7 @@ const barStyle = computed(() => {
     "--bar-urgent": b.colors.urgent,
     "--pad": `${b.padding}px`,
     "--spacing": `${b.spacing}px`,
-    ...surfaceStyle(t.value, {
-      fill: b.colors.background,
-      stops: b.fillStops,
-      opacity: b.opacity,
-      shadow: b.shadow,
-      glowTint: b.colors.accent,
-      surface: "bar",
-    }),
+    ...(islands.value ? {} : surface.value),
   }
   if (b.edge === "top") s.top = `${mt}px`
   else s.bottom = `${mb}px`
@@ -159,9 +174,9 @@ defineExpose({ rgba })
 </script>
 
 <template>
-  <div ref="barEl" class="bar" :class="{ island, 'has-radius': t.bar.radius > 0 }" :style="barStyle" data-surface="bar">
+  <div ref="barEl" class="bar" :class="{ island, islands, 'has-radius': t.bar.radius > 0 }" :style="barStyle" data-surface="bar">
     <template v-for="side in (['left', 'center', 'right'] as const)" :key="side">
-      <div class="section" :class="side" :style="side === 'left' ? { paddingLeft: `${endInset}px` } : side === 'right' ? { paddingRight: `${endInset}px` } : undefined">
+      <div class="section" :class="side" :style="sectionStyle(side, sections[side].length)">
         <template v-for="(m, i) in sections[side]" :key="m.id">
           <span v-if="i > 0" class="gap"><i v-if="sepStyle" class="sep" :style="sepStyle" /></span>
           <!-- workspaces -->
@@ -255,6 +270,23 @@ defineExpose({ rgba })
 }
 .island .section {
   flex: 0 0 auto;
+}
+.bar.islands {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  background: none;
+}
+.islands .section {
+  flex: none;
+}
+.islands .section.left {
+  justify-self: start;
+}
+.islands .section.center {
+  justify-self: center;
+}
+.islands .section.right {
+  justify-self: end;
 }
 .gap {
   width: var(--spacing);

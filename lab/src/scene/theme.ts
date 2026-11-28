@@ -162,8 +162,11 @@ export function surfaceStyle(
     opacity: number
     shadow: Shadow
     glowTint: string
-    border?: { width: number; color: string }
+    /** `keep`: a state color (urgent) the hairline must not wash out. */
+    border?: { width: number; color: string; keep?: boolean }
     surface: "bar" | "popups" | "launcher" | "notifications"
+    /** A capsule (radius = height/2) keeps true semicircle ends under continuous corners, as Apple's capsules do. */
+    capsule?: boolean
   },
 ): Record<string, string> {
   const [top, bottom] = opts.stops
@@ -176,16 +179,27 @@ export function surfaceStyle(
   if (sh !== "none") shadows.push(sh)
   if (opts.border) s.border = `${opts.border.width}px solid ${opts.border.color}`
   if (t.fx("hairline") && t.lab.hairline) {
+    // A hairline is 1 px whatever the native border width was.
     const hl = rgba(t.r.palette.foreground, t.lab.hairline)
-    if (opts.border) s.borderColor = hl
+    if (opts.border && opts.border.width > 0) s.border = `1px solid ${opts.border.keep ? opts.border.color : hl}`
     else shadows.push(`inset 0 0 0 1px ${hl}`)
   }
   if (t.fx("top-highlight") && t.lab.highlight) shadows.push(`inset 0 1px 0 0 ${rgba("#ffffff", t.lab.highlight)}`)
   if (shadows.length) s.boxShadow = shadows.join(", ")
-  if (t.fx("backdrop-blur") && t.lab.glass === "live") {
-    const b = `blur(${t.lab["glass-blur"] ?? 18}px) saturate(1.4)`
+  const live = t.fx("backdrop-blur") && t.lab.glass === "live"
+  // Baked glass: the bar only ever covers wallpaper, so blurring what is
+  // behind it here is exactly the pre-blurred wallpaper scootbg would bake.
+  const baked = opts.surface === "bar" && t.fx("wallpaper-preblur") && t.lab.glass === "baked"
+  if (live || baked) {
+    const b = `blur(${t.lab["glass-blur"] ?? 18}px) saturate(${baked ? 1.15 : 1.4})`
     s.backdropFilter = b
     s.webkitBackdropFilter = b
   }
+  Object.assign(s, cornerShape(t, opts.capsule))
   return s
+}
+
+/** `corner-shape` for gap:continuous-corners (capsules keep round ends). */
+export function cornerShape(t: Theme, capsule = false): Record<string, string> {
+  return t.fx("continuous-corners") && t.lab.corners === "continuous" && !capsule ? { cornerShape: "squircle" } : {}
 }

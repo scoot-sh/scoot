@@ -12,6 +12,7 @@ import { OUTPUTS, state } from "../state"
 import { contrastRatio, oklchToHex, rgba } from "../tokens/color"
 import { cssEasing } from "./motion"
 import { shadowCss, surfaceStyle, useTheme } from "./theme"
+import { innerRadius } from "../tokens/lab-ext"
 
 const t = useTheme()
 
@@ -78,13 +79,15 @@ function cardStyle(c: Card, i: number) {
     "--meta": nn.colors.dim,
     "--line": `${lineH.value}px`,
     "--card-accent": nn.appAccent ? appAccent(c.app) : bc,
+    // gap:concentric-radii: the icon sits border + pad inside the card.
+    "--icon-radius": t.value.fx("concentric-radii") && t.value.lab.concentric ? `${innerRadius(pill ? 36 : nn.radius, PAD + t.value.desktop.notify.borderPx, 48, 4)}px` : "4px",
     ...surfaceStyle(t.value, {
       fill: nn.colors.surface,
       stops: nn.fillStops,
       opacity: nn.opacity,
       shadow: nn.shadow,
       glowTint: bc,
-      border: { width: t.value.desktop.notify.borderPx, color: bc },
+      border: { width: t.value.desktop.notify.borderPx, color: bc, keep: c.urgency === "critical" },
       surface: "notifications",
     }),
   }
@@ -170,7 +173,7 @@ defineExpose({ rgba, OUTPUTS })
   place-items: center;
   width: 100%;
   height: 100%;
-  border-radius: 4px;
+  border-radius: var(--icon-radius);
   font-weight: 700;
   font-size: 1.6em;
 }

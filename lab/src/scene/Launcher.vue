@@ -13,7 +13,8 @@ import { Command, CommandEmpty, CommandInput, CommandItem, CommandItemText, Comm
 import { OUTPUTS, openTerminal, state } from "../state"
 import { contrastRatio, rgba } from "../tokens/color"
 import { cssEasing } from "./motion"
-import { surfaceStyle, useTheme } from "./theme"
+import { cornerShape, surfaceStyle, useTheme } from "./theme"
+import { innerRadius } from "../tokens/lab-ext"
 
 const t = useTheme()
 
@@ -49,12 +50,17 @@ const L = computed(() => {
   const row = Math.ceil(1.75 * em)
   const icon = Math.min(Math.round(1.2 * em), row - 4)
   const iconGap = Math.round(0.5 * em)
-  const hlRadius = Math.min(radius, Math.floor(row / 2))
+  // gap:concentric-radii: field and rows sit border + pad inside the panel,
+  // so their radius is the panel's minus that inset (scootlaunch today:
+  // min(radius, row/2)).
+  const concentric = t.value.fx("concentric-radii") && !!t.value.lab.concentric
+  const hlRadius = concentric ? innerRadius(radius, border + pad, row, 4) : Math.min(radius, Math.floor(row / 2))
+  const tileRadius = concentric ? innerRadius(hlRadius, Math.floor((row - icon) / 2), icon, 3) : 3
   const lead = Math.max(Math.round(0.6 * em), Math.ceil(radius / 2))
   const rows = t.value.desktop.launcher.rows
   const width = t.value.desktop.launcher.widthEm * em
   const fullH = 2 * (border + pad) + row * (rows + 1) + gap
-  return { em, radius, border, pad, gap, row, icon, iconGap, hlRadius, lead, rows, width, fullH }
+  return { em, radius, border, pad, gap, row, icon, iconGap, hlRadius, tileRadius, lead, rows, width, fullH }
 })
 
 const query = computed({ get: () => state.launcherQuery, set: (v: string) => (state.launcherQuery = v) })
@@ -90,6 +96,9 @@ const panel = computed(() => {
     "--icon": `${l.icon}px`,
     "--icon-gap": `${l.iconGap}px`,
     "--hl-radius": `${l.hlRadius}px`,
+    "--tile-radius": `${l.tileRadius}px`,
+    // A filled field (gap:surface-levels) reads as an input without the ring.
+    "--field-ring": t.value.fx("surface-levels") && t.value.lab["surface-2"] ? "0 0 0 0 transparent" : `0 0 0 2px ${s.colors.accent}`,
     "--lead": `${l.lead}px`,
     "--sel": s.colors.selection,
     "--sel-text": s.colors["selection-text"],
@@ -129,8 +138,13 @@ const selMatch = computed(() => {
 const alphaSel = computed(() => {
   const th = t.value
   const a = th.fx("alpha-states") ? th.lab["state-alpha"] : undefined
-  return a ? { "--sel": rgba(th.r.palette.foreground, a), "--sel-text": th.launch.colors.accent } : {}
+  // fg at an alpha for the row; the row text stays the selection text
+  // (accent text would vanish where a look tones the launcher accent down).
+  return a ? { "--sel": rgba(th.launch.colors.foreground, a), "--sel-text": th.launch.colors["selection-text"] } : {}
 })
+
+// Rows and field follow the panel's corner profile (gap:continuous-corners).
+const rowShape = computed(() => ({ "--row-shape": cornerShape(t.value).cornerShape ?? "round" }))
 
 const scrim = computed(() => (t.value.fx("launcher-scrim") ? (t.value.lab.scrim ?? 0) : 0))
 const hints = computed(() => t.value.fx("launcher-hints") && !!t.value.lab["launcher-hints"])
@@ -151,7 +165,7 @@ function close() {
 
 <template>
   <div v-if="scrim" class="scrim" :style="{ background: `rgb(0 0 0 / ${scrim})` }" />
-  <div class="launcher" :style="[panel, alphaSel]" data-surface="launcher" @keydown.esc.stop="close">
+  <div class="launcher" :style="[panel, alphaSel, rowShape]" data-surface="launcher" @keydown.esc.stop="close">
     <Command v-model:query="query" class="cmd" auto-highlight loop @action="run">
       <div class="field">
         <CommandInput
@@ -166,6 +180,7 @@ function close() {
         <CommandItem v-for="app in APPS" :key="app" :value="app" class="row">
           <span class="tile">{{ app[0]!.toUpperCase() }}</span>
           <CommandItemText class="name">{{ app }}</CommandItemText>
+          <span v-if="hints" class="kind">{{ app === "Foot" ? "Terminal" : "Application" }}</span>
         </CommandItem>
       </CommandList>
       <CommandEmpty class="empty">No applications</CommandEmpty>
@@ -201,7 +216,7 @@ function close() {
   flex: none;
   margin-bottom: var(--gap);
   border-radius: var(--hl-radius);
-  box-shadow: 0 0 0 2px var(--l-accent);
+  box-shadow: var(--field-ring);
   background: var(--field);
   display: flex;
   align-items: center;
@@ -223,6 +238,11 @@ function close() {
   flex: 1;
   overflow: hidden;
 }
+.row,
+.field,
+.tile {
+  corner-shape: var(--row-shape);
+}
 .row {
   height: var(--row);
   display: flex;
@@ -243,7 +263,7 @@ function close() {
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: 3px;
+  border-radius: var(--tile-radius);
   background: var(--l-accent);
   color: var(--l-bg);
   font-size: 0.72em;
@@ -253,11 +273,27 @@ function close() {
   background: var(--l-bg);
   color: var(--l-accent);
 }
+.name {
+  flex: 1;
+  min-width: 0;
+}
+.kind {
+  color: var(--l-dim);
+  font-size: 0.85em;
+}
 .name :deep(mark) {
   background: transparent;
   color: var(--match);
 }
-.row[data-highlighted] .name :deep(mark) {
+.row[data-highlighted] .name {
+  flex: 1;
+  min-width: 0;
+}
+.kind {
+  color: var(--l-dim);
+  font-size: 0.85em;
+}
+.name :deep(mark) {
   color: var(--match-sel);
   background: var(--match-sel-bg);
 }
@@ -280,8 +316,8 @@ function close() {
   padding: 7px 14px;
   font-size: 0.82em;
   color: var(--l-dim);
-  background: color-mix(in srgb, var(--l-bg) 60%, transparent);
-  border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent);
 }
 kbd {
   font: inherit;
