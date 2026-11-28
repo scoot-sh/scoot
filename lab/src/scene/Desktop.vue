@@ -15,8 +15,8 @@ import Osd from "./Osd.vue"
 import Lock from "./Lock.vue"
 import Badges from "./Badges.vue"
 
-const props = defineProps<{ slot: "a" | "b"; label?: string }>()
-const themeOrNull = themeFor(props.slot)
+const props = defineProps<{ side: "a" | "b"; label?: string }>()
+const themeOrNull = themeFor(props.side)
 const theme = computed(() => themeOrNull.value as Theme)
 provideTheme(theme)
 
@@ -48,7 +48,7 @@ defineExpose({ scale })
 </script>
 
 <template>
-  <div ref="box" class="stage-box" :data-slot-name="slot">
+  <div ref="box" class="stage-box" :data-side="side">
     <div v-if="themeOrNull" class="frame" :style="frameStyle">
       <div class="output" :style="outStyle" :data-output="state.output" data-agent-hidden>
         <Wallpaper v-if="state.surfaces.wallpaper" />

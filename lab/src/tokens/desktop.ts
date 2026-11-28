@@ -18,6 +18,8 @@ export interface DesktopConfig {
   /** foot.ini `alpha` (the user's terminal file wins over opacity.terminal). */
   terminalAlpha: number | null
   terminalPad: [number, number]
+  /** foot.ini `font=...:size=` in points (foot renders pt at 96 dpi). */
+  terminalFontPt: number | null
   bar: {
     edge: "top" | "bottom"
     height: number
@@ -40,6 +42,8 @@ export interface DesktopConfig {
       inactiveColor?: string
     }
     titleMaxWidth: number
+    /** network `show-text` (false in the shipped examples: icon only). */
+    networkText: boolean
     left: string[]
     center: string[]
     right: string[]
@@ -56,12 +60,14 @@ export function defaultDesktop(): DesktopConfig {
     animation: { enabled: false, durationMs: 150, easing: "ease-out" },
     terminalAlpha: null,
     terminalPad: [2, 2],
+    terminalFontPt: null,
     bar: {
       edge: "top",
       height: 28,
       margin: [0, 0, 0, 0],
       ws: {},
       titleMaxWidth: 480,
+      networkText: true,
       left: [],
       center: ["clock"],
       right: [],
@@ -128,6 +134,7 @@ export function desktopFromExamples(files: { scoot?: string; bar?: string; foot?
       display: ws.display as "numbers" | "dots" | undefined,
     }
     d.bar.titleMaxWidth = n(tab(b["window-title"])["max-width"]) ?? d.bar.titleMaxWidth
+    d.bar.networkText = tab(b.network)["show-text"] !== false
     // Module glyphs: every `icon*` key of every module table, flattened as
     // "<module>.<key>" (exec.load.icon, network.icon-wifi, ...).
     const walk = (t: T, prefix: string) => {
@@ -143,6 +150,8 @@ export function desktopFromExamples(files: { scoot?: string; bar?: string; foot?
     if (alpha) d.terminalAlpha = Number(alpha[1])
     const pad = /^\s*pad\s*=\s*(\d+)x(\d+)/m.exec(files.foot)
     if (pad) d.terminalPad = [Number(pad[1]), Number(pad[2])]
+    const size = /^\s*font\s*=.*:size=([0-9.]+)/m.exec(files.foot)
+    if (size) d.terminalFontPt = Number(size[1])
   }
   return d
 }
