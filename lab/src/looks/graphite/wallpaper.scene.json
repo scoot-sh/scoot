@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "name": "Graphite: an indigo bloom over a dot grid",
+  "description": "Near-black, a low indigo bloom, a faint dot grid fading out toward the edges.",
+  "seed": 9,
+  "grain": 0.04,
+  "layers": [
+    { "type": "sky", "stops": [[0, { "mix": ["bg", "black"], "t": 0.35 }], [1, { "mix": ["bg", "black"], "t": 0.35 }]] },
+    { "type": "blob", "x": 0.14, "y": 1.04, "rx": 900, "ry": 520, "color": { "mix": ["bg", "accent"], "t": 0.4 }, "opacity": 0.6, "blur": 260 },
+    { "type": "blob", "x": 0.88, "y": -0.05, "rx": 600, "ry": 280, "color": { "mix": ["bg", "accent"], "t": 0.15 }, "opacity": 0.7, "blur": 260 },
+    { "type": "pattern", "kind": "dots", "step": 28, "size": 1, "color": "white", "opacity": 0.09, "fade": "center" }
+  ]
+}

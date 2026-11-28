@@ -1,0 +1,248 @@
+{
+  "version": 1,
+  "name": "Frostline: a cabin under the alpine dusk",
+  "description": "A snow peak lit rose by the last light, a crescent moon and first stars, pines and one cabin with its windows lit.",
+  "seed": 47,
+  "grain": 0.045,
+  "horizon": 0.72,
+  "layers": [
+    {
+      "type": "sky",
+      "stops": [
+        [
+          0,
+          "sky-top"
+        ],
+        [
+          0.36,
+          {
+            "mix": [
+              "sky-mid",
+              "accent-2"
+            ],
+            "t": 0.3
+          }
+        ],
+        [
+          0.6,
+          {
+            "mix": [
+              "accent-2",
+              "horizon"
+            ],
+            "t": 0.6
+          }
+        ],
+        [
+          0.74,
+          "horizon"
+        ],
+        [
+          1,
+          "glow"
+        ]
+      ]
+    },
+    {
+      "type": "stars",
+      "count": 220,
+      "top": "bar",
+      "bottom": 0.45,
+      "size": 1.5
+    },
+    {
+      "type": "crescent",
+      "x": {
+        "at": "focus",
+        "d": 0.085
+      },
+      "y": 0.22,
+      "r": 30,
+      "color": "paper",
+      "phase": 0.3,
+      "glow": "star"
+    },
+    {
+      "type": "glow",
+      "x": "focus",
+      "y": "horizon",
+      "rx": 1300,
+      "ry": 330,
+      "color": "glow",
+      "opacity": 0.4
+    },
+    {
+      "type": "peak",
+      "x": {
+        "at": "focus",
+        "d": -0.24
+      },
+      "top": 0.42,
+      "base": {
+        "at": "horizon",
+        "d": 0.02
+      },
+      "width": 820,
+      "lit": {
+        "mix": [
+          "glow",
+          "accent-2"
+        ],
+        "t": 0.45
+      },
+      "shadow": {
+        "mix": [
+          "sky-mid",
+          "accent-2"
+        ],
+        "t": 0.3
+      },
+      "snow": "paper",
+      "light": "right"
+    },
+    {
+      "type": "peak",
+      "x": "focus",
+      "top": 0.24,
+      "base": {
+        "at": "horizon",
+        "d": 0.02
+      },
+      "width": 1050,
+      "lit": {
+        "mix": [
+          "glow",
+          "paper"
+        ],
+        "t": 0.5
+      },
+      "shadow": {
+        "mix": [
+          "sky-mid",
+          "accent-2"
+        ],
+        "t": 0.42
+      },
+      "snow": "paper",
+      "light": "left"
+    },
+    {
+      "type": "ridges",
+      "count": 2,
+      "top": {
+        "at": "horizon",
+        "d": 0.0
+      },
+      "bottom": {
+        "at": "horizon",
+        "d": 0.08
+      },
+      "far": {
+        "mix": [
+          "sky-mid",
+          "paper"
+        ],
+        "t": 0.12
+      },
+      "near": {
+        "mix": [
+          "sky-mid",
+          "paper"
+        ],
+        "t": 0.26
+      },
+      "haze": "glow",
+      "amp": 36,
+      "roughness": 0.3,
+      "mist": 0.18
+    },
+    {
+      "type": "forest",
+      "from": -0.02,
+      "to": 1.02,
+      "on": "land",
+      "line": 0,
+      "min": 22,
+      "max": 52,
+      "color": {
+        "mix": [
+          "sky-mid",
+          "near"
+        ],
+        "t": 0.55
+      },
+      "density": 1.3
+    },
+    {
+      "type": "forest",
+      "from": -0.02,
+      "to": 1.02,
+      "on": "land",
+      "line": 1,
+      "min": 40,
+      "max": 96,
+      "color": {
+        "mix": [
+          "sky-mid",
+          "near"
+        ],
+        "t": 0.8
+      },
+      "density": 1.1
+    },
+    {
+      "type": "dunes",
+      "base": 0.92,
+      "amp": 26,
+      "fill": {
+        "mix": [
+          "sky-mid",
+          "paper"
+        ],
+        "t": 0.4
+      },
+      "ripple": "none",
+      "ripples": 0
+    },
+    {
+      "type": "building",
+      "kind": "cabin",
+      "x": {
+        "at": "focus",
+        "d": 0.0
+      },
+      "on": "land",
+      "line": -1,
+      "size": 1.45,
+      "body": {
+        "mix": [
+          "near",
+          "sky-mid"
+        ],
+        "t": 0.2
+      },
+      "detail": "glow",
+      "trim": "paper"
+    },
+    {
+      "type": "forest",
+      "from": {
+        "at": "focus",
+        "d": 0.1
+      },
+      "to": 1.04,
+      "on": "land",
+      "line": -1,
+      "min": 120,
+      "max": 260,
+      "color": {
+        "mix": [
+          "near",
+          "ground"
+        ],
+        "t": 0.5
+      },
+      "density": 0.8
+    }
+  ]
+}

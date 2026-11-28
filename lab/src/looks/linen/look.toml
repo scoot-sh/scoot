@@ -1,28 +1,28 @@
-# Linen: the light flagship, aimed at macOS light mode. Warm white
-# windows on a luminous dawn wallpaper, white capsule bar, hairline rings
-# on every window (native: ring-inactive-width 1), a deep clay accent.
+# Linen: the light flagship. Warm paper windows on a risograph-print
+# landscape, a paper capsule bar, hairline rings on every window (native:
+# ring-inactive-width 1), one ink-blue accent.
 # Pairs with Hearth for a day/night swap.
 schema = 1
 name = "linen"
 title = "Linen"
-description = "Warm white on a dawn wallpaper, hairline rings, deep clay accent."
+description = "Warm paper, ink-blue accent, a risograph landscape."
 polarity = "light"
 license = "MIT"
 
 [palette]
-background = "#fbfaf8"
-foreground = "#1f1d1a"
-dim = "#6f6a63"
-accent = "#b5502c"
-urgent = "#c8372d"
-surface = "#ffffff"
-hover = "#a8461f"
-focus = "#b5502c"
-border = "#ddd7cf"
+background = "#f7f2ea"
+foreground = "#1d2433"
+dim = "#676b73"
+accent = "#2f5596"
+urgent = "#c0392b"
+surface = "#fffdf8"
+hover = "#24467f"
+focus = "#2f5596"
+border = "#e2d9cb"
 accent-fg = "#ffffff"
-selection = "#efebe5"
-selection-text = "#1f1d1a"
-match = "#b44d28"
+selection = "#ebe4d8"
+selection-text = "#1d2433"
+match = "#2f5596"
 
 [terminal]
 colors = ["#3b3833", "#c4462f", "#4f7a3a", "#a26f17", "#2f62a8", "#8e4d93", "#2b7a75", "#8a847b", "#6b665f", "#d65a3f", "#5f8f45", "#b98226", "#4176c0", "#a35fa8", "#378f89", "#1f1d1a"]
@@ -59,7 +59,7 @@ size = 24
 [wallpaper]
 image = "wallpaper.webp"
 mode = "fill"
-fill = "#fbfaf8"
+fill = "#f7f2ea"
 transition = "fade"
 
 [night]
@@ -76,14 +76,14 @@ temperature = 4200
 radius = 20
 font-size = 16
 shadow = "soft"
-"colors.focus" = "#e6e0d8"
+"colors.focus" = "#e9e2d6"
 "colors.accent" = "#77716a"
-"colors.background" = "#ffffff"
+"colors.background" = "#fffdf8"
 
 [apps.scootnotify]
 radius = 20
-"colors.focus" = "#e6e0d8"
-"colors.border" = "#ebe6df"
+"colors.focus" = "#e9e2d6"
+"colors.border" = "#e6ded1"
 "card.enter" = "slide"
 "card.exit" = "fade"
 

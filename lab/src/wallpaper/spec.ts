@@ -1,0 +1,319 @@
+// The scene spec: a wallpaper as plain JSON (layers of catalog primitives
+// whose colors are palette roles), its validator and its JSON Schema.
+//
+// The validator follows the token importer's rules: it returns errors and
+// never throws, refuses prototype keys, caps sizes (text, layers, arrays,
+// per-primitive counts) and refuses a spec whose estimated element count
+// would make rendering slow, so an agent cannot hang the page with one.
+
+import { CATALOG, PRIMITIVE_BY_TYPE, type ParamDef, type Params } from "./catalog.ts"
+import { ROLES, type ColorRef, type Role } from "./palette.ts"
+
+export const SPEC_VERSION = 1
+export const LIMITS = {
+  /** Largest spec text accepted, in characters. */
+  textChars: 65536,
+  layers: 24,
+  /** Estimated SVG elements across every layer. */
+  elements: 40000,
+  /** Layers that need a blur or shadow filter (blob, columns, aurora, shadowed). */
+  filtered: 12,
+  errors: 40,
+} as const
+
+export interface Layer extends Params {
+  type: string
+  /** A free-text note for humans and agents; ignored by the renderer. */
+  note?: string
+}
+
+export interface SceneSpec {
+  version: 1
+  name?: string
+  description?: string
+  seed: number
+  /** Film grain added at rasterize time (also the dither that stops banding), 0..0.2. */
+  grain: number
+  /** Horizon height as a fraction of the canvas, 0.3..0.95. */
+  horizon: number
+  /** Roles pinned to a hex color: they stop following the look. */
+  pin: Partial<Record<Role, string>>
+  layers: Layer[]
+}
+
+const TOP_KEYS = ["version", "name", "description", "seed", "grain", "horizon", "pin", "layers"]
+const BAD_KEYS = new Set(["__proto__", "constructor", "prototype"])
+const ANCHORS = ["focus", "horizon", "bar"]
+const HEX = /^#[0-9a-fA-F]{6}$/
+const FILTERED = new Set(["blob", "columns", "aurora", "shadowed"])
+
+const isPlain = (v: unknown): v is Record<string, unknown> => {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false
+  const proto = Object.getPrototypeOf(v)
+  return proto === Object.prototype || proto === null
+}
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v)
+
+export function isRole(v: unknown): v is Role {
+  return typeof v === "string" && (ROLES as readonly string[]).includes(v)
+}
+
+function checkColor(v: unknown, optional: boolean): string | null {
+  if (optional && v === "none") return null
+  if (isRole(v)) return null
+  if (isPlain(v)) {
+    const keys = Object.keys(v)
+    if (keys.length === 2 && keys.includes("mix") && keys.includes("t")) {
+      const m = v.mix
+      if (Array.isArray(m) && m.length === 2 && isRole(m[0]) && isRole(m[1]) && isNum(v.t) && v.t >= 0 && v.t <= 1) return null
+    }
+    return 'must be a role or { "mix": [role, role], "t": 0..1 }'
+  }
+  return `must be a role (${ROLES.join(", ")})${optional ? ' or "none"' : ""}`
+}
+
+function checkPos(v: unknown): string | null {
+  if (isNum(v)) return v >= -0.5 && v <= 1.5 ? null : "must be -0.5 to 1.5 (fraction of the canvas)"
+  if (typeof v === "string") return ANCHORS.includes(v) ? null : `must be a number or one of ${ANCHORS.join(", ")}`
+  if (isPlain(v)) {
+    const keys = Object.keys(v)
+    if (keys.length === 2 && ANCHORS.includes(v.at as string) && isNum(v.d) && v.d >= -1 && v.d <= 1) return null
+  }
+  return 'must be a fraction, an anchor (focus, horizon, bar) or { "at": anchor, "d": -1..1 }'
+}
+
+function checkParam(def: ParamDef, v: unknown): string | null {
+  switch (def.kind) {
+    case "number":
+    case "int":
+      if (!isNum(v)) return "must be a finite number"
+      if (v < def.min || v > def.max) return `must be ${def.min} to ${def.max}`
+      if (def.kind === "int" && !Number.isInteger(v)) return "must be a whole number"
+      return null
+    case "enum":
+      return typeof v === "string" && def.options.includes(v) ? null : `must be one of ${def.options.join(", ")}`
+    case "bool":
+      return typeof v === "boolean" ? null : "must be true or false"
+    case "color":
+      return checkColor(v, !!def.optional)
+    case "pos":
+      return checkPos(v)
+    case "stops": {
+      if (!Array.isArray(v) || v.length < def.min || v.length > def.max) return `must be ${def.min} to ${def.max} [offset, color] stops`
+      let last = -1
+      for (const s of v) {
+        if (!Array.isArray(s) || s.length !== 2 || !isNum(s[0]) || s[0] < 0 || s[0] > 1) return "each stop must be [offset 0..1, color]"
+        if (s[0] < last) return "stop offsets must not decrease"
+        last = s[0]
+        const e = checkColor(s[1], false)
+        if (e) return `stop color ${e}`
+      }
+      return null
+    }
+    case "colors": {
+      if (!Array.isArray(v) || v.length < def.min || v.length > def.max) return `must be ${def.min} to ${def.max} colors`
+      for (const c of v) {
+        const e = checkColor(c, false)
+        if (e) return e
+      }
+      return null
+    }
+  }
+}
+
+export interface SpecResult {
+  /** The spec with every default filled in, or null when refused. */
+  spec: SceneSpec | null
+  errors: string[]
+  /** Estimated SVG elements (the render budget is LIMITS.elements). */
+  elements: number
+}
+
+/**
+ * Validate a spec (an object, or JSON text). Never throws. Returns the
+ * normalized spec (defaults filled) or null with `path: message` errors.
+ */
+export function validateSpec(input: unknown): SpecResult {
+  const errors: string[] = []
+  const err = (path: string, m: string) => {
+    if (errors.length < LIMITS.errors) errors.push(`${path}: ${m}`)
+  }
+  let raw = input
+  if (typeof input === "string") {
+    if (input.length > LIMITS.textChars) return { spec: null, errors: [`spec: longer than ${LIMITS.textChars} characters`], elements: 0 }
+    try {
+      raw = JSON.parse(input)
+    } catch (e) {
+      return { spec: null, errors: [`spec: not JSON (${(e as Error).message})`], elements: 0 }
+    }
+  }
+  if (!isPlain(raw)) return { spec: null, errors: ["spec: must be an object"], elements: 0 }
+  for (const k of Object.keys(raw)) {
+    if (BAD_KEYS.has(k)) err(k, "refused key")
+    else if (!TOP_KEYS.includes(k)) err(k, `unknown key (allowed: ${TOP_KEYS.join(", ")})`)
+  }
+  if (raw.version !== SPEC_VERSION) err("version", `must be ${SPEC_VERSION}`)
+  const seed = raw.seed ?? 1
+  if (!isNum(seed) || !Number.isInteger(seed) || seed < 0 || seed > 2147483647) err("seed", "must be a whole number 0 to 2147483647")
+  const grain = raw.grain ?? 0.04
+  if (!isNum(grain) || grain < 0 || grain > 0.2) err("grain", "must be 0 to 0.2")
+  const horizon = raw.horizon ?? 0.72
+  if (!isNum(horizon) || horizon < 0.3 || horizon > 0.95) err("horizon", "must be 0.3 to 0.95")
+  for (const k of ["name", "description"] as const)
+    if (raw[k] !== undefined && (typeof raw[k] !== "string" || (raw[k] as string).length > 200)) err(k, "must be text up to 200 characters")
+  const pin: Partial<Record<Role, string>> = {}
+  if (raw.pin !== undefined) {
+    if (!isPlain(raw.pin)) err("pin", "must be an object of role → #rrggbb")
+    else
+      for (const [k, v] of Object.entries(raw.pin)) {
+        if (BAD_KEYS.has(k)) err(`pin.${k}`, "refused key")
+        else if (!isRole(k)) err(`pin.${k}`, "not a role")
+        else if (typeof v !== "string" || !HEX.test(v)) err(`pin.${k}`, "must be #rrggbb")
+        else pin[k] = v
+      }
+  }
+  const layers: Layer[] = []
+  let elements = 0
+  let filtered = 0
+  if (!Array.isArray(raw.layers) || raw.layers.length === 0) err("layers", "must be a non-empty array")
+  else if (raw.layers.length > LIMITS.layers) err("layers", `at most ${LIMITS.layers} layers`)
+  else
+    raw.layers.forEach((l: unknown, i: number) => {
+      const at = `layers[${i}]`
+      if (!isPlain(l)) return err(at, "must be an object")
+      const prim = typeof l.type === "string" ? PRIMITIVE_BY_TYPE.get(l.type) : undefined
+      if (!prim) return err(`${at}.type`, `must be one of ${CATALOG.map((p) => p.type).join(", ")}`)
+      const out: Layer = { type: prim.type }
+      for (const k of Object.keys(l)) {
+        if (k === "type") continue
+        if (BAD_KEYS.has(k)) {
+          err(`${at}.${k}`, "refused key")
+          continue
+        }
+        if (k === "note") {
+          if (typeof l.note !== "string" || l.note.length > 200) err(`${at}.note`, "must be text up to 200 characters")
+          else out.note = l.note
+          continue
+        }
+        const def = prim.params[k]
+        if (!def) {
+          err(`${at}.${k}`, `unknown param for ${prim.type} (allowed: ${Object.keys(prim.params).join(", ")})`)
+          continue
+        }
+        const e = checkParam(def, l[k])
+        if (e) err(`${at}.${k}`, e)
+        else out[k] = l[k]
+      }
+      for (const [k, def] of Object.entries(prim.params)) if (!(k in out)) out[k] = def.default
+      const est = prim.elements(out)
+      elements += Number.isFinite(est) ? est : LIMITS.elements + 1
+      if (FILTERED.has(prim.type)) filtered++
+      layers.push(out)
+    })
+  if (elements > LIMITS.elements) err("layers", `too heavy: about ${Math.round(elements)} elements, the budget is ${LIMITS.elements} (fewer stars, rays or trees, or a larger halftone step)`)
+  if (filtered > LIMITS.filtered) err("layers", `at most ${LIMITS.filtered} blob, columns, aurora or shadowed layers`)
+  if (errors.length) return { spec: null, errors, elements: Math.round(elements) }
+  const spec: SceneSpec = { version: 1, seed: seed as number, grain: grain as number, horizon: horizon as number, pin, layers }
+  if (typeof raw.name === "string") spec.name = raw.name
+  if (typeof raw.description === "string") spec.description = raw.description
+  return { spec, errors: [], elements: Math.round(elements) }
+}
+
+// --- JSON Schema ----------------------------------------------------------------------
+
+const colorSchema = (optional: boolean) => {
+  const alts: object[] = [
+    { enum: [...ROLES] },
+    { type: "object", additionalProperties: false, required: ["mix", "t"], properties: { mix: { type: "array", minItems: 2, maxItems: 2, items: { enum: [...ROLES] } }, t: { type: "number", minimum: 0, maximum: 1 } } },
+  ]
+  if (optional) alts.push({ const: "none" })
+  return { anyOf: alts }
+}
+const posSchema = {
+  anyOf: [
+    { type: "number", minimum: -0.5, maximum: 1.5 },
+    { enum: ANCHORS },
+    { type: "object", additionalProperties: false, required: ["at", "d"], properties: { at: { enum: ANCHORS }, d: { type: "number", minimum: -1, maximum: 1 } } },
+  ],
+}
+
+function paramSchema(def: ParamDef): object {
+  const base = { description: def.help, default: def.default }
+  switch (def.kind) {
+    case "number":
+      return { ...base, type: "number", minimum: def.min, maximum: def.max }
+    case "int":
+      return { ...base, type: "integer", minimum: def.min, maximum: def.max }
+    case "enum":
+      return { ...base, enum: def.options }
+    case "bool":
+      return { ...base, type: "boolean" }
+    case "color":
+      return { ...base, ...colorSchema(!!def.optional) }
+    case "pos":
+      return { ...base, ...posSchema }
+    case "stops":
+      return { ...base, type: "array", minItems: def.min, maxItems: def.max, items: { type: "array", prefixItems: [{ type: "number", minimum: 0, maximum: 1 }, colorSchema(false)], minItems: 2, maxItems: 2 } }
+    case "colors":
+      return { ...base, type: "array", minItems: def.min, maxItems: def.max, items: colorSchema(false) }
+  }
+}
+
+/** The JSON Schema (draft 2020-12) of a scene spec, generated from the catalog. */
+export function sceneJsonSchema(): object {
+  return {
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    $id: "https://scoot.sh/schemas/wallpaper-scene-1.json",
+    title: "scoot wallpaper scene",
+    description: `A procedural wallpaper: layers of primitives whose colors are palette roles, so the scene re-themes with any look. Validators also cap the total at ${LIMITS.elements} estimated elements and ${LIMITS.filtered} filtered layers.`,
+    type: "object",
+    additionalProperties: false,
+    required: ["version", "layers"],
+    properties: {
+      version: { const: SPEC_VERSION },
+      name: { type: "string", maxLength: 200 },
+      description: { type: "string", maxLength: 200 },
+      seed: { type: "integer", minimum: 0, maximum: 2147483647, default: 1 },
+      grain: { type: "number", minimum: 0, maximum: 0.2, default: 0.04 },
+      horizon: { type: "number", minimum: 0.3, maximum: 0.95, default: 0.72 },
+      pin: { type: "object", additionalProperties: false, properties: Object.fromEntries(ROLES.map((r) => [r, { type: "string", pattern: "^#[0-9a-fA-F]{6}$" }])) },
+      layers: {
+        type: "array",
+        minItems: 1,
+        maxItems: LIMITS.layers,
+        items: {
+          oneOf: CATALOG.map((p) => ({
+            type: "object",
+            description: `${p.help} CPU: ${p.cost}.`,
+            additionalProperties: false,
+            required: ["type"],
+            properties: { type: { const: p.type }, note: { type: "string", maxLength: 200 }, ...Object.fromEntries(Object.entries(p.params).map(([k, d]) => [k, paramSchema(d)])) },
+          })),
+        },
+      },
+    },
+  }
+}
+
+/** The catalog as data for an agent: every primitive, its params with ranges, cost and an example. */
+export function describeCatalog() {
+  return {
+    version: SPEC_VERSION,
+    limits: LIMITS,
+    roles: ROLES,
+    positions: "x and y are fractions of the canvas (0..1, -0.5..1.5 allowed), or an anchor: focus (where the desktop leaves the wallpaper visible), horizon, bar (bottom of the bar band), or { at, d } for an anchor plus an offset fraction.",
+    canvas: "Design space is 1920 px wide, height by the output's aspect; px params are in that space and scale with the output.",
+    colors: 'A color is a role name, or { "mix": [role, role], "t": 0..1 }. Roles derive from the look, so the scene re-themes; `pin` fixes a role to a hex.',
+    order: "Layers paint in order, back to front. ridges, lowpoly and dunes publish lines that later forest, cypresses and building layers can stand on (on: land, line). water mirrors everything above it; shadowed shadows the previous layer.",
+    primitives: CATALOG.map((p) => ({
+      type: p.type,
+      help: p.help,
+      cost: p.cost,
+      subject: !!p.subject,
+      params: Object.fromEntries(Object.entries(p.params).map(([k, d]) => [k, { ...d }])),
+      example: p.example,
+    })),
+  }
+}
+
+export type { ColorRef, Role }

@@ -1,0 +1,165 @@
+{
+  "version": 1,
+  "name": "Sumi: a pagoda in the ink-wash mountains",
+  "description": "Jagged ridges receding into mist, a hanko-red sun, a pagoda and a stand of pines on the middle ridge.",
+  "seed": 31,
+  "grain": 0.06,
+  "horizon": 0.6,
+  "pin": {
+    "sun": "#e05a52",
+    "sun-low": "#c34043"
+  },
+  "layers": [
+    {
+      "type": "sky",
+      "stops": [
+        [
+          0,
+          "sky-top"
+        ],
+        [
+          0.4,
+          {
+            "mix": [
+              "bg",
+              "fg"
+            ],
+            "t": 0.07
+          }
+        ],
+        [
+          1,
+          {
+            "mix": [
+              "bg",
+              "fg"
+            ],
+            "t": 0.3
+          }
+        ]
+      ]
+    },
+    {
+      "type": "texture",
+      "scale": 0.004,
+      "stretch": 6,
+      "color": "fg",
+      "opacity": 0.08,
+      "note": "a faint horizontal wash in the sky"
+    },
+    {
+      "type": "sun",
+      "x": {
+        "at": "focus",
+        "d": 0.03
+      },
+      "y": 0.34,
+      "r": 92,
+      "top": "sun",
+      "bottom": "sun-low",
+      "halo": 3,
+      "haloColor": "sun-low",
+      "haloOpacity": 0.18
+    },
+    {
+      "type": "birds",
+      "x": {
+        "at": "focus",
+        "d": -0.07
+      },
+      "y": 0.27,
+      "count": 6,
+      "size": 11,
+      "spread": 260,
+      "color": {
+        "mix": [
+          "bg",
+          "fg"
+        ],
+        "t": 0.12
+      }
+    },
+    {
+      "type": "ridges",
+      "count": 5,
+      "top": {
+        "at": "horizon",
+        "d": -0.04
+      },
+      "bottom": 1.0,
+      "far": {
+        "mix": [
+          "bg",
+          "fg"
+        ],
+        "t": 0.27
+      },
+      "near": "ground",
+      "haze": {
+        "mix": [
+          "bg",
+          "fg"
+        ],
+        "t": 0.3
+      },
+      "amp": 150,
+      "roughness": 0.8,
+      "mist": 0.6,
+      "peakAt": {
+        "at": "focus",
+        "d": 0.05
+      },
+      "peakHeight": 140
+    },
+    {
+      "type": "building",
+      "kind": "pagoda",
+      "x": {
+        "at": "focus",
+        "d": -0.06
+      },
+      "on": "land",
+      "line": 2,
+      "size": 1.15,
+      "body": {
+        "mix": [
+          "near",
+          "far"
+        ],
+        "t": 0.15
+      }
+    },
+    {
+      "type": "forest",
+      "from": {
+        "at": "focus",
+        "d": -0.02
+      },
+      "to": 1.02,
+      "on": "land",
+      "line": 2,
+      "min": 18,
+      "max": 46,
+      "color": {
+        "mix": [
+          "near",
+          "far"
+        ],
+        "t": 0.15
+      },
+      "density": 1.4
+    },
+    {
+      "type": "texture",
+      "scale": 0.02,
+      "stretch": 5,
+      "color": "fg",
+      "opacity": 0.05,
+      "below": {
+        "at": "horizon",
+        "d": 0.05
+      },
+      "note": "ink bleed on the near ridges"
+    }
+  ]
+}

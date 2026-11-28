@@ -1,0 +1,546 @@
+// The primitive catalog: every layer type a scene spec can use, with typed,
+// bounded params, a one-line description, the CPU cost of rendering it at
+// wallpaper-set time, an element estimate (so the validator can refuse a
+// spec that would hang the page) and a good-default example. The JSON
+// Schema, the validator, lab.describeCatalog() and the renderer all read
+// this one table.
+
+import type { CpuCost } from "../fidelity.ts"
+import type { ColorRef } from "./palette.ts"
+import {
+  aurora,
+  birds,
+  blob,
+  cabin,
+  crescent,
+  cypress,
+  disc,
+  dotPattern,
+  dunes,
+  facetedPeak,
+  forest,
+  glow,
+  halftone,
+  hatchPattern,
+  house,
+  land,
+  lightColumns,
+  lowpolyRange,
+  noiseTexture,
+  pagoda,
+  reflection,
+  ridgeAt,
+  ridgeLayers,
+  sky,
+  softShadow,
+  spire,
+  stars,
+} from "./prims.ts"
+import { f, linear, pts, rng, type Ctx, type Pt } from "./svg.ts"
+
+// --- param kinds ------------------------------------------------------------------
+
+/** A position: a fraction of the canvas, or an anchor from the composition plus an offset. */
+export type Pos = number | "focus" | "horizon" | "bar" | { at: "focus" | "horizon" | "bar"; d: number }
+
+export type ParamDef =
+  | { kind: "number"; min: number; max: number; default: number; help: string }
+  | { kind: "int"; min: number; max: number; default: number; help: string }
+  | { kind: "enum"; options: readonly string[]; default: string; help: string }
+  | { kind: "bool"; default: boolean; help: string }
+  | { kind: "color"; default: ColorRef | "none"; optional?: boolean; help: string }
+  | { kind: "pos"; axis: "x" | "y"; default: Pos; help: string }
+  | { kind: "stops"; min: number; max: number; default: [number, ColorRef][]; help: string }
+  | { kind: "colors"; min: number; max: number; default: ColorRef[]; help: string }
+
+export type Params = Record<string, unknown>
+
+/** What a layer renderer gets besides its params. */
+export interface Env {
+  c: Ctx
+  color: (v: unknown) => string
+  x: (v: unknown) => number
+  y: (v: unknown) => number
+  /** Lines of the most recent ridges/lowpoly/dunes layer, far to near. */
+  lines: Pt[][]
+  /** Markup of every layer drawn so far (water mirrors it). */
+  drawn: string
+  /** Markup of the previous layer alone (shadowed replaces it). */
+  previous: string
+  seed: number
+}
+
+export interface Primitive {
+  type: string
+  help: string
+  cost: CpuCost
+  /** Whether the layer is a focal subject (critique checks where it lands). */
+  subject?: boolean
+  params: Record<string, ParamDef>
+  /** Rough element count, for the render budget. */
+  elements: (p: Params) => number
+  example: Params
+  render: (p: Params, e: Env) => string | { svg: string; lines?: Pt[][] }
+}
+
+const num = (min: number, max: number, d: number, help: string): ParamDef => ({ kind: "number", min, max, default: d, help })
+const int = (min: number, max: number, d: number, help: string): ParamDef => ({ kind: "int", min, max, default: d, help })
+const col = (d: ColorRef | "none", help: string, optional = false): ParamDef => ({ kind: "color", default: d, optional, help })
+const px = (axis: "x" | "y", d: Pos, help: string): ParamDef => ({ kind: "pos", axis, default: d, help })
+const N = (v: unknown) => v as number
+const B = (v: unknown) => v as boolean
+
+/** A layer that places things on land: a flat height, or the nth line of the last land layer. */
+const ON: Record<string, ParamDef> = {
+  on: { kind: "enum", options: ["y", "land"], default: "land", help: "stand on height `y`, or on a line of the previous ridges/lowpoly/dunes layer" },
+  line: int(-8, 7, -1, "which line of that layer (0 = farthest, -1 = nearest)"),
+}
+function groundAt(p: Params, e: Env, x: number): number {
+  if (p.on === "land" && e.lines.length) {
+    const i = N(p.line)
+    const line = e.lines[i < 0 ? Math.max(0, e.lines.length + i) : Math.min(i, e.lines.length - 1)]!
+    return ridgeAt(line, x)
+  }
+  return e.y(p.y)
+}
+function landLine(p: Params, e: Env): Pt[] | undefined {
+  if (p.on !== "land" || !e.lines.length) return undefined
+  const i = N(p.line)
+  return e.lines[i < 0 ? Math.max(0, e.lines.length + i) : Math.min(i, e.lines.length - 1)]
+}
+
+/** A peak raised at x with a smooth bell, for ridges and lowpoly. */
+function bell(at: number | null, height: number, width: number) {
+  return at === null || height === 0 ? undefined : (x: number) => height * Math.exp(-(((x - at) / width) ** 2))
+}
+
+export const CATALOG: Primitive[] = [
+  {
+    type: "sky",
+    help: "Fill the canvas with a vertical gradient. Usually the first layer.",
+    cost: "free",
+    params: { stops: { kind: "stops", min: 2, max: 6, default: [[0, "sky-top"], [0.55, "sky-mid"], [1, "horizon"]], help: "[offset 0..1, color] top to bottom" } },
+    elements: () => 1,
+    example: { type: "sky", stops: [[0, "sky-top"], [0.5, "sky-mid"], [0.78, "horizon"]] },
+    render: (p, e) => sky(e.c, (p.stops as [number, unknown][]).map(([o, v]) => [o, e.color(v)] as const)),
+  },
+  {
+    type: "glow",
+    help: "A soft radial light pool (no blur filter, so free).",
+    cost: "free",
+    params: { x: px("x", "focus", "center"), y: px("y", "horizon", "center"), rx: num(20, 2400, 600, "horizontal radius, px"), ry: num(20, 2400, 420, "vertical radius, px"), color: col("glow", "light color"), opacity: num(0, 1, 0.45, "peak opacity") },
+    elements: () => 1,
+    example: { type: "glow", x: "focus", y: "horizon", rx: 700, ry: 420, color: "glow", opacity: 0.5 },
+    render: (p, e) => glow(e.c, e.x(p.x), e.y(p.y), N(p.rx), e.color(p.color), N(p.opacity), N(p.ry)),
+  },
+  {
+    type: "blob",
+    help: "A heavily blurred ellipse, for mesh-gradient color fields.",
+    cost: "cheap",
+    params: { x: px("x", 0.5, "center"), y: px("y", 0.5, "center"), rx: num(20, 2400, 700, "radius x"), ry: num(20, 2400, 300, "radius y"), color: col("accent", "color"), opacity: num(0, 1, 0.4, "opacity"), blur: num(10, 300, 160, "blur std deviation, px") },
+    elements: () => 1,
+    example: { type: "blob", x: 0.2, y: 0.9, rx: 800, ry: 300, color: "accent-2", opacity: 0.35, blur: 200 },
+    render: (p, e) => blob(e.c, e.x(p.x), e.y(p.y), N(p.rx), N(p.ry), e.color(p.color), N(p.opacity), N(p.blur)),
+  },
+  {
+    type: "sun",
+    help: "A sun or full moon: gradient disc, halo, optional retro bands and print halftone. A focal subject.",
+    cost: "free",
+    subject: true,
+    params: {
+      x: px("x", "focus", "center"),
+      y: px("y", { at: "horizon", d: -0.12 }, "center"),
+      r: num(8, 600, 180, "radius, px"),
+      top: col("sun", "upper color"),
+      bottom: col("sun-low", "lower color"),
+      halo: num(0, 6, 2.6, "halo radius as a multiple of r (0 = none)"),
+      haloColor: col("glow", "halo color"),
+      haloOpacity: num(0, 1, 0.45, "halo opacity"),
+      bands: int(0, 14, 0, "horizontal cuts across the lower part"),
+      halftone: col("none", "print dots over the disc in this color", true),
+    },
+    elements: (p) => 3 + N(p.bands) + (p.halftone !== "none" ? 400 : 0),
+    example: { type: "sun", x: "focus", y: { at: "horizon", d: -0.1 }, r: 190, top: "sun", bottom: "sun-low", halo: 2.8, bands: 6 },
+    render: (p, e) =>
+      disc(e.c, {
+        x: e.x(p.x),
+        y: e.y(p.y),
+        r: N(p.r),
+        fill: [e.color(p.top), e.color(p.bottom)],
+        halo: N(p.halo) > 0 ? { r: N(p.r) * N(p.halo), color: e.color(p.haloColor), opacity: N(p.haloOpacity) } : undefined,
+        bands: N(p.bands) > 0 ? { count: N(p.bands), from: 0.45 } : undefined,
+        halftone: p.halftone !== "none" ? { color: e.color(p.halftone), step: Math.max(5, N(p.r) / 14), opacity: 0.35 } : undefined,
+      }),
+  },
+  {
+    type: "crescent",
+    help: "A crescent moon with an optional glow. A focal subject.",
+    cost: "free",
+    subject: true,
+    params: { x: px("x", "focus", "center"), y: px("y", 0.3, "center"), r: num(6, 300, 46, "radius"), color: col("paper", "moon color"), phase: num(0.1, 0.9, 0.32, "how much is cut away"), glow: col("glow", "glow color, or none", true) },
+    elements: () => 2,
+    example: { type: "crescent", x: { at: "focus", d: 0.05 }, y: 0.3, r: 44, color: "paper", phase: 0.3, glow: "star" },
+    render: (p, e) => crescent(e.c, e.x(p.x), e.y(p.y), N(p.r), e.color(p.color), N(p.phase), p.glow === "none" ? undefined : e.color(p.glow)),
+  },
+  {
+    type: "stars",
+    help: "Stars, denser toward the top of their band, never inside the bar band.",
+    cost: "cheap",
+    params: { count: int(0, 600, 160, "how many"), top: px("y", "bar", "top of the band"), bottom: px("y", 0.6, "bottom of the band"), color: col("star", "color"), size: num(0.4, 4, 1.6, "largest radius, px"), calm: { kind: "bool", default: true, help: "keep the bar band empty" } },
+    elements: (p) => N(p.count) * 1.1,
+    example: { type: "stars", count: 180, top: "bar", bottom: 0.55, color: "star", size: 1.6 },
+    render: (p, e) => stars(e.c, { count: N(p.count), y0: e.y(p.top), y1: e.y(p.bottom), color: e.color(p.color), maxR: N(p.size), seed: e.seed + 11, calm: B(p.calm) ? e.c.barBottom + 6 : undefined }),
+  },
+  {
+    type: "ridges",
+    help: "Receding ridgelines with atmospheric perspective: far layers fade toward the haze, mist lies between. Later layers can stand on these lines.",
+    cost: "cheap",
+    params: {
+      count: int(1, 8, 4, "layers"),
+      top: px("y", { at: "horizon", d: -0.08 }, "base of the farthest layer"),
+      bottom: px("y", 0.95, "base of the nearest layer"),
+      far: col("far", "farthest color"),
+      near: col("near", "nearest color"),
+      haze: col("haze", "mist color"),
+      amp: num(0, 500, 120, "height of the hills, px"),
+      roughness: num(0, 1, 0.5, "0 smooth rolling hills .. 1 jagged mountains"),
+      mist: num(0, 1, 0.35, "mist between layers"),
+      peakAt: { kind: "pos", axis: "x", default: "focus", help: "raise a peak here" },
+      peakHeight: num(0, 600, 0, "how much to raise it, px (0 = no peak)"),
+    },
+    elements: (p) => N(p.count) * 2,
+    example: { type: "ridges", count: 4, top: { at: "horizon", d: -0.06 }, bottom: 0.96, amp: 110, roughness: 0.4, mist: 0.4 },
+    render: (p, e) => {
+      const r = N(p.roughness)
+      const lift = bell(N(p.peakHeight) > 0 ? e.x(p.peakAt) : null, N(p.peakHeight), 260)
+      const { svg, lines } = ridgeLayers(e.c, {
+        seed: e.seed + 101,
+        count: N(p.count),
+        top: e.y(p.top),
+        bottom: e.y(p.bottom),
+        far: e.color(p.far),
+        near: e.color(p.near),
+        haze: e.color(p.haze),
+        amp: N(p.amp),
+        scale: 700 - 480 * r,
+        mist: N(p.mist),
+        lift: lift ? (x, i) => (i === 0 ? lift(x) : lift(x) * 0.35) : undefined,
+      })
+      return { svg, lines }
+    },
+  },
+  {
+    type: "lowpoly",
+    help: "A crisp faceted mountain range: triangles in two shades with an optional bright crest line.",
+    cost: "cheap",
+    params: {
+      base: px("y", "horizon", "base line"),
+      amp: num(0, 500, 160, "height, px"),
+      step: num(40, 260, 110, "facet width, px"),
+      light: col("far", "sunlit facets"),
+      dark: col("mid", "shadowed facets"),
+      floor: col("mid", "fill below the facets"),
+      edge: col("accent-2", "crest line color, or none", true),
+      edgeOpacity: num(0, 1, 0.5, "crest line opacity"),
+      peakAt: { kind: "pos", axis: "x", default: "focus", help: "raise a peak here" },
+      peakHeight: num(0, 600, 0, "how much, px"),
+    },
+    elements: (p) => (1920 / N(p.step)) * 2 + 2,
+    example: { type: "lowpoly", base: "horizon", amp: 180, step: 120, light: "far", dark: "mid", floor: "mid", edge: "accent-2", peakAt: "focus", peakHeight: 220 },
+    render: (p, e) => {
+      const { svg, line } = lowpolyRange(e.c, {
+        seed: e.seed + 211,
+        base: e.y(p.base),
+        amp: N(p.amp),
+        step: N(p.step),
+        light: e.color(p.light),
+        dark: e.color(p.dark),
+        floor: e.color(p.floor),
+        edge: p.edge === "none" ? undefined : e.color(p.edge),
+        edgeOpacity: N(p.edgeOpacity),
+        lift: bell(N(p.peakHeight) > 0 ? e.x(p.peakAt) : null, N(p.peakHeight), 300),
+      })
+      return { svg, lines: [line] }
+    },
+  },
+  {
+    type: "peak",
+    help: "One big faceted mountain lit from one side, with snow streaks. A focal subject.",
+    cost: "free",
+    subject: true,
+    params: {
+      x: px("x", "focus", "summit x"),
+      top: px("y", 0.32, "summit height"),
+      base: px("y", "horizon", "foot"),
+      width: num(100, 2400, 900, "width at the foot, px"),
+      lit: col({ mix: ["glow", "paper"], t: 0.5 }, "sunlit face"),
+      shadow: col({ mix: ["far", "mid"], t: 0.5 }, "shadow face"),
+      snow: col("paper", "snow streaks, or none", true),
+      light: { kind: "enum", options: ["left", "right"], default: "left", help: "side the light comes from" },
+    },
+    elements: () => 10,
+    example: { type: "peak", x: "focus", top: 0.3, base: "horizon", width: 900, light: "left" },
+    render: (p, e) => facetedPeak(e.c, { x: e.x(p.x), peakY: e.y(p.top), baseY: e.y(p.base), halfW: N(p.width) / 2, seed: e.seed + 307, lit: e.color(p.lit), shadow: e.color(p.shadow), snow: p.snow === "none" ? undefined : e.color(p.snow), light: p.light as "left" | "right" }),
+  },
+  {
+    type: "spires",
+    help: "Rock spires and buttes in silhouette, with a rim of light on the edge facing the sun. A focal subject.",
+    cost: "free",
+    subject: true,
+    params: {
+      x: px("x", "focus", "center of the group"),
+      count: int(1, 7, 4, "how many"),
+      spread: num(0, 1200, 520, "width of the group, px"),
+      base: px("y", "horizon", "where they stand"),
+      height: num(40, 900, 380, "tallest, px"),
+      width: num(16, 400, 90, "typical width, px"),
+      color: col("near", "silhouette"),
+      rim: col("glow", "rim light, or none", true),
+      flat: num(0, 1, 0.5, "0 slender spires .. 1 wide flat-topped buttes"),
+    },
+    elements: (p) => N(p.count) * 2,
+    example: { type: "spires", x: "focus", count: 4, spread: 560, base: "horizon", height: 400, width: 80, color: "near", rim: "glow", flat: 0.4 },
+    render: (p, e) => {
+      const r = rng(e.seed + 401)
+      const n = N(p.count)
+      const cx = e.x(p.x)
+      const base = e.y(p.base)
+      const spread = N(p.spread)
+      // Uneven spacing: random slots, then the tallest near the middle.
+      const xs = Array.from({ length: n }, (_, i) => (n === 1 ? 0.5 : (i + 0.15 + r() * 0.7) / n)).sort((a, b) => a - b)
+      const items = xs.map((t, i) => {
+        const central = 1 - Math.min(1, Math.abs(t - 0.45) * 1.8)
+        const butte = r() < N(p.flat)
+        return {
+          x: cx + (t - 0.5) * spread,
+          h: N(p.height) * (0.38 + 0.62 * central) * (0.75 + r() * 0.25) * (butte ? 0.62 : 1),
+          w: N(p.width) * (butte ? 1.9 + r() * 1.6 : 0.65 + r() * 0.6),
+          butte,
+          i,
+        }
+      })
+      // Draw short ones first so tall spires overlap them.
+      items.sort((a, b) => a.h - b.h)
+      let svg = ""
+      for (const it of items) {
+        const poly = spire({ x: it.x, base: base + 4, top: base - it.h, w: it.w, seed: e.seed + it.i * 13, taper: it.butte ? 0.08 : 0.3, skirt: it.butte ? 0.5 : 0.7 })
+        svg += `<polygon points="${pts(poly)}" fill="${e.color(p.color)}"/>`
+        if (p.rim !== "none") {
+          const sunLeft = it.x > e.c.focus.x
+          const half = Math.floor(poly.length / 2)
+          const edge = sunLeft ? poly.slice(Math.floor(half * 0.25), half) : poly.slice(half, poly.length - Math.floor(half * 0.25))
+          svg += `<polyline points="${pts(edge)}" fill="none" stroke="${e.color(p.rim)}" stroke-width="1.6" opacity="0.6" stroke-linejoin="round"/>`
+        }
+      }
+      return svg
+    },
+  },
+  {
+    type: "dunes",
+    help: "Smooth rolling ground or dunes with ripple lines. Later layers can stand on it.",
+    cost: "free",
+    params: { base: px("y", 0.86, "base line"), amp: num(0, 300, 40, "height, px"), fill: col("ground", "fill"), ripple: col({ mix: ["ground", "far"], t: 0.35 }, "ripple lines, or none", true), ripples: int(0, 8, 4, "ripple lines") },
+    elements: (p) => 1 + N(p.ripples),
+    example: { type: "dunes", base: 0.88, amp: 36, fill: "ground", ripples: 4 },
+    render: (p, e) => {
+      const { svg, line } = dunes(e.c, { seed: e.seed + 503 + Math.round(e.y(p.base)), base: e.y(p.base), amp: N(p.amp), fill: e.color(p.fill), ripple: p.ripple === "none" ? undefined : e.color(p.ripple), ripples: N(p.ripples) })
+      return { svg, lines: [line] }
+    },
+  },
+  {
+    type: "forest",
+    help: "A row of conifers standing on land or a flat line.",
+    cost: "cheap",
+    params: { from: px("x", -0.02, "left end"), to: px("x", 1.02, "right end"), ...ON, y: px("y", 0.85, "height when on = y"), min: num(6, 400, 40, "smallest tree, px"), max: num(6, 600, 110, "tallest tree, px"), color: col("near", "color"), density: num(0.2, 3, 1, "trees per unit") },
+    elements: (p) => {
+      const span = typeof p.from === "number" && typeof p.to === "number" ? Math.min(2, Math.abs(p.to - p.from)) : 1
+      return ((1920 * span) / (((N(p.min) + N(p.max)) / 2) * 0.26)) * N(p.density) * 1.4
+    },
+    example: { type: "forest", from: 0, to: 1, on: "land", line: -1, min: 40, max: 120, color: "near", density: 1 },
+    render: (p, e) => forest(e.c, { seed: e.seed + 601 + Math.round(e.x(p.from)), x0: e.x(p.from), x1: e.x(p.to), on: landLine(p, e), y: e.y(p.y), hMin: N(p.min), hMax: Math.max(N(p.min), N(p.max)), color: e.color(p.color), density: N(p.density) }),
+  },
+  {
+    type: "cypresses",
+    help: "A cluster of tall flame-shaped trees, Mediterranean.",
+    cost: "free",
+    params: { x: px("x", "focus", "cluster center"), count: int(1, 9, 3, "trees"), spread: num(0, 600, 120, "cluster width, px"), ...ON, y: px("y", 0.7, "height when on = y"), height: num(10, 500, 110, "tallest, px"), color: col("ground", "color") },
+    elements: (p) => N(p.count),
+    example: { type: "cypresses", x: { at: "focus", d: -0.06 }, count: 3, spread: 90, on: "land", line: 2, height: 120, color: "ground" },
+    render: (p, e) => {
+      const r = rng(e.seed + 701)
+      let svg = ""
+      for (let i = 0; i < N(p.count); i++) {
+        const x = e.x(p.x) + (r() - 0.5) * N(p.spread)
+        svg += cypress(x, groundAt(p, e, x) + 4, N(p.height) * (0.6 + r() * 0.4), e.color(p.color))
+      }
+      return svg
+    },
+  },
+  {
+    type: "building",
+    help: "A small piece of architecture: a pagoda, a cabin with lit windows, or a white house. A focal subject.",
+    cost: "free",
+    subject: true,
+    params: { kind: { kind: "enum", options: ["pagoda", "cabin", "house"], default: "cabin", help: "what to build" }, x: px("x", "focus", "where"), ...ON, y: px("y", 0.8, "height when on = y"), size: num(0.3, 4, 1, "scale"), body: col("near", "walls (house: white walls)"), detail: col("accent", "lit windows (cabin), roof (house)"), trim: col("paper", "roof snow (cabin), windows and door (house)", true) },
+    elements: () => 6,
+    example: { type: "building", kind: "cabin", x: "focus", on: "land", line: -1, size: 1.2, body: "near", detail: "accent", trim: "paper" },
+    render: (p, e) => {
+      const x = e.x(p.x)
+      const y = groundAt(p, e, x) + 2
+      const s = N(p.size)
+      if (p.kind === "pagoda") return pagoda(x, y, 190 * s, e.color(p.body))
+      if (p.kind === "house") return house(x, y, s, e.color(p.body), e.color(p.detail), p.trim === "none" ? e.color(p.detail) : e.color(p.trim))
+      return cabin(e.c, x, y, s, e.color(p.body), e.color(p.detail), p.trim === "none" ? undefined : e.color(p.trim))
+    },
+  },
+  {
+    type: "birds",
+    help: "A few birds as brush marks.",
+    cost: "free",
+    params: { x: px("x", "focus", "flock center"), y: px("y", 0.35, "flock center"), count: int(1, 24, 5, "birds"), size: num(3, 60, 12, "wingspan, px"), spread: num(20, 900, 220, "flock width, px"), color: col("ink", "color") },
+    elements: (p) => 1 + N(p.count) * 0.1,
+    example: { type: "birds", x: { at: "focus", d: -0.08 }, y: 0.36, count: 5, size: 12, color: "ink" },
+    render: (p, e) => birds(e.c, { x: e.x(p.x), y: e.y(p.y), count: N(p.count), size: N(p.size), color: e.color(p.color), seed: e.seed + 801, spread: N(p.spread) }),
+  },
+  {
+    type: "halftone",
+    help: "A print-style dot field: dots shrink with distance from a center (or grow, inverted).",
+    cost: "moderate",
+    params: { x: px("x", "focus", "center"), y: px("y", 0.7, "center"), reach: num(40, 2600, 1300, "distance at which dots vanish, px"), step: num(6, 80, 22, "grid step, px"), dot: num(0.5, 40, 9, "largest dot radius, px"), color: col("accent", "dot color"), opacity: num(0, 1, 0.5, "opacity"), invert: { kind: "bool", default: false, help: "dots grow away from the center" }, below: px("y", 0, "only below this height"), above: px("y", 1, "only above this height") },
+    elements: (p) => ((1920 * 1080) / (N(p.step) * N(p.step))) * 0.6,
+    example: { type: "halftone", x: "focus", y: 0.75, reach: 1400, step: 22, dot: 9, color: "accent", opacity: 0.45 },
+    render: (p, e) => `<g opacity="${N(p.opacity)}">${halftone(e.c, { cx: e.x(p.x), cy: e.y(p.y), reach: N(p.reach), step: N(p.step), maxR: Math.min(N(p.dot), N(p.step) * 0.5), color: e.color(p.color), invert: B(p.invert), box: [0, Math.max(0, e.y(p.below)), e.c.W, Math.min(e.c.H, Math.max(e.y(p.below), e.y(p.above)))] })}</g>`,
+  },
+  {
+    type: "columns",
+    help: "scoot's signature: columns of light rising at the strip's proportions (1/3, 1/2, 2/3 of a unit).",
+    cost: "cheap",
+    params: { from: px("x", 0.5, "left end"), to: px("x", 0.98, "right end"), top: px("y", 0.2, "highest top"), bottom: px("y", 1, "foot"), count: int(1, 16, 5, "columns"), color: col("glow", "light color"), opacity: num(0, 1, 0.35, "opacity"), blur: num(0, 60, 14, "edge softness, px") },
+    elements: (p) => N(p.count),
+    example: { type: "columns", from: 0.52, to: 0.98, top: 0.18, bottom: 1, count: 5, color: "glow", opacity: 0.35 },
+    render: (p, e) => lightColumns(e.c, { x0: e.x(p.from), x1: e.x(p.to), top: e.y(p.top), bottom: e.y(p.bottom), color: e.color(p.color), opacity: N(p.opacity), seed: e.seed + 901, count: N(p.count), blur: N(p.blur) }),
+  },
+  {
+    type: "aurora",
+    help: "Aurora curtains: thin vertical rays along a wavy band, blurred into light. Columns of light again.",
+    cost: "cheap",
+    params: { from: px("x", 0.25, "left end"), to: px("x", 1.05, "right end"), y: px("y", 0.5, "foot of the curtain"), wave: num(0, 300, 90, "wave height, px"), height: num(20, 900, 380, "ray height, px"), foot: col("accent-2", "bright foot color"), crown: col("accent", "crown color"), opacity: num(0, 1, 0.55, "opacity"), rays: int(10, 260, 150, "rays") },
+    elements: (p) => N(p.rays),
+    example: { type: "aurora", from: 0.3, to: 1.05, y: 0.48, wave: 90, height: 360, foot: "accent-2", crown: "accent", opacity: 0.55, rays: 150 },
+    render: (p, e) => aurora(e.c, { x0: e.x(p.from), x1: e.x(p.to), y: e.y(p.y), amp: N(p.wave), height: N(p.height), colors: [e.color(p.foot), e.color(p.crown)], opacity: N(p.opacity), seed: e.seed + 1001, rays: N(p.rays) }),
+  },
+  {
+    type: "water",
+    help: "Water from height y down: a fill, plus a rippled mirror of every layer drawn so far.",
+    cost: "moderate",
+    params: { y: px("y", "horizon", "waterline"), color: col({ mix: ["horizon", "ground"], t: 0.55 }, "water color"), opacity: num(0, 1, 0.92, "water fill opacity"), mirror: num(0, 1, 0.45, "reflection opacity"), ripple: num(2, 40, 9, "ripple spacing, px") },
+    elements: (p) => 4 + 1080 / N(p.ripple),
+    example: { type: "water", y: "horizon", mirror: 0.45, ripple: 9 },
+    render: (p, e) => {
+      const y = e.y(p.y)
+      const id = linear(e.c, [[0, e.color(p.color), N(p.opacity) * 0.85], [1, e.color(p.color), N(p.opacity)]])
+      return `<rect x="0" y="${f(y)}" width="${e.c.W}" height="${f(e.c.H - y)}" fill="url(#${id})"/>` + (N(p.mirror) > 0 ? reflection(e.c, { y, content: e.drawn, opacity: N(p.mirror), ripple: N(p.ripple), seed: e.seed + 1101 }) : "")
+    },
+  },
+  {
+    type: "waves",
+    help: "Graphic sine bands stacked toward the bottom, poster style.",
+    cost: "free",
+    params: { top: px("y", 0.68, "crest of the first band"), bottom: px("y", 0.95, "crest of the last band"), count: int(1, 10, 4, "bands"), amp: num(0, 200, 34, "wave height, px"), length: num(100, 2400, 760, "wavelength, px"), from: col({ mix: ["haze", "accent-2"], t: 0.4 }, "first band"), to: col("ground", "last band"), opacity: num(0, 1, 0.9, "opacity") },
+    elements: (p) => N(p.count),
+    example: { type: "waves", top: 0.7, bottom: 0.95, count: 4, amp: 30, length: 800, from: "far", to: "ground" },
+    render: (p, e) => {
+      const n = N(p.count)
+      const r = rng(e.seed + 1201)
+      let svg = ""
+      for (let i = 0; i < n; i++) {
+        const t = n === 1 ? 1 : i / (n - 1)
+        const base = e.y(p.top) + (e.y(p.bottom) - e.y(p.top)) * t
+        const ph = r() * 6.28
+        const L = N(p.length) * (0.8 + r() * 0.4)
+        const line: Pt[] = []
+        const ph2 = r() * 6.28
+        const a = N(p.amp) * (0.7 + r() * 0.6)
+        for (let x = -24; x <= e.c.W + 24; x += 12) line.push([x, base - a * (0.75 * Math.sin((x / L) * 6.283 + ph) + 0.25 * Math.sin((x / L) * 15.7 + ph2))])
+        svg += land(e.c, line, resolveMix(e, p.from, p.to, t), ` opacity="${N(p.opacity)}"`)
+      }
+      return svg
+    },
+  },
+  {
+    type: "rings",
+    help: "Concentric thin rings: ripples, orbits, signal.",
+    cost: "free",
+    params: { x: px("x", "focus", "center"), y: px("y", 0.5, "center"), r: num(4, 1600, 260, "first radius, px"), step: num(2, 400, 40, "radius step, px"), count: int(1, 40, 6, "rings"), width: num(0.5, 20, 1.5, "stroke, px"), color: col("paper", "color"), opacity: num(0, 1, 0.25, "opacity of the first ring (they fade out)") },
+    elements: (p) => N(p.count),
+    example: { type: "rings", x: "focus", y: 0.5, r: 300, step: 44, count: 7, color: "paper", opacity: 0.3 },
+    render: (p, e) => {
+      let svg = ""
+      for (let i = 0; i < N(p.count); i++)
+        svg += `<circle cx="${f(e.x(p.x))}" cy="${f(e.y(p.y))}" r="${f(N(p.r) + i * N(p.step))}" fill="none" stroke="${e.color(p.color)}" stroke-width="${N(p.width)}" opacity="${f(N(p.opacity) * (1 - i / (N(p.count) + 1)) * 100) / 100}"/>`
+      return svg
+    },
+  },
+  {
+    type: "pattern",
+    help: "Dots or hatching over the whole canvas or below a height, fading toward one edge: print texture.",
+    cost: "cheap",
+    params: { kind: { kind: "enum", options: ["dots", "hatch"], default: "dots", help: "dot grid or parallel lines" }, step: num(4, 120, 28, "spacing, px"), size: num(0.3, 30, 1.2, "dot radius or line width, px"), angle: num(0, 180, 45, "hatch angle, degrees"), color: col("ink", "color"), opacity: num(0, 1, 0.12, "opacity"), below: px("y", 0, "only below this height"), fade: { kind: "enum", options: ["none", "up", "down", "center"], default: "none", help: "fade the pattern out" } },
+    elements: () => 2,
+    example: { type: "pattern", kind: "dots", step: 28, size: 1.4, color: "ink", opacity: 0.1, fade: "center" },
+    render: (p, e) => {
+      const c = e.c
+      const id = p.kind === "hatch" ? hatchPattern(c, N(p.step), N(p.angle), e.color(p.color), N(p.size)) : dotPattern(c, N(p.step), N(p.size), e.color(p.color))
+      const y0 = e.y(p.below)
+      let mask = ""
+      if (p.fade !== "none") {
+        const m = c.uid("m")
+        const g =
+          p.fade === "center"
+            ? `<radialGradient id="${m}g" cx="0.5" cy="0.4" r="0.7"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>`
+            : `<linearGradient id="${m}g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="${p.fade === "up" ? 0 : 1}"/><stop offset="1" stop-color="#fff" stop-opacity="${p.fade === "up" ? 1 : 0}"/></linearGradient>`
+        c.defs.push(`${g}<mask id="${m}"><rect width="${c.W}" height="${f(c.H)}" fill="url(#${m}g)"/></mask>`)
+        mask = ` mask="url(#${m})"`
+      }
+      return `<rect x="0" y="${f(y0)}" width="${c.W}" height="${f(c.H - y0)}" fill="url(#${id})" opacity="${N(p.opacity)}"${mask}/>`
+    },
+  },
+  {
+    type: "texture",
+    help: "A noise texture (paper fiber, rock grain, ink bleed) over the canvas or below a height.",
+    cost: "moderate",
+    params: { scale: num(0.002, 0.9, 0.6, "noise frequency: small = big blotches"), stretch: num(0.1, 10, 1, "horizontal / vertical stretch (> 1 streaks horizontally)"), color: col("ink", "tint"), opacity: num(0, 1, 0.08, "opacity"), below: px("y", 0, "only below this height") },
+    elements: () => 2,
+    example: { type: "texture", scale: 0.02, stretch: 4, color: "haze", opacity: 0.12, below: 0.55 },
+    render: (p, e) => {
+      const y0 = e.y(p.below)
+      return noiseTexture(e.c, { freq: N(p.scale), color: e.color(p.color), opacity: N(p.opacity), seed: (e.seed % 997) + 1, clip: y0 > 0 ? `<rect x="0" y="${f(y0)}" width="${e.c.W}" height="${f(e.c.H - y0)}"/>` : undefined, stretch: N(p.stretch) === 1 ? undefined : [1 / Math.sqrt(N(p.stretch)), Math.sqrt(N(p.stretch))] })
+    },
+  },
+  {
+    type: "shadowed",
+    help: "Give the previous layer a soft drop shadow (lifts a silhouette off what is behind it).",
+    cost: "moderate",
+    params: { blur: num(0, 60, 18, "softness, px"), dy: num(-40, 80, 10, "offset down, px"), color: col("black", "shadow color"), opacity: num(0, 1, 0.4, "opacity") },
+    elements: () => 1,
+    example: { type: "shadowed", blur: 16, dy: 8, opacity: 0.35 },
+    render: (p, e) => `<g filter="url(#${softShadow(e.c, N(p.blur), N(p.dy), e.color(p.color), N(p.opacity))})">${e.previous}</g>`,
+  },
+]
+
+/** Mix between two color refs at t. */
+function resolveMix(e: Env, a: unknown, b: unknown, t: number): string {
+  const ca = e.color(a)
+  const cb = e.color(b)
+  return t === 0 ? ca : t === 1 ? cb : mixHex(ca, cb, t)
+}
+// Small local sRGB mix for bands (OKLab via palette would need roles).
+function mixHex(a: string, b: string, t: number): string {
+  const pa = parseInt(a.slice(1), 16)
+  const pb = parseInt(b.slice(1), 16)
+  const ch = (s: number) => Math.round(((pa >> s) & 255) * (1 - t) + ((pb >> s) & 255) * t)
+  return `#${((1 << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).slice(1)}`
+}
+
+export const PRIMITIVE_BY_TYPE: ReadonlyMap<string, Primitive> = new Map(CATALOG.map((p) => [p.type, p]))
+

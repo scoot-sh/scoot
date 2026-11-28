@@ -1,0 +1,240 @@
+{
+  "version": 1,
+  "name": "Hearth: desert spires at ember dusk",
+  "description": "Sandstone spires in silhouette against a banded setting sun, dunes in front, the first stars above.",
+  "seed": 7,
+  "grain": 0.05,
+  "horizon": 0.76,
+  "layers": [
+    {
+      "type": "sky",
+      "stops": [
+        [
+          0,
+          "sky-top"
+        ],
+        [
+          0.38,
+          {
+            "mix": [
+              "sky-top",
+              "sky-mid"
+            ],
+            "t": 0.6
+          }
+        ],
+        [
+          0.66,
+          {
+            "mix": [
+              "sky-mid",
+              "horizon"
+            ],
+            "t": 0.55
+          }
+        ],
+        [
+          0.8,
+          "horizon"
+        ],
+        [
+          1,
+          {
+            "mix": [
+              "horizon",
+              "glow"
+            ],
+            "t": 0.75
+          }
+        ]
+      ]
+    },
+    {
+      "type": "stars",
+      "count": 150,
+      "top": "bar",
+      "bottom": 0.5,
+      "size": 1.4
+    },
+    {
+      "type": "glow",
+      "x": "focus",
+      "y": "horizon",
+      "rx": 1150,
+      "ry": 520,
+      "color": "glow",
+      "opacity": 0.55
+    },
+    {
+      "type": "glow",
+      "x": 0.55,
+      "y": "horizon",
+      "rx": 1500,
+      "ry": 150,
+      "color": "glow",
+      "opacity": 0.6,
+      "note": "the band of light along the horizon"
+    },
+    {
+      "type": "sun",
+      "x": {
+        "at": "focus",
+        "d": 0.02
+      },
+      "y": {
+        "at": "horizon",
+        "d": -0.17
+      },
+      "r": 178,
+      "halo": 2.4,
+      "haloOpacity": 0.45,
+      "bands": 6,
+      "top": {
+        "mix": [
+          "glow",
+          "sun"
+        ],
+        "t": 0.45
+      },
+      "bottom": {
+        "mix": [
+          "glow",
+          "horizon"
+        ],
+        "t": 0.15
+      }
+    },
+    {
+      "type": "ridges",
+      "count": 2,
+      "top": {
+        "at": "horizon",
+        "d": -0.035
+      },
+      "bottom": {
+        "at": "horizon",
+        "d": 0.0
+      },
+      "far": "far",
+      "near": {
+        "mix": [
+          "far",
+          "near"
+        ],
+        "t": 0.45
+      },
+      "haze": "haze",
+      "amp": 34,
+      "roughness": 0.3,
+      "mist": 0.3
+    },
+    {
+      "type": "spires",
+      "x": 0.3,
+      "count": 4,
+      "spread": 900,
+      "base": {
+        "at": "horizon",
+        "d": -0.012
+      },
+      "height": 170,
+      "width": 40,
+      "color": {
+        "mix": [
+          "far",
+          "haze"
+        ],
+        "t": 0.15
+      },
+      "rim": "none",
+      "flat": 0.6,
+      "note": "far group in haze, for depth"
+    },
+    {
+      "type": "spires",
+      "x": "focus",
+      "count": 5,
+      "spread": 700,
+      "base": {
+        "at": "horizon",
+        "d": 0.01
+      },
+      "height": 470,
+      "width": 64,
+      "color": {
+        "mix": [
+          "near",
+          "far"
+        ],
+        "t": 0.18
+      },
+      "rim": "glow",
+      "flat": 0.25
+    },
+    {
+      "type": "shadowed",
+      "blur": 22,
+      "dy": 0,
+      "color": "glow",
+      "opacity": 0.25
+    },
+    {
+      "type": "dunes",
+      "base": {
+        "at": "horizon",
+        "d": 0.075
+      },
+      "amp": 30,
+      "fill": {
+        "mix": [
+          "near",
+          "far"
+        ],
+        "t": 0.3
+      },
+      "ripples": 4,
+      "ripple": {
+        "mix": [
+          "far",
+          "glow"
+        ],
+        "t": 0.45
+      }
+    },
+    {
+      "type": "dunes",
+      "base": 0.95,
+      "amp": 30,
+      "fill": "near",
+      "ripples": 4,
+      "ripple": {
+        "mix": [
+          "near",
+          "glow"
+        ],
+        "t": 0.3
+      }
+    },
+    {
+      "type": "halftone",
+      "x": {
+        "at": "focus",
+        "d": 0.02
+      },
+      "y": {
+        "at": "horizon",
+        "d": 0.04
+      },
+      "reach": 760,
+      "step": 13,
+      "dot": 3.2,
+      "color": "glow",
+      "opacity": 0.22,
+      "below": {
+        "at": "horizon",
+        "d": 0.045
+      },
+      "note": "print dots catching the light on the near dunes"
+    }
+  ]
+}
