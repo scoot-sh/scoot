@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest"
 import { CATALOG } from "../src/wallpaper/catalog"
 import { derivePalette, ROLES } from "../src/wallpaper/palette"
 import { defaultGeometry, RENDER_LIMITS, renderSpec } from "../src/wallpaper/render"
-import { describeCatalog, LIMITS, sceneJsonSchema, validateSpec } from "../src/wallpaper/spec"
+import { describeCatalog, LIMITS, RASTER, sceneJsonSchema, validateSpec } from "../src/wallpaper/spec"
 import { bundleOf } from "../src/design"
 import { presetByName, PRESETS } from "../src/tokens/presets"
 import { exportLook, importLook } from "../src/tokens/toml"
@@ -104,6 +104,60 @@ describe("scene spec validator", () => {
     // A huge array where a stops list belongs.
     expect(validateSpec(minimal([{ type: "sky", stops: Array.from({ length: 1e5 }, () => [0, "sky-top"]) }])).spec).toBeNull()
     expect(performance.now() - t0).toBeLessThan(500)
+  })
+})
+
+describe("the raster budget", () => {
+  // The reviewer's repros on PR #994: within every other limit, they stalled
+  // the page 6 to 65 s per workspace switch under software raster.
+  const big = (x = 0.5) => ({ type: "blob", x, y: 0.5, rx: 2400, ry: 2400, blur: 300 })
+  const water = { type: "water", y: 0.3, mirror: 1, ripple: 2 }
+  const raster = (layers: unknown[]) => validateSpec(minimal(layers))
+
+  it("refuses twelve canvas-sized blobs, with or without water, saying why", () => {
+    for (const layers of [Array.from({ length: 12 }, (_, i) => big(i / 12)), [...Array.from({ length: 12 }, (_, i) => big(i / 12)), water, water]]) {
+      const r = raster(layers)
+      expect(r.spec).toBeNull()
+      expect(r.errors.join()).toContain("too slow to rasterize")
+      expect(r.errors.join()).toContain(`the budget is ${LIMITS.raster}`)
+    }
+    expect(raster([...Array.from({ length: 12 }, () => big()), water, water]).raster).toBeGreaterThan(48)
+  })
+  it("weighs a blob by its blurred box, so size and blur count, capped at one canvas", () => {
+    const one = (b: object) => raster([{ type: "blob", x: 0.5, y: 0.5, ...b }]).raster
+    expect(one({ rx: 2400, ry: 2400, blur: 300 })).toBe(1)
+    expect(one({ rx: 20, ry: 20, blur: 10 })).toBeLessThan(0.01)
+    expect(one({ rx: 300, ry: 300, blur: 50 })).toBeLessThan(one({ rx: 300, ry: 300, blur: 150 }))
+    expect(one({ rx: 300, ry: 300, blur: 50 })).toBeLessThan(one({ rx: 600, ry: 600, blur: 50 }))
+  })
+  it("multiplies every filter before a mirror, and adds its mask", () => {
+    const b = raster([big()]).raster
+    // Plus the ripple mask's elements (under 0.1 pass for two dense masks).
+    const near = (v: number, want: number) => {
+      expect(v - want).toBeGreaterThanOrEqual(0)
+      expect(v - want).toBeLessThan(0.1)
+    }
+    near(raster([big(), water]).raster, 2 * b + RASTER.mirrorMask)
+    near(raster([big(), water, water]).raster, 2 * (2 * b + RASTER.mirrorMask) + RASTER.mirrorMask)
+    // No mirror, no copy; water first, nothing to copy.
+    near(raster([big(), { ...water, mirror: 0 }]).raster, b)
+    expect(raster([water, big()]).raster).toBeLessThan(2)
+    // So filters that fit alone are refused once mirrored twice.
+    const four = Array.from({ length: 4 }, (_, i) => big(i / 4))
+    expect(raster(four).spec).not.toBeNull()
+    expect(raster([...four, water, water]).spec).toBeNull()
+  })
+  it("counts every filtered primitive, texture included, and elements", () => {
+    for (const type of ["columns", "aurora", "texture", "shadowed"]) expect(raster([{ type }]).raster, type).toBeGreaterThan(0.1)
+    expect(raster(Array.from({ length: LIMITS.raster + 1 }, () => ({ type: "texture" }))).errors.join()).toContain("too slow to rasterize")
+    expect(raster([{ type: "halftone", step: 6, dot: 3 }]).raster).toBeGreaterThan(0.8)
+  })
+  it("passes right at the budget and refuses just past it", () => {
+    expect(raster(Array.from({ length: LIMITS.raster }, (_, i) => big(i / 8))).spec).not.toBeNull()
+    expect(raster(Array.from({ length: LIMITS.raster + 1 }, (_, i) => big(i / 9))).spec).toBeNull()
+  })
+  it("leaves every lab look well inside it", () => {
+    for (const p of PRESETS.filter((x) => x.look.lab?.["wallpaper-scene"])) expect(validateSpec(p.look.lab!["wallpaper-scene"]).raster, p.name).toBeLessThanOrEqual(LIMITS.raster / 3)
   })
 })
 

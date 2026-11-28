@@ -110,7 +110,7 @@ CASES = {
     "looks/moonrise/look.toml": {"scoot", "look", "lab"},
     "docs/examples/music-desk/regreet.css": {"docs_site"},
     "vm/compositor-deps.nix": {"scoot", "scootbg", "scootbar", "scootlaunch",
-                               "scootnotify", "portal", "look"},
+                               "scootnotify", "portal", "look", "lab"},
     "resources/scoot-session": {"session"},
 }
 

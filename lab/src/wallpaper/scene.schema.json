@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://scoot.sh/schemas/wallpaper-scene-1.json",
   "title": "scoot wallpaper scene",
-  "description": "A procedural wallpaper: layers of primitives whose colors are palette roles, so the scene re-themes with any look. Validators also cap the total at 40000 estimated elements (a mirroring water layer doubles the total before it), 12 filtered layers and 2 water layers.",
+  "description": "A procedural wallpaper: layers of primitives whose colors are palette roles, so the scene re-themes with any look. Validators also cap the total at 40000 estimated elements and 8 full-canvas filter passes of raster cost (a blurred layer costs the share of the canvas its blurred box covers; a mirroring water layer doubles both totals before it), 12 filtered layers and 2 water layers.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -5780,7 +5780,7 @@
           },
           {
             "type": "object",
-            "description": "Water from height y down: a fill, plus a rippled mirror of every layer drawn so far (so it doubles the element total before it; at most 2 water layers). CPU: moderate.",
+            "description": "Water from height y down: a fill, plus a rippled mirror of every layer drawn so far (so it doubles the element and raster totals before it: put it before blurred layers where you can; at most 2 water layers). CPU: moderate.",
             "additionalProperties": false,
             "required": [
               "type"

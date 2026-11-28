@@ -4,13 +4,16 @@
 // The validator follows the token importer's rules: it returns errors and
 // never throws, refuses prototype keys and inherited names (`toString`),
 // caps sizes (text, layers, arrays, per-primitive counts, mirroring water
-// layers) and refuses a spec whose estimated element count would make
-// rendering slow. The estimate is a running total: a water layer mirrors
-// everything drawn before it, so it doubles the total so far. The renderer
-// (render.ts) adds a hard output-size and time guard behind this estimate.
+// layers) and refuses a spec whose estimated element count or raster cost
+// would make rendering slow. Both estimates are running totals: a water
+// layer mirrors everything drawn before it, so it doubles the total so far.
+// The renderer (render.ts) adds a hard output-size and time guard behind
+// them, but that guard times only building the markup: rasterizing it (the
+// blurs above all) is what the raster budget bounds.
 
 import { CATALOG, PRIMITIVE_BY_TYPE, type ParamDef, type Params } from "./catalog.ts"
 import { ROLES, type ColorRef, type Role } from "./palette.ts"
+import { clip } from "../clip.ts"
 
 /** Own properties only: `params.toString` is not a param. */
 const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k)
@@ -26,7 +29,28 @@ export const LIMITS = {
   filtered: 12,
   /** Water layers: each one with a mirror copies every layer before it. */
   water: 2,
+  /** Estimated raster cost, in full-canvas filter passes (see RASTER). */
+  raster: 8,
   errors: 40,
+} as const
+
+/**
+ * The raster cost model. Chromium's software rasterizer (and a CPU vector
+ * rasterizer in scootbg) spends a scene's time in its filters: one Gaussian
+ * blur over the whole 1920x1080 canvas takes about 80 ms, nearly whatever
+ * its std deviation, and a smaller box costs its share of the canvas. So a
+ * filtered layer costs the share of the canvas its blur-grown box covers
+ * (Primitive.raster), a mirroring water layer doubles the total so far (the
+ * mirror re-rasterizes every filter before it) and adds its ripple mask, and
+ * elements add one pass per `elementsPerPass`. lab/scripts/raster-timing.cjs
+ * measures it; the budget (LIMITS.raster) keeps the worst valid spec near
+ * 0.7 s of raster at 1080p.
+ */
+export const RASTER = {
+  /** The ripple mask a mirroring water layer adds, in passes. */
+  mirrorMask: 0.75,
+  /** Elements that cost about one full-canvas pass to rasterize. */
+  elementsPerPass: 40000,
 } as const
 
 export interface Layer extends Params {
@@ -135,6 +159,8 @@ export interface SpecResult {
   errors: string[]
   /** Estimated SVG elements (the render budget is LIMITS.elements). */
   elements: number
+  /** Estimated raster cost in full-canvas filter passes (the budget is LIMITS.raster). */
+  raster: number
 }
 
 /**
@@ -148,14 +174,14 @@ export function validateSpec(input: unknown): SpecResult {
   }
   let raw = input
   if (typeof input === "string") {
-    if (input.length > LIMITS.textChars) return { spec: null, errors: [`spec: longer than ${LIMITS.textChars} characters`], elements: 0 }
+    if (input.length > LIMITS.textChars) return { spec: null, errors: [`spec: longer than ${LIMITS.textChars} characters`], raster: 0, elements: 0 }
     try {
       raw = JSON.parse(input)
     } catch (e) {
-      return { spec: null, errors: [`spec: not JSON (${(e as Error).message})`], elements: 0 }
+      return { spec: null, errors: [`spec: not JSON (${clip((e as Error).message, 120)})`], raster: 0, elements: 0 }
     }
   }
-  if (!isPlain(raw)) return { spec: null, errors: ["spec: must be an object"], elements: 0 }
+  if (!isPlain(raw)) return { spec: null, errors: ["spec: must be an object"], raster: 0, elements: 0 }
   for (const k of Object.keys(raw)) {
     if (BAD_KEYS.has(k)) err(k, "refused key")
     else if (!TOP_KEYS.includes(k)) err(k, `unknown key (allowed: ${TOP_KEYS.join(", ")})`)
@@ -174,14 +200,15 @@ export function validateSpec(input: unknown): SpecResult {
     if (!isPlain(raw.pin)) err("pin", "must be an object of role → #rrggbb")
     else
       for (const [k, v] of Object.entries(raw.pin)) {
-        if (BAD_KEYS.has(k)) err(`pin.${k}`, "refused key")
-        else if (!isRole(k)) err(`pin.${k}`, "not a role")
-        else if (typeof v !== "string" || !HEX.test(v)) err(`pin.${k}`, "must be #rrggbb")
+        if (BAD_KEYS.has(k)) err(`pin.${clip(k)}`, "refused key")
+        else if (!isRole(k)) err(`pin.${clip(k)}`, "not a role")
+        else if (typeof v !== "string" || !HEX.test(v)) err(`pin.${clip(k)}`, "must be #rrggbb")
         else pin[k] = v
       }
   }
   const layers: Layer[] = []
   let elements = 0
+  let filters = 0
   let filtered = 0
   let water = 0
   if (!Array.isArray(raw.layers) || raw.layers.length === 0) err("layers", "must be a non-empty array")
@@ -196,7 +223,7 @@ export function validateSpec(input: unknown): SpecResult {
       for (const k of Object.keys(l)) {
         if (k === "type") continue
         if (BAD_KEYS.has(k)) {
-          err(`${at}.${k}`, "refused key")
+          err(`${at}.${clip(k)}`, "refused key")
           continue
         }
         if (k === "note") {
@@ -206,11 +233,11 @@ export function validateSpec(input: unknown): SpecResult {
         }
         const def = own(prim.params, k) ? prim.params[k] : undefined
         if (!def) {
-          err(`${at}.${k}`, `unknown param for ${prim.type} (allowed: ${Object.keys(prim.params).join(", ")})`)
+          err(`${at}.${clip(k)}`, `unknown param for ${prim.type} (allowed: ${Object.keys(prim.params).join(", ")})`)
           continue
         }
         const e = checkParam(def, l[k])
-        if (e) err(`${at}.${k}`, e)
+        if (e) err(`${at}.${clip(k)}`, e)
         else out[k] = l[k]
       }
       for (const [k, def] of Object.entries(prim.params)) if (!own(out, k)) out[k] = def.default
@@ -219,20 +246,31 @@ export function validateSpec(input: unknown): SpecResult {
       // A mirror inlines every layer drawn so far, so the total doubles.
       if (prim.type === "water") {
         water++
-        if ((out.mirror as number) > 0) elements *= 2
+        if ((out.mirror as number) > 0) {
+          elements *= 2
+          filters = filters * 2 + RASTER.mirrorMask
+        }
       }
       elements += est
+      const cost = prim.raster ? prim.raster(out) : 0
+      filters += Number.isFinite(cost) && cost >= 0 ? cost : LIMITS.raster + 1
       if (FILTERED.has(prim.type)) filtered++
       layers.push(out)
     })
   if (elements > LIMITS.elements) err("layers", `too heavy: about ${Math.round(elements)} elements, the budget is ${LIMITS.elements} (fewer stars, rays or trees, or a larger halftone step)`)
   if (filtered > LIMITS.filtered) err("layers", `at most ${LIMITS.filtered} blob, columns, aurora or shadowed layers`)
   if (water > LIMITS.water) err("layers", `at most ${LIMITS.water} water layers (each mirror copies every layer before it)`)
-  if (errors.length) return { spec: null, errors, elements: Math.round(elements) }
+  const raster = Math.round((filters + elements / RASTER.elementsPerPass) * 100) / 100
+  if (raster > LIMITS.raster)
+    err(
+      "layers",
+      `too slow to rasterize: about ${raster.toFixed(1)} full-canvas filter passes, the budget is ${LIMITS.raster} (smaller or fewer blobs, columns, aurora, texture or shadowed layers, or put water before them: a mirror doubles every filter above it)`,
+    )
+  if (errors.length) return { spec: null, errors, elements: Math.round(elements), raster }
   const spec: SceneSpec = { version: 1, seed: seed as number, grain: grain as number, horizon: horizon as number, pin, layers }
   if (typeof raw.name === "string") spec.name = raw.name
   if (typeof raw.description === "string") spec.description = raw.description
-  return { spec, errors: [], elements: Math.round(elements) }
+  return { spec, errors: [], elements: Math.round(elements), raster }
 }
 
 // --- JSON Schema ----------------------------------------------------------------------
@@ -281,7 +319,7 @@ export function sceneJsonSchema(): object {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "https://scoot.sh/schemas/wallpaper-scene-1.json",
     title: "scoot wallpaper scene",
-    description: `A procedural wallpaper: layers of primitives whose colors are palette roles, so the scene re-themes with any look. Validators also cap the total at ${LIMITS.elements} estimated elements (a mirroring water layer doubles the total before it), ${LIMITS.filtered} filtered layers and ${LIMITS.water} water layers.`,
+    description: `A procedural wallpaper: layers of primitives whose colors are palette roles, so the scene re-themes with any look. Validators also cap the total at ${LIMITS.elements} estimated elements and ${LIMITS.raster} full-canvas filter passes of raster cost (a blurred layer costs the share of the canvas its blurred box covers; a mirroring water layer doubles both totals before it), ${LIMITS.filtered} filtered layers and ${LIMITS.water} water layers.`,
     type: "object",
     additionalProperties: false,
     required: ["version", "layers"],
@@ -316,6 +354,7 @@ export function describeCatalog() {
   return {
     version: SPEC_VERSION,
     limits: LIMITS,
+    raster: `Raster cost is budgeted in full-canvas filter passes (at most ${LIMITS.raster}): a blob, columns, aurora, texture or shadowed layer costs the share of the 1920x1080 canvas its box covers once its blur grows it by 3 std deviations a side (at most 1 each); a mirroring water layer doubles everything before it and adds ${RASTER.mirrorMask}; every ${RASTER.elementsPerPass} elements add 1. lab.validateWallpaper reports a spec's \`raster\`.`,
     roles: ROLES,
     positions: "x and y are fractions of the canvas (0..1, -0.5..1.5 allowed), or an anchor: focus (where the desktop leaves the wallpaper visible), horizon, bar (bottom of the bar band), or { at, d } for an anchor plus an offset fraction.",
     canvas: "Design space is 1920 px wide, height by the output's aspect; px params are in that space and scale with the output.",

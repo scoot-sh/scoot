@@ -6,6 +6,7 @@
 
 import type { GapId } from "../fidelity"
 import { validateSpec, type SceneSpec } from "../wallpaper/spec.ts"
+import { clip } from "../clip"
 
 export interface LabExt {
   /** Extra surface steps above `palette.surface`: [surface-2, surface-3]. */
@@ -209,7 +210,7 @@ export function validateLab(ext: LabExt): string[] {
   for (const [key, value] of Object.entries(ext)) {
     const leaf = LAB_LEAF_BY_KEY.get(key)
     if (!leaf) {
-      errors.push(`lab.${key}: unknown lab token`)
+      errors.push(`lab.${clip(key)}: unknown lab token`)
       continue
     }
     const bad = (m: string) => errors.push(`lab.${key}: ${m}`)

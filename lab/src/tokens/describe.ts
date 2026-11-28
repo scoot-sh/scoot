@@ -6,6 +6,7 @@
 import { DESKTOP_LEAVES } from "./desktop"
 import { LAB_LEAVES } from "./lab-ext"
 import { APP_ALLOWLIST, LEAVES, PALETTE_REQUIRED, PALETTE_ROLES, type LeafKind } from "./schema"
+import { clip } from "../clip"
 
 /**
  * Font families the lab bundles and draws as themselves. Any other family
@@ -30,7 +31,7 @@ export function isFontPath(path: string): boolean {
 /** A warning for a font family the lab does not bundle, or null. */
 export function fontWarning(path: string, value: unknown): string | null {
   if (!isFontPath(path) || typeof value !== "string" || bundledFace(value)) return null
-  return `${path}: "${value}" is not bundled in the lab, so it draws with a fallback face (scoot itself uses it if fontconfig finds it). Bundled: ${BUNDLED_FONTS.join(", ")}`
+  return `${path}: "${clip(value)}" is not bundled in the lab, so it draws with a fallback face (scoot itself uses it if fontconfig finds it). Bundled: ${BUNDLED_FONTS.join(", ")}`
 }
 
 function kindOf(k: LeafKind): Record<string, unknown> {

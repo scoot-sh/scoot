@@ -70,7 +70,7 @@ function composeInto(spec: unknown, s: Slot) {
   const err = setToken("lab.wallpaper-scene", v.spec, s) ?? setToken("wallpaper.image", file, s) ?? setToken("wallpaper.mode", "fill", s)
   if (err) return fail(err)
   state.uploads[file] = svgDataUrl(r.svg)
-  return { ok: true as const, file, elements: v.elements, layers: v.spec.layers.length, subjects: r.subjects.map(({ type, x, y }) => ({ type, x: Math.round(x), y: Math.round(y) })) }
+  return { ok: true as const, file, elements: v.elements, raster: v.raster, layers: v.spec.layers.length, subjects: r.subjects.map(({ type, x, y }) => ({ type, x: Math.round(x), y: Math.round(y) })) }
 }
 
 /**
@@ -79,8 +79,12 @@ function composeInto(spec: unknown, s: Slot) {
  * back as they were, in the same tick, so the page never saves half a change.
  */
 function atomically<R extends { ok: boolean }>(fn: () => R): R | Fail {
-  const snap = JSON.stringify({ look: state.look, desktop: state.desktop, basePreset: state.basePreset, compare: state.compare, drafts: state.drafts })
+  const capture = () => JSON.stringify({ look: state.look, desktop: state.desktop, basePreset: state.basePreset, compare: state.compare, drafts: state.drafts })
+  const snap = capture()
   const undo = () => {
+    // A change refused before it touched anything (most refusals) is left
+    // alone: writing the same state back would still save and re-render.
+    if (capture() === snap) return
     const b = JSON.parse(snap) as Pick<typeof state, "look" | "desktop" | "basePreset" | "compare" | "drafts">
     state.look = b.look
     state.desktop = b.desktop
@@ -286,6 +290,8 @@ export interface Critique {
   wallpaper: {
     scene: boolean
     elements: number | null
+    /** Estimated raster cost in full-canvas filter passes (the budget is LIMITS.raster). */
+    raster: number | null
     bar: { band: number; stdev: number | null; calm: boolean | null; mean?: string; note?: string }
     subjects: { type: string; x: number; y: number; visible: boolean; covered_by: string | null }[]
     visibleShare: number
@@ -403,7 +409,7 @@ export async function critique(slot: unknown = "a"): Promise<Critique | Fail> {
     validation,
     contrast: { failures, apca, drawn: drawnBy },
     gaps: { drawn, set, costs, setCosts },
-    wallpaper: { scene: !!spec, elements: spec ? validateSpec(spec).elements : null, bar, subjects, visibleShare: Number((open / Math.max(1, total)).toFixed(2)) },
+    wallpaper: { scene: !!spec, ...(() => { const v = spec ? validateSpec(spec) : null; return { elements: v ? v.elements : null, raster: v ? v.raster : null } })(), bar, subjects, visibleShare: Number((open / Math.max(1, total)).toFixed(2)) },
     issues,
   }
 }

@@ -1757,6 +1757,12 @@ jobs:
 
       - uses: DeterminateSystems/nix-installer-action@v23
 
+      # A lab-only change sets only lab=true, so nix-check's format step
+      # (which covers every tracked .nix) does not run: check lab's own here.
+      - name: nix fmt --check (lab/**/*.nix)
+        run: |
+          git ls-files -z 'lab/*.nix' | xargs -0 --no-run-if-empty nix fmt -- --check
+
       - name: Restore the cargo cache (the look job's, read-only)
         uses: actions/cache/restore@v6
         with:

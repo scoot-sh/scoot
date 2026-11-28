@@ -133,11 +133,17 @@ third), `horizon`, and `bar` (the bottom of the bar band, which should stay
 calm).
 
 Limits keep a spec from stalling the page: at most 24 layers, 12 blurred
-layers and 2 water layers, and an estimated 40,000 elements, where a water
-layer's mirror counts as a copy of everything before it. Past those, the spec
-is refused with the reason. The renderer also stops a scene at 8 MB of
-markup or 2.5 s and reports it; a scene that is refused or fails to render
-changes nothing.
+layers and 2 water layers, an estimated 40,000 elements, and a raster cost
+of 8 full-canvas filter passes. A blob, columns, aurora, texture or
+shadowed layer costs the share of the canvas its blurred box covers (at
+most 1 each), so large radii and heavy blur count; a water layer's mirror
+doubles both totals before it. `lab.validateWallpaper` reports a spec's
+`elements` and `raster`. Past a limit, the spec is refused with the reason;
+a scene that is refused or fails to render changes nothing. At the raster
+limit a scene takes about 0.6 s to rasterize at 1080p in headless Chromium's
+software rasterizer, and the page draws it once, to a bitmap, so switching
+workspaces does not redraw it. Building the markup is guarded separately
+(8 MB or 2.5 s).
 
 A typical session (WebMCP tool names in brackets):
 

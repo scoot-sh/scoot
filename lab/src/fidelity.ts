@@ -367,7 +367,7 @@ export const GAPS = [
       "The wallpaper drawn from a scene spec (lab.wallpaper-scene: layers of primitives colored by palette roles, so it re-themes with the look) or a gradient (lab.wallpaper-gradient). scootbg draws a color or an image today, so natively the spec ships as its rasterized WebP.",
     cost: "free",
     cheaperPath:
-      "scootbg would rasterize the spec once at wallpaper-set time, on its worker: the flagship scenes are 1-190 KiB of SVG and take 0.3-0.6 s at 1080p and 1-2 s at 4K in Chromium's rasterizer (a tiny-skia or resvg path is the same order), then free per frame. Its real costs are a vector rasterizer in scootbg and blur/turbulence filters, which the spec caps at 12 filtered layers.",
+      "scootbg would rasterize the spec once at wallpaper-set time, on its worker: the flagship scenes are 1-190 KiB of SVG and take 0.3-0.6 s at 1080p and 1-2 s at 4K in Chromium's rasterizer (a tiny-skia or resvg path is the same order), then free per frame. Its real costs are a vector rasterizer in scootbg and blur/turbulence filters, which the spec bounds with a raster budget (8 full-canvas filter passes, a water mirror doubling everything before it).",
     tokens: ["lab.wallpaper-scene", "lab.wallpaper-gradient"],
     surfaces: ["wallpaper"],
     rendered: true,

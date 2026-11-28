@@ -57,6 +57,22 @@ describe("composeWallpaper", () => {
     expect(snapshot()).toBe(before)
     expect(saved.get(KEY)).toBe(stored)
   })
+  it("a refusal at validation writes nothing back: no save, no new state objects", async () => {
+    await nextTick()
+    const look = st.state.look
+    const desktop = st.state.desktop
+    const writes = vi.spyOn(globalThis.localStorage as Storage, "setItem")
+    try {
+      expect(d.composeWallpaper(heavyWater).ok).toBe(false)
+      expect(d.composeWallpaper({ version: 1, layers: Array.from({ length: 9 }, () => ({ type: "blob", rx: 2400, ry: 2400, blur: 300 })) }).ok).toBe(false)
+      await nextTick()
+      expect(st.state.look).toBe(look)
+      expect(st.state.desktop).toBe(desktop)
+      expect(writes).not.toHaveBeenCalled()
+    } finally {
+      writes.mockRestore()
+    }
+  })
   it("a spec that fails to render leaves the look and storage unchanged", async () => {
     await nextTick()
     const before = snapshot()

@@ -28,6 +28,7 @@ import { composeWallpaper, critique, exportBundle, generateLook, seedLook, wallp
 import { describeCatalog, sceneJsonSchema, validateSpec } from "./wallpaper/spec.ts"
 import { describeTokens, fontWarning } from "./tokens/describe"
 import { CHUNK_MAX } from "./design"
+import { clip } from "./clip"
 
 export const agent = createAgent()
 
@@ -52,7 +53,7 @@ export const lab = {
    * the shipped file instead of a draft.
    */
   applyLook(name: string, slot: Slot = "a", opts: { fresh?: boolean } = {}) {
-    return applyPreset(name, slot, opts) ? { ok: true } : { ok: false, error: `no look named ${name}` }
+    return applyPreset(name, slot, opts) ? { ok: true } : { ok: false, error: `no look named ${clip(name)}` }
   },
   /** Drop slot a's edits and its draft: back to the shipped look. */
   revertLook() {
@@ -182,13 +183,13 @@ export const lab = {
   presetScene(name: string) {
     const withScene = PRESETS.filter((p) => p.look.lab?.["wallpaper-scene"])
     const p = typeof name === "string" ? withScene.find((x) => x.name === name) : undefined
-    if (!p) return { ok: false, error: `no scene for ${String(name)}; looks with one: ${withScene.map((x) => x.name).join(", ")}` }
+    if (!p) return { ok: false, error: `no scene for ${clip(name)}; looks with one: ${withScene.map((x) => x.name).join(", ")}` }
     return { ok: true, name: p.name, scene: JSON.parse(JSON.stringify(p.look.lab!["wallpaper-scene"])) }
   },
   /** Check a scene spec without applying it: errors, or the spec with defaults filled. */
   validateWallpaper(spec: unknown) {
     const r = validateSpec(spec)
-    return r.spec ? { ok: true, spec: r.spec, elements: r.elements } : { ok: false, errors: r.errors, elements: r.elements }
+    return r.spec ? { ok: true, spec: r.spec, elements: r.elements, raster: r.raster } : { ok: false, errors: r.errors, elements: r.elements, raster: r.raster }
   },
   /** Validate, render and apply a scene spec as a slot's wallpaper. */
   composeWallpaper(spec: unknown, slot: Slot = "a") {
@@ -342,7 +343,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
       },
     },
     readOnly: true,
-    run: (i) => lab.wallpaperFile({ ...(i as { slot?: Slot; type?: "webp" | "png"; width?: number; length?: number }), offset: typeof i.offset === "number" ? i.offset : 0 }),
+    run: (i) => lab.wallpaperFile({ ...(i as { slot?: Slot; type?: "webp" | "png"; width?: number; length?: number }), offset: (i.offset === undefined ? 0 : i.offset) as number }), // wallpaperFile refuses an offset that is not a whole number
   },
   { name: "lab_preset_scene", description: "A look's own wallpaper scene spec (defaults filled), to read and remix before lab_compose_wallpaper.", inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] }, readOnly: true, run: (i) => lab.presetScene(String(i.name)) },
   { name: "lab_describe_tokens", description: "Every settable token path for lab_set_tokens: look leaves, apps.<app>.<key>, lab.* gap tokens and desktop.* config, each with its type, range or options and fallback; the palette roles and what each falls back to; the fonts the lab bundles.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.describeTokens() },

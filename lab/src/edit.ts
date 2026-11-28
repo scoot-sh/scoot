@@ -15,6 +15,7 @@ import { LEAF_BY_PATH, appValueKind, getLeaf, isSafePath, setLeaf, type Look } f
 import { checkAppValue, checkKind } from "./tokens/validate"
 import { validateSpec } from "./wallpaper/spec.ts"
 import { DESKTOP_LEAVES, type DesktopConfig } from "./tokens/desktop"
+import { clip } from "./clip"
 
 export type Slot = "a" | "b"
 
@@ -53,14 +54,14 @@ export function getToken(path: string, slot: Slot = "a"): unknown {
 export function setToken(path: string, raw: unknown, slot: Slot = "a"): string | null {
   const t = target(slot)
   if (!t) return "no look B: turn compare on first"
-  if (typeof path !== "string" || !isSafePath(path)) return `${String(path)}: not a token path`
+  if (typeof path !== "string" || !isSafePath(path)) return `${clip(path)}: not a token path`
   const { look } = t
 
   if (path.startsWith("apps.")) {
     const [, app = "", ...rest] = path.split(".")
     const key = rest.join(".")
     const kind = appValueKind(app, key)
-    if (!kind) return `${path}: not a themable key (apps.${app} allowlist)`
+    if (!kind) return `${clip(path)}: not a themable key (apps.${clip(app)} allowlist)`
     const value = coerce(kind.type, raw)
     if (value === undefined) {
       if (hasOwn(look.apps, app)) {
@@ -70,7 +71,7 @@ export function setToken(path: string, raw: unknown, slot: Slot = "a"): string |
       return null
     }
     const bad = checkAppValue(app, key, value)
-    if (bad) return `${path}: ${bad}`
+    if (bad) return `${clip(path)}: ${bad}`
     look.apps[app] = { ...(look.apps[app] ?? {}), [key]: value }
     return null
   }
@@ -78,12 +79,12 @@ export function setToken(path: string, raw: unknown, slot: Slot = "a"): string |
   if (path.startsWith("lab.")) {
     const key = path.slice(4)
     const leaf = LAB_LEAF_BY_KEY.get(key)
-    if (!leaf) return `${path}: unknown lab token`
+    if (!leaf) return `${clip(path)}: unknown lab token`
     let value = coerce(leaf.kind, raw)
     if (leaf.kind === "scene" && value !== undefined) {
       // Store the normalized spec (defaults filled), so every reader agrees.
       const r = validateSpec(value)
-      if (!r.spec) return `${path}: ${r.errors.slice(0, 5).join("; ")}`
+      if (!r.spec) return `${clip(path)}: ${r.errors.slice(0, 5).join("; ")}`
       value = r.spec
     }
     const next: LabExt = { ...(look.lab ?? {}) }
@@ -98,15 +99,15 @@ export function setToken(path: string, raw: unknown, slot: Slot = "a"): string |
   if (path.startsWith("desktop.")) {
     const sub = path.slice(8)
     const leaf = hasOwn(DESKTOP_LEAVES, sub) ? DESKTOP_LEAVES[sub]! : undefined
-    if (!leaf) return `${path}: not a desktop setting`
+    if (!leaf) return `${clip(path)}: not a desktop setting`
     const value = coerce(leaf.kind.type, raw)
     if (value === undefined) {
-      if (!leaf.optional) return `${path}: required, cannot be unset`
+      if (!leaf.optional) return `${clip(path)}: required, cannot be unset`
       setLeaf(t.desktop as unknown as Look, sub, sub === "terminalAlpha" || sub === "terminalFontPt" ? null : undefined)
       return null
     }
     const bad = checkKind(leaf.kind, value)
-    if (bad) return `${path}: ${bad}`
+    if (bad) return `${clip(path)}: ${bad}`
     setLeaf(t.desktop as unknown as Look, sub, value)
     return null
   }
@@ -114,8 +115,8 @@ export function setToken(path: string, raw: unknown, slot: Slot = "a"): string |
   const ansi = /^terminal\.colors\.(\d+)$/.exec(path)
   if (ansi) {
     const i = Number(ansi[1])
-    if (i > 15) return `${path}: index must be 0 to 15`
-    if (!isHex(raw)) return `${path}: must be exactly #rrggbb`
+    if (i > 15) return `${clip(path)}: index must be 0 to 15`
+    if (!isHex(raw)) return `${clip(path)}: must be exactly #rrggbb`
     const colors = [...(look.terminal?.colors ?? Array<string>(16).fill(look.palette.foreground ?? "#ffffff"))]
     colors[i] = raw
     look.terminal = { colors }
@@ -123,16 +124,16 @@ export function setToken(path: string, raw: unknown, slot: Slot = "a"): string |
   }
 
   const leaf = LEAF_BY_PATH.get(path)
-  if (!leaf) return `${path}: unknown token`
+  if (!leaf) return `${clip(path)}: unknown token`
   const value = coerce(leaf.kind.type, raw)
   if (value === undefined) {
-    if (leaf.required) return `${path}: required, cannot be unset`
+    if (leaf.required) return `${clip(path)}: required, cannot be unset`
     setLeaf(look, path, undefined)
     if (path.startsWith("wallpaper.") && look.wallpaper && !Object.keys(look.wallpaper).length) delete look.wallpaper
     return null
   }
   const bad = checkKind(leaf.kind, value)
-  if (bad) return `${path}: ${bad}`
+  if (bad) return `${clip(path)}: ${bad}`
   // image and color are mutually exclusive: setting one clears the other.
   if (path === "wallpaper.image") setLeaf(look, "wallpaper.color", undefined)
   if (path === "wallpaper.color") setLeaf(look, "wallpaper.image", undefined)

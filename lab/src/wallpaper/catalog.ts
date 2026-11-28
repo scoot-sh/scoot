@@ -80,6 +80,13 @@ export interface Primitive {
   params: Record<string, ParamDef>
   /** Rough element count, for the render budget. */
   elements: (p: Params) => number
+  /**
+   * Raster cost of the layer's filter, in full-canvas filter passes (one
+   * Gaussian blur or turbulence over the whole 1920x1080 canvas is 1): the
+   * share of the canvas the filtered (blur-grown) box covers. Omitted: no
+   * filter. See RASTER in spec.ts for how the total is budgeted.
+   */
+  raster?: (p: Params) => number
   example: Params
   render: (p: Params, e: Env) => string | { svg: string; lines?: Pt[][] }
 }
@@ -90,6 +97,15 @@ const col = (d: ColorRef | "none", help: string, optional = false): ParamDef => 
 const px = (axis: "x" | "y", d: Pos, help: string): ParamDef => ({ kind: "pos", axis, default: d, help })
 const N = (v: unknown) => v as number
 const B = (v: unknown) => v as boolean
+
+// Raster estimates work on fractions of the 1920x1080 reference canvas and
+// are upper bounds: a box is never placed (anchors depend on the desktop),
+// so it is costed as if it lay wholly on the canvas, and capped at 1.
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
+/** The span between two positions as a canvas fraction; an anchor counts as the whole axis. */
+const span = (a: unknown, b: unknown) => (typeof a === "number" && typeof b === "number" ? Math.abs(b - a) : 1)
+/** Share of the canvas a w x h px box covers once a blur of `std` grows it by 3 std a side. */
+const blurBox = (w: number, h: number, std: number) => clamp01((w + 6 * std) / 1920) * clamp01((h + 6 * std) / 1080)
 
 /** A layer that places things on land: a flat height, or the nth line of the last land layer. */
 const ON: Record<string, ParamDef> = {
@@ -145,6 +161,7 @@ export const CATALOG: Primitive[] = [
     cost: "cheap",
     params: { x: px("x", 0.5, "center"), y: px("y", 0.5, "center"), rx: num(20, 2400, 700, "radius x"), ry: num(20, 2400, 300, "radius y"), color: col("accent", "color"), opacity: num(0, 1, 0.4, "opacity"), blur: num(10, 300, 160, "blur std deviation, px") },
     elements: () => 1,
+    raster: (p) => blurBox(2 * N(p.rx), 2 * N(p.ry), N(p.blur)),
     example: { type: "blob", x: 0.2, y: 0.9, rx: 800, ry: 300, color: "accent-2", opacity: 0.35, blur: 200 },
     render: (p, e) => blob(e.c, e.x(p.x), e.y(p.y), N(p.rx), N(p.ry), e.color(p.color), N(p.opacity), N(p.blur)),
   },
@@ -445,6 +462,7 @@ export const CATALOG: Primitive[] = [
       blur: num(0, 60, 14, "edge softness, px"),
     },
     elements: (p) => N(p.count),
+    raster: (p) => blurBox(span(p.from, p.to) * 1920, span(p.top, p.bottom) * 1080, N(p.blur)),
     example: { type: "columns", from: 0.52, to: 0.98, top: 0.18, bottom: 1, count: 5, color: "glow", opacity: 0.35 },
     render: (p, e) => lightColumns(e.c, { x0: e.x(p.from), x1: e.x(p.to), top: e.y(p.top), bottom: e.y(p.bottom), color: e.color(p.color), opacity: N(p.opacity), seed: e.seed + 901, count: N(p.count), blur: N(p.blur), anchor: p.anchor === "top" ? "top" : "bottom" }),
   },
@@ -454,12 +472,14 @@ export const CATALOG: Primitive[] = [
     cost: "cheap",
     params: { from: px("x", 0.25, "left end"), to: px("x", 1.05, "right end"), y: px("y", 0.5, "foot of the curtain"), wave: num(0, 300, 90, "wave height, px"), height: num(20, 900, 380, "ray height, px"), foot: col("accent-2", "bright foot color"), crown: col("accent", "crown color"), opacity: num(0, 1, 0.55, "opacity"), rays: int(10, 260, 150, "rays"), fade: { kind: "enum", options: ["up", "down"], default: "up", help: "up: bright at the foot, fading up into the crown color; down: bright at the crown, fading down to the foot" } },
     elements: (p) => N(p.rays),
+    // Rays up to 22 px wide hang `height` above a foot that waves by `wave`; blur 4.
+    raster: (p) => blurBox(span(p.from, p.to) * 1920 + 22, N(p.height) + 2 * N(p.wave), 4),
     example: { type: "aurora", from: 0.3, to: 1.05, y: 0.48, wave: 90, height: 360, foot: "accent-2", crown: "accent", opacity: 0.55, rays: 150 },
     render: (p, e) => aurora(e.c, { x0: e.x(p.from), x1: e.x(p.to), y: e.y(p.y), amp: N(p.wave), height: N(p.height), colors: [e.color(p.foot), e.color(p.crown)], opacity: N(p.opacity), seed: e.seed + 1001, rays: N(p.rays), fade: p.fade === "down" ? "down" : "up" }),
   },
   {
     type: "water",
-    help: "Water from height y down: a fill, plus a rippled mirror of every layer drawn so far (so it doubles the element total before it; at most 2 water layers).",
+    help: "Water from height y down: a fill, plus a rippled mirror of every layer drawn so far (so it doubles the element and raster totals before it: put it before blurred layers where you can; at most 2 water layers).",
     cost: "moderate",
     params: { y: px("y", "horizon", "waterline"), color: col({ mix: ["horizon", "ground"], t: 0.55 }, "water color"), opacity: num(0, 1, 0.92, "water fill opacity"), mirror: num(0, 1, 0.45, "reflection opacity"), ripple: num(2, 40, 9, "ripple spacing, px") },
     // The ripple mask: one rect per 0.7 to 1.3 ripples over at most the
@@ -542,6 +562,7 @@ export const CATALOG: Primitive[] = [
     cost: "moderate",
     params: { scale: num(0.002, 0.9, 0.6, "noise frequency: small = big blotches"), stretch: num(0.1, 10, 1, "horizontal / vertical stretch (> 1 streaks horizontally)"), color: col("ink", "tint"), opacity: num(0, 1, 0.08, "opacity"), below: px("y", 0, "only below this height") },
     elements: () => 2,
+    raster: (p) => (typeof p.below === "number" ? clamp01(1 - p.below) : 1),
     example: { type: "texture", scale: 0.02, stretch: 4, color: "haze", opacity: 0.12, below: 0.55 },
     render: (p, e) => {
       const y0 = e.y(p.below)
@@ -554,6 +575,8 @@ export const CATALOG: Primitive[] = [
     cost: "moderate",
     params: { blur: num(0, 60, 18, "softness, px"), dy: num(-40, 80, 10, "offset down, px"), color: col("black", "shadow color"), opacity: num(0, 1, 0.4, "opacity") },
     elements: () => 1,
+    // The previous layer can be anything: cost it as the whole canvas.
+    raster: () => 1,
     example: { type: "shadowed", blur: 16, dy: 8, opacity: 0.35 },
     render: (p, e) => `<g filter="url(#${softShadow(e.c, N(p.blur), N(p.dy), e.color(p.color), N(p.opacity))})">${e.previous}</g>`,
   },

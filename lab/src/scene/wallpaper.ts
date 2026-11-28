@@ -7,12 +7,20 @@
 // standing in for its own WebP when the image is not available (an agent's
 // new look before anyone rasterized it: the WebP is exactly this render), or
 // a flat color.
+//
+// A scene is never painted as live SVG: the browser would re-rasterize its
+// filters (each blur a full-canvas pass) on every repaint of every box that
+// shows it, the wallpaper and each glass window, so a workspace switch cost a
+// full render or more. It is drawn once to a bitmap at the output size, the
+// way scoot shows a static WebP, and the paint shows that bitmap (or, while
+// the first one renders, the previous one or the plain fill). Without a
+// browser canvas (the tests) the SVG itself is the paint.
 
 import { computed, inject, provide, reactive, watchEffect, type ComputedRef, type InjectionKey } from "vue"
 import { OUTPUTS, state } from "../state"
 import type { Theme } from "./theme"
 import { derivePalette, type WallPalette } from "../wallpaper/palette.ts"
-import { renderSpec, svgDataUrl, type DesktopGeometry } from "../wallpaper/render.ts"
+import { renderSpec, svgDataUrl, type DesktopGeometry, type Rendered } from "../wallpaper/render.ts"
 import { validateSpec, type SceneSpec } from "../wallpaper/spec.ts"
 import { addGrainPixels, sceneFile, sceneHash } from "../wallpaper/grain.ts"
 
@@ -50,6 +58,76 @@ const baked = reactive(new Map<string, string>())
 const baking = new Set<string>()
 const BAKED_MAX = 8
 
+/** Whether this runtime can draw an SVG to a canvas and hand out blob URLs. */
+const canRaster = () => typeof document !== "undefined" && typeof Image !== "undefined" && typeof URL.createObjectURL === "function"
+
+/** Insert into a bounded map of blob URLs, revoking the oldest. */
+function putUrl(m: Map<string, string>, key: string, url: string, max: number) {
+  while (m.size >= max) {
+    const [old, u] = m.entries().next().value as [string, string]
+    URL.revokeObjectURL(u)
+    m.delete(old)
+  }
+  m.set(key, url)
+}
+
+/**
+ * Draw an SVG once at w x h (plus grain, as the WebP gets it) and encode it.
+ * This is the one place a scene's filters are rasterized for the page.
+ */
+async function rasterize(svg: string, w: number, h: number, grain: number, type: "image/png" | "image/webp"): Promise<string | null> {
+  const img = new Image()
+  img.src = svgDataUrl(svg)
+  await img.decode()
+  const c = document.createElement("canvas")
+  c.width = w
+  c.height = h
+  const ctx = c.getContext("2d")
+  if (!ctx) return null
+  ctx.drawImage(img, 0, 0, w, h)
+  // Let a frame through between the raster and the grain pass.
+  await new Promise((r) => setTimeout(r, 0))
+  if (grain > 0) {
+    const im = ctx.getImageData(0, 0, w, h)
+    addGrainPixels(im.data, grain)
+    ctx.putImageData(im, 0, 0)
+  }
+  const blob = await new Promise<Blob | null>((res) => c.toBlob(res, type, 0.9))
+  return blob ? URL.createObjectURL(blob) : null
+}
+
+// --- the live scene's bitmap ----------------------------------------------------
+//
+// One render in flight at a time; a newer request replaces a queued one, so
+// dragging a slider renders the first and the last state, not every step.
+
+const live = reactive(new Map<string, string>())
+const LIVE_MAX = 6
+let liveRunning = false
+let liveNext: { key: string; svg: string; w: number; h: number } | null = null
+
+function requestLive(key: string, svg: string, w: number, h: number) {
+  if (live.has(key)) return
+  if (liveNext?.key === key) return
+  liveNext = { key, svg, w, h }
+  if (!liveRunning) void pumpLive()
+}
+
+async function pumpLive() {
+  liveRunning = true
+  try {
+    while (liveNext) {
+      const job = liveNext
+      liveNext = null
+      if (live.has(job.key)) continue
+      const url = await rasterize(job.svg, job.w, job.h, 0, "image/png").catch(() => null)
+      if (url) putUrl(live, job.key, url, LIVE_MAX)
+    }
+  } finally {
+    liveRunning = false
+  }
+}
+
 /** Whether the look's image is its scene's own file. */
 export function isStandIn(t: Theme, scene: SceneSpec | null): scene is SceneSpec {
   return !!scene && !t.r.wallpaper.color && t.r.wallpaper.image === sceneFile(scene)
@@ -63,33 +141,13 @@ async function bake(t: Theme, scene: SceneSpec, key: string): Promise<void> {
   const out = OUTPUTS[state.output]
   const r = renderFor(t, scene, { w: out.w, h: out.h })
   if (!r || r.errors.length) return
-  const img = new Image()
-  img.src = svgDataUrl(r.svg)
-  await img.decode()
-  const c = document.createElement("canvas")
-  c.width = out.w
-  c.height = out.h
-  const ctx = c.getContext("2d")
-  if (!ctx) return
-  ctx.drawImage(img, 0, 0, out.w, out.h)
-  if (r.grain > 0) {
-    const im = ctx.getImageData(0, 0, out.w, out.h)
-    addGrainPixels(im.data, r.grain)
-    ctx.putImageData(im, 0, 0)
-  }
-  const blob = await new Promise<Blob | null>((res) => c.toBlob(res, "image/webp", 0.9))
-  if (!blob) return
-  while (baked.size >= BAKED_MAX) {
-    const [old, url] = baked.entries().next().value as [string, string]
-    URL.revokeObjectURL(url)
-    baked.delete(old)
-  }
-  baked.set(key, URL.createObjectURL(blob))
+  const url = await rasterize(r.svg, out.w, out.h, r.grain, "image/webp")
+  if (url) putUrl(baked, key, url, BAKED_MAX)
 }
 
 /** Bake the WebP a stand-in look names, when the scene shows it and it is not baked yet (browser only). */
 export function useStandInBaker(t: ComputedRef<Theme>) {
-  if (typeof document === "undefined" || typeof Image === "undefined" || typeof URL.createObjectURL !== "function") return
+  if (!canRaster()) return
   watchEffect(() => {
     const th = t.value
     const scene = th.look.lab?.["wallpaper-scene"] ?? null
@@ -108,6 +166,15 @@ function showsLiveScene(t: Theme): boolean {
   return t.fx("procedural-wallpaper") && !!t.lab["wallpaper-scene"]
 }
 
+// The markup of recent paints, so a bitmap landing (which re-runs every
+// desktop's paint) does not rebuild the scene's markup.
+const renders = new Map<string, Rendered>()
+function remember(key: string, r: Rendered) {
+  renders.delete(key)
+  renders.set(key, r)
+  while (renders.size > 4) renders.delete(renders.keys().next().value as string)
+}
+
 export interface WallpaperPaint {
   /** CSS background properties for a full-output box. */
   style: Record<string, string>
@@ -120,21 +187,31 @@ export interface WallpaperPaint {
 }
 
 export function useWallpaper(t: ComputedRef<Theme>): ComputedRef<WallpaperPaint> {
+  // The bitmap this desktop showed last, kept while the next one renders.
+  let shown: string | null = null
   return computed(() => {
     const th = t.value
     const wp = th.r.wallpaper
     const lab = th.lab
     const scene = th.look.lab?.["wallpaper-scene"] ?? null
-    const paintScene = (spec: SceneSpec): WallpaperPaint | null => {
-      const r = renderFor(th, spec)
+    const bg = (url: string | null, fill: string): Record<string, string> =>
+      url ? { backgroundColor: fill, backgroundImage: `url("${url}")`, backgroundSize: "100% 100%", backgroundRepeat: "no-repeat" } : { backgroundColor: fill }
+    const paintScene = (spec: SceneSpec, standIn = false): WallpaperPaint | null => {
+      const key = bakeKey(th, spec)
+      const r = renders.get(key) ?? renderFor(th, spec)
       if (!r) return null
-      const k = OUTPUTS[state.output].w / r.comp.W
-      return {
-        style: { backgroundColor: th.comp.background, backgroundImage: `url("${svgDataUrl(r.svg)}")`, backgroundSize: "100% 100%", backgroundRepeat: "no-repeat" },
-        grain: spec.grain,
-        scene: spec,
-        subjects: r.subjects.map((s) => ({ type: s.type, x: s.x * k, y: s.y * k })),
-      }
+      remember(key, r)
+      const out = OUTPUTS[state.output]
+      const k = out.w / r.comp.W
+      const subjects = r.subjects.map((s) => ({ type: s.type, x: s.x * k, y: s.y * k }))
+      if (!canRaster()) return { style: bg(svgDataUrl(r.svg), th.comp.background), grain: spec.grain, scene: spec, subjects }
+      const url = live.get(key)
+      // A stand-in waits for its own WebP (the baker renders it); it shows a
+      // live bitmap already made in the other mode, but never renders one.
+      if (!url && !standIn) requestLive(key, r.svg, out.w, out.h)
+      if (url) shown = key
+      const fallback = shown ? (live.get(shown) ?? null) : null
+      return { style: bg(url ?? fallback, th.comp.background), grain: spec.grain, scene: spec, subjects }
     }
     const grain = th.fx("grain") && lab.grain ? lab.grain : 0
     if (showsLiveScene(th)) {
@@ -143,9 +220,9 @@ export function useWallpaper(t: ComputedRef<Theme>): ComputedRef<WallpaperPaint>
     }
     // The scene's own file: what scoot loads, baked with its grain.
     if (isStandIn(th, scene)) {
-      const p = paintScene(scene)
-      const url = baked.get(bakeKey(th, scene))
-      if (p && url) return { ...p, style: { backgroundColor: wp.fill, backgroundImage: `url("${url}")`, backgroundSize: "100% 100%", backgroundRepeat: "no-repeat" }, grain: 0 }
+      const url = canRaster() ? baked.get(bakeKey(th, scene)) : undefined
+      const p = paintScene(scene, true)
+      if (p && url) return { ...p, style: bg(url, wp.fill), grain: 0 }
       if (p) return p
     }
     if (th.fx("procedural-wallpaper") && lab["wallpaper-gradient"]?.length)

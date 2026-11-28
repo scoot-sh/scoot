@@ -5,10 +5,13 @@ import { state } from "../src/state"
 // agent.ts publishes itself on `window` and registers WebMCP tools on
 // `document`; the node test environment has neither.
 let lab: typeof import("../src/agent").lab
+// The WebMCP tools the bridge registers, by name.
+const tools = new Map<string, { execute: (i: Record<string, unknown>) => unknown }>()
 beforeAll(async () => {
-  const g = globalThis as { window?: unknown; document?: unknown }
+  const g = globalThis as unknown as { window?: unknown; document?: Record<string, unknown> }
   g.window ??= globalThis
   g.document ??= {}
+  g.document.modelContext = { registerTool: async (t: { name: string; execute: (i: Record<string, unknown>) => unknown }) => void tools.set(t.name, t) }
   lab = (await import("../src/agent")).lab
 })
 
@@ -142,6 +145,30 @@ describe("agent bridge: tokens, scenes and the wallpaper file", () => {
     expect(many.ok).toBe(true)
     expect(many.warnings).toHaveLength(1)
   })
+  it("lab_wallpaper_file refuses an offset that is not a whole number, instead of reading 0", async () => {
+    const run = (i: Record<string, unknown>) => Promise.resolve(tools.get("lab_wallpaper_file")!.execute(i)) as Promise<{ ok: boolean; error?: string }>
+    for (const offset of ["5", null, 1.5, -1, {}]) {
+      const r = await run({ offset })
+      expect(r.ok).toBe(false)
+      expect(r.error).toContain("offset must be a whole number")
+    }
+    // Omitted is the first chunk: past the argument checks (node has no canvas).
+    expect((await run({})).error).toBe("needs a browser")
+  })
+
+  it("errors echo at most 64 characters of what they were given", () => {
+    const long = "x".repeat(5000)
+    const e1 = (lab.presetScene(long) as { error: string }).error
+    expect(e1).toContain(`no scene for ${"x".repeat(64)}…;`)
+    expect(e1.length).toBeLessThan(400)
+    expect((lab.applyLook(long) as { error: string }).error.length).toBeLessThan(100)
+    const e2 = lab.setTokens({ [`palette.${long}`]: "#000000" })
+    expect(JSON.stringify(e2).length).toBeLessThan(400)
+    const v = lab.validateWallpaper({ version: 1, pin: { [long]: "#000000" }, layers: [{ type: "sky", [long]: 1 }] }) as { errors: string[] }
+    expect(v.errors).toHaveLength(2)
+    for (const e of v.errors) expect(e.length).toBeLessThan(140)
+  })
+
   it("presetScene returns a copy of a look's scene, and refuses names without one", () => {
     const r = lab.presetScene("hearth") as { ok: true; scene: { layers: unknown[] } }
     expect(r.ok).toBe(true)
