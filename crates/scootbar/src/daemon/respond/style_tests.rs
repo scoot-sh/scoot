@@ -46,6 +46,7 @@ fn every_theme_token_alone_is_style_only() {
             g: 17,
             b: 18,
         },
+        state: None,
     };
     assert_ne!(old.theme, new.theme, "the tokens under test differ");
     assert!(style_only(&old, &new));

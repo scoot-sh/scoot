@@ -9,7 +9,10 @@ merged per key, with the file winning every key it sets. A value set in
 
 ## From a look
 
-The layer carries the six `[colors]` tokens, the `[bar]` style keys
+The layer carries the six `[colors]` tokens, the five popup state tints
+(`state-hover`, `state-pressed`, `state-selected`, `hairline`, `highlight`,
+only for a bar with popups, from a look with a
+[`[state]` table](../reference/look-format.md#state-ladder)), the `[bar]` style keys
 (`radius`, `popup-radius`, `opacity`, `font-size`, `padding`, `spacing`,
 `separator`, `shadow`, `fill`, `motion`, `motion-duration-ms`, `motion-bounce`), the workspaces pill keys and the per-module glyph icons.
 It never carries geometry, placement, module lists, commands or

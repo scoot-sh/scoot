@@ -59,6 +59,8 @@ mod paint;
 mod wrap;
 
 #[cfg(test)]
+mod state_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tip_tests;

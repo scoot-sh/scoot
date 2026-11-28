@@ -53,6 +53,20 @@ pub const SCOOT_ALLOWLIST: &[&str] = &[
 /// (`--ui-font-file`), never overrides an author writes (round 2
 /// finding 3), so they are absent here; the loader still accepts the
 /// renderer's own `bar.font` as a fragment key.
+/// The bar fragment's state-ladder tints: rendered from a look's `[state]`
+/// and read by a bar with popups, but never an `[apps.scootbar]` override.
+/// An override would bypass `[state]` and the contrast pairs measured on
+/// it, so the parse refuses one and points at `[state]` instead. The bar's
+/// look layer accepts them as the renderer's own keys (as it does
+/// `bar.font`); a user's own `bar.toml` sets them freely.
+pub const BAR_STATE_KEYS: &[&str] = &[
+    "colors.state-hover",
+    "colors.state-pressed",
+    "colors.state-selected",
+    "colors.hairline",
+    "colors.highlight",
+];
+
 pub const SCOOTBAR_ALLOWLIST: &[&str] = &[
     "colors.background",
     "colors.foreground",
@@ -533,6 +547,11 @@ pub fn check_app_value(app: &str, key: &str, value: &toml::Value) -> Option<Gram
     let refused = |reason: String| Some(GrammarError::new(field.clone(), reason));
     let kind = match value_kind(app, key) {
         Some(kind) => kind,
+        None if app == "scootbar" && BAR_STATE_KEYS.contains(&key) => {
+            return refused(format!(
+                "`{key}` is a popup state tint: set it with the look's `[state]` table, which renders it and checks its contrast"
+            ));
+        }
         None => {
             return refused(format!("key `{key}` is not in the `{app}` look allowlist"));
         }

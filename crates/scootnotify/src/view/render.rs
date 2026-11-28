@@ -394,6 +394,7 @@ fn paint_mark(
                 radius,
                 dev.thick(STRIPE_PX),
                 mark_color(card, look),
+                255,
             );
         }
         CardMark::Dot => {

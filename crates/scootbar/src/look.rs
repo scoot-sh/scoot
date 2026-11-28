@@ -10,8 +10,9 @@
 //!
 //! The layer holds only what `scoot-look`'s scootbar allowlist holds,
 //! plus the renderer's own `bar.font` and `bar.fallback-fonts` (resolved
-//! file paths, never author overrides, which `scoot-look` refuses to
-//! spell). Anything else in the layer refuses the whole layer; a key
+//! file paths) and the five state-ladder tints (rendered from `[state]`),
+//! never author overrides, which `scoot-look` refuses to spell. Anything
+//! else in the layer refuses the whole layer; a key
 //! whose feature is not compiled in is dropped from the layer with a
 //! note, while the user's own file keeps `deny_unknown_fields`.
 //!
@@ -486,9 +487,10 @@ type StagedKeys = Vec<(String, String)>;
 
 /// Whether `dotted` needs a feature this build lacks, naming it.
 fn gated_off(dotted: &str, features: &Features) -> Option<&'static str> {
-    let (section, _) = dotted.split_once('.').unwrap_or((dotted, ""));
+    let (section, key) = dotted.split_once('.').unwrap_or((dotted, ""));
     match section {
         "bar" if dotted == "bar.popup-radius" && !features.popup => Some("popup"),
+        "colors" if STATE_KEYS.contains(&key) && !features.popup => Some("popup"),
         "workspaces" if !features.workspaces => Some("workspaces"),
         "window-title" if !features.window_title => Some("window-title"),
         "clock" if !features.clock => Some("clock"),
@@ -589,6 +591,24 @@ fn merge(
                 staged.push((section.clone(), key.clone(), value.clone()));
                 continue;
             }
+            // The renderer's state-ladder tints (from the look's `[state]`):
+            // never author overrides (`scoot-look` refuses those), so not in
+            // the allowlist, but the layer carries them.
+            if scoot_look::allowlist::BAR_STATE_KEYS.contains(&dotted.as_str()) {
+                if !value.as_str().is_some_and(scoot_look::grammar::is_hex_tint) {
+                    return Err(failed(format!(
+                        "`{dotted}` takes a tint, \"#rrggbb\" or \"#rrggbbaa\""
+                    )));
+                }
+                if let Some(feature) = gated_off(&dotted, features) {
+                    notes.push(format!(
+                        "look layer: `{dotted}` dropped (this build has no `{feature}`)"
+                    ));
+                    continue;
+                }
+                staged.push((section.clone(), key.clone(), value.clone()));
+                continue;
+            }
             if !scoot_look::allowlist::allows("scootbar", &dotted) {
                 return Err(failed(format!("key `{dotted}` is not a look key")));
             }
@@ -641,6 +661,17 @@ fn merge(
         .collect();
     Ok((merged, staged_keys, notes))
 }
+
+/// The `[colors]` keys of the state ladder: tints the bar blends over
+/// its popups, so a user's own `background` needs nothing re-derived;
+/// each key merges like any other, the user's winning.
+const STATE_KEYS: [&str; 5] = [
+    "state-hover",
+    "state-pressed",
+    "state-selected",
+    "hairline",
+    "highlight",
+];
 
 /// Whether the staged layer keys contributed a font the user file lacks:
 /// only then can the font load be the layer's to answer for.

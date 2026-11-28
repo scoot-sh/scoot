@@ -84,14 +84,22 @@ impl Canvas<'_> {
 
     /// Paints the leftmost `width` columns of the rounded rectangle `rect`
     /// (clipped to the canvas, corners of `radius` cut back to what the
-    /// rectangle holds) in `color`, opaque, shaped by the same coverage as
-    /// [`Canvas::fill_rounded_gradient`]: an accent bar down a card's
-    /// leading edge that follows the card's corners instead of spilling
-    /// past them. A `width` past the rectangle's is its whole width. The
-    /// straight rows are plain stores; only the corner rows compute
-    /// coverage. Premultiplied `ARGB8888` only. Allocates nothing.
-    pub fn fill_rounded_edge(&mut self, rect: Rect, radius: u32, width: u32, color: Color) {
-        if rect.width == 0 || rect.height == 0 || width == 0 {
+    /// rectangle holds) in `color` at `alpha` (255 opaque), shaped by the
+    /// same coverage as [`Canvas::fill_rounded_gradient`]: an accent bar
+    /// down a card's leading edge that follows the card's corners instead
+    /// of spilling past them. A `width` past the rectangle's is its whole
+    /// width. The straight rows are runs (plain stores when opaque); only
+    /// the corner rows compute coverage. Premultiplied `ARGB8888` only.
+    /// Allocates nothing.
+    pub fn fill_rounded_edge(
+        &mut self,
+        rect: Rect,
+        radius: u32,
+        width: u32,
+        color: Color,
+        alpha: u8,
+    ) {
+        if rect.width == 0 || rect.height == 0 || width == 0 || alpha == 0 {
             return;
         }
         let radius = effective_radius(radius, rect.width, rect.height);
@@ -100,23 +108,16 @@ impl Canvas<'_> {
             .saturating_add(width.min(rect.width))
             .min(self.width());
         let y_end = rect.y.saturating_add(rect.height).min(self.height());
-        let clip = Span {
-            x: 0,
-            width: self.width(),
-        };
         for y in rect.y..y_end {
             let from_top = y - rect.y;
             let from_bottom = rect.height - 1 - from_top;
             if radius == 0 || (from_top >= radius && from_bottom >= radius) {
-                self.blend_run(rect.x, x_end, y, 255, color);
+                self.blend_run(rect.x, x_end, y, alpha, color);
                 continue;
             }
             for x in rect.x..x_end {
-                match rounded_coverage(x, y, rect, radius) {
-                    0 => {}
-                    255 => self.blend_run(x, x + 1, y, 255, color),
-                    coverage => self.blend(i64::from(x), i64::from(y), coverage, color, clip),
-                }
+                let coverage = rounded_coverage(x, y, rect, radius);
+                self.blend_at(x, y, coverage, alpha, color);
             }
         }
     }
@@ -126,11 +127,15 @@ impl Canvas<'_> {
     /// `width` pixels thick, in `color`, opaque: the pixels the outer
     /// shape covers and the shape inset by `width` (corners of `radius -
     /// width`, concentric with the outer's) does not, at the difference of
-    /// the two coverages. The straight sides are plain runs; only the
-    /// corner rows compute coverage. A `width` of half the rectangle or
-    /// more fills it. Premultiplied `ARGB8888` only. Allocates nothing.
-    pub fn stroke_rounded(&mut self, rect: Rect, radius: u32, width: u32, color: Color) {
-        if rect.width == 0 || rect.height == 0 || width == 0 {
+    /// the two coverages, times `alpha` (255 opaque): a hairline is one
+    /// pixel of the foreground at a low alpha, blended over whatever fill
+    /// or shadow is under it. The straight sides are runs (plain stores
+    /// when opaque); only the corner rows compute coverage, so the cost is
+    /// the perimeter's pixels, never the area's. A `width` of half the
+    /// rectangle or more fills it. Premultiplied `ARGB8888` only.
+    /// Allocates nothing.
+    pub fn stroke_rounded(&mut self, rect: Rect, radius: u32, width: u32, color: Color, alpha: u8) {
+        if rect.width == 0 || rect.height == 0 || width == 0 || alpha == 0 {
             return;
         }
         let radius = effective_radius(radius, rect.width, rect.height);
@@ -151,10 +156,6 @@ impl Canvas<'_> {
             return;
         }
         let right = rect.x.saturating_add(rect.width);
-        let clip = Span {
-            x: 0,
-            width: self.width(),
-        };
         // The ring's coverage at one pixel: outer minus inner.
         let ring = |x: u32, y: u32| {
             let inside = inner.width > 0
@@ -179,20 +180,20 @@ impl Canvas<'_> {
                 // Straight rows: the whole row on the top and bottom
                 // sides, else the two side columns.
                 if edge_row {
-                    self.blend_run(rect.x, x_end, y, 255, color);
+                    self.blend_run(rect.x, x_end, y, alpha, color);
                 } else {
                     self.blend_run(
                         rect.x,
                         rect.x.saturating_add(width).min(x_end),
                         y,
-                        255,
+                        alpha,
                         color,
                     );
                     self.blend_run(
                         right.saturating_sub(width).max(rect.x).min(x_end),
                         x_end,
                         y,
-                        255,
+                        alpha,
                         color,
                     );
                 }
@@ -205,14 +206,76 @@ impl Canvas<'_> {
             let left_end = rect.x.saturating_add(zone).min(x_end);
             let right_start = right.saturating_sub(zone).max(left_end).min(x_end);
             for x in (rect.x..left_end).chain(right_start..x_end) {
-                match ring(x, y) {
-                    0 => {}
-                    255 => self.blend_run(x, x + 1, y, 255, color),
-                    coverage => self.blend(i64::from(x), i64::from(y), coverage, color, clip),
-                }
+                self.blend_at(x, y, ring(x, y), alpha, color);
             }
             if edge_row {
-                self.blend_run(left_end, right_start, y, 255, color);
+                self.blend_run(left_end, right_start, y, alpha, color);
+            }
+        }
+    }
+
+    /// A one-pixel lit edge along the top of the rounded rectangle `rect`
+    /// (clipped to the canvas, corners of `radius` cut back to what the
+    /// rectangle holds): its first row, `color` at `alpha` blended over
+    /// what is there, inside the shape's own coverage and faded linearly
+    /// to nothing across each corner square, so the light dies out along
+    /// the arcs instead of ending in a hard step. Paint it over the fill
+    /// (inside a border, pass the rectangle inside the border). One row,
+    /// so the cost is the rectangle's width in pixels: the straight run is
+    /// one blended run, and only the `2 × radius` corner pixels compute a
+    /// coverage. Premultiplied `ARGB8888` only. Allocates nothing.
+    pub fn edge_light(&mut self, rect: Rect, radius: u32, color: Color, alpha: u8) {
+        if rect.width == 0 || rect.height == 0 || alpha == 0 || rect.y >= self.height() {
+            return;
+        }
+        let radius = effective_radius(radius, rect.width, rect.height);
+        let x_end = rect.x.saturating_add(rect.width).min(self.width());
+        if rect.x >= x_end {
+            return;
+        }
+        let y = rect.y;
+        let left_end = rect.x.saturating_add(radius).min(x_end);
+        let right = u64::from(rect.x) + u64::from(rect.width);
+        let right_start = u32::try_from(right - u64::from(radius))
+            .unwrap_or(u32::MAX)
+            .clamp(left_end, x_end);
+        self.blend_run(left_end, right_start, y, alpha, color);
+        // The corners: the shape's coverage on the row, times a ramp that
+        // is 0 at the rectangle's side and whole where the arc ends,
+        // sampled at each pixel's center.
+        // (Square corners leave both corner ranges empty; `max` only
+        // keeps the division total.)
+        let span = (u64::from(radius) * 2).max(1);
+        let ramp = |from_side: u64| ((from_side * 2 + 1) * 255 / span).min(255) as u8;
+        for x in (rect.x..left_end).chain(right_start..x_end) {
+            let from_side = u64::from(x - rect.x).min(right - 1 - u64::from(x));
+            let coverage = rounded_coverage(x, y, rect, radius);
+            let faded = (u32::from(coverage) * u32::from(ramp(from_side)) + 127) / 255;
+            self.blend_at(x, y, faded as u8, alpha, color);
+        }
+    }
+
+    /// One pixel at `coverage` (0 to 255) of a paint at `alpha`: the two
+    /// multiplied, through one blend. Whole coverage at 255 alpha is a
+    /// plain store, the bytes an opaque paint always wrote.
+    #[inline]
+    fn blend_at(&mut self, x: u32, y: u32, coverage: u8, alpha: u8, color: Color) {
+        match coverage {
+            0 => {}
+            255 => self.blend_run(x, x.saturating_add(1), y, alpha, color),
+            coverage => {
+                // At 255 the product is the coverage itself: skip the
+                // division on the opaque path every outline takes.
+                let blended = if alpha == 255 {
+                    coverage
+                } else {
+                    ((u32::from(alpha) * u32::from(coverage) + 127) / 255) as u8
+                };
+                let clip = Span {
+                    x: 0,
+                    width: self.width(),
+                };
+                self.blend(i64::from(x), i64::from(y), blended, color, clip);
             }
         }
     }
@@ -259,16 +322,27 @@ impl Canvas<'_> {
             }
             return;
         }
-        let a = u32::from(alpha);
-        let mix = |over: u8, under: u8| {
-            ((u32::from(over) * a + u32::from(under) * (255 - a) + 127) / 255) as u8
+        // The arithmetic of `blend`, `(over × a + under × (255 − a) + 127)
+        // / 255`, in 16-bit lanes so the loop vectorizes: the sum is at
+        // most 255 × 255 + 127 = 65 152, and `(x + 1 + (x >> 8)) >> 8` is
+        // `x / 255` exactly over that whole range (checked for every value),
+        // so the bytes are the per-pixel blend's.
+        // Four pixels a step, in fixed-size arrays, so it vectorizes.
+        let a = u16::from(alpha);
+        let keep = 255 - a;
+        let pixel = [color.b, color.g, color.r, 0xff].map(|c| u16::from(c) * a + 127);
+        let over: [u16; 16] = std::array::from_fn(|i| pixel[i % 4]);
+        let mix = |bytes: &mut [u8], over: &[u16]| {
+            for (byte, over) in bytes.iter_mut().zip(over) {
+                let x = over + u16::from(*byte) * keep;
+                *byte = ((x + 1 + (x >> 8)) >> 8) as u8;
+            }
         };
-        for [blue, green, red, pad] in run.as_chunks_mut::<4>().0 {
-            *blue = mix(color.b, *blue);
-            *green = mix(color.g, *green);
-            *red = mix(color.r, *red);
-            *pad = mix(0xff, *pad);
+        let (quads, rest) = run.as_chunks_mut::<16>();
+        for quad in quads {
+            mix(quad, &over);
         }
+        mix(rest, &over);
     }
 }
 
@@ -332,5 +406,7 @@ pub(super) fn rounded_coverage(x: u32, y: u32, rect: Rect, radius: u32) -> u8 {
     ((r + 0.5 - distance).clamp(0.0, 1.0) * 255.0).round() as u8
 }
 
+#[cfg(test)]
+mod alpha_tests;
 #[cfg(test)]
 mod tests;

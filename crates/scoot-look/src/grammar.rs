@@ -51,6 +51,12 @@ pub fn is_hex_color(s: &str) -> bool {
     b.len() == 7 && b[0] == b'#' && b[1..].iter().all(|c| c.is_ascii_hexdigit())
 }
 
+/// A state-ladder tint: `#rrggbb`, or `#rrggbbaa` with the alpha last.
+pub fn is_hex_tint(s: &str) -> bool {
+    let b = s.as_bytes();
+    (b.len() == 7 || b.len() == 9) && b[0] == b'#' && b[1..].iter().all(|c| c.is_ascii_hexdigit())
+}
+
 /// `[cursor] accent` takes `#rrggbb` or `"none"`.
 pub fn is_cursor_accent(s: &str) -> bool {
     s == "none" || is_hex_color(s)

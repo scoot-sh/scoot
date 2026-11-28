@@ -29,6 +29,119 @@ pub struct Theme {
     pub dim: Color,
     /// The `urgent` class.
     pub urgent: Color,
+    /// The state ladder a look opted into (`[state]`): the tints of a
+    /// hovered, pressed and selected row, the frame's hairline and the
+    /// lit top edge, each a color at an alpha blended over what the popup
+    /// drew. `None` (every look that does not opt in, and every flag-only
+    /// configuration) paints exactly as before: a `dim` frame and a `dim`
+    /// hover fill, no lit edge.
+    pub state: Option<StateColors>,
+}
+
+/// One step of the state ladder: a color at an alpha, blended over
+/// whatever the popup already drew there (its fill, a gradient's row, a
+/// translucent surface) at paint time. Alpha 255 is a plain opaque paint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tint {
+    pub color: Color,
+    pub alpha: u8,
+}
+
+impl Tint {
+    /// An opaque tint: `color` itself.
+    pub const fn opaque(color: Color) -> Self {
+        Self { color, alpha: 255 }
+    }
+
+    /// Parses `#rrggbb` (opaque) or `#rrggbbaa` (the last pair the alpha,
+    /// `00` transparent to `ff` opaque), hex digits in either case,
+    /// strictly: nothing else, no surrounding whitespace.
+    pub fn parse(text: &str) -> Result<Self, TintError> {
+        if text.len() == 9 && text.is_char_boundary(7) {
+            let color = Color::parse(&text[..7]).map_err(|_| TintError)?;
+            let alpha = Color::parse(&format!("#{}0000", &text[7..])).map_err(|_| TintError)?;
+            return Ok(Self {
+                color,
+                alpha: alpha.r,
+            });
+        }
+        Color::parse(text).map(Self::opaque).map_err(|_| TintError)
+    }
+}
+
+/// Why a string is not a tint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TintError;
+
+impl std::fmt::Display for TintError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "a state color is '#' and six hex digits, or eight with an alpha last, \"#rrggbb\" or \"#rrggbbaa\" (such as \"#cdd6f414\")"
+        )
+    }
+}
+
+/// `#rrggbbaa`, lowercase (`#rrggbb` when opaque).
+impl std::fmt::Display for Tint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.alpha == 255 {
+            write!(f, "{}", self.color)
+        } else {
+            write!(f, "{}{:02x}", self.color, self.alpha)
+        }
+    }
+}
+
+/// The fills and edges of the state ladder: every state is a color at an
+/// alpha, blended over the pixels the popup drew, so a hovered row lifts
+/// whatever it sits on (a solid fill, a gradient row, a translucent
+/// surface) and nothing has to know the surface in advance. The defaults
+/// ([`StateColors::ladder`]) are the foreground at 8 % (hover), 22 %
+/// (pressed) and 18 % (selected), a hairline of the foreground at 10 %,
+/// and a lit edge of white at 6 %.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StateColors {
+    /// A hovered (or keyboard-cursor) row.
+    pub hover: Tint,
+    /// A row with a press armed on it, pointer still over it.
+    pub pressed: Tint,
+    /// The current choice of a list.
+    pub selected: Tint,
+    /// The one-pixel frame around a popup or tooltip.
+    pub hairline: Tint,
+    /// The one-pixel lit edge inside the frame's top.
+    pub highlight: Tint,
+}
+
+impl StateColors {
+    /// The default ladder steps, out of 255: the look format's
+    /// `0.08`, `0.22`, `0.18`, `0.10` and `0.06`, rounded the way
+    /// `scoot-look` rounds them (`(alpha × 255).round()`).
+    pub const HOVER: u8 = 20;
+    pub const PRESSED: u8 = 56;
+    pub const SELECTED: u8 = 46;
+    pub const HAIRLINE: u8 = 26;
+    pub const HIGHLIGHT: u8 = 15;
+
+    /// The default ladder: `foreground` at each state step, and white at
+    /// the highlight step. What a configuration that sets only some state
+    /// colors gets for the others.
+    pub fn ladder(foreground: Color) -> Self {
+        const WHITE: Color = Color {
+            r: 255,
+            g: 255,
+            b: 255,
+        };
+        let at = |color, alpha| Tint { color, alpha };
+        Self {
+            hover: at(foreground, Self::HOVER),
+            pressed: at(foreground, Self::PRESSED),
+            selected: at(foreground, Self::SELECTED),
+            hairline: at(foreground, Self::HAIRLINE),
+            highlight: at(WHITE, Self::HIGHLIGHT),
+        }
+    }
 }
 
 pub const DEFAULT_BACKGROUND: Color = Color {
@@ -67,6 +180,7 @@ impl Default for Theme {
                 g: 0x8b,
                 b: 0xa8,
             },
+            state: None,
         }
     }
 }

@@ -1102,3 +1102,50 @@ fn msg_help_does_not_promise_that_exit_0_means_the_daemon_exited() {
     assert!(help.contains("subscribe again and then query"));
     assert!(!help.contains("ends when the daemon does"));
 }
+
+#[test]
+fn a_color_flag_leaves_a_state_ladder_as_written() {
+    use crate::theme::{StateColors, Tint};
+    let gray = |v: u8| Tint {
+        color: Color { r: v, g: v, b: v },
+        alpha: 0x40,
+    };
+    // The user's own ladder (say `hairline = "#35364a"` in bar.toml) with a
+    // `--background` flag: the tints are blended over whatever background
+    // the popup ends up with, so the flag changes the surface and nothing
+    // else.
+    let laddered = || {
+        let mut base = Config::default();
+        base.theme.state = Some(StateColors {
+            hover: gray(1),
+            pressed: gray(2),
+            selected: gray(3),
+            hairline: Tint::opaque(Color {
+                r: 0x35,
+                g: 0x36,
+                b: 0x4a,
+            }),
+            highlight: gray(5),
+        });
+        base
+    };
+    let given = |args: &[&str]| match run(args) {
+        Ok(Command::Daemon(command)) => command.given,
+        other => panic!("{other:?}"),
+    };
+    for args in [
+        &["daemon", "--background", "#101010"][..],
+        &["daemon", "--foreground", "#ffffff"],
+        &["daemon", "--height", "40"],
+    ] {
+        let mut base = laddered();
+        given(args).overlay(&mut base).unwrap();
+        assert_eq!(base.theme.state, laddered().theme.state, "{args:?}");
+    }
+    // No ladder: a color flag adds none.
+    let mut base = Config::default();
+    given(&["daemon", "--foreground", "#ffffff"])
+        .overlay(&mut base)
+        .unwrap();
+    assert_eq!(base.theme.state, None);
+}

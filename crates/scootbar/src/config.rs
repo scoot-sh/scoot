@@ -60,6 +60,8 @@ mod outputs;
 #[cfg(test)]
 mod spacing_tests;
 #[cfg(test)]
+mod state_tests;
+#[cfg(test)]
 mod tests;
 
 /// The em when `--font-size` is not given, in logical pixels.
@@ -507,6 +509,24 @@ struct ColorsFile {
     hover: Option<String>,
     dim: Option<String>,
     urgent: Option<String>,
+    /// The state ladder (a look's `[state]`, resolved to colors by
+    /// `scoot-look`): the popup row fills, the frame's hairline and the
+    /// lit top edge. Only popups and tooltips read them, so without the
+    /// `popup` feature there are no such keys and `deny_unknown_fields`
+    /// refuses them loudly, as `bar.popup-radius`.
+    #[cfg(feature = "popup")]
+    #[serde(rename = "state-hover")]
+    state_hover: Option<String>,
+    #[cfg(feature = "popup")]
+    #[serde(rename = "state-pressed")]
+    state_pressed: Option<String>,
+    #[cfg(feature = "popup")]
+    #[serde(rename = "state-selected")]
+    state_selected: Option<String>,
+    #[cfg(feature = "popup")]
+    hairline: Option<String>,
+    #[cfg(feature = "popup")]
+    highlight: Option<String>,
 }
 
 /// The `[look]` table: the fixed layer's path. Only the path is checked
@@ -2047,22 +2067,78 @@ impl File {
         // Unset, the tint follows a custom accent: it was the accent
         // before it had a token of its own.
         let accent = color("colors.accent", colors.accent.as_ref(), defaults.accent)?;
+        let background = color(
+            "colors.background",
+            colors.background.as_ref(),
+            defaults.background,
+        )?;
+        let foreground = color(
+            "colors.foreground",
+            colors.foreground.as_ref(),
+            defaults.foreground,
+        )?;
         Ok(Theme {
-            background: color(
-                "colors.background",
-                colors.background.as_ref(),
-                defaults.background,
-            )?,
-            foreground: color(
-                "colors.foreground",
-                colors.foreground.as_ref(),
-                defaults.foreground,
-            )?,
+            background,
+            foreground,
             accent,
             hover: color_opt(path, "colors.hover", colors.hover.as_ref())?.unwrap_or(accent),
             dim: color("colors.dim", colors.dim.as_ref(), defaults.dim)?,
             urgent: color("colors.urgent", colors.urgent.as_ref(), defaults.urgent)?,
+            state: self.state_colors(path, defaults, foreground)?,
         })
+    }
+
+    /// The state ladder: `None` (paint as always) unless the file sets a
+    /// state key; then each key it leaves out is the default step of the
+    /// ladder of this file's `foreground` ([`StateColors::ladder`]), so a
+    /// hand-written `state-hover` alone is a whole ladder. Each key is a
+    /// tint, `#rrggbb` or `#rrggbbaa`, blended over the popup at paint
+    /// time, so no background enters it.
+    #[cfg(feature = "popup")]
+    fn state_colors(
+        &self,
+        path: &Path,
+        defaults: &Theme,
+        foreground: Color,
+    ) -> Result<Option<crate::theme::StateColors>, Error> {
+        let colors = &self.colors;
+        let set = [
+            ("colors.state-hover", colors.state_hover.as_ref()),
+            ("colors.state-pressed", colors.state_pressed.as_ref()),
+            ("colors.state-selected", colors.state_selected.as_ref()),
+            ("colors.hairline", colors.hairline.as_ref()),
+            ("colors.highlight", colors.highlight.as_ref()),
+        ];
+        let [hover, pressed, selected, hairline, highlight] =
+            set.map(|(key, text)| tint_opt(path, key, text));
+        let (hover, pressed, selected, hairline, highlight) =
+            (hover?, pressed?, selected?, hairline?, highlight?);
+        let any = [hover, pressed, selected, hairline, highlight]
+            .iter()
+            .any(Option::is_some);
+        if !any {
+            return Ok(defaults.state);
+        }
+        let ladder = crate::theme::StateColors::ladder(foreground);
+        Ok(Some(crate::theme::StateColors {
+            hover: hover.unwrap_or(ladder.hover),
+            pressed: pressed.unwrap_or(ladder.pressed),
+            selected: selected.unwrap_or(ladder.selected),
+            hairline: hairline.unwrap_or(ladder.hairline),
+            highlight: highlight.unwrap_or(ladder.highlight),
+        }))
+    }
+
+    /// Without popups nothing reads a state ladder, and the keys do not
+    /// parse: the flags' theme's (always `None`) stands.
+    #[cfg(not(feature = "popup"))]
+    fn state_colors(
+        &self,
+        _path: &Path,
+        defaults: &Theme,
+        _foreground: Color,
+    ) -> Result<Option<crate::theme::StateColors>, Error> {
+        Ok(defaults.state)
     }
 }
 
@@ -3042,6 +3118,25 @@ fn value(path: &Path, key: &'static str, message: impl fmt::Display) -> Error {
         key,
         message: message.to_string(),
     }
+}
+
+/// A state-ladder tint under `key` ([`crate::theme::Tint::parse`]), or
+/// `None` when the file names none: a bad one is a loud error naming its
+/// key.
+#[cfg(feature = "popup")]
+fn tint_opt(
+    path: &Path,
+    key: &'static str,
+    text: Option<&String>,
+) -> Result<Option<crate::theme::Tint>, Error> {
+    text.map(|text| {
+        crate::theme::Tint::parse(text).map_err(|error| Error::Value {
+            path: path.to_owned(),
+            key,
+            message: format!("{text:?}: {error}"),
+        })
+    })
+    .transpose()
 }
 
 /// A color the file names, or `None` when it names none: a bad one is a

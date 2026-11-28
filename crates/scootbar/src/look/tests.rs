@@ -729,3 +729,80 @@ fn merged_value_errors_name_the_file_once() {
         "the path is named twice: {error}"
     );
 }
+
+#[test]
+#[cfg(feature = "popup")]
+fn the_looks_tints_merge_per_key_under_a_users_colors() {
+    use crate::color::Color;
+    use crate::theme::Tint;
+    let layer = value(
+        "[colors]\nbackground = \"#222222\"\nforeground = \"#dddddd\"\nstate-hover = \"#dddddd14\"\nstate-pressed = \"#dddddd38\"\nstate-selected = \"#ffa45c40\"\nhairline = \"#dddddd1a\"\nhighlight = \"#ffffff0f\"\n",
+    );
+    let tint = |text: &str| Tint::parse(text).unwrap();
+    // A user background: the look's tints stand untouched, roles and
+    // alphas included. They are blended over whatever the popup draws, so
+    // they lift the user's surface as they lifted the look's.
+    let user = value("[colors]\nbackground = \"#800000\"\n");
+    let (merged, _, _) = merge(&user, &layer, &FULL, &origin()).expect("merges");
+    let config = config::config_from_value(merged, Path::new("bar.toml")).expect("parses");
+    assert_eq!(config.theme.background, Color::parse("#800000").unwrap());
+    let state = config.theme.state.expect("a ladder");
+    assert_eq!(state.hover, tint("#dddddd14"));
+    assert_eq!(
+        state.selected,
+        tint("#ffa45c40"),
+        "the look's role and alpha"
+    );
+    // A user state key of its own wins that key; the look's others stand.
+    let user = value("[colors]\nbackground = \"#800000\"\nhairline = \"#0a0a0a\"\n");
+    let (merged, _, _) = merge(&user, &layer, &FULL, &origin()).expect("merges");
+    let config = config::config_from_value(merged, Path::new("bar.toml")).expect("parses");
+    let state = config.theme.state.expect("a ladder");
+    assert_eq!(state.hairline, tint("#0a0a0a"));
+    assert_eq!(state.hover, tint("#dddddd14"));
+    assert_eq!(state.pressed, tint("#dddddd38"));
+    // No ladder in the look: a user background adds none.
+    let plain = value("[colors]\nbackground = \"#222222\"\n");
+    let (merged, _, _) = merge(
+        &value("[colors]\nbackground = \"#800000\"\n"),
+        &plain,
+        &FULL,
+        &origin(),
+    )
+    .expect("merges");
+    let config = config::config_from_value(merged, Path::new("bar.toml")).expect("parses");
+    assert_eq!(config.theme.state, None);
+}
+
+#[test]
+fn a_bar_without_popups_drops_the_looks_state_ladder_with_a_note() {
+    let features = Features {
+        popup: false,
+        ..FULL
+    };
+    let layer = value(
+        "[colors]\nbackground = \"#222222\"\nhairline = \"#040404\"\nstate-hover = \"#010101\"\n",
+    );
+    let (merged, _, notes) = merge(&value(""), &layer, &features, &origin()).expect("merges");
+    assert!(merged["colors"].get("hairline").is_none());
+    assert!(merged["colors"].get("state-hover").is_none());
+    assert_eq!(merged["colors"]["background"].as_str(), Some("#222222"));
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert!(notes.iter().all(|n| n.contains("popup")), "{notes:?}");
+}
+
+#[test]
+fn the_layer_carries_the_renderers_tints_and_refuses_a_malformed_one() {
+    // Not author overrides (`scoot-look` refuses them under
+    // `[apps.scootbar]`), but the renderer's own keys from `[state]`.
+    let layer = value("[colors]\nhairline = \"#dddddd1a\"\nstate-hover = \"#dddddd\"\n");
+    let (merged, _, notes) = merge(&value(""), &layer, &FULL, &origin()).expect("merges");
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(merged["colors"]["hairline"].as_str(), Some("#dddddd1a"));
+    assert_eq!(merged["colors"]["state-hover"].as_str(), Some("#dddddd"));
+    for bad in ["\"grey\"", "\"#dddddd1\"", "7"] {
+        let layer = value(&format!("[colors]\nhairline = {bad}\n"));
+        let error = merge(&value(""), &layer, &FULL, &origin()).unwrap_err();
+        assert!(error.contains("colors.hairline"), "{bad}: {error}");
+    }
+}

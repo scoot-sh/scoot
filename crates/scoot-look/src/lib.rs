@@ -74,6 +74,7 @@ pub mod catalog;
 pub mod contrast;
 pub mod grammar;
 pub mod import;
+pub mod ladder;
 pub mod leaf_path;
 pub mod leaves;
 pub mod render;

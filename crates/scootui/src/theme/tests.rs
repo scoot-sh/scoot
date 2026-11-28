@@ -59,6 +59,7 @@ fn theme_of(background: &str, accent: &str, hover: &str) -> Theme {
         hover: color(hover),
         dim: color("#8F7A63"),
         urgent: color("#E05A4E"),
+        state: None,
     }
 }
 
@@ -122,6 +123,7 @@ fn match_on_selection_survives_a_hostile_look() {
         hover: color("#777777"),
         dim: color("#777777"),
         urgent: color("#777777"),
+        state: None,
     };
     let resolved = gray.match_on_selection();
     assert!(

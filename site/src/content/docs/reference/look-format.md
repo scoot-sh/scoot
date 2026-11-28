@@ -86,6 +86,7 @@ color = "#2B3648"
 | `opacity` | `bar`, `popups`, `terminal`: 0.0 to 1.0, each default 1.0. |
 | `shape` | `radius`: 0 to 64, default 0. `ring-width`: 0 to 64, required. `ring-inactive-width`: default = `ring-width`. No `gap` in v1: gap is layout, not presentation. |
 | `effects` | Depth and motion tokens, all optional and unset by default. `shadow`: `none`, `soft`, `deep` or `glow`. `fill`: `solid` or `gradient`. `motion`: `none`, `ease-out` or `spring`. `motion-duration-ms`: 0 to 1000. `motion-bounce`: 0.0 to 1.0. `scootnotify`, `scootlaunch` and `scootbar` read them. A look that sets none renders exactly the fragments it did before. See [notification depth](../scootnotify/configure.md#depth) and [motion](../scootnotify/configure.md#motion), the [launcher's](../scootlaunch/panel.md#depth-and-motion), and the [bar's](../scootbar/configure.md#shape-opacity-and-depth). To set them for every look without editing one, use the `[effects]`, `[card]` and `[title]` tables of `notify.toml` and `launch.toml` ([notifier](../scootnotify/configure.md#effects-over-any-look), [launcher](../scootlaunch/panel.md#effects-over-any-look)), and the `[effects]` table of `bar.toml` (the [bar's own](../scootbar/configure.md#effects-over-any-look)). |
+| `state` | The state ladder, optional: popup row fills, the frame's hairline and a lit top edge, each a color role at an alpha. Absent: nothing changes. See [State ladder](#state-ladder). |
 | `cursor` | `theme`: name, required. `size`: 4 to 256, default 24. `accent`: `#rrggbb` or `"none"`, default = `focus`. `body`: optional `#rrggbb`; a look leaves it alone unless set. |
 | `wallpaper` | One unit, never merged per key: `image` or `color`, never both. `image` is a path inside the look dir, or `https://` plus a required 64-hex `sha256`. `mode`: `fill`, `fit`, `stretch`, `center` or `tile` (image only; a color wallpaper carries no `mode` or `fill`). `fill`: default = `background`. `transition`: `none`, `fade`, `wipe` or `grow` (default `none`; the five shipped looks set `fade`, which animates at scootbg's defaults: 500 ms, `ease-out`). |
 | `icons` | `theme`: name. Default `Adwaita`. |
@@ -173,6 +174,77 @@ value gets only a length check.
 A URL wallpaper cannot be overridden per app: its `sha256` pin has
 no place in an override, so per-app `image` values refuse URLs.
 
+## State ladder
+
+`[state]` makes every interactive state a color at an alpha over the
+surface, instead of a separate hand-picked color. Today only scootbar's
+popups and tooltips read it. A look without the table renders exactly
+the fragments it did before. An empty `[state]` table turns the ladder
+on with every default:
+
+```toml
+[state]
+```
+
+Each key is an inline table `{ role, alpha }`. `alpha` is required, 0.0
+to 1.0. `role` is `foreground`, `accent`, `white` or `black`. Leave it
+out to get the default role for that key.
+
+| Key | What it paints | Default |
+|---|---|---|
+| `hover` | a hovered or keyboard-cursor row | `{ role = "foreground", alpha = 0.08 }` |
+| `pressed` | a row while the button is held over it | `{ role = "foreground", alpha = 0.22 }` |
+| `selected` | a list's current choice | `{ role = "foreground", alpha = 0.18 }` |
+| `hairline` | the one-pixel frame | `{ role = "foreground", alpha = 0.10 }` |
+| `highlight` | a one-pixel lit row inside the frame's top, fading out across the corners | `{ role = "white", alpha = 0.06 }` |
+
+```toml
+[state]
+hover = { alpha = 0.06 }
+selected = { role = "accent", alpha = 0.25 }
+hairline = { alpha = 0.14 }
+highlight = { alpha = 0.10 }
+```
+
+Each step renders as a tint, `#rrggbbaa`: the role's color with `alpha`
+rounded to 1/255 as the last byte. The bar blends the tint over whatever
+the popup drew under it, so a hovered row moves toward the role's color
+on a solid fill, on each row of a `gradient` fill and on a translucent
+popup alike, and the lit edge is lighter than the row under it. The
+role's color comes from the colors the bar uses: an `[apps.scootbar]`
+override of `colors.foreground` or `colors.accent` replaces the look's.
+Under `extends`, each key a child sets replaces the base's whole
+`{ role, alpha }`. Keys the child leaves out keep the base's value.
+
+The five tints are set only through `[state]`. An `[apps.scootbar]`
+override of `colors.state-hover`, `colors.state-pressed`,
+`colors.state-selected`, `colors.hairline` or `colors.highlight` refuses
+and names `[state]`, so every tint a look renders is one the contrast
+check measured. Your own `bar.toml` can still set them
+([popup and tooltip states](../scootbar/configure.md#popup-and-tooltip-states)).
+
+On a translucent popup (`opacity.bar` below 1) each tint is one more
+layer on the fill: a frame or lit-edge pixel ends at the fill's alpha
+plus the tint's share of the rest, `op + alpha × (1 − op)`, so it is
+never less opaque than the fill and never opaque unless the tint is.
+
+Reload: `scoot look apply` re-renders `bar.toml`, and the bar uses the
+new colors for the next popup or tooltip it draws.
+
+> **Symptom:** a `[state]` key refuses with
+> `invalid type: floating point`. Write the inline table,
+> `hover = { alpha = 0.08 }`, not a bare number.
+
+> **Symptom:** `validate` refuses `apps.scootbar[colors.hairline]` (or
+> another state tint) with "set it with the look's `[state]` table".
+> Move it into `[state]` as a role and alpha:
+> `hairline = { alpha = 0.14 }`.
+
+> **Symptom:** the lit edge is invisible on a light look. White at 6 %
+> over a near-white background changes almost nothing. Raise it
+> (`highlight = { alpha = 0.6 }`), or use `role = "black"` at a low
+> alpha for a shaded edge.
+
 ## extends
 
 `extends` names a source look. Every token inherits; `[apps.*]`
@@ -233,6 +305,17 @@ check reads; a per-app `fill` override is not checked.
 `focus_ring_inactive_color`), an outline that should read at
 3.0 so an unfocused window has a visible edge.
 
+A look with [`[state]`](#state-ladder) adds four refusing pairs, one for
+each label a popup draws on a state fill: `foreground` on
+`state-hover` and on `state-pressed` at 4.5, and `accent` (the selected
+row's label) on `state-selected` and on `state-pressed` at 3.0. Each
+tint is measured blended over the popup's fill in the bar's own colors
+(an `[apps.scootbar]` override of `colors.background`,
+`colors.foreground`, `colors.accent` or `bar.fill` included): the
+background, or with a `gradient` fill whichever of its two stops the
+pair reads worse on. The hairline and the lit edge are not text and
+outline no control, so they are not measured.
+
 Who a failure of a refusing pair stops depends on who chose the
 look: shipped and installed looks refuse, with the pair and the
 ratio named. A look the user's own configuration produced warns
@@ -248,7 +331,10 @@ bar colors, radius (clamped to half the default bar height, 14),
 `popup-radius` (only when the target binary
 has the `popup` feature), opacity, font size, and the depth and motion
 tokens the look sets (`shadow`, `fill`, `motion`, `motion-duration-ms`,
-`motion-bounce`). `font` appears
+`motion-bounce`). A look with `[state]` also gets five `[colors]` keys
+when the bar has the `popup` feature: `state-hover`, `state-pressed`,
+`state-selected`, `hairline` and `highlight`, each a `#rrggbbaa` tint.
+No other fragment changes. `font` appears
 only with `--ui-font-file`: scootbar reads a file path there, and
 without one the bar falls back to its well-known font paths.
 Per-app overrides merge into those tables: each section renders

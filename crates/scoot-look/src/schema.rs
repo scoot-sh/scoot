@@ -101,6 +101,10 @@ pub struct RawLook {
     pub shape: RawShape,
     #[serde(default)]
     pub effects: Effects,
+    /// The state ladder (`[state]`): absent unless the look opts in, so a
+    /// look without it renders the fragments it always did.
+    #[serde(default)]
+    pub state: Option<crate::ladder::RawState>,
     #[serde(default)]
     pub cursor: RawCursor,
     #[serde(default)]
@@ -435,6 +439,9 @@ fn validate_raw(raw: &RawLook, errors: &mut Vec<GrammarError>) {
     validate_opacity(&raw.opacity, errors);
     validate_shape(&raw.shape, errors);
     validate_effects(&raw.effects, errors);
+    if let Some(state) = &raw.state {
+        crate::ladder::validate(state, errors);
+    }
     validate_cursor(&raw.cursor, errors);
     if let Some(wallpaper) = &raw.wallpaper {
         validate_wallpaper(wallpaper, errors);

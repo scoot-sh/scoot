@@ -1106,3 +1106,65 @@ mod shadowless_motion {
         rig.clean();
     }
 }
+
+/// A state ladder (what a look's `[state]` renders, here written by hand)
+/// on a live compositor: reloaded into the bar, the popup's frame is the
+/// hairline tint blended over its fill, the first row inside it is lit,
+/// and the keyboard cursor's row is the hover tint over the fill, all
+/// read back from scoot's screenshot.
+#[test]
+fn a_state_ladder_draws_the_hairline_the_lit_edge_and_the_hover_fill() {
+    // Translucent tints, as a look renders them: white at 0x40, 0x30
+    // and 0x20 out of 255, blended over the popup's `BAR` fill.
+    const HAIRLINE_TINT: &str = "#ffffff40";
+    const HIGHLIGHT_TINT: &str = "#ffffff30";
+    const HOVER_TINT: &str = "#ffffff20";
+    // What each reads as over `BAR` (#102030), by `Canvas::blend`'s
+    // rounding: (c × (255 − a) + 255 × a + 127) / 255 per channel.
+    const HAIRLINE: &str = "#4c5864";
+    const HIGHLIGHT: &str = "#3d4a57";
+    const HOVER: &str = "#2e3c4a";
+    let Some(mut rig) = Rig::start("popup-ladder") else {
+        return;
+    };
+    let ladder = format!(
+        "hairline = \"{HAIRLINE_TINT}\"\nhighlight = \"{HIGHLIGHT_TINT}\"\nstate-hover = \"{HOVER_TINT}\"\n"
+    );
+    fs::write(
+        &rig.file,
+        config(BINDING).replace("[volume]", &format!("{ladder}[volume]")),
+    )
+    .unwrap();
+    assert!(rig.msg(&["reload"]).status.success());
+    rig.click(MODULE);
+    rig.wait_popup(true, "the popup shown");
+    rig.session
+        .wait_for(&mut rig.bar.0, "the hairline frame", |session| {
+            (session.scoot_screenshot(1).at(MODULE.0, HEIGHT) == rgb(HAIRLINE)).then_some(())
+        });
+    let shot = rig.shot();
+    assert_eq!(shot.at(MODULE.0, HEIGHT + 1), rgb(HIGHLIGHT), "the lit row");
+    assert_eq!(shot.at(MODULE.0, HEIGHT + 2), rgb(BAR), "the fill below it");
+    // The popup's right frame column, found along the fill's row.
+    let right = (MODULE.0..1600)
+        .take_while(|&x| shot.at(x, HEIGHT + 2) == rgb(BAR))
+        .last()
+        .unwrap()
+        + 1;
+    assert_eq!(shot.at(right, HEIGHT + 20), rgb(HAIRLINE), "the side frame");
+    // The keyboard cursor onto the first button: its row turns the hover
+    // fill, never the old `dim` one.
+    rig.key("Down");
+    rig.session
+        .wait_for(&mut rig.bar.0, "the hovered row", |session| {
+            let shot = session.scoot_screenshot(1);
+            (HEIGHT..HEIGHT + 200)
+                .any(|y| shot.at(right - 2, y) == rgb(HOVER))
+                .then_some(())
+        });
+    rig.save("popup-ladder");
+    let shot = rig.shot();
+    assert!((HEIGHT..HEIGHT + 200).all(|y| shot.at(right - 2, y) != rgb(DIM)));
+    rig.alive();
+    rig.clean();
+}

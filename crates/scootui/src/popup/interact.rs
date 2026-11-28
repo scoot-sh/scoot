@@ -129,6 +129,16 @@ impl Interaction {
         self.hover
     }
 
+    /// The button row a press is armed on, while the pointer is still over
+    /// it: what draws as pressed. A press that slid off (and would not
+    /// fire on release) is not shown as pressed.
+    pub fn pressed(&self) -> Option<usize> {
+        match self.held {
+            Some(Held::Button(row)) if self.hover == Some(row) => Some(row),
+            _ => None,
+        }
+    }
+
     /// How far down the content has scrolled, in device pixels.
     pub fn scroll(&self) -> u32 {
         self.scroll

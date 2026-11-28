@@ -286,6 +286,16 @@ pub fn render_bar(look: &ResolvedLook, inputs: &RenderInputs) -> Result<String, 
     ] {
         colors.insert(key.to_string(), toml_str(color));
     }
+    // The state ladder, only for a bar with popups (the only part that
+    // reads it; without `popup` the keys do not parse) and only when the
+    // look opts in: five tints the bar blends over its popups.
+    if inputs.bar_popup
+        && let Some(state) = &look.state
+    {
+        for (key, color) in bar_state_colors(look, state)? {
+            colors.insert(key.to_string(), toml_str(&color));
+        }
+    }
     let bar = sections.entry("bar".to_string()).or_default();
     bar.insert("radius".to_string(), look.shape.radius.to_string());
     if inputs.bar_popup {
@@ -370,6 +380,24 @@ pub fn render_bar(look: &ResolvedLook, inputs: &RenderInputs) -> Result<String, 
         }
     }
     Ok(out)
+}
+
+/// The bar fragment's `[colors]` keys for `state`: each step as a
+/// `#rrggbbaa` tint, its role color taken from the colors the bar ends up
+/// with ([`crate::ladder::bar_colors`]). A hand-built look with a
+/// malformed color or alpha is refused here, as the schema refuses it on
+/// parse.
+fn bar_state_colors(
+    look: &ResolvedLook,
+    state: &crate::ladder::State,
+) -> Result<[(&'static str, String); 5], GrammarError> {
+    let (palette, _) = crate::ladder::bar_colors(look);
+    state.tints(&palette).ok_or_else(|| {
+        GrammarError::new(
+            "state",
+            "every color must be #rrggbb and every alpha 0.0 to 1.0",
+        )
+    })
 }
 
 /// Render the greeter fragment (`greet.toml`): the thirteen color roles
