@@ -6,14 +6,18 @@
 // caps sizes (text, layers, arrays, per-primitive counts, mirroring water
 // layers) and refuses a spec whose estimated element count or raster cost
 // would make rendering slow. Both estimates are running totals: a water
-// layer mirrors everything drawn before it, so it doubles the total so far.
+// layer mirrors everything drawn before it, so it doubles the total so far
+// (every term of it). The raster cost is an upper bound built from every
+// primitive's painted area (cost.ts), calibrated by lab/scripts/raster-fuzz.cjs.
 // The renderer (render.ts) adds a hard output-size and time guard behind
-// them, but that guard times only building the markup: rasterizing it (the
-// blurs above all) is what the raster budget bounds.
+// them, but that guard times only building the markup; the page times the
+// raster itself (scene/raster.ts) and refuses a scene that passes a hard
+// ceiling.
 
 import { CATALOG, PRIMITIVE_BY_TYPE, type ParamDef, type Params } from "./catalog.ts"
 import { ROLES, type ColorRef, type Role } from "./palette.ts"
 import { clip } from "../clip.ts"
+import { COST } from "./cost.ts"
 
 /** Own properties only: `params.toString` is not a param. */
 const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k)
@@ -29,29 +33,33 @@ export const LIMITS = {
   filtered: 12,
   /** Water layers: each one with a mirror copies every layer before it. */
   water: 2,
-  /** Estimated raster cost, in full-canvas filter passes (see RASTER). */
-  raster: 8,
+  /** Estimated raster cost, in full-canvas filter passes (see cost.ts): eight full-canvas blurs and the canvas fit. */
+  raster: 8.5,
   errors: 40,
 } as const
 
 /**
- * The raster cost model. Chromium's software rasterizer (and a CPU vector
- * rasterizer in scootbg) spends a scene's time in its filters: one Gaussian
- * blur over the whole 1920x1080 canvas takes about 80 ms, nearly whatever
- * its std deviation, and a smaller box costs its share of the canvas. So a
- * filtered layer costs the share of the canvas its blur-grown box covers
- * (Primitive.raster), a mirroring water layer doubles the total so far (the
- * mirror re-rasterizes every filter before it) and adds its ripple mask, and
- * elements add one pass per `elementsPerPass`. lab/scripts/raster-timing.cjs
- * measures it; the budget (LIMITS.raster) keeps the worst valid spec near
- * 0.7 s of raster at 1080p.
+ * A scene's raster cost, unrounded: each layer's painted area (its
+ * Primitive.raster) plus its elements, a mirroring water layer doubling the
+ * whole running total first, and the canvas itself. The layers must be
+ * normalized (defaults filled), as validateSpec makes them.
  */
-export const RASTER = {
-  /** The ripple mask a mirroring water layer adds, in passes. */
-  mirrorMask: 0.75,
-  /** Elements that cost about one full-canvas pass to rasterize. */
-  elementsPerPass: 40000,
-} as const
+export function rasterCost(layers: readonly Params[]): number {
+  let total = 0
+  for (const l of layers) total = layerCost(l, total)
+  return total + COST.base
+}
+
+/** The running raster total after one more layer. */
+function layerCost(l: Params, total: number): number {
+  const prim = typeof l.type === "string" ? PRIMITIVE_BY_TYPE.get(l.type) : undefined
+  if (!prim) return total
+  // A mirror draws every layer so far again.
+  if (prim.type === "water" && (l.mirror as number) > 0) total *= 2
+  const guess = prim.elements(l)
+  const cost = prim.raster(l) + (Number.isFinite(guess) && guess >= 0 ? guess : LIMITS.elements + 1) * COST.element
+  return total + (Number.isFinite(cost) && cost >= 0 ? cost : LIMITS.raster + 1)
+}
 
 export interface Layer extends Params {
   type: string
@@ -159,7 +167,7 @@ export interface SpecResult {
   errors: string[]
   /** Estimated SVG elements (the render budget is LIMITS.elements). */
   elements: number
-  /** Estimated raster cost in full-canvas filter passes (the budget is LIMITS.raster). */
+  /** Estimated raster cost in full-canvas filter passes, an upper bound (the budget is LIMITS.raster). */
   raster: number
 }
 
@@ -184,7 +192,7 @@ export function validateSpec(input: unknown): SpecResult {
   if (!isPlain(raw)) return { spec: null, errors: ["spec: must be an object"], raster: 0, elements: 0 }
   for (const k of Object.keys(raw)) {
     if (BAD_KEYS.has(k)) err(k, "refused key")
-    else if (!TOP_KEYS.includes(k)) err(k, `unknown key (allowed: ${TOP_KEYS.join(", ")})`)
+    else if (!TOP_KEYS.includes(k)) err(clip(k), `unknown key (allowed: ${TOP_KEYS.join(", ")})`)
   }
   if (raw.version !== SPEC_VERSION) err("version", `must be ${SPEC_VERSION}`)
   const seed = raw.seed ?? 1
@@ -208,7 +216,7 @@ export function validateSpec(input: unknown): SpecResult {
   }
   const layers: Layer[] = []
   let elements = 0
-  let filters = 0
+  let cost = 0
   let filtered = 0
   let water = 0
   if (!Array.isArray(raw.layers) || raw.layers.length === 0) err("layers", "must be a non-empty array")
@@ -243,28 +251,24 @@ export function validateSpec(input: unknown): SpecResult {
       for (const [k, def] of Object.entries(prim.params)) if (!own(out, k)) out[k] = def.default
       const guess = prim.elements(out)
       const est = Number.isFinite(guess) && guess >= 0 ? guess : LIMITS.elements + 1
-      // A mirror inlines every layer drawn so far, so the total doubles.
+      // A mirror inlines every layer drawn so far, so both totals double.
       if (prim.type === "water") {
         water++
-        if ((out.mirror as number) > 0) {
-          elements *= 2
-          filters = filters * 2 + RASTER.mirrorMask
-        }
+        if ((out.mirror as number) > 0) elements *= 2
       }
       elements += est
-      const cost = prim.raster ? prim.raster(out) : 0
-      filters += Number.isFinite(cost) && cost >= 0 ? cost : LIMITS.raster + 1
+      cost = layerCost(out, cost)
       if (FILTERED.has(prim.type)) filtered++
       layers.push(out)
     })
   if (elements > LIMITS.elements) err("layers", `too heavy: about ${Math.round(elements)} elements, the budget is ${LIMITS.elements} (fewer stars, rays or trees, or a larger halftone step)`)
   if (filtered > LIMITS.filtered) err("layers", `at most ${LIMITS.filtered} blob, columns, aurora or shadowed layers`)
   if (water > LIMITS.water) err("layers", `at most ${LIMITS.water} water layers (each mirror copies every layer before it)`)
-  const raster = Math.round((filters + elements / RASTER.elementsPerPass) * 100) / 100
+  const raster = Math.round((cost + COST.base) * 100) / 100
   if (raster > LIMITS.raster)
     err(
       "layers",
-      `too slow to rasterize: about ${raster.toFixed(1)} full-canvas filter passes, the budget is ${LIMITS.raster} (smaller or fewer blobs, columns, aurora, texture or shadowed layers, or put water before them: a mirror doubles every filter above it)`,
+      `too slow to rasterize: about ${raster.toFixed(1)} full-canvas filter passes, the budget is ${LIMITS.raster} (fewer or smaller layers: blur, shadow and texture filters cost most, then masks such as a pattern's fade or a sun's bands, then gradients and patterns over the whole canvas; or put water before them: a mirror doubles everything above it)`,
     )
   if (errors.length) return { spec: null, errors, elements: Math.round(elements), raster }
   const spec: SceneSpec = { version: 1, seed: seed as number, grain: grain as number, horizon: horizon as number, pin, layers }
@@ -319,7 +323,7 @@ export function sceneJsonSchema(): object {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "https://scoot.sh/schemas/wallpaper-scene-1.json",
     title: "scoot wallpaper scene",
-    description: `A procedural wallpaper: layers of primitives whose colors are palette roles, so the scene re-themes with any look. Validators also cap the total at ${LIMITS.elements} estimated elements and ${LIMITS.raster} full-canvas filter passes of raster cost (a blurred layer costs the share of the canvas its blurred box covers; a mirroring water layer doubles both totals before it), ${LIMITS.filtered} filtered layers and ${LIMITS.water} water layers.`,
+    description: `A procedural wallpaper: layers of primitives whose colors are palette roles, so the scene re-themes with any look. Validators also cap the total at ${LIMITS.elements} estimated elements and ${LIMITS.raster} full-canvas filter passes of raster cost (every fill, gradient, pattern, mask and filter costs by the share of the canvas it covers; a mirroring water layer doubles both totals before it), ${LIMITS.filtered} filtered layers and ${LIMITS.water} water layers.`,
     type: "object",
     additionalProperties: false,
     required: ["version", "layers"],
@@ -354,7 +358,7 @@ export function describeCatalog() {
   return {
     version: SPEC_VERSION,
     limits: LIMITS,
-    raster: `Raster cost is budgeted in full-canvas filter passes (at most ${LIMITS.raster}): a blob, columns, aurora, texture or shadowed layer costs the share of the 1920x1080 canvas its box covers once its blur grows it by 3 std deviations a side (at most 1 each); a mirroring water layer doubles everything before it and adds ${RASTER.mirrorMask}; every ${RASTER.elementsPerPass} elements add 1. lab.validateWallpaper reports a spec's \`raster\`.`,
+    raster: `Raster cost is budgeted in full-canvas filter passes (at most ${LIMITS.raster}; one Gaussian blur over the whole 1920x1080 canvas is 1). Each paint costs the share of the canvas it covers times: blur ${COST.blur} (its box grown by 3 std deviations a side), drop shadow ${COST.shadow}, noise texture ${COST.noise}, mask ${COST.mask} (by its region: a pattern's fade and a sun's bands mask the whole canvas), offscreen group ${COST.layer}, pattern ${COST.pattern}, gradient ${COST.gradient}, solid fill ${COST.fill}; each element adds ${COST.element.toPrecision(2)} and the canvas ${COST.base}. A mirroring water layer doubles the whole total before it. lab.validateWallpaper reports a spec's \`raster\`.`,
     roles: ROLES,
     positions: "x and y are fractions of the canvas (0..1, -0.5..1.5 allowed), or an anchor: focus (where the desktop leaves the wallpaper visible), horizon, bar (bottom of the bar band), or { at, d } for an anchor plus an offset fraction.",
     canvas: "Design space is 1920 px wide, height by the output's aspect; px params are in that space and scale with the output.",
