@@ -2,7 +2,7 @@
 # scoot installer for any glibc Linux: https://www.scoot.sh/install.sh
 #
 #   curl -fsSL https://www.scoot.sh/install.sh | sh
-#   curl -fsSL https://www.scoot.sh/install.sh | sh -s -- --system --look hearth
+#   curl -fsSL https://www.scoot.sh/install.sh | sh -s -- --system --look afterglow
 #
 # What it does, and nothing else:
 #   1. picks a release: the newest tagged one (a single `vX.Y.Z`, or the
@@ -59,7 +59,7 @@ RAW_URL=${SCOOT_INSTALL_RAW_URL:-https://raw.githubusercontent.com/$REPO}
 # older than that installs those, and a retired name given for a newer
 # release installs its replacement. LOOKS_SINCE is the first release whose
 # looks/ holds the eight.
-LOOKS="hearth linen nocturne afterglow sumi frostline graphite matte-ink"
+LOOKS="afterglow hearth linen nocturne sumi frostline graphite matte-ink"
 LOOKS_SINCE=0.8.0
 OLD_LOOKS_LAST=0.7.24
 RETIRED="ginger-night:hearth moonrise:sumi music-desk:linen radial-burst:afterglow vinyl-sunset:frostline"
@@ -99,8 +99,8 @@ Usage: install.sh [options]
                       screen (needs root; writes
                       /usr/share/wayland-sessions/scoot.desktop and leaves
                       your greeter and its config alone)
-  --look NAME         install the shipped looks and apply one: hearth,
-                      linen, nocturne, afterglow, sumi, frostline,
+  --look NAME         install the shipped looks and apply one: afterglow,
+                      hearth, linen, nocturne, sumi, frostline,
                       graphite or matte-ink (a retired name such as
                       ginger-night installs the look that replaced it)
   --version V         install scoot V (a tag vV, else scoot-vV, must exist)
@@ -869,10 +869,44 @@ install_look_catalog() {
         # The look's static terminal leaves, when the release ships
         # them: best-effort (older releases and looks without leaves
         # 404, and that is fine -- apply renders whatever is there).
-        for leaf in apps/helix.toml apps/btop.theme apps/starship.toml; do
+        for leaf in apps/helix.toml apps/btop.theme apps/starship.toml apps/nvim.lua; do
             place_look_optional "$l/$leaf"
         done
     done
+}
+
+# On a release that ships the current looks, remove the retired five from
+# the catalog this script installed earlier: only files the manifest
+# records under <looks_dest>/<retired>/, never anything else (a user's own
+# look, a file added by hand), then the directories they emptied. Their
+# names then resolve to the looks that replaced them, as everywhere else.
+prune_retired_looks() {
+    [ "$LOOKS" != "$OLD_LOOKS" ] || return 0
+    [ -f "$manifest" ] || return 0
+    : >"$tmp/pruned"
+    for l in $OLD_LOOKS; do
+        grep -F -- "$looks_dest/$l/" "$manifest" >>"$tmp/pruned" || true
+    done
+    [ -s "$tmp/pruned" ] || return 0
+    while IFS= read -r path; do
+        case "$path" in
+        "$looks_dest"/*/*) ;;
+        *) continue ;;
+        esac
+        if [ "$dry_run" = 1 ]; then
+            say "would remove the retired look file $path"
+        elif [ -f "$path" ] && [ ! -L "$path" ]; then
+            $sudo rm -f -- "$path"
+        fi
+    done <"$tmp/pruned"
+    for l in $OLD_LOOKS; do
+        rmdir_empty "$looks_dest/$l/apps"
+        rmdir_empty "$looks_dest/$l"
+    done
+    [ "$dry_run" = 0 ] || return 0
+    grep -F -x -v -f "$tmp/pruned" "$manifest" >"$tmp/manifest.kept" || true
+    $sudo install -m 644 "$tmp/manifest.kept" "$manifest"
+    note "removed the looks retired in 0.8 ($OLD_LOOKS) from $looks_dest; their names now apply the looks that replaced them"
 }
 
 # The ref to read look L's example configs from: this release's for a
@@ -1119,6 +1153,7 @@ if [ -n "$look" ]; then
     run_look_apply || look_error="the look was not applied (see above); the binaries and the catalog are installed, so fix the cause and re-run with --look"
     if [ -z "$look_error" ]; then
         migrate_look_configs
+        prune_retired_looks
     fi
 fi
 

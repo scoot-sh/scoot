@@ -1087,6 +1087,29 @@ if grep -q '^\[appearance\]' "$h/.config/scoot/config.toml"; then fail "v0.8.0 l
 if grep -q '^"\?workspaces\|^inactive-color' "$h/.config/scoot/bar.toml"; then fail "v0.8.0 left the old look's bar override"; fi
 grep -q '^\[layout\]' "$h/.config/scoot/config.toml" || fail "v0.8.0 migration dropped the layout"
 ok "v0.8.0 migrates a config written for a retired look"
+
+# 11d. Upgrading an older --look install to v0.8.0 removes the retired
+#      five it placed (and only those): a file added by hand beside them
+#      and the user's own looks stay, and the manifest drops the removed
+#      paths, so the retired names resolve to their replacements.
+h=$work/h-v08-prune
+releases=file://$f/tags-unified.json run_in "$h" --look moonrise || { cat "$work/out"; fail "v0.3.0 install before the upgrade"; }
+cat_dir=$h/.local/share/scoot/looks
+[ -f "$cat_dir/moonrise/look.toml" ] || fail "the old catalog was not installed"
+printf 'mine\n' >"$cat_dir/vinyl-sunset/notes.txt"
+mkdir -p "$h/.local/share/scoot/user-looks/moonrise"
+printf 'schema = 1\nname = "moonrise"\n' >"$h/.local/share/scoot/user-looks/moonrise/look.toml"
+releases=file://$f/tags-v08.json run_in "$h" --look sumi || { cat "$work/out"; fail "v0.8.0 upgrade"; }
+for l in ginger-night moonrise music-desk radial-burst; do
+    [ ! -e "$cat_dir/$l" ] || { ls -R "$cat_dir/$l"; fail "the upgrade left the retired $l"; }
+done
+[ -f "$cat_dir/vinyl-sunset/notes.txt" ] || fail "the upgrade removed a file it never placed"
+[ ! -e "$cat_dir/vinyl-sunset/look.toml" ] || fail "the upgrade left vinyl-sunset's look.toml"
+[ -f "$h/.local/share/scoot/user-looks/moonrise/look.toml" ] || fail "the upgrade touched a user look"
+[ -f "$cat_dir/sumi/look.toml" ] || fail "the upgrade installed no sumi"
+if grep -q "/looks/moonrise/" "$h/.local/share/scoot/install-manifest"; then fail "the manifest still lists a removed look"; fi
+grep -q "removed the looks retired in 0.8" "$work/out" || { cat "$work/out"; fail "no removal note"; }
+ok "v0.8.0 removes only the retired looks it placed"
 h=$work/h1
 
 printf 'test-install: all passed\n'
