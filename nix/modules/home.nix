@@ -617,7 +617,13 @@ in
           "afterglow" when programs.scoot.desktop.enable is on, null otherwise
         '';
         example = "linen";
-        apply = lookShipped.migrateName [ ];
+        # A retired base follows its replacement unless `looks` declares a
+        # source of that name (the user's own look).
+        apply = lookShipped.migrateName (
+          map (entry: entry.name) (
+            lookCatalogLib.mkEntries (builtins.filter (item: item != "stylix") cfg.looks)
+          )
+        );
         description = ''
           The look the synthesized `stylix` look extends. Null extends
           nothing: a standalone look of the Stylix palette alone.

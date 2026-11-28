@@ -15769,6 +15769,30 @@ let
         }).config.xdg.configFile."scoot/look-default".text == "hearth";
       true
     )
+    # ...the Stylix base migrates the same way, and keeps a declared
+    # source's name...
+    (
+      assert
+        (evalHome {
+          enable = true;
+          desktop.enable = true;
+          stylix.extends = "moonrise";
+        }).config.programs.scoot.stylix.extends == "sumi";
+      true
+    )
+    (
+      assert
+        (evalHome {
+          enable = true;
+          desktop.enable = true;
+          looks = [
+            ./test-look-retired/moonrise
+            "hearth"
+          ];
+          stylix.extends = "moonrise";
+        }).config.programs.scoot.stylix.extends == "moonrise";
+      true
+    )
     # ...and a source directory named like a retired look keeps its name.
     (
       assert
