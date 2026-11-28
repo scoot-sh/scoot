@@ -97,6 +97,30 @@ export const GAPS = [
     rendered: true,
   },
   {
+    id: "notify-header-card",
+    title: "Header-first notification card",
+    description:
+      "Hokum's card (anomalyco/hokum, MIT): a 20 px header row (app icon, app name, absolute time, close), then a 13/20 title over a muted body, an optional 44 px image at the right, quiet 26 px buttons (only the first filled, fg@8%), a rounded 6 px progress bar, a 1 px fg@8% hairline instead of the 2 px urgency border (critical: 1 px urgent and a warning tile), one shadow layer (y12 blur 32), an OKLCH per-app accent and an \"N more · Clear all\" pill. 400 wide, radius 20, padding 16. scootnotify today: a 48 px icon slot, summary first, square outlined buttons, a 2 px border.",
+    cost: "free",
+    cheaperPath:
+      "Every primitive exists in scootui (fill_pill, path icons, Color::mix, Corners::coverage_at); the work is scootnotify layout at notify time, with fewer pixels than today's outlines. The one-layer shadow is the deep preset retuned (measured 230 µs per stack paint). The 550 title weight is gap:font-weights; native falls back to Bold.",
+    tokens: ["lab.notify-card"],
+    surfaces: ["notifications"],
+    rendered: true,
+  },
+  {
+    id: "color-emoji",
+    title: "Color emoji",
+    description:
+      "Emoji drawn in color in notification text (Hokum shows them). scootui rasterizes outlines with ab_glyph: no COLR/CBDT path and no emoji font in the chain.",
+    cost: "moderate",
+    cheaperPath:
+      "Rasterize at notify time only (never per frame) through a COLRv0 layer walk or a CBDT bitmap lookup, cached in the glyph cache; the cost is code size (an emoji font mapping) more than CPU.",
+    tokens: ["lab.color-emoji"],
+    surfaces: ["notifications"],
+    rendered: true,
+  },
+  {
     id: "hairline",
     title: "Alpha hairlines",
     description:

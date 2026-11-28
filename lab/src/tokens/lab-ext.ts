@@ -51,6 +51,10 @@ export interface LabExt {
   corners?: "circular" | "continuous"
   /** Nested radii = outer radius minus the inset. */
   concentric?: boolean
+  /** Notification card layout: scootnotify's today, or Hokum's header-first card. */
+  "notify-card"?: "native" | "header"
+  /** Draw emoji in color in notification text. */
+  "color-emoji"?: boolean
 }
 
 export type LabKey = keyof LabExt
@@ -96,6 +100,8 @@ export const LAB_LEAVES: LabLeaf[] = [
   { key: "aa-corners", gap: "aa-window-corners", kind: "bool", help: "smooth window corners" },
   { key: "corners", gap: "continuous-corners", kind: "enum", options: ["circular", "continuous"], help: "continuous = squircle on every rounded shape" },
   { key: "concentric", gap: "concentric-radii", kind: "bool", help: "nested radius = outer minus inset" },
+  { key: "notify-card", gap: "notify-header-card", kind: "enum", options: ["native", "header"], help: "header = Hokum's header-first card" },
+  { key: "color-emoji", gap: "color-emoji", kind: "bool", help: "color emoji in notification text" },
 ]
 
 export const LAB_LEAF_BY_KEY: ReadonlyMap<string, LabLeaf> = new Map(LAB_LEAVES.map((l) => [l.key, l]))
@@ -109,6 +115,8 @@ export function labKeyActive(ext: LabExt, key: LabKey): boolean {
       return v === "live" || v === "baked"
     case "corners":
       return v === "continuous"
+    case "notify-card":
+      return v === "header"
     case "window-shadow":
       return v !== "none"
     case "bar-shape":
