@@ -18,16 +18,21 @@
 //   switch   the two frames after each lab.scene("workspace", i).
 // `raster` is the validator's estimate in full-canvas filter passes.
 //
-// Recorded 2026-11-28 (4 vCPU container, headless Chrome, software raster),
-// after the bitmap paint and the raster budget:
-//   spec              raster  raw   compose asp/nat   switch asp / nat (max)
-//   blobs12           12.0    ~900  ~1100 / ~1250     <=110 / <=100
-//   blobs5_water      11.75   ~1000 ~1200 / ~1350     <=110 / <=100
-//   blobs2_water2     11.75   ~1000 ~1200 / ~1300     <=110 / <=100
-//   hearth (preset)    1.19   ~120   ~250 /  ~300     <=110 / <=100
-// Before (live SVG paint, no raster budget): 12 such blobs took 6-12 s per
-// switch, plus two mirroring water layers 18-65 s; hearth 27-462 ms.
-// See the PR for the raw runs.
+// Recorded 2026-11-28 (4 vCPU container, headless Chrome 1600x1000 at
+// deviceScaleFactor 1, software raster), two runs each, after the bitmap
+// paint and the raster budget (LIMITS.raster = 8):
+//   spec                  raster  raw      compose asp / nat      longest asp / nat   switch max asp / nat
+//   blobs8                8.0     531-591  700-733 / 988-1246     550-583 / 650-883   244 / 42
+//   blobs3_water          7.69    496-578  572-738 / 1021-1474    500-650 / 617-1050  140 / 83
+//   blobs1_water2         7.84    417-460  507-900 / 1017-1313    417-617 / 567-817   92 / 53
+//   texture_shadow_water  5.39    268-309  592-894 / 929-1240     317-433 / 350-517   139 / 65
+//   aurora_stars_water2   4.19    234-324  386-616 / 673-900      233-317 / 283-417   123 / 64
+//   halftone_water2       2.7     156-196  538-552 / 668-840      233-317 / 233-250   179 / 85
+//   hearth (preset)       1.19    67-99    378-482 / 633-680      134-150 / 150       136 / 84
+//   reload with blobs8 saved: 1498-2098 ms to the stage showing its bitmap.
+// Before (live SVG paint, no raster budget), the reviewer's runs: twelve
+// such blobs took 6-12 s per switch, plus two mirroring water layers 18-65 s
+// per switch and a 7.9 s reload; hearth 27-462 ms per switch.
 
 const URL_ = process.argv[2] ?? "http://localhost:5423/"
 
