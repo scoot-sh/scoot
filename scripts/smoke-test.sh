@@ -1281,7 +1281,7 @@ EOF
     # The wallpaper's top-left at 800x600 (`fill` crops the 16:9 image),
     # as scootbg draws it: the files are fixed bytes and scootbg's scaling
     # is pure Rust, so the pixel is the same on every machine.
-    local FROSTLINE_SKY=0d1422 AFTERGLOW_SKY=000000
+    local FROSTLINE_SKY=0d1422 AFTERGLOW_SKY=ccb5fc
     wait_wallpaper_pixel() {
         local want="$1" what="$2"
         for _ in $(seq 1 75); do
