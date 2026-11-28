@@ -37,6 +37,10 @@ The maintainer retired all five, Moonrise included, when these shipped
 (0.8): a retired name applies its replacement (Moonrise's is Sumi). See the
 site's Theming page.
 
+**Afterglow is scoot's default look** (the maintainer's pick), and the
+base `scoot look new --from-image` extends for a dark image; Linen is the
+base for a light one. Ginger Night, the old default, still maps to Hearth.
+
 **Nocturne** is new and replaces nothing: the r/unixporn tiled look (see
 below). **Matte Ink** stays as the cheap-hardware alternate and **Graphite**
 as the cool neutral. Cut since round 1: Mint Slate, Ember Paper, Ember Paper
