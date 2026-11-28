@@ -1,0 +1,64 @@
+/* The "sumi" look for ReGreet: Sumi's palette.
+ * Pair it with `application_prefer_dark_theme = true`.
+ *
+ * Copy this beside your NixOS configuration and point
+ * `services.displayManager.regreet.extraCss` at it.
+ *
+ * The card rules scope to `frame.background`, not bare `frame`: ReGreet's
+ * login card and its clock card both carry the `background` CSS class, while
+ * the empty notification bar above Reboot/Power Off carries none. A bare
+ * `label` rule inks button labels too, so the colored buttons below name
+ * their labels explicitly.
+ */
+window {
+  font-family: "Inter";
+}
+frame.background {
+  background-color: alpha(#1f1f28, 0.88);
+  border-radius: 6px;
+  padding: 20px 26px;
+  box-shadow: 0 10px 32px alpha(#000000, 0.35);
+  color: #dcd7ba;
+}
+frame.background > border {
+  border: none;
+}
+label {
+  color: #dcd7ba;
+}
+button, entry, dropdown > button, combobox > box > button {
+  border-radius: 6px;
+}
+entry, dropdown > button, combobox > box > button, button.image-button {
+  background: #2a2a31;
+  color: #dcd7ba;
+  border: 1px solid #2f2f3d;
+}
+button.suggested-action {
+  background: #c0a36e;
+  border: none;
+  padding: 6px 18px;
+}
+button.suggested-action label {
+  color: #1f1f28;
+}
+button.suggested-action:hover {
+  background: #e6c384;
+}
+button.destructive-action {
+  background: alpha(#1f1f28, 0.88);
+  border: 2px solid alpha(#e46876, 0.7);
+  padding: 4px 16px;
+}
+button.destructive-action label {
+  color: #e46876;
+}
+button.destructive-action:hover {
+  background: #e46876;
+}
+button.destructive-action:hover label {
+  color: #1f1f28;
+}
+entry:focus-within {
+  outline-color: #dcd7ba;
+}

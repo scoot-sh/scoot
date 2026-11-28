@@ -1,0 +1,64 @@
+/* The "frostline" look for ReGreet: Frostline's palette.
+ * Pair it with `application_prefer_dark_theme = true`.
+ *
+ * Copy this beside your NixOS configuration and point
+ * `services.displayManager.regreet.extraCss` at it.
+ *
+ * The card rules scope to `frame.background`, not bare `frame`: ReGreet's
+ * login card and its clock card both carry the `background` CSS class, while
+ * the empty notification bar above Reboot/Power Off carries none. A bare
+ * `label` rule inks button labels too, so the colored buttons below name
+ * their labels explicitly.
+ */
+window {
+  font-family: "Inter";
+}
+frame.background {
+  background-color: alpha(#151b2e, 0.88);
+  border-radius: 14px;
+  padding: 20px 26px;
+  box-shadow: 0 10px 32px alpha(#000000, 0.35);
+  color: #f4f6fb;
+}
+frame.background > border {
+  border: none;
+}
+label {
+  color: #f4f6fb;
+}
+button, entry, dropdown > button, combobox > box > button {
+  border-radius: 10px;
+}
+entry, dropdown > button, combobox > box > button, button.image-button {
+  background: #22283a;
+  color: #f4f6fb;
+  border: 1px solid #2c3552;
+}
+button.suggested-action {
+  background: #ffb199;
+  border: none;
+  padding: 6px 18px;
+}
+button.suggested-action label {
+  color: #0b1020;
+}
+button.suggested-action:hover {
+  background: #ffcab8;
+}
+button.destructive-action {
+  background: alpha(#151b2e, 0.88);
+  border: 2px solid alpha(#ff8a8a, 0.7);
+  padding: 4px 16px;
+}
+button.destructive-action label {
+  color: #ff8a8a;
+}
+button.destructive-action:hover {
+  background: #ff8a8a;
+}
+button.destructive-action:hover label {
+  color: #151b2e;
+}
+entry:focus-within {
+  outline-color: #ffb199;
+}

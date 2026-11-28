@@ -1,0 +1,64 @@
+# The "frostline" Helix theme: Frostline's palette, background left transparent
+# for a translucent terminal. Derived from the look's palette roles.
+# The look's apps/helix.toml static leaf.
+"ui.background" = {}
+"ui.text" = "ink"
+"ui.text.focus" = { fg = "ink", modifiers = ["bold"] }
+"ui.linenr" = "mist"
+"ui.linenr.selected" = { fg = "blue", modifiers = ["bold"] }
+"ui.cursor" = { fg = "paper", bg = "blue" }
+"ui.cursor.primary" = { fg = "paper", bg = "blue" }
+"ui.cursorline.primary" = { bg = "#202638" }
+"ui.selection" = { bg = "#483c46" }
+"ui.statusline" = { fg = "ink", bg = "#22283a" }
+"ui.statusline.inactive" = { fg = "mist", bg = "#1d2335" }
+"ui.statusline.normal" = { fg = "paper", bg = "blue", modifiers = ["bold"] }
+"ui.statusline.insert" = { fg = "paper", bg = "green", modifiers = ["bold"] }
+"ui.statusline.select" = { fg = "paper", bg = "purple", modifiers = ["bold"] }
+"ui.virtual.indent-guide" = "#303547"
+"ui.virtual.ruler" = { bg = "#1d2335" }
+"ui.menu" = { fg = "ink", bg = "#1d2335" }
+"ui.menu.selected" = { fg = "paper", bg = "blue" }
+"ui.popup" = { bg = "#1d2335" }
+"ui.help" = { bg = "#1d2335" }
+"ui.window" = "mist"
+keyword = { fg = "red", modifiers = ["bold"] }
+"keyword.control" = "red"
+function = "blue"
+"function.macro" = "teal"
+type = "purple"
+"type.builtin" = "purple"
+constructor = "purple"
+string = "green"
+"constant.character" = "green"
+constant = "yellow"
+"constant.numeric" = "yellow"
+"constant.builtin" = "yellow"
+comment = { fg = "mist", modifiers = ["italic"] }
+variable = "ink"
+"variable.parameter" = "teal"
+"variable.other.member" = "ink"
+operator = "red"
+punctuation = "slate"
+namespace = "teal"
+attribute = "teal"
+label = "purple"
+special = "red"
+"markup.heading" = { fg = "blue", modifiers = ["bold"] }
+"diagnostic.error" = { underline = { color = "red", style = "curl" } }
+"diagnostic.warning" = { underline = { color = "yellow", style = "curl" } }
+error = "red"
+warning = "yellow"
+info = "blue"
+hint = "teal"
+[palette]
+ink = "#f4f6fb"
+slate = "#c3c6ce"
+mist = "#b0b9d0"
+paper = "#151b2e"
+blue = "#ffb199"
+red = "#ffa6a6"
+green = "#b6e6bd"
+yellow = "#ffe2b5"
+purple = "#e2c2ff"
+teal = "#aaeef2"

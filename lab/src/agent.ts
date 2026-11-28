@@ -312,7 +312,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   {
     name: "lab_generate_look",
     description:
-      "Build a whole look in slot a from three seeds, a name and optionally a wallpaper scene spec. It starts from a lab look (from; default hearth for dark seeds, linen for light) and keeps its fonts, shape, effects, gap-effect tokens and desktop config; the result's `inherited` lists exactly what was kept. from: null is a clean start (scoot defaults, no gap effects). The look picker shows the new name.",
+      "Build a whole look in slot a from three seeds, a name and optionally a wallpaper scene spec. It starts from a preset (from; default hearth for dark seeds, linen for light) and keeps its fonts, shape, effects, gap-effect tokens and desktop config; the result's `inherited` lists exactly what was kept. from: null is a clean start (scoot defaults, no gap effects). The look picker shows the new name.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -331,8 +331,8 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
         title: { type: "string", maxLength: 120 },
         description: { type: "string", maxLength: 120 },
         wallpaperSpec: { ...sceneSubschema(), description: "a scene spec (lab_wallpaper_schema); default: the base look's scene, re-themed; none for a clean start" },
-        from: { anyOf: [{ enum: PRESETS.filter((p) => p.origin === "lab").map((p) => p.name) }, { type: "null" }], description: "the lab look to start from, or null for a clean start" },
-        base: { anyOf: [{ enum: PRESETS.filter((p) => p.origin === "lab").map((p) => p.name) }, { type: "null" }], description: "the same as from" },
+        from: { anyOf: [{ enum: PRESETS.map((p) => p.name) }, { type: "null" }], description: "the look to start from, or null for a clean start" },
+        base: { anyOf: [{ enum: PRESETS.map((p) => p.name) }, { type: "null" }], description: "the same as from" },
       },
       required: ["seeds", "name"],
     },

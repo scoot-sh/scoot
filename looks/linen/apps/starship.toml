@@ -1,0 +1,20 @@
+# The "linen" prompt for starship, in Linen's palette. The look's
+# apps/starship.toml static leaf.
+add_newline = false
+format = "$directory$git_branch$nix_shell$cmd_duration$character"
+[directory]
+style = "bold #2F5596"
+truncation_length = 3
+[git_branch]
+symbol = " "
+style = "#8E4D93"
+format = "[$symbol$branch]($style) "
+[nix_shell]
+symbol = " "
+style = "#2B7A75"
+format = "[$symbol]($style)"
+[cmd_duration]
+style = "#676B73"
+[character]
+success_symbol = "[❯](bold #2F5596)"
+error_symbol = "[❯](bold #C4462F)"

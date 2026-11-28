@@ -1,0 +1,20 @@
+# The "matte-ink" prompt for starship, in Matte Ink's palette. The look's
+# apps/starship.toml static leaf.
+add_newline = false
+format = "$directory$git_branch$nix_shell$cmd_duration$character"
+[directory]
+style = "bold #E68E0D"
+truncation_length = 3
+[git_branch]
+symbol = " "
+style = "#BFA0B4"
+format = "[$symbol$branch]($style) "
+[nix_shell]
+symbol = " "
+style = "#95BCB9"
+format = "[$symbol]($style)"
+[cmd_duration]
+style = "#6F6F6F"
+[character]
+success_symbol = "[❯](bold #E68E0D)"
+error_symbol = "[❯](bold #E07A7A)"

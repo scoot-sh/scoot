@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Rasterize the lab looks' wallpapers from their scene specs.
+// Rasterize the shipped looks' wallpapers from their scene specs.
 //
-// Every wallpaper is a scene spec (src/looks/<name>/wallpaper.scene.json):
+// Every wallpaper is a scene spec (looks/<name>/wallpaper.scene.json):
 // layers of primitives from the generator in src/wallpaper/, colored by
 // palette roles derived from the look. This script renders each spec to SVG
 // with that same generator (Node runs the TypeScript directly), then
@@ -12,20 +12,21 @@
 //   NODE_PATH=/path/to/node_modules node scripts/wallpapers.cjs [name ...] [--svg] [--sizes DIR]
 //
 // --svg     also write wallpaper.svg beside the WebP, for inspection.
-// --sizes   also render 1440p and 4K WebPs into DIR and print every size.
+// The shipped file is looks/<name>/wallpaper.webp at 2560x1440: sharp on a
+// 1440p or 1600p panel, scaled down cleanly for 1080p, and a third of the
+// 4K file's size.
+//
+// --sizes   also render 1080p and 4K WebPs into DIR and print every size.
 //
 // Needs `playwright` resolvable (NODE_PATH works) and Node 22.18+ (type stripping).
 
 const fs = require("node:fs")
 const path = require("node:path")
 
-const LOOKS = path.join(__dirname, "..", "src", "looks")
+const LOOKS = path.join(__dirname, "..", "..", "looks")
 const QUALITY = 0.9
-const SIZES = [
-  [1920, 1080],
-  [2560, 1440],
-  [3840, 2160],
-]
+const SHIP = [2560, 1440]
+const SIZES = [SHIP, [1920, 1080], [3840, 2160]]
 
 async function main() {
   const args = process.argv.slice(2)
@@ -54,13 +55,14 @@ async function main() {
       polarity: look.polarity,
       terminal: look.terminal && look.terminal.colors,
     })
-    const sizes = sizesDir ? SIZES : SIZES.slice(0, 1)
+    const sizes = sizesDir ? SIZES : [SHIP]
     const report = []
     for (const [w, h] of sizes) {
       const t0 = Date.now()
       const r = renderSpec(v.spec, palette, defaultGeometry(1920, 1080), { w, h })
       if (r.errors.length) throw new Error(`${name}: ${r.errors.join("; ")}`)
-      if (writeSvg && w === 1920) fs.writeFileSync(path.join(dir, "wallpaper.svg"), r.svg)
+      const shipped = w === SHIP[0] && h === SHIP[1]
+      if (writeSvg && shipped) fs.writeFileSync(path.join(dir, "wallpaper.svg"), r.svg)
       const dataUrl = await page.evaluate(
         async ({ text, w, h, q, amp }) => {
           const img = new Image()
@@ -91,8 +93,8 @@ async function main() {
         { text: r.svg, w, h, q: QUALITY, amp: r.grain * 100 },
       )
       const buf = Buffer.from(dataUrl.split(",")[1], "base64")
-      const out = w === 1920 ? path.join(dir, "wallpaper.webp") : path.join(sizesDir, `${name}-${w}x${h}.webp`)
-      if (w !== 1920) fs.mkdirSync(sizesDir, { recursive: true })
+      const out = shipped ? path.join(dir, "wallpaper.webp") : path.join(sizesDir, `${name}-${w}x${h}.webp`)
+      if (!shipped) fs.mkdirSync(sizesDir, { recursive: true })
       fs.writeFileSync(out, buf)
       report.push(`${w}x${h} ${(buf.length / 1024).toFixed(0)} KiB (${Date.now() - t0} ms, svg ${(r.svg.length / 1024).toFixed(0)} KiB)`)
     }

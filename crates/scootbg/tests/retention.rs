@@ -66,11 +66,11 @@ fn no_retained_copy_after_image_settles() {
         return;
     };
     let mut daemon = session.daemon();
-    let image = session.runtime_dir().join("moonrise.png");
+    let image = session.runtime_dir().join("hearth.webp");
     std::fs::copy(
         concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../docs/assets/wallpapers/moonrise.png"
+            "/../../looks/hearth/wallpaper.webp"
         ),
         &image,
     )
