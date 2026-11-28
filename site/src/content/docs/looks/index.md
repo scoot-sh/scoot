@@ -853,7 +853,9 @@ scoot look apply dusk
 
 - `PATH`: a PNG, JPEG, GIF or WebP that scootbg can show, at most 32 MiB.
   It is copied into the look as `wallpaper.<ext>` and shown with
-  `mode = "fill"`.
+  `mode = "fill"`. Transparent pixels are sampled as if over black, so an
+  image with large transparent areas gives a darker palette than it looks
+  in an image viewer. Flatten it onto the background you want first.
 - `--dark`, `--light`: force the polarity. By default, a mostly light
   image (mean OKLab lightness 0.66 or more, weighted as below) gives a
   light look, anything else a dark one.
@@ -892,23 +894,35 @@ written. The look is checked with the same validator as `validate`, over
 its base when it has one, before `new` reports success. A base whose own
 choices (a gradient fill, its own `[state]` alphas) would put a refusing
 pair under its bar is refused with the pair named, and nothing is
-written. If anything fails,
-the directory is removed. The same image always gives the same
-`look.toml`, byte for byte. Edit it like any other look afterwards.
+written.
+
+The look is built in `~/.local/share/scoot/.user-looks-staging/` (beside
+`user-looks`, or beside its target if it is a symlink) and
+moved into `user-looks/NAME/` in one step only once it validates. If
+anything fails, or you interrupt `new` with Ctrl-C, no `user-looks/NAME/`
+is left behind, `scoot look list` shows nothing of it, and the name stays
+free. A later `new` deletes what an interrupted run left in the staging
+directory after an hour. `--from` is built the same way.
+
+The same image gives the same `look.toml` on the same scoot build and
+platform. Edit it like any other look afterwards.
 
 `--from-image` needs `scootbg`, which decodes the image. It cannot be
 combined with `--from`; use `--base` for the look to extend. `scoot look new` takes well under a second for a
 4K image.
 
 > **Symptom:** `warning: NAME: the image is busy behind the bar (local
-> lightness spread 0.18, calm is under 0.06)`.
+> lightness spread 0.18, calm is under 0.06) and the bar is 90 % opaque`.
 > The top of the image has fine detail (rays, foliage, window frames)
-> where the bar's text sits, and the bar is 90 % opaque. The look is still
+> where the bar's text sits, and the bar is translucent: 90 % opaque
+> without `--base`, the base's own opacity with it. The look is still
 > written and valid. Crop or pick an image with a calmer top edge and run
-> `new` again, or set `[opacity] bar = 1.0` in its `look.toml`.
+> `new` again, or set `[opacity] bar = 1.0` in its `look.toml`. A bar that
+> is already opaque hides the image, so it gets no warning.
 
-> **Symptom:** `--from-image needs scootbg (it decodes the image)`.
-> Install scootbg beside `scoot` or on `PATH`.
+> **Symptom:** ``scoot: `--from-image` needs `scootbg` (it decodes the
+> image): install scootbg beside scoot or on PATH``.
+> Install scootbg beside `scoot` or on `PATH`. Nothing was written.
 
 `watch DIR` validates and applies the directory on every save, until
 interrupted. Saves are the file events editors produce (`close_write`

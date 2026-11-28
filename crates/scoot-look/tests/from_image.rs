@@ -209,3 +209,21 @@ fn every_shipped_wallpaper_over_every_shipped_base_validates() {
         }
     }
 }
+
+/// scootbg's `sample-image` writes at most its own `MAX_SIDE` a side and
+/// the generator refuses past this crate's: the two must agree, and
+/// neither crate depends on the other (scootbg stays free of scoot-look's
+/// dependencies), so the value is pinned here against scootbg's source.
+/// scootctl's `the_real_scootbg_samples_to_scoot_looks_max_side` checks
+/// the same against the built binary.
+#[test]
+fn scootbg_samples_to_the_same_max_side() {
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../scootbg/src/sample.rs");
+    let text = std::fs::read_to_string(&source).expect("scootbg's sample.rs");
+    let want = format!("pub const MAX_SIDE: u32 = {MAX_SIDE};");
+    assert!(
+        text.lines().any(|line| line.trim() == want),
+        "{} no longer has `{want}`: keep scootbg's and scoot-look's MAX_SIDE equal",
+        source.display()
+    );
+}

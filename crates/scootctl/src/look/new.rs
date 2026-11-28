@@ -12,10 +12,15 @@
 //! sample-image` run over that copy (decode, EXIF orientation, at most 256
 //! px a side), and `scoot_look::from_image` turning the pixels into the
 //! palette, terminal colors and `look.toml`, re-checked against the
-//! shipped contrast bars before it is written. With `--base LOOK` the
-//! look `extends` that source look instead and writes only the colors the
-//! image decides (`scoot_look::from_image::look_toml`). Any failure
-//! removes the directory: a half-made look never lingers in the catalog.
+//! shipped contrast bars and then validated like `scoot look validate`.
+//! With `--base LOOK` the look `extends` that source look instead and
+//! writes only the colors the image decides
+//! (`scoot_look::from_image::look_toml`).
+//!
+//! Both build the look in a [`stage::Stage`] outside every catalog
+//! directory and publish it with one `rename` only once it is whole (and,
+//! for `--from-image`, valid). A failure, or a kill part way, never leaves
+//! a half-made `user-looks/NAME` behind.
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -24,6 +29,14 @@ use std::time::Duration;
 use scoot_look::catalog::{Catalog, data_home};
 use scoot_look::from_image::{Base, Emit, Generated, MAX_PPM_BYTES, build, parse_ppm};
 use scoot_look::schema::Polarity;
+
+use super::apply::Validation;
+use stage::Stage;
+
+mod run;
+pub mod stage;
+
+pub(super) use run::run_new_from_image;
 
 /// Creates the source look `name` extending `base`: validates both names,
 /// resolves the base through the catalog (refusing unknown and installed
@@ -46,18 +59,15 @@ pub fn create_new_into(
         return Err(format!("`{name}` is not a look name ([a-z0-9-]{{1,32}})"));
     }
     check_base(base, catalog)?;
-    let dir = claim_dir(name, catalog, parent)?;
-    let manifest = new_manifest(name, base);
-    // The dir is ours alone (just created); a failure here removes it, so
-    // a half-made look never lingers in the catalog.
-    if let Err(error) = std::fs::write(dir.join("look.toml"), manifest) {
-        std::fs::remove_dir_all(&dir).ok();
-        return Err(format!(
+    let stage = Stage::new(name, catalog, parent)?;
+    let manifest = stage.dir().join("look.toml");
+    std::fs::write(&manifest, new_manifest(name, base)).map_err(|error| {
+        format!(
             "cannot write {}: {error}",
-            dir.join("look.toml").display()
-        ));
-    }
-    Ok(dir)
+            stage.target().join("look.toml").display()
+        )
+    })?;
+    stage.publish()
 }
 
 /// Refuses a base that is not a look name, not in the catalog, or an
@@ -93,43 +103,21 @@ fn check_base(base: &str, catalog: &Catalog) -> Result<(), String> {
     Ok(())
 }
 
-/// Refuses a name the catalog or the directory already holds, then creates
-/// `parent/name` and returns it.
-fn claim_dir(name: &str, catalog: &Catalog, parent: &Path) -> Result<PathBuf, String> {
-    if catalog.find(name).is_some() {
-        return Err(format!(
-            "`{name}` is already a look: pick another name (nothing was written)"
-        ));
-    }
-    let dir = parent.join(name);
-    if dir.symlink_metadata().is_ok() {
-        return Err(format!(
-            "`{}` already exists: pick another name (nothing was written)",
-            dir.display()
-        ));
-    }
-    std::fs::create_dir_all(parent)
-        .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
-    // `create_dir`, not `create_dir_all`: a directory that appeared since
-    // the check above refuses instead of being written into.
-    std::fs::create_dir(&dir).map_err(|error| {
-        if error.kind() == std::io::ErrorKind::AlreadyExists {
-            format!(
-                "`{}` already exists: pick another name (nothing was written)",
-                dir.display()
-            )
-        } else {
-            format!("cannot create {}: {error}", dir.display())
-        }
-    })?;
-    Ok(dir)
-}
-
 /// A look generated from an image.
 #[derive(Debug)]
 pub struct FromImage {
-    /// The new look's directory.
+    /// The new look's directory (`user-looks/NAME`): there only when
+    /// [`FromImage::published`].
     pub dir: PathBuf,
+    /// Whether the look validated and was moved into the catalog. A look
+    /// that did not is gone; [`FromImage::validation`] says why.
+    pub published: bool,
+    /// The validator's report, its paths naming [`FromImage::dir`].
+    pub validation: Validation,
+    /// The bar's opacity as drawn: the base's with `--base`
+    /// ([`scoot_look::from_image::effective_bar_opacity`]), else
+    /// [`scoot_look::from_image::BAR_OPACITY`].
+    pub bar_opacity: f64,
     /// The wallpaper's file name inside it.
     pub image: String,
     pub generated: Generated,
@@ -148,9 +136,16 @@ pub fn sample_with_scootbg(path: &Path) -> Result<Vec<u8>, String> {
         "`--from-image` needs `scootbg` (it decodes the image): install scootbg beside scoot or on PATH"
             .to_owned()
     })?;
+    sample_with(&scootbg, path)
+}
+
+/// Runs `scootbg sample-image PATH` with the `scootbg` at `scootbg`. The
+/// path goes to it as is (no lossy conversion): any file name the
+/// filesystem holds is sampled.
+pub fn sample_with(scootbg: &Path, path: &Path) -> Result<Vec<u8>, String> {
     let out = super::bounded::run_bounded_capped(
-        &scootbg,
-        &["sample-image", &path.to_string_lossy()],
+        scootbg,
+        &[std::ffi::OsStr::new("sample-image"), path.as_os_str()],
         SAMPLE_TIMEOUT,
         MAX_PPM_BYTES,
     )
@@ -213,7 +208,8 @@ fn read_image(path: &Path) -> Result<(Vec<u8>, &'static str), String> {
 }
 
 /// Creates the look `name` from the image at `image`: see the module
-/// docs. Uses the real `scootbg`.
+/// docs. Uses the real `scootbg` and validates as `scoot look validate`
+/// does.
 pub fn create_from_image(
     name: &str,
     image: &Path,
@@ -222,6 +218,10 @@ pub fn create_from_image(
     catalog: &Catalog,
 ) -> Result<FromImage, String> {
     let parent = user_looks_dir()?;
+    let checks = super::apply::ProdChecks::new();
+    let validate = |dir: &Path| {
+        super::apply::validate_dir(dir, scoot_look::Origin::User, catalog, &checks, false, None)
+    };
     create_from_image_into(
         name,
         image,
@@ -230,11 +230,24 @@ pub fn create_from_image(
         catalog,
         &parent,
         &sample_with_scootbg,
+        &validate,
     )
 }
 
-/// [`create_from_image`] with the parent directory and the sampler
-/// explicit, so tests pin both without touching the environment.
+/// The sampler [`create_from_image_into`] runs: an image path in, a
+/// binary pixel map out.
+pub type Sampler<'a> = &'a dyn Fn(&Path) -> Result<Vec<u8>, String>;
+
+/// The validator [`create_from_image_into`] runs over the staged look.
+pub type Validator<'a> = &'a dyn Fn(&Path) -> Result<Validation, String>;
+
+/// [`create_from_image`] with the parent directory, the sampler and the
+/// validator explicit, so tests pin them without touching the
+/// environment. The look is built and validated in a [`Stage`] and
+/// published only when it validates; a look that does not is removed and
+/// comes back with `published: false` and the validator's errors. A
+/// failure before validation is an `Err`, and nothing is left behind.
+#[allow(clippy::too_many_arguments)]
 pub fn create_from_image_into(
     name: &str,
     image: &Path,
@@ -242,7 +255,8 @@ pub fn create_from_image_into(
     base: Option<&str>,
     catalog: &Catalog,
     parent: &Path,
-    sample: &dyn Fn(&Path) -> Result<Vec<u8>, String>,
+    sample: Sampler<'_>,
+    validate: Validator<'_>,
 ) -> Result<FromImage, String> {
     if !scoot_look::grammar::is_name(name) {
         return Err(format!("`{name}` is not a look name ([a-z0-9-]{{1,32}})"));
@@ -259,49 +273,75 @@ pub fn create_from_image_into(
         None => None,
     };
     let (bytes, ext) = read_image(image)?;
-    let dir = claim_dir(name, catalog, parent)?;
-    let made = (|| {
-        let file = format!("wallpaper.{ext}");
-        let copy = dir.join(&file);
-        std::fs::write(&copy, &bytes)
-            .map_err(|error| format!("cannot write {}: {error}", copy.display()))?;
-        // Sample the copy, not the source: the look's wallpaper is
-        // exactly the bytes its palette came from.
-        // A refusal names the user's file, not the copy about to go.
-        let ppm = sample(&copy).map_err(|error| {
-            error.replace(&copy.display().to_string(), &image.display().to_string())
-        })?;
-        let pixels = parse_ppm(&ppm).map_err(|error| format!("scootbg sample-image: {error}"))?;
-        let source = image
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let emit = Emit {
+    // Dropped on every early return below: the stage goes with it.
+    let stage = Stage::new(name, catalog, parent)?;
+    let file = format!("wallpaper.{ext}");
+    let copy = stage.dir().join(&file);
+    std::fs::write(&copy, &bytes)
+        .map_err(|error| format!("cannot write {}: {error}", copy.display()))?;
+    drop(bytes);
+    // Sample the copy, not the source: the look's wallpaper is exactly
+    // the bytes its palette came from. A refusal names the user's file,
+    // not the staged copy.
+    let ppm = sample(&copy).map_err(|error| {
+        error.replace(&copy.display().to_string(), &image.display().to_string())
+    })?;
+    let pixels = parse_ppm(&ppm).map_err(|error| format!("scootbg sample-image: {error}"))?;
+    let source = image
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let emit = Emit {
+        name,
+        image: Some(&file),
+        source: &source,
+        base: resolved_base.as_ref().map(|(name, look)| Base {
             name,
-            image: Some(&file),
-            source: &source,
-            base: resolved_base.as_ref().map(|(name, look)| Base {
-                name,
-                look,
-                sources: &sources,
-            }),
-        };
-        let (generated, text, warnings) = build(&pixels, polarity, &emit)?;
-        let manifest = dir.join("look.toml");
-        std::fs::write(&manifest, text)
-            .map_err(|error| format!("cannot write {}: {error}", manifest.display()))?;
-        Ok(FromImage {
-            dir: dir.clone(),
-            image: file,
-            generated,
-            warnings,
-        })
-    })();
-    if made.is_err() {
-        // Ours alone (just created): nothing half-made stays behind.
-        std::fs::remove_dir_all(&dir).ok();
+            look,
+            sources: &sources,
+        }),
+    };
+    let (generated, text, warnings) = build(&pixels, polarity, &emit)?;
+    let manifest = stage.dir().join("look.toml");
+    std::fs::write(&manifest, text)
+        .map_err(|error| format!("cannot write {}: {error}", manifest.display()))?;
+    // The report names where the look lives, not the stage it was built in.
+    let staged = stage.dir().display().to_string();
+    let target = stage.target().display().to_string();
+    let renamed = |lines: Vec<String>| -> Vec<String> {
+        lines
+            .into_iter()
+            .map(|line| line.replace(&staged, &target))
+            .collect()
+    };
+    let validation = validate(stage.dir())
+        .map_err(|error| format!("{} (nothing was kept)", error.replace(&staged, &target)))?;
+    let validation = Validation {
+        errors: renamed(validation.errors),
+        warnings: renamed(validation.warnings),
+        notes: renamed(validation.notes),
+    };
+    // Over a base the generated look writes only colors: the bar is the
+    // base's.
+    let bar_opacity = resolved_base
+        .as_ref()
+        .map_or(scoot_look::from_image::BAR_OPACITY, |(_, look)| {
+            scoot_look::from_image::effective_bar_opacity(look)
+        });
+    let dir = stage.target().to_path_buf();
+    let published = validation.errors.is_empty();
+    if published {
+        stage.publish()?;
     }
-    made
+    Ok(FromImage {
+        dir,
+        published,
+        validation,
+        bar_opacity,
+        image: file,
+        generated,
+        warnings,
+    })
 }
 
 #[cfg(test)]

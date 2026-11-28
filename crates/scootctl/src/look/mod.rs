@@ -1366,7 +1366,7 @@ pub fn run(look: &Look) -> Result<(), String> {
                     polarity,
                     base,
                 },
-        } => run_new_from_image(look, name, path, *polarity, base.as_deref()),
+        } => new::run_new_from_image(look, name, path, *polarity, base.as_deref()),
         Command::Watch {
             dir,
             no_toolkit,
@@ -2717,115 +2717,6 @@ fn run_new(look: &Look, name: &str, base: &str) -> Result<(), String> {
     } else {
         Err(format!(
             "invalid: {name} (the directory stays: fix it and re-run)"
-        ))
-    }
-}
-
-/// The busy-bar warning, when the image's bar band is busy.
-fn busy_bar_warning(bar: &scoot_look::from_image::BarBand) -> Option<String> {
-    bar.busy.then(|| {
-        format!(
-            "the image is busy behind the bar (local lightness spread {:.2}, calm is under {:.2}): \
-             crop it so its top is calmer, or make the bar opaque with `[opacity] bar = 1.0`",
-            bar.local,
-            scoot_look::from_image::BUSY_LOCAL
-        )
-    })
-}
-
-/// Generates a user-authored look from an image: the image copied in as its
-/// wallpaper, the palette and terminal colors from its pixels. Validated
-/// before success is reported; a look that does not validate is removed.
-fn run_new_from_image(
-    look: &Look,
-    name: &str,
-    image: &Path,
-    polarity: Option<scoot_look::schema::Polarity>,
-    base: Option<&str>,
-) -> Result<(), String> {
-    let catalog = discover();
-    let made = new::create_from_image(name, image, polarity, base, &catalog)?;
-    let checks = apply::ProdChecks::new();
-    let validation =
-        match apply::validate_dir(&made.dir, Origin::User, &catalog, &checks, false, None) {
-            Ok(validation) => validation,
-            Err(error) => {
-                std::fs::remove_dir_all(&made.dir).ok();
-                return Err(format!("{error} (nothing was kept)"));
-            }
-        };
-    let mut warnings = validation.warnings.clone();
-    warnings.extend(made.warnings.iter().cloned());
-    let busy = busy_bar_warning(&made.generated.bar);
-    warnings.extend(busy.iter().cloned());
-    let valid = validation.errors.is_empty();
-    if !valid {
-        std::fs::remove_dir_all(&made.dir).ok();
-    }
-    let g = &made.generated;
-    if look.json {
-        let mut doc = scoot_look::from_image::to_json(g);
-        let extra = serde_json::json!({
-            "created": if valid { serde_json::json!(made.dir) } else { serde_json::Value::Null },
-            "name": name,
-            "image": made.image,
-            "extends": base,
-            "source": image,
-            "valid": valid,
-            "errors": validation.errors,
-            "warnings": warnings,
-            "notes": validation.notes,
-        });
-        if let (Some(doc), serde_json::Value::Object(extra)) = (doc.as_object_mut(), extra) {
-            doc.extend(extra);
-        }
-        output::print_line(&serde_json::to_string_pretty(&doc).unwrap_or_default())
-            .map_err(|error| error.to_string())?;
-    } else if valid {
-        output::print_line(&format!("created: {}", made.dir.display()))
-            .map_err(|error| error.to_string())?;
-        output::print_line(&format!(
-            "polarity: {} ({})",
-            g.polarity.as_str(),
-            if g.polarity_from_image {
-                "from the image; --dark or --light to choose"
-            } else {
-                "as asked"
-            }
-        ))
-        .map_err(|error| error.to_string())?;
-        let source = match g.roles.accent_source {
-            scoot_look::from_image::AccentSource::Cluster(_) => "from the image",
-            scoot_look::from_image::AccentSource::Hue(_) => {
-                "the image has no color vivid enough: a hue chosen for it"
-            }
-            scoot_look::from_image::AccentSource::Foreground => "the foreground",
-        };
-        output::print_line(&format!(
-            "palette: background {}, foreground {}, accent {} ({source})",
-            g.roles.background, g.roles.foreground, g.roles.accent
-        ))
-        .map_err(|error| error.to_string())?;
-        for warning in &warnings {
-            output::print_line(&format!("warning: {name}: {warning}"))
-                .map_err(|error| error.to_string())?;
-        }
-        warn_all(&validation.notes);
-        output::warn(format_args!(
-            "note: edit {}, then `scoot look watch {}` to try it live",
-            made.dir.join("look.toml").display(),
-            made.dir.display()
-        ));
-    } else {
-        for error in &validation.errors {
-            output::warn(format_args!("error: {error}"));
-        }
-    }
-    if valid {
-        Ok(())
-    } else {
-        Err(format!(
-            "invalid: {name} (nothing was kept: the generated look did not validate)"
         ))
     }
 }

@@ -91,9 +91,9 @@ pub fn run_bounded(
 /// [`MAX_OUTPUT_BYTES`], for the one helper whose answer is data rather
 /// than lines (`scootbg sample-image`'s pixel map, at most ~192 KiB).
 /// stderr keeps the usual cap.
-pub fn run_bounded_capped(
+pub fn run_bounded_capped<A: AsRef<std::ffi::OsStr>>(
     program: &Path,
-    args: &[&str],
+    args: &[A],
     timeout: Duration,
     stdout_cap: usize,
 ) -> Result<BoundedOutput, BoundedError> {

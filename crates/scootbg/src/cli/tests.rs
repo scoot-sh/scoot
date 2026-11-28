@@ -1392,3 +1392,25 @@ fn sample_image_takes_one_path() {
         Ok(Command::Help(Topic::SampleImage))
     );
 }
+
+#[test]
+fn an_image_path_is_kept_exactly_whatever_its_encoding() {
+    let raw = OsString::from_vec(b"/pics/wide-\xff.png".to_vec());
+    for (word, want) in [
+        (
+            "sample-image",
+            Command::SampleImage(PathBuf::from(raw.clone())),
+        ),
+        (
+            "check-image",
+            Command::CheckImage(PathBuf::from(raw.clone())),
+        ),
+    ] {
+        assert_eq!(parse([OsString::from(word), raw.clone()]), Ok(want));
+    }
+    // A second path is still refused, named lossily.
+    assert!(matches!(
+        parse([OsString::from("sample-image"), "a.png".into(), raw.clone()]),
+        Err(Error::Unexpected { command: "sample-image", argument }) if argument.contains('\u{fffd}')
+    ));
+}

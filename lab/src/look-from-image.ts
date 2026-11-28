@@ -12,9 +12,9 @@
 
 import { applyLook, applyPreset, state } from "./state"
 import { PRESETS, presetByName } from "./tokens/presets"
-import { resolveLook } from "./tokens/resolve"
+import { lookBarOpacity, resolveLook } from "./tokens/resolve"
 import { generate, MAX_SIDE, targetSize, boxDownsample, type Generated, type Pixels } from "./tokens/from-image"
-import { isName } from "./tokens/grammar"
+import { hasOwn, isName } from "./tokens/grammar"
 import { emptyLook, type Look, type PaletteRole } from "./tokens/schema"
 import { validateLook } from "./tokens/validate"
 
@@ -55,10 +55,16 @@ export interface FromPixelsOptions {
   source: string
 }
 
-/** The busy-bar warning, as `scoot look new` prints it. */
-export function busyWarning(g: Generated): string | null {
-  if (!g.bar.busy) return null
-  return `the image is busy behind the bar (local lightness spread ${g.bar.local.toFixed(2)}, calm is under 0.06): crop it so its top is calmer, or make the bar opaque with \`[opacity] bar = 1.0\``
+/** The bar opacity a complete generated look is written with (from_image.rs `BAR_OPACITY`). */
+export const BAR_OPACITY = 0.9
+
+/**
+ * The busy-bar warning, as `scoot look new` prints it: only when the band is
+ * busy and the bar, at `barOpacity`, lets the image show through.
+ */
+export function busyWarning(g: Generated, barOpacity: number = BAR_OPACITY): string | null {
+  if (!g.bar.busy || barOpacity >= 1) return null
+  return `the image is busy behind the bar (local lightness spread ${g.bar.local.toFixed(2)}, calm is under 0.06) and the bar is ${(barOpacity * 100).toFixed(0)} % opaque: crop the image so its top is calmer, or make the bar opaque with \`[opacity] bar = 1.0\``
 }
 
 /**
@@ -144,7 +150,7 @@ export function lookFromPixels(p: Pixels, o: FromPixelsOptions, base?: { look: L
   look.palette = { ...g.palette }
   look.terminal = { colors: [...g.terminal] }
   look.fonts = { ui: "DejaVu Sans", sans: "DejaVu Sans", mono: "DejaVu Sans Mono", size: 10 }
-  look.opacity = { bar: 0.9 }
+  look.opacity = { bar: BAR_OPACITY }
   look.shape = { radius: 10, "ring-width": 2 }
   look.cursor = { theme: "Mocu" }
   look.wallpaper = { image: o.file, mode: "fill" }
@@ -239,6 +245,9 @@ export async function lookFromImage(opts: LookFromImageOptions) {
   const file = `${name}.${kind.ext}`
   const base = preset ? { look: preset.look, palette: resolveLook(preset.look).palette as Record<PaletteRole, string> } : undefined
   const { look, generated } = lookFromPixels(pixels, { name, polarity: opts.polarity, file, source }, base)
+  // A rerun under the same name replaces the upload: free the old blob.
+  const previous = hasOwn(state.uploads, file) ? state.uploads[file] : undefined
+  if (previous?.startsWith("blob:")) URL.revokeObjectURL(previous)
   state.uploads[file] = URL.createObjectURL(blob)
   if (preset) {
     // The base's desktop config (bar geometry, gaps) with it, as generateLook does.
@@ -246,7 +255,9 @@ export async function lookFromImage(opts: LookFromImageOptions) {
     if (slot === "a") state.look = look
     else state.compare!.look = look
   } else applyLook(look, slot)
-  const warning = busyWarning(generated)
+  // Over a base the look writes only colors: the bar is the base's.
+  const barOpacity = preset ? lookBarOpacity(preset.look, resolveLook(preset.look)) : BAR_OPACITY
+  const warning = busyWarning(generated, barOpacity)
   return {
     ok: true as const,
     name,

@@ -124,7 +124,10 @@ describe("the look the lab builds", () => {
   })
 
   it("warns about a busy bar band, and only then", () => {
-    expect(busyWarning(generate(pixelsOf("busy-bar.ppm")))).toMatch(/busy behind the bar/)
+    expect(busyWarning(generate(pixelsOf("busy-bar.ppm")))).toMatch(/busy behind the bar .* 90 % opaque/)
+    expect(busyWarning(generate(pixelsOf("busy-bar.ppm")), 0.75)).toMatch(/75 % opaque/)
+    // An opaque bar (a base that sets none) hides the image: no warning.
+    expect(busyWarning(generate(pixelsOf("busy-bar.ppm")), 1)).toBeNull()
     expect(busyWarning(generate(pixelsOf("moonrise.ppm")))).toBeNull()
   })
 

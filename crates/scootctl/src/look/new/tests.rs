@@ -7,7 +7,10 @@ use std::path::PathBuf;
 use scoot_look::Origin;
 use scoot_look::catalog::discover_ordered;
 
-use super::{create_from_image_into, create_new_into};
+use super::run::busy_bar_warning;
+use super::stage::{STAGING, STALE_AFTER, sweep};
+use super::{create_from_image_into, create_new_into, sample_with};
+use crate::look::apply::{Availability, Checks, Validation, validate_dir};
 
 /// A minimal valid base look.
 fn look_toml(name: &str) -> String {
@@ -230,15 +233,17 @@ fn from_image_writes_the_wallpaper_and_a_valid_look() {
         &catalog,
         &parent,
         &sampler,
+        &validator(&catalog),
     )
     .expect("a look from an image");
     assert_eq!(made.dir, parent.join("from-photo"));
+    assert!(made.published);
     assert_eq!(made.image, "wallpaper.png");
-    // The copy is what was sampled, byte for byte the source.
-    assert_eq!(
-        seen.borrow().as_deref(),
-        Some(made.dir.join("wallpaper.png").as_path())
-    );
+    // The staged copy is what was sampled (outside user-looks), and what
+    // was published, byte for byte the source.
+    let sampled = seen.borrow().clone().expect("sampled");
+    assert!(sampled.ends_with("from-photo/wallpaper.png"), "{sampled:?}");
+    assert!(!sampled.starts_with(&parent), "{sampled:?}");
     assert_eq!(
         std::fs::read(made.dir.join("wallpaper.png")).expect("the copy"),
         PNG_HEAD
@@ -265,6 +270,7 @@ fn from_image_honors_a_forced_polarity_and_is_deterministic() {
         &catalog,
         &parent,
         &ok_sampler,
+        &validator(&catalog),
     )
     .expect("a first look");
     let b = create_from_image_into(
@@ -275,6 +281,7 @@ fn from_image_honors_a_forced_polarity_and_is_deterministic() {
         &catalog,
         &parent,
         &ok_sampler,
+        &validator(&catalog),
     )
     .expect("a second look");
     assert_eq!(a.generated.polarity, light);
@@ -298,13 +305,30 @@ fn from_image_refuses_without_writing() {
         assert!(!parent.join(name).exists(), "{name} was written");
     };
     // A name the catalog holds.
-    let error =
-        create_from_image_into("look-a", &image, None, None, &catalog, &parent, &ok_sampler)
-            .expect_err("a taken name refuses");
+    let error = create_from_image_into(
+        "look-a",
+        &image,
+        None,
+        None,
+        &catalog,
+        &parent,
+        &ok_sampler,
+        &validator(&catalog),
+    )
+    .expect_err("a taken name refuses");
     assert!(error.contains("already a look"), "{error}");
     // A bad name.
-    let error = create_from_image_into("LOUD", &image, None, None, &catalog, &parent, &ok_sampler)
-        .expect_err("a bad name refuses");
+    let error = create_from_image_into(
+        "LOUD",
+        &image,
+        None,
+        None,
+        &catalog,
+        &parent,
+        &ok_sampler,
+        &validator(&catalog),
+    )
+    .expect_err("a bad name refuses");
     assert!(error.contains("not a look name"), "{error}");
     // Not an image.
     let text = scratch.path().join("notes.png");
@@ -317,6 +341,7 @@ fn from_image_refuses_without_writing() {
         &catalog,
         &parent,
         &ok_sampler,
+        &validator(&catalog),
     )
     .expect_err("text refuses");
     assert!(error.contains("not an image scootbg shows"), "{error}");
@@ -330,6 +355,7 @@ fn from_image_refuses_without_writing() {
         &catalog,
         &parent,
         &ok_sampler,
+        &validator(&catalog),
     )
     .expect_err("a missing file refuses");
     assert!(error.contains("cannot open"), "{error}");
@@ -341,6 +367,7 @@ fn from_image_refuses_without_writing() {
         &catalog,
         &parent,
         &ok_sampler,
+        &validator(&catalog),
     )
     .expect_err("a directory refuses");
     assert!(error.contains("not a regular file"), "{error}");
@@ -359,6 +386,7 @@ fn from_image_refuses_without_writing() {
         &catalog,
         &parent,
         &ok_sampler,
+        &validator(&catalog),
     )
     .expect_err("an oversized file refuses");
     assert!(error.contains("byte cap"), "{error}");
@@ -386,6 +414,7 @@ fn from_image_refuses_a_fifo_without_hanging() {
         &catalog,
         &parent,
         &ok_sampler,
+        &validator(&catalog),
     )
     .expect_err("a FIFO refuses");
     assert!(error.contains("not a regular file"), "{error}");
@@ -396,15 +425,32 @@ fn a_failing_sampler_leaves_nothing_behind() {
     let (scratch, catalog, image) = from_image_case("img-sampler");
     let parent = scratch.path().join("user-looks");
     let failing = |_: &std::path::Path| Err("scootbg could not read the image: corrupt".to_owned());
-    let error = create_from_image_into("from-bad", &image, None, None, &catalog, &parent, &failing)
-        .expect_err("a sampler failure refuses");
+    let error = create_from_image_into(
+        "from-bad",
+        &image,
+        None,
+        None,
+        &catalog,
+        &parent,
+        &failing,
+        &validator(&catalog),
+    )
+    .expect_err("a sampler failure refuses");
     assert!(error.contains("corrupt"), "{error}");
     assert!(!parent.join("from-bad").exists());
     // A sampler answering garbage is refused the same way.
     let garbage = |_: &std::path::Path| Ok(b"P6\n9999 1\n255\n".to_vec());
-    let error =
-        create_from_image_into("from-junk", &image, None, None, &catalog, &parent, &garbage)
-            .expect_err("a bad pixel map refuses");
+    let error = create_from_image_into(
+        "from-junk",
+        &image,
+        None,
+        None,
+        &catalog,
+        &parent,
+        &garbage,
+        &validator(&catalog),
+    )
+    .expect_err("a bad pixel map refuses");
     assert!(error.contains("sample-image"), "{error}");
     assert!(!parent.join("from-junk").exists());
 }
@@ -436,8 +482,12 @@ fn from_image_over_a_base_extends_it_and_overrides_only_colors() {
         &catalog,
         &parent,
         &ok_sampler,
+        &validator(&catalog),
     )
     .expect("a look over the base");
+    assert!(made.published);
+    // The base sets no `[opacity]`: its bar is opaque.
+    assert_eq!(made.bar_opacity, 1.0);
     let text = std::fs::read_to_string(made.dir.join("look.toml")).expect("look.toml");
     assert!(text.contains("\nextends = \"designed\"\n"), "{text}");
     assert!(
@@ -474,8 +524,440 @@ fn from_image_refuses_a_bad_base_without_writing() {
         &catalog,
         &parent,
         &ok_sampler,
+        &validator(&catalog),
     )
     .expect_err("an unknown base refuses");
     assert!(error.contains("unknown base look `nosuch`"), "{error}");
     assert!(!parent.join("mine").exists());
+}
+
+/// The effectful checks, all reported unavailable: what a box without
+/// fc-match, scootbg or scootbar validates with.
+struct NoChecks;
+
+impl Checks for NoChecks {
+    fn font_file(&self, _: &str) -> Result<Availability<String>, String> {
+        Ok(Availability::Unavailable("unchecked".to_owned()))
+    }
+    fn wallpaper(&self, _: &std::path::Path) -> Result<Availability<()>, String> {
+        Ok(Availability::Unavailable("unchecked".to_owned()))
+    }
+    fn bar_fragment(&self, _: &std::path::Path) -> Result<Availability<()>, String> {
+        Ok(Availability::Unavailable("unchecked".to_owned()))
+    }
+    fn foot_fragment(&self, _: &std::path::Path) -> Result<Availability<()>, String> {
+        Ok(Availability::Unavailable("unchecked".to_owned()))
+    }
+}
+
+/// The real validator over `catalog`, as `create_from_image` runs it.
+fn validator(
+    catalog: &scoot_look::catalog::Catalog,
+) -> impl Fn(&std::path::Path) -> Result<Validation, String> + '_ {
+    move |dir| validate_dir(dir, Origin::User, catalog, &NoChecks, false, None)
+}
+
+/// Every entry of the staging directory beside `parent`.
+fn stages(parent: &std::path::Path) -> Vec<PathBuf> {
+    let staging = parent.parent().expect("a parent").join(STAGING);
+    match std::fs::read_dir(staging) {
+        Ok(entries) => entries.map(|e| e.expect("an entry").path()).collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// What `scoot look list` sees in `parent`: entry names and notes.
+fn listing(parent: &std::path::Path) -> (Vec<String>, Vec<String>) {
+    let catalog = discover_ordered(&[(parent.to_path_buf(), Origin::User)]);
+    let names = catalog.entries.iter().map(|e| e.name.clone()).collect();
+    (names, catalog.notes)
+}
+
+#[test]
+fn a_published_look_leaves_no_stage_behind() {
+    let (scratch, catalog, image) = from_image_case("img-clean");
+    let parent = scratch.path().join("user-looks");
+    let made = create_from_image_into(
+        "clean",
+        &image,
+        None,
+        None,
+        &catalog,
+        &parent,
+        &ok_sampler,
+        &validator(&catalog),
+    )
+    .expect("a look");
+    assert!(made.published);
+    assert_eq!(made.bar_opacity, scoot_look::from_image::BAR_OPACITY);
+    assert!(made.validation.errors.is_empty(), "{:?}", made.validation);
+    assert!(stages(&parent).is_empty(), "{:?}", stages(&parent));
+    let (names, notes) = listing(&parent);
+    assert_eq!(names, ["clean"]);
+    assert!(notes.is_empty(), "{notes:?}");
+    // `--from` stages and publishes the same way.
+    create_new_into("plain", "look-a", &catalog, &parent).expect("a --from look");
+    assert!(stages(&parent).is_empty(), "{:?}", stages(&parent));
+}
+
+/// What a kill part way leaves (Ctrl-C while scootbg decodes): the state
+/// at the moment the sampler runs, with no cleanup at all. No `NAME`
+/// directory, nothing `list` notes, and the name is free for the next run.
+#[test]
+fn a_kill_mid_run_leaves_no_look_and_nothing_listed() {
+    let (scratch, catalog, image) = from_image_case("img-kill");
+    let parent = scratch.path().join("user-looks");
+    let seen = std::cell::RefCell::new(None);
+    let killed = |path: &std::path::Path| -> Result<Vec<u8>, String> {
+        *seen.borrow_mut() = Some((
+            parent.join("killed").symlink_metadata().is_ok(),
+            listing(&parent),
+            path.to_path_buf(),
+        ));
+        panic!("killed mid-run");
+    };
+    let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        create_from_image_into(
+            "killed",
+            &image,
+            None,
+            None,
+            &catalog,
+            &parent,
+            &killed,
+            &validator(&catalog),
+        )
+    }));
+    assert!(run.is_err(), "the sampler panicked");
+    let (exists, (names, notes), staged) = seen.borrow_mut().take().expect("sampled");
+    assert!(!exists, "user-looks/killed existed mid-run");
+    assert!(names.is_empty(), "{names:?}");
+    assert!(notes.is_empty(), "{notes:?}");
+    assert!(
+        !staged.starts_with(&parent),
+        "staged inside user-looks: {}",
+        staged.display()
+    );
+    // An unwinding run removes its stage too.
+    assert!(stages(&parent).is_empty(), "{:?}", stages(&parent));
+    assert!(!parent.join("killed").exists());
+
+    // A stage a SIGKILL left (no unwinding, so no cleanup): still nothing
+    // listed, and the name is free.
+    let staging = scratch.path().join(STAGING);
+    let leftover = staging.join("4242-1700000000000000000");
+    std::fs::create_dir_all(leftover.join("killed")).expect("a leftover stage");
+    std::fs::write(leftover.join("killed/wallpaper.png"), PNG_HEAD).expect("its copy");
+    let (names, notes) = listing(&parent);
+    assert!(names.is_empty() && notes.is_empty(), "{names:?} {notes:?}");
+    let made = create_from_image_into(
+        "killed",
+        &image,
+        None,
+        None,
+        &catalog,
+        &parent,
+        &ok_sampler,
+        &validator(&catalog),
+    )
+    .expect("the name is free after a kill");
+    assert!(made.published);
+    // Fresh, so not swept yet; only this run's own stage went.
+    assert_eq!(stages(&parent), [leftover]);
+}
+
+#[test]
+fn a_stale_stage_is_swept_and_a_fresh_or_foreign_one_stays() {
+    let scratch = scratch("sweep");
+    let staging = scratch.path().join(STAGING);
+    let old = staging.join("4242-1");
+    let fresh = staging.join("4243-2");
+    let foreign = staging.join("notes");
+    for dir in [&old, &fresh, &foreign] {
+        std::fs::create_dir_all(dir.join("look")).expect("a stage");
+    }
+    let now = std::time::SystemTime::now();
+    let past = now - STALE_AFTER - std::time::Duration::from_secs(1);
+    std::fs::File::open(&old)
+        .and_then(|dir| dir.set_modified(past))
+        .expect("an old mtime");
+    std::fs::File::open(&foreign)
+        .and_then(|dir| dir.set_modified(past))
+        .expect("an old mtime");
+    sweep(&staging, now);
+    assert!(!old.exists(), "the stale stage stays");
+    assert!(fresh.exists(), "a fresh stage (a live run) went");
+    assert!(foreign.exists(), "a directory not named like a stage went");
+    // A staging directory that is not there is no error.
+    sweep(&scratch.path().join("nowhere"), now);
+}
+
+#[test]
+fn a_name_taken_mid_run_refuses_at_publish_and_keeps_the_other() {
+    let (scratch, catalog, image) = from_image_case("img-race");
+    let parent = scratch.path().join("user-looks");
+    // Another `new` (or the user) makes the name while this one samples.
+    let racing = |_: &std::path::Path| {
+        write_look(&parent, "raced");
+        ok_sampler(std::path::Path::new(""))
+    };
+    let error = create_from_image_into(
+        "raced",
+        &image,
+        None,
+        None,
+        &catalog,
+        &parent,
+        &racing,
+        &validator(&catalog),
+    )
+    .expect_err("publish refuses a taken name");
+    assert!(error.contains("already exists"), "{error}");
+    // The other look is untouched: still its own manifest, no wallpaper.
+    let text = std::fs::read_to_string(parent.join("raced/look.toml")).expect("its look.toml");
+    assert!(text.contains("title = \"Test raced\""), "{text}");
+    assert!(!parent.join("raced/wallpaper.png").exists());
+    assert!(stages(&parent).is_empty(), "{:?}", stages(&parent));
+    // Even an empty directory (which a plain `rename` would replace).
+    let empty = |_: &std::path::Path| {
+        std::fs::create_dir(parent.join("empty")).expect("an empty dir");
+        ok_sampler(std::path::Path::new(""))
+    };
+    let error = create_from_image_into(
+        "empty",
+        &image,
+        None,
+        None,
+        &catalog,
+        &parent,
+        &empty,
+        &validator(&catalog),
+    )
+    .expect_err("publish refuses an empty dir too");
+    assert!(error.contains("already exists"), "{error}");
+    assert_eq!(
+        std::fs::read_dir(parent.join("empty"))
+            .expect("still a dir")
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn a_look_that_does_not_validate_is_never_published() {
+    let (scratch, catalog, image) = from_image_case("img-invalid");
+    let parent = scratch.path().join("user-looks");
+    let refusing = |dir: &std::path::Path| {
+        Ok(Validation {
+            errors: vec![format!("{} is wrong", dir.join("look.toml").display())],
+            ..Validation::default()
+        })
+    };
+    let made = create_from_image_into(
+        "refused",
+        &image,
+        None,
+        None,
+        &catalog,
+        &parent,
+        &ok_sampler,
+        &refusing,
+    )
+    .expect("a report, not an error");
+    assert!(!made.published);
+    assert!(!parent.join("refused").exists());
+    assert!(stages(&parent).is_empty(), "{:?}", stages(&parent));
+    // The report names where the look would live, not the gone stage.
+    assert_eq!(
+        made.validation.errors,
+        [format!(
+            "{} is wrong",
+            parent.join("refused/look.toml").display()
+        )]
+    );
+    // A validator that cannot run refuses outright, keeping nothing.
+    let broken = |_: &std::path::Path| Err("cannot resolve".to_owned());
+    let error = create_from_image_into(
+        "broken",
+        &image,
+        None,
+        None,
+        &catalog,
+        &parent,
+        &ok_sampler,
+        &broken,
+    )
+    .expect_err("a validator failure refuses");
+    assert_eq!(error, "cannot resolve (nothing was kept)");
+    assert!(!parent.join("broken").exists());
+    assert!(stages(&parent).is_empty(), "{:?}", stages(&parent));
+}
+
+#[test]
+fn the_busy_bar_warning_follows_the_bar_opacity() {
+    let busy = scoot_look::from_image::BarBand {
+        rows: 4,
+        stdev: 0.2,
+        local: 0.18,
+        busy: true,
+    };
+    let warning = busy_bar_warning(&busy, 0.9).expect("a translucent bar warns");
+    assert!(warning.contains("90 % opaque"), "{warning}");
+    assert!(warning.contains("`[opacity] bar = 1.0`"), "{warning}");
+    let warning = busy_bar_warning(&busy, 0.75).expect("a translucent bar warns");
+    assert!(warning.contains("75 % opaque"), "{warning}");
+    // An opaque bar (a `--base` that sets none) hides the image.
+    assert_eq!(busy_bar_warning(&busy, 1.0), None);
+    let calm = scoot_look::from_image::BarBand {
+        busy: false,
+        ..busy
+    };
+    assert_eq!(busy_bar_warning(&calm, 0.9), None);
+}
+
+/// The `scootbg` built beside this test binary
+/// (`target/<profile>/deps/scootctl-*` -> `target/<profile>/scootbg`).
+fn built_scootbg() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let bin = exe.parent()?.parent()?.join("scootbg");
+    bin.is_file().then_some(bin)
+}
+
+/// The real `scootbg sample-image`, through the same call `--from-image`
+/// makes: a 600 x 300 PNG comes back as a pixel map 256 px on its long
+/// edge, which pins scootbg's `MAX_SIDE` to scoot-look's (neither crate
+/// can depend on the other). Skipped when scootbg is not built (CI builds
+/// it before this suite).
+#[test]
+fn the_real_scootbg_samples_to_scoot_looks_max_side() {
+    let Some(scootbg) = built_scootbg() else {
+        eprintln!("skipped -- no scootbg beside the test binary (cargo build -p scootbg)");
+        return;
+    };
+    let scratch = scratch("real-scootbg");
+    // A non-UTF-8 file name: the path reaches scootbg as is.
+    use std::os::unix::ffi::OsStrExt as _;
+    let image = scratch
+        .path()
+        .join(std::ffi::OsStr::from_bytes(b"wide-\xff.png"));
+    let (w, h) = (600u32, 300u32);
+    let mut rgb = Vec::with_capacity((w * h * 3) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            rgb.extend_from_slice(&[(x % 256) as u8, (y % 256) as u8, 128]);
+        }
+    }
+    std::fs::write(&image, png(w, h, &rgb)).expect("a PNG");
+    let ppm = sample_with(&scootbg, &image).expect("scootbg samples it");
+    let pixels = scoot_look::from_image::parse_ppm(&ppm).expect("a pixel map");
+    assert_eq!(
+        (pixels.width(), pixels.height()),
+        (
+            scoot_look::from_image::MAX_SIDE,
+            scoot_look::from_image::MAX_SIDE / 2
+        )
+    );
+    // And a file scootbg cannot read is a refusal naming the cause.
+    let text = scratch.path().join("text.png");
+    std::fs::write(&text, b"not an image").expect("a file");
+    let error = sample_with(&scootbg, &text).expect_err("garbage refuses");
+    assert!(
+        error.starts_with("scootbg could not read the image"),
+        "{error}"
+    );
+}
+
+/// A minimal RGB PNG: stored (uncompressed) deflate blocks, so no
+/// encoder is needed.
+fn png(width: u32, height: u32, rgb: &[u8]) -> Vec<u8> {
+    fn crc(bytes: &[u8]) -> u32 {
+        let mut crc = !0u32;
+        for &b in bytes {
+            crc ^= u32::from(b);
+            for _ in 0..8 {
+                crc = if crc & 1 != 0 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        !crc
+    }
+    fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        let start = out.len();
+        out.extend_from_slice(kind);
+        out.extend_from_slice(data);
+        let sum = crc(&out[start..]);
+        out.extend_from_slice(&sum.to_be_bytes());
+    }
+    let row = width as usize * 3;
+    let mut raw = Vec::with_capacity((row + 1) * height as usize);
+    for line in rgb.chunks(row) {
+        raw.push(0);
+        raw.extend_from_slice(line);
+    }
+    let mut zlib = vec![0x78, 0x01];
+    let blocks: Vec<&[u8]> = raw.chunks(65535).collect();
+    for (i, block) in blocks.iter().enumerate() {
+        zlib.push(u8::from(i + 1 == blocks.len()));
+        let len = block.len() as u16;
+        zlib.extend_from_slice(&len.to_le_bytes());
+        zlib.extend_from_slice(&(!len).to_le_bytes());
+        zlib.extend_from_slice(block);
+    }
+    let (mut a, mut b) = (1u32, 0u32);
+    for &byte in &raw {
+        a = (a + u32::from(byte)) % 65521;
+        b = (b + a) % 65521;
+    }
+    zlib.extend_from_slice(&((b << 16) | a).to_be_bytes());
+    let mut ihdr = Vec::new();
+    ihdr.extend_from_slice(&width.to_be_bytes());
+    ihdr.extend_from_slice(&height.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    chunk(&mut out, b"IHDR", &ihdr);
+    chunk(&mut out, b"IDAT", &zlib);
+    chunk(&mut out, b"IEND", &[]);
+    out
+}
+
+#[test]
+fn from_image_reports_the_bar_opacity_the_base_draws() {
+    let scratch = scratch("img-opacity");
+    let shipped = scratch.path().join("shipped");
+    for (name, extra) in [
+        ("opaque", ""),
+        ("glass", "\n[opacity]\nbar = 0.75\n"),
+        (
+            "override",
+            "\n[opacity]\nbar = 0.75\n\n[apps.scootbar]\n\"bar.opacity\" = 0.6\n",
+        ),
+    ] {
+        let dir = write_look(&shipped, name);
+        let mut text = look_toml(name);
+        text.push_str(extra);
+        std::fs::write(dir.join("look.toml"), text).expect("a base");
+    }
+    let catalog = discover_ordered(&[(shipped, Origin::Shipped)]);
+    let image = scratch.path().join("pic.png");
+    std::fs::write(&image, PNG_HEAD).expect("an image");
+    let parent = scratch.path().join("user-looks");
+    for (base, want) in [("opaque", 1.0), ("glass", 0.75), ("override", 0.6)] {
+        let made = create_from_image_into(
+            &format!("over-{base}"),
+            &image,
+            None,
+            Some(base),
+            &catalog,
+            &parent,
+            &ok_sampler,
+            &validator(&catalog),
+        )
+        .expect("a look over the base");
+        assert!(made.published, "{base}: {:?}", made.validation);
+        assert_eq!(made.bar_opacity, want, "{base}");
+    }
 }

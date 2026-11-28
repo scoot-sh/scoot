@@ -917,10 +917,19 @@ fn help_or_json(
 /// Parses the arguments after the program name. Takes `OsString`s so a
 /// non-UTF-8 argument is an error, not a panic.
 pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, Error> {
-    let mut args = args.into_iter().map(|arg| {
-        arg.into_string()
-            .map_err(|raw| raw.to_string_lossy().into_owned())
-    });
+    let mut raw = args.into_iter().peekable();
+    // The image commands take their path as given: a file can be named
+    // anything, and a lossy copy would name some other file.
+    let image = match raw.peek().and_then(|first| first.to_str()) {
+        Some("check-image") => Some(("check-image", Topic::CheckImage)),
+        Some("sample-image") => Some(("sample-image", Topic::SampleImage)),
+        _ => None,
+    };
+    if let Some((command, topic)) = image {
+        raw.next();
+        return image_path(command, topic, raw);
+    }
+    let mut args = raw.map(utf8);
     let first = match args.next() {
         None => return Err(Error::Missing),
         Some(Err(lossy)) => return Err(Error::Unknown(lossy)),
@@ -936,8 +945,6 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, Error
         "version" => (Command::Client(Request::Version), Topic::Version),
         "kill" => (Command::Client(Request::Kill), Topic::Kill),
         "apply-config" => return apply_config(args),
-        "check-image" => return image_path("check-image", Topic::CheckImage, args),
-        "sample-image" => return image_path("sample-image", Topic::SampleImage, args),
         _ => {
             return Err(hinted(
                 "scootbg",
@@ -1176,11 +1183,16 @@ fn apply_config<I: Iterator<Item = Result<String, String>>>(mut args: I) -> Resu
     }))
 }
 
+/// An argument as UTF-8, else its lossy copy as the error (for messages).
+fn utf8(arg: OsString) -> Result<String, String> {
+    arg.into_string()
+        .map_err(|raw| raw.to_string_lossy().into_owned())
+}
+
 /// `check-image PATH` or `sample-image PATH`; `--help` alone asks for
-/// help. The path may be any encoding: `PathBuf` carries it exactly, and
-/// the command reports what is wrong with it (a non-UTF-8 path fails
-/// there, not here).
-fn image_path<I: Iterator<Item = Result<String, String>>>(
+/// help. The path may be any encoding: it is kept exactly as given, and
+/// the command reports what is wrong with it.
+fn image_path<I: Iterator<Item = OsString>>(
     command: &'static str,
     topic: Topic,
     mut args: I,
@@ -1188,20 +1200,17 @@ fn image_path<I: Iterator<Item = Result<String, String>>>(
     let mut path: Option<OsString> = None;
     let mut first = true;
     while let Some(arg) = args.next() {
-        // `parse` hands non-UTF-8 arguments over as `Err(lossy)`: a file
-        // can be named anything, so they are still the path here.
-        let word = arg.unwrap_or_else(|lossy| lossy);
-        if is_help(&word) && first {
-            return help_or_json(command, topic, args);
+        if first && arg.to_str().is_some_and(is_help) {
+            return help_or_json(command, topic, args.map(utf8));
         }
         first = false;
         if path.is_some() {
             return Err(Error::Unexpected {
                 command,
-                argument: word,
+                argument: arg.to_string_lossy().into_owned(),
             });
         }
-        path = Some(OsString::from(word));
+        path = Some(arg);
     }
     let path = PathBuf::from(path.ok_or(Error::MissingPath(command))?);
     Ok(match topic {

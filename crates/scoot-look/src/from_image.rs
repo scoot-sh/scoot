@@ -48,6 +48,24 @@ pub const MAX_SIDE: u32 = 256;
 /// The largest pixel map [`parse_ppm`] is handed: 256 × 256 pixels plus
 /// a header.
 pub const MAX_PPM_BYTES: usize = (MAX_SIDE as usize) * (MAX_SIDE as usize) * 3 + 32;
+/// The bar opacity a complete look (no `--base`) is written with.
+pub const BAR_OPACITY: f64 = 0.9;
+/// The bar's opacity as scootbar draws it: an `[apps.scootbar]
+/// "bar.opacity"` override wins over `[opacity] bar` (as the rendered bar
+/// fragment merges them).
+pub fn effective_bar_opacity(look: &crate::ResolvedLook) -> f64 {
+    let over = look
+        .apps
+        .get("scootbar")
+        .and_then(|keys| keys.get("bar.opacity"))
+        .and_then(|value| match value {
+            toml::Value::Float(f) => Some(*f),
+            toml::Value::Integer(i) => Some(*i as f64),
+            _ => None,
+        });
+    over.unwrap_or(look.opacity.bar)
+}
+
 /// A light look when the weighted mean OKLab lightness is at least this
 /// (out of [`oklab::SCALE`]): 0.66, a little lighter than mid gray, since
 /// a dark desktop is the safer default for a mixed image.
@@ -453,7 +471,7 @@ pub fn look_toml(generated: &Generated, emit: &Emit<'_>) -> String {
     out.push_str(
         "\n[fonts]\nui = \"DejaVu Sans\"\nsans = \"DejaVu Sans\"\nmono = \"DejaVu Sans Mono\"\nsize = 10\n",
     );
-    out.push_str("\n[opacity]\nbar = 0.9\n");
+    out.push_str(&format!("\n[opacity]\nbar = {BAR_OPACITY}\n"));
     out.push_str("\n[shape]\nradius = 10\nring-width = 2\n");
     out.push_str("\n# The interactive-state ladder, every default.\n[state]\n");
     out.push_str("\n[cursor]\ntheme = \"Mocu\"\n");

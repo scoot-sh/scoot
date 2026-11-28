@@ -263,7 +263,8 @@ orientation (EXIF applied) to at most 256 pixels on its long edge.
 Transparency is flattened over black. The output on stdout is a binary
 pixel map: `P6`, the width and height, `255`, then three bytes a pixel.
 An image already that small is written pixel for pixel. Whatever
-`check-image` refuses exits 1, naming the reason.
+`check-image` refuses exits 1, naming the reason. Both commands take
+`PATH` exactly as given, including a file name that is not valid UTF-8.
 
 ```sh
 scootbg sample-image ~/Pictures/hills.jpg > hills.ppm
