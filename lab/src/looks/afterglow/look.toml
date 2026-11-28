@@ -1,0 +1,108 @@
+# Afterglow: the wallpaper owns one gradient, lavender to coral to
+# amber (gradient.json); the accent is sampled from it (accentFromGradient,
+# pinned by a test), so ring, active workspace and launcher matches belong
+# to the picture. Dark cards float on it with wide gaps. Flagship.
+schema = 1
+name = "afterglow"
+title = "Afterglow"
+description = "One lavender-coral-amber gradient owns the screen; the accent comes from it."
+polarity = "dark"
+license = "MIT"
+
+[palette]
+background = "#141615"
+foreground = "#f1efea"
+dim = "#8e918d"
+accent = "#fd8c60"
+urgent = "#ff5f6d"
+surface = "#1b1d1c"
+hover = "#f2b35c"
+focus = "#fd8c60"
+border = "#2a2d2b"
+accent-fg = "#141615"
+selection = "#2a2c2b"
+selection-text = "#f1efea"
+match = "#fd8c60"
+
+[terminal]
+colors = ["#232625", "#ff7a6b", "#a7c98a", "#f2b35c", "#a9a3ff", "#e0a3f0", "#8fd0c4", "#d8d6d0", "#5d615e", "#ff9580", "#bddb9f", "#f7c77f", "#c2bdff", "#ecbaf7", "#a7e0d5", "#f7f5f0"]
+
+[fonts]
+ui = "Inter"
+sans = "Inter"
+mono = "JetBrains Mono"
+size = 10.5
+popup-size = 12
+app-size = 10.5
+terminal-size = 10.5
+
+[opacity]
+bar = 0.8
+popups = 1.0
+terminal = 1.0
+
+[shape]
+radius = 16
+ring-width = 2
+ring-inactive-width = 0
+
+[effects]
+shadow = "soft"
+motion = "spring"
+motion-duration-ms = 240
+motion-bounce = 0.15
+
+[cursor]
+theme = "Adwaita"
+size = 24
+
+[wallpaper]
+image = "wallpaper.webp"
+mode = "fill"
+fill = "#141615"
+transition = "fade"
+
+[night]
+temperature = 3600
+
+[apps.scootbar]
+"bar.padding" = 14
+"bar.spacing" = 4
+"workspaces.display" = "dots"
+"workspaces.item-gap" = 1
+"workspaces.inactive-color" = "#5d615e"
+"bar.shadow" = "soft"
+
+[apps.scootlaunch]
+radius = 22
+font-size = 16
+shadow = "deep"
+"colors.focus" = "#2c2f2d"
+"colors.accent" = "#4a4e4b"
+"colors.background" = "#f1efea"
+
+[apps.scootnotify]
+radius = 18
+"colors.focus" = "#2c2f2d"
+"colors.border" = "#262928"
+"card.enter" = "slide"
+"card.exit" = "fade"
+
+# --- scoot design lab: proposed tokens (gap effects; scoot ignores comments) ---
+# lab.bar-shape = "island"
+# lab.glass = "baked"
+# lab.glass-blur = 30
+# lab.hairline = 0.08
+# lab.highlight = 0.08
+# lab.surface-2 = "#222524"
+# lab.surface-3 = "#2a2d2c"
+# lab.state-alpha = 0.08
+# lab.corners = "continuous"
+# lab.concentric = true
+# lab.aa-corners = true
+# lab.ui-weight = 500
+# lab.tracking = -0.008
+# lab.tabular-nums = true
+# lab.launcher-hints = true
+# lab.scrim = 0.3
+# lab.transitions = true

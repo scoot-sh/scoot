@@ -1,0 +1,79 @@
+# Monolith: Anysphere/Zed one slab (research B §7.4). Every surface
+# #181818, structure from hairlines only, square windows; the accent is kept
+# for the caret and selections. The cheapest look here: no radius, no shadow.
+schema = 1
+name = "monolith"
+title = "Monolith"
+description = "One #181818 slab, hairline structure, square, blue kept for the caret."
+polarity = "dark"
+license = "MIT"
+
+[palette]
+background = "#181818"
+foreground = "#d6d6dd"
+dim = "#8b8b8b"
+accent = "#228df2"
+urgent = "#f14c4c"
+surface = "#181818"
+hover = "#4aa3f5"
+focus = "#6e6e6e"
+border = "#2c2c2c"
+accent-fg = "#0a0a0a"
+selection = "#163761"
+selection-text = "#ffffff"
+match = "#4aa3f5"
+
+[terminal]
+colors = ["#212121", "#f14c4c", "#6fb46f", "#e5c07b", "#228df2", "#c678dd", "#56b6c2", "#d6d6dd", "#535353", "#ff6b6b", "#89d185", "#f0d197", "#5aa9f7", "#d79ae8", "#7ccdd8", "#ffffff"]
+
+[fonts]
+ui = "IBM Plex Sans"
+sans = "IBM Plex Sans"
+mono = "IBM Plex Mono"
+size = 9
+popup-size = 9.5
+app-size = 9.5
+terminal-size = 9.5
+
+[shape]
+radius = 0
+ring-width = 1
+ring-inactive-width = 1
+
+[effects]
+shadow = "none"
+
+[cursor]
+theme = "Adwaita"
+size = 24
+
+[wallpaper]
+image = "wallpaper.webp"
+mode = "fill"
+fill = "#181818"
+transition = "fade"
+
+[night]
+temperature = 3400
+
+[apps.scootbar]
+"bar.padding" = 8
+"workspaces.pill-shape" = "rect"
+"workspaces.pill-radius" = 0
+"workspaces.inactive-color" = "#6b6b6b"
+"workspaces.active-color" = "#2c2c2c"
+
+[apps.scootlaunch]
+radius = 4
+"colors.focus" = "#383838"
+"colors.accent" = "#383838"
+"colors.background" = "#d6d6dd"
+
+[apps.scootnotify]
+radius = 4
+"colors.focus" = "#383838"
+
+# --- scoot design lab: proposed tokens (gap effects; scoot ignores comments) ---
+# lab.surface-2 = "#212121"
+# lab.surface-3 = "#2a282a"
+# lab.hairline = 0.08

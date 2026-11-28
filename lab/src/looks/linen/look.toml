@@ -1,0 +1,106 @@
+# Linen: the light flagship, aimed at macOS light mode. Warm white
+# windows on a luminous dawn wallpaper, white capsule bar, hairline rings
+# on every window (native: ring-inactive-width 1), a deep clay accent.
+# Pairs with Hearth for a day/night swap.
+schema = 1
+name = "linen"
+title = "Linen"
+description = "Warm white on a dawn wallpaper, hairline rings, deep clay accent."
+polarity = "light"
+license = "MIT"
+
+[palette]
+background = "#fbfaf8"
+foreground = "#1f1d1a"
+dim = "#6f6a63"
+accent = "#c4562f"
+urgent = "#c8372d"
+surface = "#ffffff"
+hover = "#a8461f"
+focus = "#c4562f"
+border = "#ddd7cf"
+accent-fg = "#ffffff"
+selection = "#efebe5"
+selection-text = "#1f1d1a"
+match = "#b44d28"
+
+[terminal]
+colors = ["#3b3833", "#c4462f", "#4f7a3a", "#a26f17", "#2f62a8", "#8e4d93", "#2b7a75", "#8a847b", "#6b665f", "#d65a3f", "#5f8f45", "#b98226", "#4176c0", "#a35fa8", "#378f89", "#1f1d1a"]
+
+[fonts]
+ui = "Inter"
+sans = "Inter"
+mono = "JetBrains Mono"
+size = 10.5
+popup-size = 12
+app-size = 10.5
+terminal-size = 10.5
+
+[opacity]
+bar = 1.0
+popups = 1.0
+terminal = 1.0
+
+[shape]
+radius = 14
+ring-width = 2
+ring-inactive-width = 1
+
+[effects]
+shadow = "soft"
+motion = "spring"
+motion-duration-ms = 240
+motion-bounce = 0.15
+
+[cursor]
+theme = "Adwaita"
+size = 24
+
+[wallpaper]
+image = "wallpaper.webp"
+mode = "fill"
+fill = "#fbfaf8"
+transition = "fade"
+
+[night]
+temperature = 4200
+
+[apps.scootbar]
+"bar.padding" = 14
+"bar.spacing" = 2
+"workspaces.display" = "dots"
+"workspaces.item-gap" = 1
+"workspaces.inactive-color" = "#c9c2b8"
+"bar.shadow" = "soft"
+
+[apps.scootlaunch]
+radius = 20
+font-size = 16
+shadow = "soft"
+"colors.focus" = "#e6e0d8"
+"colors.accent" = "#77716a"
+"colors.background" = "#ffffff"
+
+[apps.scootnotify]
+radius = 16
+"colors.focus" = "#e6e0d8"
+"colors.border" = "#ebe6df"
+"card.enter" = "slide"
+"card.exit" = "fade"
+
+# --- scoot design lab: proposed tokens (gap effects; scoot ignores comments) ---
+# lab.bar-shape = "islands"
+# lab.hairline = 0.08
+# lab.surface-2 = "#f5f2ee"
+# lab.surface-3 = "#ede9e3"
+# lab.state-alpha = 0.06
+# lab.corners = "continuous"
+# lab.concentric = true
+# lab.aa-corners = true
+# lab.ui-weight = 500
+# lab.tracking = -0.006
+# lab.tabular-nums = true
+# lab.launcher-hints = true
+# lab.scrim = 0.1
+# lab.window-shadow = "soft"
+# lab.transitions = true

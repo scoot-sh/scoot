@@ -1,0 +1,10 @@
+# Hearth: the compositor config around the look (user config, never in look.toml).
+[layout]
+gap = 16
+column_widths = [0.3333333333333333, 0.5, 0.6666666666666666]
+default_column_width = 1
+
+[animation]
+enabled = true
+duration_ms = 220
+easing = "spring"
