@@ -12,7 +12,18 @@ pnpm dev          # http://localhost:5173
 pnpm test         # vitest: tokens, derivations, contrast, seeds, layout math
 pnpm typecheck
 pnpm build        # static site in dist/
+
+# Parity with the real validator (CI runs this):
+cargo build -p scoot-look
+SCOOT_LOOK_BIN=../target/debug/scoot-look pnpm parity
 ```
+
+The lab ports `scoot-look validate`'s rules, so a look it calls valid should
+validate in scoot too. `pnpm parity` checks that: it runs both over the
+shipped looks, seed-generated looks and a list of edge cases
+([`tests/fixtures.ts`](tests/fixtures.ts)) and fails when their verdicts
+differ. A look unlike any of those can still disagree; `scoot-look validate`
+is the authority.
 
 ## What it shows
 
@@ -29,10 +40,12 @@ pnpm build        # static site in dist/
   config and never exported in look.toml; a three-seed generator (base,
   accent, contrast in OKLCH); WCAG and APCA contrast per pair, with scoot's
   refusing pairs marked; look.toml import and export; A/B compare.
+  Switching looks keeps your edits to each one (the look menu shows
+  "edited"); Revert drops them.
 - **Keyboard** (Alt stands in for Super): Alt+h/l focus column, Alt+j/k focus
   window, Alt+Shift+h/l move column, Alt+1–9 workspace, Alt+r cycle width,
   Alt+Return terminal, Alt+q close, Alt+d launcher, Alt+Shift+t next look,
-  Alt+Shift+l lock, Esc closes the launcher, popup or lock.
+  Alt+Esc lock, Esc closes the launcher, popup or lock.
 
 ## The fidelity gate
 
@@ -45,6 +58,8 @@ default) also draws gap effects and badges each surface that uses one.
 
 Lab tokens never break a look: export writes them as trailing
 `# lab.<key> = <json>` comments, which scoot ignores and import reads back.
+A `# lab.` comment that is not a lab token, or has a bad value, is skipped
+with a warning.
 
 ## Agent bridge
 
@@ -70,9 +85,10 @@ in a browser with WebMCP (`document.modelContext`), as tools:
   | Call | Does |
   |---|---|
   | `lab.listLooks()` | shipped looks, and what slots a and b show |
-  | `lab.applyLook(name, slot?)` | apply a shipped look to slot `a` or `b` |
-  | `lab.exportLook(slot?)` / `lab.importLook(toml, slot?)` | look.toml out and in, validated |
-  | `lab.setToken(path, value, slot?)`, `lab.setTokens({...})` | `palette.accent`, `apps.scootbar.bar.padding`, `lab.hairline`, `desktop.layout.gap`; `null` unsets; refused values return the reason |
+  | `lab.applyLook(name, slot?, { fresh? })` | apply a shipped look to slot `a` or `b`; slot `a` keeps its edits as a draft and gets them back next time, `fresh: true` loads the shipped file |
+  | `lab.revertLook()` | drop slot `a`'s edits |
+  | `lab.exportLook(slot?)` / `lab.importLook(toml, slot?)` | look.toml out and in; import returns `errors` (refused) and `warnings` |
+  | `lab.setToken(path, value, slot?)`, `lab.setTokens({...})` | `palette.accent`, `apps.scootbar.bar.padding`, `lab.hairline`, `desktop.layout.gap` (the `desktop.*` paths are listed in `DESKTOP_LEAVES`, [`src/tokens/desktop.ts`](src/tokens/desktop.ts)); `null` unsets; refused values return the reason |
   | `lab.generateFromSeeds({ base, accent, contrast }, slot?)` | repaint from three seeds, keeping fonts, shape and wallpaper |
   | `lab.toggleSurface(name, on?)`, `lab.setPopup(kind)` | wallpaper, windows, bar, popup, launcher, notifications, osd, lock |
   | `lab.setFidelity("native" \| "aspirational")` | the fidelity gate |
@@ -86,7 +102,7 @@ in a browser with WebMCP (`document.modelContext`), as tools:
 ## Layout
 
 ```
-src/tokens/    schema (leaves, allowlist), validate, toml, resolve, color
+src/tokens/    schema (leaves, allowlist), grammar, validate, toml, resolve, color
                (WCAG, APCA, OKLCH), contrast, seeds, desktop, lab-ext, presets
 src/scene/     Desktop, Wallpaper, Strip, Window, clients/, bar/, Launcher,
                NotifyStack, Osd, Lock, Badges; layout.ts and motion.ts (pure)

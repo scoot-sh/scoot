@@ -7,6 +7,7 @@
 // must show the look's palette as you edit it.
 
 import { parse } from "smol-toml"
+import type { LeafKind } from "./schema"
 
 export interface DesktopConfig {
   layout: {
@@ -154,4 +155,51 @@ export function desktopFromExamples(files: { scoot?: string; bar?: string; foot?
     if (size) d.terminalFontPt = Number(size[1])
   }
   return d
+}
+
+/** One desktop-config leaf the editor and the agent may set (`desktop.<path>`). */
+export interface DesktopLeaf {
+  kind: LeafKind
+  /** Unsetting goes back to the app's own default (`null` for `terminalAlpha`/`terminalFontPt`). */
+  optional?: boolean
+}
+
+const int = (min: number, max: number): LeafKind => ({ type: "int", min, max })
+const float = (min: number, max: number): LeafKind => ({ type: "float", min, max })
+
+/**
+ * Every settable `desktop.*` path, with its type and range: the user-config
+ * bounds the apps clamp to. Anything else (lists, margins, icons, the
+ * object's own prototype) is not a token path.
+ */
+export const DESKTOP_LEAVES: Readonly<Record<string, DesktopLeaf>> = {
+  "layout.gap": { kind: int(0, 200) },
+  "layout.defaultColumn": { kind: int(0, 15) },
+  "animation.enabled": { kind: { type: "bool" } },
+  "animation.durationMs": { kind: int(0, 1000) },
+  "animation.easing": { kind: { type: "enum", options: ["ease-out", "linear", "spring"] } },
+  terminalAlpha: { kind: float(0, 1), optional: true },
+  terminalFontPt: { kind: float(4, 192), optional: true },
+  "bar.edge": { kind: { type: "enum", options: ["top", "bottom"] } },
+  "bar.height": { kind: int(1, 200) },
+  "bar.radius": { kind: int(0, 512), optional: true },
+  "bar.popupRadius": { kind: int(0, 512), optional: true },
+  "bar.opacity": { kind: float(0, 1), optional: true },
+  "bar.fontSize": { kind: int(1, 256), optional: true },
+  "bar.padding": { kind: int(0, 1024), optional: true },
+  "bar.spacing": { kind: int(0, 1024), optional: true },
+  "bar.separator": { kind: int(0, 1024), optional: true },
+  "bar.titleMaxWidth": { kind: int(0, 4096) },
+  "bar.networkText": { kind: { type: "bool" } },
+  "bar.ws.pillShape": { kind: { type: "enum", options: ["square", "rect", "pill", "circle"] }, optional: true },
+  "bar.ws.pillInset": { kind: int(0, 1024), optional: true },
+  "bar.ws.itemGap": { kind: int(0, 1024), optional: true },
+  "bar.ws.margin": { kind: int(0, 1024), optional: true },
+  "bar.ws.disc": { kind: { type: "bool" }, optional: true },
+  "bar.ws.display": { kind: { type: "enum", options: ["numbers", "dots"] }, optional: true },
+  "launcher.widthEm": { kind: int(10, 200) },
+  "launcher.rows": { kind: int(1, 64) },
+  "notify.widthPx": { kind: int(10, 1024) },
+  "notify.borderPx": { kind: int(0, 64) },
+  "notify.marginPx": { kind: int(0, 1024) },
 }

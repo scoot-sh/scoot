@@ -7,9 +7,10 @@
 import { computed, reactive, watch } from "vue"
 import { GAP_BY_ID, type GapId } from "./fidelity"
 import { activeGaps } from "./tokens/lab-ext"
-import { PRESETS, presetByName } from "./tokens/presets"
+import { PRESETS, fallbackPreset, presetByName } from "./tokens/presets"
 import { defaultDesktop, type DesktopConfig } from "./tokens/desktop"
 import type { Look } from "./tokens/schema"
+import { exportLook, importLook } from "./tokens/toml"
 
 export type FidelityMode = "native" | "aspirational"
 export type PopupKind = "volume" | "network" | "power" | "looks" | "tray" | "tooltip"
@@ -73,7 +74,7 @@ function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T
 }
 
-const first = PRESETS[0]!
+const first = PRESETS[0] ?? fallbackPreset()
 
 export const state = reactive({
   /** The look being designed. */
@@ -107,6 +108,8 @@ export const state = reactive({
   osdValue: 49,
   /** User-uploaded wallpapers by file name (object URLs). */
   uploads: {} as Record<string, string>,
+  /** Edited looks set aside when slot A switches to another preset, by preset name. */
+  drafts: {} as Record<string, { look: Look; desktop: DesktopConfig }>,
 })
 
 /** Asset URL for a file a look names, from its preset or an upload. */
@@ -129,22 +132,54 @@ export function drawnGaps(look: Look): GapId[] {
   return ids.filter((id) => GAP_BY_ID.get(id)?.rendered)
 }
 
-export function applyPreset(name: string, slot: "a" | "b" = "a"): boolean {
+/** Whether slot A differs from the preset it started from. */
+export function isModified(): boolean {
+  const p = presetByName(state.basePreset)
+  if (!p) return true
+  return JSON.stringify(p.look) !== JSON.stringify(state.look) || JSON.stringify(p.desktop) !== JSON.stringify(state.desktop)
+}
+
+/** Set slot A's edits aside under its preset's name, so switching away never discards them. */
+function stashDraft() {
+  if (isModified()) state.drafts[state.basePreset] = { look: clone(state.look), desktop: clone(state.desktop) }
+  else delete state.drafts[state.basePreset]
+}
+
+/**
+ * Show a preset. In slot A the current edits are kept as a draft first, and
+ * a preset with a draft comes back with its edits; `fresh` loads the shipped
+ * look instead (the draft stays until it is replaced or reverted).
+ */
+export function applyPreset(name: string, slot: "a" | "b" = "a", opts: { fresh?: boolean } = {}): boolean {
   const p = presetByName(name)
   if (!p) return false
   if (slot === "a") {
-    state.look = clone(p.look)
+    stashDraft()
+    const draft = opts.fresh ? undefined : state.drafts[p.name]
+    state.look = clone(draft?.look ?? p.look)
     state.basePreset = p.name
-    state.desktop = clone(p.desktop)
+    state.desktop = clone(draft?.desktop ?? p.desktop)
+    delete state.drafts[p.name]
   } else {
     state.compare = { look: clone(p.look), basePreset: p.name, desktop: clone(p.desktop) }
   }
   return true
 }
 
+/** Drop slot A's edits: back to the shipped preset. */
+export function revertLook(): boolean {
+  const p = presetByName(state.basePreset)
+  if (!p) return false
+  delete state.drafts[p.name]
+  state.look = clone(p.look)
+  state.desktop = clone(p.desktop)
+  return true
+}
+
 export function applyLook(look: Look, slot: "a" | "b" = "a") {
   const keepPreset = presetByName(look.name)?.name
   if (slot === "a") {
+    stashDraft()
     state.look = clone(look)
     if (keepPreset) state.basePreset = keepPreset
   } else {
@@ -187,8 +222,10 @@ export function cycleWidth(count: number) {
 
 export function openTerminal() {
   const ws = workspace.value
-  ws.columns.splice(ws.focused + 1, 0, { width: state.desktop.layout.defaultColumn, focused: 0, windows: [win("terminal", "foot")] })
-  ws.focused += 1
+  // Right of the focused column, or the first column of an empty workspace.
+  const at = ws.columns.length ? Math.min(ws.focused, ws.columns.length - 1) + 1 : 0
+  ws.columns.splice(at, 0, { width: state.desktop.layout.defaultColumn, focused: 0, windows: [win("terminal", "foot")] })
+  ws.focused = at
 }
 
 export function closeWindow() {
@@ -214,31 +251,84 @@ export const focusedWindow = computed(() => {
   return col?.windows[col.focused] ?? null
 })
 
-// Keep the last-used look in the viewer's browser (a per-viewer convenience;
-// the page renders fine without it).
+// Keep the last-used look (and drafts) in the viewer's browser: a per-viewer
+// convenience. Whatever comes back is checked like an import, so a stale or
+// hand-edited entry falls back to the default look instead of bricking the page.
 const KEY = "scoot-lab:v1"
-try {
-  const saved = localStorage.getItem(KEY)
-  if (saved) {
-    const s = JSON.parse(saved)
-    if (s.look?.schema === 1) state.look = s.look
-    if (typeof s.basePreset === "string" && presetByName(s.basePreset)) state.basePreset = s.basePreset
-    if (s.desktop?.bar) state.desktop = s.desktop
-    if (s.fidelity === "native" || s.fidelity === "aspirational") state.fidelity = s.fidelity
+
+/** A stored look, only if it survives a look.toml round trip with no errors. */
+export function restoreLook(stored: unknown): Look | null {
+  if (!stored || typeof stored !== "object") return null
+  try {
+    const { look, errors } = importLook(exportLook(stored as Look))
+    return look && !errors.length ? look : null
+  } catch {
+    return null
   }
+}
+
+/** A stored desktop, only if every key the default has comes back with the same type. */
+export function restoreDesktop(stored: unknown): DesktopConfig | null {
+  const same = (v: unknown, t: unknown): boolean => {
+    // An empty default list (the bar's module lists) takes strings.
+    if (Array.isArray(t)) return Array.isArray(v) && v.every((x) => typeof x === (t.length ? typeof t[0] : "string"))
+    if (t && typeof t === "object")
+      return !!v && typeof v === "object" && !Array.isArray(v) && Object.keys(t).every((k) => same((v as Record<string, unknown>)[k], (t as Record<string, unknown>)[k]))
+    if (t === null) return v === null || typeof v === "number"
+    return typeof v === typeof t && !(typeof v === "number" && !Number.isFinite(v))
+  }
+  return same(stored, defaultDesktop()) ? (stored as DesktopConfig) : null
+}
+
+export function restoreState(saved: string | null) {
+  if (!saved) return
+  let s: Record<string, unknown>
+  try {
+    s = JSON.parse(saved) as Record<string, unknown>
+  } catch {
+    return
+  }
+  if (!s || typeof s !== "object") return
+  const look = restoreLook(s.look)
+  const desktop = restoreDesktop(s.desktop)
+  // The preset name and desktop only mean something beside the look they were saved with.
+  if (look) {
+    state.look = look
+    if (typeof s.basePreset === "string" && presetByName(s.basePreset)) state.basePreset = s.basePreset
+    if (desktop) state.desktop = desktop
+  }
+  if (s.fidelity === "native" || s.fidelity === "aspirational") state.fidelity = s.fidelity
+  if (s.drafts && typeof s.drafts === "object")
+    for (const [name, d] of Object.entries(s.drafts as Record<string, { look?: unknown; desktop?: unknown }>)) {
+      const dl = presetByName(name) && d ? restoreLook(d.look) : null
+      const dd = d ? restoreDesktop(d.desktop) : null
+      if (dl && dd && name !== state.basePreset) state.drafts[name] = { look: dl, desktop: dd }
+    }
+}
+
+function storage(): Storage | null {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage
+  } catch {
+    return null
+  }
+}
+
+try {
+  restoreState(storage()?.getItem(KEY) ?? null)
 } catch {
-  /* storage unavailable: start from the default look */
+  /* storage unavailable or unreadable: start from the default look */
 }
 watch(
-  () => [state.look, state.basePreset, state.desktop, state.fidelity],
+  () => [state.look, state.basePreset, state.desktop, state.fidelity, state.drafts],
   () => {
     try {
-      localStorage.setItem(
+      storage()?.setItem(
         KEY,
-        JSON.stringify({ look: state.look, basePreset: state.basePreset, desktop: state.desktop, fidelity: state.fidelity }),
+        JSON.stringify({ look: state.look, basePreset: state.basePreset, desktop: state.desktop, fidelity: state.fidelity, drafts: state.drafts }),
       )
     } catch {
-      /* ignore */
+      /* full or blocked: the page works without it */
     }
   },
   { deep: true },

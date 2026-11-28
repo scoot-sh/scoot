@@ -60,12 +60,12 @@ describe("schema", () => {
     expect(merged.extends).toBeUndefined()
   })
 
-  it("refuses an extends cycle deeper than 8", () => {
+  it("refuses an extends cycle", () => {
     const a = emptyLook("a")
     a.extends = "b"
     const b = emptyLook("b")
     b.extends = "a"
-    expect(() => resolveExtends(a, (n) => (n === "a" ? a : b))).toThrow(/deeper than 8/)
+    expect(() => resolveExtends(a, (n) => (n === "a" ? a : b))).toThrow(/extends cycle/)
   })
 })
 

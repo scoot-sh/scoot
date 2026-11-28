@@ -86,40 +86,45 @@ export function derivePalette(p: Look["palette"]): Palette {
   return out
 }
 
+/** Tables a child overrides key by key (resolved.rs Partial::apply). */
+const PER_KEY = ["palette", "opacity", "shape", "effects", "cursor"] as const
+/** Tables a child replaces whole: `[wallpaper]` is one unit, so image and color never mix across the chain. */
+const WHOLE = ["terminal", "wallpaper", "icons", "night"] as const
+const META = ["title", "description", "polarity", "license", "preview"] as const
+
+const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
+
 /**
- * Resolve `extends` against a catalog (depth ≤ 8): the child's set leaves
- * win, table by table, as resolved.rs merges them.
+ * Resolve `extends` against a catalog the way resolved.rs layers a chain
+ * (depth at most 8, cycles refused): set leaves of the child win per key in
+ * the leaf tables, `fonts.files`/`fonts.nix`, `apps.<app>` and
+ * `targets.<name>` merge per key, `[terminal]`, `[wallpaper]`, `[icons]`
+ * and `[night]` are replaced whole, and an empty `credits` keeps the base's.
  */
-export function resolveExtends(look: Look, catalog: (name: string) => Look | undefined, depth = 0): Look {
+export function resolveExtends(look: Look, catalog: (name: string) => Look | undefined, chain: string[] = []): Look {
   if (!look.extends) return look
-  if (depth >= 8) throw new Error(`extends chain deeper than 8 at ${look.name}`)
+  if (chain.length >= 8) throw new Error(`extends chain deeper than 8: ${[...chain, look.name].join(" -> ")}`)
+  if (chain.includes(look.extends) || look.extends === look.name)
+    throw new Error(`extends cycle: ${[...chain, look.name, look.extends].join(" -> ")}`)
   const base = catalog(look.extends)
   if (!base) throw new Error(`${look.name} extends unknown look ${look.extends}`)
-  const parent = resolveExtends(base, catalog, depth + 1)
-  const merged: Look = JSON.parse(JSON.stringify(parent)) as Look
-  const child = JSON.parse(JSON.stringify(look)) as Look
-  for (const [k, v] of Object.entries(child) as [keyof Look, unknown][]) {
-    if (v === undefined) continue
-    if (v && typeof v === "object" && !Array.isArray(v) && merged[k] && typeof merged[k] === "object" && !Array.isArray(merged[k])) {
-      ;(merged as unknown as Record<string, unknown>)[k] = deepMerge(merged[k] as object, v as object)
-    } else {
-      ;(merged as unknown as Record<string, unknown>)[k] = v
-    }
-  }
+  const merged = copy(resolveExtends(base, catalog, [...chain, look.name]))
+  const child = copy(look)
+  merged.name = child.name
+  merged.schema = child.schema
+  for (const k of META) if (child[k] !== undefined) (merged as unknown as Record<string, unknown>)[k] = child[k]
+  if (child.credits?.length) merged.credits = child.credits
+  for (const t of PER_KEY) Object.assign(merged[t], child[t])
+  const { files, nix, ...fonts } = child.fonts
+  Object.assign(merged.fonts, fonts)
+  if (files) merged.fonts.files = { ...merged.fonts.files, ...files }
+  if (nix) merged.fonts.nix = { ...merged.fonts.nix, ...nix }
+  for (const t of WHOLE) if (child[t] !== undefined) (merged as unknown as Record<string, unknown>)[t] = child[t]
+  for (const [app, table] of Object.entries(child.apps)) merged.apps[app] = { ...merged.apps[app], ...table }
+  for (const [name, table] of Object.entries(child.targets)) merged.targets[name] = { ...merged.targets[name], ...table }
+  if (child.lab) merged.lab = { ...merged.lab, ...child.lab }
   delete merged.extends
   return merged
-}
-
-function deepMerge(a: object, b: object): object {
-  const out: Record<string, unknown> = { ...(a as Record<string, unknown>) }
-  for (const [k, v] of Object.entries(b)) {
-    const cur = out[k]
-    out[k] =
-      v && typeof v === "object" && !Array.isArray(v) && cur && typeof cur === "object" && !Array.isArray(cur)
-        ? deepMerge(cur, v)
-        : v
-  }
-  return out
 }
 
 export function resolveLook(look: Look): ResolvedLook {

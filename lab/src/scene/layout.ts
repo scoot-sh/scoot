@@ -10,18 +10,45 @@ export interface Rect {
   h: number
 }
 
-/** `width = round((available + gap) · proportion) − gap`, at least 1. */
-export function columnWidth(available: number, gap: number, proportion: number): number {
-  return Math.max(1, Math.round((available + gap) * proportion) - gap)
+/**
+ * layout.rs column_width: `round((available + gap) · proportion) − gap`,
+ * never below `min` (the widest window's minimum width) and never below 1.
+ */
+export function columnWidth(available: number, gap: number, proportion: number, min = 0): number {
+  return Math.max(1, Math.max(min, Math.round((available + gap) * proportion) - gap))
 }
 
-/** Split `total` among `n` windows with `gap` between; remainders go first. */
-export function distribute(total: number, n: number, gap: number): number[] {
+/**
+ * Split `total` among `n` windows with `gap` between (arrange.rs
+ * column_heights over layout.rs distribute): as evenly as possible,
+ * remainders first, every span at least its minimum and at least 1. A
+ * minimum is capped so the others keep 1 each; if the capped minimums still
+ * exceed the space, each span gets exactly its minimum and the result overflows.
+ */
+export function distribute(total: number, n: number, gap: number, mins: readonly number[] = []): number[] {
   if (n <= 0) return []
-  const free = Math.max(0, total - gap * (n - 1))
-  const each = Math.floor(free / n)
-  const rem = free - each * n
-  return Array.from({ length: n }, (_, i) => Math.max(1, each + (i < rem ? 1 : 0)))
+  const space = total - gap * (n - 1)
+  const cap = Math.max(1, space - (n - 1))
+  const m = Array.from({ length: n }, (_, i) => Math.max(1, Math.min(cap, mins[i] ?? 0)))
+  const fixed = Array<boolean>(n).fill(false)
+  for (;;) {
+    const free = m.map((_, i) => i).filter((i) => !fixed[i])
+    if (!free.length) return m
+    const taken = m.reduce((sum, v, i) => (fixed[i] ? sum + v : sum), 0)
+    const available = Math.max(0, space - taken)
+    const share = Math.floor(available / free.length)
+    const tooSmall = free.filter((i) => m[i]! > share)
+    if (!tooSmall.length) {
+      let spare = available - share * free.length
+      const sizes = [...m]
+      for (const i of free) {
+        sizes[i] = share + (spare > 0 ? 1 : 0)
+        spare -= 1
+      }
+      return sizes
+    }
+    for (const i of tooSmall) fixed[i] = true
+  }
 }
 
 /**
@@ -55,8 +82,9 @@ export function columnOffsets(widths: number[], gap: number): number[] {
 }
 
 /**
- * The minimal scroll that brings the focused column fully into view,
- * clamped to the strip's ends (scroll_into_view).
+ * layout.rs scroll_into_view: the minimal scroll that brings the focused
+ * column into view, clamped to the strip's ends. A column at least as wide
+ * as the viewport aligns its start, never its end.
  */
 export function scrollIntoView(
   view: number,
@@ -70,7 +98,7 @@ export function scrollIntoView(
   const x = offs[focused] ?? 0
   const w = widths[focused] ?? 0
   let v = view
-  if (x < v) v = x
+  if (x < v || w >= available) v = x
   else if (x + w > v + available) v = x + w - available
   const total = (offs[offs.length - 1] ?? 0) + (widths[widths.length - 1] ?? 0)
   return Math.max(0, Math.min(v, Math.max(0, total - available)))

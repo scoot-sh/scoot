@@ -8,8 +8,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch, SwitchThumb } from "@ui-sdk/vue/switch"
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/vue/segmented-control"
 import { Toggle } from "@ui-sdk/vue/toggle"
-import { applyPreset, drawnGaps, OUTPUTS, state, SURFACES, type OutputKey, type PopupKind, type SurfaceKey } from "./state"
-import { PRESETS } from "./tokens/presets"
+import { applyLook, applyPreset, drawnGaps, isModified, OUTPUTS, revertLook, state, SURFACES, type OutputKey, type PopupKind, type SurfaceKey } from "./state"
+import { PRESET_ERRORS, PRESETS } from "./tokens/presets"
 import { useSceneKeys, KEYMAP } from "./keyboard"
 import Desktop from "./scene/Desktop.vue"
 import EditorPanel from "./editor/EditorPanel.vue"
@@ -29,7 +29,11 @@ const comparing = computed({
   get: () => state.compare !== null,
   set: (v: boolean) => {
     if (!v) state.compare = null
-    else applyPreset(PRESETS.find((p) => p.name !== state.basePreset)!.name, "b")
+    else {
+      const other = PRESETS.find((p) => p.name !== state.basePreset)
+      if (other) applyPreset(other.name, "b")
+      else applyLook(state.look, "b")
+    }
   },
 })
 const lookB = computed({
@@ -72,10 +76,7 @@ const stacked = computed(() => {
   return stack > side
 })
 const drawn = computed(() => drawnGaps(state.look))
-const modified = computed(() => {
-  const p = PRESETS.find((x) => x.name === state.basePreset)
-  return !!p && JSON.stringify(p.look) !== JSON.stringify(state.look)
-})
+const modified = computed(() => PRESETS.some((x) => x.name === state.basePreset) && isModified())
 </script>
 
 <template>
@@ -98,6 +99,7 @@ const modified = computed(() => {
             </SelectContent>
           </Select>
         </div>
+        <button v-if="modified" type="button" class="l-chip l-capsule-btn revert" aria-label="Revert look" @click="revertLook">Revert</button>
         <div class="l-capsule">
           <SegmentedControl v-model="output" aria-label="Output" class="seg">
             <SegmentedControlIndicator class="seg-ind" />
@@ -156,6 +158,10 @@ const modified = computed(() => {
         <Desktop v-if="comparing" side="b" :label="`B · ${state.compare?.look.title}`" />
       </section>
 
+      <div v-if="PRESET_ERRORS.length" class="gapline preset-errors" role="alert">
+        <span class="gl-title">Skipped while loading the shipped looks:</span>
+        <code v-for="e in PRESET_ERRORS" :key="e.dir">{{ e.dir }}: {{ e.errors.map((x) => `${x.path} ${x.message}`).join("; ") }}</code>
+      </div>
       <div v-if="drawn.length" class="gapline">
         <span class="gl-title">Drawing {{ drawn.length }} gap effect{{ drawn.length > 1 ? "s" : "" }} scoot can't ship yet</span>
         <code v-for="id in drawn" :key="id">gap:{{ id }}</code>
@@ -190,6 +196,9 @@ const modified = computed(() => {
   grid-template-rows: auto minmax(0, 1fr) auto auto;
   gap: 14px;
   padding: 16px 12px 14px 20px;
+}
+.l-capsule-btn.revert {
+  margin-left: 0;
 }
 .l-capsule-btn {
   margin-left: auto;
