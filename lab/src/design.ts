@@ -10,8 +10,8 @@ import { applyPreset, OUTPUTS, state, drawnGaps, type FidelityMode } from "./sta
 import { drawnPairs } from "./scene/drawn"
 import { buildTheme, type Theme } from "./scene/theme"
 import { columnOffsets, columnWidth, distribute, usableArea, type Rect } from "./scene/layout"
-import { geometryOf, prerasterize, renderFor, wallPaletteOf } from "./scene/wallpaper"
-import { heavyMs, RASTER_CEILING_MS } from "./scene/raster"
+import { bakedWebp, geometryOf, prerasterize, renderFor, wallPaletteOf } from "./scene/wallpaper"
+import { RASTER_CEILING_MS, refuse, refusedMs } from "./scene/raster"
 import { allPairs } from "./tokens/contrast"
 import { isHex } from "./tokens/color"
 import { isName } from "./tokens/grammar"
@@ -25,8 +25,8 @@ import { defaultDesktop, type DesktopConfig } from "./tokens/desktop"
 import { exportLook } from "./tokens/toml"
 import { validateLook } from "./tokens/validate"
 import { svgDataUrl } from "./wallpaper/render.ts"
-import { addGrainPixels, sceneFile, sceneHash } from "./wallpaper/grain.ts"
-import { LIMITS, validateSpec, type SceneSpec } from "./wallpaper/spec.ts"
+import { addGrainPixels, GRAIN_SEED, sceneHash } from "./wallpaper/grain.ts"
+import { LIMITS, specFile, specHash, validateSpec, type SceneSpec } from "./wallpaper/spec.ts"
 
 type Fail = { ok: false; error: string; errors?: string[] }
 const fail = (error: string, errors?: string[]): Fail => (errors ? { ok: false, error, errors } : { ok: false, error })
@@ -52,9 +52,11 @@ export { sceneHash }
  * it the slot's wallpaper (lab.wallpaper-scene) and point the look's image
  * at the file it rasterizes to. A spec that is refused, fails to render or
  * takes over RASTER_CEILING_MS to rasterize changes nothing (not the look,
- * not what the page saves); one that took too long is recorded and refused
- * at once from then on. Until the file exists, native mode shows the scene's
- * own render with its grain, which is that file.
+ * not what the page saves); one that took too long is refused at once for
+ * the rest of this page session. The slot's look must not change while the
+ * raster runs, and of overlapping composes only the latest commits. Until
+ * the file exists, native mode shows the scene's own render with its grain,
+ * which is that file.
  */
 export async function composeWallpaper(spec: unknown, slot: unknown = "a") {
   const s = slotOf(slot)
@@ -62,26 +64,35 @@ export async function composeWallpaper(spec: unknown, slot: unknown = "a") {
   if (!target(s)) return fail("no look B: turn compare on first")
   const v = validateSpec(spec)
   if (!v.spec) return fail("the scene spec was refused", v.errors)
-  const known = heavyMs(v.spec)
+  const known = refusedMs(v.spec)
   if (known !== undefined) return fail(tooSlow(known, v.raster))
   const t = themeOf(s)!
   const r = renderFor(t, v.spec)
   if (!r) return fail("render failed")
   if (r.errors.length) return fail("the scene failed to render", r.errors)
   // Rasterize before anything changes: the bitmap the page will show.
+  const gen = ++composing
+  const look = target(s)!.look
   const pre = await prerasterize(t, v.spec)
-  if (!pre.ok) return fail(tooSlow(pre.ms, v.raster))
-  if (!target(s)) return fail("no look B: turn compare on first")
+  if (!pre.ok) {
+    refuse(v.spec, pre.ms)
+    return fail(tooSlow(pre.ms, v.raster))
+  }
+  if (gen !== composing) return fail("a later compose replaced this one; nothing changed")
+  if (target(s)?.look !== look) return fail("the look changed while composing; nothing changed")
   return atomically(() => composeInto(v.spec, s))
 }
 
+/** The latest compose; an earlier one still rasterizing does not commit. */
+let composing = 0
+
 const tooSlow = (ms: number, raster: number) =>
-  `too slow to rasterize: the scene took ${ms} ms to draw here, over the ${RASTER_CEILING_MS} ms ceiling (its estimate was ${raster} of the ${LIMITS.raster}-pass budget), so nothing changed and this spec is refused from now on; simplify it`
+  `too slow to rasterize: the scene took ${ms} ms to draw here, over the ${RASTER_CEILING_MS} ms ceiling (its estimate was ${raster} of the ${LIMITS.raster}-pass budget), so nothing changed and this spec is refused for the rest of this page session; simplify it`
 
 function composeInto(spec: unknown, s: Slot) {
   const v = validateSpec(spec)
   if (!v.spec) return fail("the scene spec was refused", v.errors)
-  const file = sceneFile(v.spec)
+  const file = specFile(v.spec)
   const r = renderFor(themeOf(s)!, v.spec)
   if (!r) return fail("render failed")
   if (r.errors.length) return fail("the scene failed to render", r.errors)
@@ -206,7 +217,7 @@ export function generateLook(opts: unknown) {
   const specIn = o.wallpaperSpec ?? (clean ? undefined : base.look.lab?.["wallpaper-scene"])
   const v = specIn === undefined ? null : validateSpec(specIn)
   if (v && !v.spec) return fail("the wallpaper spec was refused", v.errors)
-  const known = v?.spec ? heavyMs(v.spec) : undefined
+  const known = v?.spec ? refusedMs(v.spec) : undefined
   if (known !== undefined) return fail(tooSlow(known, v!.raster))
   return atomically(() => {
     applyPreset(from, "a", { fresh: true })
@@ -526,7 +537,7 @@ export function bundleOf(look: Look, desktop: DesktopConfig): LookBundle {
             options: { type: "webp", width: 1920 },
             width: 1920,
             height: 1080,
-            how: 'In the page: await lab.wallpaperFile({ type: "webp", width: 1920 }) at the 1920x1080 output (dataUrl). Over WebMCP: lab_wallpaper_file { type: "webp", width: 1920, offset: 0 }, then again with offset = next until next is null; concatenate data and base64-decode. width 2560 or 3840 renders the same scene sharper for larger outputs.',
+            how: 'In the page: await lab.wallpaperFile({ type: "webp", width: 1920 }) at the 1920x1080 output (dataUrl). Over WebMCP: lab_wallpaper_file { type: "webp", width: 1920, offset: 0 }, then again with offset = next until next is null; concatenate data and base64-decode. width 2560 or 3840 renders the same scene sharper for larger outputs, unless its raster cost scaled by its pixels passes the budget.',
           }
         : null,
   }
@@ -621,23 +632,11 @@ export async function wallpaperFile(opts: WallpaperOptions = {}): Promise<Wallpa
   const type = opts.type ?? "webp"
   const spec = t.look.lab?.["wallpaper-scene"]
   const name = t.look.wallpaper?.image ?? null
-  const key = sceneHash({ spec, palette: t.r.palette, src: spec ? null : t.wallpaperUrl, w, h, type, output: state.output, bar: geometryOf(t).barBottom })
+  const key = sceneHash({ spec: spec ? specHash(spec) : null, palette: t.r.palette, src: spec ? null : t.wallpaperUrl, w, h, type, output: state.output, bar: geometryOf(t).barBottom, renderer: __RENDERER__ })
   if (fileCache?.key !== key) {
-    const r = spec ? renderFor(t, spec, { w, h }) : null
-    if (r?.errors.length) return fail("the scene failed to render", r.errors)
-    const src = r ? svgDataUrl(r.svg) : t.wallpaperUrl
-    if (!src) return fail("the look has no wallpaper image or scene")
-    const img = await loadImage(src)
-    const c = document.createElement("canvas")
-    c.width = w
-    c.height = h
-    const ctx = c.getContext("2d")
-    if (!ctx) return fail("no 2d context")
-    const sc = Math.max(w / img.width, h / img.height)
-    ctx.drawImage(img, (w - img.width * sc) / 2, (h - img.height * sc) / 2, img.width * sc, img.height * sc)
-    if (r && r.grain > 0) addGrain(ctx, w, h, r.grain)
-    const url = c.toDataURL(`image/${type}`, 0.9)
-    fileCache = { key, mime: url.slice(5, url.indexOf(";")), base64: url.slice(url.indexOf(",") + 1), width: w, height: h }
+    const made = await makeFile(t, spec, w, h, type)
+    if (!made.ok) return made
+    fileCache = { key, mime: made.mime, base64: made.base64, width: w, height: h }
   }
   const f = fileCache
   if (opts.offset === undefined && opts.length === undefined) return { ok: true as const, name, type, dataUrl: `data:${f.mime};base64,${f.base64}`, width: w, height: h }
@@ -648,11 +647,79 @@ export async function wallpaperFile(opts: WallpaperOptions = {}): Promise<Wallpa
   return { ok: true as const, name, type, mime: f.mime, encoding: "base64" as const, width: w, height: h, bytes: Math.floor((f.base64.length * 3) / 4) - (f.base64.endsWith("==") ? 2 : f.base64.endsWith("=") ? 1 : 0), total: f.base64.length, offset, length: data.length, next, data }
 }
 
-/** The spec's film grain over a canvas, exactly as the WebP gets it. */
-export function addGrain(ctx: CanvasRenderingContext2D, w: number, h: number, grain: number) {
-  const im = ctx.getImageData(0, 0, w, h)
-  addGrainPixels(im.data, grain)
-  ctx.putImageData(im, 0, 0)
+/**
+ * Make the wallpaper file without blocking the page for long. The scene's
+ * WebP at the output size is the bitmap the page already baked (or cached):
+ * no raster. Any other size or type rasterizes once, and is refused when the
+ * scene's cost scaled by its pixels passes the raster budget (a 3840-wide
+ * export costs 4x the 1080p estimate); the grain runs in strips between
+ * frames, and the encode (toBlob) runs off the main thread.
+ */
+async function makeFile(t: Theme, spec: SceneSpec | undefined, w: number, h: number, type: "webp" | "png"): Promise<{ ok: true; mime: string; base64: string } | Fail> {
+  const out = OUTPUTS[state.output]
+  let blob: Blob | null = null
+  if (spec) {
+    const v = validateSpec(spec)
+    if (!v.spec) return fail("the scene spec was refused", v.errors)
+    if (w === out.w && h === out.h && type === "webp") blob = await bakedWebp(t, v.spec)
+    if (!blob) {
+      const cost = (v.raster * (w * h)) / (1920 * 1080)
+      if (cost > LIMITS.raster)
+        return fail(
+          `too slow to rasterize at ${w}x${h}: the scene costs about ${cost.toFixed(1)} passes at that size (${v.raster} at 1920x1080, scaled by its pixels), over the ${LIMITS.raster}-pass budget; export the ${out.w}-wide WebP, a smaller width, or simplify the scene`,
+        )
+      const r = renderFor(t, v.spec, { w, h })
+      if (!r) return fail("render failed")
+      if (r.errors.length) return fail("the scene failed to render", r.errors)
+      const c = await drawTo(await loadImage(svgDataUrl(r.svg)), w, h)
+      if (!c) return fail("no 2d context")
+      await grainInStrips(c, r.grain)
+      blob = await toBlob(c, type)
+    }
+  } else {
+    if (!t.wallpaperUrl) return fail("the look has no wallpaper image or scene")
+    const c = await drawTo(await loadImage(t.wallpaperUrl), w, h)
+    if (!c) return fail("no 2d context")
+    blob = await toBlob(c, type)
+  }
+  if (!blob) return fail("could not encode the image")
+  const url = await new Promise<string | null>((res) => {
+    const fr = new FileReader()
+    fr.onload = () => res(typeof fr.result === "string" ? fr.result : null)
+    fr.onerror = () => res(null)
+    fr.readAsDataURL(blob)
+  })
+  if (!url) return fail("could not read the image")
+  return { ok: true, mime: url.slice(5, url.indexOf(";")), base64: url.slice(url.indexOf(",") + 1) }
+}
+
+/** An image drawn over a w x h canvas, covering it (centered). */
+async function drawTo(img: HTMLImageElement, w: number, h: number): Promise<HTMLCanvasElement | null> {
+  const c = document.createElement("canvas")
+  c.width = w
+  c.height = h
+  const ctx = c.getContext("2d")
+  if (!ctx) return null
+  const sc = Math.max(w / img.width, h / img.height)
+  ctx.drawImage(img, (w - img.width * sc) / 2, (h - img.height * sc) / 2, img.width * sc, img.height * sc)
+  return c
+}
+
+const toBlob = (c: HTMLCanvasElement, type: "webp" | "png") => new Promise<Blob | null>((res) => c.toBlob(res, `image/${type}`, 0.9))
+
+/** The spec's film grain over a canvas, exactly as the WebP gets it, about 0.5 MP per task. */
+async function grainInStrips(c: HTMLCanvasElement, grain: number) {
+  const ctx = c.getContext("2d")
+  if (!ctx || !(grain > 0)) return
+  const rows = Math.max(1, Math.floor(500_000 / c.width))
+  let seed = GRAIN_SEED
+  for (let y = 0; y < c.height; y += rows) {
+    const n = Math.min(rows, c.height - y)
+    const im = ctx.getImageData(0, y, c.width, n)
+    seed = addGrainPixels(im.data, grain, seed)
+    ctx.putImageData(im, 0, y)
+    await new Promise((r) => setTimeout(r, 0))
+  }
 }
 
 export { wallPaletteOf }

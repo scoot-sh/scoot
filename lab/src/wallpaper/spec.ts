@@ -14,7 +14,8 @@
 // raster itself (scene/raster.ts) and refuses a scene that passes a hard
 // ceiling.
 
-import { CATALOG, PRIMITIVE_BY_TYPE, type ParamDef, type Params } from "./catalog.ts"
+import { CATALOG, CHARS_PER_ELEMENT, PRIMITIVE_BY_TYPE, type ParamDef, type Params } from "./catalog.ts"
+import { sceneHash } from "./grain.ts"
 import { ROLES, type ColorRef, type Role } from "./palette.ts"
 import { clip } from "../clip.ts"
 import { COST } from "./cost.ts"
@@ -31,6 +32,8 @@ export const LIMITS = {
   layers: 24,
   /** Estimated SVG elements across every layer. */
   elements: 40000,
+  /** Estimated markup characters (under the renderer's own 8 MB guard, RENDER_LIMITS.chars). */
+  chars: 7_000_000,
   /** Layers that need a blur or shadow filter (blob, columns, aurora, shadowed). */
   filtered: 12,
   /** Water layers: each one with a mirror copies every layer before it. */
@@ -218,6 +221,7 @@ export function validateSpec(input: unknown): SpecResult {
   }
   const layers: Layer[] = []
   let elements = 0
+  let chars = 0
   let cost = 0
   let filtered = 0
   let water = 0
@@ -256,14 +260,20 @@ export function validateSpec(input: unknown): SpecResult {
       // A mirror inlines every layer drawn so far, so both totals double.
       if (prim.type === "water") {
         water++
-        if ((out.mirror as number) > 0) elements *= 2
+        if ((out.mirror as number) > 0) {
+          elements *= 2
+          chars *= 2
+        }
       }
       elements += est
+      chars += est * (prim.chars ?? CHARS_PER_ELEMENT)
       cost = layerCost(out, layers[layers.length - 1], cost)
       if (FILTERED.has(prim.type)) filtered++
       layers.push(out)
     })
   if (elements > LIMITS.elements) err("layers", `too heavy: about ${Math.round(elements)} elements, the budget is ${LIMITS.elements} (fewer stars, rays or trees, or a larger halftone step)`)
+  if (chars > LIMITS.chars && elements <= LIMITS.elements)
+    err("layers", `too heavy: about ${(chars / 1e6).toFixed(1)} MB of markup, the budget is ${LIMITS.chars / 1e6} MB (fewer or larger trees, birds or spires, fewer ridge, dune or wave lines)`)
   if (filtered > LIMITS.filtered) err("layers", `at most ${LIMITS.filtered} blob, columns, aurora or shadowed layers`)
   if (water > LIMITS.water) err("layers", `at most ${LIMITS.water} water layers (each mirror copies every layer before it)`)
   const raster = Math.round((cost + COST.base) * 100) / 100
@@ -278,6 +288,18 @@ export function validateSpec(input: unknown): SpecResult {
   if (typeof raw.description === "string") spec.description = raw.description
   return { spec, errors: [], elements: Math.round(elements), raster }
 }
+
+/**
+ * The hash a scene is known by (its file name, the bitmap cache, refusals):
+ * of the normalized spec, so a spec with its defaults left out and the same
+ * spec with them filled in are one scene.
+ */
+export function specHash(spec: unknown): string {
+  return sceneHash(validateSpec(spec).spec ?? spec)
+}
+
+/** The file a scene rasterizes to: wallpaper-<specHash>.webp. */
+export const specFile = (spec: unknown) => `wallpaper-${specHash(spec)}.webp`
 
 // --- JSON Schema ----------------------------------------------------------------------
 

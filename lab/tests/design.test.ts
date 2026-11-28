@@ -3,7 +3,7 @@
 // earlier build falls back cleanly at load.
 import { nextTick } from "vue"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { RASTER_CEILING_MS, resetHeavy, setBitmapStore, setRasterBackend, type BitmapStore } from "../src/scene/raster"
+import { RASTER_CEILING_MS, resetRefusals, setBitmapStore, setRasterBackend, type BitmapStore } from "../src/scene/raster"
 
 // A localStorage the store can save to (node has none).
 const saved = new Map<string, string>()
@@ -102,15 +102,18 @@ describe("the hard raster ceiling", () => {
   const cached = new Map<string, Blob>()
   const mem: BitmapStore = { get: async (k) => cached.get(k) ?? null, put: async (k, b) => void cached.set(k, b) }
   const spec = { version: 1, seed: 41, layers: [{ type: "sky" }, { type: "blob" }] }
+  // Decodes wait for `gate` when it is set, so a test can act mid-compose.
+  let gate: Promise<void> | null = null
   beforeEach(() => {
-    resetHeavy()
+    resetRefusals()
     cached.clear()
     draws = 0
+    gate = null
     setBitmapStore(mem)
     setRasterBackend({
       available: () => true,
       now: () => clock,
-      decode: async () => ({}),
+      decode: async () => (await gate, {}),
       draw: () => {
         draws++
         clock += drawMs
@@ -123,7 +126,7 @@ describe("the hard raster ceiling", () => {
   afterEach(() => {
     setRasterBackend(null)
     setBitmapStore(null)
-    resetHeavy()
+    resetRefusals()
   })
 
   it("rolls a compose back when its raster passes the ceiling, says how long it took, and refuses it at once after", async () => {
@@ -134,13 +137,13 @@ describe("the hard raster ceiling", () => {
     const r = await d.composeWallpaper(spec)
     expect(r.ok).toBe(false)
     expect((r as { error: string }).error).toContain(`took ${RASTER_CEILING_MS + 600} ms`)
-    expect((r as { error: string }).error).toContain("refused from now on")
+    expect((r as { error: string }).error).toContain("refused for the rest of this page session")
     await nextTick()
     expect(snapshot()).toBe(before)
     expect(saved.get(KEY)).toBe(stored)
     expect(cached.size).toBe(0)
-    // Recorded (in localStorage too), so the next try never draws.
-    expect(saved.get("scoot-lab:heavy-scenes")).toContain(String(RASTER_CEILING_MS + 600))
+    // Refused for this page session (in memory, never in localStorage), so the next try never draws.
+    expect([...saved.keys()].some((k) => k.includes("heavy"))).toBe(false)
     const again = await d.composeWallpaper(spec)
     expect(again.ok).toBe(false)
     expect((again as { error: string }).error).toContain(`took ${RASTER_CEILING_MS + 600} ms`)
@@ -158,6 +161,31 @@ describe("the hard raster ceiling", () => {
     expect([...cached.keys()].map((k) => k.split(":")[0]).sort()).toEqual(["baked", "live"])
     await nextTick()
     expect(JSON.parse(saved.get(KEY)!).look.lab["wallpaper-scene"].seed).toBe(41)
+  })
+  it("discards a compose whose look changed while it rasterized", async () => {
+    let open!: () => void
+    gate = new Promise((r) => (open = r))
+    const p = d.composeWallpaper({ ...spec, seed: 4242 })
+    st.applyPreset("linen", "a", { fresh: true })
+    await nextTick()
+    const linen = JSON.stringify(st.state.look)
+    open()
+    const r = await p
+    expect(r.ok).toBe(false)
+    expect((r as { error: string }).error).toContain("the look changed while composing")
+    expect(JSON.stringify(st.state.look)).toBe(linen)
+  })
+  it("commits only the latest of two overlapping composes", async () => {
+    let open!: () => void
+    gate = new Promise((r) => (open = r))
+    const a = d.composeWallpaper({ ...spec, seed: 1 })
+    const b = d.composeWallpaper({ ...spec, seed: 2 })
+    open()
+    const [ra, rb] = await Promise.all([a, b])
+    expect(ra.ok).toBe(false)
+    expect((ra as { error: string }).error).toContain("a later compose replaced this one")
+    expect(rb.ok).toBe(true)
+    expect(st.state.look.lab?.["wallpaper-scene"]?.seed).toBe(2)
   })
 })
 

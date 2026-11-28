@@ -4,10 +4,10 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
-import { CATALOG } from "../src/wallpaper/catalog"
+import { CATALOG, CHARS_PER_ELEMENT } from "../src/wallpaper/catalog"
 import { derivePalette, ROLES } from "../src/wallpaper/palette"
 import { defaultGeometry, RENDER_LIMITS, renderSpec } from "../src/wallpaper/render"
-import { describeCatalog, LIMITS, rasterCost, sceneJsonSchema, validateSpec } from "../src/wallpaper/spec"
+import { describeCatalog, LIMITS, rasterCost, sceneJsonSchema, specFile, specHash, validateSpec } from "../src/wallpaper/spec"
 import { COST } from "../src/wallpaper/cost"
 import { bundleOf } from "../src/design"
 import { presetByName, PRESETS } from "../src/tokens/presets"
@@ -241,6 +241,44 @@ describe("the raster budget", () => {
       expect(v.raster, p.name).toBeLessThanOrEqual(LIMITS.raster / 2)
       close(v.raster, rasterCost(v.spec!.layers))
     }
+  })
+})
+
+describe("the markup estimate", () => {
+  it("bounds every primitive's markup at its params' extremes, so validate and render agree", () => {
+    expect(LIMITS.chars).toBeLessThan(RENDER_LIMITS.chars)
+    for (const p of CATALOG)
+      for (const variant of ["min", "max", "default"] as const) {
+        const l: Record<string, unknown> = { type: p.type }
+        for (const [k, d] of Object.entries(p.params)) if (d.kind === "number" || d.kind === "int") l[k] = variant === "min" ? d.min : variant === "max" ? d.max : d.default
+        const v = validateSpec(minimal(p.type === "shadowed" ? [{ type: "sky" }, l] : [l]))
+        if (!v.spec) continue
+        const r = renderSpec(v.spec, dark, defaultGeometry())
+        expect(r.errors, `${p.type} ${variant}`).toEqual([])
+        // The document wrapper and a shadowed spec's sky are outside the estimate.
+        expect(r.svg.length - 2000, `${p.type} ${variant}`).toBeLessThanOrEqual(v.elements * (p.chars ?? CHARS_PER_ELEMENT))
+      }
+  })
+  it("refuses the forest stack that passed the renderer's character limit, and renders the densest one it accepts", () => {
+    const mid = { type: "forest", from: -0.5, to: 1.5, on: "y", y: 0.95, min: 6, max: 60, density: 3 }
+    const r = validateSpec(minimal(Array.from({ length: 20 }, () => mid)))
+    expect(r.spec).toBeNull()
+    expect(r.errors.join()).toContain("MB of markup")
+    const dense = { type: "forest", from: -0.5, to: 1.5, on: "y", min: 6, max: 6, density: 3 }
+    expect(validateSpec(minimal([dense, dense])).spec).toBeNull()
+    const one = validateSpec(minimal([dense]))
+    expect(one.errors).toEqual([])
+    expect(renderSpec(one.spec!, dark, defaultGeometry()).errors).toEqual([])
+  })
+})
+
+describe("a scene's hash", () => {
+  it("is of the normalized spec: defaults left out or filled in name one scene", () => {
+    const bare = minimal([{ type: "sky" }])
+    const full = validateSpec(bare).spec!
+    expect(specHash(bare)).toBe(specHash(full))
+    expect(specFile(bare)).toBe(specFile(full))
+    expect(specHash(minimal([{ type: "sky" }, { type: "sun" }]))).not.toBe(specHash(bare))
   })
 })
 

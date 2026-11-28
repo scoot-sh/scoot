@@ -4,10 +4,17 @@
 // scripts/wallpapers.cjs runs the same loop inside the browser page it
 // rasterizes in; keep the two identical.
 
-/** Add `grain` (0..0.2) to RGBA pixels in place. */
-export function addGrainPixels(d: Uint8ClampedArray, grain: number): void {
-  if (!(grain > 0)) return
-  let seed = 0x9e3779b9
+/** The grain generator's first state. */
+export const GRAIN_SEED = 0x9e3779b9
+
+/**
+ * Add `grain` (0..0.2) to RGBA pixels in place. `seed` continues an earlier
+ * call (its return value), so an image can be grained a strip at a time
+ * with the same result as all at once.
+ */
+export function addGrainPixels(d: Uint8ClampedArray, grain: number, start: number = GRAIN_SEED): number {
+  if (!(grain > 0)) return start
+  let seed = start
   const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   const amp = grain * 100
   for (let i = 0; i < d.length; i += 4) {
@@ -16,6 +23,7 @@ export function addGrainPixels(d: Uint8ClampedArray, grain: number): void {
     d[i + 1] = d[i + 1]! + n
     d[i + 2] = d[i + 2]! + n
   }
+  return seed
 }
 
 /** A short stable hash of any JSON value (FNV-1a, 8 hex digits): names a scene's wallpaper file. */

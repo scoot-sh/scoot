@@ -1,19 +1,21 @@
 // Rasterizing a scene for the page, and the two guards behind the raster
-// cost model (wallpaper/cost.ts), so a misestimate can never brick the page:
+// cost model (wallpaper/cost.ts):
 //
-// - every raster is timed. One that passes RASTER_CEILING_MS marks its spec
-//   too heavy (by the spec's hash, kept in localStorage): composeWallpaper
-//   refuses it from then on without drawing it, and the paint never draws it
-//   again (the plain fill shows instead). composeWallpaper rasterizes before
-//   it changes anything, so a refused scene leaves the look as it was;
-// - every bitmap is cached in IndexedDB, keyed by the scene, palette and
-//   size, so a reload paints the cached bitmap instead of rasterizing.
+// - lab.composeWallpaper rasterizes before it changes anything and times the
+//   draw. One that passes RASTER_CEILING_MS changes nothing, and that spec is
+//   refused at once for the rest of this page session (compose and
+//   generateLook). The paint never refuses: a slow paint raster just
+//   completes, and the cache makes the next load fast;
+// - every bitmap is cached in IndexedDB, keyed by the scene, palette, size
+//   and renderer, so a reload paints the cached bitmap instead of
+//   rasterizing. Each IndexedDB call races a short timeout; a store that is
+//   missing, throws, fails or hangs reads as a miss, and after a timeout the
+//   page stops using it for the session.
 //
-// Both stores are per-viewer conveniences: when localStorage or IndexedDB is
-// missing, blocked or full, the page works without them. Nothing here throws.
+// Nothing here throws.
 
-import { sceneHash } from "../wallpaper/grain.ts"
 import { addGrainPixels } from "../wallpaper/grain.ts"
+import { specHash } from "../wallpaper/spec.ts"
 import { svgDataUrl } from "../wallpaper/render.ts"
 
 /** The longest one raster may block the page before its spec is refused, in ms. */
@@ -87,63 +89,35 @@ export const canRaster = () => {
   }
 }
 
-// --- too heavy: specs whose raster passed the ceiling ------------------------------
+// --- refused: specs whose compose raster passed the ceiling, this session -----------
 
-const HEAVY_KEY = "scoot-lab:heavy-scenes"
-const HEAVY_MAX = 64
-let heavy: Map<string, number> | null = null
+const refused = new Map<string, number>()
+const REFUSED_MAX = 64
 
-function storage(): Storage | null {
-  try {
-    return typeof localStorage === "undefined" ? null : localStorage
-  } catch {
-    return null
-  }
+// An earlier build kept a persistent list of slow specs; it is gone (one slow
+// raster on a loaded machine must never hide a wallpaper for good).
+try {
+  if (typeof localStorage !== "undefined") localStorage.removeItem("scoot-lab:heavy-scenes")
+} catch {
+  /* blocked: nothing to clear */
 }
 
-function heavyMap(): Map<string, number> {
-  if (heavy) return heavy
-  heavy = new Map()
-  try {
-    const raw = JSON.parse(storage()?.getItem(HEAVY_KEY) ?? "[]") as unknown
-    if (Array.isArray(raw))
-      for (const e of raw.slice(-HEAVY_MAX)) if (Array.isArray(e) && typeof e[0] === "string" && typeof e[1] === "number" && Number.isFinite(e[1])) heavy.set(e[0], e[1])
-  } catch {
-    /* unreadable: start empty */
-  }
-  return heavy
+/** The ms a spec's compose raster took when it passed the ceiling this session, or undefined. */
+export function refusedMs(spec: unknown): number | undefined {
+  return refused.get(specHash(spec))
 }
 
-/** The hash a spec is recorded under. */
-export const specKey = (spec: unknown) => sceneHash(spec)
-
-/** The ms a spec's raster took when it passed the ceiling, or undefined when it never has. */
-export function heavyMs(spec: unknown): number | undefined {
-  return heavyMap().get(specKey(spec))
+/** Refuse a spec for the rest of this page session. */
+export function refuse(spec: unknown, ms: number) {
+  const k = specHash(spec)
+  refused.delete(k)
+  refused.set(k, Math.round(ms))
+  while (refused.size > REFUSED_MAX) refused.delete(refused.keys().next().value as string)
 }
 
-/** Record a spec as too heavy to rasterize. */
-export function markHeavy(spec: unknown, ms: number) {
-  const m = heavyMap()
-  const k = specKey(spec)
-  m.delete(k)
-  m.set(k, Math.round(ms))
-  while (m.size > HEAVY_MAX) m.delete(m.keys().next().value as string)
-  try {
-    storage()?.setItem(HEAVY_KEY, JSON.stringify([...m]))
-  } catch {
-    /* full or blocked: the in-memory record still holds for this page */
-  }
-}
-
-/** Forget every heavy record (tests). */
-export function resetHeavy() {
-  heavy = null
-  try {
-    storage()?.removeItem(HEAVY_KEY)
-  } catch {
-    /* blocked */
-  }
+/** Forget every refusal (tests). */
+export function resetRefusals() {
+  refused.clear()
 }
 
 // --- the bitmap cache ------------------------------------------------------------
@@ -158,9 +132,30 @@ const DB = "scoot-lab"
 const STORE = "bitmaps"
 const CACHE_MAX = 24
 
-/** A store over an IndexedDB factory; every failure reads as a miss or a no-op. */
-export function idbStore(factory: () => IDBFactory | undefined): BitmapStore {
+/** How long one IndexedDB call may take before the page stops using IndexedDB for the session. */
+export const IDB_TIMEOUT_MS = 300
+
+/**
+ * A store over an IndexedDB factory. Every failure reads as a miss or a
+ * no-op, and every call (open, get, put) races IDB_TIMEOUT_MS: the first
+ * timeout turns the store off for good, so a hung IndexedDB costs one wait.
+ */
+export function idbStore(factory: () => IDBFactory | undefined, timeoutMs = IDB_TIMEOUT_MS): BitmapStore {
   let db: Promise<IDBDatabase | null> | null = null
+  let dead = false
+  const timed = <T>(p: Promise<T>, fallback: T): Promise<T> =>
+    dead
+      ? Promise.resolve(fallback)
+      : new Promise<T>((res) => {
+          const t = setTimeout(() => {
+            dead = true
+            res(fallback)
+          }, timeoutMs)
+          p.then(
+            (v) => (clearTimeout(t), res(v)),
+            () => (clearTimeout(t), res(fallback)),
+          )
+        })
   const open = () =>
     (db ??= new Promise<IDBDatabase | null>((res) => {
       try {
@@ -182,20 +177,23 @@ export function idbStore(factory: () => IDBFactory | undefined): BitmapStore {
       }
     }))
   const run = <T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T> | void, fallback: T): Promise<T> =>
-    open().then(
-      (d) =>
-        new Promise<T>((res) => {
-          if (!d) return res(fallback)
-          try {
-            const tx = d.transaction(STORE, mode)
-            const req = fn(tx.objectStore(STORE))
-            tx.oncomplete = () => res(req ? (req.result as T) : fallback)
-            tx.onerror = () => res(fallback)
-            tx.onabort = () => res(fallback)
-          } catch {
-            res(fallback)
-          }
-        }),
+    timed(
+      open().then(
+        (d) =>
+          new Promise<T>((res) => {
+            if (!d) return res(fallback)
+            try {
+              const tx = d.transaction(STORE, mode)
+              const req = fn(tx.objectStore(STORE))
+              tx.oncomplete = () => res(req ? (req.result as T) : fallback)
+              tx.onerror = () => res(fallback)
+              tx.onabort = () => res(fallback)
+            } catch {
+              res(fallback)
+            }
+          }),
+      ),
+      fallback,
     )
   return {
     get: async (key) => {
@@ -210,9 +208,13 @@ export function idbStore(factory: () => IDBFactory | undefined): BitmapStore {
       if (keys.length <= CACHE_MAX) return
       const all = await run<unknown[]>("readonly", (s) => s.getAll(), [])
       const aged = keys.map((k, i) => ({ k, t: Number((all[i] as { t?: unknown } | undefined)?.t) || 0 })).sort((a, b) => a.t - b.t)
-      await run("readwrite", (s) => {
-        for (const { k } of aged.slice(0, aged.length - CACHE_MAX)) s.delete(k)
-      }, undefined)
+      await run(
+        "readwrite",
+        (s) => {
+          for (const { k } of aged.slice(0, aged.length - CACHE_MAX)) s.delete(k)
+        },
+        undefined,
+      )
     },
   }
 }
@@ -235,37 +237,33 @@ const safely = async <T>(p: () => Promise<T>, fallback: T): Promise<T> => {
 // --- rasterizing --------------------------------------------------------------------
 
 export interface Raster {
-  /** A blob URL of the bitmap, or null when it could not be made (or was refused). */
+  /** A blob URL of the bitmap, or null when it could not be made. */
   url: string | null
   /** How long the draw blocked the page, in ms (0 from the cache). */
   ms: number
   /** Whether the bitmap came from the cache. */
   cached: boolean
-  /** Set when the draw passed RASTER_CEILING_MS: the spec is now recorded as too heavy. */
-  heavy?: boolean
 }
 
-/** Draw once, timed; mark the spec too heavy when the draw passes the ceiling. */
-async function draw(spec: unknown, svg: string, w: number, h: number): Promise<{ canvas: unknown; ms: number } | null> {
+/** Draw once, timed. */
+async function draw(svg: string, w: number, h: number): Promise<{ canvas: unknown; ms: number }> {
   const img = await backend.decode(svg)
   const t = backend.now()
   const canvas = backend.draw(img, w, h)
-  const ms = backend.now() - t
-  if (ms > RASTER_CEILING_MS) markHeavy(spec, ms)
-  return { canvas, ms }
+  return { canvas, ms: backend.now() - t }
 }
+
+/** A cached bitmap, or null (a miss, or no usable cache). */
+export const cachedBitmap = (key: string) => safely(() => store.get(key), null)
 
 /**
  * One bitmap of a scene's SVG at w x h, for the paint: from the cache when
- * it is there, else drawn (timed) and cached. A spec recorded as too heavy is
- * never drawn; one whose draw passes the ceiling is recorded and not shown.
+ * it is there, else drawn and cached. The paint never refuses a scene.
  */
-export async function rasterScene(spec: unknown, key: string, svg: string, w: number, h: number, grain: number, type: BitmapType): Promise<Raster> {
-  if (heavyMs(spec) !== undefined) return { url: null, ms: 0, cached: false, heavy: true }
-  const hit = await safely(() => store.get(key), null)
+export async function rasterScene(key: string, svg: string, w: number, h: number, grain: number, type: BitmapType): Promise<Raster> {
+  const hit = await cachedBitmap(key)
   if (hit) return { url: backend.url(hit), ms: 0, cached: true }
-  const d = await draw(spec, svg, w, h)
-  if (!d || d.ms > RASTER_CEILING_MS) return { url: null, ms: d?.ms ?? 0, cached: false, heavy: !!d }
+  const d = await draw(svg, w, h)
   const blob = await backend.encode(d.canvas, grain, type)
   if (!blob) return { url: null, ms: d.ms, cached: false }
   void safely(() => store.put(key, blob), undefined)
@@ -273,18 +271,18 @@ export async function rasterScene(spec: unknown, key: string, svg: string, w: nu
 }
 
 /**
- * Both bitmaps of a scene from one draw, before a compose commits it: the
- * live one (no grain, PNG) and the baked WebP (with grain). Null urls and
- * `heavy` when the draw passed the ceiling (nothing is cached then).
+ * Both bitmaps of a scene from one timed draw, before a compose commits it:
+ * the live one (no grain, PNG) and the baked WebP (with grain). `slow` with
+ * null urls when the draw passed RASTER_CEILING_MS (nothing is cached; the
+ * caller refuses the spec).
  */
-export async function rasterBoth(spec: unknown, keys: { live: string; baked: string }, svg: string, w: number, h: number, grain: number): Promise<{ live: string | null; baked: string | null; ms: number; heavy: boolean }> {
-  const d = await draw(spec, svg, w, h)
-  if (!d) return { live: null, baked: null, ms: 0, heavy: false }
-  if (d.ms > RASTER_CEILING_MS) return { live: null, baked: null, ms: d.ms, heavy: true }
+export async function rasterBoth(keys: { live: string; baked: string }, svg: string, w: number, h: number, grain: number): Promise<{ live: string | null; baked: string | null; ms: number; slow: boolean }> {
+  const d = await draw(svg, w, h)
+  if (d.ms > RASTER_CEILING_MS) return { live: null, baked: null, ms: d.ms, slow: true }
   const live = await backend.encode(d.canvas, 0, "image/png")
   // The grain pass changes the canvas, so it runs after the clean encode.
   const baked = await backend.encode(d.canvas, grain, "image/webp")
   if (live) void safely(() => store.put(keys.live, live), undefined)
   if (baked) void safely(() => store.put(keys.baked, baked), undefined)
-  return { live: live ? backend.url(live) : null, baked: baked ? backend.url(baked) : null, ms: d.ms, heavy: false }
+  return { live: live ? backend.url(live) : null, baked: baked ? backend.url(baked) : null, ms: d.ms, slow: false }
 }

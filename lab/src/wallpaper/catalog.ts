@@ -92,6 +92,13 @@ export interface Primitive {
   raster: (p: Params, previous?: Params) => number
   /** The px box (w, h) that bounds what the layer draws; omitted: the whole canvas. */
   extent?: (p: Params) => [number, number]
+  /**
+   * Markup characters per estimated element, an upper bound measured at the
+   * params' extremes (lab/tests/wallpaper.test.ts checks it); omitted:
+   * CHARS_PER_ELEMENT. The validator bounds the markup with it, so a spec it
+   * accepts never passes the renderer's character limit.
+   */
+  chars?: number
   example: Params
   render: (p: Params, e: Env) => string | { svg: string; lines?: Pt[][] }
 }
@@ -143,6 +150,9 @@ function landLine(p: Params, e: Env): Pt[] | undefined {
 function bell(at: number | null, height: number, width: number) {
   return at === null || height === 0 ? undefined : (x: number) => height * Math.exp(-(((x - at) / width) ** 2))
 }
+
+/** Markup characters per element for a primitive that names none. */
+export const CHARS_PER_ELEMENT = 130
 
 export const CATALOG: Primitive[] = [
   {
@@ -249,6 +259,7 @@ export const CATALOG: Primitive[] = [
   },
   {
     type: "ridges",
+    chars: 1900,
     help: "Receding ridgelines with atmospheric perspective: far layers fade toward the haze, mist lies between. Later layers can stand on these lines.",
     cost: "cheap",
     params: {
@@ -330,6 +341,7 @@ export const CATALOG: Primitive[] = [
   },
   {
     type: "peak",
+    chars: 340,
     help: "One big faceted mountain lit from one side, with snow streaks. A focal subject.",
     cost: "free",
     subject: true,
@@ -352,6 +364,7 @@ export const CATALOG: Primitive[] = [
   },
   {
     type: "spires",
+    chars: 400,
     help: "Rock spires and buttes in silhouette, with a rim of light on the edge facing the sun. A focal subject.",
     cost: "free",
     subject: true,
@@ -408,6 +421,7 @@ export const CATALOG: Primitive[] = [
   },
   {
     type: "dunes",
+    chars: 1900,
     help: "Smooth rolling ground or dunes with ripple lines. Later layers can stand on it.",
     cost: "free",
     params: { base: px("y", 0.86, "base line"), amp: num(0, 300, 40, "height, px"), fill: col("ground", "fill"), ripple: col({ mix: ["ground", "far"], t: 0.35 }, "ripple lines, or none", true), ripples: int(0, 8, 4, "ripple lines") },
@@ -421,6 +435,7 @@ export const CATALOG: Primitive[] = [
   },
   {
     type: "forest",
+    chars: 340,
     help: "A row of conifers. on: land stands them on a ridgeline of the nearest earlier ridges, lowpoly or dunes layer; on: y on the flat height y.",
     cost: "cheap",
     params: { from: px("x", -0.02, "left end"), to: px("x", 1.02, "right end"), ...ON, y: px("y", 0.85, "height when on = y"), min: num(6, 400, 40, "smallest tree, px"), max: num(6, 600, 110, "tallest tree, px"), color: col("near", "color"), density: num(0.2, 3, 1, "trees per unit") },
@@ -495,6 +510,7 @@ export const CATALOG: Primitive[] = [
   },
   {
     type: "birds",
+    chars: 450,
     help: "A few birds as brush marks.",
     cost: "free",
     params: { x: px("x", "focus", "flock center"), y: px("y", 0.35, "flock center"), count: int(1, 24, 5, "birds"), size: num(3, 60, 12, "wingspan, px"), spread: num(20, 900, 220, "flock width, px"), color: col("ink", "color") },
@@ -578,6 +594,7 @@ export const CATALOG: Primitive[] = [
   },
   {
     type: "waves",
+    chars: 2200,
     help: "Graphic sine bands stacked toward the bottom, poster style.",
     cost: "free",
     params: { top: px("y", 0.68, "crest of the first band"), bottom: px("y", 0.95, "crest of the last band"), count: int(1, 10, 4, "bands"), amp: num(0, 200, 34, "wave height, px"), length: num(100, 2400, 760, "wavelength, px"), from: col({ mix: ["haze", "accent-2"], t: 0.4 }, "first band"), to: col("ground", "last band"), opacity: num(0, 1, 0.9, "opacity") },

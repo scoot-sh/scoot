@@ -14,18 +14,17 @@
 // full render or more. It is drawn once to a bitmap at the output size, the
 // way scoot shows a static WebP, and the paint shows that bitmap (or, while
 // the first one renders, the previous one or the plain fill). Without a
-// browser canvas (the tests) the SVG itself is the paint. Every raster is
-// timed and every bitmap cached across reloads (raster.ts): a scene whose
-// raster passed the hard ceiling is never drawn again.
+// browser canvas (the tests) the SVG itself is the paint. Every bitmap is
+// cached across reloads (raster.ts), so a reload draws nothing.
 
 import { computed, inject, provide, reactive, watchEffect, type ComputedRef, type InjectionKey } from "vue"
 import { OUTPUTS, state } from "../state"
 import type { Theme } from "./theme"
 import { derivePalette, type WallPalette } from "../wallpaper/palette.ts"
 import { renderSpec, svgDataUrl, type DesktopGeometry, type Rendered } from "../wallpaper/render.ts"
-import { validateSpec, type SceneSpec } from "../wallpaper/spec.ts"
-import { sceneFile, sceneHash } from "../wallpaper/grain.ts"
-import { canRaster, heavyMs, rasterBoth, rasterScene } from "./raster"
+import { specFile, validateSpec, type SceneSpec } from "../wallpaper/spec.ts"
+import { sceneHash } from "../wallpaper/grain.ts"
+import { cachedBitmap, canRaster, rasterBoth, rasterScene } from "./raster"
 
 /** The palette roles for a theme's look. */
 export function wallPaletteOf(t: Theme): WallPalette {
@@ -80,12 +79,12 @@ function putUrl(m: Map<string, string>, key: string, url: string, max: number) {
 const live = reactive(new Map<string, string>())
 const LIVE_MAX = 6
 let liveRunning = false
-let liveNext: { spec: SceneSpec; key: string; svg: string; w: number; h: number } | null = null
+let liveNext: { key: string; svg: string; w: number; h: number } | null = null
 
-function requestLive(spec: SceneSpec, key: string, svg: string, w: number, h: number) {
-  if (live.has(key) || heavyMs(spec) !== undefined) return
+function requestLive(key: string, svg: string, w: number, h: number) {
+  if (live.has(key)) return
   if (liveNext?.key === key) return
-  liveNext = { spec, key, svg, w, h }
+  liveNext = { key, svg, w, h }
   if (!liveRunning) void pumpLive()
 }
 
@@ -96,7 +95,7 @@ async function pumpLive() {
       const job = liveNext
       liveNext = null
       if (live.has(job.key)) continue
-      const r = await rasterScene(job.spec, `live:${job.key}`, job.svg, job.w, job.h, 0, "image/png").catch(() => null)
+      const r = await rasterScene(`live:${job.key}`, job.svg, job.w, job.h, 0, "image/png").catch(() => null)
       if (r?.url) putUrl(live, job.key, r.url, LIVE_MAX)
     }
   } finally {
@@ -106,27 +105,43 @@ async function pumpLive() {
 
 /** Whether the look's image is its scene's own file. */
 export function isStandIn(t: Theme, scene: SceneSpec | null): scene is SceneSpec {
-  return !!scene && !t.r.wallpaper.color && t.r.wallpaper.image === sceneFile(scene)
+  return !!scene && !t.r.wallpaper.color && t.r.wallpaper.image === specFile(scene)
 }
 
+/** A scene's bitmap key: the normalized scene, the palette, the geometry (output size included) and the renderer. */
 function bakeKey(t: Theme, scene: SceneSpec): string {
-  return sceneHash({ scene, palette: wallPaletteOf(t), geometry: geometryOf(t) })
+  return sceneHash({ scene: validateSpec(scene).spec ?? scene, palette: wallPaletteOf(t), geometry: geometryOf(t), renderer: __RENDERER__ })
 }
 
 async function bake(t: Theme, scene: SceneSpec, key: string): Promise<void> {
   const out = OUTPUTS[state.output]
   const r = renderFor(t, scene, { w: out.w, h: out.h })
   if (!r || r.errors.length) return
-  const b = await rasterScene(scene, `baked:${key}`, r.svg, out.w, out.h, r.grain, "image/webp")
+  const b = await rasterScene(`baked:${key}`, r.svg, out.w, out.h, r.grain, "image/webp")
   if (b.url) putUrl(baked, key, b.url, BAKED_MAX)
+}
+
+/**
+ * The scene's baked WebP at the output size, as scoot would load it: the
+ * bitmap the page already has, else the cached one, else baked now (one
+ * raster, like a paint). Null without a browser canvas or on failure.
+ */
+export async function bakedWebp(t: Theme, scene: SceneSpec): Promise<Blob | null> {
+  if (!canRaster()) return null
+  const key = bakeKey(t, scene)
+  const fromUrl = async (u: string | undefined) => (u ? await fetch(u).then((r) => r.blob(), () => null) : null)
+  const have = (await fromUrl(baked.get(key))) ?? (await cachedBitmap(`baked:${key}`))
+  if (have) return have
+  await bake(t, scene, key)
+  return fromUrl(baked.get(key))
 }
 
 /**
  * Rasterize a scene for a theme before it is applied, timed: both the live
  * bitmap and the baked WebP, from one draw, so applying it draws nothing
  * more. `ok: false` (with the ms it took) when the draw passed the ceiling:
- * the spec is then recorded as too heavy, and the caller applies nothing.
- * Without a browser canvas it does nothing and passes.
+ * the caller then applies nothing. Without a browser canvas it does nothing
+ * and passes.
  */
 export async function prerasterize(t: Theme, scene: SceneSpec): Promise<{ ok: boolean; ms: number }> {
   if (!canRaster()) return { ok: true, ms: 0 }
@@ -134,8 +149,8 @@ export async function prerasterize(t: Theme, scene: SceneSpec): Promise<{ ok: bo
   const r = renderFor(t, scene, { w: out.w, h: out.h })
   if (!r || r.errors.length) return { ok: true, ms: 0 }
   const key = bakeKey(t, scene)
-  const both = await rasterBoth(scene, { live: `live:${key}`, baked: `baked:${key}` }, r.svg, out.w, out.h, r.grain)
-  if (both.heavy) return { ok: false, ms: Math.round(both.ms) }
+  const both = await rasterBoth({ live: `live:${key}`, baked: `baked:${key}` }, r.svg, out.w, out.h, r.grain)
+  if (both.slow) return { ok: false, ms: Math.round(both.ms) }
   if (both.live) putUrl(live, key, both.live, LIVE_MAX)
   if (both.baked) putUrl(baked, key, both.baked, BAKED_MAX)
   return { ok: true, ms: Math.round(both.ms) }
@@ -149,7 +164,7 @@ export function useStandInBaker(t: ComputedRef<Theme>) {
     const scene = th.look.lab?.["wallpaper-scene"] ?? null
     if (!isStandIn(th, scene) || showsLiveScene(th)) return
     const key = bakeKey(th, scene)
-    if (baked.has(key) || baking.has(key) || heavyMs(scene) !== undefined) return
+    if (baked.has(key) || baking.has(key)) return
     baking.add(key)
     bake(th, scene, key)
       .catch(() => {})
@@ -204,7 +219,7 @@ export function useWallpaper(t: ComputedRef<Theme>): ComputedRef<WallpaperPaint>
       const url = live.get(key)
       // A stand-in waits for its own WebP (the baker renders it); it shows a
       // live bitmap already made in the other mode, but never renders one.
-      if (!url && !standIn) requestLive(spec, key, r.svg, out.w, out.h)
+      if (!url && !standIn) requestLive(key, r.svg, out.w, out.h)
       if (url) shown = key
       const fallback = shown ? (live.get(shown) ?? null) : null
       return { style: bg(url ?? fallback, th.comp.background), grain: spec.grain, scene: spec, subjects }

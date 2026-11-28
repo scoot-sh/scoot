@@ -152,15 +152,18 @@ rasterizer at 1080p on a 4 vCPU machine:
   canvas-sized blobs (about 600 ms) do, within 1.08x; the slowest took
   0.95x their time. `lab/scripts/raster-fuzz.cjs` measures this.
 - **A hard ceiling backs it.** `lab.composeWallpaper` rasterizes the scene
-  before applying it and times the draw. A draw over 2 s changes nothing,
-  returns an error with the time it took, and the spec is refused at once
-  from then on in this browser.
+  before applying it and times the draw. A draw over 2 s changes nothing
+  and returns an error with the time it took; until the page reloads,
+  `composeWallpaper` and `lab.generateLook` refuse that spec at once. The
+  wallpaper on screen is never hidden: a slow raster while painting just
+  finishes.
 - **Reloads draw nothing.** Bitmaps are cached in the browser (IndexedDB),
-  keyed by scene, palette and size, so a reload paints the cached bitmap.
-  With eight blobs saved, a reload showed the bitmap in 0.8 s, against 1.6 s
-  when it rasterized. The page draws a scene once, so switching workspaces
-  does not redraw it.
-  Without IndexedDB the page still works and redraws on reload.
+  keyed by scene, palette, size and renderer version, so a reload paints the
+  cached bitmap. With eight blobs saved, a reload showed the bitmap in
+  0.8 s, against 1.6 s when it rasterized. The page draws a scene once, so
+  switching workspaces does not redraw it. If IndexedDB is missing, blocked
+  or does not answer within 0.3 s, the page stops using it for the session
+  and draws instead.
 
 A saved scene that is over the budget when the page loads (saved by an
 older build) is dropped. Building the markup is guarded separately (8 MB or
@@ -221,8 +224,12 @@ the scene rendered with its grain, WebP at quality 0.9 (`exportLook()`'s
 `wallpaperFile` says the same). In the page the call returns `dataUrl`. Over
 WebMCP, `lab_wallpaper_file` returns the base64 bytes in chunks of up to one
 million characters: call it with `offset: 0`, then with `offset` set to the
-returned `next` until `next` is null, and decode the joined `data`. Width
-2560 or 3840 renders the same scene for a larger output.
+returned `next` until `next` is null, and decode the joined `data`. At the
+output's size the WebP is the bitmap the page already shows, so exporting
+it draws nothing. Other widths (2560 or 3840 for a larger output) and PNG
+draw the scene once more, and a scene whose cost scaled by its pixels
+passes the raster budget is refused: at 3840 a scene may cost at most a
+quarter of the budget. The encode runs off the main thread.
 
 ## Use this look with Nix
 
