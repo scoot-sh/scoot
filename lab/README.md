@@ -1,0 +1,295 @@
+# scoot design lab
+
+A web recreation of the scoot desktop and its apps, drawn from a look's
+tokens, for designing new looks before writing any Rust. It reads the shipped
+looks straight from `../looks/*/look.toml` and their example desktops from
+`../docs/examples/`, so those presets are the shipped files. It also lists
+eight lab-only looks from `src/looks/` (six flagships first); they never
+ship from here. [LOOKS.md](LOOKS.md) describes each one, which shipped look
+it would replace, and what scoot needs before it could ship.
+
+```sh
+cd lab
+pnpm install
+pnpm dev          # http://localhost:5173
+pnpm test         # vitest: tokens, derivations, contrast, seeds, layout math
+pnpm typecheck
+pnpm build        # static site in dist/
+NODE_PATH=<dir with playwright> node scripts/wallpapers.cjs [name ...] [--sizes DIR]
+                  # rasterize the lab looks' scene specs to wallpaper.webp
+                  # (--sizes also writes 1440p and 4K and prints file sizes)
+
+# Parity with the real validator (CI runs this):
+cargo build -p scoot-look
+SCOOT_LOOK_BIN=../target/debug/scoot-look pnpm parity
+```
+
+The lab ports `scoot-look validate`'s rules, so a look it calls valid should
+validate in scoot too. `pnpm parity` checks that: it runs both over the
+shipped looks, the lab looks in `src/looks/`, seed-generated looks and a list
+of edge cases ([`tests/fixtures.ts`](tests/fixtures.ts)) and fails when their verdicts
+differ. A look unlike any of those can still disagree; `scoot-look validate`
+is the authority.
+
+## What it shows
+
+- **The desktop** at a virtual 1920×1080 or 1280×800 output: scootbg
+  wallpaper modes, scrolling columns with the compositor's gaps, focus rings
+  (outside the window, clamped to gap/2) and staircase corners, scootbar
+  with every module kind and its popups, scootlaunch, a scootnotify stack, the
+  wob OSD and the swaylock-effects lock screen. Geometry follows the Rust
+  sources (`scoot-core` layout math, `scootlaunch/src/layout.rs`,
+  `scootnotify/src/view/layout.rs`, `scootui/src/popup/layout.rs`).
+- **The editor**: every look leaf with scoot's names, types, ranges and
+  fallbacks; per-app keys (`apps.<app>`, the scoot-look allowlist); the
+  desktop config around a look (gap, bar geometry, animation), which is user
+  config and never exported in look.toml; a three-seed generator (base,
+  accent, contrast in OKLCH); WCAG and APCA contrast per pair, with scoot's
+  refusing pairs marked; look.toml import and export; A/B compare.
+  Switching looks keeps your edits to each one (the look menu shows
+  "edited"); Revert drops them.
+- **Keyboard** (Alt stands in for Super): Alt+h/l focus column, Alt+j/k focus
+  window, Alt+Shift+h/l move column, Alt+1–9 workspace, Alt+r cycle width,
+  Alt+Return terminal, Alt+q close, Alt+d launcher, Alt+Shift+t next look,
+  Alt+Esc lock, Esc closes the launcher, popup or lock.
+
+## The fidelity gate
+
+Every effect the lab draws is either **native** (scootui or the compositor
+draws it today) or **`gap:<id>`** (needs new work in scoot). Gap effects are
+switched on by proposed `lab.*` tokens; `lab.gaps()` lists each with its
+description and CPU cost. "scoot-native only" draws
+native effects alone, so the picture is what ships; "aspirational" (the
+default) also draws gap effects and badges each surface that uses one.
+
+Lab tokens never break a look: export writes them as trailing
+`# lab.<key> = <json>` comments, which scoot ignores and import reads back.
+A `# lab.` comment that is not a lab token, or has a bad value, is skipped
+with a warning.
+
+## Agent bridge
+
+Two layers, both available from the page (`window.agent`, `window.lab`) and,
+in a browser with WebMCP (`document.modelContext`), as tools:
+
+- **ui-sdk's `createAgent()`**: every control is a ui-sdk component named by
+  what it sets, so `agent.snapshot()`, `agent.query()` and `agent.act()`
+  drive the page. Token fields are labelled with the token path; sections
+  disambiguate (`"Palette > palette.accent"`). Over WebMCP these are
+  ui-sdk's generic page tools (`snapshot`, `query`, `act`), not part of the
+  lab's API: prefer the `lab_*` tools below, which validate their input and
+  return the reason for a refusal.
+
+  ```js
+  await agent.act({ steps: [
+    { ref: "Look", action: "setValue", args: ["Moonrise"] },
+    { ref: "Palette > palette.accent", action: "setValue", args: ["#ff7a59"] },
+    { ref: "scoot-native only", action: "setChecked", args: [true] },
+    { ref: "Surface launcher", action: "setPressed", args: [true] },
+  ] })
+  ```
+
+- **`lab`**, for whole-look work (also registered as WebMCP `lab_*` tools):
+
+  | Call | Does |
+  |---|---|
+  | `lab.listLooks()` | shipped looks, and what slots a and b show |
+  | `lab.applyLook(name, slot?, { fresh? })` | apply a shipped look to slot `a` or `b`; slot `a` keeps its edits as a draft and gets them back next time, `fresh: true` loads the shipped file |
+  | `lab.revertLook()` | drop slot `a`'s edits |
+  | `lab.exportLook(slot?)` | `{ toml, scene, nix, wallpaper, wallpaperFile }`: look.toml, the wallpaper scene JSON, look.nix (see [Use this look with Nix](#use-this-look-with-nix)), the wallpaper's file name and how to get its bytes |
+  | `lab.importLook(toml, slot?)` | look.toml in; returns `errors` (refused) and `warnings` |
+  | `lab.describeTokens()` | every settable path (look leaves, `apps.<app>.<key>`, `lab.*`, `desktop.*`) with its type, range or options and fallback; the palette roles and what each falls back to; the bundled fonts |
+  | `lab.setToken(path, value, slot?)`, `lab.setTokens({...})` | `palette.accent`, `apps.scootbar.bar.padding`, `lab.hairline`, `desktop.layout.gap`; `null` unsets; refused values return the reason; a font the lab does not bundle is set but returns a warning (scoot uses it if fontconfig finds it, the lab draws a fallback) |
+  | `lab.generateFromSeeds({ base, accent, contrast }, slot?)` | repaint from three seeds, keeping fonts, shape and wallpaper |
+  | `lab.toggleSurface(name, on?)`, `lab.setPopup(kind)` | wallpaper, windows, bar, popup, launcher, notifications, osd, lock, agent |
+  | `lab.scene(action, index?)`, `lab.setNotifications(n)` | focus-left, focus-right, or workspace 0-3 (0: terminal, music, browser; 1: files, chat, editor; 2: calm; 3: dense); 1-4 notification cards |
+  | `lab.describeCatalog()`, `lab.wallpaperSchema()`, `lab.validateWallpaper(spec)` | the wallpaper primitives, the scene spec's JSON Schema, a dry-run check |
+  | `lab.presetScene(name)` | a look's own scene spec, to read and remix |
+  | `lab.composeWallpaper(spec, slot?)`, `lab.generateLook(opts)`, `lab.critique(slot?)`, `lab.wallpaperFile(opts?)` | see [Designing with an agent](#designing-with-an-agent) |
+  | `lab.setBadges(on)` | hide the gap badges for a clean capture |
+  | `lab.setFidelity("native" \| "aspirational")` | the fidelity gate |
+  | `lab.setOutput("1920x1080" \| "1280x800")`, `lab.compare(name \| null)`, `lab.setBarLayout("example" \| "all")` | stage |
+  | `lab.snapshot()` | state as data: resolved palette, validation, contrast and APCA failures, gap ids set and drawn |
+  | `lab.gaps()` | every gap id with its description and CPU cost |
+
+  With agent-browser: `agent-browser open http://localhost:5173` then
+  `agent-browser eval "lab.snapshot()"`.
+
+  Every `lab.*` call returns `{ ok: false, error }` for a bad argument
+  instead of throwing, in the page and over WebMCP.
+
+## Designing with an agent
+
+A wallpaper is a scene spec: plain JSON, layers of primitives (sky, ridges,
+sun, spires, forest, aurora, halftone, water, ...) whose colors are palette
+roles (`horizon`, `near`, `accent`, `green`, ...) rather than hex values, so
+the same scene re-themes with any look. `lab.presetScene(name)`
+(`lab_preset_scene`) returns a lab look's scene to read and remix;
+`lab.wallpaperSchema()` (`lab_wallpaper_schema`) is the schema and
+`lab.describeCatalog()` (`lab_describe_catalog`) the primitives with their
+params, ranges and costs. Positions are fractions of the canvas or anchors:
+`focus` is where the default strip leaves the wallpaper visible (the right
+third), `horizon`, and `bar` (the bottom of the bar band, which should stay
+calm).
+
+Limits keep a spec from stalling the page: at most 24 layers, 12 blurred
+layers and 2 water layers, an estimated 40,000 elements, and a raster cost
+of 8.5 full-canvas filter passes (one Gaussian blur over the whole 1920x1080
+canvas is one pass; eight canvas-sized blurs fit). Every layer costs what it
+paints: each fill, gradient, pattern, mask and filter costs the share of the
+canvas it covers. Blurs, drop shadows and noise textures cost most, then
+masks (a pattern's fade and a sun's bands each mask the whole canvas), then
+gradients and patterns over the whole canvas. A water layer's mirror
+doubles the whole total before it. `lab.validateWallpaper` reports a spec's
+`elements` and `raster`. Past a limit, the spec is refused with the reason,
+and nothing changes.
+
+What the page guarantees, measured in headless Chromium's software
+rasterizer at 1080p on a 4 vCPU machine:
+
+- **The cost is an upper bound.** Across 300 random valid specs and the
+  worst cases found earlier, no spec took longer per pass than eight
+  canvas-sized blobs (about 600 ms) do, within 1.08x; the slowest took
+  0.95x their time. `lab/scripts/raster-fuzz.cjs` measures this.
+- **A hard ceiling backs it.** `lab.composeWallpaper` rasterizes the scene
+  before applying it and times the draw. A draw over 2 s changes nothing
+  and returns an error with the time it took; until the page reloads,
+  `composeWallpaper` and `lab.generateLook` refuse that spec at once. The
+  wallpaper on screen is never hidden: a slow raster while painting just
+  finishes.
+- **Reloads draw nothing.** Bitmaps are cached in the browser (IndexedDB),
+  keyed by scene, palette, size and renderer version, so a reload paints the
+  cached bitmap. With eight blobs saved, a reload showed the bitmap in
+  0.8 s, against 1.6 s when it rasterized. The page draws a scene once, so
+  switching workspaces does not redraw it. If IndexedDB is missing, blocked
+  or does not answer within 0.3 s, the page stops using it for the session
+  and draws instead.
+
+A saved scene that is over the budget when the page loads (saved by an
+older build) is dropped. Building the markup is guarded separately (8 MB or
+2.5 s).
+
+A typical session (WebMCP tool names in brackets):
+
+```js
+lab.describeTokens()                     // [lab_describe_tokens] every token path, palette roles, bundled fonts
+lab.describeCatalog()                    // [lab_describe_catalog] primitives, params, ranges, costs, examples
+lab.presetScene("hearth")                // [lab_preset_scene] a worked example to remix
+lab.generateLook({                       // [lab_generate_look] a whole look in slot a
+  seeds: { base: "#14161c", accent: "#e0a458", contrast: 65 },
+  name: "harbor", title: "Harbor",
+  wallpaperSpec: {
+    version: 1, seed: 12, grain: 0.04, horizon: 0.7,
+    layers: [
+      { type: "sky", stops: [[0, "sky-top"], [0.6, "sky-mid"], [1, "horizon"]] },
+      { type: "stars", count: 160, top: "bar", bottom: 0.5 },
+      { type: "sun", x: "focus", y: { at: "horizon", d: -0.14 }, r: 150, bands: 5 },
+      { type: "ridges", count: 4, amp: 110, roughness: 0.5, mist: 0.4 },
+      { type: "water", y: "horizon", mirror: 0.4 },
+    ],
+  },
+})
+await lab.critique()                     // [lab_critique] everything to fix, as sentences in `issues`
+lab.composeWallpaper({ ...spec, seed: 13 })  // [lab_compose_wallpaper] iterate on the scene
+lab.setFidelity("native")                // [lab_set_fidelity] what ships today
+lab.exportLook()                         // [lab_export_look] look.toml + scene JSON + look.nix
+```
+
+`generateLook` starts from a lab look (`from`, default `hearth` for dark
+seeds and `linen` for light) and keeps its fonts, shape, effects, gap-effect
+tokens and desktop config; its result lists what it kept in `inherited`.
+`from: null` starts clean: scoot's default fonts and shape, no gap effects,
+the default desktop, and no wallpaper unless you pass one. The look menu
+shows the new look's title.
+
+`critique()` lists every problem as a sentence in `issues`: invalid tokens,
+WCAG and APCA failures, a busy bar band (luminance spread over 0.05), each
+subject that is covered or off-screen, and expensive gap effects. Contrast is
+checked twice: palette pairs, and the pairs as the scene draws them in both
+fidelity modes (`contrast.drawn.native` and `.aspirational`): bar text over
+the wallpaper behind it, the launcher's rows and selected row, popups and
+notification cards, with per-app colors and surface opacity applied.
+`gaps.costs` counts the CPU cost of what the current mode draws;
+`gaps.setCosts` counts every gap effect the look sets.
+
+To see the result, screenshot the stage (`agent-browser screenshot`, or the
+`.frame` element), or call `lab.wallpaperFile({ type: "png", width: 960 })`
+for the wallpaper alone.
+
+### The wallpaper file
+
+A composed look names its wallpaper `wallpaper-<hash>.webp`. That file is
+`lab.wallpaperFile({ type: "webp", width: 1920 })` at the 1920×1080 output:
+the scene rendered with its grain, WebP at quality 0.9 (`exportLook()`'s
+`wallpaperFile` says the same). In the page the call returns `dataUrl`. Over
+WebMCP, `lab_wallpaper_file` returns the base64 bytes in chunks of up to one
+million characters: call it with `offset: 0`, then with `offset` set to the
+returned `next` until `next` is null, and decode the joined `data`. At the
+output's size the WebP reuses the bitmap baked by the last
+`composeWallpaper` or `generateLook`, so that export draws nothing; for a
+look you have not composed it draws the scene once. Other widths (2560 or 3840 for a larger output) and PNG
+draw the scene once more, and a scene whose cost scaled by its pixels
+passes the raster budget is refused: at 3840 a scene may cost at most a
+quarter of the budget. The encode runs off the main thread.
+
+## Use this look with Nix
+
+The File tab's "Download bundle" writes `<name>.zip`, which holds
+`scoot-looks/<name>/` with `look.toml`, the wallpaper, `wallpaper.scene.json`
+and `look.nix`. Unzip it in the folder that holds your `home.nix`:
+
+```sh
+unzip ~/Downloads/<name>.zip -d ~/.config/home-manager
+```
+
+and import the module:
+
+```nix
+imports = [ ./scoot-looks/<name>/look.nix ];
+```
+
+`look.nix` turns on scoot and its desktop profile (`programs.scoot.enable`
+and `programs.scoot.desktop.enable`: the bar, launcher and notifications),
+adds the folder to `programs.scoot.looks`, makes it the default
+(`programs.scoot.look`), and sets the desktop config the look was designed
+with on the real options: `programs.scoot.settings.layout` and
+`.animation`, `programs.scootbar.settings`, `programs.scootlaunch.settings`
+and `programs.scootnotify.settings`. Every value is a `lib.mkDefault`, so
+anything you set yourself wins: set `programs.scoot.desktop.enable = false`
+to keep the look without the profile, and a list you set (bar modules,
+column widths) replaces the look's instead of adding to it. Setting `looks`
+replaces the default list, so add the shipped names you want to keep. foot's
+alpha and the lab's proposed tokens are comments: they have no scoot option.
+
+`scripts/check-nix-export.sh` checks exported bundles against the
+repository's own modules (a parse, then a module evaluation with the stubs
+`nix/tests.nix` uses, once alone and once under a user module that sets the
+same keys); `NIX_EXPORT_CHECK=1 pnpm test` runs it on three looks.
+
+## Layout
+
+```
+src/tokens/    schema (leaves, allowlist), grammar, validate, toml, resolve, color
+               (WCAG, APCA, OKLCH), contrast, seeds, desktop, lab-ext, presets,
+               notify (header-first card), wallpaper (gradient accents),
+               describe (lab.describeTokens, bundled fonts)
+src/looks/     lab-only looks: look.toml, desktop config, wallpaper.scene.json, wallpaper.webp
+src/wallpaper/ the wallpaper generator: svg (PRNG, noise, context), prims (drawing),
+               palette (roles), catalog (primitives), spec (validator, schema), render,
+               grain (baked grain, file names)
+src/design.ts  compose, generate, critique and export (look.toml, scene, look.nix)
+scripts/       wallpapers.cjs (rasterize scene specs), check-nix-export.sh/.nix
+src/scene/     Desktop, Wallpaper (+ wallpaper.ts), Strip, Window, clients/ (terminal,
+               editor, btop, browser, files, music, chat), bar/, Launcher,
+               NotifyStack, Osd, Lock, Badges; layout.ts and motion.ts (pure);
+               drawn.ts (the contrast pairs the scene draws, the launcher's selected row)
+src/editor/    the editor sheet and its tabs
+src/agent.ts   createAgent, WebMCP, window.lab
+src/fidelity.ts  gap ids, descriptions, CPU costs
+tests/         vitest
+```
+
+Icons are Material Design Icons paths (Apache-2.0) for the Nerd Font
+codepoints the example bars name; fonts are Noto Sans Mono, Fira Code, Inter,
+JetBrains Mono, IBM Plex Sans and Mono, and Fraunces (all OFL). The header
+notification card follows Hokum (github.com/anomalyco/hokum, MIT).

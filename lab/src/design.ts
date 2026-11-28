@@ -1,0 +1,732 @@
+// Whole-look design actions for agents and the editor: compose a wallpaper
+// from a scene spec, build a look from three seeds, critique a look with
+// machine-readable checks, and export a look as look.toml + scene JSON +
+// look.nix (+ the wallpaper). Every function returns data and never throws;
+// agent.ts wraps them as `lab.*` and WebMCP tools.
+
+import { GAP_BY_ID, type CpuCost } from "./fidelity"
+import { setToken, type Slot } from "./edit"
+import { applyPreset, OUTPUTS, state, drawnGaps, type FidelityMode } from "./state"
+import { drawnPairs } from "./scene/drawn"
+import { buildTheme, type Theme } from "./scene/theme"
+import { columnOffsets, columnWidth, distribute, usableArea, type Rect } from "./scene/layout"
+import { bakedWebp, geometryOf, prerasterize, renderFor, wallPaletteOf } from "./scene/wallpaper"
+import { RASTER_CEILING_MS, refuse, refusedMs } from "./scene/raster"
+import { allPairs } from "./tokens/contrast"
+import { isHex } from "./tokens/color"
+import { isName } from "./tokens/grammar"
+import { clip } from "./clip"
+import { activeGaps, type LabExt } from "./tokens/lab-ext"
+import { lookNix } from "./tokens/nix"
+import { PRESETS, presetByName } from "./tokens/presets"
+import { resolveLook } from "./tokens/resolve"
+import { generateFromSeeds, seedTemplate } from "./tokens/seeds"
+import type { Look } from "./tokens/schema"
+import { defaultDesktop, type DesktopConfig } from "./tokens/desktop"
+import { exportLook } from "./tokens/toml"
+import { validateLook } from "./tokens/validate"
+import { svgDataUrl } from "./wallpaper/render.ts"
+import { addGrainPixels, GRAIN_SEED, sceneHash } from "./wallpaper/grain.ts"
+import { LIMITS, specFile, specHash, validateSpec, type SceneSpec } from "./wallpaper/spec.ts"
+
+type Fail = { ok: false; error: string; errors?: string[] }
+const fail = (error: string, errors?: string[]): Fail => (errors ? { ok: false, error, errors } : { ok: false, error })
+
+function slotOf(slot: unknown): Slot | null {
+  return slot === undefined || slot === "a" ? "a" : slot === "b" ? "b" : null
+}
+function target(slot: Slot) {
+  if (slot === "a") return { look: state.look, desktop: state.desktop, basePreset: state.basePreset }
+  return state.compare ? { look: state.compare.look, desktop: state.compare.desktop, basePreset: state.compare.basePreset } : null
+}
+function themeOf(slot: Slot): Theme | null {
+  const t = target(slot)
+  return t ? buildTheme(t.look, t.desktop, t.basePreset) : null
+}
+
+export { sceneHash }
+
+// --- compose ---------------------------------------------------------------------
+
+/**
+ * Validate a scene spec, render it, rasterize it (timed), and only then make
+ * it the slot's wallpaper (lab.wallpaper-scene) and point the look's image
+ * at the file it rasterizes to. A spec that is refused, fails to render or
+ * takes over RASTER_CEILING_MS to rasterize changes nothing (not the look,
+ * not what the page saves); one that took too long is refused at once for
+ * the rest of this page session. The slot's look must not change while the
+ * raster runs, and of overlapping composes only the latest commits. Until
+ * the file exists, native mode shows the scene's own render with its grain,
+ * which is that file.
+ */
+export async function composeWallpaper(spec: unknown, slot: unknown = "a") {
+  const s = slotOf(slot)
+  if (!s) return fail('slot must be "a" or "b"')
+  if (!target(s)) return fail("no look B: turn compare on first")
+  const v = validateSpec(spec)
+  if (!v.spec) return fail("the scene spec was refused", v.errors)
+  const known = refusedMs(v.spec)
+  if (known !== undefined) return fail(tooSlow(known, v.raster))
+  const t = themeOf(s)!
+  const r = renderFor(t, v.spec)
+  if (!r) return fail("render failed")
+  if (r.errors.length) return fail("the scene failed to render", r.errors)
+  // Rasterize before anything changes: the bitmap the page will show.
+  const gen = ++composing
+  const look = target(s)!.look
+  let pre: Awaited<ReturnType<typeof prerasterize>>
+  try {
+    pre = await prerasterize(t, v.spec)
+  } catch (e) {
+    return fail(`the scene failed to rasterize: ${clip(String((e as Error)?.message ?? e), 120)}`)
+  }
+  if (!pre.ok) {
+    refuse(v.spec, pre.ms)
+    return fail(tooSlow(pre.ms, v.raster))
+  }
+  if (gen !== composing) return fail("a later compose replaced this one; nothing changed")
+  if (target(s)?.look !== look) return fail("the look changed while composing; nothing changed")
+  return atomically(() => composeInto(v.spec, s))
+}
+
+/** The latest compose; an earlier one still rasterizing does not commit. */
+let composing = 0
+
+const tooSlow = (ms: number, raster: number) =>
+  `too slow to rasterize: the scene took ${ms} ms to draw here, over the ${RASTER_CEILING_MS} ms ceiling (its estimate was ${raster} of the ${LIMITS.raster}-pass budget), so nothing changed and this spec is refused for the rest of this page session; simplify it`
+
+function composeInto(spec: unknown, s: Slot) {
+  const v = validateSpec(spec)
+  if (!v.spec) return fail("the scene spec was refused", v.errors)
+  const file = specFile(v.spec)
+  const r = renderFor(themeOf(s)!, v.spec)
+  if (!r) return fail("render failed")
+  if (r.errors.length) return fail("the scene failed to render", r.errors)
+  const err = setToken("lab.wallpaper-scene", v.spec, s) ?? setToken("wallpaper.image", file, s) ?? setToken("wallpaper.mode", "fill", s)
+  if (err) return fail(err)
+  state.uploads[file] = svgDataUrl(r.svg)
+  return { ok: true as const, file, elements: v.elements, raster: v.raster, layers: v.spec.layers.length, subjects: r.subjects.map(({ type, x, y }) => ({ type, x: Math.round(x), y: Math.round(y) })) }
+}
+
+/**
+ * Run a change to the looks; when it fails (a `{ ok: false }` result or a
+ * throw) put slot A, slot B, the desktop, the base preset and the drafts
+ * back as they were, in the same tick, so the page never saves half a change.
+ */
+function atomically<R extends { ok: boolean }>(fn: () => R): R | Fail {
+  const capture = () => JSON.stringify({ look: state.look, desktop: state.desktop, basePreset: state.basePreset, compare: state.compare, drafts: state.drafts })
+  const snap = capture()
+  const undo = () => {
+    // A change refused before it touched anything (most refusals) is left
+    // alone: writing the same state back would still save and re-render.
+    if (capture() === snap) return
+    const b = JSON.parse(snap) as Pick<typeof state, "look" | "desktop" | "basePreset" | "compare" | "drafts">
+    state.look = b.look
+    state.desktop = b.desktop
+    state.basePreset = b.basePreset
+    state.compare = b.compare
+    state.drafts = b.drafts
+  }
+  try {
+    const r = fn()
+    if (!r.ok) undo()
+    return r
+  } catch (e) {
+    undo()
+    return fail(`nothing changed: ${(e as Error)?.message ?? String(e)}`)
+  }
+}
+
+// --- generate ----------------------------------------------------------------------
+
+export interface GenerateOptions {
+  seeds: { base: string; accent: string; contrast?: number }
+  name: string
+  title?: string
+  description?: string
+  /** A scene spec for the wallpaper; default: the base look's scene, re-themed (none for a clean start). */
+  wallpaperSpec?: unknown
+  /**
+   * The lab look to start from (fonts, shape, effects, gap effects, desktop
+   * config, wallpaper scene); default hearth (dark seeds) or linen (light).
+   * `null` is a clean start: scoot's defaults, no gap effects, no app
+   * overrides, the default desktop. `base` is the same option.
+   */
+  from?: string | null
+  base?: string | null
+}
+
+/** What a generated look took from its base, so nothing arrives unannounced. */
+export interface Inherited {
+  from: string | null
+  fonts: Record<string, unknown>
+  shape: Record<string, unknown>
+  effects: Record<string, unknown>
+  /** apps.<app> tables kept (color keys are dropped: the seeds repaint them). */
+  apps: string[]
+  /** lab.* tokens kept: gap effects that draw only in aspirational mode. */
+  lab: string[]
+  /** Where the desktop config (gap, bar, launcher, notifications) came from. */
+  desktop: string
+  wallpaper: "spec" | "base scene" | "none"
+}
+
+/** Check three seeds; null when they are usable. */
+export function checkSeeds(seeds: unknown): string | null {
+  if (!seeds || typeof seeds !== "object" || Array.isArray(seeds)) return "seeds must be { base, accent, contrast? }"
+  const s = seeds as Record<string, unknown>
+  if (!isHex(s.base)) return "seeds.base must be #rrggbb"
+  if (!isHex(s.accent)) return "seeds.accent must be #rrggbb"
+  if (s.contrast !== undefined && (typeof s.contrast !== "number" || !Number.isFinite(s.contrast) || s.contrast < 30 || s.contrast > 100))
+    return "seeds.contrast must be a number 30 to 100"
+  return null
+}
+
+/** Repaint a slot from seeds, keeping fonts, shape, effects and wallpaper. */
+export function seedLook(seeds: unknown, slot: Slot = "a") {
+  const bad = checkSeeds(seeds)
+  if (bad) return fail(bad)
+  const t = target(slot)
+  if (!t) return fail("no look B: turn compare on first")
+  const s = seeds as { base: string; accent: string; contrast?: number }
+  const current = t.look
+  const { look, surfaces } = generateFromSeeds({ base: s.base, accent: s.accent, contrast: s.contrast ?? 60 }, current.name, current)
+  look.title = current.title
+  look.description = current.description
+  // Drop app color overrides that would fight the new palette.
+  for (const table of Object.values(look.apps)) for (const k of Object.keys(table)) if (/color|^colors\./.test(k)) delete table[k]
+  if (look.lab) look.lab = { ...look.lab, "surface-2": surfaces[1], "surface-3": surfaces[2] }
+  if (slot === "a") state.look = look
+  else state.compare!.look = look
+  return { ok: true as const, palette: look.palette, errors: validateLook(look) }
+}
+
+/** Build a whole look in slot A: a base look (or a clean start), seeded colors, a name and a wallpaper. */
+export function generateLook(opts: unknown) {
+  if (!opts || typeof opts !== "object" || Array.isArray(opts)) return fail("options must be { seeds, name, title?, description?, wallpaperSpec?, from? }")
+  const o = opts as GenerateOptions
+  const bad = checkSeeds(o.seeds)
+  if (bad) return fail(bad)
+  if (!isName(o.name)) return fail("name must match [a-z0-9-]{1,32}")
+  if (presetByName(o.name)) return fail(`name ${o.name} is taken by a preset; pick another`)
+  for (const k of ["title", "description"] as const)
+    if (o[k] !== undefined && (typeof o[k] !== "string" || o[k]!.length > 120)) return fail(`${k} must be text up to 120 characters`)
+  if (o.from !== undefined && o.base !== undefined && o.from !== o.base) return fail("from and base are the same option: give one")
+  const dark = resolveDark(o.seeds.base)
+  const fallback = dark ? "hearth" : "linen"
+  const pick = o.from !== undefined ? o.from : o.base
+  const clean = pick === null
+  const from = clean ? fallback : (pick ?? fallback)
+  const base = typeof from === "string" ? presetByName(from) : undefined
+  if (!base || base.origin !== "lab") return fail(`from must name a lab look (${PRESETS.filter((p) => p.origin === "lab").map((p) => p.name).join(", ")}) or be null for a clean start`)
+  // Check the spec before changing anything.
+  const specIn = o.wallpaperSpec ?? (clean ? undefined : base.look.lab?.["wallpaper-scene"])
+  const v = specIn === undefined ? null : validateSpec(specIn)
+  if (v && !v.spec) return fail("the wallpaper spec was refused", v.errors)
+  const known = v?.spec ? refusedMs(v.spec) : undefined
+  if (known !== undefined) return fail(tooSlow(known, v!.raster))
+  return atomically(() => {
+    applyPreset(from, "a", { fresh: true })
+    if (clean) {
+      const fresh = seedTemplate()
+      fresh.name = o.name
+      state.look = fresh
+      state.desktop = defaultDesktop()
+    }
+    const seeded = seedLook(o.seeds, "a")
+    if (!seeded.ok) return seeded
+    const look = state.look
+    look.name = o.name
+    look.title = o.title ?? o.name
+    look.description = o.description ?? `Seeded from ${o.seeds.base} and ${o.seeds.accent}.`
+    look.polarity = dark ? "dark" : "light"
+    if (look.wallpaper) look.wallpaper.fill = look.palette.background
+    if (!v?.spec && look.wallpaper?.image) {
+      // The base's wallpaper file is the base's; a clean start has none.
+      setToken("wallpaper.color", look.palette.background, "a")
+    }
+    const composed = v?.spec ? composeInto(v.spec, "a") : null
+    if (composed && !composed.ok) return composed
+    const inherited: Inherited = {
+      from: clean ? null : from,
+      fonts: { ...look.fonts },
+      shape: { ...look.shape },
+      effects: { ...look.effects },
+      apps: Object.keys(look.apps),
+      lab: Object.keys(look.lab ?? {}).filter((k) => k !== "wallpaper-scene" && k !== "surface-2" && k !== "surface-3"),
+      desktop: clean ? "scoot's defaults" : `${from}'s desktop config`,
+      wallpaper: o.wallpaperSpec !== undefined ? "spec" : v?.spec ? "base scene" : "none",
+    }
+    const note = clean
+      ? "clean start: scoot's default fonts and shape, no gap effects, the default desktop"
+      : `kept from ${from}: fonts, shape, effects, ${inherited.lab.length} gap-effect token(s) (aspirational mode only), ${inherited.apps.length ? `apps.${inherited.apps.join(", apps.")} and ` : ""}its desktop config; pass from: null for a clean start`
+    return { ok: true as const, name: look.name, from: clean ? null : from, inherited, note, palette: look.palette, validation: validateLook(look), wallpaper: composed }
+  })
+}
+
+function resolveDark(hex: string): boolean {
+  const n = parseInt(hex.slice(1), 16)
+  const lin = (c: number) => {
+    const s = c / 255
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255) < 0.18
+}
+
+// --- critique ------------------------------------------------------------------------
+
+/** The window rects of the active workspace, as the Strip lays them out. */
+export function windowRects(t: Theme): Rect[] {
+  const out = OUTPUTS[state.output]
+  const gap = t.desktop.layout.gap
+  const bar = state.surfaces.bar ? { edge: t.bar.edge, exclusive: t.bar.height + (t.bar.edge === "top" ? t.bar.margin[0] : t.bar.margin[2]) } : null
+  const area = usableArea(out, gap, bar)
+  const ws = state.workspaces[state.activeWorkspace]!
+  const props = t.desktop.layout.columnWidths
+  const widths = ws.columns.map((c) => columnWidth(area.w, gap, props[c.width % props.length] ?? 0.5))
+  const offs = columnOffsets(widths, gap)
+  const rects: Rect[] = []
+  if (!state.surfaces.windows) return rects
+  ws.columns.forEach((col, ci) => {
+    const hs = distribute(area.h, col.windows.length, gap)
+    let y = area.y
+    col.windows.forEach((_, wi) => {
+      const h = hs[wi] ?? 1
+      const x = area.x + (offs[ci] ?? 0) - ws.view
+      if (x + (widths[ci] ?? 0) > 0 && x < out.w) rects.push({ x, y, w: widths[ci] ?? 1, h })
+      y += h + gap
+    })
+  })
+  return rects
+}
+
+const inside = (r: Rect, x: number, y: number) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
+
+export interface Critique {
+  ok: true
+  look: string
+  /** The fidelity mode the costs and `contrast.drawn` describe. */
+  mode: FidelityMode
+  validation: { path: string; message: string }[]
+  contrast: {
+    /** Palette pairs (scoot-look's report plus the lab's), WCAG. */
+    failures: { pair: string; ratio: number; needs: number; refuses: boolean }[]
+    /** Palette pairs, APCA Lc. */
+    apca: { pair: string; lc: number; needs: number }[]
+    /** Pairs as the scene draws them (per-app colors, opacity over what is under, washes, islands), per mode. */
+    drawn: Record<FidelityMode, { pair: string; fg: string; bg: string; ratio: number; needs: number; lc: number; lcNeeds: number; where: string; passWcag: boolean; passApca: boolean }[]>
+  }
+  gaps: {
+    drawn: { id: string; cost: CpuCost }[]
+    set: { id: string; cost: CpuCost }[]
+    /** CPU cost of what is drawn in `mode` (native: nothing). */
+    costs: Record<CpuCost, number>
+    /** CPU cost of every gap effect the look sets, whatever the mode. */
+    setCosts: Record<CpuCost, number>
+  }
+  wallpaper: {
+    scene: boolean
+    elements: number | null
+    /** Estimated raster cost in full-canvas filter passes (the budget is LIMITS.raster). */
+    raster: number | null
+    bar: { band: number; stdev: number | null; calm: boolean | null; mean?: string; note?: string }
+    subjects: { type: string; x: number; y: number; visible: boolean; covered_by: string | null }[]
+    visibleShare: number
+  }
+  issues: string[]
+}
+
+const r2 = (n: number) => Number(n.toFixed(2))
+const r1 = (n: number) => Number(n.toFixed(1))
+
+/** Machine-readable checks on a slot's look, in the scene as it stands. */
+export async function critique(slot: unknown = "a"): Promise<Critique | Fail> {
+  const s = slotOf(slot)
+  if (!s) return fail('slot must be "a" or "b"')
+  const tgt = target(s)
+  if (!tgt) return fail("no look B: turn compare on first")
+  const mode = state.fidelity
+  const t = buildTheme(tgt.look, tgt.desktop, tgt.basePreset, mode)
+  const look = tgt.look
+  const r = resolveLook(look)
+  const pairs = allPairs(r)
+  const issues: string[] = []
+  const validation = validateLook(look)
+  for (const e of validation) issues.push(`invalid: ${e.path}: ${e.message}`)
+  const failures = pairs.filter((p) => !p.passWcag).map((p) => ({ pair: p.name, ratio: r2(p.ratio), needs: p.threshold, refuses: p.refuses }))
+  const apca = pairs.filter((p) => !p.passApca).map((p) => ({ pair: p.name, lc: r1(p.lc), needs: p.lcTarget }))
+  for (const f of failures) issues.push(`contrast: ${f.pair} is ${f.ratio}:1, needs ${f.needs}:1${f.refuses ? " (scoot refuses the look)" : ""}`)
+  for (const a of apca) issues.push(`apca: ${a.pair} is Lc ${a.lc}, needs Lc ${a.needs}`)
+  const costOf = (id: string) => GAP_BY_ID.get(id)?.cost ?? "free"
+  const drawn = drawnGaps(look, mode).map((id) => ({ id, cost: costOf(id) }))
+  const set = activeGaps(look.lab).map((id) => ({ id, cost: costOf(id) }))
+  const tally = (gs: { cost: CpuCost }[]) => {
+    const c: Record<CpuCost, number> = { free: 0, cheap: 0, moderate: 0, expensive: 0 }
+    for (const g of gs) c[g.cost]++
+    return c
+  }
+  const costs = tally(drawn)
+  const setCosts = tally(set)
+  if (costs.expensive) issues.push(`cpu: ${costs.expensive} expensive gap effect(s) drawn: ${drawn.filter((g) => g.cost === "expensive").map((g) => g.id).join(", ")}`)
+
+  // Wallpaper: where the subjects land against what the desktop leaves visible.
+  const out = OUTPUTS[state.output]
+  const spec = (look.lab as LabExt | undefined)?.["wallpaper-scene"]
+  const rendered = spec ? renderFor(t, spec) : null
+  if (rendered?.errors.length) for (const e of rendered.errors) issues.push(`wallpaper: ${e}`)
+  const k = rendered ? out.w / rendered.comp.W : 1
+  const rects = windowRects(t)
+  const geo = geometryOf(t)
+  const notifyRect: Rect | null = state.surfaces.notifications
+    ? { x: out.w - t.desktop.notify.marginPx - 400, y: geo.barBottom + t.desktop.notify.marginPx, w: 400, h: 110 * Math.max(1, Math.min(4, state.notifyCount)) + 40 }
+    : null
+  const coveredBy = (x: number, y: number): string | null => {
+    if (x < 0 || y < 0 || x >= out.w || y >= out.h) return "off-screen"
+    if (y < geo.barBottom) return "bar"
+    if (rects.some((rc) => inside(rc, x, y))) return "window"
+    if (notifyRect && inside(notifyRect, x, y)) return "notifications"
+    return null
+  }
+  const subjects = (rendered?.subjects ?? []).map((sub) => {
+    const x = Math.round(sub.x * k)
+    const y = Math.round(sub.y * k)
+    const by = coveredBy(x, y)
+    return { type: sub.type, x, y, visible: by === null, covered_by: by }
+  })
+  if (spec && !subjects.length) issues.push("wallpaper: the scene has no focal subject (sun, crescent, peak, spires or building)")
+  for (const sub of subjects)
+    if (!sub.visible) issues.push(`wallpaper: the ${sub.type} at (${sub.x}, ${sub.y}) is ${sub.covered_by === "off-screen" ? "off-screen" : `covered by the ${sub.covered_by}`}; move it into the open region (x: "focus")`)
+  if (subjects.length && !subjects.some((x) => x.visible)) issues.push("wallpaper: no subject is visible on this workspace")
+  // Share of the output where wallpaper shows (a coarse grid).
+  let open = 0
+  let total = 0
+  for (let y = 10; y < out.h; y += 20)
+    for (let x = 10; x < out.w; x += 20) {
+      total++
+      if (!coveredBy(x, y)) open++
+    }
+  const bar = await barCalm(t, rendered ? svgDataUrl(rendered.svg) : t.wallpaperUrl, geo.barBottom)
+  if (bar.calm === false) issues.push(`wallpaper: busy under the bar (luminance stdev ${bar.stdev}); keep the top ${geo.barBottom}px plain (sky, no stars or detail)`)
+
+  // Contrast as drawn, in both modes: the bar over the sampled wallpaper,
+  // floating surfaces over the windows.
+  const drawnBy = {} as Critique["contrast"]["drawn"]
+  for (const m of ["native", "aspirational"] as const) {
+    const tm = m === mode ? t : buildTheme(tgt.look, tgt.desktop, tgt.basePreset, m)
+    drawnBy[m] = drawnPairs(tm, { bar: bar.mean ?? null }).map((p) => ({
+      pair: p.name,
+      fg: p.fg,
+      bg: p.bg,
+      ratio: r2(p.ratio),
+      needs: p.threshold,
+      lc: r1(p.lc),
+      lcNeeds: p.lcTarget,
+      where: p.where,
+      passWcag: p.passWcag,
+      passApca: p.passApca,
+    }))
+  }
+  // Report each drawn failure once: unlabelled when both modes draw it, else with its mode.
+  const key = (p: { pair: string; fg: string; bg: string }) => `${p.pair}|${p.fg}|${p.bg}`
+  const failing = (m: FidelityMode) => drawnBy[m].filter((p) => !p.passWcag || !p.passApca)
+  const nativeFails = new Set(failing("native").map(key))
+  const aspFails = new Set(failing("aspirational").map(key))
+  for (const m of ["native", "aspirational"] as const)
+    for (const p of failing(m)) {
+      const both = nativeFails.has(key(p)) && aspFails.has(key(p))
+      if (both && m === "aspirational") continue
+      const l = both ? "" : ` in ${m} mode`
+      if (!p.passWcag) issues.push(`contrast: ${p.pair} draws ${p.fg} on ${p.bg} at ${p.ratio}:1, needs ${p.needs}:1${l} (${p.where})`)
+      else issues.push(`apca: ${p.pair} draws ${p.fg} on ${p.bg} at Lc ${p.lc}, needs Lc ${p.lcNeeds}${l} (${p.where})`)
+    }
+  return {
+    ok: true,
+    look: look.name,
+    mode,
+    validation,
+    contrast: { failures, apca, drawn: drawnBy },
+    gaps: { drawn, set, costs, setCosts },
+    wallpaper: { scene: !!spec, ...(() => { const v = spec ? validateSpec(spec) : null; return { elements: v ? v.elements : null, raster: v ? v.raster : null } })(), bar, subjects, visibleShare: Number((open / Math.max(1, total)).toFixed(2)) },
+    issues,
+  }
+}
+
+/** Luminance spread and mean color in the bar band of the wallpaper (needs a browser canvas). */
+async function barCalm(_t: Theme, src: string | null, band: number): Promise<Critique["wallpaper"]["bar"]> {
+  if (!src) return { band, stdev: null, calm: null, note: "no wallpaper image" }
+  if (typeof document === "undefined" || typeof document.createElement !== "function" || typeof Image === "undefined")
+    return { band, stdev: null, calm: null, note: "needs a browser canvas" }
+  try {
+    const out = OUTPUTS[state.output]
+    const w = 480
+    const h = Math.round((w * out.h) / out.w)
+    const img = await loadImage(src)
+    const c = document.createElement("canvas")
+    c.width = w
+    c.height = h
+    const ctx = c.getContext("2d")
+    if (!ctx) return { band, stdev: null, calm: null, note: "no 2d context" }
+    // cover, as scootbg's fill mode
+    const s = Math.max(w / img.width, h / img.height)
+    ctx.drawImage(img, (w - img.width * s) / 2, (h - img.height * s) / 2, img.width * s, img.height * s)
+    const rows = Math.max(1, Math.round((band * h) / out.h))
+    const d = ctx.getImageData(0, 0, w, rows).data
+    let sum = 0
+    let sq = 0
+    let red = 0
+    let green = 0
+    let blue = 0
+    const n = d.length / 4
+    for (let i = 0; i < d.length; i += 4) {
+      const l = (0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!) / 255
+      sum += l
+      sq += l * l
+      red += d[i]!
+      green += d[i + 1]!
+      blue += d[i + 2]!
+    }
+    const mean = sum / n
+    const stdev = Math.sqrt(Math.max(0, sq / n - mean * mean))
+    const hex = `#${[red, green, blue].map((v) => Math.round(v / n).toString(16).padStart(2, "0")).join("")}`
+    return { band, stdev: Number(stdev.toFixed(4)), calm: stdev < 0.05, mean: hex }
+  } catch (e) {
+    return { band, stdev: null, calm: null, note: `could not sample: ${(e as Error).message}` }
+  }
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = () => reject(new Error("image failed to load"))
+    img.src = src
+  })
+}
+
+// --- export ----------------------------------------------------------------------------
+
+export interface LookBundle {
+  ok: true
+  name: string
+  /** Folder the files go in, beside home.nix. */
+  dir: string
+  toml: string
+  /** The scene spec JSON, or null for an image-only look. */
+  scene: string | null
+  nix: string
+  /** The wallpaper file the look names. */
+  wallpaper: string | null
+  /** How to produce that file's bytes (null for an image the look already has, or none). */
+  wallpaperFile: WallpaperRecipe | null
+}
+
+/** look.toml + scene JSON + look.nix for a look and its desktop config (pure). */
+export function bundleOf(look: Look, desktop: DesktopConfig): LookBundle {
+  const spec = look.lab?.["wallpaper-scene"] as SceneSpec | undefined
+  const labLines = Object.entries(look.lab ?? {})
+    .filter(([k]) => k !== "wallpaper-scene")
+    .map(([k, v]) => `lab.${k} = ${JSON.stringify(v)}`)
+  if (spec) labLines.push("lab.wallpaper-scene: see wallpaper.scene.json")
+  const dir = `./scoot-looks/${look.name}`
+  return {
+    ok: true,
+    name: look.name,
+    dir,
+    toml: exportLook(look),
+    scene: spec ? JSON.stringify(spec, null, 2) + "\n" : null,
+    nix: lookNix(look, desktop, { dir, labLines }),
+    wallpaper: look.wallpaper?.image ?? null,
+    wallpaperFile:
+      spec && look.wallpaper?.image
+        ? {
+            name: look.wallpaper.image,
+            options: { type: "webp", width: 1920 },
+            width: 1920,
+            height: 1080,
+            how: 'In the page: await lab.wallpaperFile({ type: "webp", width: 1920 }) at the 1920x1080 output (dataUrl). Over WebMCP: lab_wallpaper_file { type: "webp", width: 1920, offset: 0 }, then again with offset = next until next is null; concatenate data and base64-decode. width 2560 or 3840 renders the same scene sharper for larger outputs, unless its raster cost scaled by its pixels passes the budget.',
+          }
+        : null,
+  }
+}
+
+/** look.toml + scene JSON + look.nix for a slot. */
+export function exportBundle(slot: unknown = "a"): LookBundle | Fail {
+  const s = slotOf(slot)
+  if (!s) return fail('slot must be "a" or "b"')
+  const t = target(s)
+  if (!t) return fail("no look B: turn compare on first")
+  return bundleOf(t.look, t.desktop)
+}
+
+/** The wallpaper file a look names, and exactly how to produce its bytes. */
+export interface WallpaperRecipe {
+  name: string | null
+  /** lab.wallpaperFile options that write this file (WebP, quality 0.9, the spec's grain). */
+  options: { type: "webp"; width: number }
+  width: number
+  height: number
+  /** In WebMCP, fetch it in chunks: lab_wallpaper_file with offset/length until next is null. */
+  how: string
+}
+
+export interface WallpaperOptions {
+  slot?: unknown
+  type?: "webp" | "png"
+  width?: number
+  /** Chunked retrieval: a slice of the base64 payload (characters). */
+  offset?: number
+  length?: number
+}
+
+/** The largest chunk of base64 one call returns. */
+export const CHUNK_MAX = 1_000_000
+
+let fileCache: { key: string; mime: string; base64: string; width: number; height: number } | null = null
+
+/**
+ * The wallpaper as an image, rendered from the scene (with its grain, as
+ * scootbg gets it) or read from the look's image. Browser only.
+ *
+ * Without `offset`/`length` it returns the whole file as `dataUrl`. With
+ * either, it returns `data`, a slice of the base64 payload starting at
+ * `offset` (default 0) of at most `length` characters (default and cap
+ * CHUNK_MAX), plus `total` and `next` (the next offset, or null at the end),
+ * for transports that cut long results. The file a look names is
+ * `{ type: "webp", width: 1920 }` at the 1920x1080 output.
+ */
+export interface WallpaperWhole {
+  ok: true
+  name: string | null
+  type: "webp" | "png"
+  dataUrl: string
+  width: number
+  height: number
+}
+export interface WallpaperChunk {
+  ok: true
+  name: string | null
+  type: "webp" | "png"
+  mime: string
+  encoding: "base64"
+  width: number
+  height: number
+  /** Decoded file size. */
+  bytes: number
+  /** Length of the whole base64 payload. */
+  total: number
+  offset: number
+  length: number
+  /** The offset to ask for next, or null when this chunk ends the file. */
+  next: number | null
+  data: string
+}
+
+export async function wallpaperFile(opts: WallpaperOptions = {}): Promise<WallpaperWhole | WallpaperChunk | Fail> {
+  const s = slotOf(opts.slot)
+  if (!s) return fail('slot must be "a" or "b"')
+  const t = themeOf(s)
+  if (!t) return fail("no look B: turn compare on first")
+  const whole = (n: unknown, min: number, max: number) => typeof n === "number" && Number.isInteger(n) && n >= min && n <= max
+  if (opts.width !== undefined && !whole(opts.width, 64, 3840)) return fail("width must be a whole number 64 to 3840")
+  if (opts.type !== undefined && opts.type !== "webp" && opts.type !== "png") return fail('type must be "webp" or "png"')
+  if (opts.offset !== undefined && !whole(opts.offset, 0, Number.MAX_SAFE_INTEGER)) return fail("offset must be a whole number from 0")
+  if (opts.length !== undefined && !whole(opts.length, 1, CHUNK_MAX)) return fail(`length must be a whole number 1 to ${CHUNK_MAX}`)
+  if (typeof document === "undefined" || typeof Image === "undefined") return fail("needs a browser")
+  const out = OUTPUTS[state.output]
+  const w = opts.width ?? out.w
+  const h = Math.round((w * out.h) / out.w)
+  const type = opts.type ?? "webp"
+  const spec = t.look.lab?.["wallpaper-scene"]
+  const name = t.look.wallpaper?.image ?? null
+  const key = sceneHash({ spec: spec ? specHash(spec) : null, palette: t.r.palette, src: spec ? null : t.wallpaperUrl, w, h, type, output: state.output, bar: geometryOf(t).barBottom, renderer: __RENDERER__ })
+  if (fileCache?.key !== key) {
+    const made = await makeFile(t, spec, w, h, type)
+    if (!made.ok) return made
+    fileCache = { key, mime: made.mime, base64: made.base64, width: w, height: h }
+  }
+  const f = fileCache
+  if (opts.offset === undefined && opts.length === undefined) return { ok: true as const, name, type, dataUrl: `data:${f.mime};base64,${f.base64}`, width: w, height: h }
+  const offset = Math.min(opts.offset ?? 0, f.base64.length)
+  const length = opts.length ?? CHUNK_MAX
+  const data = f.base64.slice(offset, offset + length)
+  const next = offset + data.length < f.base64.length ? offset + data.length : null
+  return { ok: true as const, name, type, mime: f.mime, encoding: "base64" as const, width: w, height: h, bytes: Math.floor((f.base64.length * 3) / 4) - (f.base64.endsWith("==") ? 2 : f.base64.endsWith("=") ? 1 : 0), total: f.base64.length, offset, length: data.length, next, data }
+}
+
+/**
+ * Make the wallpaper file without blocking the page for long. The scene's
+ * WebP at the output size is the bitmap the page already baked (or cached):
+ * no raster. Any other size or type rasterizes once, and is refused when the
+ * scene's cost scaled by its pixels passes the raster budget (a 3840-wide
+ * export costs 4x the 1080p estimate); the grain runs in strips between
+ * frames, and the encode (toBlob) runs off the main thread.
+ */
+async function makeFile(t: Theme, spec: SceneSpec | undefined, w: number, h: number, type: "webp" | "png"): Promise<{ ok: true; mime: string; base64: string } | Fail> {
+  const out = OUTPUTS[state.output]
+  let blob: Blob | null = null
+  if (spec) {
+    const v = validateSpec(spec)
+    if (!v.spec) return fail("the scene spec was refused", v.errors)
+    if (w === out.w && h === out.h && type === "webp") blob = await bakedWebp(t, v.spec)
+    if (!blob) {
+      const cost = (v.raster * (w * h)) / (1920 * 1080)
+      if (cost > LIMITS.raster)
+        return fail(
+          `too slow to rasterize at ${w}x${h}: the scene costs about ${cost.toFixed(1)} passes at that size (${v.raster} at 1920x1080, scaled by its pixels), over the ${LIMITS.raster}-pass budget; export the ${out.w}-wide WebP, a smaller width, or simplify the scene`,
+        )
+      const r = renderFor(t, v.spec, { w, h })
+      if (!r) return fail("render failed")
+      if (r.errors.length) return fail("the scene failed to render", r.errors)
+      const c = await drawTo(await loadImage(svgDataUrl(r.svg)), w, h)
+      if (!c) return fail("no 2d context")
+      await grainInStrips(c, r.grain)
+      blob = await toBlob(c, type)
+    }
+  } else {
+    if (!t.wallpaperUrl) return fail("the look has no wallpaper image or scene")
+    const c = await drawTo(await loadImage(t.wallpaperUrl), w, h)
+    if (!c) return fail("no 2d context")
+    blob = await toBlob(c, type)
+  }
+  if (!blob) return fail("could not encode the image")
+  const url = await new Promise<string | null>((res) => {
+    const fr = new FileReader()
+    fr.onload = () => res(typeof fr.result === "string" ? fr.result : null)
+    fr.onerror = () => res(null)
+    fr.readAsDataURL(blob)
+  })
+  if (!url) return fail("could not read the image")
+  return { ok: true, mime: url.slice(5, url.indexOf(";")), base64: url.slice(url.indexOf(",") + 1) }
+}
+
+/** An image drawn over a w x h canvas, covering it (centered). */
+async function drawTo(img: HTMLImageElement, w: number, h: number): Promise<HTMLCanvasElement | null> {
+  const c = document.createElement("canvas")
+  c.width = w
+  c.height = h
+  const ctx = c.getContext("2d")
+  if (!ctx) return null
+  const sc = Math.max(w / img.width, h / img.height)
+  ctx.drawImage(img, (w - img.width * sc) / 2, (h - img.height * sc) / 2, img.width * sc, img.height * sc)
+  return c
+}
+
+const toBlob = (c: HTMLCanvasElement, type: "webp" | "png") => new Promise<Blob | null>((res) => c.toBlob(res, `image/${type}`, 0.9))
+
+/** The spec's film grain over a canvas, exactly as the WebP gets it, about 0.5 MP per task. */
+async function grainInStrips(c: HTMLCanvasElement, grain: number) {
+  const ctx = c.getContext("2d")
+  if (!ctx || !(grain > 0)) return
+  const rows = Math.max(1, Math.floor(500_000 / c.width))
+  let seed = GRAIN_SEED
+  for (let y = 0; y < c.height; y += rows) {
+    const n = Math.min(rows, c.height - y)
+    const im = ctx.getImageData(0, y, c.width, n)
+    seed = addGrainPixels(im.data, grain, seed)
+    ctx.putImageData(im, 0, y)
+    await new Promise((r) => setTimeout(r, 0))
+  }
+}
+
+export { wallPaletteOf }
+export type { Look }

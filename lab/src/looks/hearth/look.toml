@@ -1,0 +1,118 @@
+# Hearth: warm graphite, the Claude-app spirit. Flagship.
+# Content sits on warm near-black; the bar floats as a capsule half a gap
+# from the top edge; one clay accent marks focus and nothing else.
+# Native-first: every color, radius and border below ships today. The lab
+# tokens at the end only add polish on top.
+schema = 1
+name = "hearth"
+title = "Hearth"
+description = "Warm graphite, a floating capsule bar, one clay accent."
+polarity = "dark"
+license = "MIT"
+
+[palette]
+background = "#1c1b1a"
+foreground = "#ece8e1"
+dim = "#9a948b"
+accent = "#d97a54"
+urgent = "#e5624f"
+surface = "#262524"
+hover = "#f0a37f"
+focus = "#d97a54"
+border = "#302e2b"
+accent-fg = "#1c1b1a"
+selection = "#383533"
+selection-text = "#f5f1ea"
+match = "#f0a37f"
+
+[terminal]
+colors = ["#2a2826", "#e0715b", "#9fb37e", "#e5b16a", "#8aa4c8", "#c79bc0", "#86b8ae", "#d9d3ca", "#5f5a54", "#f08a74", "#b5c995", "#f2c585", "#a3bbdb", "#d8b0d2", "#9fcdc3", "#f5f1ea"]
+
+[fonts]
+ui = "Inter"
+sans = "Inter"
+mono = "JetBrains Mono"
+size = 10.5
+popup-size = 12
+app-size = 10.5
+terminal-size = 10.5
+
+[opacity]
+bar = 1.0
+popups = 1.0
+terminal = 0.9
+
+[shape]
+radius = 14
+ring-width = 2
+ring-inactive-width = 1
+
+[effects]
+shadow = "soft"
+motion = "spring"
+motion-duration-ms = 240
+motion-bounce = 0.15
+
+[cursor]
+theme = "Adwaita"
+size = 24
+
+[wallpaper]
+image = "wallpaper.webp"
+mode = "fill"
+fill = "#1c1b1a"
+transition = "fade"
+
+[night]
+temperature = 3400
+
+[apps.scootbar]
+"bar.padding" = 14
+"bar.spacing" = 2
+"workspaces.pill-shape" = "pill"
+"workspaces.inactive-color" = "#7d776f"
+"bar.shadow" = "soft"
+
+[apps.scootlaunch]
+radius = 20
+font-size = 16
+shadow = "deep"
+"colors.focus" = "#363431"
+"colors.accent" = "#55504a"
+"colors.background" = "#f5f1ea"
+
+[apps.scootnotify]
+radius = 20
+"colors.focus" = "#3a3835"
+"colors.border" = "#33312e"
+"card.enter" = "slide"
+"card.exit" = "fade"
+
+# --- scoot design lab: proposed tokens (gap effects; scoot ignores comments) ---
+# lab.bar-shape = "islands"
+# lab.hairline = 0.07
+# lab.highlight = 0.06
+# lab.surface-2 = "#2e2c2a"
+# lab.surface-3 = "#36332f"
+# lab.state-alpha = 0.08
+# lab.corners = "continuous"
+# lab.concentric = true
+# lab.aa-corners = true
+# lab.ui-weight = 500
+# lab.tracking = -0.006
+# lab.tabular-nums = true
+# lab.launcher-hints = true
+# lab.scrim = 0.25
+# lab.transitions = true
+# lab.minimap = true
+# lab.parallax = 0.15
+# lab.ring-glow = 0.35
+# lab.notify-card = "header"
+# lab.notify-origin = true
+# lab.color-emoji = true
+# lab.launcher-style = "spotlight"
+# lab.app-accents = true
+# lab.agent-color = "#7aa7ff"
+# lab.window-glass = "baked"
+# lab.window-glass-alpha = 0.8
+# lab.glass-blur = 28

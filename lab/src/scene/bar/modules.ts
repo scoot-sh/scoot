@@ -1,0 +1,101 @@
+// What each scootbar module shows, as data the bar view renders: icon,
+// text, state class and whether it has a binding (so it takes the hover
+// color). Values are fixed sample readings so screenshots compare; the
+// clock follows `state.clock` (or the real time when that is null).
+
+import type { PopupKind } from "../../state"
+import type { BarLook } from "../../tokens/resolve"
+import { DEFAULT_GLYPHS, volumeIcon } from "../icons"
+
+export type ModClass = "normal" | "warn" | "urgent" | "muted"
+
+export interface ModView {
+  id: string
+  kind: "std" | "ws" | "tray"
+  icon?: string | null
+  text?: string
+  cls: ModClass
+  binding: boolean
+  popup?: PopupKind
+  maxWidth?: number
+  label: string
+}
+
+export const ALL_MODULES = {
+  left: ["workspaces", "window-title", "media"],
+  center: ["clock"],
+  right: ["tray", "notifications", "looks", "microphone", "volume", "brightness", "bluetooth", "network", "battery", "power"],
+}
+
+/** Pick a level glyph from a `|`-joined list (empty → full). */
+function level(list: string | undefined, fallback: string[], pct: number): string {
+  const glyphs = list ? list.split("|") : fallback
+  const i = Math.min(glyphs.length - 1, Math.max(0, Math.round((pct / 100) * (glyphs.length - 1))))
+  return glyphs[i] ?? ""
+}
+
+export interface Sample {
+  title: string | null
+  clock: string
+  look: string
+  volume: number
+  showAll: boolean
+}
+
+export function moduleView(id: string, bar: BarLook, s: Sample, networkText: boolean): ModView | null {
+  const icon = (key: string) => bar.icons[key]
+  const all = s.showAll
+  switch (id) {
+    case "workspaces":
+      return { id, kind: "ws", cls: "normal", binding: true, label: "Workspaces" }
+    case "window-title":
+      return s.title
+        ? { id, kind: "std", icon: icon("window-title.icon") ?? (all ? DEFAULT_GLYPHS.title : null), text: s.title, cls: "normal", binding: false, maxWidth: bar.titleMaxWidth, label: "Window title" }
+        : null
+    case "clock":
+      return { id, kind: "std", icon: icon("clock.icon") ?? (all ? DEFAULT_GLYPHS.clock : null), text: s.clock, cls: "normal", binding: false, label: "Clock" }
+    case "load":
+      return { id, kind: "std", icon: icon("exec.load.icon") ?? DEFAULT_GLYPHS.load, text: "0.43", cls: "normal", binding: false, label: "Load" }
+    case "cpu":
+      return { id, kind: "std", icon: icon("exec.cpu.icon") ?? DEFAULT_GLYPHS.cpu, text: "14%", cls: "normal", binding: false, label: "CPU" }
+    case "network":
+      return {
+        id,
+        kind: "std",
+        icon: level(icon("network.icon-wifi") ?? icon("network.icon"), DEFAULT_GLYPHS.wifi, 100),
+        text: networkText ? "HomeNet" : undefined,
+        cls: "normal",
+        binding: true,
+        popup: all ? "network" : undefined,
+        label: "Network",
+      }
+    case "volume":
+      return { id, kind: "std", icon: icon("volume.icon") ?? volumeIcon(false, s.volume), text: `${s.volume}%`, cls: "normal", binding: true, popup: "volume", label: "Volume" }
+    case "microphone":
+      return { id, kind: "std", icon: icon("microphone.icon") ?? DEFAULT_GLYPHS.mic, text: "muted", cls: "muted", binding: true, label: "Microphone" }
+    case "brightness":
+      return { id, kind: "std", icon: level(icon("brightness.icon"), DEFAULT_GLYPHS.brightness, 21), text: "21%", cls: "normal", binding: true, label: "Brightness" }
+    case "battery":
+      return { id, kind: "std", icon: level(icon("battery.icon"), DEFAULT_GLYPHS.battery, 80), text: "80%", cls: "normal", binding: false, popup: undefined, label: "Battery" }
+    case "bluetooth":
+      return { id, kind: "std", icon: icon("bluetooth.icon-on") ?? DEFAULT_GLYPHS.bluetoothOn, text: "on", cls: "normal", binding: true, label: "Bluetooth" }
+    case "media":
+      return { id, kind: "std", icon: "media:pause", text: "Khruangbin - Maria También", cls: "normal", binding: true, maxWidth: 320, label: "Media" }
+    case "tray":
+      return { id, kind: "tray", cls: "normal", binding: true, popup: "tray", label: "Tray" }
+    case "notifications":
+      return { id, kind: "std", icon: DEFAULT_GLYPHS.bell, text: "3", cls: "normal", binding: true, label: "Notifications" }
+    case "looks":
+      return { id, kind: "std", icon: DEFAULT_GLYPHS.looks, text: s.look, cls: "normal", binding: true, popup: "looks", label: "Looks" }
+    case "power":
+      return { id, kind: "std", icon: icon("power.icon") ?? DEFAULT_GLYPHS.power, cls: "normal", binding: true, popup: "power", label: "Power" }
+    case "terminal":
+      return { id, kind: "std", icon: icon("button.terminal.icon") ?? DEFAULT_GLYPHS.terminal, cls: "normal", binding: true, label: "Terminal" }
+    case "browser":
+      return { id, kind: "std", icon: icon("button.browser.icon") ?? DEFAULT_GLYPHS.browser, cls: "normal", binding: true, label: "Browser" }
+    default: {
+      const g = icon(`button.${id}.icon`) ?? icon(`exec.${id}.icon`) ?? icon(`push.${id}.icon`)
+      return { id, kind: "std", icon: g ?? null, text: g ? undefined : id, cls: "normal", binding: true, label: id }
+    }
+  }
+}

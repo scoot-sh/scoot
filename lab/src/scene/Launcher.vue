@@ -1,0 +1,360 @@
+<script setup lang="ts">
+// scootlaunch's apps panel (crates/scootlaunch/src/layout.rs:178-230):
+// width = width_em·em, rows shown (min 3), the top kept where a full-height
+// panel's top would be; border 2 px `focus`; pad = max(round(.75em),
+// ceil(.3·radius)); gap = round(.4em); row = ceil(1.75em); icon =
+// round(1.2em); icon gap = round(.5em); highlight radius = min(radius,
+// row/2); lead = max(round(.6em), ceil(radius/2)). Selected row =
+// `selection` fill with `selection-text`; matches in `match` (contrast rule
+// on the selected row); letter tiles where an app has no icon. Opens by
+// scaling from 0.96 with a fade on the look's motion.
+import { computed, nextTick, onMounted, ref } from "vue"
+import { Command, CommandEmpty, CommandInput, CommandItem, CommandItemText, CommandList } from "@ui-sdk/vue/command"
+import { OUTPUTS, openTerminal, state } from "../state"
+import { rgba } from "../tokens/color"
+import { launcherSelection } from "./drawn"
+import { cssEasing } from "./motion"
+import { cornerShape, surfaceStyle, useTheme } from "./theme"
+import { innerRadius } from "../tokens/lab-ext"
+import { appAccent, deepAccent } from "../tokens/notify"
+
+const t = useTheme()
+
+const APPS = [
+  "Foot",
+  "Firefox",
+  "Files",
+  "Helix",
+  "btop",
+  "Calculator",
+  "Calendar",
+  "Camera",
+  "Characters",
+  "Clocks",
+  "Color Picker",
+  "Disk Usage",
+  "Document Viewer",
+  "Image Viewer",
+  "Music",
+  "Settings",
+  "Text Editor",
+  "Videos",
+  "Weather",
+  "Zed",
+]
+
+const L = computed(() => {
+  const em = t.value.launch.fontSize
+  const radius = t.value.launch.radius
+  const border = 2
+  const pad = Math.max(Math.round(0.75 * em), Math.ceil(0.3 * radius))
+  const gap = Math.round(0.4 * em)
+  const row = Math.ceil(1.75 * em)
+  const icon = Math.min(Math.round(1.2 * em), row - 4)
+  const iconGap = Math.round(0.5 * em)
+  // gap:concentric-radii: field and rows sit border + pad inside the panel,
+  // so their radius is the panel's minus that inset (scootlaunch today:
+  // min(radius, row/2)).
+  const concentric = t.value.fx("concentric-radii") && !!t.value.lab.concentric
+  const hlRadius = concentric ? innerRadius(radius, border + pad, row, 4) : Math.min(radius, Math.floor(row / 2))
+  const tileRadius = concentric ? innerRadius(hlRadius, Math.floor((row - icon) / 2), icon, 3) : 3
+  const lead = Math.max(Math.round(0.6 * em), Math.ceil(radius / 2))
+  const rows = t.value.desktop.launcher.rows
+  const width = t.value.desktop.launcher.widthEm * em
+  // gap:spotlight-launcher: a field 1.7 rows tall with 1.4x text.
+  const spotlight = t.value.fx("spotlight-launcher") && t.value.lab["launcher-style"] === "spotlight"
+  const field = spotlight ? Math.round(row * 1.7) : row
+  const fullH = 2 * (border + pad) + field + row * rows + gap
+  return { em, radius, border, pad, gap, row, field, spotlight, icon, iconGap, hlRadius, tileRadius, lead, rows, width, fullH }
+})
+
+const query = computed({ get: () => state.launcherQuery, set: (v: string) => (state.launcherQuery = v) })
+const matches = computed(() => {
+  const q = state.launcherQuery.toLowerCase()
+  if (!q) return APPS.length
+  return APPS.filter((a) => {
+    let i = 0
+    for (const ch of a.toLowerCase()) if (ch === q[i]) i++
+    return i === q.length
+  }).length
+})
+const shown = computed(() => Math.max(3, Math.min(L.value.rows, matches.value)))
+
+const panel = computed(() => {
+  const l = L.value
+  const s = t.value.launch
+  const out = OUTPUTS[state.output]
+  const h = 2 * (l.border + l.pad) + l.field + l.row * shown.value + l.gap
+  const style: Record<string, string> = {
+    left: `${Math.round((out.w - l.width) / 2)}px`,
+    // Spotlight sits in the upper third; scootlaunch centers the full-height panel.
+    top: `${l.spotlight ? Math.round(out.h * 0.2) : Math.round((out.h - l.fullH) / 2)}px`,
+    "--field-h": `${l.field}px`,
+    // scoot's shape language: inputs and status are capsules, content is a
+    // rounded rect, so the Spotlight-style field is a capsule like the bar.
+    "--field-shape": l.spotlight ? "round" : "var(--row-shape)",
+    "--field-radius": l.spotlight ? `${Math.floor(l.field / 2)}px` : `${l.hlRadius}px`,
+    "--field-size": l.spotlight ? "1.4em" : "1em",
+    width: `${l.width}px`,
+    height: `${h + (hints.value ? 30 : 0)}px`,
+    borderRadius: `${l.radius}px`,
+    padding: `${l.pad}px`,
+    paddingBottom: `${l.pad + (hints.value ? 30 : 0)}px`,
+    fontSize: `${l.em}px`,
+    fontFamily: `${s.font === t.value.r.fonts.ui ? "var(--font-ui)" : `"${s.font}", var(--font-ui)`}`,
+    color: s.colors.foreground,
+    "--row": `${l.row}px`,
+    "--gap": `${l.gap}px`,
+    "--icon": `${l.icon}px`,
+    "--icon-gap": `${l.iconGap}px`,
+    "--hl-radius": `${l.hlRadius}px`,
+    "--tile-radius": `${l.tileRadius}px`,
+    // A filled field (gap:surface-levels) reads as an input without the ring.
+    "--field-ring": t.value.fx("surface-levels") && t.value.lab["surface-2"] ? "0 0 0 0 transparent" : `0 0 0 2px ${s.colors.accent}`,
+    "--lead": `${l.lead}px`,
+    "--sel": s.colors.selection,
+    "--sel-text": s.colors["selection-text"],
+    "--match": s.colors.match,
+    "--match-sel": selMatch.value.color,
+    "--match-sel-bg": selMatch.value.bg,
+    "--l-accent": s.colors.accent,
+    "--l-bg": s.colors.background,
+    "--l-dim": s.colors.dim,
+    "--field": t.value.fx("surface-levels") && t.value.lab["surface-2"] ? t.value.lab["surface-2"] : "transparent",
+    ...surfaceStyle(t.value, {
+      fill: s.colors.surface,
+      stops: s.fillStops,
+      opacity: s.opacity,
+      shadow: s.shadow,
+      glowTint: s.colors.focus,
+      border: { width: l.border, color: s.colors.focus },
+      surface: "launcher",
+    }),
+  }
+  if (s.motion !== "none") {
+    style.animation = `launch-open ${s.motionMs}ms ${cssEasing(s.motion === "spring" ? "spring" : "ease-out", s.bounce)} both`
+  }
+  return style
+})
+
+// The selected row and its match ink (drawn.ts, which critique() scores
+// too): native, `selection` with `selection-text`; under gap:alpha-states a
+// foreground wash, with whichever text reaches 4.5:1 on the washed row.
+const selection = computed(() => launcherSelection(t.value))
+const selMatch = computed(() => selection.value.match)
+
+const alphaSel = computed(() => {
+  const th = t.value
+  const a = th.fx("alpha-states") ? th.lab["state-alpha"] : undefined
+  return a ? { "--sel": rgba(th.launch.colors.foreground, a), "--sel-text": selection.value.row.text } : {}
+})
+
+// Rows and field follow the panel's corner profile (gap:continuous-corners).
+const rowShape = computed(() => ({ "--row-shape": cornerShape(t.value).cornerShape ?? "round" }))
+
+// gap:app-accents: the app's own color, white letter (same as its notification badge).
+const accents = computed(() => t.value.fx("app-accents") && !!t.value.lab["app-accents"])
+const tileStyle = (app: string) => (accents.value ? { background: deepAccent(appAccent(app)), color: "#fff" } : undefined)
+
+const scrim = computed(() => (t.value.fx("launcher-scrim") ? (t.value.lab.scrim ?? 0) : 0))
+const hints = computed(() => t.value.fx("launcher-hints") && !!t.value.lab["launcher-hints"])
+
+const input = ref<HTMLInputElement | null>(null)
+onMounted(() => nextTick(() => input.value?.focus({ preventScroll: true })))
+
+function run(value: string) {
+  state.surfaces.launcher = false
+  state.launcherQuery = ""
+  if (value === "Foot") openTerminal()
+}
+function close() {
+  state.surfaces.launcher = false
+  state.launcherQuery = ""
+}
+</script>
+
+<template>
+  <div v-if="scrim" class="scrim" :style="{ background: `rgb(0 0 0 / ${scrim})` }" />
+  <div class="launcher" :style="[panel, alphaSel, rowShape]" data-surface="launcher" @keydown.esc.stop="close">
+    <Command v-model:query="query" class="cmd" auto-highlight loop @action="run">
+      <div class="field">
+        <svg v-if="L.spotlight" class="glass" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a7 7 0 1 0 4.2 12.6l5.1 5.1 1.4-1.4-5.1-5.1A7 7 0 0 0 10 3Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10Z" fill="currentColor" /></svg>
+        <CommandInput
+          :ref="(el: unknown) => (input = ((el as { $el?: HTMLInputElement })?.$el ?? el) as HTMLInputElement)"
+          aria-label="Search applications"
+          placeholder="Type to search"
+          class="input"
+          spellcheck="false"
+        />
+      </div>
+      <CommandList class="list">
+        <CommandItem v-for="app in APPS" :key="app" :value="app" class="row">
+          <span class="tile" :style="tileStyle(app)">{{ app[0]!.toUpperCase() }}</span>
+          <CommandItemText class="name">{{ app }}</CommandItemText>
+          <span v-if="hints" class="kind">{{ app === "Foot" ? "Terminal" : "Application" }}</span>
+        </CommandItem>
+      </CommandList>
+      <CommandEmpty class="empty">No applications</CommandEmpty>
+    </Command>
+    <div v-if="hints" class="hints">
+      <span><kbd>↵</kbd> Open</span><span><kbd>Ctrl</kbd><kbd>↵</kbd> Run typed</span><span><kbd>Esc</kbd> Close</span>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 39;
+}
+.launcher {
+  position: absolute;
+  z-index: 40;
+  box-sizing: border-box;
+  overflow: hidden;
+  line-height: 1;
+  font-weight: var(--ui-weight);
+  letter-spacing: var(--tracking);
+}
+.cmd {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.glass {
+  width: 1.3em;
+  height: 1.3em;
+  margin-left: var(--lead);
+  margin-right: -0.4em;
+  color: var(--l-dim);
+  flex: none;
+}
+.field {
+  font-size: var(--field-size);
+  height: var(--field-h);
+  flex: none;
+  margin-bottom: var(--gap);
+  border-radius: var(--field-radius);
+  box-shadow: var(--field-ring);
+  background: var(--field);
+  display: flex;
+  align-items: center;
+}
+.input {
+  all: unset;
+  flex: 1;
+  height: 100%;
+  padding: 0 var(--lead);
+  color: inherit;
+  caret-color: var(--l-accent);
+  font: inherit;
+}
+.input::placeholder {
+  color: var(--l-dim);
+  opacity: 1;
+}
+.list {
+  flex: 1;
+  overflow: hidden;
+}
+.row,
+.tile {
+  corner-shape: var(--row-shape);
+}
+.field {
+  corner-shape: var(--field-shape);
+}
+.row {
+  height: var(--row);
+  display: flex;
+  align-items: center;
+  gap: var(--icon-gap);
+  padding: 0 var(--lead);
+  border-radius: var(--hl-radius);
+  white-space: nowrap;
+  transition: background var(--transition);
+}
+.row[data-highlighted] {
+  background: var(--sel);
+  color: var(--sel-text);
+}
+.tile {
+  width: var(--icon);
+  height: var(--icon);
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--tile-radius);
+  background: var(--l-accent);
+  color: var(--l-bg);
+  font-size: 0.72em;
+  font-weight: 700;
+}
+.row[data-highlighted] .tile {
+  background: var(--l-bg);
+  color: var(--l-accent);
+}
+.name {
+  flex: 1;
+  min-width: 0;
+}
+.kind {
+  color: var(--l-dim);
+  font-size: 0.85em;
+}
+.name :deep(mark) {
+  background: transparent;
+  color: var(--match);
+}
+.row[data-highlighted] .name {
+  flex: 1;
+  min-width: 0;
+}
+.kind {
+  color: var(--l-dim);
+  font-size: 0.85em;
+}
+.name :deep(mark) {
+  color: var(--match-sel);
+  background: var(--match-sel-bg);
+}
+.empty {
+  position: absolute;
+  top: calc(var(--field-h) + var(--row) * 0.6 + var(--gap));
+  left: 0;
+  right: 0;
+  padding: 0 calc(var(--lead) * 2);
+  color: var(--l-dim);
+}
+.hints {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  gap: 18px;
+  justify-content: flex-end;
+  padding: 7px 14px;
+  font-size: 0.82em;
+  color: var(--l-dim);
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+}
+kbd {
+  font: inherit;
+  padding: 1px 5px;
+  margin-right: 4px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+}
+</style>
+
+<style>
+@keyframes launch-open {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+</style>

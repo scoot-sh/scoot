@@ -1,0 +1,461 @@
+<script setup lang="ts">
+// scootbar: one layer-shell surface anchored to the top (or bottom) edge and
+// both sides, inset by its margin; three sections (left packed from the
+// left, right from the right, center centred); modules as icon + one space
+// + text, each padded both sides; `separator` px lines in `dim` from ¼ to ¾
+// of the height, centred in each `spacing` gap. A rounded bar starts its
+// first module `radius − padding/2` in from the end.
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue"
+import { focusedWindow, state, focusWorkspace, workspace, type PopupKind } from "../../state"
+import { minimap } from "../layout"
+import { useStrip } from "../strip"
+import { rgba } from "../../tokens/color"
+import { cssEasing } from "../motion"
+import { surfaceStyle, useTheme } from "../theme"
+import Icon from "../Icon.vue"
+import BarPopup from "./BarPopup.vue"
+import { ALL_MODULES, moduleView, type ModView } from "./modules"
+
+const t = useTheme()
+const now = ref(new Date())
+onMounted(() => setInterval(() => (now.value = new Date()), 30_000))
+
+const clockText = computed(() => {
+  if (state.clock) return state.clock
+  const d = now.value
+  const h = d.getHours() % 12 || 12
+  return `${h}:${String(d.getMinutes()).padStart(2, "0")} ${d.getHours() < 12 ? "am" : "pm"}`
+})
+
+const layout = computed(() => (state.barLayout === "all" ? ALL_MODULES : { left: t.value.bar.left, center: t.value.bar.center, right: t.value.bar.right }))
+
+const sections = computed(() => {
+  const sample = {
+    title: focusedWindow.value?.title ?? null,
+    clock: clockText.value,
+    look: t.value.r.name,
+    volume: state.osdValue,
+    showAll: state.barLayout === "all",
+  }
+  const views = (ids: string[]) =>
+    ids.map((id) => moduleView(id, t.value.bar, sample, t.value.desktop.bar.networkText)).filter((m): m is ModView => m !== null)
+  return { left: views(layout.value.left), center: views(layout.value.center), right: views(layout.value.right) }
+})
+
+const island = computed(() => t.value.fx("bar-island") && t.value.lab["bar-shape"] === "island")
+// gap:bar-islands: each section is its own capsule on a transparent bar.
+const islands = computed(() => t.value.fx("bar-islands") && t.value.lab["bar-shape"] === "islands")
+
+const surface = computed(() => {
+  const b = t.value.bar
+  return surfaceStyle(t.value, {
+    fill: b.colors.background,
+    stops: b.fillStops,
+    opacity: b.opacity,
+    shadow: b.shadow,
+    glowTint: b.colors.accent,
+    surface: "bar",
+    capsule: b.radius * 2 >= b.height,
+  })
+})
+const sectionStyle = (side: "left" | "center" | "right", count: number): Record<string, string> => {
+  const pad: Record<string, string> = side === "left" ? { paddingLeft: `${endInset.value}px` } : side === "right" ? { paddingRight: `${endInset.value}px` } : {}
+  if (!islands.value) return pad
+  if (!count) return { visibility: "hidden" }
+  const r = `${t.value.bar.radius}px`
+  return { ...surface.value, borderRadius: r, paddingLeft: `${endInset.value}px`, paddingRight: `${endInset.value}px` }
+}
+
+const barStyle = computed(() => {
+  const b = t.value.bar
+  const [mt, mr, mb, ml] = b.margin
+  const s: Record<string, string> = {
+    height: `${b.height}px`,
+    borderRadius: `${b.radius}px`,
+    fontSize: `${b.fontSize}px`,
+    color: b.colors.foreground,
+    "--bar-fg": b.colors.foreground,
+    "--bar-bg": b.colors.background,
+    "--bar-hover": b.colors.hover,
+    "--bar-accent": b.colors.accent,
+    "--bar-dim": b.colors.dim,
+    "--bar-urgent": b.colors.urgent,
+    "--pad": `${b.padding}px`,
+    "--spacing": `${b.spacing}px`,
+    ...(islands.value ? {} : surface.value),
+  }
+  if (b.edge === "top") s.top = `${mt}px`
+  else s.bottom = `${mb}px`
+  if (island.value) {
+    s.left = "50%"
+    s.transform = "translateX(-50%)"
+  } else {
+    s.left = `${ml}px`
+    s.right = `${mr}px`
+  }
+  return s
+})
+
+const endInset = computed(() => {
+  const b = t.value.bar
+  return b.radius > 0 ? Math.max(0, b.radius - b.padding / 2) : 0
+})
+
+// --- workspaces ------------------------------------------------------------
+const wsItems = computed(() => state.workspaces.map((_, i) => ({ n: i + 1, active: i === state.activeWorkspace })))
+const wsPill = computed(() => {
+  const b = t.value.bar
+  const inner = b.height - 2 * b.ws.pillInset
+  return { inner: Math.max(4, inner), shape: b.ws.pillShape, radius: b.ws.pillRadius, disc: b.ws.disc }
+})
+const underline = computed(() => t.value.fx("workspace-underline") && t.value.lab["workspace-style"] === "underline")
+
+// --- scoot signature: column minimap and agent chip -------------------------
+const strip = useStrip(t)
+const mini = computed(() => {
+  const th = t.value
+  if (!th.fx("column-minimap") || !th.lab.minimap) return null
+  const ws = workspace.value
+  const h = Math.round(th.bar.height * 0.3)
+  const m = minimap(strip.widths.value, th.desktop.layout.gap, ws.view, strip.area.value.w, ws.focused, Math.round(th.bar.height * 1.6))
+  return { ...m, h, pad: 3 }
+})
+const agent = computed(() => {
+  const th = t.value
+  const c = th.lab["agent-color"]
+  return state.surfaces.agent && th.fx("agent-presence") && c ? c : null
+})
+
+// --- popup anchoring ---------------------------------------------------------
+const HOST: Record<PopupKind, string[]> = {
+  volume: ["volume"],
+  network: ["network"],
+  power: ["power"],
+  looks: ["looks"],
+  tray: ["tray"],
+  tooltip: ["battery", "volume", "clock"],
+}
+const barEl = ref<HTMLElement | null>(null)
+const modEls = reactive<Record<string, HTMLElement>>({})
+const anchor = ref<{ x: number; edgeY: number } | null>(null)
+
+function measure() {
+  const bar = barEl.value
+  const output = bar?.parentElement
+  if (!bar || !output) return
+  const oRect = output.getBoundingClientRect()
+  const scale = oRect.width / output.offsetWidth || 1
+  const host = HOST[state.popup].map((id) => modEls[id]).find(Boolean)
+  const bRect = bar.getBoundingClientRect()
+  const x = host
+    ? (host.getBoundingClientRect().left + host.getBoundingClientRect().width / 2 - oRect.left) / scale
+    : (bRect.right - oRect.left) / scale - 80
+  const edgeY = t.value.bar.edge === "top" ? (bRect.bottom - oRect.top) / scale : (bRect.top - oRect.top) / scale
+  anchor.value = { x, edgeY }
+}
+// Re-measure on anything that moves a module: popup, layout, output, and
+// any look or desktop change (fonts, padding, radius shift the anchor).
+// A second pass after layout settles catches web-font metric swaps.
+function remeasure() {
+  nextTick(() => {
+    measure()
+    if (typeof requestAnimationFrame !== "undefined") requestAnimationFrame(() => measure())
+  })
+}
+watch(
+  () => [state.surfaces.popup, state.popup, state.barLayout, state.output, t.value, sections.value],
+  remeasure,
+  { immediate: true, deep: true },
+)
+onMounted(() => nextTick(measure))
+
+function setRef(id: string, el: unknown) {
+  if (el instanceof HTMLElement) modEls[id] = el
+  else delete modEls[id]
+}
+
+function onModule(m: ModView) {
+  if (m.popup) {
+    if (state.surfaces.popup && state.popup === m.popup) state.surfaces.popup = false
+    else {
+      state.popup = m.popup
+      state.surfaces.popup = true
+    }
+  }
+}
+
+const iconSize = computed(() => Math.round(t.value.bar.fontSize))
+const sepStyle = computed(() => {
+  const b = t.value.bar
+  return b.separator > 0 ? { width: `${Math.min(b.separator, b.spacing)}px`, background: b.colors.dim } : null
+})
+const clockFont = computed(() =>
+  t.value.fx("display-font") && t.value.lab["display-font"] ? `"${t.value.lab["display-font"]}", var(--font-ui)` : undefined,
+)
+const entrance = computed(() => {
+  const b = t.value.bar
+  return b.motion === "none" ? null : { duration: b.motionMs, easing: cssEasing(b.motion === "spring" ? "spring" : "ease-out", b.bounce) }
+})
+const pillBg = (active: boolean) => (active ? t.value.bar.ws.activeColor : "transparent")
+defineExpose({ rgba })
+</script>
+
+<template>
+  <div ref="barEl" class="bar" :class="{ island, islands, 'has-radius': t.bar.radius > 0 }" :style="barStyle" data-surface="bar">
+    <template v-for="side in (['left', 'center', 'right'] as const)" :key="side">
+      <div class="section" :class="side" :style="sectionStyle(side, sections[side].length)">
+        <span v-if="side === 'right' && agent" class="agent-chip" :style="{ '--agent': agent }"><i class="agent-dot" />Agent · running cargo test</span>
+        <template v-for="(m, i) in sections[side]" :key="m.id">
+          <span v-if="i > 0" class="gap"><i v-if="sepStyle" class="sep" :style="sepStyle" /></span>
+          <!-- workspaces -->
+          <div
+            v-if="m.kind === 'ws'"
+            :ref="(el) => setRef(m.id, el)"
+            class="module ws"
+            :class="[wsPill.shape, { dots: t.bar.ws.display === 'dots', underline }]"
+            :style="{ margin: `0 ${t.bar.ws.margin}px`, '--item-gap': `${t.bar.ws.itemGap}ch`, '--pill': `${wsPill.inner}px` }"
+          >
+            <button
+              v-for="w in wsItems"
+              :key="w.n"
+              type="button"
+              class="ws-item"
+              :class="{ active: w.active, disc: wsPill.disc }"
+              :aria-label="`Workspace ${w.n}`"
+              :aria-pressed="w.active"
+              @click="focusWorkspace(w.n - 1)"
+            >
+              <span
+                v-if="!underline && t.bar.ws.display !== 'dots'"
+                class="ws-pill"
+                :style="{ background: pillBg(w.active), borderRadius: wsPill.shape === 'circle' || wsPill.shape === 'pill' ? '999px' : wsPill.shape === 'square' ? `${wsPill.radius}px` : `${wsPill.radius}px` }"
+              />
+              <span v-if="t.bar.ws.display === 'dots'" class="dot" :style="{ background: w.active ? t.bar.ws.activeColor : t.bar.colors.dim }" />
+              <span v-else class="num" :style="{ color: underline ? (w.active ? t.bar.colors.foreground : t.bar.ws.inactiveColor) : w.active ? t.bar.colors.background : t.bar.ws.inactiveColor }">{{ w.n }}</span>
+              <span v-if="underline && w.active" class="uline" />
+            </button>
+            <svg v-if="mini" class="mini" :width="mini.width + 2 * mini.pad" :height="mini.h + 2 * mini.pad" aria-label="Column minimap">
+              <rect
+                v-for="(c, ci) in mini.cols"
+                :key="ci"
+                :x="c.x + mini.pad"
+                :y="mini.pad"
+                :width="c.w"
+                :height="mini.h"
+                rx="2"
+                :fill="c.focused ? t.bar.ws.activeColor : rgba(t.bar.colors.foreground, 0.22)"
+              />
+              <rect :x="mini.viewport.x + 0.5" y="0.5" :width="mini.viewport.w + 2 * mini.pad - 1" :height="mini.h + 2 * mini.pad - 1" rx="4" fill="none" :stroke="rgba(t.bar.colors.foreground, 0.5)" />
+            </svg>
+          </div>
+          <!-- tray -->
+          <button v-else-if="m.kind === 'tray'" :ref="(el) => setRef(m.id, el)" type="button" class="module tray bound" :aria-label="m.label" @click="onModule(m)">
+            <span class="tray-icon" style="background: linear-gradient(135deg, #4cc2ff, #2a6df4)" />
+            <span class="tray-icon" style="background: linear-gradient(135deg, #8fd16a, #3c9a3a); border-radius: 50%" />
+            <span class="tray-icon" style="background: linear-gradient(135deg, #ffb347, #e8671c)" />
+          </button>
+          <!-- everything else -->
+          <component
+            :is="m.binding ? 'button' : 'div'"
+            v-else
+            :ref="(el: unknown) => setRef(m.id, (el as { $el?: unknown })?.$el ?? el)"
+            :type="m.binding ? 'button' : undefined"
+            class="module"
+            :class="[m.cls, { bound: m.binding }]"
+            :aria-label="m.label"
+            @click="onModule(m)"
+          >
+            <Icon v-if="m.icon" :glyph="m.icon" :size="iconSize" />
+            <span v-if="m.text" class="text" :class="{ clock: m.id === 'clock' }" :style="{ maxWidth: m.maxWidth ? `${m.maxWidth}px` : undefined, fontFamily: m.id === 'clock' ? clockFont : undefined }">{{ m.text }}</span>
+          </component>
+        </template>
+      </div>
+    </template>
+  </div>
+  <BarPopup v-if="state.surfaces.popup && anchor" :kind="state.popup" :anchor="anchor" :entrance="entrance" />
+</template>
+
+<style scoped>
+.bar {
+  position: absolute;
+  display: flex;
+  align-items: stretch;
+  z-index: 20;
+  font-weight: var(--ui-weight);
+  letter-spacing: var(--tracking);
+  font-variant-numeric: var(--numeric);
+  white-space: nowrap;
+  line-height: 1;
+}
+.bar.island {
+  width: max-content;
+  gap: calc(var(--spacing) * 3);
+  padding: 0 4px;
+}
+.section {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+}
+.section.left {
+  flex: 1 1 0;
+  justify-content: flex-start;
+}
+.section.center {
+  flex: 0 0 auto;
+  justify-content: center;
+}
+.section.right {
+  flex: 1 1 0;
+  justify-content: flex-end;
+}
+.island .section {
+  flex: 0 0 auto;
+}
+.bar.islands {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  background: none;
+}
+.islands .section {
+  flex: none;
+}
+.islands .section.left {
+  justify-self: start;
+}
+.islands .section.center {
+  justify-self: center;
+}
+.islands .section.right {
+  justify-self: end;
+}
+.gap {
+  width: var(--spacing);
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sep {
+  display: block;
+  height: 50%;
+}
+.module {
+  all: unset;
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0 var(--pad);
+  color: var(--bar-fg);
+  transition: color var(--transition);
+  min-width: 0;
+}
+.module.warn {
+  color: var(--bar-accent);
+}
+.module.urgent {
+  color: var(--bar-urgent);
+}
+.module.muted {
+  color: var(--bar-dim);
+}
+.module.bound {
+  cursor: default;
+}
+.module.bound:hover {
+  color: var(--bar-hover);
+}
+.text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ws {
+  gap: 0;
+}
+.ws-item {
+  all: unset;
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 100%;
+  width: 1ch;
+}
+.ws-item + .ws-item {
+  margin-left: var(--item-gap);
+}
+/* The module also carries the shape name as a class (pill, circle, ...), so
+   the inner shape is .ws-pill: a bare .pill matched the module itself and
+   pulled a "pill" workspace module out of the bar flow. */
+.ws-pill {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  height: var(--pill);
+  width: calc(1ch + 0.9em);
+}
+.circle .ws-pill,
+.square .ws-item.disc .ws-pill {
+  width: var(--pill);
+}
+/* `disc` grows the module span so the disc fits inside it. */
+.ws.circle:has(.disc),
+.ws.square:has(.disc) {
+  padding-inline: calc(var(--pad) + max(0px, (var(--pill) - 1ch) / 2));
+}
+.num {
+  position: relative;
+  transition: color var(--transition);
+}
+.dot {
+  width: 0.55em;
+  height: 0.55em;
+  border-radius: 50%;
+}
+.uline {
+  align-self: end;
+  width: 1.4ch;
+  height: 2px;
+  margin-bottom: 22%;
+  background: var(--bar-accent);
+  border-radius: 1px;
+}
+.tray {
+  gap: 0.5em;
+}
+.mini {
+  display: block;
+  margin-left: 0.9em;
+  flex: none;
+}
+.ws:has(.mini) {
+  display: flex;
+  align-items: center;
+}
+.agent-chip {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  height: 66%;
+  padding: 0 0.8em;
+  margin: 0 0.4em;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--agent) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--agent) 45%, transparent);
+  color: var(--bar-fg);
+  font-size: 0.92em;
+}
+.agent-dot {
+  width: 0.5em;
+  height: 0.5em;
+  border-radius: 50%;
+  background: var(--agent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--agent) 30%, transparent);
+}
+.tray-icon {
+  width: 1em;
+  height: 1em;
+  border-radius: 3px;
+}
+</style>

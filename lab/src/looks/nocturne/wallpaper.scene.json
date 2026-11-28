@@ -1,0 +1,158 @@
+{
+  "version": 1,
+  "name": "Nocturne: aurora over faceted peaks",
+  "description": "Aurora curtains of light over a crisp low-poly range, a moon, and a still lake mirroring all of it.",
+  "seed": 61,
+  "grain": 0.035,
+  "horizon": 0.7,
+  "layers": [
+    {
+      "type": "sky",
+      "stops": [
+        [
+          0,
+          "sky-top"
+        ],
+        [
+          0.5,
+          "sky-mid"
+        ],
+        [
+          1,
+          {
+            "mix": [
+              "sky-mid",
+              "accent-2"
+            ],
+            "t": 0.35
+          }
+        ]
+      ]
+    },
+    {
+      "type": "stars",
+      "count": 260,
+      "top": "bar",
+      "bottom": 0.62,
+      "size": 1.5
+    },
+    {
+      "type": "aurora",
+      "from": 0.22,
+      "to": 1.06,
+      "y": 0.52,
+      "wave": 110,
+      "height": 400,
+      "foot": {
+        "mix": [
+          "green",
+          "cyan"
+        ],
+        "t": 0.4
+      },
+      "crown": "magenta",
+      "opacity": 0.75,
+      "rays": 200
+    },
+    {
+      "type": "crescent",
+      "x": {
+        "at": "focus",
+        "d": -0.06
+      },
+      "y": 0.3,
+      "r": 40,
+      "color": {
+        "mix": [
+          "fg",
+          "white"
+        ],
+        "t": 0.4
+      },
+      "phase": 0.3,
+      "glow": "blue"
+    },
+    {
+      "type": "lowpoly",
+      "base": {
+        "at": "horizon",
+        "d": -0.06
+      },
+      "amp": 120,
+      "step": 150,
+      "light": {
+        "mix": [
+          "sky-mid",
+          "blue"
+        ],
+        "t": 0.45
+      },
+      "dark": {
+        "mix": [
+          "sky-mid",
+          "blue"
+        ],
+        "t": 0.2
+      },
+      "floor": {
+        "mix": [
+          "sky-mid",
+          "blue"
+        ],
+        "t": 0.2
+      },
+      "edge": "cyan",
+      "edgeOpacity": 0.45,
+      "peakAt": {
+        "at": "focus",
+        "d": -0.12
+      },
+      "peakHeight": 140
+    },
+    {
+      "type": "lowpoly",
+      "base": "horizon",
+      "amp": 150,
+      "step": 110,
+      "light": {
+        "mix": [
+          "bg",
+          "magenta"
+        ],
+        "t": 0.32
+      },
+      "dark": {
+        "mix": [
+          "bg",
+          "blue"
+        ],
+        "t": 0.12
+      },
+      "floor": {
+        "mix": [
+          "bg",
+          "blue"
+        ],
+        "t": 0.12
+      },
+      "edge": "magenta",
+      "edgeOpacity": 0.8,
+      "peakAt": "focus",
+      "peakHeight": 260
+    },
+    {
+      "type": "water",
+      "y": "horizon",
+      "color": {
+        "mix": [
+          "ground",
+          "sky-mid"
+        ],
+        "t": 0.3
+      },
+      "opacity": 0.95,
+      "mirror": 0.5,
+      "ripple": 7
+    }
+  ]
+}

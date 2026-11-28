@@ -1,0 +1,27 @@
+import { createHash } from "node:crypto"
+import { readFileSync } from "node:fs"
+import { fileURLToPath, URL } from "node:url"
+import vue from "@vitejs/plugin-vue"
+import { defineConfig } from "vitest/config"
+
+// The lab reads the shipped looks straight from ../looks (and the example
+// desktops from ../docs/examples), so the presets can never drift from the
+// files scoot ships. `fs.allow` lets the dev server serve those two
+// directories and the lab itself, and nothing else in the repository.
+const allow = ["./", "../looks", "../docs/examples"].map((p) => fileURLToPath(new URL(p, import.meta.url)))
+
+// The renderer's version for the bitmap cache's keys: a hash of the files
+// that decide a scene's pixels, so a bitmap cached by an older renderer is
+// never shown. Computed when the config loads (each build, each dev start).
+const renderer = createHash("sha256")
+for (const f of ["wallpaper/prims.ts", "wallpaper/catalog.ts", "wallpaper/svg.ts", "wallpaper/render.ts", "wallpaper/palette.ts", "wallpaper/grain.ts", "scene/raster.ts", "tokens/color.ts"])
+  renderer.update(readFileSync(fileURLToPath(new URL(`./src/${f}`, import.meta.url))))
+
+export default defineConfig({
+  plugins: [vue()],
+  define: { __RENDERER__: JSON.stringify(renderer.digest("hex").slice(0, 12)) },
+  base: "./",
+  server: { fs: { allow } },
+  build: { target: "es2022", chunkSizeWarningLimit: 900 },
+  test: { include: ["tests/**/*.test.ts"], environment: "node" },
+})

@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "name": "Linen: risograph hills at morning",
+  "description": "Rolling hills printed in ink blue on warm paper, a coral sun with print dots, a white house and cypresses on the ridge.",
+  "seed": 23,
+  "grain": 0.035,
+  "horizon": 0.66,
+  "layers": [
+    {
+      "type": "sky",
+      "stops": [
+        [
+          0,
+          "sky-top"
+        ],
+        [
+          0.5,
+          "sky-mid"
+        ],
+        [
+          0.68,
+          "horizon"
+        ],
+        [
+          1,
+          "horizon"
+        ]
+      ]
+    },
+    {
+      "type": "glow",
+      "x": "focus",
+      "y": {
+        "at": "horizon",
+        "d": -0.12
+      },
+      "rx": 820,
+      "ry": 520,
+      "color": "glow",
+      "opacity": 0.35
+    },
+    {
+      "type": "rings",
+      "x": "focus",
+      "y": {
+        "at": "horizon",
+        "d": -0.15
+      },
+      "r": 210,
+      "step": 26,
+      "count": 5,
+      "width": 1.2,
+      "color": "sun",
+      "opacity": 0.35
+    },
+    {
+      "type": "sun",
+      "x": "focus",
+      "y": {
+        "at": "horizon",
+        "d": -0.15
+      },
+      "r": 165,
+      "top": "sun",
+      "bottom": "sun-low",
+      "halo": 0,
+      "halftone": "paper"
+    },
+    {
+      "type": "birds",
+      "x": {
+        "at": "focus",
+        "d": -0.1
+      },
+      "y": 0.26,
+      "count": 4,
+      "size": 14,
+      "spread": 200,
+      "color": "ink"
+    },
+    {
+      "type": "ridges",
+      "count": 5,
+      "top": {
+        "at": "horizon",
+        "d": -0.03
+      },
+      "bottom": 0.935,
+      "far": "far",
+      "near": "ground",
+      "haze": "paper",
+      "amp": 85,
+      "roughness": 0.22,
+      "mist": 0.36,
+      "peakAt": {
+        "at": "focus",
+        "d": -0.04
+      },
+      "peakHeight": 50
+    },
+    {
+      "type": "building",
+      "kind": "house",
+      "x": {
+        "at": "focus",
+        "d": -0.035
+      },
+      "on": "land",
+      "line": 1,
+      "size": 1.3,
+      "body": "paper",
+      "detail": "sun-low",
+      "trim": "ink"
+    },
+    {
+      "type": "cypresses",
+      "x": {
+        "at": "focus",
+        "d": -0.075
+      },
+      "count": 4,
+      "spread": 110,
+      "on": "land",
+      "line": 1,
+      "height": 120,
+      "color": "ground"
+    },
+    {
+      "type": "pattern",
+      "kind": "hatch",
+      "step": 7,
+      "size": 1,
+      "angle": 70,
+      "color": "paper",
+      "opacity": 0.22,
+      "below": {
+        "at": "horizon",
+        "d": 0.12
+      },
+      "fade": "up"
+    },
+    {
+      "type": "texture",
+      "scale": 0.7,
+      "stretch": 1,
+      "color": "ink",
+      "opacity": 0.05
+    }
+  ]
+}

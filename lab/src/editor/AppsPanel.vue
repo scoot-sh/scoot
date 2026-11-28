@@ -1,0 +1,89 @@
+<script setup lang="ts">
+// Per-app look keys (apps.<app>.<key>, the scoot-look allowlist) and the
+// user's own desktop config around the look (scoot.toml, bar.toml, foot.ini):
+// the second set is not part of a look, which is why it is shown apart.
+import { computed } from "vue"
+import { getToken, setToken } from "../edit"
+import { state } from "../state"
+import { APP_ALLOWLIST } from "../tokens/schema"
+import { fieldKind } from "./fields"
+import type { FieldKind } from "./TokenField.vue"
+import Section from "./Section.vue"
+import TokenField from "./TokenField.vue"
+
+const APPS = [
+  { app: "scootbar", note: "Colors, bar shape and the workspaces pill. Never geometry or modules." },
+  { app: "scootnotify", note: "Cards: marks, pill shape, app accent, title weight and spacing, motion." },
+  { app: "scootlaunch", note: "The launcher panel's colors, radius and motion." },
+  { app: "scoot", note: "Compositor overrides of the ring, background and corners." },
+]
+const keys = (app: string) =>
+  Object.entries(APP_ALLOWLIST[app] ?? {}).filter(([k]) => !k.includes("icon") && !(app === "scoot" && k.startsWith("wallpaper.")) && !(app !== "scootbar" && k.startsWith("colors.")))
+
+const num = (min: number, max: number, step = 1): FieldKind => ({ type: "number", min, max, step, int: step === 1 })
+const DESKTOP: { path: string; label: string; kind: FieldKind }[] = [
+  { path: "desktop.layout.gap", label: "layout.gap", kind: num(0, 200) },
+  { path: "desktop.bar.height", label: "bar.height", kind: num(1, 200) },
+  { path: "desktop.bar.radius", label: "bar.radius", kind: num(0, 100) },
+  { path: "desktop.bar.fontSize", label: "bar.font-size", kind: num(1, 64) },
+  { path: "desktop.bar.padding", label: "bar.padding", kind: num(0, 64) },
+  { path: "desktop.bar.spacing", label: "bar.spacing", kind: num(0, 64) },
+  { path: "desktop.bar.separator", label: "bar.separator", kind: num(0, 8) },
+  { path: "desktop.bar.opacity", label: "bar.opacity", kind: num(0, 1, 0.01) },
+  { path: "desktop.bar.edge", label: "bar.edge", kind: { type: "enum", options: ["top", "bottom"] } },
+  { path: "desktop.terminalAlpha", label: "foot alpha", kind: num(0, 1, 0.01) },
+  { path: "desktop.animation.enabled", label: "animation.enabled", kind: { type: "bool" } },
+  { path: "desktop.animation.easing", label: "animation.easing", kind: { type: "enum", options: ["ease-out", "linear", "spring"] } },
+  { path: "desktop.animation.durationMs", label: "animation.duration_ms", kind: num(0, 500) },
+  { path: "desktop.launcher.rows", label: "launch rows", kind: num(1, 64) },
+  { path: "desktop.launcher.widthEm", label: "launch width_em", kind: num(10, 200) },
+  { path: "desktop.notify.widthPx", label: "notify width_px", kind: num(10, 1024) },
+]
+const margin = computed({
+  get: () => state.desktop.bar.margin.join(", "),
+  set: (v: string) => {
+    const n = v.split(/[\s,]+/).filter(Boolean).map(Number)
+    if (n.some((x) => Number.isNaN(x))) return
+    const [a = 0, b = a, c = a, d = b] = n
+    state.desktop.bar.margin = [a, b, c, d]
+  },
+})
+const layoutAll = computed({ get: () => state.barLayout === "all", set: (v: boolean) => (state.barLayout = v ? "all" : "example") })
+</script>
+
+<template>
+  <div class="stack">
+    <Section title="Desktop config" note="Your own scoot.toml, bar.toml and foot.ini around the look; each preset carries its docs/examples desktop. Not exported in look.toml.">
+      <TokenField
+        v-for="f in DESKTOP"
+        :key="f.path"
+        :path="f.path"
+        :label="f.label"
+        :kind="f.kind"
+        :value="getToken(f.path)"
+        @set="(v) => setToken(f.path, v)"
+      />
+      <TokenField class="wide" path="desktop.bar.margin" label="bar.margin (CSS order)" :kind="{ type: 'text' }" :value="margin" @set="(v) => (margin = String(v ?? '0'))" />
+      <TokenField class="wide" path="Bar shows every module" label="bar layout: every module kind" :kind="{ type: 'bool' }" :value="layoutAll" @set="(v) => (layoutAll = !!v)" />
+    </Section>
+    <Section v-for="a in APPS" :key="a.app" :title="`apps.${a.app}`" :note="a.note">
+      <TokenField
+        v-for="[key, kind] in keys(a.app)"
+        :key="key"
+        :path="`apps.${a.app}.${key}`"
+        :label="key"
+        :kind="fieldKind(kind)"
+        :value="getToken(`apps.${a.app}.${key}`)"
+        clearable
+        @set="(v) => setToken(`apps.${a.app}.${key}`, v)"
+      />
+    </Section>
+  </div>
+</template>
+
+<style scoped>
+.stack {
+  display: grid;
+  gap: 14px;
+}
+</style>

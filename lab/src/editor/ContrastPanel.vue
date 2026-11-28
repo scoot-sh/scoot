@@ -1,0 +1,138 @@
+<script setup lang="ts">
+// scoot-look's contrast report (refusing and report-only pairs, contrast.rs)
+// plus the pairs the desktop draws text with, by WCAG 2 ratio and APCA Lc.
+import { computed } from "vue"
+import { state } from "../state"
+import { formatRatio, labPairs, scootPairs, type ContrastPair } from "../tokens/contrast"
+import { resolveLook } from "../tokens/resolve"
+
+const r = computed(() => resolveLook(state.look))
+const groups = computed(() => [
+  { title: "scoot-look report", note: "Refusing pairs stop `scoot look validate` for shipped and installed looks.", pairs: scootPairs(r.value) },
+  { title: "What the desktop draws", note: "Text and state pairs from the bar, launcher and cards.", pairs: labPairs(r.value) },
+])
+const fails = computed(() => groups.value.flatMap((g) => g.pairs).filter((p) => !p.passWcag))
+const status = (p: ContrastPair) => (p.passWcag ? "pass" : p.refuses ? "refuse" : "warn")
+</script>
+
+<template>
+  <div class="stack">
+    <div class="summary" :data-bad="fails.some((f) => f.refuses) || undefined" :data-warn="fails.length || undefined">
+      <b>{{ fails.length === 0 ? "Every pair passes" : `${fails.length} pair${fails.length > 1 ? "s" : ""} below the bar` }}</b>
+      <span v-if="fails.some((f) => f.refuses)">· scoot would refuse this look</span>
+    </div>
+    <section v-for="g in groups" :key="g.title" class="group">
+      <h3>{{ g.title }}</h3>
+      <p>{{ g.note }}</p>
+      <div v-for="pr in g.pairs" :key="pr.name" class="pair" :data-status="status(pr)">
+        <span class="sample" :style="{ background: pr.bg, color: pr.fg }">Aa</span>
+        <div class="who">
+          <span class="name">{{ pr.name }}<i v-if="pr.refuses" class="ref">refusing</i></span>
+          <span class="where">{{ pr.where }}</span>
+        </div>
+        <div class="nums">
+          <span class="wcag">{{ formatRatio(pr.ratio) }}<small>/{{ pr.threshold }}</small></span>
+          <span class="apca" :data-ok="pr.passApca || undefined">Lc {{ pr.lc.toFixed(0) }}<small>/{{ pr.lcTarget }}</small></span>
+        </div>
+      </div>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.stack {
+  display: grid;
+  gap: 14px;
+}
+.summary {
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: rgb(127 191 142 / 0.1);
+  color: var(--lab-good);
+  font-size: 14px;
+}
+.summary[data-warn] {
+  background: rgb(229 181 103 / 0.1);
+  color: var(--lab-warn);
+}
+.summary[data-bad] {
+  background: rgb(236 127 109 / 0.1);
+  color: var(--lab-bad);
+}
+.group {
+  background: var(--lab-2);
+  border-radius: 20px;
+  padding: 16px 14px 10px;
+}
+h3 {
+  margin: 0 4px;
+  font-size: 15px;
+  font-weight: 620;
+}
+p {
+  margin: 4px 4px 12px;
+  color: var(--lab-dim);
+  font-size: 13px;
+}
+.pair {
+  display: grid;
+  grid-template-columns: 46px 1fr auto;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 4px;
+}
+.sample {
+  height: 38px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  font-weight: 650;
+  font-size: 15px;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+}
+.who {
+  display: grid;
+  min-width: 0;
+}
+.name {
+  font: 500 12.5px var(--lab-mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ref {
+  font: 600 10px var(--lab-font);
+  font-style: normal;
+  margin-left: 6px;
+  color: var(--lab-faint);
+}
+.where {
+  font-size: 12px;
+  color: var(--lab-faint);
+}
+.nums {
+  display: grid;
+  justify-items: end;
+  font: 600 13px var(--lab-mono);
+}
+small {
+  color: var(--lab-faint);
+  font-weight: 400;
+}
+.pair[data-status="pass"] .wcag {
+  color: var(--lab-good);
+}
+.pair[data-status="warn"] .wcag {
+  color: var(--lab-warn);
+}
+.pair[data-status="refuse"] .wcag {
+  color: var(--lab-bad);
+}
+.apca {
+  font-size: 11.5px;
+  color: var(--lab-warn);
+}
+.apca[data-ok] {
+  color: var(--lab-dim);
+}
+</style>

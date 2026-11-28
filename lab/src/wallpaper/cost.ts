@@ -1,0 +1,65 @@
+// The raster cost model: what a scene costs to rasterize once, in
+// full-canvas filter passes (1 is one Gaussian blur over the whole 1920x1080
+// canvas, about 75 ms in Chromium's software rasterizer on the 4 vCPU box
+// lab/scripts/raster-fuzz.cjs was calibrated on).
+//
+// Every primitive's raster() is a sum of terms, each the share of the canvas
+// some paint covers times what one canvas of that paint costs: solid fills
+// and strokes, gradient fills, pattern fills, masks (by the mask's region,
+// which is what the rasterizer allocates and fills), offscreen groups
+// (group opacity, clips), blur, turbulence and drop-shadow filters, plus a
+// cost per element and per scanline crossing (a path's edges: what a dense
+// halftone or a ring stack spends its time on). A box is never placed (an
+// anchor depends on the desktop), so it is costed as if it lay wholly on the
+// canvas, and each share is capped at 1: the terms are upper bounds.
+//
+// The validator (spec.ts) sums the layers, doubles the running total at each
+// mirroring water layer (the mirror draws every layer before it again) and
+// adds the canvas itself. lab/scripts/raster-fuzz.cjs fits COST against
+// measured rasters of a few hundred random valid specs and records the fit.
+
+/** Cost of one full canvas of each kind of paint, in full-canvas blur passes. */
+export const COST = {
+  /** The canvas itself: clearing, compositing and reading back a 1080p bitmap. */
+  base: 0.2,
+  /** Solid fill or stroke coverage. */
+  fill: 0.015,
+  /** Linear or radial gradient fill coverage. */
+  gradient: 0.14,
+  /** Pattern fill coverage (dots, hatching), whatever the tile size. */
+  pattern: 0.26,
+  /** A mask, by its region (allocated, drawn and applied). */
+  mask: 0.5,
+  /** An offscreen group: group opacity or a clip around a group. */
+  layer: 0.25,
+  /** A Gaussian blur filter over its blur-grown box. */
+  blur: 1,
+  /** A feTurbulence noise filter (its region is the whole rect it fills). */
+  noise: 1,
+  /** A feDropShadow over its input's blur-grown box (blur, offset, flood and merge). */
+  shadow: 2.4,
+  /** One element (path setup and its paint). */
+  element: 1 / 30000,
+  /** One scanline crossing of a path edge, per px of the edge's height. */
+  edge: 1e-6,
+}
+
+/** The reference canvas the shares are of. */
+export const CANVAS = { w: 1920, h: 1080 } as const
+
+export const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
+
+/** Share of the canvas a w x h px box covers. */
+export const box = (w: number, h: number) => clamp01(w / CANVAS.w) * clamp01(h / CANVAS.h)
+
+/** Share of the canvas a w x h px box covers once a blur of `std` grows it by 3 std a side. */
+export const blurBox = (w: number, h: number, std: number) => box(w + 6 * std, h + 6 * std)
+
+/** The span between two positions as a canvas fraction; an anchor counts as the whole axis. */
+export const span = (a: unknown, b: unknown) => (typeof a === "number" && typeof b === "number" ? clamp01(Math.abs(b - a)) : 1)
+
+/** Share of the canvas from height `y` down to the bottom; an anchor counts as the whole canvas. */
+export const below = (y: unknown) => (typeof y === "number" ? clamp01(1 - y) : 1)
+
+/** Scanline crossings of `n` round shapes of radius `r` px (each crosses 2 edges per row over 2r rows). */
+export const crossings = (n: number, r: number) => n * 4 * Math.min(r, CANVAS.h)

@@ -202,6 +202,16 @@ jobs:
   #                                           a look-only change runs it;
   #                                           every other `docs/*` path
   #                                           still runs nothing here).
+  #   lab/* (the design lab, except *.md)    -> lab=true (lab job: typecheck,
+  #                                           vitest, build, and the parity
+  #                                           check against a freshly built
+  #                                           scoot-look). It also reads
+  #                                           crates/scoot-look/ (the parity
+  #                                           check's binary), looks/ (its
+  #                                           presets) and docs/examples/*/
+  #                                           {scoot.toml,bar.toml,foot.ini}
+  #                                           (their desktops), so those set
+  #                                           lab=true too. No always-run job.
   #   packaging/rpm/*                        -> nothing here: the Fedora and
   #                                           openSUSE container workflow
   #                                           (rpm.yml) owns those files,
@@ -269,6 +279,7 @@ jobs:
       release-config: ${{ steps.classify.outputs.release_config }}
       docs-site: ${{ steps.classify.outputs.docs_site }}
       session: ${{ steps.classify.outputs.session }}
+      lab: ${{ steps.classify.outputs.lab }}
     steps:
       # Depth 2: a pull_request run checks out the merge commit, whose first
       # parent is the base branch tip, so `HEAD^1..HEAD` is exactly the PR.
@@ -292,6 +303,7 @@ jobs:
           release_config=true
           docs_site=true
           session=true
+          lab=true
           if [ "$EVENT" = pull_request ] && changed=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$changed" ]; then
             printf 'Changed:\n%s\n' "$changed"
             scoot=false
@@ -306,6 +318,7 @@ jobs:
             release_config=false
             docs_site=false
             session=false
+            lab=false
             while IFS= read -r path; do
               case "$path" in
                 # Before `*.md`: the site's own pages are Markdown, and a
@@ -322,10 +335,16 @@ jobs:
                 # The shipped-looks agreement check reads these at flake
                 # evaluation (nix/looks-examples-check.nix, via
                 # `nix flake check` in the scoot-gated nix-check job), so
-                # an edit that breaks the agreement must run it.
+                # an edit that breaks the agreement must run it. The design
+                # lab builds its presets' desktops from these same three
+                # files (lab/src/tokens/presets.ts), so they run lab too.
                 docs/examples/*/scoot.toml | docs/examples/*/bar.toml | docs/examples/*/foot.ini)
-                  scoot=true ;;
+                  scoot=true
+                  lab=true ;;
                 *.md | docs/* | dev/*) ;;
+                # The design lab (lab/): its own job, nothing else reads it.
+                lab/*)
+                  lab=true ;;
                 # Needs a real `systemd --user`, which CI has none of: run by hand
                 # (dev/research/scootbar-testing.md), so a change to it alone runs nothing.
                 # The same for the Stylix run (fetches two flakes and builds
@@ -380,7 +399,8 @@ jobs:
                   scootlaunch=true
                   scootnotify=true
                   portal=true
-                  look=true ;;
+                  look=true
+                  lab=true ;;
                 # scoot-core is the leaf everything parses through: scoot and
                 # scootctl directly, scoot-ipc (and through it scootbg,
                 # scootbar and portal). Fans out like scoot-ipc (checked by
@@ -519,6 +539,7 @@ jobs:
                 # which also sets look=true.
                 crates/scoot-look/*)
                   look=true
+                  lab=true
                   scoot=true
                   macos=true
                   scootbar=true
@@ -535,7 +556,8 @@ jobs:
                 # look job.
                 looks/*)
                   scoot=true
-                  look=true ;;
+                  look=true
+                  lab=true ;;
                 # scootbar's benchmark harness; its unit tests run in the
                 # scootbar job. It imports scootbg's runner, whose own
                 # changes fall to the catch-all below and run everything.
@@ -558,11 +580,12 @@ jobs:
                   backlog=true
                   release_config=true
                   docs_site=true
-                  session=true ;;
+                  session=true
+                  lab=true ;;
               esac
             done <<<"$changed"
           fi
-          echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify portal=$portal look=$look backlog=$backlog release_config=$release_config docs_site=$docs_site session=$session"
+          echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify portal=$portal look=$look backlog=$backlog release_config=$release_config docs_site=$docs_site session=$session lab=$lab"
           {
             echo "scoot=$scoot"
             echo "macos=$macos"
@@ -576,6 +599,7 @@ jobs:
             echo "release_config=$release_config"
             echo "docs_site=$docs_site"
             echo "session=$session"
+            echo "lab=$lab"
           } >>"$GITHUB_OUTPUT"
 
       - name: The classify filter's own tests (no silent rot)
@@ -1708,6 +1732,75 @@ jobs:
             ~/.cargo/git/db
             target
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
+  # The design lab (lab/): a Vue app that recreates the desktop from a
+  # look's tokens and validates looks with a port of scoot-look's rules.
+  # Typecheck, vitest, the production build, and the parity check: the
+  # lab's verdict on the shipped looks, seeded looks and edge cases must
+  # match a freshly built `scoot-look validate` (lab/tests/parity.test.ts;
+  # SCOOT_LOOK_REQUIRE=1 makes a missing binary a failure, not a skip).
+  # Node and pnpm come from the flake's nixpkgs, like the docs site's; the
+  # cargo build reuses the look job's cache line read-only. Runs when lab/,
+  # crates/scoot-look/, looks/ or docs/examples/ change, on the catch-all,
+  # and on every push to main; fail open like the other jobs.
+  lab:
+    name: Design lab (lab/)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.lab != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CARGO_TERM_COLOR: always
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: DeterminateSystems/nix-installer-action@v23
+
+      # A lab-only change sets only lab=true, so nix-check's format step
+      # (which covers every tracked .nix) does not run: check lab's own here.
+      - name: nix fmt --check (lab/**/*.nix)
+        run: |
+          git ls-files -z 'lab/*.nix' | xargs -0 --no-run-if-empty nix fmt -- --check
+
+      - name: Restore the cargo cache (the look job's, read-only)
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: look-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            look-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            look-cargo-
+
+      - name: Build scoot-look (the parity check's reference)
+        shell: nix develop --command bash -euo pipefail {0}
+        run: cargo build -p scoot-look --bin scoot-look
+
+      - name: pnpm install
+        shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}
+        run: pnpm --dir lab install --frozen-lockfile
+
+      - name: Typecheck
+        shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}
+        run: pnpm --dir lab typecheck
+
+      - name: vitest
+        shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}
+        run: pnpm --dir lab test
+
+      - name: Build
+        shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}
+        run: pnpm --dir lab build
+
+      - name: Parity with scoot-look validate
+        shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}
+        env:
+          SCOOT_LOOK_BIN: ${{ github.workspace }}/target/debug/scoot-look
+        run: pnpm --dir lab parity
 
   # scootbar, the status bar (crates/scootbar): split into four parallel jobs
   # on the same `scootbar` gate, the same pattern #745 used for the

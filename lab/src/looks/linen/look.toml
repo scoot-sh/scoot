@@ -1,0 +1,116 @@
+# Linen: the light flagship. Warm paper windows on a risograph-print
+# landscape, a paper capsule bar, hairline rings on every window (native:
+# ring-inactive-width 1), one ink-blue accent.
+# Pairs with Hearth for a day/night swap.
+schema = 1
+name = "linen"
+title = "Linen"
+description = "Warm paper, ink-blue accent, a risograph landscape."
+polarity = "light"
+license = "MIT"
+
+[palette]
+background = "#f7f2ea"
+foreground = "#1d2433"
+dim = "#676b73"
+accent = "#2f5596"
+urgent = "#c0392b"
+surface = "#fffdf8"
+hover = "#24467f"
+focus = "#2f5596"
+border = "#e2d9cb"
+accent-fg = "#ffffff"
+selection = "#ebe4d8"
+selection-text = "#1d2433"
+match = "#2f5596"
+
+[terminal]
+colors = ["#3b3833", "#c4462f", "#4f7a3a", "#a26f17", "#2f62a8", "#8e4d93", "#2b7a75", "#8a847b", "#6b665f", "#d65a3f", "#5f8f45", "#b98226", "#4176c0", "#a35fa8", "#378f89", "#1f1d1a"]
+
+[fonts]
+ui = "Inter"
+sans = "Inter"
+mono = "JetBrains Mono"
+size = 10.5
+popup-size = 12
+app-size = 10.5
+terminal-size = 10.5
+
+[opacity]
+bar = 1.0
+popups = 1.0
+terminal = 0.92
+
+[shape]
+radius = 14
+ring-width = 2
+ring-inactive-width = 1
+
+[effects]
+shadow = "soft"
+motion = "spring"
+motion-duration-ms = 240
+motion-bounce = 0.15
+
+[cursor]
+theme = "Adwaita"
+size = 24
+
+[wallpaper]
+image = "wallpaper.webp"
+mode = "fill"
+fill = "#f7f2ea"
+transition = "fade"
+
+[night]
+temperature = 4200
+
+[apps.scootbar]
+"bar.padding" = 14
+"bar.spacing" = 2
+"workspaces.pill-shape" = "pill"
+"workspaces.inactive-color" = "#8f887f"
+"bar.shadow" = "soft"
+
+[apps.scootlaunch]
+radius = 20
+font-size = 16
+shadow = "soft"
+"colors.focus" = "#e9e2d6"
+"colors.accent" = "#77716a"
+"colors.background" = "#fffdf8"
+
+[apps.scootnotify]
+radius = 20
+"colors.focus" = "#e9e2d6"
+"colors.border" = "#e6ded1"
+"card.enter" = "slide"
+"card.exit" = "fade"
+
+# --- scoot design lab: proposed tokens (gap effects; scoot ignores comments) ---
+# lab.bar-shape = "islands"
+# lab.hairline = 0.08
+# lab.surface-2 = "#f5f2ee"
+# lab.surface-3 = "#ede9e3"
+# lab.state-alpha = 0.06
+# lab.corners = "continuous"
+# lab.concentric = true
+# lab.aa-corners = true
+# lab.ui-weight = 500
+# lab.tracking = -0.006
+# lab.tabular-nums = true
+# lab.launcher-hints = true
+# lab.window-shadow = "soft"
+# lab.transitions = true
+# lab.minimap = true
+# lab.parallax = 0.15
+# lab.ring-glow = 0.35
+# lab.notify-card = "header"
+# lab.notify-origin = true
+# lab.color-emoji = true
+# lab.launcher-style = "spotlight"
+# lab.app-accents = true
+# lab.agent-color = "#3f6fe0"
+# lab.window-glass = "baked"
+# lab.window-glass-alpha = 0.84
+# lab.glass-blur = 28

@@ -431,6 +431,7 @@ The bar's three children are in [scootbar's backlog](../scootbar/backlog/README.
 - [Nix: pass the night-light latitude and longitude to `look auto --sun`](./resolved/look-auto-sun-nix-done.md) (low) — RESOLVED 2026-11-07: a note in the night-light page; no module declares the units
 - [`look auto --follow-portal`: follow the desktop light/dark setting](./resolved/look-auto-follow-portal-done.md) (low) — RESOLVED 2026-11-07: a path unit on the dconf database, polarity-compared so one external flip is one swap
 - [Later: accept context-bearing path strings in `programs.scoot.looks`](./resolved/look-packs-context-strings-done.md) (low) — RESOLVED 2026-11-07
+- [`scoot-look validate` passes a look whose wallpaper image is missing](./core/look-validate-missing-wallpaper.md) (low, filed 2026-11-28)
 
 ### Found reviewing the shell-app extractions (2026-10-18)
 
@@ -439,6 +440,7 @@ The bar's three children are in [scootbar's backlog](../scootbar/backlog/README.
 - [look_ipc second-swap test flakes when the lock holder exits early](./resolved/look-second-swap-timing-flake-done.md) — RESOLVED 2026-10-27 (test-only: in-process exclusive lock held until the second request is answered, 300 ms grace removed; 50/50 green).
 
 ### Core / config / rendering
+- [Alt/Super+Tab window switcher](./core/window-switcher.md) — medium, filed 2026-11-28: no recency-ordered switcher exists; focus moves only along the strip
 - [A core action that scrolls the view to a column](./core/scroll-view-to-column.md) — medium, filed 2026-10-31 (touchpad swipes, #820): a swipe follows the fingers then eases back when the target column is already fully visible; only the focus ring moves
 - [Slide animation follow-up: open/close fade](./resolved/animation-open-close-fade-done.md) — RESOLVED 2026-10-26: tiled windows fade in on open and out on close behind the same gate (fade-only, no scale; closes retain last buffers bounded at 8 × one duration)
 - [Slide animation follow-up: workspace-switch slide](./resolved/animation-workspace-switch-slide-done.md) — RESOLVED 2026-10-26: workspace switches slide the incoming strip as one viewport offset (no new option; per-output, lock/reload snap, empty snaps)

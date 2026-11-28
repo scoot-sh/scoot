@@ -1,0 +1,189 @@
+// The agent bridge's argument checks.
+import { beforeAll, describe, expect, it } from "vitest"
+import { state } from "../src/state"
+
+// agent.ts publishes itself on `window` and registers WebMCP tools on
+// `document`; the node test environment has neither.
+let lab: typeof import("../src/agent").lab
+// The WebMCP tools the bridge registers, by name.
+const tools = new Map<string, { execute: (i: Record<string, unknown>) => unknown }>()
+beforeAll(async () => {
+  const g = globalThis as unknown as { window?: unknown; document?: Record<string, unknown> }
+  g.window ??= globalThis
+  g.document ??= {}
+  g.document.modelContext = { registerTool: async (t: { name: string; execute: (i: Record<string, unknown>) => unknown }) => void tools.set(t.name, t) }
+  lab = (await import("../src/agent")).lab
+})
+
+describe("agent bridge", () => {
+  it("setBarLayout refuses anything but example or all", () => {
+    expect(lab.setBarLayout("all")).toEqual({ ok: true })
+    expect(state.barLayout).toBe("all")
+    expect(lab.setBarLayout("sideways" as "all").ok).toBe(false)
+    expect(state.barLayout).toBe("all")
+  })
+
+  it("importLook returns errors for malformed files, never throws", () => {
+    const r = lab.importLook('schema = 1\nname = "x"\ncredits = "me"\n')
+    expect(r.ok).toBe(false)
+    expect(r.errors.length).toBeGreaterThan(0)
+  })
+
+  it("setBadges, setOutput and toggleSurface refuse bad arguments", () => {
+    expect(lab.setBadges("false" as unknown as boolean).ok).toBe(false)
+    expect(lab.setBadges(false)).toEqual({ ok: true })
+    expect(state.badges).toBe(false)
+    lab.setBadges(true)
+    expect(lab.setOutput("toString" as "1920x1080").ok).toBe(false)
+    expect(lab.setOutput("__proto__" as "1920x1080").ok).toBe(false)
+    expect(state.output).toBe("1920x1080")
+    expect(lab.toggleSurface("agent", "yes" as unknown as boolean).ok).toBe(false)
+    expect(lab.toggleSurface("constructor" as "agent").ok).toBe(false)
+  })
+})
+
+describe("agent bridge: never throws", () => {
+  it("seed and token setters refuse bad input with { ok: false }", () => {
+    for (const r of [
+      lab.generateFromSeeds({ base: "zz", accent: "#ff0000" }),
+      lab.generateFromSeeds({ base: "#101010", accent: "#ff0000", contrast: Number.NaN }),
+      lab.generateFromSeeds(null as never),
+      lab.setTokens(null as never),
+      lab.setTokens([] as never),
+      lab.importLook(42 as never),
+    ])
+      expect(r.ok).toBe(false)
+  })
+
+  it("scene refuses workspace indexes that are not whole numbers in range", () => {
+    const before = state.activeWorkspace
+    for (const bad of [1.5, true, "1", -1, 99, Number.NaN])
+      expect(lab.scene("workspace", bad as never).ok, String(bad)).toBe(false)
+    expect(state.activeWorkspace).toBe(before)
+    expect(lab.scene("workspace", 1).ok).toBe(true)
+    expect(state.activeWorkspace).toBe(1)
+    expect(lab.scene("sideways" as never).ok).toBe(false)
+    lab.scene("workspace", 0)
+  })
+
+  it("composeWallpaper validates, applies and reports subjects", async () => {
+    expect((await lab.composeWallpaper({ version: 1, layers: [{ type: "volcano" }] })).ok).toBe(false)
+    expect((await lab.composeWallpaper("not json" as never)).ok).toBe(false)
+    const r = await lab.composeWallpaper({ version: 1, seed: 7, layers: [{ type: "sky" }, { type: "sun" }, { type: "ridges" }] })
+    expect(r.ok).toBe(true)
+    if (r.ok) {
+      expect(r.file).toMatch(/^wallpaper-[0-9a-f]{8}\.webp$/)
+      expect(state.look.wallpaper?.image).toBe(r.file)
+      expect(state.look.lab?.["wallpaper-scene"]?.layers).toHaveLength(3)
+    }
+  })
+
+  it("generateLook builds a named look from seeds and a spec; refuses bad names", () => {
+    expect(lab.generateLook({ seeds: { base: "#101418", accent: "#7aa2f7" }, name: "Bad Name" }).ok).toBe(false)
+    expect(lab.generateLook({ seeds: { base: "#101418", accent: "#7aa2f7" }, name: "hearth" }).ok).toBe(false)
+    expect(lab.generateLook({ seeds: { base: "#101418", accent: "#7aa2f7" }, name: "ok-name", wallpaperSpec: { version: 1, layers: [] } }).ok).toBe(false)
+    const r = lab.generateLook({ seeds: { base: "#101418", accent: "#7aa2f7", contrast: 70 }, name: "harbor", title: "Harbor" })
+    expect(r.ok).toBe(true)
+    expect(state.look.name).toBe("harbor")
+    expect(state.look.polarity).toBe("dark")
+    expect(state.look.lab?.["wallpaper-scene"]).toBeTruthy()
+  })
+
+  it("critique returns machine-readable checks (the pixel check needs a browser)", async () => {
+    const r = await lab.critique()
+    expect(r.ok).toBe(true)
+    if (r.ok) {
+      expect(r.look).toBe("harbor")
+      expect(r.wallpaper.scene).toBe(true)
+      expect(r.wallpaper.bar.note).toContain("browser")
+      expect(r.wallpaper.subjects.length).toBeGreaterThan(0)
+      expect(Object.keys(r.gaps.costs)).toEqual(["free", "cheap", "moderate", "expensive"])
+      expect(Array.isArray(r.issues)).toBe(true)
+    }
+    expect((await lab.critique("c" as never)).ok).toBe(false)
+  })
+
+  it("exportLook returns look.toml, the scene JSON and look.nix", () => {
+    const r = lab.exportLook()
+    expect(r.ok).toBe(true)
+    if (r.ok) {
+      expect(r.toml).toContain('name = "harbor"')
+      expect(JSON.parse(r.scene!).version).toBe(1)
+      expect(r.nix).toContain('programs.scoot.look = lib.mkDefault "harbor";')
+    }
+    lab.applyLook("hearth", "a", { fresh: true })
+  })
+
+  it("setNotifications and the wallpaper catalog actions", () => {
+    expect(lab.setNotifications(0).ok).toBe(false)
+    expect(lab.setNotifications(2).ok).toBe(true)
+    expect(state.notifyCount).toBe(2)
+    expect(lab.describeCatalog().primitives.length).toBeGreaterThan(20)
+    expect(lab.validateWallpaper({ version: 1, layers: [{ type: "sky" }] }).ok).toBe(true)
+    expect((lab.wallpaperSchema() as { title: string }).title).toBe("scoot wallpaper scene")
+  })
+})
+
+describe("agent bridge: tokens, scenes and the wallpaper file", () => {
+  it("describeTokens lists every path setToken takes, with types and fallbacks", () => {
+    const d = lab.describeTokens() as ReturnType<typeof import("../src/tokens/describe").describeTokens>
+    const paths = [...d.look, ...d.apps, ...d.lab, ...d.desktop].map((x) => x.path)
+    for (const p of ["palette.accent", "fonts.ui", "apps.scootbar.bar.padding", "lab.hairline", "desktop.layout.gap", "terminal.colors.3"]) expect(paths, p).toContain(p)
+    expect(d.palette.find((r) => r.role === "selection-text")!.fallback).toBe("accent-fg")
+    expect(d.fonts.bundled).toContain("Inter")
+    // Each listed look and desktop path is one setToken knows.
+    for (const p of paths.filter((x) => !x.startsWith("terminal."))) expect(lab.setToken(p, "\u0000").error ?? "", p).not.toMatch(/unknown token|not a token path|not a desktop setting|unknown lab token|not a themable key/)
+  })
+  it("setToken and setTokens warn about fonts the lab does not bundle", () => {
+    const r = lab.setToken("fonts.ui", "Comic Neue")
+    expect(r.ok).toBe(true)
+    expect((r as { warnings?: string[] }).warnings?.[0]).toContain("not bundled")
+    expect((lab.setToken("fonts.ui", "Inter") as { warnings?: string[] }).warnings).toBeUndefined()
+    expect((lab.setToken("fonts.mono", "JetBrainsMono Nerd Font") as { warnings?: string[] }).warnings).toBeDefined()
+    expect((lab.setToken("fonts.mono", "JetBrains Mono Nerd Font") as { warnings?: string[] }).warnings).toBeUndefined()
+    const many = lab.setTokens({ "fonts.sans": "Papyrus", "palette.accent": "#ff7a59" }) as { ok: boolean; warnings?: string[] }
+    expect(many.ok).toBe(true)
+    expect(many.warnings).toHaveLength(1)
+  })
+  it("lab_wallpaper_file refuses an offset that is not a whole number, instead of reading 0", async () => {
+    const run = (i: Record<string, unknown>) => Promise.resolve(tools.get("lab_wallpaper_file")!.execute(i)) as Promise<{ ok: boolean; error?: string }>
+    for (const offset of ["5", null, 1.5, -1, {}]) {
+      const r = await run({ offset })
+      expect(r.ok).toBe(false)
+      expect(r.error).toContain("offset must be a whole number")
+    }
+    // Omitted is the first chunk: past the argument checks (node has no canvas).
+    expect((await run({})).error).toBe("needs a browser")
+  })
+
+  it("errors echo at most 64 characters of what they were given", () => {
+    const long = "x".repeat(5000)
+    const e1 = (lab.presetScene(long) as { error: string }).error
+    expect(e1).toContain(`no scene for ${"x".repeat(64)}…;`)
+    expect(e1.length).toBeLessThan(400)
+    expect((lab.applyLook(long) as { error: string }).error.length).toBeLessThan(100)
+    const e2 = lab.setTokens({ [`palette.${long}`]: "#000000" })
+    expect(JSON.stringify(e2).length).toBeLessThan(400)
+    const v = lab.validateWallpaper({ version: 1, pin: { [long]: "#000000" }, layers: [{ type: "sky", [long]: 1 }] }) as { errors: string[] }
+    expect(v.errors).toHaveLength(2)
+    for (const e of v.errors) expect(e.length).toBeLessThan(140)
+  })
+
+  it("presetScene returns a copy of a look's scene, and refuses names without one", () => {
+    const r = lab.presetScene("hearth") as { ok: true; scene: { layers: unknown[] } }
+    expect(r.ok).toBe(true)
+    r.scene.layers.length = 0
+    expect((lab.presetScene("hearth") as typeof r).scene.layers.length).toBeGreaterThan(0)
+    for (const bad of ["toString", "nope", 3]) expect(lab.presetScene(bad as string).ok).toBe(false)
+  })
+  it("wallpaperFile refuses bad chunk arguments", async () => {
+    for (const o of [{ offset: -1 }, { offset: 1.5 }, { length: 0 }, { length: 2_000_000 }, { width: 4000 }, { type: "gif" }])
+      expect((await lab.wallpaperFile(o as never)).ok, JSON.stringify(o)).toBe(false)
+  })
+  it("exportLook says how to get the wallpaper file's bytes", async () => {
+    expect((await lab.composeWallpaper({ version: 1, layers: [{ type: "sky" }, { type: "sun" }] })).ok).toBe(true)
+    const b = lab.exportLook() as { ok: true; wallpaper: string; wallpaperFile: { name: string; options: { type: string; width: number } } }
+    expect(b.wallpaperFile.name).toBe(b.wallpaper)
+    expect(b.wallpaperFile.options).toEqual({ type: "webp", width: 1920 })
+  })
+})

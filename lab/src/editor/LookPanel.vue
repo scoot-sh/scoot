@@ -1,0 +1,140 @@
+<script setup lang="ts">
+// Every look leaf, grouped as the look-format reference groups them. Unset
+// leaves show the fallback scoot resolves them to.
+import { computed } from "vue"
+import { setToken } from "../edit"
+import { state } from "../state"
+import { resolveLook } from "../tokens/resolve"
+import { LEAVES, getLeaf } from "../tokens/schema"
+import { fieldKind } from "./fields"
+import Section from "./Section.vue"
+import TokenField from "./TokenField.vue"
+
+const r = computed(() => resolveLook(state.look))
+const groups = [
+  { key: "palette", title: "Palette", note: "The five required roles." },
+  { key: "derived", title: "Derived roles", note: "Each falls back to another role (shown) unless you set it." },
+  { key: "fonts", title: "Fonts", note: "Sizes in points. The bar renders floor((pt·4+1)/3) px." },
+  { key: "opacity", title: "Opacity" },
+  { key: "shape", title: "Shape", note: "Radius rounds windows, bar, popups, launcher and cards together." },
+  { key: "effects", title: "Effects", note: "Shell surfaces only: the compositor draws no shadows." },
+  { key: "cursor", title: "Cursor" },
+  { key: "wallpaper", title: "Wallpaper" },
+  { key: "meta", title: "About" },
+]
+const leaves = (g: string) =>
+  LEAVES.filter((l) =>
+    g === "meta"
+      ? l.group === "meta" || l.group === "icons" || l.group === "night"
+      : g === "palette"
+        ? l.group === "palette" && l.required
+        : g === "derived"
+          ? l.group === "palette" && !l.required
+          : l.group === g,
+  )
+function resolvedColor(path: string): string | undefined {
+  if (!path.startsWith("palette.")) return undefined
+  return r.value.palette[path.slice(8) as keyof typeof r.value.palette]
+}
+const errors = computed(() => new Map<string, string>())
+function set(path: string, v: unknown) {
+  const e = setToken(path, v)
+  if (e) errors.value.set(path, e)
+}
+const terminal = computed(() => state.look.terminal?.colors ?? null)
+function setAnsi(i: number, e: Event) {
+  setToken(`terminal.colors.${i}`, (e.target as HTMLInputElement).value)
+}
+function upload(e: Event) {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  const name = file.name.replace(/[^A-Za-z0-9._-]/g, "-")
+  state.uploads[name] = URL.createObjectURL(file)
+  setToken("wallpaper.image", name)
+}
+</script>
+
+<template>
+  <div class="stack">
+    <Section v-for="g in groups" :key="g.key" :title="g.title" :note="g.note">
+      <TokenField
+        v-for="leaf in leaves(g.key)"
+        :key="leaf.path"
+        :class="{ wide: leaf.kind.type === 'text' || leaf.kind.type === 'path' }"
+        :path="leaf.path"
+        :kind="fieldKind(leaf.kind)"
+        :value="getLeaf(state.look, leaf.path)"
+        :fallback="leaf.fallback"
+        :resolved="resolvedColor(leaf.path)"
+        :help="leaf.help"
+        :clearable="!leaf.required"
+        @set="(v) => set(leaf.path, v)"
+      />
+      <label v-if="g.key === 'wallpaper'" class="upload wide">
+        <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" @change="upload" />
+        Use an image from this computer…
+      </label>
+      <template v-if="g.key === 'derived'">
+        <div class="wide ansi-head">
+          <span class="l-label">terminal.colors</span>
+          <span v-if="!terminal" class="note">unset: no foot fragment</span>
+        </div>
+        <div class="wide ansi">
+          <label v-for="i in 16" :key="i" class="ansi-cell" :title="`color${i - 1}`" :style="{ background: terminal?.[i - 1] ?? 'transparent' }">
+            <input type="color" :value="terminal?.[i - 1] ?? '#000000'" :aria-label="`terminal.colors.${i - 1}`" @input="(e) => setAnsi(i - 1, e)" />
+          </label>
+        </div>
+      </template>
+    </Section>
+  </div>
+</template>
+
+<style scoped>
+.stack {
+  display: grid;
+  gap: 14px;
+}
+.ansi-head {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+}
+.note {
+  color: var(--lab-faint);
+  font-size: 12px;
+}
+.ansi {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 6px;
+}
+.ansi-cell {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+  cursor: pointer;
+  overflow: hidden;
+}
+.ansi-cell input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.upload {
+  display: block;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: var(--lab-3);
+  color: var(--lab-dim);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.upload:hover {
+  color: var(--lab-text);
+}
+.upload input {
+  display: none;
+}
+</style>

@@ -1,0 +1,376 @@
+// The lab's one store: the look being designed (A), an optional second look
+// (B) for side-by-side compare, the user-config desktop around them, which
+// surfaces show, the fidelity mode, and the live scene (workspaces, focus,
+// scroll, launcher query). Everything the scene draws derives from here, and
+// the agent bridge reads and writes it through `lab` (agent.ts).
+
+import { computed, reactive, watch } from "vue"
+import { GAP_BY_ID, type GapId } from "./fidelity"
+import { activeGaps } from "./tokens/lab-ext"
+import { PRESETS, fallbackPreset, presetByName } from "./tokens/presets"
+import { defaultDesktop, DESKTOP_LEAVES, type DesktopConfig } from "./tokens/desktop"
+import { checkKind } from "./tokens/validate"
+import { hasOwn } from "./tokens/grammar"
+import type { Look } from "./tokens/schema"
+import { exportLook, importLook } from "./tokens/toml"
+
+export type FidelityMode = "native" | "aspirational"
+export type PopupKind = "volume" | "network" | "power" | "looks" | "tray" | "tooltip"
+export type ClientKind = "terminal" | "fastfetch" | "editor" | "browser" | "btop" | "gitlog" | "files" | "music" | "chat"
+
+export interface WindowModel {
+  id: string
+  kind: ClientKind
+  title: string
+  app: string
+}
+export interface ColumnModel {
+  /** Index into the desktop's column_widths. */
+  width: number
+  windows: WindowModel[]
+  focused: number
+}
+export interface WorkspaceModel {
+  columns: ColumnModel[]
+  focused: number
+  view: number
+}
+
+export const SURFACES = ["wallpaper", "windows", "bar", "popup", "launcher", "notifications", "osd", "lock", "agent"] as const
+export type SurfaceKey = (typeof SURFACES)[number]
+
+export const OUTPUTS = {
+  "1920x1080": { w: 1920, h: 1080 },
+  "1280x800": { w: 1280, h: 800 },
+} as const
+export type OutputKey = keyof typeof OUTPUTS
+
+let nextId = 1
+const win = (kind: ClientKind, title: string, app = "foot"): WindowModel => ({ id: `w${nextId++}`, kind, title, app })
+
+export function initialWorkspaces(): WorkspaceModel[] {
+  return [
+    // The hero: a terminal over a music player, a browser, and the right
+    // third of the output left to the wallpaper (where scenes put their subject).
+    {
+      focused: 1,
+      view: 0,
+      columns: [
+        { width: 0, focused: 0, windows: [win("fastfetch", "fastfetch"), win("music", "Music", "music")] },
+        { width: 0, focused: 0, windows: [win("browser", "Above the frost line — Field Notes", "firefox")] },
+      ],
+    },
+    // Work: files, chat, and an editor over btop.
+    {
+      focused: 1,
+      view: 0,
+      columns: [
+        { width: 1, focused: 0, windows: [win("files", "Wallpapers", "nautilus")] },
+        { width: 0, focused: 0, windows: [win("chat", "scoot", "fractal")] },
+        { width: 0, focused: 0, windows: [win("editor", "hx crates/scootbar/src/main.rs"), win("btop", "btop")] },
+      ],
+    },
+    // A calm workspace: two narrow columns, wallpaper on the right third.
+    {
+      focused: 1,
+      view: 0,
+      columns: [
+        { width: 0, focused: 0, windows: [win("fastfetch", "fastfetch")] },
+        { width: 0, focused: 0, windows: [win("editor", "hx crates/scootbar/src/main.rs")] },
+      ],
+    },
+    // Dense: the terminal-heavy strip, scrolled.
+    {
+      focused: 1,
+      view: 0,
+      columns: [
+        { width: 1, focused: 0, windows: [win("fastfetch", "fastfetch"), win("btop", "btop")] },
+        { width: 1, focused: 0, windows: [win("editor", "hx crates/scootbar/src/main.rs")] },
+        { width: 2, focused: 0, windows: [win("browser", "Above the frost line — Field Notes", "firefox")] },
+        { width: 0, focused: 0, windows: [win("gitlog", "git log"), win("terminal", "foot")] },
+      ],
+    },
+  ]
+}
+
+function clone<T>(v: T): T {
+  // JSON, not structuredClone: values may be Vue proxies, which structuredClone refuses.
+  return JSON.parse(JSON.stringify(v)) as T
+}
+
+const first = PRESETS[0] ?? fallbackPreset()
+
+export const state = reactive({
+  /** The look being designed. */
+  look: clone(first.look) as Look,
+  /** Which preset the look started from (for wallpaper assets and resets). */
+  basePreset: first.name,
+  /** User-config desktop (bar geometry, gaps, terminal alpha). */
+  desktop: clone(first.desktop) as DesktopConfig,
+  /** Look B for A/B compare (null = off). */
+  compare: null as null | { look: Look; basePreset: string; desktop: DesktopConfig },
+  fidelity: "aspirational" as FidelityMode,
+  badges: true,
+  output: "1920x1080" as OutputKey,
+  surfaces: {
+    wallpaper: true,
+    windows: true,
+    bar: true,
+    popup: false,
+    launcher: false,
+    notifications: false,
+    osd: false,
+    lock: false,
+    /** An AI agent driving the desktop (gap:agent-presence). */
+    agent: false,
+  } as Record<SurfaceKey, boolean>,
+  popup: "volume" as PopupKind,
+  barLayout: "example" as "example" | "all",
+  workspaces: initialWorkspaces(),
+  activeWorkspace: 0,
+  launcherQuery: "",
+  /** How many notification cards the stack shows (1-4; the rest fold into the overflow pill). */
+  notifyCount: 3,
+  /** A fixed clock for reproducible screenshots; null = live. */
+  clock: "9:06 pm" as string | null,
+  osdValue: 49,
+  /** User-uploaded wallpapers by file name (object URLs). */
+  uploads: {} as Record<string, string>,
+  /** Edited looks set aside when slot A switches to another preset, by preset name. */
+  drafts: {} as Record<string, { look: Look; desktop: DesktopConfig }>,
+})
+
+/** Asset URL for a file a look names, from its preset or an upload. */
+export function assetUrl(file: string | null, basePreset: string): string | null {
+  if (!file) return null
+  // Own keys only: a look naming "toString" must not get a function back.
+  if (hasOwn(state.uploads, file)) return state.uploads[file]!
+  if (file.startsWith("https://")) return file
+  const assets = presetByName(basePreset)?.assets
+  return assets && hasOwn(assets, file) ? assets[file]! : null
+}
+
+export const workspace = computed(() => state.workspaces[state.activeWorkspace]!)
+
+/** Gap ids the current look switches on (whatever the mode). */
+export const lookGaps = computed<GapId[]>(() => activeGaps(state.look.lab))
+
+/** Gap ids actually drawn right now (or in `mode`). */
+export function drawnGaps(look: Look, mode: FidelityMode = state.fidelity): GapId[] {
+  if (mode === "native") return []
+  const ids = activeGaps(look.lab)
+  return ids.filter((id) => GAP_BY_ID.get(id)?.rendered)
+}
+
+/** Whether slot A differs from the preset it started from. */
+export function isModified(): boolean {
+  const p = presetByName(state.basePreset)
+  if (!p) return true
+  return JSON.stringify(p.look) !== JSON.stringify(state.look) || JSON.stringify(p.desktop) !== JSON.stringify(state.desktop)
+}
+
+/** Set slot A's edits aside under its preset's name, so switching away never discards them. */
+function stashDraft() {
+  if (isModified()) state.drafts[state.basePreset] = { look: clone(state.look), desktop: clone(state.desktop) }
+  else delete state.drafts[state.basePreset]
+}
+
+/**
+ * Show a preset. In slot A the current edits are kept as a draft first, and
+ * a preset with a draft comes back with its edits; `fresh` loads the shipped
+ * look instead (the draft stays until it is replaced or reverted).
+ */
+export function applyPreset(name: string, slot: "a" | "b" = "a", opts: { fresh?: boolean } = {}): boolean {
+  const p = presetByName(name)
+  if (!p) return false
+  if (slot === "a") {
+    stashDraft()
+    const draft = opts.fresh ? undefined : state.drafts[p.name]
+    state.look = clone(draft?.look ?? p.look)
+    state.basePreset = p.name
+    state.desktop = clone(draft?.desktop ?? p.desktop)
+    delete state.drafts[p.name]
+  } else {
+    state.compare = { look: clone(p.look), basePreset: p.name, desktop: clone(p.desktop) }
+  }
+  return true
+}
+
+/** Drop slot A's edits: back to the shipped preset. */
+export function revertLook(): boolean {
+  const p = presetByName(state.basePreset)
+  if (!p) return false
+  delete state.drafts[p.name]
+  state.look = clone(p.look)
+  state.desktop = clone(p.desktop)
+  return true
+}
+
+export function applyLook(look: Look, slot: "a" | "b" = "a") {
+  const keepPreset = presetByName(look.name)?.name
+  if (slot === "a") {
+    stashDraft()
+    state.look = clone(look)
+    if (keepPreset) state.basePreset = keepPreset
+  } else {
+    const base = keepPreset ?? state.basePreset
+    state.compare = { look: clone(look), basePreset: base, desktop: clone(presetByName(base)?.desktop ?? defaultDesktop()) }
+  }
+}
+
+// --- scene actions (the in-page keyboard drives these) -----------------------
+
+export function focusColumn(delta: number) {
+  const ws = workspace.value
+  if (!ws.columns.length) return
+  ws.focused = Math.max(0, Math.min(ws.columns.length - 1, ws.focused + delta))
+}
+
+export function focusWindow(delta: number) {
+  const col = workspace.value.columns[workspace.value.focused]
+  if (!col) return
+  col.focused = Math.max(0, Math.min(col.windows.length - 1, col.focused + delta))
+}
+
+/** Switch workspace; false (and no change) unless `index` is a whole number in range. */
+export function focusWorkspace(index: unknown): boolean {
+  if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index >= state.workspaces.length) return false
+  state.activeWorkspace = index
+  return true
+}
+
+export function moveColumn(delta: number) {
+  const ws = workspace.value
+  const to = ws.focused + delta
+  if (to < 0 || to >= ws.columns.length) return
+  const [col] = ws.columns.splice(ws.focused, 1)
+  ws.columns.splice(to, 0, col!)
+  ws.focused = to
+}
+
+export function cycleWidth(count: number) {
+  const col = workspace.value.columns[workspace.value.focused]
+  if (col) col.width = (col.width + 1) % Math.max(1, count)
+}
+
+export function openTerminal() {
+  const ws = workspace.value
+  // Right of the focused column, or the first column of an empty workspace.
+  const at = ws.columns.length ? Math.min(ws.focused, ws.columns.length - 1) + 1 : 0
+  ws.columns.splice(at, 0, { width: state.desktop.layout.defaultColumn, focused: 0, windows: [win("terminal", "foot")] })
+  ws.focused = at
+}
+
+export function closeWindow() {
+  const ws = workspace.value
+  const col = ws.columns[ws.focused]
+  if (!col) return
+  col.windows.splice(col.focused, 1)
+  if (!col.windows.length) {
+    ws.columns.splice(ws.focused, 1)
+    ws.focused = Math.max(0, Math.min(ws.focused, ws.columns.length - 1))
+  } else col.focused = Math.min(col.focused, col.windows.length - 1)
+}
+
+export function resetScene() {
+  state.workspaces = initialWorkspaces()
+  state.activeWorkspace = 0
+}
+
+/** The focused window of the active workspace, if any. */
+export const focusedWindow = computed(() => {
+  const ws = workspace.value
+  const col = ws.columns[ws.focused]
+  return col?.windows[col.focused] ?? null
+})
+
+// Keep the last-used look (and drafts) in the viewer's browser: a per-viewer
+// convenience. Whatever comes back is checked like an import, so a stale or
+// hand-edited entry falls back to the default look instead of bricking the page.
+const KEY = "scoot-lab:v1"
+
+/** A stored look, only if it survives a look.toml round trip with no errors. */
+export function restoreLook(stored: unknown): Look | null {
+  if (!stored || typeof stored !== "object") return null
+  try {
+    const { look, errors } = importLook(exportLook(stored as Look))
+    return look && !errors.length ? look : null
+  } catch {
+    return null
+  }
+}
+
+/** A stored desktop, only if every key the default has comes back with the same type. */
+export function restoreDesktop(stored: unknown): DesktopConfig | null {
+  const same = (v: unknown, t: unknown): boolean => {
+    // An empty default list (the bar's module lists) takes strings.
+    if (Array.isArray(t)) return Array.isArray(v) && v.every((x) => typeof x === (t.length ? typeof t[0] : "string"))
+    if (t && typeof t === "object")
+      return !!v && typeof v === "object" && !Array.isArray(v) && Object.keys(t).every((k) => same((v as Record<string, unknown>)[k], (t as Record<string, unknown>)[k]))
+    if (t === null) return v === null || typeof v === "number"
+    return typeof v === typeof t && !(typeof v === "number" && !Number.isFinite(v))
+  }
+  if (!same(stored, defaultDesktop())) return null
+  // Types match; now every settable leaf must be in its range too.
+  for (const [path, leaf] of Object.entries(DESKTOP_LEAVES)) {
+    let v: unknown = stored
+    for (const k of path.split(".")) v = v && typeof v === "object" ? (v as Record<string, unknown>)[k] : undefined
+    if (v === undefined || (v === null && leaf.optional)) continue
+    if (checkKind(leaf.kind, v)) return null
+  }
+  return stored as DesktopConfig
+}
+
+export function restoreState(saved: string | null) {
+  if (!saved) return
+  let s: Record<string, unknown>
+  try {
+    s = JSON.parse(saved) as Record<string, unknown>
+  } catch {
+    return
+  }
+  if (!s || typeof s !== "object") return
+  const look = restoreLook(s.look)
+  const desktop = restoreDesktop(s.desktop)
+  // The preset name and desktop only mean something beside the look they were saved with.
+  if (look) {
+    state.look = look
+    if (typeof s.basePreset === "string" && presetByName(s.basePreset)) state.basePreset = s.basePreset
+    if (desktop) state.desktop = desktop
+  }
+  if (s.fidelity === "native" || s.fidelity === "aspirational") state.fidelity = s.fidelity
+  if (s.drafts && typeof s.drafts === "object")
+    for (const [name, d] of Object.entries(s.drafts as Record<string, { look?: unknown; desktop?: unknown }>)) {
+      const dl = presetByName(name) && d ? restoreLook(d.look) : null
+      const dd = d ? restoreDesktop(d.desktop) : null
+      if (dl && dd && name !== state.basePreset) state.drafts[name] = { look: dl, desktop: dd }
+    }
+}
+
+function storage(): Storage | null {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage
+  } catch {
+    return null
+  }
+}
+
+try {
+  restoreState(storage()?.getItem(KEY) ?? null)
+} catch {
+  /* storage unavailable or unreadable: start from the default look */
+}
+watch(
+  () => [state.look, state.basePreset, state.desktop, state.fidelity, state.drafts],
+  () => {
+    try {
+      storage()?.setItem(
+        KEY,
+        JSON.stringify({ look: state.look, basePreset: state.basePreset, desktop: state.desktop, fidelity: state.fidelity, drafts: state.drafts }),
+      )
+    } catch {
+      /* full or blocked: the page works without it */
+    }
+  },
+  { deep: true },
+)

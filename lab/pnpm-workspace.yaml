@@ -1,0 +1,3 @@
+# Match CI's pnpm 12 policy locally: refuse packages published less than a
+# day ago (minutes).
+minimumReleaseAge: 1440
