@@ -362,13 +362,26 @@ export const GAPS = [
   },
   {
     id: "procedural-wallpaper",
-    title: "Procedural gradient wallpaper",
+    title: "Procedural wallpaper",
     description:
-      "A multi-stop gradient wallpaper derived from the palette. scootbg draws a color or an image.",
+      "The wallpaper drawn from a scene spec (lab.wallpaper-scene: layers of primitives colored by palette roles, so it re-themes with the look) or a gradient (lab.wallpaper-gradient). scootbg draws a color or an image today, so natively the spec ships as its rasterized WebP.",
     cost: "free",
-    cheaperPath: "Rendered once by scootbg at set time; free per frame.",
-    tokens: ["lab.wallpaper-gradient"],
+    cheaperPath:
+      "scootbg would rasterize the spec once at wallpaper-set time, on its worker: the flagship scenes are 1-190 KiB of SVG and take 0.3-0.6 s at 1080p and 1-2 s at 4K in Chromium's rasterizer (a tiny-skia or resvg path is the same order), then free per frame. Its real costs are a vector rasterizer in scootbg and blur/turbulence filters, which the spec caps at 12 filtered layers.",
+    tokens: ["lab.wallpaper-scene", "lab.wallpaper-gradient"],
     surfaces: ["wallpaper"],
+    rendered: true,
+  },
+  {
+    id: "window-glass",
+    title: "Baked glass under translucent windows",
+    description:
+      "Translucent terminals and app panels show a blurred copy of the wallpaper instead of the sharp one. Exact for tiled windows, which never overlap and only ever cover wallpaper; a floating window over another falls back to plain alpha. Natively foot's alpha already blends over the sharp wallpaper.",
+    cost: "cheap",
+    cheaperPath:
+      "The same pre-blurred product as wallpaper-preblur (blurred once per wallpaper set on scootbg's worker), composited under each translucent tiled window instead of the sharp wallpaper: the per-frame blend is the one foot's alpha already pays, so it costs nothing extra per frame.",
+    tokens: ["lab.window-glass", "lab.window-glass-alpha", "lab.glass-blur"],
+    surfaces: ["windows"],
     rendered: true,
   },
   {

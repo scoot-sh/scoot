@@ -2,7 +2,7 @@
 // validate_for_origin), allowlist.rs (check_app_value), targets.rs
 // (validate_overrides), resolved.rs (required tokens) and contrast.rs.
 // Error paths and messages follow scoot's wording. The parity check
-// (scripts/check-parity.mjs) runs the real `scoot-look validate` over the
+// (tests/parity.test.ts) runs the real `scoot-look validate` over the
 // presets, seeded looks and a list of edge cases and fails CI when the two
 // verdicts disagree; what it does not cover is not guaranteed.
 

@@ -153,9 +153,18 @@ function measure() {
   const edgeY = t.value.bar.edge === "top" ? (bRect.bottom - oRect.top) / scale : (bRect.top - oRect.top) / scale
   anchor.value = { x, edgeY }
 }
+// Re-measure on anything that moves a module: popup, layout, output, and
+// any look or desktop change (fonts, padding, radius shift the anchor).
+// A second pass after layout settles catches web-font metric swaps.
+function remeasure() {
+  nextTick(() => {
+    measure()
+    if (typeof requestAnimationFrame !== "undefined") requestAnimationFrame(() => measure())
+  })
+}
 watch(
-  () => [state.surfaces.popup, state.popup, state.barLayout, state.output, t.value.bar, sections.value],
-  () => nextTick(measure),
+  () => [state.surfaces.popup, state.popup, state.barLayout, state.output, t.value, sections.value],
+  remeasure,
   { immediate: true, deep: true },
 )
 onMounted(() => nextTick(measure))

@@ -102,7 +102,7 @@ and 16 px in the launcher and cards, a capsule bar half a gap from the top.
   one full-output OVER at open), hover-transition (cheap), the signature
   set, notify-header-card (free), color-emoji (moderate, notify time only).
 - A Mac user recognizes: the bar at the top with the clock at the right, a
-  centered launcher on ⌘ Space with a large field, notifications top right.
+  centered launcher on Super+d with a large field, notifications top right.
   They gain: scrolling columns with a minimap, the lit ring, agent presence,
   and a desktop that runs smoothly with no GPU.
 - A Hyprland/Omarchy user recognizes: tiled windows, tasteful gaps and a 2 px

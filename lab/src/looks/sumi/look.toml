@@ -84,3 +84,6 @@ radius = 6
 # lab.agent-color = "#7fb4ca"
 # lab.launcher-style = "spotlight"
 # lab.app-accents = true
+# lab.window-glass = "baked"
+# lab.window-glass-alpha = 0.8
+# lab.glass-blur = 28

@@ -4,8 +4,9 @@
 // Mod+j/k focus window, Mod+Shift+h/l move column, Mod+1..9 workspace,
 // Mod+Ctrl+j/k workspace down/up, Mod+r cycle width, Mod+Return terminal,
 // Mod+q close, Mod+Shift+t next look (edits are kept per look), Mod+Escape
-// lock (the desktop profile's bind). Lab extras: Mod+d and Mod+Space
-// launcher (Spotlight's chord); Escape closes the launcher, popup and lock.
+// lock (the desktop profile's bind), Mod+d launcher (the desktop profile's
+// bind, site/src/content/docs/desktop/keys.md). Escape closes the launcher,
+// popup and lock.
 import { onBeforeUnmount, onMounted } from "vue"
 import {
   applyPreset,
@@ -22,9 +23,9 @@ import { PRESETS } from "./tokens/presets"
 
 // Shown with ⌘ for Super: on a Mac keyboard Super is the Command key, so
 // the hints read like macOS shortcuts (the lab itself listens for Alt,
-// since the browser keeps Super). ⌘ Space opens the launcher, as Spotlight.
+// since the browser keeps Super). The launcher is Super+d, scoot's own
+// bind; Super+Space is scoot's toggle-floating-focus, so the lab leaves it.
 export const KEYMAP: [string, string][] = [
-  ["⌘ Space", "launcher"],
   ["⌘ h / l", "focus column"],
   ["⌘ j / k", "focus window"],
   ["⌘ ⇧ h / l", "move column"],
@@ -67,7 +68,7 @@ export function handleKey(e: KeyboardEvent): boolean {
   else if (k === "KeyR") cycleWidth(state.desktop.layout.columnWidths.length)
   else if (k === "Enter") openTerminal()
   else if (k === "KeyQ") closeWindow()
-  else if (k === "KeyD" || k === "Space") state.surfaces.launcher = !state.surfaces.launcher
+  else if (k === "KeyD") state.surfaces.launcher = !state.surfaces.launcher
   else if (k === "KeyT" && shift) {
     // applyPreset keeps the current look's edits as a draft and restores them on the way back.
     if (!PRESETS.length) return true

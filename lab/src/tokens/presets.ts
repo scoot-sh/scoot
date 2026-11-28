@@ -6,13 +6,15 @@
 // - lab: design proposals in lab/src/looks/<look>/, each a look.toml plus
 //   the desktop config around it (scoot.toml, bar.toml, foot.ini,
 //   launch.toml, notify.toml) and a procedural wallpaper
-//   (scripts/wallpapers.cjs). They never ship from here.
+//   rendered from its scene spec (wallpaper.scene.json, which the lab also
+//   loads as the look's lab.wallpaper-scene). They never ship from here.
 
 import { desktopFromExamples, defaultDesktop, type DesktopConfig } from "./desktop"
 import type { Look } from "./schema"
 import { importLook } from "./toml"
 import type { LookError } from "./validate"
 import { generateFromSeeds } from "./seeds"
+import { validateSpec } from "../wallpaper/spec.ts"
 
 const shippedLooks = import.meta.glob("../../../looks/*/look.toml", { query: "?raw", import: "default", eager: true }) as Record<string, string>
 const shippedWallpapers = import.meta.glob("../../../looks/*/wallpaper.{png,jpg,jpeg,webp}", { query: "?url", import: "default", eager: true }) as Record<string, string>
@@ -20,6 +22,7 @@ const examples = import.meta.glob("../../../docs/examples/*/{scoot.toml,bar.toml
 
 const labLooks = import.meta.glob("../looks/*/look.toml", { query: "?raw", import: "default", eager: true }) as Record<string, string>
 const labWallpapers = import.meta.glob("../looks/*/wallpaper.{png,jpg,jpeg,webp}", { query: "?url", import: "default", eager: true }) as Record<string, string>
+const labScenes = import.meta.glob("../looks/*/wallpaper.scene.json", { query: "?raw", import: "default", eager: true }) as Record<string, string>
 const labDesktops = import.meta.glob("../looks/*/{scoot.toml,bar.toml,foot.ini,launch.toml,notify.toml}", { query: "?raw", import: "default", eager: true }) as Record<string, string>
 
 export type PresetOrigin = "shipped" | "lab"
@@ -53,6 +56,7 @@ function load(
   wallpapers: Record<string, string>,
   desktopFile: (dir: string, file: string) => string | undefined,
   errorsOut: PresetError[],
+  sceneFile: (dir: string) => string | undefined = () => undefined,
 ): Preset[] {
   const out: Preset[] = []
   for (const [path, text] of Object.entries(looks)) {
@@ -61,6 +65,14 @@ function load(
     if (!look || errors.length) {
       errorsOut.push({ dir, errors: errors.length ? errors : [{ path: "", message: "not a look" }] })
       continue
+    }
+    // A scene spec beside the look becomes its lab.wallpaper-scene (unless
+    // the look.toml already carries one). A bad spec is reported and skipped.
+    const sceneText = sceneFile(dir)
+    if (sceneText !== undefined && !look.lab?.["wallpaper-scene"]) {
+      const r = validateSpec(sceneText)
+      if (r.spec) look.lab = { ...(look.lab ?? {}), "wallpaper-scene": r.spec }
+      else errorsOut.push({ dir, errors: r.errors.map((m) => ({ path: `${dir}/wallpaper.scene.json`, message: m })) })
     }
     const assets: Record<string, string> = {}
     for (const [wp, url] of Object.entries(wallpapers)) if (dirOf(wp) === dir) assets[wp.split("/").pop()!] = url
@@ -102,12 +114,12 @@ export function mergePresets(shipped: Preset[], lab: Preset[], errorsOut: Preset
 }
 
 /** The lab's flagship looks, in the order the picker lists them. */
-export const FLAGSHIPS = ["hearth", "linen", "afterglow"]
+export const FLAGSHIPS = ["hearth", "linen", "nocturne", "afterglow", "sumi", "frostline"]
 
 export const PRESET_ERRORS: PresetError[] = []
 export const PRESETS: Preset[] = mergePresets(
   load("shipped", shippedLooks, shippedWallpapers, (dir, file) => examples[`../../../docs/examples/${dir}/${file}`], PRESET_ERRORS),
-  load("lab", labLooks, labWallpapers, (dir, file) => labDesktops[`../looks/${dir}/${file}`], PRESET_ERRORS),
+  load("lab", labLooks, labWallpapers, (dir, file) => labDesktops[`../looks/${dir}/${file}`], PRESET_ERRORS, (dir) => labScenes[`../looks/${dir}/wallpaper.scene.json`]),
   PRESET_ERRORS,
 )
 for (const e of PRESET_ERRORS)

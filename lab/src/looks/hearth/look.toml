@@ -40,7 +40,7 @@ terminal-size = 10.5
 [opacity]
 bar = 1.0
 popups = 1.0
-terminal = 1.0
+terminal = 0.9
 
 [shape]
 radius = 14
@@ -113,3 +113,6 @@ radius = 20
 # lab.launcher-style = "spotlight"
 # lab.app-accents = true
 # lab.agent-color = "#7aa7ff"
+# lab.window-glass = "baked"
+# lab.window-glass-alpha = 0.8
+# lab.glass-blur = 28

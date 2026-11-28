@@ -1,50 +1,51 @@
 <script setup lang="ts">
-// A GTK browser (Firefox follows the look's GTK theme: headerbar from
-// surface, text from foreground, focus from accent) showing a scoot docs
-// page in the look's palette.
+// A GTK browser (Firefox follows the look's GTK theme: tab strip and
+// toolbar from surface, text from foreground, focus from accent) showing an
+// editorial web page that honors prefers-color-scheme, so it reads the
+// look's polarity, background, text and accent. The hero image is drawn by
+// the wallpaper generator in the look's palette.
 import { computed } from "vue"
-import { PRESETS } from "../../tokens/presets"
-import { derivePalette } from "../../tokens/resolve"
 import { useTheme } from "../theme"
+import { useArt } from "./art"
+import { G } from "./glyphs"
+import Glyph from "./Glyph.vue"
 
 const props = defineProps<{ kind: string; focused: boolean; w: number; h: number; title: string }>()
 const t = useTheme()
-const swatches = computed(() =>
-  PRESETS.map((p) => {
-    const pal = derivePalette(p.look.palette)
-    return { name: p.look.title ?? p.name, colors: [pal.background, pal.foreground, pal.accent, pal.focus, pal.border] }
-  }),
-)
+const hero = useArt(t, "hero", 960, 540)
 const tab = computed(() => props.title.split(" — ")[0] ?? props.title)
+const narrow = computed(() => props.w < 760)
 </script>
 
 <template>
-  <div class="browser" :style="{ fontFamily: 'var(--font-sans)', fontSize: 'var(--app-size)' }">
+  <div class="browser" :class="{ narrow }" :style="{ fontFamily: 'var(--font-sans)', fontSize: 'var(--app-size)' }">
     <div class="chrome">
       <div class="tabs">
-        <div class="tab on"><span class="fav" />{{ tab }}<span class="x">×</span></div>
-        <div class="tab"><span class="fav alt" />Smithay</div>
-        <span class="plus">+</span>
+        <div class="tab on"><span class="fav" />{{ tab }}</div>
+        <div class="tab"><span class="fav alt" />scoot docs</div>
+        <span class="plus"><Glyph :d="G.plus" :size="14" /></span>
       </div>
       <div class="bar">
-        <span class="nav">‹</span><span class="nav">›</span><span class="nav">↻</span>
-        <div class="url" :data-focused="focused || undefined"><span class="lock">🔒︎</span>scoot.sh/looks/</div>
-        <span class="nav">≡</span>
+        <Glyph :d="G.left" :size="16" class="nav" />
+        <Glyph :d="G.right" :size="16" class="nav faint" />
+        <Glyph :d="G.reload" :size="15" class="nav" />
+        <div class="url" :data-focused="focused || undefined"><Glyph :d="G.lock" :size="12" class="lock" />fieldnotes.example/above-the-frost-line</div>
+        <Glyph :d="G.menu" :size="16" class="nav" />
       </div>
     </div>
     <div class="page">
-      <div class="crumbs">Docs / Looks</div>
-      <h1>Looks</h1>
-      <p class="lede">A look is one file that themes the whole desktop: the compositor's rings, the bar, the launcher, notifications, the lock screen, GTK, Qt and your terminal.</p>
-      <div class="cards">
-        <div v-for="s in swatches" :key="s.name" class="card" :data-active="s.name === t.r.title || undefined">
-          <div class="chips"><span v-for="c in s.colors" :key="c" :style="{ background: c }" /></div>
-          <div class="card-name">{{ s.name }}</div>
-        </div>
-      </div>
-      <h2>Apply one</h2>
-      <pre class="code">scoot look apply {{ t.r.name }}</pre>
-      <p>The bar, notifier and compositor reload live. The launcher picks it up the next time it opens.</p>
+      <nav class="site">
+        <span class="mark">Field Notes</span>
+        <span class="links"><span>Journeys</span><span>Maps</span><span>Letters</span></span>
+      </nav>
+      <img class="hero" :src="hero" alt="" />
+      <div class="eyebrow">Journeys · The Alps</div>
+      <h1>Above the frost line</h1>
+      <p class="dek">Three days on a high traverse, one cabin with a lit window, and what the mountains do to a schedule.</p>
+      <div class="byline"><span class="avatar" />Ines Varga <span class="dot">·</span> 8 min read</div>
+      <p>We left the valley before the light reached it. By the second switchback the town was a smudge of roofs and the only sound was the creak of frozen grass under our boots.</p>
+      <blockquote>The ridge doesn't care when you meant to arrive. It gives you the hour it has.</blockquote>
+      <p>The hut sat where the last larches gave up, a square of warm yellow in a field of blue snow.</p>
     </div>
   </div>
 </template>
@@ -55,13 +56,12 @@ const tab = computed(() => props.title.split(" — ")[0] ?? props.title)
   inset: 0;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
   color: var(--fg);
   overflow: hidden;
 }
 .chrome {
-  background: color-mix(in srgb, var(--surface) 88%, var(--fg));
-  border-bottom: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+  background: var(--app-panel);
+  border-bottom: 1px solid color-mix(in srgb, var(--fg) 10%, transparent);
   padding: 6px 8px 8px;
 }
 .tabs {
@@ -73,32 +73,38 @@ const tab = computed(() => props.title.split(" — ")[0] ?? props.title)
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px;
-  border-radius: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
   font-size: 0.85em;
   color: var(--dim);
   max-width: 220px;
+  white-space: nowrap;
+  overflow: hidden;
 }
 .tab.on {
-  background: var(--bg);
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
   color: var(--fg);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
 }
 .fav {
   width: 12px;
   height: 12px;
   border-radius: 3px;
   background: var(--accent);
+  flex: none;
 }
 .fav.alt {
   background: var(--c4);
 }
-.x {
-  margin-left: 12px;
+.plus,
+.nav {
   color: var(--dim);
 }
+.faint {
+  opacity: 0.45;
+}
 .plus {
-  color: var(--dim);
-  padding: 0 8px;
+  padding: 0 6px;
 }
 .bar {
   margin-top: 6px;
@@ -106,81 +112,111 @@ const tab = computed(() => props.title.split(" — ")[0] ?? props.title)
   align-items: center;
   gap: 10px;
 }
-.nav {
-  color: var(--dim);
-  width: 16px;
-  text-align: center;
-}
 .url {
   flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 6px 12px;
-  border-radius: 6px;
-  background: var(--bg);
-  font-size: 0.9em;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+  font-size: 0.88em;
   border: 1px solid transparent;
+  white-space: nowrap;
+  overflow: hidden;
 }
 .url[data-focused] {
   border-color: var(--accent);
 }
 .lock {
   color: var(--dim);
-  margin-right: 8px;
-  font-size: 0.8em;
 }
 .page {
-  padding: 36px 48px;
+  flex: 1;
+  background: var(--bg);
+  padding: 22px 34px;
   overflow: hidden;
-  line-height: 1.55;
+  line-height: 1.6;
 }
-.crumbs {
-  color: var(--dim);
+.narrow .page {
+  padding: 18px 24px;
+}
+.site {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-bottom: 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--fg) 10%, transparent);
+}
+.mark {
+  font-family: "Fraunces", Georgia, serif;
+  font-weight: 700;
+  font-size: 1.35em;
+  letter-spacing: -0.01em;
+}
+.links {
+  display: flex;
+  gap: 16px;
   font-size: 0.85em;
+  color: var(--dim);
+}
+.hero {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  margin-top: 18px;
+  border-radius: 14px;
+  object-fit: cover;
+}
+.eyebrow {
+  margin-top: 18px;
+  font-size: 0.78em;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
 }
 h1 {
-  margin: 6px 0 10px;
-  font-size: 2.2em;
-  line-height: 1.15;
+  margin: 6px 0 8px;
+  font-family: "Fraunces", Georgia, serif;
+  font-weight: 650;
+  font-size: 2.5em;
+  line-height: 1.08;
+  letter-spacing: -0.015em;
 }
-h2 {
-  margin: 28px 0 8px;
-  font-size: 1.25em;
-}
-.lede {
-  max-width: 46em;
-  color: color-mix(in srgb, var(--fg) 82%, var(--bg));
-}
-.cards {
-  margin-top: 22px;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 12px;
-}
-.card {
-  border: 1px solid color-mix(in srgb, var(--fg) 14%, transparent);
-  border-radius: 8px;
-  padding: 10px;
-}
-.card[data-active] {
-  border-color: var(--accent);
-}
-.chips {
-  display: flex;
-  height: 36px;
-  border-radius: 5px;
-  overflow: hidden;
-}
-.chips span {
-  flex: 1;
-}
-.card-name {
-  margin-top: 8px;
-  font-size: 0.9em;
-}
-.code {
-  font-family: var(--font-mono);
-  background: color-mix(in srgb, var(--fg) 7%, var(--bg));
-  border-radius: 6px;
-  padding: 10px 14px;
+.dek {
   margin: 0;
+  font-size: 1.1em;
+  color: color-mix(in srgb, var(--fg) 78%, var(--bg));
+}
+.byline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 6px;
+  font-size: 0.85em;
+  color: var(--dim);
+}
+.avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent), var(--c5));
+}
+.dot {
+  opacity: 0.6;
+}
+p {
+  margin: 12px 0 0;
+  color: color-mix(in srgb, var(--fg) 90%, var(--bg));
+}
+blockquote {
+  margin: 16px 0 0;
+  padding: 4px 0 4px 16px;
+  border-left: 3px solid var(--accent);
+  font-family: "Fraunces", Georgia, serif;
+  font-size: 1.25em;
+  line-height: 1.35;
+  font-style: italic;
 }
 </style>

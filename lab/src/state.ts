@@ -8,7 +8,8 @@ import { computed, reactive, watch } from "vue"
 import { GAP_BY_ID, type GapId } from "./fidelity"
 import { activeGaps } from "./tokens/lab-ext"
 import { PRESETS, fallbackPreset, presetByName } from "./tokens/presets"
-import { defaultDesktop, type DesktopConfig } from "./tokens/desktop"
+import { defaultDesktop, DESKTOP_LEAVES, type DesktopConfig } from "./tokens/desktop"
+import { checkKind } from "./tokens/validate"
 import type { Look } from "./tokens/schema"
 import { exportLook, importLook } from "./tokens/toml"
 
@@ -213,8 +214,11 @@ export function focusWindow(delta: number) {
   col.focused = Math.max(0, Math.min(col.windows.length - 1, col.focused + delta))
 }
 
-export function focusWorkspace(index: number) {
-  if (index >= 0 && index < state.workspaces.length) state.activeWorkspace = index
+/** Switch workspace; false (and no change) unless `index` is a whole number in range. */
+export function focusWorkspace(index: unknown): boolean {
+  if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index >= state.workspaces.length) return false
+  state.activeWorkspace = index
+  return true
 }
 
 export function moveColumn(delta: number) {
@@ -288,7 +292,15 @@ export function restoreDesktop(stored: unknown): DesktopConfig | null {
     if (t === null) return v === null || typeof v === "number"
     return typeof v === typeof t && !(typeof v === "number" && !Number.isFinite(v))
   }
-  return same(stored, defaultDesktop()) ? (stored as DesktopConfig) : null
+  if (!same(stored, defaultDesktop())) return null
+  // Types match; now every settable leaf must be in its range too.
+  for (const [path, leaf] of Object.entries(DESKTOP_LEAVES)) {
+    let v: unknown = stored
+    for (const k of path.split(".")) v = v && typeof v === "object" ? (v as Record<string, unknown>)[k] : undefined
+    if (v === undefined || (v === null && leaf.optional)) continue
+    if (checkKind(leaf.kind, v)) return null
+  }
+  return stored as DesktopConfig
 }
 
 export function restoreState(saved: string | null) {

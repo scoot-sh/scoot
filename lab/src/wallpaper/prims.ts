@@ -314,7 +314,7 @@ export function stars(c: Ctx, o: { count: number; y0: number; y1: number; color:
 }
 
 /** Birds as two-stroke brush marks around a point. */
-export function birds(c: Ctx, o: { x: number; y: number; count: number; size: number; color: string; seed: number; spread?: number }): string {
+export function birds(_c: Ctx, o: { x: number; y: number; count: number; size: number; color: string; seed: number; spread?: number }): string {
   const r = rng(o.seed)
   let d = ""
   for (let i = 0; i < o.count; i++) {

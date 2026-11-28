@@ -5,6 +5,7 @@
 // and still validates in scoot.
 
 import type { GapId } from "../fidelity"
+import { validateSpec, type SceneSpec } from "../wallpaper/spec.ts"
 
 export interface LabExt {
   /** Extra surface steps above `palette.surface`: [surface-2, surface-3]. */
@@ -69,6 +70,12 @@ export interface LabExt {
   "launcher-style"?: "native" | "spotlight"
   /** Per-app OKLCH accent on launcher tiles (notifications use it in the header card). */
   "app-accents"?: boolean
+  /** The wallpaper as a scene spec (src/wallpaper/): rendered live, re-themed by the palette. */
+  "wallpaper-scene"?: SceneSpec
+  /** baked = translucent windows show the pre-blurred wallpaper. */
+  "window-glass"?: "none" | "baked"
+  /** Background alpha of app panels (headerbars, sidebars) under window glass, 0.3..1. */
+  "window-glass-alpha"?: number
 }
 
 export type LabKey = keyof LabExt
@@ -76,7 +83,7 @@ export type LabKey = keyof LabExt
 export interface LabLeaf {
   key: LabKey
   gap: GapId
-  kind: "color" | "alpha" | "int" | "float" | "enum" | "bool" | "text" | "colors" | "color-pair"
+  kind: "color" | "alpha" | "int" | "float" | "enum" | "bool" | "text" | "colors" | "color-pair" | "scene"
   min?: number
   max?: number
   step?: number
@@ -123,6 +130,9 @@ export const LAB_LEAVES: LabLeaf[] = [
   { key: "agent-color", gap: "agent-presence", kind: "color", help: "agent cursor, ring and chip" },
   { key: "app-accents", gap: "app-accents", kind: "bool", help: "per-app OKLCH color on launcher tiles" },
   { key: "launcher-style", gap: "spotlight-launcher", kind: "enum", options: ["native", "spotlight"], help: "spotlight = upper third, large field" },
+  { key: "wallpaper-scene", gap: "procedural-wallpaper", kind: "scene", help: "scene spec JSON (lab.describeCatalog())" },
+  { key: "window-glass", gap: "window-glass", kind: "enum", options: ["none", "baked"], help: "baked: translucent windows over the pre-blurred wallpaper" },
+  { key: "window-glass-alpha", gap: "window-glass", kind: "alpha", min: 0.3, max: 1, step: 0.02, help: "app panel alpha under glass" },
 ]
 
 export const LAB_LEAF_BY_KEY: ReadonlyMap<string, LabLeaf> = new Map(LAB_LEAVES.map((l) => [l.key, l]))
@@ -148,14 +158,18 @@ export function labKeyActive(ext: LabExt, key: LabKey): boolean {
       return v === "left" || v === "right"
     case "workspace-style":
       return v === "underline"
+    case "window-glass":
+      return v === "baked"
     case "ring-gradient-angle":
     case "wallpaper-gradient-angle":
     case "glass-blur":
+    case "window-glass-alpha":
       return false // modifiers only
     default:
       if (typeof v === "number") return v !== 0 && !(key === "ui-weight" && (v === 400 || v === 700))
       if (typeof v === "boolean") return v
       if (Array.isArray(v)) return v.length > 0
+      if (typeof v === "object") return true
       return v !== ""
   }
 }
@@ -228,6 +242,11 @@ export function validateLab(ext: LabExt): string[] {
       case "text":
         if (typeof value !== "string" || value.length > 64) bad("must be text up to 64 characters")
         break
+      case "scene": {
+        const r = validateSpec(value)
+        if (!r.spec) bad(`not a valid scene spec: ${r.errors.slice(0, 3).join("; ")}`)
+        break
+      }
     }
   }
   return errors

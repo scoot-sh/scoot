@@ -1,7 +1,7 @@
 // The look.toml value grammar, ported from crates/scoot-look/src/grammar.rs.
 // Each predicate keeps the Rust function's name in camelCase and its exact
 // rule, so a value the lab accepts is one scoot-look accepts. The parity
-// check (scripts/check-parity.mjs) runs both over the same fixtures in CI.
+// check (tests/parity.test.ts) runs both over the same fixtures in CI.
 
 /** grammar.rs MAX_FILE_BYTES: 64 KiB. */
 export const MAX_FILE_BYTES = 64 * 1024

@@ -13,6 +13,7 @@ import { LAB_LEAF_BY_KEY, validateLab, type LabExt } from "./tokens/lab-ext"
 import { hasOwn } from "./tokens/grammar"
 import { LEAF_BY_PATH, appValueKind, getLeaf, isSafePath, setLeaf, type Look } from "./tokens/schema"
 import { checkAppValue, checkKind } from "./tokens/validate"
+import { validateSpec } from "./wallpaper/spec.ts"
 import { DESKTOP_LEAVES, type DesktopConfig } from "./tokens/desktop"
 
 export type Slot = "a" | "b"
@@ -78,7 +79,13 @@ export function setToken(path: string, raw: unknown, slot: Slot = "a"): string |
     const key = path.slice(4)
     const leaf = LAB_LEAF_BY_KEY.get(key)
     if (!leaf) return `${path}: unknown lab token`
-    const value = coerce(leaf.kind, raw)
+    let value = coerce(leaf.kind, raw)
+    if (leaf.kind === "scene" && value !== undefined) {
+      // Store the normalized spec (defaults filled), so every reader agrees.
+      const r = validateSpec(value)
+      if (!r.spec) return `${path}: ${r.errors.slice(0, 5).join("; ")}`
+      value = r.spec
+    }
     const next: LabExt = { ...(look.lab ?? {}) }
     if (value === undefined) delete next[key as keyof LabExt]
     else (next as Record<string, unknown>)[key] = value
