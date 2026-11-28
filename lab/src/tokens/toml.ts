@@ -6,146 +6,249 @@
 // file stays valid, and import reads them back.
 
 import { parse } from "smol-toml"
-import { LAB_LEAF_BY_KEY, type LabExt } from "./lab-ext"
-import { LEAF_BY_PATH, emptyLook, type Look } from "./schema"
-import { validateGrammar, type LookError } from "./validate"
+import { MAX_FILE_BYTES, hasOwn, utf8Len } from "./grammar"
+import { LAB_LEAF_BY_KEY, validateLab, type LabExt } from "./lab-ext"
+import { LEAF_BY_PATH, appValueKind, emptyLook, type Look } from "./schema"
+import { validateGrammar, validateLook, type LookError, type Origin } from "./validate"
 
 export interface ImportResult {
   look: Look | null
+  /** What scoot-look would refuse. Empty when the file is valid. */
   errors: LookError[]
+  /** What the lab skipped without refusing (unknown or malformed `# lab.` comments). */
+  warnings: LookError[]
 }
 
-const TOP_KEYS = new Set([
-  "schema",
-  "name",
-  "title",
-  "description",
-  "polarity",
-  "extends",
-  "license",
-  "credits",
-  "preview",
-  "palette",
-  "terminal",
-  "fonts",
-  "opacity",
-  "shape",
-  "effects",
-  "cursor",
-  "wallpaper",
-  "icons",
-  "night",
-  "apps",
-  "targets",
-])
+/** The TOML type a schema.rs field deserializes from. */
+type FieldType = "string" | "int" | "number" | "strings" | "strmap"
 
-const TABLE_KEYS: Record<string, string[]> = {
-  palette: [
-    "background",
-    "foreground",
-    "dim",
-    "accent",
-    "urgent",
-    "surface",
-    "hover",
-    "focus",
-    "border",
-    "accent-fg",
-    "selection",
-    "selection-text",
-    "match",
-  ],
-  terminal: ["colors"],
-  fonts: ["ui", "sans", "mono", "size", "popup-size", "app-size", "terminal-size", "files", "nix"],
-  opacity: ["bar", "popups", "terminal"],
-  shape: ["radius", "ring-width", "ring-inactive-width"],
-  effects: ["shadow", "fill", "motion", "motion-duration-ms", "motion-bounce"],
-  cursor: ["theme", "size", "accent", "body"],
-  wallpaper: ["image", "color", "mode", "fill", "sha256", "transition"],
-  icons: ["theme"],
-  night: ["temperature"],
+const TABLES: Record<string, Record<string, FieldType>> = {
+  palette: Object.fromEntries(
+    ["background", "foreground", "dim", "accent", "urgent", "surface", "hover", "focus", "border", "accent-fg", "selection", "selection-text", "match"].map(
+      (k) => [k, "string" as const],
+    ),
+  ),
+  terminal: { colors: "strings" },
+  fonts: {
+    ui: "string",
+    sans: "string",
+    mono: "string",
+    size: "number",
+    "popup-size": "number",
+    "app-size": "number",
+    "terminal-size": "number",
+    files: "strmap",
+    nix: "strmap",
+  },
+  opacity: { bar: "number", popups: "number", terminal: "number" },
+  shape: { radius: "int", "ring-width": "int", "ring-inactive-width": "int" },
+  effects: { shadow: "string", fill: "string", motion: "string", "motion-duration-ms": "int", "motion-bounce": "number" },
+  cursor: { theme: "string", size: "int", accent: "string", body: "string" },
+  wallpaper: { image: "string", color: "string", mode: "string", fill: "string", sha256: "string", transition: "string" },
+  icons: { theme: "string" },
+  night: { temperature: "int" },
 }
+/** Tables whose struct has a field without `#[serde(default)]`. */
+const TABLE_REQUIRED: Record<string, string[]> = { terminal: ["colors"], icons: ["theme"], night: ["temperature"] }
+const OPTIONAL_TABLES = new Set(["terminal", "wallpaper", "icons", "night"])
+const TOP: Record<string, FieldType> = {
+  title: "string",
+  description: "string",
+  polarity: "string",
+  extends: "string",
+  license: "string",
+  credits: "strings",
+  preview: "string",
+}
+const TOP_KEYS = new Set(["schema", "name", ...Object.keys(TOP), ...Object.keys(TABLES), "apps", "targets"])
+
+/** Key order for export, as the shipped looks write them. */
+const TABLE_KEYS: Record<string, string[]> = Object.fromEntries(Object.entries(TABLES).map(([t, keys]) => [t, Object.keys(keys)]))
 
 const isTable = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date)
 
-/** Parse `# lab.<key> = <json>` comment lines into a lab block. */
-export function parseLabComments(text: string): { ext: LabExt; errors: LookError[] } {
+const I64_MIN = -(2n ** 63n)
+const I64_MAX = 2n ** 63n - 1n
+const isInt = (v: unknown): v is bigint => typeof v === "bigint"
+const isNumeric = (v: unknown) => isInt(v) || typeof v === "number"
+
+/** TOML value (integers as bigint) to the lab's plain values. */
+function plain(v: unknown): unknown {
+  if (isInt(v)) return Number(v)
+  if (Array.isArray(v)) return v.map(plain)
+  if (isTable(v)) {
+    const out: Record<string, unknown> = {}
+    for (const [k, x] of Object.entries(v)) out[k] = plain(x)
+    return out
+  }
+  return v
+}
+
+/** The first `__proto__` key or out-of-range integer anywhere in the tree. */
+function unsafe(v: unknown, path: string): LookError | null {
+  if (isInt(v)) return v < I64_MIN || v > I64_MAX ? { path, message: "integer out of range for i64" } : null
+  if (Array.isArray(v)) {
+    for (let i = 0; i < v.length; i++) {
+      const e = unsafe(v[i], `${path}[${i}]`)
+      if (e) return e
+    }
+    return null
+  }
+  if (isTable(v))
+    for (const [k, x] of Object.entries(v)) {
+      const p = path ? `${path}.${k}` : k
+      if (k === "__proto__") return { path: p, message: "unknown field" }
+      const e = unsafe(x, p)
+      if (e) return e
+    }
+  return null
+}
+
+/** `null` when `v` deserializes as `type` (serde's typed read in schema.rs). */
+function typeError(type: FieldType, v: unknown): string | null {
+  switch (type) {
+    case "string":
+      return typeof v === "string" ? null : "invalid type: expected a string"
+    case "int":
+      return isInt(v) ? null : "invalid type: expected an integer"
+    case "number":
+      return isNumeric(v) ? null : "invalid type: expected a number"
+    case "strings":
+      return Array.isArray(v) && v.every((x) => typeof x === "string") ? null : "invalid type: expected an array of strings"
+    case "strmap":
+      return isTable(v) && Object.values(v).every((x) => typeof x === "string") ? null : "invalid type: expected a table of strings"
+  }
+}
+
+/** Parse `# lab.<key> = <json>` comment lines into a lab block. Bad lines warn and are skipped. */
+export function parseLabComments(text: string): { ext: LabExt; warnings: LookError[] } {
   const ext: Record<string, unknown> = {}
-  const errors: LookError[] = []
+  const warnings: LookError[] = []
   for (const line of text.split(/\r?\n/)) {
     const m = /^#\s*lab\.([a-z0-9-]+)\s*=\s*(.+?)\s*$/.exec(line)
     if (!m) continue
     const [, key, raw] = m as unknown as [string, string, string]
     if (!LAB_LEAF_BY_KEY.has(key)) {
-      errors.push({ path: `lab.${key}`, message: "unknown lab token" })
+      warnings.push({ path: `lab.${key}`, message: "not a lab token; comment ignored" })
       continue
     }
+    let value: unknown
     try {
-      ext[key] = JSON.parse(raw)
+      value = JSON.parse(raw)
     } catch {
-      errors.push({ path: `lab.${key}`, message: `not a JSON value: ${raw}` })
-    }
-  }
-  return { ext: ext as LabExt, errors }
-}
-
-export function importLook(text: string): ImportResult {
-  if (new TextEncoder().encode(text).length > 64 * 1024)
-    return { look: null, errors: [{ path: "", message: "look.toml must be at most 64 KiB" }] }
-  let raw: Record<string, unknown>
-  try {
-    raw = parse(text) as Record<string, unknown>
-  } catch (e) {
-    return { look: null, errors: [{ path: "", message: `TOML: ${(e as Error).message.split("\n")[0]}` }] }
-  }
-  const errors: LookError[] = []
-  for (const key of Object.keys(raw)) if (!TOP_KEYS.has(key)) errors.push({ path: key, message: "unknown field" })
-  for (const [table, keys] of Object.entries(TABLE_KEYS)) {
-    const t = raw[table]
-    if (t === undefined) continue
-    if (!isTable(t)) {
-      errors.push({ path: table, message: "must be a table" })
+      warnings.push({ path: `lab.${key}`, message: `not a JSON value, comment ignored: ${raw}` })
       continue
     }
-    for (const key of Object.keys(t)) if (!keys.includes(key)) errors.push({ path: `${table}.${key}`, message: "unknown field" })
+    const bad = validateLab({ [key]: value } as LabExt)
+    if (bad.length) {
+      warnings.push({ path: `lab.${key}`, message: `${bad[0]!.slice(bad[0]!.indexOf(": ") + 2)}; comment ignored` })
+      continue
+    }
+    ext[key] = value
   }
-  if (typeof raw.schema !== "number") errors.push({ path: "schema", message: "required" })
-  if (typeof raw.name !== "string") errors.push({ path: "name", message: "required" })
-  if (errors.length) return { look: null, errors }
-
-  const look = emptyLook(raw.name as string)
-  look.schema = raw.schema as number
-  for (const key of ["title", "description", "polarity", "extends", "license", "preview"] as const)
-    if (raw[key] !== undefined) (look as unknown as Record<string, unknown>)[key] = raw[key]
-  if (raw.credits !== undefined) look.credits = raw.credits as string[]
-  for (const table of ["palette", "fonts", "opacity", "shape", "effects", "cursor"] as const)
-    if (isTable(raw[table])) Object.assign(look[table], raw[table])
-  for (const table of ["terminal", "wallpaper", "icons", "night"] as const)
-    if (isTable(raw[table])) (look as unknown as Record<string, unknown>)[table] = { ...(raw[table] as object) }
-  if (isTable(raw.apps))
-    for (const [app, t] of Object.entries(raw.apps)) look.apps[app] = isTable(t) ? flatten(t) : {}
-  if (isTable(raw.targets))
-    for (const [name, t] of Object.entries(raw.targets)) look.targets[name] = isTable(t) ? { ...t } : {}
-
-  const lab = parseLabComments(text)
-  if (Object.keys(lab.ext).length) look.lab = lab.ext
-  errors.push(...lab.errors, ...validateGrammar(look))
-  return { look, errors }
+  return { ext: ext as LabExt, warnings }
 }
 
 /**
- * `apps.<app>` keys are dotted strings ("bar.padding"). A file may write
- * them quoted (flat) or as nested tables; flatten either to the quoted form.
+ * Read look.toml text: TOML, then schema.rs's typed read (unknown fields,
+ * wrong types), then the grammar. Never throws: every failure is an error.
  */
-function flatten(t: Record<string, unknown>, prefix = ""): Record<string, unknown> {
-  const out: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(t)) {
-    const key = prefix ? `${prefix}.${k}` : k
-    if (isTable(v)) Object.assign(out, flatten(v, key))
-    else out[key] = v
+export function importLook(text: string): ImportResult {
+  try {
+    return importChecked(text)
+  } catch (e) {
+    return { look: null, errors: [{ path: "", message: `cannot read look.toml: ${(e as Error).message}` }], warnings: [] }
   }
-  return out
+}
+
+function importChecked(text: string): ImportResult {
+  const fail = (errors: LookError[]): ImportResult => ({ look: null, errors, warnings: [] })
+  if (typeof text !== "string") return fail([{ path: "", message: "look.toml must be text" }])
+  if (utf8Len(text) > MAX_FILE_BYTES) return fail([{ path: "look.toml", message: `file larger than ${MAX_FILE_BYTES} bytes` }])
+  if (text.includes("\0")) return fail([{ path: "look.toml", message: "NUL is refused everywhere" }])
+  let raw: Record<string, unknown>
+  try {
+    raw = parse(text, { integersAsBigInt: true }) as Record<string, unknown>
+  } catch (e) {
+    return fail([{ path: "look.toml", message: `TOML: ${(e as Error).message.split("\n")[0]}` }])
+  }
+  const bad = unsafe(raw, "")
+  if (bad) return fail([bad])
+
+  const errors: LookError[] = []
+  for (const key of Object.keys(raw)) if (!TOP_KEYS.has(key)) errors.push({ path: key, message: "unknown field" })
+  if (!hasOwn(raw, "schema")) errors.push({ path: "schema", message: "required" })
+  else if (!isInt(raw.schema) || raw.schema < 0n || raw.schema > 0xffffffffn)
+    errors.push({ path: "schema", message: "invalid type: expected a u32" })
+  if (!hasOwn(raw, "name")) errors.push({ path: "name", message: "required" })
+  else if (typeof raw.name !== "string") errors.push({ path: "name", message: "invalid type: expected a string" })
+  for (const [key, type] of Object.entries(TOP))
+    if (hasOwn(raw, key)) {
+      const e = typeError(type, raw[key])
+      if (e) errors.push({ path: key, message: e })
+    }
+  for (const [table, keys] of Object.entries(TABLES)) {
+    if (!hasOwn(raw, table)) continue
+    const t = raw[table]
+    if (!isTable(t)) {
+      errors.push({ path: table, message: "invalid type: expected a table" })
+      continue
+    }
+    for (const [key, v] of Object.entries(t)) {
+      if (!hasOwn(keys, key)) errors.push({ path: `${table}.${key}`, message: "unknown field" })
+      else {
+        const e = typeError(keys[key]!, v)
+        if (e) errors.push({ path: `${table}.${key}`, message: e })
+      }
+    }
+    for (const key of TABLE_REQUIRED[table] ?? []) if (!hasOwn(t, key)) errors.push({ path: `${table}.${key}`, message: "required" })
+  }
+  for (const map of ["apps", "targets"] as const) {
+    if (!hasOwn(raw, map)) continue
+    const t = raw[map]
+    if (!isTable(t)) {
+      errors.push({ path: map, message: "invalid type: expected a table" })
+      continue
+    }
+    for (const [name, sub] of Object.entries(t)) {
+      if (!isTable(sub)) {
+        errors.push({ path: `${map}.${name}`, message: "invalid type: expected a table" })
+        continue
+      }
+      if (map === "targets")
+        for (const [k, v] of Object.entries(sub))
+          if (typeof v !== "string" && !isNumeric(v))
+            errors.push({ path: `targets.${name}[${k}]`, message: "invalid type: expected a quoted string or a number" })
+      if (map === "apps")
+        for (const [k, v] of Object.entries(sub)) {
+          // An integer key read as a TOML float is refused: `IntRange` takes an integer.
+          const kind = appValueKind(name, k)
+          if (kind?.type === "int" && typeof v === "number")
+            errors.push({ path: `apps.${name}[${k}]`, message: `must be a whole number from ${kind.min} to ${kind.max}` })
+        }
+    }
+  }
+  if (errors.length) return fail(errors)
+
+  const v = plain(raw) as Record<string, unknown>
+  const look = emptyLook(v.name as string)
+  look.schema = v.schema as number
+  const loose = look as unknown as Record<string, unknown>
+  for (const key of Object.keys(TOP)) if (hasOwn(v, key)) loose[key] = v[key]
+  for (const table of Object.keys(TABLES))
+    if (hasOwn(v, table)) {
+      const t = v[table] as Record<string, unknown>
+      if (OPTIONAL_TABLES.has(table)) loose[table] = { ...t }
+      else Object.assign(loose[table] as object, t)
+    }
+  // Nested `[apps.<app>.<x>]` tables stay tables: scoot-look refuses the key `<x>`.
+  if (hasOwn(v, "apps")) for (const [app, t] of Object.entries(v.apps as object)) look.apps[app] = { ...(t as object) }
+  if (hasOwn(v, "targets")) for (const [name, t] of Object.entries(v.targets as object)) look.targets[name] = { ...(t as object) }
+
+  const lab = parseLabComments(text)
+  if (Object.keys(lab.ext).length) look.lab = lab.ext
+  return { look, errors: validateGrammar(look), warnings: lab.warnings }
 }
 
 // --- export ---------------------------------------------------------------
@@ -161,11 +264,15 @@ function value(v: unknown, intKind = false): string {
   if (typeof v === "boolean") return v ? "true" : "false"
   if (typeof v === "number") {
     if (intKind || Number.isInteger(v)) return String(Math.round(v))
-    return String(Number(v.toFixed(4)))
+    if (Number.isNaN(v)) return "nan"
+    if (!Number.isFinite(v)) return v > 0 ? "inf" : "-inf"
+    // Shortest round-trip spelling: `String` gives exactly that for a double.
+    return String(v)
   }
+  if (v instanceof Date) return v.toISOString()
   if (Array.isArray(v)) return "[" + v.map((x) => value(x)).join(", ") + "]"
   if (isTable(v)) return "{ " + Object.entries(v).map(([k, x]) => `${key(k)} = ${value(x)}`).join(", ") + " }"
-  throw new Error(`cannot write ${String(v)} as TOML`)
+  return JSON.stringify(String(v))
 }
 
 function isIntLeaf(path: string): boolean {
@@ -231,4 +338,15 @@ export function exportLook(look: Look, opts: { lab?: boolean; header?: string } 
     }
   }
   return lines.join("\n") + "\n"
+}
+
+/**
+ * The lab's verdict on one look.toml file, as `scoot-look validate --origin
+ * <origin>` would give it for an extends-free look with no static leaves:
+ * import errors, then the grammar, required, license and contrast rules.
+ */
+export function checkLookText(text: string, origin: Origin = "shipped"): LookError[] {
+  const { look, errors } = importLook(text)
+  if (!look || errors.length) return errors
+  return validateLook(look, origin)
 }

@@ -1,0 +1,142 @@
+// The drift guard: the lab's verdict on a look must be the real
+// `scoot-look validate` verdict. Runs only when SCOOT_LOOK_BIN names the
+// binary (`cargo build -p scoot-look`); SCOOT_LOOK_REQUIRE=1 turns a missing
+// binary into a failure, which is how CI runs it (`pnpm parity`).
+//
+// Fixtures: the shipped looks as files and as the lab exports them, looks
+// from the seed generator, and edge cases. Every fixture must get the same
+// accept/refuse verdict from both, for the user and shipped origins; the
+// edge cases also pin which verdict that is, so a rule both sides drop
+// together still fails here.
+
+import { spawnSync } from "node:child_process"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { parse } from "smol-toml"
+import { afterAll, describe, expect, it } from "vitest"
+import { PRESETS } from "../src/tokens/presets"
+import { generateFromSeeds } from "../src/tokens/seeds"
+import { checkLookText, exportLook, importLook } from "../src/tokens/toml"
+import type { Origin } from "../src/tokens/validate"
+import { MUST_ACCEPT_USER, MUST_REFUSE, SHIPPED_ONLY_REFUSE } from "./fixtures"
+
+const BIN = process.env.SCOOT_LOOK_BIN
+const REQUIRE = process.env.SCOOT_LOOK_REQUIRE === "1"
+const LOOKS = fileURLToPath(new URL("../../looks", import.meta.url))
+const ORIGINS: Origin[] = ["user", "shipped"]
+
+type Verdict = "accept" | "refuse"
+const labVerdict = (text: string, origin: Origin): Verdict => (checkLookText(text, origin).length ? "refuse" : "accept")
+
+let root = ""
+let n = 0
+function scootVerdict(text: string, origin: Origin): { verdict: Verdict; out: string } {
+  if (!root) root = mkdtempSync(join(tmpdir(), "lab-parity-"))
+  let name = "x"
+  try {
+    const raw = parse(text) as { name?: unknown }
+    if (typeof raw.name === "string") name = raw.name
+  } catch {
+    /* scoot-look refuses it too */
+  }
+  const dir = join(root, String(n++), "look")
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, "look.toml"), text)
+  return runBin([dir, "--origin", origin, "--name", name])
+}
+
+function runBin(args: string[]): { verdict: Verdict; out: string } {
+  const r = spawnSync(BIN!, ["validate", ...args], { encoding: "utf8", timeout: 10_000 })
+  if (r.error) throw r.error
+  return { verdict: r.status === 0 ? "accept" : "refuse", out: `${r.stdout}${r.stderr}`.trim() }
+}
+
+function agree(label: string, text: string, origin: Origin): Verdict {
+  const scoot = scootVerdict(text, origin)
+  const lab = labVerdict(text, origin)
+  const why = lab === "refuse" ? JSON.stringify(checkLookText(text, origin)) : "(lab accepts)"
+  expect(lab, `${label} [${origin}]: scoot-look says ${scoot.verdict}: ${scoot.out}\nlab: ${why}`).toBe(scoot.verdict)
+  return scoot.verdict
+}
+
+/** A small deterministic PRNG, so the seeded fixtures are the same every run. */
+function mulberry32(seed: number) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+const hex = (r: () => number) => "#" + Array.from({ length: 3 }, () => Math.floor(r() * 256).toString(16).padStart(2, "0")).join("")
+
+const enabled = !!BIN && existsSync(BIN)
+
+describe("parity with scoot-look validate", () => {
+  if (!enabled) {
+    it.skipIf(!REQUIRE)("needs SCOOT_LOOK_BIN (cargo build -p scoot-look)", () => {
+      expect.fail(`SCOOT_LOOK_REQUIRE=1 but SCOOT_LOOK_BIN (${BIN ?? "unset"}) is not a file`)
+    })
+    return
+  }
+  afterAll(() => root && rmSync(root, { recursive: true, force: true }))
+
+  it("covers every shipped look", () => {
+    const dirs = readdirSync(LOOKS).filter((d) => existsSync(join(LOOKS, d, "look.toml")))
+    expect(PRESETS.map((p) => p.name).sort()).toEqual(dirs.sort())
+  })
+
+  it("agrees on the shipped looks, as shipped and as the lab exports them", () => {
+    for (const p of PRESETS) {
+      const real = runBin([join(LOOKS, p.name), "--origin", "shipped"])
+      expect(real.verdict, real.out).toBe("accept")
+      const text = readFileSync(join(LOOKS, p.name, "look.toml"), "utf8")
+      for (const origin of ORIGINS) {
+        expect(agree(`looks/${p.name}`, text, origin)).toBe("accept")
+        expect(agree(`export of ${p.name}`, exportLook(p.look), origin)).toBe("accept")
+      }
+    }
+  })
+
+  it("agrees on seed-generated looks", () => {
+    const r = mulberry32(0x5c007)
+    const seeds = [
+      { base: "#0e0e0e", accent: "#e57f29", contrast: 60 },
+      { base: "#fffcf0", accent: "#205ea6", contrast: 30 },
+      { base: "#2b3648", accent: "#ffa45c", contrast: 100 },
+      ...Array.from({ length: 40 }, () => ({ base: hex(r), accent: hex(r), contrast: 30 + Math.floor(r() * 71) })),
+    ]
+    let refused = 0
+    for (const s of seeds) {
+      const text = exportLook(generateFromSeeds(s, "seeded").look)
+      for (const origin of ORIGINS) if (agree(`seeds ${JSON.stringify(s)}`, text, origin) === "refuse") refused++
+    }
+    // The seeds are meant to pass: a refusal is fine only if both sides agree.
+    expect(refused).toBeLessThan(seeds.length)
+  })
+
+  it.each(Object.entries(MUST_REFUSE))("refuses: %s", (label, text) => {
+    for (const origin of ORIGINS) expect(agree(label, text, origin)).toBe("refuse")
+  })
+
+  it.each(Object.entries(MUST_ACCEPT_USER))("accepts for the user origin: %s", (label, text) => {
+    expect(agree(label, text, "user")).toBe("accept")
+    const shipped = agree(label, text, "shipped")
+    expect(shipped).toBe(SHIPPED_ONLY_REFUSE.includes(label) || label === "extends another look" ? "refuse" : "accept")
+  })
+
+  it("agrees on what the lab exports of each accepted edge case", () => {
+    for (const [label, text] of Object.entries(MUST_ACCEPT_USER)) {
+      const { look } = importLookOrThrow(text, label)
+      for (const origin of ORIGINS) agree(`export of ${label}`, exportLook(look), origin)
+    }
+  })
+})
+
+function importLookOrThrow(text: string, label: string) {
+  const r = importLook(text)
+  if (!r.look) throw new Error(`${label}: ${JSON.stringify(r.errors)}`)
+  return r as { look: NonNullable<typeof r.look> }
+}
