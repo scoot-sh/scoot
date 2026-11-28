@@ -103,12 +103,12 @@ CASES = {
     "docs/examples/music-desk/bar.toml": {"scoot", "lab"},
     "docs/examples/music-desk/foot.ini": {"scoot", "lab"},
     # the design lab, and what it reads (presets from looks/, their
-    # desktops from docs/examples/)
+    # desktops from docs/examples/*/{scoot.toml,bar.toml,foot.ini})
     "lab/src/state.ts": {"lab"},
     "lab/package.json": {"lab"},
     "lab/README.md": set(),
     "looks/moonrise/look.toml": {"scoot", "look", "lab"},
-    "docs/examples/music-desk/regreet.css": {"docs_site", "lab"},
+    "docs/examples/music-desk/regreet.css": {"docs_site"},
     "vm/compositor-deps.nix": {"scoot", "scootbg", "scootbar", "scootlaunch",
                                "scootnotify", "portal", "look"},
     "resources/scoot-session": {"session"},
@@ -120,8 +120,10 @@ NOT_RUN = {
     # the macOS shell is Linux-gated, so this file cannot change a Mac run
     "vm/compositor-deps.nix": {"macos"},
     # example prose and assets nothing evaluates
-    "docs/examples/music-desk/README.md": {"scoot"},
-    "docs/examples/music-desk/wallpaper.png": {"scoot"},
+    "docs/examples/music-desk/README.md": {"scoot", "lab"},
+    "docs/examples/music-desk/wallpaper.png": {"scoot", "lab"},
+    # the lab reads only the three desktop files from docs/examples/
+    "docs/examples/music-desk/regreet.css": {"lab"},
     # the lab runs its own job only, never the catch-all
     "lab/src/state.ts": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
                          "scootnotify", "portal", "look", "backlog",

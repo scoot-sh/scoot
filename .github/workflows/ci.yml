@@ -208,7 +208,8 @@ jobs:
   #                                           scoot-look). It also reads
   #                                           crates/scoot-look/ (the parity
   #                                           check's binary), looks/ (its
-  #                                           presets) and docs/examples/
+  #                                           presets) and docs/examples/*/
+  #                                           {scoot.toml,bar.toml,foot.ini}
   #                                           (their desktops), so those set
   #                                           lab=true too. No always-run job.
   #   packaging/rpm/*                        -> nothing here: the Fedora and
@@ -330,19 +331,15 @@ jobs:
                 # `*.md | docs/* | dev/*` arm below must stay first-match
                 # for everything else there).
                 docs/examples/*/regreet.css)
-                  docs_site=true
-                  lab=true ;;
+                  docs_site=true ;;
                 # The shipped-looks agreement check reads these at flake
                 # evaluation (nix/looks-examples-check.nix, via
                 # `nix flake check` in the scoot-gated nix-check job), so
-                # an edit that breaks the agreement must run it.
+                # an edit that breaks the agreement must run it. The design
+                # lab builds its presets' desktops from these same three
+                # files (lab/src/tokens/presets.ts), so they run lab too.
                 docs/examples/*/scoot.toml | docs/examples/*/bar.toml | docs/examples/*/foot.ini)
                   scoot=true
-                  lab=true ;;
-                # The design lab builds its presets' desktops from the
-                # example files (lab/src/tokens/presets.ts), so any of them
-                # runs the lab job; nothing else reads the rest of docs/.
-                docs/examples/*)
                   lab=true ;;
                 *.md | docs/* | dev/*) ;;
                 # The design lab (lab/): its own job, nothing else reads it.
