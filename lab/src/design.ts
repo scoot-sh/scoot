@@ -10,7 +10,8 @@ import { applyPreset, OUTPUTS, state, drawnGaps, type FidelityMode } from "./sta
 import { drawnPairs } from "./scene/drawn"
 import { buildTheme, type Theme } from "./scene/theme"
 import { columnOffsets, columnWidth, distribute, usableArea, type Rect } from "./scene/layout"
-import { geometryOf, renderFor, wallPaletteOf } from "./scene/wallpaper"
+import { geometryOf, prerasterize, renderFor, wallPaletteOf } from "./scene/wallpaper"
+import { heavyMs, RASTER_CEILING_MS } from "./scene/raster"
 import { allPairs } from "./tokens/contrast"
 import { isHex } from "./tokens/color"
 import { isName } from "./tokens/grammar"
@@ -25,7 +26,7 @@ import { exportLook } from "./tokens/toml"
 import { validateLook } from "./tokens/validate"
 import { svgDataUrl } from "./wallpaper/render.ts"
 import { addGrainPixels, sceneFile, sceneHash } from "./wallpaper/grain.ts"
-import { validateSpec, type SceneSpec } from "./wallpaper/spec.ts"
+import { LIMITS, validateSpec, type SceneSpec } from "./wallpaper/spec.ts"
 
 type Fail = { ok: false; error: string; errors?: string[] }
 const fail = (error: string, errors?: string[]): Fail => (errors ? { ok: false, error, errors } : { ok: false, error })
@@ -47,18 +48,35 @@ export { sceneHash }
 // --- compose ---------------------------------------------------------------------
 
 /**
- * Validate a scene spec, render it, and only then make it the slot's
- * wallpaper (lab.wallpaper-scene) and point the look's image at the file it
- * rasterizes to. A spec that is refused or fails to render changes nothing
- * (not the look, not what the page saves). Until the file exists, native
- * mode shows the scene's own render with its grain, which is that file.
+ * Validate a scene spec, render it, rasterize it (timed), and only then make
+ * it the slot's wallpaper (lab.wallpaper-scene) and point the look's image
+ * at the file it rasterizes to. A spec that is refused, fails to render or
+ * takes over RASTER_CEILING_MS to rasterize changes nothing (not the look,
+ * not what the page saves); one that took too long is recorded and refused
+ * at once from then on. Until the file exists, native mode shows the scene's
+ * own render with its grain, which is that file.
  */
-export function composeWallpaper(spec: unknown, slot: unknown = "a") {
+export async function composeWallpaper(spec: unknown, slot: unknown = "a") {
   const s = slotOf(slot)
   if (!s) return fail('slot must be "a" or "b"')
   if (!target(s)) return fail("no look B: turn compare on first")
-  return atomically(() => composeInto(spec, s))
+  const v = validateSpec(spec)
+  if (!v.spec) return fail("the scene spec was refused", v.errors)
+  const known = heavyMs(v.spec)
+  if (known !== undefined) return fail(tooSlow(known, v.raster))
+  const t = themeOf(s)!
+  const r = renderFor(t, v.spec)
+  if (!r) return fail("render failed")
+  if (r.errors.length) return fail("the scene failed to render", r.errors)
+  // Rasterize before anything changes: the bitmap the page will show.
+  const pre = await prerasterize(t, v.spec)
+  if (!pre.ok) return fail(tooSlow(pre.ms, v.raster))
+  if (!target(s)) return fail("no look B: turn compare on first")
+  return atomically(() => composeInto(v.spec, s))
 }
+
+const tooSlow = (ms: number, raster: number) =>
+  `too slow to rasterize: the scene took ${ms} ms to draw here, over the ${RASTER_CEILING_MS} ms ceiling (its estimate was ${raster} of the ${LIMITS.raster}-pass budget), so nothing changed and this spec is refused from now on; simplify it`
 
 function composeInto(spec: unknown, s: Slot) {
   const v = validateSpec(spec)
@@ -188,6 +206,8 @@ export function generateLook(opts: unknown) {
   const specIn = o.wallpaperSpec ?? (clean ? undefined : base.look.lab?.["wallpaper-scene"])
   const v = specIn === undefined ? null : validateSpec(specIn)
   if (v && !v.spec) return fail("the wallpaper spec was refused", v.errors)
+  const known = v?.spec ? heavyMs(v.spec) : undefined
+  if (known !== undefined) return fail(tooSlow(known, v!.raster))
   return atomically(() => {
     applyPreset(from, "a", { fresh: true })
     if (clean) {

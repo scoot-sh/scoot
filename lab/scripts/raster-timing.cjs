@@ -18,6 +18,10 @@
 //   switch   the two frames after each lab.scene("workspace", i).
 // `raster` is the validator's estimate in full-canvas filter passes.
 //
+// Since B-2b, lab.composeWallpaper rasterizes (timed) before it applies a
+// scene and the page caches bitmaps in IndexedDB; lab/scripts/raster-fuzz.cjs
+// calibrates the cost model against random valid specs. The table below is
+// from before that change (cost model of blurs only, LIMITS.raster = 8).
 // Recorded 2026-11-28 (4 vCPU container, headless Chrome 1600x1000 at
 // deviceScaleFactor 1, software raster), two runs each, after the bitmap
 // paint and the raster budget (LIMITS.raster = 8):
@@ -115,7 +119,7 @@ async function main() {
         }
         requestAnimationFrame(tick)
         const compose = await time(async () => {
-          const c = L.composeWallpaper(s)
+          const c = await L.composeWallpaper(s)
           if (!c.ok) throw new Error(c.errors?.join("; ") ?? c.error)
           await until(() => urls().some((u) => u.startsWith('url("blob:') && !before.has(u)))
         })
@@ -130,7 +134,7 @@ async function main() {
     console.log(name.padEnd(16), JSON.stringify(r))
   }
   // A reload with the heaviest valid scene saved: until the stage shows its bitmap.
-  await page.evaluate((spec) => window.lab.composeWallpaper(spec), SPECS.blobs8)
+  await page.evaluate(async (spec) => await window.lab.composeWallpaper(spec), SPECS.blobs8)
   await page.waitForTimeout(1500)
   const t = Date.now()
   await page.reload()

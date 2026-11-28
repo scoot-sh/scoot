@@ -66,10 +66,10 @@ describe("agent bridge: never throws", () => {
     lab.scene("workspace", 0)
   })
 
-  it("composeWallpaper validates, applies and reports subjects", () => {
-    expect(lab.composeWallpaper({ version: 1, layers: [{ type: "volcano" }] }).ok).toBe(false)
-    expect(lab.composeWallpaper("not json" as never).ok).toBe(false)
-    const r = lab.composeWallpaper({ version: 1, seed: 7, layers: [{ type: "sky" }, { type: "sun" }, { type: "ridges" }] })
+  it("composeWallpaper validates, applies and reports subjects", async () => {
+    expect((await lab.composeWallpaper({ version: 1, layers: [{ type: "volcano" }] })).ok).toBe(false)
+    expect((await lab.composeWallpaper("not json" as never)).ok).toBe(false)
+    const r = await lab.composeWallpaper({ version: 1, seed: 7, layers: [{ type: "sky" }, { type: "sun" }, { type: "ridges" }] })
     expect(r.ok).toBe(true)
     if (r.ok) {
       expect(r.file).toMatch(/^wallpaper-[0-9a-f]{8}\.webp$/)
@@ -180,8 +180,8 @@ describe("agent bridge: tokens, scenes and the wallpaper file", () => {
     for (const o of [{ offset: -1 }, { offset: 1.5 }, { length: 0 }, { length: 2_000_000 }, { width: 4000 }, { type: "gif" }])
       expect((await lab.wallpaperFile(o as never)).ok, JSON.stringify(o)).toBe(false)
   })
-  it("exportLook says how to get the wallpaper file's bytes", () => {
-    expect(lab.composeWallpaper({ version: 1, layers: [{ type: "sky" }, { type: "sun" }] }).ok).toBe(true)
+  it("exportLook says how to get the wallpaper file's bytes", async () => {
+    expect((await lab.composeWallpaper({ version: 1, layers: [{ type: "sky" }, { type: "sun" }] })).ok).toBe(true)
     const b = lab.exportLook() as { ok: true; wallpaper: string; wallpaperFile: { name: string; options: { type: string; width: number } } }
     expect(b.wallpaperFile.name).toBe(b.wallpaper)
     expect(b.wallpaperFile.options).toEqual({ type: "webp", width: 1920 })

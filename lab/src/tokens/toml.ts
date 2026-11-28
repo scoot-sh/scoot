@@ -6,6 +6,7 @@
 // file stays valid, and import reads them back.
 
 import { parse } from "smol-toml"
+import { clip } from "../clip"
 import { MAX_FILE_BYTES, hasOwn, utf8Len } from "./grammar"
 import { LAB_LEAF_BY_KEY, validateLab, type LabExt } from "./lab-ext"
 import { LEAF_BY_PATH, appValueKind, emptyLook, type Look } from "./schema"
@@ -130,14 +131,14 @@ export function parseLabComments(text: string): { ext: LabExt; warnings: LookErr
     if (!m) continue
     const [, key, raw] = m as unknown as [string, string, string]
     if (!LAB_LEAF_BY_KEY.has(key)) {
-      warnings.push({ path: `lab.${key}`, message: "not a lab token; comment ignored" })
+      warnings.push({ path: `lab.${clip(key)}`, message: "not a lab token; comment ignored" })
       continue
     }
     let value: unknown
     try {
       value = JSON.parse(raw)
     } catch {
-      warnings.push({ path: `lab.${key}`, message: `not a JSON value, comment ignored: ${raw}` })
+      warnings.push({ path: `lab.${key}`, message: `not a JSON value, comment ignored: ${clip(raw)}` })
       continue
     }
     const bad = validateLab({ [key]: value } as LabExt)
@@ -196,7 +197,7 @@ function importChecked(text: string): ImportResult {
       continue
     }
     for (const [key, v] of Object.entries(t)) {
-      if (!hasOwn(keys, key)) errors.push({ path: `${table}.${key}`, message: "unknown field" })
+      if (!hasOwn(keys, key)) errors.push({ path: `${table}.${clip(key)}`, message: "unknown field" })
       else {
         const e = typeError(keys[key]!, v)
         if (e) errors.push({ path: `${table}.${key}`, message: e })
@@ -213,19 +214,19 @@ function importChecked(text: string): ImportResult {
     }
     for (const [name, sub] of Object.entries(t)) {
       if (!isTable(sub)) {
-        errors.push({ path: `${map}.${name}`, message: "invalid type: expected a table" })
+        errors.push({ path: `${map}.${clip(name)}`, message: "invalid type: expected a table" })
         continue
       }
       if (map === "targets")
         for (const [k, v] of Object.entries(sub))
           if (typeof v !== "string" && !isNumeric(v))
-            errors.push({ path: `targets.${name}[${k}]`, message: "invalid type: expected a quoted string or a number" })
+            errors.push({ path: `targets.${clip(name)}[${clip(k)}]`, message: "invalid type: expected a quoted string or a number" })
       if (map === "apps")
         for (const [k, v] of Object.entries(sub)) {
           // An integer key read as a TOML float is refused: `IntRange` takes an integer.
           const kind = appValueKind(name, k)
           if (kind?.type === "int" && typeof v === "number")
-            errors.push({ path: `apps.${name}[${k}]`, message: `must be a whole number from ${kind.min} to ${kind.max}` })
+            errors.push({ path: `apps.${clip(name)}[${clip(k)}]`, message: `must be a whole number from ${kind.min} to ${kind.max}` })
         }
     }
   }

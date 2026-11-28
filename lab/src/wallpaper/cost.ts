@@ -21,13 +21,13 @@
 /** Cost of one full canvas of each kind of paint, in full-canvas blur passes. */
 export const COST = {
   /** The canvas itself: clearing, compositing and reading back a 1080p bitmap. */
-  base: 0.15,
+  base: 0.2,
   /** Solid fill or stroke coverage. */
-  fill: 0.012,
+  fill: 0.015,
   /** Linear or radial gradient fill coverage. */
-  gradient: 0.12,
+  gradient: 0.14,
   /** Pattern fill coverage (dots, hatching), whatever the tile size. */
-  pattern: 0.22,
+  pattern: 0.26,
   /** A mask, by its region (allocated, drawn and applied). */
   mask: 0.5,
   /** An offscreen group: group opacity or a clip around a group. */
@@ -36,7 +36,7 @@ export const COST = {
   blur: 1,
   /** A feTurbulence noise filter (its region is the whole rect it fills). */
   noise: 1,
-  /** A feDropShadow over its input (blur, offset, flood and merge). */
+  /** A feDropShadow over its input's blur-grown box (blur, offset, flood and merge). */
   shadow: 2.4,
   /** One element (path setup and its paint). */
   element: 1 / 30000,

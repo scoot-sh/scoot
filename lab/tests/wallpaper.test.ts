@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest"
 import { CATALOG } from "../src/wallpaper/catalog"
 import { derivePalette, ROLES } from "../src/wallpaper/palette"
 import { defaultGeometry, RENDER_LIMITS, renderSpec } from "../src/wallpaper/render"
-import { describeCatalog, LIMITS, RASTER, sceneJsonSchema, validateSpec } from "../src/wallpaper/spec"
+import { describeCatalog, LIMITS, rasterCost, sceneJsonSchema, validateSpec } from "../src/wallpaper/spec"
+import { COST } from "../src/wallpaper/cost"
 import { bundleOf } from "../src/design"
 import { presetByName, PRESETS } from "../src/tokens/presets"
 import { exportLook, importLook } from "../src/tokens/toml"
@@ -123,41 +124,123 @@ describe("the raster budget", () => {
     }
     expect(raster([...Array.from({ length: 12 }, () => big()), water, water]).raster).toBeGreaterThan(48)
   })
+  // A layer's own cost: the spec's total less the canvas (the model is linear in its terms).
+  const own = (layers: unknown[]) => {
+    // Normalized layer by layer (an over-budget stack still has a cost).
+    const full = layers.map((l) => validateSpec(minimal([l])).spec?.layers[0] ?? l) as Record<string, unknown>[]
+    return rasterCost(full) - COST.base
+  }
+  const close = (v: number, want: number) => expect(Math.abs(v - want), `${v} vs ${want}`).toBeLessThan(0.011)
+
   it("weighs a blob by its blurred box, so size and blur count, capped at one canvas", () => {
-    const one = (b: object) => raster([{ type: "blob", x: 0.5, y: 0.5, ...b }]).raster
-    expect(one({ rx: 2400, ry: 2400, blur: 300 })).toBe(1)
+    const one = (b: object) => own([{ type: "blob", x: 0.5, y: 0.5, ...b }])
+    close(one({ rx: 2400, ry: 2400, blur: 300 }), COST.blur + COST.fill)
     expect(one({ rx: 20, ry: 20, blur: 10 })).toBeLessThan(0.01)
     expect(one({ rx: 300, ry: 300, blur: 50 })).toBeLessThan(one({ rx: 300, ry: 300, blur: 150 }))
     expect(one({ rx: 300, ry: 300, blur: 50 })).toBeLessThan(one({ rx: 600, ry: 600, blur: 50 }))
   })
-  it("multiplies every filter before a mirror, and adds its mask", () => {
-    const b = raster([big()]).raster
-    // Plus the ripple mask's elements (under 0.1 pass for two dense masks).
-    const near = (v: number, want: number) => {
-      expect(v - want).toBeGreaterThanOrEqual(0)
-      expect(v - want).toBeLessThan(0.1)
+  it("costs every primitive by what it paints, not only the filtered ones", () => {
+    for (const p of CATALOG) {
+      const layers = p.type === "shadowed" ? [{ type: "sky" }, { type: "shadowed" }] : [{ type: p.type }]
+      const base = p.type === "shadowed" ? own([{ type: "sky" }]) : 0
+      expect(own(layers) - base, p.type).toBeGreaterThan(0)
     }
-    near(raster([big(), water]).raster, 2 * b + RASTER.mirrorMask)
-    near(raster([big(), water, water]).raster, 2 * (2 * b + RASTER.mirrorMask) + RASTER.mirrorMask)
-    // No mirror, no copy; water first, nothing to copy.
-    near(raster([big(), { ...water, mirror: 0 }]).raster, b)
-    expect(raster([water, big()]).raster).toBeLessThan(2)
+    // Full-canvas paints, by kind.
+    close(own([{ type: "sky" }]), COST.gradient)
+    close(own([{ type: "glow", rx: 2400, ry: 2400 }]), COST.gradient)
+    close(own([{ type: "pattern", fade: "none" }]), COST.pattern)
+    close(own([{ type: "texture" }]), COST.noise)
+  })
+  it("counts a pattern's fade as a mask over the whole canvas, holding a gradient", () => {
+    const plain = own([{ type: "pattern", fade: "none" }])
+    for (const fade of ["up", "down", "center"]) close(own([{ type: "pattern", fade }]) - plain, COST.mask + COST.gradient)
+    // Below a height: the pattern costs its share, the mask the whole canvas.
+    close(own([{ type: "pattern", fade: "none", below: 0.5 }]), COST.pattern / 2)
+    close(own([{ type: "pattern", fade: "up", below: 0.5 }]), COST.pattern / 2 + COST.mask + COST.gradient)
+  })
+  it("counts a sun's halo, bands (a canvas mask) and halftone (a clipped, faded group of dots)", () => {
+    const sun = (o: object) => own([{ type: "sun", r: 600, halo: 0, bands: 0, halftone: "none", ...o }])
+    const disc = sun({})
+    close(disc, COST.gradient * (1200 / 1920))
+    close(sun({ halo: 6 }) - disc, COST.gradient)
+    expect(sun({ bands: 14 }) - disc).toBeGreaterThanOrEqual(COST.mask - 1e-9)
+    expect(sun({ halftone: "accent" }) - disc).toBeGreaterThanOrEqual(2 * COST.layer * (1200 / 1920))
+    // A small sun's bands still mask the whole canvas: what was measured.
+    expect(own([{ type: "sun", r: 40, halo: 0, bands: 6 }])).toBeGreaterThanOrEqual(COST.mask - 1e-9)
+  })
+  it("counts ridges as land fills plus a mist gradient between each pair", () => {
+    const ridges = (o: object) => own([{ type: "ridges", count: 8, top: 0, amp: 500, ...o }])
+    close(ridges({ mist: 0 }), 8 * COST.fill)
+    close(ridges({ mist: 1 }), 8 * COST.fill + 7 * COST.gradient)
+    // Low ridges cover less of the canvas.
+    expect(ridges({ top: 0.8, amp: 10, mist: 1 })).toBeLessThan(ridges({ mist: 1 }) / 3)
+  })
+  it("costs a glow by its box, a halftone by its dots, rings by their strokes", () => {
+    expect(own([{ type: "glow", rx: 100, ry: 100 }])).toBeLessThan(own([{ type: "glow", rx: 1000, ry: 600 }]))
+    // Dense dots cost more than sparse ones, and big dots more than small ones.
+    expect(own([{ type: "halftone", step: 6, dot: 3 }])).toBeGreaterThan(own([{ type: "halftone", step: 40, dot: 3 }]))
+    expect(own([{ type: "halftone", step: 80, dot: 40 }])).toBeGreaterThan(own([{ type: "halftone", step: 80, dot: 2 }]))
+    expect(own([{ type: "halftone", step: 6, dot: 3 }])).toBeGreaterThan(1.5)
+    expect(own([{ type: "rings", r: 1600, step: 2, count: 40, width: 20 }])).toBeGreaterThan(own([{ type: "rings", r: 40, step: 2, count: 40, width: 1 }]))
+  })
+  it("counts a texture's noise over the whole canvas even when clipped below a height", () => {
+    expect(own([{ type: "texture", below: 0.5 }])).toBeGreaterThanOrEqual(own([{ type: "texture" }]))
+  })
+  it("costs a drop shadow by the box of the layer it shadows", () => {
+    const shadow = (prev: object) => own([prev, { type: "shadowed", blur: 20, dy: 10 }]) - own([prev])
+    close(shadow({ type: "ridges" }), COST.shadow)
+    expect(shadow({ type: "birds" })).toBeLessThan(COST.shadow / 10)
+    expect(shadow({ type: "spires", count: 7, spread: 1200, width: 400, height: 900 })).toBeGreaterThan(shadow({ type: "spires", count: 2, spread: 100, width: 40, height: 100 }))
+    // A shadow of a shadow covers the whole canvas.
+    close(own([{ type: "birds" }, { type: "shadowed" }, { type: "shadowed" }]) - own([{ type: "birds" }, { type: "shadowed" }]), COST.shadow)
+  })
+  it("doubles the whole running total at a mirror, every term, and adds the mirror's own", () => {
+    const mirror = own([water]) - own([{ ...water, mirror: 0 }])
+    expect(mirror).toBeGreaterThan(COST.mask * 0.7)
+    for (const layer of [big(), { type: "pattern", fade: "center" }, { type: "sun", halo: 6, bands: 14, halftone: "accent" }, { type: "ridges", count: 8, mist: 1 }, { type: "glow", rx: 2400, ry: 2400 }, { type: "sky" }, { type: "texture" }]) {
+      const b = own([layer])
+      const w = own([water])
+      close(own([layer, water]), 2 * b + w)
+      close(own([layer, water, water]), 2 * (2 * b + w) + w)
+      // No mirror, no copy; water first, nothing to copy.
+      close(own([layer, { ...water, mirror: 0 }]), b + own([{ ...water, mirror: 0 }]))
+      close(own([water, layer]), w + b)
+    }
     // So filters that fit alone are refused once mirrored twice.
     const four = Array.from({ length: 4 }, (_, i) => big(i / 4))
     expect(raster(four).spec).not.toBeNull()
     expect(raster([...four, water, water]).spec).toBeNull()
   })
-  it("counts every filtered primitive, texture included, and elements", () => {
-    for (const type of ["columns", "aurora", "texture", "shadowed"]) expect(raster([{ type }]).raster, type).toBeGreaterThan(0.1)
-    expect(raster(Array.from({ length: LIMITS.raster + 1 }, () => ({ type: "texture" }))).errors.join()).toContain("too slow to rasterize")
-    expect(raster([{ type: "halftone", step: 6, dot: 3 }]).raster).toBeGreaterThan(0.8)
+  it("refuses the reviewer's specs that froze the page (B-2b)", () => {
+    const rep = (n: number, f: (i: number) => object) => Array.from({ length: n }, (_, i) => f(i))
+    const W = water
+    const specs = {
+      pattern22_w2: [...rep(22, (i) => ({ type: "pattern", kind: i % 2 ? "hatch" : "dots", step: 4, size: 30, angle: 17 + i, opacity: 0.3, fade: "center" })), W, W],
+      pattern24: rep(24, (i) => ({ type: "pattern", kind: i % 2 ? "hatch" : "dots", step: 4, size: 30, angle: 17 + i, opacity: 0.3, fade: "center" })),
+      sun22_w2: [...rep(22, (i) => ({ type: "sun", x: i / 22, y: 0.5, r: 600, halo: 6, bands: 14, halftone: "accent" })), W, W],
+      sun22_nohalf_w2: [...rep(22, (i) => ({ type: "sun", x: i / 22, y: 0.5, r: 600, halo: 6, bands: 14 })), W, W],
+      ridges22_w2: [...rep(22, () => ({ type: "ridges", count: 8, amp: 500, mist: 1, roughness: 1, top: 0.1, bottom: 1 })), W, W],
+      glow22_w2: [...rep(22, (i) => ({ type: "glow", x: i / 22, y: 0.5, rx: 2400, ry: 2400, opacity: 0.3 })), W, W],
+      ridges_shadow7: [{ type: "ridges", count: 8, amp: 500, mist: 1, top: 0.1, bottom: 1 }, ...rep(7, () => ({ type: "shadowed", blur: 60, dy: 80, opacity: 1 }))],
+    }
+    for (const [name, layers] of Object.entries(specs)) {
+      const r = raster(layers)
+      expect(r.spec, name).toBeNull()
+      expect(r.errors.join(), name).toContain("too slow to rasterize")
+    }
   })
   it("passes right at the budget and refuses just past it", () => {
-    expect(raster(Array.from({ length: LIMITS.raster }, (_, i) => big(i / 8))).spec).not.toBeNull()
-    expect(raster(Array.from({ length: LIMITS.raster + 1 }, (_, i) => big(i / 9))).spec).toBeNull()
+    expect(raster(Array.from({ length: 8 }, (_, i) => big(i / 8))).spec).not.toBeNull()
+    expect(raster(Array.from({ length: 9 }, (_, i) => big(i / 9))).spec).toBeNull()
+    expect(raster(Array.from({ length: 8 }, () => ({ type: "texture" }))).spec).not.toBeNull()
+    expect(raster(Array.from({ length: 9 }, () => ({ type: "texture" }))).errors.join()).toContain("too slow to rasterize")
   })
-  it("leaves every lab look well inside it", () => {
-    for (const p of PRESETS.filter((x) => x.look.lab?.["wallpaper-scene"])) expect(validateSpec(p.look.lab!["wallpaper-scene"]).raster, p.name).toBeLessThanOrEqual(LIMITS.raster / 3)
+  it("leaves every lab look inside it, at the same score as rasterCost", () => {
+    for (const p of PRESETS.filter((x) => x.look.lab?.["wallpaper-scene"])) {
+      const v = validateSpec(p.look.lab!["wallpaper-scene"])
+      expect(v.raster, p.name).toBeLessThanOrEqual(LIMITS.raster / 2)
+      close(v.raster, rasterCost(v.spec!.layers))
+    }
   })
 })
 

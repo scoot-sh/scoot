@@ -83,7 +83,11 @@ const FIXED = {
 // --- in the page --------------------------------------------------------------------
 
 async function pageSetup() {
-  const [S, C, K, R, P] = await Promise.all([import("/src/wallpaper/spec.ts"), import("/src/wallpaper/cost.ts"), import("/src/wallpaper/catalog.ts"), import("/src/wallpaper/render.ts"), import("/src/wallpaper/palette.ts")])
+  const [S, K, R, P] = await Promise.all([import("/src/wallpaper/spec.ts"), import("/src/wallpaper/catalog.ts"), import("/src/wallpaper/render.ts"), import("/src/wallpaper/palette.ts")])
+  // COST from spec.ts itself: a separate import of cost.ts can be a second
+  // module instance under the dev server (after an edit), which the
+  // validator would not read.
+  const C = { COST: S.COST }
   const pal = P.derivePalette({ background: "#14161c", foreground: "#e6e1d6", accent: "#e0a458", polarity: "dark" })
   const geo = R.defaultGeometry(1920, 1080)
   const canvas = document.createElement("canvas")
@@ -169,7 +173,7 @@ async function pageGenerate([n, seed]) {
         const r = rnd()
         if (r < 0.2) return pick(["focus", "horizon", "bar"])
         if (r < 0.3) return { at: pick(["focus", "horizon", "bar"]), d: Math.round((rnd() * 2 - 1) * 100) / 100 }
-        if (e) return pick([-0.5, 0, 1, 1.5])
+        if (e) return pick([-0.5, 0, 0.3, 0.5, 0.7, 1, 1.5])
         return Math.round((rnd() * 2 - 0.5) * 100) / 100
       }
       case "stops": {
@@ -284,6 +288,18 @@ async function main() {
   }
   await reference(specs.length)
   for (const s of samples) s.ratio = s.ms / s.raster / perPass(s.i)
+  // A load spike from a concurrent build can land on one sample: re-measure
+  // the CONFIRM highest ratios between two fresh references, back to back,
+  // and judge those by that pair (the first ratio is kept as `first`).
+  const CONFIRM = Number(process.env.CONFIRM ?? 20)
+  for (const s of [...samples].sort((a, b) => b.ratio - a.ratio).slice(0, CONFIRM)) {
+    const a = await measure(REFERENCE)
+    const r = await measure(s.spec)
+    const b = await measure(REFERENCE)
+    s.first = s.ratio
+    s.ms = r.ms
+    s.ratio = r.ms / r.raster / ((a.ms + b.ms) / 2 / a.raster)
+  }
 
   const refMs = refs.map((r) => Math.round(r.ms))
   console.log(`\nreference blobs8 raw ms over the run: ${refMs.join(", ")}`)
@@ -298,7 +314,7 @@ async function main() {
   for (const s of sorted.slice(0, 10)) {
     const types = {}
     for (const l of s.spec.layers) types[l.type] = (types[l.type] ?? 0) + 1
-    console.log(`  #${s.i} ratio ${s.ratio.toFixed(2)} raw ${Math.round(s.ms)} ms raster ${s.raster} ${JSON.stringify(types)}`)
+    console.log(`  #${s.i} ratio ${s.ratio.toFixed(2)}${s.first !== undefined ? ` (first ${s.first.toFixed(2)})` : ""} raw ${Math.round(s.ms)} ms raster ${s.raster} ${JSON.stringify(types)}`)
   }
   // The per-term share of the model's score among the samples, and a
   // nonnegative least-squares fit of ms on the features, as a cross-check
@@ -306,7 +322,7 @@ async function main() {
   const keys = Object.keys(samples[0].features)
   const X = samples.map((s) => keys.map((k) => s.features[k]))
   const y = samples.map((s) => s.ms / perPass(s.i))
-  const fit = nnls(X, y, 4000)
+  const fit = nnls(X, y, 300)
   console.log("nnls fit of measured passes on the features (cross-check):")
   console.log("  " + keys.map((k, j) => `${k} ${fit[j].toPrecision(3)}`).join(", "))
   const over = fixed.filter((f) => !f.refused && f.ratio > RATIO_MAX)
@@ -317,24 +333,24 @@ async function main() {
   process.exit(bad.length || over.length ? 1 : 0)
 }
 
-/** Nonnegative least squares by projected gradient descent (small problems only). */
+/** Nonnegative least squares by cyclic coordinate descent (small problems only). */
 function nnls(X, y, iters) {
   const m = X[0].length
-  // Scale columns so one step size fits all.
-  const scale = rep(m, (j) => Math.sqrt(X.reduce((a, r) => a + r[j] * r[j], 0)) || 1)
-  const Z = X.map((r) => r.map((v, j) => v / scale[j]))
   const c = new Array(m).fill(0)
-  const lr = 1 / Z.length
-  for (let it = 0; it < iters; it++) {
-    const g = new Array(m).fill(0)
-    for (let i = 0; i < Z.length; i++) {
-      let e = -y[i]
-      for (let j = 0; j < m; j++) e += Z[i][j] * c[j]
-      for (let j = 0; j < m; j++) g[j] += e * Z[i][j]
+  const r = y.map((v) => -v) // residual X c - y
+  const h = Array.from({ length: m }, (_, j) => X.reduce((a, row) => a + row[j] * row[j], 0))
+  for (let it = 0; it < iters; it++)
+    for (let j = 0; j < m; j++) {
+      if (!h[j]) continue
+      let g = 0
+      for (let i = 0; i < X.length; i++) g += X[i][j] * r[i]
+      const next = Math.max(0, c[j] - g / h[j])
+      const d = next - c[j]
+      if (!d) continue
+      for (let i = 0; i < X.length; i++) r[i] += X[i][j] * d
+      c[j] = next
     }
-    for (let j = 0; j < m; j++) c[j] = Math.max(0, c[j] - lr * g[j])
-  }
-  return c.map((v, j) => v / scale[j])
+  return c
 }
 
 main().catch((e) => {

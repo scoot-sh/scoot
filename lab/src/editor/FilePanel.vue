@@ -63,13 +63,14 @@ const scenes = computed(() => PRESETS.filter((p) => p.look.lab?.["wallpaper-scen
 const sceneFrom = ref(state.look.lab?.["wallpaper-scene"] ? "current" : (scenes.value[0] ?? ""))
 const seed = ref(1)
 const genNote = ref("")
-function generate() {
+async function generate() {
   const base = sceneFrom.value === "current" ? state.look.lab?.["wallpaper-scene"] : PRESETS.find((p) => p.name === sceneFrom.value)?.look.lab?.["wallpaper-scene"]
   if (!base) {
     genNote.value = "no scene to start from"
     return
   }
-  const r = lab.composeWallpaper({ ...base, seed: Math.max(0, Math.round(seed.value)) })
+  genNote.value = "Rendering…"
+  const r = await lab.composeWallpaper({ ...base, seed: Math.max(0, Math.round(seed.value)) })
   genNote.value = r.ok ? `Wallpaper ${r.file}: ${r.layers} layers, ${r.elements} elements` : `${r.error}${r.errors ? `: ${r.errors.join("; ")}` : ""}`
 }
 async function downloadWallpaper() {

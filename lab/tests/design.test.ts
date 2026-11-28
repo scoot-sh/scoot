@@ -2,7 +2,8 @@
 // in the store or in what the page saves, and a bad spec saved by an
 // earlier build falls back cleanly at load.
 import { nextTick } from "vue"
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { RASTER_CEILING_MS, resetHeavy, setBitmapStore, setRasterBackend, type BitmapStore } from "../src/scene/raster"
 
 // A localStorage the store can save to (node has none).
 const saved = new Map<string, string>()
@@ -50,7 +51,7 @@ describe("composeWallpaper", () => {
     const before = snapshot()
     const stored = saved.get(KEY)
     const t0 = performance.now()
-    const r = d.composeWallpaper(heavyWater)
+    const r = await d.composeWallpaper(heavyWater)
     expect(performance.now() - t0).toBeLessThan(200)
     expect(r.ok).toBe(false)
     await nextTick()
@@ -63,8 +64,8 @@ describe("composeWallpaper", () => {
     const desktop = st.state.desktop
     const writes = vi.spyOn(globalThis.localStorage as Storage, "setItem")
     try {
-      expect(d.composeWallpaper(heavyWater).ok).toBe(false)
-      expect(d.composeWallpaper({ version: 1, layers: Array.from({ length: 9 }, () => ({ type: "blob", rx: 2400, ry: 2400, blur: 300 })) }).ok).toBe(false)
+      expect((await d.composeWallpaper(heavyWater)).ok).toBe(false)
+      expect((await d.composeWallpaper({ version: 1, layers: Array.from({ length: 9 }, () => ({ type: "blob", rx: 2400, ry: 2400, blur: 300 })) })).ok).toBe(false)
       await nextTick()
       expect(st.state.look).toBe(look)
       expect(st.state.desktop).toBe(desktop)
@@ -77,7 +78,7 @@ describe("composeWallpaper", () => {
     await nextTick()
     const before = snapshot()
     const stored = saved.get(KEY)
-    const r = d.composeWallpaper(sky("boom"))
+    const r = await d.composeWallpaper(sky("boom"))
     expect(r.ok).toBe(false)
     expect((r as { errors?: string[] }).errors?.join()).toContain("boom")
     await nextTick()
@@ -85,11 +86,78 @@ describe("composeWallpaper", () => {
     expect(saved.get(KEY)).toBe(stored)
   })
   it("a good spec takes and is saved", async () => {
-    const r = d.composeWallpaper(sky())
+    const r = await d.composeWallpaper(sky())
     expect(r.ok).toBe(true)
     await nextTick()
     expect(st.state.look.wallpaper?.image).toMatch(/^wallpaper-[0-9a-f]{8}\.webp$/)
     expect(JSON.parse(saved.get(KEY)!).look.lab["wallpaper-scene"].layers).toHaveLength(2)
+  })
+})
+
+describe("the hard raster ceiling", () => {
+  // A browser stand-in whose draw takes `drawMs` on a mocked clock.
+  let clock = 0
+  let drawMs = 0
+  let draws = 0
+  const cached = new Map<string, Blob>()
+  const mem: BitmapStore = { get: async (k) => cached.get(k) ?? null, put: async (k, b) => void cached.set(k, b) }
+  const spec = { version: 1, seed: 41, layers: [{ type: "sky" }, { type: "blob" }] }
+  beforeEach(() => {
+    resetHeavy()
+    cached.clear()
+    draws = 0
+    setBitmapStore(mem)
+    setRasterBackend({
+      available: () => true,
+      now: () => clock,
+      decode: async () => ({}),
+      draw: () => {
+        draws++
+        clock += drawMs
+        return {}
+      },
+      encode: async () => new Blob(["bitmap"]),
+      url: () => "blob:fake",
+    })
+  })
+  afterEach(() => {
+    setRasterBackend(null)
+    setBitmapStore(null)
+    resetHeavy()
+  })
+
+  it("rolls a compose back when its raster passes the ceiling, says how long it took, and refuses it at once after", async () => {
+    drawMs = RASTER_CEILING_MS + 600
+    await nextTick()
+    const before = snapshot()
+    const stored = saved.get(KEY)
+    const r = await d.composeWallpaper(spec)
+    expect(r.ok).toBe(false)
+    expect((r as { error: string }).error).toContain(`took ${RASTER_CEILING_MS + 600} ms`)
+    expect((r as { error: string }).error).toContain("refused from now on")
+    await nextTick()
+    expect(snapshot()).toBe(before)
+    expect(saved.get(KEY)).toBe(stored)
+    expect(cached.size).toBe(0)
+    // Recorded (in localStorage too), so the next try never draws.
+    expect(saved.get("scoot-lab:heavy-scenes")).toContain(String(RASTER_CEILING_MS + 600))
+    const again = await d.composeWallpaper(spec)
+    expect(again.ok).toBe(false)
+    expect((again as { error: string }).error).toContain(`took ${RASTER_CEILING_MS + 600} ms`)
+    expect(draws).toBe(1)
+    // generateLook refuses the same spec without drawing it.
+    const g = d.generateLook({ seeds: { base: "#14161c", accent: "#e0a458" }, name: "too-heavy", wallpaperSpec: spec })
+    expect(g.ok).toBe(false)
+    expect(draws).toBe(1)
+  })
+  it("keeps a compose under the ceiling, from one draw that fills both bitmaps and the cache", async () => {
+    drawMs = RASTER_CEILING_MS - 1
+    const r = await d.composeWallpaper(spec)
+    expect(r.ok).toBe(true)
+    expect(draws).toBe(1)
+    expect([...cached.keys()].map((k) => k.split(":")[0]).sort()).toEqual(["baked", "live"])
+    await nextTick()
+    expect(JSON.parse(saved.get(KEY)!).look.lab["wallpaper-scene"].seed).toBe(41)
   })
 })
 

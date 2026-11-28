@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://scoot.sh/schemas/wallpaper-scene-1.json",
   "title": "scoot wallpaper scene",
-  "description": "A procedural wallpaper: layers of primitives whose colors are palette roles, so the scene re-themes with any look. Validators also cap the total at 40000 estimated elements and 8 full-canvas filter passes of raster cost (a blurred layer costs the share of the canvas its blurred box covers; a mirroring water layer doubles both totals before it), 12 filtered layers and 2 water layers.",
+  "description": "A procedural wallpaper: layers of primitives whose colors are palette roles, so the scene re-themes with any look. Validators also cap the total at 40000 estimated elements and 8.5 full-canvas filter passes of raster cost (every fill, gradient, pattern, mask and filter costs by the share of the canvas it covers; a mirroring water layer doubles both totals before it), 12 filtered layers and 2 water layers.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -290,7 +290,7 @@
           },
           {
             "type": "object",
-            "description": "A soft radial light pool (no blur filter, so free). CPU: free.",
+            "description": "A soft radial light pool (no blur filter: a gradient fill over its box). CPU: free.",
             "additionalProperties": false,
             "required": [
               "type"

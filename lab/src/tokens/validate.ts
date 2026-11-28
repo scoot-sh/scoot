@@ -29,6 +29,7 @@ import { formatRatio, scootPairs } from "./contrast"
 import { resolveLook } from "./resolve"
 import { LEAVES, PALETTE_REQUIRED, SCHEMA_VERSION, appValueKind, getLeaf, type LeafKind, type Look } from "./schema"
 import { validateLab } from "./lab-ext"
+import { clip } from "../clip"
 
 export { isIdentifier, isName } from "./grammar"
 
@@ -117,11 +118,11 @@ export function checkAppValue(app: string, key: string, value: unknown): string 
 function validateTargets(targets: Look["targets"], out: LookError[]) {
   for (const [target, table] of Object.entries(targets)) {
     if (!isName(target)) {
-      out.push({ path: `targets.${target}`, message: "target name must match [a-z0-9-]{1,32}" })
+      out.push({ path: `targets.${clip(target)}`, message: "target name must match [a-z0-9-]{1,32}" })
       continue
     }
     for (const [key, value] of Object.entries(table)) {
-      const path = `targets.${target}[${key}]`
+      const path = `targets.${clip(target)}[${clip(key, 128)}]`
       const kind = overrideKind(key)
       if (kind === null)
         out.push({
@@ -141,7 +142,7 @@ function validateTargets(targets: Look["targets"], out: LookError[]) {
 export function validateGrammar(look: Look): LookError[] {
   const out: LookError[] = []
   if (look.schema !== SCHEMA_VERSION)
-    out.push({ path: "schema", message: `unknown schema ${look.schema}; this crate reads schema ${SCHEMA_VERSION}` })
+    out.push({ path: "schema", message: `unknown schema ${clip(look.schema)}; this crate reads schema ${SCHEMA_VERSION}` })
   if (!isName(look.name)) out.push({ path: "name", message: "must match [a-z0-9-]{1,32}" })
   if (look.title !== undefined) checkText("title", look.title, 64, out)
   if (look.description !== undefined) checkText("description", look.description, 200, out)
@@ -180,18 +181,18 @@ export function validateGrammar(look: Look): LookError[] {
 
   for (const [slot, path] of Object.entries(look.fonts.files ?? {})) {
     if (!["ui", "sans", "mono"].includes(slot))
-      out.push({ path: `fonts.files.${slot}`, message: "carrier slot must be ui, sans or mono" })
+      out.push({ path: `fonts.files.${clip(slot)}`, message: "carrier slot must be ui, sans or mono" })
     const bad = typeof path === "string" ? checkRelativePath(path) : "must be a path"
-    if (bad) out.push({ path: `fonts.files.${slot}`, message: bad })
+    if (bad) out.push({ path: `fonts.files.${clip(slot)}`, message: bad })
     else if (!isPermittedLookFile(lastSegment(path)))
-      out.push({ path: `fonts.files.${slot}`, message: "bundled fonts must be .ttf or .otf" })
+      out.push({ path: `fonts.files.${clip(slot)}`, message: "bundled fonts must be .ttf or .otf" })
   }
   for (const [slot, attr] of Object.entries(look.fonts.nix ?? {})) {
     if (!["ui", "sans", "mono"].includes(slot))
-      out.push({ path: `fonts.nix.${slot}`, message: "carrier slot must be ui, sans or mono" })
+      out.push({ path: `fonts.nix.${clip(slot)}`, message: "carrier slot must be ui, sans or mono" })
     if (!isNixAttrPath(attr))
       out.push({
-        path: `fonts.nix.${slot}`,
+        path: `fonts.nix.${clip(slot)}`,
         message: "must be a Nix attribute path of one to eight [A-Za-z_][A-Za-z0-9_'-]{0,63} segments",
       })
   }
@@ -199,12 +200,12 @@ export function validateGrammar(look: Look): LookError[] {
   // An unknown app with no keys passes, as in scoot-look: only keys are refused.
   for (const [app, table] of Object.entries(look.apps)) {
     if (!isName(app)) {
-      out.push({ path: `apps.${app}`, message: "app name must match [a-z0-9-]{1,32}" })
+      out.push({ path: `apps.${clip(app)}`, message: "app name must match [a-z0-9-]{1,32}" })
       continue
     }
     for (const [key, value] of Object.entries(table)) {
       const bad = checkAppValue(app, key, value)
-      if (bad) out.push({ path: `apps.${app}[${key}]`, message: bad })
+      if (bad) out.push({ path: `apps.${app}[${clip(key, 128)}]`, message: bad })
     }
   }
   validateTargets(look.targets, out)

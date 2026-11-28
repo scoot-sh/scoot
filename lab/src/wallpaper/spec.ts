@@ -19,6 +19,8 @@ import { ROLES, type ColorRef, type Role } from "./palette.ts"
 import { clip } from "../clip.ts"
 import { COST } from "./cost.ts"
 
+export { COST }
+
 /** Own properties only: `params.toString` is not a param. */
 const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k)
 
@@ -46,18 +48,18 @@ export const LIMITS = {
  */
 export function rasterCost(layers: readonly Params[]): number {
   let total = 0
-  for (const l of layers) total = layerCost(l, total)
+  for (let i = 0; i < layers.length; i++) total = layerCost(layers[i]!, layers[i - 1], total)
   return total + COST.base
 }
 
-/** The running raster total after one more layer. */
-function layerCost(l: Params, total: number): number {
+/** The running raster total after one more layer (`previous` is the one before it). */
+function layerCost(l: Params, previous: Params | undefined, total: number): number {
   const prim = typeof l.type === "string" ? PRIMITIVE_BY_TYPE.get(l.type) : undefined
   if (!prim) return total
   // A mirror draws every layer so far again.
   if (prim.type === "water" && (l.mirror as number) > 0) total *= 2
   const guess = prim.elements(l)
-  const cost = prim.raster(l) + (Number.isFinite(guess) && guess >= 0 ? guess : LIMITS.elements + 1) * COST.element
+  const cost = prim.raster(l, previous) + (Number.isFinite(guess) && guess >= 0 ? guess : LIMITS.elements + 1) * COST.element
   return total + (Number.isFinite(cost) && cost >= 0 ? cost : LIMITS.raster + 1)
 }
 
@@ -257,7 +259,7 @@ export function validateSpec(input: unknown): SpecResult {
         if ((out.mirror as number) > 0) elements *= 2
       }
       elements += est
-      cost = layerCost(out, cost)
+      cost = layerCost(out, layers[layers.length - 1], cost)
       if (FILTERED.has(prim.type)) filtered++
       layers.push(out)
     })

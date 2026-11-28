@@ -86,9 +86,12 @@ export interface Primitive {
    * (one Gaussian blur over the whole 1920x1080 canvas is 1): every fill,
    * gradient, pattern, mask, offscreen group and filter it paints, by the
    * share of the canvas each covers (cost.ts). Its elements are costed on top
-   * by the validator, which also doubles the total at a mirror.
+   * by the validator, which also doubles the total at a mirror. `previous`
+   * is the layer before it (normalized), for a layer that redraws it.
    */
-  raster: (p: Params) => number
+  raster: (p: Params, previous?: Params) => number
+  /** The px box (w, h) that bounds what the layer draws; omitted: the whole canvas. */
+  extent?: (p: Params) => [number, number]
   example: Params
   render: (p: Params, e: Env) => string | { svg: string; lines?: Pt[][] }
 }
@@ -105,8 +108,12 @@ const B = (v: unknown) => v as boolean
 // desktop), so it is costed as if it lay wholly on the canvas, capped at 1.
 /** Land drawn from a base line `amp` px high down to the bottom edge. */
 const landShare = (base: unknown, amp: number) => (typeof base === "number" ? clamp01(1 - base + amp / 1080) : 1)
-/** The halftone grid's dot cost: dots per cell, scanline crossings by the largest dot. */
-const dots = (cells: number, r: number) => COST.edge * crossings(cells, r)
+/**
+ * A halftone grid's dot cost beyond its element estimate (0.6 of the cells):
+ * every cell can hold a dot (inverted, they all do), and each dot's edges
+ * cost by its height at the largest radius.
+ */
+const dots = (cells: number, r: number) => COST.element * 0.4 * cells + COST.edge * crossings(cells, r)
 
 /** A layer that places things on land: a flat height, or the nth line of the last land layer. */
 const ON: Record<string, ParamDef> = {
@@ -150,11 +157,12 @@ export const CATALOG: Primitive[] = [
   },
   {
     type: "glow",
-    help: "A soft radial light pool (no blur filter, so free).",
+    help: "A soft radial light pool (no blur filter: a gradient fill over its box).",
     cost: "free",
     params: { x: px("x", "focus", "center"), y: px("y", "horizon", "center"), rx: num(20, 2400, 600, "horizontal radius, px"), ry: num(20, 2400, 420, "vertical radius, px"), color: col("glow", "light color"), opacity: num(0, 1, 0.45, "peak opacity") },
     elements: () => 1,
     raster: (p) => COST.gradient * box(2 * N(p.rx), 2 * N(p.ry)),
+    extent: (p) => [2 * N(p.rx), 2 * N(p.ry)],
     example: { type: "glow", x: "focus", y: "horizon", rx: 700, ry: 420, color: "glow", opacity: 0.5 },
     render: (p, e) => glow(e.c, e.x(p.x), e.y(p.y), N(p.rx), e.color(p.color), N(p.opacity), N(p.ry)),
   },
@@ -165,6 +173,7 @@ export const CATALOG: Primitive[] = [
     params: { x: px("x", 0.5, "center"), y: px("y", 0.5, "center"), rx: num(20, 2400, 700, "radius x"), ry: num(20, 2400, 300, "radius y"), color: col("accent", "color"), opacity: num(0, 1, 0.4, "opacity"), blur: num(10, 300, 160, "blur std deviation, px") },
     elements: () => 1,
     raster: (p) => COST.blur * blurBox(2 * N(p.rx), 2 * N(p.ry), N(p.blur)) + COST.fill * box(2 * N(p.rx), 2 * N(p.ry)),
+    extent: (p) => [2 * N(p.rx) + 6 * N(p.blur), 2 * N(p.ry) + 6 * N(p.blur)],
     example: { type: "blob", x: 0.2, y: 0.9, rx: 800, ry: 300, color: "accent-2", opacity: 0.35, blur: 200 },
     render: (p, e) => blob(e.c, e.x(p.x), e.y(p.y), N(p.rx), N(p.ry), e.color(p.color), N(p.opacity), N(p.blur)),
   },
@@ -199,6 +208,10 @@ export const CATALOG: Primitive[] = [
         (p.halftone !== "none" ? 2 * COST.layer * disc + COST.fill * disc + dots(((2 * r) / step) ** 2, step * 0.42) : 0)
       )
     },
+    extent: (p) => {
+      const d = 2 * N(p.r) * Math.max(1, N(p.halo))
+      return [d, d]
+    },
     example: { type: "sun", x: "focus", y: { at: "horizon", d: -0.1 }, r: 190, top: "sun", bottom: "sun-low", halo: 2.8, bands: 6 },
     render: (p, e) =>
       disc(e.c, {
@@ -220,6 +233,7 @@ export const CATALOG: Primitive[] = [
     elements: () => 2,
     // The mask covers the disc's box grown by 10% a side; the glow is 4r.
     raster: (p) => COST.mask * box(2.4 * N(p.r), 2.4 * N(p.r)) + COST.fill * box(2 * N(p.r), 2 * N(p.r)) + (p.glow !== "none" ? COST.gradient * box(8 * N(p.r), 8 * N(p.r)) : 0),
+    extent: (p) => [(p.glow !== "none" ? 8 : 2.4) * N(p.r), (p.glow !== "none" ? 8 : 2.4) * N(p.r)],
     example: { type: "crescent", x: { at: "focus", d: 0.05 }, y: 0.3, r: 44, color: "paper", phase: 0.3, glow: "star" },
     render: (p, e) => crescent(e.c, e.x(p.x), e.y(p.y), N(p.r), e.color(p.color), N(p.phase), p.glow === "none" ? undefined : e.color(p.glow)),
   },
@@ -332,6 +346,7 @@ export const CATALOG: Primitive[] = [
     elements: () => 10,
     // Three gradient faces over the peak's box, gullies and snow inside it.
     raster: (p) => COST.gradient * box(N(p.width), 1080) + 2 * COST.fill * box(N(p.width), 1080),
+    extent: (p) => [N(p.width) + 60, 1080],
     example: { type: "peak", x: "focus", top: 0.3, base: "horizon", width: 900, light: "left" },
     render: (p, e) => facetedPeak(e.c, { x: e.x(p.x), peakY: e.y(p.top), baseY: e.y(p.base), halfW: N(p.width) / 2, seed: e.seed + 307, lit: e.color(p.lit), shadow: e.color(p.shadow), snow: p.snow === "none" ? undefined : e.color(p.snow), light: p.light as "left" | "right" }),
   },
@@ -354,6 +369,7 @@ export const CATALOG: Primitive[] = [
     elements: (p) => N(p.count) * 2,
     // A butte is up to 3.5 widths wide plus its talus skirt.
     raster: (p) => N(p.count) * COST.fill * box(5 * N(p.width), N(p.height) + 8) + COST.edge * N(p.count) * 4 * N(p.height),
+    extent: (p) => [N(p.spread) + 5 * N(p.width), N(p.height) + 40],
     example: { type: "spires", x: "focus", count: 4, spread: 560, base: "horizon", height: 400, width: 80, color: "near", rim: "glow", flat: 0.4 },
     render: (p, e) => {
       const r = rng(e.seed + 401)
@@ -418,6 +434,8 @@ export const CATALOG: Primitive[] = [
       const trees = ((1920 * span) / (((N(p.min) + N(p.max)) / 2) * 0.26)) * N(p.density) * 2
       return trees * (COST.fill * box(0.4 * N(p.max), N(p.max)) + COST.edge * 2 * N(p.max))
     },
+    // On land the trees follow a ridgeline: any height.
+    extent: (p) => [span(p.from, p.to) * 1920 + N(p.max), 1080],
     example: { type: "forest", from: 0, to: 1, on: "land", line: -1, min: 40, max: 120, color: "near", density: 1 },
     render: (p, e) => forest(e.c, { seed: e.seed + 601 + Math.round(e.x(p.from)), x0: e.x(p.from), x1: e.x(p.to), on: landLine(p, e), y: e.y(p.y), hMin: N(p.min), hMax: Math.max(N(p.min), N(p.max)), color: e.color(p.color), density: N(p.density) }),
   },
@@ -428,6 +446,7 @@ export const CATALOG: Primitive[] = [
     params: { x: px("x", "focus", "cluster center"), count: int(1, 9, 3, "trees"), spread: num(0, 600, 120, "cluster width, px"), ...ON, y: px("y", 0.7, "height when on = y"), height: num(10, 500, 110, "tallest, px"), color: col("ground", "color") },
     elements: (p) => N(p.count),
     raster: (p) => N(p.count) * (COST.fill * box(0.34 * N(p.height), N(p.height)) + COST.edge * 2 * N(p.height)),
+    extent: (p) => [N(p.spread) + 0.34 * N(p.height), 1080],
     example: { type: "cypresses", x: { at: "focus", d: -0.06 }, count: 3, spread: 90, on: "land", line: 2, height: 120, color: "ground" },
     render: (p, e) => {
       const r = rng(e.seed + 701)
@@ -447,6 +466,7 @@ export const CATALOG: Primitive[] = [
     elements: (p) => 2 + N(p.pads) * 9,
     // Pads reach out up to 0.6 of the height either side of the leaning trunk.
     raster: (p) => COST.fill * 2 * box(2.2 * N(p.height), 1.2 * N(p.height)) + COST.edge * (2 + N(p.pads) * 9) * 2 * 0.4 * N(p.height),
+    extent: (p) => [2.2 * N(p.height), 1080],
     example: { type: "tree", x: 0.97, on: "y", y: 1.02, height: 560, lean: -0.7, pads: 5, color: "ground" },
     render: (p, e) => {
       const x = e.x(p.x)
@@ -462,6 +482,7 @@ export const CATALOG: Primitive[] = [
     elements: () => 6,
     // The cabin's window glow is 240 x 120 px at size 1.
     raster: (p) => COST.gradient * box(240 * N(p.size), 120 * N(p.size)) + 2 * COST.fill * box(200 * N(p.size), 190 * N(p.size)),
+    extent: (p) => [240 * N(p.size), 1080],
     example: { type: "building", kind: "cabin", x: "focus", on: "land", line: -1, size: 1.2, body: "near", detail: "accent", trim: "paper" },
     render: (p, e) => {
       const x = e.x(p.x)
@@ -479,6 +500,7 @@ export const CATALOG: Primitive[] = [
     params: { x: px("x", "focus", "flock center"), y: px("y", 0.35, "flock center"), count: int(1, 24, 5, "birds"), size: num(3, 60, 12, "wingspan, px"), spread: num(20, 900, 220, "flock width, px"), color: col("ink", "color") },
     elements: (p) => 1 + N(p.count) * 0.1,
     raster: (p) => COST.fill * box(N(p.spread) + 2 * N(p.size), 0.4 * N(p.spread) + N(p.size)) + COST.edge * crossings(N(p.count) * 2, N(p.size)),
+    extent: (p) => [N(p.spread) + 2 * N(p.size), 0.4 * N(p.spread) + 2 * N(p.size)],
     example: { type: "birds", x: { at: "focus", d: -0.08 }, y: 0.36, count: 5, size: 12, color: "ink" },
     render: (p, e) => birds(e.c, { x: e.x(p.x), y: e.y(p.y), count: N(p.count), size: N(p.size), color: e.color(p.color), seed: e.seed + 801, spread: N(p.spread) }),
   },
@@ -495,6 +517,7 @@ export const CATALOG: Primitive[] = [
       const cells = ((1920 * 1080 * band) / (N(p.step) * N(p.step)))
       return COST.layer * band + COST.fill * band + dots(cells, Math.min(N(p.dot), N(p.step) * 0.5))
     },
+    extent: (p) => [1920, (typeof p.below === "number" && typeof p.above === "number" ? clamp01(Math.max(p.below, p.above) - Math.max(0, p.below)) : 1) * 1080],
     example: { type: "halftone", x: "focus", y: 0.75, reach: 1400, step: 22, dot: 9, color: "accent", opacity: 0.45 },
     render: (p, e) => `<g opacity="${N(p.opacity)}">${halftone(e.c, { cx: e.x(p.x), cy: e.y(p.y), reach: N(p.reach), step: N(p.step), maxR: Math.min(N(p.dot), N(p.step) * 0.5), color: e.color(p.color), invert: B(p.invert), box: [0, Math.max(0, e.y(p.below)), e.c.W, Math.min(e.c.H, Math.max(e.y(p.below), e.y(p.above)))] })}</g>`,
   },
@@ -515,6 +538,7 @@ export const CATALOG: Primitive[] = [
     },
     elements: (p) => N(p.count),
     raster: (p) => COST.blur * blurBox(span(p.from, p.to) * 1920, span(p.top, p.bottom) * 1080, N(p.blur)) + COST.gradient * box(span(p.from, p.to) * 1920, span(p.top, p.bottom) * 1080),
+    extent: (p) => [span(p.from, p.to) * 1920 + 6 * N(p.blur), span(p.top, p.bottom) * 1080 + 6 * N(p.blur)],
     example: { type: "columns", from: 0.52, to: 0.98, top: 0.18, bottom: 1, count: 5, color: "glow", opacity: 0.35 },
     render: (p, e) => lightColumns(e.c, { x0: e.x(p.from), x1: e.x(p.to), top: e.y(p.top), bottom: e.y(p.bottom), color: e.color(p.color), opacity: N(p.opacity), seed: e.seed + 901, count: N(p.count), blur: N(p.blur), anchor: p.anchor === "top" ? "top" : "bottom" }),
   },
@@ -525,7 +549,10 @@ export const CATALOG: Primitive[] = [
     params: { from: px("x", 0.25, "left end"), to: px("x", 1.05, "right end"), y: px("y", 0.5, "foot of the curtain"), wave: num(0, 300, 90, "wave height, px"), height: num(20, 900, 380, "ray height, px"), foot: col("accent-2", "bright foot color"), crown: col("accent", "crown color"), opacity: num(0, 1, 0.55, "opacity"), rays: int(10, 260, 150, "rays"), fade: { kind: "enum", options: ["up", "down"], default: "up", help: "up: bright at the foot, fading up into the crown color; down: bright at the crown, fading down to the foot" } },
     elements: (p) => N(p.rays),
     // Rays up to 22 px wide hang `height` above a foot that waves by `wave`; blur 4.
-    raster: (p) => COST.blur * blurBox(span(p.from, p.to) * 1920 + 22, N(p.height) + 2 * N(p.wave), 4) + COST.gradient * box(span(p.from, p.to) * 1920 + 22, N(p.height) + 2 * N(p.wave)),
+    // The blur over the curtain's box; the rays overlap, so their gradients
+    // cost by their own area (up to 22 px wide and `height` tall each).
+    raster: (p) => COST.blur * blurBox(span(p.from, p.to) * 1920 + 22, N(p.height) + 2 * N(p.wave), 4) + COST.gradient * N(p.rays) * box(22, N(p.height)),
+    extent: (p) => [span(p.from, p.to) * 1920 + 46, N(p.height) + 2 * N(p.wave) + 24],
     example: { type: "aurora", from: 0.3, to: 1.05, y: 0.48, wave: 90, height: 360, foot: "accent-2", crown: "accent", opacity: 0.55, rays: 150 },
     render: (p, e) => aurora(e.c, { x0: e.x(p.from), x1: e.x(p.to), y: e.y(p.y), amp: N(p.wave), height: N(p.height), colors: [e.color(p.foot), e.color(p.crown)], opacity: N(p.opacity), seed: e.seed + 1001, rays: N(p.rays), fade: p.fade === "down" ? "down" : "up" }),
   },
@@ -590,6 +617,10 @@ export const CATALOG: Primitive[] = [
       }
       return cost
     },
+    extent: (p) => {
+      const d = 2 * (N(p.r) + N(p.count) * N(p.step)) + N(p.width)
+      return [d, d]
+    },
     example: { type: "rings", x: "focus", y: 0.5, r: 300, step: 44, count: 7, color: "paper", opacity: 0.3 },
     render: (p, e) => {
       let svg = ""
@@ -644,8 +675,15 @@ export const CATALOG: Primitive[] = [
     cost: "moderate",
     params: { blur: num(0, 60, 18, "softness, px"), dy: num(-40, 80, 10, "offset down, px"), color: col("black", "shadow color"), opacity: num(0, 1, 0.4, "opacity") },
     elements: () => 1,
-    // The previous layer can be anything: cost it as the whole canvas.
-    raster: () => COST.shadow,
+    // The shadow filters the previous layer's box, grown by the blur (3 std
+    // a side) and the offset; a previous layer with no extent (land, fields,
+    // another shadow) is the whole canvas.
+    raster: (p, previous) => {
+      const prim = previous && typeof previous.type === "string" ? PRIMITIVE_BY_TYPE.get(previous.type) : undefined
+      const e = prim?.extent?.(previous!)
+      if (!e || !e.every(Number.isFinite)) return COST.shadow
+      return COST.shadow * blurBox(e[0], e[1] + Math.abs(N(p.dy)), N(p.blur))
+    },
     example: { type: "shadowed", blur: 16, dy: 8, opacity: 0.35 },
     render: (p, e) => `<g filter="url(#${softShadow(e.c, N(p.blur), N(p.dy), e.color(p.color), N(p.opacity))})">${e.previous}</g>`,
   },
