@@ -439,3 +439,113 @@ fn losing_the_ring_repaints_every_corner_pixel_that_changes() {
     }
     assert!(changed > 0, "the two frames must differ");
 }
+
+/// What one window's four fringe elements cost per frame on pixman, isolated
+/// from everything else a frame does: a full-output repaint (age 0, the
+/// `--headless`/`--nested` shape) of one rounded window over a background,
+/// with and without its fringe, alternating batches so drift hits both. A
+/// measurement for a human, not a check (`#[ignore]`):
+///
+/// ```text
+/// cargo test --release -p scoot --bin scoot fringe_frame_cost -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "prints per-frame timings for a human; asserts nothing"]
+fn fringe_frame_cost() {
+    const OUTPUT: i32 = 800;
+    const FRAMES: u32 = 400;
+    const RUNS: usize = 15;
+    let clip = Rectangle::<i32, Physical>::new((40, 40).into(), (720, 720).into());
+    let window_buffer = SolidColorBuffer::new((OUTPUT, OUTPUT), [0.0, 0.0, 1.0, 1.0]);
+    let below_buffer = SolidColorBuffer::new((OUTPUT, OUTPUT), [0.0, 1.0, 0.0, 1.0]);
+    let mut renderer = PixmanRenderer::new().expect("a cpu renderer");
+    let mut image = renderer
+        .create_buffer(Fourcc::Argb8888, (OUTPUT, OUTPUT).into())
+        .expect("an image");
+    for radius in [12, 24] {
+        let mask = Arc::new(CornerMask::new(radius, CornerProfile::Circular));
+        let key = FringeKey {
+            radius,
+            profile: CornerProfile::Circular,
+            color: [0, 0, 255, 255],
+        };
+        let images = FringeCache::default().get(key, &mask).expect("in range");
+        let mut ids = FringeIds::default();
+        ids.update(key);
+        let mut batch = |fringe: bool| {
+            let mut tracker = OutputDamageTracker::new((OUTPUT, OUTPUT), 1.0, Transform::Normal);
+            let started = std::time::Instant::now();
+            for _ in 0..FRAMES {
+                let mut elements: Vec<Frame> = Vec::with_capacity(6);
+                if fringe {
+                    for ((corner, image), id) in
+                        Corner::ALL.into_iter().zip(images.iter()).zip(&ids.ids)
+                    {
+                        elements.push(Frame::Fringe(Box::new(
+                            Fringe::new(
+                                &mut renderer,
+                                image,
+                                corner.square(clip, radius),
+                                id.clone(),
+                                ids.commit,
+                            )
+                            .expect("pixman imports memory"),
+                        )));
+                    }
+                }
+                let surface = SolidColorRenderElement::from_buffer(
+                    &window_buffer,
+                    (0, 0),
+                    1.0,
+                    1.0,
+                    Kind::Unspecified,
+                );
+                elements.push(Frame::Window(
+                    Rounded::with_mask(surface, clip, Arc::clone(&mask), fringe).clipped_to(clip),
+                ));
+                elements.push(Frame::Below(SolidColorRenderElement::from_buffer(
+                    &below_buffer,
+                    (0, 0),
+                    1.0,
+                    1.0,
+                    Kind::Unspecified,
+                )));
+                let mut framebuffer = renderer.bind(&mut image).expect("a framebuffer");
+                tracker
+                    .render_output(
+                        &mut renderer,
+                        &mut framebuffer,
+                        0,
+                        &elements,
+                        [0.0, 0.0, 0.0, 1.0],
+                    )
+                    .expect("a rendered frame");
+            }
+            started.elapsed() / FRAMES
+        };
+        batch(true);
+        let mut paired: Vec<i128> = Vec::with_capacity(RUNS);
+        let mut plain: Vec<std::time::Duration> = Vec::with_capacity(RUNS);
+        let mut fringed: Vec<std::time::Duration> = Vec::with_capacity(RUNS);
+        for _ in 0..RUNS {
+            let without = batch(false);
+            let with = batch(true);
+            paired.push(with.as_nanos() as i128 - without.as_nanos() as i128);
+            plain.push(without);
+            fringed.push(with);
+        }
+        paired.sort_unstable();
+        plain.sort_unstable();
+        fringed.sort_unstable();
+        println!(
+            "fringe [pixman], radius {radius}, one window on {OUTPUT}x{OUTPUT} at age 0: staircase \
+             median {:?} vs smooth + 4 fringes {:?} per frame; paired delta min/median/max \
+             {}/{}/{} ns ({FRAMES} frames x {RUNS} alternating runs)",
+            plain[RUNS / 2],
+            fringed[RUNS / 2],
+            paired[0],
+            paired[RUNS / 2],
+            paired[RUNS - 1],
+        );
+    }
+}
