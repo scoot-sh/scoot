@@ -17,25 +17,24 @@
 //! | Input and row text | `foreground` | `theme.foreground` |
 //! | Placeholder | `dim` | `theme.dim` |
 //! | Matched characters | `match` (default `hover`) | `theme.hover` (plain rows; the selected row resolves its own ink through [`Theme::match_on_selection`](scootui::theme::Theme::match_on_selection)) |
-//! | Selected row fill | `selection` (default `accent`) | `theme.accent` |
+//! | Selected row fill | `selection` (default `accent`) | [`Look::selection`] |
 //! | Selected row text | `selection-text` (default `accent-fg`, default `background`) | `theme.background` |
 //! | Panel border | `focus` (default `accent`) | [`Look::focus`] |
 //! | Caret, entry focus ring | `accent` | `theme.accent` (see below) |
 //!
-//! `border` and `accent-fg` are allowlisted and grammar-checked but draw
-//! nothing in the panel (the border is `focus`; `selection-text` arrives
-//! resolved, so `accent-fg` has no separate reader). Accepting them keeps
+//! `accent-fg` inks the search field's select-all on its `accent` fill.
+//! `border` is allowlisted and grammar-checked but draws nothing in the
+//! panel (the border is `focus`). Accepting them keeps
 //! the fragment forward-compatible: a role the panel grows into never
 //! refused yesterday's look.
 //!
-//! Two roles share one field where the six tokens run out: the caret and
-//! the focus ring follow `selection` when a look overrides it apart from
-//! `accent`, and the selected-row ink follows `background` when
-//! `selection-text` is overridden apart. The defaults coincide
-//! (`selection` defaults to `accent`, `selection-text` to `background`).
-//! Most shipped looks set a quiet `selection` apart from `accent`, so
-//! their caret, entry ring and letter tiles draw that fill too (pinned by
-//! the goldens below).
+//! `selection` fills the selected row and nothing else: the caret and the
+//! entry ring stay `accent`, so they keep the contrast the look's
+//! `accent` has, however quiet the row fill is. Letter tiles fill with
+//! `accent` on plain rows and invert on the selected row (`selection-text`
+//! fill, the row fill as ink). The selected-row ink follows `background`
+//! when `selection-text` is overridden apart (`selection-text` defaults to
+//! `background`). Pinned by the goldens below.
 //!
 //! Depth and motion are optional and off by default (`shadow`, `fill`,
 //! `motion`, `motion-duration-ms`, `motion-bounce`; the shared `[effects]`
@@ -89,6 +88,13 @@ pub struct Look {
     pub surface: Color,
     /// The panel border (`focus`).
     pub focus: Color,
+    /// The selected row's fill (`selection`), when the layer sets one:
+    /// [`Look::selection_fill`] reads it. It fills that one row and
+    /// nothing else; the caret and the entry ring stay `accent`.
+    pub selection: Option<Color>,
+    /// The ink on an `accent` fill (`accent-fg`), when the layer sets one:
+    /// the entry's select-all text, read by [`Look::entry_theme`].
+    pub accent_fg: Option<Color>,
     /// The text size in logical pixels (`font-size`, 1 to 256).
     pub font_size_px: f32,
     /// The panel fill's alpha (`opacity`, 0 to 1).
@@ -126,6 +132,33 @@ impl Look {
         Timing::new(self.motion, self.motion_ms, self.motion_bounce)
     }
 
+    /// The selected row's fill: `selection`, else `accent`.
+    pub fn selection_fill(&self) -> Color {
+        self.selection.unwrap_or(self.theme.accent)
+    }
+
+    /// The theme the list paints with: [`Look::theme`] with the selected
+    /// row's fill in `accent`, which is the slot the list and
+    /// [`Theme::match_on_selection`] read for that row. The entry keeps
+    /// [`Look::theme`], so its caret and ring are the real `accent`.
+    pub fn list_theme(&self) -> Theme {
+        Theme {
+            accent: self.selection_fill(),
+            ..self.theme
+        }
+    }
+
+    /// The theme the search field paints with: [`Look::theme`] with the
+    /// ink on its `accent` select-all fill set to `accent-fg` (the entry
+    /// reads that ink from `background`, which here carries
+    /// `selection-text`, the ink for the quieter `selection`).
+    pub fn entry_theme(&self) -> Theme {
+        Theme {
+            background: self.accent_fg.unwrap_or(self.theme.background),
+            ..self.theme
+        }
+    }
+
     /// The panel fill's top and bottom colors ([`FillStyle::stops`]): the
     /// `surface` twice for a solid fill.
     pub fn fill_stops(&self) -> (Color, Color) {
@@ -140,6 +173,8 @@ impl Default for Look {
             theme,
             surface: Theme::default().background,
             focus: Theme::default().accent,
+            selection: None,
+            accent_fg: None,
             font_size_px: DEFAULT_FONT_SIZE_PX,
             opacity: 1.0,
             radius: DEFAULT_RADIUS,
@@ -272,6 +307,7 @@ fn apply(
 /// and keeps the default rather than panicking.
 enum Slot<'a> {
     Color(&'a mut Color),
+    OptColor(&'a mut Option<Color>),
     FontSize(&'a mut f32),
     Opacity(&'a mut f32),
     Radius(&'a mut u32),
@@ -296,6 +332,10 @@ impl Slot<'_> {
             }
             Slot::Color(slot) => match value.as_str().and_then(|text| Color::parse(text).ok()) {
                 Some(color) => *slot = color,
+                None => notes.push(format!("`{dotted}` is not a color: value ignored")),
+            },
+            Slot::OptColor(slot) => match value.as_str().and_then(|text| Color::parse(text).ok()) {
+                Some(color) => *slot = Some(color),
                 None => notes.push(format!("`{dotted}` is not a color: value ignored")),
             },
             Slot::FontSize(slot) => match value.as_integer() {
@@ -375,8 +415,9 @@ fn look_color<'a>(look: &'a mut Look, name: &str) -> Option<Slot<'a>> {
         "surface" => Some(Slot::Color(&mut look.surface)),
         "hover" => Some(Slot::Color(&mut look.theme.hover)),
         "focus" => Some(Slot::Color(&mut look.focus)),
-        "border" | "accent-fg" => Some(Slot::Ignore),
-        "selection" => Some(Slot::Color(&mut look.theme.accent)),
+        "border" => Some(Slot::Ignore),
+        "accent-fg" => Some(Slot::OptColor(&mut look.accent_fg)),
+        "selection" => Some(Slot::OptColor(&mut look.selection)),
         "selection-text" => Some(Slot::Color(&mut look.theme.background)),
         "match" => Some(Slot::Color(&mut look.theme.hover)),
         _ => None,

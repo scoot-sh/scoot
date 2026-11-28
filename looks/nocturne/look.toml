@@ -76,7 +76,6 @@ temperature = 3600
 radius = 12
 font-size = 14
 "colors.focus" = "#262940"
-"colors.accent" = "#565c84"
 "colors.background" = "#c6cdf2"
 
 [apps.scootnotify]

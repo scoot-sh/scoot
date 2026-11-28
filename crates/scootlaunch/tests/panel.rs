@@ -633,9 +633,9 @@ fn icons_docs_one(name: &str) {
     let colors = table["colors"].as_table().expect("colors").clone();
     let color = |key: &str| rgb(colors[key].as_str().unwrap());
     let focus = color("focus");
-    // The tile is `theme.accent`, which `selection` sets when the look
-    // overrides it apart from `accent` (every flagship does).
-    let accent = color("selection");
+    // Plain rows fill their letter tile with `accent` (the selected row
+    // inverts it over its `selection` fill).
+    let accent = color("accent");
     let em = table["font-size"].as_integer().expect("font-size") as f32;
     panel.wait_shown(focus);
     std::thread::sleep(Duration::from_millis(300));

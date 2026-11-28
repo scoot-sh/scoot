@@ -65,7 +65,6 @@ temperature = 3400
 radius = 12
 shadow = "deep"
 "colors.focus" = "#2a2c31"
-"colors.accent" = "#3a3d45"
 "colors.background" = "#f7f8f8"
 
 [apps.scootnotify]

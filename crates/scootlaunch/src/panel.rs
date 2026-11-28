@@ -412,7 +412,7 @@ fn apply_colors(look: &mut Look, colors: &ColorOverrides) {
         look.focus = color;
     }
     if let Some(color) = colors.selection {
-        look.theme.accent = color;
+        look.selection = Some(color);
     }
     if let Some(color) = colors.selection_text {
         look.theme.background = color;
@@ -1394,7 +1394,7 @@ fn paint_panel(
     paint_entry(
         &mut canvas,
         text,
-        &look.theme,
+        &look.entry_theme(),
         ui.entry(),
         &layout.field_geometry(width_d),
         true,
@@ -1427,17 +1427,20 @@ fn paint_panel(
     // it); without, it sits on the selected row.
     let selected = ui.list().selected();
     let range = ui.list().visible_range();
+    // The list reads the selected row's fill from `accent`: give it
+    // `selection` there, leaving the entry's caret and ring on `accent`.
+    let list_theme = look.list_theme();
     match slide {
         Some(slide) => {
             let rect = Rect {
                 y: layout.list_y().saturating_add(slide.offset),
                 ..layout.row(width_d, 0)
             };
-            fill_round_rect(&mut canvas, rect, layout.radius, look.theme.accent);
+            fill_round_rect(&mut canvas, rect, layout.radius, look.selection_fill());
             paint_list_over_ink(
                 &mut canvas,
                 text,
-                &look.theme,
+                &list_theme,
                 ui.list(),
                 &list_geo,
                 &|row| ui.row_text(row),
@@ -1448,13 +1451,13 @@ fn paint_panel(
             for (slot, row) in range.clone().enumerate() {
                 if selected == Some(row) {
                     let rect = layout.row(width_d, slot as u32);
-                    fill_round_rect(&mut canvas, rect, layout.radius, look.theme.accent);
+                    fill_round_rect(&mut canvas, rect, layout.radius, look.selection_fill());
                 }
             }
             paint_list_over(
                 &mut canvas,
                 text,
-                &look.theme,
+                &list_theme,
                 ui.list(),
                 &list_geo,
                 &|row| ui.row_text(row),
@@ -1629,12 +1632,12 @@ fn draw_icon(
             }
         }
         crate::icons::Icon::Tile(letter) => {
-            // The selected row's fill is the accent already: invert, so
-            // the tile stays a visible square there.
+            // The selected row's fill may be the accent: invert there, so
+            // the tile stays a visible square.
             let (fill, ink) = if selected {
-                (look.theme.background, look.theme.accent)
+                (look.theme.background, look.selection_fill())
             } else {
-                (look.theme.accent, look.theme.background)
+                (look.theme.accent, look.entry_theme().background)
             };
             fill_round_rect(canvas, rect, side / 5, fill);
             let mut letter_text = [0u8; 4];
@@ -1745,12 +1748,19 @@ fn paint_dmenu(
         ..entry_geo
     };
     if let Some(secret) = dui.secret_entry() {
-        paint_password(&mut canvas, text, &look.theme, secret, &entry_geo, true);
+        paint_password(
+            &mut canvas,
+            text,
+            &look.entry_theme(),
+            secret,
+            &entry_geo,
+            true,
+        );
     } else if let Some(entry) = dui.plain_entry() {
         paint_entry(
             &mut canvas,
             text,
-            &look.theme,
+            &look.entry_theme(),
             entry,
             &entry_geo,
             true,
@@ -1773,7 +1783,7 @@ fn paint_dmenu(
     paint_list(
         &mut canvas,
         text,
-        &look.theme,
+        &look.list_theme(),
         dui.list(),
         &list_geo,
         &|row| dui.row_text(row),
@@ -2974,7 +2984,7 @@ mod tests {
                     }
                     let device = device_layout(&look, scale, height, 10);
                     let row = device.row(width_d, 0);
-                    let accent = look.theme.accent.argb8888(255).to_le_bytes();
+                    let accent = look.selection_fill().argb8888(255).to_le_bytes();
                     let at = |x: u32, y: u32| {
                         let i = (y * width_d + x) as usize * 4;
                         pixels[i..i + 4].to_vec()

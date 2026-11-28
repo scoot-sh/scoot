@@ -79,7 +79,6 @@ radius = 20
 font-size = 16
 shadow = "deep"
 "colors.focus" = "#363431"
-"colors.accent" = "#55504a"
 "colors.background" = "#f5f1ea"
 
 [apps.scootnotify]

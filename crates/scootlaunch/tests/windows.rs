@@ -305,9 +305,8 @@ fn rows_draw_the_icon_of_the_desktop_entry_their_app_id_names() {
     let table: toml::Table = fragment.parse().unwrap();
     let colors = table["colors"].as_table().unwrap();
     let color = |key: &str| rgb(colors[key].as_str().unwrap());
-    // The tile is `theme.accent`, which `selection` sets when the look
-    // overrides it apart from `accent`.
-    let (focus, accent) = (color("focus"), color("selection"));
+    // Plain rows fill their letter tile with `accent`.
+    let (focus, accent) = (color("focus"), color("accent"));
     let em = table["font-size"].as_integer().unwrap() as f32;
     panel.wait_shown(focus);
     std::thread::sleep(Duration::from_millis(500));

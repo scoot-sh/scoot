@@ -32,7 +32,18 @@ fn every_key_lands() {
     assert_eq!(look.theme.background, Color::parse("#ff00ff").unwrap());
     assert_eq!(look.theme.foreground, Color::parse("#f0f0f0").unwrap());
     assert_eq!(look.theme.dim, Color::parse("#505050").unwrap());
-    assert_eq!(look.theme.accent, Color::parse("#00ffff").unwrap());
+    // `accent` keeps the caret and the ring; `selection` fills the
+    // selected row only, and `accent-fg` inks the select-all.
+    assert_eq!(look.theme.accent, Color::parse("#ff0000").unwrap());
+    assert_eq!(look.selection, Some(Color::parse("#00ffff").unwrap()));
+    assert_eq!(look.selection_fill(), Color::parse("#00ffff").unwrap());
+    assert_eq!(look.list_theme().accent, Color::parse("#00ffff").unwrap());
+    assert_eq!(look.accent_fg, Some(Color::parse("#654321").unwrap()));
+    assert_eq!(
+        look.entry_theme().background,
+        Color::parse("#654321").unwrap()
+    );
+    assert_eq!(look.entry_theme().accent, Color::parse("#ff0000").unwrap());
     assert_eq!(look.theme.urgent, Color::parse("#00ff00").unwrap());
     assert_eq!(look.theme.hover, Color::parse("#f0f000").unwrap());
     assert_eq!(look.surface, Color::parse("#202020").unwrap());
@@ -268,20 +279,47 @@ mod goldens {
             assert!(notes.is_empty(), "{name}: {notes:?}");
             assert_eq!(read.surface, rgb(&launch["surface"]), "{name}");
             assert_eq!(read.theme.hover, rgb(&launch["match"]), "{name}");
-            assert_eq!(read.theme.accent, rgb(&launch["selection"]), "{name}");
+            assert_eq!(read.selection_fill(), rgb(&launch["selection"]), "{name}");
+            assert_eq!(read.theme.accent, rgb(&launch["accent"]), "{name}");
             assert_eq!(read.focus, rgb(&launch["focus"]), "{name}");
         }
     }
 
-    /// The selected row's contrast floor, per shipped look, read the way the
-    /// panel draws it (the rendered fragment through `look::parse`): the
-    /// row's text on its fill clears the 4.5:1 text bar, the fill is a
-    /// visible step off the panel, and the match highlight on the fill
-    /// resolves to at least 3:1. The look pipeline gates `accent-fg` on
-    /// `accent`, which is this pair only while `selection` and
-    /// `selection-text` are not overridden apart; this pins what is drawn.
+    /// The panel's indicators, per shipped look, read the way the panel
+    /// draws them (the rendered fragment through `look::parse`): the caret
+    /// and the entry ring (`accent`) stand off the panel by the 3:1 UI bar,
+    /// and the select-all text clears 4.5:1 on its `accent` fill. A look's
+    /// quiet `selection` never reaches them.
     #[test]
-    fn the_selected_row_clears_its_contrast_floor_in_every_shipped_look() {
+    fn the_caret_and_ring_clear_3_to_1_in_every_shipped_look() {
+        for name in SHIPPED {
+            let look = resolved(name);
+            let fragment = scoot_look::render_launch(&look, &scoot_look::RenderInputs::default())
+                .unwrap_or_else(|e| panic!("{name}: launch.toml does not render: {e}"));
+            let (read, notes) = crate::look::parse(&fragment);
+            assert!(notes.is_empty(), "{name}: {notes:?}");
+            let entry = read.entry_theme();
+            let ring = entry.accent.contrast_ratio(read.surface);
+            assert!(
+                ring >= 3.0,
+                "{name}: caret and ring on the panel are {ring:.2}:1 (bar 3.0)"
+            );
+            let select_all = entry.background.contrast_ratio(entry.accent);
+            assert!(
+                select_all >= 4.5,
+                "{name}: select-all text on its fill is {select_all:.2}:1 (bar 4.5)"
+            );
+        }
+    }
+
+    /// The selected row, per shipped look: its text clears 4.5:1 on its
+    /// fill and the match highlight 3:1. The fill itself may be quiet (the
+    /// flagships sit 1.12 to 1.4:1 off the panel), so the row must also
+    /// stand out by something other than its fill: the letter tile inverts
+    /// there (a `selection-text` square inked in the fill), and that square
+    /// stands off the fill by 3:1.
+    #[test]
+    fn the_selected_row_stays_discernible_in_every_shipped_look() {
         use scootui::theme::SelectedMatch;
         for name in SHIPPED {
             let look = resolved(name);
@@ -289,29 +327,33 @@ mod goldens {
                 .unwrap_or_else(|e| panic!("{name}: launch.toml does not render: {e}"));
             let (read, notes) = crate::look::parse(&fragment);
             assert!(notes.is_empty(), "{name}: {notes:?}");
-            let fill = read.theme.accent;
-            let text_on_fill = read.theme.background.contrast_ratio(fill);
+            let list = read.list_theme();
+            let fill = read.selection_fill();
+            assert_eq!(list.accent, fill, "{name}: the list reads the row fill");
+            let text_on_fill = list.background.contrast_ratio(fill);
             assert!(
                 text_on_fill >= 4.5,
                 "{name}: selected text on its fill is {text_on_fill:.2}:1 (bar 4.5)"
             );
-            // The shipped looks mark the selected row with a quiet fill a
-            // step off the panel (1.12:1 for graphite, up to 1.4:1; the brighter row text and
-            // the inverted match chip carry it), or with the accent itself
-            // (matte-ink, sumi). The floor is that the fill is a visible
-            // step, never the panel's own color.
-            let fill_on_panel = fill.contrast_ratio(read.surface);
-            assert!(
-                fill_on_panel >= 1.1,
-                "{name}: selected fill on the panel is {fill_on_panel:.2}:1 (floor 1.1)"
-            );
-            let matched = match read.theme.match_on_selection() {
+            let matched = match list.match_on_selection() {
                 SelectedMatch::Ink(ink) => ink.contrast_ratio(fill),
                 SelectedMatch::Inverted => text_on_fill,
             };
             assert!(
                 matched >= 3.0,
                 "{name}: match on the selected row is {matched:.2}:1 (bar 3.0)"
+            );
+            // The inverted tile: `selection-text` fill, the row fill as ink,
+            // the same pair as the row text, so it clears the same bar.
+            let tile = read.theme.background.contrast_ratio(fill);
+            assert!(
+                tile >= 3.0,
+                "{name}: the selected row's tile is {tile:.2}:1 off its fill (bar 3.0)"
+            );
+            let fill_on_panel = fill.contrast_ratio(read.surface);
+            assert!(
+                fill_on_panel >= 1.1,
+                "{name}: selected fill on the panel is {fill_on_panel:.2}:1 (floor 1.1)"
             );
         }
     }

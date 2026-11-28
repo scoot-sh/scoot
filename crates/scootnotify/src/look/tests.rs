@@ -31,7 +31,9 @@ fn every_key_lands() {
     assert_eq!(look.theme.background, Color::parse("#ff00ff").unwrap());
     assert_eq!(look.theme.foreground, Color::parse("#f0f0f0").unwrap());
     assert_eq!(look.theme.dim, Color::parse("#505050").unwrap());
-    assert_eq!(look.theme.accent, Color::parse("#00ffff").unwrap());
+    // Links and the progress fill keep `accent`: `selection` (a row fill
+    // elsewhere) draws nothing on a card.
+    assert_eq!(look.theme.accent, Color::parse("#ff0000").unwrap());
     assert_eq!(look.theme.urgent, Color::parse("#00ff00").unwrap());
     assert_eq!(look.theme.hover, Color::parse("#f0f000").unwrap());
     assert_eq!(look.surface, Color::parse("#202020").unwrap());
@@ -402,4 +404,33 @@ fn a_bad_font_file_is_a_note_and_no_file() {
     let (look, notes) = parse(&long);
     assert_eq!(look.font_file, None);
     assert_eq!(notes.len(), 1, "{notes:?}");
+}
+
+/// Links and the progress bar, per shipped look, read the way the cards
+/// draw them (the rendered `notify.toml` through `parse`): link text
+/// (`accent`) clears the 4.5:1 text bar on the card, and the progress fill
+/// stands off its track by the 3:1 UI bar.
+#[test]
+fn links_and_progress_read_in_every_shipped_look() {
+    let looks = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../looks");
+    let catalog = scoot_look::catalog::discover_ordered(&[(looks, scoot_look::Origin::Shipped)]);
+    let sources = catalog.sources();
+    assert_eq!(sources.len(), 8, "{:?}", catalog.notes);
+    for name in sources.keys() {
+        let resolved = scoot_look::resolve(&sources, name).expect("a shipped look resolves");
+        let fragment = scoot_look::render_notify(&resolved, &scoot_look::RenderInputs::default())
+            .expect("notify.toml renders");
+        let (look, notes) = parse(&fragment);
+        assert!(notes.is_empty(), "{name}: {notes:?}");
+        let link = look.theme.accent.contrast_ratio(look.surface);
+        assert!(
+            link >= 4.5,
+            "{name}: link text on the card is {link:.2}:1 (bar 4.5)"
+        );
+        let progress = look.theme.accent.contrast_ratio(look.progress_track());
+        assert!(
+            progress >= 3.0,
+            "{name}: progress fill on its track is {progress:.2}:1 (bar 3.0)"
+        );
+    }
 }

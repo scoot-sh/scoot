@@ -20,23 +20,20 @@
 //! | Border, normal | `focus` (default `accent`) | [`Look::focus`] |
 //! | Border, low | `border` (default `dim`) | [`Look::border`] |
 //! | Border, critical | `urgent` | `theme.urgent` |
-//! | Progress bar | `selection` (default `accent`) | `theme.accent` (see below) |
+//! | Progress bar | `accent` over a `dim` track (a quieter track when `accent` sits under 3:1 on `dim`) | `theme.accent`, [`Look::progress_track`] |
 //! | Action button outline / hovered fill | `focus` / `hover` | `Look::focus` / `theme.hover` |
 //! | Link text (underlined) | `accent` | `theme.accent` |
 //!
-//! `accent-fg` is allowlisted and grammar-checked but draws nothing (the
-//! selected-ink role has no card reader; `selection-text` arrives
-//! resolved, as in the panel). Accepting it keeps the fragment
-//! forward-compatible: a role the cards grow into never refused
-//! yesterday's look.
+//! `accent-fg` and `selection` are allowlisted and grammar-checked but
+//! draw nothing on a card: there is no selected row, and links and the
+//! progress bar take `accent` itself, so a look's quiet `selection` (a
+//! row fill elsewhere) never lowers their contrast. `selection-text`
+//! arrives resolved as the ink on an `accent` plate (the badge mark).
+//! Accepting them keeps the fragment forward-compatible: a role the cards
+//! grow into never refused yesterday's look.
 //!
-//! Two roles share one field where the six tokens run out: the progress
-//! bar and link text follow `selection` when a look overrides it apart
-//! from `accent`, and the button hover fill follows `match` when that is
-//! overridden apart from `hover`. The defaults coincide (`selection`
-//! defaults to `accent`, `match` to `hover`), and no shipped look
-//! overrides either apart, so the shipped looks draw exactly what the
-//! table says (pinned by the goldens in the popup tests).
+//! The button hover fill follows `match` when that is overridden apart
+//! from `hover` (`match` defaults to `hover`).
 //!
 //! Two more dotless keys give the cards depth, both optional and both
 //! off by default (a look that sets neither paints exactly what it
@@ -207,6 +204,18 @@ pub struct Look {
 }
 
 impl Look {
+    /// The progress bar's track: `dim`, unless the `accent` fill would sit
+    /// under 3:1 on it (a mid-tone accent beside a mid-tone `dim`, as on
+    /// most shipped looks); then a track an eighth of the way from the
+    /// card's `surface` to its `foreground`, which the fill reads against.
+    pub fn progress_track(&self) -> Color {
+        if self.theme.accent.contrast_ratio(self.theme.dim) >= 3.0 {
+            self.theme.dim
+        } else {
+            self.surface.mix(self.theme.foreground, 32)
+        }
+    }
+
     /// The corner radius cards are drawn with: `configured` (the config
     /// file's `radius`, when it sets one) over the look's own for a rounded
     /// card, [`style::PILL_RADIUS`] for a pill.
@@ -595,8 +604,7 @@ fn look_color<'a>(look: &'a mut Look, name: &str) -> Option<Slot<'a>> {
         "hover" => Some(Slot::Color(&mut look.theme.hover)),
         "focus" => Some(Slot::Color(&mut look.focus)),
         "border" => Some(Slot::Color(&mut look.border)),
-        "accent-fg" => Some(Slot::Ignore),
-        "selection" => Some(Slot::Color(&mut look.theme.accent)),
+        "accent-fg" | "selection" => Some(Slot::Ignore),
         "selection-text" => Some(Slot::Color(&mut look.theme.background)),
         "match" => Some(Slot::Color(&mut look.theme.hover)),
         _ => None,
