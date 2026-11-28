@@ -25,6 +25,7 @@
 //! that gets requests in and replies out.
 
 pub(super) mod accept;
+mod columns;
 mod connection;
 mod events;
 mod line;

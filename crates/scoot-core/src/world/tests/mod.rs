@@ -10,6 +10,7 @@ mod outputs;
 mod reconnect;
 mod reload;
 mod show_keymap;
+mod strip;
 mod workspaces;
 
 use crate::{Config, Event, OutputId, Placement, Rect, WindowId, WindowInfo, World};

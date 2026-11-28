@@ -2052,6 +2052,7 @@ mod tests {
             &["subscribe", "output", "keyboard"],
             &["subscribe", "workspace"],
             &["subscribe", "lock"],
+            &["subscribe", "columns"],
             &["wait-idle"],
             &["wait-idle", "--quiet-ms", "100", "--timeout-ms", "500"],
             &[],

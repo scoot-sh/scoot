@@ -29,7 +29,7 @@
 //!   Open another connection for requests -- requests pipeline, so one is
 //!   enough for any number of them.
 //! - **Filtering is by kind, not by field.** The subscription names event
-//!   kinds (`output`, `keyboard`, `workspace`, `lock`); the server sends every event of those
+//!   kinds (`output`, `keyboard`, `workspace`, `lock`, `columns`, ...); the server sends every event of those
 //!   kinds,
 //!   and the client filters or debounces further itself. Standby cycles
 //!   fire removal/add pairs (and a restore, when the monitor held windows)
@@ -104,6 +104,13 @@ pub enum EventKind {
     /// Compositor binds always win over these; a shadowed chord stays
     /// listed but never fires (see `dev/design/global-shortcuts.md`).
     GlobalShortcut,
+    /// An output's active strip changed: its columns' places and widths,
+    /// how many windows each stacks, the focused column and the scroll --
+    /// see [`ColumnsSnapshot`]. What a bar's column minimap draws. No
+    /// standard Wayland protocol carries a scrolling layout's columns.
+    /// Unlike the other kinds, a `columns` subscription starts with the
+    /// current snapshot of every output, so a bar needs no query first.
+    Columns,
 }
 
 /// An output was removed: its workspaces were adopted onto a remaining
@@ -317,6 +324,63 @@ pub struct WorkspaceSnapshot {
     pub active: usize,
     /// One entry per workspace, in order: how many windows sit on it.
     pub counts: Vec<usize>,
+}
+
+/// One output's active strip: what an [`EventKind::Columns`] subscription
+/// carries, one event per output whose strip changed.
+///
+/// A **full snapshot** of the output's active workspace, like
+/// [`WorkspaceSnapshot`]: a subscriber that missed one is never wrong. It
+/// changes when a column opens, closes, moves or changes width, a window
+/// stacks into or out of a column, focus moves to another column, the strip
+/// scrolls, the active workspace switches, or the usable area changes.
+///
+/// Fires at most once per output per frame tick, however fast those
+/// happen, and only when the snapshot differs from the one last sent.
+/// **A subscription starts with the current snapshot of every output**,
+/// queued right after the `subscribed` reply: a bar draws its first frame
+/// from those, with no query and no race between a query and the
+/// subscription. (Subscribers already listening receive that round too;
+/// a snapshot equal to the one they hold changes nothing for them.)
+///
+/// Strip coordinates are logical pixels from the strip's left edge: the
+/// first column at `x` 0, the layout gap between neighbours. The view, the
+/// part of the strip on screen, is `view_x .. view_x + view_width` in the
+/// same coordinates. Removing an output sends nothing here (the `output`
+/// kind reports it); its snapshots simply stop.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColumnsSnapshot {
+    /// The output's id, as `outputs` reports it.
+    pub output: u64,
+    /// Its connector name (`DP-1` under `--tty`, `headless-2` otherwise) --
+    /// the same string `outputs` names it by, and `wl_output.name`.
+    pub name: String,
+    /// The output's active workspace, 0-based: the workspace these columns
+    /// are on.
+    pub workspace: usize,
+    /// The focused column's index into `columns`, `None` with no columns.
+    /// The strip's own focus: while a floating window has the keyboard this
+    /// is still the column focus returns to.
+    pub focused: Option<usize>,
+    /// The scroll offset: the strip coordinate at the view's left edge.
+    pub view_x: i32,
+    /// The view's width: the output's usable width less the layout gap at
+    /// each side.
+    pub view_width: i32,
+    /// The columns, left to right.
+    pub columns: Vec<ColumnInfo>,
+}
+
+/// One column of a [`ColumnsSnapshot`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColumnInfo {
+    /// The column's left edge, in strip coordinates.
+    pub x: i32,
+    /// Its width in logical pixels: the output's whole width while its
+    /// focused window is fullscreen.
+    pub width: i32,
+    /// How many windows it stacks, at least one.
+    pub windows: usize,
 }
 
 /// One portal global-shortcut press or release: what

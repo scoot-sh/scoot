@@ -18,6 +18,7 @@ mod fullscreen;
 mod maximize;
 mod output_cycle;
 mod reconnect;
+mod strip;
 mod tree;
 
 #[cfg(test)]
@@ -27,6 +28,7 @@ use std::collections::HashMap;
 
 pub use arrange::{Arrangement, Placement};
 pub use floating_move::FloatingGeometry;
+pub use strip::{Strip, StripColumn};
 pub use reconnect::{
     AdopterView, ColumnSnapshot, EvictedOutput, OutputSnapshot, WorkspaceSnapshot,
 };

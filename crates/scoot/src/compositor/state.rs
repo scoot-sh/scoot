@@ -450,6 +450,20 @@ pub struct State {
     /// Scratch for one output's window counts, reused across refreshes so
     /// the steady state allocates nothing -- see `ipc/workspace.rs`.
     pub(super) workspace_counts: Vec<usize>,
+    /// What `columns` subscribers were last sent, one strip snapshot per
+    /// output -- see `ipc/columns.rs`. Forgotten when a subscription
+    /// starts (so the tick sends every output's baseline) and pruned when
+    /// an output is removed.
+    pub(super) columns_published: Vec<scoot_ipc::ColumnsSnapshot>,
+    /// Strip snapshots that changed since they were last sent, waiting for
+    /// the frame tick: at most one per output. See `ipc/columns.rs`.
+    pub(super) columns_pending: Vec<scoot_ipc::ColumnsSnapshot>,
+    /// Retired snapshot slots, their buffers kept for the next mark, so
+    /// strip churn allocates nothing past its high-water mark.
+    pub(super) columns_spare: Vec<scoot_ipc::ColumnsSnapshot>,
+    /// Scratch the core fills with one output's strip, reused across
+    /// refreshes -- see `ipc/columns.rs`.
+    pub(super) column_scratch: Vec<scoot_core::StripColumn>,
     /// The session-default output scale, resolved from `[output] scale` (see
     /// `output_scale.rs`), set at startup and re-applied live by a config
     /// reload (see `reload.rs`) -- except under `--nested`, where it stays
@@ -1499,6 +1513,10 @@ impl State {
             workspace_published: Vec::new(),
             workspace_pending: Vec::new(),
             workspace_counts: Vec::new(),
+            columns_published: Vec::new(),
+            columns_pending: Vec::new(),
+            columns_spare: Vec::new(),
+            column_scratch: Vec::new(),
             default_scale: scale,
             output_entries: OutputEntries::default(),
             runtime_scales: HashMap::new(),

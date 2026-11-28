@@ -59,7 +59,7 @@ pub const REQUESTS_HELP: &str = "\
     wait-idle [--quiet-ms N] [--timeout-ms N]
     subscribe [EVENT...]          stream events until killed (default: output;
                                     known events: output, keyboard, workspace,
-                                    lock, look, global-shortcut)
+                                    lock, look, global-shortcut, columns)
     look-apply NAME                   swap the active look and wait for the
                                     swap to land (answered when the swap's
                                     child exits: `look_applied`, or `error`)
@@ -393,6 +393,7 @@ fn message(mut args: impl Iterator<Item = String>) -> Result<Msg, Error> {
                     "lock" => events.push(EventKind::Lock),
                     "look" => events.push(EventKind::Look),
                     "global-shortcut" | "global_shortcut" => events.push(EventKind::GlobalShortcut),
+                    "columns" => events.push(EventKind::Columns),
                     other => {
                         return Err(
                             match scoot_ipc::suggest(
@@ -404,6 +405,7 @@ fn message(mut args: impl Iterator<Item = String>) -> Result<Msg, Error> {
                                     "lock",
                                     "look",
                                     "global-shortcut",
+                                    "columns",
                                 ],
                             ) {
                                 Some(suggestion) => Error::Hinted {
@@ -413,7 +415,7 @@ fn message(mut args: impl Iterator<Item = String>) -> Result<Msg, Error> {
                                     topic: "help subscribe",
                                 },
                                 None => Error::Unknown(format!(
-                                    "event {other} (known events: output, keyboard, workspace, lock, look, global-shortcut)"
+                                    "event {other} (known events: output, keyboard, workspace, lock, look, global-shortcut, columns)"
                                 )),
                             },
                         );
@@ -1222,6 +1224,16 @@ mod tests {
             Ok(Msg {
                 request: Request::Subscribe {
                     events: vec![EventKind::Lock]
+                },
+                out: None,
+                json: false,
+            })
+        );
+        assert_eq!(
+            parse_msg_args(&["subscribe", "columns"]),
+            Ok(Msg {
+                request: Request::Subscribe {
+                    events: vec![EventKind::Columns]
                 },
                 out: None,
                 json: false,

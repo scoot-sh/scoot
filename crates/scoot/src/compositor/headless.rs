@@ -1646,6 +1646,7 @@ impl State {
         self.output_power.forget_output(id);
         self.retire_workspace_group(id);
         self.forget_workspace_output(id);
+        self.forget_column_output(id);
         self.leave_removed_output(id);
         #[cfg(feature = "gpu-scanout")]
         {
@@ -1978,12 +1979,14 @@ fn frame_tick(_now: std::time::Instant, _metadata: &mut (), state: &mut State) -
     // retries on this same tick: at most one event per output per tick,
     // however many applies marked it in between (see `ipc/workspace.rs`).
     state.flush_workspace_events();
+    state.flush_column_events();
     state.settle_subscribers();
     if state.needs_render
         || !state.pending_idle.is_empty()
         || state.shots_draining()
         || state.subscribers_draining()
         || state.workspace_events_pending()
+        || state.column_events_pending()
         || look_settling
         || reload_wait_settling
     {

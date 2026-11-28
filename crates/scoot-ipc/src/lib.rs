@@ -24,7 +24,7 @@ pub use action::{Action, Horizontal, Vertical};
 pub use client::Client;
 pub use codec::{decode, encode, read_message, read_message_buffered, write_message};
 pub use event::{
-    EventKind, KeyboardLayout, OutputAdded, OutputChanged, OutputRemoved, OutputRestored,
+    ColumnInfo, ColumnsSnapshot, EventKind, KeyboardLayout, OutputAdded, OutputChanged, OutputRemoved, OutputRestored,
     ShortcutEvent, WorkspaceSnapshot,
 };
 pub use help::{DOCS_URL, docs_tail, suggest};
@@ -113,4 +113,9 @@ pub use socket::{SOCKET_ENV, socket_path};
 /// three new event replies (`ShortcutActivated`, `ShortcutDeactivated`,
 /// `ShortcutsChanged` on the new `GlobalShortcut` kind), under the same
 /// rule -- only a client new enough to ask or subscribe ever receives one.
-pub const PROTOCOL_VERSION: u32 = 13;
+///
+/// And again 13 → 14 for the strip event (2026-11): one new tag,
+/// `Response::Columns`, on the new `columns` kind, under the same rule --
+/// only a subscriber to that kind ever receives one. An older server meets
+/// the new kind with an ordinary `Error`, like any unknown tag.
+pub const PROTOCOL_VERSION: u32 = 14;

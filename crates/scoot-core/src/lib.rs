@@ -25,5 +25,5 @@ pub use messages::{Action, Edges, Effect, Event, Horizontal, Vertical};
 pub use types::{OutputId, SizeHints, WindowId, WindowInfo};
 pub use world::{
     AdopterView, Arrangement, ColumnSnapshot, EvictedOutput, FloatingGeometry, OutputSnapshot,
-    Placement, WorkspaceSnapshot, Workspaces, World,
+    Placement, Strip, StripColumn, WorkspaceSnapshot, Workspaces, World,
 };
