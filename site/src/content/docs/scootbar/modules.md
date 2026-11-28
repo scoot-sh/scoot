@@ -1,6 +1,6 @@
 ---
 title: Modules
-description: "Every module — clock, workspaces, title, volume, network, brightness, battery, tray, media, bluetooth, power — plus pointer, popups, tooltips, button, push and exec."
+description: "Every module — clock, workspaces, minimap, title, volume, network, brightness, battery, tray, media, bluetooth, power — plus pointer, popups, tooltips, button, push and exec."
 ---
 
 Each module has its own section here. Place a module by id in `--left`/`--center`/`--right` or the file's `left`/`center`/`right` lists.
@@ -12,6 +12,7 @@ Each module has its own section here. Place a module by id in `--left`/`--center
 | `clock` | The local time ([below](./modules.md#the-clock)) | its timer: once a minute, or once a second with seconds shown (each redraw adds the compositor's release, below) |
 | `workspaces` | Each output's workspace numbers, the active one marked ([below](./modules.md#workspaces)) | on the compositor's workspace changes: one redraw per batch, however many events it held |
 | `window-title` | The focused window's title on the bar's own output ([below](./modules.md#window-title)) | on the compositor's toplevel changes: focus at once, retitles at most ten times a second |
+| `minimap` | The current workspace's columns as blocks, the focused one in the accent (scoot only, [below](./modules.md#column-minimap)) | on scoot's `columns` event: at most once per output per frame, and only when that output's strip changed |
 | `volume` | The default sink's level and mute ([below](./modules.md#volume)) | on the sound server's sink events, and the server's own: one redraw per batch |
 | `microphone` | The default source's level and mute ([below](./modules.md#volume)) | as `volume`, for sources |
 | `battery` | The batteries' charge and state ([below](./modules.md#battery)) | on the kernel's power-supply events, and once a minute while discharging |
@@ -232,6 +233,76 @@ window activated on it; with none focused the module shows its
   kept at 256 bytes, with control characters stripped.
 - **Only the wlr protocol.** The module binds `wlr-foreign-toplevel-management-v1`;
   the newer `ext-foreign-toplevel-list-v1` has no activation state or requests.
+
+
+
+## Column minimap
+
+The current workspace's columns as a row of small blocks in a capsule,
+after the workspace numbers: each block as wide as its column, the focused
+column in the accent, the part of the strip on screen outlined. Each bar
+shows its own output's strip.
+
+```toml
+left = ["workspaces", "minimap", "window-title"]
+```
+
+- **Click a block to focus that column**, on whichever output it is;
+  scroll over the minimap to move focus one column left or right. The
+  module's actions are `focus N` (the `N`th block, 1 first), `previous`
+  and `next` (a scroll of several notches moves that many columns,
+  stopping at the ends): `scootbar msg invoke minimap focus 2 --output
+  DP-1`.
+- **What it shows.** Blocks fill the capsule exactly when the columns
+  fill the screen: one half-width column takes half of it, and a strip
+  wider than the screen is squeezed in whole, with the outline marking
+  what is on screen. Every block stays at least 3 pixels wide. When even
+  that does not fit, the blocks around the focused column are shown, with
+  a dot at each side that has more. A column stacking several windows is
+  split into that many segments, up to four.
+- **Colors follow the look.** The focused block is `accent` (or
+  `active-color`), the others the foreground at the state ladder's
+  `pressed` step (22 % by default), blended over the bar's own fill; the
+  outline and the overflow dots are `dim`, and `hover` while the pointer is
+  over the module.
+- **Height matches the workspaces pill**: the capsule takes the
+  workspaces `pill-inset` unless `[minimap] pill-inset` says otherwise.
+- **Needs scoot.** The module subscribes to scoot's `columns` event on its
+  control socket (`$SCOOT_SOCKET`, else `scoot.sock` in
+  `$XDG_RUNTIME_DIR`; see [events](../msg/events.md)). Under another
+  compositor it is left out with one line on stderr and takes no space.
+- **Cost.** One connection, held. Nothing polls: scoot sends a snapshot
+  only when an output's strip changes (at most once per frame), the module
+  redraws only when the snapshot differs from the last one it drew, and an
+  idle bar wakes for nothing.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `max-width` | logical pixels, 16 to 512 | `56` | The capsule's width. It stays this wide whatever the columns do, so the bar never re-lays out as windows come and go. |
+| `show-empty` | bool | `true` | On an empty workspace, show an empty capsule (`true`) or hide the module and its space (`false`). |
+| `stack` | bool | `true` | Split a column with several windows into segments. |
+| `active-color` | color | `accent` | The focused block's fill. |
+| `pill-inset` | logical pixels, 0 to 1024 | the workspaces `pill-inset` (6) | The capsule's gap from the bar's top and bottom, cut back so it stays as tall as the text line. |
+| `margin` | logical pixels | `0` | Extra room each side, as for every module. |
+
+Every key applies on `scootbar msg reload`, which restarts the module.
+
+```toml
+# A wider minimap with no empty capsule
+[minimap]
+max-width = 80
+show-empty = false
+```
+
+> **Symptom:** the bar's log says `minimap: cannot subscribe to scoot's
+> columns at .../scoot.sock: No such file or directory` and the module is
+> missing. The bar is not running under scoot, or its environment points
+> at another session: check `SCOOT_SOCKET` and `XDG_RUNTIME_DIR` in the
+> bar's environment.
+
+> **Symptom:** the log says `minimap: scoot refused the columns
+> subscription`. The running scoot predates the `columns` event: update
+> scoot (the bar and the compositor are released together).
 
 
 
