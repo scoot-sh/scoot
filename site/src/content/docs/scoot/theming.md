@@ -12,11 +12,11 @@ profile](../desktop/look.md#pick-a-look):
 ```nix title="configuration.nix and home.nix"
 programs.scoot = {
   desktop.enable = true;
-  look = "linen";   # "hearth" (default) | "nocturne" | "afterglow" | "sumi" | "frostline" | "graphite" | "matte-ink" | null (no theming)
+  look = "linen";   # "afterglow" (default) | "hearth" | "nocturne" | "sumi" | "frostline" | "graphite" | "matte-ink" | null (no theming)
 };
 ```
 
-The default is `hearth`: an empty `desktop` config themes. Set
+The default is `afterglow`: an empty `desktop` config themes. Set
 `look = null` explicitly to theme nothing. `programs.scoot.looks` lists
 the catalog (default: every shipped look; add paths to your own source
 look directories, or a flake's `lookPacks.<name>`, beside the names).
@@ -29,10 +29,10 @@ declaration only wins when it changes.
 
 | Look | Ring / background | Wallpaper | |
 |---|---|---|---|
-| [`hearth`](https://github.com/scoot-sh/scoot/tree/main/looks/hearth) (default) | clay `#d97a54` on warm graphite `#1c1b1a` | desert spires against a banded ember sun | ![The hearth look: a floating capsule bar over two terminal columns on warm graphite, a clay focus ring, desert spires and a banded sun in the open third](../../../assets/hearth-preview.webp) |
+| [`afterglow`](https://github.com/scoot-sh/scoot/tree/main/looks/afterglow) (default) | coral `#fd8c60` on charcoal `#141615` | a lavender-to-amber gradient with a banded poster sun | ![The afterglow look: a translucent capsule bar over two dark terminal cards, a coral ring, a banded sun on a lavender-to-amber gradient](../../../assets/afterglow-preview.webp) |
 | [`linen`](https://github.com/scoot-sh/scoot/tree/main/looks/linen) | ink blue `#2f5596` on paper `#f7f2ea` | a risograph landscape: hills, a white house, cypresses and a coral sun | ![The linen look: a paper capsule bar over two light terminal columns, an ink-blue focus ring, a risograph landscape with a coral sun in the open third](../../../assets/linen-preview.webp) |
 | [`nocturne`](https://github.com/scoot-sh/scoot/tree/main/looks/nocturne) | periwinkle `#7da6ff` on deep indigo `#16161f` | aurora curtains over a low-poly range and a lake | ![The nocturne look: a mono bar over two indigo terminal columns, a periwinkle ring, green and violet aurora over low-poly mountains](../../../assets/nocturne-preview.webp) |
-| [`afterglow`](https://github.com/scoot-sh/scoot/tree/main/looks/afterglow) | coral `#fd8c60` on charcoal `#141615` | a lavender-to-amber gradient with a banded poster sun | ![The afterglow look: a translucent capsule bar over two dark terminal cards, a coral ring, a banded sun on a lavender-to-amber gradient](../../../assets/afterglow-preview.webp) |
+| [`hearth`](https://github.com/scoot-sh/scoot/tree/main/looks/hearth) | clay `#d97a54` on warm graphite `#1c1b1a` | desert spires against a banded ember sun | ![The hearth look: a floating capsule bar over two terminal columns on warm graphite, a clay focus ring, desert spires and a banded sun in the open third](../../../assets/hearth-preview.webp) |
 | [`sumi`](https://github.com/scoot-sh/scoot/tree/main/looks/sumi) | paper `#dcd7ba` ring, gold `#c0a36e` accent, on ink `#1f1f28` | a hanko-red sun over misty ink ridges, a pagoda and a pine | ![The sumi look: a capsule bar over two ink-dark terminal columns, a paper-colored ring, a red sun, a pagoda and a gnarled pine](../../../assets/sumi-preview.webp) |
 | [`frostline`](https://github.com/scoot-sh/scoot/tree/main/looks/frostline) | rose-peach `#ffb199` on navy `#151b2e` | a rose-lit snow peak, a crescent moon and a lit cabin | ![The frostline look: a frosted capsule bar over two navy terminal columns, a rose-peach ring, a snow peak at dusk with a lit cabin](../../../assets/frostline-preview.webp) |
 | [`graphite`](https://github.com/scoot-sh/scoot/tree/main/looks/graphite) | indigo `#7170ff` on near-black `#0f1011` | an indigo bloom over a dot grid | ![The graphite look: a flush bar over two near-black terminal columns, an indigo ring, a dark wallpaper with a faint indigo bloom](../../../assets/graphite-preview.webp) |
@@ -40,11 +40,31 @@ declaration only wins when it changes.
 
 Each look's wallpaper is a WebP at 2560x1440, drawn from the
 `wallpaper.scene.json` beside it by the [design lab](https://github.com/scoot-sh/scoot/tree/main/lab).
-The desktop around each look (gaps, bar geometry and modules, terminal
-size and padding) is in [`docs/examples/<name>/`](https://github.com/scoot-sh/scoot/tree/main/docs/examples):
-copy those files into `~/.config/scoot/`, `~/.config/scootbar/` and
-`~/.config/foot/` to get the same layout. The bar files name icon glyphs
-from a Nerd Font: add a symbols font to `bar.fallback-fonts` for them.
+`fill` mode scales it to the output: on a 4K output it is upscaled 1.5x,
+so fine detail is softer than at 1440p.
+
+The desktop around each look (gaps, bar geometry and modules, launcher
+and notification sizes, terminal size and padding) is in
+[`docs/examples/<name>/`](https://github.com/scoot-sh/scoot/tree/main/docs/examples).
+These are your own config files, not part of the look. To use one, copy
+them to where each program reads its config:
+
+```sh
+ex=docs/examples/afterglow   # in a checkout of the repository
+cp $ex/scoot.toml  ~/.config/scoot/config.toml
+cp $ex/bar.toml    ~/.config/scoot/bar.toml
+cp $ex/launch.toml ~/.config/scoot/launch.toml
+cp $ex/notify.toml ~/.config/scoot/notify.toml
+cp $ex/foot.ini    ~/.config/foot/foot.ini
+```
+
+Each replaces a file you may already have; merge by hand to keep your
+own settings (`$XDG_CONFIG_HOME` replaces `~/.config` when it is set).
+`config.toml` takes effect with `scoot msg reload`, the bar with
+`scootbar msg reload`, the launcher at its next open, notifications with
+`scootnotify msg reload`, foot in new terminals. The bar file names
+icon glyphs from a Nerd Font: uncomment its `fallback-fonts` hint and
+point it at a symbols font for them.
 
 ### Looks from before 0.8
 
@@ -60,13 +80,39 @@ as the look that replaced it, with a note each time:
 | `radial-burst` | `afterglow` |
 | `vinyl-sunset` | `frostline` |
 
-This covers `programs.scoot.look` and `looks` (an evaluation warning),
-`scoot look apply` and `scoot msg look-apply`, `look auto` units, a live
-choice recorded before the upgrade (`scoot look sync` moves it to the
-replacement), a user look whose `extends` names a retired look, and
-`look new --from` or `--base`. A look of your own with a retired name
-is still yours and wins. Change the name in your config to stop the
-note.
+Where a retired name keeps working:
+
+- `programs.scoot.look`, `greeter.look`, `stylix.extends` and `looks`
+  in the Nix modules, with an evaluation warning.
+- `scoot look apply` and `scoot msg look-apply` (the reply names the
+  look that applied), `look auto` units installed before the upgrade, a
+  user look whose `extends` names a retired look, `look new --from` and
+  `--base`, and `look show`, `validate`, `build` and `preview`.
+
+What happens to the look you are on:
+
+- **Nix (home-manager or NixOS).** Each activation runs
+  `scoot look sync`. A live choice that was retired moves to its
+  replacement, with a note. A look you picked by hand stays picked: the
+  profile's new default replaces it only if you were still on the old
+  default (`ginger-night`), in which case you move to `afterglow`.
+- **install.sh.** Re-running with `--look NAME` on 0.8 or later applies
+  that look, then removes the retired looks the installer placed
+  earlier (only those files; your own looks stay). A retired name for
+  `--look` installs its replacement.
+- **Anything else** (a plain binary install updated by hand): the
+  session keeps showing the look it had until you apply another. If the
+  retired look's files are gone, its wallpaper is missing until then.
+  `scoot look sync` (no declared default needed) moves a retired live
+  choice to its replacement.
+
+A look of your own with a retired name is still yours and wins. Change
+the name in your config to stop the note.
+
+Since 0.8 the rendered `foot.ini` also sets the terminal's `background`
+and `foreground` from the look's palette (it used to set the sixteen
+hues only). A look of your own now colors foot's field and text too;
+set them after the `include` line in your `foot.ini` to keep your own.
 
 Each look's tokens live in `looks/<name>/look.toml`, in the [look format](../reference/look-format.md). The manifest is the same on a Nix install and a plain binary install. A check validates and renders every look there and fails on a missing role.
 
@@ -218,7 +264,7 @@ base look's, the cursor to the default.
   programs.scoot.stylix.enable = false;
   ```
 - `programs.scoot.stylix.extends` — Type: null or string. Default:
-  `"hearth"` with the desktop profile on, null otherwise. The
+  `"afterglow"` with the desktop profile on, null otherwise. The
   base the synthesized look extends; it resolves through `looks`, so
   list a custom base there. Null extends nothing: the Stylix palette
   alone.
@@ -236,7 +282,7 @@ base look's, the cursor to the default.
 
 The declared default follows a ladder, highest first: a `look` you
 set, then `stylix` while it is synthesized, then the profile's
-`hearth`, then nothing (plain value, `mkDefault`, `mkOverride
+`afterglow`, then nothing (plain value, `mkDefault`, `mkOverride
 1200`, the option default). To pin a look under Stylix, set `look`;
 the live choice in `<state>/look.json` still beats the declaration
 until it changes (see `scoot look sync`).
@@ -245,7 +291,7 @@ What changes, by setup:
 
 - Profile users with Stylix and no explicit `look`: GTK and Qt
   colors, mako, fuzzel and the pickers, swaylock, wob and fcitx5 move
-  from hearth's palette to Stylix's, matching the compositor
+  from afterglow's palette to Stylix's, matching the compositor
   and bar. Compositor and bar colors and fonts, the wallpaper, the
   night temperature, and the terminal, shell, editor and monitor
   files stay as they are.

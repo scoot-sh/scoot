@@ -39,7 +39,7 @@ Keys and options keep their names.
    login screen).
 
    ```nix title="configuration.nix and home.nix"
-   programs.scoot.desktop.look = "hearth";
+   programs.scoot.desktop.look = "afterglow";
    ```
 
 3. Rebuild.
@@ -53,8 +53,8 @@ Keys and options keep their names.
 </Steps>
 
 You get every row of the table above, themed to the look. The login
-screen is the one exception (see below). The looks are `hearth` (the
-default), `linen`, `nocturne`, `afterglow`, `sumi`, `frostline`,
+screen is the one exception (see below). The looks are `afterglow` (the
+default), `hearth`, `linen`, `nocturne`, `sumi`, `frostline`,
 `graphite` and `matte-ink`. You can [see them here](../../scoot/theming/).
 
 To replace your login screen with ReGreet, add one more line. Do this
@@ -202,11 +202,11 @@ power](../../scoot/configure/#idle-locking-and-screen-power).
 
 Each look is a set of files: `config.toml` colors, a `bar.toml`, a
 wallpaper and terminal colors. The install script writes the first
-three with `--look hearth` (or any look's name), never over a
+three with `--look afterglow` (or any look's name), never over a
 file you already have. The terminal and app colors are in the look's
 folder; each look's README lists them.
 
-<LinkCard title="The eight looks" description="hearth, linen, nocturne, afterglow, sumi, frostline, graphite, matte-ink" href="../../scoot/theming/" />
+<LinkCard title="The eight looks" description="afterglow, hearth, linen, nocturne, sumi, frostline, graphite, matte-ink" href="../../scoot/theming/" />
 
 <Aside type="tip" title="Bring your own">
 

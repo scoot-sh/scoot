@@ -68,9 +68,9 @@ SVG rasterizes through `resvg` (the default-on `svg` feature) only
 when no PNG does. Without the feature, or when nothing resolves or
 decodes, or decodes to an image with nothing visible in it (fully
 transparent, as some web-app entries ship), the row draws a letter
-tile: the entry's first alphanumeric, in `accent` with `background`
-ink (swapped on the selected row, so the tile stays visible against
-the selection fill). A tile is the same size and position as an icon.
+tile: the entry's first alphanumeric, in `accent` with `accent-fg`
+ink (on the selected row a `selection-text` square inked in the row's
+fill, so the tile stays visible against it). A tile is the same size and position as an icon.
 
 Only the visible rows load, once per open, into a bounded cache (64
 icons, 1 MiB). The keystroke path never touches the cache, so typing
@@ -261,10 +261,10 @@ and is reported; a missing layer is the defaults with one warning.
 | Input and row text | `foreground` |
 | Placeholder | `dim` |
 | Matched characters | `match` (default `hover`) on plain rows; on the selected row the `match` ink when it contrasts with the fill (at least 3:1), else the inverted chip (row-text ink behind, `accent` over it) |
-| Selected row fill / text | `selection` / `selection-text` (defaults `accent` / `background`) |
+| Selected row fill / text | `selection` / `selection-text` (defaults `accent` / `background`); `selection` fills only that row |
 | Panel border | `focus` (default `accent`) |
-| Caret, entry focus ring | `accent` |
-| Row icons, tile fill | `accent` with `background` ink (tile letter) |
+| Caret, entry focus ring, select-all | `accent` (select-all text in `accent-fg`), never `selection` |
+| Letter tile | `accent` with `accent-fg` ink; on the selected row inverted (`selection-text` fill, the row fill as ink) |
 | Corners | `radius`, for the panel, the selection highlight, the search field's focus ring and the inverted match chip (at most half a row) |
 | Size | `font-size` (the look's popup size) |
 | Spacing | derived from `font-size` and `radius`: no keys |
@@ -433,7 +433,7 @@ There is no reduced-motion setting to follow: scoot has none yet. To turn
 the panel's motion off, set `motion = "none"` in the look or in
 `[apps.scootlaunch]`, then `scoot look apply`; the next open reads it.
 
-`hearth`, the default look, sets a `deep` shadow and a 240 ms spring.
+`afterglow`, the default look, sets a `deep` shadow and a 240 ms spring.
 `matte-ink` sets no shadow and no motion.
 
 > **Symptom:** a look sets `shadow` and the panel has none.

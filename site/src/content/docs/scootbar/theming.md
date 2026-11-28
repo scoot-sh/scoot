@@ -24,8 +24,8 @@ windows behind them; how the shadow uses the bar's margin is in
 [Shape, opacity and depth](./configure.md#shape-opacity-and-depth).
 `motion` (`none`, `ease-out` or `spring`), `motion-duration-ms`
 (0 to 1000) and `motion-bounce` (0 to 1) slide popups open; a look that sets none
-renders as before. `hearth` (the default) takes a soft shadow and a
-240 ms spring; `matte-ink` takes no shadow and no motion.
+renders as before. `afterglow` (the default) takes a soft shadow and a
+240 ms spring, over an 80 % opaque bar; `matte-ink` takes no shadow and no motion.
 
 A bar without scoot has no state link. It pins a rendered fragment
 instead:
@@ -44,10 +44,10 @@ The shipped looks, and what each gives the bar:
 
 | Look | Bar colors |
 |---|---|
-| `hearth` (default) | graphite, warm white and clay |
+| `hearth` | graphite, warm white and clay |
 | `linen` | paper, ink and blue |
 | `nocturne` | indigo, lavender and periwinkle |
-| `afterglow` | charcoal, white and coral, 80 % opaque |
+| `afterglow` (default) | charcoal, white and coral, 80 % opaque |
 | `sumi` | ink, paper and gold |
 | `frostline` | navy, white and rose-peach, 55 % opaque |
 | `graphite` | near-black, white and indigo |

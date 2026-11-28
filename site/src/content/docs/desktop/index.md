@@ -10,7 +10,7 @@ one per side:
 programs.scoot = {
   enable = true;
   desktop.enable = true;
-  look = "hearth";  # the login screen and system fonts follow it
+  look = "afterglow";  # the login screen and system fonts follow it
 };
 ```
 
@@ -18,7 +18,7 @@ programs.scoot = {
 programs.scoot = {
   enable = true;
   desktop.enable = true;
-  look = "hearth";  # or linen, nocturne, afterglow, sumi, frostline, graphite, matte-ink
+  look = "afterglow";  # or hearth, linen, nocturne, sumi, frostline, graphite, matte-ink
 };
 ```
 

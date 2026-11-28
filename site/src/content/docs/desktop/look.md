@@ -15,7 +15,7 @@ default, switches when it changed, falls back when the live choice
 left the catalog, and otherwise keeps the live choice. A swap
 (`scoot look apply`, the look-cycle key, the IPC request) repoints
 the state link and reloads each running app's look layer at once; the
-declaration only wins when it changes. The default is `hearth`: a
+declaration only wins when it changes. The default is `afterglow`: a
 profile with no `look` choice renders it.
 
 `programs.scoot.lookPackage` is the `scoot-look` binary that renders
@@ -28,10 +28,10 @@ It takes effect on the next build.
 
 | Look | Compositor ring / background | Bar | Wallpaper |
 |---|---|---|---|
-| `hearth` (default) | clay ring `#d97a54`, warm graphite `#1c1b1a` | graphite, warm white and clay | ships (copied to the store) |
+| `afterglow` (default) | coral ring `#fd8c60`, charcoal `#141615` | charcoal, white and coral (80 % opaque) | ships (copied to the store) |
+| `hearth` | clay ring `#d97a54`, warm graphite `#1c1b1a` | graphite, warm white and clay | ships (copied to the store) |
 | `linen` | ink-blue ring `#2f5596`, paper `#f7f2ea` | paper, ink and blue | ships (copied to the store) |
 | `nocturne` | periwinkle ring `#7da6ff`, indigo `#16161f` | indigo, lavender and periwinkle | ships (copied to the store) |
-| `afterglow` | coral ring `#fd8c60`, charcoal `#141615` | charcoal, white and coral (80 % opaque) | ships (copied to the store) |
 | `sumi` | paper ring `#dcd7ba`, ink `#1f1f28` | ink, paper and gold | ships (copied to the store) |
 | `frostline` | rose-peach ring `#ffb199`, navy `#151b2e` | navy, white and rose-peach (55 % opaque) | ships (copied to the store) |
 | `graphite` | indigo ring `#7170ff`, near-black `#0f1011` | near-black, white and indigo | ships (copied to the store) |
@@ -42,7 +42,7 @@ A look retired in 0.8 (`ginger-night`, `moonrise`, `music-desk`,
 that replaced it, with a warning naming the new name (see
 [Theming](../scoot/theming.md#looks-from-before-08)).
 
-With the profile on and no `look` set, the look is `hearth`.
+With the profile on and no `look` set, the look is `afterglow`.
 `null` themes nothing and is only reached by setting `look = null`
 explicitly (the opt-out), or by not enabling the profile at all. A look
 is presentation only (colors, fonts, opacity, shape, cursor, the

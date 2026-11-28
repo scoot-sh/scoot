@@ -1281,7 +1281,7 @@ EOF
     # The wallpaper's top-left at 800x600 (`fill` crops the 16:9 image),
     # as scootbg draws it: the files are fixed bytes and scootbg's scaling
     # is pure Rust, so the pixel is the same on every machine.
-    local FROSTLINE_SKY=0d1422 HEARTH_SKY=121210
+    local FROSTLINE_SKY=0d1422 AFTERGLOW_SKY=000000
     wait_wallpaper_pixel() {
         local want="$1" what="$2"
         for _ in $(seq 1 75); do
@@ -1309,7 +1309,7 @@ EOF
     fi
     echo "ok: an unknown look refuses and records nothing"
 
-    echo "--- frostline, then hearth, each pixel-checked ---"
+    echo "--- frostline, then afterglow, each pixel-checked ---"
     if ! "$SCOOT" look apply frostline --state "$state" --socket "$socket" >"$dir/apply.out" 2>&1; then
         echo "BUG: applying frostline failed:"
         cat "$dir/apply.out"
@@ -1317,14 +1317,14 @@ EOF
         return 1
     fi
     wait_wallpaper_pixel "$FROSTLINE_SKY" "frostline's bundled wallpaper" || return 1
-    if ! "$SCOOT" look apply hearth --state "$state" --socket "$socket" >"$dir/apply.out" 2>&1; then
-        echo "BUG: applying hearth failed:"
+    if ! "$SCOOT" look apply afterglow --state "$state" --socket "$socket" >"$dir/apply.out" 2>&1; then
+        echo "BUG: applying afterglow failed:"
         cat "$dir/apply.out"
         tail -30 "$log"
         return 1
     fi
-    wait_wallpaper_pixel "$HEARTH_SKY" "hearth's bundled wallpaper" || return 1
-    if ! "$SCOOT" look current --state "$state" | grep -q "hearth"; then
+    wait_wallpaper_pixel "$AFTERGLOW_SKY" "afterglow's bundled wallpaper" || return 1
+    if ! "$SCOOT" look current --state "$state" | grep -q "afterglow"; then
         echo "BUG: current does not name the applied look"
         return 1
     fi
@@ -1350,25 +1350,25 @@ EOF
     echo "ok: vinyl-sunset applied frostline and said so"
 
     echo "--- msg look-apply swaps through IPC and answers when it lands ---"
-    if ! "$SCOOT" msg look-apply hearth >"$dir/msg-apply.out" 2>&1; then
+    if ! "$SCOOT" msg look-apply afterglow >"$dir/msg-apply.out" 2>&1; then
         echo "BUG: msg look-apply failed:"
         cat "$dir/msg-apply.out"
         tail -30 "$log"
         return 1
     fi
-    if ! grep -q '"name": "hearth"' "$dir/msg-apply.out"; then
+    if ! grep -q '"name": "afterglow"' "$dir/msg-apply.out"; then
         echo "BUG: msg look-apply answered without the applied look:"
         cat "$dir/msg-apply.out"
         return 1
     fi
-    wait_wallpaper_pixel "$HEARTH_SKY" "hearth over IPC" || return 1
-    if ! "$SCOOT" msg looks | grep -q "hearth"; then
+    wait_wallpaper_pixel "$AFTERGLOW_SKY" "afterglow over IPC" || return 1
+    if ! "$SCOOT" msg looks | grep -q "afterglow"; then
         echo "BUG: msg looks does not name the applied look"
         return 1
     fi
     echo "ok: the IPC swap landed, pixel-checked, and looks names it"
     echo "--- next steps the catalog, --for previews and reverts ---"
-    # Order-independent: the IPC section above leaves hearth
+    # Order-independent: the IPC section above leaves afterglow
     # active, and catalog order is not pinned here, so the step target
     # is whatever neighbor comes next -- only that it moved, and that a
     # preview of the look just left reverts to it.

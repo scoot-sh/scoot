@@ -685,7 +685,7 @@ look; add paths to your own source look directories, or a pack of
 them ([look packs](#look-packs)), beside the names); each look renders at build time and installs as
 `~/.local/share/scoot/looks/<name>` (sources) beside
 `~/.local/share/scoot/rendered/<name>` (renders).
-`programs.scoot.look` is the declared default (`hearth` with the
+`programs.scoot.look` is the declared default (`afterglow` with the
 profile on, `null` for no layer), written to
 `~/.config/scoot/look-default`. Each activation runs `scoot look sync`
 after the links and dconf land: with no state it starts on the
@@ -842,7 +842,7 @@ written.
 
 `new NAME --from-image PATH` builds a look from an image: the palette,
 the sixteen terminal colors and the wallpaper, over a designed look's
-fonts, bar and shape. By default it extends `hearth` for a dark image
+fonts, bar and shape. By default it extends `afterglow` for a dark image
 and `linen` for a light one. No Nix or Stylix is involved.
 
 ```sh
@@ -861,7 +861,7 @@ scoot look apply dusk
 - `--dark`, `--light`: force the polarity. By default, a mostly light
   image (mean OKLab lightness 0.66 or more, weighted as below) gives a
   light look, anything else a dark one.
-- `--base LOOK`: extend this look instead of the default (`hearth` for a
+- `--base LOOK`: extend this look instead of the default (`afterglow` for a
   dark look, `linen` for a light one). The new look keeps the base's fonts, bar shape and spacing, radii,
   opacity, effects, cursor, `[state]` ladder and module settings, and
   overrides only what the image decides: polarity, every palette role, the
