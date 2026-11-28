@@ -134,7 +134,7 @@ let
         "scoot-greeter-${lib.strings.sanitizeDerivationName (baseNameOf (dirOf (toString image)))}.png"
         { nativeBuildInputs = [ pkgs.libwebp ]; }
         ''
-          dwebp ${lib.escapeShellArg (toString image)} -o "$out"
+          dwebp ${lib.escapeShellArg "${image}"} -o "$out"
         '';
   greeterImage =
     if greeterRegistry != null then
