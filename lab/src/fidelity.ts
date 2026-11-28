@@ -1,0 +1,290 @@
+// The fidelity gate. Every visual effect the lab can draw is either
+// `native` (scootui or the compositor draws it today, per the inventory's
+// §4.10 "explicitly NOT supported" list) or `gap:<id>` (needs new scootui or
+// compositor work). In "scoot-native only" mode the scene draws native
+// effects alone, so what you see is what ships; "aspirational" mode draws
+// gap effects too and badges them.
+//
+// CPU cost ratings come from research-b §6 (software rasterizer, pixman or
+// scootui, damage-limited, 1080p-4K): free < cheap < moderate < expensive.
+
+export type CpuCost = "free" | "cheap" | "moderate" | "expensive"
+
+export interface GapEffect {
+  id: string
+  title: string
+  /** What scoot would need, and why it is not native today. */
+  description: string
+  cost: CpuCost
+  /** How scoot could get it cheaply (from research-b), when there is a way. */
+  cheaperPath?: string
+  /** Which lab token(s) switch it on. */
+  tokens: string[]
+  /** Surfaces it shows on. */
+  surfaces: Surface[]
+  /** Whether the lab draws it (false: the token model expresses it only). */
+  rendered: boolean
+}
+
+export type Surface =
+  | "wallpaper"
+  | "windows"
+  | "bar"
+  | "popups"
+  | "launcher"
+  | "notifications"
+  | "osd"
+  | "lock"
+
+export const GAPS = [
+  {
+    id: "backdrop-blur",
+    title: "Frosted glass",
+    description:
+      "Blur what is behind the bar, launcher and cards. No blur exists anywhere in scootui or the compositor; translucency is flat alpha.",
+    cost: "expensive",
+    cheaperPath:
+      "Bake a blurred wallpaper once per wallpaper change (4x downsample, 3 box passes) and hand the bar its region: exact for a layer-shell bar, which only ever covers wallpaper.",
+    tokens: ["lab.glass", "lab.glass-blur"],
+    surfaces: ["bar", "launcher", "notifications", "popups"],
+    rendered: true,
+  },
+  {
+    id: "hairline",
+    title: "Alpha hairlines",
+    description:
+      "A 1 px border in foreground at a low alpha (Linear 8%, Cursor 10%). scootui colors are opaque #rrggbb; popup frames are a solid `dim` line.",
+    cost: "cheap",
+    cheaperPath: "Blend only the perimeter pixels; precompute the mixed color once per surface.",
+    tokens: ["lab.hairline"],
+    surfaces: ["bar", "popups", "launcher", "notifications"],
+    rendered: true,
+  },
+  {
+    id: "top-highlight",
+    title: "Top-edge highlight",
+    description:
+      "A 1 px inner row of white at 6-22% along the top edge of floating surfaces (Tahoe specular edge, Linear stack-low). Needs an inner-edge paint primitive.",
+    cost: "cheap",
+    cheaperPath: "One row per surface through the existing gradient code, faded at the corners.",
+    tokens: ["lab.highlight"],
+    surfaces: ["bar", "launcher", "notifications", "popups"],
+    rendered: true,
+  },
+  {
+    id: "surface-levels",
+    title: "Surface ladder",
+    description:
+      "Two or three surface steps (bar, cards, launcher, inputs) a few L* apart. The look schema has one `surface` role.",
+    cost: "free",
+    cheaperPath: "Opaque fills; a schema change in scoot-look and the shell fragments only.",
+    tokens: ["lab.surface-2", "lab.surface-3"],
+    surfaces: ["launcher", "notifications", "popups"],
+    rendered: true,
+  },
+  {
+    id: "alpha-states",
+    title: "Alpha state ladder",
+    description:
+      "Hover, selected and pressed as foreground at an alpha (Omarchy 0.04/0.08/0.18) instead of the accent fill. Config colors carry no alpha.",
+    cost: "free",
+    cheaperPath: "One blend per state rect; resolve the blended color once at load.",
+    tokens: ["lab.state-alpha"],
+    surfaces: ["launcher", "popups"],
+    rendered: true,
+  },
+  {
+    id: "gradient-ring",
+    title: "Gradient focus ring",
+    description:
+      "A two-color angled gradient on the focused window's ring (Omarchy 33ccff→00ff99 at 45°). Rings are one solid color.",
+    cost: "cheap",
+    cheaperPath: "Per-pixel lerp on the ring strips only; static, redrawn on focus change.",
+    tokens: ["lab.ring-gradient"],
+    surfaces: ["windows"],
+    rendered: true,
+  },
+  {
+    id: "window-shadow",
+    title: "Window shadows",
+    description: "Drop shadows under tiled or floating windows. The compositor draws none.",
+    cost: "moderate",
+    cheaperPath:
+      "9-slice corner and edge strips built once per (radius, blur), painted on damage, never under the opaque window; floating windows only.",
+    tokens: ["lab.window-shadow"],
+    surfaces: ["windows"],
+    rendered: true,
+  },
+  {
+    id: "aa-window-corners",
+    title: "Anti-aliased window corners",
+    description:
+      "The compositor clips rounded window corners as a 1 px staircase, not anti-aliased (rounded.rs:29-37). The ring arcs are pixel-accurate.",
+    cost: "moderate",
+    cheaperPath: "Mask only the 4·r² corner pixels with analytic coverage; skip for fullscreen and maximized.",
+    tokens: ["(any shape.radius > 0)"],
+    surfaces: ["windows"],
+    rendered: true,
+  },
+  {
+    id: "font-weights",
+    title: "Medium and semibold weights",
+    description:
+      "Variable or intermediate weights (Linear 510/590). scootui draws Regular and Bold only, plus a synthetic heavy.",
+    cost: "moderate",
+    cheaperPath: "Ship pre-instanced static TTFs (Inter is OFL) and pick them by file at load.",
+    tokens: ["lab.ui-weight"],
+    surfaces: ["bar", "launcher", "notifications"],
+    rendered: true,
+  },
+  {
+    id: "letter-spacing",
+    title: "Tracking",
+    description:
+      "Negative or positive letter-spacing on shell text. Only the notifier title has `title.spacing`.",
+    cost: "free",
+    cheaperPath: "A fixed advance delta at layout (draw_tracked already exists).",
+    tokens: ["lab.tracking"],
+    surfaces: ["bar", "launcher", "notifications"],
+    rendered: true,
+  },
+  {
+    id: "tabular-nums",
+    title: "Tabular figures",
+    description: "Fixed-width digits so the clock and percentages don't jitter. No OpenType features in scootui.",
+    cost: "free",
+    cheaperPath: "Manual tabular digits: advance every digit by the widest digit and centre it.",
+    tokens: ["lab.tabular-nums"],
+    surfaces: ["bar"],
+    rendered: true,
+  },
+  {
+    id: "display-font",
+    title: "Second display face",
+    description:
+      "A different family for the bar clock or the launcher heading (EB Garamond, Fraunces). The bar has one font chain.",
+    cost: "free",
+    cheaperPath: "Another cached face per module; the glyph cache already bounds memory.",
+    tokens: ["lab.display-font"],
+    surfaces: ["bar"],
+    rendered: true,
+  },
+  {
+    id: "bar-island",
+    title: "Island bar",
+    description:
+      "A bar as wide as its content, centred, instead of spanning the output. The layer surface is anchored to both sides.",
+    cost: "free",
+    tokens: ["lab.bar-shape"],
+    surfaces: ["bar"],
+    rendered: true,
+  },
+  {
+    id: "bar-vertical",
+    title: "Vertical rail",
+    description: "A bar on the left or right edge. scootbar anchors top or bottom only.",
+    cost: "free",
+    tokens: ["lab.bar-edge"],
+    surfaces: ["bar"],
+    rendered: false,
+  },
+  {
+    id: "workspace-underline",
+    title: "Underline workspace indicator",
+    description:
+      "The active workspace as fg text with a 2 px accent underline. scootbar draws a pill, circle, square or dots.",
+    cost: "free",
+    tokens: ["lab.workspace-style"],
+    surfaces: ["bar"],
+    rendered: true,
+  },
+  {
+    id: "grain",
+    title: "Film grain",
+    description: "A faint noise overlay to hide gradient banding. No noise primitive.",
+    cost: "cheap",
+    cheaperPath: "Bake it into the wallpaper (scootbg) or tile a pre-generated 64x64 texture.",
+    tokens: ["lab.grain"],
+    surfaces: ["wallpaper"],
+    rendered: true,
+  },
+  {
+    id: "procedural-wallpaper",
+    title: "Procedural gradient wallpaper",
+    description:
+      "A multi-stop gradient wallpaper derived from the palette. scootbg draws a color or an image.",
+    cost: "free",
+    cheaperPath: "Rendered once by scootbg at set time; free per frame.",
+    tokens: ["lab.wallpaper-gradient"],
+    surfaces: ["wallpaper"],
+    rendered: true,
+  },
+  {
+    id: "launcher-scrim",
+    title: "Scrim behind the launcher",
+    description: "Dim the desktop behind an open launcher (Omarchy bg@0.5). scootlaunch is a bare panel.",
+    cost: "moderate",
+    cheaperPath: "One full-output OVER at open (1-2 ms at 1080p in pixman), static after that.",
+    tokens: ["lab.scrim"],
+    surfaces: ["launcher"],
+    rendered: true,
+  },
+  {
+    id: "launcher-hints",
+    title: "Launcher hint footer",
+    description:
+      "A footer bar with key hints and per-row shortcut chips (Raycast, Linear Cmd-K). Rows are icon + name only.",
+    cost: "free",
+    tokens: ["lab.launcher-hints"],
+    surfaces: ["launcher"],
+    rendered: true,
+  },
+  {
+    id: "focus-dim",
+    title: "Dim unfocused windows",
+    description: "Lower the brightness of unfocused windows. The compositor draws client buffers unmodified.",
+    cost: "moderate",
+    cheaperPath: "A solid OVER rect per unfocused window, redrawn only on focus change.",
+    tokens: ["lab.unfocused-dim"],
+    surfaces: ["windows"],
+    rendered: true,
+  },
+  {
+    id: "hover-transition",
+    title: "Hover and press transitions",
+    description:
+      "Tweened color changes on hover. scootui swaps colors instantly; only surface entrances and the launcher highlight animate.",
+    cost: "cheap",
+    tokens: ["lab.transitions"],
+    surfaces: ["bar", "launcher", "popups"],
+    rendered: true,
+  },
+] as const satisfies readonly GapEffect[]
+
+export type GapId = (typeof GAPS)[number]["id"]
+export type EffectTag = "native" | `gap:${GapId}`
+
+export const GAP_BY_ID: ReadonlyMap<string, GapEffect> = new Map(GAPS.map((g) => [g.id, g]))
+
+/** Is `id` a known gap? */
+export function isGapId(id: string): id is GapId {
+  return GAP_BY_ID.has(id)
+}
+
+/**
+ * What scootui and the compositor draw natively today, as the lab renders
+ * it. Kept as data so the fidelity panel can list both sides.
+ */
+export const NATIVE_EFFECTS = [
+  "Solid fills, flat alpha (bar opacity, popup/card/launcher opacity, terminal alpha)",
+  "Rounded rects with anti-aliased corners (bar, popups, launcher, cards)",
+  "Focus ring outside the window, solid, snaps on focus change",
+  "Rounded window corners as a 1 px staircase",
+  "Vertical 2-stop gradient fill (effects.fill = gradient, ±26/20 shift)",
+  "Shadow presets soft / deep / glow per surface (no window shadows)",
+  "Workspace pill / circle / square / dots",
+  "Popup entrance slide (12 px), launcher scale 0.96 + fade, card slide/fade/scale/drop",
+  "Spring and ease-out curves (one baked spring, bounce blend)",
+  "Regular and Bold text, synthetic heavy, title tracking in the notifier",
+  "Pre-blurred lock-screen wallpaper (baked by scootbg/ImageMagick)",
+] as const

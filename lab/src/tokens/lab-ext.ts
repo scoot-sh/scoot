@@ -1,0 +1,169 @@
+// Proposed tokens for looks scoot cannot draw yet. Each one switches on a
+// gap effect (see ../fidelity.ts). They live outside scoot's schema: export
+// writes them as `# lab.<key> = <value>` comments after the valid TOML, and
+// import reads those comments back, so a look round-trips through the lab
+// and still validates in scoot.
+
+import type { GapId } from "../fidelity"
+
+export interface LabExt {
+  /** Extra surface steps above `palette.surface`: [surface-2, surface-3]. */
+  "surface-2"?: string
+  "surface-3"?: string
+  /** Foreground alpha of 1 px hairline borders on floating surfaces, 0..0.4. */
+  hairline?: number
+  /** White alpha of the 1 px top-edge highlight, 0..0.4. */
+  highlight?: number
+  glass?: "none" | "live"
+  /** Backdrop blur radius in px. */
+  "glass-blur"?: number
+  /** Gradient on the active ring: two hex stops and an angle. */
+  "ring-gradient"?: [string, string]
+  "ring-gradient-angle"?: number
+  "window-shadow"?: "none" | "soft" | "deep"
+  /** Selected rows as foreground at this alpha instead of the accent fill. */
+  "state-alpha"?: number
+  "bar-shape"?: "span" | "island"
+  "bar-edge"?: "top" | "bottom" | "left" | "right"
+  "workspace-style"?: "native" | "underline"
+  /** Film grain opacity over the wallpaper, 0..0.2. */
+  grain?: number
+  /** Desktop dim behind the launcher, 0..0.8. */
+  scrim?: number
+  /** A second family for the bar clock. */
+  "display-font"?: string
+  /** UI text weight, 100..900 (scootui: 400 or 700). */
+  "ui-weight"?: number
+  /** Letter-spacing in em, -0.05..0.1. */
+  tracking?: number
+  "tabular-nums"?: boolean
+  "unfocused-dim"?: number
+  "launcher-hints"?: boolean
+  /** Multi-stop wallpaper gradient: stops and an angle. */
+  "wallpaper-gradient"?: string[]
+  "wallpaper-gradient-angle"?: number
+  /** Tween hover colors (scootui swaps instantly). */
+  transitions?: boolean
+}
+
+export type LabKey = keyof LabExt
+
+export interface LabLeaf {
+  key: LabKey
+  gap: GapId
+  kind: "color" | "alpha" | "int" | "float" | "enum" | "bool" | "text" | "colors" | "color-pair"
+  min?: number
+  max?: number
+  step?: number
+  options?: readonly string[]
+  help: string
+}
+
+export const LAB_LEAVES: LabLeaf[] = [
+  { key: "surface-2", gap: "surface-levels", kind: "color", help: "launcher card, input field" },
+  { key: "surface-3", gap: "surface-levels", kind: "color", help: "hovered rows, popup inputs" },
+  { key: "hairline", gap: "hairline", kind: "alpha", min: 0, max: 0.4, step: 0.01, help: "fg alpha of 1 px borders" },
+  { key: "highlight", gap: "top-highlight", kind: "alpha", min: 0, max: 0.4, step: 0.01, help: "white alpha of the top edge" },
+  { key: "glass", gap: "backdrop-blur", kind: "enum", options: ["none", "live"], help: "blur behind translucent surfaces" },
+  { key: "glass-blur", gap: "backdrop-blur", kind: "int", min: 0, max: 64, step: 1, help: "blur radius, px" },
+  { key: "ring-gradient", gap: "gradient-ring", kind: "color-pair", help: "two stops for the active ring" },
+  { key: "ring-gradient-angle", gap: "gradient-ring", kind: "int", min: 0, max: 360, step: 5, help: "degrees" },
+  { key: "window-shadow", gap: "window-shadow", kind: "enum", options: ["none", "soft", "deep"], help: "shadow under windows" },
+  { key: "state-alpha", gap: "alpha-states", kind: "alpha", min: 0, max: 0.4, step: 0.01, help: "selected row = fg at this alpha" },
+  { key: "bar-shape", gap: "bar-island", kind: "enum", options: ["span", "island"], help: "island = content-wide, centred" },
+  { key: "bar-edge", gap: "bar-vertical", kind: "enum", options: ["top", "bottom", "left", "right"], help: "left/right are not drawn yet" },
+  { key: "workspace-style", gap: "workspace-underline", kind: "enum", options: ["native", "underline"], help: "active workspace indicator" },
+  { key: "grain", gap: "grain", kind: "alpha", min: 0, max: 0.2, step: 0.005, help: "noise over the wallpaper" },
+  { key: "scrim", gap: "launcher-scrim", kind: "alpha", min: 0, max: 0.8, step: 0.05, help: "dim behind the launcher" },
+  { key: "display-font", gap: "display-font", kind: "text", help: "family for the bar clock" },
+  { key: "ui-weight", gap: "font-weights", kind: "int", min: 100, max: 900, step: 10, help: "shell text weight" },
+  { key: "tracking", gap: "letter-spacing", kind: "float", min: -0.05, max: 0.1, step: 0.005, help: "em" },
+  { key: "tabular-nums", gap: "tabular-nums", kind: "bool", help: "fixed-width digits in the bar" },
+  { key: "unfocused-dim", gap: "focus-dim", kind: "alpha", min: 0, max: 0.6, step: 0.02, help: "darken unfocused windows" },
+  { key: "launcher-hints", gap: "launcher-hints", kind: "bool", help: "footer with key hints" },
+  { key: "wallpaper-gradient", gap: "procedural-wallpaper", kind: "colors", help: "2-4 stops, replaces the image" },
+  { key: "wallpaper-gradient-angle", gap: "procedural-wallpaper", kind: "int", min: 0, max: 360, step: 5, help: "degrees" },
+  { key: "transitions", gap: "hover-transition", kind: "bool", help: "tween hover colors" },
+]
+
+export const LAB_LEAF_BY_KEY: ReadonlyMap<string, LabLeaf> = new Map(LAB_LEAVES.map((l) => [l.key, l]))
+
+/** Whether a lab token is set to something that changes the picture. */
+export function labKeyActive(ext: LabExt, key: LabKey): boolean {
+  const v = ext[key]
+  if (v === undefined || v === null) return false
+  switch (key) {
+    case "glass":
+      return v === "live"
+    case "window-shadow":
+      return v !== "none"
+    case "bar-shape":
+      return v === "island"
+    case "bar-edge":
+      return v === "left" || v === "right"
+    case "workspace-style":
+      return v === "underline"
+    case "ring-gradient-angle":
+    case "wallpaper-gradient-angle":
+    case "glass-blur":
+      return false // modifiers only
+    default:
+      if (typeof v === "number") return v !== 0 && !(key === "ui-weight" && (v === 400 || v === 700))
+      if (typeof v === "boolean") return v
+      if (Array.isArray(v)) return v.length > 0
+      return v !== ""
+  }
+}
+
+/** The gap ids a lab block switches on. */
+export function activeGaps(ext: LabExt | undefined): GapId[] {
+  if (!ext) return []
+  const out = new Set<GapId>()
+  for (const leaf of LAB_LEAVES) if (labKeyActive(ext, leaf.key)) out.add(leaf.gap)
+  return [...out]
+}
+
+/** Validate a lab block; returns `path: message` strings. */
+export function validateLab(ext: LabExt): string[] {
+  const errors: string[] = []
+  const hex = /^#[0-9a-fA-F]{6}$/
+  for (const [key, value] of Object.entries(ext)) {
+    const leaf = LAB_LEAF_BY_KEY.get(key)
+    if (!leaf) {
+      errors.push(`lab.${key}: unknown lab token`)
+      continue
+    }
+    const bad = (m: string) => errors.push(`lab.${key}: ${m}`)
+    switch (leaf.kind) {
+      case "color":
+        if (typeof value !== "string" || !hex.test(value)) bad("must be #rrggbb")
+        break
+      case "color-pair":
+        if (!Array.isArray(value) || value.length !== 2 || !value.every((v) => typeof v === "string" && hex.test(v)))
+          bad("must be two #rrggbb stops")
+        break
+      case "colors":
+        if (!Array.isArray(value) || value.length < 2 || value.length > 4 || !value.every((v) => typeof v === "string" && hex.test(v)))
+          bad("must be 2 to 4 #rrggbb stops")
+        break
+      case "alpha":
+      case "int":
+      case "float":
+        if (typeof value !== "number" || Number.isNaN(value)) bad("must be a number")
+        else if ((leaf.min !== undefined && value < leaf.min) || (leaf.max !== undefined && value > leaf.max))
+          bad(`must be ${leaf.min} to ${leaf.max}`)
+        else if (leaf.kind === "int" && !Number.isInteger(value)) bad("must be a whole number")
+        break
+      case "enum":
+        if (!leaf.options?.includes(String(value))) bad(`must be one of ${leaf.options?.join(", ")}`)
+        break
+      case "bool":
+        if (typeof value !== "boolean") bad("must be true or false")
+        break
+      case "text":
+        if (typeof value !== "string" || value.length > 64) bad("must be text up to 64 characters")
+        break
+    }
+  }
+  return errors
+}

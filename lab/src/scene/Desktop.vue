@@ -1,0 +1,106 @@
+<script setup lang="ts">
+// One virtual output (1920x1080 or 1280x800 logical px) drawn at 1:1 and
+// scaled to fit its box. Each surface is its own component, stacked in the
+// order scoot composites them: background layer (wallpaper), windows, top
+// layer (bar), overlay layer (notifications, launcher, OSD), lock.
+import { computed, onBeforeUnmount, onMounted, ref } from "vue"
+import { OUTPUTS, state } from "../state"
+import { provideTheme, themeFor, type Theme } from "./theme"
+import Wallpaper from "./Wallpaper.vue"
+import Strip from "./Strip.vue"
+import Bar from "./bar/Bar.vue"
+import Launcher from "./Launcher.vue"
+import NotifyStack from "./NotifyStack.vue"
+import Osd from "./Osd.vue"
+import Lock from "./Lock.vue"
+import Badges from "./Badges.vue"
+
+const props = defineProps<{ slot: "a" | "b"; label?: string }>()
+const themeOrNull = themeFor(props.slot)
+const theme = computed(() => themeOrNull.value as Theme)
+provideTheme(theme)
+
+const out = computed(() => OUTPUTS[state.output])
+const box = ref<HTMLElement | null>(null)
+const scale = ref(0.5)
+let ro: ResizeObserver | null = null
+function fit() {
+  const el = box.value
+  if (!el) return
+  const s = Math.min(el.clientWidth / out.value.w, el.clientHeight / out.value.h)
+  scale.value = s > 0 ? s : 0.5
+}
+onMounted(() => {
+  ro = new ResizeObserver(fit)
+  if (box.value) ro.observe(box.value)
+  fit()
+})
+onBeforeUnmount(() => ro?.disconnect())
+const outStyle = computed(() => ({
+  width: `${out.value.w}px`,
+  height: `${out.value.h}px`,
+  transform: `scale(${scale.value})`,
+  background: theme.value.comp.background,
+  ...theme.value.vars,
+}))
+const frameStyle = computed(() => ({ width: `${out.value.w * scale.value}px`, height: `${out.value.h * scale.value}px` }))
+defineExpose({ scale })
+</script>
+
+<template>
+  <div ref="box" class="stage-box" :data-slot-name="slot">
+    <div v-if="themeOrNull" class="frame" :style="frameStyle">
+      <div class="output" :style="outStyle" :data-output="state.output" data-agent-hidden>
+        <Wallpaper v-if="state.surfaces.wallpaper" />
+        <Strip v-if="state.surfaces.windows" />
+        <Bar v-if="state.surfaces.bar" />
+        <NotifyStack v-if="state.surfaces.notifications" />
+        <Launcher v-if="state.surfaces.launcher" />
+        <Osd v-if="state.surfaces.osd" />
+        <Lock v-if="state.surfaces.lock" />
+        <Badges v-if="state.badges && state.fidelity === 'aspirational'" />
+      </div>
+    </div>
+    <div v-if="label" class="stage-label">{{ label }}</div>
+  </div>
+</template>
+
+<style scoped>
+.stage-box {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+}
+.frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.06),
+    0 24px 60px -20px rgb(0 0 0 / 0.7);
+}
+.output {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  overflow: hidden;
+  isolation: isolate;
+  font-family: var(--font-ui);
+  color: var(--fg);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+.stage-label {
+  position: absolute;
+  top: 10px;
+  left: 14px;
+  font: 600 11px/1 var(--lab-font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--lab-dim);
+}
+</style>

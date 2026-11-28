@@ -1,0 +1,80 @@
+// Contrast checks. `scootPairs` is crates/scoot-look/src/contrast.rs exactly
+// (the four refusing pairs and the four report-only ones, dim/surface on
+// the worse gradient stop). `labPairs` adds the pairs the desktop actually
+// draws text or state with, scored by WCAG 2 and APCA (Lc), so a failure
+// is flagged where it shows.
+
+import { apca, contrastRatio, gradientStops } from "./color"
+import type { ResolvedLook } from "./resolve"
+
+export interface ContrastPair {
+  name: string
+  fg: string
+  bg: string
+  ratio: number
+  threshold: number
+  /** APCA Lc magnitude and the target used. */
+  lc: number
+  lcTarget: number
+  /** Refuses a shipped/installed look in scoot when it fails. */
+  refuses: boolean
+  where: string
+  passWcag: boolean
+  passApca: boolean
+}
+
+function pair(
+  name: string,
+  fg: string,
+  bg: string,
+  threshold: number,
+  lcTarget: number,
+  where: string,
+  refuses = false,
+): ContrastPair {
+  const ratio = contrastRatio(fg, bg)
+  const lc = Math.abs(apca(fg, bg))
+  // contrast.rs compares on the unrounded value, but prints two decimals
+  // truncated; a ratio a hair under the bar fails.
+  return { name, fg, bg, ratio, threshold, lc, lcTarget, refuses, where, passWcag: ratio >= threshold, passApca: lc >= lcTarget }
+}
+
+/** scoot-look's own contrast report for a resolved look. */
+export function scootPairs(r: ResolvedLook): ContrastPair[] {
+  const p = r.palette
+  const stops = r.effects.fill === "gradient" ? gradientStops(p.surface) : [p.surface, p.surface]
+  const worst = stops.reduce((a, b) => (contrastRatio(p.dim, a) <= contrastRatio(p.dim, b) ? a : b))
+  return [
+    pair("foreground/background", p.foreground, p.background, 4.5, 75, "all body text", true),
+    pair("accent-fg/accent", p["accent-fg"], p.accent, 4.5, 60, "text on accent chips", true),
+    pair("accent/background", p.accent, p.background, 3.0, 45, "accent marks on the field", true),
+    pair("focus/background", p.focus, p.background, 3.0, 30, "active focus ring", true),
+    pair("dim/background", p.dim, p.background, 3.0, 45, "inactive, incidental text"),
+    pair("dim/surface", p.dim, worst, 4.5, 60, "launcher placeholder, card meta"),
+    pair("border/background", p.border, p.background, 3.0, 15, "inactive focus ring"),
+    pair("urgent/background", p.urgent, p.background, 3.0, 45, "urgent state"),
+  ]
+}
+
+/** Extra pairs the lab draws, beyond scoot's report. */
+export function labPairs(r: ResolvedLook): ContrastPair[] {
+  const p = r.palette
+  return [
+    pair("foreground/surface", p.foreground, p.surface, 4.5, 75, "launcher rows, card body"),
+    pair("selection-text/selection", p["selection-text"], p.selection, 4.5, 60, "selected launcher row"),
+    pair("match/surface", p.match, p.surface, 3.0, 45, "matched characters"),
+    pair("background/accent", p.background, p.accent, 3.0, 45, "active workspace digit"),
+    pair("urgent/surface", p.urgent, p.surface, 3.0, 45, "spawn error, critical card"),
+    pair("hover/background", p.hover, p.background, 3.0, 45, "hovered bar module"),
+    pair("focus/border", p.focus, p.border, 1.5, 15, "active vs inactive ring"),
+  ]
+}
+
+export function allPairs(r: ResolvedLook): ContrastPair[] {
+  return [...scootPairs(r), ...labPairs(r)]
+}
+
+/** Format a ratio the way contrast.rs prints it: two decimals, truncated. */
+export function formatRatio(ratio: number): string {
+  return (Math.floor(ratio * 100 + 1e-9) / 100).toFixed(2)
+}
