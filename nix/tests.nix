@@ -18780,7 +18780,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #      text is proportional).
     grep -F -x "gtk-theme-name=Adwaita" ${gtkLightConf}
     grep -F -x "gtk-icon-theme-name=Adwaita" ${gtkLightConf}
-    grep -F -x "gtk-font-name=DejaVu Sans 11" ${gtkLightConf}
+    grep -F -x "gtk-font-name=Inter 11" ${gtkLightConf}
     grep -F -x "gtk-cursor-theme-name=Mocu" ${gtkLightConf}
     grep -F -x "gtk-cursor-theme-size=24" ${gtkLightConf}
     grep -F -x "gtk-application-prefer-dark-theme=false" ${gtkLightConf}
@@ -18821,8 +18821,8 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #      and well-formed XML (a `--` inside a comment is illegal and
     #      fontconfig refuses the file).
     python3 -c 'import sys,xml.dom.minidom; xml.dom.minidom.parse(sys.argv[1])' ${themeFontsConf}
-    grep -F "<string>DejaVu Sans</string>" ${themeFontsConf}
-    grep -F "<string>FiraCode Nerd Font</string>" ${themeFontsConf}
+    grep -F "<string>Inter</string>" ${themeFontsConf}
+    grep -F "<string>JetBrains Mono</string>" ${themeFontsConf}
     grep -F 'binding="strong"' ${themeFontsConf}
     # ...each rule only for a generic asked for first (an unqualified
     # test turns an explicit "Arial" into the look's face), with
@@ -18958,15 +18958,15 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     # 13m. The look's static app files apply from the flake (foot
     #      palette, starship prompt, Helix config beside its theme,
     #      btop config): each the example's own file, not generated.
-    grep -F -q "font=FiraCode Nerd Font:size=10.5" ${themeFootConf}
+    grep -F -q "font=JetBrains Mono:size=10.5" ${themeFootConf}
     grep -F -q "background=f7f2ea" ${themeFootConf}
-    grep -F -q 'style = "bold #2f5596"' ${themeStarshipConf}
+    grep -F -q 'style = "bold #2F5596"' ${themeStarshipConf}
     grep -F -q 'theme = "scoot-linen"' ${themeHelixConf}
     grep -F -q '"ui.background" = {}' ${themeHelixTheme}
     grep -F -q "theme_background = False" ${themeBtopConf}
     grep -F -q "background=1c1b1a" ${themeFootGinger}
     grep -F -q "foreground=ece8e1" ${themeFootGinger}
-    grep -F -q 'style = "bold #d97a54"' ${themeStarshipGinger}
+    grep -F -q 'style = "bold #D97A54"' ${themeStarshipGinger}
     grep -F -q 'theme = "scoot-hearth"' ${themeHelixGingerConf}
     grep -F -q '"ui.background" = {}' ${themeHelixGingerTheme}
     grep -F -q 'color_theme = "hearth"' ${themeBtopGingerConf}
@@ -19219,7 +19219,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     # 16c2. afterglow: no `hover` in its bar palette, so the match
     #       highlight falls back to the accent (blue `fd8c60`).
     grep -F -q -- "--background-color=141615ff" ${clipPickerBurst}
-    grep -F -q -- "--match-color=fd8c60ff" ${clipPickerBurst}
+    grep -F -q -- "--match-color=f2b35cff" ${clipPickerBurst}
     echo "ok: a look without hover falls back to the accent"
 
     # 16d. The store entry: the lock probe first (fail-open without
@@ -19406,7 +19406,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     grep -F -q -- "--background-color=151b2eff" ${launchVinyl}
     grep -F -q -- "--text-color=f4f6fbff" ${launchVinyl}
     grep -F -q -- "--background-color=141615ff" ${launchBurst}
-    grep -F -q -- "--match-color=fd8c60ff" ${launchBurst}
+    grep -F -q -- "--match-color=f2b35cff" ${launchBurst}
     grep -F -q -- "--background-color=1f1f28ff" ${launchMoon}
     grep -F -q -- "--text-color=dcd7baff" ${launchMoon}
     grep -F -q -- "--background-color=1c1b1aff" ${launchGinger}
