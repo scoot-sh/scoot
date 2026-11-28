@@ -31,13 +31,13 @@ The menu follows the look: background and text, selection and border
 from its palette, through the look layer at every open. A value you set
 in your own `launch.toml` (font, width, rows) wins per key, and
 `theme.targets.launcher.enable = false` leaves the whole look out while
-the rest follows it. In music-desk paper and ink:
+the rest follows it. In a light paper-and-ink look:
 
-![The launcher over the session: the app list in music-desk paper and ink](../../../assets/launcher-music-desk.png)
+![The launcher over the session: the app list in paper and ink](../../../assets/launcher-music-desk.png)
 
-And in moonrise (same menu, same flags, that look's roles):
+And in a dark navy look (same menu, same flags, that look's roles):
 
-![The launcher over the session: the app list in moonrise](../../../assets/launcher-moonrise.png)
+![The launcher over the session: the app list in navy and amber](../../../assets/launcher-moonrise.png)
 
 Measured against fuzzel 1.14.1 on the M2
 (`dev/benchmarks/launcher-ab-2026-10.md`, N=30 per cell, release

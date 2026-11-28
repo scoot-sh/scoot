@@ -662,10 +662,11 @@ and returns to the stack's height when it lands. A spring settling toward
 the screen edge the stack is anchored to stops at the edge instead of
 overshooting off it.
 
-The `radial-burst` look ships with a glow shadow, a spring and a scale entrance;
-`ginger-night`, the default look, sets no motion. `ginger-night` also draws
-the `stripe` marker; `radial-burst` the `badge` marker with per-app color, the
-`pill` shape and a heavier, spaced summary.
+`hearth`, the default look, sets a soft shadow, a 240 ms spring with a
+little bounce, and cards that slide in and fade out (so do `linen`,
+`afterglow` and `nocturne`; `nocturne` has no shadow). `frostline` moves
+with a 260 ms spring; `graphite` and `sumi` keep the shadow and no motion;
+`matte-ink` has neither.
 
 There is no reduced-motion setting to follow: scoot has none yet, and the
 compositor's `[animation] enabled` is a separate opt-in for window

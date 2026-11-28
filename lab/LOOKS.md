@@ -1,12 +1,13 @@
-# Lab looks
+# The looks
 
-Eight looks that live only in the lab (`src/looks/<name>/`), never in the
-repository's `looks/`: six flagships and two alternates. Each folder holds a
-`look.toml` that validates against scoot's schema, the user config around it
-(`scoot.toml`, `bar.toml`, `foot.ini`, `launch.toml`, `notify.toml`), a
-wallpaper scene spec (`wallpaper.scene.json`) and the WebP rasterized from
-it. Proposed tokens sit in trailing `# lab.*` comments, so each file is still
-a valid scoot look.
+The eight shipped looks, designed here: six flagships and two alternates.
+Each `looks/<name>/` holds a `look.toml` that validates as a shipped look,
+the wallpaper scene spec (`wallpaper.scene.json`), the WebP rasterized from
+it at 2560x1440, and the terminal static leaves (`apps/`). The desktop
+around each (`scoot.toml`, `bar.toml`, `foot.ini`, `launch.toml`,
+`notify.toml`, plus the Helix, btop, starship and ReGreet files the Nix
+theme installs) is in `docs/examples/<name>/`. Proposed tokens sit in
+trailing `# lab.*` comments, so each file is still a valid scoot look.
 
 Every look is designed native-first: the "scoot-native only" render is what
 ships today, and it has to stand on its own. Gap effects (listed in
@@ -17,7 +18,7 @@ over a music player, a browser showing an article, one notification, the
 bar, and the right third of the output left to the wallpaper. The apps take
 the look's palette (GTK-style), so every look dresses the same desktop.
 
-## Verdict: what replaces the shipped five
+## Verdict: what replaced the five looks before 0.8
 
 Judged side by side in that scene, native against native, at full size and
 at contact-sheet thumbnail size. The rule: a look that is not clearly better
@@ -31,8 +32,9 @@ does not make the cut.
 | Vinyl Sunset | **Frostline** | Better | A rose-lit snow peak, a crescent moon and a cabin with lit windows: as warm a mood as Vinyl Sunset's room, crisper at thumbnail size, and original. Vinyl Sunset's photo-illustration through translucent terminals is still the richer texture up close. |
 | Moonrise | **Sumi** | **Not clearly better** | A hanko-red sun, misty ink ridges, a pagoda and a gnarled pine. Cleaner and more its own than round 1, but Moonrise's orange sky behind a big tree silhouette still grabs more attention at thumbnail size. Keep Moonrise until Sumi's scene carries more color or a stronger foreground. |
 
-So four of five shipped looks can be retired (Ginger Night, Music Desk,
-Radial Burst, Vinyl Sunset). Moonrise stays for now.
+The maintainer retired all five, Moonrise included, when these shipped
+(0.8): a retired name applies its replacement (Moonrise's is Sumi). See the
+site's Theming page.
 
 **Nocturne** is new and replaces nothing: the r/unixporn tiled look (see
 below). **Matte Ink** stays as the cheap-hardware alternate and **Graphite**
@@ -135,7 +137,7 @@ and window glass.
 ### Afterglow
 
 The wallpaper owns one gradient, lavender to coral to amber
-([`gradient.json`](src/looks/afterglow/gradient.json), pinned into the scene
+([`gradient.json`](../looks/afterglow/gradient.json), pinned into the scene
 spec and tested), with a banded poster sun ringed with ripples and swells
 darkening toward the bottom. The accent (`#fd8c60`) is computed from it.
 Dark cards float on it with 24 px gaps; the bar is a full-width capsule at
@@ -152,7 +154,7 @@ Dark cards float on it with 24 px gaps; the bar is a full-width capsule at
 Kanagawa ink (`#1f1f28`, paper `#dcd7ba`, gold `#c0a36e`), a hanko-red sun,
 misty ridges receding into gold light, a pagoda and a gnarled pine framing
 the right edge. A paper-colored ring, a floating capsule bar, foot at 0.9.
-Not yet clearly better than Moonrise (see the verdict).
+It replaced Moonrise (see the verdict).
 
 - Mac: recognizes a quiet, painterly desktop. Gains the strip and the
   signature.
@@ -192,8 +194,9 @@ made. It is original work under the repository's MIT license.
 
 The lab renders scenes live as SVG (aspirational mode, `gap:procedural-wallpaper`),
 so palette edits repaint the wallpaper. Natively a look loads the WebP that
-`scripts/wallpapers.cjs` rasterizes from the same spec. Sizes from that
-script (WebP quality 0.9, with grain):
+`scripts/wallpapers.cjs` rasterizes from the same spec; the shipped file
+is the 2560×1440 column. Sizes from that script (WebP quality 0.9, with
+grain):
 
 | Look | SVG | 1920×1080 | 2560×1440 | 3840×2160 |
 |---|---|---|---|---|
@@ -237,7 +240,6 @@ looks set `width_px = 400`, `border_px = 1` and radius 20.
 
 ## Honest gaps to the bar
 
-- Sumi does not yet beat Moonrise at thumbnail size.
 - Window glass in the lab blurs the sharp wallpaper live; it ignores the
   parallax offset, so a scrolled strip would show the glass slightly off.
   scootbg's baked product would carry the same offset as the wallpaper.

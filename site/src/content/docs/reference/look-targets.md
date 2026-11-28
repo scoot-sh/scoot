@@ -42,7 +42,7 @@ Apply the look. The template renders into the active look under
 the reload runs:
 
 ```sh
-scoot look apply moonrise
+scoot look apply hearth
 ```
 
 The swap is atomic: every target renders before anything is recorded,

@@ -864,8 +864,8 @@ icon = "★"
   by position from a changed catalog. With no `scoot` on PATH the apply
   is refused too: start the bar with `scoot` beside it.
 - **`query`** reports the active look, the picker's page, and the names
-  the picker last showed on it: `{"active": "moonrise", "page": 0,
-  "pages": 1, "looks": ["ginger-night", "moonrise"]}`.
+  the picker last showed on it: `{"active": "sumi", "page": 0,
+  "pages": 1, "looks": ["hearth", "sumi"]}`.
 
 > **Symptom:** the picker opens with no looks, or every `apply` is
 > refused. The catalog is empty: no `looks/` directory where the bar

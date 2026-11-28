@@ -30,7 +30,7 @@ trailing newlines survive, and so do images. Press `Super+v` and the
 picker shows the newest first; Enter restores the picked entry to the
 clipboard, then paste as usual:
 
-![The clipboard history picker over the session: four entries, newest first and highlighted, in the music-desk paper and ink](../../../assets/clipboard-picker.png)
+![The clipboard history picker over the session: four entries, newest first and highlighted, in paper and ink](../../../assets/clipboard-picker.png)
 
 Wayland selections are owner-held: the *history* survives the source app
 closing (and a reboot, since it lives in a db on disk), while the *live*

@@ -40,7 +40,7 @@ scoot msg windows
 scoot msg action focus-column left
 scoot msg reload
 scoot msg reload --wait-wallpaper
-scoot msg look-apply moonrise
+scoot msg look-apply hearth
 scoot msg looks
 scoot msg screenshot --out /tmp/shot.png
 scoot msg type "hello"
@@ -287,7 +287,8 @@ finds it, since neither is ever in effect. A reload that could not load or valid
 `error` with the running config untouched (`scoot msg` exits non-zero).
 
 **`look_applied`**, the answer to `look-apply`, names the look now
-active (`name`), the apps reloaded in order (`applied`: `compositor`,
+active (`name`: a retired name such as `ginger-night` applies the look
+that replaced it, and `name` is that look), the apps reloaded in order (`applied`: `compositor`,
 `bar <display>`, …), and every user-file key that overrides a look token
 (`shadowed`). `refused` is empty on this reply: a refusal fails the swap
 and answers `error` instead, naming the rollback. The reply arrives when
@@ -298,7 +299,7 @@ reply. The wallpaper follows through scootbg (handed over, never waited
 on; its outcome is in the compositor log), so screenshot after
 `wait-idle` to see it.
 
-A timed preview (`{"type":"look_apply","name":"moonrise","for_ms":20000}`
+A timed preview (`{"type":"look_apply","name":"hearth","for_ms":20000}`
 on the raw socket; `scoot msg` sends a stay) swaps back when the hold
 expires, unless a newer choice moved meanwhile. A swap still running when
 the hold expires holds the revert until it finishes, then re-checks, so
@@ -307,7 +308,7 @@ stay, like omitting it). A restart drops a pending revert; the swap
 stays.
 
 ```json
-{ "type": "look_applied", "name": "moonrise",
+{ "type": "look_applied", "name": "hearth",
   "applied": ["compositor"], "refused": [],
   "shadowed": ["appearance.focus_ring_active_color"] }
 ```
@@ -318,11 +319,11 @@ the active look's name (`active`, or `null` with no recorded choice),
 and the session's state directory (`state_dir`).
 
 ```json
-{ "type": "looks", "active": "moonrise",
+{ "type": "looks", "active": "hearth",
   "state_dir": "/run/user/1000/scoot-look-wayland-1",
-  "looks": [{ "name": "moonrise", "title": "Moonrise",
+  "looks": [{ "name": "hearth", "title": "Hearth",
     "polarity": "dark", "origin": "shipped",
-    "source": "/prefix/share/scoot/looks/moonrise" }] }
+    "source": "/prefix/share/scoot/looks/hearth" }] }
 ```
 
 `look_applied` and `looks` are new reply variants and moved

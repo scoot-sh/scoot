@@ -69,7 +69,7 @@ selected row in its accent with the background on top (the AA
 pairing the bar is measured against), the input string in the
 accent) plus a two-line `classicui.conf` naming it for both the
 light and the dark path (fcitx5 follows the portal's dark scheme
-under a `prefer-dark` look, which is every look but `music-desk`).
+under a `prefer-dark` look, which is every shipped look but `linen`).
 `theme.targets.inputMethod.enable = false` keeps fcitx5's own style
 while the rest follows the look. The `Sans` faces in the theme
 resolve through fontconfig, so with the theme child's `fonts`

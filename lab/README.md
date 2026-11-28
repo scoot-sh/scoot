@@ -1,12 +1,12 @@
 # scoot design lab
 
 A web recreation of the scoot desktop and its apps, drawn from a look's
-tokens, for designing new looks before writing any Rust. It reads the shipped
-looks straight from `../looks/*/look.toml` and their example desktops from
-`../docs/examples/`, so those presets are the shipped files. It also lists
-eight lab-only looks from `src/looks/` (six flagships first); they never
-ship from here. [LOOKS.md](LOOKS.md) describes each one, which shipped look
-it would replace, and what scoot needs before it could ship.
+tokens, for designing new looks before writing any Rust. It reads the eight
+shipped looks straight from `../looks/*/` (`look.toml`, the wallpaper and its
+`wallpaper.scene.json`) and their example desktops from `../docs/examples/`,
+so those presets are the shipped files (six flagships first). A new
+proposal goes in `src/looks/<name>/` with its desktop files beside it, and
+ships by moving to `../looks/`. [LOOKS.md](LOOKS.md) describes each look.
 
 ```sh
 cd lab
@@ -16,8 +16,8 @@ pnpm test         # vitest: tokens, derivations, contrast, seeds, layout math
 pnpm typecheck
 pnpm build        # static site in dist/
 NODE_PATH=<dir with playwright> node scripts/wallpapers.cjs [name ...] [--sizes DIR]
-                  # rasterize the lab looks' scene specs to wallpaper.webp
-                  # (--sizes also writes 1440p and 4K and prints file sizes)
+                  # rasterize ../looks/*/wallpaper.scene.json to wallpaper.webp
+                  # at 2560x1440 (--sizes also writes 1080p and 4K and prints sizes)
 
 # Parity with the real validator (CI runs this):
 cargo build -p scoot-look
@@ -26,7 +26,7 @@ SCOOT_LOOK_BIN=../target/debug/scoot-look pnpm parity
 
 The lab ports `scoot-look validate`'s rules, so a look it calls valid should
 validate in scoot too. `pnpm parity` checks that: it runs both over the
-shipped looks, the lab looks in `src/looks/`, seed-generated looks and a list
+shipped looks, any proposals in `src/looks/`, seed-generated looks and a list
 of edge cases ([`tests/fixtures.ts`](tests/fixtures.ts)) and fails when their verdicts
 differ. A look unlike any of those can still disagree; `scoot-look validate`
 is the authority.
@@ -130,14 +130,16 @@ passing, and a warning when the image is busy behind the bar. `base` (or
 preset, shipped or lab, to start from, like `--base`: the look keeps that
 look's fonts, bar shape and spacing, radii, effects, per-app keys, gap
 tokens and desktop config, and only its palette (all thirteen roles),
-terminal colors, wallpaper and per-app colors change. Without one the look
-is complete with scoot's default structure. The port is
+terminal colors, wallpaper and per-app colors change. Unset, it starts
+from hearth for a dark image and linen for a light one, as the CLI does;
+`base: null` (the menu's **none**, like `--no-base`) makes a complete look
+with scoot's default structure. The port is
 [`src/tokens/from-image.ts`](src/tokens/from-image.ts); the Rust is
 `crates/scoot-look/src/from_image.rs`. Change both together.
 
 Given the same pixels, the two produce the same palette.
-`tests/fixtures/from-image/` holds pixel maps (three shipped wallpapers and
-a lab one as `scootbg sample-image` samples them, plus adversarial ones
+`tests/fixtures/from-image/` holds pixel maps (the wallpapers of three
+looks retired in 0.8 and afterglow's, as `scootbg sample-image` samples them, plus adversarial ones
 made in [`tests/from-image-cases.ts`](tests/from-image-cases.ts)) and the
 JSON `scoot-look from-pixels` printed for each. `pnpm test` checks the
 port against that JSON; `pnpm parity` re-runs the binary so a stale
@@ -167,7 +169,7 @@ A wallpaper is a scene spec: plain JSON, layers of primitives (sky, ridges,
 sun, spires, forest, aurora, halftone, water, ...) whose colors are palette
 roles (`horizon`, `near`, `accent`, `green`, ...) rather than hex values, so
 the same scene re-themes with any look. `lab.presetScene(name)`
-(`lab_preset_scene`) returns a lab look's scene to read and remix;
+(`lab_preset_scene`) returns a preset's scene to read and remix;
 `lab.wallpaperSchema()` (`lab_wallpaper_schema`) is the schema and
 `lab.describeCatalog()` (`lab_describe_catalog`) the primitives with their
 params, ranges and costs. Positions are fractions of the canvas or anchors:
@@ -238,7 +240,7 @@ lab.setFidelity("native")                // [lab_set_fidelity] what ships today
 lab.exportLook()                         // [lab_export_look] look.toml + scene JSON + look.nix
 ```
 
-`generateLook` starts from a lab look (`from`, default `hearth` for dark
+`generateLook` starts from a preset (`from`, default `hearth` for dark
 seeds and `linen` for light) and keeps its fonts, shape, effects, gap-effect
 tokens and desktop config; its result lists what it kept in `inherited`.
 `from: null` starts clean: scoot's default fonts and shape, no gap effects,
@@ -316,7 +318,7 @@ src/tokens/    schema (leaves, allowlist), grammar, validate, toml, resolve, col
                (WCAG, APCA, OKLCH), contrast, seeds, desktop, lab-ext, presets,
                notify (header-first card), wallpaper (gradient accents),
                describe (lab.describeTokens, bundled fonts)
-src/looks/     lab-only looks: look.toml, desktop config, wallpaper.scene.json, wallpaper.webp
+src/looks/     proposals not yet shipped (none today): look.toml, desktop config, scene, wallpaper
 src/wallpaper/ the wallpaper generator: svg (PRNG, noise, context), prims (drawing),
                palette (roles), catalog (primitives), spec (validator, schema), render,
                grain (baked grain, file names)

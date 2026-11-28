@@ -3,7 +3,7 @@ title: The panel
 description: "Open, type, pick: keys, mouse, config, and theming for the scootlaunch panel."
 ---
 
-![The launcher panel in moonrise, with a terminal PNG icon, a browser SVG icon, and a letter tile](../../../assets/scootlaunch-moonrise.png)
+![The launcher panel in a navy look, with a terminal PNG icon, a browser SVG icon, and a letter tile](../../../assets/scootlaunch-moonrise.png)
 
 Bare `scootlaunch` opens the panel: an overlay surface with exclusive
 keyboard, centered on the output, 40 em wide with up to 10 rows by
@@ -295,7 +295,7 @@ on stderr and the next choice. Rows show the entry icon with the
 name beside it and its match highlighted. A light look draws the same
 panel from the same roles:
 
-![The launcher panel in music-desk, with a terminal PNG icon, a browser SVG icon, and a letter tile, light look](../../../assets/scootlaunch-music-desk.png)
+![The launcher panel in a light look, with a terminal PNG icon, a browser SVG icon, and a letter tile, light look](../../../assets/scootlaunch-music-desk.png)
 
 ## Depth and motion
 
@@ -433,8 +433,8 @@ There is no reduced-motion setting to follow: scoot has none yet. To turn
 the panel's motion off, set `motion = "none"` in the look or in
 `[apps.scootlaunch]`, then `scoot look apply`; the next open reads it.
 
-`ginger-night`, the default look, sets a `soft` shadow and no motion.
-`radial-burst` sets a `glow`, a spring and a 220 ms run.
+`hearth`, the default look, sets a `deep` shadow and a 240 ms spring.
+`matte-ink` sets no shadow and no motion.
 
 > **Symptom:** a look sets `shadow` and the panel has none.
 > The panel warns on stderr, `shadow is not a shadow style` for a value

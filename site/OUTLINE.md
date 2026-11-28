@@ -53,7 +53,7 @@ nest under their app (`/scoot/keybindings/`).
 | `/scoot/configure/*` (one subpage per config section) | The config file: where it lives, reload, then one page each for `layout`, `appearance`, `output`/`outputs`, `binds`, `floating`, `window_rule`, `autostart`, `xwayland`, `renderer`, `tty` | `docs/configuration.md` The config file, Failure semantics, Reloading, per-section headings, Example config |
 | `/scoot/keybindings` | Every default binding plus how to rebind — **sample, working now** | `docs/configuration.md` `[binds]`, Moving across outputs, Default keybindings; `nix/modules` live defaults referenced by `docs/nix.md` Reference: live defaults |
 | `/scoot/outputs` | Outputs, focus/output movement, hotplug | `docs/configuration.md` Moving across outputs, `[output]`/`[[outputs]]`; `docs/tty.md` Hotplug |
-| `/scoot/theming` | Looks: pick one of the five examples, what each file does, what it costs | `docs/examples/{ginger-night,vinyl-sunset,music-desk,radial-burst,moonrise}/README.md` + `scoot.toml`/`regreet.css` comments; `docs/nix.md` Stylix; `docs/configuration.md#appearance` cost notes |
+| `/scoot/theming` | Looks: pick one of the eight, the retired names, what each file does, what it costs | `looks/*/look.toml`, `docs/examples/<look>/` desktops + `regreet.css`; `docs/nix.md` Stylix; `docs/configuration.md#appearance` cost notes |
 | `/scoot/protocols` (reference) | Which Wayland protocols work and what each means for your apps | `docs/protocols.md` per-protocol sections (user half; measurement prose moves to `dev/`) |
 | `/scoot/troubleshooting` | Compositor symptoms ("black screen", "key not working", "no output") | `docs/tty.md` When nothing works, VT switching; `docs/configuration.md` Failure semantics |
 
@@ -199,9 +199,9 @@ reference pages stay calm and fast to read.
   `hero-cat-960.*`, ~50–89 KB against the 486 KB PNG it replaces). The
   art's pure-black ground melts into the page's true-black ground.
   Tagline states what scoot does in the logo's voice ("scoot knocks your
-  windows sideways"). The vinyl-sunset screenshot moved to a Looks strip
-  below the fold (480-wide WebP thumbs in `site/public/looks/`), so the
-  desktop's beauty is still shown.
+  windows sideways"). A Looks strip below the fold shows one 480-wide
+  WebP thumb per shipped look (`site/public/looks/`), so the desktop's
+  beauty is still shown.
 - **Palette:** `night` `#000000` (measured logo ground), `paper`
   `#FFFFFF`, one ginger accent `fur` `#CB6F34` (brightest readable
   member of the lit-fur cluster, forehead box (1075,300)-(1175,380);

@@ -15,8 +15,8 @@ default, switches when it changed, falls back when the live choice
 left the catalog, and otherwise keeps the live choice. A swap
 (`scoot look apply`, the look-cycle key, the IPC request) repoints
 the state link and reloads each running app's look layer at once; the
-declaration only wins when it changes. The default is `ginger-night`
-(the cat-peeking look): a profile with no `look` choice renders it.
+declaration only wins when it changes. The default is `hearth`: a
+profile with no `look` choice renders it.
 
 `programs.scoot.lookPackage` is the `scoot-look` binary that renders
 the catalog at build time: a package or null (default:
@@ -28,26 +28,35 @@ It takes effect on the next build.
 
 | Look | Compositor ring / background | Bar | Wallpaper |
 |---|---|---|---|
-| `ginger-night` (default) | ginger ring `#FF9A30`, near-black `#0E0E0E` | black, cream and ginger | ships (copied to the store; `fit` on the look's black, so the cat is never cropped) |
-| `music-desk` | blue ring `#3D579A`, paper `#FCFBFB` | paper, ink and blue | ships (copied to the store) |
-| `radial-burst` | blue ring `#31a9e5`, plum `#241721` | plum, yellow and blue | ships (copied to the store) |
-| `moonrise` | amber ring `#FF9A49`, slate navy `#2B3648` | navy, cream and amber | ships (copied to the store) |
-| `vinyl-sunset` | orange ring `#FE9949`, espresso `#270E0A` | espresso, cream and orange | ships (copied to the store) |
+| `hearth` (default) | clay ring `#d97a54`, warm graphite `#1c1b1a` | graphite, warm white and clay | ships (copied to the store) |
+| `linen` | ink-blue ring `#2f5596`, paper `#f7f2ea` | paper, ink and blue | ships (copied to the store) |
+| `nocturne` | periwinkle ring `#7da6ff`, indigo `#16161f` | indigo, lavender and periwinkle | ships (copied to the store) |
+| `afterglow` | coral ring `#fd8c60`, charcoal `#141615` | charcoal, white and coral (80 % opaque) | ships (copied to the store) |
+| `sumi` | paper ring `#dcd7ba`, ink `#1f1f28` | ink, paper and gold | ships (copied to the store) |
+| `frostline` | rose-peach ring `#ffb199`, navy `#151b2e` | navy, white and rose-peach (55 % opaque) | ships (copied to the store) |
+| `graphite` | indigo ring `#7170ff`, near-black `#0f1011` | near-black, white and indigo | ships (copied to the store) |
+| `matte-ink` | amber ring `#e68e0d`, black `#121212`, square | black, grey and amber | ships (copied to the store) |
 
-With the profile on and no `look` set, the look is `ginger-night`.
+A look retired in 0.8 (`ginger-night`, `moonrise`, `music-desk`,
+`radial-burst`, `vinyl-sunset`) still evaluates: it becomes the look
+that replaced it, with a warning naming the new name (see
+[Theming](../scoot/theming.md#looks-from-before-08)).
+
+With the profile on and no `look` set, the look is `hearth`.
 `null` themes nothing and is only reached by setting `look = null`
 explicitly (the opt-out), or by not enabling the profile at all. A look
 is presentation only (colors, fonts, opacity, shape, cursor, the
 wallpaper): layout stays yours (gaps, column widths, module lists,
 binds). The shipped looks carry their shape (rounded windows, ring
-widths, bar padding and spacing; the bar stays opaque). To keep
+widths, bar padding and spacing; afterglow's and frostline's bars are
+translucent). To keep
 square windows, set `settings.appearance.corner_radius = 0`: your
 file wins per key.
 
 **Precedence**, highest first, per key: a value you set in `settings`,
 then the active look's layer, then the app default. So
 `settings.appearance.background_color = "#123456"` beside
-`look = "music-desk"` replaces that one color and keeps the rest of the
+`look = "linen"` replaces that one color and keeps the rest of the
 look. What Stylix sets in `settings` (where present) sits above the
 layer, so a live swap cannot change those keys. One combination is
 invalid the same way the Stylix one is: a `wallpaper.color` you set
@@ -96,7 +105,7 @@ per user at apply time).
 
 ## App theme
 
-One look themes every app together: picking `music-desk` sets the
+One look themes every app together: picking `linen` sets the
 GTK theme, the Qt style, the cursor, the fonts and the dark-mode
 preference from that look in one pass. Every
 value is an option, applied on rebuild/switch (newly started apps
@@ -110,14 +119,14 @@ only, with no daemon, so it costs no wakeups.
 | GTK apps | `desktop.theme.targets.gtk.enable` | bool | `true` | `settings.ini` (GTK 3 + 4): Adwaita, or Adwaita-dark for a dark look, with the look's proportional sans, cursor and dark preference, plus `gtk.css` carrying the look's accent and surfaces (named colors and the `:root` vars libadwaita paints with); the dark-mode signal is `color-scheme`, written by `scoot look sync` from the active look (no `GTK_THEME` force: it would make libadwaita skip its own providers) |
 | Qt apps | `desktop.theme.targets.qt.enable` | bool | `true` | `qt6ct.conf` through `QT_QPA_PLATFORMTHEME=qt6ct` (plus `QT_PLUGIN_PATH` for its platformtheme and style): the Adwaita Qt style in the look's polarity, Adwaita icons, and a generated color scheme from the look's palette — dark looks get a dark palette, the light look a light one |
 | Cursor | `desktop.theme.targets.cursor.enable` | bool | `true` | Mocu at its native 24 px: the look layer names it for the compositor plus `XCURSOR_THEME`/`XCURSOR_SIZE` for X11 apps — the same art as the built-in fallback, as real theme files; the managed sync renders no cursor keys while the target is off |
-| Fonts | `desktop.theme.targets.fonts.enable` | bool | `true` | DejaVu Sans for sans-serif and system-ui (proportional UI text in GTK/Qt apps and the greeter), FiraCode Nerd Font for monospace (DejaVu Sans Mono for `radial-burst`), through fontconfig, and the look layer carries the bar's DroidSansM Nerd Font Propo file, whose glyphs carry the module icons; the managed sync renders no bar font while the target is off. The profile installs all three families (NixOS system-wide, home-manager per user with `fonts.fontconfig.enable` on by default) so `scoot look apply` resolves them; a family still missing falls back with a note instead of refusing |
+| Fonts | `desktop.theme.targets.fonts.enable` | bool | `true` | the look's sans for sans-serif and system-ui (proportional UI text in GTK/Qt apps and the greeter) and its mono for monospace, through fontconfig (Inter and JetBrains Mono on the shipped looks), and the look layer carries the bar's UI face file; the managed sync renders no bar font while the target is off. The profile installs the faces the look names (NixOS system-wide, home-manager per user with `fonts.fontconfig.enable` on by default) so `scoot look apply` resolves them; a family still missing falls back with a note instead of refusing |
 | Web-page fonts | `desktop.theme.fonts.compatPackages` | list of package | `[ pkgs.liberation_ttf pkgs.gyre-fonts ]` (about 9 MB; `[ ]` off Linux) | Installed with the fonts target. Liberation answers Arial, Times New Roman and Courier New, TeX Gyre answers Helvetica, Times and Courier, through fontconfig's metric aliases, so a page that names them keeps the sizes and line breaks it was written for. Set `[ ]` to skip them; every such name then falls back to fontconfig's default |
 | Login screen | `desktop.theme.targets.greeter.enable` | bool | `true` | the session wallpaper behind the login card, the dark setting, the look's ReGreet CSS and font — needs `greeter.enable` too |
 | Terminal | `desktop.theme.targets.terminal.enable` | bool | `true` | the look's `foot.ini` from the flake |
-| Prompt | `desktop.theme.targets.shell.enable` | bool | `true` | the look's `starship.toml` (`radial-burst` ships none: inert there) |
-| Editor | `desktop.theme.targets.editor.enable` | bool | `true` | the look's Helix config beside its theme (`radial-burst` ships none: inert there), plus the look's Neovim colorscheme, linked under its fixed name and loaded on demand, never selected |
+| Prompt | `desktop.theme.targets.shell.enable` | bool | `true` | the look's `starship.toml` |
+| Editor | `desktop.theme.targets.editor.enable` | bool | `true` | the look's Helix config beside its theme, plus the look's Neovim colorscheme, linked under its fixed name and loaded on demand, never selected |
 | Editor select | `desktop.theme.targets.editor.nvim.enable` | bool | `false` | select the linked Neovim colorscheme at startup (a `plugin/` file running `colorscheme scoot-look`); off leaves the scheme loaded but unselected, and home-manager's `programs.neovim` skips the selection (select the scheme in your own init) |
-| Monitor | `desktop.theme.targets.monitor.enable` | bool | `true` | the look's btop config beside its theme (`radial-burst` ships none, `music-desk` ships no theme: inert there) |
+| Monitor | `desktop.theme.targets.monitor.enable` | bool | `true` | the look's btop config beside its theme |
 | Input method | `desktop.theme.targets.inputMethod.enable` | bool | `true` | a generated `scoot-look` classic-UI theme (background and text, selection and border from the look's palette) plus the `classicui.conf` naming it — needs `inputMethod.enable` too |
 | Extra GTK keys | `desktop.theme.settings` | attrs of str | `{ }` | merged over the generated `settings.ini`: a value here wins per key |
 
@@ -176,7 +185,7 @@ winning.
 active look's layer, then the toolkit default. What Stylix sets in
 `settings` (where present) sits above the layer, so a live swap cannot
 change those keys. So `theme.settings.gtk-theme-name
-= "HighContrast"` beside `look = "music-desk"` replaces that one key
+= "HighContrast"` beside `look = "linen"` replaces that one key
 and keeps the rest of the look.
 
 `QT_PLUGIN_PATH` composes instead of replacing: the systemd user

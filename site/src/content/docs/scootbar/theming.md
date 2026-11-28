@@ -24,15 +24,15 @@ windows behind them; how the shadow uses the bar's margin is in
 [Shape, opacity and depth](./configure.md#shape-opacity-and-depth).
 `motion` (`none`, `ease-out` or `spring`), `motion-duration-ms`
 (0 to 1000) and `motion-bounce` (0 to 1) slide popups open; a look that sets none
-renders as before. Ginger-night (the default) takes a soft shadow; radial-burst
-takes a glow and a spring entrance.
+renders as before. `hearth` (the default) takes a soft shadow and a
+240 ms spring; `matte-ink` takes no shadow and no motion.
 
 A bar without scoot has no state link. It pins a rendered fragment
 instead:
 
 ```toml
 [look]
-layer = "/run/current-system/sw/share/scoot/rendered/moonrise/bar.toml"
+layer = "/run/current-system/sw/share/scoot/rendered/hearth/bar.toml"
 ```
 
 Without Nix, render the fragment with `scoot-look build` and point
@@ -44,11 +44,14 @@ The shipped looks, and what each gives the bar:
 
 | Look | Bar colors |
 |---|---|
-| `ginger-night` (default) | near-black, cream and ginger |
-| `music-desk` | paper, ink and blue |
-| `radial-burst` | plum, yellow and blue |
-| `moonrise` | navy, cream and amber |
-| `vinyl-sunset` | espresso, cream and orange |
+| `hearth` (default) | graphite, warm white and clay |
+| `linen` | paper, ink and blue |
+| `nocturne` | indigo, lavender and periwinkle |
+| `afterglow` | charcoal, white and coral, 80 % opaque |
+| `sumi` | ink, paper and gold |
+| `frostline` | navy, white and rose-peach, 55 % opaque |
+| `graphite` | near-black, white and indigo |
+| `matte-ink` | black, grey and amber |
 
 To opt out per target while the rest follows the look, use
 `programs.scoot.desktop.theme.targets.<name>.enable`, the namespace every

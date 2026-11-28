@@ -22,10 +22,10 @@ The locker follows the look: screen and indicator from its palette (a
 value in `lock.settings` winning per key, `theme.targets.lock.enable =
 false` dropping the themed block while the rest follows the look).
 Locked, the wallpaper shows behind everything, blurred, with the
-indicator always visible and a message saying what to do. The music-desk
+indicator always visible and a message saying what to do. A light
 palette over its blurred wallpaper:
 
-![The scoot lock screen in the music-desk look: the blurred wallpaper behind the always-visible indicator ring and an unlock message](../../../assets/idle-lock-screen.png)
+![The scoot lock screen in a light look: the blurred wallpaper behind the always-visible indicator ring and an unlock message](../../../assets/idle-lock-screen.png)
 
 Without a wallpaper the lock falls back to a navy screen, still with
 the indicator and the message; with no look at all it is the same navy

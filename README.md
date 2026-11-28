@@ -9,7 +9,7 @@ trailing motion lines](docs/assets/logo.png)
 that puts windows in columns on a strip that scrolls left and right. A
 new window never squeezes the others; the strip just gets longer.
 
-![The full scoot desktop in the ginger-night look: the bar with an unread count, two terminals, the launcher mid-search and two notification cards over the cat-peeking wallpaper](docs/assets/full-look.png)
+![The scoot desktop in the hearth look, the default: a floating capsule bar, two terminal columns, a notification card, and desert spires against a banded sun in the open third](docs/assets/hearth-desktop.webp)
 
 ## See it now
 

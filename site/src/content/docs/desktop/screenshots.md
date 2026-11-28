@@ -53,10 +53,10 @@ on the right screen first. `chooser = "slurp"` picks by clicking a
 screen, and `chooser = "none"` casts `outputName` (a connector name as
 `wayland-info` lists it, e.g. `"eDP-1"`) with no picker at all (leave
 it null and any output casts). Casts are capped at 30 frames per second
-(`maxFps`, `0` lifts the cap). The menu, in the moonrise look, over a
+(`maxFps`, `0` lifts the cap). The menu, in a navy look, over a
 call:
 
-![The output chooser over the session: a dmenu list naming each output, in moonrise navy and cream](../../../assets/screencast-chooser.png)
+![The output chooser over the session: a dmenu list naming each output, in navy and cream](../../../assets/screencast-chooser.png)
 
 One limit: scoot captures **outputs only**. There is no per-window
 capture source, so a call's window picker falls back to screens;

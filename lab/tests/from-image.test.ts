@@ -10,7 +10,7 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import { bundleEntries, bundleOf, urlBytes } from "../src/design"
-import { busyWarning, lookFromPixels, paletteRoles, repoint, sanitizeDisplay, sniffImage } from "../src/look-from-image"
+import { busyWarning, defaultBase, lookFromPixels, paletteRoles, repoint, sanitizeDisplay, sniffImage } from "../src/look-from-image"
 import { PRESETS } from "../src/tokens/presets"
 import type { PaletteRole } from "../src/tokens/schema"
 import { defaultDesktop } from "../src/tokens/desktop"
@@ -205,5 +205,15 @@ describe("over a base (--base)", () => {
     expect(repoint("workspaces.active-color", "#8e918d", old, roles)).toBe("#ff8800")
     expect(repoint("something", "#FFFFFF", old, roles)).toBe("#eeeeee")
     expect(repoint("something", "#abcdef", old, roles)).toBe("#999999")
+  })
+})
+
+describe("the default base", () => {
+  it("is hearth for a dark image and linen for a light one, as from_image.rs default_base", async () => {
+    expect(defaultBase("dark")).toBe("hearth")
+    expect(defaultBase("light")).toBe("linen")
+    const rust = readFileSync(fileURLToPath(new URL("../../crates/scoot-look/src/from_image.rs", import.meta.url)), "utf8")
+    expect(rust).toContain('Polarity::Dark => "hearth"')
+    expect(rust).toContain('Polarity::Light => "linen"')
   })
 })

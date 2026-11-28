@@ -52,14 +52,13 @@ yet: see [Use the binary cache](../binary-cache/).
 
 [scoot-iso](https://github.com/scoot-sh/scoot-iso) is a NixOS live
 and installer ISO built on the scoot compositor. Boot it from USB and you are in a
-full scoot session with no login prompt: the ginger-night look, the
+full scoot session with no login prompt: a scoot look, the
 bar, Firefox, and a welcome window. The live session never locks or
 blanks the screen, and nvim is the default editor. It has the same
 hardware support and features as the stock NixOS graphical installer.
 
 The installer writes a flake-based system with your choice of look
-(four scoot entries on its Desktop page, moonrise selected by
-default), the ReGreet login screen, and the same nvim default. The
+(scoot entries on its Desktop page), the ReGreet login screen, and the same nvim default. The
 installed system locks like a normal desktop. The installer needs the
 network: connect before you start it (a cable, or Wi-Fi with `nmtui`).
 
@@ -166,7 +165,7 @@ name everywhere below.
      programs.scoot = {
        enable = true;
        desktop.enable = true;
-       look = "ginger-night";  # the login screen and system fonts follow it
+       look = "hearth";  # the login screen and system fonts follow it
      };
 
      nix.settings = {
@@ -188,7 +187,7 @@ name everywhere below.
      programs.scoot = {
        enable = true;
        desktop.enable = true;
-       look = "ginger-night";
+       look = "hearth";
      };
 
      home.stateVersion = "26.05";
@@ -268,7 +267,7 @@ keeps the login screen.
      programs.scoot = {
        enable = true;
        desktop.enable = true;
-       look = "ginger-night";
+       look = "hearth";
      };
 
      home.username = "alice";
@@ -312,11 +311,11 @@ login screen. A plain run is for you only and adds no login-screen
 entry.
 
 ```sh
-curl -fsSL https://www.scoot.sh/install.sh | sh -s -- --system --look ginger-night
+curl -fsSL https://www.scoot.sh/install.sh | sh -s -- --system --look hearth
 ```
 
 ```sh
-curl -fsSL https://www.scoot.sh/install.sh | sh -s -- --look ginger-night
+curl -fsSL https://www.scoot.sh/install.sh | sh -s -- --look hearth
 ```
 
 You need `curl` (or `wget`) and `sh`: `sudo apt install curl` on
@@ -355,8 +354,12 @@ If you used `--system`, log out and pick **scoot** on your login screen.
   login-screen session can mix old user units with the newer system
   install. Either direction prints a note when the other copy exists.
   To remove the per-user copy: `install.sh --uninstall`.
-- `--look` installs the five [looks](../../scoot/theming/) under
+- `--look` installs the shipped [looks](../../scoot/theming/) under
   `<prefix>/share/scoot/looks` and applies one with `scoot look apply`.
+  A retired name (`ginger-night` and the rest, see
+  [Theming](../../scoot/theming/#looks-from-before-08)) installs the look
+  that replaced it, and says so. A release older than 0.8 ships the five
+  looks from before, and refuses a newer name.
   Your `config.toml` and `bar.toml` are never written, only read: the
   apply runs first, and only when it succeeds does a file still
   identical to an older `--look` run have its look keys removed so the

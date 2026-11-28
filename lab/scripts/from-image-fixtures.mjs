@@ -9,10 +9,11 @@
 //   SCOOT_LOOK_BIN=../target/debug/scoot-look node scripts/from-image-fixtures.mjs
 //
 // The synthetic pixel maps are written here too (deterministic); the real
-// ones (shipped wallpapers, a lab wallpaper) come from `scootbg sample-image`
-// and are checked in as they are:
+// ones (the wallpapers of three looks retired in 0.8, and afterglow's) come
+// from `scootbg sample-image` and are checked in as they are:
 //
-//   scootbg sample-image ../looks/moonrise/wallpaper.png > tests/fixtures/from-image/moonrise.ppm
+//   git show v0.7.24:looks/moonrise/wallpaper.png > /tmp/moonrise.png
+//   scootbg sample-image /tmp/moonrise.png > tests/fixtures/from-image/moonrise.ppm
 
 import { spawnSync } from "node:child_process"
 import { existsSync, writeFileSync } from "node:fs"

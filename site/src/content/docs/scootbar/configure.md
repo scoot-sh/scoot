@@ -240,7 +240,7 @@ against the config file's directory. Example:
 
 ```toml
 [look]
-layer = "/run/current-system/sw/share/scoot/rendered/moonrise/bar.toml"
+layer = "/run/current-system/sw/share/scoot/rendered/hearth/bar.toml"
 ```
 
 Reload: a plain `scootbar msg reload` re-reads the file and the layer;
