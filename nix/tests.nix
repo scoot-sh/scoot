@@ -18489,12 +18489,12 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #      indicator and the message still on; with the opt-out the
     #      settings still apply, so the locker is theirs over the
     #      fallback.
-    grep -F -x "color=1f1f28" ${idleTargetOffConf}
+    grep -F -x "color=2B3648" ${idleTargetOffConf}
     grep -F -x "ring-color=#123456" ${idleTargetOffConf}
     grep -F "image=/nix/store/" ${idleTargetOffConf}
     grep -F -x "scaling=fill" ${idleTargetOffConf}
     grep -F -x "indicator" ${idleTargetOffConf}
-    grep -F -x "color=1f1f28" ${idleNoLookConf}
+    grep -F -x "color=2B3648" ${idleNoLookConf}
     grep -F -x "ring-color=FFFFFF" ${idleNoLookConf}
     grep -F -x "text-color=FFFFFF" ${idleNoLookConf}
     grep -F "image=/nix/store/" ${idleNoLookConf}
