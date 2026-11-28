@@ -397,14 +397,12 @@ fn from_image_refuses_without_writing() {
 fn from_image_refuses_a_fifo_without_hanging() {
     let (scratch, catalog, _) = from_image_case("img-fifo");
     let fifo = scratch.path().join("pipe.png");
-    rustix::fs::mknodat(
-        rustix::fs::CWD,
-        &fifo,
-        rustix::fs::FileType::Fifo,
-        rustix::fs::Mode::from_raw_mode(0o600),
-        0,
-    )
-    .expect("a FIFO");
+    // mkfifo(1) rather than mknodat: rustix has no mknodat on macOS.
+    let made = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("mkfifo runs");
+    assert!(made.success(), "mkfifo makes a FIFO");
     let parent = scratch.path().join("user-looks");
     let error = create_from_image_into(
         "from-fifo",
