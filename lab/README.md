@@ -134,16 +134,37 @@ calm).
 
 Limits keep a spec from stalling the page: at most 24 layers, 12 blurred
 layers and 2 water layers, an estimated 40,000 elements, and a raster cost
-of 8 full-canvas filter passes. A blob, columns, aurora, texture or
-shadowed layer costs the share of the canvas its blurred box covers (at
-most 1 each), so large radii and heavy blur count; a water layer's mirror
-doubles both totals before it. `lab.validateWallpaper` reports a spec's
-`elements` and `raster`. Past a limit, the spec is refused with the reason;
-a scene that is refused or fails to render changes nothing. At the raster
-limit a scene takes about 0.6 s to rasterize at 1080p in headless Chromium's
-software rasterizer, and the page draws it once, to a bitmap, so switching
-workspaces does not redraw it. Building the markup is guarded separately
-(8 MB or 2.5 s).
+of 8.5 full-canvas filter passes (one Gaussian blur over the whole 1920x1080
+canvas is one pass; eight canvas-sized blurs fit). Every layer costs what it
+paints: each fill, gradient, pattern, mask and filter costs the share of the
+canvas it covers. Blurs, drop shadows and noise textures cost most, then
+masks (a pattern's fade and a sun's bands each mask the whole canvas), then
+gradients and patterns over the whole canvas. A water layer's mirror
+doubles the whole total before it. `lab.validateWallpaper` reports a spec's
+`elements` and `raster`. Past a limit, the spec is refused with the reason,
+and nothing changes.
+
+What the page guarantees, measured in headless Chromium's software
+rasterizer at 1080p on a 4 vCPU machine:
+
+- **The cost is an upper bound.** Across 300 random valid specs and the
+  worst cases found earlier, no spec took longer per pass than eight
+  canvas-sized blobs (about 600 ms) do, within 1.08x; the slowest took
+  0.95x their time. `lab/scripts/raster-fuzz.cjs` measures this.
+- **A hard ceiling backs it.** `lab.composeWallpaper` rasterizes the scene
+  before applying it and times the draw. A draw over 2 s changes nothing,
+  returns an error with the time it took, and the spec is refused at once
+  from then on in this browser.
+- **Reloads draw nothing.** Bitmaps are cached in the browser (IndexedDB),
+  keyed by scene, palette and size, so a reload paints the cached bitmap.
+  With eight blobs saved, a reload showed the bitmap in 0.8 s, against 1.6 s
+  when it rasterized. The page draws a scene once, so switching workspaces
+  does not redraw it.
+  Without IndexedDB the page still works and redraws on reload.
+
+A saved scene that is over the budget when the page loads (saved by an
+older build) is dropped. Building the markup is guarded separately (8 MB or
+2.5 s).
 
 A typical session (WebMCP tool names in brackets):
 

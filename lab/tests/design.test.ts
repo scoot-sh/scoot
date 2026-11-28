@@ -206,4 +206,15 @@ describe("a bad spec saved by an earlier build", () => {
     expect(st.state.look.title).toBe("restored")
     expect(st.state.look.lab?.["wallpaper-scene"]).toBeUndefined()
   })
+  it("drops a scene the old blur-only model let through and this one prices over the budget", () => {
+    // The reviewer's B-2b spec: valid before (2.3 passes), 7 s to compose.
+    const W = { type: "water", y: 0.3, mirror: 1, ripple: 2 }
+    const pattern22 = { version: 1, layers: [...Array.from({ length: 22 }, () => ({ type: "pattern", step: 4, size: 30, fade: "center" })), W, W] }
+    const look = JSON.parse(JSON.stringify(st.state.look))
+    look.title = "restored-heavy"
+    look.lab = { ...(look.lab ?? {}), "wallpaper-scene": pattern22 }
+    st.restoreState(JSON.stringify({ look, basePreset: "hearth", desktop: st.state.desktop, fidelity: "aspirational", drafts: {} }))
+    expect(st.state.look.title).toBe("restored-heavy")
+    expect(st.state.look.lab?.["wallpaper-scene"]).toBeUndefined()
+  })
 })

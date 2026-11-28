@@ -210,12 +210,14 @@ A future scootbg could render a spec itself at wallpaper-set time instead of
 loading a WebP (`gap:procedural-wallpaper`): per output, once, on its worker.
 In Chromium's rasterizer the flagship scenes take 0.3 to 0.6 s at 1080p and
 1 to 2 s at 4K, dominated by the Gaussian blurs and turbulence filters.
-The spec bounds that cost: a blurred or turbulence layer costs the share of
-the canvas its blurred box covers, a water mirror doubles everything before
-it, and the total may not pass 8 full-canvas passes, about 0.6 s at 1080p
-and 2.5 s at 4K in software (`lab/scripts/raster-timing.cjs` measures it).
-It also caps filtered layers at 12, water layers at 2 and estimated
-elements at 40,000. A CPU vector
+The spec bounds that cost: every layer costs the share of the canvas each
+of its fills, gradients, patterns, masks and filters covers, a water mirror
+doubles everything before it, and the total may not pass 8.5 full-canvas
+passes. Calibrated against 300 random valid specs, no valid spec
+rasterizes slower than eight canvas-sized blurs (about 0.6 s at 1080p, 2.5 s
+at 4K in software), within 1.08x (`lab/scripts/raster-fuzz.cjs`). It also
+caps filtered layers at 12, water layers at 2 and estimated elements at
+40,000. A CPU vector
 rasterizer (tiny-skia or resvg) would be the same order; after that it costs
 nothing per frame. What it buys: one small text file per look instead of a
 WebP per resolution, exact pixels at any output size, and a wallpaper that

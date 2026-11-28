@@ -30,11 +30,30 @@
 // fixed cases: each must be refused, or valid within the bound.
 //
 // Recorded fit, 2026-11-28 (4 vCPU container under concurrent cargo builds,
-// headless Chrome, software raster, N=300 SEED=1), with COST as in cost.ts:
-//   blobs8 reference: 545-640 ms raw, score 8.15, about 72 ms per pass
-//   (see RESULTS below, filled in from the run).
-//
-// RESULTS
+// headless Chrome, software raster), with COST as in cost.ts and
+// LIMITS.raster = 8.5. blobs8 scores 8.32 and took 494-686 ms raw over the
+// runs (about 72 ms per pass).
+//   N=300 SEED=4: ratio median 0.23, p90 0.50, max 0.94; slowest valid spec
+//     527 ms raw = 0.95x blobs8 (22 ridges, raster 8.44).
+//   REPLAY of the 45 worst samples of three earlier runs (fit in progress):
+//     max 1.08 (8 textures, raster 8.2, 522 ms), then 1.00 (#275: blobs,
+//     waves, patterns), 0.95 (4 blobs + 2 water, 546 ms).
+//   Fixed cases: all of the reviewer's B-2b specs refused (pattern22+2 water
+//     81.6, sun22+2 water 101.8, ridges22+2 water 99.3, pattern24 21.8,
+//     glow22+2 water 14.7, mix22+2 water 94.6, ridges+7 shadows 18.1);
+//     valid: pattern24 without fade 0.55-0.57, textures8 0.80,
+//     textures3+water+texture 0.62-0.67.
+// What the fit changed, worst offender first: the earlier model costed only
+// blurs (pattern masks, sun bands, mist gradients and glows were free); then
+// aurora rays overlap (costed by their own area, not the curtain's box: 1.42
+// first measured), a drop shadow costs 2.4 blurs over its input's box (7
+// nested shadows measured 168 ms each), a texture's noise ignores its clip,
+// and inverted halftones fill every cell (1.05). The NNLS cross-check fits
+// lower coefficients than COST everywhere (base 0.09, gradient 0.06, pattern
+// 0.07, mask 0.11, blur 0.15 of a pass per canvas, ...): COST is a bound, not
+// a mean. The 20 highest ratios (CONFIRM) are re-measured between two fresh
+// references, against load spikes (an earlier run read one sample at 174 ms,
+// then 55).
 
 const URL_ = process.argv[2] ?? "http://localhost:5423/"
 const N = Number(process.env.N ?? 300)
