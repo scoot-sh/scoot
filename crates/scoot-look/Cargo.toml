@@ -35,3 +35,7 @@ path = "src/main.rs"
 # workspace lockfile (via `scootctl`), so this adds no new package.
 [dev-dependencies]
 tempfile = "3"
+# Tests only: decodes the shipped wallpapers for the `--from-image` test
+# over them (tests/from_image.rs). Already in the lockfile (scootbg, scoot),
+# and never in the binary's closure: the crate itself decodes no image.
+png = "0.18"

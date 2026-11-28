@@ -116,8 +116,9 @@ pub enum Command {
     Sync { no_toolkit: bool },
     /// Show or persist the toolkit writes (`on` or `off`).
     Toolkit { action: Option<bool> },
-    /// A source look under `user-looks/` extending a catalog base.
-    New { name: String, base: String },
+    /// A source look under `user-looks/`: extending a catalog base, or
+    /// generated from an image.
+    New { name: String, source: NewSource },
     /// Validate and apply a source directory on every save, until
     /// interrupted.
     Watch {
@@ -157,6 +158,22 @@ pub enum Command {
     Auto { action: auto::Action },
 }
 
+/// Where `new` starts a look from.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NewSource {
+    /// `--from BASE`: a child of a catalog look.
+    Base(String),
+    /// `--from-image PATH [--dark|--light]`: a whole look generated from
+    /// the image, which becomes its wallpaper.
+    Image {
+        path: PathBuf,
+        polarity: Option<scoot_look::schema::Polarity>,
+        /// `--base LOOK`: extend this source look, overriding only the
+        /// colors the image decides.
+        base: Option<String>,
+    },
+}
+
 /// Which catalog step a `Cycle` command takes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum CycleStep {
@@ -185,7 +202,7 @@ pub const LOOK_USAGE: &str = "\
     look pick [--json]
     look sync [--no-toolkit] [--json]
     look toolkit [on|off] [--json]
-    look new NAME --from BASE [--json]
+    look new NAME (--from BASE | --from-image PATH [--dark | --light] [--base LOOK]) [--json]
     look watch DIR [--no-toolkit] [--origin shipped|declared|user|installed] [--json]
     look preview [NAME] [--capture] [--out FILE] [--width N] [--height N] [--timeout SECS] [--origin shipped|declared|user|installed] [--json]
     look install PATH|GIT-URL [--trust] [--json]
@@ -441,9 +458,13 @@ COMMANDS:
                 render without their pieces
     toolkit     show whether the toolkit step is on, or persist
                 `toolkit on|off` in look.json
-    new         start a user-authored look under `user-looks/` extending a
+    new         start a user-authored look under `user-looks/`: extending a
                 catalog base (`--from`, shipped, declared or user, never
-                installed)
+                installed), or generated from an image (`--from-image`:
+                palette, terminal colors and wallpaper from the picture,
+                every contrast pair held to the shipped bars; polarity
+                from the image unless --dark or --light; --base LOOK
+                extends a designed look and overrides only its colors)
     watch       validate and apply a source directory on every save,
                 debounced, rendering into one reused cache slot; an invalid
                 save is refused loudly and the last good look stays; runs
@@ -843,31 +864,79 @@ fn parse_seconds(value: &str) -> Result<u64, Error> {
     }
 }
 
-/// `new NAME --from BASE`: the name is positional, the base rides
-/// `--from` (spelled `--from BASE` or `--from=BASE`).
+/// One `--flag VALUE` or `--flag=VALUE` into `slot`, once: `Ok(false)`
+/// when `word` is not `flag`.
+fn flag_value(
+    word: &str,
+    flag: &str,
+    missing: &'static str,
+    slot: &mut Option<String>,
+    words: &mut std::slice::Iter<'_, String>,
+) -> Result<bool, Error> {
+    let given = if word == flag {
+        let value = words.next().ok_or(Error::Missing(missing))?;
+        refuse_flag_shaped(value)?;
+        value.clone()
+    } else if let Some(value) = word.strip_prefix(flag).and_then(|w| w.strip_prefix('=')) {
+        if value.is_empty() {
+            return Err(Error::Missing(missing));
+        }
+        refuse_flag_shaped(value)?;
+        value.to_owned()
+    } else {
+        return Ok(false);
+    };
+    if slot.is_some() {
+        return Err(Error::Unknown(word.to_owned()));
+    }
+    *slot = Some(given);
+    Ok(true)
+}
+
+/// `new NAME (--from BASE | --from-image PATH [--dark|--light])`: the name
+/// is positional; the base rides `--from` and the image `--from-image`
+/// (each spelled `--flag VALUE` or `--flag=VALUE`), one of the two.
+/// `--dark`/`--light` force the generated look's polarity and go only
+/// with `--from-image`.
 fn parse_new(positionals: &[String]) -> Result<Command, Error> {
+    const MISSING: &str = "a base look after --from, or an image after --from-image";
     let mut name: Option<String> = None;
     let mut base: Option<String> = None;
-    let mut words = positionals.iter().peekable();
+    let mut image: Option<String> = None;
+    let mut image_base: Option<String> = None;
+    let mut polarity: Option<scoot_look::schema::Polarity> = None;
+    let mut words = positionals.iter();
     while let Some(word) = words.next() {
-        if word == "--from" {
-            let value = words
-                .next()
-                .ok_or(Error::Missing("a base look after --from"))?;
-            refuse_flag_shaped(value)?;
-            if base.is_some() {
+        if flag_value(
+            word,
+            "--from",
+            "a base look after --from",
+            &mut base,
+            &mut words,
+        )? || flag_value(
+            word,
+            "--from-image",
+            "an image after --from-image",
+            &mut image,
+            &mut words,
+        )? || flag_value(
+            word,
+            "--base",
+            "a base look after --base",
+            &mut image_base,
+            &mut words,
+        )? {
+            continue;
+        }
+        if word == "--dark" || word == "--light" {
+            if polarity.is_some() {
                 return Err(Error::Unknown(word.clone()));
             }
-            base = Some(value.clone());
-        } else if let Some(value) = word.strip_prefix("--from=") {
-            if value.is_empty() {
-                return Err(Error::Missing("a base look after --from"));
-            }
-            refuse_flag_shaped(value)?;
-            if base.is_some() {
-                return Err(Error::Unknown(word.clone()));
-            }
-            base = Some(value.to_owned());
+            polarity = Some(if word == "--dark" {
+                scoot_look::schema::Polarity::Dark
+            } else {
+                scoot_look::schema::Polarity::Light
+            });
         } else if name.is_none() {
             refuse_flag_shaped(word)?;
             name = Some(word.clone());
@@ -876,10 +945,43 @@ fn parse_new(positionals: &[String]) -> Result<Command, Error> {
         }
     }
     let name = name.ok_or(Error::Missing("a look name"))?;
-    let base = base.ok_or(Error::Missing("a base look after --from"))?;
     check_name(&name)?;
-    check_name(&base)?;
-    Ok(Command::New { name, base })
+    let source = match (base, image) {
+        (Some(_), Some(image)) => {
+            return Err(Error::Invalid {
+                what: "source (give --from or --from-image, not both)",
+                value: image,
+            });
+        }
+        (Some(base), None) => {
+            if image_base.is_some() {
+                return Err(Error::Invalid {
+                    what: "flag (--base goes with --from-image; --from already names the base)",
+                    value: "--base".to_owned(),
+                });
+            }
+            if let Some(polarity) = polarity {
+                return Err(Error::Invalid {
+                    what: "flag (--dark and --light go with --from-image)",
+                    value: format!("--{}", polarity.as_str()),
+                });
+            }
+            check_name(&base)?;
+            NewSource::Base(base)
+        }
+        (None, Some(image)) => {
+            if let Some(base) = &image_base {
+                check_name(base)?;
+            }
+            NewSource::Image {
+                path: PathBuf::from(image),
+                polarity,
+                base: image_base,
+            }
+        }
+        (None, None) => return Err(Error::Missing(MISSING)),
+    };
+    Ok(Command::New { name, source })
 }
 
 /// `watch DIR [--no-toolkit] [--origin ...]`: the directory is
@@ -1252,7 +1354,19 @@ pub fn run(look: &Look) -> Result<(), String> {
         Command::PreviewRevert { from, after } => run_preview_revert(look, *from, *after),
         Command::Sync { no_toolkit } => run_sync(look, *no_toolkit),
         Command::Toolkit { action } => run_toolkit(look, *action),
-        Command::New { name, base } => run_new(look, name, base),
+        Command::New {
+            name,
+            source: NewSource::Base(base),
+        } => run_new(look, name, base),
+        Command::New {
+            name,
+            source:
+                NewSource::Image {
+                    path,
+                    polarity,
+                    base,
+                },
+        } => run_new_from_image(look, name, path, *polarity, base.as_deref()),
         Command::Watch {
             dir,
             no_toolkit,
@@ -2603,6 +2717,115 @@ fn run_new(look: &Look, name: &str, base: &str) -> Result<(), String> {
     } else {
         Err(format!(
             "invalid: {name} (the directory stays: fix it and re-run)"
+        ))
+    }
+}
+
+/// The busy-bar warning, when the image's bar band is busy.
+fn busy_bar_warning(bar: &scoot_look::from_image::BarBand) -> Option<String> {
+    bar.busy.then(|| {
+        format!(
+            "the image is busy behind the bar (local lightness spread {:.2}, calm is under {:.2}): \
+             crop it so its top is calmer, or make the bar opaque with `[opacity] bar = 1.0`",
+            bar.local,
+            scoot_look::from_image::BUSY_LOCAL
+        )
+    })
+}
+
+/// Generates a user-authored look from an image: the image copied in as its
+/// wallpaper, the palette and terminal colors from its pixels. Validated
+/// before success is reported; a look that does not validate is removed.
+fn run_new_from_image(
+    look: &Look,
+    name: &str,
+    image: &Path,
+    polarity: Option<scoot_look::schema::Polarity>,
+    base: Option<&str>,
+) -> Result<(), String> {
+    let catalog = discover();
+    let made = new::create_from_image(name, image, polarity, base, &catalog)?;
+    let checks = apply::ProdChecks::new();
+    let validation =
+        match apply::validate_dir(&made.dir, Origin::User, &catalog, &checks, false, None) {
+            Ok(validation) => validation,
+            Err(error) => {
+                std::fs::remove_dir_all(&made.dir).ok();
+                return Err(format!("{error} (nothing was kept)"));
+            }
+        };
+    let mut warnings = validation.warnings.clone();
+    warnings.extend(made.warnings.iter().cloned());
+    let busy = busy_bar_warning(&made.generated.bar);
+    warnings.extend(busy.iter().cloned());
+    let valid = validation.errors.is_empty();
+    if !valid {
+        std::fs::remove_dir_all(&made.dir).ok();
+    }
+    let g = &made.generated;
+    if look.json {
+        let mut doc = scoot_look::from_image::to_json(g);
+        let extra = serde_json::json!({
+            "created": if valid { serde_json::json!(made.dir) } else { serde_json::Value::Null },
+            "name": name,
+            "image": made.image,
+            "extends": base,
+            "source": image,
+            "valid": valid,
+            "errors": validation.errors,
+            "warnings": warnings,
+            "notes": validation.notes,
+        });
+        if let (Some(doc), serde_json::Value::Object(extra)) = (doc.as_object_mut(), extra) {
+            doc.extend(extra);
+        }
+        output::print_line(&serde_json::to_string_pretty(&doc).unwrap_or_default())
+            .map_err(|error| error.to_string())?;
+    } else if valid {
+        output::print_line(&format!("created: {}", made.dir.display()))
+            .map_err(|error| error.to_string())?;
+        output::print_line(&format!(
+            "polarity: {} ({})",
+            g.polarity.as_str(),
+            if g.polarity_from_image {
+                "from the image; --dark or --light to choose"
+            } else {
+                "as asked"
+            }
+        ))
+        .map_err(|error| error.to_string())?;
+        let source = match g.roles.accent_source {
+            scoot_look::from_image::AccentSource::Cluster(_) => "from the image",
+            scoot_look::from_image::AccentSource::Hue(_) => {
+                "the image has no color vivid enough: a hue chosen for it"
+            }
+            scoot_look::from_image::AccentSource::Foreground => "the foreground",
+        };
+        output::print_line(&format!(
+            "palette: background {}, foreground {}, accent {} ({source})",
+            g.roles.background, g.roles.foreground, g.roles.accent
+        ))
+        .map_err(|error| error.to_string())?;
+        for warning in &warnings {
+            output::print_line(&format!("warning: {name}: {warning}"))
+                .map_err(|error| error.to_string())?;
+        }
+        warn_all(&validation.notes);
+        output::warn(format_args!(
+            "note: edit {}, then `scoot look watch {}` to try it live",
+            made.dir.join("look.toml").display(),
+            made.dir.display()
+        ));
+    } else {
+        for error in &validation.errors {
+            output::warn(format_args!("error: {error}"));
+        }
+    }
+    if valid {
+        Ok(())
+    } else {
+        Err(format!(
+            "invalid: {name} (nothing was kept: the generated look did not validate)"
         ))
     }
 }

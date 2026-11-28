@@ -72,6 +72,7 @@
 pub mod allowlist;
 pub mod catalog;
 pub mod contrast;
+pub mod from_image;
 pub mod grammar;
 pub mod import;
 pub mod ladder;

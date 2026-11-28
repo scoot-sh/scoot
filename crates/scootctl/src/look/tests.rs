@@ -4,8 +4,9 @@ use std::path::PathBuf;
 
 use scoot_look::Origin;
 
-use super::{Command, parse_look};
+use super::{Command, NewSource, parse_look};
 use crate::cli::Error;
+use scoot_look::schema::Polarity;
 
 fn parse(args: &[&str]) -> Result<super::Look, Error> {
     parse_look(args.iter().map(|arg| (*arg).to_owned()))
@@ -469,22 +470,26 @@ fn apply_trust_and_editor_opt_outs_parse() {
 
 #[test]
 fn new_takes_a_name_and_a_base() {
+    let base = |name: &str| Command::New {
+        name: "my-look".to_owned(),
+        source: NewSource::Base(name.to_owned()),
+    };
     assert_eq!(
         command(&["new", "my-look", "--from", "moonrise"]),
-        Ok(Command::New {
-            name: "my-look".to_owned(),
-            base: "moonrise".to_owned(),
-        })
+        Ok(base("moonrise"))
     );
     assert_eq!(
         command(&["new", "my-look", "--from=moonrise"]),
-        Ok(Command::New {
-            name: "my-look".to_owned(),
-            base: "moonrise".to_owned(),
-        })
+        Ok(base("moonrise"))
     );
     assert_eq!(
         command(&["new", "my-look"]),
+        Err(Error::Missing(
+            "a base look after --from, or an image after --from-image"
+        ))
+    );
+    assert_eq!(
+        command(&["new", "my-look", "--from"]),
         Err(Error::Missing("a base look after --from"))
     );
     assert_eq!(
@@ -503,6 +508,119 @@ fn new_takes_a_name_and_a_base() {
         Err(Error::Invalid {
             what: "look name",
             value: "LOUD".to_owned(),
+        })
+    );
+}
+
+#[test]
+fn new_takes_an_image_and_a_polarity() {
+    let image = |path: &str, polarity| Command::New {
+        name: "mine".to_owned(),
+        source: NewSource::Image {
+            path: PathBuf::from(path),
+            polarity,
+            base: None,
+        },
+    };
+    assert_eq!(
+        command(&["new", "mine", "--from-image", "wall.jpg"]),
+        Ok(image("wall.jpg", None))
+    );
+    assert_eq!(
+        command(&["new", "--from-image=wall.jpg", "mine", "--light"]),
+        Ok(image("wall.jpg", Some(Polarity::Light)))
+    );
+    assert_eq!(
+        command(&["new", "mine", "--dark", "--from-image", "~/w.png"]),
+        Ok(image("~/w.png", Some(Polarity::Dark)))
+    );
+    assert_eq!(
+        command(&["new", "mine", "--from-image"]),
+        Err(Error::Missing("an image after --from-image"))
+    );
+    assert_eq!(
+        command(&["new", "mine", "--from-image="]),
+        Err(Error::Missing("an image after --from-image"))
+    );
+    assert_eq!(
+        command(&["new", "mine", "--from-image", "a.png", "--dark", "--light"]),
+        Err(Error::Unknown("--light".to_owned()))
+    );
+    assert_eq!(
+        command(&[
+            "new",
+            "mine",
+            "--from-image",
+            "a.png",
+            "--from-image",
+            "b.png"
+        ]),
+        Err(Error::Unknown("--from-image".to_owned()))
+    );
+    assert_eq!(
+        command(&["new", "mine", "--from", "moonrise", "--from-image", "a.png"]),
+        Err(Error::Invalid {
+            what: "source (give --from or --from-image, not both)",
+            value: "a.png".to_owned(),
+        })
+    );
+    assert_eq!(
+        command(&["new", "mine", "--from", "moonrise", "--dark"]),
+        Err(Error::Invalid {
+            what: "flag (--dark and --light go with --from-image)",
+            value: "--dark".to_owned(),
+        })
+    );
+    assert_eq!(
+        command(&["new", "mine", "--dark"]),
+        Err(Error::Missing(
+            "a base look after --from, or an image after --from-image"
+        ))
+    );
+    assert_eq!(
+        command(&["new", "mine", "--from-image", "a.png", "--base", "moonrise"]),
+        Ok(Command::New {
+            name: "mine".to_owned(),
+            source: NewSource::Image {
+                path: PathBuf::from("a.png"),
+                polarity: None,
+                base: Some("moonrise".to_owned()),
+            },
+        })
+    );
+    assert_eq!(
+        command(&[
+            "new",
+            "mine",
+            "--base=hearth",
+            "--from-image=a.png",
+            "--light"
+        ]),
+        Ok(Command::New {
+            name: "mine".to_owned(),
+            source: NewSource::Image {
+                path: PathBuf::from("a.png"),
+                polarity: Some(Polarity::Light),
+                base: Some("hearth".to_owned()),
+            },
+        })
+    );
+    assert_eq!(
+        command(&["new", "mine", "--from-image", "a.png", "--base", "LOUD"]),
+        Err(Error::Invalid {
+            what: "look name",
+            value: "LOUD".to_owned(),
+        })
+    );
+    assert_eq!(
+        command(&["new", "mine", "--from-image", "a.png", "--base"]),
+        Err(Error::Missing("a base look after --base"))
+    );
+    assert_eq!(
+        command(&["new", "mine", "--from", "moonrise", "--base", "hearth"]),
+        Err(Error::Invalid {
+            what: "flag (--base goes with --from-image; --from already names the base)",
+            value: "--base".to_owned(),
         })
     );
 }

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 // Every look leaf, grouped as the look-format reference groups them. Unset
 // leaves show the fallback scoot resolves them to.
-import { computed } from "vue"
+import { computed, ref } from "vue"
+import { lab } from "../agent"
 import { setToken } from "../edit"
 import { state } from "../state"
+import { PRESETS } from "../tokens/presets"
 import { resolveLook } from "../tokens/resolve"
 import { LEAVES, getLeaf } from "../tokens/schema"
 import { fieldKind } from "./fields"
@@ -45,6 +47,25 @@ const terminal = computed(() => state.look.terminal?.colors ?? null)
 function setAnsi(i: number, e: Event) {
   setToken(`terminal.colors.${i}`, (e.target as HTMLInputElement).value)
 }
+const fromImageNote = ref("")
+const fromImagePolarity = ref<"auto" | "dark" | "light">("auto")
+const fromImageBase = ref("")
+const bases = PRESETS.map((p) => p.name)
+async function fromImage(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ""
+  if (!file) return
+  fromImageNote.value = "Reading the image…"
+  const r = await lab.lookFromImage({
+    file,
+    polarity: fromImagePolarity.value === "auto" ? undefined : fromImagePolarity.value,
+    base: fromImageBase.value || undefined,
+  })
+  fromImageNote.value = r.ok
+    ? `${r.polarity} look, accent ${r.palette.accent}${"cluster" in (r.accentSource as object) ? " from the image" : ""}.${r.warnings.length ? ` Warning: ${r.warnings.join(" ")}` : ""}`
+    : r.error
+}
 function upload(e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0]
   if (!file) return
@@ -56,6 +77,28 @@ function upload(e: Event) {
 
 <template>
   <div class="stack">
+    <Section title="From an image" note="A whole look from a picture, as `scoot look new NAME --from-image PATH` makes it: colors from the image, every contrast pair passing.">
+      <label class="upload wide">
+        <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="Make a look from an image" @change="fromImage" />
+        Make a look from an image…
+      </label>
+      <label class="polarity wide">
+        polarity
+        <select v-model="fromImagePolarity" aria-label="from-image polarity">
+          <option value="auto">from the image</option>
+          <option value="dark">dark</option>
+          <option value="light">light</option>
+        </select>
+      </label>
+      <label class="polarity wide">
+        base
+        <select v-model="fromImageBase" aria-label="from-image base">
+          <option value="">none: scoot's default fonts and shape</option>
+          <option v-for="b in bases" :key="b" :value="b">{{ b }}: keep its structure, repaint it</option>
+        </select>
+      </label>
+      <p v-if="fromImageNote" class="note wide" role="status">{{ fromImageNote }}</p>
+    </Section>
     <Section v-for="g in groups" :key="g.key" :title="g.title" :note="g.note">
       <TokenField
         v-for="leaf in leaves(g.key)"
@@ -136,5 +179,12 @@ function upload(e: Event) {
 }
 .upload input {
   display: none;
+}
+.polarity {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--lab-dim);
+  font-size: 13px;
 }
 </style>

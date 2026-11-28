@@ -41,6 +41,8 @@ scootbg apply-config --profile scoot '{"color":"#1e1e2e"}'
                                       # what scoot runs with its [wallpaper] section
 scootbg check-image ~/Pictures/hills.jpg
                                       # validate a file without showing it (exit 0/1)
+scootbg sample-image ~/Pictures/hills.jpg > hills.ppm
+                                      # its pixels, at most 256 px a side, as a pixel map
 scootbg --help                        # and `scootbg COMMAND --help`
 scootbg --help --json                 # the same content as JSON (see below)
 ```
@@ -248,6 +250,24 @@ a directory, a FIFO, a device, a missing file, an unknown format and a
 corrupt or oversize image refuse with exit 1, naming the reason. Opening
 cannot hang: the file is opened without blocking and refused unless it is
 a regular file.
+
+
+
+## `sample-image`
+
+**`scootbg sample-image PATH`** prints an image's pixels at a bounded
+size: what `scoot look new --from-image` reads to build a look from a
+wallpaper. The file is checked exactly as `check-image` checks it (byte
+cap, pixel cap, full decode), then area-averaged in its displayed
+orientation (EXIF applied) to at most 256 pixels on its long edge.
+Transparency is flattened over black. The output on stdout is a binary
+pixel map: `P6`, the width and height, `255`, then three bytes a pixel.
+An image already that small is written pixel for pixel. Whatever
+`check-image` refuses exits 1, naming the reason.
+
+```sh
+scootbg sample-image ~/Pictures/hills.jpg > hills.ppm
+```
 
 
 

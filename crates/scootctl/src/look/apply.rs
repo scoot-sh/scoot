@@ -4546,6 +4546,13 @@ fn sniff_image(path: &Path) -> Option<&'static str> {
     let mut head = [0u8; 12];
     let mut file = std::fs::File::open(path).ok()?;
     let n = file.read(&mut head).ok()?;
+    sniff_format(&head[..n])
+}
+
+/// The image format of a file's first bytes (at least 12 for WebP), as
+/// [`sniff_image`] names it: `PNG`, `JPEG`, `GIF` or `WebP`.
+pub(crate) fn sniff_format(head: &[u8]) -> Option<&'static str> {
+    let n = head.len();
     if n >= 8 && head[..8] == [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n'] {
         Some("PNG")
     } else if n >= 3 && head[..3] == [0xFF, 0xD8, 0xFF] {
@@ -4609,7 +4616,7 @@ impl Default for ProdChecks {
 
 /// Finds a helper binary: beside this binary first (a release tarball lays
 /// `scoot`, `scootbg` and `scootbar` in one `bin/` dir), then on `PATH`.
-fn find_binary(name: &str) -> Option<PathBuf> {
+pub(crate) fn find_binary(name: &str) -> Option<PathBuf> {
     if let Ok(exe) = std::env::current_exe()
         && let Some(bin) = exe.parent()
     {

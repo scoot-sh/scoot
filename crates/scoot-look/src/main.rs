@@ -10,6 +10,7 @@
 //! scoot-look build looks/moonrise --out /tmp/moonrise --wallpaper-abs /tmp/moonrise/wallpaper.png
 //! scoot-look build my-green --out /tmp/my-green --catalog ./catalog --name my-green
 //! scoot-look import-base16 scheme.yaml [--name NAME] [--extends LOOK] [--out user-looks/NAME]
+//! scoot-look from-pixels sample.ppm [--dark|--light] [--name NAME] [--toml]
 //! ```
 //!
 //! `validate` and `build` take `--name NAME` to check the look's `name`
@@ -30,10 +31,17 @@
 //! scheme's slug, `--extends` to emit a child of that look, and `--out`
 //! to write `<dir>/look.toml` (without it the `look.toml` goes to
 //! stdout, for the caller to place under `user-looks/`).
+//! `from-pixels` runs the `--from-image` generator
+//! (`scoot_look::from_image`) over a binary pixel map (`P6`, at most 256
+//! pixels a side, what `scootbg sample-image` writes) and prints the
+//! generation as JSON, or with `--toml` the `look.toml` it writes (named
+//! `--name`, default `from-pixels`). The design lab's parity fixtures are
+//! this JSON.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use scoot_look::schema::Polarity;
 use scoot_look::{
     ImportOptions, Origin, RenderInputs, STATIC_LEAVES, check_contrast, check_static_leaf,
     format_ratio, import_base16, render_bar, render_foot, render_fuzzel, render_greet,
@@ -53,6 +61,7 @@ fn usage() -> ! {
     eprintln!(
         "  scoot-look import-base16 <file> [--name NAME] [--extends LOOK] [--out <dir>] [--origin shipped|declared|user|installed]"
     );
+    eprintln!("  scoot-look from-pixels <file.ppm> [--dark|--light] [--name NAME] [--toml]");
     std::process::exit(2);
 }
 
@@ -236,7 +245,66 @@ fn main() {
                 origin,
             );
         }
+        "from-pixels" => {
+            let file = args.next().unwrap_or_else(|| usage());
+            let mut polarity = None;
+            let mut name = "from-pixels".to_owned();
+            let mut toml = false;
+            while let Some(flag) = args.next() {
+                match flag.as_str() {
+                    "--dark" if polarity.is_none() => polarity = Some(Polarity::Dark),
+                    "--light" if polarity.is_none() => polarity = Some(Polarity::Light),
+                    "--name" => name = args.next().unwrap_or_else(|| usage()),
+                    "--toml" => toml = true,
+                    _ => usage(),
+                }
+            }
+            from_pixels(Path::new(&file), polarity, &name, toml);
+        }
         _ => usage(),
+    }
+}
+
+/// `from-pixels`: the generation over a pixel map, as JSON or `look.toml`.
+fn from_pixels(file: &Path, polarity: Option<Polarity>, name: &str, toml: bool) {
+    use scoot_look::from_image::{Emit, MAX_PPM_BYTES, build, parse_ppm, to_json};
+    let fail = |e: String| -> ! {
+        eprintln!("error: {e}");
+        std::process::exit(1);
+    };
+    if !scoot_look::grammar::is_name(name) {
+        fail(format!("`{name}` is not a look name ([a-z0-9-]{{1,32}})"));
+    }
+    let bytes = read_regular_file(file).unwrap_or_else(|e| fail(e));
+    if bytes.len() > MAX_PPM_BYTES {
+        fail(format!(
+            "{} is {} bytes: a pixel map of at most 256x256 is at most {MAX_PPM_BYTES}",
+            file.display(),
+            bytes.len()
+        ));
+    }
+    let image = parse_ppm(&bytes).unwrap_or_else(|e| fail(e));
+    let source = file
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default()
+        .to_owned();
+    let emit = Emit {
+        name,
+        image: None,
+        source: &source,
+        base: None,
+    };
+    let (generated, text, warnings) = build(&image, polarity, &emit).unwrap_or_else(|e| fail(e));
+    if toml {
+        print!("{text}");
+    } else {
+        let mut json = to_json(&generated);
+        json["warnings"] = serde_json::json!(warnings);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json).unwrap_or_default()
+        );
     }
 }
 

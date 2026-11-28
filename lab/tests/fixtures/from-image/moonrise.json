@@ -1,0 +1,77 @@
+{
+  "accent_source": {
+    "cluster": 5
+  },
+  "bar": {
+    "busy": false,
+    "local": 0.03291367801529115,
+    "rows": 7,
+    "stdev": 0.18409335370368454
+  },
+  "clusters": [
+    {
+      "color": "#000000",
+      "share": 0.47905156537753224
+    },
+    {
+      "color": "#324156",
+      "share": 0.17259438305709024
+    },
+    {
+      "color": "#544858",
+      "share": 0.0909683855125844
+    },
+    {
+      "color": "#a15960",
+      "share": 0.08049416820135052
+    },
+    {
+      "color": "#724f5c",
+      "share": 0.07147790055248619
+    },
+    {
+      "color": "#fe9650",
+      "share": 0.05835635359116022
+    },
+    {
+      "color": "#020101",
+      "share": 0.02923572744014733
+    },
+    {
+      "color": "#22191d",
+      "share": 0.017821516267648864
+    }
+  ],
+  "mean_lightness": 0.23117407918968694,
+  "palette": {
+    "accent": "#fe9650",
+    "accent-fg": "#1a1416",
+    "background": "#1a1416",
+    "border": "#795d4c",
+    "dim": "#91898b",
+    "foreground": "#ede6e8",
+    "surface": "#241f20",
+    "urgent": "#f26a90"
+  },
+  "polarity": "dark",
+  "polarity_from_image": true,
+  "terminal": [
+    "#2b2426",
+    "#eb8183",
+    "#6dba70",
+    "#d49838",
+    "#6ca6f5",
+    "#d883c1",
+    "#00bbc3",
+    "#91898b",
+    "#71696b",
+    "#ff9fa0",
+    "#81d584",
+    "#f2af48",
+    "#92c0ff",
+    "#f799de",
+    "#00d7e0",
+    "#ede6e8"
+  ],
+  "warnings": []
+}

@@ -101,6 +101,7 @@ in a browser with WebMCP (`document.modelContext`), as tools:
   | `lab.describeTokens()` | every settable path (look leaves, `apps.<app>.<key>`, `lab.*`, `desktop.*`) with its type, range or options and fallback; the palette roles and what each falls back to; the bundled fonts |
   | `lab.setToken(path, value, slot?)`, `lab.setTokens({...})` | `palette.accent`, `apps.scootbar.bar.padding`, `lab.hairline`, `desktop.layout.gap`; `null` unsets; refused values return the reason; a font the lab does not bundle is set but returns a warning (scoot uses it if fontconfig finds it, the lab draws a fallback) |
   | `lab.generateFromSeeds({ base, accent, contrast }, slot?)` | repaint from three seeds, keeping fonts, shape and wallpaper |
+  | `await lab.lookFromImage({ file \| dataUrl, polarity?, name?, base?, slot? })` | a whole look from an image, as `scoot look new NAME --from-image PATH` makes it (see [Looks from an image](#looks-from-an-image)); WebMCP `lab_look_from_image` takes `dataUrl` |
   | `lab.toggleSurface(name, on?)`, `lab.setPopup(kind)` | wallpaper, windows, bar, popup, launcher, notifications, osd, lock, agent |
   | `lab.scene(action, index?)`, `lab.setNotifications(n)` | focus-left, focus-right, or workspace 0-3 (0: terminal, music, browser; 1: files, chat, editor; 2: calm; 3: dense); 1-4 notification cards |
   | `lab.describeCatalog()`, `lab.wallpaperSchema()`, `lab.validateWallpaper(spec)` | the wallpaper primitives, the scene spec's JSON Schema, a dry-run check |
@@ -117,6 +118,48 @@ in a browser with WebMCP (`document.modelContext`), as tools:
 
   Every `lab.*` call returns `{ ok: false, error }` for a bad argument
   instead of throwing, in the page and over WebMCP.
+
+## Looks from an image
+
+The Look tab's **Make a look from an image…** button, `lab.lookFromImage`
+and the `lab_look_from_image` tool build a look from a picture with the
+same generator as `scoot look new NAME --from-image PATH`: palette, sixteen
+terminal colors and the image as the wallpaper, every scoot contrast pair
+passing, and a warning when the image is busy behind the bar. `base` (or
+`from`, generateLook's name for it; the Look tab's **base** menu) names any
+preset, shipped or lab, to start from, like `--base`: the look keeps that
+look's fonts, bar shape and spacing, radii, effects, per-app keys, gap
+tokens and desktop config, and only its palette (all thirteen roles),
+terminal colors, wallpaper and per-app colors change. Without one the look
+is complete with scoot's default structure. The port is
+[`src/tokens/from-image.ts`](src/tokens/from-image.ts); the Rust is
+`crates/scoot-look/src/from_image.rs`. Change both together.
+
+Given the same pixels, the two produce the same palette.
+`tests/fixtures/from-image/` holds pixel maps (three shipped wallpapers and
+a lab one as `scootbg sample-image` samples them, plus adversarial ones
+made in [`tests/from-image-cases.ts`](tests/from-image-cases.ts)) and the
+JSON `scoot-look from-pixels` printed for each. `pnpm test` checks the
+port against that JSON; `pnpm parity` re-runs the binary so a stale
+fixture fails in CI. After changing the generator, rewrite them:
+
+```sh
+cargo build -p scoot-look
+SCOOT_LOOK_BIN=../target/debug/scoot-look node scripts/from-image-fixtures.mjs
+```
+
+In the page the browser decodes and samples the image (to at most 256 px a
+side, area-averaged as scootbg does), so the same image can come out a
+byte or two different from the CLI's. Two other differences: the lab names
+the wallpaper `<name>.<ext>` (an upload named `wallpaper.png` would hide a
+preset's own file), and the lab does not model `[state]`, which the CLI's
+`look.toml` turns on (it changes no color: the generator holds the ladder's
+pairs either way).
+
+The export bundles the image's own bytes. The zip (File tab) and
+`Download wallpaper` read an uploaded or preset image back as it is,
+never re-encoded, so a JPEG stays a JPEG at full size. Uploads last one
+page session; after a reload, upload the image again before exporting.
 
 ## Designing with an agent
 
@@ -278,6 +321,7 @@ src/wallpaper/ the wallpaper generator: svg (PRNG, noise, context), prims (drawi
                palette (roles), catalog (primitives), spec (validator, schema), render,
                grain (baked grain, file names)
 src/design.ts  compose, generate, critique and export (look.toml, scene, look.nix)
+src/look-from-image.ts  lab.lookFromImage: decode, sample, build the look (tokens/from-image.ts: the generator)
 scripts/       wallpapers.cjs (rasterize scene specs), check-nix-export.sh/.nix
 src/scene/     Desktop, Wallpaper (+ wallpaper.ts), Strip, Window, clients/ (terminal,
                editor, btop, browser, files, music, chat), bar/, Launcher,

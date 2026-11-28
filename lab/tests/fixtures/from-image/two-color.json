@@ -1,0 +1,53 @@
+{
+  "accent_source": {
+    "cluster": 1
+  },
+  "bar": {
+    "busy": false,
+    "local": 0,
+    "rows": 2,
+    "stdev": 0
+  },
+  "clusters": [
+    {
+      "color": "#1e2430",
+      "share": 0.8845108695652174
+    },
+    {
+      "color": "#f0781e",
+      "share": 0.11548913043478261
+    }
+  ],
+  "mean_lightness": 0.31070366847826086,
+  "palette": {
+    "accent": "#f47b23",
+    "accent-fg": "#1e2430",
+    "background": "#1e2430",
+    "border": "#896957",
+    "dim": "#8d96a8",
+    "foreground": "#e3e8f2",
+    "surface": "#292f3c",
+    "urgent": "#f26a90"
+  },
+  "polarity": "dark",
+  "polarity_from_image": true,
+  "terminal": [
+    "#2f3542",
+    "#e98664",
+    "#6dba70",
+    "#d49838",
+    "#6aa7f4",
+    "#d285cb",
+    "#00bbc3",
+    "#8d96a8",
+    "#6e7584",
+    "#ffa383",
+    "#81d584",
+    "#f2af48",
+    "#91c1ff",
+    "#f09be8",
+    "#00d7e0",
+    "#e3e8f2"
+  ],
+  "warnings": []
+}

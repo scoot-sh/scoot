@@ -6,7 +6,7 @@ import { lab } from "../agent"
 import { state } from "../state"
 import { exportLook } from "../tokens/toml"
 import { validateLook } from "../tokens/validate"
-import { exportBundle, wallpaperFile } from "../design"
+import { bundleEntries, exportBundle, wallpaperBytes } from "../design"
 import { PRESETS } from "../tokens/presets"
 import { storeZip } from "../tokens/zip"
 
@@ -37,22 +37,17 @@ const bundleNote = ref("")
 async function downloadBundle() {
   const b = exportBundle("a")
   if (!b.ok) return
-  const enc = new TextEncoder()
-  // Entries carry the folder look.nix expects, so unzipping beside home.nix is the whole setup.
-  const dir = `scoot-looks/${b.name}`
-  const files = [
-    { name: `${dir}/look.toml`, data: enc.encode(b.toml) },
-    { name: `${dir}/look.nix`, data: enc.encode(b.nix) },
-  ]
-  if (b.scene) files.push({ name: `${dir}/wallpaper.scene.json`, data: enc.encode(b.scene) })
   bundleNote.value = ""
+  let image: Uint8Array | null = null
   if (b.wallpaper) {
-    const w = await wallpaperFile(b.wallpaperFile?.options ?? { type: "webp" })
-    if (w.ok && "dataUrl" in w) files.push({ name: `${dir}/${b.wallpaper}`, data: Uint8Array.from(atob(w.dataUrl.split(",")[1] ?? ""), (c) => c.charCodeAt(0)) })
-    else bundleNote.value = `wallpaper not included: ${w.ok ? "no image" : w.error}`
+    // The image's own bytes (an upload stays the file it was), or the scene's WebP.
+    const w = await wallpaperBytes("a")
+    if (w.ok) image = w.data
+    else bundleNote.value = `wallpaper not included: ${w.error}`
   }
+  // Entries carry the folder look.nix expects, so unzipping beside home.nix is the whole setup.
   const a = document.createElement("a")
-  a.href = URL.createObjectURL(new Blob([storeZip(files)], { type: "application/zip" }))
+  a.href = URL.createObjectURL(new Blob([storeZip(bundleEntries(b, image))], { type: "application/zip" }))
   a.download = `${b.name}.zip`
   a.click()
   URL.revokeObjectURL(a.href)
@@ -74,16 +69,16 @@ async function generate() {
   genNote.value = r.ok ? `Wallpaper ${r.file}: ${r.layers} layers, ${r.elements} elements` : `${r.error}${r.errors ? `: ${r.errors.join("; ")}` : ""}`
 }
 async function downloadWallpaper() {
-  const b = exportBundle("a")
-  const w = await wallpaperFile(b.ok && b.wallpaperFile ? b.wallpaperFile.options : { type: "webp" })
-  if (!w.ok || !("dataUrl" in w)) {
-    genNote.value = w.ok ? "no image" : w.error
+  const w = await wallpaperBytes("a")
+  if (!w.ok) {
+    genNote.value = w.error
     return
   }
   const a = document.createElement("a")
-  a.href = w.dataUrl
-  a.download = w.name ?? "wallpaper.webp"
+  a.href = URL.createObjectURL(new Blob([w.data as Uint8Array<ArrayBuffer>]))
+  a.download = w.name
   a.click()
+  URL.revokeObjectURL(a.href)
 }
 
 const copied = ref(false)

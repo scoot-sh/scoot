@@ -53,8 +53,8 @@ pub enum BoundedError {
     Spawn(std::io::Error),
     /// The deadline passed: the whole process group was killed.
     Timeout { program: String, secs: u64 },
-    /// A stream passed [`MAX_OUTPUT_BYTES`]: the group was killed.
-    OutputCap { program: String },
+    /// A stream passed its cap (`cap` bytes): the group was killed.
+    OutputCap { program: String, cap: usize },
     /// Polling, reading or reaping the child failed.
     Wait(String),
 }
@@ -66,9 +66,9 @@ impl std::fmt::Display for BoundedError {
             BoundedError::Timeout { program, secs } => {
                 write!(f, "`{program}` timed out after {secs}s and was killed")
             }
-            BoundedError::OutputCap { program } => write!(
+            BoundedError::OutputCap { program, cap } => write!(
                 f,
-                "`{program}` wrote past {MAX_OUTPUT_BYTES} bytes of output: truncated and killed"
+                "`{program}` wrote past {cap} bytes of output: truncated and killed"
             ),
             BoundedError::Wait(detail) => write!(f, "{detail}"),
         }
@@ -83,6 +83,19 @@ pub fn run_bounded(
     program: &Path,
     args: &[&str],
     timeout: Duration,
+) -> Result<BoundedOutput, BoundedError> {
+    run_bounded_capped(program, args, timeout, MAX_OUTPUT_BYTES)
+}
+
+/// [`run_bounded`] keeping up to `stdout_cap` bytes of stdout instead of
+/// [`MAX_OUTPUT_BYTES`], for the one helper whose answer is data rather
+/// than lines (`scootbg sample-image`'s pixel map, at most ~192 KiB).
+/// stderr keeps the usual cap.
+pub fn run_bounded_capped(
+    program: &Path,
+    args: &[&str],
+    timeout: Duration,
+    stdout_cap: usize,
 ) -> Result<BoundedOutput, BoundedError> {
     use std::os::unix::io::AsFd as _;
     use std::os::unix::process::CommandExt as _;
@@ -122,11 +135,12 @@ pub fn run_bounded(
                 Ok(Pump::Data(n)) => {
                     made_progress = true;
                     out.extend_from_slice(&chunk[..n]);
-                    if out.len() > MAX_OUTPUT_BYTES {
+                    if out.len() > stdout_cap {
                         kill_group(&mut child);
                         child.wait().ok();
                         return Err(BoundedError::OutputCap {
                             program: name.clone(),
+                            cap: stdout_cap,
                         });
                     }
                 }
@@ -152,6 +166,7 @@ pub fn run_bounded(
                         child.wait().ok();
                         return Err(BoundedError::OutputCap {
                             program: name.clone(),
+                            cap: MAX_OUTPUT_BYTES,
                         });
                     }
                 }

@@ -1033,6 +1033,7 @@ dependencies = [
 name = "scoot-look"
 version = "0.7.24"
 dependencies = [
+ "png",
  "rustix 1.1.6",
  "serde",
  "serde_json",

@@ -485,7 +485,7 @@ fn slugify(s: &str) -> String {
 /// characters become `-`, controls, bidi controls and line/paragraph
 /// separators become a space, truncated to the byte cap on a char
 /// boundary.
-fn sanitize_display(s: &str, max_bytes: usize) -> String {
+pub(crate) fn sanitize_display(s: &str, max_bytes: usize) -> String {
     let mut out = String::with_capacity(s.len().min(max_bytes));
     for c in s.chars() {
         if c == '\0'

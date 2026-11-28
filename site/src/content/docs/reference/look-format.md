@@ -453,6 +453,23 @@ leaves read the same way (an installed look's drop first, unless
 runs inside the render derivation with the look's font packages
 as build inputs. Exit nonzero names the field and the reason.
 
+## Generate from pixels
+
+```sh
+scootbg sample-image wallpaper.jpg > wallpaper.ppm
+scoot-look from-pixels wallpaper.ppm                 # the generation as JSON
+scoot-look from-pixels wallpaper.ppm --light --toml --name dusk > look.toml
+```
+
+`from-pixels` runs the generator behind `scoot look new --from-image`
+(see [From your own wallpaper](../looks/index.md#from-your-own-wallpaper))
+over a binary pixel map: `P6`, at most 256 pixels a side, maxval 255, no
+comments, which is what `scootbg sample-image` writes. It prints the
+palette, terminal colors, clusters and bar-band measurement as JSON, or
+with `--toml` the `look.toml` (named `--name`, default `from-pixels`,
+with a color wallpaper since it has no image to copy). `--dark` and
+`--light` force the polarity. The same pixels always give the same output.
+
 ## Import from base16
 
 ```sh
