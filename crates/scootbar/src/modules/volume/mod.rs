@@ -57,6 +57,7 @@ use crate::action::{ModuleAction, Trigger};
 use crate::control::paths::runtime_dir;
 use crate::icon::path::{Vector, ViewBox};
 use crate::icon::{Art, Icon};
+use crate::text::Digits;
 
 mod cookie;
 mod icons;
@@ -1039,6 +1040,7 @@ impl Module for Volume {
         };
         let percent = proto::to_percent(device.level());
         let _ = write!(view.text_mut(), "{percent}%");
+        view.set_digits(Digits::Tabular);
         let name = if device.description.as_str().is_empty() {
             device.name.as_str()
         } else {

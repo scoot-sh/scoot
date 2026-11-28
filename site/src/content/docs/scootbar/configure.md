@@ -35,6 +35,18 @@ Shape the bar: where it sits, what it looks like, which outputs it covers, and t
   [Fonts](./configure.md#fonts)). A character no font in the chain has
   draws the primary font's missing-glyph box. Control characters are
   not drawn.
+- **Numbers keep their width.** The clock, battery, volume, microphone
+  and brightness modules set every digit `0`–`9` at the width of the
+  font's widest digit, centered in it, so `11:11` is as wide as `08:48`.
+  A number keeps its width while it has the same count of digits: the
+  default clock (`%-I:%M %P`) still widens at `9:59` to `10:00`, and a
+  percentage at `9%` to `10%`. For a clock that never changes width, use
+  a zero-padded format such as `%I:%M %P` or `%H:%M`; the space-padded
+  `%l`, `%k` and `%e` still change width. Fonts whose digits already
+  share one width are unchanged. A digit no font in the chain has draws
+  the missing-glyph box at that same width.
+  Other modules (window titles, workspace names, `exec` output) use the
+  font's own digit widths. There is no option for this.
 
 
 

@@ -189,6 +189,8 @@ fn the_handshake_shows_the_level() {
     handshake(&mut conn, &mut harness, Kind::Sink, SINK, SINK);
     let view = harness.view();
     assert_eq!(view.text(), "49%");
+    // A percent keeps its width as it changes.
+    assert_eq!(view.digits(), crate::text::Digits::Tabular);
     assert_eq!(view.class(), Class::Normal);
     assert!(view.art().is_some());
     assert_eq!(view.tooltip(), "Convolver: 49%");

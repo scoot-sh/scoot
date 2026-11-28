@@ -70,6 +70,7 @@ use super::{
 };
 use crate::action::{ModuleAction, Trigger};
 use crate::icon::{Art, Icon};
+use crate::text::Digits;
 
 #[cfg(test)]
 mod tests;
@@ -558,6 +559,7 @@ impl Module for Brightness {
         };
         if self.show_text {
             let _ = write!(view.text_mut(), "{}%", level.percent);
+            view.set_digits(Digits::Tabular);
         }
         let _ = write!(view.tooltip_mut(), "{}: {}%", level.device, level.percent);
         if let Some(icon) = self.icon_for(level.percent) {

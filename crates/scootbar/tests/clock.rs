@@ -173,8 +173,21 @@ fn a_seconds_clock_ticks_and_damages_only_its_span() {
     );
     // The first frame damages the whole buffer, the ticks only a span that
     // ends at the bar's right edge and is narrower than the bar.
-    let trace = session.bar_stderr();
-    let damages: Vec<(i64, i64)> = trace
+    let damages = damages(&session.bar_stderr());
+    assert!(damages.len() >= 2, "{damages:?}");
+    assert_eq!(damages[0], (0, 1600), "{damages:?}");
+    for &(x, width) in &damages[1..] {
+        assert!(
+            x > 0 && width < 1600,
+            "a tick damaged {x} + {width}: {damages:?}"
+        );
+        assert_eq!(x + width, 1600, "{damages:?}");
+    }
+}
+
+/// The damaged `(x, width)` spans in a `WAYLAND_DEBUG=1` trace, in order.
+fn damages(trace: &str) -> Vec<(i64, i64)> {
+    trace
         .lines()
         .filter_map(|line| {
             let args = line.split(".damage_buffer(").nth(1)?;
@@ -184,15 +197,37 @@ fn a_seconds_clock_ticks_and_damages_only_its_span() {
             let width = fields.next()?.parse().ok()?;
             Some((x, width))
         })
-        .collect();
-    assert!(damages.len() >= 2, "{damages:?}");
+        .collect()
+}
+
+/// In a font with proportional digits, a centered seconds clock keeps one
+/// span: every tick damages that span alone, never the whole bar, because
+/// the clock's digits are tabular. (With the font's own digits its width
+/// would change on most seconds, moving the span and repainting the whole
+/// bar each time.)
+#[test]
+fn a_clock_in_a_proportional_font_keeps_its_span() {
+    let Some(session) = Session::scoot(&common::scootbar_bin(), "tabular", 1, "") else {
+        return;
+    };
+    // The harness passes its font file as `--font`: make that file the
+    // proportional-digit twin before the bar reads it.
+    std::fs::write(session.font(), testfont::build_proportional()).unwrap();
+    let mut args = clock_args(Some("%M:%S"), "--center");
+    args.extend(["--padding", "4"]);
+    let mut bar = Reaper(session.bar_with_env(&args, &[("TZ", TZ), ("WAYLAND_DEBUG", "1")]));
+    // The first frame and at least four ticks.
+    let damages = session.wait_for(&mut bar.0, "four ticks", |session| {
+        let damages = damages(&session.bar_stderr());
+        (damages.len() >= 5).then_some(damages)
+    });
     assert_eq!(damages[0], (0, 1600), "{damages:?}");
-    for &(x, width) in &damages[1..] {
-        assert!(
-            x > 0 && width < 1600,
-            "a tick damaged {x} + {width}: {damages:?}"
-        );
-        assert_eq!(x + width, 1600, "{damages:?}");
+    let span = damages[1];
+    assert!(span.0 > 0 && span.1 < 1600, "{damages:?}");
+    // Four digits at 700 units and a colon at 600, at a 50-pixel em.
+    assert_eq!(span.1, 170 + 2 * 4, "{damages:?}");
+    for &damage in &damages[1..] {
+        assert_eq!(damage, span, "a tick moved the span: {damages:?}");
     }
 }
 

@@ -121,6 +121,7 @@ fn changed(harness: &mut Harness) {
 fn a_battery_shows_its_percent_state_and_class() {
     let (_root, peer, mut harness) = started_with(&Settings::default(), &[discharging("72")]);
     assert_eq!(harness.view().text(), "72%");
+    assert_eq!(harness.view().digits(), crate::text::Digits::Tabular);
     assert_eq!(harness.view().tooltip(), "Discharging 72%");
     assert_eq!(harness.view().class(), Class::Normal);
     let value = harness.value_on(None).unwrap();
@@ -771,6 +772,8 @@ fn icon_only_draws_the_icon_with_the_text_in_the_tooltip() {
     let view = harness.view();
     assert_eq!(view.text(), "");
     assert_eq!(view.icon(), Some('3'));
+    // No text, so no tabular digits: the icon keeps its own advance.
+    assert_eq!(view.digits(), crate::text::Digits::Proportional);
     // The tooltip already names the level, so the hidden text is moved
     // into it.
     assert_eq!(view.tooltip(), "Discharging 72%");

@@ -12,8 +12,10 @@
 //!
 //! The layout (each module's [`Span`]) is recomputed after that, and it has
 //! a revision of its own, bumped only when a span actually moved: a clock
-//! going from `3:07` to `3:08` keeps its width in a font with tabular
-//! digits, so its span stays.
+//! going from `3:07` to `3:08` keeps its width, so its span stays: the
+//! numeric modules set their views' digits tabular
+//! ([`crate::text::Digits::Tabular`]), which lays every digit out at the
+//! font's widest digit's advance, whatever the font.
 //!
 //! A buffer's pixels are brought up to date from a [`Record`] of what they
 //! show: all of it when the frame or the layout differs (a new size, a
@@ -29,7 +31,7 @@ use crate::layout::{self, Section};
 use crate::modules::{CustomDraw, Measure, OutputView, Placed, View};
 use crate::outputs::{Frame, Size};
 use crate::paint::{Canvas, Corners, Span};
-use crate::text::Text;
+use crate::text::{Run, Text};
 use crate::theme::Theme;
 use scootui::effects::{FillStyle, ShadowStyle};
 use scootui::motion::Timing;
@@ -901,11 +903,11 @@ pub fn paint(
                 text.draw_art(&mut bar_view, art, em, x, color, span);
                 x += i64::from(art_extent(text, view, em));
             }
-            text.draw(
+            text.draw_run(
                 &mut bar_view,
                 view.icon(),
                 view.text(),
-                em,
+                run(view, em),
                 x,
                 baseline_bar,
                 color,
@@ -936,8 +938,14 @@ pub(crate) fn art_extent(text: &Text, view: &View, em: f32) -> u32 {
 /// A view's width in device pixels, padding not included: the icon (a
 /// glyph, or a path or image square), a gap, then the text.
 fn content_width(text: &Text, view: &View, em: f32) -> u32 {
-    text.measure(view.icon(), view.text(), em)
+    text.measure_run(view.icon(), view.text(), run(view, em))
         .saturating_add(art_extent(text, view, em))
+}
+
+/// How a plain-text view is set at `em`: its own digits, measured and
+/// drawn alike.
+fn run(view: &View, em: f32) -> Run {
+    Run::new(em).with_digits(view.digits())
 }
 
 /// The lines between neighbouring modules in a section, in the theme's
