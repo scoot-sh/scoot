@@ -121,8 +121,22 @@ let
   # catalog entry's image file. Null for a color-only, URL, or missing
   # image: ReGreet then keeps its own background. The greeter never
   # fetches: a URL wallpaper resolves at the first session swap, which
-  # the login screen cannot run.
-  greeterBackdrop =
+  # the login screen cannot run. A WebP (every shipped look's wallpaper)
+  # is converted to PNG at build time: ReGreet decodes through glycin or
+  # GStreamer, and neither has a WebP decoder in the greeter's closure.
+  greeterBackdrop = greeterDecodable greeterImage;
+  greeterDecodable =
+    image:
+    if image == null || !(lib.hasSuffix ".webp" (toString image)) then
+      image
+    else
+      pkgs.runCommand
+        "scoot-greeter-${lib.strings.sanitizeDerivationName (baseNameOf (dirOf (toString image)))}.png"
+        { nativeBuildInputs = [ pkgs.libwebp ]; }
+        ''
+          dwebp ${image} -o "$out"
+        '';
+  greeterImage =
     if greeterRegistry != null then
       (if greeterRegistry.wallpaper == null then null else greeterRegistry.wallpaper.image)
     else

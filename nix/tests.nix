@@ -1064,6 +1064,13 @@ let
   # the stub declares) and the base variant (no image, no cursor, an
   # explicit light resolution over the hearth shipped look),
   # plus the two refusals.
+  # Whether a NixOS eval's greeter backdrop is `look`'s wallpaper as a
+  # PNG ReGreet decodes: the build-time conversion of that look's WebP
+  # (named after the look's directory), never the WebP itself. The bytes
+  # are checked at build time below (24c).
+  greeterBackdropOf =
+    look: eval:
+    lib.hasSuffix "-scoot-greeter-${look}.png" (toString eval.config.programs.scoot.greeter.background);
   stylixSynthLib = import ./lib/look-from-stylix.nix { inherit lib; };
   gingerNightLook = (import ./lib/look-shipped.nix { inherit lib; }).looks."hearth";
   stylixSynthFull = stylixSynthLib.synthesize {
@@ -14596,9 +14603,7 @@ let
       true
     )
     (
-      assert lib.hasSuffix "sumi/wallpaper.webp" (
-        toString osThemeGreeterMoon.config.programs.scoot.greeter.background
-      );
+      assert greeterBackdropOf "sumi" osThemeGreeterMoon;
       true
     )
     # ...hearth: the desert-spires backdrop behind the same dark
@@ -14627,9 +14632,7 @@ let
       true
     )
     (
-      assert lib.hasSuffix "hearth/wallpaper.webp" (
-        toString osThemeGreeterGinger.config.programs.scoot.greeter.background
-      );
+      assert greeterBackdropOf "hearth" osThemeGreeterGinger;
       true
     )
     (
@@ -14644,9 +14647,7 @@ let
       true
     )
     (
-      assert lib.hasSuffix "frostline/wallpaper.webp" (
-        toString osThemeGreeterVinyl.config.programs.scoot.greeter.background
-      );
+      assert greeterBackdropOf "frostline" osThemeGreeterVinyl;
       true
     )
     (
@@ -14718,16 +14719,12 @@ let
       true
     )
     (
-      assert lib.hasSuffix "hearth/wallpaper.webp" (
-        toString osThemeGreeterExplicit.config.programs.scoot.greeter.background
-      );
+      assert greeterBackdropOf "hearth" osThemeGreeterExplicit;
       true
     )
     (
       assert
-        !(lib.hasSuffix "sumi/wallpaper.webp" (
-          toString osThemeGreeterExplicit.config.programs.scoot.greeter.background
-        ));
+        !(greeterBackdropOf "sumi" osThemeGreeterExplicit);
       true
     )
     # ...and the session default never leaks into it: the explicit
@@ -20913,6 +20910,20 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     if grep -q "scoot/look/nightlight" ${nightTargetOffExec}; then echo "fragment read with the target off (24b)" >&2; exit 1; fi
     grep -F -q "temp=3500" ${nightTargetOffExec}
     echo "ok: night-light wrappers read the live temperature only when the look's warmth is in effect, flags baked around it"
+
+    # 24c. The greeter backdrop is a PNG ReGreet decodes (the shipped
+    #      looks' wallpapers are WebP, which neither glycin nor the
+    #      greeter's GStreamer reads): its first eight bytes are the PNG
+    #      signature, and ReGreet's settings name exactly that file.
+    for bg in ${osThemeGreeterMoon.config.programs.scoot.greeter.background} ${osThemeGreeterVinyl.config.programs.scoot.greeter.background}; do
+      sig=$(head -c 8 "$bg" | od -An -tx1 | tr -d ' \n')
+      if [ "$sig" != 89504e470d0a1a0a ]; then echo "greeter backdrop $bg is not a PNG (24c): $sig" >&2; exit 1; fi
+    done
+    grep -F -q 'path = "${osThemeGreeterMoon.config.programs.scoot.greeter.background}"' ${
+      (pkgs.formats.toml { }).generate "regreet-moon.toml"
+        osThemeGreeterMoon.config.services.displayManager.regreet.settings
+    }
+    echo "ok: the greeter backdrop is a PNG, and ReGreet's settings name it"
   ''}
 
   touch $out
