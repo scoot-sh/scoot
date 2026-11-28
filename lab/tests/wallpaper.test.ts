@@ -12,7 +12,7 @@ import { COST } from "../src/wallpaper/cost"
 import { bundleOf } from "../src/design"
 import { presetByName, PRESETS } from "../src/tokens/presets"
 import { exportLook, importLook } from "../src/tokens/toml"
-import afterglow from "../src/looks/afterglow/gradient.json"
+import afterglow from "../../looks/afterglow/gradient.json"
 
 const dark = derivePalette({ background: "#1c1b1a", foreground: "#ece8e1", accent: "#d97a54", polarity: "dark" })
 const light = derivePalette({ background: "#f7f2ea", foreground: "#1d2433", accent: "#2f5596", polarity: "light", terminal: ["#3b3833", "#c4462f", "#4f7a3a", "#a26f17", "#2f62a8", "#8e4d93", "#2b7a75"] })

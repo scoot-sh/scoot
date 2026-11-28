@@ -5,16 +5,17 @@ import { validateSpec } from "../src/wallpaper/spec"
 import { GAP_BY_ID } from "../src/fidelity"
 import { activeGaps, validateLab } from "../src/tokens/lab-ext"
 import { accentFromGradient, type Stop } from "../src/tokens/wallpaper"
-import afterglow from "../src/looks/afterglow/gradient.json"
+import afterglow from "../../looks/afterglow/gradient.json"
 import { barLook, compositorLook, launchLook, notifyLook, resolveLook } from "../src/tokens/resolve"
 import { exportLook, importLook } from "../src/tokens/toml"
 import { validateLook } from "../src/tokens/validate"
 
 describe("shipped looks as presets", () => {
-  it("loads all five shipped looks first, default first, then the lab looks", () => {
-    expect(PRESETS.filter((p) => p.origin === "shipped").map((p) => p.name)).toEqual(["ginger-night", "moonrise", "music-desk", "radial-burst", "vinyl-sunset"])
-    expect(PRESETS.slice(0, 5).every((p) => p.origin === "shipped")).toBe(true)
-    expect(PRESETS.slice(5).every((p) => p.origin === "lab")).toBe(true)
+  it("loads the eight shipped looks, flagships first (hearth, the default, leads), and no lab proposals", () => {
+    const shipped = PRESETS.filter((p) => p.origin === "shipped").map((p) => p.name)
+    expect(shipped).toEqual([...FLAGSHIPS, "graphite", "matte-ink"])
+    expect(shipped[0]).toBe("hearth")
+    expect(PRESETS.filter((p) => p.origin === "lab")).toEqual([])
   })
 
   it.each(PRESETS.map((p) => [p.name, p] as const))("%s validates and round-trips", (_, p) => {
@@ -30,42 +31,30 @@ describe("shipped looks as presets", () => {
     for (const pair of scootPairs(resolveLook(p.look)).filter((x) => x.refuses)) expect(pair.passWcag, pair.name).toBe(true)
   })
 
-  it("resolves ginger-night like the shipped renderer and example desktop", () => {
-    const p = PRESETS[0]!
+  it("resolves hearth like the shipped renderer and its example desktop", () => {
+    const p = presetByName("hearth")!
     const r = resolveLook(p.look)
     const c = compositorLook(p.look, r)
-    expect(c).toMatchObject({ activeColor: "#FF9A30", inactiveColor: "#4E2913", cornerRadius: 14, ringWidth: 2 })
+    expect(c).toMatchObject({ activeColor: "#d97a54", inactiveColor: "#302e2b", cornerRadius: 14, ringWidth: 2 })
     const bar = barLook(p.look, r, p.desktop)
-    expect(bar).toMatchObject({ height: 38, margin: [10, 14, 10, 14], radius: 14, opacity: 0.82, fontSize: 13, padding: 10, spacing: 8, separator: 1, shadow: "soft" })
-    expect(bar.ws).toMatchObject({ pillShape: "circle", pillInset: 7, itemGap: 3, disc: true, inactiveColor: "#8F7A63" })
-    expect(p.desktop.layout.gap).toBe(20)
-    expect(p.desktop.terminalAlpha).toBe(0.8)
-    expect(bar.right).toEqual(["load", "cpu", "network", "volume", "battery", "terminal", "browser", "power"])
-    expect(bar.icons["clock.icon"]).toBe("\u{F0150}")
-    expect(notifyLook(p.look, r).mark).toBe("stripe")
+    expect(bar).toMatchObject({ height: 36, margin: [8, 16, 0, 16], radius: 18, opacity: 1, padding: 14, spacing: 2, shadow: "soft" })
+    expect(bar.ws).toMatchObject({ pillShape: "pill", pillInset: 8, itemGap: 2, inactiveColor: "#7d776f" })
+    expect(p.desktop.layout.gap).toBe(16)
+    expect(p.desktop.terminalAlpha).toBe(0.9)
+    expect(bar.right).toEqual(["network", "volume", "battery", "clock"])
+    expect(launchLook(p.look, r)).toMatchObject({ motion: "spring", motionMs: 240, shadow: "deep" })
+    expect(notifyLook(p.look, r)).toMatchObject({ enter: "slide", motionMs: 240 })
   })
 
-  it("resolves radial-burst's app overrides", () => {
-    const p = PRESETS.find((x) => x.name === "radial-burst")!
-    const r = resolveLook(p.look)
-    expect(r.palette.hover).toBe("#31a9e5")
-    expect(r.fonts.px).toBe(17)
-    expect(launchLook(p.look, r)).toMatchObject({ motion: "spring", motionMs: 220, bounce: 0.6, shadow: "glow" })
-    expect(notifyLook(p.look, r)).toMatchObject({ enter: "scale", mark: "badge", shape: "pill", appAccent: true, titleWeight: 800, titleSpacing: 1, motionMs: 380 })
-    expect(p.desktop.layout.columnWidths).toHaveLength(4)
-    // The example bar.toml asks for radius 16; the user file wins over the look's clamp to 14.
-    expect(barLook(p.look, r, p.desktop).radius).toBe(16)
-  })
-
-  it("music-desk's bar is flush and square with rounded popups", () => {
-    const p = PRESETS.find((x) => x.name === "music-desk")!
-    const bar = barLook(p.look, resolveLook(p.look), p.desktop)
-    expect(bar).toMatchObject({ margin: [0, 0, 0, 0], radius: 0, popupRadius: 14, height: 40, opacity: 0.7 })
+  it("linen's terminal is the light flagship's paper", () => {
+    const p = presetByName("linen")!
+    expect(p.look.polarity).toBe("light")
+    expect(p.desktop.terminalAlpha).toBe(0.92)
   })
 })
 
-describe("lab looks as presets", () => {
-  const lab = PRESETS.filter((p) => p.origin === "lab")
+describe("the shipped looks' scenes and desktops", () => {
+  const lab = PRESETS.filter((p) => p.origin === "shipped")
 
   it("lists the six flagships first, then the two alternates", () => {
     expect(lab.slice(0, FLAGSHIPS.length).map((p) => p.name)).toEqual(FLAGSHIPS)
@@ -113,5 +102,23 @@ describe("lab looks as presets", () => {
     const accent = accentFromGradient(afterglow.stops as Stop[], p.look.palette.background!)
     expect(p.look.palette.accent?.toLowerCase()).toBe(accent)
     expect(p.look.palette.focus?.toLowerCase()).toBe(accent)
+  })
+})
+
+describe("example desktop files read as the real bar reads them", () => {
+  it("takes bar.margin only in scootbar's grammar", async () => {
+    const { parseMargin } = await import("../src/tokens/desktop")
+    expect(parseMargin(0)).toEqual([0, 0, 0, 0])
+    expect(parseMargin("8")).toEqual([8, 8, 8, 8])
+    expect(parseMargin("8,16")).toEqual([8, 16, 8, 16])
+    expect(parseMargin("8,16,0,16")).toEqual([8, 16, 0, 16])
+    // scootbar refuses these, so the lab does too.
+    for (const bad of ["8 16 0 16", "8, 16", "", "8,16,0,16,1", "-1", "1025", 1.5, -2])
+      expect(() => parseMargin(bad), String(bad)).toThrow()
+  })
+
+  it("loads every shipped example desktop without a report", async () => {
+    const { PRESET_ERRORS } = await import("../src/tokens/presets")
+    expect(PRESET_ERRORS).toEqual([])
   })
 })

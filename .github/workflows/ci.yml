@@ -212,7 +212,8 @@ jobs:
   #                                           crates/scoot-look/ (the parity
   #                                           check's binary), looks/ (its
   #                                           presets) and docs/examples/*/
-  #                                           {scoot.toml,bar.toml,foot.ini}
+  #                                           {scoot.toml,bar.toml,foot.ini,
+  #                                           launch.toml,notify.toml}
   #                                           (their desktops), so those set
   #                                           lab=true too. No always-run job.
   #   packaging/rpm/*                        -> nothing here: the Fedora and
@@ -339,10 +340,14 @@ jobs:
                 # evaluation (nix/looks-examples-check.nix, via
                 # `nix flake check` in the scoot-gated nix-check job), so
                 # an edit that breaks the agreement must run it. The design
-                # lab builds its presets' desktops from these same three
-                # files (lab/src/tokens/presets.ts), so they run lab too.
+                # lab builds its presets' desktops from these three files
+                # (lab/src/tokens/presets.ts), so they run lab too.
                 docs/examples/*/scoot.toml | docs/examples/*/bar.toml | docs/examples/*/foot.ini)
                   scoot=true
+                  lab=true ;;
+                # The lab's presets also read the launcher and notifier
+                # desktop files; nothing else evaluates them.
+                docs/examples/*/launch.toml | docs/examples/*/notify.toml)
                   lab=true ;;
                 *.md | docs/* | dev/*) ;;
                 # The design lab (lab/): its own job, nothing else reads it.
@@ -568,10 +573,12 @@ jobs:
                 # files and compares them to the Nix look registry; the
                 # `nix-check` job's `nix flake check` evaluates it, so a looks/
                 # change runs that job too (scoot=true) as well as the
-                # look job.
+                # look job. scootbg's retention test decodes hearth's
+                # wallpaper (crates/scootbg/tests/retention.rs).
                 looks/*)
                   scoot=true
                   look=true
+                  scootbg=true
                   lab=true ;;
                 # scootbar's benchmark harness; its unit tests run in the
                 # scootbar job. It imports scootbg's runner, whose own

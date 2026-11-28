@@ -5,7 +5,7 @@ right = ["network", "volume", "battery", "clock"]
 
 [bar]
 height = 36
-margin = "12 24 0 24"
+margin = "12,24,0,24"
 radius = 18
 
 [workspaces]

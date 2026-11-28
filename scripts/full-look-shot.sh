@@ -1,5 +1,5 @@
 #!/bin/sh
-# Full-look screenshot: the default ginger-night look with the bar (and its
+# Full-look screenshot: the retired ginger-night look with the bar (and its
 # notifications module showing an unread count), two terminals, scootlaunch
 # open mid-search, and scootnotify cards — one frame, captured over scoot's
 # own IPC screenshot path (`scoot msg screenshot`, the same path the docs'
@@ -19,9 +19,10 @@
 #   scoot, scootbar, foot? no — foot comes from PATH (the installed set);
 #   BIN_DIR provides scoot/scootbar/scootlaunch/scootnotify copies under
 #   those exact names (see the worktree report for the patchelf lines).
-# - LOOK_SRC (default docs/examples/ginger-night in this checkout): the
-#   look's example files (scoot.toml, bar.toml, foot.ini, load.sh, cpu.sh,
-#   wallpaper.png). The committed files are never modified; the shot edits
+# - LOOK_SRC (required): the retired ginger-night example's files
+#   (scoot.toml, bar.toml, foot.ini, load.sh, cpu.sh, wallpaper.png), from
+#   the last release that shipped it:
+#   `git archive v0.7.24 docs/examples/ginger-night | tar -x -C /tmp`. The committed files are never modified; the shot edits
 #   a scratch copy (adds the notifications module to the bar).
 # - Determinism: fresh XDG_*_HOME/RUNTIME per run (empty frecency, empty
 #   daemon state), explicit --font files everywhere (no well-known-path
@@ -35,7 +36,7 @@
 set -eu
 W=${1:?width}; H=${2:?height}; OUT=${3:?out png}
 BIN_DIR=${BIN_DIR:-$HOME/w39-shot}
-LOOK_SRC=${LOOK_SRC:-$(cd "$(dirname "$0")/../docs/examples/ginger-night" && pwd)}
+LOOK_SRC=${LOOK_SRC:?set LOOK_SRC to the ginger-night example from v0.7.24 (see the header)}
 
 [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || { echo "full-look-shot: no session bus — run under dbus-run-session -- (refusing to touch the operator bus)"; exit 2; }
 command -v busctl >/dev/null 2>&1 || { echo "full-look-shot: needs busctl on PATH"; exit 2; }

@@ -954,11 +954,7 @@ pub fn render_foot(look: &ResolvedLook) -> Result<Option<String>, GrammarError> 
     let Some(parts) = foot_parts(look)? else {
         return Ok(None);
     };
-    let FootParts {
-        colors,
-        theme,
-        alpha,
-    } = parts;
+    let (theme, alpha) = (parts.theme, parts.alpha);
     // A hand-built `ResolvedLook` skips the name grammar, so the comment
     // quotes rather than interpolates: a newline in the name stays one line.
     let mut out = format!(
@@ -968,7 +964,7 @@ pub fn render_foot(look: &ResolvedLook) -> Result<Option<String>, GrammarError> 
     out.push_str(&format!("\n[main]\ninitial-color-theme={theme}\n"));
     for section in ["colors-dark", "colors-light"] {
         out.push_str(&format!("\n[{section}]\nalpha={alpha:.2}\n"));
-        out.push_str(&foot_color_lines(colors));
+        out.push_str(&foot_color_lines(&parts));
     }
     Ok(Some(out))
 }
@@ -988,13 +984,13 @@ pub fn render_foot_legacy(look: &ResolvedLook) -> Result<Option<String>, Grammar
     let Some(parts) = foot_parts(look)? else {
         return Ok(None);
     };
-    let FootParts { colors, alpha, .. } = parts;
+    let alpha = parts.alpha;
     let mut out = format!(
         "# Rendered from look {} by scoot-look. Do not edit: re-rendered on every apply.\n# Legacy foot shape ([colors], foot before 1.26): new terminals start on the look's hues.\n",
         toml_str(&look.name)
     );
     out.push_str(&format!("\n[colors]\nalpha={alpha:.2}\n"));
-    out.push_str(&foot_color_lines(colors));
+    out.push_str(&foot_color_lines(&parts));
     Ok(Some(out))
 }
 
@@ -1003,6 +999,10 @@ pub fn render_foot_legacy(look: &ResolvedLook) -> Result<Option<String>, Grammar
 /// look has no `[terminal]` table.
 struct FootParts<'a> {
     colors: &'a Vec<String>,
+    /// The look's `background` and `foreground`: the terminal's own field
+    /// and text, so a light look's terminal is light under any foot default.
+    background: &'a str,
+    foreground: &'a str,
     theme: &'a str,
     alpha: f64,
 }
@@ -1025,6 +1025,14 @@ fn foot_parts(look: &ResolvedLook) -> Result<Option<FootParts<'_>>, GrammarError
             ));
         }
     }
+    for (field, color) in [
+        ("palette.background", &look.palette.background),
+        ("palette.foreground", &look.palette.foreground),
+    ] {
+        if !is_hex_color(color) {
+            return Err(GrammarError::new(field, "must be exactly #rrggbb"));
+        }
+    }
     if !look.opacity.terminal.is_finite() || !(0.0..=1.0).contains(&look.opacity.terminal) {
         return Err(GrammarError::new("opacity.terminal", "must be 0.0 to 1.0"));
     }
@@ -1035,15 +1043,23 @@ fn foot_parts(look: &ResolvedLook) -> Result<Option<FootParts<'_>>, GrammarError
     };
     Ok(Some(FootParts {
         colors,
+        background: &look.palette.background,
+        foreground: &look.palette.foreground,
         theme,
         alpha: look.opacity.terminal,
     }))
 }
 
-/// The 16 hues as foot's `regular0-7` then `bright0-7` lines, hex without
-/// `#` (checked by [`foot_parts`], so the slice is safe).
-fn foot_color_lines(colors: &[String]) -> String {
-    let mut out = String::new();
+/// The look's field and text as foot's `background` and `foreground`, then
+/// the 16 hues as `regular0-7` and `bright0-7`, hex without `#` (checked
+/// by [`foot_parts`], so the slices are safe).
+fn foot_color_lines(parts: &FootParts<'_>) -> String {
+    let colors = parts.colors;
+    let mut out = format!(
+        "background={}\nforeground={}\n",
+        &parts.background[1..],
+        &parts.foreground[1..]
+    );
     for (i, color) in colors.iter().enumerate() {
         // Foot's hex carries no `#`; the check above makes the slice safe.
         let key = if i < 8 {

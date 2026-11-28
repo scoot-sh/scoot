@@ -81,14 +81,18 @@ export function defaultDesktop(): DesktopConfig {
   }
 }
 
-/** CSS-order margin: 1 to 4 values, comma or space separated. */
+/**
+ * CSS-order margin, as scootbar reads `bar.margin` (scootui `Margin::parse`):
+ * one whole number, or a string of one to four whole numbers separated by
+ * commas with no spaces. Anything else throws, so a desktop file the real
+ * bar would refuse is reported instead of drawn.
+ */
 export function parseMargin(v: unknown): [number, number, number, number] {
-  if (typeof v === "number") return [v, v, v, v]
-  if (typeof v !== "string") return [0, 0, 0, 0]
-  const n = v
-    .split(/[\s,]+/)
-    .filter(Boolean)
-    .map((x) => Math.max(0, Math.min(1024, Number(x) || 0)))
+  if (typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 1024) return [v, v, v, v]
+  if (typeof v !== "string" || !/^\d+(,\d+){0,3}$/.test(v))
+    throw new Error(`bar.margin ${JSON.stringify(v)}: one to four whole numbers separated by commas (no spaces), or one number`)
+  const n = v.split(",").map(Number)
+  if (n.some((x) => x > 1024)) throw new Error(`bar.margin ${JSON.stringify(v)}: each side is at most 1024`)
   const [a = 0, b = a, c = a, d = b] = n
   return [a, b, c, d]
 }

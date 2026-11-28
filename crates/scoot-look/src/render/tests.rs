@@ -893,6 +893,40 @@ fn foot_legacy_renders_one_colors_section_for_an_old_foot() {
 }
 
 #[test]
+fn foot_carries_the_look_field_and_text_in_every_section() {
+    // A light look's hues are chosen for a light field: without the look's
+    // own background and foreground, foot's dark default would put them
+    // on near-black. Each section of both shapes carries both.
+    let text = terminal_toml().replacen("polarity = \"dark\"", "polarity = \"light\"", 1);
+    let raw = parse_look_toml(text.as_bytes()).expect("parses");
+    let map = BTreeMap::from([("moonrise".to_string(), (raw, Origin::Shipped))]);
+    let look = resolve(&map, "moonrise").expect("resolves");
+    let bg = format!("background={}", look.palette.background.trim_start_matches('#'));
+    let fg = format!("foreground={}", look.palette.foreground.trim_start_matches('#'));
+    let themed = render_foot(&look).expect("renders").expect("a fragment");
+    let legacy = render_foot_legacy(&look).expect("renders").expect("a fragment");
+    for (frag, copies) in [(&themed, 2), (&legacy, 1)] {
+        for line in [&bg, &fg] {
+            assert_eq!(
+                frag.lines().filter(|l| l == line).count(),
+                copies,
+                "{line}:\n{frag}"
+            );
+        }
+    }
+}
+
+#[test]
+fn foot_refuses_a_hand_built_bad_field() {
+    let mut look = terminal_look();
+    look.palette.background = "x\n[main]\nfont = pwned".to_string();
+    let err = render_foot(&look).expect_err("a bad background renders");
+    assert_eq!(err.field, "palette.background");
+    let err = render_foot_legacy(&look).expect_err("a bad background renders");
+    assert_eq!(err.field, "palette.background");
+}
+
+#[test]
 fn foot_legacy_refuses_a_hand_built_bad_palette() {
     // The legacy path checks exactly like the themed one: a library
     // caller can hand-build a `ResolvedLook` past the parse gate.
