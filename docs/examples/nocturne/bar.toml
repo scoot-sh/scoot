@@ -5,7 +5,7 @@
 #   fallback-fonts = ["/path/to/SymbolsNerdFont-Regular.ttf"]
 # (the Nerd Fonts "Symbols Only" release, Arch's ttf-nerd-fonts-symbols, or
 # NixOS's pkgs.nerd-fonts.symbols-only from the store.)
-left = ["workspaces", "window-title"]
+left = ["workspaces", "minimap", "window-title"]
 center = ["clock"]
 right = ["network", "volume", "battery", "power"]
 

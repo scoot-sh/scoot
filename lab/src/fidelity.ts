@@ -121,18 +121,6 @@ export const GAPS = [
     rendered: true,
   },
   {
-    id: "column-minimap",
-    title: "Column minimap (scoot signature)",
-    description:
-      "A slim map of the scrolling strip in the bar: every column at its proportional width, the viewport outlined, the focused column in the accent. scoot's answer to \"where am I\" on an infinite strip. scootbar has no strip data and no such module.",
-    cost: "free",
-    cheaperPath:
-      "A handful of rounded rects in one module span, redrawn only when the strip changes (focus, scroll, open, close). The data is already on scoot's IPC event stream.",
-    tokens: ["lab.minimap"],
-    surfaces: ["bar"],
-    rendered: true,
-  },
-  {
     id: "wallpaper-parallax",
     title: "Wallpaper parallax (scoot signature)",
     description:
@@ -451,6 +439,7 @@ export const NATIVE_EFFECTS = [
   "Vertical 2-stop gradient fill (effects.fill = gradient, ±26/20 shift)",
   "Shadow presets soft / deep / glow per surface (no window shadows)",
   "Workspace pill / circle / square / dots",
+  "Column minimap (scootbar `minimap`): blocks at their columns' widths, focused in the accent, the viewport outlined",
   "Popup entrance slide (12 px), launcher scale 0.96 + fade, card slide/fade/scale/drop",
   "Spring and ease-out curves (one baked spring, bounce blend)",
   "Regular and Bold text, synthetic heavy, title tracking in the notifier",

@@ -45,35 +45,65 @@ describe("header-first notification card", () => {
 })
 
 describe("column minimap", () => {
-  it("keeps column proportions and marks the focused one", () => {
-    const m = minimap([600, 900, 1200], 16, 0, 1888, 1, 60)
-    expect(m.cols).toHaveLength(3)
-    expect(m.cols[1]!.focused).toBe(true)
-    expect(m.cols[2]!.w).toBeGreaterThan(m.cols[1]!.w)
-    expect(m.cols[1]!.w).toBeGreaterThan(m.cols[0]!.w)
-    expect(m.width).toBeLessThanOrEqual(62)
+  // scootbar's own metrics at 1x (crates/scootbar/src/modules/minimap):
+  // the same fixtures as its layout tests, so the two plans stay one.
+  const M = { inner: 50, gap: 2, minBlock: 3, hint: 5 }
+  const strip = (widths: number[], windows = 1) => {
+    let x = 0
+    return widths.map((width) => {
+      const c = { x, width, windows }
+      x += width + 16
+      return c
+    })
+  }
+
+  it("pins the same numbers as scootbar's plan", () => {
+    // layout/tests.rs `the_plan_is_pinned_for_the_lab`.
+    const columns = strip([620, 1252, 1888])
+    const end = columns[2]!.x + columns[2]!.width
+    const plan = minimap(columns, 2, end - 1888, 1888, M)
+    expect(plan.blocks.map((b) => [b.x, b.w])).toEqual([
+      [0, 9],
+      [11, 15],
+      [28, 22],
+    ])
+    expect(plan.viewport).toEqual({ from: 28, to: 50 })
   })
 
-  it("draws the viewport over the strip, moving with the scroll", () => {
-    const a = minimap([900, 900, 900], 16, 0, 1888, 0, 60)
-    const b = minimap([900, 900, 900], 16, 932, 1888, 2, 60)
-    expect(a.viewport.x).toBe(0)
-    expect(b.viewport.x).toBeGreaterThan(0)
-    expect(b.viewport.x + b.viewport.w).toBeLessThanOrEqual(b.width)
+  it("gives one half column half the capsule, the viewport all of it", () => {
+    const plan = minimap(strip([936]), 0, 0, 1888, M)
+    expect(plan.blocks[0]!.w).toBeGreaterThanOrEqual(24)
+    expect(plan.blocks[0]!.w).toBeLessThanOrEqual(26)
+    expect(plan.viewport).toEqual({ from: 0, to: 50 })
+  })
+
+  it("fills the capsule with columns that fill the screen", () => {
+    const plan = minimap(strip([936, 936]), 1, 0, 1888, M)
+    expect(plan.blocks[0]!.x).toBe(0)
+    expect(plan.blocks[1]!.x + plan.blocks[1]!.w).toBe(50)
+    expect(plan.blocks[0]!.w).toBe(plan.blocks[1]!.w)
   })
 
   it("is empty-safe and gives tiny columns a visible width", () => {
-    expect(minimap([], 16, 0, 1888, 0, 60).cols).toEqual([])
-    const m = minimap([1, 1800], 16, 0, 1888, 0, 60)
-    expect(m.cols[0]!.w).toBeGreaterThanOrEqual(3)
+    expect(minimap([], null, 0, 1888, M).blocks).toEqual([])
+    expect(minimap(strip([1, 1888]), 0, 0, 1888, M).blocks[0]!.w).toBe(3)
+  })
+
+  it("clips many columns around focus, with a dot each clipped side", () => {
+    const plan = minimap(strip(Array(40).fill(500)), 20, 0, 1888, M)
+    const shown = plan.blocks.map((b) => b.column)
+    expect(shown).toContain(20)
+    expect(plan.moreLeft).toBe(true)
+    expect(plan.moreRight).toBe(true)
+    expect(plan.blocks[0]!.x).toBeGreaterThanOrEqual(M.hint)
   })
 })
 
 describe("signature tokens", () => {
   it("switch on their gaps", () => {
-    const ids = activeGaps({ minimap: true, parallax: 0.15, "ring-glow": 0.3, "notify-origin": true, "agent-color": "#7aa7ff", "launcher-style": "spotlight", "notify-card": "header", "color-emoji": true })
+    const ids = activeGaps({ parallax: 0.15, "ring-glow": 0.3, "notify-origin": true, "agent-color": "#7aa7ff", "launcher-style": "spotlight", "notify-card": "header", "color-emoji": true })
     expect(ids.sort()).toEqual(
-      ["agent-presence", "color-emoji", "column-minimap", "notify-header-card", "notify-origin", "ring-glow", "spotlight-launcher", "wallpaper-parallax"].sort(),
+      ["agent-presence", "color-emoji", "notify-header-card", "notify-origin", "ring-glow", "spotlight-launcher", "wallpaper-parallax"].sort(),
     )
     expect(activeGaps({ "launcher-style": "native", "notify-card": "native", parallax: 0 })).toEqual([])
   })

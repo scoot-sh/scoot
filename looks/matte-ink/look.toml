@@ -67,7 +67,6 @@ temperature = 3400
 # lab.scrim = 0.5
 # lab.launcher-hints = true
 # lab.notify-card = "header"
-# lab.minimap = true
 # lab.notify-origin = true
 # lab.agent-color = "#7aa3a0"
 # lab.app-accents = true

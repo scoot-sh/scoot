@@ -92,7 +92,6 @@ radius = 12
 # lab.glass = "baked"
 # lab.glass-blur = 24
 # lab.hairline = 0.06
-# lab.minimap = true
 # lab.parallax = 0.15
 # lab.ring-glow = 0.3
 # lab.notify-card = "header"

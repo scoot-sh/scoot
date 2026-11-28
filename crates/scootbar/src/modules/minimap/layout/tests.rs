@@ -234,3 +234,16 @@ fn the_viewport_follows_the_scroll() {
     assert!(away.viewport.0 > 20, "{away:?}");
     assert_eq!(away.viewport.1, 50);
 }
+
+/// One plan pinned whole: the design lab's port
+/// (`lab/src/scene/layout.ts`, `minimap`) checks the same numbers in
+/// `lab/tests/signature.test.ts`, so the two cannot drift apart.
+#[test]
+fn the_plan_is_pinned_for_the_lab() {
+    let columns = strip(&[620, 1252, 1888]);
+    let end = columns[2].x + columns[2].width;
+    let plan = plan(&columns, Some(2), end - 1888, 1888, false, METRICS);
+    let blocks: Vec<(u32, u32)> = plan.blocks().iter().map(|b| (b.x, b.width)).collect();
+    assert_eq!(blocks, vec![(0, 9), (11, 15), (28, 22)]);
+    assert_eq!(plan.viewport, (28, 50));
+}

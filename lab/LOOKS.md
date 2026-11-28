@@ -64,9 +64,10 @@ logo. Each is cheap because it touches few pixels, or none per frame.
 - **Columns of light.** The strip's own proportions in the art: Hearth's
   rock spires, Nocturne's aurora curtains (vertical rays), the `columns`
   primitive.
-- **Column minimap** (`gap:column-minimap`, free). A slim map of the strip
-  in the bar: columns at their widths, the viewport outlined, the focused
-  column in the accent.
+- **Column minimap** (native: scootbar's `minimap` module, placed after
+  the workspaces in each look's `bar.toml`). A slim map of the strip in the
+  bar: columns at their widths, the viewport outlined, the focused column
+  in the accent.
 - **Parallax strip** (`gap:wallpaper-parallax`, cheap). The wallpaper moves
   at 0.15× the column scroll.
 - **Lit ring** (`gap:ring-glow`, cheap). The focus ring plus a 1 px inner

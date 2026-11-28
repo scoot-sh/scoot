@@ -11,7 +11,7 @@ export type ModClass = "normal" | "warn" | "urgent" | "muted"
 
 export interface ModView {
   id: string
-  kind: "std" | "ws" | "tray"
+  kind: "std" | "ws" | "tray" | "minimap"
   icon?: string | null
   text?: string
   cls: ModClass
@@ -22,7 +22,7 @@ export interface ModView {
 }
 
 export const ALL_MODULES = {
-  left: ["workspaces", "window-title", "media"],
+  left: ["workspaces", "minimap", "window-title", "media"],
   center: ["clock"],
   right: ["tray", "notifications", "looks", "microphone", "volume", "brightness", "bluetooth", "network", "battery", "power"],
 }
@@ -48,6 +48,8 @@ export function moduleView(id: string, bar: BarLook, s: Sample, networkText: boo
   switch (id) {
     case "workspaces":
       return { id, kind: "ws", cls: "normal", binding: true, label: "Workspaces" }
+    case "minimap":
+      return { id, kind: "minimap", cls: "normal", binding: true, label: "Column minimap" }
     case "window-title":
       return s.title
         ? { id, kind: "std", icon: icon("window-title.icon") ?? (all ? DEFAULT_GLYPHS.title : null), text: s.title, cls: "normal", binding: false, maxWidth: bar.titleMaxWidth, label: "Window title" }
