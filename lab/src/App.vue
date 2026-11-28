@@ -54,6 +54,7 @@ const SURFACE_LABEL: Record<SurfaceKey, string> = {
   notifications: "Notifications",
   osd: "OSD",
   lock: "Lock",
+  agent: "Agent",
 }
 // Compare: put A and B side by side or stacked, whichever draws them bigger.
 const stagesEl = ref<HTMLElement | null>(null)

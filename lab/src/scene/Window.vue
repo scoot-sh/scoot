@@ -14,7 +14,7 @@ import Editor from "./clients/Editor.vue"
 import Browser from "./clients/Browser.vue"
 import Btop from "./clients/Btop.vue"
 
-const props = defineProps<{ rect: Rect; model: WindowModel; focused: boolean; transition: string }>()
+const props = defineProps<{ rect: Rect; model: WindowModel; focused: boolean; transition: string; agent?: boolean }>()
 const t = useTheme()
 
 const ring = computed(() => {
@@ -31,6 +31,10 @@ const frame = computed(() => {
   const shadows: string[] = []
   const gradient = props.focused && th.fx("gradient-ring") && th.lab["ring-gradient"]
   if (ring.value.width > 0 && !gradient) shadows.push(`0 0 0 ${ring.value.width}px ${ring.value.color}`)
+  // gap:ring-glow: a soft bloom of the ring color around the focused window.
+  if (glow.value) shadows.push(`0 0 12px 1px ${rgba(ring.value.color, glow.value * 0.55)}`)
+  // gap:agent-presence: the window an agent acts on wears the agent color.
+  if (agentColor.value) shadows.push(`0 0 0 2px ${agentColor.value}`, `0 0 16px 2px ${rgba(agentColor.value, 0.35)}`)
   const ws = th.fx("window-shadow") ? th.lab["window-shadow"] : undefined
   if (ws === "soft") shadows.push(`0 4px 12px ${rgba("#000000", 0.36)}`)
   if (ws === "deep") shadows.push(`0 10px 28px ${rgba("#000000", 0.55)}`)
@@ -44,6 +48,15 @@ const frame = computed(() => {
     transition: props.transition,
     ...smooth.value,
   }
+})
+
+const glow = computed(() => {
+  const th = t.value
+  return props.focused && th.fx("ring-glow") && ring.value.width > 0 ? (th.lab["ring-glow"] ?? 0) : 0
+})
+const agentColor = computed(() => {
+  const th = t.value
+  return props.agent && th.fx("agent-presence") ? (th.lab["agent-color"] ?? null) : null
 })
 
 // gap:continuous-corners on windows rides on gap:aa-window-corners: the
@@ -95,7 +108,15 @@ const client = computed(() => {
     <div class="content" :style="clip">
       <component :is="client" :kind="model.kind" :focused="focused" :w="rect.w" :h="rect.h" :title="model.title" />
       <div v-if="dim" class="dim" :style="{ background: `rgb(0 0 0 / ${dim})` }" />
+      <div v-if="glow" class="glow" :style="{ boxShadow: `inset 0 0 0 1px ${rgba(ring.color, glow)}`, borderRadius: 'inherit' }" />
     </div>
+    <template v-if="agentColor">
+      <div class="agent-tag" :style="{ background: agentColor, color: '#fff' }">Agent</div>
+      <div class="agent-cursor" :style="{ left: `${Math.round(rect.w * 0.58)}px`, top: `${Math.round(rect.h * 0.46)}px` }">
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2.5v17.2l4.7-4.4 3 6.7 3-1.3-3-6.6 6.5-.3L4 2.5Z" :fill="agentColor" stroke="#fff" stroke-width="1.4" stroke-linejoin="round" /></svg>
+        <span class="agent-label" :style="{ background: agentColor }">typing</span>
+      </div>
+    </template>
   </div>
 </template>
 
@@ -114,6 +135,38 @@ const client = computed(() => {
     linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
+}
+.glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.agent-tag {
+  position: absolute;
+  top: -11px;
+  left: 14px;
+  height: 20px;
+  line-height: 20px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font: 600 11px/20px var(--font-ui);
+  letter-spacing: 0.02em;
+  z-index: 2;
+}
+.agent-cursor {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  filter: drop-shadow(0 2px 4px rgb(0 0 0 / 0.35));
+}
+.agent-label {
+  margin-top: 16px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: #fff;
+  font: 600 11px/16px var(--font-ui);
 }
 .dim {
   position: absolute;

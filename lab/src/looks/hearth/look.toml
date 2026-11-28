@@ -69,9 +69,8 @@ temperature = 3400
 [apps.scootbar]
 "bar.padding" = 14
 "bar.spacing" = 2
-"workspaces.display" = "dots"
-"workspaces.item-gap" = 1
-"workspaces.inactive-color" = "#5f5a54"
+"workspaces.pill-shape" = "pill"
+"workspaces.inactive-color" = "#7d776f"
 "bar.shadow" = "soft"
 
 [apps.scootlaunch]
@@ -83,7 +82,7 @@ shadow = "deep"
 "colors.background" = "#f5f1ea"
 
 [apps.scootnotify]
-radius = 16
+radius = 20
 "colors.focus" = "#3a3835"
 "colors.border" = "#33312e"
 "card.enter" = "slide"
@@ -105,3 +104,11 @@ radius = 16
 # lab.launcher-hints = true
 # lab.scrim = 0.25
 # lab.transitions = true
+# lab.minimap = true
+# lab.parallax = 0.15
+# lab.ring-glow = 0.35
+# lab.notify-card = "header"
+# lab.notify-origin = true
+# lab.color-emoji = true
+# lab.launcher-style = "spotlight"
+# lab.agent-color = "#7aa7ff"

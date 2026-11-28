@@ -59,8 +59,11 @@ const L = computed(() => {
   const lead = Math.max(Math.round(0.6 * em), Math.ceil(radius / 2))
   const rows = t.value.desktop.launcher.rows
   const width = t.value.desktop.launcher.widthEm * em
-  const fullH = 2 * (border + pad) + row * (rows + 1) + gap
-  return { em, radius, border, pad, gap, row, icon, iconGap, hlRadius, tileRadius, lead, rows, width, fullH }
+  // gap:spotlight-launcher: a field 1.7 rows tall with 1.4x text.
+  const spotlight = t.value.fx("spotlight-launcher") && t.value.lab["launcher-style"] === "spotlight"
+  const field = spotlight ? Math.round(row * 1.7) : row
+  const fullH = 2 * (border + pad) + field + row * rows + gap
+  return { em, radius, border, pad, gap, row, field, spotlight, icon, iconGap, hlRadius, tileRadius, lead, rows, width, fullH }
 })
 
 const query = computed({ get: () => state.launcherQuery, set: (v: string) => (state.launcherQuery = v) })
@@ -79,10 +82,17 @@ const panel = computed(() => {
   const l = L.value
   const s = t.value.launch
   const out = OUTPUTS[state.output]
-  const h = 2 * (l.border + l.pad) + l.row * (shown.value + 1) + l.gap
+  const h = 2 * (l.border + l.pad) + l.field + l.row * shown.value + l.gap
   const style: Record<string, string> = {
     left: `${Math.round((out.w - l.width) / 2)}px`,
-    top: `${Math.round((out.h - l.fullH) / 2)}px`,
+    // Spotlight sits in the upper third; scootlaunch centers the full-height panel.
+    top: `${l.spotlight ? Math.round(out.h * 0.2) : Math.round((out.h - l.fullH) / 2)}px`,
+    "--field-h": `${l.field}px`,
+    // scoot's shape language: inputs and status are capsules, content is a
+    // rounded rect, so the Spotlight-style field is a capsule like the bar.
+    "--field-shape": l.spotlight ? "round" : "var(--row-shape)",
+    "--field-radius": l.spotlight ? `${Math.floor(l.field / 2)}px` : `${l.hlRadius}px`,
+    "--field-size": l.spotlight ? "1.4em" : "1em",
     width: `${l.width}px`,
     height: `${h + (hints.value ? 30 : 0)}px`,
     borderRadius: `${l.radius}px`,
@@ -168,6 +178,7 @@ function close() {
   <div class="launcher" :style="[panel, alphaSel, rowShape]" data-surface="launcher" @keydown.esc.stop="close">
     <Command v-model:query="query" class="cmd" auto-highlight loop @action="run">
       <div class="field">
+        <svg v-if="L.spotlight" class="glass" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a7 7 0 1 0 4.2 12.6l5.1 5.1 1.4-1.4-5.1-5.1A7 7 0 0 0 10 3Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10Z" fill="currentColor" /></svg>
         <CommandInput
           :ref="(el: unknown) => (input = ((el as { $el?: HTMLInputElement })?.$el ?? el) as HTMLInputElement)"
           aria-label="Search applications"
@@ -211,11 +222,20 @@ function close() {
   flex-direction: column;
   height: 100%;
 }
+.glass {
+  width: 1.3em;
+  height: 1.3em;
+  margin-left: var(--lead);
+  margin-right: -0.4em;
+  color: var(--l-dim);
+  flex: none;
+}
 .field {
-  height: var(--row);
+  font-size: var(--field-size);
+  height: var(--field-h);
   flex: none;
   margin-bottom: var(--gap);
-  border-radius: var(--hl-radius);
+  border-radius: var(--field-radius);
   box-shadow: var(--field-ring);
   background: var(--field);
   display: flex;
@@ -239,9 +259,11 @@ function close() {
   overflow: hidden;
 }
 .row,
-.field,
 .tile {
   corner-shape: var(--row-shape);
+}
+.field {
+  corner-shape: var(--field-shape);
 }
 .row {
   height: var(--row);
@@ -299,7 +321,7 @@ function close() {
 }
 .empty {
   position: absolute;
-  top: calc(var(--row) * 1.6 + var(--gap));
+  top: calc(var(--field-h) + var(--row) * 0.6 + var(--gap));
   left: 0;
   right: 0;
   padding: 0 calc(var(--lead) * 2);

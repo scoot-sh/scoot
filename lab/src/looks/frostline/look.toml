@@ -88,3 +88,4 @@ radius = 16
 # lab.surface-2 = "#232b45"
 # lab.scrim = 0.3
 # lab.ui-weight = 500
+# lab.notify-card = "header"

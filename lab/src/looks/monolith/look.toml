@@ -77,3 +77,4 @@ radius = 4
 # lab.surface-2 = "#212121"
 # lab.surface-3 = "#2a282a"
 # lab.hairline = 0.08
+# lab.notify-card = "header"

@@ -65,6 +65,15 @@ export function initialWorkspaces(): WorkspaceModel[] {
         { width: 0, focused: 0, windows: [win("terminal", "foot")] },
       ],
     },
+    // A calm workspace: two narrow columns, wallpaper on the right third.
+    {
+      focused: 1,
+      view: 0,
+      columns: [
+        { width: 0, focused: 0, windows: [win("fastfetch", "fastfetch")] },
+        { width: 0, focused: 0, windows: [win("editor", "hx crates/scootbar/src/main.rs")] },
+      ],
+    },
   ]
 }
 

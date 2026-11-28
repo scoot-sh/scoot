@@ -68,9 +68,8 @@ temperature = 3600
 [apps.scootbar]
 "bar.padding" = 14
 "bar.spacing" = 4
-"workspaces.display" = "dots"
-"workspaces.item-gap" = 1
-"workspaces.inactive-color" = "#5d615e"
+"workspaces.pill-shape" = "pill"
+"workspaces.inactive-color" = "#8e918d"
 "bar.shadow" = "soft"
 
 [apps.scootlaunch]
@@ -82,14 +81,13 @@ shadow = "deep"
 "colors.background" = "#f1efea"
 
 [apps.scootnotify]
-radius = 18
+radius = 20
 "colors.focus" = "#2c2f2d"
 "colors.border" = "#262928"
 "card.enter" = "slide"
 "card.exit" = "fade"
 
 # --- scoot design lab: proposed tokens (gap effects; scoot ignores comments) ---
-# lab.bar-shape = "island"
 # lab.glass = "baked"
 # lab.glass-blur = 30
 # lab.hairline = 0.08
@@ -106,3 +104,11 @@ radius = 18
 # lab.launcher-hints = true
 # lab.scrim = 0.3
 # lab.transitions = true
+# lab.minimap = true
+# lab.parallax = 0.15
+# lab.ring-glow = 0.35
+# lab.notify-card = "header"
+# lab.notify-origin = true
+# lab.color-emoji = true
+# lab.launcher-style = "spotlight"
+# lab.agent-color = "#a99bff"

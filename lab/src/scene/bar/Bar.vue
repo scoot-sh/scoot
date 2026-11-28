@@ -218,7 +218,7 @@ defineExpose({ rgba })
             >
               <span
                 v-if="!underline && t.bar.ws.display !== 'dots'"
-                class="pill"
+                class="ws-pill"
                 :style="{ background: pillBg(w.active), borderRadius: wsPill.shape === 'circle' || wsPill.shape === 'pill' ? '999px' : wsPill.shape === 'square' ? `${wsPill.radius}px` : `${wsPill.radius}px` }"
               />
               <span v-if="t.bar.ws.display === 'dots'" class="dot" :style="{ background: w.active ? t.bar.ws.activeColor : t.bar.colors.dim }" />
@@ -374,7 +374,10 @@ defineExpose({ rgba })
 .ws-item + .ws-item {
   margin-left: var(--item-gap);
 }
-.pill {
+/* The module also carries the shape name as a class (pill, circle, ...), so
+   the inner shape is .ws-pill: a bare .pill matched the module itself and
+   pulled a "pill" workspace module out of the bar flow. */
+.ws-pill {
   position: absolute;
   left: 50%;
   top: 50%;
@@ -382,8 +385,8 @@ defineExpose({ rgba })
   height: var(--pill);
   width: calc(1ch + 0.9em);
 }
-.circle .pill,
-.square .ws-item.disc .pill {
+.circle .ws-pill,
+.square .ws-item.disc .ws-pill {
   width: var(--pill);
 }
 /* `disc` grows the module span so the disc fits inside it. */

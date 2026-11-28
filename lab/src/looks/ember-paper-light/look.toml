@@ -75,3 +75,4 @@ radius = 12
 # lab.hairline = 0.1
 # lab.tracking = -0.005
 # lab.tabular-nums = true
+# lab.notify-card = "header"

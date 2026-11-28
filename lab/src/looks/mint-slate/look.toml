@@ -80,3 +80,4 @@ radius = 8
 # lab.ui-weight = 500
 # lab.launcher-hints = true
 # lab.transitions = true
+# lab.notify-card = "header"

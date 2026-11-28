@@ -1,7 +1,7 @@
 # Linen: scootbar geometry and modules.
 left = ["workspaces", "window-title"]
-center = ["clock"]
-right = ["network", "volume", "battery", "power"]
+center = []
+right = ["network", "volume", "battery", "clock"]
 
 [bar]
 height = 36
@@ -9,8 +9,9 @@ margin = "8 16 0 16"
 radius = 18
 
 [workspaces]
-display = "dots"
-item-gap = 1
+pill-shape = "pill"
+pill-inset = 8
+item-gap = 2
 
 [clock]
 format = "%-I:%M %P"

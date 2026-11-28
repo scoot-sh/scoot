@@ -8,7 +8,7 @@
 // over the card fill. Weight 550 needs gap:font-weights (else Bold); emoji
 // need gap:color-emoji (else dropped).
 import { computed } from "vue"
-import { state } from "../state"
+import { state, workspace } from "../state"
 import { luminance, rgba } from "../tokens/color"
 import { appAccent, cardColors, deepAccent, HEADER_CARD as C } from "../tokens/notify"
 import { cssEasing } from "./motion"
@@ -74,8 +74,17 @@ const stackStyle = computed(() => {
     "--hover": rgba(c.fg, light.value ? 0.04 : 0.06),
     "--title-weight": String(weight.value),
     "--meta-weight": t.value.fx("font-weights") ? "550" : "400",
+    "--r-icon": inner(C.iconRadius),
+    "--r-btn": inner(C.button.radius),
+    "--r-img": inner(C.imageRadius),
+    "--r-pill": R.value === 0 ? "0px" : "999px",
   }
 })
+
+// The card follows the look's notification radius (20 on the flagships,
+// square on a square look); nested radii never exceed it.
+const R = computed(() => Math.min(C.radius, n.value.radius))
+const inner = (r: number) => `${Math.min(r, R.value)}px`
 
 function cardStyle(card: Card, i: number) {
   const th = t.value
@@ -85,7 +94,7 @@ function cardStyle(card: Card, i: number) {
   ]
   if (th.fx("top-highlight") && th.lab.highlight && !light.value) shadows.unshift(`inset 0 1px 0 0 ${rgba(col.value.fg, 0.06)}`)
   const s: Record<string, string> = {
-    borderRadius: `${C.radius}px`,
+    borderRadius: `${R.value}px`,
     padding: `${C.padding}px`,
     boxShadow: shadows.join(", "),
     ...cornerShape(th),
@@ -101,6 +110,15 @@ function badge(card: Card) {
   return { background: deepAccent(appAccent(card.app)) }
 }
 
+// gap:notify-origin: which column holds the sender's window (matched by
+// app id over scoot's IPC in real scoot; by window app/title here).
+const origin = computed(() => (t.value.fx("notify-origin") && t.value.lab["notify-origin"] ? workspace.value.columns : null))
+function senderColumn(app: string): number {
+  const cols = workspace.value.columns
+  const a = app.toLowerCase()
+  return cols.findIndex((c) => c.windows.some((w) => w.app.toLowerCase() === a || (a === "foot" && w.kind === "terminal")))
+}
+
 const thumb = computed(() => (t.value.wallpaperUrl ? `url("${t.value.wallpaperUrl}") 70% 60% / 600%` : t.value.r.palette.accent))
 </script>
 
@@ -113,6 +131,9 @@ const thumb = computed(() => (t.value.wallpaperUrl ? `url("${t.value.wallpaperUr
           <template v-else>{{ c.app[0]!.toUpperCase() }}</template>
         </span>
         <span class="app">{{ c.app }}</span>
+        <svg v-if="origin && senderColumn(c.app) >= 0" class="origin" :width="origin.length * 6 - 2" height="10" :aria-label="`From column ${senderColumn(c.app) + 1}`">
+          <rect v-for="(_, ci) in origin" :key="ci" :x="ci * 6" y="0" width="4" height="10" rx="1" :fill="ci === senderColumn(c.app) ? deepAccent(appAccent(c.app)) : col.track" />
+        </svg>
         <span class="time">{{ c.time }}</span>
         <button type="button" class="close" aria-label="Dismiss">
           <svg viewBox="0 0 24 24" :width="C.closeGlyph" :height="C.closeGlyph" aria-hidden="true"><path :d="CLOSE" fill="currentColor" /></svg>
@@ -122,7 +143,7 @@ const thumb = computed(() => (t.value.wallpaperUrl ? `url("${t.value.wallpaperUr
         <div class="text">
           <div class="title">{{ c.title }}</div>
           <!-- eslint-disable-next-line vue/no-v-html -- fixed sample markup -->
-          <div v-if="c.body" class="body"><span v-html="c.body" /><template v-if="c.emoji && emoji"> {{ c.emoji }}</template></div>
+          <div v-if="c.body" class="body"><span v-html="c.body" /><template v-if="c.emoji && emoji">&nbsp;{{ c.emoji }}</template></div>
           <div v-if="c.progress !== undefined" class="progress"><i :style="{ width: `${c.progress}%` }" /></div>
         </div>
         <span v-if="c.image" class="image" :style="{ background: thumb }" />
@@ -164,7 +185,7 @@ const thumb = computed(() => (t.value.wallpaperUrl ? `url("${t.value.wallpaperUr
   width: 20px;
   height: 20px;
   flex: none;
-  border-radius: 6px;
+  border-radius: var(--r-icon);
   display: grid;
   place-items: center;
   color: #fff;
@@ -184,6 +205,9 @@ const thumb = computed(() => (t.value.wallpaperUrl ? `url("${t.value.wallpaperUr
 .time {
   color: var(--faint);
 }
+.origin {
+  flex: none;
+}
 .close {
   all: unset;
   width: 22px;
@@ -192,7 +216,7 @@ const thumb = computed(() => (t.value.wallpaperUrl ? `url("${t.value.wallpaperUr
   display: grid;
   place-items: center;
   color: var(--faint);
-  border-radius: 6px;
+  border-radius: var(--r-icon);
 }
 .close:hover {
   background: var(--hover);
@@ -246,7 +270,7 @@ const thumb = computed(() => (t.value.wallpaperUrl ? `url("${t.value.wallpaperUr
   width: 44px;
   height: 44px;
   flex: none;
-  border-radius: 8px;
+  border-radius: var(--r-img);
 }
 .actions {
   display: flex;
@@ -258,7 +282,7 @@ const thumb = computed(() => (t.value.wallpaperUrl ? `url("${t.value.wallpaperUr
   height: 26px;
   line-height: 26px;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: var(--r-btn);
   font-size: 12px;
   font-weight: var(--title-weight);
   color: var(--muted);
@@ -274,7 +298,7 @@ const thumb = computed(() => (t.value.wallpaperUrl ? `url("${t.value.wallpaperUr
   height: 28px;
   box-sizing: border-box;
   padding: 0 12px;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   background: var(--fill);
   box-shadow: 0 0 0 1px var(--hair);
   display: flex;

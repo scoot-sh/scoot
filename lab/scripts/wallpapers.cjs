@@ -17,6 +17,15 @@ const path = require("node:path")
 
 const AFTERGLOW = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "src", "looks", "afterglow", "gradient.json"), "utf8"))
 
+/** Light columns for the signature wallpapers: [x, width, opacity]. */
+const COLUMNS = [
+  [1010, 120, 0.22, 420],
+  [1150, 180, 0.34, 300],
+  [1350, 240, 0.46, 200],
+  [1610, 160, 0.32, 340],
+  [1790, 100, 0.2, 480],
+]
+
 const W = 1920
 const H = 1080
 const QUALITY = 0.9
@@ -79,13 +88,16 @@ const WALLPAPERS = {
   // a window.
   hearth: () =>
     svg({
-      defs: linear("g", [[0, "#1b1a18"], [1, "#141312"]]),
+      defs:
+        linear("g", [[0, "#1b1a18"], [1, "#131211"]]) +
+        linear("shaft", [[0, "#e0864f"], [0.5, "#c8653a"], [1, "#e8915a"]], 0, 1).replace('<stop offset="0" stop-color="#e0864f"/>', '<stop offset="0" stop-color="#e0864f" stop-opacity="0"/>') +
+        `<filter id="shaftblur" filterUnits="userSpaceOnUse" x="-200" y="-200" width="${W + 400}" height="${H + 400}"><feGaussianBlur stdDeviation="16"/></filter>`,
       body: [
         `<rect width="${W}" height="${H}" fill="url(#g)"/>`,
-        blob(1380, 1180, 900, 380, "#b4532f", 0.55, "softer"),
-        blob(1500, 1120, 420, 200, "#e0864f", 0.32),
-        blob(260, 1150, 700, 300, "#4b2a1d", 0.6, "softer"),
-        blob(1650, -120, 620, 260, "#3a2c24", 0.5, "softer"),
+        blob(1380, 1180, 900, 380, "#b4532f", 0.5, "softer"),
+        // scoot's motif: columns of warm light rising from the floor, at the
+        // strip's own proportions (1/3, 1/2, 2/3 of a column unit).
+        `<g filter="url(#shaftblur)">${COLUMNS.map(([x, w, o, y]) => `<rect x="${x}" y="${y}" width="${w}" height="${H}" rx="${w / 2}" fill="url(#shaft)" opacity="${o}"/>`).join("")}</g>`,
       ].join(""),
       grain: 0.05,
     }),
@@ -94,13 +106,18 @@ const WALLPAPERS = {
   // corners, like light through a window.
   linen: () =>
     svg({
-      defs: linear("g", [[0, "#f6f2ec"], [1, "#efe9e1"]]),
+      defs:
+        linear("g", [[0, "#f6f2ec"], [1, "#eee7de"]]) +
+        `<linearGradient id="lshaft" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.45" stop-color="#ffffff" stop-opacity="0.9"/><stop offset="1" stop-color="#fff6ea"/></linearGradient>` +
+        `<filter id="shaftblur" filterUnits="userSpaceOnUse" x="-200" y="-200" width="${W + 400}" height="${H + 400}"><feGaussianBlur stdDeviation="16"/></filter>`,
       body: [
         `<rect width="${W}" height="${H}" fill="url(#g)"/>`,
         blob(1560, 140, 760, 420, "#f7c6a6", 0.85, "softer"),
         blob(1750, 420, 380, 260, "#f3a98a", 0.35),
         blob(220, 980, 820, 420, "#c9dcf0", 0.9, "softer"),
         blob(820, 720, 520, 300, "#f2e3bf", 0.55, "softer"),
+        // The same columns of light as Hearth, as daylight.
+        `<g filter="url(#shaftblur)">${COLUMNS.map(([x, w, o, y]) => `<rect x="${x}" y="${y}" width="${w}" height="${H}" rx="${w / 2}" fill="url(#lshaft)" opacity="${Math.min(1, o * 1.6)}"/>`).join("")}</g>`,
       ].join(""),
       grain: 0.035,
     }),

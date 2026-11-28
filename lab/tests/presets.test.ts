@@ -98,8 +98,8 @@ describe("lab looks as presets", () => {
 
   it("reads launch.toml and notify.toml into the desktop", () => {
     const h = presetByName("hearth")!
-    expect(h.desktop.launcher).toEqual({ widthEm: 36, rows: 8 })
-    expect(h.desktop.notify).toEqual({ widthPx: 380, borderPx: 1, marginPx: 16 })
+    expect(h.desktop.launcher).toEqual({ widthEm: 34, rows: 8 })
+    expect(h.desktop.notify).toEqual({ widthPx: 400, borderPx: 1, marginPx: 16 })
   })
 
   it("afterglow's accent is the one its wallpaper gradient implies", () => {

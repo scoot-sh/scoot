@@ -49,6 +49,10 @@ const windows = computed(() => {
   return out
 })
 
+// The window an agent acts on (gap:agent-presence): the first window of the
+// first column that is not focused, so focus and agent are told apart.
+const agentTarget = computed(() => windows.value.find((w) => !w.focused)?.key ?? null)
+
 const anim = computed(() => {
   const a = t.value.desktop.animation
   if (!a.enabled || a.durationMs === 0) return "none"
@@ -59,7 +63,7 @@ const anim = computed(() => {
 
 <template>
   <div class="strip" data-surface="windows" :key="state.activeWorkspace">
-    <Window v-for="w in windows" :key="w.key" :rect="w.rect" :model="w.model" :focused="w.focused" :transition="anim" />
+    <Window v-for="w in windows" :key="w.key" :rect="w.rect" :model="w.model" :focused="w.focused" :agent="state.surfaces.agent && w.key === agentTarget" :transition="anim" />
   </div>
 </template>
 
