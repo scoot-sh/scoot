@@ -220,7 +220,6 @@ fn toy_main(socket: &PathBuf, stop: &AtomicBool) {
     }
 }
 
-
 fn json(session: &Session, args: &[&str]) -> Value {
     let out = session.scootbar().arg("msg").args(args).output().unwrap();
     assert!(
@@ -317,11 +316,17 @@ fn each_output_shows_its_columns_and_a_click_focuses_one() {
     // Both empty: an empty capsule (its outline, no accent) on each.
     let shown = session.wait_for(&mut bar.0, "both snapshots", |session| {
         let strips = strips(session);
-        (strips.len() == 2 && strips.iter().all(|(_, v)| v["columns"] == Value::Array(vec![])))
-            .then_some(strips)
+        (strips.len() == 2
+            && strips
+                .iter()
+                .all(|(_, v)| v["columns"] == Value::Array(vec![])))
+        .then_some(strips)
     });
     assert_eq!(shown.len(), 2);
-    assert!(count(&session, 1, 0, DIM) > 0, "the empty capsule's outline");
+    assert!(
+        count(&session, 1, 0, DIM) > 0,
+        "the empty capsule's outline"
+    );
     assert_eq!(count(&session, 1, 0, ACCENT), 0);
 
     let first = ToyWindow::open(session.wayland_socket());
@@ -361,22 +366,32 @@ fn each_output_shows_its_columns_and_a_click_focuses_one() {
         y + h / 2
     ));
     assert_eq!(reply["type"], "ok", "{reply}");
-    session.wait_for(&mut bar.0, "the click focused the first column", |session| {
-        let focused = strips(session)
-            .into_iter()
-            .find(|(output, _)| *output == home.0)
-            .map(|(_, v)| v["focused"].clone());
-        (focused_window(session) == Some(first_window) && focused == Some(Value::from(0)))
-            .then_some(())
-    });
+    session.wait_for(
+        &mut bar.0,
+        "the click focused the first column",
+        |session| {
+            let focused = strips(session)
+                .into_iter()
+                .find(|(output, _)| *output == home.0)
+                .map(|(_, v)| v["focused"].clone());
+            (focused_window(session) == Some(first_window) && focused == Some(Value::from(0)))
+                .then_some(())
+        },
+    );
 
     // The agent interface: focus the second column again.
     let out = session
         .scootbar()
-        .args(["msg", "invoke", "minimap", "focus", "2", "--output", &home.0])
+        .args([
+            "msg", "invoke", "minimap", "focus", "2", "--output", &home.0,
+        ])
         .output()
         .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     session.wait_for(&mut bar.0, "invoke focused the second column", |session| {
         strips(session)
             .into_iter()

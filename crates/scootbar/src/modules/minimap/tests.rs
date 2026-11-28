@@ -542,3 +542,52 @@ fn past_the_output_bound_the_stalest_slot_is_reused() {
         "the stalest went"
     );
 }
+
+/// The draw's own cost, as a measurement and not a check (it prints
+/// `BENCH` lines):
+/// `cargo test -p scootbar --release minimap::tests::draw_cost -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement: run with --ignored --nocapture"]
+fn draw_cost() {
+    for (label, widths, scale) in [
+        ("3-columns-1x", vec![620, 1252, 936], 1),
+        ("3-columns-2x", vec![620, 1252, 936], 2),
+        ("40-columns-1x", vec![500; 40], 1),
+    ] {
+        let (mut harness, mut scoot) = started();
+        let mut snap = snapshot("DP-1", &widths, Some(1));
+        snap.columns[1].windows = 2;
+        send(&mut scoot, snap);
+        assert_eq!(pump(&mut harness), Some(Update::Changed));
+        let theme = Theme::default();
+        let width = (PAD * 2 + super::DEFAULT_MAX_WIDTH) * scale;
+        let height = HEIGHT * scale;
+        let mut pixels = vec![0u8; (width * height * 4) as usize];
+        let view = harness.view_on(Some("DP-1"));
+        let mut font = text();
+        let em = EM * scale as f32;
+        let baseline = font.metrics(em).baseline(height);
+        let runs = 20_000u32;
+        let start = std::time::Instant::now();
+        for _ in 0..runs {
+            let mut canvas = Canvas::new(&mut pixels, width, height).unwrap();
+            let span = Span { x: 0, width };
+            canvas.fill_span(span, theme.background);
+            assert!(harness.custom_draw(&mut CustomDraw {
+                output: DP1,
+                view: &view,
+                canvas: &mut canvas,
+                text: &mut font,
+                span,
+                em,
+                baseline,
+                padding: PAD * scale,
+                hovered: false,
+                scale: Scale::Integer(scale),
+                theme: &theme,
+            }));
+        }
+        let each = start.elapsed().as_nanos() as f64 / f64::from(runs);
+        println!("BENCH draw={label} ns_per_draw={each:.0} (span fill included)");
+    }
+}

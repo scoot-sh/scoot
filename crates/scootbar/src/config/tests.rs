@@ -1717,7 +1717,10 @@ fn a_minimap_section_is_refused_loudly() {
         ("[minimap]\nmax-width = 15\n", "minimap.max-width"),
         ("[minimap]\nmax-width = 513\n", "minimap.max-width"),
         ("[minimap]\npill-inset = 5000\n", "minimap.pill-inset"),
-        ("[minimap]\nactive-color = \"pink\"\n", "minimap.active-color"),
+        (
+            "[minimap]\nactive-color = \"pink\"\n",
+            "minimap.active-color",
+        ),
         ("[minimap]\non-click = \"wiggle\"\n", "minimap.on-click"),
         ("[minimap]\non-click = \"next 2\"\n", "minimap.on-click"),
         ("[minimap]\non-click = \"focus\"\n", "minimap.on-click"),
