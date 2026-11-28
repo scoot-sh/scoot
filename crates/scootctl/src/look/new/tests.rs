@@ -8,7 +8,7 @@ use scoot_look::Origin;
 use scoot_look::catalog::discover_ordered;
 
 use super::run::busy_bar_warning;
-use super::stage::{STAGING, STALE_AFTER, sweep};
+use super::stage::{INSIDE_PREFIX, Placement, STAGING, STALE_AFTER, Stage, placement, sweep};
 use super::{create_from_image_into, create_new_into, sample_with};
 use crate::look::apply::{Availability, Checks, Validation, validate_dir};
 
@@ -557,13 +557,22 @@ fn validator(
     move |dir| validate_dir(dir, Origin::User, catalog, &NoChecks, false, None)
 }
 
-/// Every entry of the staging directory beside `parent`.
+/// Every stage: the entries of the staging directory beside `parent`,
+/// and the `.staging-*` entries inside it.
 fn stages(parent: &std::path::Path) -> Vec<PathBuf> {
-    let staging = parent.parent().expect("a parent").join(STAGING);
-    match std::fs::read_dir(staging) {
-        Ok(entries) => entries.map(|e| e.expect("an entry").path()).collect(),
-        Err(_) => Vec::new(),
-    }
+    let list = |dir: PathBuf| -> Vec<PathBuf> {
+        match std::fs::read_dir(dir) {
+            Ok(entries) => entries.map(|e| e.expect("an entry").path()).collect(),
+            Err(_) => Vec::new(),
+        }
+    };
+    let mut all = list(parent.parent().expect("a parent").join(STAGING));
+    all.extend(list(parent.to_path_buf()).into_iter().filter(|path| {
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with(INSIDE_PREFIX))
+    }));
+    all
 }
 
 /// What `scoot look list` sees in `parent`: entry names and notes.
@@ -684,12 +693,26 @@ fn a_stale_stage_is_swept_and_a_fresh_or_foreign_one_stays() {
     std::fs::File::open(&foreign)
         .and_then(|dir| dir.set_modified(past))
         .expect("an old mtime");
-    sweep(&staging, now);
+    sweep(&staging, "", now);
     assert!(!old.exists(), "the stale stage stays");
     assert!(fresh.exists(), "a fresh stage (a live run) went");
     assert!(foreign.exists(), "a directory not named like a stage went");
     // A staging directory that is not there is no error.
-    sweep(&scratch.path().join("nowhere"), now);
+    sweep(&scratch.path().join("nowhere"), "", now);
+    // Inside user-looks only `.staging-<pid>-<nanos>` is a stage: a look
+    // named like a bare stage id is never touched.
+    let looks = scratch.path().join("user-looks");
+    let inside = looks.join(format!("{INSIDE_PREFIX}4242-1"));
+    let look = looks.join("4242-1");
+    for dir in [&inside, &look] {
+        std::fs::create_dir_all(dir).expect("a dir");
+        std::fs::File::open(dir)
+            .and_then(|dir| dir.set_modified(past))
+            .expect("an old mtime");
+    }
+    sweep(&looks, INSIDE_PREFIX, now);
+    assert!(!inside.exists(), "the stale inside stage stays");
+    assert!(look.exists(), "a look dir went");
 }
 
 #[test]
@@ -960,4 +983,140 @@ fn from_image_reports_the_bar_opacity_the_base_draws() {
         assert!(made.published, "{base}: {:?}", made.validation);
         assert_eq!(made.bar_opacity, want, "{base}");
     }
+}
+
+#[test]
+fn an_inside_stage_is_invisible_and_publishes() {
+    let (scratch, catalog, _) = from_image_case("inside");
+    let parent = scratch.path().join("user-looks");
+    write_look(&parent, "other");
+    let stage =
+        Stage::new_with("mine", &catalog, &parent, Some(Placement::Inside)).expect("a stage");
+    assert!(stage.dir().starts_with(&parent), "{:?}", stage.dir());
+    // Mid-run (no manifest yet, as a kill would leave it): nothing listed.
+    let (names, notes) = listing(&parent);
+    assert_eq!(names, ["other"]);
+    assert!(notes.is_empty(), "{notes:?}");
+    std::fs::write(stage.dir().join("look.toml"), look_toml("mine")).expect("a manifest");
+    assert_eq!(stage.publish().expect("published"), parent.join("mine"));
+    assert!(stages(&parent).is_empty(), "{:?}", stages(&parent));
+    let (names, notes) = listing(&parent);
+    assert_eq!(names, ["mine", "other"]);
+    assert!(notes.is_empty(), "{notes:?}");
+}
+
+#[test]
+fn a_plain_directory_stages_beside() {
+    let scratch = scratch("placement");
+    let looks = scratch.path().join("user-looks");
+    std::fs::create_dir_all(&looks).expect("a dir");
+    assert_eq!(placement(&looks), Placement::Beside);
+    // A path that cannot be read stages inside: always the right device.
+    assert_eq!(placement(&scratch.path().join("gone")), Placement::Inside);
+}
+
+/// A mount on `user-looks`, unmounted on drop.
+struct Mounted(PathBuf);
+
+impl Drop for Mounted {
+    fn drop(&mut self) {
+        std::process::Command::new("umount")
+            .arg(&self.0)
+            .status()
+            .ok();
+    }
+}
+
+/// Mounts with `mount ARGS... target`, or `None` (with the reason) where
+/// this box cannot (not root, no `CAP_SYS_ADMIN`, no `mount`): the premise
+/// probe, so an unprivileged run skips instead of failing.
+fn mount(args: &[&str], target: &std::path::Path) -> Option<Mounted> {
+    if !rustix::process::geteuid().is_root() {
+        eprintln!("skipped -- mounting needs root");
+        return None;
+    }
+    match std::process::Command::new("mount")
+        .args(args)
+        .arg(target)
+        .output()
+    {
+        Ok(out) if out.status.success() => Some(Mounted(target.to_path_buf())),
+        Ok(out) => {
+            eprintln!(
+                "skipped -- mount {args:?} failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+            None
+        }
+        Err(error) => {
+            eprintln!("skipped -- no mount: {error}");
+            None
+        }
+    }
+}
+
+/// Builds `--from-image` and `--from` looks into `parent` and checks both
+/// published with no stage left and nothing noted.
+fn both_publish(
+    parent: &std::path::Path,
+    catalog: &scoot_look::catalog::Catalog,
+    image: &std::path::Path,
+) {
+    let made = create_from_image_into(
+        "x1",
+        image,
+        None,
+        None,
+        catalog,
+        parent,
+        &ok_sampler,
+        &validator(catalog),
+    )
+    .expect("--from-image publishes");
+    assert!(made.published, "{:?}", made.validation);
+    create_new_into("x2", "look-a", catalog, parent).expect("--from publishes");
+    assert!(parent.join("x1/wallpaper.png").is_file());
+    assert!(parent.join("x2/look.toml").is_file());
+    assert!(stages(parent).is_empty(), "{:?}", stages(parent));
+    let (names, notes) = listing(parent);
+    assert_eq!(names, ["x1", "x2"]);
+    assert!(notes.is_empty(), "{notes:?}");
+}
+
+/// `user-looks` on its own filesystem (a tmpfs here, a separate volume in
+/// life): a stage beside it would fail to publish with `EXDEV`, so the
+/// device check stages inside.
+#[test]
+fn user_looks_on_its_own_filesystem_stages_inside() {
+    let (scratch, catalog, image) = from_image_case("own-fs");
+    let parent = scratch.path().join("user-looks");
+    std::fs::create_dir_all(&parent).expect("a mount point");
+    let Some(_mounted) = mount(&["-t", "tmpfs", "none"], &parent) else {
+        return;
+    };
+    assert_eq!(placement(&parent), Placement::Inside);
+    both_publish(&parent, &catalog, &image);
+    assert!(
+        !scratch.path().join(STAGING).exists(),
+        "staged beside a separate filesystem"
+    );
+}
+
+/// `user-looks` bind-mounted from the same filesystem: the device number
+/// matches, so the stage goes beside, the rename fails with `EXDEV`, and
+/// publish restages inside.
+#[test]
+fn a_bind_mounted_user_looks_restages_inside_on_exdev() {
+    let (scratch, catalog, image) = from_image_case("bind");
+    let real = scratch.path().join("real-looks");
+    let parent = scratch.path().join("user-looks");
+    std::fs::create_dir_all(&real).expect("a source");
+    std::fs::create_dir_all(&parent).expect("a mount point");
+    let Some(_mounted) = mount(&["--bind", &real.to_string_lossy()], &parent) else {
+        return;
+    };
+    assert_eq!(placement(&parent), Placement::Beside);
+    both_publish(&parent, &catalog, &image);
+    // Through the bind: the looks are in the real directory.
+    assert!(real.join("x1/look.toml").is_file());
 }

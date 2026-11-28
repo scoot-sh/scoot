@@ -103,6 +103,9 @@ jobs:
   #   crates/scootbg/, crates/scootbg-mem/ -> scootbg=true (scootbg job)
   #     except crates/scootbg/Cargo.toml    -> scoot too: flake.nix reads
   #     its description, which the `nix-check` job's `nix flake check` evaluates
+  #     crates/scootbg/*                    -> look too: scoot-look pins
+  #     scootbg's MAX_SIDE against its source; sample.rs, sample/ and cli.rs
+  #     also run scoot, where scootctl samples through the built scootbg
   #
   # scootbg, scootbg-mem, scootbar and scootnotify never run on a Mac:
   # the macOS job leaves them out of its `cargo check`, and the Darwin
@@ -425,8 +428,20 @@ jobs:
                 crates/scootbg/Cargo.toml)
                   scoot=true
                   scootbg=true ;;
+                # `sample-image` (its downsample and its argument parsing)
+                # feeds `scoot look new --from-image`: scootctl's
+                # real-scootbg test (the scoot job, which builds scootbg)
+                # and scoot-look's MAX_SIDE pin (the look job) guard it.
+                crates/scootbg/src/sample.rs | crates/scootbg/src/sample/* | crates/scootbg/src/cli.rs)
+                  scootbg=true
+                  look=true
+                  scoot=true ;;
+                # Any other scootbg file runs the look job too: its
+                # MAX_SIDE pin reads scootbg's source, so drift anywhere
+                # is caught.
                 crates/scootbg/*)
-                  scootbg=true ;;
+                  scootbg=true
+                  look=true ;;
                 crates/scootbg-mem/*)
                   scoot=true
                   scootbg=true

@@ -897,8 +897,11 @@ pair under its bar is refused with the pair named, and nothing is
 written.
 
 The look is built in `~/.local/share/scoot/.user-looks-staging/` (beside
-`user-looks`, or beside its target if it is a symlink) and
-moved into `user-looks/NAME/` in one step only once it validates. If
+`user-looks`, or beside its target if it is a symlink), or in a hidden
+`user-looks/.staging-*` directory when `user-looks` is its own mount, and
+moved into `user-looks/NAME/` in one step only once it validates.
+`scoot look list` ignores any entry of a catalog directory whose name
+starts with `.`. If
 anything fails, or you interrupt `new` with Ctrl-C, no `user-looks/NAME/`
 is left behind, `scoot look list` shows nothing of it, and the name stays
 free. A later `new` deletes what an interrupted run left in the staging
