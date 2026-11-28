@@ -40,6 +40,7 @@ use wayland_protocols::xdg::shell::client::{
 use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
 
 use crate::compositor::decorations::{Appearance, ring_rects};
+use crate::compositor::rounded::mask::{CornerMask, CornerProfile};
 use crate::compositor::rounded::{clip_rect, cut_width, physical_radius, ring_layout};
 use crate::compositor::test_support::{Harness, assert_pixel, find_color, pixel, wait_for};
 
@@ -942,10 +943,12 @@ fn radius_zero_renders_the_square_baseline_exactly() {
 // rounding: corners reveal what is below, the ring follows
 // ---------------------------------------------------------------------------
 
-/// The headline: with `corner_radius = 12`, the window's corner pixels are
-/// background, the first pixel inside the staircase is window, and the ring
-/// hugs the rounded shape -- no square remnants on the diagonal, ring on the
-/// band. Checked on all four corners; the top-left is worked in detail.
+/// The headline: with `corner_radius = 12`, the window's extreme corner
+/// pixels are background, the corner is anti-aliased against the ring, and
+/// the ring hugs the rounded shape -- no square remnants on the diagonal,
+/// ring on the band, a smooth outer arc. The diagonal is worked in detail;
+/// every corner pixel of all four corners is checked against the model by
+/// [`assert_ring_hugs_content`].
 #[test]
 fn rounded_corners_reveal_the_background_and_the_ring_follows() {
     const RADIUS: i32 = 12;
@@ -962,154 +965,21 @@ fn rounded_corners_reveal_the_background_and_the_ring_follows() {
         bg, WINDOW_BGRA,
         "the test needs a non-window background sample"
     );
-
-    // Red census: the full rect minus the four staircases -- the draw clip
-    // tied to `cut_width` end to end.
-    let cut: i32 = (0..RADIUS).map(|row| cut_width(RADIUS, row)).sum();
-    let counts = census(&pixels);
-    assert_eq!(
-        counts.get(&WINDOW_BGRA).copied().unwrap_or(0),
-        (w * h - 4 * cut) as usize,
-        "the window must draw its rect minus exactly the four staircases"
-    );
-
-    // The ring color, sampled from the top straight run (it never touches a
-    // corner or an output edge on this scene).
     let thickness = Appearance::default().focus_ring_width;
-    let ring_sample = [x + w / 2, y - thickness / 2 - 1];
-    let ring: [u8; 4] = pixels[(ring_sample[1] * CANVAS + ring_sample[0]) as usize * 4..][..4]
-        .try_into()
-        .expect("in bounds");
+    let ring = pixel(&pixels, CANVAS, x + w / 2, y - thickness / 2 - 1);
     assert_ne!(
         ring, WINDOW_BGRA,
         "the sampled ring pixel must not be window"
     );
     assert_ne!(ring, bg, "the sampled ring pixel must not be background");
 
-    // Top-left in detail. Row 0: the window cuts `cut0` pixels; the ring
-    // band hugs the staircase, so the cut zone is background outside the
-    // outer arc and ring inside it -- and the first kept pixel is window.
-    let cut0 = cut_width(RADIUS, 0);
-    let cut1 = cut_width(RADIUS, 1);
-    assert_pixel(&pixels, CANVAS, x, y, bg, "the extreme corner is cut");
-    assert_pixel(
-        &pixels,
-        CANVAS,
-        x + 1,
-        y,
-        bg,
-        "row 0, outside the outer arc",
-    );
-    assert_pixel(
-        &pixels,
-        CANVAS,
-        x + cut0 - 1,
-        y,
-        ring,
-        "row 0, the ring hugs the window staircase",
-    );
-    assert_pixel(
-        &pixels,
-        CANVAS,
-        x + cut0,
-        y,
-        WINDOW_BGRA,
-        "row 0, first kept pixel",
-    );
-    assert_pixel(
-        &pixels,
-        CANVAS,
-        x,
-        y + 1,
-        bg,
-        "row 1, outside the outer arc",
-    );
-    assert_pixel(
-        &pixels,
-        CANVAS,
-        x + cut1 - 1,
-        y + 1,
-        ring,
-        "row 1, the ring hugs the window staircase",
-    );
-    assert_pixel(
-        &pixels,
-        CANVAS,
-        x + cut1,
-        y + 1,
-        WINDOW_BGRA,
-        "row 1, first kept pixel",
-    );
-    // The other three corners: extreme pixel cut, first inner pixel kept.
-    assert_pixel(&pixels, CANVAS, x + w - 1, y, bg, "top-right corner");
-    assert_pixel(
-        &pixels,
-        CANVAS,
-        x + w - 1 - cut0,
-        y,
-        WINDOW_BGRA,
-        "top-right kept",
-    );
-    assert_pixel(&pixels, CANVAS, x, y + h - 1, bg, "bottom-left corner");
-    assert_pixel(
-        &pixels,
-        CANVAS,
-        x + cut0,
-        y + h - 1,
-        WINDOW_BGRA,
-        "bottom-left kept",
-    );
-    assert_pixel(
-        &pixels,
-        CANVAS,
-        x + w - 1,
-        y + h - 1,
-        bg,
-        "bottom-right corner",
-    );
-    assert_pixel(
-        &pixels,
-        CANVAS,
-        x + w - 1 - cut0,
-        y + h - 1,
-        WINDOW_BGRA,
-        "bottom-right kept",
-    );
-    // Center still window.
-    assert_pixel(
-        &pixels,
-        CANVAS,
-        x + w / 2,
-        y + h / 2,
-        WINDOW_BGRA,
-        "the window middle",
-    );
-
-    // The ring's straight runs paint, the diagonal just outside the outer
-    // corner is background (a square ring would paint there), and the band
-    // itself sits exactly between the window staircase and the outer arc.
-    assert_pixel(
-        &pixels,
-        CANVAS,
-        ring_sample[0],
-        ring_sample[1],
-        ring,
-        "top straight run",
-    );
-    assert_pixel(
-        &pixels,
-        CANVAS,
-        x - 1,
-        y - 1,
-        bg,
-        "no square corner remnant",
-    );
-    // Diagonal through the top-left corner's center (the two circles share
+    // Diagonal through the top-left corner's center (the two curves share
     // it: the window's radius 12 around (x + 12, y + 12), the ring's outer
     // radius 15 around the same point). k steps out along the diagonal:
-    // k=8 lands inside the window, k=9 on the band, k=13 past the ring.
+    // k=8 lands inside the window, k=10 on the band (k=9 is the window's
+    // anti-aliased edge pixel, about half covered), k=13 past the ring.
     let (cx, cy) = (x + RADIUS, y + RADIUS);
-    assert_pixel(&pixels, CANVAS, cx - 9, cy - 9, ring, "on the band");
+    assert_pixel(&pixels, CANVAS, cx - 10, cy - 10, ring, "on the band");
     assert_pixel(
         &pixels,
         CANVAS,
@@ -1119,14 +989,96 @@ fn rounded_corners_reveal_the_background_and_the_ring_follows() {
         "inside the window",
     );
     assert_pixel(&pixels, CANVAS, cx - 13, cy - 13, bg, "outside the ring");
+    // The extreme corners: past the ring's outer arc on all four.
+    for (px, py) in [
+        (x - 3, y - 3),
+        (x + w + 2, y - 3),
+        (x - 3, y + h + 2),
+        (x + w + 2, y + h + 2),
+    ] {
+        assert_pixel(&pixels, CANVAS, px, py, bg, "no square corner remnant");
+    }
+    // Anti-aliased, not stepped: the window's edge crosses pixels that are
+    // neither ring nor window, and every one of them is a blend of the two.
+    let inner = CornerMask::new(RADIUS, CornerProfile::Circular);
+    let blended = (0..RADIUS)
+        .flat_map(|row| (inner.smooth(row)..inner.full(row)).map(move |col| (col, row)))
+        .filter(|&(col, row)| {
+            let got = pixel(&pixels, CANVAS, x + col, y + row);
+            got != ring && got != WINDOW_BGRA
+        })
+        .count();
+    assert!(
+        blended >= RADIUS as usize,
+        "only {blended} blended edge pixels"
+    );
+
+    assert_ring_hugs_content(&pixels, placement, 1.0, RADIUS, thickness);
 }
 
-/// `corner_radius = 1` cuts nothing: the corner pixel's center is still
-/// inside the unit circle, so the frame is the square baseline. Pins the
-/// pixel-center rule end to end rather than just in `cut_width`.
+/// A window with no ring around it (`focus_ring_width = 0`) keeps the
+/// pixel-center staircase: nothing known lies outside its corners, so there
+/// is nothing to blend toward. Its corner pixels are background, the first
+/// pixel inside the staircase is pure window, and the census is the rect
+/// minus exactly the four staircases -- no fringe, no blends.
+#[test]
+fn a_window_with_no_ring_keeps_the_staircase() {
+    const RADIUS: i32 = 12;
+    let mut fixture = Fixture::with_radius_at_scale(RADIUS, 0, 1.0);
+    fixture.run(Step::Window { color: WINDOW_BGRA });
+    let placement = fixture.placement();
+    let pixels = fixture.render();
+    let bg: [u8; 4] = pixels[0..4].try_into().expect("canvas corner");
+    let (x, y, w, h) = (placement.x, placement.y, placement.w, placement.h);
+
+    let cut: i32 = (0..RADIUS).map(|row| cut_width(RADIUS, row)).sum();
+    let counts = census(&pixels);
+    assert_eq!(
+        counts.get(&WINDOW_BGRA).copied().unwrap_or(0),
+        (w * h - 4 * cut) as usize,
+        "the window must draw its rect minus exactly the four staircases"
+    );
+    assert_eq!(
+        counts.len(),
+        2,
+        "exactly two colors with no ring: window and background"
+    );
+    for row in 0..RADIUS {
+        let cut = cut_width(RADIUS, row);
+        for py in [y + row, y + h - 1 - row] {
+            if cut > 0 {
+                assert_pixel(&pixels, CANVAS, x + cut - 1, py, bg, "cut, left");
+                assert_pixel(&pixels, CANVAS, x + w - cut, py, bg, "cut, right");
+            }
+            assert_pixel(
+                &pixels,
+                CANVAS,
+                x + cut,
+                py,
+                WINDOW_BGRA,
+                "first kept, left",
+            );
+            assert_pixel(
+                &pixels,
+                CANVAS,
+                x + w - 1 - cut,
+                py,
+                WINDOW_BGRA,
+                "first kept, right",
+            );
+        }
+    }
+}
+
+/// `corner_radius = 1` on the staircase path cuts nothing: the corner
+/// pixel's center is still inside the unit circle, so the frame is the
+/// square baseline. Pins the pixel-center rule end to end rather than just
+/// in `cut_width`. With a ring, the same corner pixel is anti-aliased
+/// instead: its coverage (about 79%) leaves a little ring blended in, and
+/// only that one pixel per corner.
 #[test]
 fn radius_one_leaves_the_corner_square() {
-    let mut fixture = Fixture::with_radius(1);
+    let mut fixture = Fixture::with_radius_at_scale(1, 0, 1.0);
     fixture.run(Step::Window { color: WINDOW_BGRA });
     let placement = fixture.placement();
     let pixels = fixture.render();
@@ -1137,6 +1089,27 @@ fn radius_one_leaves_the_corner_square() {
         placement.y,
         WINDOW_BGRA,
         "a radius of 1 must not cut the corner pixel",
+    );
+
+    let mut fixture = Fixture::with_radius(1);
+    fixture.run(Step::Window { color: WINDOW_BGRA });
+    let placement = fixture.placement();
+    let pixels = fixture.render();
+    let (x, y, w, h) = (placement.x, placement.y, placement.w, placement.h);
+    let corner = pixel(&pixels, CANVAS, x, y);
+    assert_ne!(
+        corner, WINDOW_BGRA,
+        "a ringed radius 1 blends its corner pixel"
+    );
+    assert!(
+        corner[2] > 0x80,
+        "mostly window: the pixel is about 79% covered, got {corner:?}"
+    );
+    let counts = census(&pixels);
+    assert_eq!(
+        counts.get(&WINDOW_BGRA).copied().unwrap_or(0),
+        (w * h - 4) as usize,
+        "exactly one blended pixel per corner"
     );
 }
 
@@ -1179,7 +1152,12 @@ fn a_huge_radius_clamps_to_a_stadium() {
     );
     // And the physical radius the frame used really is the clamped one.
     assert_eq!(
-        physical_radius(10_000, clip_rect(placement, 1.0), 1.0),
+        physical_radius(
+            10_000,
+            CornerProfile::Circular,
+            clip_rect(placement, 1.0),
+            1.0
+        ),
         effective,
         "physical_radius must clamp before anything draws"
     );
@@ -1228,6 +1206,75 @@ fn ring_and_content_align_across_fractional_scales() {
     }
 }
 
+/// `corner_profile = "continuous"` end to end: the window, its ring and the
+/// fringe all follow the superellipse, at the same per-pixel model as the
+/// circle (window cut smooth, ring tiling exactly what the window leaves, an
+/// anti-aliased concentric outer edge), at integer and fractional scales.
+#[test]
+fn a_continuous_corner_lines_up_ring_and_content() {
+    for scale in [1.0, 1.5, 2.0] {
+        let mut fixture = Harness::headless_scaled(
+            Appearance {
+                corner_radius: 10,
+                corner_profile: CornerProfile::Continuous,
+                focus_ring_width: 4,
+                ..Appearance::default()
+            },
+            CANVAS,
+            scale,
+        );
+        fixture.spawn(run_client);
+        fixture.run(Step::Window { color: WINDOW_BGRA });
+        let placement = fixture.placement();
+        let pixels = fixture.render();
+        assert_ring_hugs_content_in(&pixels, placement, scale, 10, 4, CornerProfile::Continuous);
+    }
+}
+
+/// The continuous curve is really a different shape, not the circle under
+/// another name: it reaches further along each edge (its extent is about
+/// 1.5 radii) yet crosses the diagonal at the same place, so at the same
+/// `corner_radius` the two frames differ in the corners and nowhere else.
+#[test]
+fn a_continuous_corner_differs_from_a_circular_one_only_in_the_corners() {
+    let frame = |profile| {
+        let mut fixture = Harness::headless(
+            Appearance {
+                corner_radius: 12,
+                corner_profile: profile,
+                ..Appearance::default()
+            },
+            CANVAS,
+        );
+        fixture.spawn(run_client);
+        fixture.run(Step::Window { color: WINDOW_BGRA });
+        (fixture.placement(), fixture.render())
+    };
+    let (placement, circular) = frame(CornerProfile::Circular);
+    let (_, continuous) = frame(CornerProfile::Continuous);
+    assert_ne!(circular, continuous, "the profile must change the frame");
+    let extent = physical_radius(
+        12,
+        CornerProfile::Continuous,
+        clip_rect(placement, 1.0),
+        1.0,
+    );
+    assert_eq!(extent, 18, "round(12 * 1.528)");
+    let thickness = Appearance::default().focus_ring_width;
+    let reach = extent + thickness;
+    for y in 0..CANVAS {
+        for x in 0..CANVAS {
+            if pixel(&circular, CANVAS, x, y) == pixel(&continuous, CANVAS, x, y) {
+                continue;
+            }
+            let near = |edge: i32, at: i32| (at - edge).abs() <= reach;
+            let corner = (near(placement.x, x) || near(placement.x + placement.w, x))
+                && (near(placement.y, y) || near(placement.y + placement.h, y));
+            assert!(corner, "({x}, {y}) differs outside every corner");
+        }
+    }
+}
+
 /// `corner_radius = 1` at scale 1.5 is a physical radius of 2, which cuts
 /// exactly the corner pixel per the pixel-center rule -- the scale-1.0 "cuts
 /// nothing" pin does not transfer, and this pins what replaces it: the same
@@ -1249,7 +1296,7 @@ fn huge_radius_clamps_to_a_stadium_at_fractional_scale() {
     let pixels = fixture.render();
     let clip = clip_rect(placement, SCALE);
     let (x, y, w, h) = (clip.loc.x, clip.loc.y, clip.size.w, clip.size.h);
-    let effective = physical_radius(10_000, clip, SCALE);
+    let effective = physical_radius(10_000, CornerProfile::Circular, clip, SCALE);
     assert_eq!(
         effective,
         clip.size.w.min(clip.size.h) / 2,
@@ -1296,10 +1343,12 @@ fn check_ring_content_alignment(scale: f64, configured: i32, thickness: i32) {
 
 /// Everything "the ring and the content line up" means for one window whose
 /// drawn rect (in logical pixels) is `drawn`, on a frame with nothing else in
-/// it: the red census, every inner corner row on the staircase with ring
-/// just outside, and the ring's *outer* edge a concentric arc -- radius plus
-/// ring thickness, around the same corner -- in every row of the outer
-/// corner band, the rows beside the window's own edge included.
+/// it, under the anti-aliased model (see `rounded/fringe.rs`): the census of
+/// pure window pixels, and every pixel of all eight corner squares (the
+/// window's four, the ring's outer four) checked against [`corner_model`] --
+/// the window cut on its smooth edge with the fringe blending ring over it,
+/// the ring paint exactly filling what the window leaves, and the ring's
+/// outer edge a concentric anti-aliased arc around the same corner center.
 fn assert_ring_hugs_content(
     pixels: &[u8],
     drawn: Rect,
@@ -1307,8 +1356,27 @@ fn assert_ring_hugs_content(
     configured: i32,
     thickness: i32,
 ) {
+    assert_ring_hugs_content_in(
+        pixels,
+        drawn,
+        scale,
+        configured,
+        thickness,
+        CornerProfile::Circular,
+    );
+}
+
+/// [`assert_ring_hugs_content`] for either corner profile.
+fn assert_ring_hugs_content_in(
+    pixels: &[u8],
+    drawn: Rect,
+    scale: f64,
+    configured: i32,
+    thickness: i32,
+    profile: CornerProfile,
+) {
     let clip = clip_rect(drawn, scale);
-    let radius = physical_radius(configured, clip, scale);
+    let radius = physical_radius(configured, profile, clip, scale);
     assert!(
         radius > 1,
         "scale {scale}: the test needs a radius that cuts"
@@ -1325,24 +1393,23 @@ fn assert_ring_hugs_content(
         bg, WINDOW_BGRA,
         "scale {scale}: the test needs a non-window background sample"
     );
+    let inner = CornerMask::new(radius, profile);
 
-    // Red census: the clip rect minus the four staircases. Position-free,
-    // so a shifted or resized content rect fails here no matter which
-    // corner it hides in.
-    let cut: i32 = (0..radius).map(|row| cut_width(radius, row)).sum();
+    // Census: the clip rect minus every corner pixel short of full
+    // coverage (those carry some ring). Position-free, so a shifted or
+    // resized content rect fails here no matter which corner it hides in.
+    let partial: i32 = (0..radius).map(|row| inner.full(row)).sum();
     let counts = census(pixels);
     assert_eq!(
         counts.get(&WINDOW_BGRA).copied().unwrap_or(0),
-        (w * h - 4 * cut) as usize,
-        "scale {scale}: the window must draw its clip rect minus exactly the four staircases"
+        (w * h - 4 * partial) as usize,
+        "scale {scale}: the window must draw its clip rect pure except where the curve crosses"
     );
 
     // The ring color, sampled from the top straight run (it never touches a
     // corner on this scene).
     let ring_sample = [x + w / 2, y - thickness_phys / 2 - 1];
-    let ring: [u8; 4] = pixels[(ring_sample[1] * CANVAS + ring_sample[0]) as usize * 4..][..4]
-        .try_into()
-        .expect("in bounds");
+    let ring = pixel(pixels, CANVAS, ring_sample[0], ring_sample[1]);
     assert_ne!(
         ring, WINDOW_BGRA,
         "scale {scale}: the sampled ring pixel must not be window"
@@ -1354,147 +1421,190 @@ fn assert_ring_hugs_content(
     assert_pixel(
         pixels,
         CANVAS,
-        ring_sample[0],
-        ring_sample[1],
-        ring,
-        &format!("scale {scale}: top straight run"),
-    );
-
-    // Every corner row: the first and last red pixels sit exactly on the
-    // staircase, ring just outside. Top and bottom halves mirror.
-    for row in 0..radius {
-        let cut = cut_width(radius, row);
-        for (py, what) in [(y + row, "top"), (y + h - 1 - row, "bottom")] {
-            if cut > 0 {
-                assert_pixel(
-                    pixels,
-                    CANVAS,
-                    x + cut - 1,
-                    py,
-                    ring,
-                    &format!("scale {scale}: {what} row {row}, ring hugs the staircase"),
-                );
-                assert_pixel(
-                    pixels,
-                    CANVAS,
-                    x + w - cut,
-                    py,
-                    ring,
-                    &format!("scale {scale}: {what} row {row}, ring hugs the staircase (right)"),
-                );
-            }
-            assert_pixel(
-                pixels,
-                CANVAS,
-                x + cut,
-                py,
-                WINDOW_BGRA,
-                &format!("scale {scale}: {what} row {row}, first kept pixel"),
-            );
-            assert_pixel(
-                pixels,
-                CANVAS,
-                x + w - 1 - cut,
-                py,
-                WINDOW_BGRA,
-                &format!("scale {scale}: {what} row {row}, last kept pixel"),
-            );
-        }
-    }
-    // Center still window; the diagonal just outside the outer corner is
-    // background (a square ring would paint there).
-    assert_pixel(
-        pixels,
-        CANVAS,
         x + w / 2,
         y + h / 2,
         WINDOW_BGRA,
         &format!("scale {scale}: the window middle"),
     );
-    // The diagonal just outside the outer corner: background once the
-    // diagonal clears the outer arc (a square ring would paint there), ring
-    // while it is still inside it (a tiny radius with a thick ring). The
-    // gate is arithmetic on the two circles sharing the corner's center:
-    // `(radius + 1) * sqrt(2) > radius + thickness_phys`, which
-    // `radius > thickness_phys * 2` implies for every thickness this helper
-    // runs with (all `<= 8`; the slack runs out past that, and a new caller
-    // past it must re-derive rather than widen the gate).
-    if radius > thickness_phys * 2 {
-        assert_pixel(
-            pixels,
-            CANVAS,
-            x - 1,
-            y - 1,
-            bg,
-            &format!("scale {scale}: no square corner remnant"),
-        );
-    } else {
-        assert_pixel(
-            pixels,
-            CANVAS,
-            x - 1,
-            y - 1,
-            ring,
-            &format!("scale {scale}: the outer arc still covers the diagonal"),
-        );
-    }
 
-    // The outer edge: the ring's own outer rect (the painted canvas, where
-    // the element draws it) rounded by `radius + thickness_phys` -- the
-    // circle concentric with the window's corner. Every row of that corner
-    // band, top and bottom, left and right: the cut pixels are background
-    // and the first kept one is ring. The rows level with the window's own
-    // edge are the ones a full-height side bar would square off.
+    assert_corners_match_model(
+        pixels,
+        drawn,
+        scale,
+        (radius, thickness),
+        profile,
+        (ring, bg),
+        &format!("scale {scale} {profile:?}"),
+    );
+}
+
+/// Checks every pixel of a ringed window's eight corner squares (its own
+/// four and the ring's outer four) against [`CornerModel`]: `radius` is the
+/// window's physical corner extent, `thickness` the logical ring width,
+/// `ring` and `bg` the colors sampled from the frame.
+fn assert_corners_match_model(
+    pixels: &[u8],
+    drawn: Rect,
+    scale: f64,
+    (radius, thickness): (i32, i32),
+    profile: CornerProfile,
+    (ring, bg): ([u8; 4], [u8; 4]),
+    what: &str,
+) {
+    let clip = clip_rect(drawn, scale);
+    let thickness_phys = (f64::from(thickness) * scale).round() as i32;
+    let inner = CornerMask::new(radius, profile);
     let (ring_loc, _, canvas) = ring_layout(drawn, thickness, scale);
     let origin: Point<i32, Physical> = ring_loc.to_i32_round();
-    let radius_outer = radius + thickness_phys;
+    let outer_rect = Rectangle::<i32, Physical>::new(origin, canvas);
+    let outer = CornerMask::new(radius + thickness_phys, profile);
     assert!(
-        radius_outer * 2 <= canvas.h.min(canvas.w),
-        "scale {scale}: the test needs a ring whose outer corners do not meet"
+        outer.radius() * 2 <= canvas.h.min(canvas.w),
+        "{what}: the test needs a ring whose outer corners do not meet"
     );
-    for row in 0..radius_outer {
-        let cut = cut_width(radius_outer, row);
-        for (py, what) in [
-            (origin.y + row, "top"),
-            (origin.y + canvas.h - 1 - row, "bottom"),
-        ] {
-            let (left, right) = (origin.x + cut, origin.x + canvas.w - 1 - cut);
-            if cut > 0 {
-                assert_pixel(
-                    pixels,
-                    CANVAS,
-                    left - 1,
-                    py,
-                    bg,
-                    &format!("scale {scale}: {what} outer row {row}, cut on the left"),
-                );
-                assert_pixel(
-                    pixels,
-                    CANVAS,
-                    right + 1,
-                    py,
-                    bg,
-                    &format!("scale {scale}: {what} outer row {row}, cut on the right"),
-                );
+    let model = CornerModel {
+        clip,
+        inner: &inner,
+        outer_rect,
+        outer: &outer,
+        window: WINDOW_BGRA,
+        ring,
+        bg,
+        fringe: true,
+    };
+    for square in corner_squares_of(outer_rect, outer.radius())
+        .into_iter()
+        .chain(corner_squares_of(clip, radius))
+    {
+        for py in square.loc.y..square.loc.y + square.size.h {
+            for px in square.loc.x..square.loc.x + square.size.w {
+                assert_near(pixels, px, py, model.expected(px, py), what);
             }
-            assert_pixel(
-                pixels,
-                CANVAS,
-                left,
-                py,
-                ring,
-                &format!("scale {scale}: {what} outer row {row}, first ring pixel on the left"),
-            );
-            assert_pixel(
-                pixels,
-                CANVAS,
-                right,
-                py,
-                ring,
-                &format!("scale {scale}: {what} outer row {row}, first ring pixel on the right"),
-            );
         }
     }
+}
+
+/// The four `side`-square corners of `rect`.
+fn corner_squares_of(rect: Rectangle<i32, Physical>, side: i32) -> [Rectangle<i32, Physical>; 4] {
+    let (x, y, w, h) = (rect.loc.x, rect.loc.y, rect.size.w, rect.size.h);
+    let size = (side, side).into();
+    [
+        Rectangle::new((x, y).into(), size),
+        Rectangle::new((x + w - side, y).into(), size),
+        Rectangle::new((x, y + h - side).into(), size),
+        Rectangle::new((x + w - side, y + h - side).into(), size),
+    ]
+}
+
+/// The anti-aliased corner model, written from the design rather than from
+/// the paint code: what one output pixel must read near a ringed window's
+/// rounded corner, given the window's clip and corner mask, the ring's outer
+/// rect and mask, and the three opaque colors involved.
+///
+/// - The window draws every pixel its smooth cut keeps; the fringe (when
+///   there is one) composites the ring at `255 - coverage` over it.
+/// - Everywhere else the ring paints at its outer coverage over the
+///   background.
+struct CornerModel<'a> {
+    clip: Rectangle<i32, Physical>,
+    inner: &'a CornerMask,
+    outer_rect: Rectangle<i32, Physical>,
+    outer: &'a CornerMask,
+    window: [u8; 4],
+    /// The ring color as premultiplied bytes (translucent rings included).
+    ring: [u8; 4],
+    bg: [u8; 4],
+    /// Whether the window carries a fringe (it does unless a translucent
+    /// ring sits over a CSD backdrop).
+    fringe: bool,
+}
+
+impl CornerModel<'_> {
+    fn expected(&self, px: i32, py: i32) -> [u8; 4] {
+        match corner_local(self.clip, self.inner.radius(), px, py) {
+            Some(Some((cx, cy))) if cx >= self.inner.smooth(cy) => {
+                if self.fringe {
+                    over(
+                        scaled_bytes(self.ring, 255 - self.inner.coverage(cx, cy)),
+                        self.window,
+                    )
+                } else {
+                    self.window
+                }
+            }
+            Some(None) => self.window,
+            _ => {
+                let coverage = match corner_local(self.outer_rect, self.outer.radius(), px, py) {
+                    Some(Some((cx, cy))) => self.outer.coverage(cx, cy),
+                    Some(None) => 255,
+                    None => 0,
+                };
+                over(scaled_bytes(self.ring, coverage), self.bg)
+            }
+        }
+    }
+}
+
+/// Where `(px, py)` sits relative to `rect` rounded by `radius`: `None`
+/// outside the rect, `Some(None)` inside but in no corner square, and
+/// `Some(Some((x, y)))` the corner-local coordinates (mirrored so `(0, 0)`
+/// is the outermost pixel) inside a corner square.
+fn corner_local(
+    rect: Rectangle<i32, Physical>,
+    radius: i32,
+    px: i32,
+    py: i32,
+) -> Option<Option<(i32, i32)>> {
+    let (x, y, w, h) = (rect.loc.x, rect.loc.y, rect.size.w, rect.size.h);
+    if px < x || py < y || px >= x + w || py >= y + h {
+        return None;
+    }
+    let cx = if px < x + radius {
+        Some(px - x)
+    } else if px >= x + w - radius {
+        Some(x + w - 1 - px)
+    } else {
+        None
+    };
+    let cy = if py < y + radius {
+        Some(py - y)
+    } else if py >= y + h - radius {
+        Some(y + h - 1 - py)
+    } else {
+        None
+    };
+    Some(cx.zip(cy))
+}
+
+/// Premultiplied bytes scaled by `alpha` / 255, rounded.
+fn scaled_bytes(pixel: [u8; 4], alpha: u8) -> [u8; 4] {
+    pixel.map(|c| ((u32::from(c) * u32::from(alpha) + 127) / 255) as u8)
+}
+
+/// Premultiplied source-over of `src` onto opaque `dst`.
+fn over(src: [u8; 4], dst: [u8; 4]) -> [u8; 4] {
+    let keep = 255 - u32::from(src[3]);
+    let mut out = [0; 4];
+    for (i, channel) in out.iter_mut().enumerate() {
+        *channel = (u32::from(src[i]) + (u32::from(dst[i]) * keep + 127) / 255).min(255) as u8;
+    }
+    out
+}
+
+/// How far a composited channel may land from the model: pixman truncates
+/// where GLES rounds, and each of the two layers can contribute one step.
+const BLEND_TOLERANCE: u8 = 2;
+
+/// Asserts the frame pixel at `(x, y)` is within [`BLEND_TOLERANCE`] of
+/// `expected` on every channel.
+fn assert_near(pixels: &[u8], x: i32, y: i32, expected: [u8; 4], what: &str) {
+    let got = pixel(pixels, CANVAS, x, y);
+    assert!(
+        got.iter()
+            .zip(expected)
+            .all(|(g, e)| g.abs_diff(e) <= BLEND_TOLERANCE),
+        "{what}: pixel ({x}, {y}) is {got:?}, the model says {expected:?}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1991,22 +2101,28 @@ fn clip_rect_doubles_cleanly_at_scale_two() {
 #[test]
 fn physical_radius_is_the_identity_at_scale_one() {
     let clip = Rectangle::new((0, 0).into(), (800, 600).into());
-    assert_eq!(physical_radius(12, clip, 1.0), 12);
+    assert_eq!(physical_radius(12, CornerProfile::Circular, clip, 1.0), 12);
 }
 
 #[test]
 fn physical_radius_scales_and_clamps_to_the_clip() {
     let clip = Rectangle::new((0, 0).into(), (800, 600).into());
-    assert_eq!(physical_radius(12, clip, 2.0), 24);
+    assert_eq!(physical_radius(12, CornerProfile::Circular, clip, 2.0), 24);
     // 400 logical px at scale 2 is 800 physical -- past half the 600px
     // height, so the clip wins.
-    assert_eq!(physical_radius(400, clip, 2.0), 300);
+    assert_eq!(
+        physical_radius(400, CornerProfile::Circular, clip, 2.0),
+        300
+    );
 }
 
 #[test]
 fn physical_radius_saturates_rather_than_overflowing() {
     let clip = Rectangle::new((0, 0).into(), (800, 600).into());
-    assert_eq!(physical_radius(i32::MAX, clip, 4.0), 300);
+    assert_eq!(
+        physical_radius(i32::MAX, CornerProfile::Circular, clip, 4.0),
+        300
+    );
 }
 
 // -- Rounded::new clamping ----------------------------------------------
@@ -2075,14 +2191,16 @@ fn painted(
 ) -> Vec<u8> {
     let mut pixels = vec![0; canvas.0 as usize * canvas.1 as usize * 4];
     let outer = Rectangle::new((0, 0).into(), (canvas.0, canvas.1).into());
+    let outer_mask = CornerMask::new(radius_outer, CornerProfile::Circular);
+    let inner_mask = CornerMask::new(radius_inner, CornerProfile::Circular);
     paint_ring(
         &mut pixels,
         &RingPaint {
             canvas: (canvas.0, canvas.1).into(),
             outer,
-            radius_outer,
+            outer_mask: &outer_mask,
             inner,
-            radius_inner,
+            inner_mask: &inner_mask,
         },
         RING,
     );
@@ -2118,7 +2236,9 @@ fn a_square_ring_paints_the_four_bars() {
 }
 
 /// A rounded ring cuts the outer corners and bites the inner ones: the
-/// extreme corner pixel stays transparent, the straight runs paint.
+/// extreme corner pixel stays transparent, the straight runs paint, and the
+/// outer arc is anti-aliased -- its corner pixels carry the ring color
+/// scaled by their coverage, so the edge against the gap is smooth.
 #[test]
 fn a_rounded_ring_cuts_both_corner_sets() {
     let inner = Rectangle::new((12, 12).into(), (200, 150).into());
@@ -2129,49 +2249,119 @@ fn a_rounded_ring_cuts_both_corner_sets() {
     assert_eq!(at(&pixels, 224, 0, 87), RING, "left straight run");
     // Extreme outer corner pixel: outside the outer circle.
     assert_eq!(at(&pixels, 224, 0, 0), CLEAR, "outer corner");
-    // The cut is a staircase, not a square notch: row 0 cuts
-    // `cut_width(20, 0)` pixels, so the first painted pixel is exactly
-    // there rather than at the square's edge.
-    let cut = cut_width(20, 0);
-    assert_eq!(at(&pixels, 224, cut - 1, 0), CLEAR);
-    assert_eq!(at(&pixels, 224, cut, 0), RING);
+    // Every pixel of the outer top-left corner square that lies outside the
+    // window's rect is the ring at the outer arc's coverage.
+    let outer = CornerMask::new(20, CornerProfile::Circular);
+    for y in 0..20 {
+        for x in 0..20 {
+            if x >= 12 && y >= 12 {
+                continue;
+            }
+            assert_eq!(
+                at(&pixels, 224, x, y),
+                fringe::scaled(RING, outer.coverage(x, y)),
+                "outer arc ({x}, {y})"
+            );
+        }
+    }
+    // The arc is smooth, not stepped: row 0 holds partly covered pixels.
+    assert!(
+        (0..20).any(|x| {
+            let pixel = at(&pixels, 224, x, 0);
+            pixel != CLEAR && pixel != RING
+        }),
+        "the outer arc must be anti-aliased"
+    );
     // The window's own corner square is cut away, and that cut zone is
     // ring, not background: (12, 12) is window-relative (0, 0), outside
-    // the window's staircase but inside the outer span.
+    // the window's curve but inside the outer span.
     assert_eq!(at(&pixels, 224, 12, 12), RING, "cut zone paints");
-    // ...but the ring hugs the staircase: the last pixel before the
-    // window's cut paints, the first window pixel does not.
-    let inner_cut = cut_width(8, 0);
+    // ...but the ring stops where the window starts drawing: at the
+    // window's smooth cut, not the staircase.
+    let inner_mask = CornerMask::new(8, CornerProfile::Circular);
+    let inner_cut = inner_mask.smooth(0);
+    assert!(inner_cut > 0, "radius 8 cuts row 0");
     assert_eq!(at(&pixels, 224, 12 + inner_cut - 1, 12), RING);
     assert_eq!(at(&pixels, 224, 12 + inner_cut, 12), CLEAR);
 }
 
-/// The ring's inner edge is the window clip's outer edge: every painted
-/// pixel adjacent to the inner rect sits exactly outside the window's own
-/// staircase, so no gap and no overlap. This walks the whole inner
-/// boundary rather than spot-checking corners.
+/// The ring's inner edge is the window clip's smooth edge: on every row
+/// crossing the window, the ring paints exactly up to the window's smooth
+/// cut and nothing from there on -- so the window (which draws from that
+/// cut) and the ring tile the row with no gap and no overlap. Walks the
+/// whole inner boundary rather than spot-checking corners.
 #[test]
-fn the_ring_inner_edge_matches_the_window_staircase() {
-    let inner = Rectangle::new((12, 12).into(), (200, 150).into());
-    let pixels = painted((224, 174), inner, 8, 20);
-    // For each canvas row crossing the window, the leftmost painted pixel
-    // must be exactly the window's cut on that row.
-    for y in 12..162 {
-        let yi = y - 12;
-        let cut = row_cut(8, yi, 150);
-        let first_ring = 12 + cut - 1;
-        // Everything left of the window's cut on this row is ring (until
-        // the outer cut, which is further out here).
-        assert_eq!(
-            at(&pixels, 224, first_ring, y),
-            RING,
-            "row {y}: pixel just outside the window staircase must be ring"
-        );
-        if cut < 200 {
+fn the_ring_inner_edge_matches_the_window_cut() {
+    for (radius_inner, radius_outer) in [(8, 20), (8, 10), (30, 33), (1, 3)] {
+        let thickness = radius_outer - radius_inner;
+        let inner = Rectangle::new((thickness, thickness).into(), (200, 150).into());
+        let canvas = (200 + 2 * thickness, 150 + 2 * thickness);
+        let pixels = painted(canvas, inner, radius_inner, radius_outer);
+        let mask = CornerMask::new(radius_inner, CornerProfile::Circular);
+        for y in thickness..thickness + 150 {
+            let yi = y - thickness;
+            let corner_row = if yi < radius_inner {
+                Some(yi)
+            } else if yi >= 150 - radius_inner {
+                Some(149 - yi)
+            } else {
+                None
+            };
+            let cut = corner_row.map_or(0, |row| mask.smooth(row));
+            if cut > 0 {
+                assert_ne!(
+                    at(&pixels, canvas.0, thickness + cut - 1, y),
+                    CLEAR,
+                    "r{radius_inner}/{radius_outer} row {y}: the pixel left of the window's cut must be ring"
+                );
+                assert_ne!(
+                    at(&pixels, canvas.0, thickness + 200 - cut, y),
+                    CLEAR,
+                    "r{radius_inner}/{radius_outer} row {y}: the pixel right of the window's cut must be ring"
+                );
+            }
+            for x in thickness + cut..thickness + 200 - cut {
+                assert_eq!(
+                    at(&pixels, canvas.0, x, y),
+                    CLEAR,
+                    "r{radius_inner}/{radius_outer} ({x}, {y}): the ring must not paint under the window"
+                );
+            }
+        }
+    }
+}
+
+/// The CSD backdrop's corner squares are clipped to the outer arc with the
+/// same anti-aliasing as the ring's own edge: where a square reaches past
+/// the arc, it writes the identical coverage-scaled pixel the ring does, so
+/// no staircase reappears at a self-decorated window's corners.
+#[test]
+fn the_backdrop_follows_the_anti_aliased_outer_arc() {
+    // A thin ring (2) around a radius-20 window: the window's corner point
+    // lies outside the outer arc, so a 24px backdrop square pokes past it.
+    let inner = Rectangle::new((2, 2).into(), (200, 150).into());
+    let outer = Rectangle::new((0, 0).into(), (204, 154).into());
+    let outer_mask = CornerMask::new(22, CornerProfile::Circular);
+    let inner_mask = CornerMask::new(20, CornerProfile::Circular);
+    let paint = RingPaint {
+        canvas: (204, 154).into(),
+        outer,
+        outer_mask: &outer_mask,
+        inner,
+        inner_mask: &inner_mask,
+    };
+    let mut pixels = vec![0; 204 * 154 * 4];
+    paint_ring(&mut pixels, &paint, RING);
+    paint_backdrop_corners(&mut pixels, &paint, 24, RING);
+    // Band and square alike: the ring color at the outer arc's coverage,
+    // whether the ring paint or the backdrop wrote it. Without the square,
+    // pixels inside the window's rect past its smooth cut would be clear.
+    for y in 0..26 {
+        for x in 0..26 {
             assert_eq!(
-                at(&pixels, 224, 12 + cut, y),
-                CLEAR,
-                "row {y}: pixel just inside the window staircase must not be ring"
+                at(&pixels, 204, x, y),
+                fringe::scaled(RING, outer_mask.coverage(x, y)),
+                "({x}, {y})"
             );
         }
     }

@@ -15,7 +15,8 @@ Everything here re-applies live with `scoot msg reload`.
 | `focus_ring_active_color` | `"#rrggbb"` / `"#rrggbbaa"` | `#6ba6fa` (accent blue) | Ring color around the focused window. |
 | `focus_ring_inactive_color` | `"#rrggbb"` / `"#rrggbbaa"` | `#595961` (muted gray) | Ring color around every other window. |
 | `background_color` | `"#rrggbb"` / `"#rrggbbaa"` | `#141419` (near-black) | Cleared behind all window content (the frame clear color). Shows wherever [wallpaper](../scootbg/index.md) shows nothing. |
-| `corner_radius` | integer (pixels) | `0` (square) | Window corner radius in logical pixels. Rounds window content and ring together; clamped per window to half its smaller dimension. Also clips each window to its window geometry, so a client's own frame or shadow drawn outside it does not show (see [client frames outside the window](#client-frames-outside-the-window)). Costs a little per frame when non-zero. Popups stay square and are never clipped. |
+| `corner_radius` | integer (pixels) | `0` (square) | Window corner radius in logical pixels. Rounds window content and ring together; clamped per window to half its smaller dimension. Corners with a ring around them are anti-aliased; a window with no ring keeps 1px steps (see [smooth corners](#smooth-corners)). Also clips each window to its window geometry, so a client's own frame or shadow drawn outside it does not show (see [client frames outside the window](#client-frames-outside-the-window)). Costs a little per frame when non-zero. Popups stay square and are never clipped. |
+| `corner_profile` | `"circular"` / `"continuous"` | `"circular"` | The curve rounded corners follow. `"continuous"` is a superellipse that flows into the straight edge with no visible seam, the corner shape macOS and iOS draw. It reads as the same size as a circular corner of the same `corner_radius`, but the bend starts about 1.5 times further from the corner. No effect while `corner_radius` is `0`. Any other value logs a warning and uses `"circular"`. Not settable by a look. |
 | `cursor_size` | integer (pixels) | `16` | The **logical** size of the built-in pointer cursor, both dimensions (clamped `4..=256`; drawn only under `--tty`). The bitmap is rasterised at `round(cursor_size × output scale)` physical pixels (16 at 1x, 24 at 1.5x, 32 at 2x), so the on-screen size stays the same and a high-DPI output uses native art 1:1 instead of a stretched bitmap. A real cursor theme likewise contributes the image nearest the physical size; `XCURSOR_SIZE` exports the logical size. Where no theme is installed, scoot draws Mocu itself (see [the built-in cursors](#the-built-in-cursors) below). |
 | `cursor_color` | `"#rrggbb"` / `"#rrggbbaa"` | `#fcfcfc` (Mocu white) | Fill color of the built-in cursors. The outline follows Mocu's pairing: `#222222` around a light fill, `#f9f9f9` around a dark one, both at the fill's own alpha. So the default is Mocu's white theme and `"#111111"` is its black theme. A translucent fill composites, and the outline and shadow follow its alpha. No effect inside a real theme's artwork. |
 | `cursor_theme` | string | unset | Which installed xcursor theme named cursor shapes are drawn from. Unset follows `$XCURSOR_THEME`, then `default`. A name matching nothing installed is not an error: named shapes come from scoot's own drawn set. |
@@ -30,6 +31,7 @@ focus_ring_active_color = "#ffaa00"
 focus_ring_inactive_color = "#333333"
 background_color = "#101014"
 corner_radius = 8
+corner_profile = "continuous"
 cursor_size = 16
 cursor_color = "#111111"   # Mocu's black theme
 ```
@@ -45,6 +47,32 @@ representable.
 The look you picked in [the desktop profile](../desktop/look.md#pick-a-look)
 writes these same keys — `settings.appearance.background_color =
 "#123456"` beside a look replaces that one color and keeps the rest.
+
+### Smooth corners
+
+scoot cannot blend a window's own pixels with what is behind it, so it
+smooths a rounded corner from the outside. The ring is drawn under the
+window, so the color just past each corner is known: scoot draws the
+window's edge pixels whole and paints the ring color over them, weighted
+by how much of each pixel lies outside the curve. The ring's outer edge
+against the gap is anti-aliased the same way. This works the same on the
+CPU and GPU renderers and costs four small images per rounded window per
+frame.
+
+A window with no ring around it has nothing known to blend toward, so its
+corners keep 1px steps. That is every window when `focus_ring_width = 0`,
+and every unfocused window when `focus_ring_inactive_width = 0`.
+
+> **Symptom:** rounded corners look stepped on unfocused windows only.
+> **Fix:** `focus_ring_inactive_width` is `0`. Set it to `1` or more to
+> get smooth corners there too. Over a plain background with no wallpaper,
+> a `focus_ring_inactive_color` equal to `background_color` keeps that ring
+> invisible.
+
+Two cases are close but not exact, both under a pixel wide: a ring thinner
+than about 1.5 physical pixels shows a little ring color past its own outer
+edge at the corner diagonal, and a translucent ring color blends edge
+pixels toward the window instead of toward what is behind it.
 
 ### Client frames outside the window
 
@@ -70,8 +98,8 @@ stays visible over the ring's inner edge.
 
 ## The look layer
 
-A look can supply any key in this table except `cursor_hide_after_ms`
-and `prefer_no_csd`, plus the `[wallpaper]` section. The compositor
+A look can supply any key in this table except `cursor_hide_after_ms`,
+`prefer_no_csd` and `corner_profile`, plus the `[wallpaper]` section. The compositor
 reads the active look's fragment and merges it under this file, key by
 key, before anything is derived. A key set here always wins. An unset
 key takes the look's value. Anything neither sets falls back to the

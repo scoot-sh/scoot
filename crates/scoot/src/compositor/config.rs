@@ -74,6 +74,7 @@ use super::input::keysym_named;
 use super::keybindings::{BindFlags, Bound, Keybindings, Modifiers, ScrollDir, Trigger};
 use super::output_config::{OutputEntries, OutputEntryConfig};
 use super::output_scale::{MAX_SCALE, MIN_SCALE, clamp_scale, clamp_scale_range};
+use super::rounded::mask::CornerProfile;
 use super::wallpaper::{Table as WallpaperTable, WallpaperConfig, WallpaperSetting};
 use super::window_rules::{
     DEFAULT_DRAG_MODIFIER, FloatingConfig, FloatingRules, WindowRuleConfig, drag_modifier,
@@ -173,6 +174,9 @@ struct AppearanceConfig {
     focus_ring_inactive_color: Option<String>,
     background_color: Option<String>,
     corner_radius: Option<i32>,
+    /// A raw string, parsed in `into_appearance` like the colors, so a typo
+    /// degrades this one key to its default instead of the whole table.
+    corner_profile: Option<String>,
     cursor_size: Option<i32>,
     cursor_color: Option<String>,
     cursor_theme: Option<String>,
@@ -245,6 +249,17 @@ impl AppearanceConfig {
                 "background_color",
             ),
             corner_radius: self.corner_radius.unwrap_or(defaults.corner_radius),
+            corner_profile: match self.corner_profile {
+                None => defaults.corner_profile,
+                Some(raw) => CornerProfile::parse(&raw).unwrap_or_else(|| {
+                    tracing::warn!(
+                        field = "corner_profile",
+                        value = %raw,
+                        "unknown corner_profile in config file (expected \"circular\" or \"continuous\"); using the default for this field only"
+                    );
+                    defaults.corner_profile
+                }),
+            },
             cursor_size: self.cursor_size.unwrap_or(defaults.cursor_size),
             cursor_color: color(
                 self.cursor_color,
@@ -1309,6 +1324,11 @@ fn validate_layer(layer: &LayerFile) -> Result<(), String> {
                 "key `appearance.prefer_no_csd` is not in the scoot look allowlist".to_owned(),
             );
         }
+        if appearance.corner_profile.is_some() {
+            return Err(
+                "key `appearance.corner_profile` is not in the scoot look allowlist".to_owned(),
+            );
+        }
     }
     if let Some(wallpaper) = &layer.wallpaper {
         validate_layer_wallpaper(wallpaper)?;
@@ -1829,6 +1849,12 @@ pub fn default_config_toml() -> String {
     out.push_str("# Window corner radius in logical pixels; 0 is square. The effective\n");
     out.push_str("# radius is clamped per window to half its smaller dimension.\n");
     out.push_str(&format!("# corner_radius = {}\n", appearance.corner_radius));
+    out.push_str("# The curve rounded corners follow: \"circular\", or \"continuous\" for a\n");
+    out.push_str("# superellipse that flows into the straight edge (the macOS/iOS shape).\n");
+    out.push_str(&format!(
+        "# corner_profile = \"{}\"\n",
+        appearance.corner_profile.name()
+    ));
     out.push_str(&format!("# cursor_size = {}\n", appearance.cursor_size));
     out.push_str(&format!(
         "# cursor_color = \"{}\"\n",
@@ -4339,6 +4365,43 @@ mod tests {
     }
 
     #[test]
+    fn corner_profile_parses_both_names_and_defaults_to_circular() {
+        let load = |toml: &str| {
+            let file: FileConfig = toml::from_str(toml).expect("valid toml");
+            LoadedConfig::from_file(file).appearance.corner_profile
+        };
+        assert_eq!(load("[appearance]\n"), CornerProfile::Circular);
+        assert_eq!(
+            load("[appearance]\ncorner_profile = \"continuous\"\n"),
+            CornerProfile::Continuous
+        );
+        assert_eq!(
+            load("[appearance]\ncorner_profile = \"circular\"\n"),
+            CornerProfile::Circular
+        );
+    }
+
+    /// A typo degrades this one key to its default and keeps the rest of
+    /// `[appearance]`, like a malformed color.
+    #[test]
+    fn an_unknown_corner_profile_falls_back_without_losing_the_table() {
+        let toml = "[appearance]\ncorner_radius = 9\ncorner_profile = \"Continuous\"\n";
+        let file: FileConfig = toml::from_str(toml).expect("valid toml");
+        let loaded = LoadedConfig::from_file(file);
+        assert_eq!(loaded.appearance.corner_profile, CornerProfile::Circular);
+        assert_eq!(loaded.appearance.corner_radius, 9);
+    }
+
+    /// A look may not set the profile: it is refused by name, whole layer
+    /// with it, like the other keys outside the allowlist.
+    #[test]
+    fn a_look_layer_may_not_set_the_corner_profile() {
+        let error = parse_layer("[appearance]\ncorner_profile = \"continuous\"\n")
+            .expect_err("corner_profile is not look-settable");
+        assert!(error.contains("appearance.corner_profile"), "{error}");
+    }
+
+    #[test]
     fn deny_unknown_fields_rejects_an_appearance_typo() {
         let toml = "[appearance]\nfocus_ring_wdith = 5\n";
         assert!(toml::from_str::<FileConfig>(toml).is_err());
@@ -5460,6 +5523,7 @@ mod tests {
             "focus_ring_inactive_color",
             "background_color",
             "corner_radius",
+            "corner_profile",
             "cursor_size",
             "cursor_color",
             "cursor_theme",

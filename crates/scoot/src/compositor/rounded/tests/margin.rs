@@ -264,13 +264,17 @@ fn a_window_without_a_margin_is_unaffected() {
     assert_eq!(
         count(&pixels, WINDOW_BGRA),
         (clip.size.w * clip.size.h) as usize - corner_cut_pixels(10),
-        "the window draws its whole rect less the four staircases"
+        "the window draws its whole rect pure, less the four corners' curve"
     );
 }
 
+/// The pixels of a ringed window's four corners that are not pure window:
+/// everything short of full coverage (cut, or blended with the ring by the
+/// fringe).
 fn corner_cut_pixels(radius: i32) -> usize {
+    let mask = CornerMask::new(radius, CornerProfile::Circular);
     4 * (0..radius)
-        .map(|row| cut_width(radius, row) as usize)
+        .map(|row| mask.full(row) as usize)
         .sum::<usize>()
 }
 

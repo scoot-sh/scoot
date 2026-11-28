@@ -25,7 +25,6 @@
 
 use super::*;
 use crate::compositor::decorations::Color;
-use crate::compositor::rounded::row_span;
 use smithay::utils::{Physical, Point, Rectangle};
 
 fn pixel_at(pixels: &[u8], x: i32, y: i32) -> Option<[u8; 4]> {
@@ -54,6 +53,7 @@ fn assert_annulus_on_fixture(
     configured: i32,
     thickness: i32,
     scale: f64,
+    unbound: bool,
     what: &str,
 ) {
     fixture.state.appearance.corner_radius = configured;
@@ -62,7 +62,7 @@ fn assert_annulus_on_fixture(
     let pixels = fixture.render();
 
     let clip = clip_rect(drawn, scale);
-    let radius_inner = physical_radius(configured, clip, scale);
+    let radius_inner = physical_radius(configured, CornerProfile::Circular, clip, scale);
     assert!(
         radius_inner > 1,
         "{what}: needs a radius that cuts (got {radius_inner})"
@@ -80,230 +80,40 @@ fn assert_annulus_on_fixture(
 
     let bg: [u8; 4] = pixels[0..4].try_into().expect("canvas corner");
     assert_ne!(bg, WINDOW_BGRA, "{what}: background sample");
-    let (x, _y, w, _h) = (clip.loc.x, clip.loc.y, clip.size.w, clip.size.h);
-    // The ring color, sampled from the top straight run: the first non-window,
-    // non-background pixel above the clip at the window's horizontal middle.
-    // A fixed offset (`y - thickness/2 - 1`) misses when fractional rounding
-    // leaves a 1px band where `thickness_phys` says 2 (origin vs clip phases),
-    // so scan the band instead.
-    let mut ring = None;
-    for yy in (outer.loc.y..clip.loc.y).rev() {
-        let xx = x + w / 2;
-        let px = pixel_at(&pixels, xx, yy).expect("in bounds");
-        if px != bg && px != WINDOW_BGRA {
-            ring = Some(px);
-            break;
-        }
-    }
-    let Some(ring) = ring else {
-        panic!("{what}: a ring pixel above the clip");
+    let color = fixture.state.appearance.focus_ring_active_color;
+    let ring = color.to_argb8888();
+    // An unbound client gets the CSD backdrop, and a translucent ring over a
+    // backdrop gets no fringe (see `Decorations::push_painted`).
+    let fringe = !(unbound && ring[3] < u8::MAX);
+    let inner = CornerMask::new(radius_inner, CornerProfile::Circular);
+    let outer_mask = CornerMask::new(radius_outer, CornerProfile::Circular);
+    let model = CornerModel {
+        clip,
+        inner: &inner,
+        outer_rect: outer,
+        outer: &outer_mask,
+        window: WINDOW_BGRA,
+        ring,
+        bg,
+        fringe,
     };
-
-    // The arcs' shared centre per corner (inner and outer are concentric: the
-    // outer rect is the clip expanded by the physical thickness, up to the
-    // same rounding the paint consumes). The quadrant signs select the corner
-    // (`sx`, `sy`): the arc lives where `dx` and `dy` from the centre carry
-    // those signs.
-    let corners = [
-        (
-            outer.loc.x + radius_outer,
-            outer.loc.y + radius_outer,
-            -1.0,
-            -1.0,
-            "tl",
-        ),
-        (
-            outer.loc.x + outer.size.w - radius_outer,
-            outer.loc.y + radius_outer,
-            1.0,
-            -1.0,
-            "tr",
-        ),
-        (
-            outer.loc.x + radius_outer,
-            outer.loc.y + outer.size.h - radius_outer,
-            -1.0,
-            1.0,
-            "bl",
-        ),
-        (
-            outer.loc.x + outer.size.w - radius_outer,
-            outer.loc.y + outer.size.h - radius_outer,
-            1.0,
-            1.0,
-            "br",
-        ),
-    ];
-    // Seven rays per quadrant: the cardinals, the diagonal, and the points a
-    // staircase actually steps through. Each bin owns the ring pixels whose
-    // polar angle around the centre falls within half a step, so a thin
-    // staircase arc still lands pixels in every bin while a wedge cannot
-    // hide between rays.
-    let angles: [f64; 7] = [0.0, 15.0, 30.0, 45.0, 60.0, 75.0, 90.0];
-    for (cx, cy, sx, sy, name) in corners {
-        // The corner's bounding square plus a 5px margin for the background
-        // check: everything ring-colored in here must belong to the annulus.
-        let (bx0, bx1) = if sx < 0.0 {
-            (outer.loc.x.min(cx - radius_outer - 5), cx + 2)
-        } else {
-            (
-                cx - 2,
-                (outer.loc.x + outer.size.w).max(cx + radius_outer + 5),
-            )
-        };
-        let (by0, by1) = if sy < 0.0 {
-            (outer.loc.y.min(cy - radius_outer - 5), cy + 2)
-        } else {
-            (
-                cy - 2,
-                (outer.loc.y + outer.size.h).max(cy + radius_outer + 5),
-            )
-        };
-        let mut bins: Vec<Vec<f64>> = vec![Vec::new(); angles.len()];
-        for yy in by0..by1 {
-            for xx in bx0..bx1 {
-                let Some(px) = pixel_at(&pixels, xx, yy) else {
-                    continue;
-                };
-                if px != ring {
+    // Every pixel of the eight corner squares, plus a 5px margin around the
+    // outer ones (a wedge would sit there), against the model: the band is
+    // the ring at the outer arc's coverage, nothing ring-colored leaves the
+    // outer arc, the window's edge is the ring blended over it at the
+    // uncovered fraction, and nothing of the ring shows where the window
+    // covers fully. That pins concentricity per pixel rather than per ray.
+    for square in corner_squares_of(outer, radius_outer)
+        .into_iter()
+        .chain(corner_squares_of(clip, radius_inner))
+    {
+        for py in square.loc.y - 5..square.loc.y + square.size.h + 5 {
+            for px in square.loc.x - 5..square.loc.x + square.size.w + 5 {
+                if pixel_at(&pixels, px, py).is_none() {
                     continue;
                 }
-                // Pixel centres: the staircase is pinned against this rule.
-                let dx = f64::from(xx) + 0.5 - f64::from(cx);
-                let dy = f64::from(yy) + 0.5 - f64::from(cy);
-                // Keep the quadrant: straight-edge runs belong to the bars,
-                // not to this corner's arc.
-                if dx * sx < 0.0 || dy * sy < 0.0 {
-                    continue;
-                }
-                let r = dx.hypot(dy);
-                // No ring outside the outer arc (the wedge) and none inside
-                // the clip (a backdrop leak under opaque content): the
-                // global pin, per pixel rather than per ray.
-                assert!(
-                    r <= f64::from(radius_outer) + 1.0,
-                    "{what}: {name}: ring pixel at ({xx}, {yy}) r={r:.2} outside the outer arc {radius_outer}"
-                );
-                assert!(
-                    r >= f64::from(radius_inner) - 1.0,
-                    "{what}: {name}: ring pixel at ({xx}, {yy}) r={r:.2} inside the clip {radius_inner}"
-                );
-                // Angle from the corner's west/east axis toward north/south:
-                // 0 is the straight side, 90 the other one.
-                let phi = (dy.abs().atan2(dx.abs())).to_degrees();
-                let mut best = 0;
-                let mut best_d = f64::INFINITY;
-                for (i, deg) in angles.iter().enumerate() {
-                    let d = (phi - deg).abs();
-                    if d < best_d {
-                        best_d = d;
-                        best = i;
-                    }
-                }
-                // Only the nearest bin owns the pixel, so bins stay narrow;
-                // a pixel exactly between two still lands somewhere.
-                if best_d <= 7.5 + 1e-9 {
-                    bins[best].push(r);
-                }
+                assert_near(&pixels, px, py, model.expected(px, py), what);
             }
-        }
-        for (i, deg) in angles.iter().enumerate() {
-            let bin = &bins[i];
-            assert!(
-                !bin.is_empty(),
-                "{what}: {name} {deg}deg: no ring pixel on this ray"
-            );
-            let min_r = bin.iter().copied().fold(f64::INFINITY, f64::min);
-            let max_r = bin.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-            let thick = max_r - min_r;
-            // Pixel centres on a 1px staircase quantize the extent down by
-            // up to a pixel: a 1px ring can read as 0 extent. The wedge reads
-            // as several pixels over, so it still fails loudly.
-            assert!(
-                thick <= f64::from(thickness_phys) + 1.0,
-                "{what}: {name} {deg}deg: radial extent {thick:.2}px, want <={}px",
-                thickness_phys + 1,
-            );
-            // The band must actually span the thickness: its inner edge near
-            // the clip and its outer edge near the outer arc. A missing side
-            // (a hole in the ring) reads as a thin extent hugging one arc.
-            // Fractional rounding can shift the two arcs' centres by a pixel
-            // (origin vs clip phases), so the inner edge gets three pixels of
-            // slack here; the thickness extent below stays at one, which is
-            // what catches the wedge.
-            assert!(
-                min_r <= f64::from(radius_inner) + 3.0,
-                "{what}: {name} {deg}deg: ring starts at r={min_r:.2}, want near the clip {radius_inner}"
-            );
-            assert!(
-                max_r >= f64::from(radius_outer) - 1.0,
-                "{what}: {name} {deg}deg: ring ends at r={max_r:.2}, want near the outer arc {radius_outer}"
-            );
-        }
-    }
-
-    // Every outer-corner row: the cut is background -- the concentric-arc pin
-    // the shoulder fix introduced, now also on unbound windows, where the
-    // square backdrop used to fill the cut. The first kept pixel is not
-    // pinned here: fractional rounding can leave a strip a row short
-    // (background where a taller strip paints ring) or align the two
-    // staircases so a thin ring has no pixel on one side of one row (window
-    // where ring sits a row above and below). The polar bins above already
-    // require ring in every angular bin with the full radial span, which is
-    // what catches holes; this loop is the wedge pin.
-    for row in 0..radius_outer {
-        let cut = cut_width(radius_outer, row);
-        if cut == 0 {
-            continue;
-        }
-        for (py, how) in [
-            (origin.y + row, "top"),
-            (origin.y + canvas.h - 1 - row, "bottom"),
-        ] {
-            let (left, right) = (origin.x + cut, origin.x + canvas.w - 1 - cut);
-            assert_pixel(
-                &pixels,
-                CANVAS,
-                left - 1,
-                py,
-                bg,
-                &format!("{what}: {how} outer row {row}, cut on the left"),
-            );
-            assert_pixel(
-                &pixels,
-                CANVAS,
-                right + 1,
-                py,
-                bg,
-                &format!("{what}: {how} outer row {row}, cut on the right"),
-            );
-        }
-    }
-    // No ring-colored pixel anywhere outside the outer rounded rect and none
-    // inside the clip: the global pin behind the per-angle bins.
-    for yy in 0..CANVAS {
-        let outer_row = row_span(radius_outer, yy, outer);
-        let inner_row = row_span(radius_inner, yy, clip);
-        for xx in 0..CANVAS {
-            let Some(px) = pixel_at(&pixels, xx, yy) else {
-                continue;
-            };
-            if px != ring {
-                continue;
-            }
-            let in_outer = outer_row.map(|(l, r)| xx >= l && xx < r).unwrap_or(false);
-            assert!(
-                in_outer,
-                "{what}: ring pixel at ({xx}, {yy}) outside the outer arc"
-            );
-            let in_inner = inner_row.map(|(l, r)| xx >= l && xx < r).unwrap_or(false);
-            // Inside the clip the window covers everything except its own
-            // transparent crescent -- but these are square clients, fully
-            // opaque, so any ring pixel inside the clip is a backdrop leak.
-            assert!(
-                !in_inner,
-                "{what}: ring pixel at ({xx}, {yy}) inside the clip"
-            );
         }
     }
 }
@@ -338,6 +148,7 @@ fn ring_corner_annulus() {
                         configured,
                         thickness,
                         scale,
+                        unbound,
                         &format!(
                             "radius {configured} thickness {thickness} scale {scale} {}",
                             if unbound { "unbound" } else { "bound" }
@@ -363,7 +174,7 @@ fn csd_crescent_without_wedge() {
         let drawn = fixture.placement();
         let pixels = fixture.render();
         let clip = clip_rect(drawn, scale);
-        let radius_inner = physical_radius(10, clip, scale);
+        let radius_inner = physical_radius(10, CornerProfile::Circular, clip, scale);
         let thickness_phys = (4.0 * scale).round() as i32;
         let radius_outer = radius_inner + thickness_phys;
         let (ring_loc, _, canvas) = ring_layout(drawn, 4, scale);
@@ -393,9 +204,11 @@ fn csd_crescent_without_wedge() {
                 &format!("scale {scale}: the crescent must read as ring"),
             );
         }
-        // No wedge: every outer-corner cut pixel is background.
+        // No wedge: every outer-corner pixel the arc does not touch at all
+        // (left of its smooth cut) is background.
+        let outer_mask = CornerMask::new(radius_outer, CornerProfile::Circular);
         for row in 0..radius_outer {
-            let cut = cut_width(radius_outer, row);
+            let cut = outer_mask.smooth(row);
             if cut == 0 {
                 continue;
             }
@@ -435,6 +248,9 @@ enum Zone {
     Background,
     Ring,
     Window,
+    /// A partly covered pixel on an anti-aliased edge: a blend, never
+    /// steady, so never pinned to one color.
+    Edge,
 }
 
 /// Pins a self-rounded (unbound) window's whole frame against the model:
@@ -447,9 +263,12 @@ enum Zone {
 /// ring origin and the clip round separately), so a boundary pixel may land
 /// on either side. A wedge, a background sliver in the crescent, or a
 /// missing backdrop moves whole interior regions, which this still catches.
-/// `client_radius` is logical, scaled the way the client scales it. Returns
+/// `client_radius` is logical, scaled the way the client scales it; `fringe`
+/// is whether the window carries the anti-aliasing fringe (an opaque ring;
+/// a translucent one over the backdrop gets none). Returns
 /// how many steady ring pixels sit inside the clip rect (the crescent), so
 /// a caller can require the case to have bitten.
+#[allow(clippy::too_many_arguments)]
 fn assert_self_rounded_frame(
     pixels: &[u8],
     drawn: Rect,
@@ -457,10 +276,11 @@ fn assert_self_rounded_frame(
     configured: i32,
     thickness: i32,
     client_radius: i32,
+    fringe: bool,
     what: &str,
 ) -> usize {
     let clip = clip_rect(drawn, scale);
-    let radius_inner = physical_radius(configured, clip, scale);
+    let radius_inner = physical_radius(configured, CornerProfile::Circular, clip, scale);
     let thickness_phys = (f64::from(thickness) * scale).round() as i32;
     let radius_outer = radius_inner + thickness_phys;
     let (ring_loc, _, canvas) = ring_layout(drawn, thickness, scale);
@@ -476,12 +296,21 @@ fn assert_self_rounded_frame(
         .find(|px| *px != bg && *px != WINDOW_BGRA)
         .unwrap_or_else(|| panic!("{what}: a ring pixel above the clip"));
 
+    let outer_mask = CornerMask::new(radius_outer, CornerProfile::Circular);
+    let inner_mask = CornerMask::new(radius_inner, CornerProfile::Circular);
+    // Coverage of `(x, y)` by `rect` rounded by `mask`: 0 outside it.
+    let coverage = |mask: &CornerMask, rect: Rectangle<i32, Physical>, x: i32, y: i32| -> u8 {
+        match corner_local(rect, mask.radius(), x, y) {
+            None => 0,
+            Some(None) => 255,
+            Some(Some((cx, cy))) => mask.coverage(cx, cy),
+        }
+    };
     let zone = |x: i32, y: i32| -> Zone {
-        let in_outer = row_span(radius_outer, y, outer)
-            .map(|(l, r)| x >= l && x < r)
-            .unwrap_or(false);
-        if !in_outer {
-            return Zone::Background;
+        match coverage(&outer_mask, outer, x, y) {
+            0 => return Zone::Background,
+            255 => {}
+            _ => return Zone::Edge,
         }
         let row = y - clip.loc.y;
         if row < 0 || row >= clip.size.h {
@@ -494,23 +323,29 @@ fn assert_self_rounded_frame(
             0
         };
         // Content shows where the client drew it and the compositor's own
-        // clip keeps it: the client's curve intersected with the clip's.
-        let kept = row_span(radius_inner, y, clip)
-            .map(|(l, r)| x >= l && x < r)
-            .unwrap_or(false);
-        if kept && x >= clip.loc.x + cut && x < clip.loc.x + clip.size.w - cut {
-            Zone::Window
-        } else {
-            Zone::Ring
+        // clip keeps it whole: the client's curve intersected with the
+        // clip's. The clip's anti-aliased edge pixels blend ring over
+        // whatever the client drew there, so they are edges, not zones.
+        // Where the client left its pixel transparent, the backdrop under
+        // it reads as ring whatever the clip does (a fringe over it adds the
+        // same opaque ring); where the client drew, a fringe blends.
+        let client = x >= clip.loc.x + cut && x < clip.loc.x + clip.size.w - cut;
+        match coverage(&inner_mask, clip, x, y) {
+            _ if !client => Zone::Ring,
+            0 => Zone::Ring,
+            255 => Zone::Window,
+            _ if fringe => Zone::Edge,
+            _ => Zone::Window,
         }
     };
     let mut crescent_pixels = 0;
     for y in 0..CANVAS {
         for x in 0..CANVAS {
             let here = zone(x, y);
-            let steady = (-1..=1)
-                .flat_map(|dy| (-1..=1).map(move |dx| (dx, dy)))
-                .all(|(dx, dy)| zone(x + dx, y + dy) == here);
+            let steady = here != Zone::Edge
+                && (-1..=1)
+                    .flat_map(|dy| (-1..=1).map(move |dx| (dx, dy)))
+                    .all(|(dx, dy)| zone(x + dx, y + dy) == here);
             if !steady {
                 continue;
             }
@@ -518,6 +353,7 @@ fn assert_self_rounded_frame(
                 Zone::Background => bg,
                 Zone::Ring => ring,
                 Zone::Window => WINDOW_BGRA,
+                Zone::Edge => unreachable!("edges are never steady"),
             };
             assert_pixel(
                 pixels,
@@ -593,6 +429,7 @@ fn a_translucent_ring_is_one_uniform_annulus() {
                         configured,
                         thickness,
                         scale,
+                        unbound,
                         &format!(
                             "translucent: radius {configured} thickness {thickness} scale {scale} {}",
                             if unbound { "unbound" } else { "bound" }
@@ -648,6 +485,7 @@ fn a_translucent_ring_hugs_a_rounder_client_without_a_seam() {
             16,
             2,
             24,
+            false,
             &format!("translucent crescent scale {scale}"),
         );
         assert!(crescent > 20, "scale {scale}: only {crescent} crescent px");
@@ -671,6 +509,7 @@ fn a_window_smaller_than_twice_the_radius_keeps_the_annulus() {
                         configured,
                         thickness,
                         scale,
+                        true,
                         &format!(
                             "small {size:?}: radius {configured} thickness {thickness} scale {scale}"
                         ),
@@ -698,6 +537,7 @@ fn a_tiny_rounder_client_still_gets_its_crescent() {
                 configured,
                 thickness,
                 24,
+                true,
                 &format!("tiny radius {configured} thickness {thickness} scale {scale}"),
             );
         }
@@ -724,6 +564,7 @@ fn a_rounder_client_keeps_a_ring_colored_crescent() {
                     configured,
                     thickness,
                     24,
+                    true,
                     &format!("radius {configured} thickness {thickness} scale {scale}"),
                 );
                 assert!(
@@ -767,9 +608,48 @@ fn overlapping_strips_do_not_double_blend_a_translucent_ring() {
             );
             assert_ne!(ring, bg, "the top bar must draw");
             let what = format!("scale {scale} {}", if decorate { "ssd" } else { "csd" });
+            // The corners are anti-aliased blends: pin them against the model
+            // (which knows the single-blend band), and everything else -- the
+            // straight bands, where the strips overlap on a window this short
+            // -- against the single-blend ring sampled above.
+            let radius_inner = physical_radius(configured, CornerProfile::Circular, clip, scale);
+            let thickness_phys = (2.0 * scale).round() as i32;
+            let (ring_loc, _, canvas) = ring_layout(drawn, 2, scale);
+            let outer = Rectangle::new(ring_loc.to_i32_round(), canvas);
+            let inner_mask = CornerMask::new(radius_inner, CornerProfile::Circular);
+            let outer_mask =
+                CornerMask::new(radius_inner + thickness_phys, CornerProfile::Circular);
+            let model = CornerModel {
+                clip,
+                inner: &inner_mask,
+                outer_rect: outer,
+                outer: &outer_mask,
+                window: WINDOW_BGRA,
+                ring: TRANSLUCENT_RING.to_argb8888(),
+                bg,
+                // CSD (undecorated) carries the backdrop, so no fringe.
+                fringe: decorate,
+            };
+            let squares: Vec<Rectangle<i32, Physical>> =
+                corner_squares_of(outer, outer_mask.radius())
+                    .into_iter()
+                    .chain(corner_squares_of(clip, radius_inner))
+                    .collect();
+            let in_square = |x: i32, y: i32| {
+                squares.iter().any(|sq| {
+                    x >= sq.loc.x
+                        && y >= sq.loc.y
+                        && x < sq.loc.x + sq.size.w
+                        && y < sq.loc.y + sq.size.h
+                })
+            };
             let mut ring_pixels = 0;
             for y in 0..CANVAS {
                 for x in 0..CANVAS {
+                    if in_square(x, y) {
+                        assert_near(&pixels, x, y, model.expected(x, y), &what);
+                        continue;
+                    }
                     let px = pixel(&pixels, CANVAS, x, y);
                     if px == bg || px == WINDOW_BGRA {
                         continue;

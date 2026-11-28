@@ -14,7 +14,11 @@
 //! a probe pixel, so neutering either half of the opaque cut fails this
 //! test while leaving every headless pixel suite green.
 
+use std::sync::Arc;
+
 use crate::compositor::rounded::Rounded;
+use crate::compositor::rounded::fringe::{Corner, Fringe, FringeCache, FringeIds, FringeKey};
+use crate::compositor::rounded::mask::{CornerMask, CornerProfile};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::element::UnderlyingStorage;
@@ -42,6 +46,7 @@ const YELLOW: [u8; 4] = [0, 255, 255, 255];
 /// what is below it second.
 enum Frame {
     Window(Rounded<SolidColorRenderElement>),
+    Fringe(Box<Fringe<PixmanRenderer>>),
     Below(SolidColorRenderElement),
 }
 
@@ -49,6 +54,7 @@ impl Element for Frame {
     fn id(&self) -> &Id {
         match self {
             Frame::Window(window) => window.id(),
+            Frame::Fringe(fringe) => fringe.id(),
             Frame::Below(below) => below.id(),
         }
     }
@@ -56,6 +62,7 @@ impl Element for Frame {
     fn current_commit(&self) -> CommitCounter {
         match self {
             Frame::Window(window) => window.current_commit(),
+            Frame::Fringe(fringe) => fringe.current_commit(),
             Frame::Below(below) => below.current_commit(),
         }
     }
@@ -63,6 +70,7 @@ impl Element for Frame {
     fn src(&self) -> Rectangle<f64, BufferSpace> {
         match self {
             Frame::Window(window) => window.src(),
+            Frame::Fringe(fringe) => fringe.src(),
             Frame::Below(below) => below.src(),
         }
     }
@@ -70,6 +78,7 @@ impl Element for Frame {
     fn geometry(&self, scale: Scale<f64>) -> Rectangle<i32, Physical> {
         match self {
             Frame::Window(window) => window.geometry(scale),
+            Frame::Fringe(fringe) => fringe.geometry(scale),
             Frame::Below(below) => below.geometry(scale),
         }
     }
@@ -77,6 +86,7 @@ impl Element for Frame {
     fn transform(&self) -> Transform {
         match self {
             Frame::Window(window) => window.transform(),
+            Frame::Fringe(fringe) => fringe.transform(),
             Frame::Below(below) => below.transform(),
         }
     }
@@ -88,6 +98,7 @@ impl Element for Frame {
     ) -> DamageSet<i32, Physical> {
         match self {
             Frame::Window(window) => window.damage_since(scale, commit),
+            Frame::Fringe(fringe) => fringe.damage_since(scale, commit),
             Frame::Below(below) => below.damage_since(scale, commit),
         }
     }
@@ -95,6 +106,7 @@ impl Element for Frame {
     fn opaque_regions(&self, scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
         match self {
             Frame::Window(window) => window.opaque_regions(scale),
+            Frame::Fringe(fringe) => fringe.opaque_regions(scale),
             Frame::Below(below) => below.opaque_regions(scale),
         }
     }
@@ -102,6 +114,7 @@ impl Element for Frame {
     fn alpha(&self) -> f32 {
         match self {
             Frame::Window(window) => window.alpha(),
+            Frame::Fringe(fringe) => fringe.alpha(),
             Frame::Below(below) => below.alpha(),
         }
     }
@@ -109,6 +122,7 @@ impl Element for Frame {
     fn kind(&self) -> Kind {
         match self {
             Frame::Window(window) => window.kind(),
+            Frame::Fringe(fringe) => fringe.kind(),
             Frame::Below(below) => below.kind(),
         }
     }
@@ -134,6 +148,15 @@ impl RenderElement<PixmanRenderer> for Frame {
                 opaque_regions,
                 cache,
             ),
+            Frame::Fringe(fringe) => RenderElement::<PixmanRenderer>::draw(
+                &**fringe,
+                frame,
+                src,
+                dst,
+                damage,
+                opaque_regions,
+                cache,
+            ),
             Frame::Below(below) => RenderElement::<PixmanRenderer>::draw(
                 below,
                 frame,
@@ -149,6 +172,7 @@ impl RenderElement<PixmanRenderer> for Frame {
     fn underlying_storage(&self, renderer: &mut PixmanRenderer) -> Option<UnderlyingStorage<'_>> {
         match self {
             Frame::Window(window) => window.underlying_storage(renderer),
+            Frame::Fringe(fringe) => fringe.underlying_storage(renderer),
             Frame::Below(below) => below.underlying_storage(renderer),
         }
     }
@@ -269,4 +293,149 @@ fn what_is_below_the_cut_repaints_when_it_changes() {
         BLUE,
         "the top edge middle stays the window"
     );
+}
+
+/// The fringe on a damage-tracked path: a window losing its ring (focus
+/// moved away under `focus_ring_inactive_width = 0`) goes from a smooth cut
+/// with four fringe elements over a ring to the staircase with neither, all
+/// without a client commit. Nothing on the window itself reports damage, so
+/// every pixel that changes must be covered by the damage the vanished ring
+/// and fringe elements leave behind. Each frame is read from a fresh buffer,
+/// so a changed pixel outside the damage reads as clear and fails.
+#[test]
+fn losing_the_ring_repaints_every_corner_pixel_that_changes() {
+    let window_buffer = SolidColorBuffer::new((SIZE, SIZE), [0.0, 0.0, 1.0, 1.0]);
+    let below_buffer = SolidColorBuffer::new((SIZE, SIZE), [0.0, 1.0, 0.0, 1.0]);
+    // The ring under each corner, only as large as the corner square: the
+    // smallest ring the real strips could be, so its vanishing damages no
+    // more than the corners themselves.
+    let ring_buffers: [SolidColorBuffer; 4] =
+        std::array::from_fn(|_| SolidColorBuffer::new((RADIUS, RADIUS), [1.0, 0.0, 0.0, 1.0]));
+    let mask = Arc::new(CornerMask::new(RADIUS, CornerProfile::Circular));
+    let key = FringeKey {
+        radius: RADIUS,
+        profile: CornerProfile::Circular,
+        color: [0, 0, 255, 255],
+    };
+    let images = FringeCache::default()
+        .get(key, &mask)
+        .expect("a radius in range");
+    let mut ids = FringeIds::default();
+    ids.update(key);
+    let mut renderer = PixmanRenderer::new().expect("a cpu renderer");
+
+    let ringed = |renderer: &mut PixmanRenderer| -> Vec<Frame> {
+        let mut frame: Vec<Frame> = Corner::ALL
+            .into_iter()
+            .zip(images.iter())
+            .zip(&ids.ids)
+            .map(|((corner, image), id)| {
+                Frame::Fringe(Box::new(
+                    Fringe::new(
+                        renderer,
+                        image,
+                        corner.square(clip(), RADIUS),
+                        id.clone(),
+                        ids.commit,
+                    )
+                    .expect("pixman imports memory"),
+                ))
+            })
+            .collect();
+        let surface = SolidColorRenderElement::from_buffer(
+            &window_buffer,
+            (0, 0),
+            1.0,
+            1.0,
+            Kind::Unspecified,
+        );
+        frame.push(Frame::Window(
+            Rounded::with_mask(surface, clip(), Arc::clone(&mask), true).clipped_to(clip()),
+        ));
+        for (buffer, corner) in ring_buffers.iter().zip(Corner::ALL) {
+            frame.push(Frame::Below(SolidColorRenderElement::from_buffer(
+                buffer,
+                corner.square(clip(), RADIUS).loc,
+                1.0,
+                1.0,
+                Kind::Unspecified,
+            )));
+        }
+        frame.push(Frame::Below(SolidColorRenderElement::from_buffer(
+            &below_buffer,
+            (0, 0),
+            1.0,
+            1.0,
+            Kind::Unspecified,
+        )));
+        frame
+    };
+    let ringless = || -> Vec<Frame> {
+        let surface = SolidColorRenderElement::from_buffer(
+            &window_buffer,
+            (0, 0),
+            1.0,
+            1.0,
+            Kind::Unspecified,
+        );
+        vec![
+            Frame::Window(
+                Rounded::with_mask(surface, clip(), Arc::clone(&mask), false).clipped_to(clip()),
+            ),
+            Frame::Below(SolidColorRenderElement::from_buffer(
+                &below_buffer,
+                (0, 0),
+                1.0,
+                1.0,
+                Kind::Unspecified,
+            )),
+        ]
+    };
+
+    // The ground truth for both frames: full repaints.
+    let elements = ringed(&mut renderer);
+    let (_, before) = render_frame(
+        &mut OutputDamageTracker::new((SIZE, SIZE), 1.0, Transform::Normal),
+        &mut renderer,
+        0,
+        &elements,
+    );
+    let (_, after) = render_frame(
+        &mut OutputDamageTracker::new((SIZE, SIZE), 1.0, Transform::Normal),
+        &mut renderer,
+        0,
+        &ringless(),
+    );
+    // The smooth frame really is smooth: a corner pixel blends the two.
+    assert!(
+        (0..RADIUS).any(|i| {
+            let p = at(&before, 10 + i, 10);
+            p != BLUE && p != [0, 0, 255, 255] && p[3] == 255
+        }),
+        "the fringe must blend the corner"
+    );
+
+    // The tracked sequence: ringed at age 0, then ringless at age 1.
+    let mut tracker = OutputDamageTracker::new((SIZE, SIZE), 1.0, Transform::Normal);
+    let elements = ringed(&mut renderer);
+    render_frame(&mut tracker, &mut renderer, 0, &elements);
+    let (damage, tracked) = render_frame(&mut tracker, &mut renderer, 1, &ringless());
+    assert!(
+        damage.is_some(),
+        "the ring and fringe vanished: there is damage"
+    );
+    let mut changed = 0;
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            if at(&before, x, y) != at(&after, x, y) {
+                changed += 1;
+                assert_eq!(
+                    at(&tracked, x, y),
+                    at(&after, x, y),
+                    "({x}, {y}) changed but was not repainted"
+                );
+            }
+        }
+    }
+    assert!(changed > 0, "the two frames must differ");
 }

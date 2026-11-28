@@ -2,7 +2,7 @@
 //!
 //! Windows are client surfaces; the compositor cannot ask the client to draw
 //! itself round. What it can do is draw less of the window: each window
-//! element is wrapped in [`Rounded`], which cuts the four corner staircases
+//! element is wrapped in [`Rounded`], which cuts the four corners (row by row)
 //! out of every draw and shrinks the element's opaque region to match, so
 //! whatever is below shows through the corners. Popups are gathered
 //! separately and never wrapped -- menus stay square by decision, and a popup
@@ -24,20 +24,30 @@
 //! [`Rounded`] therefore always does both, computed from the same radius, so
 //! the two cannot drift apart.
 //!
-//! # Staircase, not a mask
+//! # Anti-aliased where the outside is known, a staircase where it is not
 //!
-//! The cut is a per-row staircase (`cut_width`), not an anti-aliased mask: a
-//! mask needs per-pixel blending the pixman path cannot express through
-//! Smithay's renderer-agnostic `draw` (damage rects are the only clip), while
-//! the staircase is the same rect list on pixman and GLES -- one
-//! implementation, byte-identical pixels on both renderers. The price is
-//! 1px-stepped corner edges instead of smooth ones; at the radii people
-//! actually configure (8-16px) that reads as rounded at a glance.
+//! A per-pixel mask on the window needs per-pixel blending the pixman path
+//! cannot express through Smithay's renderer-agnostic `draw` (damage rects
+//! are the only clip). So the window is cut by rect lists only, row by row
+//! ([`mask::CornerMask`]), and the smoothing happens around it:
 //!
-//! `radius = 1` cuts nothing: the corner pixel's center is still inside the
-//! circle (see `cut_width`), so a radius of 1 renders square. That is the
-//! pixel-center rule applied uniformly, not a special case, and it is pinned
-//! by test.
+//! - **A ringed window** is cut where a pixel has no coverage at all, so its
+//!   partly covered edge pixels draw whole, and a small fringe image above
+//!   each corner blends the ring color back in at `255 - coverage` (see
+//!   `fringe.rs`). The ring is the color just outside the corner -- it is
+//!   drawn under the window -- so the edge comes out anti-aliased, on pixman
+//!   and GLES alike. The ring's own outer edge is painted with coverage
+//!   alpha into its strip buffers, which already carry alpha.
+//! - **A window with no ring** (`focus_ring_width = 0`, or an unfocused
+//!   window under `focus_ring_inactive_width = 0`) keeps the pixel-center
+//!   staircase: what lies outside its corner (wallpaper, another window) is
+//!   unknown, so there is nothing to blend toward. At the radii people
+//!   configure (8-16px) that still reads as rounded at a glance.
+//!
+//! `radius = 1` cuts nothing on the staircase path: the corner pixel's
+//! center is still inside the circle (see `cut_width`), so a radius of 1
+//! renders square. That is the pixel-center rule applied uniformly, not a
+//! special case, and it is pinned by test.
 //!
 //! # The client's margin
 //!
@@ -63,20 +73,23 @@
 //! fractional scale the geometry edge is rounded to the nearest physical
 //! pixel, the same rounding the ring's inner edge uses, so the two meet.
 //!
-//! # One truth, two consumers
+//! # One truth, three consumers
 //!
-//! The window clip ([`Rounded`]) and the focus-ring paint ([`paint_ring`])
-//! share [`cut_width`] and [`clip_rect`]: the ring's inner edge is the window's
-//! outer edge computed by the same function, so the two coincide exactly and
-//! no hairline can open between them. The ring paint consumes rows rather
-//! than pixels for the same reason -- `row_cut` is [`cut_width`] with a
-//! vertical mirror, not a second circle implementation.
+//! The window clip ([`Rounded`]), the focus-ring paint ([`paint_ring`]) and
+//! the fringe all read one [`mask::CornerMask`] per corner radius, and
+//! share [`clip_rect`]: the ring's inner edge is the window's smooth cut
+//! computed by the same table, so window and ring tile every corner pixel
+//! with no gap and no overlap, and the fringe covers exactly the pixels the
+//! window draws partly.
 //!
 //! # Cost model
 //!
 //! Per window element per frame, when the radius is non-zero: one damage
 //! filter over a handful of rects (amortized allocation-free through a reused
-//! scratch buffer) plus ~4 extra pixman composite ops per radius pixel. The
+//! scratch buffer) plus ~4 extra pixman composite ops per radius pixel, and
+//! for a ringed window four small fringe composites (`radius` square each).
+//! The tables behind both are cached (`CornerMasks`, `FringeCache`) and
+//! rebuilt only on a radius, profile, color or scale change. The
 //! opacity loss the ticket prices is separate and real: a window fully behind
 //! a rounded one can no longer be skipped, because its corner pixels are now
 //! visible. Both are measured, not reasoned about -- see the benchmark.
@@ -89,6 +102,7 @@
 //! the slot.)
 
 use std::cell::RefCell;
+use std::sync::Arc;
 
 use scoot_core::Rect;
 use smithay::backend::renderer::Renderer;
@@ -99,6 +113,12 @@ use smithay::utils::user_data::UserDataMap;
 use smithay::utils::{
     Buffer as BufferSpace, Logical, Physical, Point, Rectangle, Scale, Size, Transform,
 };
+
+pub mod fringe;
+pub mod mask;
+
+use fringe::scaled;
+use mask::{CornerMask, CornerProfile};
 
 /// The configured radius made effective for one window: clamped into
 /// `0..=min(w, h) / 2`, so a radius larger than the window rounds it into a
@@ -140,21 +160,6 @@ pub fn cut_width(radius: i32, row: i32) -> i32 {
     (r - dx - 0.5).ceil() as i32
 }
 
-/// [`cut_width`] for a full-height rect: `y` in `0..h`, mirroring the same
-/// staircase at the bottom edge. Rows outside both corner bands cut nothing.
-pub fn row_cut(radius: i32, y: i32, h: i32) -> i32 {
-    if radius <= 0 {
-        return 0;
-    }
-    if y < radius {
-        cut_width(radius, y)
-    } else if y >= h - radius {
-        cut_width(radius, h - 1 - y)
-    } else {
-        0
-    }
-}
-
 /// One window's outer rect in physical output pixels: `rect`, the part of
 /// its slot the window drew (`drawn.rs` -- the layout placement clamped to
 /// the window's committed size), converted the way surface-element
@@ -175,13 +180,20 @@ pub fn clip_rect(rect: Rect, scale: f64) -> Rectangle<i32, Physical> {
     Rectangle::new(loc, size.into())
 }
 
-/// The configured radius in physical pixels, clamped to the clip: what
-/// [`Rounded`] and the ring paint both consume. Saturates rather than
+/// The configured radius as a corner extent in physical pixels, clamped to
+/// the clip: what [`Rounded`], the ring paint and the fringe all consume.
+/// For the circular profile that is the radius itself; the continuous curve
+/// spreads over [`CornerProfile::extent`] of it. Saturates rather than
 /// overflowing on absurd configs (`i32::MAX` at scale 4.0 is past `i32` as a
 /// float, and `as` saturates) because the clamp below bounds it to half the
 /// window either way.
-pub fn physical_radius(configured: i32, clip: Rectangle<i32, Physical>, scale: f64) -> i32 {
-    let radius = (f64::from(configured) * scale).round() as i32;
+pub fn physical_radius(
+    configured: i32,
+    profile: CornerProfile,
+    clip: Rectangle<i32, Physical>,
+    scale: f64,
+) -> i32 {
+    let radius = (profile.extent(f64::from(configured)) * scale).round() as i32;
     effective_radius(radius, clip.size.w, clip.size.h)
 }
 
@@ -251,16 +263,19 @@ pub fn element_canvas(
 }
 
 /// Paints one window's rounded focus ring into `pixels`: the band between the
-/// outer rounded rect (`outer`, radius `radius_outer`) and the window's own
-/// rounded rect (`inner`, radius `radius_inner`), in `color`, transparent
+/// outer rounded rect (`outer`, shaped by `outer_mask`) and the window's own
+/// rounded rect (`inner`, shaped by `inner_mask`), in `color`, transparent
 /// everywhere else. Both rects are in canvas coordinates (canvas origin is
 /// `(0, 0)`); rows neither rect reaches paint nothing.
 ///
-/// Row spans, not per-pixel tests: each row fills at most two runs computed
-/// from [`row_cut`], so this is the same staircase the window clip draws --
-/// the ring's inner edge and the window's outer edge are the same rects, and
-/// no hairline can open between them. Runs only on repaints (resize, radius,
-/// width or color change), never per frame.
+/// The outer edge is anti-aliased: its corner pixels carry the color scaled
+/// by their coverage, so the ring's edge against the gap is smooth. The
+/// inner edge is the window's smooth cut ([`CornerMask::smooth`]): the ring
+/// paints exactly the pixels the window leaves undrawn, and the fringe above
+/// the window blends the ring into the ones it draws partly (see
+/// `fringe.rs`). Row spans, not a per-pixel test, except across the outer
+/// arc's partly covered pixels: runs only on repaints (resize, radius,
+/// width, color or profile change), never per frame.
 ///
 /// The ring is painted as two strips (top and bottom -- see
 /// `decorations.rs`), not one full-window image: a full-canvas buffer is
@@ -272,20 +287,7 @@ pub fn element_canvas(
 /// `Color::to_argb8888`); the buffer is `canvas_w * canvas_h * 4` bytes,
 /// row-major. The caller sizes both from [`ring_layout`], and the debug
 /// assert pins that contract wherever tests repaint.
-/// What [`paint_ring`] fills: the canvas size plus the two rounded rects
-/// (in canvas coordinates) whose band is the ring.
-pub struct RingPaint {
-    /// Canvas size in physical pixels (what the pixel buffer holds).
-    pub canvas: Size<i32, Physical>,
-    /// The ring's outer edge and its radius.
-    pub outer: Rectangle<i32, Physical>,
-    pub radius_outer: i32,
-    /// The window's edge and its radius.
-    pub inner: Rectangle<i32, Physical>,
-    pub radius_inner: i32,
-}
-
-pub fn paint_ring(pixels: &mut [u8], paint: &RingPaint, color: [u8; 4]) {
+pub fn paint_ring(pixels: &mut [u8], paint: &RingPaint<'_>, color: [u8; 4]) {
     let (canvas_w, canvas_h) = (paint.canvas.w, paint.canvas.h);
     debug_assert_eq!(
         pixels.len(),
@@ -294,33 +296,38 @@ pub fn paint_ring(pixels: &mut [u8], paint: &RingPaint, color: [u8; 4]) {
     );
     let row_bytes = canvas_w as usize * 4;
     for y in 0..canvas_h {
-        let Some((outer_left, outer_right)) = row_span(paint.radius_outer, y, paint.outer) else {
+        let Some(outer) = RoundedRow::of(paint.outer_mask, y, paint.outer) else {
             continue;
         };
-        let spans: [(i32, i32); 2] = match row_span(paint.radius_inner, y, paint.inner) {
+        let (outer_left, outer_right) = outer.span(true);
+        let spans: [(i32, i32); 2] = match RoundedRow::of(paint.inner_mask, y, paint.inner)
+            .map(|inner| inner.span(true))
+            .filter(|(left, right)| left < right)
+        {
             Some((inner_left, inner_right)) => {
                 [(outer_left, inner_left), (inner_right, outer_right)]
             }
             None => [(outer_left, outer_right), (0, 0)],
         };
-        let base = y as usize * row_bytes;
+        let row = &mut pixels[y as usize * row_bytes..(y as usize + 1) * row_bytes];
         for (start, end) in spans {
-            // A miscomputed span must clip to the canvas, never index out of
-            // it. Spans are inside by construction (see `row_span`), so in
-            // practice these clamps are no-ops that read as the contract.
-            let (start, end) = (start.max(0), end.min(canvas_w));
-            if start >= end {
-                continue;
-            }
-            for pixel in pixels[base + start as usize * 4..base + end as usize * 4]
-                .as_chunks_mut::<4>()
-                .0
-                .iter_mut()
-            {
-                pixel.copy_from_slice(&color);
-            }
+            outer.fill(row, start, end, color, canvas_w);
         }
     }
+}
+
+/// What [`paint_ring`] fills: the canvas size plus the two rounded rects
+/// (in canvas coordinates) whose band is the ring, each with the mask that
+/// shapes its corners.
+pub struct RingPaint<'a> {
+    /// Canvas size in physical pixels (what the pixel buffer holds).
+    pub canvas: Size<i32, Physical>,
+    /// The ring's outer edge and its corner shape.
+    pub outer: Rectangle<i32, Physical>,
+    pub outer_mask: &'a CornerMask,
+    /// The window's edge and its corner shape.
+    pub inner: Rectangle<i32, Physical>,
+    pub inner_mask: &'a CornerMask,
 }
 
 /// Paints a CSD backdrop into the same strip buffer [`paint_ring`] fills: the
@@ -332,7 +339,9 @@ pub fn paint_ring(pixels: &mut [u8], paint: &RingPaint, color: [u8; 4]) {
 /// shows -- the backdrop the CSD rule exists for. Clipping to `outer` is what
 /// keeps the backdrop from becoming the corner wedge: a solid square would
 /// stick out past the outer arc by `(sqrt(2) - 1) * radius_outer` along the
-/// diagonal, while the intersection never leaves the ring's outer curve.
+/// diagonal, while the intersection never leaves the ring's outer curve --
+/// anti-aliased the same way the ring's own outer edge is, so where the
+/// square reaches the arc the two paint identical pixels.
 ///
 /// `paint` is the strip's own [`RingPaint`] (full-canvas `outer`/`inner` in
 /// the strip's coordinates -- shifted for the bottom strip exactly like the
@@ -340,7 +349,7 @@ pub fn paint_ring(pixels: &mut [u8], paint: &RingPaint, color: [u8; 4]) {
 /// repaints, never per frame, and overwrites (never blends) with the ring's
 /// color, so overlapping the band inside one buffer is idempotent for any
 /// color, translucent included.
-pub fn paint_backdrop_corners(pixels: &mut [u8], paint: &RingPaint, side: i32, color: [u8; 4]) {
+pub fn paint_backdrop_corners(pixels: &mut [u8], paint: &RingPaint<'_>, side: i32, color: [u8; 4]) {
     let (canvas_w, canvas_h) = (paint.canvas.w, paint.canvas.h);
     debug_assert_eq!(
         pixels.len(),
@@ -365,57 +374,143 @@ pub fn paint_backdrop_corners(pixels: &mut [u8], paint: &RingPaint, side: i32, c
     ];
     let row_bytes = canvas_w as usize * 4;
     for y in 0..canvas_h {
-        let Some((outer_left, outer_right)) = row_span(paint.radius_outer, y, paint.outer) else {
+        let Some(outer) = RoundedRow::of(paint.outer_mask, y, paint.outer) else {
             continue;
         };
+        let row = &mut pixels[y as usize * row_bytes..(y as usize + 1) * row_bytes];
         for (sx, sy) in squares {
             if y < sy || y >= sy + side {
                 continue;
             }
-            let (start, end) = ((sx).max(outer_left), (sx + side).min(outer_right));
-            let (start, end) = (start.max(0), end.min(canvas_w));
-            if start >= end {
-                continue;
-            }
-            let base = y as usize * row_bytes;
-            for pixel in pixels[base + start as usize * 4..base + end as usize * 4]
-                .as_chunks_mut::<4>()
-                .0
-                .iter_mut()
-            {
-                pixel.copy_from_slice(&color);
-            }
+            outer.fill(row, sx, sx + side, color, canvas_w);
         }
     }
 }
 
-/// One row's span inside a rounded rect, or `None` when the row misses the
-/// rect entirely (above/below it, or fully cut away at a corner).
-pub fn row_span(radius: i32, y: i32, rect: Rectangle<i32, Physical>) -> Option<(i32, i32)> {
-    let yi = y - rect.loc.y;
-    if yi < 0 || yi >= rect.size.h {
-        return None;
+/// One canvas row of a rounded rect: the rect's own left and right edges on
+/// that row, the corner row it falls on (`None` on the straight rows
+/// between the corners), and the mask shaping the corners.
+#[derive(Clone, Copy)]
+struct RoundedRow<'a> {
+    left: i32,
+    right: i32,
+    corner_row: Option<i32>,
+    mask: &'a CornerMask,
+}
+
+impl<'a> RoundedRow<'a> {
+    /// Row `y` of `rect` (canvas coordinates) with corners shaped by `mask`,
+    /// or `None` when the row misses the rect.
+    fn of(mask: &'a CornerMask, y: i32, rect: Rectangle<i32, Physical>) -> Option<Self> {
+        let yi = y - rect.loc.y;
+        if yi < 0 || yi >= rect.size.h {
+            return None;
+        }
+        let radius = mask.radius();
+        let corner_row = if yi < radius {
+            Some(yi)
+        } else if yi >= rect.size.h - radius {
+            Some(rect.size.h - 1 - yi)
+        } else {
+            None
+        };
+        Some(Self {
+            left: rect.loc.x,
+            right: rect.loc.x + rect.size.w,
+            corner_row,
+            mask,
+        })
     }
-    let cut = row_cut(radius, yi, rect.size.h);
-    let (left, right) = (rect.loc.x + cut, rect.loc.x + rect.size.w - cut);
-    if left >= right {
-        None
-    } else {
-        Some((left, right))
+
+    /// The pixels this row covers at all under the chosen cut: smooth (any
+    /// coverage) or the pixel-center staircase. May be empty
+    /// (`left >= right`) on a row cut away entirely.
+    fn span(&self, smooth: bool) -> (i32, i32) {
+        let cut = self.corner_row.map_or(0, |row| self.mask.cut(row, smooth));
+        (self.left + cut, self.right - cut)
+    }
+
+    /// The coverage of canvas column `x` on this row: the mask's, mirrored
+    /// for the right-hand corner, and full on straight rows and between the
+    /// corners.
+    fn coverage(&self, x: i32) -> u8 {
+        let Some(row) = self.corner_row else {
+            return 255;
+        };
+        let radius = self.mask.radius();
+        if x < self.left + radius {
+            self.mask.coverage(x - self.left, row)
+        } else if x >= self.right - radius {
+            self.mask.coverage(self.right - 1 - x, row)
+        } else {
+            255
+        }
+    }
+
+    /// Writes `color` scaled by this row's coverage over `start..end` of
+    /// `row` (one canvas row, `canvas_w` pixels), clipped to the rect's
+    /// covered span and to the canvas. Solid runs are plain copies; only
+    /// the corner columns evaluate coverage.
+    fn fill(&self, row: &mut [u8], start: i32, end: i32, color: [u8; 4], canvas_w: i32) {
+        let (left, right) = self.span(true);
+        // A miscomputed span must clip to the canvas, never index out of it.
+        // Spans are inside by construction, so in practice these clamps are
+        // no-ops that read as the contract.
+        let start = start.max(left).max(0);
+        let end = end.min(right).min(canvas_w);
+        if start >= end {
+            return;
+        }
+        let pixels = &mut row[start as usize * 4..end as usize * 4];
+        let pixels = pixels.as_chunks_mut::<4>().0;
+        if self.corner_row.is_none() {
+            for pixel in pixels {
+                *pixel = color;
+            }
+            return;
+        }
+        for (x, pixel) in (start..end).zip(pixels.iter_mut()) {
+            let coverage = self.coverage(x);
+            *pixel = if coverage == 255 {
+                color
+            } else {
+                scaled(color, coverage)
+            };
+        }
     }
 }
 
-/// The staircase cut as damage rects in output coordinates: one 1px-tall rect
-/// per corner row with a non-zero cut. Lazy -- no allocation for the row
-/// list -- since this runs per element per frame.
+/// [`cut_width`] for a full-height rect: `y` in `0..h`, mirroring the same
+/// staircase at the bottom edge. Rows outside both corner bands cut nothing.
+/// The circular staircase's oracle for the tests; production reads the
+/// cached [`CornerMask`] instead.
+#[cfg(test)]
+pub fn row_cut(radius: i32, y: i32, h: i32) -> i32 {
+    if radius <= 0 {
+        return 0;
+    }
+    if y < radius {
+        cut_width(radius, y)
+    } else if y >= h - radius {
+        cut_width(radius, h - 1 - y)
+    } else {
+        0
+    }
+}
+
+/// The corner cut as damage rects in output coordinates: one 1px-tall rect
+/// per corner row with a non-zero cut, read from `mask` under the chosen
+/// rule (smooth or staircase -- see [`CornerMask::cut`]). Lazy -- no
+/// allocation for the row list -- since this runs per element per frame.
 fn corner_rows(
     clip: Rectangle<i32, Physical>,
-    radius: i32,
-) -> impl Iterator<Item = Rectangle<i32, Physical>> {
+    mask: &CornerMask,
+    smooth: bool,
+) -> impl Iterator<Item = Rectangle<i32, Physical>> + '_ {
     let (x, y, w, h) = (clip.loc.x, clip.loc.y, clip.size.w, clip.size.h);
-    (0..radius)
+    (0..mask.radius())
         .flat_map(move |row| {
-            let cut = cut_width(radius, row);
+            let cut = mask.cut(row, smooth);
             if cut <= 0 {
                 return None;
             }
@@ -437,9 +532,11 @@ fn corner_rows(
 /// `WaylandSurfaceRenderElement` from the window's *toplevel* tree; popup
 /// trees are gathered separately and never wrapped.
 ///
-/// `clip` is the window's outer rect in output-physical pixels and `radius`
-/// the configured radius in the same units; the constructor clamps the
-/// radius to the clip, so a stored `Rounded` always holds a valid pair.
+/// `clip` is the window's outer rect in output-physical pixels; `mask` the
+/// corner shape at the window's effective radius in the same units (see
+/// [`physical_radius`]), and `smooth` which of its cuts applies: the
+/// zero-coverage cut for a ringed window whose fringe blends the edge, the
+/// pixel-center staircase otherwise (see the module doc).
 /// Subsurface elements smaller than, or offset inside, the clip work
 /// unchanged: the corner rects simply miss them (or intersect partially),
 /// because every cut is computed in output coordinates and converted to the
@@ -447,7 +544,12 @@ fn corner_rows(
 pub struct Rounded<E> {
     inner: E,
     clip: Rectangle<i32, Physical>,
+    /// `mask.radius()`, read once: the opaque cut and the bypass test use it
+    /// on every call.
     radius: i32,
+    /// The shared corner tables (an `Arc` bump per element, no allocation).
+    mask: Arc<CornerMask>,
+    smooth: bool,
     /// The window geometry in output-physical pixels, when the draw is also
     /// clipped to it (see [`Rounded::clipped_to`]): nothing the client drew
     /// outside this rect is painted, and none of it is claimed opaque.
@@ -461,19 +563,46 @@ pub struct Rounded<E> {
 }
 
 impl<E> Rounded<E> {
-    /// Wraps `inner`, clamping `radius` to the clip (see [`effective_radius`]).
-    /// A clamped-to-zero radius still wraps -- the caller decides whether to
-    /// wrap at all (it shouldn't: an unwrapped element is cheaper and keeps
-    /// the damage tracker's element identity untouched).
-    pub fn new(inner: E, clip: Rectangle<i32, Physical>, radius: i32) -> Self {
-        let radius = effective_radius(radius, clip.size.w, clip.size.h);
+    /// Wraps `inner` with `mask`'s corners, cut by the smooth rule when
+    /// `smooth` and the staircase otherwise. The mask's radius must already
+    /// be the window's effective one ([`physical_radius`] clamps it); a
+    /// zero-radius mask still wraps -- the caller decides whether to wrap at
+    /// all (it shouldn't: an unwrapped element is cheaper and keeps the
+    /// damage tracker's element identity untouched).
+    pub fn with_mask(
+        inner: E,
+        clip: Rectangle<i32, Physical>,
+        mask: Arc<CornerMask>,
+        smooth: bool,
+    ) -> Self {
+        debug_assert_eq!(
+            effective_radius(mask.radius(), clip.size.w, clip.size.h),
+            mask.radius(),
+            "a corner mask must fit its clip"
+        );
         Self {
             inner,
             clip,
-            radius,
+            radius: mask.radius(),
+            mask,
+            smooth,
             bounds: None,
             scratch: RefCell::new(Vec::new()),
         }
+    }
+
+    /// A circular staircase wrapper at `radius`, clamped to the clip (see
+    /// [`effective_radius`]), building its own mask. Test-only: production
+    /// reads masks from the shared cache.
+    #[cfg(test)]
+    pub fn new(inner: E, clip: Rectangle<i32, Physical>, radius: i32) -> Self {
+        let radius = effective_radius(radius, clip.size.w, clip.size.h);
+        Self::with_mask(
+            inner,
+            clip,
+            Arc::new(CornerMask::new(radius, CornerProfile::Circular)),
+            false,
+        )
     }
 
     /// Also clips the draw to `bounds` (output-physical pixels): the window
@@ -508,6 +637,8 @@ impl<E> Rounded<E> {
             inner,
             mut clip,
             radius,
+            mask,
+            smooth,
             mut bounds,
             scratch,
         } = self;
@@ -519,6 +650,8 @@ impl<E> Rounded<E> {
             inner: RelocateRenderElement::from_element(inner, by, Relocate::Relative),
             clip,
             radius,
+            mask,
+            smooth,
             bounds,
             scratch,
         }
@@ -632,7 +765,7 @@ impl<R: Renderer, E: RenderElement<R>> RenderElement<R> for Rounded<E> {
         // same rect it positioned the element at -- so no second
         // `geometry()` call is needed.
         let offset = dst.loc;
-        let rows = corner_rows(self.clip, self.radius).map(|mut rect| {
+        let rows = corner_rows(self.clip, &self.mask, self.smooth).map(|mut rect| {
             rect.loc -= offset;
             rect
         });

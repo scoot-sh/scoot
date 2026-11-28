@@ -34,6 +34,7 @@ use crate::compositor::gesture::{GestureConfig, HorizontalMode, Route, VerticalM
 use crate::compositor::headless;
 use crate::compositor::keybindings::{BindFlags, Bound, Keybindings, Modifiers};
 use crate::compositor::output_config::EntriesDiff;
+use crate::compositor::rounded::mask::CornerProfile;
 use crate::compositor::state::State;
 use crate::compositor::test_support::{
     Harness, assert_marker_never_appears, locker, marker_path, test_renderer, touch_entry,
@@ -3746,6 +3747,77 @@ fn a_corner_radius_reload_forces_full_damage_on_a_tracked_backend() {
             && covers.loc.y + covers.size.h >= full.loc.y + full.size.h,
         "the forced damage must cover the whole output, got {damage:?}"
     );
+}
+
+/// A `corner_profile` reload re-cuts every rounded window with no client
+/// commit, exactly like a radius change, so it applies live under its own
+/// name and takes the same forced full damage (and scanout arming) on a
+/// damage-tracked backend. An unknown value warns and falls back to the
+/// default rather than refusing the reload.
+#[test]
+fn a_corner_profile_reload_applies_live_and_forces_full_damage() {
+    let mut fixture =
+        Fixture::with_config("[appearance]\ncorner_radius = 12\ncorner_profile = \"circular\"\n");
+    // Bring the live appearance up to the file first, so the reload under
+    // test changes the profile and nothing else.
+    fixture.reload();
+    fixture.state.scanout_radius_arms_for_test.clear();
+    let output = fixture
+        .state
+        .outputs
+        .primary_id()
+        .expect("a headless harness has an output");
+    let window = SteadyWindow {
+        id: Id::new(),
+        geom: Rectangle::from_size((CANVAS, CANVAS).into()),
+    };
+    let elements = std::slice::from_ref(&window);
+    let damage_of = |fixture: &mut Fixture, age: usize| {
+        fixture
+            .state
+            .backends
+            .get_mut(&output)
+            .expect("a headless backend")
+            .damage_output_for_test(age, elements)
+            .expect("an output with a mode")
+    };
+    assert!(damage_of(&mut fixture, 0).is_some());
+    assert_eq!(damage_of(&mut fixture, 1), None, "steady at age 1");
+    fixture.rewrite("[appearance]\ncorner_radius = 12\ncorner_profile = \"continuous\"\n");
+    let response = fixture.reload();
+    assert!(
+        applied(&response).contains(&field::CORNER_PROFILE.to_owned()),
+        "the profile change must report: {response:?}"
+    );
+    assert!(
+        !applied(&response).contains(&field::CORNER_RADIUS.to_owned()),
+        "the radius did not change: {response:?}"
+    );
+    assert_eq!(
+        fixture.state.appearance.corner_profile,
+        CornerProfile::Continuous
+    );
+    assert!(
+        damage_of(&mut fixture, 1).is_some(),
+        "a profile-only reload must force damage at age 1"
+    );
+    assert!(
+        !fixture.state.scanout_radius_arms_for_test.is_empty(),
+        "a profile reload arms the scanout presenters like a radius reload"
+    );
+
+    // A typo degrades to the default for this key only.
+    fixture.rewrite("[appearance]\ncorner_radius = 12\ncorner_profile = \"squircle\"\n");
+    let response = fixture.reload();
+    assert!(
+        refused(&response).is_empty(),
+        "an unknown profile must not refuse the reload: {response:?}"
+    );
+    assert_eq!(
+        fixture.state.appearance.corner_profile,
+        CornerProfile::Circular
+    );
+    assert_eq!(fixture.state.appearance.corner_radius, 12);
 }
 
 /// A `CORNER_RADIUS` reload also visits every output's scanout presenter.
