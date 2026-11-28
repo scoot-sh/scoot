@@ -49,9 +49,9 @@ let
   migrateName =
     names: name:
     if builtins.isString name && retired ? ${name} && !(builtins.elem name names) then
-      lib.warn "programs.scoot: the look `${name}` is retired from scoot's shipped looks; using `${
+      lib.warn
+        "programs.scoot: the look `${name}` is retired from scoot's shipped looks; using `${retired.${name}}`, which replaced it (set `${retired.${name}}` to silence this)"
         retired.${name}
-      }`, which replaced it (set `${retired.${name}}` to silence this)" retired.${name}
     else
       name;
 

@@ -438,7 +438,10 @@ in
     fonts.sansPackage = lib.mkOption {
       type = lib.types.nullOr lib.types.package;
       default =
-        if isLinux then themeLook.fontPackage pkgs look "sans" (pkgs.dejavu_fonts.minimal or null) else null;
+        if isLinux then
+          themeLook.fontPackage pkgs look "sans" (pkgs.dejavu_fonts.minimal or null)
+        else
+          null;
       defaultText = lib.literalMD "the package of the shipped look's `sans` family (else `pkgs.dejavu_fonts.minimal`); null off Linux";
       description = ''
         The look's proportional UI sans (GTK/Qt apps, the greeter,
@@ -451,7 +454,10 @@ in
     fonts.monoPackage = lib.mkOption {
       type = lib.types.nullOr lib.types.package;
       default =
-        if isLinux then themeLook.fontPackage pkgs look "mono" (pkgs.nerd-fonts.fira-code or null) else null;
+        if isLinux then
+          themeLook.fontPackage pkgs look "mono" (pkgs.nerd-fonts.fira-code or null)
+        else
+          null;
       defaultText = lib.literalMD "the package of the shipped look's `mono` family (else `pkgs.nerd-fonts.fira-code`); null off Linux";
       description = ''
         The look's terminal face (foot, fontconfig monospace) as a

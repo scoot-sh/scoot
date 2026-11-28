@@ -7973,8 +7973,7 @@ let
   themeFootGinger = hmThemeGinger.config.xdg.configFile."foot/foot.ini".source;
   themeStarshipGinger = hmThemeGinger.config.xdg.configFile."starship.toml".source;
   themeHelixGingerConf = hmThemeGinger.config.xdg.configFile."helix/config.toml".source;
-  themeHelixGingerTheme =
-    hmThemeGinger.config.xdg.configFile."helix/themes/scoot-hearth.toml".source;
+  themeHelixGingerTheme = hmThemeGinger.config.xdg.configFile."helix/themes/scoot-hearth.toml".source;
   themeBtopGingerConf = hmThemeGinger.config.xdg.configFile."btop/btop.conf".source;
   themeFontsConf = hmTheme.config.xdg.configFile."fontconfig/conf.d/10-scoot-look.conf".source;
   themeFootConf = hmTheme.config.xdg.configFile."foot/foot.ini".source;
@@ -8690,8 +8689,7 @@ let
       true
     )
     (
-      assert
-        hmDeskLookMusic.config.xdg.dataFile."scoot/looks/linen".source == "${../looks/linen}";
+      assert hmDeskLookMusic.config.xdg.dataFile."scoot/looks/linen".source == "${../looks/linen}";
       true
     )
     (
@@ -14723,8 +14721,7 @@ let
       true
     )
     (
-      assert
-        !(greeterBackdropOf "sumi" osThemeGreeterExplicit);
+      assert !(greeterBackdropOf "sumi" osThemeGreeterExplicit);
       true
     )
     # ...and the session default never leaks into it: the explicit
@@ -15010,9 +15007,7 @@ let
     )
     (
       assert
-        !(lib.hasInfix "test-looks" (
-          toString hmLookCustom.config.xdg.dataFile."scoot/looks/sumi".source
-        ));
+        !(lib.hasInfix "test-looks" (toString hmLookCustom.config.xdg.dataFile."scoot/looks/sumi".source));
       true
     )
     # ...no render binary means no catalog at all (still asserting

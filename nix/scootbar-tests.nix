@@ -648,13 +648,16 @@ runCommand "scootbar-modules"
     PY
 
     # 3. The font is found by family inside its package, through the
-    #    fragment. No regular face by that name (variable font, .ttc,
-    #    Ubuntu-R): the fallback face, and the derivation's warning names
-    #    the family.
+    #    fragment. A family that ships only as a variable font (Inter) takes
+    #    its upright variable file, never the italic. No regular face by
+    #    that name (.ttc, Ubuntu-R): the fallback face, and the derivation's
+    #    warning names the family.
     fontOf() { python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["bar"]["font"])' "$1"; }
     [ "$(readlink -f "$(fontOf "$themedLayer")")" = "$dejavuFile" ] || { echo "themed font is not DejaVuSans.ttf: $(fontOf "$themedLayer")"; exit 1; }
     [ "$(readlink -f "$(fontOf "$notoLayer")")" = "$distractors/share/fonts/truetype/NotoSans-Regular.ttf" ] || { echo "Noto picked $(readlink -f "$(fontOf "$notoLayer")")"; exit 1; }
-    for pair in "Inter=$interLayer" "Ubuntu=$ubuntuLayer"; do
+    [ "$(readlink -f "$(fontOf "$interLayer")")" = "$distractors/share/fonts/truetype/InterVariable.ttf" ] || { echo "Inter picked $(readlink -f "$(fontOf "$interLayer")")"; exit 1; }
+    [ ! -s "$(dirname "$(fontOf "$interLayer")")/warning" ] || { echo "warning on the resolved Inter variable font"; exit 1; }
+    for pair in "Ubuntu=$ubuntuLayer"; do
       fam=''${pair%%=*}; layer=''${pair#*=}; font=$(fontOf "$layer")
       [ "$(readlink -f "$font")" = "$dejavuFile" ] || { echo "$fam did not fall back to DejaVu Sans: $(readlink -f "$font")"; exit 1; }
       grep -q "no regular-face file named for \"$fam\"" "$(dirname "$font")/warning" || { echo "no warning for $fam:"; cat "$(dirname "$font")/warning"; exit 1; }
