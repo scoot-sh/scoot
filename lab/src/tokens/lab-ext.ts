@@ -67,6 +67,8 @@ export interface LabExt {
   "agent-color"?: string
   /** Launcher layout: scootlaunch's today, or Spotlight-style. */
   "launcher-style"?: "native" | "spotlight"
+  /** Per-app OKLCH accent on launcher tiles (notifications use it in the header card). */
+  "app-accents"?: boolean
 }
 
 export type LabKey = keyof LabExt
@@ -119,6 +121,7 @@ export const LAB_LEAVES: LabLeaf[] = [
   { key: "ring-glow", gap: "ring-glow", kind: "alpha", min: 0, max: 0.6, step: 0.02, help: "inner line of the focus ring" },
   { key: "notify-origin", gap: "notify-origin", kind: "bool", help: "column glyph in notification headers" },
   { key: "agent-color", gap: "agent-presence", kind: "color", help: "agent cursor, ring and chip" },
+  { key: "app-accents", gap: "app-accents", kind: "bool", help: "per-app OKLCH color on launcher tiles" },
   { key: "launcher-style", gap: "spotlight-launcher", kind: "enum", options: ["native", "spotlight"], help: "spotlight = upper third, large field" },
 ]
 

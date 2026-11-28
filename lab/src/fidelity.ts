@@ -191,6 +191,17 @@ export const GAPS = [
     rendered: true,
   },
   {
+    id: "app-accents",
+    title: "One accent per app, everywhere",
+    description:
+      "Each app gets one stable color, oklch(0.64 0.13 hash(app)), used by its launcher tile and its notification badge, so an app is recognizable across surfaces. scootlaunch tiles use the look's accent; scootnotify's app-accent hashes to HSL.",
+    cost: "free",
+    cheaperPath: "Computed once per app name and cached; the same function in scootlaunch and scootnotify (scoot-look would host it).",
+    tokens: ["lab.app-accents"],
+    surfaces: ["launcher", "notifications"],
+    rendered: true,
+  },
+  {
     id: "hairline",
     title: "Alpha hairlines",
     description:

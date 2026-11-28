@@ -69,3 +69,4 @@ temperature = 3400
 # lab.minimap = true
 # lab.notify-origin = true
 # lab.agent-color = "#7aa3a0"
+# lab.app-accents = true

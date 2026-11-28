@@ -233,16 +233,17 @@ const WALLPAPERS = {
 
   // Stealth: a halftone field of grey dots growing toward one corner.
   "matte-ink": () => {
+    // A halftone sun: amber dots that grow toward one corner, the only hue.
     const dots = []
-    const step = 26
+    const step = 22
     for (let y = step / 2; y < H; y += step)
       for (let x = step / 2; x < W; x += step) {
-        const d = Math.hypot(x - 1750, y - 1000) / 1900
-        const r = 9.5 * Math.max(0, 1 - d) ** 1.6
-        if (r > 0.6) dots.push(`<circle cx="${x}" cy="${y}" r="${f(r)}"/>`)
+        const d = Math.hypot(x - 1640, y - 820) / 1500
+        const r = 9.2 * Math.max(0, 1 - d) ** 1.8
+        if (r > 0.7) dots.push(`<circle cx="${x}" cy="${y}" r="${f(r)}"/>`)
       }
     return svg({
-      body: [`<rect width="${W}" height="${H}" fill="#0a0a0a"/>`, `<g fill="#1f1f1f">${dots.join("")}</g>`].join(""),
+      body: [`<rect width="${W}" height="${H}" fill="#0a0a0a"/>`, `<g fill="#4d320a">${dots.join("")}</g>`].join(""),
       grain: 0.03,
     })
   },
@@ -250,18 +251,26 @@ const WALLPAPERS = {
   // Ink wash: misty ridgelines receding into fog, a hanko-red sun.
   sumi: () =>
     svg({
-      defs: linear("g", [[0, "#2a2a37"], [0.6, "#23232e"], [1, "#1a1a22"]]),
+      defs:
+        linear("g", [[0, "#34344a"], [0.45, "#2a2a3a"], [1, "#16161d"]]) +
+        `<radialGradient id="sun" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#e05a52"/><stop offset="1" stop-color="#c34043"/></radialGradient>`,
       body: [
         `<rect width="${W}" height="${H}" fill="url(#g)"/>`,
-        `<circle cx="1440" cy="330" r="74" fill="#c34043" opacity="0.88"/>`,
-        blob(960, 620, 1100, 120, "#3c3c4e", 0.55, "softer"),
-        ridge(3, 600, 120, "#353546", 0.85, "mist"),
-        ridge(11, 700, 150, "#2c2c3a", 0.95, "mist"),
-        blob(960, 780, 1200, 90, "#3a3a4a", 0.5, "soft"),
-        ridge(29, 820, 130, "#22222c", 1),
-        ridge(47, 950, 90, "#18181f", 1),
+        // A low sun over the far ridge, in the part of the screen a strip of
+        // columns usually leaves open (right third, below the notifications).
+        blob(1620, 640, 300, 200, "#c34043", 0.25),
+        `<circle cx="1620" cy="600" r="96" fill="url(#sun)" opacity="0.92"/>`,
+        // Far to near: each ridge darker, each with a band of mist above it.
+        ridge(3, 560, 110, "#4a4a62", 0.9, "mist"),
+        blob(1100, 600, 1300, 70, "#5a5a72", 0.45),
+        ridge(11, 660, 140, "#3a3a50", 0.95, "mist"),
+        blob(900, 700, 1300, 60, "#4a4a60", 0.4),
+        ridge(29, 760, 150, "#2c2c3c", 1),
+        blob(1000, 820, 1400, 50, "#3c3c50", 0.35),
+        ridge(47, 860, 120, "#212130", 1),
+        ridge(61, 980, 80, "#16161d", 1),
       ].join(""),
-      grain: 0.07,
+      grain: 0.06,
     }),
 
   // Print on paper: Flexoki ink and ochre as large quiet shapes.

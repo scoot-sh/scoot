@@ -111,4 +111,5 @@ radius = 20
 # lab.notify-origin = true
 # lab.color-emoji = true
 # lab.launcher-style = "spotlight"
+# lab.app-accents = true
 # lab.agent-color = "#a99bff"

@@ -3,7 +3,10 @@
 A web recreation of the scoot desktop and its apps, drawn from a look's
 tokens, for designing new looks before writing any Rust. It reads the shipped
 looks straight from `../looks/*/look.toml` and their example desktops from
-`../docs/examples/`, so the presets are the shipped files.
+`../docs/examples/`, so those presets are the shipped files. It also lists
+twelve lab-only looks from `src/looks/` (three flagships first); they never
+ship from here. [LOOKS.md](LOOKS.md) describes each one, which shipped look
+it would replace, and what scoot needs before it could ship.
 
 ```sh
 cd lab
@@ -12,6 +15,8 @@ pnpm dev          # http://localhost:5173
 pnpm test         # vitest: tokens, derivations, contrast, seeds, layout math
 pnpm typecheck
 pnpm build        # static site in dist/
+NODE_PATH=<dir with playwright> node scripts/wallpapers.cjs [name ...]
+                  # rebuild the lab looks' procedural wallpapers
 ```
 
 ## What it shows
@@ -31,7 +36,7 @@ pnpm build        # static site in dist/
   refusing pairs marked; look.toml import and export; A/B compare.
 - **Keyboard** (Alt stands in for Super): Alt+h/l focus column, Alt+j/k focus
   window, Alt+Shift+h/l move column, Alt+1–9 workspace, Alt+r cycle width,
-  Alt+Return terminal, Alt+q close, Alt+d launcher, Alt+Shift+t next look,
+  Alt+Return terminal, Alt+q close, Alt+d or Alt+Space launcher, Alt+Shift+t next look,
   Alt+Shift+l lock, Esc closes the launcher, popup or lock.
 
 ## The fidelity gate
@@ -74,7 +79,8 @@ in a browser with WebMCP (`document.modelContext`), as tools:
   | `lab.exportLook(slot?)` / `lab.importLook(toml, slot?)` | look.toml out and in, validated |
   | `lab.setToken(path, value, slot?)`, `lab.setTokens({...})` | `palette.accent`, `apps.scootbar.bar.padding`, `lab.hairline`, `desktop.layout.gap`; `null` unsets; refused values return the reason |
   | `lab.generateFromSeeds({ base, accent, contrast }, slot?)` | repaint from three seeds, keeping fonts, shape and wallpaper |
-  | `lab.toggleSurface(name, on?)`, `lab.setPopup(kind)` | wallpaper, windows, bar, popup, launcher, notifications, osd, lock |
+  | `lab.toggleSurface(name, on?)`, `lab.setPopup(kind)` | wallpaper, windows, bar, popup, launcher, notifications, osd, lock, agent |
+  | `lab.setBadges(on)` | hide the gap badges for a clean capture |
   | `lab.setFidelity("native" \| "aspirational")` | the fidelity gate |
   | `lab.setOutput("1920x1080" \| "1280x800")`, `lab.compare(name \| null)`, `lab.setBarLayout("example" \| "all")` | stage |
   | `lab.snapshot()` | state as data: resolved palette, validation, contrast and APCA failures, gap ids set and drawn |
@@ -87,7 +93,10 @@ in a browser with WebMCP (`document.modelContext`), as tools:
 
 ```
 src/tokens/    schema (leaves, allowlist), validate, toml, resolve, color
-               (WCAG, APCA, OKLCH), contrast, seeds, desktop, lab-ext, presets
+               (WCAG, APCA, OKLCH), contrast, seeds, desktop, lab-ext, presets,
+               notify (header-first card), wallpaper (gradient accents)
+src/looks/     lab-only looks: look.toml, desktop config, wallpaper.webp
+scripts/       wallpapers.cjs (procedural wallpapers)
 src/scene/     Desktop, Wallpaper, Strip, Window, clients/, bar/, Launcher,
                NotifyStack, Osd, Lock, Badges; layout.ts and motion.ts (pure)
 src/editor/    the editor sheet and its tabs
@@ -97,4 +106,6 @@ tests/         vitest
 ```
 
 Icons are Material Design Icons paths (Apache-2.0) for the Nerd Font
-codepoints the example bars name; fonts are Noto Sans Mono and Fira Code (OFL).
+codepoints the example bars name; fonts are Noto Sans Mono, Fira Code, Inter,
+JetBrains Mono, IBM Plex Sans and Mono, and Fraunces (all OFL). The header
+notification card follows Hokum (github.com/anomalyco/hokum, MIT).

@@ -29,10 +29,10 @@ interface Card {
   actions?: string[]
 }
 
+// Three cards and the overflow pill: the stack stays a corner, not a column.
 const CARDS: Card[] = [
   { id: "h1", app: "Screenshot", title: "Screenshot saved", body: "2026-11-28-210612.png in Pictures", time: "9:06 PM", urgency: "normal", image: true, actions: ["Open", "Copy path"] },
-  { id: "h2", app: "foot", title: "cargo build finished", body: "<b>scootbar</b> built in 41.2 s, no warnings.", emoji: "🎉", time: "9:05 PM", urgency: "low" },
-  { id: "h3", app: "Firefox", title: "Downloading scoot-0.9.0.iso", body: "1.2 GB of 1.9 GB · 38 s left", time: "9:04 PM", urgency: "normal", progress: 63 },
+  { id: "h2", app: "foot", title: "cargo build", body: "Compiling <b>scootbar</b>, 212 of 336 crates", emoji: "☕", time: "9:05 PM", urgency: "low", progress: 63 },
   { id: "h4", app: "UPower", title: "Battery low", body: "10% remaining. Plug in soon, or the session suspends at 5%.", time: "9:01 PM", urgency: "critical" },
 ]
 
@@ -152,7 +152,7 @@ const thumb = computed(() => (t.value.wallpaperUrl ? `url("${t.value.wallpaperUr
         <button v-for="(a, k) in c.actions" :key="a" type="button" class="btn" :class="{ primary: k === 0 }">{{ a }}</button>
       </div>
     </article>
-    <div class="pill" :style="cornerShape(t)"><span class="more">2 more</span><span class="sep">·</span><span class="clear">Clear all</span></div>
+    <div class="pill" :style="cornerShape(t)"><span class="more">3 more</span><span class="sep">·</span><span class="clear">Clear all</span></div>
   </div>
 </template>
 

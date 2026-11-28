@@ -1,7 +1,7 @@
 # Sumi: scootbar geometry and modules.
 left = ["workspaces", "window-title"]
-center = ["clock"]
-right = ["volume", "battery", "power"]
+center = []
+right = ["volume", "battery", "clock"]
 
 [bar]
 height = 30
@@ -9,8 +9,9 @@ margin = 0
 radius = 0
 
 [workspaces]
-display = "dots"
-item-gap = 1
+pill-shape = "circle"
+pill-inset = 6
+item-gap = 2
 
 [clock]
 format = "%-I:%M %P"

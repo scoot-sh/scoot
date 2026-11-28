@@ -15,6 +15,7 @@ import { contrastRatio, rgba } from "../tokens/color"
 import { cssEasing } from "./motion"
 import { cornerShape, surfaceStyle, useTheme } from "./theme"
 import { innerRadius } from "../tokens/lab-ext"
+import { appAccent, deepAccent } from "../tokens/notify"
 
 const t = useTheme()
 
@@ -156,6 +157,10 @@ const alphaSel = computed(() => {
 // Rows and field follow the panel's corner profile (gap:continuous-corners).
 const rowShape = computed(() => ({ "--row-shape": cornerShape(t.value).cornerShape ?? "round" }))
 
+// gap:app-accents: the app's own color, white letter (same as its notification badge).
+const accents = computed(() => t.value.fx("app-accents") && !!t.value.lab["app-accents"])
+const tileStyle = (app: string) => (accents.value ? { background: deepAccent(appAccent(app)), color: "#fff" } : undefined)
+
 const scrim = computed(() => (t.value.fx("launcher-scrim") ? (t.value.lab.scrim ?? 0) : 0))
 const hints = computed(() => t.value.fx("launcher-hints") && !!t.value.lab["launcher-hints"])
 
@@ -189,7 +194,7 @@ function close() {
       </div>
       <CommandList class="list">
         <CommandItem v-for="app in APPS" :key="app" :value="app" class="row">
-          <span class="tile">{{ app[0]!.toUpperCase() }}</span>
+          <span class="tile" :style="tileStyle(app)">{{ app[0]!.toUpperCase() }}</span>
           <CommandItemText class="name">{{ app }}</CommandItemText>
           <span v-if="hints" class="kind">{{ app === "Foot" ? "Terminal" : "Application" }}</span>
         </CommandItem>

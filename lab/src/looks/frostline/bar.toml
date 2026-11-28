@@ -1,7 +1,7 @@
 # Frostline: scootbar geometry and modules.
 left = ["workspaces", "window-title"]
-center = ["clock"]
-right = ["network", "volume", "battery", "power"]
+center = []
+right = ["network", "volume", "battery", "clock"]
 
 [bar]
 height = 32

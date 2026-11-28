@@ -59,9 +59,9 @@ temperature = 3400
 
 [apps.scootbar]
 "bar.padding" = 10
-"workspaces.display" = "dots"
+"workspaces.pill-shape" = "circle"
 "workspaces.active-color" = "#c34043"
-"workspaces.item-gap" = 1
+"workspaces.inactive-color" = "#7f7e74"
 
 [apps.scootlaunch]
 radius = 8
@@ -83,3 +83,4 @@ radius = 6
 # lab.notify-origin = true
 # lab.agent-color = "#7fb4ca"
 # lab.launcher-style = "spotlight"
+# lab.app-accents = true

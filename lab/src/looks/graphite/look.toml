@@ -87,3 +87,4 @@ radius = 8
 # lab.ring-glow = 0.3
 # lab.notify-origin = true
 # lab.agent-color = "#2fd4a3"
+# lab.app-accents = true
