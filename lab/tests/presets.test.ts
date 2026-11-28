@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { scootPairs } from "../src/tokens/contrast"
 import { FLAGSHIPS, PRESETS, presetByName } from "../src/tokens/presets"
+import { validateSpec } from "../src/wallpaper/spec"
 import { GAP_BY_ID } from "../src/fidelity"
 import { activeGaps, validateLab } from "../src/tokens/lab-ext"
 import { accentFromGradient, type Stop } from "../src/tokens/wallpaper"
@@ -66,11 +67,16 @@ describe("shipped looks as presets", () => {
 describe("lab looks as presets", () => {
   const lab = PRESETS.filter((p) => p.origin === "lab")
 
-  it("lists the flagships first, then the eight research concepts and the light twin", () => {
-    expect(lab.slice(0, 3).map((p) => p.name)).toEqual(FLAGSHIPS)
-    expect(lab.map((p) => p.name).sort()).toEqual(
-      ["afterglow", "daylight", "ember-paper", "ember-paper-light", "frostline", "graphite", "hearth", "linen", "matte-ink", "mint-slate", "monolith", "sumi"],
-    )
+  it("lists the six flagships first, then the two alternates", () => {
+    expect(lab.slice(0, FLAGSHIPS.length).map((p) => p.name)).toEqual(FLAGSHIPS)
+    expect(lab.map((p) => p.name).sort()).toEqual(["afterglow", "frostline", "graphite", "hearth", "linen", "matte-ink", "nocturne", "sumi"])
+  })
+
+  it.each(lab.map((p) => [p.name, p] as const))("%s: carries a valid wallpaper scene spec and its rendered WebP", (_, p) => {
+    expect(p.look.lab?.["wallpaper-scene"], p.name).toBeTruthy()
+    expect(validateSpec(p.look.lab!["wallpaper-scene"]).errors).toEqual([])
+    expect(p.look.wallpaper?.image).toBe("wallpaper.webp")
+    expect(p.assets["wallpaper.webp"]).toBeTruthy()
   })
 
   it.each(lab.map((p) => [p.name, p] as const))("%s: lab tokens validate and every gap they name is known", (_, p) => {

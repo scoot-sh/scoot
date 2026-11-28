@@ -18,6 +18,7 @@ import "@fontsource/ibm-plex-mono/latin-400.css"
 import "@fontsource/ibm-plex-mono/latin-700.css"
 import "@fontsource/fraunces/latin-400.css"
 import "@fontsource/fraunces/latin-400-italic.css"
+import "@fontsource/fraunces/latin-600.css"
 import "./styles/lab.css"
 // The agent bridge must exist before the app renders (it hears components
 // as they are created).

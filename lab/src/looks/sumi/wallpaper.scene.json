@@ -18,13 +18,13 @@
           "sky-top"
         ],
         [
-          0.4,
+          0.45,
           {
             "mix": [
               "bg",
-              "fg"
+              "blue"
             ],
-            "t": 0.07
+            "t": 0.16
           }
         ],
         [
@@ -53,13 +53,13 @@
         "at": "focus",
         "d": 0.03
       },
-      "y": 0.34,
-      "r": 92,
+      "y": 0.33,
+      "r": 124,
       "top": "sun",
       "bottom": "sun-low",
-      "halo": 3,
+      "halo": 4,
       "haloColor": "sun-low",
-      "haloOpacity": 0.18
+      "haloOpacity": 0.32
     },
     {
       "type": "birds",
@@ -80,6 +80,25 @@
       }
     },
     {
+      "type": "glow",
+      "x": "focus",
+      "y": {
+        "at": "horizon",
+        "d": -0.02
+      },
+      "rx": 1300,
+      "ry": 300,
+      "color": {
+        "mix": [
+          "accent",
+          "sun-low"
+        ],
+        "t": 0.3
+      },
+      "opacity": 0.6,
+      "note": "gold light low behind the ridges"
+    },
+    {
       "type": "ridges",
       "count": 5,
       "top": {
@@ -92,19 +111,25 @@
           "bg",
           "fg"
         ],
-        "t": 0.27
+        "t": 0.3
       },
-      "near": "ground",
+      "near": {
+        "mix": [
+          "bg",
+          "black"
+        ],
+        "t": 0.35
+      },
       "haze": {
         "mix": [
           "bg",
           "fg"
         ],
-        "t": 0.3
+        "t": 0.33
       },
       "amp": 150,
       "roughness": 0.8,
-      "mist": 0.6,
+      "mist": 0.5,
       "peakAt": {
         "at": "focus",
         "d": 0.05
@@ -148,6 +173,23 @@
         "t": 0.15
       },
       "density": 1.4
+    },
+    {
+      "type": "tree",
+      "x": 1.0,
+      "on": "y",
+      "y": 1.02,
+      "height": 470,
+      "lean": -0.8,
+      "pads": 4,
+      "color": {
+        "mix": [
+          "bg",
+          "black"
+        ],
+        "t": 0.45
+      },
+      "note": "a gnarled pine framing the right edge"
     },
     {
       "type": "texture",

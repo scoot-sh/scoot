@@ -8,7 +8,7 @@ import { computed } from "vue"
 import { workspace } from "../state"
 import { useStrip } from "./strip"
 import { useTheme } from "./theme"
-import { useWallpaper } from "./wallpaper"
+import { injectWallpaper } from "./wallpaper"
 
 const t = useTheme()
 
@@ -29,7 +29,7 @@ const pan = computed(() => {
 const GRAIN =
   "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 1 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>\")"
 
-const paint = useWallpaper(t)
+const paint = injectWallpaper()
 const style = computed(() => paint.value.style)
 const grain = computed(() => paint.value.grain)
 </script>

@@ -5,8 +5,8 @@ right = ["network", "volume", "battery", "power"]
 
 [bar]
 height = 32
-margin = "8 10 0 10"
-radius = 10
+margin = "5 10 0 10"
+radius = 16
 
 [workspaces]
 pill-shape = "pill"

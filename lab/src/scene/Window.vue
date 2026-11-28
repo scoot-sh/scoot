@@ -13,6 +13,12 @@ import Terminal from "./clients/Terminal.vue"
 import Editor from "./clients/Editor.vue"
 import Browser from "./clients/Browser.vue"
 import Btop from "./clients/Btop.vue"
+import Files from "./clients/Files.vue"
+import Music from "./clients/Music.vue"
+import Chat from "./clients/Chat.vue"
+import { mix } from "../tokens/color"
+import { OUTPUTS, state } from "../state"
+import { injectWallpaper } from "./wallpaper"
 
 const props = defineProps<{ rect: Rect; model: WindowModel; focused: boolean; transition: string; agent?: boolean }>()
 const t = useTheme()
@@ -83,6 +89,38 @@ const clip = computed(() => {
   return path === "none" ? {} : { clipPath: path }
 })
 
+// gap:window-glass: translucent windows show the pre-blurred wallpaper. The
+// lab blurs the same paint the wallpaper layer draws, placed at the
+// window's output position; scootbg would bake it once per wallpaper set.
+const paint = injectWallpaper()
+const glass = computed(() => {
+  const th = t.value
+  if (!th.fx("window-glass") || th.lab["window-glass"] !== "baked") return null
+  const out = OUTPUTS[state.output]
+  const blur = th.lab["glass-blur"] ?? 28
+  return {
+    left: `${-props.rect.x}px`,
+    top: `${-props.rect.y}px`,
+    width: `${out.w}px`,
+    height: `${out.h}px`,
+    filter: `blur(${blur}px) saturate(1.2)`,
+    ...paint.value.style,
+  }
+})
+
+// App panels (GTK headerbars, sidebars, content) as the client paints them:
+// opaque natively, translucent under window glass.
+const appVars = computed(() => {
+  const th = t.value
+  const p = th.r.palette
+  const a = glass.value ? (th.lab["window-glass-alpha"] ?? 0.8) : 1
+  const panel = mix(p.surface, p.foreground, th.r.polarity === "light" ? 8 : 10)
+  return {
+    "--app-bg": rgba(p.background, a),
+    "--app-panel": rgba(panel, glass.value ? Math.max(0.3, a - 0.08) : 1),
+  }
+})
+
 const dim = computed(() => {
   const th = t.value
   return !props.focused && th.fx("focus-dim") ? (th.lab["unfocused-dim"] ?? 0) : 0
@@ -96,6 +134,12 @@ const client = computed(() => {
       return Browser
     case "btop":
       return Btop
+    case "files":
+      return Files
+    case "music":
+      return Music
+    case "chat":
+      return Chat
     default:
       return Terminal
   }
@@ -105,7 +149,8 @@ const client = computed(() => {
 <template>
   <div class="window" :style="frame" :data-focused="focused || undefined" :data-kind="model.kind">
     <div v-if="gradientRing" class="gradient-ring" :style="gradientRing" />
-    <div class="content" :style="clip">
+    <div class="content" :style="[clip, appVars]">
+      <div v-if="glass" class="glass" :style="glass" />
       <component :is="client" :kind="model.kind" :focused="focused" :w="rect.w" :h="rect.h" :title="model.title" />
       <div v-if="dim" class="dim" :style="{ background: `rgb(0 0 0 / ${dim})` }" />
       <div v-if="glow" class="glow" :style="{ boxShadow: `inset 0 0 0 1px ${rgba(ring.color, glow)}`, borderRadius: 'inherit' }" />
@@ -135,6 +180,10 @@ const client = computed(() => {
     linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
+}
+.glass {
+  position: absolute;
+  pointer-events: none;
 }
 .glow {
   position: absolute;

@@ -566,3 +566,59 @@ export function spire(o: { x: number; base: number; top: number; w: number; seed
   ]
   return [...left, ...cap, ...right.reverse()]
 }
+
+/**
+ * A gnarled pine, bonsai-like: a tapering curved trunk leaning one way,
+ * branches off it, and flat cloud-shaped foliage pads. One silhouette color.
+ */
+export function gnarledPine(o: { x: number; y: number; h: number; lean: number; pads: number; color: string; seed: number }): string {
+  const r = rng(o.seed)
+  const top: Pt = [o.x + o.lean * o.h * 0.55, o.y - o.h]
+  const c1: Pt = [o.x - o.lean * o.h * 0.25, o.y - o.h * 0.35]
+  const at = (t: number): Pt => {
+    const u = 1 - t
+    return [u * u * o.x + 2 * u * t * c1[0] + t * t * top[0], u * u * o.y + 2 * u * t * c1[1] + t * t * top[1]]
+  }
+  // Trunk: a tapering band along the curve.
+  const base = o.h * 0.07
+  const left: Pt[] = []
+  const right: Pt[] = []
+  for (let i = 0; i <= 16; i++) {
+    const t = i / 16
+    const [px, py] = at(t)
+    const [qx, qy] = at(Math.min(1, t + 0.01))
+    const len = Math.hypot(qx - px, qy - py) || 1
+    const nx = -(qy - py) / len
+    const ny = (qx - px) / len
+    const w = base * (1 - t * 0.8) * (1 + (r() - 0.5) * 0.25) + (t === 0 ? base * 0.8 : 0)
+    left.push([px + nx * w, py + ny * w])
+    right.push([px - nx * w, py - ny * w])
+  }
+  // Each part is its own path, so overlaps never cancel out under the fill rule.
+  const parts: string[] = [`M${pts(left).replace(/ /g, "L")}L${pts([...right].reverse()).replace(/ /g, "L")}Z`]
+  // Branches and pads.
+  const pad = (cx: number, cy: number, w: number) => {
+    const n = 6 + Math.floor(r() * 3)
+    for (let k = 0; k < n; k++) {
+      const ex = cx + (k / (n - 1) - 0.5) * w * 0.9 + (r() - 0.5) * w * 0.1
+      const ey = cy - Math.sin((k / (n - 1)) * Math.PI) * w * 0.12 + (r() - 0.5) * w * 0.05
+      const rx = w * (0.16 + r() * 0.08)
+      const ry = rx * (0.55 + r() * 0.2)
+      parts.push(`M${f(ex - rx)} ${f(ey)}a${f(rx)} ${f(ry)} 0 1 0 ${f(2 * rx)} 0a${f(rx)} ${f(ry)} 0 1 0 ${f(-2 * rx)} 0`)
+    }
+    parts.push(`M${f(cx - w * 0.45)} ${f(cy)}h${f(w * 0.9)}v${f(w * 0.06)}h${f(-w * 0.9)}z`)
+  }
+  for (let i = 0; i < o.pads; i++) {
+    const t = 0.35 + (0.65 * (i + 1)) / o.pads
+    const [bx, by] = at(Math.min(1, t))
+    const side = i % 2 === 0 ? 1 : -1
+    const reach = o.h * (0.18 + 0.22 * (1 - t)) * (0.8 + r() * 0.4)
+    const ex = bx + side * reach
+    const ey = by - o.h * 0.04 - r() * o.h * 0.05
+    const bw = o.h * 0.018 * (1.3 - t)
+    parts.push(`M${f(bx)} ${f(by - bw)}Q${f((bx + ex) / 2)} ${f(by - o.h * 0.06)} ${f(ex)} ${f(ey)}L${f(ex)} ${f(ey + bw * 1.6)}Q${f((bx + ex) / 2)} ${f(by - o.h * 0.03)} ${f(bx)} ${f(by + bw)}Z`)
+    pad(ex, ey, o.h * (0.28 + 0.12 * (1 - t)))
+  }
+  pad(top[0], top[1], o.h * 0.3)
+  return `<g fill="${o.color}">${parts.map((d) => `<path d="${d}"/>`).join("")}</g>`
+}

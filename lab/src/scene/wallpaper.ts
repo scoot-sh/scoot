@@ -8,7 +8,7 @@
 // new look before anyone rasterized it: the WebP is exactly this render), or
 // a flat color.
 
-import { computed, type ComputedRef } from "vue"
+import { computed, inject, provide, type ComputedRef, type InjectionKey } from "vue"
 import { OUTPUTS, state } from "../state"
 import type { Theme } from "./theme"
 import { derivePalette, type WallPalette } from "../wallpaper/palette.ts"
@@ -84,4 +84,19 @@ export function useWallpaper(t: ComputedRef<Theme>): ComputedRef<WallpaperPaint>
     }
     return { style: { background: wp.color ?? th.comp.background }, grain, scene: null, subjects: [] }
   })
+}
+
+const KEY: InjectionKey<ComputedRef<WallpaperPaint>> = Symbol("wallpaper")
+
+/** Paint once per desktop and share it (the scene renders once, not per window). */
+export function provideWallpaper(t: ComputedRef<Theme>): ComputedRef<WallpaperPaint> {
+  const paint = useWallpaper(t)
+  provide(KEY, paint)
+  return paint
+}
+
+export function injectWallpaper(): ComputedRef<WallpaperPaint> {
+  const p = inject(KEY)
+  if (!p) throw new Error("injectWallpaper outside a Desktop")
+  return p
 }

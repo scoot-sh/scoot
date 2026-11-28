@@ -5,8 +5,8 @@ right = ["volume", "battery", "clock"]
 
 [bar]
 height = 30
-margin = 0
-radius = 0
+margin = "6 12 0 12"
+radius = 15
 
 [workspaces]
 pill-shape = "circle"

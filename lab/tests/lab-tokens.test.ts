@@ -91,3 +91,17 @@ describe("gradient accents", () => {
     expect(() => sampleGradient([], 0.5)).toThrow()
   })
 })
+
+describe("round-2 lab tokens", () => {
+  it("window-glass switches on its gap only when baked; its alpha is a modifier", () => {
+    expect(activeGaps({ "window-glass": "baked" })).toEqual(["window-glass"])
+    expect(activeGaps({ "window-glass": "none", "window-glass-alpha": 0.8 })).toEqual([])
+    expect(validateLab({ "window-glass-alpha": 0.1 })).toEqual(["lab.window-glass-alpha: must be 0.3 to 1"])
+  })
+  it("wallpaper-scene takes a valid scene spec and switches on procedural-wallpaper", () => {
+    const spec = { version: 1, seed: 1, grain: 0, horizon: 0.7, pin: {}, layers: [{ type: "sky" }] }
+    expect(validateLab({ "wallpaper-scene": spec as never })).toEqual([])
+    expect(activeGaps({ "wallpaper-scene": spec as never })).toEqual(["procedural-wallpaper"])
+    expect(validateLab({ "wallpaper-scene": { version: 1, layers: [] } as never })[0]).toContain("not a valid scene spec")
+  })
+})

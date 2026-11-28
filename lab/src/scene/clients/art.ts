@@ -18,10 +18,10 @@ const SPECS: Record<Art, unknown> = {
     grain: 0,
     horizon: 0.66,
     layers: [
-      { type: "sky", stops: [[0, { mix: ["accent-2", "bg"], t: 0.35 }], [0.6, { mix: ["accent", "accent-2"], t: 0.4 }], [1, "accent"]] },
-      { type: "rings", x: 0.62, y: 0.42, r: 470, step: 80, count: 5, width: 6, color: "white", opacity: 0.35 },
-      { type: "sun", x: 0.62, y: 0.42, r: 400, top: { mix: ["white", "accent"], t: 0.2 }, bottom: { mix: ["accent", "white"], t: 0.3 }, halo: 0, bands: 6 },
-      { type: "waves", top: 0.66, bottom: 0.94, count: 4, amp: 60, length: 1400, from: { mix: ["accent-2", "bg"], t: 0.2 }, to: "bg" },
+      { type: "sky", stops: [[0, "sky-mid"], [0.55, "horizon"], [1, "glow"]] },
+      { type: "rings", x: 0.62, y: 0.42, r: 470, step: 80, count: 5, width: 6, color: "paper", opacity: 0.35 },
+      { type: "sun", x: 0.62, y: 0.42, r: 400, top: { mix: ["paper", "sun"], t: 0.35 }, bottom: "sun", halo: 0, bands: 6 },
+      { type: "waves", top: 0.66, bottom: 0.94, count: 4, amp: 60, length: 1400, from: "far", to: "ground" },
     ],
   },
   // Night peaks with a moon.
@@ -31,10 +31,10 @@ const SPECS: Record<Art, unknown> = {
     grain: 0,
     horizon: 0.7,
     layers: [
-      { type: "sky", stops: [[0, { mix: ["bg", "accent-2"], t: 0.25 }], [1, { mix: ["accent-2", "accent"], t: 0.5 }]] },
-      { type: "stars", count: 120, top: 0, bottom: 0.6, color: "white", size: 4, calm: false },
-      { type: "crescent", x: 0.7, y: 0.25, r: 140, color: "white", phase: 0.35, glow: "white" },
-      { type: "lowpoly", base: 0.72, amp: 380, step: 260, light: { mix: ["accent-2", "white"], t: 0.2 }, dark: { mix: ["bg", "accent-2"], t: 0.4 }, floor: "bg", edge: "white", edgeOpacity: 0.5 },
+      { type: "sky", stops: [[0, "sky-top"], [1, "horizon"]] },
+      { type: "stars", count: 120, top: 0, bottom: 0.6, color: "star", size: 4, calm: false },
+      { type: "crescent", x: 0.7, y: 0.25, r: 140, color: "paper", phase: 0.35, glow: "glow" },
+      { type: "lowpoly", base: 0.72, amp: 380, step: 260, light: "far", dark: "mid", floor: "near", edge: "accent", edgeOpacity: 0.6 },
     ],
   },
   // A halftone sun in two inks.
@@ -55,12 +55,12 @@ const SPECS: Record<Art, unknown> = {
     grain: 0,
     horizon: 0.7,
     layers: [
-      { type: "sky", stops: [[0, { mix: ["accent-2", "bg"], t: 0.45 }], [0.7, { mix: ["accent", "accent-2"], t: 0.45 }], [1, "accent"]] },
-      { type: "sun", x: 0.3, y: 0.5, r: 110, top: { mix: ["white", "accent"], t: 0.25 }, bottom: "accent", halo: 3, haloColor: "white", haloOpacity: 0.3 },
-      { type: "peak", x: 0.62, top: 0.14, base: 0.72, width: 1500, lit: { mix: ["accent", "white"], t: 0.55 }, shadow: { mix: ["accent-2", "bg"], t: 0.35 }, snow: "white", light: "left" },
-      { type: "ridges", count: 2, top: 0.7, bottom: 0.78, far: { mix: ["accent-2", "bg"], t: 0.5 }, near: { mix: ["bg", "black"], t: 0.3 }, haze: "accent", amp: 40, roughness: 0.3, mist: 0.2 },
-      { type: "forest", from: -0.02, to: 1.02, on: "land", line: -1, min: 50, max: 120, color: { mix: ["bg", "black"], t: 0.4 }, density: 1.2 },
-      { type: "water", y: 0.8, color: { mix: ["bg", "accent-2"], t: 0.3 }, opacity: 0.9, mirror: 0.5, ripple: 10 },
+      { type: "sky", stops: [[0, "sky-mid"], [0.7, "horizon"], [1, "glow"]] },
+      { type: "sun", x: 0.3, y: 0.5, r: 110, top: { mix: ["paper", "sun"], t: 0.3 }, bottom: "sun", halo: 3, haloColor: "glow", haloOpacity: 0.35 },
+      { type: "peak", x: 0.62, top: 0.14, base: 0.72, width: 1500, lit: { mix: ["glow", "paper"], t: 0.55 }, shadow: { mix: ["far", "mid"], t: 0.5 }, snow: "paper", light: "left" },
+      { type: "ridges", count: 2, top: 0.7, bottom: 0.78, far: "far", near: "near", haze: "haze", amp: 40, roughness: 0.3, mist: 0.2 },
+      { type: "forest", from: -0.02, to: 1.02, on: "land", line: -1, min: 50, max: 120, color: "ground", density: 1.2 },
+      { type: "water", y: 0.8, color: { mix: ["horizon", "ground"], t: 0.5 }, opacity: 0.9, mirror: 0.5, ripple: 10 },
     ],
   },
 }

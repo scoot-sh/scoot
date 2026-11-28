@@ -15,7 +15,7 @@ import { exportLook, importLook } from "./tokens/toml"
 
 export type FidelityMode = "native" | "aspirational"
 export type PopupKind = "volume" | "network" | "power" | "looks" | "tray" | "tooltip"
-export type ClientKind = "terminal" | "fastfetch" | "editor" | "browser" | "btop" | "gitlog"
+export type ClientKind = "terminal" | "fastfetch" | "editor" | "browser" | "btop" | "gitlog" | "files" | "music" | "chat"
 
 export interface WindowModel {
   id: string
@@ -49,22 +49,24 @@ const win = (kind: ClientKind, title: string, app = "foot"): WindowModel => ({ i
 
 export function initialWorkspaces(): WorkspaceModel[] {
   return [
+    // The hero: a terminal over a music player, a browser, and the right
+    // third of the output left to the wallpaper (where scenes put their subject).
     {
       focused: 1,
       view: 0,
       columns: [
-        { width: 1, focused: 0, windows: [win("fastfetch", "fastfetch"), win("btop", "btop")] },
-        { width: 1, focused: 0, windows: [win("editor", "hx crates/scootbar/src/main.rs")] },
-        { width: 2, focused: 0, windows: [win("browser", "Looks — scoot", "firefox")] },
-        { width: 0, focused: 0, windows: [win("gitlog", "git log"), win("terminal", "foot")] },
+        { width: 0, focused: 0, windows: [win("fastfetch", "fastfetch"), win("music", "Music", "music")] },
+        { width: 0, focused: 0, windows: [win("browser", "Above the frost line — Field Notes", "firefox")] },
       ],
     },
+    // Work: files, chat, and an editor over btop.
     {
-      focused: 0,
+      focused: 1,
       view: 0,
       columns: [
-        { width: 2, focused: 0, windows: [win("browser", "Release notes — scoot", "firefox")] },
-        { width: 0, focused: 0, windows: [win("terminal", "foot")] },
+        { width: 1, focused: 0, windows: [win("files", "Wallpapers", "nautilus")] },
+        { width: 0, focused: 0, windows: [win("chat", "scoot", "fractal")] },
+        { width: 0, focused: 0, windows: [win("editor", "hx crates/scootbar/src/main.rs"), win("btop", "btop")] },
       ],
     },
     // A calm workspace: two narrow columns, wallpaper on the right third.
@@ -74,6 +76,17 @@ export function initialWorkspaces(): WorkspaceModel[] {
       columns: [
         { width: 0, focused: 0, windows: [win("fastfetch", "fastfetch")] },
         { width: 0, focused: 0, windows: [win("editor", "hx crates/scootbar/src/main.rs")] },
+      ],
+    },
+    // Dense: the terminal-heavy strip, scrolled.
+    {
+      focused: 1,
+      view: 0,
+      columns: [
+        { width: 1, focused: 0, windows: [win("fastfetch", "fastfetch"), win("btop", "btop")] },
+        { width: 1, focused: 0, windows: [win("editor", "hx crates/scootbar/src/main.rs")] },
+        { width: 2, focused: 0, windows: [win("browser", "Above the frost line — Field Notes", "firefox")] },
+        { width: 0, focused: 0, windows: [win("gitlog", "git log"), win("terminal", "foot")] },
       ],
     },
   ]
@@ -115,6 +128,8 @@ export const state = reactive({
   workspaces: initialWorkspaces(),
   activeWorkspace: 0,
   launcherQuery: "",
+  /** How many notification cards the stack shows (1-4; the rest fold into the overflow pill). */
+  notifyCount: 3,
   /** A fixed clock for reproducible screenshots; null = live. */
   clock: "9:06 pm" as string | null,
   osdValue: 49,

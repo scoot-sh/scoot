@@ -38,6 +38,9 @@ const CARDS: Card[] = [
 ]
 
 const n = computed(() => t.value.notify)
+// state.notifyCount cards; the rest fold into the overflow pill.
+const shown = computed(() => CARDS.slice(0, Math.max(1, Math.min(CARDS.length, state.notifyCount))))
+const hidden = computed(() => 2 + CARDS.length - shown.value.length)
 const PAD = 10
 const lineH = computed(() => Math.ceil(n.value.fontSize * 1.18 + 4))
 
@@ -119,7 +122,7 @@ defineExpose({ rgba, OUTPUTS })
 <template>
   <HeaderStack v-if="header" />
   <div v-else class="stack" :style="{ top: `${top}px`, right: `${right}px`, fontSize: `${n.fontSize}px`, fontFamily: 'var(--font-ui)' }" data-surface="notifications">
-    <div v-for="(c, i) in CARDS" :key="c.id" class="card" :class="[c.urgency, `mark-${n.mark}`]" :style="cardStyle(c, i)">
+    <div v-for="(c, i) in shown" :key="c.id" class="card" :class="[c.urgency, `mark-${n.mark}`]" :style="cardStyle(c, i)">
       <i v-if="n.mark === 'stripe'" class="stripe" />
       <div v-if="c.icon || n.mark === 'badge'" class="icon" :class="{ badge: n.mark === 'badge' && !c.icon }">
         <span v-if="c.icon === 'thumb'" class="thumb" :style="{ background: thumb }" />
@@ -136,7 +139,7 @@ defineExpose({ rgba, OUTPUTS })
         </div>
       </div>
     </div>
-    <div class="more" :style="{ color: n.colors.dim, ...surfaceStyle(t, { fill: n.colors.surface, stops: n.fillStops, opacity: n.opacity, shadow: 'none', glowTint: n.colors.focus, border: { width: t.desktop.notify.borderPx, color: n.colors.border }, surface: 'notifications' }), borderRadius: `${n.shape === 'pill' ? 36 : n.radius}px` }">+2 more</div>
+    <div class="more" :style="{ color: n.colors.dim, ...surfaceStyle(t, { fill: n.colors.surface, stops: n.fillStops, opacity: n.opacity, shadow: 'none', glowTint: n.colors.focus, border: { width: t.desktop.notify.borderPx, color: n.colors.border }, surface: 'notifications' }), borderRadius: `${n.shape === 'pill' ? 36 : n.radius}px` }">+{{ hidden }} more</div>
   </div>
 </template>
 

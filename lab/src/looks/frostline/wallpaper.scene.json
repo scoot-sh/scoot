@@ -67,9 +67,9 @@
       "x": "focus",
       "y": "horizon",
       "rx": 1300,
-      "ry": 330,
+      "ry": 380,
       "color": "glow",
-      "opacity": 0.4
+      "opacity": 0.55
     },
     {
       "type": "peak",
@@ -213,7 +213,7 @@
       },
       "on": "land",
       "line": -1,
-      "size": 1.45,
+      "size": 1.7,
       "body": {
         "mix": [
           "near",

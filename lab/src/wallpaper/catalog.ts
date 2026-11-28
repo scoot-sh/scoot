@@ -20,6 +20,7 @@ import {
   facetedPeak,
   forest,
   glow,
+  gnarledPine,
   halftone,
   hatchPattern,
   house,
@@ -374,6 +375,18 @@ export const CATALOG: Primitive[] = [
         svg += cypress(x, groundAt(p, e, x) + 4, N(p.height) * (0.6 + r() * 0.4), e.color(p.color))
       }
       return svg
+    },
+  },
+  {
+    type: "tree",
+    help: "A gnarled pine, bonsai-like: a leaning trunk with flat cloud-shaped foliage pads. Frames a scene from an edge.",
+    cost: "free",
+    params: { x: px("x", 0.95, "trunk foot"), ...ON, y: px("y", 1.02, "foot height when on = y"), height: num(40, 1200, 520, "height, px"), lean: num(-1, 1, -0.6, "lean: negative leans left"), pads: int(1, 9, 5, "foliage pads"), color: col("ground", "silhouette") },
+    elements: (p) => 2 + N(p.pads) * 9,
+    example: { type: "tree", x: 0.97, on: "y", y: 1.02, height: 560, lean: -0.7, pads: 5, color: "ground" },
+    render: (p, e) => {
+      const x = e.x(p.x)
+      return gnarledPine({ x, y: groundAt(p, e, x) + 6, h: N(p.height), lean: N(p.lean), pads: N(p.pads), color: e.color(p.color), seed: e.seed + 751 })
     },
   },
   {

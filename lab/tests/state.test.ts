@@ -241,3 +241,24 @@ describe("storage round trip", () => {
     expect(restoreDesktop({ ...defaultDesktop(), bar: { ...defaultDesktop().bar, left: [1] } })).toBeNull()
   })
 })
+
+describe("review fixes", () => {
+  it("restoreDesktop checks each leaf's range, not only its type", () => {
+    const d = defaultDesktop()
+    expect(restoreDesktop({ ...d, layout: { ...d.layout, gap: 9999 } })).toBeNull()
+    expect(restoreDesktop({ ...d, notify: { ...d.notify, borderPx: 99 } })).toBeNull()
+    expect(restoreDesktop({ ...d, animation: { ...d.animation, easing: "bouncy" } })).toBeNull()
+    expect(restoreDesktop({ ...d, terminalAlpha: 0.9 })).not.toBeNull()
+  })
+
+  it("the launcher is Mod+d only: Mod+Space is scoot's toggle-floating-focus", () => {
+    expect(KEYMAP.some(([k]) => k.includes("Space"))).toBe(false)
+    expect(KEYMAP.some(([k, v]) => k === "⌘ d" && v === "launcher")).toBe(true)
+    state.surfaces.launcher = false
+    handleKey(key("Space"))
+    expect(state.surfaces.launcher).toBe(false)
+    handleKey(key("KeyD"))
+    expect(state.surfaces.launcher).toBe(true)
+    state.surfaces.launcher = false
+  })
+})

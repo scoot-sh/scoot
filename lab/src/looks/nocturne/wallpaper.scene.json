@@ -40,39 +40,37 @@
       "type": "aurora",
       "from": 0.22,
       "to": 1.06,
-      "y": 0.5,
+      "y": 0.52,
       "wave": 110,
       "height": 400,
       "foot": {
         "mix": [
-          "accent",
-          "white"
+          "green",
+          "cyan"
         ],
-        "t": 0.35
+        "t": 0.4
       },
-      "crown": "accent-2",
-      "opacity": 0.85,
+      "crown": "magenta",
+      "opacity": 0.75,
       "rays": 200
     },
     {
-      "type": "sun",
+      "type": "crescent",
       "x": {
         "at": "focus",
-        "d": 0.07
+        "d": -0.06
       },
-      "y": 0.24,
-      "r": 54,
-      "top": "paper",
-      "bottom": {
+      "y": 0.3,
+      "r": 40,
+      "color": {
         "mix": [
-          "paper",
-          "accent"
+          "fg",
+          "white"
         ],
-        "t": 0.3
+        "t": 0.4
       },
-      "halo": 3.6,
-      "haloColor": "accent",
-      "haloOpacity": 0.25
+      "phase": 0.3,
+      "glow": "blue"
     },
     {
       "type": "lowpoly",
@@ -85,25 +83,25 @@
       "light": {
         "mix": [
           "sky-mid",
-          "accent"
+          "blue"
         ],
-        "t": 0.4
+        "t": 0.45
       },
       "dark": {
         "mix": [
           "sky-mid",
-          "accent"
+          "blue"
         ],
-        "t": 0.18
+        "t": 0.2
       },
       "floor": {
         "mix": [
           "sky-mid",
-          "accent"
+          "blue"
         ],
-        "t": 0.18
+        "t": 0.2
       },
-      "edge": "accent",
+      "edge": "cyan",
       "edgeOpacity": 0.45,
       "peakAt": {
         "at": "focus",
@@ -119,26 +117,26 @@
       "light": {
         "mix": [
           "bg",
-          "accent"
+          "magenta"
         ],
-        "t": 0.3
+        "t": 0.32
       },
       "dark": {
         "mix": [
           "bg",
-          "accent-2"
+          "blue"
         ],
-        "t": 0.1
+        "t": 0.12
       },
       "floor": {
         "mix": [
           "bg",
-          "accent-2"
+          "blue"
         ],
-        "t": 0.1
+        "t": 0.12
       },
-      "edge": "accent-2",
-      "edgeOpacity": 0.7,
+      "edge": "magenta",
+      "edgeOpacity": 0.8,
       "peakAt": "focus",
       "peakHeight": 260
     },

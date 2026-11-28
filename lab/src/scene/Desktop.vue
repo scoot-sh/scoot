@@ -14,11 +14,13 @@ import NotifyStack from "./NotifyStack.vue"
 import Osd from "./Osd.vue"
 import Lock from "./Lock.vue"
 import Badges from "./Badges.vue"
+import { provideWallpaper } from "./wallpaper"
 
 const props = defineProps<{ side: "a" | "b"; label?: string }>()
 const themeOrNull = themeFor(props.side)
 const theme = computed(() => themeOrNull.value as Theme)
 provideTheme(theme)
+const paint = provideWallpaper(theme)
 
 const out = computed(() => OUTPUTS[state.output])
 const box = ref<HTMLElement | null>(null)
@@ -44,7 +46,7 @@ const outStyle = computed(() => ({
   ...theme.value.vars,
 }))
 const frameStyle = computed(() => ({ width: `${out.value.w * scale.value}px`, height: `${out.value.h * scale.value}px` }))
-defineExpose({ scale })
+defineExpose({ scale, paint })
 </script>
 
 <template>

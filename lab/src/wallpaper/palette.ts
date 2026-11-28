@@ -27,6 +27,12 @@ export const ROLES = [
   "fg",
   "white",
   "black",
+  "red",
+  "green",
+  "yellow",
+  "blue",
+  "magenta",
+  "cyan",
 ] as const
 export type Role = (typeof ROLES)[number]
 export type WallPalette = Record<Role, string>
@@ -52,6 +58,32 @@ export const ROLE_HELP: Record<Role, string> = {
   fg: "the look's foreground",
   white: "#ffffff",
   black: "#000000",
+  red: "terminal color 1 (or a red near the accent's lightness)",
+  green: "terminal color 2",
+  yellow: "terminal color 3",
+  blue: "terminal color 4",
+  magenta: "terminal color 5",
+  cyan: "terminal color 6",
+}
+
+const TERM_HUES: [Role, number, number][] = [
+  ["red", 1, 25],
+  ["green", 2, 140],
+  ["yellow", 3, 85],
+  ["blue", 4, 255],
+  ["magenta", 5, 320],
+  ["cyan", 6, 200],
+]
+
+/** The six terminal hues, from the look's terminal colors or synthesized at the accent's lightness. */
+function terminalRoles(src: PaletteSource): Record<"red" | "green" | "yellow" | "blue" | "magenta" | "cyan", string> {
+  const a = hexToOklch(src.accent)
+  const out = {} as Record<string, string>
+  for (const [role, i, h] of TERM_HUES) {
+    const c = src.terminal?.[i]
+    out[role] = c && isHex(c) ? c : oklchToHex({ l: a.l, c: Math.max(0.1, a.c), h })
+  }
+  return out as Record<"red" | "green" | "yellow" | "blue" | "magenta" | "cyan", string>
 }
 
 /** What a palette is derived from: a look's palette, polarity and terminal colors. */
@@ -112,6 +144,7 @@ export function derivePalette(src: PaletteSource): WallPalette {
       fg,
       white: W,
       black: K,
+      ...terminalRoles(src),
     }
   }
   return {
@@ -135,6 +168,7 @@ export function derivePalette(src: PaletteSource): WallPalette {
     fg,
     white: W,
     black: K,
+    ...terminalRoles(src),
   }
 }
 

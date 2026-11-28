@@ -40,6 +40,9 @@ const CLOSE = "M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 1
 const WARN = "M12 2.5 1 21.5h22L12 2.5Zm-1.2 7h2.4v6h-2.4v-6Zm0 8h2.4v2.4h-2.4v-2.4Z"
 
 const n = computed(() => t.value.notify)
+// state.notifyCount cards; the rest fold into the overflow pill.
+const shown = computed(() => CARDS.slice(0, Math.max(1, Math.min(CARDS.length, state.notifyCount))))
+const hidden = computed(() => 3 + CARDS.length - shown.value.length)
 const fill = computed(() => {
   const th = t.value
   return th.fx("surface-levels") && th.lab["surface-2"] ? th.lab["surface-2"] : n.value.colors.surface
@@ -124,7 +127,7 @@ const thumb = computed(() => (t.value.wallpaperUrl ? `url("${t.value.wallpaperUr
 
 <template>
   <div class="hstack" :style="stackStyle" data-surface="notifications">
-    <article v-for="(c, i) in CARDS" :key="c.id" class="hcard" :class="c.urgency" :style="cardStyle(c, i)">
+    <article v-for="(c, i) in shown" :key="c.id" class="hcard" :class="c.urgency" :style="cardStyle(c, i)">
       <header class="head">
         <span class="badge" :style="badge(c)">
           <svg v-if="c.urgency === 'critical'" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path :d="WARN" fill="#fff" fill-rule="evenodd" /></svg>
@@ -152,7 +155,7 @@ const thumb = computed(() => (t.value.wallpaperUrl ? `url("${t.value.wallpaperUr
         <button v-for="(a, k) in c.actions" :key="a" type="button" class="btn" :class="{ primary: k === 0 }">{{ a }}</button>
       </div>
     </article>
-    <div class="pill" :style="cornerShape(t)"><span class="more">3 more</span><span class="sep">·</span><span class="clear">Clear all</span></div>
+    <div class="pill" :style="cornerShape(t)"><span class="more">{{ hidden }} more</span><span class="sep">·</span><span class="clear">Clear all</span></div>
   </div>
 </template>
 
