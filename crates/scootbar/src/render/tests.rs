@@ -23,6 +23,7 @@ mod bench;
 mod hover;
 mod icons;
 mod spacing;
+mod tabular;
 
 /// A module whose view the test sets, counting how often it is asked.
 struct Fixed {

@@ -61,6 +61,7 @@ use rustix::time::{
 use super::{ActionSpec, Init, Module, OutputView, Sources, Update, View};
 use crate::action::Action;
 use crate::icon::{Art, Icon};
+use crate::text::Digits;
 
 #[cfg(test)]
 mod tests;
@@ -744,6 +745,7 @@ impl Module for Battery {
         };
         if self.show_text {
             let _ = write!(view.text_mut(), "{}%", level.percent);
+            view.set_digits(Digits::Tabular);
         }
         let _ = write!(
             view.tooltip_mut(),

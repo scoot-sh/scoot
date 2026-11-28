@@ -12,6 +12,9 @@
 //! At a 50-pixel em a unit is 0.05 pixels and every edge lands on a whole
 //! pixel, so the shapes are crisp.
 //!
+//! [`build_proportional`] is the same font with digits of different widths
+//! (`1` narrow, `8` wide), for tabular-digit tests.
+//!
 //! Glyphs: `0`-`9`, `a` (drawn `A`), `p` (`P`), `m` (an arch: `∩`), `:`,
 //! a space, and `.notdef` (a solid block, what any other character draws).
 //! Standard library only: `tests/common` compiles this file by `#[path]`.
@@ -131,6 +134,40 @@ pub fn build() -> Vec<u8> {
     build_from(glyphs(), UNITS_PER_EM, ADVANCE)
 }
 
+/// The advance, in units, of each digit in [`build_proportional`]: `1` the
+/// narrowest and `8` the widest, as in a font with proportional digits.
+/// Every other glyph keeps [`ADVANCE`].
+pub const fn proportional_advance(c: char) -> u16 {
+    match c {
+        '1' => 400,
+        '7' => 500,
+        '2' | '3' | '5' => 560,
+        '0' | '6' | '9' => 600,
+        '4' => 640,
+        '8' => 700,
+        _ => ADVANCE,
+    }
+}
+
+/// [`build`] with proportional digits ([`proportional_advance`]): the
+/// same shapes, so text still reads back, but `11:11` is narrower than
+/// `08:48`.
+pub fn build_proportional() -> Vec<u8> {
+    build_proportional_without(None)
+}
+
+/// [`build_proportional`] with no glyph for `missing` (it draws
+/// `.notdef`, [`ADVANCE`] wide).
+pub fn build_proportional_without(missing: Option<char>) -> Vec<u8> {
+    let glyphs = glyphs()
+        .into_iter()
+        .filter(|(c, _)| c.is_none() || *c != missing)
+        .collect();
+    build_advances(glyphs, UNITS_PER_EM, |c| {
+        c.map_or(ADVANCE, proportional_advance)
+    })
+}
+
 /// A hostile font: 16 units to the em, and `8` a square 32,000 units on a
 /// side, so at a 50-pixel em its bounds are 100,000 pixels square (a
 /// rasterizer buffer of 40 GB). Every other glyph as in [`build`].
@@ -160,7 +197,18 @@ pub fn build_symbols_advance(chars: impl IntoIterator<Item = char>, advance: u16
 }
 
 fn build_from(glyphs: Vec<(Option<char>, Vec<Rect>)>, units_per_em: u16, advance: u16) -> Vec<u8> {
+    build_advances(glyphs, units_per_em, |_| advance)
+}
+
+/// The font file for `glyphs`, each `advance(its character)` units wide
+/// (`None` for `.notdef`).
+fn build_advances(
+    glyphs: Vec<(Option<char>, Vec<Rect>)>,
+    units_per_em: u16,
+    advance: impl Fn(Option<char>) -> u16,
+) -> Vec<u8> {
     let count = glyphs.len() as u16;
+    let widest = glyphs.iter().map(|(c, _)| advance(*c)).max().unwrap_or(0);
 
     let mut glyf = Vec::new();
     let mut loca = Vec::new();
@@ -179,7 +227,7 @@ fn build_from(glyphs: Vec<(Option<char>, Vec<Rect>)>, units_per_em: u16, advance
     u16be(&mut head, 0x000B); // flags
     u16be(&mut head, units_per_em);
     head.extend_from_slice(&[0; 16]); // created, modified
-    for v in [0, DESCENT, advance as i16, ASCENT] {
+    for v in [0, DESCENT, widest as i16, ASCENT] {
         i16be(&mut head, v);
     }
     u16be(&mut head, 0); // mac style
@@ -194,7 +242,7 @@ fn build_from(glyphs: Vec<(Option<char>, Vec<Rect>)>, units_per_em: u16, advance
     i16be(&mut hhea, ASCENT);
     i16be(&mut hhea, DESCENT);
     i16be(&mut hhea, 0); // line gap
-    u16be(&mut hhea, advance);
+    u16be(&mut hhea, widest);
     i16be(&mut hhea, 100); // min left side bearing
     i16be(&mut hhea, 100); // min right side bearing
     i16be(&mut hhea, 500); // x max extent
@@ -203,8 +251,8 @@ fn build_from(glyphs: Vec<(Option<char>, Vec<Rect>)>, units_per_em: u16, advance
     u16be(&mut hhea, count);
 
     let mut hmtx = Vec::new();
-    for (_, rects) in &glyphs {
-        u16be(&mut hmtx, advance);
+    for (c, rects) in &glyphs {
+        u16be(&mut hmtx, advance(*c));
         i16be(&mut hmtx, rects.iter().map(|r| r.0).min().unwrap_or(0));
     }
 

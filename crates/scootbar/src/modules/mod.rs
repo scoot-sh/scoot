@@ -82,7 +82,7 @@ use crate::density::Scale;
 use crate::icon::{Art, Icon};
 use crate::layout::Layout;
 use crate::paint::{Canvas, Span};
-use crate::text::Text;
+use crate::text::{Digits, Text};
 use crate::theme::Theme;
 
 #[cfg(feature = "battery")]
@@ -852,6 +852,7 @@ pub struct View {
     /// A path or image icon, instead of a glyph one: never both.
     art: Option<Art>,
     class: Class,
+    digits: Digits,
 }
 
 impl View {
@@ -861,6 +862,33 @@ impl View {
         self.icon = None;
         self.art = None;
         self.class = Class::Normal;
+        self.digits = Digits::Proportional;
+    }
+
+    /// How the text's digits advance: [`Digits::Tabular`] for a module
+    /// whose text is mostly a number that changes (the clock, a percent),
+    /// so its span holds its width as the number does, whatever the font.
+    /// Measured and drawn that way by the bar's plain-text path; a module
+    /// that draws itself (`Module::custom_draw`) sets its own.
+    ///
+    /// (Allowed to be unused: a build with none of the numeric modules
+    /// has nothing that sets it.)
+    #[cfg_attr(
+        not(any(
+            feature = "clock",
+            feature = "battery",
+            feature = "volume",
+            feature = "microphone",
+            feature = "brightness"
+        )),
+        allow(dead_code)
+    )]
+    pub fn set_digits(&mut self, digits: Digits) {
+        self.digits = digits;
+    }
+
+    pub fn digits(&self) -> Digits {
+        self.digits
     }
 
     /// The text, to write into with `write!`; cut at [`MAX_TEXT`] bytes.

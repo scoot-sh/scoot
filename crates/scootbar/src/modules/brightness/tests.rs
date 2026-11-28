@@ -107,6 +107,7 @@ fn a_backlight_shows_its_percent_device_and_class() {
     let (_root, peer, mut harness) = started_with(&Settings::default(), &[panel("251")]);
     // 251 of 509 rounds to 49.
     assert_eq!(harness.view().text(), "49%");
+    assert_eq!(harness.view().digits(), crate::text::Digits::Tabular);
     assert_eq!(harness.view().tooltip(), "apple-panel-bl: 49%");
     assert_eq!(harness.view().class(), Class::Normal);
     let value = harness.value_on(None).unwrap();

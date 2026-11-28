@@ -35,6 +35,14 @@ Shape the bar: where it sits, what it looks like, which outputs it covers, and t
   [Fonts](./configure.md#fonts)). A character no font in the chain has
   draws the primary font's missing-glyph box. Control characters are
   not drawn.
+- **Numbers keep their width.** The clock, battery, volume, microphone
+  and brightness modules set every digit `0`–`9` at the width of the
+  font's widest digit, centered in it, so `11:11` is as wide as `08:48`
+  and a changing number never moves the modules beside it. A font whose
+  digits already share one width looks the same as before. A digit no
+  font in the chain has draws the missing-glyph box at that same width.
+  Other modules (window titles, workspace names, `exec` output) use the
+  font's own digit widths. There is no option for this.
 
 
 

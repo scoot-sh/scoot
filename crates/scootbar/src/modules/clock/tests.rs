@@ -350,8 +350,12 @@ fn the_icon_is_in_the_view_and_the_time_is_unchanged() {
     clock.view(&OutputView { name: None }, &mut view);
     assert_eq!(view.icon(), Some('\u{f0e65}'));
     assert_eq!(view.text(), clock.text);
+    // The time keeps its width minute to minute, whatever the font.
+    assert_eq!(view.digits(), crate::text::Digits::Tabular);
     // Cleared and refilled, as the bar does: still there.
     view.clear();
+    assert_eq!(view.digits(), crate::text::Digits::Proportional);
     clock.view(&OutputView { name: None }, &mut view);
     assert_eq!(view.icon(), Some('\u{f0e65}'));
+    assert_eq!(view.digits(), crate::text::Digits::Tabular);
 }
