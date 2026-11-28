@@ -296,9 +296,16 @@ fn a_dependency_scootbg_does_not_resolve_to_is_caught() {
         "{differ:#?}"
     );
 
-    let rustix = "name = \"rustix\"\nversion = \"1.1.4\"";
-    assert!(lock.contains(rustix));
-    let differ = drift(&lock.replace(rustix, "name = \"rustix\"\nversion = \"0.38.44\""));
+    // Whichever rustix 1.x the lock carries, so a bump does not break this.
+    let header = "name = \"rustix\"\nversion = \"";
+    let version = lock
+        .split(header)
+        .skip(1)
+        .filter_map(|rest| rest.split('"').next())
+        .find(|version| version.starts_with("1."))
+        .expect("the fuzz lock carries a rustix 1.x");
+    let rustix = format!("{header}{version}\"");
+    let differ = drift(&lock.replace(&rustix, "name = \"rustix\"\nversion = \"0.38.44\""));
     eprintln!("rustix planted: {differ:#?}");
     assert!(
         differ

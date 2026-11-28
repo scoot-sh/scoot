@@ -112,7 +112,7 @@ checksum = "4dbf9978365bac10f54d1d4b04f7ce4427e51f71d61f2fe15e3fed5166474df7"
 dependencies = [
  "bitflags",
  "polling",
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "slab",
  "tracing",
 ]
@@ -124,7 +124,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "138efcf0940a02ebf0cc8d1eff41a1682a46b431630f4c52450d6265876021fa"
 dependencies = [
  "calloop",
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "wayland-backend",
  "wayland-client",
 ]
@@ -257,7 +257,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "51a91c9b32ac4e8105dec255e849e0d66e27d7c34d184364fb93e469db08f690"
 dependencies = [
  "drm-sys",
- "rustix 1.1.4",
+ "rustix 1.1.6",
 ]
 
 [[package]]
@@ -416,7 +416,7 @@ version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1bd49230192a3797a9a4d6abe9b3eed6f7fa4c8a8a4947977c6f80025f92cbd8"
 dependencies = [
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "windows-link",
 ]
 
@@ -782,7 +782,7 @@ dependencies = [
  "concurrent-queue",
  "hermit-abi 0.5.3",
  "pin-project-lite",
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "windows-sys 0.61.2",
 ]
 
@@ -902,7 +902,7 @@ dependencies = [
  "calloop",
  "enumflags2",
  "log",
- "rustix 1.1.4",
+ "rustix 1.1.6",
 ]
 
 [[package]]
@@ -953,9 +953,9 @@ dependencies = [
 
 [[package]]
 name = "rustix"
-version = "1.1.4"
+version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b6fe4565b9518b83ef4f91bb47ce29620ca828bd32cb7e408f0062e9930ba190"
+checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
 dependencies = [
  "bitflags",
  "errno",
@@ -974,7 +974,7 @@ dependencies = [
  "pixman",
  "pkg-config",
  "png",
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "scoot-core",
  "scoot-ipc",
  "scoot-look",
@@ -1003,7 +1003,7 @@ version = "0.7.24"
 name = "scoot-dbus"
 version = "0.7.24"
 dependencies = [
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "scoot-rt",
  "scootbg-mem",
 ]
@@ -1012,7 +1012,7 @@ dependencies = [
 name = "scoot-globalshortcuts-portal"
 version = "0.7.24"
 dependencies = [
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "scoot-dbus",
  "scoot-ipc",
  "scoot-rt",
@@ -1033,7 +1033,7 @@ dependencies = [
 name = "scoot-look"
 version = "0.7.24"
 dependencies = [
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "tempfile",
@@ -1044,7 +1044,7 @@ dependencies = [
 name = "scoot-rt"
 version = "0.7.24"
 dependencies = [
- "rustix 1.1.4",
+ "rustix 1.1.6",
 ]
 
 [[package]]
@@ -1054,7 +1054,7 @@ dependencies = [
  "ab_glyph",
  "base64",
  "png",
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "scoot-dbus",
  "scoot-ipc",
  "scoot-look",
@@ -1079,7 +1079,7 @@ dependencies = [
  "image-webp",
  "pic-scale-safe",
  "png",
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "scoot-ipc",
  "scootbg-mem",
  "serde",
@@ -1096,14 +1096,14 @@ dependencies = [
 name = "scootbg-mem"
 version = "0.7.24"
 dependencies = [
- "rustix 1.1.4",
+ "rustix 1.1.6",
 ]
 
 [[package]]
 name = "scootctl"
 version = "0.7.24"
 dependencies = [
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "scoot-dbus",
  "scoot-ipc",
  "scoot-look",
@@ -1121,7 +1121,7 @@ dependencies = [
  "base64",
  "png",
  "resvg",
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "scoot-dbus",
  "scoot-look",
  "scoot-rt",
@@ -1143,7 +1143,7 @@ version = "0.7.24"
 dependencies = [
  "ab_glyph",
  "png",
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "scoot-dbus",
  "scoot-look",
  "scoot-rt",
@@ -1165,7 +1165,7 @@ dependencies = [
  "ab_glyph",
  "base64",
  "png",
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "scoot-rt",
  "scootbg-mem",
  "serde",
@@ -1325,7 +1325,7 @@ dependencies = [
  "profiling",
  "rand",
  "reis",
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "scopeguard",
  "sha2",
  "smallvec",
@@ -1402,7 +1402,7 @@ dependencies = [
  "fastrand",
  "getrandom",
  "once_cell",
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "windows-sys 0.61.2",
 ]
 
@@ -1650,7 +1650,7 @@ source = "git+https://github.com/scoot-sh/wayland-rs?rev=70f81e005179463fb4d46ac
 dependencies = [
  "cc",
  "downcast-rs",
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "smallvec",
  "wayland-sys",
 ]
@@ -1662,7 +1662,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3c36a0f861ad76d0901f2800b46321410d9f73f2ea88aac0650d86c32688073"
 dependencies = [
  "bitflags",
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "wayland-backend",
  "wayland-scanner",
 ]
@@ -1727,7 +1727,7 @@ checksum = "0dde9c29be0f723a573977de51ee455bf3dfa03652730a74f9dd3b337e374d75"
 dependencies = [
  "bitflags",
  "downcast-rs",
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "wayland-backend",
  "wayland-scanner",
 ]
@@ -1913,7 +1913,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9993aa5be5a26815fe2c3eacfc1fde061fc1a1f094bf1ad2a18bf9c495dd7414"
 dependencies = [
  "gethostname",
- "rustix 1.1.4",
+ "rustix 1.1.6",
  "x11rb-protocol",
 ]
 
@@ -1925,12 +1925,12 @@ checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
 
 [[package]]
 name = "xattr"
-version = "1.5.0"
+version = "1.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0d65cbf2f12c15564212d48f4e3dfb87923d25d611f2aed18f4cb23f0413d89e"
+checksum = "963d6fab92d5504b971dc8bd90ca743c2575e590bc8071ea5bc571598667ae08"
 dependencies = [
  "libc",
- "rustix 1.1.4",
+ "rustix 1.1.6",
 ]
 
 [[package]]
