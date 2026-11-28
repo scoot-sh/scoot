@@ -33,7 +33,7 @@ Every request, `type` vs `key`, and what the replies carry. All of these work as
 | `key COMBO` | Press one key combination — see [`type` vs `key`](#type-vs-key). |
 | `type TEXT` | Type text on the active keyboard layout. |
 | `wait-idle [--quiet-ms N] [--timeout-ms N]` | Block until nothing on screen has redrawn for `--quiet-ms` (default 200), giving up after `--timeout-ms` (default 5000). |
-| `subscribe [EVENT...]` | Dedicate this connection to events of the named kinds (`output`, `keyboard`, `workspace`, `lock`, `look`, `global-shortcut`; `scoot msg subscribe` with no names sends `output`; an empty `events` list on the raw socket is refused), streaming them until the session ends or drops the subscription — see [Events](./events.md). Every subscription starts silent. For a baseline, issue one `keyboard` query, read `windows` once (`workspace`), read `locked` once (`lock`) or read `shortcuts` once (`global-shortcut`), then apply events after it. A `look` subscription has no baseline: nothing has changed until the first `look_changed` arrives. |
+| `subscribe [EVENT...]` | Dedicate this connection to events of the named kinds (`output`, `keyboard`, `workspace`, `lock`, `look`, `global-shortcut`, `columns`; `scoot msg subscribe` with no names sends `output`; an empty `events` list on the raw socket is refused), streaming them until the session ends or drops the subscription — see [Events](./events.md). Every subscription but `columns` starts silent (`columns` starts with every output's snapshot). For a baseline, issue one `keyboard` query, read `windows` once (`workspace`), read `locked` once (`lock`) or read `shortcuts` once (`global-shortcut`), then apply events after it. A `look` subscription has no baseline: nothing has changed until the first `look_changed` arrives. |
 
 ```sh
 scoot msg windows
@@ -53,6 +53,7 @@ scoot msg subscribe keyboard
 scoot msg subscribe lock
 scoot msg subscribe look
 scoot msg subscribe global-shortcut
+scoot msg subscribe columns
 scoot msg shortcuts
 scoot msg shortcut-bind org.example.recorder toggle-record super+ctrl+r
 ```
