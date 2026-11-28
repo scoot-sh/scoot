@@ -71,40 +71,40 @@ const unset = computed(() => props.value === undefined || props.value === null)
 </script>
 
 <template>
-  <div class="field" :data-unset="unset || undefined" :data-invalid="invalid || undefined">
-    <div class="label-row">
-      <label class="label" :title="help">{{ label ?? path }}</label>
-      <span v-if="tag" class="tag">{{ tag }}</span>
-      <button v-if="clearable && !unset" type="button" class="clear" :aria-label="`Reset ${path}`" title="Reset to its fallback" @click="emit('set', undefined)">↺</button>
+  <div class="l-field" :data-unset="unset || undefined" :data-invalid="invalid || undefined">
+    <div class="l-label-row">
+      <label class="l-label" :title="help">{{ label ?? path }}</label>
+      <span v-if="tag" class="l-tag">{{ tag }}</span>
+      <button v-if="clearable && !unset" type="button" class="l-clear" :aria-label="`Reset ${path}`" title="Reset to its fallback" @click="emit('set', undefined)">↺</button>
     </div>
-    <div class="control">
+    <div class="l-control">
       <template v-if="kind.type === 'color'">
-        <label class="swatch" :style="{ background: swatch }" :class="{ derived: unset }">
+        <label class="l-swatch" :style="{ background: swatch }" :class="{ 'l-derived': unset }">
           <input type="color" :value="isHex(swatch) ? swatch : '#000000'" :aria-label="`${path} picker`" tabindex="-1" @input="onPick" />
         </label>
-        <Input class="input mono" :aria-label="path" :value="text" :placeholder="fallback ? `= ${fallback}` : '#rrggbb'" spellcheck="false" @value-change="onText" />
+        <Input class="l-input l-mono" :aria-label="path" :value="text" :placeholder="fallback ? `= ${fallback}` : '#rrggbb'" spellcheck="false" @value-change="onText" />
       </template>
-      <NumberInput v-else-if="kind.type === 'number'" class="num" :value="num" :min="kind.min" :max="kind.max" :step="kind.step" @value-change="onNum">
-        <NumberInputGroup class="num-group">
-          <NumberInputDecrement :aria-label="`Decrease ${path}`" class="step">−</NumberInputDecrement>
-          <NumberInputControl :aria-label="path" class="input mono" :placeholder="fallback ? `= ${fallback}` : ''" />
-          <NumberInputIncrement :aria-label="`Increase ${path}`" class="step">+</NumberInputIncrement>
+      <NumberInput v-else-if="kind.type === 'number'" class="l-num" :value="num" :min="kind.min" :max="kind.max" :step="kind.step" @value-change="onNum">
+        <NumberInputGroup class="l-num-group">
+          <NumberInputDecrement :aria-label="`Decrease ${path}`" class="l-step">−</NumberInputDecrement>
+          <NumberInputControl :aria-label="path" class="l-input l-mono" :placeholder="fallback ? `= ${fallback}` : ''" />
+          <NumberInputIncrement :aria-label="`Increase ${path}`" class="l-step">+</NumberInputIncrement>
         </NumberInputGroup>
       </NumberInput>
       <Select v-else-if="kind.type === 'enum'" :value="selectValue" @value-change="onSelect">
-        <SelectTrigger :aria-label="path" class="input select">
+        <SelectTrigger :aria-label="path" class="l-input l-select">
           <SelectValue />
-          <span class="chev">▾</span>
+          <span class="l-chev">▾</span>
         </SelectTrigger>
-        <SelectContent class="menu">
-          <SelectItem v-if="clearable !== false" :value="UNSET" class="menu-item dimmed">{{ fallback ? `(unset = ${fallback})` : "(unset)" }}</SelectItem>
-          <SelectItem v-for="o in kind.options" :key="o" :value="o" class="menu-item">{{ o }}</SelectItem>
+        <SelectContent class="l-menu">
+          <SelectItem v-if="clearable !== false" :value="UNSET" class="l-menu-item l-dimmed">{{ fallback ? `(unset = ${fallback})` : "(unset)" }}</SelectItem>
+          <SelectItem v-for="o in kind.options" :key="o" :value="o" class="l-menu-item">{{ o }}</SelectItem>
         </SelectContent>
       </Select>
-      <Switch v-else-if="kind.type === 'bool'" :checked="value === true" :aria-label="path" class="switch" @checked-change="(v: boolean) => emit('set', v)">
-        <SwitchThumb class="thumb" />
+      <Switch v-else-if="kind.type === 'bool'" :checked="value === true" :aria-label="path" class="l-switch" @checked-change="(v: boolean) => emit('set', v)">
+        <SwitchThumb class="l-thumb" />
       </Switch>
-      <Input v-else class="input" :aria-label="path" :value="text" :placeholder="fallback ? `= ${fallback}` : ''" spellcheck="false" @value-change="onText" />
+      <Input v-else class="l-input" :aria-label="path" :value="text" :placeholder="fallback ? `= ${fallback}` : ''" spellcheck="false" @value-change="onText" />
     </div>
   </div>
 </template>

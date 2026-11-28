@@ -1,0 +1,288 @@
+<script setup lang="ts">
+// The lab's frame: the virtual desktop (or two, side by side) on a neutral
+// canvas, frosted capsules floating over it for the look, output, fidelity
+// and compare, a capsule of surface toggles below, and the editor sheet on
+// the right.
+import { computed } from "vue"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/vue/select"
+import { Switch, SwitchThumb } from "@ui-sdk/vue/switch"
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/vue/segmented-control"
+import { Toggle } from "@ui-sdk/vue/toggle"
+import { applyPreset, state, SURFACES, type OutputKey, type PopupKind, type SurfaceKey } from "./state"
+import { PRESETS } from "./tokens/presets"
+import { useSceneKeys, KEYMAP } from "./keyboard"
+import Desktop from "./scene/Desktop.vue"
+import EditorPanel from "./editor/EditorPanel.vue"
+
+useSceneKeys()
+
+const lookName = computed({
+  get: () => state.basePreset,
+  set: (v: string | null) => v && applyPreset(v),
+})
+const native = computed({
+  get: () => state.fidelity === "native",
+  set: (v: boolean) => (state.fidelity = v ? "native" : "aspirational"),
+})
+const comparing = computed({
+  get: () => state.compare !== null,
+  set: (v: boolean) => {
+    if (!v) state.compare = null
+    else applyPreset(PRESETS.find((p) => p.name !== state.basePreset)!.name, "b")
+  },
+})
+const lookB = computed({
+  get: () => state.compare?.basePreset ?? null,
+  set: (v: string | null) => v && applyPreset(v, "b"),
+})
+const output = computed({ get: () => state.output, set: (v: string | null) => v && (state.output = v as OutputKey) })
+const popupKind = computed({
+  get: () => state.popup,
+  set: (v: string | null) => {
+    if (!v) return
+    state.popup = v as PopupKind
+    state.surfaces.popup = true
+  },
+})
+const SURFACE_LABEL: Record<SurfaceKey, string> = {
+  wallpaper: "Wallpaper",
+  windows: "Windows",
+  bar: "Bar",
+  popup: "Popup",
+  launcher: "Launcher",
+  notifications: "Notifications",
+  osd: "OSD",
+  lock: "Lock",
+}
+const modified = computed(() => {
+  const p = PRESETS.find((x) => x.name === state.basePreset)
+  return !!p && JSON.stringify(p.look) !== JSON.stringify(state.look)
+})
+</script>
+
+<template>
+  <div class="app">
+    <main class="canvas">
+      <header class="top">
+        <div class="l-capsule brand"><span class="mark" />scoot <span class="faint">design lab</span></div>
+        <div class="l-capsule">
+          <Select v-model="lookName">
+            <SelectTrigger aria-label="Look" class="l-chip look-trigger">
+              <span class="dot" :style="{ background: state.look.palette.accent }" />
+              <SelectValue />
+              <span v-if="modified" class="edited">edited</span>
+              <span class="l-chev">▾</span>
+            </SelectTrigger>
+            <SelectContent class="l-menu">
+              <SelectItem v-for="p in PRESETS" :key="p.name" :value="p.name" class="l-menu-item">
+                <span class="dot" :style="{ background: p.look.palette.accent }" />{{ p.look.title }}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div class="l-capsule">
+          <SegmentedControl v-model="output" aria-label="Output" class="seg">
+            <SegmentedControlIndicator class="seg-ind" />
+            <SegmentedControlItem value="1920x1080" class="l-chip">1920×1080</SegmentedControlItem>
+            <SegmentedControlItem value="1280x800" class="l-chip">1280×800</SegmentedControlItem>
+          </SegmentedControl>
+        </div>
+        <div class="l-capsule">
+          <label class="l-chip l-plain">
+            scoot-native only
+            <Switch v-model:checked="native" aria-label="scoot-native only" class="l-switch"><SwitchThumb class="l-thumb" /></Switch>
+          </label>
+        </div>
+        <div class="l-capsule">
+          <label class="l-chip l-plain">
+            Compare
+            <Switch v-model:checked="comparing" aria-label="Compare" class="l-switch"><SwitchThumb class="l-thumb" /></Switch>
+          </label>
+          <Select v-if="comparing" v-model="lookB">
+            <SelectTrigger aria-label="Look B" class="l-chip">
+              <span class="dot" :style="{ background: state.compare?.look.palette.accent }" />
+              <SelectValue />
+              <span class="l-chev">▾</span>
+            </SelectTrigger>
+            <SelectContent class="l-menu">
+              <SelectItem v-for="p in PRESETS" :key="p.name" :value="p.name" class="l-menu-item">
+                <span class="dot" :style="{ background: p.look.palette.accent }" />{{ p.look.title }}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </header>
+
+      <section class="stages" :class="{ split: comparing }">
+        <Desktop side="a" :label="comparing ? `A · ${state.look.title}` : undefined" />
+        <Desktop v-if="comparing" side="b" :label="`B · ${state.compare?.look.title}`" />
+      </section>
+
+      <footer class="bottom">
+        <div class="l-capsule surfaces">
+          <Toggle
+            v-for="s in SURFACES"
+            :key="s"
+            v-model:pressed="state.surfaces[s]"
+            :aria-label="`Surface ${s}`"
+            class="l-chip"
+          >
+            {{ SURFACE_LABEL[s] }}
+          </Toggle>
+          <Select v-if="state.surfaces.popup" v-model="popupKind">
+            <SelectTrigger aria-label="Popup kind" class="l-chip">
+              <SelectValue /><span class="l-chev">▾</span>
+            </SelectTrigger>
+            <SelectContent class="l-menu">
+              <SelectItem v-for="k in ['volume', 'network', 'power', 'looks', 'tray', 'tooltip']" :key="k" :value="k" class="l-menu-item">{{ k }}</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div class="keys">
+          <span v-for="[k, what] in KEYMAP.slice(0, 6)" :key="k"><kbd>{{ k }}</kbd> {{ what }}</span>
+        </div>
+      </footer>
+    </main>
+    <EditorPanel />
+  </div>
+</template>
+
+<style scoped>
+.app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 420px;
+  height: 100vh;
+  background:
+    radial-gradient(1200px 700px at 30% -10%, rgb(255 255 255 / 0.035), transparent 70%),
+    var(--lab-canvas);
+}
+.canvas {
+  position: relative;
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 18px;
+  padding: 18px 12px 18px 22px;
+}
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  z-index: 5;
+}
+.brand {
+  padding: 0 18px 0 14px;
+  gap: 10px;
+  font-weight: 650;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+.mark {
+  width: 14px;
+  height: 14px;
+  border-radius: 5px;
+  background: var(--lab-accent);
+}
+.faint {
+  color: var(--lab-dim);
+  font-weight: 450;
+}
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+  box-shadow: 0 0 0 2px rgb(255 255 255 / 0.06);
+}
+.look-trigger {
+  color: var(--lab-text);
+  min-width: 190px;
+}
+.edited {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--lab-accent);
+  background: rgb(217 119 87 / 0.14);
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+.l-chev {
+  margin-left: auto;
+  color: var(--lab-faint);
+  font-size: 11px;
+}
+.l-plain {
+  cursor: default;
+  gap: 12px;
+  padding-right: 8px;
+}
+.l-plain:hover {
+  background: transparent;
+}
+.seg {
+  position: relative;
+  display: flex;
+  gap: 2px;
+}
+.seg-ind {
+  position: absolute;
+  left: var(--segmented-control-indicator-left, 0);
+  width: var(--segmented-control-indicator-width, 0);
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: var(--lab-4);
+  z-index: 0;
+  transition:
+    left 260ms cubic-bezier(0.3, 1.2, 0.5, 1),
+    width 260ms cubic-bezier(0.3, 1.2, 0.5, 1);
+}
+.seg .l-chip {
+  position: relative;
+  z-index: 1;
+  background: transparent !important;
+}
+.stages {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+.stages.split {
+  grid-template-columns: 1fr 1fr;
+}
+.bottom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.surfaces {
+  flex-wrap: wrap;
+}
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  color: var(--lab-faint);
+  font-size: 12.5px;
+}
+kbd {
+  font: 500 11.5px/1 var(--lab-mono);
+  color: var(--lab-dim);
+  background: var(--lab-2);
+  padding: 4px 7px;
+  border-radius: 7px;
+  margin-right: 4px;
+}
+@media (max-width: 1100px) {
+  .app {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(60vh, 1fr) auto;
+    height: auto;
+    min-height: 100vh;
+  }
+}
+</style>

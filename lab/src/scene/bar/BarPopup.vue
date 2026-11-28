@@ -7,7 +7,7 @@
 // accent. Slider: `dim` rail, accent fill, `fg` knob ⌀ 3/5 row. Entrance:
 // slides 12 px from the bar on the bar's motion curve; no exit animation.
 // Tooltips: rows 1.4 em, no shadow, opaque.
-import { computed, ref } from "vue"
+import { computed, nextTick, onMounted, ref, watch } from "vue"
 import { Listbox, ListboxItem } from "@ui-sdk/vue/listbox"
 import { Slider, SliderControl, SliderIndicator, SliderThumb, SliderTrack } from "@ui-sdk/vue/slider"
 import { applyPreset, state, type PopupKind } from "../../state"
@@ -72,13 +72,14 @@ const listValue = computed({
   },
 })
 
-const width = computed(() => {
-  const labels = props.kind === "volume" ? ["Built-in Audio · 49%", "Mute"] : props.kind === "tooltip" ? ["Discharging 80%"] : rows.value.map((r) => r.label)
-  const longest = Math.max(...labels.map((l) => l.length))
-  const textW = Math.min(40, longest * 0.6) * em.value
-  const min = tooltip.value ? 0 : 13 * em.value
-  return Math.round(Math.max(min, textW + 2 * pad.value) + 2)
-})
+// The popup is as wide as its longest label plus padding (at least 13 em,
+// labels capped at 40 em): let the browser measure, then centre it.
+const el = ref<HTMLElement | null>(null)
+const measured = ref(0)
+const measure = () => nextTick(() => (measured.value = el.value?.offsetWidth ?? 0))
+onMounted(measure)
+watch(() => [props.kind, rows.value, em.value, pad.value], measure)
+const width = computed(() => measured.value || 13 * em.value)
 const count = computed(() => (props.kind === "volume" ? 3 : props.kind === "tooltip" ? 1 : rows.value.length))
 const height = computed(() => count.value * rowH.value + pad.value + 2)
 
@@ -89,7 +90,8 @@ const style = computed(() => {
   const top = b.edge === "top"
   const s: Record<string, string> = {
     left: `${x}px`,
-    width: `${width.value}px`,
+    minWidth: tooltip.value ? "0" : `${13 * em.value}px`,
+    maxWidth: `${40 * em.value + 2 * pad.value + 2}px`,
     height: `${height.value}px`,
     fontSize: `${em.value}px`,
     color: b.colors.foreground,
@@ -126,7 +128,7 @@ const railBg = computed(() => rgba(t.value.bar.colors.dim, 1))
 </script>
 
 <template>
-  <div class="popup" :class="{ tooltip }" :style="style" data-surface="popups" :data-popup="kind">
+  <div ref="el" class="popup" :class="{ tooltip }" :style="style" data-surface="popups" :data-popup="kind">
     <template v-if="kind === 'volume'">
       <div class="row text">Built-in Audio · {{ state.osdValue }}%</div>
       <div class="row">
@@ -151,11 +153,12 @@ const railBg = computed(() => rgba(t.value.bar.colors.dim, 1))
 <style scoped>
 .popup {
   position: absolute;
-  z-index: 30;
+  z-index: 50;
   box-sizing: border-box;
   font-family: var(--font-ui);
   white-space: pre;
   line-height: 1;
+  width: max-content;
 }
 .row {
   all: unset;

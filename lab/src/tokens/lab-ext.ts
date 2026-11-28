@@ -44,6 +44,8 @@ export interface LabExt {
   "wallpaper-gradient-angle"?: number
   /** Tween hover colors (scootui swaps instantly). */
   transitions?: boolean
+  /** Anti-aliased window corners instead of the compositor's staircase. */
+  "aa-corners"?: boolean
 }
 
 export type LabKey = keyof LabExt
@@ -84,6 +86,7 @@ export const LAB_LEAVES: LabLeaf[] = [
   { key: "wallpaper-gradient", gap: "procedural-wallpaper", kind: "colors", help: "2-4 stops, replaces the image" },
   { key: "wallpaper-gradient-angle", gap: "procedural-wallpaper", kind: "int", min: 0, max: 360, step: 5, help: "degrees" },
   { key: "transitions", gap: "hover-transition", kind: "bool", help: "tween hover colors" },
+  { key: "aa-corners", gap: "aa-window-corners", kind: "bool", help: "smooth window corners" },
 ]
 
 export const LAB_LEAF_BY_KEY: ReadonlyMap<string, LabLeaf> = new Map(LAB_LEAVES.map((l) => [l.key, l]))
@@ -166,4 +169,23 @@ export function validateLab(ext: LabExt): string[] {
     }
   }
   return errors
+}
+
+/**
+ * A sample of gap effects layered on any look, for seeing what each would
+ * add (the Gaps tab's "Try" button and the agent's examples). Not a look.
+ */
+export const GAP_SAMPLE: LabExt = {
+  hairline: 0.1,
+  highlight: 0.12,
+  glass: "live",
+  "glass-blur": 22,
+  "window-shadow": "deep",
+  "aa-corners": true,
+  scrim: 0.35,
+  "launcher-hints": true,
+  "tabular-nums": true,
+  "ui-weight": 500,
+  "unfocused-dim": 0.16,
+  transitions: true,
 }

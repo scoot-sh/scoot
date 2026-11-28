@@ -53,7 +53,7 @@ const mem = [
   overflow: hidden;
   display: grid;
   grid-template-rows: 1.25fr 1fr 0.7fr;
-  gap: 0.6em;
+  gap: 1em;
   white-space: nowrap;
 }
 .box {
@@ -62,7 +62,6 @@ const mem = [
   border-radius: 0.5em;
   padding: 0.9em 0.8em 0.4em;
   min-height: 0;
-  overflow: hidden;
 }
 .box header {
   position: absolute;
@@ -84,10 +83,12 @@ const mem = [
   font-weight: 700;
 }
 .cpu-body {
+  overflow: hidden;
+  min-height: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 1em;
-  height: 100%;
+  height: calc(100% - 0.4em);
 }
 .graph {
   display: flex;

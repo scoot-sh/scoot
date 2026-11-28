@@ -122,7 +122,7 @@ export const GAPS = [
       "The compositor clips rounded window corners as a 1 px staircase, not anti-aliased (rounded.rs:29-37). The ring arcs are pixel-accurate.",
     cost: "moderate",
     cheaperPath: "Mask only the 4·r² corner pixels with analytic coverage; skip for fullscreen and maximized.",
-    tokens: ["(any shape.radius > 0)"],
+    tokens: ["lab.aa-corners"],
     surfaces: ["windows"],
     rendered: true,
   },
@@ -263,6 +263,9 @@ export const GAPS = [
 
 export type GapId = (typeof GAPS)[number]["id"]
 export type EffectTag = "native" | `gap:${GapId}`
+
+/** The gap list widened to the interface, for iteration. */
+export const GAP_LIST: readonly GapEffect[] = GAPS
 
 export const GAP_BY_ID: ReadonlyMap<string, GapEffect> = new Map(GAPS.map((g) => [g.id, g]))
 

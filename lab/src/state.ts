@@ -125,7 +125,6 @@ export const lookGaps = computed<GapId[]>(() => activeGaps(state.look.lab))
 export function drawnGaps(look: Look): GapId[] {
   if (state.fidelity === "native") return []
   const ids = activeGaps(look.lab)
-  if ((look.shape.radius ?? 0) > 1) ids.push("aa-window-corners")
   return ids.filter((id) => GAP_BY_ID.get(id)?.rendered)
 }
 

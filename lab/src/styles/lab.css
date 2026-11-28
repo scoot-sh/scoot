@@ -1,0 +1,331 @@
+/* The lab's own chrome. Neutral dark grays (never pure black), one warm
+   accent used sparingly, relaxed type, no borders: depth comes from layered
+   surfaces and translucency, and controls float as capsules over the
+   canvas. The desktop scene below is drawn from the look, not from these. */
+
+:root {
+  --lab-font: "Inter", "SF Pro Text", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --lab-mono: "Noto Sans Mono", "DejaVu Sans Mono", ui-monospace, monospace;
+  --lab-canvas: #161616;
+  --lab-1: #1c1c1c;
+  --lab-2: #222222;
+  --lab-3: #2a2a2a;
+  --lab-4: #333333;
+  --lab-glass: rgb(38 38 38 / 0.72);
+  --lab-glass-strong: rgb(30 30 30 / 0.86);
+  --lab-text: #ececea;
+  --lab-dim: #9b9b97;
+  --lab-faint: #6c6c69;
+  --lab-accent: #d97757;
+  --lab-accent-ink: #1a1210;
+  --lab-good: #7fbf8e;
+  --lab-warn: #e5b567;
+  --lab-bad: #ec7f6d;
+  --lab-hair: rgb(255 255 255 / 0.06);
+  --lab-radius: 22px;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--lab-canvas);
+  color: var(--lab-text);
+  font: 400 15px/1.5 var(--lab-font);
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "cv11", "ss01";
+}
+
+#app {
+  height: 100%;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+::selection {
+  background: rgb(217 119 87 / 0.35);
+}
+
+/* Floating frosted capsule: the one shape every control group shares. */
+.l-capsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 46px;
+  padding: 5px;
+  border-radius: 999px;
+  background: var(--lab-glass);
+  backdrop-filter: blur(24px) saturate(1.5);
+  -webkit-backdrop-filter: blur(24px) saturate(1.5);
+  box-shadow:
+    0 10px 30px -12px rgb(0 0 0 / 0.55),
+    inset 0 1px 0 rgb(255 255 255 / 0.05);
+}
+
+.l-chip {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 999px;
+  color: var(--lab-dim);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 160ms ease,
+    color 160ms ease;
+}
+.l-chip:hover {
+  color: var(--lab-text);
+  background: rgb(255 255 255 / 0.05);
+}
+.l-chip[data-pressed],
+.l-chip[aria-pressed="true"],
+.l-chip[data-checked],
+.l-chip[data-selected] {
+  color: var(--lab-text);
+  background: var(--lab-4);
+}
+.l-chip:focus-visible {
+  outline: 2px solid var(--lab-accent);
+  outline-offset: 1px;
+}
+.l-chip.l-primary {
+  background: var(--lab-accent);
+  color: var(--lab-accent-ink);
+  font-weight: 600;
+}
+.l-chip.l-primary:hover {
+  background: #e3876a;
+}
+
+/* ui-sdk Select content and other popups in the chrome. */
+.l-menu {
+  min-width: var(--anchor-width, 180px);
+  max-height: min(420px, var(--available-height, 420px));
+  overflow: auto;
+  padding: 6px;
+  margin: 0;
+  border: 0;
+  border-radius: 18px;
+  background: var(--lab-glass-strong);
+  backdrop-filter: blur(28px) saturate(1.5);
+  -webkit-backdrop-filter: blur(28px) saturate(1.5);
+  color: var(--lab-text);
+  box-shadow: 0 24px 60px -20px rgb(0 0 0 / 0.75);
+  font-size: 14px;
+  transition:
+    opacity 140ms ease,
+    transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.l-menu[data-starting-style],
+.l-menu[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.97);
+}
+.l-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  cursor: default;
+  outline: none;
+  white-space: nowrap;
+}
+.l-menu-item[data-highlighted] {
+  background: rgb(255 255 255 / 0.07);
+}
+.l-menu-item[data-selected] {
+  color: var(--lab-accent);
+}
+.l-menu-item.l-dimmed {
+  color: var(--lab-faint);
+}
+
+/* Token fields (TokenField.vue). */
+.l-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.l-label-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 18px;
+}
+.l-label {
+  font: 500 12.5px/1.2 var(--lab-mono);
+  color: var(--lab-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.l-field[data-unset] .l-label {
+  color: var(--lab-faint);
+}
+.l-tag {
+  font: 600 10.5px/1 var(--lab-font);
+  letter-spacing: 0.04em;
+  color: var(--lab-warn);
+  background: rgb(229 181 103 / 0.12);
+  padding: 4px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.l-clear {
+  all: unset;
+  margin-left: auto;
+  color: var(--lab-faint);
+  cursor: pointer;
+  font-size: 13px;
+  padding: 0 4px;
+}
+.l-clear:hover {
+  color: var(--lab-text);
+}
+.l-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.l-input {
+  all: unset;
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 13px;
+  border-radius: 12px;
+  background: var(--lab-3);
+  color: var(--lab-text);
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: background 140ms ease, box-shadow 140ms ease;
+}
+.l-input:hover {
+  background: var(--lab-4);
+}
+.l-input:focus,
+.l-input:focus-visible,
+.l-input[data-open] {
+  box-shadow: 0 0 0 2px var(--lab-accent);
+}
+.l-input::placeholder {
+  color: var(--lab-faint);
+}
+.l-mono {
+  font-family: var(--lab-mono);
+  font-size: 13.5px;
+}
+.l-field[data-invalid] .l-input {
+  box-shadow: 0 0 0 2px var(--lab-bad);
+}
+.l-select {
+  justify-content: space-between;
+  cursor: default;
+}
+.l-select [data-placeholder] {
+  color: var(--lab-faint);
+}
+.l-chev {
+  color: var(--lab-faint);
+  font-size: 11px;
+}
+.l-swatch {
+  position: relative;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  cursor: pointer;
+  overflow: hidden;
+}
+.l-swatch.l-derived {
+  opacity: 0.6;
+}
+.l-swatch input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.l-num {
+  flex: 1;
+  min-width: 0;
+}
+.l-num-group {
+  display: flex;
+  gap: 6px;
+}
+.l-step {
+  all: unset;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: var(--lab-3);
+  display: grid;
+  place-items: center;
+  color: var(--lab-dim);
+  cursor: pointer;
+}
+.l-step:hover {
+  background: var(--lab-4);
+  color: var(--lab-text);
+}
+.l-switch {
+  all: unset;
+  position: relative;
+  width: 44px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--lab-4);
+  cursor: pointer;
+  transition: background 180ms ease;
+  flex: none;
+}
+.l-switch[data-checked] {
+  background: var(--lab-accent);
+}
+.l-switch:focus-visible {
+  outline: 2px solid var(--lab-accent);
+  outline-offset: 2px;
+}
+.l-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #f4f4f2;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.35);
+  transition: transform 220ms cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+.l-thumb[data-checked] {
+  transform: translateX(18px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0ms !important;
+  }
+}

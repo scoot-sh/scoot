@@ -35,7 +35,7 @@ function checkText(path: string, value: unknown, max: number, out: LookError[]) 
   else if (CONTROL.test(value)) out.push({ path, message: "must not contain control characters" })
 }
 
-function checkRelativePath(path: string, value: string): string | null {
+function checkRelativePath(value: string): string | null {
   if (value.length === 0 || utf8Len(value) > 512) return "path must be 1 to 512 bytes"
   if (CONTROL.test(value)) return "path must not contain control characters"
   if (value.startsWith("/")) return "path must be relative, not absolute"
@@ -81,7 +81,7 @@ export function checkKind(kind: LeafKind, value: unknown): string | null {
       if (value.startsWith("https://")) return null
       if (value.includes("://"))
         return "URL wallpapers must use https://; anything else must be a path inside the look directory"
-      const bad = checkRelativePath("", value)
+      const bad = checkRelativePath(value)
       if (bad) return bad
       return IMAGE.test(value) ? null : "file wallpapers must be .png, .jpg, .jpeg, .webp or .gif"
     }
@@ -128,7 +128,7 @@ export function validateGrammar(look: Look): LookError[] {
   for (const [slot, path] of Object.entries(look.fonts.files ?? {})) {
     if (!["ui", "sans", "mono"].includes(slot))
       out.push({ path: `fonts.files.${slot}`, message: "carrier slot must be ui, sans or mono" })
-    const bad = checkRelativePath("", path)
+    const bad = checkRelativePath(path)
     if (bad) out.push({ path: `fonts.files.${slot}`, message: bad })
     else if (!/\.(ttf|otf)$/i.test(path))
       out.push({ path: `fonts.files.${slot}`, message: "bundled fonts must be .ttf or .otf" })
