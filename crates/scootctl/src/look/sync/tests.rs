@@ -628,6 +628,115 @@ fn rule_three_falls_back_when_the_live_choice_left() {
 }
 
 #[test]
+fn a_live_choice_that_retired_keeps_going_as_its_replacement() {
+    // The upgrade case: the live choice is `moonrise`, applied by hand
+    // while the declared default is `look-b`. The next generation retires
+    // `moonrise` and ships `sumi` in its place: sync keeps the user on
+    // `sumi`, not the declared default, and says why.
+    let scratch = scratch("retired-live");
+    let root = scratch.path();
+    let gen1 = root.join("gen1");
+    write_look(&gen1, "moonrise", "");
+    write_look(&gen1, "look-b", "");
+    let catalog = discover_ordered(&[(gen1, Origin::Declared)]);
+    let fonts = root.join("fonts");
+    std::fs::create_dir_all(&fonts).expect("a fonts dir");
+    let checks = FakeChecks::with_fonts(&fonts);
+    let (cache, state, config) = (root.join("cache"), root.join("state"), root.join("config"));
+    let roots = root.join("rendered-roots");
+    std::fs::create_dir_all(&roots).expect("roots dir");
+    let sync = |catalog: &scoot_look::catalog::Catalog| {
+        let mut compositor = FakeCompositor::not_running();
+        sync_with(
+            Some(Some("look-b".to_owned())),
+            Vec::new(),
+            TargetSkips::default(),
+            Vec::new(),
+            &options(),
+            catalog,
+            &cache,
+            std::slice::from_ref(&roots),
+            &state,
+            Some(&config),
+            &mut compositor,
+            &[],
+            &checks,
+            &FakeDconf::absent(),
+            &ScriptedLeaves::failing(),
+            &[],
+        )
+    };
+    sync(&catalog).expect("first sync");
+    let mut compositor = FakeCompositor::not_running();
+    apply_with(
+        "moonrise",
+        &apply_options(),
+        &catalog,
+        &cache,
+        &state,
+        Some(&config),
+        &mut compositor,
+        &[],
+        &checks,
+        &FakeDconf::absent(),
+        &ScriptedLeaves::failing(),
+    )
+    .expect("a manual apply");
+    assert_eq!(record_of(&state).name, "moonrise");
+    let gen2 = root.join("gen2");
+    write_look(&gen2, "sumi", "");
+    write_look(&gen2, "look-b", "");
+    let catalog = discover_ordered(&[(gen2, Origin::Declared)]);
+    let report = sync(&catalog).expect("the upgrade sync");
+    assert_eq!(report.name, "sumi");
+    assert_eq!(record_of(&state).name, "sumi");
+    assert!(
+        report
+            .notes
+            .iter()
+            .any(|note| note.contains("`moonrise` is retired")),
+        "{:?}",
+        report.notes
+    );
+}
+
+#[test]
+fn a_declared_default_naming_a_retired_look_follows_its_replacement() {
+    let scratch = scratch("retired-default");
+    let root = scratch.path();
+    let looks = root.join("looks");
+    write_look(&looks, "hearth", "");
+    let catalog = discover_ordered(&[(looks, Origin::Declared)]);
+    let fonts = root.join("fonts");
+    std::fs::create_dir_all(&fonts).expect("a fonts dir");
+    let checks = FakeChecks::with_fonts(&fonts);
+    let roots = root.join("rendered-roots");
+    std::fs::create_dir_all(&roots).expect("roots dir");
+    let mut compositor = FakeCompositor::not_running();
+    let report = sync_with(
+        Some(Some("ginger-night".to_owned())),
+        Vec::new(),
+        TargetSkips::default(),
+        Vec::new(),
+        &options(),
+        &catalog,
+        &root.join("cache"),
+        std::slice::from_ref(&roots),
+        &root.join("state"),
+        Some(&root.join("config")),
+        &mut compositor,
+        &[],
+        &checks,
+        &FakeDconf::absent(),
+        &ScriptedLeaves::failing(),
+        &[],
+    )
+    .expect("a retired default syncs");
+    assert_eq!(report.name, "hearth");
+    assert_eq!(record_of(&root.join("state")).name, "hearth");
+}
+
+#[test]
 fn rule_three_unknown_declared_refuses() {
     let fixture = fixture("rule-three-unknown");
     let checks = FakeChecks::default();

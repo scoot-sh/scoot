@@ -529,6 +529,13 @@ pub fn sync_with(
                 None
             }
         },
+        Some(record) if catalog.migrate(&record.name).is_some() => {
+            let new = catalog.migrate(&record.name).unwrap_or_default();
+            report
+                .notes
+                .push(scoot_look::retired::note(&record.name, new));
+            Some(new.to_owned())
+        }
         Some(record) if catalog.find(&record.name).is_none() => match &declared_default {
             Some(name) => {
                 report.notes.push(format!(
@@ -595,6 +602,16 @@ pub fn sync_with(
                 return Ok(report);
             }
         }
+    };
+    // A declared default that names a retired look (a hand-placed
+    // `look-default` on a non-Nix box; the Nix modules migrate the name
+    // before writing it) follows its replacement.
+    let name = match catalog.migrate(&name) {
+        Some(new) => {
+            report.notes.push(scoot_look::retired::note(&name, new));
+            new.to_owned()
+        }
+        None => name,
     };
     let entry = catalog.find(&name).ok_or_else(|| {
         if Some(name.as_str()) == declared_default.as_deref() {

@@ -243,7 +243,8 @@ fn a_swap_is_skipped_when_the_look_is_already_active() {
             &s,
             super::Clock::parse("08:00").unwrap(),
             Some("dawn"),
-            false
+            false,
+            |_| None
         ),
         None
     );

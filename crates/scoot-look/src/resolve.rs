@@ -41,6 +41,14 @@ fn resolve_into(
             ),
         ));
     }
+    // A base retired from the shipped catalog resolves to the look that
+    // replaced it, before the cycle check sees it. Only through `extends`:
+    // the root is the caller's name, already migrated by the caller.
+    let name = if chain.is_empty() {
+        name
+    } else {
+        crate::retired::migrate(name, |n| sources.contains_key(n)).unwrap_or(name)
+    };
     if chain.contains(&name.to_string()) {
         return Err(GrammarError::new(
             "extends",

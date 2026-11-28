@@ -13,9 +13,11 @@
 //! px a side), and `scoot_look::from_image` turning the pixels into the
 //! palette, terminal colors and `look.toml`, re-checked against the
 //! shipped contrast bars and then validated like `scoot look validate`.
-//! With `--base LOOK` the look `extends` that source look instead and
-//! writes only the colors the image decides
-//! (`scoot_look::from_image::look_toml`).
+//! The look `extends` a designed look and writes only the colors the
+//! image decides (`scoot_look::from_image::look_toml`): `--base LOOK`
+//! names it, else the shipped look for the image's polarity
+//! (`scoot_look::from_image::default_base`: hearth or linen). Without that
+//! look in the catalog, or with `--no-base`, the look is complete instead.
 //!
 //! Both build the look in a [`stage::Stage`] outside every catalog
 //! directory and publish it with one `rename` only once it is whole (and,
@@ -27,9 +29,12 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use scoot_look::catalog::{Catalog, data_home};
-use scoot_look::from_image::{Base, Emit, Generated, MAX_PPM_BYTES, build, parse_ppm};
+use scoot_look::from_image::{
+    Base, Emit, Generated, MAX_PPM_BYTES, build_from, default_base, generate, parse_ppm,
+};
 use scoot_look::schema::Polarity;
 
+use super::ImageBase;
 use super::apply::Validation;
 use stage::Stage;
 
@@ -114,7 +119,11 @@ pub struct FromImage {
     pub published: bool,
     /// The validator's report, its paths naming [`FromImage::dir`].
     pub validation: Validation,
-    /// The bar's opacity as drawn: the base's with `--base`
+    /// The look it extends, if any: `--base`'s, the default base, or none.
+    pub base: Option<String>,
+    /// Said beside the report: a default base the catalog lacks.
+    pub notes: Vec<String>,
+    /// The bar's opacity as drawn: the base's with a base
     /// ([`scoot_look::from_image::effective_bar_opacity`]), else
     /// [`scoot_look::from_image::BAR_OPACITY`].
     pub bar_opacity: f64,
@@ -214,7 +223,7 @@ pub fn create_from_image(
     name: &str,
     image: &Path,
     polarity: Option<Polarity>,
-    base: Option<&str>,
+    base: &ImageBase,
     catalog: &Catalog,
 ) -> Result<FromImage, String> {
     let parent = user_looks_dir()?;
@@ -252,7 +261,7 @@ pub fn create_from_image_into(
     name: &str,
     image: &Path,
     polarity: Option<Polarity>,
-    base: Option<&str>,
+    base: &ImageBase,
     catalog: &Catalog,
     parent: &Path,
     sample: Sampler<'_>,
@@ -261,16 +270,25 @@ pub fn create_from_image_into(
     if !scoot_look::grammar::is_name(name) {
         return Err(format!("`{name}` is not a look name ([a-z0-9-]{{1,32}})"));
     }
-    // Everything that can refuse without writing runs first.
+    // Everything that can refuse without writing runs first: a named base
+    // is checked before the image is read.
     let sources = catalog.sources();
-    let resolved_base = match base {
-        Some(base) => {
-            check_base(base, catalog)?;
-            let look = scoot_look::resolve(&sources, base)
-                .map_err(|error| format!("cannot resolve base `{base}`: {error}"))?;
-            Some((base, look))
-        }
-        None => None,
+    let resolve_base = |base: &str| -> Result<(String, scoot_look::ResolvedLook), String> {
+        check_base(base, catalog)?;
+        let look = scoot_look::resolve(&sources, base)
+            .map_err(|error| format!("cannot resolve base `{base}`: {error}"))?;
+        Ok((base.to_owned(), look))
+    };
+    let mut notes = Vec::new();
+    let mut resolved_base = match base {
+        ImageBase::Named(base) => Some(resolve_base(match catalog.migrate(base) {
+            Some(new) => {
+                notes.push(scoot_look::retired::note(base, new));
+                new
+            }
+            None => base,
+        })?),
+        ImageBase::Default | ImageBase::None => None,
     };
     let (bytes, ext) = read_image(image)?;
     // Dropped on every early return below: the stage goes with it.
@@ -291,6 +309,25 @@ pub fn create_from_image_into(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
+    let generated = generate(&pixels, polarity);
+    // The default base follows the polarity the image gave (or the one
+    // asked for). A catalog without it (no shipped looks installed, or a
+    // user look by that name that does not resolve) makes a complete look
+    // instead, and says so: the image's look is never refused for it.
+    if *base == ImageBase::Default {
+        let want = default_base(generated.polarity);
+        match catalog.find(want) {
+            Some(entry) if entry.origin.extendable() => match resolve_base(want) {
+                Ok(found) => resolved_base = Some(found),
+                Err(error) => notes.push(format!(
+                    "the default base `{want}` does not resolve ({error}): made a complete look"
+                )),
+            },
+            _ => notes.push(format!(
+                "the default base `{want}` is not in the catalog: made a complete look"
+            )),
+        }
+    }
     let emit = Emit {
         name,
         image: Some(&file),
@@ -301,7 +338,7 @@ pub fn create_from_image_into(
             sources: &sources,
         }),
     };
-    let (generated, text, warnings) = build(&pixels, polarity, &emit)?;
+    let (generated, text, warnings) = build_from(generated, &emit)?;
     let manifest = stage.dir().join("look.toml");
     std::fs::write(&manifest, text)
         .map_err(|error| format!("cannot write {}: {error}", manifest.display()))?;
@@ -337,6 +374,8 @@ pub fn create_from_image_into(
         dir,
         published,
         validation,
+        base: resolved_base.map(|(name, _)| name),
+        notes,
         bar_opacity,
         image: file,
         generated,

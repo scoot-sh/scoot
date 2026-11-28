@@ -537,17 +537,36 @@ pub fn build(
     polarity: Option<Polarity>,
     emit: &Emit<'_>,
 ) -> Result<(Generated, String, Vec<String>), String> {
-    let generated = generate(image, polarity);
+    build_from(generate(image, polarity), emit)
+}
+
+/// [`build`] over a generation already made, for a caller that picks the
+/// base from the generated polarity ([`default_base`]).
+pub fn build_from(
+    generated: Generated,
+    emit: &Emit<'_>,
+) -> Result<(Generated, String, Vec<String>), String> {
     let text = look_toml(&generated, emit);
     let sources = emit.base.as_ref().map(|base| base.sources);
     let warnings = verify(&text, sources).map_err(|error| match &emit.base {
         Some(base) => format!(
-            "the generated look does not validate over `{}`: {error} (try another --base, or none)",
+            "the generated look does not validate over `{}`: {error} (try another --base, or --no-base)",
             base.name
         ),
         None => format!("the generated look does not validate: {error}"),
     })?;
     Ok((generated, text, warnings))
+}
+
+/// The shipped look a generated look extends when the caller names no base:
+/// Hearth for a dark image, Linen for a light one. They are the two
+/// flagships designed as a pair, so either polarity gets a finished bar,
+/// type and shape and only its colors come from the image.
+pub fn default_base(polarity: Polarity) -> &'static str {
+    match polarity {
+        Polarity::Dark => "hearth",
+        Polarity::Light => "linen",
+    }
 }
 
 /// The generation as JSON: what `scoot look new --from-image --json` and

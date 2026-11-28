@@ -6,7 +6,7 @@ use scoot_look::catalog::discover;
 use scoot_look::from_image::{AccentSource, BUSY_LOCAL, BarBand};
 use scoot_look::schema::Polarity;
 
-use crate::look::{Look, warn_all};
+use crate::look::{ImageBase, Look, warn_all};
 use crate::output;
 
 /// The busy-bar warning, when the image's bar band is busy and the bar,
@@ -34,11 +34,13 @@ pub(in crate::look) fn run_new_from_image(
     name: &str,
     image: &Path,
     polarity: Option<Polarity>,
-    base: Option<&str>,
+    base: &ImageBase,
 ) -> Result<(), String> {
     let catalog = discover();
     let made = super::create_from_image(name, image, polarity, base, &catalog)?;
     let validation = &made.validation;
+    let mut notes = made.notes.clone();
+    notes.extend(validation.notes.iter().cloned());
     let mut warnings = validation.warnings.clone();
     warnings.extend(made.warnings.iter().cloned());
     warnings.extend(busy_bar_warning(&made.generated.bar, made.bar_opacity));
@@ -51,12 +53,12 @@ pub(in crate::look) fn run_new_from_image(
             "created": if valid { serde_json::json!(made.dir) } else { serde_json::Value::Null },
             "name": name,
             "image": made.image,
-            "extends": base,
+            "extends": made.base,
             "source": image,
             "valid": valid,
             "errors": validation.errors,
             "warnings": warnings,
-            "notes": validation.notes,
+            "notes": notes,
         });
         if let (Some(doc), serde_json::Value::Object(extra)) = (doc.as_object_mut(), extra) {
             doc.extend(extra);
@@ -85,7 +87,12 @@ pub(in crate::look) fn run_new_from_image(
         for warning in &warnings {
             print(&format!("warning: {name}: {warning}"))?;
         }
-        warn_all(&validation.notes);
+        if let Some(base) = &made.base {
+            print(&format!(
+                "extends: {base} (its fonts, bar and shape; --base LOOK for another, --no-base for none)"
+            ))?;
+        }
+        warn_all(&notes);
         output::warn(format_args!(
             "note: edit {}, then `scoot look watch {}` to try it live",
             made.dir.join("look.toml").display(),

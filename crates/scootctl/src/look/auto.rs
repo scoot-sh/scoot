@@ -432,17 +432,20 @@ pub fn stable_exe(current: &Path, path_var: Option<&OsStr>) -> PathBuf {
 /// look already is it (a swap would only churn the reloads). A pending
 /// preview never counts as active: its reverter would put the old look
 /// back, so the target applies (and keeps) even when the preview is of it.
+///
+/// `migrate` renames a retired shipped look to the one that replaced it
+/// ([`scoot_look::catalog::Catalog::migrate`]): units installed before a look retired still name
+/// it, and comparing the old name with the active replacement would swap
+/// on every fire.
 pub fn fire_target<'a>(
     schedule: &'a Schedule,
     now: Clock,
     current: Option<&str>,
     preview_pending: bool,
+    migrate: impl Fn(&str) -> Option<&'static str>,
 ) -> Option<&'a str> {
-    needs_swap(
-        schedule.look_for(schedule.due(now)),
-        current,
-        preview_pending,
-    )
+    let due = schedule.look_for(schedule.due(now));
+    needs_swap(migrate(due).unwrap_or(due), current, preview_pending)
 }
 
 /// `target` when it must be applied: it is not the active look, or a timed
@@ -536,7 +539,13 @@ fn run_on(look: &Look, trigger: &Trigger) -> Result<(), String> {
     // trigger, when nobody is watching the journal.
     let catalog = discover();
     for name in [trigger.light(), trigger.dark()] {
-        if catalog.find(name).is_none() {
+        if let Some(new) = catalog.migrate(name) {
+            // Accepted, and applied as its replacement at every fire.
+            output::warn(format_args!(
+                "note: {}",
+                scoot_look::retired::note(name, new)
+            ));
+        } else if catalog.find(name).is_none() {
             return Err(apply::unknown_look(name, &catalog));
         }
     }
@@ -549,6 +558,7 @@ fn run_on(look: &Look, trigger: &Trigger) -> Result<(), String> {
             (trigger.light(), Polarity::Light),
             (trigger.dark(), Polarity::Dark),
         ] {
+            let name = catalog.migrate(name).unwrap_or(name);
             let merged = scoot_look::resolve(&sources, name)
                 .map_err(|error| format!("cannot resolve `{name}`: {error}"))?;
             if merged.polarity != want {
@@ -927,7 +937,10 @@ fn active_look(state: Option<&Path>) -> (Option<String>, bool) {
 fn run_fire(look: &Look, schedule: &Schedule) -> Result<(), String> {
     let now = local_clock()?;
     let (current, preview_pending) = active_look(look.state.as_deref());
-    let Some(target) = fire_target(schedule, now, current.as_deref(), preview_pending) else {
+    let catalog = discover();
+    let Some(target) = fire_target(schedule, now, current.as_deref(), preview_pending, |name| {
+        catalog.migrate(name)
+    }) else {
         return Ok(());
     };
     super::run_apply(
@@ -954,7 +967,9 @@ fn run_fire_sun(look: &Look, sun: &Sun) -> Result<(), String> {
         .and_then(|dir| arm::arm(&dir, sun.place, now, &CliSystemctl));
     let side = sun.due(now);
     let (current, preview_pending) = active_look(look.state.as_deref());
-    let swap = match needs_swap(sun.look_for(side), current.as_deref(), preview_pending) {
+    let due = sun.look_for(side);
+    let due = discover().migrate(due).unwrap_or(due);
+    let swap = match needs_swap(due, current.as_deref(), preview_pending) {
         Some(target) => super::run_apply(
             look,
             Some(target),
@@ -1020,6 +1035,10 @@ struct RealSession<'a> {
 impl RealSession<'_> {
     fn polarity(&mut self, name: &str) -> Option<Polarity> {
         let sources = self.sources.get_or_insert_with(|| discover().sources());
+        // A retired shipped name (in units installed before it retired)
+        // reads as the look that replaced it, which is what `apply` applies.
+        let name =
+            scoot_look::retired::migrate(name, |n| sources.contains_key(n)).unwrap_or(name);
         scoot_look::resolve(sources, name).ok().map(|m| m.polarity)
     }
 }

@@ -10,6 +10,7 @@ use scoot_look::catalog::discover_ordered;
 use super::run::busy_bar_warning;
 use super::stage::{INSIDE_PREFIX, Placement, STAGING, STALE_AFTER, Stage, placement, sweep};
 use super::{create_from_image_into, create_new_into, sample_with};
+use crate::look::ImageBase;
 use crate::look::apply::{Availability, Checks, Validation, validate_dir};
 
 /// A minimal valid base look.
@@ -229,7 +230,7 @@ fn from_image_writes_the_wallpaper_and_a_valid_look() {
         "from-photo",
         &image,
         None,
-        None,
+        &ImageBase::None,
         &catalog,
         &parent,
         &sampler,
@@ -266,7 +267,7 @@ fn from_image_honors_a_forced_polarity_and_is_deterministic() {
         "one",
         &image,
         Some(light),
-        None,
+        &ImageBase::None,
         &catalog,
         &parent,
         &ok_sampler,
@@ -277,7 +278,7 @@ fn from_image_honors_a_forced_polarity_and_is_deterministic() {
         "two",
         &image,
         Some(light),
-        None,
+        &ImageBase::None,
         &catalog,
         &parent,
         &ok_sampler,
@@ -309,7 +310,7 @@ fn from_image_refuses_without_writing() {
         "look-a",
         &image,
         None,
-        None,
+        &ImageBase::None,
         &catalog,
         &parent,
         &ok_sampler,
@@ -322,7 +323,7 @@ fn from_image_refuses_without_writing() {
         "LOUD",
         &image,
         None,
-        None,
+        &ImageBase::None,
         &catalog,
         &parent,
         &ok_sampler,
@@ -337,7 +338,7 @@ fn from_image_refuses_without_writing() {
         "from-text",
         &text,
         None,
-        None,
+        &ImageBase::None,
         &catalog,
         &parent,
         &ok_sampler,
@@ -351,7 +352,7 @@ fn from_image_refuses_without_writing() {
         "from-missing",
         &scratch.path().join("nope.png"),
         None,
-        None,
+        &ImageBase::None,
         &catalog,
         &parent,
         &ok_sampler,
@@ -363,7 +364,7 @@ fn from_image_refuses_without_writing() {
         "from-dir",
         scratch.path(),
         None,
-        None,
+        &ImageBase::None,
         &catalog,
         &parent,
         &ok_sampler,
@@ -382,7 +383,7 @@ fn from_image_refuses_without_writing() {
         "from-huge",
         &huge,
         None,
-        None,
+        &ImageBase::None,
         &catalog,
         &parent,
         &ok_sampler,
@@ -408,7 +409,7 @@ fn from_image_refuses_a_fifo_without_hanging() {
         "from-fifo",
         &fifo,
         None,
-        None,
+        &ImageBase::None,
         &catalog,
         &parent,
         &ok_sampler,
@@ -427,7 +428,7 @@ fn a_failing_sampler_leaves_nothing_behind() {
         "from-bad",
         &image,
         None,
-        None,
+        &ImageBase::None,
         &catalog,
         &parent,
         &failing,
@@ -442,7 +443,7 @@ fn a_failing_sampler_leaves_nothing_behind() {
         "from-junk",
         &image,
         None,
-        None,
+        &ImageBase::None,
         &catalog,
         &parent,
         &garbage,
@@ -476,7 +477,7 @@ fn from_image_over_a_base_extends_it_and_overrides_only_colors() {
         "mine",
         &image,
         None,
-        Some("designed"),
+        &ImageBase::Named("designed".to_owned()),
         &catalog,
         &parent,
         &ok_sampler,
@@ -511,6 +512,125 @@ fn from_image_over_a_base_extends_it_and_overrides_only_colors() {
 }
 
 #[test]
+fn from_image_without_a_base_flag_extends_the_default_base_for_its_polarity() {
+    // The test image is dark (see `ppm`): it extends `hearth`, the dark
+    // default, never `linen`.
+    let scratch = scratch("img-default");
+    let shipped = scratch.path().join("shipped");
+    write_look(&shipped, "hearth");
+    write_look(&shipped, "linen");
+    let catalog = discover_ordered(&[(shipped, Origin::Shipped)]);
+    let image = scratch.path().join("pic.png");
+    std::fs::write(&image, PNG_HEAD).expect("an image");
+    let parent = scratch.path().join("user-looks");
+    let made = create_from_image_into(
+        "mine",
+        &image,
+        None,
+        &ImageBase::Default,
+        &catalog,
+        &parent,
+        &ok_sampler,
+        &validator(&catalog),
+    )
+    .expect("a look over the default base");
+    assert!(made.published);
+    assert_eq!(made.generated.polarity, scoot_look::schema::Polarity::Dark);
+    assert_eq!(made.base.as_deref(), Some("hearth"));
+    assert!(made.notes.is_empty(), "{:?}", made.notes);
+    let text = std::fs::read_to_string(made.dir.join("look.toml")).expect("look.toml");
+    assert!(text.contains("\nextends = \"hearth\"\n"), "{text}");
+    // `--light` over the same pixels picks the light default.
+    let made = create_from_image_into(
+        "mine-light",
+        &image,
+        Some(scoot_look::schema::Polarity::Light),
+        &ImageBase::Default,
+        &catalog,
+        &parent,
+        &ok_sampler,
+        &validator(&catalog),
+    )
+    .expect("a light look over the default base");
+    assert_eq!(made.base.as_deref(), Some("linen"));
+}
+
+#[test]
+fn from_image_without_the_default_base_makes_a_complete_look_and_says_so() {
+    // A catalog without the shipped looks (a bare binary install): the
+    // look is still made, complete, with a note naming the missing base.
+    let (scratch, catalog, image) = from_image_case("img-nodefault");
+    let parent = scratch.path().join("user-looks");
+    let made = create_from_image_into(
+        "mine",
+        &image,
+        None,
+        &ImageBase::Default,
+        &catalog,
+        &parent,
+        &ok_sampler,
+        &validator(&catalog),
+    )
+    .expect("a complete look");
+    assert!(made.published);
+    assert_eq!(made.base, None);
+    assert_eq!(made.notes.len(), 1, "{:?}", made.notes);
+    assert!(made.notes[0].contains("`hearth` is not in the catalog"), "{:?}", made.notes);
+    let text = std::fs::read_to_string(made.dir.join("look.toml")).expect("look.toml");
+    assert!(!text.contains("extends"), "{text}");
+}
+
+#[test]
+fn from_image_with_no_base_ignores_the_default_base() {
+    let scratch = scratch("img-nobase");
+    let shipped = scratch.path().join("shipped");
+    write_look(&shipped, "hearth");
+    let catalog = discover_ordered(&[(shipped, Origin::Shipped)]);
+    let image = scratch.path().join("pic.png");
+    std::fs::write(&image, PNG_HEAD).expect("an image");
+    let parent = scratch.path().join("user-looks");
+    let made = create_from_image_into(
+        "mine",
+        &image,
+        None,
+        &ImageBase::None,
+        &catalog,
+        &parent,
+        &ok_sampler,
+        &validator(&catalog),
+    )
+    .expect("a complete look");
+    assert_eq!(made.base, None);
+    assert!(made.notes.is_empty(), "{:?}", made.notes);
+    let text = std::fs::read_to_string(made.dir.join("look.toml")).expect("look.toml");
+    assert!(!text.contains("extends"), "{text}");
+}
+
+#[test]
+fn from_image_takes_a_retired_base_as_its_replacement() {
+    let scratch = scratch("img-retired");
+    let shipped = scratch.path().join("shipped");
+    write_look(&shipped, "sumi");
+    let catalog = discover_ordered(&[(shipped, Origin::Shipped)]);
+    let image = scratch.path().join("pic.png");
+    std::fs::write(&image, PNG_HEAD).expect("an image");
+    let parent = scratch.path().join("user-looks");
+    let made = create_from_image_into(
+        "mine",
+        &image,
+        None,
+        &ImageBase::Named("moonrise".to_owned()),
+        &catalog,
+        &parent,
+        &ok_sampler,
+        &validator(&catalog),
+    )
+    .expect("a look over the replacement");
+    assert_eq!(made.base.as_deref(), Some("sumi"));
+    assert!(made.notes.iter().any(|note| note.contains("`moonrise`")), "{:?}", made.notes);
+}
+
+#[test]
 fn from_image_refuses_a_bad_base_without_writing() {
     let (scratch, catalog, image) = from_image_case("img-badbase");
     let parent = scratch.path().join("user-looks");
@@ -518,7 +638,7 @@ fn from_image_refuses_a_bad_base_without_writing() {
         "mine",
         &image,
         None,
-        Some("nosuch"),
+        &ImageBase::Named("nosuch".to_owned()),
         &catalog,
         &parent,
         &ok_sampler,
@@ -588,7 +708,7 @@ fn a_published_look_leaves_no_stage_behind() {
         "clean",
         &image,
         None,
-        None,
+        &ImageBase::None,
         &catalog,
         &parent,
         &ok_sampler,
@@ -628,7 +748,7 @@ fn a_kill_mid_run_leaves_no_look_and_nothing_listed() {
             "killed",
             &image,
             None,
-            None,
+            &ImageBase::None,
             &catalog,
             &parent,
             &killed,
@@ -661,7 +781,7 @@ fn a_kill_mid_run_leaves_no_look_and_nothing_listed() {
         "killed",
         &image,
         None,
-        None,
+        &ImageBase::None,
         &catalog,
         &parent,
         &ok_sampler,
@@ -726,7 +846,7 @@ fn a_name_taken_mid_run_refuses_at_publish_and_keeps_the_other() {
         "raced",
         &image,
         None,
-        None,
+        &ImageBase::None,
         &catalog,
         &parent,
         &racing,
@@ -748,7 +868,7 @@ fn a_name_taken_mid_run_refuses_at_publish_and_keeps_the_other() {
         "empty",
         &image,
         None,
-        None,
+        &ImageBase::None,
         &catalog,
         &parent,
         &empty,
@@ -778,7 +898,7 @@ fn a_look_that_does_not_validate_is_never_published() {
         "refused",
         &image,
         None,
-        None,
+        &ImageBase::None,
         &catalog,
         &parent,
         &ok_sampler,
@@ -802,7 +922,7 @@ fn a_look_that_does_not_validate_is_never_published() {
         "broken",
         &image,
         None,
-        None,
+        &ImageBase::None,
         &catalog,
         &parent,
         &ok_sampler,
@@ -971,7 +1091,7 @@ fn from_image_reports_the_bar_opacity_the_base_draws() {
             &format!("over-{base}"),
             &image,
             None,
-            Some(base),
+            &ImageBase::Named(base.to_owned()),
             &catalog,
             &parent,
             &ok_sampler,
@@ -1064,7 +1184,7 @@ fn both_publish(
         "x1",
         image,
         None,
-        None,
+        &ImageBase::None,
         catalog,
         parent,
         &ok_sampler,
