@@ -1,6 +1,6 @@
 ---
 title: Theming
-description: "Pick one of the five looks, see what each file does, and make your own."
+description: "Pick one of the eight looks, see what each file does, and make your own."
 ---
 
 Make the whole desktop match one look: compositor ring and
@@ -12,16 +12,16 @@ profile](../desktop/look.md#pick-a-look):
 ```nix title="configuration.nix and home.nix"
 programs.scoot = {
   desktop.enable = true;
-  look = "music-desk";   # "ginger-night" (default) | "vinyl-sunset" | "radial-burst" | "moonrise" | null (no theming)
+  look = "linen";   # "hearth" (default) | "nocturne" | "afterglow" | "sumi" | "frostline" | "graphite" | "matte-ink" | null (no theming)
 };
 ```
 
-The default is `ginger-night` (the cat-peeking look): an empty
-`desktop` config themes. Set `look = null` explicitly to theme
-nothing. `programs.scoot.looks` lists the catalog (default: every
-shipped look; add paths to your own source look directories, or a
-flake's `lookPacks.<name>`, beside the names). Each look renders at build time; each activation runs
-`scoot look sync`, which starts a fresh state on the declared default, switches when it
+The default is `hearth`: an empty `desktop` config themes. Set
+`look = null` explicitly to theme nothing. `programs.scoot.looks` lists
+the catalog (default: every shipped look; add paths to your own source
+look directories, or a flake's `lookPacks.<name>`, beside the names).
+Each look renders at build time; each activation runs `scoot look sync`,
+which starts a fresh state on the declared default, switches when it
 changed, falls back when the live choice left the catalog, and
 otherwise keeps the live choice. A swap (`scoot look apply`, the
 `Mod+Shift+T` cycle, the IPC request) takes effect at once; the
@@ -29,11 +29,44 @@ declaration only wins when it changes.
 
 | Look | Ring / background | Wallpaper | |
 |---|---|---|---|
-| [`ginger-night`](https://github.com/scoot-sh/scoot/tree/main/looks/ginger-night) | ginger `#FF9A30` on near-black `#0E0E0E` | ships (`fit` on the look's black, so the cat is never cropped) | ![The ginger-night look: a bar over two terminal columns on near-black, ginger borders, and an ASCII-art cat peeking in from the right edge](../../../assets/ginger-night-preview.png) |
-| [`music-desk`](https://github.com/scoot-sh/scoot/tree/main/looks/music-desk) | blue `#3D579A` on paper `#FCFBFB` | ships | ![The music-desk look: a bar over three translucent columns (fetch, editor, system monitor) on a pale paper desktop with faint line drawings of a guitar, headphones and a record, blue accents](../../../assets/music-desk-preview.png) |
-| [`radial-burst`](https://github.com/scoot-sh/scoot/tree/main/looks/radial-burst) | blue `#31a9e5` on plum `#241721` | ships | ![The radial-burst look: a bar and one translucent terminal on a dark plum background, a burst of yellow, magenta, purple and blue rays on the right, blue accents](../../../assets/radial-burst-preview.png) |
-| [`moonrise`](https://github.com/scoot-sh/scoot/tree/main/looks/moonrise) | amber `#FF9A49` on slate navy `#2B3648` | ships | ![The moonrise look: a bar over three slate-navy panels (fetch, system monitor, code editor) on a dusk wallpaper of dark trees and a large amber moon](../../../assets/moonrise-preview.png) |
-| [`vinyl-sunset`](https://github.com/scoot-sh/scoot/tree/main/looks/vinyl-sunset) | orange `#FE9949` on espresso `#270E0A` | ships | ![The vinyl-sunset look: a bar over two translucent terminals on an espresso-dark illustration of a desk by a window with a sunset over a bay, a turntable and a laptop](../../../assets/vinyl-sunset-preview.png) |
+| [`hearth`](https://github.com/scoot-sh/scoot/tree/main/looks/hearth) (default) | clay `#d97a54` on warm graphite `#1c1b1a` | desert spires against a banded ember sun | ![The hearth look: a floating capsule bar over two terminal columns on warm graphite, a clay focus ring, desert spires and a banded sun in the open third](../../../assets/hearth-preview.webp) |
+| [`linen`](https://github.com/scoot-sh/scoot/tree/main/looks/linen) | ink blue `#2f5596` on paper `#f7f2ea` | a risograph landscape: hills, a white house, cypresses and a coral sun | ![The linen look: a paper capsule bar over two light terminal columns, an ink-blue focus ring, a risograph landscape with a coral sun in the open third](../../../assets/linen-preview.webp) |
+| [`nocturne`](https://github.com/scoot-sh/scoot/tree/main/looks/nocturne) | periwinkle `#7da6ff` on deep indigo `#16161f` | aurora curtains over a low-poly range and a lake | ![The nocturne look: a mono bar over two indigo terminal columns, a periwinkle ring, green and violet aurora over low-poly mountains](../../../assets/nocturne-preview.webp) |
+| [`afterglow`](https://github.com/scoot-sh/scoot/tree/main/looks/afterglow) | coral `#fd8c60` on charcoal `#141615` | a lavender-to-amber gradient with a banded poster sun | ![The afterglow look: a translucent capsule bar over two dark terminal cards, a coral ring, a banded sun on a lavender-to-amber gradient](../../../assets/afterglow-preview.webp) |
+| [`sumi`](https://github.com/scoot-sh/scoot/tree/main/looks/sumi) | paper `#dcd7ba` ring, gold `#c0a36e` accent, on ink `#1f1f28` | a hanko-red sun over misty ink ridges, a pagoda and a pine | ![The sumi look: a capsule bar over two ink-dark terminal columns, a paper-colored ring, a red sun, a pagoda and a gnarled pine](../../../assets/sumi-preview.webp) |
+| [`frostline`](https://github.com/scoot-sh/scoot/tree/main/looks/frostline) | rose-peach `#ffb199` on navy `#151b2e` | a rose-lit snow peak, a crescent moon and a lit cabin | ![The frostline look: a frosted capsule bar over two navy terminal columns, a rose-peach ring, a snow peak at dusk with a lit cabin](../../../assets/frostline-preview.webp) |
+| [`graphite`](https://github.com/scoot-sh/scoot/tree/main/looks/graphite) | indigo `#7170ff` on near-black `#0f1011` | an indigo bloom over a dot grid | ![The graphite look: a flush bar over two near-black terminal columns, an indigo ring, a dark wallpaper with a faint indigo bloom](../../../assets/graphite-preview.webp) |
+| [`matte-ink`](https://github.com/scoot-sh/scoot/tree/main/looks/matte-ink) | amber `#e68e0d` on black `#121212`, square corners | an amber halftone sun | ![The matte-ink look: a flush square bar over two black terminal columns, an amber ring, an amber halftone dot field](../../../assets/matte-ink-preview.webp) |
+
+Each look's wallpaper is a WebP at 2560x1440, drawn from the
+`wallpaper.scene.json` beside it by the [design lab](https://github.com/scoot-sh/scoot/tree/main/lab).
+The desktop around each look (gaps, bar geometry and modules, terminal
+size and padding) is in [`docs/examples/<name>/`](https://github.com/scoot-sh/scoot/tree/main/docs/examples):
+copy those files into `~/.config/scoot/`, `~/.config/scootbar/` and
+`~/.config/foot/` to get the same layout. The bar files name icon glyphs
+from a Nerd Font: add a symbols font to `bar.fallback-fonts` for them.
+
+### Looks from before 0.8
+
+`ginger-night`, `moonrise`, `music-desk`, `radial-burst` and
+`vinyl-sunset` were retired in 0.8. A name you still use keeps working
+as the look that replaced it, with a note each time:
+
+| Retired | Now applies |
+|---|---|
+| `ginger-night` | `hearth` |
+| `moonrise` | `sumi` |
+| `music-desk` | `linen` |
+| `radial-burst` | `afterglow` |
+| `vinyl-sunset` | `frostline` |
+
+This covers `programs.scoot.look` and `looks` (an evaluation warning),
+`scoot look apply` and `scoot msg look-apply`, `look auto` units, a live
+choice recorded before the upgrade (`scoot look sync` moves it to the
+replacement), a user look whose `extends` names a retired look, and
+`look new --from` or `--base`. A look of your own with a retired name
+is still yours and wins. Change the name in your config to stop the
+note.
 
 Each look's tokens live in `looks/<name>/look.toml`, in the [look format](../reference/look-format.md). The manifest is the same on a Nix install and a plain binary install. A check validates and renders every look there and fails on a missing role.
 
@@ -79,13 +112,10 @@ rest stays themed. A key you or another module sets under
 `org.gnome.desktop.interface` stays home-manager's too: the catalog
 records it beside the declared default, and `sync` leaves it alone.
 
-The shipped looks carry their shape: rounded windows, ring widths, bar
-padding and spacing. The bar is translucent. To keep square windows,
-set `settings.appearance.corner_radius = 0`; your file wins per key.
-
-`radial-burst` ships no shell, editor or monitor files, so those
-three targets are inert for it; `music-desk` ships a btop config with
-no theme file.
+The shipped looks carry their shape: rounded windows (square for
+`matte-ink`), ring widths, bar padding and spacing. To keep square
+windows, set `settings.appearance.corner_radius = 0`; your file wins
+per key. Every shipped look carries the shell, editor and monitor files.
 
 Two session variables carry the theme into apps:
 `QT_QPA_PLATFORMTHEME=qt6ct` (reads the config above) and
@@ -112,7 +142,7 @@ Generated from the look's palette where the format is mechanical:
 `settings.ini`, `gtk.css`, `qt6ct.conf` and its color scheme, the
 fontconfig snippet, the ReGreet dark setting, the cursor and font
 names. Installed as the example's own static file where the palette
-is hand-tuned: `foot.ini`, `starship.toml`, the Helix config and
+is placed by hand: `foot.ini`, `starship.toml`, the Helix config and
 theme, the Neovim colorscheme, the btop config and theme, and `regreet.css`. A terminal
 palette is sixteen hand-placed hues, not six bar roles projected
 wider, so the flake applies the file instead of synthesizing one.
@@ -122,7 +152,7 @@ bare `frame`: ReGreet's login card and its clock card carry the
 `background` class, while the empty notification bar above Reboot/Power
 Off carries none (ReGreet 0.5.0). A bare `frame` rule also inks that empty bar,
 leaving a blank card when there is nothing to report (GTK CSS has no
-`:empty`). The five shipped sheets scope theirs, and the card-scope
+`:empty`). The shipped sheets scope theirs, and the card-scope
 gate (`scripts/check-regreet-css-scope.sh`) refuses a bare `frame` selector in any of them or in a docs CSS
 snippet. Writing your own sheet? Copy the header comment's rule:
 `frame.background` (and `frame.background > border` for the inner
@@ -141,17 +171,17 @@ Semantic colors (destructive, success, warning, error) stay the
 toolkit defaults: the look names no hues for them, and inventing any
 would break the same rule.
 
-The bar stays mono on purpose: it keeps its Droid Sans Mono Nerd
-Font Propo, whose glyphs carry the module icons. Everything else that
-reads as UI text (GTK and Qt apps, the greeter, fontconfig sans-serif)
-gets the proportional DejaVu Sans. It is the only proportional face the
-profile already ships (the bar's own fallback file), so it adds zero
-closure. The mono faces stay for terminals and editors only.
+The looks set Inter for the bar and UI text (GTK and Qt apps, the
+greeter, fontconfig sans-serif) and JetBrains Mono for terminals and
+editors; `nocturne` and `matte-ink` put the bar in JetBrains Mono, and
+`matte-ink` uses it everywhere. The profile installs the faces the look
+names (`pkgs.inter`, `pkgs.jetbrains-mono`). Inter ships as a variable
+font, and the bar draws its regular instance.
 
 ## Dark mode, X11 and Flatpak
 
-Each look declares dark or light (`music-desk` light, the other
-four dark): that drives `gtk-application-prefer-dark-theme`, the
+Each look declares dark or light (`linen` light, the other seven
+dark): that drives `gtk-application-prefer-dark-theme`, the
 Adwaita variant on both toolkits, the toolkit keys `apply` and `sync`
 write, and the greeter's dark setting.
 X11 apps through XWayland read the same `settings.ini` and
@@ -188,12 +218,12 @@ base look's, the cursor to the default.
   programs.scoot.stylix.enable = false;
   ```
 - `programs.scoot.stylix.extends` — Type: null or string. Default:
-  `"ginger-night"` with the desktop profile on, null otherwise. The
+  `"hearth"` with the desktop profile on, null otherwise. The
   base the synthesized look extends; it resolves through `looks`, so
   list a custom base there. Null extends nothing: the Stylix palette
   alone.
   ```nix title="home.nix"
-  programs.scoot.stylix.extends = "moonrise";
+  programs.scoot.stylix.extends = "sumi";
   ```
 - `programs.scoot.stylix.wallpaper.enable` — Type: bool. Default:
   `true`. Carry `stylix.image` and its scaling mode into the look.
@@ -206,7 +236,7 @@ base look's, the cursor to the default.
 
 The declared default follows a ladder, highest first: a `look` you
 set, then `stylix` while it is synthesized, then the profile's
-`ginger-night`, then nothing (plain value, `mkDefault`, `mkOverride
+`hearth`, then nothing (plain value, `mkDefault`, `mkOverride
 1200`, the option default). To pin a look under Stylix, set `look`;
 the live choice in `<state>/look.json` still beats the declaration
 until it changes (see `scoot look sync`).
@@ -215,7 +245,7 @@ What changes, by setup:
 
 - Profile users with Stylix and no explicit `look`: GTK and Qt
   colors, mako, fuzzel and the pickers, swaylock, wob and fcitx5 move
-  from ginger-night's palette to Stylix's, matching the compositor
+  from hearth's palette to Stylix's, matching the compositor
   and bar. Compositor and bar colors and fonts, the wallpaper, the
   night temperature, and the terminal, shell, editor and monitor
   files stay as they are.

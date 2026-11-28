@@ -32,9 +32,10 @@
 //! the focus ring follow `selection` when a look overrides it apart from
 //! `accent`, and the selected-row ink follows `background` when
 //! `selection-text` is overridden apart. The defaults coincide
-//! (`selection` defaults to `accent`, `selection-text` to `background`),
-//! and no shipped look overrides either apart, so the shipped looks draw
-//! exactly what the table says (pinned by the goldens below).
+//! (`selection` defaults to `accent`, `selection-text` to `background`).
+//! Most shipped looks set a quiet `selection` apart from `accent`, so
+//! their caret, entry ring and letter tiles draw that fill too (pinned by
+//! the goldens below).
 //!
 //! Depth and motion are optional and off by default (`shadow`, `fill`,
 //! `motion`, `motion-duration-ms`, `motion-bounce`; the shared `[effects]`
