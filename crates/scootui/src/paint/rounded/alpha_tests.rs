@@ -94,8 +94,9 @@ fn an_opaque_stroke_and_edge_paint_the_bytes_main_did() {
 
 #[test]
 fn a_hairline_over_an_opaque_fill_is_the_premixed_color() {
-    // What a look resolves at load (`Color::mix`) and what the stroke
-    // blends at paint time are the same bytes on an opaque surface.
+    // The stroke's blend at paint time and `Color::mix` (what contrast
+    // and the corner restore compute) are the same bytes on an opaque
+    // surface.
     for alpha in [1u8, 20, 26, 46, 128, 254] {
         let mut pixels = flat(40, 24, SURFACE);
         Canvas::new(&mut pixels, 40, 24).unwrap().stroke_rounded(

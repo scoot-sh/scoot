@@ -76,7 +76,7 @@ pub fn format_ratio(ratio: f64) -> String {
 /// (luminance under 0.5) is lightened 26/255 toward white at the top, a light
 /// one darkened 20/255 toward black at the bottom. Kept in step with that
 /// function by hand: this crate is pure and cannot depend on `scootui`.
-fn gradient_stops(surface: &str) -> [String; 2] {
+pub(crate) fn gradient_stops(surface: &str) -> [String; 2] {
     let channel = |i: usize| {
         surface
             .as_bytes()
@@ -245,43 +245,57 @@ pub fn check(look: &ResolvedLook, origin: Origin) -> ContrastReport {
 }
 
 /// The state ladder's text pairs, only for a look with `[state]`: a popup
-/// row's label on its state fill, resolved over the background as the bar
-/// draws it. Labels are `foreground`, and the list's current choice is
-/// `accent` (also while pressed), so those are the pairs held to the
-/// same bars as the labels on the plain background: 4.5 for
-/// `foreground`, 3.0 for `accent`. The hairline and the lit edge are not
-/// text and mark no control, so they are not measured.
+/// row's label on its tinted row, as the bar draws it. Labels are
+/// `foreground`, and the list's current choice is `accent` (also while
+/// pressed), so those are the pairs held to the same bars as the labels
+/// on the plain background: 4.5 for `foreground`, 3.0 for `accent`. The
+/// colors are the bar's own (`[apps.scootbar]` overrides included), and
+/// the tint is measured over the popup's fill: the background, or with a
+/// gradient fill whichever of its two stops the pair reads worst on. The
+/// hairline and the lit edge are not text and outline no control, so they
+/// are not measured.
 fn state_pairs(look: &ResolvedLook, refuses: bool) -> Vec<ContrastPair> {
     let Some(state) = &look.state else {
         return Vec::new();
     };
-    let p = &look.palette;
-    // A malformed hand-built color measures nothing rather than inventing
-    // a fill; the schema refuses one before it reaches here.
-    let Some(colors) = state.colors(p, &p.background, &p.background) else {
-        return Vec::new();
+    let (p, fill) = crate::ladder::bar_colors(look);
+    let surfaces = if fill.as_deref() == Some("gradient") {
+        gradient_stops(&p.background)
+    } else {
+        [p.background.clone(), p.background.clone()]
     };
-    [
-        ("foreground/state-hover", &p.foreground, colors.hover, 4.5),
+    let steps = [
+        ("foreground/state-hover", &p.foreground, state.hover, 4.5),
         (
             "foreground/state-pressed",
             &p.foreground,
-            colors.pressed.clone(),
+            state.pressed,
             4.5,
         ),
-        ("accent/state-selected", &p.accent, colors.selected, 3.0),
-        ("accent/state-pressed", &p.accent, colors.pressed, 3.0),
-    ]
-    .into_iter()
-    .map(|(name, ink, fill, threshold)| ContrastPair {
-        name,
-        foreground: ink.clone(),
-        ratio: ratio(ink, &fill),
-        background: fill,
-        threshold,
-        refuses,
-    })
-    .collect()
+        ("accent/state-selected", &p.accent, state.selected, 3.0),
+        ("accent/state-pressed", &p.accent, state.pressed, 3.0),
+    ];
+    let mut pairs = Vec::with_capacity(steps.len());
+    for (name, ink, step, threshold) in steps {
+        // A malformed hand-built color measures nothing rather than
+        // inventing a fill; the schema refuses one before it reaches here.
+        let worst = surfaces
+            .iter()
+            .filter_map(|surface| step.over(&p, surface))
+            .map(|tinted| (ratio(ink, &tinted), tinted))
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((ratio, background)) = worst {
+            pairs.push(ContrastPair {
+                name,
+                foreground: ink.clone(),
+                background,
+                ratio,
+                threshold,
+                refuses,
+            });
+        }
+    }
+    pairs
 }
 
 #[cfg(test)]

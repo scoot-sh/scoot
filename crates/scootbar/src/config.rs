@@ -2084,20 +2084,21 @@ impl File {
             hover: color_opt(path, "colors.hover", colors.hover.as_ref())?.unwrap_or(accent),
             dim: color("colors.dim", colors.dim.as_ref(), defaults.dim)?,
             urgent: color("colors.urgent", colors.urgent.as_ref(), defaults.urgent)?,
-            state: self.state_colors(path, defaults, background, foreground)?,
+            state: self.state_colors(path, defaults, foreground)?,
         })
     }
 
     /// The state ladder: `None` (paint as always) unless the file sets a
     /// state key; then each key it leaves out is the default step of the
-    /// ladder over this file's `background` ([`StateColors::ladder`]), so
-    /// a hand-written `state-hover` alone is a whole ladder.
+    /// ladder of this file's `foreground` ([`StateColors::ladder`]), so a
+    /// hand-written `state-hover` alone is a whole ladder. Each key is a
+    /// tint, `#rrggbb` or `#rrggbbaa`, blended over the popup at paint
+    /// time, so no background enters it.
     #[cfg(feature = "popup")]
     fn state_colors(
         &self,
         path: &Path,
         defaults: &Theme,
-        background: Color,
         foreground: Color,
     ) -> Result<Option<crate::theme::StateColors>, Error> {
         let colors = &self.colors;
@@ -2109,7 +2110,7 @@ impl File {
             ("colors.highlight", colors.highlight.as_ref()),
         ];
         let [hover, pressed, selected, hairline, highlight] =
-            set.map(|(key, text)| color_opt(path, key, text));
+            set.map(|(key, text)| tint_opt(path, key, text));
         let (hover, pressed, selected, hairline, highlight) =
             (hover?, pressed?, selected?, hairline?, highlight?);
         let any = [hover, pressed, selected, hairline, highlight]
@@ -2118,7 +2119,7 @@ impl File {
         if !any {
             return Ok(defaults.state);
         }
-        let ladder = crate::theme::StateColors::ladder(background, foreground);
+        let ladder = crate::theme::StateColors::ladder(foreground);
         Ok(Some(crate::theme::StateColors {
             hover: hover.unwrap_or(ladder.hover),
             pressed: pressed.unwrap_or(ladder.pressed),
@@ -2135,7 +2136,6 @@ impl File {
         &self,
         _path: &Path,
         defaults: &Theme,
-        _background: Color,
         _foreground: Color,
     ) -> Result<Option<crate::theme::StateColors>, Error> {
         Ok(defaults.state)
@@ -3122,6 +3122,23 @@ fn value(path: &Path, key: &'static str, message: impl fmt::Display) -> Error {
 
 /// A color the file names, or `None` when it names none: a bad one is a
 /// loud error naming its key.
+/// A state-ladder tint under `key` ([`crate::theme::Tint::parse`]).
+#[cfg(feature = "popup")]
+fn tint_opt(
+    path: &Path,
+    key: &'static str,
+    text: Option<&String>,
+) -> Result<Option<crate::theme::Tint>, Error> {
+    text.map(|text| {
+        crate::theme::Tint::parse(text).map_err(|error| Error::Value {
+            path: path.to_owned(),
+            key,
+            message: format!("{text:?}: {error}"),
+        })
+    })
+    .transpose()
+}
+
 fn color_opt(
     path: &Path,
     key: &'static str,

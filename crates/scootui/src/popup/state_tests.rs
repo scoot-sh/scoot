@@ -9,7 +9,7 @@ use crate::color::Color;
 use crate::paint::{Canvas, Shadow, ShadowSpec};
 use crate::testfont;
 use crate::text::Text;
-use crate::theme::{StateColors, Theme};
+use crate::theme::{StateColors, Theme, Tint};
 
 const EM: f32 = 20.0;
 const PAD: u32 = 8;
@@ -139,16 +139,16 @@ fn gray(v: u8) -> Color {
     Color { r: v, g: v, b: v }
 }
 
-/// The default theme with a ladder whose every color is distinct and
-/// none of the theme's own, so a probe names what painted it.
+/// The default theme with an opaque ladder whose every color is distinct
+/// and none of the theme's own, so a probe names what painted it.
 fn laddered() -> Theme {
     Theme {
         state: Some(StateColors {
-            hover: gray(0x31),
-            pressed: gray(0x52),
-            selected: gray(0x43),
-            hairline: gray(0x24),
-            highlight: gray(0x65),
+            hover: Tint::opaque(gray(0x31)),
+            pressed: Tint::opaque(gray(0x52)),
+            selected: Tint::opaque(gray(0x43)),
+            hairline: Tint::opaque(gray(0x24)),
+            highlight: Tint::opaque(gray(0x65)),
         }),
         ..Theme::default()
     }
@@ -249,11 +249,15 @@ fn the_frame_is_the_hairline_and_the_top_edge_is_lit() {
     let (w, h) = (shot.layout.width, shot.layout.height);
     // The frame, all four sides.
     for (x, y) in [(w / 2, 0), (0, h / 2), (w - 1, h / 2), (w / 2, h - 1)] {
-        assert_eq!(shot.at(x, y), state.hairline, "frame ({x}, {y})");
+        assert_eq!(shot.at(x, y), state.hairline.color, "frame ({x}, {y})");
     }
     // The first row inside the frame is lit across, square corners.
     for x in [FRAME, w / 2, w - 1 - FRAME] {
-        assert_eq!(shot.at(x, FRAME), state.highlight, "lit ({x}, {FRAME})");
+        assert_eq!(
+            shot.at(x, FRAME),
+            state.highlight.color,
+            "lit ({x}, {FRAME})"
+        );
     }
     // Below it, the background.
     assert_eq!(shot.at(w / 2, FRAME + 1), theme.background);
@@ -269,15 +273,17 @@ fn a_rounded_frame_keeps_its_corners_cut_and_fades_the_lit_edge() {
     for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
         assert_eq!(alpha(&shot.pixels, w, x, y), 0, "corner ({x}, {y})");
     }
-    assert_eq!(shot.at(w / 2, 0), state.hairline);
-    assert_eq!(shot.at(w / 2, FRAME), state.highlight);
+    assert_eq!(shot.at(w / 2, 0), state.hairline.color);
+    assert_eq!(shot.at(w / 2, FRAME), state.highlight.color);
     // Past the inner arc (radius 9 inside a 1 px frame) the edge is whole;
     // inside the corner square it fades: an opaque pixel there sits
     // strictly between the background and the light.
-    assert_eq!(shot.at(FRAME + 9, FRAME), state.highlight);
+    assert_eq!(shot.at(FRAME + 9, FRAME), state.highlight.color);
     let faded = (FRAME..FRAME + 9).any(|x| {
         let c = shot.at(x, FRAME).r;
-        alpha(&shot.pixels, w, x, FRAME) == 255 && c > theme.background.r && c < state.highlight.r
+        alpha(&shot.pixels, w, x, FRAME) == 255
+            && c > theme.background.r
+            && c < state.highlight.color.r
     });
     assert!(faded, "the lit edge fades across the corner");
 }
@@ -289,22 +295,22 @@ fn hover_press_and_selection_fill_their_rows_with_their_steps() {
     // Rows: 0 text, 1 slider, 2 button, 3 selected button, 4 button.
     let rest = shoot(&theme, |_, _| Interaction::default(), 0);
     assert_eq!(rest.row(2), theme.background, "a resting row is unfilled");
-    assert_eq!(rest.row(3), state.selected, "the current choice");
+    assert_eq!(rest.row(3), state.selected.color, "the current choice");
     assert_eq!(rest.row(4), theme.background);
 
     let hovered = shoot(&theme, hover_on(2), 0);
-    assert_eq!(hovered.row(2), state.hover);
+    assert_eq!(hovered.row(2), state.hover.color);
     assert_eq!(hovered.row(4), theme.background);
 
     // A hovered selected row keeps the stronger step.
     let both = shoot(&theme, hover_on(3), 0);
-    assert_eq!(both.row(3), state.selected);
+    assert_eq!(both.row(3), state.selected.color);
 
     let pressed = shoot(&theme, press_on(4), 0);
-    assert_eq!(pressed.row(4), state.pressed);
+    assert_eq!(pressed.row(4), state.pressed.color);
     // Pressing the selected row shows the press.
     let pressed = shoot(&theme, press_on(3), 0);
-    assert_eq!(pressed.row(3), state.pressed);
+    assert_eq!(pressed.row(3), state.pressed.color);
 }
 
 #[test]
@@ -325,7 +331,7 @@ fn a_press_that_slid_off_its_row_is_no_longer_shown_pressed() {
     );
     // The armed row is unfilled; the row under the pointer is hovered.
     assert_eq!(slid.row(4), theme.background);
-    assert_eq!(slid.row(2), state.hover);
+    assert_eq!(slid.row(2), state.hover.color);
 }
 
 #[test]
@@ -357,9 +363,9 @@ fn the_depth_path_paints_the_ladder_over_its_gradient() {
             255,
         );
         let at = |x, y| rgb(&pixels, w, x, y);
-        assert_eq!(at(w / 2, 0), state.hairline, "r{radius} frame");
-        assert_eq!(at(0, h / 2), state.hairline, "r{radius} side");
-        assert_eq!(at(w / 2, FRAME), state.highlight, "r{radius} lit");
+        assert_eq!(at(w / 2, 0), state.hairline.color, "r{radius} frame");
+        assert_eq!(at(0, h / 2), state.hairline.color, "r{radius} side");
+        assert_eq!(at(w / 2, FRAME), state.highlight.color, "r{radius} lit");
         // The gradient under the frame, not a `dim` ring: the rows inside
         // are the outer shape's gradient.
         let second = at(w / 2, FRAME + 1);
@@ -373,51 +379,183 @@ fn the_depth_path_paints_the_ladder_over_its_gradient() {
             "r{radius} bottom"
         );
         let r = layout.rows()[2];
-        assert_eq!(at(w - 3, r.y0 + 1), state.hover, "r{radius} hover");
+        assert_eq!(at(w - 3, r.y0 + 1), state.hover.color, "r{radius} hover");
         assert_eq!(alpha(&pixels, w, w / 2, h / 2), 255);
     }
 }
 
+/// `under` (premultiplied alpha byte) after a source-over blend at
+/// `alpha` of an opaque source: what `Canvas::blend` does to the alpha.
+fn over_alpha(under: u8, alpha: u8) -> u8 {
+    ((255 * u32::from(alpha) + u32::from(under) * (255 - u32::from(alpha)) + 127) / 255) as u8
+}
+
 #[test]
-fn a_translucent_depth_popup_keeps_its_hairline_translucent() {
-    let theme = laddered();
+fn a_translucent_ladder_on_a_translucent_popup_is_a_tint_layer_on_the_fill() {
+    let theme = Theme {
+        state: Some(StateColors::ladder(Theme::default().foreground)),
+        ..Theme::default()
+    };
+    let state = theme.state.unwrap();
     let content = sample();
     let mut layout = Layout::default();
     layout.compute(&content, &text(), EM, PAD, FRAME);
     let (w, h) = (layout.width, layout.height);
-    let round = Round::new(0, FRAME, w, h);
+    for radius in [0, 10] {
+        let round = Round::new(radius, FRAME, w, h);
+        let mut pixels = vec![0u8; (w * h * 4) as usize];
+        let mut canvas = Canvas::new(&mut pixels, w, h).unwrap();
+        paint_depth(
+            &mut canvas,
+            &mut text(),
+            &theme,
+            &content,
+            &layout,
+            &Interaction::default(),
+            EM,
+            &round,
+            (0, 0),
+            None,
+            (theme.background, theme.background),
+            200,
+        );
+        // The fill keeps the popup's own alpha; the frame and the lit row
+        // are their tint over it, each blended once at its own alpha: never
+        // opaque, never less opaque than the fill.
+        let fill = alpha(&pixels, w, w / 2, h / 2);
+        assert_eq!(fill, 200, "r{radius} fill");
+        assert_eq!(
+            alpha(&pixels, w, w / 2, 0),
+            over_alpha(200, state.hairline.alpha),
+            "r{radius} frame"
+        );
+        assert_eq!(
+            alpha(&pixels, w, w / 2, FRAME),
+            over_alpha(200, state.highlight.alpha),
+            "r{radius} lit row"
+        );
+    }
+}
+
+/// A list of plain buttons (none selected), so every row can be hovered.
+fn buttons() -> Content {
+    let mut content = Content::default();
+    for i in 0..8 {
+        assert!(content.button(format_args!("a{i}"), "pick", Some(i), false, false));
+    }
+    content
+}
+
+/// `content` painted on the depth path with a gradient fill `fill` and
+/// the default ladder of `fg`, hovering `hovered`.
+fn gradient_shot(
+    content: &Content,
+    layout: &Layout,
+    background: Color,
+    fg: Color,
+    fill: (Color, Color),
+    hovered: Option<usize>,
+) -> Vec<u8> {
+    let theme = Theme {
+        background,
+        foreground: fg,
+        state: Some(StateColors::ladder(fg)),
+        ..Theme::default()
+    };
+    let (w, h) = (layout.width, layout.height);
+    let interaction = match hovered {
+        Some(row) => hover_on(row)(content, layout),
+        None => Interaction::default(),
+    };
+    let round = Round::new(8, FRAME, w, h);
     let mut pixels = vec![0u8; (w * h * 4) as usize];
     let mut canvas = Canvas::new(&mut pixels, w, h).unwrap();
     paint_depth(
         &mut canvas,
         &mut text(),
         &theme,
-        &content,
-        &layout,
-        &Interaction::default(),
+        content,
+        layout,
+        &interaction,
         EM,
         &round,
         (0, 0),
         None,
-        (theme.background, theme.background),
-        200,
+        fill,
+        255,
     );
-    // Neither the frame nor the lit edge turns the popup opaque past what
-    // the fill's own translucency stacks to.
-    for (x, y) in [(w / 2, 0), (w / 2, FRAME), (w / 2, h / 2)] {
-        assert!(alpha(&pixels, w, x, y) < 255, "({x}, {y})");
+    pixels
+}
+
+/// A dark look and a light one, each with the gradient `FillStyle` paints.
+fn gradient_looks() -> [(&'static str, Color, Color, (Color, Color)); 2] {
+    let dark = Color {
+        r: 0x2b,
+        g: 0x36,
+        b: 0x48,
+    };
+    let light = gray(0xf0);
+    [
+        ("dark", dark, gray(0xf6), (dark.mix(gray(255), 26), dark)),
+        ("light", light, gray(0x20), (light, light.mix(gray(0), 20))),
+    ]
+}
+
+#[test]
+fn on_a_gradient_hover_moves_every_row_toward_the_foreground() {
+    let content = buttons();
+    let mut layout = Layout::default();
+    layout.compute(&content, &text(), EM, PAD, FRAME);
+    let w = layout.width;
+    for (name, background, fg, fill) in gradient_looks() {
+        let rest = gradient_shot(&content, &layout, background, fg, fill, None);
+        for row in 0..content.widgets().len() {
+            let hovered = gradient_shot(&content, &layout, background, fg, fill, Some(row));
+            let r = layout.rows()[row];
+            for y in [r.y0 + 1, r.y1 - 2] {
+                let (before, after) = (rgb(&rest, w, w - 3, y), rgb(&hovered, w, w - 3, y));
+                let toward = |c: Color| i32::from(fg.r).abs_diff(i32::from(c.r));
+                assert!(
+                    toward(after) < toward(before),
+                    "{name} row {row} y {y}: {before:?} -> {after:?}"
+                );
+            }
+        }
     }
 }
 
 #[test]
-fn the_default_ladder_is_the_foreground_at_each_step_over_the_surface() {
-    let theme = Theme::default();
-    let ladder = StateColors::ladder(theme.background, theme.foreground);
-    assert_eq!(ladder.hover, theme.background.mix(theme.foreground, 20));
-    assert_eq!(ladder.pressed, theme.background.mix(theme.foreground, 56));
-    assert_eq!(ladder.selected, theme.background.mix(theme.foreground, 46));
-    assert_eq!(ladder.hairline, theme.background.mix(theme.foreground, 26));
-    assert_eq!(ladder.highlight, theme.background.mix(gray(255), 15));
+fn on_a_gradient_the_lit_edge_is_lighter_than_the_row_under_it() {
+    let content = buttons();
+    let mut layout = Layout::default();
+    layout.compute(&content, &text(), EM, PAD, FRAME);
+    let w = layout.width;
+    for (name, background, fg, fill) in gradient_looks() {
+        let pixels = gradient_shot(&content, &layout, background, fg, fill, None);
+        let (lit, under) = (
+            rgb(&pixels, w, w / 2, FRAME),
+            rgb(&pixels, w, w / 2, FRAME + 1),
+        );
+        assert!(lit.r > under.r, "{name}: lit {lit:?} over {under:?}");
+    }
+}
+
+#[test]
+fn the_default_ladder_is_the_foreground_at_each_step() {
+    let fg = Theme::default().foreground;
+    let ladder = StateColors::ladder(fg);
+    let at = |alpha| Tint { color: fg, alpha };
+    assert_eq!(ladder.hover, at(20));
+    assert_eq!(ladder.pressed, at(56));
+    assert_eq!(ladder.selected, at(46));
+    assert_eq!(ladder.hairline, at(26));
+    assert_eq!(
+        ladder.highlight,
+        Tint {
+            color: gray(255),
+            alpha: 15
+        }
+    );
     // Each step is the look format's alpha, rounded as scoot-look does.
     for (step, alpha) in [
         (StateColors::HOVER, 0.08),
@@ -431,8 +569,45 @@ fn the_default_ladder_is_the_foreground_at_each_step_over_the_surface() {
 }
 
 #[test]
+fn a_tint_parses_six_or_eight_digits_strictly() {
+    let c = Color {
+        r: 0xcd,
+        g: 0xd6,
+        b: 0xf4,
+    };
+    assert_eq!(Tint::parse("#cdd6f4"), Ok(Tint::opaque(c)));
+    assert_eq!(
+        Tint::parse("#CDD6F414"),
+        Ok(Tint {
+            color: c,
+            alpha: 0x14
+        })
+    );
+    assert_eq!(Tint::parse("#cdd6f414").unwrap().to_string(), "#cdd6f414");
+    assert_eq!(Tint::opaque(c).to_string(), "#cdd6f4");
+    for bad in [
+        "",
+        "#",
+        "#cdd6f",
+        "#cdd6f41",
+        "#cdd6f4141",
+        "cdd6f414",
+        "#cdd6f4g4",
+        " #cdd6f4",
+        "#cdd6féé",
+        "#cdé6f414",
+    ] {
+        assert!(Tint::parse(bad).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
 fn a_warm_laddered_popup_allocates_nothing() {
-    let theme = laddered();
+    // Translucent tints: the blended row, frame and lit-edge paths.
+    let theme = Theme {
+        state: Some(StateColors::ladder(Theme::default().foreground)),
+        ..Theme::default()
+    };
     let content = sample();
     let mut text = text();
     let mut layout = Layout::default();

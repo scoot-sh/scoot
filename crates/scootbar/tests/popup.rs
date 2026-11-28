@@ -1108,19 +1108,27 @@ mod shadowless_motion {
 }
 
 /// A state ladder (what a look's `[state]` renders, here written by hand)
-/// on a live compositor: reloaded into an open popup, the frame is the
-/// hairline, the first row inside it is lit, and the keyboard cursor's
-/// row is the hover fill, all read back from scoot's screenshot.
+/// on a live compositor: reloaded into the bar, the popup's frame is the
+/// hairline tint blended over its fill, the first row inside it is lit,
+/// and the keyboard cursor's row is the hover tint over the fill, all
+/// read back from scoot's screenshot.
 #[test]
 fn a_state_ladder_draws_the_hairline_the_lit_edge_and_the_hover_fill() {
-    const HAIRLINE: &str = "#2a3a4a";
-    const HIGHLIGHT: &str = "#203040";
-    const HOVER: &str = "#334455";
+    // Translucent tints, as a look renders them: white at 0x40, 0x30
+    // and 0x20 out of 255, blended over the popup's `BAR` fill.
+    const HAIRLINE_TINT: &str = "#ffffff40";
+    const HIGHLIGHT_TINT: &str = "#ffffff30";
+    const HOVER_TINT: &str = "#ffffff20";
+    // What each reads as over `BAR` (#102030), by `Canvas::blend`'s
+    // rounding: (c × (255 − a) + 255 × a + 127) / 255 per channel.
+    const HAIRLINE: &str = "#4c5864";
+    const HIGHLIGHT: &str = "#3d4a57";
+    const HOVER: &str = "#2e3c4a";
     let Some(mut rig) = Rig::start("popup-ladder") else {
         return;
     };
     let ladder = format!(
-        "hairline = \"{HAIRLINE}\"\nhighlight = \"{HIGHLIGHT}\"\nstate-hover = \"{HOVER}\"\n"
+        "hairline = \"{HAIRLINE_TINT}\"\nhighlight = \"{HIGHLIGHT_TINT}\"\nstate-hover = \"{HOVER_TINT}\"\n"
     );
     fs::write(
         &rig.file,

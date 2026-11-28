@@ -6,7 +6,7 @@ use super::tests::read;
 #[cfg(feature = "popup")]
 use crate::color::Color;
 #[cfg(feature = "popup")]
-use crate::theme::StateColors;
+use crate::theme::{StateColors, Tint};
 
 #[test]
 fn without_state_keys_the_theme_has_no_ladder() {
@@ -23,33 +23,37 @@ fn color(text: &str) -> Color {
 #[cfg(feature = "popup")]
 fn every_state_key_reads_as_written() {
     let config = read(
-        "[colors]\nstate-hover = \"#010101\"\nstate-pressed = \"#020202\"\nstate-selected = \"#030303\"\nhairline = \"#040404\"\nhighlight = \"#050505\"\n",
+        "[colors]\nstate-hover = \"#010101\"\nstate-pressed = \"#02020280\"\nstate-selected = \"#030303\"\nhairline = \"#0404041A\"\nhighlight = \"#05050500\"\n",
     )
     .unwrap();
+    let at = |text, alpha| Tint {
+        color: color(text),
+        alpha,
+    };
     assert_eq!(
         config.theme.state,
         Some(StateColors {
-            hover: color("#010101"),
-            pressed: color("#020202"),
-            selected: color("#030303"),
-            hairline: color("#040404"),
-            highlight: color("#050505"),
+            hover: at("#010101", 255),
+            pressed: at("#020202", 0x80),
+            selected: at("#030303", 255),
+            hairline: at("#040404", 0x1a),
+            highlight: at("#050505", 0),
         })
     );
 }
 
 #[test]
 #[cfg(feature = "popup")]
-fn one_state_key_fills_the_rest_from_the_ladder_over_this_background() {
+fn one_state_key_fills_the_rest_from_the_ladder_of_this_foreground() {
     let config = read(
         "[colors]\nbackground = \"#202020\"\nforeground = \"#e0e0e0\"\nhairline = \"#ff0000\"\n",
     )
     .unwrap();
-    let ladder = StateColors::ladder(color("#202020"), color("#e0e0e0"));
+    let ladder = StateColors::ladder(color("#e0e0e0"));
     assert_eq!(
         config.theme.state,
         Some(StateColors {
-            hairline: color("#ff0000"),
+            hairline: Tint::opaque(color("#ff0000")),
             ..ladder
         })
     );
@@ -65,11 +69,13 @@ fn a_bad_state_color_is_refused_by_its_key() {
         "hairline",
         "highlight",
     ] {
-        let error = read(&format!("[colors]\n{key} = \"grey\"\n")).unwrap_err();
-        assert!(
-            error.to_string().contains(&format!("colors.{key}")),
-            "{key}: {error}"
-        );
+        for bad in ["grey", "#0101010", "#01010101ff", "#01010g"] {
+            let error = read(&format!("[colors]\n{key} = \"{bad}\"\n")).unwrap_err();
+            assert!(
+                error.to_string().contains(&format!("colors.{key}")),
+                "{key} {bad}: {error}"
+            );
+        }
     }
 }
 
@@ -137,6 +143,6 @@ theme = "Adwaita"
     let config = read(&fragment).unwrap_or_else(|e| panic!("{e}\n{fragment}"));
     assert_eq!(
         config.theme.state,
-        Some(StateColors::ladder(color("#2B3648"), color("#F6EEDC")))
+        Some(StateColors::ladder(color("#F6EEDC")))
     );
 }

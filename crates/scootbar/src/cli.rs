@@ -1852,16 +1852,6 @@ impl Given {
         if let Some(foreground) = self.foreground {
             base.theme.foreground = foreground;
         }
-        // A state ladder from the file or the look was resolved over the
-        // colors these flags just replaced: re-derive the default ladder
-        // over the flags' colors, as the look layer does under a user
-        // file's background.
-        if (self.background.is_some() || self.foreground.is_some()) && base.theme.state.is_some() {
-            base.theme.state = Some(crate::theme::StateColors::ladder(
-                base.theme.background,
-                base.theme.foreground,
-            ));
-        }
         if let Some(font) = &self.font {
             base.font = Some(font.clone());
         }

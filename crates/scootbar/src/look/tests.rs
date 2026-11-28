@@ -732,38 +732,35 @@ fn merged_value_errors_name_the_file_once() {
 
 #[test]
 #[cfg(feature = "popup")]
-fn a_user_background_rederives_the_looks_state_ladder() {
+fn the_looks_tints_merge_per_key_under_a_users_colors() {
     use crate::color::Color;
-    use crate::theme::StateColors;
+    use crate::theme::Tint;
     let layer = value(
-        "[colors]\nbackground = \"#222222\"\nforeground = \"#dddddd\"\nstate-hover = \"#010101\"\nstate-pressed = \"#020202\"\nstate-selected = \"#030303\"\nhairline = \"#040404\"\nhighlight = \"#050505\"\n",
+        "[colors]\nbackground = \"#222222\"\nforeground = \"#dddddd\"\nstate-hover = \"#dddddd14\"\nstate-pressed = \"#dddddd38\"\nstate-selected = \"#ffa45c40\"\nhairline = \"#dddddd1a\"\nhighlight = \"#ffffff0f\"\n",
     );
-    // The look's own colors stand while the user sets neither surface.
-    let user = value("[colors]\naccent = \"#999999\"\n");
-    let (merged, _, _) = merge(&user, &layer, &FULL, &origin()).expect("merges");
-    let config = config::config_from_value(merged, Path::new("bar.toml")).expect("parses");
-    assert_eq!(
-        config.theme.state.map(|s| s.hover.to_string()).as_deref(),
-        Some("#010101")
-    );
-    // A user background: the default ladder over it and the look's
-    // foreground, not the look's colors mixed for another surface.
+    let tint = |text: &str| Tint::parse(text).unwrap();
+    // A user background: the look's tints stand untouched, roles and
+    // alphas included. They are blended over whatever the popup draws, so
+    // they lift the user's surface as they lifted the look's.
     let user = value("[colors]\nbackground = \"#800000\"\n");
     let (merged, _, _) = merge(&user, &layer, &FULL, &origin()).expect("merges");
     let config = config::config_from_value(merged, Path::new("bar.toml")).expect("parses");
-    let parse = |text| Color::parse(text).unwrap();
+    assert_eq!(config.theme.background, Color::parse("#800000").unwrap());
+    let state = config.theme.state.expect("a ladder");
+    assert_eq!(state.hover, tint("#dddddd14"));
     assert_eq!(
-        config.theme.state,
-        Some(StateColors::ladder(parse("#800000"), parse("#dddddd")))
+        state.selected,
+        tint("#ffa45c40"),
+        "the look's role and alpha"
     );
-    // A user state key of its own: everything the user and the look said
-    // stands, the user's key winning.
+    // A user state key of its own wins that key; the look's others stand.
     let user = value("[colors]\nbackground = \"#800000\"\nhairline = \"#0a0a0a\"\n");
     let (merged, _, _) = merge(&user, &layer, &FULL, &origin()).expect("merges");
     let config = config::config_from_value(merged, Path::new("bar.toml")).expect("parses");
     let state = config.theme.state.expect("a ladder");
-    assert_eq!(state.hairline.to_string(), "#0a0a0a");
-    assert_eq!(state.hover.to_string(), "#010101");
+    assert_eq!(state.hairline, tint("#0a0a0a"));
+    assert_eq!(state.hover, tint("#dddddd14"));
+    assert_eq!(state.pressed, tint("#dddddd38"));
     // No ladder in the look: a user background adds none.
     let plain = value("[colors]\nbackground = \"#222222\"\n");
     let (merged, _, _) = merge(

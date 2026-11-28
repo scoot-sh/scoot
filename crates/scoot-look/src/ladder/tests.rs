@@ -181,50 +181,46 @@ fn extends_layers_state_key_by_key() {
 }
 
 #[test]
-fn the_bar_fragment_carries_the_ladder_resolved_over_the_background() {
+fn the_bar_fragment_carries_each_step_as_a_tint() {
     let look = look_with("[state]\n");
     let colors = bar_colors(&look, &popup_inputs());
-    // Moonrise: background #2B3648, foreground #F6EEDC.
-    let over = |to: &str, alpha: f64| {
-        toml::Value::String(mix("#2B3648", to, alpha_byte(alpha).unwrap()).unwrap())
-    };
-    assert_eq!(colors["state-hover"], over("#F6EEDC", 0.08));
-    assert_eq!(colors["state-pressed"], over("#F6EEDC", 0.22));
-    assert_eq!(colors["state-selected"], over("#F6EEDC", 0.18));
-    assert_eq!(colors["hairline"], over("#F6EEDC", 0.10));
-    assert_eq!(colors["highlight"], over("#ffffff", 0.06));
-    // Concretely, so a change to the formula shows here.
-    assert_eq!(colors["state-hover"].as_str(), Some("#3b4454"));
-}
-
-#[test]
-fn a_gradient_fill_lights_the_edge_over_its_lightened_top() {
-    let look = look_with("[effects]\nfill = \"gradient\"\n\n[state]\n");
+    // Moonrise's foreground #F6EEDC at 20, 56, 46 and 26 out of 255; white
+    // at 15. The bar blends each over what its popup drew.
+    for (key, tint) in [
+        ("state-hover", "#f6eedc14"),
+        ("state-pressed", "#f6eedc38"),
+        ("state-selected", "#f6eedc2e"),
+        ("hairline", "#f6eedc1a"),
+        ("highlight", "#ffffff0f"),
+    ] {
+        assert_eq!(colors[key].as_str(), Some(tint), "{key}");
+        assert!(crate::grammar::is_hex_tint(tint));
+    }
+    let look = look_with(
+        "[state]\nselected = { role = \"accent\", alpha = 1.0 }\nhighlight = { role = \"black\", alpha = 0.0 }\n",
+    );
     let colors = bar_colors(&look, &popup_inputs());
-    let top = mix("#2B3648", "#ffffff", 26).unwrap();
-    assert_eq!(
-        colors["highlight"].as_str(),
-        mix(&top, "#ffffff", 15).as_deref()
-    );
-    // The fills stay over the background.
-    assert_eq!(
-        colors["state-hover"].as_str(),
-        mix("#2B3648", "#F6EEDC", 20).as_deref()
-    );
+    assert_eq!(colors["state-selected"].as_str(), Some("#ffa45cff"));
+    assert_eq!(colors["highlight"].as_str(), Some("#00000000"));
 }
 
 #[test]
-fn a_light_surface_keeps_its_own_top_under_a_gradient() {
-    assert_eq!(
-        fill_top("#f5f5f5", Some("gradient")).as_deref(),
-        Some("#f5f5f5")
+fn a_gradient_fill_or_another_background_changes_no_tint() {
+    // The tints are blended over the actual rows at paint time, so the
+    // fill style and the surface never enter them.
+    let solid = bar_colors(&look_with("[state]\n"), &popup_inputs());
+    let gradient = bar_colors(
+        &look_with("[effects]\nfill = \"gradient\"\n\n[state]\n"),
+        &popup_inputs(),
     );
-    assert_eq!(fill_top("#202020", None).as_deref(), Some("#202020"));
-    assert_eq!(
-        fill_top("#202020", Some("solid")).as_deref(),
-        Some("#202020")
+    let moved = bar_colors(
+        &look_with("[state]\n\n[apps.scootbar]\n\"colors.background\" = \"#000000\"\n"),
+        &popup_inputs(),
     );
-    assert_eq!(fill_top("bad", None), None);
+    for key in STATE_KEYS {
+        assert_eq!(solid[key], gradient[key], "{key}");
+        assert_eq!(solid[key], moved[key], "{key}");
+    }
 }
 
 #[test]
@@ -273,7 +269,7 @@ fn a_hand_built_look_with_a_bad_alpha_or_color_is_refused_at_render() {
     }
     assert!(render_bar(&look, &popup_inputs()).is_err());
     let mut look = look_with("[state]\n");
-    look.palette.background = "navy".to_string();
+    look.palette.foreground = "navy".to_string();
     assert!(render_bar(&look, &popup_inputs()).is_err());
     // Contrast measures nothing for it rather than inventing a fill.
     let report = check(&look, Origin::Shipped);
@@ -328,26 +324,46 @@ fn a_ladder_that_drowns_the_labels_refuses_a_shipped_look_and_warns_a_users() {
 }
 
 #[test]
-fn the_ladder_mixes_over_the_bars_overridden_colors() {
+fn the_tints_and_their_contrast_follow_the_bars_overridden_colors() {
     let look = look_with(
-        "[state]\n\n[apps.scootbar]\n\"colors.background\" = \"#000000\"\n\"colors.foreground\" = \"#ffffff\"\n\"bar.fill\" = \"gradient\"\n",
+        "[state]\n\n[apps.scootbar]\n\"colors.background\" = \"#000000\"\n\"colors.foreground\" = \"#ffffff\"\n",
     );
     let colors = bar_colors(&look, &popup_inputs());
     assert_eq!(colors["background"].as_str(), Some("#000000"));
-    assert_eq!(
-        colors["state-hover"].as_str(),
-        Some("#141414"),
-        "white at 20/255 over black"
-    );
-    let top = mix("#000000", "#ffffff", 26).unwrap();
-    assert_eq!(
-        colors["highlight"].as_str(),
-        mix(&top, "#ffffff", 15).as_deref()
-    );
+    assert_eq!(colors["state-hover"].as_str(), Some("#ffffff14"));
+    // Contrast measures the overridden pair: white on white at 20/255
+    // over black.
+    let report = check(&look, Origin::Shipped);
+    let hover = pair(&report, "foreground/state-hover").unwrap();
+    assert_eq!(hover.foreground, "#ffffff");
+    assert_eq!(hover.background, "#141414");
     // And an override of a state color itself wins over the derived one.
     let look = look_with("[state]\n\n[apps.scootbar]\n\"colors.hairline\" = \"#123456\"\n");
     assert_eq!(
         bar_colors(&look, &popup_inputs())["hairline"].as_str(),
         Some("#123456")
+    );
+}
+
+#[test]
+fn on_a_gradient_contrast_measures_the_worse_stop() {
+    let solid = check(&look_with("[state]\n"), Origin::Shipped);
+    let gradient = check(
+        &look_with("[effects]\nfill = \"gradient\"\n\n[state]\n"),
+        Origin::Shipped,
+    );
+    let name = "foreground/state-hover";
+    let (solid, gradient) = (pair(&solid, name).unwrap(), pair(&gradient, name).unwrap());
+    // Moonrise's gradient lightens the top toward its light foreground, so
+    // the top stop reads worse than the background alone.
+    assert!(
+        gradient.ratio < solid.ratio,
+        "{} vs {}",
+        gradient.ratio,
+        solid.ratio
+    );
+    assert_eq!(
+        gradient.background,
+        mix(&mix("#2B3648", "#ffffff", 26).unwrap(), "#F6EEDC", 20).unwrap()
     );
 }

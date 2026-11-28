@@ -5,11 +5,13 @@
 //! A look opts in by writing a `[state]` table (an empty one takes every
 //! default). Each key is `{ role, alpha }`: `role` is `foreground`,
 //! `accent`, `white` or `black` (default `foreground`; `white` for
-//! `highlight`), `alpha` 0.0 to 1.0. The ladder resolves to plain
-//! `#rrggbb` once, here, against the surface each element sits on, so an
-//! app paints the same plain fills it always did and computes nothing per
-//! frame. A look without `[state]` resolves to `None` and renders exactly
-//! the fragments it did before the table existed.
+//! `highlight`), `alpha` 0.0 to 1.0. Each step renders as a tint,
+//! `#rrggbbaa` (the role's color and the alpha as a byte), resolved once
+//! here; the bar blends it over whatever its popup drew (a solid fill, a
+//! gradient's rows, a translucent surface), so the step lifts the pixels
+//! it actually sits on and nothing has to predict the surface. A look
+//! without `[state]` resolves to `None` and renders exactly the fragments
+//! it did before the table existed.
 
 use serde::Deserialize;
 
@@ -154,13 +156,22 @@ pub struct Step {
 }
 
 impl Step {
-    /// The step over `surface` (`#rrggbb`): the role's color moved
-    /// `alpha` of the way from the surface, as `scootui::color::Color::mix`
-    /// does with `(alpha × 255).round()` out of 255. `None` if a color is
-    /// not `#rrggbb` (a hand-built look; the schema refuses it before).
+    /// The step as the tint the bar paints: the role's `#rrggbb` with the
+    /// alpha appended as a byte, `#rrggbbaa` (`(alpha × 255).round()`),
+    /// blended over whatever the popup drew at paint time. `None` if the
+    /// role's color is not `#rrggbb` or the alpha is outside 0.0 to 1.0 (a
+    /// hand-built look; the schema refuses both before).
+    pub fn tint(self, palette: &Palette) -> Option<String> {
+        let alpha = alpha_byte(self.alpha)?;
+        let [r, g, b] = rgb(self.role.hex(palette))?;
+        Some(format!("#{r:02x}{g:02x}{b:02x}{alpha:02x}"))
+    }
+
+    /// The step as it reads over the opaque `surface` (`#rrggbb`): the
+    /// role's color moved `alpha` of the way from it, as the blend paints
+    /// it. What contrast measures.
     pub fn over(self, palette: &Palette, surface: &str) -> Option<String> {
-        let toward = alpha_byte(self.alpha)?;
-        mix(surface, self.role.hex(palette), toward)
+        mix(surface, self.role.hex(palette), alpha_byte(self.alpha)?)
     }
 }
 
@@ -174,30 +185,43 @@ pub struct State {
     pub highlight: Step,
 }
 
-/// The ladder as colors, for one surface.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StateColors {
-    pub hover: String,
-    pub pressed: String,
-    pub selected: String,
-    pub hairline: String,
-    pub highlight: String,
+impl State {
+    /// The five tints by their `bar.toml` `[colors]` key, in that file's
+    /// order of documentation. `None` as [`Step::tint`].
+    pub fn tints(&self, palette: &Palette) -> Option<[(&'static str, String); 5]> {
+        Some([
+            ("state-hover", self.hover.tint(palette)?),
+            ("state-pressed", self.pressed.tint(palette)?),
+            ("state-selected", self.selected.tint(palette)?),
+            ("hairline", self.hairline.tint(palette)?),
+            ("highlight", self.highlight.tint(palette)?),
+        ])
+    }
 }
 
-impl State {
-    /// Every step over `surface`, except `highlight`, over `top`: the
-    /// first row of the fill the lit edge is drawn on, which a gradient
-    /// fill lightens. `None` for a color that is not `#rrggbb` or an alpha
-    /// outside 0.0 to 1.0 (a hand-built look; the schema refuses both).
-    pub fn colors(&self, palette: &Palette, surface: &str, top: &str) -> Option<StateColors> {
-        Some(StateColors {
-            hover: self.hover.over(palette, surface)?,
-            pressed: self.pressed.over(palette, surface)?,
-            selected: self.selected.over(palette, surface)?,
-            hairline: self.hairline.over(palette, surface)?,
-            highlight: self.highlight.over(palette, top)?,
-        })
+/// The palette and fill style the bar ends up drawing popups with: the
+/// look's, with an `[apps.scootbar]` override of `colors.background`,
+/// `colors.foreground`, `colors.accent` or `bar.fill` in their place. The
+/// tints take their role colors from it and contrast measures over it, so
+/// the two never disagree about which colors are on screen.
+pub(crate) fn bar_colors(look: &crate::ResolvedLook) -> (Palette, Option<String>) {
+    let mut palette = look.palette.clone();
+    let mut fill = look.effects.fill.clone();
+    if let Some(overrides) = look.apps.get("scootbar") {
+        if let Some(toml::Value::String(style)) = overrides.get("bar.fill") {
+            fill = Some(style.clone());
+        }
+        for (key, role) in [
+            ("colors.background", &mut palette.background),
+            ("colors.foreground", &mut palette.foreground),
+            ("colors.accent", &mut palette.accent),
+        ] {
+            if let Some(toml::Value::String(color)) = overrides.get(key) {
+                color.clone_into(role);
+            }
+        }
     }
+    (palette, fill)
 }
 
 /// An alpha (0.0 to 1.0) out of 255, rounded half away from zero.
@@ -231,18 +255,6 @@ pub(crate) fn mix(from: &str, to: &str, toward: u8) -> Option<String> {
         channel(1),
         channel(2)
     ))
-}
-
-/// The first row of a popup fill over `surface` for the look's
-/// `effects.fill`: a gradient puts the light at the top of a dark surface
-/// (26/255 toward white, `scootui::effects::FillStyle::stops`), and a
-/// light surface keeps its own color there. Solid (or unset): `surface`.
-pub fn fill_top(surface: &str, fill: Option<&str>) -> Option<String> {
-    if fill == Some("gradient") && crate::contrast::luminance(surface) < 0.5 {
-        mix(surface, "#ffffff", 26)
-    } else {
-        rgb(surface).map(|_| surface.to_string())
-    }
 }
 
 #[cfg(test)]

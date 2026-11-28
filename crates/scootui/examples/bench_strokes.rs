@@ -113,7 +113,7 @@ fn main() {
     let mut pbuf = vec![0u8; (pw * ph * 4) as usize];
     println!("popup {pw}x{ph}");
     let laddered = Theme {
-        state: Some(StateColors::ladder(theme.background, theme.foreground)),
+        state: Some(StateColors::ladder(theme.foreground)),
         ..theme
     };
     for (name, theme) in [

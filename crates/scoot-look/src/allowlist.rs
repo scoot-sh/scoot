@@ -18,7 +18,8 @@
 //! bar's surface.
 
 use crate::grammar::{
-    GrammarError, check_glyph, check_relative_path, is_hex_color, is_identifier, is_image_file_name,
+    GrammarError, check_glyph, check_relative_path, is_hex_color, is_hex_tint, is_identifier,
+    is_image_file_name,
 };
 
 /// Dotted keys a look may set in scoot's fragment.
@@ -376,6 +377,9 @@ fn is_output_name(name: &str) -> bool {
 pub enum ValueKind {
     /// Exactly `#rrggbb`.
     Color,
+    /// `#rrggbb` (opaque) or `#rrggbbaa` (a color at an alpha): the bar's
+    /// state-ladder tints.
+    Tint,
     /// A TOML integer in `min..=max`.
     IntRange { min: i64, max: i64 },
     /// `0.0..=1.0`: a float, or an integer `0` or `1`, like the bar's own
@@ -435,17 +439,13 @@ pub fn value_kind(app: &str, key: &str) -> Option<ValueKind> {
             _ => None,
         },
         "scootbar" => match key {
-            "colors.background"
-            | "colors.foreground"
-            | "colors.accent"
-            | "colors.hover"
-            | "colors.dim"
-            | "colors.urgent"
-            | "colors.state-hover"
+            "colors.background" | "colors.foreground" | "colors.accent" | "colors.hover"
+            | "colors.dim" | "colors.urgent" => Some(ValueKind::Color),
+            "colors.state-hover"
             | "colors.state-pressed"
             | "colors.state-selected"
             | "colors.hairline"
-            | "colors.highlight" => Some(ValueKind::Color),
+            | "colors.highlight" => Some(ValueKind::Tint),
             "bar.radius" | "bar.popup-radius" => Some(ValueKind::IntRange { min: 0, max: 512 }),
             "bar.opacity" => Some(ValueKind::Opacity),
             "bar.font-size" => Some(ValueKind::IntRange { min: 1, max: 256 }),
@@ -557,6 +557,8 @@ pub fn check_app_value(app: &str, key: &str, value: &toml::Value) -> Option<Gram
         (ValueKind::Color, toml::Value::String(s)) => {
             (!is_hex_color(s)).then(|| refused("must be exactly #rrggbb".to_string()))?
         }
+        (ValueKind::Tint, toml::Value::String(s)) => (!is_hex_tint(s))
+            .then(|| refused("must be exactly #rrggbb or #rrggbbaa".to_string()))?,
         (ValueKind::IntRange { min, max }, toml::Value::Integer(i)) => {
             (!(min..=max).contains(i)).then(|| {
                 refused(format!("must be a whole number from {min} to {max}"))
@@ -630,6 +632,7 @@ pub fn check_app_value(app: &str, key: &str, value: &toml::Value) -> Option<Gram
         (ValueKind::Bool, toml::Value::Boolean(_)) => None,
         _ => refused(match kind {
             ValueKind::Color => "must be exactly #rrggbb".to_string(),
+            ValueKind::Tint => "must be exactly #rrggbb or #rrggbbaa".to_string(),
             ValueKind::IntRange { min, max } => {
                 format!("must be a whole number from {min} to {max}")
             }

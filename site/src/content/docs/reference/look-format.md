@@ -142,6 +142,7 @@ value gets only a length check.
 | Key | Value |
 |---|---|
 | color keys (`appearance.*_color`, `colors.*`, `wallpaper.color`, `wallpaper.fill`, `workspaces.*-color`) | exactly `#rrggbb` |
+| scootbar state keys (`colors.state-hover`, `colors.state-pressed`, `colors.state-selected`, `colors.hairline`, `colors.highlight`) | exactly `#rrggbb` (opaque) or `#rrggbbaa` (alpha last) |
 | `appearance.focus_ring_width`, `appearance.focus_ring_inactive_width`, `appearance.corner_radius` | whole number, 0 to 64 |
 | `appearance.cursor_size` | whole number, 4 to 256 |
 | `appearance.cursor_theme`, shell `font` | identifier (see Values) |
@@ -208,15 +209,20 @@ hairline = { alpha = 0.14 }
 highlight = { alpha = 0.10 }
 ```
 
-Each step is mixed into a plain `#rrggbb` color when the look is built,
-with `alpha` rounded to 1/255. The bar computes nothing per frame. The
-fills and the hairline are mixed over `palette.background`, the color a
-bar popup is filled with. The lit edge is mixed over the fill's top row,
-which `effects.fill = "gradient"` lightens on a dark background. An
-`[apps.scootbar]` override of `colors.background`, `colors.foreground`,
-`colors.accent` or `bar.fill` is used for the mix. Under `extends`, each
-key a child sets replaces the base's whole `{ role, alpha }`. Keys the
-child leaves out keep the base's value.
+Each step renders as a tint, `#rrggbbaa`: the role's color with `alpha`
+rounded to 1/255 as the last byte. The bar blends the tint over whatever
+the popup drew under it, so a hovered row moves toward the role's color
+on a solid fill, on each row of a `gradient` fill and on a translucent
+popup alike, and the lit edge is lighter than the row under it. The
+role's color comes from the colors the bar uses: an `[apps.scootbar]`
+override of `colors.foreground` or `colors.accent` replaces the look's.
+Under `extends`, each key a child sets replaces the base's whole
+`{ role, alpha }`. Keys the child leaves out keep the base's value.
+
+On a translucent popup (`opacity.bar` below 1) each tint is one more
+layer on the fill: a frame or lit-edge pixel ends at the fill's alpha
+plus the tint's share of the rest, `op + alpha × (1 − op)`, so it is
+never less opaque than the fill and never opaque unless the tint is.
 
 Reload: `scoot look apply` re-renders `bar.toml`, and the bar uses the
 new colors for the next popup or tooltip it draws.
@@ -229,10 +235,6 @@ new colors for the next popup or tooltip it draws.
 > over a near-white background changes almost nothing. Raise it
 > (`highlight = { alpha = 0.6 }`), or use `role = "black"` at a low
 > alpha for a shaded edge.
-
-On a gradient fill, the row fills are mixed over the solid background,
-not the gradient row they land on. The difference is at most 26/255 at
-the top of a dark popup.
 
 ## extends
 
@@ -297,10 +299,12 @@ check reads; a per-app `fill` override is not checked.
 A look with [`[state]`](#state-ladder) adds four refusing pairs, one for
 each label a popup draws on a state fill: `foreground` on
 `state-hover` and on `state-pressed` at 4.5, and `accent` (the selected
-row's label) on `state-selected` and on `state-pressed` at 3.0. The
-fills are measured over the background, as the bar mixes them. The
-hairline and the lit edge are not text and outline no control, so
-they are not measured.
+row's label) on `state-selected` and on `state-pressed` at 3.0. Each
+tint is measured blended over the popup's fill in the bar's own colors
+(an `[apps.scootbar]` `colors.*` or `bar.fill` override included): the
+background, or with a `gradient` fill whichever of its two stops the
+pair reads worse on. The hairline and the lit edge are not text and
+outline no control, so they are not measured.
 
 Who a failure of a refusing pair stops depends on who chose the
 look: shipped and installed looks refuse, with the pair and the
@@ -319,8 +323,8 @@ has the `popup` feature), opacity, font size, and the depth and motion
 tokens the look sets (`shadow`, `fill`, `motion`, `motion-duration-ms`,
 `motion-bounce`). A look with `[state]` also gets five `[colors]` keys
 when the bar has the `popup` feature: `state-hover`, `state-pressed`,
-`state-selected`, `hairline` and `highlight`, each the resolved
-`#rrggbb`. No other fragment changes. `font` appears
+`state-selected`, `hairline` and `highlight`, each a `#rrggbbaa` tint.
+No other fragment changes. `font` appears
 only with `--ui-font-file`: scootbar reads a file path there, and
 without one the bar falls back to its well-known font paths.
 Per-app overrides merge into those tables: each section renders
