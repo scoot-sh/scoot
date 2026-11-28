@@ -13,8 +13,10 @@ import { contrastRatio, oklchToHex, rgba } from "../tokens/color"
 import { cssEasing } from "./motion"
 import { shadowCss, surfaceStyle, useTheme } from "./theme"
 import { innerRadius } from "../tokens/lab-ext"
+import HeaderStack from "./HeaderStack.vue"
 
 const t = useTheme()
+const header = computed(() => t.value.fx("notify-header-card") && t.value.lab["notify-card"] === "header")
 
 interface Card {
   id: string
@@ -115,7 +117,8 @@ defineExpose({ rgba, OUTPUTS })
 </script>
 
 <template>
-  <div class="stack" :style="{ top: `${top}px`, right: `${right}px`, fontSize: `${n.fontSize}px`, fontFamily: 'var(--font-ui)' }" data-surface="notifications">
+  <HeaderStack v-if="header" />
+  <div v-else class="stack" :style="{ top: `${top}px`, right: `${right}px`, fontSize: `${n.fontSize}px`, fontFamily: 'var(--font-ui)' }" data-surface="notifications">
     <div v-for="(c, i) in CARDS" :key="c.id" class="card" :class="[c.urgency, `mark-${n.mark}`]" :style="cardStyle(c, i)">
       <i v-if="n.mark === 'stripe'" class="stripe" />
       <div v-if="c.icon || n.mark === 'badge'" class="icon" :class="{ badge: n.mark === 'badge' && !c.icon }">
