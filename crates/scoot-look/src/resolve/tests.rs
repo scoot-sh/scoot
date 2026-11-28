@@ -208,4 +208,10 @@ fn a_rename_that_closes_a_loop_is_a_cycle() {
     let map = sources(&[("sumi", &own, Origin::User)]);
     let err = resolve(&map, "sumi").expect_err("a self-extension through a rename");
     assert!(err.reason.contains("cycle"), "{err}");
+    assert!(
+        err.reason
+            .contains("`moonrise` is retired and now means `sumi`"),
+        "names the retired base and the fix: {err}"
+    );
+    assert!(err.reason.contains("rename this look"), "{err}");
 }

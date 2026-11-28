@@ -700,6 +700,169 @@ fn a_live_choice_that_retired_keeps_going_as_its_replacement() {
     );
 }
 
+/// One sync over `catalog` with `declared` (`None`: no `look-default`
+/// file), in the scratch dirs under `root`.
+fn sync_in(
+    root: &Path,
+    catalog: &scoot_look::catalog::Catalog,
+    declared: Option<Option<&str>>,
+    checks: &dyn Checks,
+) -> super::super::apply::ApplyReport {
+    let roots = root.join("rendered-roots");
+    std::fs::create_dir_all(&roots).expect("roots dir");
+    let mut compositor = FakeCompositor::not_running();
+    sync_with(
+        declared.map(|d| d.map(str::to_owned)),
+        Vec::new(),
+        TargetSkips::default(),
+        Vec::new(),
+        &options(),
+        catalog,
+        &root.join("cache"),
+        std::slice::from_ref(&roots),
+        &root.join("state"),
+        Some(&root.join("config")),
+        &mut compositor,
+        &[],
+        checks,
+        &FakeDconf::absent(),
+        &ScriptedLeaves::failing(),
+        &[],
+    )
+    .expect("sync succeeds")
+}
+
+/// A hand `apply` of `name` over `catalog`, in the scratch dirs under `root`.
+fn apply_in(root: &Path, catalog: &scoot_look::catalog::Catalog, name: &str, checks: &dyn Checks) {
+    let mut compositor = FakeCompositor::not_running();
+    apply_with(
+        name,
+        &apply_options(),
+        catalog,
+        &root.join("cache"),
+        &root.join("state"),
+        Some(&root.join("config")),
+        &mut compositor,
+        &[],
+        checks,
+        &FakeDconf::absent(),
+        &ScriptedLeaves::failing(),
+    )
+    .expect("a hand apply");
+}
+
+/// The catalog before the retirement (`ginger-night`, `moonrise`) and
+/// after it (`hearth`, `sumi`, `afterglow`), in `root/old` and `root/new`.
+fn old_and_new(root: &Path) -> (scoot_look::catalog::Catalog, scoot_look::catalog::Catalog) {
+    let old = root.join("old");
+    write_look(&old, "ginger-night", "");
+    write_look(&old, "moonrise", "");
+    let new = root.join("new");
+    for name in ["hearth", "sumi", "afterglow"] {
+        write_look(&new, name, "");
+    }
+    (
+        discover_ordered(&[(old, Origin::Declared)]),
+        discover_ordered(&[(new, Origin::Declared)]),
+    )
+}
+
+#[test]
+fn a_new_default_after_a_retired_one_keeps_a_live_choice_the_user_made() {
+    // The review's repro: the old default was ginger-night, the user
+    // picked moonrise by hand, and the upgrade's default is another look.
+    // The declaration moved only because ginger-night retired: the user's
+    // choice stands, migrated to sumi, never replaced by the new default.
+    let scratch = scratch("retired-repro");
+    let root = scratch.path();
+    let fonts = root.join("fonts");
+    std::fs::create_dir_all(&fonts).expect("a fonts dir");
+    let checks = FakeChecks::with_fonts(&fonts);
+    let (old, new) = old_and_new(root);
+    sync_in(root, &old, Some(Some("ginger-night")), &checks);
+    apply_in(root, &old, "moonrise", &checks);
+    let report = sync_in(root, &new, Some(Some("afterglow")), &checks);
+    assert_eq!(report.name, "sumi", "{:?}", report.notes);
+    assert_eq!(record_of(&root.join("state")).name, "sumi");
+    assert!(
+        !report
+            .notes
+            .iter()
+            .any(|note| note.contains("declaration wins")),
+        "{:?}",
+        report.notes
+    );
+    // The next generation with the same default keeps the choice.
+    let report = sync_in(root, &new, Some(Some("afterglow")), &checks);
+    assert_eq!(report.name, "sumi", "{:?}", report.notes);
+}
+
+#[test]
+fn a_user_still_on_a_retired_default_moves_to_the_new_default() {
+    // Never chose anything: the live choice is the old default itself, so
+    // the profile's new default is theirs too.
+    let scratch = scratch("retired-on-default");
+    let root = scratch.path();
+    let fonts = root.join("fonts");
+    std::fs::create_dir_all(&fonts).expect("a fonts dir");
+    let checks = FakeChecks::with_fonts(&fonts);
+    let (old, new) = old_and_new(root);
+    sync_in(root, &old, Some(Some("ginger-night")), &checks);
+    let report = sync_in(root, &new, Some(Some("afterglow")), &checks);
+    assert_eq!(report.name, "afterglow", "{:?}", report.notes);
+}
+
+#[test]
+fn a_declared_retired_look_migrated_by_nix_is_no_change() {
+    // `look = "moonrise"` declared: the modules now write `sumi`. That is
+    // the same declaration, so a hand choice made since stays.
+    let scratch = scratch("retired-declared");
+    let root = scratch.path();
+    let fonts = root.join("fonts");
+    std::fs::create_dir_all(&fonts).expect("a fonts dir");
+    let checks = FakeChecks::with_fonts(&fonts);
+    let (old, new) = old_and_new(root);
+    sync_in(root, &old, Some(Some("moonrise")), &checks);
+    apply_in(root, &old, "ginger-night", &checks);
+    let report = sync_in(root, &new, Some(Some("sumi")), &checks);
+    assert_eq!(report.name, "hearth", "{:?}", report.notes);
+}
+
+#[test]
+fn an_unmanaged_retired_live_choice_follows_its_replacement() {
+    // No `look-default` (a non-Nix box running sync by hand): the live
+    // choice is otherwise left alone, but a retired one moves to its
+    // replacement, saying so.
+    let scratch = scratch("retired-unmanaged");
+    let root = scratch.path();
+    let fonts = root.join("fonts");
+    std::fs::create_dir_all(&fonts).expect("a fonts dir");
+    let checks = FakeChecks::with_fonts(&fonts);
+    let (old, new) = old_and_new(root);
+    apply_in(root, &old, "moonrise", &checks);
+    let report = sync_in(root, &new, None, &checks);
+    assert_eq!(report.name, "sumi", "{:?}", report.notes);
+    assert!(
+        report
+            .notes
+            .iter()
+            .any(|note| note.contains("`moonrise` is retired")),
+        "{:?}",
+        report.notes
+    );
+    // A live choice that did not retire is still left alone.
+    let report = sync_in(root, &new, None, &checks);
+    assert_eq!(report.name, "sumi");
+    assert!(
+        report
+            .notes
+            .iter()
+            .any(|note| note.contains("no declared default: keeping")),
+        "{:?}",
+        report.notes
+    );
+}
+
 #[test]
 fn a_declared_default_naming_a_retired_look_follows_its_replacement() {
     let scratch = scratch("retired-default");

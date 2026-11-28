@@ -46,5 +46,16 @@ pub fn note(retired: &str, replacement: &str) -> String {
     )
 }
 
+/// The refusal for a chain that comes back to itself through a retired
+/// name: a look named like a replacement (`sumi`) that extends the look it
+/// replaced (`moonrise`), which now means itself.
+pub fn cycle_message(chain: &[String], retired: &str, replacement: &str) -> String {
+    format!(
+        "extends cycle: {} -> {retired} (`{retired}` is retired and now means `{replacement}`, \
+         this look itself): rename this look, or extend another look",
+        chain.join(" -> ")
+    )
+}
+
 #[cfg(test)]
 mod tests;

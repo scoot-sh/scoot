@@ -1007,6 +1007,47 @@ fn a_user_look_extending_a_retired_base_applies_over_its_replacement() {
 }
 
 #[test]
+fn a_look_extending_its_retired_predecessor_names_the_retirement() {
+    // A user `sumi` that still extends `moonrise`: moonrise now means sumi,
+    // so the chain is itself. The refusal says why and how to fix it.
+    let scratch = scratch("retired-self");
+    let root = scratch.path();
+    let user = root.join("user");
+    let own = user.join("sumi");
+    std::fs::create_dir_all(&own).expect("a look dir");
+    std::fs::write(
+        own.join("look.toml"),
+        "schema = 1\nname = \"sumi\"\ntitle = \"Mine\"\nextends = \"moonrise\"\n",
+    )
+    .expect("a look");
+    let catalog = discover_ordered(&[(user, Origin::User)]);
+    let checks = FakeChecks::default();
+    let mut compositor = FakeCompositor::not_running();
+    let failure = apply_with_live(
+        "sumi",
+        &options(),
+        &catalog,
+        &root.join("cache"),
+        &root.join("state"),
+        Some(&root.join("config")),
+        &mut compositor,
+        &[],
+        &checks,
+        &FakeDconf::absent(),
+        &ScriptedLeaves::failing(),
+        &[],
+    )
+    .expect_err("a self-extension refuses");
+    assert!(
+        failure
+            .message
+            .contains("`moonrise` is retired and now means `sumi`"),
+        "{}",
+        failure.message
+    );
+}
+
+#[test]
 fn an_invalid_name_refuses_before_any_path_join() {
     let fixture = fixture("badname");
     let checks = FakeChecks::default();

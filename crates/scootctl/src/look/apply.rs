@@ -1384,13 +1384,14 @@ fn collect_into(
         ));
     }
     // A retired shipped base follows its replacement, as `resolve` does.
-    let name = if root {
-        name
-    } else {
-        catalog.migrate(name).unwrap_or(name)
-    };
+    let renamed = if root { None } else { catalog.migrate(name) };
+    let retired = renamed.map(|_| name);
+    let name = renamed.unwrap_or(name);
     if chain.contains(&name.to_owned()) {
-        return Err(format!("extends cycle: {} -> {name}", chain.join(" -> ")));
+        return Err(match retired {
+            Some(old) => scoot_look::retired::cycle_message(chain, old, name),
+            None => format!("extends cycle: {} -> {name}", chain.join(" -> ")),
+        });
     }
     let entry = catalog
         .find(name)

@@ -465,9 +465,11 @@ pub fn sync_with(
     // Unmanaged (no `look-default` file anywhere): this box is not
     // Nix-managed for looks, so the live choice is left alone — a
     // non-Nix box that runs sync by hand loses nothing, whatever the
-    // catalog holds.
+    // catalog holds. The one move it makes: a live choice that was
+    // retired from the shipped catalog follows its replacement (below).
     if declared.is_none() {
         match &previous {
+            Some(record) if catalog.migrate(&record.name).is_some() => {}
             Some(record) => {
                 report.notes.push(format!(
                     "no declared default: keeping the live choice `{}`",
@@ -492,10 +494,22 @@ pub fn sync_with(
     // recorded" and "recorded null" and keep a stale layer. Rule 3's
     // fallback says so; every branch names the reason it picked this
     // target.
+    //
+    // A declaration that only moved off a retired look is the upgrade, not
+    // a new choice: the Nix modules write a retired name's replacement, so
+    // `ginger-night` recorded and `hearth` declared is no change. And when
+    // a retired default moved to another look (the profile's new default)
+    // while the user's live choice is something else, that choice stands:
+    // the user never picked the old default, and rule 3 migrates their
+    // choice if it was retired too.
     let declared_changed = match (&previous, &declared) {
         (Some(record), Some(_)) => match &record.declared_default {
             None => true,
-            Some(prev) => Some(prev.clone()) != declared.clone().flatten(),
+            Some(prev) => {
+                let retired = scoot_look::retired::replacement(prev);
+                let changed = declared_default.as_deref() != Some(retired.unwrap_or(prev));
+                changed && !(retired.is_some() && record.name != *prev)
+            }
         },
         _ => false,
     };
