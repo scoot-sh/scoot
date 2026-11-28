@@ -380,9 +380,7 @@ pub fn validate_dir(
         return Ok(validation);
     }
     let (chain, merged) = resolve_dir(raw, origin, bytes, canonical, catalog)?;
-    validation
-        .notes
-        .extend(retired_base_notes(&chain, catalog));
+    validation.notes.extend(retired_base_notes(&chain, catalog));
     let report = check_contrast(&merged, origin);
     for refusal in report.refusals() {
         validation.errors.push(format!(

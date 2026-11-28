@@ -642,14 +642,29 @@ fn new_takes_an_image_and_a_polarity() {
         })
     );
     assert_eq!(
-        command(&["new", "mine", "--from-image", "a.png", "--base", "hearth", "--no-base"]),
+        command(&[
+            "new",
+            "mine",
+            "--from-image",
+            "a.png",
+            "--base",
+            "hearth",
+            "--no-base"
+        ]),
         Err(Error::Invalid {
             what: "flag (give --base LOOK or --no-base, not both)",
             value: "--no-base".to_owned(),
         })
     );
     assert_eq!(
-        command(&["new", "mine", "--from-image", "a.png", "--no-base", "--no-base"]),
+        command(&[
+            "new",
+            "mine",
+            "--from-image",
+            "a.png",
+            "--no-base",
+            "--no-base"
+        ]),
         Err(Error::Unknown("--no-base".to_owned()))
     );
 }

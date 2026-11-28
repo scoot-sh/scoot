@@ -1037,8 +1037,7 @@ impl RealSession<'_> {
         let sources = self.sources.get_or_insert_with(|| discover().sources());
         // A retired shipped name (in units installed before it retired)
         // reads as the look that replaced it, which is what `apply` applies.
-        let name =
-            scoot_look::retired::migrate(name, |n| sources.contains_key(n)).unwrap_or(name);
+        let name = scoot_look::retired::migrate(name, |n| sources.contains_key(n)).unwrap_or(name);
         scoot_look::resolve(sources, name).ok().map(|m| m.polarity)
     }
 }

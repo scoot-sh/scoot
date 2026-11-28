@@ -575,7 +575,11 @@ fn from_image_without_the_default_base_makes_a_complete_look_and_says_so() {
     assert!(made.published);
     assert_eq!(made.base, None);
     assert_eq!(made.notes.len(), 1, "{:?}", made.notes);
-    assert!(made.notes[0].contains("`hearth` is not in the catalog"), "{:?}", made.notes);
+    assert!(
+        made.notes[0].contains("`hearth` is not in the catalog"),
+        "{:?}",
+        made.notes
+    );
     let text = std::fs::read_to_string(made.dir.join("look.toml")).expect("look.toml");
     assert!(!text.contains("extends"), "{text}");
 }
@@ -627,7 +631,11 @@ fn from_image_takes_a_retired_base_as_its_replacement() {
     )
     .expect("a look over the replacement");
     assert_eq!(made.base.as_deref(), Some("sumi"));
-    assert!(made.notes.iter().any(|note| note.contains("`moonrise`")), "{:?}", made.notes);
+    assert!(
+        made.notes.iter().any(|note| note.contains("`moonrise`")),
+        "{:?}",
+        made.notes
+    );
 }
 
 #[test]

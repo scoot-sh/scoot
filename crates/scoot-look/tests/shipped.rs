@@ -684,10 +684,21 @@ fn each_look_renders_exactly_its_depth_and_motion() {
             .unwrap_or_else(|e| panic!("{name}: launch.toml: {e}"));
         let launch: toml::Table = toml::from_str(&launch).expect("launch.toml reparses");
         let (shadow, motion) = notify_fx;
-        assert_eq!(notify["shadow"].as_str(), Some(shadow), "{name}: notify shadow");
-        assert_eq!(launch["shadow"].as_str(), Some(launch_shadow), "{name}: launch shadow");
+        assert_eq!(
+            notify["shadow"].as_str(),
+            Some(shadow),
+            "{name}: notify shadow"
+        );
+        assert_eq!(
+            launch["shadow"].as_str(),
+            Some(launch_shadow),
+            "{name}: launch shadow"
+        );
         for table in [&notify, &launch] {
-            assert!(!table.contains_key("fill"), "{name}: every look keeps a solid fill");
+            assert!(
+                !table.contains_key("fill"),
+                "{name}: every look keeps a solid fill"
+            );
             assert!(!table.contains_key("title"), "{name}: no title style");
             match motion {
                 Some((kind, ms, bounce)) => {
@@ -702,19 +713,28 @@ fn each_look_renders_exactly_its_depth_and_motion() {
                 }
             }
         }
-        assert!(!launch.contains_key("card"), "{name}: launch.toml has `card`");
+        assert!(
+            !launch.contains_key("card"),
+            "{name}: launch.toml has `card`"
+        );
         if slides {
             let card = notify["card"].as_table().expect("a [card] table");
             assert_eq!(card.len(), 2, "{name}: {card:?}");
             assert_eq!(card["enter"].as_str(), Some("slide"));
             assert_eq!(card["exit"].as_str(), Some("fade"));
         } else {
-            assert!(!notify.contains_key("card"), "{name}: `card` without an opt-in");
+            assert!(
+                !notify.contains_key("card"),
+                "{name}: `card` without an opt-in"
+            );
         }
         let greet = render_greet(&look).expect("renders");
         let table: toml::Table = toml::from_str(&greet).expect("TOML");
         for key in SHELL_EFFECT_KEYS {
-            assert!(!table.contains_key(*key), "{name}: greet.toml carries `{key}`");
+            assert!(
+                !table.contains_key(*key),
+                "{name}: greet.toml carries `{key}`"
+            );
         }
     }
 }

@@ -15735,6 +15735,57 @@ let
         }).config.programs.scoot.desktop.nightlight.nightTemp == 3600;
       true
     )
+    # A look retired in 0.8 still evaluates: the declared default and a
+    # `looks` entry become the look that replaced it (with a warning), so
+    # an upgrade never fails evaluation over a name...
+    (
+      assert
+        (evalHome {
+          enable = true;
+          desktop.enable = true;
+          look = "vinyl-sunset";
+        }).config.programs.scoot.look == "frostline";
+      true
+    )
+    (
+      assert
+        (evalHome {
+          enable = true;
+          desktop.enable = true;
+          looks = [
+            "moonrise"
+            "hearth"
+          ];
+          look = "moonrise";
+        }).config.programs.scoot.looks == [
+          "sumi"
+          "hearth"
+        ];
+      true
+    )
+    (
+      assert
+        (evalHome {
+          enable = true;
+          desktop.enable = true;
+          look = "ginger-night";
+        }).config.xdg.configFile."scoot/look-default".text == "hearth";
+      true
+    )
+    # ...and a source directory named like a retired look keeps its name.
+    (
+      assert
+        (evalHome {
+          enable = true;
+          desktop.enable = true;
+          looks = [
+            ./test-look-retired/moonrise
+            "hearth"
+          ];
+          look = "moonrise";
+        }).config.programs.scoot.look == "moonrise";
+      true
+    )
     # ...a user value winning per key over the look's...
     (
       assert hmNightUserWins.config.programs.scoot.desktop.nightlight.nightTemp == 3000;

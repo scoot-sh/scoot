@@ -952,7 +952,10 @@ fn a_user_look_named_like_a_retired_one_applies_as_itself() {
     .expect("the user's own look applies");
     assert_eq!(report.name, "vinyl-sunset");
     assert!(
-        !report.notes.iter().any(|note| note.contains("is retired from")),
+        !report
+            .notes
+            .iter()
+            .any(|note| note.contains("is retired from")),
         "{:?}",
         report.notes
     );

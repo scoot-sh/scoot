@@ -901,10 +901,18 @@ fn foot_carries_the_look_field_and_text_in_every_section() {
     let raw = parse_look_toml(text.as_bytes()).expect("parses");
     let map = BTreeMap::from([("moonrise".to_string(), (raw, Origin::Shipped))]);
     let look = resolve(&map, "moonrise").expect("resolves");
-    let bg = format!("background={}", look.palette.background.trim_start_matches('#'));
-    let fg = format!("foreground={}", look.palette.foreground.trim_start_matches('#'));
+    let bg = format!(
+        "background={}",
+        look.palette.background.trim_start_matches('#')
+    );
+    let fg = format!(
+        "foreground={}",
+        look.palette.foreground.trim_start_matches('#')
+    );
     let themed = render_foot(&look).expect("renders").expect("a fragment");
-    let legacy = render_foot_legacy(&look).expect("renders").expect("a fragment");
+    let legacy = render_foot_legacy(&look)
+        .expect("renders")
+        .expect("a fragment");
     for (frag, copies) in [(&themed, 2), (&legacy, 1)] {
         for line in [&bg, &fg] {
             assert_eq!(

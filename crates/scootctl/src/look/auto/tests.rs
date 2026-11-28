@@ -204,8 +204,14 @@ fn fire_skips_a_look_that_is_already_active() {
         fire_target(&s, clock("08:00"), Some("moonrise"), false, |_| None),
         Some("dawn")
     );
-    assert_eq!(fire_target(&s, clock("08:00"), Some("dawn"), false, |_| None), None);
-    assert_eq!(fire_target(&s, clock("08:00"), None, false, |_| None), Some("dawn"));
+    assert_eq!(
+        fire_target(&s, clock("08:00"), Some("dawn"), false, |_| None),
+        None
+    );
+    assert_eq!(
+        fire_target(&s, clock("08:00"), None, false, |_| None),
+        Some("dawn")
+    );
     assert_eq!(
         fire_target(&s, clock("20:00"), Some("dawn"), false, |_| None),
         Some("moonrise")
@@ -235,7 +241,10 @@ fn a_unit_naming_a_retired_look_does_not_swap_onto_its_active_replacement() {
     // boundary is already right and nothing churns.
     let s = schedule("07:00", "19:00");
     let migrate = |name: &str| scoot_look::retired::migrate(name, |n| n == "sumi" || n == "dawn");
-    assert_eq!(fire_target(&s, clock("20:00"), Some("sumi"), false, migrate), None);
+    assert_eq!(
+        fire_target(&s, clock("20:00"), Some("sumi"), false, migrate),
+        None
+    );
     assert_eq!(
         fire_target(&s, clock("20:00"), Some("dawn"), false, migrate),
         Some("sumi")

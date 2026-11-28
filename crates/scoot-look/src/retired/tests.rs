@@ -20,13 +20,19 @@ fn every_retired_name_has_a_shipped_replacement_and_no_replacement_is_retired() 
 #[test]
 fn a_name_the_catalog_holds_is_never_renamed() {
     // A user's own look named like a retired one is theirs.
-    assert_eq!(migrate("moonrise", |n| n == "moonrise" || n == "sumi"), None);
+    assert_eq!(
+        migrate("moonrise", |n| n == "moonrise" || n == "sumi"),
+        None
+    );
     assert_eq!(migrate("hearth", |n| n == "hearth"), None);
 }
 
 #[test]
 fn a_missing_retired_name_follows_its_replacement_only_when_that_is_there() {
-    assert_eq!(migrate("vinyl-sunset", |n| n == "frostline"), Some("frostline"));
+    assert_eq!(
+        migrate("vinyl-sunset", |n| n == "frostline"),
+        Some("frostline")
+    );
     assert_eq!(migrate("ginger-night", |n| n == "hearth"), Some("hearth"));
     // Replacement missing too (a catalog without the shipped looks): no
     // rename, so the caller's unknown-look refusal names the given name.
@@ -39,5 +45,8 @@ fn a_missing_retired_name_follows_its_replacement_only_when_that_is_there() {
 #[test]
 fn the_note_names_both_looks() {
     let note = note("moonrise", "sumi");
-    assert!(note.contains("`moonrise`") && note.contains("`sumi`"), "{note}");
+    assert!(
+        note.contains("`moonrise`") && note.contains("`sumi`"),
+        "{note}"
+    );
 }
