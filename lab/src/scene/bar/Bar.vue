@@ -6,7 +6,9 @@
 // of the height, centred in each `spacing` gap. A rounded bar starts its
 // first module `radius − padding/2` in from the end.
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue"
-import { focusedWindow, state, focusWorkspace, type PopupKind } from "../../state"
+import { focusedWindow, state, focusWorkspace, workspace, type PopupKind } from "../../state"
+import { minimap } from "../layout"
+import { useStrip } from "../strip"
 import { rgba } from "../../tokens/color"
 import { cssEasing } from "../motion"
 import { surfaceStyle, useTheme } from "../theme"
@@ -108,6 +110,22 @@ const wsPill = computed(() => {
 })
 const underline = computed(() => t.value.fx("workspace-underline") && t.value.lab["workspace-style"] === "underline")
 
+// --- scoot signature: column minimap and agent chip -------------------------
+const strip = useStrip(t)
+const mini = computed(() => {
+  const th = t.value
+  if (!th.fx("column-minimap") || !th.lab.minimap) return null
+  const ws = workspace.value
+  const h = Math.round(th.bar.height * 0.3)
+  const m = minimap(strip.widths.value, th.desktop.layout.gap, ws.view, strip.area.value.w, ws.focused, Math.round(th.bar.height * 1.6))
+  return { ...m, h, pad: 3 }
+})
+const agent = computed(() => {
+  const th = t.value
+  const c = th.lab["agent-color"]
+  return state.surfaces.agent && th.fx("agent-presence") && c ? c : null
+})
+
 // --- popup anchoring ---------------------------------------------------------
 const HOST: Record<PopupKind, string[]> = {
   volume: ["volume"],
@@ -177,6 +195,7 @@ defineExpose({ rgba })
   <div ref="barEl" class="bar" :class="{ island, islands, 'has-radius': t.bar.radius > 0 }" :style="barStyle" data-surface="bar">
     <template v-for="side in (['left', 'center', 'right'] as const)" :key="side">
       <div class="section" :class="side" :style="sectionStyle(side, sections[side].length)">
+        <span v-if="side === 'right' && agent" class="agent-chip" :style="{ '--agent': agent }"><i class="agent-dot" />Agent · running cargo test</span>
         <template v-for="(m, i) in sections[side]" :key="m.id">
           <span v-if="i > 0" class="gap"><i v-if="sepStyle" class="sep" :style="sepStyle" /></span>
           <!-- workspaces -->
@@ -206,6 +225,19 @@ defineExpose({ rgba })
               <span v-else class="num" :style="{ color: underline ? (w.active ? t.bar.colors.foreground : t.bar.ws.inactiveColor) : w.active ? t.bar.colors.background : t.bar.ws.inactiveColor }">{{ w.n }}</span>
               <span v-if="underline && w.active" class="uline" />
             </button>
+            <svg v-if="mini" class="mini" :width="mini.width + 2 * mini.pad" :height="mini.h + 2 * mini.pad" aria-label="Column minimap">
+              <rect
+                v-for="(c, ci) in mini.cols"
+                :key="ci"
+                :x="c.x + mini.pad"
+                :y="mini.pad"
+                :width="c.w"
+                :height="mini.h"
+                rx="2"
+                :fill="c.focused ? t.bar.ws.activeColor : rgba(t.bar.colors.foreground, 0.22)"
+              />
+              <rect :x="mini.viewport.x + 0.5" y="0.5" :width="mini.viewport.w + 2 * mini.pad - 1" :height="mini.h + 2 * mini.pad - 1" rx="4" fill="none" :stroke="rgba(t.bar.colors.foreground, 0.5)" />
+            </svg>
           </div>
           <!-- tray -->
           <button v-else-if="m.kind === 'tray'" :ref="(el) => setRef(m.id, el)" type="button" class="module tray bound" :aria-label="m.label" @click="onModule(m)">
@@ -378,6 +410,36 @@ defineExpose({ rgba })
 }
 .tray {
   gap: 0.5em;
+}
+.mini {
+  display: block;
+  margin-left: 0.9em;
+  flex: none;
+}
+.ws:has(.mini) {
+  display: flex;
+  align-items: center;
+}
+.agent-chip {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  height: 66%;
+  padding: 0 0.8em;
+  margin: 0 0.4em;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--agent) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--agent) 45%, transparent);
+  color: var(--bar-fg);
+  font-size: 0.92em;
+}
+.agent-dot {
+  width: 0.5em;
+  height: 0.5em;
+  border-radius: 50%;
+  background: var(--agent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--agent) 30%, transparent);
 }
 .tray-icon {
   width: 1em;

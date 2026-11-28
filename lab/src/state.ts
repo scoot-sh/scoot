@@ -33,7 +33,7 @@ export interface WorkspaceModel {
   view: number
 }
 
-export const SURFACES = ["wallpaper", "windows", "bar", "popup", "launcher", "notifications", "osd", "lock"] as const
+export const SURFACES = ["wallpaper", "windows", "bar", "popup", "launcher", "notifications", "osd", "lock", "agent"] as const
 export type SurfaceKey = (typeof SURFACES)[number]
 
 export const OUTPUTS = {
@@ -96,6 +96,8 @@ export const state = reactive({
     notifications: false,
     osd: false,
     lock: false,
+    /** An AI agent driving the desktop (gap:agent-presence). */
+    agent: false,
   } as Record<SurfaceKey, boolean>,
   popup: "volume" as PopupKind,
   barLayout: "example" as "example" | "all",

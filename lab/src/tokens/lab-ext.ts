@@ -55,6 +55,18 @@ export interface LabExt {
   "notify-card"?: "native" | "header"
   /** Draw emoji in color in notification text. */
   "color-emoji"?: boolean
+  /** Column minimap in the bar. */
+  minimap?: boolean
+  /** Wallpaper scroll factor relative to the strip, 0..0.5. */
+  parallax?: number
+  /** Inner-glow alpha of the focus ring, 0..0.6. */
+  "ring-glow"?: number
+  /** Strip glyph in notification headers pointing at the sender's column. */
+  "notify-origin"?: boolean
+  /** The agent's cursor, ring and bar chip color. */
+  "agent-color"?: string
+  /** Launcher layout: scootlaunch's today, or Spotlight-style. */
+  "launcher-style"?: "native" | "spotlight"
 }
 
 export type LabKey = keyof LabExt
@@ -102,6 +114,12 @@ export const LAB_LEAVES: LabLeaf[] = [
   { key: "concentric", gap: "concentric-radii", kind: "bool", help: "nested radius = outer minus inset" },
   { key: "notify-card", gap: "notify-header-card", kind: "enum", options: ["native", "header"], help: "header = Hokum's header-first card" },
   { key: "color-emoji", gap: "color-emoji", kind: "bool", help: "color emoji in notification text" },
+  { key: "minimap", gap: "column-minimap", kind: "bool", help: "strip map in the bar" },
+  { key: "parallax", gap: "wallpaper-parallax", kind: "float", min: 0, max: 0.5, step: 0.01, help: "wallpaper scroll / strip scroll" },
+  { key: "ring-glow", gap: "ring-glow", kind: "alpha", min: 0, max: 0.6, step: 0.02, help: "inner line of the focus ring" },
+  { key: "notify-origin", gap: "notify-origin", kind: "bool", help: "column glyph in notification headers" },
+  { key: "agent-color", gap: "agent-presence", kind: "color", help: "agent cursor, ring and chip" },
+  { key: "launcher-style", gap: "spotlight-launcher", kind: "enum", options: ["native", "spotlight"], help: "spotlight = upper third, large field" },
 ]
 
 export const LAB_LEAF_BY_KEY: ReadonlyMap<string, LabLeaf> = new Map(LAB_LEAVES.map((l) => [l.key, l]))
@@ -117,6 +135,8 @@ export function labKeyActive(ext: LabExt, key: LabKey): boolean {
       return v === "continuous"
     case "notify-card":
       return v === "header"
+    case "launcher-style":
+      return v === "spotlight"
     case "window-shadow":
       return v !== "none"
     case "bar-shape":

@@ -162,7 +162,8 @@ const modified = computed(() => {
       </div>
       <footer class="bottom">
         <div class="keys">
-          <span v-for="[k, what] in KEYMAP.slice(0, 6)" :key="k"><kbd>{{ k }}</kbd> {{ what }}</span>
+          <span v-for="[k, what] in KEYMAP.slice(0, 7)" :key="k"><kbd>{{ k }}</kbd> {{ what }}</span>
+          <span class="keys-note">⌘ is Super (Alt in the lab)</span>
         </div>
       </footer>
     </main>

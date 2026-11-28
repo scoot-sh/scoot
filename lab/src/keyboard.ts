@@ -4,7 +4,8 @@
 // Mod+j/k focus window, Mod+Shift+h/l move column, Mod+1..9 workspace,
 // Mod+Ctrl+j/k workspace down/up, Mod+r cycle width, Mod+Return terminal,
 // Mod+q close, Mod+Shift+t next look. Lab extras: Mod+d launcher, Mod+Shift+l
-// lock, Escape closes the launcher, popup and lock.
+// lock, Mod+Space launcher (Spotlight's chord), Escape closes the launcher,
+// popup and lock.
 import { onBeforeUnmount, onMounted } from "vue"
 import {
   applyPreset,
@@ -19,17 +20,21 @@ import {
 } from "./state"
 import { PRESETS } from "./tokens/presets"
 
+// Shown with ⌘ for Super: on a Mac keyboard Super is the Command key, so
+// the hints read like macOS shortcuts (the lab itself listens for Alt,
+// since the browser keeps Super). ⌘ Space opens the launcher, as Spotlight.
 export const KEYMAP: [string, string][] = [
-  ["Alt h / l", "focus column"],
-  ["Alt j / k", "focus window"],
-  ["Alt ⇧ h / l", "move column"],
-  ["Alt 1–9", "workspace"],
-  ["Alt r", "cycle width"],
-  ["Alt ↵", "terminal"],
-  ["Alt q", "close"],
-  ["Alt d", "launcher"],
-  ["Alt ⇧ t", "next look"],
-  ["Alt ⇧ l", "lock"],
+  ["⌘ Space", "launcher"],
+  ["⌘ h / l", "focus column"],
+  ["⌘ j / k", "focus window"],
+  ["⌘ ⇧ h / l", "move column"],
+  ["⌘ 1–9", "workspace"],
+  ["⌘ r", "cycle width"],
+  ["⌘ ↵", "terminal"],
+  ["⌘ q", "close"],
+  ["⌘ d", "launcher"],
+  ["⌘ ⇧ t", "next look"],
+  ["⌘ ⇧ l", "lock"],
 ]
 
 function inField(e: KeyboardEvent) {
@@ -59,7 +64,7 @@ export function handleKey(e: KeyboardEvent): boolean {
   else if (k === "KeyR") cycleWidth(state.desktop.layout.columnWidths.length)
   else if (k === "Enter") openTerminal()
   else if (k === "KeyQ") closeWindow()
-  else if (k === "KeyD") state.surfaces.launcher = !state.surfaces.launcher
+  else if (k === "KeyD" || k === "Space") state.surfaces.launcher = !state.surfaces.launcher
   else if (k === "KeyT" && shift) {
     const i = PRESETS.findIndex((p) => p.name === state.basePreset)
     applyPreset(PRESETS[(i + 1) % PRESETS.length]!.name)

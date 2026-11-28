@@ -113,3 +113,46 @@ export function staircaseClip(w: number, h: number, radius: number): string {
   for (let y = 0; y < r; y++) out.push(`${inset[y]}px calc(100% - ${y}px)`, `${inset[y]}px calc(100% - ${y + 1}px)`)
   return `polygon(${out.join(", ")})`
 }
+
+/** One rect of the column minimap, in minimap px. */
+export interface MiniRect {
+  x: number
+  w: number
+  focused: boolean
+}
+
+/**
+ * gap:column-minimap: the strip scaled to `width` px. Columns keep their
+ * proportions (at least `minCol` px each, `gap` px apart), and the viewport
+ * is the window onto the strip at the same scale. Pure: the bar redraws it
+ * only on focus, scroll or column changes.
+ */
+export function minimap(
+  widths: number[],
+  gap: number,
+  view: number,
+  available: number,
+  focused: number,
+  width: number,
+  opts: { gap?: number; minCol?: number } = {},
+): { cols: MiniRect[]; viewport: { x: number; w: number }; width: number } {
+  const g = opts.gap ?? 2
+  const minCol = opts.minCol ?? 3
+  if (!widths.length) return { cols: [], viewport: { x: 0, w: width }, width }
+  const total = widths.reduce((a, b) => a + b, 0) + gap * (widths.length - 1)
+  const span = Math.max(total, available)
+  const usable = Math.max(1, width - g * (widths.length - 1))
+  const scale = usable / Math.max(1, span - gap * (widths.length - 1))
+  const cols: MiniRect[] = []
+  let x = 0
+  widths.forEach((w, i) => {
+    const cw = Math.max(minCol, Math.round(w * scale))
+    cols.push({ x, w: cw, focused: i === focused })
+    x += cw + g
+  })
+  const drawn = x - g
+  const k = drawn / Math.max(1, total)
+  const vx = Math.max(0, Math.round(view * k))
+  const vw = Math.min(drawn - vx, Math.max(minCol, Math.round(available * k)))
+  return { cols, viewport: { x: vx, w: vw }, width: drawn }
+}

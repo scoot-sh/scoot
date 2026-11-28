@@ -121,6 +121,76 @@ export const GAPS = [
     rendered: true,
   },
   {
+    id: "column-minimap",
+    title: "Column minimap (scoot signature)",
+    description:
+      "A slim map of the scrolling strip in the bar: every column at its proportional width, the viewport outlined, the focused column in the accent. scoot's answer to \"where am I\" on an infinite strip. scootbar has no strip data and no such module.",
+    cost: "free",
+    cheaperPath:
+      "A handful of rounded rects in one module span, redrawn only when the strip changes (focus, scroll, open, close). The data is already on scoot's IPC event stream.",
+    tokens: ["lab.minimap"],
+    surfaces: ["bar"],
+    rendered: true,
+  },
+  {
+    id: "wallpaper-parallax",
+    title: "Wallpaper parallax (scoot signature)",
+    description:
+      "The wallpaper slides at a fraction (about 0.15x) of the column scroll, so the strip feels like it moves over a world. The compositor draws scootbg's buffer fixed.",
+    cost: "cheap",
+    cheaperPath:
+      "An integer-offset blit of a wallpaper rendered a little wider than the output (no scaling, no filtering), only while the strip scrolls, which already repaints the output.",
+    tokens: ["lab.parallax"],
+    surfaces: ["wallpaper"],
+    rendered: true,
+  },
+  {
+    id: "ring-glow",
+    title: "Lit focus ring (scoot signature)",
+    description:
+      "The focus ring plus a 1 px inner line of the ring color at low alpha, so the focused window reads as lit from its edge rather than outlined. Rings are one solid strip today.",
+    cost: "cheap",
+    cheaperPath: "One more 1 px strip per side in the ring's existing buffers, blended once on focus change.",
+    tokens: ["lab.ring-glow"],
+    surfaces: ["windows"],
+    rendered: true,
+  },
+  {
+    id: "notify-origin",
+    title: "Source-aware notifications (scoot signature)",
+    description:
+      "A tiny strip glyph in the card header marks which column the sender's window is in; clicking the card scrolls the strip there. scootnotify does not know window placement.",
+    cost: "free",
+    cheaperPath:
+      "Match the sender (app id or pid) to a window over scoot's IPC once per notification; the glyph is three to six rects; the click is an existing focus-window IPC call.",
+    tokens: ["lab.notify-origin"],
+    surfaces: ["notifications"],
+    rendered: true,
+  },
+  {
+    id: "agent-presence",
+    title: "Agent presence (scoot signature)",
+    description:
+      "While an AI agent drives the desktop over scoot's IPC: a second cursor and a ring in the agent color on the window it acts on, and a bar chip saying what it is doing. Nothing marks agent input today.",
+    cost: "cheap",
+    cheaperPath:
+      "The agent cursor is one more small cursor element; the agent ring reuses the focus-ring strips in another color; the chip is a bar module fed by the IPC session. All appear only while an agent session is live.",
+    tokens: ["lab.agent-color"],
+    surfaces: ["windows", "bar"],
+    rendered: true,
+  },
+  {
+    id: "spotlight-launcher",
+    title: "Spotlight-style launcher",
+    description:
+      "The launcher in the upper third of the output with a large search field (1.4x the row text, a search glyph), rows below. scootlaunch centers the panel and draws the field like a row.",
+    cost: "free",
+    cheaperPath: "Layout constants in scootlaunch (field height and font size, panel top): no new drawing.",
+    tokens: ["lab.launcher-style"],
+    surfaces: ["launcher"],
+    rendered: true,
+  },
+  {
     id: "hairline",
     title: "Alpha hairlines",
     description:

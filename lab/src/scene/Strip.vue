@@ -5,28 +5,16 @@
 // the view scrolled the minimal amount to show the focused column. With
 // [animation] on, columns slide on the compositor's own curve.
 import { computed, watch } from "vue"
-import { OUTPUTS, state, workspace } from "../state"
-import { columnOffsets, columnWidth, distribute, scrollIntoView, usableArea, type Rect } from "./layout"
+import { state, workspace } from "../state"
+import { columnOffsets, distribute, scrollIntoView, type Rect } from "./layout"
+import { useStrip } from "./strip"
 import { cssEasing } from "./motion"
 import { useTheme } from "./theme"
 import Window from "./Window.vue"
 
 const t = useTheme()
 
-const area = computed<Rect>(() => {
-  const out = OUTPUTS[state.output]
-  const th = t.value
-  const bar = state.surfaces.bar
-    ? { edge: th.bar.edge, exclusive: th.bar.height + (th.bar.edge === "top" ? th.bar.margin[0] : th.bar.margin[2]) }
-    : null
-  return usableArea(out, th.desktop.layout.gap, bar)
-})
-
-const widths = computed(() => {
-  const gap = t.value.desktop.layout.gap
-  const props = t.value.desktop.layout.columnWidths
-  return workspace.value.columns.map((c) => columnWidth(area.value.w, gap, props[c.width % props.length] ?? 0.5))
-})
+const { area, widths } = useStrip(t)
 
 // Keep the focused column in view (scroll_into_view), in the shared scene
 // state so compare mode's two desktops scroll together.
