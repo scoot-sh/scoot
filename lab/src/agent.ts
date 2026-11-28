@@ -16,11 +16,12 @@
 import { createAgent, registerTools } from "@ui-sdk/vue/agent"
 import { GAPS } from "./fidelity"
 import { getToken, setToken, type Slot } from "./edit"
-import { applyLook, applyPreset, drawnGaps, focusColumn, focusWorkspace, OUTPUTS, state, SURFACES, type OutputKey, type PopupKind, type SurfaceKey } from "./state"
+import { applyLook, applyPreset, drawnGaps, revertLook, focusColumn, focusWorkspace, OUTPUTS, state, SURFACES, type OutputKey, type PopupKind, type SurfaceKey } from "./state"
 import { allPairs } from "./tokens/contrast"
 import { activeGaps } from "./tokens/lab-ext"
 import { PRESETS } from "./tokens/presets"
 import { resolveLook } from "./tokens/resolve"
+import { hasOwn } from "./tokens/grammar"
 import { generateFromSeeds } from "./tokens/seeds"
 import { exportLook, importLook } from "./tokens/toml"
 import { validateLook } from "./tokens/validate"
@@ -42,9 +43,17 @@ export const lab = {
       b: state.compare?.look.name ?? null,
     }
   },
-  /** Apply a shipped look to slot a (default) or b. */
-  applyLook(name: string, slot: Slot = "a") {
-    return applyPreset(name, slot) ? { ok: true } : { ok: false, error: `no look named ${name}` }
+  /**
+   * Apply a shipped look to slot a (default) or b. Slot a's edits are kept
+   * as a draft and come back when that look is applied again; `fresh` loads
+   * the shipped file instead of a draft.
+   */
+  applyLook(name: string, slot: Slot = "a", opts: { fresh?: boolean } = {}) {
+    return applyPreset(name, slot, opts) ? { ok: true } : { ok: false, error: `no look named ${name}` }
+  },
+  /** Drop slot a's edits and its draft: back to the shipped look. */
+  revertLook() {
+    return revertLook() ? { ok: true } : { ok: false, error: "slot a is not a shipped look" }
   },
   /** look.toml text for a slot (valid for scoot; lab tokens as comments). */
   exportLook(slot: Slot = "a", opts: { lab?: boolean } = {}) {
@@ -53,10 +62,10 @@ export const lab = {
   },
   /** Load look.toml text into a slot. Refuses on grammar errors. */
   importLook(text: string, slot: Slot = "a") {
-    const { look, errors } = importLook(text)
-    if (!look || errors.length) return { ok: false, errors }
+    const { look, errors, warnings } = importLook(text)
+    if (!look || errors.length) return { ok: false, errors, warnings }
     applyLook(look, slot)
-    return { ok: true, errors: [], warnings: validateLook(look) }
+    return { ok: true, errors: [], warnings: [...warnings, ...validateLook(look)] }
   },
   getToken(path: string, slot: Slot = "a") {
     return getToken(path, slot)
@@ -89,6 +98,7 @@ export const lab = {
   /** Show, hide or flip a surface. */
   toggleSurface(name: SurfaceKey, on?: boolean) {
     if (!SURFACES.includes(name)) return { ok: false, error: `surfaces: ${SURFACES.join(", ")}` }
+    if (on !== undefined && typeof on !== "boolean") return { ok: false, error: "on must be true or false" }
     state.surfaces[name] = on ?? !state.surfaces[name]
     return { ok: true, on: state.surfaces[name] }
   },
@@ -111,11 +121,12 @@ export const lab = {
   },
   /** Show or hide the gap badges in aspirational mode (for clean captures). */
   setBadges(on: boolean) {
-    state.badges = !!on
+    if (typeof on !== "boolean") return { ok: false, error: "on must be true or false" }
+    state.badges = on
     return { ok: true }
   },
   setOutput(output: OutputKey) {
-    if (!(output in OUTPUTS)) return { ok: false, error: Object.keys(OUTPUTS).join(" | ") }
+    if (typeof output !== "string" || !hasOwn(OUTPUTS, output)) return { ok: false, error: Object.keys(OUTPUTS).join(" | ") }
     state.output = output
     return { ok: true }
   },
@@ -128,6 +139,7 @@ export const lab = {
     return lab.applyLook(name, "b")
   },
   setBarLayout(layout: "example" | "all") {
+    if (layout !== "example" && layout !== "all") return { ok: false, error: 'layout must be "example" or "all"' }
     state.barLayout = layout
     return { ok: true }
   },
@@ -204,7 +216,8 @@ const cleanup = registerTools(agent, { allow: allowAll })
 const LAB_TOOLS: { name: string; description: string; inputSchema: object; readOnly?: boolean; run: (i: Record<string, unknown>) => unknown }[] = [
   { name: "lab_snapshot", description: "The design lab's state: looks in slots a/b with resolved palette, validation, contrast failures, gap effects; surfaces; fidelity mode.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.snapshot() },
   { name: "lab_list_looks", description: "List the shipped looks (presets) and which look each slot shows.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.listLooks() },
-  { name: "lab_apply_look", description: "Apply a shipped look by name to slot a (default) or b.", inputSchema: { type: "object", properties: { name: { type: "string" }, slot: { enum: ["a", "b"] } }, required: ["name"] }, run: (i) => lab.applyLook(String(i.name), (i.slot as Slot) ?? "a") },
+  { name: "lab_apply_look", description: "Apply a shipped look by name to slot a (default) or b. Slot a's edits are kept as a draft; fresh: true loads the shipped file instead of its draft.", inputSchema: { type: "object", properties: { name: { type: "string" }, slot: { enum: ["a", "b"] }, fresh: { type: "boolean" } }, required: ["name"] }, run: (i) => lab.applyLook(String(i.name), (i.slot as Slot) ?? "a", { fresh: i.fresh === true }) },
+  { name: "lab_revert_look", description: "Drop slot a's edits: back to its shipped look.", inputSchema: { type: "object", properties: {} }, run: () => lab.revertLook() },
   { name: "lab_export_look", description: "Return look.toml text for a slot (valid for scoot; lab tokens as trailing comments).", inputSchema: { type: "object", properties: { slot: { enum: ["a", "b"] } } }, readOnly: true, run: (i) => lab.exportLook((i.slot as Slot) ?? "a") },
   { name: "lab_import_look", description: "Load look.toml text into a slot.", inputSchema: { type: "object", properties: { toml: { type: "string" }, slot: { enum: ["a", "b"] } }, required: ["toml"] }, run: (i) => lab.importLook(String(i.toml), (i.slot as Slot) ?? "a") },
   { name: "lab_set_tokens", description: "Set tokens by dotted path: palette.accent, fonts.size, shape.radius, apps.scootbar.bar.padding, lab.hairline, desktop.layout.gap. A null value unsets.", inputSchema: { type: "object", properties: { tokens: { type: "object" }, slot: { enum: ["a", "b"] } }, required: ["tokens"] }, run: (i) => lab.setTokens(i.tokens as Record<string, unknown>, (i.slot as Slot) ?? "a") },

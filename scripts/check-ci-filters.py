@@ -168,12 +168,12 @@ def classify(paths):
     script = (
         "scoot=false; macos=false; scootbg=false; scootbar=false; "
         "scootlaunch=false; scootnotify=false; portal=false; look=false; "
-        "backlog=false; release_config=false; docs_site=false; session=false;\n"
+        "backlog=false; release_config=false; docs_site=false; session=false; lab=false;\n"
     )
     for p in paths:
         # feed one path per loop iteration exactly as ci.yml does
         script += f'path={p!r}\n' + case_body + "\n"
-    script += 'echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify portal=$portal look=$look backlog=$backlog release_config=$release_config docs_site=$docs_site session=$session"\n'
+    script += 'echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify portal=$portal look=$look backlog=$backlog release_config=$release_config docs_site=$docs_site session=$session lab=$lab"\n'
     out = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
     if out.returncode != 0:
         print(out.stderr)

@@ -38,18 +38,18 @@ CASE_BODY = M.group(1)
 
 JOBS = ["scoot", "macos", "scootbg", "scootbar", "scootlaunch",
         "scootnotify", "portal", "look", "backlog", "release_config",
-        "docs_site", "session"]
+        "docs_site", "session", "lab"]
 
 
 def classify(paths):
     script = (
         "scoot=false; macos=false; scootbg=false; scootbar=false; "
         "scootlaunch=false; scootnotify=false; portal=false; look=false; "
-        "backlog=false; release_config=false; docs_site=false; session=false;\n"
+        "backlog=false; release_config=false; docs_site=false; session=false; lab=false;\n"
     )
     for p in paths:
         script += f'path={p!r}\n' + CASE_BODY + "\n"
-    script += 'echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify portal=$portal look=$look backlog=$backlog release_config=$release_config docs_site=$docs_site session=$session"\n'
+    script += 'echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify portal=$portal look=$look backlog=$backlog release_config=$release_config docs_site=$docs_site session=$session lab=$lab"\n'
     out = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     last = [l for l in out.stdout.splitlines() if "=" in l][-1]
@@ -65,7 +65,7 @@ CASES = {
     "crates/scoot-core/src/lib.rs": {"scoot", "macos", "scootbg", "scootbar", "portal"},
     "crates/scoot-ipc/src/socket.rs": {"scoot", "macos", "scootbg", "scootbar", "portal"},
     "crates/scootctl/src/main.rs": {"scoot", "macos"},
-    "crates/scoot-look/src/schema.rs": {"scoot", "macos", "scootbar", "scootlaunch", "scootnotify", "look"},
+    "crates/scoot-look/src/schema.rs": {"scoot", "macos", "scootbar", "scootlaunch", "scootnotify", "look", "lab"},
     "crates/scoot-rt/src/lib.rs": {"scoot", "macos", "scootbar", "scootlaunch", "scootnotify", "portal"},
     "crates/scoot-dbus/src/conn.rs": {"scoot", "scootbar", "scootlaunch", "scootnotify", "portal"},
     "crates/scootui/src/canvas.rs": {"scoot", "scootbar", "scootlaunch", "scootnotify"},
@@ -99,9 +99,16 @@ CASES = {
     "packaging/rpm/scoot.spec": set(),
     "scripts/backlog": {"backlog"},
     # read at flake evaluation by the shipped-looks agreement check
-    "docs/examples/music-desk/scoot.toml": {"scoot"},
-    "docs/examples/music-desk/bar.toml": {"scoot"},
-    "docs/examples/music-desk/foot.ini": {"scoot"},
+    "docs/examples/music-desk/scoot.toml": {"scoot", "lab"},
+    "docs/examples/music-desk/bar.toml": {"scoot", "lab"},
+    "docs/examples/music-desk/foot.ini": {"scoot", "lab"},
+    # the design lab, and what it reads (presets from looks/, their
+    # desktops from docs/examples/)
+    "lab/src/state.ts": {"lab"},
+    "lab/package.json": {"lab"},
+    "lab/README.md": set(),
+    "looks/moonrise/look.toml": {"scoot", "look", "lab"},
+    "docs/examples/music-desk/regreet.css": {"docs_site", "lab"},
     "vm/compositor-deps.nix": {"scoot", "scootbg", "scootbar", "scootlaunch",
                                "scootnotify", "portal", "look"},
     "resources/scoot-session": {"session"},
@@ -115,6 +122,10 @@ NOT_RUN = {
     # example prose and assets nothing evaluates
     "docs/examples/music-desk/README.md": {"scoot"},
     "docs/examples/music-desk/wallpaper.png": {"scoot"},
+    # the lab runs its own job only, never the catch-all
+    "lab/src/state.ts": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
+                         "scootnotify", "portal", "look", "backlog",
+                         "release_config", "docs_site", "session"},
 }
 
 

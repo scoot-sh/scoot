@@ -10,9 +10,10 @@
 import { state } from "./state"
 import { isHex } from "./tokens/color"
 import { LAB_LEAF_BY_KEY, validateLab, type LabExt } from "./tokens/lab-ext"
-import { APP_ALLOWLIST, LEAF_BY_PATH, getLeaf, setLeaf, type Look } from "./tokens/schema"
-import { checkKind } from "./tokens/validate"
-import type { DesktopConfig } from "./tokens/desktop"
+import { hasOwn } from "./tokens/grammar"
+import { LEAF_BY_PATH, appValueKind, getLeaf, isSafePath, setLeaf, type Look } from "./tokens/schema"
+import { checkAppValue, checkKind } from "./tokens/validate"
+import { DESKTOP_LEAVES, type DesktopConfig } from "./tokens/desktop"
 
 export type Slot = "a" | "b"
 
@@ -32,12 +33,17 @@ function coerce(kindType: string, value: unknown): unknown {
 
 export function getToken(path: string, slot: Slot = "a"): unknown {
   const t = target(slot)
-  if (!t) return undefined
+  if (!t || typeof path !== "string" || !isSafePath(path)) return undefined
   if (path.startsWith("apps.")) {
-    const [, app, ...rest] = path.split(".")
-    return t.look.apps[app ?? ""]?.[rest.join(".")]
+    const [, app = "", ...rest] = path.split(".")
+    const key = rest.join(".")
+    const table = hasOwn(t.look.apps, app) ? t.look.apps[app]! : undefined
+    return table && hasOwn(table, key) ? table[key] : undefined
   }
-  if (path.startsWith("lab.")) return t.look.lab?.[path.slice(4) as keyof LabExt]
+  if (path.startsWith("lab.")) {
+    const key = path.slice(4)
+    return LAB_LEAF_BY_KEY.has(key) && t.look.lab && hasOwn(t.look.lab, key) ? t.look.lab[key as keyof LabExt] : undefined
+  }
   if (path.startsWith("desktop.")) return getLeaf(t.desktop as unknown as Look, path.slice(8))
   return getLeaf(t.look, path)
 }
@@ -46,22 +52,23 @@ export function getToken(path: string, slot: Slot = "a"): unknown {
 export function setToken(path: string, raw: unknown, slot: Slot = "a"): string | null {
   const t = target(slot)
   if (!t) return "no look B: turn compare on first"
+  if (typeof path !== "string" || !isSafePath(path)) return `${String(path)}: not a token path`
   const { look } = t
 
   if (path.startsWith("apps.")) {
     const [, app = "", ...rest] = path.split(".")
     const key = rest.join(".")
-    const kind = APP_ALLOWLIST[app]?.[key]
+    const kind = appValueKind(app, key)
     if (!kind) return `${path}: not a themable key (apps.${app} allowlist)`
     const value = coerce(kind.type, raw)
     if (value === undefined) {
-      if (look.apps[app]) {
+      if (hasOwn(look.apps, app)) {
         delete look.apps[app]![key]
         if (!Object.keys(look.apps[app]!).length) delete look.apps[app]
       }
       return null
     }
-    const bad = checkKind(kind, value)
+    const bad = checkAppValue(app, key, value)
     if (bad) return `${path}: ${bad}`
     look.apps[app] = { ...(look.apps[app] ?? {}), [key]: value }
     return null
@@ -83,10 +90,16 @@ export function setToken(path: string, raw: unknown, slot: Slot = "a"): string |
 
   if (path.startsWith("desktop.")) {
     const sub = path.slice(8)
-    const current = getLeaf(t.desktop as unknown as Look, sub)
-    let value = raw
-    if (typeof current === "number" && typeof raw === "string") value = Number(raw)
-    if (typeof current === "number" && (typeof value !== "number" || Number.isNaN(value))) return `${path}: must be a number`
+    const leaf = hasOwn(DESKTOP_LEAVES, sub) ? DESKTOP_LEAVES[sub]! : undefined
+    if (!leaf) return `${path}: not a desktop setting`
+    const value = coerce(leaf.kind.type, raw)
+    if (value === undefined) {
+      if (!leaf.optional) return `${path}: required, cannot be unset`
+      setLeaf(t.desktop as unknown as Look, sub, sub === "terminalAlpha" || sub === "terminalFontPt" ? null : undefined)
+      return null
+    }
+    const bad = checkKind(leaf.kind, value)
+    if (bad) return `${path}: ${bad}`
     setLeaf(t.desktop as unknown as Look, sub, value)
     return null
   }

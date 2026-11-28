@@ -5,6 +5,7 @@
 // tokens (gap effects); it is never written as a TOML table, because scoot
 // denies unknown fields: export keeps it in trailing comments.
 
+import { hasOwn, isWallpaperOverrideKey, UNSAFE_SEGMENTS } from "./grammar"
 import type { LabExt } from "./lab-ext"
 
 export const SCHEMA_VERSION = 1
@@ -96,6 +97,10 @@ export type LeafKind =
   | { type: "ident" }
   | { type: "cursor-accent" }
   | { type: "path" }
+  /** An `[apps.scoot]` wallpaper file: a relative image path, never a URL. */
+  | { type: "image-path" }
+  /** A module glyph (grammar.rs check_glyph). */
+  | { type: "glyph" }
   | { type: "bool" }
 
 export interface Leaf {
@@ -176,7 +181,7 @@ export const LEAF_BY_PATH: ReadonlyMap<string, Leaf> = new Map(LEAVES.map((l) =>
 
 /** Value kinds for `apps.<app>.<key>` (crates/scoot-look/src/allowlist.rs). */
 const COLOR = { type: "color" } as const
-const glyph = { type: "text", max: 16 } as const
+const glyph = { type: "glyph" } as const
 const SHELL_COLORS = Object.fromEntries(PALETTE_ROLES.map((r) => [`colors.${r}`, COLOR]))
 const DEPTH = {
   shadow: { type: "enum", options: SHADOW_STYLES },
@@ -205,7 +210,7 @@ export const APP_ALLOWLIST: Record<string, Record<string, LeafKind>> = {
     "appearance.cursor_size": { type: "int", min: 4, max: 256 },
     "appearance.cursor_color": COLOR,
     "appearance.cursor_theme": { type: "ident" },
-    "wallpaper.image": { type: "path" },
+    "wallpaper.image": { type: "image-path" },
     "wallpaper.color": COLOR,
     "wallpaper.mode": { type: "enum", options: WALLPAPER_MODES },
     "wallpaper.fill": COLOR,
@@ -218,7 +223,7 @@ export const APP_ALLOWLIST: Record<string, Record<string, LeafKind>> = {
     "colors.hover": COLOR,
     "colors.dim": COLOR,
     "colors.urgent": COLOR,
-    "bar.radius": { type: "int", min: 0, max: 1024 },
+    "bar.radius": { type: "int", min: 0, max: 512 },
     "bar.popup-radius": { type: "int", min: 0, max: 512 },
     "bar.opacity": { type: "float", min: 0, max: 1 },
     "bar.font-size": { type: "int", min: 1, max: 256 },
@@ -232,11 +237,11 @@ export const APP_ALLOWLIST: Record<string, Record<string, LeafKind>> = {
     "bar.motion-bounce": DEPTH["motion-bounce"],
     "workspaces.active-color": COLOR,
     "workspaces.inactive-color": COLOR,
-    "workspaces.item-gap": { type: "int", min: 1, max: 8 },
+    "workspaces.item-gap": { type: "int", min: 0, max: 1024 },
     "workspaces.display": { type: "enum", options: ["numbers", "dots"] },
     "workspaces.pill-shape": { type: "enum", options: ["square", "rect", "pill", "circle"] },
-    "workspaces.pill-radius": { type: "int", min: 0, max: 64 },
-    "workspaces.pill-inset": { type: "int", min: 0, max: 64 },
+    "workspaces.pill-radius": { type: "int", min: 0, max: 1024 },
+    "workspaces.pill-inset": { type: "int", min: 0, max: 1024 },
     "workspaces.disc": { type: "bool" },
     "window-title.icon": glyph,
     "clock.icon": glyph,
@@ -277,6 +282,27 @@ export const APP_ALLOWLIST: Record<string, Record<string, LeafKind>> = {
   scootgreet: { ...SHELL },
 }
 
+const WALLPAPER_OVERRIDE_KIND: Record<string, LeafKind> = {
+  color: COLOR,
+  fill: COLOR,
+  mode: { type: "enum", options: WALLPAPER_MODES },
+  transition: { type: "enum", options: WALLPAPER_TRANSITIONS },
+}
+
+/**
+ * The value kind of one `[apps.<app>]` key, or `null` when the app's look
+ * allowlist does not hold it (allowlist.rs value_kind). Adds the
+ * per-output and per-workspace wallpaper override keys `[apps.scoot]`
+ * takes, which no fixed list can enumerate.
+ */
+export function appValueKind(app: string, key: string): LeafKind | null {
+  const allow = hasOwn(APP_ALLOWLIST, app) ? APP_ALLOWLIST[app]! : null
+  if (!allow) return null
+  if (hasOwn(allow, key)) return allow[key]!
+  if (app === "scoot" && isWallpaperOverrideKey(key)) return WALLPAPER_OVERRIDE_KIND[key.slice(key.lastIndexOf(".") + 1)] ?? null
+  return null
+}
+
 /** An empty look skeleton (the required tables present, nothing set). */
 export function emptyLook(name = "untitled"): Look {
   return {
@@ -293,11 +319,17 @@ export function emptyLook(name = "untitled"): Look {
   }
 }
 
-/** Read a dotted leaf path out of a look. */
+/** Whether a dotted path names only own properties (no `__proto__`, `constructor`, `prototype`). */
+export function isSafePath(path: string): boolean {
+  return path.split(".").every((part) => part !== "" && !UNSAFE_SEGMENTS.has(part))
+}
+
+/** Read a dotted leaf path out of a look; own properties only. */
 export function getLeaf(look: Look, path: string): unknown {
+  if (!isSafePath(path)) return undefined
   let node: unknown = look
   for (const part of path.split(".")) {
-    if (node === null || typeof node !== "object") return undefined
+    if (node === null || typeof node !== "object" || !hasOwn(node, part)) return undefined
     node = (node as Record<string, unknown>)[part]
   }
   return node
@@ -305,13 +337,15 @@ export function getLeaf(look: Look, path: string): unknown {
 
 /**
  * Write a dotted leaf path; `undefined` deletes it. Creates parent tables
- * (`wallpaper`, `icons`, `night`, `terminal`) as needed.
+ * (`wallpaper`, `icons`, `night`, `terminal`) as needed. Throws on a path
+ * with a `__proto__`, `constructor` or `prototype` segment.
  */
 export function setLeaf(look: Look, path: string, value: unknown): void {
+  if (!isSafePath(path)) throw new Error(`${path}: not a token path`)
   const parts = path.split(".")
   let node = look as unknown as Record<string, unknown>
   for (const part of parts.slice(0, -1)) {
-    if (node[part] === undefined || node[part] === null || typeof node[part] !== "object") node[part] = {}
+    if (!hasOwn(node, part) || node[part] === null || typeof node[part] !== "object") node[part] = {}
     node = node[part] as Record<string, unknown>
   }
   const last = parts[parts.length - 1]!
