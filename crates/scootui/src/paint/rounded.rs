@@ -258,6 +258,7 @@ impl Canvas<'_> {
     /// One pixel at `coverage` (0 to 255) of a paint at `alpha`: the two
     /// multiplied, through one blend. Whole coverage at 255 alpha is a
     /// plain store, the bytes an opaque paint always wrote.
+    #[inline]
     fn blend_at(&mut self, x: u32, y: u32, coverage: u8, alpha: u8, color: Color) {
         match coverage {
             0 => {}
@@ -321,16 +322,27 @@ impl Canvas<'_> {
             }
             return;
         }
-        let a = u32::from(alpha);
-        let mix = |over: u8, under: u8| {
-            ((u32::from(over) * a + u32::from(under) * (255 - a) + 127) / 255) as u8
+        // The arithmetic of `blend`, `(over × a + under × (255 − a) + 127)
+        // / 255`, in 16-bit lanes so the loop vectorizes: the sum is at
+        // most 255 × 255 + 127 = 65 152, and `(x + 1 + (x >> 8)) >> 8` is
+        // `x / 255` exactly over that whole range (checked for every value),
+        // so the bytes are the per-pixel blend's.
+        // Four pixels a step, in fixed-size arrays, so it vectorizes.
+        let a = u16::from(alpha);
+        let keep = 255 - a;
+        let pixel = [color.b, color.g, color.r, 0xff].map(|c| u16::from(c) * a + 127);
+        let over: [u16; 16] = std::array::from_fn(|i| pixel[i % 4]);
+        let mix = |bytes: &mut [u8], over: &[u16]| {
+            for (byte, over) in bytes.iter_mut().zip(over) {
+                let x = over + u16::from(*byte) * keep;
+                *byte = ((x + 1 + (x >> 8)) >> 8) as u8;
+            }
         };
-        for [blue, green, red, pad] in run.as_chunks_mut::<4>().0 {
-            *blue = mix(color.b, *blue);
-            *green = mix(color.g, *green);
-            *red = mix(color.r, *red);
-            *pad = mix(0xff, *pad);
+        let (quads, rest) = run.as_chunks_mut::<16>();
+        for quad in quads {
+            mix(quad, &over);
         }
+        mix(rest, &over);
     }
 }
 

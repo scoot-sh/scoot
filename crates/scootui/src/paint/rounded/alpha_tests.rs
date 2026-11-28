@@ -280,3 +280,29 @@ fn a_lit_edge_clipped_by_the_canvas_draws_its_visible_part() {
         );
     }
 }
+
+#[test]
+fn the_sixteen_bit_division_is_exact_over_every_blend_sum() {
+    // `blend_run`'s `(x + 1 + (x >> 8)) >> 8` against `x / 255` for every
+    // sum a blend can reach (rounding bias included).
+    for x in 0u32..=255 * 255 + 127 {
+        let fast = (x + 1 + (x >> 8)) >> 8;
+        assert_eq!(fast, x / 255, "{x}");
+    }
+    // And a run blended at every alpha over every byte is the per-pixel
+    // blend's bytes.
+    for alpha in 1u8..255 {
+        let mut run: Vec<u8> = (0..=255u8).flat_map(|v| [v, 255 - v, v / 2, v]).collect();
+        let mut each = run.clone();
+        let width = (run.len() / 4) as u32;
+        Canvas::new(&mut run, width, 1)
+            .unwrap()
+            .fill_rounded_gradient(rect(0, 0, width, 1), 0, RED, RED, alpha);
+        let mut canvas = Canvas::new(&mut each, width, 1).unwrap();
+        let clip = Span { x: 0, width };
+        for x in 0..width {
+            canvas.blend(i64::from(x), 0, alpha, RED, clip);
+        }
+        assert_eq!(run, each, "alpha {alpha}");
+    }
+}

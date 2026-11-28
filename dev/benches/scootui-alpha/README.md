@@ -18,44 +18,55 @@ cargo build --release -p scootui --example bench_strokes
 taskset -c 3 target/release/examples/bench_strokes --font DejaVuSans.ttf --iters 500
 ```
 
-The baseline is `main` at `2542a060e` in its own worktree and target dir,
+The baseline is `main` at `547b22d3` in its own worktree and target dir,
 with the same harness trimmed to the calls `main` has (no `alpha` argument,
 no `edge_light`, no `Theme::state`):
 [`main-baseline-bench.rs`](main-baseline-bench.rs). Main and branch ran
 alternately, six times each. Raw output: [`raw.txt`](raw.txt).
 
 Machine: a 4 vCPU x86_64 cloud container (Intel Xeon @ 2.10GHz), release
-profile, `taskset -c 3`. It is shared and shows two speed modes (about 20 %
-apart) that both builds fall into, so the ranges below overlap and the
-medians carry about ±3 % noise. No dev VM and no `--tty` hardware were
-available for this run.
+profile, `taskset -c 3`. It is shared; a run that hit a burst shows as a
+wide range (the branch's 157 µs fill, 18.9 µs stroke). No dev VM and no
+`--tty` hardware were available for this run.
 
 ## Result
 
 Median of the six runs' best-round figures, microseconds (range in
-brackets):
+brackets), for the ladder as tints blended at paint time (review round
+2 of #996):
 
 | Case | main median (range) | branch median (range) | branch p5 |
 |---|---|---|---|
-| fill 520×282 r12 | 97.27 (76.34–97.33) | 95.73 (89.37–97.30) | 94.22 |
-| stroke 1 px, opaque | 9.52 (9.49–9.54) | 9.67 (8.88–9.70) | 9.64 |
-| stroke 1 px, alpha 26 | — | 12.66 (11.28–12.70) | 12.63 |
-| `edge_light` 520 px, r12 | — | 1.53 (1.36–1.53) | 1.52 |
-| popup paint, no ladder | 30.37 (29.63–30.65) | 30.95 (27.63–31.01) | 30.68 |
-| popup paint, ladder | — | 31.79 (29.24–31.92) | 31.57 |
+| fill 520×282 r12 | 122.62 (122.44–122.73) | 123.11 (122.91–157.41) | 122.73 |
+| stroke 1 px, opaque | 10.93 (10.92–10.98) | 11.34 (11.33–18.88) | 11.31 |
+| stroke 1 px, alpha 26 | — | 13.43 (13.36–22.55) | 13.33 |
+| `edge_light` 520 px, r12 | — | 0.59 (0.59–0.92) | 0.59 |
+| popup paint, no ladder | 38.09 (37.78–38.28) | 37.83 (37.54–38.09) | 37.43 |
+| popup paint, ladder | — | 48.84 (48.69–49.30) | 48.41 |
 
 Reading it:
 
-- **The opaque paths are unchanged within the noise.** The opaque stroke
-  and the default popup are within 2 % of `main` with overlapping ranges,
-  and their bytes are identical: `an_opaque_stroke_and_edge_paint_the_bytes_main_did`
-  and `without_a_state_ladder_every_paint_path_writes_the_bytes_main_did`
-  compare fingerprints recorded on `main`.
-- **A translucent hairline costs perimeter pixels only.** 12.7 µs for the
-  ~1,600 pixels around a 520×282 panel, about 13 % of filling it; each
-  straight-side pixel is one blend instead of one store.
-- **The lit edge is one row:** 1.5 µs across 520 pixels.
-- **A laddered popup costs about 0.8 µs more than the default** (31.8
-  against 30.95), for the lit row and the selected row's fill. Nothing is
-  computed per frame: the ladder's colors are resolved when the look is
-  built.
+- **The default popup is unchanged** (within 1 %), and its bytes are
+  identical: `without_a_state_ladder_every_paint_path_writes_the_bytes_main_did`
+  compares fingerprints recorded on `main`. The opaque stroke is about
+  4 % (0.4 µs) slower with the same bytes
+  (`an_opaque_stroke_and_edge_paint_the_bytes_main_did`): the price of
+  the alpha parameter on the per-pixel corner path.
+- **A translucent hairline costs perimeter pixels only.** 13.4 µs for the
+  ~1,600 pixels around a 520×282 panel, about 11 % of filling it.
+- **The lit edge is one row:** 0.6 µs across 520 pixels.
+- **A laddered popup costs about 11 µs more than the default** (48.8
+  against 37.8): mostly the two tinted rows (the hovered and the selected
+  one, about 9,000 pixels) blended over the fill instead of stored. A
+  repaint happens on a hover or press change, never while idle. The
+  blended run works in 16-bit lanes, four pixels a step, so it
+  vectorizes: the first blended version of this round cost 72 µs for
+  the same popup, the per-pixel `u32` loop 59 µs. The lanes write the
+  bytes the per-pixel blend does
+  (`the_sixteen_bit_division_is_exact_over_every_blend_sum` checks every
+  sum and every alpha), which also makes every translucent card fill
+  faster.
+- Round 1 of #996 premixed the ladder into opaque colors (31.8 µs for
+  the laddered popup, on a run where this machine was faster: main's
+  default popup was 30.4 µs then). It painted wrong on gradient popups,
+  which is why the tints are blended now.
