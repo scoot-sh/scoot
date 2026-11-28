@@ -185,8 +185,8 @@ pub fn discover_ordered(ordered: &[(PathBuf, Origin)]) -> Catalog {
 
 /// Scans one source directory: each child directory with a readable
 /// `look.toml` that parses, validates and matches its directory name
-/// becomes a candidate. Anything else is a note, never a failure: one
-/// broken look must not hide the catalog.
+/// becomes a candidate. Dot-entries are skipped quietly; anything else is
+/// a note, never a failure: one broken look must not hide the catalog.
 fn scan_dir(dir: &Path, origin: Origin, catalog: &mut Catalog) {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -198,6 +198,12 @@ fn scan_dir(dir: &Path, origin: Origin, catalog: &mut Catalog) {
     names.sort_by_key(|entry| entry.as_ref().map(|e| e.file_name()).unwrap_or_default());
     for entry in names {
         let Ok(entry) = entry else { continue };
+        // A dot-entry is never a look (no look name starts with `.`): a
+        // `scoot look new` stage, an editor's or a VCS's own directory.
+        // Skipped quietly, not noted.
+        if entry.file_name().as_encoded_bytes().first() == Some(&b'.') {
+            continue;
+        }
         let path = entry.path();
         let meta = match std::fs::symlink_metadata(&path) {
             Ok(meta) => meta,

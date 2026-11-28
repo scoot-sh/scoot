@@ -253,6 +253,7 @@ watch the directory while you edit it. No step here needs Nix. See
 
 ```sh
 scoot look new my-green --from moonrise   # writes user-looks/my-green/look.toml
+scoot look new dusk --from-image dusk.jpg # or a whole look from your own wallpaper
 scoot look watch ./my-green --no-toolkit  # validate and apply on every save
 scoot look preview my-green --capture     # screenshot the look into preview.png
 ```
@@ -261,7 +262,10 @@ scoot look preview my-green --capture     # screenshot the look into preview.png
 new look inherits every token and overrides from there. `BASE` names a
 shipped, declared or user-authored source look, never an installed one
 and never a rendered one. A look made with `new` is user-authored, so it
-can be the next `new`'s base. `watch DIR` validates and applies on every
+can be the next `new`'s base. `new NAME --from-image PATH` instead
+builds a complete look from an image, every contrast pair passing (see
+[From your own wallpaper](../looks/index.md#from-your-own-wallpaper)).
+`watch DIR` validates and applies on every
 save (debounced); an invalid save is refused loudly and the last
 good look stays. `preview --capture` renders the look in a private
 headless session and writes `preview.png` beside its `look.toml`.

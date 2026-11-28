@@ -103,6 +103,16 @@ fn spec() -> Vec<SpecRow> {
             globals(vec![("--from", Some("moonrise"))]),
         ),
         (
+            "new",
+            vec!["new", "mine", "--from-image", "wall.jpg"],
+            globals(vec![
+                ("--from-image", Some("wall.jpg")),
+                ("--dark", None),
+                ("--light", None),
+                ("--base", Some("moonrise")),
+            ]),
+        ),
+        (
             "watch",
             vec!["watch", "./my-look"],
             globals(vec![("--no-toolkit", None), ("--origin", Some("user"))]),

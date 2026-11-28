@@ -1,0 +1,49 @@
+{
+  "accent_source": {
+    "hue": 250
+  },
+  "bar": {
+    "busy": false,
+    "local": 0,
+    "rows": 1,
+    "stdev": 0
+  },
+  "clusters": [
+    {
+      "color": "#ffffff",
+      "share": 1
+    }
+  ],
+  "mean_lightness": 1,
+  "palette": {
+    "accent": "#0465af",
+    "accent-fg": "#f7f7f7",
+    "background": "#f7f7f7",
+    "border": "#798fa6",
+    "dim": "#6d6d6d",
+    "foreground": "#1f1f1f",
+    "surface": "#ffffff",
+    "urgent": "#b63132"
+  },
+  "polarity": "light",
+  "polarity_from_image": true,
+  "terminal": [
+    "#e0e0e0",
+    "#a74541",
+    "#2e7c35",
+    "#816500",
+    "#2e69b2",
+    "#914a8c",
+    "#00787d",
+    "#6d6d6d",
+    "#8d8d8d",
+    "#972e2d",
+    "#0a6b1d",
+    "#6c5500",
+    "#1157a4",
+    "#81347c",
+    "#006569",
+    "#1f1f1f"
+  ],
+  "warnings": []
+}

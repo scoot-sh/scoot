@@ -558,6 +558,55 @@ export function exportBundle(slot: unknown = "a"): LookBundle | Fail {
   return bundleOf(t.look, t.desktop)
 }
 
+/**
+ * The files of an export bundle, in the folder look.nix expects
+ * (`scoot-looks/<name>/`): look.toml, look.nix, the scene JSON when there is
+ * one, and the wallpaper's bytes when given. Pure, so a test can check the
+ * zip holds the image itself, not only its name.
+ */
+export function bundleEntries(b: LookBundle, wallpaper: Uint8Array | null): { name: string; data: Uint8Array }[] {
+  const enc = new TextEncoder()
+  const dir = `scoot-looks/${b.name}`
+  const files: { name: string; data: Uint8Array }[] = [
+    { name: `${dir}/look.toml`, data: enc.encode(b.toml) },
+    { name: `${dir}/look.nix`, data: enc.encode(b.nix) },
+  ]
+  if (b.scene) files.push({ name: `${dir}/wallpaper.scene.json`, data: enc.encode(b.scene) })
+  if (b.wallpaper && wallpaper) files.push({ name: `${dir}/${b.wallpaper}`, data: wallpaper })
+  return files
+}
+
+/** The bytes behind a URL the page holds (an upload's object or data: URL, a preset's asset), as they are. */
+export async function urlBytes(url: string): Promise<Uint8Array> {
+  const r = await fetch(url)
+  if (!r.ok) throw new Error(`cannot read ${url.slice(0, 40)}: ${r.status}`)
+  return new Uint8Array(await r.arrayBuffer())
+}
+
+/**
+ * The wallpaper bytes an export bundles: a scene's WebP, rendered; an image
+ * (an upload, a preset's file) read back byte for byte, never re-encoded,
+ * so a JPEG stays the JPEG its name says, at its full size.
+ */
+export async function wallpaperBytes(slot: unknown = "a"): Promise<{ ok: true; name: string; data: Uint8Array } | Fail> {
+  const b = exportBundle(slot)
+  if (!b.ok) return b
+  if (!b.wallpaper) return fail("the look names no wallpaper image")
+  if (b.wallpaperFile) {
+    const w = await wallpaperFile(b.wallpaperFile.options)
+    if (!w.ok) return w
+    if (!("dataUrl" in w)) return fail("no image")
+    return { ok: true, name: b.wallpaper, data: Uint8Array.from(atob(w.dataUrl.split(",")[1] ?? ""), (c) => c.charCodeAt(0)) }
+  }
+  const url = themeOf(slotOf(slot) ?? "a")?.wallpaperUrl
+  if (!url) return fail(`no bytes for ${b.wallpaper}: upload the image again (uploads last one page session)`)
+  try {
+    return { ok: true, name: b.wallpaper, data: await urlBytes(url) }
+  } catch (e) {
+    return fail((e as Error)?.message ?? String(e))
+  }
+}
+
 /** The wallpaper file a look names, and exactly how to produce its bytes. */
 export interface WallpaperRecipe {
   name: string | null

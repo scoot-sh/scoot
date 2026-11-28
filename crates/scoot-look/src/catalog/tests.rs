@@ -170,6 +170,23 @@ fn an_invalid_manifest_is_a_note_not_a_missing_catalog() {
 }
 
 #[test]
+fn a_dot_entry_is_skipped_quietly() {
+    let _scratch = scratch("dot");
+    let dir = _scratch.path().join("looks");
+    write_look(&dir, "good", "");
+    // A `scoot look new` stage mid-run (no manifest yet), a VCS dir, and a
+    // dot-dir that even holds a valid manifest: none is a look or a note.
+    std::fs::create_dir_all(dir.join(".staging-42-1/mine")).expect("a stage");
+    std::fs::create_dir_all(dir.join(".git")).expect("a .git");
+    write_look(&dir, ".hidden", "");
+    std::os::unix::fs::symlink("/nonexistent", dir.join(".dangling")).expect("a link");
+    let catalog = discover_ordered(&[(dir, Origin::User)]);
+    let names: Vec<_> = catalog.entries.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["good"]);
+    assert!(catalog.notes.is_empty(), "notes: {:?}", catalog.notes);
+}
+
+#[test]
 fn a_symlinked_look_uses_the_entry_name_not_the_target() {
     // Home-manager/Nix-style catalogs symlink each look into the store:
     // `user-looks/moonrise -> /store/<hash>-moonrise-look`. The name is

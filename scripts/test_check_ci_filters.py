@@ -73,7 +73,12 @@ CASES = {
     # leaf apps (plus the integration jobs that run on either side).
     # scootbar fans out to scoot too: the look-golden suite runs the real
     # bar beside its headless scoot in the scoot jobs.
-    "crates/scootbg/src/main.rs": {"scootbg"},
+    # scootbg runs the look job too (scoot-look pins its MAX_SIDE), and
+    # the sample-image path runs scoot (scootctl samples through it).
+    "crates/scootbg/src/main.rs": {"scootbg", "look"},
+    "crates/scootbg/src/sample.rs": {"scootbg", "look", "scoot"},
+    "crates/scootbg/src/sample/tests.rs": {"scootbg", "look", "scoot"},
+    "crates/scootbg/src/cli.rs": {"scootbg", "look", "scoot"},
     "crates/scootbar/src/main.rs": {"scoot", "scootbar"},
     "crates/scootlaunch/src/main.rs": {"scootlaunch"},
     "crates/scootnotify/src/main.rs": {"scootnotify"},

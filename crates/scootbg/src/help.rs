@@ -68,6 +68,11 @@ pub const COMMANDS: &[CommandDoc] = &[
         usage: "check-image PATH",
         description: "validate an image file without showing it",
     },
+    CommandDoc {
+        name: "sample-image",
+        usage: "sample-image PATH",
+        description: "print an image's pixels, at most 256 px a side, as a binary pixel map",
+    },
 ];
 
 /// Exit codes the binary uses: 0 for success (help included), 1 when the
@@ -244,6 +249,7 @@ mod tests {
             ("kill", crate::cli::KILL_HELP.to_owned()),
             ("apply-config", crate::cli::APPLY_CONFIG_HELP.to_owned()),
             ("check-image", crate::cli::CHECK_IMAGE_HELP.to_owned()),
+            ("sample-image", crate::cli::SAMPLE_IMAGE_HELP.to_owned()),
         ];
         for (name, page) in pages {
             let row = COMMANDS

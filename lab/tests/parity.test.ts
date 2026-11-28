@@ -3,6 +3,10 @@
 // binary (`cargo build -p scoot-look`); SCOOT_LOOK_REQUIRE=1 turns a missing
 // binary into a failure, which is how CI runs it (`pnpm parity`).
 //
+// It also re-runs `scoot-look from-pixels` over the `--from-image` pixel maps
+// (tests/fixtures/from-image/): the checked-in generation must be what the
+// binary prints now, and what the lab's port computes from the same pixels.
+//
 // Fixtures: the shipped looks as files and as the lab exports them, looks
 // from the seed generator, and edge cases. Every fixture must get the same
 // accept/refuse verdict from both, for the user and shipped origins; the
@@ -21,6 +25,8 @@ import { generateFromSeeds } from "../src/tokens/seeds"
 import { checkLookText, exportLook, importLook } from "../src/tokens/toml"
 import type { Origin } from "../src/tokens/validate"
 import { MUST_ACCEPT_USER, MUST_REFUSE, SHIPPED_ONLY_REFUSE } from "./fixtures"
+import { CASES } from "./from-image-cases"
+import { generate, parsePpm } from "../src/tokens/from-image"
 
 const BIN = process.env.SCOOT_LOOK_BIN
 const REQUIRE = process.env.SCOOT_LOOK_REQUIRE === "1"
@@ -130,6 +136,23 @@ describe("parity with scoot-look validate", () => {
     expect(agree(label, text, "user")).toBe("accept")
     const shipped = agree(label, text, "shipped")
     expect(shipped).toBe(SHIPPED_ONLY_REFUSE.includes(label) || label === "extends another look" ? "refuse" : "accept")
+  })
+
+  it.each(CASES.map((c) => [c.name, c] as const))("from-pixels %s: the fixture is what the binary prints, and the port agrees", (_, c) => {
+    const dir = fileURLToPath(new URL("./fixtures/from-image/", import.meta.url))
+    const args = ["from-pixels", join(dir, c.pixels), ...(c.polarity ? [`--${c.polarity}`] : [])]
+    const r = spawnSync(BIN!, args, { encoding: "utf8", timeout: 10_000 })
+    if (r.error) throw r.error
+    expect(r.status, r.stderr).toBe(0)
+    const fresh = JSON.parse(r.stdout) as Record<string, unknown>
+    const fixture = JSON.parse(readFileSync(join(dir, `${c.name}.json`), "utf8")) as Record<string, unknown>
+    expect(fresh, `${c.name}.json is stale: rerun scripts/from-image-fixtures.mjs`).toEqual(fixture)
+    const port = JSON.parse(JSON.stringify(generate(parsePpm(new Uint8Array(readFileSync(join(dir, c.pixels)))), c.polarity))) as Record<string, unknown>
+    const { warnings: _w, ...want } = fresh
+    expect(port.palette).toEqual(want.palette)
+    expect(port.terminal).toEqual(want.terminal)
+    expect(port.polarity).toEqual(want.polarity)
+    expect(port.accent_source).toEqual(want.accent_source)
   })
 
   it("agrees on what the lab exports of each accepted edge case", () => {

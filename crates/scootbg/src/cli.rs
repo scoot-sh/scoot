@@ -53,6 +53,10 @@ COMMANDS:
     check-image
                validate an image file without showing it (what `scoot look`
                runs over a look's wallpaper; see `scootbg check-image --help`)
+    sample-image
+               print an image's pixels, at most 256 px a side, as a binary
+               pixel map (what `scoot look new --from-image` reads; see
+               `scootbg sample-image --help`)
 
 The daemon listens on $XDG_RUNTIME_DIR/scootbg-NAME.sock, where NAME is the
 last component of $WAYLAND_DISPLAY (wayland-0 when unset); every other
@@ -508,6 +512,30 @@ SEE ALSO:
     is the machine-readable form
 ";
 
+/// `scootbg sample-image`'s help page.
+pub const SAMPLE_IMAGE_HELP: &str = "\
+scootbg sample-image -- print an image's pixels at a bounded size
+
+USAGE:
+    scootbg sample-image PATH
+
+What `scoot look new --from-image` runs to read a wallpaper's colors. The
+file is checked exactly as `check-image` checks it (byte cap, pixel cap,
+full decode), then area-averaged in its displayed orientation (EXIF
+applied) to at most 256 pixels on its long edge, and written to stdout as
+a binary pixel map: `P6`, the width and height, `255`, then three bytes a
+pixel. An image already that small is written pixel for pixel.
+Transparency is flattened over black. Refuses with exit 1 whatever
+`check-image` refuses, naming the reason.
+
+Exit status: 0 the pixels are on stdout; 1 the image is refused; 2 for a
+usage error.
+
+SEE ALSO:
+    `scootbg help sample-image` prints this page; `scootbg --help --json`
+    is the machine-readable form
+";
+
 /// Which help text to print.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Topic {
@@ -520,6 +548,7 @@ pub enum Topic {
     Kill,
     ApplyConfig,
     CheckImage,
+    SampleImage,
     /// `--help --json` (or `help --json`): the same content as JSON,
     /// versioned (see [`crate::help::SCHEMA_VERSION`]).
     Json,
@@ -537,6 +566,7 @@ impl Topic {
             Self::Kill => Cow::Borrowed(KILL_HELP),
             Self::ApplyConfig => Cow::Borrowed(APPLY_CONFIG_HELP),
             Self::CheckImage => Cow::Borrowed(CHECK_IMAGE_HELP),
+            Self::SampleImage => Cow::Borrowed(SAMPLE_IMAGE_HELP),
             Self::Json => Cow::Owned(crate::help::json()),
         }
     }
@@ -554,6 +584,8 @@ pub enum Command {
     ApplyConfig(ApplyOptions),
     /// `check-image` (`crate::check`): validate a file, show nothing.
     CheckImage(PathBuf),
+    /// `sample-image` (`crate::sample`): print an image's pixels, small.
+    SampleImage(PathBuf),
 }
 
 /// `scootbg apply-config`'s arguments.
@@ -668,8 +700,8 @@ pub enum Error {
     Profile(ProfileError),
     /// `apply-config` without its JSON.
     MissingSection,
-    /// `check-image` without its path.
-    MissingPath,
+    /// `check-image` or `sample-image` without its path.
+    MissingPath(&'static str),
     /// `apply-config` with JSON that is not UTF-8.
     SectionNotUtf8,
     /// `apply-config` with a section that is refused.
@@ -794,9 +826,9 @@ impl fmt::Display for Error {
                 "`apply-config` needs the [wallpaper] section as JSON, '{{}}' for none \
                  (try `scootbg apply-config --help`)"
             ),
-            Self::MissingPath => write!(
+            Self::MissingPath(command) => write!(
                 f,
-                "`check-image` needs an image path (try `scootbg check-image --help`)"
+                "`{command}` needs an image path (try `scootbg {command} --help`)"
             ),
             Self::SectionNotUtf8 => write!(f, "`apply-config`: the JSON is not valid UTF-8"),
             Self::Section(error) => write!(
@@ -856,6 +888,7 @@ const COMMAND_NAMES: &[&str] = &[
     "kill",
     "apply-config",
     "check-image",
+    "sample-image",
 ];
 
 /// `COMMAND --help --json`: the full document, or the refusal when more
@@ -884,10 +917,19 @@ fn help_or_json(
 /// Parses the arguments after the program name. Takes `OsString`s so a
 /// non-UTF-8 argument is an error, not a panic.
 pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, Error> {
-    let mut args = args.into_iter().map(|arg| {
-        arg.into_string()
-            .map_err(|raw| raw.to_string_lossy().into_owned())
-    });
+    let mut raw = args.into_iter().peekable();
+    // The image commands take their path as given: a file can be named
+    // anything, and a lossy copy would name some other file.
+    let image = match raw.peek().and_then(|first| first.to_str()) {
+        Some("check-image") => Some(("check-image", Topic::CheckImage)),
+        Some("sample-image") => Some(("sample-image", Topic::SampleImage)),
+        _ => None,
+    };
+    if let Some((command, topic)) = image {
+        raw.next();
+        return image_path(command, topic, raw);
+    }
+    let mut args = raw.map(utf8);
     let first = match args.next() {
         None => return Err(Error::Missing),
         Some(Err(lossy)) => return Err(Error::Unknown(lossy)),
@@ -903,7 +945,6 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, Error
         "version" => (Command::Client(Request::Version), Topic::Version),
         "kill" => (Command::Client(Request::Kill), Topic::Kill),
         "apply-config" => return apply_config(args),
-        "check-image" => return check_image(args),
         _ => {
             return Err(hinted(
                 "scootbg",
@@ -917,6 +958,7 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, Error
                     "kill",
                     "apply-config",
                     "check-image",
+                    "sample-image",
                     "--version",
                     "-V",
                     "--help",
@@ -935,6 +977,7 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, Error
         Command::Help(_) => "help",
         Command::ApplyConfig(_) => "apply-config",
         Command::CheckImage(_) => "check-image",
+        Command::SampleImage(_) => "sample-image",
     };
     match args.next() {
         None => Ok(command),
@@ -971,6 +1014,7 @@ fn help<I: Iterator<Item = Result<String, String>>>(mut args: I) -> Result<Comma
             "kill" => Topic::Kill,
             "apply-config" => Topic::ApplyConfig,
             "check-image" => Topic::CheckImage,
+            "sample-image" => Topic::SampleImage,
             _ => {
                 return Err(hinted(
                     "scootbg help",
@@ -1139,33 +1183,40 @@ fn apply_config<I: Iterator<Item = Result<String, String>>>(mut args: I) -> Resu
     }))
 }
 
-/// `check-image PATH`; `--help` alone asks for help. The path may be any
-/// encoding: `PathBuf` carries it exactly, and `check` reports what is
-/// wrong with it (a non-UTF-8 path fails there, not here).
-fn check_image<I: Iterator<Item = Result<String, String>>>(mut args: I) -> Result<Command, Error> {
-    const COMMAND: &str = "check-image";
+/// An argument as UTF-8, else its lossy copy as the error (for messages).
+fn utf8(arg: OsString) -> Result<String, String> {
+    arg.into_string()
+        .map_err(|raw| raw.to_string_lossy().into_owned())
+}
+
+/// `check-image PATH` or `sample-image PATH`; `--help` alone asks for
+/// help. The path may be any encoding: it is kept exactly as given, and
+/// the command reports what is wrong with it.
+fn image_path<I: Iterator<Item = OsString>>(
+    command: &'static str,
+    topic: Topic,
+    mut args: I,
+) -> Result<Command, Error> {
     let mut path: Option<OsString> = None;
     let mut first = true;
     while let Some(arg) = args.next() {
-        // `parse` hands non-UTF-8 arguments over as `Err(lossy)`: a file
-        // can be named anything, so they are still the path here.
-        let word = arg.unwrap_or_else(|lossy| lossy);
-        if is_help(&word) && first {
-            return help_or_json(COMMAND, Topic::CheckImage, args);
+        if first && arg.to_str().is_some_and(is_help) {
+            return help_or_json(command, topic, args.map(utf8));
         }
         first = false;
         if path.is_some() {
             return Err(Error::Unexpected {
-                command: COMMAND,
-                argument: word,
+                command,
+                argument: arg.to_string_lossy().into_owned(),
             });
         }
-        path = Some(OsString::from(word));
+        path = Some(arg);
     }
-    match path {
-        Some(path) => Ok(Command::CheckImage(PathBuf::from(path))),
-        None => Err(Error::MissingPath),
-    }
+    let path = PathBuf::from(path.ok_or(Error::MissingPath(command))?);
+    Ok(match topic {
+        Topic::SampleImage => Command::SampleImage(path),
+        _ => Command::CheckImage(path),
+    })
 }
 
 const OUTPUT: &str = "--output";

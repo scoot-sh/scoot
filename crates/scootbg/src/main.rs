@@ -30,6 +30,7 @@ mod paths;
 mod print;
 mod protocol;
 mod rotation;
+mod sample;
 mod section;
 mod sha256;
 mod share;
@@ -74,6 +75,13 @@ fn main() -> ExitCode {
         cli::Command::ApplyConfig(options) => return ExitCode::from(apply::run(options)),
         cli::Command::CheckImage(path) => match check::check(&path) {
             Ok(report) => print::print(&format!("{report}\n")),
+            Err(error) => {
+                warn(format_args!("scootbg: {error}"));
+                return ExitCode::FAILURE;
+            }
+        },
+        cli::Command::SampleImage(path) => match sample::sample(&path) {
+            Ok(ppm) => print::print_bytes(&ppm),
             Err(error) => {
                 warn(format_args!("scootbg: {error}"));
                 return ExitCode::FAILURE;

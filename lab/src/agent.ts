@@ -29,6 +29,7 @@ import { describeCatalog, sceneJsonSchema, validateSpec } from "./wallpaper/spec
 import { describeTokens, fontWarning } from "./tokens/describe"
 import { CHUNK_MAX } from "./design"
 import { clip } from "./clip"
+import { lookFromImage } from "./look-from-image"
 
 export const agent = createAgent()
 
@@ -101,6 +102,16 @@ export const lab = {
   /** Every settable token path with its type, range, options and fallback; palette roles; bundled fonts. */
   describeTokens() {
     return describeTokens()
+  },
+  /**
+   * A whole look from an image, as `scoot look new NAME --from-image PATH`
+   * makes it: palette, terminal colors and wallpaper from the picture, every
+   * scoot contrast pair passing. `file` (a File or Blob) or `dataUrl`;
+   * `polarity` forces dark or light; `name` defaults to "from-image";
+   * `base` (or `from`) keeps a designed look's structure and repaints it.
+   */
+  lookFromImage(opts: { file?: Blob; dataUrl?: string; polarity?: "dark" | "light"; name?: string; slot?: Slot; base?: string; from?: string }) {
+    return lookFromImage(opts)
   },
   /** Repaint a slot from three seeds; keeps fonts, shape, effects, wallpaper. */
   generateFromSeeds(seeds: { base: string; accent: string; contrast?: number }, slot: Slot = "a") {
@@ -351,6 +362,24 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   { name: "lab_set_notifications", description: "How many notification cards show, 1 to 4.", inputSchema: { type: "object", properties: { count: { type: "integer" } }, required: ["count"] }, run: (i) => lab.setNotifications(i.count as number) },
   { name: "lab_import_look", description: "Load look.toml text into a slot.", inputSchema: { type: "object", properties: { toml: { type: "string" }, slot: { enum: ["a", "b"] } }, required: ["toml"] }, run: (i) => lab.importLook(String(i.toml), (i.slot as Slot) ?? "a") },
   { name: "lab_set_tokens", description: "Set tokens by dotted path (lab_describe_tokens lists them): palette.accent, fonts.size, shape.radius, apps.scootbar.bar.padding, lab.hairline, desktop.layout.gap. A null value unsets. Stops at the first refusal; warns about fonts the lab does not bundle.", inputSchema: { type: "object", properties: { tokens: { type: "object" }, slot: { enum: ["a", "b"] } }, required: ["tokens"] }, run: (i) => lab.setTokens(i.tokens as Record<string, unknown>, (i.slot as Slot) ?? "a") },
+  {
+    name: "lab_look_from_image",
+    description:
+      "Build a whole look from an image, as `scoot look new NAME --from-image PATH` does: the palette (background, surface, foreground, dim, border, accent, accent-fg, urgent) and 16 terminal colors from the image's colors, every scoot contrast pair passing, the image as the wallpaper. Polarity comes from the image unless given. Returns the palette, where the accent came from, and a warning when the image is busy behind the bar.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        dataUrl: { type: "string", description: "the image as a data: URL (PNG, JPEG, GIF or WebP, at most 32 MiB)" },
+        polarity: { enum: ["dark", "light"], description: "force dark or light; default: from the image" },
+        name: { type: "string", pattern: "^[a-z0-9-]{1,32}$", description: 'the look\'s name (not a preset\'s); default "from-image"' },
+        slot: { enum: ["a", "b"] },
+        base: { enum: PRESETS.map((p) => p.name), description: "a look to start from, as --base: keeps its fonts, bar shape and spacing, radii, effects, per-app keys and desktop config, and repaints only the colors and wallpaper; default: a complete look with scoot's default structure" },
+      },
+      required: ["dataUrl"],
+    },
+    run: (i) => lab.lookFromImage({ dataUrl: i.dataUrl as string, polarity: i.polarity as "dark" | "light" | undefined, name: i.name as string | undefined, slot: (i.slot as Slot) ?? "a", base: i.base as string | undefined }),
+  },
   { name: "lab_generate_from_seeds", description: "Repaint a look from three seeds (base, accent hex; contrast 30-100) in OKLCH, keeping fonts, shape and wallpaper.", inputSchema: { type: "object", properties: { base: { type: "string" }, accent: { type: "string" }, contrast: { type: "number" }, slot: { enum: ["a", "b"] } }, required: ["base", "accent"] }, run: (i) => lab.generateFromSeeds({ base: String(i.base), accent: String(i.accent), contrast: Number(i.contrast ?? 60) }, (i.slot as Slot) ?? "a") },
   { name: "lab_toggle_surface", description: `Show or hide a surface: ${SURFACES.join(", ")}.`, inputSchema: { type: "object", properties: { name: { enum: [...SURFACES] }, on: { type: "boolean" } }, required: ["name"] }, run: (i) => lab.toggleSurface(i.name as SurfaceKey, i.on as boolean | undefined) },
   { name: "lab_set_fidelity", description: "native = only what scoot draws today; aspirational = also draw (badged) gap effects.", inputSchema: { type: "object", properties: { mode: { enum: ["native", "aspirational"] } }, required: ["mode"] }, run: (i) => lab.setFidelity(i.mode as "native" | "aspirational") },

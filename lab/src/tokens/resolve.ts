@@ -196,6 +196,15 @@ const num = (v: unknown, d: number) => (typeof v === "number" ? v : d)
 const str = <T extends string>(v: unknown, d: T): T => (typeof v === "string" ? (v as T) : d)
 const bool = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : d)
 
+/**
+ * The bar's opacity from the look alone (from_image.rs
+ * `effective_bar_opacity`): apps.scootbar's `bar.opacity`, else
+ * `[opacity] bar`. The user's bar.toml can still override it (`barLook`).
+ */
+export function lookBarOpacity(look: Look, r: ResolvedLook): number {
+  return num(app(look, "scootbar")["bar.opacity"], r.opacity.bar)
+}
+
 /** What the compositor draws (render_scoot + apps.scoot). */
 export interface CompositorLook {
   ringWidth: number
@@ -290,7 +299,7 @@ export function barLook(look: Look, r: ResolvedLook, desktop: DesktopConfig): Ba
     edge: u.edge,
     radius: Math.min(radius, Math.floor(height / 2)),
     popupRadius: u.popupRadius ?? num(a["bar.popup-radius"], u.radius ?? r.radius),
-    opacity: u.opacity ?? num(a["bar.opacity"], r.opacity.bar),
+    opacity: u.opacity ?? lookBarOpacity(look, r),
     fontSize: u.fontSize ?? num(a["bar.font-size"], r.fonts.px),
     font: r.fonts.ui,
     padding: u.padding ?? num(a["bar.padding"], 8),

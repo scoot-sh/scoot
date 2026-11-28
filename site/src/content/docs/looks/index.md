@@ -825,6 +825,7 @@ here needs Nix.
 
 ```sh
 scoot look new my-green --from moonrise   # writes user-looks/my-green/look.toml
+scoot look new dusk --from-image dusk.jpg # a whole look from your wallpaper
 scoot look watch ./my-green --no-toolkit  # validate and apply on every save
 scoot look preview my-green --capture     # screenshot the look into preview.png
 ```
@@ -836,6 +837,95 @@ one (applied but never extended) and never a rendered one. A look made
 with `new` is user-authored, so it can be the next `new`'s base. A name
 the catalog or the directory already holds refuses, and nothing is
 written.
+
+### From your own wallpaper
+
+`new NAME --from-image PATH` builds a whole look from an image: the
+palette, the sixteen terminal colors and the wallpaper. No Nix or Stylix
+is involved.
+
+```sh
+scoot look new dusk --from-image ~/Pictures/dusk.jpg          # polarity from the image
+scoot look new dusk-light --from-image ~/Pictures/dusk.jpg --light
+scoot look new dusk-glass --from-image ~/Pictures/dusk.jpg --base vinyl-sunset
+scoot look apply dusk
+```
+
+- `PATH`: a PNG, JPEG, GIF or WebP that scootbg can show, at most 32 MiB.
+  It is copied into the look as `wallpaper.<ext>` and shown with
+  `mode = "fill"`. Transparent pixels are sampled as if over black, so an
+  image with large transparent areas gives a darker palette than it looks
+  in an image viewer. Flatten it onto the background you want first.
+- `--dark`, `--light`: force the polarity. By default, a mostly light
+  image (mean OKLab lightness 0.66 or more, weighted as below) gives a
+  light look, anything else a dark one.
+- `--base LOOK`: extend a designed look instead of writing a complete
+  one. The new look keeps the base's fonts, bar shape and spacing, radii,
+  opacity, effects, cursor, `[state]` ladder and module settings, and
+  overrides only what the image decides: polarity, every palette role, the
+  terminal colors and the wallpaper. Colors the base sets per app (for
+  example scootbar's `workspaces.inactive-color` or scootlaunch's
+  `colors.focus`) are repointed at the new palette: `colors.<role>` takes
+  that role, the workspaces' active and inactive colors take the accent
+  and `dim`, and any other color takes the role it matched in the base.
+  `LOOK` names a shipped, declared or user-authored source look, never an
+  installed one. Without `--base` the look is complete, with scoot's
+  default fonts and shape.
+- `--json`: the generated palette, terminal colors, where the accent came
+  from, the bar-band measurement and the validation result as one
+  document.
+
+The colors come from where the wallpaper actually shows. The image is
+sampled to at most 256 px on its long edge (EXIF orientation applied) and
+grouped into at most eight OKLab color clusters. Pixels in the top 4 %
+(the bar band) count four times, the outer 3 % at the left, right and
+bottom count twice, and the center, which windows cover, counts once.
+The background is the darkest (or, for a light look, lightest) cluster
+holding a tenth of that weight, as a dark or light tint. The accent is the
+cluster with the most chroma × weight that can be made readable while
+keeping its hue; an image with no vivid color gets a hue picked for it
+instead of a gray accent. The terminal's red, green, yellow, blue,
+magenta and cyan lean toward the image's hues by up to 15 degrees and stay
+apart from each other.
+
+Every contrast pair `validate` refuses a shipped look on passes, the
+`[state]` hover and selection tints included, so the look validates as
+written. The look is checked with the same validator as `validate`, over
+its base when it has one, before `new` reports success. A base whose own
+choices (a gradient fill, its own `[state]` alphas) would put a refusing
+pair under its bar is refused with the pair named, and nothing is
+written.
+
+The look is built in `~/.local/share/scoot/.user-looks-staging/` (beside
+`user-looks`, or beside its target if it is a symlink), or in a hidden
+`user-looks/.staging-*` directory when `user-looks` is its own mount, and
+moved into `user-looks/NAME/` in one step only once it validates.
+`scoot look list` ignores any entry of a catalog directory whose name
+starts with `.`. If
+anything fails, or you interrupt `new` with Ctrl-C, no `user-looks/NAME/`
+is left behind, `scoot look list` shows nothing of it, and the name stays
+free. A later `new` deletes what an interrupted run left in the staging
+directory after an hour. `--from` is built the same way.
+
+The same image gives the same `look.toml` on the same scoot build and
+platform. Edit it like any other look afterwards.
+
+`--from-image` needs `scootbg`, which decodes the image. It cannot be
+combined with `--from`; use `--base` for the look to extend. `scoot look new` takes well under a second for a
+4K image.
+
+> **Symptom:** `warning: NAME: the image is busy behind the bar (local
+> lightness spread 0.18, calm is under 0.06) and the bar is 90 % opaque`.
+> The top of the image has fine detail (rays, foliage, window frames)
+> where the bar's text sits, and the bar is translucent: 90 % opaque
+> without `--base`, the base's own opacity with it. The look is still
+> written and valid. Crop or pick an image with a calmer top edge and run
+> `new` again, or set `[opacity] bar = 1.0` in its `look.toml`. A bar that
+> is already opaque hides the image, so it gets no warning.
+
+> **Symptom:** ``scoot: `--from-image` needs `scootbg` (it decodes the
+> image): install scootbg beside scoot or on PATH``.
+> Install scootbg beside `scoot` or on `PATH`. Nothing was written.
 
 `watch DIR` validates and applies the directory on every save, until
 interrupted. Saves are the file events editors produce (`close_write`

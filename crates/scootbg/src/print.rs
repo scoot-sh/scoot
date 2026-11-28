@@ -13,6 +13,12 @@ pub fn print(text: &str) -> io::Result<()> {
     write_to(io::stdout().lock(), text.as_bytes())
 }
 
+/// Writes raw `bytes` to stdout (`sample-image`'s pixel map), with the
+/// same quiet success for a reader that went away.
+pub fn print_bytes(bytes: &[u8]) -> io::Result<()> {
+    write_to(io::stdout().lock(), bytes)
+}
+
 /// One line to stderr; infallible, because if stderr is gone too there is
 /// nowhere left to report to.
 pub fn warn(message: fmt::Arguments<'_>) {

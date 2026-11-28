@@ -1,5 +1,6 @@
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
+use std::path::PathBuf;
 
 use super::{ApplyOptions, Command, DaemonOptions, Error, Topic, parse, usage, version_string};
 use crate::color::{Color, ColorError};
@@ -39,6 +40,7 @@ fn help_is_there_for_everything() {
         ("kill", Topic::Kill),
         ("apply-config", Topic::ApplyConfig),
         ("check-image", Topic::CheckImage),
+        ("sample-image", Topic::SampleImage),
     ] {
         assert_eq!(args(&[name, "--help"]), Ok(Command::Help(topic)));
         assert_eq!(args(&[name, "-h"]), Ok(Command::Help(topic)));
@@ -58,6 +60,7 @@ fn the_main_help_lists_only_what_works() {
         "kill",
         "apply-config",
         "check-image",
+        "sample-image",
         "--version",
         "--help",
     ] {
@@ -1361,4 +1364,53 @@ fn no_animate_with_workspace_stills_the_mapped_image() {
         Err(Error::SlideshowWithWorkspace(path))
     );
     std::fs::remove_dir(&dir).unwrap();
+}
+
+#[test]
+fn sample_image_takes_one_path() {
+    assert_eq!(
+        args(&["sample-image", "wall.jpg"]),
+        Ok(Command::SampleImage(PathBuf::from("wall.jpg")))
+    );
+    assert_eq!(
+        args(&["sample-image"]),
+        Err(Error::MissingPath("sample-image"))
+    );
+    assert_eq!(
+        args(&["check-image"]),
+        Err(Error::MissingPath("check-image"))
+    );
+    assert!(matches!(
+        args(&["sample-image", "a.png", "b.png"]),
+        Err(Error::Unexpected {
+            command: "sample-image",
+            ..
+        })
+    ));
+    assert_eq!(
+        args(&["sample-image", "--help"]),
+        Ok(Command::Help(Topic::SampleImage))
+    );
+}
+
+#[test]
+fn an_image_path_is_kept_exactly_whatever_its_encoding() {
+    let raw = OsString::from_vec(b"/pics/wide-\xff.png".to_vec());
+    for (word, want) in [
+        (
+            "sample-image",
+            Command::SampleImage(PathBuf::from(raw.clone())),
+        ),
+        (
+            "check-image",
+            Command::CheckImage(PathBuf::from(raw.clone())),
+        ),
+    ] {
+        assert_eq!(parse([OsString::from(word), raw.clone()]), Ok(want));
+    }
+    // A second path is still refused, named lossily.
+    assert!(matches!(
+        parse([OsString::from("sample-image"), "a.png".into(), raw.clone()]),
+        Err(Error::Unexpected { command: "sample-image", argument }) if argument.contains('\u{fffd}')
+    ));
 }

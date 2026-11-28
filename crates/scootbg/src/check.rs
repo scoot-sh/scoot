@@ -16,7 +16,7 @@
 use std::path::Path;
 
 use crate::color::Color;
-use crate::image::decode::{MAX_FILE_BYTES, decode_file};
+use crate::image::decode::{Decoded, MAX_FILE_BYTES, decode_file};
 
 /// What `check-image` validated.
 #[derive(Debug, PartialEq, Eq)]
@@ -43,6 +43,12 @@ impl std::fmt::Display for Report {
 /// Validates the image at `path`: a regular file, within the byte cap, a
 /// format scootbg reads, within the pixel cap, and fully decodable.
 pub fn check(path: &Path) -> Result<Report, String> {
+    checked_decode(path).map(|(report, _)| report)
+}
+
+/// [`check`], keeping the decoded pixels (transparency flattened over
+/// black): what `sample-image` reads.
+pub fn checked_decode(path: &Path) -> Result<(Report, Decoded), String> {
     let meta = std::fs::symlink_metadata(path)
         .map_err(|error| format!("cannot stat {}: {error}", path.display()))?;
     if meta.is_symlink() {
@@ -71,12 +77,15 @@ pub fn check(path: &Path) -> Result<Report, String> {
     // transparency deterministically for the decode below.
     let decoded = decode_file(path, Color { r: 0, g: 0, b: 0 })
         .map_err(|error| format!("{}: {error}", path.display()))?;
-    Ok(Report {
-        format,
-        width: decoded.width,
-        height: decoded.height,
-        bytes,
-    })
+    Ok((
+        Report {
+            format,
+            width: decoded.width,
+            height: decoded.height,
+            bytes,
+        },
+        decoded,
+    ))
 }
 
 /// Sniffs the format from the first bytes, never the name. Opens
