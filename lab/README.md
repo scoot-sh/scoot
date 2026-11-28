@@ -225,8 +225,9 @@ the scene rendered with its grain, WebP at quality 0.9 (`exportLook()`'s
 WebMCP, `lab_wallpaper_file` returns the base64 bytes in chunks of up to one
 million characters: call it with `offset: 0`, then with `offset` set to the
 returned `next` until `next` is null, and decode the joined `data`. At the
-output's size the WebP is the bitmap the page already shows, so exporting
-it draws nothing. Other widths (2560 or 3840 for a larger output) and PNG
+output's size the WebP reuses the bitmap baked by the last
+`composeWallpaper` or `generateLook`, so that export draws nothing; for a
+look you have not composed it draws the scene once. Other widths (2560 or 3840 for a larger output) and PNG
 draw the scene once more, and a scene whose cost scaled by its pixels
 passes the raster budget is refused: at 3840 a scene may cost at most a
 quarter of the budget. The encode runs off the main thread.

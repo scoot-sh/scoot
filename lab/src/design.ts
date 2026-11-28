@@ -15,6 +15,7 @@ import { RASTER_CEILING_MS, refuse, refusedMs } from "./scene/raster"
 import { allPairs } from "./tokens/contrast"
 import { isHex } from "./tokens/color"
 import { isName } from "./tokens/grammar"
+import { clip } from "./clip"
 import { activeGaps, type LabExt } from "./tokens/lab-ext"
 import { lookNix } from "./tokens/nix"
 import { PRESETS, presetByName } from "./tokens/presets"
@@ -73,7 +74,12 @@ export async function composeWallpaper(spec: unknown, slot: unknown = "a") {
   // Rasterize before anything changes: the bitmap the page will show.
   const gen = ++composing
   const look = target(s)!.look
-  const pre = await prerasterize(t, v.spec)
+  let pre: Awaited<ReturnType<typeof prerasterize>>
+  try {
+    pre = await prerasterize(t, v.spec)
+  } catch (e) {
+    return fail(`the scene failed to rasterize: ${clip(String((e as Error)?.message ?? e), 120)}`)
+  }
   if (!pre.ok) {
     refuse(v.spec, pre.ms)
     return fail(tooSlow(pre.ms, v.raster))

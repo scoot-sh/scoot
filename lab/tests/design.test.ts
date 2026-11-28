@@ -175,6 +175,15 @@ describe("the hard raster ceiling", () => {
     expect((r as { error: string }).error).toContain("the look changed while composing")
     expect(JSON.stringify(st.state.look)).toBe(linen)
   })
+  it("returns an error, not a rejection, when rasterizing throws", async () => {
+    gate = Promise.reject(new Error("decode failed"))
+    gate.catch(() => {})
+    const before = JSON.stringify(st.state.look)
+    const r = await d.composeWallpaper({ ...spec, seed: 7 })
+    expect(r.ok).toBe(false)
+    expect((r as { error: string }).error).toContain("the scene failed to rasterize")
+    expect(JSON.stringify(st.state.look)).toBe(before)
+  })
   it("commits only the latest of two overlapping composes", async () => {
     let open!: () => void
     gate = new Promise((r) => (open = r))

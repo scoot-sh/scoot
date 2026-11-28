@@ -14,7 +14,7 @@ const allow = ["./", "../looks", "../docs/examples"].map((p) => fileURLToPath(ne
 // that decide a scene's pixels, so a bitmap cached by an older renderer is
 // never shown. Computed when the config loads (each build, each dev start).
 const renderer = createHash("sha256")
-for (const f of ["wallpaper/prims.ts", "wallpaper/catalog.ts", "wallpaper/svg.ts", "wallpaper/render.ts", "wallpaper/palette.ts", "wallpaper/grain.ts", "tokens/color.ts"])
+for (const f of ["wallpaper/prims.ts", "wallpaper/catalog.ts", "wallpaper/svg.ts", "wallpaper/render.ts", "wallpaper/palette.ts", "wallpaper/grain.ts", "scene/raster.ts", "tokens/color.ts"])
   renderer.update(readFileSync(fileURLToPath(new URL(`./src/${f}`, import.meta.url))))
 
 export default defineConfig({
