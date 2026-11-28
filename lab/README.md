@@ -18,6 +18,11 @@ pnpm build        # static site in dist/
 NODE_PATH=<dir with playwright> node scripts/wallpapers.cjs [name ...] [--sizes DIR]
                   # rasterize ../looks/*/wallpaper.scene.json to wallpaper.webp
                   # at 2560x1440 (--sizes also writes 1080p and 4K and prints sizes)
+python3 scripts/look-leaves.py [--check] [name ...]
+                  # derive each look's apps/ leaves (helix, nvim, btop, starship)
+                  # and its docs/examples/ app files (foot, helix, btop, starship,
+                  # ReGreet) from its look.toml; --check fails on a stale file
+                  # (pnpm test runs it). Needs Python 3.11+.
 
 # Parity with the real validator (CI runs this):
 cargo build -p scoot-look
@@ -324,7 +329,8 @@ src/wallpaper/ the wallpaper generator: svg (PRNG, noise, context), prims (drawi
                grain (baked grain, file names)
 src/design.ts  compose, generate, critique and export (look.toml, scene, look.nix)
 src/look-from-image.ts  lab.lookFromImage: decode, sample, build the look (tokens/from-image.ts: the generator)
-scripts/       wallpapers.cjs (rasterize scene specs), check-nix-export.sh/.nix
+scripts/       wallpapers.cjs (rasterize scene specs), look-leaves.py (app files from
+               a look's palette), check-nix-export.sh/.nix
 src/scene/     Desktop, Wallpaper (+ wallpaper.ts), Strip, Window, clients/ (terminal,
                editor, btop, browser, files, music, chat), bar/, Launcher,
                NotifyStack, Osd, Lock, Badges; layout.ts and motion.ts (pure);

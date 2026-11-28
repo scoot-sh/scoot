@@ -3,7 +3,8 @@
 The eight shipped looks, designed here: six flagships and two alternates.
 Each `looks/<name>/` holds a `look.toml` that validates as a shipped look,
 the wallpaper scene spec (`wallpaper.scene.json`), the WebP rasterized from
-it at 2560x1440, and the terminal static leaves (`apps/`). The desktop
+it at 2560x1440, and the terminal static leaves (`apps/`, derived from the
+palette by `scripts/look-leaves.py`). The desktop
 around each (`scoot.toml`, `bar.toml`, `foot.ini`, `launch.toml`,
 `notify.toml`, plus the Helix, btop, starship and ReGreet files the Nix
 theme installs) is in `docs/examples/<name>/`. Proposed tokens sit in

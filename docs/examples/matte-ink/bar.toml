@@ -1,4 +1,10 @@
 # Matte Ink: scootbar geometry and modules.
+#
+# The icons below are Nerd Font glyphs (Material Design range). The look's
+# UI face has none, so name a symbols font as a fallback, under [bar]:
+#   fallback-fonts = ["/path/to/SymbolsNerdFont-Regular.ttf"]
+# (the Nerd Fonts "Symbols Only" release, Arch's ttf-nerd-fonts-symbols, or
+# NixOS's pkgs.nerd-fonts.symbols-only from the store.)
 left = ["workspaces", "window-title"]
 center = ["clock"]
 right = ["network", "volume", "battery", "power"]
