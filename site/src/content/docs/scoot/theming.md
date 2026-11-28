@@ -58,6 +58,10 @@ cp $ex/notify.toml ~/.config/scoot/notify.toml
 cp $ex/foot.ini    ~/.config/foot/foot.ini
 ```
 
+The example `foot.ini` carries a fixed palette. To have foot follow look
+swaps, replace its `[colors]` section with
+`include=~/.local/state/scoot/look/foot.ini`.
+
 Each replaces a file you may already have; merge by hand to keep your
 own settings (`$XDG_CONFIG_HOME` replaces `~/.config` when it is set).
 `config.toml` takes effect with `scoot msg reload`, the bar with

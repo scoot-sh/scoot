@@ -335,7 +335,12 @@ jobs:
                 # `*.md | docs/* | dev/*` arm below must stay first-match
                 # for everything else there).
                 docs/examples/*/regreet.css)
-                  docs_site=true ;;
+                  docs_site=true
+                  lab=true ;;
+                # lab/scripts/look-leaves.py --check (the lab job) pins these
+                # generated leaves, so an edit to one runs it.
+                docs/examples/*/helix/* | docs/examples/*/btop/* | docs/examples/*/starship.toml)
+                  lab=true ;;
                 # The shipped-looks agreement check reads these at flake
                 # evaluation (nix/looks-examples-check.nix, via
                 # `nix flake check` in the scoot-gated nix-check job), so

@@ -127,14 +127,14 @@ let
   greeterBackdrop = greeterDecodable greeterImage;
   greeterDecodable =
     image:
-    if image == null || !(lib.hasSuffix ".webp" (toString image)) then
+    if image == null || !(lib.hasSuffix ".webp" (lib.toLower (toString image))) then
       image
     else
       pkgs.runCommand
         "scoot-greeter-${lib.strings.sanitizeDerivationName (baseNameOf (dirOf (toString image)))}.png"
         { nativeBuildInputs = [ pkgs.libwebp ]; }
         ''
-          dwebp ${image} -o "$out"
+          dwebp ${lib.escapeShellArg (toString image)} -o "$out"
         '';
   greeterImage =
     if greeterRegistry != null then

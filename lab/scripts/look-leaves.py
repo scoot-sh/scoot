@@ -30,7 +30,6 @@ def mix(a, b, t):
     a, b = rgb(a), rgb(b)
     return hexc(tuple(x + (y - x) * t for x, y in zip(a, b)))
 
-TEMPLATE_NVIM = open(os.path.join(repo, 'looks/ginger-night/apps/nvim.lua')).read() if os.path.exists(os.path.join(repo, 'looks/ginger-night/apps/nvim.lua')) else None
 
 def roles(t):
     p = t['palette']; term = t['terminal']['colors']

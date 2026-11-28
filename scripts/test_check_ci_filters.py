@@ -116,7 +116,11 @@ CASES = {
     "lab/package.json": {"lab"},
     "lab/README.md": set(),
     "looks/hearth/look.toml": {"scoot", "look", "scootbg", "lab"},
-    "docs/examples/hearth/regreet.css": {"docs_site"},
+    "docs/examples/hearth/regreet.css": {"docs_site", "lab"},
+    # generated leaves pinned by lab/scripts/look-leaves.py --check
+    "docs/examples/hearth/helix/config.toml": {"lab"},
+    "docs/examples/hearth/btop/btop.conf": {"lab"},
+    "docs/examples/hearth/starship.toml": {"lab"},
     "vm/compositor-deps.nix": {"scoot", "scootbg", "scootbar", "scootlaunch",
                                "scootnotify", "portal", "look", "lab"},
     "resources/scoot-session": {"session"},
@@ -130,9 +134,7 @@ NOT_RUN = {
     # example prose and assets nothing evaluates
     "docs/examples/hearth/README.md": {"scoot", "lab"},
     "docs/examples/hearth/launch.toml": {"scoot"},
-    "docs/examples/hearth/helix/config.toml": {"scoot", "lab"},
-    # the lab reads only the five desktop files from docs/examples/
-    "docs/examples/hearth/regreet.css": {"lab"},
+    "docs/examples/hearth/helix/config.toml": {"scoot"},
     # the lab runs its own job only, never the catch-all
     "lab/src/state.ts": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
                          "scootnotify", "portal", "look", "backlog",
