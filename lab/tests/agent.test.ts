@@ -120,3 +120,43 @@ describe("agent bridge: never throws", () => {
     expect((lab.wallpaperSchema() as { title: string }).title).toBe("scoot wallpaper scene")
   })
 })
+
+describe("agent bridge: tokens, scenes and the wallpaper file", () => {
+  it("describeTokens lists every path setToken takes, with types and fallbacks", () => {
+    const d = lab.describeTokens() as ReturnType<typeof import("../src/tokens/describe").describeTokens>
+    const paths = [...d.look, ...d.apps, ...d.lab, ...d.desktop].map((x) => x.path)
+    for (const p of ["palette.accent", "fonts.ui", "apps.scootbar.bar.padding", "lab.hairline", "desktop.layout.gap", "terminal.colors.3"]) expect(paths, p).toContain(p)
+    expect(d.palette.find((r) => r.role === "selection-text")!.fallback).toBe("accent-fg")
+    expect(d.fonts.bundled).toContain("Inter")
+    // Each listed look and desktop path is one setToken knows.
+    for (const p of paths.filter((x) => !x.startsWith("terminal."))) expect(lab.setToken(p, "\u0000").error ?? "", p).not.toMatch(/unknown token|not a token path|not a desktop setting|unknown lab token|not a themable key/)
+  })
+  it("setToken and setTokens warn about fonts the lab does not bundle", () => {
+    const r = lab.setToken("fonts.ui", "Comic Neue")
+    expect(r.ok).toBe(true)
+    expect((r as { warnings?: string[] }).warnings?.[0]).toContain("not bundled")
+    expect((lab.setToken("fonts.ui", "Inter") as { warnings?: string[] }).warnings).toBeUndefined()
+    expect((lab.setToken("fonts.mono", "JetBrainsMono Nerd Font") as { warnings?: string[] }).warnings).toBeDefined()
+    expect((lab.setToken("fonts.mono", "JetBrains Mono Nerd Font") as { warnings?: string[] }).warnings).toBeUndefined()
+    const many = lab.setTokens({ "fonts.sans": "Papyrus", "palette.accent": "#ff7a59" }) as { ok: boolean; warnings?: string[] }
+    expect(many.ok).toBe(true)
+    expect(many.warnings).toHaveLength(1)
+  })
+  it("presetScene returns a copy of a look's scene, and refuses names without one", () => {
+    const r = lab.presetScene("hearth") as { ok: true; scene: { layers: unknown[] } }
+    expect(r.ok).toBe(true)
+    r.scene.layers.length = 0
+    expect((lab.presetScene("hearth") as typeof r).scene.layers.length).toBeGreaterThan(0)
+    for (const bad of ["toString", "nope", 3]) expect(lab.presetScene(bad as string).ok).toBe(false)
+  })
+  it("wallpaperFile refuses bad chunk arguments", async () => {
+    for (const o of [{ offset: -1 }, { offset: 1.5 }, { length: 0 }, { length: 2_000_000 }, { width: 4000 }, { type: "gif" }])
+      expect((await lab.wallpaperFile(o as never)).ok, JSON.stringify(o)).toBe(false)
+  })
+  it("exportLook says how to get the wallpaper file's bytes", () => {
+    expect(lab.composeWallpaper({ version: 1, layers: [{ type: "sky" }, { type: "sun" }] }).ok).toBe(true)
+    const b = lab.exportLook() as { ok: true; wallpaper: string; wallpaperFile: { name: string; options: { type: string; width: number } } }
+    expect(b.wallpaperFile.name).toBe(b.wallpaper)
+    expect(b.wallpaperFile.options).toEqual({ type: "webp", width: 1920 })
+  })
+})

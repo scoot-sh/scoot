@@ -71,6 +71,8 @@ async function main() {
           c.height = h
           const ctx = c.getContext("2d")
           ctx.drawImage(img, 0, 0, w, h)
+          // The grain loop of src/wallpaper/grain.ts (addGrainPixels), inlined
+          // because it runs inside the page; keep the two identical.
           if (amp > 0) {
             const im = ctx.getImageData(0, 0, w, h)
             const d = im.data

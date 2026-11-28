@@ -430,6 +430,7 @@ The bar's three children are in [scootbar's backlog](../scootbar/backlog/README.
 - [Nix: pass the night-light latitude and longitude to `look auto --sun`](./resolved/look-auto-sun-nix-done.md) (low) — RESOLVED 2026-11-07: a note in the night-light page; no module declares the units
 - [`look auto --follow-portal`: follow the desktop light/dark setting](./resolved/look-auto-follow-portal-done.md) (low) — RESOLVED 2026-11-07: a path unit on the dconf database, polarity-compared so one external flip is one swap
 - [Later: accept context-bearing path strings in `programs.scoot.looks`](./resolved/look-packs-context-strings-done.md) (low) — RESOLVED 2026-11-07
+- [`scoot-look validate` passes a look whose wallpaper image is missing](./core/look-validate-missing-wallpaper.md) (low, filed 2026-11-28)
 
 ### Found reviewing the shell-app extractions (2026-10-18)
 
