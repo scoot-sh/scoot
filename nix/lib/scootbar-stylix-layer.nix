@@ -172,6 +172,7 @@ let
           want=$(printf '%s' "$family" | norm)
           files=$(find -L "$package/share/fonts" -type f \( -iname '*.ttf' -o -iname '*.otf' \) 2>/dev/null | sort || true)
           pick=
+          variable=
           while IFS= read -r file; do
             [ -n "$file" ] || continue
             base=$(basename "$file"); base=''${base%.*}
@@ -180,11 +181,17 @@ let
               pick=$file
               break
             fi
+            # A family shipped only as a variable font: its default
+            # instance is the regular face. Used only without a static one.
+            if [ -z "$variable" ] && [ "$have" = "''${want}variable" ]; then
+              variable=$file
+            fi
           done <<<"$files"
+          if [ -z "$pick" ]; then pick=$variable; fi
           mkdir $out
           : > $out/warning
           if [ -z "$pick" ]; then
-            msg="scootbar: no regular-face file named for \"$family\" in $package/share/fonts (variable fonts, .ttc and other naming are not resolved); using the fallback face. Set programs.scootbar.settings.bar.font to a .ttf/.otf path to choose."
+            msg="scootbar: no regular-face file named for \"$family\" in $package/share/fonts (.ttc and other naming are not resolved); using the fallback face. Set programs.scootbar.settings.bar.font to a .ttf/.otf path to choose."
             echo "warning: $msg" >&2
             echo "$msg" > $out/warning
             pick=$fallback

@@ -1,5 +1,5 @@
 # A custom declared look for the greeter checks (`nix/tests.nix`): a
-# child of ginger-night, so the greeter's manifest walk resolves
+# child of hearth, so the greeter's manifest walk resolves
 # `extends` through the declared set at evaluation time. Light
 # polarity with a color-only wallpaper (no greeter backdrop), and its
 # own ReGreet CSS leaf (card rules scoped to `frame.background`, never
@@ -9,7 +9,7 @@ name = "greeter-oak"
 title = "Greeter Oak"
 description = "A light test look for the greeter checks."
 polarity = "light"
-extends = "ginger-night"
+extends = "hearth"
 license = "MIT"
 
 [palette]

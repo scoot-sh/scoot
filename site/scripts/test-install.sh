@@ -55,7 +55,7 @@ echo "$2"
 EOF
     chmod +x "$1"
 }
-mkdir -p "$f/dl/scoot-v0.1.0" "$f/dl/scootbar-v0.2.0" "$f/dl/v0.3.0" "$f/dl/v0.2.1"
+mkdir -p "$f/dl/scoot-v0.1.0" "$f/dl/scootbar-v0.2.0" "$f/dl/v0.3.0" "$f/dl/v0.2.1" "$f/dl/v0.8.0"
 scoot_stub "$f/dl/scoot-v0.1.0/scoot-0.1.0-$arch" "scoot 0.1.0"
 stub "scootbg 0.1.0" "$f/dl/scoot-v0.1.0/scootbg-0.1.0-$arch"
 stub "scootbar 0.2.0" "$f/dl/scootbar-v0.2.0/scootbar-0.2.0-$arch"
@@ -70,6 +70,11 @@ stub "scootbg 0.3.0" "$f/dl/v0.3.0/scootbg-0.3.0-$arch"
 stub "scootbar 0.3.0" "$f/dl/v0.3.0/scootbar-0.3.0-$arch"
 stub "scootlaunch 0.3.0" "$f/dl/v0.3.0/scootlaunch-0.3.0-$arch"
 stub "scootnotify 0.3.0" "$f/dl/v0.3.0/scootnotify-0.3.0-$arch"
+# v0.8.0 is the first release whose looks/ holds the current eight
+# (install.sh's LOOKS_SINCE): the older five are retired there.
+scoot_stub "$f/dl/v0.8.0/scoot-0.8.0-$arch" "scoot 0.8.0"
+stub "scootbg 0.8.0" "$f/dl/v0.8.0/scootbg-0.8.0-$arch"
+stub "scootbar 0.8.0" "$f/dl/v0.8.0/scootbar-0.8.0-$arch"
 # v0.2.1 ships no looks and its scoot knows no `look apply`: plain stubs,
 # so any apply attempt would show up as a missing stub-scoot-calls file
 # check below rather than a refusal.
@@ -78,7 +83,7 @@ stub "scootbg 0.2.1" "$f/dl/v0.2.1/scootbg-0.2.1-$arch"
 stub "scootbar 0.2.1" "$f/dl/v0.2.1/scootbar-0.2.1-$arch"
 for d in "$f"/dl/*; do (cd "$d" && sha256sum -- * >SHA256SUMS); done
 
-for ref in scoot-v0.1.0 v0.3.0; do
+for ref in scoot-v0.1.0 v0.3.0 v0.8.0; do
     r=$f/raw/$ref
     mkdir -p "$r/resources/systemd/user" "$r/packaging/deb" "$r/docs/assets/wallpapers"
     printf '#!/bin/sh\n' >"$r/resources/scoot-session"
@@ -90,6 +95,23 @@ for ref in scoot-v0.1.0 v0.3.0; do
     printf '[Unit]\nPartOf=graphical-session.target\nAfter=graphical-session.target\n[Service]\nExecStart=/usr/bin/scootbar daemon\n[Install]\nWantedBy=graphical-session.target\n' >"$r/packaging/deb/scootbar.service"
     printf '[Unit]\nPartOf=graphical-session.target\nAfter=graphical-session.target\nStartLimitIntervalSec=0\n[Service]\nType=dbus\nBusName=org.freedesktop.Notifications\nExecStart=/usr/bin/scootnotify daemon\n[Install]\nWantedBy=graphical-session.target\n' >"$r/packaging/deb/scootnotify.service"
     printf '[D-BUS Service]\nName=org.freedesktop.Notifications\nExec=/usr/bin/scootnotify daemon\nSystemdService=scootnotify.service\n' >"$r/packaging/deb/org.freedesktop.Notifications.service"
+    if [ "$ref" = v0.8.0 ]; then
+        # The current eight: a shaped look.toml with a WebP wallpaper
+        # each, and terminal leaves for hearth.
+        for look in hearth linen nocturne afterglow sumi frostline graphite matte-ink; do
+            mkdir -p "$r/looks/$look"
+            {
+                printf 'schema = 1\nname = "%s"\ntitle = "%s"\n' "$look" "$look"
+                printf 'description = "Fake look for the installer gate."\n'
+                printf 'polarity = "dark"\nlicense = "MIT"\n'
+                printf '\n[wallpaper]\nimage = "wallpaper.webp"\nmode = "fill"\n'
+            } >"$r/looks/$look/look.toml"
+            printf '%s wallpaper\n' "$look" >"$r/looks/$look/wallpaper.webp"
+        done
+        mkdir -p "$r/looks/hearth/apps"
+        printf 'add_newline = false\n' >"$r/looks/hearth/apps/starship.toml"
+        continue
+    fi
     for look in ginger-night moonrise music-desk radial-burst vinyl-sunset; do
         mkdir -p "$r/looks/$look" "$r/docs/examples/$look"
         # The catalog source: a small but shaped look.toml, with an
@@ -162,6 +184,9 @@ for ref in scoot-v0.1.0 v0.3.0; do
     printf '#!/bin/sh\n' >"$r/docs/examples/ginger-night/load.sh"
     printf 'moon\n' >"$r/docs/assets/wallpapers/moonrise.png"
 done
+# The last release that shipped the older five: what a v0.8.0 run reads
+# their example configs from, to migrate a config an older run wrote.
+cp -R "$f/raw/v0.3.0" "$f/raw/v0.7.24"
 # v0.2.1 has no looks/ tree and no docs/examples: the session files only,
 # like the real release before looks shipped in v0.3.0.
 r=$f/raw/v0.2.1
@@ -178,6 +203,7 @@ printf '[{"tag_name": "v0.3.0"}, {"tag_name": "scootbar-v0.2.0"}, {"tag_name": "
 printf '[{"tag_name": "scoot-v0.1.1"}, {"tag_name": "scootbar-v0.2.0"}, {"tag_name": "scoot-v0.1.0"}]' >"$f/tags-new.json"
 printf '[]' >"$f/none.json"
 printf '[{"tag_name": "v0.2.1"}]' >"$f/tags-old.json"
+printf '[{"tag_name": "v0.8.0"}, {"tag_name": "v0.3.0"}]' >"$f/tags-v08.json"
 
 export SCOOT_INSTALL_DOWNLOAD_URL="file://$f/dl" SCOOT_INSTALL_RAW_URL="file://$f/raw"
 unset XDG_CONFIG_HOME XDG_DATA_HOME
@@ -1015,6 +1041,52 @@ else
     ok "--system invoking-user check skipped (no getent here)"
 fi
 unset SCOOT_INSTALL_SYSTEM_MANIFEST SCOOT_INSTALL_SYSTEM_SESSION
+h=$work/h1
+
+# 11. A release from LOOKS_SINCE on ships the current eight looks: --look
+#     installs those (none of the retired five) and applies the one named.
+h=$work/h-v08
+releases=file://$f/tags-v08.json run_in "$h" --look hearth || { cat "$work/out"; fail "v0.8.0 install"; }
+for l in hearth linen nocturne afterglow sumi frostline graphite matte-ink; do
+    [ -f "$h/.local/share/scoot/looks/$l/look.toml" ] || fail "no catalog $l on v0.8.0"
+    [ -f "$h/.local/share/scoot/looks/$l/wallpaper.webp" ] || fail "no $l wallpaper on v0.8.0"
+done
+for l in ginger-night moonrise music-desk radial-burst vinyl-sunset; do
+    [ ! -e "$h/.local/share/scoot/looks/$l" ] || fail "v0.8.0 installed the retired $l"
+done
+[ -f "$h/.local/share/scoot/looks/hearth/apps/starship.toml" ] || fail "no hearth leaf on v0.8.0"
+grep -q "look apply hearth" "$h/stub-scoot-calls" || fail "v0.8.0 applied nothing"
+ok "v0.8.0 installs the eight looks"
+
+# 11a. A retired name on such a release installs its replacement, saying so.
+h=$work/h-v08-retired
+releases=file://$f/tags-v08.json run_in "$h" --look vinyl-sunset || { cat "$work/out"; fail "v0.8.0 retired name"; }
+grep -q "the look 'vinyl-sunset' is retired: installing 'frostline'" "$work/out" || { cat "$work/out"; fail "no retired-name note"; }
+grep -q "look apply frostline" "$h/stub-scoot-calls" || fail "the retired name did not apply its replacement"
+if grep -q "look apply vinyl-sunset" "$h/stub-scoot-calls"; then fail "the retired name was applied as is"; fi
+ok "a retired name installs its replacement"
+
+# 11b. An older release refuses a look it predates, before writing anything.
+h=$work/h-old-new-look
+if releases=file://$f/tags-unified.json run_in "$h" --look hearth; then fail "v0.3.0 installed hearth"; fi
+grep -q "predates the look 'hearth'" "$work/out" || { cat "$work/out"; fail "no predates refusal"; }
+[ ! -e "$h/.local/bin/scoot" ] || fail "the refused run installed binaries"
+ok "an older release refuses a newer look"
+
+# 11c. A config an older --look run wrote (still byte-identical to the
+#      retired moonrise example) migrates on a v0.8.0 run: its template
+#      and bar overrides come from the last release that shipped it.
+h=$work/h-v08-mig
+mkdir -p "$h/.config/scoot"
+sed "s|^image *= *\"[^\"]*\"|image = \"wallpaper.png\"|" "$f/raw/v0.7.24/docs/examples/moonrise/scoot.toml" >"$h/.config/scoot/config.toml"
+sed "s|\"cpu.sh\"|\"$h/.config/scoot/cpu.sh\"|" "$f/raw/v0.7.24/docs/examples/moonrise/bar.toml" >"$h/.config/scoot/bar.toml"
+releases=file://$f/tags-v08.json run_in "$h" --look sumi || { cat "$work/out"; fail "v0.8.0 migration run"; }
+grep -Fq "migrated $h/.config/scoot/config.toml" "$work/out" || { cat "$work/out"; fail "v0.8.0 did not migrate config.toml"; }
+grep -Fq "migrated $h/.config/scoot/bar.toml" "$work/out" || { cat "$work/out"; fail "v0.8.0 did not migrate bar.toml"; }
+if grep -q '^\[appearance\]' "$h/.config/scoot/config.toml"; then fail "v0.8.0 left the look keys"; fi
+if grep -q '^"\?workspaces\|^inactive-color' "$h/.config/scoot/bar.toml"; then fail "v0.8.0 left the old look's bar override"; fi
+grep -q '^\[layout\]' "$h/.config/scoot/config.toml" || fail "v0.8.0 migration dropped the layout"
+ok "v0.8.0 migrates a config written for a retired look"
 h=$work/h1
 
 printf 'test-install: all passed\n'

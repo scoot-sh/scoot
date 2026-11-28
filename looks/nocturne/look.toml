@@ -36,10 +36,6 @@ popup-size = 10
 app-size = 10
 terminal-size = 10
 
-[fonts.nix]
-ui = "jetbrains-mono"
-sans = "inter"
-mono = "jetbrains-mono"
 
 [opacity]
 bar = 1.0

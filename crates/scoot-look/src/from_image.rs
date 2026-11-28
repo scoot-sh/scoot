@@ -77,7 +77,7 @@ pub const BAR_WINDOW: u32 = 8;
 /// root mean variance inside each window): text on a translucent bar over
 /// it stops reading evenly. Detail (rays, foliage, window frames) raises
 /// it; one broad edge (a silhouette against the sky) or a smooth gradient
-/// barely does. Among the shipped wallpapers, moonrise's night sky
+/// barely does. Among real wallpapers, the retired moonrise look's night sky
 /// measures 0.03 and radial-burst's rays 0.18.
 pub const BUSY_LOCAL: f64 = 0.06;
 

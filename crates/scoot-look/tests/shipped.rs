@@ -1,4 +1,4 @@
-//! The five shipped looks under `looks/`: each validates as a shipped look
+//! The eight shipped looks under `looks/`: each validates as a shipped look
 //! and renders the first-party fragments plus the greeter's and the launcher's.
 //!
 //! The gate behind the theming page's "a check renders every look into
@@ -20,11 +20,14 @@ use scoot_look::{
 
 /// Every directory under `looks/` with a `look.toml`.
 const SHIPPED: &[&str] = &[
-    "ginger-night",
-    "moonrise",
-    "music-desk",
-    "radial-burst",
-    "vinyl-sunset",
+    "afterglow",
+    "frostline",
+    "graphite",
+    "hearth",
+    "linen",
+    "matte-ink",
+    "nocturne",
+    "sumi",
 ];
 
 fn looks_dir() -> PathBuf {
@@ -73,7 +76,7 @@ fn resolved(name: &str) -> scoot_look::ResolvedLook {
 }
 
 #[test]
-fn shipped_set_is_exactly_the_five_looks() {
+fn shipped_set_is_exactly_the_eight_looks() {
     let dir = looks_dir();
     let mut found: Vec<String> = std::fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("cannot list {}: {e}", dir.display()))
@@ -91,7 +94,7 @@ fn shipped_set_is_exactly_the_five_looks() {
     expected.sort();
     assert_eq!(
         found, expected,
-        "looks/ holds exactly the five shipped looks"
+        "looks/ holds exactly the eight shipped looks"
     );
 }
 
@@ -100,7 +103,7 @@ fn every_shipped_look_validates_and_renders() {
     for name in SHIPPED {
         let look = resolved(name);
         // A shipped look is refused below a contrast bar: the gate proves
-        // all five clear it, with the pair and the ratio named on failure.
+        // all eight clear it, with the pair and the ratio named on failure.
         let report = check_contrast(&look, Origin::Shipped);
         let refusals = report.refusals();
         assert!(
@@ -121,7 +124,7 @@ fn every_shipped_look_validates_and_renders() {
         let inputs = RenderInputs {
             wallpaper_abs: look.wallpaper.as_ref().and_then(|w| {
                 w.image.as_ref().map(|_| {
-                    dir.join("wallpaper.png")
+                    dir.join("wallpaper.webp")
                         .to_str()
                         .expect("look path is UTF-8")
                         .to_string()
@@ -140,16 +143,16 @@ fn every_shipped_look_validates_and_renders() {
         // D15 decided the radius yes (2026-10-14) with look-layer-scoot's
         // pixman benchmark as the condition: ~+5-6% per frame (~6-12 us at
         // 1, 10 and 50 windows on pixman, release build), acceptable, so the
-        // shipped looks carry the examples' radius, locked per look. Bar
-        // opacity rose the same way once the bar-opacity pixman benchmark
-        // passed (no extra idle wakeups, per-repaint deltas inside +10% of
-        // opaque): each look carries its example's value, locked per look.
+        // shipped looks carry a radius, locked per look. Bar opacity rose
+        // the same way once the bar-opacity pixman benchmark passed (no
+        // extra idle wakeups, per-repaint deltas inside +10% of opaque):
+        // each look's value is locked per look.
         let corners = match *name {
-            "ginger-night" => 14,
-            "moonrise" => 14,
-            "music-desk" => 14,
-            "radial-burst" => 16,
-            "vinyl-sunset" => 12,
+            "afterglow" => 16,
+            "frostline" | "hearth" | "linen" => 14,
+            "graphite" | "nocturne" => 10,
+            "matte-ink" => 0,
+            "sumi" => 6,
             _ => panic!("unexpected shipped look {name}"),
         };
         assert_eq!(
@@ -163,11 +166,9 @@ fn every_shipped_look_validates_and_renders() {
             "{name}: bar radius holds the example value (clamped to the bar limit)"
         );
         let opacity = match *name {
-            "ginger-night" => 0.82,
-            "moonrise" => 0.82,
-            "music-desk" => 0.7,
-            "radial-burst" => 0.88,
-            "vinyl-sunset" => 0.78,
+            "afterglow" => 0.8,
+            "frostline" => 0.55,
+            "graphite" | "hearth" | "linen" | "matte-ink" | "nocturne" | "sumi" => 1.0,
             _ => panic!("unexpected shipped look {name}"),
         };
         assert_eq!(
@@ -187,7 +188,7 @@ fn every_shipped_look_validates_and_renders() {
         );
         // The daemon leaves render for every shipped look: the same
         // mapping the Nix modules used to inline, now from the tokens.
-        // music-desk's pins below match the Nix content checks
+        // linen's pins below match the Nix content checks
         // (`nix/tests.nix` "mako config carries the overlay layer"): the
         // eval-time values and the renderer agree.
         let leaves = scoot_look::render_leaf_files(&look)
@@ -222,17 +223,17 @@ fn every_shipped_look_validates_and_renders() {
             theme.contains("[InputPanel/Background]"),
             "{name}: fcitx5 leaf misses its sections:\n{theme}"
         );
-        if *name == "music-desk" {
+        if *name == "linen" {
             for line in [
-                "background-color=#FCFBFB",
-                "text-color=#1A2032",
-                "border-color=#3D579A",
-                "progress-color=over #3D579A",
-                "border-color=#EE6F5E",
+                "background-color=#f7f2ea",
+                "text-color=#1d2433",
+                "border-color=#2f5596",
+                "progress-color=over #2f5596",
+                "border-color=#c0392b",
             ] {
                 assert!(
                     mako.lines().any(|l| l == line),
-                    "music-desk: mako leaf misses `{line}`:\n{mako}"
+                    "linen: mako leaf misses `{line}`:\n{mako}"
                 );
             }
         }
@@ -352,16 +353,15 @@ fn every_shipped_look_validates_and_renders() {
 fn shipped_contrast_warnings_are_the_known_pairs() {
     // Design section 3.5: `dim`, `dim` on `surface`, the inactive ring
     // (`border`) and `urgent` report but never refuse. Every shipped look
-    // clears `dim` on `background` and on `surface` (4.5, the text bar: the
-    // notification card and the launcher panel draw their secondary text
-    // there) and music-desk's inactive ring clears 3.0. What remains is
-    // locked: music-desk's urgent (2.87), and the dark looks' deliberately
-    // muted inactive rings (moonrise 1.52, vinyl-sunset 2.52, ginger-night
-    // 1.51; ratios print truncated to two decimals and bars compare on the
-    // unrounded value, so a warning always means below the bar and a failing
-    // pair never prints as its bar). Locked here so a
-    // retune shows up as a test change; the maintainer call (retune or
-    // accept) rides in the PR, not in a refusal.
+    // keeps its inactive ring deliberately quiet (1.24 to 1.41: a hairline
+    // a shade off the background, so the one accent ring is what reads),
+    // and matte-ink (3.72) and sumi (4.40) set `dim` on `surface` below
+    // the 4.5 text bar (their secondary text is a tone, by design). Ratios
+    // print truncated to two decimals and bars compare on the unrounded
+    // value, so a warning always means below the bar and a failing pair
+    // never prints as its bar. Locked here so a retune shows up as a test
+    // change; the maintainer call (retune or accept) rides in the PR, not
+    // in a refusal.
     let mut below: Vec<(String, String, String)> = Vec::new();
     for name in SHIPPED {
         let look = resolved(name);
@@ -379,10 +379,16 @@ fn shipped_contrast_warnings_are_the_known_pairs() {
     assert_eq!(
         below,
         vec![
-            known("ginger-night", "border/background", "1.51"),
-            known("moonrise", "border/background", "1.52"),
-            known("music-desk", "urgent/background", "2.87"),
-            known("vinyl-sunset", "border/background", "2.52"),
+            known("afterglow", "border/background", "1.30"),
+            known("frostline", "border/background", "1.41"),
+            known("graphite", "border/background", "1.24"),
+            known("hearth", "border/background", "1.27"),
+            known("linen", "border/background", "1.25"),
+            known("matte-ink", "dim/surface", "3.72"),
+            known("matte-ink", "border/background", "1.30"),
+            known("nocturne", "border/background", "1.31"),
+            known("sumi", "dim/surface", "4.40"),
+            known("sumi", "border/background", "1.24"),
         ]
     );
 }
@@ -413,46 +419,16 @@ fn shipped_border_warnings_name_the_border_color() {
 fn shipped_static_leaves_read_and_shape_check() {
     // The terminal static leaves each shipped look carries: read from
     // `apps/` and shape-checked the way `apply` checks them before
-    // writing them into the render. Locked per look, so a leaf added,
-    // removed or corrupted shows up as a test change. music-desk ships
-    // no btop theme (its tuned theme path is not portable, so its
-    // `color_theme` stays commented out) and radial-burst ships no
-    // terminal leaves at all.
-    let expected: &[(&str, &[&str])] = &[
-        (
-            "ginger-night",
-            &[
-                "apps/helix.toml",
-                "apps/btop.theme",
-                "apps/starship.toml",
-                "apps/nvim.lua",
-            ],
-        ),
-        (
-            "moonrise",
-            &[
-                "apps/helix.toml",
-                "apps/btop.theme",
-                "apps/starship.toml",
-                "apps/nvim.lua",
-            ],
-        ),
-        (
-            "music-desk",
-            &["apps/helix.toml", "apps/starship.toml", "apps/nvim.lua"],
-        ),
-        ("radial-burst", &[]),
-        (
-            "vinyl-sunset",
-            &[
-                "apps/helix.toml",
-                "apps/btop.theme",
-                "apps/starship.toml",
-                "apps/nvim.lua",
-            ],
-        ),
+    // writing them into the render. Every shipped look carries all four,
+    // so a leaf removed or corrupted shows up as a test failure.
+    let all: &[&str] = &[
+        "apps/helix.toml",
+        "apps/btop.theme",
+        "apps/starship.toml",
+        "apps/nvim.lua",
     ];
-    for (name, leaves) in expected {
+    let expected: Vec<(&str, &[&str])> = SHIPPED.iter().map(|name| (*name, all)).collect();
+    for (name, leaves) in &expected {
         let dir = looks_dir().join(name);
         for leaf in scoot_look::STATIC_LEAVES {
             let path = dir.join(leaf.path);
@@ -556,18 +532,18 @@ fn nvim_colorscheme_reloads_live() {
     for dir in [&render1, &render2, &state, &rtp] {
         std::fs::create_dir_all(dir).expect("a scratch dir");
     }
-    let leaf = looks_dir().join("moonrise").join("apps").join("nvim.lua");
+    let leaf = looks_dir().join("sumi").join("apps").join("nvim.lua");
     let bytes = std::fs::read(&leaf).expect("the shipped nvim leaf");
     let text = String::from_utf8(bytes).expect("the leaf is UTF-8");
     assert!(text.contains("colors_name"), "the leaf names the scheme");
-    let ink1 = text.replace("#f6eedc", "#111111");
-    let ink2 = text.replace("#f6eedc", "#222222");
+    let ink1 = text.replace("#dcd7ba", "#111111");
+    let ink2 = text.replace("#dcd7ba", "#222222");
     std::fs::create_dir_all(render1.join("apps")).expect("apps dir");
     std::fs::create_dir_all(render2.join("apps")).expect("apps dir");
     std::fs::write(render1.join("apps").join("nvim.lua"), &ink1).expect("render 1");
     std::fs::write(render2.join("apps").join("nvim.lua"), &ink2).expect("render 2");
     std::os::unix::fs::symlink(&render1, state.join("look")).expect("the look link");
-    std::fs::write(state.join("look.json"), "{\"name\":\"moonrise\"}").expect("a record");
+    std::fs::write(state.join("look.json"), "{\"name\":\"sumi\"}").expect("a record");
     std::os::unix::fs::symlink(
         state.join("look").join("apps").join("nvim.lua"),
         rtp.join("scoot-look.lua"),
@@ -641,7 +617,7 @@ fn nvim_colorscheme_reloads_live() {
     // rename in), the way `scoot look watch` re-renders. The file and
     // directory watches orphan without firing on every platform; the
     // render-cache watch above them announces the swap.
-    let ink3 = text.replace("#f6eedc", "#333333");
+    let ink3 = text.replace("#dcd7ba", "#333333");
     let render_new = root.join("r-new");
     std::fs::create_dir_all(render_new.join("apps")).expect("apps dir");
     std::fs::write(render_new.join("apps").join("nvim.lua"), &ink3).expect("render new");
@@ -675,97 +651,70 @@ const SHELL_EFFECT_KEYS: &[&str] = &[
     "title",
 ];
 
+/// One look's depth and motion as its fragments render them: shadow,
+/// then `(motion, duration ms, bounce)` when it moves.
+type Effects = (&'static str, Option<(&'static str, i64, f64)>);
+
 #[test]
-fn only_ginger_night_and_radial_burst_opt_in_and_only_radial_burst_moves() {
+fn each_look_renders_exactly_its_depth_and_motion() {
+    // Locked per look so a retune shows up as a test change. The notifier
+    // reads the look's `[effects]`, the launcher the same plus its own
+    // `[apps.scootlaunch] shadow` (hearth, afterglow, frostline and
+    // graphite lift the panel to `deep`). Cards slide in and fade out
+    // where the look moves them; nothing else reaches `[card]` or
+    // `[title]`, and the greeter never carries any of it.
+    let spring = |ms, bounce| Some(("spring", ms, bounce));
     for name in SHIPPED {
+        let (notify_fx, launch_shadow, slides): (Effects, &str, bool) = match *name {
+            "afterglow" => (("soft", spring(240, 0.15)), "deep", true),
+            "frostline" => (("soft", spring(260, 0.2)), "deep", false),
+            "graphite" => (("soft", None), "deep", false),
+            "hearth" => (("soft", spring(240, 0.15)), "deep", true),
+            "linen" => (("soft", spring(240, 0.15)), "soft", true),
+            "matte-ink" => (("none", None), "none", false),
+            "nocturne" => (("none", spring(220, 0.1)), "none", true),
+            "sumi" => (("soft", None), "soft", false),
+            _ => panic!("unexpected shipped look {name}"),
+        };
         let look = resolved(name);
         let notify = render_notify(&look, &RenderInputs::default())
             .unwrap_or_else(|e| panic!("{name}: notify.toml: {e}"));
         let notify: toml::Table = toml::from_str(&notify).expect("notify.toml reparses");
-        match *name {
-            "ginger-night" => {
-                // The default look: depth, no motion (the Nix default look
-                // should not start moving without being asked).
-                assert_eq!(notify["shadow"].as_str(), Some("soft"));
-                assert!(
-                    !notify.contains_key("fill"),
-                    "ginger-night keeps a solid fill"
-                );
-                for key in ["motion", "motion-duration-ms", "motion-bounce", "title"] {
-                    assert!(!notify.contains_key(key), "ginger-night sets no `{key}`");
-                }
-                // The one card token it sets: the accent stripe (no motion,
-                // no pill, no per-app color, no title style).
-                let card = notify["card"].as_table().expect("a [card] table");
-                assert_eq!(card.len(), 1, "{card:?}");
-                assert_eq!(card["mark"].as_str(), Some("stripe"));
-            }
-            "radial-burst" => {
-                assert_eq!(notify["shadow"].as_str(), Some("glow"));
-                assert_eq!(notify["motion"].as_str(), Some("spring"));
-                assert_eq!(notify["motion-duration-ms"].as_integer(), Some(380));
-                assert_eq!(notify["motion-bounce"].as_float(), Some(0.6));
-                assert_eq!(notify["card"]["enter"].as_str(), Some("scale"));
-                assert_eq!(notify["card"]["exit"].as_str(), Some("fade"));
-                assert_eq!(notify["card"]["mark"].as_str(), Some("badge"));
-                assert_eq!(notify["card"]["shape"].as_str(), Some("pill"));
-                assert_eq!(notify["card"]["app-accent"].as_bool(), Some(true));
-                assert_eq!(notify["title"]["weight"].as_integer(), Some(800));
-                assert_eq!(notify["title"]["spacing"].as_integer(), Some(1));
-            }
-            _ => {
-                // A look that does not opt in renders the fragment it always did.
-                for key in SHELL_EFFECT_KEYS {
-                    assert!(
-                        !notify.contains_key(*key),
-                        "{name}: `{key}` without an opt-in"
-                    );
-                }
-            }
-        }
-        // The launcher carries the shared depth and motion keys and none of
-        // the notifier's card and title tables; a look that does not opt in
-        // renders the launcher fragment it always did.
         let launch = render_launch(&look, &RenderInputs::default())
             .unwrap_or_else(|e| panic!("{name}: launch.toml: {e}"));
         let launch: toml::Table = toml::from_str(&launch).expect("launch.toml reparses");
-        for key in ["card", "title"] {
-            assert!(!launch.contains_key(key), "{name}: launch.toml has `{key}`");
-        }
-        match *name {
-            "ginger-night" => {
-                assert_eq!(launch["shadow"].as_str(), Some("soft"));
-                for key in ["fill", "motion", "motion-duration-ms", "motion-bounce"] {
-                    assert!(
-                        !launch.contains_key(key),
-                        "ginger-night launcher has `{key}`"
-                    );
+        let (shadow, motion) = notify_fx;
+        assert_eq!(notify["shadow"].as_str(), Some(shadow), "{name}: notify shadow");
+        assert_eq!(launch["shadow"].as_str(), Some(launch_shadow), "{name}: launch shadow");
+        for table in [&notify, &launch] {
+            assert!(!table.contains_key("fill"), "{name}: every look keeps a solid fill");
+            assert!(!table.contains_key("title"), "{name}: no title style");
+            match motion {
+                Some((kind, ms, bounce)) => {
+                    assert_eq!(table["motion"].as_str(), Some(kind), "{name}");
+                    assert_eq!(table["motion-duration-ms"].as_integer(), Some(ms), "{name}");
+                    assert_eq!(table["motion-bounce"].as_float(), Some(bounce), "{name}");
                 }
-            }
-            "radial-burst" => {
-                assert_eq!(launch["shadow"].as_str(), Some("glow"));
-                assert_eq!(launch["motion"].as_str(), Some("spring"));
-                // The panel's own, shorter run than the cards' 380 ms.
-                assert_eq!(launch["motion-duration-ms"].as_integer(), Some(220));
-                assert_eq!(launch["motion-bounce"].as_float(), Some(0.6));
-            }
-            _ => {
-                for key in SHELL_EFFECT_KEYS {
-                    assert!(
-                        !launch.contains_key(*key),
-                        "{name}: launch.toml carries `{key}` without an opt-in"
-                    );
+                None => {
+                    for key in ["motion", "motion-duration-ms", "motion-bounce"] {
+                        assert!(!table.contains_key(key), "{name}: `{key}` without motion");
+                    }
                 }
             }
         }
-        // The greeter never carries the keys.
+        assert!(!launch.contains_key("card"), "{name}: launch.toml has `card`");
+        if slides {
+            let card = notify["card"].as_table().expect("a [card] table");
+            assert_eq!(card.len(), 2, "{name}: {card:?}");
+            assert_eq!(card["enter"].as_str(), Some("slide"));
+            assert_eq!(card["exit"].as_str(), Some("fade"));
+        } else {
+            assert!(!notify.contains_key("card"), "{name}: `card` without an opt-in");
+        }
         let greet = render_greet(&look).expect("renders");
         let table: toml::Table = toml::from_str(&greet).expect("TOML");
         for key in SHELL_EFFECT_KEYS {
-            assert!(
-                !table.contains_key(*key),
-                "{name}: greet.toml carries `{key}`"
-            );
+            assert!(!table.contains_key(*key), "{name}: greet.toml carries `{key}`");
         }
     }
 }

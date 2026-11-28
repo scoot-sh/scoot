@@ -36,10 +36,6 @@ popup-size = 10.5
 app-size = 10
 terminal-size = 10
 
-[fonts.nix]
-ui = "inter"
-sans = "inter"
-mono = "jetbrains-mono"
 
 [shape]
 radius = 6

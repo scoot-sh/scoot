@@ -1,98 +1,55 @@
-//! `--from-image` over the five shipped wallpapers: each generated look
-//! validates through the real binary as a shipped look (license added, the
-//! one thing a shipped look needs that a generated user look does not
-//! carry), and generating twice gives the same bytes.
+//! `--from-image` over real wallpapers: each generated look validates
+//! through the real binary as a shipped look (license added, the one thing
+//! a shipped look needs that a generated user look does not carry), over
+//! no base and over every shipped base, and generating twice gives the
+//! same bytes.
 //!
-//! The pixels are decoded here with `png` (a dev-dependency) and
-//! area-averaged to at most 256 px a side the way `scootbg sample-image`
-//! does; the generator itself never decodes an image.
+//! The pixels are the design lab's pixel maps (`lab/tests/fixtures/from-image`),
+//! which are `scootbg sample-image` of real wallpapers: three from the
+//! retired looks (in git history before they retired) and afterglow's. The
+//! generator itself never decodes an image.
 
 use std::path::PathBuf;
 use std::process::Command;
 
-use scoot_look::from_image::{Emit, Image, MAX_SIDE, build};
+use scoot_look::from_image::{Emit, Image, MAX_SIDE, build, parse_ppm};
 use scoot_look::schema::Polarity;
 
+/// Pixel maps of real wallpapers, by fixture name.
+const WALLPAPERS: &[&str] = &["afterglow", "moonrise", "music-desk", "radial-burst"];
+
+/// The shipped looks, each a base the generated look can extend.
 const SHIPPED: &[&str] = &[
-    "ginger-night",
-    "moonrise",
-    "music-desk",
-    "radial-burst",
-    "vinyl-sunset",
+    "afterglow",
+    "frostline",
+    "graphite",
+    "hearth",
+    "linen",
+    "matte-ink",
+    "nocturne",
+    "sumi",
 ];
 
-fn wallpaper(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../looks")
-        .join(name)
-        .join("wallpaper.png")
-}
-
-/// Decodes a PNG to 8-bit RGB (alpha dropped: the shipped wallpapers are
-/// opaque).
-fn decode(path: &PathBuf) -> (u32, u32, Vec<u8>) {
-    let file = std::fs::File::open(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
-    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder.read_info().expect("a PNG header");
-    let mut buf = vec![0; reader.output_buffer_size().expect("a sized image")];
-    let info = reader.next_frame(&mut buf).expect("a PNG frame");
-    let channels = info.color_type.samples();
-    let rgb = buf[..info.buffer_size()]
-        .chunks_exact(channels)
-        .flat_map(|px| match channels {
-            1 | 2 => [px[0], px[0], px[0]],
-            _ => [px[0], px[1], px[2]],
-        })
-        .collect();
-    (info.width, info.height, rgb)
-}
-
-/// Area-averages to at most `MAX_SIDE` on the long edge.
-fn downsample(w: u32, h: u32, rgb: &[u8]) -> Image {
-    let long = w.max(h);
-    let scale = |side: u32| {
-        if long <= MAX_SIDE {
-            side
-        } else {
-            ((u64::from(side) * u64::from(MAX_SIDE) + u64::from(long) / 2) / u64::from(long)).max(1)
-                as u32
-        }
-    };
-    let (tw, th) = (scale(w), scale(h));
-    let edge = |t: u32, src: u32, dst: u32| (u64::from(t) * u64::from(src) / u64::from(dst)) as u32;
-    let mut out = Vec::with_capacity((tw * th * 3) as usize);
-    for ty in 0..th {
-        for tx in 0..tw {
-            let mut sum = [0u64; 3];
-            let mut n = 0u64;
-            for y in edge(ty, h, th)..edge(ty + 1, h, th) {
-                for x in edge(tx, w, tw)..edge(tx + 1, w, tw) {
-                    let i = ((y * w + x) * 3) as usize;
-                    for c in 0..3 {
-                        sum[c] += u64::from(rgb[i + c]);
-                    }
-                    n += 1;
-                }
-            }
-            out.extend(sum.map(|s| ((s + n / 2) / n.max(1)) as u8));
-        }
-    }
-    Image::new(tw, th, out).expect("a valid sample")
+fn pixels(name: &str) -> Image {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../lab/tests/fixtures/from-image")
+        .join(format!("{name}.ppm"));
+    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    parse_ppm(&bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
 #[test]
-fn every_shipped_wallpaper_makes_a_look_that_validates_as_shipped() {
+fn every_wallpaper_makes_a_look_that_validates_as_shipped() {
     let bin = env!("CARGO_BIN_EXE_scoot-look");
     let root = tempfile::tempdir().expect("a scratch dir");
-    for name in SHIPPED {
-        let (w, h, rgb) = decode(&wallpaper(name));
-        let image = downsample(w, h, &rgb);
+    for name in WALLPAPERS {
+        let image = pixels(name);
+        assert!(image.width() <= MAX_SIDE && image.height() <= MAX_SIDE);
         for polarity in [None, Some(Polarity::Dark), Some(Polarity::Light)] {
             let look = format!("from-{name}");
             let emit = Emit {
                 name: &look,
-                image: Some("wallpaper.png"),
+                image: None,
                 source: "wallpaper.png",
                 base: None,
             };
@@ -107,7 +64,6 @@ fn every_shipped_wallpaper_makes_a_look_that_validates_as_shipped() {
             // A shipped look needs a license; a generated user look has none.
             let licensed = text.replacen("\npolarity = ", "\nlicense = \"MIT\"\npolarity = ", 1);
             std::fs::write(dir.join("look.toml"), licensed).expect("look.toml");
-            std::fs::copy(wallpaper(name), dir.join("wallpaper.png")).expect("the wallpaper");
             let out = Command::new(bin)
                 .args(["validate"])
                 .arg(&dir)
@@ -128,7 +84,7 @@ fn every_shipped_wallpaper_makes_a_look_that_validates_as_shipped() {
 }
 
 #[test]
-fn every_shipped_wallpaper_over_every_shipped_base_validates() {
+fn every_wallpaper_over_every_shipped_base_validates() {
     use scoot_look::catalog::discover_ordered;
     use scoot_look::from_image::{Base, verify};
     use scoot_look::{Origin, resolve};
@@ -136,9 +92,8 @@ fn every_shipped_wallpaper_over_every_shipped_base_validates() {
     let looks = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../looks");
     let catalog = discover_ordered(&[(looks, Origin::Shipped)]);
     let sources = catalog.sources();
-    for wall in SHIPPED {
-        let (w, h, rgb) = decode(&wallpaper(wall));
-        let image = downsample(w, h, &rgb);
+    for wall in WALLPAPERS {
+        let image = pixels(wall);
         for base in SHIPPED {
             let base_look = resolve(&sources, base).expect("a shipped base resolves");
             let emit = Emit {

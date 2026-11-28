@@ -104,7 +104,7 @@
 #   no `cursor`/`image` those halves stay out of the synthesis (a
 #   `wallpaper.enable = false` leaves the image out while the rest
 #   stays Stylix's, so a user `color` stands alone); `extends`
-#   (default `ginger-night` with the profile, else null) fills what
+#   (default `hearth` with the profile, else null) fills what
 #   the palette does not set. The `stylix` look's compositor ring and
 #   background equal today's leaves (`base0D`/`base03`/`base00`) and
 #   its bar tokens equal today's six; the cursor package is never
@@ -126,13 +126,13 @@
 #   plus the wallpaper default on the NixOS side (staying additive: no
 #   default session) and the portal config on the home-manager side, and
 #   through `programs.scootbar` (when imported -- never required) the bar
-#   with its unit; `look` (one name from `looks`, ginger-night with the
+#   with its unit; `look` (one name from `looks`, hearth with the
 #   profile alone) installs the catalog beside the configs (sources and
 #   build-time renders), writes the declared default, and runs
 #   `scoot look sync` after the links and dconf land — the compositor
 #   and bar configs carry no look values themselves (a value the user
 #   sets still renders there); every shipped look with an in-repo
-#   wallpaper (all five now that vinyl-sunset bundles the maintainer's
+#   wallpaper (all five now that frostline bundles the maintainer's
 #   image) installs its image through the look; the `[xwayland]`
 #   knob defaults on; the
 #   idle policy (`desktop-idle-lock` child) runs with the profile -- dim
@@ -262,7 +262,7 @@
 #   sans-serif, terminal face for monospace), and the look's own app
 #   files from the flake (foot, starship, Helix config beside its
 #   theme, btop config beside its theme where the example ships them --
-#   `radial-burst` ships no shell, editor or monitor files, so those
+#   `afterglow` ships no shell, editor or monitor files, so those
 #   targets are inert for it); the compositor cursor keys and the
 #   dark-mode signal left this module for `scoot look sync` (the theme
 #   target still installs the cursor package and names it for GTK/X11);
@@ -314,7 +314,7 @@
 #   desktop/index.md): the minimal NixOS desktop,
 #   the GPU-package plus opt-in-greeter variant, and standalone
 #   home-manager evaluate through the flake wrappers with the profile on
-#   and the moonrise look rendered into the config file -- so the page's
+#   and the sumi look rendered into the config file -- so the page's
 #   snippets cannot rot (nix flake check runs this; keep the page in step).
 {
   lib,
@@ -1062,10 +1062,10 @@ let
     };
   # The pure synthesis, called directly: the full input (every read
   # the stub declares) and the base variant (no image, no cursor, an
-  # explicit light resolution over the ginger-night shipped look),
+  # explicit light resolution over the hearth shipped look),
   # plus the two refusals.
   stylixSynthLib = import ./lib/look-from-stylix.nix { inherit lib; };
-  gingerNightLook = (import ./lib/look-shipped.nix { inherit lib; }).looks."ginger-night";
+  gingerNightLook = (import ./lib/look-shipped.nix { inherit lib; }).looks."hearth";
   stylixSynthFull = stylixSynthLib.synthesize {
     colors = stylixPaletteFull;
     fontsSans = {
@@ -1183,7 +1183,7 @@ let
       }).mkCatalog
         {
           looks = [
-            "ginger-night"
+            "hearth"
             "stylix"
           ];
           stylix = null;
@@ -1675,12 +1675,12 @@ let
   osRealDconf = evalRealNixos {
     enable = true;
     desktop.enable = true;
-    look = "moonrise";
+    look = "sumi";
   };
   osRealDconfOff = evalRealNixosWith [ { programs.dconf.enable = false; } ] {
     enable = true;
     desktop.enable = true;
-    look = "moonrise";
+    look = "sumi";
   };
   osRealNoProfile = evalRealNixos { enable = true; };
   # The system look catalog derivation from that same real evaluation
@@ -1709,7 +1709,7 @@ let
   osDocsDesktop = evalNixosWithRealLook [ flake.nixosModule ] pkgs {
     enable = true;
     desktop.enable = true;
-    look = "moonrise";
+    look = "sumi";
   };
   # ...plus the page's commented greeter option switched on: the opt-in
   # greeter (with the login user a real configuration provides, like the
@@ -1718,7 +1718,7 @@ let
   osDocsDesktopFull = evalNixosWithRealLook [ flake.nixosModule greeterUser ] pkgs {
     enable = true;
     desktop.enable = true;
-    look = "moonrise";
+    look = "sumi";
     package = built.scoot;
     greeter.enable = true;
   };
@@ -1731,7 +1731,7 @@ let
   hmDocsDesktop = evalHomeWith flake.homeModules.scoot pkgs {
     enable = true;
     desktop.enable = true;
-    look = "moonrise";
+    look = "sumi";
   };
   # The same documented options through the pure module (stub packages,
   # like the sibling look pins): what the rendered-file check below reads.
@@ -1742,7 +1742,7 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "moonrise";
+    look = "sumi";
   };
   # The overlay, and the pure module defaulting to what it provides.
   overlaid = pkgs.appendOverlays [ flake.overlays.default ];
@@ -2063,28 +2063,28 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
   };
   hmDeskLookVinyl = evalHome {
     enable = true;
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "vinyl-sunset";
+    look = "frostline";
   };
   hmDeskLookBurst = evalHome {
     enable = true;
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "radial-burst";
+    look = "afterglow";
   };
   hmDeskLookMoon = evalHome {
     enable = true;
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "moonrise";
+    look = "sumi";
   };
   # Ginger-night, the default look: the cat-peeking palette plus its
   # shipped wallpaper (`fit` on the look's black, so the cat at the
@@ -2094,23 +2094,23 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "ginger-night";
+    look = "hearth";
   };
   # --- the look catalog (`programs.scoot.looks`, `programs.scoot.look`) ---
   #
   # A custom look beside shipped ones: the manifest name (not the store
   # basename) is the catalog name, and first wins — so a path entry for
-  # moonrise beside the shipped `"moonrise"` keeps the shipped one.
+  # sumi beside the shipped `"sumi"` keeps the shipped one.
   hmLookCustom = evalHome {
     enable = true;
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
     looks = [
-      "ginger-night"
+      "hearth"
       ./test-looks/my-green
-      ../looks/moonrise
-      "moonrise"
+      ../looks/sumi
+      "sumi"
     ];
     look = "my-green";
   };
@@ -2121,9 +2121,9 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "moonrise";
+    look = "sumi";
   };
-  # ...and the profile alone resolves to ginger-night (1200 over the
+  # ...and the profile alone resolves to hearth (1200 over the
   # option's own null at 1500).
   hmLookDefault = evalHome {
     enable = true;
@@ -2140,7 +2140,7 @@ let
     wallpaper.package = fakeBg;
     desktop.enable = true;
     lookPackage = null;
-    look = "moonrise";
+    look = "sumi";
   };
   # ...and no scoot binary means the activation degrades to a PATH
   # lookup (a files-only setup whose `scoot` comes from elsewhere):
@@ -2151,7 +2151,7 @@ let
     package = null;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "moonrise";
+    look = "sumi";
   };
   # ...an unknown declared default fails, naming the catalog...
   hmLookUnknown = evalHome {
@@ -2166,7 +2166,7 @@ let
     enable = true;
     package = fakePkg;
     wallpaper.package = fakeBg;
-    look = "moonrise";
+    look = "sumi";
   };
   # ...with both runtime-relevant theme targets off: the opt-outs are
   # recorded for the managed sync beside the declared default (in
@@ -2176,7 +2176,7 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "moonrise";
+    look = "sumi";
     desktop.theme.targets.cursor.enable = false;
     desktop.theme.targets.fonts.enable = false;
   };
@@ -2264,7 +2264,7 @@ let
     enable = true;
     package = fakePkg;
     desktop.enable = true;
-    look = "moonrise";
+    look = "sumi";
   };
   # ...with both runtime-relevant theme targets off: the opt-outs are
   # recorded for the login-time sync beside the declared default.
@@ -2272,7 +2272,7 @@ let
     enable = true;
     package = fakePkg;
     desktop.enable = true;
-    look = "moonrise";
+    look = "sumi";
     desktop.theme.targets.cursor.enable = false;
     desktop.theme.targets.fonts.enable = false;
   };
@@ -2282,7 +2282,7 @@ let
     enable = true;
     package = fakePkg;
     desktop.enable = true;
-    look = "moonrise";
+    look = "sumi";
     desktop.theme.fonts.compatPackages = [ ];
   };
   # Explicitly unthemed: `look = null` opts out of the default look
@@ -2300,7 +2300,7 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     settings.appearance.background_color = "#123456";
     settings.wallpaper.image = "/user/wall.png";
     settings.wallpaper.mode = "center";
@@ -2322,7 +2322,7 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
   };
   # The `[xwayland]` knob: on means on, off means absent.
   hmDeskXwayland = evalHome {
@@ -2434,7 +2434,7 @@ let
   hmIdle = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
   };
   # ...without a look: the policy runs on the fallback leaves (navy
   # screen, white ring and text, blur and message still on -- pinned
@@ -2516,7 +2516,7 @@ let
   hmLockSettings = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.idle.lock.settings = {
       ring-color = "#123456";
       show-failed-attempts = "";
@@ -2527,7 +2527,7 @@ let
   hmLockOwnImage = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.idle.lock.settings.image = "/home/me/lock.png";
   };
   # ...opted out of locker theming (the look leaves the locker alone,
@@ -2535,7 +2535,7 @@ let
   hmThemeTargetOff = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.theme.targets.lock.enable = false;
     desktop.idle.lock.settings = {
       ring-color = "#123456";
@@ -2583,24 +2583,24 @@ let
   hmNotif = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
   };
   # ...spelled out (`desktop.notifications.daemon = "scootnotify"`,
-  # music-desk, like `hmNotif`): the default renders byte-identical to
+  # linen, like `hmNotif`): the default renders byte-identical to
   # the explicit switch -- the equality pins below read from here.
   hmNotifScoot = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.notifications.daemon = "scootnotify";
   };
-  # ...on the mako escape hatch (music-desk, like `hmNotif`): the
+  # ...on the mako escape hatch (linen, like `hmNotif`): the
   # mako unit, feed unit and config the content checks read,
   # byte-identical to the pre-flip default.
   hmNotifMako = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.notifications.daemon = "mako";
   };
   # ...without a look, on the mako escape hatch: the daemon runs
@@ -2631,7 +2631,7 @@ let
   hmNotifSettings = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.notifications.daemon = "mako";
     desktop.notifications.settings = {
       anchor = "bottom-right";
@@ -2644,7 +2644,7 @@ let
   hmNotifTargetOff = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.notifications.daemon = "mako";
     desktop.theme.targets.notifications.enable = false;
     desktop.notifications.settings = {
@@ -2680,7 +2680,7 @@ let
   hmNotifScootPkg = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.notifications.daemon = "scootnotify";
     desktop.notifications.package = fakeNotifyScoot;
   };
@@ -2699,7 +2699,7 @@ let
       {
         enable = true;
         desktop.enable = true;
-        look = "music-desk";
+        look = "linen";
         desktop.notifications.daemon = "scootnotify";
         desktop.notifications.package = fakeNotifyScoot;
       };
@@ -2715,7 +2715,7 @@ let
       {
         enable = true;
         desktop.enable = true;
-        look = "music-desk";
+        look = "linen";
         desktop.notifications.daemon = "scootnotify";
         desktop.notifications.package = fakeNotifyScoot;
         desktop.theme.targets.notifications.enable = false;
@@ -2738,7 +2738,7 @@ let
       {
         enable = true;
         desktop.enable = true;
-        look = "music-desk";
+        look = "linen";
         desktop.notifications.daemon = "scootnotify";
         desktop.notifications.package = fakeNotifyScoot;
         desktop.theme.overrides = {
@@ -2774,7 +2774,7 @@ let
       {
         enable = true;
         desktop.enable = true;
-        look = "music-desk";
+        look = "linen";
         desktop.notifications.daemon = "mako";
       };
 
@@ -2850,14 +2850,14 @@ let
   hmClip = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
   };
-  # ...on the fuzzel escape hatch (music-desk, like `hmClip`): the
+  # ...on the fuzzel escape hatch (linen, like `hmClip`): the
   # fuzzel-shape picker the content checks read.
   hmClipFuzzel = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.launcher.daemon = "fuzzel";
   };
   # ...without a look: the slot runs unthemed (the menu's own style --
@@ -2895,7 +2895,7 @@ let
   hmClipBounds = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.clipboard.maxItems = 250;
     desktop.clipboard.dbPath = "/home/scoot-test/.cache/cliphist-test/db";
   };
@@ -2903,15 +2903,15 @@ let
   hmClipTargetOff = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.theme.targets.clipboard.enable = false;
   };
-  # ...in radial-burst (whose bar palette has no `hover`: the match
+  # ...in afterglow (whose bar palette has no `hover`: the match
   # highlight falls back to the accent -- pinned by content below).
   hmClipLookBurst = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "radial-burst";
+    look = "afterglow";
     desktop.launcher.daemon = "fuzzel";
   };
   # Refusals: the slot with each tool missing (pinned by message in
@@ -3003,14 +3003,14 @@ let
   hmApps = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
   };
-  # ...on the fuzzel escape hatch (music-desk, like `hmApps`): the
+  # ...on the fuzzel escape hatch (linen, like `hmApps`): the
   # fuzzel-shape pickers the content checks read.
   hmAppsFuzzel = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.launcher.daemon = "fuzzel";
   };
   # ...without a look: the slots run unthemed (the menus' own style --
@@ -3032,7 +3032,7 @@ let
   hmAppsEditorNvim = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.apps.editor.default = "nvim";
   };
   # ...the default editor as Helix (`hx` on `EDITOR`, the helix package
@@ -3103,7 +3103,7 @@ let
   hmAppsTargetOff = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.theme.targets.network.enable = false;
     desktop.theme.targets.bluetooth.enable = false;
   };
@@ -3399,7 +3399,7 @@ let
   # its own precedence over them at launch.
   hmAppsNetStubThemed = evalHome {
     enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.launcher.daemon = "fuzzel";
     desktop.apps.network.enable = true;
     desktop.apps.network.cliPackage = appsStubs;
@@ -3433,7 +3433,7 @@ let
     ps.pygobject3
     ps.pyyaml
   ]);
-  # The themed pickers (music-desk roles as fuzzel CLI colors, opaque
+  # The themed pickers (linen roles as fuzzel CLI colors, opaque
   # -- pinned by content below, from the escape-hatch evaluation).
   appsNetPickThemed = slotScriptBin hmAppsFuzzel "scoot-network-pick";
   appsBluePickThemed = slotScriptBin hmAppsFuzzel "scoot-bluetooth-pick";
@@ -3510,7 +3510,7 @@ let
     enable = true;
     package = clipStubs;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.clipboard.enable = true;
     desktop.clipboard.managerPackage = clipStubs;
     desktop.clipboard.wlClipboardPackage = clipStubs;
@@ -3713,7 +3713,7 @@ let
   hmLaunch = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
   };
   # ...without a look: the slot runs unthemed (fuzzel's own colors --
   # pinned by content below).
@@ -3740,34 +3740,34 @@ let
   hmLaunchTargetOff = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.theme.targets.launcher.enable = false;
     desktop.launcher.daemon = "fuzzel";
   };
   # ...one per remaining look: the themed flags pinned by content
-  # below (music-desk rides on `hmLaunchFuzzel`).
+  # below (linen rides on `hmLaunchFuzzel`).
   hmLaunchLookVinyl = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "vinyl-sunset";
+    look = "frostline";
     desktop.launcher.daemon = "fuzzel";
   };
   hmLaunchLookBurst = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "radial-burst";
+    look = "afterglow";
     desktop.launcher.daemon = "fuzzel";
   };
   hmLaunchLookMoon = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "moonrise";
+    look = "sumi";
     desktop.launcher.daemon = "fuzzel";
   };
   hmLaunchLookGinger = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "ginger-night";
+    look = "hearth";
     desktop.launcher.daemon = "fuzzel";
   };
   # Refusals: the slot with no launcher to run it (pinned by message
@@ -3788,19 +3788,19 @@ let
         desktop.launcher.daemon = "bogus-daemon";
       }).config.programs.scoot.desktop.launcher.daemon;
 
-  # ...opted back into fuzzel: the one-line escape hatch (music-desk,
+  # ...opted back into fuzzel: the one-line escape hatch (linen,
   # like `hmLaunch`, nothing explicit but the daemon). Stock nixpkgs
   # fuzzel behind the slot and every menu, byte-identical to the
   # pre-flip default -- the fuzzel content pins below read from here.
   hmLaunchFuzzel = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.launcher.daemon = "fuzzel";
   };
 
   # ...opted into scootlaunch: the daemon switch with the look behind
-  # it (music-desk, like `hmLaunch`). The launcher package is explicit
+  # it (linen, like `hmLaunch`). The launcher package is explicit
   # (the pinned nixpkgs has no scootlaunch of its own: the test set
   # layers the same stand-in, and the flake's own build is the default
   # with the overlay, pinned with `overlaid` below); every menu
@@ -3809,7 +3809,7 @@ let
   hmLaunchScoot = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.launcher.daemon = "scootlaunch";
     desktop.launcher.package = fakeLaunchScoot;
     desktop.clipboard.menuPackage = fakeLaunchScoot;
@@ -3855,14 +3855,14 @@ let
   hmCapture = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
   };
-  # ...on the fuzzel escape hatch (music-desk, like `hmCapture`): the
+  # ...on the fuzzel escape hatch (linen, like `hmCapture`): the
   # fuzzel-shape chooser the content checks read.
   hmCaptureFuzzel = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.launcher.daemon = "fuzzel";
   };
   # ...without a look: the slot runs unthemed (fuzzel's and slurp's
@@ -3891,7 +3891,7 @@ let
   hmCaptureSlurp = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.capture.chooser = "slurp";
   };
   # ...no picker at all, on a named output...
@@ -3912,7 +3912,7 @@ let
   hmCaptureTargetOff = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.theme.targets.capture.enable = false;
   };
   # Refusals: a null beside `enable` (each pinned by message in
@@ -4049,7 +4049,7 @@ let
   hmNight = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
   };
   # ...without a look: the slot runs on the plain default (3500 K).
   hmNightNoLook = evalHome {
@@ -4075,7 +4075,7 @@ let
   hmNightTargetOff = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.theme.targets.nightlight.enable = false;
   };
   # ...a user night temperature beside a look (winning per key over
@@ -4083,7 +4083,7 @@ let
   hmNightUserWins = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.nightlight.nightTemp = 3000;
   };
   # ...location mode (the sun computes the boundaries: the manual pair
@@ -4235,7 +4235,7 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "moonrise";
+    look = "sumi";
     desktop.inputMethod.enable = true;
   };
   # ...opted out of candidate theming (fcitx5's own theme stands
@@ -4245,7 +4245,7 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "moonrise";
+    look = "sumi";
     desktop.inputMethod.enable = true;
     desktop.theme.targets.inputMethod.enable = false;
   };
@@ -4266,7 +4266,7 @@ let
     enable = true;
     package = fakePkg;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
   };
   hmSeedNoLook = evalHome {
     enable = true;
@@ -5013,7 +5013,7 @@ let
   hmAudio = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
   };
   # ...without a look: the slot runs unthemed (wob's own colors --
   # pinned by content below).
@@ -5039,7 +5039,7 @@ let
   hmAudioTimeout = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.audio.osd.timeoutMs = 2500;
   };
   # ...opted out of OSD theming (the look leaves wob alone, the muted
@@ -5047,7 +5047,7 @@ let
   hmAudioTargetOff = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.theme.targets.osd.enable = false;
   };
   # Refusals: the slot with no OSD to run (pinned by message in
@@ -5084,38 +5084,38 @@ let
   #
   # The profile with a light look: the whole theme on (GTK settings,
   # Qt config, fontconfig default, cursor in the compositor config,
-  # the look's app files, session variables). Dark, radial-burst and
-  # moonrise variants below reuse the shared look pins; what differs
+  # the look's app files, session variables). Dark, afterglow and
+  # sumi variants below reuse the shared look pins; what differs
   # per look (polarity, mono face, shipped files) is pinned by
   # content.
   hmTheme = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
   };
   # ...a dark look (Adwaita-dark, prefer-dark).
   hmThemeDark = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "vinyl-sunset";
+    look = "frostline";
   };
-  # ...radial-burst (DejaVu mono, no shell/editor/monitor files).
+  # ...afterglow (DejaVu mono, no shell/editor/monitor files).
   hmThemeBurst = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "radial-burst";
+    look = "afterglow";
   };
-  # ...moonrise (amber accent, dark): the accent/polarity pins read it.
+  # ...sumi (amber accent, dark): the accent/polarity pins read it.
   hmThemeMoon = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "moonrise";
+    look = "sumi";
   };
-  # ...ginger-night (ginger accent, dark): the default look's pins.
+  # ...hearth (ginger accent, dark): the default look's pins.
   hmThemeGinger = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "ginger-night";
+    look = "hearth";
   };
   # ...without a look: the slot is inert (no theme files, no theme
   # packages, no cursor keys in the compositor config).
@@ -5128,7 +5128,7 @@ let
   hmThemeOff = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.theme.enable = false;
   };
   # ...Stylix with an explicit look: the look carries everything (the
@@ -5137,7 +5137,7 @@ let
   hmThemeStylix = evalHomeStylix { } {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
   };
   # ...Stylix with no explicit look: the theme reads the synthesized
   # `stylix` look (the Stylix palette over the base look's static
@@ -5151,7 +5151,7 @@ let
   hmThemeStylixUser = evalHomeStylix { } {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     settings.appearance.cursor_theme = "Adwaita";
     desktop.theme.settings.gtk-xft-hintstyle = "hintslight";
   };
@@ -5160,7 +5160,7 @@ let
   hmThemeSettings = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.theme.settings = {
       gtk-theme-name = "HighContrast";
       gtk-xft-hintstyle = "hintslight";
@@ -5171,31 +5171,31 @@ let
   hmThemeGtkOff = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.theme.targets.gtk.enable = false;
   };
   hmThemeQtOff = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.theme.targets.qt.enable = false;
   };
   hmThemeCursorOff = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.theme.targets.cursor.enable = false;
   };
   hmThemeFontsOff = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.theme.targets.fonts.enable = false;
   };
   hmThemeTerminalOff = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.theme.targets.terminal.enable = false;
   };
   # ...an upstream home-manager module owning the same path wins (its
@@ -5259,7 +5259,7 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
   } { package = fakeBar; };
   hmThemeUpstreamOn =
     evalHomeDesktopWith
@@ -5277,7 +5277,7 @@ let
         package = fakePkg;
         wallpaper.package = fakeBg;
         desktop.enable = true;
-        look = "music-desk";
+        look = "linen";
       }
       { package = fakeBar; };
   # ...selecting the look's Neovim colorscheme (off by default): the
@@ -5285,7 +5285,7 @@ let
   hmThemeNvimSelect = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.theme.targets.editor.nvim.enable = true;
   };
   # ...home-manager's own `programs.neovim` owning the config (a stub:
@@ -5305,7 +5305,7 @@ let
       {
         enable = true;
         desktop.enable = true;
-        look = "music-desk";
+        look = "linen";
         desktop.theme.targets.editor.nvim.enable = true;
       };
   # ...an upstream GTK module owning `settings.ini` (its text stands,
@@ -5326,7 +5326,7 @@ let
       {
         enable = true;
         desktop.enable = true;
-        look = "music-desk";
+        look = "linen";
       };
   # ...the same module also owning its css (both versions' files stay
   # out together)...
@@ -5345,7 +5345,7 @@ let
       {
         enable = true;
         desktop.enable = true;
-        look = "music-desk";
+        look = "linen";
       };
   # ...and owning the dconf `color-scheme` leaf (its value wins, ours
   # stays out)...
@@ -5364,7 +5364,7 @@ let
       {
         enable = true;
         desktop.enable = true;
-        look = "music-desk";
+        look = "linen";
       };
   # ...an upstream Qt module owning `qt6ct.conf` (its source stands,
   # ours stays out, while the scheme beside it stays theme-owned)...
@@ -5384,7 +5384,7 @@ let
       {
         enable = true;
         desktop.enable = true;
-        look = "music-desk";
+        look = "linen";
       };
   # ...Qt enabled without settings (nothing owned: our config stays)...
   hmThemeQtBare =
@@ -5396,7 +5396,7 @@ let
       {
         enable = true;
         desktop.enable = true;
-        look = "music-desk";
+        look = "linen";
       };
   # ...a user's own `QT_PLUGIN_PATH` beside the theme (shells compose
   # it with the theme's dirs; the manager default stands)...
@@ -5408,7 +5408,7 @@ let
       {
         enable = true;
         desktop.enable = true;
-        look = "music-desk";
+        look = "linen";
       };
   # ...and a user's own manager-level value (it wins there, the way
   # home-manager's single-string join works; the shell search list
@@ -5421,50 +5421,50 @@ let
       {
         enable = true;
         desktop.enable = true;
-        look = "music-desk";
+        look = "linen";
       };
   # Refusals: each null tool beside its target (pinned by message in
   # `_themePins`).
   hmThemeNoCursorPkg = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.theme.cursor.package = null;
   };
   hmThemeNoIconPkg = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.theme.icon.package = null;
   };
   hmThemeNoUiPkg = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.theme.fonts.uiPackage = null;
   };
   hmThemeNoSansPkg = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.theme.fonts.sansPackage = null;
   };
   hmThemeNoMonoPkg = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.theme.fonts.monoPackage = null;
   };
   hmThemeNoQtPkg = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.theme.qt.package = null;
   };
   hmThemeNoQtStylePkg = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.theme.qt.stylePackage = null;
   };
   # ...beside the bar module: the look's UI face as a file (never the
@@ -5474,14 +5474,14 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
   } { package = fakeBar; };
   hmThemeBarFontsOff = evalHomeDesktopWith [ ] {
     enable = true;
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.theme.targets.fonts.enable = false;
   } { package = fakeBar; };
   # A stand-in UI-face package carrying a file named for the look's
@@ -5499,7 +5499,7 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.theme.fonts.uiPackage = fakeUiPkg;
   } { package = fakeBar; };
 
@@ -5511,23 +5511,23 @@ let
     enable = true;
     package = fakePkg;
     desktop.enable = true;
-    look = "moonrise";
+    look = "sumi";
     greeter.enable = true;
   } greeterUser;
   osThemeGreeterGinger = evalNixosRegreet {
     enable = true;
     package = fakePkg;
     desktop.enable = true;
-    look = "ginger-night";
+    look = "hearth";
     greeter.enable = true;
   } greeterUser;
-  # ...vinyl-sunset: the maintainer's image ships, so the backdrop
+  # ...frostline: the maintainer's image ships, so the backdrop
   # pairs while the rest themes.
   osThemeGreeterVinyl = evalNixosRegreet {
     enable = true;
     package = fakePkg;
     desktop.enable = true;
-    look = "vinyl-sunset";
+    look = "frostline";
     greeter.enable = true;
   } greeterUser;
   # ...opted out of greeter theming: ReGreet stands unthemed.
@@ -5535,7 +5535,7 @@ let
     enable = true;
     package = fakePkg;
     desktop.enable = true;
-    look = "moonrise";
+    look = "sumi";
     desktop.theme.targets.greeter.enable = false;
     greeter.enable = true;
   } greeterUser;
@@ -5553,25 +5553,25 @@ let
     enable = true;
     package = fakePkg;
     desktop.enable = true;
-    look = "moonrise";
+    look = "sumi";
     greeter.enable = true;
-    greeter.look = "ginger-night";
+    greeter.look = "hearth";
   } greeterUser;
   # ...a custom catalog look outside the shipped set: polarity, sans,
   # backdrop and CSS all read from its manifest down the `extends`
   # chain (light through no local table, DejaVu Sans through
-  # ginger-night, no backdrop from a color wallpaper, its own CSS
+  # hearth, no backdrop from a color wallpaper, its own CSS
   # leaf).
   osThemeGreeterCustom = evalNixosRegreet {
     enable = true;
     package = fakePkg;
     desktop.enable = true;
     looks = [
-      "moonrise"
-      "ginger-night"
+      "sumi"
+      "hearth"
       ./test-looks/greeter-oak
     ];
-    look = "moonrise";
+    look = "sumi";
     greeter.enable = true;
     greeter.look = "greeter-oak";
   } greeterUser;
@@ -5583,12 +5583,12 @@ let
     package = fakePkg;
     desktop.enable = true;
     looks = [
-      "moonrise"
-      "ginger-night"
+      "sumi"
+      "hearth"
       ./test-looks/greeter-oak
       ./test-looks/greeter-pine
     ];
-    look = "moonrise";
+    look = "sumi";
     greeter.enable = true;
     greeter.look = "greeter-pine";
   } greeterUser;
@@ -5597,7 +5597,7 @@ let
     enable = true;
     package = fakePkg;
     desktop.enable = true;
-    look = "moonrise";
+    look = "sumi";
     greeter.enable = true;
     greeter.look = "nosuchlook";
   } greeterUser;
@@ -5606,7 +5606,7 @@ let
     enable = true;
     package = fakePkg;
     greeter.enable = true;
-    greeter.look = "moonrise";
+    greeter.look = "sumi";
   } greeterUser;
 
   # --- audio system evaluations ---
@@ -5710,7 +5710,7 @@ let
   hmDeskNoEnable = evalHome { desktop.enable = true; };
   hmDeskLookNoEnable = evalHome {
     enable = true;
-    look = "music-desk";
+    look = "linen";
   };
   # ...and an unknown look, which fails the catalog assertion (naming
   # the catalog), caught here through the collected assertions.
@@ -5739,7 +5739,7 @@ let
     enable = true;
     package = fakePkg;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
   };
   # ...without the profile: the synthesis carries its own catalog
   # (the look and greeter assertions exempt the synthesized look).
@@ -5765,7 +5765,7 @@ let
   osDeskLookNoEnable = evalNixos {
     enable = true;
     package = fakePkg;
-    look = "radial-burst";
+    look = "afterglow";
   };
   # TTY autologin (gh-462): the console logs in as "alice". Without
   # `linger` her user manager never starts, so the profile warns,
@@ -6062,7 +6062,7 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
   } { package = fakeBar; };
   hmDeskBarUserWins =
     evalHomeDesktop
@@ -6071,7 +6071,7 @@ let
         package = fakePkg;
         wallpaper.package = fakeBg;
         desktop.enable = true;
-        look = "music-desk";
+        look = "linen";
       }
       {
         package = fakeBar;
@@ -6082,13 +6082,13 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
   } { package = fakeBar; };
   hmDeskBarOff = evalHomeDesktop {
     enable = true;
     package = fakePkg;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.bar.enable = false;
   } { package = fakeBar; };
   hmDeskBarMoon = evalHomeDesktop {
@@ -6096,26 +6096,26 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "moonrise";
+    look = "sumi";
   } { package = fakeBar; };
   hmDeskBarGinger = evalHomeDesktop {
     enable = true;
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "ginger-night";
+    look = "hearth";
   } { package = fakeBar; };
   osDeskBar = evalNixosDesktop {
     enable = true;
     package = fakePkg;
     desktop.enable = true;
-    look = "radial-burst";
+    look = "afterglow";
   } { package = fakeBar; };
   osDeskBarOff = evalNixosDesktop {
     enable = true;
     package = fakePkg;
     desktop.enable = true;
-    look = "radial-burst";
+    look = "afterglow";
     desktop.bar.enable = false;
   } { package = fakeBar; };
   # A standalone bar (no profile at all): the unit stays a generic
@@ -6149,7 +6149,7 @@ let
         enable = true;
         package = fakePkg;
         desktop.enable = true;
-        look = "music-desk";
+        look = "linen";
         desktop.bar.enable = false;
       }
       {
@@ -6162,7 +6162,7 @@ let
         enable = true;
         package = fakePkg;
         desktop.enable = true;
-        look = "radial-burst";
+        look = "afterglow";
         desktop.bar.enable = false;
       }
       {
@@ -6170,13 +6170,13 @@ let
         package = fakeBar;
       };
   # The notification feed's bar half: the profile beside the bar
-  # module (music-desk, so the daemon runs themed).
+  # module (linen, so the daemon runs themed).
   hmDeskBarNotif = evalHomeDesktop {
     enable = true;
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
   } { package = fakeBar; };
   # ...on the mako escape hatch: the same feed module, the click on
   # `makoctl mode -t do-not-disturb` by absolute path (pinned by
@@ -6186,7 +6186,7 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.notifications.daemon = "mako";
   } { package = fakeBar; };
   # ...with the daemon spelled out but no module beside it (nothing
@@ -6198,7 +6198,7 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.notifications.daemon = "scootnotify";
     desktop.notifications.package = fakeNotifyScoot;
   } { package = fakeBar; };
@@ -6216,7 +6216,7 @@ let
         package = fakePkg;
         wallpaper.package = fakeBg;
         desktop.enable = true;
-        look = "music-desk";
+        look = "linen";
         desktop.notifications.daemon = "scootnotify";
         desktop.notifications.package = fakeNotifyScoot;
       }
@@ -6228,7 +6228,7 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.notifications.enable = false;
   } { package = fakeBar; };
   # The apps pickers' bar half: with the pickers off, the bar keeps
@@ -6238,7 +6238,7 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.apps.network.enable = false;
     desktop.apps.bluetooth.enable = false;
   } { package = fakeBar; };
@@ -6252,7 +6252,7 @@ let
         package = fakePkg;
         wallpaper.package = fakeBg;
         desktop.enable = true;
-        look = "music-desk";
+        look = "linen";
       }
       {
         package = fakeBar // {
@@ -6286,7 +6286,7 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "music-desk";
+    look = "linen";
     desktop.notifications.bar.icons = {
       idle = "✉";
       unread = "!";
@@ -6305,7 +6305,7 @@ let
         package = fakePkg;
         wallpaper.package = fakeBg;
         desktop.enable = true;
-        look = "music-desk";
+        look = "linen";
       }
       {
         package = fakeBar // {
@@ -7093,11 +7093,11 @@ let
     (
       assert
         packNames [
-          "ginger-night"
+          "hearth"
           ./test-looks
           ./test-looks/my-green
         ] == [
-          "ginger-night"
+          "hearth"
           "greeter-oak"
           "greeter-pine"
           "my-green"
@@ -7131,11 +7131,11 @@ let
       assert packNames [ (ctxPack + "/my-green") ] == [ "my-green" ];
       assert
         packNames [
-          "ginger-night"
+          "hearth"
           ctxPack
           "${ctxPack}/my-green"
         ] == [
-          "ginger-night"
+          "hearth"
           "greeter-oak"
           "greeter-pine"
           "my-green"
@@ -7171,7 +7171,7 @@ let
     )
     (
       assert packRefused [
-        "ginger-night"
+        "hearth"
         ./test-look-packs/shadow
       ];
       true
@@ -7179,7 +7179,7 @@ let
     (
       assert packRefused [
         ./test-look-packs/shadow
-        "ginger-night"
+        "hearth"
       ];
       true
     )
@@ -7230,9 +7230,9 @@ let
     (
       assert
         packNames [
-          "moonrise"
-          ../looks/moonrise
-        ] == [ "moonrise" ];
+          "sumi"
+          ../looks/sumi
+        ] == [ "sumi" ];
       true
     )
     # A look listed beside the pack that holds it is no collision.
@@ -7450,7 +7450,7 @@ let
         true
       )
       (
-        assert osRealDconf.config.environment.etc."scoot/look-default".text == "moonrise";
+        assert osRealDconf.config.environment.etc."scoot/look-default".text == "sumi";
         true
       )
       (
@@ -7468,7 +7468,7 @@ let
       # it breaks here first.
       (
         assert allAssertionsHold osDocsDesktop.config;
-        assert osDocsDesktop.config.programs.scoot.look == "moonrise";
+        assert osDocsDesktop.config.programs.scoot.look == "sumi";
         assert osDocsDesktop.config.programs.scoot.session.enable;
         true
       )
@@ -7480,7 +7480,7 @@ let
       )
       (
         assert allAssertionsHold hmDocsDesktop.config;
-        assert hmDocsDesktop.config.programs.scoot.look == "moonrise";
+        assert hmDocsDesktop.config.programs.scoot.look == "sumi";
         # The old `homeManagerModules` output is gone: no alias, no shim.
         # (Accessing it is an eval error on the flake itself; here the
         # wiring pins its absence — `flake.nix` no longer passes it in.)
@@ -7909,7 +7909,7 @@ let
   hmDeskVinylToml = hmDeskLookVinyl.config.xdg.configFile."scoot/config.toml".source;
   hmDeskMoonToml = hmDeskLookMoon.config.xdg.configFile."scoot/config.toml".source;
   hmDeskGingerToml = hmDeskLookGinger.config.xdg.configFile."scoot/config.toml".source;
-  # The documented standalone home-manager desktop renders the moonrise
+  # The documented standalone home-manager desktop renders the sumi
   # look (site/desktop/index.md's home.nix snippet, end to end).
   hmDocsDesktopToml = hmDocsDesktopPure.config.xdg.configFile."scoot/config.toml".source;
   keysToml = hmKeys.config.xdg.configFile."scoot/config.toml".source;
@@ -7967,7 +7967,7 @@ let
   themeStarshipGinger = hmThemeGinger.config.xdg.configFile."starship.toml".source;
   themeHelixGingerConf = hmThemeGinger.config.xdg.configFile."helix/config.toml".source;
   themeHelixGingerTheme =
-    hmThemeGinger.config.xdg.configFile."helix/themes/scoot-ginger-night.toml".source;
+    hmThemeGinger.config.xdg.configFile."helix/themes/scoot-hearth.toml".source;
   themeBtopGingerConf = hmThemeGinger.config.xdg.configFile."btop/btop.conf".source;
   themeFontsConf = hmTheme.config.xdg.configFile."fontconfig/conf.d/10-scoot-look.conf".source;
   themeFootConf = hmTheme.config.xdg.configFile."foot/foot.ini".source;
@@ -7981,7 +7981,7 @@ let
     hmUserTargets.config.xdg.configFile."scoot/look-targets/ghostty-theme".source;
   userTargetTofileDir = hmUserTargets.config.xdg.configFile."scoot/look-targets/tofile-theme".source;
   themeHelixConf = hmTheme.config.xdg.configFile."helix/config.toml".source;
-  themeHelixTheme = hmTheme.config.xdg.configFile."helix/themes/scoot-light.toml".source;
+  themeHelixTheme = hmTheme.config.xdg.configFile."helix/themes/scoot-linen.toml".source;
   themeBtopConf = hmTheme.config.xdg.configFile."btop/btop.conf".source;
   notifNoLookConf = hmNotifNoLook.config.xdg.configFile."mako/config".source;
   notifSettingsConf = hmNotifSettings.config.xdg.configFile."mako/config".source;
@@ -7991,7 +7991,7 @@ let
   # The clipboard slot's generated files: the swayidle config with the
   # slot off (lock lines without the wipe), plus the store entry and
   # the picker as the units and the keymap run them -- themed (the
-  # profile with music-desk), lookless, opt-out, rebound and relocated
+  # profile with linen), lookless, opt-out, rebound and relocated
   # variants the content checks read.
   idleClipOffConf = hmClipOff.config.xdg.configFile."swayidle/config".source;
   idleClipOffLocker = slotScriptBin hmClipOff "scoot-locker";
@@ -8004,16 +8004,16 @@ let
   clipPickerTargetOff = slotScriptBin hmClipTargetOff "scoot-clipboard-pick";
   clipPickerBurst = slotScriptBin hmClipLookBurst "scoot-clipboard-pick";
   # The launcher slot's generated file: the wrapper script as the
-  # keymap runs it -- themed (music-desk) from the escape-hatch
+  # keymap runs it -- themed (linen) from the escape-hatch
   # evaluation, lookless, opt-out and one per remaining look
-  # (vinyl-sunset, radial-burst, moonrise) the content checks read.
+  # (frostline, afterglow, sumi) the content checks read.
   launchThemed = slotScriptBin hmLaunchFuzzel "scoot-launcher";
   launchNoLook = slotScriptBin hmLaunchNoLook "scoot-launcher";
   launchTargetOff = slotScriptBin hmLaunchTargetOff "scoot-launcher";
   launchVinyl = slotScriptBin hmLaunchLookVinyl "scoot-launcher";
   launchBurst = slotScriptBin hmLaunchLookBurst "scoot-launcher";
   # The capture slot's generated files: the per-desktop chooser file
-  # xdpw reads first -- themed (music-desk), lookless, opt-out, the
+  # xdpw reads first -- themed (linen), lookless, opt-out, the
   # slurp picker, no picker on a named output and on any output --
   # plus the keymap's three screenshot scripts as their binds run
   # them.
@@ -8049,7 +8049,7 @@ let
   chargeUdev = osPower.config.services.udev.extraRules;
   chargeAutoUdev = osPowerAuto.config.services.udev.extraRules;
   # The audio slot's generated files: the wob config -- themed
-  # (music-desk), lookless, opt-out -- plus the OSD script and the
+  # (linen), lookless, opt-out -- plus the OSD script and the
   # three control scripts as the keymap's binds run them.
   audioThemed = hmAudio.config.xdg.configFile."wob/wob.ini".source;
   audioNoLook = hmAudioNoLook.config.xdg.configFile."wob/wob.ini".source;
@@ -8305,7 +8305,7 @@ let
   # these pins run only where the policy can run.
   _desktopPins = lib.optionals isLinux [
     # The profile alone (no bar module): assertions hold, portals on,
-    # and the default look resolves to ginger-night (an empty desktop
+    # and the default look resolves to hearth (an empty desktop
     # config themes; `look = null` below opts out)...
     (
       assert allAssertionsHold hmDesk.config;
@@ -8316,7 +8316,7 @@ let
       true
     )
     (
-      assert hmDesk.config.programs.scoot.look == "ginger-night";
+      assert hmDesk.config.programs.scoot.look == "hearth";
       true
     )
     # ...and without the profile the look stays null (the default is
@@ -8340,7 +8340,7 @@ let
     # and build-time render, the declared default, no Nix-owned dconf
     # keys, and the sync step after the links and dconf land...
     (
-      assert hmDesk.config.xdg.dataFile."scoot/looks/ginger-night".source == "${../looks/ginger-night}";
+      assert hmDesk.config.xdg.dataFile."scoot/looks/hearth".source == "${../looks/hearth}";
       true
     )
     # ...as one store path with the system half's `ln -s ${entry.src}`:
@@ -8348,17 +8348,17 @@ let
     # would be copied again as `hm_<name>` (a second path, every look
     # listed twice)...
     (
-      assert builtins.hasContext (toString hmDesk.config.xdg.dataFile."scoot/looks/ginger-night".source);
+      assert builtins.hasContext (toString hmDesk.config.xdg.dataFile."scoot/looks/hearth".source);
       true
     )
     (
       assert
-        hmDesk.config.xdg.dataFile."scoot/rendered/ginger-night".source.name
-        == "scoot-look-ginger-night-rendered";
+        hmDesk.config.xdg.dataFile."scoot/rendered/hearth".source.name
+        == "scoot-look-hearth-rendered";
       true
     )
     (
-      assert hmDesk.config.xdg.configFile."scoot/look-default".text == "ginger-night";
+      assert hmDesk.config.xdg.configFile."scoot/look-default".text == "hearth";
       true
     )
     (
@@ -8576,9 +8576,9 @@ let
       true
     )
     # ...and the night warms to the default look's own temperature
-    # (ginger-night: 3300 K).
+    # (hearth: 3400 K).
     (
-      assert hmDesk.config.programs.scoot.desktop.nightlight.nightTemp == 3300;
+      assert hmDesk.config.programs.scoot.desktop.nightlight.nightTemp == 3400;
       true
     )
     (
@@ -8663,7 +8663,7 @@ let
       assert !hmDesk.config.programs.scoot.desktop.inputMethod.enable;
       true
     )
-    # music-desk: nothing in the compositor config (the palette arrives
+    # linen: nothing in the compositor config (the palette arrives
     # as a runtime layer) — but the declared default names it, and the
     # catalog installs its source and build-time render...
     (
@@ -8679,18 +8679,18 @@ let
       true
     )
     (
-      assert hmDeskLookMusic.config.xdg.configFile."scoot/look-default".text == "music-desk";
+      assert hmDeskLookMusic.config.xdg.configFile."scoot/look-default".text == "linen";
       true
     )
     (
       assert
-        hmDeskLookMusic.config.xdg.dataFile."scoot/looks/music-desk".source == "${../looks/music-desk}";
+        hmDeskLookMusic.config.xdg.dataFile."scoot/looks/linen".source == "${../looks/linen}";
       true
     )
     (
       assert
-        hmDeskLookMusic.config.xdg.dataFile."scoot/rendered/music-desk".source.name
-        == "scoot-look-music-desk-rendered";
+        hmDeskLookMusic.config.xdg.dataFile."scoot/rendered/linen".source.name
+        == "scoot-look-linen-rendered";
       true
     )
     # ...which is what installs scootbg for it (beside the idle
@@ -8763,9 +8763,9 @@ let
           pkgs.playerctl
           mocuTheme
           pkgs.adwaita-icon-theme
-          pkgs.nerd-fonts.droid-sans-mono
-          pkgs.dejavu_fonts.minimal
-          pkgs.nerd-fonts.fira-code
+          pkgs.inter
+          pkgs.inter
+          pkgs.jetbrains-mono
           pkgs.liberation_ttf
           pkgs.gyre-fonts
           pkgs.qt6Packages.qt6ct
@@ -8773,7 +8773,7 @@ let
         ];
       true
     )
-    # vinyl-sunset: no eval-time colors (they arrive as a runtime
+    # frostline: no eval-time colors (they arrive as a runtime
     # layer) — but the catalog installs its source and render, the
     # declared default names it, and the shipped wallpaper pairs.
     (
@@ -8789,21 +8789,21 @@ let
       true
     )
     (
-      assert hmDeskLookVinyl.config.xdg.configFile."scoot/look-default".text == "vinyl-sunset";
+      assert hmDeskLookVinyl.config.xdg.configFile."scoot/look-default".text == "frostline";
       true
     )
     (
       assert
-        hmDeskLookVinyl.config.xdg.dataFile."scoot/looks/vinyl-sunset".source == "${../looks/vinyl-sunset}";
+        hmDeskLookVinyl.config.xdg.dataFile."scoot/looks/frostline".source == "${../looks/frostline}";
       true
     )
     (
       assert
-        hmDeskLookVinyl.config.xdg.dataFile."scoot/rendered/vinyl-sunset".source.name
-        == "scoot-look-vinyl-sunset-rendered";
+        hmDeskLookVinyl.config.xdg.dataFile."scoot/rendered/frostline".source.name
+        == "scoot-look-frostline-rendered";
       true
     )
-    # radial-burst: the same shape, declared moonrise beside it below.
+    # afterglow: the same shape, declared sumi beside it below.
     (
       assert !(hmDeskLookBurst.config.programs.scoot.settings ? appearance);
       true
@@ -8813,10 +8813,10 @@ let
       true
     )
     (
-      assert hmDeskLookBurst.config.xdg.configFile."scoot/look-default".text == "radial-burst";
+      assert hmDeskLookBurst.config.xdg.configFile."scoot/look-default".text == "afterglow";
       true
     )
-    # moonrise: the declared default names it; its shipped image now
+    # sumi: the declared default names it; its shipped image now
     # renders at build time (the render derivation's wallpaper), not
     # into the user config.
     (
@@ -8828,7 +8828,7 @@ let
       true
     )
     (
-      assert hmDeskLookMoon.config.xdg.configFile."scoot/look-default".text == "moonrise";
+      assert hmDeskLookMoon.config.xdg.configFile."scoot/look-default".text == "sumi";
       true
     )
     # ...which is what installs scootbg for it (the catalog ships
@@ -8837,7 +8837,7 @@ let
       assert hmDeskLookMoon.config.programs.scoot.wallpaper.enable;
       true
     )
-    # ginger-night (the default): no eval-time values either — the
+    # hearth (the default): no eval-time values either — the
     # cat-peeking palette, `fit` on the look's black, and the image all
     # render at build time now...
     (
@@ -8853,7 +8853,7 @@ let
       true
     )
     (
-      assert hmDeskLookGinger.config.xdg.configFile."scoot/look-default".text == "ginger-night";
+      assert hmDeskLookGinger.config.xdg.configFile."scoot/look-default".text == "hearth";
       true
     )
     # ...which is what installs scootbg for it.
@@ -8863,7 +8863,7 @@ let
     )
     # ...and an explicit older look still resolves to itself.
     (
-      assert hmDeskLookMusic.config.programs.scoot.look == "music-desk";
+      assert hmDeskLookMusic.config.programs.scoot.look == "linen";
       true
     )
     # A user value beside a look wins per key; the look's own keys are
@@ -8905,7 +8905,7 @@ let
     # ...while an explicit look wins over the synthesized default (the
     # user's rung beats both).
     (
-      assert hmDeskStylixExplicit.config.programs.scoot.look == "music-desk";
+      assert hmDeskStylixExplicit.config.programs.scoot.look == "linen";
       true
     )
     (
@@ -8940,7 +8940,7 @@ let
     )
     # ...while an explicit look wins over the synthesized default.
     (
-      assert osDeskStylixExplicit.config.programs.scoot.look == "music-desk";
+      assert osDeskStylixExplicit.config.programs.scoot.look == "linen";
       true
     )
     (
@@ -9260,12 +9260,12 @@ let
       assert (hmDeskBar.config.programs.scootbar.settings.colors or { }) == { };
       true
     )
-    # ...and the moonrise look leaves it alone the same way.
+    # ...and the sumi look leaves it alone the same way.
     (
       assert (hmDeskBarMoon.config.programs.scootbar.settings.colors or { }) == { };
       true
     )
-    # ...and ginger-night themes nothing in the file either (its palette
+    # ...and hearth themes nothing in the file either (its palette
     # renders at build time into the catalog beside this file).
     (
       assert (hmDeskBarGinger.config.programs.scootbar.settings.colors or { }) == { };
@@ -9299,7 +9299,7 @@ let
     # ...while the compositor side follows the explicit look (the
     # user's rung), with no Stylix keys beside it.
     (
-      assert hmDeskBarStylix.config.programs.scoot.look == "music-desk";
+      assert hmDeskBarStylix.config.programs.scoot.look == "linen";
       true
     )
     (
@@ -9826,9 +9826,9 @@ let
           pkgs.playerctl
           mocuTheme
           pkgs.adwaita-icon-theme
-          pkgs.nerd-fonts.droid-sans-mono
-          pkgs.dejavu_fonts.minimal
-          pkgs.nerd-fonts.fira-code
+          pkgs.inter
+          pkgs.inter
+          pkgs.jetbrains-mono
           pkgs.liberation_ttf
           pkgs.gyre-fonts
           pkgs.qt6Packages.qt6ct
@@ -9930,9 +9930,9 @@ let
           # three faces, qt6ct and its Adwaita style).
           mocuTheme
           pkgs.adwaita-icon-theme
-          pkgs.nerd-fonts.droid-sans-mono
-          pkgs.dejavu_fonts.minimal
-          pkgs.nerd-fonts.fira-code
+          pkgs.inter
+          pkgs.inter
+          pkgs.jetbrains-mono
           pkgs.liberation_ttf
           pkgs.gyre-fonts
           pkgs.qt6Packages.qt6ct
@@ -11122,7 +11122,7 @@ let
             package = fakePkg;
             wallpaper.package = fakeBg;
             desktop.enable = true;
-            look = "music-desk";
+            look = "linen";
           }
           {
             package = fakeBar;
@@ -11186,7 +11186,7 @@ let
             package = fakePkg;
             wallpaper.package = fakeBg;
             desktop.enable = true;
-            look = "music-desk";
+            look = "linen";
             desktop.notifications.bar.icons.idle = "";
           } { package = fakeBar; }).config.programs.scootbar.settings.push.notifications
             ? icon
@@ -12503,7 +12503,7 @@ let
                 package = fakePkg;
                 wallpaper.package = fakeBg;
                 desktop.enable = true;
-                look = "music-desk";
+                look = "linen";
               }
               {
                 package = fakeBar;
@@ -12528,7 +12528,7 @@ let
                 package = fakePkg;
                 wallpaper.package = fakeBg;
                 desktop.enable = true;
-                look = "music-desk";
+                look = "linen";
               }
               {
                 package = fakeBar;
@@ -13865,7 +13865,7 @@ let
       assert hmTheme.config.xdg.configFile ? "qt6ct/colors/scoot-look.conf";
       true
     )
-    # ...the dark, burst and moonrise looks render their own files too...
+    # ...the dark, burst and sumi looks render their own files too...
     (
       assert hmThemeDark.config.xdg.configFile ? "gtk-4.0/gtk.css";
       true
@@ -13973,20 +13973,20 @@ let
       true
     )
     (
-      assert hmTheme.config.xdg.configFile ? "helix/themes/scoot-light.toml";
+      assert hmTheme.config.xdg.configFile ? "helix/themes/scoot-linen.toml";
       true
     )
     (
       assert hmTheme.config.xdg.configFile ? "btop/btop.conf";
       true
     )
-    # ...music-desk ships no btop theme file (its `color_theme`
-    # stays commented out), so none renders beside the config...
+    # ...and linen's btop theme beside it, under the name the config's
+    # `color_theme` names...
     (
       assert
         builtins.filter (n: lib.hasPrefix "btop/themes/" n) (
           builtins.attrNames hmTheme.config.xdg.configFile
-        ) == [ ];
+        ) == [ "btop/themes/linen.theme" ];
       true
     )
     # ...the look's Neovim colorscheme linked under its fixed name
@@ -14077,9 +14077,8 @@ let
       assert allAssertionsHold hmThemeDark.config;
       true
     )
-    # ...radial-burst carries no shell, editor or monitor files (the
-    # example ships none: those targets are inert for it), while the
-    # rest themes...
+    # ...afterglow carries every app file (shell, editor, monitor),
+    # like each shipped look...
     (
       assert allAssertionsHold hmThemeBurst.config;
       true
@@ -14089,19 +14088,19 @@ let
       true
     )
     (
-      assert !(hmThemeBurst.config.xdg.configFile ? "starship.toml");
+      assert hmThemeBurst.config.xdg.configFile ? "starship.toml";
       true
     )
     (
-      assert !(hmThemeBurst.config.xdg.configFile ? "helix/config.toml");
+      assert hmThemeBurst.config.xdg.configFile ? "helix/config.toml";
       true
     )
     (
-      assert !(hmThemeBurst.config.xdg.configFile ? "nvim/colors/scoot-look.lua");
+      assert hmThemeBurst.config.xdg.configFile ? "nvim/colors/scoot-look.lua";
       true
     )
     (
-      assert !(hmThemeBurst.config.xdg.configFile ? "btop/btop.conf");
+      assert hmThemeBurst.config.xdg.configFile ? "btop/btop.conf";
       true
     )
     # ...without a look, and with the slot off, the theme is inert
@@ -14175,7 +14174,7 @@ let
       true
     )
     (
-      assert hmThemeStylix.config.programs.scoot.look == "music-desk";
+      assert hmThemeStylix.config.programs.scoot.look == "linen";
       true
     )
     (
@@ -14183,7 +14182,7 @@ let
       true
     )
     # ...while with no explicit look the theme reads the synthesized
-    # `stylix` look: dark, over the ginger-night base's static leaves.
+    # `stylix` look: dark, over the hearth base's static leaves.
     (
       assert allAssertionsHold hmThemeStylixLook.config;
       true
@@ -14491,8 +14490,8 @@ let
     )
     (
       assert
-        hmThemeBarUiPkg.config.xdg.dataFile."scoot/rendered/music-desk".source.outPath
-        != hmThemeBar.config.xdg.dataFile."scoot/rendered/music-desk".source.outPath;
+        hmThemeBarUiPkg.config.xdg.dataFile."scoot/rendered/linen".source.outPath
+        != hmThemeBar.config.xdg.dataFile."scoot/rendered/linen".source.outPath;
       true
     )
     # ...opted out of fonts, the DejaVu default stands...
@@ -14589,7 +14588,7 @@ let
       true
     )
     (
-      assert osThemeGreeterMoon.config.services.displayManager.regreet.font.name == "DejaVu Sans";
+      assert osThemeGreeterMoon.config.services.displayManager.regreet.font.name == "Inter";
       true
     )
     (
@@ -14597,12 +14596,12 @@ let
       true
     )
     (
-      assert lib.hasSuffix "moonrise.png" (
+      assert lib.hasSuffix "sumi/wallpaper.webp" (
         toString osThemeGreeterMoon.config.programs.scoot.greeter.background
       );
       true
     )
-    # ...ginger-night: the cat-peeking backdrop behind the same dark
+    # ...hearth: the desert-spires backdrop behind the same dark
     # login card...
     (
       assert allAssertionsHold osThemeGreeterGinger.config;
@@ -14624,11 +14623,11 @@ let
       true
     )
     (
-      assert osThemeGreeterGinger.config.services.displayManager.regreet.font.name == "DejaVu Sans";
+      assert osThemeGreeterGinger.config.services.displayManager.regreet.font.name == "Inter";
       true
     )
     (
-      assert lib.hasSuffix "wallpaper.png" (
+      assert lib.hasSuffix "hearth/wallpaper.webp" (
         toString osThemeGreeterGinger.config.programs.scoot.greeter.background
       );
       true
@@ -14638,14 +14637,14 @@ let
         osThemeGreeterMoon.config.fonts.packages;
       true
     )
-    # ...vinyl-sunset: the maintainer's image ships, so the backdrop
+    # ...frostline: the maintainer's image ships, so the backdrop
     # pairs like the other image looks...
     (
       assert allAssertionsHold osThemeGreeterVinyl.config;
       true
     )
     (
-      assert lib.hasSuffix "vinyl-sunset.png" (
+      assert lib.hasSuffix "frostline/wallpaper.webp" (
         toString osThemeGreeterVinyl.config.programs.scoot.greeter.background
       );
       true
@@ -14690,43 +14689,43 @@ let
     )
     # ...the greeter's look defaults to the declared look...
     (
-      assert osThemeGreeterMoon.config.programs.scoot.greeter.look == "moonrise";
+      assert osThemeGreeterMoon.config.programs.scoot.greeter.look == "sumi";
       true
     )
     # ...an explicit greeter look pins the login screen while the
     # session default stays elsewhere: ginger's sheet and backdrop, not
-    # moonrise's (read the sheet: ginger's near-black, never moonrise's
+    # sumi's (read the sheet: ginger's near-black, never sumi's
     # slate)...
     (
       assert allAssertionsHold osThemeGreeterExplicit.config;
       true
     )
     (
-      assert osThemeGreeterExplicit.config.programs.scoot.greeter.look == "ginger-night";
+      assert osThemeGreeterExplicit.config.programs.scoot.greeter.look == "hearth";
       true
     )
     (
-      assert lib.hasInfix "#0E0E0E" (
+      assert lib.hasInfix "#1c1b1a" (
         builtins.readFile osThemeGreeterExplicit.config.services.displayManager.regreet.extraCss
       );
       true
     )
     (
       assert
-        !(lib.hasInfix "#2B3648" (
+        !(lib.hasInfix "#1f1f28" (
           builtins.readFile osThemeGreeterExplicit.config.services.displayManager.regreet.extraCss
         ));
       true
     )
     (
-      assert lib.hasSuffix "wallpaper.png" (
+      assert lib.hasSuffix "hearth/wallpaper.webp" (
         toString osThemeGreeterExplicit.config.programs.scoot.greeter.background
       );
       true
     )
     (
       assert
-        !(lib.hasSuffix "moonrise.png" (
+        !(lib.hasSuffix "sumi/wallpaper.webp" (
           toString osThemeGreeterExplicit.config.programs.scoot.greeter.background
         ));
       true
@@ -14764,7 +14763,7 @@ let
       true
     )
     (
-      assert osThemeGreeterCustom.config.services.displayManager.regreet.font.name == "DejaVu Sans";
+      assert osThemeGreeterCustom.config.services.displayManager.regreet.font.name == "Inter";
       true
     )
     (
@@ -14786,7 +14785,7 @@ let
     # ...a custom look with no CSS leaf of its own inherits its base's
     # sheet down the `extends` chain: oak's leaf (not pine's), oak's
     # bark accent in it, the very file the oak evaluation resolves —
-    # with light through oak, DejaVu Sans through ginger-night, and no
+    # with light through oak, DejaVu Sans through hearth, and no
     # backdrop from a color wallpaper...
     (
       assert allAssertionsHold osThemeGreeterChainCss.config;
@@ -14803,7 +14802,7 @@ let
       true
     )
     (
-      assert osThemeGreeterChainCss.config.services.displayManager.regreet.font.name == "DejaVu Sans";
+      assert osThemeGreeterChainCss.config.services.displayManager.regreet.font.name == "Inter";
       true
     )
     (
@@ -14876,24 +14875,24 @@ let
       true
     )
     (
-      assert hmLookExplicit.config.programs.scoot.look == "moonrise";
+      assert hmLookExplicit.config.programs.scoot.look == "sumi";
       true
     )
     (
-      assert hmLookExplicit.config.xdg.configFile."scoot/look-default".text == "moonrise";
+      assert hmLookExplicit.config.xdg.configFile."scoot/look-default".text == "sumi";
       true
     )
-    # ...the profile alone resolves to ginger-night...
+    # ...the profile alone resolves to hearth...
     (
       assert allAssertionsHold hmLookDefault.config;
       true
     )
     (
-      assert hmLookDefault.config.programs.scoot.look == "ginger-night";
+      assert hmLookDefault.config.programs.scoot.look == "hearth";
       true
     )
     (
-      assert hmLookDefault.config.xdg.configFile."scoot/look-default".text == "ginger-night";
+      assert hmLookDefault.config.xdg.configFile."scoot/look-default".text == "hearth";
       true
     )
     # ...the targets file rides beside the declared default: empty
@@ -15005,17 +15004,17 @@ let
         == "scoot-look-my-green-rendered";
       true
     )
-    # ...first wins: the path entry for moonrise beside the shipped
-    # `"moonrise"` keeps the shipped source (catalog order, not store
+    # ...first wins: the path entry for sumi beside the shipped
+    # `"sumi"` keeps the shipped source (catalog order, not store
     # basename)...
     (
-      assert hmLookCustom.config.xdg.dataFile."scoot/looks/moonrise".source == "${../looks/moonrise}";
+      assert hmLookCustom.config.xdg.dataFile."scoot/looks/sumi".source == "${../looks/sumi}";
       true
     )
     (
       assert
         !(lib.hasInfix "test-looks" (
-          toString hmLookCustom.config.xdg.dataFile."scoot/looks/moonrise".source
+          toString hmLookCustom.config.xdg.dataFile."scoot/looks/sumi".source
         ));
       true
     )
@@ -15026,11 +15025,11 @@ let
       true
     )
     (
-      assert !(hmLookNoPackage.config.xdg.dataFile ? "scoot/looks/moonrise");
+      assert !(hmLookNoPackage.config.xdg.dataFile ? "scoot/looks/sumi");
       true
     )
     (
-      assert !(hmLookNoPackage.config.xdg.dataFile ? "scoot/rendered/moonrise");
+      assert !(hmLookNoPackage.config.xdg.dataFile ? "scoot/rendered/sumi");
       true
     )
     (
@@ -15048,7 +15047,7 @@ let
       true
     )
     (
-      assert hmLookFilesOnly.config.xdg.configFile."scoot/look-default".text == "moonrise";
+      assert hmLookFilesOnly.config.xdg.configFile."scoot/look-default".text == "sumi";
       true
     )
     (
@@ -15081,11 +15080,11 @@ let
       true
     )
     (
-      assert osLookCatalog.config.programs.scoot.look == "moonrise";
+      assert osLookCatalog.config.programs.scoot.look == "sumi";
       true
     )
     (
-      assert osLookCatalog.config.environment.etc."scoot/look-default".text == "moonrise";
+      assert osLookCatalog.config.environment.etc."scoot/look-default".text == "sumi";
       true
     )
     (
@@ -15692,29 +15691,20 @@ let
         hmNight.config.systemd.user.services.scoot-nightlight.Unit.After == [ "scoot-session.target" ];
       true
     )
-    # ...warming to the look's own night temperature (music-desk keeps
-    # most blue at 4000)...
+    # ...warming to the look's own night temperature (linen keeps
+    # most blue at 4200)...
     (
-      assert hmNight.config.programs.scoot.desktop.nightlight.nightTemp == 4000;
+      assert hmNight.config.programs.scoot.desktop.nightlight.nightTemp == 4200;
       true
     )
-    # ...each remaining look warming to its own (vinyl-sunset warmest,
-    # moonrise and radial-burst between)...
+    # ...each remaining look warming to its own (frostline, sumi and
+    # hearth at 3400, afterglow at 3600)...
     (
       assert
         (evalHome {
           enable = true;
           desktop.enable = true;
-          look = "vinyl-sunset";
-        }).config.programs.scoot.desktop.nightlight.nightTemp == 3200;
-      true
-    )
-    (
-      assert
-        (evalHome {
-          enable = true;
-          desktop.enable = true;
-          look = "moonrise";
+          look = "frostline";
         }).config.programs.scoot.desktop.nightlight.nightTemp == 3400;
       true
     )
@@ -15723,8 +15713,8 @@ let
         (evalHome {
           enable = true;
           desktop.enable = true;
-          look = "ginger-night";
-        }).config.programs.scoot.desktop.nightlight.nightTemp == 3300;
+          look = "sumi";
+        }).config.programs.scoot.desktop.nightlight.nightTemp == 3400;
       true
     )
     (
@@ -15732,8 +15722,17 @@ let
         (evalHome {
           enable = true;
           desktop.enable = true;
-          look = "radial-burst";
-        }).config.programs.scoot.desktop.nightlight.nightTemp == 3500;
+          look = "hearth";
+        }).config.programs.scoot.desktop.nightlight.nightTemp == 3400;
+      true
+    )
+    (
+      assert
+        (evalHome {
+          enable = true;
+          desktop.enable = true;
+          look = "afterglow";
+        }).config.programs.scoot.desktop.nightlight.nightTemp == 3600;
       true
     )
     # ...a user value winning per key over the look's...
@@ -15765,7 +15764,7 @@ let
       true
     )
     # The unit runs the wrapper, which reads the night temperature from
-    # the live look at start (day 6500 baked, the look's 4000 on music-desk
+    # the live look at start (day 6500 baked, the look's 4200 on linen
     # as the fallback, 07:00/19:00 over 15 min, gamma neutral -- the flags
     # themselves pinned by content below)...
     (
@@ -16134,7 +16133,7 @@ let
       assert hmInputMethodThemed.config.xdg.configFile ? "fcitx5/conf/classicui.conf";
       true
     )
-    # ...in the look's own roles (moonrise: cream text on slate, the
+    # ...in the look's own roles (sumi: cream text on slate, the
     # amber accent selecting, its ring on the border -- pinned by
     # content in the check script below, not here: reading a
     # derivation output at eval builds it, which breaks evaluating
@@ -18223,7 +18222,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
   ' ${hmStylixColorToml} '${fakeBg}/bin/scootbg'
   echo "ok: stylix.wallpaper.enable = false leaves a user color alone"
 
-  # 10. Desktop profile, music-desk: the compositor config carries no
+  # 10. Desktop profile, linen: the compositor config carries no
   #     look values (the palette arrives as a runtime layer), and neither
   #     does the bar file.
   python3 -c '
@@ -18240,7 +18239,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
   ' ${hmDeskBarToml}
   echo "ok: desktop look leaves the bar config alone"
 
-  # 10b. Desktop profile, vinyl-sunset: no wallpaper or appearance
+  # 10b. Desktop profile, frostline: no wallpaper or appearance
   #      table in the compositor config (the look arrives as a runtime
   #      layer, never as user values).
   python3 -c '
@@ -18249,9 +18248,9 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
   assert "appearance" not in got, got
   assert "wallpaper" not in got, got
   ' ${hmDeskVinylToml}
-  echo "ok: the vinyl-sunset look stays out of the compositor config"
+  echo "ok: the frostline look stays out of the compositor config"
 
-  # 10c. Desktop profile, radial-burst on the NixOS side: no colors in
+  # 10c. Desktop profile, afterglow on the NixOS side: no colors in
   #      the bar file either.
   python3 -c '
   import sys,tomllib
@@ -18260,35 +18259,35 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
   ' ${osDeskBarToml}
   echo "ok: desktop look leaves the NixOS-side bar config alone"
 
-  # 10d. Desktop profile, moonrise: nothing in either file.
+  # 10d. Desktop profile, sumi: nothing in either file.
   python3 -c '
   import sys,tomllib
   got = tomllib.load(open(sys.argv[1],"rb"))
   assert "appearance" not in got, got
   assert "wallpaper" not in got, got
   ' ${hmDeskMoonToml}
-  echo "ok: desktop look leaves moonrise out of the compositor config"
+  echo "ok: desktop look leaves sumi out of the compositor config"
   python3 -c '
   import sys,tomllib
   got = tomllib.load(open(sys.argv[1],"rb"))
   assert "colors" not in got, got
   ' ${hmDeskBarMoonToml}
-  echo "ok: desktop look leaves moonrise out of the bar config"
+  echo "ok: desktop look leaves sumi out of the bar config"
 
-  # 10e. Desktop profile, ginger-night: nothing in either file.
+  # 10e. Desktop profile, hearth: nothing in either file.
   python3 -c '
   import sys,tomllib
   got = tomllib.load(open(sys.argv[1],"rb"))
   assert "appearance" not in got, got
   assert "wallpaper" not in got, got
   ' ${hmDeskGingerToml}
-  echo "ok: desktop look leaves ginger-night out of the compositor config"
+  echo "ok: desktop look leaves hearth out of the compositor config"
   python3 -c '
   import sys,tomllib
   got = tomllib.load(open(sys.argv[1],"rb"))
   assert "colors" not in got, got
   ' ${hmDeskBarGingerToml}
-  echo "ok: desktop look leaves ginger-night out of the bar config"
+  echo "ok: desktop look leaves hearth out of the bar config"
 
   # 10f. NixOS-module-only catalog, built: the derivation carries every
   # look's sources and renders under `share/scoot/` (what `pathsToLink`
@@ -18296,14 +18295,14 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
   # full render, targets on: cursor keys in the scoot fragment, the
   # bar font in the bar fragment.
   ${lib.optionalString isLinux ''
-    for look in ginger-night moonrise music-desk radial-burst vinyl-sunset; do
+    for look in hearth sumi linen afterglow frostline; do
       test -e ${osRealLookCatalog}/share/scoot/looks/"$look"/look.toml
       test -f ${osRealLookCatalog}/share/scoot/rendered/"$look"/scoot.toml
       test -f ${osRealLookCatalog}/share/scoot/rendered/"$look"/bar.toml
       test -f ${osRealLookCatalog}/share/scoot/rendered/"$look"/render.json
     done
-    grep -q '^cursor_theme = ' ${osRealLookCatalog}/share/scoot/rendered/moonrise/scoot.toml
-    grep -q '^font = "' ${osRealLookCatalog}/share/scoot/rendered/moonrise/bar.toml
+    grep -q '^cursor_theme = ' ${osRealLookCatalog}/share/scoot/rendered/sumi/scoot.toml
+    grep -q '^font = "' ${osRealLookCatalog}/share/scoot/rendered/sumi/bar.toml
     echo "ok: the system look catalog builds with sources and renders under share/scoot"
   ''}
 
@@ -18389,17 +18388,17 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     grep -F "timeout 240 'loginctl lock-session'" ${idleCmdConf}
     echo "ok: the lock action override reaches the timeout"
 
-    # 12. Locker config, music-desk: the look's roles as swaylock leaves
+    # 12. Locker config, linen: the look's roles as swaylock leaves
     #     (screen and indicator backgrounds, active ring, accent key
     #     highlight, ink text, urgent wrong-ring), over the look's
     #     wallpaper blurred at build time, with the always-visible
     #     indicator and the unlock message.
-    grep -F -x "color=FCFBFB" ${idleLockConf}
-    grep -F -x "inside-color=FCFBFB" ${idleLockConf}
-    grep -F -x "ring-color=3D579A" ${idleLockConf}
-    grep -F -x "key-hl-color=3D579A" ${idleLockConf}
-    grep -F -x "text-color=1A2032" ${idleLockConf}
-    grep -F -x "ring-wrong-color=EE6F5E" ${idleLockConf}
+    grep -F -x "color=f7f2ea" ${idleLockConf}
+    grep -F -x "inside-color=f7f2ea" ${idleLockConf}
+    grep -F -x "ring-color=2f5596" ${idleLockConf}
+    grep -F -x "key-hl-color=2f5596" ${idleLockConf}
+    grep -F -x "text-color=1d2433" ${idleLockConf}
+    grep -F -x "ring-wrong-color=c0392b" ${idleLockConf}
     grep -F "image=/nix/store/" ${idleLockConf}
     grep -F -x "scaling=fill" ${idleLockConf}
     grep -F -x "indicator" ${idleLockConf}
@@ -18414,7 +18413,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #      a bare flag.
     grep -F -x "ring-color=#123456" ${idleSettingsConf}
     grep -F -x "show-failed-attempts" ${idleSettingsConf}
-    grep -F -x "color=FCFBFB" ${idleSettingsConf}
+    grep -F -x "color=f7f2ea" ${idleSettingsConf}
     echo "ok: locker settings win per key, flags render bare"
 
     # 12c. Opted out (or lookless): the fallback leaves stand where
@@ -18423,12 +18422,12 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #      indicator and the message still on; with the opt-out the
     #      settings still apply, so the locker is theirs over the
     #      fallback.
-    grep -F -x "color=2B3648" ${idleTargetOffConf}
+    grep -F -x "color=1f1f28" ${idleTargetOffConf}
     grep -F -x "ring-color=#123456" ${idleTargetOffConf}
     grep -F "image=/nix/store/" ${idleTargetOffConf}
     grep -F -x "scaling=fill" ${idleTargetOffConf}
     grep -F -x "indicator" ${idleTargetOffConf}
-    grep -F -x "color=2B3648" ${idleNoLookConf}
+    grep -F -x "color=1f1f28" ${idleNoLookConf}
     grep -F -x "ring-color=FFFFFF" ${idleNoLookConf}
     grep -F -x "text-color=FFFFFF" ${idleNoLookConf}
     grep -F "image=/nix/store/" ${idleNoLookConf}
@@ -18590,13 +18589,13 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
       echo "ok: the live pictures become -i pairs (unsafe lines skipped), swaylock loads them over the config's image and survives one that cannot load"
     ''}
 
-    # 13. Notification daemon on the mako escape hatch, music-desk:
+    # 13. Notification daemon on the mako escape hatch, linen:
     #     the overlay layer (popups
     #     above fullscreen -- mako's own default is `top`, which the
     #     compositor hides), the DND section hiding, and the live look
     #     fragment included first (the look's roles render at apply time
     #     through `scoot-look`'s mako renderer, pinned byte-exact by the
-    #     `shipped` Rust gate, music-desk included -- so the user config
+    #     `shipped` Rust gate, linen included -- so the user config
     #     carries no color itself). Keys after the include win.
     grep -F -x "include=~/.local/state/scoot/look/mako" ${notifConf}
     [ "$(sed -n '3p' ${notifConf})" = "include=~/.local/state/scoot/look/mako" ]
@@ -18708,7 +18707,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     ' ${pkgs.dejavu_fonts.minimal}/share/fonts/truetype/DejaVuSans.ttf '${hmNotif.config.programs.scoot.desktop.notifications.bar.icons.idle}' '${hmNotif.config.programs.scoot.desktop.notifications.bar.icons.unread}' '${hmNotif.config.programs.scoot.desktop.notifications.bar.icons.dnd}'
     echo "ok: default state icons are each one glyph in DejaVu Sans"
 
-    # 13h. Theme GTK settings, music-desk (light): the Adwaita theme,
+    # 13h. Theme GTK settings, linen (light): the Adwaita theme,
     #      the icon theme, the look's proportional sans and cursor,
     #      and no dark preference (the bar keeps the mono face; GTK
     #      text is proportional).
@@ -18720,7 +18719,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     grep -F -x "gtk-application-prefer-dark-theme=false" ${gtkLightConf}
     echo "ok: GTK settings carry the light look"
 
-    # 13i. ...vinyl-sunset (dark): the dark theme and preference.
+    # 13i. ...frostline (dark): the dark theme and preference.
     grep -F -x "gtk-theme-name=Adwaita-dark" ${gtkDarkConf}
     grep -F -x "gtk-application-prefer-dark-theme=true" ${gtkDarkConf}
     echo "ok: GTK settings carry the dark look"
@@ -18771,46 +18770,46 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     echo "ok: fontconfig defaults to the look's faces"
 
     # 13l2. The GTK named colors, one accent per look (measured in
-    #      13l4 for AA): amber on moonrise instead of Adwaita's
+    #      13l4 for AA): amber on sumi instead of Adwaita's
     #      default blue, each look's own accent everywhere else.
-    grep -F -x "@define-color accent_bg_color #3D579A;" ${gtkCssLight}
-    grep -F -x "@define-color accent_color #3D579A;" ${gtkCssLight}
-    grep -F -x "@define-color window_bg_color #FCFBFB;" ${gtkCssLight}
-    grep -F -x "@define-color window_fg_color #1A2032;" ${gtkCssLight}
-    grep -F -x "@define-color accent_bg_color #FE9949;" ${gtkCssDark}
-    grep -F -x "@define-color accent_fg_color #270E0A;" ${gtkCssDark}
-    grep -F -x "@define-color window_bg_color #270E0A;" ${gtkCssDark}
-    grep -F -x "@define-color accent_bg_color #31a9e5;" ${gtkCssBurst}
-    grep -F -x "@define-color window_bg_color #241721;" ${gtkCssBurst}
-    grep -F -x "@define-color accent_bg_color #FFA45C;" ${gtkCssMoon}
-    grep -F -x "@define-color accent_fg_color #2B3648;" ${gtkCssMoon}
-    grep -F -x "@define-color window_bg_color #2B3648;" ${gtkCssMoon}
-    grep -F -x "@define-color view_bg_color #2B3648;" ${gtkCssMoon}
-    grep -F -x "@define-color headerbar_bg_color #2B3648;" ${gtkCssMoon}
-    grep -F -x "@define-color accent_bg_color #E57F29;" ${gtkCssGinger}
-    grep -F -x "@define-color accent_color #E57F29;" ${gtkCssGinger}
-    grep -F -x "@define-color accent_fg_color #0E0E0E;" ${gtkCssGinger}
-    grep -F -x "@define-color window_bg_color #0E0E0E;" ${gtkCssGinger}
-    grep -F -x "@define-color window_fg_color #F5EAD6;" ${gtkCssGinger}
-    grep -F -x "@define-color view_bg_color #0E0E0E;" ${gtkCssGinger}
-    grep -F -x "@define-color headerbar_bg_color #0E0E0E;" ${gtkCssGinger}
+    grep -F -x "@define-color accent_bg_color #2f5596;" ${gtkCssLight}
+    grep -F -x "@define-color accent_color #2f5596;" ${gtkCssLight}
+    grep -F -x "@define-color window_bg_color #f7f2ea;" ${gtkCssLight}
+    grep -F -x "@define-color window_fg_color #1d2433;" ${gtkCssLight}
+    grep -F -x "@define-color accent_bg_color #ffb199;" ${gtkCssDark}
+    grep -F -x "@define-color accent_fg_color #151b2e;" ${gtkCssDark}
+    grep -F -x "@define-color window_bg_color #151b2e;" ${gtkCssDark}
+    grep -F -x "@define-color accent_bg_color #fd8c60;" ${gtkCssBurst}
+    grep -F -x "@define-color window_bg_color #141615;" ${gtkCssBurst}
+    grep -F -x "@define-color accent_bg_color #c0a36e;" ${gtkCssMoon}
+    grep -F -x "@define-color accent_fg_color #1f1f28;" ${gtkCssMoon}
+    grep -F -x "@define-color window_bg_color #1f1f28;" ${gtkCssMoon}
+    grep -F -x "@define-color view_bg_color #1f1f28;" ${gtkCssMoon}
+    grep -F -x "@define-color headerbar_bg_color #1f1f28;" ${gtkCssMoon}
+    grep -F -x "@define-color accent_bg_color #d97a54;" ${gtkCssGinger}
+    grep -F -x "@define-color accent_color #d97a54;" ${gtkCssGinger}
+    grep -F -x "@define-color accent_fg_color #1c1b1a;" ${gtkCssGinger}
+    grep -F -x "@define-color window_bg_color #1c1b1a;" ${gtkCssGinger}
+    grep -F -x "@define-color window_fg_color #ece8e1;" ${gtkCssGinger}
+    grep -F -x "@define-color view_bg_color #1c1b1a;" ${gtkCssGinger}
+    grep -F -x "@define-color headerbar_bg_color #1c1b1a;" ${gtkCssGinger}
     echo "ok: GTK named colors carry each look's accent"
 
     # 13l2b. The `:root` vars beside the names: what libadwaita
     #      widgets paint with (names alone rendered stock blue while
     #      dark applied -- the vars route the look through).
-    grep -F -x "  --accent-bg-color: #FFA45C;" ${gtkCssMoon}
-    grep -F -x "  --accent-fg-color: #2B3648;" ${gtkCssMoon}
-    grep -F -x "  --window-bg-color: #2B3648;" ${gtkCssMoon}
-    grep -F -x "  --view-bg-color: #2B3648;" ${gtkCssMoon}
-    grep -F -x "  --headerbar-bg-color: #2B3648;" ${gtkCssMoon}
-    grep -F -x "  --accent-bg-color: #E57F29;" ${gtkCssGinger}
-    grep -F -x "  --accent-fg-color: #0E0E0E;" ${gtkCssGinger}
-    grep -F -x "  --window-bg-color: #0E0E0E;" ${gtkCssGinger}
-    grep -F -x "  --view-bg-color: #0E0E0E;" ${gtkCssGinger}
-    grep -F -x "  --headerbar-bg-color: #0E0E0E;" ${gtkCssGinger}
-    grep -F -x "  --accent-bg-color: #3D579A;" ${gtkCssLight}
-    grep -F -x "  --window-bg-color: #FCFBFB;" ${gtkCssLight}
+    grep -F -x "  --accent-bg-color: #c0a36e;" ${gtkCssMoon}
+    grep -F -x "  --accent-fg-color: #1f1f28;" ${gtkCssMoon}
+    grep -F -x "  --window-bg-color: #1f1f28;" ${gtkCssMoon}
+    grep -F -x "  --view-bg-color: #1f1f28;" ${gtkCssMoon}
+    grep -F -x "  --headerbar-bg-color: #1f1f28;" ${gtkCssMoon}
+    grep -F -x "  --accent-bg-color: #d97a54;" ${gtkCssGinger}
+    grep -F -x "  --accent-fg-color: #1c1b1a;" ${gtkCssGinger}
+    grep -F -x "  --window-bg-color: #1c1b1a;" ${gtkCssGinger}
+    grep -F -x "  --view-bg-color: #1c1b1a;" ${gtkCssGinger}
+    grep -F -x "  --headerbar-bg-color: #1c1b1a;" ${gtkCssGinger}
+    grep -F -x "  --accent-bg-color: #2f5596;" ${gtkCssLight}
+    grep -F -x "  --window-bg-color: #f7f2ea;" ${gtkCssLight}
     echo "ok: GTK root vars carry each look's accent"
 
     # 13l3. The Qt color schemes, dark palettes for dark looks and a
@@ -18821,14 +18820,14 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #      `QPalette::ColorRole` (ButtonText=8, Base=9, Window=10 --
     #      verified against its shipped `colors/simple.conf`).
     grep -F -q "[ColorScheme]" ${qtSchemeMoon}
-    grep -F -q "active_colors=#fff6eedc, #ff2b3648" ${qtSchemeMoon}
-    grep -F -q "#ffffa45c, #ff2b3648" ${qtSchemeMoon}
-    grep -F -q "active_colors=#ff1a2032, #fffcfbfb" ${qtSchemeLight}
-    grep -F -q "#ff3d579a, #fffcfbfb" ${qtSchemeLight}
-    grep -F -q "active_colors=#fffdef1d, #ff241721" ${qtSchemeBurst}
-    grep -F -q "active_colors=#fff6e8cb, #ff270e0a" ${qtSchemeDark}
-    grep -F -q "active_colors=#fff5ead6, #ff0e0e0e" ${qtSchemeGinger}
-    grep -F -q "#ffe57f29, #ff0e0e0e" ${qtSchemeGinger}
+    grep -F -q "active_colors=#ffdcd7ba, #ff1f1f28" ${qtSchemeMoon}
+    grep -F -q "#ffc0a36e, #ff1f1f28" ${qtSchemeMoon}
+    grep -F -q "active_colors=#ff1d2433, #fff7f2ea" ${qtSchemeLight}
+    grep -F -q "#ff2f5596, #fff7f2ea" ${qtSchemeLight}
+    grep -F -q "active_colors=#fff1efea, #ff141615" ${qtSchemeBurst}
+    grep -F -q "active_colors=#fff4f6fb, #ff151b2e" ${qtSchemeDark}
+    grep -F -q "active_colors=#ffece8e1, #ff1c1b1a" ${qtSchemeGinger}
+    grep -F -q "#ffd97a54, #ff1c1b1a" ${qtSchemeGinger}
     echo "ok: Qt schemes carry each look's palette and polarity"
 
     # 13l4. Contrast, measured from the generated files (WCAG AA: text
@@ -18893,17 +18892,17 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #      palette, starship prompt, Helix config beside its theme,
     #      btop config): each the example's own file, not generated.
     grep -F -q "font=FiraCode Nerd Font:size=10.5" ${themeFootConf}
-    grep -F -q "background=fcfbfb" ${themeFootConf}
-    grep -F -q 'style = "bold #3D579A"' ${themeStarshipConf}
-    grep -F -q 'theme = "scoot-light"' ${themeHelixConf}
+    grep -F -q "background=f7f2ea" ${themeFootConf}
+    grep -F -q 'style = "bold #2f5596"' ${themeStarshipConf}
+    grep -F -q 'theme = "scoot-linen"' ${themeHelixConf}
     grep -F -q '"ui.background" = {}' ${themeHelixTheme}
     grep -F -q "theme_background = False" ${themeBtopConf}
-    grep -F -q "background=0e0e0e" ${themeFootGinger}
-    grep -F -q "foreground=f5ead6" ${themeFootGinger}
-    grep -F -q 'style = "bold #E57F29"' ${themeStarshipGinger}
-    grep -F -q 'theme = "scoot-ginger-night"' ${themeHelixGingerConf}
+    grep -F -q "background=1c1b1a" ${themeFootGinger}
+    grep -F -q "foreground=ece8e1" ${themeFootGinger}
+    grep -F -q 'style = "bold #d97a54"' ${themeStarshipGinger}
+    grep -F -q 'theme = "scoot-hearth"' ${themeHelixGingerConf}
     grep -F -q '"ui.background" = {}' ${themeHelixGingerTheme}
-    grep -F -q 'color_theme = "ginger-night"' ${themeBtopGingerConf}
+    grep -F -q 'color_theme = "hearth"' ${themeBtopGingerConf}
     echo "ok: the look's app files apply from the flake"
 
     # 14. The bar feed, against stub tools (the REAL bridge script from
@@ -19107,7 +19106,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     # 16. Clipboard slot content: the idle policy's lock lines carry
     #     the wipe (absolute cliphist path, before the locker, on both
     #     lock paths); with the slot off the lock lines stay wipe-free;
-    #     the picker is themed by the look (music-desk roles as fuzzel
+    #     the picker is themed by the look (linen roles as fuzzel
     #     CLI colors, opaque), unthemed without a look or opted out;
     #     the store entry bounds the history and guards the lock; the
     #     lean manager carries no picker fat.
@@ -19118,18 +19117,18 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     grep -F "lock '${idleClipOffLocker}'" ${idleClipOffConf}
     echo "ok: with the slot off the lock lines stay wipe-free"
 
-    # 16b. The picker on the fuzzel escape hatch, music-desk: the look's
+    # 16b. The picker on the fuzzel escape hatch, linen: the look's
     #      roles as fuzzel colors (opaque `rrggbbaa`), the dmenu contract
     #      flags, the lock probe, and the byte-exact restore (temp file,
     #      never command substitution -- which would strip trailing
     #      newlines).
-    grep -F -q -- "--background-color=FCFBFBff" ${clipPickerThemed}
-    grep -F -q -- "--text-color=1A2032ff" ${clipPickerThemed}
-    grep -F -q -- "--border-color=3D579Aff" ${clipPickerThemed}
-    grep -F -q -- "--selection-color=3D579Aff" ${clipPickerThemed}
-    grep -F -q -- "--selection-text-color=FCFBFBff" ${clipPickerThemed}
-    grep -F -q -- "--match-color=5D7AB0ff" ${clipPickerThemed}
-    grep -F -q -- "--prompt-color=1A2032ff" ${clipPickerThemed}
+    grep -F -q -- "--background-color=f7f2eaff" ${clipPickerThemed}
+    grep -F -q -- "--text-color=1d2433ff" ${clipPickerThemed}
+    grep -F -q -- "--border-color=2f5596ff" ${clipPickerThemed}
+    grep -F -q -- "--selection-color=2f5596ff" ${clipPickerThemed}
+    grep -F -q -- "--selection-text-color=f7f2eaff" ${clipPickerThemed}
+    grep -F -q -- "--match-color=24467fff" ${clipPickerThemed}
+    grep -F -q -- "--prompt-color=1d2433ff" ${clipPickerThemed}
     grep -F -q -- "--dmenu --prompt='clipboard: ' --no-run-if-empty --only-match" ${clipPickerThemed}
     grep -F -q 'look/fuzzel.ini' ${clipPickerThemed}
     grep -q '^scoot_fuzzel_look_flags()' ${clipPickerThemed}
@@ -19150,10 +19149,10 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     grep -F -q "clipboard_unlocked" ${clipPickerTargetOff}
     echo "ok: opting out (or no look) leaves the menu unthemed but guarded"
 
-    # 16c2. radial-burst: no `hover` in its bar palette, so the match
-    #       highlight falls back to the accent (blue `31a9e5`).
-    grep -F -q -- "--background-color=241721ff" ${clipPickerBurst}
-    grep -F -q -- "--match-color=31a9e5ff" ${clipPickerBurst}
+    # 16c2. afterglow: no `hover` in its bar palette, so the match
+    #       highlight falls back to the accent (blue `fd8c60`).
+    grep -F -q -- "--background-color=141615ff" ${clipPickerBurst}
+    grep -F -q -- "--match-color=fd8c60ff" ${clipPickerBurst}
     echo "ok: a look without hover falls back to the accent"
 
     # 16d. The store entry: the lock probe first (fail-open without
@@ -19314,18 +19313,18 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #     picker themes: same derivation, no second copy), on the
     #     `overlay` layer (above fullscreen -- fuzzel's own default is
     #     `top`, which the compositor hides under a fullscreen window),
-    #     themed by the look (music-desk roles as fuzzel colors, opaque
+    #     themed by the look (linen roles as fuzzel colors, opaque
     #     -- the same seven leaves the picker carries, one menu one
     #     palette), passing extra args through (which is what carries
     #     the run bind's `--list-executables-in-path`).
     grep -F -q -- "${pkgs.fuzzel}/bin/fuzzel --layer=overlay" ${launchThemed}
-    grep -F -q -- "--background-color=FCFBFBff" ${launchThemed}
-    grep -F -q -- "--text-color=1A2032ff" ${launchThemed}
-    grep -F -q -- "--border-color=3D579Aff" ${launchThemed}
-    grep -F -q -- "--selection-color=3D579Aff" ${launchThemed}
-    grep -F -q -- "--selection-text-color=FCFBFBff" ${launchThemed}
-    grep -F -q -- "--match-color=5D7AB0ff" ${launchThemed}
-    grep -F -q -- "--prompt-color=1A2032ff" ${launchThemed}
+    grep -F -q -- "--background-color=f7f2eaff" ${launchThemed}
+    grep -F -q -- "--text-color=1d2433ff" ${launchThemed}
+    grep -F -q -- "--border-color=2f5596ff" ${launchThemed}
+    grep -F -q -- "--selection-color=2f5596ff" ${launchThemed}
+    grep -F -q -- "--selection-text-color=f7f2eaff" ${launchThemed}
+    grep -F -q -- "--match-color=24467fff" ${launchThemed}
+    grep -F -q -- "--prompt-color=1d2433ff" ${launchThemed}
     grep -F -q -- '"$@"' ${launchThemed}
     grep -F -q 'look/fuzzel.ini' ${launchThemed}
     grep -q '^scoot_fuzzel_look_flags()' ${launchThemed}
@@ -19335,17 +19334,17 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     if grep -q "clipboard_unlocked" ${launchThemed}; then echo "lock probe in the launcher script" >&2; exit 1; fi
     echo "ok: the launcher runs fuzzel on overlay, themed, passing args through"
 
-    # 19b. Every look themes it (music-desk above; the other four
+    # 19b. Every look themes it (linen above; the other four
     #      here: each background role as its opaque flag).
-    grep -F -q -- "--background-color=270E0Aff" ${launchVinyl}
-    grep -F -q -- "--text-color=F6E8CBff" ${launchVinyl}
-    grep -F -q -- "--background-color=241721ff" ${launchBurst}
-    grep -F -q -- "--match-color=31a9e5ff" ${launchBurst}
-    grep -F -q -- "--background-color=2B3648ff" ${launchMoon}
-    grep -F -q -- "--text-color=F6EEDCff" ${launchMoon}
-    grep -F -q -- "--background-color=0E0E0Eff" ${launchGinger}
-    grep -F -q -- "--text-color=F5EAD6ff" ${launchGinger}
-    grep -F -q -- "--selection-color=E57F29ff" ${launchGinger}
+    grep -F -q -- "--background-color=151b2eff" ${launchVinyl}
+    grep -F -q -- "--text-color=f4f6fbff" ${launchVinyl}
+    grep -F -q -- "--background-color=141615ff" ${launchBurst}
+    grep -F -q -- "--match-color=fd8c60ff" ${launchBurst}
+    grep -F -q -- "--background-color=1f1f28ff" ${launchMoon}
+    grep -F -q -- "--text-color=dcd7baff" ${launchMoon}
+    grep -F -q -- "--background-color=1c1b1aff" ${launchGinger}
+    grep -F -q -- "--text-color=ece8e1ff" ${launchGinger}
+    grep -F -q -- "--selection-color=d97a54ff" ${launchGinger}
     echo "ok: all five looks theme the launcher"
 
     # 19c. Lookless (or opted out): no themed flag at all -- the
@@ -19412,11 +19411,11 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
       rm -rf "$FZ_T"
       mkdir -p "$FZ_T/home/.config/fuzzel" "$FZ_T/state/scoot/look"
       printf '%s\n' "[main]" "font=DejaVu Sans:size=11" "lines=20" "width=45" "launch-prefix=footclient --" "terminal=footclient" "" "[colors]" "background=111111ff" > "$FZ_T/home/.config/fuzzel/fuzzel.ini"
-      printf '%s\n' "[colors]" "background=2B3648ff" "text=F6EEDCff" "prompt=F6EEDCff" "match=FFA45Cff" "selection=FFA45Cff" "selection-text=2B3648ff" "border=FFA45Cff" > "$FZ_T/state/scoot/look/fuzzel.ini"
+      printf '%s\n' "[colors]" "background=1f1f28ff" "text=dcd7baff" "prompt=dcd7baff" "match=c0a36eff" "selection=c0a36eff" "selection-text=1f1f28ff" "border=c0a36eff" > "$FZ_T/state/scoot/look/fuzzel.ini"
       sed -n '/^scoot_fuzzel_look_flags()/,/^}/p' ${launchThemed} > "$FZ_T/flags.sh"
       . "$FZ_T/flags.sh"
       flags=$(scoot_fuzzel_look_flags "$FZ_T/state/scoot/look/fuzzel.ini")
-      want=" --background-color=2B3648ff --text-color=F6EEDCff --prompt-color=F6EEDCff --match-color=FFA45Cff --selection-color=FFA45Cff --selection-text-color=2B3648ff --border-color=FFA45Cff"
+      want=" --background-color=1f1f28ff --text-color=dcd7baff --prompt-color=dcd7baff --match-color=c0a36eff --selection-color=c0a36eff --selection-text-color=1f1f28ff --border-color=c0a36eff"
       [ "$flags" = "$want" ] || { echo "helper gave '$flags', want '$want' (19d)" >&2; exit 1; }
       # Nothing usable without a look file: the eval-time flags stand.
       [ -z "$(scoot_fuzzel_look_flags "$FZ_T/state/scoot/look/missing")" ] || { echo "flags without a look file (19d)" >&2; exit 1; }
@@ -19441,7 +19440,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #     script, where no line limit applies), capped at 30 fps, with
     #     no fixed output beside a picker. The script runs that fuzzel
     #     by absolute store path, themed by the look
-    #     (music-desk roles as fuzzel colors, opaque -- the same
+    #     (linen roles as fuzzel colors, opaque -- the same
     #     seven leaves the launcher carries, one menu one palette).
     grep -F -q -- "[screencast]" ${captureThemed}
     grep -F -q -- "chooser_type=dmenu" ${captureThemed}
@@ -19450,9 +19449,9 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     if grep -q -- "output_name" ${captureThemed}; then echo "output_name present beside a chooser" >&2; exit 1; fi
     chooserScript=$(grep '^chooser_cmd=' ${captureThemed} | cut -d= -f2-)
     grep -F -q -- "${pkgs.fuzzel}/bin/fuzzel --dmenu --prompt='Share: '" "''${chooserScript}"
-    grep -F -q -- "--background-color=FCFBFBff" "''${chooserScript}"
-    grep -F -q -- "--text-color=1A2032ff" "''${chooserScript}"
-    grep -F -q -- "--selection-color=3D579Aff" "''${chooserScript}"
+    grep -F -q -- "--background-color=f7f2eaff" "''${chooserScript}"
+    grep -F -q -- "--text-color=1d2433ff" "''${chooserScript}"
+    grep -F -q -- "--selection-color=2f5596ff" "''${chooserScript}"
     grep -F -q 'look/fuzzel.ini' "''${chooserScript}"
     grep -q '^scoot_fuzzel_look_flags()' "''${chooserScript}"
     grep -F -q 'scoot_fuzzel_look_flags "$look_ini"' "''${chooserScript}"
@@ -19493,8 +19492,8 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #      selection.
     grep -F -q -- "chooser_type=simple" ${captureSlurp}
     grep -F -q -- "${pkgs.slurp}/bin/slurp -f 'Monitor: %o' -or" ${captureSlurp}
-    grep -F -q -- " -c '#3D579Aff'" ${captureSlurp}
-    grep -F -q -- " -s '#3D579Aff'" ${captureSlurp}
+    grep -F -q -- " -c '#2f5596ff'" ${captureSlurp}
+    grep -F -q -- " -s '#2f5596ff'" ${captureSlurp}
     echo "ok: the slurp chooser clicks a screen, themed"
 
     # 20d. No picker: the fixed output, or any output -- and no
@@ -19516,8 +19515,8 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     grep -F -q -- '"$HOME/Pictures"' ${captureOutputScript}
     grep -F -q -- "${pkgs.grim}/bin/grim -g" ${captureRegionScript}
     grep -F -q -- '$(${pkgs.slurp}/bin/slurp' ${captureRegionScript}
-    grep -F -q -- " -c '#3D579Aff'" ${captureRegionScript}
-    grep -F -q -- " -s '#3D579Aff'" ${captureRegionScript}
+    grep -F -q -- " -c '#2f5596ff'" ${captureRegionScript}
+    grep -F -q -- " -s '#2f5596ff'" ${captureRegionScript}
     grep -F -q -- "| ${pkgs.wl-clipboard}/bin/wl-copy" ${captureClipboardScript}
     echo "ok: the screenshot scripts name the slot's tools absolutely"
 
@@ -20012,7 +20011,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     # 22. Audio slot content, themed: the wob config is a link into the
     #     live look state (the colors render at apply time through
     #     `scoot-look`'s wob renderer, pinned byte-exact by the `shipped`
-    #     Rust gate, music-desk included). The daemon assembles its
+    #     Rust gate, linen included). The daemon assembles its
     #     runtime config from the fragment -- or the static file before
     #     the first apply -- with the hide timeout prepended (never
     #     appended: past a `[style.*]` header a bare key belongs to that
@@ -20030,10 +20029,10 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #      defined so mute never names a missing style. The daemon never
     #      reads the live fragment there, even after `scoot look apply`.
     grep -F -x "timeout = 1500" ${audioNoLook}
-    if grep -q "FCFBFBff" ${audioNoLook}; then echo "look color present with no look (22b)" >&2; exit 1; fi
+    if grep -q "f7f2eaff" ${audioNoLook}; then echo "look color present with no look (22b)" >&2; exit 1; fi
     grep -F -q -- "[style.muted]" ${audioNoLook}
     grep -F -x "bar_color = 888888ff" ${audioNoLook}
-    if grep -q "FCFBFBff" ${audioTargetOff}; then echo "look color present with theming off (22b)" >&2; exit 1; fi
+    if grep -q "f7f2eaff" ${audioTargetOff}; then echo "look color present with theming off (22b)" >&2; exit 1; fi
     grep -F -q -- "[style.muted]" ${audioTargetOff}
     if grep -q "scoot/look/wob.ini" ${audioNoLookOsd}; then echo "fragment read with no look (22b)" >&2; exit 1; fi
     if grep -q "scoot/look/wob.ini" ${audioTargetOffOsd}; then echo "fragment read with theming off (22b)" >&2; exit 1; fi
@@ -20236,7 +20235,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
 
     ${lib.optionalString isLinux ''
       # 23. Apps slot content on the fuzzel escape hatch: the pickers
-      #     carry the look (music-desk roles as fuzzel CLI colors,
+      #     carry the look (linen roles as fuzzel CLI colors,
       #     opaque), the dmenu contract flags, the keyring and the
       #     audio row (the profile turns the audio slot on); lookless
       #     and opted out carry no themed flag at all; the automounter,
@@ -20244,14 +20243,14 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
       #     runs with, mounts USB drives (an encrypted one's unlocked
       #     filesystem included) and leaves the machine's own disks
       #     alone.
-      grep -F -q -- "--background-color=FCFBFBff" ${appsNetPickThemed}
-      grep -F -q -- "--text-color=1A2032ff" ${appsNetPickThemed}
-      grep -F -q -- "--border-color=3D579Aff" ${appsNetPickThemed}
-      grep -F -q -- "--selection-color=3D579Aff" ${appsNetPickThemed}
-      grep -F -q -- "--selection-text-color=FCFBFBff" ${appsNetPickThemed}
-      grep -F -q -- "--match-color=5D7AB0ff" ${appsNetPickThemed}
-      grep -F -q -- "--prompt-color=1A2032ff" ${appsNetPickThemed}
-      grep -F -q -- "--background-color=FCFBFBff" ${appsBluePickThemed}
+      grep -F -q -- "--background-color=f7f2eaff" ${appsNetPickThemed}
+      grep -F -q -- "--text-color=1d2433ff" ${appsNetPickThemed}
+      grep -F -q -- "--border-color=2f5596ff" ${appsNetPickThemed}
+      grep -F -q -- "--selection-color=2f5596ff" ${appsNetPickThemed}
+      grep -F -q -- "--selection-text-color=f7f2eaff" ${appsNetPickThemed}
+      grep -F -q -- "--match-color=24467fff" ${appsNetPickThemed}
+      grep -F -q -- "--prompt-color=1d2433ff" ${appsNetPickThemed}
+      grep -F -q -- "--background-color=f7f2eaff" ${appsBluePickThemed}
       grep -F -q -- "--dmenu --prompt='wifi: ' --no-run-if-empty --only-match" ${appsNetPickThemed}
       grep -F -q -- "--dmenu --prompt='bluetooth: ' --no-run-if-empty --only-match" ${appsBluePickThemed}
       grep -F -q 'look/fuzzel.ini' ${appsNetPickThemed}
@@ -20535,17 +20534,17 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
       printf 'HomeNet' > "$A/pick"
       printf 'HomeNet\nOpenNet\n' | ${appsNetPickStubThemed} menu
       grep -F -x -q "nmcli connection up uuid abc-uuid" "$A/calls"
-      grep -F -q -- "--background-color=FCFBFBff" "$A/menu-argv" || { echo "eval-time theme missing from the menu argv (23i3): '$(cat "$A/menu-argv")'" >&2; exit 1; }
+      grep -F -q -- "--background-color=f7f2eaff" "$A/menu-argv" || { echo "eval-time theme missing from the menu argv (23i3): '$(cat "$A/menu-argv")'" >&2; exit 1; }
       net_setup
       rm -f "$A/menu-argv"
       mkdir -p "$A/look-live/look"
-      printf '%s\n' "[colors]" "background=2B3648ff" "selection=FFA45Cff" > "$A/look-live/look/fuzzel.ini"
+      printf '%s\n' "[colors]" "background=1f1f28ff" "selection=c0a36eff" > "$A/look-live/look/fuzzel.ini"
       printf 'HomeNet' > "$A/pick"
       printf 'HomeNet\nOpenNet\n' | SCOOT_LOOK_STATE="$A/look-live" ${appsNetPickStubThemed} menu
       grep -F -x -q "nmcli connection up uuid abc-uuid" "$A/calls"
-      grep -F -q -- "--background-color=2B3648ff" "$A/menu-argv" || { echo "live background missing from the menu argv (23i3): '$(cat "$A/menu-argv")'" >&2; exit 1; }
-      grep -F -q -- "--selection-color=FFA45Cff" "$A/menu-argv" || { echo "live selection missing from the menu argv (23i3)" >&2; exit 1; }
-      if grep -F -q -- "--background-color=FCFBFBff" "$A/menu-argv"; then echo "stale eval-time theme beside the live look (23i3)" >&2; exit 1; fi
+      grep -F -q -- "--background-color=1f1f28ff" "$A/menu-argv" || { echo "live background missing from the menu argv (23i3): '$(cat "$A/menu-argv")'" >&2; exit 1; }
+      grep -F -q -- "--selection-color=c0a36eff" "$A/menu-argv" || { echo "live selection missing from the menu argv (23i3)" >&2; exit 1; }
+      if grep -F -q -- "--background-color=f7f2eaff" "$A/menu-argv"; then echo "stale eval-time theme beside the live look (23i3)" >&2; exit 1; fi
       if grep -F -q -- "--config" "$A/menu-argv"; then echo "a config-file flag reached the menu (23i3)" >&2; exit 1; fi
       echo "ok: the menu carries the eval-time theme, or the live look's colors as flags"
 
@@ -20819,7 +20818,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     # 24. Input-method slot content: the candidate theme is a link into
     #     the live look state (the colors render at apply time through
     #     `scoot-look`'s fcitx5 renderer, pinned byte-exact by the
-    #     `shipped` Rust gate, moonrise included) and the classic UI
+    #     `shipped` Rust gate, sumi included) and the classic UI
     #     names it on both the light and the dark path. Build-time
     #     greps, not eval asserts: an eval-time read of these
     #     derivations builds them, which breaks evaluating this
@@ -20838,7 +20837,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
 
     # 24b. Night-light wrappers: the temperature resolves at unit start
     #      from the live look fragment only when the look's own warmth is
-    #      in effect (music-desk's 4000, falling back when the link is
+    #      in effect (linen's 4200, falling back when the link is
     #      missing, unreadable, or out of range). An explicit nightTemp, an
     #      opted-out target, or no look bakes the value in and never reads
     #      the fragment. The manual schedule, the located mode and the
@@ -20846,7 +20845,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     grep -F -q "scoot/look/nightlight" ${nightExec}
     grep -F -q -- "-T 6500" ${nightExec}
     grep -F -q -- "-S 07:00 -s 19:00 -d 900" ${nightExec}
-    grep -F -q "temp=4000" ${nightExec}
+    grep -F -q "temp=4200" ${nightExec}
     if grep -q "scoot/look/nightlight" ${nightLocatedExec}; then echo "fragment read without a look (24b)" >&2; exit 1; fi
     grep -F -q -- "-l 37.33" ${nightLocatedExec}
     grep -F -q -- "-L -121.89" ${nightLocatedExec}

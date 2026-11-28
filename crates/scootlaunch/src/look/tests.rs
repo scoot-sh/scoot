@@ -159,11 +159,14 @@ mod goldens {
     use scootui::color::Color;
 
     const SHIPPED: &[&str] = &[
-        "ginger-night",
-        "moonrise",
-        "music-desk",
-        "radial-burst",
-        "vinyl-sunset",
+        "afterglow",
+        "frostline",
+        "graphite",
+        "hearth",
+        "linen",
+        "matte-ink",
+        "nocturne",
+        "sumi",
     ];
 
     fn looks_dir() -> PathBuf {

@@ -6,8 +6,8 @@
 //! Usage:
 //!
 //! ```sh
-//! scoot-look validate looks/moonrise [--origin shipped]
-//! scoot-look build looks/moonrise --out /tmp/moonrise --wallpaper-abs /tmp/moonrise/wallpaper.png
+//! scoot-look validate looks/hearth [--origin shipped]
+//! scoot-look build looks/hearth --out /tmp/hearth --wallpaper-abs /tmp/hearth/wallpaper.webp
 //! scoot-look build my-green --out /tmp/my-green --catalog ./catalog --name my-green
 //! scoot-look import-base16 scheme.yaml [--name NAME] [--extends LOOK] [--out user-looks/NAME]
 //! scoot-look from-pixels sample.ppm [--dark|--light] [--name NAME] [--toml]

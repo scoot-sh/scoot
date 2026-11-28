@@ -442,11 +442,14 @@ fn a_missing_target_shows_its_error_and_stays_open() {
 #[test]
 fn goldens_per_shipped_look() {
     const SHIPPED: &[&str] = &[
-        "ginger-night",
-        "moonrise",
-        "music-desk",
-        "radial-burst",
-        "vinyl-sunset",
+        "afterglow",
+        "frostline",
+        "graphite",
+        "hearth",
+        "linen",
+        "matte-ink",
+        "nocturne",
+        "sumi",
     ];
     for name in SHIPPED {
         golden_one(name);
@@ -581,15 +584,15 @@ fn golden_one(name: &str) {
 /// (`docs/assets/` and `site/src/assets/`), reproducible with
 /// `SCOOTLAUNCH_SHOTS=<dir> cargo nextest run -p scootlaunch icons_docs`.
 #[test]
-fn icons_docs_moonrise() {
-    icons_docs_one("moonrise");
+fn icons_docs_hearth() {
+    icons_docs_one("hearth");
 }
 
-/// See [`icons_docs_moonrise`]: the light look draws the same column
+/// See [`icons_docs_hearth`]: the light look draws the same column
 /// from the same roles.
 #[test]
-fn icons_docs_music_desk() {
-    icons_docs_one("music-desk");
+fn icons_docs_linen() {
+    icons_docs_one("linen");
 }
 
 fn icons_docs_one(name: &str) {

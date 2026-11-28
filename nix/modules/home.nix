@@ -340,14 +340,17 @@ in
     # `[wallpaper]`), the portal config and the `[xwayland]` knob.
     desktop = desktop.options;
 
-    # The look catalog: names of shipped looks (`ginger-night`,
-    # `moonrise`, `music-desk`, `radial-burst`, `vinyl-sunset`) or paths
-    # to source look directories. Each entry renders at build time
+    # The look catalog: names of shipped looks (`hearth`, `linen`,
+    # `nocturne`, `afterglow`, `sumi`, `frostline`, `graphite`,
+    # `matte-ink`) or paths to source look directories. A retired
+    # shipped name (`ginger-night`, `moonrise`, `music-desk`,
+    # `radial-burst`, `vinyl-sunset`) becomes the look that replaced it,
+    # with an evaluation warning. Each entry renders at build time
     # through the `scoot-look` binary and links as
     # `~/.local/share/scoot/looks/<name>` (sources) and
     # `~/.local/share/scoot/rendered/<name>` (renders), in list order —
     # first wins, so a path named like a shipped look shadows it. A
-    # shipped name outside the five, a directory without a readable
+    # shipped name outside the catalog, a directory without a readable
     # `look.toml`, or a manifest whose `name` is not a look name fails
     # the evaluation naming it. Read only with `desktop.enable`. A
     # literal `stylix` means the synthesized Stylix look (below): it
@@ -359,10 +362,11 @@ in
       default = lookShipped.shippedNames;
       defaultText = lib.literalExpression "every shipped look";
       example = [
-        "ginger-night"
-        "moonrise"
-        ./my-looks/moonrise-green
+        "hearth"
+        "linen"
+        ./my-looks/hearth-green
       ];
+      apply = map (item: lookShipped.migrateName [ ] item);
       description = ''
         The looks home-manager installs: shipped look names or paths to
         source look directories, or look packs (a directory whose
@@ -378,16 +382,19 @@ in
     # when nothing is recorded, switches to it when it changed, falls
     # back to it when the live choice left the catalog, and otherwise
     # keeps the live choice. With the profile on and no choice, the
-    # look is `ginger-night` (the profile sets it below). An unknown
-    # name fails the evaluation naming the catalog.
+    # look is `hearth` (the profile sets it below). A retired shipped
+    # name becomes the look that replaced it, with a warning, unless
+    # `looks` declares a look of that name. An unknown name fails the
+    # evaluation naming the catalog.
     look = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
       defaultText = lib.literalMD ''
-        `"ginger-night"` when `desktop.enable` is on (the profile sets it),
+        `"hearth"` when `desktop.enable` is on (the profile sets it),
         `null` (nothing themed) otherwise
       '';
-      example = "moonrise";
+      example = "linen";
+      apply = lookShipped.migrateName lookCatalog.names;
       description = ''
         One name from `looks`: the declared default look. Moved here
         from `programs.scoot.desktop.look` (breaking): update the path.
@@ -599,18 +606,18 @@ in
       # The base the synthesized look extends: what fills every token
       # the palette does not set (the wallpaper when `stylix.image` is
       # unset, the terminal hues and static editor leaves, the night
-      # temperature, shape and opacity). Default: `ginger-night` with
-      # the desktop profile on (closest to what profile users see
-      # today), none otherwise. The base resolves through `looks`, so
+      # temperature, shape and opacity). Default: `hearth` with the
+      # desktop profile on (the profile's default look), none otherwise. The base resolves through `looks`, so
       # list it there; a custom path leaves the eval-time static
       # leaves inert (the runtime layer still works).
       extends = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
-        default = if (cfg.desktop.enable or false) then "ginger-night" else null;
+        default = if (cfg.desktop.enable or false) then "hearth" else null;
         defaultText = lib.literalExpression ''
-          "ginger-night" when programs.scoot.desktop.enable is on, null otherwise
+          "hearth" when programs.scoot.desktop.enable is on, null otherwise
         '';
-        example = "moonrise";
+        example = "linen";
+        apply = lookShipped.migrateName [ ];
         description = ''
           The look the synthesized `stylix` look extends. Null extends
           nothing: a standalone look of the Stylix palette alone.
@@ -889,7 +896,7 @@ in
       programs.scoot.settings.xwayland.enabled = lib.mkDefault true;
     })
 
-    # The default look, with the profile only: ginger-night when enabled
+    # The default look, with the profile only: hearth when enabled
     # without a choice (a value the user sets wins over this default,
     # including an explicit null to theme nothing). One rung above the
     # Stylix source's `mkDefault` (1000) and below the option's own
@@ -900,7 +907,7 @@ in
     # then, except for the synthesized `stylix` look, which installs
     # its own catalog).
     (lib.mkIf cfg.desktop.enable {
-      programs.scoot.look = lib.mkOverride 1200 "ginger-night";
+      programs.scoot.look = lib.mkOverride 1200 "hearth";
     })
 
     # The Stylix source, when synthesized: the declared default

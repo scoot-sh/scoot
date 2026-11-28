@@ -39,15 +39,17 @@ fn color(hex: &str) -> Color {
     Color::parse(hex).unwrap()
 }
 
-/// The shipped looks' panel roles (from `looks/*/look.toml`; radial-burst
-/// sets no `hover`, so it defaults to `accent`), plus the built-in
-/// default. `(background, accent, hover)` is all the rule reads.
+/// The shipped looks' panel roles (from `looks/*/look.toml`), plus the
+/// built-in default. `(background, accent, hover)` is all the rule reads.
 const SHIPPED: &[(&str, &str, &str, &str)] = &[
-    ("ginger-night", "#0E0E0E", "#E57F29", "#FFB14B"),
-    ("moonrise", "#2B3648", "#FFA45C", "#FFD54A"),
-    ("music-desk", "#FCFBFB", "#3D579A", "#5D7AB0"),
-    ("radial-burst", "#241721", "#31a9e5", "#31a9e5"),
-    ("vinyl-sunset", "#270E0A", "#FE9949", "#FEC69A"),
+    ("afterglow", "#141615", "#fd8c60", "#f2b35c"),
+    ("frostline", "#151b2e", "#ffb199", "#ffcab8"),
+    ("graphite", "#0f1011", "#7170ff", "#828fff"),
+    ("hearth", "#1c1b1a", "#d97a54", "#f0a37f"),
+    ("linen", "#f7f2ea", "#2f5596", "#24467f"),
+    ("matte-ink", "#121212", "#e68e0d", "#f2a43a"),
+    ("nocturne", "#16161f", "#7da6ff", "#a6c1ff"),
+    ("sumi", "#1f1f28", "#c0a36e", "#e6c384"),
     ("built-in default", "#1e1e2e", "#f9e2af", "#f9e2af"),
 ];
 
@@ -87,8 +89,8 @@ fn match_on_selection_contrasts_in_every_shipped_look() {
 
 #[test]
 fn match_on_selection_is_the_inverted_chip_where_hover_fails() {
-    // Every shipped look's `hover` sits on `accent` below 3:1 (1.0-1.6),
-    // while the row's own text ink clears 6:1, so all resolve inverted.
+    // Every shipped look's `hover` sits on `accent` below 3:1 (1.2-1.5),
+    // while the row's own text ink clears 4.9:1, so all resolve inverted.
     for (name, background, accent, hover) in SHIPPED {
         let theme = theme_of(background, accent, hover);
         assert_eq!(

@@ -35,10 +35,6 @@ popup-size = 9.5
 app-size = 9
 terminal-size = 9
 
-[fonts.nix]
-ui = "jetbrains-mono"
-sans = "jetbrains-mono"
-mono = "jetbrains-mono"
 
 [shape]
 radius = 0

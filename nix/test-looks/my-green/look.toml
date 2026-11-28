@@ -1,12 +1,12 @@
 # A custom declared look for the module checks (`nix/tests.nix`): a
-# child of ginger-night, so the catalog's `--catalog` render resolves
+# child of hearth, so the catalog's `--catalog` render resolves
 # `extends` through the declared set at build time.
 schema = 1
 name = "my-green"
 title = "My Green"
-description = "A test look extending ginger-night."
+description = "A test look extending hearth."
 polarity = "dark"
-extends = "ginger-night"
+extends = "hearth"
 license = "MIT"
 
 [palette]
