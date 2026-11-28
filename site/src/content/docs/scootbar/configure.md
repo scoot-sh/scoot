@@ -145,6 +145,42 @@ Every token has a `[colors]` key; `bg` and `fg` are `--background` and
 | `dim` | `#6c7086` |
 | `urgent` | `#f38ba8` |
 
+### Popup and tooltip states
+
+Five more `[colors]` keys restyle popups and tooltips: the fill of a
+hovered, pressed and selected row, the one-pixel frame, and a one-pixel
+lit row inside the frame's top that fades out across the corners. A look
+with a [`[state]` table](../reference/look-format.md#state-ladder) sets
+all five; you can also set them yourself.
+
+| Key | What it paints | Default when another state key is set |
+| --- | --- | --- |
+| `state-hover` | a hovered (or keyboard-cursor) row | `fg` at 8 % over `bg` |
+| `state-pressed` | a row while the button is held over it | `fg` at 22 % over `bg` |
+| `state-selected` | the list's current choice | `fg` at 18 % over `bg` |
+| `hairline` | the frame | `fg` at 10 % over `bg` |
+| `highlight` | the lit top row | white at 6 % over `bg` |
+
+Type: `#rrggbb`. Default: unset. With none of the five set, popups draw
+as before: a `dim` frame, a `dim` hovered row, no lit row. Setting any one
+turns on all five, and each one you leave out takes the default above,
+computed over this file's `bg` and `fg`. A selected row keeps its fill
+while hovered; a press shows `state-pressed` even on the selected row.
+Only a build with the `popup` feature has these keys. Reload: a plain
+`scootbar msg reload` applies them to the next popup or tooltip drawn.
+
+```toml
+[colors]
+background = "#1e1e2e"
+hairline = "#35364a"
+```
+
+> **Symptom:** you set `bg` (or `--background`) over a look and the
+> look's own popup states are gone. The look's state colors were mixed
+> over the look's background, so the bar recomputes them at the default
+> steps over yours. Set the state keys in your file to choose them
+> yourself.
+
 
 
 ## Look layer
@@ -160,7 +196,8 @@ The state is `$SCOOT_LOOK_STATE` when a private session sets it, else
 dangling link means no layer; a broken one is refused with the reason
 named, and a start never fails over it.
 
-- **What a look sets**: the six `[colors]` tokens; `[bar]` `radius`,
+- **What a look sets**: the six `[colors]` tokens and the five popup
+  state keys; `[bar]` `radius`,
   `popup-radius`, `opacity`, `font-size`, `padding`, `spacing`,
   `separator`, `shadow`, `fill` (plus the renderer's own `bar.font` file path); the
   workspaces pill keys and the per-module glyph icons. It never sets
@@ -168,13 +205,16 @@ named, and a start never fails over it.
   `exclusive`), module lists, `exec`/`button`/`push` tables, `on-*`
   actions or `tooltip-delay`: any of those in the layer refuses it whole,
   so a look never recreates the bar's surface.
-- **One derived pair**: `hover` follows a custom `accent` when unset. A
+- **Two derived sets**: `hover` follows a custom `accent` when unset. A
   file that sets only `accent` gets its hover derived from it (the
   look's `hover` is dropped). A file that sets only `hover` keeps the
-  look's `accent`.
+  look's `accent`. And when the file (or a `--background` or
+  `--foreground` flag) sets `bg` or `fg` but no state key, the look's
+  [popup states](#popup-and-tooltip-states) are recomputed at the
+  default steps over the new colors.
 - **A key whose feature is not built in** is dropped from the layer with
-  a note (`popup-radius` without the `popup` feature); the file itself
-  keeps refusing unknown keys loudly.
+  a note (`popup-radius` and the five state keys without the `popup`
+  feature); the file itself keeps refusing unknown keys loudly.
 
 `[look] layer` pins the layer to a file, for a bar that runs without
 scoot (which never has a state link). Type: a path to a `bar.toml`

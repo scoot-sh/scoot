@@ -104,3 +104,9 @@ wayland-protocols-misc = { version = "0.3", features = ["client"] }
 [[test]]
 name = "surfaces"
 required-features = ["surfaces", "test-support"]
+
+# The paint benchmark behind `dev/benches/scootui-alpha` (popups need
+# `widgets`).
+[[example]]
+name = "bench_strokes"
+required-features = ["widgets"]

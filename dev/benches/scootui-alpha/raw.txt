@@ -1,0 +1,78 @@
+### main run 1
+fill 520x282 r12             median    76.34 us  p5    76.16 us
+stroke 1px opaque            median     9.52 us  p5     9.49 us
+popup 184x172
+popup paint (default)        median    30.37 us  p5    30.15 us
+### branch run 1
+fill 520x282 r12             median    97.21 us  p5    96.91 us
+stroke 1px opaque            median     9.67 us  p5     9.64 us
+stroke 1px alpha 26          median    12.68 us  p5    12.65 us
+edge_light 520 r12           median     1.53 us  p5     1.52 us
+popup 184x172
+popup paint (default)        median    31.01 us  p5    30.77 us
+popup paint (ladder)         median    31.81 us  p5    31.60 us
+### main run 2
+fill 520x282 r12             median    97.30 us  p5    97.02 us
+stroke 1px opaque            median     9.49 us  p5     9.47 us
+popup 184x172
+popup paint (default)        median    30.40 us  p5    30.19 us
+### branch run 2
+fill 520x282 r12             median    97.17 us  p5    96.90 us
+stroke 1px opaque            median     9.67 us  p5     9.65 us
+stroke 1px alpha 26          median    12.64 us  p5    12.61 us
+edge_light 520 r12           median     1.53 us  p5     1.52 us
+popup 184x172
+popup paint (default)        median    30.95 us  p5    30.72 us
+popup paint (ladder)         median    31.86 us  p5    31.64 us
+### main run 3
+fill 520x282 r12             median    97.23 us  p5    96.97 us
+stroke 1px opaque            median     9.51 us  p5     9.23 us
+popup 184x172
+popup paint (default)        median    30.65 us  p5    30.37 us
+### branch run 3
+fill 520x282 r12             median    97.30 us  p5    96.92 us
+stroke 1px opaque            median     9.70 us  p5     9.67 us
+stroke 1px alpha 26          median    12.70 us  p5    12.66 us
+edge_light 520 r12           median     1.53 us  p5     1.52 us
+popup 184x172
+popup paint (default)        median    31.00 us  p5    30.76 us
+popup paint (ladder)         median    31.92 us  p5    31.71 us
+### main run 4
+fill 520x282 r12             median    97.30 us  p5    97.01 us
+stroke 1px opaque            median     9.51 us  p5     9.49 us
+popup 184x172
+popup paint (default)        median    29.63 us  p5    28.73 us
+### branch run 4
+fill 520x282 r12             median    91.77 us  p5    86.55 us
+stroke 1px opaque            median     9.11 us  p5     9.08 us
+stroke 1px alpha 26          median    12.01 us  p5    11.94 us
+edge_light 520 r12           median     1.53 us  p5     1.52 us
+popup 184x172
+popup paint (default)        median    29.95 us  p5    29.16 us
+popup paint (ladder)         median    30.06 us  p5    29.83 us
+### main run 5
+fill 520x282 r12             median    91.51 us  p5    88.92 us
+stroke 1px opaque            median     9.52 us  p5     9.50 us
+popup 184x172
+popup paint (default)        median    29.63 us  p5    29.40 us
+### branch run 5
+fill 520x282 r12             median    94.29 us  p5    91.54 us
+stroke 1px opaque            median     9.70 us  p5     9.66 us
+stroke 1px alpha 26          median    12.69 us  p5    12.65 us
+edge_light 520 r12           median     1.53 us  p5     1.52 us
+popup 184x172
+popup paint (default)        median    30.94 us  p5    30.65 us
+popup paint (ladder)         median    31.76 us  p5    31.53 us
+### main run 6
+fill 520x282 r12             median    97.33 us  p5    97.02 us
+stroke 1px opaque            median     9.54 us  p5     9.51 us
+popup 184x172
+popup paint (default)        median    30.37 us  p5    30.14 us
+### branch run 6
+fill 520x282 r12             median    89.37 us  p5    88.93 us
+stroke 1px opaque            median     8.88 us  p5     8.66 us
+stroke 1px alpha 26          median    11.28 us  p5    11.25 us
+edge_light 520 r12           median     1.36 us  p5     1.36 us
+popup 184x172
+popup paint (default)        median    27.63 us  p5    27.39 us
+popup paint (ladder)         median    29.24 us  p5    28.96 us

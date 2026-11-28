@@ -31,6 +31,9 @@ pub struct ResolvedLook {
     pub shape: Shape,
     /// The depth tokens; a key is `None` until the look sets it.
     pub effects: Effects,
+    /// The state ladder, defaults applied; `None` unless some look in the
+    /// `extends` chain writes `[state]`.
+    pub state: Option<crate::ladder::State>,
     pub cursor: Cursor,
     pub wallpaper: Option<Wallpaper>,
     pub icons_theme: String,
@@ -113,6 +116,7 @@ pub(crate) struct Partial {
     pub opacity: OpacityAccum,
     pub shape: RawShapeAccum,
     pub effects: Effects,
+    pub state: Option<crate::ladder::RawState>,
     pub cursor: RawCursorAccum,
     pub wallpaper: Option<Wallpaper>,
     pub icons: Option<Icons>,
@@ -275,6 +279,9 @@ impl Partial {
         if raw.effects.motion_bounce.is_some() {
             self.effects.motion_bounce = raw.effects.motion_bounce;
         }
+        if let Some(state) = &raw.state {
+            self.state.get_or_insert_default().layer(state);
+        }
         if raw.cursor.theme.is_some() {
             self.cursor.theme = raw.cursor.theme.clone();
         }
@@ -414,6 +421,7 @@ impl Partial {
                 ring_width,
             },
             effects: self.effects,
+            state: self.state.as_ref().map(crate::ladder::RawState::finish),
             cursor: Cursor {
                 theme: required("cursor.theme", self.cursor.theme)?,
                 size: self.cursor.size.unwrap_or(24),

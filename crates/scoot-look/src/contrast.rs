@@ -169,7 +169,7 @@ fn dim_on_surface(look: &ResolvedLook) -> ContrastPair {
 pub fn check(look: &ResolvedLook, origin: Origin) -> ContrastReport {
     let refuses = origin.contrast_refuses();
     let p = &look.palette;
-    let pairs = vec![
+    let mut pairs = vec![
         ContrastPair {
             name: "foreground/background",
             foreground: p.foreground.clone(),
@@ -238,9 +238,50 @@ pub fn check(look: &ResolvedLook, origin: Origin) -> ContrastReport {
             refuses: false,
         },
     ];
+    pairs.extend(state_pairs(look, refuses));
     // The stored ratio stays full-precision: `refusals` and `warnings`
     // compare on the unrounded value, and callers print `format_ratio`.
     ContrastReport { pairs }
+}
+
+/// The state ladder's text pairs, only for a look with `[state]`: a popup
+/// row's label on its state fill, resolved over the background as the bar
+/// draws it. Labels are `foreground`, and the list's current choice is
+/// `accent` (also while pressed), so those are the pairs held to the
+/// same bars as the labels on the plain background: 4.5 for
+/// `foreground`, 3.0 for `accent`. The hairline and the lit edge are not
+/// text and mark no control, so they are not measured.
+fn state_pairs(look: &ResolvedLook, refuses: bool) -> Vec<ContrastPair> {
+    let Some(state) = &look.state else {
+        return Vec::new();
+    };
+    let p = &look.palette;
+    // A malformed hand-built color measures nothing rather than inventing
+    // a fill; the schema refuses one before it reaches here.
+    let Some(colors) = state.colors(p, &p.background, &p.background) else {
+        return Vec::new();
+    };
+    [
+        ("foreground/state-hover", &p.foreground, colors.hover, 4.5),
+        (
+            "foreground/state-pressed",
+            &p.foreground,
+            colors.pressed.clone(),
+            4.5,
+        ),
+        ("accent/state-selected", &p.accent, colors.selected, 3.0),
+        ("accent/state-pressed", &p.accent, colors.pressed, 3.0),
+    ]
+    .into_iter()
+    .map(|(name, ink, fill, threshold)| ContrastPair {
+        name,
+        foreground: ink.clone(),
+        ratio: ratio(ink, &fill),
+        background: fill,
+        threshold,
+        refuses,
+    })
+    .collect()
 }
 
 #[cfg(test)]

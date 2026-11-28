@@ -29,6 +29,62 @@ pub struct Theme {
     pub dim: Color,
     /// The `urgent` class.
     pub urgent: Color,
+    /// The state ladder a look opted into (`[state]`): the fills of a
+    /// hovered, pressed and selected row, the frame's hairline and the
+    /// lit top edge, already resolved to colors over the surface they sit
+    /// on. `None` (every look that does not opt in, and every flag-only
+    /// configuration) paints exactly as before: a `dim` frame and a `dim`
+    /// hover fill, no lit edge.
+    pub state: Option<StateColors>,
+}
+
+/// The fills and edges of the state ladder: every state is a color at an
+/// alpha over the surface, resolved once when the theme loads, so a paint
+/// is the same plain fill it always was. The defaults
+/// ([`StateColors::ladder`]) are the foreground at 8 % (hover), 22 %
+/// (pressed) and 18 % (selected), a hairline of the foreground at 10 %,
+/// and a lit edge of white at 6 %.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StateColors {
+    /// A hovered (or keyboard-cursor) row.
+    pub hover: Color,
+    /// A row with a press armed on it, pointer still over it.
+    pub pressed: Color,
+    /// The current choice of a list.
+    pub selected: Color,
+    /// The one-pixel frame around a popup or tooltip.
+    pub hairline: Color,
+    /// The one-pixel lit edge inside the frame's top.
+    pub highlight: Color,
+}
+
+impl StateColors {
+    /// The default ladder steps, out of 255: the look format's
+    /// `0.08`, `0.22`, `0.18`, `0.10` and `0.06`, rounded the way
+    /// `scoot-look` rounds them (`(alpha × 255).round()`).
+    pub const HOVER: u8 = 20;
+    pub const PRESSED: u8 = 56;
+    pub const SELECTED: u8 = 46;
+    pub const HAIRLINE: u8 = 26;
+    pub const HIGHLIGHT: u8 = 15;
+
+    /// The default ladder over `surface`: `foreground` at each state step,
+    /// and white at the highlight step. What a configuration that sets
+    /// only some state colors gets for the others.
+    pub fn ladder(surface: Color, foreground: Color) -> Self {
+        const WHITE: Color = Color {
+            r: 255,
+            g: 255,
+            b: 255,
+        };
+        Self {
+            hover: surface.mix(foreground, Self::HOVER),
+            pressed: surface.mix(foreground, Self::PRESSED),
+            selected: surface.mix(foreground, Self::SELECTED),
+            hairline: surface.mix(foreground, Self::HAIRLINE),
+            highlight: surface.mix(WHITE, Self::HIGHLIGHT),
+        }
+    }
 }
 
 pub const DEFAULT_BACKGROUND: Color = Color {
@@ -67,6 +123,7 @@ impl Default for Theme {
                 g: 0x8b,
                 b: 0xa8,
             },
+            state: None,
         }
     }
 }

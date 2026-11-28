@@ -1102,3 +1102,52 @@ fn msg_help_does_not_promise_that_exit_0_means_the_daemon_exited() {
     assert!(help.contains("subscribe again and then query"));
     assert!(!help.contains("ends when the daemon does"));
 }
+
+#[test]
+fn a_color_flag_rederives_a_state_ladder_and_adds_none() {
+    use crate::theme::StateColors;
+    let gray = |v: u8| Color { r: v, g: v, b: v };
+    let laddered = || {
+        let mut base = Config::default();
+        base.theme.state = Some(StateColors {
+            hover: gray(1),
+            pressed: gray(2),
+            selected: gray(3),
+            hairline: gray(4),
+            highlight: gray(5),
+        });
+        base
+    };
+    let given = |args: &[&str]| match run(args) {
+        Ok(Command::Daemon(command)) => command.given,
+        other => panic!("{other:?}"),
+    };
+    // A background flag: the ladder over the flag's background.
+    let mut base = laddered();
+    given(&["daemon", "--background", "#400000"])
+        .overlay(&mut base)
+        .unwrap();
+    assert_eq!(
+        base.theme.state,
+        Some(StateColors::ladder(
+            Color {
+                r: 0x40,
+                g: 0,
+                b: 0
+            },
+            base.theme.foreground
+        ))
+    );
+    // Another flag leaves the ladder as resolved.
+    let mut base = laddered();
+    given(&["daemon", "--height", "40"])
+        .overlay(&mut base)
+        .unwrap();
+    assert_eq!(base.theme.state, laddered().theme.state);
+    // No ladder: a color flag adds none.
+    let mut base = Config::default();
+    given(&["daemon", "--foreground", "#ffffff"])
+        .overlay(&mut base)
+        .unwrap();
+    assert_eq!(base.theme.state, None);
+}

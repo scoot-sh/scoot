@@ -467,7 +467,7 @@ fn focus_ring(canvas: &mut Canvas<'_>, theme: &Theme, geo: &Geometry, y: u32, he
             width,
             height,
         };
-        canvas.stroke_rounded(rect, geo.radius, 2, theme.accent);
+        canvas.stroke_rounded(rect, geo.radius, 2, theme.accent, 255);
         return;
     }
     let y1 = y.saturating_add(height);

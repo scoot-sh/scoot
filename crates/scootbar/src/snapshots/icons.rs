@@ -89,6 +89,7 @@ fn bar(width: u32, scale: Scale, modules: Vec<Iconic>) -> Image {
             hover: gray(0xc0),
             dim: gray(0x80),
             urgent: gray(0xe0),
+            state: None,
         },
         font_size: 14,
         padding: 4,

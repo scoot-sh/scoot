@@ -729,3 +729,67 @@ fn merged_value_errors_name_the_file_once() {
         "the path is named twice: {error}"
     );
 }
+
+#[test]
+#[cfg(feature = "popup")]
+fn a_user_background_rederives_the_looks_state_ladder() {
+    use crate::color::Color;
+    use crate::theme::StateColors;
+    let layer = value(
+        "[colors]\nbackground = \"#222222\"\nforeground = \"#dddddd\"\nstate-hover = \"#010101\"\nstate-pressed = \"#020202\"\nstate-selected = \"#030303\"\nhairline = \"#040404\"\nhighlight = \"#050505\"\n",
+    );
+    // The look's own colors stand while the user sets neither surface.
+    let user = value("[colors]\naccent = \"#999999\"\n");
+    let (merged, _, _) = merge(&user, &layer, &FULL, &origin()).expect("merges");
+    let config = config::config_from_value(merged, Path::new("bar.toml")).expect("parses");
+    assert_eq!(
+        config.theme.state.map(|s| s.hover.to_string()).as_deref(),
+        Some("#010101")
+    );
+    // A user background: the default ladder over it and the look's
+    // foreground, not the look's colors mixed for another surface.
+    let user = value("[colors]\nbackground = \"#800000\"\n");
+    let (merged, _, _) = merge(&user, &layer, &FULL, &origin()).expect("merges");
+    let config = config::config_from_value(merged, Path::new("bar.toml")).expect("parses");
+    let parse = |text| Color::parse(text).unwrap();
+    assert_eq!(
+        config.theme.state,
+        Some(StateColors::ladder(parse("#800000"), parse("#dddddd")))
+    );
+    // A user state key of its own: everything the user and the look said
+    // stands, the user's key winning.
+    let user = value("[colors]\nbackground = \"#800000\"\nhairline = \"#0a0a0a\"\n");
+    let (merged, _, _) = merge(&user, &layer, &FULL, &origin()).expect("merges");
+    let config = config::config_from_value(merged, Path::new("bar.toml")).expect("parses");
+    let state = config.theme.state.expect("a ladder");
+    assert_eq!(state.hairline.to_string(), "#0a0a0a");
+    assert_eq!(state.hover.to_string(), "#010101");
+    // No ladder in the look: a user background adds none.
+    let plain = value("[colors]\nbackground = \"#222222\"\n");
+    let (merged, _, _) = merge(
+        &value("[colors]\nbackground = \"#800000\"\n"),
+        &plain,
+        &FULL,
+        &origin(),
+    )
+    .expect("merges");
+    let config = config::config_from_value(merged, Path::new("bar.toml")).expect("parses");
+    assert_eq!(config.theme.state, None);
+}
+
+#[test]
+fn a_bar_without_popups_drops_the_looks_state_ladder_with_a_note() {
+    let features = Features {
+        popup: false,
+        ..FULL
+    };
+    let layer = value(
+        "[colors]\nbackground = \"#222222\"\nhairline = \"#040404\"\nstate-hover = \"#010101\"\n",
+    );
+    let (merged, _, notes) = merge(&value(""), &layer, &features, &origin()).expect("merges");
+    assert!(merged["colors"].get("hairline").is_none());
+    assert!(merged["colors"].get("state-hover").is_none());
+    assert_eq!(merged["colors"]["background"].as_str(), Some("#222222"));
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert!(notes.iter().all(|n| n.contains("popup")), "{notes:?}");
+}

@@ -220,6 +220,7 @@ fn draw(width: u32, height: u32, scale: Scale, look: Look) -> (Vec<u8>, u32, u32
             hover: if look.hover { gray(0xe0) } else { gray(0xc0) },
             dim: gray(0x80),
             urgent: gray(0xe0),
+            state: None,
         },
         font_size: 14,
         padding: 4,
@@ -639,6 +640,7 @@ fn popup_entrance(dy: i32) -> (Vec<u8>, u32, u32) {
         hover: gray(0xe0),
         dim: gray(0x80),
         urgent: gray(0xe0),
+        state: None,
     };
     let mut content = Content::default();
     content.text(format_args!("12:34"));

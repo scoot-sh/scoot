@@ -5,6 +5,7 @@
 use super::interact::Interaction;
 use super::layout::{Layout, Row};
 use super::{Content, Kind, MAX_TEXT, Round};
+use crate::color::Color;
 use crate::paint::Shadow;
 use crate::paint::{Canvas, Span};
 use crate::region::Rect;
@@ -33,11 +34,12 @@ pub fn paint(
 ) {
     let (width, height) = (layout.width, layout.height);
     let whole = Span { x: 0, width };
+    let frame_color = frame_color(theme);
     if round.rounded() {
         // Transparent corners need an alpha channel: the daemon draws a
         // rounded popup into an `ARGB8888` buffer.
         canvas.clear();
-        canvas.fill_rounded(0, 0, width, height, theme.dim, round.outer());
+        canvas.fill_rounded(0, 0, width, height, frame_color, round.outer());
         let frame = round.frame();
         canvas.fill_rounded(
             frame,
@@ -48,8 +50,9 @@ pub fn paint(
             round.inner(),
         );
     } else {
-        // The frame is the `dim` token, the inside the bar's background.
-        canvas.fill_rect(whole, 0, height, theme.dim);
+        // The frame is the `dim` token (the hairline with a state
+        // ladder), the inside the bar's background.
+        canvas.fill_rect(whole, 0, height, frame_color);
     }
     let frame = layout.frame;
     debug_assert!(!round.rounded() || round.frame() == frame);
@@ -63,6 +66,7 @@ pub fn paint(
         height.saturating_sub(frame),
         theme.background,
     );
+    light_top_edge(canvas, theme, layout, round, (0, 0), 255);
     let clip = Span {
         x: frame.saturating_add(layout.pad),
         width: width
@@ -98,8 +102,8 @@ pub fn paint(
                 );
             }
             Kind::Button { selected, .. } => {
-                if interaction.hover() == Some(index) {
-                    canvas.fill_rect(inside, y0.max(0) as u32, y1.max(0) as u32, theme.dim);
+                if let Some(fill) = row_fill(theme, interaction, index, selected) {
+                    canvas.fill_rect(inside, y0.max(0) as u32, y1.max(0) as u32, fill);
                 }
                 let color = if selected {
                     theme.accent
@@ -143,7 +147,7 @@ pub fn paint(
             width,
             height,
             round.frame(),
-            theme.dim,
+            frame_color,
             theme.background,
             round.outer(),
             round.inner(),
@@ -201,9 +205,7 @@ pub fn paint_depth(
     }
     let frame = layout.frame;
     let (top_fill, bottom_fill) = fill;
-    // The frame (the `dim` token) and the inside (the gradient stops) at
-    // `opacity`. Equal stops are the solid path.
-    canvas.fill_rounded_gradient(outer_rect, outer_radius, theme.dim, theme.dim, opacity);
+    let frame_color = frame_color(theme);
     let inner_rect = Rect {
         x: ox.saturating_add(frame),
         y: oy.saturating_add(frame),
@@ -211,9 +213,22 @@ pub fn paint_depth(
         height: height.saturating_sub(frame.saturating_mul(2)),
     };
     let inner_radius = round.inner().radius();
-    if inner_rect.width > 0 && inner_rect.height > 0 {
-        canvas.fill_rounded_gradient(inner_rect, inner_radius, top_fill, bottom_fill, opacity);
+    if theme.state.is_some() {
+        // The whole shape in the fill, then the hairline over its edge:
+        // the frame's pixels are the hairline over the fill (so over a
+        // gradient or a translucent fill too), and only the perimeter is
+        // painted twice.
+        canvas.fill_rounded_gradient(outer_rect, outer_radius, top_fill, bottom_fill, opacity);
+        canvas.stroke_rounded(outer_rect, outer_radius, frame, frame_color, opacity);
+    } else {
+        // The frame (the `dim` token) and the inside (the gradient stops)
+        // at `opacity`. Equal stops are the solid path.
+        canvas.fill_rounded_gradient(outer_rect, outer_radius, theme.dim, theme.dim, opacity);
+        if inner_rect.width > 0 && inner_rect.height > 0 {
+            canvas.fill_rounded_gradient(inner_rect, inner_radius, top_fill, bottom_fill, opacity);
+        }
     }
+    light_top_edge(canvas, theme, layout, round, origin, opacity);
     let inside = Span {
         x: ox.saturating_add(frame),
         width: width.saturating_sub(frame.saturating_mul(2)),
@@ -254,7 +269,7 @@ pub fn paint_depth(
                 );
             }
             Kind::Button { selected, .. } => {
-                if interaction.hover() == Some(index) {
+                if let Some(fill) = row_fill(theme, interaction, index, selected) {
                     canvas.fill_rect(
                         Span {
                             x: inside.x,
@@ -262,7 +277,7 @@ pub fn paint_depth(
                         },
                         y0.max(i64::from(oy)) as u32,
                         y1.max(i64::from(oy)) as u32,
-                        theme.dim,
+                        fill,
                     );
                 }
                 let color = if selected {
@@ -322,12 +337,66 @@ pub fn paint_depth(
             ox.saturating_add(width),
             oy.saturating_add(height),
             round.frame(),
-            theme.dim,
+            frame_color,
             fill.1,
             round.outer(),
             round.inner(),
         );
     }
+}
+
+/// The frame's color: the hairline of a look's state ladder, else the
+/// `dim` token it always was.
+fn frame_color(theme: &Theme) -> Color {
+    theme.state.map_or(theme.dim, |state| state.hairline)
+}
+
+/// The fill under button row `index`, if any. Without a state ladder only
+/// the hovered row is filled, in `dim`, as it always was. With one, a
+/// pressed row is `pressed`, the list's current choice `selected`, and
+/// any other hovered row `hover`: a selected row keeps its fill under the
+/// pointer, so the stronger step never turns lighter on hover.
+fn row_fill(
+    theme: &Theme,
+    interaction: &Interaction,
+    index: usize,
+    selected: bool,
+) -> Option<Color> {
+    let hovered = interaction.hover() == Some(index);
+    let Some(state) = theme.state else {
+        return hovered.then_some(theme.dim);
+    };
+    if interaction.pressed() == Some(index) {
+        Some(state.pressed)
+    } else if selected {
+        Some(state.selected)
+    } else {
+        hovered.then_some(state.hover)
+    }
+}
+
+/// The state ladder's lit edge: one row of `highlight` inside the frame's
+/// top, faded out across the inner corners ([`Canvas::edge_light`]), at
+/// `opacity`. Nothing without a state ladder. One row of pixels.
+fn light_top_edge(
+    canvas: &mut Canvas<'_>,
+    theme: &Theme,
+    layout: &Layout,
+    round: &Round,
+    (ox, oy): (u32, u32),
+    opacity: u8,
+) {
+    let Some(state) = theme.state else {
+        return;
+    };
+    let frame = layout.frame;
+    let inner = Rect {
+        x: ox.saturating_add(frame),
+        y: oy.saturating_add(frame),
+        width: layout.width.saturating_sub(frame.saturating_mul(2)),
+        height: layout.height.saturating_sub(frame.saturating_mul(2)),
+    };
+    canvas.edge_light(inner, round.inner().radius(), state.highlight, opacity);
 }
 
 /// `label` cut to `available` device pixels at `em`, with an ellipsis where

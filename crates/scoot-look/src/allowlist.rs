@@ -60,6 +60,13 @@ pub const SCOOTBAR_ALLOWLIST: &[&str] = &[
     "colors.hover",
     "colors.dim",
     "colors.urgent",
+    // The state ladder (`[state]`, resolved by the renderer), read only
+    // by a bar with popups.
+    "colors.state-hover",
+    "colors.state-pressed",
+    "colors.state-selected",
+    "colors.hairline",
+    "colors.highlight",
     "bar.radius",
     "bar.popup-radius",
     "bar.opacity",
@@ -428,8 +435,17 @@ pub fn value_kind(app: &str, key: &str) -> Option<ValueKind> {
             _ => None,
         },
         "scootbar" => match key {
-            "colors.background" | "colors.foreground" | "colors.accent" | "colors.hover"
-            | "colors.dim" | "colors.urgent" => Some(ValueKind::Color),
+            "colors.background"
+            | "colors.foreground"
+            | "colors.accent"
+            | "colors.hover"
+            | "colors.dim"
+            | "colors.urgent"
+            | "colors.state-hover"
+            | "colors.state-pressed"
+            | "colors.state-selected"
+            | "colors.hairline"
+            | "colors.highlight" => Some(ValueKind::Color),
             "bar.radius" | "bar.popup-radius" => Some(ValueKind::IntRange { min: 0, max: 512 }),
             "bar.opacity" => Some(ValueKind::Opacity),
             "bar.font-size" => Some(ValueKind::IntRange { min: 1, max: 256 }),

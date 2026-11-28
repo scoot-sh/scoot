@@ -1106,3 +1106,57 @@ mod shadowless_motion {
         rig.clean();
     }
 }
+
+/// A state ladder (what a look's `[state]` renders, here written by hand)
+/// on a live compositor: reloaded into an open popup, the frame is the
+/// hairline, the first row inside it is lit, and the keyboard cursor's
+/// row is the hover fill, all read back from scoot's screenshot.
+#[test]
+fn a_state_ladder_draws_the_hairline_the_lit_edge_and_the_hover_fill() {
+    const HAIRLINE: &str = "#2a3a4a";
+    const HIGHLIGHT: &str = "#203040";
+    const HOVER: &str = "#334455";
+    let Some(mut rig) = Rig::start("popup-ladder") else {
+        return;
+    };
+    let ladder = format!(
+        "hairline = \"{HAIRLINE}\"\nhighlight = \"{HIGHLIGHT}\"\nstate-hover = \"{HOVER}\"\n"
+    );
+    fs::write(
+        &rig.file,
+        config(BINDING).replace("[volume]", &format!("{ladder}[volume]")),
+    )
+    .unwrap();
+    assert!(rig.msg(&["reload"]).status.success());
+    rig.click(MODULE);
+    rig.wait_popup(true, "the popup shown");
+    rig.session
+        .wait_for(&mut rig.bar.0, "the hairline frame", |session| {
+            (session.scoot_screenshot(1).at(MODULE.0, HEIGHT) == rgb(HAIRLINE)).then_some(())
+        });
+    let shot = rig.shot();
+    assert_eq!(shot.at(MODULE.0, HEIGHT + 1), rgb(HIGHLIGHT), "the lit row");
+    assert_eq!(shot.at(MODULE.0, HEIGHT + 2), rgb(BAR), "the fill below it");
+    // The popup's right frame column, found along the fill's row.
+    let right = (MODULE.0..1600)
+        .take_while(|&x| shot.at(x, HEIGHT + 2) == rgb(BAR))
+        .last()
+        .unwrap()
+        + 1;
+    assert_eq!(shot.at(right, HEIGHT + 20), rgb(HAIRLINE), "the side frame");
+    // The keyboard cursor onto the first button: its row turns the hover
+    // fill, never the old `dim` one.
+    rig.key("Down");
+    rig.session
+        .wait_for(&mut rig.bar.0, "the hovered row", |session| {
+            let shot = session.scoot_screenshot(1);
+            (HEIGHT..HEIGHT + 200)
+                .any(|y| shot.at(right - 2, y) == rgb(HOVER))
+                .then_some(())
+        });
+    rig.save("popup-ladder");
+    let shot = rig.shot();
+    assert!((HEIGHT..HEIGHT + 200).all(|y| shot.at(right - 2, y) != rgb(DIM)));
+    rig.alive();
+    rig.clean();
+}

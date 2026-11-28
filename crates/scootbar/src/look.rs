@@ -486,9 +486,10 @@ type StagedKeys = Vec<(String, String)>;
 
 /// Whether `dotted` needs a feature this build lacks, naming it.
 fn gated_off(dotted: &str, features: &Features) -> Option<&'static str> {
-    let (section, _) = dotted.split_once('.').unwrap_or((dotted, ""));
+    let (section, key) = dotted.split_once('.').unwrap_or((dotted, ""));
     match section {
         "bar" if dotted == "bar.popup-radius" && !features.popup => Some("popup"),
+        "colors" if STATE_KEYS.contains(&key) && !features.popup => Some("popup"),
         "workspaces" if !features.workspaces => Some("workspaces"),
         "window-title" if !features.window_title => Some("window-title"),
         "clock" if !features.clock => Some("clock"),
@@ -635,11 +636,68 @@ fn merge(
     {
         colors.remove("hover");
     }
+    rederive_state(user, root);
     let staged_keys = staged
         .into_iter()
         .map(|(section, key, _)| (section, key))
         .collect();
     Ok((merged, staged_keys, notes))
+}
+
+/// The `[colors]` keys of the state ladder.
+const STATE_KEYS: [&str; 5] = [
+    "state-hover",
+    "state-pressed",
+    "state-selected",
+    "hairline",
+    "highlight",
+];
+
+/// The second derived set: a look's state ladder is resolved over the
+/// look's own background and foreground. When the user's file sets either
+/// and no state key of its own, the look's colors would sit on a surface
+/// they were not mixed for, so they are replaced by the default ladder
+/// over the merged colors (the user's background over the look's
+/// foreground, say). A look without a ladder, or a user file with a state
+/// key, is left alone.
+fn rederive_state(user: &toml::Value, root: &mut toml::map::Map<String, toml::Value>) {
+    let user_colors = user.get("colors");
+    let user_sets = |key: &str| user_colors.and_then(|colors| colors.get(key)).is_some();
+    if !(user_sets("background") || user_sets("foreground"))
+        || STATE_KEYS.iter().any(|key| user_sets(key))
+    {
+        return;
+    }
+    let Some(colors) = root.get_mut("colors").and_then(toml::Value::as_table_mut) else {
+        return;
+    };
+    if !STATE_KEYS.iter().any(|key| colors.contains_key(*key)) {
+        return;
+    }
+    let parsed = |key: &str| {
+        colors
+            .get(key)
+            .and_then(toml::Value::as_str)
+            .and_then(|text| crate::color::Color::parse(text).ok())
+    };
+    let (background, foreground) = (parsed("background"), parsed("foreground"));
+    for key in STATE_KEYS {
+        colors.remove(key);
+    }
+    // Both are the look's own when the user's are absent; a value that
+    // does not parse is the typed parse's to refuse, with the ladder off.
+    if let (Some(background), Some(foreground)) = (background, foreground) {
+        let ladder = crate::theme::StateColors::ladder(background, foreground);
+        for (key, color) in STATE_KEYS.into_iter().zip([
+            ladder.hover,
+            ladder.pressed,
+            ladder.selected,
+            ladder.hairline,
+            ladder.highlight,
+        ]) {
+            colors.insert(key.to_owned(), toml::Value::String(color.to_string()));
+        }
+    }
 }
 
 /// Whether the staged layer keys contributed a font the user file lacks:

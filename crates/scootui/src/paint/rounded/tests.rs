@@ -219,7 +219,7 @@ fn runs_match_the_pixel_by_pixel_fill_byte_for_byte() {
 fn an_edge_stripe_covers_only_its_columns_and_follows_the_corners() {
     let mut pixels = vec![0u8; 24 * 16 * 4];
     let mut canvas = Canvas::new(&mut pixels, 24, 16).unwrap();
-    canvas.fill_rounded_edge(rect(2, 1, 20, 14), 6, 3, RED);
+    canvas.fill_rounded_edge(rect(2, 1, 20, 14), 6, 3, RED, 255);
     // The straight rows: three opaque columns and nothing past them.
     for x in 2..5 {
         assert_eq!(pixel(&pixels, 24, x, 8), [0, 0, 200, 255], "x {x}");
@@ -249,7 +249,7 @@ fn an_edge_stripe_covers_only_its_columns_and_follows_the_corners() {
 fn an_edge_stripe_with_square_corners_or_too_wide_is_a_plain_fill() {
     let mut pixels = vec![0u8; 10 * 6 * 4];
     let mut canvas = Canvas::new(&mut pixels, 10, 6).unwrap();
-    canvas.fill_rounded_edge(rect(1, 1, 4, 4), 0, 99, RED);
+    canvas.fill_rounded_edge(rect(1, 1, 4, 4), 0, 99, RED, 255);
     for y in 1..5 {
         for x in 1..5 {
             assert_eq!(pixel(&pixels, 10, x, y), [0, 0, 200, 255], "{x},{y}");
@@ -262,10 +262,10 @@ fn an_edge_stripe_with_square_corners_or_too_wide_is_a_plain_fill() {
 fn an_edge_stripe_is_clipped_to_the_canvas_and_ignores_empty_input() {
     let mut pixels = vec![0u8; 8 * 8 * 4];
     let mut canvas = Canvas::new(&mut pixels, 8, 8).unwrap();
-    canvas.fill_rounded_edge(rect(6, 6, 20, 20), 4, 3, RED);
-    canvas.fill_rounded_edge(rect(0, 0, 0, 5), 2, 3, RED);
-    canvas.fill_rounded_edge(rect(0, 0, 5, 5), 2, 0, RED);
-    canvas.fill_rounded_edge(rect(u32::MAX - 1, u32::MAX - 1, 9, 9), 4, 3, RED);
+    canvas.fill_rounded_edge(rect(6, 6, 20, 20), 4, 3, RED, 255);
+    canvas.fill_rounded_edge(rect(0, 0, 0, 5), 2, 3, RED, 255);
+    canvas.fill_rounded_edge(rect(0, 0, 5, 5), 2, 0, RED, 255);
+    canvas.fill_rounded_edge(rect(u32::MAX - 1, u32::MAX - 1, 9, 9), 4, 3, RED, 255);
     assert!(
         pixels
             .as_chunks::<4>()
@@ -349,7 +349,7 @@ fn opaque(color: Color) -> [u8; 4] {
 fn stroked(canvas_w: u32, canvas_h: u32, rect: Rect, radius: u32, width: u32) -> Vec<u8> {
     let mut pixels = vec![0u8; (canvas_w * canvas_h * 4) as usize];
     let mut canvas = Canvas::new(&mut pixels, canvas_w, canvas_h).unwrap();
-    canvas.stroke_rounded(rect, radius, width, RED);
+    canvas.stroke_rounded(rect, radius, width, RED, 255);
     pixels
 }
 
@@ -432,12 +432,18 @@ fn a_stroke_off_the_canvas_or_empty_draws_nothing_and_does_not_panic() {
     let mut canvas = Canvas::new(&mut pixels, 10, 6).unwrap();
     // Empty rectangle, zero width, entirely off the canvas, and one at
     // the edge of `u32`.
-    canvas.stroke_rounded(rect(1, 1, 0, 4), 3, 2, RED);
-    canvas.stroke_rounded(rect(1, 1, 4, 0), 3, 2, RED);
-    canvas.stroke_rounded(rect(1, 1, 4, 4), 3, 0, RED);
-    canvas.stroke_rounded(rect(50, 50, 8, 8), 3, 2, RED);
-    canvas.stroke_rounded(rect(u32::MAX - 3, 0, u32::MAX, u32::MAX), 100, 2, RED);
-    canvas.stroke_rounded(rect(0, u32::MAX - 3, 4, u32::MAX), u32::MAX, u32::MAX, RED);
+    canvas.stroke_rounded(rect(1, 1, 0, 4), 3, 2, RED, 255);
+    canvas.stroke_rounded(rect(1, 1, 4, 0), 3, 2, RED, 255);
+    canvas.stroke_rounded(rect(1, 1, 4, 4), 3, 0, RED, 255);
+    canvas.stroke_rounded(rect(50, 50, 8, 8), 3, 2, RED, 255);
+    canvas.stroke_rounded(rect(u32::MAX - 3, 0, u32::MAX, u32::MAX), 100, 2, RED, 255);
+    canvas.stroke_rounded(
+        rect(0, u32::MAX - 3, 4, u32::MAX),
+        u32::MAX,
+        u32::MAX,
+        RED,
+        255,
+    );
     assert!(pixels.iter().all(|byte| *byte == 0));
 }
 
