@@ -9,7 +9,8 @@
 // URL defaults to http://localhost:5423/. CHROME names a Chromium binary if
 // Playwright's own is not installed. N (default 300) is how many random valid
 // specs to measure, SEED (default 1) seeds the generator, OUT names a JSON
-// file for the raw samples (with each one's cost-term features, for fitting).
+// file for the raw samples (with each one's cost-term features, for fitting),
+// REPLAY names earlier OUT files whose worst samples to re-check.
 //
 // It generates random VALID specs across every primitive and param: random
 // layer stacks, single-primitive stacks at extreme params (every number at
@@ -264,15 +265,25 @@ async function main() {
 
   console.log("\nfixed cases:")
   const fixed = []
-  for (const [name, spec] of Object.entries(FIXED)) {
+  // REPLAY=a.json,b.json (earlier OUT files): their 15 highest-ratio samples
+  // become fixed cases too, re-scored by the current model.
+  const cases = { ...FIXED }
+  for (const f of (process.env.REPLAY ?? "").split(",").filter(Boolean)) {
+    const old = JSON.parse(require("fs").readFileSync(f, "utf8")).samples
+    for (const s of [...old].sort((a, b) => b.ratio - a.ratio).slice(0, 15)) cases[`${require("path").basename(f, ".json")}#${s.i}`] = s.spec
+  }
+  for (const [name, spec] of Object.entries(cases)) {
     const v = await page.evaluate((s) => window.__fuzz.validate(s), spec)
     if (!v.ok) {
       console.log(`  ${name.padEnd(22)} refused  raster ${v.raster}`)
       fixed.push({ name, refused: true, raster: v.raster })
       continue
     }
+    // Judged between two fresh references, back to back.
+    const a = await measure(REFERENCE)
     const r = await measure(spec)
-    const ratio = r.ms / r.raster / perPass(0)
+    const b = await measure(REFERENCE)
+    const ratio = r.ms / r.raster / ((a.ms + b.ms) / 2 / a.raster)
     fixed.push({ name, refused: false, raster: r.raster, ms: r.ms, ratio })
     console.log(`  ${name.padEnd(22)} valid    raster ${r.raster}  raw ${Math.round(r.ms)} ms  ratio ${ratio.toFixed(2)}`)
   }
