@@ -11,10 +11,10 @@ import { exportLook, importLook } from "../src/tokens/toml"
 import { validateLook } from "../src/tokens/validate"
 
 describe("shipped looks as presets", () => {
-  it("loads the eight shipped looks, flagships first (hearth, the default, leads), and no lab proposals", () => {
+  it("loads the eight shipped looks, flagships first (afterglow, the default, leads), and no lab proposals", () => {
     const shipped = PRESETS.filter((p) => p.origin === "shipped").map((p) => p.name)
     expect(shipped).toEqual([...FLAGSHIPS, "graphite", "matte-ink"])
-    expect(shipped[0]).toBe("hearth")
+    expect(shipped[0]).toBe("afterglow")
     expect(PRESETS.filter((p) => p.origin === "lab")).toEqual([])
   })
 

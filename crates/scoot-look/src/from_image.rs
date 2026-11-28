@@ -559,12 +559,12 @@ pub fn build_from(
 }
 
 /// The shipped look a generated look extends when the caller names no base:
-/// Hearth for a dark image, Linen for a light one. They are the two
-/// flagships designed as a pair, so either polarity gets a finished bar,
-/// type and shape and only its colors come from the image.
+/// Afterglow (scoot's default look) for a dark image, Linen for a light one,
+/// so either polarity gets a finished bar, type and shape and only its
+/// colors come from the image.
 pub fn default_base(polarity: Polarity) -> &'static str {
     match polarity {
-        Polarity::Dark => "hearth",
+        Polarity::Dark => "afterglow",
         Polarity::Light => "linen",
     }
 }

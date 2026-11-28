@@ -477,7 +477,7 @@ COMMANDS:
                 palette, terminal colors and wallpaper from the picture,
                 every contrast pair held to the shipped bars; polarity
                 from the image unless --dark or --light; the look extends
-                hearth (dark) or linen (light) and overrides only its
+                afterglow (dark) or linen (light) and overrides only its
                 colors; --base LOOK names another base, --no-base makes
                 a complete look)
     watch       validate and apply a source directory on every save,

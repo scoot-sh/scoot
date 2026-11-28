@@ -209,11 +209,11 @@ describe("over a base (--base)", () => {
 })
 
 describe("the default base", () => {
-  it("is hearth for a dark image and linen for a light one, as from_image.rs default_base", async () => {
-    expect(defaultBase("dark")).toBe("hearth")
+  it("is afterglow for a dark image and linen for a light one, as from_image.rs default_base", async () => {
+    expect(defaultBase("dark")).toBe("afterglow")
     expect(defaultBase("light")).toBe("linen")
     const rust = readFileSync(fileURLToPath(new URL("../../crates/scoot-look/src/from_image.rs", import.meta.url)), "utf8")
-    expect(rust).toContain('Polarity::Dark => "hearth"')
+    expect(rust).toContain('Polarity::Dark => "afterglow"')
     expect(rust).toContain('Polarity::Light => "linen"')
   })
 })

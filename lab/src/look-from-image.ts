@@ -159,7 +159,7 @@ export function lookFromPixels(p: Pixels, o: FromPixelsOptions, base?: { look: L
 
 /** The look a generated look extends when no base is named: from_image.rs `default_base`. */
 export function defaultBase(polarity: "dark" | "light"): string {
-  return polarity === "light" ? "linen" : "hearth"
+  return polarity === "light" ? "linen" : "afterglow"
 }
 
 export interface LookFromImageOptions {
@@ -170,7 +170,7 @@ export interface LookFromImageOptions {
   slot?: "a" | "b"
   /**
    * A preset (shipped or lab look) to start from, as `--base`: keeps its fonts, shape, effects, per-app keys, gap tokens and desktop config; only the colors and wallpaper change.
-   * Unset starts from hearth for a dark image and linen for a light one, as `scoot look new --from-image` does; `null` makes a complete look (`--no-base`).
+   * Unset starts from afterglow for a dark image and linen for a light one, as `scoot look new --from-image` does; `null` makes a complete look (`--no-base`).
    */
   base?: string | null
   /** The same as base (generateLook's name for it). */

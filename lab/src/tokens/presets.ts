@@ -104,7 +104,7 @@ export function mergePresets(shipped: Preset[], lab: Preset[], errorsOut: Preset
     errorsOut.push({ dir: p.name, errors: [{ path: "name", message: `lab look ${p.name} shadows a shipped look; skipped` }] })
     return false
   })
-  // Shipped looks first, flagships in FLAGSHIPS order (hearth, the default
+  // Shipped looks first, flagships in FLAGSHIPS order (afterglow, the default
   // look, leads), then the rest by name; lab proposals after them.
   const rank = (p: Preset) => {
     const i = FLAGSHIPS.indexOf(p.name)
@@ -117,7 +117,7 @@ export function mergePresets(shipped: Preset[], lab: Preset[], errorsOut: Preset
 }
 
 /** The flagship looks, in the order the picker lists them. The first is scoot's default look. */
-export const FLAGSHIPS = ["hearth", "linen", "nocturne", "afterglow", "sumi", "frostline"]
+export const FLAGSHIPS = ["afterglow", "hearth", "linen", "nocturne", "sumi", "frostline"]
 
 export const PRESET_ERRORS: PresetError[] = []
 export const PRESETS: Preset[] = mergePresets(

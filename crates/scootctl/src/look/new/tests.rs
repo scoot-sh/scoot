@@ -513,11 +513,11 @@ fn from_image_over_a_base_extends_it_and_overrides_only_colors() {
 
 #[test]
 fn from_image_without_a_base_flag_extends_the_default_base_for_its_polarity() {
-    // The test image is dark (see `ppm`): it extends `hearth`, the dark
+    // The test image is dark (see `ppm`): it extends `afterglow`, the dark
     // default, never `linen`.
     let scratch = scratch("img-default");
     let shipped = scratch.path().join("shipped");
-    write_look(&shipped, "hearth");
+    write_look(&shipped, "afterglow");
     write_look(&shipped, "linen");
     let catalog = discover_ordered(&[(shipped, Origin::Shipped)]);
     let image = scratch.path().join("pic.png");
@@ -536,10 +536,10 @@ fn from_image_without_a_base_flag_extends_the_default_base_for_its_polarity() {
     .expect("a look over the default base");
     assert!(made.published);
     assert_eq!(made.generated.polarity, scoot_look::schema::Polarity::Dark);
-    assert_eq!(made.base.as_deref(), Some("hearth"));
+    assert_eq!(made.base.as_deref(), Some("afterglow"));
     assert!(made.notes.is_empty(), "{:?}", made.notes);
     let text = std::fs::read_to_string(made.dir.join("look.toml")).expect("look.toml");
-    assert!(text.contains("\nextends = \"hearth\"\n"), "{text}");
+    assert!(text.contains("\nextends = \"afterglow\"\n"), "{text}");
     // `--light` over the same pixels picks the light default.
     let made = create_from_image_into(
         "mine-light",
@@ -576,7 +576,7 @@ fn from_image_without_the_default_base_makes_a_complete_look_and_says_so() {
     assert_eq!(made.base, None);
     assert_eq!(made.notes.len(), 1, "{:?}", made.notes);
     assert!(
-        made.notes[0].contains("`hearth` is not in the catalog"),
+        made.notes[0].contains("`afterglow` is not in the catalog"),
         "{:?}",
         made.notes
     );
@@ -588,7 +588,7 @@ fn from_image_without_the_default_base_makes_a_complete_look_and_says_so() {
 fn from_image_with_no_base_ignores_the_default_base() {
     let scratch = scratch("img-nobase");
     let shipped = scratch.path().join("shipped");
-    write_look(&shipped, "hearth");
+    write_look(&shipped, "afterglow");
     let catalog = discover_ordered(&[(shipped, Origin::Shipped)]);
     let image = scratch.path().join("pic.png");
     std::fs::write(&image, PNG_HEAD).expect("an image");

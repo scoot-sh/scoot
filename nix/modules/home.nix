@@ -382,7 +382,7 @@ in
     # when nothing is recorded, switches to it when it changed, falls
     # back to it when the live choice left the catalog, and otherwise
     # keeps the live choice. With the profile on and no choice, the
-    # look is `hearth` (the profile sets it below). A retired shipped
+    # look is `afterglow` (the profile sets it below). A retired shipped
     # name becomes the look that replaced it, with a warning, unless
     # `looks` declares a look of that name. An unknown name fails the
     # evaluation naming the catalog.
@@ -390,7 +390,7 @@ in
       type = lib.types.nullOr lib.types.str;
       default = null;
       defaultText = lib.literalMD ''
-        `"hearth"` when `desktop.enable` is on (the profile sets it),
+        `"afterglow"` when `desktop.enable` is on (the profile sets it),
         `null` (nothing themed) otherwise
       '';
       example = "linen";
@@ -606,15 +606,15 @@ in
       # The base the synthesized look extends: what fills every token
       # the palette does not set (the wallpaper when `stylix.image` is
       # unset, the terminal hues and static editor leaves, the night
-      # temperature, shape and opacity). Default: `hearth` with the
+      # temperature, shape and opacity). Default: `afterglow` with the
       # desktop profile on (the profile's default look), none otherwise. The base resolves through `looks`, so
       # list it there; a custom path leaves the eval-time static
       # leaves inert (the runtime layer still works).
       extends = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
-        default = if (cfg.desktop.enable or false) then "hearth" else null;
+        default = if (cfg.desktop.enable or false) then "afterglow" else null;
         defaultText = lib.literalExpression ''
-          "hearth" when programs.scoot.desktop.enable is on, null otherwise
+          "afterglow" when programs.scoot.desktop.enable is on, null otherwise
         '';
         example = "linen";
         apply = lookShipped.migrateName [ ];
@@ -896,7 +896,7 @@ in
       programs.scoot.settings.xwayland.enabled = lib.mkDefault true;
     })
 
-    # The default look, with the profile only: hearth when enabled
+    # The default look, with the profile only: afterglow when enabled
     # without a choice (a value the user sets wins over this default,
     # including an explicit null to theme nothing). One rung above the
     # Stylix source's `mkDefault` (1000) and below the option's own
@@ -907,7 +907,7 @@ in
     # then, except for the synthesized `stylix` look, which installs
     # its own catalog).
     (lib.mkIf cfg.desktop.enable {
-      programs.scoot.look = lib.mkOverride 1200 "hearth";
+      programs.scoot.look = lib.mkOverride 1200 "afterglow";
     })
 
     # The Stylix source, when synthesized: the declared default

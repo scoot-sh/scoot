@@ -312,7 +312,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   {
     name: "lab_generate_look",
     description:
-      "Build a whole look in slot a from three seeds, a name and optionally a wallpaper scene spec. It starts from a preset (from; default hearth for dark seeds, linen for light) and keeps its fonts, shape, effects, gap-effect tokens and desktop config; the result's `inherited` lists exactly what was kept. from: null is a clean start (scoot defaults, no gap effects). The look picker shows the new name.",
+      "Build a whole look in slot a from three seeds, a name and optionally a wallpaper scene spec. It starts from a preset (from; default afterglow for dark seeds, linen for light) and keeps its fonts, shape, effects, gap-effect tokens and desktop config; the result's `inherited` lists exactly what was kept. from: null is a clean start (scoot defaults, no gap effects). The look picker shows the new name.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -374,7 +374,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
         polarity: { enum: ["dark", "light"], description: "force dark or light; default: from the image" },
         name: { type: "string", pattern: "^[a-z0-9-]{1,32}$", description: 'the look\'s name (not a preset\'s); default "from-image"' },
         slot: { enum: ["a", "b"] },
-        base: { anyOf: [{ enum: PRESETS.map((p) => p.name) }, { type: "null" }], description: "a look to start from, as --base: keeps its fonts, bar shape and spacing, radii, effects, per-app keys and desktop config, and repaints only the colors and wallpaper; default: hearth for a dark image, linen for a light one; null: a complete look with scoot's default structure (--no-base)" },
+        base: { anyOf: [{ enum: PRESETS.map((p) => p.name) }, { type: "null" }], description: "a look to start from, as --base: keeps its fonts, bar shape and spacing, radii, effects, per-app keys and desktop config, and repaints only the colors and wallpaper; default: afterglow for a dark image, linen for a light one; null: a complete look with scoot's default structure (--no-base)" },
       },
       required: ["dataUrl"],
     },

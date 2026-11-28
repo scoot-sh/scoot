@@ -8316,7 +8316,7 @@ let
       true
     )
     (
-      assert hmDesk.config.programs.scoot.look == "hearth";
+      assert hmDesk.config.programs.scoot.look == "afterglow";
       true
     )
     # ...and without the profile the look stays null (the default is
@@ -8353,12 +8353,12 @@ let
     )
     (
       assert
-        hmDesk.config.xdg.dataFile."scoot/rendered/hearth".source.name
-        == "scoot-look-hearth-rendered";
+        hmDesk.config.xdg.dataFile."scoot/rendered/afterglow".source.name
+        == "scoot-look-afterglow-rendered";
       true
     )
     (
-      assert hmDesk.config.xdg.configFile."scoot/look-default".text == "hearth";
+      assert hmDesk.config.xdg.configFile."scoot/look-default".text == "afterglow";
       true
     )
     (
@@ -8576,9 +8576,9 @@ let
       true
     )
     # ...and the night warms to the default look's own temperature
-    # (hearth: 3400 K).
+    # (afterglow: 3600 K).
     (
-      assert hmDesk.config.programs.scoot.desktop.nightlight.nightTemp == 3400;
+      assert hmDesk.config.programs.scoot.desktop.nightlight.nightTemp == 3600;
       true
     )
     (
@@ -14882,17 +14882,17 @@ let
       assert hmLookExplicit.config.xdg.configFile."scoot/look-default".text == "sumi";
       true
     )
-    # ...the profile alone resolves to hearth...
+    # ...the profile alone resolves to afterglow...
     (
       assert allAssertionsHold hmLookDefault.config;
       true
     )
     (
-      assert hmLookDefault.config.programs.scoot.look == "hearth";
+      assert hmLookDefault.config.programs.scoot.look == "afterglow";
       true
     )
     (
-      assert hmLookDefault.config.xdg.configFile."scoot/look-default".text == "hearth";
+      assert hmLookDefault.config.xdg.configFile."scoot/look-default".text == "afterglow";
       true
     )
     # ...the targets file rides beside the declared default: empty

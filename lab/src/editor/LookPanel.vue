@@ -93,7 +93,7 @@ function upload(e: Event) {
       <label class="polarity wide">
         base
         <select v-model="fromImageBase" aria-label="from-image base">
-          <option value="">default: hearth (dark image) or linen (light)</option>
+          <option value="">default: afterglow (dark image) or linen (light)</option>
           <option value="none">none: scoot's default fonts and shape</option>
           <option v-for="b in bases" :key="b" :value="b">{{ b }}: keep its structure, repaint it</option>
         </select>

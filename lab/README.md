@@ -131,7 +131,7 @@ preset, shipped or lab, to start from, like `--base`: the look keeps that
 look's fonts, bar shape and spacing, radii, effects, per-app keys, gap
 tokens and desktop config, and only its palette (all thirteen roles),
 terminal colors, wallpaper and per-app colors change. Unset, it starts
-from hearth for a dark image and linen for a light one, as the CLI does;
+from afterglow for a dark image and linen for a light one, as the CLI does;
 `base: null` (the menu's **none**, like `--no-base`) makes a complete look
 with scoot's default structure. The port is
 [`src/tokens/from-image.ts`](src/tokens/from-image.ts); the Rust is
@@ -240,7 +240,7 @@ lab.setFidelity("native")                // [lab_set_fidelity] what ships today
 lab.exportLook()                         // [lab_export_look] look.toml + scene JSON + look.nix
 ```
 
-`generateLook` starts from a preset (`from`, default `hearth` for dark
+`generateLook` starts from a preset (`from`, default `afterglow` for dark
 seeds and `linen` for light) and keeps its fonts, shape, effects, gap-effect
 tokens and desktop config; its result lists what it kept in `inherited`.
 `from: null` starts clean: scoot's default fonts and shape, no gap effects,

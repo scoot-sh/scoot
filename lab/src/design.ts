@@ -148,7 +148,7 @@ export interface GenerateOptions {
   wallpaperSpec?: unknown
   /**
    * The preset to start from (fonts, shape, effects, gap effects, desktop
-   * config, wallpaper scene); default hearth (dark seeds) or linen (light).
+   * config, wallpaper scene); default afterglow (dark seeds) or linen (light).
    * `null` is a clean start: scoot's defaults, no gap effects, no app
    * overrides, the default desktop. `base` is the same option.
    */
@@ -213,7 +213,7 @@ export function generateLook(opts: unknown) {
     if (o[k] !== undefined && (typeof o[k] !== "string" || o[k]!.length > 120)) return fail(`${k} must be text up to 120 characters`)
   if (o.from !== undefined && o.base !== undefined && o.from !== o.base) return fail("from and base are the same option: give one")
   const dark = resolveDark(o.seeds.base)
-  const fallback = dark ? "hearth" : "linen"
+  const fallback = dark ? "afterglow" : "linen"
   const pick = o.from !== undefined ? o.from : o.base
   const clean = pick === null
   const from = clean ? fallback : (pick ?? fallback)

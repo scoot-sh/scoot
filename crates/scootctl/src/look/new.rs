@@ -16,7 +16,7 @@
 //! The look `extends` a designed look and writes only the colors the
 //! image decides (`scoot_look::from_image::look_toml`): `--base LOOK`
 //! names it, else the shipped look for the image's polarity
-//! (`scoot_look::from_image::default_base`: hearth or linen). Without that
+//! (`scoot_look::from_image::default_base`: afterglow or linen). Without that
 //! look in the catalog, or with `--no-base`, the look is complete instead.
 //!
 //! Both build the look in a [`stage::Stage`] outside every catalog
