@@ -5,7 +5,7 @@
   "type": "module",
   "license": "MIT",
   "description": "scoot design lab: a token-driven web recreation of the scoot desktop for designing looks",
-  "packageManager": "pnpm@12.23.0",
+  "packageManager": "pnpm@12.9.0",
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",

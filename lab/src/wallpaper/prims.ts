@@ -387,18 +387,25 @@ function hexRgb(hex: string) {
  * scoot's signature: columns of light rising at the strip's own
  * proportions (1/3, 1/2, 2/3 of a column unit), soft-edged.
  */
-export function lightColumns(c: Ctx, o: { x0: number; x1: number; top: number; bottom: number; color: string; opacity: number; seed: number; count?: number; blur?: number; fadeUp?: boolean }): string {
+export function lightColumns(
+  c: Ctx,
+  o: { x0: number; x1: number; top: number; bottom: number; color: string; opacity: number; seed: number; count?: number; blur?: number; fadeUp?: boolean; anchor?: "top" | "bottom" },
+): string {
   const r = rng(o.seed)
   const n = o.count ?? 6
   const unit = (o.x1 - o.x0) / n
-  const grad = linear(c, o.fadeUp === false ? [[0, o.color], [1, o.color, 0]] : [[0, o.color, 0], [0.55, o.color, 0.85], [1, o.color]])
+  // anchor top: rays hang from `top` and fade toward a ragged lower end.
+  const hang = o.anchor === "top"
+  const grad = linear(c, hang || o.fadeUp === false ? [[0, o.color], [0.45, o.color, 0.85], [1, o.color, 0]] : [[0, o.color, 0], [0.55, o.color, 0.85], [1, o.color]])
   const blur = blurFilter(c, o.blur ?? 14)
   let svg = ""
   for (let i = 0; i < n; i++) {
     const w = unit * [0.33, 0.5, 0.66][Math.floor(r() * 3)]!
     const x = o.x0 + i * unit + (unit - w) * r()
-    const top = o.top + (o.bottom - o.top) * 0.5 * r()
-    svg += `<rect x="${f(x)}" y="${f(top)}" width="${f(w)}" height="${f(o.bottom - top)}" rx="${f(w / 2)}" fill="url(#${grad})" opacity="${f(o.opacity * (0.5 + r() * 0.5))}"/>`
+    const reach = (o.bottom - o.top) * 0.5 * r()
+    const top = hang ? o.top : o.top + reach
+    const bottom = hang ? o.bottom - reach : o.bottom
+    svg += `<rect x="${f(x)}" y="${f(top)}" width="${f(w)}" height="${f(Math.max(0, bottom - top))}" rx="${f(w / 2)}" fill="url(#${grad})" opacity="${f(o.opacity * (0.5 + r() * 0.5))}"/>`
   }
   return `<g filter="url(#${blur})">${svg}</g>`
 }
@@ -407,11 +414,15 @@ export function lightColumns(c: Ctx, o: { x0: number; x1: number; top: number; b
  * Aurora curtains: many thin vertical rays along a wavy band, each fading
  * up from a bright foot, blurred into a curtain. Columns of light again.
  */
-export function aurora(c: Ctx, o: { x0: number; x1: number; y: number; amp: number; height: number; colors: [string, string]; opacity: number; seed: number; rays?: number }): string {
+export function aurora(c: Ctx, o: { x0: number; x1: number; y: number; amp: number; height: number; colors: [string, string]; opacity: number; seed: number; rays?: number; fade?: "up" | "down" }): string {
   const n = fbm1(o.seed, 3)
   const r = rng(o.seed + 3)
   const rays = o.rays ?? 140
-  const gA = linear(c, [[0, o.colors[1], 0], [0.6, o.colors[1], 0.5], [0.88, o.colors[0], 0.9], [1, o.colors[0], 0]])
+  // up: a bright foot fading up into the crown color; down: bright at the crown, fading down.
+  const gA =
+    o.fade === "down"
+      ? linear(c, [[0, o.colors[1], 0], [0.12, o.colors[1], 0.9], [0.4, o.colors[0], 0.5], [1, o.colors[0], 0]])
+      : linear(c, [[0, o.colors[1], 0], [0.6, o.colors[1], 0.5], [0.88, o.colors[0], 0.9], [1, o.colors[0], 0]])
   const blur = blurFilter(c, 4)
   let svg = ""
   for (let i = 0; i < rays; i++) {
@@ -520,7 +531,8 @@ export function reflection(c: Ctx, o: { y: number; content: string; opacity: num
   const mask = c.uid("m")
   const fade = linear(c, [[0, "#fff", 1], [1, "#fff", 0.15]])
   let lines = ""
-  for (let y = o.y; y < c.H; y += o.ripple * (0.7 + r() * 0.6)) lines += `<rect x="0" y="${f(y)}" width="${c.W}" height="${f(o.ripple * (0.35 + r() * 0.35))}" fill="#000"/>`
+  // Ripples above the canvas are never seen: start at its top at the highest.
+  for (let y = Math.max(0, o.y); y < c.H; y += o.ripple * (0.7 + r() * 0.6)) lines += `<rect x="0" y="${f(y)}" width="${c.W}" height="${f(o.ripple * (0.35 + r() * 0.35))}" fill="#000"/>`
   c.defs.push(`<mask id="${mask}" maskUnits="userSpaceOnUse" x="0" y="${f(o.y)}" width="${c.W}" height="${f(c.H - o.y)}"><rect x="0" y="${f(o.y)}" width="${c.W}" height="${f(c.H - o.y)}" fill="url(#${fade})"/>${lines}</mask>`)
   return `<g mask="url(#${mask})" opacity="${o.opacity}"><g transform="translate(0 ${f(2 * o.y)}) scale(1 -1)">${o.content}</g></g>`
 }

@@ -7,17 +7,19 @@
 import { computed } from "vue"
 import { MDI } from "./mdi"
 import { BUILTIN_PATHS } from "./icons"
+import { hasOwn } from "../tokens/grammar"
 
 const props = defineProps<{ glyph?: string | null; size: number }>()
 
 const d = computed(() => {
   const g = props.glyph
   if (!g) return null
-  if (BUILTIN_PATHS[g]) return BUILTIN_PATHS[g]
+  // Own names only: a glyph "toString" is text, not Object.prototype.toString.
+  if (hasOwn(BUILTIN_PATHS, g)) return BUILTIN_PATHS[g]
   const cp = g.codePointAt(0)
   if (cp !== undefined && [...g].length === 1) {
     const hex = cp.toString(16).toUpperCase().padStart(4, "0")
-    return MDI[hex]?.d ?? null
+    return hasOwn(MDI, hex) ? MDI[hex]!.d : null
   }
   return null
 })

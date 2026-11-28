@@ -38,15 +38,18 @@ async function downloadBundle() {
   const b = exportBundle("a")
   if (!b.ok) return
   const enc = new TextEncoder()
+  // Entries carry the folder look.nix expects, so unzipping beside home.nix is the whole setup.
+  const dir = `scoot-looks/${b.name}`
   const files = [
-    { name: `${b.name}/look.toml`, data: enc.encode(b.toml) },
-    { name: `${b.name}/look.nix`, data: enc.encode(b.nix) },
+    { name: `${dir}/look.toml`, data: enc.encode(b.toml) },
+    { name: `${dir}/look.nix`, data: enc.encode(b.nix) },
   ]
-  if (b.scene) files.push({ name: `${b.name}/wallpaper.scene.json`, data: enc.encode(b.scene) })
+  if (b.scene) files.push({ name: `${dir}/wallpaper.scene.json`, data: enc.encode(b.scene) })
+  bundleNote.value = ""
   if (b.wallpaper) {
-    const w = await wallpaperFile({ type: "webp" })
-    if (w.ok) files.push({ name: `${b.name}/${b.wallpaper}`, data: Uint8Array.from(atob(w.dataUrl.split(",")[1] ?? ""), (c) => c.charCodeAt(0)) })
-    else bundleNote.value = `wallpaper not included: ${w.error}`
+    const w = await wallpaperFile(b.wallpaperFile?.options ?? { type: "webp" })
+    if (w.ok && "dataUrl" in w) files.push({ name: `${dir}/${b.wallpaper}`, data: Uint8Array.from(atob(w.dataUrl.split(",")[1] ?? ""), (c) => c.charCodeAt(0)) })
+    else bundleNote.value = `wallpaper not included: ${w.ok ? "no image" : w.error}`
   }
   const a = document.createElement("a")
   a.href = URL.createObjectURL(new Blob([storeZip(files)], { type: "application/zip" }))
@@ -70,9 +73,10 @@ function generate() {
   genNote.value = r.ok ? `Wallpaper ${r.file}: ${r.layers} layers, ${r.elements} elements` : `${r.error}${r.errors ? `: ${r.errors.join("; ")}` : ""}`
 }
 async function downloadWallpaper() {
-  const w = await wallpaperFile({ type: "webp" })
-  if (!w.ok) {
-    genNote.value = w.error
+  const b = exportBundle("a")
+  const w = await wallpaperFile(b.ok && b.wallpaperFile ? b.wallpaperFile.options : { type: "webp" })
+  if (!w.ok || !("dataUrl" in w)) {
+    genNote.value = w.ok ? "no image" : w.error
     return
   }
   const a = document.createElement("a")
@@ -112,7 +116,11 @@ async function copy() {
       <div class="head">
         <h3>Use this look with Nix</h3>
       </div>
-      <p>Unzip the bundle next to your home.nix and add <code>imports = [ ./scoot-looks/{{ state.look.name }}/look.nix ];</code></p>
+      <p>
+        The bundle unzips to <code>scoot-looks/{{ state.look.name }}/</code>. Unzip it in the folder that holds your home.nix:
+        <code>unzip {{ state.look.name }}.zip -d ~/.config/home-manager</code> (or wherever home.nix lives), then add
+        <code>imports = [ ./scoot-looks/{{ state.look.name }}/look.nix ];</code>
+      </p>
       <pre class="code">{{ nix }}</pre>
       <div class="actions">
         <button type="button" class="l-chip l-primary" @click="downloadBundle">Download bundle (.zip)</button>

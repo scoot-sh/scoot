@@ -90,7 +90,9 @@ export function generateFromSeeds(seeds: Seeds, name = "seeded", template: Look 
   const accL = hexToOklch(accent).l
   const hover = oklchToHex({ l: clamp(accL + dir * 0.09, 0, 1), c: acc.c * 0.9, h: acc.h + 8 })
   const focus = pushContrast(oklchToHex({ l: clamp(accL + dir * 0.03, 0, 1), c: acc.c, h: acc.h }), background, 3.0 + k)
-  const accentFg = firstReaching([background, "#0b0b0c", "#ffffff"], accent, 4.5)
+  // Pure black last: some mid-luminance accent reaches 4.5:1 with neither
+  // #0b0b0c nor white, but every color reaches 4.58:1 with black or white.
+  const accentFg = firstReaching([background, "#0b0b0c", "#ffffff", "#000000"], accent, 4.5)
   const border = oklchToHex({
     l: clamp(base.l + dir * (0.12 + 0.14 * k), 0, 1),
     c: Math.min(acc.c * 0.35, 0.05),

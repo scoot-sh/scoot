@@ -106,7 +106,7 @@ describe("agent bridge: never throws", () => {
     if (r.ok) {
       expect(r.toml).toContain('name = "harbor"')
       expect(JSON.parse(r.scene!).version).toBe(1)
-      expect(r.nix).toContain('look = "harbor";')
+      expect(r.nix).toContain('programs.scoot.look = lib.mkDefault "harbor";')
     }
     lab.applyLook("hearth", "a", { fresh: true })
   })

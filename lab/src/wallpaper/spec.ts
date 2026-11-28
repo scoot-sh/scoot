@@ -2,12 +2,18 @@
 // whose colors are palette roles), its validator and its JSON Schema.
 //
 // The validator follows the token importer's rules: it returns errors and
-// never throws, refuses prototype keys, caps sizes (text, layers, arrays,
-// per-primitive counts) and refuses a spec whose estimated element count
-// would make rendering slow, so an agent cannot hang the page with one.
+// never throws, refuses prototype keys and inherited names (`toString`),
+// caps sizes (text, layers, arrays, per-primitive counts, mirroring water
+// layers) and refuses a spec whose estimated element count would make
+// rendering slow. The estimate is a running total: a water layer mirrors
+// everything drawn before it, so it doubles the total so far. The renderer
+// (render.ts) adds a hard output-size and time guard behind this estimate.
 
 import { CATALOG, PRIMITIVE_BY_TYPE, type ParamDef, type Params } from "./catalog.ts"
 import { ROLES, type ColorRef, type Role } from "./palette.ts"
+
+/** Own properties only: `params.toString` is not a param. */
+const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k)
 
 export const SPEC_VERSION = 1
 export const LIMITS = {
@@ -18,6 +24,8 @@ export const LIMITS = {
   elements: 40000,
   /** Layers that need a blur or shadow filter (blob, columns, aurora, shadowed). */
   filtered: 12,
+  /** Water layers: each one with a mirror copies every layer before it. */
+  water: 2,
   errors: 40,
 } as const
 
@@ -175,6 +183,7 @@ export function validateSpec(input: unknown): SpecResult {
   const layers: Layer[] = []
   let elements = 0
   let filtered = 0
+  let water = 0
   if (!Array.isArray(raw.layers) || raw.layers.length === 0) err("layers", "must be a non-empty array")
   else if (raw.layers.length > LIMITS.layers) err("layers", `at most ${LIMITS.layers} layers`)
   else
@@ -195,7 +204,7 @@ export function validateSpec(input: unknown): SpecResult {
           else out.note = l.note
           continue
         }
-        const def = prim.params[k]
+        const def = own(prim.params, k) ? prim.params[k] : undefined
         if (!def) {
           err(`${at}.${k}`, `unknown param for ${prim.type} (allowed: ${Object.keys(prim.params).join(", ")})`)
           continue
@@ -204,14 +213,21 @@ export function validateSpec(input: unknown): SpecResult {
         if (e) err(`${at}.${k}`, e)
         else out[k] = l[k]
       }
-      for (const [k, def] of Object.entries(prim.params)) if (!(k in out)) out[k] = def.default
-      const est = prim.elements(out)
-      elements += Number.isFinite(est) ? est : LIMITS.elements + 1
+      for (const [k, def] of Object.entries(prim.params)) if (!own(out, k)) out[k] = def.default
+      const guess = prim.elements(out)
+      const est = Number.isFinite(guess) && guess >= 0 ? guess : LIMITS.elements + 1
+      // A mirror inlines every layer drawn so far, so the total doubles.
+      if (prim.type === "water") {
+        water++
+        if ((out.mirror as number) > 0) elements *= 2
+      }
+      elements += est
       if (FILTERED.has(prim.type)) filtered++
       layers.push(out)
     })
   if (elements > LIMITS.elements) err("layers", `too heavy: about ${Math.round(elements)} elements, the budget is ${LIMITS.elements} (fewer stars, rays or trees, or a larger halftone step)`)
   if (filtered > LIMITS.filtered) err("layers", `at most ${LIMITS.filtered} blob, columns, aurora or shadowed layers`)
+  if (water > LIMITS.water) err("layers", `at most ${LIMITS.water} water layers (each mirror copies every layer before it)`)
   if (errors.length) return { spec: null, errors, elements: Math.round(elements) }
   const spec: SceneSpec = { version: 1, seed: seed as number, grain: grain as number, horizon: horizon as number, pin, layers }
   if (typeof raw.name === "string") spec.name = raw.name
@@ -265,7 +281,7 @@ export function sceneJsonSchema(): object {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "https://scoot.sh/schemas/wallpaper-scene-1.json",
     title: "scoot wallpaper scene",
-    description: `A procedural wallpaper: layers of primitives whose colors are palette roles, so the scene re-themes with any look. Validators also cap the total at ${LIMITS.elements} estimated elements and ${LIMITS.filtered} filtered layers.`,
+    description: `A procedural wallpaper: layers of primitives whose colors are palette roles, so the scene re-themes with any look. Validators also cap the total at ${LIMITS.elements} estimated elements (a mirroring water layer doubles the total before it), ${LIMITS.filtered} filtered layers and ${LIMITS.water} water layers.`,
     type: "object",
     additionalProperties: false,
     required: ["version", "layers"],

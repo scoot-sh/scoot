@@ -23,7 +23,7 @@ export interface ContrastPair {
   passApca: boolean
 }
 
-function pair(
+export function pair(
   name: string,
   fg: string,
   bg: string,

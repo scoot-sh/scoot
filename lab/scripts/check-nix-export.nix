@@ -6,13 +6,20 @@
 #   nix eval --impure --json --expr 'import ./check-nix-export.nix { repo = "/abs/repo"; stubs = "/abs/stubs.nix"; bundles = "dir1:dir2"; }'
 #
 # Per bundle it returns what it checked; any failure aborts the eval.
+#
+# The bundle is evaluated as a user would import it: the harness supplies
+# only stub packages, never programs.scoot.enable, so look.nix must turn on
+# what it needs itself. A second evaluation adds a user module that sets
+# keys look.nix also sets, and checks the user's values win (look.nix sets
+# every leaf with lib.mkDefault): lists replace, scalars do not conflict.
 {
   repo,
   stubs,
   bundles,
 }:
 let
-  flake = builtins.getFlake "git+file://${repo}";
+  # path:, not git+file:, so a git worktree (whose .git is a file) works too.
+  flake = builtins.getFlake "path:${repo}";
   nixpkgs = flake.inputs.nixpkgs;
   system = builtins.currentSystem;
   fake =
@@ -42,8 +49,8 @@ let
       bundle = /. + dir;
       manifest = builtins.fromTOML (builtins.readFile (bundle + "/look.toml"));
       name = manifest.name;
-      eval = lib.evalModules {
-        modules = [
+      evalWith = extra: lib.evalModules {
+        modules = extra ++ [
           (/. + repo + "/nix/modules/home.nix")
           (/. + repo + "/nix/modules/scootbar-home.nix")
           (/. + repo + "/nix/modules/scootlaunch-home.nix")
@@ -52,7 +59,6 @@ let
           s.homeStubs
           {
             programs.scoot = {
-              enable = true;
               package = fake "scoot";
               lookPackage = fake "scoot-look";
               wallpaper.package = fake "scootbg";
@@ -63,7 +69,19 @@ let
         ];
         specialArgs = { inherit pkgs; };
       };
-      cfg = eval.config;
+      cfg = (evalWith [ ]).config;
+      # A user's own config, overlapping what look.nix sets.
+      user = {
+        programs.scoot.settings.layout.gap = 3;
+        programs.scoot.settings.layout.column_widths = [ 0.5 ];
+        programs.scoot.settings.animation.enabled = true;
+        programs.scootbar.settings.left = [ "clock" ];
+        programs.scootbar.settings.bar.height = 40;
+        programs.scootlaunch.settings.rows = 5;
+        programs.scootnotify.settings.width_px = 333;
+      };
+      ucfg = (evalWith [ user ]).config;
+      ufailing = map (a: a.message) (lib.filter (a: !a.assertion) ucfg.assertions);
       failing = map (a: a.message) (lib.filter (a: !a.assertion) cfg.assertions);
       wallpaper = manifest.wallpaper.image or null;
     in
@@ -71,6 +89,16 @@ let
     assert lib.assertMsg (cfg.programs.scoot.look == name) "${name}: programs.scoot.look is ${toString cfg.programs.scoot.look}";
     assert lib.assertMsg (cfg.xdg.configFile."scoot/look-default".text == name) "${name}: look-default is not the look";
     assert lib.assertMsg (cfg.xdg.dataFile ? "scoot/looks/${name}") "${name}: the look directory is not linked into the catalog";
+    assert lib.assertMsg cfg.programs.scoot.enable "${name}: look.nix does not turn on programs.scoot.enable";
+    assert lib.assertMsg (ufailing == [ ]) "${name}: failing assertions with a user override: ${builtins.toJSON ufailing}";
+    assert lib.assertMsg (ucfg.programs.scoot.settings.layout.gap == 3) "${name}: a user's layout.gap does not win";
+    assert lib.assertMsg (ucfg.programs.scoot.settings.layout.column_widths == [ 0.5 ]) "${name}: column_widths concatenated: ${builtins.toJSON ucfg.programs.scoot.settings.layout.column_widths}";
+    assert lib.assertMsg (ucfg.programs.scoot.settings.animation.enabled == true) "${name}: a user's animation.enabled does not win";
+    assert lib.assertMsg (ucfg.programs.scootbar.settings.left == [ "clock" ]) "${name}: bar left concatenated: ${builtins.toJSON ucfg.programs.scootbar.settings.left}";
+    assert lib.assertMsg (ucfg.programs.scootbar.settings.bar.height == 40) "${name}: a user's bar.height does not win";
+    assert lib.assertMsg (ucfg.programs.scootlaunch.settings.rows == 5) "${name}: a user's launcher rows do not win";
+    assert lib.assertMsg (ucfg.programs.scootnotify.settings.width_px == 333) "${name}: a user's notify width does not win";
+    assert lib.assertMsg (ucfg.programs.scoot.settings.layout.default_column_width == cfg.programs.scoot.settings.layout.default_column_width) "${name}: keys the user did not set are lost";
     assert lib.assertMsg (wallpaper == null || builtins.pathExists (bundle + "/${wallpaper}")) "${name}: wallpaper ${toString wallpaper} is missing beside look.toml";
     {
       inherit name wallpaper;
@@ -86,6 +114,12 @@ let
       barFile = builtins.isString (toString cfg.programs.scootbar.configFile);
       launchFile = builtins.isString (toString cfg.programs.scootlaunch.configFile);
       notifyFile = builtins.isString (toString cfg.programs.scootnotify.configFile);
+      userOverride = {
+        gap = ucfg.programs.scoot.settings.layout.gap;
+        column_widths = ucfg.programs.scoot.settings.layout.column_widths;
+        barLeft = ucfg.programs.scootbar.settings.left;
+        barFile = builtins.isString (toString ucfg.programs.scootbar.configFile);
+      };
     };
 in
 map check (lib.splitString ":" bundles)

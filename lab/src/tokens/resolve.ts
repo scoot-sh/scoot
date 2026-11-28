@@ -4,6 +4,7 @@
 // app defaults < look fragment < `apps.<app>` < the user's own config file.
 
 import { gradientStops } from "./color"
+import { hasOwn } from "./grammar"
 import type { DesktopConfig } from "./desktop"
 import { PALETTE_ROLES, type Fill, type Look, type Motion, type PaletteRole, type Shadow, type WallpaperMode } from "./schema"
 
@@ -120,8 +121,8 @@ export function resolveExtends(look: Look, catalog: (name: string) => Look | und
   if (files) merged.fonts.files = { ...merged.fonts.files, ...files }
   if (nix) merged.fonts.nix = { ...merged.fonts.nix, ...nix }
   for (const t of WHOLE) if (child[t] !== undefined) (merged as unknown as Record<string, unknown>)[t] = child[t]
-  for (const [app, table] of Object.entries(child.apps)) merged.apps[app] = { ...merged.apps[app], ...table }
-  for (const [name, table] of Object.entries(child.targets)) merged.targets[name] = { ...merged.targets[name], ...table }
+  for (const [app, table] of Object.entries(child.apps)) merged.apps[app] = { ...(hasOwn(merged.apps, app) ? merged.apps[app] : {}), ...table }
+  for (const [name, table] of Object.entries(child.targets)) merged.targets[name] = { ...(hasOwn(merged.targets, name) ? merged.targets[name] : {}), ...table }
   if (child.lab) merged.lab = { ...merged.lab, ...child.lab }
   delete merged.extends
   return merged
@@ -190,7 +191,7 @@ export function resolveLook(look: Look): ResolvedLook {
 
 // --- per-app effective values ----------------------------------------------
 
-const app = (look: Look, name: string) => look.apps[name] ?? {}
+const app = (look: Look, name: string) => (hasOwn(look.apps, name) ? look.apps[name]! : {})
 const num = (v: unknown, d: number) => (typeof v === "number" ? v : d)
 const str = <T extends string>(v: unknown, d: T): T => (typeof v === "string" ? (v as T) : d)
 const bool = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : d)

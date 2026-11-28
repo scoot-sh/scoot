@@ -34,7 +34,9 @@ describe("nix printer", () => {
     const p = presetByName("linen")!
     const nix = bundleOf(p.look, p.desktop).nix
     expect(nix).toContain("looks = [ ./. ];")
-    expect(nix).toContain('look = "linen";')
+    expect(nix).toContain('programs.scoot.look = lib.mkDefault "linen";')
+    expect(nix).toContain("gap = lib.mkDefault ")
+    expect(nix).toMatch(/^{ lib, \.\.\. }:$/m)
     expect(nix).toContain("programs.scootbar.settings")
     expect(nix).toContain("#   lab.window-glass")
   })

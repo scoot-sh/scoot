@@ -78,6 +78,8 @@ const stacked = computed(() => {
 })
 const drawn = computed(() => drawnGaps(state.look))
 const modified = computed(() => PRESETS.some((x) => x.name === state.basePreset) && isModified())
+const renamed = computed(() => state.look.name !== state.basePreset)
+const basePresetTitle = computed(() => PRESETS.find((x) => x.name === state.basePreset)?.look.title ?? state.basePreset)
 </script>
 
 <template>
@@ -89,8 +91,11 @@ const modified = computed(() => PRESETS.some((x) => x.name === state.basePreset)
           <Select v-model="lookName">
             <SelectTrigger aria-label="Look" class="l-chip look-trigger">
               <span class="dot" :style="{ background: state.look.palette.accent }" />
-              <SelectValue />
-              <span v-if="modified" class="edited">edited</span>
+              <!-- A generated or imported look under its own name, with the preset it started from. -->
+              <span v-if="renamed" class="look-own">{{ state.look.title || state.look.name }}</span>
+              <SelectValue v-else />
+              <span v-if="renamed" class="edited">from {{ basePresetTitle }}</span>
+              <span v-else-if="modified" class="edited">edited</span>
               <span class="l-chev">▾</span>
             </SelectTrigger>
             <SelectContent class="l-menu">

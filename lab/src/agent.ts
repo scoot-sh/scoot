@@ -26,6 +26,8 @@ import { importLook } from "./tokens/toml"
 import { validateLook } from "./tokens/validate"
 import { composeWallpaper, critique, exportBundle, generateLook, seedLook, wallpaperFile } from "./design"
 import { describeCatalog, sceneJsonSchema, validateSpec } from "./wallpaper/spec.ts"
+import { describeTokens, fontWarning } from "./tokens/describe"
+import { CHUNK_MAX } from "./design"
 
 export const agent = createAgent()
 
@@ -76,19 +78,28 @@ export const lab = {
   getToken(path: string, slot: Slot = "a") {
     return getToken(path, slot)
   },
-  /** Set one token (palette.accent, apps.scootbar.bar.padding, lab.hairline, desktop.layout.gap). */
+  /** Set one token (palette.accent, apps.scootbar.bar.padding, lab.hairline, desktop.layout.gap). Warns about fonts the lab does not bundle. */
   setToken(path: string, value: unknown, slot: Slot = "a") {
     const error = setToken(path, value, slot)
-    return error ? { ok: false, error } : { ok: true, value: getToken(path, slot) }
+    if (error) return { ok: false, error }
+    const warning = fontWarning(path, value)
+    return warning ? { ok: true, value: getToken(path, slot), warnings: [warning] } : { ok: true, value: getToken(path, slot) }
   },
-  /** Set several tokens at once; stops at the first refusal. */
+  /** Set several tokens at once; stops at the first refusal (the ones before it stay set). */
   setTokens(tokens: Record<string, unknown>, slot: Slot = "a") {
     if (!tokens || typeof tokens !== "object" || Array.isArray(tokens)) return { ok: false, error: "tokens must be an object of path → value" }
+    const warnings: string[] = []
     for (const [path, value] of Object.entries(tokens)) {
       const error = setToken(path, value, slot)
-      if (error) return { ok: false, error }
+      if (error) return { ok: false, error, ...(warnings.length ? { warnings } : {}) }
+      const w = fontWarning(path, value)
+      if (w) warnings.push(w)
     }
-    return { ok: true }
+    return warnings.length ? { ok: true, warnings } : { ok: true }
+  },
+  /** Every settable token path with its type, range, options and fallback; palette roles; bundled fonts. */
+  describeTokens() {
+    return describeTokens()
   },
   /** Repaint a slot from three seeds; keeps fonts, shape, effects, wallpaper. */
   generateFromSeeds(seeds: { base: string; accent: string; contrast?: number }, slot: Slot = "a") {
@@ -167,6 +178,13 @@ export const lab = {
   wallpaperSchema() {
     return sceneJsonSchema()
   },
+  /** A look's own scene spec (defaults filled), to read and remix. */
+  presetScene(name: string) {
+    const withScene = PRESETS.filter((p) => p.look.lab?.["wallpaper-scene"])
+    const p = typeof name === "string" ? withScene.find((x) => x.name === name) : undefined
+    if (!p) return { ok: false, error: `no scene for ${String(name)}; looks with one: ${withScene.map((x) => x.name).join(", ")}` }
+    return { ok: true, name: p.name, scene: JSON.parse(JSON.stringify(p.look.lab!["wallpaper-scene"])) }
+  },
   /** Check a scene spec without applying it: errors, or the spec with defaults filled. */
   validateWallpaper(spec: unknown) {
     const r = validateSpec(spec)
@@ -184,8 +202,8 @@ export const lab = {
   critique(slot: Slot = "a") {
     return critique(slot)
   },
-  /** The wallpaper as an image data URL: { type: "png" | "webp", width }. */
-  wallpaperFile(opts: { slot?: Slot; type?: "webp" | "png"; width?: number } = {}) {
+  /** The wallpaper as an image: the whole data URL, or with offset/length a base64 chunk. */
+  wallpaperFile(opts: { slot?: Slot; type?: "webp" | "png"; width?: number; offset?: number; length?: number } = {}) {
     return wallpaperFile(opts ?? {})
   },
   /** Every gap effect: id, description, CPU cost. */
@@ -279,18 +297,70 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   { name: "lab_wallpaper_schema", description: "The JSON Schema (draft 2020-12) of a wallpaper scene spec.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.wallpaperSchema() },
   { name: "lab_validate_wallpaper", description: "Check a scene spec without applying it: errors, or the spec with defaults filled.", inputSchema: { type: "object", properties: { spec: { type: "object" } }, required: ["spec"] }, readOnly: true, run: (i) => lab.validateWallpaper(i.spec) },
   { name: "lab_compose_wallpaper", description: "Validate, render and apply a scene spec (JSON: version 1, seed, layers of catalog primitives colored by palette roles) as a slot's wallpaper. Returns errors or where the subjects landed.", inputSchema: { type: "object", properties: { spec: { type: "object" }, slot: { enum: ["a", "b"] } }, required: ["spec"] }, run: (i) => lab.composeWallpaper(i.spec, (i.slot as Slot) ?? "a") },
-  { name: "lab_generate_look", description: "Build a whole look in slot a: seeds { base, accent, contrast? }, name ([a-z0-9-]), optional title, description, wallpaperSpec (a scene spec) and from (a lab look to start from).", inputSchema: { type: "object", properties: { seeds: { type: "object" }, name: { type: "string" }, title: { type: "string" }, description: { type: "string" }, wallpaperSpec: { type: "object" }, from: { type: "string" } }, required: ["seeds", "name"] }, run: (i) => lab.generateLook(i) },
-  { name: "lab_critique", description: "Machine-readable checks on a slot's look: validation, contrast failures, gap effects and their CPU cost, bar-band calmness of the wallpaper, and whether its focal subjects land where wallpaper is visible. `issues` lists what to fix.", inputSchema: { type: "object", properties: { slot: { enum: ["a", "b"] } } }, readOnly: true, run: (i) => lab.critique((i.slot as Slot) ?? "a") },
-  { name: "lab_wallpaper_file", description: "The slot's wallpaper as an image data URL (type png or webp, width 64-3840), to look at or save as the look's wallpaper file.", inputSchema: { type: "object", properties: { slot: { enum: ["a", "b"] }, type: { enum: ["png", "webp"] }, width: { type: "integer" } } }, readOnly: true, run: (i) => lab.wallpaperFile(i as { slot?: Slot; type?: "webp" | "png"; width?: number }) },
+  {
+    name: "lab_generate_look",
+    description:
+      "Build a whole look in slot a from three seeds, a name and optionally a wallpaper scene spec. It starts from a lab look (from; default hearth for dark seeds, linen for light) and keeps its fonts, shape, effects, gap-effect tokens and desktop config; the result's `inherited` lists exactly what was kept. from: null is a clean start (scoot defaults, no gap effects). The look picker shows the new name.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        seeds: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            base: { type: "string", pattern: "^#[0-9a-fA-F]{6}$", description: "the background; its lightness sets dark or light polarity" },
+            accent: { type: "string", pattern: "^#[0-9a-fA-F]{6}$", description: "the accent (nudged until it reaches contrast on the background)" },
+            contrast: { type: "number", minimum: 30, maximum: 100, default: 60, description: "30 soft to 100 maximal: text, dim and accent contrast targets scale with it" },
+          },
+          required: ["base", "accent"],
+        },
+        name: { type: "string", pattern: "^[a-z0-9-]{1,32}$", description: "the look's name (not a preset's)" },
+        title: { type: "string", maxLength: 120 },
+        description: { type: "string", maxLength: 120 },
+        wallpaperSpec: { ...sceneSubschema(), description: "a scene spec (lab_wallpaper_schema); default: the base look's scene, re-themed; none for a clean start" },
+        from: { anyOf: [{ enum: PRESETS.filter((p) => p.origin === "lab").map((p) => p.name) }, { type: "null" }], description: "the lab look to start from, or null for a clean start" },
+        base: { anyOf: [{ enum: PRESETS.filter((p) => p.origin === "lab").map((p) => p.name) }, { type: "null" }], description: "the same as from" },
+      },
+      required: ["seeds", "name"],
+    },
+    run: (i) => lab.generateLook(i),
+  },
+  { name: "lab_critique", description: "Machine-readable checks on a slot's look: validation; palette contrast (WCAG and APCA); contrast as the scene draws it in both modes (bar over the wallpaper, launcher rows and selected row, popups, notification cards); gap effects and the CPU cost of what the current mode draws; bar-band calmness; whether each focal subject is visible. `issues` lists every failure as a sentence.", inputSchema: { type: "object", properties: { slot: { enum: ["a", "b"] } } }, readOnly: true, run: (i) => lab.critique((i.slot as Slot) ?? "a") },
+  {
+    name: "lab_wallpaper_file",
+    description: `The slot's wallpaper image, as base64 in chunks: call with offset 0, then with offset = next until next is null, and concatenate data. { type: "webp", width: 1920 } at the 1920x1080 output is the file the exported look names (lab_export_look's wallpaperFile); width 2560 or 3840 renders the same scene for larger outputs. length defaults to and is capped at ${CHUNK_MAX} characters.`,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        slot: { enum: ["a", "b"] },
+        type: { enum: ["webp", "png"], default: "webp" },
+        width: { type: "integer", minimum: 64, maximum: 3840, description: "pixels; height follows the output's aspect. Default: the output's width" },
+        offset: { type: "integer", minimum: 0, default: 0 },
+        length: { type: "integer", minimum: 1, maximum: CHUNK_MAX, default: CHUNK_MAX },
+      },
+    },
+    readOnly: true,
+    run: (i) => lab.wallpaperFile({ ...(i as { slot?: Slot; type?: "webp" | "png"; width?: number; length?: number }), offset: typeof i.offset === "number" ? i.offset : 0 }),
+  },
+  { name: "lab_preset_scene", description: "A look's own wallpaper scene spec (defaults filled), to read and remix before lab_compose_wallpaper.", inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] }, readOnly: true, run: (i) => lab.presetScene(String(i.name)) },
+  { name: "lab_describe_tokens", description: "Every settable token path for lab_set_tokens: look leaves, apps.<app>.<key>, lab.* gap tokens and desktop.* config, each with its type, range or options and fallback; the palette roles and what each falls back to; the fonts the lab bundles.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.describeTokens() },
   { name: "lab_scene", description: "Drive the scene: focus-left, focus-right, or workspace with index (0 hero: terminal, music, browser; 1 files, chat, editor; 2 calm; 3 dense).", inputSchema: { type: "object", properties: { action: { enum: ["focus-left", "focus-right", "workspace"] }, index: { type: "integer" } }, required: ["action"] }, run: (i) => lab.scene(i.action as "workspace", (i.index as number) ?? 0) },
   { name: "lab_set_notifications", description: "How many notification cards show, 1 to 4.", inputSchema: { type: "object", properties: { count: { type: "integer" } }, required: ["count"] }, run: (i) => lab.setNotifications(i.count as number) },
   { name: "lab_import_look", description: "Load look.toml text into a slot.", inputSchema: { type: "object", properties: { toml: { type: "string" }, slot: { enum: ["a", "b"] } }, required: ["toml"] }, run: (i) => lab.importLook(String(i.toml), (i.slot as Slot) ?? "a") },
-  { name: "lab_set_tokens", description: "Set tokens by dotted path: palette.accent, fonts.size, shape.radius, apps.scootbar.bar.padding, lab.hairline, desktop.layout.gap. A null value unsets.", inputSchema: { type: "object", properties: { tokens: { type: "object" }, slot: { enum: ["a", "b"] } }, required: ["tokens"] }, run: (i) => lab.setTokens(i.tokens as Record<string, unknown>, (i.slot as Slot) ?? "a") },
+  { name: "lab_set_tokens", description: "Set tokens by dotted path (lab_describe_tokens lists them): palette.accent, fonts.size, shape.radius, apps.scootbar.bar.padding, lab.hairline, desktop.layout.gap. A null value unsets. Stops at the first refusal; warns about fonts the lab does not bundle.", inputSchema: { type: "object", properties: { tokens: { type: "object" }, slot: { enum: ["a", "b"] } }, required: ["tokens"] }, run: (i) => lab.setTokens(i.tokens as Record<string, unknown>, (i.slot as Slot) ?? "a") },
   { name: "lab_generate_from_seeds", description: "Repaint a look from three seeds (base, accent hex; contrast 30-100) in OKLCH, keeping fonts, shape and wallpaper.", inputSchema: { type: "object", properties: { base: { type: "string" }, accent: { type: "string" }, contrast: { type: "number" }, slot: { enum: ["a", "b"] } }, required: ["base", "accent"] }, run: (i) => lab.generateFromSeeds({ base: String(i.base), accent: String(i.accent), contrast: Number(i.contrast ?? 60) }, (i.slot as Slot) ?? "a") },
   { name: "lab_toggle_surface", description: `Show or hide a surface: ${SURFACES.join(", ")}.`, inputSchema: { type: "object", properties: { name: { enum: [...SURFACES] }, on: { type: "boolean" } }, required: ["name"] }, run: (i) => lab.toggleSurface(i.name as SurfaceKey, i.on as boolean | undefined) },
   { name: "lab_set_fidelity", description: "native = only what scoot draws today; aspirational = also draw (badged) gap effects.", inputSchema: { type: "object", properties: { mode: { enum: ["native", "aspirational"] } }, required: ["mode"] }, run: (i) => lab.setFidelity(i.mode as "native" | "aspirational") },
   { name: "lab_gaps", description: "Every gap effect id with its description and CPU cost.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.gaps() },
 ]
+/** The scene schema without its document-level $schema and $id, to nest in a tool's input schema. */
+function sceneSubschema(): Record<string, unknown> {
+  const { $schema: _s, $id: _i, ...rest } = sceneJsonSchema() as Record<string, unknown>
+  return rest
+}
+
 const labTools = new AbortController()
 for (const tool of LAB_TOOLS) {
   document.modelContext

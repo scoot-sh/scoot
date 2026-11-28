@@ -189,7 +189,7 @@ export function leafTouches(leaf: LabLeaf, id: string): boolean {
 
 /** The gap a set leaf switches on: its value's own gap, else the leaf's. */
 export function gapOf(leaf: LabLeaf, value: unknown): GapId {
-  return (typeof value === "string" && leaf.gapByValue?.[value]) || leaf.gap
+  return (typeof value === "string" && leaf.gapByValue && Object.prototype.hasOwnProperty.call(leaf.gapByValue, value) && leaf.gapByValue[value]) || leaf.gap
 }
 
 /**

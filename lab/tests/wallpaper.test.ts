@@ -6,7 +6,7 @@ import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import { CATALOG } from "../src/wallpaper/catalog"
 import { derivePalette, ROLES } from "../src/wallpaper/palette"
-import { defaultGeometry, renderSpec } from "../src/wallpaper/render"
+import { defaultGeometry, RENDER_LIMITS, renderSpec } from "../src/wallpaper/render"
 import { describeCatalog, LIMITS, sceneJsonSchema, validateSpec } from "../src/wallpaper/spec"
 import { bundleOf } from "../src/design"
 import { presetByName, PRESETS } from "../src/tokens/presets"
@@ -107,6 +107,78 @@ describe("scene spec validator", () => {
   })
 })
 
+describe("water and the render budget", () => {
+  const heavy = { type: "halftone", step: 10 }
+  it("counts a mirror as doubling everything before it", () => {
+    const one = validateSpec(minimal([heavy])).elements
+    const mirrored = validateSpec(minimal([heavy, { type: "water", mirror: 0.4 }])).elements
+    expect(mirrored).toBeGreaterThanOrEqual(2 * one)
+    // No mirror, no copy.
+    expect(validateSpec(minimal([heavy, { type: "water", mirror: 0 }])).elements).toBeLessThan(2 * one)
+  })
+  it("refuses a heavy layer under many water layers, fast", () => {
+    const t0 = performance.now()
+    const r = validateSpec(minimal([heavy, ...Array.from({ length: 12 }, () => ({ type: "water" }))]))
+    expect(r.spec).toBeNull()
+    expect(r.errors.join()).toContain(`at most ${LIMITS.water} water layers`)
+    expect(r.errors.join()).toContain("too heavy")
+    // Two mirrors over a heavy layer pass the water cap but not the budget.
+    const two = validateSpec(minimal([heavy, { type: "water" }, { type: "water" }]))
+    expect(two.spec).toBeNull()
+    expect(two.errors.join()).toContain("too heavy")
+    expect(performance.now() - t0).toBeLessThan(200)
+  })
+  it("counts the ripple mask at its densest", () => {
+    const spec = validateSpec(minimal([{ type: "sky" }, { type: "water", y: 0, ripple: 2 }])).spec!
+    const est = validateSpec(spec).elements
+    const svg = renderSpec(spec, dark, { w: 1280, h: 800, barBottom: 0, open: { x0: 860, x1: 1280 } }).svg
+    const rects = svg.match(/<rect /g)!.length
+    expect(est).toBeGreaterThanOrEqual(rects)
+  })
+  it("renders the heaviest spec the validator accepts within the render limits", () => {
+    // Just under the element budget, with both mirrors.
+    const spec = validateSpec(minimal([{ type: "halftone", step: 12 }, { type: "stars", count: 600 }, { type: "water", ripple: 2 }, { type: "water", y: 0.9, ripple: 2 }]))
+    expect(spec.errors).toEqual([])
+    const t0 = performance.now()
+    const r = renderSpec(spec.spec!, dark, defaultGeometry())
+    expect(r.errors).toEqual([])
+    expect(r.svg.length).toBeLessThan(RENDER_LIMITS.chars)
+    expect(performance.now() - t0).toBeLessThan(RENDER_LIMITS.ms)
+  })
+  it("stops a render past its limits with an error, never a throw", () => {
+    // A spec built by hand, bypassing the validator: twelve mirrors.
+    const spec = { ...validateSpec(minimal([heavy])).spec!, layers: [validateSpec(minimal([heavy])).spec!.layers[0]!, ...Array.from({ length: 12 }, () => validateSpec(minimal([{ type: "water" }])).spec!.layers[0]!)] }
+    const t0 = performance.now()
+    let r: ReturnType<typeof renderSpec> | undefined
+    expect(() => (r = renderSpec(spec, dark, defaultGeometry()))).not.toThrow()
+    expect(r!.errors.join()).toContain("render limit")
+    expect(r!.svg.length).toBeLessThan(RENDER_LIMITS.chars + 100_000)
+    expect(performance.now() - t0).toBeLessThan(3000)
+    // A tight limit stops a normal scene too, keeping the layers that fit.
+    const small = renderSpec(validateSpec(presetByName("hearth")!.look.lab!["wallpaper-scene"]).spec!, dark, defaultGeometry(), undefined, { chars: 20_000, ms: 10_000 })
+    expect(small.errors.join()).toContain("render limit")
+    expect(small.svg.length).toBeLessThan(40_000)
+  })
+})
+
+describe("inherited names are not params (B2)", () => {
+  it("refuses Object.prototype members as layer params", () => {
+    for (const k of ["toString", "hasOwnProperty", "valueOf", "__defineGetter__", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString"]) {
+      const r = validateSpec(minimal([{ type: "sun", [k]: 1 }]))
+      expect(r.spec, k).toBeNull()
+      expect(r.errors.join(), k).toContain(`layers[0].${k}: unknown param`)
+    }
+  })
+  it("refuses inherited names as layer types, roles, anchors and enum values", () => {
+    expect(validateSpec(minimal([{ type: "toString" }])).spec).toBeNull()
+    expect(validateSpec(minimal([{ type: "constructor" }])).spec).toBeNull()
+    expect(validateSpec(minimal([{ type: "sun", top: "toString" }])).spec).toBeNull()
+    expect(validateSpec(minimal([{ type: "sun", x: "valueOf" }])).spec).toBeNull()
+    expect(validateSpec(minimal([{ type: "peak", light: "toString" }])).spec).toBeNull()
+    expect(validateSpec({ ...minimal([{ type: "sky" }]), pin: { toString: "#ffffff" } }).spec).toBeNull()
+  })
+})
+
 describe("JSON Schema and catalog", () => {
   const schema = sceneJsonSchema() as { properties: { layers: { items: { oneOf: { properties: Record<string, { minimum?: number; maximum?: number; enum?: unknown[]; anyOf?: unknown[] }> }[] } } } }
   it("has one branch per primitive, every param bounded", () => {
@@ -187,6 +259,6 @@ describe("round trip", () => {
     expect(back.look!.lab!["wallpaper-scene"]).toEqual(spec)
     const b = bundleOf(back.look!, p.desktop)
     expect(JSON.parse(b.scene!)).toEqual(spec)
-    expect(b.nix).toContain('look = "nocturne";')
+    expect(b.nix).toContain('programs.scoot.look = lib.mkDefault "nocturne";')
   })
 })

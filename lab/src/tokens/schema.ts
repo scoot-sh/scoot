@@ -299,7 +299,10 @@ export function appValueKind(app: string, key: string): LeafKind | null {
   const allow = hasOwn(APP_ALLOWLIST, app) ? APP_ALLOWLIST[app]! : null
   if (!allow) return null
   if (hasOwn(allow, key)) return allow[key]!
-  if (app === "scoot" && isWallpaperOverrideKey(key)) return WALLPAPER_OVERRIDE_KIND[key.slice(key.lastIndexOf(".") + 1)] ?? null
+  if (app === "scoot" && isWallpaperOverrideKey(key)) {
+    const leaf = key.slice(key.lastIndexOf(".") + 1)
+    return hasOwn(WALLPAPER_OVERRIDE_KIND, leaf) ? WALLPAPER_OVERRIDE_KIND[leaf]! : null
+  }
   return null
 }
 

@@ -1,0 +1,125 @@
+// Whole-look actions are atomic: a refused or failing spec changes nothing,
+// in the store or in what the page saves, and a bad spec saved by an
+// earlier build falls back cleanly at load.
+import { nextTick } from "vue"
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+
+// A localStorage the store can save to (node has none).
+const saved = new Map<string, string>()
+;(globalThis as { localStorage?: unknown }).localStorage = {
+  getItem: (k: string) => saved.get(k) ?? null,
+  setItem: (k: string, v: string) => void saved.set(k, v),
+  removeItem: (k: string) => void saved.delete(k),
+}
+
+// renderFor, failing for a spec named "boom": a render that fails after validation.
+vi.mock("../src/scene/wallpaper", async (orig) => {
+  const m = await orig<typeof import("../src/scene/wallpaper")>()
+  return {
+    ...m,
+    renderFor: (t: Parameters<typeof m.renderFor>[0], spec: { name?: string }, size?: { w: number; h: number }) => {
+      const r = m.renderFor(t, spec, size)
+      return r && spec?.name === "boom" ? { ...r, errors: ["layers[0] (sky): boom"] } : r
+    },
+  }
+})
+
+type Design = typeof import("../src/design")
+type State = typeof import("../src/state")
+let d: Design
+let st: State
+const KEY = "scoot-lab:v1"
+const heavyWater = { version: 1, layers: [{ type: "halftone", step: 6 }, ...Array.from({ length: 12 }, () => ({ type: "water" }))] }
+const sky = (name?: string) => ({ version: 1, ...(name ? { name } : {}), layers: [{ type: "sky" }, { type: "sun" }] })
+
+beforeAll(async () => {
+  st = await import("../src/state")
+  d = await import("../src/design")
+})
+beforeEach(async () => {
+  st.state.drafts = {}
+  st.applyPreset("hearth", "a", { fresh: true })
+  st.state.compare = null
+  await nextTick()
+})
+
+const snapshot = () => JSON.stringify({ look: st.state.look, desktop: st.state.desktop, base: st.state.basePreset, drafts: st.state.drafts })
+
+describe("composeWallpaper", () => {
+  it("refuses a heavy layer under many water layers, fast, and changes nothing", async () => {
+    const before = snapshot()
+    const stored = saved.get(KEY)
+    const t0 = performance.now()
+    const r = d.composeWallpaper(heavyWater)
+    expect(performance.now() - t0).toBeLessThan(200)
+    expect(r.ok).toBe(false)
+    await nextTick()
+    expect(snapshot()).toBe(before)
+    expect(saved.get(KEY)).toBe(stored)
+  })
+  it("a spec that fails to render leaves the look and storage unchanged", async () => {
+    await nextTick()
+    const before = snapshot()
+    const stored = saved.get(KEY)
+    const r = d.composeWallpaper(sky("boom"))
+    expect(r.ok).toBe(false)
+    expect((r as { errors?: string[] }).errors?.join()).toContain("boom")
+    await nextTick()
+    expect(snapshot()).toBe(before)
+    expect(saved.get(KEY)).toBe(stored)
+  })
+  it("a good spec takes and is saved", async () => {
+    const r = d.composeWallpaper(sky())
+    expect(r.ok).toBe(true)
+    await nextTick()
+    expect(st.state.look.wallpaper?.image).toMatch(/^wallpaper-[0-9a-f]{8}\.webp$/)
+    expect(JSON.parse(saved.get(KEY)!).look.lab["wallpaper-scene"].layers).toHaveLength(2)
+  })
+})
+
+describe("generateLook", () => {
+  const seeds = { base: "#14161c", accent: "#e0a458", contrast: 65 }
+  it("is atomic: a failing wallpaper leaves slot A, the base preset and drafts as they were", async () => {
+    st.state.look.title = "edited hearth" // a draft to keep
+    await nextTick()
+    const before = snapshot()
+    const stored = saved.get(KEY)
+    const r = d.generateLook({ seeds, name: "harbor", wallpaperSpec: sky("boom") })
+    expect(r.ok).toBe(false)
+    await nextTick()
+    expect(snapshot()).toBe(before)
+    expect(saved.get(KEY)).toBe(stored)
+  })
+  it("refuses the B1 spec before touching anything", () => {
+    const before = snapshot()
+    expect(d.generateLook({ seeds, name: "harbor", wallpaperSpec: heavyWater }).ok).toBe(false)
+    expect(snapshot()).toBe(before)
+  })
+  it("says what it inherited, and starts clean with from: null", () => {
+    const r = d.generateLook({ seeds, name: "harbor" }) as Extract<ReturnType<Design["generateLook"]>, { ok: true }>
+    expect(r.ok).toBe(true)
+    expect(r.inherited.from).toBe("hearth")
+    expect(r.inherited.wallpaper).toBe("base scene")
+    expect(r.note).toContain("from: null")
+    const clean = d.generateLook({ seeds, name: "harbor", base: null }) as typeof r
+    expect(clean.ok).toBe(true)
+    expect(clean.from).toBeNull()
+    expect(clean.inherited.lab).toEqual([])
+    expect(clean.inherited.apps).toEqual([])
+    expect(clean.inherited.wallpaper).toBe("none")
+    expect(st.state.look.lab?.["wallpaper-scene"]).toBeUndefined()
+    expect(st.state.look.name).toBe("harbor")
+    expect(d.generateLook({ seeds, name: "harbor", from: "hearth", base: "linen" }).ok).toBe(false)
+  })
+})
+
+describe("a bad spec saved by an earlier build", () => {
+  it("falls back cleanly at load: the look comes back without the scene", () => {
+    const look = JSON.parse(JSON.stringify(st.state.look))
+    look.title = "restored"
+    look.lab = { ...(look.lab ?? {}), "wallpaper-scene": heavyWater }
+    st.restoreState(JSON.stringify({ look, basePreset: "hearth", desktop: st.state.desktop, fidelity: "aspirational", drafts: {} }))
+    expect(st.state.look.title).toBe("restored")
+    expect(st.state.look.lab?.["wallpaper-scene"]).toBeUndefined()
+  })
+})

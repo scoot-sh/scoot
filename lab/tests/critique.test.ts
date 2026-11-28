@@ -1,0 +1,81 @@
+// critique() scores what the scene draws, in both modes, and lists every
+// failure in `issues`; the launcher's selected row stays readable for any
+// seeded palette.
+import { beforeEach, describe, expect, it } from "vitest"
+import { critique, generateLook } from "../src/design"
+import { applyPreset, state } from "../src/state"
+import { drawnPairs, selectedRow } from "../src/scene/drawn"
+import { buildTheme } from "../src/scene/theme"
+import { contrastRatio } from "../src/tokens/color"
+import { rng } from "../src/wallpaper/svg"
+
+beforeEach(() => {
+  state.drafts = {}
+  state.fidelity = "aspirational"
+  applyPreset("hearth", "a", { fresh: true })
+})
+
+const themeA = (mode: "native" | "aspirational") => buildTheme(state.look, state.desktop, state.basePreset, mode)
+const row = (mode: "native" | "aspirational") => drawnPairs(themeA(mode)).find((p) => p.name === "launcher: selected row")!
+
+describe("the launcher's selected row", () => {
+  it("the e2e case: deep-sea seeds under a foreground wash", () => {
+    expect(generateLook({ seeds: { base: "#061821", accent: "#4fe3c1", contrast: 70 }, name: "tidepool" }).ok).toBe(true)
+    state.look.lab = { ...(state.look.lab ?? {}), "state-alpha": 0.08 }
+    const t = themeA("aspirational")
+    const c = t.launch.colors
+    // The bug: selection-text (accent-fg, dark) on an 8% wash over a dark panel.
+    const wash = selectedRow(c, c.surface, 0.08)
+    expect(contrastRatio(c["selection-text"], wash.bg)).toBeLessThan(4.5)
+    expect(wash.text).not.toBe(c["selection-text"])
+    expect(row("aspirational").ratio).toBeGreaterThanOrEqual(4.5)
+    expect(row("native").ratio).toBeGreaterThanOrEqual(4.5)
+  })
+  it("reaches 4.5:1 for any seeded palette, either mode, any wash", () => {
+    const r = rng(7)
+    const hex = () => `#${Math.floor(r() * 0xffffff).toString(16).padStart(6, "0")}`
+    for (let i = 0; i < 60; i++) {
+      const seeds = { base: hex(), accent: hex(), contrast: 30 + Math.round(r() * 70) }
+      expect(generateLook({ seeds, name: `seeded-${i}` }).ok).toBe(true)
+      state.look.lab = { ...(state.look.lab ?? {}), "state-alpha": Math.round(r() * 40) / 100 }
+      for (const m of ["native", "aspirational"] as const) expect(row(m).ratio, `${JSON.stringify(seeds)} ${m}`).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+})
+
+describe("critique", () => {
+  it("lists drawn contrast failures, in both modes", async () => {
+    // A launcher text color that only fails on the launcher's own fill.
+    state.look.apps.scootlaunch = { ...(state.look.apps.scootlaunch ?? {}), "colors.foreground": state.look.palette.surface ?? "#2a2a2a", "colors.surface": state.look.palette.surface ?? "#2a2a2a" }
+    const c = await critique()
+    if (!c.ok) throw new Error(c.error)
+    expect(c.contrast.drawn.native.length).toBeGreaterThan(10)
+    expect(c.contrast.drawn.aspirational.find((p) => p.pair === "launcher: rows")!.passWcag).toBe(false)
+    expect(c.issues.some((i) => i.startsWith("contrast: launcher: rows"))).toBe(true)
+  })
+  it("includes APCA failures and covered subjects in issues", async () => {
+    // Dim text that passes WCAG 3:1 on the field but not APCA Lc 45.
+    state.look.palette.dim = "#6e6a64"
+    // A sun under the first window.
+    state.look.lab = { ...(state.look.lab ?? {}), "wallpaper-scene": { version: 1, seed: 1, grain: 0, horizon: 0.72, pin: {}, layers: [{ type: "sky", stops: [[0, "sky-top"], [1, "horizon"]] }, { type: "sun", x: 0.1, y: 0.5, r: 80, top: "sun", bottom: "sun-low", halo: 0, haloColor: "glow", haloOpacity: 0, bands: 0, halftone: "none" }] } as never }
+    const c = await critique()
+    if (!c.ok) throw new Error(c.error)
+    expect(c.contrast.apca.length).toBeGreaterThan(0)
+    expect(c.issues.some((i) => i.startsWith("apca: "))).toBe(true)
+    expect(c.wallpaper.subjects[0]!.visible).toBe(false)
+    expect(c.issues.some((i) => i.includes("the sun at") && i.includes("covered by the window"))).toBe(true)
+  })
+  it("costs follow the fidelity mode", async () => {
+    state.look.lab = { ...(state.look.lab ?? {}), glass: "live" }
+    state.fidelity = "native"
+    const n = await critique()
+    if (!n.ok) throw new Error(n.error)
+    expect(n.mode).toBe("native")
+    expect(Object.values(n.gaps.costs).reduce((a, b) => a + b, 0)).toBe(0)
+    expect(Object.values(n.gaps.setCosts).reduce((a, b) => a + b, 0)).toBeGreaterThan(0)
+    state.fidelity = "aspirational"
+    const a = await critique()
+    if (!a.ok) throw new Error(a.error)
+    expect(Object.values(a.gaps.costs).reduce((x, y) => x + y, 0)).toBeGreaterThan(0)
+  })
+})

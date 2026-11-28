@@ -93,8 +93,13 @@ const B = (v: unknown) => v as boolean
 
 /** A layer that places things on land: a flat height, or the nth line of the last land layer. */
 const ON: Record<string, ParamDef> = {
-  on: { kind: "enum", options: ["y", "land"], default: "land", help: "stand on height `y`, or on a line of the previous ridges/lowpoly/dunes layer" },
-  line: int(-8, 7, -1, "which line of that layer (0 = farthest, -1 = nearest)"),
+  on: {
+    kind: "enum",
+    options: ["y", "land"],
+    default: "land",
+    help: "land: stand on a ridgeline of the nearest ridges, lowpoly or dunes layer listed BEFORE this one (pick it with `line`; with no such layer, falls back to `y`). y: stand on the flat height `y`.",
+  },
+  line: int(-8, 7, -1, "which ridgeline of that layer when on = land (0 = farthest, -1 = nearest; out of range clamps)"),
 }
 function groundAt(p: Params, e: Env, x: number): number {
   if (p.on === "land" && e.lines.length) {
@@ -350,7 +355,7 @@ export const CATALOG: Primitive[] = [
   },
   {
     type: "forest",
-    help: "A row of conifers standing on land or a flat line.",
+    help: "A row of conifers. on: land stands them on a ridgeline of the nearest earlier ridges, lowpoly or dunes layer; on: y on the flat height y.",
     cost: "cheap",
     params: { from: px("x", -0.02, "left end"), to: px("x", 1.02, "right end"), ...ON, y: px("y", 0.85, "height when on = y"), min: num(6, 400, 40, "smallest tree, px"), max: num(6, 600, 110, "tallest tree, px"), color: col("near", "color"), density: num(0.2, 3, 1, "trees per unit") },
     elements: (p) => {
@@ -426,28 +431,41 @@ export const CATALOG: Primitive[] = [
   },
   {
     type: "columns",
-    help: "scoot's signature: columns of light rising at the strip's proportions (1/3, 1/2, 2/3 of a unit).",
+    help: "scoot's signature: columns of light at the strip's proportions (1/3, 1/2, 2/3 of a unit), rising from `bottom` or, with anchor top, hanging from `top` like rays.",
     cost: "cheap",
-    params: { from: px("x", 0.5, "left end"), to: px("x", 0.98, "right end"), top: px("y", 0.2, "highest top"), bottom: px("y", 1, "foot"), count: int(1, 16, 5, "columns"), color: col("glow", "light color"), opacity: num(0, 1, 0.35, "opacity"), blur: num(0, 60, 14, "edge softness, px") },
+    params: {
+      from: px("x", 0.5, "left end"),
+      to: px("x", 0.98, "right end"),
+      top: px("y", 0.2, "highest top (anchor bottom) or where rays hang from (anchor top)"),
+      bottom: px("y", 1, "foot (anchor bottom) or the lowest reach (anchor top)"),
+      anchor: { kind: "enum", options: ["bottom", "top"], default: "bottom", help: "bottom: columns rise from `bottom` with ragged tops; top: rays hang from `top` with ragged ends" },
+      count: int(1, 16, 5, "columns"),
+      color: col("glow", "light color"),
+      opacity: num(0, 1, 0.35, "opacity"),
+      blur: num(0, 60, 14, "edge softness, px"),
+    },
     elements: (p) => N(p.count),
     example: { type: "columns", from: 0.52, to: 0.98, top: 0.18, bottom: 1, count: 5, color: "glow", opacity: 0.35 },
-    render: (p, e) => lightColumns(e.c, { x0: e.x(p.from), x1: e.x(p.to), top: e.y(p.top), bottom: e.y(p.bottom), color: e.color(p.color), opacity: N(p.opacity), seed: e.seed + 901, count: N(p.count), blur: N(p.blur) }),
+    render: (p, e) => lightColumns(e.c, { x0: e.x(p.from), x1: e.x(p.to), top: e.y(p.top), bottom: e.y(p.bottom), color: e.color(p.color), opacity: N(p.opacity), seed: e.seed + 901, count: N(p.count), blur: N(p.blur), anchor: p.anchor === "top" ? "top" : "bottom" }),
   },
   {
     type: "aurora",
     help: "Aurora curtains: thin vertical rays along a wavy band, blurred into light. Columns of light again.",
     cost: "cheap",
-    params: { from: px("x", 0.25, "left end"), to: px("x", 1.05, "right end"), y: px("y", 0.5, "foot of the curtain"), wave: num(0, 300, 90, "wave height, px"), height: num(20, 900, 380, "ray height, px"), foot: col("accent-2", "bright foot color"), crown: col("accent", "crown color"), opacity: num(0, 1, 0.55, "opacity"), rays: int(10, 260, 150, "rays") },
+    params: { from: px("x", 0.25, "left end"), to: px("x", 1.05, "right end"), y: px("y", 0.5, "foot of the curtain"), wave: num(0, 300, 90, "wave height, px"), height: num(20, 900, 380, "ray height, px"), foot: col("accent-2", "bright foot color"), crown: col("accent", "crown color"), opacity: num(0, 1, 0.55, "opacity"), rays: int(10, 260, 150, "rays"), fade: { kind: "enum", options: ["up", "down"], default: "up", help: "up: bright at the foot, fading up into the crown color; down: bright at the crown, fading down to the foot" } },
     elements: (p) => N(p.rays),
     example: { type: "aurora", from: 0.3, to: 1.05, y: 0.48, wave: 90, height: 360, foot: "accent-2", crown: "accent", opacity: 0.55, rays: 150 },
-    render: (p, e) => aurora(e.c, { x0: e.x(p.from), x1: e.x(p.to), y: e.y(p.y), amp: N(p.wave), height: N(p.height), colors: [e.color(p.foot), e.color(p.crown)], opacity: N(p.opacity), seed: e.seed + 1001, rays: N(p.rays) }),
+    render: (p, e) => aurora(e.c, { x0: e.x(p.from), x1: e.x(p.to), y: e.y(p.y), amp: N(p.wave), height: N(p.height), colors: [e.color(p.foot), e.color(p.crown)], opacity: N(p.opacity), seed: e.seed + 1001, rays: N(p.rays), fade: p.fade === "down" ? "down" : "up" }),
   },
   {
     type: "water",
-    help: "Water from height y down: a fill, plus a rippled mirror of every layer drawn so far.",
+    help: "Water from height y down: a fill, plus a rippled mirror of every layer drawn so far (so it doubles the element total before it; at most 2 water layers).",
     cost: "moderate",
     params: { y: px("y", "horizon", "waterline"), color: col({ mix: ["horizon", "ground"], t: 0.55 }, "water color"), opacity: num(0, 1, 0.92, "water fill opacity"), mirror: num(0, 1, 0.45, "reflection opacity"), ripple: num(2, 40, 9, "ripple spacing, px") },
-    elements: (p) => 4 + 1080 / N(p.ripple),
+    // The ripple mask: one rect per 0.7 to 1.3 ripples over at most the
+    // tallest design canvas (1200 at 16:10), so bound it at the 0.7 step.
+    // The mirror itself is counted by the validator (it doubles the total).
+    elements: (p) => 4 + (N(p.mirror) > 0 ? Math.ceil(1200 / (0.7 * N(p.ripple))) : 0),
     example: { type: "water", y: "horizon", mirror: 0.45, ripple: 9 },
     render: (p, e) => {
       const y = e.y(p.y)

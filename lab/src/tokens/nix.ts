@@ -42,9 +42,16 @@ function nixNumber(n: number): string {
   return s.startsWith(".") ? `0${s}` : s.startsWith("-.") ? `-0${s.slice(1)}` : s
 }
 
-/** A JSON-ish value as a Nix expression, indented. */
-export function nixValue(v: unknown, indent = ""): string {
+/**
+ * A JSON-ish value as a Nix expression, indented. With `mkDefault`, every
+ * leaf (anything but an attribute set) is wrapped in `lib.mkDefault`, so a
+ * user's own definition of the same key wins outright: a list replaces
+ * ours instead of concatenating with it, a scalar never conflicts.
+ */
+export function nixValue(v: unknown, indent = "", mkDefault = false): string {
   const next = indent + "  "
+  const isSet = typeof v === "object" && v !== null && !Array.isArray(v)
+  if (mkDefault && !isSet && v !== undefined) return `lib.mkDefault ${wrapArg(nixValue(v, indent))}`
   if (v === null || v === undefined) return "null"
   if (typeof v === "boolean") return v ? "true" : "false"
   if (typeof v === "number") return nixNumber(v)
@@ -53,9 +60,14 @@ export function nixValue(v: unknown, indent = ""): string {
   if (typeof v === "object") {
     const entries = Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== undefined)
     if (!entries.length) return "{ }"
-    return `{\n${entries.map(([k, x]) => `${next}${nixKey(k)} = ${nixValue(x, next)};`).join("\n")}\n${indent}}`
+    return `{\n${entries.map(([k, x]) => `${next}${nixKey(k)} = ${nixValue(x, next, mkDefault)};`).join("\n")}\n${indent}}`
   }
   throw new Error(`no Nix form for ${typeof v}`)
+}
+
+/** A function argument: lists, sets, negative numbers and null need parentheses or are atoms already. */
+function wrapArg(expr: string): string {
+  return /^-/.test(expr) ? `(${expr})` : expr
 }
 
 const defined = <T extends Record<string, unknown>>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T
@@ -112,14 +124,9 @@ export interface NixExportOptions {
 /** The look.nix home-manager module for a look and its desktop config. */
 export function lookNix(look: Look, d: DesktopConfig, opts: NixExportOptions = {}): string {
   const dir = opts.dir ?? `./scoot-looks/${look.name}`
-  const scoot = {
-    desktop: { enable: true },
-    looks: "__SELF__",
-    look: look.name,
-    settings: {
-      layout: { gap: d.layout.gap, column_widths: d.layout.columnWidths, default_column_width: d.layout.defaultColumn },
-      animation: { enabled: d.animation.enabled, duration_ms: d.animation.durationMs, easing: d.animation.easing },
-    },
+  const settings = {
+    layout: { gap: d.layout.gap, column_widths: d.layout.columnWidths, default_column_width: d.layout.defaultColumn },
+    animation: { enabled: d.animation.enabled, duration_ms: d.animation.durationMs, easing: d.animation.easing },
   }
   const lines: string[] = [
     `# scoot look "${look.name}"${look.title ? ` (${look.title})` : ""}, exported by the scoot design lab.`,
@@ -130,17 +137,28 @@ export function lookNix(look: Look, d: DesktopConfig, opts: NixExportOptions = {
     `#   imports = [ ${dir}/look.nix ];`,
     `#`,
     `# It needs scoot's home-manager module (the flake's homeModules.default).`,
-    `# \`looks\` replaces the default list: add shipped names you want to keep.`,
-    `{ ... }:`,
+    `# Importing it turns on scoot (programs.scoot.enable) and its desktop`,
+    `# profile (programs.scoot.desktop.enable: bar, launcher, notifications),`,
+    `# which needs scoot. Every value here is a default: set the same option in`,
+    `# your own config to override it (a list you set replaces this one).`,
+    `# \`looks\` adds this folder to the catalog and replaces the default list:`,
+    `# add shipped names you want to keep.`,
+    `{ lib, ... }:`,
     `{`,
-    `  programs.scoot = ${nixValue(scoot, "  ").replace('"__SELF__"', "[ ./. ]")};`,
+    `  programs.scoot.enable = lib.mkDefault true;`,
+    `  programs.scoot.desktop.enable = lib.mkDefault true;`,
+    `  programs.scoot.looks = [ ./. ];`,
+    `  programs.scoot.look = lib.mkDefault ${nixString(look.name)};`,
+    ``,
+    `  # config.toml (scoot): the layout and animation the look was designed with.`,
+    `  programs.scoot.settings = ${nixValue(settings, "  ", true)};`,
     ``,
     `  # bar.toml (scootbar): geometry, layout and module glyphs.`,
-    `  programs.scootbar.settings = ${nixValue(barSettings(d), "  ")};`,
+    `  programs.scootbar.settings = ${nixValue(barSettings(d), "  ", true)};`,
     ``,
     `  # launch.toml (scootlaunch) and notify.toml (scootnotify).`,
-    `  programs.scootlaunch.settings = ${nixValue({ width_em: d.launcher.widthEm, rows: d.launcher.rows }, "  ")};`,
-    `  programs.scootnotify.settings = ${nixValue({ width_px: d.notify.widthPx, border_px: d.notify.borderPx, margin_px: d.notify.marginPx }, "  ")};`,
+    `  programs.scootlaunch.settings = ${nixValue({ width_em: d.launcher.widthEm, rows: d.launcher.rows }, "  ", true)};`,
+    `  programs.scootnotify.settings = ${nixValue({ width_px: d.notify.widthPx, border_px: d.notify.borderPx, margin_px: d.notify.marginPx }, "  ", true)};`,
   ]
   const alpha = opts.terminalAlpha ?? d.terminalAlpha
   if (alpha !== null && alpha !== undefined && alpha < 1) {

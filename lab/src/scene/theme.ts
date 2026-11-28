@@ -5,7 +5,7 @@
 
 import { computed, inject, provide, type ComputedRef, type InjectionKey } from "vue"
 import type { GapId } from "../fidelity"
-import { state, drawnGaps, assetUrl } from "../state"
+import { state, drawnGaps, assetUrl, type FidelityMode } from "../state"
 import { rgba } from "../tokens/color"
 import type { DesktopConfig } from "../tokens/desktop"
 import type { LabExt } from "../tokens/lab-ext"
@@ -71,14 +71,15 @@ export function fontStack(family: string, kind: "ui" | "mono" | "sans"): string 
   return [q(family), alias !== family ? q(alias) : null, fallback].filter(Boolean).join(", ")
 }
 
-export function buildTheme(look: Look, desktop: DesktopConfig, basePreset: string): Theme {
+/** Everything a desktop draws with, in the current fidelity mode (or `mode`). */
+export function buildTheme(look: Look, desktop: DesktopConfig, basePreset: string, mode: FidelityMode = state.fidelity): Theme {
   const r = resolveLook(look)
   const comp = compositorLook(look, r)
   const bar = barLook(look, r, desktop)
   const launch = launchLook(look, r)
   const notify = notifyLook(look, r)
-  const gaps = drawnGaps(look)
-  const native = state.fidelity === "native"
+  const gaps = drawnGaps(look, mode)
+  const native = mode === "native"
   const lab: LabExt = native ? {} : (look.lab ?? {})
   const fx = (id: GapId) => gaps.includes(id)
   const terminalAlpha = desktop.terminalAlpha ?? r.opacity.terminal

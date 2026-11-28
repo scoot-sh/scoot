@@ -10,6 +10,7 @@ import { activeGaps } from "./tokens/lab-ext"
 import { PRESETS, fallbackPreset, presetByName } from "./tokens/presets"
 import { defaultDesktop, DESKTOP_LEAVES, type DesktopConfig } from "./tokens/desktop"
 import { checkKind } from "./tokens/validate"
+import { hasOwn } from "./tokens/grammar"
 import type { Look } from "./tokens/schema"
 import { exportLook, importLook } from "./tokens/toml"
 
@@ -142,9 +143,11 @@ export const state = reactive({
 /** Asset URL for a file a look names, from its preset or an upload. */
 export function assetUrl(file: string | null, basePreset: string): string | null {
   if (!file) return null
-  if (state.uploads[file]) return state.uploads[file]!
+  // Own keys only: a look naming "toString" must not get a function back.
+  if (hasOwn(state.uploads, file)) return state.uploads[file]!
   if (file.startsWith("https://")) return file
-  return presetByName(basePreset)?.assets[file] ?? null
+  const assets = presetByName(basePreset)?.assets
+  return assets && hasOwn(assets, file) ? assets[file]! : null
 }
 
 export const workspace = computed(() => state.workspaces[state.activeWorkspace]!)
@@ -152,9 +155,9 @@ export const workspace = computed(() => state.workspaces[state.activeWorkspace]!
 /** Gap ids the current look switches on (whatever the mode). */
 export const lookGaps = computed<GapId[]>(() => activeGaps(state.look.lab))
 
-/** Gap ids actually drawn right now. */
-export function drawnGaps(look: Look): GapId[] {
-  if (state.fidelity === "native") return []
+/** Gap ids actually drawn right now (or in `mode`). */
+export function drawnGaps(look: Look, mode: FidelityMode = state.fidelity): GapId[] {
+  if (mode === "native") return []
   const ids = activeGaps(look.lab)
   return ids.filter((id) => GAP_BY_ID.get(id)?.rendered)
 }

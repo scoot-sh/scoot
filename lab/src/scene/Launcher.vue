@@ -11,7 +11,8 @@
 import { computed, nextTick, onMounted, ref } from "vue"
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandItemText, CommandList } from "@ui-sdk/vue/command"
 import { OUTPUTS, openTerminal, state } from "../state"
-import { contrastRatio, rgba } from "../tokens/color"
+import { rgba } from "../tokens/color"
+import { launcherSelection } from "./drawn"
 import { cssEasing } from "./motion"
 import { cornerShape, surfaceStyle, useTheme } from "./theme"
 import { innerRadius } from "../tokens/lab-ext"
@@ -136,22 +137,16 @@ const panel = computed(() => {
   return style
 })
 
-// scootui theme.rs:99-121: match ink on the selected row is `hover` if it
-// reaches 3:1 on the accent; else an inverted chip (background box, accent
-// text); else white or black, whichever contrasts more.
-const selMatch = computed(() => {
-  const c = t.value.launch.colors
-  if (contrastRatio(c.hover, c.selection) >= 3) return { color: c.hover, bg: "transparent" }
-  if (contrastRatio(c.selection, c.background) >= 3) return { color: c.selection, bg: c.background }
-  return { color: contrastRatio("#ffffff", c.selection) >= contrastRatio("#000000", c.selection) ? "#ffffff" : "#000000", bg: "transparent" }
-})
+// The selected row and its match ink (drawn.ts, which critique() scores
+// too): native, `selection` with `selection-text`; under gap:alpha-states a
+// foreground wash, with whichever text reaches 4.5:1 on the washed row.
+const selection = computed(() => launcherSelection(t.value))
+const selMatch = computed(() => selection.value.match)
 
 const alphaSel = computed(() => {
   const th = t.value
   const a = th.fx("alpha-states") ? th.lab["state-alpha"] : undefined
-  // fg at an alpha for the row; the row text stays the selection text
-  // (accent text would vanish where a look tones the launcher accent down).
-  return a ? { "--sel": rgba(th.launch.colors.foreground, a), "--sel-text": th.launch.colors["selection-text"] } : {}
+  return a ? { "--sel": rgba(th.launch.colors.foreground, a), "--sel-text": selection.value.row.text } : {}
 })
 
 // Rows and field follow the panel's corner profile (gap:continuous-corners).
