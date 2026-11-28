@@ -3,18 +3,19 @@
 // canvas, frosted capsules floating over it for the look, output, fidelity
 // and compare, a capsule of surface toggles below, and the editor sheet on
 // the right.
-import { computed } from "vue"
+import { computed, onBeforeUnmount, onMounted, ref } from "vue"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/vue/select"
 import { Switch, SwitchThumb } from "@ui-sdk/vue/switch"
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/vue/segmented-control"
 import { Toggle } from "@ui-sdk/vue/toggle"
-import { applyPreset, state, SURFACES, type OutputKey, type PopupKind, type SurfaceKey } from "./state"
+import { applyPreset, drawnGaps, OUTPUTS, state, SURFACES, type OutputKey, type PopupKind, type SurfaceKey } from "./state"
 import { PRESETS } from "./tokens/presets"
 import { useSceneKeys, KEYMAP } from "./keyboard"
 import Desktop from "./scene/Desktop.vue"
 import EditorPanel from "./editor/EditorPanel.vue"
 
 useSceneKeys()
+const editorOpen = ref(true)
 
 const lookName = computed({
   get: () => state.basePreset,
@@ -54,6 +55,23 @@ const SURFACE_LABEL: Record<SurfaceKey, string> = {
   osd: "OSD",
   lock: "Lock",
 }
+// Compare: put A and B side by side or stacked, whichever draws them bigger.
+const stagesEl = ref<HTMLElement | null>(null)
+const stageSize = ref({ w: 1, h: 1 })
+let ro: ResizeObserver | null = null
+onMounted(() => {
+  ro = new ResizeObserver(([e]) => e && (stageSize.value = { w: e.contentRect.width, h: e.contentRect.height }))
+  if (stagesEl.value) ro.observe(stagesEl.value)
+})
+onBeforeUnmount(() => ro?.disconnect())
+const stacked = computed(() => {
+  const o = OUTPUTS[state.output]
+  const { w, h } = stageSize.value
+  const side = Math.min((w - 16) / 2 / o.w, (h - 30) / o.h)
+  const stack = Math.min(w / o.w, (h - 76) / 2 / o.h)
+  return stack > side
+})
+const drawn = computed(() => drawnGaps(state.look))
 const modified = computed(() => {
   const p = PRESETS.find((x) => x.name === state.basePreset)
   return !!p && JSON.stringify(p.look) !== JSON.stringify(state.look)
@@ -61,7 +79,7 @@ const modified = computed(() => {
 </script>
 
 <template>
-  <div class="app">
+  <div class="app" :class="{ wide: !editorOpen }">
     <main class="canvas">
       <header class="top">
         <div class="l-capsule brand"><span class="mark" />scoot <span class="faint">design lab</span></div>
@@ -111,14 +129,7 @@ const modified = computed(() => {
             </SelectContent>
           </Select>
         </div>
-      </header>
-
-      <section class="stages" :class="{ split: comparing }">
-        <Desktop side="a" :label="comparing ? `A · ${state.look.title}` : undefined" />
-        <Desktop v-if="comparing" side="b" :label="`B · ${state.compare?.look.title}`" />
-      </section>
-
-      <footer class="bottom">
+        <button type="button" class="l-chip l-capsule-btn" :aria-pressed="!editorOpen" aria-label="Hide editor" @click="editorOpen = !editorOpen">{{ editorOpen ? "Hide editor" : "Show editor" }}</button>
         <div class="l-capsule surfaces">
           <Toggle
             v-for="s in SURFACES"
@@ -138,12 +149,24 @@ const modified = computed(() => {
             </SelectContent>
           </Select>
         </div>
+      </header>
+
+      <section ref="stagesEl" class="stages" :class="{ split: comparing && !stacked, stack: comparing && stacked }">
+        <Desktop side="a" :label="comparing ? `A · ${state.look.title}` : undefined" />
+        <Desktop v-if="comparing" side="b" :label="`B · ${state.compare?.look.title}`" />
+      </section>
+
+      <div v-if="drawn.length" class="gapline">
+        <span class="gl-title">Drawing {{ drawn.length }} gap effect{{ drawn.length > 1 ? "s" : "" }} scoot can't ship yet</span>
+        <code v-for="id in drawn" :key="id">gap:{{ id }}</code>
+      </div>
+      <footer class="bottom">
         <div class="keys">
           <span v-for="[k, what] in KEYMAP.slice(0, 6)" :key="k"><kbd>{{ k }}</kbd> {{ what }}</span>
         </div>
       </footer>
     </main>
-    <EditorPanel />
+    <EditorPanel v-if="editorOpen" />
   </div>
 </template>
 
@@ -151,18 +174,29 @@ const modified = computed(() => {
 .app {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 420px;
+  grid-template-rows: minmax(0, 1fr);
   height: 100vh;
   background:
     radial-gradient(1200px 700px at 30% -10%, rgb(255 255 255 / 0.035), transparent 70%),
     var(--lab-canvas);
 }
+.app.wide {
+  grid-template-columns: minmax(0, 1fr);
+}
 .canvas {
   position: relative;
   min-width: 0;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 18px;
-  padding: 18px 12px 18px 22px;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  gap: 14px;
+  padding: 16px 12px 14px 20px;
+}
+.l-capsule-btn {
+  margin-left: auto;
+  background: var(--lab-glass);
+  height: 46px;
+  padding: 0 20px;
+  backdrop-filter: blur(24px) saturate(1.5);
 }
 .top {
   display: flex;
@@ -238,19 +272,47 @@ const modified = computed(() => {
     left 260ms cubic-bezier(0.3, 1.2, 0.5, 1),
     width 260ms cubic-bezier(0.3, 1.2, 0.5, 1);
 }
-.seg .l-chip {
+.seg :deep(.l-chip) {
   position: relative;
   z-index: 1;
   background: transparent !important;
 }
 .stages {
   min-height: 0;
+  min-width: 0;
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 .stages.split {
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.stages.stack {
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+}
+.stages > * {
+  min-width: 0;
+  min-height: 0;
+}
+.gapline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  align-items: center;
+  margin-top: -6px;
+}
+.gl-title {
+  color: var(--lab-warn);
+  font-size: 13px;
+  font-weight: 550;
+  margin-right: 4px;
+}
+.gapline code {
+  font: 500 12px var(--lab-mono);
+  color: #e9c992;
+  background: rgb(229 181 103 / 0.1);
+  padding: 4px 9px;
+  border-radius: 999px;
 }
 .bottom {
   display: flex;

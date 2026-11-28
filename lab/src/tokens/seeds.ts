@@ -123,7 +123,7 @@ export function generateFromSeeds(seeds: Seeds, name = "seeded", template: Look 
     foreground,
   ]
 
-  const look: Look = structuredClone(template)
+  const look: Look = JSON.parse(JSON.stringify(template)) as Look
   look.name = name
   delete look.extends
   look.title = "Seeded look"

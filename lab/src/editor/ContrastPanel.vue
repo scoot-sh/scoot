@@ -17,7 +17,7 @@ const status = (p: ContrastPair) => (p.passWcag ? "pass" : p.refuses ? "refuse" 
 
 <template>
   <div class="stack">
-    <div class="summary" :data-bad="fails.some((f) => f.refuses) || undefined">
+    <div class="summary" :data-bad="fails.some((f) => f.refuses) || undefined" :data-warn="fails.length || undefined">
       <b>{{ fails.length === 0 ? "Every pair passes" : `${fails.length} pair${fails.length > 1 ? "s" : ""} below the bar` }}</b>
       <span v-if="fails.some((f) => f.refuses)">· scoot would refuse this look</span>
     </div>
@@ -50,6 +50,10 @@ const status = (p: ContrastPair) => (p.passWcag ? "pass" : p.refuses ? "refuse" 
   background: rgb(127 191 142 / 0.1);
   color: var(--lab-good);
   font-size: 14px;
+}
+.summary[data-warn] {
+  background: rgb(229 181 103 / 0.1);
+  color: var(--lab-warn);
 }
 .summary[data-bad] {
   background: rgb(236 127 109 / 0.1);

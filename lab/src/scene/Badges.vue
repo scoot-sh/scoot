@@ -10,9 +10,9 @@ const t = useTheme()
 const POS: Record<string, { left?: number; right?: number; top?: number; bottom?: number }> = {
   wallpaper: { left: 16, bottom: 16 },
   windows: { left: 16, bottom: 52 },
-  bar: { left: 16, top: 0 },
+  bar: { left: 16, bottom: 88 },
   launcher: { right: 16, bottom: 16 },
-  popups: { right: 16, top: 0 },
+  popups: { right: 16, bottom: 88 },
   notifications: { right: 16, bottom: 52 },
 }
 const groups = computed(() => {
@@ -36,10 +36,8 @@ const groups = computed(() => {
   for (const [surface, ids] of by) out.push({ surface, ids: [...new Set(ids)] })
   return out
 })
-const barBottom = computed(() => t.value.bar.height + t.value.bar.margin[0] + 6)
 function pos(surface: string) {
   const p = { ...POS[surface] }
-  if (surface === "bar" || surface === "popups") p.top = barBottom.value + (surface === "popups" ? 28 : 0)
   return Object.fromEntries(Object.entries(p).map(([k, v]) => [k, `${v}px`]))
 }
 defineExpose({ OUTPUTS })
@@ -47,9 +45,8 @@ defineExpose({ OUTPUTS })
 
 <template>
   <div class="badges" aria-hidden="true">
-    <div v-for="g in groups" :key="g.surface" class="badge" :style="pos(g.surface)">
-      <b>{{ g.surface }}</b>
-      <span v-for="id in g.ids" :key="id">gap:{{ id }}</span>
+    <div v-for="g in groups" :key="g.surface" class="badge" :style="pos(g.surface)" :title="g.ids.map((i) => `gap:${i}`).join(' ')">
+      <i />{{ g.surface }} · {{ g.ids.length }} gap{{ g.ids.length > 1 ? "s" : "" }}
     </div>
   </div>
 </template>
@@ -66,19 +63,18 @@ defineExpose({ OUTPUTS })
   display: flex;
   gap: 6px;
   align-items: center;
-  padding: 5px 10px;
+  padding: 6px 12px 6px 10px;
   border-radius: 999px;
-  background: rgb(14 14 18 / 0.82);
-  border: 1px dashed rgb(255 196 92 / 0.85);
+  background: rgb(22 22 22 / 0.8);
+  box-shadow: 0 0 0 1px rgb(255 196 92 / 0.5);
   color: #ffd38a;
-  font: 600 14px/1 ui-monospace, "DejaVu Sans Mono", monospace;
+  font: 600 13px/1 "Inter", system-ui, sans-serif;
   white-space: nowrap;
 }
-.badge b {
-  color: #fff;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-size: 12px;
+.badge i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ffc45c;
 }
 </style>

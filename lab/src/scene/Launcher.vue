@@ -81,6 +81,7 @@ const panel = computed(() => {
     height: `${h + (hints.value ? 30 : 0)}px`,
     borderRadius: `${l.radius}px`,
     padding: `${l.pad}px`,
+    paddingBottom: `${l.pad + (hints.value ? 30 : 0)}px`,
     fontSize: `${l.em}px`,
     fontFamily: `${s.font === t.value.r.fonts.ui ? "var(--font-ui)" : `"${s.font}", var(--font-ui)`}`,
     color: s.colors.foreground,

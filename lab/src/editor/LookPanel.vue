@@ -12,7 +12,8 @@ import TokenField from "./TokenField.vue"
 
 const r = computed(() => resolveLook(state.look))
 const groups = [
-  { key: "palette", title: "Palette", note: "Five required roles; the other eight derive from them unless set." },
+  { key: "palette", title: "Palette", note: "The five required roles." },
+  { key: "derived", title: "Derived roles", note: "Each falls back to another role (shown) unless you set it." },
   { key: "fonts", title: "Fonts", note: "Sizes in points. The bar renders floor((pt·4+1)/3) px." },
   { key: "opacity", title: "Opacity" },
   { key: "shape", title: "Shape", note: "Radius rounds windows, bar, popups, launcher and cards together." },
@@ -22,7 +23,15 @@ const groups = [
   { key: "meta", title: "About" },
 ]
 const leaves = (g: string) =>
-  LEAVES.filter((l) => (g === "meta" ? l.group === "meta" || l.group === "icons" || l.group === "night" : l.group === g))
+  LEAVES.filter((l) =>
+    g === "meta"
+      ? l.group === "meta" || l.group === "icons" || l.group === "night"
+      : g === "palette"
+        ? l.group === "palette" && l.required
+        : g === "derived"
+          ? l.group === "palette" && !l.required
+          : l.group === g,
+  )
 function resolvedColor(path: string): string | undefined {
   if (!path.startsWith("palette.")) return undefined
   return r.value.palette[path.slice(8) as keyof typeof r.value.palette]
@@ -65,7 +74,7 @@ function upload(e: Event) {
         <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" @change="upload" />
         Use an image from this computer…
       </label>
-      <template v-if="g.key === 'palette'">
+      <template v-if="g.key === 'derived'">
         <div class="wide ansi-head">
           <span class="l-label">terminal.colors</span>
           <span v-if="!terminal" class="note">unset: no foot fragment</span>

@@ -107,7 +107,7 @@ const titleStyle = computed(() => {
   }
 })
 const right = computed(() => t.value.desktop.notify.marginPx)
-const thumb = computed(() => (t.value.wallpaperUrl ? `url("${t.value.wallpaperUrl}") center/cover` : t.value.r.palette.accent))
+const thumb = computed(() => (t.value.wallpaperUrl ? `url("${t.value.wallpaperUrl}") 70% 40% / 260%` : t.value.r.palette.accent))
 defineExpose({ rgba, OUTPUTS })
 </script>
 

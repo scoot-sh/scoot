@@ -48,6 +48,8 @@ defineExpose({ scale })
 </script>
 
 <template>
+  <div class="stage-wrap" :class="{ labelled: !!label }">
+  <div v-if="label" class="stage-label">{{ label }}</div>
   <div ref="box" class="stage-box" :data-side="side">
     <div v-if="themeOrNull" class="frame" :style="frameStyle">
       <div class="output" :style="outStyle" :data-output="state.output" data-agent-hidden>
@@ -61,18 +63,30 @@ defineExpose({ scale })
         <Badges v-if="state.badges && state.fidelity === 'aspirational'" />
       </div>
     </div>
-    <div v-if="label" class="stage-label">{{ label }}</div>
+  </div>
   </div>
 </template>
 
 <style scoped>
+.stage-wrap {
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+}
+.stage-wrap.labelled {
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 10px;
+}
 .stage-box {
   position: relative;
   width: 100%;
   height: 100%;
+  min-width: 0;
   min-height: 0;
   display: grid;
-  place-items: center;
+  place-items: start center;
 }
 .frame {
   position: relative;
@@ -95,12 +109,8 @@ defineExpose({ scale })
   user-select: none;
 }
 .stage-label {
-  position: absolute;
-  top: 10px;
-  left: 14px;
-  font: 600 11px/1 var(--lab-font);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font: 600 13px/1 var(--lab-font);
   color: var(--lab-dim);
+  text-align: center;
 }
 </style>

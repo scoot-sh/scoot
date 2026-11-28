@@ -3,7 +3,7 @@ defineProps<{ title: string; note?: string }>()
 </script>
 
 <template>
-  <section class="sec">
+  <section class="sec" role="region" :aria-label="title">
     <header>
       <h3>{{ title }}</h3>
       <p v-if="note">{{ note }}</p>

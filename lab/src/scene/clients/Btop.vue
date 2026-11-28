@@ -3,8 +3,15 @@
 // runs. Deterministic numbers so screenshots compare.
 import { useFoot } from "./foot"
 
-defineProps<{ kind: string; focused: boolean; w: number; h: number; title: string }>()
+import { computed } from "vue"
+const props = defineProps<{ kind: string; focused: boolean; w: number; h: number; title: string }>()
 const foot = useFoot()
+// Show as many core rows as the cpu box holds whole, as btop does.
+const shownCores = computed(() => {
+  const line = foot.value.fontPx * 1.3
+  const box = ((props.h - 2 * 16) * 1.25) / 2.95 - 2 * line
+  return Math.max(1, Math.min(8, Math.floor(box / line) - 3))
+})
 const cores = [32, 31, 27, 1, 18, 9, 44, 12]
 const spark = [3, 5, 4, 6, 8, 5, 3, 2, 4, 7, 9, 6, 4, 3, 5, 8, 6, 4, 3, 2, 3, 5, 7, 6, 5, 4, 6, 8, 9, 7, 5, 3, 4, 6, 5, 3]
 const mem = [
@@ -25,7 +32,7 @@ const mem = [
         </div>
         <div class="cores">
           <div class="row"><b>CPU</b><span class="meter"><i :style="{ width: '15%' }" /></span><span>15%</span><span class="muted">21°C</span></div>
-          <div v-for="(c, i) in cores" :key="i" class="row">
+          <div v-for="(c, i) in cores.slice(0, shownCores)" :key="i" class="row">
             <b>C{{ i }}</b><span class="meter"><i :style="{ width: `${c}%` }" /></span><span>{{ c }}%</span>
           </div>
           <div class="row load"><span class="muted">Load avg:</span> 0.43 0.58 0.58</div>

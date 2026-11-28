@@ -69,7 +69,8 @@ export function initialWorkspaces(): WorkspaceModel[] {
 }
 
 function clone<T>(v: T): T {
-  return structuredClone(v)
+  // JSON, not structuredClone: values may be Vue proxies, which structuredClone refuses.
+  return JSON.parse(JSON.stringify(v)) as T
 }
 
 const first = PRESETS[0]!

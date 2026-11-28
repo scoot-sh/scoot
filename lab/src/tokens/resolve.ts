@@ -96,8 +96,8 @@ export function resolveExtends(look: Look, catalog: (name: string) => Look | und
   const base = catalog(look.extends)
   if (!base) throw new Error(`${look.name} extends unknown look ${look.extends}`)
   const parent = resolveExtends(base, catalog, depth + 1)
-  const merged: Look = structuredClone(parent)
-  const child = structuredClone(look)
+  const merged: Look = JSON.parse(JSON.stringify(parent)) as Look
+  const child = JSON.parse(JSON.stringify(look)) as Look
   for (const [k, v] of Object.entries(child) as [keyof Look, unknown][]) {
     if (v === undefined) continue
     if (v && typeof v === "object" && !Array.isArray(v) && merged[k] && typeof merged[k] === "object" && !Array.isArray(merged[k])) {
