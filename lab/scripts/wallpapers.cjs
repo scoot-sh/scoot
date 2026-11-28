@@ -15,6 +15,8 @@
 const fs = require("node:fs")
 const path = require("node:path")
 
+const AFTERGLOW = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "src", "looks", "afterglow", "gradient.json"), "utf8"))
+
 const W = 1920
 const H = 1080
 const QUALITY = 0.9
@@ -107,7 +109,7 @@ const WALLPAPERS = {
   // to amber, with film grain. The look's accent is sampled from it.
   afterglow: () =>
     svg({
-      defs: linear("g", [[0, "#cbb4fd"], [0.18, "#d6aef0"], [0.47, "#fd8c5f"], [0.72, "#ef9a56"], [1, "#d9ae5a"]], 0.12, 1),
+      defs: linear("g", AFTERGLOW.stops, AFTERGLOW.angle, 1),
       body: [
         `<rect width="${W}" height="${H}" fill="url(#g)"/>`,
         blob(1600, 520, 700, 260, "#ff7a50", 0.35, "softer"),

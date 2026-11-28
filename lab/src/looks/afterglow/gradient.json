@@ -1,0 +1,5 @@
+{
+  "comment": "The one gradient Afterglow's wallpaper owns, top to bottom (tilted slightly). scripts/wallpapers.cjs paints it; tests pin palette.accent to accentFromGradient(stops, background).",
+  "angle": 0.12,
+  "stops": [[0, "#cbb4fd"], [0.18, "#d6aef0"], [0.47, "#fd8c5f"], [0.72, "#ef9a56"], [1, "#d9ae5a"]]
+}
