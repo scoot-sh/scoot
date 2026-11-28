@@ -493,6 +493,10 @@ fn the_help_matches_the_build() {
     } else {
         assert!(!daemon_help().contains("Modules: clock"));
     }
+    assert_eq!(
+        daemon_help().contains("the minimap module"),
+        crate::modules::find("minimap").is_some()
+    );
     assert_eq!(usage().contains("a clock"), has_clock);
     assert_eq!(usage().contains("workspaces"), has_workspaces);
     assert_eq!(

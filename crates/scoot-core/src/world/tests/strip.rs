@@ -31,6 +31,7 @@ fn an_unknown_output_is_none_and_clears_the_buffer() {
         x: 1,
         width: 2,
         windows: 3,
+        window: WindowId(4),
     }];
     assert_eq!(world.active_strip(OutputId(9), &mut columns), None);
     assert!(columns.is_empty());
@@ -53,6 +54,7 @@ fn columns_match_where_arrange_places_them() {
         assert_eq!(column.width, rect.w, "window {id}");
         assert_eq!(10 + column.x - strip.view_x, rect.x, "window {id}");
         assert_eq!(column.windows, 1);
+        assert_eq!(column.window, WindowId(id));
     }
     // Laid end to end with the gap between, as `layout::starts` walks them.
     let (starts, _) = crate::layout::starts(columns.iter().map(|c| c.width), 10);
@@ -69,7 +71,10 @@ fn a_stacked_column_counts_its_windows() {
     let (strip, columns) = strip(&world);
     assert_eq!(columns.len(), 2);
     assert_eq!(columns.iter().map(|c| c.windows).sum::<usize>(), 3);
-    assert_eq!(columns[strip.focused.expect("focused")].windows, 2);
+    let focused = columns[strip.focused.expect("focused")];
+    assert_eq!(focused.windows, 2);
+    // The stacked column names the window focus lands on in it.
+    assert_eq!(Some(focused.window), world.focused_window());
 }
 
 #[test]

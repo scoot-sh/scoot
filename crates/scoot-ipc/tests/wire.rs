@@ -501,8 +501,8 @@ fn a_reload_report_round_trips_with_both_lists() {
 #[test]
 fn reworded_reload_refusals_are_payload_not_wire_format() {
     assert_eq!(
-        PROTOCOL_VERSION, 13,
-        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13)"
+        PROTOCOL_VERSION, 14,
+        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14)"
     );
     let response = Response::Reloaded {
         applied: vec!["autostart.commands".into()],
@@ -1259,8 +1259,8 @@ fn an_output_changed_event_round_trips_with_the_new_mode() {
 #[test]
 fn an_output_added_event_round_trips_and_moved_the_protocol() {
     assert_eq!(
-        PROTOCOL_VERSION, 13,
-        "the output-added event moved the protocol 9 → 10 (and the look-layer event 10 → 11, the look IPC 11 → 12, the global shortcuts 12 → 13)"
+        PROTOCOL_VERSION, 14,
+        "the output-added event moved the protocol 9 → 10 (and the look-layer event 10 → 11, the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14)"
     );
     let response = Response::OutputAdded(OutputAdded {
         output: 3,
@@ -1398,8 +1398,8 @@ fn a_locked_query_round_trips_with_the_live_state() {
 #[test]
 fn a_binds_query_round_trips_rows_and_skipped() {
     assert_eq!(
-        PROTOCOL_VERSION, 13,
-        "the binds reply moved the protocol 8 → 9 (and the output-added event 9 → 10, the look-layer event 10 → 11, the look IPC 11 → 12, the global shortcuts 12 → 13)"
+        PROTOCOL_VERSION, 14,
+        "the binds reply moved the protocol 8 → 9 (and the output-added event 9 → 10, the look-layer event 10 → 11, the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14)"
     );
     let request = Request::Binds;
     assert_eq!(json_of(&request), json!({ "type": "binds" }));
@@ -1532,8 +1532,8 @@ fn a_lock_changed_event_round_trips_for_both_transitions() {
 #[test]
 fn a_look_changed_event_round_trips_and_moved_the_protocol() {
     assert_eq!(
-        PROTOCOL_VERSION, 13,
-        "the look-layer event moved the protocol 10 → 11 (and the look IPC 11 → 12, the global shortcuts 12 → 13)"
+        PROTOCOL_VERSION, 14,
+        "the look-layer event moved the protocol 10 → 11 (and the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14)"
     );
     let request = Request::Subscribe {
         events: vec![EventKind::Look],
@@ -1576,8 +1576,8 @@ fn a_look_changed_event_round_trips_and_moved_the_protocol() {
 #[test]
 fn a_look_apply_round_trips_and_moved_the_protocol() {
     assert_eq!(
-        PROTOCOL_VERSION, 13,
-        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13)"
+        PROTOCOL_VERSION, 14,
+        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14)"
     );
     let request = Request::LookApply {
         name: "moonrise".into(),
@@ -1637,8 +1637,8 @@ fn a_look_apply_round_trips_and_moved_the_protocol() {
 #[test]
 fn a_looks_query_round_trips_catalog_active_and_state_dir() {
     assert_eq!(
-        PROTOCOL_VERSION, 13,
-        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13)"
+        PROTOCOL_VERSION, 14,
+        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14)"
     );
     let request = Request::Looks;
     assert_eq!(json_of(&request), json!({ "type": "looks" }));
@@ -1885,7 +1885,7 @@ fn a_wallpaper_wait_reload_round_trips_as_its_own_tag() {
 #[test]
 fn a_wallpaper_wait_reload_against_an_older_server_is_an_error_never_immediate() {
     assert_eq!(
-        PROTOCOL_VERSION, 13,
+        PROTOCOL_VERSION, 14,
         "the wallpaper-wait reload is additive: the request half is a new tag, \
          the reply half the existing Reloaded, so the protocol does not move"
     );
@@ -1928,8 +1928,8 @@ fn a_wallpaper_wait_reload_against_an_older_server_is_an_error_never_immediate()
 #[test]
 fn global_shortcut_requests_and_events_round_trip_and_moved_the_protocol() {
     assert_eq!(
-        PROTOCOL_VERSION, 13,
-        "the global shortcuts moved the protocol 12 → 13"
+        PROTOCOL_VERSION, 14,
+        "the global shortcuts moved the protocol 12 → 13 (and the strip event 13 → 14)"
     );
     let register = Request::ShortcutRegister {
         app_id: "org.obs-studio".into(),
@@ -2063,4 +2063,76 @@ fn global_shortcut_requests_and_events_round_trip_and_moved_the_protocol() {
         decode::<Request>(&encode(&subscribe).unwrap()).unwrap(),
         subscribe
     );
+}
+
+/// The strip subscription names its kind `columns`, and its event carries
+/// one output's whole active strip: the columns' strip positions, widths
+/// and stacked windows, the focused column (`null` with none), the scroll
+/// and the view width. A new reply tag, so it moved the protocol 13 → 14.
+#[test]
+fn a_columns_subscribe_and_snapshot_round_trip() {
+    assert_eq!(
+        PROTOCOL_VERSION, 14,
+        "the strip event moved the protocol 13 → 14"
+    );
+    let request = Request::Subscribe {
+        events: vec![EventKind::Columns],
+    };
+    assert_eq!(
+        json_of(&request),
+        json!({ "type": "subscribe", "events": ["columns"] })
+    );
+    for focused in [Some(1), None] {
+        let response = Response::Columns(scoot_ipc::ColumnsSnapshot {
+            output: 2,
+            name: "DP-1".into(),
+            workspace: 0,
+            focused,
+            view_x: 120,
+            view_width: 1888,
+            columns: if focused.is_some() {
+                vec![
+                    scoot_ipc::ColumnInfo {
+                        x: 0,
+                        width: 940,
+                        windows: 1,
+                        window: 4,
+                    },
+                    scoot_ipc::ColumnInfo {
+                        x: 956,
+                        width: 1260,
+                        windows: 2,
+                        window: 7,
+                    },
+                ]
+            } else {
+                Vec::new()
+            },
+        });
+        let columns = if focused.is_some() {
+            json!([
+                { "x": 0, "width": 940, "windows": 1, "window": 4 },
+                { "x": 956, "width": 1260, "windows": 2, "window": 7 },
+            ])
+        } else {
+            json!([])
+        };
+        assert_eq!(
+            json_of(&response),
+            json!({
+                "type": "columns",
+                "output": 2,
+                "name": "DP-1",
+                "workspace": 0,
+                "focused": focused,
+                "view_x": 120,
+                "view_width": 1888,
+                "columns": columns,
+            })
+        );
+        assert_eq!(
+            decode::<Response>(&encode(&response).unwrap()).unwrap(),
+            response
+        );
+    }
 }

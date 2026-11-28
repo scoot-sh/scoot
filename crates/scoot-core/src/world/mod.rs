@@ -28,10 +28,10 @@ use std::collections::HashMap;
 
 pub use arrange::{Arrangement, Placement};
 pub use floating_move::FloatingGeometry;
-pub use strip::{Strip, StripColumn};
 pub use reconnect::{
     AdopterView, ColumnSnapshot, EvictedOutput, OutputSnapshot, WorkspaceSnapshot,
 };
+pub use strip::{Strip, StripColumn};
 
 use crate::config::Config;
 use crate::geometry::Rect;

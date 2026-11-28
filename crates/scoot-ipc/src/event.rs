@@ -381,6 +381,10 @@ pub struct ColumnInfo {
     pub width: i32,
     /// How many windows it stacks, at least one.
     pub windows: usize,
+    /// The column's focused window, as `windows` reports ids: the one
+    /// focus lands on in this column, so `focus-window-id` with it focuses
+    /// the column (on whichever output it is).
+    pub window: u64,
 }
 
 /// One portal global-shortcut press or release: what

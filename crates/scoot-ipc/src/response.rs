@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::event::{
-    ColumnsSnapshot, EventKind, KeyboardLayout, OutputAdded, OutputChanged, OutputRemoved, OutputRestored,
-    WorkspaceSnapshot,
+    ColumnsSnapshot, EventKind, KeyboardLayout, OutputAdded, OutputChanged, OutputRemoved,
+    OutputRestored, WorkspaceSnapshot,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

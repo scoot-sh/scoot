@@ -112,6 +112,8 @@ pub mod network;
 // of it; the rest is `push` and `exec`'s.
 #[cfg(feature = "microphone")]
 pub mod microphone;
+#[cfg(feature = "minimap")]
+pub mod minimap;
 #[cfg(any(feature = "button", feature = "push", feature = "exec"))]
 #[cfg_attr(not(any(feature = "push", feature = "exec")), allow(dead_code))]
 pub mod payload;
@@ -332,6 +334,7 @@ impl fmt::Display for SetError {
 #[cfg_attr(
     not(any(
         feature = "workspaces",
+        feature = "minimap",
         feature = "window-title",
         feature = "volume",
         feature = "microphone",
@@ -408,6 +411,7 @@ pub struct ActionSpec {
 #[cfg_attr(
     not(any(
         feature = "workspaces",
+        feature = "minimap",
         feature = "window-title",
         feature = "volume",
         feature = "microphone",
@@ -473,6 +477,17 @@ pub const REGISTRY: &[Spec] = &[
         // its first event.
         #[cfg(test)]
         stand_in: None,
+    },
+    #[cfg(feature = "minimap")]
+    Spec {
+        id: minimap::ID,
+        init: minimap::init,
+        actions: minimap::ACTIONS,
+        // Unavailable on any machine without a running scoot, so the
+        // stand-in starts the same module over a socket whose peer is
+        // gone, and the contract drives it there.
+        #[cfg(test)]
+        stand_in: Some(minimap::stand_in),
     },
     #[cfg(feature = "volume")]
     Spec {
@@ -687,6 +702,8 @@ pub struct Settings {
     pub window_title: window_title::Settings,
     #[cfg(feature = "workspaces")]
     pub workspaces: workspaces::Settings,
+    #[cfg(feature = "minimap")]
+    pub minimap: minimap::Settings,
     #[cfg(feature = "volume")]
     pub volume: volume::Settings,
     #[cfg(feature = "microphone")]
@@ -785,6 +802,7 @@ pub struct ClickCtx<'a> {
 #[cfg_attr(
     not(any(
         feature = "workspaces",
+        feature = "minimap",
         feature = "window-title",
         feature = "volume",
         feature = "microphone",

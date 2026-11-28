@@ -72,7 +72,10 @@ impl State {
                     && told.view_width == strip.view_width
                     && told.columns.len() == scratch.len()
                     && told.columns.iter().zip(scratch).all(|(told, now)| {
-                        told.x == now.x && told.width == now.width && told.windows == now.windows
+                        told.x == now.x
+                            && told.width == now.width
+                            && told.windows == now.windows
+                            && told.window == now.window.0
                     })
             };
             let changed = !self
@@ -125,6 +128,7 @@ impl State {
                     x: column.x,
                     width: column.width,
                     windows: column.windows,
+                    window: column.window.0,
                 }));
         }
         if newly_marked {

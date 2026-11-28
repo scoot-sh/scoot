@@ -1,0 +1,544 @@
+//! The minimap through the harness, with scoot's side of the connection a
+//! socket pair the test writes snapshot lines into (encoded by
+//! `scoot-ipc`, as scoot encodes them): which output shows what, which
+//! lines redraw and which do not, the draw, the hit test, the actions and
+//! the connection's failure paths.
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
+use std::thread;
+use std::time::Duration;
+
+use ab_glyph::{FontArc, FontVec};
+use rustix::event::PollFlags;
+use scoot_ipc::{ColumnInfo, ColumnsSnapshot, Response, encode};
+
+use super::{Minimap, Settings};
+use crate::action::{Action, ModuleAction, Trigger};
+use crate::density::Scale;
+use crate::modules::harness::Harness;
+use crate::modules::{ClickCtx, CustomDraw, Input, InvokeError, Measure, OutputView, Update};
+use crate::paint::{Canvas, Span};
+use crate::testfont;
+use crate::text::Text;
+use crate::theme::Theme;
+
+const DP1: OutputView<'static> = OutputView { name: Some("DP-1") };
+const DP2: OutputView<'static> = OutputView { name: Some("DP-2") };
+const EM: f32 = 20.0;
+const PAD: u32 = 8;
+const HEIGHT: u32 = 36;
+
+fn text() -> Text {
+    let font = FontArc::new(FontVec::try_from_vec(testfont::build()).unwrap());
+    Text::new(font)
+}
+
+/// A module over a socket pair, `socket` where its focus requests go, and
+/// scoot's end of the pair.
+fn started_with(settings: Settings, socket: Option<PathBuf>) -> (Harness, UnixStream) {
+    let (ours, theirs) = UnixStream::pair().unwrap();
+    ours.set_nonblocking(true).unwrap();
+    let all = crate::modules::Settings {
+        minimap: settings,
+        ..Default::default()
+    };
+    let module = Minimap::new(&all, Some(ours), socket);
+    (Harness::new(Box::new(module)), theirs)
+}
+
+fn started() -> (Harness, UnixStream) {
+    started_with(Settings::default(), None)
+}
+
+fn snapshot(name: &str, widths: &[i32], focused: Option<usize>) -> ColumnsSnapshot {
+    let mut x = 0;
+    ColumnsSnapshot {
+        output: 1,
+        name: name.into(),
+        workspace: 0,
+        focused,
+        view_x: 0,
+        view_width: 1888,
+        columns: widths
+            .iter()
+            .enumerate()
+            .map(|(i, &width)| {
+                let column = ColumnInfo {
+                    x,
+                    width,
+                    windows: 1,
+                    window: 10 + i as u64,
+                };
+                x += width + 16;
+                column
+            })
+            .collect(),
+    }
+}
+
+fn send(scoot: &mut UnixStream, snapshot: ColumnsSnapshot) {
+    let line = encode(&Response::Columns(snapshot)).unwrap();
+    scoot.write_all(line.as_bytes()).unwrap();
+}
+
+fn measure_on(harness: &Harness, output: OutputView<'_>) -> u32 {
+    let text = text();
+    let view = harness.view_on(output.name);
+    harness.span_extra(&Measure {
+        output,
+        view: &view,
+        text: &text,
+        em: EM,
+        scale: Scale::Integer(1),
+        height: HEIGHT,
+    })
+}
+
+/// Waits for the module's source and hands it over.
+fn pump(harness: &mut Harness) -> Option<Update> {
+    harness.wait(Duration::from_secs(2))
+}
+
+#[test]
+fn each_output_shows_its_own_snapshot() {
+    let (mut harness, mut scoot) = started();
+    assert_eq!(harness.source_count(), 1);
+    // Nothing known yet: no room on either output.
+    assert_eq!(measure_on(&harness, DP1), 0);
+    send(&mut scoot, snapshot("DP-1", &[936, 936], Some(1)));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    assert_eq!(measure_on(&harness, DP1), super::DEFAULT_MAX_WIDTH);
+    assert_eq!(measure_on(&harness, DP2), 0, "DP-2 has no snapshot yet");
+    send(&mut scoot, snapshot("DP-2", &[1888], Some(0)));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    let one = harness.value_on(Some("DP-1")).unwrap();
+    let two = harness.value_on(Some("DP-2")).unwrap();
+    assert_eq!(one["columns"].as_array().unwrap().len(), 2);
+    assert_eq!(one["focused"], 1);
+    assert_eq!(two["columns"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        harness.value_on(None),
+        None,
+        "an unnamed output matches none"
+    );
+    // The view holds no text: the capsule is drawn, not written.
+    assert!(harness.view_on(Some("DP-1")).is_empty());
+}
+
+#[test]
+fn an_unchanged_snapshot_does_not_redraw() {
+    let (mut harness, mut scoot) = started();
+    send(&mut scoot, snapshot("DP-1", &[936, 936], Some(1)));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    // scoot repeats every output's snapshot when another bar subscribes:
+    // the same strip again changes nothing.
+    send(&mut scoot, snapshot("DP-1", &[936, 936], Some(1)));
+    assert_eq!(pump(&mut harness), Some(Update::Unchanged));
+    // A focus move does.
+    send(&mut scoot, snapshot("DP-1", &[936, 936], Some(0)));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+}
+
+#[test]
+fn lines_split_across_reads_and_batched_in_one_read_both_land() {
+    let (mut harness, mut scoot) = started();
+    let line = encode(&Response::Columns(snapshot("DP-1", &[900], Some(0)))).unwrap();
+    let (head, tail) = line.split_at(line.len() / 2);
+    scoot.write_all(head.as_bytes()).unwrap();
+    assert_eq!(pump(&mut harness), Some(Update::Unchanged), "half a line");
+    scoot.write_all(tail.as_bytes()).unwrap();
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    // Two outputs' lines in one write: both taken in one turn.
+    let mut both = encode(&Response::Columns(snapshot("DP-1", &[900, 900], Some(1)))).unwrap();
+    both.push_str(&encode(&Response::Columns(snapshot("DP-2", &[900], Some(0)))).unwrap());
+    scoot.write_all(both.as_bytes()).unwrap();
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    assert_eq!(
+        harness.value_on(Some("DP-1")).unwrap()["columns"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert!(harness.value_on(Some("DP-2")).is_some());
+}
+
+#[test]
+fn replies_and_bad_lines_are_skipped_without_dropping_the_connection() {
+    let (mut harness, mut scoot) = started();
+    let subscribed = encode(&Response::Subscribed {
+        events: vec![scoot_ipc::EventKind::Columns],
+    })
+    .unwrap();
+    scoot.write_all(subscribed.as_bytes()).unwrap();
+    scoot.write_all(b"{not json\n\n   \n").unwrap();
+    assert_eq!(pump(&mut harness), Some(Update::Unchanged));
+    assert_eq!(harness.source_count(), 1, "still subscribed");
+    send(&mut scoot, snapshot("DP-1", &[900], Some(0)));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+}
+
+#[test]
+fn a_refusal_ends_the_subscription_and_keeps_nothing_polled() {
+    let (mut harness, mut scoot) = started();
+    let refused = encode(&Response::error("unknown variant `columns`")).unwrap();
+    scoot.write_all(refused.as_bytes()).unwrap();
+    assert_eq!(pump(&mut harness), Some(Update::Unchanged));
+    assert_eq!(harness.source_count(), 0);
+}
+
+#[test]
+fn scoot_going_away_keeps_the_last_strips_and_stops_polling() {
+    let (mut harness, mut scoot) = started();
+    send(&mut scoot, snapshot("DP-1", &[900], Some(0)));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    drop(scoot);
+    assert_eq!(pump(&mut harness), Some(Update::Unchanged));
+    assert_eq!(harness.source_count(), 0);
+    assert!(harness.value_on(Some("DP-1")).is_some());
+}
+
+#[test]
+fn a_line_past_the_bound_drops_the_connection() {
+    let (mut harness, scoot) = started();
+    let writer = thread::spawn(move || {
+        let mut scoot = scoot;
+        // No newline, ever: past the 64 KiB line bound.
+        let _ = scoot.write_all(&vec![b' '; super::MAX_LINE + 1024]);
+        scoot
+    });
+    let mut turns = 0;
+    while harness.source_count() == 1 && turns < 100 {
+        let _ = pump(&mut harness);
+        turns += 1;
+    }
+    assert_eq!(harness.source_count(), 0);
+    drop(writer.join().unwrap());
+}
+
+#[test]
+fn stray_poll_flags_on_a_live_socket_change_nothing() {
+    let (mut harness, _scoot) = started();
+    for flags in [PollFlags::IN, PollFlags::ERR, PollFlags::HUP] {
+        assert_eq!(harness.deliver(0, flags), Update::Unchanged);
+    }
+    assert_eq!(harness.source_count(), 1);
+}
+
+#[test]
+fn an_empty_workspace_shows_an_empty_capsule_or_hides() {
+    let (mut harness, mut scoot) = started();
+    send(&mut scoot, snapshot("DP-1", &[], None));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    assert_eq!(measure_on(&harness, DP1), super::DEFAULT_MAX_WIDTH);
+
+    let hidden = Settings {
+        show_empty: false,
+        ..Settings::default()
+    };
+    let (mut harness, mut scoot) = started_with(hidden, None);
+    send(&mut scoot, snapshot("DP-1", &[], None));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    assert_eq!(measure_on(&harness, DP1), 0);
+    send(&mut scoot, snapshot("DP-1", &[900], Some(0)));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    assert_eq!(measure_on(&harness, DP1), super::DEFAULT_MAX_WIDTH);
+}
+
+#[test]
+fn the_capsule_scales_with_the_output() {
+    let settings = Settings {
+        max_width: 40,
+        ..Settings::default()
+    };
+    let (mut harness, mut scoot) = started_with(settings, None);
+    send(&mut scoot, snapshot("DP-1", &[900], Some(0)));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    let text = text();
+    let view = harness.view_on(Some("DP-1"));
+    let at = |scale| {
+        harness.span_extra(&Measure {
+            output: DP1,
+            view: &view,
+            text: &text,
+            em: EM,
+            scale,
+            height: HEIGHT,
+        })
+    };
+    assert_eq!(at(Scale::Integer(1)), 40);
+    assert_eq!(at(Scale::Integer(2)), 80);
+}
+
+/// Draws the module for DP-1 into a fresh bar canvas, returning its pixels
+/// as `[r, g, b]` by `(x, y)`.
+fn draw(harness: &Harness, theme: &Theme, hovered: bool) -> impl Fn(u32, u32) -> [u8; 3] + use<> {
+    let width = PAD * 2 + super::DEFAULT_MAX_WIDTH;
+    let mut pixels = vec![0u8; (width * HEIGHT * 4) as usize];
+    let mut canvas = Canvas::new(&mut pixels, width, HEIGHT).unwrap();
+    let span = Span { x: 0, width };
+    canvas.fill_span(span, theme.background);
+    let view = harness.view_on(Some("DP-1"));
+    let mut font = text();
+    let baseline = font.metrics(EM).baseline(HEIGHT);
+    let drawn = harness.custom_draw(&mut CustomDraw {
+        output: DP1,
+        view: &view,
+        canvas: &mut canvas,
+        text: &mut font,
+        span,
+        em: EM,
+        baseline,
+        padding: PAD,
+        hovered,
+        scale: Scale::Integer(1),
+        theme,
+    });
+    assert!(drawn);
+    move |x: u32, y: u32| {
+        let i = ((y * width + x) * 4) as usize;
+        [pixels[i + 2], pixels[i + 1], pixels[i]]
+    }
+}
+
+fn rgb(color: crate::color::Color) -> [u8; 3] {
+    [color.r, color.g, color.b]
+}
+
+#[test]
+fn the_focused_block_is_the_accent_and_the_rest_a_tint_over_the_bar() {
+    let (mut harness, mut scoot) = started();
+    send(&mut scoot, snapshot("DP-1", &[936, 936], Some(1)));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    let theme = Theme::default();
+    let at = draw(&harness, &theme, false);
+    let middle = HEIGHT / 2;
+    // Left block (unfocused): a blend, neither the bar nor the accent.
+    let left = at(PAD + 3 + 6, middle);
+    assert_ne!(left, rgb(theme.background));
+    assert_ne!(left, rgb(theme.accent));
+    // Right block (focused): the accent.
+    let right = at(PAD + super::DEFAULT_MAX_WIDTH - 3 - 6, middle);
+    assert_eq!(right, rgb(theme.accent));
+    // Outside the capsule: untouched bar.
+    assert_eq!(at(1, middle), rgb(theme.background));
+    assert_eq!(at(PAD + 10, 1), rgb(theme.background), "above the capsule");
+    // The outline is `dim`, the hover outline `hover`.
+    let edge = (PAD + super::DEFAULT_MAX_WIDTH / 2, {
+        let text = text();
+        let m = text.metrics(EM);
+        let line = (m.ascent - m.descent).ceil() as u32;
+        (HEIGHT - line) / 2
+    });
+    let inset = super::DEFAULT_INSET.min(edge.1);
+    assert_eq!(at(edge.0, inset), rgb(theme.dim));
+    let hovered = draw(&harness, &theme, true);
+    assert_eq!(hovered(edge.0, inset), rgb(theme.hover));
+}
+
+#[test]
+fn a_custom_active_color_wins_over_the_accent() {
+    let color = crate::color::Color::parse("#ff0088").unwrap();
+    let settings = Settings {
+        active_color: Some(color),
+        ..Settings::default()
+    };
+    let (mut harness, mut scoot) = started_with(settings, None);
+    send(&mut scoot, snapshot("DP-1", &[1888], Some(0)));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    let at = draw(&harness, &Theme::default(), false);
+    assert_eq!(
+        at(PAD + super::DEFAULT_MAX_WIDTH / 2, HEIGHT / 2),
+        rgb(color)
+    );
+}
+
+#[test]
+fn a_stacked_column_draws_segments() {
+    let (mut harness, mut scoot) = started();
+    let mut stacked = snapshot("DP-1", &[1888], Some(0));
+    stacked.columns[0].windows = 2;
+    send(&mut scoot, stacked);
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    let theme = Theme::default();
+    let at = draw(&harness, &theme, false);
+    let x = PAD + super::DEFAULT_MAX_WIDTH / 2;
+    // Down the block's middle column: accent, a background row, accent.
+    let column: Vec<bool> = (0..HEIGHT).map(|y| at(x, y) == rgb(theme.accent)).collect();
+    let runs = column.windows(2).filter(|w| w[0] != w[1]).count();
+    assert_eq!(runs, 4, "two accent runs split by a gap: {column:?}");
+
+    let flat = Settings {
+        stack: false,
+        ..Settings::default()
+    };
+    let (mut harness, mut scoot) = started_with(flat, None);
+    let mut stacked = snapshot("DP-1", &[1888], Some(0));
+    stacked.columns[0].windows = 2;
+    send(&mut scoot, stacked);
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    let at = draw(&harness, &theme, false);
+    let column: Vec<bool> = (0..HEIGHT).map(|y| at(x, y) == rgb(theme.accent)).collect();
+    assert_eq!(column.windows(2).filter(|w| w[0] != w[1]).count(), 2);
+}
+
+fn click(harness: &Harness, x: u32, trigger: Trigger) -> Option<Action> {
+    let text = text();
+    let view = harness.view_on(Some("DP-1"));
+    let ctx = ClickCtx {
+        output: DP1,
+        x,
+        view: &view,
+        text: &text,
+        em: EM,
+        padding: PAD,
+        span_width: PAD * 2 + super::DEFAULT_MAX_WIDTH,
+        height: HEIGHT,
+        scale: Scale::Integer(1),
+    };
+    harness.input(&Input { trigger, at: &ctx })
+}
+
+#[test]
+fn a_click_names_the_block_and_scroll_steps() {
+    let (mut harness, mut scoot) = started();
+    send(&mut scoot, snapshot("DP-1", &[936, 936], Some(1)));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    let focus = |n| Some(Action::Module(ModuleAction::new("focus", Some(n))));
+    assert_eq!(click(&harness, PAD + 3 + 2, Trigger::Click), focus(1));
+    assert_eq!(
+        click(&harness, PAD + super::DEFAULT_MAX_WIDTH - 5, Trigger::Click),
+        focus(2)
+    );
+    // Left of the capsule's inner area: nothing.
+    assert_eq!(click(&harness, 2, Trigger::Click), None);
+    assert_eq!(
+        click(&harness, 20, Trigger::ScrollDown),
+        Some(Action::Module(ModuleAction::new("next", None)))
+    );
+    assert_eq!(
+        click(&harness, 20, Trigger::ScrollUp),
+        Some(Action::Module(ModuleAction::new("previous", None)))
+    );
+    assert_eq!(click(&harness, 20, Trigger::RightClick), None);
+}
+
+/// A scoot that takes one request and answers `ok`, handing the request
+/// line back.
+fn fake_scoot(tag: &str) -> (PathBuf, thread::JoinHandle<String>) {
+    let dir = std::env::temp_dir().join(format!("scootbar-minimap-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("scoot.sock");
+    let listener = UnixListener::bind(&path).unwrap();
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut line = String::new();
+        BufReader::new(&stream).read_line(&mut line).unwrap();
+        (&stream).write_all(b"{\"type\":\"ok\"}\n").unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        line
+    });
+    (path, server)
+}
+
+#[test]
+fn focus_sends_the_columns_window_to_scoot() {
+    let (path, server) = fake_scoot("focus");
+    let (mut harness, mut scoot) = started_with(Settings::default(), Some(path));
+    send(&mut scoot, snapshot("DP-1", &[936, 936, 936], Some(2)));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    let asked = harness.invoke(&DP1, &ModuleAction::new("focus", Some(1)), 1);
+    assert_eq!(asked, Ok(Update::Unchanged), "the event redraws, not this");
+    let line = server.join().unwrap();
+    let request: scoot_ipc::Request = scoot_ipc::decode(&line).unwrap();
+    assert_eq!(
+        request,
+        scoot_ipc::Request::Action(scoot_ipc::Action::FocusWindowId { id: 10 })
+    );
+}
+
+#[test]
+fn previous_and_next_step_and_clamp() {
+    let (path, server) = fake_scoot("step");
+    let (mut harness, mut scoot) = started_with(Settings::default(), Some(path));
+    send(&mut scoot, snapshot("DP-1", &[936, 936, 936], Some(1)));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    // Past the last column clamps to it.
+    let asked = harness.invoke(&DP1, &ModuleAction::new("next", None), 5);
+    assert_eq!(asked, Ok(Update::Unchanged));
+    let request: scoot_ipc::Request = scoot_ipc::decode(&server.join().unwrap()).unwrap();
+    assert_eq!(
+        request,
+        scoot_ipc::Request::Action(scoot_ipc::Action::FocusWindowId { id: 12 })
+    );
+    // Already focused: nothing is sent (no scoot is listening now).
+    let (mut harness, mut scoot) = started_with(
+        Settings::default(),
+        Some(PathBuf::from("/nonexistent/scoot.sock")),
+    );
+    send(&mut scoot, snapshot("DP-1", &[936, 936], Some(0)));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    assert_eq!(
+        harness.invoke(&DP1, &ModuleAction::new("previous", None), 3),
+        Ok(Update::Unchanged)
+    );
+}
+
+#[test]
+fn bad_actions_are_refused() {
+    let (mut harness, mut scoot) = started();
+    let ask = |harness: &mut Harness, output, name, arg| {
+        harness.invoke(output, &ModuleAction::new(name, arg), 1)
+    };
+    assert!(matches!(
+        ask(&mut harness, &DP1, "focus", Some(1)),
+        Err(InvokeError::Refused(_))
+    ));
+    send(&mut scoot, snapshot("DP-1", &[936, 936], Some(0)));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    assert_eq!(
+        ask(&mut harness, &DP1, "focus", None),
+        Err(InvokeError::NeedsArg)
+    );
+    assert_eq!(
+        ask(&mut harness, &DP1, "next", Some(2)),
+        Err(InvokeError::NoArg)
+    );
+    for n in [0, 3, -1, i32::MIN, i32::MAX] {
+        assert!(matches!(
+            ask(&mut harness, &DP1, "focus", Some(n)),
+            Err(InvokeError::Refused(_))
+        ));
+    }
+    assert_eq!(
+        ask(&mut harness, &DP1, "wiggle", None),
+        Err(InvokeError::Unknown)
+    );
+    assert!(matches!(
+        ask(&mut harness, &DP2, "next", None),
+        Err(InvokeError::Refused(_))
+    ));
+    // No socket known: refused, not a panic.
+    assert!(matches!(
+        ask(&mut harness, &DP1, "focus", Some(2)),
+        Err(InvokeError::Refused(_))
+    ));
+}
+
+#[test]
+fn past_the_output_bound_the_stalest_slot_is_reused() {
+    let (mut harness, mut scoot) = started();
+    for i in 0..super::MAX_OUTPUTS + 4 {
+        send(&mut scoot, snapshot(&format!("out-{i}"), &[900], Some(0)));
+    }
+    while pump(&mut harness) == Some(Update::Changed) {}
+    let newest = format!("out-{}", super::MAX_OUTPUTS + 3);
+    assert!(harness.value_on(Some(&newest)).is_some());
+    assert!(
+        harness.value_on(Some("out-0")).is_none(),
+        "the stalest went"
+    );
+}

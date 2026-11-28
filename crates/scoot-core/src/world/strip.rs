@@ -4,7 +4,7 @@
 //! publishes. Read-only: nothing here changes the world.
 
 use super::World;
-use crate::types::OutputId;
+use crate::types::{OutputId, WindowId};
 
 /// One column of an output's active strip, as [`World::active_strip`]
 /// reports it. Strip coordinates: logical pixels from the strip's left
@@ -21,6 +21,9 @@ pub struct StripColumn {
     /// How many windows it stacks (at least one: an emptied column is
     /// dropped).
     pub windows: usize,
+    /// The column's focused window: the one focus lands on when the column
+    /// is focused, which is how a client names the column to focus it.
+    pub window: WindowId,
 }
 
 /// The rest of [`World::active_strip`]'s answer, beside its columns.
@@ -48,11 +51,7 @@ impl World {
     /// never per frame: one walk of the active workspace's columns, the
     /// widths measured by the same formula [`World::arrange`] places them
     /// with, into the caller's buffer, so a steady state allocates nothing.
-    pub fn active_strip(
-        &self,
-        id: OutputId,
-        columns: &mut Vec<StripColumn>,
-    ) -> Option<Strip> {
+    pub fn active_strip(&self, id: OutputId, columns: &mut Vec<StripColumn>) -> Option<Strip> {
         columns.clear();
         let output = self.outputs.iter().find(|o| o.id == id)?;
         let ws = output.workspaces.get(output.active)?;
@@ -65,11 +64,22 @@ impl World {
             if index > 0 {
                 x = x.saturating_add(self.config.gap);
             }
+            // A column is never empty (an emptied one is dropped); skipped
+            // rather than trusted, so a broken invariant costs a column in
+            // a minimap, never a panic.
+            let Some(&window) = column
+                .windows
+                .get(column.focused)
+                .or_else(|| column.windows.first())
+            else {
+                continue;
+            };
             let width = self.column_span(column, available, output.area.w).width;
             columns.push(StripColumn {
                 x,
                 width,
                 windows: column.windows.len(),
+                window,
             });
             x = x.saturating_add(width);
         }

@@ -24,8 +24,8 @@ pub use action::{Action, Horizontal, Vertical};
 pub use client::Client;
 pub use codec::{decode, encode, read_message, read_message_buffered, write_message};
 pub use event::{
-    ColumnInfo, ColumnsSnapshot, EventKind, KeyboardLayout, OutputAdded, OutputChanged, OutputRemoved, OutputRestored,
-    ShortcutEvent, WorkspaceSnapshot,
+    ColumnInfo, ColumnsSnapshot, EventKind, KeyboardLayout, OutputAdded, OutputChanged,
+    OutputRemoved, OutputRestored, ShortcutEvent, WorkspaceSnapshot,
 };
 pub use help::{DOCS_URL, docs_tail, suggest};
 pub use key::{KeyCombo, Modifier, ParseKeyComboError};

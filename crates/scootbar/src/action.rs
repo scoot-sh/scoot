@@ -93,6 +93,7 @@ impl ModuleAction {
     #[cfg_attr(
         not(any(
             feature = "workspaces",
+            feature = "minimap",
             feature = "window-title",
             feature = "volume",
             feature = "microphone",
