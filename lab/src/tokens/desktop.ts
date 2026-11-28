@@ -1,5 +1,7 @@
 // The user's own config files around a look: scoot.toml [layout] and
-// [animation], scootbar's bar.toml geometry and layout, foot's alpha. None
+// [animation], scootbar's bar.toml geometry and layout, foot's alpha,
+// scootlaunch's launch.toml (width_em, rows) and scootnotify's notify.toml
+// (width_px, border_px, margin_px). None
 // of these are look tokens (scoot-look never writes bar geometry, gaps or
 // modules), but the preview screenshots depend on them, so each preset
 // carries the example desktop from docs/examples/<look>/. Colors in those
@@ -93,10 +95,24 @@ export function parseMargin(v: unknown): [number, number, number, number] {
 type T = Record<string, unknown>
 const tab = (v: unknown): T => (v && typeof v === "object" && !Array.isArray(v) ? (v as T) : {})
 const n = (v: unknown) => (typeof v === "number" ? v : undefined)
+/** An integer config value inside scoot's accepted range, else undefined (scoot refuses the file). */
+const clampInt = (v: unknown, lo: number, hi: number) =>
+  typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi ? v : undefined
 
 /** Build a desktop config from the example files of a look. */
-export function desktopFromExamples(files: { scoot?: string; bar?: string; foot?: string }): DesktopConfig {
+export function desktopFromExamples(files: { scoot?: string; bar?: string; foot?: string; launch?: string; notify?: string }): DesktopConfig {
   const d = defaultDesktop()
+  if (files.launch) {
+    const l = parse(files.launch) as T
+    d.launcher.widthEm = clampInt(l.width_em, 10, 200) ?? d.launcher.widthEm
+    d.launcher.rows = clampInt(l.rows, 1, 64) ?? d.launcher.rows
+  }
+  if (files.notify) {
+    const nt = parse(files.notify) as T
+    d.notify.widthPx = clampInt(nt.width_px, 1, 4096) ?? d.notify.widthPx
+    d.notify.borderPx = clampInt(nt.border_px, 0, 8) ?? d.notify.borderPx
+    d.notify.marginPx = clampInt(nt.margin_px, 0, 1024) ?? d.notify.marginPx
+  }
   if (files.scoot) {
     const s = parse(files.scoot) as T
     const layout = tab(s.layout)

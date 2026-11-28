@@ -50,6 +50,53 @@ export const GAPS = [
     rendered: true,
   },
   {
+    id: "wallpaper-preblur",
+    title: "Baked glass under the bar",
+    description:
+      "The bar shows a blurred copy of the wallpaper behind its fill. Exact for a layer-shell bar with an exclusive zone, which only ever covers wallpaper (polish-gaps §3.1). scootbg already blurs each output for the lock screen; this is a higher-resolution second product.",
+    cost: "cheap",
+    cheaperPath:
+      "Baked once per wallpaper set on scootbg's worker (~5-15 ms), mmapped by the bar and painted opaque under its fill: the bar commits Xrgb8888 again, so per frame it costs less than today's flat translucency.",
+    tokens: ["lab.glass"],
+    surfaces: ["bar"],
+    rendered: true,
+  },
+  {
+    id: "continuous-corners",
+    title: "Continuous (squircle) corners",
+    description:
+      "Corners whose curvature eases in, as macOS and iOS draw them, instead of circular arcs. Every scootui rounded fill and the compositor's window cut use circles.",
+    cost: "cheap",
+    cheaperPath:
+      "A superellipse profile in the same per-radius coverage tables scootui already builds (and that aa-window-corners would build for windows): zero per frame, same table cost. Windows also need aa-window-corners.",
+    tokens: ["lab.corners"],
+    surfaces: ["windows", "bar", "launcher", "notifications", "popups"],
+    rendered: true,
+  },
+  {
+    id: "concentric-radii",
+    title: "Concentric radii",
+    description:
+      "Nested shapes take the outer radius minus the inset (launcher field and rows, notification icons), so curves run parallel. scootlaunch uses min(radius, row/2) for its highlight.",
+    cost: "free",
+    cheaperPath: "region::inner_radius(outer, inset) = outer.saturating_sub(inset) at each nested shape.",
+    tokens: ["lab.concentric"],
+    surfaces: ["launcher", "notifications"],
+    rendered: true,
+  },
+  {
+    id: "bar-islands",
+    title: "Split bar (islands)",
+    description:
+      "The bar's left, center and right sections as separate floating capsules with wallpaper between them. One layer surface that is transparent between the capsules.",
+    cost: "cheap",
+    cheaperPath:
+      "One surface, ARGB, an opaque region per capsule so the compositor blits those and blends only the gaps' fully transparent pixels; or three layer surfaces, each opaque.",
+    tokens: ["lab.bar-shape"],
+    surfaces: ["bar"],
+    rendered: true,
+  },
+  {
     id: "hairline",
     title: "Alpha hairlines",
     description:

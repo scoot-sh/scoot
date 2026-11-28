@@ -14,7 +14,8 @@ export interface LabExt {
   hairline?: number
   /** White alpha of the 1 px top-edge highlight, 0..0.4. */
   highlight?: number
-  glass?: "none" | "live"
+  /** live = backdrop blur of whatever is behind; baked = pre-blurred wallpaper under the bar only. */
+  glass?: "none" | "live" | "baked"
   /** Backdrop blur radius in px. */
   "glass-blur"?: number
   /** Gradient on the active ring: two hex stops and an angle. */
@@ -23,7 +24,7 @@ export interface LabExt {
   "window-shadow"?: "none" | "soft" | "deep"
   /** Selected rows as foreground at this alpha instead of the accent fill. */
   "state-alpha"?: number
-  "bar-shape"?: "span" | "island"
+  "bar-shape"?: "span" | "island" | "islands"
   "bar-edge"?: "top" | "bottom" | "left" | "right"
   "workspace-style"?: "native" | "underline"
   /** Film grain opacity over the wallpaper, 0..0.2. */
@@ -46,6 +47,10 @@ export interface LabExt {
   transitions?: boolean
   /** Anti-aliased window corners instead of the compositor's staircase. */
   "aa-corners"?: boolean
+  /** Corner profile of every rounded shape: circular arcs or continuous (squircle). */
+  corners?: "circular" | "continuous"
+  /** Nested radii = outer radius minus the inset. */
+  concentric?: boolean
 }
 
 export type LabKey = keyof LabExt
@@ -58,6 +63,8 @@ export interface LabLeaf {
   max?: number
   step?: number
   options?: readonly string[]
+  /** Values that switch on a different gap than `gap` (glass=baked, bar-shape=islands). */
+  gapByValue?: Readonly<Record<string, GapId>>
   help: string
 }
 
@@ -66,13 +73,13 @@ export const LAB_LEAVES: LabLeaf[] = [
   { key: "surface-3", gap: "surface-levels", kind: "color", help: "hovered rows, popup inputs" },
   { key: "hairline", gap: "hairline", kind: "alpha", min: 0, max: 0.4, step: 0.01, help: "fg alpha of 1 px borders" },
   { key: "highlight", gap: "top-highlight", kind: "alpha", min: 0, max: 0.4, step: 0.01, help: "white alpha of the top edge" },
-  { key: "glass", gap: "backdrop-blur", kind: "enum", options: ["none", "live"], help: "blur behind translucent surfaces" },
+  { key: "glass", gap: "backdrop-blur", kind: "enum", options: ["none", "live", "baked"], gapByValue: { baked: "wallpaper-preblur" }, help: "live: blur behind every translucent surface; baked: pre-blurred wallpaper under the bar" },
   { key: "glass-blur", gap: "backdrop-blur", kind: "int", min: 0, max: 64, step: 1, help: "blur radius, px" },
   { key: "ring-gradient", gap: "gradient-ring", kind: "color-pair", help: "two stops for the active ring" },
   { key: "ring-gradient-angle", gap: "gradient-ring", kind: "int", min: 0, max: 360, step: 5, help: "degrees" },
   { key: "window-shadow", gap: "window-shadow", kind: "enum", options: ["none", "soft", "deep"], help: "shadow under windows" },
   { key: "state-alpha", gap: "alpha-states", kind: "alpha", min: 0, max: 0.4, step: 0.01, help: "selected row = fg at this alpha" },
-  { key: "bar-shape", gap: "bar-island", kind: "enum", options: ["span", "island"], help: "island = content-wide, centred" },
+  { key: "bar-shape", gap: "bar-island", kind: "enum", options: ["span", "island", "islands"], gapByValue: { islands: "bar-islands" }, help: "island = content-wide, centred; islands = one capsule per section" },
   { key: "bar-edge", gap: "bar-vertical", kind: "enum", options: ["top", "bottom", "left", "right"], help: "left/right are not drawn yet" },
   { key: "workspace-style", gap: "workspace-underline", kind: "enum", options: ["native", "underline"], help: "active workspace indicator" },
   { key: "grain", gap: "grain", kind: "alpha", min: 0, max: 0.2, step: 0.005, help: "noise over the wallpaper" },
@@ -87,6 +94,8 @@ export const LAB_LEAVES: LabLeaf[] = [
   { key: "wallpaper-gradient-angle", gap: "procedural-wallpaper", kind: "int", min: 0, max: 360, step: 5, help: "degrees" },
   { key: "transitions", gap: "hover-transition", kind: "bool", help: "tween hover colors" },
   { key: "aa-corners", gap: "aa-window-corners", kind: "bool", help: "smooth window corners" },
+  { key: "corners", gap: "continuous-corners", kind: "enum", options: ["circular", "continuous"], help: "continuous = squircle on every rounded shape" },
+  { key: "concentric", gap: "concentric-radii", kind: "bool", help: "nested radius = outer minus inset" },
 ]
 
 export const LAB_LEAF_BY_KEY: ReadonlyMap<string, LabLeaf> = new Map(LAB_LEAVES.map((l) => [l.key, l]))
@@ -97,11 +106,13 @@ export function labKeyActive(ext: LabExt, key: LabKey): boolean {
   if (v === undefined || v === null) return false
   switch (key) {
     case "glass":
-      return v === "live"
+      return v === "live" || v === "baked"
+    case "corners":
+      return v === "continuous"
     case "window-shadow":
       return v !== "none"
     case "bar-shape":
-      return v === "island"
+      return v === "island" || v === "islands"
     case "bar-edge":
       return v === "left" || v === "right"
     case "workspace-style":
@@ -122,8 +133,28 @@ export function labKeyActive(ext: LabExt, key: LabKey): boolean {
 export function activeGaps(ext: LabExt | undefined): GapId[] {
   if (!ext) return []
   const out = new Set<GapId>()
-  for (const leaf of LAB_LEAVES) if (labKeyActive(ext, leaf.key)) out.add(leaf.gap)
+  for (const leaf of LAB_LEAVES) if (labKeyActive(ext, leaf.key)) out.add(gapOf(leaf, ext[leaf.key]))
   return [...out]
+}
+
+/** Whether a leaf can switch on gap `id` (its own gap or one of its values'). */
+export function leafTouches(leaf: LabLeaf, id: string): boolean {
+  return leaf.gap === id || Object.values(leaf.gapByValue ?? {}).some((g) => g === id)
+}
+
+/** The gap a set leaf switches on: its value's own gap, else the leaf's. */
+export function gapOf(leaf: LabLeaf, value: unknown): GapId {
+  return (typeof value === "string" && leaf.gapByValue?.[value]) || leaf.gap
+}
+
+/**
+ * Concentric radius: the inner shape's radius is the outer radius minus
+ * the inset between them, never below `min` and never above half the
+ * inner shape's smaller side.
+ */
+export function innerRadius(outer: number, inset: number, innerSide = Infinity, min = 0): number {
+  const r = Math.max(min, Math.round(outer - inset))
+  return Math.max(0, Math.min(r, Math.floor(innerSide / 2)))
 }
 
 /** Validate a lab block; returns `path: message` strings. */

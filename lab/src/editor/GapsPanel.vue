@@ -5,7 +5,7 @@ import { computed } from "vue"
 import { setToken, getToken } from "../edit"
 import { GAP_LIST as GAPS, NATIVE_EFFECTS } from "../fidelity"
 import { drawnGaps, lookGaps, state } from "../state"
-import { GAP_SAMPLE, LAB_LEAVES } from "../tokens/lab-ext"
+import { GAP_SAMPLE, LAB_LEAVES, leafTouches } from "../tokens/lab-ext"
 import { labFieldKind } from "./fields"
 import TokenField from "./TokenField.vue"
 
@@ -34,9 +34,9 @@ const COST: Record<string, string> = { free: "free", cheap: "cheap", moderate: "
       <h4>{{ g.title }}</h4>
       <p>{{ g.description }}</p>
       <p v-if="g.cheaperPath" class="cheap">{{ g.cheaperPath }}</p>
-      <div v-if="LAB_LEAVES.some((l) => l.gap === g.id)" class="fields">
+      <div v-if="LAB_LEAVES.some((l) => leafTouches(l, g.id))" class="fields">
         <TokenField
-          v-for="leaf in LAB_LEAVES.filter((l) => l.gap === g.id && l.kind !== 'colors' && l.kind !== 'color-pair')"
+          v-for="leaf in LAB_LEAVES.filter((l) => leafTouches(l, g.id) && l.kind !== 'colors' && l.kind !== 'color-pair')"
           :key="leaf.key"
           :path="`lab.${leaf.key}`"
           :kind="labFieldKind(leaf)"
@@ -46,7 +46,7 @@ const COST: Record<string, string> = { free: "free", cheap: "cheap", moderate: "
           @set="(v) => setToken(`lab.${leaf.key}`, v)"
         />
         <TokenField
-          v-for="leaf in LAB_LEAVES.filter((l) => l.gap === g.id && (l.kind === 'colors' || l.kind === 'color-pair'))"
+          v-for="leaf in LAB_LEAVES.filter((l) => leafTouches(l, g.id) && (l.kind === 'colors' || l.kind === 'color-pair'))"
           :key="leaf.key"
           class="wide"
           :path="`lab.${leaf.key}`"
