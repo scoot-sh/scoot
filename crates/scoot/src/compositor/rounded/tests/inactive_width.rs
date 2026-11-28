@@ -267,3 +267,52 @@ fn changing_the_inactive_width_live_repaints_the_ring() {
         assert_frame(&fixture.render(), &windows, radius, ACTIVE, ACTIVE);
     }
 }
+
+/// A window's corners are smooth exactly while a ring is drawn around it:
+/// with `focus_ring_inactive_width = 0`, the focused window's corners blend
+/// into its ring (the fringe), while the unfocused one -- nothing known
+/// outside its corners -- keeps the pixel-center staircase. Moving focus
+/// swaps the two, with no blend left behind on the window that lost its
+/// ring.
+#[test]
+fn only_a_ringed_window_gets_smooth_corners_and_focus_moves_them() {
+    let mut fixture = fixture(RADIUS, 4, Some(0));
+    for round in 0..2 {
+        let windows = windows(&mut fixture);
+        let pixels = fixture.render();
+        let bg: [u8; 4] = pixels[0..4].try_into().expect("canvas corner");
+        let staircase = CornerMask::new(RADIUS, CornerProfile::Circular);
+        for (rect, focused) in windows {
+            let (x, y, w) = (rect.x, rect.y, rect.w);
+            let what = format!(
+                "round {round}, {} window",
+                if focused { "focused" } else { "unfocused" }
+            );
+            // The top-left corner square, row by row.
+            let blended = (0..RADIUS)
+                .flat_map(|row| (0..RADIUS).map(move |col| (col, row)))
+                .filter(|&(col, row)| {
+                    let got = pixel(&pixels, CANVAS, x + col, y + row);
+                    got != bg && got != WINDOW_BGRA
+                })
+                .count();
+            if focused {
+                assert!(blended > 0, "{what}: its corner must be anti-aliased");
+            } else {
+                assert_eq!(
+                    blended, 0,
+                    "{what}: a ringless corner holds only window and background"
+                );
+                for row in 0..RADIUS {
+                    let cut = staircase.staircase(row);
+                    if cut > 0 {
+                        assert_pixel(&pixels, CANVAS, x + cut - 1, y + row, bg, &what);
+                        assert_pixel(&pixels, CANVAS, x + w - cut, y + row, bg, &what);
+                    }
+                    assert_pixel(&pixels, CANVAS, x + cut, y + row, WINDOW_BGRA, &what);
+                }
+            }
+        }
+        focus_left(&mut fixture);
+    }
+}

@@ -95,19 +95,24 @@
 //! real partial redraws as a separate, later optimization.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use scoot_core::{Arrangement, OutputId, Placement, Rect, WindowId};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::Color32F;
+use smithay::backend::renderer::element::Id;
 use smithay::backend::renderer::element::Kind;
 use smithay::backend::renderer::element::memory::{
     MemoryRenderBuffer, MemoryRenderBufferRenderElement,
 };
 use smithay::backend::renderer::element::solid::{SolidColorBuffer, SolidColorRenderElement};
+use smithay::backend::renderer::utils::CommitCounter;
 use smithay::backend::renderer::{ImportAll, ImportMem, Renderer, Texture};
 use smithay::utils::{Logical, Physical, Point, Rectangle, Size, Transform};
 
 use super::output_clip::to_output_local;
+use super::rounded::fringe::{FringeCache, FringeIds, FringeImages, FringeKey};
+use super::rounded::mask::{CornerMask, CornerMasks, CornerProfile};
 use super::rounded::{
     RingPaint, clip_rect, element_canvas, paint_backdrop_corners, paint_ring, physical_radius,
     ring_layout,
@@ -252,6 +257,11 @@ pub struct Appearance {
     /// ([`rounded::effective_radius`]: half the window's smaller dimension),
     /// because windows differ in size and no one config value fits all.
     pub corner_radius: i32,
+    /// `[appearance] corner_profile`: the curve every rounded corner follows
+    /// -- the window clip, the ring's arcs and the anti-aliasing fringe
+    /// alike (see `rounded/mask.rs`). Only matters when `corner_radius` is
+    /// non-zero.
+    pub corner_profile: CornerProfile,
     /// Both dimensions of the square fallback cursor bitmap, in pixels --
     /// always within [`Appearance::MIN_CURSOR_SIZE`]`..=`[`Appearance::MAX_CURSOR_SIZE`]
     /// once [`Appearance::clamped`] has run. Only the *fallback* shape
@@ -307,6 +317,7 @@ impl Default for Appearance {
             // into the rounded window + ring path (see `rounded.rs`); the
             // default session never takes it.
             corner_radius: 0,
+            corner_profile: CornerProfile::Circular,
             // The fallback cursor: Mocu's white theme, downscaled to 16px
             // (`cursor/shapes.rs`).
             cursor_size: 16,
@@ -619,6 +630,8 @@ struct PaintedKey {
     thickness: i32,
     /// Configured radius, logical pixels.
     radius: i32,
+    /// The corner curve (the ring's arcs and the window cut it hugs).
+    profile: CornerProfile,
     /// Ring color bytes (premultiplied `Argb8888`, little-endian).
     color: [u8; 4],
     /// Output scale bits (`f64` has no `Eq`; the bits do).
@@ -672,6 +685,46 @@ struct PaintedRing {
     right: SolidColorBuffer,
     pixels: Vec<u8>,
     key: Option<PaintedKey>,
+    /// The window's corner extent in physical pixels the strips were
+    /// painted for ([`StripPlan::radius_inner`]): what its fringe is keyed
+    /// on. Only meaningful while `top_at` is set.
+    radius_inner: i32,
+    /// The window's anti-aliasing fringe identity (see `rounded/fringe.rs`):
+    /// stable `Id`s per corner, and a commit bumped when the image changes.
+    fringe: FringeIds,
+    /// The fringe images for `fringe.key`, shared with every window of the
+    /// same corner and color. `None` past `MAX_FRINGE_RADIUS`, and while
+    /// `fringe_suppressed`.
+    images: Option<FringeImages>,
+    /// Whether this window's fringe is withheld: a translucent ring over its
+    /// CSD backdrop (see `push_painted`). Part of the images' freshness check
+    /// alongside `fringe.key`.
+    fringe_suppressed: bool,
+    /// The [`Decorations::epoch`] at which this window's painted ring last
+    /// went into a frame. [`Decorations::corners`] arms the smooth cut and
+    /// the fringe only for a ring painted in the same pass that is drawing
+    /// the window, so a window whose ring vanished (a zero inactive width,
+    /// a failed import) can never keep a smooth cut with nothing under it.
+    armed: u64,
+}
+
+/// How one window's corners are cut this frame, from
+/// [`Decorations::corners`]: the shared corner mask, which of its cuts
+/// applies, and the fringe to draw above the window when it is smooth.
+pub struct WindowCorners {
+    pub mask: Arc<CornerMask>,
+    /// The smooth (zero-coverage) cut when `true`, the staircase otherwise.
+    pub smooth: bool,
+    /// The fringe images and this window's identity for them; `None` on the
+    /// staircase, and on a smooth corner too large to fringe.
+    pub fringe: Option<WindowFringe>,
+}
+
+/// One window's fringe for one frame (see `rounded/fringe.rs`).
+pub struct WindowFringe {
+    pub images: FringeImages,
+    pub ids: [Id; 4],
+    pub commit: CommitCounter,
 }
 
 /// Where one painted strip draws: its origin in exact physical pixels, its
@@ -716,9 +769,69 @@ pub struct Decorations {
     /// actual render, so avoiding a per-call allocation here matters the
     /// same way it does everywhere else in this project's render path.
     live: HashSet<WindowId>,
+    /// The shared corner tables (see `rounded/mask.rs`), read by the ring
+    /// paint here and by the window clip through [`Decorations::corners`].
+    masks: CornerMasks,
+    /// The shared anti-aliasing fringe images (see `rounded/fringe.rs`).
+    fringes: FringeCache,
+    /// Which ring pass this is: bumped by every `elements_rounded` call, so
+    /// [`Decorations::corners`] can tell a ring painted for the frame being
+    /// drawn from one left over from an earlier frame or another output.
+    /// The caller carries it from the ring pass to the window pass
+    /// (`render/elements.rs`'s `Rings::epoch`).
+    epoch: u64,
 }
 
 impl Decorations {
+    /// How one window's corners are cut this frame, at the window's own
+    /// effective `radius` (physical pixels, from `physical_radius`) and
+    /// `profile`: smooth, with the fringe above it, exactly when ring pass
+    /// `epoch` (`None`: no rounded ring pass ran) painted this window's ring
+    /// for that same corner -- the ring
+    /// is then the color outside the corner, and its inner edge is the
+    /// smooth cut the window gets. Otherwise the pixel-center staircase.
+    ///
+    /// Two cache lookups (an `Arc` bump each) per rounded window per frame;
+    /// a miss builds the mask once.
+    pub fn corners(
+        &mut self,
+        id: WindowId,
+        epoch: Option<u64>,
+        radius: i32,
+        profile: CornerProfile,
+    ) -> WindowCorners {
+        let mask = self.masks.get(radius, profile);
+        let armed = self.painted.get(&id).filter(|entry| {
+            Some(entry.armed) == epoch
+                && entry.top_at.is_some()
+                && entry
+                    .fringe
+                    .key
+                    .is_some_and(|key| key.radius == radius && key.profile == profile)
+        });
+        match armed {
+            Some(entry) => WindowCorners {
+                mask,
+                smooth: true,
+                fringe: entry.images.as_ref().map(|images| WindowFringe {
+                    images: Arc::clone(images),
+                    ids: entry.fringe.ids.clone(),
+                    commit: entry.fringe.commit,
+                }),
+            },
+            None => WindowCorners {
+                mask,
+                smooth: false,
+                fringe: None,
+            },
+        }
+    }
+
+    /// The current ring pass (see [`Decorations::epoch`]).
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
     /// Builds this frame's focus-ring render elements from the current
     /// arrangement, updating each window's persistent buffers in place.
     /// Invisible windows (scrolled off-screen or on an inactive workspace --
@@ -919,6 +1032,9 @@ impl Decorations {
         R::TextureId: Texture + Send + Clone + 'static,
     {
         self.retain(arrangement);
+        // A new ring pass: windows painted below are armed for this epoch
+        // only (see `Decorations::corners`). Wrapping takes 2^64 passes.
+        self.epoch = self.epoch.wrapping_add(1);
         let local_bounds = Rect::new(0, 0, bounds.w, bounds.h);
         let mut elements = Vec::new();
         for placement in &arrangement.placements {
@@ -1045,14 +1161,18 @@ impl Decorations {
             h: rect.h,
             thickness,
             radius: appearance.corner_radius,
+            profile: appearance.corner_profile,
             color: color.to_argb8888(),
             scale_bits: scale.to_bits(),
             backdrop,
         };
         let entry = self.painted.entry(id).or_default();
+        let masks = &mut self.masks;
         if entry.key != Some(key) {
             entry.key = Some(key);
-            build_strips(rect, appearance, thickness, color, scale, backdrop, entry);
+            build_strips(
+                rect, appearance, thickness, color, scale, backdrop, entry, masks,
+            );
         } else if entry.top_at.is_some()
             && !refresh_strip_origins(rect, appearance, thickness, scale, backdrop, entry)
         {
@@ -1065,7 +1185,9 @@ impl Decorations {
             // last build failed stays on the silent square fallback until
             // its key changes, rather than retrying (and warning) every
             // frame.
-            build_strips(rect, appearance, thickness, color, scale, backdrop, entry);
+            build_strips(
+                rect, appearance, thickness, color, scale, backdrop, entry, masks,
+            );
         }
         let (Some(top), Some(bottom), Some(top_at), Some(bottom_at)) =
             (&entry.top, &entry.bottom, &entry.top_at, &entry.bottom_at)
@@ -1125,6 +1247,32 @@ impl Decorations {
                 };
                 push_physical_rect(elements, &mut entry.left, left, color);
                 push_physical_rect(elements, &mut entry.right, right, color);
+                // The ring is on screen this pass: arm the window's smooth
+                // cut and fringe for it (see `Decorations::corners`). The
+                // images are looked up only when the fringe's key changed.
+                let fringe_key = FringeKey {
+                    radius: entry.radius_inner,
+                    profile: appearance.corner_profile,
+                    color: key.color,
+                };
+                // A translucent ring over a CSD backdrop gets no fringe: the
+                // backdrop already puts the ring under the window's edge
+                // pixels, and where the client leaves them transparent (its
+                // own wider curve) a fringe would blend the ring in a second
+                // time -- a darker seam along the clip's curve. The smooth
+                // cut stays, so ring and window still tile the corner.
+                let suppressed = backdrop && key.color[3] < u8::MAX;
+                if entry.fringe.key != Some(fringe_key) || entry.fringe_suppressed != suppressed {
+                    entry.images = if suppressed {
+                        None
+                    } else {
+                        let mask = self.masks.get(fringe_key.radius, fringe_key.profile);
+                        self.fringes.get(fringe_key, &mask)
+                    };
+                    entry.fringe_suppressed = suppressed;
+                }
+                entry.fringe.update(fringe_key);
+                entry.armed = self.epoch;
             }
             (Err(error), _) | (_, Err(error)) => {
                 // Import-time failure (the paint succeeded): poison the entry
@@ -1264,7 +1412,12 @@ fn plan_strips(
         return None;
     }
     let clip = clip_rect(rect, scale);
-    let radius_inner = physical_radius(appearance.corner_radius, clip, scale);
+    let radius_inner = physical_radius(
+        appearance.corner_radius,
+        appearance.corner_profile,
+        clip,
+        scale,
+    );
     let thickness_phys = (f64::from(thickness) * scale).round() as i32;
     let radius_outer = radius_inner + thickness_phys.max(0);
     let origin: Point<i32, Physical> = loc.to_i32_round();
@@ -1449,7 +1602,10 @@ fn painted_side_bars(
 /// carry the CSD corner fill (see `paint_backdrop_corners`), clipped to the
 /// outer arc so it can never become the corner wedge. On any failure warns
 /// once and leaves the entry empty (the caller falls back to the square ring
-/// until the key changes).
+/// until the key changes). Both arcs are shaped by masks from `masks`, the
+/// same cache the window clip reads, so the ring's inner edge is the
+/// window's cut pixel for pixel.
+#[allow(clippy::too_many_arguments)]
 fn build_strips(
     rect: Rect,
     appearance: &Appearance,
@@ -1458,6 +1614,7 @@ fn build_strips(
     scale: f64,
     backdrop: bool,
     entry: &mut PaintedRing,
+    masks: &mut CornerMasks,
 ) {
     entry.top = None;
     entry.bottom = None;
@@ -1471,15 +1628,17 @@ fn build_strips(
     };
     let argb = color.to_argb8888();
     let backdrop_side = backdrop.then_some(plan.side);
+    let inner_mask = masks.get(plan.radius_inner, appearance.corner_profile);
+    let outer_mask = masks.get(plan.radius_outer, appearance.corner_profile);
     paint_strip(
         &mut entry.pixels,
         plan.top.canvas,
         RingPaint {
             canvas: plan.top.canvas,
             outer: plan.outer,
-            radius_outer: plan.radius_outer,
+            outer_mask: &outer_mask,
             inner: plan.inner,
-            radius_inner: plan.radius_inner,
+            inner_mask: &inner_mask,
         },
         argb,
         backdrop_side,
@@ -1506,9 +1665,9 @@ fn build_strips(
         RingPaint {
             canvas: plan.bottom.canvas,
             outer: shift(plan.outer),
-            radius_outer: plan.radius_outer,
+            outer_mask: &outer_mask,
             inner: shift(plan.inner),
-            radius_inner: plan.radius_inner,
+            inner_mask: &inner_mask,
         },
         argb,
         backdrop_side,
@@ -1526,6 +1685,7 @@ fn build_strips(
     entry.bottom_at = Some(plan.bottom);
     entry.inner_at = Some(plan.inner);
     entry.outer_at = Some(plan.outer);
+    entry.radius_inner = plan.radius_inner;
 }
 
 /// Sizes `pixels` for a strip canvas, zeroes it, and paints the shared ring
@@ -1538,7 +1698,7 @@ fn build_strips(
 fn paint_strip(
     pixels: &mut Vec<u8>,
     canvas: Size<i32, Physical>,
-    paint: RingPaint,
+    paint: RingPaint<'_>,
     color: [u8; 4],
     backdrop_side: Option<i32>,
     skip_rows: i32,
@@ -2768,6 +2928,7 @@ mod tests {
                     scale,
                     false,
                     &mut entry,
+                    &mut CornerMasks::default(),
                 );
             }
             let repaint = start.elapsed() / CALLS;
@@ -2840,6 +3001,7 @@ mod tests {
             scale,
             false,
             &mut entry,
+            &mut CornerMasks::default(),
         );
         assert!(
             entry.top_at.is_some(),
@@ -2953,6 +3115,7 @@ mod tests {
             scale,
             false,
             &mut entry,
+            &mut CornerMasks::default(),
         );
         assert!(
             refresh_strip_origins(

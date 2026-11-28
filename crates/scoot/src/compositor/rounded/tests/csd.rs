@@ -34,21 +34,24 @@ fn samples(pixels: &[u8], drawn: Rect) -> ([u8; 4], [u8; 4]) {
     (bg, ring)
 }
 
-/// The crescent pixels: the first two the compositor's clip keeps on the
-/// drawn rect's top row. The ring's own band ends where the clip's staircase
-/// does (`cut_width(RADIUS, 0)` from the corner), and the client's wider
-/// curve starts two pixels further in (`cut_width(CLIENT_RADIUS, 0)`), so
-/// exactly these pixels are backdrop-or-background: ring paint never reaches
-/// them and client content never does either. Sampling the rect's corner
-/// itself would prove nothing -- the ring tiles the clip's cut there on
-/// every path.
-fn crescent(drawn: Rect) -> [(i32, i32); 2] {
-    let cut = cut_width(10, 0);
+/// The crescent pixels: every pixel of the drawn rect's top-left corner
+/// square that the compositor's clip keeps whole (full coverage, so no
+/// fringe blends ring into it) but the client's wider curve leaves
+/// transparent. Exactly these are backdrop-or-background: ring paint never
+/// reaches them and client content never does either. Sampling the rect's
+/// corner itself would prove nothing -- the ring tiles the clip's cut there
+/// on every path.
+fn crescent(drawn: Rect) -> Vec<(i32, i32)> {
+    let mask = CornerMask::new(10, CornerProfile::Circular);
+    let pixels: Vec<(i32, i32)> = (0..10)
+        .flat_map(|row| (mask.full(row)..cut_width(CLIENT_RADIUS, row)).map(move |x| (x, row)))
+        .map(|(x, row)| (drawn.x + x, drawn.y + row))
+        .collect();
     assert!(
-        cut + 1 < cut_width(CLIENT_RADIUS, 0),
+        !pixels.is_empty(),
         "the configured radius must stay well under the client's"
     );
-    [(drawn.x + cut, drawn.y), (drawn.x + cut + 1, drawn.y)]
+    pixels
 }
 
 /// A window that never negotiated decorations gets the backdrop: the

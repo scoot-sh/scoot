@@ -261,6 +261,7 @@ mod field {
     pub const RING_INACTIVE: &str = "appearance.focus_ring_inactive_color";
     pub const BACKGROUND: &str = "appearance.background_color";
     pub const CORNER_RADIUS: &str = "appearance.corner_radius";
+    pub const CORNER_PROFILE: &str = "appearance.corner_profile";
     pub const CURSOR_SIZE: &str = "appearance.cursor_size";
     pub const CURSOR_COLOR: &str = "appearance.cursor_color";
     pub const CURSOR_THEME: &str = "appearance.cursor_theme";
@@ -634,12 +635,13 @@ impl State {
                 || name == field::RING_INACTIVE
                 || name == field::BACKGROUND
                 || name == field::CORNER_RADIUS
+                || name == field::CORNER_PROFILE
         }) {
             self.request_render();
             if report
                 .applied
                 .iter()
-                .any(|name| name == field::CORNER_RADIUS)
+                .any(|name| name == field::CORNER_RADIUS || name == field::CORNER_PROFILE)
             {
                 // The radius wraps, unwraps or re-cuts every window's
                 // element while no client commits, so the damage tracker --
@@ -762,6 +764,13 @@ impl State {
         if appearance.corner_radius != live.corner_radius {
             self.appearance.corner_radius = appearance.corner_radius;
             report.applied.push(field::CORNER_RADIUS.to_owned());
+            appearance_changed = true;
+        }
+        // Re-cuts every rounded window like a radius change, so it takes the
+        // same damage reset below.
+        if appearance.corner_profile != live.corner_profile {
+            self.appearance.corner_profile = appearance.corner_profile;
+            report.applied.push(field::CORNER_PROFILE.to_owned());
             appearance_changed = true;
         }
         if appearance.prefer_no_csd != live.prefer_no_csd {

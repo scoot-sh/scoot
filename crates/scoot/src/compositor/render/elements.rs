@@ -11,6 +11,7 @@
 //! that holds all three, and the gathering order between them.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use scoot_core::{Arrangement, OutputId, Placement, Rect, WindowId};
 use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
@@ -40,6 +41,8 @@ use crate::compositor::decorations::{Appearance, Decorations, RingElement};
 use crate::compositor::drawn::{clamp_to_slot, drawn_rect};
 use crate::compositor::layer_shell;
 use crate::compositor::output_clip::to_output_local;
+use crate::compositor::rounded::fringe::{Corner, Fringe};
+use crate::compositor::rounded::mask::CornerProfile;
 use crate::compositor::rounded::{Rounded, clip_rect, physical_radius};
 
 // What a frame can draw. Which kind covers which is decided by the *order*
@@ -66,6 +69,7 @@ render_elements! {
     Decoration = SolidColorRenderElement,
     PaintedRing = MemoryRenderBufferRenderElement<R>,
     RoundedSurface = Rounded<WaylandSurfaceRenderElement<R>>,
+    Fringe = Fringe<R>,
 }
 
 /// A frame's focus rings, split by where they are drawn (see
@@ -82,6 +86,12 @@ pub(super) struct Rings<R: Renderer> {
     /// is, in the same top-first order. Empty (and unallocated) with no
     /// floating window on screen.
     spans: Vec<(WindowId, usize)>,
+    /// The `Decorations` ring pass these rings came from: the window pass
+    /// hands it back to `Decorations::corners`, which smooths a window's
+    /// corners only when this very pass painted its ring. `None` when no
+    /// rounded ring pass ran (a square or locked frame), so no window is
+    /// smoothed.
+    epoch: Option<u64>,
 }
 
 impl<R: Renderer> Rings<R> {
@@ -91,6 +101,7 @@ impl<R: Renderer> Rings<R> {
             tiled: Vec::new(),
             floating: Vec::new(),
             spans: Vec::new(),
+            epoch: None,
         }
     }
 }
@@ -391,6 +402,7 @@ impl State {
                 tiled: ring_elements,
                 floating: floating_rings,
                 spans,
+                epoch,
             } = ring_elements;
             // The workspace-switch viewport offset for this output, read once
             // per frame: zero when idle. One branch covers disabled/idle.
@@ -407,11 +419,14 @@ impl State {
                     region,
                     scale,
                     self.appearance.corner_radius,
+                    self.appearance.corner_profile,
                     candidate,
                     FloatingRings {
                         elements: floating_rings,
                         spans,
+                        epoch,
                     },
+                    &mut self.decorations,
                     &self.slides,
                     viewport_dx,
                     gesture_dx,
@@ -604,6 +619,8 @@ where
     let floats = arrangement.is_some_and(|arranged| arranged.placements.iter().any(|p| p.floating));
     match (arrangement, frame.output) {
         (Some(arranged), Some(output)) if appearance.corner_radius > 0 => {
+            // Read after the strip pass below has bumped it (the floating
+            // pass shares the same epoch).
             rings.tiled = decorations
                 .elements_rounded(
                     arranged,
@@ -618,6 +635,7 @@ where
                 .into_iter()
                 .map(map_ring)
                 .collect();
+            rings.epoch = Some(decorations.epoch());
             if !floats {
                 return rings;
             }
@@ -679,6 +697,9 @@ where
 struct FloatingRings<R: Renderer> {
     elements: Vec<Elements<R>>,
     spans: Vec<(WindowId, usize)>,
+    /// The ring pass's epoch ([`Rings::epoch`]), riding along to the
+    /// window pass that needs it.
+    epoch: Option<u64>,
 }
 
 /// The windows this frame draws, front-most first: every window placed on
@@ -709,12 +730,18 @@ struct FloatingRings<R: Renderer> {
 /// the placement clamped to what the client last committed (see
 /// `drawn.rs`), the same rect the ring is painted from: both edges coincide
 /// by construction, and a client that draws short of its slot has its own
-/// corners rounded rather than a corner of empty slot. Only the corner
-/// staircases are cut, so a surface temporarily larger than its placement (a
+/// corners rounded rather than a corner of empty slot. Only the corners are
+/// cut, so a surface temporarily larger than its placement (a
 /// shrink still in flight) still draws past it -- over the ring, never under
 /// it -- until its smaller frame lands, or for as long as it keeps drawing
 /// past its slot (some clients do for good). A fullscreen window is pushed plain,
 /// never wrapped: its corners are the output's corners.
+///
+/// A rounded window whose ring this frame's ring pass painted (`epoch` in
+/// `floating_rings`, read back through `Decorations::corners`) is cut on its
+/// smooth edge and gets four fringe elements between its popups and its
+/// surface tree, blending the ring into its edge pixels; any other rounded
+/// window keeps the staircase (see `rounded/fringe.rs`).
 ///
 /// `candidate` is the overlay-candidate window (`render::overlay_candidate`,
 /// `None` on every tier but the scanout one): when it names this placement,
@@ -737,8 +764,10 @@ fn window_elements<R>(
     region: Rectangle<i32, Logical>,
     scale: f64,
     configured_radius: i32,
+    profile: CornerProfile,
     candidate: Option<WindowId>,
     floating_rings: FloatingRings<R>,
+    decorations: &mut Decorations,
     slides: &[Slide],
     viewport_dx: i32,
     gesture_dx: i32,
@@ -753,6 +782,7 @@ where
     let origin = Rect::new(region.loc.x, region.loc.y, region.size.w, region.size.h);
     let mut rings = floating_rings.elements.into_iter();
     let mut spans = floating_rings.spans.into_iter().peekable();
+    let epoch = floating_rings.epoch;
     // Back to front in storage, so reversed here: the same order
     // `render_elements_for_region` gathers in. Floating placements come
     // after their workspace's tiled ones in the arrangement, so this meets
@@ -909,7 +939,7 @@ where
             let radius = if placement.fullscreen {
                 0
             } else {
-                physical_radius(configured_radius, clip, scale)
+                physical_radius(configured_radius, profile, clip, scale)
             };
             let main_kind = if marked && radius == 0 {
                 Kind::ScanoutCandidate
@@ -920,6 +950,37 @@ where
                 renderer, surface, location, scale, alpha, main_kind,
             );
             if radius > 0 {
+                // Smooth with a fringe when this frame's ring pass painted
+                // the window's ring (the color outside its corners), the
+                // staircase otherwise -- see `Decorations::corners`. The
+                // fringe goes in after the popups and before the surface
+                // tree: above the window's own content, below its menus.
+                let corners = decorations.corners(placement.id, epoch, radius, profile);
+                if let Some(fringe) = &corners.fringe {
+                    for ((corner, image), id) in Corner::ALL
+                        .into_iter()
+                        .zip(fringe.images.iter())
+                        .zip(&fringe.ids)
+                    {
+                        match Fringe::new(
+                            renderer,
+                            image,
+                            corner.square(clip, radius),
+                            id.clone(),
+                            fringe.commit,
+                        ) {
+                            Ok(element) => out.push(Elements::Fringe(element)),
+                            // The ring strips import through the same path,
+                            // so a refusal here is all but unreachable; the
+                            // corner then shows its whole edge pixels, which
+                            // is still gap-free (the cut is unchanged).
+                            Err(error) => tracing::debug!(
+                                %error,
+                                "could not import a corner fringe; drawing the corner unblended"
+                            ),
+                        }
+                    }
+                }
                 // The client's window geometry, in the same output-physical
                 // space as `clip`: what its toplevel tree may paint inside.
                 // An xdg toplevel only (an X window has no CSD margin), and
@@ -936,7 +997,12 @@ where
                             )
                         });
                 out.extend(main.into_iter().map(|element| {
-                    let rounded = Rounded::new(element, clip, radius);
+                    let rounded = Rounded::with_mask(
+                        element,
+                        clip,
+                        Arc::clone(&corners.mask),
+                        corners.smooth,
+                    );
                     Elements::RoundedSurface(match bounds {
                         Some(bounds) => rounded.clipped_to(bounds),
                         None => rounded,
