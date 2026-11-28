@@ -43,6 +43,7 @@ use rustix::event::PollFlags;
 use super::{Init, Module, OutputView, Sources, Update, View};
 use crate::icon::Icon;
 use crate::print::warn;
+use crate::text::Digits;
 use format::{Civil, Format};
 use timer::{Fired, Timer};
 use tzif::Tz;
@@ -245,6 +246,8 @@ impl Module for Clock {
 
     fn view(&self, _output: &OutputView<'_>, view: &mut View) {
         let _ = view.text_mut().write_str(&self.text);
+        // The time keeps its width minute to minute in any font.
+        view.set_digits(Digits::Tabular);
         if let Some(icon) = &self.icon {
             view.show_icon(icon);
         }

@@ -24,6 +24,13 @@
 //! text is measured with the face it is drawn with. The face is loaded by
 //! the caller once, at load or reload; nothing here reads a file.
 //!
+//! ## Tabular digits
+//!
+//! A [`Run`] with [`Digits::Tabular`] lays every digit `0` to `9` out at
+//! the widest digit's advance, centered in it, so a number keeps its width
+//! as its digits change (`text/tabular.rs` has the details). Measuring and
+//! drawing both honor it, so a span measured tabular holds its ink.
+//!
 //! Out of scope, stated: shaping (ligatures, complex scripts, marks that
 //! combine), right-to-left and bidirectional layout, and color emoji (the
 //! rasterizer draws outlines in one color). A title in such a script draws
@@ -66,8 +73,12 @@ use crate::color::Color;
 use crate::icon::{self, Art, Bitmap};
 use crate::paint::{Canvas, Span};
 
+mod tabular;
 #[cfg(test)]
 mod tests;
+
+use tabular::Widest;
+pub use tabular::{Digits, Run};
 
 /// Fallback fonts at most, after the primary.
 pub const MAX_FALLBACKS: usize = 2;
@@ -143,6 +154,9 @@ pub struct Text {
     fallbacks: Vec<FontArc>,
     /// The primary family's bold face, if one was found.
     bold: Option<FontArc>,
+    /// The widest digit of each face (regular, bold), found when the chain
+    /// is set: what a [`Digits::Tabular`] run advances its digits by.
+    widest: [Option<Widest>; 2],
     /// Sorted by `key`.
     entries: Vec<Cached>,
     arena: Vec<u8>,
@@ -181,20 +195,24 @@ impl Text {
     /// kept).
     pub fn with_fallbacks(primary: FontArc, mut fallbacks: Vec<FontArc>) -> Self {
         fallbacks.truncate(MAX_FALLBACKS);
-        Self {
+        let mut text = Self {
             primary,
             fallbacks,
             bold: None,
+            widest: [None; 2],
             entries: Vec::new(),
             arena: Vec::new(),
             #[cfg(feature = "icons")]
             icons: icon::Cache::default(),
-        }
+        };
+        text.refresh_widest();
+        text
     }
 
     /// This text with `bold` as the bold face of its family.
     pub fn with_bold(mut self, bold: FontArc) -> Self {
         self.bold = Some(bold);
+        self.refresh_widest();
         self
     }
 
@@ -269,9 +287,18 @@ impl Text {
 
     /// [`Text::measure`] in `face`.
     pub fn measure_face(&self, icon: Option<char>, text: &str, em: f32, face: Face) -> u32 {
+        self.measure_run(icon, text, Run::new(em).with_face(face))
+    }
+
+    /// [`Text::measure`] set as `run`: its face and its digits.
+    pub fn measure_run(&self, icon: Option<char>, text: &str, run: Run) -> u32 {
+        let digit = self.digit_advance(run);
         let mut width = 0.0f32;
         for c in chars(icon, text) {
-            width += self.resolve(c, em, face).advance;
+            width += match digit {
+                Some(advance) if c.is_ascii_digit() => advance,
+                _ => self.resolve(c, run.em, run.face).advance,
+            };
         }
         // Finite and non-negative for any real font; `as` saturates the
         // rest.
@@ -291,6 +318,15 @@ impl Text {
     /// [`Text::advance`] in `face`.
     pub fn advance_face(&self, c: char, em: f32, face: Face) -> f32 {
         self.resolve(c, em, face).advance
+    }
+
+    /// [`Text::advance`] set as `run`: a digit of a tabular run advances
+    /// by the widest digit's advance, as [`Text::draw_run`] steps it.
+    pub fn advance_run(&self, c: char, run: Run) -> f32 {
+        match self.digit_advance(run) {
+            Some(advance) if c.is_ascii_digit() => advance,
+            _ => self.resolve(c, run.em, run.face).advance,
+        }
     }
 
     /// The side, in device pixels, of a path or image icon at `em`: the
@@ -405,16 +441,64 @@ impl Text {
         color: Color,
         clip: Span,
     ) {
+        self.draw_set(
+            canvas,
+            icon,
+            text,
+            (Run::new(em).with_face(face), tracking),
+            x,
+            baseline,
+            color,
+            clip,
+        );
+    }
+
+    /// [`Text::draw`] set as `run`: its face and its digits (a tabular
+    /// digit is centered in the widest digit's advance).
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_run(
+        &mut self,
+        canvas: &mut Canvas<'_>,
+        icon: Option<char>,
+        text: &str,
+        run: Run,
+        x: i64,
+        baseline: i64,
+        color: Color,
+        clip: Span,
+    ) {
+        self.draw_set(canvas, icon, text, (run, 0.0), x, baseline, color, clip);
+    }
+
+    /// The one draw loop: `run` with `tracking` after every character.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_set(
+        &mut self,
+        canvas: &mut Canvas<'_>,
+        icon: Option<char>,
+        text: &str,
+        (run, tracking): (Run, f32),
+        x: i64,
+        baseline: i64,
+        color: Color,
+        clip: Span,
+    ) {
         let tracking = finite_tracking(tracking);
+        let digit = self.digit_advance(run);
         let mut pen = x as f32;
         for c in chars(icon, text) {
-            let glyph = self.resolve(c, em, face);
-            let origin = pen.round() as i64;
+            let glyph = self.resolve(c, run.em, run.face);
+            // A tabular digit sits centered in the widest digit's advance.
+            let (inset, advance) = match digit {
+                Some(advance) if c.is_ascii_digit() => ((advance - glyph.advance) / 2.0, advance),
+                _ => (0.0, glyph.advance),
+            };
+            let origin = (pen + inset).round() as i64;
             if origin >= i64::from(clip.end()) {
                 break;
             }
             self.draw_glyph(canvas, glyph, origin, baseline, color, clip);
-            pen += glyph.advance + tracking;
+            pen += advance + tracking;
         }
     }
 
