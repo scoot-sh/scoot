@@ -814,12 +814,15 @@
             # itself avoids. Accepted here and only here: glvnd's ABI is stable,
             # this is a dev shell rather than anything shipped, and the
             # alternative is a test suite that cannot run on a NixOS host.
-            shellHook = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
-              export LIBRARY_PATH="''${LIBRARY_PATH:+$LIBRARY_PATH:}${dev.libraryPath}"
-              export LD_LIBRARY_PATH="''${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}${dev.ldLibraryPath}"
-              ${dev.xdgRuntimeDirHook}
-              ${dev.localeHook}
-            '';
+            shellHook =
+              pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+                export LIBRARY_PATH="''${LIBRARY_PATH:+$LIBRARY_PATH:}${dev.libraryPath}"
+                export LD_LIBRARY_PATH="''${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}${dev.ldLibraryPath}"
+                ${dev.xdgRuntimeDirHook}
+                ${dev.localeHook}
+              ''
+              # Opt-in, every platform kache builds on (nix/dev-shell.nix).
+              + dev.kacheHook;
           };
         }
       );

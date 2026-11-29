@@ -105,6 +105,45 @@ rec {
   # defaults there), then /tmp/scoot-runtime-<uid> (plain /tmp, not
   # $TMPDIR, which `nix develop` deletes on exit), and a one-off mktemp dir
   # only when both are taken by someone else.
+  # Opt-in kache (dev/kache.md): `SCOOT_KACHE=1` before entering the shell
+  # routes rustc through kache, a content-addressed compiler cache shared
+  # by every worktree and target directory on the box. Unset, the shell
+  # exports nothing and the build is unchanged. Only environment variables:
+  # never `kache init`, which edits ~/.cargo/config.toml and the shell rc
+  # files. The config is the repository's (nix/kache.toml, every daemon
+  # cleanup off); `KACHE_HOST_CONFIG=` drops the machine-wide
+  # /etc/kache/config.toml layer. The cache directory is the user's choice
+  # when KACHE_CACHE_DIR is already set.
+  #
+  # kache's closure is 78 MiB, so it is not a shell input: the paths below
+  # carry no string context, and the hook fetches kache (`nix-store
+  # --realise`, from the binary cache, else built) only when opted in. A
+  # shell that never sets SCOOT_KACHE, CI's and the VM's among them, fetches
+  # nothing new.
+  kacheHook =
+    let
+      kache = pkgs.kache;
+      noContext = builtins.unsafeDiscardStringContext;
+      exe = noContext (lib.getExe kache);
+      out = noContext kache.outPath;
+      drv = noContext kache.drvPath;
+    in
+    lib.optionalString (lib.meta.availableOn pkgs.stdenv.hostPlatform kache) ''
+      if [ "''${SCOOT_KACHE:-}" = 1 ]; then
+        if [ -x ${exe} ] \
+          || nix-store --realise ${out} >/dev/null 2>&1 \
+          || nix-store --realise ${drv} >/dev/null; then
+          export RUSTC_WRAPPER=${exe}
+          export KACHE_CACHE_DIR="''${KACHE_CACHE_DIR:-''${XDG_CACHE_HOME:-$HOME/.cache}/scoot-kache}"
+          export KACHE_RUNTIME_DIR="$KACHE_CACHE_DIR/run"
+          export KACHE_CONFIG=${./kache.toml}
+          export KACHE_HOST_CONFIG=
+        else
+          echo "SCOOT_KACHE=1: could not fetch kache (${out}); building without it" >&2
+        fi
+      fi
+    '';
+
   xdgRuntimeDirHook = lib.optionalString isLinux ''
     if [ -z "''${XDG_RUNTIME_DIR:-}" ] || [ ! -w "$XDG_RUNTIME_DIR" ]; then
       XDG_RUNTIME_DIR=
