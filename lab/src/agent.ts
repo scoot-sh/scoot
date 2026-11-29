@@ -201,6 +201,12 @@ export const lab = {
     state.notifyFan = on
     return { ok: true }
   },
+  /** Rest the pointer on shown card `index` (0 the newest; -1 none): the lift, "Go to …" and the close button. */
+  setNotifyHover(index: number) {
+    if (typeof index !== "number" || !Number.isInteger(index) || index < -1 || index > 3) return { ok: false, error: "index must be a whole number -1 to 3" }
+    state.notifyHover = index
+    return { ok: true }
+  },
   /** How many notification cards show (1-4); the rest fold into the pill. */
   setNotifications(count: number) {
     if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > 4) return { ok: false, error: "count must be a whole number 1 to 4" }
@@ -385,6 +391,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   { name: "lab_preset_scene", description: "A look's own wallpaper scene spec (defaults filled), to read and remix before lab_compose_wallpaper.", inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] }, readOnly: true, run: (i) => lab.presetScene(String(i.name)) },
   { name: "lab_describe_tokens", description: "Every settable token path for lab_set_tokens: look leaves, apps.<app>.<key>, lab.* gap tokens and desktop.* config, each with its type, range or options and fallback; the palette roles and what each falls back to; the fonts the lab bundles.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.describeTokens() },
   { name: "lab_scene", description: "Drive the scene: focus-left, focus-right, or workspace with index (0 hero: terminal, music, browser; 1 files, chat, editor; 2 calm; 3 dense).", inputSchema: { type: "object", properties: { action: { enum: ["focus-left", "focus-right", "workspace"] }, index: { type: "integer" } }, required: ["action"] }, run: (i) => lab.scene(i.action as "workspace", (i.index as number) ?? 0) },
+  { name: "lab_set_notify_hover", description: "Rest the pointer on notification card INDEX (0 the newest, -1 none).", inputSchema: { type: "object", properties: { index: { type: "integer" } }, required: ["index"] }, run: (i) => lab.setNotifyHover(i.index as number) },
   { name: "lab_set_notify_fan", description: "Fan the notification deck out (true) or collapse it (false).", inputSchema: { type: "object", properties: { on: { type: "boolean" } }, required: ["on"] }, run: (i) => lab.setNotifyFan(i.on as boolean) },
   { name: "lab_set_notifications", description: "How many notification cards show, 1 to 4.", inputSchema: { type: "object", properties: { count: { type: "integer" } }, required: ["count"] }, run: (i) => lab.setNotifications(i.count as number) },
   { name: "lab_import_look", description: "Load look.toml text into a slot.", inputSchema: { type: "object", properties: { toml: { type: "string" }, slot: { enum: ["a", "b"] } }, required: ["toml"] }, run: (i) => lab.importLook(String(i.toml), (i.slot as Slot) ?? "a") },

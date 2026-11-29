@@ -4,8 +4,8 @@ description: "Popup placement, timeouts, urgency, and the look layer."
 ---
 
 How the cards look, where they land, and how long they stay. Every size
-here is in logical pixels, drawn at the output's scale: `width_px = 380`
-is 380 pixels on a 1x output and 760 on a 2x one. The file
+here is in logical pixels, drawn at the output's scale: `width_px = 400`
+is 400 pixels on a 1x output and 800 on a 2x one. The file
 is `$XDG_CONFIG_HOME/scoot/notify.toml`; every key is optional, and a
 missing file is the built-in defaults. A typo'd key refuses the whole
 file at start (the daemon runs on defaults and says why); `daemon
@@ -16,9 +16,9 @@ scootnotify daemon --check --config ./notify.toml
 ```
 
 ```toml
-width_px = 380
+width_px = 400
 max_visible = 3
-stack = "deck"
+stack = "list"
 margin_px = 12
 anchor = "top-right"
 # output = "HDMI-1"
@@ -53,7 +53,7 @@ To move the stack, set where it anchors and how far it stands off the
 edges:
 
 - `width_px`: the card width in logical pixels. Type: integer, 10 to
-  1024. Default: `380`. Example: `width_px = 400`. Reload: `msg reload`.
+  1024. Default: `400`. Example: `width_px = 440`. Reload: `msg reload`.
 - `margin_px`: the stack's distance from the screen edges in logical
   pixels. Type: integer, 0 to 128. Default: `12`. Example:
   `margin_px = 24`. Reload: `msg reload`.
@@ -131,14 +131,14 @@ A card that expires is not lost: it lands in the center's history.
   the pill under the stack counts the rest ("3 more · Clear all"). Type:
   integer, 1 to 16. Default: `3`. Example: `max_visible = 5`. Reload:
   `msg reload`.
-- `stack`: how two or more cards stack. Type: `"deck"` or `"list"`.
-  Default: `"deck"`. Example: `stack = "list"`. Reload: `msg reload`.
-  A deck shows the newest card in full with up to two cards behind it as
+- `stack`: how two or more cards stack. Type: `"list"` or `"deck"`.
+  Default: `"list"`. Example: `stack = "deck"`. Reload: `msg reload`.
+  A list shows every visible card in full. A deck shows the newest card in full with up to two cards behind it as
   sheets peeking 8 px below, each narrower and a step dimmer; critical
   cards never collapse and show in full above the deck. The pill counts
   every card not shown in full. While the pointer is on the stack the
   deck fans out into the list (with the look's motion), and it collapses
-  again when the pointer leaves. A list shows every visible card in full.
+  again when the pointer leaves.
 - `body_lines`: body lines per card before the ellipsis. Type:
   integer, 1 to 16. Default: `5`. Example: `body_lines = 8`. Reload:
   `msg reload`.
@@ -146,7 +146,7 @@ A card that expires is not lost: it lands in the center's history.
   none). Type: integer, 0 to 8. Default: `1`. Example: `border_px =
   2`. Reload: `msg reload`. Low and normal cards draw the hairline (the
   foreground at 10% over the card), critical ones `urgent`.
-- `time_style`: what the header's time says. Type: `"relative"` or
+- `time_style`: what the meta line's time says. Type: `"relative"` or
   `"absolute"`. Default: `"relative"`. Example: `time_style =
   "absolute"`. Reload: `msg reload`. Relative reads `now` for the first
   minute, then `1m` to `59m`, then the arrival time. A card whose label
@@ -155,7 +155,7 @@ A card that expires is not lost: it lands in the center's history.
   daemon wakes once a minute (the timer, then the compositor releasing the
   old buffer after the redraw), and only while a card younger than an hour
   is shown. With no card on screen, or with `"absolute"`, nothing ticks.
-- `time_format`: how the header writes the arrival time (relative labels
+- `time_format`: how the meta line writes the arrival time (relative labels
   past the hour, and every absolute one). Type: `"24h"` (`21:06`) or
   `"12h"` (`9:06 PM`). Default: `"24h"`. Example: `time_format =
   "12h"`. Reload: `msg reload`. The time is in the local zone (`TZ`,
@@ -412,7 +412,7 @@ false`](../../desktop/notifications/) writes.
 | Summary | `foreground` |
 | Body, app name | `dim`; `foreground` when `dim` is under 4.5:1 on the card |
 | Time, close glyph, "N more" | `dim` |
-| Ring (low, normal) and header rule | the hairline: `foreground` at 10% over the card |
+| Ring (low, normal) | the hairline: `foreground` at 10% over the card |
 | Ring, critical | `urgent` |
 | App tile and first button | the app's own color (below), or `accent` with `card.app-accent = false`; `urgent` on a critical card |
 | Hovered button, close and pill | `foreground` at 8% over the card |
@@ -566,41 +566,49 @@ and an `[apps.scootbar]` `shadow` key refuses at validation.
 
 Every card has the same anatomy, whatever the look:
 
-- **Header row**, 20 px: the app's icon (`app_icon`) on a 20 px tile
-  (or, without one, the app's initial on the app's own color), the app
-  name, the time ([`time_style`](#limits)), and a close button with a
-  22 px click box. A critical card's tile is `!` on `urgent`.
-- **Hairline** under the header, in the ring's color.
-- **Summary** at a medium weight (two lines at most) and the **body**
-  (`body_lines`).
+- **App tile** at the left, 36 px with rounded corners: the app's icon
+  (`app_icon`), or its initial on the app's own color. A soft halo of the
+  app's color sits around it (quieter on light looks). A critical card's
+  tile is `!` on `urgent`.
+- **Summary** at a medium weight (two lines at most), then the **body**
+  (`body_lines`), beside the tile.
 - **Image**, when the notification carries one (`image-data`, else
-  `image-path`): a 44 px square with rounded corners at the right of the
-  text, top-aligned with the summary; the text wraps beside it. An
-  `image-path` naming the same file as `app_icon` is not drawn twice. An
+  `image-path`): a 44 px square with rounded corners at the right. An
+  `image-path` naming the same file as `app_icon` is not drawn twice; an
   image that cannot be decoded keeps its place as an empty square.
-- **Progress bar** from the `value` hint, round-ended.
+- **Progress bar** from the `value` hint, round-ended. A card updated in
+  place (`replaces_id`) keeps its place in the stack: a build's progress
+  turns into its result where it was.
 - **Buttons**, up to four, each as wide as its label (an equal share each,
   ellipsized, when they do not fit one row). The first is tinted with the
-  app's color; the others are their label alone until hovered.
+  app's color.
+- **Meta line** last, in the small size: the app name and how long ago
+  ([`time_style`](#limits)), "foot · now". A card whose time matches the
+  card above it shows only the app.
 
-Under a stack of two or more cards, a pill on the anchored side reads
-"Clear all", with the count of cards past `max_visible` before it ("3 more
-· Clear all"). A click on it dismisses every card (reason 2).
+With app accents on (`card.app-accent`, the default), the app's color is
+also washed faintly across the card from its left edge (22% at the
+edge, gone 58% of the way across), and every text color is checked
+against the washed fill in every shipped look. An image sits in its own
+column at the right, beside the text, so it never makes the card taller
+than the taller of the two. A dark look draws a one-pixel lit edge along the top; `shadow =
+"soft"` and `"deep"` add a tight contact shadow under the wide one. A
+critical card keeps the `urgent` ring.
 
-The colors come from the state ladder: the hairline is the foreground at
-10% over the card, a hovered button, close or pill the foreground at 8%,
-and the first button the app color at 18% (26% hovered). With app accents
-on (`card.app-accent`, the default), the app's color is also washed into
-the top of the card's fill (7%), and every ink is checked against the
-washed fill. On a dark look, a one-pixel lit edge runs along the top
-inside the ring. Under `shadow = "soft"` or `"deep"` a tight contact
-shadow sits under the wide one.
+**Under the pointer** the card lifts (its fill a step lighter), the meta
+line changes to "Go to foot ›", and a close button (×, a 26 px click box
+with its own hover) appears in the top-right corner. The pointer anywhere on
+the stack pauses every card's expiry.
 
-A left click anywhere on a card outside its buttons and close button,
-the header included, invokes the notification's `default` action. A card
-with no `default` action focuses the window it came from instead (the
-column scrolls into view), then closes. Under another compositor, or when
-no window matches, the click only closes the card.
+**A click on the card's body** (anywhere outside its buttons and the close
+button) goes to the app: under scoot, the window the notification came from
+is focused and its column scrolls into view, then the notification's
+`default` action runs if it has one, or the card closes. When the window is
+gone, the default action still runs (or the card closes). A button runs its
+action; the close button and a right click dismiss; a middle click
+dismisses all. The keyboard equivalents are `scootnotify msg go [ID]` and
+`msg dismiss ID` (see [the CLI](./cli.md)), for binds: the cards never take
+the keyboard.
 
 scootnotify finds the source window this way:
 
@@ -614,15 +622,24 @@ scootnotify finds the source window this way:
    `desktop-entry` or app name (case-insensitive; `org.gnome.Nautilus`
    matches `nautilus`).
 
-Among several matches the focused window wins, else the oldest. The
-window list and each window's process id come from scoot (`scoot msg
-windows`, `pid`).
+Among several matches the focused window wins, else the oldest. The window
+list and each window's process id come from scoot (`scoot msg windows`,
+`pid`), and `msg list` shows the match as `source` (`window`, `column`).
 
 > **Symptom:** a click on a card focuses the wrong terminal.
 > One process with several windows (a terminal server such as `foot
 > --server`) cannot say which window ran the command, so the oldest (or
 > the focused one) wins. Run the command in a standalone terminal, or have
 > it send a `default` action of its own.
+
+**How cards leave**, under a look with motion: a dismissed card slides out
+toward the screen edge the stack sits on, and an expired one glides up
+toward the bar (it is kept in the [center](./center.md)); the cards below
+close the gap. With `motion = "none"` cards simply go.
+
+Under a stack of two or more cards, a pill on the anchored side reads
+"Clear all", with the count of cards past `max_visible` before it ("3 more
+· Clear all"). A click on it dismisses every card (reason 2).
 
 ### Card styles
 
@@ -647,7 +664,7 @@ key keeps its default.
 |---|---|
 | `none` | No marker. The default. |
 | `stripe` | A 3 px bar down the card's leading (left) edge, just inside the ring, cut by the card's rounded corners. Takes no room. |
-| `dot` | An 8 px dot in the header, between the tile and the app name. The name moves 14 px right to make room; the card does not grow. |
+| `dot` | An 8 px dot at the start of the meta line, before the app name. The name moves 14 px right to make room; the card does not grow. |
 | `badge` | Nothing more: every card already has the tile. Accepted so older looks keep validating. |
 
 The marker's color is the card's accent: the app's own color, or the
@@ -656,8 +673,13 @@ critical card.
 
 `card.app-accent` (on by default) gives every app a color from its name:
 the same app is the same color on every run and every machine, and
-`Firefox` and `firefox` share one. The color is an OKLCH hue from the name
-at chroma 0.12; its lightness starts at 0.60 and moves the least it must
+`Firefox` and `firefox` share one. Common apps have hand-picked hues so
+neighbors in a stack read apart (terminals such as `foot` pink, `scoot`
+violet, `claude` orange, `firefox` red, `thunderbird` blue, `spotify`
+green); a reverse-DNS name matches on its last part
+(`org.mozilla.firefox`). Any other app gets one of twelve hues 30°
+apart, picked by a hash of its name. The color is that OKLCH hue at
+chroma 0.14; its lightness starts at 0.60 and moves the least it must
 for the tile to reach 3:1 on the card and the letter (the look's
 `foreground`, or the card's `surface` color, whichever reads better) to
 reach 4.5:1 on the tile. Every shipped look meets both for every hue. An app with no name
@@ -689,7 +711,7 @@ or dismissing the card. The card's shadow takes none either.
 > The look or `notify.toml` sets `card.app-accent = false`, or the app's
 > name is empty (`msg list --json` shows the `app_name` the sender gave).
 
-> **Symptom:** the header shows the wrong time.
+> **Symptom:** the meta line shows the wrong time.
 > The time is in the zone `TZ` names, else `/etc/localtime`'s, read when
 > the daemon starts and again when that file changes. Check `TZ` in the
 > daemon's environment (`systemctl --user show-environment`).
@@ -750,9 +772,9 @@ look reload.
 
 ### Title weight and spacing
 
-The summary (the bold line under the header) can be set apart from the
+The summary (the first line beside the tile) can be set apart from the
 body. `title.weight` and `title.spacing` apply to the summary only; the
-header and the body keep their weight, and bold inside a body keeps
+meta line and the body keep their weight, and bold inside a body keeps
 drawing bold.
 
 ```toml

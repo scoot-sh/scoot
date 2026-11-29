@@ -588,3 +588,12 @@ fn the_medium_face_keeps_its_own_cache_slot_and_tabular_digits() {
         .with_digits(crate::text::Digits::Tabular);
     assert!(text.measure_run(None, "3", run) > 0);
 }
+
+#[test]
+fn has_glyph_asks_the_whole_chain() {
+    let fallback = arc(testfont::build_symbols_advance(['y'], 700));
+    let text = Text::with_fallbacks(arc(testfont::build()), vec![fallback]);
+    assert!(text.has_glyph('3'));
+    assert!(text.has_glyph('y'), "from the fallback");
+    assert!(!text.has_glyph('\u{2192}'));
+}

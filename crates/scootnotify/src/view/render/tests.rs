@@ -47,6 +47,7 @@ pub(crate) fn note(id: u32, summary: &str, body: &str) -> Notification {
         created_ms: 1_000,
         shown_ms: None,
         origin: Vec::new(),
+        source: None,
         clock: Clock::waiting(),
     }
 }
@@ -113,11 +114,12 @@ fn a_card_has_its_ring_fill_and_ink() {
     let card = &stack.cards[0];
     let inner = height - 2;
     let row = |y: u32| scootui::paint::row_color(card.fill.0, card.fill.1, y - 1, inner);
+    // Sampled past the app-color wash (58% across), where the fill is alone.
+    let x = width * 3 / 4;
     let lit = row(1).mix(WHITE, layout::EDGE_LIGHT_ALPHA);
-    assert_near(at(&pixels, width, width / 2, 1), lit);
-    assert_near(at(&pixels, width, width / 2, 2), row(2));
-    // The content pad is the fill.
-    assert_near(at(&pixels, width, 5, 30), row(30));
+    assert_near(at(&pixels, width, x, 1), lit);
+    assert_near(at(&pixels, width, x, 2), row(2));
+    assert_near(at(&pixels, width, x, 30), row(30));
     // The summary row carries foreground ink.
     let foreground = look.theme.foreground;
     let row = card.summary[0].baseline as u32;
@@ -340,7 +342,7 @@ fn the_default_look_paints_the_bytes_it_always_did() {
     // change here is a change to what every card paints, made on purpose.
     assert_eq!(
         fingerprint(&pixels),
-        0xc13e_7610_3219_1c6c,
+        0x9872_2782_dbf9_d66f,
         "{width}x{height}"
     );
 }
@@ -364,7 +366,8 @@ fn the_pill_takes_the_cards_opacity() {
     let (pixels, width, _) = painted_with(&stack, &look, &config);
     let alpha = |x: u32, y: u32| pixels[(y as usize * width as usize + x as usize) * 4 + 3];
     let card = stack.cards[0].rect;
-    let card_alpha = alpha(card.x + 5, card.y + card.height - 3);
+    // Past the app-color wash (58% across), where the fill is alone.
+    let card_alpha = alpha(card.x + card.width - 30, card.y + card.height - 3);
     let pill = stack.pill.as_ref().expect("two cards have a pill").rect;
     // Just inside the ring at the top middle, above the label.
     let pill_alpha = alpha(pill.x + pill.width / 2, pill.y + 2);

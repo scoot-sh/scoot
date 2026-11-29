@@ -27,8 +27,8 @@ pub fn default_path() -> PathBuf {
 
 /// The built-in defaults every row below documents: low 5 s, normal 10 s,
 /// critical never (the spec's urgency rule), at most 128 live, a
-/// per-sender bucket of 20 per second bursting to 40; a 380 px card
-/// deck at the top right with a 12 px margin, at most 3 cards, bodies
+/// per-sender bucket of 20 per second bursting to 40; a 400 px card
+/// list at the top right with a 12 px margin, at most 3 cards, bodies
 /// wrapped to 5 lines, expiry paused after 60 s without input; a history
 /// ring of 64, critical cards showing through DND, no per-update bar
 /// icons (empty), and no rules.
@@ -94,9 +94,9 @@ pub struct Config {
     /// the unread count (`"center"`, the default: low urgency never
     /// interrupts), or on screen like any other (`"popup"`).
     pub low_urgency: LowUrgency,
-    /// How two or more cards stack: `"deck"` (the default) collapses them
-    /// behind the newest, fanning out while the pointer is on the stack;
-    /// `"list"` shows every visible card in full.
+    /// How two or more cards stack: `"list"` (the default) shows every
+    /// visible card in full; `"deck"` collapses them behind the newest,
+    /// fanning out while the pointer is on the stack.
     pub stack: StackStyle,
     /// The card ring's width, in logical pixels (0 draws none): the
     /// look's hairline, or `urgent` on a critical card.
@@ -239,12 +239,12 @@ pub enum LowUrgency {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum StackStyle {
+    /// Every visible card in full.
+    #[default]
+    List,
     /// The newest card in front, the rest collapsed behind it as sheets;
     /// the stack fans out into a list while the pointer is on it.
-    #[default]
     Deck,
-    /// Every visible card in full.
-    List,
 }
 
 /// How the card header writes the arrival time.
@@ -447,7 +447,7 @@ impl Default for Config {
             dnd_to: None,
             center: CenterConfig::default(),
             rule: Vec::new(),
-            width_px: 380,
+            width_px: 400,
             max_visible: 3,
             margin_px: 12,
             anchor: Anchor::TopRight,
@@ -456,7 +456,7 @@ impl Default for Config {
             time_format: TimeFormat::H24,
             time_style: TimeStyle::Relative,
             low_urgency: LowUrgency::Center,
-            stack: StackStyle::Deck,
+            stack: StackStyle::List,
             border_px: 1,
             radius: None,
             pause_when_idle_secs: 60,

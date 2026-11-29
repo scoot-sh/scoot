@@ -5,10 +5,9 @@ description: "The notification daemon — the D-Bus server and its on-demand pop
 
 A notification daemon for scoot and any desktop with a session bus.
 It owns `org.freedesktop.Notifications` and shows the cards on one
-on-demand overlay surface: by default a deck, the newest card in full
-with up to two more peeking behind it, fanning out into a list (at most
-three) while the pointer is on it, and under it a "Clear all" pill that
-also counts the cards not shown in full ("3 more · Clear all"). The surface exists only while a card shows; an idle
+on-demand overlay surface: newest on top, at most three, and under two or
+more a "Clear all" pill that also counts the rest ("3 more · Clear all").
+`stack = "deck"` collapses them behind the newest instead. The surface exists only while a card shows; an idle
 daemon holds no surface and no pixels.
 
 ```sh
@@ -33,19 +32,20 @@ ones: a call past the 4 MiB cap gets `LimitsExceeded`, never silence.
 - Emits `NotificationClosed` with reasons 1 (expired), 2 (dismissed),
   3 (closed) and 4 (evicted). A pointer click emits `ActivationToken`
   first, then `ActionInvoked`.
-- Shows one card per notification: a header row (the app's icon, or its
-  initial on the app's own color; the app name; how long ago, `now` or
-  `4m`, said once for a burst; a close button), a hairline, the summary
-  at a medium weight, the body wrapped to five lines, the image
+- Shows one card per notification: the app's tile at the left (its icon,
+  or its initial on the app's own color, in a soft halo of that color), the
+  summary at a medium weight, the body wrapped to five lines, the image
   (`image-data`/`image-path`) as a 44 px rounded square at the right, the
-  progress bar from `value`, and up to four action buttons, the first one
-  tinted. A left click elsewhere on the card, the header included,
-  invokes `default`; without one, under scoot, it focuses the window the
-  notification came from (matched by the sender's process ancestry, else
-  its app name) and closes the card; a button click invokes it; the
+  progress bar from `value`, up to four action buttons with the first
+  tinted, and a quiet meta line, "foot · now", said once for a burst. The
+  app's color is washed faintly across the card. Under the pointer the
+  card lifts, the meta line reads "Go to foot ›" and a close button appears.
+  A click on the body goes to the app: under scoot the window it came from
+  is focused (matched by the sender's process ancestry, else its app name),
+  then `default` runs, or the card closes; a button click invokes it; the
   close button and a right click dismiss; "Clear all" and a middle click
-  dismiss all. Every pointer target has a `msg` equivalent: `msg
-  invoke ID [ACTION]`, `msg dismiss ID` and `msg dismiss --all`.
+  dismiss all. Every pointer target has a `msg` equivalent: `msg go [ID]`,
+  `msg invoke ID [ACTION]`, `msg dismiss ID` and `msg dismiss --all`.
 - Starts each card's expiry clock on the frame callback that first
   presents it. A card arriving while locked or output-less waits with
   its clock stopped; a card already on screen keeps expiring through a
@@ -60,8 +60,8 @@ ones: a call past the 4 MiB cap gets `LimitsExceeded`, never silence.
   timeout). A stranger's id is a fresh card.
 - Treats urgency in tiers: low goes straight to the center without
   showing (`low_urgency`), normal shows and expires after 10 s into the
-  center, critical shows through do-not-disturb, never collapses into the
-  deck and never expires. A positive timeout is honored up to one hour.
+  center, critical shows through do-not-disturb with an `urgent` ring and never
+  expires. A positive timeout is honored up to one hour.
 - Caps every field (`app_name` 128 B, summary 1 KiB, body 8 KiB, 16
   action pairs, 64 hints), parses the five markup tags into styled
   spans, validates `image-data` and downscales it to the icon size,

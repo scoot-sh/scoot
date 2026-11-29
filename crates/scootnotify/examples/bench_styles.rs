@@ -49,6 +49,7 @@ fn note(id: u32, summary: &str, body: &str) -> Notification {
         created_ms: 1_000,
         shown_ms: None,
         origin: Vec::new(),
+        source: None,
         clock: Clock::waiting(),
     }
 }
@@ -352,11 +353,11 @@ fn thesis_rows(
     let art = HashMap::from([(
         pictured[newest].id,
         Art {
-            tile: None,
             image: Some(IconBits {
                 side,
                 pixels: [40u8, 80, 160, 255].repeat(side as usize * side as usize),
             }),
+            ..Art::default()
         },
     )]);
     let none = HashMap::new();

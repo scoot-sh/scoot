@@ -10,6 +10,10 @@ fn window(id: u64, pid: Option<u32>, app_id: &str, focused: bool) -> Window {
         pid,
         app_id: app_id.to_owned(),
         focused,
+        output: 1,
+        workspace: 0,
+        floating: false,
+        x: id as i64 * 100,
     }
 }
 
@@ -61,12 +65,17 @@ fn the_windows_reply_reads_what_a_match_needs_and_skips_the_malformed() {
             {"id": 5, "app_id": "big", "pid": 99999999999u64},
         ]
     });
+    let read = windows_of(&reply);
+    let ids: Vec<(u64, Option<u32>, &str, bool)> = read
+        .iter()
+        .map(|w| (w.id, w.pid, w.app_id.as_str(), w.focused))
+        .collect();
     assert_eq!(
-        windows_of(&reply),
+        ids,
         [
-            window(3, Some(400), "foot", true),
-            window(4, None, "firefox", false),
-            window(5, None, "big", false),
+            (3, Some(400), "foot", true),
+            (4, None, "firefox", false),
+            (5, None, "big", false),
         ]
     );
     assert!(windows_of(&json!({"type": "error"})).is_empty());
@@ -116,7 +125,7 @@ fn without_scoot_the_focus_is_none_not_an_error() {
         "scootnotify-origin-absent-{}.sock",
         std::process::id()
     ));
-    assert_eq!(focus_source_at(&missing, &[1], &["foot"]), None);
+    assert_eq!(focus_source_at(&missing, None, &[1], &["foot"]), None);
 }
 
 /// A stand-in scoot on a real socket: it answers `windows` with `reply`,
@@ -163,7 +172,7 @@ fn a_click_focuses_the_matched_window_through_scoot() {
     ]});
     let (path, scoot) = fake_scoot("hit", windows, json!({"type": "ok"}));
     assert_eq!(
-        focus_source_at(&path, &[9000, 4242], &["notify-send"]),
+        focus_source_at(&path, None, &[9000, 4242], &["notify-send"]),
         Some(12)
     );
     let seen = scoot.join().unwrap();
@@ -176,7 +185,7 @@ fn a_click_focuses_the_matched_window_through_scoot() {
 fn no_match_sends_no_focus_and_a_refused_focus_is_none() {
     let windows = json!({"type": "windows", "windows": [{"id": 1, "app_id": "mpv"}]});
     let (path, scoot) = fake_scoot("miss", windows.clone(), json!({"type": "ok"}));
-    assert_eq!(focus_source_at(&path, &[4242], &["foot"]), None);
+    assert_eq!(focus_source_at(&path, None, &[4242], &["foot"]), None);
     // Only the windows request was made; release the stand-in's second accept.
     drop(UnixStream::connect(&path));
     let seen = scoot.join().unwrap();
@@ -187,7 +196,75 @@ fn no_match_sends_no_focus_and_a_refused_focus_is_none() {
         windows,
         json!({"type": "error", "message": "gone"}),
     );
-    assert_eq!(focus_source_at(&path, &[], &["mpv"]), None);
+    assert_eq!(focus_source_at(&path, None, &[], &["mpv"]), None);
+    let _ = scoot.join();
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn the_column_counts_tiled_windows_left_to_right_on_their_workspace() {
+    let tiled = |id, x, workspace| Window {
+        x,
+        workspace,
+        ..window(id, None, "a", false)
+    };
+    let windows = [
+        tiled(1, -500, 0),
+        tiled(2, 300, 0),
+        // Stacked in the same column as 2: the same left edge.
+        tiled(3, 300, 0),
+        tiled(4, 1100, 0),
+        tiled(5, 0, 1),
+        Window {
+            floating: true,
+            ..tiled(6, 700, 0)
+        },
+    ];
+    assert_eq!(
+        column_of(&windows, &windows[0]),
+        1,
+        "scrolled past the left edge"
+    );
+    assert_eq!(column_of(&windows, &windows[1]), 2);
+    assert_eq!(column_of(&windows, &windows[2]), 2);
+    assert_eq!(column_of(&windows, &windows[3]), 3);
+    assert_eq!(column_of(&windows, &windows[4]), 1, "another workspace");
+    assert_eq!(column_of(&windows, &windows[5]), 0, "floating");
+}
+
+#[test]
+fn locate_finds_the_window_and_its_column_and_a_click_prefers_it() {
+    let windows = json!({"type": "windows", "windows": [
+        {"id": 11, "app_id": "foot", "pid": 7, "output": 1, "workspace": 0, "rect": {"x": 0}},
+        {"id": 12, "app_id": "foot", "pid": 4242, "output": 1, "workspace": 0, "rect": {"x": 800}},
+    ]});
+    let (path, scoot) = fake_scoot("locate", windows.clone(), json!({"type": "ok"}));
+    assert_eq!(
+        locate_at(&path, &[9000, 4242], &[]),
+        Some(Source {
+            window: 12,
+            column: 2
+        })
+    );
+    drop(UnixStream::connect(&path));
+    let _ = scoot.join();
+    let _ = std::fs::remove_file(&path);
+    // A click with the source known focuses it even when the chain would
+    // pick another window, and falls back to the chain once it is gone.
+    let (path, scoot) = fake_scoot("known", windows.clone(), json!({"type": "ok"}));
+    let known = Some(Source {
+        window: 11,
+        column: 1,
+    });
+    assert_eq!(focus_source_at(&path, known, &[4242], &[]), Some(11));
+    let _ = scoot.join();
+    let _ = std::fs::remove_file(&path);
+    let (path, scoot) = fake_scoot("gone", windows, json!({"type": "ok"}));
+    let gone = Some(Source {
+        window: 99,
+        column: 4,
+    });
+    assert_eq!(focus_source_at(&path, gone, &[4242], &[]), Some(12));
     let _ = scoot.join();
     let _ = std::fs::remove_file(&path);
 }

@@ -2,7 +2,7 @@
 //!
 //! Two subcommands: `daemon` owns `org.freedesktop.Notifications` until
 //! killed, and `msg` asks the running daemon over its control socket
-//! (`list`, `dismiss`, `invoke`, `reload`, `subscribe`, `wait`,
+//! (`list`, `dismiss`, `go`, `invoke`, `reload`, `subscribe`, `wait`,
 //! `version`). Exit statuses: 0 done, 1 failed, 2 misused, 3 the name is
 //! owned (the unit's `RestartPreventExitStatus=3` turns that into a
 //! stopped unit, never a restart loop).
@@ -59,6 +59,9 @@ pub enum Msg {
     },
     /// Close one card, or every live card with `--all`, as a click would.
     Dismiss { id: Option<u32>, all: bool },
+    /// "Go" to a card (the newest without an id) as a click on its body
+    /// does: focus its window, then run `default` or dismiss.
+    Go { id: Option<u32> },
     /// Run a card's action as a click would (`default` when absent).
     Invoke { id: u32, action: String },
     /// Re-read the config file and the look layer (`--look`: only the
@@ -134,6 +137,7 @@ pub const HELP: &str = "scootnotify: the notification daemon\n\
     \tscootnotify msg clear (ENTRY | --app APP | --all)\n\
     \tscootnotify msg center [open|close|toggle|status] [--edge top|bottom] [--output NAME] [--json]\n\
     \tscootnotify msg dismiss [ID | --all]\n\
+    \tscootnotify msg go [ID]\n\
     \tscootnotify msg invoke ID [ACTION]\n\
     \tscootnotify msg invoke --entry ENTRY [ACTION]\n\
     \tscootnotify msg reload [--look]\n\
@@ -146,7 +150,7 @@ pub const HELP: &str = "scootnotify: the notification daemon\n\
     Commands:\n\
     \tdaemon\t\town org.freedesktop.Notifications and serve it\n\
     \tmsg\t\task the running daemon: list, history, dnd, restore, clear,\n\
-    \t\t\tcenter, dismiss, invoke, reload, subscribe, wait, version\n\
+    \t\t\tcenter, dismiss, go, invoke, reload, subscribe, wait, version\n\
     \n\
     Flags:\n\
     \t--check\t\tvalidate the config file and exit (0 valid, 1 refused)\n\
@@ -237,7 +241,7 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
 fn parse_msg(words: &[String]) -> Result<Msg, String> {
     let command = words.first().map(String::as_str).ok_or_else(|| {
         String::from(
-            "a msg command is required (they are: list, history, dnd, restore, clear, center, dismiss, invoke, reload, subscribe, wait, version)",
+            "a msg command is required (they are: list, history, dnd, restore, clear, center, dismiss, go, invoke, reload, subscribe, wait, version)",
         )
     })?;
     let rest = &words[1..];
@@ -307,6 +311,14 @@ fn parse_msg(words: &[String]) -> Result<Msg, String> {
             )),
         },
         "center" => parse_center(rest),
+        "go" => match rest {
+            [] => Ok(Msg::Go { id: None }),
+            [word] => word
+                .parse()
+                .map(|id| Msg::Go { id: Some(id) })
+                .map_err(|_| format!("`msg go` takes a notification id, not '{word}'")),
+            _ => Err(String::from("`msg go` takes at most one notification id")),
+        },
         "dismiss" => {
             let mut id = None;
             let mut all = false;
@@ -418,7 +430,7 @@ fn parse_msg(words: &[String]) -> Result<Msg, String> {
             Ok(Msg::Version)
         }
         _ => Err(format!(
-            "unknown msg command '{command}' (they are: list, history, dnd, restore, clear, center, dismiss, invoke, reload, subscribe, wait, version)"
+            "unknown msg command '{command}' (they are: list, history, dnd, restore, clear, center, dismiss, go, invoke, reload, subscribe, wait, version)"
         )),
     }
 }

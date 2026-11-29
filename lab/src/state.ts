@@ -135,6 +135,8 @@ export const state = reactive({
   notifyCount: 3,
   /** The deck direction fanned out (the pointer is on it), else collapsed. */
   notifyFan: false,
+  /** Which shown card the pointer rests on (-1: none): the hover state. */
+  notifyHover: -1,
   /** The notification center mock: layout variant, do-not-disturb, collapsed groups, the keyboard's row. */
   center: {
     variant: "sheet" as "sheet" | "cards",

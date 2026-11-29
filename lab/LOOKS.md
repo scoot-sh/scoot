@@ -235,23 +235,22 @@ second or two of CPU on a 4K wallpaper change.
 
 ## Notifications
 
-Every look draws scootnotify's own header-first card, inspired by Hokum
-(github.com/anomalyco/hokum, MIT; spec `NATIVE_CARD` in
-`src/tokens/notify.ts`): a 20 px header (the app tile in its OKLCH accent,
-the name, the absolute time, close), a hairline rule, the summary in bold
-over the body, quiet 26 px buttons with the first tinted by the app's
-accent, a 1 px hairline ring (urgent for critical, with a `!` tile), and a
-"N more · Clear all" pill. The looks set `width_px = 400`, `border_px = 1`
-and radius 20 (the look's own radius when smaller, so Matte Ink stays
-square). `lab.notify-card = "header"` (`gap:notify-header-card`) adds the
-thesis card's extras, native since 2026-11-29: a 550 title, a 44 px image
-at the right, a lit top edge, a contact shadow and the app-color wash,
-with relative times said once. `lab.notify-direction` mocks the three
-directions of `dev/design/notification-thesis.md`: `list`, `deck` (the
-default scootnotify ships; `lab.setNotifyFan(true)` fans it out) and
-`spatial` (cards name the column their window sits in). The samples are
-the thesis's: a build updating in place, a compositor screenshot event, an
-agent waiting on its column, a critical battery.
+Every look draws scootnotify's Wash card (spec `NATIVE_CARD` in
+`src/tokens/notify.ts`, the twin of `crates/scootnotify/src/view/layout.rs`;
+the decision is in `dev/design/notification-thesis.md`): no header row and
+no rule; a 36 px app tile with a soft halo of the app's OKLCH accent at the
+left; the accent washed faintly across the card's left; the summary at 550
+over the body; a 44 px image in its own column at the right; a rounded progress bar; quiet buttons, the
+first tinted; a meta line last ("foot · now", said once for a burst); a lit
+top edge on dark looks; a 1 px ring (urgent, with a `!` tile, for critical);
+and a "N more · Clear all" pill. `lab.setNotifyHover(0)` rests the pointer
+on a card: it lifts, the meta line reads "Go to foot ›", and the close button
+shows. `lab.notify-direction = "deck"` draws the opt-in `stack = "deck"`
+(`lab.setNotifyFan(true)` fans it out); `"tether"` adds a column map under
+each card (`gap:notify-tether`, not native). The samples are the thesis's: a
+build updating in place, a compositor screenshot event, an agent waiting, a
+critical battery. Native but not mocked here: the exit motions (dismissed
+slides to the edge, expired glides up toward the bar).
 
 ## Honest gaps to the bar
 

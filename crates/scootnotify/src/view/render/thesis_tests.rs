@@ -96,8 +96,8 @@ fn the_sheets_show_below_the_front_card_and_the_image_draws_at_the_right() {
     let art = HashMap::from([(
         3,
         Art {
-            tile: None,
             image: Some(solid(layout::IMAGE_PX, [0, 0, 255, 255])),
+            ..Art::default()
         },
     )]);
     let mut pixels = vec![0u8; stack.width as usize * stack.height as usize * 4];
@@ -170,6 +170,8 @@ fn a_deck_with_an_image_and_layered_depth_repaints_without_allocating() {
         Art {
             tile: Some(solid(render_icon_side(), [10, 20, 30, 255])),
             image: Some(solid(layout::IMAGE_PX, [0, 0, 255, 255])),
+            glow: Some(tile_glow(stack.cards[0].accent.fill, false, 12, Dev::UNIT)),
+            glow_color: Some(stack.cards[0].accent.fill),
         },
     )]);
     let mut text = make_text();
@@ -201,4 +203,75 @@ fn a_deck_with_an_image_and_layered_depth_repaints_without_allocating() {
 
 fn render_icon_side() -> u32 {
     ICON_SIDE
+}
+
+#[test]
+fn the_tile_glow_is_a_soft_halo_around_the_tile_and_quieter_on_light_looks() {
+    let color = scootui::color::Color {
+        r: 230,
+        g: 120,
+        b: 170,
+    };
+    let dark = tile_glow(color, false, 18, Dev::UNIT);
+    let light = tile_glow(color, true, 18, Dev::UNIT);
+    let side = layout::TILE_PX + 2 * TILE_GLOW_BLUR;
+    assert_eq!(dark.side, side);
+    let alpha =
+        |bits: &IconBits, x: u32, y: u32| bits.pixels[((y * bits.side + x) * 4 + 3) as usize];
+    // Just outside the tile's edge the halo shows; at the bitmap's corner it
+    // has faded out.
+    let edge = TILE_GLOW_BLUR - 2;
+    let mid = side / 2;
+    assert!(alpha(&dark, edge, mid) > 20, "{}", alpha(&dark, edge, mid));
+    assert_eq!(alpha(&dark, 0, 0), 0);
+    // Quieter on a light card.
+    assert!(alpha(&light, edge, mid) < alpha(&dark, edge, mid));
+}
+
+/// Under the pointer a card lifts (a lighter fill), shows its close button
+/// and swaps its meta line for "Go to …"; off it, none of that.
+#[test]
+fn a_hovered_card_lifts_shows_its_close_and_says_where_it_goes() {
+    let look = Look::default();
+    let config = Config::default();
+    let one = note(1, "Build finished", "ok");
+    let stack = layout::layout(&[&one], &config, &make_text(), look.font_size_px, 2_000);
+    let card = &stack.cards[0];
+    let urgencies = HashMap::from([(1, Urgency::Normal)]);
+    let shot = |hover: Hover| {
+        let mut pixels = vec![0u8; stack.width as usize * stack.height as usize * 4];
+        let mut canvas = Canvas::new(&mut pixels, stack.width, stack.height).unwrap();
+        paint(
+            &mut canvas,
+            &mut make_text(),
+            &stack,
+            &config,
+            &look,
+            &urgencies,
+            hover,
+            &HashMap::new(),
+            None,
+            Dev::UNIT,
+        );
+        pixels
+    };
+    let rest = shot(None);
+    let on = shot(Some(Hit::Card(1, None)));
+    let at = |pixels: &[u8], x: u32, y: u32| {
+        let i = (y as usize * stack.width as usize + x as usize) * 4;
+        [pixels[i], pixels[i + 1], pixels[i + 2]]
+    };
+    // The close glyph's center: ink only under the pointer.
+    let (cx, cy) = (
+        card.close.x + card.close.width / 2,
+        card.close.y + card.close.height / 2,
+    );
+    assert_ne!(at(&rest, cx, cy), at(&on, cx, cy), "the close shows");
+    // A plain stretch of fill (left pad, mid-card) is lighter when lifted.
+    let (fx, fy) = (card.rect.x + 6, card.rect.y + card.rect.height / 2);
+    let lum = |p: [u8; 3]| u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]);
+    assert!(lum(at(&on, fx, fy)) > lum(at(&rest, fx, fy)));
+    // Off the card, the close is never drawn.
+    let elsewhere = shot(Some(Hit::Card(99, None)));
+    assert_eq!(at(&elsewhere, cx, cy), at(&rest, cx, cy));
 }

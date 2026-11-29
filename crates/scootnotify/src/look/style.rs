@@ -127,13 +127,13 @@ impl Accent {
 
 /// The accent's OKLCH chroma: colorful enough to tell apps apart, quiet
 /// enough to sit on any look.
-pub const ACCENT_CHROMA: f64 = 0.12;
+pub const ACCENT_CHROMA: f64 = 0.14;
 /// The contrast an app tile keeps against the card surface (WCAG's 3:1
 /// for a graphical object).
 pub const TILE_CONTRAST: f64 = 3.0;
 
-/// The color an app's cards carry, from its name: `oklch(L, 0.12, hue)`
-/// with the hue from [`name_hash`], stable across runs and machines and
+/// The color an app's cards carry, from its name: `oklch(L, 0.14, hue)`
+/// with the hue from [`app_hue`], stable across runs and machines and
 /// case-insensitive in ASCII. `L` is the lightness nearest 0.60 (0.30 to
 /// 0.85 in 0.01 steps, nearer first, the darker first on a tie) at which
 /// the tile reaches [`TILE_CONTRAST`] on `surface` and the better of `fg`
@@ -149,7 +149,49 @@ pub fn app_accent(app: &str, surface: Color, fg: Color) -> Option<Accent> {
     if app.trim().is_empty() {
         return None;
     }
-    Some(accent_for_hue(name_hash(app) % 360, surface, fg))
+    Some(accent_for_hue(app_hue(app), surface, fg))
+}
+
+/// Hand-picked hues (OKLCH degrees) for apps a desktop shows most, so the
+/// usual neighbors in a stack read apart at a glance (a hash put `foot`,
+/// `scoot` and `claude` within 30° of each other). Matched on the trimmed,
+/// ASCII-lowercased name, or its last dot-separated part
+/// (`org.mozilla.firefox`).
+pub const KNOWN_HUES: [(&str, u32); 16] = [
+    ("foot", 350),
+    ("kitty", 350),
+    ("alacritty", 350),
+    ("wezterm", 350),
+    ("scoot", 295),
+    ("scootnotify", 295),
+    ("claude", 55),
+    ("firefox", 25),
+    ("thunderbird", 245),
+    ("slack", 320),
+    ("discord", 270),
+    ("spotify", 150),
+    ("signal", 225),
+    ("upower", 95),
+    ("notify-send", 200),
+    ("code", 215),
+];
+
+/// How many hue steps an unknown app's hash lands in: 30° apart, so two
+/// apps either share a color or differ clearly, never by a few degrees.
+pub const HUE_STEPS: u32 = 12;
+
+/// An app's hue in OKLCH degrees: [`KNOWN_HUES`] when it is listed, else
+/// one of [`HUE_STEPS`] steps from [`name_hash`].
+pub fn app_hue(app: &str) -> u32 {
+    let name = app.trim();
+    let tail = name.rsplit('.').next().unwrap_or(name);
+    KNOWN_HUES
+        .iter()
+        .find(|(known, _)| known.eq_ignore_ascii_case(name) || known.eq_ignore_ascii_case(tail))
+        .map_or_else(
+            || (name_hash(app) % HUE_STEPS) * (360 / HUE_STEPS) + 15,
+            |(_, hue)| *hue,
+        )
 }
 
 /// [`app_accent`]'s search for one hue, 0 to 359 degrees.

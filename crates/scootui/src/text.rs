@@ -244,6 +244,13 @@ impl Text {
         self
     }
 
+    /// Whether some font of the chain has a glyph for `c` (else it draws as
+    /// the primary's `.notdef` box): what a caller asks before choosing a
+    /// symbol it can fall back from. Allocates nothing.
+    pub fn has_glyph(&self, c: char) -> bool {
+        self.primary.glyph_id(c).0 != 0 || self.fallbacks.iter().any(|font| font.glyph_id(c).0 != 0)
+    }
+
     /// Whether [`Face::Medium`] draws a face of its own (else it is
     /// [`Face::Bold`]).
     pub fn has_medium(&self) -> bool {

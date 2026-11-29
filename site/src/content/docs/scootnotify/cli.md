@@ -92,6 +92,8 @@ scootnotify msg center toggle --edge top --output DP-1
 scootnotify msg center              # its state and rectangles, as JSON
 scootnotify msg dismiss 3
 scootnotify msg dismiss --all
+scootnotify msg go                  # the newest card, as a click on its body
+scootnotify msg go 3
 scootnotify msg invoke 3            # the "default" action
 scootnotify msg invoke 3 open
 scootnotify msg invoke --entry 12 reply   # an open history entry's action
@@ -116,6 +118,17 @@ open entry: a closed one is refused, because its id was invalidated by
 `NotificationClosed` (see [the notification center](./center.md#act-on-an-entry)).
 `msg clear` closes the open entries it removes (reason 2). `msg center`
 is described on [its own page](./center.md#drive-it-from-a-script).
+`msg go` does what a click on a card's body does: under scoot it focuses
+the window the card came from (the column scrolls into view), then runs the
+card's `default` action, or closes the card when it has none; without an id
+it takes the newest card. It is the keyboard's "go": bind it in scoot, beside
+a bind for `msg dismiss` (the cards never take the keyboard themselves):
+
+```toml
+# scoot.toml
+[binds]
+"super+n" = "spawn scootnotify msg go"
+```
 
 ```sh
 scootnotify msg dismiss 999

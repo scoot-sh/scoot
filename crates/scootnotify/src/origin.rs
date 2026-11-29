@@ -91,6 +91,42 @@ pub struct Window {
     pub pid: Option<u32>,
     pub app_id: String,
     pub focused: bool,
+    /// The output and workspace it sits on, and whether it floats: what
+    /// its column is counted among.
+    pub output: u64,
+    pub workspace: u64,
+    pub floating: bool,
+    /// Its left edge, in logical pixels: columns keep their order as the
+    /// strip scrolls, so the rank of this among its workspace's tiled
+    /// windows is its column.
+    pub x: i64,
+}
+
+/// Where a notification came from: the window, and the column it sits in
+/// (1-based, counted left to right among its workspace's tiled columns;
+/// 0 for a floating window). Found once, at arrival.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Source {
+    pub window: u64,
+    pub column: u32,
+}
+
+/// The column `window` sits in among `windows` (see [`Source`]).
+pub fn column_of(windows: &[Window], window: &Window) -> u32 {
+    if window.floating {
+        return 0;
+    }
+    let mut lefts: Vec<i64> = windows
+        .iter()
+        .filter(|w| !w.floating && w.output == window.output && w.workspace == window.workspace)
+        .map(|w| w.x)
+        .collect();
+    lefts.sort_unstable();
+    lefts.dedup();
+    lefts
+        .iter()
+        .position(|x| *x == window.x)
+        .map_or(0, |at| u32::try_from(at + 1).unwrap_or(u32::MAX))
 }
 
 /// The windows in a `windows` reply; a malformed entry is skipped.
@@ -111,6 +147,17 @@ pub fn windows_of(reply: &Value) -> Vec<Window> {
                     .get("focused")
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
+                output: window.get("output").and_then(Value::as_u64).unwrap_or(0),
+                workspace: window.get("workspace").and_then(Value::as_u64).unwrap_or(0),
+                floating: window
+                    .get("floating")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                x: window
+                    .get("rect")
+                    .and_then(|rect| rect.get("x"))
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0),
             })
         })
         .collect()
@@ -164,11 +211,11 @@ fn socket() -> Option<PathBuf> {
 }
 
 /// One request line to scoot at `socket` and its one-line reply, or
-/// `None` on any failure.
-fn ask(socket: &Path, line: &[u8]) -> Option<Value> {
+/// `None` on any failure or past `timeout` either way.
+fn ask(socket: &Path, line: &[u8], timeout: Duration) -> Option<Value> {
     let mut stream = UnixStream::connect(socket).ok()?;
-    stream.set_read_timeout(Some(TIMEOUT)).ok()?;
-    stream.set_write_timeout(Some(TIMEOUT)).ok()?;
+    stream.set_read_timeout(Some(timeout)).ok()?;
+    stream.set_write_timeout(Some(timeout)).ok()?;
     stream.write_all(line).ok()?;
     let mut reply = String::new();
     BufReader::new((&stream).take(MAX_REPLY))
@@ -183,20 +230,54 @@ pub(crate) fn focus_line(id: u64) -> String {
     format!("{{\"type\":\"action\",\"action\":\"focus_window_id\",\"id\":{id}}}\n")
 }
 
+/// The longest an arrival waits on scoot for its source, each way.
+pub const LOCATE_TIMEOUT: Duration = Duration::from_millis(100);
+
 /// Focuses the window a notification came from, if scoot runs and one
 /// matches: the window's id. Brings its column into view, as any focus
-/// does.
-pub fn focus_source(chain: &[u32], names: &[&str]) -> Option<u64> {
-    focus_source_at(&socket()?, chain, names)
+/// does. `known` (found at arrival) is tried first, as long as scoot
+/// still lists it.
+pub fn focus_source(known: Option<Source>, chain: &[u32], names: &[&str]) -> Option<u64> {
+    focus_source_at(&socket()?, known, chain, names)
 }
 
 /// [`focus_source`] through scoot's socket at `socket`.
-pub(crate) fn focus_source_at(socket: &Path, chain: &[u32], names: &[&str]) -> Option<u64> {
-    let reply = ask(socket, b"{\"type\":\"windows\"}\n")?;
+pub(crate) fn focus_source_at(
+    socket: &Path,
+    known: Option<Source>,
+    chain: &[u32],
+    names: &[&str],
+) -> Option<u64> {
+    let reply = ask(socket, b"{\"type\":\"windows\"}\n", TIMEOUT)?;
     if reply.get("type")? != "windows" {
         return None;
     }
-    let id = pick(&windows_of(&reply), chain, names)?;
-    let answer = ask(socket, focus_line(id).as_bytes())?;
+    let windows = windows_of(&reply);
+    let id = known
+        .map(|source| source.window)
+        .filter(|id| windows.iter().any(|window| window.id == *id))
+        .or_else(|| pick(&windows, chain, names))?;
+    let answer = ask(socket, focus_line(id).as_bytes(), TIMEOUT)?;
     (answer.get("type")? != "error").then_some(id)
+}
+
+/// The source window and its column, asked of scoot once at arrival (at
+/// most [`LOCATE_TIMEOUT`] each way): `None` without scoot or a match.
+pub fn locate(chain: &[u32], names: &[&str]) -> Option<Source> {
+    locate_at(&socket()?, chain, names)
+}
+
+/// [`locate`] through scoot's socket at `socket`.
+pub(crate) fn locate_at(socket: &Path, chain: &[u32], names: &[&str]) -> Option<Source> {
+    let reply = ask(socket, b"{\"type\":\"windows\"}\n", LOCATE_TIMEOUT)?;
+    if reply.get("type")? != "windows" {
+        return None;
+    }
+    let windows = windows_of(&reply);
+    let id = pick(&windows, chain, names)?;
+    let window = windows.iter().find(|window| window.id == id)?;
+    Some(Source {
+        window: id,
+        column: column_of(&windows, window),
+    })
 }

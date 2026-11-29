@@ -45,9 +45,9 @@ takes that further. It does not try to look different from Hokum.
 
 Every direction starts from all five:
 
-1. **Hokum's spacing and calm**: 14 to 16 px padding, a 20 px header row, a
-   13 px summary at a medium weight (550) over a body in `dim`, and no more
-   than two filled surfaces per card.
+1. **Hokum's spacing and calm**: 16 px padding, a 13 px summary at a medium
+   weight (550) over a body in `dim`, and no more than two filled surfaces
+   per card.
 2. **Per-app color is the primary identity cue**: the OKLCH accent
    (contrast-searched per look) drives the tile, a soft wash at the card's
    top edge and the first button's fill. It never carries meaning alone.
@@ -90,8 +90,8 @@ Sonner (<https://sonner.emilkowal.ski/>) and Primer, Toast
 |---|---|---|
 | 1 | Ignorable by default: never steal focus or block | The stack is a layer surface with `keyboard_interactivity: none`; it never takes the keyboard. It sits in a corner away from the focused column's content, with `exclusive_zone = 0`. |
 | 2 | Urgency tiers with proportionate treatment | Low goes straight to the center (`low_urgency = "center"`, the default). Normal shows and expires into the center. Critical persists (no timeout unless the client set one), has the urgent ring and a "!" tile, and shows through DND (`dnd_allows_critical`). |
-| 3 | Clear intent at a glance | Header says who (tile, app) and when; the first content line is the summary at a medium weight; the body is capped; buttons only for real actions. |
-| 4 | Predictable click | Body click: the app's `default` action if it has one, else focus the source window, else dismiss. At most four buttons drawn, and the design aims at two. Close and right click always dismiss. |
+| 3 | Clear intent at a glance | The tile and the app's color say who; the first line is the summary at a medium weight; the body is capped; the meta line says the app and when; buttons only for real actions. |
+| 4 | Predictable click | Body click goes: focus the source window, then the app's `default` action, else close. Hover says so ("Go to app ›") and shows the close button. At most four buttons drawn, and the design aims at two. Close and right click always dismiss. |
 | 5 | Grouping and coalescing | `replaces_id` updates the card in place (no restack, the morph). The center groups by app. |
 | 6 | User control | Per-app clear in the center; rules (`[[rule]]`, `hide`, `urgency`) for mute; DND holds and the center summarizes what it held. |
 | 7 | Accessibility | Urgency is never color alone (the "!" tile glyph and the ring width both change); every ink is contrast-checked per look (4.5:1 text, 3:1 tile); motion follows the look's `motion = "none"`; keyboard reach goes through the center and `scootnotify msg` binds; no screen-reader path exists yet on Wayland layer surfaces (stated, not claimed). |
@@ -122,16 +122,50 @@ column, a critical battery).
 | **Deck**: the list's card, collapsed into a depth stack that fans out on hover; critical breaks out | yes, calmer: one card's worth of screen | partly: the deck is a toast idea, the critical breakout is the compositor's urgency | 1, 2, 3, 6 met; hover pauses every card (WCAG 2.2.1); at most three in the stack |
 | **Spatial**: the list's card naming the column its window sits in, a live marker on the updating card | yes | yes: only a compositor knows the column | 3, 4 and 5 met best; busiest header |
 
-**Pick: the deck, carrying the spatial direction's behavior.** Presentation
-and semantics are separate questions (see above): the deck answers "how
-much screen", the spatial direction answers "what a click does". The native
-card ships the deck's presentation and the spatial semantics that need no
-extra pixels: a body click focuses the source window and scrolls its column
-into view, and a live card morphs in place. The column chip in the header is
-left out for now: it costs header room on every card, and the bar's minimap
-is the better place to show where a card lives
-(`notify-origin-minimap`, below). The record of what shipped is in
-[scootnotify.md](scootnotify.md#behavior-on-screen).
+### Decision: Wash (the user, 2026-11-29)
+
+After the three lab mocks and a review of the native frames, the user
+chose a fourth direction, **Wash**, from a sketch of five more ideas
+(wash, tether, capsules, frost, deck):
+
+- **No header row and no hairline.** The header row was the part that read
+  most like Hokum.
+- **App identity is color first**: a 36 px tile at the left with a soft
+  halo of the app's color (16 px blur pulled in 4 px, 75%; quieter on light
+  looks), and a faint wash of that color across the card's left (22% at
+  the edge, gone 58% across). The wash stays faint so many apps at once do
+  not turn the stack into confetti; every ink is contrast-checked against
+  the washed fill in every shipped look. Hues must read apart: common apps
+  have hand-picked hues (foot pink, scoot violet, claude orange; a hash
+  alone put those three within 30° of each other), and unknown apps land on
+  twelve 30° steps, at chroma 0.14 (was 0.12).
+- **An image takes its own column** at the right of the text (summary to
+  buttons): the buttons follow the body by the usual gap with or without
+  one, and the card is as tall as the taller of the two.
+- **Order: title, body, then one quiet meta line**, "app · now".
+- **Generous spacing**: 16 px padding, 12 px between cards, 400 px wide.
+- **Go versus dismiss is obvious**: under the pointer the card lifts, the
+  meta line becomes "Go to app ›", and a close button with its own hit box
+  appears top-right. A body click focuses the source window (the strip
+  glides to it) and runs the default action if there is one; the window
+  being gone is no error. `msg go` and `msg dismiss` are the keyboard's
+  Enter and Delete, through binds, since a card never takes focus.
+- **No "column N" on the card.** Where a card came from shows through the
+  click, and `msg list`'s `source` for agents.
+- **Leaving says why**: dismissed slides out to the edge, expired glides up
+  toward the bar (put away in the center, not gone).
+- **The list is the presentation.** The deck stays as `stack = "deck"`,
+  since it was already built and cheap to keep.
+
+Why Wash passes the two tests: it keeps Hokum's calm (quiet card, title
+then body, roomy), and it is not Hokum: identity is the app's color rather
+than a header label, the click goes to the window (only a compositor knows
+which), and the exit shows whether a card was dismissed or put away.
+
+Tether (a column map on each card) and capsules (in-progress work as a
+pill with a ring) were liked and filed for later
+(`notify-tether`, `notify-capsules`); frost waits on the shared blur path
+(`notify-frosted-backdrop`).
 
 ## Not in this round
 
@@ -139,6 +173,9 @@ Filed as backlog entries rather than built here:
 
 - the bar's minimap marking the column a card points at
   (`docs/scootbar/backlog/notify-origin-minimap.md`);
+- tether and capsules (`notify-tether`, `notify-capsules`);
+- the cards' hit rectangles over IPC and touch input on the stack
+  (`notify-stack-targets-and-touch`);
 - cards entering from and collapsing into the bar's bell
   (`docs/scootbar/backlog/notify-bell-motion.md`);
 - frosted card backdrops over a preblurred wallpaper, sharing one blur path

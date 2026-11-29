@@ -35,30 +35,26 @@ use crate::look::{CardMark, CardShape, Look};
 use crate::model::store::Notification;
 
 /// The content pad inside the ring, in logical pixels.
-pub const PAD: u32 = 14;
+pub const PAD: u32 = 16;
 /// The gap between cards, and above the pill, in logical pixels: the gaps
 /// click through (the input region is the cards' union).
-pub const GAP: u32 = 10;
-/// The header row's height, in logical pixels.
-pub const HEADER_H: u32 = 20;
-/// The app tile (the decoded icon, or the app's letter on its accent), in
-/// logical pixels on a side.
-pub const TILE_PX: u32 = 20;
+pub const GAP: u32 = 12;
+/// The app tile (the decoded icon, or the app's letter on its accent) at
+/// the card's left, in logical pixels on a side.
+pub const TILE_PX: u32 = 36;
 /// The app tile's corner radius, in logical pixels (never past the card's).
-pub const TILE_RADIUS: u32 = 6;
-/// The gap between the header's items, in logical pixels.
-pub const HEAD_GAP: u32 = 8;
-/// The close button's hit box, in logical pixels on a side.
-pub const CLOSE_PX: u32 = 22;
-/// How far the close box reaches into the right pad, so its glyph lines up
-/// with the content edge rather than the box.
-pub const CLOSE_OVERHANG: u32 = 4;
+pub const TILE_RADIUS: u32 = 11;
+/// The gap between the tile and the text column, in logical pixels.
+pub const TILE_GAP: u32 = 14;
+/// The close button's hit box, in logical pixels on a side: in the card's
+/// top-right corner, shown while the pointer is on the card.
+pub const CLOSE_PX: u32 = 26;
+/// How far the close box sits in from the card's top and right edges.
+pub const CLOSE_INSET: u32 = 8;
 /// The close glyph, in logical pixels on a side, centered in its box.
 pub const CLOSE_GLYPH: u32 = 10;
-/// The space above the header rule, in logical pixels.
-pub const RULE_ABOVE: u32 = 6;
-/// The space below the header rule, in logical pixels.
-pub const RULE_BELOW: u32 = 8;
+/// The space above the meta line ("app · now"), in logical pixels.
+pub const META_ABOVE: u32 = 8;
 /// The space above the progress bar, in logical pixels.
 pub const PROGRESS_ABOVE: u32 = 6;
 /// The progress bar's height, in logical pixels.
@@ -172,19 +168,17 @@ pub struct Card {
     /// '•' without one, or '!' on a critical card. Drawn when no icon
     /// decoded.
     pub tile: char,
-    /// The app name, ellipsized to the header's room (header text size).
+    /// The meta line at the bottom (header text size): the app name, then
+    /// " · " and the time ([`Card::time_label`]; just the name when the
+    /// card above says the same time, [`dedupe_times`]).
     pub app: Line,
-    /// The time as drawn (header text size): [`Card::time_label`], or
-    /// nothing when the card above in the stack shows the same label
-    /// ([`dedupe_times`]).
-    pub time: Line,
+    /// What the meta line says under the pointer: "Go to app →".
+    pub go: Line,
     /// The card's time label in full, written at this layout: "now", "4m"
     /// or the arrival time.
     pub time_label: String,
     /// The close button's hit box (the glyph is centered in it).
     pub close: Rect,
-    /// The hairline under the header.
-    pub rule: Rect,
     /// The image's square at the right of the text, when the notification
     /// carries one (`image-data` or `image-path`).
     pub image: Option<Rect>,
@@ -212,30 +206,46 @@ pub struct Card {
     /// The rest of the card's colors, resolved against the surface here
     /// so the repaint only reads them.
     pub inks: Inks,
-    /// The card fill's top and bottom colors: the look's fill stops with
-    /// the app's color washed into the top ([`WASH_ALPHA`]) when the look
-    /// draws app accents. Resolved at layout.
+    /// The card fill's top and bottom colors: the look's fill stops.
+    /// Resolved at layout.
     pub fill: (Color, Color),
+    /// The app color washed across the card's left ([`WASH_ALPHA`] at the
+    /// edge, gone [`WASH_REACH_PCT`] across); none with app accents off.
+    pub wash: Option<Color>,
+    /// The fill under the pointer: a hover step lighter (the card lifts).
+    pub lifted: (Color, Color),
 }
 
-/// How much of the app's accent tints the top of its card's fill, out of
-/// 255: a soft wash that says whose card it is before the tile is read.
-pub const WASH_ALPHA: u8 = 18;
+/// How much of the app's accent washes the left edge of its card, out of
+/// 255 (fading to nothing [`WASH_REACH_PCT`] of the way across): says whose
+/// card it is before the tile is read, faint enough for many apps at once.
+pub const WASH_ALPHA: u8 = 56;
+/// How far across the card the wash reaches, in percent of its width.
+pub const WASH_REACH_PCT: u32 = 58;
 /// The lit top edge's strength on a dark card, out of 255: one row of white
 /// inside the ring.
 pub const EDGE_LIGHT_ALPHA: u8 = 22;
 /// A surface darker than this relative luminance gets the lit edge.
 pub const EDGE_LIGHT_MAX_LUMINANCE: f64 = 0.2;
 
-/// A card's fill stops: the look's, with `accent` washed into the top
-/// when the look draws app accents.
-pub fn card_fill(look: &Look, accent: Color) -> (Color, Color) {
-    let (top, bottom) = look.fill_stops();
-    if look.app_accent {
-        (top.mix(accent, WASH_ALPHA), bottom)
-    } else {
-        (top, bottom)
-    }
+/// A card's wash color: its accent when the look draws app accents.
+pub fn card_wash(look: &Look, accent: Color) -> Option<Color> {
+    look.app_accent.then_some(accent)
+}
+
+/// The fill colors a card's text must read on: its stops, and the top stop
+/// under the wash where the text column starts (the wash is `alpha` there,
+/// [`wash_at`]; text never sits further left, where it is stronger).
+pub fn fill_extremes(fill: (Color, Color), wash: Option<Color>, alpha: u8) -> [Color; 3] {
+    let washed = wash.map_or(fill.0, |wash| fill.0.mix(wash, alpha));
+    [fill.0, fill.1, washed]
+}
+
+/// The wash's strength `x` logical pixels into a card `width` wide (the
+/// linear fade of [`Canvas::fill_rounded_hfade`](scootui::paint::Canvas)).
+pub fn wash_at(x: u32, width: u32) -> u8 {
+    let reach = (width * WASH_REACH_PCT / 100).max(1);
+    (u32::from(WASH_ALPHA) * reach.saturating_sub(x) / reach) as u8
 }
 
 /// A card's colors past its accent, each resolved once at layout from the
@@ -246,8 +256,6 @@ pub struct Inks {
     /// The ring: the state ladder's hairline over the surface, or `urgent`
     /// on a critical card.
     pub ring: Color,
-    /// The header rule: the hairline over the surface.
-    pub rule: Color,
     /// A hovered button or close: the ladder's hover over the surface.
     pub hover: Color,
     /// The app name and the body: `dim` where it reads at 4.5:1 on both
@@ -260,24 +268,30 @@ pub struct Inks {
 }
 
 impl Inks {
-    /// The colors `look` gives a card of `urgency` filled with `fill`.
-    pub fn of(look: &Look, urgency: Urgency, fill: (Color, Color)) -> Self {
+    /// The colors `look` gives a card of `urgency` filled with `fill` and
+    /// washed with `wash` at `wash_alpha` where its text begins.
+    pub fn of(
+        look: &Look,
+        urgency: Urgency,
+        fill: (Color, Color),
+        (wash, wash_alpha): (Option<Color>, u8),
+    ) -> Self {
         let ladder = look.ladder();
         let dim = look.theme.dim;
         let reads = |on: Color| dim.contrast_ratio(on) >= crate::look::style::ACCENT_CONTRAST;
-        let body = if look.body_ink() == dim && reads(fill.0) && reads(fill.1) {
+        let body = if look.body_ink() == dim
+            && fill_extremes(fill, wash, wash_alpha).into_iter().all(reads)
+        {
             dim
         } else {
             look.theme.foreground
         };
-        let rule = look.over_surface(ladder.hairline);
         Self {
             ring: if urgency == Urgency::Critical {
                 look.theme.urgent
             } else {
-                rule
+                look.over_surface(ladder.hairline)
             },
-            rule,
             hover: look.over_surface(ladder.hover),
             body,
             edge: if look.surface.luminance() < EDGE_LIGHT_MAX_LUMINANCE {
@@ -301,7 +315,6 @@ impl Card {
         rect(&mut self.rect);
         rect(&mut self.icon);
         rect(&mut self.close);
-        rect(&mut self.rule);
         self.dot.iter_mut().for_each(&mut rect);
         self.image.iter_mut().for_each(&mut rect);
         self.progress_bar.iter_mut().for_each(&mut rect);
@@ -309,7 +322,7 @@ impl Card {
             rect(&mut button.rect);
         }
         line(&mut self.app);
-        line(&mut self.time);
+        line(&mut self.go);
         self.summary.iter_mut().for_each(&mut line);
         self.body.iter_mut().for_each(&mut line);
     }
@@ -510,21 +523,24 @@ pub fn layout_styled(
     let mut relabel_ms: Option<u64> = None;
     for note in live.iter().rev().take(max_visible) {
         let top = y + border + PAD;
-        // The header: the tile, the dot, the app name, the time, close.
+        // The tile at the left; everything else in the column beside it.
         let icon = Rect {
             x: content_x,
             y: top,
             width: TILE_PX,
             height: TILE_PX,
         };
+        let text_x = content_x + TILE_PX + TILE_GAP;
+        let column_w = content_right.saturating_sub(text_x);
+        // The close button in the card's top-right corner, shown on hover.
+        // (A card narrower than the box keeps it inside the card.)
+        let close_side = CLOSE_PX.min(width);
         let close = Rect {
-            x: (content_right + CLOSE_OVERHANG).saturating_sub(CLOSE_PX),
-            y: (top + HEADER_H / 2).saturating_sub(CLOSE_PX / 2),
-            width: CLOSE_PX,
-            height: CLOSE_PX,
+            x: (width.saturating_sub(border + CLOSE_INSET)).saturating_sub(close_side),
+            y: y + border + CLOSE_INSET,
+            width: close_side,
+            height: close_side,
         };
-        let glyph_left = close.x + (CLOSE_PX - CLOSE_GLYPH) / 2;
-        let baseline = meta_m.centered(top, HEADER_H);
         let (time_text, next) = match config.time_style {
             TimeStyle::Relative => wall.relative(note.created_ms, now_ms),
             TimeStyle::Absolute => (wall.label(note.created_ms, now_ms), None),
@@ -532,57 +548,25 @@ pub fn layout_styled(
         if let Some(next) = next {
             relabel_ms = Some(relabel_ms.map_or(next, |at: u64| at.min(next)));
         }
-
-        let time_w = text.measure(None, &time_text, meta);
-        let time_x = glyph_left.saturating_sub(HEAD_GAP + time_w);
-        let mut app_x = content_x + TILE_PX + HEAD_GAP;
-        let dot = (look.mark == CardMark::Dot).then(|| {
-            let dot = Rect {
-                x: app_x,
-                y: (top + HEADER_H / 2).saturating_sub(DOT_PX / 2),
-                width: DOT_PX,
-                height: DOT_PX,
-            };
-            app_x += DOT_PX + DOT_GAP;
-            dot
-        });
-        let app_room = time_x.saturating_sub(app_x + HEAD_GAP);
-        let app = plain(
-            ellipsize(&note.app_name, text, meta, app_room),
-            app_x,
-            baseline,
-        );
-        let time = plain(time_text.clone(), time_x, baseline);
-        let rule = Rect {
-            x: content_x,
-            y: top + HEADER_H + RULE_ABOVE,
-            width: content_w,
-            height: 1,
-        };
-        let content_top = rule.y + 1 + RULE_BELOW;
-        let mut card_y = content_top;
-        // The image takes the right of the text column, top-aligned with
-        // the summary; the text wraps in what is left.
-        let image = (note.image != crate::model::store::Icon::None
-            && content_w > IMAGE_PX + IMAGE_GAP + IMAGE_PX)
-            .then(|| Rect {
-                x: content_right - IMAGE_PX,
-                y: content_top,
-                width: IMAGE_PX,
-                height: IMAGE_PX,
-            });
-        let text_w = if image.is_some() {
-            content_w - IMAGE_PX - IMAGE_GAP
+        let mut card_y = top;
+        // The image, when there is one, takes its own column at the right,
+        // beside the summary, body, progress and buttons alike.
+        let has_image = note.image != crate::model::store::Icon::None
+            && column_w > IMAGE_PX + IMAGE_GAP + IMAGE_PX;
+        let text_w = if has_image {
+            column_w - IMAGE_PX - IMAGE_GAP
         } else {
-            content_w
+            column_w
         };
+        // The summary also keeps clear of the close button.
+        let title_w = column_w.saturating_sub(CLOSE_PX.saturating_sub(CLOSE_INSET));
         let summary = wrap_spans(
             &summary_runs(&note.summary, look.title_strikes() > 1),
             text,
             em,
-            text_w,
+            title_w.min(text_w),
             2,
-            content_x,
+            text_x,
             card_y,
             body_m.line_baseline(),
             body_m.line_h,
@@ -597,7 +581,7 @@ pub fn layout_styled(
             em,
             text_w,
             body_lines,
-            content_x,
+            text_x,
             card_y,
             body_m.line_baseline(),
             body_m.line_h,
@@ -605,15 +589,12 @@ pub fn layout_styled(
             Face::Bold,
         );
         card_y += body.len() as u32 * body_m.line_h;
-        if let Some(image) = image {
-            card_y = card_y.max(image.y + image.height);
-        }
         let progress_bar = note.value.map(|_| {
             card_y += PROGRESS_ABOVE;
             let bar = Rect {
-                x: content_x,
+                x: text_x,
                 y: card_y,
-                width: content_w,
+                width: text_w,
                 height: PROGRESS_H,
             };
             card_y += PROGRESS_H;
@@ -636,9 +617,8 @@ pub fn layout_styled(
             let total = natural.iter().fold(gaps, |sum, w| sum.saturating_add(*w));
             // Each button as wide as its label when they all fit on one
             // row, else an equal share each with the label ellipsized.
-            let share =
-                (total > content_w).then(|| content_w.saturating_sub(gaps) / shown.len() as u32);
-            let mut bx = content_x;
+            let share = (total > text_w).then(|| text_w.saturating_sub(gaps) / shown.len() as u32);
+            let mut bx = text_x;
             for (pair, natural) in shown.iter().zip(natural) {
                 let bw = share.unwrap_or(natural).max(1);
                 let room = bw.saturating_sub(2 * BUTTON_PAD_X).max(1);
@@ -656,6 +636,80 @@ pub fn layout_styled(
             }
             card_y += BUTTON_H;
         }
+        // The image's column: centered on the text beside it (summary to
+        // buttons), never under the close button; the card is as tall as
+        // the taller of the two, never both stacked.
+        let image = has_image.then(|| {
+            let text_h = card_y - top;
+            let centered = top + text_h.saturating_sub(IMAGE_PX) / 2;
+            Rect {
+                x: content_right - IMAGE_PX,
+                y: centered.max(close.y + close.height + 2),
+                width: IMAGE_PX,
+                height: IMAGE_PX,
+            }
+        });
+        if let Some(image) = image {
+            card_y = card_y.max(image.y + image.height);
+        }
+        // The quiet meta line last: "app · now", or under the pointer
+        // "Go to app →".
+        card_y += META_ABOVE;
+        let baseline = i64::from(card_y) + i64::from(meta_m.line_baseline());
+        let mut meta_x = text_x;
+        let dot = (look.mark == CardMark::Dot).then(|| {
+            let dot = Rect {
+                x: meta_x,
+                y: (card_y + meta_m.line_h / 2).saturating_sub(DOT_PX / 2),
+                width: DOT_PX,
+                height: DOT_PX,
+            };
+            meta_x += DOT_PX + DOT_GAP;
+            dot
+        });
+        let meta_room = content_right.saturating_sub(meta_x);
+        let time_part = format!(" · {time_text}");
+        let name_room = meta_room.saturating_sub(text.measure(None, &time_part, meta));
+        let name = ellipsize(&note.app_name, text, meta, name_room);
+        let app = Line {
+            runs: vec![
+                Run {
+                    text: name,
+                    bold: false,
+                    underline: false,
+                    link: false,
+                },
+                Run {
+                    text: time_part,
+                    bold: false,
+                    underline: false,
+                    link: false,
+                },
+            ],
+            x: i64::from(meta_x),
+            baseline,
+        };
+        // The arrow when the font has one, else a guillemet every Latin
+        // font carries (never a .notdef box).
+        let arrow = if text.has_glyph('\u{2192}') {
+            '\u{2192}'
+        } else {
+            '\u{203a}'
+        };
+        let arrow = if text.has_glyph(arrow) { arrow } else { '>' };
+        let go = plain(
+            ellipsize(
+                &format!("Go to {} {arrow}", note.app_name),
+                text,
+                meta,
+                meta_room,
+            ),
+            meta_x,
+            baseline,
+        );
+        card_y += meta_m.line_h;
+        // The tile is never taller than the card's content.
+        card_y = card_y.max(top + TILE_PX);
         let h = card_y + PAD + border - y;
         let rect = Rect {
             x: 0,
@@ -664,7 +718,12 @@ pub fn layout_styled(
             height: h,
         };
         let accent = card_accent(note, look);
-        let fill = card_fill(look, accent.fill);
+        let fill = look.fill_stops();
+        let wash = card_wash(look, accent.fill);
+        let lifted = (
+            fill.0.mix(look.theme.foreground, ladder.hover.alpha / 2),
+            fill.1.mix(look.theme.foreground, ladder.hover.alpha / 2),
+        );
         let primary = (
             look.surface.mix(accent.fill, ladder.selected.alpha),
             look.surface.mix(
@@ -682,10 +741,9 @@ pub fn layout_styled(
                 tile_letter(&note.app_name)
             },
             app,
-            time,
+            go,
             time_label: time_text,
             close,
-            rule,
             image,
             dot,
             summary,
@@ -695,8 +753,21 @@ pub fn layout_styled(
             progress_bar,
             accent,
             primary,
-            inks: Inks::of(look, note.urgency, fill),
+            inks: Inks::of(
+                look,
+                note.urgency,
+                fill,
+                (
+                    wash,
+                    wash_at(
+                        text_x.saturating_sub(border),
+                        width.saturating_sub(2 * border),
+                    ),
+                ),
+            ),
             fill,
+            wash,
+            lifted,
         });
         y += h + GAP;
     }
@@ -726,19 +797,20 @@ pub fn layout_styled(
     }
 }
 
-/// Blanks each card's time where the card above it in the stack draws the
-/// same label, so a burst of cards that all arrived "now" says it once.
-/// Runs again after the deck reorders the cards.
+/// Drops each card's time from its meta line where the card above it in
+/// the stack says the same, so a burst of cards that all arrived "now" says
+/// it once (the meta line then reads just the app). Runs again after the
+/// deck reorders the cards.
 pub(crate) fn dedupe_times(cards: &mut [Card]) {
     let mut shown: Option<&str> = None;
     for card in cards.iter_mut() {
         let same = shown == Some(card.time_label.as_str());
-        let want = if same { "" } else { card.time_label.as_str() };
-        if let Some(run) = card.time.runs.first_mut()
-            && run.text != want
-        {
+        if let Some(run) = card.app.runs.get_mut(1) {
             run.text.clear();
-            run.text.push_str(want);
+            if !same {
+                run.text.push_str(" · ");
+                run.text.push_str(&card.time_label);
+            }
         }
         if !same {
             shown = Some(card.time_label.as_str());

@@ -282,6 +282,27 @@ impl Handler for Responder<'_> {
                     },
                 ),
             },
+            Request::Go { id } => {
+                let target =
+                    id.or_else(|| self.server.store().ordered().last().map(|note| note.id));
+                match target {
+                    Some(id) if self.server.go_and_signal(self.bus, id, None) => {
+                        write_reply(out, &Reply::Ok { scope: None });
+                    }
+                    Some(id) => write_reply(
+                        out,
+                        &Reply::Error {
+                            message: &format_args!("unknown notification id {id}"),
+                        },
+                    ),
+                    None => write_reply(
+                        out,
+                        &Reply::Error {
+                            message: &"no notification to go to",
+                        },
+                    ),
+                }
+            }
             Request::Invoke { id, action } => {
                 if self.server.invoke_and_signal(self.bus, id, &action, None) {
                     write_reply(out, &Reply::Ok { scope: None });

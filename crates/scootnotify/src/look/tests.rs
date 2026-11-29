@@ -443,7 +443,9 @@ fn links_and_progress_read_in_every_shipped_look() {
 #[test]
 fn the_wash_and_the_lit_edge_keep_the_text_legible_in_every_shipped_look() {
     use crate::bus::hints::Urgency;
-    use crate::view::layout::{EDGE_LIGHT_ALPHA, Inks, card_fill};
+    use crate::view::layout::{
+        EDGE_LIGHT_ALPHA, Inks, PAD, TILE_GAP, TILE_PX, card_wash, fill_extremes, wash_at,
+    };
     let looks = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../looks");
     let catalog = scoot_look::catalog::discover_ordered(&[(looks, scoot_look::Origin::Shipped)]);
     let sources = catalog.sources();
@@ -458,9 +460,15 @@ fn the_wash_and_the_lit_edge_keep_the_text_legible_in_every_shipped_look() {
         ] {
             let accent = crate::look::style::app_accent(app, look.surface, look.theme.foreground)
                 .map_or(look.theme.accent, |accent| accent.fill);
-            let fill = card_fill(&look, accent);
-            let inks = Inks::of(&look, Urgency::Normal, fill);
-            for (stop, color) in [("top", fill.0), ("bottom", fill.1)] {
+            let fill = look.fill_stops();
+            let wash = card_wash(&look, accent);
+            // Where the text column begins, the strongest wash under any text.
+            let alpha = wash_at(PAD + TILE_PX + TILE_GAP, 400);
+            let inks = Inks::of(&look, Urgency::Normal, fill, (wash, alpha));
+            for (stop, color) in ["top", "bottom", "washed text edge"]
+                .into_iter()
+                .zip(fill_extremes(fill, wash, alpha))
+            {
                 let title = look.theme.foreground.contrast_ratio(color);
                 assert!(title >= 4.5, "{name} {app} {stop}: summary {title:.2}:1");
                 let body = inks.body.contrast_ratio(color);

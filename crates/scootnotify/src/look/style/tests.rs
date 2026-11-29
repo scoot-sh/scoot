@@ -97,11 +97,17 @@ fn accents_match_the_labs_twin() {
         (a.fill.to_string(), a.ink.to_string())
     };
     assert_eq!(
-        pin("Screenshot", afterglow),
-        ("#488acb".into(), "#1b1d1c".into())
+        [
+            pin("Screenshot", afterglow),
+            pin("foot", afterglow),
+            pin("firefox", linen)
+        ],
+        [
+            ("#a96dc3".into(), "#1b1d1c".into()),
+            ("#c66295".into(), "#1b1d1c".into()),
+            ("#bc504c".into(), "#fbf8f1".into())
+        ]
     );
-    assert_eq!(pin("foot", afterglow), ("#bc6a9a".into(), "#1b1d1c".into()));
-    assert_eq!(pin("firefox", linen), ("#686bb9".into(), "#fbf8f1".into()));
 }
 
 #[test]
@@ -183,7 +189,7 @@ fn the_search_stays_inside_its_lightness_range_on_a_hopeless_card() {
     let accent = app_accent("firefox", mid, mid).unwrap();
     assert_eq!(
         accent.fill,
-        oklch(0.60, ACCENT_CHROMA, f64::from(name_hash("firefox") % 360))
+        oklch(0.60, ACCENT_CHROMA, f64::from(app_hue("firefox")))
     );
 }
 
@@ -248,4 +254,58 @@ fn marks_and_shapes_parse_their_names_only() {
     assert_eq!(CardShape::parse("rounded"), Some(CardShape::Rounded));
     assert_eq!(CardShape::parse("pill"), Some(CardShape::Pill));
     assert_eq!(CardShape::parse("round"), None);
+}
+
+/// The apps a desktop shows most read apart: their tiles are clearly
+/// different colors in every shipped look (no pair of the listed apps
+/// within a small RGB distance), while each still meets its contrast.
+#[test]
+fn common_apps_have_clearly_different_colors_in_every_shipped_look() {
+    let apps = [
+        "foot",
+        "scoot",
+        "claude",
+        "firefox",
+        "thunderbird",
+        "spotify",
+        "discord",
+        "UPower",
+    ];
+    for (name, surface, fg) in shipped_looks() {
+        let fills: Vec<Color> = apps
+            .iter()
+            .map(|app| {
+                let accent = app_accent(app, surface, fg).expect("an accent");
+                assert!(
+                    accent.fill.contrast_ratio(surface) >= TILE_CONTRAST,
+                    "{name} {app}"
+                );
+                accent.fill
+            })
+            .collect();
+        for (i, a) in fills.iter().enumerate() {
+            for (j, b) in fills.iter().enumerate().skip(i + 1) {
+                let d = |x: u8, y: u8| (f64::from(x) - f64::from(y)).powi(2);
+                let distance = (d(a.r, b.r) + d(a.g, b.g) + d(a.b, b.b)).sqrt();
+                assert!(
+                    distance >= 40.0,
+                    "{name}: {} and {} are {distance:.0} apart ({a:?} vs {b:?})",
+                    apps[i],
+                    apps[j]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn listed_apps_take_their_hue_and_others_land_on_thirty_degree_steps() {
+    assert_eq!(app_hue("foot"), 350);
+    assert_eq!(app_hue(" Claude "), 55);
+    assert_eq!(app_hue("org.mozilla.firefox"), 25);
+    for n in 0..200 {
+        let hue = app_hue(&format!("app{n}"));
+        assert_eq!(hue % 30, 15, "{hue}");
+        assert!(hue < 360);
+    }
 }

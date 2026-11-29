@@ -190,17 +190,17 @@ fn each_style_paints_its_golden() {
 }
 
 const GOLDENS: [(&str, u64); 11] = [
-    ("look-accent", 0x13d4_e9e2_9274_3974),
-    ("stripe", 0x1edc_1482_e990_2b78),
-    ("dot", 0xb03d_5df4_781b_eb8c),
-    ("stripe-app-accent", 0x2441_227a_24fb_fd1f),
-    ("dot-app-accent", 0x020b_777f_4784_4193),
-    ("pill", 0xd06e_9084_5a8d_edf7),
-    ("pill-stripe-soft", 0x46ea_dad2_7500_2ee1),
-    ("pill-accent-glow", 0x528d_04f9_9641_068d),
-    ("title-regular", 0xd27c_de82_c817_f1e3),
-    ("title-heavy-spaced", 0x4ab7_4eb0_0d51_9ae3),
-    ("title-tight", 0x3db8_d2ad_e2a7_8f7c),
+    ("look-accent", 0xb569_59e2_a7ae_9291),
+    ("stripe", 0x0650_ee5d_b79f_7e71),
+    ("dot", 0x698f_ee41_626b_a1f9),
+    ("stripe-app-accent", 0x0f49_ab21_65e6_412c),
+    ("dot-app-accent", 0x9024_c351_ff36_a31d),
+    ("pill", 0xc1b4_41ac_1a44_2ad2),
+    ("pill-stripe-soft", 0x16c8_0411_07ed_3683),
+    ("pill-accent-glow", 0x75f0_f6b1_4844_c53a),
+    ("title-regular", 0x32a3_baf8_514d_91f9),
+    ("title-heavy-spaced", 0xf9a7_9df9_bae2_7b5b),
+    ("title-tight", 0x8c7d_5470_2ba8_b8df),
 ];
 
 #[test]
@@ -377,7 +377,7 @@ fn the_dot_makes_room_in_the_header_and_only_there() {
         assert_eq!(a.rect, b.rect, "the card does not grow");
         assert_eq!(a.summary, b.summary);
         assert_eq!(a.body, b.body);
-        assert_eq!(a.time, b.time);
+        assert_eq!(a.time_label, b.time_label);
         assert_eq!(b.app.x - a.app.x, 14, "the app name steps past the dot");
         let dot = b.dot.expect("a dot");
         assert_eq!((dot.width, dot.height), (8, 8));
@@ -385,10 +385,10 @@ fn the_dot_makes_room_in_the_header_and_only_there() {
             i64::from(dot.x + dot.width) < b.app.x,
             "the dot ends before the text"
         );
-        assert_eq!(
-            dot.y + dot.height / 2,
-            b.icon.y + layout::HEADER_H / 2,
-            "centered on the header"
+        assert!(
+            i64::from(dot.y + dot.height) > b.app.baseline - 12
+                && i64::from(dot.y) < b.app.baseline,
+            "beside the meta line"
         );
     }
 }
@@ -582,12 +582,11 @@ fn a_progress_bar_runs_under_the_body() {
     let stack = layout::layout(&[&osd], &config, &make_text(), 13.0, 2_000);
     let card = &stack.cards[0];
     let bar = card.progress_bar.expect("a bar");
-    assert!(bar.y > card.rule.y);
-    assert_eq!(bar.width, card.rule.width);
-    assert_eq!(
-        bar.y + bar.height + layout::PAD + config.border_px,
-        card.rect.y + card.rect.height
-    );
+    assert!(bar.y > card.icon.y);
+    assert_eq!(bar.x, card.icon.x + layout::TILE_PX + layout::TILE_GAP);
+    // Under the body and above the meta line, which closes the card.
+    assert!(bar.y + bar.height + layout::META_ABOVE <= card.app.baseline as u32);
+    assert!(card.app.baseline < i64::from(card.rect.y + card.rect.height));
 }
 
 /// A look that moves and marks: the mark is in the card's layer, so a card

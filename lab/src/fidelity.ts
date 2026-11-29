@@ -100,7 +100,7 @@ export const GAPS = [
     id: "notify-header-card",
     title: "Notification card extras",
     description:
-      "The card's extras: a 550 title weight, a 44 px image at the right, a lit top edge, a contact shadow layer and the app-color wash are native since the thesis card (2026-11-29); what is left is color emoji (gap:color-emoji). The lab still gates the extras behind this token so the pre-thesis card stays comparable.",
+      "The Wash card is native (2026-11-29): the tile and its halo, the wash, the 550 title, the 44 px image, the lit edge, the contact shadow, the meta line and the hover lift with its close button. Left: color emoji (gap:color-emoji); the image, a CSS gradient placeholder in the lab and the decoded picture natively; and the exit motions, which are native but not mocked in the lab (a dismissed card slides to the edge, an expired one glides up toward the bar). The token is kept for old lab files; it changes nothing now.",
     cost: "cheap",
     cheaperPath:
       "The image is one decode per notification and a rounded blit by corner coverage (Corners::coverage_at, blend_premultiplied), about 2k pixels a paint. The lit edge is one row per card. The second shadow layer roughly doubles the shadow's paint (measured 230 µs per stack paint for deep).",
@@ -109,13 +109,12 @@ export const GAPS = [
     rendered: true,
   },
   {
-    id: "notify-direction",
-    title: "Notification stack directions",
+    id: "notify-tether",
+    title: "Notification tether",
     description:
-      "The three directions of dev/design/notification-thesis.md: the quiet list (native), a Sonner-style deck (cards collapse into a depth stack and fan out on hover; critical cards break out), and spatial cards that name the column their window sits in and mark a live card that updates in place.",
+      "A column map under each card with the source column lit in the app's color, clickable: liked in the Wash review, not chosen (docs/scootbar/backlog/notify-tether.md). The Wash card, the deck and the click that goes to the source window are native.",
     cost: "cheap",
-    cheaperPath:
-      "The deck's sheets are two rounded rectangles behind the front card, no content drawn; fanning out is a restack on the existing motion layers. The column is one scoot windows request per notification, at arrival.",
+    cheaperPath: "Five rects per card from the card's source (window and column, found at arrival); the click is the existing go.",
     tokens: ["lab.notify-direction"],
     surfaces: ["notifications"],
     rendered: true,

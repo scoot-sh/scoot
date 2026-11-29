@@ -459,3 +459,17 @@ fn msg_invoke_entry_takes_a_key_and_defaults_its_action() {
     assert!(parse(&["scootnotify", "msg", "invoke", "--entry", "x"]).is_err());
     assert!(parse(&["scootnotify", "msg", "invoke", "--entry", "1", "a", "b"]).is_err());
 }
+
+#[test]
+fn msg_go_takes_an_optional_id() {
+    assert_eq!(
+        parse(&["scootnotify", "msg", "go"]).unwrap().command,
+        Command::Msg(Msg::Go { id: None })
+    );
+    assert_eq!(
+        parse(&["scootnotify", "msg", "go", "7"]).unwrap().command,
+        Command::Msg(Msg::Go { id: Some(7) })
+    );
+    assert!(parse(&["scootnotify", "msg", "go", "seven"]).is_err());
+    assert!(parse(&["scootnotify", "msg", "go", "1", "2"]).is_err());
+}

@@ -42,7 +42,7 @@ fn time_format_takes_24h_or_12h_only() {
 #[test]
 fn the_card_defaults_are_the_redesigned_card() {
     let config = Config::default();
-    assert_eq!((config.width_px, config.border_px), (380, 1));
+    assert_eq!((config.width_px, config.border_px), (400, 1));
 }
 
 #[test]

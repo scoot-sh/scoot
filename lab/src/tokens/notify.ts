@@ -96,23 +96,31 @@ export function cardColors(fill: string, fg: string, dim: string): CardColors {
 
 /** scootnotify's card geometry, logical px (view/layout.rs constants). */
 export const NATIVE_CARD = {
-  width: 380,
-  pad: 14,
+  width: 400,
+  pad: 16,
   ring: 1,
-  header: 20,
-  tile: 20,
-  tileRadius: 6,
-  headGap: 8,
-  close: 22,
-  closeOverhang: 4,
+  /** The app tile at the card's left, and its radius. */
+  tile: 36,
+  tileRadius: 11,
+  /** Between the tile and the text column. */
+  tileGap: 14,
+  /** The close box: in the top-right corner, shown under the pointer. */
+  close: 26,
+  closeInset: 8,
   closeGlyph: 10,
-  ruleAbove: 6,
-  ruleBelow: 8,
-  /** Header text over the body text (11 px at 13). */
+  /** Above the meta line ("app · now"). */
+  metaAbove: 8,
+  /** Meta text over the body text (11 px at 13). */
   metaScale: 11 / 13,
+  /** The halo under the tile: blur, pull-in, alpha out of 255 (dark, light). */
+  glow: { blur: 16, inset: 4, alpha: 191, alphaLight: 120 },
+  /** The app color across the card's left: out of 255 at the edge, gone this % across. */
+  wash: 56,
+  washReach: 58,
+  image: { size: 44, gap: 10, radius: 8 },
   progress: { above: 6, height: 6 },
   button: { above: 10, height: 26, padX: 12, gap: 6, radius: 7, scale: 12 / 13 },
-  gap: 10,
+  gap: 12,
   pill: { height: 26, padX: 12 },
 } as const
 
@@ -172,7 +180,25 @@ export function appHash(app: string): number {
 }
 
 /** The accent's chroma and the lightness the search starts from. */
-export const ACCENT_CHROMA = 0.12
+export const ACCENT_CHROMA = 0.14
+
+/** look/style.rs KNOWN_HUES: hand-picked hues for the apps seen most. */
+export const KNOWN_HUES: ReadonlyArray<readonly [string, number]> = [
+  ["foot", 350], ["kitty", 350], ["alacritty", 350], ["wezterm", 350],
+  ["scoot", 295], ["scootnotify", 295], ["claude", 55], ["firefox", 25],
+  ["thunderbird", 245], ["slack", 320], ["discord", 270], ["spotify", 150],
+  ["signal", 225], ["upower", 95], ["notify-send", 200], ["code", 215],
+]
+/** look/style.rs HUE_STEPS: an unknown app's hash lands on one of these. */
+export const HUE_STEPS = 12
+
+/** look/style.rs app_hue: the table, else one of HUE_STEPS steps of the hash. */
+export function appHue(app: string): number {
+  const name = app.trim().toLowerCase()
+  const tail = name.split(".").pop() ?? name
+  const known = KNOWN_HUES.find(([k]) => k === name || k === tail)
+  return known ? known[1] : (appHash(app) % HUE_STEPS) * (360 / HUE_STEPS) + 15
+}
 
 /**
  * An app's tile color and the letter ink on it: oklch(L, 0.12, hue) with
@@ -184,7 +210,7 @@ export const ACCENT_CHROMA = 0.12
  */
 export function cardAccent(app: string, surface: string, fg: string): { fill: string; ink: string } | null {
   if (!app.trim()) return null
-  const hue = appHash(app) % 360
+  const hue = appHue(app)
   let best: { fill: string; ink: string } | null = null
   for (let step = 0; step <= 60; step++) {
     const k = Math.ceil(step / 2) * (step % 2 === 1 ? -1 : 1)
@@ -228,3 +254,4 @@ export function nativeColors(surface: string, fg: string, dim: string): NativeCo
 export function primaryFill(surface: string, accent: string, hovered = false): string {
   return mix255(surface, accent, LADDER.selected + (hovered ? LADDER.hover : 0))
 }
+

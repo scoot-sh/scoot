@@ -149,6 +149,8 @@ fn requests_round_trip_through_their_lines() {
             id: 3,
             action: Cow::Borrowed("open"),
         },
+        Request::Go { id: Some(3) },
+        Request::Go { id: None },
         Request::Reload { scope: None },
         Request::Reload {
             scope: Some(ReloadScope::Look),
@@ -499,6 +501,28 @@ fn dismiss_closes_with_reason_two_and_tells_the_bus() {
     assert_eq!(event["type"], "close");
     assert_eq!(event["id"], id);
     assert_eq!(event["reason"], "dismissed");
+}
+
+/// `go` does what a body click does: with a `default` action it invokes
+/// it, without one it dismisses; without an id it goes to the newest card;
+/// an unknown id, or no card at all, is a loud error.
+#[test]
+fn go_invokes_default_or_dismisses_the_newest_or_the_named_card() {
+    let mut harness = Harness::new();
+    let plain = harness.notify(":1.1", "foot", "Build finished", "ok");
+    let newest = harness.notify(":1.1", "foot", "Tests passed", "ok");
+    // No id: the newest, which has no default action, is dismissed.
+    let reply = harness.ask(&Request::Go { id: None }.line());
+    assert_eq!(reply["type"], "ok", "{reply}");
+    assert!(harness.server.store().get(newest).is_none());
+    assert!(harness.server.store().get(plain).is_some());
+    let reply = harness.ask(&Request::Go { id: Some(plain) }.line());
+    assert_eq!(reply["type"], "ok");
+    assert!(harness.server.store().get(plain).is_none());
+    let reply = harness.ask(&Request::Go { id: Some(9999) }.line());
+    assert_eq!(reply["type"], "error");
+    let reply = harness.ask(&Request::Go { id: None }.line());
+    assert_eq!(reply["type"], "error");
 }
 
 #[test]

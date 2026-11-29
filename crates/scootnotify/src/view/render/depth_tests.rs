@@ -101,32 +101,32 @@ fn each_style_paints_its_golden() {
         (
             ShadowStyle::Soft,
             FillStyle::Solid,
-            0x976c_0894_a21a_9a80,
-            (404, 443),
+            0x337a_033c_7984_d208,
+            (424, 431),
         ),
         (
             ShadowStyle::Deep,
             FillStyle::Solid,
-            0x9d32_7b48_dfd8_972b,
-            (436, 475),
+            0x26e2_d175_0cb2_2641,
+            (456, 463),
         ),
         (
             ShadowStyle::Glow,
             FillStyle::Solid,
-            0xb847_30fd_d35c_1baa,
-            (412, 451),
+            0x3a94_3689_4b2f_9434,
+            (432, 439),
         ),
         (
             ShadowStyle::None,
             FillStyle::Gradient,
-            0xd59c_51e2_ee55_f07c,
-            (380, 419),
+            0x9211_de2b_6d95_0103,
+            (400, 407),
         ),
         (
             ShadowStyle::Soft,
             FillStyle::Gradient,
-            0x5cae_68ab_6c68_ab0a,
-            (404, 443),
+            0xacaa_8b27_bf5f_c79b,
+            (424, 431),
         ),
     ] {
         let look = look_with(shadow, fill);

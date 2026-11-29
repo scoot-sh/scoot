@@ -138,43 +138,32 @@ wraps to at most 2 lines and then ellipsizes.
 
 ## Behavior on screen
 
-**Card.** Header-first, designed in the lab (`lab/src/tokens/notify.ts`
-`NATIVE_CARD`, `lab/src/scene/NotifyStack.vue`) and inspired by Hokum
-(anomalyco/hokum, MIT; `dev/research/design-push-2026-11/rune-notify.md`),
-with scoot's own choices on top. Logical px at the look's 13 px text, in
-`view/layout.rs`:
+**Card.** The Wash card, chosen by the user on 2026-11-29 from the
+directions in [notification-thesis.md](notification-thesis.md) (which
+records why), and designed in the lab (`lab/src/scene/NotifyStack.vue`).
+Logical px at the look's 13 px text, in `view/layout.rs`:
 
 | Part | Spec |
 |---|---|
-| Card | width 380 (`width_px`), pad 14, 1 px ring (`border_px`), radius from the look; cards 10 apart |
-| Ring | the state ladder's hairline (foreground at 26/255) resolved over `surface`; `urgent` on a critical card. Ring, rule, hover fills and body ink are resolved at layout (`layout::Inks`, on each card and the pill); the repaint mixes nothing |
-| Header, 20 tall | app tile 20 (radius 6): the decoded icon alone, else the initial in the bold face on the card accent; 8 gap; app name at 11/13 of the text size, `dim` (or `foreground` where `dim` is under 4.5:1), ellipsized; arrival time, `dim`; close glyph 10 in a 22 box reaching 4 into the right pad |
-| Rule | 1 px hairline, 6 under the header, 8 above the summary |
-| Summary | `title.weight` 550 (default): the medium face (`Face::Medium`: a variable font's `wght` at 550, else a SemiBold/Medium file, else the bold face), `foreground`, at most 2 lines; line pitch `em × 1.18 + 4` |
-| Body | `dim` (the same 4.5:1 fallback), `body_lines` with an ellipsis |
-| Image | `image-data`, else `image-path` (not when it names `app_icon`'s file): 44 square at the right of the text, top-aligned with the summary, radius 8 (`Canvas::blit_rounded`), decoded once per card at the device size; the text column narrows by 54; an undecodable image keeps its square in the hover fill |
-| Fill | the look's stops with the app accent washed into the top (`WASH_ALPHA` 18/255) when `card.app-accent` is on; the body ink is `dim` only where it reads 4.5:1 on both stops |
+| Card | width 400 (`width_px`), pad 16, 1 px ring (`border_px`), radius from the look; cards 12 apart; no header row, no rule |
+| Tile | 36 at the left (radius 11): the decoded app icon, else the initial in the bold face on the card accent; a halo under it, the accent through the shadow tables at 16 blur pulled in 4, alpha 191 (120 on light surfaces), rendered once per card color and scale into `Art::glow` and blitted |
+| Text column | from tile + 14 to the right pad: summary (medium face, 2 lines, clear of the close box), body (`body_lines`), image, progress, buttons, meta line |
+| Meta line | 8 above, meta size: "app · now" (the time run blanked where the card above says the same, `dedupe_times`); under the pointer "Go to app ›" (→ when the font has it) in `foreground` |
+| Close | 26 box, 8 in from the card's top-right corner, drawn only under the pointer, hover fill from the ladder |
+| Image | `image-data`, else `image-path` (not when it names `app_icon`'s file): 44 square in its own column at the right of the text (summary to buttons), centered on that text and below the close box, so the buttons keep their gap under the body and the card is max(text, image) tall, radius 8 (`Canvas::blit_rounded`), decoded once per card at the device size; an undecodable image keeps its square in the hover fill |
+| Fill | the look's stops, with the app accent washed across the left (`WASH_ALPHA` 56/255 at the edge, fading to nothing `WASH_REACH_PCT` 58% across, `Canvas::fill_rounded_hfade`) when `card.app-accent` is on; inks are checked against the wash's strength where the text column starts (`wash_at`); under the pointer `lifted` (half a hover step of `foreground`); the body ink is `dim` only where it reads 4.5:1 on both stops |
 | Lit edge | one row of white at 22/255 inside the ring along the top (`Canvas::edge_light`), on surfaces under luminance 0.2 |
 | Shadow | the look's style plus, for `soft`/`deep`, a contact layer (y 1, blur 3, 56/255; `ShadowStyle::contact`, `Shadow::with_contact`) |
-| Progress | 6 above, 6 tall, round ends, `accent` over `Look::progress_track` |
-| Buttons | 10 above, 26 tall, label at 12/13 of the text size plus 12 a side, 6 apart, radius 7; label widths when they fit one row, else equal shares; the first filled with the accent at the ladder's selected step (+ hover step when hovered), the rest only a hover fill |
-| Pill | under two or more live cards, on the anchored side: 26 tall, fully round, hairline ring, "N more · " in `dim` (when cards are hidden) then "Clear all" in `foreground`, at the cards' opacity; clicking it dismisses all; while cards move it rides with the last card's offset |
-| Accent | `card.app-accent` (default on): `oklch(L, 0.12, fmix32(FNV-1a(app)) % 360)`, L nearest 0.60 where the tile reaches 3:1 on `surface` and the better of `foreground` and `surface` reaches 4.5:1 on it; computed once per card at layout. `accent` with the key off; `urgent` for critical |
-| Time | `time_style = "relative"` (default): `now`, `Nm`, then the absolute label (local zone, `scoot_rt::tz`, `HH:MM` or `h:MM AM`, the date on another day); a label equal to the card above's is blanked (`dedupe_times`); the stack carries the earliest label change (`Stack::relabel_ms`) and the daemon arms its one timerfd no later than that, only while a surface shows (`Popup::relabel_at`, floor 250 ms), so idle costs nothing |
-
-What is scoot's own rather than Hokum's: the hairline rule between header
-and content; the first button tinted with the app's own color on the state
-ladder instead of a neutral foreground wash; an accent whose lightness is
-searched per look against measured contrast (Hokum fixes L 0.64 and deepens
-for white text), so the same app keeps its hue on light and dark looks;
-"Clear all" whenever two cards show, not only on overflow; label-width
-buttons that fall back to equal shares instead of wrapping (a card's height
-never depends on how labels wrap); 380 wide with a 14 pad, denser than
-Hokum's 420/16; the time zone read without libc, as the bar does.
+| Progress | 6 above, 6 tall, round ends, `accent` over `Look::progress_track`, the text column's width |
+| Buttons | 10 above, 26 tall, label at 12/13 of the text size plus 12 a side, 6 apart, radius 7; label widths when they fit one row, else equal shares; the first filled with the accent at the ladder's selected step (+ hover step when hovered) |
+| Pill | under two or more live cards, on the anchored side: 26 tall, fully round, hairline ring, "N more · " in `dim` then "Clear all" |
+| Accent | `card.app-accent` (default on): `oklch(L, 0.12, fmix32(FNV-1a(app)) % 360)`, L nearest 0.60 where the tile reaches 3:1 on `surface` and its ink 4.5:1; `urgent` for critical. All in `look/style.rs` (`app_accent`), one place, to move to a shared crate next |
+| Time | `time_style = "relative"` (default): `now`, `Nm`, then the absolute label; the stack carries the earliest label change (`Stack::relabel_ms`) and the daemon arms its one timerfd no later than that (+100 ms), only while a surface shows (`Popup::relabel_at`, floor 250 ms): one wake a minute while a card younger than an hour shows, none otherwise |
+| Exit | under motion: dismissed slides to the anchored edge, expired glides up toward the bar (`motion::exit_for`, from the close reasons the server records); a bell rect from the bar would replace the glide's pose later |
 
 Not yet: color emoji (`gap:color-emoji`).
 
-**The deck** (`stack = "deck"`, default; `view/deck.rs`). Inspired by web
+**The deck** (`stack = "deck"`, opt-in since the Wash decision; `view/deck.rs`). Inspired by web
 toast stacks (Sonner), with notification semantics kept
 ([notification-thesis.md](notification-thesis.md)). The list layout is laid
 out first, then collapsed: critical cards keep their place in full at the
@@ -196,12 +185,15 @@ up to eight parents; asked before the reply so a `notify-send` that exits
 right after cannot race the walk (an asynchronous query lost that race in
 testing). A `replaces_id` from another process puts its chain in front of
 the first sender's (`Store::add_origin`, at most 16 pids). A body click
-with no `default` action reads scoot's `windows` (`pid`, additive in
+("go", also `msg go`) reads scoot's `windows` (`pid`, additive in
 `WindowSnapshot`: `SO_PEERCRED` for Wayland, `_NET_WM_PID` for X), picks
 the nearest ancestor's window, else a `desktop-entry`/app-name match on
 `app_id`, the focused one among several, else the lowest id, and sends
-`focus_window_id`; hand-written lines with a 250 ms timeout each way, as
-scootbar's `scoot.rs`. No match, or no scoot, only dismisses.
+`focus_window_id`, then invokes `default` or dismisses; hand-written lines
+with a 250 ms timeout each way, as scootbar's `scoot.rs`. The window and
+its column are also found once at arrival (`origin::locate`, 100 ms) and
+kept as `source` (in `msg list`), which the click tries first. No match,
+or no scoot, still runs `default` or dismisses.
 
 Every size is in logical pixels and drawn at device pixels (fractional
 scale through `wp-fractional-scale-v1` + `wp-viewporter`, as the bar).
@@ -210,15 +202,16 @@ scale through `wp-fractional-scale-v1` + `wp-viewporter`, as the bar).
 12 px margin, `exclusive_zone = 0` so it sits beside the bar, the layer-shell spec's
 own example: "A notification might set its exclusive zone to 0"), holding the whole
 stack. It is sized to the stack, with an input region of the cards' and the pill's union so
-the gaps click through. Newest on top, a deck by default (see the card section), at most 3 in
-the stack (configurable), and under two or more a "Clear all" pill counting
+the gaps click through. Newest on top, a list by default (`stack = "deck"` collapses it), at most
+3 in the stack (configurable), and under two or more a "Clear all" pill counting
 the rest.
 **The surface and its buffers exist only while there is a card to show.** They are
 created on the first, and destroyed (buffers unmapped, glyph cache dropped) when the
 last closes, so an idle daemon holds no surface and no pixels.
 
-**Pointer.** A left click on the body invokes `default` if the notification has it,
-otherwise focuses the source window (see the card section) and dismisses. A click on a button invokes that action. The close button and a right
+**Pointer.** A left click on the body "goes": it focuses the source window
+(see the card section), then invokes `default` if the notification has it,
+otherwise dismisses. A click on a button invokes that action. The close button and a right
 click dismiss (reason 2). "Clear all" and a middle click dismiss all. The pointer anywhere on the stack pauses every card's expiry (WCAG 2.2.1; Hokum does the same), and a card presented under it waits too. There is no
 keyboard focus (`keyboard_interactivity: none`): keyboard actions go through scoot binds
 running `scootnotify msg …` (the desktop profile's three binds, [below](#stylix-and-look-integration)).

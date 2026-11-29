@@ -230,6 +230,9 @@ fn run_loop(
         None => return LoopEnd::BusGone,
     };
     let mut hovered = false;
+    // The turn's closes, handed to the popup for its exit motion (kept
+    // across turns, so a warm turn allocates nothing for it).
+    let mut closed = Vec::new();
     // The center's actions, swapped with its own buffer each turn.
     let mut center_actions: Vec<center::Action> = Vec::new();
     // The control listener rests after a failed accept (see below), and
@@ -345,6 +348,10 @@ fn run_loop(
         // frame callback and a wl_region (create, add, set_input_region,
         // destroy) so the input region follows the cards. The step and
         // the paint themselves allocate nothing.
+        server.take_closed(&mut closed);
+        if let Some(popup) = popup.as_mut() {
+            popup.note_closed(&closed);
+        }
         if let Some(popup) = popup.as_mut()
             && !(quiet && popup.animating() && !popup.refresh_due())
         {
@@ -573,22 +580,7 @@ fn apply_popup(conn: &mut Conn, server: &mut Server, event: popup::Event, hovere
             }
         }
         popup::Event::ClickBody { id, token } => {
-            let has_default = server
-                .store()
-                .get(id)
-                .is_some_and(|note| note.actions.iter().any(|pair| pair.key == "default"));
-            if has_default {
-                server.invoke_and_signal(conn, id, "default", token.as_deref());
-            } else {
-                // No default action: the compositor's own answer, the
-                // window the card came from, focused and scrolled into
-                // view. No match (or no scoot) only dismisses, as before.
-                if let Some(note) = server.store().get(id) {
-                    let names = [note.desktop_entry.as_str(), note.app_name.as_str()];
-                    crate::origin::focus_source(&note.origin, &names);
-                }
-                server.dismiss_and_signal(conn, id);
-            }
+            server.go_and_signal(conn, id, token.as_deref());
         }
         popup::Event::ClickButton { id, key, token } => {
             server.invoke_and_signal(conn, id, &key, token.as_deref());

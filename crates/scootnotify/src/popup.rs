@@ -186,6 +186,9 @@ pub struct App {
     button_serial: Option<u32>,
     token_done: Option<String>,
     pointer_in: bool,
+    /// Why the cards that closed since the last layout left, as exits
+    /// ([`crate::view::motion::exit_for`]); consumed by the next restack.
+    exits: Vec<(u32, crate::look::CardMotion)>,
     /// The deck is fanned out into a list: the pointer is on the stack
     /// (`stack = "deck"` only; a list never collapses).
     fanned: bool,
@@ -324,6 +327,7 @@ impl App {
             token_done: None,
             pointer_in: false,
             fanned: false,
+            exits: Vec::new(),
             pointer_x: 0,
             pointer_y: 0,
             hover: None,
@@ -1174,12 +1178,32 @@ impl Popup {
                 art.image = None;
             }
         }
+        // The tiles' halos, once per card color and scale (a blit per
+        // repaint after this).
+        let glow_side = render::tile_glow_side(scale);
+        let light = app.look.surface.luminance() >= crate::view::layout::EDGE_LIGHT_MAX_LUMINANCE;
+        let card_radius = app.look.card_radius(app.config.radius);
+        for card in &stack.cards {
+            let art = app.icons.entry(card.id).or_default();
+            let fresh = art.glow_color == Some(card.accent.fill)
+                && art.glow.as_ref().is_some_and(|glow| glow.side == glow_side);
+            if !fresh {
+                art.glow = Some(render::tile_glow(
+                    card.accent.fill,
+                    light,
+                    card_radius,
+                    Dev::new(scale),
+                ));
+                art.glow_color = Some(card.accent.fill);
+            }
+        }
         if changed {
             if app.motion.enabled() {
                 if stack.cards.is_empty() && app.live.is_none() {
                     // Nothing was ever drawn: nothing leaves.
                 } else {
-                    app.motion.retarget(&app.stack, &stack, Instant::now());
+                    app.motion
+                        .retarget_exits(&app.stack, &stack, Instant::now(), &app.exits);
                 }
                 if stack.cards.is_empty() && app.motion.active() {
                     // The last cards are leaving: the surface keeps the
@@ -1189,6 +1213,7 @@ impl Popup {
                 }
             }
             app.stack = stack;
+            app.exits.clear();
             app.dirty = true;
         }
         // Whatever moved the size (this layout, a re-theme that dropped
@@ -1264,6 +1289,22 @@ impl Popup {
                     app.unpresented.push(card.id);
                 }
             }
+        }
+    }
+
+    /// Notes why cards closed, so the next restack sends each the right way
+    /// out (dismissed: to the edge; expired: up toward the bar). Bounded: a
+    /// flood keeps the newest [`crate::bus::server::MAX_CLOSED`].
+    pub fn note_closed(&mut self, closed: &[crate::model::store::Closure]) {
+        let look = self.app.look.motion.exit;
+        for closure in closed {
+            if self.app.exits.len() >= crate::bus::server::MAX_CLOSED {
+                self.app.exits.remove(0);
+            }
+            self.app.exits.push((
+                closure.id,
+                crate::view::motion::exit_for(closure.reason, look),
+            ));
         }
     }
 

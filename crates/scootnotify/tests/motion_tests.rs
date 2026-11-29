@@ -53,7 +53,7 @@ fn ring() -> [u8; 3] {
 }
 
 fn stack_origin() -> (u32, u32) {
-    (WIDTH - 380 - 12, 12)
+    (WIDTH - 400 - 12, 12)
 }
 
 fn bus_or_skip() -> Option<Daemon> {
@@ -295,17 +295,18 @@ fn closing_a_card_restacks_the_one_beside_it() {
         session.scoot_screenshot(1).at(column, y0) == ring()
     });
     let newest = notify(&mut client, &mut server, &log, "Second", 312);
-    // Two cards at rest: six runs down the column.
+    // Two cards at rest: four runs down the column (a top and a bottom
+    // edge each).
     wait_until(&mut server, &log, "two cards at rest", || {
         std::thread::sleep(Duration::from_millis(400));
-        ring_runs(&session, column).len() == 6
+        ring_runs(&session, column).len() == 4
     });
     close(&mut client, newest, 313);
-    // The first card is now alone at the top: three runs, the first at
+    // The first card is now alone at the top: two runs, the first at
     // the stack's top edge.
     wait_until(&mut server, &log, "the survivor settled at the top", || {
         let rings = ring_runs(&session, column);
-        rings.len() == 3 && rings[0] == y0
+        rings.len() == 2 && rings[0] == y0
     });
     std::thread::sleep(Duration::from_millis(800));
     let frames = frame_requests(&log);
@@ -332,7 +333,7 @@ fn a_burst_of_arrivals_lands_and_goes_idle() {
     // Five cards (the default `max_visible`) at rest: ten rings.
     wait_until(&mut server, &log, "five cards at rest", || {
         std::thread::sleep(Duration::from_millis(500));
-        ring_runs(&session, x0 + 180).len() == 15
+        ring_runs(&session, x0 + 180).len() == 10
     });
     std::thread::sleep(Duration::from_millis(1_000));
     let frames = frame_requests(&log);

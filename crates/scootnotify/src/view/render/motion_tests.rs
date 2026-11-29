@@ -280,28 +280,28 @@ fn each_entrance_paints_its_golden_frames() {
 }
 
 const GOLDEN_FADE: [u64; 4] = [
-    0x4a03_1755_2a6e_2165,
-    0xde41_3b8c_fb73_8737,
-    0x89ec_9ed2_083d_ae54,
-    0xe072_49ae_4bdc_a8e9,
+    0xdde8_4d01_561a_bca5,
+    0x66dc_3f39_0786_d87f,
+    0x4fc0_b38a_0c79_6851,
+    0x67de_319e_118b_48a5,
 ];
 const GOLDEN_SLIDE: [u64; 4] = [
-    0x4a03_1755_2a6e_2165,
-    0x9c7d_b9f5_5a70_7b23,
-    0xeca7_4850_090e_a124,
-    0xe072_49ae_4bdc_a8e9,
+    0xdde8_4d01_561a_bca5,
+    0xe279_9425_a573_0ee7,
+    0x6e2b_3269_fef8_6031,
+    0x67de_319e_118b_48a5,
 ];
 const GOLDEN_SCALE: [u64; 4] = [
-    0x4a03_1755_2a6e_2165,
-    0x797d_a0f7_1dcd_84dd,
-    0x89ec_9ed2_083d_ae54,
-    0xe072_49ae_4bdc_a8e9,
+    0xdde8_4d01_561a_bca5,
+    0x9eaa_7231_1529_6d8e,
+    0x4fc0_b38a_0c79_6851,
+    0x67de_319e_118b_48a5,
 ];
 const GOLDEN_DROP: [u64; 4] = [
-    0x4a03_1755_2a6e_2165,
-    0x2ad3_75ab_d353_e467,
-    0x0c19_9ba7_3ff4_6994,
-    0xe072_49ae_4bdc_a8e9,
+    0xdde8_4d01_561a_bca5,
+    0x0f23_da7f_7a0f_846f,
+    0xa7da_f7bd_e5d0_4851,
+    0x67de_319e_118b_48a5,
 ];
 
 /// The frames of closing card 2 out of three: card 1 settles up while 2
@@ -361,17 +361,17 @@ fn a_restack_paints_its_golden_frames_for_both_edges() {
     assert_eq!(
         top,
         [
-            0x8942_7bf6_4fa1_f3c4,
-            0x3a9f_89cb_fbb0_1693,
-            0x0cb4_4673_62a1_5997
+            0xef1f_9c56_2fd3_7a08,
+            0x6893_c9c3_8c4f_77b5,
+            0xcabd_97fc_771d_e03d
         ]
     );
     assert_eq!(
         bottom,
         [
-            0x5618_85e9_b8c0_170c,
-            0xc35f_da16_b4cc_1e8f,
-            0x0cb4_4673_62a1_5997
+            0xeab8_76e8_570c_80fc,
+            0xb7f2_f6e7_7481_5f51,
+            0xcabd_97fc_771d_e03d
         ]
     );
     // The last frame is the landed stack: the static paint of the layout.

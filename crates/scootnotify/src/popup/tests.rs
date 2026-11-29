@@ -51,6 +51,7 @@ fn icon_decode_refuses_garbage() {
         created_ms: 0,
         shown_ms: None,
         origin: Vec::new(),
+        source: None,
         clock: crate::model::expiry::Clock::waiting(),
     };
     // No icon, and a theme name, decode to the tile (nothing).
@@ -109,6 +110,7 @@ fn a_2x2_image_decodes_to_the_square() {
         created_ms: 0,
         shown_ms: None,
         origin: Vec::new(),
+        source: None,
         clock: crate::model::expiry::Clock::waiting(),
     };
     let bits = decode_icon(&note.icon, ICON_SIDE).expect("a tiny image decodes");
@@ -154,7 +156,7 @@ fn hit_tests_buttons_before_bodies() {
                 x: 0,
                 baseline: 0,
             },
-            time: crate::view::layout::Line {
+            go: crate::view::layout::Line {
                 runs: Vec::new(),
                 x: 0,
                 baseline: 0,
@@ -166,12 +168,6 @@ fn hit_tests_buttons_before_bodies() {
                 y: 10,
                 width: 22,
                 height: 22,
-            },
-            rule: crate::view::layout::Rect {
-                x: 0,
-                y: 0,
-                width: 0,
-                height: 0,
             },
             summary: Vec::new(),
             body: Vec::new(),
@@ -201,8 +197,11 @@ fn hit_tests_buttons_before_bodies() {
                 &Look::default(),
                 Urgency::Normal,
                 Look::default().fill_stops(),
+                (None, 0),
             ),
             fill: Look::default().fill_stops(),
+            wash: None,
+            lifted: Look::default().fill_stops(),
         }],
         hidden: 0,
         pill: Some(crate::view::layout::Pill {

@@ -1,30 +1,30 @@
 <script setup lang="ts">
-// One notification card's inside (NotifyStack draws the card box around it):
-// the header row, the hairline, the summary and body, the image, progress and
-// buttons. `hide` blanks the content of a deck sheet behind the front card.
+// One Wash card's inside (NotifyStack draws the card box around it), the
+// twin of scootnotify's native card (view/layout.rs): the app tile with its
+// halo at the left; the summary, body, image, progress and buttons beside
+// it; a quiet meta line last ("app · now", "Go to app ›" under the pointer);
+// the close button in the top-right corner under the pointer. `hide`
+// blanks the content of a deck sheet behind the front card.
 import { NATIVE_CARD as C } from "../tokens/notify"
 
 defineProps<{
   c: {
     app: string
-    column?: number
     summary: string
     body?: string
     emoji?: string
     urgency: "low" | "normal" | "critical"
     image?: boolean
     progress?: number
-    live?: boolean
     actions?: string[]
   }
   time: string
-  aspire: boolean
-  spatial: boolean
   emoji: boolean
   thumb: string
   track: string
   accentColor: string
   mark: string
+  hovered?: boolean
   hide?: boolean
 }>()
 
@@ -32,38 +32,41 @@ const CLOSE = "M5 5 19 19M19 5 5 19"
 </script>
 
 <template>
-  <div class="inner" :class="{ hidden: hide }">
+  <div class="inner" :class="{ hidden: hide, on: hovered }">
     <i v-if="mark === 'stripe'" class="stripe" />
-    <header class="head">
-      <span class="tile">{{ c.urgency === "critical" ? "!" : c.app[0]!.toUpperCase() }}</span>
-      <i v-if="mark === 'dot'" class="dot" />
-      <span class="app">{{ c.app }}<template v-if="spatial && c.column"><span class="source"><svg viewBox="0 0 15 9" width="15" height="9" aria-hidden="true"><rect v-for="k in 4" :key="k" :x="(k - 1) * 4" y="1" width="3" height="7" rx="1" :class="{ on: k === c.column }" /></svg>column {{ c.column }}</span></template></span>
-      <span v-if="spatial && c.live" class="live" title="updates in place"><i />live</span>
-      <span class="time">{{ time }}</span>
-      <button type="button" class="close" aria-label="Dismiss">
-        <svg viewBox="0 0 24 24" :width="C.closeGlyph" :height="C.closeGlyph" aria-hidden="true"><path :d="CLOSE" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none" /></svg>
-      </button>
-    </header>
-    <i class="rule" />
-    <div class="content">
-      <div class="text">
-        <div class="summary">{{ c.summary }}</div>
-        <!-- eslint-disable-next-line vue/no-v-html -- fixed sample markup -->
-        <div v-if="c.body" class="body"><span v-html="c.body" /><template v-if="c.emoji && emoji">&nbsp;{{ c.emoji }}</template></div>
+    <button type="button" class="close" aria-label="Dismiss">
+      <svg viewBox="0 0 24 24" :width="C.closeGlyph" :height="C.closeGlyph" aria-hidden="true"><path :d="CLOSE" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none" /></svg>
+    </button>
+    <span class="tile">{{ c.urgency === "critical" ? "!" : c.app[0]!.toUpperCase() }}</span>
+    <div class="column">
+      <!-- The image's own column spans the summary, body, progress and
+           buttons: the card is as tall as the taller of the two. -->
+      <div class="content">
+        <div class="text">
+          <div class="summary">{{ c.summary }}</div>
+          <!-- eslint-disable-next-line vue/no-v-html -- fixed sample markup -->
+          <div v-if="c.body" class="body"><span v-html="c.body" /><template v-if="c.emoji && emoji">&nbsp;{{ c.emoji }}</template></div>
+          <div v-if="c.progress !== undefined" class="progress" :style="{ background: track }"><i :style="{ width: `${c.progress}%`, background: accentColor }" /></div>
+          <div v-if="c.actions" class="actions">
+            <button v-for="(a, k) in c.actions" :key="a" type="button" class="btn" :class="{ primary: k === 0 }">{{ a }}</button>
+          </div>
+        </div>
+        <span v-if="c.image" class="image" :style="{ background: thumb }" />
       </div>
-      <span v-if="c.image && aspire" class="image" :style="{ background: thumb }" />
-    </div>
-    <div v-if="c.progress !== undefined" class="progress" :style="{ background: track }"><i :style="{ width: `${c.progress}%`, background: accentColor }" /></div>
-    <div v-if="c.actions" class="actions">
-      <button v-for="(a, k) in c.actions" :key="a" type="button" class="btn" :class="{ primary: k === 0 }">{{ a }}</button>
+      <div class="meta">
+        <i v-if="mark === 'dot'" class="dot" />
+        <span class="when">{{ c.app }}<template v-if="time"> · {{ time }}</template></span>
+        <span class="go">Go to {{ c.app }} ›</span>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
 .inner {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 14px;
 }
 .inner.hidden {
   visibility: hidden;
@@ -76,17 +79,9 @@ const CLOSE = "M5 5 19 19M19 5 5 19"
   width: 3px;
   background: var(--accent-fill);
 }
-.head {
-  height: 20px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--meta);
-  line-height: 20px;
-}
 .tile {
-  width: 20px;
-  height: 20px;
+  width: 36px;
+  height: 36px;
   flex: none;
   border-radius: var(--r-tile);
   display: grid;
@@ -94,54 +89,21 @@ const CLOSE = "M5 5 19 19M19 5 5 19"
   background: var(--accent-fill);
   color: var(--accent-ink);
   font-weight: 700;
+  /* The halo: 16 px blur pulled in 4 px at 75% (quieter on light looks). */
+  box-shadow: 0 0 16px -4px var(--glow);
 }
-.dot {
-  width: 8px;
-  height: 8px;
-  margin-right: -2px;
-  border-radius: 50%;
-  background: var(--accent-fill);
-}
-.app {
-  flex: 1;
+.column {
   min-width: 0;
-  color: var(--body);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.time {
-  color: var(--faint);
-  font-variant-numeric: tabular-nums;
-}
-.close {
-  all: unset;
-  width: 22px;
-  height: 22px;
-  margin-right: -4px;
-  display: grid;
-  place-items: center;
-  color: var(--faint);
-  border-radius: var(--r-tile);
-}
-.close:hover {
-  background: var(--hover);
-  color: inherit;
-}
-.rule {
-  display: block;
-  height: 1px;
-  margin: 6px 0 8px;
-  background: var(--hair);
 }
 .content {
   display: flex;
   gap: 10px;
-  align-items: flex-start;
+  align-items: center;
 }
 .text {
   flex: 1;
   min-width: 0;
+  padding-right: 18px;
 }
 .summary {
   font-weight: var(--title-weight);
@@ -165,6 +127,8 @@ const CLOSE = "M5 5 19 19M19 5 5 19"
   height: 44px;
   flex: none;
   border-radius: 8px;
+  align-self: center;
+  margin-top: 8px;
 }
 .progress {
   margin-top: 6px;
@@ -199,31 +163,52 @@ const CLOSE = "M5 5 19 19M19 5 5 19"
 .btn.primary:hover {
   background: var(--primary-hover);
 }
-.source {
-  margin-left: 8px;
-  color: var(--faint);
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-.source rect {
-  fill: var(--hair);
-}
-.source rect.on {
-  fill: var(--accent-fill);
-}
-.live {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--accent-fill);
+.meta {
+  margin-top: 8px;
   font-size: var(--meta);
+  color: var(--body);
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
-.live i {
-  width: 6px;
-  height: 6px;
+.dot {
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--accent-fill);
-  box-shadow: 0 0 6px var(--accent-fill);
+}
+.go {
+  display: none;
+  color: inherit;
+}
+.close {
+  all: unset;
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  color: var(--faint);
+  border-radius: var(--r-tile);
+  opacity: 0;
+}
+.inner.on .close,
+:global(article:hover) .close {
+  opacity: 1;
+}
+.close:hover {
+  background: var(--hover);
+  color: inherit;
+}
+.inner.on .go,
+:global(article:hover) .go {
+  display: inline;
+  color: var(--fg);
+}
+.inner.on .when,
+:global(article:hover) .when {
+  display: none;
 }
 </style>

@@ -3,7 +3,8 @@
 //! Inspired by web toast stacks (Sonner), with notification semantics
 //! kept: the newest card shows in full, and up to [`MAX_SHEETS`] of the
 //! cards under it show only as sheets peeking [`SHEET_PEEK`] px below it,
-//! each [`SHEET_INSET`] px narrower a side and a step dimmer, so the stack
+//! each [`SHEET_INSET`] px narrower a side, drawn as that card's own edge
+//! (its ring and its app-washed fill, a step dimmer per level), so the stack
 //! reads as depth instead of a column. Critical cards never collapse: they
 //! break out and show in full above the deck. The pill under the deck
 //! counts every card not shown in full. While the pointer is on the stack
@@ -22,15 +23,15 @@ use crate::config::Config;
 use crate::look::Look;
 
 /// How far each sheet shows below the one in front, in logical pixels.
-pub const SHEET_PEEK: u32 = 8;
+pub const SHEET_PEEK: u32 = 9;
 /// How much narrower each sheet is than the one in front, per side, in
 /// logical pixels.
-pub const SHEET_INSET: u32 = 10;
+pub const SHEET_INSET: u32 = 8;
 /// The most sheets drawn behind the front card; the pill counts the rest.
 pub const MAX_SHEETS: usize = 2;
-/// How far each sheet's fill steps from the card surface toward the
-/// background, out of 255, per level.
-pub const SHEET_DIM: u8 = 48;
+/// How far each sheet's fill steps from its card's own fill toward the
+/// background, out of 255, per level: depth without turning grey.
+pub const SHEET_DIM: u8 = 20;
 
 /// One sheet behind the front card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,9 +39,10 @@ pub struct Sheet {
     /// The sheet's rectangle: its top hides under the card in front, only
     /// its bottom edge shows.
     pub rect: Rect,
-    /// The ring, as a card's (the hairline over the surface).
+    /// The ring of the card it stands for.
     pub ring: Color,
-    /// The fill: the surface a step toward the background per level.
+    /// The fill of the card it stands for (its app's wash), a step toward
+    /// the background per level.
     pub fill: Color,
 }
 
@@ -68,7 +70,10 @@ pub fn collapse(
         ..
     } = stack;
     let mut front_seen = false;
-    let (mut kept, mut rest) = (Vec::with_capacity(cards.len()), 0usize);
+    let mut kept = Vec::with_capacity(cards.len());
+    // The collapsed cards' own fills and rings, nearest first: each sheet
+    // is the edge of the card it stands for.
+    let mut behind: Vec<(Color, Color)> = Vec::new();
     for card in cards {
         if critical(card.id) {
             kept.push(card);
@@ -76,9 +81,10 @@ pub fn collapse(
             front_seen = true;
             kept.push(card);
         } else {
-            rest += 1;
+            behind.push((card.fill.0, card.inks.ring));
         }
     }
+    let rest = behind.len();
     // Breakouts above, the front card last: stable within each group.
     kept.sort_by_key(|card| !critical(card.id));
     let mut y = 0u32;
@@ -110,13 +116,15 @@ pub fn collapse(
     {
         let radius = look.card_radius(config.radius);
         let height = (2 * radius + SHEET_PEEK * sheets).max(2 * SHEET_PEEK);
-        let ladder = look.ladder();
-        let ring = look.over_surface(ladder.hairline);
         let bottom = front.y + front.height;
         // Back to front: the deepest sheet is painted first.
         for level in (1..=sheets).rev() {
             let inset = (SHEET_INSET * level).min(width / 4);
             let sheet_bottom = bottom + SHEET_PEEK * level;
+            let (fill, ring) = behind
+                .get(level as usize - 1)
+                .copied()
+                .unwrap_or((look.surface, look.over_surface(look.ladder().hairline)));
             deck.sheets.push(Sheet {
                 rect: Rect {
                     x: front.x + inset,
@@ -125,9 +133,7 @@ pub fn collapse(
                     height,
                 },
                 ring,
-                fill: look
-                    .surface
-                    .mix(look.theme.background, SHEET_DIM.saturating_mul(level as u8)),
+                fill: fill.mix(look.theme.background, SHEET_DIM.saturating_mul(level as u8)),
             });
         }
         deck.height = bottom + SHEET_PEEK * sheets;

@@ -134,8 +134,21 @@ describe("scootnotify's native card (twin of crates/scootnotify view/layout.rs, 
     expect(appHash("foot") % 360).toBe(345)
   })
 
-  it("keeps the layout's numbers", () => {
-    expect(NATIVE_CARD).toMatchObject({ width: 380, pad: 14, ring: 1, header: 20, tile: 20, close: 22, closeOverhang: 4, gap: 10 })
+  it("keeps the layout's numbers (read from view/layout.rs)", () => {
+    const rust = readFileSync(fileURLToPath(new URL("../../crates/scootnotify/src/view/layout.rs", import.meta.url)), "utf8")
+    const konst = (name: string) => Number(new RegExp(`pub const ${name}: u\\w+ = (\\d+);`).exec(rust)?.[1])
+    expect(NATIVE_CARD.pad).toBe(konst("PAD"))
+    expect(NATIVE_CARD.gap).toBe(konst("GAP"))
+    expect(NATIVE_CARD.tile).toBe(konst("TILE_PX"))
+    expect(NATIVE_CARD.tileRadius).toBe(konst("TILE_RADIUS"))
+    expect(NATIVE_CARD.tileGap).toBe(konst("TILE_GAP"))
+    expect(NATIVE_CARD.close).toBe(konst("CLOSE_PX"))
+    expect(NATIVE_CARD.closeInset).toBe(konst("CLOSE_INSET"))
+    expect(NATIVE_CARD.metaAbove).toBe(konst("META_ABOVE"))
+    expect(NATIVE_CARD.wash).toBe(konst("WASH_ALPHA"))
+    expect(NATIVE_CARD.washReach).toBe(konst("WASH_REACH_PCT"))
+    expect(NATIVE_CARD.image.size).toBe(konst("IMAGE_PX"))
+    expect(NATIVE_CARD).toMatchObject({ width: 400, ring: 1 })
     expect(NATIVE_CARD.button).toMatchObject({ height: 26, padX: 12, gap: 6, radius: 7 })
     expect(NATIVE_CARD.pill).toEqual({ height: 26, padX: 12 })
   })
@@ -158,9 +171,9 @@ describe("scootnotify's native card (twin of crates/scootnotify view/layout.rs, 
   })
 
   it("computes the same accents as app_accent (the Rust test pins the same three)", () => {
-    expect(cardAccent("Screenshot", "#1b1d1c", "#f1efea")).toEqual({ fill: "#488acb", ink: "#1b1d1c" })
-    expect(cardAccent("foot", "#1b1d1c", "#f1efea")).toEqual({ fill: "#bc6a9a", ink: "#1b1d1c" })
-    expect(cardAccent("firefox", "#fbf8f1", "#2a2723")).toEqual({ fill: "#686bb9", ink: "#fbf8f1" })
+    expect(cardAccent("Screenshot", "#1b1d1c", "#f1efea")).toEqual({ fill: "#a96dc3", ink: "#1b1d1c" })
+    expect(cardAccent("foot", "#1b1d1c", "#f1efea")).toEqual({ fill: "#c66295", ink: "#1b1d1c" })
+    expect(cardAccent("firefox", "#fbf8f1", "#2a2723")).toEqual({ fill: "#bc504c", ink: "#fbf8f1" })
   })
 
   it("has no accent for an empty name", () => {

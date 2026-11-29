@@ -282,9 +282,9 @@ fn watch_signals(client: &mut Conn) {
 }
 
 /// The stack's top-right corner: the surface's left edge and the first
-/// card's top edge (380 px wide, 12 px margin).
+/// card's top edge (400 px wide, 12 px margin).
 fn stack_origin() -> (u32, u32) {
-    (WIDTH - 380 - 12, 12)
+    (WIDTH - 400 - 12, 12)
 }
 
 /// Waits until `check` sees the stack (or the timeout names what never
@@ -619,16 +619,29 @@ fn pixels_per_card_state() {
     let accent = scootnotify::look::style::app_accent("a", surface, foreground)
         .expect("an accent")
         .fill;
-    let washed =
-        scootnotify::view::layout::card_fill(&scootnotify::look::Look::default(), accent).0;
-    let got = shown.at(x0 + 180, y0 + 3);
+    // Past the wash's reach (58% across), the top of the fill is the
+    // surface itself; near the left edge it leans to the app's color.
+    let fill = scootnotify::look::Look::default().fill_stops().0;
+    let got = shown.at(x0 + 300, y0 + 3);
     assert!(
         got.iter()
-            .zip([washed.r, washed.g, washed.b])
+            .zip([fill.r, fill.g, fill.b])
             .all(|(a, b)| a.abs_diff(b) <= 3),
-        "{got:?} is not the washed fill {washed:?}"
+        "{got:?} is not the fill {fill:?}"
     );
-    let ink = (0..380u32).any(|dx| shown.at(x0 + dx, y0 + 58) == rgb(FOREGROUND));
+    let left = shown.at(x0 + 4, y0 + 60);
+    let toward = |c: [u8; 3]| {
+        let d = |a: u8, b: u8| i32::from(a) - i32::from(b);
+        d(c[0], fill.r) * (i32::from(accent.r) - i32::from(fill.r))
+            + d(c[1], fill.g) * (i32::from(accent.g) - i32::from(fill.g))
+            + d(c[2], fill.b) * (i32::from(accent.b) - i32::from(fill.b))
+    };
+    assert!(
+        toward(left) > 0,
+        "{left:?} does not lean to the app color {accent:?}"
+    );
+    let ink =
+        (y0 + 10..y0 + 60).any(|y| (0..400u32).any(|dx| shown.at(x0 + dx, y) == rgb(FOREGROUND)));
     assert!(ink, "the summary draws foreground ink");
 
     // Critical: the `urgent` ring over the same fill.
@@ -673,7 +686,7 @@ fn pixels_per_card_state() {
             .fill;
         let fill = surface.mix(accent, scootui::theme::StateColors::SELECTED);
         (y0 + 10..y0 + 400)
-            .any(|y| (x0 + 15..x0 + 40).all(|x| pixels.at(x, y) == [fill.r, fill.g, fill.b]))
+            .any(|y| (x0 + 70..x0 + 90).all(|x| pixels.at(x, y) == [fill.r, fill.g, fill.b]))
     });
 
     // Progress: the `value` fill draws `selection` (accent by default)
@@ -693,7 +706,7 @@ fn pixels_per_card_state() {
     );
     wait_shown(&mut server, &log, "the progress bar", || {
         let pixels = session.scoot_screenshot(1);
-        (y0 + 10..y0 + 140).any(|y| (0..380u32).any(|dx| pixels.at(x0 + dx, y) == rgb(ACCENT)))
+        (y0 + 10..y0 + 140).any(|y| (0..400u32).any(|dx| pixels.at(x0 + dx, y) == rgb(ACCENT)))
     });
 
     // Low: the same hairline ring (only critical cards change it).
@@ -757,7 +770,7 @@ fn close_and_clear_all_dismiss_without_invoking() {
     });
     // Close: 22 px box, reaching 4 px into the 14 px pad past the 1 px
     // ring, centered on the 20 px header row.
-    let close_x = x0 + 380 - 1 - 14 + 4 - 11;
+    let close_x = x0 + 400 - 1 - 16 + 4 - 11;
     let close_y = y0 + 1 + 14 + 10;
     let reply = session.scoot_ipc(&format!(
         r#"{{"type":"click","x":{close_x},"y":{close_y},"button":"left"}}"#

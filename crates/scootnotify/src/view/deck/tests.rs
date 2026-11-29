@@ -109,7 +109,11 @@ fn the_times_are_said_once_in_the_decks_own_order() {
     // The critical card is first now: it draws its label, the front card
     // below it (the same "now") does not.
     let time = |card: &crate::view::layout::Card| -> String {
-        card.time.runs.iter().map(|run| run.text.as_str()).collect()
+        card.app
+            .runs
+            .get(1)
+            .map(|run| run.text.trim_start_matches(" · ").to_owned())
+            .unwrap_or_default()
     };
     assert_eq!(time(&deck.cards[0]), deck.cards[0].time_label);
     assert_eq!(time(&deck.cards[1]), "");

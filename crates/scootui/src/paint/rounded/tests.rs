@@ -497,3 +497,37 @@ fn a_rounded_blit_of_too_few_pixels_or_no_side_draws_nothing() {
     canvas.blit_rounded(u32::MAX - 1, 0, 4, &[255; 64], 2, Span { x: 0, width: 8 });
     assert!(pixels[..6 * 8 * 4].iter().all(|b| *b == 0));
 }
+
+#[test]
+fn a_horizontal_fade_is_strongest_at_the_left_and_stops_at_its_reach() {
+    let mut pixels = vec![0u8; 40 * 12 * 4];
+    let mut canvas = Canvas::new(&mut pixels, 40, 12).unwrap();
+    let rect = Rect {
+        x: 0,
+        y: 0,
+        width: 40,
+        height: 12,
+    };
+    canvas.fill_rounded_hfade(rect, 4, Color { r: 255, g: 0, b: 0 }, 200, 20);
+    let alpha = |x: usize, y: usize| pixels[(y * 40 + x) * 4 + 3];
+    assert!(alpha(1, 6) > alpha(10, 6) && alpha(10, 6) > alpha(18, 6));
+    assert!(alpha(1, 6) <= 200);
+    assert_eq!(alpha(25, 6), 0, "nothing past the reach");
+    assert_eq!(alpha(0, 0), 0, "the rounded corner stays clear");
+    // Degenerate input draws nothing, never a panic.
+    let mut tiny = vec![0u8; 4 * 4 * 4];
+    let mut canvas = Canvas::new(&mut tiny, 4, 4).unwrap();
+    canvas.fill_rounded_hfade(
+        Rect {
+            x: 2,
+            y: 2,
+            width: 9,
+            height: 9,
+        },
+        3,
+        Color { r: 1, g: 2, b: 3 },
+        255,
+        50,
+    );
+    canvas.fill_rounded_hfade(rect, 4, Color { r: 1, g: 2, b: 3 }, 0, 20);
+}
