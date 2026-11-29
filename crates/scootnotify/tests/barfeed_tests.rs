@@ -178,9 +178,20 @@ fn spawn_bar(session: &Session, bar: &Path, placeholder: &str) -> Child {
 /// bus, with defaults (no notify.toml in the scratch home).
 fn spawn_notify(session: &Session, bus: &Daemon) -> Child {
     let log = std::fs::File::create(session.scratch.0.join("scootnotify.log")).unwrap();
+    // Absolute times: these tests pin the bar feed's idleness with a card
+    // left on screen, and a relative label ("now") owes a relabel wake at
+    // the minute (the popups suite pins that wake and its disarm). The
+    // font makes the popup show on every host: without one the daemon
+    // runs headless where no usual font file exists, so the same test
+    // would pass on one machine and fail on another.
+    let config = session.scratch.config_home().join("scoot");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(config.join("notify.toml"), "time_style = \"absolute\"\n").unwrap();
     let mut command = Command::new(notify_bin());
     command
         .arg("daemon")
+        .arg("--font")
+        .arg(session.scratch.font())
         .env(
             "DBUS_SESSION_BUS_ADDRESS",
             format!("unix:path={}", bus.path().display()),

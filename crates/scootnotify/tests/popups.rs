@@ -1270,3 +1270,118 @@ impl PipeOutputs for String {
             .collect()
     }
 }
+
+/// Every timerfd `pid` holds, as its time left (zero: disarmed).
+fn timers_left(pid: u32) -> Vec<Duration> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(format!("/proc/{pid}/fd"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let Ok(target) = std::fs::read_link(entry.path()) else {
+            continue;
+        };
+        if target.to_string_lossy() != "anon_inode:[timerfd]" {
+            continue;
+        }
+        let info = std::fs::read_to_string(format!(
+            "/proc/{pid}/fdinfo/{}",
+            entry.file_name().to_string_lossy()
+        ))
+        .unwrap_or_default();
+        // "it_value: (secs, nanos)"
+        let Some(value) = info
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("it_value:"))
+        else {
+            continue;
+        };
+        let numbers: Vec<u64> = value
+            .trim()
+            .trim_matches(|c| c == '(' || c == ')')
+            .split(',')
+            .filter_map(|n| n.trim().parse().ok())
+            .collect();
+        if let [secs, nanos] = numbers[..] {
+            out.push(Duration::new(secs, nanos as u32));
+        }
+    }
+    out
+}
+
+/// A card left on screen with a relative label ("now") owes exactly one
+/// wake: the turn to "1m", about a minute out, and no expiry (it never
+/// expires). Once it closes, the timer disarms: no card, no wake.
+#[test]
+fn a_shown_card_arms_only_its_relabel_and_closing_it_disarms() {
+    let Some(bus) = bus_or_skip() else { return };
+    let Some(session) = scoot_or_skip("relabel", 1) else {
+        return;
+    };
+    let (mut server, log) = spawn_popup(&session, &bus, "");
+    let mut client = conn::connect(&bus.path()).expect("the bus accepts");
+    wait_serving(&mut client, &mut server, &log);
+    let pid = server.id();
+    assert!(
+        timers_left(pid).iter().all(Duration::is_zero),
+        "no card, no timer: {:?}",
+        timers_left(pid)
+    );
+    let (x0, y0) = stack_origin();
+    let id = notify(
+        &mut client,
+        &mut server,
+        &log,
+        "a",
+        0,
+        "Hello",
+        "World",
+        &[],
+        &[],
+        0,
+        161,
+    );
+    wait_shown(&mut server, &log, "the card", || {
+        session.scoot_screenshot(1).at(x0 + 180, y0) == ring()
+    });
+    let armed: Vec<Duration> = timers_left(pid)
+        .into_iter()
+        .filter(|left| !left.is_zero())
+        .collect();
+    assert_eq!(armed.len(), 1, "one timer armed: {armed:?}");
+    assert!(
+        armed[0] > Duration::from_secs(50) && armed[0] <= Duration::from_millis(60_200),
+        "the relabel at the minute, not an expiry: {:?}",
+        armed[0]
+    );
+    let mut body = Writer::new();
+    body.u32(id);
+    client
+        .call(
+            BUS_NAME,
+            OBJECT,
+            INTERFACE,
+            "CloseNotification",
+            "u",
+            &body.take_body().unwrap(),
+            0,
+            162,
+        )
+        .unwrap();
+    let Event::Reply { .. } = until(&mut client, |event| {
+        matches!(event, Event::Reply { token: 162, .. })
+    }) else {
+        unreachable!()
+    };
+    let start = Instant::now();
+    while !timers_left(pid).iter().all(Duration::is_zero) {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the timer stays armed with no card: {:?}",
+            timers_left(pid)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    kill(server);
+}

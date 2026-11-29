@@ -109,6 +109,20 @@ fn drain_clicks<S>(
     }
 }
 
+/// How long until the stack's labels need writing again: `None` (no
+/// wake owed) without a live surface (`live`) or a label that changes
+/// (`relabel_ms`, CLOCK_REALTIME ms), else a little past the boundary
+/// (the realtime clock the label reads and the monotonic timer can
+/// disagree by a hair, and a wake a hair early would find the old label
+/// and wake again), never under [`RELABEL_FLOOR`].
+pub(crate) fn relabel_wait(live: bool, relabel_ms: Option<u64>, now_ms: u64) -> Option<Duration> {
+    if !live {
+        return None;
+    }
+    let at = relabel_ms?.saturating_add(RELABEL_SLACK_MS);
+    Some(Duration::from_millis(at.saturating_sub(now_ms)).max(RELABEL_FLOOR))
+}
+
 /// The shortest wait for a relabel ([`Popup::relabel_at`]).
 const RELABEL_FLOOR: Duration = Duration::from_millis(250);
 /// How far past a label's boundary the relabel wakes, in milliseconds.
@@ -1317,12 +1331,7 @@ impl Popup {
     /// A time already past waits at least [`RELABEL_FLOOR`], so a turn that
     /// skipped its layout (cards in motion) cannot spin the loop.
     pub fn relabel_at(&self, now_ms: u64) -> Option<Instant> {
-        self.app.live.as_ref()?;
-        // A little past the boundary: the realtime clock the label reads
-        // and the monotonic timer can disagree by a hair, and a wake a
-        // hair early would find the old label and wake again.
-        let at = self.app.stack.relabel_ms?.saturating_add(RELABEL_SLACK_MS);
-        let wait = Duration::from_millis(at.saturating_sub(now_ms)).max(RELABEL_FLOOR);
+        let wait = relabel_wait(self.app.live.is_some(), self.app.stack.relabel_ms, now_ms)?;
         Instant::now().checked_add(wait)
     }
 

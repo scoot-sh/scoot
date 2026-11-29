@@ -407,11 +407,7 @@ fn run_loop(
         // The one timer: the next expiry, or the next relative time label
         // on screen turning over, whichever is first.
         let relabel = popup.as_ref().and_then(|popup| popup.relabel_at(now_ms));
-        let deadline = match (server.earliest_deadline(), relabel) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
-        arm_timer(&timer, deadline);
+        arm_timer(&timer, next_wake(server.earliest_deadline(), relabel));
         arm_dnd_timer(&mut dnd_timer, server.dnd_wake());
         if conn.dead() {
             return LoopEnd::BusGone;
@@ -694,6 +690,15 @@ fn timerfd() -> Option<rustix::fd::OwnedFd> {
     .ok()
 }
 
+/// The one timer's deadline: the earlier of the next expiry and the next
+/// relabel on screen, or `None`, which disarms it, when neither is owed.
+fn next_wake(expiry: Option<Instant>, relabel: Option<Instant>) -> Option<Instant> {
+    match (expiry, relabel) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
+
 /// Arms `timer` to `deadline` (disarmed for `None`): one timer for the
 /// earliest expiry across all cards, re-armed on change.
 fn arm_timer(timer: &rustix::fd::OwnedFd, deadline: Option<Instant>) {
@@ -904,3 +909,6 @@ fn drain_timer(timer: &rustix::fd::OwnedFd) {
     let mut buf = [0u8; 8];
     let _ = read(timer, &mut buf);
 }
+
+#[cfg(test)]
+mod tests;
