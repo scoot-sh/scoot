@@ -249,10 +249,12 @@ hits the wall:
 - [notify-look-radius-unread](resolved/notify-look-radius-unread-done.md): the look's `radius` now reaches the cards, the config file's `radius` winning when set
 - [shell-font-resolution](resolved/shell-font-resolution-done.md): scootnotify and scootlaunch resolve the look's font family to a file, and scootnotify draws a real bold face beside it
 - [notify-card-image-and-ladder](notify-card-image-and-ladder.md): after the card redesign, the 44 px image at the right and a look's `[state]` ladder in the notify fragment
-- [notify-origin-minimap](notify-origin-minimap.md) (low): the bar's minimap marks the column a hovered card came from
+- [notify-origin-minimap](notify-origin-minimap.md) (low): the bar's minimap highlights, in the app's color, the column a hovered or focused card came from
 - [notify-bell-motion](notify-bell-motion.md) (low): cards enter from and collapse into the bar's bell
 - [notify-tether](notify-tether.md) (low): a column map on each card, the source lit
 - [notify-capsules](notify-capsules.md) (low): in-progress work as a pill with a progress ring
+- [activities-module](activities-module.md) (low): in-progress work as an app-colored ring in the bar's center slot, a card only on completion
+- [toasts-from-modules](toasts-from-modules.md) (low): a volume, battery or brightness toast grows out of its bar module
 - [notify-stack-targets-and-touch](notify-stack-targets-and-touch.md) (medium): the cards' hit rectangles over IPC, touch input, slide-to-dismiss
 - [**launcher-scaled-composite-cost**](resolved/launcher-scaled-composite-cost-done.md) — RESOLVED 2026-11-01: the scaled path blends rows vertically into a pooled scratch row then horizontally, byte-identical output, 3x entrance 19.8 ms to 13.7 ms median (under 16.6 ms), `bench_effects` now covers 3x
 - [**scootlaunch fit remainder, one rounding rule, and the 3x entrance**](resolved/launch-fit-remainder-and-scale-len-done.md) — RESOLVED 2026-11-01: the fit remainder joins the top and bottom padding, `scale_len` rounds the integer way the buffer does, and the 3x entrance frame is measured over budget with the cheapest fix filed

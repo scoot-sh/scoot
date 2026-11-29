@@ -11,7 +11,7 @@
 //! its quiet buttons:
 //!
 //! ```text
-//! ring ┬ pad 14
+//! ring ┬ pad 16
 //!      ├ title row 28: Notifications  3 new ··· [Clear all] [switch 34×20]
 //!      ├ status 4 + 18 (do-not-disturb or quiet hours, meta size)
 //!      ├ 8, rule 1, 6
@@ -20,7 +20,7 @@
 //!      │     collapsed: its newest summary, 22
 //!      │     entry: 6 | [dot] summary ··· 07:42 | body ≤ 2 lines | 6 buttons 24 | 6
 //!      │   6, hairline, 6 between groups
-//!      └ pad 14
+//!      └ pad 16
 //! ```
 //!
 //! Entries hang under the app name (the tile and its gap). The focused
@@ -33,7 +33,6 @@ use scootui::text::Text;
 use super::groups::{self, Group};
 use super::nav::Target;
 use crate::look::Look;
-use crate::look::style::Accent;
 use crate::model::dnd::{Source, Status};
 use crate::model::history::HistoryEntry;
 use crate::model::schedule::{Schedule, hhmm};
@@ -41,9 +40,11 @@ use crate::view::clock::Wall;
 use crate::view::layout::{
     self as card, Button, CLOSE_GLYPH, Line, Metrics, Rect, ellipsize, plain, tile_letter,
 };
+use scootui::app_color::Accent;
 
-/// The content pad inside the ring.
-pub const PAD: u32 = 14;
+/// The content pad inside the ring: the shared floating-surface pad, as
+/// the cards'.
+pub const PAD: u32 = scootui::surface::PAD;
 /// The title row's height.
 pub const TITLE_H: u32 = 28;
 /// The Clear all button's height and its label's pad either side.
@@ -89,8 +90,8 @@ pub const BUTTON_PAD_X: u32 = 10;
 pub const BUTTON_GAP: u32 = 6;
 pub const MAX_BUTTONS: usize = 3;
 /// The focused row's fill past the content either side, and its radius.
-pub const FOCUS_INSET: u32 = 6;
-pub const FOCUS_RADIUS: u32 = 8;
+pub const FOCUS_INSET: u32 = scootui::surface::ROW_INSET;
+pub const FOCUS_RADIUS: u32 = scootui::surface::ROW_RADIUS;
 /// The empty state's height.
 pub const EMPTY_H: u32 = 72;
 /// The body never shrinks below this, however short the output.
@@ -153,8 +154,15 @@ pub struct GroupRow {
     pub tile: Rect,
     pub letter: char,
     pub accent: Accent,
+    /// The app's color washed across the header row's left, as across a
+    /// card ([`scootui::surface::WASH_ALPHA`]); none with app accents off.
+    pub wash: Option<Color>,
     pub name: Line,
     pub count: Line,
+    /// The count's ink: `dim`, else the body ink, else the foreground,
+    /// the first that reads at 4.5:1 under the wash where the count sits
+    /// (on the plain row and under its hover and focus fills).
+    pub count_ink: Color,
     pub chevron: Rect,
     pub clear: Rect,
     pub collapsed: bool,
@@ -426,7 +434,15 @@ pub fn layout(input: &Input<'_>, text: &Text, look: &Look, wall: &Wall) -> Panel
         let name = ellipsize(groups::label(group.app), text, meta, name_room);
         let name_w = text.measure(None, &name, meta);
         let gbase = meta_m.centered(cy, GROUP_H);
-        let count = plain(count_text, name_x + name_w + 6, gbase);
+        let count_x = name_x + name_w + 6;
+        let wash = look.app_accent.then_some(accent.fill);
+        let wash_w = content_w + 2 * FOCUS_INSET;
+        let count_ink = header_ink(
+            look,
+            wash,
+            scootui::surface::wash_at(count_x.saturating_sub(content_x) + FOCUS_INSET, wash_w),
+        );
+        let count = plain(count_text, count_x, gbase);
         let name = plain(name, name_x, gbase);
         let mut height = GROUP_H;
         let peek = collapsed.then(|| {
@@ -463,8 +479,10 @@ pub fn layout(input: &Input<'_>, text: &Text, look: &Look, wall: &Wall) -> Panel
                 tile,
                 letter: tile_letter(group.app),
                 accent,
+                wash,
                 name,
                 count,
+                count_ink,
                 chevron,
                 clear: clear_box,
                 collapsed,
@@ -725,12 +743,34 @@ fn ellipsize_bold(full: &str, text: &Text, em: f32, available: u32) -> String {
     format!("{}…", &full[..len])
 }
 
+/// A group header's quiet ink under `wash` at `alpha`: `dim`, else the
+/// body ink, else the foreground, the first that reads at 4.5:1 on the
+/// plain row and under its hover and focus fills. Resolved at layout.
+pub fn header_ink(look: &Look, wash: Option<Color>, alpha: u8) -> Color {
+    let ladder = look.ladder();
+    let bases = [
+        look.surface,
+        look.over_surface(ladder.hover),
+        look.over_surface(ladder.selected),
+    ];
+    let reads = |ink: Color| {
+        bases.iter().all(|base| {
+            let under = wash.map_or(*base, |wash| base.mix(wash, alpha));
+            ink.contrast_ratio(under) >= 4.5
+        })
+    };
+    [look.theme.dim, look.body_ink()]
+        .into_iter()
+        .find(|ink| reads(*ink))
+        .unwrap_or(look.theme.foreground)
+}
+
 /// A group's accent: the app's own color (`card.app-accent`), else the
 /// look's `accent`, each with the letter's ink, as the card's.
 fn group_accent(app: &str, look: &Look) -> Accent {
     let (surface, fg) = (look.surface, look.theme.foreground);
     look.app_accent
-        .then(|| crate::look::style::app_accent(app, surface, fg))
+        .then(|| scootui::app_color::app_accent(app, surface, fg))
         .flatten()
         .unwrap_or_else(|| Accent::on(look.theme.accent, fg, surface))
 }

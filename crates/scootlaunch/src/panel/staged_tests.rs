@@ -151,11 +151,16 @@ fn pixel_at(pixels: &[u8], width: u32, x: u32, y: u32) -> [u8; 4] {
     pixels[at..at + 4].try_into().unwrap()
 }
 
+/// A shadowed, moving look with app colors off, so the highlight is the
+/// plain selection fill wherever it is sampled (the wash is
+/// `app_color_tests`').
 fn moving() -> Look {
     Look {
         shadow: ShadowStyle::Soft,
         motion: Curve::EaseOut,
         motion_ms: 200,
+        app_accent: false,
+        apps: None,
         ..Look::default()
     }
 }

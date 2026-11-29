@@ -1098,9 +1098,11 @@ the dmenu-style launcher are still how a click connects); `on-click =
   It follows the module, so a level changed elsewhere moves the slider, and it
    is drawn in the bar's own colors (the `bg`, `fg`, `accent` and `dim`
    tokens, one pixel frame) at the output's real scale.
-- **Shape.** A popup is square until the config rounds it: `[bar]
-  popup-radius` rounds its four corners, in logical pixels, 0 to 512 and cut
-  back per popup to what it holds; unset it follows the bar's own `radius`.
+- **Shape.** `[bar] popup-radius` rounds a popup's four corners, in logical
+  pixels, 0 to 512 and cut back per popup to what it holds. Unset, it follows
+  the bar's own `radius`, or 8 (the radius the launcher and the notification
+  cards default to) when the bar is square. `popup-radius = 0` keeps popups
+  square.
   The corners are transparent, the border follows the arc, and the rows are clipped to the inside arc.
   The buffers are `ARGB8888` only while rounded (a
   square popup stays `XRGB8888`). Tooltips round the same way.

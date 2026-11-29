@@ -81,8 +81,20 @@ logo. Each is cheap because it touches few pixels, or none per frame.
 - **Agent presence** (`gap:agent-presence`, cheap). An agent-colored ring
   and "Agent" tag on the window an AI agent acts on, a second cursor, and a
   bar chip saying what it is doing.
-- **One app, one color** (`gap:app-accents`, free). An OKLCH hash of the
-  app name colors launcher tiles, notification badges and chat avatars.
+- **One app, one color** (native since design-push 2u). One OKLCH hue per
+  app name (`scoot_look::app_color`, twin `src/tokens/app-color.ts`),
+  searched per look to a readable lightness: the notification tile, halo,
+  wash and first button, the notification center's group tile and header
+  wash, the launcher's letter tiles and its selected row's wash, and chat
+  avatars in the lab. A focus ring tinted with the app's color was
+  evaluated (`gap:ring-app-tint`) and not shipped: see the fidelity list.
+- **One surface language** (native since design-push 2u). Every floating
+  surface takes its spacing and radii from `scootui::surface` (twin
+  `src/tokens/surface.ts`): an 8 px step, 16 px pad on cards and the
+  center, 8 px on bar popups and dmenu, radius 8 when the look names none,
+  rows at radius 8 inset 6, buttons at radius 7, the 22% app wash fading
+  out 58% across, and a frosted-backdrop token (30 px blur, fill at 80%)
+  the blur path will read.
 - **One shape language.** Status and inputs are capsules (bar, launcher
   field, notification pill, agent chip); content is a rounded rectangle with
   concentric nested radii (`gap:concentric-radii`, free); the floating bar

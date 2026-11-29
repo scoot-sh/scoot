@@ -278,7 +278,7 @@ export const APP_ALLOWLIST: Record<string, Record<string, LeafKind>> = {
     "title.weight": { type: "int", min: 100, max: 900 },
     "title.spacing": { type: "int", min: -2, max: 8 },
   },
-  scootlaunch: { ...SHELL, ...DEPTH },
+  scootlaunch: { ...SHELL, ...DEPTH, "app-accent": { type: "bool" } },
   scootgreet: { ...SHELL },
 }
 

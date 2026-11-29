@@ -88,8 +88,18 @@ fn spacing_one(name: &str) {
             .filter(|&x| shot.at(x, y) == wanted)
             .collect()
     };
-    let highlight = hits(row_mid, selection);
-    let (left, right) = (*highlight.first().unwrap(), *highlight.last().unwrap());
+    // The highlight starts where the panel fill stops (its left part
+    // carries the app's wash, not the plain selection) and ends at the
+    // last plain selection pixel (the wash fades out 58% across).
+    let left = (x0 + 4..=x1 - 4)
+        .find(|&x| {
+            let pixel = shot.at(x, row_mid);
+            pixel != fill && pixel != focus
+        })
+        .expect("a highlight on the first row");
+    let right = *hits(row_mid, selection)
+        .last()
+        .expect("plain selection pixels");
     assert!(
         left.abs_diff(x0 + g.inner) <= 2 && right.abs_diff(x1 - g.inner) <= 2,
         "{name}: highlight {left}..{right} for inner {}..{}",
@@ -106,11 +116,12 @@ fn spacing_one(name: &str) {
     );
 
     // The highlight is behind the icon: the gap between its left edge
-    // and the icon is highlight, and the icon square is mostly icon.
+    // and the icon is highlight (the selection under the app's wash, so
+    // not the panel fill), and the icon square is mostly icon.
     let icon_x = x0 + g.inner + g.lead;
     let icon_y = y0 + g.list_y() + g.row_h.saturating_sub(g.side) / 2;
-    assert_eq!(shot.at(left + 3, row_mid), selection, "{name}");
-    assert_eq!(shot.at(icon_x - 2, row_mid), selection, "{name}");
+    assert_ne!(shot.at(left + 3, row_mid), fill, "{name}");
+    assert_ne!(shot.at(icon_x - 2, row_mid), fill, "{name}");
     let not_fill = |x: u32, y: u32, bg: [u8; 3]| shot.at(x, y) != bg;
     // The search line shows no row icon: none of the selected entry's
     // orange (Alpha, the first row) anywhere in the field.

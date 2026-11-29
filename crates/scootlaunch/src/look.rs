@@ -58,6 +58,7 @@ use std::path::{Path, PathBuf};
 pub mod user;
 pub use user::apply_user;
 
+use scootui::app_color::{Accent, Palette};
 use scootui::color::Color;
 use scootui::effects::{FillStyle, ShadowStyle};
 use scootui::motion::{Curve, DEFAULT_BOUNCE, MAX_DURATION_MS, Timing};
@@ -67,8 +68,8 @@ use scootui::theme::Theme;
 /// `popup-size` default (`clamp(1, 256, (pt*4+1)/3)`).
 pub const DEFAULT_FONT_SIZE_PX: f32 = 13.0;
 /// The default panel corner radius, in logical pixels (scaled with the
-/// output, as the border and the font are).
-pub const DEFAULT_RADIUS: u32 = 8;
+/// output, as the border and the font are): the shared surface radius.
+pub const DEFAULT_RADIUS: u32 = scootui::surface::RADIUS;
 /// How long the panel's motion runs when a look asks for motion and names no
 /// duration, in milliseconds: shorter than the notification cards' default
 /// because the panel is large and opens on a keypress.
@@ -122,6 +123,13 @@ pub struct Look {
     pub motion_ms: u32,
     /// The spring's overshoot (`motion-bounce`, 0 to 1).
     pub motion_bounce: f32,
+    /// Whether rows carry their app's color (`app-accent`, on by
+    /// default): the letter tile in it, and its wash across the selected
+    /// row. Off, tiles take `accent` and the row is the plain selection.
+    pub app_accent: bool,
+    /// The app colors on this look's surface, built by [`Look::settle`]
+    /// once the colors are final; `None` with `app_accent` off.
+    pub apps: Option<Palette>,
 }
 
 impl Look {
@@ -164,6 +172,46 @@ impl Look {
     pub fn fill_stops(&self) -> (Color, Color) {
         self.fill.stops(self.surface)
     }
+
+    /// Builds [`Look::apps`] from the final `surface` and `foreground`:
+    /// run once whatever changes them (the layer, the per-invocation
+    /// colors) has run, never per paint.
+    pub fn settle(&mut self) {
+        self.apps = self
+            .app_accent
+            .then(|| Palette::new(self.surface, self.theme.foreground));
+    }
+
+    /// The color `app` (a row's label) carries, if app colors are on and
+    /// the name has anything in it. A table read: no search, no
+    /// allocation.
+    pub fn app_color(&self, app: &str) -> Option<Accent> {
+        self.apps.as_ref().and_then(|apps| apps.of(app))
+    }
+
+    /// The app's wash across the selected row, `row_width` device pixels
+    /// wide with its text starting `text_x` pixels in: the app's color and
+    /// the edge strength to paint it at. The shared
+    /// [`WASH_ALPHA`](scootui::surface::WASH_ALPHA), lowered until the
+    /// selected-row ink still reads at 4.5:1 where the text begins (a
+    /// loud `selection` fill keeps less of the wash, or none). `None`
+    /// with app colors off, for a nameless row, or when no strength reads.
+    pub fn row_wash(&self, app: &str, row_width: u32, text_x: u32) -> Option<(Color, u8)> {
+        let accent = self.app_color(app)?;
+        let base = self.selection_fill();
+        let ink = self.theme.background;
+        let reach = scootui::surface::wash_reach(row_width).max(1);
+        let left = reach.saturating_sub(text_x);
+        let mut alpha = scootui::surface::WASH_ALPHA;
+        while alpha > 0 {
+            let at = (u32::from(alpha) * left / reach) as u8;
+            if ink.contrast_ratio(base.mix(accent.fill, at)) >= 4.5 {
+                return Some((accent.fill, alpha));
+            }
+            alpha = alpha.saturating_sub(8);
+        }
+        None
+    }
 }
 
 impl Default for Look {
@@ -186,6 +234,8 @@ impl Default for Look {
             motion: Curve::None,
             motion_ms: DEFAULT_MOTION_MS,
             motion_bounce: DEFAULT_BOUNCE,
+            app_accent: true,
+            apps: Some(Palette::new(theme.background, theme.foreground)),
         }
     }
 }
@@ -265,6 +315,7 @@ pub fn parse(text: &str) -> (Look, Vec<String>) {
         }
         apply(look_dotless(&mut look, key), "", key, value, &mut notes);
     }
+    look.settle();
     (look, notes)
 }
 
@@ -319,6 +370,8 @@ enum Slot<'a> {
     Motion(&'a mut Curve),
     MotionMs(&'a mut u32),
     MotionBounce(&'a mut f32),
+    /// A boolean (`app-accent`).
+    Flag(&'a mut bool),
     /// An allowlisted key the panel draws nothing with (`border`,
     /// `accent-fg`): validated above, then dropped.
     Ignore,
@@ -396,6 +449,10 @@ impl Slot<'_> {
                     _ => notes.push(format!("`{dotted}` is not a bounce: value ignored")),
                 }
             }
+            Slot::Flag(slot) => match value.as_bool() {
+                Some(flag) => *slot = flag,
+                None => notes.push(format!("`{dotted}` is not true or false: value ignored")),
+            },
             Slot::IconTheme(slot) => match value.as_str() {
                 Some(theme) if is_icon_theme(theme) => *slot = theme.to_owned(),
                 _ => notes.push(format!("`{dotted}` is not an icon theme: value ignored")),
@@ -437,6 +494,7 @@ fn look_dotless<'a>(look: &'a mut Look, key: &str) -> Option<Slot<'a>> {
         "motion" => Some(Slot::Motion(&mut look.motion)),
         "motion-duration-ms" => Some(Slot::MotionMs(&mut look.motion_ms)),
         "motion-bounce" => Some(Slot::MotionBounce(&mut look.motion_bounce)),
+        "app-accent" => Some(Slot::Flag(&mut look.app_accent)),
         _ => None,
     }
 }

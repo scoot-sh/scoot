@@ -250,7 +250,7 @@ failure.
 
 The panel reads `<state>/look/launch.toml` at every open: the
 thirteen shell-app color roles plus `font`, `font-size`, `opacity`,
-`radius`, `[icons] theme` and the optional depth and motion keys (see
+`radius`, `[icons] theme`, `app-accent` and the optional depth and motion keys (see
 [Depth and motion](#depth-and-motion)), merged per key as flags, then this file,
 then the look, then the built-ins. A refused key keeps its default
 and is reported; a missing layer is the defaults with one warning.
@@ -264,8 +264,9 @@ and is reported; a missing layer is the defaults with one warning.
 | Selected row fill / text | `selection` / `selection-text` (defaults `accent` / `background`); `selection` fills only that row |
 | Panel border | `focus` (default `accent`) |
 | Caret, entry focus ring, select-all | `accent` (select-all text in `accent-fg`), never `selection` |
-| Letter tile | `accent` with `accent-fg` ink; on the selected row inverted (`selection-text` fill, the row fill as ink) |
-| Corners | `radius`, for the panel, the selection highlight, the search field's focus ring and the inverted match chip (at most half a row) |
+| Letter tile | the app's own color (see [App colors](#app-colors)); with `app-accent = false`, `accent` with `accent-fg` ink, inverted on the selected row (`selection-text` fill, the row fill as ink) |
+| Selected row wash | the app's color across the row's left (see [App colors](#app-colors)) |
+| Corners | `radius` (default 8, the shared surface radius), for the panel, the selection highlight, the search field's focus ring and the inverted match chip (at most half a row) |
 | Size | `font-size` (the look's popup size) |
 | Spacing | derived from `font-size` and `radius`: no keys |
 | Shadow, fill | `shadow`, `fill` (see [Depth](#depth)) |
@@ -296,6 +297,34 @@ name beside it and its match highlighted. A light look draws the same
 panel from the same roles:
 
 ![The launcher panel in a light look, with a terminal PNG icon, a browser SVG icon, and a letter tile, light look](../../../assets/scootlaunch-music-desk.png)
+
+### App colors
+
+Each app has one color, the same one its notification cards and its
+notification-center group carry. In the launcher:
+
+- a letter tile (an entry with no icon) is filled with the app's color, the
+  letter in whichever of the look's `foreground` or `surface` reads better
+  on it;
+- the selected row carries the app's color across its left, fading out
+  58% of the way across, over the `selection` fill.
+
+The color comes from the entry's name, so `Firefox` is the same color in
+every look and on every machine; its lightness is picked per look so the
+tile reaches 3:1 on the panel. The wash starts at 22% and is lowered
+(down to none) until `selection-text` still reads at 4.5:1 where the row's
+text begins, so a look with a strong `selection` color keeps less of it.
+
+Type: boolean. Default: `true`. Set it in the look's `[apps.scootlaunch]`
+table (or by hand in `launch.toml`); it takes effect at the next open.
+
+```toml
+[apps.scootlaunch]
+app-accent = false   # tiles in accent, plain selected row
+```
+
+> **Symptom:** every letter tile is the same color and the selected row has
+> no tint. The look sets `app-accent = false`, or the entry's name is empty.
 
 ## Depth and motion
 

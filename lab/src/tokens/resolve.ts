@@ -368,7 +368,15 @@ function shellLook(look: Look, r: ResolvedLook, name: string, defaultMs: number)
   }
 }
 
-export const launchLook = (look: Look, r: ResolvedLook) => shellLook(look, r, "scootlaunch", 160)
+export interface LaunchLook extends ShellLook {
+  /** Rows carry their app's color (`app-accent`, scootlaunch look.rs): the tile, and the selected row's wash. */
+  appAccent: boolean
+}
+
+export const launchLook = (look: Look, r: ResolvedLook): LaunchLook => ({
+  ...shellLook(look, r, "scootlaunch", 160),
+  appAccent: bool(app(look, "scootlaunch")["app-accent"], true),
+})
 
 export interface NotifyLook extends ShellLook {
   enter: "slide" | "fade" | "scale" | "drop"

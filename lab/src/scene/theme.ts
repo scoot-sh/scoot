@@ -19,7 +19,7 @@ import {
   type CompositorLook,
   type NotifyLook,
   type ResolvedLook,
-  type ShellLook,
+  type LaunchLook,
 } from "../tokens/resolve"
 import type { Look, Shadow } from "../tokens/schema"
 
@@ -28,7 +28,7 @@ export interface Theme {
   r: ResolvedLook
   comp: CompositorLook
   bar: BarLook
-  launch: ShellLook
+  launch: LaunchLook
   notify: NotifyLook
   desktop: DesktopConfig
   /** Lab tokens in effect (empty in native-only mode). */

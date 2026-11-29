@@ -28,8 +28,9 @@ use crate::paint::Span;
 #[cfg(test)]
 mod tests;
 
-/// Default padding on each side of a module, in logical pixels.
-pub const DEFAULT_PADDING: u32 = 8;
+/// Default padding on each side of a module, in logical pixels: one
+/// spacing step, the shared compact pad (popups pad by it too).
+pub const DEFAULT_PADDING: u32 = scootui::surface::PAD_COMPACT;
 /// Default space between neighbouring modules, in logical pixels.
 pub const DEFAULT_SPACING: u32 = 0;
 /// A `"|"` entry in a `left`/`center`/`right` list: where a separator goes.

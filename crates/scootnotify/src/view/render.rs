@@ -354,7 +354,7 @@ fn paint_card(
     };
     // The app's color across the left of the card, fading out.
     if let Some(wash) = card.wash {
-        let reach = surface.0.width * lay::WASH_REACH_PCT / 100;
+        let reach = scootui::surface::wash_reach(surface.0.width);
         canvas.fill_rounded_hfade(region(surface.0), surface.1, wash, lay::WASH_ALPHA, reach);
     }
     // The lit top edge: one row of light inside the ring, dark looks only.

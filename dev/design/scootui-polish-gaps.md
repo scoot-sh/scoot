@@ -9,6 +9,16 @@ Inputs: the design-lab inventory and the two research notes behind it
 desktop HIGs). Nothing here is a backlog entry yet. The ids are stable so
 entries filed later can name them.
 
+Two rules judge every item here (the user, 2026-11-29; `CLAUDE.md`,
+Vision): **the default is the product** (a change is judged on a
+full-desktop zero-config screenshot, all surfaces together, not the
+component alone) and **lab == native** (the lab and the crates change in
+the same PR, and `lab/src/fidelity.ts` names what still differs). Two
+pieces now carry the family resemblance and every new surface should use
+them rather than numbers of its own: `scootui::surface` (spacing step,
+pads, radii, the hover lift, the app wash, the frosted backdrop token) and
+`scootui::app_color` (one color per app, from `scoot_look::app_color`).
+
 Constraints every proposal keeps (from `CLAUDE.md`): pixman/software
 rendering must keep working and GPU-free operation is a hard requirement;
 no heap allocation per frame or per event; damage-limited redraws;

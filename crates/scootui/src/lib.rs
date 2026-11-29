@@ -52,6 +52,7 @@ compile_error!(
      (dev/README.md)"
 );
 
+pub mod app_color;
 pub mod bar;
 pub mod class;
 pub mod color;
@@ -64,6 +65,7 @@ pub mod output;
 pub mod outputs;
 pub mod paint;
 pub mod region;
+pub mod surface;
 pub mod text;
 pub mod theme;
 

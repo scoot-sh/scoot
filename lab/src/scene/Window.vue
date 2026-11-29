@@ -18,16 +18,23 @@ import Music from "./clients/Music.vue"
 import Chat from "./clients/Chat.vue"
 import { mix } from "../tokens/color"
 import { OUTPUTS, state } from "../state"
+import { appColor } from "../tokens/app-color"
 import { injectWallpaper } from "./wallpaper"
 
 const props = defineProps<{ rect: Rect; model: WindowModel; focused: boolean; transition: string; agent?: boolean }>()
 const t = useTheme()
 
 const ring = computed(() => {
-  const c = t.value.comp
-  const gap = t.value.desktop.layout.gap
+  const th = t.value
+  const c = th.comp
+  const gap = th.desktop.layout.gap
   const width = clampRing(props.focused ? c.ringWidth : c.ringInactiveWidth, gap)
-  return { width, color: props.focused ? c.activeColor : c.inactiveColor }
+  // gap:ring-app-tint (evaluated, not shipped): the focused ring takes a
+  // little of the window's app color (tokens/app-color.ts).
+  const tint = props.focused && th.fx("ring-app-tint") ? (th.lab["ring-tint"] ?? 0) : 0
+  const own = tint > 0 ? appColor(props.model.app, th.r.palette.background, th.r.palette.foreground) : null
+  const active = own ? mix(c.activeColor, own.fill, tint * 255) : c.activeColor
+  return { width, color: props.focused ? active : c.inactiveColor }
 })
 const radius = computed(() => clampRadius(t.value.comp.cornerRadius, props.rect.w, props.rect.h))
 

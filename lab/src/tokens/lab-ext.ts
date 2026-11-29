@@ -63,14 +63,14 @@ export interface LabExt {
   parallax?: number
   /** Inner-glow alpha of the focus ring, 0..0.6. */
   "ring-glow"?: number
+  /** How much of the focused window's app color the focus ring takes, 0..0.5 (evaluated for the app-color PR, not shipped). */
+  "ring-tint"?: number
   /** Strip glyph in notification headers pointing at the sender's column. */
   "notify-origin"?: boolean
   /** The agent's cursor, ring and bar chip color. */
   "agent-color"?: string
   /** Launcher layout: scootlaunch's today, or Spotlight-style. */
   "launcher-style"?: "native" | "spotlight"
-  /** Per-app OKLCH accent on launcher tiles (notifications use it in the header card). */
-  "app-accents"?: boolean
   /** The wallpaper as a scene spec (src/wallpaper/): rendered live, re-themed by the palette. */
   "wallpaper-scene"?: SceneSpec
   /** baked = translucent windows show the pre-blurred wallpaper. */
@@ -127,9 +127,9 @@ export const LAB_LEAVES: LabLeaf[] = [
   { key: "color-emoji", gap: "color-emoji", kind: "bool", help: "color emoji in notification text" },
   { key: "parallax", gap: "wallpaper-parallax", kind: "float", min: 0, max: 0.5, step: 0.01, help: "wallpaper scroll / strip scroll" },
   { key: "ring-glow", gap: "ring-glow", kind: "alpha", min: 0, max: 0.6, step: 0.02, help: "inner line of the focus ring" },
+  { key: "ring-tint", gap: "ring-app-tint", kind: "alpha", min: 0, max: 0.5, step: 0.05, help: "focused ring takes this much of the window's app color" },
   { key: "notify-origin", gap: "notify-origin", kind: "bool", help: "column glyph in notification headers" },
   { key: "agent-color", gap: "agent-presence", kind: "color", help: "agent cursor, ring and chip" },
-  { key: "app-accents", gap: "app-accents", kind: "bool", help: "per-app OKLCH color on launcher tiles" },
   { key: "launcher-style", gap: "spotlight-launcher", kind: "enum", options: ["native", "spotlight"], help: "spotlight = upper third, large field" },
   { key: "wallpaper-scene", gap: "procedural-wallpaper", kind: "scene", help: "scene spec JSON (lab.describeCatalog())" },
   { key: "window-glass", gap: "window-glass", kind: "enum", options: ["none", "baked"], help: "baked: translucent windows over the pre-blurred wallpaper" },
@@ -141,9 +141,11 @@ export const LAB_LEAF_BY_KEY: ReadonlyMap<string, LabLeaf> = new Map(LAB_LEAVES.
 /**
  * Lab tokens whose effect scoot now draws natively, so a look no longer
  * needs them: read quietly and dropped. `minimap` is scootbar's `minimap`
- * module, placed in the look's bar.toml.
+ * module, placed in the look's bar.toml; `app-accents` is the shared app
+ * color (scoot-look app_color.rs), on by default in the launcher
+ * (`app-accent`) and the notifier (`card.app-accent`).
  */
-export const RETIRED_LAB_KEYS: ReadonlySet<string> = new Set(["minimap"])
+export const RETIRED_LAB_KEYS: ReadonlySet<string> = new Set(["minimap", "app-accents"])
 
 /** Whether a lab token is set to something that changes the picture. */
 export function labKeyActive(ext: LabExt, key: LabKey): boolean {

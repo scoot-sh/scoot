@@ -130,8 +130,8 @@ color roles plus face, size, opacity and radius. `scootnotify`,
 and `motion-bounce` (`scootbar` as `bar.motion`, `bar.motion-duration-ms`
 and `bar.motion-bounce`). `scootnotify` alone
 takes `card.enter`, `card.exit`, `card.mark`, `card.shape`,
-`card.app-accent`, `title.weight` and `title.spacing`; the others refuse
-what they do not read, since they would report an unknown key on every
+`card.app-accent`, `title.weight` and `title.spacing`, and `scootlaunch`
+alone takes `app-accent`; the others refuse what they do not read, since they would report an unknown key on every
 load.
 
 Every allowlisted key has a value kind, checked at parse. No key's
@@ -168,6 +168,7 @@ value gets only a length check.
 | `scootnotify` `card.mark` | `none`, `stripe`, `dot` or `badge` |
 | `scootnotify` `card.shape` | `rounded` or `pill` |
 | `scootnotify` `card.app-accent` | `true` (default) or `false` |
+| `scootlaunch` `app-accent` | `true` (default) or `false` |
 | `scootnotify` `title.weight` | whole number, 100 to 900 |
 | `scootnotify` `title.spacing` | whole number, -2 to 8 |
 

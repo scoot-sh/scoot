@@ -201,6 +201,11 @@ pub const LAUNCH_DEPTH_KEYS: &[&str] = &[
     "motion-bounce",
 ];
 
+/// The launcher's own keys past its depth and motion ones: `app-accent`,
+/// whether rows carry their app's color (the letter tile, and the wash
+/// across the selected row).
+pub const LAUNCH_KEYS: &[&str] = &["app-accent"];
+
 /// The depth keys `scootbar` reads, as dotted look keys under `[bar]`:
 /// the shadow under the bar and its popups, how their fill is laid
 /// down, and the popup entrance motion. They are not in the shared list
@@ -282,7 +287,11 @@ pub fn allows(app: &str, key: &str) -> bool {
         "scoot" => SCOOT_ALLOWLIST.contains(&key) || is_wallpaper_override_key(key),
         "scootbar" => SCOOTBAR_ALLOWLIST.contains(&key) || BAR_DEPTH_KEYS.contains(&key),
         "scootnotify" => SHELL_APP_ALLOWLIST.contains(&key) || NOTIFY_DEPTH_KEYS.contains(&key),
-        "scootlaunch" => SHELL_APP_ALLOWLIST.contains(&key) || LAUNCH_DEPTH_KEYS.contains(&key),
+        "scootlaunch" => {
+            SHELL_APP_ALLOWLIST.contains(&key)
+                || LAUNCH_DEPTH_KEYS.contains(&key)
+                || LAUNCH_KEYS.contains(&key)
+        }
         "scootgreet" => SHELL_APP_ALLOWLIST.contains(&key),
         _ => false,
     }
@@ -404,8 +413,8 @@ pub enum ValueKind {
     ImagePath,
     /// At most two identifiers (the bar's `MAX_FALLBACKS`).
     FontList,
-    /// A TOML boolean. `workspaces.disc` and the notifier's
-    /// `card.app-accent` take one today; the kind
+    /// A TOML boolean. `workspaces.disc`, the notifier's
+    /// `card.app-accent` and the launcher's `app-accent` take one today; the kind
     /// exists so adding one cannot fall back to an unchecked scalar.
     Bool,
 }
@@ -523,6 +532,7 @@ pub fn value_kind(app: &str, key: &str) -> Option<ValueKind> {
             "card.mark" if app == "scootnotify" => Some(ValueKind::Enum(CARD_MARKS)),
             "card.shape" if app == "scootnotify" => Some(ValueKind::Enum(CARD_SHAPES)),
             "card.app-accent" if app == "scootnotify" => Some(ValueKind::Bool),
+            "app-accent" if app == "scootlaunch" => Some(ValueKind::Bool),
             "title.weight" if app == "scootnotify" => Some(ValueKind::IntRange {
                 min: TITLE_WEIGHT_RANGE.0,
                 max: TITLE_WEIGHT_RANGE.1,

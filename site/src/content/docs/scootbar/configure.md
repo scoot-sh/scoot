@@ -663,7 +663,7 @@ motion-bounce = 0.6
   the corners clickable.
 - **Popups round separately**: `[bar] radius` never rounds a popup; that is
   `[bar] popup-radius` ([Popups](./modules.md#popups)), which follows this radius when
-  unset.
+  unset (8 under a square bar).
 
 ### Effects over any look
 

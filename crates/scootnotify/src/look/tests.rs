@@ -458,7 +458,7 @@ fn the_wash_and_the_lit_edge_keep_the_text_legible_in_every_shipped_look() {
         for app in [
             "foot", "scoot", "claude", "Firefox", "UPower", "Slack", "cargo", "mpv",
         ] {
-            let accent = crate::look::style::app_accent(app, look.surface, look.theme.foreground)
+            let accent = scootui::app_color::app_accent(app, look.surface, look.theme.foreground)
                 .map_or(look.theme.accent, |accent| accent.fill);
             let fill = look.fill_stops();
             let wash = card_wash(&look, accent);
@@ -486,6 +486,53 @@ fn the_wash_and_the_lit_edge_keep_the_text_legible_in_every_shipped_look() {
     assert!(dark >= 1, "at least one shipped look is dark");
 }
 
+/// A notification-center group's header row carries the app's wash, as
+/// its cards do: the app name (foreground) and the count beside it (its
+/// resolved quiet ink, measured where the name begins, left of where the
+/// count sits and so under a stronger wash) still read at 4.5:1 where the name begins, on the plain row
+/// and under the hover and focus fills, in every shipped look.
+#[test]
+fn the_center_group_wash_keeps_its_header_legible_in_every_shipped_look() {
+    use crate::center::layout::{FOCUS_INSET, INDENT, PAD};
+    use scootui::surface::wash_at;
+    let looks = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../looks");
+    let catalog = scoot_look::catalog::discover_ordered(&[(looks, scoot_look::Origin::Shipped)]);
+    let sources = catalog.sources();
+    let mut checked = 0;
+    for name in sources.keys() {
+        let resolved = scoot_look::resolve(&sources, name).expect("a shipped look resolves");
+        let fragment = scoot_look::render_notify(&resolved, &scoot_look::RenderInputs::default())
+            .expect("notify.toml renders");
+        let (look, _) = parse(&fragment);
+        assert!(look.app_accent, "{name}: app accents on by default");
+        let ladder = look.ladder();
+        // The default 400 px panel with a 1 px ring: the row's wash spans
+        // the content plus the focus inset either side.
+        let wash_w = 400 - 2 - 2 * PAD + 2 * FOCUS_INSET;
+        let alpha = wash_at(FOCUS_INSET + INDENT, wash_w);
+        for app in [
+            "foot", "scoot", "claude", "Firefox", "UPower", "Slack", "cargo", "mpv",
+        ] {
+            let accent = scootui::app_color::app_accent(app, look.surface, look.theme.foreground)
+                .expect("an accent");
+            for (state, base) in [
+                ("rest", look.surface),
+                ("hover", look.over_surface(ladder.hover)),
+                ("focus", look.over_surface(ladder.selected)),
+            ] {
+                let under = base.mix(accent.fill, alpha);
+                let title = look.theme.foreground.contrast_ratio(under);
+                let ink = crate::center::layout::header_ink(&look, Some(accent.fill), alpha);
+                let count = ink.contrast_ratio(under);
+                assert!(title >= 4.5, "{name} {app} {state}: name {title:.2}:1");
+                assert!(count >= 4.5, "{name} {app} {state}: count {count:.2}:1");
+            }
+        }
+        checked += 1;
+    }
+    assert!(checked >= 8, "{checked}");
+}
+
 /// A critical card's "!" badge reads in every shipped look: the urgent
 /// disc at 3:1 on the card it sits on (WCAG's graphical-object bar), and
 /// the "!" on it at 4.5:1.
@@ -501,7 +548,7 @@ fn the_critical_badge_reads_in_every_shipped_look() {
             .expect("notify.toml renders");
         let (look, _) = parse(&fragment);
         let badge =
-            crate::look::style::Accent::on(look.theme.urgent, look.theme.foreground, look.surface);
+            scootui::app_color::Accent::on(look.theme.urgent, look.theme.foreground, look.surface);
         for stop in [look.fill_stops().0, look.fill_stops().1] {
             let disc = badge.fill.contrast_ratio(stop);
             assert!(

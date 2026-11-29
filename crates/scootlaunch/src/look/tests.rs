@@ -235,6 +235,61 @@ mod goldens {
         Color::parse(&format!("#{}", &head[..6])).expect("a rrggbb head")
     }
 
+    /// App colors read in every shipped look: each app's tile at 3:1 on
+    /// the panel and its letter at 4.5:1 on the tile; the selected row
+    /// keeps a wash in every look whose selection is a quiet fill, and its
+    /// ink reads at 4.5:1 where the text begins wherever a wash is drawn.
+    #[test]
+    fn app_colors_read_in_every_shipped_look() {
+        let apps = [
+            "foot",
+            "Firefox",
+            "Spotify",
+            "Files",
+            "Calculator",
+            "x",
+            "org.gnome.Nautilus",
+        ];
+        for name in SHIPPED {
+            let fragment =
+                scoot_look::render_launch(&resolved(name), &scoot_look::RenderInputs::default())
+                    .expect("renders");
+            let (look, notes) = crate::look::parse(&fragment);
+            assert!(notes.is_empty(), "{name}: {notes:?}");
+            assert!(look.app_accent, "{name}: app colors on by default");
+            // A typical row: the panel's width at its font less the pads,
+            // with the text a lead, an icon and a gap in.
+            let layout = crate::layout::Layout::new(
+                look.font_size_px,
+                look.radius,
+                scootui::density::Scale::Integer(1),
+            );
+            let width = (30.0 * look.font_size_px) as u32;
+            let row = layout.row(width, 0);
+            let into = layout.text_x(row) - row.x;
+            let mut washed = 0;
+            for app in apps {
+                let accent = look.app_color(app).expect("an accent");
+                let tile = accent.fill.contrast_ratio(look.surface);
+                let letter = accent.ink.contrast_ratio(accent.fill);
+                assert!(tile >= 3.0, "{name} {app}: tile {tile:.2}");
+                assert!(letter >= 4.5, "{name} {app}: letter {letter:.2}");
+                if let Some((wash, alpha)) = look.row_wash(app, row.width, into) {
+                    washed += 1;
+                    let reach = scootui::surface::wash_reach(row.width).max(1);
+                    let at = (u32::from(alpha) * reach.saturating_sub(into) / reach) as u8;
+                    let under = look.selection_fill().mix(wash, at);
+                    let ink = look.theme.background.contrast_ratio(under);
+                    assert!(ink >= 4.5, "{name} {app}: row ink {ink:.2}");
+                }
+            }
+            let quiet = look.selection_fill().contrast_ratio(look.surface) < 1.5;
+            if quiet {
+                assert_eq!(washed, apps.len(), "{name}: every app keeps its wash");
+            }
+        }
+    }
+
     #[test]
     fn every_shipped_look_matches_fuzzel() {
         for name in SHIPPED {

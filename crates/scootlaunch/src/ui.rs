@@ -195,6 +195,26 @@ impl Ui {
         self.row_text(row)
     }
 
+    /// The name the shown row's app color is keyed on, or nothing past
+    /// the end: a window row's `app_id` (its generic name, so two windows
+    /// of one app share a color whatever their titles), else the entry
+    /// name, which is what an app's notifications usually carry as their
+    /// app name. No allocation.
+    pub fn row_app(&self, row: usize) -> &str {
+        self.displayed
+            .get(row)
+            .and_then(|shown| self.entries.get(shown.entry))
+            .map_or("", |entry| {
+                match (
+                    &entry.generic_name,
+                    crate::windows::window_number(&entry.id),
+                ) {
+                    (Some(app_id), Some(_)) => app_id.as_str(),
+                    _ => entry.name.as_str(),
+                }
+            })
+    }
+
     /// Feeds one decoded key: `keysym` from the seat, `ctrl` whether
     /// Control is held (the app's own tracking off the modifiers mask),
     /// `text` what the seat decoded (possibly empty, possibly a control

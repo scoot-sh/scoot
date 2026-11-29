@@ -19,6 +19,8 @@ import { computed } from "vue"
 import { state } from "../state"
 import { contrastRatio, mix } from "../tokens/color"
 import { cardAccent, NATIVE_CARD, NATIVE_CENTER as C, nativeColors, primaryFill } from "../tokens/notify"
+import { rgba } from "../tokens/color"
+import { washAt, WASH_ALPHA, WASH_REACH_PCT } from "../tokens/surface"
 import { cssEasing } from "./motion"
 import { cornerShape, surfaceStyle, useTheme } from "./theme"
 
@@ -165,11 +167,31 @@ const cardStyle = computed(() => {
     padding: "10px " + C.pad + "px",
   }
 })
-const groupStyle = (app: string) => ({
-  "--tile": accent(app).fill,
-  "--tile-ink": accent(app).ink,
-  "--primary": primaryFill(n.value.colors.surface, accent(app).fill),
-})
+// The app's wash across a group's header row, as across its cards
+// (center/layout.rs GroupRow::wash), and the count's ink under it
+// (header_ink: dim, else the body ink, else the foreground, the first that
+// reads at 4.5:1 on the plain, hovered and focused row). The lab measures
+// the count's ink where the name starts, the wash's strongest point under
+// any header text; native measures it at the count itself (fidelity.ts,
+// LAB_APPROXIMATIONS).
+function headerInk(wash: string | null) {
+  const nn = n.value
+  const c = col.value
+  const alpha = washAt(C.focusInset + C.entry.indent, C.width - 2 * C.ring - 2 * C.pad + 2 * C.focusInset)
+  const bases = [nn.colors.surface, c.hover, focusFill.value].map((b) => (wash ? mix(b, wash, alpha) : b))
+  const reads = (ink: string) => bases.every((b) => contrastRatio(ink, b) >= 4.5)
+  return [nn.colors.dim, c.body].find(reads) ?? nn.colors.foreground
+}
+const groupStyle = (app: string) => {
+  const wash = n.value.appAccent ? accent(app).fill : null
+  return {
+    "--tile": accent(app).fill,
+    "--tile-ink": accent(app).ink,
+    "--primary": primaryFill(n.value.colors.surface, accent(app).fill),
+    "--count": headerInk(wash),
+    ...(wash ? { "--wash": `linear-gradient(90deg, ${rgba(wash, WASH_ALPHA / 255)}, transparent ${WASH_REACH_PCT}%)` } : {}),
+  }
+}
 const collapsed = (app: string) => state.center.collapsed.includes(app)
 const isFocus = (key: number | string) => state.center.focus === key
 const CHEVRON = "M6 9l6 6 6-6"
@@ -344,6 +366,7 @@ const status = computed(() => {
   margin-top: 0;
 }
 .ghead {
+  background-image: var(--wash, none);
   height: 28px;
   display: flex;
   align-items: center;
@@ -368,7 +391,7 @@ const status = computed(() => {
   color: inherit;
 }
 .n {
-  color: var(--faint);
+  color: var(--count);
   font-variant-numeric: tabular-nums;
 }
 .icon {
@@ -401,7 +424,7 @@ const status = computed(() => {
 }
 .entry.focus,
 .ghead.focus {
-  background: var(--focus);
+  background-color: var(--focus);
   box-shadow: inset 0 0 0 1px var(--hair);
 }
 .dot {

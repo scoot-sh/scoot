@@ -305,8 +305,16 @@ fn rows_draw_the_icon_of_the_desktop_entry_their_app_id_names() {
     let table: toml::Table = fragment.parse().unwrap();
     let colors = table["colors"].as_table().unwrap();
     let color = |key: &str| rgb(colors[key].as_str().unwrap());
-    // Plain rows fill their letter tile with `accent`.
-    let (focus, accent) = (color("focus"), color("accent"));
+    // A letter tile is filled with its window's app color, keyed on the
+    // `app_id` (`gamma`).
+    let focus = color("focus");
+    let gamma = {
+        let ui = |key: &str| scootui::color::Color::parse(colors[key].as_str().unwrap()).unwrap();
+        let fill = scootui::app_color::app_accent("gamma", ui("surface"), ui("foreground"))
+            .expect("an app color")
+            .fill;
+        [fill.r, fill.g, fill.b]
+    };
     let em = table["font-size"].as_integer().unwrap() as f32;
     panel.wait_shown(focus);
     std::thread::sleep(Duration::from_millis(500));
@@ -319,7 +327,7 @@ fn rows_draw_the_icon_of_the_desktop_entry_their_app_id_names() {
     // Row 0 Alpha Doc: its app id `alpha` is a desktop id, with the
     // terminal PNG. Row 1 Beta Doc: `Beta-Class` is only a
     // StartupWMClass, with the browser SVG. Row 2 Gamma Doc: no entry,
-    // and the theme has no `gamma`, so the letter tile in the accent.
+    // and the theme has no `gamma`, so the letter tile in its app color.
     let count = |row: u32, wanted: &dyn Fn([u8; 3]) -> bool| {
         let y = list_y + row * g.row_h + g.row_h.saturating_sub(g.side) / 2;
         let mut n = 0u32;
@@ -334,7 +342,7 @@ fn rows_draw_the_icon_of_the_desktop_entry_their_app_id_names() {
     };
     let terminal = count(0, &|p| p == TERMINAL_ORANGE);
     let browser = count(1, &|p| p == BROWSER_BLUE);
-    let tile = count(2, &|p| p == accent);
+    let tile = count(2, &|p| p == gamma);
     assert!(
         terminal >= g.side * g.side / 2,
         "{terminal} terminal PNG pixels in the Alpha row"
@@ -345,7 +353,7 @@ fn rows_draw_the_icon_of_the_desktop_entry_their_app_id_names() {
     );
     assert!(
         tile >= g.side * g.side / 2,
-        "{tile} accent tile pixels in the Gamma row"
+        "{tile} app-color tile pixels in the Gamma row"
     );
     // And the rows do not share icons: Beta's row has no terminal
     // orange, Alpha's no browser blue.

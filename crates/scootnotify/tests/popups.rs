@@ -419,7 +419,7 @@ fn a_card_style_look_marks_the_card_without_moving_it() {
     // hold all three.
     let ink = scootui::color::Color::parse(FOREGROUND).unwrap();
     let surface = scootui::color::Color::parse(SURFACE).unwrap();
-    let accent = scootnotify::look::style::app_accent("a", surface, ink)
+    let accent = scootui::app_color::app_accent("a", surface, ink)
         .expect("an accent")
         .fill;
     let want = [accent.r, accent.g, accent.b];
@@ -616,7 +616,7 @@ fn pixels_per_card_state() {
     // washed in (the gradient's first rows, so within a step or two).
     let surface = scootui::color::Color::parse(SURFACE).unwrap();
     let foreground = scootui::color::Color::parse(FOREGROUND).unwrap();
-    let accent = scootnotify::look::style::app_accent("a", surface, foreground)
+    let accent = scootui::app_color::app_accent("a", surface, foreground)
         .expect("an accent")
         .fill;
     // Past the wash's reach (58% across), the top of the fill is the
@@ -681,7 +681,7 @@ fn pixels_per_card_state() {
         let pixels = session.scoot_screenshot(1);
         let surface = scootui::color::Color::parse(SURFACE).unwrap();
         let foreground = scootui::color::Color::parse(FOREGROUND).unwrap();
-        let accent = scootnotify::look::style::app_accent("c", surface, foreground)
+        let accent = scootui::app_color::app_accent("c", surface, foreground)
             .expect("an accent")
             .fill;
         let fill = surface.mix(accent, scootui::theme::StateColors::SELECTED);

@@ -490,7 +490,7 @@ fn app_accents_follow_the_look_switch() {
             &Wall::utc(),
         )
     };
-    let own = crate::look::style::app_accent("firefox", on.surface, on.theme.foreground).unwrap();
+    let own = scootui::app_color::app_accent("firefox", on.surface, on.theme.foreground).unwrap();
     assert_eq!(lay(&on).cards[0].accent, own);
     assert_eq!(lay(&off).cards[0].accent.fill, off.theme.accent);
     // The first button's tint is the accent on the ladder over the surface.

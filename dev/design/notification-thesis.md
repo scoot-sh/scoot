@@ -43,6 +43,28 @@ is scoot's own is everything above: the card leads back to its window,
 updates in place, follows the desktop's look and treats urgency as the
 compositor's call.
 
+## Principles every direction is held to
+
+Two standing rules from the user (2026-11-29), shared with the rest of the
+desktop (`CLAUDE.md`, Vision):
+
+- **The default is the product.** "Out of the box, with zero settings
+  touched, the whole desktop — windows, bar, menu/launcher, notifications,
+  center, toasts, pickers — must look incredible TOGETHER. Everything stays
+  flexible and overridable, but the default is the product." A card is
+  judged on a full-desktop default screenshot (windows, the bar, the stack,
+  the center, the launcher), not alone.
+- **Lab == native.** The lab's mocks and tokens and the native crates
+  change in the same PR; `lab/src/fidelity.ts` names any remaining
+  difference.
+
+What makes the family read as one: one app color everywhere the app
+appears (`scoot_look::app_color`, wrapped by `scootui::app_color`: the
+card's tile and wash, the center's groups, the launcher's tiles and
+selected row), and one surface language (`scootui::surface`: the 8 px
+step, 16 px floating pad, radii, the hover lift, the wash, the frosted
+backdrop token).
+
 ## Visual baseline
 
 Every direction starts from all five:

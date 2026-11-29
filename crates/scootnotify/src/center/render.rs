@@ -264,6 +264,19 @@ pub fn paint(
                 {
                     hairline_at(&mut window, rect, hairline, body_dev);
                 }
+                // The app's wash across the header row, over any focus or
+                // hover fill, as across the app's cards.
+                if let Some(wash) = group.wash
+                    && let Some(rect) = clipped(body_dev, wash_rect(panel, row), window.height())
+                {
+                    window.fill_rounded_hfade(
+                        region(rect),
+                        body_dev.len(FOCUS_RADIUS),
+                        wash,
+                        scootui::surface::WASH_ALPHA,
+                        scootui::surface::wash_reach(rect.width),
+                    );
+                }
                 if let Some(rect) = clipped(body_dev, group.tile, window.height()) {
                     fill_card(&mut window, rect, small, group.accent.fill, 255);
                     let mut buf = [0u8; 4];
@@ -299,7 +312,7 @@ pub fn paint(
                     text,
                     &mut window,
                     &group.count,
-                    look.theme.dim,
+                    group.count_ink,
                     look,
                     meta,
                     clip,
@@ -457,6 +470,16 @@ pub fn fade(pixels: &mut [u8], alpha: u8) {
 
 /// A logical rect in the body's window as a device rect cut to the
 /// window's rows; `None` when none of it shows.
+/// A group header's wash: the row's own box, reaching [`FOCUS_INSET`] past
+/// the content either side like its focus fill.
+pub(crate) fn wash_rect(panel: &Panel, row: &Row) -> Rect {
+    Rect {
+        x: panel.content_x.saturating_sub(FOCUS_INSET),
+        width: panel.content_w + 2 * FOCUS_INSET,
+        ..row.rect
+    }
+}
+
 fn clipped(dev: Dev, rect: Rect, height: u32) -> Option<Rect> {
     let y0 = dev.y(i64::from(rect.y));
     let y1 = dev.y(i64::from(rect.y) + i64::from(rect.height));
@@ -527,7 +550,7 @@ fn paint_switch(
         rect.x + gap
     };
     let ink = if on {
-        crate::look::style::Accent::on(accent, look.theme.foreground, look.surface).ink
+        scootui::app_color::Accent::on(accent, look.theme.foreground, look.surface).ink
     } else {
         look.body_ink()
     };

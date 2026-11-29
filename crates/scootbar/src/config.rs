@@ -100,7 +100,8 @@ pub struct Config {
     pub radius: u32,
     /// The popup's corner radius, in logical pixels: 0 to [`MAX_RADIUS`],
     /// cut back per popup to what it holds. Unset it follows the bar's
-    /// radius. No flag: config file only.
+    /// radius, or [`scootui::surface::RADIUS`] under a square bar. No flag:
+    /// config file only.
     #[cfg(feature = "popup")]
     pub popup_radius: u32,
     /// The background's alpha: 255 opaque, 0 transparent.
@@ -144,8 +145,10 @@ impl Default for Config {
             motion: Curve::None,
             motion_ms: DEFAULT_DURATION_MS,
             motion_bounce: DEFAULT_BOUNCE,
+            // The bar is square by default, so its popups take the shared
+            // floating-surface radius (as an unset `popup-radius` does).
             #[cfg(feature = "popup")]
-            popup_radius: 0,
+            popup_radius: scootui::surface::RADIUS,
             #[cfg(feature = "popup")]
             tooltip_delay: DEFAULT_TOOLTIP_DELAY,
             modules: Settings::default(),
@@ -1267,7 +1270,10 @@ impl File {
         };
         #[cfg(feature = "popup")]
         let popup_radius = match bar.popup_radius {
-            // Unset, the popup follows the bar's own radius.
+            // Unset, the popup follows the bar's own radius; a square bar's
+            // popups take the shared floating-surface radius, as the
+            // launcher and the cards do.
+            None if radius == 0 => scootui::surface::RADIUS,
             None => radius,
             Some(popup_radius) if popup_radius <= MAX_RADIUS => popup_radius,
             Some(popup_radius) => {

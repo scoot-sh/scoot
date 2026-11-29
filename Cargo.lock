@@ -1174,6 +1174,7 @@ dependencies = [
  "base64",
  "png",
  "rustix 1.1.6",
+ "scoot-look",
  "scoot-rt",
  "scootbg-mem",
  "serde",
