@@ -181,6 +181,7 @@ Shared foundation ([epic](resolved/extract-scootui-done.md)):
 - [A headless greetd login for agents](greet-headless-login.md) (candidate early ticket), [the supervisor and the agreety fallback](greet-greetd-client.md)
 - [The screen](greet-ui.md), [users and sessions](greet-users-sessions.md), [power](greet-power.md)
 - [NixOS](greet-nixos.md), [packaging, docs and the ISO](greet-packaging-iso.md), [flip the default](greet-default-flip.md)
+- [Themed login and lock screens on scootui](scoot-lock-and-greeter.md) (low, filed 2026-11-29): the visual direction and the lock screen, after scootui input components
 - Only if cage fails the GPU-free check: [spike: scoot as the host](greet-scoot-kiosk-spike.md), then the [core ticket](../../backlog/core/scoot-greeter-mode.md)
 
 ### Live looks (filed 2026-10-12)
