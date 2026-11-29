@@ -11,7 +11,7 @@
 
 import { contrastRatio, mix } from "../tokens/color"
 import { pair, type ContrastPair } from "../tokens/contrast"
-import { cardColors } from "../tokens/notify"
+import { cardAccent, nativeColors, primaryFill } from "../tokens/notify"
 import type { Palette } from "../tokens/resolve"
 import type { Theme } from "./theme"
 
@@ -116,20 +116,15 @@ export function drawnPairs(t: Theme, under: { bar?: string | null; desktop?: str
   const m = selectedMatch(l.colors, row.bg)
   add("launcher", "match on selected row", m.color, m.bg === "transparent" ? row.bg : m.bg, 3.0, 45, "matched characters on the selected row")
 
-  // scootnotify: the native card, or the header card (gap:notify-header-card).
+  // scootnotify: the header-first card (NotifyStack.vue, tokens/notify.ts).
   const n = t.notify
-  const header = t.fx("notify-header-card") && t.lab["notify-card"] === "header"
   const card = panelFill(n.fillStops, n.opacity, n.colors.foreground, desk)
-  if (header) {
-    const fill = t.fx("surface-levels") && t.lab["surface-2"] ? t.lab["surface-2"] : n.colors.surface
-    const c = cardColors(fill, n.colors.foreground, n.colors.dim)
-    add("notifications", "title and body", c.fg, c.fill, 4.5, 75, "header card text")
-    add("notifications", "meta", c.muted, c.fill, 4.5, 60, "header card app name")
-    add("notifications", "time and close", c.faint, c.fill, 3.0, 30, "header card time stamp, close glyph")
-  } else {
-    add("notifications", "body", n.colors.foreground, card, 4.5, 75, "card summary and body")
-    add("notifications", "meta", n.colors.dim, card, 4.5, 60, "card app name and time")
-    add("notifications", "letter badge", n.colors.background, n.colors.dim, 3.0, 45, "app letter when there is no icon")
-  }
+  const c = nativeColors(card, n.colors.foreground, n.colors.dim)
+  add("notifications", "summary", c.fg, card, 4.5, 75, "card summary")
+  add("notifications", "body", c.body, card, 4.5, 60, "card body and app name")
+  add("notifications", "time and close", c.faint, card, 3.0, 30, "card time stamp, close glyph")
+  const tile = n.appAccent ? cardAccent("Screenshot", card, n.colors.foreground) : null
+  if (tile) add("notifications", "app tile", tile.ink, tile.fill, 4.5, 45, "app letter on its accent tile")
+  add("notifications", "first button", c.fg, primaryFill(card, tile?.fill ?? n.colors.accent), 4.5, 60, "first action's label on its accent fill")
   return out
 }

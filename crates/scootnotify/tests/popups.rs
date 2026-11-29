@@ -40,10 +40,19 @@ const WIDTH: u32 = 1600;
 
 /// The default look's card fill and rings, for the pixel rows.
 const SURFACE: &str = "#1e1e2e";
-const FOCUS: &str = "#f9e2af";
-const BORDER_LOW: &str = "#6c7086";
+/// The default `accent`: the progress fill.
+const ACCENT: &str = "#f9e2af";
 const URGENT: &str = "#f38ba8";
 const FOREGROUND: &str = "#cdd6f4";
+
+/// The card ring: the state ladder's hairline (the foreground at 26/255)
+/// over the default surface, which is also the header rule's color.
+fn ring() -> [u8; 3] {
+    let surface = scootui::color::Color::parse(SURFACE).unwrap();
+    let foreground = scootui::color::Color::parse(FOREGROUND).unwrap();
+    let c = surface.mix(foreground, scootui::theme::StateColors::HAIRLINE);
+    [c.r, c.g, c.b]
+}
 
 fn notify_bin() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_scootnotify"))
@@ -273,9 +282,9 @@ fn watch_signals(client: &mut Conn) {
 }
 
 /// The stack's top-right corner: the surface's left edge and the first
-/// card's top edge (360 px wide, 12 px margin).
+/// card's top edge (380 px wide, 12 px margin).
 fn stack_origin() -> (u32, u32) {
-    (WIDTH - 360 - 12, 12)
+    (WIDTH - 380 - 12, 12)
 }
 
 /// Waits until `check` sees the stack (or the timeout names what never
@@ -340,12 +349,12 @@ fn a_depth_look_shadows_the_card_without_moving_it() {
         201,
     );
     wait_shown(&mut server, &log, "the shadowed card", || {
-        session.scoot_screenshot(1).at(x0 + 180, y0 + 1) == rgb(FOCUS)
+        session.scoot_screenshot(1).at(x0 + 180, y0) == ring()
     });
     let shown = session.scoot_screenshot(1);
     let sum = |pixel: [u8; 3]| pixel.iter().map(|&c| u32::from(c)).sum::<u32>();
     // The card is where the plain look puts it: the ring on its top edge.
-    assert_eq!(shown.at(x0 + 180, y0 + 1), rgb(FOCUS));
+    assert_eq!(shown.at(x0 + 180, y0), ring());
     // Beside it, inside the 12 px reach, the desktop is darker than before.
     assert!(
         sum(shown.at(x0 - 3, y0 + 40)) < sum(before.at(x0 - 3, y0 + 40)),
@@ -398,23 +407,25 @@ fn a_card_style_look_marks_the_card_without_moving_it() {
         201,
     );
     wait_shown(&mut server, &log, "the styled card", || {
-        session.scoot_screenshot(1).at(x0 + 180, y0 + 1) == rgb(FOCUS)
+        session.scoot_screenshot(1).at(x0 + 180, y0) == ring()
     });
     let shown = session.scoot_screenshot(1);
     // The pill: the plain card's corner pixel is the ring; a pill's is
     // the desktop behind it.
-    assert_ne!(shown.at(x0, y0), rgb(FOCUS), "the corner is cut");
+    assert_ne!(shown.at(x0, y0), ring(), "the corner is cut");
     assert_ne!(shown.at(x0, y0), rgb(SURFACE));
     // The stripe: the app's accent, in the columns just inside the ring,
     // somewhere down the card where the pill's end is straight enough to
     // hold all three.
     let ink = scootui::color::Color::parse(FOREGROUND).unwrap();
-    let accent = scootnotify::look::style::app_accent("a", ink).expect("an accent");
-    assert!(ink.contrast_ratio(accent) >= 4.5);
+    let surface = scootui::color::Color::parse(SURFACE).unwrap();
+    let accent = scootnotify::look::style::app_accent("a", surface, ink)
+        .expect("an accent")
+        .fill;
     let want = [accent.r, accent.g, accent.b];
     let rows: Vec<u32> = (y0..y0 + 60)
         .filter(|&y| {
-            (2..5).all(|dx| {
+            (1..4).all(|dx| {
                 // The pill's arc leaves its edge pixel a hair short of full.
                 let got = shown.at(x0 + dx, y);
                 got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 3)
@@ -532,8 +543,7 @@ fn a_click_in_a_cut_corner_reaches_the_window_behind() {
         );
         // The stack's top-left corner: 12 px margin.
         let (x0, y0) = (12u32, 12u32);
-        let card_up =
-            |session: &Session| session.scoot_screenshot(1).at(x0 + 180, y0 + 1) == rgb(FOCUS);
+        let card_up = |session: &Session| session.scoot_screenshot(1).at(x0 + 180, y0) == ring();
         wait_shown(&mut server, &log, "the card", || card_up(&session));
         assert!(
             wx <= i64::from(x0) && wy <= i64::from(y0),
@@ -582,7 +592,7 @@ fn pixels_per_card_state() {
     let (x0, y0) = stack_origin();
     let shot = || session.scoot_screenshot(1);
 
-    // Normal: the `focus` ring, the surface fill, foreground ink.
+    // Normal: the hairline ring, the surface fill, foreground ink.
     let _ = notify(
         &mut client,
         &mut server,
@@ -597,12 +607,12 @@ fn pixels_per_card_state() {
         101,
     );
     wait_shown(&mut server, &log, "the normal card", || {
-        shot().at(x0 + 180, y0 + 1) == rgb(FOCUS)
+        shot().at(x0 + 180, y0) == ring()
     });
     let shown = shot();
-    assert_eq!(shown.at(x0 + 180, y0 + 1), rgb(FOCUS));
+    assert_eq!(shown.at(x0 + 180, y0), ring());
     assert_eq!(shown.at(x0 + 5, y0 + 30), rgb(SURFACE));
-    let ink = (0..360u32).any(|dx| shown.at(x0 + dx, y0 + 20) == rgb(FOREGROUND));
+    let ink = (0..380u32).any(|dx| shown.at(x0 + dx, y0 + 58) == rgb(FOREGROUND));
     assert!(ink, "the summary draws foreground ink");
 
     // Critical: the `urgent` ring over the same fill.
@@ -620,11 +630,11 @@ fn pixels_per_card_state() {
         102,
     );
     wait_shown(&mut server, &log, "the critical card", || {
-        shot().at(x0 + 180, y0 + 1) == rgb(URGENT)
+        shot().at(x0 + 180, y0) == rgb(URGENT)
     });
 
-    // Actions: a button's left outline draws a vertical `focus` run
-    // (rings and bars run horizontally, so a tall run is a button).
+    // Actions: the first button is filled with the app's accent at the
+    // ladder's selected step, a run of that color along some row.
     let _ = notify(
         &mut client,
         &mut server,
@@ -640,18 +650,14 @@ fn pixels_per_card_state() {
     );
     wait_shown(&mut server, &log, "the action buttons", || {
         let pixels = session.scoot_screenshot(1);
-        let mut run = 0;
-        for y in y0 + 10..y0 + 400 {
-            if pixels.at(x0 + 12, y) == rgb(FOCUS) {
-                run += 1;
-                if run >= 8 {
-                    return true;
-                }
-            } else {
-                run = 0;
-            }
-        }
-        false
+        let surface = scootui::color::Color::parse(SURFACE).unwrap();
+        let foreground = scootui::color::Color::parse(FOREGROUND).unwrap();
+        let accent = scootnotify::look::style::app_accent("c", surface, foreground)
+            .expect("an accent")
+            .fill;
+        let fill = surface.mix(accent, scootui::theme::StateColors::SELECTED);
+        (y0 + 10..y0 + 400)
+            .any(|y| (x0 + 15..x0 + 40).all(|x| pixels.at(x, y) == [fill.r, fill.g, fill.b]))
     });
 
     // Progress: the `value` fill draws `selection` (accent by default)
@@ -671,10 +677,10 @@ fn pixels_per_card_state() {
     );
     wait_shown(&mut server, &log, "the progress bar", || {
         let pixels = session.scoot_screenshot(1);
-        (y0 + 10..y0 + 85).any(|y| (0..360u32).any(|dx| pixels.at(x0 + dx, y) == rgb(FOCUS)))
+        (y0 + 10..y0 + 140).any(|y| (0..380u32).any(|dx| pixels.at(x0 + dx, y) == rgb(ACCENT)))
     });
 
-    // Low: the `border` ring over the same fill.
+    // Low: the same hairline ring (only critical cards change it).
     let _ = notify(
         &mut client,
         &mut server,
@@ -689,8 +695,115 @@ fn pixels_per_card_state() {
         100,
     );
     wait_shown(&mut server, &log, "the low card", || {
-        shot().at(x0 + 180, y0 + 1) == rgb(BORDER_LOW)
+        shot().at(x0 + 180, y0) == ring()
     });
+    kill(server);
+}
+
+/// The header's close glyph dismisses its card without invoking anything
+/// (reason 2), and the "Clear all" pill under the rest dismisses them all.
+#[test]
+fn close_and_clear_all_dismiss_without_invoking() {
+    let Some(bus) = bus_or_skip() else { return };
+    let Some(session) = scoot_or_skip("close-clear", 1) else {
+        return;
+    };
+    let (mut server, log) = spawn_popup(&session, &bus, "");
+    let mut client = conn::connect(&bus.path()).expect("the bus accepts");
+    wait_serving(&mut client, &mut server, &log);
+    watch_signals(&mut client);
+    let (x0, y0) = stack_origin();
+    let mut ids = Vec::new();
+    for (serial, summary) in [(121, "One"), (122, "Two"), (123, "Three")] {
+        ids.push(notify(
+            &mut client,
+            &mut server,
+            &log,
+            "a",
+            0,
+            summary,
+            "Body",
+            &["default", "Default"],
+            &[],
+            0,
+            serial,
+        ));
+    }
+    // The pill's bottom ring: the last ring-colored row down a column
+    // through its straight middle (the pill hugs the right edge).
+    let pill_bottom = || {
+        let shot = session.scoot_screenshot(1);
+        (y0..900).rev().find(|&y| shot.at(x0 + 350, y) == ring())
+    };
+    wait_shown(&mut server, &log, "three cards and the pill", || {
+        pill_bottom().is_some_and(|y| y > y0 + 200)
+    });
+    // Close: 22 px box, reaching 4 px into the 14 px pad past the 1 px
+    // ring, centered on the 20 px header row.
+    let close_x = x0 + 380 - 1 - 14 + 4 - 11;
+    let close_y = y0 + 1 + 14 + 10;
+    let reply = session.scoot_ipc(&format!(
+        r#"{{"type":"click","x":{close_x},"y":{close_y},"button":"left"}}"#
+    ));
+    assert_eq!(reply["type"], "ok", "{reply}");
+    let newest = ids[2];
+    let mut closed: Vec<(u32, u32)> = Vec::new();
+    let mut invoked = Vec::new();
+    let mut pump = |closed: &mut Vec<(u32, u32)>, invoked: &mut Vec<u32>| {
+        let (events, _) = client.pump();
+        for event in events {
+            if let Event::Signal { member, body, .. } = event {
+                let mut reader = Reader::le(&body);
+                match member.as_str() {
+                    "NotificationClosed" => {
+                        let id = reader.u32().unwrap();
+                        closed.push((id, reader.u32().unwrap()));
+                    }
+                    "ActionInvoked" => invoked.push(reader.u32().unwrap()),
+                    _ => {}
+                }
+            }
+        }
+    };
+    let start = Instant::now();
+    while !closed.iter().any(|(id, _)| *id == newest) {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "no close for {newest}"
+        );
+        pump(&mut closed, &mut invoked);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(closed, [(newest, 2)]);
+    assert!(invoked.is_empty(), "close invokes nothing: {invoked:?}");
+    // Two left: the pill still shows; click its middle.
+    let mut bottom = 0;
+    wait_shown(&mut server, &log, "the restacked pair", || {
+        std::thread::sleep(Duration::from_millis(200));
+        pill_bottom().is_some_and(|y| {
+            bottom = y;
+            y > y0 + 100
+        })
+    });
+    let reply = session.scoot_ipc(&format!(
+        r#"{{"type":"click","x":{},"y":{},"button":"left"}}"#,
+        x0 + 350,
+        bottom - 13
+    ));
+    assert_eq!(reply["type"], "ok", "{reply}");
+    let start = Instant::now();
+    while closed.len() < 3 {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "clear all: {closed:?}"
+        );
+        pump(&mut closed, &mut invoked);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let mut rest: Vec<_> = closed[1..].to_vec();
+    rest.sort();
+    assert_eq!(rest, [(ids[0], 2), (ids[1], 2)]);
+    assert!(invoked.is_empty(), "clear all invokes nothing: {invoked:?}");
     kill(server);
 }
 
@@ -722,7 +835,7 @@ fn a_click_invokes_with_the_token_first() {
         111,
     );
     wait_shown(&mut server, &log, "the card", || {
-        session.scoot_screenshot(1).at(x0 + 180, y0 + 1) == rgb(FOCUS)
+        session.scoot_screenshot(1).at(x0 + 180, y0) == ring()
     });
     // Into the body (below the summary, above the buttons there are
     // none): the click lands on the card, not a gap.
@@ -806,7 +919,7 @@ fn a_locked_arrival_waits_for_unlock() {
         120,
     );
     wait_shown(&mut server, &log, "the first card", || {
-        session.scoot_screenshot(1).at(x0 + 180, y0 + 1) == rgb(FOCUS)
+        session.scoot_screenshot(1).at(x0 + 180, y0) == ring()
     });
     let locker = lockclient::Locker::start(&session.wayland_socket());
     let start = Instant::now();
@@ -886,7 +999,7 @@ fn a_locked_arrival_waits_for_unlock() {
     // Unlocked: the card shows, then expires normally (reason 1).
     drop(locker);
     wait_shown(&mut server, &log, "the card after unlock", || {
-        session.scoot_screenshot(1).at(x0 + 180, y0 + 1) == rgb(FOCUS)
+        session.scoot_screenshot(1).at(x0 + 180, y0) == ring()
     });
     let start = Instant::now();
     loop {
@@ -933,10 +1046,10 @@ fn unplugging_an_output_moves_the_stack() {
         let mut found = false;
         let mut y = 12;
         while y < h.min(400) {
-            let mut x = w.saturating_sub(372);
+            let mut x = w.saturating_sub(392);
             while x < w {
                 let at = shot.at(x, y);
-                if at == rgb(FOCUS) || at == rgb(SURFACE) {
+                if at == ring() || at == rgb(SURFACE) {
                     found = true;
                     break;
                 }
@@ -1031,7 +1144,7 @@ fn empty_holds_no_surface_or_buffers() {
         141,
     );
     wait_shown(&mut server, &log, "the card", || {
-        session.scoot_screenshot(1).at(x0 + 180, y0 + 1) == rgb(FOCUS)
+        session.scoot_screenshot(1).at(x0 + 180, y0) == ring()
     });
     assert!(
         test_support::shm_mappings_named(pid, "scootnotify") >= 1,

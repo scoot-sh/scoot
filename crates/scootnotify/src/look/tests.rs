@@ -286,7 +286,7 @@ fn a_fragment_without_card_styles_or_a_title_table_styles_nothing() {
     assert!(notes.is_empty(), "{notes:?}");
     assert_eq!(look.mark, CardMark::None);
     assert_eq!(look.shape, CardShape::Rounded);
-    assert!(!look.app_accent);
+    assert!(look.app_accent, "app accents are on by default");
     assert_eq!(look.title_weight, 700);
     assert_eq!(look.title_spacing, 0);
     assert_eq!(look.card_radius(Some(8)), 8);

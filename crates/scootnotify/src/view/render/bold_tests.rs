@@ -23,7 +23,15 @@ fn bold_text() -> Text {
 
 fn stack_of(text: &Text, look: &Look, notes: &[Notification]) -> layout::Stack {
     let live: Vec<&Notification> = notes.iter().collect();
-    layout::layout_styled(&live, &Config::default(), text, 14.0, 2_000, look)
+    layout::layout_styled(
+        &live,
+        &Config::default(),
+        text,
+        14.0,
+        2_000,
+        look,
+        &crate::view::clock::Wall::utc(),
+    )
 }
 
 fn paint_with(text: &mut Text, stack: &layout::Stack, look: &Look) -> Vec<u8> {

@@ -55,7 +55,12 @@ impl InputRegion {
 /// Appends the rectangles of `card`'s outline where the layout put it,
 /// corners cut to `radius`.
 pub(super) fn push_at_rest(card: &Card, radius: u32, out: &mut Vec<Rect>) {
-    let rect = card.rect;
+    push_shape(card.rect, radius, out);
+}
+
+/// Appends the rectangles of the outline `rect` with its corners cut to
+/// `radius`: a card, or the fully round pill.
+pub(super) fn push_shape(rect: crate::view::layout::Rect, radius: u32, out: &mut Vec<Rect>) {
     let start = out.len();
     region::push_input_rects(rect.width, rect.height, radius, out);
     for row in &mut out[start..] {

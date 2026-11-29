@@ -1,6 +1,8 @@
-// The header-first notification card (gap:notify-header-card), after
-// Hokum's default template (github.com/anomalyco/hokum, MIT): geometry,
-// derived colors and the per-app accent. Pure, so tests pin the numbers;
+// Notification cards. The first half is the research reference: Hokum's
+// default template (github.com/anomalyco/hokum, MIT), which inspired
+// scootnotify's card (geometry, derived colors, its per-app accent); the
+// launcher's app-accents gap still draws from it. The second half is the
+// card scootnotify draws natively. Pure, so tests pin the numbers;
 // NotifyStack draws from it. Every color is resolved against the opaque
 // card fill once, the way scootui would at look load (no per-pixel alpha).
 
@@ -82,4 +84,114 @@ export function cardColors(fill: string, fg: string, dim: string): CardColors {
     hairline: mix(fill, fg, 0.08),
     track: mix(fill, fg, 0.16),
   }
+}
+
+// --- scootnotify's own card (crates/scootnotify/src/view/layout.rs) -------
+//
+// The card scootnotify draws natively: a header row (a 20 px app tile, the
+// app name, the absolute time, a close glyph), a hairline, the summary and
+// body, a rounded progress bar, quiet buttons, and a "N more · Clear all"
+// pill under a stack of two or more. Every length is logical px at the
+// look's 13 px text; the header and button text scale with it.
+
+/** scootnotify's card geometry, logical px (view/layout.rs constants). */
+export const NATIVE_CARD = {
+  width: 380,
+  pad: 14,
+  ring: 1,
+  header: 20,
+  tile: 20,
+  tileRadius: 6,
+  headGap: 8,
+  close: 22,
+  closeOverhang: 4,
+  closeGlyph: 10,
+  ruleAbove: 6,
+  ruleBelow: 8,
+  /** Header text over the body text (11 px at 13). */
+  metaScale: 11 / 13,
+  progress: { above: 6, height: 6 },
+  button: { above: 10, height: 26, padX: 12, gap: 6, radius: 7, scale: 12 / 13 },
+  gap: 10,
+  pill: { height: 26, padX: 12 },
+} as const
+
+/** The state ladder's default steps out of 255 (scootui theme.rs StateColors). */
+export const LADDER = { hover: 20, pressed: 56, selected: 46, hairline: 26, highlight: 15 } as const
+
+/**
+ * The app name's hash: 32-bit FNV-1a over the trimmed, ASCII-lowercased
+ * UTF-8 bytes, then murmur3's fmix32 so short, similar names land far
+ * apart. scootnotify's look/style.rs name_hash is the twin.
+ */
+export function appHash(app: string): number {
+  let h = 0x811c9dc5
+  for (const byte of new TextEncoder().encode(app.trim())) {
+    const lower = byte >= 0x41 && byte <= 0x5a ? byte + 32 : byte
+    h = Math.imul(h ^ lower, 0x01000193) >>> 0
+  }
+  h ^= h >>> 16
+  h = Math.imul(h, 0x85ebca6b) >>> 0
+  h ^= h >>> 13
+  h = Math.imul(h, 0xc2b2ae35) >>> 0
+  h ^= h >>> 16
+  return h >>> 0
+}
+
+/** The accent's chroma and the lightness the search starts from. */
+export const ACCENT_CHROMA = 0.12
+
+/**
+ * An app's tile color and the letter ink on it: oklch(L, 0.12, hue) with
+ * the hue from the app's name. L is the nearest to 0.60 (0.30 to 0.85, in
+ * 0.01 steps, nearer first, the lower first on a tie) where the tile
+ * reaches 3:1 on the card surface and the better of the look's foreground
+ * and the surface itself reaches 4.5:1 on the tile. null for a name with
+ * nothing in it. scootnotify's look/style.rs app_accent is the twin.
+ */
+export function cardAccent(app: string, surface: string, fg: string): { fill: string; ink: string } | null {
+  if (!app.trim()) return null
+  const hue = appHash(app) % 360
+  let best: { fill: string; ink: string } | null = null
+  for (let step = 0; step <= 60; step++) {
+    const k = Math.ceil(step / 2) * (step % 2 === 1 ? -1 : 1)
+    const centi = 60 + k
+    if (centi < 30 || centi > 85) continue
+    const l = centi / 100
+    const fill = oklchToHex({ l, c: ACCENT_CHROMA, h: hue })
+    const ink = contrastRatio(fg, fill) >= contrastRatio(surface, fill) ? fg : surface
+    best ??= { fill, ink }
+    if (contrastRatio(fill, surface) >= 3 && contrastRatio(ink, fill) >= 4.5) return { fill, ink }
+  }
+  return best
+}
+
+/** The native card's colors over its opaque surface (view/render.rs). */
+export interface NativeColors {
+  surface: string
+  fg: string
+  /** The body, the app name: dim when it reads at 4.5:1, else fg. */
+  body: string
+  /** The time and the close glyph: dim. */
+  faint: string
+  /** The ring and the header rule: fg at the ladder's hairline step. */
+  hairline: string
+  /** A hovered button or close: fg at the hover step. */
+  hover: string
+}
+
+export function nativeColors(surface: string, fg: string, dim: string): NativeColors {
+  return {
+    surface,
+    fg,
+    body: contrastRatio(dim, surface) >= 4.5 ? dim : fg,
+    faint: dim,
+    hairline: mix255(surface, fg, LADDER.hairline),
+    hover: mix255(surface, fg, LADDER.hover),
+  }
+}
+
+/** The first button's fill: the app accent at the ladder's selected step; hovered, one hover step more. */
+export function primaryFill(surface: string, accent: string, hovered = false): string {
+  return mix255(surface, accent, LADDER.selected + (hovered ? LADDER.hover : 0))
 }

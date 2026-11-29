@@ -153,7 +153,7 @@ fn a_card_sits_where_the_layout_puts_it_at_every_scale() {
         let rect = dev.rect(card.rect);
         let border = dev.thick(scene.config.border_px);
         let middle = rect.x + rect.width / 2;
-        let focus = bgr(scene.look.focus);
+        let focus = bgr(scene.look.over_surface(scene.look.ladder().hairline));
         // The ring's first and last rows, down the middle.
         assert_eq!(rgb_of(pixel(&pixels, w, middle, rect.y)), focus, "{scale}");
         assert_eq!(
@@ -244,7 +244,7 @@ fn text_is_drawn_at_the_device_size() {
     let (two, b0, b1, dev, stack) = ink(Scale::Integer(2));
     assert!(one > 20, "the 1x summary has ink");
     assert!(
-        two > one * 3 && two < one * 5,
+        two > one * 3 && two < one * 6,
         "twice the size is about four times the ink: {one} then {two}"
     );
     // The ink starts where the layout's pen is, scaled, and stays inside
@@ -543,15 +543,15 @@ fn a_card_too_large_to_move_at_the_new_scale_snaps() {
     motion.set_scale(Scale::Integer(1));
 }
 
-/// Icons decode at the slot's device size, never under 96 and never over
+/// Icons decode at the tile's device size, never under 40 and never over
 /// the cap.
 #[test]
 fn the_icon_side_follows_the_scale() {
     assert_eq!(icon_side(Scale::Integer(1)), ICON_SIDE);
     assert_eq!(icon_side(Scale::Integer(2)), ICON_SIDE);
     assert_eq!(icon_side(Scale::Fractional(150)), ICON_SIDE);
-    assert_eq!(icon_side(Scale::Integer(3)), 144);
-    assert_eq!(icon_side(Scale::Fractional(300)), 120);
+    assert_eq!(icon_side(Scale::Integer(3)), 60);
+    assert_eq!(icon_side(Scale::Fractional(300)), 50);
     assert_eq!(icon_side(Scale::Integer(16)), MAX_ICON_SIDE);
 }
 

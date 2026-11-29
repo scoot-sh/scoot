@@ -597,10 +597,14 @@ jobs:
                 # change runs that job too (scoot=true) as well as the
                 # look job. scootbg's retention test decodes hearth's
                 # wallpaper (crates/scootbg/tests/retention.rs).
+                # scootnotify's accent test reads every look's palette
+                # (look/style/tests.rs: each app's tile reads in every
+                # shipped look).
                 looks/*)
                   scoot=true
                   look=true
                   scootbg=true
+                  scootnotify=true
                   lab=true ;;
                 # scootbar's benchmark harness; its unit tests run in the
                 # scootbar job. It imports scootbg's runner, whose own

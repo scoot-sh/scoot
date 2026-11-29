@@ -343,5 +343,6 @@ tests/         vitest
 
 Icons are Material Design Icons paths (Apache-2.0) for the Nerd Font
 codepoints the example bars name; fonts are Noto Sans Mono, Fira Code, Inter,
-JetBrains Mono, IBM Plex Sans and Mono, and Fraunces (all OFL). The header
-notification card follows Hokum (github.com/anomalyco/hokum, MIT).
+JetBrains Mono, IBM Plex Sans and Mono, and Fraunces (all OFL). The
+notification card is scootnotify's own, inspired by Hokum
+(github.com/anomalyco/hokum, MIT).

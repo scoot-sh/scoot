@@ -5,6 +5,8 @@
 use super::*;
 use crate::bus::hints::Urgency;
 use crate::config::Anchor as StackAnchor;
+use crate::view::layout::Part;
+use crate::view::render::Hit;
 use crate::view::render::ICON_SIDE;
 
 #[test]
@@ -137,12 +139,35 @@ fn hit_tests_buttons_before_bodies() {
                 width: 360,
                 height: 100,
             },
-            summary: Vec::new(),
-            meta: crate::view::layout::Line {
+            icon: crate::view::layout::Rect {
+                x: 0,
+                y: 0,
+                width: 0,
+                height: 0,
+            },
+            app: crate::view::layout::Line {
                 runs: Vec::new(),
                 x: 0,
                 baseline: 0,
             },
+            time: crate::view::layout::Line {
+                runs: Vec::new(),
+                x: 0,
+                baseline: 0,
+            },
+            close: crate::view::layout::Rect {
+                x: 330,
+                y: 10,
+                width: 22,
+                height: 22,
+            },
+            rule: crate::view::layout::Rect {
+                x: 0,
+                y: 0,
+                width: 0,
+                height: 0,
+            },
+            summary: Vec::new(),
             body: Vec::new(),
             body_hit: crate::view::layout::Rect {
                 x: 12,
@@ -162,23 +187,45 @@ fn hit_tests_buttons_before_bodies() {
             }],
             progress: None,
             progress_bar: None,
-            has_icon: false,
             tile: 'T',
-            pad_x: 12,
-            accent: None,
+            accent: crate::look::style::Accent {
+                fill: scootui::color::Color { r: 0, g: 0, b: 0 },
+                ink: scootui::color::Color { r: 0, g: 0, b: 0 },
+            },
+            primary: (
+                scootui::color::Color { r: 0, g: 0, b: 0 },
+                scootui::color::Color { r: 0, g: 0, b: 0 },
+            ),
             dot: None,
         }],
         hidden: 0,
-        pill_label: String::new(),
+        pill: Some(crate::view::layout::Pill {
+            rect: crate::view::layout::Rect {
+                x: 260,
+                y: 110,
+                width: 100,
+                height: 26,
+            },
+            more: String::new(),
+            x: 272,
+            baseline: 128,
+        }),
         input: Vec::new(),
     };
     app.pointer_in = true;
     // On the button: the button, not the body.
     (app.pointer_x, app.pointer_y) = (20, 70);
-    assert_eq!(app.hit(), Some((7, Some(0))));
+    assert_eq!(app.hit(), Some(Hit::Card(7, Some(Part::Button(0)))));
+    // On the close box: close, not the body.
+    (app.pointer_x, app.pointer_y) = (340, 20);
+    assert_eq!(app.hit(), Some(Hit::Card(7, Some(Part::Close))));
     // On the body outside the button: the body.
     (app.pointer_x, app.pointer_y) = (200, 30);
-    assert_eq!(app.hit(), Some((7, None)));
+    assert_eq!(app.hit(), Some(Hit::Card(7, None)));
+    // On the pill: the pill (Clear all), never a card.
+    (app.pointer_x, app.pointer_y) = (300, 120);
+    assert_eq!(app.hit(), Some(Hit::Pill));
+    assert_eq!(hovered_card(app.hit()), None);
     // In the gap below the card: nothing (it clicks through).
     (app.pointer_x, app.pointer_y) = (200, 150);
     assert_eq!(app.hit(), None);
@@ -383,8 +430,7 @@ fn a_look_without_motion_never_builds_motion_state() {
     let mut app = App::new(Config::default(), Look::default());
     assert!(!app.motion.enabled() && !app.motion.active());
     let stack = stack_of(&app, &[1, 2]);
-    app.motion
-        .retarget(&Stack::default_empty(), &stack, Instant::now());
+    app.motion.retarget(&Stack::empty(), &stack, Instant::now());
     assert!(!app.motion.active());
     assert_eq!(app.wanted_size().map(|size| size.height), None);
 }
@@ -394,7 +440,7 @@ fn a_surface_that_goes_away_forgets_its_motion_and_its_pending_frame() {
     let mut app = App::new(Config::default(), moving_look(Curve::Spring));
     app.stack = stack_of(&app, &[1, 2]);
     app.motion
-        .retarget(&Stack::default_empty(), &app.stack, Instant::now());
+        .retarget(&Stack::empty(), &app.stack, Instant::now());
     app.frame_pending = true;
     assert!(app.motion.active());
     app.destroy_live();
@@ -403,7 +449,7 @@ fn a_surface_that_goes_away_forgets_its_motion_and_its_pending_frame() {
     assert!(!app.frame_pending);
     // `hide` goes through the same reset.
     app.motion
-        .retarget(&Stack::default_empty(), &app.stack, Instant::now());
+        .retarget(&Stack::empty(), &app.stack, Instant::now());
     app.frame_pending = true;
     app.hide();
     assert!(!app.motion.active() && !app.frame_pending);
@@ -414,7 +460,7 @@ fn a_new_look_snaps_whatever_was_moving() {
     let mut app = App::new(Config::default(), moving_look(Curve::Spring));
     app.stack = stack_of(&app, &[1]);
     app.motion
-        .retarget(&Stack::default_empty(), &app.stack, Instant::now());
+        .retarget(&Stack::empty(), &app.stack, Instant::now());
     assert!(app.motion.active());
     // Re-themed to `motion = none`: nothing in flight, nothing built.
     app.retheme(Look::default());
@@ -430,7 +476,7 @@ fn a_new_anchor_restarts_the_motion_on_the_new_edge() {
     let mut app = App::new(Config::default(), moving_look(Curve::EaseOut));
     app.stack = stack_of(&app, &[1]);
     app.motion
-        .retarget(&Stack::default_empty(), &app.stack, Instant::now());
+        .retarget(&Stack::empty(), &app.stack, Instant::now());
     app.apply_config(Config {
         anchor: StackAnchor::BottomLeft,
         ..Config::default()
@@ -446,7 +492,7 @@ fn the_surface_holds_the_height_a_motion_needs_and_returns_it() {
     let after = stack_of(&app, &[1, 3]);
     let t0 = Instant::now();
     app.stack = before.clone();
-    app.motion.retarget(&Stack::default_empty(), &before, t0);
+    app.motion.retarget(&Stack::empty(), &before, t0);
     // Everything entered; let it land, then close the middle card.
     app.motion.settle(t0 + std::time::Duration::from_secs(5));
     app.motion.retarget(&before, &after, t0);
@@ -466,10 +512,10 @@ fn an_emptied_stack_keeps_its_surface_until_the_last_card_has_left() {
     let one = stack_of(&app, &[1]);
     let t0 = Instant::now();
     app.stack = one.clone();
-    app.motion.retarget(&Stack::default_empty(), &one, t0);
+    app.motion.retarget(&Stack::empty(), &one, t0);
     app.motion.settle(t0 + std::time::Duration::from_secs(5));
-    app.motion.retarget(&one, &Stack::default_empty(), t0);
-    let mut gone = Stack::default_empty();
+    app.motion.retarget(&one, &Stack::empty(), t0);
+    let mut gone = Stack::empty();
     gone.width = one.width;
     app.stack = gone;
     // Cards are leaving: the surface is wanted, at the held height.
@@ -487,7 +533,7 @@ fn a_card_in_motion_is_hit_where_it_is_seen() {
     let after = stack_of(&app, &[1]);
     let t0 = Instant::now();
     app.stack = before.clone();
-    app.motion.retarget(&Stack::default_empty(), &before, t0);
+    app.motion.retarget(&Stack::empty(), &before, t0);
     app.motion.settle(t0 + std::time::Duration::from_secs(5));
     app.motion.retarget(&before, &after, Instant::now());
     app.stack = after.clone();
@@ -496,20 +542,16 @@ fn a_card_in_motion_is_hit_where_it_is_seen() {
     // the layout has it at is empty gap or the closing ghost, not it.
     let seen_y = before.cards[1].rect.y;
     (app.pointer_x, app.pointer_y) = (180, seen_y + 4);
-    assert_eq!(
-        app.hit().map(|(id, _)| id),
-        Some(1),
-        "hit where it is drawn"
-    );
+    assert_eq!(hovered_card(app.hit()), Some(1), "hit where it is drawn");
     // The ghost of card 2 is nowhere in the stack: a pointer on it hits
     // nothing.
     (app.pointer_x, app.pointer_y) = (180, before.cards[0].rect.y + 4);
-    assert_ne!(app.hit().map(|(id, _)| id), Some(2));
+    assert_ne!(hovered_card(app.hit()), Some(2));
     // Landed: the layout's own rectangles again.
     app.motion
         .settle(Instant::now() + std::time::Duration::from_secs(5));
     (app.pointer_x, app.pointer_y) = (180, after.cards[0].rect.y + 4);
-    assert_eq!(app.hit().map(|(id, _)| id), Some(1));
+    assert_eq!(hovered_card(app.hit()), Some(1));
 }
 
 #[test]
@@ -533,7 +575,7 @@ fn a_retheme_mid_motion_returns_the_surface_to_the_layouts_height() {
     let before = stack_of(&app, &[1, 2, 3]);
     let after = stack_of(&app, &[1, 3]);
     let t0 = Instant::now();
-    app.motion.retarget(&Stack::default_empty(), &before, t0);
+    app.motion.retarget(&Stack::empty(), &before, t0);
     app.motion.settle(t0 + std::time::Duration::from_secs(5));
     app.motion.retarget(&before, &after, t0);
     app.stack = after.clone();

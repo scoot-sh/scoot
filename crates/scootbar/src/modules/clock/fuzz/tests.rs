@@ -63,5 +63,7 @@ fn the_checks_run_on_what_they_are_given() {
     // A format using every specifier kind, and a POSIX rule with DST.
     super::format(b"\x07%a %d %b %H:%M:%S %Z %z %%");
     super::tzif(b"EST5EDT,M3.2.0,M11.1.0");
-    super::tzif(include_bytes!("../fixtures/Europe_Dublin.fat.tzif"));
+    super::tzif(include_bytes!(
+        "../../../../../scoot-rt/src/tz/fixtures/Europe_Dublin.fat.tzif"
+    ));
 }

@@ -139,25 +139,56 @@ wraps to at most 2 lines and then ellipsizes.
 
 ## Behavior on screen
 
-**Card.** Icon (48 logical px, left), summary (bold), a line with
-app name and age (`dim`), the body wrapped to at most 5 lines (configurable,
-then an ellipsis), an optional progress bar from `value`, then a row of up to 4 action
-buttons. A 2 px border colored by urgency, corner radius 8 by default, width
-360 logical px. Every size is in logical pixels and drawn at device pixels
-(fractional scale through `wp-fractional-scale-v1` + `wp-viewporter`, as the bar).
+**Card.** Header-first, designed in the lab (`lab/src/tokens/notify.ts`
+`NATIVE_CARD`, `lab/src/scene/NotifyStack.vue`) and inspired by Hokum
+(anomalyco/hokum, MIT; `dev/research/design-push-2026-11/rune-notify.md`),
+with scoot's own choices on top. Logical px at the look's 13 px text, in
+`view/layout.rs`:
+
+| Part | Spec |
+|---|---|
+| Card | width 380 (`width_px`), pad 14, 1 px ring (`border_px`), radius from the look; cards 10 apart |
+| Ring | the state ladder's hairline (foreground at 26/255) resolved over `surface`; `urgent` on a critical card |
+| Header, 20 tall | app tile 20 (radius 6): the decoded icon alone, else the initial in the bold face on the card accent; 8 gap; app name at 11/13 of the text size, `dim` (or `foreground` where `dim` is under 4.5:1), ellipsized; arrival time, `dim`; close glyph 10 in a 22 box reaching 4 into the right pad |
+| Rule | 1 px hairline, 6 under the header, 8 above the summary |
+| Summary | bold, `foreground`, at most 2 lines; line pitch `em × 1.18 + 4` |
+| Body | `dim` (the same 4.5:1 fallback), `body_lines` with an ellipsis |
+| Progress | 6 above, 6 tall, round ends, `accent` over `Look::progress_track` |
+| Buttons | 10 above, 26 tall, label at 12/13 of the text size plus 12 a side, 6 apart, radius 7; label widths when they fit one row, else equal shares; the first filled with the accent at the ladder's selected step (+ hover step when hovered), the rest only a hover fill |
+| Pill | under two or more live cards, on the anchored side: 26 tall, fully round, hairline ring, "N more · " in `dim` (when cards are hidden) then "Clear all" in `foreground`; clicking it dismisses all |
+| Accent | `card.app-accent` (default on): `oklch(L, 0.12, fmix32(FNV-1a(app)) % 360)`, L nearest 0.60 where the tile reaches 3:1 on `surface` and the better of `foreground`/`background` reaches 4.5:1 on it; computed once per card at layout. `accent` with the key off; `urgent` for critical |
+| Time | absolute, local zone (`scoot_rt::tz`, the bar clock's reader), `HH:MM` or `h:MM AM` (`time_format`), the month and day when it arrived on another local day; fixed at layout, so nothing ticks |
+
+What is scoot's own rather than Hokum's: the hairline rule between header
+and content; the first button tinted with the app's own color on the state
+ladder instead of a neutral foreground wash; an accent whose lightness is
+searched per look against measured contrast (Hokum fixes L 0.64 and deepens
+for white text), so the same app keeps its hue on light and dark looks;
+"Clear all" whenever two cards show, not only on overflow; label-width
+buttons that fall back to equal shares instead of wrapping (a card's height
+never depends on how labels wrap); 380 wide with a 14 pad, denser than
+Hokum's 420/16; the time zone read without libc, as the bar does.
+
+Not yet (lab gaps, `lab/src/fidelity.ts` `notify-header-card`): a 550
+title weight (`font-weights`), a 44 px image at the right, a lit top edge
+and a layered shadow, color emoji.
+
+Every size is in logical pixels and drawn at device pixels (fractional
+scale through `wp-fractional-scale-v1` + `wp-viewporter`, as the bar).
 
 **Stack.** One `overlay` layer surface anchored to a corner (default top right,
 12 px margin, `exclusive_zone = 0` so it sits beside the bar, the layer-shell spec's
 own example: "A notification might set its exclusive zone to 0"), holding the whole
-stack. It is sized to the stack, with an input region of the cards' union so the gaps click
-through. Newest on top, at most 5 visible (configurable), and past that a "+N more" pill.
+stack. It is sized to the stack, with an input region of the cards' and the pill's union so
+the gaps click through. Newest on top, at most 5 visible (configurable), and under two or
+more a "Clear all" pill counting the rest.
 **The surface and its buffers exist only while there is a card to show.** They are
 created on the first, and destroyed (buffers unmapped, glyph cache dropped) when the
 last closes, so an idle daemon holds no surface and no pixels.
 
 **Pointer.** A left click on the body invokes `default` if the notification has it,
-otherwise dismisses. A click on a button invokes that action. A right click dismisses
-(reason 2). A middle click dismisses all. Hover pauses that card's expiry. There is no
+otherwise dismisses. A click on a button invokes that action. The close button and a right
+click dismiss (reason 2). "Clear all" and a middle click dismiss all. Hover pauses that card's expiry. There is no
 keyboard focus (`keyboard_interactivity: none`): keyboard actions go through scoot binds
 running `scootnotify msg …` (the desktop profile's three binds, [below](#stylix-and-look-integration)).
 

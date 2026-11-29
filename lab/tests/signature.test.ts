@@ -3,7 +3,9 @@ import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import { contrastRatio, hexToOklch } from "../src/tokens/color"
 import { activeGaps } from "../src/tokens/lab-ext"
-import { appAccent, cardColors, deepAccent, fnv1a, HEADER_CARD } from "../src/tokens/notify"
+import { appAccent, appHash, cardAccent, cardColors, deepAccent, fnv1a, HEADER_CARD, NATIVE_CARD, nativeColors, primaryFill } from "../src/tokens/notify"
+import { PRESETS } from "../src/tokens/presets"
+import { notifyLook, resolveLook } from "../src/tokens/resolve"
 import { minimap } from "../src/scene/layout"
 
 describe("header-first notification card", () => {
@@ -119,5 +121,48 @@ describe("signature tokens", () => {
       ["agent-presence", "color-emoji", "notify-header-card", "notify-origin", "ring-glow", "spotlight-launcher", "wallpaper-parallax"].sort(),
     )
     expect(activeGaps({ "launcher-style": "native", "notify-card": "native", parallax: 0 })).toEqual([])
+  })
+})
+
+describe("scootnotify's native card (twin of crates/scootnotify view/layout.rs, look/style.rs)", () => {
+  it("hashes app names as name_hash does (the Rust test pins the same values)", () => {
+    expect(appHash("")).toBe(0xab3e7c0b)
+    expect(appHash("  FireFox ")).toBe(appHash("firefox"))
+    expect(appHash("firefox") % 360).toBe(280)
+    expect(appHash("Screenshot") % 360).toBe(250)
+    expect(appHash("foot") % 360).toBe(345)
+  })
+
+  it("keeps the layout's numbers", () => {
+    expect(NATIVE_CARD).toMatchObject({ width: 380, pad: 14, ring: 1, header: 20, tile: 20, close: 22, closeOverhang: 4, gap: 10 })
+    expect(NATIVE_CARD.button).toMatchObject({ height: 26, padX: 12, gap: 6, radius: 7 })
+    expect(NATIVE_CARD.pill).toEqual({ height: 26, padX: 12 })
+  })
+
+  it("gives every app a readable tile in every shipped look", () => {
+    const shipped = PRESETS.filter((p) => p.origin === "shipped")
+    expect(shipped.length).toBeGreaterThanOrEqual(8)
+    for (const p of shipped) {
+      const n = notifyLook(p.look, resolveLook(p.look)).colors
+      for (let i = 0; i < 360; i++) {
+        const a = cardAccent(`app-${i}`, n.surface, n.foreground)!
+        expect(contrastRatio(a.fill, n.surface), `${p.name} app-${i} tile`).toBeGreaterThanOrEqual(3)
+        expect(contrastRatio(a.ink, a.fill), `${p.name} app-${i} letter`).toBeGreaterThanOrEqual(4.5)
+        const label = contrastRatio(n.foreground, primaryFill(n.surface, a.fill))
+        expect(label, `${p.name} app-${i} first button`).toBeGreaterThanOrEqual(4.5)
+      }
+      const c = nativeColors(n.surface, n.foreground, n.dim)
+      expect(contrastRatio(c.body, n.surface), `${p.name} body`).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
+  it("computes the same accents as app_accent (the Rust test pins the same three)", () => {
+    expect(cardAccent("Screenshot", "#1b1d1c", "#f1efea")).toEqual({ fill: "#488acb", ink: "#1b1d1c" })
+    expect(cardAccent("foot", "#1b1d1c", "#f1efea")).toEqual({ fill: "#bc6a9a", ink: "#1b1d1c" })
+    expect(cardAccent("firefox", "#fbf8f1", "#2a2723")).toEqual({ fill: "#686bb9", ink: "#fbf8f1" })
+  })
+
+  it("has no accent for an empty name", () => {
+    expect(cardAccent("  ", "#000000", "#ffffff")).toBeNull()
   })
 })

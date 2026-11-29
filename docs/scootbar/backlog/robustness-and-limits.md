@@ -266,7 +266,7 @@ decode runs on the bus turn.
 - `Corners`/`Shadow` tables with the scale cut: bounded by `radius` <= 512 x 16.
 - Module count (32), view text (256 B), exec lines (4096 B), tray items,
   menus, the glyph cache (512 glyphs, 4 MiB) and icon cache (4 MiB): constants.
-- `clock/zone.rs` TZif read: 64 KiB cap.
+- `scoot-rt` `tz/zone.rs` TZif read (the clock's and scootnotify's): 64 KiB cap.
 - `Layer` (`scootui::paint`, its `begin` is an infallible `resize` up to
   `MAX_LAYER_PIXELS`, 8 MB) is scootnotify's, not scootbar's, and is left.
 - `snapshots.rs` is test-only.

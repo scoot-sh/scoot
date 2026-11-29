@@ -235,14 +235,17 @@ second or two of CPU on a 4K wallpaper change.
 
 ## Notifications
 
-Every lab look uses Hokum's header-first card (`gap:notify-header-card`,
-spec in `src/tokens/notify.ts`, after github.com/anomalyco/hokum, MIT): 400
-wide, radius 20 (the look's own radius when smaller, so Matte Ink stays
-square), padding 16, a 20 px header (app badge, name, absolute time, close),
-a 13/20 title at weight 550 (Bold natively), quiet 26 px buttons, a 1 px
-hairline (1 px urgent for critical, with a warning tile), one shadow layer,
-per-app OKLCH accents and a "N more · Clear all" pill. Natively the same
-looks set `width_px = 400`, `border_px = 1` and radius 20.
+Every look draws scootnotify's own header-first card, inspired by Hokum
+(github.com/anomalyco/hokum, MIT; spec `NATIVE_CARD` in
+`src/tokens/notify.ts`): a 20 px header (the app tile in its OKLCH accent,
+the name, the absolute time, close), a hairline rule, the summary in bold
+over the body, quiet 26 px buttons with the first tinted by the app's
+accent, a 1 px hairline ring (urgent for critical, with a `!` tile), and a
+"N more · Clear all" pill. The looks set `width_px = 400`, `border_px = 1`
+and radius 20 (the look's own radius when smaller, so Matte Ink stays
+square). `lab.notify-card = "header"` (`gap:notify-header-card`) adds what
+scootnotify does not draw yet: a 550 title, a 44 px image at the right, a
+lit top edge and a second shadow layer.
 
 ## Honest gaps to the bar
 

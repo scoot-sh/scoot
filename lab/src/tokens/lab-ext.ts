@@ -53,7 +53,7 @@ export interface LabExt {
   corners?: "circular" | "continuous"
   /** Nested radii = outer radius minus the inset. */
   concentric?: boolean
-  /** Notification card layout: scootnotify's today, or Hokum's header-first card. */
+  /** Notification card: scootnotify's native card, or with the extras it does not draw yet. */
   "notify-card"?: "native" | "header"
   /** Draw emoji in color in notification text. */
   "color-emoji"?: boolean
@@ -120,7 +120,7 @@ export const LAB_LEAVES: LabLeaf[] = [
   { key: "aa-corners", gap: "aa-window-corners", kind: "bool", help: "smooth window corners" },
   { key: "corners", gap: "continuous-corners", kind: "enum", options: ["circular", "continuous"], help: "continuous = squircle on every rounded shape" },
   { key: "concentric", gap: "concentric-radii", kind: "bool", help: "nested radius = outer minus inset" },
-  { key: "notify-card", gap: "notify-header-card", kind: "enum", options: ["native", "header"], help: "header = Hokum's header-first card" },
+  { key: "notify-card", gap: "notify-header-card", kind: "enum", options: ["native", "header"], help: "header = the card with its gap extras (550 title, image, lit edge)" },
   { key: "color-emoji", gap: "color-emoji", kind: "bool", help: "color emoji in notification text" },
   { key: "parallax", gap: "wallpaper-parallax", kind: "float", min: 0, max: 0.5, step: 0.01, help: "wallpaper scroll / strip scroll" },
   { key: "ring-glow", gap: "ring-glow", kind: "alpha", min: 0, max: 0.6, step: 0.02, help: "inner line of the focus ring" },

@@ -1,68 +1,68 @@
 <script setup lang="ts">
-// scootnotify (crates/scootnotify/src/view/layout.rs): one overlay surface
-// in the top-right corner, below the bar's exclusive zone, margin 12; cards
-// newest first, 8 apart, then a "+N more" pill. A card: border 2 (normal
-// `focus`, low `border`, critical `urgent`), content inset border + 10, a
-// 48x48 icon slot, summary bold (≤2 lines) → `app · age` in dim → body
-// (≤5 lines) → a 6 px square progress bar → up to 4 square-outlined action
-// buttons sharing the width. Marks: stripe, dot, badge; shape rounded or
-// pill; app-accent hashes the app name to a hue.
+// scootnotify (crates/scootnotify/src/view/layout.rs, render.rs): one
+// overlay surface in the corner, below the bar, margin 12; cards newest
+// first, 10 apart, and under a stack of two or more a "N more · Clear all"
+// pill on the anchored side. A card (NATIVE_CARD in tokens/notify.ts): a
+// 1 px ring in the ladder's hairline (critical: urgent), a header row (a
+// 20 px app tile in the app's OKLCH accent, the app name, the absolute time,
+// a close glyph), a hairline rule, the summary in bold over the body, a
+// rounded progress bar, then quiet buttons (the first filled with the app
+// accent at the ladder's selected step, the rest unfilled).
+//
+// Aspirational (gap:notify-header-card, lab.notify-card = "header") adds
+// what scootnotify does not draw yet: a 550 title (gap:font-weights), a
+// 44 px image at the right, a lit top edge and a second shadow layer, and
+// color emoji (gap:color-emoji).
 import { computed } from "vue"
 import { OUTPUTS, state } from "../state"
-import { contrastRatio, oklchToHex, rgba } from "../tokens/color"
+import { contrastRatio, luminance, mix, rgba } from "../tokens/color"
+import { cardAccent, NATIVE_CARD as C, nativeColors, primaryFill } from "../tokens/notify"
 import { cssEasing } from "./motion"
-import { shadowCss, surfaceStyle, useTheme } from "./theme"
-import { innerRadius } from "../tokens/lab-ext"
-import HeaderStack from "./HeaderStack.vue"
+import { cornerShape, surfaceStyle, useTheme } from "./theme"
 
 const t = useTheme()
-const header = computed(() => t.value.fx("notify-header-card") && t.value.lab["notify-card"] === "header")
+const aspire = computed(() => t.value.fx("notify-header-card") && t.value.lab["notify-card"] === "header")
 
 interface Card {
   id: string
   app: string
   summary: string
   body?: string
-  age: string
+  emoji?: string
+  time: string
   urgency: "low" | "normal" | "critical"
-  icon?: "thumb" | "letter"
+  image?: boolean
   progress?: number
   actions?: string[]
 }
 
+// The same three cards the native screenshots send (dev/design/scootnotify.md).
 const CARDS: Card[] = [
-  { id: "n1", app: "grim", summary: "Screenshot saved", body: "~/Pictures/2026-11-28-210612.png", age: "now", urgency: "normal", icon: "thumb", actions: ["Open", "Copy path"] },
-  { id: "n2", app: "foot", summary: "cargo build finished", body: "<b>scootbar</b> built in 41.2 s with 0 warnings.", age: "12s", urgency: "low", progress: 100 },
-  { id: "n3", app: "Firefox", summary: "Downloading scoot-0.9.0.iso", body: "1.2 GB of 1.9 GB · 38 s left", age: "2m", urgency: "normal", icon: "letter", progress: 63 },
-  { id: "n4", app: "UPower", summary: "Battery low", body: "10% remaining. Plug in soon, or the session suspends at 5%.", age: "5m", urgency: "critical" },
+  { id: "n1", app: "Screenshot", summary: "Screenshot saved", body: "2026-11-28-210612.png in Pictures", time: "21:06", urgency: "normal", image: true, actions: ["Open", "Copy path"] },
+  { id: "n2", app: "foot", summary: "cargo build", body: "Compiling <b>scootbar</b>, 212 of 336 crates", emoji: "☕", time: "21:05", urgency: "low", progress: 63 },
+  { id: "n3", app: "UPower", summary: "Battery low", body: "10% remaining. Plug in soon, or the session suspends at 5%.", time: "21:01", urgency: "critical" },
 ]
+
+const CLOSE = "M5 5 19 19M19 5 5 19"
 
 const n = computed(() => t.value.notify)
 // state.notifyCount cards; the rest fold into the overflow pill.
 const shown = computed(() => CARDS.slice(0, Math.max(1, Math.min(CARDS.length, state.notifyCount))))
 const hidden = computed(() => 2 + CARDS.length - shown.value.length)
-const PAD = 10
 const lineH = computed(() => Math.ceil(n.value.fontSize * 1.18 + 4))
+const meta = computed(() => n.value.fontSize * C.metaScale)
+const col = computed(() => nativeColors(n.value.colors.surface, n.value.colors.foreground, n.value.colors.dim))
+const R = computed(() => (n.value.shape === "pill" ? 36 : n.value.radius))
+const inner = (r: number) => `${Math.min(r, R.value)}px`
+const light = computed(() => luminance(n.value.colors.surface) > 0.4)
+const weight = computed(() => (aspire.value && t.value.fx("font-weights") ? 550 : 700))
+const emoji = computed(() => aspire.value && t.value.fx("color-emoji") && !!t.value.lab["color-emoji"])
 
-function borderColor(c: Card) {
-  const col = n.value.colors
-  return c.urgency === "critical" ? col.urgent : c.urgency === "low" ? col.border : col.focus
-}
-
-// card.app-accent: a hue from the app name, darkened or lightened until
-// the foreground reaches 4.5:1 on it.
-function appAccent(app: string): string {
-  let h = 0
-  for (const ch of app) h = (h * 31 + ch.charCodeAt(0)) >>> 0
-  const hue = h % 360
-  const fg = n.value.colors.foreground
-  const light = contrastRatio(fg, "#000000") > contrastRatio(fg, "#ffffff")
-  for (let i = 0; i <= 40; i++) {
-    const l = light ? 0.62 - i * 0.012 : 0.62 + i * 0.008
-    const c = oklchToHex({ l, c: 0.14, h: hue })
-    if (contrastRatio(fg, c) >= 4.5) return c
-  }
-  return oklchToHex({ l: light ? 0.3 : 0.9, c: 0.1, h: hue })
+function accent(c: Card) {
+  const nn = n.value
+  if (c.urgency === "critical") return { fill: nn.colors.urgent, ink: "#ffffff" }
+  const own = nn.appAccent ? cardAccent(c.app, nn.colors.surface, nn.colors.foreground) : null
+  return own ?? { fill: nn.colors.accent, ink: nn.colors.background }
 }
 
 const top = computed(() => {
@@ -71,75 +71,103 @@ const top = computed(() => {
   return bar + t.value.desktop.notify.marginPx
 })
 
+const stackStyle = computed(() => {
+  const c = col.value
+  return {
+    top: `${top.value}px`,
+    right: `${t.value.desktop.notify.marginPx}px`,
+    width: `${t.value.desktop.notify.widthPx}px`,
+    gap: `${C.gap}px`,
+    fontSize: `${n.value.fontSize}px`,
+    lineHeight: `${lineH.value}px`,
+    fontFamily: "var(--font-ui)",
+    color: c.fg,
+    "--meta": `${meta.value}px`,
+    "--body": c.body,
+    "--faint": c.faint,
+    "--hair": c.hairline,
+    "--hover": c.hover,
+    "--title-weight": String(weight.value),
+    "--r-tile": inner(C.tileRadius),
+    "--r-btn": inner(C.button.radius),
+  }
+})
+
 function cardStyle(c: Card, i: number) {
   const nn = n.value
-  const pill = nn.shape === "pill"
-  const bc = borderColor(c)
+  const ring = c.urgency === "critical" ? nn.colors.urgent : col.value.hairline
   const s: Record<string, string> = {
-    width: `${t.value.desktop.notify.widthPx}px`,
-    borderRadius: pill ? "36px" : `${nn.radius}px`,
-    padding: `${PAD + (pill ? 8 : 0)}px`,
-    paddingLeft: `${PAD + (pill ? 8 : 0) + (nn.mark === "stripe" ? 3 : 0)}px`,
-    color: nn.colors.foreground,
-    "--meta": nn.colors.dim,
-    "--line": `${lineH.value}px`,
-    "--card-accent": nn.appAccent ? appAccent(c.app) : bc,
-    // gap:concentric-radii: the icon sits border + pad inside the card.
-    "--icon-radius": t.value.fx("concentric-radii") && t.value.lab.concentric ? `${innerRadius(pill ? 36 : nn.radius, PAD + t.value.desktop.notify.borderPx, 48, 4)}px` : "4px",
+    borderRadius: `${R.value}px`,
+    padding: `${C.pad}px`,
+    "--accent-fill": accent(c).fill,
+    "--accent-ink": accent(c).ink,
+    "--primary": primaryFill(nn.colors.surface, accent(c).fill),
+    "--primary-hover": primaryFill(nn.colors.surface, accent(c).fill, true),
     ...surfaceStyle(t.value, {
       fill: nn.colors.surface,
       stops: nn.fillStops,
       opacity: nn.opacity,
       shadow: nn.shadow,
-      glowTint: bc,
-      border: { width: t.value.desktop.notify.borderPx, color: bc, keep: c.urgency === "critical" },
+      glowTint: ring,
+      border: { width: C.ring, color: ring, keep: true },
       surface: "notifications",
     }),
+    ...cornerShape(t.value),
   }
-  if (nn.shadow === "glow") s.boxShadow = [shadowCss("glow", bc), s.boxShadow].filter((x) => x && x !== "none").join(", ")
+  if (aspire.value) {
+    const extra = [`0 12px 32px ${rgba("#000000", light.value ? 0.14 : 0.4)}`]
+    if (!light.value) extra.unshift(`inset 0 1px 0 0 ${rgba("#ffffff", 0.06)}`)
+    s.boxShadow = [s.boxShadow, ...extra].filter((x) => x && x !== "none").join(", ")
+  }
   if (nn.motion !== "none") {
-    const from = nn.enter
-    s.animation = `card-${from} ${nn.motionMs}ms ${cssEasing(nn.motion === "spring" ? "spring" : "ease-out", nn.bounce)} ${i * 60}ms both`
+    s.animation = `card-${nn.enter} ${nn.motionMs}ms ${cssEasing(nn.motion === "spring" ? "spring" : "ease-out", nn.bounce)} ${i * 60}ms both`
   }
   return s
 }
 
-const titleStyle = computed(() => {
-  const nn = n.value
-  const w = nn.titleWeight
-  return {
-    fontWeight: w <= 500 ? 400 : 700,
-    // 701-900: bold struck twice 1 px apart (synthetic heavy).
-    textShadow: w > 700 ? "1px 0 0 currentColor" : "none",
-    letterSpacing: `${nn.titleSpacing}px`,
-  }
+// Look::progress_track: dim, unless the accent sits under 3:1 on it.
+const track = computed(() => {
+  const k = n.value.colors
+  return contrastRatio(k.accent, k.dim) >= 3 ? k.dim : mix(k.surface, k.foreground, 32)
 })
-const right = computed(() => t.value.desktop.notify.marginPx)
-const thumb = computed(() => (t.value.wallpaperUrl ? `url("${t.value.wallpaperUrl}") 70% 40% / 260%` : t.value.r.palette.accent))
-defineExpose({ rgba, OUTPUTS })
+const thumb = computed(() => (t.value.wallpaperUrl ? `url("${t.value.wallpaperUrl}") 70% 60% / 600%` : t.value.r.palette.accent))
+const pillStyle = computed(() => ({
+  ...surfaceStyle(t.value, { fill: n.value.colors.surface, stops: n.value.fillStops, opacity: n.value.opacity, shadow: "none", glowTint: col.value.hairline, border: { width: C.ring, color: col.value.hairline, keep: true }, surface: "notifications", capsule: true }),
+  height: `${C.pill.height}px`,
+  padding: `0 ${C.pill.padX}px`,
+  borderRadius: `${C.pill.height / 2}px`,
+}))
+defineExpose({ OUTPUTS })
 </script>
 
 <template>
-  <HeaderStack v-if="header" />
-  <div v-else class="stack" :style="{ top: `${top}px`, right: `${right}px`, fontSize: `${n.fontSize}px`, fontFamily: 'var(--font-ui)' }" data-surface="notifications">
-    <div v-for="(c, i) in shown" :key="c.id" class="card" :class="[c.urgency, `mark-${n.mark}`]" :style="cardStyle(c, i)">
+  <div class="stack" :style="stackStyle" data-surface="notifications">
+    <article v-for="(c, i) in shown" :key="c.id" class="card" :class="[c.urgency, `mark-${n.mark}`]" :style="cardStyle(c, i)">
       <i v-if="n.mark === 'stripe'" class="stripe" />
-      <div v-if="c.icon || n.mark === 'badge'" class="icon" :class="{ badge: n.mark === 'badge' && !c.icon }">
-        <span v-if="c.icon === 'thumb'" class="thumb" :style="{ background: thumb }" />
-        <span v-else class="letter" :style="n.mark === 'badge' ? { background: 'var(--card-accent)', color: n.colors.foreground } : { background: n.colors.dim, color: n.colors.background }">{{ c.app[0] }}</span>
-      </div>
-      <div class="text">
-        <div class="summary" :style="titleStyle">{{ c.summary }}</div>
-        <div class="meta"><i v-if="n.mark === 'dot'" class="dot" />{{ c.app }} · {{ c.age }}</div>
-        <!-- eslint-disable-next-line vue/no-v-html -- fixed sample markup -->
-        <div v-if="c.body" class="body" v-html="c.body" />
-        <div v-if="c.progress !== undefined" class="progress" :style="{ background: n.colors.dim }"><i :style="{ width: `${c.progress}%`, background: n.colors.selection }" /></div>
-        <div v-if="c.actions" class="actions">
-          <button v-for="a in c.actions" :key="a" type="button" class="action" :style="{ outlineColor: n.colors.focus, '--hover-bg': n.colors.hover, '--hover-fg': n.colors.background }">{{ a }}</button>
+      <header class="head">
+        <span class="tile">{{ c.urgency === "critical" ? "!" : c.app[0]!.toUpperCase() }}</span>
+        <i v-if="n.mark === 'dot'" class="dot" />
+        <span class="app">{{ c.app }}</span>
+        <span class="time">{{ c.time }}</span>
+        <button type="button" class="close" aria-label="Dismiss">
+          <svg viewBox="0 0 24 24" :width="C.closeGlyph" :height="C.closeGlyph" aria-hidden="true"><path :d="CLOSE" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none" /></svg>
+        </button>
+      </header>
+      <i class="rule" />
+      <div class="content">
+        <div class="text">
+          <div class="summary">{{ c.summary }}</div>
+          <!-- eslint-disable-next-line vue/no-v-html -- fixed sample markup -->
+          <div v-if="c.body" class="body"><span v-html="c.body" /><template v-if="c.emoji && emoji">&nbsp;{{ c.emoji }}</template></div>
         </div>
+        <span v-if="c.image && aspire" class="image" :style="{ background: thumb }" />
       </div>
-    </div>
-    <div class="more" :style="{ color: n.colors.dim, ...surfaceStyle(t, { fill: n.colors.surface, stops: n.fillStops, opacity: n.opacity, shadow: 'none', glowTint: n.colors.focus, border: { width: t.desktop.notify.borderPx, color: n.colors.border }, surface: 'notifications' }), borderRadius: `${n.shape === 'pill' ? 36 : n.radius}px` }">+{{ hidden }} more</div>
+      <div v-if="c.progress !== undefined" class="progress" :style="{ background: track }"><i :style="{ width: `${c.progress}%`, background: n.colors.accent }" /></div>
+      <div v-if="c.actions" class="actions">
+        <button v-for="(a, k) in c.actions" :key="a" type="button" class="btn" :class="{ primary: k === 0 }">{{ a }}</button>
+      </div>
+    </article>
+    <div v-if="shown.length + hidden >= 2" class="pill" :style="pillStyle"><span v-if="hidden" class="more">{{ hidden }} more</span><span v-if="hidden" class="more">·</span><span class="clear">Clear all</span></div>
   </div>
 </template>
 
@@ -150,14 +178,13 @@ defineExpose({ rgba, OUTPUTS })
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 8px;
-  line-height: var(--line);
 }
 .card {
   position: relative;
   box-sizing: border-box;
+  width: 100%;
   display: flex;
-  gap: 10px;
+  flex-direction: column;
   overflow: hidden;
 }
 .stripe {
@@ -166,46 +193,84 @@ defineExpose({ rgba, OUTPUTS })
   top: 0;
   bottom: 0;
   width: 3px;
-  background: var(--card-accent);
+  background: var(--accent-fill);
 }
-.icon {
-  width: 48px;
-  height: 48px;
+.head {
+  height: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--meta);
+  line-height: 20px;
+}
+.tile {
+  width: 20px;
+  height: 20px;
   flex: none;
-}
-.thumb,
-.letter {
+  border-radius: var(--r-tile);
   display: grid;
   place-items: center;
-  width: 100%;
-  height: 100%;
-  border-radius: var(--icon-radius);
+  background: var(--accent-fill);
+  color: var(--accent-ink);
   font-weight: 700;
-  font-size: 1.6em;
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  margin-right: -2px;
+  border-radius: 50%;
+  background: var(--accent-fill);
+}
+.app {
+  flex: 1;
+  min-width: 0;
+  color: var(--body);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.time {
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.close {
+  all: unset;
+  width: 22px;
+  height: 22px;
+  margin-right: -4px;
+  display: grid;
+  place-items: center;
+  color: var(--faint);
+  border-radius: var(--r-tile);
+}
+.close:hover {
+  background: var(--hover);
+  color: inherit;
+}
+.rule {
+  display: block;
+  height: 1px;
+  margin: 6px 0 8px;
+  background: var(--hair);
+}
+.content {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
 }
 .text {
   flex: 1;
   min-width: 0;
 }
 .summary {
+  font-weight: var(--title-weight);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.meta {
-  color: var(--meta);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--card-accent);
-}
 .body {
+  color: var(--body);
   display: -webkit-box;
   -webkit-line-clamp: 5;
   -webkit-box-orient: vertical;
@@ -214,40 +279,54 @@ defineExpose({ rgba, OUTPUTS })
 .body :deep(b) {
   font-weight: 700;
 }
+.image {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 8px;
+}
 .progress {
   margin-top: 6px;
   height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
 }
 .progress i {
   display: block;
   height: 100%;
+  border-radius: 3px;
 }
 .actions {
-  margin-top: 8px;
+  margin-top: 10px;
   display: flex;
-  gap: 8px;
+  gap: 6px;
 }
-.action {
+.btn {
   all: unset;
-  flex: 1;
-  text-align: center;
-  height: calc(var(--line) + 12px);
-  line-height: calc(var(--line) + 12px);
-  outline: 1px solid;
-  outline-offset: -1px;
-  transition: background var(--transition);
+  height: 26px;
+  line-height: 26px;
+  padding: 0 12px;
+  border-radius: var(--r-btn);
+  font-size: calc(var(--meta) * 12 / 11);
 }
-.action:hover {
-  background: var(--hover-bg);
-  color: var(--hover-fg);
-  border-radius: 6px;
-  outline-color: transparent !important;
+.btn.primary {
+  background: var(--primary);
+}
+.btn:hover {
+  background: var(--hover);
+}
+.btn.primary:hover {
+  background: var(--primary-hover);
+}
+.pill {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--meta);
 }
 .more {
-  box-sizing: border-box;
-  padding: 2px 14px;
-  line-height: calc(var(--line) + 6px);
-  height: calc(var(--line) + 10px + 4px);
+  color: var(--faint);
 }
 </style>
 

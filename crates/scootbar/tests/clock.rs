@@ -463,7 +463,7 @@ fn clock_steps_and_summer_time_show_on_time() {
     };
     let zone = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/src/modules/clock/fixtures/America_New_York.fat.tzif"
+        "/../scoot-rt/src/tz/fixtures/America_New_York.fat.tzif"
     );
     let tz = format!(":{zone}");
     let mut bar = Reaper(session.bar_with_env(

@@ -70,10 +70,12 @@ use crate::bus::hints::Urgency;
 use crate::config::{Anchor as StackAnchor, Config};
 use crate::look::Look;
 use crate::model::store::Notification;
+use crate::view::clock::{Wall, Zone};
 use crate::view::dev::Dev;
+use crate::view::layout::Part;
 use crate::view::layout::{self, Rect, Stack};
 use crate::view::motion::Motion;
-use crate::view::render::{self, Hover, IconBits};
+use crate::view::render::{self, Hit, Hover, IconBits};
 
 /// evdev button codes: wayland-client names no button codes.
 const BTN_LEFT: u32 = 0x110;
@@ -147,6 +149,11 @@ pub enum Event {
 /// compositor last said.
 pub struct App {
     config: Config,
+    /// The zone and format the card headers write their times in.
+    wall: Wall,
+    /// Where the zone comes from: re-read when its file changes, checked at
+    /// each layout (one `statx`, never at idle).
+    zone: Zone,
     look: Look,
     text: Option<Text>,
     /// The `--font` file, which wins over the look's family: a look reload
@@ -268,7 +275,14 @@ struct Click {
 impl App {
     fn new(config: Config, look: Look) -> Self {
         let config_anchor = config.anchor;
+        let (zone, tz, problem) = Zone::from_env();
+        if let Some(problem) = problem {
+            warn(format_args!("scootnotify: {problem}"));
+        }
+        let wall = Wall::new(tz, config.time_format);
         Self {
+            wall,
+            zone,
             config,
             shadow: shadow_of(&look),
             shadow_at: shadow_at(&look, Scale::Integer(1)),
@@ -309,15 +323,7 @@ impl App {
             content_size: None,
             sized_to: None,
             draw_skipped: false,
-            stack: Stack {
-                width: 0,
-                height: 0,
-                pad: Pad::ZERO,
-                cards: Vec::new(),
-                hidden: 0,
-                pill_label: String::new(),
-                input: Vec::new(),
-            },
+            stack: Stack::empty(),
             icons: HashMap::new(),
             urgencies: HashMap::new(),
             unpresented: Vec::new(),
@@ -503,7 +509,7 @@ impl App {
         self.presented.clear();
         // The hover died with the surface: the daemon resumes the card
         // (its pause was the pointer's, which is gone with the pixels).
-        if self.hover.map(|(id, _)| id).is_some() {
+        if hovered_card(self.hover).is_some() {
             self.pending.push(Event::Hover(None));
         }
         self.hover = None;
@@ -517,10 +523,11 @@ impl App {
             .map_or(self.stack.height, |size| size.height)
     }
 
-    /// The laid-out card under the pointer, and the button within it. A
-    /// card in motion is hit where it is seen, not where the layout will
-    /// put it: the pointer is mapped back through the card's pose first.
-    fn hit(&self) -> Option<(u32, Option<usize>)> {
+    /// What the pointer is on: a laid-out card and the button or close
+    /// within it, or the pill. A card in motion is hit where it is seen,
+    /// not where the layout will put it: the pointer is mapped back through
+    /// the card's pose first.
+    fn hit(&self) -> Hover {
         if !self.pointer_in {
             return None;
         }
@@ -543,15 +550,26 @@ impl App {
                 None => (i64::from(self.pointer_x), i64::from(self.pointer_y)),
             };
             if inside(card.rect, px, py) {
+                if inside(card.close, px, py) {
+                    return Some(Hit::Card(card.id, Some(Part::Close)));
+                }
                 for (index, button) in card.buttons.iter().enumerate() {
                     if inside(button.rect, px, py) {
-                        return Some((card.id, Some(index)));
+                        return Some(Hit::Card(card.id, Some(Part::Button(index))));
                     }
                 }
-                return Some((card.id, None));
+                return Some(Hit::Card(card.id, None));
             }
         }
-        None
+        // The pill does not move with the cards: hit where the layout puts
+        // it, and only while nothing is in motion.
+        let pill = self.stack.pill.as_ref().filter(|_| !moving)?;
+        inside(
+            pill.rect,
+            i64::from(self.pointer_x),
+            i64::from(self.pointer_y),
+        )
+        .then_some(Hit::Pill)
     }
 
     /// Recomputes the hover from the pointer: pause/resume and redraw
@@ -559,8 +577,8 @@ impl App {
     fn rehover(&mut self) {
         let hit = self.hit();
         if hit != self.hover {
-            let old = self.hover.map(|(id, _)| id);
-            let new = hit.map(|(id, _)| id);
+            let old = hovered_card(self.hover);
+            let new = hovered_card(hit);
             self.hover = hit;
             if old != new {
                 self.pending.push(Event::Hover(new));
@@ -809,8 +827,8 @@ impl App {
         true
     }
 
-    /// Sets the input region to the cards' shapes: the gaps and the
-    /// corners the cards cut click through to whatever is behind. Sends
+    /// Sets the input region to the cards' shapes and the pill's: the gaps
+    /// and the corners the cards cut click through to whatever is behind. Sends
     /// nothing when the surface already has these rectangles.
     fn set_input_region(&mut self, qh: &QueueHandle<Self>) {
         let (Some(live), Some(compositor)) = (self.live.as_ref(), self.compositor.as_ref()) else {
@@ -835,6 +853,10 @@ impl App {
         } else {
             for card in &self.stack.cards {
                 region::push_at_rest(card, radius, rects);
+            }
+            // The pill takes input only at rest, where it is hit-tested.
+            if let Some(pill) = &self.stack.pill {
+                region::push_shape(pill.rect, pill.rect.height / 2, rects);
             }
         }
         if !self.region.stale() {
@@ -894,6 +916,7 @@ impl App {
             // The edge cards enter from moved: restart the motion there.
             self.motion = self.new_motion(&self.look.motion, config.anchor);
         }
+        self.wall.set_format(config.time_format);
         self.config = config;
         self.refresh_due = true;
         // The card radius is the config's, else the look's (or the
@@ -1065,9 +1088,12 @@ impl Popup {
             None => return,
         };
         app.refresh_due = false;
+        if let Some(tz) = app.zone.changed() {
+            app.wall.set_tz(tz);
+        }
         let pad = app.shadow.as_ref().map_or(Pad::ZERO, Shadow::pad);
         let mut stack = layout::inset(
-            layout::layout_styled(live, &app.config, text, em, now_ms, &app.look),
+            layout::layout_styled(live, &app.config, text, em, now_ms, &app.look, &app.wall),
             pad,
         );
         // Two empty stacks are the same stack, whatever their widths.
@@ -1330,7 +1356,7 @@ fn paint_picture(
     config: &Config,
     look: &Look,
     urgencies: &HashMap<u32, Urgency>,
-    button: Option<usize>,
+    part: Option<Part>,
     icons: &HashMap<u32, IconBits>,
     shadow: Option<&Shadow>,
     dev: Dev,
@@ -1346,11 +1372,19 @@ fn paint_picture(
         config,
         look,
         urgency,
-        button,
+        part,
         icons,
         shadow,
         dev,
     );
+}
+
+/// The card the pointer is over, if it is over one: what pauses.
+fn hovered_card(hover: Hover) -> Option<u32> {
+    match hover {
+        Some(Hit::Card(id, _)) => Some(id),
+        Some(Hit::Pill) | None => None,
+    }
 }
 
 /// Decodes a card's icon once, at arrival scale: `image-data` is
@@ -1631,7 +1665,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
                 // A click in a gap never arrives (the gaps click
                 // through); a click on a card dismisses or invokes.
                 if button == BTN_RIGHT {
-                    if let Some((id, _)) = app.hit() {
+                    if let Some(id) = hovered_card(app.hit()) {
                         app.pending.push(Event::Dismiss(id));
                     }
                     return;
@@ -1639,12 +1673,25 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
                 if button != BTN_LEFT {
                     return;
                 }
-                let Some((id, hit_button)) = app.hit() else {
-                    return;
+                let (id, part) = match app.hit() {
+                    None => return,
+                    // "Clear all": every card closes, as a middle click.
+                    Some(Hit::Pill) => {
+                        app.pending.push(Event::DismissAll);
+                        return;
+                    }
+                    Some(Hit::Card(id, part)) => (id, part),
                 };
+                match part {
+                    Some(Part::Close) => {
+                        app.pending.push(Event::Dismiss(id));
+                        return;
+                    }
+                    Some(Part::Button(_)) | None => {}
+                }
                 app.button_serial = Some(serial);
-                match hit_button {
-                    Some(index) => {
+                match part {
+                    Some(Part::Button(index)) => {
                         let key =
                             app.stack
                                 .cards
@@ -1662,7 +1709,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
                             serial,
                         });
                     }
-                    None => {
+                    Some(Part::Close) | None => {
                         app.push_click(Click {
                             id,
                             key: None,
