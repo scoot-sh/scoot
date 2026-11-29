@@ -271,7 +271,14 @@ fn the_plan_is_pinned_for_the_lab() {
     let view_width = int(&fixture["view_width"]) as i32;
     let end = columns.last().map_or(0, |c| c.x + c.width);
     let focused = Some(int(&fixture["focused"]) as usize);
-    let plan = plan(&columns, focused, end - view_width, view_width, false, metrics);
+    let plan = plan(
+        &columns,
+        focused,
+        end - view_width,
+        view_width,
+        false,
+        metrics,
+    );
     let blocks: Vec<(u32, u32)> = plan.blocks().iter().map(|b| (b.x, b.width)).collect();
     let want: Vec<(u32, u32)> = fixture["blocks"]
         .as_array()
