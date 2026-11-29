@@ -5,7 +5,8 @@ that is written for maintainers and reviewers, not users: how to build
 and test (below), the dependency forks ([forks.md](forks.md)), dated
 measurement prose ([benches/](benches/benchmarks.md)), spikes
 ([spikes/](spikes/scootbar/)), research notes
-([research/](research/scootbar-research.md)) and designs for apps not
+([research/](research/scootbar-research.md)), dated session handoffs
+([handoff/](handoff/2026-11-29-design-push.md)) and designs for apps not
 built yet ([design/](design/shell-apps.md): scootnotify, scootlaunch,
 scootgreet). It is never deployed (no
 link from the site nav, excluded from every `llms*.txt` bundle) and a
