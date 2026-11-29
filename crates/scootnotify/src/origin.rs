@@ -5,10 +5,12 @@
 //! scoot, which knows every window's client process, so a card can lead
 //! back to its window. Two signals, best first:
 //!
-//! 1. **Process ancestry.** At arrival the daemon asks the bus for the
-//!    sender's pid (`GetConnectionUnixProcessID`, sent before the `Notify`
-//!    reply so the sender is still connected) and walks `/proc/<pid>/stat`
-//!    up through its parents ([`ancestry`]). A window whose client pid
+//! 1. **Process ancestry.** At arrival, before the `Notify` reply (so the
+//!    sender is still connected and still running), the daemon asks the bus
+//!    for the sender's pid (`GetConnectionUnixProcessID`, once per unique
+//!    name, at most 100 ms) and walks `/proc/<pid>/stat` up through its
+//!    parents ([`ancestry`]). An update (`replaces_id`) from another
+//!    process adds its chain in front of the first sender's. A window whose client pid
 //!    (scoot's `windows` reply, `pid`) is the sender or one of its
 //!    ancestors is the source, the nearest ancestor winning: `notify-send`
 //!    run from a build in a terminal finds that terminal.
@@ -18,8 +20,8 @@
 //!    `nautilus`).
 //!
 //! Among several matches the focused window wins, else the oldest (lowest
-//! id). Limits, stated: a sender that exits before its pid is read (a
-//! `notify-send` racing its own exit) leaves only the names; a process
+//! id). Limits, stated: a bus that does not answer in time leaves only the
+//! names; a process
 //! with several windows (a terminal server) cannot say which one ran the
 //! command; an X window's pid is its own claim (`_NET_WM_PID`); a sandboxed
 //! sender (Flatpak) reports the pid of its own namespace's view. No match

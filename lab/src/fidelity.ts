@@ -100,7 +100,7 @@ export const GAPS = [
     id: "notify-header-card",
     title: "Notification card extras",
     description:
-      "What the header-first card (native since the card redesign: header row, hairline rule, quiet buttons with the first tinted by the app's OKLCH accent, the \"N more · Clear all\" pill) does not draw yet: a 550 title weight (gap:font-weights; native draws Bold), a 44 px image at the right for avatars and album art, a lit top edge inside the card and a second, wider shadow layer, and color emoji (gap:color-emoji).",
+      "The card's extras: a 550 title weight, a 44 px image at the right, a lit top edge, a contact shadow layer and the app-color wash are native since the thesis card (2026-11-29); what is left is color emoji (gap:color-emoji). The lab still gates the extras behind this token so the pre-thesis card stays comparable.",
     cost: "cheap",
     cheaperPath:
       "The image is one decode per notification and a rounded blit by corner coverage (Corners::coverage_at, blend_premultiplied), about 2k pixels a paint. The lit edge is one row per card. The second shadow layer roughly doubles the shadow's paint (measured 230 µs per stack paint for deep).",

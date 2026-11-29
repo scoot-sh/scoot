@@ -586,7 +586,8 @@ fn pixels_per_card_state() {
     let Some(session) = scoot_or_skip("pixels", 1) else {
         return;
     };
-    let (mut server, log) = spawn_popup(&session, &bus, "");
+    // Every card in full (the deck is pinned in its own tests).
+    let (mut server, log) = spawn_popup(&session, &bus, "stack = \"list\"\n");
     let mut client = conn::connect(&bus.path()).expect("the bus accepts");
     wait_serving(&mut client, &mut server, &log);
     let (x0, y0) = stack_origin();
@@ -611,7 +612,22 @@ fn pixels_per_card_state() {
     });
     let shown = shot();
     assert_eq!(shown.at(x0 + 180, y0), ring());
-    assert_eq!(shown.at(x0 + 5, y0 + 30), rgb(SURFACE));
+    // Under the lit edge, the fill's top: the surface with app "a"'s color
+    // washed in (the gradient's first rows, so within a step or two).
+    let surface = scootui::color::Color::parse(SURFACE).unwrap();
+    let foreground = scootui::color::Color::parse(FOREGROUND).unwrap();
+    let accent = scootnotify::look::style::app_accent("a", surface, foreground)
+        .expect("an accent")
+        .fill;
+    let washed =
+        scootnotify::view::layout::card_fill(&scootnotify::look::Look::default(), accent).0;
+    let got = shown.at(x0 + 180, y0 + 3);
+    assert!(
+        got.iter()
+            .zip([washed.r, washed.g, washed.b])
+            .all(|(a, b)| a.abs_diff(b) <= 3),
+        "{got:?} is not the washed fill {washed:?}"
+    );
     let ink = (0..380u32).any(|dx| shown.at(x0 + dx, y0 + 58) == rgb(FOREGROUND));
     assert!(ink, "the summary draws foreground ink");
 
@@ -708,7 +724,8 @@ fn close_and_clear_all_dismiss_without_invoking() {
     let Some(session) = scoot_or_skip("close-clear", 1) else {
         return;
     };
-    let (mut server, log) = spawn_popup(&session, &bus, "");
+    // Every card in full: the deck's own collapse is pinned in its tests.
+    let (mut server, log) = spawn_popup(&session, &bus, "stack = \"list\"\n");
     let mut client = conn::connect(&bus.path()).expect("the bus accepts");
     wait_serving(&mut client, &mut server, &log);
     watch_signals(&mut client);

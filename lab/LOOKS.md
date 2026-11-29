@@ -243,9 +243,15 @@ over the body, quiet 26 px buttons with the first tinted by the app's
 accent, a 1 px hairline ring (urgent for critical, with a `!` tile), and a
 "N more · Clear all" pill. The looks set `width_px = 400`, `border_px = 1`
 and radius 20 (the look's own radius when smaller, so Matte Ink stays
-square). `lab.notify-card = "header"` (`gap:notify-header-card`) adds what
-scootnotify does not draw yet: a 550 title, a 44 px image at the right, a
-lit top edge and a second shadow layer.
+square). `lab.notify-card = "header"` (`gap:notify-header-card`) adds the
+thesis card's extras, native since 2026-11-29: a 550 title, a 44 px image
+at the right, a lit top edge, a contact shadow and the app-color wash,
+with relative times said once. `lab.notify-direction` mocks the three
+directions of `dev/design/notification-thesis.md`: `list`, `deck` (the
+default scootnotify ships; `lab.setNotifyFan(true)` fans it out) and
+`spatial` (cards name the column their window sits in). The samples are
+the thesis's: a build updating in place, a compositor screenshot event, an
+agent waiting on its column, a critical battery.
 
 ## Honest gaps to the bar
 

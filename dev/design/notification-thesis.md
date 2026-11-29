@@ -109,11 +109,29 @@ window's primary UI (corner placement, margins from the bar).
    compositor can: it knows the source window, it treats urgency at the
    compositor level, or it draws from the desktop's own look.
 
-## Directions
+## Directions (lab, 2026-11-29)
 
-See the PR for the three lab mocks, their scores against the checklist and
-the two tests, and the pick. The pick is recorded in
-[scootnotify.md](scootnotify.md#behavior-on-screen) once it ships.
+Three mocks in the lab (`lab.notify-direction`), each in afterglow and
+linen, posted beside Hokum's own image, with the samples above (a build
+updating in place, a compositor screenshot event, an agent waiting on its
+column, a critical battery).
+
+| Direction | Keeps the feel | Not Hokum | Checklist |
+|---|---|---|---|
+| **List**: the header-first card plus the wash, medium title, image, lit edge, relative de-duplicated times | yes | weak: reads as Hokum with a wash | 1, 3, 7 met; 2 and 5 only through behavior; tall stacks cover more of the screen |
+| **Deck**: the list's card, collapsed into a depth stack that fans out on hover; critical breaks out | yes, calmer: one card's worth of screen | partly: the deck is a toast idea, the critical breakout is the compositor's urgency | 1, 2, 3, 6 met; hover pauses every card (WCAG 2.2.1); at most three in the stack |
+| **Spatial**: the list's card naming the column its window sits in, a live marker on the updating card | yes | yes: only a compositor knows the column | 3, 4 and 5 met best; busiest header |
+
+**Pick: the deck, carrying the spatial direction's behavior.** Presentation
+and semantics are separate questions (see above): the deck answers "how
+much screen", the spatial direction answers "what a click does". The native
+card ships the deck's presentation and the spatial semantics that need no
+extra pixels: a body click focuses the source window and scrolls its column
+into view, and a live card morphs in place. The column chip in the header is
+left out for now: it costs header room on every card, and the bar's minimap
+is the better place to show where a card lives
+(`notify-origin-minimap`, below). The record of what shipped is in
+[scootnotify.md](scootnotify.md#behavior-on-screen).
 
 ## Not in this round
 

@@ -39,6 +39,9 @@ use super::expiry::{Clock, resolve_timeout};
 /// worth of numbers, never a reissue.
 pub const ID_BLOCK: u64 = 1024;
 
+/// The most pids a card's origin keeps: two senders' ancestries.
+pub const MAX_ORIGIN: usize = 2 * crate::origin::MAX_DEPTH;
+
 /// Rate-bucket senders past this count prune the idle ones: unique names
 /// are per-connection (every `notify-send` is a new one), so an
 /// unbounded map would be the flood's memory.
@@ -1044,9 +1047,19 @@ impl Store {
     }
 
     /// Records card `id`'s sender ancestry (the bus answered its pid
-    /// query); a card gone meanwhile is ignored.
-    pub fn set_origin(&mut self, id: u32, chain: Vec<u32>) {
+    /// query): the newest sender's chain first, then what earlier senders of
+    /// the same card (before a replace) found, so an update sent from
+    /// elsewhere (a script outside the terminal that started the build)
+    /// still leads back to the first sender's window. At most
+    /// [`MAX_ORIGIN`] pids; a card gone meanwhile is ignored.
+    pub fn add_origin(&mut self, id: u32, mut chain: Vec<u32>) {
         if let Some(current) = self.live.get_mut(&id) {
+            for pid in current.origin.drain(..) {
+                if chain.len() < MAX_ORIGIN && !chain.contains(&pid) {
+                    chain.push(pid);
+                }
+            }
+            chain.truncate(MAX_ORIGIN);
             current.origin = chain;
         }
     }

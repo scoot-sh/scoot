@@ -111,6 +111,7 @@ in a browser with WebMCP (`document.modelContext`), as tools:
   | `await lab.lookFromImage({ file \| dataUrl, polarity?, name?, base?, slot? })` | a whole look from an image, as `scoot look new NAME --from-image PATH` makes it (see [Looks from an image](#looks-from-an-image)); WebMCP `lab_look_from_image` takes `dataUrl` |
   | `lab.toggleSurface(name, on?)`, `lab.setPopup(kind)` | wallpaper, windows, bar, popup, launcher, notifications, osd, lock, agent |
   | `lab.scene(action, index?)`, `lab.setNotifications(n)` | focus-left, focus-right, or workspace 0-3 (0: terminal, music, browser; 1: files, chat, editor; 2: calm; 3: dense); 1-4 notification cards |
+  | `lab.setNotifyFan(on)` | fan the notification deck out (`lab.notify-direction = "deck"`), as the pointer on it does |
   | `lab.setCenter({ open?, variant?, dnd?, collapsed?, focus?, empty? })` | the notification center mock: open it, `"sheet"` (native) or `"cards"`, do-not-disturb, collapsed apps, the focused row (an entry key, an app, `"clear"` or null), the empty state |
   | `lab.describeCatalog()`, `lab.wallpaperSchema()`, `lab.validateWallpaper(spec)` | the wallpaper primitives, the scene spec's JSON Schema, a dry-run check |
   | `lab.presetScene(name)` | a look's own scene spec, to read and remix |

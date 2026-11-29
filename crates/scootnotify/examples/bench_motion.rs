@@ -206,7 +206,13 @@ fn main() {
     let buffer = |w: u32, h: u32| (dev.x_at(w), dev.y_at(h));
     let mut scene = Scene {
         text: Text::new(font),
-        config: Config::default(),
+        // Five cards in a list: the stack earlier runs animated.
+        config: Config {
+            max_visible: 5,
+            stack: scootnotify::config::StackStyle::List,
+            time_style: scootnotify::config::TimeStyle::Absolute,
+            ..Config::default()
+        },
         shadow: look.shadow.spec().map(|spec| Shadow::new(dev.shadow(spec))),
         dev,
         look,

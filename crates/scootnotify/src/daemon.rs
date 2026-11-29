@@ -270,9 +270,6 @@ fn run_loop(
                 if conn.dead() {
                     return LoopEnd::BusGone;
                 }
-            } else if let Event::Reply { token, body, .. } = event {
-                // An arrival's pid query: where the card came from.
-                server.answer_origin(token, &body);
             }
         }
         if let Some(popup) = popup.as_mut() {

@@ -105,7 +105,14 @@ fn main() {
         None => scootui::testfont::build(),
     };
     let font = FontArc::new(FontVec::try_from_vec(font_bytes).expect("a usable font"));
-    let config = Config::default();
+    // Five cards in a list with absolute times: the stack earlier runs
+    // painted, so the numbers compare across versions.
+    let config = Config {
+        max_visible: 5,
+        stack: scootnotify::config::StackStyle::List,
+        time_style: scootnotify::config::TimeStyle::Absolute,
+        ..Config::default()
+    };
     let notes = notes();
     let live: Vec<&Notification> = notes.iter().collect();
     let urgencies: HashMap<u32, Urgency> = notes.iter().map(|n| (n.id, n.urgency)).collect();
@@ -134,7 +141,8 @@ fn main() {
                 ..Look::default()
             };
             let build_start = Instant::now();
-            let mut shadow = look.shadow.spec().map(Shadow::new);
+            let mut shadow =
+                scootnotify::view::render::card_shadow(&look, scootnotify::view::dev::Dev::UNIT);
             let pad = shadow.as_ref().map_or(Pad::ZERO, Shadow::pad);
             let text = Text::new(font.clone());
             let stack = layout::inset(

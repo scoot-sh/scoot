@@ -122,7 +122,7 @@ DejaVu footing; the cost of a mapped CJK fallback is unmeasured.
 | `replaces_id` | §9.1.2 "must atomically … replace", returns the same id | yes | swapped in place in one commit (no flicker), expiry restarted; an unknown id gets a new notification with a fresh id (the spec is silent; this is what mako and dunst do). Cross-sender policy: [Security](#security-untrusted-content) |
 | Ids | §9.1.2 "will not be reused unless a MAXINT number … Servers must make sure not to return zero" | yes | u32 counter, 0 skipped on wrap, live ids skipped; persisted in blocks to `$XDG_RUNTIME_DIR` so a crash restart does not reissue ids clients may still hold ([Failure modes](#failure-modes)) |
 | `expire_timeout` | §9.1.2 "-1 … server's settings", "0, never expire", counted "since the display" | yes | -1 means the per-urgency default; 0 means never; a positive value is honored, clamped to 1 h. The clock starts at **first presentation** ([Lock, idle](#lock-idle-fullscreen-outputs)) |
-| Urgency | §7 low/normal/critical; "Critical notifications should not automatically expire" | yes | defaults: low 5 s, normal 10 s, critical never (a rule can override; `expire_timeout > 0` on a critical one is honored, since the client asked) |
+| Urgency | §7 low/normal/critical; "Critical notifications should not automatically expire" | yes | low goes straight to history unshown (`low_urgency = "center"`, default; shown when history would not keep it), normal 10 s, critical never (5 s for low with `low_urgency = "popup"`) (a rule can override; `expire_timeout > 0` on a critical one is honored, since the client asked) |
 | Actions | §2 pairs of key and label; `default` key | yes | at most 16 pairs read, 4 shown as buttons; `default` is never a button, but the card body invokes it; `resident` keeps the card after an invoke, otherwise invoking closes it with reason 2 |
 | Body markup | §4 `b i u a img`; others "should filter them out" | yes | `b` bold face if configured, else synthetic emboldening; `i` italic face if configured, else upright; `u` underline; `a` underlined accent text, not clickable in v1; `img` dropped, its `alt` kept as text; other tags stripped, their text kept; entities decoded ([Security](#security-untrusted-content)) |
 | Icons and images | §5.1 one image: `image-data` > `image-path` > `app_icon` > `icon_data` | yes | one icon slot per card, chosen in that order, plus the deprecated `image_data` and `image_path` (=1.1). `app_icon` and `image-path` are a `file://` URI, an absolute path, or a theme name. PNG only in v1 |
@@ -150,13 +150,17 @@ with scoot's own choices on top. Logical px at the look's 13 px text, in
 | Ring | the state ladder's hairline (foreground at 26/255) resolved over `surface`; `urgent` on a critical card. Ring, rule, hover fills and body ink are resolved at layout (`layout::Inks`, on each card and the pill); the repaint mixes nothing |
 | Header, 20 tall | app tile 20 (radius 6): the decoded icon alone, else the initial in the bold face on the card accent; 8 gap; app name at 11/13 of the text size, `dim` (or `foreground` where `dim` is under 4.5:1), ellipsized; arrival time, `dim`; close glyph 10 in a 22 box reaching 4 into the right pad |
 | Rule | 1 px hairline, 6 under the header, 8 above the summary |
-| Summary | bold, `foreground`, at most 2 lines; line pitch `em × 1.18 + 4` |
+| Summary | `title.weight` 550 (default): the medium face (`Face::Medium`: a variable font's `wght` at 550, else a SemiBold/Medium file, else the bold face), `foreground`, at most 2 lines; line pitch `em × 1.18 + 4` |
 | Body | `dim` (the same 4.5:1 fallback), `body_lines` with an ellipsis |
+| Image | `image-data`, else `image-path` (not when it names `app_icon`'s file): 44 square at the right of the text, top-aligned with the summary, radius 8 (`Canvas::blit_rounded`), decoded once per card at the device size; the text column narrows by 54; an undecodable image keeps its square in the hover fill |
+| Fill | the look's stops with the app accent washed into the top (`WASH_ALPHA` 18/255) when `card.app-accent` is on; the body ink is `dim` only where it reads 4.5:1 on both stops |
+| Lit edge | one row of white at 22/255 inside the ring along the top (`Canvas::edge_light`), on surfaces under luminance 0.2 |
+| Shadow | the look's style plus, for `soft`/`deep`, a contact layer (y 1, blur 3, 56/255; `ShadowStyle::contact`, `Shadow::with_contact`) |
 | Progress | 6 above, 6 tall, round ends, `accent` over `Look::progress_track` |
 | Buttons | 10 above, 26 tall, label at 12/13 of the text size plus 12 a side, 6 apart, radius 7; label widths when they fit one row, else equal shares; the first filled with the accent at the ladder's selected step (+ hover step when hovered), the rest only a hover fill |
 | Pill | under two or more live cards, on the anchored side: 26 tall, fully round, hairline ring, "N more · " in `dim` (when cards are hidden) then "Clear all" in `foreground`, at the cards' opacity; clicking it dismisses all; while cards move it rides with the last card's offset |
 | Accent | `card.app-accent` (default on): `oklch(L, 0.12, fmix32(FNV-1a(app)) % 360)`, L nearest 0.60 where the tile reaches 3:1 on `surface` and the better of `foreground` and `surface` reaches 4.5:1 on it; computed once per card at layout. `accent` with the key off; `urgent` for critical |
-| Time | absolute, local zone (`scoot_rt::tz`, the bar clock's reader), `HH:MM` or `h:MM AM` (`time_format`), the month and day when it arrived on another local day; written at each layout (whenever the stack changes) from the arrival time, so nothing ticks |
+| Time | `time_style = "relative"` (default): `now`, `Nm`, then the absolute label (local zone, `scoot_rt::tz`, `HH:MM` or `h:MM AM`, the date on another day); a label equal to the card above's is blanked (`dedupe_times`); the stack carries the earliest label change (`Stack::relabel_ms`) and the daemon arms its one timerfd no later than that, only while a surface shows (`Popup::relabel_at`, floor 250 ms), so idle costs nothing |
 
 What is scoot's own rather than Hokum's: the hairline rule between header
 and content; the first button tinted with the app's own color on the state
@@ -168,9 +172,36 @@ buttons that fall back to equal shares instead of wrapping (a card's height
 never depends on how labels wrap); 380 wide with a 14 pad, denser than
 Hokum's 420/16; the time zone read without libc, as the bar does.
 
-Not yet (lab gaps, `lab/src/fidelity.ts` `notify-header-card`): a 550
-title weight (`font-weights`), a 44 px image at the right, a lit top edge
-and a layered shadow, color emoji.
+Not yet: color emoji (`gap:color-emoji`).
+
+**The deck** (`stack = "deck"`, default; `view/deck.rs`). Inspired by web
+toast stacks (Sonner), with notification semantics kept
+([notification-thesis.md](notification-thesis.md)). The list layout is laid
+out first, then collapsed: critical cards keep their place in full at the
+top (they never collapse), then the newest normal card in full; up to two
+of the rest become sheets behind it, each `SHEET_INSET` 10 narrower a side,
+`SHEET_PEEK` 8 lower and `SHEET_DIM` 48/255 toward `background`, height
+`2 × radius + 8 × sheets` so only the bottom shows; the pill counts every
+card not in full. While the pointer is on the surface the popup lays out
+the list instead (`App::fanned`, set on `wl_pointer.enter`, cleared on
+leave and when the surface goes), the motion layers carrying the cards,
+and the input region becomes the stack's bounding box so the pointer
+crossing a gap cannot collapse the deck under itself (a flicker loop on a
+bottom-anchored stack otherwise). `max_visible` defaults to 3.
+
+**Source window** (`origin.rs`). Before the `Notify` reply, the server asks
+the bus for the sender's pid (`GetConnectionUnixProcessID`, once per
+unique name, 100 ms at most; `Server::origin_of`) and walks `/proc/<pid>/stat`
+up to eight parents; asked before the reply so a `notify-send` that exits
+right after cannot race the walk (an asynchronous query lost that race in
+testing). A `replaces_id` from another process puts its chain in front of
+the first sender's (`Store::add_origin`, at most 16 pids). A body click
+with no `default` action reads scoot's `windows` (`pid`, additive in
+`WindowSnapshot`: `SO_PEERCRED` for Wayland, `_NET_WM_PID` for X), picks
+the nearest ancestor's window, else a `desktop-entry`/app-name match on
+`app_id`, the focused one among several, else the lowest id, and sends
+`focus_window_id`; hand-written lines with a 250 ms timeout each way, as
+scootbar's `scoot.rs`. No match, or no scoot, only dismisses.
 
 Every size is in logical pixels and drawn at device pixels (fractional
 scale through `wp-fractional-scale-v1` + `wp-viewporter`, as the bar).
@@ -179,15 +210,16 @@ scale through `wp-fractional-scale-v1` + `wp-viewporter`, as the bar).
 12 px margin, `exclusive_zone = 0` so it sits beside the bar, the layer-shell spec's
 own example: "A notification might set its exclusive zone to 0"), holding the whole
 stack. It is sized to the stack, with an input region of the cards' and the pill's union so
-the gaps click through. Newest on top, at most 5 visible (configurable), and under two or
-more a "Clear all" pill counting the rest.
+the gaps click through. Newest on top, a deck by default (see the card section), at most 3 in
+the stack (configurable), and under two or more a "Clear all" pill counting
+the rest.
 **The surface and its buffers exist only while there is a card to show.** They are
 created on the first, and destroyed (buffers unmapped, glyph cache dropped) when the
 last closes, so an idle daemon holds no surface and no pixels.
 
 **Pointer.** A left click on the body invokes `default` if the notification has it,
-otherwise dismisses. A click on a button invokes that action. The close button and a right
-click dismiss (reason 2). "Clear all" and a middle click dismiss all. Hover pauses that card's expiry. There is no
+otherwise focuses the source window (see the card section) and dismisses. A click on a button invokes that action. The close button and a right
+click dismiss (reason 2). "Clear all" and a middle click dismiss all. The pointer anywhere on the stack pauses every card's expiry (WCAG 2.2.1; Hokum does the same), and a card presented under it waits too. There is no
 keyboard focus (`keyboard_interactivity: none`): keyboard actions go through scoot binds
 running `scootnotify msg …` (the desktop profile's three binds, [below](#stylix-and-look-integration)).
 

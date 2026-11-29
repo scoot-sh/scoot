@@ -17,12 +17,15 @@ scootnotify daemon --check --config ./notify.toml
 
 ```toml
 width_px = 380
-max_visible = 5
+max_visible = 3
+stack = "deck"
 margin_px = 12
 anchor = "top-right"
 # output = "HDMI-1"
 body_lines = 5
+time_style = "relative"
 time_format = "24h"
+low_urgency = "center"
 border_px = 1
 # radius = 8
 pause_when_idle_secs = 60
@@ -91,16 +94,51 @@ through a manual lock.
   real input counts (a playing video does not), and an agent driving
   the session keeps cards flowing.
 
+- `low_urgency`: where a low-urgency notification goes. Type:
+  `"center"` or `"popup"`. Default: `"center"`. Example:
+  `low_urgency = "popup"`. Reload: `msg reload`. With `"center"`, a
+  low card never shows on screen: it goes straight to the
+  [notification center](./center.md) and the unread count, the
+  way do-not-disturb holds a card. A low card the center would not keep
+  (`transient`, a rule's `history = false`, or `history_max = 0`) shows
+  anyway rather than vanish, and a rule's `dnd-bypass` shows it too. An
+  update (`replaces_id`) to a card already on screen stays on screen.
+
+The three urgencies, as scootnotify treats them:
+
+| Urgency | On screen | Expires |
+|---|---|---|
+| low | no, straight to the center (`low_urgency`) | not on screen |
+| normal | yes | after `timeout_normal_ms`, into the center |
+| critical | yes, also through do-not-disturb; a `!` tile and an `urgent` ring; never collapsed into the deck | never, unless the client set a positive timeout |
+
+A card that expires is not lost: it lands in the center's history.
+
+> **Symptom:** a low-urgency notification never shows.
+> That is `low_urgency = "center"`, the default. Open the center, or set
+> `low_urgency = "popup"`, or match the app with a rule that sets
+> `urgency = "normal"` (or `dnd-bypass = true`).
+
 > **Symptom:** a card never expires.
 > Critical cards never expire unless the client asked with a positive
-> timeout. Hover and input idling pause the clock; the card goes when
-> the pointer leaves and input returns.
+> timeout. While the pointer is anywhere on the stack every card's clock
+> pauses, and input idling pauses them too; they run again when the
+> pointer leaves and input returns.
 
 ## Limits
 
-- `max_visible`: cards on screen at once; the pill under the stack
-  counts the rest ("3 more · Clear all"). Type: integer, 1 to 16.
-  Default: `5`. Example: `max_visible = 3`. Reload: `msg reload`.
+- `max_visible`: cards in the stack at once (fanned out, for a deck);
+  the pill under the stack counts the rest ("3 more · Clear all"). Type:
+  integer, 1 to 16. Default: `3`. Example: `max_visible = 5`. Reload:
+  `msg reload`.
+- `stack`: how two or more cards stack. Type: `"deck"` or `"list"`.
+  Default: `"deck"`. Example: `stack = "list"`. Reload: `msg reload`.
+  A deck shows the newest card in full with up to two cards behind it as
+  sheets peeking 8 px below, each narrower and a step dimmer; critical
+  cards never collapse and show in full above the deck. The pill counts
+  every card not shown in full. While the pointer is on the stack the
+  deck fans out into the list (with the look's motion), and it collapses
+  again when the pointer leaves. A list shows every visible card in full.
 - `body_lines`: body lines per card before the ellipsis. Type:
   integer, 1 to 16. Default: `5`. Example: `body_lines = 8`. Reload:
   `msg reload`.
@@ -108,13 +146,22 @@ through a manual lock.
   none). Type: integer, 0 to 8. Default: `1`. Example: `border_px =
   2`. Reload: `msg reload`. Low and normal cards draw the hairline (the
   foreground at 10% over the card), critical ones `urgent`.
-- `time_format`: how the header writes the arrival time. Type: `"24h"`
-  (`21:06`) or `"12h"` (`9:06 PM`). Default: `"24h"`. Example:
-  `time_format = "12h"`. Reload: `msg reload`. The card shows when it
-  arrived, in the local zone (`TZ`, else `/etc/localtime`). The label is
-  written whenever the stack changes (a card arrives or closes, a reload)
-  and never ticks on its own, so a card from an earlier day shows its date
-  (`Nov 27`) once the stack next changes after midnight.
+- `time_style`: what the header's time says. Type: `"relative"` or
+  `"absolute"`. Default: `"relative"`. Example: `time_style =
+  "absolute"`. Reload: `msg reload`. Relative reads `now` for the first
+  minute, then `1m` to `59m`, then the arrival time. A card whose label
+  matches the card above it shows no time, so a burst of cards says `now`
+  once. Relative labels are rewritten only when one on screen changes: the
+  daemon wakes once a minute (the timer, then the compositor releasing the
+  old buffer after the redraw), and only while a card younger than an hour
+  is shown. With no card on screen, or with `"absolute"`, nothing ticks.
+- `time_format`: how the header writes the arrival time (relative labels
+  past the hour, and every absolute one). Type: `"24h"` (`21:06`) or
+  `"12h"` (`9:06 PM`). Default: `"24h"`. Example: `time_format =
+  "12h"`. Reload: `msg reload`. The time is in the local zone (`TZ`,
+  else `/etc/localtime`). An absolute label is written whenever the stack
+  changes and never ticks on its own, so a card from an earlier day shows
+  its date (`Nov 27`) once the stack next changes after midnight.
 - `radius`: the card corner radius in logical pixels. Type: integer, 0
   to 64. Default: unset, which shows the look's `shape.radius` (`8` when
   no look is on). Example: `radius = 12`. Reload: `msg reload`. A value
@@ -519,12 +566,18 @@ and an `[apps.scootbar]` `shadow` key refuses at validation.
 
 Every card has the same anatomy, whatever the look:
 
-- **Header row**, 20 px: the app's icon on a 20 px tile (or, without an
-  icon, the app's initial on the app's own color), the app name, the
-  arrival time ([`time_format`](#limits)), and a close button with a 22 px
-  click box. A critical card's tile is `!` on `urgent`.
+- **Header row**, 20 px: the app's icon (`app_icon`) on a 20 px tile
+  (or, without one, the app's initial on the app's own color), the app
+  name, the time ([`time_style`](#limits)), and a close button with a
+  22 px click box. A critical card's tile is `!` on `urgent`.
 - **Hairline** under the header, in the ring's color.
-- **Summary** in bold (two lines at most) and the **body** (`body_lines`).
+- **Summary** at a medium weight (two lines at most) and the **body**
+  (`body_lines`).
+- **Image**, when the notification carries one (`image-data`, else
+  `image-path`): a 44 px square with rounded corners at the right of the
+  text, top-aligned with the summary; the text wraps beside it. An
+  `image-path` naming the same file as `app_icon` is not drawn twice. An
+  image that cannot be decoded keeps its place as an empty square.
 - **Progress bar** from the `value` hint, round-ended.
 - **Buttons**, up to four, each as wide as its label (an equal share each,
   ellipsized, when they do not fit one row). The first is tinted with the
@@ -536,11 +589,40 @@ Under a stack of two or more cards, a pill on the anchored side reads
 
 The colors come from the state ladder: the hairline is the foreground at
 10% over the card, a hovered button, close or pill the foreground at 8%,
-and the first button the app color at 18% (26% hovered).
+and the first button the app color at 18% (26% hovered). With app accents
+on (`card.app-accent`, the default), the app's color is also washed into
+the top of the card's fill (7%), and every ink is checked against the
+washed fill. On a dark look, a one-pixel lit edge runs along the top
+inside the ring. Under `shadow = "soft"` or `"deep"` a tight contact
+shadow sits under the wide one.
 
 A left click anywhere on a card outside its buttons and close button,
-the header included, invokes the notification's `default` action, or
-dismisses the card when it has none.
+the header included, invokes the notification's `default` action. A card
+with no `default` action focuses the window it came from instead (the
+column scrolls into view), then closes. Under another compositor, or when
+no window matches, the click only closes the card.
+
+scootnotify finds the source window this way:
+
+1. When the card arrives, the daemon asks the bus for the sender's process
+   id and walks up its parent processes (`/proc`), up to eight. A window
+   whose client is one of those processes is the source, the nearest
+   winning: `notify-send` run by a build in a terminal finds that
+   terminal. An update (`replaces_id`) from another process keeps the
+   first sender's chain behind its own.
+2. Otherwise, a window whose app id matches the notification's
+   `desktop-entry` or app name (case-insensitive; `org.gnome.Nautilus`
+   matches `nautilus`).
+
+Among several matches the focused window wins, else the oldest. The
+window list and each window's process id come from scoot (`scoot msg
+windows`, `pid`).
+
+> **Symptom:** a click on a card focuses the wrong terminal.
+> One process with several windows (a terminal server such as `foot
+> --server`) cannot say which window ran the command, so the oldest (or
+> the focused one) wins. Run the command in a standalone terminal, or have
+> it send a `default` action of its own.
 
 ### Card styles
 
@@ -685,22 +767,26 @@ The look renders them into `notify.toml` as a `[title]` table with
 | `title.weight` | What it draws |
 |---|---|
 | 100 to 500 | The summary in the regular weight, like the body. |
-| 501 to 700 | Bold. The default is 700. |
+| 501 to 650 | Medium. The default is 550. |
+| 651 to 700 | Bold. |
 | 701 to 900 | Heavier: the bold face drawn once more, 1 px to the right, so the strokes are a pixel thicker again. |
 
-A weight is three steps, not nine: scootnotify has no variable-font
-support. With a bold file beside the regular one (see [Fonts](#fonts)) the
-bold steps draw that face; without one they draw the regular face again,
-1 px to the right, once for bold and twice for heavier. Weights 100 to
-500 never use the bold file.
+The medium face is the regular font set to weight 550 when it is a
+variable font with a weight axis (Inter's `InterVariable.ttf`, Noto
+Sans), else a `SemiBold` (or `Medium`) file beside the regular one
+(`Inter-SemiBold.otf` next to `Inter-Regular.otf`). A family with neither
+draws medium as bold, and with no bold file either, the regular face
+twice, 1 px apart. Bold uses the `Bold` file (see [Fonts](#fonts)).
+Weights 100 to 500 never use either file.
 
 `title.spacing` adds that many logical pixels after every character of the
 summary (negative tightens). The summary wraps and ellipsizes with the
 spacing included, so a wider summary breaks earlier instead of running out
 of the card.
 
-> **Symptom:** `title.weight` makes no visible change between 600 and 700.
-> They are the same step. The steps start at 501 and 701.
+> **Symptom:** `title.weight` makes no visible change between 550 and 700.
+> The family has no medium face, so medium draws as bold. Install a
+> variable or `SemiBold` file of the family.
 
 ### Motion
 

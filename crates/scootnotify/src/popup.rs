@@ -110,6 +110,8 @@ fn drain_clicks<S>(
 
 /// The shortest wait for a relabel ([`Popup::relabel_at`]).
 const RELABEL_FLOOR: Duration = Duration::from_millis(250);
+/// How far past a label's boundary the relabel wakes, in milliseconds.
+const RELABEL_SLACK_MS: u64 = 100;
 
 /// Most presses held while one waits for its token.
 const MAX_CLICKS: usize = 8;
@@ -1273,7 +1275,10 @@ impl Popup {
     /// skipped its layout (cards in motion) cannot spin the loop.
     pub fn relabel_at(&self, now_ms: u64) -> Option<Instant> {
         self.app.live.as_ref()?;
-        let at = self.app.stack.relabel_ms?;
+        // A little past the boundary: the realtime clock the label reads
+        // and the monotonic timer can disagree by a hair, and a wake a
+        // hair early would find the old label and wake again.
+        let at = self.app.stack.relabel_ms?.saturating_add(RELABEL_SLACK_MS);
         let wait = Duration::from_millis(at.saturating_sub(now_ms)).max(RELABEL_FLOOR);
         Instant::now().checked_add(wait)
     }

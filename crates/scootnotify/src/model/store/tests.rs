@@ -730,3 +730,18 @@ fn urgency_tiers_low_goes_to_the_center_and_critical_persists() {
     assert!(store.get(normal).unwrap().timeout_ms.is_some());
     assert_eq!(store.get(critical).unwrap().timeout_ms, None);
 }
+
+/// A replace from another process keeps the first sender's ancestry behind
+/// its own, deduplicated and bounded.
+#[test]
+fn an_update_from_elsewhere_keeps_the_first_senders_origin() {
+    let mut store = store();
+    let id = shown(&mut store, ":1.1", "foot");
+    store.add_origin(id, vec![900, 100, 50]);
+    store.add_origin(id, vec![700, 50]);
+    assert_eq!(store.get(id).unwrap().origin, [700, 50, 900, 100]);
+    store.add_origin(id, (1000..1100).collect());
+    assert_eq!(store.get(id).unwrap().origin.len(), super::MAX_ORIGIN);
+    // A card that is gone: nothing to record, no panic.
+    store.add_origin(9999, vec![1]);
+}

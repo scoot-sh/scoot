@@ -103,6 +103,9 @@ fn main() {
             other => panic!("unknown argument {other}"),
         }
     }
+    let medium = font_path
+        .as_deref()
+        .and_then(|path| scootui::font::medium_of(std::path::Path::new(path)));
     let font_bytes = match font_path {
         Some(path) => std::fs::read(path).expect("the font reads"),
         None => scootui::testfont::build(),
@@ -113,11 +116,26 @@ fn main() {
         FontArc::new(FontVec::try_from_vec(bytes).expect("a usable bold font"))
     });
     // A text with the bold face when one was given, as the daemon builds it.
-    let text_of = |font: &FontArc| match &bold {
-        Some(bold) => Text::new(font.clone()).with_bold(bold.clone()),
-        None => Text::new(font.clone()),
+    // And the medium face (a variable font's wght at 550, or a SemiBold
+    // file beside it), as the daemon loads it for the summary.
+    let text_of = |font: &FontArc| {
+        let text = match &bold {
+            Some(bold) => Text::new(font.clone()).with_bold(bold.clone()),
+            None => Text::new(font.clone()),
+        };
+        match &medium {
+            Some(medium) => text.with_medium(medium.clone()),
+            None => text,
+        }
     };
-    let config = Config::default();
+    // Five cards in a list with absolute times: the stack every earlier
+    // run of this bench painted, so the numbers compare across versions.
+    let config = Config {
+        max_visible: 5,
+        stack: scootnotify::config::StackStyle::List,
+        time_style: scootnotify::config::TimeStyle::Absolute,
+        ..Config::default()
+    };
     let notes = notes();
     let live: Vec<&Notification> = notes.iter().collect();
     let urgencies: HashMap<u32, Urgency> = notes.iter().map(|n| (n.id, n.urgency)).collect();
@@ -193,7 +211,8 @@ fn main() {
     for _round in 0..9 {
         for (slot, (_, look)) in styles.iter().enumerate() {
             let text = text_of(&font);
-            let mut shadow = look.shadow.spec().map(Shadow::new);
+            let mut shadow =
+                scootnotify::view::render::card_shadow(look, scootnotify::view::dev::Dev::UNIT);
             let pad = shadow.as_ref().map_or(Pad::ZERO, Shadow::pad);
             // Layout: what a content change costs (the accent's hash and
             // contrast search run here, once per card).
@@ -265,6 +284,124 @@ fn main() {
             median.as_secs_f64() * 1e6,
             p5.as_secs_f64() * 1e6,
             layout.as_secs_f64() * 1e6,
+        );
+    }
+    thesis_rows(&|| text_of(&font), &notes, &urgencies, iters);
+}
+
+/// The thesis card's own rows: the default deck (five cards collapsed
+/// behind the newest, two sheets), and the list with a 44 px image on the
+/// newest card. Same measure as the rows above (median of `iters` paints,
+/// best of 9 rounds).
+fn thesis_rows(
+    make: &dyn Fn() -> Text,
+    notes: &[Notification],
+    urgencies: &HashMap<u32, Urgency>,
+    iters: usize,
+) {
+    use scootnotify::view::render::{Art, IconBits};
+    let laid_text = make();
+    let text = &laid_text;
+    let look = Look::default();
+    let wall = scootnotify::view::clock::Wall::utc();
+    let deck_config = Config {
+        max_visible: 5,
+        time_style: scootnotify::config::TimeStyle::Absolute,
+        ..Config::default()
+    };
+    let list_config = Config {
+        stack: scootnotify::config::StackStyle::List,
+        ..deck_config.clone()
+    };
+    let live: Vec<&Notification> = notes.iter().collect();
+    let critical = |id: u32| {
+        notes
+            .iter()
+            .any(|n| n.id == id && n.urgency == Urgency::Critical)
+    };
+    let deck = scootnotify::view::deck::collapse(
+        layout::layout_styled(
+            &live,
+            &deck_config,
+            text,
+            look.font_size_px,
+            2_000,
+            &look,
+            &wall,
+        ),
+        critical,
+        &deck_config,
+        &look,
+        text,
+        look.font_size_px,
+    );
+    let mut pictured = notes.to_vec();
+    let newest = pictured.len() - 1;
+    pictured[newest].image = Icon::Path("/bench.png".to_owned());
+    let pictured_live: Vec<&Notification> = pictured.iter().collect();
+    let image_stack = layout::layout_styled(
+        &pictured_live,
+        &list_config,
+        text,
+        look.font_size_px,
+        2_000,
+        &look,
+        &wall,
+    );
+    let side = layout::IMAGE_PX;
+    let art = HashMap::from([(
+        pictured[newest].id,
+        Art {
+            tile: None,
+            image: Some(IconBits {
+                side,
+                pixels: [40u8, 80, 160, 255].repeat(side as usize * side as usize),
+            }),
+        },
+    )]);
+    let none = HashMap::new();
+    for (name, stack, config, icons) in [
+        ("thesis-deck", &deck, &deck_config, &none),
+        ("thesis-image", &image_stack, &list_config, &art),
+    ] {
+        let mut best: Option<(Duration, Duration)> = None;
+        for _round in 0..9 {
+            let mut text = make();
+            let mut pixels = vec![0u8; stack.width as usize * stack.height as usize * 4];
+            let mut run = |pixels: &mut Vec<u8>| {
+                let mut canvas = Canvas::new(pixels, stack.width, stack.height).expect("canvas");
+                paint(
+                    &mut canvas,
+                    &mut text,
+                    stack,
+                    config,
+                    &look,
+                    urgencies,
+                    None,
+                    icons,
+                    None,
+                    scootnotify::view::dev::Dev::UNIT,
+                );
+            };
+            for _ in 0..20 {
+                run(&mut pixels);
+            }
+            let mut samples = Vec::with_capacity(iters);
+            for _ in 0..iters {
+                let start = Instant::now();
+                run(&mut pixels);
+                samples.push(start.elapsed());
+            }
+            let (median, p5) = median_and_p5(&mut samples);
+            best = Some(best.map_or((median, p5), |(m, p)| (m.min(median), p.min(p5))));
+        }
+        let (median, p5) = best.expect("measured");
+        println!(
+            "{name} {}x{} {:.1} {:.1} -",
+            stack.width,
+            stack.height,
+            median.as_secs_f64() * 1e6,
+            p5.as_secs_f64() * 1e6,
         );
     }
 }

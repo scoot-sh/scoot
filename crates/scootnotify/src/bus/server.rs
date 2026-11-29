@@ -175,30 +175,10 @@ fn find_owner(conn: &mut Conn) -> Denied {
     Denied { owner, pid, comm }
 }
 
-/// The call tokens of the arrival pid queries: this bit set, the card's id
-/// in the low 32 bits (no other call this connection makes sets it).
-pub const ORIGIN_TOKEN: u64 = 1 << 40;
-
-/// Asks the bus which process `sender` is, for card `id`
-/// ([`Server::answer_origin`] reads the reply). Fire and forget: a refused
-/// send leaves the card without an origin, never an error.
-fn query_origin(conn: &mut Conn, sender: &str, id: u32) {
-    let mut body = Writer::new();
-    body.str(sender);
-    let Some(arg) = body.take_body() else {
-        return;
-    };
-    let _ = conn.call(
-        conn::BUS_NAME,
-        conn::BUS_PATH,
-        conn::BUS_INTERFACE,
-        "GetConnectionUnixProcessID",
-        "s",
-        &arg,
-        0,
-        ORIGIN_TOKEN | u64::from(id),
-    );
-}
+/// The longest an arrival waits for the bus to name its sender's process
+/// (a dbus-daemon answers in well under a millisecond): past it the card
+/// has no origin, and a body click falls back to names.
+pub const ORIGIN_TIMEOUT: Duration = Duration::from_millis(100);
 
 /// One bus string call (`GetNameOwner`): `None` when the bus errored.
 /// Like [`wait_reply`], anything arriving with the answer is parked
@@ -253,6 +233,11 @@ fn bus_string(conn: &mut Conn, member: &str, arg: &str) -> Option<String> {
 /// Like [`wait_reply`], anything arriving with the answer is parked
 /// for the serve loop's first turn, never discarded.
 fn bus_uint(conn: &mut Conn, member: &str, arg: &str) -> Option<u32> {
+    bus_uint_within(conn, member, arg, ROUNDTRIP_TIMEOUT)
+}
+
+/// [`bus_uint`] giving up after `timeout`.
+fn bus_uint_within(conn: &mut Conn, member: &str, arg: &str, timeout: Duration) -> Option<u32> {
     let mut body = Writer::new();
     body.str(arg);
     let arg = body.take_body()?;
@@ -270,7 +255,7 @@ fn bus_uint(conn: &mut Conn, member: &str, arg: &str) -> Option<u32> {
     .ok()?;
     let start = Instant::now();
     loop {
-        if conn.dead() || start.elapsed() > ROUNDTRIP_TIMEOUT {
+        if conn.dead() || start.elapsed() > timeout {
             return None;
         }
         let (events, _) = conn.pump();
@@ -346,6 +331,10 @@ pub struct Server {
     /// Unique sender to its last `app_name`: `CloseNotification` carries
     /// only an id, so the same-app half of the policy reads here.
     apps: HashMap<String, String>,
+    /// Each unique sender's process ancestry, asked once ([`Server::origin_of`]).
+    origins: HashMap<String, Vec<u32>>,
+    /// How long an arrival waits for the bus to name its sender's process.
+    origin_timeout: Duration,
     /// Whether arrival presents at once (headless: no surface to hide
     /// behind, so arrival is display). The popup daemon clears this: a
     /// card's clock starts on the frame callback for the commit that
@@ -381,6 +370,8 @@ impl Server {
             quiet,
             store: Store::new(config, ids),
             apps: HashMap::new(),
+            origins: HashMap::new(),
+            origin_timeout: ORIGIN_TIMEOUT,
             present_on_arrival: true,
             control: Vec::new(),
             exec: Spawner::default(),
@@ -691,8 +682,10 @@ impl Server {
                 if let crate::model::store::Arrival::Shown { id, .. } = arrival {
                     self.push_notify(id, now, now_ms);
                     // Before the reply: the sender is still connected, so
-                    // the bus can still name its process.
-                    query_origin(conn, sender, id);
+                    // the bus can still name its process, and the process
+                    // is still there to walk up from.
+                    let chain = self.origin_of(conn, sender);
+                    self.store.add_origin(id, chain);
                 }
                 for closure in evicted.into_iter().chain(self.store.expired(now)) {
                     self.signal_closed(conn, closure);
@@ -792,17 +785,37 @@ impl Server {
         }
     }
 
-    /// Reads a reply to an arrival pid query: the card's sender ancestry,
-    /// walked now. Returns whether `token` was one (else the caller's).
-    pub fn answer_origin(&mut self, token: u64, body: &[u8]) -> bool {
-        if token & ORIGIN_TOKEN == 0 || token >> 41 != 0 {
-            return false;
+    /// The ancestry of `sender`'s process, nearest first
+    /// ([`crate::origin::ancestry`]): asked of the bus once per unique name
+    /// (names are never reused, so the answer is kept) and walked while the
+    /// sender still waits for its `Notify` reply, so a `notify-send` that
+    /// exits right after cannot race the walk. Empty when the bus does not
+    /// answer within [`ORIGIN_TIMEOUT`] (or `origin_timeout` is zero).
+    fn origin_of(&mut self, conn: &mut Conn, sender: &str) -> Vec<u32> {
+        if let Some(chain) = self.origins.get(sender) {
+            return chain.clone();
         }
-        let id = token as u32;
-        if let Ok(pid) = Reader::le(body).u32() {
-            self.store.set_origin(id, crate::origin::ancestry(pid));
+        if self.origin_timeout.is_zero() {
+            return Vec::new();
         }
-        true
+        let chain = bus_uint_within(
+            conn,
+            "GetConnectionUnixProcessID",
+            sender,
+            self.origin_timeout,
+        )
+        .map(crate::origin::ancestry)
+        .unwrap_or_default();
+        if self.origins.len() > MAX_APPS {
+            self.origins.clear();
+        }
+        self.origins.insert(sender.to_owned(), chain.clone());
+        chain
+    }
+
+    /// How long an arrival waits for its sender's pid (zero: never asks).
+    pub fn set_origin_timeout(&mut self, timeout: Duration) {
+        self.origin_timeout = timeout;
     }
 
     /// Fires due expiries: invalidated first, signalled after.

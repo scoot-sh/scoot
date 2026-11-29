@@ -15,7 +15,7 @@ use std::time::Duration;
 use scoot_dbus::conn::Conn;
 use scoot_dbus::proto::{Kind, Message, Reader, Writer, frame_at};
 
-use super::{INTERFACE, OBJECT_PATH, ORIGIN_TOKEN, Server, request_name};
+use super::{INTERFACE, OBJECT_PATH, Server, request_name};
 use crate::bus::notify::NOTIFY_SIGNATURE;
 use crate::config::Config;
 use crate::model::store::IdFile;
@@ -99,8 +99,11 @@ struct Harness {
 impl Harness {
     fn new() -> Self {
         let (conn, peer) = connected();
+        let mut server = Server::new(Config::default(), IdFile::open(None));
+        // No bus answers here: arrivals ask nobody (one test turns it on).
+        server.set_origin_timeout(Duration::ZERO);
         Self {
-            server: Server::new(Config::default(), IdFile::open(None)),
+            server,
             conn,
             peer,
             staged: Vec::new(),
@@ -499,36 +502,26 @@ fn read_one_frame(stream: &mut UnixStream) -> Vec<u8> {
 }
 
 /// A shown card asks the bus for its sender's process before answering
-/// (the sender is still connected then); a held one does not. The reply
-/// lands on the card it was asked for, and a token that is not an origin
-/// query is left to its caller.
+/// (the sender is still connected, and still there to walk up from), once
+/// per unique name; a held card asks nothing; with no answer in time the
+/// card simply has no origin.
 #[test]
-fn a_shown_card_asks_for_its_senders_process_before_the_reply() {
+fn a_shown_card_asks_for_its_senders_process_once_before_the_reply() {
     use crate::model::dnd::Dnd;
     let mut harness = Harness::new();
+    harness.server.set_origin_timeout(Duration::from_millis(20));
     let body = notify_body("Mail", 0, "Hi", "there", &[], -1);
+    let started = std::time::Instant::now();
     let id = reply_u32(&harness.call(":1.7", INTERFACE, "Notify", NOTIFY_SIGNATURE, &body));
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "the wait is bounded"
+    );
     assert_eq!(harness.origin_queries, [":1.7"]);
-    // The bus answers with this test's own pid: an ancestry starting there.
-    let mut answer = Writer::new();
-    answer.u32(std::process::id());
-    let answer = answer.take_body().unwrap();
-    assert!(
-        harness
-            .server
-            .answer_origin(ORIGIN_TOKEN | u64::from(id), &answer)
-    );
-    let origin = &harness.server.store().get(id).unwrap().origin;
-    assert_eq!(origin.first(), Some(&std::process::id()));
-    // Not an origin token, and an origin token for a card that is gone.
-    assert!(!harness.server.answer_origin(101, &answer));
-    assert!(harness.server.answer_origin(ORIGIN_TOKEN | 999, &answer));
-    // A malformed answer leaves the card as it was.
-    assert!(
-        harness
-            .server
-            .answer_origin(ORIGIN_TOKEN | u64::from(id), &[])
-    );
+    assert!(harness.server.store().get(id).unwrap().origin.is_empty());
+    // The same sender again: answered from what was found, no new query.
+    let _ = reply_u32(&harness.call(":1.7", INTERFACE, "Notify", NOTIFY_SIGNATURE, &body));
+    assert_eq!(harness.origin_queries, [":1.7"]);
     // Held by DND: nothing asked.
     harness.server.choose_dnd(Dnd::On, 0);
     let _ = reply_u32(&harness.call(":1.8", INTERFACE, "Notify", NOTIFY_SIGNATURE, &body));
