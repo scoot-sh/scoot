@@ -190,14 +190,146 @@ fn a_refusal_ends_the_subscription_and_keeps_nothing_polled() {
 }
 
 #[test]
-fn scoot_going_away_keeps_the_last_strips_and_stops_polling() {
+fn a_closed_subscription_forgets_its_strips() {
+    // No socket to reconnect to (`started` has none): the strips go, so
+    // nothing stale is drawn, and nothing is polled.
     let (mut harness, mut scoot) = started();
     send(&mut scoot, snapshot("DP-1", &[900], Some(0)));
     assert_eq!(pump(&mut harness), Some(Update::Changed));
     drop(scoot);
-    assert_eq!(pump(&mut harness), Some(Update::Unchanged));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
     assert_eq!(harness.source_count(), 0);
-    assert!(harness.value_on(Some("DP-1")).is_some());
+    assert!(harness.value_on(Some("DP-1")).is_none());
+    assert_eq!(measure_on(&harness, DP1), 0);
+}
+
+/// A scoot that keeps listening: what the module reconnects to.
+struct Listener {
+    dir: PathBuf,
+    path: PathBuf,
+    listener: UnixListener,
+}
+
+impl Listener {
+    fn bind(tag: &str) -> Self {
+        let dir =
+            std::env::temp_dir().join(format!("scootbar-minimap-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("scoot.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        Self {
+            dir,
+            path,
+            listener,
+        }
+    }
+
+    /// The next connection, after reading its subscription line.
+    fn accept(&self) -> UnixStream {
+        let (stream, _) = self.listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut line = String::new();
+        BufReader::new(&stream).read_line(&mut line).unwrap();
+        assert_eq!(line.as_bytes(), super::SUBSCRIBE);
+        stream
+    }
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// A module subscribed to `listener`, as `init` subscribes.
+fn subscribed_to(listener: &Listener) -> (Harness, UnixStream) {
+    let ours = super::subscribe(&listener.path).unwrap();
+    let theirs = listener.accept();
+    let all = crate::modules::Settings::default();
+    let module = Minimap::new(&all, Some(ours), Some(listener.path.clone()));
+    (Harness::new(Box::new(module)), theirs)
+}
+
+/// How often the module's sources are ready over `millis`: what a quiet
+/// module must keep at zero.
+fn wakeups_over(harness: &mut Harness, millis: u64) -> u32 {
+    let until = std::time::Instant::now() + Duration::from_millis(millis);
+    let mut n = 0;
+    while let Some(left) = until.checked_duration_since(std::time::Instant::now()) {
+        if harness.wait(left).is_some() {
+            n += 1;
+        }
+    }
+    n
+}
+
+#[test]
+fn a_dropped_subscription_reconnects_for_a_fresh_baseline() {
+    let listener = Listener::bind("reconnect");
+    let (mut harness, mut scoot) = subscribed_to(&listener);
+    send(&mut scoot, snapshot("DP-1", &[900, 900], Some(1)));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    assert_eq!(wakeups_over(&mut harness, 300), 0, "connected and idle");
+    // scoot drops the subscriber (its stall timeout): the stale strips go
+    // at once, and the module subscribes again straight away.
+    drop(scoot);
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    assert!(harness.value_on(Some("DP-1")).is_none());
+    let mut scoot = listener.accept();
+    assert_eq!(harness.source_count(), 1);
+    // The fresh baseline draws again.
+    send(&mut scoot, snapshot("DP-1", &[900], Some(0)));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    assert_eq!(
+        harness.value_on(Some("DP-1")).unwrap()["columns"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(wakeups_over(&mut harness, 300), 0, "connected and idle");
+}
+
+#[test]
+fn a_connection_that_never_worked_backs_off_instead_of_spinning() {
+    let listener = Listener::bind("backoff");
+    let (mut harness, scoot) = subscribed_to(&listener);
+    // Closed before any snapshot: no immediate retry, the timer instead.
+    drop(scoot);
+    assert_eq!(pump(&mut harness), Some(Update::Unchanged));
+    assert_eq!(harness.source_count(), 1, "the reconnect timer");
+    listener.listener.set_nonblocking(true).unwrap();
+    assert!(listener.listener.accept().is_err(), "no immediate retry");
+    // Quiet until the first backoff, then one reconnect.
+    assert_eq!(wakeups_over(&mut harness, 600), 0);
+    assert_eq!(
+        harness.wait(super::RETRY_FIRST * 2),
+        Some(Update::Unchanged),
+        "the timer fired"
+    );
+    listener.listener.set_nonblocking(false).unwrap();
+    let mut scoot = listener.accept();
+    send(&mut scoot, snapshot("DP-1", &[900], Some(0)));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+}
+
+#[test]
+fn a_gone_socket_retries_on_the_timer() {
+    let listener = Listener::bind("gone");
+    let (mut harness, mut scoot) = subscribed_to(&listener);
+    send(&mut scoot, snapshot("DP-1", &[900], Some(0)));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    let path = listener.path.clone();
+    drop(listener);
+    drop(scoot);
+    // The immediate reconnect finds no socket: the timer is armed.
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    assert_eq!(harness.source_count(), 1);
+    assert!(!path.exists());
+    assert_eq!(wakeups_over(&mut harness, 600), 0);
 }
 
 #[test]
@@ -474,16 +606,26 @@ fn previous_and_next_step_and_clamp() {
         request,
         scoot_ipc::Request::Action(scoot_ipc::Action::FocusWindowId { id: 12 })
     );
-    // Already focused: nothing is sent (no scoot is listening now).
-    let (mut harness, mut scoot) = started_with(
-        Settings::default(),
-        Some(PathBuf::from("/nonexistent/scoot.sock")),
-    );
+}
+
+/// The strip's focus is not the keyboard's (the bar's output may not be
+/// focused, a floating window may hold the keyboard): the focused column
+/// is still sent, so a click on the accent block focuses it.
+#[test]
+fn the_strips_focused_column_is_still_sent() {
+    let (path, server) = fake_scoot("focused");
+    let (mut harness, mut scoot) = started_with(Settings::default(), Some(path));
     send(&mut scoot, snapshot("DP-1", &[936, 936], Some(0)));
     assert_eq!(pump(&mut harness), Some(Update::Changed));
+    // `previous` clamps to the first column, the focused one.
     assert_eq!(
         harness.invoke(&DP1, &ModuleAction::new("previous", None), 3),
         Ok(Update::Unchanged)
+    );
+    let request: scoot_ipc::Request = scoot_ipc::decode(&server.join().unwrap()).unwrap();
+    assert_eq!(
+        request,
+        scoot_ipc::Request::Action(scoot_ipc::Action::FocusWindowId { id: 10 })
     );
 }
 

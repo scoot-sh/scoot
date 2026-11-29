@@ -20,6 +20,17 @@
 //! that knows no `columns` kind refuses the subscription; the module says
 //! so once and shows nothing.
 //!
+//! **A dropped subscription reconnects.** scoot drops a subscriber that
+//! stops reading (a bar stopped under a debugger while windows churn), and
+//! the strips the module holds are then stale, as are the window ids a
+//! click would send. So a close clears every strip at once (the module
+//! takes no space), and the module subscribes again for a fresh baseline:
+//! at once when the connection that closed had delivered a snapshot,
+//! otherwise (or when that attempt fails) after a backoff of
+//! [`RETRY_FIRST`], doubling to [`RETRY_MAX`], on a one-shot `timerfd` that
+//! is polled only while it is armed. A connected module polls the socket
+//! alone, so an idle bar still wakes for nothing; a refusal is final.
+//!
 //! ## Drawing
 //!
 //! Blocks and hit tests share one [`layout::Plan`]. The capsule is as tall
@@ -37,14 +48,18 @@
 //! A click on a block focuses that column, scroll moves focus a column
 //! left or right: module actions (`focus N`, `previous`, `next`) that send
 //! `focus_window_id` with the column's focused window to scoot, on a
-//! fresh connection the way `{ scoot = "quit" }` does. The strip's own
-//! event then redraws the minimap; nothing is drawn ahead of it.
+//! fresh connection the way `{ scoot = "quit" }` does, whatever the strip
+//! says is focused (the strip's focus is not the keyboard's: the bar's
+//! output may not be focused, or a floating window may hold the keyboard).
+//! The strip's own event then redraws the minimap; nothing is drawn ahead
+//! of it.
 
 use std::fmt::Write as _;
 use std::io;
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use rustix::event::PollFlags;
 use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType, connect, socket_with};
@@ -62,6 +77,7 @@ use crate::render::device;
 use crate::theme::StateColors;
 
 pub mod layout;
+mod timer;
 pub mod wire;
 
 #[cfg(test)]
@@ -111,6 +127,11 @@ const MAX_OUTPUTS: usize = 16;
 /// so this is past a thousand columns; a longer line is a broken peer, and
 /// the connection is dropped rather than buffered without bound.
 const MAX_LINE: usize = 64 * 1024;
+
+/// The first reconnect delay after a connection that never worked (or a
+/// failed reconnect), doubling up to [`RETRY_MAX`].
+pub const RETRY_FIRST: Duration = Duration::from_secs(1);
+pub const RETRY_MAX: Duration = Duration::from_secs(60);
 
 /// What the module asks scoot on connecting.
 const SUBSCRIBE: &[u8] = b"{\"type\":\"subscribe\",\"events\":[\"columns\"]}\n";
@@ -228,6 +249,17 @@ pub struct Minimap {
     stack: bool,
     active_color: Option<Color>,
     inset: u32,
+    /// The reconnect timer, made on first need; polled only while `armed`.
+    retry: Option<timer::Timer>,
+    armed: bool,
+    /// The next reconnect delay.
+    backoff: Duration,
+    /// Whether the current connection has delivered a snapshot: a close
+    /// then reconnects at once, and the backoff starts over.
+    live: bool,
+    /// When the last immediate reconnect happened: a peer that delivers
+    /// and closes over and over gets one a [`RETRY_FIRST`], never a spin.
+    reconnected: Option<Instant>,
     /// Tests only: the stand-in's other end, held open.
     #[cfg(test)]
     peer: Option<UnixStream>,
@@ -260,6 +292,11 @@ impl Minimap {
             stack: own.stack,
             active_color: own.active_color,
             inset: own.inset.unwrap_or(pill_inset),
+            retry: None,
+            armed: false,
+            backoff: RETRY_FIRST,
+            live: false,
+            reconnected: None,
             #[cfg(test)]
             peer: None,
         }
@@ -329,16 +366,21 @@ impl Minimap {
                 continue;
             }
             match wire::parse(line, &mut self.scratch, &mut self.name, &mut self.message) {
-                Ok(Line::Columns) => changed |= self.store(),
+                Ok(Line::Columns) => {
+                    self.live = true;
+                    self.backoff = RETRY_FIRST;
+                    changed |= self.store();
+                }
                 Ok(Line::Error) => {
                     warn(format_args!(
                         "minimap: scoot refused the columns subscription ({}); \
                          the minimap needs a scoot with the columns event",
                         self.message
                     ));
+                    // Final: a refusal is not retried.
                     self.stream = None;
                     self.filled = 0;
-                    return changed;
+                    return self.forget() || changed;
                 }
                 Ok(Line::Subscribed | Line::Other) => {}
                 // One bad line is skipped, not the connection: the next
@@ -351,13 +393,74 @@ impl Minimap {
         changed
     }
 
-    /// Drops the connection: the module keeps the last strips it knew,
-    /// which a dead scoot takes the bar away from soon anyway.
-    fn close(&mut self, why: &str) {
+    /// Forgets every strip: whether any was shown.
+    fn forget(&mut self) -> bool {
+        let had = !self.outputs.is_empty();
+        self.outputs.clear();
+        had
+    }
+
+    /// Drops the connection and every strip it delivered (stale from here
+    /// on), then subscribes again: at once if this connection worked, else
+    /// after the backoff. Whether a strip was shown.
+    fn close(&mut self, why: &str) -> bool {
         if self.stream.take().is_some() {
-            warn(format_args!("minimap: {why}"));
+            warn(format_args!("minimap: {why}; subscribing again"));
         }
         self.filled = 0;
+        let had = self.forget();
+        let worked = std::mem::take(&mut self.live);
+        let now = Instant::now();
+        let recent = self
+            .reconnected
+            .is_some_and(|at| now.duration_since(at) < RETRY_FIRST);
+        if worked && !recent {
+            self.reconnected = Some(now);
+        }
+        if !worked || recent || !self.reconnect() {
+            self.schedule();
+        }
+        had
+    }
+
+    /// Subscribes again now: whether it connected.
+    fn reconnect(&mut self) -> bool {
+        let Some(path) = self.socket.as_deref() else {
+            return false;
+        };
+        match subscribe(path) {
+            Ok(stream) => {
+                self.stream = Some(stream);
+                self.armed = false;
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// Arms the reconnect timer for the current backoff and doubles it. No
+    /// socket (a test's module) or no timer: nothing more is tried.
+    fn schedule(&mut self) {
+        if self.socket.is_none() {
+            return;
+        }
+        if self.retry.is_none() {
+            match timer::Timer::new() {
+                Ok(timer) => self.retry = Some(timer),
+                Err(error) => {
+                    warn(format_args!(
+                        "minimap: no reconnect timer ({error}); the minimap stays empty"
+                    ));
+                    return;
+                }
+            }
+        }
+        if let Some(timer) = &self.retry
+            && timer.arm(self.backoff).is_ok()
+        {
+            self.armed = true;
+            self.backoff = self.backoff.saturating_mul(2).min(RETRY_MAX);
+        }
     }
 
     /// The device lengths for a capsule `width` wide and `rows` tall.
@@ -427,23 +530,41 @@ impl Minimap {
 }
 
 impl Module for Minimap {
+    /// The socket while connected, else the reconnect timer while armed:
+    /// never both, so the one source is whichever is there.
     fn sources<'fd>(&'fd self, sources: &mut Sources<'_, 'fd>) {
         if let Some(stream) = &self.stream {
             sources.add(stream.as_fd(), PollFlags::IN);
+        } else if let Some(timer) = self.retry.as_ref().filter(|_| self.armed) {
+            sources.add(timer.as_fd(), PollFlags::IN);
         }
     }
 
     fn on_ready(&mut self, _source: usize, events: PollFlags) -> Update {
         let mut changed = false;
+        if self.stream.is_none() {
+            // The reconnect timer.
+            let fired = self.retry.as_ref().is_some_and(timer::Timer::fired);
+            if self.armed && fired {
+                self.armed = false;
+                if !self.reconnect() {
+                    self.schedule();
+                }
+            }
+            return Update::Unchanged;
+        }
         while let Some(stream) = &self.stream {
             if self.filled == self.buf.len() {
-                self.close("a line from scoot past 64 KiB; dropped the subscription");
+                changed |= self.close("a line from scoot past 64 KiB; dropped the subscription");
                 break;
             }
             match rustix::io::read(stream, &mut self.buf[self.filled..]) {
                 Ok(0) => {
                     changed |= self.take_lines();
-                    self.close("scoot closed the columns subscription");
+                    // A refusal in the last lines already ended it.
+                    if self.stream.is_some() {
+                        changed |= self.close("scoot closed the columns subscription");
+                    }
                     break;
                 }
                 Ok(read) => {
@@ -453,7 +574,7 @@ impl Module for Minimap {
                 Err(rustix::io::Errno::AGAIN) => break,
                 Err(rustix::io::Errno::INTR) => {}
                 Err(error) => {
-                    self.close(&format!("reading scoot's columns: {error}"));
+                    changed |= self.close(&format!("reading scoot's columns: {error}"));
                     break;
                 }
             }
@@ -631,9 +752,6 @@ impl Module for Minimap {
         let Some(column) = strip.columns.get(index).copied() else {
             return Err(InvokeError::Refused("no such column on this output"));
         };
-        if strip.focused == Some(index) {
-            return Ok(Update::Unchanged);
-        }
         let Some(socket) = self.socket.as_deref() else {
             return Err(InvokeError::Refused("scoot's socket is unknown"));
         };

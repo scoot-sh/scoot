@@ -398,6 +398,30 @@ fn each_output_shows_its_columns_and_a_click_focuses_one() {
             .find(|(output, v)| *output == home.0 && v["focused"] == 1)
     });
 
+    // The accent block on an unfocused output's bar: the strip's focus is
+    // not the keyboard's, so the click still focuses that column. Focus
+    // moves to the other (empty) output first.
+    let second_window = home.1["columns"][1]["window"].as_i64().unwrap();
+    let away = 1 - index;
+    let reply = session.scoot_ipc(&format!(
+        r#"{{"type":"action","action":"focus_output_index","index":{away}}}"#
+    ));
+    assert_eq!(reply["type"], "ok", "{reply}");
+    session.wait_for(&mut bar.0, "focus left the home output", |session| {
+        (focused_window(session).is_none()).then_some(())
+    });
+    let accent_x = origin + x + 8 + 56 - 6;
+    let reply = session.scoot_ipc(&format!(
+        r#"{{"type":"click","x":{accent_x},"y":{},"button":"left"}}"#,
+        y + h / 2
+    ));
+    assert_eq!(reply["type"], "ok", "{reply}");
+    session.wait_for(
+        &mut bar.0,
+        "the accent block focused its column",
+        |session| (focused_window(session) == Some(second_window)).then_some(()),
+    );
+
     // A closed window takes its block away.
     second.close();
     session.wait_for(&mut bar.0, "one column left", |session| {
