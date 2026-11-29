@@ -23,7 +23,7 @@
 
   # Pinned by rev (bumped on purpose; devenv.yaml carries the same rev). vm/
   # follows nixos-unstable through its own lock and may differ.
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/02c087f3fe673c9e317f206a627cb6b910336dbe";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/78cc855faf4382e44b781c23bf9f456b924ef0e2";
 
   # The Rust build library: each package below is a cheap `buildPackage`
   # over a shared `buildDepsOnly` compiled-dependencies derivation, so a
