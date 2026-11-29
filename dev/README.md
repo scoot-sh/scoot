@@ -63,6 +63,10 @@ and devenv on a disposable Linux box that has neither (a container, a
 Claude Code on the web session); on a machine that already has Nix,
 install devenv the usual way.
 
+`SCOOT_KACHE=1 devenv shell` (or `SCOOT_KACHE=1 nix develop`) also routes
+rustc through kache, a compiler cache shared by every worktree on the box:
+[kache.md](kache.md).
+
 ## The crates
 
 | Crate | What it is |
@@ -71,6 +75,7 @@ install devenv the usual way.
 | `crates/scoot-ipc` | the wire protocol and a client over it |
 | `crates/scootctl` | the client library behind `scoot msg` |
 | `crates/scoot` | the CLI and the Smithay-based compositor |
+| `crates/scoot-version` | the version label `scoot`, `scootbg` and `scootbar` print (`0.7.24+5.g5c340a4`) |
 | `crates/scootbg` | the wallpaper daemon |
 | `crates/scootbg-mem` | the only `unsafe` code scootbg has (scootbar's `wl_shm` buffers too) |
 | `crates/scootbar` | the status bar ([docs/scootbar/](../docs/scootbar/README.md)) |
