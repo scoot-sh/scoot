@@ -89,6 +89,9 @@ icon-image = ["dep:png", "scootui/png"]
 # none of the protocol reaches the binary: `src/scoot.rs` still writes its
 # request by hand, and a test checks it against scoot-ipc's encoding.)
 scoot-ipc.workspace = true
+# `--version` and the IPC `version` reply: the repository version, plus
+# the commit off a release tag (crates/scoot-version/build_label.rs).
+scoot-version.workspace = true
 # The look layer (`look.rs`): the per-app key allowlists and value checks
 # live in one place (`scoot-look`), so the validator and this loader cannot
 # disagree. Pure (no Wayland, no fontconfig), so no new package in the tree.

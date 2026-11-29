@@ -64,6 +64,9 @@ scoot-core.workspace = true
 # The easing curves the compositor's window slides share with the shell apps.
 scoot-rt.workspace = true
 scoot-ipc = { workspace = true, features = ["core"] }
+# `--version` and the IPC `version` reply: the repository version, plus
+# the commit off a release tag (crates/scoot-version/build_label.rs).
+scoot-version.workspace = true
 scootctl.workspace = true
 serde_json.workspace = true
 

@@ -1,11 +1,11 @@
-//! The binaries' version label (`build_label.rs`, loaded by each binary's
+//! The binaries' version label (`build_label.rs`, loaded by this crate's
 //! build script): the pure formatting and parsing, then the git queries
 //! against throwaway repositories.
 
 #[path = "../build_label.rs"]
 mod build_label;
 
-use build_label::{GitState, git_state, label, parse_describe};
+use build_label::{GitState, git_state, label, parse_describe, watched};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -242,4 +242,115 @@ fn a_pre_release_tag_is_skipped_for_the_last_release() {
     repo.commit(1);
     let (state, _) = git_state(&repo.crate_dir(), &repo.root);
     assert_eq!(state, Some(tagged("0.2.0", 2, &repo.short())));
+}
+
+/// The watch set as paths relative to the repository root, sorted.
+fn relative(repo: &Repo, watch: &[PathBuf]) -> Vec<String> {
+    let root = repo.root.canonicalize().unwrap();
+    let mut out: Vec<String> = watch
+        .iter()
+        .map(|p| {
+            p.canonicalize()
+                .unwrap()
+                .strip_prefix(&root)
+                .unwrap()
+                .display()
+                .to_string()
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn a_branch_watches_its_own_ref_not_every_branch() {
+    let Some(repo) = Repo::new("branch") else {
+        return;
+    };
+    repo.commit(1);
+    repo.git(&["branch", "other"]);
+    let (_, watch) = git_state(&repo.crate_dir(), &repo.root);
+    assert_eq!(
+        relative(&repo, &watch),
+        [".git/HEAD", ".git/refs/heads/main", ".git/refs/tags"],
+    );
+}
+
+#[test]
+fn a_linked_worktree_watches_its_own_head_and_the_shared_refs() {
+    let Some(repo) = Repo::new("worktree") else {
+        return;
+    };
+    repo.commit(2);
+    repo.git(&["worktree", "add", "-q", "-b", "feature", "linked"]);
+    let linked = repo.root.join("linked");
+    std::fs::create_dir_all(linked.join("crates/scoot")).unwrap();
+    let (state, watch) = git_state(&linked.join("crates/scoot"), &linked);
+    let (main_state, _) = git_state(&repo.crate_dir(), &repo.root);
+    // The same commit is the same label in either checkout.
+    assert_eq!(state, main_state);
+    assert_eq!(
+        relative(&repo, &watch),
+        [
+            ".git/refs/heads/feature",
+            ".git/refs/tags",
+            ".git/worktrees/linked/HEAD"
+        ],
+    );
+}
+
+#[test]
+fn a_packed_branch_watches_where_its_loose_ref_will_appear() {
+    let Some(repo) = Repo::new("packed") else {
+        return;
+    };
+    repo.commit(1);
+    repo.git(&["checkout", "-q", "-b", "topic/nested"]);
+    repo.git(&["tag", "v0.1.0"]);
+    repo.git(&["pack-refs", "--all"]);
+    // No loose `refs/heads/topic/nested`, nor its `topic` directory: the
+    // first commit creates both under `refs/heads`, so that is watched.
+    let (_, watch) = git_state(&repo.crate_dir(), &repo.root);
+    assert_eq!(
+        relative(&repo, &watch),
+        [
+            ".git/HEAD",
+            ".git/packed-refs",
+            ".git/refs/heads",
+            ".git/refs/tags"
+        ],
+    );
+    repo.commit(1);
+    let (_, watch) = git_state(&repo.crate_dir(), &repo.root);
+    assert!(
+        relative(&repo, &watch).contains(&".git/refs/heads/topic/nested".to_string()),
+        "{watch:?}"
+    );
+}
+
+#[test]
+fn a_detached_head_watches_no_branch() {
+    let Some(repo) = Repo::new("detached") else {
+        return;
+    };
+    repo.commit(2);
+    repo.git(&["checkout", "-q", "--detach"]);
+    let (state, watch) = git_state(&repo.crate_dir(), &repo.root);
+    assert_eq!(
+        state,
+        Some(GitState::Untagged {
+            commits: 2,
+            sha: repo.short()
+        })
+    );
+    assert_eq!(relative(&repo, &watch), [".git/HEAD", ".git/refs/tags"]);
+}
+
+#[test]
+fn nothing_that_does_not_exist_is_watched() {
+    // Cargo reruns a script whose watched path is missing on every build.
+    let dir = std::env::temp_dir().join(format!("scoot-build-label-none-{}", std::process::id()));
+    assert!(watched(&dir, &dir, Some("refs/heads/main")).is_empty());
+    // A name outside `refs/` is never turned into a path.
+    assert!(watched(&dir, &dir, Some("../../etc/passwd")).is_empty());
 }

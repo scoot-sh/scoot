@@ -1,13 +1,10 @@
 // The version a binary prints, labeled with where it was built from.
 //
-// Not part of the `scoot-ipc` library: the `scoot`, `scootbg` and
-// `scootbar` build scripts each load this file (`#[path]`), and
-// `tests/build_label.rs` tests it. It lives here because all three
-// binaries depend on scoot-ipc, so it is in every tree that builds them.
-//
-// A build script calls `emit()`, which sets `SCOOT_BUILD_VERSION` for the
-// crate it builds. The binary reads it with `env!("SCOOT_BUILD_VERSION")`
-// for `--version` and for its IPC `version` reply.
+// `scoot-version`'s build script loads this file (`#[path]`) and
+// `tests/build_label.rs` tests it. `emit()` sets `SCOOT_BUILD_VERSION` for
+// this crate, whose one item, `scoot_version::VERSION`, is what `scoot`,
+// `scootbg` and `scootbar` print for `--version` and in their IPC `version`
+// replies.
 //
 // - A tagged release, built at its `vX.Y.Z` tag or from the release
 //   tarball (which has no `.git`), prints the plain version: `0.2.0`.
@@ -24,10 +21,18 @@
 // Uncommitted changes are not marked: cargo cannot cheaply tell this script
 // that the work tree changed, so a `.dirty` suffix would go stale.
 //
-// Cost: the label changes with every commit, so each binary crate
-// recompiles once after a commit or checkout. Only the binary crates do,
-// because the label is set in their build scripts, not in a library that
-// everything depends on.
+// Why a crate of its own: the paths this script watches include the
+// worktree's own `HEAD` (`.git/worktrees/<name>/HEAD` in a linked
+// worktree), which no two worktrees share. A content-addressed compiler
+// cache (kache, `dev/kache.md`) folds a package's declared build-script
+// inputs into the key of every unit of that package, so a label set in the
+// binaries' own build scripts made `scoot`, `scootbg` and `scootbar` miss
+// the cache in every worktree. Here only this one-constant crate misses;
+// its output is the same bytes wherever the label is, so the binaries hit.
+//
+// Cost: the label changes with every commit, so this crate and the three
+// binaries recompile once after a commit or checkout. Nothing else does:
+// no other crate depends on this one.
 
 #![allow(dead_code)]
 
@@ -112,6 +117,42 @@ fn git(dir: &Path, args: &[&str]) -> Option<String> {
         .map(|s| s.trim().to_string())
 }
 
+/// The files and directories whose change can change the label, given the
+/// worktree's git dir, the repository's common dir, and the ref `HEAD`
+/// names (`None` when detached). Only paths that exist: cargo reruns a
+/// script whose watched path is missing on every build.
+///
+/// Only what the label reads, so a commit on some other branch, in this
+/// worktree or another, does not rebuild the binaries:
+/// - this worktree's `HEAD`: a checkout, or a commit on a detached `HEAD`;
+/// - the branch `HEAD` names, loose in the common dir. A branch that is
+///   only packed has no loose file yet; its first commit creates one, so
+///   the nearest directory under `refs/` that exists stands in for it;
+/// - `packed-refs` and `refs/tags`, for the tag `git describe` finds.
+pub fn watched(git_dir: &Path, common_dir: &Path, head_ref: Option<&str>) -> Vec<PathBuf> {
+    let refs = common_dir.join("refs");
+    let branch = head_ref
+        .filter(|name| name.starts_with("refs/"))
+        .and_then(|name| {
+            common_dir
+                .join(name)
+                .ancestors()
+                .take_while(|p| p.starts_with(&refs))
+                .find(|p| p.exists())
+                .map(Path::to_path_buf)
+        });
+    [
+        Some(git_dir.join("HEAD")),
+        branch,
+        Some(common_dir.join("packed-refs")),
+        Some(refs.join("tags")),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|p| p.exists())
+    .collect()
+}
+
 /// Asks git about the checkout holding `dir`, which must be the top of
 /// that checkout (`root`, the workspace root): a tree nested inside some
 /// other repository gets `None`. Returns the state plus the files and
@@ -145,18 +186,8 @@ pub fn git_state(dir: &Path, root: &Path) -> (Option<GitState>, Vec<PathBuf>) {
         return (None, Vec::new());
     }
     let (git_dir, common_dir) = (PathBuf::from(git_dir), PathBuf::from(common_dir));
-    // HEAD is per worktree; refs are shared. A commit moves a branch ref
-    // (loose under refs/heads, or packed); a tag lands under refs/tags or
-    // in packed-refs.
-    let watch = [
-        git_dir.join("HEAD"),
-        common_dir.join("packed-refs"),
-        common_dir.join("refs").join("heads"),
-        common_dir.join("refs").join("tags"),
-    ]
-    .into_iter()
-    .filter(|p| p.exists())
-    .collect();
+    let head_ref = git(dir, &["symbolic-ref", "-q", "HEAD"]);
+    let watch = watched(&git_dir, &common_dir, head_ref.as_deref());
 
     let state = git(
         dir,
@@ -187,7 +218,7 @@ pub fn git_state(dir: &Path, root: &Path) -> (Option<GitState>, Vec<PathBuf>) {
 pub fn emit() {
     let manifest_dir = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
     let pkg_version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
-    // Every binary crate sits at `crates/<name>/` under the workspace root.
+    // This crate sits at `crates/scoot-version/` under the workspace root.
     let (state, watch) = match manifest_dir.as_deref() {
         Some(dir) => match dir.parent().and_then(Path::parent) {
             Some(root) => git_state(dir, root),
@@ -196,7 +227,7 @@ pub fn emit() {
         None => (None, Vec::new()),
     };
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=../scoot-ipc/build_label.rs");
+    println!("cargo:rerun-if-changed=build_label.rs");
     for path in watch {
         println!("cargo:rerun-if-changed={}", path.display());
     }

@@ -1245,7 +1245,7 @@ impl fmt::Display for MsgError {
 
 /// The `--version` line.
 pub fn version_string() -> String {
-    format!("scootbar {}", env!("SCOOT_BUILD_VERSION"))
+    format!("scootbar {}", scoot_version::VERSION)
 }
 
 fn is_help(arg: &str) -> bool {

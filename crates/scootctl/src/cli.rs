@@ -199,7 +199,7 @@ fn action_names() -> Vec<&'static str> {
 /// version plus the IPC protocol number, so a client can check
 /// compatibility against a remote compositor before connecting.
 ///
-/// The `scoot` binary passes its `env!("SCOOT_BUILD_VERSION")` -- the
+/// The `scoot` binary passes its `scoot_version::VERSION` -- the
 /// repository version, labeled `+N.gSHA` off a release tag, the same string
 /// its IPC `version` reply carries -- and the protocol comes from
 /// [`scoot_ipc::PROTOCOL_VERSION`], never a duplicated literal, so the line

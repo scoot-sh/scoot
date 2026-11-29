@@ -222,8 +222,10 @@ scoot 0.2.1+14.g615608c (ipc protocol 13)
 ```
 
 The line keeps its shape (`scoot X (ipc protocol N)`); only `X` grows the
-suffix, and the IPC `version` reply carries the same string. Each binary's
-build script works it out from `git describe` (`crates/scoot-ipc/build_label.rs`):
+suffix, and the IPC `version` reply carries the same string. The
+`scoot-version` crate's build script works it out from `git describe`
+(`crates/scoot-version/build_label.rs`), and `scoot`, `scootbg` and
+`scootbar` print its `VERSION`:
 
 - At a `vX.Y.Z` tag, or from a tree with no `.git` (the release tarball, a
   Nix build), the plain version: `0.2.1`.

@@ -92,6 +92,8 @@ jobs:
   #                        -> scoot=true  (Linux, Linux-xwayland,
   #                           Linux-minimal, Nix-check) and
   #                           macos=true  (macOS)
+  #   crates/scoot-version/ -> scoot, macos, scootbg and scootbar: the label
+  #                           those three binaries print
   #   crates/scoot-core/   -> scoot, macos, scootbg, scootbar and portal too:
   #                           the leaf every parser depends on (checked by
   #                           scripts/check-ci-filters.py from cargo metadata)
@@ -433,6 +435,14 @@ jobs:
                   scootbg=true
                   scootbar=true
                   portal=true ;;
+                # The version label scoot, scootbg and scootbar print (and
+                # their tests pin): those three jobs, and macos, where
+                # scoot builds it too. Its own tests run in the scoot job.
+                crates/scoot-version/*)
+                  scoot=true
+                  macos=true
+                  scootbg=true
+                  scootbar=true ;;
                 # flake.nix takes the package description from this
                 # manifest, which the `nix-check` job's `nix flake check` reads.
                 crates/scootbg/Cargo.toml)
@@ -969,7 +979,7 @@ jobs:
           # `scootbg-integration`, so running them here too only repeats that
           # work (this job still builds scootbg for the smoke test's
           # [wallpaper] section below).
-          cargo nextest run -p scoot -p scoot-core -p scoot-ipc -p scootctl --no-fail-fast
+          cargo nextest run -p scoot -p scoot-core -p scoot-ipc -p scoot-version -p scootctl --no-fail-fast
 
       # NOT a duplicate of the nextest run above -- do not delete it as one.
       # nextest runs every test in its own process, so it structurally cannot
@@ -988,7 +998,7 @@ jobs:
           # Same golden-suite requirement as the nextest step above.
           export SCOOT_GOLDEN_REQUIRE_BAR=1
           # Same scope as the nextest step above, for the same reason.
-          cargo test -p scoot -p scoot-core -p scoot-ipc -p scootctl
+          cargo test -p scoot -p scoot-core -p scoot-ipc -p scoot-version -p scootctl
 
       # The golden suite's failures, pixel by pixel: each failed look leaves
       # `look-<name>.actual.png` beside its golden, uploaded here so a

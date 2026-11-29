@@ -1,5 +1,5 @@
-//! Two jobs: the version label (below), and, for `--tty`'s
-//! `backend_libinput`, locating libinput. Unlike every other
+//! Two jobs: building the `gpu-scanout` libgbm stub (the end of `main`),
+//! and, for `--tty`'s `backend_libinput`, locating libinput. Unlike every other
 //! pkg-config-based sys crate this project links against (libseat-sys,
 //! udev-sys, xkbcommon-sys), `input-sys` (libinput's raw FFI bindings) has
 //! no build-script logic of its own to locate libinput's shared library --
@@ -10,15 +10,13 @@
 //! `pkg-config --exists libinput` succeeds. See the `Cargo.toml` comment on
 //! the `pkg-config` build-dependency this uses.
 
-// `SCOOT_BUILD_VERSION`, the version `--version` and the IPC `version`
-// reply print, on every platform (`crates/scoot-ipc/build_label.rs` says
-// how it is worked out).
-#[path = "../scoot-ipc/build_label.rs"]
-mod build_label;
+// The version label is not set here: it is `scoot_version::VERSION`
+// (crates/scoot-version/build_label.rs says why it is a crate of its own).
 
 fn main() {
-    build_label::emit();
-    // `emit` scopes reruns to what it names, so name the stub source too.
+    // Naming any path scopes cargo's reruns to the paths named, so name
+    // both inputs.
+    println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=gbm-stub/gbm_stub.c");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux") {
         return;
