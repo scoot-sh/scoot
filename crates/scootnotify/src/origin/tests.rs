@@ -130,7 +130,7 @@ fn without_scoot_the_focus_is_none_not_an_error() {
 
 /// A stand-in scoot on a real socket: it answers `windows` with `reply`,
 /// then records the next request line and answers `answer`.
-fn fake_scoot(
+pub(crate) fn fake_scoot(
     tag: &str,
     reply: Value,
     answer: Value,

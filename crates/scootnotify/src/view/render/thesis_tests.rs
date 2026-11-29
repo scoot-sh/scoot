@@ -360,3 +360,46 @@ fn a_critical_card_with_an_icon_carries_the_badge() {
         [icon[0], icon[1], icon[2]]
     );
 }
+
+/// The badge's parting ring is the card's surface as painted there: the
+/// fill's gradient under the wash, and the lifted fill under the pointer.
+#[test]
+fn the_badge_ring_is_the_fill_the_card_is_painted_with() {
+    let look = Look::default();
+    let mut critical = note(1, "Battery at 6%", "Plug in now.");
+    critical.urgency = Urgency::Critical;
+    critical.app_name = "UPower".to_owned();
+    let card_of = |n: &Notification| {
+        let config = Config::default();
+        let text = make_text();
+        layout::layout_styled(
+            &[n],
+            &config,
+            &text,
+            look.font_size_px,
+            2_000,
+            &look,
+            &crate::view::clock::Wall::utc(),
+        )
+        .cards
+        .remove(0)
+    };
+    let card = card_of(&critical);
+    let badge = card.badge.unwrap();
+    let rest = painted_fill(&card, false, badge);
+    let hovered = painted_fill(&card, true, badge);
+    assert_ne!(rest, hovered, "the lift reaches the ring");
+    assert_ne!(rest, card.fill.0, "the wash and gradient reach the ring");
+    // With no wash (app accents off), the ring is the fill's gradient alone.
+    let mut plain = card.clone();
+    plain.wash = None;
+    let top = painted_fill(&plain, false, badge);
+    assert!(
+        [top.r, top.g, top.b]
+            .iter()
+            .zip([plain.fill.0.r, plain.fill.0.g, plain.fill.0.b])
+            .all(|(a, b)| a.abs_diff(b) <= 8),
+        "{top:?} is near the top stop {:?}",
+        plain.fill.0
+    );
+}

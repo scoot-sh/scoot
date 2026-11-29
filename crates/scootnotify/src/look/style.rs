@@ -160,7 +160,7 @@ pub fn app_accent(app: &str, surface: Color, fg: Color) -> Option<Accent> {
 /// steps an unknown app can land on, so an unknown app either shares a
 /// listed app's color exactly or sits at least 30° from every one, never a
 /// near miss.
-pub const KNOWN_HUES: [(&str, u32); 16] = [
+pub const KNOWN_HUES: [(&str, u32); 14] = [
     ("foot", 345),
     ("kitty", 345),
     ("alacritty", 345),
@@ -173,10 +173,8 @@ pub const KNOWN_HUES: [(&str, u32); 16] = [
     ("slack", 315),
     ("discord", 225),
     ("spotify", 135),
-    ("signal", 195),
     ("upower", 75),
-    ("notify-send", 165),
-    ("code", 225),
+    ("code", 165),
 ];
 
 /// How many hue steps an unknown app's hash lands in: 30° apart from

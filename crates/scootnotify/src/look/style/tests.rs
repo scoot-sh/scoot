@@ -270,6 +270,7 @@ fn common_apps_have_clearly_different_colors_in_every_shipped_look() {
         "spotify",
         "discord",
         "UPower",
+        "code",
     ];
     for (name, surface, fg) in shipped_looks() {
         let fills: Vec<Color> = apps
@@ -327,6 +328,27 @@ fn fallback_hues_never_land_a_few_degrees_from_a_listed_hue() {
         for (app, hue) in KNOWN_HUES {
             let d = distance(fallback, hue);
             assert!(d == 0 || d >= 30, "{fallback}° is {d}° from {app}'s {hue}°");
+        }
+    }
+}
+
+/// Each listed app family has a hue of its own: no two different apps in
+/// the table share one, except the terminals and scoot's own pair, which
+/// are deliberately one family each.
+#[test]
+fn listed_apps_do_not_share_hues_across_families() {
+    fn family(app: &str) -> &str {
+        match app {
+            "foot" | "kitty" | "alacritty" | "wezterm" => "terminal",
+            "scoot" | "scootnotify" => "scoot",
+            other => other,
+        }
+    }
+    for (i, (a, hue_a)) in KNOWN_HUES.iter().enumerate() {
+        for (b, hue_b) in KNOWN_HUES.iter().skip(i + 1) {
+            if family(a) != family(b) {
+                assert_ne!(hue_a, hue_b, "{a} and {b} share {hue_a}°");
+            }
         }
     }
 }

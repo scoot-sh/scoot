@@ -339,6 +339,10 @@ pub struct Server {
     origins: HashMap<String, Vec<u32>>,
     /// How long an arrival waits for the bus to name its sender's process.
     origin_timeout: Duration,
+    /// scoot's socket for `list`'s window query; `None` reads the
+    /// environment (`SCOOT_SOCKET`, else the runtime dir's), as scoot's
+    /// own clients do. Set by tests to a fake scoot.
+    scoot_socket: Option<std::path::PathBuf>,
     /// The closes signalled since the daemon last took them
     /// ([`Server::take_closed`]): why each card left, for its exit
     /// motion. At most [`MAX_CLOSED`].
@@ -380,6 +384,7 @@ impl Server {
             apps: HashMap::new(),
             origins: HashMap::new(),
             origin_timeout: ORIGIN_TIMEOUT,
+            scoot_socket: None,
             closed: Vec::new(),
             present_on_arrival: true,
             control: Vec::new(),
@@ -845,7 +850,17 @@ impl Server {
         if self.origin_timeout.is_zero() || self.store.ordered().is_empty() {
             return None;
         }
-        crate::origin::windows()
+        match &self.scoot_socket {
+            Some(socket) => crate::origin::windows_at(socket, crate::origin::LOCATE_TIMEOUT),
+            None => crate::origin::windows(),
+        }
+    }
+
+    /// Points `list`'s window query at `socket` instead of the
+    /// environment's scoot.
+    #[cfg(test)]
+    pub(crate) fn set_scoot_socket(&mut self, socket: std::path::PathBuf) {
+        self.scoot_socket = Some(socket);
     }
 
     /// "Go" to card `id`: the window it came from is focused and scrolled

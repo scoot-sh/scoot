@@ -369,7 +369,18 @@ fn paint_card(
         dev,
     );
     let part = part_of(hover, card.id);
-    paint_tile(canvas, text, card, card_radius, em, clip, icons, dev);
+    let badge_ring = card.badge.map(|badge| painted_fill(card, on, badge));
+    paint_tile(
+        canvas,
+        text,
+        card,
+        card_radius,
+        em,
+        clip,
+        icons,
+        dev,
+        badge_ring,
+    );
     if let Some(slot) = card.image {
         paint_image(canvas, card, slot, card_radius, clip, icons, dev);
     }
@@ -657,6 +668,7 @@ fn paint_tile(
     clip: Span,
     icons: &HashMap<u32, Art>,
     dev: Dev,
+    badge_ring: Option<Color>,
 ) {
     let slot = dev.rect(card.icon);
     // The app's color glows around its tile, icon or letter alike: the
@@ -678,8 +690,8 @@ fn paint_tile(
         blit(canvas, bits, slot.x, slot.y, slot.width, clip);
         // An icon hides the "!" letter: a critical card says it again on
         // the tile's corner, so urgency is never color alone.
-        if let Some(badge) = card.badge {
-            paint_badge(canvas, text, card, dev.rect(badge), em, clip, dev);
+        if let (Some(badge), Some(ring)) = (card.badge, badge_ring) {
+            paint_badge(canvas, text, card, (dev.rect(badge), ring), em, clip, dev);
         }
         return;
     }
@@ -708,14 +720,35 @@ fn paint_tile(
     );
 }
 
-/// Paints a critical card's "!" badge in `badge` (device pixels): a ring
-/// of the card's own fill to part it from the icon, then the urgent disc
-/// with the "!" in its ink. No allocation.
+/// The color the card's surface is painted at the middle of `at`
+/// (logical pixels): the fill's gradient there, lifted when the pointer is
+/// on the card, under the wash at its strength that far across. What a
+/// mark drawn over the card parts itself from the icon with.
+fn painted_fill(card: &Card, on: bool, at: Rect) -> Color {
+    let (top, bottom) = if on { card.lifted } else { card.fill };
+    let height = card.rect.height.max(1);
+    let down = (at.y + at.height / 2)
+        .saturating_sub(card.rect.y)
+        .min(height);
+    let fill = top.mix(bottom, (u64::from(down) * 255 / u64::from(height)) as u8);
+    match card.wash {
+        Some(wash) => {
+            let across = (at.x + at.width / 2).saturating_sub(card.rect.x);
+            fill.mix(wash, lay::wash_at(across, card.rect.width))
+        }
+        None => fill,
+    }
+}
+
+/// Paints a critical card's "!" badge in `badge.0` (device pixels): a
+/// ring of `badge.1`, the card's painted fill there ([`painted_fill`]),
+/// to part it from the icon, then the urgent disc with the "!" in its ink.
+/// No allocation.
 fn paint_badge(
     canvas: &mut Canvas<'_>,
     text: &mut Text,
     card: &Card,
-    badge: Rect,
+    (badge, ring): (Rect, Color),
     em: f32,
     clip: Span,
     dev: Dev,
@@ -727,7 +760,7 @@ fn paint_badge(
         width: badge.width + 2 * gap,
         height: badge.height + 2 * gap,
     };
-    fill_card(canvas, outer, outer.width / 2, card.fill.0, 255);
+    fill_card(canvas, outer, outer.width / 2, ring, 255);
     fill_card(canvas, badge, badge.width / 2, card.accent.fill, 255);
     let size = em * 0.8;
     let face = lay::face(true);

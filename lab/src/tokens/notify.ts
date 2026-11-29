@@ -189,7 +189,7 @@ export const KNOWN_HUES: ReadonlyArray<readonly [string, number]> = [
   ["foot", 345], ["kitty", 345], ["alacritty", 345], ["wezterm", 345],
   ["scoot", 285], ["scootnotify", 285], ["claude", 45], ["firefox", 15],
   ["thunderbird", 255], ["slack", 315], ["discord", 225], ["spotify", 135],
-  ["signal", 195], ["upower", 75], ["notify-send", 165], ["code", 225],
+  ["upower", 75], ["code", 165],
 ]
 /** look/style.rs HUE_STEPS: an unknown app's hash lands on one of these. */
 export const HUE_STEPS = 12

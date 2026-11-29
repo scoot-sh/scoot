@@ -42,7 +42,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// The deepest ancestry walked: the sender and seven parents.
 pub const MAX_DEPTH: usize = 8;
