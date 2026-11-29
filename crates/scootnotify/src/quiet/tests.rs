@@ -73,3 +73,48 @@ fn the_answer_is_kept_until_its_boundary_or_a_clock_set_back() {
     quiet.set_schedule(None, utc(11));
     assert_eq!(quiet.valid, None);
 }
+
+/// A manual choice the schedule carries on past its lapse (off at 06:00
+/// under 22:00-07:00: the window ends at 07:00, off either way) reports
+/// `until` 22:00, but the choice itself lapses at 07:00: the kept answer
+/// ends there, and from 07:00 the source is the schedule.
+#[test]
+fn a_carried_on_choice_lapses_inside_the_kept_window() {
+    let mut quiet = Quiet::new(Some(Schedule::parse("22:00", "07:00").unwrap()));
+    quiet.refresh(utc(6));
+    quiet.choose(Dnd::Off, utc(6));
+    let chosen = quiet.refresh(utc(6));
+    assert_eq!(
+        (chosen.dnd, chosen.source, chosen.until),
+        (Dnd::Off, Source::Manual, Some(utc(22)))
+    );
+    assert_eq!(quiet.valid, Some((utc(6), utc(7))), "kept until the lapse");
+    let after = quiet.refresh(utc(7));
+    assert_eq!(
+        (after.dnd, after.source, after.until),
+        (Dnd::Off, Source::Schedule, Some(utc(22)))
+    );
+    assert_eq!(quiet.refresh(utc(12)).source, Source::Schedule);
+}
+
+/// A reload after a lapse uses the new schedule at once, even when no
+/// turn evaluated the mode between the lapse and the reload (an idle
+/// daemon: the mode did not change at the lapse, so nothing woke it).
+#[test]
+fn a_reload_after_a_lapse_uses_the_new_schedule() {
+    for refreshed_after_lapse in [false, true] {
+        let mut quiet = Quiet::new(Some(Schedule::parse("22:00", "07:00").unwrap()));
+        quiet.choose(Dnd::Off, utc(6));
+        quiet.refresh(utc(6));
+        if refreshed_after_lapse {
+            quiet.refresh(utc(8));
+        }
+        quiet.set_schedule(Some(Schedule::parse("10:00", "14:00").unwrap()), utc(12));
+        let status = quiet.refresh(utc(12));
+        assert_eq!(
+            (status.dnd, status.source, status.until),
+            (Dnd::On, Source::Schedule, Some(utc(14))),
+            "refreshed after the lapse: {refreshed_after_lapse}"
+        );
+    }
+}

@@ -107,7 +107,14 @@ impl Quiet {
             return self.status;
         }
         self.status = self.control.evaluate(&self.tz, now);
-        self.valid = Some((now, self.status.until.unwrap_or(i64::MAX)));
+        // Kept until the mode or its source next changes: the status's
+        // `until`, or a manual choice's lapse when quiet hours carry its
+        // mode on past it (the choice is gone there, the schedule rules).
+        let until = match (self.status.until, self.control.manual_lapse()) {
+            (Some(until), Some(lapse)) => until.min(lapse),
+            (until, lapse) => until.or(lapse).unwrap_or(i64::MAX),
+        };
+        self.valid = Some((now, until));
         self.status
     }
 

@@ -112,3 +112,24 @@ fn a_reload_keeps_the_choice_and_moves_its_lapse() {
         (Dnd::On, Source::Manual, None)
     );
 }
+
+#[test]
+fn a_reload_drops_a_choice_that_lapsed_unevaluated() {
+    let tz = Tz::utc();
+    let mut control = Control::new(night());
+    control.set_manual(Dnd::Off, &tz, utc(1, 6, 0));
+    assert_eq!(control.manual_lapse(), Some(utc(1, 7, 0)));
+    // No evaluation between the 07:00 lapse and a 12:00 reload.
+    control.set_schedule(
+        Some(Schedule::parse("10:00", "14:00").unwrap()),
+        &tz,
+        utc(1, 12, 0),
+    );
+    assert_eq!(control.manual_lapse(), None);
+    let status = control.evaluate(&tz, utc(1, 12, 0));
+    assert_eq!((status.dnd, status.source), (Dnd::On, Source::Schedule));
+    // A choice still in force survives a reload, re-lapsing on the new hours.
+    control.set_manual(Dnd::Off, &tz, utc(1, 12, 0));
+    control.set_schedule(night(), &tz, utc(1, 13, 0));
+    assert_eq!(control.manual_lapse(), Some(utc(1, 22, 0)));
+}

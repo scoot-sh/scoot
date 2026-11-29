@@ -125,9 +125,23 @@ impl Control {
             return;
         }
         self.schedule = schedule;
+        // A choice already lapsed is gone, even if no evaluation has
+        // happened since (an idle daemon takes no turn at a lapse that
+        // changes nothing): re-lapsing it would bring it back.
+        if self.manual_lapse().is_some_and(|at| at <= now) {
+            self.manual = None;
+        }
         if let Some((mode, _)) = self.manual {
             self.manual = Some((mode, schedule.map(|s| s.at(tz, now).next)));
         }
+    }
+
+    /// When the manual choice in force lapses, if one does. The status's
+    /// `until` can lie past it (quiet hours carry the same mode on), but
+    /// the source changes there, so an answer kept by a caller must end
+    /// at it too.
+    pub fn manual_lapse(&self) -> Option<i64> {
+        self.manual.and_then(|(_, lapse)| lapse)
     }
 
     /// The user chose `mode` at `now`: it holds until quiet hours' next
