@@ -207,6 +207,7 @@ pub fn paint(
         look,
         marked(&Target::Dnd),
         dev,
+        (moon, clip),
     );
     if let Some((glyph, line)) = &header.status {
         paint_moon(canvas, dev.rect(*glyph), moon, body_ink, clip);
@@ -482,8 +483,10 @@ fn hairline_at(canvas: &mut Canvas<'_>, rect: Rect, color: Color, dev: Dev) {
 }
 
 /// The do-not-disturb switch: the track (the accent while on, the
-/// ladder's selected step while off), the knob at its end, and the focus
-/// or hover fill as a ring around the track.
+/// ladder's selected step while off), the knob at its end with the moon
+/// cut into it in the track's color (so the switch says what it is even
+/// off, with no status line beside it), and the focus or hover fill as a
+/// ring around the track.
 fn paint_switch(
     canvas: &mut Canvas<'_>,
     track: Rect,
@@ -491,6 +494,7 @@ fn paint_switch(
     look: &Look,
     mark: Option<Color>,
     dev: Dev,
+    (moon, clip): (&Moon, Span),
 ) {
     let rect = dev.rect(track);
     let radius = rect.height / 2;
@@ -531,6 +535,7 @@ fn paint_switch(
         height: knob,
     };
     fill_card(canvas, knob_rect, knob / 2, ink, 255);
+    paint_moon(canvas, knob_rect, moon, fill, clip);
 }
 
 /// The moon's coverage blended in `ink` at `glyph` (device), centered.

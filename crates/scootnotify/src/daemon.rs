@@ -230,6 +230,8 @@ fn run_loop(
         None => return LoopEnd::BusGone,
     };
     let mut hovered: Option<u32> = None;
+    // The center's actions, swapped with its own buffer each turn.
+    let mut center_actions: Vec<center::Action> = Vec::new();
     // The control listener rests after a failed accept (see below), and
     // stalled control peers set the poll's timeout: both `None` at idle,
     // so the socket adds no wakeups.
@@ -288,10 +290,22 @@ fn run_loop(
         // the matching `msg` requests.
         // Every turn: a panel closed over the socket leaves its `Closed`
         // here to be carried out (an empty take, without a panel).
+        // Carrying an action out can queue another (the close after an
+        // invoke), so drain until none waits; bounded, as each round's
+        // follow-ups are a close at most.
         if let Some(center) = center.as_mut() {
-            for action in center.dispatch() {
+            for _ in 0..4 {
+                center.dispatch(&mut center_actions);
+                if center_actions.is_empty() {
+                    break;
+                }
                 quiet = false;
-                apply_center(conn, server, center, action, now_ms);
+                for action in center_actions.drain(..) {
+                    apply_center(conn, server, center, action, now_ms);
+                }
+                if !center.has_actions() {
+                    break;
+                }
             }
         }
         let applied = serve_control(
@@ -344,15 +358,14 @@ fn run_loop(
         if let Some(center) = center.as_mut()
             && center.is_open()
         {
-            let wall = crate::view::clock::Wall::new(
-                server.quiet().tz().clone(),
-                server.store().config().time_format,
-            );
+            // The zone is cloned into a `Wall` only when the panel lays
+            // out again, never on a turn that only compares.
+            let (tz, format) = (server.quiet().tz(), server.store().config().time_format);
             center.refresh(
                 server.store().history(),
                 server.dnd_status(),
                 server.quiet().schedule(),
-                &wall,
+                || crate::view::clock::Wall::new(tz.clone(), format),
                 now_ms,
             );
             center.draw(server.store().config());
@@ -610,18 +623,29 @@ fn apply_center(
 ) {
     use crate::model::store::EntryError;
     match action {
+        // A done invoke or restore closes the panel, as a launch closes
+        // the launcher: the app (or the card) is what the user turns to,
+        // and a panel left holding the exclusive keyboard would take the
+        // keys meant for it (Backspace would clear history). The token
+        // was minted before this, on the panel's connection, and outlives
+        // it. A failed one (the entry gone meanwhile) leaves it open.
         center::Action::InvokeEntry { key, action, token } => {
-            match server.invoke_entry_and_signal(conn, key, &action, token.as_deref()) {
-                Ok(_) => {}
+            let done = match server.invoke_entry_and_signal(conn, key, &action, token.as_deref()) {
+                Ok(_) => true,
                 // The body of an entry without `default`: restore it.
                 Err(EntryError::NoAction | EntryError::Closed) if action == "default" => {
-                    server.restore_and_signal(conn, Some(key), now_ms);
+                    server.restore_and_signal(conn, Some(key), now_ms).is_some()
                 }
-                Err(_) => {}
+                Err(_) => false,
+            };
+            if done {
+                center.close();
             }
         }
         center::Action::Restore(key) => {
-            server.restore_and_signal(conn, Some(key), now_ms);
+            if server.restore_and_signal(conn, Some(key), now_ms).is_some() {
+                center.close();
+            }
         }
         center::Action::ClearEntry(key) => {
             server.clear_entry_and_signal(conn, key);
@@ -643,7 +667,6 @@ fn apply_center(
         center::Action::Shown => server.push_center(true),
         center::Action::Closed => server.push_center(false),
     }
-    let _ = center;
 }
 
 /// CLOCK_REALTIME in ms: the JSON `created`/`shown`.

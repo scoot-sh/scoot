@@ -342,7 +342,81 @@ fn the_center_shows_held_notifications_and_an_action_reaches_the_app() {
     }
     assert_eq!(invoked, [(held, String::from("reply"))]);
     assert_eq!(closed, [(held, 2)], "invoked and closed, once");
+    // The invoke closed the panel: the app is what the user turns to, and
+    // the panel must not keep the keyboard (a Backspace meant for the app
+    // would clear history).
+    wait_status(
+        &session,
+        &bus,
+        &mut daemon,
+        &log,
+        "closed by the invoke",
+        |s| s["open"] == false,
+    );
+    let entries = |session: &Session, bus: &Daemon| -> usize {
+        let history = msg(session, bus, &["history", "--json"]);
+        let history: Value = serde_json::from_slice(&history.stdout).unwrap();
+        history["history"].as_array().unwrap().len()
+    };
+    let before = entries(&session, &bus);
+    let reply = session.scoot_ipc(r#"{"type":"key","keys":"BackSpace"}"#);
+    assert_eq!(reply["type"], "ok", "{reply}");
+    let reply = session.scoot_ipc(r#"{"type":"key","keys":"Delete"}"#);
+    assert_eq!(reply["type"], "ok", "{reply}");
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        entries(&session, &bus),
+        before,
+        "keys after the invoke reach no closed panel"
+    );
+    // Enter on an entry restores it as a card, and closes the panel too.
+    assert!(msg(&session, &bus, &["center", "open"]).status.success());
+    wait_status(&session, &bus, &mut daemon, &log, "open again", |s| {
+        !s["size"].is_null() && s["open"] == true
+    });
+    for keys in ["Down", "Down"] {
+        let reply = session.scoot_ipc(&format!(r#"{{"type":"key","keys":"{keys}"}}"#));
+        assert_eq!(reply["type"], "ok", "{reply}");
+    }
+    wait_status(&session, &bus, &mut daemon, &log, "an entry focused", |s| {
+        s["focus"]["target"] == "entry"
+    });
+    let reply = session.scoot_ipc(r#"{"type":"key","keys":"Return"}"#);
+    assert_eq!(reply["type"], "ok", "{reply}");
+    wait_status(
+        &session,
+        &bus,
+        &mut daemon,
+        &log,
+        "closed by the restore",
+        |s| s["open"] == false,
+    );
+    let start = Instant::now();
+    loop {
+        let list = msg(&session, &bus, &["list", "--json"]);
+        let list: Value = serde_json::from_slice(&list.stdout).unwrap_or_default();
+        if list["notifications"]
+            .as_array()
+            .is_some_and(|n| !n.is_empty())
+        {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "no card restored: {list}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
     // A click outside the panel closes it (scoot sends it `closed`).
+    assert!(msg(&session, &bus, &["center", "open"]).status.success());
+    wait_status(
+        &session,
+        &bus,
+        &mut daemon,
+        &log,
+        "open for the click",
+        |s| !s["size"].is_null() && s["open"] == true,
+    );
     let clicked = session.scoot_ipc(r#"{"type":"click","x":20,"y":900,"button":"left"}"#);
     assert_eq!(clicked["type"], "ok");
     wait_status(

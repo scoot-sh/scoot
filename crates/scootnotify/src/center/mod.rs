@@ -119,6 +119,9 @@ pub struct Center {
     /// When the compositor last closed the panel (see [`TOGGLE_GRACE`]).
     dismissed_at: Option<Instant>,
     actions: Vec<Action>,
+    /// The surface's inputs, swapped in each dispatch (kept, so it never
+    /// allocates once grown).
+    inputs: Vec<Input>,
 }
 
 struct Open {
@@ -174,6 +177,7 @@ impl Center {
             collapsed_revision: 0,
             dismissed_at: None,
             actions: Vec::new(),
+            inputs: Vec::new(),
         }
     }
 
@@ -303,20 +307,31 @@ impl Center {
         self.open.as_ref().is_some_and(|open| open.surface.gone())
     }
 
-    /// Dispatches the panel's input into actions for the daemon (the
-    /// focus, hover, scroll and collapse it handles itself).
-    pub fn dispatch(&mut self) -> Vec<Action> {
-        let inputs = match self.open.as_mut() {
-            Some(open) => open.surface.dispatch(),
-            None => Vec::new(),
-        };
-        for input in inputs {
+    /// Dispatches the panel's input into `out` (cleared first): the
+    /// actions for the daemon (the focus, hover, scroll and collapse it
+    /// handles itself). Buffers swap rather than move, so a turn allocates
+    /// nothing once they have grown.
+    pub fn dispatch(&mut self, out: &mut Vec<Action>) {
+        let mut inputs = std::mem::take(&mut self.inputs);
+        inputs.clear();
+        if let Some(open) = self.open.as_mut() {
+            open.surface.dispatch(&mut inputs);
+        }
+        for input in inputs.drain(..) {
             self.input(input);
         }
+        self.inputs = inputs;
         if self.surface_gone() {
             self.close();
         }
-        std::mem::take(&mut self.actions)
+        out.clear();
+        std::mem::swap(&mut self.actions, out);
+    }
+
+    /// Whether actions wait for the next [`Center::dispatch`] (one the
+    /// daemon's own handling queued, such as the close after an invoke).
+    pub fn has_actions(&self) -> bool {
+        !self.actions.is_empty()
     }
 
     /// One input.
@@ -511,7 +526,7 @@ impl Center {
         history: &History,
         dnd: Status,
         schedule: Option<Schedule>,
-        wall: &Wall,
+        wall: impl FnOnce() -> Wall,
         now_ms: u64,
     ) {
         let Some(open) = self.open.as_mut() else {
@@ -558,7 +573,7 @@ impl Center {
             pad,
             now_ms,
         };
-        let panel = layout::layout(&input, &open.text, &self.look, wall);
+        let panel = layout::layout(&input, &open.text, &self.look, &wall());
         open.scroll = open.scroll.min(panel.max_scroll());
         open.nav.retain(&panel.target_rows());
         open.hover = open

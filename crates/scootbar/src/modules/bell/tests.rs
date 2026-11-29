@@ -15,7 +15,10 @@ use crate::text::Text;
 use crate::theme::Theme;
 
 fn bell(edge: Edge) -> Harness {
-    Harness::new(start(&Settings { edge }))
+    Harness::new(start(&Settings {
+        edge,
+        ..Settings::default()
+    }))
 }
 
 fn text() -> Text {
@@ -45,7 +48,11 @@ fn it_reads_scootnotifys_count_and_dnd() {
     let view = harness.view();
     assert_eq!(
         (view.text(), view.tooltip(), view.class()),
-        ("", "3 notifications", Class::Normal)
+        (
+            "",
+            "3 unread notifications\nClick: open the notification center\nRight-click: turn do not disturb on",
+            Class::Normal
+        )
     );
     assert!(view.art().is_some(), "the bell is drawn, not typed");
     assert_eq!(harness.set(&update), Ok(Update::Unchanged));
@@ -205,4 +212,43 @@ fn the_badge_takes_room_only_when_it_shows_and_draws_without_allocating() {
     assert!(pixels.as_chunks::<4>().0.iter().any(|px| px[3] != 0));
     let (_, allocs) = scootbg_mem::count_allocations(|| draw(&mut pixels, &mut font, true));
     assert_eq!(allocs, 0, "a repaint allocates");
+}
+
+/// The tooltip is the bell's own (the feed's is worded for the push
+/// module's click), says the state, and names a click only while it is
+/// the default.
+#[test]
+fn the_tooltip_says_what_the_clicks_do() {
+    let mut out = String::new();
+    let state = |count, dnd| State {
+        count,
+        dnd,
+        critical: false,
+    };
+    let defaults = Settings::default();
+    write_tooltip(&mut out, state(1, false), &defaults).unwrap();
+    assert_eq!(
+        out,
+        "1 unread notification\nClick: open the notification center\nRight-click: turn do not disturb on"
+    );
+    out.clear();
+    write_tooltip(&mut out, state(2, true), &defaults).unwrap();
+    assert_eq!(
+        out,
+        "Do not disturb is on: 2 notifications held\nClick: open the notification center\nRight-click: turn do not disturb off"
+    );
+    out.clear();
+    let bound = Settings {
+        click_opens: false,
+        right_click_dnd: false,
+        ..Settings::default()
+    };
+    write_tooltip(&mut out, state(0, false), &bound).unwrap();
+    assert_eq!(
+        out, "No unread notifications",
+        "a bound click is not described"
+    );
+    out.clear();
+    write_tooltip(&mut out, state(0, true), &bound).unwrap();
+    assert_eq!(out, "Do not disturb is on");
 }

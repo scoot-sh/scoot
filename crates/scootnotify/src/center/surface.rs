@@ -8,8 +8,10 @@
 //! shares no dispatch state with the stack (no surface-identity filtering
 //! between the two, no keymap held at idle), and closing it is dropping
 //! the connection: the compositor destroys every object it held. The cost
-//! is one connect, two round trips and a keymap compile per open, measured
-//! in the PR (dev/design/scootnotify.md, The notification center).
+//! is one connect and two round trips per open (dev/design/scootnotify.md,
+//! The notification center). Both round trips are bounded by
+//! [`OPEN_TIMEOUT`]: a compositor that stops answering fails the open
+//! instead of wedging the daemon.
 //!
 //! **Keys** are read as physical keys (evdev codes, see
 //! [`Key::from_evdev`]): the panel takes navigation keys only, so the keymap
@@ -69,6 +71,16 @@ const BTN_RIGHT: u32 = 0x111;
 
 /// How long a token request waits for the compositor's answer.
 const TOKEN_TIMEOUT: Duration = Duration::from_millis(200);
+
+/// How long opening waits for the compositor's two round trips (the
+/// globals, then the outputs and the seat) before giving up: the daemon's
+/// one thread is blocked meanwhile, so a compositor that stops answering
+/// must cost a failed open, never a wedged daemon.
+const OPEN_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// The user data of a `wl_display.sync` callback: a bounded round trip
+/// (see [`Surface::open`]), told apart from the frame callbacks.
+struct Synced;
 
 /// Where and how wide the panel opens.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -170,6 +182,8 @@ struct App {
     /// activation token from it.
     key_serial: Option<u32>,
     token_done: Option<String>,
+    /// `wl_display.sync` callbacks done (the open's round trips).
+    synced: u32,
     /// A draw found both buffers held: the next release retries.
     draw_skipped: bool,
     gone: bool,
@@ -213,14 +227,19 @@ impl Surface {
             inputs: Vec::new(),
             key_serial: None,
             token_done: None,
+            synced: 0,
             draw_skipped: false,
             gone: false,
         };
         // The globals, then the outputs' names and the seat's capabilities.
-        for _ in 0..2 {
-            queue
-                .roundtrip(&mut app)
-                .map_err(|error| format!("notification center: the compositor went ({error:?})"))?;
+        let deadline = Instant::now() + OPEN_TIMEOUT;
+        for round in 1..=2 {
+            conn.display().sync(&qh, Synced);
+            if !wait_for(&mut queue, &mut app, deadline, |app| app.synced >= round) {
+                return Err(String::from(
+                    "notification center: the compositor did not answer in time",
+                ));
+            }
         }
         if app.compositor.is_none() || app.shm.is_none() || app.layer_shell.is_none() {
             return Err(String::from(
@@ -246,12 +265,14 @@ impl Surface {
         self.queue.prepare_read()
     }
 
-    /// Dispatches what arrived into inputs for the center.
-    pub fn dispatch(&mut self) -> Vec<Input> {
+    /// Dispatches what arrived into `out` (cleared first) for the center.
+    /// The two buffers swap, so neither allocates once both have grown.
+    pub fn dispatch(&mut self, out: &mut Vec<Input>) {
+        out.clear();
         if self.queue.dispatch_pending(&mut self.app).is_err() {
             self.app.gone = true;
         }
-        std::mem::take(&mut self.app.inputs)
+        std::mem::swap(&mut self.app.inputs, out);
     }
 
     /// Whether the compositor went away.
@@ -441,35 +462,13 @@ impl Surface {
         token.set_surface(live.surface());
         token.commit();
         let deadline = Instant::now() + TOKEN_TIMEOUT;
-        let result = loop {
-            if self.queue.flush().is_err() {
-                break None;
-            }
-            if self.queue.dispatch_pending(&mut self.app).is_err() {
-                break None;
-            }
-            if let Some(done) = self.app.token_done.take() {
-                break (!done.is_empty()).then_some(done);
-            }
-            let Some(left) = deadline.checked_duration_since(Instant::now()) else {
-                break None;
-            };
-            let Some(guard) = self.queue.prepare_read() else {
-                continue;
-            };
-            let timespec = rustix::time::Timespec {
-                tv_sec: left.as_secs() as _,
-                tv_nsec: left.subsec_nanos() as _,
-            };
-            let fd = guard.connection_fd();
-            let mut polls = [rustix::event::PollFd::new(
-                &fd,
-                rustix::event::PollFlags::IN,
-            )];
-            let _ = rustix::event::poll(&mut polls, Some(&timespec));
-            if !polls[0].revents().is_empty() {
-                let _ = guard.read();
-            }
+        let answered = wait_for(&mut self.queue, &mut self.app, deadline, |app| {
+            app.token_done.is_some()
+        });
+        let result = if answered {
+            self.app.token_done.take().filter(|done| !done.is_empty())
+        } else {
+            None
         };
         token.destroy();
         result
@@ -479,6 +478,49 @@ impl Surface {
     pub fn flush(&mut self) {
         if self.queue.flush().is_err() {
             self.app.gone = true;
+        }
+    }
+}
+
+/// Flushes, then dispatches `queue` into `app` until `done` holds or
+/// `deadline` passes, polling the connection for what is left: a blocking
+/// round trip with a bound. False on the deadline or a dead connection.
+fn wait_for(
+    queue: &mut EventQueue<App>,
+    app: &mut App,
+    deadline: Instant,
+    done: impl Fn(&App) -> bool,
+) -> bool {
+    loop {
+        if queue.flush().is_err() || queue.dispatch_pending(app).is_err() {
+            return false;
+        }
+        if done(app) {
+            return true;
+        }
+        let Some(left) = deadline.checked_duration_since(Instant::now()) else {
+            return false;
+        };
+        let Some(guard) = queue.prepare_read() else {
+            continue;
+        };
+        let timespec = rustix::time::Timespec {
+            tv_sec: left.as_secs().min(i64::MAX as u64) as _,
+            tv_nsec: left.subsec_nanos() as _,
+        };
+        let fd = guard.connection_fd();
+        let mut polls = [rustix::event::PollFd::new(
+            &fd,
+            rustix::event::PollFlags::IN,
+        )];
+        let _ = rustix::event::poll(&mut polls, Some(&timespec));
+        if !polls[0].revents().is_empty() {
+            match guard.read() {
+                Ok(_) => {}
+                Err(wayland_client::backend::WaylandError::Io(error))
+                    if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(_) => return false,
+            }
         }
     }
 }
@@ -996,6 +1038,21 @@ impl Dispatch<wl_callback::WlCallback, ()> for App {
     ) {
         if let wl_callback::Event::Done { .. } = event {
             app.inputs.push(Input::Presented);
+        }
+    }
+}
+
+impl Dispatch<wl_callback::WlCallback, Synced> for App {
+    fn event(
+        app: &mut App,
+        _: &wl_callback::WlCallback,
+        event: wl_callback::Event,
+        _: &Synced,
+        _: &Connection,
+        _: &QueueHandle<App>,
+    ) {
+        if let wl_callback::Event::Done { .. } = event {
+            app.synced = app.synced.saturating_add(1);
         }
     }
 }

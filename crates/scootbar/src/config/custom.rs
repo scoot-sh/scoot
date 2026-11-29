@@ -282,7 +282,11 @@ pub(super) fn read(path: &Path, tables: &Tables<'_>) -> Result<Defined, Error> {
             let id = claim(path, &defined, "bell", name)?;
             defined.modules.push(Custom {
                 id,
-                kind: Kind::Bell(crate::modules::bell::Settings { edge: tables.edge }),
+                kind: Kind::Bell(crate::modules::bell::Settings {
+                    edge: tables.edge,
+                    click_opens: table.on_click.is_none(),
+                    right_click_dnd: table.on_right_click.is_none(),
+                }),
             });
             common(
                 path,

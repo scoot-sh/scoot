@@ -244,7 +244,11 @@ case, a time in a spring-forward gap falls when the clock jumps past it,
 and a time in a fall-back fold falls once (a wall-clock membership test
 would flap through the repeated hour). A manual choice lapses at the next
 boundary. The daemon refreshes the mode every turn and before each
-`Notify` (a comparison without quiet hours), and arms one
+`Notify`. The answer is kept from when it was worked out until its next
+boundary, so a turn costs a comparison and a `statx` of the zone file;
+the zone lookups run again only past the boundary, after a zone change,
+a clock set back, or a choice (`bench_quiet`, America/New_York: 3,487 ns
+p50 per turn before, 20 ns after). It also arms one
 `CLOCK_REALTIME` `TFD_TIMER_ABSTIME | CANCEL_ON_SET` timer to the next
 change, which exists only while quiet hours or a lapsing choice do.
 
@@ -417,7 +421,9 @@ events, no keyboard object at idle), and closing is dropping it: the
 compositor destroys everything on it. Closed, the center holds no fd, no
 surface, no buffer and no font. The cost is a connect and two round trips
 per open: about 40 ms from the `center open` request to the `center`
-event (first frame on screen) under headless scoot, release build. The
+event (first frame on screen) under headless scoot, release build. Both
+round trips are bounded (1 s): a compositor that stops answering fails
+the open instead of blocking the daemon's one thread. The
 second event queue on the stack's
 connection was the alternative: no connect per open, but both queues'
 objects would see each other's pointer events and the keyboard would live
@@ -430,7 +436,11 @@ it). The first commit anchors to both edges with height 0 so the first
 configure gives the free height between exclusive zones; it then anchors
 to its edge and asks for its content's height capped there, and scrolls
 past it. A toggle within 400 ms of a compositor close stays closed (the
-bell press that closed it arrives right behind as a toggle).
+bell press that closed it arrives right behind as a toggle). A done
+invoke or restore closes it, as a launch closes scootlaunch: the panel
+holds the exclusive keyboard, so left open it took the keys meant for the
+app (review of #1007 caught Backspace clearing an entry after a Reply).
+The activation token is minted first and outlives the connection.
 
 **Memory.** The panel's chrome (shadow, ring, fill) is painted once per
 size, scale and look and copied under each repaint, which cuts a repaint

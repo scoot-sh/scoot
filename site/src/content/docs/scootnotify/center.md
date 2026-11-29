@@ -25,7 +25,7 @@ scootnotify daemon, so there is nothing else to install; the bar's
 
   ```toml
   [binds]
-  "super+n" = "spawn scootnotify msg center toggle"
+  "super+alt+n" = "spawn scootnotify msg center toggle"
   ```
 
 It closes on Escape, on a click outside it (scoot sends the panel
@@ -76,6 +76,11 @@ What an entry can do depends on whether the app still holds its id.
 
 Restoring an open entry brings back the notification itself, with its id
 and its buttons, instead of a copy.
+
+An action or a restore from the panel closes the panel, so the app or the
+card gets the keyboard back (a key typed for the app must not clear
+history). Clearing, collapsing and the do-not-disturb switch keep it
+open.
 
 Cards held past a sender's rate limit are kept closed, so a flood earns
 no signals.

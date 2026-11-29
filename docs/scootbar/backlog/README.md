@@ -197,6 +197,10 @@ The bar's slice of the [shell motion/depth epic](https://github.com/scoot-sh/sco
 - [Popups open with the notification-card entrance](resolved/scootbar-popup-entrance-done.md) (low) — RESOLVED 2026-11-01: slide entrance via shared Timing, instant exit (dmenu precedent), grab on first frame, input follows every frame, goldens + live 1x/2x mid/rest + 0 wakes idle
 - [Translucent bar: measure the compositor-side recomposite cost under animation](resolved/bar-translucent-compositor-cost-done.md) (low) — RESOLVED 2026-11-01: the translucent strip costs ~2.3-4.4x its opaque blit per redraw (micro-bench FAIL vs +10%), documented next to `[opacity]`; looks unchanged
 
+### Notification center follow-ups (filed 2026-11-29)
+
+- [Nix desktop profile: place the bell instead of the push notifications module](nix-profile-bell.md) (medium)
+
 ### Unscheduled (until someone asks)
 - [Hung spawned children block every other exec binding until the bar restarts](resolved/hung-spawn-blocks-binds-done.md) (low) — RESOLVED 2026-10-28: a refused spawn names the running commands (program, pid, age, oldest first); queue and `msg` kill declined
 - [Gate integration tests on module features, tidy the unit-test script](resolved/scootbar-test-gating-and-script-hygiene-done.md) (low) — RESOLVED 2026-10-08 in #527

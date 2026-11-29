@@ -1367,6 +1367,9 @@ the payload's `count` and `dnd` keys, and an older daemon's text (`3`,
   | click | `scootnotify msg center toggle --edge EDGE --output NAME` |
   | right click | `scootnotify msg dnd toggle` |
 
+- The tooltip is the bell's own: the state (`3 unread notifications`,
+  `Do not disturb is on: 2 notifications held`), then a line for each click
+  that still has its default action. A bound click is not described.
 - It has no fd and no timer; `scootbar msg query` reports
   `{"count": n, "dnd": bool, "critical": bool}` as its value. It comes with
   the `push` feature.

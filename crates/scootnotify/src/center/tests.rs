@@ -19,7 +19,9 @@ fn closed_it_holds_no_fd_and_reports_closed() {
     assert!(center.prepare_read().is_none());
     assert!(!center.animating());
     assert!(!center.close(), "closing what is closed is nothing");
-    assert!(center.dispatch().is_empty());
+    let mut actions = Vec::new();
+    center.dispatch(&mut actions);
+    assert!(actions.is_empty());
     let view = center.view();
     assert!(!view.open && view.rows.is_empty() && view.size.is_none());
     assert_eq!(view.edge, "top");
@@ -80,4 +82,29 @@ fn activating_and_clearing_ask_the_daemon() {
             Action::ClearApp("b".into()),
         ]
     );
+}
+
+/// A turn's dispatch swaps the daemon's buffer with the center's, so once
+/// both have grown a turn allocates nothing (the per-turn path while the
+/// panel is open).
+#[cfg(target_os = "linux")]
+#[test]
+fn a_dispatch_allocates_nothing_once_warm() {
+    let mut center = center();
+    let mut actions = Vec::new();
+    let turn = |center: &mut Center, actions: &mut Vec<Action>| {
+        center.activate(Target::ClearAll, None);
+        center.activate(Target::Dnd, None);
+        center.dispatch(actions);
+        assert_eq!(actions.len(), 2);
+    };
+    for _ in 0..3 {
+        turn(&mut center, &mut actions);
+    }
+    let ((), allocs) = scootbg_mem::count_allocations(|| turn(&mut center, &mut actions));
+    assert_eq!(allocs, 0, "a warm dispatch allocates");
+    // A turn with nothing to say allocates nothing either.
+    let ((), allocs) = scootbg_mem::count_allocations(|| center.dispatch(&mut actions));
+    assert_eq!(allocs, 0);
+    assert!(actions.is_empty() && !center.has_actions());
 }

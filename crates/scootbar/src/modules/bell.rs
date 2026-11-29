@@ -62,10 +62,26 @@ pub const MOON: &str = "M13.5 2.6C8.4 2.9 4.5 7 4.5 12C4.5 17.2 8.8 21.5 14 21.5
 pub const MAX_SHOWN: u64 = 99;
 
 /// The module's options.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     /// The bar's edge: the default click opens the panel from it.
     pub edge: Edge,
+    /// The click is the default (open the center), not an `on-click`:
+    /// the tooltip says what it does only then.
+    pub click_opens: bool,
+    /// The right-click is the default (toggle do-not-disturb), not an
+    /// `on-right-click`.
+    pub right_click_dnd: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            edge: Edge::default(),
+            click_opens: true,
+            right_click_dnd: true,
+        }
+    }
 }
 
 /// What the module shows.
@@ -122,6 +138,33 @@ fn read_state(value: &Value, shown: &Shown) -> State {
         dnd: dnd.unwrap_or(text_dnd),
         critical,
     }
+}
+
+/// The tooltip for `state`, naming the clicks only where they are the
+/// defaults. Written in place (no allocation).
+fn write_tooltip(
+    out: &mut impl std::fmt::Write,
+    state: State,
+    settings: &Settings,
+) -> std::fmt::Result {
+    let plural = if state.count == 1 { "" } else { "s" };
+    match (state.dnd, state.count) {
+        (true, 0) => out.write_str("Do not disturb is on")?,
+        (true, n) => write!(out, "Do not disturb is on: {n} notification{plural} held")?,
+        (false, 0) => out.write_str("No unread notifications")?,
+        (false, n) => write!(out, "{n} unread notification{plural}")?,
+    }
+    if settings.click_opens {
+        out.write_str("\nClick: open the notification center")?;
+    }
+    if settings.right_click_dnd {
+        out.write_str(if state.dnd {
+            "\nRight-click: turn do not disturb off"
+        } else {
+            "\nRight-click: turn do not disturb on"
+        })?;
+    }
+    Ok(())
 }
 
 /// The badge's text for `count`, into `buf`: digits, or "99+".
@@ -186,10 +229,9 @@ impl Module for Bell {
         } else {
             Class::Normal
         });
-        if !self.shown.tooltip.is_empty() {
-            use std::fmt::Write as _;
-            let _ = view.tooltip_mut().write_str(&self.shown.tooltip);
-        }
+        // The bell's own tooltip, not the feed's: the feed's is worded
+        // for the push module, whose click toggles do-not-disturb.
+        let _ = write_tooltip(view.tooltip_mut(), self.state, &self.settings);
     }
 
     fn on_set(&mut self, value: &Value) -> Result<Update, SetError> {
