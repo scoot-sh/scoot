@@ -23,7 +23,7 @@ struct Scene {
     look: Look,
     shadow: Option<Shadow>,
     urgencies: HashMap<u32, Urgency>,
-    icons: HashMap<u32, IconBits>,
+    icons: HashMap<u32, Art>,
 }
 
 fn scene(shadow: ShadowStyle) -> Scene {
@@ -281,27 +281,27 @@ fn each_entrance_paints_its_golden_frames() {
 
 const GOLDEN_FADE: [u64; 4] = [
     0x4a03_1755_2a6e_2165,
-    0x2091_aefe_630d_fb8a,
-    0xc154_8baf_cfa2_4eae,
-    0x6544_3395_822d_82fa,
+    0xde41_3b8c_fb73_8737,
+    0x89ec_9ed2_083d_ae54,
+    0xe072_49ae_4bdc_a8e9,
 ];
 const GOLDEN_SLIDE: [u64; 4] = [
     0x4a03_1755_2a6e_2165,
-    0xa104_b0b7_647e_d3aa,
-    0x378d_f796_85fb_273e,
-    0x6544_3395_822d_82fa,
+    0x9c7d_b9f5_5a70_7b23,
+    0xeca7_4850_090e_a124,
+    0xe072_49ae_4bdc_a8e9,
 ];
 const GOLDEN_SCALE: [u64; 4] = [
     0x4a03_1755_2a6e_2165,
-    0x397a_6b65_1117_7243,
-    0xc154_8baf_cfa2_4eae,
-    0x6544_3395_822d_82fa,
+    0x797d_a0f7_1dcd_84dd,
+    0x89ec_9ed2_083d_ae54,
+    0xe072_49ae_4bdc_a8e9,
 ];
 const GOLDEN_DROP: [u64; 4] = [
     0x4a03_1755_2a6e_2165,
-    0xb928_ae7b_3325_7d5a,
-    0xef6f_9879_787c_4d6e,
-    0x6544_3395_822d_82fa,
+    0x2ad3_75ab_d353_e467,
+    0x0c19_9ba7_3ff4_6994,
+    0xe072_49ae_4bdc_a8e9,
 ];
 
 /// The frames of closing card 2 out of three: card 1 settles up while 2
@@ -361,17 +361,17 @@ fn a_restack_paints_its_golden_frames_for_both_edges() {
     assert_eq!(
         top,
         [
-            0xe5de_2d2c_8e99_0b05,
-            0x32d9_1cec_b672_10db,
-            0xc806_2036_a6d5_eb27
+            0x8942_7bf6_4fa1_f3c4,
+            0x3a9f_89cb_fbb0_1693,
+            0x0cb4_4673_62a1_5997
         ]
     );
     assert_eq!(
         bottom,
         [
-            0xd310_f699_d8e6_ddc5,
-            0xd43c_a963_5e0e_3593,
-            0xc806_2036_a6d5_eb27
+            0x5618_85e9_b8c0_170c,
+            0xc35f_da16_b4cc_1e8f,
+            0x0cb4_4673_62a1_5997
         ]
     );
     // The last frame is the landed stack: the static paint of the layout.

@@ -133,6 +133,8 @@ export const state = reactive({
   launcherQuery: "",
   /** How many notification cards the stack shows (1-4; the rest fold into the overflow pill). */
   notifyCount: 3,
+  /** The deck direction fanned out (the pointer is on it), else collapsed. */
+  notifyFan: false,
   /** The notification center mock: layout variant, do-not-disturb, collapsed groups, the keyboard's row. */
   center: {
     variant: "sheet" as "sheet" | "cards",

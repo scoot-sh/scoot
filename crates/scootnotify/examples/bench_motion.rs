@@ -40,6 +40,7 @@ fn note(id: u32) -> Notification {
         app_name: "bench".to_owned(),
         sender: ":1.1".to_owned(),
         icon: Icon::None,
+        image: Icon::None,
         summary: format!("Message {id}"),
         body: "A body long enough to wrap onto a second line in a 360 px card".to_owned(),
         plain_body: String::new(),
@@ -56,6 +57,7 @@ fn note(id: u32) -> Notification {
         timeout_ms: Some(10_000),
         created_ms: 1_000,
         shown_ms: None,
+        origin: Vec::new(),
         clock: Clock::waiting(),
     }
 }
@@ -103,7 +105,7 @@ struct Scene {
     look: Look,
     shadow: Option<Shadow>,
     urgencies: HashMap<u32, Urgency>,
-    icons: HashMap<u32, scootnotify::view::render::IconBits>,
+    icons: HashMap<u32, scootnotify::view::render::Art>,
     dev: Dev,
 }
 

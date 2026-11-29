@@ -53,6 +53,25 @@ impl ShadowStyle {
     }
 }
 
+impl ShadowStyle {
+    /// The contact layer under the style's shadow, in logical pixels: a
+    /// tight, faint shadow right under the surface that grounds it, painted
+    /// over the wide one ([`crate::paint::Shadow::with_contact`]). `soft`
+    /// and `deep` have one; `glow` (a light, not a shadow) and `none` do
+    /// not. Apps that draw a single layer ignore it.
+    pub fn contact(self) -> Option<ShadowSpec> {
+        match self {
+            Self::Soft | Self::Deep => Some(ShadowSpec {
+                offset_x: 0,
+                offset_y: 1,
+                blur: 3,
+                alpha: 56,
+            }),
+            Self::None | Self::Glow => None,
+        }
+    }
+}
+
 /// How a surface's fill color is laid down (`fill`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FillStyle {

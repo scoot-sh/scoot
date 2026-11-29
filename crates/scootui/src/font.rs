@@ -47,7 +47,7 @@ use std::fmt;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use ab_glyph::{FontArc, FontRef, FontVec};
+use ab_glyph::{FontArc, FontRef, FontVec, VariableFont};
 use rustix::fs::{FileType, Mode, OFlags, fstat, open};
 
 use crate::text::{MAX_FALLBACKS, Text};
@@ -228,6 +228,24 @@ pub struct Spec<'a> {
     pub fallbacks: &'a [PathBuf],
     /// Whether the app draws bold, and so wants the family's bold face.
     pub bold: bool,
+    /// Whether the app draws a medium weight ([`crate::text::Face::Medium`]),
+    /// and so wants the family's medium face ([`medium_of`]).
+    pub medium: bool,
+}
+
+/// The weight a medium face is instanced at from a variable font.
+pub const MEDIUM_WEIGHT: f32 = 550.0;
+
+/// The medium face of the family `regular` belongs to: `regular` itself
+/// instanced at [`MEDIUM_WEIGHT`] when it is a variable font with a `wght`
+/// axis, else a SemiBold or Medium file beside it
+/// ([`family::medium_sibling`]). `None` when neither exists or loads. A
+/// mapped variable font is mapped again (the page cache shares the pages); a
+/// read one is read again, which costs its size once more on the heap.
+pub fn medium_of(regular: &Path) -> Option<FontArc> {
+    load_weighted(regular, MEDIUM_WEIGHT).or_else(|| {
+        family::medium_sibling(regular).and_then(|path| load(&path).ok().map(|font| font.face))
+    })
 }
 
 /// [`text`] for an app with a look: the font `spec.given` names, else the
@@ -311,7 +329,11 @@ fn build(
             font
         }
     };
+    let medium = spec.medium.then(|| medium_of(&primary.path)).flatten();
     let mut text = text_of(primary, spec.fallbacks)?;
+    if let Some(medium) = medium {
+        text = text.with_medium(medium);
+    }
     if let Some(bold) = bold_path.as_deref().and_then(|path| load(path).ok()) {
         text = text.with_bold(bold.face);
     }
@@ -350,8 +372,15 @@ pub fn find(given: Option<&Path>) -> Result<Font, Error> {
     })
 }
 
-/// Loads the font at `path`, mapped or read (see the module docs).
-pub fn load(path: &Path) -> Result<Font, FileError> {
+/// A font file's bytes, mapped or read.
+enum Bytes {
+    Mapped(&'static [u8]),
+    Read(Vec<u8>),
+}
+
+/// Opens `path` and maps or reads it, refusing what is not a regular,
+/// non-empty file within [`MAX_FONT`].
+fn bytes_of(path: &Path) -> Result<Bytes, FileError> {
     let fd = open(
         path,
         OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC | OFlags::NOCTTY,
@@ -369,24 +398,47 @@ pub fn load(path: &Path) -> Result<Font, FileError> {
     if size > MAX_FONT {
         return Err(FileError::TooLarge(size));
     }
-    let path = path.to_owned();
     if let Some(bytes) =
         scootbg_mem::file::map_if_read_only(&fd, MAX_FONT).map_err(FileError::Io)?
     {
-        let face = FontRef::try_from_slice(bytes).map_err(|_| FileError::NotAFont)?;
-        return Ok(Font {
-            face: FontArc::new(face),
-            path,
-            held: Held::Mapped,
-        });
+        return Ok(Bytes::Mapped(bytes));
     }
-    let bytes = read_capped(fd, size)?;
-    let face = FontVec::try_from_vec(bytes).map_err(|_| FileError::NotAFont)?;
+    read_capped(fd, size).map(Bytes::Read)
+}
+
+/// Loads the font at `path`, mapped or read (see the module docs).
+pub fn load(path: &Path) -> Result<Font, FileError> {
+    let (face, held) = match bytes_of(path)? {
+        Bytes::Mapped(bytes) => (
+            FontArc::new(FontRef::try_from_slice(bytes).map_err(|_| FileError::NotAFont)?),
+            Held::Mapped,
+        ),
+        Bytes::Read(bytes) => (
+            FontArc::new(FontVec::try_from_vec(bytes).map_err(|_| FileError::NotAFont)?),
+            Held::Read,
+        ),
+    };
     Ok(Font {
-        face: FontArc::new(face),
-        path,
-        held: Held::Read,
+        face,
+        path: path.to_owned(),
+        held,
     })
+}
+
+/// The font at `path` with its `wght` axis set to `weight`: `None` when it
+/// cannot be loaded or is not a variable font with that axis.
+fn load_weighted(path: &Path, weight: f32) -> Option<FontArc> {
+    fn weighted<F: VariableFont + ab_glyph::Font + Send + Sync + 'static>(
+        mut face: F,
+        weight: f32,
+    ) -> Option<FontArc> {
+        let has = face.variations().iter().any(|axis| axis.tag == *b"wght");
+        (has && face.set_variation(b"wght", weight)).then(|| FontArc::new(face))
+    }
+    match bytes_of(path).ok()? {
+        Bytes::Mapped(bytes) => weighted(FontRef::try_from_slice(bytes).ok()?, weight),
+        Bytes::Read(bytes) => weighted(FontVec::try_from_vec(bytes).ok()?, weight),
+    }
 }
 
 /// The file's bytes, at most [`MAX_FONT`]: a file that grew past it since

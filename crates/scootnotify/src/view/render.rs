@@ -13,7 +13,7 @@ use std::time::Instant;
 use scootui::color::Color;
 use scootui::density::Scale;
 use scootui::paint::{Canvas, Shadow, Span};
-use scootui::text::Text;
+use scootui::text::{Face, Text};
 
 use super::dev::Dev;
 use super::layout::{self as lay, Card, Part, Rect, Stack};
@@ -49,6 +49,28 @@ pub struct IconBits {
     /// The pixels, premultiplied BGRA, `side × side × 4` bytes.
     pub pixels: Vec<u8>,
 }
+
+/// A card's decoded pictures: the header tile's icon and the image at the
+/// right, each decoded once at the device size it draws at.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Art {
+    /// The app icon on the header tile; none draws the letter tile.
+    pub tile: Option<IconBits>,
+    /// The notification's image; none (a refused decode) draws an empty
+    /// rounded square in its place, so the text never reflows.
+    pub image: Option<IconBits>,
+}
+
+/// The side the image at the right is decoded at for cards drawn at
+/// `scale`: its device size, never over [`MAX_IMAGE_SIDE`].
+pub fn image_side(scale: Scale) -> u32 {
+    Dev::new(scale)
+        .len(lay::IMAGE_PX)
+        .clamp(lay::IMAGE_PX, MAX_IMAGE_SIDE)
+}
+
+/// The largest decoded image side: the 44 px image at scale 4.
+pub const MAX_IMAGE_SIDE: u32 = 176;
 
 /// What the pointer rests on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,7 +112,7 @@ pub fn paint(
     look: &Look,
     urgencies: &HashMap<u32, Urgency>,
     hover: Hover,
-    icons: &HashMap<u32, IconBits>,
+    icons: &HashMap<u32, Art>,
     shadow: Option<&Shadow>,
     dev: Dev,
 ) {
@@ -127,7 +149,7 @@ pub fn paint_moving(
     look: &Look,
     urgencies: &HashMap<u32, Urgency>,
     hover: Hover,
-    icons: &HashMap<u32, IconBits>,
+    icons: &HashMap<u32, Art>,
     shadow: Option<&Shadow>,
     motion: &Motion,
     now: Instant,
@@ -180,7 +202,7 @@ pub fn paint_layer(
     look: &Look,
     urgency: Urgency,
     part: Option<Part>,
-    icons: &HashMap<u32, IconBits>,
+    icons: &HashMap<u32, Art>,
     shadow: Option<&Shadow>,
     dev: Dev,
 ) {
@@ -193,6 +215,20 @@ pub fn paint_layer(
     }
     let hover = part.map(|part| Hit::Card(card.id, Some(part)));
     paint_card(canvas, text, card, config, look, clip, hover, icons, dev);
+}
+
+/// The look's card shadow at `dev`'s scale: its style's wide layer with
+/// the style's contact layer over it (`soft` and `deep`), `None` for
+/// `shadow = "none"`. No corner tables yet: the caller prepares them for
+/// the stack's cards.
+pub fn card_shadow(look: &Look, dev: Dev) -> Option<Shadow> {
+    look.shadow.spec().map(|spec| {
+        let shadow = Shadow::new(dev.shadow(spec));
+        match look.shadow.contact() {
+            Some(contact) => shadow.with_contact(dev.shadow(contact)),
+            None => shadow,
+        }
+    })
 }
 
 /// The shadow under one card: black, or the card's ring color for a glow.
@@ -231,7 +267,7 @@ fn paint_stack(
     look: &Look,
     urgencies: &HashMap<u32, Urgency>,
     hover: Hover,
-    icons: &HashMap<u32, IconBits>,
+    icons: &HashMap<u32, Art>,
     shadow: Option<&Shadow>,
     dev: Dev,
     skip: impl Fn(u32) -> bool,
@@ -246,6 +282,10 @@ fn paint_stack(
             let urgency = urgencies.get(&card.id).copied().unwrap_or(Urgency::Normal);
             shadow_of(canvas, shadow, card, config, look, urgency, dev);
         }
+    }
+    // The deck's sheets, back to front, under every card.
+    for sheet in &stack.sheets {
+        paint_sheet(canvas, sheet, config, look, dev);
     }
     for card in stack.cards.iter().filter(|card| !skip(card.id)) {
         paint_card(canvas, text, card, config, look, clip, hover, icons, dev);
@@ -276,7 +316,7 @@ fn paint_card(
     look: &Look,
     clip: Span,
     hover: Hover,
-    icons: &HashMap<u32, IconBits>,
+    icons: &HashMap<u32, Art>,
     dev: Dev,
 ) {
     let em = dev.em(look.font_size_px);
@@ -295,17 +335,23 @@ fn paint_card(
         width: rect.width.saturating_sub(2 * inset),
         height: rect.height.saturating_sub(2 * inset),
     };
-    if config.border_px > 0 {
+    let surface = if config.border_px > 0 {
         fill_card(canvas, rect, radius, inks.ring, 255);
         fill_gradient(
             canvas,
             inner,
             radius.saturating_sub(inset),
-            look.fill_stops(),
+            card.fill,
             alpha,
         );
+        (inner, radius.saturating_sub(inset))
     } else {
-        fill_gradient(canvas, rect, radius, look.fill_stops(), alpha);
+        fill_gradient(canvas, rect, radius, card.fill, alpha);
+        (rect, radius)
+    };
+    // The lit top edge: one row of light inside the ring, dark looks only.
+    if inks.edge > 0 {
+        canvas.edge_light(region(surface.0), surface.1, WHITE, inks.edge);
     }
     paint_mark(
         canvas,
@@ -316,6 +362,9 @@ fn paint_card(
     );
     let part = part_of(hover, card.id);
     paint_tile(canvas, text, card, card_radius, meta, clip, icons, dev);
+    if let Some(slot) = card.image {
+        paint_image(canvas, card, slot, card_radius, clip, icons, dev);
+    }
     let body_ink = inks.body;
     paint_line(
         text, canvas, &card.app, body_ink, look, meta, clip, BODY_INK, dev,
@@ -353,6 +402,7 @@ fn paint_card(
     let title = Ink {
         strikes: look.title_strikes(),
         tracking: look.title_tracking(),
+        heavy: look.title_face(),
     };
     for line in &card.summary {
         paint_line(
@@ -396,12 +446,55 @@ fn paint_card(
     }
 }
 
+/// Paints one deck sheet: the card ring (when cards have one) around its
+/// dimmed fill, at the cards' opacity, rounded like a card. Two fills.
+fn paint_sheet(
+    canvas: &mut Canvas<'_>,
+    sheet: &super::deck::Sheet,
+    config: &Config,
+    look: &Look,
+    dev: Dev,
+) {
+    let rect = dev.rect(sheet.rect);
+    let radius = dev.len(look.card_radius(config.radius));
+    let alpha = (look.opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
+    if config.border_px > 0 {
+        let inset = dev.thick(config.border_px);
+        fill_card(canvas, rect, radius, sheet.ring, 255);
+        let inner = Rect {
+            x: rect.x + inset,
+            y: rect.y + inset,
+            width: rect.width.saturating_sub(2 * inset),
+            height: rect.height.saturating_sub(2 * inset),
+        };
+        fill_card(
+            canvas,
+            inner,
+            radius.saturating_sub(inset),
+            sheet.fill,
+            alpha,
+        );
+    } else {
+        fill_card(canvas, rect, radius, sheet.fill, alpha);
+    }
+}
+
+/// The lit edge's light.
+const WHITE: Color = Color {
+    r: 255,
+    g: 255,
+    b: 255,
+};
+
 /// How a line is struck and spaced: a bold run is drawn `strikes` times
 /// 1 px apart, and every character steps `tracking` extra pixels.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Ink {
     pub(crate) strikes: u8,
     pub(crate) tracking: f32,
+    /// The face a bold run draws in: [`Face::Bold`] in the body, the
+    /// look's title face ([`Look::title_face`]) in the summary.
+    pub(crate) heavy: Face,
 }
 
 /// Body, header and the bold runs inside them: two strikes, no spacing, as
@@ -409,6 +502,7 @@ pub(crate) struct Ink {
 pub(crate) const BODY_INK: Ink = Ink {
     strikes: 2,
     tracking: 0.0,
+    heavy: Face::Bold,
 };
 
 /// Paints the stripe or the dot (the badge is the tile every card has):
@@ -504,11 +598,11 @@ fn paint_tile(
     card_radius: u32,
     meta: f32,
     clip: Span,
-    icons: &HashMap<u32, IconBits>,
+    icons: &HashMap<u32, Art>,
     dev: Dev,
 ) {
     let slot = dev.rect(card.icon);
-    if let Some(bits) = icons.get(&card.id) {
+    if let Some(bits) = icons.get(&card.id).and_then(|art| art.tile.as_ref()) {
         blit(canvas, bits, slot.x, slot.y, slot.width, clip);
         return;
     }
@@ -535,6 +629,29 @@ fn paint_tile(
         card.accent.ink,
         clip,
     );
+}
+
+/// Paints the image at the right of the text: the decoded square with its
+/// corners rounded, one to one when it was decoded at this size, else an
+/// empty rounded square in the hover fill (a refused image keeps its place,
+/// so the text never reflows). No allocation.
+fn paint_image(
+    canvas: &mut Canvas<'_>,
+    card: &Card,
+    slot: Rect,
+    card_radius: u32,
+    clip: Span,
+    icons: &HashMap<u32, Art>,
+    dev: Dev,
+) {
+    let slot = dev.rect(slot);
+    let radius = dev.len(lay::IMAGE_RADIUS.min(card_radius));
+    match icons.get(&card.id).and_then(|art| art.image.as_ref()) {
+        Some(bits) if bits.side == slot.width => {
+            canvas.blit_rounded(slot.x, slot.y, bits.side, &bits.pixels, radius, clip);
+        }
+        _ => fill_card(canvas, slot, radius, card.inks.hover, 255),
+    }
 }
 
 /// Paints the close glyph centered in its box: `dim`, or the foreground
@@ -689,13 +806,13 @@ pub(crate) fn paint_line(
     let mut pen = dev.x(line.x);
     for run in &line.runs {
         let color = if run.link { look.theme.accent } else { base };
-        let strikes = match (run.bold, text.has_bold()) {
+        let face = if run.bold { ink.heavy } else { Face::Regular };
+        let strikes = match (run.bold, text.has_weight(face)) {
             (false, _) => 1,
             (true, false) => ink.strikes.max(1),
             // The face is the first strike of a two-strike bold.
             (true, true) => ink.strikes.saturating_sub(1).max(1),
         };
-        let face = super::layout::face(run.bold);
         for strike in 0..strikes {
             text.draw_tracked(
                 canvas,
@@ -870,3 +987,5 @@ mod scale_tests;
 mod style_tests;
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod thesis_tests;

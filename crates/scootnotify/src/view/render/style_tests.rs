@@ -40,7 +40,7 @@ fn apps() -> Vec<Notification> {
 
 fn styled(look: &Look, config: &Config, notes: &[Notification]) -> (layout::Stack, Option<Shadow>) {
     let live: Vec<&Notification> = notes.iter().collect();
-    let mut shadow = look.shadow.spec().map(Shadow::new);
+    let mut shadow = card_shadow(look, Dev::UNIT);
     let pad = shadow.as_ref().map_or(Pad::ZERO, Shadow::pad);
     let stack = layout::inset(
         layout::layout_styled(
@@ -190,17 +190,17 @@ fn each_style_paints_its_golden() {
 }
 
 const GOLDENS: [(&str, u64); 11] = [
-    ("look-accent", 0xa0c2_37ae_ff7b_505c),
-    ("stripe", 0x679b_f935_0ab7_e2e2),
-    ("dot", 0x8bec_db5e_defb_4bf4),
-    ("stripe-app-accent", 0x2a5b_fd41_2a1e_a420),
-    ("dot-app-accent", 0x581b_a64b_9069_3dcc),
-    ("pill", 0x138a_3577_6d28_6a74),
-    ("pill-stripe-soft", 0xd829_82e3_f261_25b4),
-    ("pill-accent-glow", 0x1111_422f_8704_8bac),
-    ("title-regular", 0xc251_a573_9268_5740),
-    ("title-heavy-spaced", 0x005b_b9c9_f31e_8c36),
-    ("title-tight", 0xf7a5_da4f_76f4_c1d8),
+    ("look-accent", 0x13d4_e9e2_9274_3974),
+    ("stripe", 0x1edc_1482_e990_2b78),
+    ("dot", 0xb03d_5df4_781b_eb8c),
+    ("stripe-app-accent", 0x2441_227a_24fb_fd1f),
+    ("dot-app-accent", 0x020b_777f_4784_4193),
+    ("pill", 0xd06e_9084_5a8d_edf7),
+    ("pill-stripe-soft", 0x46ea_dad2_7500_2ee1),
+    ("pill-accent-glow", 0x528d_04f9_9641_068d),
+    ("title-regular", 0xd27c_de82_c817_f1e3),
+    ("title-heavy-spaced", 0x4ab7_4eb0_0d51_9ae3),
+    ("title-tight", 0x3db8_d2ad_e2a7_8f7c),
 ];
 
 #[test]

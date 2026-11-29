@@ -885,6 +885,9 @@ impl State {
                     // per window per `windows` request, which is an agent
                     // asking for a list -- not a per-frame path.
                     icon: self.icon_name_of(placement.id),
+                    // One credentials read per window per `windows`
+                    // request, like the icon above.
+                    pid: self.pid_of(placement.id),
                     output: placement.output.0,
                     workspace,
                     adopted: origin.is_some(),
@@ -912,6 +915,23 @@ impl State {
                 }
             })
             .collect()
+    }
+
+    /// The process id of the client owning window `id`: a Wayland
+    /// window's client credentials (`SO_PEERCRED` at connect), an X
+    /// window's `_NET_WM_PID` (the X client's own claim; the Wayland
+    /// client behind it is Xwayland, whose pid would name the wrong
+    /// process). `None` when neither is known.
+    fn pid_of(&self, id: WindowId) -> Option<u32> {
+        let window = self.window(id)?;
+        #[cfg(feature = "xwayland")]
+        if let Some(x11) = window.x11_surface() {
+            return x11.pid();
+        }
+        let client =
+            smithay::reexports::wayland_server::Resource::client(window.toplevel()?.wl_surface())?;
+        let credentials = client.get_credentials(&self.display_handle).ok()?;
+        u32::try_from(credentials.pid).ok().filter(|pid| *pid != 0)
     }
 
     /// Whether an IPC focus action would move nothing, so `handle_request`

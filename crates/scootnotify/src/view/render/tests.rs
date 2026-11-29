@@ -29,6 +29,7 @@ pub(crate) fn note(id: u32, summary: &str, body: &str) -> Notification {
         app_name: "test".to_owned(),
         sender: ":1.1".to_owned(),
         icon: Icon::None,
+        image: Icon::None,
         summary: summary.to_owned(),
         body: body.to_owned(),
         plain_body: body.to_owned(),
@@ -45,6 +46,7 @@ pub(crate) fn note(id: u32, summary: &str, body: &str) -> Notification {
         timeout_ms: Some(10_000),
         created_ms: 1_000,
         shown_ms: None,
+        origin: Vec::new(),
         clock: Clock::waiting(),
     }
 }
@@ -82,6 +84,15 @@ fn at(pixels: &[u8], width: u32, x: u32, y: u32) -> [u8; 3] {
     [pixels[at + 2], pixels[at + 1], pixels[at]]
 }
 
+/// `got` is `want` within one step per channel (blends round).
+pub(crate) fn assert_near(got: [u8; 3], want: Color) {
+    let close = |a: u8, b: u8| a.abs_diff(b) <= 1;
+    assert!(
+        close(got[0], want.r) && close(got[1], want.g) && close(got[2], want.b),
+        "{got:?} is not {want:?}"
+    );
+}
+
 #[test]
 fn a_card_has_its_ring_fill_and_ink() {
     let font_text = make_text();
@@ -96,18 +107,19 @@ fn a_card_has_its_ring_fill_and_ink() {
     // surface.
     let ring = look.over_surface(look.ladder().hairline);
     assert_eq!(at(&pixels, width, width / 2, 0), [ring.r, ring.g, ring.b]);
-    // The row under it is the fill: the ring is one pixel.
-    let surface = look.surface;
-    assert_eq!(
-        at(&pixels, width, width / 2, 1),
-        [surface.r, surface.g, surface.b]
-    );
-    // The content pad is the surface fill.
-    let surface = look.surface;
-    assert_eq!(at(&pixels, width, 5, 30), [surface.r, surface.g, surface.b]);
+    // The row under it is the fill's first row under the lit edge (the
+    // default look is dark): the ring is one pixel. The fill is the card's
+    // own stops, the app's color washed into the top.
+    let card = &stack.cards[0];
+    let inner = height - 2;
+    let row = |y: u32| scootui::paint::row_color(card.fill.0, card.fill.1, y - 1, inner);
+    let lit = row(1).mix(WHITE, layout::EDGE_LIGHT_ALPHA);
+    assert_near(at(&pixels, width, width / 2, 1), lit);
+    assert_near(at(&pixels, width, width / 2, 2), row(2));
+    // The content pad is the fill.
+    assert_near(at(&pixels, width, 5, 30), row(30));
     // The summary row carries foreground ink.
     let foreground = look.theme.foreground;
-    let card = &stack.cards[0];
     let row = card.summary[0].baseline as u32;
     let ink = (0..width).any(|x| {
         at(&pixels, width, x, row.saturating_sub(4)) == [foreground.r, foreground.g, foreground.b]
@@ -299,7 +311,7 @@ fn default_look_stack() -> (Vec<u8>, u32, u32) {
     let live: Vec<&Notification> = notes.iter().collect();
     let font_text = make_text();
     let stack = layout::layout(&live, &config, &font_text, look.font_size_px, 2_000);
-    assert!(stack.hidden > 0 && stack.cards.len() > 3);
+    assert!(stack.hidden > 0 && stack.cards.len() == 3);
     let urgencies = notes.iter().map(|n| (n.id, n.urgency)).collect();
     let mut pixels = vec![0u8; stack.width as usize * stack.height as usize * 4];
     {
@@ -323,12 +335,12 @@ fn default_look_stack() -> (Vec<u8>, u32, u32) {
 #[test]
 fn the_default_look_paints_the_bytes_it_always_did() {
     let (pixels, width, height) = default_look_stack();
-    // Recorded from the header-first card's first paint (the default look,
-    // which opts into no depth or motion): a change here is a change to
-    // what every card paints, made on purpose.
+    // Recorded from the thesis card's first paint (the default look, which
+    // opts into no depth or motion; the app wash and the lit edge are on): a
+    // change here is a change to what every card paints, made on purpose.
     assert_eq!(
         fingerprint(&pixels),
-        0x4492_f7a2_1bbf_039c,
+        0xc13e_7610_3219_1c6c,
         "{width}x{height}"
     );
 }

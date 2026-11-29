@@ -175,6 +175,31 @@ fn find_owner(conn: &mut Conn) -> Denied {
     Denied { owner, pid, comm }
 }
 
+/// The call tokens of the arrival pid queries: this bit set, the card's id
+/// in the low 32 bits (no other call this connection makes sets it).
+pub const ORIGIN_TOKEN: u64 = 1 << 40;
+
+/// Asks the bus which process `sender` is, for card `id`
+/// ([`Server::answer_origin`] reads the reply). Fire and forget: a refused
+/// send leaves the card without an origin, never an error.
+fn query_origin(conn: &mut Conn, sender: &str, id: u32) {
+    let mut body = Writer::new();
+    body.str(sender);
+    let Some(arg) = body.take_body() else {
+        return;
+    };
+    let _ = conn.call(
+        conn::BUS_NAME,
+        conn::BUS_PATH,
+        conn::BUS_INTERFACE,
+        "GetConnectionUnixProcessID",
+        "s",
+        &arg,
+        0,
+        ORIGIN_TOKEN | u64::from(id),
+    );
+}
+
 /// One bus string call (`GetNameOwner`): `None` when the bus errored.
 /// Like [`wait_reply`], anything arriving with the answer is parked
 /// for the serve loop's first turn, never discarded.
@@ -665,6 +690,9 @@ impl Server {
                 }
                 if let crate::model::store::Arrival::Shown { id, .. } = arrival {
                     self.push_notify(id, now, now_ms);
+                    // Before the reply: the sender is still connected, so
+                    // the bus can still name its process.
+                    query_origin(conn, sender, id);
                 }
                 for closure in evicted.into_iter().chain(self.store.expired(now)) {
                     self.signal_closed(conn, closure);
@@ -762,6 +790,19 @@ impl Server {
             },
             _ => conn.reply_error(sender, serial, "org.freedesktop.DBus.Error.UnknownMethod"),
         }
+    }
+
+    /// Reads a reply to an arrival pid query: the card's sender ancestry,
+    /// walked now. Returns whether `token` was one (else the caller's).
+    pub fn answer_origin(&mut self, token: u64, body: &[u8]) -> bool {
+        if token & ORIGIN_TOKEN == 0 || token >> 41 != 0 {
+            return false;
+        }
+        let id = token as u32;
+        if let Ok(pid) = Reader::le(body).u32() {
+            self.store.set_origin(id, crate::origin::ancestry(pid));
+        }
+        true
     }
 
     /// Fires due expiries: invalidated first, signalled after.

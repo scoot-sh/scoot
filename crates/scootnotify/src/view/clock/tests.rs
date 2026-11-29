@@ -46,3 +46,28 @@ fn extreme_instants_clamp_instead_of_overflowing() {
         assert!(!label.is_empty() && label.len() <= 8, "{label:?}");
     }
 }
+
+#[test]
+fn the_relative_label_counts_minutes_then_turns_absolute() {
+    let wall = Wall::utc();
+    let at = 1_000_000_000_000u64;
+    assert_eq!(wall.relative(at, at), ("now".to_owned(), Some(at + 60_000)));
+    assert_eq!(wall.relative(at, at + 59_999).0, "now");
+    assert_eq!(
+        wall.relative(at, at + 60_000),
+        ("1m".to_owned(), Some(at + 120_000))
+    );
+    assert_eq!(
+        wall.relative(at, at + 59 * 60_000 + 5),
+        ("59m".to_owned(), Some(at + 3_600_000))
+    );
+    // Past the hour: the clock time, which never changes on its own.
+    let (label, next) = wall.relative(at, at + 3_600_000);
+    assert_eq!(label, wall.label(at, at + 3_600_000));
+    assert_eq!(next, None);
+    // A card from the future (the clock went back) is "now".
+    assert_eq!(wall.relative(at + 5_000, at).0, "now");
+    // The far edges never overflow.
+    assert_eq!(wall.relative(u64::MAX, u64::MAX).1, Some(u64::MAX));
+    let _ = wall.relative(0, u64::MAX);
+}

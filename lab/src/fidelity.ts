@@ -109,6 +109,18 @@ export const GAPS = [
     rendered: true,
   },
   {
+    id: "notify-direction",
+    title: "Notification stack directions",
+    description:
+      "The three directions of dev/design/notification-thesis.md: the quiet list (native), a Sonner-style deck (cards collapse into a depth stack and fan out on hover; critical cards break out), and spatial cards that name the column their window sits in and mark a live card that updates in place.",
+    cost: "cheap",
+    cheaperPath:
+      "The deck's sheets are two rounded rectangles behind the front card, no content drawn; fanning out is a restack on the existing motion layers. The column is one scoot windows request per notification, at arrival.",
+    tokens: ["lab.notify-direction"],
+    surfaces: ["notifications"],
+    rendered: true,
+  },
+  {
     id: "color-emoji",
     title: "Color emoji",
     description:

@@ -15,7 +15,7 @@ use std::time::Duration;
 use scoot_dbus::conn::Conn;
 use scoot_dbus::proto::{Kind, Message, Reader, Writer, frame_at};
 
-use super::{INTERFACE, OBJECT_PATH, Server, request_name};
+use super::{INTERFACE, OBJECT_PATH, ORIGIN_TOKEN, Server, request_name};
 use crate::bus::notify::NOTIFY_SIGNATURE;
 use crate::config::Config;
 use crate::model::store::IdFile;
@@ -92,6 +92,8 @@ struct Harness {
     conn: Conn,
     peer: UnixStream,
     staged: Vec<u8>,
+    /// The senders the server asked the bus to name a process for.
+    origin_queries: Vec<String>,
 }
 
 impl Harness {
@@ -102,6 +104,7 @@ impl Harness {
             conn,
             peer,
             staged: Vec::new(),
+            origin_queries: Vec::new(),
         }
     }
 
@@ -127,9 +130,20 @@ impl Harness {
             0,
         );
         let (_, _) = self.conn.pump();
-        let peer = &mut self.peer;
-        let staged = &mut self.staged;
-        read_frame(peer, staged)
+        loop {
+            let frame = read_frame(&mut self.peer, &mut self.staged);
+            // An arrival's pid query goes out before its reply: counted,
+            // its sender kept, and skipped.
+            let message = Message::parse(&frame).unwrap();
+            if message.kind == Kind::MethodCall
+                && message.member == Some("GetConnectionUnixProcessID")
+            {
+                let asked = Reader::le(message.body.rest()).str().unwrap().to_owned();
+                self.origin_queries.push(asked);
+                continue;
+            }
+            return frame;
+        }
     }
 
     /// The reply's body strings: what most assertions read.
@@ -482,4 +496,41 @@ fn read_one_frame(stream: &mut UnixStream) -> Vec<u8> {
         assert!(n > 0, "the client talks before closing");
         staged.extend_from_slice(&chunk[..n]);
     }
+}
+
+/// A shown card asks the bus for its sender's process before answering
+/// (the sender is still connected then); a held one does not. The reply
+/// lands on the card it was asked for, and a token that is not an origin
+/// query is left to its caller.
+#[test]
+fn a_shown_card_asks_for_its_senders_process_before_the_reply() {
+    use crate::model::dnd::Dnd;
+    let mut harness = Harness::new();
+    let body = notify_body("Mail", 0, "Hi", "there", &[], -1);
+    let id = reply_u32(&harness.call(":1.7", INTERFACE, "Notify", NOTIFY_SIGNATURE, &body));
+    assert_eq!(harness.origin_queries, [":1.7"]);
+    // The bus answers with this test's own pid: an ancestry starting there.
+    let mut answer = Writer::new();
+    answer.u32(std::process::id());
+    let answer = answer.take_body().unwrap();
+    assert!(
+        harness
+            .server
+            .answer_origin(ORIGIN_TOKEN | u64::from(id), &answer)
+    );
+    let origin = &harness.server.store().get(id).unwrap().origin;
+    assert_eq!(origin.first(), Some(&std::process::id()));
+    // Not an origin token, and an origin token for a card that is gone.
+    assert!(!harness.server.answer_origin(101, &answer));
+    assert!(harness.server.answer_origin(ORIGIN_TOKEN | 999, &answer));
+    // A malformed answer leaves the card as it was.
+    assert!(
+        harness
+            .server
+            .answer_origin(ORIGIN_TOKEN | u64::from(id), &[])
+    );
+    // Held by DND: nothing asked.
+    harness.server.choose_dnd(Dnd::On, 0);
+    let _ = reply_u32(&harness.call(":1.8", INTERFACE, "Notify", NOTIFY_SIGNATURE, &body));
+    assert_eq!(harness.origin_queries, [":1.7"]);
 }

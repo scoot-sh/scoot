@@ -18,8 +18,9 @@ pub const PILL_RADIUS: u32 = 36;
 /// The extra room, in logical pixels, a pill keeps between its curved
 /// ends and the content (text, progress bar, buttons) on each side.
 pub const PILL_INSET: u32 = 8;
-/// The default summary weight: bold, drawn the way it always was.
-pub const DEFAULT_TITLE_WEIGHT: u16 = 700;
+/// The default summary weight: medium (550), drawn in the family's medium
+/// face, else its bold face (what a summary drew before the medium face).
+pub const DEFAULT_TITLE_WEIGHT: u16 = 550;
 /// The accent marker's stripe, in logical pixels.
 pub const STRIPE_PX: u32 = 3;
 /// The dot's diameter, in logical pixels.
@@ -83,6 +84,17 @@ impl CardShape {
 /// 700 two (bold: what a summary always was), 701 to 900 three. With a bold
 /// face the face is the second strike: 501 to 700 draw the bold face once,
 /// 701 to 900 draw it twice, 1 px apart.
+/// The face the summary draws in at `title.weight`: 501 to 650 the medium
+/// face ([`Face::Medium`], which is the bold face when the family has no
+/// medium one), 651 and up the bold face. At 500 and under the summary has
+/// no weight to draw ([`title_strikes`] is 1 and no run is bold).
+pub fn title_face(weight: u16) -> scootui::text::Face {
+    match weight {
+        0..=650 => scootui::text::Face::Medium,
+        _ => scootui::text::Face::Bold,
+    }
+}
+
 pub fn title_strikes(weight: u16) -> u8 {
     match weight {
         0..=500 => 1,

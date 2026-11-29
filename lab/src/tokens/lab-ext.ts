@@ -55,6 +55,8 @@ export interface LabExt {
   concentric?: boolean
   /** Notification card: scootnotify's native card, or with the extras it does not draw yet. */
   "notify-card"?: "native" | "header"
+  /** Notification stack direction (dev/design/notification-thesis.md): the quiet list, a Sonner-style deck, or spatial cards naming their column. */
+  "notify-direction"?: "list" | "deck" | "spatial"
   /** Draw emoji in color in notification text. */
   "color-emoji"?: boolean
   /** Wallpaper scroll factor relative to the strip, 0..0.5. */
@@ -121,6 +123,7 @@ export const LAB_LEAVES: LabLeaf[] = [
   { key: "corners", gap: "continuous-corners", kind: "enum", options: ["circular", "continuous"], help: "continuous = squircle on every rounded shape" },
   { key: "concentric", gap: "concentric-radii", kind: "bool", help: "nested radius = outer minus inset" },
   { key: "notify-card", gap: "notify-header-card", kind: "enum", options: ["native", "header"], help: "header = the card with its gap extras (550 title, image, lit edge)" },
+  { key: "notify-direction", gap: "notify-direction", kind: "enum", options: ["list", "deck", "spatial"], help: "stack direction: quiet list, deck that fans out on hover, or spatial (names the column)" },
   { key: "color-emoji", gap: "color-emoji", kind: "bool", help: "color emoji in notification text" },
   { key: "parallax", gap: "wallpaper-parallax", kind: "float", min: 0, max: 0.5, step: 0.01, help: "wallpaper scroll / strip scroll" },
   { key: "ring-glow", gap: "ring-glow", kind: "alpha", min: 0, max: 0.6, step: 0.02, help: "inner line of the focus ring" },
@@ -153,6 +156,8 @@ export function labKeyActive(ext: LabExt, key: LabKey): boolean {
       return v === "continuous"
     case "notify-card":
       return v === "header"
+    case "notify-direction":
+      return v !== "list"
     case "launcher-style":
       return v === "spotlight"
     case "window-shadow":

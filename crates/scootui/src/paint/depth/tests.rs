@@ -364,3 +364,49 @@ fn the_shadow_composites_over_what_is_there() {
     );
     assert!(lit[0] == 0 && lit[1] > 0 && lit[1] < lit[3]);
 }
+
+const CONTACT: ShadowSpec = ShadowSpec {
+    offset_x: 0,
+    offset_y: 1,
+    blur: 3,
+    alpha: 56,
+};
+
+#[test]
+fn a_contact_layer_widens_nothing_it_does_not_reach_and_darkens_under_the_card() {
+    let plain = shadow(SOFT, 8, &[(60, 40)]);
+    let mut layered = Shadow::new(SOFT).with_contact(CONTACT);
+    layered.prepare(8, [(60, 40)]);
+    assert_eq!(layered.contact(), Some(CONTACT));
+    assert_eq!(plain.contact(), None);
+    // The contact layer sits inside the wide one's reach: the room is the same.
+    assert_eq!(layered.pad(), plain.pad());
+    let rect = card(20, 20, 60, 40);
+    let (one, two) = (
+        alphas(&plain, 100, 90, rect, 8),
+        alphas(&layered, 100, 90, rect, 8),
+    );
+    // Right under the card's bottom edge the contact layer adds to the shade.
+    let below = (61 * 100 + 50) as usize;
+    assert!(two[below] > one[below], "{} vs {}", two[below], one[below]);
+    // Far out only the wide layer reaches: the two agree.
+    let far = (85 * 100 + 50) as usize;
+    assert_eq!(two[far], one[far]);
+    // Neither touches the pixels the card covers outright.
+    let inside = (40 * 100 + 50) as usize;
+    assert_eq!((one[inside], two[inside]), (0, 0));
+}
+
+#[test]
+fn a_contact_layer_reaching_further_widens_the_room() {
+    let wide_contact = ShadowSpec {
+        offset_x: 0,
+        offset_y: 30,
+        blur: 20,
+        alpha: 40,
+    };
+    let layered = Shadow::new(SOFT).with_contact(wide_contact);
+    let pad = layered.pad();
+    assert_eq!(pad.bottom, 50);
+    assert_eq!(pad.top, Shadow::new(SOFT).pad().top);
+}

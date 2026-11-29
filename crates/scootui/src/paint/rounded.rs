@@ -214,6 +214,56 @@ impl Canvas<'_> {
         }
     }
 
+    /// Composites a `side × side` premultiplied BGRA image at `(x, y)` with
+    /// its corners rounded by `radius` (cut back to what the square holds):
+    /// each corner pixel's source scaled by the shape's coverage there, every
+    /// pixel source-over through [`Canvas::blend_premultiplied`], clipped to
+    /// `clip` and the canvas. The image is drawn one to one (decode it at
+    /// the device size once, never per paint). `pixels` shorter than the
+    /// square draws nothing. Allocates nothing.
+    pub fn blit_rounded(
+        &mut self,
+        x: u32,
+        y: u32,
+        side: u32,
+        pixels: &[u8],
+        radius: u32,
+        clip: Span,
+    ) {
+        let len = side as usize * side as usize * 4;
+        if side == 0 || pixels.len() < len {
+            return;
+        }
+        let rect = Rect {
+            x,
+            y,
+            width: side,
+            height: side,
+        };
+        let radius = effective_radius(radius, side, side);
+        for (row, line) in pixels[..len].chunks_exact(side as usize * 4).enumerate() {
+            let py = u64::from(y) + row as u64;
+            for (col, pixel) in line.as_chunks::<4>().0.iter().enumerate() {
+                let px = u64::from(x) + col as u64;
+                let (Ok(px), Ok(py)) = (u32::try_from(px), u32::try_from(py)) else {
+                    continue;
+                };
+                let in_corner = (col < radius as usize || col >= (side - radius) as usize)
+                    && (row < radius as usize || row >= (side - radius) as usize);
+                let source = if in_corner {
+                    let coverage = u32::from(rounded_coverage(px, py, rect, radius));
+                    if coverage == 0 {
+                        continue;
+                    }
+                    pixel.map(|c| ((u32::from(c) * coverage + 127) / 255) as u8)
+                } else {
+                    *pixel
+                };
+                self.blend_premultiplied(i64::from(px), i64::from(py), source, clip);
+            }
+        }
+    }
+
     /// A one-pixel lit edge along the top of the rounded rectangle `rect`
     /// (clipped to the canvas, corners of `radius` cut back to what the
     /// rectangle holds): its first row, `color` at `alpha` blended over

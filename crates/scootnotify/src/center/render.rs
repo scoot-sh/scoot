@@ -146,6 +146,7 @@ pub fn paint(
     let title_ink = Ink {
         strikes: look.title_strikes(),
         tracking: look.title_tracking(),
+        heavy: scootui::text::Face::Bold,
     };
     let small = dev.len(TILE_RADIUS.min(panel.radius));
     // Matched by predicate, so no target is built (cloned) per frame.

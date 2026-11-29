@@ -130,6 +130,18 @@ pub struct WindowSnapshot {
     /// icon to report, because it did not implement the protocol.
     #[serde(default)]
     pub icon: Option<String>,
+    /// The process id of the client that owns the window, when known: a
+    /// Wayland window's client credentials (the kernel's `SO_PEERCRED`,
+    /// taken when the client connected, so they cannot be forged), an X
+    /// window's `_NET_WM_PID` (which the X client sets itself, so read it
+    /// as a claim). What a notification daemon maps a sender to a window
+    /// with. `None` when neither is known -- and from a server predating
+    /// the field.
+    ///
+    /// Defaulted like `icon` above, for the same wire reason, so no
+    /// `PROTOCOL_VERSION` bump.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
     pub output: u64,
     /// Which workspace of that output the window sits on, 0-based -- the
     /// same numbering `focus-workspace-index N` and

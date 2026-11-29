@@ -54,8 +54,8 @@ impl Scene {
         Self {
             text: make_text(),
             config: Config::default(),
-            logical: look.shadow.spec().map(Shadow::new),
-            shadow: look.shadow.spec().map(|spec| Shadow::new(dev.shadow(spec))),
+            logical: card_shadow(&look, Dev::UNIT),
+            shadow: card_shadow(&look, dev),
             look,
             urgencies: (1..=8).map(|id| (id, Urgency::Normal)).collect(),
             scale,
@@ -167,10 +167,15 @@ fn a_card_sits_where_the_layout_puts_it_at_every_scale() {
             "{scale}"
         );
         // Inside the ring is the fill, and one row above the card is clear.
-        assert_eq!(
-            rgb_of(pixel(&pixels, w, middle, rect.y + border + 1)),
-            bgr(scene.look.surface),
-            "{scale}"
+        let inner = rect.height - 2 * border;
+        let fill = scootui::paint::row_color(card.fill.0, card.fill.1, 1, inner);
+        let got = rgb_of(pixel(&pixels, w, middle, rect.y + border + 1));
+        let want = bgr(fill);
+        assert!(
+            got.iter()
+                .zip(want.iter())
+                .all(|(a, b)| a.abs_diff(*b) <= 1),
+            "{scale}: {got:?} is not {want:?}"
         );
         if rect.y > 0 {
             assert_eq!(pixel(&pixels, w, middle, rect.y - 1)[3], 0, "{scale}");

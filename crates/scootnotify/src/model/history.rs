@@ -111,7 +111,7 @@ impl HistoryEntry {
             urgency: note.urgency,
             category: note.category.clone(),
             desktop_entry: note.desktop_entry.clone(),
-            icon: IconName::of(&note.icon),
+            icon: IconName::of(note.shown_icon()),
             created_ms: note.created_ms,
             seen,
         }

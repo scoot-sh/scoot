@@ -68,6 +68,9 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 # scootbar's tests carry (same lock entry, MIT OR Apache-2.0).
 [dev-dependencies]
 tempfile = "3"
+# The wire check of the hand-written focus request (`origin.rs`): the
+# workspace's own protocol crate, test-only, as scootbar's tests use it.
+scoot-ipc.workspace = true
 # The test font's `FontVec` in the layout tests: the same version
 # scootui shapes with (same lock entry), test-only, never in the
 # shipped binary.

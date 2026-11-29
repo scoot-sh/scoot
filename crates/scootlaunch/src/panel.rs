@@ -340,6 +340,7 @@ pub fn open(opts: Options) -> i32 {
         family: &look.font_family,
         fallbacks: &[],
         bold: false,
+        medium: false,
     };
     let mut text = match scootui::font::text_with(&spec) {
         Ok((text, note)) => {

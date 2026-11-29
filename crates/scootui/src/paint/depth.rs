@@ -20,6 +20,11 @@
 //!
 //! Glow is not a separate primitive: it is this shadow with zero offset
 //! and a tint.
+//!
+//! A shadow can carry a second, tighter layer ([`Shadow::with_contact`]):
+//! the contact shadow right under the shape, painted over the wide ambient
+//! one, as a real object casts both. It has its own tables, built and
+//! painted with the first's, and the room it needs is the union of both.
 
 use super::Canvas;
 use crate::color::Color;
@@ -92,6 +97,8 @@ pub struct Shadow {
     /// `-blur` to `blur`; deeper is the last entry (full strength).
     edge: Vec<u8>,
     corners: Vec<Corner>,
+    /// The contact layer, painted after (over) this one.
+    contact: Option<Box<Shadow>>,
 }
 
 impl Shadow {
@@ -112,7 +119,21 @@ impl Shadow {
             spec,
             edge,
             corners: Vec::new(),
+            contact: None,
         }
+    }
+
+    /// This shadow with a contact layer of `spec` (clamped like
+    /// [`Shadow::new`]'s) painted over it. A contact layer's own contact is
+    /// dropped: two layers at most.
+    pub fn with_contact(mut self, spec: ShadowSpec) -> Self {
+        self.contact = Some(Box::new(Shadow::new(spec)));
+        self
+    }
+
+    /// The contact layer's spec, if there is one.
+    pub fn contact(&self) -> Option<ShadowSpec> {
+        self.contact.as_ref().map(|contact| contact.spec)
     }
 
     /// The room this shadow needs around the shapes it sits under.
@@ -123,11 +144,23 @@ impl Shadow {
             i64::from(self.spec.offset_y),
         );
         let side = |value: i64| value.max(0) as u32;
-        Pad {
+        let own = Pad {
             top: side(blur - oy),
             right: side(blur + ox),
             bottom: side(blur + oy),
             left: side(blur - ox),
+        };
+        match &self.contact {
+            None => own,
+            Some(contact) => {
+                let other = contact.pad();
+                Pad {
+                    top: own.top.max(other.top),
+                    right: own.right.max(other.right),
+                    bottom: own.bottom.max(other.bottom),
+                    left: own.left.max(other.left),
+                }
+            }
         }
     }
 
@@ -142,9 +175,18 @@ impl Shadow {
             .collect();
         wanted.sort_unstable();
         wanted.dedup();
+        if let Some(contact) = self.contact.as_mut() {
+            contact.prepare_radii(&wanted);
+        }
+        self.prepare_radii(&wanted);
+    }
+
+    /// Keeps exactly the corner tables of `wanted` (sorted, deduplicated
+    /// effective radii), building the missing ones.
+    fn prepare_radii(&mut self, wanted: &[u32]) {
         self.corners
             .retain(|corner| wanted.contains(&corner.radius));
-        for radius in wanted {
+        for &radius in wanted {
             if self.corners.iter().all(|corner| corner.radius != radius) {
                 let corner = self.build_corner(radius);
                 self.corners.push(corner);
@@ -179,6 +221,14 @@ impl Shadow {
     /// must have been [`prepare`](Shadow::prepare)d; without it the corners
     /// are drawn square, never a panic. Allocates nothing.
     pub fn paint(&self, canvas: &mut Canvas<'_>, card: Rect, radius: u32, color: Color) {
+        self.paint_layer(canvas, card, radius, color);
+        if let Some(contact) = &self.contact {
+            contact.paint_layer(canvas, card, radius, color);
+        }
+    }
+
+    /// Paints this layer alone (see [`Shadow::paint`]).
+    fn paint_layer(&self, canvas: &mut Canvas<'_>, card: Rect, radius: u32, color: Color) {
         if card.width == 0 || card.height == 0 || self.spec.alpha == 0 {
             return;
         }

@@ -33,6 +33,7 @@ fn icon_decode_refuses_garbage() {
         app_name: "a".to_owned(),
         sender: ":1.1".to_owned(),
         icon: crate::model::store::Icon::None,
+        image: crate::model::store::Icon::None,
         summary: String::new(),
         body: String::new(),
         plain_body: String::new(),
@@ -49,30 +50,31 @@ fn icon_decode_refuses_garbage() {
         timeout_ms: None,
         created_ms: 0,
         shown_ms: None,
+        origin: Vec::new(),
         clock: crate::model::expiry::Clock::waiting(),
     };
     // No icon, and a theme name, decode to the tile (nothing).
-    assert_eq!(decode_icon(&note, ICON_SIDE), None);
+    assert_eq!(decode_icon(&note.icon, ICON_SIDE), None);
     note.icon = crate::model::store::Icon::Name("firefox".to_owned());
-    assert_eq!(decode_icon(&note, ICON_SIDE), None);
+    assert_eq!(decode_icon(&note.icon, ICON_SIDE), None);
     // Truncated pixels are refused, not read past the end.
     note.icon = crate::model::store::Icon::Data(crate::bus::image::Image {
         width: 4,
         height: 4,
         pixels: vec![255u8; 10],
     });
-    assert_eq!(decode_icon(&note, ICON_SIDE), None);
+    assert_eq!(decode_icon(&note.icon, ICON_SIDE), None);
     // Absurd dimensions are refused before any allocation.
     note.icon = crate::model::store::Icon::Data(crate::bus::image::Image {
         width: 5000,
         height: 5000,
         pixels: Vec::new(),
     });
-    assert_eq!(decode_icon(&note, ICON_SIDE), None);
+    assert_eq!(decode_icon(&note.icon, ICON_SIDE), None);
     // A missing path is a tile, not an error.
     note.icon =
         crate::model::store::Icon::Path("/nonexistent/scootnotify-test-icon.png".to_owned());
-    assert_eq!(decode_icon(&note, ICON_SIDE), None);
+    assert_eq!(decode_icon(&note.icon, ICON_SIDE), None);
 }
 
 #[test]
@@ -89,6 +91,7 @@ fn a_2x2_image_decodes_to_the_square() {
                 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255,
             ],
         }),
+        image: crate::model::store::Icon::None,
         summary: String::new(),
         body: String::new(),
         plain_body: String::new(),
@@ -105,9 +108,10 @@ fn a_2x2_image_decodes_to_the_square() {
         timeout_ms: None,
         created_ms: 0,
         shown_ms: None,
+        origin: Vec::new(),
         clock: crate::model::expiry::Clock::waiting(),
     };
-    let bits = decode_icon(&note, ICON_SIDE).expect("a tiny image decodes");
+    let bits = decode_icon(&note.icon, ICON_SIDE).expect("a tiny image decodes");
     assert_eq!(bits.side, ICON_SIDE);
     assert_eq!(
         bits.pixels.len(),
@@ -155,6 +159,8 @@ fn hit_tests_buttons_before_bodies() {
                 x: 0,
                 baseline: 0,
             },
+            time_label: String::new(),
+            image: None,
             close: crate::view::layout::Rect {
                 x: 330,
                 y: 10,
@@ -191,7 +197,12 @@ fn hit_tests_buttons_before_bodies() {
                 scootui::color::Color { r: 0, g: 0, b: 0 },
             ),
             dot: None,
-            inks: crate::view::layout::Inks::of(&Look::default(), Urgency::Normal),
+            inks: crate::view::layout::Inks::of(
+                &Look::default(),
+                Urgency::Normal,
+                Look::default().fill_stops(),
+            ),
+            fill: Look::default().fill_stops(),
         }],
         hidden: 0,
         pill: Some(crate::view::layout::Pill {
@@ -208,6 +219,8 @@ fn hit_tests_buttons_before_bodies() {
             hover: scootui::color::Color { r: 0, g: 0, b: 0 },
         }),
         input: Vec::new(),
+        sheets: Vec::new(),
+        relabel_ms: None,
     };
     app.pointer_in = true;
     // On the button: the button, not the body.

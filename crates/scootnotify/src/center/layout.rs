@@ -619,6 +619,7 @@ fn entry_row(
             line_base,
             body_m.line_h,
             0.0,
+            scootui::text::Face::Bold,
         )
     };
     y += body.len() as u32 * body_m.line_h;

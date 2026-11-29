@@ -31,6 +31,7 @@ fn note(id: u32, summary: &str, body: &str) -> Notification {
         app_name: ["Firefox", "Slack", "Calendar", "Mail", "Files"][id as usize % 5].to_owned(),
         sender: ":1.1".to_owned(),
         icon: Icon::None,
+        image: Icon::None,
         summary: summary.to_owned(),
         body: body.to_owned(),
         plain_body: body.to_owned(),
@@ -47,6 +48,7 @@ fn note(id: u32, summary: &str, body: &str) -> Notification {
         timeout_ms: Some(10_000),
         created_ms: 1_000,
         shown_ms: None,
+        origin: Vec::new(),
         clock: Clock::waiting(),
     }
 }

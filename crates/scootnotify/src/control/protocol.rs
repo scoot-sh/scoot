@@ -746,7 +746,7 @@ pub fn view<'a>(
                 label: &pair.label,
             })
             .collect(),
-        icon: match &note.icon {
+        icon: match note.shown_icon() {
             crate::model::store::Icon::None => None,
             crate::model::store::Icon::Name(name) => Some(IconView {
                 kind: "name",
