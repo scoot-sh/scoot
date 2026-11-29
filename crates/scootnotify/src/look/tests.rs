@@ -287,7 +287,7 @@ fn a_fragment_without_card_styles_or_a_title_table_styles_nothing() {
     assert_eq!(look.mark, CardMark::None);
     assert_eq!(look.shape, CardShape::Rounded);
     assert!(look.app_accent, "app accents are on by default");
-    assert_eq!(look.title_weight, 700);
+    assert_eq!(look.title_weight, 550);
     assert_eq!(look.title_spacing, 0);
     assert_eq!(look.card_radius(Some(8)), 8);
     assert_eq!(look.title_strikes(), 2);
@@ -433,4 +433,90 @@ fn links_and_progress_read_in_every_shipped_look() {
             "{name}: progress fill on its track is {progress:.2}:1 (bar 3.0)"
         );
     }
+}
+
+/// The app-color wash keeps every card ink legible in every shipped look,
+/// for a spread of app hues: the summary (foreground) at 4.5:1 on the
+/// washed top of the fill, and the body ink the card resolves (dim, or the
+/// foreground where dim falls short) at 4.5:1 on both stops. The lit edge
+/// draws on dark looks only.
+#[test]
+fn the_wash_and_the_lit_edge_keep_the_text_legible_in_every_shipped_look() {
+    use crate::bus::hints::Urgency;
+    use crate::view::layout::{
+        EDGE_LIGHT_ALPHA, Inks, PAD, TILE_GAP, TILE_PX, card_wash, fill_extremes, wash_at,
+    };
+    let looks = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../looks");
+    let catalog = scoot_look::catalog::discover_ordered(&[(looks, scoot_look::Origin::Shipped)]);
+    let sources = catalog.sources();
+    let mut dark = 0;
+    for name in sources.keys() {
+        let resolved = scoot_look::resolve(&sources, name).expect("a shipped look resolves");
+        let fragment = scoot_look::render_notify(&resolved, &scoot_look::RenderInputs::default())
+            .expect("notify.toml renders");
+        let (look, _) = parse(&fragment);
+        for app in [
+            "foot", "scoot", "claude", "Firefox", "UPower", "Slack", "cargo", "mpv",
+        ] {
+            let accent = crate::look::style::app_accent(app, look.surface, look.theme.foreground)
+                .map_or(look.theme.accent, |accent| accent.fill);
+            let fill = look.fill_stops();
+            let wash = card_wash(&look, accent);
+            // Where the text column begins, the strongest wash under any text.
+            let alpha = wash_at(PAD + TILE_PX + TILE_GAP, 400);
+            let inks = Inks::of(&look, Urgency::Normal, fill, (wash, alpha));
+            for (stop, color) in ["top", "bottom", "washed text edge"]
+                .into_iter()
+                .zip(fill_extremes(fill, wash, alpha))
+            {
+                let title = look.theme.foreground.contrast_ratio(color);
+                assert!(title >= 4.5, "{name} {app} {stop}: summary {title:.2}:1");
+                let body = inks.body.contrast_ratio(color);
+                assert!(body >= 4.5, "{name} {app} {stop}: body {body:.2}:1");
+            }
+            let is_dark = look.surface.luminance() < crate::view::layout::EDGE_LIGHT_MAX_LUMINANCE;
+            assert_eq!(
+                inks.edge,
+                if is_dark { EDGE_LIGHT_ALPHA } else { 0 },
+                "{name}"
+            );
+            dark += usize::from(is_dark && app == "foot");
+        }
+    }
+    assert!(dark >= 1, "at least one shipped look is dark");
+}
+
+/// A critical card's "!" badge reads in every shipped look: the urgent
+/// disc at 3:1 on the card it sits on (WCAG's graphical-object bar), and
+/// the "!" on it at 4.5:1.
+#[test]
+fn the_critical_badge_reads_in_every_shipped_look() {
+    let looks = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../looks");
+    let catalog = scoot_look::catalog::discover_ordered(&[(looks, scoot_look::Origin::Shipped)]);
+    let sources = catalog.sources();
+    let mut checked = 0;
+    for name in sources.keys() {
+        let resolved = scoot_look::resolve(&sources, name).expect("a shipped look resolves");
+        let fragment = scoot_look::render_notify(&resolved, &scoot_look::RenderInputs::default())
+            .expect("notify.toml renders");
+        let (look, _) = parse(&fragment);
+        let badge =
+            crate::look::style::Accent::on(look.theme.urgent, look.theme.foreground, look.surface);
+        for stop in [look.fill_stops().0, look.fill_stops().1] {
+            let disc = badge.fill.contrast_ratio(stop);
+            assert!(
+                disc >= 3.0,
+                "{name}: badge {} on {stop} is {disc:.2}:1",
+                badge.fill
+            );
+        }
+        let mark = badge.ink.contrast_ratio(badge.fill);
+        assert!(
+            mark >= 4.5,
+            "{name}: \"!\" on {} is {mark:.2}:1",
+            badge.fill
+        );
+        checked += 1;
+    }
+    assert!(checked >= 8, "{checked}");
 }

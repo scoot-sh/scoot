@@ -92,16 +92,22 @@ struct Harness {
     conn: Conn,
     peer: UnixStream,
     staged: Vec<u8>,
+    /// The senders the server asked the bus to name a process for.
+    origin_queries: Vec<String>,
 }
 
 impl Harness {
     fn new() -> Self {
         let (conn, peer) = connected();
+        let mut server = Server::new(Config::default(), IdFile::open(None));
+        // No bus answers here: arrivals ask nobody (one test turns it on).
+        server.set_origin_timeout(Duration::ZERO);
         Self {
-            server: Server::new(Config::default(), IdFile::open(None)),
+            server,
             conn,
             peer,
             staged: Vec::new(),
+            origin_queries: Vec::new(),
         }
     }
 
@@ -127,9 +133,20 @@ impl Harness {
             0,
         );
         let (_, _) = self.conn.pump();
-        let peer = &mut self.peer;
-        let staged = &mut self.staged;
-        read_frame(peer, staged)
+        loop {
+            let frame = read_frame(&mut self.peer, &mut self.staged);
+            // An arrival's pid query goes out before its reply: counted,
+            // its sender kept, and skipped.
+            let message = Message::parse(&frame).unwrap();
+            if message.kind == Kind::MethodCall
+                && message.member == Some("GetConnectionUnixProcessID")
+            {
+                let asked = Reader::le(message.body.rest()).str().unwrap().to_owned();
+                self.origin_queries.push(asked);
+                continue;
+            }
+            return frame;
+        }
     }
 
     /// The reply's body strings: what most assertions read.
@@ -482,4 +499,31 @@ fn read_one_frame(stream: &mut UnixStream) -> Vec<u8> {
         assert!(n > 0, "the client talks before closing");
         staged.extend_from_slice(&chunk[..n]);
     }
+}
+
+/// A shown card asks the bus for its sender's process before answering
+/// (the sender is still connected, and still there to walk up from), once
+/// per unique name; a held card asks nothing; with no answer in time the
+/// card simply has no origin.
+#[test]
+fn a_shown_card_asks_for_its_senders_process_once_before_the_reply() {
+    use crate::model::dnd::Dnd;
+    let mut harness = Harness::new();
+    harness.server.set_origin_timeout(Duration::from_millis(20));
+    let body = notify_body("Mail", 0, "Hi", "there", &[], -1);
+    let started = std::time::Instant::now();
+    let id = reply_u32(&harness.call(":1.7", INTERFACE, "Notify", NOTIFY_SIGNATURE, &body));
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "the wait is bounded"
+    );
+    assert_eq!(harness.origin_queries, [":1.7"]);
+    assert!(harness.server.store().get(id).unwrap().origin.is_empty());
+    // The same sender again: answered from what was found, no new query.
+    let _ = reply_u32(&harness.call(":1.7", INTERFACE, "Notify", NOTIFY_SIGNATURE, &body));
+    assert_eq!(harness.origin_queries, [":1.7"]);
+    // Held by DND: nothing asked.
+    harness.server.choose_dnd(Dnd::On, 0);
+    let _ = reply_u32(&harness.call(":1.8", INTERFACE, "Notify", NOTIFY_SIGNATURE, &body));
+    assert_eq!(harness.origin_queries, [":1.7"]);
 }

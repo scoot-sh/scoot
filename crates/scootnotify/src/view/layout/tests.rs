@@ -24,6 +24,7 @@ fn note(id: u32, app: &str, summary: &str, body: &str) -> Notification {
         app_name: app.to_owned(),
         sender: ":1.1".to_owned(),
         icon: Icon::None,
+        image: Icon::None,
         summary: summary.to_owned(),
         body: body.to_owned(),
         plain_body: body.to_owned(),
@@ -40,6 +41,7 @@ fn note(id: u32, app: &str, summary: &str, body: &str) -> Notification {
         timeout_ms: Some(10_000),
         created_ms: 1_000,
         shown_ms: None,
+        origin: Vec::new(),
         clock: Clock::waiting(),
     }
 }
@@ -130,7 +132,10 @@ fn the_summary_caps_at_two_lines() {
 #[test]
 fn the_header_names_the_app_and_fixes_the_time() {
     let text = text();
-    let config = Config::default();
+    let config = Config {
+        time_style: crate::config::TimeStyle::Absolute,
+        ..Config::default()
+    };
     let single = note(1, "mail", "s", "b");
     let early = layout(&[&single], &config, &text, 13.0, 2_000);
     let late = layout(&[&single], &config, &text, 13.0, 2_000_000);
@@ -142,11 +147,10 @@ fn the_header_names_the_app_and_fixes_the_time() {
     };
     let created = single.created_ms;
     let want = crate::view::clock::Wall::utc().label(created, 2_000);
-    assert_eq!(words(&early.cards[0].app), "mail");
-    assert_eq!(words(&early.cards[0].time), want);
+    assert_eq!(words(&early.cards[0].app), format!("mail · {want}"));
     // Absolute: a later layout the same day writes the same time (nothing
     // ticks, nothing goes stale).
-    assert_eq!(words(&late.cards[0].time), want);
+    assert_eq!(words(&late.cards[0].app), format!("mail · {want}"));
 }
 
 #[test]
@@ -175,7 +179,7 @@ fn an_empty_stack_has_no_size() {
     let text = text();
     let config = Config::default();
     let stack = layout(&[], &config, &text, 13.0, 2_000);
-    assert_eq!((stack.width, stack.height), (380, 0));
+    assert_eq!((stack.width, stack.height), (400, 0));
     assert!(stack.cards.is_empty() && stack.input.is_empty());
 }
 
@@ -233,7 +237,7 @@ fn an_inset_stack_is_the_same_stack_moved_by_the_pad() {
         let lines = |card: &Card| -> Vec<Line> {
             card.summary
                 .iter()
-                .chain([&card.app, &card.time])
+                .chain([&card.app, &card.go])
                 .chain(&card.body)
                 .cloned()
                 .collect()
@@ -261,7 +265,6 @@ fn an_inset_stack_is_the_same_stack_moved_by_the_pad() {
     for (was, now) in bare.cards.iter().zip(&padded.cards) {
         assert_eq!(now.close, moved(was.close));
         assert_eq!(now.icon, moved(was.icon));
-        assert_eq!(now.rule, moved(was.rule));
     }
     // Every card sits wholly inside the padded surface.
     for card in &padded.cards {
@@ -303,15 +306,17 @@ fn with_actions(mut n: Notification, labels: &[&str]) -> Notification {
 }
 
 #[test]
-fn the_header_row_lines_up_tile_name_time_and_close() {
+fn the_wash_card_puts_the_tile_left_the_text_beside_it_and_the_meta_line_last() {
     let text = text();
-    let config = Config::default();
+    let config = Config {
+        time_style: crate::config::TimeStyle::Absolute,
+        ..Config::default()
+    };
     let single = note(1, "mail", "s", "b");
     let stack = layout(&[&single], &config, &text, 13.0, 2_000);
     let card = &stack.cards[0];
     let top = card.rect.y + config.border_px + PAD;
     let content_x = config.border_px + PAD;
-    let content_right = config.width_px - content_x;
     assert_eq!(
         card.icon,
         Rect {
@@ -321,27 +326,41 @@ fn the_header_row_lines_up_tile_name_time_and_close() {
             height: TILE_PX
         }
     );
-    // Close reaches CLOSE_OVERHANG into the pad, centered on the header.
+    // The text column starts a gap after the tile; the summary first.
+    let text_x = i64::from(content_x + TILE_PX + TILE_GAP);
+    assert_eq!(card.summary[0].x, text_x);
+    assert!(card.summary[0].baseline > i64::from(top));
+    // The meta line is last, under the body: "mail · 00:00".
+    let meta: String = card.app.runs.iter().map(|run| run.text.as_str()).collect();
+    let want = format!(
+        "mail · {}",
+        crate::view::clock::Wall::utc().label(single.created_ms, 2_000)
+    );
+    assert_eq!(meta, want);
+    assert_eq!(card.app.x, text_x);
+    assert!(card.app.baseline > card.body.last().unwrap().baseline);
+    // Its hover twin says where a click goes.
+    let go: String = card.go.runs.iter().map(|run| run.text.as_str()).collect();
+    // The test font has neither an arrow nor a guillemet: the plain one.
+    assert_eq!(go, "Go to mail >");
     assert_eq!(
-        card.close.x + card.close.width,
-        content_right + CLOSE_OVERHANG
+        (card.go.x, card.go.baseline),
+        (card.app.x, card.app.baseline)
     );
-    assert_eq!(card.close.y + CLOSE_PX / 2, top + HEADER_H / 2);
-    // The time ends a gap before the glyph; the name starts a gap after
-    // the tile.
-    assert!(
-        card.time.x as u32 + text.measure(None, "00:00", meta_em(13.0))
-            <= card.close.x + (CLOSE_PX - CLOSE_GLYPH) / 2 - HEAD_GAP
-    );
-    assert_eq!(card.app.x as u32, content_x + TILE_PX + HEAD_GAP);
-    // The rule sits between the header and the summary, the content width
-    // across.
-    assert_eq!(card.rule.y, top + HEADER_H + RULE_ABOVE);
+    // The close box sits CLOSE_INSET in from the card's top-right corner.
     assert_eq!(
-        (card.rule.x, card.rule.width, card.rule.height),
-        (content_x, content_right - content_x, 1)
+        card.close,
+        Rect {
+            x: config.width_px - config.border_px - CLOSE_INSET - CLOSE_PX,
+            y: card.rect.y + config.border_px + CLOSE_INSET,
+            width: CLOSE_PX,
+            height: CLOSE_PX
+        }
     );
-    assert!(card.summary[0].baseline > i64::from(card.rule.y + 1 + RULE_BELOW));
+    // The card is at least as tall as its tile and pads.
+    assert!(card.rect.height >= TILE_PX + 2 * (PAD + config.border_px));
+    // Lifting under the pointer changes the fill, nothing else.
+    assert_ne!(card.lifted, card.fill);
 }
 
 #[test]
@@ -350,10 +369,12 @@ fn a_long_app_name_ellipsizes_before_the_time() {
     let long = note(1, &"x".repeat(400), "s", "b");
     let stack = layout(&[&long], &Config::default(), &text, 13.0, 2_000);
     let card = &stack.cards[0];
-    let name: String = card.app.runs.iter().map(|run| run.text.as_str()).collect();
+    // The name gives way; the time after it stays whole.
+    let name = &card.app.runs[0].text;
     assert!(name.ends_with('…'), "{name}");
-    let name_w = text.measure(None, &name, meta_em(13.0));
-    assert!(card.app.x as u32 + name_w + HEAD_GAP <= card.time.x as u32);
+    assert_eq!(card.app.runs[1].text, " · now");
+    let meta: String = card.app.runs.iter().map(|run| run.text.as_str()).collect();
+    assert!(text.measure(None, &meta, meta_em(13.0)) <= 400);
 }
 
 #[test]
@@ -498,7 +519,7 @@ fn a_tiny_or_huge_config_never_overflows() {
             };
             let stack = layout(&[&busy, &busy], &config, &text, 13.0, 2_000);
             for card in &stack.cards {
-                assert!(card.close.x + card.close.width <= stack.width + CLOSE_OVERHANG + PAD);
+                assert!(card.close.x + card.close.width <= stack.width);
                 for button in &card.buttons {
                     assert!(button.rect.width >= 1);
                 }
@@ -511,4 +532,181 @@ fn a_tiny_or_huge_config_never_overflows() {
             );
         }
     }
+}
+
+/// The time part of a card's meta line ("" when said by the card above).
+fn time_of(card: &Card) -> String {
+    card.app
+        .runs
+        .get(1)
+        .map(|run| run.text.trim_start_matches(" · ").to_owned())
+        .unwrap_or_default()
+}
+
+#[test]
+fn relative_times_are_said_once_and_the_stack_knows_when_they_change() {
+    let text = text();
+    let config = Config::default();
+    let mut a = note(1, "a", "s", "b");
+    let mut b = note(2, "b", "s", "b");
+    let mut c = note(3, "c", "s", "b");
+    a.created_ms = 10_000;
+    b.created_ms = 20_000;
+    c.created_ms = 200_000;
+    // Seen at 30 s: a and b are "now", c (from the future) too.
+    let stack = layout(&[&a, &b], &config, &text, 13.0, 30_000);
+    assert_eq!(time_of(&stack.cards[0]), "now");
+    assert_eq!(
+        time_of(&stack.cards[1]),
+        "",
+        "the same label twice is said once"
+    );
+    assert_eq!(stack.cards[1].time_label, "now");
+    // The earliest change: a turns "1m" at 70 s.
+    assert_eq!(stack.relabel_ms, Some(70_000));
+    // At 100 s: b is 1m (newest, first), a is 1m too (blank).
+    let stack = layout(&[&a, &b], &config, &text, 13.0, 100_000);
+    assert_eq!(time_of(&stack.cards[0]), "1m");
+    assert_eq!(time_of(&stack.cards[1]), "");
+    // A different label after a blank one is drawn again.
+    let stack = layout(&[&a, &b, &c], &config, &text, 13.0, 100_000);
+    let times: Vec<String> = stack.cards.iter().map(time_of).collect();
+    assert_eq!(times, ["now", "1m", ""]);
+    // Absolute times never ask for a wake.
+    let absolute = Config {
+        time_style: crate::config::TimeStyle::Absolute,
+        ..Config::default()
+    };
+    assert_eq!(
+        layout(&[&a], &absolute, &text, 13.0, 30_000).relabel_ms,
+        None
+    );
+    // An hour on, the label is the clock time and nothing ticks.
+    let late = layout(&[&a], &config, &text, 13.0, 10_000 + 3_600_000);
+    assert_eq!(late.relabel_ms, None);
+}
+
+#[test]
+fn an_image_takes_the_right_of_the_text_and_holds_the_card_open() {
+    let text = text();
+    let config = Config::default();
+    let plain = note(
+        1,
+        "app",
+        "a summary long enough to wrap onto a second line somewhere",
+        "b",
+    );
+    let mut pictured = plain.clone();
+    pictured.image = crate::model::store::Icon::Path("/p.png".to_owned());
+    let without = layout(&[&plain], &config, &text, 13.0, 2_000);
+    let with = layout(&[&pictured], &config, &text, 13.0, 2_000);
+    let card = &with.cards[0];
+    let image = card.image.expect("an image slot");
+    let content_right = config.width_px - config.border_px - PAD;
+    assert_eq!((image.width, image.height), (IMAGE_PX, IMAGE_PX));
+    assert_eq!(image.x + image.width, content_right);
+    assert!(image.y >= card.close.y + CLOSE_PX);
+    // The text stops a gap short of it.
+    assert!(card.summary.iter().all(|line| {
+        let width: u32 = line
+            .runs
+            .iter()
+            .map(|run| text.measure_face(None, &run.text, 13.0, face(run.bold)))
+            .sum();
+        line.x as u32 + width <= image.x - IMAGE_GAP + 2
+    }));
+    // The card is at least as tall as the image needs.
+    assert!(card.rect.y + card.rect.height >= image.y + image.height + PAD);
+    assert!(without.cards[0].image.is_none());
+}
+
+/// The image has its own column: the action row follows the body by the
+/// same gap with or without it, and the card is as tall as the taller of
+/// the text and the image, never the two stacked.
+#[test]
+fn an_image_never_pushes_the_action_row_down() {
+    let text = text();
+    let config = Config::default();
+    let mut plain = note(
+        1,
+        "scoot",
+        "Screenshot of column 3 saved",
+        "~/Pictures/scoot/column-3.png",
+    );
+    plain.actions = vec![
+        Action {
+            key: "open".to_owned(),
+            label: "Open".to_owned(),
+        },
+        Action {
+            key: "copy".to_owned(),
+            label: "Copy path".to_owned(),
+        },
+    ];
+    let mut pictured = plain.clone();
+    pictured.image = crate::model::store::Icon::Path("/p.png".to_owned());
+    let body_m = Metrics::of(&text, 13.0);
+    for note in [&plain, &pictured] {
+        let card = layout(&[note], &config, &text, 13.0, 2_000).cards[0].clone();
+        let body_bottom =
+            card.body.last().unwrap().baseline as u32 - body_m.line_baseline() + body_m.line_h;
+        assert_eq!(
+            card.buttons[0].rect.y,
+            body_bottom + BUTTON_ABOVE,
+            "with image: {}",
+            card.image.is_some()
+        );
+        if let Some(image) = card.image {
+            // Beside the text, not below it: the image ends above the meta line.
+            assert!(image.y + image.height <= card.app.baseline as u32);
+            assert!(
+                image.x
+                    >= card.buttons.last().unwrap().rect.x
+                        + card.buttons.last().unwrap().rect.width
+            );
+        }
+    }
+    let a = layout(&[&plain], &config, &text, 13.0, 2_000).cards[0]
+        .rect
+        .height;
+    let b = layout(&[&pictured], &config, &text, 13.0, 2_000).cards[0]
+        .rect
+        .height;
+    assert_eq!(
+        a, b,
+        "a short image beside three rows of text adds no height"
+    );
+}
+
+/// Label changes a few seconds apart share one wake (the latest of them);
+/// one further away waits for its own. k cards that arrived together wake
+/// about once a minute, not k times.
+#[test]
+fn label_changes_a_few_seconds_apart_share_one_wake() {
+    assert_eq!(snap_relabel(&[]), None);
+    assert_eq!(snap_relabel(&[70_000]), Some(70_000));
+    assert_eq!(snap_relabel(&[72_000, 70_000, 74_500]), Some(74_500));
+    assert_eq!(
+        snap_relabel(&[70_000, 70_000 + RELABEL_SNAP_MS + 1]),
+        Some(70_000),
+        "past the snap, the later one gets its own wake"
+    );
+    assert_eq!(snap_relabel(&[u64::MAX, u64::MAX - 1]), Some(u64::MAX));
+    // Through layout: three cards created within 3 s relabel once.
+    let text = text();
+    let config = Config::default();
+    let notes: Vec<Notification> = (0..3u32)
+        .map(|i| {
+            let mut n = note(i + 1, "foot", "Build", "done");
+            n.created_ms = 10_000 + u64::from(i) * 1_500;
+            n
+        })
+        .collect();
+    let live: Vec<&Notification> = notes.iter().collect();
+    let stack = layout(&live, &config, &text, 13.0, 20_000);
+    assert_eq!(
+        stack.relabel_ms,
+        Some(73_000),
+        "one wake at the last 'now' → '1m'"
+    );
 }

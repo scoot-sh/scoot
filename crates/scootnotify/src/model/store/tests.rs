@@ -362,7 +362,36 @@ fn icon_precedence_is_data_over_path_over_name() {
     let Arrival::Shown { id, .. } = arrival else {
         panic!("shows");
     };
-    assert!(matches!(store.get(id).unwrap().icon, Icon::Data(_)));
+    // The image takes data over path; the tile keeps the app's own icon.
+    let note = store.get(id).unwrap();
+    assert!(matches!(note.image, Icon::Data(_)));
+    assert_eq!(note.icon, Icon::Name("themename".to_owned()));
+    // The JSON view and the history keep the image, as before the slot.
+    assert!(matches!(note.shown_icon(), Icon::Data(_)));
+}
+
+#[test]
+fn an_image_path_that_is_the_app_icon_is_no_image() {
+    let mut store = store();
+    let mut in_ = incoming(":1.1", "a");
+    in_.app_icon = "/same.png".to_owned();
+    in_.hints.image_path = "/same.png".to_owned();
+    let (arrival, _) = store.notify(in_, now(), 0);
+    let Arrival::Shown { id, .. } = arrival else {
+        panic!("shows");
+    };
+    let note = store.get(id).unwrap();
+    assert_eq!(note.image, Icon::None);
+    assert_eq!(note.icon, Icon::Path("/same.png".to_owned()));
+    let mut other = incoming(":1.1", "a");
+    other.hints.image_path = "/photo.png".to_owned();
+    let (arrival, _) = store.notify(other, now(), 0);
+    let Arrival::Shown { id, .. } = arrival else {
+        panic!("shows");
+    };
+    let note = store.get(id).unwrap();
+    assert_eq!(note.image, Icon::Path("/photo.png".to_owned()));
+    assert_eq!(note.icon, Icon::None);
 }
 
 #[test]
@@ -650,4 +679,69 @@ fn set_config_truncates_history_and_keeps_dnd() {
         ..Config::default()
     });
     assert!(store.history().is_empty());
+}
+
+/// Low urgency never interrupts: it goes straight to the center (held open,
+/// unread) by default, shows with `low_urgency = "popup"`, and shows anyway
+/// when the center would not keep it (transient, no history) rather than
+/// vanish. Critical persists: no expiry unless the client set one.
+#[test]
+fn urgency_tiers_low_goes_to_the_center_and_critical_persists() {
+    let start = now();
+    let mut store = store();
+    let (arrival, _) = store.notify(urgent(":1.1", "a", Urgency::Low), start, 0);
+    assert!(matches!(arrival, Arrival::Held { .. }), "{arrival:?}");
+    assert!(store.live_ids().is_empty());
+    assert_eq!((store.history().len(), store.unread()), (1, 1));
+    // A transient low card would leave no entry: it shows.
+    let mut transient = urgent(":1.1", "b", Urgency::Low);
+    transient.hints.transient = true;
+    let (arrival, _) = store.notify(transient, start, 0);
+    assert!(matches!(arrival, Arrival::Shown { .. }), "{arrival:?}");
+    // No history at all: it shows too.
+    let mut bare = Store::new(
+        Config {
+            history_max: 0,
+            ..Config::default()
+        },
+        IdFile::open(None),
+    );
+    let (arrival, _) = bare.notify(urgent(":1.1", "a", Urgency::Low), start, 0);
+    assert!(matches!(arrival, Arrival::Shown { .. }));
+    // "popup": low shows like any card.
+    let mut popup = Store::new(
+        Config {
+            low_urgency: crate::config::LowUrgency::Popup,
+            ..Config::default()
+        },
+        IdFile::open(None),
+    );
+    let (arrival, _) = popup.notify(urgent(":1.1", "a", Urgency::Low), start, 0);
+    assert!(matches!(arrival, Arrival::Shown { .. }));
+    // Normal shows and expires; critical shows and never expires.
+    let (arrival, _) = store.notify(urgent(":1.1", "n", Urgency::Normal), start, 0);
+    let Arrival::Shown { id: normal, .. } = arrival else {
+        panic!("normal shows");
+    };
+    let (arrival, _) = store.notify(urgent(":1.1", "c", Urgency::Critical), start, 0);
+    let Arrival::Shown { id: critical, .. } = arrival else {
+        panic!("critical shows");
+    };
+    assert!(store.get(normal).unwrap().timeout_ms.is_some());
+    assert_eq!(store.get(critical).unwrap().timeout_ms, None);
+}
+
+/// A replace from another process keeps the first sender's ancestry behind
+/// its own, deduplicated and bounded.
+#[test]
+fn an_update_from_elsewhere_keeps_the_first_senders_origin() {
+    let mut store = store();
+    let id = shown(&mut store, ":1.1", "foot");
+    store.add_origin(id, vec![900, 100, 50]);
+    store.add_origin(id, vec![700, 50]);
+    assert_eq!(store.get(id).unwrap().origin, [700, 50, 900, 100]);
+    store.add_origin(id, (1000..1100).collect());
+    assert_eq!(store.get(id).unwrap().origin.len(), super::MAX_ORIGIN);
+    // A card that is gone: nothing to record, no panic.
+    store.add_origin(9999, vec![1]);
 }

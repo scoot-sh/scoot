@@ -97,11 +97,17 @@ fn accents_match_the_labs_twin() {
         (a.fill.to_string(), a.ink.to_string())
     };
     assert_eq!(
-        pin("Screenshot", afterglow),
-        ("#488acb".into(), "#1b1d1c".into())
+        [
+            pin("Screenshot", afterglow),
+            pin("foot", afterglow),
+            pin("firefox", linen)
+        ],
+        [
+            ("#a96dc3".into(), "#1b1d1c".into()),
+            ("#c3639c".into(), "#1b1d1c".into()),
+            ("#bb4f5c".into(), "#fbf8f1".into())
+        ]
     );
-    assert_eq!(pin("foot", afterglow), ("#bc6a9a".into(), "#1b1d1c".into()));
-    assert_eq!(pin("firefox", linen), ("#686bb9".into(), "#fbf8f1".into()));
 }
 
 #[test]
@@ -183,7 +189,7 @@ fn the_search_stays_inside_its_lightness_range_on_a_hopeless_card() {
     let accent = app_accent("firefox", mid, mid).unwrap();
     assert_eq!(
         accent.fill,
-        oklch(0.60, ACCENT_CHROMA, f64::from(name_hash("firefox") % 360))
+        oklch(0.60, ACCENT_CHROMA, f64::from(app_hue("firefox")))
     );
 }
 
@@ -248,4 +254,101 @@ fn marks_and_shapes_parse_their_names_only() {
     assert_eq!(CardShape::parse("rounded"), Some(CardShape::Rounded));
     assert_eq!(CardShape::parse("pill"), Some(CardShape::Pill));
     assert_eq!(CardShape::parse("round"), None);
+}
+
+/// The apps a desktop shows most read apart: their tiles are clearly
+/// different colors in every shipped look (no pair of the listed apps
+/// within a small RGB distance), while each still meets its contrast.
+#[test]
+fn common_apps_have_clearly_different_colors_in_every_shipped_look() {
+    let apps = [
+        "foot",
+        "scoot",
+        "claude",
+        "firefox",
+        "thunderbird",
+        "spotify",
+        "discord",
+        "UPower",
+        "code",
+    ];
+    for (name, surface, fg) in shipped_looks() {
+        let fills: Vec<Color> = apps
+            .iter()
+            .map(|app| {
+                let accent = app_accent(app, surface, fg).expect("an accent");
+                assert!(
+                    accent.fill.contrast_ratio(surface) >= TILE_CONTRAST,
+                    "{name} {app}"
+                );
+                accent.fill
+            })
+            .collect();
+        for (i, a) in fills.iter().enumerate() {
+            for (j, b) in fills.iter().enumerate().skip(i + 1) {
+                let d = |x: u8, y: u8| (f64::from(x) - f64::from(y)).powi(2);
+                let distance = (d(a.r, b.r) + d(a.g, b.g) + d(a.b, b.b)).sqrt();
+                assert!(
+                    distance >= 40.0,
+                    "{name}: {} and {} are {distance:.0} apart ({a:?} vs {b:?})",
+                    apps[i],
+                    apps[j]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn listed_apps_take_their_hue_and_others_land_on_thirty_degree_steps() {
+    assert_eq!(app_hue("foot"), 345);
+    assert_eq!(app_hue(" Claude "), 45);
+    assert_eq!(app_hue("org.mozilla.firefox"), 15);
+    let mut seen = std::collections::BTreeSet::new();
+    for n in 0..400 {
+        let hue = app_hue(&format!("app{n}"));
+        assert_eq!(hue % 30, HUE_OFFSET, "{hue}");
+        assert!(hue < 360);
+        seen.insert(hue);
+    }
+    assert_eq!(seen.len(), HUE_STEPS as usize, "every step is reached");
+}
+
+/// An unknown app's hue is never a near miss of a hand-picked one: it is
+/// that exact hue (the same color as that app) or at least 30° away, so no
+/// app reads as a slightly-off copy of foot or claude.
+#[test]
+fn fallback_hues_never_land_a_few_degrees_from_a_listed_hue() {
+    let distance = |a: u32, b: u32| {
+        let d = a.abs_diff(b) % 360;
+        d.min(360 - d)
+    };
+    for step in 0..HUE_STEPS {
+        let fallback = step * (360 / HUE_STEPS) + HUE_OFFSET;
+        for (app, hue) in KNOWN_HUES {
+            let d = distance(fallback, hue);
+            assert!(d == 0 || d >= 30, "{fallback}° is {d}° from {app}'s {hue}°");
+        }
+    }
+}
+
+/// Each listed app family has a hue of its own: no two different apps in
+/// the table share one, except the terminals and scoot's own pair, which
+/// are deliberately one family each.
+#[test]
+fn listed_apps_do_not_share_hues_across_families() {
+    fn family(app: &str) -> &str {
+        match app {
+            "foot" | "kitty" | "alacritty" | "wezterm" => "terminal",
+            "scoot" | "scootnotify" => "scoot",
+            other => other,
+        }
+    }
+    for (i, (a, hue_a)) in KNOWN_HUES.iter().enumerate() {
+        for (b, hue_b) in KNOWN_HUES.iter().skip(i + 1) {
+            if family(a) != family(b) {
+                assert_ne!(hue_a, hue_b, "{a} and {b} share {hue_a}°");
+            }
+        }
+    }
 }

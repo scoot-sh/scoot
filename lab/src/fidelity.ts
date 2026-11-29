@@ -100,11 +100,22 @@ export const GAPS = [
     id: "notify-header-card",
     title: "Notification card extras",
     description:
-      "What the header-first card (native since the card redesign: header row, hairline rule, quiet buttons with the first tinted by the app's OKLCH accent, the \"N more · Clear all\" pill) does not draw yet: a 550 title weight (gap:font-weights; native draws Bold), a 44 px image at the right for avatars and album art, a lit top edge inside the card and a second, wider shadow layer, and color emoji (gap:color-emoji).",
+      "The Wash card is native (2026-11-29): the tile and its halo, the wash, the 550 title, the 44 px image, the lit edge, the contact shadow, the meta line and the hover lift with its close button. Left: color emoji (gap:color-emoji); the image, a CSS gradient placeholder in the lab and the decoded picture natively; and the exit motions, which are native but not mocked in the lab (a dismissed card slides to the edge, an expired one glides up toward the bar). The token is kept for old lab files; it changes nothing now.",
     cost: "cheap",
     cheaperPath:
       "The image is one decode per notification and a rounded blit by corner coverage (Corners::coverage_at, blend_premultiplied), about 2k pixels a paint. The lit edge is one row per card. The second shadow layer roughly doubles the shadow's paint (measured 230 µs per stack paint for deep).",
     tokens: ["lab.notify-card"],
+    surfaces: ["notifications"],
+    rendered: true,
+  },
+  {
+    id: "notify-tether",
+    title: "Notification tether",
+    description:
+      "A column map under each card with the source column lit in the app's color, clickable: liked in the Wash review, not chosen (docs/scootbar/backlog/notify-tether.md). The Wash card, the deck and the click that goes to the source window are native.",
+    cost: "cheap",
+    cheaperPath: "Five rects per card from the card's source (window and column, found at arrival); the click is the existing go.",
+    tokens: ["lab.notify-direction"],
     surfaces: ["notifications"],
     rendered: true,
   },

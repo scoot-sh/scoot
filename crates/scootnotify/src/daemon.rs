@@ -229,7 +229,10 @@ fn run_loop(
         Some(timer) => timer,
         None => return LoopEnd::BusGone,
     };
-    let mut hovered: Option<u32> = None;
+    let mut hovered = false;
+    // The turn's closes, handed to the popup for its exit motion (kept
+    // across turns, so a warm turn allocates nothing for it).
+    let mut closed = Vec::new();
     // The center's actions, swapped with its own buffer each turn.
     let mut center_actions: Vec<center::Action> = Vec::new();
     // The control listener rests after a failed accept (see below), and
@@ -345,6 +348,10 @@ fn run_loop(
         // frame callback and a wl_region (create, add, set_input_region,
         // destroy) so the input region follows the cards. The step and
         // the paint themselves allocate nothing.
+        server.take_closed(&mut closed);
+        if let Some(popup) = popup.as_mut() {
+            popup.note_closed(&closed);
+        }
         if let Some(popup) = popup.as_mut()
             && !(quiet && popup.animating() && !popup.refresh_due())
         {
@@ -397,7 +404,10 @@ fn run_loop(
         if let Some(popup) = popup.as_mut() {
             popup.draw();
         }
-        arm_timer(&timer, server.earliest_deadline());
+        // The one timer: the next expiry, or the next relative time label
+        // on screen turning over, whichever is first.
+        let relabel = popup.as_ref().and_then(|popup| popup.relabel_at(now_ms));
+        arm_timer(&timer, next_wake(server.earliest_deadline(), relabel));
         arm_dnd_timer(&mut dnd_timer, server.dnd_wake());
         if conn.dead() {
             return LoopEnd::BusGone;
@@ -552,30 +562,21 @@ const LISTEN_REST: Duration = Duration::from_secs(1);
 
 /// Applies one popup event to the store, queueing its signals: the
 /// token (if minted) always precedes its invoke.
-fn apply_popup(
-    conn: &mut Conn,
-    server: &mut Server,
-    event: popup::Event,
-    hovered: &mut Option<u32>,
-) {
+fn apply_popup(conn: &mut Conn, server: &mut Server, event: popup::Event, hovered: &mut bool) {
     let now = Instant::now();
     match event {
         popup::Event::Presented(ids) => {
             let now_ms = now_ms();
             for id in ids {
                 server.store_mut().presented(id, now, now_ms);
+                // A card that lands under the pointer waits with the rest.
+                if *hovered {
+                    server.store_mut().pause(id, now);
+                }
             }
         }
         popup::Event::ClickBody { id, token } => {
-            let has_default = server
-                .store()
-                .get(id)
-                .is_some_and(|note| note.actions.iter().any(|pair| pair.key == "default"));
-            if has_default {
-                server.invoke_and_signal(conn, id, "default", token.as_deref());
-            } else {
-                server.dismiss_and_signal(conn, id);
-            }
+            server.go_and_signal(conn, id, token.as_deref());
         }
         popup::Event::ClickButton { id, key, token } => {
             server.invoke_and_signal(conn, id, &key, token.as_deref());
@@ -586,14 +587,16 @@ fn apply_popup(
         popup::Event::DismissAll => {
             server.dismiss_all_and_signal(conn);
         }
-        popup::Event::Hover(card) => {
-            if *hovered != card {
-                if let Some(old) = hovered.take() {
-                    server.store_mut().resume(old, now);
-                }
-                if let Some(id) = card {
-                    server.store_mut().pause(id, now);
-                    *hovered = Some(id);
+        // The pointer anywhere on the stack pauses every card on screen
+        // (a card that expired under a reader's eyes is the failure WCAG
+        // 2.2.1 names); leaving runs them all again.
+        popup::Event::Hover(inside) => {
+            if *hovered != inside {
+                *hovered = inside;
+                if inside {
+                    server.store_mut().pause_all(now);
+                } else {
+                    server.store_mut().resume_all(now);
                 }
             }
         }
@@ -602,10 +605,10 @@ fn apply_popup(
                 server.store_mut().pause_all(now);
             } else {
                 server.store_mut().resume_all(now);
-                // The hover still holds its card (the pointer never
-                // left): re-park it after the resume-all.
-                if let Some(id) = *hovered {
-                    server.store_mut().pause(id, now);
+                // The hover still holds the cards (the pointer never
+                // left): re-park them after the resume-all.
+                if *hovered {
+                    server.store_mut().pause_all(now);
                 }
             }
         }
@@ -685,6 +688,15 @@ fn timerfd() -> Option<rustix::fd::OwnedFd> {
         TimerfdFlags::CLOEXEC | TimerfdFlags::NONBLOCK,
     )
     .ok()
+}
+
+/// The one timer's deadline: the earlier of the next expiry and the next
+/// relabel on screen, or `None`, which disarms it, when neither is owed.
+fn next_wake(expiry: Option<Instant>, relabel: Option<Instant>) -> Option<Instant> {
+    match (expiry, relabel) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
 }
 
 /// Arms `timer` to `deadline` (disarmed for `None`): one timer for the
@@ -897,3 +909,6 @@ fn drain_timer(timer: &rustix::fd::OwnedFd) {
     let mut buf = [0u8; 8];
     let _ = read(timer, &mut buf);
 }
+
+#[cfg(test)]
+mod tests;

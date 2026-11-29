@@ -282,9 +282,9 @@ fn watch_signals(client: &mut Conn) {
 }
 
 /// The stack's top-right corner: the surface's left edge and the first
-/// card's top edge (380 px wide, 12 px margin).
+/// card's top edge (400 px wide, 12 px margin).
 fn stack_origin() -> (u32, u32) {
-    (WIDTH - 380 - 12, 12)
+    (WIDTH - 400 - 12, 12)
 }
 
 /// Waits until `check` sees the stack (or the timeout names what never
@@ -586,7 +586,8 @@ fn pixels_per_card_state() {
     let Some(session) = scoot_or_skip("pixels", 1) else {
         return;
     };
-    let (mut server, log) = spawn_popup(&session, &bus, "");
+    // Every card in full (the deck is pinned in its own tests).
+    let (mut server, log) = spawn_popup(&session, &bus, "stack = \"list\"\n");
     let mut client = conn::connect(&bus.path()).expect("the bus accepts");
     wait_serving(&mut client, &mut server, &log);
     let (x0, y0) = stack_origin();
@@ -611,8 +612,36 @@ fn pixels_per_card_state() {
     });
     let shown = shot();
     assert_eq!(shown.at(x0 + 180, y0), ring());
-    assert_eq!(shown.at(x0 + 5, y0 + 30), rgb(SURFACE));
-    let ink = (0..380u32).any(|dx| shown.at(x0 + dx, y0 + 58) == rgb(FOREGROUND));
+    // Under the lit edge, the fill's top: the surface with app "a"'s color
+    // washed in (the gradient's first rows, so within a step or two).
+    let surface = scootui::color::Color::parse(SURFACE).unwrap();
+    let foreground = scootui::color::Color::parse(FOREGROUND).unwrap();
+    let accent = scootnotify::look::style::app_accent("a", surface, foreground)
+        .expect("an accent")
+        .fill;
+    // Past the wash's reach (58% across), the top of the fill is the
+    // surface itself; near the left edge it leans to the app's color.
+    let fill = scootnotify::look::Look::default().fill_stops().0;
+    let got = shown.at(x0 + 300, y0 + 3);
+    assert!(
+        got.iter()
+            .zip([fill.r, fill.g, fill.b])
+            .all(|(a, b)| a.abs_diff(b) <= 3),
+        "{got:?} is not the fill {fill:?}"
+    );
+    let left = shown.at(x0 + 4, y0 + 60);
+    let toward = |c: [u8; 3]| {
+        let d = |a: u8, b: u8| i32::from(a) - i32::from(b);
+        d(c[0], fill.r) * (i32::from(accent.r) - i32::from(fill.r))
+            + d(c[1], fill.g) * (i32::from(accent.g) - i32::from(fill.g))
+            + d(c[2], fill.b) * (i32::from(accent.b) - i32::from(fill.b))
+    };
+    assert!(
+        toward(left) > 0,
+        "{left:?} does not lean to the app color {accent:?}"
+    );
+    let ink =
+        (y0 + 10..y0 + 60).any(|y| (0..400u32).any(|dx| shown.at(x0 + dx, y) == rgb(FOREGROUND)));
     assert!(ink, "the summary draws foreground ink");
 
     // Critical: the `urgent` ring over the same fill.
@@ -657,7 +686,7 @@ fn pixels_per_card_state() {
             .fill;
         let fill = surface.mix(accent, scootui::theme::StateColors::SELECTED);
         (y0 + 10..y0 + 400)
-            .any(|y| (x0 + 15..x0 + 40).all(|x| pixels.at(x, y) == [fill.r, fill.g, fill.b]))
+            .any(|y| (x0 + 70..x0 + 90).all(|x| pixels.at(x, y) == [fill.r, fill.g, fill.b]))
     });
 
     // Progress: the `value` fill draws `selection` (accent by default)
@@ -677,7 +706,7 @@ fn pixels_per_card_state() {
     );
     wait_shown(&mut server, &log, "the progress bar", || {
         let pixels = session.scoot_screenshot(1);
-        (y0 + 10..y0 + 140).any(|y| (0..380u32).any(|dx| pixels.at(x0 + dx, y) == rgb(ACCENT)))
+        (y0 + 10..y0 + 140).any(|y| (0..400u32).any(|dx| pixels.at(x0 + dx, y) == rgb(ACCENT)))
     });
 
     // Low: the same hairline ring (only critical cards change it).
@@ -708,7 +737,8 @@ fn close_and_clear_all_dismiss_without_invoking() {
     let Some(session) = scoot_or_skip("close-clear", 1) else {
         return;
     };
-    let (mut server, log) = spawn_popup(&session, &bus, "");
+    // Every card in full: the deck's own collapse is pinned in its tests.
+    let (mut server, log) = spawn_popup(&session, &bus, "stack = \"list\"\n");
     let mut client = conn::connect(&bus.path()).expect("the bus accepts");
     wait_serving(&mut client, &mut server, &log);
     watch_signals(&mut client);
@@ -740,7 +770,7 @@ fn close_and_clear_all_dismiss_without_invoking() {
     });
     // Close: 22 px box, reaching 4 px into the 14 px pad past the 1 px
     // ring, centered on the 20 px header row.
-    let close_x = x0 + 380 - 1 - 14 + 4 - 11;
+    let close_x = x0 + 400 - 1 - 16 + 4 - 11;
     let close_y = y0 + 1 + 14 + 10;
     let reply = session.scoot_ipc(&format!(
         r#"{{"type":"click","x":{close_x},"y":{close_y},"button":"left"}}"#
@@ -1239,4 +1269,119 @@ impl PipeOutputs for String {
             .filter_map(|output| output["name"].as_str().map(str::to_owned))
             .collect()
     }
+}
+
+/// Every timerfd `pid` holds, as its time left (zero: disarmed).
+fn timers_left(pid: u32) -> Vec<Duration> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(format!("/proc/{pid}/fd"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let Ok(target) = std::fs::read_link(entry.path()) else {
+            continue;
+        };
+        if target.to_string_lossy() != "anon_inode:[timerfd]" {
+            continue;
+        }
+        let info = std::fs::read_to_string(format!(
+            "/proc/{pid}/fdinfo/{}",
+            entry.file_name().to_string_lossy()
+        ))
+        .unwrap_or_default();
+        // "it_value: (secs, nanos)"
+        let Some(value) = info
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("it_value:"))
+        else {
+            continue;
+        };
+        let numbers: Vec<u64> = value
+            .trim()
+            .trim_matches(|c| c == '(' || c == ')')
+            .split(',')
+            .filter_map(|n| n.trim().parse().ok())
+            .collect();
+        if let [secs, nanos] = numbers[..] {
+            out.push(Duration::new(secs, nanos as u32));
+        }
+    }
+    out
+}
+
+/// A card left on screen with a relative label ("now") owes exactly one
+/// wake: the turn to "1m", about a minute out, and no expiry (it never
+/// expires). Once it closes, the timer disarms: no card, no wake.
+#[test]
+fn a_shown_card_arms_only_its_relabel_and_closing_it_disarms() {
+    let Some(bus) = bus_or_skip() else { return };
+    let Some(session) = scoot_or_skip("relabel", 1) else {
+        return;
+    };
+    let (mut server, log) = spawn_popup(&session, &bus, "");
+    let mut client = conn::connect(&bus.path()).expect("the bus accepts");
+    wait_serving(&mut client, &mut server, &log);
+    let pid = server.id();
+    assert!(
+        timers_left(pid).iter().all(Duration::is_zero),
+        "no card, no timer: {:?}",
+        timers_left(pid)
+    );
+    let (x0, y0) = stack_origin();
+    let id = notify(
+        &mut client,
+        &mut server,
+        &log,
+        "a",
+        0,
+        "Hello",
+        "World",
+        &[],
+        &[],
+        0,
+        161,
+    );
+    wait_shown(&mut server, &log, "the card", || {
+        session.scoot_screenshot(1).at(x0 + 180, y0) == ring()
+    });
+    let armed: Vec<Duration> = timers_left(pid)
+        .into_iter()
+        .filter(|left| !left.is_zero())
+        .collect();
+    assert_eq!(armed.len(), 1, "one timer armed: {armed:?}");
+    assert!(
+        armed[0] > Duration::from_secs(50) && armed[0] <= Duration::from_millis(60_200),
+        "the relabel at the minute, not an expiry: {:?}",
+        armed[0]
+    );
+    let mut body = Writer::new();
+    body.u32(id);
+    client
+        .call(
+            BUS_NAME,
+            OBJECT,
+            INTERFACE,
+            "CloseNotification",
+            "u",
+            &body.take_body().unwrap(),
+            0,
+            162,
+        )
+        .unwrap();
+    let Event::Reply { .. } = until(&mut client, |event| {
+        matches!(event, Event::Reply { token: 162, .. })
+    }) else {
+        unreachable!()
+    };
+    let start = Instant::now();
+    while !timers_left(pid).iter().all(Duration::is_zero) {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the timer stays armed with no card: {:?}",
+            timers_left(pid)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    kill(server);
 }

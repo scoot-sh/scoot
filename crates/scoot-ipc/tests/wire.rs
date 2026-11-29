@@ -941,6 +941,7 @@ fn a_window_snapshot_carries_its_popup_grab_on_the_wire() {
         app_id: "foot".into(),
         title: "zsh".into(),
         icon: None,
+        pid: None,
         output: 1,
         workspace: 0,
         adopted: false,
@@ -997,6 +998,28 @@ fn a_window_snapshot_carries_its_popup_grab_on_the_wire() {
             id: 1,
             focused: false,
         }
+    );
+}
+
+/// `pid` is additive and defaulted: an older server's snapshot decodes as
+/// `None`, a known pid rides the wire, and an unknown one is left out of
+/// the JSON entirely (so a snapshot without one encodes as it always did).
+#[test]
+fn a_window_snapshot_carries_its_pid_when_known() {
+    let old: WindowSnapshot = decode(
+        r#"{"id":1,"app_id":"foot","title":"zsh","output":1,"rect":{"x":0,"y":0,"width":800,"height":600},"visible":true,"focused":true}"#,
+    )
+    .unwrap();
+    assert_eq!(old.pid, None);
+    assert!(!encode(&old).unwrap().contains("pid"));
+    let new: WindowSnapshot = decode(
+        r#"{"id":1,"app_id":"foot","title":"zsh","pid":4242,"output":1,"rect":{"x":0,"y":0,"width":800,"height":600},"visible":true,"focused":true}"#,
+    )
+    .unwrap();
+    assert_eq!(new.pid, Some(4242));
+    assert_eq!(
+        decode::<WindowSnapshot>(&encode(&new).unwrap()).unwrap(),
+        new
     );
 }
 

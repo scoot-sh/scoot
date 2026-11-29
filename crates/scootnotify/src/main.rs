@@ -151,6 +151,7 @@ fn run_msg(msg: cli::Msg) -> i32 {
             json,
         } => center(op, edge, output, json),
         cli::Msg::Dismiss { id, all } => send(&Request::Dismiss { id, all }, false),
+        cli::Msg::Go { id } => send(&Request::Go { id }, false),
         cli::Msg::Invoke { id, action } => send(
             &Request::Invoke {
                 id,

@@ -175,6 +175,15 @@ fn find_owner(conn: &mut Conn) -> Denied {
     Denied { owner, pid, comm }
 }
 
+/// The longest an arrival waits for the bus to name its sender's process
+/// (a dbus-daemon answers in well under a millisecond): past it the card
+/// has no origin, and a body click falls back to names.
+pub const ORIGIN_TIMEOUT: Duration = Duration::from_millis(100);
+
+/// The most closes kept for the popup between two turns (a flood of
+/// closes keeps the newest).
+pub const MAX_CLOSED: usize = 64;
+
 /// One bus string call (`GetNameOwner`): `None` when the bus errored.
 /// Like [`wait_reply`], anything arriving with the answer is parked
 /// for the serve loop's first turn, never discarded.
@@ -228,6 +237,11 @@ fn bus_string(conn: &mut Conn, member: &str, arg: &str) -> Option<String> {
 /// Like [`wait_reply`], anything arriving with the answer is parked
 /// for the serve loop's first turn, never discarded.
 fn bus_uint(conn: &mut Conn, member: &str, arg: &str) -> Option<u32> {
+    bus_uint_within(conn, member, arg, ROUNDTRIP_TIMEOUT)
+}
+
+/// [`bus_uint`] giving up after `timeout`.
+fn bus_uint_within(conn: &mut Conn, member: &str, arg: &str, timeout: Duration) -> Option<u32> {
     let mut body = Writer::new();
     body.str(arg);
     let arg = body.take_body()?;
@@ -245,7 +259,7 @@ fn bus_uint(conn: &mut Conn, member: &str, arg: &str) -> Option<u32> {
     .ok()?;
     let start = Instant::now();
     loop {
-        if conn.dead() || start.elapsed() > ROUNDTRIP_TIMEOUT {
+        if conn.dead() || start.elapsed() > timeout {
             return None;
         }
         let (events, _) = conn.pump();
@@ -321,6 +335,18 @@ pub struct Server {
     /// Unique sender to its last `app_name`: `CloseNotification` carries
     /// only an id, so the same-app half of the policy reads here.
     apps: HashMap<String, String>,
+    /// Each unique sender's process ancestry, asked once ([`Server::origin_of`]).
+    origins: HashMap<String, Vec<u32>>,
+    /// How long an arrival waits for the bus to name its sender's process.
+    origin_timeout: Duration,
+    /// scoot's socket for `list`'s window query; `None` reads the
+    /// environment (`SCOOT_SOCKET`, else the runtime dir's), as scoot's
+    /// own clients do. Set by tests to a fake scoot.
+    scoot_socket: Option<std::path::PathBuf>,
+    /// The closes signalled since the daemon last took them
+    /// ([`Server::take_closed`]): why each card left, for its exit
+    /// motion. At most [`MAX_CLOSED`].
+    closed: Vec<Closure>,
     /// Whether arrival presents at once (headless: no surface to hide
     /// behind, so arrival is display). The popup daemon clears this: a
     /// card's clock starts on the frame callback for the commit that
@@ -356,6 +382,10 @@ impl Server {
             quiet,
             store: Store::new(config, ids),
             apps: HashMap::new(),
+            origins: HashMap::new(),
+            origin_timeout: ORIGIN_TIMEOUT,
+            scoot_socket: None,
+            closed: Vec::new(),
             present_on_arrival: true,
             control: Vec::new(),
             exec: Spawner::default(),
@@ -512,7 +542,7 @@ impl Server {
         protocol::write_event(
             &mut line,
             &protocol::Event::Notify {
-                notification: Box::new(protocol::view(note, now, now_ms, output)),
+                notification: Box::new(protocol::view(note, now, now_ms, output, None)),
             },
         );
         self.control.push(ControlEvent {
@@ -665,6 +695,13 @@ impl Server {
                 }
                 if let crate::model::store::Arrival::Shown { id, .. } = arrival {
                     self.push_notify(id, now, now_ms);
+                    // Before the reply: the sender is still connected, so
+                    // the bus can still name its process, and the process
+                    // is still there to walk up from.
+                    // Which window that is waits for a click or a `list`:
+                    // nothing asks scoot on the way to the reply.
+                    let chain = self.origin_of(conn, sender);
+                    self.store.add_origin(id, chain);
                 }
                 for closure in evicted.into_iter().chain(self.store.expired(now)) {
                     self.signal_closed(conn, closure);
@@ -762,6 +799,92 @@ impl Server {
             },
             _ => conn.reply_error(sender, serial, "org.freedesktop.DBus.Error.UnknownMethod"),
         }
+    }
+
+    /// The ancestry of `sender`'s process, nearest first
+    /// ([`crate::origin::ancestry`]): asked of the bus once per unique name
+    /// (names are never reused, so the answer is kept) and walked while the
+    /// sender still waits for its `Notify` reply, so a `notify-send` that
+    /// exits right after cannot race the walk. Empty when the bus does not
+    /// answer within [`ORIGIN_TIMEOUT`] (or `origin_timeout` is zero).
+    fn origin_of(&mut self, conn: &mut Conn, sender: &str) -> Vec<u32> {
+        if let Some(chain) = self.origins.get(sender) {
+            return chain.clone();
+        }
+        if self.origin_timeout.is_zero() {
+            return Vec::new();
+        }
+        let chain = bus_uint_within(
+            conn,
+            "GetConnectionUnixProcessID",
+            sender,
+            self.origin_timeout,
+        )
+        .map(crate::origin::ancestry)
+        .unwrap_or_default();
+        if self.origins.len() > MAX_APPS {
+            self.origins.clear();
+        }
+        self.origins.insert(sender.to_owned(), chain.clone());
+        chain
+    }
+
+    /// The closes signalled since the last call, oldest first, drained
+    /// into `out` (kept by the caller, so a turn allocates nothing once
+    /// warm).
+    pub fn take_closed(&mut self, out: &mut Vec<Closure>) {
+        out.clear();
+        out.append(&mut self.closed);
+    }
+
+    /// How long an arrival waits for its sender's pid (zero: never asks,
+    /// and nothing asks scoot for a card's window either).
+    pub fn set_origin_timeout(&mut self, timeout: Duration) {
+        self.origin_timeout = timeout;
+    }
+
+    /// scoot's windows, asked once for a `list` reply to find each card's
+    /// source in: `None` with origins off, without scoot, or past
+    /// [`LOCATE_TIMEOUT`](crate::origin::LOCATE_TIMEOUT) each way.
+    pub fn scoot_windows(&self) -> Option<Vec<crate::origin::Window>> {
+        if self.origin_timeout.is_zero() || self.store.ordered().is_empty() {
+            return None;
+        }
+        match &self.scoot_socket {
+            Some(socket) => crate::origin::windows_at(socket, crate::origin::LOCATE_TIMEOUT),
+            None => crate::origin::windows(),
+        }
+    }
+
+    /// Points `list`'s window query at `socket` instead of the
+    /// environment's scoot.
+    #[cfg(test)]
+    pub(crate) fn set_scoot_socket(&mut self, socket: std::path::PathBuf) {
+        self.scoot_socket = Some(socket);
+    }
+
+    /// "Go" to card `id`: the window it came from is focused and scrolled
+    /// into view (the compositor's part; nothing happens without scoot or a
+    /// match), then the notification's `default` action is invoked (the
+    /// app's part, with `token` before it when the pointer minted one), or,
+    /// without one, the card is dismissed. Returns whether the card was
+    /// live.
+    pub fn go_and_signal(&mut self, conn: &mut Conn, id: u32, token: Option<&str>) -> bool {
+        let Some(note) = self.store.get(id) else {
+            return false;
+        };
+        // (Not when origins are off, as in the tests: nothing asks scoot.)
+        if !self.origin_timeout.is_zero() {
+            let names = [note.desktop_entry.as_str(), note.app_name.as_str()];
+            crate::origin::focus_source(&note.origin, &names);
+        }
+        let has_default = note.actions.iter().any(|pair| pair.key == "default");
+        if has_default {
+            self.invoke_and_signal(conn, id, "default", token);
+        } else {
+            self.dismiss_and_signal(conn, id);
+        }
+        true
     }
 
     /// Fires due expiries: invalidated first, signalled after.
@@ -922,7 +1045,12 @@ impl Server {
 
     /// Queues `NotificationClosed(id, reason)`: the id is already
     /// invalidated, as the spec requires.
-    fn signal_closed(&self, conn: &mut Conn, closure: Closure) {
+    fn signal_closed(&mut self, conn: &mut Conn, closure: Closure) {
+        // The popup reads why each card left, for its exit motion.
+        if self.closed.len() >= MAX_CLOSED {
+            self.closed.remove(0);
+        }
+        self.closed.push(closure);
         let mut body = Writer::new();
         body.u32(closure.id);
         body.u32(closure.reason.code());

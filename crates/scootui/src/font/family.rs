@@ -238,5 +238,31 @@ pub fn bold_sibling(regular: &Path) -> Option<PathBuf> {
     bold.is_file().then_some(bold)
 }
 
+/// The medium file beside `regular`, by name, as [`bold_sibling`] finds
+/// the bold one: `Inter-Regular.otf` gives `Inter-SemiBold.otf`, else
+/// `Inter-Medium.otf`. SemiBold first: of the two, it is the one that
+/// reads as a title over a regular body. `None` if the name is not a
+/// regular face's or neither file is there.
+pub fn medium_sibling(regular: &Path) -> Option<PathBuf> {
+    let stem = regular.file_stem()?.to_str()?;
+    let ext = regular.extension()?.to_str()?;
+    let base = ["-Regular", "_Regular", "Regular"]
+        .iter()
+        .find_map(|suffix| stem.strip_suffix(suffix))
+        .unwrap_or(stem);
+    if base.is_empty()
+        || ["Bold", "SemiBold", "Medium"]
+            .iter()
+            .any(|w| stem.ends_with(w))
+    {
+        return None;
+    }
+    let base = base.trim_end_matches(['-', '_']);
+    ["SemiBold", "Medium"]
+        .iter()
+        .map(|weight| regular.with_file_name(format!("{base}-{weight}.{ext}")))
+        .find(|path| path.is_file())
+}
+
 #[cfg(test)]
 mod tests;

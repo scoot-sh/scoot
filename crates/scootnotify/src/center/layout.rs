@@ -39,7 +39,7 @@ use crate::model::history::HistoryEntry;
 use crate::model::schedule::{Schedule, hhmm};
 use crate::view::clock::Wall;
 use crate::view::layout::{
-    self as card, Button, CLOSE_GLYPH, Line, Metrics, Rect, TILE_PX, ellipsize, plain, tile_letter,
+    self as card, Button, CLOSE_GLYPH, Line, Metrics, Rect, ellipsize, plain, tile_letter,
 };
 
 /// The content pad inside the ring.
@@ -71,6 +71,11 @@ pub const ICON_BOX: u32 = 22;
 pub const GROUP_GAP: u32 = 6;
 /// How far entries hang in: the tile and its gap.
 pub const INDENT: u32 = TILE_PX + 8;
+/// A group's app tile, in logical pixels on a side (the center keeps the
+/// header-row tile until its own wash redesign).
+pub const TILE_PX: u32 = 20;
+/// The group tile's corner radius, in logical pixels.
+pub const TILE_RADIUS: u32 = 6;
 /// An entry's pad above and below.
 pub const ENTRY_PAD_Y: u32 = 6;
 /// Body lines per entry.
@@ -619,6 +624,7 @@ fn entry_row(
             line_base,
             body_m.line_h,
             0.0,
+            scootui::text::Face::Bold,
         )
     };
     y += body.len() as u32 * body_m.line_h;

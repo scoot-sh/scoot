@@ -11,10 +11,14 @@ blocked: null
 Two follow-ups from the card redesign (header row, hairline, quiet buttons,
 "N more · Clear all", per-app OKLCH accent).
 
-## Image at the right
+## Image at the right (done 2026-11-29, the thesis card)
 
-A notification's `image-data` or `image-path` (an avatar, album art) draws
-on the 20 px header tile today, the same slot as `app_icon`. Chat and media
+Shipped: the store keeps `icon` (app_icon) and `image` (image-data, else
+image-path) apart, and the card draws the image as a 44 px rounded square
+at the right (`Canvas::blit_rounded`). What follows is the original note.
+
+A notification's `image-data` or `image-path` (an avatar, album art) drew
+on the 20 px header tile, the same slot as `app_icon`. Chat and media
 cards read better with the image as a 44 px rounded square at the right of
 the text and the app's own icon in the header. The lab draws it under
 `lab.notify-card = "header"` (`gap:notify-header-card`).

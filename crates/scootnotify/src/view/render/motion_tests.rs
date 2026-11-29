@@ -23,7 +23,7 @@ struct Scene {
     look: Look,
     shadow: Option<Shadow>,
     urgencies: HashMap<u32, Urgency>,
-    icons: HashMap<u32, IconBits>,
+    icons: HashMap<u32, Art>,
 }
 
 fn scene(shadow: ShadowStyle) -> Scene {
@@ -280,28 +280,28 @@ fn each_entrance_paints_its_golden_frames() {
 }
 
 const GOLDEN_FADE: [u64; 4] = [
-    0x4a03_1755_2a6e_2165,
-    0x2091_aefe_630d_fb8a,
-    0xc154_8baf_cfa2_4eae,
-    0x6544_3395_822d_82fa,
+    0xdde8_4d01_561a_bca5,
+    0x66dc_3f39_0786_d87f,
+    0x4fc0_b38a_0c79_6851,
+    0x67de_319e_118b_48a5,
 ];
 const GOLDEN_SLIDE: [u64; 4] = [
-    0x4a03_1755_2a6e_2165,
-    0xa104_b0b7_647e_d3aa,
-    0x378d_f796_85fb_273e,
-    0x6544_3395_822d_82fa,
+    0xdde8_4d01_561a_bca5,
+    0xe279_9425_a573_0ee7,
+    0x6e2b_3269_fef8_6031,
+    0x67de_319e_118b_48a5,
 ];
 const GOLDEN_SCALE: [u64; 4] = [
-    0x4a03_1755_2a6e_2165,
-    0x397a_6b65_1117_7243,
-    0xc154_8baf_cfa2_4eae,
-    0x6544_3395_822d_82fa,
+    0xdde8_4d01_561a_bca5,
+    0x9eaa_7231_1529_6d8e,
+    0x4fc0_b38a_0c79_6851,
+    0x67de_319e_118b_48a5,
 ];
 const GOLDEN_DROP: [u64; 4] = [
-    0x4a03_1755_2a6e_2165,
-    0xb928_ae7b_3325_7d5a,
-    0xef6f_9879_787c_4d6e,
-    0x6544_3395_822d_82fa,
+    0xdde8_4d01_561a_bca5,
+    0x0f23_da7f_7a0f_846f,
+    0xa7da_f7bd_e5d0_4851,
+    0x67de_319e_118b_48a5,
 ];
 
 /// The frames of closing card 2 out of three: card 1 settles up while 2
@@ -361,17 +361,17 @@ fn a_restack_paints_its_golden_frames_for_both_edges() {
     assert_eq!(
         top,
         [
-            0xe5de_2d2c_8e99_0b05,
-            0x32d9_1cec_b672_10db,
-            0xc806_2036_a6d5_eb27
+            0xef1f_9c56_2fd3_7a08,
+            0x6893_c9c3_8c4f_77b5,
+            0xcabd_97fc_771d_e03d
         ]
     );
     assert_eq!(
         bottom,
         [
-            0xd310_f699_d8e6_ddc5,
-            0xd43c_a963_5e0e_3593,
-            0xc806_2036_a6d5_eb27
+            0xeab8_76e8_570c_80fc,
+            0xb7f2_f6e7_7481_5f51,
+            0xcabd_97fc_771d_e03d
         ]
     );
     // The last frame is the landed stack: the static paint of the layout.

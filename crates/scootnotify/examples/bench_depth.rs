@@ -30,6 +30,7 @@ fn note(id: u32, summary: &str, body: &str) -> Notification {
         app_name: "bench".to_owned(),
         sender: ":1.1".to_owned(),
         icon: Icon::None,
+        image: Icon::None,
         summary: summary.to_owned(),
         body: body.to_owned(),
         plain_body: body.to_owned(),
@@ -46,6 +47,7 @@ fn note(id: u32, summary: &str, body: &str) -> Notification {
         timeout_ms: Some(10_000),
         created_ms: 1_000,
         shown_ms: None,
+        origin: Vec::new(),
         clock: Clock::waiting(),
     }
 }
@@ -103,7 +105,14 @@ fn main() {
         None => scootui::testfont::build(),
     };
     let font = FontArc::new(FontVec::try_from_vec(font_bytes).expect("a usable font"));
-    let config = Config::default();
+    // Five cards in a list with absolute times: the stack earlier runs
+    // painted, so the numbers compare across versions.
+    let config = Config {
+        max_visible: 5,
+        stack: scootnotify::config::StackStyle::List,
+        time_style: scootnotify::config::TimeStyle::Absolute,
+        ..Config::default()
+    };
     let notes = notes();
     let live: Vec<&Notification> = notes.iter().collect();
     let urgencies: HashMap<u32, Urgency> = notes.iter().map(|n| (n.id, n.urgency)).collect();
@@ -132,7 +141,8 @@ fn main() {
                 ..Look::default()
             };
             let build_start = Instant::now();
-            let mut shadow = look.shadow.spec().map(Shadow::new);
+            let mut shadow =
+                scootnotify::view::render::card_shadow(&look, scootnotify::view::dev::Dev::UNIT);
             let pad = shadow.as_ref().map_or(Pad::ZERO, Shadow::pad);
             let text = Text::new(font.clone());
             let stack = layout::inset(

@@ -1,8 +1,9 @@
 //! Cards to pixels: the stack's repaint.
 //!
-//! Replays a [`Stack`](super::layout::Stack): the ring and fill, the header
-//! (tile, app name, time, close), the rule, text, progress, buttons, the
-//! "N more · Clear all" pill. No layout, no
+//! Replays a [`Stack`](super::layout::Stack): the ring, fill and wash, the
+//! tile (and a critical card's badge), the text, image, progress, buttons,
+//! the meta line, the close button under the pointer, the deck's sheets and
+//! the "N more · Clear all" pill. No layout, no
 //! allocation: every string and rectangle it reads was built at layout
 //! time, and the glyph cache is warm after the first paint, which is
 //! what the zero-allocation pin measures.
@@ -13,7 +14,7 @@ use std::time::Instant;
 use scootui::color::Color;
 use scootui::density::Scale;
 use scootui::paint::{Canvas, Shadow, Span};
-use scootui::text::Text;
+use scootui::text::{Face, Text};
 
 use super::dev::Dev;
 use super::layout::{self as lay, Card, Part, Rect, Stack};
@@ -23,12 +24,12 @@ use crate::config::Config;
 use crate::look::style::{DOT_PX, STRIPE_PX};
 use crate::look::{CardMark, Look, ShadowStyle};
 
-/// The decoded icon size, in device pixels, at scales up to 2: the 20 px
+/// The decoded icon size, in device pixels, at scales up to 2: the 36 px
 /// tile at scale 2. Scale 1 averages it down at draw time (a 2×2 box, no
 /// allocation).
-pub const ICON_SIDE: u32 = 40;
+pub const ICON_SIDE: u32 = 72;
 /// The largest decoded icon side: the tile at scale 5.
-pub const MAX_ICON_SIDE: u32 = 100;
+pub const MAX_ICON_SIDE: u32 = 180;
 
 /// The side an icon is decoded at for cards drawn at `scale`: the slot's
 /// device size, never under [`ICON_SIDE`] (scales up to 2 share one decode
@@ -49,6 +50,32 @@ pub struct IconBits {
     /// The pixels, premultiplied BGRA, `side × side × 4` bytes.
     pub pixels: Vec<u8>,
 }
+
+/// A card's decoded pictures: the tile's icon and the image at the
+/// right, each decoded once at the device size it draws at.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Art {
+    /// The app icon on the tile; none draws the letter tile.
+    pub tile: Option<IconBits>,
+    /// The notification's image; none (a refused decode) draws an empty
+    /// rounded square in its place, so the text never reflows.
+    pub image: Option<IconBits>,
+    /// The tile's halo in the card's accent ([`tile_glow`]), and the color
+    /// it was built in (a replace can change the app).
+    pub glow: Option<IconBits>,
+    pub glow_color: Option<Color>,
+}
+
+/// The side the image at the right is decoded at for cards drawn at
+/// `scale`: its device size, never over [`MAX_IMAGE_SIDE`].
+pub fn image_side(scale: Scale) -> u32 {
+    Dev::new(scale)
+        .len(lay::IMAGE_PX)
+        .clamp(lay::IMAGE_PX, MAX_IMAGE_SIDE)
+}
+
+/// The largest decoded image side: the 44 px image at scale 4.
+pub const MAX_IMAGE_SIDE: u32 = 176;
 
 /// What the pointer rests on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,7 +117,7 @@ pub fn paint(
     look: &Look,
     urgencies: &HashMap<u32, Urgency>,
     hover: Hover,
-    icons: &HashMap<u32, IconBits>,
+    icons: &HashMap<u32, Art>,
     shadow: Option<&Shadow>,
     dev: Dev,
 ) {
@@ -127,7 +154,7 @@ pub fn paint_moving(
     look: &Look,
     urgencies: &HashMap<u32, Urgency>,
     hover: Hover,
-    icons: &HashMap<u32, IconBits>,
+    icons: &HashMap<u32, Art>,
     shadow: Option<&Shadow>,
     motion: &Motion,
     now: Instant,
@@ -180,7 +207,7 @@ pub fn paint_layer(
     look: &Look,
     urgency: Urgency,
     part: Option<Part>,
-    icons: &HashMap<u32, IconBits>,
+    icons: &HashMap<u32, Art>,
     shadow: Option<&Shadow>,
     dev: Dev,
 ) {
@@ -193,6 +220,20 @@ pub fn paint_layer(
     }
     let hover = part.map(|part| Hit::Card(card.id, Some(part)));
     paint_card(canvas, text, card, config, look, clip, hover, icons, dev);
+}
+
+/// The look's card shadow at `dev`'s scale: its style's wide layer with
+/// the style's contact layer over it (`soft` and `deep`), `None` for
+/// `shadow = "none"`. No corner tables yet: the caller prepares them for
+/// the stack's cards.
+pub fn card_shadow(look: &Look, dev: Dev) -> Option<Shadow> {
+    look.shadow.spec().map(|spec| {
+        let shadow = Shadow::new(dev.shadow(spec));
+        match look.shadow.contact() {
+            Some(contact) => shadow.with_contact(dev.shadow(contact)),
+            None => shadow,
+        }
+    })
 }
 
 /// The shadow under one card: black, or the card's ring color for a glow.
@@ -231,7 +272,7 @@ fn paint_stack(
     look: &Look,
     urgencies: &HashMap<u32, Urgency>,
     hover: Hover,
-    icons: &HashMap<u32, IconBits>,
+    icons: &HashMap<u32, Art>,
     shadow: Option<&Shadow>,
     dev: Dev,
     skip: impl Fn(u32) -> bool,
@@ -246,6 +287,10 @@ fn paint_stack(
             let urgency = urgencies.get(&card.id).copied().unwrap_or(Urgency::Normal);
             shadow_of(canvas, shadow, card, config, look, urgency, dev);
         }
+    }
+    // The deck's sheets, back to front, under every card.
+    for sheet in &stack.sheets {
+        paint_sheet(canvas, sheet, config, look, dev);
     }
     for card in stack.cards.iter().filter(|card| !skip(card.id)) {
         paint_card(canvas, text, card, config, look, clip, hover, icons, dev);
@@ -264,9 +309,9 @@ fn paint_stack(
     }
 }
 
-/// Paints one card: the ring, the surface, the mark, the header (the tile,
-/// the app name, the time, the close glyph), the rule, the lines, the
-/// progress bar, the buttons.
+/// Paints one card: the ring, the surface and wash, the mark, the tile (and
+/// badge), the lines, the image, the progress bar, the buttons, the meta
+/// line, and under the pointer the close glyph.
 #[allow(clippy::too_many_arguments)] // A paint helper, as the bar's own are.
 fn paint_card(
     canvas: &mut Canvas<'_>,
@@ -276,7 +321,7 @@ fn paint_card(
     look: &Look,
     clip: Span,
     hover: Hover,
-    icons: &HashMap<u32, IconBits>,
+    icons: &HashMap<u32, Art>,
     dev: Dev,
 ) {
     let em = dev.em(look.font_size_px);
@@ -295,17 +340,26 @@ fn paint_card(
         width: rect.width.saturating_sub(2 * inset),
         height: rect.height.saturating_sub(2 * inset),
     };
-    if config.border_px > 0 {
+    // Under the pointer the card lifts: a hover step lighter, the close
+    // button shown, the meta line saying where a click goes.
+    let on = matches!(hover, Some(Hit::Card(id, _)) if id == card.id);
+    let fill = if on { card.lifted } else { card.fill };
+    let surface = if config.border_px > 0 {
         fill_card(canvas, rect, radius, inks.ring, 255);
-        fill_gradient(
-            canvas,
-            inner,
-            radius.saturating_sub(inset),
-            look.fill_stops(),
-            alpha,
-        );
+        fill_gradient(canvas, inner, radius.saturating_sub(inset), fill, alpha);
+        (inner, radius.saturating_sub(inset))
     } else {
-        fill_gradient(canvas, rect, radius, look.fill_stops(), alpha);
+        fill_gradient(canvas, rect, radius, fill, alpha);
+        (rect, radius)
+    };
+    // The app's color across the left of the card, fading out.
+    if let Some(wash) = card.wash {
+        let reach = surface.0.width * lay::WASH_REACH_PCT / 100;
+        canvas.fill_rounded_hfade(region(surface.0), surface.1, wash, lay::WASH_ALPHA, reach);
+    }
+    // The lit top edge: one row of light inside the ring, dark looks only.
+    if inks.edge > 0 {
+        canvas.edge_light(region(surface.0), surface.1, WHITE, inks.edge);
     }
     paint_mark(
         canvas,
@@ -315,44 +369,52 @@ fn paint_card(
         dev,
     );
     let part = part_of(hover, card.id);
-    paint_tile(canvas, text, card, card_radius, meta, clip, icons, dev);
-    let body_ink = inks.body;
-    paint_line(
-        text, canvas, &card.app, body_ink, look, meta, clip, BODY_INK, dev,
-    );
-    paint_line(
+    let badge_ring = card.badge.map(|badge| painted_fill(card, on, badge));
+    paint_tile(
+        canvas,
         text,
-        canvas,
-        &card.time,
-        look.theme.dim,
-        look,
-        meta,
-        clip,
-        BODY_INK,
-        dev,
-    );
-    paint_close(
-        canvas,
         card,
-        look,
         card_radius,
-        part == Some(Part::Close),
+        em,
         clip,
+        icons,
         dev,
+        badge_ring,
     );
-    let rule = dev.rect(card.rule);
-    canvas.fill_rect(
-        Span {
-            x: rule.x,
-            width: rule.width,
-        },
-        rule.y,
-        rule.y + dev.thick(1),
-        inks.rule,
-    );
+    if let Some(slot) = card.image {
+        paint_image(canvas, card, slot, card_radius, clip, icons, dev);
+    }
+    let body_ink = inks.body;
+    if on {
+        paint_line(
+            text,
+            canvas,
+            &card.go,
+            look.theme.foreground,
+            look,
+            meta,
+            clip,
+            BODY_INK,
+            dev,
+        );
+        paint_close(
+            canvas,
+            card,
+            look,
+            card_radius,
+            part == Some(Part::Close),
+            clip,
+            dev,
+        );
+    } else {
+        paint_line(
+            text, canvas, &card.app, body_ink, look, meta, clip, BODY_INK, dev,
+        );
+    }
     let title = Ink {
         strikes: look.title_strikes(),
         tracking: look.title_tracking(),
+        heavy: look.title_face(),
     };
     for line in &card.summary {
         paint_line(
@@ -396,12 +458,111 @@ fn paint_card(
     }
 }
 
+/// Paints one deck sheet: the card ring (when cards have one) around its
+/// dimmed fill, at the cards' opacity, rounded like a card. Two fills.
+fn paint_sheet(
+    canvas: &mut Canvas<'_>,
+    sheet: &super::deck::Sheet,
+    config: &Config,
+    look: &Look,
+    dev: Dev,
+) {
+    let rect = dev.rect(sheet.rect);
+    let radius = dev.len(look.card_radius(config.radius));
+    let alpha = (look.opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
+    if config.border_px > 0 {
+        let inset = dev.thick(config.border_px);
+        fill_card(canvas, rect, radius, sheet.ring, 255);
+        let inner = Rect {
+            x: rect.x + inset,
+            y: rect.y + inset,
+            width: rect.width.saturating_sub(2 * inset),
+            height: rect.height.saturating_sub(2 * inset),
+        };
+        fill_card(
+            canvas,
+            inner,
+            radius.saturating_sub(inset),
+            sheet.fill,
+            alpha,
+        );
+    } else {
+        fill_card(canvas, rect, radius, sheet.fill, alpha);
+    }
+}
+
+/// The tile glow's blur, in logical pixels: how far the halo reaches past
+/// its (pulled-in) shape.
+pub const TILE_GLOW_BLUR: u32 = 16;
+/// How far the halo's shape is pulled in from the tile on each side, in
+/// logical pixels (a negative spread): a soft halo, not a light source.
+pub const TILE_GLOW_INSET: u32 = 4;
+/// The halo's strength over a dark card, out of 255 (75%).
+pub const TILE_GLOW_ALPHA: u8 = 191;
+/// The halo's strength over a light card, out of 255: quieter, since a
+/// colored halo reads louder on a pale surface.
+pub const TILE_GLOW_ALPHA_LIGHT: u8 = 120;
+
+/// The side [`tile_glow`] builds at `scale`, in device pixels.
+pub fn tile_glow_side(scale: Scale) -> u32 {
+    let dev = Dev::new(scale);
+    dev.len(lay::TILE_PX) + 2 * dev.len(TILE_GLOW_BLUR)
+}
+
+/// The tile's halo in `color` at `dev`'s scale: a square bitmap
+/// (premultiplied BGRA) `TILE_PX + 2 × TILE_GLOW_BLUR` logical pixels on a
+/// side, the tile centered in it, to blit under the tile. Built once per
+/// card (its color) and scale, at refresh, with the shared shadow tables;
+/// it allocates, so never per repaint.
+pub fn tile_glow(color: Color, light: bool, card_radius: u32, dev: Dev) -> IconBits {
+    let reach = dev.len(TILE_GLOW_BLUR);
+    let tile = dev.len(lay::TILE_PX);
+    let inset = dev.len(TILE_GLOW_INSET).min(tile / 2);
+    let side = tile + 2 * reach;
+    let mut pixels = vec![0u8; side as usize * side as usize * 4];
+    if let Some(mut canvas) = Canvas::new(&mut pixels, side, side) {
+        let alpha = if light {
+            TILE_GLOW_ALPHA_LIGHT
+        } else {
+            TILE_GLOW_ALPHA
+        };
+        let mut shadow = Shadow::new(scootui::paint::ShadowSpec {
+            offset_x: 0,
+            offset_y: 0,
+            blur: reach,
+            alpha,
+        });
+        let shape = scootui::region::Rect {
+            x: reach + inset,
+            y: reach + inset,
+            width: tile - 2 * inset,
+            height: tile - 2 * inset,
+        };
+        let radius = dev
+            .len(lay::TILE_RADIUS.min(card_radius))
+            .saturating_sub(inset);
+        shadow.prepare(radius, [(shape.width, shape.height)]);
+        shadow.paint(&mut canvas, shape, radius, color);
+    }
+    IconBits { side, pixels }
+}
+
+/// The lit edge's light.
+const WHITE: Color = Color {
+    r: 255,
+    g: 255,
+    b: 255,
+};
+
 /// How a line is struck and spaced: a bold run is drawn `strikes` times
 /// 1 px apart, and every character steps `tracking` extra pixels.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Ink {
     pub(crate) strikes: u8,
     pub(crate) tracking: f32,
+    /// The face a bold run draws in: [`Face::Bold`] in the body, the
+    /// look's title face ([`Look::title_face`]) in the summary.
+    pub(crate) heavy: Face,
 }
 
 /// Body, header and the bold runs inside them: two strikes, no spacing, as
@@ -409,6 +570,7 @@ pub(crate) struct Ink {
 pub(crate) const BODY_INK: Ink = Ink {
     strikes: 2,
     tracking: 0.0,
+    heavy: Face::Bold,
 };
 
 /// Paints the stripe or the dot (the badge is the tile every card has):
@@ -491,7 +653,7 @@ pub(crate) fn region(rect: Rect) -> scootui::region::Rect {
     }
 }
 
-/// Paints the header tile: the decoded icon alone (its own corners and
+/// Paints the app tile: the decoded icon alone (its own corners and
 /// transparency, never a plate behind it), or, when nothing decoded (a
 /// theme name with no file, a refused image), the app's letter in its ink
 /// on the accent, rounded like the card. `meta` is the device header text
@@ -502,14 +664,35 @@ fn paint_tile(
     text: &mut Text,
     card: &Card,
     card_radius: u32,
-    meta: f32,
+    em: f32,
     clip: Span,
-    icons: &HashMap<u32, IconBits>,
+    icons: &HashMap<u32, Art>,
     dev: Dev,
+    badge_ring: Option<Color>,
 ) {
     let slot = dev.rect(card.icon);
-    if let Some(bits) = icons.get(&card.id) {
+    // The app's color glows around its tile, icon or letter alike: the
+    // card's identity before anything is read.
+    // The app color's soft halo, pre-rendered once per card
+    // ([`tile_glow`]): a blit, never a blur, per repaint.
+    if let Some(glow) = icons.get(&card.id).and_then(|art| art.glow.as_ref()) {
+        let reach = dev.len(TILE_GLOW_BLUR);
+        canvas.blit_rounded(
+            slot.x.saturating_sub(reach),
+            slot.y.saturating_sub(reach),
+            glow.side,
+            &glow.pixels,
+            0,
+            clip,
+        );
+    }
+    if let Some(bits) = icons.get(&card.id).and_then(|art| art.tile.as_ref()) {
         blit(canvas, bits, slot.x, slot.y, slot.width, clip);
+        // An icon hides the "!" letter: a critical card says it again on
+        // the tile's corner, so urgency is never color alone.
+        if let (Some(badge), Some(ring)) = (card.badge, badge_ring) {
+            paint_badge(canvas, text, card, (dev.rect(badge), ring), em, clip, dev);
+        }
         return;
     }
     fill_card(
@@ -523,18 +706,99 @@ fn paint_tile(
     // The letter on the stack (no format!: the repaint allocates nothing).
     let mut buf = [0u8; 4];
     let tile = card.tile.encode_utf8(&mut buf);
-    let tile_w = text.measure_face(None, tile, meta, face) as i64;
-    let baseline = i64::from(slot.y) + text.metrics(meta).baseline(slot.height);
+    let tile_w = text.measure_face(None, tile, em, face) as i64;
+    let baseline = i64::from(slot.y) + text.metrics(em).baseline(slot.height);
     text.draw_tracked(
         canvas,
         None,
         tile,
-        (meta, face, 0.0),
+        (em, face, 0.0),
         i64::from(slot.x) + (i64::from(slot.width) - tile_w) / 2,
         baseline,
         card.accent.ink,
         clip,
     );
+}
+
+/// The color the card's surface is painted at the middle of `at`
+/// (logical pixels): the fill's gradient there, lifted when the pointer is
+/// on the card, under the wash at its strength that far across. What a
+/// mark drawn over the card parts itself from the icon with.
+fn painted_fill(card: &Card, on: bool, at: Rect) -> Color {
+    let (top, bottom) = if on { card.lifted } else { card.fill };
+    let height = card.rect.height.max(1);
+    let down = (at.y + at.height / 2)
+        .saturating_sub(card.rect.y)
+        .min(height);
+    let fill = top.mix(bottom, (u64::from(down) * 255 / u64::from(height)) as u8);
+    match card.wash {
+        Some(wash) => {
+            let across = (at.x + at.width / 2).saturating_sub(card.rect.x);
+            fill.mix(wash, lay::wash_at(across, card.rect.width))
+        }
+        None => fill,
+    }
+}
+
+/// Paints a critical card's "!" badge in `badge.0` (device pixels): a
+/// ring of `badge.1`, the card's painted fill there ([`painted_fill`]),
+/// to part it from the icon, then the urgent disc with the "!" in its ink.
+/// No allocation.
+fn paint_badge(
+    canvas: &mut Canvas<'_>,
+    text: &mut Text,
+    card: &Card,
+    (badge, ring): (Rect, Color),
+    em: f32,
+    clip: Span,
+    dev: Dev,
+) {
+    let gap = dev.len(2);
+    let outer = Rect {
+        x: badge.x.saturating_sub(gap),
+        y: badge.y.saturating_sub(gap),
+        width: badge.width + 2 * gap,
+        height: badge.height + 2 * gap,
+    };
+    fill_card(canvas, outer, outer.width / 2, ring, 255);
+    fill_card(canvas, badge, badge.width / 2, card.accent.fill, 255);
+    let size = em * 0.8;
+    let face = lay::face(true);
+    let width = text.measure_face(None, "!", size, face) as i64;
+    let baseline = i64::from(badge.y) + text.metrics(size).baseline(badge.height);
+    text.draw_tracked(
+        canvas,
+        None,
+        "!",
+        (size, face, 0.0),
+        i64::from(badge.x) + (i64::from(badge.width) - width) / 2,
+        baseline,
+        card.accent.ink,
+        clip,
+    );
+}
+
+/// Paints the image at the right of the text: the decoded square with its
+/// corners rounded, one to one when it was decoded at this size, else an
+/// empty rounded square in the hover fill (a refused image keeps its place,
+/// so the text never reflows). No allocation.
+fn paint_image(
+    canvas: &mut Canvas<'_>,
+    card: &Card,
+    slot: Rect,
+    card_radius: u32,
+    clip: Span,
+    icons: &HashMap<u32, Art>,
+    dev: Dev,
+) {
+    let slot = dev.rect(slot);
+    let radius = dev.len(lay::IMAGE_RADIUS.min(card_radius));
+    match icons.get(&card.id).and_then(|art| art.image.as_ref()) {
+        Some(bits) if bits.side == slot.width => {
+            canvas.blit_rounded(slot.x, slot.y, bits.side, &bits.pixels, radius, clip);
+        }
+        _ => fill_card(canvas, slot, radius, card.inks.hover, 255),
+    }
 }
 
 /// Paints the close glyph centered in its box: `dim`, or the foreground
@@ -689,13 +953,13 @@ pub(crate) fn paint_line(
     let mut pen = dev.x(line.x);
     for run in &line.runs {
         let color = if run.link { look.theme.accent } else { base };
-        let strikes = match (run.bold, text.has_bold()) {
+        let face = if run.bold { ink.heavy } else { Face::Regular };
+        let strikes = match (run.bold, text.has_weight(face)) {
             (false, _) => 1,
             (true, false) => ink.strikes.max(1),
             // The face is the first strike of a two-strike bold.
             (true, true) => ink.strikes.saturating_sub(1).max(1),
         };
-        let face = super::layout::face(run.bold);
         for strike in 0..strikes {
             text.draw_tracked(
                 canvas,
@@ -870,3 +1134,5 @@ mod scale_tests;
 mod style_tests;
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod thesis_tests;

@@ -39,6 +39,9 @@ use super::expiry::{Clock, resolve_timeout};
 /// worth of numbers, never a reissue.
 pub const ID_BLOCK: u64 = 1024;
 
+/// The most pids a card's origin keeps: two senders' ancestries.
+pub const MAX_ORIGIN: usize = 2 * crate::origin::MAX_DEPTH;
+
 /// Rate-bucket senders past this count prune the idle ones: unique names
 /// are per-connection (every `notify-send` is a new one), so an
 /// unbounded map would be the flood's memory.
@@ -142,7 +145,12 @@ pub struct Notification {
     pub app_name: String,
     /// The unique sender at arrival: the replaces/close policy.
     pub sender: String,
+    /// The app's own icon (`app_icon`): the header tile.
     pub icon: Icon,
+    /// The notification's image (`image-data`, else `image-path`): the
+    /// rounded square at the right of the text. None when it is only the
+    /// app's icon again.
+    pub image: Icon,
     pub summary: String,
     /// The raw body; markup parses at draw time.
     pub body: String,
@@ -169,6 +177,11 @@ pub struct Notification {
     pub created_ms: u64,
     /// CLOCK_REALTIME ms at first presentation, `None` until shown.
     pub shown_ms: Option<u64>,
+    /// The sender's process and its parents, nearest first
+    /// ([`crate::origin::ancestry`]): filled when the bus answers the pid
+    /// query sent at arrival, empty until then (or when the sender was
+    /// gone). What a body click finds the source window with.
+    pub origin: Vec<u32>,
     pub clock: Clock,
 }
 
@@ -527,12 +540,14 @@ impl Store {
                 Some(Timeout::Ms(ms)) => Some(ms),
                 None => resolve_timeout(incoming.expire_timeout, urgency, &self.config),
             };
-            let icon = icon_of(&incoming);
+            let icon = classify_icon(&incoming.app_icon);
+            let image = image_of(&incoming);
             let plain = crate::markup::plain(&crate::markup::parse(&incoming.body));
             if let Some(current) = self.live.get_mut(&id) {
                 current.app_name = incoming.app_name;
                 current.sender = incoming.sender;
                 current.icon = icon;
+                current.image = image;
                 current.summary = incoming.summary;
                 current.body = incoming.body;
                 current.plain_body = plain;
@@ -579,7 +594,9 @@ impl Store {
             None => resolve_timeout(incoming.expire_timeout, urgency, &self.config),
         };
         let plain = crate::markup::plain(&crate::markup::parse(&incoming.body));
-        let held = decision.hide || self.holds(urgency, decision.dnd_bypass);
+        let held = decision.hide
+            || self.holds(urgency, decision.dnd_bypass)
+            || self.low_to_center(urgency, &decision, incoming.hints.transient);
         if held {
             let id = self.alloc_id();
             self.queue_execs(&decision, &incoming, &plain, id, urgency);
@@ -630,7 +647,8 @@ impl Store {
         now_ms: u64,
     ) {
         self.seq += 1;
-        let icon = icon_of(&incoming);
+        let icon = classify_icon(&incoming.app_icon);
+        let image = image_of(&incoming);
         self.order.push_back(id);
         self.live.insert(
             id,
@@ -639,6 +657,7 @@ impl Store {
                 app_name: incoming.app_name,
                 sender: incoming.sender,
                 icon,
+                image,
                 summary: incoming.summary,
                 body: incoming.body,
                 plain_body: plain,
@@ -655,6 +674,7 @@ impl Store {
                 timeout_ms: timeout,
                 created_ms: now_ms,
                 shown_ms: None,
+                origin: Vec::new(),
                 clock: Clock::waiting(),
             },
         );
@@ -685,7 +705,9 @@ impl Store {
         );
         let urgency = decision.urgency.unwrap_or(incoming.hints.urgency);
         let plain = crate::markup::plain(&crate::markup::parse(&incoming.body));
-        let held = decision.hide || self.holds(urgency, decision.dnd_bypass);
+        let held = decision.hide
+            || self.holds(urgency, decision.dnd_bypass)
+            || self.low_to_center(urgency, &decision, incoming.hints.transient);
         let keep = !incoming.hints.transient && decision.keep_history;
         if held && keep {
             let fresh = held_entry(&incoming, &plain, urgency, now_ms, id, true);
@@ -732,6 +754,20 @@ impl Store {
         self.dnd.holds()
             && !dnd_bypass
             && !(urgency == Urgency::Critical && self.config.dnd_allows_critical)
+    }
+
+    /// Whether a low-urgency card goes straight to the center instead of
+    /// the screen (`low_urgency = "center"`, the default): only when the
+    /// center will keep it, so a card that would leave no entry
+    /// (`transient`, a rule's `history = false`, `history_max = 0`) still
+    /// shows rather than vanish. A rule's `dnd-bypass` asks for the screen.
+    fn low_to_center(&self, urgency: Urgency, decision: &rules::Decision, transient: bool) -> bool {
+        urgency == Urgency::Low
+            && self.config.low_urgency == crate::config::LowUrgency::Center
+            && !decision.dnd_bypass
+            && !transient
+            && decision.keep_history
+            && self.config.history_max > 0
     }
 
     /// Queues every matching `exec` for `incoming` (a fresh arrival or a
@@ -808,6 +844,7 @@ impl Store {
                 app_name: entry.app_name,
                 sender,
                 icon,
+                image: Icon::None,
                 summary: entry.summary,
                 body: entry.body.clone(),
                 plain_body: entry.body,
@@ -824,6 +861,7 @@ impl Store {
                 timeout_ms: timeout,
                 created_ms: now_ms,
                 shown_ms: None,
+                origin: Vec::new(),
                 clock: Clock::waiting(),
             },
         );
@@ -1008,6 +1046,24 @@ impl Store {
         }
     }
 
+    /// Records card `id`'s sender ancestry (the bus answered its pid
+    /// query): the newest sender's chain first, then what earlier senders of
+    /// the same card (before a replace) found, so an update sent from
+    /// elsewhere (a script outside the terminal that started the build)
+    /// still leads back to the first sender's window. At most
+    /// [`MAX_ORIGIN`] pids; a card gone meanwhile is ignored.
+    pub fn add_origin(&mut self, id: u32, mut chain: Vec<u32>) {
+        if let Some(current) = self.live.get_mut(&id) {
+            for pid in current.origin.drain(..) {
+                if chain.len() < MAX_ORIGIN && !chain.contains(&pid) {
+                    chain.push(pid);
+                }
+            }
+            chain.truncate(MAX_ORIGIN);
+            current.origin = chain;
+        }
+    }
+
     /// Runs one card's clock again (its hover ended).
     pub fn resume(&mut self, id: u32, now: Instant) {
         if let Some(current) = self.live.get_mut(&id) {
@@ -1090,6 +1146,30 @@ impl Store {
 /// `app_icon`, the spec's §5.1 order (with the deprecated `image_data`
 /// and `image_path` spellings read as their modern twins where they
 /// arrive — they share the hint keys here).
+/// The notification's image, apart from the app's icon: `image-data`,
+/// else `image-path`; none when it names the app icon's own file.
+fn image_of(incoming: &Incoming) -> Icon {
+    if let Some(image) = &incoming.hints.image_data {
+        return Icon::Data(image.clone());
+    }
+    if !incoming.hints.image_path.is_empty() && incoming.hints.image_path != incoming.app_icon {
+        return classify_icon(&incoming.hints.image_path);
+    }
+    Icon::None
+}
+
+impl Notification {
+    /// The one icon the JSON view and the history keep (their meaning
+    /// before the image had its own slot): the image, else the app icon.
+    pub fn shown_icon(&self) -> &Icon {
+        if self.image == Icon::None {
+            &self.icon
+        } else {
+            &self.image
+        }
+    }
+}
+
 fn icon_of(incoming: &Incoming) -> Icon {
     if let Some(image) = &incoming.hints.image_data {
         return Icon::Data(image.clone());

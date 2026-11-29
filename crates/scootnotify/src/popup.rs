@@ -8,11 +8,12 @@
 //! the cards' union, so the gaps click through.
 //!
 //! Pointer only, no keyboard (`keyboard_interactivity: none`): a left
-//! click on the body invokes `default` (or dismisses without one), a
-//! click on a button invokes that action, a right click dismisses, a
-//! middle click dismisses all. Hover pauses that card's expiry. A click's
-//! activation token is minted from the click's button serial and emitted
-//! before `ActionInvoked`.
+//! click on the body focuses the window the card came from, then invokes
+//! `default` (or dismisses without one); a click on a button invokes that
+//! action, on the close button dismisses; a right click dismisses, a
+//! middle click dismisses all. The pointer anywhere on the stack pauses
+//! every card's expiry. A click's activation token is minted from the
+//! click's button serial and emitted before `ActionInvoked`.
 //!
 //! A card's expiry clock starts on the `wl_surface.frame` callback for
 //! the commit that first contains it (the spec's "since the display").
@@ -75,7 +76,7 @@ use crate::view::dev::Dev;
 use crate::view::layout::Part;
 use crate::view::layout::{self, Rect, Stack};
 use crate::view::motion::Motion;
-use crate::view::render::{self, Hit, Hover, IconBits};
+use crate::view::render::{self, Art, Hit, Hover, IconBits};
 
 /// evdev button codes: wayland-client names no button codes.
 const BTN_LEFT: u32 = 0x110;
@@ -108,6 +109,25 @@ fn drain_clicks<S>(
     }
 }
 
+/// How long until the stack's labels need writing again: `None` (no
+/// wake owed) without a live surface (`live`) or a label that changes
+/// (`relabel_ms`, CLOCK_REALTIME ms), else a little past the boundary
+/// (the realtime clock the label reads and the monotonic timer can
+/// disagree by a hair, and a wake a hair early would find the old label
+/// and wake again), never under [`RELABEL_FLOOR`].
+pub(crate) fn relabel_wait(live: bool, relabel_ms: Option<u64>, now_ms: u64) -> Option<Duration> {
+    if !live {
+        return None;
+    }
+    let at = relabel_ms?.saturating_add(RELABEL_SLACK_MS);
+    Some(Duration::from_millis(at.saturating_sub(now_ms)).max(RELABEL_FLOOR))
+}
+
+/// The shortest wait for a relabel ([`Popup::relabel_at`]).
+const RELABEL_FLOOR: Duration = Duration::from_millis(250);
+/// How far past a label's boundary the relabel wakes, in milliseconds.
+const RELABEL_SLACK_MS: u64 = 100;
+
 /// Most presses held while one waits for its token.
 const MAX_CLICKS: usize = 8;
 /// How long a click waits for the compositor's token `done` before the
@@ -136,9 +156,10 @@ pub enum Event {
     Dismiss(u32),
     /// A middle click: dismiss everything on screen.
     DismissAll,
-    /// The hovered card changed (None left the stack): pause the new
+    /// The pointer came onto the stack (true) or left it (false): every
+    /// card on screen pauses while it is there, and runs again after.
     /// one, resume the old one.
-    Hover(Option<u32>),
+    Hover(bool),
     /// Input idle began (true) or ended (false): pause or resume every
     /// clock.
     Idle(bool),
@@ -180,6 +201,12 @@ pub struct App {
     button_serial: Option<u32>,
     token_done: Option<String>,
     pointer_in: bool,
+    /// Why the cards that closed since the last layout left, as exits
+    /// ([`crate::view::motion::exit_for`]); consumed by the next restack.
+    exits: Vec<(u32, crate::look::CardMotion)>,
+    /// The deck is fanned out into a list: the pointer is on the stack
+    /// (`stack = "deck"` only; a list never collapses).
+    fanned: bool,
     pointer_x: u32,
     pointer_y: u32,
     hover: Hover,
@@ -229,7 +256,7 @@ pub struct App {
     margin_sent: [u32; 4],
     /// The input region's rectangles, built and sent only on a change.
     region: region::InputRegion,
-    icons: HashMap<u32, IconBits>,
+    icons: HashMap<u32, Art>,
     urgencies: HashMap<u32, Urgency>,
     /// Cards in the last commit(s), awaiting their frame callback.
     unpresented: Vec<u32>,
@@ -255,6 +282,7 @@ fn build_text(given: Option<&Path>, look: &Look) -> Result<Text, scootui::font::
         family: &look.font_family,
         fallbacks: &[],
         bold: true,
+        medium: true,
     };
     let (text, note) = scootui::font::text_with(&spec)?;
     if let Some(note) = note {
@@ -313,6 +341,8 @@ impl App {
             button_serial: None,
             token_done: None,
             pointer_in: false,
+            fanned: false,
+            exits: Vec::new(),
             pointer_x: 0,
             pointer_y: 0,
             hover: None,
@@ -507,11 +537,9 @@ impl App {
         self.destroy_live();
         self.unpresented.clear();
         self.presented.clear();
-        // The hover died with the surface: the daemon resumes the card
-        // (its pause was the pointer's, which is gone with the pixels).
-        if hovered_card(self.hover).is_some() {
-            self.pending.push(Event::Hover(None));
-        }
+        // The hover died with the surface: the daemon resumes the cards
+        // (their pause was the pointer's, which is gone with the pixels).
+        self.set_pointer_in(false);
         self.hover = None;
     }
 
@@ -524,8 +552,9 @@ impl App {
     }
 
     /// What the pointer is on: a laid-out card and the button or close
-    /// within it, or the pill. Anywhere else on a card, the header
-    /// included, is the body: a left click there invokes `default`. A card in motion is hit where it is seen,
+    /// within it, or the pill. Anywhere else on a card, the tile and meta
+    /// line included, is the body: a left click there "goes" (the source
+    /// window, then `default`). A card in motion is hit where it is seen,
     /// not where the layout will put it: the pointer is mapped back through
     /// the card's pose first.
     fn hit(&self) -> Hover {
@@ -573,18 +602,29 @@ impl App {
         .then_some(Hit::Pill)
     }
 
-    /// Recomputes the hover from the pointer: pause/resume and redraw
-    /// follow in the daemon.
+    /// Recomputes the hover from the pointer: the hover fills redraw.
     fn rehover(&mut self) {
         let hit = self.hit();
         if hit != self.hover {
-            let old = hovered_card(self.hover);
-            let new = hovered_card(hit);
             self.hover = hit;
-            if old != new {
-                self.pending.push(Event::Hover(new));
-            }
             self.dirty = true;
+        }
+    }
+
+    /// The pointer came onto the stack or left it: the daemon pauses or
+    /// resumes every card on screen, and a deck fans out or collapses (a
+    /// new layout on the next refresh). Nothing happens when nothing
+    /// changed, so a motion event never re-lays out.
+    fn set_pointer_in(&mut self, inside: bool) {
+        if self.pointer_in == inside {
+            return;
+        }
+        self.pointer_in = inside;
+        self.pending.push(Event::Hover(inside));
+        let fanned = inside && self.config.stack == crate::config::StackStyle::Deck;
+        if fanned != self.fanned {
+            self.fanned = fanned;
+            self.refresh_due = true;
         }
     }
 
@@ -975,15 +1015,14 @@ fn inside(rect: Rect, x: i64, y: i64) -> bool {
 
 /// The shadow tables for `look`'s style (none for `shadow = "none"`).
 fn shadow_of(look: &Look) -> Option<Shadow> {
-    look.shadow.spec().map(Shadow::new)
+    render::card_shadow(look, Dev::new(Scale::Integer(1)))
 }
 
 /// The same shadow at `scale`, for the repaint: its blur and offsets in
 /// device pixels. Its corner tables come with
 /// [`prepare_shadow`](App::prepare_shadow).
 fn shadow_at(look: &Look, scale: Scale) -> Option<Shadow> {
-    let dev = Dev::new(scale);
-    look.shadow.spec().map(|spec| Shadow::new(dev.shadow(spec)))
+    render::card_shadow(look, Dev::new(scale))
 }
 
 /// The layer-shell anchor for the configured corner.
@@ -1093,10 +1132,28 @@ impl Popup {
             app.wall.set_tz(tz);
         }
         let pad = app.shadow.as_ref().map_or(Pad::ZERO, Shadow::pad);
-        let mut stack = layout::inset(
-            layout::layout_styled(live, &app.config, text, em, now_ms, &app.look, &app.wall),
-            pad,
-        );
+        let list = layout::layout_styled(live, &app.config, text, em, now_ms, &app.look, &app.wall);
+        let deck = app.config.stack == crate::config::StackStyle::Deck;
+        let list = if deck && !app.fanned {
+            let critical = |id: u32| {
+                live.iter()
+                    .any(|note| note.id == id && note.urgency == Urgency::Critical)
+            };
+            crate::view::deck::collapse(list, critical, &app.config, &app.look, text, em)
+        } else {
+            list
+        };
+        let mut stack = layout::inset(list, pad);
+        // A fanned deck takes the pointer across its gaps too: a pointer
+        // passing between two cards must not collapse the deck under it.
+        if deck && app.fanned && !stack.cards.is_empty() {
+            stack.input = vec![Rect {
+                x: pad.left,
+                y: pad.top,
+                width: stack.width.saturating_sub(pad.left + pad.right),
+                height: stack.height.saturating_sub(pad.top + pad.bottom),
+            }];
+        }
         // Two empty stacks are the same stack, whatever their widths.
         let changed = if stack.cards.is_empty() && app.stack.cards.is_empty() {
             false
@@ -1110,19 +1167,50 @@ impl Popup {
             .extend(live.iter().map(|note| (note.id, note.urgency)));
         // Decode icons for cards without any (arrival-priced, once), at
         // the size the scale draws them: a change of scale decodes again.
-        let side = render::icon_side(scale);
+        let (tile_side, image_side) = (render::icon_side(scale), render::image_side(scale));
         for note in live {
-            if matches!(note.icon, crate::model::store::Icon::None)
-                || app
-                    .icons
-                    .get(&note.id)
-                    .is_some_and(|bits| bits.side == side)
+            let art = app.icons.entry(note.id).or_default();
+            // A refused picture at the new size keeps the one it had.
+            if note.icon != crate::model::store::Icon::None
+                && art.tile.as_ref().is_none_or(|bits| bits.side != tile_side)
+                && let Some(bits) = decode_icon(&note.icon, tile_side)
             {
-                continue;
+                art.tile = Some(bits);
             }
-            // A refused image at the new size keeps the one it had.
-            if let Some(bits) = decode_icon(note, side) {
-                app.icons.insert(note.id, bits);
+            if note.image != crate::model::store::Icon::None
+                && art
+                    .image
+                    .as_ref()
+                    .is_none_or(|bits| bits.side != image_side)
+                && let Some(bits) = decode_icon(&note.image, image_side)
+            {
+                art.image = Some(bits);
+            }
+            // A replace that dropped its picture drops the pixels too.
+            if note.icon == crate::model::store::Icon::None {
+                art.tile = None;
+            }
+            if note.image == crate::model::store::Icon::None {
+                art.image = None;
+            }
+        }
+        // The tiles' halos, once per card color and scale (a blit per
+        // repaint after this).
+        let glow_side = render::tile_glow_side(scale);
+        let light = app.look.surface.luminance() >= crate::view::layout::EDGE_LIGHT_MAX_LUMINANCE;
+        let card_radius = app.look.card_radius(app.config.radius);
+        for card in &stack.cards {
+            let art = app.icons.entry(card.id).or_default();
+            let fresh = art.glow_color == Some(card.accent.fill)
+                && art.glow.as_ref().is_some_and(|glow| glow.side == glow_side);
+            if !fresh {
+                art.glow = Some(render::tile_glow(
+                    card.accent.fill,
+                    light,
+                    card_radius,
+                    Dev::new(scale),
+                ));
+                art.glow_color = Some(card.accent.fill);
             }
         }
         if changed {
@@ -1130,7 +1218,8 @@ impl Popup {
                 if stack.cards.is_empty() && app.live.is_none() {
                     // Nothing was ever drawn: nothing leaves.
                 } else {
-                    app.motion.retarget(&app.stack, &stack, Instant::now());
+                    app.motion
+                        .retarget_exits(&app.stack, &stack, Instant::now(), &app.exits);
                 }
                 if stack.cards.is_empty() && app.motion.active() {
                     // The last cards are leaving: the surface keeps the
@@ -1140,6 +1229,7 @@ impl Popup {
                 }
             }
             app.stack = stack;
+            app.exits.clear();
             app.dirty = true;
         }
         // Whatever moved the size (this layout, a re-theme that dropped
@@ -1216,6 +1306,33 @@ impl Popup {
                 }
             }
         }
+    }
+
+    /// Notes why cards closed, so the next restack sends each the right way
+    /// out (dismissed: to the edge; expired: up toward the bar). Bounded: a
+    /// flood keeps the newest [`crate::bus::server::MAX_CLOSED`].
+    pub fn note_closed(&mut self, closed: &[crate::model::store::Closure]) {
+        let look = self.app.look.motion.exit;
+        for closure in closed {
+            if self.app.exits.len() >= crate::bus::server::MAX_CLOSED {
+                self.app.exits.remove(0);
+            }
+            self.app.exits.push((
+                closure.id,
+                crate::view::motion::exit_for(closure.reason, look),
+            ));
+        }
+    }
+
+    /// When the stack on screen next needs its time labels written again
+    /// (a relative "now" turning "1m"): the daemon arms its timer no later
+    /// than this. `None` without a surface or a label that changes, so an
+    /// idle daemon, or one showing only absolute times, never wakes for it.
+    /// A time already past waits at least [`RELABEL_FLOOR`], so a turn that
+    /// skipped its layout (cards in motion) cannot spin the loop.
+    pub fn relabel_at(&self, now_ms: u64) -> Option<Instant> {
+        let wait = relabel_wait(self.app.live.is_some(), self.app.stack.relabel_ms, now_ms)?;
+        Instant::now().checked_add(wait)
     }
 
     /// Draws when dirty, then flushes: the daemon calls this after
@@ -1358,7 +1475,7 @@ fn paint_picture(
     look: &Look,
     urgencies: &HashMap<u32, Urgency>,
     part: Option<Part>,
-    icons: &HashMap<u32, IconBits>,
+    icons: &HashMap<u32, Art>,
     shadow: Option<&Shadow>,
     dev: Dev,
 ) {
@@ -1393,8 +1510,8 @@ fn hovered_card(hover: Hover) -> Option<u32> {
 /// through the tray's icon discipline (regular files only, capped), a
 /// theme name draws the letter tile (`None`). Never fails loudly: a
 /// refused image is a tile, not an error.
-fn decode_icon(note: &Notification, side: u32) -> Option<IconBits> {
-    match &note.icon {
+fn decode_icon(icon: &crate::model::store::Icon, side: u32) -> Option<IconBits> {
+    match icon {
         crate::model::store::Icon::None => None,
         crate::model::store::Icon::Name(_) => None,
         crate::model::store::Icon::Path(path) => {
@@ -1631,15 +1748,16 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
                 surface_y,
                 ..
             } => {
-                app.pointer_in = app
+                let ours = app
                     .live
                     .as_ref()
                     .is_some_and(|live| live.surface() == &surface);
                 (app.pointer_x, app.pointer_y) = (surface_x as u32, surface_y as u32);
+                app.set_pointer_in(ours);
                 app.rehover();
             }
             wl_pointer::Event::Leave { .. } => {
-                app.pointer_in = false;
+                app.set_pointer_in(false);
                 app.rehover();
             }
             wl_pointer::Event::Motion {

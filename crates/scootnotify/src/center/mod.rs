@@ -768,6 +768,7 @@ fn build_text(given: Option<&std::path::Path>, look: &Look) -> Result<Text, Stri
         family: &look.font_family,
         fallbacks: &[],
         bold: true,
+        medium: true,
     };
     let (text, note) = scootui::font::text_with(&spec)
         .map_err(|error| format!("notification center: no font ({error})"))?;

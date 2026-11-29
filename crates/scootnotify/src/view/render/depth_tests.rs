@@ -17,10 +17,18 @@ use crate::view::layout;
 /// tables sized to its cards, as the popup does on a content change.
 fn styled(look: &Look, config: &Config, notes: &[Notification]) -> (layout::Stack, Option<Shadow>) {
     let live: Vec<&Notification> = notes.iter().collect();
-    let mut shadow = look.shadow.spec().map(Shadow::new);
+    let mut shadow = card_shadow(look, Dev::UNIT);
     let pad = shadow.as_ref().map_or(Pad::ZERO, Shadow::pad);
     let stack = layout::inset(
-        layout::layout(&live, config, &make_text(), look.font_size_px, 2_000),
+        layout::layout_styled(
+            &live,
+            config,
+            &make_text(),
+            look.font_size_px,
+            2_000,
+            look,
+            &crate::view::clock::Wall::utc(),
+        ),
         pad,
     );
     if let Some(shadow) = shadow.as_mut() {
@@ -93,32 +101,32 @@ fn each_style_paints_its_golden() {
         (
             ShadowStyle::Soft,
             FillStyle::Solid,
-            0xc59e_a9d8_111d_72bc,
-            (404, 673),
+            0x337a_033c_7984_d208,
+            (424, 431),
         ),
         (
             ShadowStyle::Deep,
             FillStyle::Solid,
-            0xc573_226b_2cb1_ee33,
-            (436, 705),
+            0x26e2_d175_0cb2_2641,
+            (456, 463),
         ),
         (
             ShadowStyle::Glow,
             FillStyle::Solid,
-            0xc766_afd2_e941_521a,
-            (412, 681),
+            0x3a94_3689_4b2f_9434,
+            (432, 439),
         ),
         (
             ShadowStyle::None,
             FillStyle::Gradient,
-            0xcc6c_aee9_0f09_ca3b,
-            (380, 649),
+            0x9211_de2b_6d95_0103,
+            (400, 407),
         ),
         (
             ShadowStyle::Soft,
             FillStyle::Gradient,
-            0xe267_e943_e4b8_0465,
-            (404, 673),
+            0xacaa_8b27_bf5f_c79b,
+            (424, 431),
         ),
     ] {
         let look = look_with(shadow, fill);

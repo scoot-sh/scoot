@@ -149,6 +149,8 @@ fn requests_round_trip_through_their_lines() {
             id: 3,
             action: Cow::Borrowed("open"),
         },
+        Request::Go { id: Some(3) },
+        Request::Go { id: None },
         Request::Reload { scope: None },
         Request::Reload {
             scope: Some(ReloadScope::Look),
@@ -323,8 +325,12 @@ impl Harness {
             HARNESS_NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&dir).unwrap();
+        let mut server = NotifyServer::new(Config::default(), IdFile::open(None));
+        // Never the environment's scoot: `list` asks a socket nothing
+        // listens on unless a test points it at a fake.
+        server.set_scoot_socket(dir.join("no-scoot.sock"));
         Self {
-            server: NotifyServer::new(Config::default(), IdFile::open(None)),
+            server,
             conn,
             applied_look: None,
             applied_notes: Vec::new(),
@@ -499,6 +505,28 @@ fn dismiss_closes_with_reason_two_and_tells_the_bus() {
     assert_eq!(event["type"], "close");
     assert_eq!(event["id"], id);
     assert_eq!(event["reason"], "dismissed");
+}
+
+/// `go` does what a body click does: with a `default` action it invokes
+/// it, without one it dismisses; without an id it goes to the newest card;
+/// an unknown id, or no card at all, is a loud error.
+#[test]
+fn go_invokes_default_or_dismisses_the_newest_or_the_named_card() {
+    let mut harness = Harness::new();
+    let plain = harness.notify(":1.1", "foot", "Build finished", "ok");
+    let newest = harness.notify(":1.1", "foot", "Tests passed", "ok");
+    // No id: the newest, which has no default action, is dismissed.
+    let reply = harness.ask(&Request::Go { id: None }.line());
+    assert_eq!(reply["type"], "ok", "{reply}");
+    assert!(harness.server.store().get(newest).is_none());
+    assert!(harness.server.store().get(plain).is_some());
+    let reply = harness.ask(&Request::Go { id: Some(plain) }.line());
+    assert_eq!(reply["type"], "ok");
+    assert!(harness.server.store().get(plain).is_none());
+    let reply = harness.ask(&Request::Go { id: Some(9999) }.line());
+    assert_eq!(reply["type"], "error");
+    let reply = harness.ask(&Request::Go { id: None }.line());
+    assert_eq!(reply["type"], "error");
 }
 
 #[test]
@@ -1281,4 +1309,61 @@ fn a_typo_in_a_user_table_refuses_the_reload_and_keeps_the_running_look() {
         Some(&toml::Value::String(String::from("spring"))),
         "the running config stands"
     );
+}
+
+/// `list` resolves each card's source from one `windows` query to scoot:
+/// the card whose sender descends from a window's client gets that window
+/// and its column, a card with no match gets no `source`, and without a
+/// scoot to ask no card has one (and nothing waits).
+#[test]
+fn list_resolves_sources_from_one_scoot_query() {
+    let windows = serde_json::json!({"type": "windows", "windows": [
+        {"id": 11, "app_id": "firefox", "pid": 1, "output": 1, "workspace": 0, "rect": {"x": 0}},
+        {"id": 12, "app_id": "foot", "pid": 4242, "output": 1, "workspace": 0, "rect": {"x": 800}},
+    ]});
+    let (path, scoot) = crate::origin::tests::fake_scoot(
+        "control-list",
+        windows,
+        serde_json::json!({"type": "ok"}),
+    );
+    let mut harness = Harness::new();
+    harness.server.set_scoot_socket(path.clone());
+    let built = harness.notify(":1.5", "notify-send", "Build finished", "ok");
+    harness
+        .server
+        .store_mut()
+        .add_origin(built, vec![9000, 4242]);
+    let playing = harness.notify(":1.6", "mpv", "Playing", "a song");
+    let reply = harness.ask(r#"{"protocol":3,"type":"list"}"#);
+    // Release the fake's second accept, then read what it was asked.
+    drop(UnixStream::connect(&path));
+    let seen = scoot.join().unwrap();
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(
+        seen,
+        vec![r#"{"type":"windows"}"#.to_owned()],
+        "one query for the whole reply"
+    );
+    let card = |id: u32| {
+        reply["notifications"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|note| note["id"] == id)
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(
+        card(built)["source"],
+        serde_json::json!({"window": 12, "column": 2})
+    );
+    assert!(card(playing).get("source").is_none(), "no match, no source");
+    // No scoot listening: the reply comes back with no sources at all.
+    harness
+        .server
+        .set_scoot_socket(std::env::temp_dir().join("scootnotify-control-no-scoot.sock"));
+    let reply = harness.ask(r#"{"protocol":3,"type":"list"}"#);
+    let notes = reply["notifications"].as_array().unwrap();
+    assert_eq!(notes.len(), 2);
+    assert!(notes.iter().all(|note| note.get("source").is_none()));
 }

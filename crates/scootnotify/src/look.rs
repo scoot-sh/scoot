@@ -236,6 +236,11 @@ impl Look {
         style::title_strikes(self.title_weight)
     }
 
+    /// The face the summary's weight draws in (see [`style::title_face`]).
+    pub fn title_face(&self) -> scootui::text::Face {
+        style::title_face(self.title_weight)
+    }
+
     /// The summary's letter spacing in logical pixels per character.
     pub fn title_tracking(&self) -> f32 {
         self.title_spacing as f32

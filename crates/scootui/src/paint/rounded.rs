@@ -214,6 +214,153 @@ impl Canvas<'_> {
         }
     }
 
+    /// A horizontal fade of `color` inside the rounded rectangle `rect`:
+    /// `alpha` at its left edge falling linearly to nothing `reach` pixels
+    /// in, blended over what is there and cut by the shape's own coverage at
+    /// the corners. A wash of an app's color across the left of a card. Each
+    /// column is one alpha, so the cost is `reach × height` blends; nothing
+    /// is drawn past `reach`. Premultiplied `ARGB8888` only. Allocates
+    /// nothing.
+    pub fn fill_rounded_hfade(
+        &mut self,
+        rect: Rect,
+        radius: u32,
+        color: Color,
+        alpha: u8,
+        reach: u32,
+    ) {
+        if rect.width == 0 || rect.height == 0 || alpha == 0 || reach == 0 {
+            return;
+        }
+        let radius = effective_radius(radius, rect.width, rect.height);
+        let reach = reach.min(rect.width);
+        let y_end = rect.y.saturating_add(rect.height).min(self.height());
+        let x_end = rect.x.saturating_add(reach).min(self.width());
+        if rect.x >= x_end {
+            return;
+        }
+        let width = self.width() as usize;
+        // Column `col`'s strength is `alpha × (2(reach − col) − 1) / 2reach`
+        // (sampled at the column's center), as fixed point: one multiply
+        // and shift a pixel instead of a division.
+        let half_steps = 2 * u64::from(reach);
+        let inverse = (1u64 << 32) / half_steps;
+        let strength_of = |col: u32| -> u32 {
+            let numerator = u64::from(alpha) * (half_steps - 2 * u64::from(col) - 1);
+            ((numerator * inverse) >> 32) as u32
+        };
+        let right_corner = rect.width.saturating_sub(radius);
+        // The fade is a staircase: at most 256 strengths (`alpha` is a u8),
+        // each held over a run of columns. Found once, on the stack; every
+        // straight row is then one constant-alpha run per step, the same
+        // blend a fill uses.
+        let columns = x_end - rect.x;
+        let mut steps = [(0u32, 0u8); 256];
+        let mut count = 0;
+        let mut col = 0;
+        while col < columns && count < steps.len() {
+            let strength = strength_of(col);
+            let mut end = col + 1;
+            while end < columns && strength_of(end) == strength {
+                end += 1;
+            }
+            steps[count] = (end, strength as u8);
+            count += 1;
+            col = end;
+        }
+        for y in rect.y..y_end {
+            let from_top = y - rect.y;
+            let in_corner_band =
+                radius > 0 && (from_top < radius || from_top >= rect.height - radius);
+            if !in_corner_band {
+                let mut from = 0;
+                for &(end, strength) in &steps[..count] {
+                    self.blend_run(rect.x + from, rect.x + end, y, strength, color);
+                    from = end;
+                }
+                continue;
+            }
+            let row = y as usize * width * 4;
+            let Some(run) = self
+                .pixels
+                .get_mut(row + rect.x as usize * 4..row + x_end as usize * 4)
+            else {
+                return;
+            };
+            for (col, pixel) in (0u32..).zip(run.as_chunks_mut::<4>().0) {
+                let mut strength = strength_of(col);
+                if in_corner_band && (col < radius || col >= right_corner) {
+                    let coverage = u32::from(rounded_coverage(rect.x + col, y, rect, radius));
+                    strength = (strength * coverage + 127) / 255;
+                }
+                if strength == 0 {
+                    continue;
+                }
+                let keep = 255 - strength;
+                let over = |source: u8, dest: u8| -> u8 {
+                    let sum = u32::from(source) * strength + u32::from(dest) * keep + 128;
+                    ((sum + (sum >> 8)) >> 8) as u8
+                };
+                *pixel = [
+                    over(color.b, pixel[0]),
+                    over(color.g, pixel[1]),
+                    over(color.r, pixel[2]),
+                    over(255, pixel[3]),
+                ];
+            }
+        }
+    }
+
+    /// Composites a `side × side` premultiplied BGRA image at `(x, y)` with
+    /// its corners rounded by `radius` (cut back to what the square holds):
+    /// each corner pixel's source scaled by the shape's coverage there, every
+    /// pixel source-over through [`Canvas::blend_premultiplied`], clipped to
+    /// `clip` and the canvas. The image is drawn one to one (decode it at
+    /// the device size once, never per paint). `pixels` shorter than the
+    /// square draws nothing. Allocates nothing.
+    pub fn blit_rounded(
+        &mut self,
+        x: u32,
+        y: u32,
+        side: u32,
+        pixels: &[u8],
+        radius: u32,
+        clip: Span,
+    ) {
+        let len = side as usize * side as usize * 4;
+        if side == 0 || pixels.len() < len {
+            return;
+        }
+        let rect = Rect {
+            x,
+            y,
+            width: side,
+            height: side,
+        };
+        let radius = effective_radius(radius, side, side);
+        for (row, line) in pixels[..len].chunks_exact(side as usize * 4).enumerate() {
+            let py = u64::from(y) + row as u64;
+            for (col, pixel) in line.as_chunks::<4>().0.iter().enumerate() {
+                let px = u64::from(x) + col as u64;
+                let (Ok(px), Ok(py)) = (u32::try_from(px), u32::try_from(py)) else {
+                    continue;
+                };
+                let in_corner = (col < radius as usize || col >= (side - radius) as usize)
+                    && (row < radius as usize || row >= (side - radius) as usize);
+                let source = if in_corner {
+                    let coverage = u32::from(rounded_coverage(px, py, rect, radius));
+                    if coverage == 0 {
+                        continue;
+                    }
+                    pixel.map(|c| ((u32::from(c) * coverage + 127) / 255) as u8)
+                } else {
+                    *pixel
+                };
+                self.blend_premultiplied(i64::from(px), i64::from(py), source, clip);
+            }
+        }
+    }
+
     /// A one-pixel lit edge along the top of the rounded rectangle `rect`
     /// (clipped to the canvas, corners of `radius` cut back to what the
     /// rectangle holds): its first row, `color` at `alpha` blended over

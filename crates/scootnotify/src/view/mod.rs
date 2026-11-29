@@ -7,6 +7,7 @@
 //! geometry is a unit test and the repaint a pixel test.
 
 pub mod clock;
+pub mod deck;
 pub mod dev;
 pub mod layout;
 pub mod motion;

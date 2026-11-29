@@ -610,3 +610,60 @@ fn a_spring_never_carries_a_card_off_the_surface() {
         assert_eq!(clamped, leaves, "{anchor:?}");
     }
 }
+
+/// Why a card left decides how it goes: dismissed it slides out to the
+/// anchored edge, expired it glides up toward the bar, closed by its app or
+/// evicted it takes the look's exit.
+#[test]
+fn a_dismissed_card_slides_out_and_an_expired_one_glides_up() {
+    use crate::model::store::CloseReason;
+    let look = CardMotion::Fade;
+    assert_eq!(exit_for(CloseReason::Dismissed, look), CardMotion::Slide);
+    assert_eq!(exit_for(CloseReason::Expired, look), CardMotion::Drop);
+    assert_eq!(exit_for(CloseReason::Closed, look), look);
+    assert_eq!(exit_for(CloseReason::Evicted, look), look);
+    let mut motion = Motion::new(&tokens(Curve::Spring, CardMotion::Fade), Anchor::TopRight);
+    let t0 = Instant::now();
+    let three = stack_of(&[1, 2, 3], Pad::ZERO);
+    motion.retarget(&empty(), &three, t0);
+    let t1 = at(t0, 400);
+    motion.settle(t1);
+    // 3 dismissed, 2 expired at once; 1 stays.
+    motion.retarget_exits(
+        &three,
+        &stack_of(&[1], Pad::ZERO),
+        t1,
+        &[(3, CardMotion::Slide), (2, CardMotion::Drop)],
+    );
+    let mut styles = motion.ghost_styles();
+    styles.sort_by_key(|style| *style as u8);
+    let mut want = vec![CardMotion::Slide, CardMotion::Drop];
+    want.sort_by_key(|style| *style as u8);
+    assert_eq!(styles, want);
+    // Mid-exit the slide has moved sideways, the glide upward.
+    let mid = at(t1, 100);
+    let slide = Pose::of(CardMotion::Slide, 0.5, true);
+    let glide = Pose::of(CardMotion::Drop, 0.5, true);
+    assert!(slide.dx != 0 && slide.dy == 0, "{slide:?}");
+    assert!(glide.dy < 0 && glide.dx == 0, "{glide:?}");
+    assert!(motion.active());
+    // Every exit lands, and then nothing is left moving.
+    assert!(motion.settle(at(mid, 2_000)));
+    assert!(!motion.active());
+}
+
+/// With reduced motion (`motion = "none"`) a closed card simply goes: no
+/// ghost, no frame.
+#[test]
+fn reduced_motion_removes_a_dismissed_card_at_once() {
+    let mut motion = Motion::new(&MotionTokens::default(), Anchor::TopRight);
+    let t0 = Instant::now();
+    motion.retarget_exits(
+        &stack_of(&[1, 2], Pad::ZERO),
+        &stack_of(&[1], Pad::ZERO),
+        t0,
+        &[(2, CardMotion::Slide)],
+    );
+    assert!(!motion.active());
+    assert!(motion.ghost_styles().is_empty());
+}

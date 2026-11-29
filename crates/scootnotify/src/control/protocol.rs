@@ -99,6 +99,10 @@ pub enum Request<'a> {
     /// ok. A request carrying both an `id` and `"all":true` (only over
     /// the raw socket; the CLI refuses the combination) dismisses that id.
     Dismiss { id: Option<u32>, all: bool },
+    /// "Go" to card `id` as a click on its body does: focus the window it
+    /// came from (under scoot), then invoke `default`, or dismiss without
+    /// one. The newest card without an id. Unknown ids are refused loudly.
+    Go { id: Option<u32> },
     /// Run card `id`'s `action` as a click would (`default` when absent),
     /// emitting `ActionInvoked` and closing with reason 2 unless the card
     /// is `resident`. Unknown ids and unknown keys are refused loudly.
@@ -277,6 +281,7 @@ impl Request<'_> {
         match self {
             Self::List => "list",
             Self::Dismiss { .. } => "dismiss",
+            Self::Go { .. } => "go",
             Self::Invoke { .. } => "invoke",
             Self::Reload { .. } => "reload",
             Self::Subscribe { .. } => "subscribe",
@@ -357,6 +362,7 @@ impl Request<'_> {
                 line.id = *id;
                 line.all = (*all).then_some(true);
             }
+            Self::Go { id } => line.id = *id,
             Self::Invoke { id, action } => {
                 line.id = Some(*id);
                 line.action = Some(action.as_ref());
@@ -563,6 +569,12 @@ pub fn parse(line: &[u8]) -> Result<Request<'_>, RequestError> {
                 None => Err(RequestError::NoId),
             }
         }
+        "go" => match envelope.id {
+            Some(value) => Ok(Request::Go {
+                id: Some(read_id(&value).ok_or(RequestError::BadId)?),
+            }),
+            None => Ok(Request::Go { id: None }),
+        },
         "invoke" => {
             // A history entry instead of a live id: `entry` wins only when
             // no `id` is given (the CLI never sends both).
@@ -716,6 +728,22 @@ pub struct NotificationView<'a> {
     pub expires: Option<u64>,
     /// The pinned output, or `None` where the compositor chooses.
     pub output: Option<&'a str>,
+    /// The window the card came from and its column (what a click
+    /// focuses), resolved against scoot's windows when `list` asks:
+    /// `scoot msg action focus-window-id WINDOW` goes there. Absent where
+    /// it is not known, and always in `notify` events (an arrival never
+    /// waits on scoot).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<SourceView>,
+}
+
+/// Where a card came from, in the JSON view.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct SourceView {
+    /// The scoot window id.
+    pub window: u64,
+    /// Its column, 1-based left to right on its workspace (0: floating).
+    pub column: u32,
 }
 
 /// The JSON view of one live card: `list` shows these, `notify` events
@@ -725,6 +753,7 @@ pub fn view<'a>(
     now: Instant,
     now_ms: u64,
     output: Option<&'a str>,
+    source: Option<crate::origin::Source>,
 ) -> NotificationView<'a> {
     NotificationView {
         id: note.id,
@@ -746,7 +775,7 @@ pub fn view<'a>(
                 label: &pair.label,
             })
             .collect(),
-        icon: match &note.icon {
+        icon: match note.shown_icon() {
             crate::model::store::Icon::None => None,
             crate::model::store::Icon::Name(name) => Some(IconView {
                 kind: "name",
@@ -772,6 +801,10 @@ pub fn view<'a>(
             )
         }),
         output,
+        source: source.map(|source| SourceView {
+            window: source.window,
+            column: source.column,
+        }),
     }
 }
 

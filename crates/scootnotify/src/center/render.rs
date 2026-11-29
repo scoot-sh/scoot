@@ -11,12 +11,14 @@ use scootui::color::Color;
 use scootui::paint::{Canvas, Shadow, Span};
 use scootui::text::Text;
 
-use super::layout::{self as lay, FOCUS_INSET, FOCUS_RADIUS, GLYPH_PX, KNOB, Panel, Row, RowKind};
+use super::layout::{
+    self as lay, FOCUS_INSET, FOCUS_RADIUS, GLYPH_PX, KNOB, Panel, Row, RowKind, TILE_RADIUS,
+};
 use super::nav::Target;
 use crate::config::Config;
 use crate::look::{Look, ShadowStyle};
 use crate::view::dev::Dev;
-use crate::view::layout::{self as card, Rect, TILE_RADIUS};
+use crate::view::layout::{self as card, Rect};
 use crate::view::render::{
     BODY_INK, Ink, fill_card, fill_gradient, paint_cross, paint_line, region,
 };
@@ -146,6 +148,7 @@ pub fn paint(
     let title_ink = Ink {
         strikes: look.title_strikes(),
         tracking: look.title_tracking(),
+        heavy: scootui::text::Face::Bold,
     };
     let small = dev.len(TILE_RADIUS.min(panel.radius));
     // Matched by predicate, so no target is built (cloned) per frame.

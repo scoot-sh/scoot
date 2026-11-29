@@ -24,6 +24,14 @@
 //! text is measured with the face it is drawn with. The face is loaded by
 //! the caller once, at load or reload; nothing here reads a file.
 //!
+//! ## A medium face
+//!
+//! [`Text::with_medium`] adds a medium face (about weight 550: a variable
+//! font's `wght` axis set there, or a SemiBold or Medium file of the
+//! family). [`Face::Medium`] draws from it the way [`Face::Bold`] draws from
+//! the bold face, and falls back to [`Face::Bold`] (then regular) without
+//! one, so a family with no medium file draws what a bold title always drew.
+//!
 //! ## Tabular digits
 //!
 //! A [`Run`] with [`Digits::Tabular`] lays every digit `0` to `9` out at
@@ -96,6 +104,8 @@ pub const MAX_RASTER: usize = 4 * 1024 * 1024;
 
 /// The bold face's font index: past the fallbacks, so no key collides.
 const BOLD: usize = MAX_FALLBACKS + 1;
+/// The medium face's font index: past the bold one.
+const MEDIUM: usize = MAX_FALLBACKS + 2;
 
 /// Which face of the family a run is drawn in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -104,6 +114,8 @@ pub enum Face {
     Regular,
     /// The bold file if the text has one, else the regular face.
     Bold,
+    /// The medium face (about 550) if the text has one, else [`Face::Bold`].
+    Medium,
 }
 
 /// One cached glyph: its coverage at `arena[offset..offset + w × h]`, and
@@ -154,9 +166,11 @@ pub struct Text {
     fallbacks: Vec<FontArc>,
     /// The primary family's bold face, if one was found.
     bold: Option<FontArc>,
-    /// The widest digit of each face (regular, bold), found when the chain
-    /// is set: what a [`Digits::Tabular`] run advances its digits by.
-    widest: [Option<Widest>; 2],
+    /// The primary family's medium face, if one was found.
+    medium: Option<FontArc>,
+    /// The widest digit of each face (regular, bold, medium), found when the
+    /// chain is set: what a [`Digits::Tabular`] run advances its digits by.
+    widest: [Option<Widest>; 3],
     /// Sorted by `key`.
     entries: Vec<Cached>,
     arena: Vec<u8>,
@@ -199,7 +213,8 @@ impl Text {
             primary,
             fallbacks,
             bold: None,
-            widest: [None; 2],
+            medium: None,
+            widest: [None; 3],
             entries: Vec::new(),
             arena: Vec::new(),
             #[cfg(feature = "icons")]
@@ -222,11 +237,45 @@ impl Text {
         self.bold.is_some()
     }
 
-    /// Font `index`: 0 the primary, then the fallbacks, then [`BOLD`]. An
-    /// index with no font behind it is the primary (none is ever made).
+    /// This text with `medium` as the medium face of its family.
+    pub fn with_medium(mut self, medium: FontArc) -> Self {
+        self.medium = Some(medium);
+        self.refresh_widest();
+        self
+    }
+
+    /// Whether some font of the chain has a glyph for `c` (else it draws as
+    /// the primary's `.notdef` box): what a caller asks before choosing a
+    /// symbol it can fall back from. Allocates nothing.
+    pub fn has_glyph(&self, c: char) -> bool {
+        self.primary.glyph_id(c).0 != 0 || self.fallbacks.iter().any(|font| font.glyph_id(c).0 != 0)
+    }
+
+    /// Whether [`Face::Medium`] draws a face of its own (else it is
+    /// [`Face::Bold`]).
+    pub fn has_medium(&self) -> bool {
+        self.medium.is_some()
+    }
+
+    /// Whether `face` draws a real face heavier than regular: what a caller
+    /// that strikes glyphs again for weight asks before striking.
+    pub fn has_weight(&self, face: Face) -> bool {
+        match face {
+            Face::Regular => false,
+            Face::Bold => self.has_bold(),
+            Face::Medium => self.has_medium() || self.has_bold(),
+        }
+    }
+
+    /// Font `index`: 0 the primary, then the fallbacks, then [`BOLD`] and
+    /// [`MEDIUM`]. An index with no font behind it is the primary (none is
+    /// ever made).
     fn face(&self, index: usize) -> &FontArc {
         if index == BOLD {
             return self.bold.as_ref().unwrap_or(&self.primary);
+        }
+        if index == MEDIUM {
+            return self.medium.as_ref().unwrap_or(&self.primary);
         }
         match index.checked_sub(1) {
             None => &self.primary,
@@ -244,7 +293,16 @@ impl Text {
     fn resolve(&self, c: char, em: f32, face: Face) -> Resolved {
         let mut index = 0;
         let mut id = self.primary.glyph_id(c);
-        if face == Face::Bold
+        if face == Face::Medium
+            && let Some(medium) = &self.medium
+        {
+            let found = medium.glyph_id(c);
+            if found.0 != 0 {
+                (index, id) = (MEDIUM, found);
+            }
+        }
+        // Medium without a face of its own (or without this glyph) is bold.
+        if (face == Face::Bold || (face == Face::Medium && index != MEDIUM))
             && let Some(bold) = &self.bold
         {
             let found = bold.glyph_id(c);

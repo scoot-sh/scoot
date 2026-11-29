@@ -415,7 +415,7 @@ fn the_buffer_is_the_surface_times_the_scale_at_every_scale() {
         // On screen the ring spans the card's logical width times the scale.
         let (x0, _, x1, _) = ring_box(&session).expect("the card");
         let drawn = x1 - x0 + 1;
-        let want = scaled(380, v120);
+        let want = scaled(400, v120);
         assert!(
             drawn.abs_diff(want) <= 2,
             "{scale}: the card is {drawn} px wide on screen, {want} expected"
@@ -462,11 +462,13 @@ fn a_click_lands_on_the_card_at_a_fractional_scale() {
         ring_box(&session).is_some(),
         "a click beside it keeps the card"
     );
-    // The first button: the bottom row of the card, left side.
+    // The first button: in the text column beside the tile, the row above
+    // the meta line (pad 16, meta line about 17, 8 above it, then the
+    // 26-tall button).
     let reply = session.scoot_ipc(&format!(
         r#"{{"type":"click","x":{},"y":{},"button":"left"}}"#,
-        logical(x0) + 30,
-        logical(y1) - 20
+        logical(x0) + 90,
+        logical(y1) - 54
     ));
     assert_eq!(reply["type"], "ok", "{reply}");
     let start = Instant::now();
@@ -559,7 +561,7 @@ fn a_sliding_card_lands_on_the_static_pixels_at_a_fractional_scale() {
     // At rest the ring is the static ring: one box, the card's width times
     // the scale.
     let (x0, y0, x1, _) = ring_box(&session).expect("the card");
-    assert!((x1 - x0 + 1).abs_diff(scaled(380, 180)) <= 2);
+    assert!((x1 - x0 + 1).abs_diff(scaled(400, 180)) <= 2);
     // 12 logical px from the top edge, at 1.5x.
     assert_eq!(y0, scaled(12, 180), "the card's top edge");
     kill(server);

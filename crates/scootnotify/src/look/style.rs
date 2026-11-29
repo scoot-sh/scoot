@@ -18,8 +18,9 @@ pub const PILL_RADIUS: u32 = 36;
 /// The extra room, in logical pixels, a pill keeps between its curved
 /// ends and the content (text, progress bar, buttons) on each side.
 pub const PILL_INSET: u32 = 8;
-/// The default summary weight: bold, drawn the way it always was.
-pub const DEFAULT_TITLE_WEIGHT: u16 = 700;
+/// The default summary weight: medium (550), drawn in the family's medium
+/// face, else its bold face (what a summary drew before the medium face).
+pub const DEFAULT_TITLE_WEIGHT: u16 = 550;
 /// The accent marker's stripe, in logical pixels.
 pub const STRIPE_PX: u32 = 3;
 /// The dot's diameter, in logical pixels.
@@ -83,6 +84,17 @@ impl CardShape {
 /// 700 two (bold: what a summary always was), 701 to 900 three. With a bold
 /// face the face is the second strike: 501 to 700 draw the bold face once,
 /// 701 to 900 draw it twice, 1 px apart.
+/// The face the summary draws in at `title.weight`: 501 to 650 the medium
+/// face ([`Face::Medium`], which is the bold face when the family has no
+/// medium one), 651 and up the bold face. At 500 and under the summary has
+/// no weight to draw ([`title_strikes`] is 1 and no run is bold).
+pub fn title_face(weight: u16) -> scootui::text::Face {
+    match weight {
+        0..=650 => scootui::text::Face::Medium,
+        _ => scootui::text::Face::Bold,
+    }
+}
+
 pub fn title_strikes(weight: u16) -> u8 {
     match weight {
         0..=500 => 1,
@@ -115,13 +127,13 @@ impl Accent {
 
 /// The accent's OKLCH chroma: colorful enough to tell apps apart, quiet
 /// enough to sit on any look.
-pub const ACCENT_CHROMA: f64 = 0.12;
+pub const ACCENT_CHROMA: f64 = 0.14;
 /// The contrast an app tile keeps against the card surface (WCAG's 3:1
 /// for a graphical object).
 pub const TILE_CONTRAST: f64 = 3.0;
 
-/// The color an app's cards carry, from its name: `oklch(L, 0.12, hue)`
-/// with the hue from [`name_hash`], stable across runs and machines and
+/// The color an app's cards carry, from its name: `oklch(L, 0.14, hue)`
+/// with the hue from [`app_hue`], stable across runs and machines and
 /// case-insensitive in ASCII. `L` is the lightness nearest 0.60 (0.30 to
 /// 0.85 in 0.01 steps, nearer first, the darker first on a tie) at which
 /// the tile reaches [`TILE_CONTRAST`] on `surface` and the better of `fg`
@@ -137,7 +149,53 @@ pub fn app_accent(app: &str, surface: Color, fg: Color) -> Option<Accent> {
     if app.trim().is_empty() {
         return None;
     }
-    Some(accent_for_hue(name_hash(app) % 360, surface, fg))
+    Some(accent_for_hue(app_hue(app), surface, fg))
+}
+
+/// Hand-picked hues (OKLCH degrees) for apps a desktop shows most, so the
+/// usual neighbors in a stack read apart at a glance (a hash put `foot`,
+/// `scoot` and `claude` within 30° of each other). Matched on the trimmed,
+/// ASCII-lowercased name, or its last dot-separated part
+/// (`org.mozilla.firefox`). Every hue here is one of the [`HUE_STEPS`]
+/// steps an unknown app can land on, so an unknown app either shares a
+/// listed app's color exactly or sits at least 30° from every one, never a
+/// near miss.
+pub const KNOWN_HUES: [(&str, u32); 14] = [
+    ("foot", 345),
+    ("kitty", 345),
+    ("alacritty", 345),
+    ("wezterm", 345),
+    ("scoot", 285),
+    ("scootnotify", 285),
+    ("claude", 45),
+    ("firefox", 15),
+    ("thunderbird", 255),
+    ("slack", 315),
+    ("discord", 225),
+    ("spotify", 135),
+    ("upower", 75),
+    ("code", 165),
+];
+
+/// How many hue steps an unknown app's hash lands in: 30° apart from
+/// [`HUE_OFFSET`], so two apps either share a color or differ clearly,
+/// never by a few degrees.
+pub const HUE_STEPS: u32 = 12;
+/// The first hue step, in degrees: 15, 45, ... 345.
+pub const HUE_OFFSET: u32 = 15;
+
+/// An app's hue in OKLCH degrees: [`KNOWN_HUES`] when it is listed, else
+/// one of [`HUE_STEPS`] steps from [`name_hash`].
+pub fn app_hue(app: &str) -> u32 {
+    let name = app.trim();
+    let tail = name.rsplit('.').next().unwrap_or(name);
+    KNOWN_HUES
+        .iter()
+        .find(|(known, _)| known.eq_ignore_ascii_case(name) || known.eq_ignore_ascii_case(tail))
+        .map_or_else(
+            || (name_hash(app) % HUE_STEPS) * (360 / HUE_STEPS) + HUE_OFFSET,
+            |(_, hue)| *hue,
+        )
 }
 
 /// [`app_accent`]'s search for one hue, 0 to 359 degrees.

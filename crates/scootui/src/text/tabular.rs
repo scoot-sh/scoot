@@ -79,6 +79,7 @@ pub(super) const fn slot(face: Face) -> usize {
     match face {
         Face::Regular => 0,
         Face::Bold => 1,
+        Face::Medium => 2,
     }
 }
 
@@ -109,6 +110,7 @@ impl Text {
         self.widest = [
             self.find_widest(Face::Regular),
             self.find_widest(Face::Bold),
+            self.find_widest(Face::Medium),
         ];
     }
 

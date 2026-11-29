@@ -464,3 +464,70 @@ fn a_stroke_clipped_by_the_canvas_draws_its_visible_part() {
         }
     }
 }
+
+#[test]
+fn a_rounded_blit_cuts_its_corners_and_keeps_its_middle() {
+    let side = 20u32;
+    let image = vec![255u8; side as usize * side as usize * 4];
+    let mut pixels = vec![0u8; 24 * 24 * 4];
+    let mut canvas = Canvas::new(&mut pixels, 24, 24).unwrap();
+    canvas.blit_rounded(2, 2, side, &image, 6, Span { x: 0, width: 24 });
+    let alpha = |x: usize, y: usize| pixels[(y * 24 + x) * 4 + 3];
+    // The very corner is outside the arc, the middle and the edge midpoints opaque.
+    assert_eq!(alpha(2, 2), 0);
+    assert_eq!(alpha(12, 12), 255);
+    assert_eq!(alpha(2, 12), 255);
+    assert_eq!(alpha(12, 2), 255);
+    // A pixel on the arc is partly covered.
+    let arc = alpha(3, 4);
+    assert!(arc > 0 && arc < 255, "{arc}");
+    // Outside the square nothing is drawn.
+    assert_eq!(alpha(1, 12), 0);
+    assert_eq!(alpha(22, 12), 0);
+}
+
+#[test]
+fn a_rounded_blit_of_too_few_pixels_or_no_side_draws_nothing() {
+    let mut pixels = vec![0u8; 8 * 8 * 4];
+    let mut canvas = Canvas::new(&mut pixels, 8, 8).unwrap();
+    canvas.blit_rounded(0, 0, 4, &[255; 12], 2, Span { x: 0, width: 8 });
+    canvas.blit_rounded(0, 0, 0, &[], 2, Span { x: 0, width: 8 });
+    // Clipped at the canvas edge, never a panic.
+    canvas.blit_rounded(6, 6, 4, &[255; 64], 2, Span { x: 0, width: 8 });
+    canvas.blit_rounded(u32::MAX - 1, 0, 4, &[255; 64], 2, Span { x: 0, width: 8 });
+    assert!(pixels[..6 * 8 * 4].iter().all(|b| *b == 0));
+}
+
+#[test]
+fn a_horizontal_fade_is_strongest_at_the_left_and_stops_at_its_reach() {
+    let mut pixels = vec![0u8; 40 * 12 * 4];
+    let mut canvas = Canvas::new(&mut pixels, 40, 12).unwrap();
+    let rect = Rect {
+        x: 0,
+        y: 0,
+        width: 40,
+        height: 12,
+    };
+    canvas.fill_rounded_hfade(rect, 4, Color { r: 255, g: 0, b: 0 }, 200, 20);
+    let alpha = |x: usize, y: usize| pixels[(y * 40 + x) * 4 + 3];
+    assert!(alpha(1, 6) > alpha(10, 6) && alpha(10, 6) > alpha(18, 6));
+    assert!(alpha(1, 6) <= 200);
+    assert_eq!(alpha(25, 6), 0, "nothing past the reach");
+    assert_eq!(alpha(0, 0), 0, "the rounded corner stays clear");
+    // Degenerate input draws nothing, never a panic.
+    let mut tiny = vec![0u8; 4 * 4 * 4];
+    let mut canvas = Canvas::new(&mut tiny, 4, 4).unwrap();
+    canvas.fill_rounded_hfade(
+        Rect {
+            x: 2,
+            y: 2,
+            width: 9,
+            height: 9,
+        },
+        3,
+        Color { r: 1, g: 2, b: 3 },
+        255,
+        50,
+    );
+    canvas.fill_rounded_hfade(rect, 4, Color { r: 1, g: 2, b: 3 }, 0, 20);
+}

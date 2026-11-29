@@ -1,62 +1,114 @@
 <script setup lang="ts">
 // scootnotify (crates/scootnotify/src/view/layout.rs, render.rs): one
 // overlay surface in the corner, below the bar, margin 12; cards newest
-// first, 10 apart, and under a stack of two or more a "N more · Clear all"
-// pill on the anchored side. A card (NATIVE_CARD in tokens/notify.ts): a
-// 1 px ring in the ladder's hairline (critical: urgent), a header row (a
-// 20 px app tile in the app's OKLCH accent, the app name, the absolute time,
-// a close glyph), a hairline rule, the summary in bold over the body, a
-// rounded progress bar, then quiet buttons (the first filled with the app
-// accent at the ladder's selected step, the rest unfilled).
+// first, 12 apart, and under a stack of two or more a "N more · Clear all"
+// pill on the anchored side. The card is the Wash card (NATIVE_CARD in
+// tokens/notify.ts; dev/design/notification-thesis.md): no header row and
+// no rule; a 36 px app tile with a soft halo of the app's color at the left,
+// the app's color washed faintly into the fill, the summary at 550 over the
+// body, a rounded progress bar, quiet buttons, and a meta line last
+// ("app · now"). Under the pointer the card lifts, the meta line reads
+// "Go to app →" and a close button shows in the top-right corner.
 //
-// Aspirational (gap:notify-header-card, lab.notify-card = "header") adds
-// what scootnotify does not draw yet: a 550 title (gap:font-weights), a
-// 44 px image at the right, a lit top edge and a second shadow layer, and
-// color emoji (gap:color-emoji).
+// lab.notify-direction: "deck" draws scootnotify's opt-in `stack = "deck"`
+// (native); "tether" adds a column map under each card (gap:notify-tether,
+// not native). Native but not mocked here: the exit motions (a dismissed
+// card slides to the edge, an expired one glides up toward the bar).
 import { computed } from "vue"
 import { OUTPUTS, state } from "../state"
 import { contrastRatio, luminance, mix, rgba } from "../tokens/color"
 import { cardAccent, NATIVE_CARD as C, nativeColors, primaryFill } from "../tokens/notify"
 import { cssEasing } from "./motion"
+import NotifyCardBody from "./NotifyCardBody.vue"
 import { cornerShape, surfaceStyle, useTheme } from "./theme"
 
 const t = useTheme()
-const aspire = computed(() => t.value.fx("notify-header-card") && t.value.lab["notify-card"] === "header")
 
 interface Card {
   id: string
   app: string
+  /** The column the sender's window sits in (tether). */
+  column?: number
   summary: string
   body?: string
   emoji?: string
-  time: string
+  /** Minutes since arrival: the relative label. */
+  ago: number
   urgency: "low" | "normal" | "critical"
   image?: boolean
+  /** The app sent an icon (the tile shows it, not the letter). */
+  icon?: string
   progress?: number
   actions?: string[]
 }
 
-// The same three cards the native screenshots send (dev/design/scootnotify.md).
-const CARDS: Card[] = [
-  { id: "n1", app: "Screenshot", summary: "Screenshot saved", body: "2026-11-28-210612.png in Pictures", time: "21:06", urgency: "normal", image: true, actions: ["Open", "Copy path"] },
-  { id: "n2", app: "foot", summary: "cargo build", body: "Compiling <b>scootbar</b>, 212 of 336 crates", emoji: "☕", time: "21:05", urgency: "low", progress: 63 },
-  { id: "n3", app: "UPower", summary: "Battery low", body: "10% remaining. Plug in soon, or the session suspends at 5%.", time: "21:01", urgency: "critical" },
-]
+// The battery icon UPower sends in the samples (the native shots send the
+// same drawing as a PNG, scratch battery-icon.py).
+const BATTERY_ICON = `url("data:image/svg+xml,${encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'><rect width='36' height='36' rx='9' fill='#2f9e5b'/><rect x='7' y='12' width='19' height='12' rx='2.5' fill='none' stroke='#fff' stroke-width='2'/><rect x='27' y='15.5' width='2.5' height='5' rx='1' fill='#fff'/><rect x='9.5' y='14.5' width='3.5' height='7' rx='1' fill='#ff5a4e'/></svg>")}") center / cover`
 
-const CLOSE = "M5 5 19 19M19 5 5 19"
+// The thesis's samples, in the order the native screenshots send them: an
+// agent waiting, a compositor event, a build in a terminal (all within a few
+// seconds, so one "now"); then the build turns into its result in place and
+// a critical battery warning with an icon arrives.
+const AGENT: Card = { id: "agent", app: "claude", column: 4, summary: "Waiting for your approval", body: "<b>git push</b> to feat/notify-thesis", ago: 0, urgency: "normal", actions: ["Review"] }
+const SHOT: Card = { id: "shot", app: "scoot", column: 3, summary: "Screenshot of column 3 saved", body: "~/Pictures/scoot/column-3.png", ago: 0, urgency: "normal", image: true, actions: ["Open", "Copy path"] }
+const BUILD: Card = { id: "build", app: "foot", column: 2, summary: "cargo build --release", body: "Compiling <b>scootnotify</b> · 212 of 336", ago: 0, urgency: "normal", progress: 63 }
+const DONE: Card = { id: "build", app: "foot", column: 2, summary: "Build finished", body: "scootnotify · 0 warnings · 1m 12s", ago: 0, urgency: "normal" }
+const POWER: Card = { id: "power", app: "UPower", summary: "Battery at 6%", body: "Suspending at 5%. Plug in now.", ago: 0, urgency: "critical", icon: BATTERY_ICON }
+
+/** The live cards, newest first, after the first `count` sample events. */
+function liveAfter(count: number): Card[] {
+  const live: Card[] = []
+  if (count >= 1) live.unshift(AGENT)
+  if (count >= 2) live.unshift(SHOT)
+  if (count >= 3) live.unshift(BUILD)
+  if (count >= 4) {
+    // A replace keeps its place (the morph); the critical goes on top.
+    live[live.indexOf(BUILD)] = DONE
+    live.unshift(POWER)
+  }
+  return live
+}
+
+/** The relative label of view/clock.rs: "now", "Nm", then the clock time. */
+function relative(ago: number): string {
+  if (ago < 1) return "now"
+  if (ago < 60) return `${ago}m`
+  return "20:52"
+}
 
 const n = computed(() => t.value.notify)
-// state.notifyCount cards; the rest fold into the overflow pill.
-const shown = computed(() => CARDS.slice(0, Math.max(1, Math.min(CARDS.length, state.notifyCount))))
-const hidden = computed(() => 2 + CARDS.length - shown.value.length)
+const direction = computed(() => t.value.lab["notify-direction"] ?? "wash")
+const deck = computed(() => direction.value === "deck")
+const tether = computed(() => direction.value === "tether" && t.value.fx("notify-tether"))
+const fanned = computed(() => !deck.value || state.notifyFan)
+// state.notifyCount sample events; past the three shown (the default
+// max_visible), the rest fold into the overflow pill, as the native stack.
+const live = computed(() => liveAfter(Math.max(1, state.notifyCount)))
+const shown = computed(() => live.value.slice(0, 3))
+const hidden = computed(() => live.value.length - shown.value.length)
+// The deck: critical cards break out and show in full above it; the rest
+// collapse behind the newest, at most two sheets deep.
+const broken = computed(() => (deck.value ? shown.value.filter((c) => c.urgency === "critical") : []))
+const decked = computed(() => (deck.value ? shown.value.filter((c) => c.urgency !== "critical") : shown.value))
+/** Each card's time, blank when the card above says the same (dedupe_times). */
+const times = computed(() => {
+  const out: Record<string, string> = {}
+  let last = ""
+  for (const c of [...broken.value, ...decked.value]) {
+    const label = relative(c.ago)
+    out[c.id] = label === last ? "" : label
+    last = label
+  }
+  return out
+})
 const lineH = computed(() => Math.ceil(n.value.fontSize * 1.18 + 4))
 const meta = computed(() => n.value.fontSize * C.metaScale)
 const col = computed(() => nativeColors(n.value.colors.surface, n.value.colors.foreground, n.value.colors.dim))
 const R = computed(() => (n.value.shape === "pill" ? 36 : n.value.radius))
 const inner = (r: number) => `${Math.min(r, R.value)}px`
-const light = computed(() => luminance(n.value.colors.surface) > 0.4)
-const weight = computed(() => (aspire.value && t.value.fx("font-weights") ? 550 : 700))
-const emoji = computed(() => aspire.value && t.value.fx("color-emoji") && !!t.value.lab["color-emoji"])
+const light = computed(() => luminance(n.value.colors.surface) > 0.2)
+const emoji = computed(() => t.value.fx("color-emoji") && !!t.value.lab["color-emoji"])
 
 function accent(c: Card) {
   const nn = n.value
@@ -89,27 +141,36 @@ const stackStyle = computed(() => {
     lineHeight: `${lineH.value}px`,
     fontFamily: "var(--font-ui)",
     color: c.fg,
+    "--fg": c.fg,
     "--meta": `${meta.value}px`,
     "--body": c.body,
     "--faint": c.faint,
     "--hair": c.hairline,
     "--hover": c.hover,
-    "--title-weight": String(weight.value),
+    "--title-weight": "550",
+    "--badge": `${C.badge.size}px`,
+    "--badge-out": `${-C.badge.overlap}px`,
     "--r-tile": inner(C.tileRadius),
     "--r-btn": inner(C.button.radius),
   }
 })
 
+/** The pointer is on this card (the lab's stand-in: state.notifyHover). */
+const hoveredId = computed(() => (state.notifyHover >= 0 ? (shown.value[state.notifyHover]?.id ?? null) : null))
+
 function cardStyle(c: Card, i: number) {
   const nn = n.value
   const ring = c.urgency === "critical" ? nn.colors.urgent : col.value.hairline
+  const a = accent(c)
   const s: Record<string, string> = {
     borderRadius: `${R.value}px`,
     padding: `${C.pad}px`,
-    "--accent-fill": accent(c).fill,
-    "--accent-ink": accent(c).ink,
-    "--primary": primaryFill(nn.colors.surface, accent(c).fill),
-    "--primary-hover": primaryFill(nn.colors.surface, accent(c).fill, true),
+    "--accent-fill": a.fill,
+    "--accent-ink": a.ink,
+    "--card-fill": nn.fillStops[0],
+    "--glow": rgba(a.fill, light.value ? 120 / 255 : 191 / 255),
+    "--primary": primaryFill(nn.colors.surface, a.fill),
+    "--primary-hover": primaryFill(nn.colors.surface, a.fill, true),
     ...surfaceStyle(t.value, {
       fill: nn.colors.surface,
       stops: nn.fillStops,
@@ -121,10 +182,35 @@ function cardStyle(c: Card, i: number) {
     }),
     ...cornerShape(t.value),
   }
-  if (aspire.value) {
-    const extra = [`0 12px 32px ${rgba("#000000", light.value ? 0.14 : 0.4)}`]
-    if (!light.value) extra.unshift(`inset 0 1px 0 0 ${rgba("#ffffff", 0.06)}`)
-    s.boxShadow = [s.boxShadow, ...extra].filter((x) => x && x !== "none").join(", ")
+  // The wash: the app's color across the card's left (WASH_ALPHA at the
+  // edge, gone WASH_REACH_PCT across) over the look's fill; the fill lifted
+  // (half a hover step of the foreground) under the pointer.
+  const lifted = hoveredId.value === c.id
+  const lift = (x: string) => (lifted ? mix(x, nn.colors.foreground, 10) : x)
+  const [topStop, bottomStop] = nn.fillStops
+  const fill = `linear-gradient(${rgba(lift(topStop), nn.opacity)}, ${rgba(lift(bottomStop), nn.opacity)})`
+  const wash = nn.appAccent ? `linear-gradient(90deg, ${rgba(a.fill, C.wash / 255)}, transparent ${C.washReach}%), ` : ""
+  s.background = wash + fill
+  // Contact plus ambient shadow, and the lit top edge on dark looks.
+  const extra = []
+  if (!light.value) extra.push(`inset 0 1px 0 0 ${rgba("#ffffff", 22 / 255)}`)
+  if (nn.shadow === "soft" || nn.shadow === "deep") extra.push(`0 1px 3px ${rgba("#000000", 56 / 255)}`)
+  s.boxShadow = [s.boxShadow, ...extra].filter((x) => x && x !== "none").join(", ")
+  if (deck.value && !fanned.value && c.urgency !== "critical") {
+    const k = decked.value.indexOf(c)
+    if (k > 0) {
+      // A sheet: the card's own edge, 9 px lower and 8 px narrower a side per level.
+      s.position = "absolute"
+      s.top = "0"
+      s.left = `${8 * k}px`
+      s.right = `${8 * k}px`
+      s.height = "100%"
+      s.transform = `translateY(${k * 9}px)`
+      s.zIndex = String(10 - k)
+      s.opacity = k > 2 ? "0" : "1"
+    } else {
+      s.zIndex = "10"
+    }
   }
   if (nn.motion !== "none") {
     s.animation = `card-${nn.enter} ${nn.motionMs}ms ${cssEasing(nn.motion === "spring" ? "spring" : "ease-out", nn.bounce)} ${i * 60}ms both`
@@ -138,6 +224,14 @@ const track = computed(() => {
   return contrastRatio(k.accent, k.dim) >= 3 ? k.dim : mix(k.surface, k.foreground, 32)
 })
 const thumb = computed(() => (t.value.wallpaperUrl ? `url("${t.value.wallpaperUrl}") 70% 60% / 600%` : t.value.r.palette.accent))
+const deckStyle = computed(() => ({
+  position: "relative" as const,
+  width: "100%",
+  display: "flex",
+  flexDirection: "column" as const,
+  gap: `${C.gap}px`,
+  paddingBottom: deck.value && !fanned.value ? `${Math.min(2, decked.value.length - 1) * 9}px` : "0",
+}))
 const pillStyle = computed(() => ({
   ...surfaceStyle(t.value, { fill: n.value.colors.surface, stops: n.value.fillStops, opacity: n.value.opacity, shadow: "none", glowTint: col.value.hairline, border: { width: C.ring, color: col.value.hairline, keep: true }, surface: "notifications", capsule: true }),
   height: `${C.pill.height}px`,
@@ -149,32 +243,16 @@ defineExpose({ OUTPUTS })
 
 <template>
   <div class="stack" :style="stackStyle" data-surface="notifications">
-    <article v-for="(c, i) in shown" :key="c.id" class="card" :class="[c.urgency, `mark-${n.mark}`]" :style="cardStyle(c, i)">
-      <i v-if="n.mark === 'stripe'" class="stripe" />
-      <header class="head">
-        <span class="tile">{{ c.urgency === "critical" ? "!" : c.app[0]!.toUpperCase() }}</span>
-        <i v-if="n.mark === 'dot'" class="dot" />
-        <span class="app">{{ c.app }}</span>
-        <span class="time">{{ c.time }}</span>
-        <button type="button" class="close" aria-label="Dismiss">
-          <svg viewBox="0 0 24 24" :width="C.closeGlyph" :height="C.closeGlyph" aria-hidden="true"><path :d="CLOSE" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none" /></svg>
-        </button>
-      </header>
-      <i class="rule" />
-      <div class="content">
-        <div class="text">
-          <div class="summary">{{ c.summary }}</div>
-          <!-- eslint-disable-next-line vue/no-v-html -- fixed sample markup -->
-          <div v-if="c.body" class="body"><span v-html="c.body" /><template v-if="c.emoji && emoji">&nbsp;{{ c.emoji }}</template></div>
-        </div>
-        <span v-if="c.image && aspire" class="image" :style="{ background: thumb }" />
-      </div>
-      <div v-if="c.progress !== undefined" class="progress" :style="{ background: track }"><i :style="{ width: `${c.progress}%`, background: n.colors.accent }" /></div>
-      <div v-if="c.actions" class="actions">
-        <button v-for="(a, k) in c.actions" :key="a" type="button" class="btn" :class="{ primary: k === 0 }">{{ a }}</button>
-      </div>
+    <article v-for="(c, i) in broken" :key="c.id" class="card" :class="[c.urgency, `mark-${n.mark}`]" :style="cardStyle(c, i)">
+      <NotifyCardBody :c="c" :time="times[c.id] ?? ''" :emoji="emoji" :thumb="thumb" :track="track" :accent-color="n.colors.accent" :mark="n.mark" :hovered="hoveredId === c.id" />
     </article>
-    <div v-if="shown.length + hidden >= 2" class="pill" :style="pillStyle"><span v-if="hidden" class="more">{{ hidden }} more</span><span v-if="hidden" class="more">·</span><span class="clear">Clear all</span></div>
+    <div class="deck" :class="{ collapsed: !fanned }" :style="deckStyle" @mouseenter="state.notifyFan = true" @mouseleave="state.notifyFan = false">
+      <article v-for="(c, i) in decked" :key="c.id" class="card" :class="[c.urgency, `mark-${n.mark}`]" :style="cardStyle(c, i)">
+        <NotifyCardBody :c="c" :time="times[c.id] ?? ''" :emoji="emoji" :thumb="thumb" :track="track" :accent-color="n.colors.accent" :mark="n.mark" :hovered="hoveredId === c.id" :hide="deck && !fanned && i > 0" />
+        <div v-if="tether && c.column" class="tether" aria-hidden="true"><i v-for="k in 5" :key="k" :class="{ on: k === c.column }" /><em>Go to column {{ c.column }} →</em></div>
+      </article>
+    </div>
+    <div v-if="shown.length + hidden >= 2" class="pill" :style="pillStyle"><span v-if="hidden || (deck && !fanned && decked.length > 1)" class="more">{{ hidden + (deck && !fanned ? Math.max(0, decked.length - 1) : 0) }} more</span><span v-if="hidden || (deck && !fanned && decked.length > 1)" class="more">·</span><span class="clear">Clear all</span></div>
   </div>
 </template>
 
@@ -194,137 +272,6 @@ defineExpose({ OUTPUTS })
   flex-direction: column;
   overflow: hidden;
 }
-.stripe {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  background: var(--accent-fill);
-}
-.head {
-  height: 20px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--meta);
-  line-height: 20px;
-}
-.tile {
-  width: 20px;
-  height: 20px;
-  flex: none;
-  border-radius: var(--r-tile);
-  display: grid;
-  place-items: center;
-  background: var(--accent-fill);
-  color: var(--accent-ink);
-  font-weight: 700;
-}
-.dot {
-  width: 8px;
-  height: 8px;
-  margin-right: -2px;
-  border-radius: 50%;
-  background: var(--accent-fill);
-}
-.app {
-  flex: 1;
-  min-width: 0;
-  color: var(--body);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.time {
-  color: var(--faint);
-  font-variant-numeric: tabular-nums;
-}
-.close {
-  all: unset;
-  width: 22px;
-  height: 22px;
-  margin-right: -4px;
-  display: grid;
-  place-items: center;
-  color: var(--faint);
-  border-radius: var(--r-tile);
-}
-.close:hover {
-  background: var(--hover);
-  color: inherit;
-}
-.rule {
-  display: block;
-  height: 1px;
-  margin: 6px 0 8px;
-  background: var(--hair);
-}
-.content {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-}
-.text {
-  flex: 1;
-  min-width: 0;
-}
-.summary {
-  font-weight: var(--title-weight);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.body {
-  color: var(--body);
-  display: -webkit-box;
-  -webkit-line-clamp: 5;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.body :deep(b) {
-  font-weight: 700;
-}
-.image {
-  width: 44px;
-  height: 44px;
-  flex: none;
-  border-radius: 8px;
-}
-.progress {
-  margin-top: 6px;
-  height: 6px;
-  border-radius: 3px;
-  overflow: hidden;
-}
-.progress i {
-  display: block;
-  height: 100%;
-  border-radius: 3px;
-}
-.actions {
-  margin-top: 10px;
-  display: flex;
-  gap: 6px;
-}
-.btn {
-  all: unset;
-  height: 26px;
-  line-height: 26px;
-  padding: 0 12px;
-  border-radius: var(--r-btn);
-  font-size: calc(var(--meta) * 12 / 11);
-}
-.btn.primary {
-  background: var(--primary);
-}
-.btn:hover {
-  background: var(--hover);
-}
-.btn.primary:hover {
-  background: var(--primary-hover);
-}
 .pill {
   box-sizing: border-box;
   display: flex;
@@ -334,6 +281,39 @@ defineExpose({ OUTPUTS })
 }
 .more {
   color: var(--faint);
+}
+.deck.collapsed > .card {
+  transition: transform 240ms, opacity 240ms;
+}
+.card {
+  cursor: pointer;
+  transition: filter 0.15s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    transition: none;
+  }
+}
+.tether {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin: 12px 0 0 50px;
+  font-size: var(--meta);
+  color: var(--body);
+}
+.tether i {
+  width: 22px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--hair);
+}
+.tether i.on {
+  background: var(--accent-fill);
+}
+.tether em {
+  font-style: normal;
+  margin-left: 8px;
 }
 </style>
 

@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::{Family, bold_sibling, find_family, squash};
+use super::{Family, bold_sibling, find_family, medium_sibling, squash};
 use crate::font::{Spec, build};
 use crate::testfont;
 
@@ -323,4 +323,59 @@ fn a_missing_family_with_no_default_font_names_the_family() {
     .to_string();
     assert!(message.contains("`ZZ Family`"), "{message}");
     assert!(message.contains("--font PATH"), "{message}");
+}
+
+#[test]
+fn a_medium_sibling_is_named_from_the_regular_file() {
+    let s = Scratch::new("medium-sibling");
+    let inter = s.font("Inter-Regular.otf");
+    let semibold = s.font("Inter-SemiBold.otf");
+    let noto = s.font("NotoSans-Regular.ttf");
+    let noto_medium = s.font("NotoSans-Medium.ttf");
+    let alone = s.font("Alone-Regular.ttf");
+    // SemiBold wins over Medium when both are there.
+    let _ = s.font("Inter-Medium.otf");
+    assert_eq!(medium_sibling(&inter), Some(semibold.clone()));
+    assert_eq!(medium_sibling(&noto), Some(noto_medium.clone()));
+    assert_eq!(medium_sibling(&alone), None);
+    // A weighted file has no medium sibling of its own.
+    assert_eq!(medium_sibling(&semibold), None);
+    assert_eq!(medium_sibling(&noto_medium), None);
+    assert_eq!(medium_sibling(Path::new("/")), None);
+}
+
+#[test]
+fn a_text_has_its_medium_face_beside_a_given_file_only_when_asked() {
+    let s = Scratch::new("given-medium");
+    let regular = s.font("Face-Regular.ttf");
+    let spec = Spec {
+        given: Some(&regular),
+        medium: true,
+        ..Spec::default()
+    };
+    // No sibling, and the test font is not variable: no medium face.
+    assert!(!build(&spec, Vec::new).unwrap().0.has_medium());
+    s.file(
+        "Face-SemiBold.ttf",
+        &testfont::build_symbols_advance(['x'], 750),
+    );
+    let (text, _) = build(&spec, Vec::new).unwrap();
+    assert!(text.has_medium());
+    assert_eq!(
+        text.measure_face(None, "x", 50.0, crate::text::Face::Medium),
+        38
+    );
+    let spec = Spec {
+        medium: false,
+        ..spec
+    };
+    assert!(!build(&spec, Vec::new).unwrap().0.has_medium());
+}
+
+#[test]
+fn a_font_without_a_weight_axis_is_no_weighted_instance() {
+    let s = Scratch::new("weighted");
+    let regular = s.font("Face-Regular.ttf");
+    assert!(crate::font::medium_of(&regular).is_none());
+    assert!(crate::font::medium_of(Path::new("/nonexistent/Face-Regular.ttf")).is_none());
 }

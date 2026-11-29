@@ -1,8 +1,14 @@
-//! The card's absolute time: when a notification arrived, in the local
-//! zone, as `21:06` (or `9:06 PM` with `time_format = "12h"`), or as the
-//! month and day (`Nov 27`) when it arrived on another local day. Fixed
-//! at layout, so no timer ever ticks for it, and it never goes stale the
-//! way a relative "2m" does.
+//! The card's time. Relative by default (`time_style`): "now" for the
+//! first minute, then "4m", and past the hour the absolute time. The
+//! absolute time is when a notification arrived, in the local zone, as
+//! `21:06` (or `9:06 PM` with `time_format = "12h"`), or as the month and
+//! day (`Nov 27`) when it arrived on another local day.
+//!
+//! A relative label goes stale, so [`Wall::relative`] also says when it
+//! next changes; the layout keeps the earliest across the visible cards and
+//! the daemon wakes then, and only then, to lay out again. That is at most
+//! one wakeup a minute, and only while a card younger than an hour is on
+//! screen: with no card shown, or only absolute labels, nothing ticks.
 //!
 //! The zone is read the way the bar's clock reads it (`scoot_rt::tz`:
 //! `TZ`, else `/etc/localtime`), once at start; each layout `statx`es
@@ -69,6 +75,26 @@ impl Wall {
                 format!("{h12}:{minute:02} {half}")
             }
         }
+    }
+
+    /// The relative label for a card that arrived at `at_ms`, seen at
+    /// `now_ms` (CLOCK_REALTIME ms), and when it next changes: "now" until a
+    /// minute has passed, then whole minutes ("1m" to "59m"), then the
+    /// absolute [`Wall::label`], which never changes on its own (`None`).
+    /// A card from the future (the clock was set back) reads "now" until
+    /// it arrives plus a minute. Allocates the label: layout time only.
+    pub fn relative(&self, at_ms: u64, now_ms: u64) -> (String, Option<u64>) {
+        const MINUTE: u64 = 60_000;
+        let age = now_ms.saturating_sub(at_ms);
+        if age < MINUTE {
+            return ("now".to_owned(), Some(at_ms.saturating_add(MINUTE)));
+        }
+        let minutes = age / MINUTE;
+        if minutes < 60 {
+            let next = at_ms.saturating_add((minutes + 1) * MINUTE);
+            return (format!("{minutes}m"), Some(next));
+        }
+        (self.label(at_ms, now_ms), None)
     }
 
     /// The local day number and second of the day at `ms`.

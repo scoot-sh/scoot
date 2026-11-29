@@ -113,6 +113,9 @@ impl Handler for Responder<'_> {
         };
         match request {
             Request::List => {
+                // One windows query for the whole reply (none with origins
+                // off or no cards), each card's source picked from it.
+                let windows = self.server.scoot_windows();
                 let notifications = self
                     .server
                     .store()
@@ -120,7 +123,11 @@ impl Handler for Responder<'_> {
                     .iter()
                     .map(|note| {
                         let output = self.server.store().output_for(note);
-                        super::protocol::view(note, self.now, self.now_ms, output)
+                        let names = [note.desktop_entry.as_str(), note.app_name.as_str()];
+                        let source = windows.as_deref().and_then(|windows| {
+                            crate::origin::source_in(windows, &note.origin, &names)
+                        });
+                        super::protocol::view(note, self.now, self.now_ms, output, source)
                     })
                     .collect();
                 reply = Reply::Notifications { notifications };
@@ -282,6 +289,27 @@ impl Handler for Responder<'_> {
                     },
                 ),
             },
+            Request::Go { id } => {
+                let target =
+                    id.or_else(|| self.server.store().ordered().last().map(|note| note.id));
+                match target {
+                    Some(id) if self.server.go_and_signal(self.bus, id, None) => {
+                        write_reply(out, &Reply::Ok { scope: None });
+                    }
+                    Some(id) => write_reply(
+                        out,
+                        &Reply::Error {
+                            message: &format_args!("unknown notification id {id}"),
+                        },
+                    ),
+                    None => write_reply(
+                        out,
+                        &Reply::Error {
+                            message: &"no notification to go to",
+                        },
+                    ),
+                }
+            }
             Request::Invoke { id, action } => {
                 if self.server.invoke_and_signal(self.bus, id, &action, None) {
                     write_reply(out, &Reply::Ok { scope: None });

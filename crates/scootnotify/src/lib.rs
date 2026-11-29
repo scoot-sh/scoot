@@ -36,6 +36,7 @@ pub mod feed;
 pub mod look;
 pub mod markup;
 pub mod model;
+pub mod origin;
 pub mod popup;
 pub mod quiet;
 pub mod view;

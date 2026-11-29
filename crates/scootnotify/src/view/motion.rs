@@ -87,6 +87,23 @@ pub const MAX_GHOSTS: usize = 8;
 /// surface holds this much more than the distance a card travels.
 const OVERSHOOT: f32 = 0.11;
 
+/// How a card that closed for `reason` leaves, under a look whose own exit
+/// is `look`: dismissed (the close button, a right click, `msg dismiss`)
+/// it slides out to the edge the stack is anchored to, gone; expired (it is
+/// kept in the center) it glides up toward the bar's edge, put away. Closed
+/// by its app or evicted, the look's exit. The put-away glide is the
+/// [`CardMotion::Drop`] pose run backwards; a target rect (the bar bell's,
+/// once the bar reports it) would replace that pose without changing this
+/// mapping.
+pub fn exit_for(reason: crate::model::store::CloseReason, look: CardMotion) -> CardMotion {
+    use crate::model::store::CloseReason;
+    match reason {
+        CloseReason::Dismissed => CardMotion::Slide,
+        CloseReason::Expired => CardMotion::Drop,
+        CloseReason::Closed | CloseReason::Evicted => look,
+    }
+}
+
 /// Where one card is drawn relative to where the layout put it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pose {
@@ -379,6 +396,19 @@ impl Motion {
     /// from where they are seen. Allocates (clones, layers): this runs on
     /// a content change, never per frame.
     pub fn retarget(&mut self, old: &Stack, new: &Stack, now: Instant) {
+        self.retarget_exits(old, new, now, &[]);
+    }
+
+    /// [`Motion::retarget`], with `exits` naming a leaving card's own exit
+    /// where it is not the look's (`card.exit`): why it left decides how it
+    /// goes ([`exit_for`]). A card not named leaves the look's way.
+    pub fn retarget_exits(
+        &mut self,
+        old: &Stack,
+        new: &Stack,
+        now: Instant,
+        exits: &[(u32, CardMotion)],
+    ) {
         if !self.enabled() {
             return;
         }
@@ -462,11 +492,16 @@ impl Motion {
                     let oldest = self.ghosts.remove(0);
                     self.recycle(oldest.picture);
                 }
+                let style = exits
+                    .iter()
+                    .rev()
+                    .find(|(id, _)| *id == before.id)
+                    .map_or(self.exit, |(_, style)| *style);
                 self.ghosts.push(Ghost {
                     e,
                     start: now,
                     away0,
-                    style: self.exit,
+                    style,
                     picture,
                 });
             }
@@ -507,6 +542,12 @@ impl Motion {
 }
 
 impl Motion {
+    /// The exit style of every leaving card, oldest first: for tests.
+    #[cfg(test)]
+    pub(crate) fn ghost_styles(&self) -> Vec<CardMotion> {
+        self.ghosts.iter().map(|ghost| ghost.style).collect()
+    }
+
     /// Drops what has landed at `now` and returns its layers to the pool.
     /// When nothing is left, the pool and the held height go too: an idle
     /// stack holds no motion memory. Returns whether anything landed.
