@@ -17,8 +17,9 @@ start before then.
 scoot's own login (greeter) and lock screens, drawn by scootui from the
 active look and matching the notification card and frosted-surface language
 of the rest of the desktop, replacing the current ones (the greeter today is
-ReGreet on cage; the lock is swaylock with a prebaked blurred wallpaper, see
-[lock-blur](../../../dev/design/lock-blur.md)).
+ReGreet on cage; the lock is swaylock-effects showing scootbg's per-output
+blurred picture of what each output shows, see
+[lock-screen-per-output-blur](../../backlog/resolved/lock-screen-per-output-blur-done.md)).
 
 ## Builds on (do not duplicate)
 
@@ -26,6 +27,9 @@ ReGreet on cage; the lock is swaylock with a prebaked blurred wallpaper, see
   especially [greet-ui](greet-ui.md) (the screen) and
   [greet-greetd-client](greet-greetd-client.md). This entry adds the visual
   direction and the lock screen; their scope and acceptance still apply.
+- [lock-screen-per-output-blur](../../backlog/resolved/lock-screen-per-output-blur-done.md):
+  scootbg already produces a blurred picture per output
+  (\`lockblur::blurred_png\`); reuse it as the backdrop source.
 - [lock-blur](../../../dev/design/lock-blur.md): why the backdrop is
   preblurred, not a live screenshot.
 - [frosted-backdrops](../../backlog/core/frosted-backdrops.md): the shared
