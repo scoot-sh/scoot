@@ -37,13 +37,17 @@ already does the job, and kache only adds its side effects.
 The daemon finds the other worktrees' target directories on the box, and
 those belong to whoever is building there. `nix/kache.toml` turns off every
 job that deletes or rewrites files in them: orphaned and idle target
-cleanup, unused-unit pruning, target-file sharing, free-space recovery, and
-removing `<profile>/incremental` (`clean_incremental`). What kache still
-writes is confined to the target of the build it wraps: the outputs it
-restores, a launcher in place of each build-script binary, its own
-incremental state in `<profile>/incremental.kache-auto`, and, for a target
-cargo has not built yet, registry units copied in from another checkout's
-target (read, not changed). Beyond that it writes only its cache directory.
+cleanup, unused-unit pruning, superseded test-binary cleanup, target-file
+sharing, free-space recovery, and removing `<profile>/incremental`
+(`clean_incremental`). What kache still writes is confined to the target of
+the build it wraps: the outputs it restores, a launcher in place of each
+build-script binary, its own incremental state in
+`<profile>/incremental.kache-auto`, and copies of files from other
+checkouts' targets: registry units into a target cargo has not built yet,
+and another target's `incremental.kache-auto` state into this one's
+(`seed_incremental`, on). Those other targets are read, not changed; the
+incremental copy takes the donor unit's `unit.lock` without waiting, and
+skips a unit that is busy. Beyond that it writes only its cache directory.
 
 The shell also unsets every inherited `KACHE_*` variable but
 `KACHE_CACHE_DIR`, since kache lets one override the file, and keeps a
@@ -53,7 +57,10 @@ kache ignores a key it does not know without a word, and a value of the
 wrong type makes it ignore the whole file, which turns every cleanup back
 on. The flake check `kache-config` (`nix/kache-config-check.nix`) fails on
 either: each key must be one the pinned kache reads, with a value of the
-type it reads, and the pinned `kache doctor` must accept the file.
+type it reads, and the pinned `kache doctor` must accept the file. The pin
+is nixpkgs' kache (2.3.1 as of the 2026-11-27 nixpkgs); a bump that brings a
+new kache needs its new `[cache]` keys read for jobs that touch other
+targets, and any such job turned off here.
 
 **Never run `kache init`.** It writes `rustc-wrapper` and an `[env]` table
 into `~/.cargo/config.toml` and PATH shims into `~/.bashrc` and
