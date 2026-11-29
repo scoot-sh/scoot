@@ -121,4 +121,62 @@ rec {
       export XDG_RUNTIME_DIR
     fi
   '';
+
+  # Opt-in kache (dev/kache.md): `SCOOT_KACHE=1` before entering the shell
+  # routes rustc through kache, a content-addressed compiler cache shared
+  # by every worktree and target directory on the box. Unset, the shell
+  # exports nothing and the build is unchanged. Only environment variables:
+  # never `kache init`, which edits ~/.cargo/config.toml and the shell rc
+  # files. The config is the repository's (nix/kache.toml, every daemon
+  # cleanup off); `KACHE_HOST_CONFIG=` drops the machine-wide
+  # /etc/kache/config.toml layer. The cache directory is the user's choice
+  # when KACHE_CACHE_DIR is already set; every other inherited KACHE_*
+  # variable is unset, because kache lets one override the file
+  # (`KACHE_AUTO_CLEAN_ORPHANED_TARGETS=1` would turn that cleanup back on).
+  # A RUSTC_WRAPPER that is not kache (sccache, say) is kept, and kache
+  # skipped with a warning: two wrappers do not stack.
+  #
+  # kache's closure is 78 MiB, so it is not a shell input: the paths below
+  # carry no string context, and the hook fetches kache (`nix-store
+  # --realise`, from the binary cache, else built) only when opted in. A
+  # shell that never sets SCOOT_KACHE, CI's and the VM's among them, fetches
+  # nothing new.
+  kacheHook =
+    let
+      kache = pkgs.kache;
+      noContext = builtins.unsafeDiscardStringContext;
+      exe = noContext (lib.getExe kache);
+      out = noContext kache.outPath;
+      drv = noContext kache.drvPath;
+    in
+    lib.optionalString (lib.meta.availableOn pkgs.stdenv.hostPlatform kache) ''
+      if [ "''${SCOOT_KACHE:-}" = 1 ] && [ -n "''${RUSTC_WRAPPER:-}" ] \
+        && [ "''${RUSTC_WRAPPER##*/}" != kache ]; then
+        echo "SCOOT_KACHE=1: RUSTC_WRAPPER is already $RUSTC_WRAPPER; leaving it, building without kache" >&2
+      elif [ "''${SCOOT_KACHE:-}" = 1 ]; then
+        if [ -x ${exe} ] \
+          || nix-store --realise ${out} >/dev/null 2>&1 \
+          || nix-store --realise ${drv} >/dev/null; then
+          for var in $(compgen -e); do
+            case $var in
+              # Kept, or set again just below.
+              KACHE_CACHE_DIR | KACHE_RUNTIME_DIR | KACHE_CONFIG | KACHE_HOST_CONFIG) ;;
+              KACHE_*)
+                echo "SCOOT_KACHE=1: unsetting $var (nix/kache.toml decides)" >&2
+                unset "$var"
+                ;;
+            esac
+          done
+          export RUSTC_WRAPPER=${exe}
+          # For `kache stats`, `kache explain` and `kache daemon stop`.
+          export PATH="${out}/bin:$PATH"
+          export KACHE_CACHE_DIR="''${KACHE_CACHE_DIR:-''${XDG_CACHE_HOME:-$HOME/.cache}/scoot-kache}"
+          export KACHE_RUNTIME_DIR="$KACHE_CACHE_DIR/run"
+          export KACHE_CONFIG=${./kache.toml}
+          export KACHE_HOST_CONFIG=
+        else
+          echo "SCOOT_KACHE=1: could not fetch kache (${out}); building without it" >&2
+        fi
+      fi
+    '';
 }

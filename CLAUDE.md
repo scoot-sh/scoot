@@ -364,6 +364,17 @@ devenv test                  # quick check that the shell itself is sound
   `.claude/settings.json` and overwrite the hand-maintained one, including
   its `gh pr merge` permission.
 
+**kache, for several worktrees or agents** (opt-in, `dev/kache.md`):
+`SCOOT_KACHE=1 devenv shell -- cargo build --workspace` routes rustc
+through kache, a compiler cache shared by every target directory on the
+box, so a second worktree restores what the first compiled instead of
+rebuilding it. Unset, the shell is unchanged. **Never run `kache init`**:
+it rewrites `~/.cargo/config.toml` and the shell rc files for every build
+on the machine, with a default config that deletes target directories.
+Build one target directory always with kache or always without it (`cargo
+clean` to switch); clear the cache with `kache daemon stop` and `rm -rf
+~/.cache/scoot-kache`.
+
 ## Backlog
 
 Entries live in `docs/backlog/`, `docs/scootbg/backlog/` and
@@ -512,6 +523,10 @@ durable belongs in `CLAUDE.md` or `ROADMAP.md`/`docs/`, not duplicated here.
   match. Undoing it took a `cargo clean` of the workspace crates (7.3 GiB,
   a cold rebuild for the next agent). Build any worktree or extract with its
   own `CARGO_TARGET_DIR=/tmp/<name>-target`, and delete that dir after.
+  kache (`SCOOT_KACHE=1`, `dev/kache.md`) does not change this: each tree
+  still needs its own target dir, and kache shares the compiler outputs
+  between those dirs by content, so the second one builds in a fraction of
+  the cold time without the stale-fingerprint hazard.
 - **The same collision can happen between two implementers, not just the
   orchestrator and one — this also happened once.** Two `scoot-implementer`
   agents were dispatched close together, reasoned safe because their file sets

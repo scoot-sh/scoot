@@ -18,6 +18,9 @@ license.workspace = true
 # move is one edit. (Only `suggest`, `DOCS_URL` and `docs_tail` are used;
 # none of the protocol reaches the binary.)
 scoot-ipc.workspace = true
+# `--version` and the IPC `version` reply: the repository version, plus
+# the commit off a release tag (crates/scoot-version/build_label.rs).
+scoot-version.workspace = true
 # The only `unsafe` scootbg has: the large-allocation global allocator,
 # and the wl_shm buffer mapping (§6b, §11).
 scootbg-mem.workspace = true

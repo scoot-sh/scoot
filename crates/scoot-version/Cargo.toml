@@ -1,0 +1,12 @@
+[package]
+name = "scoot-version"
+description = "The version label scoot, scootbg and scootbar print: the repository version, plus the commit for a build that is not a release"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# No dependencies, and only the three binaries depend on it: the label
+# changes with every commit, so whatever depends on this crate rebuilds
+# after each one (build_label.rs says why it is a crate of its own).

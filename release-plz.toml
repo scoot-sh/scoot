@@ -120,4 +120,10 @@ name = "scoot"
 git_tag_enable = true
 changelog_update = true
 changelog_path = "./CHANGELOG.md"
-changelog_include = ["scootctl", "scoot-core", "scoot-ipc", "scoot-look", "scootbg", "scootbg-mem", "scootbar", "scootlaunch", "scootnotify", "scoot-globalshortcuts-portal"]
+changelog_include = ["scootctl", "scoot-core", "scoot-ipc", "scoot-version", "scoot-look", "scootbg", "scootbg-mem", "scootbar", "scootlaunch", "scootnotify", "scoot-globalshortcuts-portal"]
+
+# New since the last tag: drop once a release contains it
+# (scripts/check-release-plz-crates warns when that is so).
+[[package]]
+name = "scoot-version"
+git_tag_name = "scoot-version-v{{ version }}"

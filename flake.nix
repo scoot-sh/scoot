@@ -114,7 +114,8 @@
           # a docs-only HEAD would miss Cachix and build locally -- the cost
           # the `src` fileset below exists to avoid. Nix builds print the
           # plain version; the git label (`0.2.0+14.g615608c`) comes from
-          # the binaries' build.rs where a `.git` exists (docs/versioning.md).
+          # scoot-version's build.rs where a `.git` exists
+          # (docs/versioning.md).
           version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
           # Scoped to exactly what the build reads, so doc-only edits
           # (README/ROADMAP/CLAUDE, docs/, dev/, vm/, scripts/) -- and, worse,
@@ -814,12 +815,15 @@
             # itself avoids. Accepted here and only here: glvnd's ABI is stable,
             # this is a dev shell rather than anything shipped, and the
             # alternative is a test suite that cannot run on a NixOS host.
-            shellHook = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
-              export LIBRARY_PATH="''${LIBRARY_PATH:+$LIBRARY_PATH:}${dev.libraryPath}"
-              export LD_LIBRARY_PATH="''${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}${dev.ldLibraryPath}"
-              ${dev.xdgRuntimeDirHook}
-              ${dev.localeHook}
-            '';
+            shellHook =
+              pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+                export LIBRARY_PATH="''${LIBRARY_PATH:+$LIBRARY_PATH:}${dev.libraryPath}"
+                export LD_LIBRARY_PATH="''${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}${dev.ldLibraryPath}"
+                ${dev.xdgRuntimeDirHook}
+                ${dev.localeHook}
+              ''
+              # Opt-in, every platform kache builds on (nix/dev-shell.nix).
+              + dev.kacheHook;
           };
         }
       );
@@ -1100,6 +1104,11 @@
             };
             darwinPkgs = nixpkgs.legacyPackages.aarch64-darwin;
           };
+        }
+        // nixpkgs.lib.optionalAttrs (nixpkgs.lib.meta.availableOn pkgs.stdenv.hostPlatform pkgs.kache) {
+          # The dev shell's opt-in kache config names only keys kache reads
+          # (nix/kache-config-check.nix): kache ignores unknown keys silently.
+          kache-config = pkgs.callPackage ./nix/kache-config-check.nix { };
         }
         // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           # The scootbar modules (nix/scootbar-tests.nix): evaluated with and

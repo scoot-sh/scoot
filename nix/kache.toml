@@ -1,0 +1,31 @@
+# kache's config for the dev shell's opt-in wrapper (`SCOOT_KACHE=1`,
+# nix/dev-shell.nix; dev/kache.md says when to use it). Every job that
+# deletes or rewrites files in a target directory other than the one being
+# built is off: the daemon discovers the other worktrees' target
+# directories on the box, and those belong to whoever is building there,
+# another agent included. What kache still writes is in dev/kache.md. The cache
+# itself stays bounded by kache's default size cap (5% of the volume,
+# 5-100 GiB) and `kache clean`.
+[cache]
+# Delete target directories whose worktree is gone.
+auto_clean_orphaned_targets = false
+# Delete target directories no build has used for N days (0: never).
+auto_clean_idle_targets_days = 0
+# Delete build units no build has read for N days (default 30; 0: never).
+auto_clean_unused_units_days = 0
+# Replace files in target directories with links into the store.
+auto_share_target_files = false
+# Under low disk space, delete idle target directories too.
+auto_recover_targets = false
+# Free-space floor below which builds evict cache entries (default 10 GiB;
+# 0: off). Off: on a dev box full of target directories that floor is often
+# crossed, and evicting an entry a target hardlinks frees no space.
+auto_recover_min_free_bytes = 0
+# Delete `<profile>/incremental` (rustc's own incremental state, which kache
+# strips from the compiles it wraps): on every cache hit, in the target being
+# built, and in every registered target on each daemon GC pass. Default on.
+clean_incremental = false
+# kache 2.3 adds `auto_clean_superseded_executables` (delete older builds of
+# a test binary in a target directory; default 0, off). Pin it to 0 here in
+# the nixpkgs bump that brings 2.3: the `kache-config` check refuses a key
+# the pinned kache does not read, and 1.2.2 does not read that one.

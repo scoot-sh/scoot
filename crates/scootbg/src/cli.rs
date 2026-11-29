@@ -845,7 +845,7 @@ impl std::error::Error for Error {}
 pub fn version_string() -> String {
     format!(
         "scootbg {} (protocol {PROTOCOL_VERSION})",
-        env!("SCOOT_BUILD_VERSION")
+        scoot_version::VERSION
     )
 }
 

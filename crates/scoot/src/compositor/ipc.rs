@@ -340,7 +340,7 @@ impl State {
     pub fn handle_request(&mut self, request: Request) -> Response {
         match request {
             Request::Version => Response::Version {
-                version: env!("SCOOT_BUILD_VERSION").to_string(),
+                version: scoot_version::VERSION.to_string(),
                 protocol: PROTOCOL_VERSION,
             },
             // Session-level like `windows`, not an `action`: actions are

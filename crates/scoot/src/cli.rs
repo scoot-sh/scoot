@@ -671,7 +671,7 @@ pub enum Command {
     Help(HelpPage),
     /// `scoot --version`: identify this build without starting anything.
     /// Prints [`scootctl::version_string_for`] of this build's
-    /// `SCOOT_BUILD_VERSION` and exits. A first-arg flag like
+    /// `scoot_version::VERSION` and exits. A first-arg flag like
     /// `--help` and `--print-default-config`, not a backend and not `msg`:
     /// it needs no running compositor, and the bare `version` word stays
     /// the IPC request's (answered by the compositor over the socket --
@@ -1205,23 +1205,23 @@ mod tests {
 
     #[test]
     fn version_line_names_this_binarys_version_and_the_protocol() {
-        // `scoot --version` names this build's `SCOOT_BUILD_VERSION` (the
-        // same `env!` the IPC `version` reply reads: the repository version,
+        // `scoot --version` names this build's `scoot_version::VERSION` (the
+        // same constant the IPC `version` reply reads: the repository version,
         // plus `+N.gSHA` off a release tag) and the live `PROTOCOL_VERSION`,
         // so a protocol bump without the string fails here rather than
         // shipping a line that lies.
-        let line = scootctl::version_string_for(env!("SCOOT_BUILD_VERSION"));
+        let line = scootctl::version_string_for(scoot_version::VERSION);
         assert_eq!(
             line,
             format!(
                 "scoot {} (ipc protocol {})",
-                env!("SCOOT_BUILD_VERSION"),
+                scoot_version::VERSION,
                 scoot_ipc::PROTOCOL_VERSION
             )
         );
         // Whatever the label adds is SemVer build metadata after a `+`: the
         // part before it is always a plain `X.Y.Z`.
-        let release = env!("SCOOT_BUILD_VERSION").split('+').next().unwrap_or("");
+        let release = scoot_version::VERSION.split('+').next().unwrap_or("");
         assert!(
             release.split('.').count() == 3
                 && release

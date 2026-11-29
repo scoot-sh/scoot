@@ -117,7 +117,7 @@ def dependents_of(target):
 # core, ipc, scootctl, look and rt (ci.yml's --exclude list), never dbus,
 # bg-mem, ui, bar, bg, launch, notify or portal.
 JOB_PRIMARY = {
-    "scoot": {"scoot", "scootctl", "scoot-core"},
+    "scoot": {"scoot", "scootctl", "scoot-core", "scoot-version"},
     "macos": {"scoot", "scootctl", "scoot-core", "scoot-ipc", "scoot-look", "scoot-rt"},
     "scootbg": {"scootbg"},
     "scootbar": {"scootbar"},

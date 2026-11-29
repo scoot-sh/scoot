@@ -979,6 +979,7 @@ dependencies = [
  "scoot-ipc",
  "scoot-look",
  "scoot-rt",
+ "scoot-version",
  "scootctl",
  "serde",
  "serde_json",
@@ -1048,6 +1049,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "scoot-version"
+version = "0.7.24"
+
+[[package]]
 name = "scootbar"
 version = "0.7.24"
 dependencies = [
@@ -1059,6 +1064,7 @@ dependencies = [
  "scoot-ipc",
  "scoot-look",
  "scoot-rt",
+ "scoot-version",
  "scootbg-mem",
  "scootui",
  "serde",
@@ -1081,6 +1087,7 @@ dependencies = [
  "png",
  "rustix 1.1.6",
  "scoot-ipc",
+ "scoot-version",
  "scootbg-mem",
  "serde",
  "serde_json",
