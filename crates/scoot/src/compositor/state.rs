@@ -464,6 +464,10 @@ pub struct State {
     /// Scratch the core fills with one output's strip, reused across
     /// refreshes -- see `ipc/columns.rs`.
     pub(super) column_scratch: Vec<scoot_core::StripColumn>,
+    /// Each output's connector name by id, read once (smithay's
+    /// `Output::name` allocates) and copied into a strip slot on a mark.
+    /// Pruned with the output -- see `ipc/columns.rs`.
+    pub(super) column_names: Vec<(u64, String)>,
     /// The session-default output scale, resolved from `[output] scale` (see
     /// `output_scale.rs`), set at startup and re-applied live by a config
     /// reload (see `reload.rs`) -- except under `--nested`, where it stays
@@ -1517,6 +1521,7 @@ impl State {
             columns_pending: Vec::new(),
             columns_spare: Vec::new(),
             column_scratch: Vec::new(),
+            column_names: Vec::new(),
             default_scale: scale,
             output_entries: OutputEntries::default(),
             runtime_scales: HashMap::new(),

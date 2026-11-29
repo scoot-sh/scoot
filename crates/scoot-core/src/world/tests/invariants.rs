@@ -597,6 +597,51 @@ fn assert_invariants(world: &World) {
     );
     assert!(world.outputs.is_empty() || world.focused_output < world.outputs.len());
     let arrangement = world.arrange();
+    // `active_strip` (a bar's minimap, scoot's `columns` event) agrees with
+    // the arrangement: one entry per column of the active workspace, each
+    // as wide as its focused window is placed and at the place the strip's
+    // scroll puts it (fullscreen and maximized columns are placed against
+    // the whole output or the usable area instead, so only their width is
+    // a share of the view).
+    let mut strip = Vec::new();
+    for output in &world.outputs {
+        let summary = world
+            .active_strip(output.id, &mut strip)
+            .expect("a known output has a strip");
+        let ws = &output.workspaces[output.active];
+        assert_eq!(strip.len(), ws.columns.len(), "a strip entry per column");
+        assert_eq!(summary.workspace, output.active);
+        assert_eq!(
+            summary.focused,
+            (!ws.columns.is_empty()).then_some(ws.focused)
+        );
+        assert_eq!(summary.view_x, ws.view_x);
+        let usable = output.usable.inset(world.config.gap);
+        for (entry, column) in strip.iter().zip(&ws.columns) {
+            assert_eq!(entry.windows, column.windows.len());
+            assert_eq!(entry.window, column.windows[column.focused]);
+            let placed = arrangement
+                .get(entry.window)
+                .expect("a column's window is arranged");
+            if placed.fullscreen || placed.maximized || placed.floating {
+                continue;
+            }
+            assert_eq!(
+                entry.width, placed.rect.w,
+                "strip width of {:?}",
+                entry.window
+            );
+            assert_eq!(
+                usable
+                    .x
+                    .saturating_add(entry.x)
+                    .saturating_sub(summary.view_x),
+                placed.rect.x,
+                "strip place of {:?}",
+                entry.window
+            );
+        }
+    }
     // The drawing order reorders floating windows; it must neither lose nor
     // repeat one.
     let mut arranged: Vec<WindowId> = arrangement.placements.iter().map(|p| p.id).collect();

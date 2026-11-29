@@ -64,23 +64,23 @@ impl World {
             if index > 0 {
                 x = x.saturating_add(self.config.gap);
             }
+            let width = self.column_span(column, available, output.area.w).width;
             // A column is never empty (an emptied one is dropped); skipped
             // rather than trusted, so a broken invariant costs a column in
-            // a minimap, never a panic.
-            let Some(&window) = column
+            // a minimap, never a panic -- and the walk still steps past its
+            // width, so the columns after it keep their places.
+            if let Some(&window) = column
                 .windows
                 .get(column.focused)
                 .or_else(|| column.windows.first())
-            else {
-                continue;
-            };
-            let width = self.column_span(column, available, output.area.w).width;
-            columns.push(StripColumn {
-                x,
-                width,
-                windows: column.windows.len(),
-                window,
-            });
+            {
+                columns.push(StripColumn {
+                    x,
+                    width,
+                    windows: column.windows.len(),
+                    window,
+                });
+            }
             x = x.saturating_add(width);
         }
         Some(Strip {

@@ -330,6 +330,14 @@ fn a_removed_output_is_forgotten() {
             .iter()
             .all(|entry| entry.output != 2)
     );
+    assert!(
+        fixture
+            .state
+            .column_names
+            .iter()
+            .all(|(output, _)| *output != 2),
+        "the gone output's cached name is pruned"
+    );
 }
 
 /// Pin 6: a second subscriber's baseline reaches both; the first reads a

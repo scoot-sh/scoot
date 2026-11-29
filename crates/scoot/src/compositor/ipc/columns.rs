@@ -22,8 +22,10 @@
 //!   buffer, which is compared against the published snapshot in place and
 //!   copied into the output's pending slot, whose buffer is kept across
 //!   ticks; the tick swaps a sent snapshot into the published record rather
-//!   than copying it. Encoding the line is the one allocation, once per
-//!   changed output per tick.
+//!   than copying it. Connector names are read off smithay's `Output` (an
+//!   owned `String`) once per output and cached by id, so a mark copies the
+//!   cached name into the slot's own buffer. Encoding the line is the one
+//!   allocation, once per changed output per tick.
 //!
 //! **Unlike `workspace`, a subscription starts with a snapshot of every
 //! output.** A bar has to draw something before the first change, and a
@@ -110,8 +112,19 @@ impl State {
                         columns: Vec::new(),
                     });
                     slot.output = id.0;
+                    // The name, read off the output once per output and
+                    // cached: `Output::name` hands back a new `String`.
+                    let cached = match self.column_names.iter().position(|(o, _)| *o == id.0) {
+                        Some(at) => at,
+                        None => {
+                            self.column_names.push((id.0, output.name()));
+                            self.column_names.len() - 1
+                        }
+                    };
                     slot.name.clear();
-                    slot.name.push_str(&output.name());
+                    if let Some((_, name)) = self.column_names.get(cached) {
+                        slot.name.push_str(name);
+                    }
                     self.columns_pending.push(slot);
                     newly_marked = true;
                     let last = self.columns_pending.len() - 1;
@@ -149,6 +162,7 @@ impl State {
     /// Forgets the snapshots of a removed output, so a later refresh never
     /// emits for it. Called from `State::remove_output`.
     pub(crate) fn forget_column_output(&mut self, id: OutputId) {
+        self.column_names.retain(|(output, _)| *output != id.0);
         for list in [&mut self.columns_published, &mut self.columns_pending] {
             if let Some(position) = list.iter().position(|entry| entry.output == id.0) {
                 self.columns_spare.push(list.swap_remove(position));
