@@ -90,7 +90,6 @@ radius = 16
 # lab.scrim = 0.3
 # lab.ui-weight = 500
 # lab.notify-card = "header"
-# lab.minimap = true
 # lab.parallax = 0.15
 # lab.ring-glow = 0.35
 # lab.notify-origin = true

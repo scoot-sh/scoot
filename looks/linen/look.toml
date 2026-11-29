@@ -102,7 +102,6 @@ radius = 20
 # lab.launcher-hints = true
 # lab.window-shadow = "soft"
 # lab.transitions = true
-# lab.minimap = true
 # lab.parallax = 0.15
 # lab.ring-glow = 0.35
 # lab.notify-card = "header"

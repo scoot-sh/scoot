@@ -1,6 +1,6 @@
 // The active workspace's strip geometry (usable area and column widths),
 // shared by the Strip that draws the windows and by the bar's column
-// minimap (gap:column-minimap), so both read one source.
+// minimap (scootbar's `minimap` module), so both read one source.
 
 import { computed, type ComputedRef } from "vue"
 import { OUTPUTS, state, workspace } from "../state"

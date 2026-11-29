@@ -18,6 +18,7 @@ mod fullscreen;
 mod maximize;
 mod output_cycle;
 mod reconnect;
+mod strip;
 mod tree;
 
 #[cfg(test)]
@@ -30,6 +31,7 @@ pub use floating_move::FloatingGeometry;
 pub use reconnect::{
     AdopterView, ColumnSnapshot, EvictedOutput, OutputSnapshot, WorkspaceSnapshot,
 };
+pub use strip::{Strip, StripColumn};
 
 use crate::config::Config;
 use crate::geometry::Rect;

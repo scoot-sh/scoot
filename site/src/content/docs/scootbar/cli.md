@@ -151,6 +151,14 @@ pill-inset = 0        # the pill's gap from the bar's top and bottom, 0 to 1024
 on-scroll-up = "previous"   # the interaction keys, on every module: see Pointer input
 on-scroll-down = "next"
 
+[minimap]             # scoot only: the current workspace's columns (see Modules)
+max-width = 56        # the capsule's width, 16 to 512 logical pixels
+show-empty = true     # an empty capsule on an empty workspace (false hides it)
+stack = true          # a column with several windows drawn in segments
+# active-color = "#f9e2af"   # the focused block; unset is the accent
+# pill-inset = 6             # unset follows [workspaces] pill-inset
+margin = 0            # as the clock's
+
 [window-title]
 show-app-id = false   # the app id after the title: "title - app"
 max-width = 480       # the most logical pixels wide the title's span may be
@@ -300,7 +308,13 @@ interface, or `{"state": "disconnected"}`; the brightness module:
 backlight; the bluetooth module: `{"state": "connected", "adapters": 1,
 "powered": true, "connected": 1, "device": "Headset", "battery": 72}`
 (`state` is `off`, `on` or `connected`; `battery` only when BlueZ reports
-one), absent where there is no adapter).
+one), absent where there is no adapter; the minimap module:
+`{"workspace": 0, "focused": 1, "view_x": 0, "view_width": 1888,
+"columns": [{"x": 0, "width": 936, "windows": 1, "window": 4}, ...],
+"truncated": false}` for that output's strip, as scoot's `columns` event
+carries it (`focused` `null` with no columns; `truncated` when more than
+512 columns arrived), absent until the first snapshot and while the module
+is reconnecting).
 This is the agent hook: the
 bar read as data instead of OCR. `query ID` lists only that module (an id that
 is not placed is an error naming the ones that are). The reply is bounded

@@ -266,38 +266,43 @@ impl World {
     ) -> Vec<Span> {
         ws.columns
             .iter()
-            .map(|column| {
-                let mut min = 0;
-                for (index, id) in column.windows.iter().enumerate() {
-                    let Some(window) = self.windows.get(id) else {
-                        continue;
-                    };
-                    if index == column.focused {
-                        if window.fullscreen.is_some() {
-                            return Span {
-                                width: full_width.max(1),
-                                fullscreen: Some(*id),
-                                maximized: None,
-                            };
-                        }
-                        if window.maximized.is_some() {
-                            return Span {
-                                width: available.max(1),
-                                fullscreen: None,
-                                maximized: Some(*id),
-                            };
-                        }
-                    }
-                    min = min.max(window.min().w);
-                }
-                let proportion = self.config.column_widths[column.preset];
-                Span {
-                    width: layout::column_width(available, self.config.gap, proportion, min),
-                    fullscreen: None,
-                    maximized: None,
-                }
-            })
+            .map(|column| self.column_span(column, available, full_width))
             .collect()
+    }
+
+    /// One column's span, as [`World::column_spans`] measures each: the
+    /// one formula, shared with [`World::active_strip`] (which fills a
+    /// caller's buffer instead of collecting a `Vec`).
+    pub(super) fn column_span(&self, column: &Column, available: i32, full_width: i32) -> Span {
+        let mut min = 0;
+        for (index, id) in column.windows.iter().enumerate() {
+            let Some(window) = self.windows.get(id) else {
+                continue;
+            };
+            if index == column.focused {
+                if window.fullscreen.is_some() {
+                    return Span {
+                        width: full_width.max(1),
+                        fullscreen: Some(*id),
+                        maximized: None,
+                    };
+                }
+                if window.maximized.is_some() {
+                    return Span {
+                        width: available.max(1),
+                        fullscreen: None,
+                        maximized: Some(*id),
+                    };
+                }
+            }
+            min = min.max(window.min().w);
+        }
+        let proportion = self.config.column_widths[column.preset];
+        Span {
+            width: layout::column_width(available, self.config.gap, proportion, min),
+            fullscreen: None,
+            maximized: None,
+        }
     }
 
     pub(super) fn column_heights(&self, column: &Column, available: i32) -> Vec<i32> {

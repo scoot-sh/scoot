@@ -256,6 +256,27 @@ macro_rules! window_title_help {
         ""
     };
 }
+// What the minimap module is, for the help page.
+#[cfg(feature = "minimap")]
+macro_rules! minimap_help {
+    () => {
+        "Column minimap (the minimap module):
+    the current workspace's columns on the output the bar is on, as blocks
+    in a capsule (minimap.max-width wide), each as wide as its column, the
+    focused one in the accent (minimap.active-color), the part on screen
+    outlined, stacked windows as segments (minimap.stack); an empty
+    workspace shows an empty capsule unless minimap.show-empty = false. A
+    click focuses a column, scrolling steps through them. Needs scoot: it
+    subscribes to scoot's columns event, and is unavailable elsewhere
+"
+    };
+}
+#[cfg(not(feature = "minimap"))]
+macro_rules! minimap_help {
+    () => {
+        ""
+    };
+}
 // What the volume module (and its microphone twin) is, for the help page.
 #[cfg(all(feature = "volume", feature = "popup"))]
 macro_rules! volume_help {
@@ -714,6 +735,7 @@ const DAEMON_POST: &str = concat!(
     battery_help!(),
     workspaces_help!(),
     window_title_help!(),
+    minimap_help!(),
     volume_help!(),
     microphone_help!(),
     network_help!(),

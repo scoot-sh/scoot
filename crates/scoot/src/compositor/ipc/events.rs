@@ -125,7 +125,7 @@ impl State {
     pub fn subscribe(&mut self, conn: u64, stream: UnixStream, events: Vec<EventKind>) -> Response {
         if events.is_empty() {
             return Response::error(
-                "subscribe names no event kinds; name at least one (\"output\", \"keyboard\", \"workspace\", \"lock\", \"look\", \"global-shortcut\"), \
+                "subscribe names no event kinds; name at least one (\"output\", \"keyboard\", \"workspace\", \"lock\", \"look\", \"global-shortcut\", \"columns\"), \
                  or open a connection for requests instead",
             );
         }
@@ -159,6 +159,12 @@ impl State {
         if events.contains(&EventKind::Workspace) {
             self.sync_workspace_snapshots();
         }
+        // Unlike occupancy, a strip subscription starts with every output's
+        // snapshot: the tick sends them right after this reply (see
+        // `columns.rs`).
+        if events.contains(&EventKind::Columns) {
+            self.baseline_column_snapshots();
+        }
         Response::Subscribed { events }
     }
 
@@ -174,6 +180,9 @@ impl State {
             // than replaying them. Cleared, so an unrelated later
             // subscriber never inherits stale marks.
             self.workspace_pending.clear();
+        }
+        if !self.wants_column_events() {
+            self.clear_column_events();
         }
     }
 

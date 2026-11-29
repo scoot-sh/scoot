@@ -1,14 +1,14 @@
 ---
 title: Events
-description: "Subscribe to output, keyboard, workspace, lock, look and global-shortcut events over IPC."
+description: "Subscribe to output, keyboard, workspace, lock, look, global-shortcut and columns events over IPC."
 ---
 
-Subscribe instead of polling: dedicate a connection to the event stream for outputs, layouts, workspaces, the session lock, the active look and portal global shortcuts.
+Subscribe instead of polling: dedicate a connection to the event stream for outputs, layouts, workspaces, the session lock, the active look, portal global shortcuts and each output's columns.
 
 ## Events
 
 `subscribe` names the event kinds it wants (`output`, `keyboard`,
-`workspace`, `lock`, `look`, `global-shortcut`;
+`workspace`, `lock`, `look`, `global-shortcut`, `columns`;
 `scoot msg subscribe` with no names sends `output`; an empty
 `events` list on the raw socket is refused); the reply echoes the subscription,
 and afterwards that connection carries events until the session ends:
@@ -26,6 +26,9 @@ $ scoot msg subscribe keyboard
 $ scoot msg subscribe workspace
 {"type":"subscribed","events":["workspace"]}
 {"type":"workspaces","output":1,"name":"DP-1","active":0,"counts":[2,0,1]}
+$ scoot msg subscribe columns
+{"type":"subscribed","events":["columns"]}
+{"type":"columns","output":1,"name":"DP-1","workspace":0,"focused":1,"view_x":0,"view_width":1888,"columns":[{"x":0,"width":620,"windows":1,"window":4},{"x":636,"width":1252,"windows":2,"window":7}]}
 $ scoot msg subscribe lock
 {"type":"subscribed","events":["lock"]}
 {"type":"lock_changed","locked":true}
@@ -160,6 +163,32 @@ at most one per output per frame tick, however fast windows churn. A fresh subsc
 histogram of each window's `workspace` on its `output`) and apply snapshots
 after it.
 
+**`columns`** — one output's active strip changed: the columns of its
+active workspace, as a full snapshot. A bar's [column
+minimap](../scootbar/modules.md#column-minimap) draws from it. No standard
+Wayland protocol carries a scrolling layout's columns.
+
+| Field | Meaning |
+| --- | --- |
+| `output` | The output's id, as `outputs` reports it. |
+| `name` | Its connector name, as `outputs` names it (and `wl_output.name`). |
+| `workspace` | The output's active workspace, 0-based: the one these columns are on. |
+| `focused` | The focused column's index into `columns`, `null` with no columns. The strip's own focus: while a floating window has the keyboard, it is the column focus returns to. |
+| `view_x` | The scroll offset: the strip coordinate at the view's left edge. |
+| `view_width` | The view's width: the output's usable width less the layout gap at each side. |
+| `columns` | Left to right, each `{x, width, windows, window}`: the left edge in strip coordinates (the first column at 0, the layout gap between neighbours), the width in logical pixels (the whole output's while its window is fullscreen), how many windows it stacks, and its focused window's id (`focus-window-id` with it focuses the column). |
+
+One event per output whose snapshot moved: a column opened, closed, moved,
+resized or restacked, focus moved to another column, the strip scrolled,
+the active workspace switched, or the usable area changed. Coalesced to at
+most one per output per frame tick, and nothing is sent when a change
+reverts before the tick. **Unlike the other kinds, a `columns`
+subscription starts with every output's snapshot**, sent on the next tick
+after the `subscribed` reply, so a client draws its first frame without a
+query. Subscribers already listening receive that round too: a snapshot
+equal to the one they hold. A removed output sends nothing here (its
+`output_removed` says so).
+
 **`lock_changed`** — the session locked or unlocked: the same `locked`
 flag the `locked` query answers with,
 naming the state it moved to. No standard Wayland protocol
@@ -201,5 +230,6 @@ Protocol versions, by the version that introduced each part:
 - **11**: the `look_changed` tag on the new `look` kind.
 - **12**: the look swap. The `look_apply` and `looks` request tags with their `look_applied` and `looks` replies. An older server answers either request with an ordinary `error`, never a misapplied swap.
 - **13**: global shortcuts. The `shortcut_register`, `shortcut_unregister`, `shortcuts` and `shortcut_bind` request tags with the `shortcuts` reply, plus the `shortcut_activated`, `shortcut_deactivated` and `shortcuts_changed` tags on the new `global-shortcut` kind.
+- **14**: the `columns` tag on the new `columns` kind.
 
 A client that never sends `subscribe` (or `keyboard`, or `locked`) never receives any of them. An unknown event kind in a `subscribe` is answered with an ordinary `error` like any unknown request tag, so an older server meets a newer subscriber with an error, not a kill.

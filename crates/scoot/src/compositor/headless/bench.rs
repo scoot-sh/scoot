@@ -66,6 +66,7 @@ use crate::compositor::headless;
 use crate::compositor::test_support::{Harness, test_renderer};
 
 mod apply;
+mod columns;
 mod keys;
 mod outputs;
 mod pointer;

@@ -66,8 +66,9 @@ fn resolve(explicit: Option<OsString>, runtime_dir: Option<OsString>) -> Option<
 
 /// Where scoot's socket is, if the environment names one: `SCOOT_SOCKET`,
 /// else `scoot.sock` in `XDG_RUNTIME_DIR`. The power module probes it to
-/// say whether quitting through scoot is there to offer.
-#[cfg(feature = "power")]
+/// say whether quitting through scoot is there to offer; the minimap
+/// subscribes there and sends its focus requests there.
+#[cfg(any(feature = "power", feature = "minimap"))]
 pub(crate) fn socket_path() -> Option<PathBuf> {
     resolve(
         std::env::var_os(SOCKET_ENV),
@@ -87,6 +88,15 @@ pub fn send(action: ScootAction) -> Result<(), String> {
 
 /// Sends `action` to the scoot listening at `path`.
 fn send_to(path: &Path, action: ScootAction) -> Result<(), String> {
+    send_line(path, request(action), action.name())
+}
+
+/// Sends one request `line` (newline-terminated JSON) to the scoot
+/// listening at `path` and reads its one-line reply, as [`send`] does;
+/// `name` says what was asked in an error. The minimap's focus requests
+/// take this path: they are built by hand like `quit`'s, checked against
+/// `scoot-ipc`'s encoding in its tests.
+pub(crate) fn send_line(path: &Path, line: &str, name: &str) -> Result<(), String> {
     let cannot =
         |e: &dyn std::fmt::Display| format!("cannot reach scoot at {}: {e}", path.display());
     let address = SocketAddrUnix::new(path).map_err(|e| cannot(&e))?;
@@ -104,8 +114,7 @@ fn send_to(path: &Path, action: ScootAction) -> Result<(), String> {
         .and_then(|()| stream.set_read_timeout(Some(TIMEOUT)))
         .and_then(|()| stream.set_write_timeout(Some(TIMEOUT)))
         .map_err(|e| cannot(&e))?;
-    let name = action.name();
-    match (&stream).write_all(request(action).as_bytes()) {
+    match (&stream).write_all(line.as_bytes()) {
         Ok(()) => {}
         // Scoot closed first: it is going away.
         Err(e) if gone(&e) => return Ok(()),

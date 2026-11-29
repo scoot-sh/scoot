@@ -110,15 +110,56 @@ const wsPill = computed(() => {
 })
 const underline = computed(() => t.value.fx("workspace-underline") && t.value.lab["workspace-style"] === "underline")
 
-// --- scoot signature: column minimap and agent chip -------------------------
+// --- column minimap (native: scootbar's `minimap` module) and agent chip ----
 const strip = useStrip(t)
+// scootbar's defaults (crates/scootbar/src/modules/minimap): a 56 px
+// capsule as tall as the workspaces pill, 3 px padding, 2 px between
+// blocks, blocks at least 3 px wide, an overflow dot plus its gap at a
+// clipped side, a 5 px outer radius, up to four stacked segments.
+const MINI = { width: 56, pad: 3, gap: 2, minBlock: 3, radius: 5, segments: 4 }
 const mini = computed(() => {
   const th = t.value
-  if (!th.fx("column-minimap") || !th.lab.minimap) return null
   const ws = workspace.value
-  const h = Math.round(th.bar.height * 0.3)
-  const m = minimap(strip.widths.value, th.desktop.layout.gap, ws.view, strip.area.value.w, ws.focused, Math.round(th.bar.height * 1.6))
-  return { ...m, h, pad: 3 }
+  const gap = th.desktop.layout.gap
+  let x = 0
+  const columns = strip.widths.value.map((width, i) => {
+    const column = { x, width, windows: ws.columns[i]?.windows.length ?? 1 }
+    x += width + gap
+    return column
+  })
+  const b = th.bar
+  // The pill's rows: the inset, cut back so the capsule stays as tall as
+  // the text line (as the workspaces pill does).
+  const line = Math.ceil(b.fontSize * 1.2)
+  const inset = Math.min(b.ws.pillInset, Math.floor(Math.max(0, b.height - line) / 2))
+  const h = Math.max(1, b.height - 2 * inset)
+  const inner = MINI.width - 2 * MINI.pad
+  const plan = minimap(columns, columns.length ? ws.focused : null, ws.view, strip.area.value.w, {
+    inner,
+    gap: MINI.gap,
+    minBlock: MINI.minBlock,
+    hint: MINI.minBlock + MINI.gap,
+  })
+  const innerH = Math.max(1, h - 2 * MINI.pad)
+  const radius = Math.min(MINI.radius, Math.floor(h / 2))
+  const blockRadius = Math.max(1, radius - MINI.pad)
+  const rects = plan.blocks.flatMap((block) => {
+    const focused = block.column === ws.focused
+    const n = Math.max(1, Math.min(columns[block.column]!.windows, MINI.segments, Math.floor((innerH + 1) / 3)))
+    const each = Math.floor((innerH - (n - 1)) / n)
+    return Array.from({ length: n }, (_, k) => {
+      const y = MINI.pad + k * (each + 1)
+      const rows = k === n - 1 ? MINI.pad + innerH - y : each
+      return { key: `${block.column}-${k}`, x: MINI.pad + block.x, y, w: block.w, h: rows, focused }
+    })
+  })
+  const dot = Math.min(MINI.minBlock, innerH)
+  const dots = [
+    ...(plan.moreLeft ? [MINI.pad] : []),
+    ...(plan.moreRight ? [MINI.pad + inner - dot] : []),
+  ].map((dx) => ({ x: dx, y: MINI.pad + Math.floor((innerH - dot) / 2), d: dot }))
+  const outline = { x: plan.viewport.from, w: Math.min(MINI.width, plan.viewport.to - plan.viewport.from + 2 * MINI.pad) }
+  return { width: MINI.width, h, radius, blockRadius, rects, dots, outline }
 })
 const agent = computed(() => {
   const th = t.value
@@ -234,18 +275,22 @@ defineExpose({ rgba })
               <span v-else class="num" :style="{ color: underline ? (w.active ? t.bar.colors.foreground : t.bar.ws.inactiveColor) : w.active ? t.bar.colors.background : t.bar.ws.inactiveColor }">{{ w.n }}</span>
               <span v-if="underline && w.active" class="uline" />
             </button>
-            <svg v-if="mini" class="mini" :width="mini.width + 2 * mini.pad" :height="mini.h + 2 * mini.pad" aria-label="Column minimap">
+          </div>
+          <!-- column minimap -->
+          <div v-else-if="m.kind === 'minimap'" :ref="(el) => setRef(m.id, el)" class="module minimap" :aria-label="m.label">
+            <svg class="mini" :width="mini.width" :height="mini.h" aria-label="Column minimap">
               <rect
-                v-for="(c, ci) in mini.cols"
-                :key="ci"
-                :x="c.x + mini.pad"
-                :y="mini.pad"
-                :width="c.w"
-                :height="mini.h"
-                rx="2"
-                :fill="c.focused ? t.bar.ws.activeColor : rgba(t.bar.colors.foreground, 0.22)"
+                v-for="r in mini.rects"
+                :key="r.key"
+                :x="r.x"
+                :y="r.y"
+                :width="r.w"
+                :height="r.h"
+                :rx="mini.blockRadius"
+                :fill="r.focused ? t.bar.colors.accent : rgba(t.bar.colors.foreground, 0.22)"
               />
-              <rect :x="mini.viewport.x + 0.5" y="0.5" :width="mini.viewport.w + 2 * mini.pad - 1" :height="mini.h + 2 * mini.pad - 1" rx="4" fill="none" :stroke="rgba(t.bar.colors.foreground, 0.5)" />
+              <circle v-for="(d, di) in mini.dots" :key="`dot-${di}`" :cx="d.x + d.d / 2" :cy="d.y + d.d / 2" :r="d.d / 2" :fill="t.bar.colors.dim" />
+              <rect :x="mini.outline.x + 0.5" y="0.5" :width="mini.outline.w - 1" :height="mini.h - 1" :rx="mini.radius" fill="none" :stroke="t.bar.colors.dim" />
             </svg>
           </div>
           <!-- tray -->
@@ -423,14 +468,13 @@ defineExpose({ rgba })
 .tray {
   gap: 0.5em;
 }
-.mini {
-  display: block;
-  margin-left: 0.9em;
-  flex: none;
-}
-.ws:has(.mini) {
+.minimap {
   display: flex;
   align-items: center;
+}
+.mini {
+  display: block;
+  flex: none;
 }
 .agent-chip {
   align-self: center;

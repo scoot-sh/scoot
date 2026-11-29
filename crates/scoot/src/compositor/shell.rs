@@ -465,6 +465,10 @@ impl State {
         // output when nothing about the workspaces changed, which is the
         // common case, and no allocation either way.
         self.refresh_workspaces();
+        // ...and the active strips, for `columns` subscribers (a bar's
+        // minimap): one subscriber-list walk without one (see
+        // `ipc/columns.rs`).
+        self.refresh_column_snapshots();
         // Last, once the space holds the new arrangement: a change in what
         // covers an output, or in what floats on it, moves what the pointer
         // is over. Both are asked every time (each remembers its own state),

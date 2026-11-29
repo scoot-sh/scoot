@@ -396,6 +396,9 @@ struct File {
     colors: ColorsFile,
     clock: ClockFile,
     workspaces: WorkspacesFile,
+    /// The minimap module's options. Without the `minimap` feature there
+    /// are none, and any key is a loud error naming it.
+    minimap: MinimapFile,
     #[serde(rename = "window-title")]
     window_title: WindowTitleFile,
     /// The volume module's options, and the microphone variant's (the same
@@ -641,6 +644,53 @@ struct WorkspacesFile {
     #[serde(rename = "on-scroll-up")]
     on_scroll_up: Option<toml::Value>,
     #[cfg(feature = "workspaces")]
+    #[serde(rename = "on-scroll-down")]
+    on_scroll_down: Option<toml::Value>,
+}
+
+/// The minimap module's options. Without the `minimap` feature there are
+/// none, and any key is a loud error naming it.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+struct MinimapFile {
+    /// Extra logical pixels on each side of the module.
+    #[cfg(feature = "minimap")]
+    margin: Option<u32>,
+    /// The capsule's width, logical pixels.
+    #[cfg(feature = "minimap")]
+    #[serde(rename = "max-width")]
+    max_width: Option<u32>,
+    /// Whether an empty workspace shows an empty capsule (on by default).
+    #[cfg(feature = "minimap")]
+    #[serde(rename = "show-empty")]
+    show_empty: Option<bool>,
+    /// Whether a stacked column is drawn in segments (on by default).
+    #[cfg(feature = "minimap")]
+    stack: Option<bool>,
+    /// The focused block's fill, instead of the `accent` token.
+    #[cfg(feature = "minimap")]
+    #[serde(rename = "active-color")]
+    active_color: Option<String>,
+    /// The capsule's gap from the bar's top and bottom, logical pixels;
+    /// the workspaces pill's when unset.
+    #[cfg(feature = "minimap")]
+    #[serde(rename = "pill-inset")]
+    pill_inset: Option<u32>,
+    /// The interaction keys (`bindings`): a module action, `{ exec = [...] }`
+    /// or `{ scoot = "..." }`.
+    #[cfg(feature = "minimap")]
+    #[serde(rename = "on-click")]
+    on_click: Option<toml::Value>,
+    #[cfg(feature = "minimap")]
+    #[serde(rename = "on-right-click")]
+    on_right_click: Option<toml::Value>,
+    #[cfg(feature = "minimap")]
+    #[serde(rename = "on-middle-click")]
+    on_middle_click: Option<toml::Value>,
+    #[cfg(feature = "minimap")]
+    #[serde(rename = "on-scroll-up")]
+    on_scroll_up: Option<toml::Value>,
+    #[cfg(feature = "minimap")]
     #[serde(rename = "on-scroll-down")]
     on_scroll_down: Option<toml::Value>,
 }
@@ -1571,6 +1621,13 @@ impl File {
                 margins.push((crate::modules::workspaces::ID, margin));
             }
         }
+        #[cfg(feature = "minimap")]
+        if let Some(margin) = self.minimap.margin {
+            let margin = gap(path, "minimap.margin", Some(margin), 0)?;
+            if margin > 0 {
+                margins.push((crate::modules::minimap::ID, margin));
+            }
+        }
         #[cfg(feature = "window-title")]
         if let Some(margin) = self.window_title.margin {
             let margin = gap(path, "window-title.margin", Some(margin), 0)?;
@@ -1814,6 +1871,56 @@ impl File {
                 modules
                     .bindings
                     .push((crate::modules::workspaces::ID, read));
+            }
+        }
+        #[cfg(feature = "minimap")]
+        {
+            use crate::modules::minimap::{DEFAULT_MAX_WIDTH, MAX_MAX_WIDTH, MIN_MAX_WIDTH};
+            let table = &self.minimap;
+            let minimap = &mut modules.minimap;
+            if let Some(width) = table.max_width {
+                if !(MIN_MAX_WIDTH..=MAX_MAX_WIDTH).contains(&width) {
+                    return Err(value(
+                        path,
+                        "minimap.max-width",
+                        format_args!(
+                            "takes a whole number of logical pixels from {MIN_MAX_WIDTH} to \
+                             {MAX_MAX_WIDTH}, not `{width}` (the default is {DEFAULT_MAX_WIDTH})"
+                        ),
+                    ));
+                }
+                minimap.max_width = width;
+            }
+            if let Some(show) = table.show_empty {
+                minimap.show_empty = show;
+            }
+            if let Some(stack) = table.stack {
+                minimap.stack = stack;
+            }
+            minimap.active_color =
+                color_opt(path, "minimap.active-color", table.active_color.as_ref())?;
+            if let Some(inset) = table.pill_inset {
+                minimap.inset = Some(gap(path, "minimap.pill-inset", Some(inset), 0)?);
+            }
+            let read = bindings::read(
+                crate::modules::minimap::ID,
+                [
+                    table.on_click.as_ref(),
+                    table.on_right_click.as_ref(),
+                    table.on_middle_click.as_ref(),
+                    table.on_scroll_up.as_ref(),
+                    table.on_scroll_down.as_ref(),
+                ],
+            )
+            .map_err(|(trigger, message)| {
+                value(
+                    path,
+                    MINIMAP_KEYS[trigger as usize],
+                    format_args!("{message}"),
+                )
+            })?;
+            if !read.is_empty() {
+                modules.bindings.push((crate::modules::minimap::ID, read));
             }
         }
         #[cfg(feature = "window-title")]
@@ -2158,6 +2265,14 @@ const WORKSPACES_KEYS: [&str; 5] = [
     "workspaces.on-middle-click",
     "workspaces.on-scroll-up",
     "workspaces.on-scroll-down",
+];
+#[cfg(feature = "minimap")]
+const MINIMAP_KEYS: [&str; 5] = [
+    "minimap.on-click",
+    "minimap.on-right-click",
+    "minimap.on-middle-click",
+    "minimap.on-scroll-up",
+    "minimap.on-scroll-down",
 ];
 #[cfg(feature = "window-title")]
 const WINDOW_TITLE_KEYS: [&str; 5] = [

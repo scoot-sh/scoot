@@ -142,45 +142,107 @@ export function staircaseClip(w: number, h: number, radius: number): string {
   return `polygon(${out.join(", ")})`
 }
 
-/** One rect of the column minimap, in minimap px. */
-export interface MiniRect {
+/** One column as scoot's `columns` event carries it (strip coordinates). */
+export interface MiniColumn {
   x: number
-  w: number
-  focused: boolean
+  width: number
+  windows: number
 }
 
+/** The device lengths a minimap is laid out with. */
+export interface MiniMetrics {
+  /** The inner width the blocks share (the capsule less its padding). */
+  inner: number
+  gap: number
+  minBlock: number
+  /** What an overflow dot takes at a clipped side, its gap included. */
+  hint: number
+}
+
+/** One drawn block, from the inner area's left edge. */
+export interface MiniBlock {
+  x: number
+  w: number
+  column: number
+}
+
+export interface MiniPlan {
+  blocks: MiniBlock[]
+  /** The viewport's extent, from the inner area's left edge. */
+  viewport: { from: number; to: number }
+  moreLeft: boolean
+  moreRight: boolean
+}
+
+/** Integer division toward zero, as Rust's `/` on i64. */
+const idiv = (a: number, b: number) => Math.trunc(a / Math.max(1, b))
+
 /**
- * gap:column-minimap: the strip scaled to `width` px. Columns keep their
- * proportions (at least `minCol` px each, `gap` px apart), and the viewport
- * is the window onto the strip at the same scale. Pure: the bar redraws it
- * only on focus, scroll or column changes.
+ * scootbar's minimap plan (crates/scootbar/src/modules/minimap/layout.rs),
+ * ported number for number so the lab draws what the bar draws: a fixed
+ * capsule, blocks at their columns' share of it (the screen's share when
+ * every column is shown, the strip's when it overflows), a minimum block
+ * width, the blocks around focus with a dot at each clipped side when even
+ * that does not fit, and the viewport through the same blocks.
  */
-export function minimap(
-  widths: number[],
-  gap: number,
-  view: number,
-  available: number,
-  focused: number,
-  width: number,
-  opts: { gap?: number; minCol?: number } = {},
-): { cols: MiniRect[]; viewport: { x: number; w: number }; width: number } {
-  const g = opts.gap ?? 2
-  const minCol = opts.minCol ?? 3
-  if (!widths.length) return { cols: [], viewport: { x: 0, w: width }, width }
-  const total = widths.reduce((a, b) => a + b, 0) + gap * (widths.length - 1)
-  const span = Math.max(total, available)
-  const usable = Math.max(1, width - g * (widths.length - 1))
-  const scale = usable / Math.max(1, span - gap * (widths.length - 1))
-  const cols: MiniRect[] = []
-  let x = 0
-  widths.forEach((w, i) => {
-    const cw = Math.max(minCol, Math.round(w * scale))
-    cols.push({ x, w: cw, focused: i === focused })
-    x += cw + g
+export function minimap(columns: MiniColumn[], focused: number | null, viewX: number, viewWidth: number, m: MiniMetrics): MiniPlan {
+  const plan: MiniPlan = { blocks: [], viewport: { from: 0, to: m.inner }, moreLeft: false, moreRight: false }
+  const n = columns.length
+  if (n === 0 || m.inner === 0) return plan
+  const minBlock = Math.max(1, m.minBlock)
+  const per = minBlock + m.gap
+  const fit = Math.min(128, idiv(m.inner + m.gap, per))
+  let first = 0
+  let last = n
+  if (n > fit) {
+    const room = Math.max(minBlock, m.inner - 2 * m.hint)
+    const shown = Math.min(n, Math.max(1, Math.min(128, idiv(room + m.gap, per))))
+    const focus = Math.min(focused ?? 0, n - 1)
+    first = Math.min(Math.max(0, focus - Math.floor(shown / 2)), n - shown)
+    last = first + shown
+  }
+  plan.moreLeft = first > 0
+  plan.moreRight = last < n
+  const from = plan.moreLeft ? m.hint : 0
+  const to = plan.moreRight ? m.inner - m.hint : m.inner
+  const shown = columns.slice(first, last)
+  const count = shown.length
+  const avail = Math.max(count * minBlock, to - from - m.gap * (count - 1))
+  const width = (c: MiniColumn) => Math.max(1, c.width)
+  const sum = Math.max(1, shown.reduce((a, c) => a + width(c), 0))
+  let total = avail
+  if (first === 0 && last === n) {
+    const end = columns[n - 1]!.x + width(columns[n - 1]!)
+    const gaps = Math.max(0, end - columns[0]!.x - sum)
+    const screen = Math.max(sum, viewWidth - gaps)
+    total = Math.max(count * minBlock, idiv(avail * sum, screen))
+  }
+  const extra = total - count * minBlock
+  let x = from
+  let before = 0
+  let acc = 0
+  shown.forEach((c, offset) => {
+    acc += width(c)
+    const edge = idiv(extra * acc, sum)
+    const w = minBlock + edge - before
+    before = edge
+    if (x >= m.inner) return
+    plan.blocks.push({ x, w: Math.min(w, m.inner - x), column: first + offset })
+    x += w + m.gap
   })
-  const drawn = x - g
-  const k = drawn / Math.max(1, total)
-  const vx = Math.max(0, Math.round(view * k))
-  const vw = Math.min(drawn - vx, Math.max(minCol, Math.round(available * k)))
-  return { cols, viewport: { x: vx, w: vw }, width: drawn }
+  const map = (s: number): number => {
+    const head = plan.blocks[0]
+    if (!head) return 0
+    if (s < columns[head.column]!.x && plan.moreLeft) return 0
+    for (const b of plan.blocks) {
+      const c = columns[b.column]!
+      if (s <= c.x) return b.x
+      if (s < c.x + width(c)) return b.x + idiv((s - c.x) * b.w, width(c))
+    }
+    return m.inner
+  }
+  const left = Math.max(0, map(viewX))
+  const right = Math.max(left, map(viewX + Math.max(0, viewWidth)))
+  plan.viewport = { from: left, to: right }
+  return plan
 }

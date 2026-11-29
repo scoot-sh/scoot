@@ -83,7 +83,6 @@ radius = 8
 # lab.tabular-nums = true
 # lab.launcher-hints = true
 # lab.notify-card = "header"
-# lab.minimap = true
 # lab.ring-glow = 0.3
 # lab.notify-origin = true
 # lab.agent-color = "#2fd4a3"

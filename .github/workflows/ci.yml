@@ -465,6 +465,13 @@ jobs:
                 # the real bar beside its headless scoot there (see
                 # look_golden_screenshots.rs's module doc), so a bar
                 # change moves golden pixels.
+                # The minimap plan both scootbar's layout test and the design
+                # lab's port read (lab/tests/signature.test.ts): a change
+                # runs both sides.
+                crates/scootbar/src/modules/minimap/layout/plan-fixture.json)
+                  scoot=true
+                  scootbar=true
+                  lab=true ;;
                 crates/scootbar/Cargo.toml)
                   scoot=true
                   scootbar=true ;;

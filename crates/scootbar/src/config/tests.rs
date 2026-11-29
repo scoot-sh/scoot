@@ -1684,3 +1684,56 @@ fn a_power_section_without_the_feature_is_refused() {
         .to_string();
     assert!(error.contains("lock-command"), "{error}");
 }
+
+#[test]
+#[cfg(feature = "minimap")]
+fn a_minimap_section_reads_and_follows_the_workspaces_inset() {
+    use crate::modules::minimap::DEFAULT_MAX_WIDTH;
+    let minimap = read("").unwrap().modules.minimap;
+    assert_eq!(minimap.max_width, DEFAULT_MAX_WIDTH);
+    assert!(minimap.show_empty && minimap.stack);
+    assert_eq!((minimap.active_color, minimap.inset), (None, None));
+    let config = read(
+        "left = [\"minimap\"]\n[minimap]\nmax-width = 80\nshow-empty = false\nstack = false\n\
+         active-color = \"#ff0088\"\npill-inset = 4\non-scroll-down = \"next\"\n\
+         on-click = \"focus 2\"\n",
+    )
+    .unwrap();
+    let minimap = &config.modules.minimap;
+    assert_eq!(minimap.max_width, 80);
+    assert!(!minimap.show_empty && !minimap.stack);
+    assert_eq!(
+        minimap.active_color,
+        Some(crate::color::Color::parse("#ff0088").unwrap())
+    );
+    assert_eq!(minimap.inset, Some(4));
+    assert!(!config.modules.bindings_of("minimap").is_empty());
+}
+
+#[test]
+#[cfg(feature = "minimap")]
+fn a_minimap_section_is_refused_loudly() {
+    for (text, key) in [
+        ("[minimap]\nmax-width = 15\n", "minimap.max-width"),
+        ("[minimap]\nmax-width = 513\n", "minimap.max-width"),
+        ("[minimap]\npill-inset = 5000\n", "minimap.pill-inset"),
+        (
+            "[minimap]\nactive-color = \"pink\"\n",
+            "minimap.active-color",
+        ),
+        ("[minimap]\non-click = \"wiggle\"\n", "minimap.on-click"),
+        ("[minimap]\non-click = \"next 2\"\n", "minimap.on-click"),
+        ("[minimap]\non-click = \"focus\"\n", "minimap.on-click"),
+        ("[minimap]\nwhatever = 1\n", "whatever"),
+    ] {
+        let error = read(text).unwrap_err().to_string();
+        assert!(error.contains(key), "{text:?}: {error}");
+    }
+    for (text, key) in [
+        ("[minimap]\nshow-empty = \"yes\"\n", "show-empty"),
+        ("[minimap]\nmax-width = -1\n", "max-width"),
+    ] {
+        let error = read(text).unwrap_err().to_string();
+        assert!(error.contains(key), "{text:?}: {error}");
+    }
+}

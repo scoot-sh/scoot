@@ -78,7 +78,6 @@ radius = 6
 # lab.corners = "continuous"
 # lab.tracking = 0.01
 # lab.notify-card = "header"
-# lab.minimap = true
 # lab.parallax = 0.15
 # lab.ring-glow = 0.3
 # lab.notify-origin = true
