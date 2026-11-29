@@ -58,7 +58,6 @@ fn note(id: u32) -> Notification {
         created_ms: 1_000,
         shown_ms: None,
         origin: Vec::new(),
-        source: None,
         clock: Clock::waiting(),
     }
 }

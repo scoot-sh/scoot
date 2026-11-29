@@ -116,6 +116,8 @@ export const NATIVE_CARD = {
   glow: { blur: 16, inset: 4, alpha: 191, alphaLight: 120 },
   /** The app color across the card's left: out of 255 at the edge, gone this % across. */
   wash: 56,
+  /** A critical card's "!" badge on an icon tile: across, and how far past the tile's corner. */
+  badge: { size: 16, overlap: 5 },
   washReach: 58,
   image: { size: 44, gap: 10, radius: 8 },
   progress: { above: 6, height: 6 },
@@ -184,24 +186,26 @@ export const ACCENT_CHROMA = 0.14
 
 /** look/style.rs KNOWN_HUES: hand-picked hues for the apps seen most. */
 export const KNOWN_HUES: ReadonlyArray<readonly [string, number]> = [
-  ["foot", 350], ["kitty", 350], ["alacritty", 350], ["wezterm", 350],
-  ["scoot", 295], ["scootnotify", 295], ["claude", 55], ["firefox", 25],
-  ["thunderbird", 245], ["slack", 320], ["discord", 270], ["spotify", 150],
-  ["signal", 225], ["upower", 95], ["notify-send", 200], ["code", 215],
+  ["foot", 345], ["kitty", 345], ["alacritty", 345], ["wezterm", 345],
+  ["scoot", 285], ["scootnotify", 285], ["claude", 45], ["firefox", 15],
+  ["thunderbird", 255], ["slack", 315], ["discord", 225], ["spotify", 135],
+  ["signal", 195], ["upower", 75], ["notify-send", 165], ["code", 225],
 ]
 /** look/style.rs HUE_STEPS: an unknown app's hash lands on one of these. */
 export const HUE_STEPS = 12
+/** look/style.rs HUE_OFFSET: the first step, 15, 45, ... 345 degrees. */
+export const HUE_OFFSET = 15
 
 /** look/style.rs app_hue: the table, else one of HUE_STEPS steps of the hash. */
 export function appHue(app: string): number {
   const name = app.trim().toLowerCase()
   const tail = name.split(".").pop() ?? name
   const known = KNOWN_HUES.find(([k]) => k === name || k === tail)
-  return known ? known[1] : (appHash(app) % HUE_STEPS) * (360 / HUE_STEPS) + 15
+  return known ? known[1] : (appHash(app) % HUE_STEPS) * (360 / HUE_STEPS) + HUE_OFFSET
 }
 
 /**
- * An app's tile color and the letter ink on it: oklch(L, 0.12, hue) with
+ * An app's tile color and the letter ink on it: oklch(L, ACCENT_CHROMA, hue) with
  * the hue from the app's name. L is the nearest to 0.60 (0.30 to 0.85, in
  * 0.01 steps, nearer first, the lower first on a tie) where the tile
  * reaches 3:1 on the card surface and the better of the look's foreground

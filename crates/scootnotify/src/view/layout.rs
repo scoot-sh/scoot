@@ -42,6 +42,13 @@ pub const GAP: u32 = 12;
 /// The app tile (the decoded icon, or the app's letter on its accent) at
 /// the card's left, in logical pixels on a side.
 pub const TILE_PX: u32 = 36;
+/// The "!" badge a critical card's tile carries when it shows an app icon
+/// (the letter tile already is a "!"): a disc this many logical pixels
+/// across, overlapping the tile's top-right corner by [`BADGE_OVERLAP`],
+/// so urgency never rests on color alone.
+pub const BADGE_PX: u32 = 16;
+/// How far the badge reaches past the tile's top and right edges.
+pub const BADGE_OVERLAP: u32 = 5;
 /// The app tile's corner radius, in logical pixels (never past the card's).
 pub const TILE_RADIUS: u32 = 11;
 /// The gap between the tile and the text column, in logical pixels.
@@ -184,6 +191,9 @@ pub struct Card {
     pub image: Option<Rect>,
     /// The dot of `card.mark = "dot"`, before the app name.
     pub dot: Option<Rect>,
+    /// A critical card's "!" badge on the tile's corner ([`BADGE_PX`]),
+    /// painted when the tile shows an icon instead of the "!" letter.
+    pub badge: Option<Rect>,
     /// The summary, wrapped to at most 2 lines with an ellipsis.
     pub summary: Vec<Line>,
     /// The body, wrapped to at most `body_lines` with an ellipsis.
@@ -316,6 +326,7 @@ impl Card {
         rect(&mut self.icon);
         rect(&mut self.close);
         self.dot.iter_mut().for_each(&mut rect);
+        self.badge.iter_mut().for_each(&mut rect);
         self.image.iter_mut().for_each(&mut rect);
         self.progress_bar.iter_mut().for_each(&mut rect);
         for button in &mut self.buttons {
@@ -520,7 +531,9 @@ pub fn layout_styled(
 
     let mut cards = Vec::new();
     let mut y = 0u32;
-    let mut relabel_ms: Option<u64> = None;
+    // Each relative label's next change; one wake serves every change
+    // within RELABEL_SNAP_MS of the first ([`snap_relabel`]).
+    let mut boundaries: Vec<u64> = Vec::new();
     for note in live.iter().rev().take(max_visible) {
         let top = y + border + PAD;
         // The tile at the left; everything else in the column beside it.
@@ -546,7 +559,7 @@ pub fn layout_styled(
             TimeStyle::Absolute => (wall.label(note.created_ms, now_ms), None),
         };
         if let Some(next) = next {
-            relabel_ms = Some(relabel_ms.map_or(next, |at: u64| at.min(next)));
+            boundaries.push(next);
         }
         let mut card_y = top;
         // The image, when there is one, takes its own column at the right,
@@ -746,6 +759,12 @@ pub fn layout_styled(
             close,
             image,
             dot,
+            badge: (note.urgency == Urgency::Critical).then(|| Rect {
+                x: icon.x + TILE_PX + BADGE_OVERLAP - BADGE_PX,
+                y: icon.y.saturating_sub(BADGE_OVERLAP),
+                width: BADGE_PX,
+                height: BADGE_PX,
+            }),
             summary,
             body,
             buttons,
@@ -793,8 +812,22 @@ pub fn layout_styled(
         pill,
         input,
         sheets: Vec::new(),
-        relabel_ms,
+        relabel_ms: snap_relabel(&boundaries),
     }
+}
+
+/// How close two labels' changes must be to share one wake, in
+/// milliseconds: the first waits this long at most for the others.
+pub const RELABEL_SNAP_MS: u64 = 5_000;
+
+/// The one wake for a set of label changes (CLOCK_REALTIME ms): the latest
+/// change within [`RELABEL_SNAP_MS`] of the earliest, so cards whose
+/// labels turn within a few seconds of each other relabel together, once,
+/// rather than once each. `None` for no changes.
+pub fn snap_relabel(boundaries: &[u64]) -> Option<u64> {
+    let first = *boundaries.iter().min()?;
+    let reach = first.saturating_add(RELABEL_SNAP_MS);
+    boundaries.iter().copied().filter(|at| *at <= reach).max()
 }
 
 /// Drops each card's time from its meta line where the card above it in

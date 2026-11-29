@@ -156,29 +156,35 @@ pub fn app_accent(app: &str, surface: Color, fg: Color) -> Option<Accent> {
 /// usual neighbors in a stack read apart at a glance (a hash put `foot`,
 /// `scoot` and `claude` within 30° of each other). Matched on the trimmed,
 /// ASCII-lowercased name, or its last dot-separated part
-/// (`org.mozilla.firefox`).
+/// (`org.mozilla.firefox`). Every hue here is one of the [`HUE_STEPS`]
+/// steps an unknown app can land on, so an unknown app either shares a
+/// listed app's color exactly or sits at least 30° from every one, never a
+/// near miss.
 pub const KNOWN_HUES: [(&str, u32); 16] = [
-    ("foot", 350),
-    ("kitty", 350),
-    ("alacritty", 350),
-    ("wezterm", 350),
-    ("scoot", 295),
-    ("scootnotify", 295),
-    ("claude", 55),
-    ("firefox", 25),
-    ("thunderbird", 245),
-    ("slack", 320),
-    ("discord", 270),
-    ("spotify", 150),
-    ("signal", 225),
-    ("upower", 95),
-    ("notify-send", 200),
-    ("code", 215),
+    ("foot", 345),
+    ("kitty", 345),
+    ("alacritty", 345),
+    ("wezterm", 345),
+    ("scoot", 285),
+    ("scootnotify", 285),
+    ("claude", 45),
+    ("firefox", 15),
+    ("thunderbird", 255),
+    ("slack", 315),
+    ("discord", 225),
+    ("spotify", 135),
+    ("signal", 195),
+    ("upower", 75),
+    ("notify-send", 165),
+    ("code", 225),
 ];
 
-/// How many hue steps an unknown app's hash lands in: 30° apart, so two
-/// apps either share a color or differ clearly, never by a few degrees.
+/// How many hue steps an unknown app's hash lands in: 30° apart from
+/// [`HUE_OFFSET`], so two apps either share a color or differ clearly,
+/// never by a few degrees.
 pub const HUE_STEPS: u32 = 12;
+/// The first hue step, in degrees: 15, 45, ... 345.
+pub const HUE_OFFSET: u32 = 15;
 
 /// An app's hue in OKLCH degrees: [`KNOWN_HUES`] when it is listed, else
 /// one of [`HUE_STEPS`] steps from [`name_hash`].
@@ -189,7 +195,7 @@ pub fn app_hue(app: &str) -> u32 {
         .iter()
         .find(|(known, _)| known.eq_ignore_ascii_case(name) || known.eq_ignore_ascii_case(tail))
         .map_or_else(
-            || (name_hash(app) % HUE_STEPS) * (360 / HUE_STEPS) + 15,
+            || (name_hash(app) % HUE_STEPS) * (360 / HUE_STEPS) + HUE_OFFSET,
             |(_, hue)| *hue,
         )
 }

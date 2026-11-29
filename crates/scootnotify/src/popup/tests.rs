@@ -51,7 +51,6 @@ fn icon_decode_refuses_garbage() {
         created_ms: 0,
         shown_ms: None,
         origin: Vec::new(),
-        source: None,
         clock: crate::model::expiry::Clock::waiting(),
     };
     // No icon, and a theme name, decode to the tile (nothing).
@@ -110,7 +109,6 @@ fn a_2x2_image_decodes_to_the_square() {
         created_ms: 0,
         shown_ms: None,
         origin: Vec::new(),
-        source: None,
         clock: crate::model::expiry::Clock::waiting(),
     };
     let bits = decode_icon(&note.icon, ICON_SIDE).expect("a tiny image decodes");
@@ -193,6 +191,7 @@ fn hit_tests_buttons_before_bodies() {
                 scootui::color::Color { r: 0, g: 0, b: 0 },
             ),
             dot: None,
+            badge: None,
             inks: crate::view::layout::Inks::of(
                 &Look::default(),
                 Urgency::Normal,

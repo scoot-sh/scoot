@@ -728,9 +728,11 @@ pub struct NotificationView<'a> {
     pub expires: Option<u64>,
     /// The pinned output, or `None` where the compositor chooses.
     pub output: Option<&'a str>,
-    /// The window the card came from and its column (what the header's
-    /// source chip shows and a click focuses): `scoot msg action
-    /// focus-window-id WINDOW` goes there. Absent where it is not known.
+    /// The window the card came from and its column (what a click
+    /// focuses), resolved against scoot's windows when `list` asks:
+    /// `scoot msg action focus-window-id WINDOW` goes there. Absent where
+    /// it is not known, and always in `notify` events (an arrival never
+    /// waits on scoot).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<SourceView>,
 }
@@ -751,6 +753,7 @@ pub fn view<'a>(
     now: Instant,
     now_ms: u64,
     output: Option<&'a str>,
+    source: Option<crate::origin::Source>,
 ) -> NotificationView<'a> {
     NotificationView {
         id: note.id,
@@ -798,7 +801,7 @@ pub fn view<'a>(
             )
         }),
         output,
-        source: note.source.map(|source| SourceView {
+        source: source.map(|source| SourceView {
             window: source.window,
             column: source.column,
         }),

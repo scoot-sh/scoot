@@ -182,10 +182,6 @@ pub struct Notification {
     /// query sent at arrival, empty until then (or when the sender was
     /// gone). What a body click finds the source window with.
     pub origin: Vec<u32>,
-    /// The window (and column) the card came from, found at arrival from
-    /// `origin` or the names ([`crate::origin::locate`]): the header's
-    /// source chip and its click. `None` without scoot or a match.
-    pub source: Option<crate::origin::Source>,
     pub clock: Clock,
 }
 
@@ -679,7 +675,6 @@ impl Store {
                 created_ms: now_ms,
                 shown_ms: None,
                 origin: Vec::new(),
-                source: None,
                 clock: Clock::waiting(),
             },
         );
@@ -867,7 +862,6 @@ impl Store {
                 created_ms: now_ms,
                 shown_ms: None,
                 origin: Vec::new(),
-                source: None,
                 clock: Clock::waiting(),
             },
         );
@@ -1067,14 +1061,6 @@ impl Store {
             }
             chain.truncate(MAX_ORIGIN);
             current.origin = chain;
-        }
-    }
-
-    /// Records where card `id` came from (a later update finding nothing
-    /// keeps what an earlier one found).
-    pub fn set_source(&mut self, id: u32, source: Option<crate::origin::Source>) {
-        if let (Some(current), Some(source)) = (self.live.get_mut(&id), source) {
-            current.source = Some(source);
         }
     }
 

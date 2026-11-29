@@ -104,8 +104,8 @@ fn accents_match_the_labs_twin() {
         ],
         [
             ("#a96dc3".into(), "#1b1d1c".into()),
-            ("#c66295".into(), "#1b1d1c".into()),
-            ("#bc504c".into(), "#fbf8f1".into())
+            ("#c3639c".into(), "#1b1d1c".into()),
+            ("#bb4f5c".into(), "#fbf8f1".into())
         ]
     );
 }
@@ -300,12 +300,33 @@ fn common_apps_have_clearly_different_colors_in_every_shipped_look() {
 
 #[test]
 fn listed_apps_take_their_hue_and_others_land_on_thirty_degree_steps() {
-    assert_eq!(app_hue("foot"), 350);
-    assert_eq!(app_hue(" Claude "), 55);
-    assert_eq!(app_hue("org.mozilla.firefox"), 25);
-    for n in 0..200 {
+    assert_eq!(app_hue("foot"), 345);
+    assert_eq!(app_hue(" Claude "), 45);
+    assert_eq!(app_hue("org.mozilla.firefox"), 15);
+    let mut seen = std::collections::BTreeSet::new();
+    for n in 0..400 {
         let hue = app_hue(&format!("app{n}"));
-        assert_eq!(hue % 30, 15, "{hue}");
+        assert_eq!(hue % 30, HUE_OFFSET, "{hue}");
         assert!(hue < 360);
+        seen.insert(hue);
+    }
+    assert_eq!(seen.len(), HUE_STEPS as usize, "every step is reached");
+}
+
+/// An unknown app's hue is never a near miss of a hand-picked one: it is
+/// that exact hue (the same color as that app) or at least 30° away, so no
+/// app reads as a slightly-off copy of foot or claude.
+#[test]
+fn fallback_hues_never_land_a_few_degrees_from_a_listed_hue() {
+    let distance = |a: u32, b: u32| {
+        let d = a.abs_diff(b) % 360;
+        d.min(360 - d)
+    };
+    for step in 0..HUE_STEPS {
+        let fallback = step * (360 / HUE_STEPS) + HUE_OFFSET;
+        for (app, hue) in KNOWN_HUES {
+            let d = distance(fallback, hue);
+            assert!(d == 0 || d >= 30, "{fallback}° is {d}° from {app}'s {hue}°");
+        }
     }
 }

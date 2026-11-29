@@ -8,7 +8,7 @@
 // the app's color washed faintly into the fill, the summary at 550 over the
 // body, a rounded progress bar, quiet buttons, and a meta line last
 // ("app · now"). Under the pointer the card lifts, the meta line reads
-// "Go to app ›" and a close button shows in the top-right corner.
+// "Go to app →" and a close button shows in the top-right corner.
 //
 // lab.notify-direction: "deck" draws scootnotify's opt-in `stack = "deck"`
 // (native); "tether" adds a column map under each card (gap:notify-tether,
@@ -36,19 +36,39 @@ interface Card {
   ago: number
   urgency: "low" | "normal" | "critical"
   image?: boolean
+  /** The app sent an icon (the tile shows it, not the letter). */
+  icon?: string
   progress?: number
   actions?: string[]
 }
 
-// The thesis's samples, the same cards the native screenshots send: a build
-// updating in place, a compositor event, an agent waiting on its column, a
-// critical battery.
-const CARDS: Card[] = [
-  { id: "build", app: "foot", column: 2, summary: "cargo build --release", body: "Compiling <b>scootnotify</b> · 212 of 336", ago: 0, urgency: "normal", progress: 63 },
-  { id: "shot", app: "scoot", column: 3, summary: "Screenshot of column 3 saved", body: "~/Pictures/scoot/column-3.png", ago: 0, urgency: "normal", image: true, actions: ["Open", "Copy path"] },
-  { id: "agent", app: "claude", column: 4, summary: "Waiting for your approval", body: "<b>git push</b> to feat/notify-thesis", ago: 2, urgency: "normal", actions: ["Review"] },
-  { id: "power", app: "UPower", summary: "Battery at 6%", body: "Suspending at 5%. Plug in now.", ago: 14, urgency: "critical" },
-]
+// The battery icon UPower sends in the samples (the native shots send the
+// same drawing as a PNG, scratch battery-icon.py).
+const BATTERY_ICON = `url("data:image/svg+xml,${encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'><rect width='36' height='36' rx='9' fill='#2f9e5b'/><rect x='7' y='12' width='19' height='12' rx='2.5' fill='none' stroke='#fff' stroke-width='2'/><rect x='27' y='15.5' width='2.5' height='5' rx='1' fill='#fff'/><rect x='9.5' y='14.5' width='3.5' height='7' rx='1' fill='#ff5a4e'/></svg>")}") center / cover`
+
+// The thesis's samples, in the order the native screenshots send them: an
+// agent waiting, a compositor event, a build in a terminal (all within a few
+// seconds, so one "now"); then the build turns into its result in place and
+// a critical battery warning with an icon arrives.
+const AGENT: Card = { id: "agent", app: "claude", column: 4, summary: "Waiting for your approval", body: "<b>git push</b> to feat/notify-thesis", ago: 0, urgency: "normal", actions: ["Review"] }
+const SHOT: Card = { id: "shot", app: "scoot", column: 3, summary: "Screenshot of column 3 saved", body: "~/Pictures/scoot/column-3.png", ago: 0, urgency: "normal", image: true, actions: ["Open", "Copy path"] }
+const BUILD: Card = { id: "build", app: "foot", column: 2, summary: "cargo build --release", body: "Compiling <b>scootnotify</b> · 212 of 336", ago: 0, urgency: "normal", progress: 63 }
+const DONE: Card = { id: "build", app: "foot", column: 2, summary: "Build finished", body: "scootnotify · 0 warnings · 1m 12s", ago: 0, urgency: "normal" }
+const POWER: Card = { id: "power", app: "UPower", summary: "Battery at 6%", body: "Suspending at 5%. Plug in now.", ago: 0, urgency: "critical", icon: BATTERY_ICON }
+
+/** The live cards, newest first, after the first `count` sample events. */
+function liveAfter(count: number): Card[] {
+  const live: Card[] = []
+  if (count >= 1) live.unshift(AGENT)
+  if (count >= 2) live.unshift(SHOT)
+  if (count >= 3) live.unshift(BUILD)
+  if (count >= 4) {
+    // A replace keeps its place (the morph); the critical goes on top.
+    live[live.indexOf(BUILD)] = DONE
+    live.unshift(POWER)
+  }
+  return live
+}
 
 /** The relative label of view/clock.rs: "now", "Nm", then the clock time. */
 function relative(ago: number): string {
@@ -62,9 +82,11 @@ const direction = computed(() => t.value.lab["notify-direction"] ?? "wash")
 const deck = computed(() => direction.value === "deck")
 const tether = computed(() => direction.value === "tether" && t.value.fx("notify-tether"))
 const fanned = computed(() => !deck.value || state.notifyFan)
-// state.notifyCount cards; the rest fold into the overflow pill.
-const shown = computed(() => CARDS.slice(0, Math.max(1, Math.min(CARDS.length, state.notifyCount))))
-const hidden = computed(() => 2 + CARDS.length - shown.value.length)
+// state.notifyCount sample events; past the three shown (the default
+// max_visible), the rest fold into the overflow pill, as the native stack.
+const live = computed(() => liveAfter(Math.max(1, state.notifyCount)))
+const shown = computed(() => live.value.slice(0, 3))
+const hidden = computed(() => live.value.length - shown.value.length)
 // The deck: critical cards break out and show in full above it; the rest
 // collapse behind the newest, at most two sheets deep.
 const broken = computed(() => (deck.value ? shown.value.filter((c) => c.urgency === "critical") : []))
@@ -126,6 +148,8 @@ const stackStyle = computed(() => {
     "--hair": c.hairline,
     "--hover": c.hover,
     "--title-weight": "550",
+    "--badge": `${C.badge.size}px`,
+    "--badge-out": `${-C.badge.overlap}px`,
     "--r-tile": inner(C.tileRadius),
     "--r-btn": inner(C.button.radius),
   }
@@ -143,6 +167,7 @@ function cardStyle(c: Card, i: number) {
     padding: `${C.pad}px`,
     "--accent-fill": a.fill,
     "--accent-ink": a.ink,
+    "--card-fill": nn.fillStops[0],
     "--glow": rgba(a.fill, light.value ? 120 / 255 : 191 / 255),
     "--primary": primaryFill(nn.colors.surface, a.fill),
     "--primary-hover": primaryFill(nn.colors.surface, a.fill, true),
@@ -224,7 +249,7 @@ defineExpose({ OUTPUTS })
     <div class="deck" :class="{ collapsed: !fanned }" :style="deckStyle" @mouseenter="state.notifyFan = true" @mouseleave="state.notifyFan = false">
       <article v-for="(c, i) in decked" :key="c.id" class="card" :class="[c.urgency, `mark-${n.mark}`]" :style="cardStyle(c, i)">
         <NotifyCardBody :c="c" :time="times[c.id] ?? ''" :emoji="emoji" :thumb="thumb" :track="track" :accent-color="n.colors.accent" :mark="n.mark" :hovered="hoveredId === c.id" :hide="deck && !fanned && i > 0" />
-        <div v-if="tether && c.column" class="tether" aria-hidden="true"><i v-for="k in 5" :key="k" :class="{ on: k === c.column }" /><em>Go to column {{ c.column }} ›</em></div>
+        <div v-if="tether && c.column" class="tether" aria-hidden="true"><i v-for="k in 5" :key="k" :class="{ on: k === c.column }" /><em>Go to column {{ c.column }} →</em></div>
       </article>
     </div>
     <div v-if="shown.length + hidden >= 2" class="pill" :style="pillStyle"><span v-if="hidden || (deck && !fanned && decked.length > 1)" class="more">{{ hidden + (deck && !fanned ? Math.max(0, decked.length - 1) : 0) }} more</span><span v-if="hidden || (deck && !fanned && decked.length > 1)" class="more">·</span><span class="clear">Clear all</span></div>

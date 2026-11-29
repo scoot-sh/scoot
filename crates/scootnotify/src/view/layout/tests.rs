@@ -42,7 +42,6 @@ fn note(id: u32, app: &str, summary: &str, body: &str) -> Notification {
         created_ms: 1_000,
         shown_ms: None,
         origin: Vec::new(),
-        source: None,
         clock: Clock::waiting(),
     }
 }
@@ -676,5 +675,38 @@ fn an_image_never_pushes_the_action_row_down() {
     assert_eq!(
         a, b,
         "a short image beside three rows of text adds no height"
+    );
+}
+
+/// Label changes a few seconds apart share one wake (the latest of them);
+/// one further away waits for its own. k cards that arrived together wake
+/// about once a minute, not k times.
+#[test]
+fn label_changes_a_few_seconds_apart_share_one_wake() {
+    assert_eq!(snap_relabel(&[]), None);
+    assert_eq!(snap_relabel(&[70_000]), Some(70_000));
+    assert_eq!(snap_relabel(&[72_000, 70_000, 74_500]), Some(74_500));
+    assert_eq!(
+        snap_relabel(&[70_000, 70_000 + RELABEL_SNAP_MS + 1]),
+        Some(70_000),
+        "past the snap, the later one gets its own wake"
+    );
+    assert_eq!(snap_relabel(&[u64::MAX, u64::MAX - 1]), Some(u64::MAX));
+    // Through layout: three cards created within 3 s relabel once.
+    let text = text();
+    let config = Config::default();
+    let notes: Vec<Notification> = (0..3u32)
+        .map(|i| {
+            let mut n = note(i + 1, "foot", "Build", "done");
+            n.created_ms = 10_000 + u64::from(i) * 1_500;
+            n
+        })
+        .collect();
+    let live: Vec<&Notification> = notes.iter().collect();
+    let stack = layout(&live, &config, &text, 13.0, 20_000);
+    assert_eq!(
+        stack.relabel_ms,
+        Some(73_000),
+        "one wake at the last 'now' → '1m'"
     );
 }

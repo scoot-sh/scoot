@@ -485,3 +485,38 @@ fn the_wash_and_the_lit_edge_keep_the_text_legible_in_every_shipped_look() {
     }
     assert!(dark >= 1, "at least one shipped look is dark");
 }
+
+/// A critical card's "!" badge reads in every shipped look: the urgent
+/// disc at 3:1 on the card it sits on (WCAG's graphical-object bar), and
+/// the "!" on it at 4.5:1.
+#[test]
+fn the_critical_badge_reads_in_every_shipped_look() {
+    let looks = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../looks");
+    let catalog = scoot_look::catalog::discover_ordered(&[(looks, scoot_look::Origin::Shipped)]);
+    let sources = catalog.sources();
+    let mut checked = 0;
+    for name in sources.keys() {
+        let resolved = scoot_look::resolve(&sources, name).expect("a shipped look resolves");
+        let fragment = scoot_look::render_notify(&resolved, &scoot_look::RenderInputs::default())
+            .expect("notify.toml renders");
+        let (look, _) = parse(&fragment);
+        let badge =
+            crate::look::style::Accent::on(look.theme.urgent, look.theme.foreground, look.surface);
+        for stop in [look.fill_stops().0, look.fill_stops().1] {
+            let disc = badge.fill.contrast_ratio(stop);
+            assert!(
+                disc >= 3.0,
+                "{name}: badge {} on {stop} is {disc:.2}:1",
+                badge.fill
+            );
+        }
+        let mark = badge.ink.contrast_ratio(badge.fill);
+        assert!(
+            mark >= 4.5,
+            "{name}: \"!\" on {} is {mark:.2}:1",
+            badge.fill
+        );
+        checked += 1;
+    }
+    assert!(checked >= 8, "{checked}");
+}

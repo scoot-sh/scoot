@@ -37,23 +37,31 @@ notification is spatial and live.**
   windows, so a card belongs to the desktop it lands on instead of floating
   above it in a daemon's own theme.
 
-What stays from Hokum, which the user loves: calm, soft, generous spacing,
-a legible header-first hierarchy, quiet dark cards, a per-app color. scoot
-takes that further. It does not try to look different from Hokum.
+Inspiration, not a template: Hokum's feel, taken further. What it lends is
+a mood (calm, soft, generous spacing, quiet cards, a color per app). What
+is scoot's own is everything above: the card leads back to its window,
+updates in place, follows the desktop's look and treats urgency as the
+compositor's call.
 
 ## Visual baseline
 
 Every direction starts from all five:
 
-1. **Hokum's spacing and calm**: 16 px padding, a 13 px summary at a medium
-   weight (550) over a body in `dim`, and no more than two filled surfaces
-   per card.
+1. **Calm spacing**: 16 px padding, a 13 px summary at a medium weight
+   (550) over a body in `dim`, and no more than two filled surfaces per
+   card. 16 px is two of scoot's 8 px spacing steps (the bar and the
+   launcher pad by one): a card is read in a glance from the corner of the
+   eye, so it gets the wider step, and 16 px keeps the tile's halo (16 px
+   blur pulled in 4 px, so about 12 px past the tile) inside the card. 550
+   sits between the body's 400 and the 700 of the bold runs inside a body
+   (`<b>` markup): the summary leads the body at a glance, and a bold word
+   in the body still reads as emphasis instead of matching the title.
 2. **Per-app color is the primary identity cue**: the OKLCH accent
-   (contrast-searched per look) drives the tile, a soft wash at the card's
-   top edge and the first button's fill. It never carries meaning alone.
+   (contrast-searched per look) drives the tile, a faint wash across the
+   card's left and the first button's fill. It never carries meaning alone.
 3. **Progress and urgency are first-class**: a progress bar is part of the
    card's anatomy, not an add-on, and critical has its own treatment (ring,
-   tile glyph, never expiring).
+   a "!" on the tile or its badge, never expiring).
 4. **Relative time, de-duplicated**: "now", "2m", "1h", then the clock
    time. Two cards with the same label show it once.
 5. **Depth so panels float**: a contact shadow plus a wider ambient one, and
@@ -89,12 +97,12 @@ Sonner (<https://sonner.emilkowal.ski/>) and Primer, Toast
 | # | Rule | How scoot meets it |
 |---|---|---|
 | 1 | Ignorable by default: never steal focus or block | The stack is a layer surface with `keyboard_interactivity: none`; it never takes the keyboard. It sits in a corner away from the focused column's content, with `exclusive_zone = 0`. |
-| 2 | Urgency tiers with proportionate treatment | Low goes straight to the center (`low_urgency = "center"`, the default). Normal shows and expires into the center. Critical persists (no timeout unless the client set one), has the urgent ring and a "!" tile, and shows through DND (`dnd_allows_critical`). |
+| 2 | Urgency tiers with proportionate treatment | Low goes straight to the center (`low_urgency = "center"`, the default). Normal shows and expires into the center. Critical persists (no timeout unless the client set one), has the urgent ring and a "!" (the tile, or a badge on its icon), and shows through DND (`dnd_allows_critical`). |
 | 3 | Clear intent at a glance | The tile and the app's color say who; the first line is the summary at a medium weight; the body is capped; the meta line says the app and when; buttons only for real actions. |
-| 4 | Predictable click | Body click goes: focus the source window, then the app's `default` action, else close. Hover says so ("Go to app ›") and shows the close button. At most four buttons drawn, and the design aims at two. Close and right click always dismiss. |
+| 4 | Predictable click | Body click goes: focus the source window, then the app's `default` action, else close. Hover says so ("Go to app →") and shows the close button. At most four buttons drawn, and the design aims at two. Close and right click always dismiss. |
 | 5 | Grouping and coalescing | `replaces_id` updates the card in place (no restack, the morph). The center groups by app. |
 | 6 | User control | Per-app clear in the center; rules (`[[rule]]`, `hide`, `urgency`) for mute; DND holds and the center summarizes what it held. |
-| 7 | Accessibility | Urgency is never color alone (the "!" tile glyph and the ring width both change); every ink is contrast-checked per look (4.5:1 text, 3:1 tile); motion follows the look's `motion = "none"`; keyboard reach goes through the center and `scootnotify msg` binds; no screen-reader path exists yet on Wayland layer surfaces (stated, not claimed). |
+| 7 | Accessibility | Urgency is never color alone: a critical card always shows a "!", as the tile's letter when no icon decodes and as a badge on the icon's corner when one does (the badge disc is checked at 3:1 on the card and the "!" at 4.5:1 on it, per look); its ring changes color to `urgent`, not width; every ink is contrast-checked per look (4.5:1 text, 3:1 tile); motion follows the look's `motion = "none"`; keyboard reach goes through the center and `scootnotify msg` binds; no screen-reader path exists yet on Wayland layer surfaces (stated, not claimed). |
 
 Toast-specific rules, for the deck: pause every card's expiry while the
 pointer is anywhere on the stack (WCAG 2.2.1); cap visible cards at three and
@@ -137,15 +145,17 @@ chose a fourth direction, **Wash**, from a sketch of five more ideas
   not turn the stack into confetti; every ink is contrast-checked against
   the washed fill in every shipped look. Hues must read apart: common apps
   have hand-picked hues (foot pink, scoot violet, claude orange; a hash
-  alone put those three within 30° of each other), and unknown apps land on
-  twelve 30° steps, at chroma 0.14 (was 0.12).
+  alone put those three within 30° of each other), all on twelve 30° steps
+  (15°, 45°, ... 345°). Unknown apps land on the same steps, so an unknown
+  app shares a listed app's exact color or sits 30° or more from it, never
+  a near miss. Chroma 0.14.
 - **An image takes its own column** at the right of the text (summary to
   buttons): the buttons follow the body by the usual gap with or without
   one, and the card is as tall as the taller of the two.
 - **Order: title, body, then one quiet meta line**, "app · now".
 - **Generous spacing**: 16 px padding, 12 px between cards, 400 px wide.
 - **Go versus dismiss is obvious**: under the pointer the card lifts, the
-  meta line becomes "Go to app ›", and a close button with its own hit box
+  meta line becomes "Go to app →", and a close button with its own hit box
   appears top-right. A body click focuses the source window (the strip
   glides to it) and runs the default action if there is one; the window
   being gone is no error. `msg go` and `msg dismiss` are the keyboard's

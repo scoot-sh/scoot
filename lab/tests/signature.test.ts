@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import { contrastRatio, hexToOklch } from "../src/tokens/color"
 import { activeGaps } from "../src/tokens/lab-ext"
-import { appAccent, appHash, cardAccent, cardColors, deepAccent, fnv1a, HEADER_CARD, NATIVE_CARD, NATIVE_CENTER, nativeColors, primaryFill } from "../src/tokens/notify"
+import { ACCENT_CHROMA, appAccent, appHash, cardAccent, cardColors, deepAccent, fnv1a, HEADER_CARD, HUE_OFFSET, HUE_STEPS, KNOWN_HUES, NATIVE_CARD, NATIVE_CENTER, nativeColors, primaryFill } from "../src/tokens/notify"
 import { BUILTIN_PATHS } from "../src/scene/icons"
 import { PRESETS } from "../src/tokens/presets"
 import { notifyLook, resolveLook } from "../src/tokens/resolve"
@@ -147,6 +147,8 @@ describe("scootnotify's native card (twin of crates/scootnotify view/layout.rs, 
     expect(NATIVE_CARD.metaAbove).toBe(konst("META_ABOVE"))
     expect(NATIVE_CARD.wash).toBe(konst("WASH_ALPHA"))
     expect(NATIVE_CARD.washReach).toBe(konst("WASH_REACH_PCT"))
+    expect(NATIVE_CARD.badge.size).toBe(konst("BADGE_PX"))
+    expect(NATIVE_CARD.badge.overlap).toBe(konst("BADGE_OVERLAP"))
     expect(NATIVE_CARD.image.size).toBe(konst("IMAGE_PX"))
     expect(NATIVE_CARD).toMatchObject({ width: 400, ring: 1 })
     expect(NATIVE_CARD.button).toMatchObject({ height: 26, padX: 12, gap: 6, radius: 7 })
@@ -172,8 +174,19 @@ describe("scootnotify's native card (twin of crates/scootnotify view/layout.rs, 
 
   it("computes the same accents as app_accent (the Rust test pins the same three)", () => {
     expect(cardAccent("Screenshot", "#1b1d1c", "#f1efea")).toEqual({ fill: "#a96dc3", ink: "#1b1d1c" })
-    expect(cardAccent("foot", "#1b1d1c", "#f1efea")).toEqual({ fill: "#c66295", ink: "#1b1d1c" })
-    expect(cardAccent("firefox", "#fbf8f1", "#2a2723")).toEqual({ fill: "#bc504c", ink: "#fbf8f1" })
+    expect(cardAccent("foot", "#1b1d1c", "#f1efea")).toEqual({ fill: "#c3639c", ink: "#1b1d1c" })
+    expect(cardAccent("firefox", "#fbf8f1", "#2a2723")).toEqual({ fill: "#bb4f5c", ink: "#fbf8f1" })
+  })
+
+  it("uses style.rs's hue table, steps and chroma", () => {
+    const style = readFileSync(fileURLToPath(new URL("../../crates/scootnotify/src/look/style.rs", import.meta.url)), "utf8")
+    const table = /pub const KNOWN_HUES: \[\(&str, u32\); \d+\] = \[([\s\S]*?)\];/.exec(style)?.[1] ?? ""
+    const rustHues = [...table.matchAll(/\("([^"]+)", (\d+)\)/g)].map((m) => [m[1], Number(m[2])])
+    expect(rustHues.length).toBeGreaterThan(0)
+    expect(KNOWN_HUES.map(([k, h]) => [k, h])).toEqual(rustHues)
+    expect(HUE_STEPS).toBe(Number(/pub const HUE_STEPS: u32 = (\d+);/.exec(style)?.[1]))
+    expect(HUE_OFFSET).toBe(Number(/pub const HUE_OFFSET: u32 = (\d+);/.exec(style)?.[1]))
+    expect(ACCENT_CHROMA).toBe(Number(/pub const ACCENT_CHROMA: f64 = ([\d.]+);/.exec(style)?.[1]))
   })
 
   it("has no accent for an empty name", () => {

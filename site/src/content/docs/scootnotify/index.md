@@ -39,7 +39,7 @@ ones: a call past the 4 MiB cap gets `LimitsExceeded`, never silence.
   progress bar from `value`, up to four action buttons with the first
   tinted, and a quiet meta line, "foot · now", said once for a burst. The
   app's color is washed faintly across the card. Under the pointer the
-  card lifts, the meta line reads "Go to foot ›" and a close button appears.
+  card lifts, the meta line reads "Go to foot →" and a close button appears.
   A click on the body goes to the app: under scoot the window it came from
   is focused (matched by the sender's process ancestry, else its app name),
   then `default` runs, or the card closes; a button click invokes it; the

@@ -537,7 +537,7 @@ impl Server {
         protocol::write_event(
             &mut line,
             &protocol::Event::Notify {
-                notification: Box::new(protocol::view(note, now, now_ms, output)),
+                notification: Box::new(protocol::view(note, now, now_ms, output, None)),
             },
         );
         self.control.push(ControlEvent {
@@ -693,18 +693,10 @@ impl Server {
                     // Before the reply: the sender is still connected, so
                     // the bus can still name its process, and the process
                     // is still there to walk up from.
+                    // Which window that is waits for a click or a `list`:
+                    // nothing asks scoot on the way to the reply.
                     let chain = self.origin_of(conn, sender);
                     self.store.add_origin(id, chain);
-                    // And the window and column it points at, from scoot,
-                    // for the header's source chip (skipped when arrivals
-                    // ask nothing, as the tests do).
-                    if !self.origin_timeout.is_zero()
-                        && let Some(note) = self.store.get(id)
-                    {
-                        let names = [note.desktop_entry.as_str(), note.app_name.as_str()];
-                        let source = crate::origin::locate(&note.origin, &names);
-                        self.store.set_source(id, source);
-                    }
                 }
                 for closure in evicted.into_iter().chain(self.store.expired(now)) {
                     self.signal_closed(conn, closure);
@@ -840,9 +832,20 @@ impl Server {
         out.append(&mut self.closed);
     }
 
-    /// How long an arrival waits for its sender's pid (zero: never asks).
+    /// How long an arrival waits for its sender's pid (zero: never asks,
+    /// and nothing asks scoot for a card's window either).
     pub fn set_origin_timeout(&mut self, timeout: Duration) {
         self.origin_timeout = timeout;
+    }
+
+    /// scoot's windows, asked once for a `list` reply to find each card's
+    /// source in: `None` with origins off, without scoot, or past
+    /// [`LOCATE_TIMEOUT`](crate::origin::LOCATE_TIMEOUT) each way.
+    pub fn scoot_windows(&self) -> Option<Vec<crate::origin::Window>> {
+        if self.origin_timeout.is_zero() || self.store.ordered().is_empty() {
+            return None;
+        }
+        crate::origin::windows()
     }
 
     /// "Go" to card `id`: the window it came from is focused and scrolled
@@ -858,7 +861,7 @@ impl Server {
         // (Not when origins are off, as in the tests: nothing asks scoot.)
         if !self.origin_timeout.is_zero() {
             let names = [note.desktop_entry.as_str(), note.app_name.as_str()];
-            crate::origin::focus_source(note.source, &note.origin, &names);
+            crate::origin::focus_source(&note.origin, &names);
         }
         let has_default = note.actions.iter().any(|pair| pair.key == "default");
         if has_default {

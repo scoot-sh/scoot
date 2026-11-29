@@ -2,7 +2,7 @@
 // One Wash card's inside (NotifyStack draws the card box around it), the
 // twin of scootnotify's native card (view/layout.rs): the app tile with its
 // halo at the left; the summary, body, image, progress and buttons beside
-// it; a quiet meta line last ("app · now", "Go to app ›" under the pointer);
+// it; a quiet meta line last ("app · now", "Go to app →" under the pointer);
 // the close button in the top-right corner under the pointer. `hide`
 // blanks the content of a deck sheet behind the front card.
 import { NATIVE_CARD as C } from "../tokens/notify"
@@ -15,6 +15,7 @@ defineProps<{
     emoji?: string
     urgency: "low" | "normal" | "critical"
     image?: boolean
+    icon?: string
     progress?: number
     actions?: string[]
   }
@@ -37,7 +38,10 @@ const CLOSE = "M5 5 19 19M19 5 5 19"
     <button type="button" class="close" aria-label="Dismiss">
       <svg viewBox="0 0 24 24" :width="C.closeGlyph" :height="C.closeGlyph" aria-hidden="true"><path :d="CLOSE" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none" /></svg>
     </button>
-    <span class="tile">{{ c.urgency === "critical" ? "!" : c.app[0]!.toUpperCase() }}</span>
+    <!-- An app icon replaces the letter; on a critical card the "!" moves
+         to a badge on its corner (BADGE_PX), so urgency is never color alone. -->
+    <span v-if="c.icon" class="tile icon" :style="{ background: c.icon }"><b v-if="c.urgency === 'critical'" class="badge">!</b></span>
+    <span v-else class="tile">{{ c.urgency === "critical" ? "!" : c.app[0]!.toUpperCase() }}</span>
     <div class="column">
       <!-- The image's own column spans the summary, body, progress and
            buttons: the card is as tall as the taller of the two. -->
@@ -56,7 +60,7 @@ const CLOSE = "M5 5 19 19M19 5 5 19"
       <div class="meta">
         <i v-if="mark === 'dot'" class="dot" />
         <span class="when">{{ c.app }}<template v-if="time"> · {{ time }}</template></span>
-        <span class="go">Go to {{ c.app }} ›</span>
+        <span class="go">Go to {{ c.app }} →</span>
       </div>
     </div>
   </div>
@@ -91,6 +95,25 @@ const CLOSE = "M5 5 19 19M19 5 5 19"
   font-weight: 700;
   /* The halo: 16 px blur pulled in 4 px at 75% (quieter on light looks). */
   box-shadow: 0 0 16px -4px var(--glow);
+}
+.tile.icon {
+  position: relative;
+}
+.badge {
+  position: absolute;
+  top: var(--badge-out);
+  right: var(--badge-out);
+  width: var(--badge);
+  height: var(--badge);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+  /* The card's own fill parts the badge from the icon. */
+  box-shadow: 0 0 0 2px var(--card-fill);
+  font-size: 0.8em;
+  line-height: 1;
 }
 .column {
   min-width: 0;

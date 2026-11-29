@@ -47,7 +47,6 @@ pub(crate) fn note(id: u32, summary: &str, body: &str) -> Notification {
         created_ms: 1_000,
         shown_ms: None,
         origin: Vec::new(),
-        source: None,
         clock: Clock::waiting(),
     }
 }

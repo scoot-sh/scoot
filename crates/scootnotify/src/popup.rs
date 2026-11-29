@@ -8,11 +8,12 @@
 //! the cards' union, so the gaps click through.
 //!
 //! Pointer only, no keyboard (`keyboard_interactivity: none`): a left
-//! click on the body invokes `default` (or dismisses without one), a
-//! click on a button invokes that action, a right click dismisses, a
-//! middle click dismisses all. Hover pauses that card's expiry. A click's
-//! activation token is minted from the click's button serial and emitted
-//! before `ActionInvoked`.
+//! click on the body focuses the window the card came from, then invokes
+//! `default` (or dismisses without one); a click on a button invokes that
+//! action, on the close button dismisses; a right click dismisses, a
+//! middle click dismisses all. The pointer anywhere on the stack pauses
+//! every card's expiry. A click's activation token is minted from the
+//! click's button serial and emitted before `ActionInvoked`.
 //!
 //! A card's expiry clock starts on the `wl_surface.frame` callback for
 //! the commit that first contains it (the spec's "since the display").
@@ -537,8 +538,9 @@ impl App {
     }
 
     /// What the pointer is on: a laid-out card and the button or close
-    /// within it, or the pill. Anywhere else on a card, the header
-    /// included, is the body: a left click there invokes `default`. A card in motion is hit where it is seen,
+    /// within it, or the pill. Anywhere else on a card, the tile and meta
+    /// line included, is the body: a left click there "goes" (the source
+    /// window, then `default`). A card in motion is hit where it is seen,
     /// not where the layout will put it: the pointer is mapped back through
     /// the card's pose first.
     fn hit(&self) -> Hover {

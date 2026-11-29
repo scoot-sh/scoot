@@ -151,10 +151,11 @@ A card that expires is not lost: it lands in the center's history.
   "absolute"`. Reload: `msg reload`. Relative reads `now` for the first
   minute, then `1m` to `59m`, then the arrival time. A card whose label
   matches the card above it shows no time, so a burst of cards says `now`
-  once. Relative labels are rewritten only when one on screen changes: the
-  daemon wakes once a minute (the timer, then the compositor releasing the
-  old buffer after the redraw), and only while a card younger than an hour
-  is shown. With no card on screen, or with `"absolute"`, nothing ticks.
+  once. Relative labels are rewritten only when one on screen changes:
+  the daemon wakes for it (the timer, then the compositor releasing the old
+  buffer after the redraw), and only while a card younger than an hour is
+  shown. Labels that change within 5 seconds of each other share one wake,
+  so a burst of cards ticks once a minute, with a label up to 5 s late. With no card on screen, or with `"absolute"`, nothing ticks.
 - `time_format`: how the meta line writes the arrival time (relative labels
   past the hour, and every absolute one). Type: `"24h"` (`21:06`) or
   `"12h"` (`9:06 PM`). Default: `"24h"`. Example: `time_format =
@@ -596,7 +597,7 @@ than the taller of the two. A dark look draws a one-pixel lit edge along the top
 critical card keeps the `urgent` ring.
 
 **Under the pointer** the card lifts (its fill a step lighter), the meta
-line changes to "Go to foot ›", and a close button (×, a 26 px click box
+line changes to "Go to foot →" (with `›` or `>` if the font has no arrow), and a close button (×, a 26 px click box
 with its own hover) appears in the top-right corner. The pointer anywhere on
 the stack pauses every card's expiry.
 
@@ -624,7 +625,10 @@ scootnotify finds the source window this way:
 
 Among several matches the focused window wins, else the oldest. The window
 list and each window's process id come from scoot (`scoot msg windows`,
-`pid`), and `msg list` shows the match as `source` (`window`, `column`).
+`pid`), asked at the click, so a window opened or closed since the card
+arrived counts. `msg list` shows the match as `source` (`window`,
+`column`), asked of scoot once per `list`; the `notify` events of
+`msg subscribe` carry no `source`, since an arrival never waits on scoot.
 
 > **Symptom:** a click on a card focuses the wrong terminal.
 > One process with several windows (a terminal server such as `foot
@@ -677,8 +681,9 @@ the same app is the same color on every run and every machine, and
 neighbors in a stack read apart (terminals such as `foot` pink, `scoot`
 violet, `claude` orange, `firefox` red, `thunderbird` blue, `spotify`
 green); a reverse-DNS name matches on its last part
-(`org.mozilla.firefox`). Any other app gets one of twelve hues 30°
-apart, picked by a hash of its name. The color is that OKLCH hue at
+(`org.mozilla.firefox`). Any other app gets one of the same twelve hues
+(30° apart), picked by a hash of its name, so it either shares a listed
+app's color or differs from it clearly. The color is that OKLCH hue at
 chroma 0.14; its lightness starts at 0.60 and moves the least it must
 for the tile to reach 3:1 on the card and the letter (the look's
 `foreground`, or the card's `surface` color, whichever reads better) to

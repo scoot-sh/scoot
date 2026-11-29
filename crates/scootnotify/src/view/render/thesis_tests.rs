@@ -275,3 +275,88 @@ fn a_hovered_card_lifts_shows_its_close_and_says_where_it_goes() {
     let elsewhere = shot(Some(Hit::Card(99, None)));
     assert_eq!(at(&elsewhere, cx, cy), at(&rest, cx, cy));
 }
+
+/// A critical card whose tile shows an app icon still says "!" without
+/// color: the badge on the tile's corner is painted over the icon, in the
+/// urgent disc with the card's fill parting it. A normal card has none.
+#[test]
+fn a_critical_card_with_an_icon_carries_the_badge() {
+    let look = Look::default();
+    let mut critical = note(1, "Battery at 6%", "Plug in now.");
+    critical.urgency = Urgency::Critical;
+    let notes = [critical, note(2, "Build finished", "ok")];
+    let config = Config {
+        stack: crate::config::StackStyle::List,
+        ..Config::default()
+    };
+    let live: Vec<&Notification> = notes.iter().collect();
+    let text = make_text();
+    let stack = layout::layout_styled(
+        &live,
+        &config,
+        &text,
+        look.font_size_px,
+        2_000,
+        &look,
+        &crate::view::clock::Wall::utc(),
+    );
+    let urgencies = notes.iter().map(|n| (n.id, n.urgency)).collect();
+    let icon = [200, 160, 40, 255];
+    let art: HashMap<u32, Art> = notes
+        .iter()
+        .map(|n| {
+            (
+                n.id,
+                Art {
+                    tile: Some(solid(render_icon_side(), icon)),
+                    ..Art::default()
+                },
+            )
+        })
+        .collect();
+    let mut pixels = vec![0u8; stack.width as usize * stack.height as usize * 4];
+    paint_into(
+        &stack,
+        &look,
+        None,
+        &urgencies,
+        &art,
+        &mut make_text(),
+        &mut pixels,
+    );
+    let at = |x: u32, y: u32| {
+        let i = (y as usize * stack.width as usize + x as usize) * 4;
+        [pixels[i], pixels[i + 1], pixels[i + 2]]
+    };
+    let card = stack.cards.iter().find(|card| card.id == 1).unwrap();
+    let badge = card.badge.expect("a critical card has a badge");
+    // Inside the disc, left of the centered "!": the urgent color.
+    let urgent = card.accent.fill;
+    assert_eq!(urgent, look.theme.urgent);
+    let got = at(badge.x + 4, badge.y + badge.height / 2);
+    assert!(
+        got.iter()
+            .zip([urgent.b, urgent.g, urgent.r])
+            .all(|(a, b)| a.abs_diff(b) <= 2),
+        "{got:?} is not the urgent disc {urgent:?}"
+    );
+    // The "!" itself: ink pixels down the disc's middle column.
+    let ink = card.accent.ink;
+    let column = badge.x + badge.width / 2;
+    let disc = at(badge.x + 4, badge.y + badge.height / 2);
+    let inked = (badge.y..badge.y + badge.height)
+        .any(|y| (column - 1..=column + 1).any(|x| at(x, y) != disc));
+    assert!(inked, "the \"!\" is drawn ({ink:?})");
+    // The icon still shows away from the corner.
+    assert_eq!(
+        at(card.icon.x + 4, card.icon.y + card.icon.height - 4),
+        [icon[0], icon[1], icon[2]]
+    );
+    // A normal card carries no badge, and its tile's corner is the icon.
+    let normal = stack.cards.iter().find(|card| card.id == 2).unwrap();
+    assert_eq!(normal.badge, None);
+    assert_eq!(
+        at(normal.icon.x + normal.icon.width - 3, normal.icon.y + 3),
+        [icon[0], icon[1], icon[2]]
+    );
+}

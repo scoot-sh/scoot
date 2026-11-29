@@ -244,7 +244,7 @@ over the body; a 44 px image in its own column at the right; a rounded progress 
 first tinted; a meta line last ("foot · now", said once for a burst); a lit
 top edge on dark looks; a 1 px ring (urgent, with a `!` tile, for critical);
 and a "N more · Clear all" pill. `lab.setNotifyHover(0)` rests the pointer
-on a card: it lifts, the meta line reads "Go to foot ›", and the close button
+on a card: it lifts, the meta line reads "Go to foot →", and the close button
 shows. `lab.notify-direction = "deck"` draws the opt-in `stack = "deck"`
 (`lab.setNotifyFan(true)` fans it out); `"tether"` adds a column map under
 each card (`gap:notify-tether`, not native). The samples are the thesis's: a

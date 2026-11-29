@@ -9,7 +9,10 @@
 //!    sender is still connected and still running), the daemon asks the bus
 //!    for the sender's pid (`GetConnectionUnixProcessID`, once per unique
 //!    name, at most 100 ms) and walks `/proc/<pid>/stat` up through its
-//!    parents ([`ancestry`]). An update (`replaces_id`) from another
+//!    parents ([`ancestry`]). scoot is not asked then: the window is
+//!    resolved when it is needed, at a click ([`focus_source`]) or a
+//!    `list` ([`windows`], once per reply, and [`source_in`]), against
+//!    the windows scoot has at that moment. An update (`replaces_id`) from another
 //!    process adds its chain in front of the first sender's. A window whose client pid
 //!    (scoot's `windows` reply, `pid`) is the sender or one of its
 //!    ancestors is the source, the nearest ancestor winning: `notify-send`
@@ -29,7 +32,7 @@
 //!
 //! The scoot requests are hand-written lines with a timeout each way, as
 //! scootbar's `scoot.rs` does: a wedged scoot costs one bounded wait, on a
-//! click, never on the loop's idle path.
+//! click or a `list`, never on an arrival or the loop's idle path.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -104,7 +107,7 @@ pub struct Window {
 
 /// Where a notification came from: the window, and the column it sits in
 /// (1-based, counted left to right among its workspace's tiled columns;
-/// 0 for a floating window). Found once, at arrival.
+/// 0 for a floating window). Found when asked for ([`source_in`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Source {
     pub window: u64,
@@ -230,54 +233,46 @@ pub(crate) fn focus_line(id: u64) -> String {
     format!("{{\"type\":\"action\",\"action\":\"focus_window_id\",\"id\":{id}}}\n")
 }
 
-/// The longest an arrival waits on scoot for its source, each way.
+/// The longest a `list` reply waits on scoot for the windows, each way.
 pub const LOCATE_TIMEOUT: Duration = Duration::from_millis(100);
 
 /// Focuses the window a notification came from, if scoot runs and one
 /// matches: the window's id. Brings its column into view, as any focus
-/// does. `known` (found at arrival) is tried first, as long as scoot
-/// still lists it.
-pub fn focus_source(known: Option<Source>, chain: &[u32], names: &[&str]) -> Option<u64> {
-    focus_source_at(&socket()?, known, chain, names)
+/// does. Resolved now, at the click, against the windows scoot has now.
+pub fn focus_source(chain: &[u32], names: &[&str]) -> Option<u64> {
+    focus_source_at(&socket()?, chain, names)
 }
 
 /// [`focus_source`] through scoot's socket at `socket`.
-pub(crate) fn focus_source_at(
-    socket: &Path,
-    known: Option<Source>,
-    chain: &[u32],
-    names: &[&str],
-) -> Option<u64> {
-    let reply = ask(socket, b"{\"type\":\"windows\"}\n", TIMEOUT)?;
-    if reply.get("type")? != "windows" {
-        return None;
-    }
-    let windows = windows_of(&reply);
-    let id = known
-        .map(|source| source.window)
-        .filter(|id| windows.iter().any(|window| window.id == *id))
-        .or_else(|| pick(&windows, chain, names))?;
+pub(crate) fn focus_source_at(socket: &Path, chain: &[u32], names: &[&str]) -> Option<u64> {
+    let windows = windows_at(socket, TIMEOUT)?;
+    let id = pick(&windows, chain, names)?;
     let answer = ask(socket, focus_line(id).as_bytes(), TIMEOUT)?;
     (answer.get("type")? != "error").then_some(id)
 }
 
-/// The source window and its column, asked of scoot once at arrival (at
-/// most [`LOCATE_TIMEOUT`] each way): `None` without scoot or a match.
-pub fn locate(chain: &[u32], names: &[&str]) -> Option<Source> {
-    locate_at(&socket()?, chain, names)
+/// scoot's windows, asked once (at most [`LOCATE_TIMEOUT`] each way):
+/// `None` without scoot or an answer.
+pub fn windows() -> Option<Vec<Window>> {
+    windows_at(&socket()?, LOCATE_TIMEOUT)
 }
 
-/// [`locate`] through scoot's socket at `socket`.
-pub(crate) fn locate_at(socket: &Path, chain: &[u32], names: &[&str]) -> Option<Source> {
-    let reply = ask(socket, b"{\"type\":\"windows\"}\n", LOCATE_TIMEOUT)?;
+/// [`windows`] through scoot's socket at `socket`.
+pub(crate) fn windows_at(socket: &Path, timeout: Duration) -> Option<Vec<Window>> {
+    let reply = ask(socket, b"{\"type\":\"windows\"}\n", timeout)?;
     if reply.get("type")? != "windows" {
         return None;
     }
-    let windows = windows_of(&reply);
-    let id = pick(&windows, chain, names)?;
+    Some(windows_of(&reply))
+}
+
+/// The source window among `windows` and its column: `None` without a
+/// match. No I/O.
+pub fn source_in(windows: &[Window], chain: &[u32], names: &[&str]) -> Option<Source> {
+    let id = pick(windows, chain, names)?;
     let window = windows.iter().find(|window| window.id == id)?;
     Some(Source {
         window: id,
-        column: column_of(&windows, window),
+        column: column_of(windows, window),
     })
 }

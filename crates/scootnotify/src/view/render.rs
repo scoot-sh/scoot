@@ -1,8 +1,9 @@
 //! Cards to pixels: the stack's repaint.
 //!
-//! Replays a [`Stack`](super::layout::Stack): the ring and fill, the header
-//! (tile, app name, time, close), the rule, text, progress, buttons, the
-//! "N more · Clear all" pill. No layout, no
+//! Replays a [`Stack`](super::layout::Stack): the ring, fill and wash, the
+//! tile (and a critical card's badge), the text, image, progress, buttons,
+//! the meta line, the close button under the pointer, the deck's sheets and
+//! the "N more · Clear all" pill. No layout, no
 //! allocation: every string and rectangle it reads was built at layout
 //! time, and the glyph cache is warm after the first paint, which is
 //! what the zero-allocation pin measures.
@@ -50,11 +51,11 @@ pub struct IconBits {
     pub pixels: Vec<u8>,
 }
 
-/// A card's decoded pictures: the header tile's icon and the image at the
+/// A card's decoded pictures: the tile's icon and the image at the
 /// right, each decoded once at the device size it draws at.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Art {
-    /// The app icon on the header tile; none draws the letter tile.
+    /// The app icon on the tile; none draws the letter tile.
     pub tile: Option<IconBits>,
     /// The notification's image; none (a refused decode) draws an empty
     /// rounded square in its place, so the text never reflows.
@@ -308,9 +309,9 @@ fn paint_stack(
     }
 }
 
-/// Paints one card: the ring, the surface, the mark, the header (the tile,
-/// the app name, the time, the close glyph), the rule, the lines, the
-/// progress bar, the buttons.
+/// Paints one card: the ring, the surface and wash, the mark, the tile (and
+/// badge), the lines, the image, the progress bar, the buttons, the meta
+/// line, and under the pointer the close glyph.
 #[allow(clippy::too_many_arguments)] // A paint helper, as the bar's own are.
 fn paint_card(
     canvas: &mut Canvas<'_>,
@@ -675,6 +676,11 @@ fn paint_tile(
     }
     if let Some(bits) = icons.get(&card.id).and_then(|art| art.tile.as_ref()) {
         blit(canvas, bits, slot.x, slot.y, slot.width, clip);
+        // An icon hides the "!" letter: a critical card says it again on
+        // the tile's corner, so urgency is never color alone.
+        if let Some(badge) = card.badge {
+            paint_badge(canvas, text, card, dev.rect(badge), em, clip, dev);
+        }
         return;
     }
     fill_card(
@@ -696,6 +702,43 @@ fn paint_tile(
         tile,
         (em, face, 0.0),
         i64::from(slot.x) + (i64::from(slot.width) - tile_w) / 2,
+        baseline,
+        card.accent.ink,
+        clip,
+    );
+}
+
+/// Paints a critical card's "!" badge in `badge` (device pixels): a ring
+/// of the card's own fill to part it from the icon, then the urgent disc
+/// with the "!" in its ink. No allocation.
+fn paint_badge(
+    canvas: &mut Canvas<'_>,
+    text: &mut Text,
+    card: &Card,
+    badge: Rect,
+    em: f32,
+    clip: Span,
+    dev: Dev,
+) {
+    let gap = dev.len(2);
+    let outer = Rect {
+        x: badge.x.saturating_sub(gap),
+        y: badge.y.saturating_sub(gap),
+        width: badge.width + 2 * gap,
+        height: badge.height + 2 * gap,
+    };
+    fill_card(canvas, outer, outer.width / 2, card.fill.0, 255);
+    fill_card(canvas, badge, badge.width / 2, card.accent.fill, 255);
+    let size = em * 0.8;
+    let face = lay::face(true);
+    let width = text.measure_face(None, "!", size, face) as i64;
+    let baseline = i64::from(badge.y) + text.metrics(size).baseline(badge.height);
+    text.draw_tracked(
+        canvas,
+        None,
+        "!",
+        (size, face, 0.0),
+        i64::from(badge.x) + (i64::from(badge.width) - width) / 2,
         baseline,
         card.accent.ink,
         clip,
