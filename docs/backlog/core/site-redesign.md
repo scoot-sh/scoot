@@ -1,0 +1,54 @@
+---
+title: "Restyle the docs site in the shared design language"
+status: "open"
+area: "core"
+priority: "low"
+blocked: null
+---
+
+# Restyle the docs site in the shared design language
+
+Filed 2026-11-29 (user request). Scheduled after the unify, windows and
+photograph-wallpaper work in `dev/handoff/2026-11-29-design-push.md`, so
+the site picks up the final tokens. Do not start before then.
+
+## Goal
+
+The docs site (`site/`, Astro + Starlight at www.scoot.sh) looks like the
+rest of scoot: the same colors, radii, spacing and surfaces as the lab and
+the native apps, so site == lab == native.
+
+## Options
+
+1. **Keep Astro/Starlight and restyle it (recommended).** Generate one
+   CSS-variables file from the looks (the same tokens the lab exports) and
+   theme Starlight from it. Serve the Vue design lab as a prebuilt static
+   app under `/lab` on the same domain, with its own build and path filter,
+   linked from the nav (see [design-lab-packaging](../packaging/design-lab-packaging.md)).
+   Astro can also mount Vue islands for live look demos inside doc pages.
+2. **Merge both into one Vue / static Nuxt site.** One framework, but the
+   content, the snippet gates (`test-snippets`, `check-md-links`, the
+   llms.txt bundles) and the site CI would all have to be rebuilt, for no
+   user-visible gain.
+3. **Lab on a subdomain** (e.g. lab.scoot.sh). Fully decoupled builds and
+   deploys, but a second hosting target, a second DNS record and
+   cross-origin links, and the token file still has to be shared.
+
+## Recommendation: option 1
+
+- **Build time:** the site build is unchanged; the lab builds separately
+  and is copied in, so neither slows the other.
+- **CI filters:** `ci.yml` already has separate `site` and `lab` path
+  filters. A lab change rebuilds the lab, a docs change rebuilds the site,
+  and only the deploy combines them.
+- **Hosting:** one domain and one deploy job, no CORS or second DNS record.
+- **Shared tokens:** one generated file, checked in CI the way
+  `lab/scripts/look-leaves.py --check` checks the app color files, so the
+  site cannot drift from the looks.
+
+## Acceptance
+
+- Site, lab and a native screenshot side by side read as one product in
+  afterglow and linen.
+- The token file is generated, and CI fails when it is stale.
+- Snippet gates, link checks and llms.txt bundles stay green.

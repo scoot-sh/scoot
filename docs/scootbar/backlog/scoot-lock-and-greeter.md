@@ -1,0 +1,49 @@
+---
+title: "Themed login and lock screens on scootui"
+status: "open"
+area: "scootbar"
+priority: "low"
+blocked: "scootui input components (text field, password field, focus and IME handling)"
+---
+
+# Themed login and lock screens on scootui
+
+Filed 2026-11-29 (user request). Scheduled after the unify, windows and
+photograph-wallpaper work in `dev/handoff/2026-11-29-design-push.md`. Do not
+start before then.
+
+## Goal
+
+scoot's own login (greeter) and lock screens, drawn by scootui from the
+active look and matching the notification card and frosted-surface language
+of the rest of the desktop, replacing the current ones (the greeter today is
+ReGreet on cage; the lock is swaylock with a prebaked blurred wallpaper, see
+[lock-blur](../../../dev/design/lock-blur.md)).
+
+## Builds on (do not duplicate)
+
+- The greeter epic, [scootgreet](scootgreet.md), and its children,
+  especially [greet-ui](greet-ui.md) (the screen) and
+  [greet-greetd-client](greet-greetd-client.md). This entry adds the visual
+  direction and the lock screen; their scope and acceptance still apply.
+- [lock-blur](../../../dev/design/lock-blur.md): why the backdrop is
+  preblurred, not a live screenshot.
+- [frosted-backdrops](../../backlog/core/frosted-backdrops.md): the shared
+  blur path the backdrop should use.
+
+## Prerequisite
+
+scootui input components: a text field and a password field, with focus
+and IME handling. Nothing here starts until those exist.
+
+## Requirements
+
+- Driven by the active look; built-in defaults on any look error, never a
+  failure to show the screen.
+- CPU/pixman path first, 0 idle wakeups, preblurred backdrop, no per-frame
+  allocation.
+- Lock: `ext-session-lock-v1`, one surface per output.
+- Login: authentication through greetd/PAM.
+- Security review before it becomes a default: no secrets in logs, input
+  never reaches another client, and every failure fails closed (a crash
+  leaves the session locked).
