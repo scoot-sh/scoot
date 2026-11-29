@@ -207,10 +207,20 @@ fn watch_signals(client: &mut Conn) {
     });
 }
 
-/// The daemon's open fds.
+/// The daemon's open fds, less the bar feed's inotify watch: that one
+/// comes and goes on the feed's own schedule (armed while a push is owed
+/// and no bar listens), so counting it would make a before/after compare
+/// depend on when the feed got to it.
 fn fds(daemon: &Child) -> usize {
     std::fs::read_dir(format!("/proc/{}/fd", daemon.id()))
-        .map(|dir| dir.count())
+        .map(|dir| {
+            dir.filter_map(Result::ok)
+                .filter(|entry| {
+                    std::fs::read_link(entry.path())
+                        .map_or(true, |to| to.to_string_lossy() != "anon_inode:inotify")
+                })
+                .count()
+        })
         .unwrap_or(0)
 }
 
@@ -245,9 +255,8 @@ fn the_center_shows_held_notifications_and_an_action_reaches_the_app() {
     );
     notify(&mut client, "Build", "Done", &[], 502);
     notify(&mut client, "Build", "Started", &[], 503);
-    // Measured with the feed's socket watch already held (no bar runs, so
-    // a send is owed): what changes from here is the center's alone.
-    std::thread::sleep(Duration::from_millis(200));
+    // What changes from here is the center's alone (`fds` leaves out the
+    // feed's watch, which comes and goes on its own).
     let baseline = fds(&daemon);
     let out = msg(&session, &bus, &["center", "open"]);
     assert!(
@@ -262,8 +271,8 @@ fn the_center_shows_held_notifications_and_an_action_reaches_the_app() {
         &log,
         "the panel on screen",
         |s| {
-            s["open"] == true
-                && !s["size"].is_null()
+            s["shown"] == true
+                && s["keyboard"] == true
                 && s["rows"].as_array().is_some_and(|r| r.len() > 3)
         },
     );
@@ -363,6 +372,9 @@ fn the_center_shows_held_notifications_and_an_action_reaches_the_app() {
     assert_eq!(reply["type"], "ok", "{reply}");
     let reply = session.scoot_ipc(r#"{"type":"key","keys":"Delete"}"#);
     assert_eq!(reply["type"], "ok", "{reply}");
+    // A negative check: the closed panel's connection is gone, so nothing
+    // of the daemon's can read these keys. The pause only gives a broken
+    // build the chance to show it; it cannot fail a correct one.
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(
         entries(&session, &bus),
@@ -372,7 +384,7 @@ fn the_center_shows_held_notifications_and_an_action_reaches_the_app() {
     // Enter on an entry restores it as a card, and closes the panel too.
     assert!(msg(&session, &bus, &["center", "open"]).status.success());
     wait_status(&session, &bus, &mut daemon, &log, "open again", |s| {
-        !s["size"].is_null() && s["open"] == true
+        s["shown"] == true && s["keyboard"] == true
     });
     for keys in ["Down", "Down"] {
         let reply = session.scoot_ipc(&format!(r#"{{"type":"key","keys":"{keys}"}}"#));
@@ -415,7 +427,7 @@ fn the_center_shows_held_notifications_and_an_action_reaches_the_app() {
         &mut daemon,
         &log,
         "open for the click",
-        |s| !s["size"].is_null() && s["open"] == true,
+        |s| s["shown"] == true,
     );
     let clicked = session.scoot_ipc(r#"{"type":"click","x":20,"y":900,"button":"left"}"#);
     assert_eq!(clicked["type"], "ok");
@@ -463,8 +475,8 @@ fn keys_move_through_the_panel_and_escape_closes_it() {
         &bus,
         &mut daemon,
         &log,
-        "the panel on screen",
-        |s| !s["size"].is_null(),
+        "the panel holding the keyboard",
+        |s| s["keyboard"] == true,
     );
     let key = |keys: &str| {
         let reply = session.scoot_ipc(&format!(r#"{{"type":"key","keys":"{keys}"}}"#));
@@ -530,7 +542,7 @@ fn the_center_event_says_when_it_shows_and_when_it_closes() {
     support::wait_serving(&mut client, &mut daemon, support::LogSource::File(&log));
     let mut command = Command::new(notify_bin());
     command
-        .args(["msg", "subscribe", "center"])
+        .args(["msg", "subscribe", "center", "dnd"])
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     sandbox(&mut command, &session, &bus);
@@ -547,9 +559,24 @@ fn the_center_event_says_when_it_shows_and_when_it_closes() {
             }
         }
     });
-    // The subscription is live once a request round-trips after it.
-    std::thread::sleep(Duration::from_millis(300));
-    let next = || {
+    // The subscription is live once an event reaches it: flip
+    // do-not-disturb until a `dnd` event arrives (no sleep to guess how
+    // long the subscriber takes to connect under load).
+    let start = Instant::now();
+    'live: loop {
+        assert!(
+            start.elapsed() < Duration::from_secs(15),
+            "the subscription never went live"
+        );
+        assert!(msg(&session, &bus, &["dnd", "toggle"]).status.success());
+        while let Ok(line) = rx.recv_timeout(Duration::from_millis(200)) {
+            if line.contains(r#""type":"dnd""#) {
+                break 'live;
+            }
+        }
+    }
+    // The next center event (dnd events from the probe are skipped).
+    let next = || loop {
         let line = rx
             .recv_timeout(Duration::from_secs(10))
             .unwrap_or_else(|_| {
@@ -558,7 +585,10 @@ fn the_center_event_says_when_it_shows_and_when_it_closes() {
                     std::fs::read_to_string(&log).unwrap_or_default()
                 )
             });
-        serde_json::from_str::<Value>(&line).expect("an event")
+        let event = serde_json::from_str::<Value>(&line).expect("an event");
+        if event["type"] == "center" {
+            return event;
+        }
     };
     for round in 0..2 {
         assert!(msg(&session, &bus, &["center", "open"]).status.success());
@@ -609,7 +639,7 @@ fn a_history_taller_than_the_output_is_capped_shown_and_scrolled() {
         &mut daemon,
         &log,
         "the tall panel on screen",
-        |s| !s["size"].is_null(),
+        |s| s["shown"] == true,
     );
     let height = shown["size"][1].as_i64().unwrap();
     let output_height = session.scoot_outputs()[0]["rect"]["height"]

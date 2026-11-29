@@ -351,6 +351,12 @@ impl Surface {
         self.flush();
     }
 
+    /// Whether the panel holds the keyboard (between `enter` and
+    /// `leave`).
+    pub fn has_keyboard(&self) -> bool {
+        self.app.focused
+    }
+
     /// The last key press's serial, for a token.
     pub fn key_serial(&self) -> Option<u32> {
         self.app.key_serial

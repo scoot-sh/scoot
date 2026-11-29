@@ -24,6 +24,10 @@ fn closed_it_holds_no_fd_and_reports_closed() {
     assert!(actions.is_empty());
     let view = center.view();
     assert!(!view.open && view.rows.is_empty() && view.size.is_none());
+    assert!(
+        !view.shown && !view.keyboard,
+        "closed: neither shown nor typing"
+    );
     assert_eq!(view.edge, "top");
     assert_eq!(view.side, "right");
 }

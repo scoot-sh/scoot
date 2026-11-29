@@ -725,6 +725,8 @@ impl Center {
             .map_or(self.config.center.edge, |open| open.spec.edge);
         let mut view = CenterView {
             open: self.open.is_some(),
+            shown: false,
+            keyboard: false,
             edge: edge.name(),
             side: self.config.center.side.name(),
             output: None,
@@ -735,6 +737,8 @@ impl Center {
             rows: Vec::new(),
         };
         if let Some(open) = self.open.as_ref() {
+            view.shown = open.announced;
+            view.keyboard = open.surface.has_keyboard();
             view.output = open.surface.output_name().map(str::to_owned);
             view.margin = open.surface.margins();
             view.size = open.surface.size().map(|size| [size.width, size.height]);

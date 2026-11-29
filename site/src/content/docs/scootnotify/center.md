@@ -146,7 +146,8 @@ scootnotify msg center
 
 ```json
 {
-  "type": "center", "open": true, "edge": "top", "side": "right",
+  "type": "center", "open": true, "shown": true, "keyboard": true,
+  "edge": "top", "side": "right",
   "output": "DP-1", "margin": [16, 12, 0, 0], "size": [424, 678],
   "scroll": 0, "focus": null, "origin": [3484, 64],
   "rows": [
@@ -173,9 +174,13 @@ scootnotify msg center
   `side`, `margin` and `size`, and adds `origin` (the surface's top-left).
   Without scoot (another compositor) `global` and `origin` are absent: a
   layer surface's place is the compositor's to choose.
-- `size`, `output` and the rows fill in once the panel is on screen. The
-  `center` event says when: subscribe with `msg subscribe center` and
-  wait for `{"type":"center","open":true}` after `msg center open`.
+- `size`, `output` and the rows fill in once the panel is on screen.
+  Wait for `"shown": true` before clicking a rectangle or reading the
+  screen (the first frame is up, and the history is marked seen), and for
+  `"keyboard": true` before sending keys: a key sent before the panel holds
+  the keyboard goes to whatever had it. The `center` event says when it
+  shows too: subscribe with `msg subscribe center` and wait for
+  `{"type":"center","open":true}` after `msg center open`.
 - The targets are what `msg` requests do too: `clear-all` is `msg clear
   --all`, `dnd` is `msg dnd toggle`, `group-clear` is `msg clear --app
   APP`, an `entry` is `msg invoke --entry KEY` (open, with `default`) or

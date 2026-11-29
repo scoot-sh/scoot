@@ -21,6 +21,12 @@ use super::nav::Target;
 #[derive(Debug, Serialize)]
 pub struct CenterView {
     pub open: bool,
+    /// The panel's first frame is on screen (what the `center` event
+    /// says): its pixels are where `rows` say, and opening has marked the
+    /// history seen.
+    pub shown: bool,
+    /// The panel holds the keyboard: keys sent now reach it.
+    pub keyboard: bool,
     /// The edge the panel slides from: `top` or `bottom`.
     pub edge: &'static str,
     /// The side it sits on: `right` or `left`.
