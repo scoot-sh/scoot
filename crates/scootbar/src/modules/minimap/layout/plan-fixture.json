@@ -1,0 +1,10 @@
+{
+  "comment": "One minimap plan, pinned whole. Read by scootbar's layout tests (crates/scootbar/src/modules/minimap/layout/tests.rs) and the design lab's port (lab/tests/signature.test.ts), so the two cannot drift. Columns are laid end to end with a 16 px gap; the view is scrolled to the strip's end.",
+  "metrics": { "inner": 50, "gap": 2, "min_block": 3, "hint": 5 },
+  "widths": [620, 1252, 1888],
+  "gap": 16,
+  "focused": 2,
+  "view_width": 1888,
+  "blocks": [[0, 9], [11, 15], [28, 22]],
+  "viewport": [28, 50]
+}

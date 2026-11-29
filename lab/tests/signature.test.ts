@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import { contrastRatio, hexToOklch } from "../src/tokens/color"
 import { activeGaps } from "../src/tokens/lab-ext"
@@ -58,16 +60,27 @@ describe("column minimap", () => {
   }
 
   it("pins the same numbers as scootbar's plan", () => {
-    // layout/tests.rs `the_plan_is_pinned_for_the_lab`.
-    const columns = strip([620, 1252, 1888])
-    const end = columns[2]!.x + columns[2]!.width
-    const plan = minimap(columns, 2, end - 1888, 1888, M)
-    expect(plan.blocks.map((b) => [b.x, b.w])).toEqual([
-      [0, 9],
-      [11, 15],
-      [28, 22],
-    ])
-    expect(plan.viewport).toEqual({ from: 28, to: 50 })
+    // The fixture scootbar's own layout test reads (`the_plan_is_pinned_for_the_lab`).
+    const f = JSON.parse(readFileSync(fileURLToPath(new URL("../../crates/scootbar/src/modules/minimap/layout/plan-fixture.json", import.meta.url)), "utf8")) as {
+      metrics: { inner: number; gap: number; min_block: number; hint: number }
+      widths: number[]
+      gap: number
+      focused: number
+      view_width: number
+      blocks: [number, number][]
+      viewport: [number, number]
+    }
+    let x = 0
+    const columns = f.widths.map((width) => {
+      const c = { x, width, windows: 1 }
+      x += width + f.gap
+      return c
+    })
+    const end = columns[columns.length - 1]!.x + columns[columns.length - 1]!.width
+    const metrics = { inner: f.metrics.inner, gap: f.metrics.gap, minBlock: f.metrics.min_block, hint: f.metrics.hint }
+    const plan = minimap(columns, f.focused, end - f.view_width, f.view_width, metrics)
+    expect(plan.blocks.map((b) => [b.x, b.w])).toEqual(f.blocks)
+    expect(plan.viewport).toEqual({ from: f.viewport[0], to: f.viewport[1] })
   })
 
   it("gives one half column half the capsule, the viewport all of it", () => {

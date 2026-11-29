@@ -235,15 +235,54 @@ fn the_viewport_follows_the_scroll() {
     assert_eq!(away.viewport.1, 50);
 }
 
-/// One plan pinned whole: the design lab's port
-/// (`lab/src/scene/layout.ts`, `minimap`) checks the same numbers in
+/// One plan pinned whole, from `plan-fixture.json`: the design lab's port
+/// (`lab/src/scene/layout.ts`, `minimap`) checks the same file in
 /// `lab/tests/signature.test.ts`, so the two cannot drift apart.
 #[test]
 fn the_plan_is_pinned_for_the_lab() {
-    let columns = strip(&[620, 1252, 1888]);
-    let end = columns[2].x + columns[2].width;
-    let plan = plan(&columns, Some(2), end - 1888, 1888, false, METRICS);
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("plan-fixture.json")).expect("the fixture parses");
+    let int = |v: &serde_json::Value| v.as_i64().expect("a whole number");
+    let metrics = Metrics {
+        inner: int(&fixture["metrics"]["inner"]) as u32,
+        gap: int(&fixture["metrics"]["gap"]) as u32,
+        min_block: int(&fixture["metrics"]["min_block"]) as u32,
+        hint: int(&fixture["metrics"]["hint"]) as u32,
+    };
+    let gap = int(&fixture["gap"]) as i32;
+    let mut x = 0;
+    let columns: Vec<Column> = fixture["widths"]
+        .as_array()
+        .expect("widths")
+        .iter()
+        .enumerate()
+        .map(|(i, w)| {
+            let width = int(w) as i32;
+            let column = Column {
+                x,
+                width,
+                windows: 1,
+                window: i as u64,
+            };
+            x += width + gap;
+            column
+        })
+        .collect();
+    let view_width = int(&fixture["view_width"]) as i32;
+    let end = columns.last().map_or(0, |c| c.x + c.width);
+    let focused = Some(int(&fixture["focused"]) as usize);
+    let plan = plan(&columns, focused, end - view_width, view_width, false, metrics);
     let blocks: Vec<(u32, u32)> = plan.blocks().iter().map(|b| (b.x, b.width)).collect();
-    assert_eq!(blocks, vec![(0, 9), (11, 15), (28, 22)]);
-    assert_eq!(plan.viewport, (28, 50));
+    let want: Vec<(u32, u32)> = fixture["blocks"]
+        .as_array()
+        .expect("blocks")
+        .iter()
+        .map(|b| (int(&b[0]) as u32, int(&b[1]) as u32))
+        .collect();
+    assert_eq!(blocks, want);
+    let viewport = &fixture["viewport"];
+    assert_eq!(
+        plan.viewport,
+        (int(&viewport[0]) as u32, int(&viewport[1]) as u32)
+    );
 }
