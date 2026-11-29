@@ -7,6 +7,6 @@
 # refuses GitHub tarball downloads). It fetches one commit either way.
 inputs:
   nixpkgs:
-    url: git+https://github.com/NixOS/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe&shallow=1
+    url: git+https://github.com/NixOS/nixpkgs?rev=78cc855faf4382e44b781c23bf9f456b924ef0e2&shallow=1
   devenv:
     url: git+https://github.com/cachix/devenv?ref=main&shallow=1
