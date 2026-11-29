@@ -94,7 +94,7 @@ jobs:
   #                           macos=true  (macOS)
   #   crates/scoot-version/ -> scoot, macos, scootbg and scootbar: the label
   #                           those three binaries print
-  #   crates/scoot-core/   -> scoot, macos, scootbg, scootbar and portal too:
+  #   crates/scoot-core/   -> scoot, macos, scootbg, scootbar, scootnotify and portal too:
   #                           the leaf every parser depends on (checked by
   #                           scripts/check-ci-filters.py from cargo metadata)
   #   vm/compositor-deps.nix -> every Linux cargo job (it feeds nix/dev-shell.nix
@@ -251,8 +251,10 @@ jobs:
   #   crates/scoot-ipc/                    -> scootbar and scootbg too: the
   #                                           shared help pieces (plus the
   #                                           `quit` request scootbar's
-  #                                           tests pin), and portal too:
-  #                                           the backend registers over it
+  #                                           tests pin), portal too:
+  #                                           the backend registers over it,
+  #                                           and scootnotify: it finds a
+  #                                           card's source window over it
   #   either scoot or scootbar             -> the scootbar-on-scoot
   #                                           integration job
   #
@@ -418,22 +420,26 @@ jobs:
                   lab=true ;;
                 # scoot-core is the leaf everything parses through: scoot and
                 # scootctl directly, scoot-ipc (and through it scootbg,
-                # scootbar and portal). Fans out like scoot-ipc (checked by
-                # scripts/check-ci-filters.py from cargo metadata).
+                # scootbar, scootnotify and portal). Fans out like scoot-ipc
+                # (checked by scripts/check-ci-filters.py from cargo metadata).
                 crates/scoot-core/*)
                   scoot=true
                   macos=true
                   scootbg=true
                   scootbar=true
+                  scootnotify=true
                   portal=true ;;
                 # The typo guesser and docs URL behind every binary's
                 # `--help` live here: scoot and scootctl use them directly,
                 # and since help-followups so do scootbar and scootbg.
+                # scootnotify reads scoot's window list through its types
+                # to find a notification's source window.
                 crates/scoot-ipc/*)
                   scoot=true
                   macos=true
                   scootbg=true
                   scootbar=true
+                  scootnotify=true
                   portal=true ;;
                 # The version label scoot, scootbg and scootbar print (and
                 # their tests pin): those three jobs, and macos, where
