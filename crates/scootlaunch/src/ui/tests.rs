@@ -31,6 +31,7 @@ fn entry_with_actions(id: &str, name: &str, actions: &[(&str, &str)]) -> index::
         workdir: None,
         startup_wm_class: None,
         hidden: None,
+        app: None,
     }
 }
 

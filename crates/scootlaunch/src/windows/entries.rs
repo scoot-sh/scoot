@@ -65,6 +65,7 @@ fn row(number: usize, title: &str, app_id: &str, apps: &[Entry]) -> Entry {
         comment: None,
         keywords: Vec::new(),
         icon: icon_for(&app_id, apps),
+        app: app_for(&app_id, apps),
         exec: Vec::new(),
         terminal: false,
         dbus_activatable: false,
@@ -91,6 +92,34 @@ pub fn icon_for(app_id: &str, apps: &[Entry]) -> Option<String> {
     if app_id.is_empty() {
         return None;
     }
+    match matching_entry(app_id, apps) {
+        Some(entry) => entry.icon.clone(),
+        None => crate::icons::is_valid_name(app_id).then(|| app_id.to_string()),
+    }
+}
+
+/// The identity a window's app color is keyed on: the desktop id (without
+/// `.desktop`) of the entry its `app_id` names, matched as the icon is
+/// (see the module docs), else the `app_id` itself; `None` for an empty
+/// `app_id`. The same key the window's app row and its notifications'
+/// `desktop-entry` hint carry, so the app is one color everywhere.
+pub fn app_for(app_id: &str, apps: &[Entry]) -> Option<String> {
+    if app_id.is_empty() {
+        return None;
+    }
+    Some(match matching_entry(app_id, apps) {
+        Some(entry) => entry
+            .id
+            .strip_suffix(".desktop")
+            .unwrap_or(&entry.id)
+            .to_owned(),
+        None => app_id.to_owned(),
+    })
+}
+
+/// The desktop entry `app_id` names: a desktop id equal to it, then a
+/// `StartupWMClass` equal to it, then the same two ignoring ASCII case.
+fn matching_entry<'a>(app_id: &str, apps: &'a [Entry]) -> Option<&'a Entry> {
     let by_id = |exact: bool| {
         apps.iter().find(|entry| {
             entry.id.strip_suffix(".desktop").is_some_and(|stem| {
@@ -113,12 +142,8 @@ pub fn icon_for(app_id: &str, apps: &[Entry]) -> Option<String> {
             })
         })
     };
-    let matched = by_id(true)
+    by_id(true)
         .or_else(|| by_class(true))
         .or_else(|| by_id(false))
-        .or_else(|| by_class(false));
-    match matched {
-        Some(entry) => entry.icon.clone(),
-        None => crate::icons::is_valid_name(app_id).then(|| app_id.to_string()),
-    }
+        .or_else(|| by_class(false))
 }

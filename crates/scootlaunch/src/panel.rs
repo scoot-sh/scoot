@@ -1440,11 +1440,12 @@ fn paint_panel(
                 ..layout.row(width_d, 0)
             };
             fill_round_rect(&mut canvas, rect, layout.radius, look.selection_fill());
-            let label = ui.row_label(range.start.saturating_add(slide.ink_slot));
+            // The wash keys on the row's app, never its title.
+            let app = ui.row_app(range.start.saturating_add(slide.ink_slot));
             wash_row(
                 &mut canvas,
                 look,
-                label,
+                app,
                 rect,
                 layout.radius,
                 layout.text_x(rect),
@@ -1464,11 +1465,11 @@ fn paint_panel(
                 if selected == Some(row) {
                     let rect = layout.row(width_d, slot as u32);
                     fill_round_rect(&mut canvas, rect, layout.radius, look.selection_fill());
-                    let label = ui.row_label(row);
+                    let app = ui.row_app(row);
                     wash_row(
                         &mut canvas,
                         look,
-                        label,
+                        app,
                         rect,
                         layout.radius,
                         layout.text_x(rect),
@@ -1605,21 +1606,14 @@ fn dmenu_layout(look: &Look, scale: scootui::density::Scale, height: u32, rows: 
     Layout::dmenu_fitted(em as f32, scale, Some(fit))
 }
 
-/// The app's color washed across the selected row `rect` (rounded by
+/// The color of `app` ([`Ui::row_app`]) washed across the selected row `rect` (rounded by
 /// `radius`, its text at device x `text_x`), as across the app's
 /// notification cards: [`Look::row_wash`]'s strength, fading to nothing
 /// [`WASH_REACH_PCT`](scootui::surface::WASH_REACH_PCT) across. Nothing
 /// with app colors off or when no strength keeps the row's ink legible.
-fn wash_row(
-    canvas: &mut Canvas<'_>,
-    look: &Look,
-    label: &str,
-    rect: Rect,
-    radius: u32,
-    text_x: u32,
-) {
+fn wash_row(canvas: &mut Canvas<'_>, look: &Look, app: &str, rect: Rect, radius: u32, text_x: u32) {
     let into = text_x.saturating_sub(rect.x);
-    if let Some((color, alpha)) = look.row_wash(label, rect.width, into) {
+    if let Some((color, alpha)) = look.row_wash(app, rect.width, into) {
         canvas.fill_rounded_hfade(
             scootui::region::Rect {
                 x: rect.x,
@@ -2903,6 +2897,7 @@ mod tests {
             workdir: None,
             startup_wm_class: None,
             hidden: None,
+            app: None,
         };
         let ui = Ui::open(vec![entry], Frecency::empty(), 0, 10);
         let look = Look::default();
@@ -3000,6 +2995,7 @@ mod tests {
                             workdir: None,
                             startup_wm_class: None,
                             hidden: None,
+                            app: None,
                         })
                         .collect();
                     let ui = Ui::open(entries, Frecency::empty(), 0, 10);

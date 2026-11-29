@@ -356,6 +356,7 @@ fn take_entry(cursor: &mut Cursor<'_>) -> Result<super::Entry, ()> {
         workdir,
         startup_wm_class,
         hidden,
+        app: None,
     })
 }
 

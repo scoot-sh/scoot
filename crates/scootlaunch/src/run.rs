@@ -95,6 +95,7 @@ pub fn to_entries(names: &[String]) -> Vec<crate::index::Entry> {
             workdir: None,
             startup_wm_class: None,
             hidden: None,
+            app: None,
         })
         .collect()
 }

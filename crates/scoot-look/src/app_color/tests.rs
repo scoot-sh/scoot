@@ -319,3 +319,33 @@ fn common_apps_have_clearly_different_colors_on_every_shipped_surface() {
         }
     }
 }
+
+/// One app, one key: a desktop id, its reverse-DNS form, its short name
+/// and a `.desktop` file name all color the same.
+#[test]
+fn desktop_ids_reverse_dns_and_short_names_agree() {
+    let (s, f) = ([0x1b, 0x1d, 0x1c], [0xf1, 0xef, 0xea]);
+    for group in [
+        &[
+            "org.gnome.Nautilus",
+            "nautilus",
+            "Nautilus",
+            "org.gnome.Nautilus.desktop",
+            " org.gnome.Nautilus ",
+        ][..],
+        &["code", "Code", "code.desktop", "com.visualstudio.code"][..],
+        &["org.mozilla.firefox", "firefox", "firefox.desktop"][..],
+    ] {
+        let first = app_accent(group[0], s, f);
+        for name in group {
+            assert_eq!(app_accent(name, s, f), first, "{name} vs {}", group[0]);
+        }
+    }
+    assert_eq!(app_key("org.gnome.Nautilus.desktop"), "Nautilus");
+    assert_eq!(app_key("foo."), "foo.");
+    assert_eq!(app_key("."), ".");
+    assert_eq!(app_key(".desktop"), ".desktop");
+    assert_eq!(app_key("Visual Studio Code"), "Visual Studio Code");
+    assert_eq!(app_key("日本語.desktop"), "日本語");
+    assert_eq!(app_key("é.DESKTOP"), "é");
+}

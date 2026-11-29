@@ -21,6 +21,7 @@ fn entry(id: &str) -> Entry {
         workdir: None,
         startup_wm_class: None,
         hidden: None,
+        app: None,
     }
 }
 

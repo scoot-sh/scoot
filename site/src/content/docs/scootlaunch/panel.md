@@ -300,8 +300,8 @@ panel from the same roles:
 
 ### App colors
 
-Each app has one color, the same one its notification cards and its
-notification-center group carry. In the launcher:
+Each app has one color, the same one its windows, its notification cards
+and its notification-center group carry. In the launcher:
 
 - a letter tile (an entry with no icon) is filled with the app's color, the
   letter in whichever of the look's `foreground` or `surface` reads better
@@ -309,22 +309,32 @@ notification-center group carry. In the launcher:
 - the selected row carries the app's color across its left, fading out
   58% of the way across, over the `selection` fill.
 
-The color comes from the entry's name, so `Firefox` is the same color in
-every look and on every machine; its lightness is picked per look so the
-tile reaches 3:1 on the panel. The wash starts at 22% and is lowered
-(down to none) until `selection-text` still reads at 4.5:1 where the row's
-text begins, so a look with a strong `selection` color keeps less of it.
+The color comes from the app's desktop id, read up to its last dot:
+`org.gnome.Nautilus.desktop` (Files) keys on `nautilus`, `code.desktop`
+(Visual Studio Code) on `code`. A window row uses the desktop entry its
+`app_id` names (the desktop id, then `StartupWMClass`, ignoring case),
+else the `app_id`; a notification uses its `desktop-entry` hint, else its
+app name. So Files is the same color in the launcher, on its windows and on
+its cards, in every look and on every machine; its lightness is picked per
+look so the tile reaches 3:1 on the panel. The wash starts at 22% and is
+lowered (down to none) until `selection-text` still reads at 4.5:1 where
+the row's text begins, so a look with a strong `selection` color keeps
+less of it.
 
 Type: boolean. Default: `true`. Set it in the look's `[apps.scootlaunch]`
-table (or by hand in `launch.toml`); it takes effect at the next open.
+table; it takes effect at the next open.
 
 ```toml
 [apps.scootlaunch]
 app-accent = false   # tiles in accent, plain selected row
 ```
 
+> **Symptom:** an app's launcher tile and its notification cards differ in
+> color. The app sends notifications without a `desktop-entry` hint and an
+> app name unlike its desktop id (`Files` against `org.gnome.Nautilus`).
+
 > **Symptom:** every letter tile is the same color and the selected row has
-> no tint. The look sets `app-accent = false`, or the entry's name is empty.
+> no tint. The look sets `app-accent = false`.
 
 ## Depth and motion
 

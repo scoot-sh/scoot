@@ -33,9 +33,8 @@ pub const ACCENT_CHROMA: f64 = 0.14;
 
 /// Hand-picked hues (OKLCH degrees) for apps a desktop shows most, so the
 /// usual neighbors read apart at a glance (a hash put `foot`, `scoot` and
-/// `claude` within 30° of each other). Matched on the trimmed,
-/// ASCII-lowercased name, or its last dot-separated part
-/// (`org.mozilla.firefox`). Every hue here is one of the [`HUE_STEPS`]
+/// `claude` within 30° of each other). Matched on the [`app_key`],
+/// ignoring ASCII case (`org.mozilla.firefox` is `firefox`). Every hue here is one of the [`HUE_STEPS`]
 /// steps an unknown app can land on, so an unknown app either shares a
 /// listed app's color exactly or sits at least 30° from every one, never a
 /// near miss.
@@ -101,17 +100,41 @@ pub fn app_accent(app: &str, surface: Rgb, fg: Rgb) -> Option<AppAccent> {
     Some(accent_for_hue(app_hue(app), surface, fg))
 }
 
-/// An app's hue in OKLCH degrees: [`KNOWN_HUES`] when it is listed, else
-/// one of [`HUE_STEPS`] steps from [`name_hash`]. Always one of the
-/// steps (`HUE_OFFSET + 30 k`), so [`hue_step`] indexes it.
-pub fn app_hue(app: &str) -> u32 {
+/// The part of an app identity its color is keyed on: the trimmed name
+/// without a `.desktop` suffix, then its last dot-separated segment, so a
+/// desktop id, a reverse-DNS `app_id` and a short name agree
+/// (`org.gnome.Nautilus.desktop`, `org.gnome.Nautilus` and `nautilus`
+/// are one app). A name whose last segment is empty (`foo.`) keys on the
+/// whole trimmed name. Case is ignored by [`app_hue`], not changed here.
+///
+/// Callers pass the best identity they have: a launcher row its desktop
+/// id, a window the desktop id its `app_id` maps to (else the `app_id`),
+/// a notification its `desktop-entry` hint (else its app name).
+pub fn app_key(app: &str) -> &str {
     let name = app.trim();
-    let tail = name.rsplit('.').next().unwrap_or(name);
+    let stem = match name.len().checked_sub(".desktop".len()) {
+        Some(cut) if name.is_char_boundary(cut) && name[cut..].eq_ignore_ascii_case(".desktop") => {
+            &name[..cut]
+        }
+        _ => name,
+    };
+    match stem.rsplit('.').next() {
+        Some(tail) if !tail.is_empty() => tail,
+        _ => name,
+    }
+}
+
+/// An app's hue in OKLCH degrees, from its [`app_key`]: [`KNOWN_HUES`]
+/// when the key is listed, else one of [`HUE_STEPS`] steps from
+/// [`name_hash`] of the key. Always one of the steps
+/// (`HUE_OFFSET + 30 k`), so [`hue_step`] indexes it.
+pub fn app_hue(app: &str) -> u32 {
+    let key = app_key(app);
     KNOWN_HUES
         .iter()
-        .find(|(known, _)| known.eq_ignore_ascii_case(name) || known.eq_ignore_ascii_case(tail))
+        .find(|(known, _)| known.eq_ignore_ascii_case(key))
         .map_or_else(
-            || (name_hash(app) % HUE_STEPS) * (360 / HUE_STEPS) + HUE_OFFSET,
+            || (name_hash(key) % HUE_STEPS) * (360 / HUE_STEPS) + HUE_OFFSET,
             |(_, hue)| *hue,
         )
 }

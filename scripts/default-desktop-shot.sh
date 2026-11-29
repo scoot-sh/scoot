@@ -5,10 +5,15 @@
 # the product" (CLAUDE.md, Vision): a visual change is judged on these,
 # not on the component alone.
 #
-# Usage, inside a private session bus so the test daemon never touches the
-# operator's:
+# Usage:
 #
-#   dbus-run-session -- sh scripts/default-desktop-shot.sh afterglow /tmp/shots
+#   sh scripts/default-desktop-shot.sh afterglow /tmp/shots
+#
+# The script starts its own session bus (a private dbus-daemon on a socket
+# in its scratch dir, killed on exit) and refuses to run if the bus address
+# it would use still points at a user's real session bus
+# (/run/user/*/bus): the notification daemon it starts never touches the
+# operator's.
 #
 # Writes OUT/LOOK-desktop.png (cards and launcher) and OUT/LOOK-center.png
 # (the cards put away, the center open). Environment:
@@ -29,12 +34,12 @@ LOOK=${1:?look name}; OUT=${2:?output dir}
 W=${W:-1920}; H=${H:-1080}
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 BIN=${BIN:-$REPO/target/debug}
-[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || { echo "default-desktop-shot: run under dbus-run-session --"; exit 2; }
 for b in scoot scoot-look scootbg scootbar scootnotify scootlaunch; do
   [ -x "$BIN/$b" ] || { echo "default-desktop-shot: $BIN/$b missing"; exit 2; }
 done
 command -v foot >/dev/null 2>&1 || { echo "default-desktop-shot: needs foot on PATH"; exit 2; }
 command -v busctl >/dev/null 2>&1 || { echo "default-desktop-shot: needs busctl on PATH"; exit 2; }
+command -v dbus-daemon >/dev/null 2>&1 || { echo "default-desktop-shot: needs dbus-daemon on PATH"; exit 2; }
 mkdir -p "$OUT"
 
 RT=$(mktemp -d "${TMPDIR:-/tmp}/scoot-shot-XXXXXX"); chmod 700 "$RT"
@@ -67,12 +72,36 @@ export XDG_DATA_DIRS=$RT/apps
 PIDS=""
 cleanup() {
   for p in $PIDS; do kill "$p" 2>/dev/null || true; done
+  [ -n "${BUS_PID:-}" ] && kill "$BUS_PID" 2>/dev/null || true
   [ -n "${SCOOT_PID:-}" ] && { scoot msg action quit >/dev/null 2>&1 || kill "$SCOOT_PID" 2>/dev/null || true; }
   wait 2>/dev/null || true
   cp "$RT"/*.log "$OUT/" 2>/dev/null || true
   rm -rf "$RT"
 }
 trap cleanup EXIT
+
+# A private session bus, never the operator's.
+cat >"$RT/bus.conf" <<EOF
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:path=$RT/bus</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+EOF
+BUS_PID=$(dbus-daemon --config-file="$RT/bus.conf" --fork --print-pid)
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$RT/bus"
+unset DBUS_SYSTEM_BUS_ADDRESS
+case "$DBUS_SESSION_BUS_ADDRESS" in
+  */run/user/*/bus*) echo "default-desktop-shot: refusing: the bus address points at a real session bus"; exit 2 ;;
+esac
+i=0; until [ -S "$RT/bus" ]; do i=$((i + 1)); [ $i -lt 50 ] || { echo "default-desktop-shot: the private bus did not start"; exit 1; }; sleep 0.1; done
 
 scoot look apply "$LOOK" --no-toolkit --no-helix --no-btop >"$RT/look.log" 2>&1
 scoot --headless --width "$W" --height "$H" --socket "$SCOOT_SOCKET" >"$RT/scoot.log" 2>&1 &

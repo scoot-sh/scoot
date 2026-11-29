@@ -675,15 +675,17 @@ The marker's color is the card's accent: the app's own color, or the
 look's `accent` with `card.app-accent = false`, or `urgent` on a
 critical card.
 
-`card.app-accent` (on by default) gives every app a color from its name:
-the same app is the same color on every run and every machine, and
-`Firefox` and `firefox` share one. Common apps have hand-picked hues so
-neighbors in a stack read apart (terminals such as `foot` pink, `scoot`
-violet, `claude` orange, `firefox` red, `thunderbird` blue, `spotify`
-green); a reverse-DNS name matches on its last part
-(`org.mozilla.firefox`). Any other app gets one of the same twelve hues
-(30° apart), picked by a hash of its name, so it either shares a listed
-app's color or differs from it clearly. The color is that OKLCH hue at
+`card.app-accent` (on by default) gives every app a color from its
+identity: the notification's `desktop-entry` hint, else its app name,
+read up to its last dot (`org.gnome.Nautilus` is `nautilus`, the same key
+the launcher reads from `org.gnome.Nautilus.desktop`). The same app is the
+same color on every run and every machine, in the launcher, on its windows
+and on its cards, and `Firefox` and `firefox` share one. Common apps have
+hand-picked hues so neighbors in a stack read apart (terminals such as
+`foot` pink, `scoot` violet, `claude` orange, `firefox` red,
+`thunderbird` blue, `spotify` green). Any other app gets one of the same
+twelve hues (30° apart), picked by a hash of that key, so it either shares
+a listed app's color or differs from it clearly. The color is that OKLCH hue at
 chroma 0.14; its lightness starts at 0.60 and moves the least it must
 for the tile to reach 3:1 on the card and the letter (the look's
 `foreground`, or the card's `surface` color, whichever reads better) to

@@ -157,6 +157,11 @@ pub struct Entry {
     pub startup_wm_class: Option<String>,
     /// Why a hidden entry is hidden. `None` shows.
     pub hidden: Option<filter::HiddenReason>,
+    /// The app a window row belongs to, as the key its color is read
+    /// with (`windows::app_for`: the desktop id its `app_id` maps to,
+    /// else the `app_id`). `None` on desktop entries, whose key is their
+    /// id, and never cached.
+    pub app: Option<String>,
 }
 
 /// The agent JSON schema (`dev/design/scootlaunch.md`, The agent
@@ -469,6 +474,7 @@ fn entry_from_file(
             workdir,
             startup_wm_class,
             hidden,
+            app: None,
         }),
         notes,
     )

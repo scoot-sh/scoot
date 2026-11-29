@@ -23,6 +23,7 @@ fn app(id: &str, icon: Option<&str>, class: Option<&str>) -> Entry {
         workdir: None,
         startup_wm_class: class.map(str::to_string),
         hidden: None,
+        app: None,
     }
 }
 

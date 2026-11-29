@@ -156,3 +156,35 @@ fn the_moon_has_ink_and_fade_scales_alpha() {
     fade(&mut half, 128);
     assert!(half.iter().all(|b| (99..=101).contains(b)), "{half:?}");
 }
+
+/// A group's wash covers its header row only: a collapsed group's peek
+/// line (body ink) sits on the plain row, never under the wash.
+#[test]
+fn the_group_wash_stops_at_the_header_row() {
+    use crate::center::layout::{GROUP_H, PEEK_H};
+    let row = Rect {
+        x: 30,
+        y: 100,
+        width: 300,
+        height: GROUP_H + PEEK_H,
+    };
+    let wash = super::wash_rect(30, 300, row);
+    assert_eq!(
+        (wash.y, wash.height),
+        (100, GROUP_H),
+        "collapsed: header only"
+    );
+    assert_eq!(wash.x, 30 - FOCUS_INSET);
+    assert_eq!(wash.width, 300 + 2 * FOCUS_INSET);
+    let open = super::wash_rect(
+        30,
+        300,
+        Rect {
+            height: GROUP_H,
+            ..row
+        },
+    );
+    assert_eq!(open.height, GROUP_H);
+    // A narrow content start never underflows.
+    assert_eq!(super::wash_rect(2, 10, row).x, 0);
+}

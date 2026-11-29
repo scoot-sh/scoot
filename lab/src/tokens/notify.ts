@@ -5,7 +5,7 @@
 // NotifyStack draws from it. Every color is resolved against the opaque
 // card fill once, the way scootui would at look load (no per-pixel alpha).
 
-import { contrastRatio, mix as mix255, oklchToHex } from "./color"
+import { contrastRatio, mix as mix255 } from "./color"
 
 /** scootui's Color::mix with `t` as a fraction 0..1 of `toward`. */
 const mix = (a: string, toward: string, t: number) => mix255(a, toward, t * 255)
@@ -32,31 +32,6 @@ export const HEADER_CARD = {
   /** Enter: slide from the anchored side, fade, scale (spring 380 ms, bounce 0.12). */
   enter: { offset: 48, scale: 0.97, ms: 380, bounce: 0.12 },
 } as const
-
-/** FNV-1a (32-bit) of a string's UTF-16 code units, as Hokum hashes the app name. */
-export function fnv1a(text: string): number {
-  let h = 0x811c9dc5
-  for (let i = 0; i < text.length; i++) {
-    h ^= text.charCodeAt(i)
-    h = Math.imul(h, 0x01000193) >>> 0
-  }
-  return h >>> 0
-}
-
-/** A stable color per sender: oklch(0.64, 0.13, fnv1a(app) % 360). */
-export function appAccent(app: string): string {
-  return oklchToHex({ l: 0.64, c: 0.13, h: fnv1a(app) % 360 })
-}
-
-/**
- * Darken an accent until white text on it reaches 4.5:1 (Hokum's
- * `accent-deep`), for the letter badge.
- */
-export function deepAccent(accent: string): string {
-  let c = accent
-  for (let i = 0; i < 40 && contrastRatio("#ffffff", c) < 4.5; i++) c = mix(c, "#000000", 0.06)
-  return c
-}
 
 /** The card's derived roles, as opaque colors over `fill`. */
 export interface CardColors {

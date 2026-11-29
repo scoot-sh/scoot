@@ -882,6 +882,22 @@ pub(crate) fn make_pill(
     }
 }
 
+/// The identity a notification's app color is keyed on: its
+/// `desktop-entry` hint (the sender's desktop id, the key the launcher's
+/// row and the app's windows carry), else its app name.
+pub fn app_identity(note: &Notification) -> &str {
+    identity(&note.desktop_entry, &note.app_name)
+}
+
+/// `desktop_entry` when it has anything in it, else `app_name`.
+pub fn identity<'a>(desktop_entry: &'a str, app_name: &'a str) -> &'a str {
+    if desktop_entry.trim().is_empty() {
+        app_name
+    } else {
+        desktop_entry
+    }
+}
+
 /// A card's accent: `urgent` on a critical card, the app's own color
 /// when the look asks for app accents and the app has a name, else the
 /// look's `accent`; each with the ink its letter reads in.
@@ -891,7 +907,7 @@ fn card_accent(note: &Notification, look: &Look) -> Accent {
         return Accent::on(look.theme.urgent, fg, surface);
     }
     look.app_accent
-        .then(|| scootui::app_color::app_accent(&note.app_name, surface, fg))
+        .then(|| scootui::app_color::app_accent(app_identity(note), surface, fg))
         .flatten()
         .unwrap_or_else(|| Accent::on(look.theme.accent, fg, surface))
 }

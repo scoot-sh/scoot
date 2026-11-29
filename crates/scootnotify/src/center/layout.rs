@@ -168,6 +168,9 @@ pub struct GroupRow {
     pub collapsed: bool,
     /// A collapsed group's newest summary.
     pub peek: Option<Line>,
+    /// The peek's ink: [`header_ink`] with no wash (the wash stops at the
+    /// header row), so it reads on the plain, hovered and focused row.
+    pub peek_ink: Color,
     /// The hairline above the group (none on the first).
     pub rule: Option<Rect>,
 }
@@ -410,7 +413,7 @@ pub fn layout(input: &Input<'_>, text: &Text, look: &Look, wall: &Wall) -> Panel
             cy += 1 + GROUP_GAP;
             rule
         });
-        let accent = group_accent(group.app, look);
+        let accent = group_accent(group, look);
         let tile = Rect {
             x: content_x,
             y: cy + (GROUP_H - TILE_PX) / 2,
@@ -487,6 +490,7 @@ pub fn layout(input: &Input<'_>, text: &Text, look: &Look, wall: &Wall) -> Panel
                 clear: clear_box,
                 collapsed,
                 peek,
+                peek_ink: header_ink(look, None, 0),
                 rule,
             })),
         });
@@ -765,10 +769,19 @@ pub fn header_ink(look: &Look, wash: Option<Color>, alpha: u8) -> Color {
         .unwrap_or(look.theme.foreground)
 }
 
-/// A group's accent: the app's own color (`card.app-accent`), else the
-/// look's `accent`, each with the letter's ink, as the card's.
-fn group_accent(app: &str, look: &Look) -> Accent {
+/// A group's accent: the app's own color (`card.app-accent`, keyed as its
+/// cards are), else the look's `accent`, each with the letter's ink.
+fn group_accent(group: &Group<'_>, look: &Look) -> Accent {
     let (surface, fg) = (look.surface, look.theme.foreground);
+    // The newest entry that names its desktop entry keys the color, as
+    // its card's did; else the app name the group shares.
+    let desktop_entry = group
+        .entries
+        .iter()
+        .map(|entry| entry.desktop_entry.as_str())
+        .find(|desktop| !desktop.trim().is_empty())
+        .unwrap_or("");
+    let app = card::identity(desktop_entry, group.app);
     look.app_accent
         .then(|| scootui::app_color::app_accent(app, surface, fg))
         .flatten()

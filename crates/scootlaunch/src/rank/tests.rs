@@ -44,6 +44,7 @@ fn entry_with_actions(
         workdir: None,
         startup_wm_class: None,
         hidden: None,
+        app: None,
     }
 }
 

@@ -46,12 +46,26 @@ export const HUE_STEPS = 12
 /** app_color.rs HUE_OFFSET: the first step, 15, 45, ... 345 degrees. */
 export const HUE_OFFSET = 15
 
-/** app_color.rs app_hue: the table, else one of HUE_STEPS steps of the hash. */
+/**
+ * app_color.rs app_key: the trimmed identity without a `.desktop` suffix,
+ * then its last dot-separated segment (the whole name when that segment is
+ * empty), so org.gnome.Nautilus, org.gnome.Nautilus.desktop and nautilus
+ * are one app. Callers pass a desktop id, an app_id or a notification's
+ * desktop-entry hint (else its app name).
+ */
+export function appKey(app: string): string {
+  const name = app.trim()
+  const stem = name.toLowerCase().endsWith(".desktop") ? name.slice(0, -".desktop".length) : name
+  const tail = stem.split(".").pop() ?? ""
+  return tail === "" ? name : tail
+}
+
+/** app_color.rs app_hue: the key in the table, else one of HUE_STEPS steps of the key's hash. */
 export function appHue(app: string): number {
-  const name = app.trim().toLowerCase()
-  const tail = name.split(".").pop() ?? name
-  const known = KNOWN_HUES.find(([k]) => k === name || k === tail)
-  return known ? known[1] : (appHash(app) % HUE_STEPS) * (360 / HUE_STEPS) + HUE_OFFSET
+  const key = appKey(app)
+  const lower = key.toLowerCase()
+  const known = KNOWN_HUES.find(([k]) => k === lower)
+  return known ? known[1] : (appHash(key) % HUE_STEPS) * (360 / HUE_STEPS) + HUE_OFFSET
 }
 
 export interface AppColor {

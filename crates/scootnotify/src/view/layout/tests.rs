@@ -710,3 +710,24 @@ fn label_changes_a_few_seconds_apart_share_one_wake() {
         "one wake at the last 'now' → '1m'"
     );
 }
+
+/// A card keys its app color on the `desktop-entry` hint, else the app
+/// name: Files (`org.gnome.Nautilus`) and VS Code (`code`) read the
+/// colors their launcher rows and windows read.
+#[test]
+fn a_card_keys_its_color_on_its_desktop_entry() {
+    assert_eq!(
+        identity("org.gnome.Nautilus", "Files"),
+        "org.gnome.Nautilus"
+    );
+    assert_eq!(identity("", "Files"), "Files");
+    assert_eq!(identity("  ", "Files"), "Files");
+    let look = Look::default();
+    let accent =
+        |key: &str| scootui::app_color::app_accent(key, look.surface, look.theme.foreground);
+    assert_eq!(
+        accent(identity("org.gnome.Nautilus", "Files")),
+        accent("nautilus")
+    );
+    assert_eq!(accent(identity("code", "Code")), accent("code.desktop"));
+}

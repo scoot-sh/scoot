@@ -195,23 +195,26 @@ impl Ui {
         self.row_text(row)
     }
 
-    /// The name the shown row's app color is keyed on, or nothing past
-    /// the end: a window row's `app_id` (its generic name, so two windows
-    /// of one app share a color whatever their titles), else the entry
-    /// name, which is what an app's notifications usually carry as their
-    /// app name. No allocation.
+    /// The identity the shown row's app color is keyed on, or nothing past
+    /// the end: a window row's app (`Entry::app`: the desktop id its
+    /// `app_id` maps to), else the desktop id without `.desktop`, the
+    /// same key the app's notifications carry in their `desktop-entry`
+    /// hint. A window with no `app_id` falls back to its name. No
+    /// allocation.
     pub fn row_app(&self, row: usize) -> &str {
         self.displayed
             .get(row)
             .and_then(|shown| self.entries.get(shown.entry))
-            .map_or("", |entry| {
-                match (
-                    &entry.generic_name,
-                    crate::windows::window_number(&entry.id),
-                ) {
-                    (Some(app_id), Some(_)) => app_id.as_str(),
-                    _ => entry.name.as_str(),
+            .map_or("", |entry| match &entry.app {
+                Some(app) => app.as_str(),
+                // A window with no `app_id` (or an entry with no id) has
+                // only its name to go by.
+                None if entry.id.is_empty()
+                    || crate::windows::window_number(&entry.id).is_some() =>
+                {
+                    entry.name.as_str()
                 }
+                None => entry.id.strip_suffix(".desktop").unwrap_or(&entry.id),
             })
     }
 

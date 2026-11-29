@@ -37,6 +37,7 @@ fn test_entry(id: &str) -> super::super::Entry {
         workdir: None,
         startup_wm_class: Some("Wm".to_string()),
         hidden: None,
+        app: None,
     }
 }
 

@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
-import { contrastRatio, hexToOklch } from "../src/tokens/color"
+import { contrastRatio } from "../src/tokens/color"
 import { activeGaps } from "../src/tokens/lab-ext"
-import { appAccent, cardColors, deepAccent, fnv1a, HEADER_CARD, NATIVE_CARD, NATIVE_CENTER, nativeColors, primaryFill } from "../src/tokens/notify"
-import { ACCENT_CHROMA, appColor as cardAccent, appHash, HUE_OFFSET, HUE_STEPS, KNOWN_HUES } from "../src/tokens/app-color"
+import { cardColors, HEADER_CARD, NATIVE_CARD, NATIVE_CENTER, nativeColors, primaryFill } from "../src/tokens/notify"
+import { ACCENT_CHROMA, appColor as cardAccent, appHash, appHue, appKey, HUE_OFFSET, HUE_STEPS, KNOWN_HUES } from "../src/tokens/app-color"
 import { PAD, ROW_INSET, ROW_RADIUS, WASH_ALPHA, WASH_REACH_PCT } from "../src/tokens/surface"
 import { BUILTIN_PATHS } from "../src/scene/icons"
 import { PRESETS } from "../src/tokens/presets"
@@ -12,25 +12,6 @@ import { notifyLook, resolveLook } from "../src/tokens/resolve"
 import { minimap } from "../src/scene/layout"
 
 describe("header-first notification card", () => {
-  it("hashes app names with 32-bit FNV-1a", () => {
-    expect(fnv1a("")).toBe(0x811c9dc5)
-    expect(fnv1a("a")).toBe(0xe40c292c)
-    expect(fnv1a("foobar")).toBe(0xbf9cf968)
-  })
-
-  it("gives each app a stable OKLCH accent at L 0.64, C 0.13", () => {
-    const a = appAccent("Firefox")
-    expect(appAccent("Firefox")).toBe(a)
-    expect(appAccent("foot")).not.toBe(a)
-    const o = hexToOklch(a)
-    expect(o.l).toBeCloseTo(0.64, 1)
-    expect(Math.abs(o.h - (fnv1a("Firefox") % 360))).toBeLessThan(3)
-  })
-
-  it("deepens an accent until white text on it reaches 4.5:1", () => {
-    for (const app of ["foot", "Firefox", "Screenshot", "Messages"]) expect(contrastRatio("#ffffff", deepAccent(appAccent(app)))).toBeGreaterThanOrEqual(4.5)
-  })
-
   it("resolves its roles as opaque colors over the fill, faint at 3:1 or more", () => {
     for (const [fill, fg, dim] of [
       ["#262524", "#ece8e1", "#9a948b"],
@@ -192,6 +173,17 @@ describe("scootnotify's native card (twin of crates/scootnotify view/layout.rs, 
     expect(HUE_STEPS).toBe(Number(/pub const HUE_STEPS: u32 = (\d+);/.exec(style)?.[1]))
     expect(HUE_OFFSET).toBe(Number(/pub const HUE_OFFSET: u32 = (\d+);/.exec(style)?.[1]))
     expect(ACCENT_CHROMA).toBe(Number(/pub const ACCENT_CHROMA: f64 = ([\d.]+);/.exec(style)?.[1]))
+  })
+
+  it("keys an app as app_key does: desktop ids, reverse-DNS app_ids and short names agree", () => {
+    expect(appKey("org.gnome.Nautilus.desktop")).toBe("Nautilus")
+    expect(appKey("foo.")).toBe("foo.")
+    expect(appKey(".desktop")).toBe(".desktop")
+    expect(appKey("Visual Studio Code")).toBe("Visual Studio Code")
+    for (const group of [["org.gnome.Nautilus", "nautilus", "org.gnome.Nautilus.desktop"], ["code", "Code", "code.desktop"], ["org.mozilla.firefox", "firefox"]]) {
+      for (const name of group) expect(appHue(name), name).toBe(appHue(group[0]!))
+    }
+    expect(cardAccent("org.gnome.Nautilus", "#1b1d1c", "#f1efea")).toEqual(cardAccent("nautilus", "#1b1d1c", "#f1efea"))
   })
 
   it("has no accent for an empty name", () => {

@@ -25,7 +25,16 @@ fn entry(name: &str) -> Entry {
         workdir: None,
         startup_wm_class: None,
         hidden: None,
+        app: None,
     }
+}
+
+/// The default look as an open settles it: app colors on, the palette
+/// built from its final surface and foreground.
+fn settled() -> Look {
+    let mut look = Look::default();
+    look.settle();
+    look
 }
 
 const APPS: [&str; 3] = ["foot", "Firefox", "Spotify"];
@@ -86,7 +95,7 @@ fn bgra(color: scootui::color::Color) -> [u8; 4] {
 
 #[test]
 fn tiles_take_their_apps_color_and_the_selected_row_its_wash() {
-    let look = Look::default();
+    let look = settled();
     for scale in [Scale::Integer(1), Scale::Fractional(150), Scale::Integer(2)] {
         let (pixels, width, layout) = paint(&look, scale);
         let width_d = width;
@@ -134,29 +143,124 @@ fn tiles_take_their_apps_color_and_the_selected_row_its_wash() {
     }
 }
 
-/// A window row's color is keyed on its `app_id`, so two windows of one
-/// app share it whatever their titles; an app row's on its name.
+/// One identity for an app wherever it shows: its launcher row (the
+/// desktop id), its windows (`app_id` through the desktop id it names, or
+/// itself) and its notifications (`desktop-entry`, else the app name) all
+/// read one color. Files is `org.gnome.Nautilus.desktop`; Visual Studio
+/// Code is `code.desktop`.
 #[test]
-fn window_rows_take_their_app_ids_color() {
+fn an_app_reads_one_color_from_its_row_its_windows_and_its_notifications() {
+    let look = settled();
+    let mut files = entry("Files");
+    files.id = "org.gnome.Nautilus.desktop".to_owned();
+    let mut code = entry("Visual Studio Code");
+    code.id = "code.desktop".to_owned();
+    code.startup_wm_class = Some("Code".to_owned());
+    let apps = vec![files, code];
+    let ui = Ui::open(apps.clone(), Frecency::empty(), 0, 10);
+    let row = |name: &str| {
+        (0..2)
+            .find(|&row| ui.row_label(row) == name)
+            .map(|row| ui.row_app(row).to_owned())
+            .expect("the row")
+    };
     let windows = crate::windows::to_entries(
         [
-            (0, "Inbox - Mail", "thunderbird"),
-            (1, "Drafts", "thunderbird"),
-            (2, "", ""),
+            (0, "Home", "org.gnome.Nautilus"),
+            (1, "Downloads", "nautilus"),
+            (2, "main.rs", "Code"),
+            (3, "", ""),
         ],
+        &apps,
+    );
+    let wins = Ui::open(windows, Frecency::empty(), 0, 10);
+    let win = |title: &str| {
+        (0..4)
+            .find(|&row| wins.row_label(row) == title)
+            .map(|row| wins.row_app(row).to_owned())
+            .expect("the window row")
+    };
+    let color = |key: &str| look.app_color(key).expect("a color");
+    // Files: the row, both windows, and a notification sending
+    // app_name "Files" with desktop-entry "org.gnome.Nautilus".
+    let files_color = color(&row("Files"));
+    for key in [
+        win("Home"),
+        win("Downloads"),
+        "org.gnome.Nautilus".into(),
+        "nautilus".into(),
+    ] {
+        assert_eq!(color(&key), files_color, "{key}");
+    }
+    // Visual Studio Code: the row, its window (app_id Code, its
+    // StartupWMClass), and a notification with desktop-entry "code".
+    let code_color = color(&row("Visual Studio Code"));
+    for key in [win("main.rs"), "code".into(), "code.desktop".into()] {
+        assert_eq!(color(&key), code_color, "{key}");
+    }
+    assert_ne!(files_color, code_color);
+    // A window with neither title nor app_id goes by its name.
+    assert_eq!(win("Untitled"), "Untitled");
+    assert_eq!(ui.row_app(99), "");
+}
+
+/// The selected row's wash keys on the window's app, never its title: two
+/// windows of one `app_id` under different titles wash in the same color.
+#[test]
+fn a_window_rows_wash_follows_its_app_id_not_its_title() {
+    let look = settled();
+    let titles = ["Inbox - Mail", "Drafts"];
+    // The titles alone would color differently: the test means something.
+    assert_ne!(look.app_color(titles[0]), look.app_color(titles[1]));
+    let dir = tempfile::tempdir().expect("tmp");
+    let mut text = test_text(dir.path());
+    let mut icons = crate::icons::Cache::default();
+    let rows = crate::windows::to_entries(
+        [(0, titles[0], "thunderbird"), (1, titles[1], "thunderbird")],
         &[],
     );
-    let ui = Ui::open(windows, Frecency::empty(), 0, 10);
-    let apps: Vec<&str> = (0..3).map(|row| ui.row_app(row)).collect();
-    assert_eq!(
-        apps.iter().filter(|app| **app == "thunderbird").count(),
-        2,
-        "{apps:?}"
-    );
-    assert!(apps.contains(&"Untitled"), "{apps:?}");
-    assert_eq!(ui.row_app(99), "");
-    let ui = Ui::open(vec![entry("Firefox")], Frecency::empty(), 0, 10);
-    assert_eq!(ui.row_app(0), "Firefox");
+    let mut ui = Ui::open(rows, Frecency::empty(), 0, 10);
+    let scale = Scale::Integer(1);
+    let logical = Layout::new(look.font_size_px, look.radius, scale);
+    let (width, height) = ((30.0 * look.font_size_px) as u32, logical.height(5));
+    let layout = device_layout(&look, scale, height, 5);
+    let mut washed = Vec::new();
+    for slot in 0..2u32 {
+        let mut pixels = vec![0u8; width as usize * height as usize * 4];
+        let view = PanelView {
+            ui: &ui,
+            look: &look,
+            width,
+            height,
+            rows: 5,
+            shown: 5,
+            error: None,
+            empty_text: "empty",
+            scale,
+            icon_theme: "Fixture",
+            icon_bases: &[],
+        };
+        paint_panel(
+            &mut pixels,
+            (width, height),
+            &view,
+            &mut text,
+            &mut icons,
+            None,
+        );
+        let row = layout.row(width, slot);
+        washed.push(pixel(&pixels, width, row.x + 1, row.y + row.height / 2));
+        ui.key(scootui::entry::KEY_DOWN, false, "");
+    }
+    assert_eq!(washed[0], washed[1], "one app, one wash");
+    assert_ne!(washed[0], bgra(look.selection_fill()), "the wash is drawn");
+    let (wash, alpha) = look
+        .row_wash("thunderbird", layout.row(width, 0).width, 0)
+        .expect("a wash");
+    let want = bgra(look.selection_fill().mix(wash, alpha));
+    for (got, want) in washed[0].iter().zip(want).take(3) {
+        assert!(got.abs_diff(want) <= 6, "{washed:?} vs {want:?}");
+    }
 }
 
 #[test]
@@ -175,11 +279,14 @@ fn app_accent_off_draws_the_plain_panel() {
         bgra(off.theme.accent)
     );
     // Parsed from a fragment, the key turns them off too.
-    let (look, notes) = crate::look::parse("app-accent = false\n");
+    let (mut look, notes) = crate::look::parse("app-accent = false\n");
     assert!(notes.is_empty(), "{notes:?}");
+    look.settle();
     assert!(!look.app_accent && look.apps.is_none());
-    let (look, notes) = crate::look::parse("app-accent = \"no\"\n");
+    let (mut look, notes) = crate::look::parse("app-accent = \"no\"\n");
     assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(look.apps.is_none(), "no palette before the open settles it");
+    look.settle();
     assert!(look.app_accent && look.apps.is_some());
 }
 
@@ -207,7 +314,7 @@ fn bench_app_colors() {
     ];
     let ui = Ui::open(names.map(entry).to_vec(), Frecency::empty(), 0, 10);
     for scale in [Scale::Integer(1), Scale::Integer(2)] {
-        for (label, look) in [("off", plain()), ("on", Look::default())] {
+        for (label, look) in [("off", plain()), ("on", settled())] {
             let rows = 8;
             let logical = Layout::new(look.font_size_px, look.radius, Scale::Integer(1));
             let width = (30.0 * look.font_size_px) as u32;

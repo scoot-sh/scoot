@@ -31,6 +31,7 @@ pub(super) fn entries(count: usize) -> Vec<Entry> {
             workdir: None,
             startup_wm_class: None,
             hidden: None,
+            app: None,
         })
         .collect()
 }

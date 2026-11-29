@@ -254,8 +254,9 @@ mod goldens {
             let fragment =
                 scoot_look::render_launch(&resolved(name), &scoot_look::RenderInputs::default())
                     .expect("renders");
-            let (look, notes) = crate::look::parse(&fragment);
+            let (mut look, notes) = crate::look::parse(&fragment);
             assert!(notes.is_empty(), "{name}: {notes:?}");
+            look.settle();
             assert!(look.app_accent, "{name}: app colors on by default");
             // A typical row: the panel's width at its font less the pads,
             // with the text a lead, an icon and a gap in.

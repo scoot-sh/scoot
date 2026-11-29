@@ -378,6 +378,7 @@ fn scope_moves_a_spawn_under_a_user_manager() {
         workdir: None,
         startup_wm_class: None,
         hidden: None,
+        app: None,
     };
     launch_entry(&entry, None, None, &ctx).expect("a manager moves the spawn");
     let deadline = Instant::now() + Duration::from_secs(10);

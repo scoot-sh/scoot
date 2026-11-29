@@ -487,6 +487,8 @@ fn the_wash_and_the_lit_edge_keep_the_text_legible_in_every_shipped_look() {
 }
 
 /// A notification-center group's header row carries the app's wash, as
+/// its cards do, open or collapsed (a collapsed group's peek line stays
+/// unwashed and is checked on its own below). As
 /// its cards do: the app name (foreground) and the count beside it (its
 /// resolved quiet ink, measured where the name begins, left of where the
 /// count sits and so under a stronger wash) still read at 4.5:1 where the name begins, on the plain row
@@ -526,6 +528,14 @@ fn the_center_group_wash_keeps_its_header_legible_in_every_shipped_look() {
                 let count = ink.contrast_ratio(under);
                 assert!(title >= 4.5, "{name} {app} {state}: name {title:.2}:1");
                 assert!(count >= 4.5, "{name} {app} {state}: count {count:.2}:1");
+                // A collapsed group's peek line, under the header: no wash
+                // reaches it (`wash_rect` stops at GROUP_H); its ink is
+                // resolved against the plain, hovered and focused row.
+                let peek = crate::center::layout::header_ink(&look, None, 0).contrast_ratio(base);
+                assert!(
+                    peek >= 4.5,
+                    "{name} {app} {state}: collapsed peek {peek:.2}:1"
+                );
             }
         }
         checked += 1;

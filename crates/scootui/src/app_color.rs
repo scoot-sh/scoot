@@ -14,7 +14,7 @@ use scoot_look::app_color as core;
 
 pub use core::{
     ACCENT_CHROMA, ACCENT_CONTRAST, HUE_OFFSET, HUE_STEPS, KNOWN_HUES, TILE_CONTRAST, app_hue,
-    name_hash,
+    app_key, name_hash,
 };
 
 #[cfg(test)]

@@ -189,6 +189,8 @@ const groupStyle = (app: string) => {
     "--tile-ink": accent(app).ink,
     "--primary": primaryFill(n.value.colors.surface, accent(app).fill),
     "--count": headerInk(wash),
+    // The peek line sits under the header, never under the wash.
+    "--peek": headerInk(null),
     ...(wash ? { "--wash": `linear-gradient(90deg, ${rgba(wash, WASH_ALPHA / 255)}, transparent ${WASH_REACH_PCT}%)` } : {}),
   }
 }
@@ -411,7 +413,7 @@ const status = computed(() => {
   padding-left: 28px;
   height: 22px;
   line-height: 18px;
-  color: var(--body);
+  color: var(--peek);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

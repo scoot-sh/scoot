@@ -128,7 +128,8 @@ pub struct Look {
     /// row. Off, tiles take `accent` and the row is the plain selection.
     pub app_accent: bool,
     /// The app colors on this look's surface, built by [`Look::settle`]
-    /// once the colors are final; `None` with `app_accent` off.
+    /// once per open, after the layer and the per-invocation colors;
+    /// `None` until then, and with `app_accent` off.
     pub apps: Option<Palette>,
 }
 
@@ -235,7 +236,8 @@ impl Default for Look {
             motion_ms: DEFAULT_MOTION_MS,
             motion_bounce: DEFAULT_BOUNCE,
             app_accent: true,
-            apps: Some(Palette::new(theme.background, theme.foreground)),
+            // Built once per open by `settle`, after the colors are final.
+            apps: None,
         }
     }
 }
@@ -315,7 +317,6 @@ pub fn parse(text: &str) -> (Look, Vec<String>) {
         }
         apply(look_dotless(&mut look, key), "", key, value, &mut notes);
     }
-    look.settle();
     (look, notes)
 }
 
