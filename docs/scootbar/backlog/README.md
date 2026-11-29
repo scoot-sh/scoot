@@ -249,7 +249,6 @@ hits the wall:
 - [notify-look-radius-unread](resolved/notify-look-radius-unread-done.md): the look's `radius` now reaches the cards, the config file's `radius` winning when set
 - [shell-font-resolution](resolved/shell-font-resolution-done.md): scootnotify and scootlaunch resolve the look's font family to a file, and scootnotify draws a real bold face beside it
 - [notify-card-image-and-ladder](notify-card-image-and-ladder.md): after the card redesign, the 44 px image at the right and a look's `[state]` ladder in the notify fragment
-- [notify-frosted-backdrop](notify-frosted-backdrop.md) (medium): frosted card, center and toast backdrops over a preblurred wallpaper, sharing one blur path with the picker and window glass
 - [notify-origin-minimap](notify-origin-minimap.md) (low): the bar's minimap marks the column a hovered card came from
 - [notify-bell-motion](notify-bell-motion.md) (low): cards enter from and collapse into the bar's bell
 - [notify-tether](notify-tether.md) (low): a column map on each card, the source lit

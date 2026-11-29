@@ -165,7 +165,7 @@ which), and the exit shows whether a card was dismissed or put away.
 Tether (a column map on each card) and capsules (in-progress work as a
 pill with a ring) were liked and filed for later
 (`notify-tether`, `notify-capsules`); frost waits on the shared blur path
-(`notify-frosted-backdrop`).
+(`frosted-backdrops`).
 
 ## Not in this round
 
@@ -180,4 +180,4 @@ Filed as backlog entries rather than built here:
   (`docs/scootbar/backlog/notify-bell-motion.md`);
 - frosted card backdrops over a preblurred wallpaper, sharing one blur path
   with the picker and window glass
-  (`docs/scootbar/backlog/notify-frosted-backdrop.md`).
+  (`docs/backlog/core/frosted-backdrops.md`).
