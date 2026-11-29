@@ -271,6 +271,12 @@ left = ["workspaces", "minimap", "window-title"]
   control socket (`$SCOOT_SOCKET`, else `scoot.sock` in
   `$XDG_RUNTIME_DIR`; see [events](../msg/events.md)). Under another
   compositor it is left out with one line on stderr and takes no space.
+- **A dropped connection reconnects.** scoot drops a subscriber that
+  stops reading (a bar paused under a debugger while windows churn). The
+  minimap then hides at once, so nothing stale is drawn or clicked, and
+  subscribes again: at once, or after a backoff from 1 to 60 seconds when
+  scoot is not answering. The log says `minimap: scoot closed the columns
+  subscription; subscribing again`.
 - **Cost.** One connection, held. Nothing polls: scoot sends a snapshot
   only when an output's strip changes (at most once per frame), the module
   redraws only when the snapshot differs from the last one it drew, and an
