@@ -62,7 +62,7 @@
 //!
 //! One exception to "mine until I unmap", from the pointer side: a press that
 //! lands anywhere but on a mapped `exclusive` surface whose namespace is
-//! [`LAUNCHER_NAMESPACE`] sends it `closed` (see
+//! one of [`TRANSIENT_NAMESPACES`] sends it `closed` (see
 //! [`State::dismiss_launcher_on_outside_press`]). The surface keeps the
 //! keyboard until it does unmap, so this stores nothing and every other
 //! `exclusive` surface -- a layer-shell locker, a password prompt -- is
@@ -103,10 +103,18 @@ pub(super) mod occlusion;
 #[cfg(test)]
 mod tests;
 
-/// The layer-shell namespace `scootlaunch` creates its panel with: the one
-/// role a press outside an `exclusive` surface closes (see
-/// [`State::dismiss_launcher_on_outside_press`]).
+/// The layer-shell namespace `scootlaunch` creates its panel with.
 pub(super) const LAUNCHER_NAMESPACE: &str = "scootlaunch";
+
+/// The layer-shell namespace scootnotify's notification center opens with.
+pub(super) const NOTIFY_CENTER_NAMESPACE: &str = "scootnotify-center";
+
+/// The transient panels a press outside an `exclusive` surface closes (see
+/// [`State::dismiss_launcher_on_outside_press`]): the launcher and the
+/// notification center, both opened for a moment and dismissed by a click
+/// elsewhere. Every other `exclusive` surface (a locker, a password
+/// prompt) is left alone.
+pub(super) const TRANSIENT_NAMESPACES: [&str; 2] = [LAUNCHER_NAMESPACE, NOTIFY_CENTER_NAMESPACE];
 
 /// The layers drawn in front of ordinary windows, front-most first -- the
 /// order both the render stack and pointer hit-testing walk them in.
@@ -874,7 +882,8 @@ impl State {
         })
     }
 
-    /// A press outside the launcher panel that holds the keyboard closes it.
+    /// A press outside the launcher panel (or the notification center) that
+    /// holds the keyboard closes it.
     ///
     /// `exclusive` keeps the keyboard until the surface unmaps, so a click
     /// on the desktop can never take it away (`focus_under_pointer` says so)
@@ -884,8 +893,8 @@ impl State {
     /// the surface keeps `exclusive` for as long as it exists, and its
     /// unmap hands the keyboard back through the usual derivation.
     ///
-    /// Only for a surface whose namespace is [`LAUNCHER_NAMESPACE`]. Nothing
-    /// in the protocol says "this is a launcher", and an `exclusive` surface
+    /// Only for a surface whose namespace is one of [`TRANSIENT_NAMESPACES`].
+    /// Nothing in the protocol says "this is a launcher", and an `exclusive` surface
     /// in general may be a locker or a password prompt that a stray click
     /// must not remove. A surface the press lands on, subsurfaces included,
     /// is left alone; a press anywhere else is outside (the bare desktop, a
@@ -913,14 +922,14 @@ impl State {
         }
     }
 
-    /// The `exclusive` surface holding the keyboard, if it is a launcher
-    /// panel (see [`LAUNCHER_NAMESPACE`]).
+    /// The `exclusive` surface holding the keyboard, if it is a transient
+    /// panel (see [`TRANSIENT_NAMESPACES`]).
     fn launcher_holding_keyboard(&self) -> Option<LayerSurface> {
         let held = self.layer_keyboard_focus().filter(|held| held.exclusive)?;
         self.outputs.iter().find_map(|output| {
             layer_map_for_output(output)
                 .layer_for_surface(&held.surface, WindowSurfaceType::TOPLEVEL)
-                .filter(|found| found.namespace() == LAUNCHER_NAMESPACE)
+                .filter(|found| TRANSIENT_NAMESPACES.contains(&found.namespace()))
                 .cloned()
         })
     }

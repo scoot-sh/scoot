@@ -116,6 +116,39 @@ export const NATIVE_CARD = {
   pill: { height: 26, padX: 12 },
 } as const
 
+/**
+ * scootnotify's notification center (crates/scootnotify/src/center/layout.rs
+ * constants), logical px at the look's 13 px text: one panel under the bar's
+ * edge, right-aligned at the stack's margin, holding history grouped by app.
+ * Groups reuse the card's header anatomy (tile, app name, hairline) and its
+ * quiet buttons; rows take the ladder's selected step when focused.
+ */
+export const NATIVE_CENTER = {
+  width: 400,
+  pad: 14,
+  ring: 1,
+  /** Title row: "Notifications", Clear all, the do-not-disturb switch. */
+  header: 28,
+  clear: { height: 24, padX: 10 },
+  toggle: { width: 34, height: 20, knob: 14 },
+  /** The status line under the title (do-not-disturb, quiet hours), meta size. */
+  status: 18,
+  ruleAbove: 8,
+  ruleBelow: 6,
+  /** One group per app: its header row reuses the card header. */
+  group: { header: 28, tile: 20, tileRadius: 6, gap: 8, chevron: 22, close: 22, between: 6 },
+  /** Entries hang under the app name (tile + gap). */
+  entry: { indent: 28, gap: 8, padY: 6, bodyLines: 2, dot: 6 },
+  button: { above: 6, height: 24, padX: 10, gap: 6, radius: 7 },
+  /** The focused row's fill reaches this far past the text either side. */
+  focusInset: 6,
+  focusRadius: 8,
+  /** The empty state's height. */
+  empty: 72,
+  /** Slide from the bar edge on the look's motion (frame-callback driven, none when settled). */
+  slide: 12,
+} as const
+
 /** The state ladder's default steps out of 255 (scootui theme.rs StateColors). */
 export const LADDER = { hover: 20, pressed: 56, selected: 46, hairline: 26, highlight: 15 } as const
 

@@ -575,8 +575,8 @@ macro_rules! set_example {
 #[cfg(feature = "push")]
 macro_rules! set_section {
     () => {
-        "    set        a JSON value for the `push` module ID, which the config
-                defines (`[push.ID]`): a string (the text), an object
+        "    set        a JSON value for the `push` (or `bell`) module ID, which the
+                config defines (`[push.ID]`): a string (the text), an object
                 `{\"text\": ..., \"class\": ..., \"tooltip\": ..., \"icon\": ...}` or null
                 (clears it). The module needs a table and a place in a list:
                 left = [\"status\"]

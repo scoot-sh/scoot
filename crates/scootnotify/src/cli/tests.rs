@@ -224,12 +224,24 @@ fn msg_history_defaults_to_human_and_json_is_a_flag() {
 }
 
 #[test]
-fn msg_restore_takes_no_arguments() {
+fn msg_restore_takes_an_optional_entry() {
     assert_eq!(
         parse(&["scootnotify", "msg", "restore"]).unwrap().command,
-        Command::Msg(Msg::Restore)
+        Command::Msg(Msg::Restore { entry: None })
     );
-    assert!(parse(&["scootnotify", "msg", "restore", "1"]).is_err());
+    assert_eq!(
+        parse(&["scootnotify", "msg", "restore", "12"])
+            .unwrap()
+            .command,
+        Command::Msg(Msg::Restore { entry: Some(12) })
+    );
+    for bad in ["0", "-1", "x", "18446744073709551616"] {
+        assert!(
+            parse(&["scootnotify", "msg", "restore", bad]).is_err(),
+            "{bad}"
+        );
+    }
+    assert!(parse(&["scootnotify", "msg", "restore", "1", "2"]).is_err());
 }
 
 #[test]
@@ -333,4 +345,117 @@ fn the_msg_grammar_matches_the_nix_bind_guard() {
     for case in rejected {
         assert!(parse_msg(case).is_err(), "`msg {case}` should be refused");
     }
+}
+
+#[test]
+fn msg_clear_takes_an_entry_an_app_or_all() {
+    use super::ClearCli;
+    assert_eq!(
+        parse(&["scootnotify", "msg", "clear", "7"])
+            .unwrap()
+            .command,
+        Command::Msg(Msg::Clear(ClearCli::Entry(7)))
+    );
+    assert_eq!(
+        parse(&["scootnotify", "msg", "clear", "--app", "Signal"])
+            .unwrap()
+            .command,
+        Command::Msg(Msg::Clear(ClearCli::App("Signal".into())))
+    );
+    assert_eq!(
+        parse(&["scootnotify", "msg", "clear", "--all"])
+            .unwrap()
+            .command,
+        Command::Msg(Msg::Clear(ClearCli::All))
+    );
+    for bad in [
+        &["scootnotify", "msg", "clear"][..],
+        &["scootnotify", "msg", "clear", "0"],
+        &["scootnotify", "msg", "clear", "--app"],
+        &["scootnotify", "msg", "clear", "--app", ""],
+        &["scootnotify", "msg", "clear", "1", "--all"],
+    ] {
+        assert!(parse(bad).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn msg_center_takes_an_op_an_edge_an_output_and_json() {
+    use crate::config::Edge;
+    use crate::control::protocol::CenterOp;
+    assert_eq!(
+        parse(&["scootnotify", "msg", "center"]).unwrap().command,
+        Command::Msg(Msg::Center {
+            op: None,
+            edge: None,
+            output: None,
+            json: false
+        })
+    );
+    assert_eq!(
+        parse(&["scootnotify", "msg", "center", "status"])
+            .unwrap()
+            .command,
+        Command::Msg(Msg::Center {
+            op: None,
+            edge: None,
+            output: None,
+            json: false
+        })
+    );
+    assert_eq!(
+        parse(&[
+            "scootnotify",
+            "msg",
+            "center",
+            "toggle",
+            "--edge",
+            "bottom",
+            "--output",
+            "DP-1",
+            "--json"
+        ])
+        .unwrap()
+        .command,
+        Command::Msg(Msg::Center {
+            op: Some(CenterOp::Toggle),
+            edge: Some(Edge::Bottom),
+            output: Some("DP-1".into()),
+            json: true,
+        })
+    );
+    for bad in [
+        &["scootnotify", "msg", "center", "spin"][..],
+        &["scootnotify", "msg", "center", "open", "close"],
+        &["scootnotify", "msg", "center", "--edge", "left"],
+        &["scootnotify", "msg", "center", "--edge"],
+        &["scootnotify", "msg", "center", "--output"],
+    ] {
+        assert!(parse(bad).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn msg_invoke_entry_takes_a_key_and_defaults_its_action() {
+    assert_eq!(
+        parse(&["scootnotify", "msg", "invoke", "--entry", "5"])
+            .unwrap()
+            .command,
+        Command::Msg(Msg::InvokeEntry {
+            entry: 5,
+            action: "default".into()
+        })
+    );
+    assert_eq!(
+        parse(&["scootnotify", "msg", "invoke", "--entry", "5", "reply"])
+            .unwrap()
+            .command,
+        Command::Msg(Msg::InvokeEntry {
+            entry: 5,
+            action: "reply".into()
+        })
+    );
+    assert!(parse(&["scootnotify", "msg", "invoke", "--entry"]).is_err());
+    assert!(parse(&["scootnotify", "msg", "invoke", "--entry", "x"]).is_err());
+    assert!(parse(&["scootnotify", "msg", "invoke", "--entry", "1", "a", "b"]).is_err());
 }

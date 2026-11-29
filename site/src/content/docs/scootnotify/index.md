@@ -74,8 +74,16 @@ ones: a call past the 4 MiB cap gets `LimitsExceeded`, never silence.
   nothing retroactively.
 - Keeps a bounded history ring (64 entries by default): every shown
   card lands there, and so does every card that skipped the screen.
-  `msg history` lists it, `msg restore` re-shows the newest entry as
-  a new card, even under DND.
+  `msg history` lists it, `msg restore [ENTRY]` re-shows an entry,
+  even under DND, and `msg clear` empties it by entry, app or all.
+  A card DND held keeps its id and actions there until it closes.
+- Shows the history in a [notification center](./center.md): a panel
+  under the bar's bell, grouped by app, with collapse, clear per group
+  and Clear all, a do-not-disturb switch, the held notifications'
+  actions, keyboard navigation, and every row's rectangle over
+  `msg center`. Closed, it holds nothing.
+- Turns do-not-disturb on and off by the clock with quiet hours
+  (`dnd_from`, `dnd_to`).
 - Matches `[[rule]]` tables against cards, in file order: hide a card
   straight to history, keep one out of history, let one through DND,
   or run an `exec` (argv, own process group, at most 4 running).
@@ -83,8 +91,8 @@ ones: a call past the 4 MiB cap gets `LimitsExceeded`, never silence.
   [configure page](./configure.md) lists them) and the look layer
   under it. A bad file at start runs on built-in defaults and reports
   the error; `--check` refuses loudly instead.
-- Pushes DND and the unread count to the bar's `notifications` push
-  module on change only (`DND n` muted, `n` urgent or normal, empty
+- Pushes DND and the unread count to the bar's `notifications` module
+  (the `bell`, or a `push` module) on change only (`DND n` muted, `n` urgent or normal, empty
   when idle). A bar started later catches up on its socket appearing;
   a missing module is logged once. The per-update icons are
   `bar_icon_unread` and `bar_icon_dnd` (empty by default).

@@ -228,6 +228,7 @@ export default defineConfig({
           items: [
             { label: 'Overview', slug: 'scootnotify' },
             { label: 'Configure', slug: 'scootnotify/configure' },
+            { label: 'Notification center', slug: 'scootnotify/center' },
             { label: 'CLI reference', slug: 'scootnotify/cli' },
             { label: 'Troubleshooting', slug: 'scootnotify/troubleshooting' },
           ],

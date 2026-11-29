@@ -11,6 +11,7 @@ import Strip from "./Strip.vue"
 import Bar from "./bar/Bar.vue"
 import Launcher from "./Launcher.vue"
 import NotifyStack from "./NotifyStack.vue"
+import NotifyCenter from "./NotifyCenter.vue"
 import Osd from "./Osd.vue"
 import Lock from "./Lock.vue"
 import Badges from "./Badges.vue"
@@ -59,6 +60,7 @@ defineExpose({ scale, paint })
         <Strip v-if="state.surfaces.windows" />
         <Bar v-if="state.surfaces.bar" />
         <NotifyStack v-if="state.surfaces.notifications" />
+        <NotifyCenter v-if="state.surfaces.center" />
         <Launcher v-if="state.surfaces.launcher" />
         <Osd v-if="state.surfaces.osd" />
         <Lock v-if="state.surfaces.lock" />

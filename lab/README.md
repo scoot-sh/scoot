@@ -41,7 +41,9 @@ is the authority.
 - **The desktop** at a virtual 1920×1080 or 1280×800 output: scootbg
   wallpaper modes, scrolling columns with the compositor's gaps, focus rings
   (outside the window, clamped to gap/2) and staircase corners, scootbar
-  with every module kind and its popups, scootlaunch, a scootnotify stack, the
+  with every module kind and its popups, scootlaunch, a scootnotify stack and
+  its notification center (`lab.setCenter({ open, variant, dnd, collapsed,
+  focus, empty })`; the bell is placed on the example bar while it is on), the
   wob OSD and the swaylock-effects lock screen. Geometry follows the Rust
   sources (`scoot-core` layout math, `scootlaunch/src/layout.rs`,
   `scootnotify/src/view/layout.rs`, `scootui/src/popup/layout.rs`).
@@ -109,6 +111,7 @@ in a browser with WebMCP (`document.modelContext`), as tools:
   | `await lab.lookFromImage({ file \| dataUrl, polarity?, name?, base?, slot? })` | a whole look from an image, as `scoot look new NAME --from-image PATH` makes it (see [Looks from an image](#looks-from-an-image)); WebMCP `lab_look_from_image` takes `dataUrl` |
   | `lab.toggleSurface(name, on?)`, `lab.setPopup(kind)` | wallpaper, windows, bar, popup, launcher, notifications, osd, lock, agent |
   | `lab.scene(action, index?)`, `lab.setNotifications(n)` | focus-left, focus-right, or workspace 0-3 (0: terminal, music, browser; 1: files, chat, editor; 2: calm; 3: dense); 1-4 notification cards |
+  | `lab.setCenter({ open?, variant?, dnd?, collapsed?, focus?, empty? })` | the notification center mock: open it, `"sheet"` (native) or `"cards"`, do-not-disturb, collapsed apps, the focused row (an entry key, an app, `"clear"` or null), the empty state |
   | `lab.describeCatalog()`, `lab.wallpaperSchema()`, `lab.validateWallpaper(spec)` | the wallpaper primitives, the scene spec's JSON Schema, a dry-run check |
   | `lab.presetScene(name)` | a look's own scene spec, to read and remix |
   | `lab.composeWallpaper(spec, slot?)`, `lab.generateLook(opts)`, `lab.critique(slot?)`, `lab.wallpaperFile(opts?)` | see [Designing with an agent](#designing-with-an-agent) |

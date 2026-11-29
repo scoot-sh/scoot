@@ -49,9 +49,8 @@ natively. Give agents a stable JSON view of notifications and a way to act on th
 - On-disk history ([shell-apps.md, Decisions needed](shell-apps.md#decisions-needed), item 8).
 - Animation. Cards appear and disappear in one frame. A slide-in is a later,
   measured ticket, never default-on if it costs idle wakeups.
-- A notification center panel. History is reached through `msg history` and
-  `restore`, and the bar's tooltip shows the count. A panel is a later popup on
-  `scootui` widgets.
+- A notification center panel (v1). Built since, in the design push of
+  2026-11: see [The notification center](#the-notification-center).
 
 **What we gain over the incumbent** (lean mako plus `scoot-notify-sync`;
 `docs/backlog/resolved/desktop-notifications-done.md`):
@@ -222,6 +221,37 @@ sound hook and the "do something on a notification" hook. It is spawned with the
 bar's `exec` discipline: argv not shell, process group, pidfd reaping, at most 4 running
 (`docs/scootbar/backlog/robustness-and-limits.md`, exec bounds). At most 32 rules.
 
+**Open entries** (2026-11, with the notification center). A held card's
+id was never invalidated: the app got it from `Notify` and no
+`NotificationClosed` followed. The entry therefore stays *open*: it keeps
+its id, sender and actions; `ActionInvoked` for it is spec-valid (the
+center's buttons, `msg invoke --entry`); `CloseNotification` from its
+owner closes it (reason 3) and `replaces_id` naming it replaces it in place
+(or shows it under the same id once nothing holds it); clearing closes it
+with reason 2 and a full ring's eviction with reason 4; `restore` brings
+back the notification itself. A live id is never issued while an open
+entry holds it. Every closed entry (a card that showed and closed) has no
+reachable app: `ActionInvoked` for an invalidated id would violate §9.2.1,
+so a closed entry offers only restore (new card, new id). Cards past a
+sender's rate limit are kept closed, so a flood earns no signals.
+
+**Quiet hours** (`dnd_from`, `dnd_to`). DND is decided by a manual choice
+or a daily window in the local zone (`model/schedule.rs`,
+`model/dnd.rs` `Control`). The window is a pair of daily boundaries, each
+the first instant of a local date whose wall clock reaches the time, and
+the mode is the kind of the latest boundary, so midnight needs no special
+case, a time in a spring-forward gap falls when the clock jumps past it,
+and a time in a fall-back fold falls once (a wall-clock membership test
+would flap through the repeated hour). A manual choice lapses at the next
+boundary. The daemon refreshes the mode every turn and before each
+`Notify`. The answer is kept from when it was worked out until its next
+boundary, so a turn costs a comparison and a `statx` of the zone file;
+the zone lookups run again only past the boundary, after a zone change,
+a clock set back, or a choice (`bench_quiet`, America/New_York: 3,487 ns
+p50 per turn before, 20 ns after). It also arms one
+`CLOCK_REALTIME` `TFD_TIMER_ABSTIME | CANCEL_ON_SET` timer to the next
+change, which exists only while quiet hours or a lapsing choice do.
+
 ## Lock, idle, fullscreen, outputs
 
 **Lock.** scoot never draws a layer surface while locked: the frame is built from
@@ -350,9 +380,100 @@ daemon-only as `desktop-notifications-done.md` promised:
   `on-click` default in `scootbar.nix` changes from `makoctl mode -t do-not-disturb`
   when the daemon is scootnotify).
 
+**The bell** (2026-11). `[bell.NAME]` in scootbar is a push-fed module
+(it comes with the `push` feature) that draws a bell with an unread badge,
+or a crescent while DND holds. It takes the same `set notifications`
+updates; the feed adds `count` and `dnd` keys to every payload, which a
+`push` module ignores (the payload ignores unknown keys), and the bell
+falls back to the text an older daemon sends. Its default click runs
+`scootnotify msg center toggle --edge EDGE --output NAME` with its bar's
+edge and the clicked output, so the panel opens from under that bar.
+
 The rejected alternative is the bar subscribing to scootnotify. It would put a
 notifications client in the bar and break the "daemon is the only half that changes"
 contract (`scootbar.nix:141-145`).
+
+## The notification center
+
+A panel under the bar's edge, opened from the bell or `msg center`, that
+shows the history ring grouped by app (`src/center/`). Designed in the lab
+first (`lab/src/scene/NotifyCenter.vue`, two variants: one sheet with
+groups as sections, and a card per group; the sheet won as the calmer
+of the two, five rings and shadows fewer), inspired by macOS's
+Notification Center and swaync's control center but neither: the
+card's own anatomy (tile, app name, hairline, quiet buttons, per-app
+OKLCH accent, the state ladder for focus and hover) reused for groups
+and entries, a status line that says what holds notifications and until
+when, and actions only where the app can still hear them.
+
+**Where it lives.** In the daemon. It owns the history; a separate
+process would need the whole ring over the control socket on every change,
+and every action it takes (invoke, restore, clear, DND) is the daemon's to
+carry out with its signals anyway. The bar shows the bell and spawns
+`msg center toggle`; it never talks to the center.
+
+**Its own Wayland connection, made at open and dropped at close**
+(`center/surface.rs`). The card stack keeps one connection for the
+daemon's life; the center is open for seconds a day and wants a keyboard
+the stack must never take. A second connection shares no dispatch state
+with the stack (no surface-identity filtering between two surfaces' pointer
+events, no keyboard object at idle), and closing is dropping it: the
+compositor destroys everything on it. Closed, the center holds no fd, no
+surface, no buffer and no font. The cost is a connect and two round trips
+per open: about 40 ms from the `center open` request to the `center`
+event (first frame on screen) under headless scoot, release build. Both
+round trips are bounded (1 s): a compositor that stops answering fails
+the open instead of blocking the daemon's one thread. The
+second event queue on the stack's
+connection was the alternative: no connect per open, but both queues'
+objects would see each other's pointer events and the keyboard would live
+for the daemon's life.
+
+**The surface.** `overlay`, exclusive keyboard, namespace
+`scootnotify-center` (scoot closes it on a press outside, as it does
+`scootlaunch`; elsewhere a keyboard leave with the pointer outside closes
+it). The first commit anchors to both edges with height 0 so the first
+configure gives the free height between exclusive zones; it then anchors
+to its edge and asks for its content's height capped there, and scrolls
+past it. A toggle within 400 ms of a compositor close stays closed (the
+bell press that closed it arrives right behind as a toggle). A done
+invoke or restore closes it, as a launch closes scootlaunch: the panel
+holds the exclusive keyboard, so left open it took the keys meant for the
+app (review of #1007 caught Backspace clearing an entry after a Reply).
+The activation token is minted first and outlives the connection.
+
+**Memory.** The panel's chrome (shadow, ring, fill) is painted once per
+size, scale and look and copied under each repaint, which cuts a repaint
+by about 60%. It lives in a memfd mapping rather than a heap block: a
+freed heap block that size (about 1.7 MB, full height at scale 1) stays in the allocator's arena, and the first version
+measured 5,012 kB RSS after close against 3,524 kB with the mapping (idle
+before any open: 3,216 kB; main's daemon: 3,012 kB). Open at rest the
+daemon takes no wakeups (voluntary context switches unchanged over 5 s).
+
+**Keyboard** (`center/nav.rs`): one focused target, not an index, so it
+survives the rows changing; arrows, Tab, Home/End, Page Up/Down, Enter,
+Delete, Escape. Keys are read as evdev codes with the XKB core Shift bit
+(as scootlaunch reads Control), not through libxkbcommon: navigation keys
+sit at the same codes on every layout, the daemon keeps linking nothing
+past what std links (no new runtime dependency, no packaging change, no
+keymap compile per open), and the price is that an XKB remap of these
+keys (`caps:escape`) is not followed and a held key does not repeat.
+Linking scootui's `keyboard` feature was weighed and rejected for a
+navigation-only panel.
+
+**Motion.** The look's `[effects] motion` slides the panel 12 px from
+the bar's edge with a fade, one frame per frame callback, none at rest
+(the frame is shifted and faded in the buffer after the paint, during the
+entrance only). There is no global reduced-motion setting yet
+(`docs/backlog/core/reduced-motion.md`); `motion = "none"` opens it at once.
+
+**IPC** (protocol 3). `center` opens, closes, toggles or reads it; the
+reply carries every row and target with its surface rectangle, plus what
+places the surface (edge, side, margins, size, entered output). The CLI
+adds output-global rectangles under scoot from `scoot msg outputs`' usable
+area, since a layer surface's place is the compositor's: scoot places a
+zone-0 surface `margin` in from its anchors inside the usable area. The
+`center` event says when the first frame is on screen.
 
 ## Architecture
 

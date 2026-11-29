@@ -177,6 +177,9 @@ pub fn payload(state: State, icon_unread: &str, icon_dnd: &str) -> serde_json::V
     } else {
         object.insert("text".to_owned(), Value::String(String::new()));
     }
+    // The bell's own keys (see the module docs).
+    object.insert("count".to_owned(), Value::from(state.unread as u64));
+    object.insert("dnd".to_owned(), Value::Bool(state.dnd.holds()));
     Value::Object(object)
 }
 

@@ -30,7 +30,7 @@ use crate::bus::notify::{Action, Incoming};
 use crate::config::Config;
 use crate::exec::ExecRequest;
 use crate::model::dnd::Dnd;
-use crate::model::history::{History, HistoryEntry};
+use crate::model::history::{History, HistoryEntry, IconName};
 use crate::model::rules::{self, Timeout};
 
 use super::expiry::{Clock, resolve_timeout};
@@ -360,6 +360,11 @@ pub struct Store {
     /// Rule `exec`s the last arrival fired: the daemon drains these and
     /// spawns them (the store never runs a child itself).
     pending_exec: Vec<ExecRequest>,
+    /// Open history entries that stopped being open as a side effect
+    /// (evicted from a full ring, a reload's smaller cap): their
+    /// `NotificationClosed` is owed. The server drains these after
+    /// every change, so this never holds more than one change's worth.
+    history_closed: Vec<Closure>,
 }
 
 impl Store {
@@ -376,6 +381,7 @@ impl Store {
             dnd: Dnd::Off,
             history: History::default(),
             pending_exec: Vec::new(),
+            history_closed: Vec::new(),
         }
     }
 
@@ -390,7 +396,22 @@ impl Store {
     /// its entries, truncated to the new cap (newest kept).
     pub fn set_config(&mut self, config: Config) {
         self.config = config;
-        self.history.truncate(self.config.history_max);
+        let owed = &mut self.history_closed;
+        self.history
+            .truncate(self.config.history_max, |old| owe_close(owed, &old));
+    }
+
+    /// Drains the closes owed for open history entries that a change
+    /// evicted (reason 4): the server signals these. Drained after every
+    /// change, so it never grows past one change's worth.
+    pub fn take_history_closures(&mut self) -> Vec<Closure> {
+        std::mem::take(&mut self.history_closed)
+    }
+
+    /// Marks every history entry seen (the notification center is
+    /// showing them): whether the unread count changed.
+    pub fn mark_all_seen(&mut self) -> bool {
+        self.history.mark_all_seen()
     }
 
     /// The running config.
@@ -529,6 +550,19 @@ impl Store {
             }
             return (Arrival::Shown { id, replaced: true }, None);
         }
+        // A replace of a card DND or a rule held (an open history entry,
+        // the same sender or app): the client still holds that id, so the
+        // replace keeps it, held in place or shown if nothing holds it now.
+        if incoming.replaces_id != 0
+            && self
+                .history
+                .open(incoming.replaces_id)
+                .is_some_and(|entry| {
+                    entry.sender == incoming.sender || entry.app_name == incoming.app_name
+                })
+        {
+            return self.replace_open(incoming, now, now_ms);
+        }
         // Fresh: the rules steer first.
         let decision = rules::decide(
             &self.config.rule,
@@ -550,32 +584,53 @@ impl Store {
             let id = self.alloc_id();
             self.queue_execs(&decision, &incoming, &plain, id, urgency);
             if !incoming.hints.transient && decision.keep_history {
-                self.history.push(
-                    held_entry(&incoming, &plain, urgency, now_ms),
-                    self.config.history_max,
-                );
+                // Never closed: the entry stays open (see `history`).
+                let entry = held_entry(&incoming, &plain, urgency, now_ms, id, true);
+                self.push_history(entry);
             }
             return (Arrival::Held { id }, None);
         }
         // Past the bucket, the id is spent and counted, and (unless
         // `transient` or a rule's `history = false`) the ring keeps it,
-        // unshown — never stored live, never an exec.
+        // unshown and closed — never stored live, never an exec, never a
+        // signal (a flood earns none).
         if !self.bucket(&incoming.sender, now) {
             let id = self.alloc_id();
             *self.suppressed.entry(incoming.sender.clone()).or_insert(0) += 1;
             if !incoming.hints.transient && decision.keep_history {
-                self.history.push(
-                    held_entry(&incoming, &plain, urgency, now_ms),
-                    self.config.history_max,
-                );
+                let entry = held_entry(&incoming, &plain, urgency, now_ms, id, false);
+                self.push_history(entry);
             }
             return (Arrival::Suppressed { id }, None);
         }
         let evicted = self.evict_if_capped();
         let id = self.alloc_id();
+        self.queue_execs(&decision, &incoming, &plain, id, urgency);
+        self.insert_live(id, incoming, &decision, urgency, timeout, plain, now_ms);
+        (
+            Arrival::Shown {
+                id,
+                replaced: false,
+            },
+            evicted,
+        )
+    }
+
+    /// Stores `incoming` live as `id`, the newest card, its clock
+    /// waiting for presentation.
+    #[allow(clippy::too_many_arguments)] // The fresh card's one constructor.
+    fn insert_live(
+        &mut self,
+        id: u32,
+        incoming: Incoming,
+        decision: &rules::Decision,
+        urgency: Urgency,
+        timeout: Option<u32>,
+        plain: String,
+        now_ms: u64,
+    ) {
         self.seq += 1;
         let icon = icon_of(&incoming);
-        self.queue_execs(&decision, &incoming, &plain, id, urgency);
         self.order.push_back(id);
         self.live.insert(
             id,
@@ -594,7 +649,7 @@ impl Store {
                 transient: incoming.hints.transient,
                 resident: incoming.hints.resident,
                 keep_history: decision.keep_history,
-                output: decision.output,
+                output: decision.output.clone(),
                 value: incoming.hints.value,
                 seq: self.seq,
                 timeout_ms: timeout,
@@ -603,6 +658,57 @@ impl Store {
                 clock: Clock::waiting(),
             },
         );
+    }
+
+    /// A `replaces_id` naming an open history entry (checked by the
+    /// caller): the id stays the client's either way. Still held (DND, a
+    /// rule's `hide`): the entry takes the new content in place, unseen
+    /// again. Nothing holds it now: it leaves history and shows as a live
+    /// card under the same id. A replace never fires a rule's `exec`, as
+    /// for live cards. A replace that history would not keep (`transient`,
+    /// a rule's `history = false`) while held drops the entry, as a fresh
+    /// held card of that kind is dropped.
+    fn replace_open(
+        &mut self,
+        incoming: Incoming,
+        now: Instant,
+        now_ms: u64,
+    ) -> (Arrival, Option<Closure>) {
+        let id = incoming.replaces_id;
+        let decision = rules::decide(
+            &self.config.rule,
+            &incoming.app_name,
+            &incoming.hints.desktop_entry,
+            &incoming.hints.category,
+            incoming.hints.urgency,
+            &incoming.summary,
+        );
+        let urgency = decision.urgency.unwrap_or(incoming.hints.urgency);
+        let plain = crate::markup::plain(&crate::markup::parse(&incoming.body));
+        let held = decision.hide || self.holds(urgency, decision.dnd_bypass);
+        let keep = !incoming.hints.transient && decision.keep_history;
+        if held && keep {
+            let fresh = held_entry(&incoming, &plain, urgency, now_ms, id, true);
+            if let Some(entry) = self.history.open_mut(id) {
+                let key = entry.key;
+                *entry = HistoryEntry { key, ..fresh };
+            }
+            return (Arrival::Held { id }, None);
+        }
+        if let Some(key) = self.history.open_mut(id).map(|entry| entry.key) {
+            self.history.remove(key);
+        }
+        if held {
+            return (Arrival::Held { id }, None);
+        }
+        let _ = now;
+        let timeout = match decision.timeout {
+            Some(Timeout::Never) => None,
+            Some(Timeout::Ms(ms)) => Some(ms),
+            None => resolve_timeout(incoming.expire_timeout, urgency, &self.config),
+        };
+        let evicted = self.evict_if_capped();
+        self.insert_live(id, incoming, &decision, urgency, timeout, plain, now_ms);
         (
             Arrival::Shown {
                 id,
@@ -610,6 +716,14 @@ impl Store {
             },
             evicted,
         )
+    }
+
+    /// Pushes `entry` into the ring, owing a close for any open entry
+    /// the push evicts (reason 4).
+    fn push_history(&mut self, entry: HistoryEntry) -> u64 {
+        let owed = &mut self.history_closed;
+        self.history
+            .push(entry, self.config.history_max, |old| owe_close(owed, &old))
     }
 
     /// Whether DND holds a fresh card of `urgency`: held unless a
@@ -648,44 +762,61 @@ impl Store {
         }
     }
 
-    /// Re-shows the newest history entry as a new card with a new id:
-    /// `msg restore`. The entry stays (marked seen); the card shows even
-    /// under DND (the user asked for it). At the live cap the oldest
-    /// non-critical closes with reason 4, as for a fresh arrival.
-    /// `None` when history is empty.
-    pub fn restore(&mut self, now: Instant, now_ms: u64) -> Option<(u32, Option<Closure>)> {
-        let entry = self.history.newest()?.clone();
-        let (urgency, category, desktop_entry) = (
-            entry.urgency,
-            entry.category.clone(),
-            entry.desktop_entry.clone(),
-        );
-        let icon = match &entry.icon {
-            None => Icon::None,
-            Some(crate::model::history::IconName::Name(name)) => Icon::Name(name.clone()),
-            Some(crate::model::history::IconName::Path(path)) => Icon::Path(path.clone()),
+    /// Re-shows a history entry (`key`, else the newest): `msg restore`
+    /// and the notification center. The card shows even under DND (the
+    /// user asked for it); at the live cap the oldest non-critical closes
+    /// with reason 4, as for a fresh arrival. Returns the card's id and
+    /// that eviction, or `None` when there is no such entry.
+    ///
+    /// - A closed entry comes back as a new card with a **new id** and no
+    ///   actions: the old id was invalidated by its `NotificationClosed`,
+    ///   so nothing on the card may be sent to the client. The entry stays,
+    ///   marked seen.
+    /// - An open entry (held, never closed) comes back as **itself**: its
+    ///   own id, sender and actions, so its buttons reach the client as if
+    ///   it had shown at arrival. It leaves history (it is live now) and
+    ///   re-enters when it closes, as any card does.
+    pub fn restore(
+        &mut self,
+        key: Option<u64>,
+        now: Instant,
+        now_ms: u64,
+    ) -> Option<(u32, Option<Closure>)> {
+        let key = match key {
+            Some(key) => key,
+            None => self.history.newest()?.key,
         };
-        let timeout = resolve_timeout(-1, urgency, &self.config);
+        let entry = self.history.get(key)?.clone();
+        let icon = entry.icon.as_ref().map_or(Icon::None, IconName::icon);
+        let timeout = resolve_timeout(-1, entry.urgency, &self.config);
         let evicted = self.evict_if_capped();
-        let id = self.alloc_id();
+        let (id, sender, actions, resident) = if entry.open {
+            self.history.remove(key);
+            (entry.id, entry.sender, entry.actions, entry.resident)
+        } else {
+            if let Some(kept) = self.history.get_mut(key) {
+                kept.seen = true;
+            }
+            (self.alloc_id(), String::new(), Vec::new(), false)
+        };
         self.seq += 1;
         self.order.push_back(id);
         self.live.insert(
             id,
             Notification {
                 id,
-                app_name: entry.app_name.clone(),
-                sender: String::new(),
+                app_name: entry.app_name,
+                sender,
                 icon,
-                summary: entry.summary.clone(),
+                summary: entry.summary,
                 body: entry.body.clone(),
-                plain_body: entry.body.clone(),
-                actions: Vec::new(),
-                urgency,
-                category,
-                desktop_entry,
+                plain_body: entry.body,
+                actions,
+                urgency: entry.urgency,
+                category: entry.category,
+                desktop_entry: entry.desktop_entry,
                 transient: false,
-                resident: false,
+                resident,
                 keep_history: true,
                 output: None,
                 value: None,
@@ -696,11 +827,68 @@ impl Store {
                 clock: Clock::waiting(),
             },
         );
-        self.history.mark_newest_seen();
         // The clock starts where the daemon starts every card's: headless
         // presents on arrival, the popup on the frame callback.
         let _ = now;
         Some((id, evicted))
+    }
+
+    /// Invokes `action` on the open history entry `key` (the
+    /// notification center, `msg invoke --entry`): the `ActionInvoked`
+    /// payload for an id the client still holds, and the close it causes
+    /// (reason 2, none for `resident`). The entry stays in history, seen
+    /// and, unless resident, closed. A closed entry has nothing to invoke:
+    /// its id is gone to the client, and the spec has no way to reach an
+    /// app about a notification it was told is closed.
+    pub fn invoke_entry(&mut self, key: u64, action: &str) -> Result<Invocation, EntryError> {
+        let entry = self.history.get_mut(key).ok_or(EntryError::Unknown)?;
+        if !entry.open {
+            return Err(EntryError::Closed);
+        }
+        if !entry.actions.iter().any(|pair| pair.key == action) {
+            return Err(EntryError::NoAction);
+        }
+        entry.seen = true;
+        let id = entry.id;
+        let closed = if entry.resident {
+            None
+        } else {
+            entry.close();
+            Some(Closure {
+                id,
+                reason: CloseReason::Dismissed,
+            })
+        };
+        Ok(Invocation {
+            id,
+            action: action.to_owned(),
+            closed,
+        })
+    }
+
+    /// Clears the history entry `key`: gone from the ring, and closed
+    /// (reason 2) when it was open. `None` when there is no such entry;
+    /// `Some(None)` when a closed entry went quietly.
+    pub fn clear_entry(&mut self, key: u64) -> Option<Option<Closure>> {
+        let entry = self.history.remove(key)?;
+        Some(entry.open.then_some(Closure {
+            id: entry.id,
+            reason: CloseReason::Dismissed,
+        }))
+    }
+
+    /// Clears every history entry of `app` (the notification center's
+    /// group), closing the open ones (reason 2, into `closed`). Returns
+    /// how many went.
+    pub fn clear_app(&mut self, app: &str, closed: &mut Vec<Closure>) -> usize {
+        self.history
+            .remove_app(app, |entry| owe_dismiss(closed, &entry))
+    }
+
+    /// Clears the whole ring, closing the open entries (reason 2, into
+    /// `closed`). Returns how many went.
+    pub fn clear_history(&mut self, closed: &mut Vec<Closure>) -> usize {
+        self.history.clear(|entry| owe_dismiss(closed, &entry))
     }
 
     /// First presentation of `id`: the expiry clock starts. The daemon
@@ -725,10 +913,20 @@ impl Store {
         let owned = self.live.get(&id).is_some_and(|current| {
             current.sender == caller_sender || current.app_name == caller_app
         });
-        if !owned {
+        if owned {
+            return self.remove(id, CloseReason::Closed);
+        }
+        // A card DND or a rule held is still the client's to close: the
+        // entry stays in history, closed.
+        let entry = self.history.open_mut(id)?;
+        if entry.sender != caller_sender && entry.app_name != caller_app {
             return None;
         }
-        self.remove(id, CloseReason::Closed)
+        entry.close();
+        Some(Closure {
+            id,
+            reason: CloseReason::Closed,
+        })
     }
 
     /// Dismisses `id` (reason 2): the user's click, keybind or
@@ -838,10 +1036,7 @@ impl Store {
         let note = self.live.remove(&id)?;
         self.order.retain(|queued| *queued != id);
         if !note.transient && note.keep_history {
-            self.history.push(
-                HistoryEntry::of(&note, note.clock.shown()),
-                self.config.history_max,
-            );
+            self.push_history(HistoryEntry::of(&note, note.clock.shown()));
         }
         Some(Closure { id, reason })
     }
@@ -850,7 +1045,8 @@ impl Store {
     fn alloc_id(&mut self) -> u32 {
         loop {
             let id = self.ids.allocate();
-            if id != 0 && !self.live.contains_key(&id) {
+            // An open history entry's id is still the client's.
+            if id != 0 && !self.live.contains_key(&id) && !self.history.holds_open(id) {
                 return id;
             }
         }
@@ -909,24 +1105,75 @@ fn icon_of(incoming: &Incoming) -> Icon {
 
 /// A history entry for a card that never showed (DND, a rule's
 /// `hide`, past the bucket): unseen, with its icon as a name or path.
-fn held_entry(incoming: &Incoming, plain: &str, urgency: Urgency, now_ms: u64) -> HistoryEntry {
-    let icon = match icon_of(incoming) {
-        Icon::None | Icon::Data(_) => None,
-        Icon::Name(name) => Some(crate::model::history::IconName::Name(name)),
-        Icon::Path(path) => Some(crate::model::history::IconName::Path(path)),
-    };
+/// `open`: held, never closed, so it keeps the id, sender and actions
+/// (see [`crate::model::history`]); a card past the bucket is not.
+fn held_entry(
+    incoming: &Incoming,
+    plain: &str,
+    urgency: Urgency,
+    now_ms: u64,
+    id: u32,
+    open: bool,
+) -> HistoryEntry {
     HistoryEntry {
+        key: 0,
+        id,
+        open,
+        sender: if open {
+            incoming.sender.clone()
+        } else {
+            String::new()
+        },
+        actions: if open {
+            incoming.actions.clone()
+        } else {
+            Vec::new()
+        },
+        resident: open && incoming.hints.resident,
         app_name: incoming.app_name.clone(),
         summary: incoming.summary.clone(),
         body: plain.to_owned(),
         urgency,
         category: incoming.hints.category.clone(),
         desktop_entry: incoming.hints.desktop_entry.clone(),
-        icon,
+        icon: IconName::of(&icon_of(incoming)),
         created_ms: now_ms,
         seen: false,
     }
 }
 
+/// Owes `NotificationClosed(id, 4)` for an evicted entry that was open.
+fn owe_close(owed: &mut Vec<Closure>, entry: &HistoryEntry) {
+    if entry.open {
+        owed.push(Closure {
+            id: entry.id,
+            reason: CloseReason::Evicted,
+        });
+    }
+}
+
+/// Owes `NotificationClosed(id, 2)` for a cleared entry that was open.
+fn owe_dismiss(owed: &mut Vec<Closure>, entry: &HistoryEntry) {
+    if entry.open {
+        owed.push(Closure {
+            id: entry.id,
+            reason: CloseReason::Dismissed,
+        });
+    }
+}
+
+/// Why a history entry refused an invocation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryError {
+    /// No entry has that key (cleared, evicted, or never was).
+    Unknown,
+    /// The entry's id was closed: nothing about it reaches the client.
+    Closed,
+    /// The entry has no such action.
+    NoAction,
+}
+
+#[cfg(test)]
+mod open_tests;
 #[cfg(test)]
 mod tests;

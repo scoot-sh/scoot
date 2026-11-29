@@ -34,7 +34,14 @@ rate_per_sec = 20
 rate_burst = 40
 history_max = 64
 dnd_allows_critical = true
+# dnd_from = "22:00"
+# dnd_to = "07:00"
 look = true
+
+[center]
+width_px = 400
+edge = "top"
+side = "right"
 ```
 
 ## Placement
@@ -137,9 +144,20 @@ Every closed card lands in the in-memory ring (newest last, at most
 DND, hidden by a rule, or past the rate bucket). `transient`
 notifications never enter. Entries keep app, summary, body, urgency,
 category, time and an icon name or path — never pixels. The ring
-survives a reload, never a restart. Read it with
-`scootnotify msg history`, bring the newest back with
-`scootnotify msg restore` (a new card with a new id, even under DND).
+survives a reload, never a restart. Browse it in the
+[notification center](./center.md), read it with
+`scootnotify msg history`, bring an entry back with
+`scootnotify msg restore [ENTRY]` (the newest without a key, even under
+DND), and clear it with `scootnotify msg clear ENTRY | --app APP | --all`.
+
+A card DND or a rule held keeps its id, sender and actions in the ring
+(an *open* entry): the app was never told it closed, so its actions can
+still be invoked (`msg invoke --entry ENTRY [ACTION]`, or its buttons in
+the center), restoring it brings back the notification itself, and it
+closes (`NotificationClosed`) when you invoke, clear or restore and dismiss
+it, when it falls out of a full ring (reason 4), or when the app closes it.
+A card that showed and closed is a *closed* entry: restoring it makes a
+new card with a new id, and none of its actions can reach the app.
 
 > **Symptom:** the unread count never drops.
 > Turning DND off shows nothing retroactively. Each `restore` marks one
@@ -150,30 +168,68 @@ survives a reload, never a restart. Read it with
 While DND is on, new cards skip the screen and go straight to history,
 except critical ones (while `dnd_allows_critical` holds) and cards a
 rule lets through (`dnd_bypass`). A held card's expiry never starts, so
-it stays unread until seen. The mode survives a reload, never a
+it stays unread until seen. A manual choice survives a reload, never a
 restart.
 
 ```sh
 scootnotify msg dnd on       # hold everything but criticals
-scootnotify msg dnd toggle   # the bar's click runs this
-scootnotify msg dnd status   # or with no argument: on or off
+scootnotify msg dnd toggle   # the bell's right click runs this
+scootnotify msg dnd status   # or with no argument: the mode, its source, quiet hours
 ```
+
+**Quiet hours** turn DND on and off by the local clock every day:
+
+```toml
+dnd_from = "22:00"
+dnd_to = "07:00"
+```
+
+- `dnd_from`: when DND turns on. Type: `"HH:MM"`, 24-hour, `00:00` to
+  `23:59`. Default: unset (no quiet hours). Set with `dnd_to`; the two
+  must differ. Example: `dnd_from = "22:00"`. Reload: `msg reload`.
+- `dnd_to`: when DND turns off. A time before `dnd_from` crosses
+  midnight. Type, default and reload as `dnd_from`. Example:
+  `dnd_to = "07:00"`.
+
+A manual choice (`msg dnd`, the bell, the center's switch) holds until
+quiet hours' next start or end, then quiet hours take over again:
+turning DND off at 23:00 inside a 22:00–07:00 window keeps it off until
+07:00, and turning it on at 18:00 keeps it on through the night until
+07:00. Without quiet hours a manual choice holds until the next one.
+
+The times are local wall-clock times in the zone `TZ` names, else
+`/etc/localtime`, re-read when that file changes. Across a
+daylight-saving change, a start or end in the skipped hour happens when
+the clock jumps past it, and one in the repeated hour happens once, at
+its first occurrence. The daemon wakes once per start and end (a
+`CLOCK_REALTIME` timer, so a suspend or a clock change does not delay
+it), and holds no timer without quiet hours.
+
+> **Symptom:** DND turns back on by itself.
+> Quiet hours started: a manual choice lasts until their next start or
+> end. `msg dnd status` shows `"source":"schedule"` and when it changes
+> next (`until`, in CLOCK_REALTIME ms).
 
 ## The bar feed
 
 On every change of DND or of the unread count (an arrival, a
 dismissal, an expiry, a restore, a DND toggle), and only then, the
 daemon sends `set notifications <payload>` to the bar's control
-socket. The bar needs a `notifications` push module placed (see
+socket. The bar needs a `notifications` module placed: the
+[`bell`](../scootbar/modules.md#the-bell) (`[bell.notifications]`, which also
+opens the notification center) or a `push` module (see
 [Button, push and exec modules](../scootbar/modules.md#button-push-and-exec-modules));
 without one the daemon logs guidance once per run and leaves the bar
 alone. A bar started later shows its placeholder until the owed send
 lands when its socket appears.
 
-The payload is `{text, class, tooltip, icon?}`: `DND n` (or `DND`)
-with class `muted` while DND is on, the count `n` with class `urgent`
-(any counted card is critical) or `normal` otherwise, and `{text:
-""}` when idle. The count is live cards plus unseen history.
+The payload is `{text, class, tooltip, icon?, count, dnd}`: `DND n` (or
+`DND`) with class `muted` while DND is on, the count `n` with class
+`urgent` (any counted card is critical) or `normal` otherwise, and `{text:
+""}` when idle. `count` (a whole number) and `dnd` (a boolean) say the
+same for the bell; a `push` module ignores them. The count is live cards
+plus unseen history, so opening the notification center (which marks the
+history seen) empties it.
 
 - `bar_icon_unread`: the icon sent beside the unread count (a
   per-update icon, so it overrides the module's static icon while

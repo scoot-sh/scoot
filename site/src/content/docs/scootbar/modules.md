@@ -1233,7 +1233,8 @@ There is no flag for it: the config file only.
 
 ## Button, push and exec modules
 
-Three modules that extend the bar without writing Rust. Each is defined by a
+Modules that extend the bar without writing Rust (and the notification
+center's [bell](#the-bell), defined the same way). Each is defined by a
 table named for its kind and **a name of your choosing**. The lists then
 place it by that name like any built-in module:
 
@@ -1257,7 +1258,7 @@ placeholder = ""
 
 A name is 1 to 32 letters, digits, `-` or `_` starting with a letter or digit,
 is not a built-in module's id (`clock`, `workspaces`) and is unique across the
-three kinds; at most 32 modules are defined. Every table also takes `margin`
+kinds; at most 32 modules are defined. Every table also takes `margin`
 (as the clock's) and the five [interaction keys](./modules.md#pointer-input), so any of
 them can run a command or send `{ scoot = "quit" }` on a click or a scroll.
 A table no list names is never started and costs nothing. Name these modules
@@ -1330,6 +1331,54 @@ either side.
 > The daemon pushes on change only. If nothing arrived, dismissed or
 > toggled since the bar started, there was nothing to push: the next
 > event updates it.
+
+### The bell
+
+The notification center's place on the bar: a bell with an unread
+badge, which becomes a crescent while do-not-disturb holds
+notifications. A click opens scootnotify's
+[notification center](../scootnotify/center.md) from this bar's edge, on the
+output clicked; a right click flips do-not-disturb.
+
+```toml
+right = ["notifications", "clock"]
+
+[bell.notifications]
+```
+
+Name it `notifications`: scootnotify sends `set notifications …` on every
+change, so the bell replaces a `[push.notifications]` table with nothing
+else to change (a name is one module's, so keep one of the two). It reads
+the payload's `count` and `dnd` keys, and an older daemon's text (`3`,
+`DND 3`, `DND`) when they are absent.
+
+- The bell and the crescent are drawn paths, so no symbol font is needed.
+  They take the foreground, `dim` while do-not-disturb is on, and the
+  hover tint under the pointer.
+- The badge sits on the bell's shoulder: the count (`99+` past 99) on the
+  accent, on `urgent` while a counted notification is critical, on `dim`
+  while do-not-disturb holds them. There is no badge at 0. Opening the
+  center marks the history seen, so the badge empties.
+- The table takes `margin` and the five interaction keys; a binding wins
+  over the defaults:
+
+  | Input | Default |
+  |---|---|
+  | click | `scootnotify msg center toggle --edge EDGE --output NAME` |
+  | right click | `scootnotify msg dnd toggle` |
+
+- The tooltip is the bell's own: the state (`3 unread notifications`,
+  `Do not disturb is on: 2 notifications held`), then a line for each click
+  that still has its default action. A bound click is not described.
+- It has no fd and no timer; `scootbar msg query` reports
+  `{"count": n, "dnd": bool, "critical": bool}` as its value. It comes with
+  the `push` feature.
+
+> **Symptom:** the bell never shows a badge.
+> Nothing pushed to it yet (the daemon pushes on change only), or the
+> table is not named `notifications`, or the notification daemon is not
+> scootnotify. `scootbar msg set notifications '{"count": 2}'` shows a
+> badge by hand.
 
 ### `exec`
 

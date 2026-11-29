@@ -30,8 +30,9 @@ use crate::bus::notify::{self, NOTIFY_SIGNATURE};
 use crate::config::Config;
 use crate::control::protocol::{self, EventKind};
 use crate::exec::{ExecRequest, Spawner};
-use crate::model::dnd::Dnd;
-use crate::model::store::{Closure, IdFile, Store};
+use crate::model::dnd::{Dnd, Status};
+use crate::model::store::{Closure, EntryError, IdFile, Store};
+use crate::quiet::Quiet;
 
 /// The bus name, object and interface: the spec's §2 service.
 pub const BUS_NAME: &str = "org.freedesktop.Notifications";
@@ -335,6 +336,9 @@ pub struct Server {
     /// daemon loop polls [`Spawner::sources`] and calls
     /// [`Spawner::reap`].
     exec: Spawner,
+    /// Who decides do-not-disturb (the user, quiet hours) and in which
+    /// zone: the store holds the mode this decided.
+    quiet: Quiet,
 }
 
 /// One queued control event: the subscriber kind it goes to, and the
@@ -347,7 +351,9 @@ pub struct ControlEvent {
 impl Server {
     /// A server over `config`, reserving ids through `ids`.
     pub fn new(config: Config, ids: IdFile) -> Self {
+        let quiet = Quiet::new(config.schedule());
         Self {
+            quiet,
             store: Store::new(config, ids),
             apps: HashMap::new(),
             present_on_arrival: true,
@@ -395,23 +401,103 @@ impl Server {
         self.store.dnd()
     }
 
-    /// Sets the DND mode, queueing its event when it changed.
-    pub fn set_dnd(&mut self, dnd: Dnd) -> bool {
-        if !self.store.set_dnd(dnd) {
+    /// The user chose `dnd` at `now_ms` (CLOCK_REALTIME): it holds until
+    /// quiet hours' next boundary (see [`crate::model::dnd`]). Applies it
+    /// at once, queueing the event when the mode changed. Returns whether
+    /// it changed.
+    pub fn choose_dnd(&mut self, dnd: Dnd, now_ms: u64) -> bool {
+        let now = secs(now_ms);
+        self.quiet.choose(dnd, now);
+        self.refresh_dnd(now_ms)
+    }
+
+    /// Re-reads the mode from its deciders at `now_ms` and applies it,
+    /// queueing the event when it changed: the daemon calls this every
+    /// turn (cheap without quiet hours), and before each `Notify` so a
+    /// late timer never lets a card through quiet hours. Returns whether
+    /// it changed.
+    pub fn refresh_dnd(&mut self, now_ms: u64) -> bool {
+        let status = self.quiet.refresh(secs(now_ms));
+        if !self.store.set_dnd(status.dnd) {
             return false;
         }
+        self.push_dnd(status);
+        true
+    }
+
+    /// The mode in force, why, and until when (as last refreshed).
+    pub fn dnd_status(&self) -> Status {
+        self.quiet.status()
+    }
+
+    /// Quiet hours and their zone: the reply to `dnd` shows these, and a
+    /// reload replaces the schedule through [`Server::reconfigure_quiet`].
+    pub fn quiet(&self) -> &Quiet {
+        &self.quiet
+    }
+
+    /// Reads quiet hours in the environment's zone; a problem is a line
+    /// for the log.
+    pub fn use_local_zone(&mut self) -> Option<String> {
+        self.quiet.use_local_zone()
+    }
+
+    /// Reads quiet hours in `tz` (tests).
+    pub fn set_quiet_tz(&mut self, tz: scoot_rt::tz::tzif::Tz) {
+        self.quiet.set_tz(tz);
+    }
+
+    /// A reload's quiet hours: the user's manual choice survives. The
+    /// mode is re-applied at once.
+    pub fn reconfigure_quiet(&mut self, now_ms: u64) {
+        let schedule = self.store.config().schedule();
+        self.quiet.set_schedule(schedule, secs(now_ms));
+        self.refresh_dnd(now_ms);
+    }
+
+    /// When the mode next changes by itself (Unix seconds), for the
+    /// daemon's realtime timer.
+    pub fn dnd_wake(&self) -> Option<i64> {
+        self.quiet.wake()
+    }
+
+    /// Queues the `dnd` event for `status`.
+    fn push_dnd(&mut self, status: Status) {
         let mut line = Vec::new();
         protocol::write_event(
             &mut line,
             &protocol::Event::Dnd {
-                dnd: self.store.dnd().name(),
+                dnd: status.dnd.name(),
+                source: status.source.name(),
+                until: status.until.map(ms_of),
             },
         );
         self.control.push(ControlEvent {
             kind: EventKind::Dnd,
             line,
         });
-        true
+    }
+
+    /// Queues the `center` event: the notification center opened (its
+    /// first frame is on screen) or closed.
+    pub fn push_center(&mut self, open: bool) {
+        let mut line = Vec::new();
+        protocol::write_event(&mut line, &protocol::Event::Center { open });
+        self.control.push(ControlEvent {
+            kind: EventKind::Center,
+            line,
+        });
+    }
+
+    /// Signals the closes the store owes for open history entries a
+    /// change evicted (reason 4), and queues their `close` events. The
+    /// handlers call this after every change; the daemon loop calls it
+    /// once a turn as well, so nothing owed waits past the turn.
+    pub fn signal_history_closures(&mut self, conn: &mut Conn) {
+        for closure in self.store.take_history_closures() {
+            self.signal_closed(conn, closure);
+            self.push_close(closure);
+        }
     }
 
     /// Queues a `notify` event for `id`'s arrival, shown as `list` shows
@@ -514,6 +600,7 @@ impl Server {
                 conn.reply_error(sender, serial, "org.freedesktop.DBus.Error.UnknownMethod");
             }
         }
+        self.signal_history_closures(conn);
     }
 
     /// Answers `Introspect` with the interface XML.
@@ -563,6 +650,9 @@ impl Server {
                     return;
                 };
                 self.remember_app(sender, &incoming.app_name);
+                // Quiet hours decide this card: a boundary the timer has
+                // not woken for yet still holds it.
+                self.refresh_dnd(now_ms);
                 let now = Instant::now();
                 let (arrival, evicted) = self.store.notify(incoming, now, now_ms);
                 // Headless arrival is display: the clock starts at once.
@@ -735,9 +825,14 @@ impl Server {
     /// (`msg restore`), presenting at once where headless. Returns the
     /// new id, or `None` when history is empty. Like a fresh arrival it
     /// queues the `notify` event and any eviction's close.
-    pub fn restore_and_signal(&mut self, conn: &mut Conn, now_ms: u64) -> Option<u32> {
+    pub fn restore_and_signal(
+        &mut self,
+        conn: &mut Conn,
+        key: Option<u64>,
+        now_ms: u64,
+    ) -> Option<u32> {
         let now = Instant::now();
-        let (id, evicted) = self.store.restore(now, now_ms)?;
+        let (id, evicted) = self.store.restore(key, now, now_ms)?;
         if self.present_on_arrival {
             self.store.presented(id, now, now_ms);
         }
@@ -746,7 +841,69 @@ impl Server {
             self.signal_closed(conn, closure);
             self.push_close(closure);
         }
+        self.signal_history_closures(conn);
         Some(id)
+    }
+
+    /// Invokes `action` on the open history entry `key` (the
+    /// notification center's button, `msg invoke --entry`): the token (if
+    /// any) first, then `ActionInvoked` for the id the client still
+    /// holds, then the close it causes (none for `resident`). A closed
+    /// entry, an unknown key or an unknown action sends nothing.
+    pub fn invoke_entry_and_signal(
+        &mut self,
+        conn: &mut Conn,
+        key: u64,
+        action: &str,
+        token: Option<&str>,
+    ) -> Result<u32, EntryError> {
+        let invocation = self.store.invoke_entry(key, action)?;
+        self.push_invoke(invocation.id, &invocation.action);
+        self.signal_action(conn, invocation.id, &invocation.action, token);
+        if let Some(closure) = invocation.closed {
+            self.signal_closed(conn, closure);
+            self.push_close(closure);
+        }
+        Ok(invocation.id)
+    }
+
+    /// Clears the history entry `key`, closing it (reason 2) when it was
+    /// open. Returns whether there was such an entry.
+    pub fn clear_entry_and_signal(&mut self, conn: &mut Conn, key: u64) -> bool {
+        match self.store.clear_entry(key) {
+            None => false,
+            Some(closure) => {
+                if let Some(closure) = closure {
+                    self.signal_closed(conn, closure);
+                    self.push_close(closure);
+                }
+                true
+            }
+        }
+    }
+
+    /// Clears every history entry of `app`, closing the open ones
+    /// (reason 2). Returns how many went.
+    pub fn clear_app_and_signal(&mut self, conn: &mut Conn, app: &str) -> usize {
+        let mut closed = Vec::new();
+        let count = self.store.clear_app(app, &mut closed);
+        for closure in closed {
+            self.signal_closed(conn, closure);
+            self.push_close(closure);
+        }
+        count
+    }
+
+    /// Clears the whole history ring, closing the open entries (reason
+    /// 2). Returns how many went.
+    pub fn clear_history_and_signal(&mut self, conn: &mut Conn) -> usize {
+        let mut closed = Vec::new();
+        let count = self.store.clear_history(&mut closed);
+        for closure in closed {
+            self.signal_closed(conn, closure);
+            self.push_close(closure);
+        }
+        count
     }
 
     /// The earliest running deadline: the timerfd arms to this.
@@ -829,3 +986,13 @@ fn machine_id() -> Option<String> {
 
 #[cfg(test)]
 mod tests;
+
+/// CLOCK_REALTIME ms to Unix seconds (floor), saturating.
+fn secs(ms: u64) -> i64 {
+    i64::try_from(ms / 1000).unwrap_or(i64::MAX)
+}
+
+/// Unix seconds to ms, for the wire (negative instants read as 0).
+fn ms_of(secs: i64) -> u64 {
+    u64::try_from(secs).unwrap_or(0).saturating_mul(1000)
+}

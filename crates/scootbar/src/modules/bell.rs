@@ -1,0 +1,383 @@
+//! The `bell` module: the notification center's place on the bar. A bell
+//! with an unread badge, and a crescent while do-not-disturb holds
+//! notifications; a click opens the notification center, a right click
+//! flips do-not-disturb.
+//!
+//! ```toml
+//! right = ["notifications", "clock"]
+//! [bell.notifications]            # the name scootnotify's feed writes to
+//! ```
+//!
+//! It is fed like a `push` module (`scootbar msg set ID VALUE`, the
+//! [update payload](super::payload)), and scootnotify's feed already sends
+//! `set notifications …`, so a `[bell.notifications]` table takes the place
+//! of a `[push.notifications]` one with nothing else to change. Besides the
+//! payload's own keys it reads two scootnotify adds and a `push` module
+//! ignores: `count` (the unread count, a whole number) and `dnd` (a
+//! boolean). An update without them (an older scootnotify) is read from its
+//! text the way scootnotify writes it: `"3"`, `"DND 3"`, `"DND"`, `""`.
+//!
+//! **Drawn, not typed.** The bell and the crescent are built-in paths (no
+//! symbol font needed), tinted like any icon: the foreground, `dim` while
+//! do-not-disturb is on, the hover tint under the pointer. The badge is a
+//! pill on the bell's top right, cut out of it by a ring of the bar's own
+//! background: the count (99+ past 99) in the better of the foreground and
+//! the background on the accent, or on `urgent` while a counted
+//! notification is critical, or on `dim` while do-not-disturb holds them.
+//! No badge at 0. Nothing here allocates per frame: the badge's digits are
+//! written into a stack buffer.
+//!
+//! **Its defaults.** Without bindings, a click runs
+//! `scootnotify msg center toggle --edge EDGE --output NAME` (the bar's own
+//! edge and the output clicked, so the panel slides out from under this
+//! bar), and a right click `scootnotify msg dnd toggle`. Any binding the
+//! table sets wins, as for every module.
+
+use std::sync::Arc;
+
+use rustix::event::PollFlags;
+use scootui::bar::Edge;
+use scootui::paint::Span;
+use serde_json::Value;
+
+use super::payload::{self, Shown};
+use super::{
+    Class, ClickCtx, CustomDraw, Input, Measure, Module, OutputView, SetError, Sources, Update,
+    View,
+};
+use crate::action::{Action, Trigger};
+use crate::icon::{Art, Icon};
+
+#[cfg(test)]
+mod tests;
+
+/// The bell: a body and its clapper, fill only (only `M`, `L`, `C` and
+/// `Z`, as the volume module's paths).
+pub const BELL: &str = "M12 3C8.9 3 6.5 5.4 6.5 8.6L6.5 13.5 4.6 16.4C4.3 16.9 4.6 17.5 5.2 17.5L18.8 17.5C19.4 17.5 19.7 16.9 19.4 16.4L17.5 13.5 17.5 8.6C17.5 5.4 15.1 3 12 3ZM9.8 18.8L14.2 18.8C14 20 13.1 20.9 12 20.9 10.9 20.9 10 20 9.8 18.8Z";
+/// The crescent shown while do-not-disturb holds notifications (the
+/// notification center's switch draws the same one).
+pub const MOON: &str = "M13.5 2.6C8.4 2.9 4.5 7 4.5 12C4.5 17.2 8.8 21.5 14 21.5C16.9 21.5 19.5 20.1 21.2 18C15.9 18.4 11.5 14.4 11.5 9C11.5 6.5 12.2 4.3 13.5 2.6Z";
+
+/// The badge's count past which it reads "99+".
+pub const MAX_SHOWN: u64 = 99;
+
+/// The module's options.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settings {
+    /// The bar's edge: the default click opens the panel from it.
+    pub edge: Edge,
+    /// The click is the default (open the center), not an `on-click`:
+    /// the tooltip says what it does only then.
+    pub click_opens: bool,
+    /// The right-click is the default (toggle do-not-disturb), not an
+    /// `on-right-click`.
+    pub right_click_dnd: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            edge: Edge::default(),
+            click_opens: true,
+            right_click_dnd: true,
+        }
+    }
+}
+
+/// What the module shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct State {
+    count: u64,
+    dnd: bool,
+    critical: bool,
+}
+
+pub struct Bell {
+    settings: Settings,
+    state: State,
+    /// The payload's tooltip (and its class, for `urgent`), as set.
+    shown: Shown,
+    bell: Option<Icon>,
+    moon: Option<Icon>,
+}
+
+/// Starts a bell as its table defines it.
+pub fn start(settings: &Settings) -> Box<dyn Module> {
+    let icon = |path: &str| {
+        crate::icon::path::Vector::parse(path, crate::icon::path::ViewBox::default())
+            .ok()
+            .map(|vector| Icon::Art(Art::Vector(Arc::new(vector))))
+    };
+    Box::new(Bell {
+        settings: settings.clone(),
+        state: State::default(),
+        shown: Shown::default(),
+        bell: icon(BELL),
+        moon: icon(MOON),
+    })
+}
+
+/// The unread count and do-not-disturb an update says: its `count` and
+/// `dnd` keys, else its text as scootnotify writes it.
+fn read_state(value: &Value, shown: &Shown) -> State {
+    let critical = shown.class == Class::Urgent;
+    let object = value.as_object();
+    let count = object
+        .and_then(|map| map.get("count"))
+        .and_then(Value::as_u64);
+    let dnd = object
+        .and_then(|map| map.get("dnd"))
+        .and_then(Value::as_bool);
+    let text = shown.text.as_str();
+    let (text_dnd, rest) = match text.strip_prefix("DND") {
+        Some(rest) => (true, rest.trim()),
+        None => (false, text.trim()),
+    };
+    State {
+        count: count.unwrap_or_else(|| rest.parse().unwrap_or(0)),
+        dnd: dnd.unwrap_or(text_dnd),
+        critical,
+    }
+}
+
+/// The tooltip for `state`, naming the clicks only where they are the
+/// defaults. Written in place (no allocation).
+fn write_tooltip(
+    out: &mut impl std::fmt::Write,
+    state: State,
+    settings: &Settings,
+) -> std::fmt::Result {
+    let plural = if state.count == 1 { "" } else { "s" };
+    match (state.dnd, state.count) {
+        (true, 0) => out.write_str("Do not disturb is on")?,
+        (true, n) => write!(out, "Do not disturb is on: {n} notification{plural} held")?,
+        (false, 0) => out.write_str("No unread notifications")?,
+        (false, n) => write!(out, "{n} unread notification{plural}")?,
+    }
+    if settings.click_opens {
+        out.write_str("\nClick: open the notification center")?;
+    }
+    if settings.right_click_dnd {
+        out.write_str(if state.dnd {
+            "\nRight-click: turn do not disturb off"
+        } else {
+            "\nRight-click: turn do not disturb on"
+        })?;
+    }
+    Ok(())
+}
+
+/// The badge's text for `count`, into `buf`: digits, or "99+".
+fn badge_text(count: u64, buf: &mut [u8; 4]) -> &str {
+    if count > MAX_SHOWN {
+        return "99+";
+    }
+    let mut at = buf.len();
+    let mut left = count;
+    loop {
+        at -= 1;
+        buf[at] = b'0' + (left % 10) as u8;
+        left /= 10;
+        if left == 0 || at == 0 {
+            break;
+        }
+    }
+    std::str::from_utf8(&buf[at..]).unwrap_or("")
+}
+
+/// The badge's geometry for an icon of `side` device pixels at `x` and
+/// vertical `top`: its height, and the room it takes past the icon's
+/// right edge.
+fn badge_height(side: u32) -> u32 {
+    (side * 7 / 10).max(9)
+}
+
+/// How far into the icon the badge's left edge sits: over the bell's
+/// shoulder only, so the bell keeps its shape beside the count.
+fn badge_left(side: u32) -> u32 {
+    side * 3 / 4
+}
+
+impl Bell {
+    fn icon(&self) -> Option<&Icon> {
+        if self.state.dnd {
+            self.moon.as_ref()
+        } else {
+            self.bell.as_ref()
+        }
+    }
+}
+
+impl Module for Bell {
+    fn sources<'fd>(&'fd self, _: &mut Sources<'_, 'fd>) {}
+
+    fn on_ready(&mut self, _: usize, _: PollFlags) -> Update {
+        Update::Unchanged
+    }
+
+    #[cfg(feature = "popup")]
+    fn tooltips(&self) -> bool {
+        true
+    }
+
+    fn view(&self, _: &OutputView<'_>, view: &mut View) {
+        if let Some(icon) = self.icon() {
+            view.show_icon(icon);
+        }
+        view.set_class(if self.state.dnd {
+            Class::Muted
+        } else {
+            Class::Normal
+        });
+        // The bell's own tooltip, not the feed's: the feed's is worded
+        // for the push module, whose click toggles do-not-disturb.
+        let _ = write_tooltip(view.tooltip_mut(), self.state, &self.settings);
+    }
+
+    fn on_set(&mut self, value: &Value) -> Result<Update, SetError> {
+        let mut next = self.shown.clone();
+        payload::from_value(value, &mut next).map_err(SetError::Invalid)?;
+        let state = read_state(value, &next);
+        if next == self.shown && state == self.state {
+            return Ok(Update::Unchanged);
+        }
+        self.shown = next;
+        self.state = state;
+        Ok(Update::Changed)
+    }
+
+    fn value(&self, _: &OutputView<'_>) -> Option<Value> {
+        Some(serde_json::json!({
+            "count": self.state.count,
+            "dnd": self.state.dnd,
+            "critical": self.state.critical,
+        }))
+    }
+
+    fn handles_input(&self) -> bool {
+        true
+    }
+
+    fn on_input(&self, input: &Input<'_>) -> Option<Action> {
+        match input.trigger {
+            Trigger::Click => Some(Action::Exec(center_toggle(self.settings.edge, input.at))),
+            Trigger::RightClick => Some(Action::Exec(
+                ["scootnotify", "msg", "dnd", "toggle"]
+                    .map(str::to_owned)
+                    .to_vec(),
+            )),
+            _ => None,
+        }
+    }
+
+    fn span_extra(&self, measure: &Measure<'_>) -> u32 {
+        if self.state.count == 0 {
+            return 0;
+        }
+        // The badge reaches past the icon's right edge by half its width.
+        let side = crate::text::Text::art_side(measure.em);
+        let height = badge_height(side);
+        let mut buf = [0u8; 4];
+        let label = badge_text(self.state.count, &mut buf);
+        let width = measure
+            .text
+            .measure(None, label, height as f32 * 0.8)
+            .saturating_add(height / 2)
+            .max(height);
+        // The badge's right edge past the icon's.
+        (badge_left(side) + width).saturating_sub(side)
+    }
+
+    fn custom_draw(&self, ctx: &mut CustomDraw<'_, '_>) -> bool {
+        let Some(Icon::Art(art)) = self.icon() else {
+            return false;
+        };
+        let theme = ctx.theme;
+        let ink = if ctx.hovered {
+            theme.hover
+        } else {
+            theme.class(ctx.view.class())
+        };
+        let x = i64::from(ctx.span.x) + i64::from(ctx.padding);
+        ctx.text.draw_art(ctx.canvas, art, ctx.em, x, ink, ctx.span);
+        if self.state.count == 0 {
+            return true;
+        }
+        let side = crate::text::Text::art_side(ctx.em);
+        let height = badge_height(side);
+        let label_em = height as f32 * 0.8;
+        let mut buf = [0u8; 4];
+        let label = badge_text(self.state.count, &mut buf);
+        let label_w = ctx.text.measure(None, label, label_em);
+        let width = label_w.saturating_add(height / 2).max(height);
+        let icon_top = (i64::from(ctx.canvas.height()) - i64::from(side)) / 2;
+        let left = (x + i64::from(badge_left(side))).max(0);
+        let top = (icon_top - i64::from(height) / 3).max(0);
+        let fill = if self.state.dnd {
+            theme.dim
+        } else if self.state.critical {
+            theme.urgent
+        } else {
+            theme.accent
+        };
+        let on = if theme.foreground.contrast_ratio(fill) >= theme.background.contrast_ratio(fill) {
+            theme.foreground
+        } else {
+            theme.background
+        };
+        // The cutout: a ring of the bar's background around the pill, so
+        // the badge reads apart from the bell under it.
+        let ring = (height / 8).max(1);
+        let cut = Span {
+            x: (left as u32).saturating_sub(ring),
+            width: width + 2 * ring,
+        };
+        let (y0, y1) = (
+            (top as u32).saturating_sub(ring),
+            top as u32 + height + ring,
+        );
+        ctx.canvas
+            .fill_pill(cut, y0, y1, (height + 2 * ring) / 2, theme.background);
+        let pill = Span {
+            x: left as u32,
+            width,
+        };
+        ctx.canvas
+            .fill_pill(pill, top as u32, top as u32 + height, height / 2, fill);
+        let baseline = top + ctx.text.metrics(label_em).baseline(height);
+        ctx.text.draw(
+            ctx.canvas,
+            None,
+            label,
+            label_em,
+            left + (i64::from(width) - i64::from(label_w)) / 2,
+            baseline,
+            on,
+            Span {
+                x: 0,
+                width: ctx.canvas.width(),
+            },
+        );
+        true
+    }
+}
+
+/// `scootnotify msg center toggle` for a click on `at`'s output, from the
+/// bar's `edge`.
+fn center_toggle(edge: Edge, at: &ClickCtx<'_>) -> Vec<String> {
+    let mut argv: Vec<String> = ["scootnotify", "msg", "center", "toggle", "--edge"]
+        .map(str::to_owned)
+        .to_vec();
+    argv.push(
+        match edge {
+            Edge::Top => "top",
+            Edge::Bottom => "bottom",
+        }
+        .to_owned(),
+    );
+    if let Some(name) = at.output.name {
+        argv.push(String::from("--output"));
+        argv.push(name.to_owned());
+    }
+    argv
+}

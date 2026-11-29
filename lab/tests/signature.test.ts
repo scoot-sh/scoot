@@ -3,7 +3,8 @@ import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import { contrastRatio, hexToOklch } from "../src/tokens/color"
 import { activeGaps } from "../src/tokens/lab-ext"
-import { appAccent, appHash, cardAccent, cardColors, deepAccent, fnv1a, HEADER_CARD, NATIVE_CARD, nativeColors, primaryFill } from "../src/tokens/notify"
+import { appAccent, appHash, cardAccent, cardColors, deepAccent, fnv1a, HEADER_CARD, NATIVE_CARD, NATIVE_CENTER, nativeColors, primaryFill } from "../src/tokens/notify"
+import { BUILTIN_PATHS } from "../src/scene/icons"
 import { PRESETS } from "../src/tokens/presets"
 import { notifyLook, resolveLook } from "../src/tokens/resolve"
 import { minimap } from "../src/scene/layout"
@@ -164,5 +165,38 @@ describe("scootnotify's native card (twin of crates/scootnotify view/layout.rs, 
 
   it("has no accent for an empty name", () => {
     expect(cardAccent("  ", "#000000", "#ffffff")).toBeNull()
+  })
+})
+
+describe("scootnotify's notification center (twin of crates/scootnotify center/layout.rs)", () => {
+  const rust = readFileSync(fileURLToPath(new URL("../../crates/scootnotify/src/center/layout.rs", import.meta.url)), "utf8")
+  const constant = (name: string) => {
+    const found = rust.match(new RegExp(`pub const ${name}: u32 = (\\d+);`))
+    if (!found) throw new Error(`no ${name} in center/layout.rs`)
+    return Number(found[1])
+  }
+  it("matches the native geometry", () => {
+    expect(NATIVE_CENTER.pad).toBe(constant("PAD"))
+    expect(NATIVE_CENTER.header).toBe(constant("TITLE_H"))
+    expect(NATIVE_CENTER.clear).toEqual({ height: constant("CLEAR_H"), padX: constant("CLEAR_PAD_X") })
+    expect(NATIVE_CENTER.toggle).toEqual({ width: constant("SWITCH_W"), height: constant("SWITCH_H"), knob: constant("KNOB") })
+    expect(NATIVE_CENTER.status).toBe(constant("STATUS_H"))
+    expect(NATIVE_CENTER.ruleAbove).toBe(constant("RULE_ABOVE"))
+    expect(NATIVE_CENTER.ruleBelow).toBe(constant("RULE_BELOW"))
+    expect(NATIVE_CENTER.group.header).toBe(constant("GROUP_H"))
+    expect(NATIVE_CENTER.group.chevron).toBe(constant("ICON_BOX"))
+    expect(NATIVE_CENTER.group.between).toBe(constant("GROUP_GAP"))
+    expect(NATIVE_CENTER.entry.padY).toBe(constant("ENTRY_PAD_Y"))
+    expect(NATIVE_CENTER.entry.dot).toBe(constant("DOT_PX"))
+    expect(NATIVE_CENTER.button).toMatchObject({ above: constant("BUTTON_ABOVE"), height: constant("BUTTON_H"), padX: constant("BUTTON_PAD_X"), gap: constant("BUTTON_GAP") })
+    expect(NATIVE_CENTER.focusInset).toBe(constant("FOCUS_INSET"))
+    expect(NATIVE_CENTER.focusRadius).toBe(constant("FOCUS_RADIUS"))
+    expect(NATIVE_CENTER.empty).toBe(constant("EMPTY_H"))
+  })
+  it("draws the bell module's paths", () => {
+    const bell = readFileSync(fileURLToPath(new URL("../../crates/scootbar/src/modules/bell.rs", import.meta.url)), "utf8")
+    const path = (name: string) => bell.match(new RegExp(`pub const ${name}: &str = "([^"]+)";`))?.[1]
+    expect(BUILTIN_PATHS.bell).toBe(path("BELL"))
+    expect(BUILTIN_PATHS["bell:quiet"]).toBe(path("MOON"))
   })
 })

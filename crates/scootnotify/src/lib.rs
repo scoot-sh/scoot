@@ -26,6 +26,7 @@
 static COUNTING_ALLOC: scootbg_mem::CountingAlloc = scootbg_mem::CountingAlloc;
 
 pub mod bus;
+pub mod center;
 pub mod cli;
 pub mod config;
 pub mod control;
@@ -36,6 +37,7 @@ pub mod look;
 pub mod markup;
 pub mod model;
 pub mod popup;
+pub mod quiet;
 pub mod view;
 
 /// Replays a committed fuzz corpus (`fuzz/corpus/<kind>` plus

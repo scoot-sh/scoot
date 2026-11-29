@@ -1,5 +1,5 @@
-//! The modules the config names: `[button.NAME]`, `[push.NAME]` and
-//! `[exec.NAME]` tables, each defining one module whose id is `NAME`, which
+//! The modules the config names: `[button.NAME]`, `[push.NAME]`,
+//! `[bell.NAME]` and `[exec.NAME]` tables, each defining one module whose id is `NAME`, which
 //! the `left`, `center` and `right` lists then place like the built-in ones.
 //!
 //! A built-in module's id is a `&'static str` in the registry; these are
@@ -33,6 +33,8 @@ pub enum Kind {
     Button(super::button::Settings),
     #[cfg(feature = "push")]
     Push(super::push::Settings),
+    #[cfg(feature = "push")]
+    Bell(super::bell::Settings),
     #[cfg(feature = "exec")]
     Exec(super::exec::Settings),
 }
@@ -47,6 +49,8 @@ impl Kind {
             Self::Button(_) => "button",
             #[cfg(feature = "push")]
             Self::Push(_) => "push",
+            #[cfg(feature = "push")]
+            Self::Bell(_) => "bell",
             #[cfg(feature = "exec")]
             Self::Exec(_) => "exec",
         }
@@ -71,6 +75,8 @@ impl Custom {
             Kind::Button(ref settings) => Ok(super::button::start(settings)),
             #[cfg(feature = "push")]
             Kind::Push(ref settings) => Ok(super::push::start(settings)),
+            #[cfg(feature = "push")]
+            Kind::Bell(ref settings) => Ok(super::bell::start(settings)),
             #[cfg(feature = "exec")]
             Kind::Exec(ref settings) => super::exec::start(self.id, settings),
         };

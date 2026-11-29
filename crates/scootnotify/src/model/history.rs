@@ -2,20 +2,55 @@
 //! last, capped by `history_max` (64 by default, at most 256).
 //!
 //! An entry holds app, summary, body (capped at parse), urgency,
-//! category, time and an icon *name or path* — never `image-data`
+//! category, time and an icon *name or path*, never `image-data`
 //! pixels. An entry enters when its card closes for any reason, or
-//! when it skips the screen (DND, a rule's `hide`); `transient`
-//! notifications never enter. The unread count is the entries not yet
-//! seen on screen. `restore` re-shows the newest entry as a new card
-//! with a new id and marks that entry seen.
+//! when it skips the screen (DND, a rule's `hide`, past the sender's
+//! rate limit); `transient` notifications never enter. The unread count
+//! is the entries not yet seen on screen (or in the notification center).
+//!
+//! **Open entries.** A card DND or a rule's `hide` held never closed: the
+//! client was told its id and never got a `NotificationClosed`, so the
+//! notification still exists as far as the client knows. Such an entry is
+//! *open*: it keeps its id, sender and actions, its actions can be invoked
+//! (`ActionInvoked` for an id the client still holds is what the spec
+//! describes), the client can still close it (`CloseNotification`), and it
+//! ends with a `NotificationClosed` whenever it stops being open: invoked
+//! (reason 2, unless `resident`), cleared (2), evicted from a full ring
+//! (4) or closed by the client (3). Every other entry is *closed*: its id
+//! was invalidated by its `NotificationClosed` before it entered, so
+//! nothing about it can be sent to the client again. A card past the
+//! sender's rate limit is closed from the start: the flood row keeps its
+//! history but earns no signals.
+//!
+//! Every entry has a `key`, unique for the daemon's run, that `msg
+//! clear`, `msg restore` and `msg invoke --entry` name. Keys are never
+//! reused (a u64 counter), so a stale key from an agent refers to nothing
+//! rather than to a different entry.
+
+use std::collections::VecDeque;
 
 use crate::bus::hints::Urgency;
+use crate::bus::notify::Action;
 use crate::model::store::{Icon, Notification};
 
 /// What one closed or held card leaves behind: everything `msg
 /// history` shows, nothing that draws.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoryEntry {
+    /// The entry's handle (see the module docs): assigned when the
+    /// entry enters the ring, 0 before that.
+    pub key: u64,
+    /// The id the client was told.
+    pub id: u32,
+    /// Whether the id is still valid to the client (see the module
+    /// docs): only then do `actions` and `sender` mean anything.
+    pub open: bool,
+    /// The unique sender at arrival: who may close an open entry.
+    pub sender: String,
+    /// An open entry's actions (`default` included): empty once closed.
+    pub actions: Vec<Action>,
+    /// `resident`: invoking an open entry's action leaves it open.
+    pub resident: bool,
     pub app_name: String,
     pub summary: String,
     /// Markup stripped, as the JSON view shows it.
@@ -27,7 +62,8 @@ pub struct HistoryEntry {
     pub icon: Option<IconName>,
     /// CLOCK_REALTIME ms at arrival.
     pub created_ms: u64,
-    /// Whether the card was ever on screen.
+    /// Whether the card was ever on screen, or the entry shown in the
+    /// open notification center.
     pub seen: bool,
 }
 
@@ -38,67 +74,228 @@ pub enum IconName {
     Path(String),
 }
 
-impl HistoryEntry {
-    /// Builds the entry for `note`: `seen` says whether the card was
-    /// ever presented. Pixels never cross into history.
-    pub fn of(note: &Notification, seen: bool) -> Self {
-        let icon = match &note.icon {
+impl IconName {
+    /// The icon slot a history entry keeps for `icon`: pixels never cross.
+    pub fn of(icon: &Icon) -> Option<Self> {
+        match icon {
             Icon::None | Icon::Data(_) => None,
-            Icon::Name(name) => Some(IconName::Name(name.clone())),
-            Icon::Path(path) => Some(IconName::Path(path.clone())),
-        };
+            Icon::Name(name) => Some(Self::Name(name.clone())),
+            Icon::Path(path) => Some(Self::Path(path.clone())),
+        }
+    }
+
+    /// The store's icon for this slot (a restored card's).
+    pub fn icon(&self) -> Icon {
+        match self {
+            Self::Name(name) => Icon::Name(name.clone()),
+            Self::Path(path) => Icon::Path(path.clone()),
+        }
+    }
+}
+
+impl HistoryEntry {
+    /// The entry a closed card leaves: `seen` says whether it was ever
+    /// presented. Its id was invalidated by the close, so it is closed:
+    /// no actions, no sender. Pixels never cross into history.
+    pub fn of(note: &Notification, seen: bool) -> Self {
         Self {
+            key: 0,
+            id: note.id,
+            open: false,
+            sender: String::new(),
+            actions: Vec::new(),
+            resident: false,
             app_name: note.app_name.clone(),
             summary: note.summary.clone(),
             body: note.plain_body.clone(),
             urgency: note.urgency,
             category: note.category.clone(),
             desktop_entry: note.desktop_entry.clone(),
-            icon,
+            icon: IconName::of(&note.icon),
             created_ms: note.created_ms,
             seen,
         }
+    }
+
+    /// Ends the entry's open life: the id is gone to the client (the
+    /// caller signals it), so the actions and the sender go too.
+    pub fn close(&mut self) {
+        self.open = false;
+        self.actions = Vec::new();
+        self.sender = String::new();
     }
 }
 
 /// The ring: entries oldest first, capped at the config's
 /// `history_max` (a 0 cap keeps none). Pure state, no I/O.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone)]
 pub struct History {
-    entries: std::collections::VecDeque<HistoryEntry>,
+    entries: VecDeque<HistoryEntry>,
+    /// The next entry's key: starts at 1 and only grows.
+    next_key: u64,
+    /// Bumped on every change (and every mutable borrow of an entry):
+    /// the notification center lays out again only when this moved.
+    revision: u64,
+}
+
+impl Default for History {
+    fn default() -> Self {
+        Self {
+            entries: VecDeque::new(),
+            next_key: 1,
+            revision: 0,
+        }
+    }
 }
 
 impl History {
-    /// Pushes `entry`, evicting the oldest past `cap`. A 0 cap keeps
-    /// nothing (the push is a no-op).
-    pub fn push(&mut self, entry: HistoryEntry, cap: u32) {
+    /// The ring's revision: it differs whenever anything in it may have
+    /// changed since it was last read.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    fn touch(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    /// Pushes `entry` with a fresh key, evicting the oldest past `cap`
+    /// into `evicted` (the caller signals the open ones). A 0 cap keeps
+    /// nothing: the entry itself goes to `evicted`. Returns the key.
+    pub fn push(
+        &mut self,
+        mut entry: HistoryEntry,
+        cap: u32,
+        mut evicted: impl FnMut(HistoryEntry),
+    ) -> u64 {
+        self.touch();
+        let key = self.next_key;
+        self.next_key = self.next_key.saturating_add(1);
+        entry.key = key;
         if cap == 0 {
-            return;
+            evicted(entry);
+            return key;
         }
         while self.entries.len() >= cap as usize {
-            self.entries.pop_front();
+            match self.entries.pop_front() {
+                Some(old) => evicted(old),
+                None => break,
+            }
         }
         self.entries.push_back(entry);
+        key
     }
 
     /// Truncates to `cap`, keeping the newest (a reload's smaller cap
-    /// never reorders, only drops the oldest).
-    pub fn truncate(&mut self, cap: u32) {
+    /// never reorders, only drops the oldest), the dropped into
+    /// `evicted`.
+    pub fn truncate(&mut self, cap: u32, mut evicted: impl FnMut(HistoryEntry)) {
+        if self.entries.len() > cap as usize {
+            self.touch();
+        }
         while self.entries.len() > cap as usize {
-            self.entries.pop_front();
+            match self.entries.pop_front() {
+                Some(old) => evicted(old),
+                None => break,
+            }
         }
     }
 
-    /// The newest entry, if any: what `restore` re-shows.
+    /// The newest entry, if any: what a bare `restore` re-shows.
     pub fn newest(&self) -> Option<&HistoryEntry> {
         self.entries.back()
+    }
+
+    /// The entry `key` names, if it is still kept.
+    pub fn get(&self, key: u64) -> Option<&HistoryEntry> {
+        self.entries.iter().find(|entry| entry.key == key)
+    }
+
+    /// The entry `key` names, to change in place.
+    pub fn get_mut(&mut self, key: u64) -> Option<&mut HistoryEntry> {
+        self.touch();
+        self.entries.iter_mut().find(|entry| entry.key == key)
+    }
+
+    /// The open entry holding `id`, if any.
+    pub fn open(&self, id: u32) -> Option<&HistoryEntry> {
+        self.entries
+            .iter()
+            .find(|entry| entry.open && entry.id == id)
+    }
+
+    /// The open entry holding `id`, if any: the one a client's
+    /// `CloseNotification` or `replaces_id` names.
+    pub fn open_mut(&mut self, id: u32) -> Option<&mut HistoryEntry> {
+        self.touch();
+        self.entries
+            .iter_mut()
+            .find(|entry| entry.open && entry.id == id)
+    }
+
+    /// Whether an open entry holds `id`: such an id is still the
+    /// client's, so it is never issued again while the entry is open.
+    pub fn holds_open(&self, id: u32) -> bool {
+        self.entries
+            .iter()
+            .any(|entry| entry.open && entry.id == id)
+    }
+
+    /// Removes the entry `key` names and returns it.
+    pub fn remove(&mut self, key: u64) -> Option<HistoryEntry> {
+        let at = self.entries.iter().position(|entry| entry.key == key)?;
+        self.touch();
+        self.entries.remove(at)
+    }
+
+    /// Removes every entry of `app` (by app name, exactly as the
+    /// notification center groups them) into `removed`. Returns how
+    /// many went.
+    pub fn remove_app(&mut self, app: &str, mut removed: impl FnMut(HistoryEntry)) -> usize {
+        self.touch();
+        let before = self.entries.len();
+        let mut kept = VecDeque::with_capacity(before);
+        for entry in self.entries.drain(..) {
+            if entry.app_name == app {
+                removed(entry);
+            } else {
+                kept.push_back(entry);
+            }
+        }
+        self.entries = kept;
+        before - self.entries.len()
+    }
+
+    /// Removes every entry into `removed`. Returns how many went.
+    pub fn clear(&mut self, mut removed: impl FnMut(HistoryEntry)) -> usize {
+        self.touch();
+        let count = self.entries.len();
+        for entry in self.entries.drain(..) {
+            removed(entry);
+        }
+        count
     }
 
     /// Marks the newest entry seen: it is on screen again.
     pub fn mark_newest_seen(&mut self) {
         if let Some(newest) = self.entries.back_mut() {
             newest.seen = true;
+            self.touch();
         }
+    }
+
+    /// Marks every entry seen (the notification center showed them):
+    /// whether any changed.
+    pub fn mark_all_seen(&mut self) -> bool {
+        let mut changed = false;
+        for entry in &mut self.entries {
+            changed |= !entry.seen;
+            entry.seen = true;
+        }
+        if changed {
+            self.touch();
+        }
+        changed
     }
 
     /// The entries not yet seen on screen.
@@ -117,7 +314,7 @@ impl History {
     }
 
     /// The entries oldest first: the JSON view reads this.
-    pub fn iter(&self) -> impl Iterator<Item = &HistoryEntry> {
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &HistoryEntry> {
         self.entries.iter()
     }
 }

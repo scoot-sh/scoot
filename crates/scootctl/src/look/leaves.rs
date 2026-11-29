@@ -16,7 +16,7 @@
 //! so running them from a test would move the user's real desktop.
 //!
 //! The scootnotify reload is the control-socket equivalent of
-//! `scootnotify msg reload --look` (protocol 2, scoped to the look layer,
+//! `scootnotify msg reload --look` (protocol 3, scoped to the look layer,
 //! keeping cards, history and DND): one JSON line each way over the
 //! daemon's socket, with the scope receipt checked like the bar's. A
 //! daemon that is not running is a note, never a refusal; a refusal or a
@@ -78,7 +78,7 @@ const NOTIFY_MAX_REPLY: u64 = 64 * 1024;
 /// The control protocol the reload speaks: a daemon speaking anything else
 /// refuses with a mismatch error, which the leaf reports loudly rather
 /// than misreading.
-const NOTIFY_PROTOCOL: u32 = 2;
+const NOTIFY_PROTOCOL: u32 = 3;
 
 /// The leaf backends, so tests script the daemons.
 pub trait Leaves {
@@ -551,7 +551,7 @@ pub(crate) fn notify_look_reload_with_timeout(
         .set_read_timeout(Some(timeout))
         .and_then(|()| stream.set_write_timeout(Some(timeout)))
         .map_err(|error| format!("cannot set a timeout on {}: {error}", socket.display()))?;
-    // The scoped reload, protocol 2: without the scope the daemon would
+    // The scoped reload, protocol 3: without the scope the daemon would
     // re-read the user file too, applying half-edited keys the scope
     // exists to skip. An old daemon answers the version it speaks with a
     // mismatch error, which the reply arm reports loudly.

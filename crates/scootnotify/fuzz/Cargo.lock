@@ -316,6 +316,7 @@ dependencies = [
  "scoot-dbus",
  "scoot-look",
  "scoot-rt",
+ "scootbg-mem",
  "scootui",
  "serde",
  "serde_json",

@@ -19,12 +19,17 @@ use std::time::Instant;
 
 use scoot_dbus::conn::Conn;
 
-use super::protocol::{DndMode, PROTOCOL_VERSION, ReloadScope, Reply, Request, write_reply};
+use super::protocol::{
+    CenterOp, ClearWhat, DndMode, PROTOCOL_VERSION, ReloadScope, Reply, Request, ScheduleView,
+    write_reply,
+};
 use super::{Handler, Kinds, MAX_SUBSCRIBERS};
 use crate::bus::server::Server;
+use crate::center::Center;
 use crate::config::{self, Config};
 use crate::look::{self, Look};
 use crate::model::dnd::Dnd;
+use crate::model::store::EntryError;
 
 /// What a successful reload applied: the config for the popup to lay out
 /// from (`None` for a scoped reload, which never touches it), the look to
@@ -55,6 +60,8 @@ pub struct Responder<'a> {
     now_ms: u64,
     /// How many connections are subscribed now, for the cap.
     subscribers: usize,
+    /// The notification center (`None` headless: `center` is refused).
+    center: Option<&'a mut Center>,
     /// Set by a `subscribe` just handled: what the connection now carries.
     subscription: Option<Kinds>,
 }
@@ -79,7 +86,14 @@ impl<'a> Responder<'a> {
             now_ms,
             subscribers,
             subscription: None,
+            center: None,
         }
+    }
+
+    /// Serves `center` requests through `center`.
+    pub fn with_center(mut self, center: Option<&'a mut Center>) -> Self {
+        self.center = center;
+        self
     }
 }
 
@@ -124,37 +138,124 @@ impl Handler for Responder<'_> {
                 write_reply(out, &reply);
             }
             Request::Dnd { mode } => {
-                let dnd = match mode {
-                    None => self.server.dnd(),
+                let current = self.server.dnd();
+                match mode {
+                    None => {}
                     Some(DndMode::On) => {
-                        self.server.set_dnd(Dnd::On);
-                        self.server.dnd()
+                        self.server.choose_dnd(Dnd::On, self.now_ms);
                     }
                     Some(DndMode::Off) => {
-                        self.server.set_dnd(Dnd::Off);
-                        self.server.dnd()
+                        self.server.choose_dnd(Dnd::Off, self.now_ms);
                     }
                     Some(DndMode::Toggle) => {
-                        let next = match self.server.dnd() {
-                            Dnd::Off => Dnd::On,
-                            Dnd::On => Dnd::Off,
-                        };
-                        self.server.set_dnd(next);
-                        self.server.dnd()
+                        self.server.choose_dnd(current.flipped(), self.now_ms);
                     }
+                }
+                let status = self.server.dnd_status();
+                reply = Reply::Dnd {
+                    dnd: self.server.dnd().name(),
+                    source: status.source.name(),
+                    until: status
+                        .until
+                        .map(|secs| u64::try_from(secs).unwrap_or(0).saturating_mul(1000)),
+                    schedule: self.server.quiet().schedule().map(ScheduleView::of),
                 };
-                reply = Reply::Dnd { dnd: dnd.name() };
                 write_reply(out, &reply);
             }
-            Request::Restore => match self.server.restore_and_signal(self.bus, self.now_ms) {
-                Some(_) => write_reply(out, &Reply::Ok { scope: None }),
-                None => write_reply(
-                    out,
-                    &Reply::Error {
-                        message: &"history is empty: nothing to restore",
+            Request::Restore { entry } => {
+                match self.server.restore_and_signal(self.bus, entry, self.now_ms) {
+                    Some(id) => write_reply(out, &Reply::Restored { id }),
+                    None => match entry {
+                        Some(key) => write_reply(
+                            out,
+                            &Reply::Error {
+                                message: &format_args!("unknown history entry {key}"),
+                            },
+                        ),
+                        None => write_reply(
+                            out,
+                            &Reply::Error {
+                                message: &"history is empty: nothing to restore",
+                            },
+                        ),
                     },
-                ),
-            },
+                }
+            }
+            Request::InvokeEntry { entry, action } => {
+                match self
+                    .server
+                    .invoke_entry_and_signal(self.bus, entry, &action, None)
+                {
+                    Ok(id) => write_reply(out, &Reply::Invoked { id }),
+                    Err(EntryError::Unknown) => write_reply(
+                        out,
+                        &Reply::Error {
+                            message: &format_args!("unknown history entry {entry}"),
+                        },
+                    ),
+                    Err(EntryError::Closed) => write_reply(
+                        out,
+                        &Reply::Error {
+                            message: &format_args!(
+                                "history entry {entry} is closed: its id was invalidated by \
+                                 NotificationClosed, so no action reaches the app (restore it instead)"
+                            ),
+                        },
+                    ),
+                    Err(EntryError::NoAction) => write_reply(
+                        out,
+                        &Reply::Error {
+                            message: &format_args!(
+                                "history entry {entry} has no action `{action}`"
+                            ),
+                        },
+                    ),
+                }
+            }
+            Request::Clear(what) => {
+                let count = match what {
+                    ClearWhat::Entry(key) => {
+                        if self.server.clear_entry_and_signal(self.bus, key) {
+                            1
+                        } else {
+                            write_reply(
+                                out,
+                                &Reply::Error {
+                                    message: &format_args!("unknown history entry {key}"),
+                                },
+                            );
+                            return;
+                        }
+                    }
+                    ClearWhat::App(app) => self.server.clear_app_and_signal(self.bus, &app),
+                    ClearWhat::All => self.server.clear_history_and_signal(self.bus),
+                };
+                write_reply(out, &Reply::Cleared { count });
+            }
+            Request::Center { op, edge, output } => {
+                let Some(center) = self.center.as_deref_mut() else {
+                    write_reply(
+                        out,
+                        &Reply::Error {
+                            message: &"the notification center needs a compositor: this daemon runs headless",
+                        },
+                    );
+                    return;
+                };
+                let done = match op {
+                    None => Ok(()),
+                    Some(CenterOp::Open) => center.open(edge, output.as_deref()).map(drop),
+                    Some(CenterOp::Close) => {
+                        center.close();
+                        Ok(())
+                    }
+                    Some(CenterOp::Toggle) => center.toggle(edge, output.as_deref()).map(drop),
+                };
+                match done {
+                    Ok(()) => write_reply(out, &Reply::Center(Box::new(center.view()))),
+                    Err(message) => write_reply(out, &Reply::Error { message: &message }),
+                }
+            }
             Request::Dismiss { id, all } => match (id, all) {
                 // Both an id and `all`: the id wins (`all` ignored). The
                 // CLI refuses this combination, so only a raw socket sends it.

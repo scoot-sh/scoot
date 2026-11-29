@@ -121,6 +121,10 @@ pub mod payload;
 pub mod power;
 #[cfg(feature = "push")]
 pub mod push;
+// The notification center's bell: fed like a push module, so it comes with
+// the `push` feature.
+#[cfg(feature = "push")]
+pub mod bell;
 #[cfg(any(feature = "push", feature = "exec"))]
 mod shown;
 #[cfg(feature = "tray")]
@@ -309,7 +313,8 @@ pub trait Module {
 /// for what it is not.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SetError {
-    /// This module takes no set value (every module but `push`).
+    /// This module takes no set value (every module but `push` and
+    /// `bell`).
     Unsupported,
     /// A `push` module refused the value: why.
     #[cfg(feature = "push")]

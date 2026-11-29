@@ -11,7 +11,11 @@ export type ModClass = "normal" | "warn" | "urgent" | "muted"
 
 export interface ModView {
   id: string
-  kind: "std" | "ws" | "tray" | "minimap"
+  kind: "std" | "ws" | "tray" | "minimap" | "bell"
+  /** The bell's badge: the unread count, absent at 0. */
+  badge?: number
+  /** The bell's badge class: urgent while a counted notification is critical. */
+  badgeUrgent?: boolean
   icon?: string | null
   text?: string
   cls: ModClass
@@ -40,6 +44,9 @@ export interface Sample {
   look: string
   volume: number
   showAll: boolean
+  /** The bell module's state: the unread count and do-not-disturb. */
+  unread: number
+  dnd: boolean
 }
 
 export function moduleView(id: string, bar: BarLook, s: Sample, networkText: boolean): ModView | null {
@@ -86,7 +93,17 @@ export function moduleView(id: string, bar: BarLook, s: Sample, networkText: boo
     case "tray":
       return { id, kind: "tray", cls: "normal", binding: true, popup: "tray", label: "Tray" }
     case "notifications":
-      return { id, kind: "std", icon: DEFAULT_GLYPHS.bell, text: "3", cls: "normal", binding: true, label: "Notifications" }
+      // scootbar's bell module ([bell.notifications]): the bell with an
+      // unread badge (none at 0), the crescent while do-not-disturb is on.
+      return {
+        id,
+        kind: "bell",
+        icon: s.dnd ? "bell:quiet" : "bell",
+        badge: s.unread > 0 ? s.unread : undefined,
+        cls: s.dnd ? "muted" : "normal",
+        binding: true,
+        label: "Notifications",
+      }
     case "looks":
       return { id, kind: "std", icon: DEFAULT_GLYPHS.looks, text: s.look, cls: "normal", binding: true, popup: "looks", label: "Looks" }
     case "power":

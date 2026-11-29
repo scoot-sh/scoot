@@ -297,8 +297,8 @@ fn notify_good_reload_resolves() {
     super::notify_look_reload(&socket).expect("a good reload resolves");
     let request = server.join().expect("the server joins");
     assert!(
-        request.contains("\"protocol\":2"),
-        "the request speaks protocol 2: {request}"
+        request.contains("\"protocol\":3"),
+        "the request speaks protocol 3: {request}"
     );
     assert!(
         request.contains("\"scope\":\"look\""),
@@ -667,7 +667,7 @@ fn notify_live_daemon_rethemes_without_restart() {
             .set_write_timeout(Some(Duration::from_secs(10)))
             .expect("a timeout");
         stream
-            .write_all(b"{\"protocol\":2,\"type\":\"list\"}\n")
+            .write_all(b"{\"protocol\":3,\"type\":\"list\"}\n")
             .expect("the request writes");
         let mut reader = BufReader::new((&stream).take(64 * 1024));
         let mut line = String::new();

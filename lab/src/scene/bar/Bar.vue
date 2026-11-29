@@ -9,7 +9,7 @@ import { computed, nextTick, onMounted, reactive, ref, watch } from "vue"
 import { focusedWindow, state, focusWorkspace, workspace, type PopupKind } from "../../state"
 import { minimap } from "../layout"
 import { useStrip } from "../strip"
-import { rgba } from "../../tokens/color"
+import { contrastRatio, rgba } from "../../tokens/color"
 import { cssEasing } from "../motion"
 import { surfaceStyle, useTheme } from "../theme"
 import Icon from "../Icon.vue"
@@ -27,7 +27,14 @@ const clockText = computed(() => {
   return `${h}:${String(d.getMinutes()).padStart(2, "0")} ${d.getHours() < 12 ? "am" : "pm"}`
 })
 
-const layout = computed(() => (state.barLayout === "all" ? ALL_MODULES : { left: t.value.bar.left, center: t.value.bar.center, right: t.value.bar.right }))
+const layout = computed(() => {
+  if (state.barLayout === "all") return ALL_MODULES
+  const b = t.value.bar
+  // The notification center mock needs its bell: placed first on the right
+  // when the example bar has none (scootbar's [bell.notifications]).
+  const right = state.center.bell && !b.right.includes("notifications") ? ["notifications", ...b.right] : b.right
+  return { left: b.left, center: b.center, right }
+})
 
 const sections = computed(() => {
   const sample = {
@@ -36,6 +43,8 @@ const sections = computed(() => {
     look: t.value.r.name,
     volume: state.osdValue,
     showAll: state.barLayout === "all",
+    unread: state.center.empty ? 0 : 3,
+    dnd: state.center.dnd,
   }
   const views = (ids: string[]) =>
     ids.map((id) => moduleView(id, t.value.bar, sample, t.value.desktop.bar.networkText)).filter((m): m is ModView => m !== null)
@@ -80,6 +89,8 @@ const barStyle = computed(() => {
     "--bar-accent": b.colors.accent,
     "--bar-dim": b.colors.dim,
     "--bar-urgent": b.colors.urgent,
+    // The bell badge's ink: the better of the bar's foreground and background on the accent.
+    "--bar-accent-on": contrastRatio(b.colors.foreground, b.colors.accent) >= contrastRatio(b.colors.background, b.colors.accent) ? b.colors.foreground : b.colors.background,
     "--pad": `${b.padding}px`,
     "--spacing": `${b.spacing}px`,
     ...(islands.value ? {} : surface.value),
@@ -216,6 +227,10 @@ function setRef(id: string, el: unknown) {
 }
 
 function onModule(m: ModView) {
+  if (m.kind === "bell") {
+    state.surfaces.center = !state.surfaces.center
+    return
+  }
   if (m.popup) {
     if (state.surfaces.popup && state.popup === m.popup) state.surfaces.popup = false
     else {
@@ -298,6 +313,13 @@ defineExpose({ rgba })
             <span class="tray-icon" style="background: linear-gradient(135deg, #4cc2ff, #2a6df4)" />
             <span class="tray-icon" style="background: linear-gradient(135deg, #8fd16a, #3c9a3a); border-radius: 50%" />
             <span class="tray-icon" style="background: linear-gradient(135deg, #ffb347, #e8671c)" />
+          </button>
+          <!-- the bell: an unread badge cut out of the bell's top right -->
+          <button v-else-if="m.kind === 'bell'" :ref="(el) => setRef(m.id, el)" type="button" class="module bell bound" :class="[m.cls, { open: state.surfaces.center }]" :aria-label="m.label" @click="onModule(m)">
+            <span class="bell-wrap" :style="{ width: iconSize + 'px', height: iconSize + 'px' }">
+              <Icon :glyph="m.icon" :size="iconSize" />
+              <span v-if="m.badge" class="badge" :class="{ urgent: m.badgeUrgent, quiet: m.cls === 'muted' }">{{ m.badge }}</span>
+            </span>
           </button>
           <!-- everything else -->
           <component
@@ -496,6 +518,35 @@ defineExpose({ rgba })
   border-radius: 50%;
   background: var(--agent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--agent) 30%, transparent);
+}
+.bell-wrap {
+  position: relative;
+  display: block;
+}
+.badge {
+  position: absolute;
+  left: 52%;
+  top: -22%;
+  min-width: 0.62em;
+  height: 1.02em;
+  padding: 0 0.2em;
+  border-radius: 999px;
+  box-sizing: content-box;
+  display: grid;
+  place-items: center;
+  font-size: 0.72em;
+  line-height: 1;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: var(--bar-accent);
+  color: var(--bar-accent-on);
+  box-shadow: 0 0 0 1.5px var(--bar-bg);
+}
+.badge.urgent {
+  background: var(--bar-urgent);
+}
+.badge.quiet {
+  background: var(--bar-dim);
 }
 .tray-icon {
   width: 1em;
