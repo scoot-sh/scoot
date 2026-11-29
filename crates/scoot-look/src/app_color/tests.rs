@@ -335,6 +335,7 @@ fn desktop_ids_reverse_dns_and_short_names_agree() {
         ][..],
         &["code", "Code", "code.desktop", "com.visualstudio.code"][..],
         &["org.mozilla.firefox", "firefox", "firefox.desktop"][..],
+        &["io.element.Element", "element", "Element"][..],
     ] {
         let first = app_accent(group[0], s, f);
         for name in group {
@@ -342,10 +343,38 @@ fn desktop_ids_reverse_dns_and_short_names_agree() {
         }
     }
     assert_eq!(app_key("org.gnome.Nautilus.desktop"), "Nautilus");
-    assert_eq!(app_key("foo."), "foo.");
-    assert_eq!(app_key("."), ".");
-    assert_eq!(app_key(".desktop"), ".desktop");
     assert_eq!(app_key("Visual Studio Code"), "Visual Studio Code");
     assert_eq!(app_key("日本語.desktop"), "日本語");
     assert_eq!(app_key("é.DESKTOP"), "é");
+}
+
+/// Only a reverse-DNS id keys on its last segment: whitespace, fewer than
+/// three segments, an empty segment or a last segment that does not start
+/// with a letter keep the whole name, so a version, a file name or a
+/// two-part brand never collapses onto a common word.
+#[test]
+fn only_reverse_dns_ids_key_on_their_last_segment() {
+    for (name, key) in [
+        ("Thunderbird 128.3", "Thunderbird 128.3"),
+        ("Element.io", "Element.io"),
+        ("python3.12", "python3.12"),
+        ("notes.txt", "notes.txt"),
+        ("app.v2.10", "app.v2.10"),
+        ("org..Nautilus", "org..Nautilus"),
+        ("org.gnome. Nautilus", "org.gnome. Nautilus"),
+        ("foo.", "foo."),
+        (".", "."),
+        (".desktop", ".desktop"),
+        ("a.b.c", "c"),
+        ("com.visualstudio.code", "code"),
+        ("org.gnome.Nautilus", "Nautilus"),
+    ] {
+        assert_eq!(app_key(name), key, "{name}");
+    }
+    let (s, f) = ([0x1b, 0x1d, 0x1c], [0xf1, 0xef, 0xea]);
+    // A version suffix never makes Thunderbird share "3"'s color by accident:
+    // it keys on its whole name, its own stable color.
+    assert_eq!(app_hue("Thunderbird 128.3"), app_hue("thunderbird 128.3"));
+    assert_ne!(app_key("python3.12"), "12");
+    assert!(app_accent("python3.12", s, f).is_some());
 }

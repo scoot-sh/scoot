@@ -177,10 +177,15 @@ describe("scootnotify's native card (twin of crates/scootnotify view/layout.rs, 
 
   it("keys an app as app_key does: desktop ids, reverse-DNS app_ids and short names agree", () => {
     expect(appKey("org.gnome.Nautilus.desktop")).toBe("Nautilus")
-    expect(appKey("foo.")).toBe("foo.")
-    expect(appKey(".desktop")).toBe(".desktop")
+    // The same table as app_color.rs only_reverse_dns_ids_key_on_their_last_segment.
+    for (const [name, key] of [
+      ["Thunderbird 128.3", "Thunderbird 128.3"], ["Element.io", "Element.io"], ["python3.12", "python3.12"],
+      ["notes.txt", "notes.txt"], ["app.v2.10", "app.v2.10"], ["org..Nautilus", "org..Nautilus"],
+      ["org.gnome. Nautilus", "org.gnome. Nautilus"], ["foo.", "foo."], [".", "."], [".desktop", ".desktop"],
+      ["a.b.c", "c"], ["com.visualstudio.code", "code"], ["org.gnome.Nautilus", "Nautilus"],
+    ] as const) expect(appKey(name), name).toBe(key)
     expect(appKey("Visual Studio Code")).toBe("Visual Studio Code")
-    for (const group of [["org.gnome.Nautilus", "nautilus", "org.gnome.Nautilus.desktop"], ["code", "Code", "code.desktop"], ["org.mozilla.firefox", "firefox"]]) {
+    for (const group of [["org.gnome.Nautilus", "nautilus", "org.gnome.Nautilus.desktop"], ["code", "Code", "code.desktop", "com.visualstudio.code"], ["org.mozilla.firefox", "firefox"], ["io.element.Element", "element"]]) {
       for (const name of group) expect(appHue(name), name).toBe(appHue(group[0]!))
     }
     expect(cardAccent("org.gnome.Nautilus", "#1b1d1c", "#f1efea")).toEqual(cardAccent("nautilus", "#1b1d1c", "#f1efea"))

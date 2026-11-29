@@ -204,6 +204,40 @@ fn an_app_reads_one_color_from_its_row_its_windows_and_its_notifications() {
     assert_eq!(ui.row_app(99), "");
 }
 
+/// A run row keys on its command, never its `run:` id: `firefox` is
+/// Firefox's red, and `python3.12` keys on its whole name, not on "12".
+#[test]
+fn run_rows_key_on_their_command() {
+    let look = settled();
+    let ui = Ui::open(
+        crate::run::to_entries(&["firefox".to_owned(), "python3.12".to_owned()]),
+        Frecency::empty(),
+        0,
+        10,
+    );
+    let key = |name: &str| {
+        (0..2)
+            .find(|&row| ui.row_label(row) == name)
+            .map(|row| ui.row_app(row).to_owned())
+            .expect("the row")
+    };
+    assert_eq!(key("firefox"), "firefox");
+    assert_eq!(
+        look.app_color(&key("firefox")),
+        look.app_color("org.mozilla.firefox")
+    );
+    assert_eq!(
+        scootui::app_color::app_hue(&key("firefox")),
+        15,
+        "Firefox's listed hue"
+    );
+    assert_eq!(key("python3.12"), "python3.12");
+    assert_eq!(
+        scootui::app_color::app_key(&key("python3.12")),
+        "python3.12"
+    );
+}
+
 /// The selected row's wash keys on the window's app, never its title: two
 /// windows of one `app_id` under different titles wash in the same color.
 #[test]

@@ -100,27 +100,39 @@ pub fn app_accent(app: &str, surface: Rgb, fg: Rgb) -> Option<AppAccent> {
     Some(accent_for_hue(app_hue(app), surface, fg))
 }
 
-/// The part of an app identity its color is keyed on: the trimmed name
-/// without a `.desktop` suffix, then its last dot-separated segment, so a
-/// desktop id, a reverse-DNS `app_id` and a short name agree
-/// (`org.gnome.Nautilus.desktop`, `org.gnome.Nautilus` and `nautilus`
-/// are one app). A name whose last segment is empty (`foo.`) keys on the
-/// whole trimmed name. Case is ignored by [`app_hue`], not changed here.
+/// The part of an app identity its color is keyed on. The trimmed name,
+/// without a `.desktop` suffix, is read as a reverse-DNS id and keyed on its
+/// last segment when it has no whitespace, at least three non-empty
+/// dot-separated segments (what Flatpak requires of an app id) and a last
+/// segment that starts with an ASCII letter: `org.gnome.Nautilus` and
+/// `org.gnome.Nautilus.desktop` key on `Nautilus`, so they share a color
+/// with `nautilus`. Anything else keys on the whole (stripped) name:
+/// `Thunderbird 128.3` (whitespace), `Element.io`, `python3.12` and
+/// `notes.txt` (two segments), `app.v2.10` (a numeric last segment).
+/// Case is ignored by [`app_hue`], not changed here.
 ///
 /// Callers pass the best identity they have: a launcher row its desktop
 /// id, a window the desktop id its `app_id` maps to (else the `app_id`),
-/// a notification its `desktop-entry` hint (else its app name).
+/// a notification its `desktop-entry` hint (else its app name), a run-mode
+/// row its command name.
 pub fn app_key(app: &str) -> &str {
     let name = app.trim();
     let stem = match name.len().checked_sub(".desktop".len()) {
-        Some(cut) if name.is_char_boundary(cut) && name[cut..].eq_ignore_ascii_case(".desktop") => {
+        Some(cut)
+            if cut > 0
+                && name.is_char_boundary(cut)
+                && name[cut..].eq_ignore_ascii_case(".desktop") =>
+        {
             &name[..cut]
         }
         _ => name,
     };
+    let reverse_dns = !stem.contains(char::is_whitespace)
+        && stem.split('.').count() >= 3
+        && stem.split('.').all(|segment| !segment.is_empty());
     match stem.rsplit('.').next() {
-        Some(tail) if !tail.is_empty() => tail,
-        _ => name,
+        Some(tail) if reverse_dns && tail.starts_with(|c: char| c.is_ascii_alphabetic()) => tail,
+        _ => stem,
     }
 }
 

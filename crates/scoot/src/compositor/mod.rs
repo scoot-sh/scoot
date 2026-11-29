@@ -11,6 +11,7 @@ mod bind_budget;
 mod bind_repeat;
 mod binds;
 mod child_reaper;
+mod client_buffer;
 mod client_fds;
 pub(crate) mod config;
 mod content_type;
@@ -262,6 +263,8 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
 
     let mut event_loop: EventLoop<'static, State> = EventLoop::try_new()?;
     let display: Display<State> = Display::new()?;
+    // Clients briefly behind on events are buffered for, not disconnected.
+    client_buffer::configure(&display);
     let mut state = State::new(
         &mut event_loop,
         display,

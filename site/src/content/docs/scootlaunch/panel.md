@@ -300,8 +300,8 @@ panel from the same roles:
 
 ### App colors
 
-Each app has one color, the same one its windows, its notification cards
-and its notification-center group carry. In the launcher:
+Each app has one color, the same one its window rows, its notification
+cards and its notification-center group carry. In the launcher:
 
 - a letter tile (an entry with no icon) is filled with the app's color, the
   letter in whichever of the look's `foreground` or `surface` reads better
@@ -309,9 +309,12 @@ and its notification-center group carry. In the launcher:
 - the selected row carries the app's color across its left, fading out
   58% of the way across, over the `selection` fill.
 
-The color comes from the app's desktop id, read up to its last dot:
-`org.gnome.Nautilus.desktop` (Files) keys on `nautilus`, `code.desktop`
-(Visual Studio Code) on `code`. A window row uses the desktop entry its
+The color comes from the app's desktop id. A reverse-DNS id (no spaces,
+three or more dot-separated parts, the last starting with a letter) keys
+on its last part: `org.gnome.Nautilus.desktop` (Files) keys on
+`nautilus`; `code.desktop` (Visual Studio Code) keys on `code`. Any other
+name keys on the whole name (`python3.12` stays `python3.12`). A run-mode
+row keys on its command. A window row uses the desktop entry its
 `app_id` names (the desktop id, then `StartupWMClass`, ignoring case),
 else the `app_id`; a notification uses its `desktop-entry` hint, else its
 app name. So Files is the same color in the launcher, on its windows and on

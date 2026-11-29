@@ -128,6 +128,13 @@ scoot-look.workspace = true
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 calloop-wayland-source = "0.4"
+# The server crate Smithay re-exports, named here only for its
+# `libwayland_1_23` feature: it ungates `DisplayHandle::set_default_max_buffer_size`
+# (`compositor/client_buffer.rs`), which the pure-Rust backend scoot runs
+# implements. The feature only gates code (wayland-sys's
+# `libwayland_server_1_23` enables nothing, and `server_system` stays off),
+# so nothing links libwayland. Same version Smithay resolves: no new crate.
+wayland-server = { version = "0.31", default-features = false, features = ["libwayland_1_23"] }
 # For the memfd + mmap behind the host-side wl_shm buffers (nested/buffers.rs)
 # -- same version already resolved transitively via wayland-backend, so this
 # adds no new version to the tree, just a direct dependency on one already

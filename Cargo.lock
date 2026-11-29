@@ -992,6 +992,7 @@ dependencies = [
  "wayland-protocols",
  "wayland-protocols-misc",
  "wayland-protocols-wlr",
+ "wayland-server",
  "x11rb",
  "xcursor",
 ]

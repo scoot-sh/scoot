@@ -676,9 +676,11 @@ look's `accent` with `card.app-accent = false`, or `urgent` on a
 critical card.
 
 `card.app-accent` (on by default) gives every app a color from its
-identity: the notification's `desktop-entry` hint, else its app name,
-read up to its last dot (`org.gnome.Nautilus` is `nautilus`, the same key
-the launcher reads from `org.gnome.Nautilus.desktop`). The same app is the
+identity: the notification's `desktop-entry` hint, else its app name. A
+reverse-DNS id (no spaces, three or more dot-separated parts, the last
+starting with a letter) keys on its last part (`org.gnome.Nautilus` is
+`nautilus`, the same key the launcher reads from
+`org.gnome.Nautilus.desktop`); any other name keys on the whole name. The same app is the
 same color on every run and every machine, in the launcher, on its windows
 and on its cards, and `Firefox` and `firefox` share one. Common apps have
 hand-picked hues so neighbors in a stack read apart (terminals such as

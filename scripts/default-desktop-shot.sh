@@ -11,9 +11,9 @@
 #
 # The script starts its own session bus (a private dbus-daemon on a socket
 # in its scratch dir, killed on exit) and refuses to run if the bus address
-# it would use still points at a user's real session bus
-# (/run/user/*/bus): the notification daemon it starts never touches the
-# operator's.
+# it would use is still this user's real session bus
+# (unix:path=/run/user/$(id -u)/bus): the notification daemon it starts
+# never touches the operator's.
 #
 # Writes OUT/LOOK-desktop.png (cards and launcher) and OUT/LOOK-center.png
 # (the cards put away, the center open). Environment:
@@ -99,7 +99,7 @@ BUS_PID=$(dbus-daemon --config-file="$RT/bus.conf" --fork --print-pid)
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$RT/bus"
 unset DBUS_SYSTEM_BUS_ADDRESS
 case "$DBUS_SESSION_BUS_ADDRESS" in
-  */run/user/*/bus*) echo "default-desktop-shot: refusing: the bus address points at a real session bus"; exit 2 ;;
+  "unix:path=/run/user/$(id -u)/bus"*) echo "default-desktop-shot: refusing: the bus address is this user's real session bus"; exit 2 ;;
 esac
 i=0; until [ -S "$RT/bus" ]; do i=$((i + 1)); [ $i -lt 50 ] || { echo "default-desktop-shot: the private bus did not start"; exit 1; }; sleep 0.1; done
 

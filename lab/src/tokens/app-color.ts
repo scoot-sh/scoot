@@ -48,16 +48,19 @@ export const HUE_OFFSET = 15
 
 /**
  * app_color.rs app_key: the trimmed identity without a `.desktop` suffix,
- * then its last dot-separated segment (the whole name when that segment is
- * empty), so org.gnome.Nautilus, org.gnome.Nautilus.desktop and nautilus
- * are one app. Callers pass a desktop id, an app_id or a notification's
- * desktop-entry hint (else its app name).
+ * keyed on its last dot segment only when it reads as a reverse-DNS id (no
+ * whitespace, at least three non-empty segments, a last segment that
+ * starts with an ASCII letter), else on the whole stripped name. So
+ * org.gnome.Nautilus and org.gnome.Nautilus.desktop key on Nautilus, while
+ * "Thunderbird 128.3", Element.io, python3.12 and notes.txt keep their names.
  */
 export function appKey(app: string): string {
   const name = app.trim()
-  const stem = name.toLowerCase().endsWith(".desktop") ? name.slice(0, -".desktop".length) : name
-  const tail = stem.split(".").pop() ?? ""
-  return tail === "" ? name : tail
+  const stem = name.length > 8 && name.toLowerCase().endsWith(".desktop") ? name.slice(0, -".desktop".length) : name
+  const segments = stem.split(".")
+  const reverseDns = !/\s/.test(stem) && segments.length >= 3 && segments.every((s) => s !== "")
+  const tail = segments[segments.length - 1] ?? ""
+  return reverseDns && /^[A-Za-z]/.test(tail) ? tail : stem
 }
 
 /** app_color.rs app_hue: the key in the table, else one of HUE_STEPS steps of the key's hash. */
