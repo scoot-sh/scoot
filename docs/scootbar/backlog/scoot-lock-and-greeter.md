@@ -29,7 +29,7 @@ blurred picture of what each output shows, see
   direction and the lock screen; their scope and acceptance still apply.
 - [lock-screen-per-output-blur](../../backlog/resolved/lock-screen-per-output-blur-done.md):
   scootbg already produces a blurred picture per output
-  (\`lockblur::blurred_png\`); reuse it as the backdrop source.
+  (`lockblur::blurred_png`); reuse it as the backdrop source.
 - [lock-blur](../../../dev/design/lock-blur.md): why the backdrop is
   preblurred, not a live screenshot.
 - [frosted-backdrops](../../backlog/core/frosted-backdrops.md): the shared

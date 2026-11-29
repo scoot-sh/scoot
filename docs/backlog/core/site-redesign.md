@@ -24,7 +24,9 @@ the native apps, so site == lab == native.
    CSS-variables file from the looks (the same tokens the lab exports) and
    theme Starlight from it. Serve the Vue design lab as a prebuilt static
    app under `/lab` on the same domain, with its own build and path filter,
-   linked from the nav (see [design-lab-packaging](../packaging/design-lab-packaging.md)).
+   linked from the nav. [design-lab-packaging](../packaging/design-lab-packaging.md)
+   owns the `/lab` wiring; this entry owns the restyle and the shared token
+   file.
    Astro can also mount Vue islands for live look demos inside doc pages.
 2. **Merge both into one Vue / static Nuxt site.** One framework, but the
    content, the snippet gates (`test-snippets`, `check-md-links`, the
@@ -36,11 +38,13 @@ the native apps, so site == lab == native.
 
 ## Recommendation: option 1
 
-- **Build time:** the site build is unchanged; the lab builds separately
-  and is copied in, so neither slows the other.
-- **CI filters:** `ci.yml` already has separate `site` and `lab` path
-  filters. A lab change rebuilds the lab, a docs change rebuilds the site,
-  and only the deploy combines them.
+- **Build time:** the lab builds in its own step and is copied into the
+  site output, so a docs-only change does not rebuild the lab (or the PR
+  states how much time it adds).
+- **CI filters:** `ci.yml` already has separate `docs-site` and `lab`
+  path filters. The deploy workflow (`docs-site-deploy.yml`) runs only on
+  `site/**`, `docs/**` and its Nix file today, so it must also run on
+  `lab/**`.
 - **Hosting:** one domain and one deploy job, no CORS or second DNS record.
 - **Shared tokens:** one generated file, checked in CI the way
   `lab/scripts/look-leaves.py --check` checks the app color files, so the
@@ -52,3 +56,4 @@ the native apps, so site == lab == native.
   afterglow and linen.
 - The token file is generated, and CI fails when it is stale.
 - Snippet gates, link checks and llms.txt bundles stay green.
+- A lab-only change is deployed (the deploy workflow runs on `lab/**`).
