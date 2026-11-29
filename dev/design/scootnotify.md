@@ -148,16 +148,16 @@ with scoot's own choices on top. Logical px at the look's 13 px text, in
 | Part | Spec |
 |---|---|
 | Card | width 380 (`width_px`), pad 14, 1 px ring (`border_px`), radius from the look; cards 10 apart |
-| Ring | the state ladder's hairline (foreground at 26/255) resolved over `surface`; `urgent` on a critical card |
+| Ring | the state ladder's hairline (foreground at 26/255) resolved over `surface`; `urgent` on a critical card. Ring, rule, hover fills and body ink are resolved at layout (`layout::Inks`, on each card and the pill); the repaint mixes nothing |
 | Header, 20 tall | app tile 20 (radius 6): the decoded icon alone, else the initial in the bold face on the card accent; 8 gap; app name at 11/13 of the text size, `dim` (or `foreground` where `dim` is under 4.5:1), ellipsized; arrival time, `dim`; close glyph 10 in a 22 box reaching 4 into the right pad |
 | Rule | 1 px hairline, 6 under the header, 8 above the summary |
 | Summary | bold, `foreground`, at most 2 lines; line pitch `em × 1.18 + 4` |
 | Body | `dim` (the same 4.5:1 fallback), `body_lines` with an ellipsis |
 | Progress | 6 above, 6 tall, round ends, `accent` over `Look::progress_track` |
 | Buttons | 10 above, 26 tall, label at 12/13 of the text size plus 12 a side, 6 apart, radius 7; label widths when they fit one row, else equal shares; the first filled with the accent at the ladder's selected step (+ hover step when hovered), the rest only a hover fill |
-| Pill | under two or more live cards, on the anchored side: 26 tall, fully round, hairline ring, "N more · " in `dim` (when cards are hidden) then "Clear all" in `foreground`; clicking it dismisses all |
-| Accent | `card.app-accent` (default on): `oklch(L, 0.12, fmix32(FNV-1a(app)) % 360)`, L nearest 0.60 where the tile reaches 3:1 on `surface` and the better of `foreground`/`background` reaches 4.5:1 on it; computed once per card at layout. `accent` with the key off; `urgent` for critical |
-| Time | absolute, local zone (`scoot_rt::tz`, the bar clock's reader), `HH:MM` or `h:MM AM` (`time_format`), the month and day when it arrived on another local day; fixed at layout, so nothing ticks |
+| Pill | under two or more live cards, on the anchored side: 26 tall, fully round, hairline ring, "N more · " in `dim` (when cards are hidden) then "Clear all" in `foreground`, at the cards' opacity; clicking it dismisses all; while cards move it rides with the last card's offset |
+| Accent | `card.app-accent` (default on): `oklch(L, 0.12, fmix32(FNV-1a(app)) % 360)`, L nearest 0.60 where the tile reaches 3:1 on `surface` and the better of `foreground` and `surface` reaches 4.5:1 on it; computed once per card at layout. `accent` with the key off; `urgent` for critical |
+| Time | absolute, local zone (`scoot_rt::tz`, the bar clock's reader), `HH:MM` or `h:MM AM` (`time_format`), the month and day when it arrived on another local day; written at each layout (whenever the stack changes) from the arrival time, so nothing ticks |
 
 What is scoot's own rather than Hokum's: the hairline rule between header
 and content; the first button tinted with the app's own color on the state

@@ -31,7 +31,8 @@
 //! grammar-checked but draw nothing on a card: there is no selected row, and links and the
 //! progress bar take `accent` itself, so a look's quiet `selection` (a
 //! row fill elsewhere) never lowers their contrast. `selection-text`
-//! arrives resolved as the ink on an `accent` plate (the badge mark).
+//! lands in `theme.background`, which no card part reads either (the tile
+//! letter is the foreground or the surface, `style::Accent::on`).
 //! Accepting them keeps the fragment forward-compatible: a role the cards
 //! grow into never refused yesterday's look.
 //!

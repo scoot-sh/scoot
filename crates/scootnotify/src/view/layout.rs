@@ -5,7 +5,7 @@
 //! clock read. Layout runs when the content changes — an arrival, a close,
 //! an expiry, a re-theme — and never per frame: the repaint replays the
 //! stored lines, which is what the zero-allocation pin covers. The time in
-//! each header is absolute and fixed at layout, so no tick wakes the loop.
+//! each header is absolute and written at layout, so no tick wakes the loop.
 //!
 //! A card, top to bottom (logical pixels at the look's text size):
 //!
@@ -165,7 +165,7 @@ pub struct Card {
     pub tile: char,
     /// The app name, ellipsized to the header's room (header text size).
     pub app: Line,
-    /// The arrival time, fixed at layout (header text size).
+    /// The arrival time, written at this layout (header text size).
     pub time: Line,
     /// The close button's hit box (the glyph is centered in it).
     pub close: Rect,
@@ -177,9 +177,6 @@ pub struct Card {
     pub summary: Vec<Line>,
     /// The body, wrapped to at most `body_lines` with an ellipsis.
     pub body: Vec<Line>,
-    /// The content below the header: a left click on the card outside its
-    /// buttons and close invokes `default`, or dismisses without one.
-    pub body_hit: Rect,
     /// At most 4 buttons (`default` is never a button).
     pub buttons: Vec<Button>,
     /// The progress bar fill, 0 to 100 (`value`).
@@ -195,6 +192,43 @@ pub struct Card {
     /// The first button's fill: the accent at the state ladder's selected
     /// step over the card surface, and one hover step more when hovered.
     pub primary: (Color, Color),
+    /// The rest of the card's colors, resolved against the surface here
+    /// so the repaint only reads them.
+    pub inks: Inks,
+}
+
+/// A card's colors past its accent, each resolved once at layout from the
+/// look and the card's urgency: the repaint reads them and blends nothing
+/// it could have mixed ahead of time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Inks {
+    /// The ring: the state ladder's hairline over the surface, or `urgent`
+    /// on a critical card.
+    pub ring: Color,
+    /// The header rule: the hairline over the surface.
+    pub rule: Color,
+    /// A hovered button or close: the ladder's hover over the surface.
+    pub hover: Color,
+    /// The app name and the body ([`Look::body_ink`]).
+    pub body: Color,
+}
+
+impl Inks {
+    /// The colors `look` gives a card of `urgency`.
+    pub fn of(look: &Look, urgency: Urgency) -> Self {
+        let ladder = look.ladder();
+        let rule = look.over_surface(ladder.hairline);
+        Self {
+            ring: if urgency == Urgency::Critical {
+                look.theme.urgent
+            } else {
+                rule
+            },
+            rule,
+            hover: look.over_surface(ladder.hover),
+            body: look.body_ink(),
+        }
+    }
 }
 
 impl Card {
@@ -206,7 +240,6 @@ impl Card {
         rect(&mut self.icon);
         rect(&mut self.close);
         rect(&mut self.rule);
-        rect(&mut self.body_hit);
         self.dot.iter_mut().for_each(&mut rect);
         self.progress_bar.iter_mut().for_each(&mut rect);
         for button in &mut self.buttons {
@@ -254,6 +287,11 @@ pub struct Pill {
     pub x: i64,
     /// The baseline.
     pub baseline: i64,
+    /// The ring and the hovered fill: the hairline and the ladder's hover
+    /// over the surface, resolved at layout like a card's [`Inks`].
+    pub ring: Color,
+    /// See [`Pill::ring`].
+    pub hover: Color,
 }
 
 /// The laid-out stack: the surface size, the visible cards newest on
@@ -525,12 +563,6 @@ pub fn layout_styled(
             width,
             height: h,
         };
-        let body_hit = Rect {
-            x: content_x,
-            y: content_top,
-            width: content_w,
-            height: card_y.saturating_sub(content_top),
-        };
         let accent = card_accent(note, look);
         let primary = (
             look.surface.mix(accent.fill, ladder.selected.alpha),
@@ -555,12 +587,12 @@ pub fn layout_styled(
             dot,
             summary,
             body,
-            body_hit,
             buttons,
             progress: note.value,
             progress_bar,
             accent,
             primary,
+            inks: Inks::of(look, note.urgency),
         });
         y += h + GAP;
     }
@@ -590,6 +622,8 @@ pub fn layout_styled(
             more,
             x: i64::from(x + PILL_PAD_X),
             baseline: meta_m.centered(y, PILL_H),
+            ring: look.over_surface(look.ladder().hairline),
+            hover: look.over_surface(look.ladder().hover),
         }
     });
     let input = cards

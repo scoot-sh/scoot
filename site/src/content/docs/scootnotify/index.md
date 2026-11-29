@@ -36,8 +36,8 @@ ones: a call past the 4 MiB cap gets `LimitsExceeded`, never silence.
   initial on the app's own color; the app name; the arrival time; a
   close button), a hairline, the summary in bold, the body wrapped to
   five lines, the progress bar from `value`, and up to four action
-  buttons, the first one tinted. A left click on the body invokes
-  `default` (or dismisses without one); a button click invokes it; the
+  buttons, the first one tinted. A left click elsewhere on the card,
+  the header included, invokes `default` (or dismisses without one); a button click invokes it; the
   close button and a right click dismiss; "Clear all" and a middle click
   dismiss all. Every pointer target has a `msg` equivalent: `msg
   invoke ID [ACTION]`, `msg dismiss ID` and `msg dismiss --all`.

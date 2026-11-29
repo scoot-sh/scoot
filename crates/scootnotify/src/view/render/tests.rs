@@ -332,3 +332,30 @@ fn the_default_look_paints_the_bytes_it_always_did() {
         "{width}x{height}"
     );
 }
+
+/// The pill is drawn at the cards' opacity: its fill and a card's fill
+/// have the same alpha on a translucent look. Ringless (`border_px = 0`),
+/// since a ring sits opaque under both fills.
+#[test]
+fn the_pill_takes_the_cards_opacity() {
+    let font_text = make_text();
+    let config = Config {
+        border_px: 0,
+        ..Config::default()
+    };
+    let look = Look {
+        opacity: 0.5,
+        ..Look::default()
+    };
+    let (a, b) = (note(1, "One", "x"), note(2, "Two", "y"));
+    let stack = layout::layout(&[&a, &b], &config, &font_text, look.font_size_px, 2_000);
+    let (pixels, width, _) = painted_with(&stack, &look, &config);
+    let alpha = |x: u32, y: u32| pixels[(y as usize * width as usize + x as usize) * 4 + 3];
+    let card = stack.cards[0].rect;
+    let card_alpha = alpha(card.x + 5, card.y + card.height - 3);
+    let pill = stack.pill.as_ref().expect("two cards have a pill").rect;
+    // Just inside the ring at the top middle, above the label.
+    let pill_alpha = alpha(pill.x + pill.width / 2, pill.y + 2);
+    assert!(card_alpha < 255, "the card is translucent: {card_alpha}");
+    assert_eq!(pill_alpha, card_alpha);
+}

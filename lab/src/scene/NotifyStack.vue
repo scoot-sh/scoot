@@ -60,7 +60,10 @@ const emoji = computed(() => aspire.value && t.value.fx("color-emoji") && !!t.va
 
 function accent(c: Card) {
   const nn = n.value
-  if (c.urgency === "critical") return { fill: nn.colors.urgent, ink: "#ffffff" }
+  if (c.urgency === "critical") {
+    const fill = nn.colors.urgent
+    return { fill, ink: contrastRatio(nn.colors.foreground, fill) >= contrastRatio(nn.colors.surface, fill) ? nn.colors.foreground : nn.colors.surface }
+  }
   const own = nn.appAccent ? cardAccent(c.app, nn.colors.surface, nn.colors.foreground) : null
   return own ?? { fill: nn.colors.accent, ink: nn.colors.background }
 }

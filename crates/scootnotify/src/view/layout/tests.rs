@@ -224,7 +224,6 @@ fn an_inset_stack_is_the_same_stack_moved_by_the_pad() {
     };
     for (was, now) in bare.cards.iter().zip(&padded.cards) {
         assert_eq!(now.rect, moved(was.rect));
-        assert_eq!(now.body_hit, moved(was.body_hit));
         assert_eq!(now.progress_bar, was.progress_bar.map(moved));
         assert_eq!(now.id, was.id);
         for (a, b) in was.buttons.iter().zip(&now.buttons) {
@@ -343,9 +342,6 @@ fn the_header_row_lines_up_tile_name_time_and_close() {
         (content_x, content_right - content_x, 1)
     );
     assert!(card.summary[0].baseline > i64::from(card.rule.y + 1 + RULE_BELOW));
-    // The body click target starts under the rule: the header is the
-    // close button's and the card's.
-    assert_eq!(card.body_hit.y, card.rule.y + 1 + RULE_BELOW);
 }
 
 #[test]

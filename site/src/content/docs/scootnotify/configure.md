@@ -103,9 +103,11 @@ through a manual lock.
   foreground at 10% over the card), critical ones `urgent`.
 - `time_format`: how the header writes the arrival time. Type: `"24h"`
   (`21:06`) or `"12h"` (`9:06 PM`). Default: `"24h"`. Example:
-  `time_format = "12h"`. Reload: `msg reload`. The time is in the local
-  zone (`TZ`, else `/etc/localtime`), fixed when the card arrives; a card
-  from an earlier day shows its date (`Nov 27`) instead.
+  `time_format = "12h"`. Reload: `msg reload`. The card shows when it
+  arrived, in the local zone (`TZ`, else `/etc/localtime`). The label is
+  written whenever the stack changes (a card arrives or closes, a reload)
+  and never ticks on its own, so a card from an earlier day shows its date
+  (`Nov 27`) once the stack next changes after midnight.
 - `radius`: the card corner radius in logical pixels. Type: integer, 0
   to 64. Default: unset, which shows the look's `shape.radius` (`8` when
   no look is on). Example: `radius = 12`. Reload: `msg reload`. A value
@@ -311,6 +313,7 @@ false`](../../desktop/notifications/) writes.
 | Ring, critical | `urgent` |
 | App tile and first button | the app's own color (below), or `accent` with `card.app-accent = false`; `urgent` on a critical card |
 | Hovered button, close and pill | `foreground` at 8% over the card |
+| Glow (`shadow = "glow"`) | `border` on low cards, `focus` on normal ones, `urgent` on critical |
 | Progress bar | `accent` over a `dim` track; when `accent` is under 3:1 on `dim`, a track an eighth of the way from `surface` to `foreground` |
 | Link text (underlined, never clickable in v1) | `accent` |
 | Font | `fonts.ui`, found by name (see [Fonts](#fonts)), at `fonts.popup-size` |
@@ -319,6 +322,12 @@ false`](../../desktop/notifications/) writes.
 | Motion | `effects.motion`, `effects.motion-duration-ms`, `effects.motion-bounce`, and `card.enter`, `card.exit` (see [Motion](#motion)) |
 | Accent marker, outline, per-app color | `card.mark`, `card.shape`, `card.app-accent` (see [Card styles](#card-styles)) |
 | Summary weight and spacing | `title.weight`, `title.spacing` (see [Title weight and spacing](#title-weight-and-spacing)) |
+
+`colors.focus` and `colors.border` tint only the glow: they no longer draw
+the ring or outline the buttons. `colors.hover`, `colors.match`,
+`colors.selection`, `colors.selection-text` and `colors.accent-fg` are
+accepted and draw nothing on a card; the hover fills come from the
+foreground, as in the table.
 
 The corner radius is the look's `shape.radius`, unless the file sets
 `radius` (see [Limits](#limits)), which wins. A look that sets no
@@ -471,9 +480,11 @@ Under a stack of two or more cards, a pill on the anchored side reads
 
 The colors come from the state ladder: the hairline is the foreground at
 10% over the card, a hovered button, close or pill the foreground at 8%,
-and the first button the app color at 18% (26% hovered). The ladder is
-resolved against the card's surface once per layout, so the cards stay
-opaque and nothing is blended per frame.
+and the first button the app color at 18% (26% hovered).
+
+A left click anywhere on a card outside its buttons and close button,
+the header included, invokes the notification's `default` action, or
+dismisses the card when it has none.
 
 ### Card styles
 
@@ -510,8 +521,8 @@ the same app is the same color on every run and every machine, and
 `Firefox` and `firefox` share one. The color is an OKLCH hue from the name
 at chroma 0.12; its lightness starts at 0.60 and moves the least it must
 for the tile to reach 3:1 on the card and the letter (the look's
-`foreground` or `background`, whichever reads better) to reach 4.5:1 on
-the tile. Every shipped look meets both for every hue. An app with no name
+`foreground`, or the card's `surface` color, whichever reads better) to
+reach 4.5:1 on the tile. Every shipped look meets both for every hue. An app with no name
 uses the look's `accent`.
 
 | `card.shape` | What it draws |

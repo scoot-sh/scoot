@@ -107,6 +107,7 @@ pub fn paint(
         shadow,
         dev,
         |_| false,
+        0,
     );
 }
 
@@ -152,6 +153,14 @@ pub fn paint_moving(
             shadow,
             dev,
             |id| motion.moving(id),
+            // The pill rides with the last card: where that card is drawn
+            // this frame, the pill sits the same distance below its layout
+            // place, so a restack never leaves it waiting at the target.
+            stack
+                .cards
+                .last()
+                .and_then(|card| motion.pose(card.id, now))
+                .map_or(0, |pose| pose.dy),
         );
     }
     motion.compose(canvas, stack.height, now);
@@ -183,9 +192,7 @@ pub fn paint_layer(
         shadow_of(canvas, shadow, card, config, look, urgency, dev);
     }
     let hover = part.map(|part| Hit::Card(card.id, Some(part)));
-    paint_card(
-        canvas, text, card, config, look, urgency, clip, hover, icons, dev,
-    );
+    paint_card(canvas, text, card, config, look, clip, hover, icons, dev);
 }
 
 /// The shadow under one card: black, or the card's ring color for a glow.
@@ -213,7 +220,8 @@ fn shadow_of(
 }
 
 /// [`paint`] without the clear, skipping the cards `skip` names (the ones
-/// drawn through layers). Every shadow first, then every card.
+/// drawn through layers). Every shadow first, then every card, then the
+/// pill `pill_dy` logical pixels below its layout place.
 #[allow(clippy::too_many_arguments)] // A paint helper, as the bar's own are.
 fn paint_stack(
     canvas: &mut Canvas<'_>,
@@ -227,6 +235,7 @@ fn paint_stack(
     shadow: Option<&Shadow>,
     dev: Dev,
     skip: impl Fn(u32) -> bool,
+    pill_dy: i32,
 ) {
     let clip = Span {
         x: 0,
@@ -239,16 +248,13 @@ fn paint_stack(
         }
     }
     for card in stack.cards.iter().filter(|card| !skip(card.id)) {
-        let urgency = urgencies.get(&card.id).copied().unwrap_or(Urgency::Normal);
-        paint_card(
-            canvas, text, card, config, look, urgency, clip, hover, icons, dev,
-        );
+        paint_card(canvas, text, card, config, look, clip, hover, icons, dev);
     }
     if let Some(pill) = &stack.pill {
         paint_pill(
             canvas,
             text,
-            pill,
+            (pill, pill_dy),
             config,
             look,
             hover == Some(Hit::Pill),
@@ -268,7 +274,6 @@ fn paint_card(
     card: &Card,
     config: &Config,
     look: &Look,
-    urgency: Urgency,
     clip: Span,
     hover: Hover,
     icons: &HashMap<u32, IconBits>,
@@ -276,7 +281,7 @@ fn paint_card(
 ) {
     let em = dev.em(look.font_size_px);
     let meta = dev.em(lay::meta_em(look.font_size_px));
-    let ladder = look.ladder();
+    let inks = card.inks;
     let card_radius = look.card_radius(config.radius);
     let radius = dev.len(card_radius);
     let alpha = (look.opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
@@ -291,7 +296,7 @@ fn paint_card(
         height: rect.height.saturating_sub(2 * inset),
     };
     if config.border_px > 0 {
-        fill_card(canvas, rect, radius, ring(look, urgency), 255);
+        fill_card(canvas, rect, radius, inks.ring, 255);
         fill_gradient(
             canvas,
             inner,
@@ -311,7 +316,7 @@ fn paint_card(
     );
     let part = part_of(hover, card.id);
     paint_tile(canvas, text, card, card_radius, meta, clip, icons, dev);
-    let body_ink = look.body_ink();
+    let body_ink = inks.body;
     paint_line(
         text, canvas, &card.app, body_ink, look, meta, clip, BODY_INK, dev,
     );
@@ -343,7 +348,7 @@ fn paint_card(
         },
         rule.y,
         rule.y + dev.thick(1),
-        look.over_surface(ladder.hairline),
+        inks.rule,
     );
     let title = Ink {
         strikes: look.title_strikes(),
@@ -375,7 +380,7 @@ fn paint_card(
         let fill = match (index, hovered) {
             (0, false) => Some(card.primary.0),
             (0, true) => Some(card.primary.1),
-            (_, true) => Some(look.over_surface(ladder.hover)),
+            (_, true) => Some(inks.hover),
             (_, false) => None,
         };
         paint_button(
@@ -441,15 +446,6 @@ fn paint_mark(
             }
         }
         CardMark::None | CardMark::Badge => {}
-    }
-}
-
-/// The card's ring for `urgency`: `urgent` on a critical card, else the
-/// state ladder's hairline over the surface.
-fn ring(look: &Look, urgency: Urgency) -> Color {
-    match urgency {
-        Urgency::Critical => look.theme.urgent,
-        Urgency::Low | Urgency::Normal => look.over_surface(look.ladder().hairline),
     }
 }
 
@@ -558,7 +554,7 @@ fn paint_close(
             canvas,
             close,
             dev.len(lay::TILE_RADIUS.min(card_radius)),
-            look.over_surface(look.ladder().hover),
+            card.inks.hover,
             255,
         );
     }
@@ -790,53 +786,46 @@ fn paint_button(
     );
 }
 
-/// Paints the "N more · Clear all" pill: a fully round ring in the
-/// hairline around the card surface (the ladder's hover over it while the
+/// Paints the "N more · Clear all" pill `dy` logical pixels below its
+/// layout place: a fully round ring in the hairline around the card
+/// surface at the cards' opacity (the ladder's hover over it while the
 /// pointer is on the pill), "N more · " in `dim` and "Clear all" in the
-/// foreground. The label was formatted at layout (the repaint never
-/// formats).
+/// foreground. The label and the colors were made at layout (the repaint
+/// never formats or mixes).
 #[allow(clippy::too_many_arguments)] // A paint helper, as the bar's own are.
 fn paint_pill(
     canvas: &mut Canvas<'_>,
     text: &mut Text,
-    pill: &lay::Pill,
+    (pill, dy): (&lay::Pill, i32),
     config: &Config,
     look: &Look,
     hovered: bool,
     clip: Span,
     dev: Dev,
 ) {
-    let ladder = look.ladder();
-    let rect = dev.rect(pill.rect);
-    let radius = rect.height / 2;
-    let inset = dev.thick(config.border_px.min(1));
-    canvas.fill_pill(
-        Span {
-            x: rect.x,
-            width: rect.width,
-        },
-        rect.y,
-        rect.y + rect.height,
-        radius,
-        look.over_surface(ladder.hairline),
-    );
-    let fill = if hovered {
-        look.over_surface(ladder.hover)
-    } else {
-        look.surface
+    let moved = Rect {
+        y: (i64::from(pill.rect.y) + i64::from(dy)).clamp(0, i64::from(u32::MAX)) as u32,
+        ..pill.rect
     };
-    canvas.fill_pill(
-        Span {
-            x: rect.x + inset,
-            width: rect.width.saturating_sub(2 * inset),
-        },
-        rect.y + inset,
-        (rect.y + rect.height).saturating_sub(inset),
-        radius.saturating_sub(inset),
-        fill,
-    );
+    let rect = dev.rect(moved);
+    let radius = rect.height / 2;
+    let alpha = (look.opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
+    // As a card: a ring under the fill when the card has one, the fill
+    // alone (at the cards' opacity) when it has none.
+    let inset = dev.thick(config.border_px.min(1));
+    if config.border_px > 0 {
+        fill_card(canvas, rect, radius, pill.ring, 255);
+    }
+    let fill = if hovered { pill.hover } else { look.surface };
+    let inner = Rect {
+        x: rect.x + inset,
+        y: rect.y + inset,
+        width: rect.width.saturating_sub(2 * inset),
+        height: rect.height.saturating_sub(2 * inset),
+    };
+    fill_card(canvas, inner, radius.saturating_sub(inset), fill, alpha);
     let em = dev.em(lay::meta_em(look.font_size_px));
-    let baseline = dev.y(pill.baseline);
+    let baseline = dev.y(pill.baseline + i64::from(dy));
     let mut pen = dev.x(pill.x);
     if !pill.more.is_empty() {
         text.draw(

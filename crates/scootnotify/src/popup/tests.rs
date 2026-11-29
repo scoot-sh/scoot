@@ -169,12 +169,6 @@ fn hit_tests_buttons_before_bodies() {
             },
             summary: Vec::new(),
             body: Vec::new(),
-            body_hit: crate::view::layout::Rect {
-                x: 12,
-                y: 12,
-                width: 336,
-                height: 76,
-            },
             buttons: vec![crate::view::layout::Button {
                 key: "open".to_owned(),
                 rect: crate::view::layout::Rect {
@@ -197,6 +191,7 @@ fn hit_tests_buttons_before_bodies() {
                 scootui::color::Color { r: 0, g: 0, b: 0 },
             ),
             dot: None,
+            inks: crate::view::layout::Inks::of(&Look::default(), Urgency::Normal),
         }],
         hidden: 0,
         pill: Some(crate::view::layout::Pill {
@@ -209,6 +204,8 @@ fn hit_tests_buttons_before_bodies() {
             more: String::new(),
             x: 272,
             baseline: 128,
+            ring: scootui::color::Color { r: 0, g: 0, b: 0 },
+            hover: scootui::color::Color { r: 0, g: 0, b: 0 },
         }),
         input: Vec::new(),
     };

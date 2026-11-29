@@ -323,6 +323,37 @@ fn restack(anchor: Anchor) -> [u64; 3] {
     seen
 }
 
+/// The pill rides with the last card while it restacks: mid-motion its
+/// ring sits as far below its layout place as that card is drawn below its
+/// own, never waiting at the target ahead of the cards.
+#[test]
+fn the_pill_moves_with_the_last_card() {
+    let mut scene = scene(ShadowStyle::None);
+    let before = stack(&mut scene, &[1, 2, 3]);
+    let after = stack(&mut scene, &[1, 3]);
+    let t0 = Instant::now();
+    let mut motion = Motion::new(&tokens(Curve::EaseOut, CardMotion::Fade), Anchor::TopRight);
+    motion.retarget(&before, &after, t0);
+    let last = after.cards.last().unwrap().id;
+    let mid = t0 + Duration::from_millis(100);
+    let dy = motion.pose(last, mid).map_or(0, |pose| pose.dy);
+    assert!(dy > 4, "the last card is still travelling: {dy}");
+    let (pixels, w, _) = frame(&mut scene, &after, &mut motion, t0, 100);
+    let pill = after.pill.as_ref().expect("two cards have a pill");
+    let x = pill.rect.x + pill.rect.width / 2;
+    let at = |y: u32| {
+        let i = (y as usize * w as usize + x as usize) * 4;
+        [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]]
+    };
+    let ring = [pill.ring.b, pill.ring.g, pill.ring.r, 255];
+    assert_eq!(
+        at((pill.rect.y as i32 + dy) as u32),
+        ring,
+        "the ring rides {dy} px down"
+    );
+    assert_ne!(at(pill.rect.y), ring, "nothing waits at the target");
+}
+
 #[test]
 fn a_restack_paints_its_golden_frames_for_both_edges() {
     let top = restack(Anchor::TopRight);
@@ -330,8 +361,8 @@ fn a_restack_paints_its_golden_frames_for_both_edges() {
     assert_eq!(
         top,
         [
-            0x0b21_7efd_4f31_2eef,
-            0xa261_7b6e_20d1_375c,
+            0xe5de_2d2c_8e99_0b05,
+            0x32d9_1cec_b672_10db,
             0xc806_2036_a6d5_eb27
         ]
     );

@@ -524,7 +524,8 @@ impl App {
     }
 
     /// What the pointer is on: a laid-out card and the button or close
-    /// within it, or the pill. A card in motion is hit where it is seen,
+    /// within it, or the pill. Anywhere else on a card, the header
+    /// included, is the body: a left click there invokes `default`. A card in motion is hit where it is seen,
     /// not where the layout will put it: the pointer is mapped back through
     /// the card's pose first.
     fn hit(&self) -> Hover {
