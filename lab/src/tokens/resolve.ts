@@ -392,7 +392,7 @@ export function notifyLook(look: Look, r: ResolvedLook): NotifyLook {
     exit: str(a["card.exit"], "fade"),
     mark: str(a["card.mark"], "none"),
     shape: str(a["card.shape"], "rounded"),
-    appAccent: bool(a["card.app-accent"], false),
+    appAccent: bool(a["card.app-accent"], true),
     titleWeight: num(a["title.weight"], 700),
     titleSpacing: num(a["title.spacing"], 0),
   }

@@ -6,6 +6,7 @@
 //! over their inputs (no Wayland, no filesystem, no clock), so the
 //! geometry is a unit test and the repaint a pixel test.
 
+pub mod clock;
 pub mod dev;
 pub mod layout;
 pub mod motion;

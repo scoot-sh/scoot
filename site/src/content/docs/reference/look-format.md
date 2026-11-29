@@ -167,7 +167,7 @@ value gets only a length check.
 | `scootnotify` `card.enter`, `card.exit` | `slide`, `fade`, `scale` or `drop` |
 | `scootnotify` `card.mark` | `none`, `stripe`, `dot` or `badge` |
 | `scootnotify` `card.shape` | `rounded` or `pill` |
-| `scootnotify` `card.app-accent` | `true` or `false` |
+| `scootnotify` `card.app-accent` | `true` (default) or `false` |
 | `scootnotify` `title.weight` | whole number, 100 to 900 |
 | `scootnotify` `title.spacing` | whole number, -2 to 8 |
 

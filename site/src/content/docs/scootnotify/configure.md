@@ -4,8 +4,8 @@ description: "Popup placement, timeouts, urgency, and the look layer."
 ---
 
 How the cards look, where they land, and how long they stay. Every size
-here is in logical pixels, drawn at the output's scale: `width_px = 360`
-is 360 pixels on a 1x output and 720 on a 2x one. The file
+here is in logical pixels, drawn at the output's scale: `width_px = 380`
+is 380 pixels on a 1x output and 760 on a 2x one. The file
 is `$XDG_CONFIG_HOME/scoot/notify.toml`; every key is optional, and a
 missing file is the built-in defaults. A typo'd key refuses the whole
 file at start (the daemon runs on defaults and says why); `daemon
@@ -16,13 +16,14 @@ scootnotify daemon --check --config ./notify.toml
 ```
 
 ```toml
-width_px = 360
+width_px = 380
 max_visible = 5
 margin_px = 12
 anchor = "top-right"
 # output = "HDMI-1"
 body_lines = 5
-border_px = 2
+time_format = "24h"
+border_px = 1
 # radius = 8
 pause_when_idle_secs = 60
 timeout_low_ms = 5000
@@ -42,7 +43,7 @@ To move the stack, set where it anchors and how far it stands off the
 edges:
 
 - `width_px`: the card width in logical pixels. Type: integer, 10 to
-  1024. Default: `360`. Example: `width_px = 400`. Reload: `msg reload`.
+  1024. Default: `380`. Example: `width_px = 400`. Reload: `msg reload`.
 - `margin_px`: the stack's distance from the screen edges in logical
   pixels. Type: integer, 0 to 128. Default: `12`. Example:
   `margin_px = 24`. Reload: `msg reload`.
@@ -90,16 +91,23 @@ through a manual lock.
 
 ## Limits
 
-- `max_visible`: cards on screen at once; past it a "+N more" pill
-  covers the rest. Type: integer, 1 to 16. Default: `5`. Example:
-  `max_visible = 3`. Reload: `msg reload`.
+- `max_visible`: cards on screen at once; the pill under the stack
+  counts the rest ("3 more · Clear all"). Type: integer, 1 to 16.
+  Default: `5`. Example: `max_visible = 3`. Reload: `msg reload`.
 - `body_lines`: body lines per card before the ellipsis. Type:
   integer, 1 to 16. Default: `5`. Example: `body_lines = 8`. Reload:
   `msg reload`.
-- `border_px`: the urgency border width in logical pixels (0 draws
-  none). Type: integer, 0 to 8. Default: `2`. Example: `border_px =
-  3`. Reload: `msg reload`. Low draws `border`, normal `focus`, critical
-  `urgent`.
+- `border_px`: the card ring's width in logical pixels (0 draws
+  none). Type: integer, 0 to 8. Default: `1`. Example: `border_px =
+  2`. Reload: `msg reload`. Low and normal cards draw the hairline (the
+  foreground at 10% over the card), critical ones `urgent`.
+- `time_format`: how the header writes the arrival time. Type: `"24h"`
+  (`21:06`) or `"12h"` (`9:06 PM`). Default: `"24h"`. Example:
+  `time_format = "12h"`. Reload: `msg reload`. The card shows when it
+  arrived, in the local zone (`TZ`, else `/etc/localtime`). The label is
+  written whenever the stack changes (a card arrives or closes, a reload)
+  and never ticks on its own, so a card from an earlier day shows its date
+  (`Nov 27`) once the stack next changes after midnight.
 - `radius`: the card corner radius in logical pixels. Type: integer, 0
   to 64. Default: unset, which shows the look's `shape.radius` (`8` when
   no look is on). Example: `radius = 12`. Reload: `msg reload`. A value
@@ -298,13 +306,15 @@ false`](../../desktop/notifications/) writes.
 | Element | Role |
 |---|---|
 | Card fill | `surface` (default `background`), at `opacity.popups` |
-| Summary, body | `foreground` |
-| App name, age, "+N more" | `dim` |
-| Border, normal | `focus` (default `accent`) |
-| Border, low | `border` (default `dim`) |
-| Border, critical | `urgent` |
+| Summary | `foreground` |
+| Body, app name | `dim`; `foreground` when `dim` is under 4.5:1 on the card |
+| Time, close glyph, "N more" | `dim` |
+| Ring (low, normal) and header rule | the hairline: `foreground` at 10% over the card |
+| Ring, critical | `urgent` |
+| App tile and first button | the app's own color (below), or `accent` with `card.app-accent = false`; `urgent` on a critical card |
+| Hovered button, close and pill | `foreground` at 8% over the card |
+| Glow (`shadow = "glow"`) | `border` on low cards, `focus` on normal ones, `urgent` on critical |
 | Progress bar | `accent` over a `dim` track; when `accent` is under 3:1 on `dim`, a track an eighth of the way from `surface` to `foreground` |
-| Action button outline / hovered fill | `focus` / `hover` |
 | Link text (underlined, never clickable in v1) | `accent` |
 | Font | `fonts.ui`, found by name (see [Fonts](#fonts)), at `fonts.popup-size` |
 | Corners | the file's `radius` if set, else `shape.radius`; or `card.shape` |
@@ -312,6 +322,12 @@ false`](../../desktop/notifications/) writes.
 | Motion | `effects.motion`, `effects.motion-duration-ms`, `effects.motion-bounce`, and `card.enter`, `card.exit` (see [Motion](#motion)) |
 | Accent marker, outline, per-app color | `card.mark`, `card.shape`, `card.app-accent` (see [Card styles](#card-styles)) |
 | Summary weight and spacing | `title.weight`, `title.spacing` (see [Title weight and spacing](#title-weight-and-spacing)) |
+
+`colors.focus` and `colors.border` tint only the glow: they no longer draw
+the ring or outline the buttons. `colors.hover`, `colors.match`,
+`colors.selection`, `colors.selection-text` and `colors.accent-fg` are
+accepted and draw nothing on a card; the hover fills come from the
+foreground, as in the table.
 
 The corner radius is the look's `shape.radius`, unless the file sets
 `radius` (see [Limits](#limits)), which wins. A look that sets no
@@ -407,7 +423,7 @@ card keeps its default.
 | `none` | Nothing. The default; builds and paints nothing. | none |
 | `soft` | A low shadow: 4 px down, 12 px blur, 36% black. | 8 px above, 12 px at the sides, 16 px below |
 | `deep` | A heavy shadow: 10 px down, 28 px blur, 55% black. | 18 px above, 28 px at the sides, 38 px below |
-| `glow` | A 16 px halo, centered, in the card's border color (`border`, `focus` or `urgent` by urgency), at 51%. | 16 px on every side |
+| `glow` | A 16 px halo, centered, in the card's urgency color (`border` low, `focus` normal, `urgent` critical), at 51%. | 16 px on every side |
 
 | `fill` | What it draws |
 |---|---|
@@ -443,19 +459,44 @@ and an `[apps.scootbar]` `shadow` key refuses at validation.
 > below the room (for a top-right stack, 12 px for `soft` and 28 px for
 > `deep`), the cards sit that much further in. Raise `margin_px`, or pick a lighter `shadow`.
 
+### The card
+
+Every card has the same anatomy, whatever the look:
+
+- **Header row**, 20 px: the app's icon on a 20 px tile (or, without an
+  icon, the app's initial on the app's own color), the app name, the
+  arrival time ([`time_format`](#limits)), and a close button with a 22 px
+  click box. A critical card's tile is `!` on `urgent`.
+- **Hairline** under the header, in the ring's color.
+- **Summary** in bold (two lines at most) and the **body** (`body_lines`).
+- **Progress bar** from the `value` hint, round-ended.
+- **Buttons**, up to four, each as wide as its label (an equal share each,
+  ellipsized, when they do not fit one row). The first is tinted with the
+  app's color; the others are their label alone until hovered.
+
+Under a stack of two or more cards, a pill on the anchored side reads
+"Clear all", with the count of cards past `max_visible` before it ("3 more
+· Clear all"). A click on it dismisses every card (reason 2).
+
+The colors come from the state ladder: the hairline is the foreground at
+10% over the card, a hovered button, close or pill the foreground at 8%,
+and the first button the app color at 18% (26% hovered).
+
+A left click anywhere on a card outside its buttons and close button,
+the header included, invokes the notification's `default` action, or
+dismisses the card when it has none.
+
 ### Card styles
 
-A look can mark each card with an accent, give the cards a pill outline
-and color each app's cards differently. All three are off by default.
-In every look, a progress bar or buttons on a card with an icon start
-below the icon, so such a card (a volume OSD, say) is up to 24 px taller.
-They are notifier keys, in the look's `[apps.scootnotify]` table, quoted:
+A look can mark each card with an accent, give the cards a pill outline,
+and choose between each app's own color and the look's `accent`. They are
+notifier keys, in the look's `[apps.scootnotify]` table, quoted:
 
 ```toml
 [apps.scootnotify]
 "card.mark" = "stripe"      # none | stripe | dot | badge
 "card.shape" = "pill"       # rounded | pill
-"card.app-accent" = true    # true | false
+"card.app-accent" = false   # true (default) | false
 ```
 
 The look renders them into `notify.toml` as a `[card]` table with
@@ -467,32 +508,30 @@ key keeps its default.
 | `card.mark` | What it draws |
 |---|---|
 | `none` | No marker. The default. |
-| `stripe` | A 3 px bar down the card's leading (left) edge, just inside the border, cut by the card's rounded corners. Takes no room. |
-| `dot` | An 8 px dot before the app name on the `app · age` line. The text moves 14 px right to make room; the card does not grow. |
-| `badge` | The icon slot on a tinted tile. A card with no icon gets the slot too, showing the app's initial, so every card is 48 px tall at least and its text starts 58 px in. |
+| `stripe` | A 3 px bar down the card's leading (left) edge, just inside the ring, cut by the card's rounded corners. Takes no room. |
+| `dot` | An 8 px dot in the header, between the tile and the app name. The name moves 14 px right to make room; the card does not grow. |
+| `badge` | Nothing more: every card already has the tile. Accepted so older looks keep validating. |
 
-The marker's color is the look's `accent`. With `card.app-accent` on it
-is the app's own color instead (below).
+The marker's color is the card's accent: the app's own color, or the
+look's `accent` with `card.app-accent = false`, or `urgent` on a
+critical card.
 
-`card.app-accent` gives every app a color hashed from its name: the same
-app is the same color on every run and every machine, and `Firefox` and
-`firefox` share one. The hue is spread around the wheel at medium
-saturation and lightness, then darkened (on a light-on-dark look) or
-lightened (on a dark-on-light one) until the look's `foreground` reaches
-a 4.5:1 contrast ratio on it, WCAG AA for normal text. That is what makes
-the letter on a `badge` tile readable; on a dark look it also means
-accents are deep rather than bright. An app with no name has no accent and
-uses the look's `accent`. `card.app-accent` with `card.mark = "none"`
-draws nothing.
+`card.app-accent` (on by default) gives every app a color from its name:
+the same app is the same color on every run and every machine, and
+`Firefox` and `firefox` share one. The color is an OKLCH hue from the name
+at chroma 0.12; its lightness starts at 0.60 and moves the least it must
+for the tile to reach 3:1 on the card and the letter (the look's
+`foreground`, or the card's `surface` color, whichever reads better) to
+reach 4.5:1 on the tile. Every shipped look meets both for every hue. An app with no name
+uses the look's `accent`.
 
 | `card.shape` | What it draws |
 |---|---|
 | `rounded` | The corner radius from the config file, else the look's. The default. |
-| `pill` | Ends rounded to half the card's height, to at most a 36 px radius: a one- or two-line card is a true pill, a tall one keeps round ends of that size. The content moves 8 px further in on each side so text, the progress bar and the buttons stay clear of the curve. The shadow follows the shape. |
+| `pill` | Ends rounded to half the card's height, to at most a 36 px radius: a short card is a true pill, a tall one keeps round ends of that size. The content moves 8 px further in on each side so it stays clear of the curve. The shadow follows the shape. |
 
 A `stripe` on a `pill` shows only where the curved end is nearly
-straight, a short sliver at its middle; `dot` and `badge` suit a pill
-better.
+straight, a short sliver at its middle; `dot` suits a pill better.
 
 A card that is moving carries its marker with it, and the marker, the
 tile and the pill are all inside the card's shadow and clipped by its
@@ -508,14 +547,14 @@ or dismissing the card. The card's shadow takes none either.
 > `dot` and `badge`. Check `<state>/look/notify.toml` for a `[card]`
 > table, and that the config has no `look = false`.
 
-> **Symptom:** every app's marker is the same color.
-> `card.app-accent` is off, or the app's name is empty (`msg list --json`
-> shows the `app_name` the sender gave).
+> **Symptom:** every app's tile is the same color.
+> The look or `notify.toml` sets `card.app-accent = false`, or the app's
+> name is empty (`msg list --json` shows the `app_name` the sender gave).
 
-> **Symptom:** the dot or the badge crowds the text.
-> Both reserve room at layout, so a look swap needs a daemon that
-> re-laid out the cards: `scoot look apply` does, and plain `msg reload
-> --look` does too.
+> **Symptom:** the header shows the wrong time.
+> The time is in the zone `TZ` names, else `/etc/localtime`'s, read when
+> the daemon starts and again when that file changes. Check `TZ` in the
+> daemon's environment (`systemctl --user show-environment`).
 
 ### Fonts
 
@@ -573,10 +612,10 @@ look reload.
 
 ### Title weight and spacing
 
-The summary (the first, bold line of a card) can be set apart from the
+The summary (the bold line under the header) can be set apart from the
 body. `title.weight` and `title.spacing` apply to the summary only; the
-`app · age` line and the body keep their weight, and bold inside a body
-keeps drawing bold.
+header and the body keep their weight, and bold inside a body keeps
+drawing bold.
 
 ```toml
 [apps.scootnotify]

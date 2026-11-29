@@ -262,14 +262,16 @@ fn dump(name: &str, pixels: &[u8], w: u32, h: u32) {
 #[test]
 fn each_entrance_paints_its_golden_frames() {
     let rest = entrance(CardMotion::Fade)[3];
-    for (style, goldens) in [
+    let styles = [
         (CardMotion::Fade, GOLDEN_FADE),
         (CardMotion::Slide, GOLDEN_SLIDE),
         (CardMotion::Scale, GOLDEN_SCALE),
         (CardMotion::Drop, GOLDEN_DROP),
-    ] {
-        let seen = entrance(style);
-        assert_eq!(seen, goldens, "{style:?}");
+    ];
+    let seen: Vec<_> = styles.iter().map(|(style, _)| entrance(*style)).collect();
+    let want: Vec<_> = styles.iter().map(|(_, goldens)| *goldens).collect();
+    assert_eq!(seen, want);
+    for ((style, _), seen) in styles.iter().zip(seen) {
         // Every entrance starts invisible and ends on the same bytes.
         assert_eq!(seen[0], entrance(CardMotion::Fade)[0], "{style:?}");
         assert_eq!(seen[3], rest, "{style:?}");
@@ -278,28 +280,28 @@ fn each_entrance_paints_its_golden_frames() {
 }
 
 const GOLDEN_FADE: [u64; 4] = [
-    0xfa32_d706_003d_8325,
-    0xf41b_fe3e_f92f_7f14,
-    0x1eec_1af6_257f_fab5,
-    0x1eb7_6945_e99a_2081,
+    0x4a03_1755_2a6e_2165,
+    0x2091_aefe_630d_fb8a,
+    0xc154_8baf_cfa2_4eae,
+    0x6544_3395_822d_82fa,
 ];
 const GOLDEN_SLIDE: [u64; 4] = [
-    0xfa32_d706_003d_8325,
-    0xdfa9_33b3_4082_2940,
-    0x57e0_3e11_15ff_1715,
-    0x1eb7_6945_e99a_2081,
+    0x4a03_1755_2a6e_2165,
+    0xa104_b0b7_647e_d3aa,
+    0x378d_f796_85fb_273e,
+    0x6544_3395_822d_82fa,
 ];
 const GOLDEN_SCALE: [u64; 4] = [
-    0xfa32_d706_003d_8325,
-    0xe2d2_9390_0257_1ecf,
-    0x1eec_1af6_257f_fab5,
-    0x1eb7_6945_e99a_2081,
+    0x4a03_1755_2a6e_2165,
+    0x397a_6b65_1117_7243,
+    0xc154_8baf_cfa2_4eae,
+    0x6544_3395_822d_82fa,
 ];
 const GOLDEN_DROP: [u64; 4] = [
-    0xfa32_d706_003d_8325,
-    0x98f2_2e24_a0c1_ebc4,
-    0x17db_b2d0_4215_7ab5,
-    0x1eb7_6945_e99a_2081,
+    0x4a03_1755_2a6e_2165,
+    0xb928_ae7b_3325_7d5a,
+    0xef6f_9879_787c_4d6e,
+    0x6544_3395_822d_82fa,
 ];
 
 /// The frames of closing card 2 out of three: card 1 settles up while 2
@@ -321,6 +323,37 @@ fn restack(anchor: Anchor) -> [u64; 3] {
     seen
 }
 
+/// The pill rides with the last card while it restacks: mid-motion its
+/// ring sits as far below its layout place as that card is drawn below its
+/// own, never waiting at the target ahead of the cards.
+#[test]
+fn the_pill_moves_with_the_last_card() {
+    let mut scene = scene(ShadowStyle::None);
+    let before = stack(&mut scene, &[1, 2, 3]);
+    let after = stack(&mut scene, &[1, 3]);
+    let t0 = Instant::now();
+    let mut motion = Motion::new(&tokens(Curve::EaseOut, CardMotion::Fade), Anchor::TopRight);
+    motion.retarget(&before, &after, t0);
+    let last = after.cards.last().unwrap().id;
+    let mid = t0 + Duration::from_millis(100);
+    let dy = motion.pose(last, mid).map_or(0, |pose| pose.dy);
+    assert!(dy > 4, "the last card is still travelling: {dy}");
+    let (pixels, w, _) = frame(&mut scene, &after, &mut motion, t0, 100);
+    let pill = after.pill.as_ref().expect("two cards have a pill");
+    let x = pill.rect.x + pill.rect.width / 2;
+    let at = |y: u32| {
+        let i = (y as usize * w as usize + x as usize) * 4;
+        [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]]
+    };
+    let ring = [pill.ring.b, pill.ring.g, pill.ring.r, 255];
+    assert_eq!(
+        at((pill.rect.y as i32 + dy) as u32),
+        ring,
+        "the ring rides {dy} px down"
+    );
+    assert_ne!(at(pill.rect.y), ring, "nothing waits at the target");
+}
+
 #[test]
 fn a_restack_paints_its_golden_frames_for_both_edges() {
     let top = restack(Anchor::TopRight);
@@ -328,17 +361,17 @@ fn a_restack_paints_its_golden_frames_for_both_edges() {
     assert_eq!(
         top,
         [
-            0xb2ef_9be1_95db_a1ec,
-            0x1f9c_fcc6_0daf_a815,
-            0x8ae6_25c6_697a_4bdd
+            0xe5de_2d2c_8e99_0b05,
+            0x32d9_1cec_b672_10db,
+            0xc806_2036_a6d5_eb27
         ]
     );
     assert_eq!(
         bottom,
         [
-            0x2d17_0f8c_dc40_c764,
-            0x4b8e_99c5_6421_126d,
-            0x8ae6_25c6_697a_4bdd
+            0xd310_f699_d8e6_ddc5,
+            0xd43c_a963_5e0e_3593,
+            0xc806_2036_a6d5_eb27
         ]
     );
     // The last frame is the landed stack: the static paint of the layout.
@@ -441,11 +474,11 @@ fn a_hovered_button_repaints_a_moving_card_once() {
     assert_eq!(painted.get(), 1, "the first paint");
     run(&mut motion, None);
     assert_eq!(painted.get(), 1, "nothing changed: no repaint");
-    run(&mut motion, Some((1, Some(0))));
+    run(&mut motion, Some(Hit::Card(1, Some(Part::Button(0)))));
     assert_eq!(painted.get(), 2, "the button became hovered");
-    run(&mut motion, Some((1, Some(0))));
+    run(&mut motion, Some(Hit::Card(1, Some(Part::Button(0)))));
     assert_eq!(painted.get(), 2);
-    run(&mut motion, Some((9, Some(0))));
+    run(&mut motion, Some(Hit::Card(9, Some(Part::Button(0)))));
     assert_eq!(painted.get(), 3, "another card's hover is not this card's");
 }
 

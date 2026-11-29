@@ -6,9 +6,7 @@
 //! device pixels at 1x and 6 at 2x.
 //!
 //! Everything here is read once with the look and applied at layout, never
-//! per frame. A look that sets none of it paints what it always did;
-//! the one layout change that reaches every look is that a bar or buttons
-//! now start below a taller icon slot.
+//! per frame.
 
 use scootui::color::Color;
 
@@ -41,8 +39,8 @@ pub enum CardMark {
     Stripe,
     /// A dot before the app name on the meta line.
     Dot,
-    /// The icon slot on a tinted tile; a card with no icon gets the
-    /// app's initial there.
+    /// The tile every card's header already has: accepted so older looks
+    /// keep validating, and draws nothing more.
     Badge,
 }
 
@@ -93,76 +91,121 @@ pub fn title_strikes(weight: u16) -> u8 {
     }
 }
 
-/// The mid-tone hue an app's cards carry, from its name: stable across
-/// runs and machines (a fixed hash, not a seeded one), case-insensitive in
-/// ASCII, and moved toward black or white until `ink` drawn on it reaches
-/// [`ACCENT_CONTRAST`]. `None` for a name with nothing in it, which has no
+/// An app's tile color and the ink its letter is drawn in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Accent {
+    /// The tile, the stripe or dot, and the first button's tint.
+    pub fill: Color,
+    /// The letter on the tile: the look's foreground, or the card surface
+    /// (a letter cut out of the tile), whichever reads better on `fill`.
+    pub ink: Color,
+}
+
+impl Accent {
+    /// `fill` with the better of `fg` and `surface` as its ink.
+    pub fn on(fill: Color, fg: Color, surface: Color) -> Self {
+        let ink = if fg.contrast_ratio(fill) >= surface.contrast_ratio(fill) {
+            fg
+        } else {
+            surface
+        };
+        Self { fill, ink }
+    }
+}
+
+/// The accent's OKLCH chroma: colorful enough to tell apps apart, quiet
+/// enough to sit on any look.
+pub const ACCENT_CHROMA: f64 = 0.12;
+/// The contrast an app tile keeps against the card surface (WCAG's 3:1
+/// for a graphical object).
+pub const TILE_CONTRAST: f64 = 3.0;
+
+/// The color an app's cards carry, from its name: `oklch(L, 0.12, hue)`
+/// with the hue from [`name_hash`], stable across runs and machines and
+/// case-insensitive in ASCII. `L` is the lightness nearest 0.60 (0.30 to
+/// 0.85 in 0.01 steps, nearer first, the darker first on a tie) at which
+/// the tile reaches [`TILE_CONTRAST`] on `surface` and the better of `fg`
+/// and `surface` reaches [`ACCENT_CONTRAST`] on the tile. A look where no
+/// lightness meets both (a mid-gray card) gets the first candidate, with
+/// its better ink. `None` for a name with nothing in it, which has no
 /// identity to color.
 ///
-/// The ink picks the direction: light ink darkens the color, dark ink
-/// lightens it. Either direction reaches the target before it runs out
-/// (black or white against any ink is at least the square root of 21,
-/// about 4.58, away), so the search always ends on a color that passes.
-pub fn app_accent(app: &str, ink: Color) -> Option<Color> {
+/// Computed once per card at layout, never per frame. The design lab's
+/// `cardAccent` (`lab/src/tokens/notify.ts`) is the twin: same hash,
+/// same search, same gamut mapping (`scoot_look`'s OKLab).
+pub fn app_accent(app: &str, surface: Color, fg: Color) -> Option<Accent> {
     if app.trim().is_empty() {
         return None;
     }
-    let hue = (name_hash(app) % 360) as f32;
-    let base = hsl(hue, 0.55, 0.50);
-    let toward = if ink.contrast_ratio(BLACK) > ink.contrast_ratio(WHITE) {
-        BLACK
-    } else {
-        WHITE
-    };
-    let steps = (0..=255u8).step_by(8).chain(std::iter::once(255));
-    steps
-        .map(|t| base.mix(toward, t))
-        .find(|color| ink.contrast_ratio(*color) >= ACCENT_CONTRAST)
+    Some(accent_for_hue(name_hash(app) % 360, surface, fg))
 }
 
-const BLACK: Color = Color { r: 0, g: 0, b: 0 };
-const WHITE: Color = Color {
-    r: 255,
-    g: 255,
-    b: 255,
-};
-
-/// FNV-1a over the name's ASCII-lowercased bytes, then the splitmix64
-/// finalizer: FNV alone leaves short, similar names (`app1`, `app2`) in
-/// neighboring low bits, and the hue is read from those.
-fn name_hash(name: &str) -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in name.trim().bytes() {
-        hash ^= u64::from(byte.to_ascii_lowercase());
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+/// [`app_accent`]'s search for one hue, 0 to 359 degrees.
+pub fn accent_for_hue(hue: u32, surface: Color, fg: Color) -> Accent {
+    let hue = f64::from(hue % 360);
+    let mut first = None;
+    for step in 0..=60i32 {
+        let k = (step + 1) / 2 * if step % 2 == 1 { -1 } else { 1 };
+        let centi = 60 + k;
+        if !(30..=85).contains(&centi) {
+            continue;
+        }
+        let fill = oklch(f64::from(centi) / 100.0, ACCENT_CHROMA, hue);
+        let accent = Accent::on(fill, fg, surface);
+        if fill.contrast_ratio(surface) >= TILE_CONTRAST
+            && accent.ink.contrast_ratio(fill) >= ACCENT_CONTRAST
+        {
+            return accent;
+        }
+        first.get_or_insert(accent);
     }
-    hash ^= hash >> 30;
-    hash = hash.wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    hash ^= hash >> 27;
-    hash = hash.wrapping_mul(0x94d0_49bb_1331_11eb);
-    hash ^ (hash >> 31)
+    // Step 0 is L 0.60, inside the range: `first` is always set.
+    first.unwrap_or_else(|| Accent::on(oklch(0.6, ACCENT_CHROMA, hue), fg, surface))
 }
 
-/// HSL (`hue` in degrees, 0 to 360; `s` and `l` 0 to 1) as a color.
-/// Plain `f32` arithmetic: the same bits on every platform.
-fn hsl(hue: f32, s: f32, l: f32) -> Color {
-    let chroma = (1.0 - (2.0 * l - 1.0).abs()) * s;
-    let sector = hue / 60.0;
-    let second = chroma * (1.0 - (sector % 2.0 - 1.0).abs());
-    let (r, g, b) = match sector as u32 {
-        0 => (chroma, second, 0.0),
-        1 => (second, chroma, 0.0),
-        2 => (0.0, chroma, second),
-        3 => (0.0, second, chroma),
-        4 => (second, 0.0, chroma),
-        _ => (chroma, 0.0, second),
-    };
-    let offset = l - chroma / 2.0;
-    let byte = |c: f32| ((c + offset).clamp(0.0, 1.0) * 255.0).round() as u8;
+/// FNV-1a (32-bit) over the name's trimmed, ASCII-lowercased bytes, then
+/// murmur3's `fmix32` finalizer: FNV alone leaves short, similar names
+/// (`app1`, `app2`) in neighboring low bits, and the hue is read from
+/// those. 32-bit so the lab's twin needs only `Math.imul`.
+pub fn name_hash(name: &str) -> u32 {
+    let mut hash: u32 = 0x811c_9dc5;
+    for byte in name.trim().bytes() {
+        hash ^= u32::from(byte.to_ascii_lowercase());
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    hash ^= hash >> 16;
+    hash = hash.wrapping_mul(0x85eb_ca6b);
+    hash ^= hash >> 13;
+    hash = hash.wrapping_mul(0xc2b2_ae35);
+    hash ^ (hash >> 16)
+}
+
+/// OKLCH (`l` 0 to 1, `c` chroma, `h` degrees) as an sRGB color, mapped
+/// into gamut by lowering the chroma at fixed lightness and hue (24 steps
+/// of bisection), as the lab's `oklchToHex` maps it.
+pub fn oklch(l: f64, c: f64, h: f64) -> Color {
+    use scoot_look::from_image::oklab::{linear_to_srgb_byte, oklab_to_linear};
+    let l = l.clamp(0.0, 1.0);
+    let rad = h * std::f64::consts::PI / 180.0;
+    let at = |chroma: f64| oklab_to_linear(l, chroma * rad.cos(), chroma * rad.sin());
+    let inside = |rgb: [f64; 3]| rgb.iter().all(|v| (-1e-4..=1.0 + 1e-4).contains(v));
+    let mut rgb = at(c);
+    if !inside(rgb) {
+        let (mut lo, mut hi) = (0.0, c);
+        for _ in 0..24 {
+            let mid = (lo + hi) / 2.0;
+            if inside(at(mid)) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        rgb = at(lo);
+    }
     Color {
-        r: byte(r),
-        g: byte(g),
-        b: byte(b),
+        r: linear_to_srgb_byte(rgb[0]),
+        g: linear_to_srgb_byte(rgb[1]),
+        b: linear_to_srgb_byte(rgb[2]),
     }
 }
 

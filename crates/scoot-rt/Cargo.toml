@@ -1,6 +1,6 @@
 [package]
 name = "scoot-rt"
-description = "The leaf scootui, scoot-dbus and the compositor depend on: panic-free printing, the runtime directory and the shared easing curves"
+description = "The leaf scootui, scoot-dbus and the compositor depend on: panic-free printing, the runtime directory, the shared easing curves and the local time zone"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,4 +8,4 @@ license.workspace = true
 publish = false
 
 [dependencies]
-rustix = { version = "1", default-features = false, features = ["std", "process"] }
+rustix = { version = "1", default-features = false, features = ["std", "process", "fs"] }

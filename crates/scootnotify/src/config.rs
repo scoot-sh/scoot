@@ -27,7 +27,7 @@ pub fn default_path() -> PathBuf {
 
 /// The built-in defaults every row below documents: low 5 s, normal 10 s,
 /// critical never (the spec's urgency rule), at most 128 live, a
-/// per-sender bucket of 20 per second bursting to 40; a 360 px card
+/// per-sender bucket of 20 per second bursting to 40; a 380 px card
 /// stack at the top right with a 12 px margin, at most 5 cards, bodies
 /// wrapped to 5 lines, expiry paused after 60 s without input; a history
 /// ring of 64, critical cards showing through DND, no per-update bar
@@ -61,8 +61,8 @@ pub struct Config {
     pub rule: Vec<Rule>,
     /// The card width, in logical pixels.
     pub width_px: u32,
-    /// At most this many cards on screen; past it a "+N more" pill
-    /// covers the rest.
+    /// At most this many cards on screen; past it the "N more · Clear
+    /// all" pill counts the rest.
     pub max_visible: u32,
     /// The stack's distance from the screen edges, in logical pixels.
     pub margin_px: u32,
@@ -75,7 +75,11 @@ pub struct Config {
     pub output: Option<String>,
     /// Body lines per card before the ellipsis.
     pub body_lines: u32,
-    /// The urgency border width, in logical pixels (0 draws none).
+    /// How the card header writes the arrival time: `"24h"` (`21:06`,
+    /// the default) or `"12h"` (`9:06 PM`).
+    pub time_format: TimeFormat,
+    /// The card ring's width, in logical pixels (0 draws none): the
+    /// look's hairline, or `urgent` on a critical card.
     pub border_px: u32,
     /// The card corner radius, in logical pixels, when the file sets one:
     /// `None` leaves it to the look (`Look::radius`), and the built-in 8
@@ -113,6 +117,18 @@ pub struct Config {
     /// The `[title]` table: `weight` and `spacing`, over the look layer
     /// like `effects`.
     pub title: toml::Table,
+}
+
+/// How the card header writes the arrival time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
+pub enum TimeFormat {
+    /// `21:06`.
+    #[default]
+    #[serde(rename = "24h")]
+    H24,
+    /// `9:06 PM`.
+    #[serde(rename = "12h")]
+    H12,
 }
 
 /// The screen corner the stack anchors to: the layer-shell anchor.
@@ -300,13 +316,14 @@ impl Default for Config {
             history_max: 64,
             dnd_allows_critical: true,
             rule: Vec::new(),
-            width_px: 360,
+            width_px: 380,
             max_visible: 5,
             margin_px: 12,
             anchor: Anchor::TopRight,
             output: None,
             body_lines: 5,
-            border_px: 2,
+            time_format: TimeFormat::H24,
+            border_px: 1,
             radius: None,
             pause_when_idle_secs: 60,
             bar_icon_unread: String::new(),

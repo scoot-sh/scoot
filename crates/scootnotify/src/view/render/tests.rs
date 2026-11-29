@@ -92,11 +92,15 @@ fn a_card_has_its_ring_fill_and_ink() {
     assert_eq!(stack.cards.len(), 1);
     let (pixels, width, height) = painted(&stack, &look);
     assert!(height > 0);
-    // The top edge's middle is the normal-urgency ring (`focus`).
-    let focus = look.focus;
+    // The top edge's middle is the ring: the ladder's hairline over the
+    // surface.
+    let ring = look.over_surface(look.ladder().hairline);
+    assert_eq!(at(&pixels, width, width / 2, 0), [ring.r, ring.g, ring.b]);
+    // The row under it is the fill: the ring is one pixel.
+    let surface = look.surface;
     assert_eq!(
         at(&pixels, width, width / 2, 1),
-        [focus.r, focus.g, focus.b]
+        [surface.r, surface.g, surface.b]
     );
     // The content pad is the surface fill.
     let surface = look.surface;
@@ -112,8 +116,8 @@ fn a_card_has_its_ring_fill_and_ink() {
 }
 
 /// The corner radius is the look's, unless the config file sets one: the
-/// pixel 5 px in and 1 px down from the corner is the ring at radius 8
-/// (the built-in) and the desktop behind it at radius 40.
+/// pixel 2 px in and 2 px down from the corner is inside the card at
+/// radius 8 (the built-in) and the desktop behind it at radius 40.
 #[test]
 fn the_cards_radius_is_the_looks_unless_the_file_sets_one() {
     let font_text = make_text();
@@ -125,8 +129,7 @@ fn the_cards_radius_is_the_looks_unless_the_file_sets_one() {
         };
         let stack = layout::layout(&[&single], &config, &font_text, look.font_size_px, 2_000);
         let (pixels, width, _) = painted_with(&stack, look, &config);
-        let ring = look.focus;
-        at(&pixels, width, 5, 1) == [ring.r, ring.g, ring.b]
+        pixels[(2 * width as usize + 2) * 4 + 3] > 128
     };
     let built_in = Look::default();
     let round = Look {
@@ -147,9 +150,10 @@ fn urgency_colors_the_ring() {
     let font_text = make_text();
     let config = Config::default();
     let look = Look::default();
+    let hairline = look.over_surface(look.ladder().hairline);
     for (urgency, ring) in [
-        (Urgency::Low, look.border),
-        (Urgency::Normal, look.focus),
+        (Urgency::Low, hairline),
+        (Urgency::Normal, hairline),
         (Urgency::Critical, look.theme.urgent),
     ] {
         let mut single = note(1, "Hello", "World");
@@ -175,7 +179,7 @@ fn urgency_colors_the_ring() {
             );
         }
         assert_eq!(
-            at(&pixels, stack.width, stack.width / 2, 1),
+            at(&pixels, stack.width, stack.width / 2, 0),
             [ring.r, ring.g, ring.b],
             "{urgency:?}"
         );
@@ -307,7 +311,7 @@ fn default_look_stack() -> (Vec<u8>, u32, u32) {
             &config,
             &look,
             &urgencies,
-            Some((7, Some(0))),
+            Some(Hit::Card(7, Some(Part::Button(0)))),
             &HashMap::new(),
             None,
             Dev::UNIT,
@@ -319,11 +323,39 @@ fn default_look_stack() -> (Vec<u8>, u32, u32) {
 #[test]
 fn the_default_look_paints_the_bytes_it_always_did() {
     let (pixels, width, height) = default_look_stack();
-    // Recorded from the repaint before the depth tokens existed: a look
-    // that opts into nothing must keep painting exactly this.
+    // Recorded from the header-first card's first paint (the default look,
+    // which opts into no depth or motion): a change here is a change to
+    // what every card paints, made on purpose.
     assert_eq!(
         fingerprint(&pixels),
-        0xd689_fb62_65bd_ac76,
+        0x4492_f7a2_1bbf_039c,
         "{width}x{height}"
     );
+}
+
+/// The pill is drawn at the cards' opacity: its fill and a card's fill
+/// have the same alpha on a translucent look. Ringless (`border_px = 0`),
+/// since a ring sits opaque under both fills.
+#[test]
+fn the_pill_takes_the_cards_opacity() {
+    let font_text = make_text();
+    let config = Config {
+        border_px: 0,
+        ..Config::default()
+    };
+    let look = Look {
+        opacity: 0.5,
+        ..Look::default()
+    };
+    let (a, b) = (note(1, "One", "x"), note(2, "Two", "y"));
+    let stack = layout::layout(&[&a, &b], &config, &font_text, look.font_size_px, 2_000);
+    let (pixels, width, _) = painted_with(&stack, &look, &config);
+    let alpha = |x: u32, y: u32| pixels[(y as usize * width as usize + x as usize) * 4 + 3];
+    let card = stack.cards[0].rect;
+    let card_alpha = alpha(card.x + 5, card.y + card.height - 3);
+    let pill = stack.pill.as_ref().expect("two cards have a pill").rect;
+    // Just inside the ring at the top middle, above the label.
+    let pill_alpha = alpha(pill.x + pill.width / 2, pill.y + 2);
+    assert!(card_alpha < 255, "the card is translucent: {card_alpha}");
+    assert_eq!(pill_alpha, card_alpha);
 }

@@ -6,9 +6,11 @@ use scootui::text::Text;
 use super::*;
 use crate::bus::hints::Urgency;
 use crate::bus::notify::Action;
-use crate::config::Config;
+use crate::config::{Anchor, Config};
+use crate::look::Look;
 use crate::model::expiry::Clock;
 use crate::model::store::{Icon, Notification};
+use crate::view::clock::Wall;
 
 fn text() -> Text {
     Text::new(FontArc::new(
@@ -54,7 +56,9 @@ fn newest_is_on_top_and_oldest_below() {
     assert_eq!(stack.cards[1].id, 1);
     assert!(stack.cards[0].rect.y < stack.cards[1].rect.y);
     assert_eq!(stack.hidden, 0);
-    assert!(stack.pill_label.is_empty());
+    // Two live cards: the pill offers Clear all, with nothing hidden.
+    let pill = stack.pill.as_ref().expect("two cards have a pill");
+    assert!(pill.more.is_empty());
 }
 
 #[test]
@@ -70,7 +74,10 @@ fn past_max_visible_a_pill_covers_the_rest() {
     assert_eq!(stack.cards.len(), 2);
     assert_eq!(stack.cards[0].id, 4);
     assert_eq!(stack.hidden, 2);
-    assert_eq!(stack.pill_label, "+2 more");
+    assert_eq!(
+        stack.pill.as_ref().map(|pill| pill.more.as_str()),
+        Some("2 more · ")
+    );
     assert!(stack.height > stack.cards[1].rect.y + stack.cards[1].rect.height);
 }
 
@@ -81,9 +88,13 @@ fn the_input_region_is_the_cards_union() {
     let first = note(1, "a", "first", "one");
     let second = note(2, "b", "second", "two");
     let stack = layout(&[&first, &second], &config, &text, 13.0, 2_000);
-    assert_eq!(stack.input.len(), 2);
+    assert_eq!(stack.input.len(), 3);
     assert_eq!(stack.input[0], stack.cards[0].rect);
     assert_eq!(stack.input[1], stack.cards[1].rect);
+    assert_eq!(
+        Some(stack.input[2]),
+        stack.pill.as_ref().map(|pill| pill.rect)
+    );
     // The gap between the cards is in neither rectangle.
     let gap_y = stack.cards[0].rect.y + stack.cards[0].rect.height;
     assert!(gap_y < stack.cards[1].rect.y);
@@ -117,22 +128,25 @@ fn the_summary_caps_at_two_lines() {
 }
 
 #[test]
-fn the_meta_freezes_the_age() {
+fn the_header_names_the_app_and_fixes_the_time() {
     let text = text();
     let config = Config::default();
     let single = note(1, "mail", "s", "b");
     let early = layout(&[&single], &config, &text, 13.0, 2_000);
     let late = layout(&[&single], &config, &text, 13.0, 2_000_000);
-    let meta = |stack: &Stack| {
-        stack.cards[0]
-            .meta
-            .runs
+    let words = |line: &Line| {
+        line.runs
             .iter()
             .map(|run| run.text.as_str())
             .collect::<String>()
     };
-    assert_eq!(meta(&early), "mail · now");
-    assert_eq!(meta(&late), "mail · 33m");
+    let created = single.created_ms;
+    let want = crate::view::clock::Wall::utc().label(created, 2_000);
+    assert_eq!(words(&early.cards[0].app), "mail");
+    assert_eq!(words(&early.cards[0].time), want);
+    // Absolute: a later layout the same day writes the same time (nothing
+    // ticks, nothing goes stale).
+    assert_eq!(words(&late.cards[0].time), want);
 }
 
 #[test]
@@ -161,7 +175,7 @@ fn an_empty_stack_has_no_size() {
     let text = text();
     let config = Config::default();
     let stack = layout(&[], &config, &text, 13.0, 2_000);
-    assert_eq!((stack.width, stack.height), (360, 0));
+    assert_eq!((stack.width, stack.height), (380, 0));
     assert!(stack.cards.is_empty() && stack.input.is_empty());
 }
 
@@ -210,7 +224,6 @@ fn an_inset_stack_is_the_same_stack_moved_by_the_pad() {
     };
     for (was, now) in bare.cards.iter().zip(&padded.cards) {
         assert_eq!(now.rect, moved(was.rect));
-        assert_eq!(now.body_hit, moved(was.body_hit));
         assert_eq!(now.progress_bar, was.progress_bar.map(moved));
         assert_eq!(now.id, was.id);
         for (a, b) in was.buttons.iter().zip(&now.buttons) {
@@ -220,7 +233,7 @@ fn an_inset_stack_is_the_same_stack_moved_by_the_pad() {
         let lines = |card: &Card| -> Vec<Line> {
             card.summary
                 .iter()
-                .chain([&card.meta])
+                .chain([&card.app, &card.time])
                 .chain(&card.body)
                 .cloned()
                 .collect()
@@ -230,15 +243,26 @@ fn an_inset_stack_is_the_same_stack_moved_by_the_pad() {
             assert_eq!(b.runs, a.runs);
         }
     }
-    // The shadow band clicks through: the input region is the cards.
+    // The shadow band clicks through: the input region is the cards and
+    // the pill, moved with them.
     assert_eq!(
         padded.input,
         padded
             .cards
             .iter()
             .map(|card| card.rect)
+            .chain(padded.pill.as_ref().map(|pill| pill.rect))
             .collect::<Vec<_>>()
     );
+    assert_eq!(
+        padded.pill.as_ref().map(|pill| pill.rect),
+        bare.pill.as_ref().map(|pill| moved(pill.rect))
+    );
+    for (was, now) in bare.cards.iter().zip(&padded.cards) {
+        assert_eq!(now.close, moved(was.close));
+        assert_eq!(now.icon, moved(was.icon));
+        assert_eq!(now.rule, moved(was.rule));
+    }
     // Every card sits wholly inside the padded surface.
     for card in &padded.cards {
         assert!(card.rect.x + card.rect.width + pad.right <= padded.width);
@@ -264,4 +288,227 @@ fn no_pad_and_no_cards_change_nothing() {
         still_empty.height, 0,
         "an empty stack hides, not a padded blank"
     );
+}
+
+fn with_actions(mut n: Notification, labels: &[&str]) -> Notification {
+    n.actions = labels
+        .iter()
+        .enumerate()
+        .map(|(i, label)| Action {
+            key: format!("k{i}"),
+            label: (*label).to_owned(),
+        })
+        .collect();
+    n
+}
+
+#[test]
+fn the_header_row_lines_up_tile_name_time_and_close() {
+    let text = text();
+    let config = Config::default();
+    let single = note(1, "mail", "s", "b");
+    let stack = layout(&[&single], &config, &text, 13.0, 2_000);
+    let card = &stack.cards[0];
+    let top = card.rect.y + config.border_px + PAD;
+    let content_x = config.border_px + PAD;
+    let content_right = config.width_px - content_x;
+    assert_eq!(
+        card.icon,
+        Rect {
+            x: content_x,
+            y: top,
+            width: TILE_PX,
+            height: TILE_PX
+        }
+    );
+    // Close reaches CLOSE_OVERHANG into the pad, centered on the header.
+    assert_eq!(
+        card.close.x + card.close.width,
+        content_right + CLOSE_OVERHANG
+    );
+    assert_eq!(card.close.y + CLOSE_PX / 2, top + HEADER_H / 2);
+    // The time ends a gap before the glyph; the name starts a gap after
+    // the tile.
+    assert!(
+        card.time.x as u32 + text.measure(None, "00:00", meta_em(13.0))
+            <= card.close.x + (CLOSE_PX - CLOSE_GLYPH) / 2 - HEAD_GAP
+    );
+    assert_eq!(card.app.x as u32, content_x + TILE_PX + HEAD_GAP);
+    // The rule sits between the header and the summary, the content width
+    // across.
+    assert_eq!(card.rule.y, top + HEADER_H + RULE_ABOVE);
+    assert_eq!(
+        (card.rule.x, card.rule.width, card.rule.height),
+        (content_x, content_right - content_x, 1)
+    );
+    assert!(card.summary[0].baseline > i64::from(card.rule.y + 1 + RULE_BELOW));
+}
+
+#[test]
+fn a_long_app_name_ellipsizes_before_the_time() {
+    let text = text();
+    let long = note(1, &"x".repeat(400), "s", "b");
+    let stack = layout(&[&long], &Config::default(), &text, 13.0, 2_000);
+    let card = &stack.cards[0];
+    let name: String = card.app.runs.iter().map(|run| run.text.as_str()).collect();
+    assert!(name.ends_with('…'), "{name}");
+    let name_w = text.measure(None, &name, meta_em(13.0));
+    assert!(card.app.x as u32 + name_w + HEAD_GAP <= card.time.x as u32);
+}
+
+#[test]
+fn the_pill_shows_under_two_or_more_and_counts_the_hidden() {
+    let text = text();
+    let config = Config {
+        max_visible: 2,
+        ..Config::default()
+    };
+    let notes: Vec<Notification> = (1..=5).map(|id| note(id, "a", "s", "b")).collect();
+    let refs: Vec<&Notification> = notes.iter().collect();
+    // One card: no pill.
+    let one = layout(&refs[..1], &config, &text, 13.0, 2_000);
+    assert!(one.pill.is_none());
+    assert_eq!(one.height, one.cards[0].rect.height);
+    // Two shown, none hidden: Clear all alone.
+    let two = layout(&refs[..2], &config, &text, 13.0, 2_000);
+    assert_eq!(two.pill.as_ref().map(|p| p.more.as_str()), Some(""));
+    // Five, two shown: "3 more · ".
+    let five = layout(&refs, &config, &text, 13.0, 2_000);
+    let pill = five.pill.as_ref().unwrap();
+    assert_eq!(pill.more, "3 more · ");
+    let last = &five.cards[1].rect;
+    assert_eq!(pill.rect.y, last.y + last.height + GAP);
+    assert_eq!(pill.rect.height, PILL_H);
+    assert_eq!(five.height, pill.rect.y + PILL_H);
+    // On the anchored side: right by default.
+    assert_eq!(pill.rect.x + pill.rect.width, five.width);
+    let left = layout(
+        &refs,
+        &Config {
+            anchor: Anchor::BottomLeft,
+            ..config.clone()
+        },
+        &text,
+        13.0,
+        2_000,
+    );
+    assert_eq!(left.pill.as_ref().unwrap().rect.x, 0);
+}
+
+#[test]
+fn buttons_take_their_labels_width_or_share_the_row() {
+    let text = text();
+    let config = Config::default();
+    let short = with_actions(note(1, "a", "s", "b"), &["Open", "Copy path"]);
+    let stack = layout(&[&short], &config, &text, 13.0, 2_000);
+    let buttons = &stack.cards[0].buttons;
+    assert_eq!(buttons.len(), 2);
+    for button in buttons {
+        let want = text.measure(None, &button.label, button_em(13.0)) + 2 * BUTTON_PAD_X;
+        assert_eq!(button.rect.width, want, "{}", button.label);
+        assert_eq!(button.rect.height, BUTTON_H);
+    }
+    assert_eq!(
+        buttons[1].rect.x,
+        buttons[0].rect.x + buttons[0].rect.width + BUTTON_GAP
+    );
+    // Labels too long for one row: an equal share each, ellipsized, inside
+    // the content.
+    let long_label = "word ".repeat(40);
+    let long = with_actions(
+        note(1, "a", "s", "b"),
+        &[&long_label, &long_label, &long_label, &long_label],
+    );
+    let stack = layout(&[&long], &config, &text, 13.0, 2_000);
+    let buttons = &stack.cards[0].buttons;
+    assert_eq!(buttons.len(), 4);
+    let widths: Vec<u32> = buttons.iter().map(|b| b.rect.width).collect();
+    assert!(widths.windows(2).all(|w| w[0] == w[1]), "{widths:?}");
+    let last = buttons.last().unwrap();
+    assert!(last.rect.x + last.rect.width <= config.width_px - config.border_px - PAD);
+    assert!(buttons.iter().all(|b| b.label.ends_with('…')));
+}
+
+#[test]
+fn a_critical_card_wears_urgent_and_a_warning_tile() {
+    let text = text();
+    let mut critical = note(1, "upower", "Battery low", "5%");
+    critical.urgency = Urgency::Critical;
+    let look = Look::default();
+    let stack = layout_styled(
+        &[&critical],
+        &Config::default(),
+        &text,
+        13.0,
+        2_000,
+        &look,
+        &Wall::utc(),
+    );
+    let card = &stack.cards[0];
+    assert_eq!(card.tile, '!');
+    assert_eq!(card.accent.fill, look.theme.urgent);
+}
+
+#[test]
+fn app_accents_follow_the_look_switch() {
+    let text = text();
+    let single = note(1, "firefox", "s", "b");
+    let on = Look::default();
+    let off = Look {
+        app_accent: false,
+        ..Look::default()
+    };
+    let lay = |look: &Look| {
+        layout_styled(
+            &[&single],
+            &Config::default(),
+            &text,
+            13.0,
+            2_000,
+            look,
+            &Wall::utc(),
+        )
+    };
+    let own = crate::look::style::app_accent("firefox", on.surface, on.theme.foreground).unwrap();
+    assert_eq!(lay(&on).cards[0].accent, own);
+    assert_eq!(lay(&off).cards[0].accent.fill, off.theme.accent);
+    // The first button's tint is the accent on the ladder over the surface.
+    let card = &lay(&on).cards[0];
+    let ladder = on.ladder();
+    assert_eq!(
+        card.primary.0,
+        on.surface.mix(own.fill, ladder.selected.alpha)
+    );
+    assert_ne!(card.primary.0, card.primary.1);
+}
+
+#[test]
+fn a_tiny_or_huge_config_never_overflows() {
+    let text = text();
+    let busy = with_actions(
+        note(1, &"n".repeat(300), &"s".repeat(300), &"b ".repeat(2000)),
+        &["a", "b", "c", "d"],
+    );
+    for width_px in [10, 11, 40, 1024] {
+        for border_px in [0, 8] {
+            let config = Config {
+                width_px,
+                border_px,
+                ..Config::default()
+            };
+            let stack = layout(&[&busy, &busy], &config, &text, 13.0, 2_000);
+            for card in &stack.cards {
+                assert!(card.close.x + card.close.width <= stack.width + CLOSE_OVERHANG + PAD);
+                for button in &card.buttons {
+                    assert!(button.rect.width >= 1);
+                }
+            }
+            assert!(
+                stack
+                    .pill
+                    .as_ref()
+                    .is_none_or(|pill| pill.rect.x + pill.rect.width <= stack.width)
+            );
+        }
+    }
 }

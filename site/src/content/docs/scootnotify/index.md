@@ -5,8 +5,9 @@ description: "The notification daemon — the D-Bus server and its on-demand pop
 
 A notification daemon for scoot and any desktop with a session bus.
 It owns `org.freedesktop.Notifications` and shows the cards on one
-on-demand overlay surface: newest on top, at most five, past that a
-"+N more" pill. The surface exists only while a card shows; an idle
+on-demand overlay surface: newest on top, at most five, and under two
+or more a "Clear all" pill that also counts the cards past five ("3
+more · Clear all"). The surface exists only while a card shows; an idle
 daemon holds no surface and no pixels.
 
 ```sh
@@ -31,11 +32,15 @@ ones: a call past the 4 MiB cap gets `LimitsExceeded`, never silence.
 - Emits `NotificationClosed` with reasons 1 (expired), 2 (dismissed),
   3 (closed) and 4 (evicted). A pointer click emits `ActivationToken`
   first, then `ActionInvoked`.
-- Shows one card per notification: the icon, the summary in bold, the
-  app and age, the body wrapped to five lines, the progress bar from
-  `value`, and up to four action buttons. A left click on the body
-  invokes `default` (or dismisses without one); a button click invokes
-  it; a right click dismisses; a middle click dismisses all.
+- Shows one card per notification: a header row (the app's icon, or its
+  initial on the app's own color; the app name; the arrival time; a
+  close button), a hairline, the summary in bold, the body wrapped to
+  five lines, the progress bar from `value`, and up to four action
+  buttons, the first one tinted. A left click elsewhere on the card,
+  the header included, invokes `default` (or dismisses without one); a button click invokes it; the
+  close button and a right click dismiss; "Clear all" and a middle click
+  dismiss all. Every pointer target has a `msg` equivalent: `msg
+  invoke ID [ACTION]`, `msg dismiss ID` and `msg dismiss --all`.
 - Starts each card's expiry clock on the frame callback that first
   presents it. A card arriving while locked or output-less waits with
   its clock stopped; a card already on screen keeps expiring through a

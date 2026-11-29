@@ -34,15 +34,24 @@ const REQUIRE_BUS: &str = "SCOOTNOTIFY_REQUIRE_DBUS_DAEMON";
 
 /// The headless compositor width: the stack anchors top-right of this.
 const WIDTH: u32 = 1600;
-const FOCUS: &str = "#f9e2af";
+const FOREGROUND: &str = "#cdd6f4";
 const SURFACE: &str = "#1e1e2e";
 
 /// The look every test here runs under: a spring over 300 ms, cards
 /// sliding in from the right edge and fading out.
 const MOTION_LOOK: &str = "motion = \"spring\"\nmotion-duration-ms = 300\nmotion-bounce = 0.5\n[card]\nenter = \"slide\"\nexit = \"fade\"\n";
 
+/// The card ring: the state ladder's hairline (the foreground at 26/255)
+/// over the default surface, which is also the header rule's color.
+fn ring() -> [u8; 3] {
+    let surface = scootui::color::Color::parse(SURFACE).unwrap();
+    let foreground = scootui::color::Color::parse(FOREGROUND).unwrap();
+    let c = surface.mix(foreground, scootui::theme::StateColors::HAIRLINE);
+    [c.r, c.g, c.b]
+}
+
 fn stack_origin() -> (u32, u32) {
-    (WIDTH - 360 - 12, 12)
+    (WIDTH - 380 - 12, 12)
 }
 
 fn bus_or_skip() -> Option<Daemon> {
@@ -197,14 +206,14 @@ fn wait_until(server: &mut Child, log: &Path, what: &str, mut check: impl FnMut(
     }
 }
 
-/// The first row of every run of `FOCUS` down column `x`: a card has two
-/// rings, its top edge and its bottom edge, whatever the ring's width.
+/// The first row of every run of the ring color down column `x`: a card
+/// has three, its top edge, its header rule and its bottom edge.
 fn ring_runs(session: &Session, x: u32) -> Vec<u32> {
     let shot = session.scoot_screenshot(1);
     let mut runs = Vec::new();
     let mut inside = false;
     for y in 0..600 {
-        let ring = shot.at(x, y) == rgb(FOCUS);
+        let ring = shot.at(x, y) == ring();
         if ring && !inside {
             runs.push(y);
         }
@@ -236,7 +245,7 @@ fn a_card_slides_in_lands_and_then_the_stack_is_idle() {
     // Landed: exactly where the static look puts it.
     wait_until(&mut server, &log, "the card landed", || {
         let shot = session.scoot_screenshot(1);
-        shot.at(x0 + 180, y0 + 1) == rgb(FOCUS) && shot.at(x0 + 5, y0 + 30) == rgb(SURFACE)
+        shot.at(x0 + 180, y0) == ring() && shot.at(x0 + 5, y0 + 30) == rgb(SURFACE)
     });
     // Let the last animated frame (and any late callback) drain.
     std::thread::sleep(Duration::from_millis(1_000));
@@ -279,20 +288,20 @@ fn closing_a_card_restacks_the_one_beside_it() {
     let column = x0 + 180;
     let _ = notify(&mut client, &mut server, &log, "First", 311);
     wait_until(&mut server, &log, "the first card", || {
-        session.scoot_screenshot(1).at(column, y0 + 1) == rgb(FOCUS)
+        session.scoot_screenshot(1).at(column, y0) == ring()
     });
     let newest = notify(&mut client, &mut server, &log, "Second", 312);
-    // Two cards at rest: four rings down the column.
+    // Two cards at rest: six runs down the column.
     wait_until(&mut server, &log, "two cards at rest", || {
         std::thread::sleep(Duration::from_millis(400));
-        ring_runs(&session, column).len() == 4
+        ring_runs(&session, column).len() == 6
     });
     close(&mut client, newest, 313);
-    // The first card is now alone at the top: two rings, the first at
+    // The first card is now alone at the top: three runs, the first at
     // the stack's top edge.
     wait_until(&mut server, &log, "the survivor settled at the top", || {
         let rings = ring_runs(&session, column);
-        rings.len() == 2 && rings[0] == y0
+        rings.len() == 3 && rings[0] == y0
     });
     std::thread::sleep(Duration::from_millis(800));
     let frames = frame_requests(&log);
@@ -319,7 +328,7 @@ fn a_burst_of_arrivals_lands_and_goes_idle() {
     // Five cards (the default `max_visible`) at rest: ten rings.
     wait_until(&mut server, &log, "five cards at rest", || {
         std::thread::sleep(Duration::from_millis(500));
-        ring_runs(&session, x0 + 180).len() == 10
+        ring_runs(&session, x0 + 180).len() == 15
     });
     std::thread::sleep(Duration::from_millis(1_000));
     let frames = frame_requests(&log);
@@ -344,13 +353,13 @@ fn the_last_card_fades_out_and_the_surface_goes_away() {
     let pid = server.id();
     let id = notify(&mut client, &mut server, &log, "Only", 321);
     wait_until(&mut server, &log, "the card landed", || {
-        session.scoot_screenshot(1).at(x0 + 180, y0 + 1) == rgb(FOCUS)
+        session.scoot_screenshot(1).at(x0 + 180, y0) == ring()
     });
     std::thread::sleep(Duration::from_millis(600));
     assert!(test_support::shm_mappings_named(pid, "scootnotify") >= 1);
     close(&mut client, id, 322);
     wait_until(&mut server, &log, "the stack gone", || {
-        session.scoot_screenshot(1).at(x0 + 180, y0 + 1) != rgb(FOCUS)
+        session.scoot_screenshot(1).at(x0 + 180, y0) != ring()
     });
     wait_until(&mut server, &log, "the buffers unmapped", || {
         test_support::shm_mappings_named(pid, "scootnotify") == 0

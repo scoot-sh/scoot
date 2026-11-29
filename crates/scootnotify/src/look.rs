@@ -15,25 +15,26 @@
 //! | Element | Role | Field |
 //! |---|---|---|
 //! | Card fill | `surface` (default `background`) | [`Look::surface`] |
-//! | Summary, body | `foreground` | `theme.foreground` |
-//! | App name, age, "+N more" | `dim` | `theme.dim` |
-//! | Border, normal | `focus` (default `accent`) | [`Look::focus`] |
-//! | Border, low | `border` (default `dim`) | [`Look::border`] |
-//! | Border, critical | `urgent` | `theme.urgent` |
+//! | Summary | `foreground` | `theme.foreground` |
+//! | Body, app name | `dim`, or `foreground` under 4.5:1 | [`Look::body_ink`] |
+//! | Time, close glyph, "N more" | `dim` | `theme.dim` |
+//! | Ring (low, normal), header rule | the ladder's hairline over `surface` | [`Look::ladder`], [`Look::over_surface`] |
+//! | Ring, critical | `urgent` | `theme.urgent` |
+//! | Tile, first button tint, mark | the app's accent, else `accent` | `style::app_accent` |
+//! | Hovered button, close, pill | the ladder's hover over `surface` | [`Look::ladder`] |
+//! | Glow (`shadow = "glow"`) | `border` low, `focus` normal, `urgent` critical | [`Look::border`], [`Look::focus`] |
 //! | Progress bar | `accent` over a `dim` track (a quieter track when `accent` sits under 3:1 on `dim`) | `theme.accent`, [`Look::progress_track`] |
-//! | Action button outline / hovered fill | `focus` / `hover` | `Look::focus` / `theme.hover` |
 //! | Link text (underlined) | `accent` | `theme.accent` |
 //!
-//! `accent-fg` and `selection` are allowlisted and grammar-checked but
-//! draw nothing on a card: there is no selected row, and links and the
+//! `hover` and `match` (the card's hover fills come from the state
+//! ladder now), `accent-fg` and `selection` are allowlisted and
+//! grammar-checked but draw nothing on a card: there is no selected row, and links and the
 //! progress bar take `accent` itself, so a look's quiet `selection` (a
 //! row fill elsewhere) never lowers their contrast. `selection-text`
-//! arrives resolved as the ink on an `accent` plate (the badge mark).
+//! lands in `theme.background`, which no card part reads either (the tile
+//! letter is the foreground or the surface, `style::Accent::on`).
 //! Accepting them keeps the fragment forward-compatible: a role the cards
 //! grow into never refused yesterday's look.
-//!
-//! The button hover fill follows `match` when that is overridden apart
-//! from `hover` (`match` defaults to `hover`).
 //!
 //! Two more dotless keys give the cards depth, both optional and both
 //! off by default (a look that sets neither paints exactly what it
@@ -78,7 +79,7 @@ pub use user::apply_user;
 
 use scootui::color::Color;
 use scootui::motion::{Curve, DEFAULT_BOUNCE, DEFAULT_DURATION_MS, Timing};
-use scootui::theme::Theme;
+use scootui::theme::{StateColors, Theme, Tint};
 
 /// The default font size, in logical pixels: the contract's 10 pt
 /// `popup-size` default (`clamp(1, 256, (pt*4+1)/3)`).
@@ -163,9 +164,9 @@ pub struct Look {
     pub theme: Theme,
     /// The card fill (`surface`).
     pub surface: Color,
-    /// The normal-urgency border and button outline (`focus`).
+    /// The normal-urgency glow tint (`focus`, `shadow = "glow"`).
     pub focus: Color,
-    /// The low-urgency border (`border`).
+    /// The low-urgency glow tint (`border`).
     pub border: Color,
     /// The text size in logical pixels (`font-size`, 1 to 256).
     pub font_size_px: f32,
@@ -240,6 +241,33 @@ impl Look {
         self.title_spacing as f32
     }
 
+    /// The state ladder the card's hairlines and hover fills are drawn
+    /// from: the look's own `[state]` when its theme carries one, else the
+    /// default ladder of the foreground (`scootui`'s `StateColors::ladder`).
+    pub fn ladder(&self) -> StateColors {
+        self.theme
+            .state
+            .unwrap_or_else(|| StateColors::ladder(self.theme.foreground))
+    }
+
+    /// `tint` as it reads over the opaque card surface: the ring, the
+    /// header rule and the hover fills are resolved once against the
+    /// surface, so no pixel is blended at paint.
+    pub fn over_surface(&self, tint: Tint) -> Color {
+        self.surface.mix(tint.color, tint.alpha)
+    }
+
+    /// The body and app-name ink: `dim` where it reads at 4.5:1 on the
+    /// surface, else the foreground (a look whose `dim` is too faint for
+    /// running text keeps it legible).
+    pub fn body_ink(&self) -> Color {
+        if self.theme.dim.contrast_ratio(self.surface) >= style::ACCENT_CONTRAST {
+            self.theme.dim
+        } else {
+            self.theme.foreground
+        }
+    }
+
     /// The card fill's top and bottom colors ([`FillStyle::stops`] over
     /// `surface`): the light is at the top whatever the look's polarity,
     /// and the shift is small enough that the text keeps its contrast
@@ -268,7 +296,7 @@ impl Default for Look {
             motion: MotionTokens::default(),
             mark: CardMark::None,
             shape: CardShape::Rounded,
-            app_accent: false,
+            app_accent: true,
             title_weight: style::DEFAULT_TITLE_WEIGHT,
             title_spacing: 0,
         }

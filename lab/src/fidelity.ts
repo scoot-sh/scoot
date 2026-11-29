@@ -98,12 +98,12 @@ export const GAPS = [
   },
   {
     id: "notify-header-card",
-    title: "Header-first notification card",
+    title: "Notification card extras",
     description:
-      "Hokum's card (anomalyco/hokum, MIT): a 20 px header row (app icon, app name, absolute time, close), then a 13/20 title over a muted body, an optional 44 px image at the right, quiet 26 px buttons (only the first filled, fg@8%), a rounded 6 px progress bar, a 1 px fg@8% hairline instead of the 2 px urgency border (critical: 1 px urgent and a warning tile), one shadow layer (y12 blur 32), an OKLCH per-app accent and an \"N more · Clear all\" pill. 400 wide, radius 20, padding 16. scootnotify today: a 48 px icon slot, summary first, square outlined buttons, a 2 px border.",
-    cost: "free",
+      "What the header-first card (native since the card redesign: header row, hairline rule, quiet buttons with the first tinted by the app's OKLCH accent, the \"N more · Clear all\" pill) does not draw yet: a 550 title weight (gap:font-weights; native draws Bold), a 44 px image at the right for avatars and album art, a lit top edge inside the card and a second, wider shadow layer, and color emoji (gap:color-emoji).",
+    cost: "cheap",
     cheaperPath:
-      "Every primitive exists in scootui (fill_pill, path icons, Color::mix, Corners::coverage_at); the work is scootnotify layout at notify time, with fewer pixels than today's outlines. The one-layer shadow is the deep preset retuned (measured 230 µs per stack paint). The 550 title weight is gap:font-weights; native falls back to Bold.",
+      "The image is one decode per notification and a rounded blit by corner coverage (Corners::coverage_at, blend_premultiplied), about 2k pixels a paint. The lit edge is one row per card. The second shadow layer roughly doubles the shadow's paint (measured 230 µs per stack paint for deep).",
     tokens: ["lab.notify-card"],
     surfaces: ["notifications"],
     rendered: true,
@@ -182,7 +182,7 @@ export const GAPS = [
     id: "app-accents",
     title: "One accent per app, everywhere",
     description:
-      "Each app gets one stable color, oklch(0.64 0.13 hash(app)), used by its launcher tile and its notification badge, so an app is recognizable across surfaces. scootlaunch tiles use the look's accent; scootnotify's app-accent hashes to HSL.",
+      "Each app gets one stable color, oklch(0.64 0.13 hash(app)), used by its launcher tile and its notification badge, so an app is recognizable across surfaces. scootlaunch tiles use the look's accent; scootnotify's tiles use the per-app OKLCH accent (on by default since the card redesign).",
     cost: "free",
     cheaperPath: "Computed once per app name and cached; the same function in scootlaunch and scootnotify (scoot-look would host it).",
     tokens: ["lab.app-accents"],

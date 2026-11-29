@@ -87,44 +87,52 @@ fn pixel(pixels: &[u8], width: u32, x: u32, y: u32) -> [u8; 4] {
 fn each_style_paints_its_golden() {
     let config = Config::default();
     let notes = busy_notes();
+    let mut seen = Vec::new();
+    let mut want = Vec::new();
     for (shadow, fill, golden, size) in [
         (
             ShadowStyle::Soft,
             FillStyle::Solid,
-            0x42f1_b47c_5e3b_713e,
-            (384, 418),
+            0xc59e_a9d8_111d_72bc,
+            (404, 673),
         ),
         (
             ShadowStyle::Deep,
             FillStyle::Solid,
-            0x8005_0a3e_8b2b_29a9,
-            (416, 450),
+            0xc573_226b_2cb1_ee33,
+            (436, 705),
         ),
         (
             ShadowStyle::Glow,
             FillStyle::Solid,
-            0xde67_f051_7807_38ff,
-            (392, 426),
+            0xc766_afd2_e941_521a,
+            (412, 681),
         ),
         (
             ShadowStyle::None,
             FillStyle::Gradient,
-            0xac90_d9e5_ca77_cecf,
-            (360, 394),
+            0xcc6c_aee9_0f09_ca3b,
+            (380, 649),
         ),
         (
             ShadowStyle::Soft,
             FillStyle::Gradient,
-            0x5946_f9de_4b55_b3a9,
-            (384, 418),
+            0xe267_e943_e4b8_0465,
+            (404, 673),
         ),
     ] {
         let look = look_with(shadow, fill);
         let (stack, tables) = styled(&look, &config, &notes);
         let pixels = paint_styled(&look, &config, &notes, &stack, tables.as_ref());
-        assert_eq!((stack.width, stack.height), size, "{shadow:?} {fill:?}");
-        assert_eq!(fingerprint(&pixels), golden, "{shadow:?} {fill:?}");
+        seen.push((
+            shadow,
+            fill,
+            fingerprint(&pixels),
+            (stack.width, stack.height),
+        ));
+        want.push((shadow, fill, golden, size));
     }
+    assert_eq!(seen, want);
 }
 
 /// Only the shadow differs between a shadowed stack and the same padded
@@ -170,7 +178,12 @@ fn the_shadow_fills_the_room_around_the_cards_and_clicks_through() {
     let pixels = paint_styled(&look, &config, &notes, &stack, tables.as_ref());
     assert_eq!(
         stack.input,
-        stack.cards.iter().map(|card| card.rect).collect::<Vec<_>>()
+        stack
+            .cards
+            .iter()
+            .map(|card| card.rect)
+            .chain(stack.pill.as_ref().map(|pill| pill.rect))
+            .collect::<Vec<_>>()
     );
     let first = stack.cards[0].rect;
     let middle = first.x + first.width / 2;
@@ -238,24 +251,26 @@ fn the_pill_sits_under_the_cards_not_in_the_shadow_room() {
     let (stack, tables) = styled(&look, &config, &notes);
     assert!(stack.hidden > 0);
     let pixels = paint_styled(&look, &config, &notes, &stack, tables.as_ref());
-    let dim = look.theme.dim;
-    let is_dim = |x: u32, y: u32| {
-        let at = pixel(&pixels, stack.width, x, y);
-        at == [dim.b, dim.g, dim.r, 255]
-    };
-    let cards_w = stack.width - stack.pad.left - stack.pad.right;
-    let middle = stack.pad.left + cards_w / 2;
+    let pill = stack
+        .pill
+        .as_ref()
+        .expect("a pill under the hidden cards")
+        .rect;
     let last_card = stack.cards.last().unwrap().rect;
-    let below_cards = last_card.y + last_card.height;
-    let pill_rows: Vec<u32> = (below_cards..stack.height)
-        .filter(|&y| is_dim(middle - 3, y))
-        .collect();
-    assert!(!pill_rows.is_empty(), "the pill is painted below the cards");
-    let bottom = *pill_rows.last().unwrap();
     assert!(
-        bottom < stack.height - stack.pad.bottom,
-        "the pill ends above the bottom room: {bottom} of {}",
+        pill.y > last_card.y + last_card.height,
+        "the pill is below the cards"
+    );
+    assert!(
+        pill.y + pill.height <= stack.height - stack.pad.bottom,
+        "the pill ends above the bottom room: {pill:?} of {}",
         stack.height
+    );
+    // Its top edge, in the middle, is the hairline ring, opaque.
+    let ring = look.over_surface(look.ladder().hairline);
+    assert_eq!(
+        pixel(&pixels, stack.width, pill.x + pill.width / 2, pill.y),
+        [ring.b, ring.g, ring.r, 255]
     );
 }
 

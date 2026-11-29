@@ -20,6 +20,32 @@ fn look_false_turns_the_look_layer_off() {
 }
 
 #[test]
+fn time_format_takes_24h_or_12h_only() {
+    use super::TimeFormat;
+    assert_eq!(parse(b"").unwrap().time_format, TimeFormat::H24);
+    assert_eq!(
+        parse(b"time_format = \"24h\"\n").unwrap().time_format,
+        TimeFormat::H24
+    );
+    assert_eq!(
+        parse(b"time_format = \"12h\"\n").unwrap().time_format,
+        TimeFormat::H12
+    );
+    for bad in ["\"12\"", "\"H12\"", "\"%H:%M\"", "12", "true"] {
+        assert!(
+            parse(format!("time_format = {bad}\n").as_bytes()).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn the_card_defaults_are_the_redesigned_card() {
+    let config = Config::default();
+    assert_eq!((config.width_px, config.border_px), (380, 1));
+}
+
+#[test]
 fn every_key_sets() {
     let config = parse(
         "timeout_low_ms = 1000\ntimeout_normal_ms = 2000\ntimeout_max_ms = 3000\n\

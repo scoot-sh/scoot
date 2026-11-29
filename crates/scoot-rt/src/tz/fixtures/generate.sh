@@ -9,7 +9,7 @@
 # §3b ran it over every zone).
 #
 # Usage, from the repository root, with tzdata from the pinned nixpkgs:
-#   crates/scootbar/src/modules/clock/fixtures/generate.sh
+#   crates/scoot-rt/src/tz/fixtures/generate.sh
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 tzdata=$(nix build --inputs-from . 'nixpkgs#tzdata.out' --no-link --print-out-paths)

@@ -33,7 +33,8 @@ compiles `class.rs` and `payload.rs` by `#[path]`, and uses `serde_json`
   server speaks, plus real replies captured from pipewire-pulse (see the
   volume module's entry).
 
-The first two compile scootbar's own `src/modules/clock/tzif.rs` and `format.rs` by
+The first two compile `scoot-rt`'s `src/tz/tzif.rs` (shared with
+scootnotify) and scootbar's own `src/modules/clock/format.rs` by
 `#[path]`, unchanged (`fuzz_targets/common.rs`); they use nothing but
 `std`. What each target checks is written once, in scootbar's
 `src/modules/clock/fuzz.rs`, compiled here the same way, so each target is

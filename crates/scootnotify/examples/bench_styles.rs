@@ -199,8 +199,15 @@ fn main() {
             let mut stack = None;
             for _ in 0..200 {
                 let start = Instant::now();
-                let laid =
-                    layout::layout_styled(&live, &config, &text, look.font_size_px, 2_000, look);
+                let laid = layout::layout_styled(
+                    &live,
+                    &config,
+                    &text,
+                    look.font_size_px,
+                    2_000,
+                    look,
+                    &scootnotify::view::clock::Wall::utc(),
+                );
                 layout_samples.push(start.elapsed());
                 stack = Some(laid);
             }

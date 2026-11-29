@@ -10,9 +10,12 @@ use crate::icon::Icon;
 use crate::modules::harness::Harness;
 use crate::modules::{Module, Update};
 
-const NEW_YORK: &[u8] = include_bytes!("fixtures/America_New_York.slim.tzif");
-const LORD_HOWE: &[u8] = include_bytes!("fixtures/Australia_Lord_Howe.fat.tzif");
-const SYDNEY: &[u8] = include_bytes!("fixtures/Australia_Sydney.slim.tzif");
+const NEW_YORK: &[u8] =
+    include_bytes!("../../../../scoot-rt/src/tz/fixtures/America_New_York.slim.tzif");
+const LORD_HOWE: &[u8] =
+    include_bytes!("../../../../scoot-rt/src/tz/fixtures/Australia_Lord_Howe.fat.tzif");
+const SYDNEY: &[u8] =
+    include_bytes!("../../../../scoot-rt/src/tz/fixtures/Australia_Sydney.slim.tzif");
 
 fn utc(year: i64, month: u32, day: u32, hour: i64, minute: i64, second: i64) -> i64 {
     days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second
@@ -326,7 +329,11 @@ fn a_changed_zone_file_is_read_again() {
     assert!(clock.text == "EDT" || clock.text == "EST", "{}", clock.text);
     // Replaced by another zone, atomically.
     let next = dir.join("next");
-    std::fs::write(&next, include_bytes!("fixtures/Asia_Kolkata.fat.tzif")).unwrap();
+    std::fs::write(
+        &next,
+        include_bytes!("../../../../scoot-rt/src/tz/fixtures/Asia_Kolkata.fat.tzif"),
+    )
+    .unwrap();
     std::fs::rename(&next, &path).unwrap();
     let update = clock.on_ready(0, PollFlags::IN);
     assert_eq!(update, Update::Changed);

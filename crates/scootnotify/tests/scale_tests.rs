@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 use scoot_dbus::conn::{self, Conn, Event};
 use scoot_dbus::proto::{Reader, Writer};
 use scoot_dbus::testdaemon::{Daemon, until};
-use scootui::test_support::{self, Session, rgb};
+use scootui::test_support::{self, Session};
 
 const BUS_NAME: &str = "org.freedesktop.Notifications";
 const OBJECT: &str = "/org/freedesktop/Notifications";
@@ -33,7 +33,8 @@ const INTERFACE: &str = "org.freedesktop.Notifications";
 const NOTIFY_SIG: &str = "susssasa{sv}i";
 const REQUIRE_SCOOT: &str = "SCOOTNOTIFY_REQUIRE_SCOOT";
 const REQUIRE_BUS: &str = "SCOOTNOTIFY_REQUIRE_DBUS_DAEMON";
-const FOCUS: &str = "#f9e2af";
+const SURFACE: &str = "#1e1e2e";
+const FOREGROUND: &str = "#cdd6f4";
 
 /// The scales the output is set to, with the 120ths the compositor sends.
 const SCALES: [(&str, u32); 5] = [
@@ -43,6 +44,15 @@ const SCALES: [(&str, u32); 5] = [
     ("2", 240),
     ("3", 360),
 ];
+
+/// The card ring: the state ladder's hairline (the foreground at 26/255)
+/// over the default surface, which is also the header rule's color.
+fn ring() -> [u8; 3] {
+    let surface = scootui::color::Color::parse(SURFACE).unwrap();
+    let foreground = scootui::color::Color::parse(FOREGROUND).unwrap();
+    let c = surface.mix(foreground, scootui::theme::StateColors::HAIRLINE);
+    [c.r, c.g, c.b]
+}
 
 fn bus_or_skip() -> Option<Daemon> {
     let daemon = Daemon::spawn();
@@ -292,7 +302,7 @@ fn scaled(logical: u32, v120: u32) -> u32 {
 /// pixels): `(x0, y0, x1, y1)`.
 fn ring_box(session: &Session) -> Option<(u32, u32, u32, u32)> {
     let shot = session.scoot_screenshot(1);
-    let ring = rgb(FOCUS);
+    let ring = ring();
     let mut found: Option<(u32, u32, u32, u32)> = None;
     for y in 0..1000 {
         for x in 0..1600 {
@@ -405,7 +415,7 @@ fn the_buffer_is_the_surface_times_the_scale_at_every_scale() {
         // On screen the ring spans the card's logical width times the scale.
         let (x0, _, x1, _) = ring_box(&session).expect("the card");
         let drawn = x1 - x0 + 1;
-        let want = scaled(360, v120);
+        let want = scaled(380, v120);
         assert!(
             drawn.abs_diff(want) <= 2,
             "{scale}: the card is {drawn} px wide on screen, {want} expected"
@@ -549,7 +559,7 @@ fn a_sliding_card_lands_on_the_static_pixels_at_a_fractional_scale() {
     // At rest the ring is the static ring: one box, the card's width times
     // the scale.
     let (x0, y0, x1, _) = ring_box(&session).expect("the card");
-    assert!((x1 - x0 + 1).abs_diff(scaled(360, 180)) <= 2);
+    assert!((x1 - x0 + 1).abs_diff(scaled(380, 180)) <= 2);
     // 12 logical px from the top edge, at 1.5x.
     assert_eq!(y0, scaled(12, 180), "the card's top edge");
     kill(server);

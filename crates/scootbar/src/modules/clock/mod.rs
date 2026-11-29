@@ -7,7 +7,8 @@
 //! polling: idle, the clock's timer wakes the bar once a minute (and the
 //! frame each tick draws brings the compositor's `wl_buffer.release`, a
 //! second wakeup). The zone is read
-//! as glibc reads it ([`zone`]) with M0's TZif reader ([`tzif`]); the
+//! as glibc reads it ([`zone`]) with M0's TZif reader ([`tzif`], both in
+//! `scoot-rt`); the
 //! format is a small `strftime` subset ([`format`]).
 //!
 //! ## Arming, and the check after it
@@ -29,8 +30,9 @@ pub mod format;
 #[cfg(test)]
 mod fuzz;
 pub mod timer;
-pub mod tzif;
-pub mod zone;
+// The zone reader and M0's TZif parser live in scoot-rt, shared with
+// scootnotify's card times; re-exported so `super::tzif` reads as before.
+pub use scoot_rt::tz::{tzif, zone};
 
 #[cfg(test)]
 mod tests;

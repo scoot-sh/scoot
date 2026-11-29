@@ -1,7 +1,8 @@
 //! Cards to pixels: the stack's repaint.
 //!
-//! Replays a [`Stack`](super::layout::Stack): fills, borders, text,
-//! icons, progress, buttons, the "+N more" pill. No layout, no
+//! Replays a [`Stack`](super::layout::Stack): the ring and fill, the header
+//! (tile, app name, time, close), the rule, text, progress, buttons, the
+//! "N more · Clear all" pill. No layout, no
 //! allocation: every string and rectangle it reads was built at layout
 //! time, and the glyph cache is warm after the first paint, which is
 //! what the zero-allocation pin measures.
@@ -15,19 +16,19 @@ use scootui::paint::{Canvas, Shadow, Span};
 use scootui::text::Text;
 
 use super::dev::Dev;
-use super::layout::{Card, Rect, Stack};
+use super::layout::{self as lay, Card, Part, Rect, Stack};
 use super::motion::Motion;
 use crate::bus::hints::Urgency;
 use crate::config::Config;
 use crate::look::style::{DOT_PX, STRIPE_PX};
 use crate::look::{CardMark, Look, ShadowStyle};
 
-/// The decoded icon size, in device pixels, at scales up to 2: the 48 px
-/// slot at scale 2. Scale 1 samples it down at draw time (nearest, no
+/// The decoded icon size, in device pixels, at scales up to 2: the 20 px
+/// tile at scale 2. Scale 1 averages it down at draw time (a 2×2 box, no
 /// allocation).
-pub const ICON_SIDE: u32 = 96;
-/// The largest decoded icon side: the slot at scale 5.
-pub const MAX_ICON_SIDE: u32 = 240;
+pub const ICON_SIDE: u32 = 40;
+/// The largest decoded icon side: the tile at scale 5.
+pub const MAX_ICON_SIDE: u32 = 100;
 
 /// The side an icon is decoded at for cards drawn at `scale`: the slot's
 /// device size, never under [`ICON_SIDE`] (scales up to 2 share one decode
@@ -35,7 +36,7 @@ pub const MAX_ICON_SIDE: u32 = 240;
 /// a larger scale is sharp where it can be and bounded where it cannot.
 pub fn icon_side(scale: Scale) -> u32 {
     Dev::new(scale)
-        .len(super::layout::ICON_PX)
+        .len(lay::TILE_PX)
         .clamp(ICON_SIDE, MAX_ICON_SIDE)
 }
 
@@ -49,10 +50,27 @@ pub struct IconBits {
     pub pixels: Vec<u8>,
 }
 
-/// What the pointer rests on: the hovered card, and the hovered button
-/// within it, if any. The hovered card's expiry pauses; the hovered
-/// button draws filled.
-pub type Hover = Option<(u32, Option<usize>)>;
+/// What the pointer rests on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hit {
+    /// Card `id`, and the button or close within it, if any. The hovered
+    /// card's expiry pauses; a hovered button or close draws its hover
+    /// fill.
+    Card(u32, Option<Part>),
+    /// The "N more · Clear all" pill.
+    Pill,
+}
+
+/// What the pointer rests on, if anything.
+pub type Hover = Option<Hit>;
+
+/// The part of card `id` that `hover` rests on, if any.
+pub fn part_of(hover: Hover, id: u32) -> Option<Part> {
+    match hover {
+        Some(Hit::Card(hovered, part)) if hovered == id => part,
+        _ => None,
+    }
+}
 
 /// Paints `stack` into `canvas` (cleared first: the gaps stay
 /// transparent and click through), through `dev`: the layout is in logical
@@ -89,6 +107,7 @@ pub fn paint(
         shadow,
         dev,
         |_| false,
+        0,
     );
 }
 
@@ -134,6 +153,14 @@ pub fn paint_moving(
             shadow,
             dev,
             |id| motion.moving(id),
+            // The pill rides with the last card: where that card is drawn
+            // this frame, the pill sits the same distance below its layout
+            // place, so a restack never leaves it waiting at the target.
+            stack
+                .cards
+                .last()
+                .and_then(|card| motion.pose(card.id, now))
+                .map_or(0, |pose| pose.dy),
         );
     }
     motion.compose(canvas, stack.height, now);
@@ -141,8 +168,9 @@ pub fn paint_moving(
 
 /// Paints one card into its own layer: `card` is at the layer's origin
 /// ([`Card::translated`](super::layout::Card::translated)), its shadow
-/// inside the layer's margin, and `dev` measures from that origin. `button`
-/// is the hovered button, if any. The layer was cleared by the caller.
+/// inside the layer's margin, and `dev` measures from that origin. `part`
+/// is the hovered button or close, if any. The layer was cleared by the
+/// caller.
 #[allow(clippy::too_many_arguments)] // A paint helper, as the bar's own are.
 pub fn paint_layer(
     canvas: &mut Canvas<'_>,
@@ -151,7 +179,7 @@ pub fn paint_layer(
     config: &Config,
     look: &Look,
     urgency: Urgency,
-    button: Option<usize>,
+    part: Option<Part>,
     icons: &HashMap<u32, IconBits>,
     shadow: Option<&Shadow>,
     dev: Dev,
@@ -163,10 +191,8 @@ pub fn paint_layer(
     if let Some(shadow) = shadow {
         shadow_of(canvas, shadow, card, config, look, urgency, dev);
     }
-    let hover = button.map(|button| (card.id, Some(button)));
-    paint_card(
-        canvas, text, card, config, look, urgency, clip, hover, icons, dev,
-    );
+    let hover = part.map(|part| Hit::Card(card.id, Some(part)));
+    paint_card(canvas, text, card, config, look, clip, hover, icons, dev);
 }
 
 /// The shadow under one card: black, or the card's ring color for a glow.
@@ -194,7 +220,8 @@ fn shadow_of(
 }
 
 /// [`paint`] without the clear, skipping the cards `skip` names (the ones
-/// drawn through layers). Every shadow first, then every card.
+/// drawn through layers). Every shadow first, then every card, then the
+/// pill `pill_dy` logical pixels below its layout place.
 #[allow(clippy::too_many_arguments)] // A paint helper, as the bar's own are.
 fn paint_stack(
     canvas: &mut Canvas<'_>,
@@ -208,6 +235,7 @@ fn paint_stack(
     shadow: Option<&Shadow>,
     dev: Dev,
     skip: impl Fn(u32) -> bool,
+    pill_dy: i32,
 ) {
     let clip = Span {
         x: 0,
@@ -220,18 +248,25 @@ fn paint_stack(
         }
     }
     for card in stack.cards.iter().filter(|card| !skip(card.id)) {
-        let urgency = urgencies.get(&card.id).copied().unwrap_or(Urgency::Normal);
-        paint_card(
-            canvas, text, card, config, look, urgency, clip, hover, icons, dev,
-        );
+        paint_card(canvas, text, card, config, look, clip, hover, icons, dev);
     }
-    if stack.hidden > 0 {
-        paint_pill(canvas, text, stack, look, clip, dev);
+    if let Some(pill) = &stack.pill {
+        paint_pill(
+            canvas,
+            text,
+            (pill, pill_dy),
+            config,
+            look,
+            hover == Some(Hit::Pill),
+            clip,
+            dev,
+        );
     }
 }
 
-/// Paints one card: the urgency ring, the surface, the icon, the lines,
-/// the progress bar, the buttons.
+/// Paints one card: the ring, the surface, the mark, the header (the tile,
+/// the app name, the time, the close glyph), the rule, the lines, the
+/// progress bar, the buttons.
 #[allow(clippy::too_many_arguments)] // A paint helper, as the bar's own are.
 fn paint_card(
     canvas: &mut Canvas<'_>,
@@ -239,15 +274,16 @@ fn paint_card(
     card: &Card,
     config: &Config,
     look: &Look,
-    urgency: Urgency,
     clip: Span,
     hover: Hover,
     icons: &HashMap<u32, IconBits>,
     dev: Dev,
 ) {
     let em = dev.em(look.font_size_px);
-    let border = ring_color(look, urgency);
-    let radius = dev.len(look.card_radius(config.radius));
+    let meta = dev.em(lay::meta_em(look.font_size_px));
+    let inks = card.inks;
+    let card_radius = look.card_radius(config.radius);
+    let radius = dev.len(card_radius);
     let alpha = (look.opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
     let rect = dev.rect(card.rect);
     // The ring is one width all round: the border's own mapped length, not
@@ -260,7 +296,7 @@ fn paint_card(
         height: rect.height.saturating_sub(2 * inset),
     };
     if config.border_px > 0 {
-        fill_card(canvas, rect, radius, border, 255);
+        fill_card(canvas, rect, radius, inks.ring, 255);
         fill_gradient(
             canvas,
             inner,
@@ -278,19 +314,42 @@ fn paint_card(
         (inner, radius.saturating_sub(inset)),
         dev,
     );
-    if card.has_icon {
-        paint_icon(
-            canvas,
-            text,
-            card,
-            look,
-            em,
-            clip,
-            config.border_px,
-            icons,
-            dev,
-        );
-    }
+    let part = part_of(hover, card.id);
+    paint_tile(canvas, text, card, card_radius, meta, clip, icons, dev);
+    let body_ink = inks.body;
+    paint_line(
+        text, canvas, &card.app, body_ink, look, meta, clip, BODY_INK, dev,
+    );
+    paint_line(
+        text,
+        canvas,
+        &card.time,
+        look.theme.dim,
+        look,
+        meta,
+        clip,
+        BODY_INK,
+        dev,
+    );
+    paint_close(
+        canvas,
+        card,
+        look,
+        card_radius,
+        part == Some(Part::Close),
+        clip,
+        dev,
+    );
+    let rule = dev.rect(card.rule);
+    canvas.fill_rect(
+        Span {
+            x: rule.x,
+            width: rule.width,
+        },
+        rule.y,
+        rule.y + dev.thick(1),
+        inks.rule,
+    );
     let title = Ink {
         strikes: look.title_strikes(),
         tracking: look.title_tracking(),
@@ -308,46 +367,30 @@ fn paint_card(
             dev,
         );
     }
-    paint_line(
-        text,
-        canvas,
-        &card.meta,
-        look.theme.dim,
-        look,
-        em,
-        clip,
-        BODY_INK,
-        dev,
-    );
     for line in &card.body {
-        paint_line(
-            text,
-            canvas,
-            line,
-            look.theme.foreground,
-            look,
-            em,
-            clip,
-            BODY_INK,
-            dev,
-        );
+        paint_line(text, canvas, line, body_ink, look, em, clip, BODY_INK, dev);
     }
     if let (Some(value), Some(bar)) = (card.progress, card.progress_bar) {
         paint_progress(canvas, dev.rect(bar), look, value);
     }
-    let hovered_button = match hover {
-        Some((id, button)) if id == card.id => button,
-        _ => None,
-    };
+    let label_em = dev.em(lay::button_em(look.font_size_px));
+    let button_radius = dev.len(lay::BUTTON_RADIUS.min(card_radius));
     for (index, button) in card.buttons.iter().enumerate() {
+        let hovered = part == Some(Part::Button(index));
+        let fill = match (index, hovered) {
+            (0, false) => Some(card.primary.0),
+            (0, true) => Some(card.primary.1),
+            (_, true) => Some(inks.hover),
+            (_, false) => None,
+        };
         paint_button(
             text,
             canvas,
             button,
             look,
-            em,
+            (label_em, button_radius),
+            fill,
             clip,
-            hovered_button == Some(index),
             dev,
         );
     }
@@ -361,24 +404,18 @@ struct Ink {
     tracking: f32,
 }
 
-/// Body, meta and the bold runs inside them: two strikes, no spacing, as
+/// Body, header and the bold runs inside them: two strikes, no spacing, as
 /// bold has always drawn.
 const BODY_INK: Ink = Ink {
     strikes: 2,
     tracking: 0.0,
 };
 
-/// The accent a card's mark is drawn in: the app's own color when the look
-/// asks for one, else the look's `accent`.
-fn mark_color(card: &Card, look: &Look) -> Color {
-    card.accent.unwrap_or(look.theme.accent)
-}
-
-/// Paints the stripe or the dot (the badge is the icon slot's tile): after
-/// the surface and inside it, so the stripe is cut by the card's own
+/// Paints the stripe or the dot (the badge is the tile every card has):
+/// after the surface and inside it, so the stripe is cut by the card's own
 /// rounded (or pill) shape, and before the text. In the card's own
 /// coordinates, so a card painted into a motion layer carries its mark.
-/// `inner` is the card's surface inside its border and `radius` the radius
+/// `inner` is the card's surface inside its ring and `radius` the radius
 /// that surface is rounded by, both in device pixels.
 fn paint_mark(
     canvas: &mut Canvas<'_>,
@@ -393,7 +430,7 @@ fn paint_mark(
                 region(inner),
                 radius,
                 dev.thick(STRIPE_PX),
-                mark_color(card, look),
+                card.accent.fill,
                 255,
             );
         }
@@ -403,7 +440,7 @@ fn paint_mark(
                     canvas,
                     dev.rect(dot),
                     dev.len(DOT_PX / 2),
-                    mark_color(card, look),
+                    card.accent.fill,
                     255,
                 );
             }
@@ -412,7 +449,9 @@ fn paint_mark(
     }
 }
 
-/// The card's ring color for `urgency`: also the tint of its glow.
+/// The tint of a card's glow (`shadow = "glow"`): its urgency's color, as
+/// the ring was before the hairline (`border`, `focus`, `urgent`), so a
+/// critical card glows in the urgent color.
 fn ring_color(look: &Look, urgency: Urgency) -> Color {
     match urgency {
         Urgency::Low => look.border,
@@ -422,7 +461,7 @@ fn ring_color(look: &Look, urgency: Urgency) -> Color {
 }
 
 /// Fills `rect` with `color` at `alpha` (255 opaque) and rounded corners
-/// of `radius`: the urgency ring, the icon tile, the hovered button.
+/// of `radius`: the ring, the tile, a button's fill.
 fn fill_card(canvas: &mut Canvas<'_>, rect: Rect, radius: u32, color: Color, alpha: u8) {
     fill_gradient(canvas, rect, radius, (color, color), alpha);
 }
@@ -452,67 +491,130 @@ fn region(rect: Rect) -> scootui::region::Rect {
     }
 }
 
-/// Paints the icon slot: decoded pixels in the 48 px box, or the app's
-/// initial as a letter tile when nothing decoded (a theme name with no
-/// file, a refused image: v1 never leaves the slot blank). The tile is a
-/// dim plate with the background's letter; image pixels cover its middle
-/// (their fit leaves transparent corners over the plate). `em` is the
-/// device text size.
+/// Paints the header tile: the decoded icon alone (its own corners and
+/// transparency, never a plate behind it), or, when nothing decoded (a
+/// theme name with no file, a refused image), the app's letter in its ink
+/// on the accent, rounded like the card. `meta` is the device header text
+/// size.
 #[allow(clippy::too_many_arguments)] // A paint helper, as the bar's own are.
-fn paint_icon(
+fn paint_tile(
     canvas: &mut Canvas<'_>,
     text: &mut Text,
     card: &Card,
-    look: &Look,
-    em: f32,
+    card_radius: u32,
+    meta: f32,
     clip: Span,
-    border: u32,
     icons: &HashMap<u32, IconBits>,
     dev: Dev,
 ) {
-    let side = super::layout::ICON_PX;
-    let slot = dev.rect(Rect {
-        x: card.rect.x + card.pad_x,
-        y: card.rect.y + border + super::layout::PAD,
-        width: side,
-        height: side,
-    });
-    // The plate and the letter's ink: dim with the background's letter, or
-    // under a badge the mark's tile with the ink the app accent was
-    // darkened (or lightened) to read.
-    let (plate, ink) = match (look.mark, card.accent) {
-        (CardMark::Badge, Some(accent)) => (accent, look.theme.foreground),
-        (CardMark::Badge, None) => (look.theme.accent, look.theme.background),
-        _ => (look.theme.dim, look.theme.background),
-    };
-    fill_card(canvas, slot, dev.len(8), plate, 255);
-    let metrics = text.metrics(em);
-    // The tile letter on the stack (no format!: the repaint allocates
-    // nothing).
+    let slot = dev.rect(card.icon);
+    if let Some(bits) = icons.get(&card.id) {
+        blit(canvas, bits, slot.x, slot.y, slot.width, clip);
+        return;
+    }
+    fill_card(
+        canvas,
+        slot,
+        dev.len(lay::TILE_RADIUS.min(card_radius)),
+        card.accent.fill,
+        255,
+    );
+    let face = lay::face(true);
+    // The letter on the stack (no format!: the repaint allocates nothing).
     let mut buf = [0u8; 4];
     let tile = card.tile.encode_utf8(&mut buf);
-    let tile_w = text.measure(None, tile, em) as i64;
-    text.draw(
+    let tile_w = text.measure_face(None, tile, meta, face) as i64;
+    let baseline = i64::from(slot.y) + text.metrics(meta).baseline(slot.height);
+    text.draw_tracked(
         canvas,
         None,
         tile,
-        em,
+        (meta, face, 0.0),
         i64::from(slot.x) + (i64::from(slot.width) - tile_w) / 2,
-        i64::from(slot.y)
-            + (i64::from(slot.height) + metrics.ascent.ceil() as i64
-                - metrics.descent.ceil() as i64)
-                / 2,
-        ink,
+        baseline,
+        card.accent.ink,
         clip,
     );
-    if let Some(bits) = icons.get(&card.id) {
-        blit(canvas, bits, slot.x, slot.y, slot.width, clip);
+}
+
+/// Paints the close glyph centered in its box: `dim`, or the foreground
+/// over the ladder's hover fill while the pointer is on it.
+fn paint_close(
+    canvas: &mut Canvas<'_>,
+    card: &Card,
+    look: &Look,
+    card_radius: u32,
+    hovered: bool,
+    clip: Span,
+    dev: Dev,
+) {
+    let close = dev.rect(card.close);
+    if hovered {
+        fill_card(
+            canvas,
+            close,
+            dev.len(lay::TILE_RADIUS.min(card_radius)),
+            card.inks.hover,
+            255,
+        );
+    }
+    let side = dev.len(lay::CLOSE_GLYPH);
+    let glyph = Rect {
+        x: close.x + close.width.saturating_sub(side) / 2,
+        y: close.y + close.height.saturating_sub(side) / 2,
+        width: side,
+        height: side,
+    };
+    let ink = if hovered {
+        look.theme.foreground
+    } else {
+        look.theme.dim
+    };
+    paint_cross(canvas, glyph, dev.em(1.5), ink, clip);
+}
+
+/// An anti-aliased "×" filling the `glyph` square (device pixels): two
+/// strokes `thickness` wide with round ends, inset by half a stroke so
+/// the ends stay inside. Coverage is the distance from each pixel's center
+/// to the nearer stroke, analytically, with no buffer: a glyph is at most a
+/// few hundred pixels, every one written through the clipped blender.
+fn paint_cross(canvas: &mut Canvas<'_>, glyph: Rect, thickness: f32, color: Color, clip: Span) {
+    let side = glyph.width.min(glyph.height) as f32;
+    let half = thickness.max(1.0) / 2.0;
+    if side <= thickness {
+        return;
+    }
+    let (lo, hi) = (half, side - half);
+    // Distance from (px, py) to the segment (ax, ay)-(bx, by).
+    let segment = |px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32| {
+        let (dx, dy) = (bx - ax, by - ay);
+        let t = (((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+        let (cx, cy) = (ax + t * dx - px, ay + t * dy - py);
+        (cx * cx + cy * cy).sqrt()
+    };
+    for row in 0..glyph.height {
+        for col in 0..glyph.width {
+            let (px, py) = (col as f32 + 0.5, row as f32 + 0.5);
+            let d = segment(px, py, lo, lo, hi, hi).min(segment(px, py, hi, lo, lo, hi));
+            let coverage = (half + 0.5 - d).clamp(0.0, 1.0);
+            if coverage > 0.0 {
+                canvas.blend(
+                    i64::from(glyph.x + col),
+                    i64::from(glyph.y + row),
+                    (coverage * 255.0).round() as u8,
+                    color,
+                    clip,
+                );
+            }
+        }
     }
 }
 
 /// Blits decoded `bits` into the `side`-pixels box at `(ix, iy)` (device
-/// pixels): nearest-sampled to the box, clipped, premultiplied BGRA over
-/// whatever the card fill drew.
+/// pixels), clipped, premultiplied BGRA over whatever the card fill drew.
+/// Each box pixel averages the source pixels it covers (a 2×2 box when a
+/// 40-pixel decode draws at scale 1), so a downsampled icon keeps its thin
+/// lines; one it does not shrink is sampled nearest. No allocation.
 fn blit(canvas: &mut Canvas<'_>, bits: &IconBits, ix: u32, iy: u32, side: u32, clip: Span) {
     if bits.side == 0
         || side == 0
@@ -521,18 +623,35 @@ fn blit(canvas: &mut Canvas<'_>, bits: &IconBits, ix: u32, iy: u32, side: u32, c
         return;
     }
     let src = bits.side as usize;
-    for dy in 0..side {
-        let sy = (dy as usize * src) / side as usize;
-        for dx in 0..side {
-            let sx = (dx as usize * src) / side as usize;
-            let at = (sy * src + sx) * 4;
-            let Some(pixel) = bits.pixels.get(at..at + 4) else {
+    let dst = side as usize;
+    for dy in 0..dst {
+        let sy0 = dy * src / dst;
+        let sy1 = ((dy + 1) * src / dst).max(sy0 + 1).min(src);
+        for dx in 0..dst {
+            let sx0 = dx * src / dst;
+            let sx1 = ((dx + 1) * src / dst).max(sx0 + 1).min(src);
+            let mut sum = [0u32; 4];
+            let mut n = 0u32;
+            for sy in sy0..sy1 {
+                for sx in sx0..sx1 {
+                    let at = (sy * src + sx) * 4;
+                    let Some(pixel) = bits.pixels.get(at..at + 4) else {
+                        continue;
+                    };
+                    for (total, byte) in sum.iter_mut().zip(pixel) {
+                        *total += u32::from(*byte);
+                    }
+                    n += 1;
+                }
+            }
+            if n == 0 {
                 continue;
-            };
+            }
+            let avg = |c: u32| ((c + n / 2) / n) as u8;
             canvas.blend_premultiplied(
                 ix as i64 + dx as i64,
                 iy as i64 + dy as i64,
-                [pixel[0], pixel[1], pixel[2], pixel[3]],
+                [avg(sum[0]), avg(sum[1]), avg(sum[2]), avg(sum[3])],
                 clip,
             );
         }
@@ -603,154 +722,132 @@ fn paint_line(
     }
 }
 
-/// Paints the progress bar into its track (`bar`, in device pixels): the
-/// [`Look::progress_track`], the `accent` fill for the first `value`
-/// percent.
+/// Paints the progress bar into its track (`bar`, in device pixels), both
+/// with fully round ends: the [`Look::progress_track`], and the `accent`
+/// fill for the first `value` percent (none at 0).
 fn paint_progress(canvas: &mut Canvas<'_>, bar: Rect, look: &Look, value: u8) {
-    canvas.fill_rect(
+    let radius = bar.height / 2;
+    canvas.fill_pill(
         Span {
             x: bar.x,
             width: bar.width,
         },
         bar.y,
         bar.y + bar.height,
+        radius,
         look.progress_track(),
     );
     let fill = bar.width * u32::from(value.min(100)) / 100;
     if fill > 0 {
-        canvas.fill_rect(
+        canvas.fill_pill(
             Span {
                 x: bar.x,
-                width: fill,
+                width: fill.max(bar.height.min(bar.width)),
             },
             bar.y,
             bar.y + bar.height,
+            radius,
             look.theme.accent,
         );
     }
 }
 
-/// Paints one action button: the `focus` outline, filled with `hover`
-/// under the pointer, the label centered in foreground (background ink
-/// on the hover fill).
+/// Paints one action button: `fill` (the first button's accent tint, or a
+/// hovered button's ladder step) rounded by `radius`, and the label
+/// centered in the foreground at `label_em` (both device units). An
+/// unfilled button is its label alone: the quiet row.
 #[allow(clippy::too_many_arguments)] // A paint helper, as the bar's own are.
 fn paint_button(
     text: &mut Text,
     canvas: &mut Canvas<'_>,
     button: &super::layout::Button,
     look: &Look,
-    em: f32,
+    (label_em, radius): (f32, u32),
+    fill: Option<Color>,
     clip: Span,
-    hovered: bool,
     dev: Dev,
 ) {
     let rect = dev.rect(button.rect);
-    if hovered {
-        fill_card(canvas, rect, dev.len(6), look.theme.hover, 255);
-    } else {
-        // The outline, four edges, one logical pixel thick (and never
-        // thicker than half the button).
-        let t = dev
-            .thick(1)
-            .min((rect.width / 2).max(1))
-            .min((rect.height / 2).max(1));
-        canvas.fill_rect(
-            Span {
-                x: rect.x,
-                width: rect.width,
-            },
-            rect.y,
-            rect.y + t,
-            look.focus,
-        );
-        canvas.fill_rect(
-            Span {
-                x: rect.x,
-                width: rect.width,
-            },
-            (rect.y + rect.height).saturating_sub(t),
-            rect.y + rect.height,
-            look.focus,
-        );
-        canvas.fill_rect(
-            Span {
-                x: rect.x,
-                width: t,
-            },
-            rect.y,
-            rect.y + rect.height,
-            look.focus,
-        );
-        canvas.fill_rect(
-            Span {
-                x: (rect.x + rect.width).saturating_sub(t),
-                width: t,
-            },
-            rect.y,
-            rect.y + rect.height,
-            look.focus,
-        );
+    if let Some(fill) = fill {
+        fill_card(canvas, rect, radius, fill, 255);
     }
-    let ink = if hovered {
-        look.theme.background
-    } else {
-        look.theme.foreground
-    };
-    let metrics = text.metrics(em);
-    let middle = rect.y as i64 + rect.height as i64 / 2;
-    let baseline = middle + (metrics.ascent.ceil() as i64 - metrics.descent.ceil() as i64) / 2;
-    let label_w = text.measure(None, &button.label, em) as i64;
+    let baseline = i64::from(rect.y) + text.metrics(label_em).baseline(rect.height);
+    let label_w = text.measure(None, &button.label, label_em) as i64;
     let lx = rect.x as i64 + (rect.width as i64 - label_w).max(0) / 2;
-    text.draw(canvas, None, &button.label, em, lx, baseline, ink, clip);
-}
-
-/// Paints the "+N more" pill: dim text centered under the stack. The
-/// label was formatted at layout (the repaint never formats). Its box is
-/// worked out in logical pixels, from the logical text size, exactly as the
-/// layout would, and then drawn at the device size.
-fn paint_pill(
-    canvas: &mut Canvas<'_>,
-    text: &mut Text,
-    stack: &Stack,
-    look: &Look,
-    clip: Span,
-    dev: Dev,
-) {
-    let label: &str = &stack.pill_label;
-    let em_logical = look.font_size_px;
-    let metrics = text.metrics(em_logical);
-    let label_w = text.measure(None, label, em_logical);
-    let pill_w = label_w + 2 * super::layout::PAD;
-    let pill_h = (metrics.ascent.ceil() + metrics.descent.ceil()) as u32 + super::layout::PAD;
-    // Centered under the cards and sitting on their bottom edge, not on
-    // the shadow's room below them.
-    let cards_w = stack.width.saturating_sub(stack.pad.left + stack.pad.right);
-    let x = stack.pad.left + cards_w.saturating_sub(pill_w) / 2;
-    let y = stack
-        .height
-        .saturating_sub(stack.pad.bottom)
-        .saturating_sub(pill_h);
-    let (x, y) = (dev.x_at(x), dev.y_at(y));
-    let (pill_w, pill_h) = (dev.len(pill_w), dev.len(pill_h));
-    let em = dev.em(em_logical);
-    let metrics = text.metrics(em);
-    canvas.fill_pill(
-        Span { x, width: pill_w },
-        y,
-        y + pill_h,
-        dev.len(8),
-        look.theme.dim,
-    );
-    let baseline =
-        y as i64 + metrics.ascent.ceil() as i64 + i64::from(dev.len(super::layout::PAD / 2));
     text.draw(
         canvas,
         None,
-        label,
-        em,
-        x as i64 + i64::from(dev.len(super::layout::PAD)),
+        &button.label,
+        label_em,
+        lx,
         baseline,
-        look.theme.background,
+        look.theme.foreground,
+        clip,
+    );
+}
+
+/// Paints the "N more · Clear all" pill `dy` logical pixels below its
+/// layout place: a fully round ring in the hairline around the card
+/// surface at the cards' opacity (the ladder's hover over it while the
+/// pointer is on the pill), "N more · " in `dim` and "Clear all" in the
+/// foreground. The label and the colors were made at layout (the repaint
+/// never formats or mixes).
+#[allow(clippy::too_many_arguments)] // A paint helper, as the bar's own are.
+fn paint_pill(
+    canvas: &mut Canvas<'_>,
+    text: &mut Text,
+    (pill, dy): (&lay::Pill, i32),
+    config: &Config,
+    look: &Look,
+    hovered: bool,
+    clip: Span,
+    dev: Dev,
+) {
+    let moved = Rect {
+        y: (i64::from(pill.rect.y) + i64::from(dy)).clamp(0, i64::from(u32::MAX)) as u32,
+        ..pill.rect
+    };
+    let rect = dev.rect(moved);
+    let radius = rect.height / 2;
+    let alpha = (look.opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
+    // As a card: a ring under the fill when the card has one, the fill
+    // alone (at the cards' opacity) when it has none.
+    let inset = dev.thick(config.border_px.min(1));
+    if config.border_px > 0 {
+        fill_card(canvas, rect, radius, pill.ring, 255);
+    }
+    let fill = if hovered { pill.hover } else { look.surface };
+    let inner = Rect {
+        x: rect.x + inset,
+        y: rect.y + inset,
+        width: rect.width.saturating_sub(2 * inset),
+        height: rect.height.saturating_sub(2 * inset),
+    };
+    fill_card(canvas, inner, radius.saturating_sub(inset), fill, alpha);
+    let em = dev.em(lay::meta_em(look.font_size_px));
+    let baseline = dev.y(pill.baseline + i64::from(dy));
+    let mut pen = dev.x(pill.x);
+    if !pill.more.is_empty() {
+        text.draw(
+            canvas,
+            None,
+            &pill.more,
+            em,
+            pen,
+            baseline,
+            look.theme.dim,
+            clip,
+        );
+        pen += i64::from(text.measure(None, &pill.more, em));
+    }
+    text.draw(
+        canvas,
+        None,
+        lay::CLEAR_ALL,
+        em,
+        pen,
+        baseline,
+        look.theme.foreground,
         clip,
     );
 }

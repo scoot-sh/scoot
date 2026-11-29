@@ -43,7 +43,15 @@ fn styled(look: &Look, config: &Config, notes: &[Notification]) -> (layout::Stac
     let mut shadow = look.shadow.spec().map(Shadow::new);
     let pad = shadow.as_ref().map_or(Pad::ZERO, Shadow::pad);
     let stack = layout::inset(
-        layout::layout_styled(&live, config, &make_text(), look.font_size_px, 2_000, look),
+        layout::layout_styled(
+            &live,
+            config,
+            &make_text(),
+            look.font_size_px,
+            2_000,
+            look,
+            &crate::view::clock::Wall::utc(),
+        ),
         pad,
     );
     if let Some(shadow) = shadow.as_mut() {
@@ -119,31 +127,23 @@ fn look_with(edit: impl FnOnce(&mut Look)) -> Look {
 
 /// The styles under test, by name.
 fn styles() -> Vec<(&'static str, Look)> {
+    // Each style alone, then with each app's own accent (the default):
+    // `app_accent = false` is the look's single accent on every card.
+    let quiet = |edit: fn(&mut Look)| {
+        look_with(|l| {
+            l.app_accent = false;
+            edit(l);
+        })
+    };
     vec![
-        ("stripe", look_with(|l| l.mark = CardMark::Stripe)),
-        ("dot", look_with(|l| l.mark = CardMark::Dot)),
-        ("badge", look_with(|l| l.mark = CardMark::Badge)),
+        ("look-accent", quiet(|_| {})),
+        ("stripe", quiet(|l| l.mark = CardMark::Stripe)),
+        ("dot", quiet(|l| l.mark = CardMark::Dot)),
         (
             "stripe-app-accent",
-            look_with(|l| {
-                l.mark = CardMark::Stripe;
-                l.app_accent = true;
-            }),
+            look_with(|l| l.mark = CardMark::Stripe),
         ),
-        (
-            "dot-app-accent",
-            look_with(|l| {
-                l.mark = CardMark::Dot;
-                l.app_accent = true;
-            }),
-        ),
-        (
-            "badge-app-accent",
-            look_with(|l| {
-                l.mark = CardMark::Badge;
-                l.app_accent = true;
-            }),
-        ),
+        ("dot-app-accent", look_with(|l| l.mark = CardMark::Dot)),
         ("pill", look_with(|l| l.shape = CardShape::Pill)),
         (
             "pill-stripe-soft",
@@ -154,11 +154,9 @@ fn styles() -> Vec<(&'static str, Look)> {
             }),
         ),
         (
-            "pill-badge-accent-glow",
+            "pill-accent-glow",
             look_with(|l| {
                 l.shape = CardShape::Pill;
-                l.mark = CardMark::Badge;
-                l.app_accent = true;
                 l.shadow = ShadowStyle::Glow;
             }),
         ),
@@ -191,19 +189,18 @@ fn each_style_paints_its_golden() {
     assert_eq!(seen, GOLDENS);
 }
 
-const GOLDENS: [(&str, u64); 12] = [
-    ("stripe", 0xbb89_1289_8441_2a24),
-    ("dot", 0xeac6_05e2_7fda_b4d8),
-    ("badge", 0x1df3_cefe_ba38_0b9c),
-    ("stripe-app-accent", 0x7dca_180b_2fdd_d584),
-    ("dot-app-accent", 0x5e8d_cc6d_067c_a768),
-    ("badge-app-accent", 0xb148_649a_b219_7ace),
-    ("pill", 0x68de_bbe5_b85b_6ec0),
-    ("pill-stripe-soft", 0x3428_0477_a5c3_d638),
-    ("pill-badge-accent-glow", 0xad80_648b_238f_db72),
-    ("title-regular", 0x3002_2ae5_b365_81d4),
-    ("title-heavy-spaced", 0x661c_ae31_7328_34f6),
-    ("title-tight", 0x267d_d806_c490_5518),
+const GOLDENS: [(&str, u64); 11] = [
+    ("look-accent", 0xa0c2_37ae_ff7b_505c),
+    ("stripe", 0x679b_f935_0ab7_e2e2),
+    ("dot", 0x8bec_db5e_defb_4bf4),
+    ("stripe-app-accent", 0x2a5b_fd41_2a1e_a420),
+    ("dot-app-accent", 0x581b_a64b_9069_3dcc),
+    ("pill", 0x138a_3577_6d28_6a74),
+    ("pill-stripe-soft", 0xd829_82e3_f261_25b4),
+    ("pill-accent-glow", 0x1111_422f_8704_8bac),
+    ("title-regular", 0xc251_a573_9268_5740),
+    ("title-heavy-spaced", 0x005b_b9c9_f31e_8c36),
+    ("title-tight", 0xf7a5_da4f_76f4_c1d8),
 ];
 
 #[test]
@@ -242,12 +239,7 @@ fn the_default_look_lays_out_and_paints_what_it_always_did() {
     let plain = layout::layout(&live, &config, &make_text(), look.font_size_px, 2_000);
     let (styled_stack, _) = styled(&look, &config, &notes);
     assert_eq!(plain, styled_stack);
-    assert!(
-        plain
-            .cards
-            .iter()
-            .all(|c| c.accent.is_none() && c.dot.is_none())
-    );
+    assert!(plain.cards.iter().all(|c| c.dot.is_none()));
 }
 
 /// The stripe is `STRIPE_PX` columns inside the ring on the leading edge,
@@ -261,7 +253,8 @@ fn the_stripe_sits_inside_the_ring_and_inside_the_shape() {
         let look = look_with(|l| {
             l.mark = CardMark::Stripe;
             l.shape = shape;
-            // Apart from the ring (`focus` defaults to the same accent).
+            // The look's own accent, not each app's.
+            l.app_accent = false;
             l.theme.accent = Color {
                 r: 200,
                 g: 30,
@@ -270,9 +263,10 @@ fn the_stripe_sits_inside_the_ring_and_inside_the_shape() {
         });
         let (stack, _) = styled(&look, &config, &notes);
         let pixels = paint_styled(&look, &config, &notes, &stack, None);
-        let accent = look.theme.accent;
-        let want = [accent.b, accent.g, accent.r, 255];
         for card in &stack.cards {
+            // The look's accent, or `urgent` on the critical card.
+            let accent = card.accent.fill;
+            let want = [accent.b, accent.g, accent.r, 255];
             let (x, y) = (card.rect.x, card.rect.y);
             let middle = y + card.rect.height / 2;
             let border = config.border_px;
@@ -292,8 +286,11 @@ fn the_stripe_sits_inside_the_ring_and_inside_the_shape() {
                 pixel(&pixels, stack.width, x + border + STRIPE_PX + 1, middle),
                 want
             );
-            // The ring is still the ring outside the stripe.
-            assert_ne!(pixel(&pixels, stack.width, x, middle), want);
+            // The ring is still the ring outside the stripe (on a critical
+            // card ring and accent are both `urgent`).
+            if card.accent.fill != look.theme.urgent {
+                assert_ne!(pixel(&pixels, stack.width, x, middle), want);
+            }
             // The cut corner is not painted by the stripe or the fill.
             assert_eq!(pixel(&pixels, stack.width, x, y), [0, 0, 0, 0]);
         }
@@ -361,73 +358,82 @@ fn a_mark_is_painted_with_its_card_into_a_motion_layer() {
 }
 
 #[test]
-fn the_dot_makes_room_on_the_meta_line_and_only_there() {
+fn the_dot_makes_room_in_the_header_and_only_there() {
     let config = Config::default();
     let notes = apps();
     let live: Vec<&Notification> = notes.iter().collect();
     let plain = layout::layout(&live, &config, &make_text(), 13.0, 2_000);
     let dotted_look = look_with(|l| l.mark = CardMark::Dot);
-    let dotted = layout::layout_styled(&live, &config, &make_text(), 13.0, 2_000, &dotted_look);
+    let dotted = layout::layout_styled(
+        &live,
+        &config,
+        &make_text(),
+        13.0,
+        2_000,
+        &dotted_look,
+        &crate::view::clock::Wall::utc(),
+    );
     for (a, b) in plain.cards.iter().zip(&dotted.cards) {
         assert_eq!(a.rect, b.rect, "the card does not grow");
         assert_eq!(a.summary, b.summary);
         assert_eq!(a.body, b.body);
-        assert_eq!(b.meta.x - a.meta.x, 14, "the meta text steps past the dot");
+        assert_eq!(a.time, b.time);
+        assert_eq!(b.app.x - a.app.x, 14, "the app name steps past the dot");
         let dot = b.dot.expect("a dot");
         assert_eq!((dot.width, dot.height), (8, 8));
         assert!(
-            i64::from(dot.x + dot.width) < b.meta.x,
+            i64::from(dot.x + dot.width) < b.app.x,
             "the dot ends before the text"
         );
-        let baseline = b.meta.baseline;
-        assert!(
-            i64::from(dot.y) < baseline && i64::from(dot.y + dot.height) <= baseline,
-            "the dot sits above the baseline"
+        assert_eq!(
+            dot.y + dot.height / 2,
+            b.icon.y + layout::HEADER_H / 2,
+            "centered on the header"
         );
     }
 }
 
 #[test]
-fn a_badge_gives_every_card_the_icon_slot() {
+fn a_badge_is_the_tile_every_card_already_has() {
     let config = Config::default();
     let notes = apps();
     let live: Vec<&Notification> = notes.iter().collect();
     let plain = layout::layout(&live, &config, &make_text(), 13.0, 2_000);
-    assert!(plain.cards.iter().all(|card| !card.has_icon));
     let look = look_with(|l| l.mark = CardMark::Badge);
-    let badged = layout::layout_styled(&live, &config, &make_text(), 13.0, 2_000, &look);
-    assert!(badged.cards.iter().all(|card| card.has_icon));
-    // The slot is the 48 px tile and the text steps past it.
-    for (a, b) in plain.cards.iter().zip(&badged.cards) {
-        assert!(b.rect.height >= a.rect.height);
-        assert_eq!(b.summary[0].x - a.summary[0].x, 58);
-    }
+    let badged = layout::layout_styled(
+        &live,
+        &config,
+        &make_text(),
+        13.0,
+        2_000,
+        &look,
+        &crate::view::clock::Wall::utc(),
+    );
+    assert_eq!(plain, badged);
 }
 
 #[test]
-fn the_badge_tile_is_the_accent_with_readable_ink() {
+fn the_tile_is_the_accent_with_readable_ink() {
     let config = Config::default();
     let notes = apps();
-    let look = look_with(|l| {
-        l.mark = CardMark::Badge;
-        l.app_accent = true;
-    });
+    let look = Look::default();
     let (stack, _) = styled(&look, &config, &notes);
     let pixels = paint_styled(&look, &config, &notes, &stack, None);
     for card in &stack.cards {
-        let accent = card.accent.expect("an app accent");
+        let accent = card.accent;
         assert!(
-            look.theme.foreground.contrast_ratio(accent) >= 4.5,
-            "{accent} under the ink"
+            accent.ink.contrast_ratio(accent.fill) >= 4.5,
+            "{} on {}",
+            accent.ink,
+            accent.fill
         );
-        // A tile corner, inside the 8 px rounding: the plate's color.
-        let tile = [
-            card.rect.x + config.border_px + layout::PAD + 24,
-            card.rect.y + config.border_px + layout::PAD + 2,
-        ];
+        // The tile's left edge, half way down, clear of its rounding and its
+        // centered letter: the plate's color.
+        let (x, y) = (card.icon.x + 2, card.icon.y + layout::TILE_PX / 2);
+        let fill = accent.fill;
         assert_eq!(
-            pixel(&pixels, stack.width, tile[0], tile[1]),
-            [accent.b, accent.g, accent.r, 255],
+            pixel(&pixels, stack.width, x, y),
+            [fill.b, fill.g, fill.r, 255],
             "card {}",
             card.id
         );
@@ -445,7 +451,10 @@ fn a_pill_card_is_cut_to_half_its_height_up_to_the_cap() {
     let pixels = paint_styled(&look, &config, &notes, &stack, None);
     for card in &stack.cards {
         // The content keeps clear of the curved ends.
-        assert_eq!(card.pad_x, config.border_px + layout::PAD + PILL_INSET);
+        assert_eq!(
+            card.icon.x - card.rect.x,
+            config.border_px + layout::PAD + PILL_INSET
+        );
         let r = (card.rect.height / 2).min(PILL_RADIUS);
         // The top-left corner square is cut: its corner pixel is clear and
         // the pixel at the circle's center is filled.
@@ -505,7 +514,15 @@ fn letter_spacing_widens_the_summary_wrap_and_never_the_body() {
     let live = [&long];
     let tight = layout::layout(&live, &config, &make_text(), 13.0, 2_000);
     let look = look_with(|l| l.title_spacing = 4);
-    let spaced = layout::layout_styled(&live, &config, &make_text(), 13.0, 2_000, &look);
+    let spaced = layout::layout_styled(
+        &live,
+        &config,
+        &make_text(),
+        13.0,
+        2_000,
+        &look,
+        &crate::view::clock::Wall::utc(),
+    );
     let width = |lines: &[layout::Line]| {
         lines
             .iter()
@@ -554,11 +571,10 @@ fn a_repaint_with_every_style_allocates_nothing_after_warm_up() {
     }
 }
 
-/// A progress bar runs the card's full content width, so under an icon slot
-/// taller than the text beside it (a volume OSD: summary, value, no body)
-/// it starts below the slot, not through it.
+/// A progress bar runs the card's content width under the body, and the
+/// card closes a pad below it.
 #[test]
-fn a_progress_bar_starts_below_a_taller_icon_slot() {
+fn a_progress_bar_runs_under_the_body() {
     let config = Config::default();
     let mut osd = note(1, "Volume", "");
     osd.icon = crate::model::store::Icon::Name("audio-volume-high".to_owned());
@@ -566,18 +582,11 @@ fn a_progress_bar_starts_below_a_taller_icon_slot() {
     let stack = layout::layout(&[&osd], &config, &make_text(), 13.0, 2_000);
     let card = &stack.cards[0];
     let bar = card.progress_bar.expect("a bar");
-    let slot_bottom = card.rect.y + config.border_px + layout::PAD + layout::ICON_PX;
-    assert!(bar.y >= slot_bottom, "{} < {slot_bottom}", bar.y);
-    assert!(bar.y + bar.height + layout::PAD + config.border_px <= card.rect.y + card.rect.height);
-    // A badge gives a card without an icon the same slot, and the same rule.
-    let mut plain = note(2, "Volume", "");
-    plain.value = Some(30);
-    let look = look_with(|l| l.mark = CardMark::Badge);
-    let stack = layout::layout_styled(&[&plain], &config, &make_text(), 13.0, 2_000, &look);
-    let card = &stack.cards[0];
-    assert!(
-        card.progress_bar.unwrap().y
-            >= card.rect.y + config.border_px + layout::PAD + layout::ICON_PX
+    assert!(bar.y > card.rule.y);
+    assert_eq!(bar.width, card.rule.width);
+    assert_eq!(
+        bar.y + bar.height + layout::PAD + config.border_px,
+        card.rect.y + card.rect.height
     );
 }
 
@@ -607,7 +616,7 @@ fn a_mark_travels_with_a_card_in_flight_and_lands_on_the_static_paint() {
         let mut look = look.clone();
         look.motion = tokens;
         let (stack, tables) = styled(&look, &config, &notes);
-        let empty = layout::Stack::default_empty();
+        let empty = layout::Stack::empty();
         let t0 = Instant::now();
         let mut motion = Motion::new(&look.motion, Anchor::TopRight);
         motion.retarget(&empty, &stack, t0);

@@ -137,7 +137,7 @@ fn a_leaving_card_does_not_outlive_a_scale_change() {
     let stack = crate::view::layout::layout(&live, &config, &text, 13.0, 2_000);
     let mut motion = Motion::new(&tokens, config.anchor);
     // The card arrived long ago and now closes: a ghost.
-    motion.retarget(&stack, &Stack::default_empty(), Instant::now());
+    motion.retarget(&stack, &Stack::empty(), Instant::now());
     assert!(motion.active(), "a ghost fades out");
     // Its picture was painted with what the notification was; a repaint at
     // a new scale would not have it. It goes.

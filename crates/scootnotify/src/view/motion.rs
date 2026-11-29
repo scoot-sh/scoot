@@ -69,7 +69,8 @@ use scootui::paint::{Canvas, Layer};
 use scootui::region;
 
 use super::dev::Dev;
-use super::layout::{Card, Stack};
+use super::layout::{Card, Part, Stack};
+use super::render::{Hover, part_of};
 use crate::config::Anchor;
 use crate::look::{CardMotion, MotionTokens};
 
@@ -171,7 +172,7 @@ struct Picture {
     size: (u32, u32),
     layer: Layer,
     /// The button the layer was painted with hovered, if any.
-    painted_hover: Option<usize>,
+    painted_hover: Option<Part>,
     /// Whether the layer must be painted again before it is composited.
     stale: bool,
 }
@@ -585,19 +586,16 @@ impl Motion {
 
     /// Paints every layer that is stale or was painted with a different
     /// hover through `paint`, which receives the card (at the layer's
-    /// origin), the layer to clear and paint into, the hovered button of
-    /// this card, and the mapper from the layer's logical pixels to its
+    /// origin), the layer to clear and paint into, the hovered button or
+    /// close of this card, and the mapper from the layer's logical pixels to its
     /// device ones. Allocates nothing itself.
     pub fn paint_layers(
         &mut self,
-        hover: Option<(u32, Option<usize>)>,
-        mut paint: impl FnMut(&Card, &mut Layer, Option<usize>, Dev),
+        hover: Hover,
+        mut paint: impl FnMut(&Card, &mut Layer, Option<Part>, Dev),
     ) {
         let scale = self.scale;
-        let hovered = |id: u32| match hover {
-            Some((hovered, button)) if hovered == id => button,
-            _ => None,
-        };
+        let hovered = |id: u32| part_of(hover, id);
         let pictures = self
             .tracks
             .iter_mut()

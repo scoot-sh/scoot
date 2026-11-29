@@ -2,7 +2,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use super::{LOCALTIME, Spec, ZONEINFO, load, names_utc, read_capped, stamp};
-use crate::modules::clock::tzif::MAX_FILE;
+use crate::tz::tzif::MAX_FILE;
 
 const NEW_YORK: &[u8] = include_bytes!("../fixtures/America_New_York.slim.tzif");
 const LONDON: &[u8] = include_bytes!("../fixtures/Europe_London.slim.tzif");
