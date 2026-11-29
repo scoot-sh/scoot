@@ -134,6 +134,8 @@ rec {
           || nix-store --realise ${out} >/dev/null 2>&1 \
           || nix-store --realise ${drv} >/dev/null; then
           export RUSTC_WRAPPER=${exe}
+          # For `kache stats`, `kache explain` and `kache daemon stop`.
+          export PATH="${out}/bin:$PATH"
           export KACHE_CACHE_DIR="''${KACHE_CACHE_DIR:-''${XDG_CACHE_HOME:-$HOME/.cache}/scoot-kache}"
           export KACHE_RUNTIME_DIR="$KACHE_CACHE_DIR/run"
           export KACHE_CONFIG=${./kache.toml}

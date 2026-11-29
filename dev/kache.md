@@ -24,11 +24,11 @@ already does the job, and kache only adds its side effects.
 
 ## What it does to your environment
 
-`SCOOT_KACHE=1` makes the shell export five variables, and nothing else:
+`SCOOT_KACHE=1` makes the shell export these, and prepend kache to `PATH`:
 
 | Variable | Value |
 |---|---|
-| `RUSTC_WRAPPER` | nixpkgs' kache (`nix/dev-shell.nix`); fetched from the binary cache on first use |
+| `RUSTC_WRAPPER` | nixpkgs' kache (`nix/dev-shell.nix`), also put on `PATH`; fetched from the binary cache on first use |
 | `KACHE_CACHE_DIR` | `${XDG_CACHE_HOME:-~/.cache}/scoot-kache`, or your own value if already set |
 | `KACHE_RUNTIME_DIR` | `$KACHE_CACHE_DIR/run` (the daemon's socket) |
 | `KACHE_CONFIG` | `nix/kache.toml` |
@@ -53,8 +53,9 @@ target directories). The dev shell needs none of it.
   dependency paths in debuginfo and panic messages read `/kache/.cargo/...`
   rather than `~/.cargo/...`. Point a debugger's source map there if it
   cannot find a dependency's source.
-- **Read-only hardlinks in the target directory.** On a filesystem without
-  reflinks (ext4), restored rlibs are read-only hardlinks into the cache.
+- **Read-only files in the target directory.** On a filesystem without
+  reflinks (ext4), restored files are read-only, some of them hardlinks
+  into the cache.
   Build a target directory either always with kache or always without it:
   switching rebuilds every unit anyway (`RUSTC_WRAPPER` is part of cargo's
   fingerprint), and a build without kache may fail to overwrite a
@@ -62,6 +63,12 @@ target directories). The dev shell needs none of it.
 - **Disk.** The cache is capped at kache's default, 5% of the volume
   (5-100 GiB). A hardlinked entry shares its blocks with the target that
   uses it, so deleting either alone frees nothing.
+
+- **The first edit of a restored crate is a full compile.** A restored
+  unit comes without rustc's incremental state, so the first change to it
+  in a new worktree recompiles the whole crate (measured: `scoot` 43 s,
+  against 9 s with a warm incremental build). Later edits are incremental
+  again.
 
 ## What hits, and what misses
 
@@ -73,8 +80,12 @@ the binaries built on it still hit. A different commit is a different
 label, and then `scoot`, `scootbg` and `scootbar` recompile, as they do
 without kache.
 
+Test targets that read `CARGO_BIN_EXE_<name>` or `CARGO_MANIFEST_DIR` embed
+their own worktree's absolute paths, so they recompile in each worktree
+too; a hit there would point the test at another worktree's binary.
+
 `kache stats` shows the hit rate; `kache explain <crate>` says why a crate
-missed.
+missed. Both are on `PATH` in a `SCOOT_KACHE=1` shell.
 
 ## Clearing the cache
 
