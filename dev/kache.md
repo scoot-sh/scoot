@@ -42,12 +42,13 @@ sharing, free-space recovery, and removing `<profile>/incremental`
 (`clean_incremental`). What kache still writes is confined to the target of
 the build it wraps: the outputs it restores, a launcher in place of each
 build-script binary, its own incremental state in
-`<profile>/incremental.kache-auto`, and copies of files from other
-checkouts' targets: registry units into a target cargo has not built yet,
-and another target's `incremental.kache-auto` state into this one's
-(`seed_incremental`, on). Those other targets are read, not changed; the
-incremental copy takes the donor unit's `unit.lock` without waiting, and
-skips a unit that is busy. Beyond that it writes only its cache directory.
+`<profile>/incremental.kache-auto`, and registry units copied from another
+checkout's target into a target cargo has not built yet (the other target is
+only read). Copying another target's incremental state (`seed_incremental`)
+is off: it remaps every edited workspace crate's compile directory to `/src`
+and sets `RUSTC_BOOTSTRAP=1`, and with a per-worktree `CARGO_TARGET_DIR` it
+never finds a matching donor. Beyond that kache writes only its cache
+directory.
 
 The shell also unsets every inherited `KACHE_*` variable but
 `KACHE_CACHE_DIR`, since kache lets one override the file, and keeps a
@@ -89,8 +90,8 @@ target directories). The dev shell needs none of it.
   uses it, so deleting either alone frees nothing.
 - **The first edit of a restored crate is a full compile.** A restored
   unit comes without rustc's incremental state, so the first change to it
-  in a new worktree recompiles the whole crate (measured: `scoot` 43 s,
-  against 9 s with a warm incremental build). Later edits are incremental
+  in a new worktree recompiles the whole crate (measured with kache 1.2.2:
+  `scoot` 43 s, against 9 s with a warm incremental build). Later edits are incremental
   again.
 
 ## What hits, and what misses

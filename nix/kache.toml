@@ -28,3 +28,9 @@ clean_incremental = false
 # Keep only the newest N builds of each test binary, program, example or
 # bench in a target directory, deleting older ones (0: off, the default).
 auto_clean_superseded_executables = 0
+# Copy another target's `incremental.kache-auto` state into this one (2.x,
+# default on). Off: it rewrites how every edited workspace crate compiles
+# (`-Zremap-cwd-prefix=/src`, and `RUSTC_BOOTSTRAP=1` on stable rustc), so a
+# debugger cannot find those sources, and with a per-worktree
+# CARGO_TARGET_DIR the donor keys never match anyway.
+seed_incremental = false
