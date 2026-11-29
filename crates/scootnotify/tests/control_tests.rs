@@ -377,7 +377,7 @@ fn version_and_list_answer() {
         String::from_utf8_lossy(&out.stderr)
     );
     let stdout = String::from_utf8(out.stdout).unwrap();
-    assert!(stdout.contains("\"protocol\":2"), "{stdout}");
+    assert!(stdout.contains("\"protocol\":3"), "{stdout}");
 
     let out = msg(&runtime, &["list", "--json"]);
     assert!(

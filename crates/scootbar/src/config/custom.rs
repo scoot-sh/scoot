@@ -1,5 +1,5 @@
-//! The tables that define modules by name: `[button.NAME]`, `[push.NAME]`
-//! and `[exec.NAME]` (`crate::modules::custom`).
+//! The tables that define modules by name: `[button.NAME]`, `[push.NAME]`,
+//! `[bell.NAME]` and `[exec.NAME]` (`crate::modules::custom`).
 //!
 //! ```toml
 //! left = ["workspaces", "launcher"]
@@ -17,6 +17,8 @@
 //!
 //! [push.status]
 //! placeholder = ""
+//!
+//! [bell.notifications]            # scootnotify's bell: badge, crescent, center
 //! ```
 //!
 //! A name is 1 to 32 letters, digits, `-` or `_`, is not a built-in
@@ -113,6 +115,25 @@ pub(super) struct PushFile {
     on_scroll_down: Option<toml::Value>,
 }
 
+/// A `[bell.NAME]` table: the notification center's bell, fed like a
+/// push module. It draws its own icons, so it takes no icon keys.
+#[cfg(feature = "push")]
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub(super) struct BellFile {
+    margin: Option<u32>,
+    #[serde(rename = "on-click")]
+    on_click: Option<toml::Value>,
+    #[serde(rename = "on-right-click")]
+    on_right_click: Option<toml::Value>,
+    #[serde(rename = "on-middle-click")]
+    on_middle_click: Option<toml::Value>,
+    #[serde(rename = "on-scroll-up")]
+    on_scroll_up: Option<toml::Value>,
+    #[serde(rename = "on-scroll-down")]
+    on_scroll_down: Option<toml::Value>,
+}
+
 /// An `[exec.NAME]` table.
 #[cfg(feature = "exec")]
 #[derive(Debug, Default, Deserialize)]
@@ -152,6 +173,12 @@ pub(super) struct Tables<'a> {
     pub button: Option<&'a BTreeMap<String, ButtonFile>>,
     #[cfg(feature = "push")]
     pub push: Option<&'a BTreeMap<String, PushFile>>,
+    #[cfg(feature = "push")]
+    pub bell: Option<&'a BTreeMap<String, BellFile>>,
+    /// The bar's edge: a bell's default click opens the notification
+    /// center from it.
+    #[cfg(feature = "push")]
+    pub edge: scootui::bar::Edge,
     #[cfg(feature = "exec")]
     pub exec: Option<&'a BTreeMap<String, ExecFile>>,
     #[cfg(not(any(feature = "button", feature = "push", feature = "exec")))]
@@ -238,6 +265,30 @@ pub(super) fn read(path: &Path, tables: &Tables<'_>) -> Result<Defined, Error> {
                 &mut defined,
                 id,
                 "push",
+                table.margin,
+                [
+                    table.on_click.as_ref(),
+                    table.on_right_click.as_ref(),
+                    table.on_middle_click.as_ref(),
+                    table.on_scroll_up.as_ref(),
+                    table.on_scroll_down.as_ref(),
+                ],
+            )?;
+        }
+    }
+    #[cfg(feature = "push")]
+    if let Some(bells) = tables.bell {
+        for (name, table) in bells {
+            let id = claim(path, &defined, "bell", name)?;
+            defined.modules.push(Custom {
+                id,
+                kind: Kind::Bell(crate::modules::bell::Settings { edge: tables.edge }),
+            });
+            common(
+                path,
+                &mut defined,
+                id,
+                "bell",
                 table.margin,
                 [
                     table.on_click.as_ref(),

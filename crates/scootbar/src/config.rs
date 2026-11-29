@@ -433,12 +433,14 @@ struct File {
     /// The looks module's options. Without the `looks` feature there are
     /// none, and any key is a loud error naming it.
     looks: LooksFile,
-    /// `[button.NAME]`, `[push.NAME]` and `[exec.NAME]`: modules the file
+    /// `[button.NAME]`, `[push.NAME]`, `[bell.NAME]` and `[exec.NAME]`: modules the file
     /// defines, placed by their names (`custom`).
     #[cfg(feature = "button")]
     button: std::collections::BTreeMap<String, custom::ButtonFile>,
     #[cfg(feature = "push")]
     push: std::collections::BTreeMap<String, custom::PushFile>,
+    #[cfg(feature = "push")]
+    bell: std::collections::BTreeMap<String, custom::BellFile>,
     #[cfg(feature = "exec")]
     exec: std::collections::BTreeMap<String, custom::ExecFile>,
     /// `"all"` or a list of connector names (validated in `outputs`).
@@ -1598,6 +1600,8 @@ impl File {
         #[cfg(feature = "push")]
         {
             tables.push = Some(&self.push);
+            tables.bell = Some(&self.bell);
+            tables.edge = edge;
         }
         #[cfg(feature = "exec")]
         {

@@ -1,0 +1,208 @@
+//! The bell: what an update sets (scootnotify's `count` and `dnd` keys,
+//! and the text an older daemon sends), the badge, the crescent, its
+//! default bindings, and a draw that allocates nothing.
+
+use ab_glyph::{FontArc, FontVec};
+use scootui::bar::Edge;
+use serde_json::json;
+
+use super::*;
+use crate::density::Scale;
+use crate::modules::harness::Harness;
+use crate::modules::{Class, ClickCtx, CustomDraw, Input, Measure, OutputView};
+use crate::paint::Canvas;
+use crate::text::Text;
+use crate::theme::Theme;
+
+fn bell(edge: Edge) -> Harness {
+    Harness::new(start(&Settings { edge }))
+}
+
+fn text() -> Text {
+    Text::new(FontArc::new(
+        FontVec::try_from_vec(crate::testfont::build()).unwrap(),
+    ))
+}
+
+fn state(harness: &Harness) -> serde_json::Value {
+    harness.value_on(None).expect("the bell has a value")
+}
+
+#[test]
+fn it_reads_scootnotifys_count_and_dnd() {
+    let mut harness = bell(Edge::Top);
+    assert_eq!(harness.source_count(), 0, "no fd of its own");
+    assert_eq!(
+        state(&harness),
+        json!({"count": 0, "dnd": false, "critical": false})
+    );
+    let update = json!({"text": "3", "class": "urgent", "tooltip": "3 notifications", "count": 3, "dnd": false});
+    assert_eq!(harness.set(&update), Ok(Update::Changed));
+    assert_eq!(
+        state(&harness),
+        json!({"count": 3, "dnd": false, "critical": true})
+    );
+    let view = harness.view();
+    assert_eq!(
+        (view.text(), view.tooltip(), view.class()),
+        ("", "3 notifications", Class::Normal)
+    );
+    assert!(view.art().is_some(), "the bell is drawn, not typed");
+    assert_eq!(harness.set(&update), Ok(Update::Unchanged));
+    let held = json!({"text": "DND 2", "class": "muted", "count": 2, "dnd": true});
+    assert_eq!(harness.set(&held), Ok(Update::Changed));
+    assert_eq!(
+        harness.view().class(),
+        Class::Muted,
+        "the crescent reads dim"
+    );
+}
+
+#[test]
+fn an_older_daemons_text_is_read_the_way_it_writes_it() {
+    let mut harness = bell(Edge::Top);
+    for (text, count, dnd) in [
+        ("7", 7, false),
+        ("DND 4", 4, true),
+        ("DND", 0, true),
+        ("", 0, false),
+        ("nonsense", 0, false),
+    ] {
+        let _ = harness.set(&json!({"text": text})).unwrap();
+        assert_eq!(state(&harness)["count"], count, "{text}");
+        assert_eq!(state(&harness)["dnd"], dnd, "{text}");
+    }
+    let _ = harness.set(&json!(null)).unwrap();
+    assert_eq!(state(&harness)["count"], 0, "null clears");
+}
+
+#[test]
+fn a_refused_update_changes_nothing() {
+    let mut harness = bell(Edge::Top);
+    let _ = harness.set(&json!({"count": 2})).unwrap();
+    assert!(harness.set(&json!({"class": "loud", "count": 9})).is_err());
+    assert!(harness.set(&json!(42)).is_err());
+    assert_eq!(state(&harness)["count"], 2);
+}
+
+#[test]
+fn the_badge_writes_digits_and_caps_at_99() {
+    let mut buf = [0u8; 4];
+    assert_eq!(badge_text(0, &mut buf), "0");
+    assert_eq!(badge_text(7, &mut buf), "7");
+    assert_eq!(badge_text(42, &mut buf), "42");
+    assert_eq!(badge_text(99, &mut buf), "99");
+    assert_eq!(badge_text(100, &mut buf), "99+");
+    assert_eq!(badge_text(u64::MAX, &mut buf), "99+");
+}
+
+#[test]
+fn a_click_opens_the_center_from_this_bars_edge_and_a_right_click_flips_dnd() {
+    let text = text();
+    for (edge, word) in [(Edge::Top, "top"), (Edge::Bottom, "bottom")] {
+        let harness = bell(edge);
+        let view = harness.view();
+        let ctx = |output| ClickCtx {
+            output,
+            x: 4,
+            view: &view,
+            text: &text,
+            em: 16.0,
+            padding: 8,
+            span_width: 40,
+            height: 30,
+            scale: Scale::Integer(1),
+        };
+        let named = ctx(OutputView { name: Some("DP-1") });
+        let click = harness.input(&Input {
+            trigger: Trigger::Click,
+            at: &named,
+        });
+        assert_eq!(
+            click,
+            Some(Action::Exec(
+                [
+                    "scootnotify",
+                    "msg",
+                    "center",
+                    "toggle",
+                    "--edge",
+                    word,
+                    "--output",
+                    "DP-1"
+                ]
+                .map(String::from)
+                .to_vec()
+            ))
+        );
+        let nameless = ctx(OutputView { name: None });
+        let click = harness.input(&Input {
+            trigger: Trigger::Click,
+            at: &nameless,
+        });
+        assert!(matches!(click, Some(Action::Exec(argv)) if !argv.iter().any(|a| a == "--output")));
+        let right = harness.input(&Input {
+            trigger: Trigger::RightClick,
+            at: &named,
+        });
+        assert_eq!(
+            right,
+            Some(Action::Exec(
+                ["scootnotify", "msg", "dnd", "toggle"]
+                    .map(String::from)
+                    .to_vec()
+            ))
+        );
+        assert_eq!(
+            harness.input(&Input {
+                trigger: Trigger::ScrollUp,
+                at: &named
+            }),
+            None
+        );
+    }
+}
+
+#[test]
+fn the_badge_takes_room_only_when_it_shows_and_draws_without_allocating() {
+    let mut harness = bell(Edge::Top);
+    let mut font = text();
+    let em = 16.0;
+    let measure = |harness: &Harness, font: &Text| {
+        let view = harness.view();
+        harness.span_extra(&Measure {
+            output: OutputView { name: None },
+            view: &view,
+            text: font,
+            em,
+            scale: Scale::Integer(1),
+            height: 30,
+        })
+    };
+    assert_eq!(measure(&harness, &font), 0);
+    let _ = harness.set(&json!({"count": 12})).unwrap();
+    assert!(measure(&harness, &font) > 0);
+    let view = harness.view();
+    let theme = Theme::default();
+    let mut pixels = vec![0u8; 30 * 200 * 4];
+    let draw = |pixels: &mut [u8], font: &mut Text, hovered: bool| {
+        let mut canvas = Canvas::new(pixels, 200, 30).unwrap();
+        harness.custom_draw(&mut CustomDraw {
+            output: OutputView { name: None },
+            view: &view,
+            canvas: &mut canvas,
+            text: font,
+            span: Span { x: 20, width: 60 },
+            em,
+            baseline: 22,
+            padding: 8,
+            hovered,
+            scale: Scale::Integer(1),
+            theme: &theme,
+        })
+    };
+    assert!(draw(&mut pixels, &mut font, false), "the bell draws itself");
+    assert!(pixels.as_chunks::<4>().0.iter().any(|px| px[3] != 0));
+    let (_, allocs) = scootbg_mem::count_allocations(|| draw(&mut pixels, &mut font, true));
+    assert_eq!(allocs, 0, "a repaint allocates");
+}

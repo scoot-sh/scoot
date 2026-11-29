@@ -39,6 +39,9 @@ pub struct Dev {
     scale: Scale,
     ox: i64,
     oy: i64,
+    /// Device pixels added to every vertical position: a window's top
+    /// taken back out ([`Dev::scrolled`]). 0 everywhere else.
+    shift: i64,
 }
 
 impl Dev {
@@ -47,6 +50,7 @@ impl Dev {
         scale: Scale::Integer(1),
         ox: 0,
         oy: 0,
+        shift: 0,
     };
 
     /// Positions measured from the surface's corner at `scale`.
@@ -55,6 +59,22 @@ impl Dev {
             scale,
             ox: 0,
             oy: 0,
+            shift: 0,
+        }
+    }
+
+    /// The same scale for content scrolled inside a window: a logical
+    /// `y` lands where `y + dy` lands on the surface, less `top` (the
+    /// window's first device row). The notification center's body paints
+    /// through this into a [`Canvas::window`](scootui::paint::Canvas::window)
+    /// so a row scrolled half out is cut at the window's edge. `dy` may be
+    /// negative (scrolled past the surface's top).
+    pub fn scrolled(self, dy: i64, top: i64) -> Self {
+        Self {
+            ox: 0,
+            oy: dy,
+            shift: self.scale.to_device(dy).saturating_sub(top),
+            ..self
         }
     }
 
@@ -90,6 +110,7 @@ impl Dev {
         self.scale
             .to_device(y.saturating_add(self.oy))
             .saturating_sub(self.scale.to_device(self.oy))
+            .saturating_add(self.shift)
     }
 
     /// A logical length as a device length.

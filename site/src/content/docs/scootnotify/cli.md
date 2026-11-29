@@ -63,8 +63,9 @@ scootnotify daemon --check --config ./notify.toml
 ## Ask the running daemon
 
 `msg` talks to the daemon over its control socket, one request per
-invocation. `dismiss` and `invoke` print nothing on success;
-`list`, `reload` and `version` print the reply; `subscribe` prints the
+invocation. `dismiss`, `invoke`, `restore`, `clear` and `center
+open|close|toggle` print nothing on success (`center … --json` prints the
+reply); `list`, `reload`, `version` and `center` (status) print the reply; `subscribe` prints the
 `subscribed` reply and then one JSON event per line until the daemon
 closes the connection.
 
@@ -74,32 +75,47 @@ scootnotify msg list
 scootnotify msg list --json
 # {"type":"notifications","notifications":[{...}]}
 scootnotify msg history
-# * [normal] Mail: New mail
+# * 12 [normal open] Chat: Maya Chen
+#   9 [normal] Mail: New mail
 scootnotify msg history --json
 # {"type":"history","history":[{...}]}
 scootnotify msg dnd status
-# {"type":"dnd","dnd":"off"}
+# {"type":"dnd","dnd":"off","source":"default","until":null,"schedule":null}
 scootnotify msg dnd on
 scootnotify msg dnd toggle
-scootnotify msg restore
+scootnotify msg restore             # the newest history entry
+scootnotify msg restore 12          # history entry 12
+scootnotify msg clear 12            # one entry
+scootnotify msg clear --app Chat    # one app's
+scootnotify msg clear --all
+scootnotify msg center toggle --edge top --output DP-1
+scootnotify msg center              # its state and rectangles, as JSON
 scootnotify msg dismiss 3
 scootnotify msg dismiss --all
 scootnotify msg invoke 3            # the "default" action
 scootnotify msg invoke 3 open
+scootnotify msg invoke --entry 12 reply   # an open history entry's action
 scootnotify msg reload              # the file and the look layer
 scootnotify msg reload --look       # only the look layer
-scootnotify msg subscribe notify close dnd
+scootnotify msg subscribe notify close dnd center
 scootnotify msg version
-# {"type":"version","protocol":2,"version":"0.3.1"}
+# {"type":"version","protocol":3,"version":"0.3.1"}
 ```
 
 Unknown ids and unknown actions are loud errors, never silent
 successes. `msg dismiss` takes an id or `--all`, never both; over the
 raw socket a `dismiss` carrying both dismisses that id. `msg dnd` with
-no argument reads the mode; `msg restore` re-shows the newest history
-entry as a new card even under DND, and refuses loudly on an empty
-ring. `msg history` marks unseen entries with a `*` in human lines;
-`--json` is the stable view.
+no argument reads the mode, what set it (`default`, `manual` or
+`schedule`), when it next changes by itself and the quiet hours.
+`msg restore` re-shows a history entry (the newest without a key) as a
+card even under DND, and refuses loudly on an empty ring or an unknown
+key. `msg history` lists each entry's key, marks unseen entries with a
+`*` and still-open ones (held by DND or a rule) with `open` in human
+lines; `--json` is the stable view. `msg invoke --entry` reaches only an
+open entry: a closed one is refused, because its id was invalidated by
+`NotificationClosed` (see [the notification center](./center.md#act-on-an-entry)).
+`msg clear` closes the open entries it removes (reason 2). `msg center`
+is described on [its own page](./center.md#drive-it-from-a-script).
 
 ```sh
 scootnotify msg dismiss 999
@@ -142,10 +158,10 @@ that stops reading is dropped past 30 s. Requests are one JSON object
 per line carrying the protocol they speak:
 
 ```sh
-printf '{"protocol":2,"type":"list"}\n' | socat - UNIX-CONNECT:"$XDG_RUNTIME_DIR/scootnotify-$WAYLAND_DISPLAY.sock"
+printf '{"protocol":3,"type":"list"}\n' | socat - UNIX-CONNECT:"$XDG_RUNTIME_DIR/scootnotify-$WAYLAND_DISPLAY.sock"
 ```
 
-A request whose `protocol` is not `2` is refused with a mismatch
+A request whose `protocol` is not `3` is refused with a mismatch
 error. Compatibility rides on that number, never on the crate version.
 
 ## The JSON view
@@ -187,12 +203,16 @@ Events on a subscribed connection:
 {"type": "notify", "notification": {"id": 3, "...": "..."}}
 {"type": "close", "id": 3, "reason": "dismissed"}
 {"type": "invoke", "id": 3, "action": "open"}
-{"type": "dnd", "dnd": "on"}
+{"type": "dnd", "dnd": "on", "source": "schedule", "until": 1720030000000}
+{"type": "center", "open": true}
 ```
 
 The close reasons are `expired`, `dismissed`, `closed`
-(`CloseNotification`) and `evicted` (the live cap). The `dnd` event
-carries the mode after the change (`on` or `off`).
+(`CloseNotification`) and `evicted` (the live cap, or an open history
+entry pushed out of a full ring). The `dnd` event carries the mode after
+the change (`on` or `off`), what set it, and when it next changes by
+itself (CLOCK_REALTIME ms, or null). The `center` event says the panel's
+first frame is on screen (`open: true`) or that it closed.
 
 ## History entries
 
@@ -201,6 +221,10 @@ first:
 
 ```json
 {
+  "key": 9,
+  "id": 41,
+  "open": false,
+  "actions": [],
   "app_name": "Mail",
   "desktop_entry": "",
   "summary": "New mail",
@@ -213,10 +237,15 @@ first:
 }
 ```
 
-`seen` says whether the card was ever on screen; the unread count is
-the entries with `seen: false`. There is no live id: the old one was
-invalidated by its `NotificationClosed`. New keys may be added; none
-is removed or changes meaning within a protocol version.
+`key` names the entry to `restore`, `clear` and `invoke --entry`; keys
+are never reused within a run. `id` is the id the app was told. `open`
+says whether that id is still the app's (a card DND or a rule held,
+never closed): only an open entry lists its `actions` and can have them
+invoked. A closed entry's id was invalidated by its
+`NotificationClosed`. `seen` says whether the card was ever on screen
+(or shown in the open notification center); the unread count is the
+entries with `seen: false`. New keys may be added; none is removed or
+changes meaning within a protocol version.
 
 ## Troubleshooting
 

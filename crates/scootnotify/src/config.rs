@@ -56,6 +56,14 @@ pub struct Config {
     pub history_max: u32,
     /// Whether critical cards show while DND holds everything else.
     pub dnd_allows_critical: bool,
+    /// Quiet hours' start: do-not-disturb turns on at this local time
+    /// (`HH:MM`, 24-hour) every day. Set with `dnd_to`, or neither.
+    pub dnd_from: Option<String>,
+    /// Quiet hours' end: do-not-disturb turns off at this local time. A
+    /// `dnd_to` before `dnd_from` crosses midnight (22:00 to 07:00).
+    pub dnd_to: Option<String>,
+    /// The notification center's `[center]` table.
+    pub center: CenterConfig,
     /// The `[[rule]]` tables, in file order: every matching rule
     /// applies, and later keys win (the design's rule grammar).
     pub rule: Vec<Rule>,
@@ -118,6 +126,80 @@ pub struct Config {
     /// like `effects`.
     pub title: toml::Table,
 }
+
+/// The notification center's `[center]` table: the panel's width and
+/// where it opens when the request names no edge (the bar's bell names
+/// its own).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct CenterConfig {
+    /// The panel's width, in logical pixels (280 to 720).
+    pub width_px: u32,
+    /// The output edge the panel slides out from: `"top"` (the default)
+    /// or `"bottom"`, where the bar is.
+    pub edge: Edge,
+    /// The side the panel sits on: `"right"` (the default) or `"left"`.
+    pub side: Side,
+}
+
+impl Default for CenterConfig {
+    fn default() -> Self {
+        Self {
+            width_px: 400,
+            edge: Edge::Top,
+            side: Side::Right,
+        }
+    }
+}
+
+/// An output edge the notification center slides out from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Edge {
+    #[default]
+    Top,
+    Bottom,
+}
+
+impl Edge {
+    /// The config and wire word.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Top => "top",
+            Self::Bottom => "bottom",
+        }
+    }
+
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "top" => Some(Self::Top),
+            "bottom" => Some(Self::Bottom),
+            _ => None,
+        }
+    }
+}
+
+/// The side of the output the notification center sits on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    Left,
+    #[default]
+    Right,
+}
+
+impl Side {
+    /// The config and wire word.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Right => "right",
+        }
+    }
+}
+
+/// The narrowest and widest `[center] width_px`.
+pub const CENTER_WIDTH: std::ops::RangeInclusive<u32> = 280..=720;
 
 /// How the card header writes the arrival time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
@@ -315,6 +397,9 @@ impl Default for Config {
             rate_burst: 40,
             history_max: 64,
             dnd_allows_critical: true,
+            dnd_from: None,
+            dnd_to: None,
+            center: CenterConfig::default(),
             rule: Vec::new(),
             width_px: 380,
             max_visible: 5,
@@ -459,6 +544,31 @@ impl Config {
         if let Some(radius) = self.radius.filter(|radius| *radius > 64) {
             return Err(format!("config refused: radius is {radius} (0 to 64)"));
         }
+        if !CENTER_WIDTH.contains(&self.center.width_px) {
+            return Err(format!(
+                "config refused: [center] width_px is {} ({} to {})",
+                self.center.width_px,
+                CENTER_WIDTH.start(),
+                CENTER_WIDTH.end()
+            ));
+        }
+        match (&self.dnd_from, &self.dnd_to) {
+            (None, None) => {}
+            (Some(from), Some(to)) => {
+                crate::model::schedule::Schedule::parse(from, to)
+                    .map_err(|why| format!("config refused: {why}"))?;
+            }
+            (Some(_), None) => {
+                return Err(String::from(
+                    "config refused: dnd_from needs dnd_to (quiet hours take both)",
+                ));
+            }
+            (None, Some(_)) => {
+                return Err(String::from(
+                    "config refused: dnd_to needs dnd_from (quiet hours take both)",
+                ));
+            }
+        }
         if self.pause_when_idle_secs > 3600 {
             return Err(format!(
                 "config refused: pause_when_idle_secs is {} (0 to 3600)",
@@ -490,6 +600,14 @@ impl Config {
             }
         }
         Ok(self)
+    }
+
+    /// Quiet hours, when the file sets both `dnd_from` and `dnd_to`. A
+    /// checked config always parses; an unchecked one that does not reads
+    /// as none.
+    pub fn schedule(&self) -> Option<crate::model::schedule::Schedule> {
+        let (from, to) = (self.dnd_from.as_deref()?, self.dnd_to.as_deref()?);
+        crate::model::schedule::Schedule::parse(from, to).ok()
     }
 
     /// The three tables that hold the user's look tokens, with their

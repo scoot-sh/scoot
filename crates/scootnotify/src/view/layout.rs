@@ -354,17 +354,17 @@ pub fn layout(live: &[&Notification], config: &Config, text: &Text, em: f32, now
 
 /// The vertical metrics of one text size, in logical pixels.
 #[derive(Debug, Clone, Copy)]
-struct Metrics {
-    ascent: u32,
+pub(crate) struct Metrics {
+    pub(crate) ascent: u32,
     /// Below the baseline, as a positive distance.
-    descent: u32,
+    pub(crate) descent: u32,
     /// A wrapped line's pitch: `em × 1.18 + 4` (20 at 13 px, the design
     /// lab's figure), never less than the glyph box.
-    line_h: u32,
+    pub(crate) line_h: u32,
 }
 
 impl Metrics {
-    fn of(text: &Text, em: f32) -> Self {
+    pub(crate) fn of(text: &Text, em: f32) -> Self {
         let m = text.metrics(em);
         let ascent = m.ascent.ceil().max(1.0) as u32;
         let descent = (-m.descent).ceil().max(0.0) as u32;
@@ -378,18 +378,18 @@ impl Metrics {
 
     /// Where the baseline sits below a wrapped line's top: the glyph box
     /// centered in the pitch.
-    fn line_baseline(self) -> u32 {
+    pub(crate) fn line_baseline(self) -> u32 {
         (self.line_h + self.ascent).saturating_sub(self.descent) / 2
     }
 
     /// The baseline that centers this size's text in a `height` box at `y`.
-    fn centered(self, y: u32, height: u32) -> i64 {
+    pub(crate) fn centered(self, y: u32, height: u32) -> i64 {
         i64::from(y) + (i64::from(height) + i64::from(self.ascent) - i64::from(self.descent)) / 2
     }
 }
 
 /// A one-run line.
-fn plain(text: String, x: u32, baseline: i64) -> Line {
+pub(crate) fn plain(text: String, x: u32, baseline: i64) -> Line {
     Line {
         runs: vec![Run {
             text,
@@ -699,7 +699,7 @@ pub fn inset(mut stack: Stack, pad: Pad) -> Stack {
 
 /// The tile's letter: the app name's first alphanumeric, uppercased, or
 /// '•' without one.
-fn tile_letter(app: &str) -> char {
+pub(crate) fn tile_letter(app: &str) -> char {
     app.chars()
         .find(|c| c.is_alphanumeric())
         .map(|c| c.to_uppercase().next().unwrap_or('•'))
@@ -724,7 +724,7 @@ fn summary_runs(summary: &str, bold: bool) -> Vec<crate::markup::Span> {
 
 /// Wraps markup spans into at most `max_lines` lines of styled runs.
 #[allow(clippy::too_many_arguments)] // A layout helper with one job.
-fn wrap_spans(
+pub(crate) fn wrap_spans(
     spans: &[crate::markup::Span],
     text: &Text,
     em: f32,

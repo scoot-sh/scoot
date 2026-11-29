@@ -36,7 +36,7 @@ export interface WorkspaceModel {
   view: number
 }
 
-export const SURFACES = ["wallpaper", "windows", "bar", "popup", "launcher", "notifications", "osd", "lock", "agent"] as const
+export const SURFACES = ["wallpaper", "windows", "bar", "popup", "launcher", "notifications", "center", "osd", "lock", "agent"] as const
 export type SurfaceKey = (typeof SURFACES)[number]
 
 export const OUTPUTS = {
@@ -119,6 +119,8 @@ export const state = reactive({
     popup: false,
     launcher: false,
     notifications: false,
+    /** scootnotify's notification center, opened from the bar's bell. */
+    center: false,
     osd: false,
     lock: false,
     /** An AI agent driving the desktop (gap:agent-presence). */
@@ -131,6 +133,16 @@ export const state = reactive({
   launcherQuery: "",
   /** How many notification cards the stack shows (1-4; the rest fold into the overflow pill). */
   notifyCount: 3,
+  /** The notification center mock: layout variant, do-not-disturb, collapsed groups, the keyboard's row. */
+  center: {
+    variant: "sheet" as "sheet" | "cards",
+    dnd: false,
+    collapsed: ["Calendar"] as string[],
+    focus: 8 as number | string | null,
+    empty: false,
+    /** Place the bell on the example bar when it has none. */
+    bell: true,
+  },
   /** A fixed clock for reproducible screenshots; null = live. */
   clock: "9:06 pm" as string | null,
   osdValue: 49,

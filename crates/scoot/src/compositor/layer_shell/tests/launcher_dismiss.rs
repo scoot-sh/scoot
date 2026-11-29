@@ -263,3 +263,39 @@ fn a_popup_of_the_panel_counts_as_inside() {
     );
     assert_eq!(closes(&mut fixture), vec![0], "the panel stays open");
 }
+
+/// scootnotify's notification center is the other transient panel: a press
+/// outside it closes it exactly as the launcher's.
+#[test]
+fn a_click_outside_the_notification_center_closes_it() {
+    let mut fixture = Fixture::new();
+    fixture.run(Step::MapWindow);
+    fixture.run(Step::CreateLayer(
+        LayerSpec::launcher(60).named("scootnotify-center"),
+    ));
+    fixture.run(Step::MapLayer {
+        index: 0,
+        color: BAR_BGRA,
+    });
+    assert_eq!(fixture.keyboard().focused, Some(Focused::Layer(0)));
+    fixture.click(ON_LAUNCHER.0, ON_LAUNCHER.1);
+    assert_eq!(closes(&mut fixture), vec![0], "a click on it keeps it");
+    fixture.click(ON_DESKTOP.0, ON_DESKTOP.1);
+    assert_eq!(closes(&mut fixture), vec![1]);
+}
+
+/// A namespace that only starts like one is not one.
+#[test]
+fn a_lookalike_namespace_is_left_alone() {
+    let mut fixture = Fixture::new();
+    fixture.run(Step::MapWindow);
+    fixture.run(Step::CreateLayer(
+        LayerSpec::launcher(60).named("scootnotify-centerx"),
+    ));
+    fixture.run(Step::MapLayer {
+        index: 0,
+        color: BAR_BGRA,
+    });
+    fixture.click(ON_DESKTOP.0, ON_DESKTOP.1);
+    assert_eq!(closes(&mut fixture), vec![0]);
+}

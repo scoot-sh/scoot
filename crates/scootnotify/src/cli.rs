@@ -7,7 +7,8 @@
 //! owned (the unit's `RestartPreventExitStatus=3` turns that into a
 //! stopped unit, never a restart loop).
 
-use crate::control::protocol::{DndMode, EventKind};
+use crate::config::Edge;
+use crate::control::protocol::{CenterOp, DndMode, EventKind};
 
 /// What `daemon` and `msg` run with: everything the usage below promises.
 #[derive(Debug, PartialEq, Eq)]
@@ -43,8 +44,19 @@ pub enum Msg {
     History { json: bool },
     /// Read the DND mode (`status`, or no argument), or steer it.
     Dnd { mode: Option<DndModeCli> },
-    /// Re-show the newest history entry as a new card.
-    Restore,
+    /// Re-show a history entry (the newest without one) as a card.
+    Restore { entry: Option<u64> },
+    /// Run an open history entry's action (`default` when absent).
+    InvokeEntry { entry: u64, action: String },
+    /// Clear one history entry, one app's, or all of them.
+    Clear(ClearCli),
+    /// Open, close, toggle or read the notification center.
+    Center {
+        op: Option<CenterOp>,
+        edge: Option<Edge>,
+        output: Option<String>,
+        json: bool,
+    },
     /// Close one card, or every live card with `--all`, as a click would.
     Dismiss { id: Option<u32>, all: bool },
     /// Run a card's action as a click would (`default` when absent).
@@ -63,6 +75,14 @@ pub enum Msg {
     },
     /// The daemon's version and protocol.
     Version,
+}
+
+/// What one `msg clear` removes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClearCli {
+    Entry(u64),
+    App(String),
+    All,
 }
 
 /// `msg wait`'s timeout when `--timeout` is absent: long enough for a
@@ -110,11 +130,14 @@ pub const HELP: &str = "scootnotify: the notification daemon\n\
     \tscootnotify msg list [--json]\n\
     \tscootnotify msg history [--json]\n\
     \tscootnotify msg dnd [on|off|toggle|status]\n\
-    \tscootnotify msg restore\n\
+    \tscootnotify msg restore [ENTRY]\n\
+    \tscootnotify msg clear (ENTRY | --app APP | --all)\n\
+    \tscootnotify msg center [open|close|toggle|status] [--edge top|bottom] [--output NAME] [--json]\n\
     \tscootnotify msg dismiss [ID | --all]\n\
     \tscootnotify msg invoke ID [ACTION]\n\
+    \tscootnotify msg invoke --entry ENTRY [ACTION]\n\
     \tscootnotify msg reload [--look]\n\
-    \tscootnotify msg subscribe [notify] [close] [invoke] [dnd]\n\
+    \tscootnotify msg subscribe [notify] [close] [invoke] [dnd] [center]\n\
     \tscootnotify msg wait [--app APP] [--summary-contains TEXT] [--timeout SECS]\n\
     \tscootnotify msg version\n\
     \tscootnotify --help\n\
@@ -122,8 +145,8 @@ pub const HELP: &str = "scootnotify: the notification daemon\n\
     \n\
     Commands:\n\
     \tdaemon\t\town org.freedesktop.Notifications and serve it\n\
-    \tmsg\t\task the running daemon: list, history, dnd, restore,\n\
-    \t\t\tdismiss, invoke, reload, subscribe, wait, version\n\
+    \tmsg\t\task the running daemon: list, history, dnd, restore, clear,\n\
+    \t\t\tcenter, dismiss, invoke, reload, subscribe, wait, version\n\
     \n\
     Flags:\n\
     \t--check\t\tvalidate the config file and exit (0 valid, 1 refused)\n\
@@ -138,7 +161,10 @@ pub const HELP: &str = "scootnotify: the notification daemon\n\
     (30 s when absent) it exits 1. `msg subscribe` prints the `subscribed`\n\
     reply and then one JSON event per line until the daemon closes the\n\
     connection. `msg dnd` with no argument reads the mode; `msg history`\n\
-    lists the ring, unseen entries marked with a `*`.\n\
+    lists the ring with each entry's key, unseen entries marked with a `*`\n\
+    and still-open ones (held, their actions invokable) with `open`.\n\
+    `msg center` with no argument (or `status`) prints the panel's state and\n\
+    the rectangle of every row and button as JSON, output-global under scoot.\n\
     \n\
     Exit statuses: 0 done, 1 failed, 2 misused, 3 the name is already owned.\n\
     The full reference is in the scootnotify section of the docs site.\n";
@@ -211,7 +237,7 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
 fn parse_msg(words: &[String]) -> Result<Msg, String> {
     let command = words.first().map(String::as_str).ok_or_else(|| {
         String::from(
-            "a msg command is required (they are: list, history, dnd, restore, dismiss, invoke, reload, subscribe, wait, version)",
+            "a msg command is required (they are: list, history, dnd, restore, clear, center, dismiss, invoke, reload, subscribe, wait, version)",
         )
     })?;
     let rest = &words[1..];
@@ -255,14 +281,32 @@ fn parse_msg(words: &[String]) -> Result<Msg, String> {
                 "`msg dnd` takes at most one of on, off, toggle or status",
             )),
         },
-        "restore" => {
-            if let Some(word) = rest.first() {
-                return Err(format!(
-                    "unknown argument '{word}' for `msg restore` (it takes none)"
-                ));
+        "restore" => match rest {
+            [] => Ok(Msg::Restore { entry: None }),
+            [word] => Ok(Msg::Restore {
+                entry: Some(parse_entry(word, "msg restore")?),
+            }),
+            _ => Err(String::from(
+                "`msg restore` takes at most one history entry key",
+            )),
+        },
+        "clear" => match rest {
+            [flag] if flag == "--all" => Ok(Msg::Clear(ClearCli::All)),
+            [flag, app] if flag == "--app" => {
+                if app.is_empty() || app.len() > 256 {
+                    return Err(String::from("`--app` takes an app name of 1 to 256 bytes"));
+                }
+                Ok(Msg::Clear(ClearCli::App(app.clone())))
             }
-            Ok(Msg::Restore)
-        }
+            [flag] if flag == "--app" => Err(String::from(
+                "`--app` needs a value (the app whose entries to clear)",
+            )),
+            [word] => Ok(Msg::Clear(ClearCli::Entry(parse_entry(word, "msg clear")?))),
+            _ => Err(String::from(
+                "`msg clear` takes a history entry key, `--app APP` or `--all`",
+            )),
+        },
+        "center" => parse_center(rest),
         "dismiss" => {
             let mut id = None;
             let mut all = false;
@@ -293,6 +337,23 @@ fn parse_msg(words: &[String]) -> Result<Msg, String> {
                 )),
                 (id, all) => Ok(Msg::Dismiss { id, all }),
             }
+        }
+        "invoke" if rest.first().is_some_and(|word| word == "--entry") => {
+            let entry = rest.get(1).ok_or_else(|| {
+                String::from("`--entry` needs a history entry key (and an action, which defaults to `default`)")
+            })?;
+            let entry = parse_entry(entry, "msg invoke --entry")?;
+            let action = rest
+                .get(2)
+                .cloned()
+                .unwrap_or_else(|| String::from("default"));
+            if rest.len() > 3 {
+                return Err(format!(
+                    "unknown argument '{}' for `msg invoke --entry` (it takes: ENTRY [ACTION])",
+                    rest[3]
+                ));
+            }
+            Ok(Msg::InvokeEntry { entry, action })
         }
         "invoke" => {
             let id = rest.first().ok_or_else(|| {
@@ -334,7 +395,9 @@ fn parse_msg(words: &[String]) -> Result<Msg, String> {
             let mut events = Vec::new();
             for word in rest {
                 let kind = EventKind::parse(word).ok_or_else(|| {
-                    format!("unknown event kind `{word}` (they are: notify, close, invoke)")
+                    format!(
+                        "unknown event kind `{word}` (they are: notify, close, invoke, dnd, center)"
+                    )
                 })?;
                 if !events.contains(&kind) {
                     events.push(kind);
@@ -355,9 +418,80 @@ fn parse_msg(words: &[String]) -> Result<Msg, String> {
             Ok(Msg::Version)
         }
         _ => Err(format!(
-            "unknown msg command '{command}' (they are: list, history, dnd, restore, dismiss, invoke, reload, subscribe, wait, version)"
+            "unknown msg command '{command}' (they are: list, history, dnd, restore, clear, center, dismiss, invoke, reload, subscribe, wait, version)"
         )),
     }
+}
+
+/// A history entry key: a whole number from 1.
+fn parse_entry(word: &str, command: &str) -> Result<u64, String> {
+    word.parse::<u64>()
+        .ok()
+        .filter(|key| *key != 0)
+        .ok_or_else(|| {
+            format!("`{command}` takes a history entry key (a whole number from 1), not '{word}'")
+        })
+}
+
+/// Parses the words after `msg center`.
+fn parse_center(words: &[String]) -> Result<Msg, String> {
+    let mut op = None;
+    let mut seen_op = false;
+    let mut edge = None;
+    let mut output = None;
+    let mut json = false;
+    let mut at = 0;
+    while let Some(word) = words.get(at) {
+        match word.as_str() {
+            "--json" => {
+                json = true;
+                at += 1;
+            }
+            "--edge" => {
+                let value = words
+                    .get(at + 1)
+                    .ok_or_else(|| String::from("`--edge` needs a value (top or bottom)"))?;
+                edge = Some(
+                    Edge::parse(value)
+                        .ok_or_else(|| format!("`--edge` takes top or bottom, not '{value}'"))?,
+                );
+                at += 2;
+            }
+            "--output" => {
+                let value = words
+                    .get(at + 1)
+                    .ok_or_else(|| String::from("`--output` needs a value (an output name)"))?;
+                if value.is_empty() || value.len() > 256 {
+                    return Err(String::from(
+                        "`--output` takes an output name of 1 to 256 bytes",
+                    ));
+                }
+                output = Some(value.clone());
+                at += 2;
+            }
+            word if !seen_op && !word.starts_with("--") => {
+                op = match word {
+                    "status" => None,
+                    other => Some(CenterOp::parse(other).ok_or_else(|| {
+                        format!("`msg center` takes open, close, toggle or status, not '{other}'")
+                    })?),
+                };
+                seen_op = true;
+                at += 1;
+            }
+            other => {
+                return Err(format!(
+                    "unknown argument '{other}' for `msg center` (it takes: [open|close|toggle|status] [--edge top|bottom] [--output NAME] [--json])"
+                ));
+            }
+        }
+    }
+    Ok(Msg::Center {
+        op,
+        edge,
+        output,
+        json,
+    })
 }
 
 /// Parses the words after `msg wait`.

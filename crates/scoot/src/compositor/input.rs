@@ -1406,7 +1406,7 @@ impl State {
     ///   `exclusive` surface, which by protocol keeps it until it unmaps;
     ///   `layer_keyboard_focus` answers that before `clicked_layer` is ever
     ///   consulted, so nothing here has to special-case it. A `scootlaunch`
-    ///   panel is the one exception, and it is not this function that makes
+    ///   panel (or scootnotify's notification center) is the one exception, and it is not this function that makes
     ///   it: `dismiss_launcher_on_outside_press` runs just before and asks
     ///   the panel to close, after which the unmap hands the keyboard back.
     fn focus_under_pointer(&mut self) {

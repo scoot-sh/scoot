@@ -32,97 +32,97 @@ fn parse_text(text: &str) -> Result<Request<'_>, super::protocol::RequestError> 
 #[test]
 fn every_verb_parses() {
     assert_eq!(
-        parse_text(r#"{"protocol":2,"type":"list"}"#).unwrap(),
+        parse_text(r#"{"protocol":3,"type":"list"}"#).unwrap(),
         Request::List
     );
     assert_eq!(
-        parse_text(r#"{"protocol":2,"type":"history"}"#).unwrap(),
+        parse_text(r#"{"protocol":3,"type":"history"}"#).unwrap(),
         Request::History
     );
     assert_eq!(
-        parse_text(r#"{"protocol":2,"type":"restore"}"#).unwrap(),
-        Request::Restore
+        parse_text(r#"{"protocol":3,"type":"restore"}"#).unwrap(),
+        Request::Restore { entry: None }
     );
     assert_eq!(
-        parse_text(r#"{"protocol":2,"type":"dnd"}"#).unwrap(),
+        parse_text(r#"{"protocol":3,"type":"dnd"}"#).unwrap(),
         Request::Dnd { mode: None }
     );
     assert_eq!(
-        parse_text(r#"{"protocol":2,"type":"dnd","mode":"on"}"#).unwrap(),
+        parse_text(r#"{"protocol":3,"type":"dnd","mode":"on"}"#).unwrap(),
         Request::Dnd {
             mode: Some(DndMode::On)
         }
     );
     assert_eq!(
-        parse_text(r#"{"protocol":2,"type":"dnd","mode":"toggle"}"#).unwrap(),
+        parse_text(r#"{"protocol":3,"type":"dnd","mode":"toggle"}"#).unwrap(),
         Request::Dnd {
             mode: Some(DndMode::Toggle)
         }
     );
     assert_eq!(
-        parse_text(r#"{"protocol":2,"type":"dismiss","id":3}"#).unwrap(),
+        parse_text(r#"{"protocol":3,"type":"dismiss","id":3}"#).unwrap(),
         Request::Dismiss {
             id: Some(3),
             all: false
         }
     );
     assert_eq!(
-        parse_text(r#"{"protocol":2,"type":"dismiss","all":true}"#).unwrap(),
+        parse_text(r#"{"protocol":3,"type":"dismiss","all":true}"#).unwrap(),
         Request::Dismiss {
             id: None,
             all: true
         }
     );
     assert_eq!(
-        parse_text(r#"{"protocol":2,"type":"invoke","id":3}"#).unwrap(),
+        parse_text(r#"{"protocol":3,"type":"invoke","id":3}"#).unwrap(),
         Request::Invoke {
             id: 3,
             action: Cow::Borrowed("default")
         }
     );
     assert_eq!(
-        parse_text(r#"{"protocol":2,"type":"invoke","id":3,"action":"open"}"#).unwrap(),
+        parse_text(r#"{"protocol":3,"type":"invoke","id":3,"action":"open"}"#).unwrap(),
         Request::Invoke {
             id: 3,
             action: Cow::Borrowed("open")
         }
     );
     assert_eq!(
-        parse_text(r#"{"protocol":2,"type":"reload"}"#).unwrap(),
+        parse_text(r#"{"protocol":3,"type":"reload"}"#).unwrap(),
         Request::Reload { scope: None }
     );
     assert_eq!(
-        parse_text(r#"{"protocol":2,"type":"reload","scope":"look"}"#).unwrap(),
+        parse_text(r#"{"protocol":3,"type":"reload","scope":"look"}"#).unwrap(),
         Request::Reload {
             scope: Some(ReloadScope::Look)
         }
     );
     assert_eq!(
-        parse_text(r#"{"protocol":2,"type":"subscribe"}"#).unwrap(),
+        parse_text(r#"{"protocol":3,"type":"subscribe"}"#).unwrap(),
         Request::Subscribe {
             events: EventKind::ALL.to_vec()
         }
     );
     assert_eq!(
-        parse_text(r#"{"protocol":2,"type":"subscribe","events":[]}"#).unwrap(),
+        parse_text(r#"{"protocol":3,"type":"subscribe","events":[]}"#).unwrap(),
         Request::Subscribe {
             events: EventKind::ALL.to_vec()
         }
     );
     assert_eq!(
-        parse_text(r#"{"protocol":2,"type":"subscribe","events":["close"]}"#).unwrap(),
+        parse_text(r#"{"protocol":3,"type":"subscribe","events":["close"]}"#).unwrap(),
         Request::Subscribe {
             events: vec![EventKind::Close]
         }
     );
     assert_eq!(
-        parse_text(r#"{"protocol":2,"type":"subscribe","events":["notify","dnd"]}"#).unwrap(),
+        parse_text(r#"{"protocol":3,"type":"subscribe","events":["notify","dnd"]}"#).unwrap(),
         Request::Subscribe {
             events: vec![EventKind::Notify, EventKind::Dnd]
         }
     );
     assert_eq!(
-        parse_text(r#"{"protocol":2,"type":"version"}"#).unwrap(),
+        parse_text(r#"{"protocol":3,"type":"version"}"#).unwrap(),
         Request::Version
     );
 }
@@ -132,7 +132,7 @@ fn requests_round_trip_through_their_lines() {
     let requests = [
         Request::List,
         Request::History,
-        Request::Restore,
+        Request::Restore { entry: None },
         Request::Dnd { mode: None },
         Request::Dnd {
             mode: Some(DndMode::Toggle),
@@ -170,7 +170,7 @@ fn requests_round_trip_through_their_lines() {
 #[test]
 fn unknown_fields_are_ignored() {
     assert_eq!(
-        parse_text(r#"{"protocol":2,"type":"list","future":true}"#).unwrap(),
+        parse_text(r#"{"protocol":3,"type":"list","future":true}"#).unwrap(),
         Request::List
     );
 }
@@ -185,9 +185,9 @@ fn framing_refusals_name_themselves() {
     assert!(error.to_string().contains("protocol"), "{error}");
     let error = parse_text(r#"{"protocol":999,"type":"list"}"#).unwrap_err();
     assert!(error.to_string().contains("999"), "{error}");
-    let error = parse_text(r#"{"protocol":2}"#).unwrap_err();
+    let error = parse_text(r#"{"protocol":3}"#).unwrap_err();
     assert!(error.to_string().contains("type"), "{error}");
-    let error = parse_text(r#"{"protocol":2,"type":"history-bogus"}"#).unwrap_err();
+    let error = parse_text(r#"{"protocol":3,"type":"history-bogus"}"#).unwrap_err();
     assert!(error.to_string().contains("history-bogus"), "{error}");
     // A version-1 client speaks a version the daemon no longer parses.
     let error = parse_text(r#"{"protocol":1,"type":"list"}"#).unwrap_err();
@@ -197,26 +197,26 @@ fn framing_refusals_name_themselves() {
 #[test]
 fn id_and_scope_refusals_name_themselves() {
     // `dismiss` with neither an id nor `"all":true`.
-    assert!(parse_text(r#"{"protocol":2,"type":"dismiss"}"#).is_err());
+    assert!(parse_text(r#"{"protocol":3,"type":"dismiss"}"#).is_err());
     // Not whole numbers that fit: floats, strings, negatives, zero, huge.
     for bad in ["3.5", "\"3\"", "-1", "0", "4294967296"] {
         let error =
-            parse_text(&format!(r#"{{"protocol":2,"type":"dismiss","id":{bad}}}"#)).unwrap_err();
+            parse_text(&format!(r#"{{"protocol":3,"type":"dismiss","id":{bad}}}"#)).unwrap_err();
         assert!(error.to_string().contains("id"), "{bad}: {error}");
         let error =
-            parse_text(&format!(r#"{{"protocol":2,"type":"invoke","id":{bad}}}"#)).unwrap_err();
+            parse_text(&format!(r#"{{"protocol":3,"type":"invoke","id":{bad}}}"#)).unwrap_err();
         assert!(error.to_string().contains("id"), "{bad}: {error}");
     }
-    assert!(parse_text(r#"{"protocol":2,"type":"invoke"}"#).is_err());
-    let error = parse_text(r#"{"protocol":2,"type":"reload","scope":"leave"}"#).unwrap_err();
+    assert!(parse_text(r#"{"protocol":3,"type":"invoke"}"#).is_err());
+    let error = parse_text(r#"{"protocol":3,"type":"reload","scope":"leave"}"#).unwrap_err();
     assert!(error.to_string().contains("leave"), "{error}");
-    let error = parse_text(r#"{"protocol":2,"type":"subscribe","events":["bogus"]}"#).unwrap_err();
+    let error = parse_text(r#"{"protocol":3,"type":"subscribe","events":["bogus"]}"#).unwrap_err();
     assert!(error.to_string().contains("bogus"), "{error}");
-    let error = parse_text(r#"{"protocol":2,"type":"dnd","mode":"loud"}"#).unwrap_err();
+    let error = parse_text(r#"{"protocol":3,"type":"dnd","mode":"loud"}"#).unwrap_err();
     assert!(error.to_string().contains("loud"), "{error}");
     // The bounds: 1 and u32::MAX pass.
-    assert!(parse_text(r#"{"protocol":2,"type":"dismiss","id":1}"#).is_ok());
-    assert!(parse_text(r#"{"protocol":2,"type":"dismiss","id":4294967295}"#).is_ok());
+    assert!(parse_text(r#"{"protocol":3,"type":"dismiss","id":1}"#).is_ok());
+    assert!(parse_text(r#"{"protocol":3,"type":"dismiss","id":4294967295}"#).is_ok());
 }
 
 /// A connected bus `Conn` whose peer is the test, mirroring the bus
@@ -298,8 +298,8 @@ fn incoming(
     }
 }
 
-struct Harness {
-    server: NotifyServer,
+pub(super) struct Harness {
+    pub(super) server: NotifyServer,
     conn: Conn,
     _peer: UnixStream,
     config_path: PathBuf,
@@ -315,7 +315,7 @@ struct Harness {
 static HARNESS_NEXT: AtomicU64 = AtomicU64::new(0);
 
 impl Harness {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let (conn, peer) = connected();
         let dir = std::env::temp_dir().join(format!(
             "scootnotify-control-test-{}-{}",
@@ -380,7 +380,7 @@ impl Harness {
     }
 
     /// Answers one request line, parsed as JSON.
-    fn ask(&mut self, line: &str) -> serde_json::Value {
+    pub(super) fn ask(&mut self, line: &str) -> serde_json::Value {
         self.ask_at(line, None, Instant::now(), 1_000)
     }
 
@@ -1092,8 +1092,9 @@ fn history_lists_closed_cards_oldest_first_and_restore_re_shows() {
     assert_eq!(entries[0]["seen"], true);
     assert_eq!(entries[1]["app_name"], "B");
     // Restore re-shows the newest as a new live card.
-    let reply = harness.ask(&Request::Restore.line());
-    assert_eq!(reply["type"], "ok");
+    let reply = harness.ask(&Request::Restore { entry: None }.line());
+    assert_eq!(reply["type"], "restored");
+    assert_eq!(reply["id"], 3);
     assert_eq!(harness.server.store().live_ids().len(), 1);
     let live = &harness.server.store().ordered()[0];
     assert_eq!(live.app_name, "B");
@@ -1114,7 +1115,7 @@ fn restore_on_an_empty_history_is_a_loud_error() {
     let mut harness = Harness::new();
     let reply = harness.ask(&Request::History.line());
     assert_eq!(reply["history"], serde_json::Value::Array(vec![]));
-    let reply = harness.ask(&Request::Restore.line());
+    let reply = harness.ask(&Request::Restore { entry: None }.line());
     assert_eq!(reply["type"], "error");
     assert!(reply["message"].as_str().unwrap().contains("empty"));
 }

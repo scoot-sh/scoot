@@ -24,6 +24,7 @@ use scoot_rt::print::warn;
 use scootui::control::{Claim, Server as ControlServer};
 
 use crate::bus::server::{self, Server};
+use crate::center::{self, Center};
 use crate::config::{self, Config};
 use crate::control::respond::{AppliedReload, Responder};
 use crate::feed::Feed;
@@ -127,6 +128,12 @@ pub fn serve(config_path: Option<&str>, font_path: Option<&str>) -> i32 {
     };
     let ids = IdFile::open(ids_path());
     let mut server = Server::new(config.clone(), ids);
+    // Quiet hours read the local zone (and re-read it when its file
+    // changes); the mode is applied before anything arrives.
+    if let Some(problem) = server.use_local_zone() {
+        warn(format_args!("scootnotify: {problem}"));
+    }
+    server.refresh_dnd(now_ms());
     // The bar feed baselines without sending: the startup state counts
     // as placed, so the first push waits for the first change (a bar
     // started later shows its placeholder until then).
@@ -145,10 +152,16 @@ pub fn serve(config_path: Option<&str>, font_path: Option<&str>) -> i32 {
             None
         }
     };
+    // The notification center needs a compositor as the cards do; closed
+    // it holds nothing (no connection, no surface, no font).
+    let center = popup
+        .is_some()
+        .then(|| Center::new(&config, &look, font.as_ref()));
     match run_loop(
         &mut conn,
         &mut server,
         popup,
+        center,
         &mut control,
         claim.listener(),
         &path,
@@ -205,6 +218,7 @@ fn run_loop(
     conn: &mut Conn,
     server: &mut Server,
     mut popup: Option<Popup>,
+    mut center: Option<Center>,
     control: &mut ControlServer,
     listener: &UnixListener,
     config_path: &PathBuf,
@@ -225,6 +239,9 @@ fn run_loop(
     // exec or feed traffic): while cards animate, such a turn is a frame
     // tick, and the store is exactly what the last layout saw.
     let mut wayland_only = false;
+    // Quiet hours' boundary timer: CLOCK_REALTIME, absolute, cancelled on
+    // a clock change, held only while the mode will change by itself.
+    let mut dnd_timer: Option<rustix::fd::OwnedFd> = None;
     loop {
         let tick = std::mem::take(&mut wayland_only);
         let (events, capped) = conn.pump();
@@ -262,6 +279,21 @@ fn run_loop(
                 }
             }
         }
+        // Quiet hours and a lapsing manual choice: the mode as of now
+        // (one comparison without either).
+        if server.refresh_dnd(now_ms) {
+            quiet = false;
+        }
+        // The notification center's input, carried out on the store like
+        // the matching `msg` requests.
+        // Every turn: a panel closed over the socket leaves its `Closed`
+        // here to be carried out (an empty take, without a panel).
+        if let Some(center) = center.as_mut() {
+            for action in center.dispatch() {
+                quiet = false;
+                apply_center(conn, server, center, action, now_ms);
+            }
+        }
         let applied = serve_control(
             control,
             listener,
@@ -272,10 +304,14 @@ fn run_loop(
             now,
             now_ms,
             &mut rest_until,
+            center.as_mut(),
         );
         if let Some(applied) = applied {
             quiet = false;
-            apply_reload(&mut popup, feed, applied);
+            if applied.config.is_some() {
+                server.reconfigure_quiet(now_ms);
+            }
+            apply_reload(&mut popup, center.as_mut(), feed, applied);
         }
         // Rule `exec`s fire here: spawn what the turn queued (bus and
         // control alike), then reap what exited. A spawn refusal is a
@@ -301,6 +337,26 @@ fn run_loop(
             popup.refresh(&server.store().ordered(), now_ms);
         }
         server.fire_expiries(conn);
+        // Open history entries the turn evicted owe their close.
+        server.signal_history_closures(conn);
+        // The center follows the ring and the mode (a comparison when
+        // neither moved), then draws what changed.
+        if let Some(center) = center.as_mut()
+            && center.is_open()
+        {
+            let wall = crate::view::clock::Wall::new(
+                server.quiet().tz().clone(),
+                server.store().config().time_format,
+            );
+            center.refresh(
+                server.store().history(),
+                server.dnd_status(),
+                server.quiet().schedule(),
+                &wall,
+                now_ms,
+            );
+            center.draw(server.store().config());
+        }
         // The bar feed pushes on change only: arrivals, expiries,
         // dismissals, restores and DND toggles above all landed before
         // this, so the pushed count is the turn's. The start never
@@ -329,6 +385,7 @@ fn run_loop(
             popup.draw();
         }
         arm_timer(&timer, server.earliest_deadline());
+        arm_dnd_timer(&mut dnd_timer, server.dnd_wake());
         if conn.dead() {
             return LoopEnd::BusGone;
         }
@@ -348,10 +405,15 @@ fn run_loop(
         // the fd speaks, dropped unread otherwise (the documented
         // read-after-poll shape: the next turn collects it).
         let guard = popup.as_ref().and_then(|popup| popup.prepare_read());
-        let (wayland, feed_watch, only_wayland) = poll_turn(
+        let center_guard = center.as_ref().and_then(Center::prepare_read);
+        let woke = poll_turn(
             conn.as_fd(),
             timer.as_fd(),
             popup.as_ref().map(|popup| popup.fd()),
+            Extra {
+                center: center.as_ref().and_then(Center::fd),
+                dnd: dnd_timer.as_ref().map(|timer| timer.as_fd()),
+            },
             control,
             listener,
             rest_until,
@@ -360,8 +422,19 @@ fn run_loop(
             feed,
         );
         drain_timer(&timer);
-        wayland_only = only_wayland;
+        if woke.dnd
+            && let Some(timer) = dnd_timer.as_ref()
+        {
+            drain_timer(timer);
+        }
+        let (wayland, feed_watch) = (woke.wayland, woke.feed_watch);
+        wayland_only = woke.only_wayland;
         if wayland && let Some(guard) = guard {
+            let _ = guard.read();
+        }
+        if woke.center
+            && let Some(guard) = center_guard
+        {
             let _ = guard.read();
         }
         // The bar feed advances without blocking: the in-flight push
@@ -393,6 +466,7 @@ fn serve_control(
     now: Instant,
     now_ms: u64,
     rest_until: &mut Option<Instant>,
+    center: Option<&mut Center>,
 ) -> Option<AppliedReload> {
     use rustix::event::PollFlags;
     if rest_until.is_some_and(|until| now < until) {
@@ -414,7 +488,8 @@ fn serve_control(
         now,
         now_ms,
         control.subscribers(),
-    );
+    )
+    .with_center(center);
     // Served optimistically (see above): readiness is assumed, and the
     // non-blocking reads refuse clients with nothing to say.
     let ready = PollFlags::IN | PollFlags::OUT | PollFlags::HUP | PollFlags::ERR;
@@ -431,12 +506,23 @@ fn serve_control(
 /// re-themes, under the live cards. Infallible: the request half already
 /// validated everything, so a refused file or fragment never reaches
 /// here. The warnings go to the log, as at startup.
-fn apply_reload(popup: &mut Option<Popup>, feed: &mut Feed, applied: AppliedReload) {
+fn apply_reload(
+    popup: &mut Option<Popup>,
+    center: Option<&mut Center>,
+    feed: &mut Feed,
+    applied: AppliedReload,
+) {
     for note in &applied.notes {
         warn(format_args!("scootnotify: note: {note}"));
     }
     if let Some(config) = applied.config.as_ref() {
         feed.set_icons(config);
+    }
+    if let Some(center) = center {
+        if let Some(config) = applied.config.as_ref() {
+            center.reconfigure(config);
+        }
+        center.retheme(&applied.look);
     }
     if let Some(popup) = popup.as_mut() {
         if let Some(config) = applied.config {
@@ -513,6 +599,53 @@ fn apply_popup(
     }
 }
 
+/// Carries out one notification-center action on the store, queueing its
+/// signals as the matching `msg` request does.
+fn apply_center(
+    conn: &mut Conn,
+    server: &mut Server,
+    center: &mut Center,
+    action: center::Action,
+    now_ms: u64,
+) {
+    use crate::model::store::EntryError;
+    match action {
+        center::Action::InvokeEntry { key, action, token } => {
+            match server.invoke_entry_and_signal(conn, key, &action, token.as_deref()) {
+                Ok(_) => {}
+                // The body of an entry without `default`: restore it.
+                Err(EntryError::NoAction | EntryError::Closed) if action == "default" => {
+                    server.restore_and_signal(conn, Some(key), now_ms);
+                }
+                Err(_) => {}
+            }
+        }
+        center::Action::Restore(key) => {
+            server.restore_and_signal(conn, Some(key), now_ms);
+        }
+        center::Action::ClearEntry(key) => {
+            server.clear_entry_and_signal(conn, key);
+        }
+        center::Action::ClearApp(app) => {
+            server.clear_app_and_signal(conn, &app);
+        }
+        center::Action::ClearAll => {
+            server.clear_history_and_signal(conn);
+        }
+        center::Action::ToggleDnd => {
+            let next = server.dnd().flipped();
+            server.choose_dnd(next, now_ms);
+        }
+        center::Action::Presented => {
+            // What the panel showed is seen: the bell's count follows.
+            server.store_mut().mark_all_seen();
+        }
+        center::Action::Shown => server.push_center(true),
+        center::Action::Closed => server.push_center(false),
+    }
+    let _ = center;
+}
+
 /// CLOCK_REALTIME in ms: the JSON `created`/`shown`.
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -560,6 +693,64 @@ fn arm_timer(timer: &rustix::fd::OwnedFd, deadline: Option<Instant>) {
     let _ = timerfd_settime(timer, TimerfdTimerFlags::empty(), &spec);
 }
 
+/// Arms quiet hours' timer to `wake` (Unix seconds, CLOCK_REALTIME,
+/// absolute, cancelled when the clock is set so a change re-evaluates at
+/// once), creating it on first need and dropping it when nothing will
+/// change by itself: an idle daemon without quiet hours holds no timer.
+fn arm_dnd_timer(timer: &mut Option<rustix::fd::OwnedFd>, wake: Option<i64>) {
+    use rustix::time::{
+        Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, timerfd_create,
+        timerfd_settime,
+    };
+    let Some(wake) = wake else {
+        *timer = None;
+        return;
+    };
+    if timer.is_none() {
+        *timer = timerfd_create(
+            TimerfdClockId::Realtime,
+            TimerfdFlags::CLOEXEC | TimerfdFlags::NONBLOCK,
+        )
+        .ok();
+    }
+    let Some(fd) = timer.as_ref() else {
+        return;
+    };
+    let spec = Itimerspec {
+        it_interval: Timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        },
+        // A past instant fires at once (an absolute arm in the past).
+        it_value: Timespec {
+            tv_sec: wake.max(1),
+            tv_nsec: 0,
+        },
+    };
+    let _ = timerfd_settime(
+        fd,
+        TimerfdTimerFlags::ABSTIME | TimerfdTimerFlags::CANCEL_ON_SET,
+        &spec,
+    );
+}
+
+/// The poll's fds past the daemon's own: the notification center's
+/// connection (only while open) and quiet hours' timer (only while the
+/// mode will change by itself).
+struct Extra<'fd> {
+    center: Option<BorrowedFd<'fd>>,
+    dnd: Option<BorrowedFd<'fd>>,
+}
+
+/// What one poll found.
+struct Woke {
+    wayland: bool,
+    feed_watch: bool,
+    only_wayland: bool,
+    center: bool,
+    dnd: bool,
+}
+
 /// Polls the bus fd, the timerfd, the Wayland fd (when there is one),
 /// the bar feed's in-flight push and socket watch (a push only while
 /// one is owed, the watch only while a send is owed), the
@@ -579,15 +770,16 @@ fn poll_turn(
     bus: BorrowedFd<'_>,
     timer: BorrowedFd<'_>,
     wayland: Option<BorrowedFd<'_>>,
+    extra: Extra<'_>,
     control: &ControlServer,
     listener: &UnixListener,
     rest_until: Option<Instant>,
     stall: Option<Duration>,
     server: &Server,
     feed: &Feed,
-) -> (bool, bool, bool) {
+) -> Woke {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
-    let mut fds = Vec::with_capacity(8 + control.conns().len());
+    let mut fds = Vec::with_capacity(11 + control.conns().len());
     fds.push(PollFd::new(&bus, PollFlags::IN));
     fds.push(PollFd::new(&timer, PollFlags::IN));
     // Unwrapped beside the bus: the binding lives for the poll, and the
@@ -636,6 +828,19 @@ fn poll_turn(
     } else {
         None
     };
+    // The center's fds, each only while it exists.
+    let center_fd = extra.center.unwrap_or(bus);
+    let dnd_fd = extra.dnd.unwrap_or(bus);
+    let mut center_at = None;
+    if extra.center.is_some() {
+        fds.push(PollFd::new(&center_fd, PollFlags::IN));
+        center_at = Some(fds.len() - 1);
+    }
+    let mut dnd_at = None;
+    if extra.dnd.is_some() {
+        fds.push(PollFd::new(&dnd_fd, PollFlags::IN));
+        dnd_at = Some(fds.len() - 1);
+    }
     let rest = rest_until.and_then(|until| until.checked_duration_since(Instant::now()));
     let timeout = [stall, server.exec_poll_timeout(), rest, feed.poll_timeout()]
         .into_iter()
@@ -653,11 +858,14 @@ fn poll_turn(
             .iter()
             .enumerate()
             .all(|(at, fd)| Some(at) == wayland_at || fd.revents().is_empty());
-    (
-        spoke,
-        feed_at.is_some_and(|at| !fds[at].revents().is_empty()),
-        alone,
-    )
+    let fired = |at: Option<usize>| at.is_some_and(|at| !fds[at].revents().is_empty());
+    Woke {
+        wayland: spoke,
+        feed_watch: fired(feed_at),
+        only_wayland: alone,
+        center: fired(center_at),
+        dnd: fired(dnd_at),
+    }
 }
 
 /// Reads a fired timerfd back to disarmed: edge-triggered peace.

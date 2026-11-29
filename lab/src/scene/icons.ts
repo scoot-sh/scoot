@@ -11,6 +11,10 @@ export const BUILTIN_PATHS: Record<string, string> = {
     "M4 9v6h4l5 4V5L8 9H4zM16 8.5C18.5 10 18.5 14 16 15.5L14.2 13.9C15.5 13 15.5 11 14.2 10.1zM18.5 6C21.5 9 21.5 15 18.5 18L16.7 16.2C18.5 14.5 18.5 9.5 16.7 7.8z",
   "media:play": "M8 5v14l11-7z",
   "media:pause": "M6 5h4v14H6zM14 5h4v14h-4z",
+  // scootbar's bell module (modules/bell/icons.rs): the bell, and the
+  // crescent it turns into while do-not-disturb holds notifications.
+  bell: "M12 3C8.9 3 6.5 5.4 6.5 8.6L6.5 13.5 4.6 16.4C4.3 16.9 4.6 17.5 5.2 17.5L18.8 17.5C19.4 17.5 19.7 16.9 19.4 16.4L17.5 13.5 17.5 8.6C17.5 5.4 15.1 3 12 3ZM9.8 18.8L14.2 18.8C14 20 13.1 20.9 12 20.9 10.9 20.9 10 20 9.8 18.8Z",
+  "bell:quiet": "M13.5 2.6C8.4 2.9 4.5 7 4.5 12C4.5 17.2 8.8 21.5 14 21.5C16.9 21.5 19.5 20.1 21.2 18C15.9 18.4 11.5 14.4 11.5 9C11.5 6.5 12.2 4.3 13.5 2.6Z",
 }
 
 /** volume/icons.rs `index`: muted, <34 low, <67 medium, else high. */

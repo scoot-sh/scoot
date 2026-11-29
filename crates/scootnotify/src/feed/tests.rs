@@ -69,7 +69,10 @@ fn get<'v>(value: &'v serde_json::Value, key: &str) -> &'v serde_json::Value {
 #[test]
 fn idle_payload_is_just_text() {
     let value = payload(state(Dnd::Off, 0, false), "", "");
-    assert_eq!(value, serde_json::json!({"text": ""}));
+    assert_eq!(
+        value,
+        serde_json::json!({"text": "", "count": 0, "dnd": false})
+    );
 }
 
 #[test]
@@ -408,12 +411,15 @@ fn dismissals_and_dnd_toggles_push_exactly() {
     assert_eq!(received.len(), 3, "arrival, dismissal, DND toggle");
     assert_eq!(
         received[0],
-        serde_json::json!({"text": "1", "class": "normal", "tooltip": "1 notifications -- click to hold them with do-not-disturb"})
+        serde_json::json!({"text": "1", "class": "normal", "tooltip": "1 notifications -- click to hold them with do-not-disturb", "count": 1, "dnd": false})
     );
-    assert_eq!(received[1], serde_json::json!({"text": ""}));
+    assert_eq!(
+        received[1],
+        serde_json::json!({"text": "", "count": 0, "dnd": false})
+    );
     assert_eq!(
         received[2],
-        serde_json::json!({"text": "DND", "class": "muted", "tooltip": "do-not-disturb is on -- click to let notifications through"})
+        serde_json::json!({"text": "DND", "class": "muted", "tooltip": "do-not-disturb is on -- click to let notifications through", "count": 0, "dnd": true})
     );
     assert_eq!(bar.served(), 3);
 }

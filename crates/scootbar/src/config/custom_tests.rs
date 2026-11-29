@@ -330,3 +330,26 @@ fn a_defined_exec_that_is_not_placed_does_not_count() {
     }
     assert!(read(&format!("center = []\n{tables}")).is_ok());
 }
+
+#[test]
+fn a_bell_table_defines_a_bell_with_the_bars_edge() {
+    let config = read(
+        "right = [\"notifications\"]\n[bar]\nedge = \"bottom\"\n[bell.notifications]\nmargin = 2\n",
+    )
+    .expect("a bell parses");
+    let custom = config
+        .modules
+        .custom_named("notifications")
+        .expect("defined");
+    match &custom.kind {
+        Kind::Bell(settings) => assert_eq!(settings.edge, scootui::bar::Edge::Bottom),
+        other => panic!("a bell, not {}", other.name()),
+    }
+    let refused = err("[bell.notifications]\nicon = \"x\"\n");
+    assert!(refused.contains("icon"), "{refused}");
+    let clash = err("[push.notifications]\n[bell.notifications]\n");
+    assert!(
+        clash.contains("already defined as a push module"),
+        "{clash}"
+    );
+}

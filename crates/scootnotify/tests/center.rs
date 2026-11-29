@@ -1,0 +1,579 @@
+//! The notification center against a real compositor (headless scoot):
+//! opened over the control socket, its rows reported with output-global
+//! rectangles that land on what is drawn, an action clicked in it reaching
+//! the app that sent a held notification (`ActionInvoked` for the id the
+//! app still holds, then its close), Escape and a click outside closing it,
+//! the unread count emptied by showing it, and nothing held once closed (the
+//! daemon's fds back to where they were).
+//!
+//! Needs `dbus-daemon` on `PATH` and a `scoot` binary beside the test
+//! binary, as the popups suite: without either the tests skip, saying so,
+//! unless `SCOOTNOTIFY_REQUIRE_SCOOT` / `SCOOTNOTIFY_REQUIRE_DBUS_DAEMON` is
+//! set (CI sets them).
+
+#[path = "support/mod.rs"]
+mod support;
+
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+use scoot_dbus::conn::{self, Conn, Event};
+use scoot_dbus::proto::{self, Reader, Writer};
+use scoot_dbus::testdaemon::{Daemon, until};
+use scootui::test_support::Session;
+use serde_json::Value;
+
+const BUS_NAME: &str = "org.freedesktop.Notifications";
+const OBJECT: &str = "/org/freedesktop/Notifications";
+const INTERFACE: &str = "org.freedesktop.Notifications";
+const REQUIRE_SCOOT: &str = "SCOOTNOTIFY_REQUIRE_SCOOT";
+const REQUIRE_BUS: &str = "SCOOTNOTIFY_REQUIRE_DBUS_DAEMON";
+
+fn notify_bin() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_scootnotify"))
+}
+
+fn bus_or_skip() -> Option<Daemon> {
+    let daemon = Daemon::spawn();
+    if daemon.is_none() {
+        assert!(
+            std::env::var_os(REQUIRE_BUS).is_none(),
+            "{REQUIRE_BUS} is set but there is no dbus-daemon on PATH"
+        );
+        eprintln!("skipped: no dbus-daemon on PATH");
+    }
+    daemon
+}
+
+fn scoot_or_skip(tag: &str) -> Option<Session> {
+    let session = Session::scoot_requiring(&notify_bin(), tag, 1, "", REQUIRE_SCOOT);
+    if session.is_none() {
+        eprintln!("skipped: no scoot binary (set {REQUIRE_SCOOT}=1 to fail)");
+    }
+    session
+}
+
+/// The environment every scootnotify process of a test shares.
+fn sandbox(command: &mut Command, session: &Session, bus: &Daemon) {
+    command
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            format!("unix:path={}", bus.path().display()),
+        )
+        .env("XDG_RUNTIME_DIR", &session.scratch.0)
+        .env("WAYLAND_DISPLAY", &session.wayland_display)
+        .env("SCOOT_SOCKET", session.scratch.0.join("scoot.sock"))
+        .env("XDG_CONFIG_HOME", session.scratch.config_home())
+        .env("XDG_STATE_HOME", session.scratch.state_home())
+        .env("XDG_CACHE_HOME", session.scratch.cache_home())
+        .env("HOME", &session.scratch.0);
+}
+
+fn spawn_daemon(session: &Session, bus: &Daemon) -> (Child, PathBuf) {
+    let config = session.scratch.0.join("notify.toml");
+    std::fs::write(&config, "").unwrap();
+    let log = session.scratch.0.join("scootnotify.log");
+    let mut command = Command::new(notify_bin());
+    command
+        .arg("daemon")
+        .arg("--config")
+        .arg(&config)
+        .arg("--font")
+        .arg(session.scratch.font())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(std::fs::File::create(&log).unwrap());
+    sandbox(&mut command, session, bus);
+    (command.spawn().expect("the daemon starts"), log)
+}
+
+/// One `scootnotify msg …` run: its output.
+fn msg(session: &Session, bus: &Daemon, args: &[&str]) -> Output {
+    let mut command = Command::new(notify_bin());
+    command.arg("msg").args(args);
+    sandbox(&mut command, session, bus);
+    command.output().expect("msg runs")
+}
+
+/// `msg center` (status), parsed.
+fn status(session: &Session, bus: &Daemon) -> Value {
+    let out = msg(session, bus, &["center"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).expect("JSON")
+}
+
+/// Waits for `check` over the center's status.
+fn wait_status(
+    session: &Session,
+    bus: &Daemon,
+    daemon: &mut Child,
+    log: &Path,
+    what: &str,
+    check: impl Fn(&Value) -> bool,
+) -> Value {
+    let start = Instant::now();
+    loop {
+        let now = status(session, bus);
+        if check(&now) {
+            return now;
+        }
+        if let Some(code) = daemon.try_wait().unwrap() {
+            panic!(
+                "{what}: the daemon died ({code}): {}",
+                std::fs::read_to_string(log).unwrap_or_default()
+            );
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(15),
+            "never {what}: {now}; the daemon said: {}",
+            std::fs::read_to_string(log).unwrap_or_default()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn notify(client: &mut Conn, app: &str, summary: &str, actions: &[&str], token: u64) -> u32 {
+    let mut out = Writer::new();
+    out.str(app);
+    out.u32(0);
+    out.str("");
+    out.str(summary);
+    out.str("Body text");
+    let cookie = out.open_array(4).unwrap();
+    for action in actions {
+        out.str(action);
+    }
+    out.close_array(cookie);
+    let hints = out.open_array(8).unwrap();
+    out.close_array(hints);
+    out.i32(0);
+    let body = out.take_body().unwrap();
+    client
+        .call(
+            BUS_NAME,
+            OBJECT,
+            INTERFACE,
+            "Notify",
+            "susssasa{sv}i",
+            &body,
+            0,
+            token,
+        )
+        .unwrap();
+    let reply = until(
+        client,
+        |event| matches!(event, Event::Reply { token: got, .. } if *got == token),
+    );
+    match reply {
+        Event::Reply { body, .. } => Reader::le(&body).u32().unwrap(),
+        other => panic!("Notify {token}: {other:?}"),
+    }
+}
+
+fn watch_signals(client: &mut Conn) {
+    let mut rule = Writer::new();
+    rule.str("type='signal',interface='org.freedesktop.Notifications'");
+    client
+        .call(
+            conn::BUS_NAME,
+            conn::BUS_PATH,
+            conn::BUS_INTERFACE,
+            "AddMatch",
+            "s",
+            &rule.take_body().unwrap(),
+            proto::flag::NO_REPLY_EXPECTED,
+            0,
+        )
+        .unwrap();
+    client
+        .call(
+            BUS_NAME,
+            OBJECT,
+            INTERFACE,
+            "GetServerInformation",
+            "",
+            &[],
+            0,
+            8901,
+        )
+        .unwrap();
+    let _ = until(client, |event| {
+        matches!(event, Event::Reply { token: 8901, .. })
+    });
+}
+
+/// The daemon's open fds.
+fn fds(daemon: &Child) -> usize {
+    std::fs::read_dir(format!("/proc/{}/fd", daemon.id()))
+        .map(|dir| dir.count())
+        .unwrap_or(0)
+}
+
+fn kill(mut child: Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// The center of a `[x, y, w, h]` rectangle.
+fn middle(rect: &Value) -> (f64, f64) {
+    let at = |i: usize| rect[i].as_f64().unwrap();
+    (at(0) + at(2) / 2.0, at(1) + at(3) / 2.0)
+}
+
+#[test]
+fn the_center_shows_held_notifications_and_an_action_reaches_the_app() {
+    let Some(bus) = bus_or_skip() else { return };
+    let Some(session) = scoot_or_skip("center-action") else {
+        return;
+    };
+    let (mut daemon, log) = spawn_daemon(&session, &bus);
+    let mut client = conn::connect(&bus.path()).expect("the bus accepts");
+    support::wait_serving(&mut client, &mut daemon, support::LogSource::File(&log));
+    watch_signals(&mut client);
+    assert!(msg(&session, &bus, &["dnd", "on"]).status.success());
+    let held = notify(
+        &mut client,
+        "Chat",
+        "Maya",
+        &["reply", "Reply", "default", "Open"],
+        501,
+    );
+    notify(&mut client, "Build", "Done", &[], 502);
+    notify(&mut client, "Build", "Started", &[], 503);
+    // Measured with the feed's socket watch already held (no bar runs, so
+    // a send is owed): what changes from here is the center's alone.
+    std::thread::sleep(Duration::from_millis(200));
+    let baseline = fds(&daemon);
+    let out = msg(&session, &bus, &["center", "open"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let shown = wait_status(
+        &session,
+        &bus,
+        &mut daemon,
+        &log,
+        "the panel on screen",
+        |s| {
+            s["open"] == true
+                && !s["size"].is_null()
+                && s["rows"].as_array().is_some_and(|r| r.len() > 3)
+        },
+    );
+    // Rows: the title, two groups, three entries; Build is newest-first.
+    let rows = shown["rows"].as_array().unwrap();
+    let kinds: Vec<&str> = rows.iter().map(|r| r["kind"].as_str().unwrap()).collect();
+    assert_eq!(
+        kinds,
+        ["title", "group", "entry", "entry", "group", "entry"],
+        "{shown}"
+    );
+    assert_eq!(rows[1]["app"], "Build");
+    // Global rectangles under scoot: the reply names where the surface is.
+    assert!(
+        shown["origin"].is_array(),
+        "global rectangles under scoot: {shown}"
+    );
+    // Showing the panel marks the history seen: the bell's count empties.
+    let history = msg(&session, &bus, &["history", "--json"]);
+    let history: Value = serde_json::from_slice(&history.stdout).unwrap();
+    assert!(
+        history["history"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["seen"] == true),
+        "{history}"
+    );
+    // The panel's pixels are where its rectangles say: the panel's title
+    // row is not the desktop.
+    let shot = session.scoot_screenshot(1);
+    let (tx, ty) = middle(&rows[0]["global"]);
+    let desktop = shot.at(5, 500);
+    assert_ne!(
+        shot.at(tx as u32, ty as u32),
+        desktop,
+        "the title row is drawn at its global rect"
+    );
+    // Click the held card's Reply button: the app hears its own id.
+    let chat = rows
+        .iter()
+        .find(|r| r["kind"] == "entry" && r["app"] == "Chat")
+        .expect("the chat entry");
+    let reply_button = chat["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["action"] == "reply")
+        .expect("a reply button");
+    let (bx, by) = middle(&reply_button["global"]);
+    let clicked = session.scoot_ipc(&format!(
+        r#"{{"type":"click","x":{bx},"y":{by},"button":"left"}}"#
+    ));
+    assert_eq!(clicked["type"], "ok", "{clicked}");
+    let mut invoked = Vec::new();
+    let mut closed = Vec::new();
+    let start = Instant::now();
+    while closed.is_empty() {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "no close: {invoked:?}"
+        );
+        let (events, _) = client.pump();
+        for event in events {
+            if let Event::Signal { member, body, .. } = event {
+                let mut reader = Reader::le(&body);
+                let id = reader.u32().unwrap();
+                match member.as_str() {
+                    "ActionInvoked" => invoked.push((id, reader.str().unwrap().to_owned())),
+                    "NotificationClosed" => closed.push((id, reader.u32().unwrap())),
+                    _ => {}
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(invoked, [(held, String::from("reply"))]);
+    assert_eq!(closed, [(held, 2)], "invoked and closed, once");
+    // A click outside the panel closes it (scoot sends it `closed`).
+    let clicked = session.scoot_ipc(r#"{"type":"click","x":20,"y":900,"button":"left"}"#);
+    assert_eq!(clicked["type"], "ok");
+    wait_status(
+        &session,
+        &bus,
+        &mut daemon,
+        &log,
+        "closed by the click outside",
+        |s| s["open"] == false,
+    );
+    // Closed, it holds nothing: the connection, the surface and the
+    // buffers are gone with it.
+    let start = Instant::now();
+    while fds(&daemon) != baseline {
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "fds {} after close, {baseline} before",
+            fds(&daemon)
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    kill(daemon);
+}
+
+#[test]
+fn keys_move_through_the_panel_and_escape_closes_it() {
+    let Some(bus) = bus_or_skip() else { return };
+    let Some(session) = scoot_or_skip("center-keys") else {
+        return;
+    };
+    let (mut daemon, log) = spawn_daemon(&session, &bus);
+    let mut client = conn::connect(&bus.path()).expect("the bus accepts");
+    support::wait_serving(&mut client, &mut daemon, support::LogSource::File(&log));
+    assert!(msg(&session, &bus, &["dnd", "on"]).status.success());
+    notify(&mut client, "One", "first", &[], 601);
+    notify(&mut client, "Two", "second", &[], 602);
+    assert!(
+        msg(&session, &bus, &["center", "toggle", "--edge", "top"])
+            .status
+            .success()
+    );
+    wait_status(
+        &session,
+        &bus,
+        &mut daemon,
+        &log,
+        "the panel on screen",
+        |s| !s["size"].is_null(),
+    );
+    let key = |keys: &str| {
+        let reply = session.scoot_ipc(&format!(r#"{{"type":"key","keys":"{keys}"}}"#));
+        assert_eq!(reply["type"], "ok", "{reply}");
+    };
+    key("Down");
+    let focused = wait_status(&session, &bus, &mut daemon, &log, "a focused row", |s| {
+        !s["focus"].is_null()
+    });
+    assert_eq!(
+        focused["focus"]["target"], "group",
+        "Down starts at the first group: {focused}"
+    );
+    key("Down");
+    let moved = wait_status(
+        &session,
+        &bus,
+        &mut daemon,
+        &log,
+        "the focus on an entry",
+        |s| s["focus"]["target"] == "entry",
+    );
+    // Delete clears the focused entry.
+    let entry = moved["focus"]["entry"].as_u64().unwrap();
+    key("Delete");
+    wait_status(
+        &session,
+        &bus,
+        &mut daemon,
+        &log,
+        "the entry cleared",
+        |s| {
+            s["rows"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().all(|r| r["entry"].as_u64() != Some(entry)))
+        },
+    );
+    key("Escape");
+    wait_status(&session, &bus, &mut daemon, &log, "closed by Escape", |s| {
+        s["open"] == false
+    });
+    // A toggle opens it again, then closes it.
+    assert!(msg(&session, &bus, &["center", "toggle"]).status.success());
+    wait_status(&session, &bus, &mut daemon, &log, "open again", |s| {
+        s["open"] == true
+    });
+    assert!(msg(&session, &bus, &["center", "toggle"]).status.success());
+    wait_status(&session, &bus, &mut daemon, &log, "toggled closed", |s| {
+        s["open"] == false
+    });
+    kill(daemon);
+}
+
+#[test]
+fn the_center_event_says_when_it_shows_and_when_it_closes() {
+    use std::io::BufRead;
+    let Some(bus) = bus_or_skip() else { return };
+    let Some(session) = scoot_or_skip("center-events") else {
+        return;
+    };
+    let (mut daemon, log) = spawn_daemon(&session, &bus);
+    let mut client = conn::connect(&bus.path()).expect("the bus accepts");
+    support::wait_serving(&mut client, &mut daemon, support::LogSource::File(&log));
+    let mut command = Command::new(notify_bin());
+    command
+        .args(["msg", "subscribe", "center"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    sandbox(&mut command, &session, &bus);
+    let mut subscriber = command.spawn().expect("subscribe runs");
+    let stdout = subscriber.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        for line in std::io::BufReader::new(stdout)
+            .lines()
+            .map_while(Result::ok)
+        {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    // The subscription is live once a request round-trips after it.
+    std::thread::sleep(Duration::from_millis(300));
+    let next = || {
+        let line = rx
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap_or_else(|_| {
+                panic!(
+                    "no center event; the daemon said: {}",
+                    std::fs::read_to_string(&log).unwrap_or_default()
+                )
+            });
+        serde_json::from_str::<Value>(&line).expect("an event")
+    };
+    for round in 0..2 {
+        assert!(msg(&session, &bus, &["center", "open"]).status.success());
+        assert_eq!(
+            next(),
+            serde_json::json!({"type": "center", "open": true}),
+            "round {round}"
+        );
+        assert!(msg(&session, &bus, &["center", "close"]).status.success());
+        // The close is told at once, not held until the next open.
+        assert_eq!(
+            next(),
+            serde_json::json!({"type": "center", "open": false}),
+            "round {round}"
+        );
+    }
+    let _ = subscriber.kill();
+    let _ = subscriber.wait();
+    kill(daemon);
+}
+
+/// A history taller than the output: the panel is capped at the free
+/// height (exactly the probe's size, which earns no new configure, so the
+/// panel must draw on the size it already has), shows, and scrolls.
+#[test]
+fn a_history_taller_than_the_output_is_capped_shown_and_scrolled() {
+    let Some(bus) = bus_or_skip() else { return };
+    let Some(session) = scoot_or_skip("center-tall") else {
+        return;
+    };
+    let (mut daemon, log) = spawn_daemon(&session, &bus);
+    let mut client = conn::connect(&bus.path()).expect("the bus accepts");
+    support::wait_serving(&mut client, &mut daemon, support::LogSource::File(&log));
+    assert!(msg(&session, &bus, &["dnd", "on"]).status.success());
+    for i in 0..40u64 {
+        notify(
+            &mut client,
+            &format!("App{}", i % 4),
+            &format!("Summary {i}"),
+            &[],
+            700 + i,
+        );
+    }
+    assert!(msg(&session, &bus, &["center", "open"]).status.success());
+    let shown = wait_status(
+        &session,
+        &bus,
+        &mut daemon,
+        &log,
+        "the tall panel on screen",
+        |s| !s["size"].is_null(),
+    );
+    let height = shown["size"][1].as_i64().unwrap();
+    let output_height = session.scoot_outputs()[0]["rect"]["height"]
+        .as_i64()
+        .unwrap();
+    assert!(
+        height <= output_height,
+        "capped: {height} <= {output_height}"
+    );
+    // It was presented: showing it marked the history seen.
+    let start = Instant::now();
+    loop {
+        let history: Value =
+            serde_json::from_slice(&msg(&session, &bus, &["history", "--json"]).stdout).unwrap();
+        if history["history"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["seen"] == true)
+        {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "never presented: {history}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let last = shown["rows"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last["visible"], false, "the oldest entry is below the fold");
+    // The wheel over the panel scrolls it.
+    let (x, y) = middle(&shown["rows"][1]["global"]);
+    let reply = session.scoot_ipc(&format!(r#"{{"type":"pointer_move","x":{x},"y":{y}}}"#));
+    assert_eq!(reply["type"], "ok", "{reply}");
+    let reply = session.scoot_ipc(r#"{"type":"scroll","dx":0,"dy":10}"#);
+    assert_eq!(reply["type"], "ok", "{reply}");
+    wait_status(&session, &bus, &mut daemon, &log, "scrolled", |s| {
+        s["scroll"].as_u64().is_some_and(|v| v > 0)
+    });
+    kill(daemon);
+}

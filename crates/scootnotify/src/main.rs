@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 use scoot_rt::print::{print, warn};
 use scootnotify::control::client;
 use scootnotify::control::paths;
-use scootnotify::control::protocol::{EventKind, ReloadScope, Request};
+use scootnotify::control::protocol::{CenterOp, ClearWhat, EventKind, ReloadScope, Request};
 use scootnotify::{cli, config, daemon};
 
 fn main() {
@@ -128,7 +128,28 @@ fn run_msg(msg: cli::Msg) -> i32 {
             },
             true,
         ),
-        cli::Msg::Restore => send(&Request::Restore, false),
+        cli::Msg::Restore { entry } => send(&Request::Restore { entry }, false),
+        cli::Msg::InvokeEntry { entry, action } => send(
+            &Request::InvokeEntry {
+                entry,
+                action: Cow::Owned(action),
+            },
+            false,
+        ),
+        cli::Msg::Clear(what) => send(
+            &Request::Clear(match what {
+                cli::ClearCli::Entry(key) => ClearWhat::Entry(key),
+                cli::ClearCli::App(app) => ClearWhat::App(Cow::Owned(app)),
+                cli::ClearCli::All => ClearWhat::All,
+            }),
+            false,
+        ),
+        cli::Msg::Center {
+            op,
+            edge,
+            output,
+            json,
+        } => center(op, edge, output, json),
         cli::Msg::Dismiss { id, all } => send(&Request::Dismiss { id, all }, false),
         cli::Msg::Invoke { id, action } => send(
             &Request::Invoke {
@@ -168,6 +189,52 @@ fn send(request: &Request<'_>, echoes: bool) -> i32 {
     }
 }
 
+/// `center`: open, close or toggle the panel (silent on success, as
+/// `dismiss` is, unless `--json`), or read it (`status`, or no op), which
+/// prints the reply with output-global rectangles added under scoot.
+fn center(
+    op: Option<CenterOp>,
+    edge: Option<scootnotify::config::Edge>,
+    output: Option<String>,
+    json: bool,
+) -> i32 {
+    let request = Request::Center {
+        op,
+        edge,
+        output: output.map(Cow::Owned),
+    };
+    let reply = match client::send(&request) {
+        Ok(reply) => reply,
+        Err(error) => {
+            warn(format_args!("scootnotify: {error}"));
+            return 1;
+        }
+    };
+    if op.is_some() && !json {
+        return 0;
+    }
+    let mut parsed: serde_json::Value = match serde_json::from_str(&reply) {
+        Ok(parsed) => parsed,
+        Err(_) => {
+            return match print(&reply) {
+                Ok(()) => 0,
+                Err(_) => 1,
+            };
+        }
+    };
+    if let Some(outputs) = scootnotify::control::global::scoot_outputs() {
+        scootnotify::control::global::globalize(&mut parsed, &outputs);
+    }
+    let mut line = serde_json::to_string(&parsed).unwrap_or(reply);
+    if !line.ends_with('\n') {
+        line.push('\n');
+    }
+    match print(&line) {
+        Ok(()) => 0,
+        Err(_) => 1,
+    }
+}
+
 /// `list` for a human: one line per live card. The stable view is
 /// `--json`; this is ink for a terminal.
 fn list_human() -> i32 {
@@ -198,7 +265,7 @@ fn list_human() -> i32 {
     };
     let mut out = String::new();
     for card in cards {
-        // `list` speaks protocol 2, where every key below is always
+        // `list` speaks protocol 3, where every key below is always
         // present; a missing one is a loud error, not a panic and not a
         // blank line.
         let (Some(id), Some(urgency), Some(app), Some(summary)) = (
@@ -247,14 +314,16 @@ fn history_human() -> i32 {
     };
     let mut out = String::new();
     for entry in entries {
-        // `history` speaks protocol 2, where every key below is always
+        // `history` speaks protocol 3, where every key below is always
         // present; a missing one is a loud error, not a panic and not a
         // blank line.
-        let (Some(urgency), Some(app), Some(summary), Some(seen)) = (
+        let (Some(key), Some(urgency), Some(app), Some(summary), Some(seen), Some(open)) = (
+            entry.get("key").and_then(|key| key.as_u64()),
             entry.get("urgency").and_then(|urgency| urgency.as_str()),
             entry.get("app_name").and_then(|app| app.as_str()),
             entry.get("summary").and_then(|summary| summary.as_str()),
             entry.get("seen").and_then(|seen| seen.as_bool()),
+            entry.get("open").and_then(|open| open.as_bool()),
         ) else {
             warn(format_args!(
                 "scootnotify: unreadable reply from the daemon: an entry is misshapen"
@@ -262,7 +331,10 @@ fn history_human() -> i32 {
             return 1;
         };
         let mark = if seen { " " } else { "*" };
-        out.push_str(&format!("{mark} [{urgency}] {app}: {summary}\n"));
+        let open = if open { " open" } else { "" };
+        out.push_str(&format!(
+            "{mark} {key} [{urgency}{open}] {app}: {summary}\n"
+        ));
     }
     match print(out.as_str()) {
         Ok(()) => 0,

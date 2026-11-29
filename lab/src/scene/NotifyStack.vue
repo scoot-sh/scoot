@@ -65,7 +65,11 @@ function accent(c: Card) {
     return { fill, ink: contrastRatio(nn.colors.foreground, fill) >= contrastRatio(nn.colors.surface, fill) ? nn.colors.foreground : nn.colors.surface }
   }
   const own = nn.appAccent ? cardAccent(c.app, nn.colors.surface, nn.colors.foreground) : null
-  return own ?? { fill: nn.colors.accent, ink: nn.colors.background }
+  if (own) return own
+  // card.app-accent off: the look's accent, and the better of foreground and
+  // the card surface on it (Accent::on, look/style.rs), as the native card.
+  const fill = nn.colors.accent
+  return { fill, ink: contrastRatio(nn.colors.foreground, fill) >= contrastRatio(nn.colors.surface, fill) ? nn.colors.foreground : nn.colors.surface }
 }
 
 const top = computed(() => {

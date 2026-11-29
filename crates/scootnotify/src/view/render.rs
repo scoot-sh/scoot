@@ -399,14 +399,14 @@ fn paint_card(
 /// How a line is struck and spaced: a bold run is drawn `strikes` times
 /// 1 px apart, and every character steps `tracking` extra pixels.
 #[derive(Debug, Clone, Copy)]
-struct Ink {
-    strikes: u8,
-    tracking: f32,
+pub(crate) struct Ink {
+    pub(crate) strikes: u8,
+    pub(crate) tracking: f32,
 }
 
 /// Body, header and the bold runs inside them: two strikes, no spacing, as
 /// bold has always drawn.
-const BODY_INK: Ink = Ink {
+pub(crate) const BODY_INK: Ink = Ink {
     strikes: 2,
     tracking: 0.0,
 };
@@ -462,7 +462,7 @@ fn ring_color(look: &Look, urgency: Urgency) -> Color {
 
 /// Fills `rect` with `color` at `alpha` (255 opaque) and rounded corners
 /// of `radius`: the ring, the tile, a button's fill.
-fn fill_card(canvas: &mut Canvas<'_>, rect: Rect, radius: u32, color: Color, alpha: u8) {
+pub(crate) fn fill_card(canvas: &mut Canvas<'_>, rect: Rect, radius: u32, color: Color, alpha: u8) {
     fill_gradient(canvas, rect, radius, (color, color), alpha);
 }
 
@@ -471,7 +471,7 @@ fn fill_card(canvas: &mut Canvas<'_>, rect: Rect, radius: u32, color: Color, alp
 /// are the solid fill, byte for byte. The shared blender reads correct
 /// over any destination (the inset fill over its ring, a translucent
 /// fill over its shadow, cartoon text over the fill).
-fn fill_gradient(
+pub(crate) fn fill_gradient(
     canvas: &mut Canvas<'_>,
     rect: Rect,
     radius: u32,
@@ -482,7 +482,7 @@ fn fill_gradient(
 }
 
 /// A layout rectangle as the shared canvas's.
-fn region(rect: Rect) -> scootui::region::Rect {
+pub(crate) fn region(rect: Rect) -> scootui::region::Rect {
     scootui::region::Rect {
         x: rect.x,
         y: rect.y,
@@ -578,7 +578,13 @@ fn paint_close(
 /// the ends stay inside. Coverage is the distance from each pixel's center
 /// to the nearer stroke, analytically, with no buffer: a glyph is at most a
 /// few hundred pixels, every one written through the clipped blender.
-fn paint_cross(canvas: &mut Canvas<'_>, glyph: Rect, thickness: f32, color: Color, clip: Span) {
+pub(crate) fn paint_cross(
+    canvas: &mut Canvas<'_>,
+    glyph: Rect,
+    thickness: f32,
+    color: Color,
+    clip: Span,
+) {
     let side = glyph.width.min(glyph.height) as f32;
     let half = thickness.max(1.0) / 2.0;
     if side <= thickness {
@@ -666,7 +672,7 @@ fn blit(canvas: &mut Canvas<'_>, bits: &IconBits, ix: u32, iy: u32, side: u32, c
 /// strike offset and the rule are one logical pixel, at least one device
 /// pixel.
 #[allow(clippy::too_many_arguments)] // A paint helper, as the bar's own are.
-fn paint_line(
+pub(crate) fn paint_line(
     text: &mut Text,
     canvas: &mut Canvas<'_>,
     line: &super::layout::Line,

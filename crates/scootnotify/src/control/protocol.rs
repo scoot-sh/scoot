@@ -3,7 +3,7 @@
 //! A request names the protocol it speaks and what it asks for:
 //!
 //! ```text
-//! {"protocol":2,"type":"list"}
+//! {"protocol":3,"type":"list"}
 //! ```
 //!
 //! and gets exactly one reply line, an object tagged by `type`:
@@ -12,7 +12,7 @@
 //! {"type":"notifications","notifications":[{...}]}
 //! {"type":"history","history":[{...}]}
 //! {"type":"dnd","dnd":"on"}
-//! {"type":"version","protocol":2,"version":"0.3.1"}
+//! {"type":"version","protocol":3,"version":"0.3.1"}
 //! {"type":"subscribed","events":["notify","close"]}
 //! {"type":"ok"}
 //! {"type":"ok","scope":"look"}
@@ -48,33 +48,44 @@ use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 
 use crate::bus::hints::Urgency;
+use crate::config::Edge;
 use crate::model::history::HistoryEntry;
 use crate::model::store::{CloseReason, Notification};
 
 /// Bumped whenever a wire change would make an old client or daemon
 /// misread a new one. Compatibility rides on this number, never on the
 /// crate version. 2 adds `dnd`, `history` and `restore` (with the `dnd`
-/// event and reply): a version-1 client asking a version-2 daemon is
-/// refused with a mismatch error, as is any speaker the daemon does
-/// not match — nothing is ever misread as something else.
-pub const PROTOCOL_VERSION: u32 = 2;
+/// event and reply). 3 adds the notification center (`center`, its
+/// event and reply), `clear`, history entry keys (`restore` and
+/// `invoke` take an `entry`), and quiet hours in the `dnd` reply and
+/// event. A client asking a daemon of another version is refused with a
+/// mismatch error, as is any speaker the daemon does not match — nothing
+/// is ever misread as something else.
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// What a client can ask for.
 ///
 /// ```text
-/// {"protocol":2,"type":"list"}
-/// {"protocol":2,"type":"dismiss","id":3}
-/// {"protocol":2,"type":"dismiss","all":true}
-/// {"protocol":2,"type":"invoke","id":3}
-/// {"protocol":2,"type":"invoke","id":3,"action":"default"}
-/// {"protocol":2,"type":"reload"}
-/// {"protocol":2,"type":"reload","scope":"look"}
-/// {"protocol":2,"type":"subscribe","events":["notify","close"]}
-/// {"protocol":2,"type":"dnd"}
-/// {"protocol":2,"type":"dnd","mode":"toggle"}
-/// {"protocol":2,"type":"history"}
-/// {"protocol":2,"type":"restore"}
-/// {"protocol":2,"type":"version"}
+/// {"protocol":3,"type":"list"}
+/// {"protocol":3,"type":"dismiss","id":3}
+/// {"protocol":3,"type":"dismiss","all":true}
+/// {"protocol":3,"type":"invoke","id":3}
+/// {"protocol":3,"type":"invoke","id":3,"action":"default"}
+/// {"protocol":3,"type":"invoke","entry":12,"action":"reply"}
+/// {"protocol":3,"type":"reload"}
+/// {"protocol":3,"type":"reload","scope":"look"}
+/// {"protocol":3,"type":"subscribe","events":["notify","close"]}
+/// {"protocol":3,"type":"dnd"}
+/// {"protocol":3,"type":"dnd","mode":"toggle"}
+/// {"protocol":3,"type":"history"}
+/// {"protocol":3,"type":"restore"}
+/// {"protocol":3,"type":"restore","entry":12}
+/// {"protocol":3,"type":"clear","entry":12}
+/// {"protocol":3,"type":"clear","app":"Signal"}
+/// {"protocol":3,"type":"clear","all":true}
+/// {"protocol":3,"type":"center","op":"toggle","edge":"top","output":"DP-1"}
+/// {"protocol":3,"type":"center"}
+/// {"protocol":3,"type":"version"}
 /// ```
 ///
 /// (`wait` is not a verb: `scootnotify msg wait` subscribes, reads the
@@ -92,6 +103,11 @@ pub enum Request<'a> {
     /// emitting `ActionInvoked` and closing with reason 2 unless the card
     /// is `resident`. Unknown ids and unknown keys are refused loudly.
     Invoke { id: u32, action: Cow<'a, str> },
+    /// Run the `action` of history entry `entry` (`default` when absent),
+    /// which must still be open (held, never closed): `ActionInvoked` for
+    /// the id the client still holds, and its close (reason 2) unless
+    /// `resident`. A closed entry is refused by name: its id is gone.
+    InvokeEntry { entry: u64, action: Cow<'a, str> },
     /// Re-read the config file and the look layer and live-apply them.
     /// Without a scope both are re-read; with `"look"` only the look
     /// layer is, and the user file is never touched.
@@ -103,11 +119,59 @@ pub enum Request<'a> {
     Dnd { mode: Option<DndMode> },
     /// The history ring, oldest first, as JSON.
     History,
-    /// Re-show the newest history entry as a new card with a new id.
-    /// Refused loudly when history is empty.
-    Restore,
+    /// Re-show history entry `entry` (the newest when absent): a closed
+    /// one as a new card with a new id, an open one as itself. Refused
+    /// loudly when there is no such entry.
+    Restore { entry: Option<u64> },
+    /// Clear history: one entry (`entry`), one app's (`app`) or all
+    /// (`all`), closing the open ones with reason 2.
+    Clear(ClearWhat<'a>),
+    /// The notification center: `op` opens, closes, toggles or (absent)
+    /// reads it. `edge` and `output` place an opening panel (the config's
+    /// `[center] edge` and the compositor's choice when absent).
+    Center {
+        op: Option<CenterOp>,
+        edge: Option<Edge>,
+        output: Option<Cow<'a, str>>,
+    },
     /// The daemon's version and protocol.
     Version,
+}
+
+/// What one `clear` removes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClearWhat<'a> {
+    Entry(u64),
+    App(Cow<'a, str>),
+    All,
+}
+
+/// What one `center` request does to the panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CenterOp {
+    Open,
+    Close,
+    Toggle,
+}
+
+impl CenterOp {
+    /// The `op` string on the wire.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Close => "close",
+            Self::Toggle => "toggle",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "open" => Some(Self::Open),
+            "close" => Some(Self::Close),
+            "toggle" => Some(Self::Toggle),
+            _ => None,
+        }
+    }
 }
 
 /// How one `dnd` request steers the mode: set it (`on`, `off`), flip it
@@ -176,12 +240,21 @@ pub enum EventKind {
     /// An action was invoked through `msg invoke` or a click
     /// (`{"type":"invoke","id":N,"action":"..."}`).
     Invoke,
-    /// DND changed (`{"type":"dnd","dnd":"on|off"}`).
+    /// DND changed (`{"type":"dnd","dnd":"on|off","source":...,"until":...}`).
     Dnd,
+    /// The notification center opened or closed
+    /// (`{"type":"center","open":true}`).
+    Center,
 }
 
 impl EventKind {
-    pub const ALL: [Self; 4] = [Self::Notify, Self::Close, Self::Invoke, Self::Dnd];
+    pub const ALL: [Self; 5] = [
+        Self::Notify,
+        Self::Close,
+        Self::Invoke,
+        Self::Dnd,
+        Self::Center,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -189,6 +262,7 @@ impl EventKind {
             Self::Close => "close",
             Self::Invoke => "invoke",
             Self::Dnd => "dnd",
+            Self::Center => "center",
         }
     }
 
@@ -208,7 +282,10 @@ impl Request<'_> {
             Self::Subscribe { .. } => "subscribe",
             Self::Dnd { .. } => "dnd",
             Self::History => "history",
-            Self::Restore => "restore",
+            Self::Restore { .. } => "restore",
+            Self::InvokeEntry { .. } => "invoke",
+            Self::Clear(_) => "clear",
+            Self::Center { .. } => "center",
             Self::Version => "version",
         }
     }
@@ -224,7 +301,17 @@ impl Request<'_> {
             #[serde(skip_serializing_if = "Option::is_none")]
             id: Option<u32>,
             #[serde(skip_serializing_if = "Option::is_none")]
+            entry: Option<u64>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            app: Option<&'r str>,
+            #[serde(skip_serializing_if = "Option::is_none")]
             all: Option<bool>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            op: Option<&'r str>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            edge: Option<&'r str>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            output: Option<&'r str>,
             #[serde(skip_serializing_if = "Option::is_none")]
             action: Option<&'r str>,
             #[serde(skip_serializing_if = "Option::is_none")]
@@ -238,14 +325,34 @@ impl Request<'_> {
             protocol: PROTOCOL_VERSION,
             kind: self.name(),
             id: None,
+            entry: None,
+            app: None,
             all: None,
+            op: None,
+            edge: None,
+            output: None,
             action: None,
             scope: None,
             mode: None,
             events: None,
         };
         match self {
-            Self::List | Self::Version | Self::History | Self::Restore => {}
+            Self::List | Self::Version | Self::History => {}
+            Self::Restore { entry } => line.entry = *entry,
+            Self::InvokeEntry { entry, action } => {
+                line.entry = Some(*entry);
+                line.action = Some(action.as_ref());
+            }
+            Self::Clear(what) => match what {
+                ClearWhat::Entry(entry) => line.entry = Some(*entry),
+                ClearWhat::App(app) => line.app = Some(app.as_ref()),
+                ClearWhat::All => line.all = Some(true),
+            },
+            Self::Center { op, edge, output } => {
+                line.op = op.map(|op| op.name());
+                line.edge = edge.map(|edge| edge.name());
+                line.output = output.as_deref();
+            }
             Self::Dismiss { id, all } => {
                 line.id = *id;
                 line.all = (*all).then_some(true);
@@ -296,6 +403,16 @@ pub enum RequestError {
     UnknownEvent(String),
     /// `dnd` names a mode that does not exist.
     UnknownMode(String),
+    /// An `entry` that is not a whole number from 1 up.
+    BadEntry,
+    /// `clear` names none of `entry`, `app` and `all`, or more than one.
+    ClearWhat,
+    /// `center` names an `op` that does not exist.
+    UnknownOp(String),
+    /// `center` names an `edge` that does not exist.
+    UnknownEdge(String),
+    /// An `app` or `output` that is empty or past 256 bytes.
+    BadName(&'static str),
 }
 
 impl fmt::Display for RequestError {
@@ -323,7 +440,7 @@ impl fmt::Display for RequestError {
             ),
             Self::UnknownEvent(kind) => write!(
                 f,
-                "unknown event kind `{}` (they are: notify, close, invoke, dnd)",
+                "unknown event kind `{}` (they are: notify, close, invoke, dnd, center)",
                 kind.escape_debug()
             ),
             Self::UnknownMode(mode) => write!(
@@ -331,6 +448,25 @@ impl fmt::Display for RequestError {
                 "unknown dnd mode `{}` (it takes: on, off, toggle, or nothing to read)",
                 mode.escape_debug()
             ),
+            Self::BadEntry => write!(
+                f,
+                "`entry` takes a history entry key, a whole number from 1"
+            ),
+            Self::ClearWhat => write!(
+                f,
+                "`clear` takes exactly one of `entry`, `app` or `\"all\":true`"
+            ),
+            Self::UnknownOp(op) => write!(
+                f,
+                "unknown center op `{}` (it takes: open, close, toggle, or nothing to read)",
+                op.escape_debug()
+            ),
+            Self::UnknownEdge(edge) => write!(
+                f,
+                "unknown center edge `{}` (it takes: top, bottom)",
+                edge.escape_debug()
+            ),
+            Self::BadName(key) => write!(f, "`{key}` takes 1 to 256 bytes"),
         }
     }
 }
@@ -345,7 +481,17 @@ struct Envelope<'a> {
     /// Any JSON number: whether it is a whole number that fits is checked,
     /// so a float or a huge one is refused by name, not as malformed.
     id: Option<Value>,
+    /// A history entry key: any JSON number, checked like `id`.
+    entry: Option<Value>,
+    #[serde(borrow)]
+    app: Option<Cow<'a, str>>,
     all: Option<Value>,
+    #[serde(borrow)]
+    op: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    edge: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    output: Option<Cow<'a, str>>,
     #[serde(borrow)]
     action: Option<Cow<'a, str>>,
     /// A `reload`'s scope, absent for a plain reload.
@@ -364,6 +510,19 @@ fn read_id(value: &Value) -> Option<u32> {
         .as_u64()
         .and_then(|n| u32::try_from(n).ok())
         .filter(|id| *id != 0)
+}
+
+/// Reads a history entry key from its JSON value: whole numbers from 1.
+fn read_entry(value: &Value) -> Option<u64> {
+    value.as_u64().filter(|key| *key != 0)
+}
+
+/// A name a request carries (`app`, `output`): 1 to 256 bytes.
+fn read_name<'a>(value: Cow<'a, str>, key: &'static str) -> Result<Cow<'a, str>, RequestError> {
+    if value.is_empty() || value.len() > 256 {
+        return Err(RequestError::BadName(key));
+    }
+    Ok(value)
 }
 
 /// Parses one request line (without its newline).
@@ -405,6 +564,16 @@ pub fn parse(line: &[u8]) -> Result<Request<'_>, RequestError> {
             }
         }
         "invoke" => {
+            // A history entry instead of a live id: `entry` wins only when
+            // no `id` is given (the CLI never sends both).
+            if envelope.id.is_none()
+                && let Some(value) = envelope.entry
+            {
+                return Ok(Request::InvokeEntry {
+                    entry: read_entry(&value).ok_or(RequestError::BadEntry)?,
+                    action: envelope.action.unwrap_or(Cow::Borrowed("default")),
+                });
+            }
             let id = match envelope.id {
                 Some(value) => read_id(&value).ok_or(RequestError::BadId)?,
                 None => return Err(RequestError::NoId),
@@ -456,7 +625,45 @@ pub fn parse(line: &[u8]) -> Result<Request<'_>, RequestError> {
             Ok(Request::Dnd { mode })
         }
         "history" => Ok(Request::History),
-        "restore" => Ok(Request::Restore),
+        "restore" => Ok(Request::Restore {
+            entry: match envelope.entry {
+                Some(value) => Some(read_entry(&value).ok_or(RequestError::BadEntry)?),
+                None => None,
+            },
+        }),
+        "clear" => {
+            let all = matches!(envelope.all, Some(Value::Bool(true)));
+            match (envelope.entry, envelope.app, all) {
+                (Some(value), None, false) => Ok(Request::Clear(ClearWhat::Entry(
+                    read_entry(&value).ok_or(RequestError::BadEntry)?,
+                ))),
+                (None, Some(app), false) => {
+                    Ok(Request::Clear(ClearWhat::App(read_name(app, "app")?)))
+                }
+                (None, None, true) => Ok(Request::Clear(ClearWhat::All)),
+                _ => Err(RequestError::ClearWhat),
+            }
+        }
+        "center" => {
+            let op = match envelope.op.as_deref() {
+                None => None,
+                Some(name) => Some(
+                    CenterOp::parse(name)
+                        .ok_or_else(|| RequestError::UnknownOp(name.to_owned()))?,
+                ),
+            };
+            let edge = match envelope.edge.as_deref() {
+                None => None,
+                Some(name) => Some(
+                    Edge::parse(name).ok_or_else(|| RequestError::UnknownEdge(name.to_owned()))?,
+                ),
+            };
+            let output = match envelope.output {
+                None => None,
+                Some(name) => Some(read_name(name, "output")?),
+            };
+            Ok(Request::Center { op, edge, output })
+        }
         "version" => Ok(Request::Version),
         _ => Err(RequestError::Unknown(kind.into_owned())),
     }
@@ -569,12 +776,20 @@ pub fn view<'a>(
 }
 
 /// One history entry, as `history` shows it: what a closed or held
-/// card left behind. There is no live id (the old one was invalidated
-/// by its `NotificationClosed`, as the spec requires), so `restore`
-/// re-shows the newest as a new card. New keys may be added; none is
-/// removed or changes meaning within a protocol version.
+/// card left behind. `key` names it to `clear`, `restore` and `invoke`.
+/// `id` is the id the client was told: `open` says whether it is still
+/// the client's (a card DND or a rule held, never closed; only then are
+/// `actions` listed and invokable). A closed entry's id was invalidated
+/// by its `NotificationClosed`, so `restore` re-shows it under a new id.
+/// New keys may be added; none is removed or changes meaning within a
+/// protocol version.
 #[derive(Debug, Serialize)]
 pub struct HistoryView<'a> {
+    pub key: u64,
+    pub id: u32,
+    pub open: bool,
+    /// An open entry's actions; empty for a closed one.
+    pub actions: Vec<ActionView<'a>>,
     pub app_name: &'a str,
     pub desktop_entry: &'a str,
     pub summary: &'a str,
@@ -595,6 +810,17 @@ pub struct HistoryView<'a> {
 pub fn history_view(entry: &HistoryEntry) -> HistoryView<'_> {
     use crate::model::history::IconName;
     HistoryView {
+        key: entry.key,
+        id: entry.id,
+        open: entry.open,
+        actions: entry
+            .actions
+            .iter()
+            .map(|pair| ActionView {
+                key: &pair.key,
+                label: &pair.label,
+            })
+            .collect(),
         app_name: &entry.app_name,
         desktop_entry: &entry.desktop_entry,
         summary: &entry.summary,
@@ -637,8 +863,17 @@ pub enum Event<'a> {
     Close { id: u32, reason: &'static str },
     /// An action was invoked, through `msg invoke` or a click.
     Invoke { id: u32, action: &'a str },
-    /// DND changed, through `msg dnd`, a bind or the bar.
-    Dnd { dnd: &'a str },
+    /// DND changed, through `msg dnd`, a bind, the bar, the center or
+    /// quiet hours: the mode, what set it (`manual`, `schedule`,
+    /// `default`), and when it next changes by itself (CLOCK_REALTIME ms,
+    /// null when nothing will).
+    Dnd {
+        dnd: &'a str,
+        source: &'static str,
+        until: Option<u64>,
+    },
+    /// The notification center opened or closed.
+    Center { open: bool },
 }
 
 impl CloseReason {
@@ -680,10 +915,31 @@ pub enum Reply<'a> {
     History {
         history: Vec<HistoryView<'a>>,
     },
-    /// The answer to `dnd`: the mode after the request ran.
+    /// The answer to `dnd`: the mode after the request ran, what set it,
+    /// when it next changes by itself (CLOCK_REALTIME ms, or null), and
+    /// quiet hours (`{"from":"22:00","to":"07:00"}`, or null).
     Dnd {
         dnd: &'a str,
+        source: &'static str,
+        until: Option<u64>,
+        schedule: Option<ScheduleView>,
     },
+    /// The answer to `restore`: the id the card shows under.
+    Restored {
+        id: u32,
+    },
+    /// The answer to `invoke` with an `entry`: the id the action went
+    /// out for.
+    Invoked {
+        id: u32,
+    },
+    /// The answer to `clear`: how many entries went.
+    Cleared {
+        count: usize,
+    },
+    /// The answer to `center`: where the panel stands after the request,
+    /// with its rows' rectangles.
+    Center(Box<crate::center::view::CenterView>),
     Ok {
         /// The scoped-reload receipt: a look-scoped reload carries one
         /// (`"look"`), so the CLI can tell a scoped reply from a plain one.
@@ -704,6 +960,25 @@ pub enum Reply<'a> {
         #[serde(serialize_with = "display")]
         message: &'a dyn fmt::Display,
     },
+}
+
+/// Quiet hours, as the `dnd` reply shows them.
+#[derive(Debug, Serialize)]
+pub struct ScheduleView {
+    pub from: String,
+    pub to: String,
+}
+
+impl ScheduleView {
+    /// The view of `schedule`.
+    pub fn of(schedule: crate::model::schedule::Schedule) -> Self {
+        use crate::model::schedule::hhmm;
+        let text = |minutes| String::from_utf8_lossy(&hhmm(minutes)).into_owned();
+        Self {
+            from: text(schedule.from_minutes()),
+            to: text(schedule.to_minutes()),
+        }
+    }
 }
 
 /// Serializes through `Display` without an intermediate `String`.

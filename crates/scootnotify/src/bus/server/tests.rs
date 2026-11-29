@@ -352,7 +352,7 @@ fn expiry_emits_reason_1() {
 fn a_dnd_held_notify_still_answers_its_id() {
     use crate::model::dnd::Dnd;
     let mut harness = Harness::new();
-    harness.server.set_dnd(Dnd::On);
+    harness.server.choose_dnd(Dnd::On, 0);
     let body = notify_body("Mail", 0, "Hi", "there", &[], -1);
     let id = reply_u32(&harness.call(":1.1", INTERFACE, "Notify", NOTIFY_SIGNATURE, &body));
     assert_eq!(id, 1);

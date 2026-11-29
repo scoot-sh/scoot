@@ -29,8 +29,9 @@ scoot-rt.workspace = true
 # The card stack's on-demand overlay surface, text, PNG icons, the
 # control socket's server half (its own loop does the Wayland flush and
 # read): the shared crate, behind features so the headless path (no
-# compositor, no control client) links only what it uses. No keyboard
-# (pointer only), no entry.
+# compositor, no control client) links only what it uses. No `keyboard`
+# feature: the notification center reads its navigation keys as evdev
+# codes, so no libxkbcommon is linked. No entry.
 scootui = { path = "../scootui", default-features = false, features = ["surfaces", "icons", "png", "control"] }
 # The control socket's requests, replies and events (`list`, `dismiss`,
 # `invoke`, `reload`, `subscribe`, `version`; `wait` is client-side): the
@@ -39,6 +40,11 @@ serde_json.workspace = true
 # The look layer's allowlist, value grammar and state-dir rule: the
 # workspace's existing version, so no new package enters the tree.
 scoot-look.workspace = true
+# The notification center's kept chrome buffer: a memfd mapping, so closing
+# the panel unmaps its pages instead of leaving a freed heap block resident.
+# Already in the tree under scootui (same version), so no new package
+# enters it.
+scootbg-mem.workspace = true
 # The config file (`notify.toml`): the same version `scoot` pins, so no
 # new package enters the tree.
 toml = "1"
