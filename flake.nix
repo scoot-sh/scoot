@@ -1104,6 +1104,11 @@
             darwinPkgs = nixpkgs.legacyPackages.aarch64-darwin;
           };
         }
+        // nixpkgs.lib.optionalAttrs (nixpkgs.lib.meta.availableOn pkgs.stdenv.hostPlatform pkgs.kache) {
+          # The dev shell's opt-in kache config names only keys kache reads
+          # (nix/kache-config-check.nix): kache ignores unknown keys silently.
+          kache-config = pkgs.callPackage ./nix/kache-config-check.nix { };
+        }
         // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           # The scootbar modules (nix/scootbar-tests.nix): evaluated with and
           # without Stylix, and the rendered file run through the real bar.

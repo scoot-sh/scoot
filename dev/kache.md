@@ -37,6 +37,9 @@ already does the job, and kache only adds its side effects.
 `nix/kache.toml` turns off every daemon job that deletes or rewrites files in
 a target directory: the daemon finds the other worktrees' target
 directories on the box, and those belong to whoever is building there.
+kache ignores a key it does not know without a word, so the flake check
+`kache-config` (`nix/kache-config-check.nix`) fails when a key there is
+not one the pinned kache reads.
 
 **Never run `kache init`.** It writes `rustc-wrapper` and an `[env]` table
 into `~/.cargo/config.toml` and PATH shims into `~/.bashrc` and
