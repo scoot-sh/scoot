@@ -249,6 +249,9 @@ hits the wall:
 - [notify-look-radius-unread](resolved/notify-look-radius-unread-done.md): the look's `radius` now reaches the cards, the config file's `radius` winning when set
 - [shell-font-resolution](resolved/shell-font-resolution-done.md): scootnotify and scootlaunch resolve the look's font family to a file, and scootnotify draws a real bold face beside it
 - [notify-card-image-and-ladder](notify-card-image-and-ladder.md): after the card redesign, the 44 px image at the right and a look's `[state]` ladder in the notify fragment
+- [notify-frosted-backdrop](notify-frosted-backdrop.md) (medium): frosted card, center and toast backdrops over a preblurred wallpaper, sharing one blur path with the picker and window glass
+- [notify-origin-minimap](notify-origin-minimap.md) (low): the bar's minimap marks the column a hovered card came from
+- [notify-bell-motion](notify-bell-motion.md) (low): cards enter from and collapse into the bar's bell
 - [**launcher-scaled-composite-cost**](resolved/launcher-scaled-composite-cost-done.md) — RESOLVED 2026-11-01: the scaled path blends rows vertically into a pooled scratch row then horizontally, byte-identical output, 3x entrance 19.8 ms to 13.7 ms median (under 16.6 ms), `bench_effects` now covers 3x
 - [**scootlaunch fit remainder, one rounding rule, and the 3x entrance**](resolved/launch-fit-remainder-and-scale-len-done.md) — RESOLVED 2026-11-01: the fit remainder joins the top and bottom padding, `scale_len` rounds the integer way the buffer does, and the 3x entrance frame is measured over budget with the cheapest fix filed
 - [**scootlaunch --dmenu takes the look's depth and motion**](resolved/dmenu-ignores-depth-and-motion-done.md) — RESOLVED 2026-10-31: the dmenu panel composes on the stage with the look's shadow, fill gradient and entrance, no exit fade and no sliding highlight; a pick prints and exits at once
