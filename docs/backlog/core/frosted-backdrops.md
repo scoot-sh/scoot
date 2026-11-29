@@ -24,4 +24,6 @@ Filed 2026-11-29 (user-approved). Serves **daily-drive** polish.
   scootbg's lock blur does, never per-frame blur of live content. The GPU
   tier may blur live content only if a benchmark shows it is cheap.
 - Legibility is checked by measured contrast, not by eye.
-- A reduced-transparency setting falls back to opaque.
+- A reduced-transparency setting falls back to opaque. No such setting
+  exists yet; add it with this work, alongside
+  [reduced-motion](./reduced-motion.md).
