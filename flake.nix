@@ -114,7 +114,8 @@
           # a docs-only HEAD would miss Cachix and build locally -- the cost
           # the `src` fileset below exists to avoid. Nix builds print the
           # plain version; the git label (`0.2.0+14.g615608c`) comes from
-          # the binaries' build.rs where a `.git` exists (docs/versioning.md).
+          # scoot-version's build.rs where a `.git` exists
+          # (docs/versioning.md).
           version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
           # Scoped to exactly what the build reads, so doc-only edits
           # (README/ROADMAP/CLAUDE, docs/, dev/, vm/, scripts/) -- and, worse,

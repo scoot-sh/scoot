@@ -109,6 +109,12 @@ struct Repo {
 
 impl Repo {
     fn new(name: &str) -> Option<Repo> {
+        Repo::init(name, &[])
+    }
+
+    /// `git init` with `extra` arguments, or `None` (and the test skips,
+    /// loudly) when this git refuses them.
+    fn init(name: &str, extra: &[&str]) -> Option<Repo> {
         if Command::new("git").arg("--version").output().is_err() {
             eprintln!("skipping: no git on PATH");
             return None;
@@ -118,7 +124,17 @@ impl Repo {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("crates/scoot")).unwrap();
         let repo = Repo { root };
-        repo.git(&["init", "-q", "-b", "main"]);
+        let init = Command::new("git")
+            .arg("-C")
+            .arg(&repo.root)
+            .args(["init", "-q", "-b", "main"])
+            .args(extra)
+            .output()
+            .unwrap();
+        if !init.status.success() {
+            eprintln!("skipping: git init {extra:?}: {init:?}");
+            return None;
+        }
         Some(repo)
     }
 
@@ -353,4 +369,32 @@ fn nothing_that_does_not_exist_is_watched() {
     assert!(watched(&dir, &dir, Some("refs/heads/main")).is_empty());
     // A name outside `refs/` is never turned into a path.
     assert!(watched(&dir, &dir, Some("../../etc/passwd")).is_empty());
+}
+
+#[test]
+fn a_reftable_repository_watches_its_reftable_directories() {
+    let Some(repo) = Repo::init("reftable", &["--ref-format=reftable"]) else {
+        return;
+    };
+    repo.commit(1);
+    repo.git(&["worktree", "add", "-q", "-b", "feature", "linked"]);
+    let (state, watch) = git_state(&repo.crate_dir(), &repo.root);
+    assert_eq!(
+        state,
+        Some(GitState::Untagged {
+            commits: 1,
+            sha: repo.short()
+        })
+    );
+    let main = relative(&repo, &watch);
+    assert!(main.contains(&".git/reftable".to_string()), "{main:?}");
+    let linked = repo.root.join("linked");
+    std::fs::create_dir_all(linked.join("crates/scoot")).unwrap();
+    let (_, watch) = git_state(&linked.join("crates/scoot"), &linked);
+    let linked = relative(&repo, &watch);
+    assert!(
+        linked.contains(&".git/reftable".to_string())
+            && linked.contains(&".git/worktrees/linked/reftable".to_string()),
+        "{linked:?}"
+    );
 }

@@ -128,7 +128,12 @@ fn git(dir: &Path, args: &[&str]) -> Option<String> {
 /// - the branch `HEAD` names, loose in the common dir. A branch that is
 ///   only packed has no loose file yet; its first commit creates one, so
 ///   the nearest directory under `refs/` that exists stands in for it;
-/// - `packed-refs` and `refs/tags`, for the tag `git describe` finds.
+/// - `packed-refs` and `refs/tags`, for the tag `git describe` finds;
+/// - in a reftable repository (`git init --ref-format=reftable`), whose
+///   `HEAD` and `refs/` are stubs git never rewrites, the `reftable/`
+///   directories instead: the common dir's, and this worktree's own for its
+///   `HEAD`. Every ref update writes a table there, so there a commit on any
+///   branch reruns the script.
 pub fn watched(git_dir: &Path, common_dir: &Path, head_ref: Option<&str>) -> Vec<PathBuf> {
     let refs = common_dir.join("refs");
     let branch = head_ref
@@ -146,6 +151,9 @@ pub fn watched(git_dir: &Path, common_dir: &Path, head_ref: Option<&str>) -> Vec
         branch,
         Some(common_dir.join("packed-refs")),
         Some(refs.join("tags")),
+        Some(common_dir.join("reftable")),
+        // The main worktree's git dir is the common dir: one entry, not two.
+        (git_dir != common_dir).then(|| git_dir.join("reftable")),
     ]
     .into_iter()
     .flatten()

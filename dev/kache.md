@@ -34,12 +34,26 @@ already does the job, and kache only adds its side effects.
 | `KACHE_CONFIG` | `nix/kache.toml` |
 | `KACHE_HOST_CONFIG` | empty: `/etc/kache/config.toml` is not read |
 
-`nix/kache.toml` turns off every daemon job that deletes or rewrites files in
-a target directory: the daemon finds the other worktrees' target
-directories on the box, and those belong to whoever is building there.
-kache ignores a key it does not know without a word, so the flake check
-`kache-config` (`nix/kache-config-check.nix`) fails when a key there is
-not one the pinned kache reads.
+The daemon finds the other worktrees' target directories on the box, and
+those belong to whoever is building there. `nix/kache.toml` turns off every
+job that deletes or rewrites files in them: orphaned and idle target
+cleanup, unused-unit pruning, target-file sharing, free-space recovery, and
+removing `<profile>/incremental` (`clean_incremental`). What kache still
+writes is confined to the target of the build it wraps: the outputs it
+restores, a launcher in place of each build-script binary, its own
+incremental state in `<profile>/incremental.kache-auto`, and, for a target
+cargo has not built yet, registry units copied in from another checkout's
+target (read, not changed). Beyond that it writes only its cache directory.
+
+The shell also unsets every inherited `KACHE_*` variable but
+`KACHE_CACHE_DIR`, since kache lets one override the file, and keeps a
+`RUSTC_WRAPPER` that is not kache (skipping kache, with a warning).
+
+kache ignores a key it does not know without a word, and a value of the
+wrong type makes it ignore the whole file, which turns every cleanup back
+on. The flake check `kache-config` (`nix/kache-config-check.nix`) fails on
+either: each key must be one the pinned kache reads, with a value of the
+type it reads, and the pinned `kache doctor` must accept the file.
 
 **Never run `kache init`.** It writes `rustc-wrapper` and an `[env]` table
 into `~/.cargo/config.toml` and PATH shims into `~/.bashrc` and
@@ -56,17 +70,16 @@ target directories). The dev shell needs none of it.
   dependency paths in debuginfo and panic messages read `/kache/.cargo/...`
   rather than `~/.cargo/...`. Point a debugger's source map there if it
   cannot find a dependency's source.
-- **Read-only files in the target directory.** On a filesystem without
-  reflinks (ext4), restored files are read-only, some of them hardlinks
-  into the cache.
-  Build a target directory either always with kache or always without it:
-  switching rebuilds every unit anyway (`RUSTC_WRAPPER` is part of cargo's
-  fingerprint), and a build without kache may fail to overwrite a
-  read-only file. `cargo clean` first when you switch.
+- **Restored files in the target directory.** On a filesystem without
+  reflinks (ext4), restored outputs are read-only, some of them hardlinks
+  into the cache. Turning kache off does not rebuild them: cargo keeps
+  using them until each crate changes. A plain rustc rebuild then replaces
+  the file rather than writing through the hardlink, so the cache is not
+  corrupted, but until then the target mixes both. `cargo clean` first when
+  you switch a target directory to or from kache.
 - **Disk.** The cache is capped at kache's default, 5% of the volume
   (5-100 GiB). A hardlinked entry shares its blocks with the target that
   uses it, so deleting either alone frees nothing.
-
 - **The first edit of a restored crate is a full compile.** A restored
   unit comes without rustc's incremental state, so the first change to it
   in a new worktree recompiles the whole crate (measured: `scoot` 43 s,
