@@ -1,10 +1,10 @@
 # Research A: design references and tooling for the scoot design-lab
 
 Date: 2026-11-28. Sources are listed with each section. "[repo]" means read directly from a shallow clone in
-`scratchpad/dl/`. "[css]" means extracted from the live site's shipped CSS. "[recall]" means it comes from memory
+`<session scratchpad>/dl/`. "[css]" means extracted from the live site's shipped CSS. "[recall]" means it comes from memory
 and was not re-checked this session.
 
-Screenshots: `/tmp/claude-0/-home-user-scoot/685cf2f9-5f2f-54de-87d7-71cdbfcaacdb/scratchpad/shots/`
+Screenshots: `<session scratchpad>/shots/`
 (`superlogical-desktop-{fold,full}.png`, `superlogical-desktop-dark-{fold,full}.png`, `superlogical-mobile-{fold,full}.png`,
 `rex-update-{fold,full}.png`, `ab-example.png`).
 
@@ -183,7 +183,7 @@ No chrome that doesn't earn its place.
 
 Sources: https://www.superlogical.com/ · https://www.superlogical.com/updates/public-testing-beginning · CSS under
 https://www.superlogical.com/_app/immutable/assets/ (0.CKRMCTpS.css, 5.TAHhJhbN.css, GradientText.D9kuY7Ub.css, NoiseGradient.CvaUJCDD.css) ·
-computed styles via Playwright (`scratchpad/tools/shot.js`).
+computed styles via Playwright (`<session scratchpad>/tools/shot.js`).
 
 ---
 

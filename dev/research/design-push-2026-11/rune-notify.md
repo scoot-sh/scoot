@@ -10,8 +10,8 @@
   `rune-theme-opencode` pinned at rune rev `49acd141`).
 - Read at commit `e2e31b1` (2026-11-09), crate version 0.1.3, first commit 2026-10-27.
   About 14.7 k lines of Rust in `src/` (28 k counting the Sound/Bluetooth UI).
-- Local clone (untrusted data, not built): `scratchpad/dl/hokum-src/hokum/`. Rune clone:
-  `scratchpad/dl/rune/` (at `origin/dev` 8618962).
+- Local clone (untrusted data, not built): `<session scratchpad>/dl/hokum-src/hokum/`. Rune clone:
+  `<session scratchpad>/dl/rune/` (at `origin/dev` 8618962).
 - Not the same thing as `rune/crates/rune-notify`: that crate is a notification **client**
   (apps post to `org.freedesktop.Notifications`, the XDG portal, macOS or Windows). Hokum is the
   server.
@@ -25,7 +25,7 @@ or constants as long as we keep the copyright and permission notice for whatever
 and the site's Valkyrie font is not covered by the MIT license, so don't take it. In practice
 we only need ideas and numbers, and numbers can't be copyrighted.
 
-Screenshots (in `scratchpad/rune-notify-shots/`):
+Screenshots (in `<session scratchpad>/rune-notify-shots/`):
 - `og.png` (1200×630): four Capsule cards in dark mode (Venmo with Pay/Decline buttons,
   two Messages cards with a 44 px avatar, Amazon with a two-line body). This is the clearest
   picture of the flagship look.

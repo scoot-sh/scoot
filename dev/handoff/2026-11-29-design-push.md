@@ -6,7 +6,7 @@ Handoff from the session that built the design lab, the new looks and the minima
 
 | PR | What |
 |---|---|
-| #1004 | nixpkgs → nixos-unstable 2026-11-27 (rustc 1.99.1, Mesa 26.3.1, kache 2.3.1, NixOS 27.05 for the dev VM); kache `seed_incremental = false` |
+| #1004 | nixpkgs → nixos-unstable 2026-11-27 (rustc 1.99.1, Mesa 26.3.1, kache 2.3.1, NixOS 27.05-pre for the dev VM); kache `seed_incremental = false` |
 | #1003 | `scoot-version` crate (worktree-stable build label) + opt-in kache (`SCOOT_KACHE=1`, `dev/kache.md`) |
 | #1002 | scootbar column minimap module; IPC `columns` subscription, **protocol 14**; read-only `World::active_strip` in scoot-core |
 | #1001 **(breaking)** | eight new looks in `looks/` (afterglow default, hearth, linen, frostline, graphite, matte-ink, nocturne, sumi); old five retired with name migration (`scoot_look::retired`, Nix, install.sh) |
@@ -82,7 +82,7 @@ Handoff from the session that built the design lab, the new looks and the minima
    - **Generative wallpaper styles** from the same references: flat saturated backgrounds behind one subject, duotones, line art and outlines, pixel art. These become new lab scene layer types and styles, next to the shader and 3D layers.
 7. **Later:** generated bar design (layout, shape, module chrome) as a generator and agent tool, not just colors. Also the remaining polish effects: preblur bar backdrop, window glass, ring glow, agent presence, parallax, font weights; gap ids are in `dev/design/scootui-polish-gaps.md`. Also an Alt/Super+Tab window switcher (`docs/backlog/core/window-switcher.md`). And CI time: every Linux job runs the suite twice (nextest and cargo test), which is the biggest lever.
 
-## User's design direction (also in memory)
+## User's design direction
 
 - Mac users should feel at home but find it better; Hyprland/Omarchy users should feel it's ahead. scoot's own polish, never a copy, and not just Mac-like.
 - New looks good enough to throw out the old ones. The user prefers **afterglow** over hearth.
@@ -96,7 +96,7 @@ Handoff from the session that built the design lab, the new looks and the minima
 - **Disk:** fixed allowance (~250 GB total, ~40–50 GB free when idle). A cold target is 8–15 GB. Keep at most two builds alive.
 - **CPU:** 4 cores.
 - **kache:** `SCOOT_KACHE=1 devenv shell` shares compiler outputs between worktrees; a warm second worktree builds in seconds. Never run `kache init`. See `dev/kache.md`.
-- **Nix checks behind the proxy:** sandboxed fetchgit fails TLS. The fix is to run the derivation's own `nix-prefetch-git --builder …` outside nix, then `nix store add --mode nar --name <drv name> <dir>`. The smithay (b65cbc5) and wayland-rs (70f81e0) forks and the docs-site pnpm deps were seeded in the previous container's store; a new container needs them seeded again. Use `path:<worktree>` flake refs, plus `--override-input crane "git+https://github.com/ipetkov/crane?rev=<rev from flake.lock>&shallow=1"`. A memory note (`reference_nix_checks_behind_proxy`) has the recipe. Run the module checks locally before pushing nix test changes: CI stops at the first failure, so iterating there costs about 25 min a round.
+- **Nix checks behind the proxy:** sandboxed fetchgit fails TLS. The fix is to run the derivation's own `nix-prefetch-git --builder …` outside nix, then `nix store add --mode nar --name <drv name> <dir>`. The smithay (b65cbc5) and wayland-rs (70f81e0) forks and the docs-site pnpm deps were seeded in the previous container's store; a new container needs them seeded again. Use `path:<worktree>` flake refs, plus `--override-input crane "git+https://github.com/ipetkov/crane?rev=<rev from flake.lock>&shallow=1"`. The recipe: run `nix derivation show <drv>` to get the prefetch script path (from `srcs`) and the flags (`structuredAttrs`: url, rev, fetchSubmodules, fetchLFS); run `PATH=<git-lfs>/bin:$PATH bash /nix/store/<…>-nix-prefetch-git --builder --url <url> --out <dir> --rev <rev> [--fetch-submodules --fetch-lfs]`; then `nix store add --mode nar --name <drv name> <dir>`. The resulting store path must equal the derivation's output. For a pnpm deps FOD, run its builder outside the sandbox (`nix develop <drv>`, then `genericBuild` with `NODE_EXTRA_CA_CERTS` set to the proxy CA) and add the output the same way. Run the module checks locally before pushing nix test changes: CI stops at the first failure, so iterating there costs about 25 min a round.
 - **GitHub:** only `gh api` REST works. Open PRs with `gh api repos/scoot-sh/scoot/pulls -X POST`, and merge with `gh api -X PUT …/pulls/N/merge -f merge_method=squash -f sha=<head>`. Poll check-runs with a background until-loop. After each merge, watch main's own workflow runs (release-plz, packaging and the docs deploy run only there). Branch deletion is blocked by the proxy, so merged branches stay.
 - **Known environment-only test failures here (they pass in CI):**
   - scootbar `spawn::tests::the_child_leads_its_own_process_group`;
