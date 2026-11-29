@@ -20,3 +20,7 @@ auto_recover_targets = false
 # 0: off). Off: on a dev box full of target directories that floor is often
 # crossed, and evicting an entry a target hardlinks frees no space.
 auto_recover_min_free_bytes = 0
+# kache 2.3 adds `auto_clean_superseded_executables` (delete older builds of
+# a test binary in a target directory; default 0, off). Pin it to 0 here in
+# the nixpkgs bump that brings 2.3: the `kache-config` check refuses a key
+# the pinned kache does not read, and 1.2.2 does not read that one.
