@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "name": "Gridline",
+  "description": "A wireframe valley runs flat to a banded sun between lit ridges: the strip's grid, drawn to the horizon.",
+  "seed": 8,
+  "grain": 0.04,
+  "horizon": 0.6,
+  "layers": [
+    {
+      "type": "sky",
+      "stops": [
+        [
+          0,
+          {
+            "mix": [
+              "blue",
+              "sky-mid"
+            ],
+            "t": 0.55
+          }
+        ],
+        [
+          0.38,
+          {
+            "mix": [
+              "magenta",
+              "horizon"
+            ],
+            "t": 0.6
+          }
+        ],
+        [
+          0.72,
+          "glow"
+        ],
+        [
+          1,
+          {
+            "mix": [
+              "yellow",
+              "glow"
+            ],
+            "t": 0.45
+          }
+        ]
+      ]
+    },
+    {
+      "type": "stars",
+      "count": 70,
+      "top": "bar",
+      "bottom": 0.3,
+      "size": 1.3
+    },
+    {
+      "type": "sun",
+      "x": "focus",
+      "y": {
+        "at": "horizon",
+        "d": -0.11
+      },
+      "r": 210,
+      "top": {
+        "mix": [
+          "white",
+          "yellow"
+        ],
+        "t": 0.3
+      },
+      "bottom": {
+        "mix": [
+          "glow",
+          "red"
+        ],
+        "t": 0.3
+      },
+      "bands": 7,
+      "halo": 1.8,
+      "haloColor": "white",
+      "haloOpacity": 0.22
+    },
+    {
+      "type": "terrain3d",
+      "style": "wireframe",
+      "amp": 14,
+      "scale": 12,
+      "ridged": 0.8,
+      "plains": 1,
+      "valley": 0.9,
+      "low": "bg",
+      "high": {
+        "mix": [
+          "bg",
+          "accent-2"
+        ],
+        "t": 0.35
+      },
+      "line": "accent",
+      "lit": "glow",
+      "fogColor": "glow",
+      "fog": 0.5,
+      "grid": 1.2,
+      "lineWidth": 1.3,
+      "height": 1.2,
+      "azimuth": 20,
+      "elevation": 15,
+      "detail": 240
+    }
+  ]
+}

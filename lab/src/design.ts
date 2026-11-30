@@ -10,7 +10,8 @@ import { applyPreset, OUTPUTS, state, drawnGaps, type FidelityMode } from "./sta
 import { drawnPairs } from "./scene/drawn"
 import { buildTheme, type Theme } from "./scene/theme"
 import { columnOffsets, columnWidth, distribute, usableArea, type Rect } from "./scene/layout"
-import { bakedWebp, geometryOf, prerasterize, renderFor, wallPaletteOf } from "./scene/wallpaper"
+import { bakedWebp, geometryOf, prerasterize, renderComplete, renderFor, wallPaletteOf } from "./scene/wallpaper"
+import { glSupport, NO_WEBGL } from "./wallpaper/gl/bitmaps.ts"
 import { RASTER_CEILING_MS, refuse, refusedMs } from "./scene/raster"
 import { allPairs } from "./tokens/contrast"
 import { isHex } from "./tokens/color"
@@ -27,7 +28,7 @@ import { exportLook } from "./tokens/toml"
 import { validateLook } from "./tokens/validate"
 import { svgDataUrl } from "./wallpaper/render.ts"
 import { addGrainPixels, GRAIN_SEED, sceneHash } from "./wallpaper/grain.ts"
-import { LIMITS, specFile, specHash, validateSpec, type SceneSpec } from "./wallpaper/spec.ts"
+import { LIMITS, specFile, specHash, usesGl, validateSpec, type SceneSpec } from "./wallpaper/spec.ts"
 
 type Fail = { ok: false; error: string; errors?: string[] }
 const fail = (error: string, errors?: string[]): Fail => (errors ? { ok: false, error, errors } : { ok: false, error })
@@ -65,6 +66,7 @@ export async function composeWallpaper(spec: unknown, slot: unknown = "a") {
   if (!target(s)) return fail("no look B: turn compare on first")
   const v = validateSpec(spec)
   if (!v.spec) return fail("the scene spec was refused", v.errors)
+  if (usesGl(v.spec) && glSupport() === false) return fail(NO_WEBGL)
   const known = refusedMs(v.spec)
   if (known !== undefined) return fail(tooSlow(known, v.raster))
   const t = themeOf(s)!
@@ -80,6 +82,7 @@ export async function composeWallpaper(spec: unknown, slot: unknown = "a") {
   } catch (e) {
     return fail(`the scene failed to rasterize: ${clip(String((e as Error)?.message ?? e), 120)}`)
   }
+  if (!pre.ok && pre.error) return fail(pre.error)
   if (!pre.ok) {
     refuse(v.spec, pre.ms)
     return fail(tooSlow(pre.ms, v.raster))
@@ -223,6 +226,7 @@ export function generateLook(opts: unknown) {
   const specIn = o.wallpaperSpec ?? (clean ? undefined : base.look.lab?.["wallpaper-scene"])
   const v = specIn === undefined ? null : validateSpec(specIn)
   if (v && !v.spec) return fail("the wallpaper spec was refused", v.errors)
+  if (v?.spec && usesGl(v.spec) && glSupport() === false) return fail(NO_WEBGL)
   const known = v?.spec ? refusedMs(v.spec) : undefined
   if (known !== undefined) return fail(tooSlow(known, v!.raster))
   return atomically(() => {
@@ -372,7 +376,10 @@ export async function critique(slot: unknown = "a"): Promise<Critique | Fail> {
   // Wallpaper: where the subjects land against what the desktop leaves visible.
   const out = OUTPUTS[state.output]
   const spec = (look.lab as LabExt | undefined)?.["wallpaper-scene"]
-  const rendered = spec ? renderFor(t, spec) : null
+  // With its GL layers drawn, so the bar band is judged on the whole picture.
+  const complete = spec ? await renderComplete(t, spec) : null
+  const rendered = complete?.r ?? null
+  if (complete?.error) issues.push(`wallpaper: ${complete.error}`)
   if (rendered?.errors.length) for (const e of rendered.errors) issues.push(`wallpaper: ${e}`)
   const k = rendered ? out.w / rendered.comp.W : 1
   const rects = windowRects(t)
@@ -723,9 +730,11 @@ async function makeFile(t: Theme, spec: SceneSpec | undefined, w: number, h: num
         return fail(
           `too slow to rasterize at ${w}x${h}: the scene costs about ${cost.toFixed(1)} passes at that size (${v.raster} at 1920x1080, scaled by its pixels), over the ${LIMITS.raster}-pass budget; export the ${out.w}-wide WebP, a smaller width, or simplify the scene`,
         )
-      const r = renderFor(t, v.spec, { w, h })
+      const { r, error } = await renderComplete(t, v.spec, { w, h })
+      if (error) return fail(error)
       if (!r) return fail("render failed")
       if (r.errors.length) return fail("the scene failed to render", r.errors)
+      if (r.gl.pending.length) return fail("needs a browser")
       const c = await drawTo(await loadImage(svgDataUrl(r.svg)), w, h)
       if (!c) return fail("no 2d context")
       await grainInStrips(c, r.grain)

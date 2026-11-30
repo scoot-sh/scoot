@@ -1,0 +1,180 @@
+// The two WebGL layer types, as catalog primitives: `shader` (a curated
+// fragment-shader program, programs.ts) and `terrain3d` (a three.js
+// heightfield, terrain.ts and draw.ts). Each resolves its params to a plain
+// job (jobs.ts), asks the scene's GL source for that job's bitmap, and
+// embeds the bitmap once in the defs with a `<use>` in the layer's place,
+// so it composes in z-order with the SVG layers around it (a water mirror
+// copies the `<use>`, not the pixels) and takes the scene's grain.
+//
+// Costs (cost.ts) are measured by lab/scripts/raster-fuzz.cjs like the SVG
+// primitives': the blocking GL draw at 1080p plus painting the bitmap.
+
+import type { Env, ParamDef, Params, Primitive } from "../catalog.ts"
+import { COST, span } from "../cost.ts"
+import { f } from "../svg.ts"
+import type { ShaderJob, TerrainJob } from "./jobs.ts"
+import { PROGRAM_EVALS, PROGRAM_HELP, PROGRAMS, type Program } from "./programs.ts"
+
+const num = (min: number, max: number, d: number, help: string): ParamDef => ({ kind: "number", min, max, default: d, help })
+const int = (min: number, max: number, d: number, help: string): ParamDef => ({ kind: "int", min, max, default: d, help })
+const N = (v: unknown) => v as number
+
+/** Noise evaluations a shader layer's pixel costs (the cost model's unit): the program's fixed shading, and its octaves over the band it covers. */
+export function shaderEvals(p: Params): number {
+  const e = PROGRAM_EVALS[p.program as Program] ?? PROGRAM_EVALS.warp
+  return e.fixed + e.perOctave * N(p.octaves) * span(p.top, p.bottom)
+}
+
+/**
+ * How many times over a terrain's land is drawn: steep land (tall for its
+ * feature size, amp / scale) stands its triangles up toward the camera,
+ * and each pixel is shaded under several of them. Measured: amp 40 over
+ * scale 2 draws about 6.5 times as long as the default's (amp 9, scale 14).
+ */
+export function terrainOverdraw(p: Params): number {
+  return 1 + COST.terrainSteep * Math.max(0, N(p.amp) / N(p.scale) - 0.7)
+}
+
+/** Embed a bitmap (or nothing yet) in the layer's place. */
+function embed(e: Env, url: string | null): string {
+  if (url === null) return ""
+  const id = e.c.uid("gl")
+  e.c.defs.push(`<image id="${id}" href="${url}" x="0" y="0" width="${e.c.W}" height="${f(e.c.H)}" preserveAspectRatio="none"/>`)
+  return `<use href="#${id}"/>`
+}
+
+export const GL_PRIMITIVES: Primitive[] = [
+  {
+    type: "shader",
+    help: `A fragment-shader field over the canvas or a band of it, from a curated program: ${PROGRAMS.map((p) => `${p}: ${PROGRAM_HELP[p]}`).join("; ")}. Colors are a ramp of roles. Seeded and deterministic; drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 2 GL layers.`,
+    cost: "moderate",
+    gl: true,
+    params: {
+      program: { kind: "enum", options: PROGRAMS, default: "warp", help: "which program" },
+      colors: { kind: "colors", min: 2, max: 5, default: ["sky-top", "sky-mid", "horizon", "glow"], help: "the ramp, low to high (contours: the last color draws the lines; mesh: one point per color)" },
+      scale: num(0.2, 12, 2.2, "features across the canvas width"),
+      warp: num(0, 2, 0.8, "how far the noise folds into itself"),
+      octaves: int(1, 6, 4, "noise detail (each octave costs: see the cost line)"),
+      angle: num(0, 360, 0, "direction of the stretch, degrees"),
+      stretch: num(0.25, 4, 1, "stretch along the angle (> 1 streaks)"),
+      contrast: num(0.2, 3, 1, "how hard the ramp is driven (mesh: how crisp the blend is)"),
+      lines: int(2, 80, 18, "contours: lines across the value range"),
+      lineWidth: num(0.5, 6, 1.2, "contours: line width, px at 1080p"),
+      top: { kind: "pos", axis: "y", default: 0, help: "top of the band it covers" },
+      bottom: { kind: "pos", axis: "y", default: 1, help: "bottom of the band" },
+      feather: num(0, 600, 0, "soft edge at the band's top and bottom, px"),
+      opacity: num(0, 1, 1, "opacity"),
+    },
+    elements: () => 2,
+    // The blocking GL draw (in noise evaluations: the program's fixed
+    // shading over the whole canvas, its octaves over the band) and its
+    // bitmap: read back, decoded, painted over the canvas.
+    raster: (p) => COST.gl + COST.shaderEval * shaderEvals(p),
+    example: { type: "shader", program: "warp", colors: ["sky-top", "sky-mid", "horizon", "glow"], scale: 2.4, warp: 0.9, octaves: 4, bottom: "horizon", feather: 160 },
+    render: (p, e) => {
+      const fr = e.frame
+      const job: ShaderJob = {
+        kind: "shader",
+        W: e.c.W,
+        H: e.c.H,
+        w: fr.w,
+        h: fr.h,
+        seed: e.seed,
+        program: p.program as Program,
+        colors: (p.colors as unknown[]).map(e.color),
+        scale: N(p.scale),
+        warp: N(p.warp),
+        octaves: N(p.octaves),
+        angle: N(p.angle),
+        stretch: N(p.stretch),
+        contrast: N(p.contrast),
+        lines: N(p.lines),
+        lineWidth: N(p.lineWidth) * (fr.w / 1920),
+        top: e.y(p.top),
+        bottom: e.y(p.bottom),
+        feather: N(p.feather),
+        opacity: N(p.opacity),
+      }
+      return embed(e, e.gl(job))
+    },
+  },
+  {
+    type: "terrain3d",
+    help: "A 3D heightfield seen from a low camera (three.js): seeded ridged noise flattened into plains near the camera and carved into a valley toward a point on screen, shaded solid, as a wireframe grid or with contour lines, lit from one side and fading into fog at the horizon. Its sky is transparent, so the layers before it show above the land. Drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 2 GL layers.",
+    cost: "expensive",
+    gl: true,
+    params: {
+      style: { kind: "enum", options: ["solid", "wireframe", "contour"], default: "solid", help: "solid: shaded land; wireframe: a lit grid over a dim fill; contour: height lines over shaded land" },
+      horizon: { kind: "pos", axis: "y", default: "horizon", help: "where the flat ground's vanishing line falls (the camera pitches to put it there)" },
+      fov: num(20, 100, 55, "vertical field of view, degrees"),
+      height: num(0.1, 20, 1.6, "camera height above the ground in front of it"),
+      depth: num(10, 200, 70, "how far the land reaches"),
+      amp: num(0, 40, 9, "mountain height"),
+      scale: num(2, 80, 14, "feature size (larger: broader mountains)"),
+      octaves: int(1, 8, 5, "detail"),
+      ridged: num(0, 1, 0.6, "0 rolling hills .. 1 sharp ridges"),
+      plains: num(0, 1, 0.6, "how flat the land is near the camera"),
+      valley: num(0, 1, 0.6, "depth of a valley running toward valleyAt"),
+      valleyAt: { kind: "pos", axis: "x", default: "focus", help: "where the valley runs to" },
+      detail: int(32, 400, 220, "grid resolution per side (cost: see the cost line)"),
+      facets: { kind: "bool", default: false, help: "flat-shaded facets (a low-poly look)" },
+      low: { kind: "color", default: "ground", help: "the land's lowest color" },
+      high: { kind: "color", default: "far", help: "the land's highest color" },
+      snow: { kind: "color", default: "none", optional: true, help: "snow on high, gentle slopes, or none" },
+      line: { kind: "color", default: "accent", help: "wireframe and contour line color" },
+      lit: { kind: "color", default: "glow", help: "the light's tint on sunlit slopes" },
+      fogColor: { kind: "color", default: "horizon", help: "the fog (match the sky at the horizon)" },
+      fog: num(0, 1, 0.55, "fog density toward the horizon"),
+      azimuth: num(-180, 180, -40, "light direction from straight ahead, degrees (0: backlit)"),
+      elevation: num(0, 90, 22, "light height, degrees"),
+      grid: num(0.2, 10, 1.4, "wireframe spacing, or the contour interval in height units"),
+      lineWidth: num(0.5, 4, 1.2, "line width, px at 1080p"),
+      opacity: num(0, 1, 1, "opacity"),
+    },
+    elements: () => 2,
+    // The blocking GL draw: the mesh (per vertex, plus its heights per
+    // octave, twice with ridged noise) and the shaded raster, both times
+    // the overdraw of steep land (terrainOverdraw), then the bitmap's
+    // readback and paint.
+    raster: (p) => COST.gl + terrainOverdraw(p) * (COST.terrainPixel + (N(p.detail) + 1) ** 2 * (COST.terrainVertex + COST.terrainNoise * N(p.octaves) * (N(p.ridged) > 0 ? 2 : 1))),
+    example: { type: "terrain3d", style: "solid", horizon: "horizon", amp: 10, ridged: 0.7, valley: 0.7, snow: "paper", fog: 0.6 },
+    render: (p, e) => {
+      const fr = e.frame
+      const job: TerrainJob = {
+        kind: "terrain3d",
+        W: e.c.W,
+        H: e.c.H,
+        w: fr.w,
+        h: fr.h,
+        seed: e.seed,
+        style: p.style as TerrainJob["style"],
+        horizon: e.y(p.horizon),
+        valleyAt: e.x(p.valleyAt),
+        fov: N(p.fov),
+        height: N(p.height),
+        depth: N(p.depth),
+        amp: N(p.amp),
+        scale: N(p.scale),
+        octaves: N(p.octaves),
+        ridged: N(p.ridged),
+        plains: N(p.plains),
+        valley: N(p.valley),
+        detail: N(p.detail),
+        facets: p.facets as boolean,
+        low: e.color(p.low),
+        high: e.color(p.high),
+        snow: p.snow === "none" ? null : e.color(p.snow),
+        line: e.color(p.line),
+        lit: e.color(p.lit),
+        fogColor: e.color(p.fogColor),
+        fog: N(p.fog),
+        azimuth: N(p.azimuth),
+        elevation: N(p.elevation),
+        grid: N(p.grid),
+        lineWidth: N(p.lineWidth) * (fr.w / 1920),
+        opacity: N(p.opacity),
+      }
+      return embed(e, e.gl(job))
+    },
+  },
+]

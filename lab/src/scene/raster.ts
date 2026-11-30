@@ -274,11 +274,12 @@ export async function rasterScene(key: string, svg: string, w: number, h: number
  * Both bitmaps of a scene from one timed draw, before a compose commits it:
  * the live one (no grain, PNG) and the baked WebP (with grain). `slow` with
  * null urls when the draw passed RASTER_CEILING_MS (nothing is cached; the
- * caller refuses the spec).
+ * caller refuses the spec). `spentMs` is time the scene already blocked the
+ * page before this draw (its GL layers' draws), counted toward the ceiling.
  */
-export async function rasterBoth(keys: { live: string; baked: string }, svg: string, w: number, h: number, grain: number): Promise<{ live: string | null; baked: string | null; ms: number; slow: boolean }> {
+export async function rasterBoth(keys: { live: string; baked: string }, svg: string, w: number, h: number, grain: number, spentMs = 0): Promise<{ live: string | null; baked: string | null; ms: number; slow: boolean }> {
   const d = await draw(svg, w, h)
-  if (d.ms > RASTER_CEILING_MS) return { live: null, baked: null, ms: d.ms, slow: true }
+  if (d.ms + spentMs > RASTER_CEILING_MS) return { live: null, baked: null, ms: d.ms, slow: true }
   const live = await backend.encode(d.canvas, 0, "image/png")
   // The grain pass changes the canvas, so it runs after the clean encode.
   const baked = await backend.encode(d.canvas, grain, "image/webp")

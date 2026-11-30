@@ -18,7 +18,11 @@
 // two mirroring water layers spliced in late (where they double the most).
 // For each it times one raster of the scene's SVG at 1920x1080 (drawImage
 // plus a one-pixel readback to force it; median of 3 seeds) and compares it
-// with the validator's score. The bound it checks:
+// with the validator's score. A scene with WebGL layers (shader, terrain3d)
+// also times each layer's blocking GL draw (src/wallpaper/gl/draw.ts:
+// drawJobSync, after the program's one-time compile) and adds it, then
+// rasterizes the SVG with the bitmaps embedded, as the page does. The
+// browser runs WebGL on SwiftShader, as the bake does. The bound it checks:
 //
 //   ratio = (measured_ms / score) / (blobs8_ms / blobs8_score) <= RATIO_MAX
 //
@@ -43,6 +47,24 @@
 //     glow22+2 water 14.7, mix22+2 water 94.6, ridges+7 shadows 18.1);
 //     valid: pattern24 without fade 0.55-0.57, textures8 0.80,
 //     textures3+water+texture 0.62-0.67.
+// WebGL layers, recorded 2026-11-30 (8 vCPU box shared with cargo builds,
+// headless Chrome 151, WebGL on SwiftShader; blobs8 542-750 ms raw):
+//   GL=only N=80 SEED=7: ratio median 0.37, p90 0.66, max 1.06 (#6, 16 skies
+//     and 6 textures: an SVG sample); the highest GL samples 0.89 (2 shaders),
+//     0.82 (warp), 0.74 (terrain3d + 23 buildings).
+//   N=200 SEED=11 (every primitive): GL samples at most 1.17 (terrain3d,
+//     aurora, 2 skies).
+//   GL fixed cases: warp6 0.79-0.84, contours6 0.78-0.81, caustics6
+//     0.59-0.84, mesh6 0.86-0.99, terrain400_8 0.71-0.94, terrain400_wire
+//     0.73-0.87, mesh6_terrain 0.67-0.71; terrain400_low (amp 40) is refused
+//     since the overdraw term (amp 40 over scale 2 measured 1968 ms at
+//     detail 400 against 311 ms at the default amp and scale).
+//   On this box the SVG fit's own worst cases run over the bound with or
+//   without GL code: textures8 1.45-1.61 and textures3_w_t 1.10-1.42 on this
+//   branch, 1.46 and 1.21 on unmodified main (bb95e990), and one N=200
+//   sample of 4 lowpoly, 8 blobs and 12 cypresses at 1.94. COST's SVG
+//   coefficients are unchanged here; refitting them for this box is not
+//   part of the GL work.
 // What the fit changed, worst offender first: the earlier model costed only
 // blurs (pattern masks, sun bands, mist gradients and glows were free); then
 // aurora rays overlap (costed by their own area, not the curtain's box: 1.42
@@ -59,6 +81,9 @@ const URL_ = process.argv[2] ?? "http://localhost:5423/"
 const N = Number(process.env.N ?? 300)
 const SEED = Number(process.env.SEED ?? 1)
 const RATIO_MAX = Number(process.env.RATIO_MAX ?? 1.25)
+// GL=only: random specs that each hold one or two GL layers (spliced into
+// a random stack), for calibrating the GL terms.
+const GL_ONLY = process.env.GL === "only"
 
 const rep = (n, f) => Array.from({ length: n }, (_, i) => f(i))
 const W = { type: "water", y: 0.3, mirror: 1, ripple: 2 }
@@ -98,12 +123,30 @@ const FIXED = {
   mix_tex_shadow_w2: { version: 1, layers: [{ type: "texture", opacity: 0.5 }, { type: "shadowed", blur: 60 }, W, { type: "texture", below: 0.5 }, W] },
   blobs9: { version: 1, layers: rep(9, (i) => blob(i / 9)) },
   blobs12_w2: { version: 1, layers: [...rep(12, (i) => blob(i / 12)), W, W] },
+  // WebGL layers at their most expensive params, alone, paired, and under the rest of the budget.
+  warp6: { version: 1, layers: [{ type: "shader", program: "warp", octaves: 6 }] },
+  contours6: { version: 1, layers: [{ type: "shader", program: "contours", octaves: 6, lines: 80, lineWidth: 6 }] },
+  caustics6: { version: 1, layers: [{ type: "shader", program: "caustics", octaves: 6, scale: 12 }] },
+  mesh6: { version: 1, layers: [{ type: "shader", program: "mesh", octaves: 6, colors: ["bg", "accent", "glow", "paper", "sky-top"] }] },
+  terrain400_8: { version: 1, layers: [{ type: "terrain3d", detail: 400, octaves: 8, ridged: 1, facets: true }] },
+  terrain400_wire: { version: 1, layers: [{ type: "terrain3d", detail: 400, octaves: 8, ridged: 1, style: "wireframe", grid: 0.2, lineWidth: 4 }] },
+  terrain400_low: { version: 1, layers: [{ type: "terrain3d", detail: 400, octaves: 8, ridged: 1, height: 0.1, fov: 100, horizon: 0.05, depth: 200, amp: 40 }] },
+  mesh6_terrain: { version: 1, layers: [{ type: "shader", program: "mesh", octaves: 1 }, { type: "terrain3d", detail: 300, octaves: 5 }] },
+  shader2_w2: { version: 1, layers: [{ type: "shader", program: "mesh", octaves: 1 }, { type: "shader", program: "mesh", octaves: 1, opacity: 0.5 }, W, W] },
+  terrain_blobs: { version: 1, layers: [{ type: "terrain3d", detail: 120, octaves: 3, ridged: 0 }, blob(0.2), blob(0.7), blob(0.5), W] },
 }
 
 // --- in the page --------------------------------------------------------------------
 
 async function pageSetup() {
-  const [S, K, R, P] = await Promise.all([import("/src/wallpaper/spec.ts"), import("/src/wallpaper/catalog.ts"), import("/src/wallpaper/render.ts"), import("/src/wallpaper/palette.ts")])
+  const [S, K, R, P, G, J] = await Promise.all([
+    import("/src/wallpaper/spec.ts"),
+    import("/src/wallpaper/catalog.ts"),
+    import("/src/wallpaper/render.ts"),
+    import("/src/wallpaper/palette.ts"),
+    import("/src/wallpaper/gl/draw.ts"),
+    import("/src/wallpaper/gl/jobs.ts"),
+  ])
   // COST from spec.ts itself: a separate import of cost.ts can be a second
   // module instance under the dev server (after an edit), which the
   // validator would not read.
@@ -114,17 +157,30 @@ async function pageSetup() {
   canvas.width = 1920
   canvas.height = 1080
   const ctx = canvas.getContext("2d", { willReadFrequently: false })
-  // One raster of a validated spec at `seed`: decode, then time drawImage
+  // One raster of a validated spec at `seed`: its GL layers' draws (timed,
+  // each after its program compiled once), then decode, then time drawImage
   // plus a one-pixel readback (which forces the draw).
   const once = async (spec, seed) => {
+    const full = { ...spec, seed }
+    let r = R.renderSpec(full, pal, geo)
+    let glMs = 0
+    if (r.gl.jobs.length) {
+      const bitmaps = new Map()
+      for (const job of r.gl.jobs) {
+        const d = G.drawJobSync(job)
+        glMs += d.ms
+        bitmaps.set(J.jobKey(job), await G.encodeCanvas(d.canvas))
+      }
+      r = R.renderSpec(full, pal, geo, undefined, undefined, (job) => bitmaps.get(J.jobKey(job)) ?? null)
+    }
     const img = new Image()
-    img.src = R.svgDataUrl(R.renderSpec({ ...spec, seed }, pal, geo).svg)
+    img.src = R.svgDataUrl(r.svg)
     await img.decode()
     ctx.clearRect(0, 0, 1920, 1080)
     const t = performance.now()
     ctx.drawImage(img, 0, 0)
     ctx.getImageData(0, 0, 1, 1)
-    return performance.now() - t
+    return glMs + performance.now() - t
   }
   // The cost-term features: the score with one COST coefficient at 1, the rest 0.
   const keys = Object.keys(C.COST)
@@ -162,7 +218,7 @@ async function pageSetup() {
 }
 
 // Random valid specs, generated in the page from the live catalog.
-async function pageGenerate([n, seed]) {
+async function pageGenerate([n, seed, glOnly]) {
   const { S, K, roles } = window.__fuzz
   let a = seed >>> 0
   const rnd = () => {
@@ -216,6 +272,7 @@ async function pageGenerate([n, seed]) {
     return out
   }
   const types = K.CATALOG.map((p) => p.type).filter((t) => t !== "water")
+  const glTypes = K.CATALOG.filter((p) => p.gl).map((p) => p.type)
   const water = () => ({ type: "water", y: pick([0, 0.3, "horizon", 0.9]), mirror: rnd() < 0.85 ? 1 : 0, ripple: pick([2, 2, 9, 40]) })
   const valid = (layers) => S.validateSpec({ version: 1, seed: 1, layers }).spec !== null
   const out = []
@@ -231,6 +288,11 @@ async function pageGenerate([n, seed]) {
       const t = pick(types)
       const one = layer(t, true)
       layers = rep(1 + Math.floor(rnd() * 24), () => (rnd() < 0.7 ? { ...one } : layer(t, true)))
+    }
+    // GL=only: one or two GL layers at extreme params, anywhere in the stack.
+    if (glOnly) {
+      layers = layers.filter((l) => !glTypes.includes(l.type)).slice(0, Math.floor(rnd() * 8))
+      for (let g = rnd() < 0.5 ? 1 : 2; g > 0; g--) layers.splice(Math.floor(rnd() * (layers.length + 1)), 0, layer(pick(glTypes), rnd() < 0.7))
     }
     // Splice in mirrors late, where they double the most.
     const mirrors = rnd() < 0.5 ? (rnd() < 0.5 ? 1 : 2) : 0
@@ -260,6 +322,8 @@ async function pageGenerate([n, seed]) {
 
 async function main() {
   const { chromium } = require("playwright")
+  // The browser the SVG fit was recorded in (default flags). On a box with
+  // no GPU its WebGL is SwiftShader, as the bake's: the renderer is printed.
   const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ["--no-sandbox"] })
   const page = await browser.newPage({ viewport: { width: 800, height: 600 }, deviceScaleFactor: 1 })
   await page.goto(URL_)
@@ -281,6 +345,14 @@ async function main() {
   await reference(0)
   console.log("cost", JSON.stringify(await page.evaluate(() => window.__fuzz.cost)))
   console.log("reference blobs8", JSON.stringify(refs[0]))
+  console.log(
+    "webgl",
+    await page.evaluate(() => {
+      const gl = document.createElement("canvas").getContext("webgl2")
+      const d = gl && gl.getExtension("WEBGL_debug_renderer_info")
+      return gl ? gl.getParameter(d ? d.UNMASKED_RENDERER_WEBGL : gl.RENDERER) : "none"
+    }),
+  )
 
   console.log("\nfixed cases:")
   const fixed = []
@@ -307,7 +379,7 @@ async function main() {
     console.log(`  ${name.padEnd(22)} valid    raster ${r.raster}  raw ${Math.round(r.ms)} ms  ratio ${ratio.toFixed(2)}`)
   }
 
-  const specs = await page.evaluate(pageGenerate, [N, SEED])
+  const specs = await page.evaluate(pageGenerate, [N, SEED, GL_ONLY])
   console.log(`\n${specs.length} random valid specs`)
   const samples = []
   for (let i = 0; i < specs.length; i++) {

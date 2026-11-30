@@ -19,6 +19,7 @@ import { sceneHash } from "./grain.ts"
 import { ROLES, type ColorRef, type Role } from "./palette.ts"
 import { clip } from "../clip.ts"
 import { COST } from "./cost.ts"
+import { PROGRAM_EVALS, PROGRAM_HELP, PROGRAMS } from "./gl/programs.ts"
 
 export { COST }
 
@@ -38,6 +39,8 @@ export const LIMITS = {
   filtered: 12,
   /** Water layers: each one with a mirror copies every layer before it. */
   water: 2,
+  /** WebGL layers (shader, terrain3d): each draws a bitmap the size of the output. */
+  gl: 2,
   /** Estimated raster cost, in full-canvas filter passes (see cost.ts): eight full-canvas blurs and the canvas fit. */
   raster: 8.5,
   errors: 40,
@@ -225,6 +228,7 @@ export function validateSpec(input: unknown): SpecResult {
   let cost = 0
   let filtered = 0
   let water = 0
+  let gl = 0
   if (!Array.isArray(raw.layers) || raw.layers.length === 0) err("layers", "must be a non-empty array")
   else if (raw.layers.length > LIMITS.layers) err("layers", `at most ${LIMITS.layers} layers`)
   else
@@ -269,6 +273,7 @@ export function validateSpec(input: unknown): SpecResult {
       chars += est * (prim.chars ?? CHARS_PER_ELEMENT)
       cost = layerCost(out, layers[layers.length - 1], cost)
       if (FILTERED.has(prim.type)) filtered++
+      if (prim.gl) gl++
       layers.push(out)
     })
   if (elements > LIMITS.elements) err("layers", `too heavy: about ${Math.round(elements)} elements, the budget is ${LIMITS.elements} (fewer stars, rays or trees, or a larger halftone step)`)
@@ -276,6 +281,7 @@ export function validateSpec(input: unknown): SpecResult {
     err("layers", `too heavy: about ${(chars / 1e6).toFixed(1)} MB of markup, the budget is ${LIMITS.chars / 1e6} MB (fewer or larger trees, birds or spires, fewer ridge, dune or wave lines)`)
   if (filtered > LIMITS.filtered) err("layers", `at most ${LIMITS.filtered} blob, columns, aurora or shadowed layers`)
   if (water > LIMITS.water) err("layers", `at most ${LIMITS.water} water layers (each mirror copies every layer before it)`)
+  if (gl > LIMITS.gl) err("layers", `at most ${LIMITS.gl} shader or terrain3d layers (each draws a WebGL bitmap the size of the output)`)
   const raster = Math.round((cost + COST.base) * 100) / 100
   if (raster > LIMITS.raster)
     err(
@@ -287,6 +293,11 @@ export function validateSpec(input: unknown): SpecResult {
   if (typeof raw.name === "string") spec.name = raw.name
   if (typeof raw.description === "string") spec.description = raw.description
   return { spec, errors: [], elements: Math.round(elements), raster }
+}
+
+/** Whether a (normalized) scene has a WebGL layer (shader, terrain3d): it needs WebGL2 to draw. */
+export function usesGl(spec: SceneSpec): boolean {
+  return spec.layers.some((l) => PRIMITIVE_BY_TYPE.get(l.type)?.gl === true)
 }
 
 /**
@@ -382,17 +393,20 @@ export function describeCatalog() {
   return {
     version: SPEC_VERSION,
     limits: LIMITS,
-    raster: `Raster cost is budgeted in full-canvas filter passes (at most ${LIMITS.raster}; one Gaussian blur over the whole 1920x1080 canvas is 1). Each paint costs the share of the canvas it covers times: blur ${COST.blur} (its box grown by 3 std deviations a side), drop shadow ${COST.shadow}, noise texture ${COST.noise}, mask ${COST.mask} (by its region: a pattern's fade and a sun's bands mask the whole canvas), offscreen group ${COST.layer}, pattern ${COST.pattern}, gradient ${COST.gradient}, solid fill ${COST.fill}; each element adds ${COST.element.toPrecision(2)} and the canvas ${COST.base}. A mirroring water layer doubles the whole total before it. lab.validateWallpaper reports a spec's \`raster\`.`,
+    raster: `Raster cost is budgeted in full-canvas filter passes (at most ${LIMITS.raster}; one Gaussian blur over the whole 1920x1080 canvas is 1). Each paint costs the share of the canvas it covers times: blur ${COST.blur} (its box grown by 3 std deviations a side), drop shadow ${COST.shadow}, noise texture ${COST.noise}, mask ${COST.mask} (by its region: a pattern's fade and a sun's bands mask the whole canvas), offscreen group ${COST.layer}, pattern ${COST.pattern}, gradient ${COST.gradient}, solid fill ${COST.fill}; each element adds ${COST.element.toPrecision(2)} and the canvas ${COST.base}. A WebGL layer costs ${COST.gl} for its bitmap plus its draw: a shader ${COST.shaderEval} per noise evaluation per pixel (its program's fixed shading over the canvas, plus its evaluations per octave times octaves over the band it covers), a terrain3d ${COST.terrainPixel} for its raster plus ${COST.terrainVertex.toPrecision(2)} per vertex and ${COST.terrainNoise.toPrecision(2)} per vertex and octave ((detail + 1)^2 vertices; the octaves count twice with ridged noise), all times 1 + ${COST.terrainSteep} per unit of steepness (amp / scale) past 0.7, the overdraw of steep land. A mirroring water layer doubles the whole total before it. lab.validateWallpaper reports a spec's \`raster\`.`,
+    gl: `shader and terrain3d layers are drawn with WebGL2 (three.js) into a bitmap the size of the output, embedded in the scene in their place: layers before them show through their transparent parts (a terrain's sky, a shader's band edges), layers after them paint on top, a water mirror reflects them, and the grain covers them. At most ${LIMITS.gl} per scene. They need WebGL2 in the page (lab.validateWallpaper and lab.composeWallpaper say so when it is missing) and render the same pixels every time in headless Chromium's SwiftShader, where the shipped WebP is baked; scoot itself only loads the WebP. Shader programs are a curated list (no raw GLSL: its cost could not be bounded before it runs).`,
     roles: ROLES,
     positions: "x and y are fractions of the canvas (0..1, -0.5..1.5 allowed), or an anchor: focus (where the desktop leaves the wallpaper visible), horizon, bar (bottom of the bar band), or { at, d } for an anchor plus an offset fraction.",
     canvas: "Design space is 1920 px wide, height by the output's aspect; px params are in that space and scale with the output.",
     colors: 'A color is a role name, or { "mix": [role, role], "t": 0..1 }. Roles derive from the look, so the scene re-themes; `pin` fixes a role to a hex.',
+    programs: Object.fromEntries(PROGRAMS.map((p) => [p, { help: PROGRAM_HELP[p], evals: PROGRAM_EVALS[p] }])),
     order: "Layers paint in order, back to front. ridges, lowpoly and dunes publish lines that later forest, cypresses and building layers can stand on (on: land, line). water mirrors everything above it; shadowed shadows the previous layer.",
     primitives: CATALOG.map((p) => ({
       type: p.type,
       help: p.help,
       cost: p.cost,
       subject: !!p.subject,
+      gl: !!p.gl,
       params: Object.fromEntries(Object.entries(p.params).map(([k, d]) => [k, { ...d }])),
       example: p.example,
     })),

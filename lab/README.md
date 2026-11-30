@@ -18,6 +18,12 @@ pnpm build        # static site in dist/
 NODE_PATH=<dir with playwright> node scripts/wallpapers.cjs [name ...] [--sizes DIR]
                   # rasterize ../looks/*/wallpaper.scene.json to wallpaper.webp
                   # at 2560x1440 (--sizes also writes 1080p and 4K and prints sizes)
+NODE_PATH=<dir with playwright> node scripts/wallpapers.cjs --scenes DIR [scene ...] [--looks afterglow,linen]
+                  # bake the scene library (src/scenes/) under each look to
+                  # DIR/<scene>-<look>.webp at 2560x1440
+NODE_PATH=<dir with playwright> node scripts/gl-determinism.cjs [scene ...]
+                  # render scenes with shader/terrain3d layers three times and
+                  # fail unless every layer's pixels and the WebP are identical
 python3 scripts/look-leaves.py [--check] [name ...]
                   # derive each look's apps/ leaves (helix, nvim, btop, starship)
                   # and its docs/examples/ app files (foot, helix, btop, starship,
@@ -123,8 +129,9 @@ in a browser with WebMCP (`document.modelContext`), as tools:
   | `lab.setNotifyFan(on)` | fan the notification deck out (`lab.notify-direction = "deck"`), as the pointer on it does |
   | `lab.setNotifyHover(index)` | rest the pointer on notification card `index` (0 the newest, -1 none): the lift, "Go to …" and the close button |
   | `lab.setCenter({ open?, variant?, dnd?, collapsed?, focus?, empty? })` | the notification center mock: open it, `"sheet"` (native) or `"cards"`, do-not-disturb, collapsed apps, the focused row (an entry key, an app, `"clear"` or null), the empty state |
-  | `lab.describeCatalog()`, `lab.wallpaperSchema()`, `lab.validateWallpaper(spec)` | the wallpaper primitives, the scene spec's JSON Schema, a dry-run check |
-  | `lab.presetScene(name)` | a look's own scene spec, to read and remix |
+  | `lab.describeCatalog()`, `lab.wallpaperSchema()`, `lab.validateWallpaper(spec)` | the wallpaper primitives, the scene spec's JSON Schema, a dry-run check (refused in a browser without WebGL2 when the scene has a shader or terrain3d layer) |
+  | `lab.listScenes()` | every scene to start from: each look's own and the [scene library](#the-scene-library)'s, with `gl: true` for one that needs WebGL2, and `webgl`: whether this page has it |
+  | `lab.presetScene(name)` | a look's own scene spec, or a library scene's, to read and remix |
   | `lab.composeWallpaper(spec, slot?)`, `lab.generateLook(opts)`, `lab.critique(slot?)`, `lab.wallpaperFile(opts?)` | see [Designing with an agent](#designing-with-an-agent) |
   | `lab.setBadges(on)` | hide the gap badges for a clean capture |
   | `lab.setFidelity("native" \| "aspirational")` | the fidelity gate |
@@ -185,7 +192,8 @@ page session; after a reload, upload the image again before exporting.
 ## Designing with an agent
 
 A wallpaper is a scene spec: plain JSON, layers of primitives (sky, ridges,
-sun, spires, forest, aurora, halftone, water, ...) whose colors are palette
+sun, spires, forest, aurora, halftone, water, a fragment shader, 3D
+terrain, ...) whose colors are palette
 roles (`horizon`, `near`, `accent`, `green`, ...) rather than hex values, so
 the same scene re-themes with any look. `lab.presetScene(name)`
 (`lab_preset_scene`) returns a preset's scene to read and remix;
@@ -197,7 +205,7 @@ third), `horizon`, and `bar` (the bottom of the bar band, which should stay
 calm).
 
 Limits keep a spec from stalling the page: at most 24 layers, 12 blurred
-layers and 2 water layers, an estimated 40,000 elements, and a raster cost
+layers, 2 water layers and 2 WebGL layers, an estimated 40,000 elements, and a raster cost
 of 8.5 full-canvas filter passes (one Gaussian blur over the whole 1920x1080
 canvas is one pass; eight canvas-sized blurs fit). Every layer costs what it
 paints: each fill, gradient, pattern, mask and filter costs the share of the
@@ -214,7 +222,10 @@ rasterizer at 1080p on a 4 vCPU machine:
 - **The cost is an upper bound.** Across 300 random valid specs and the
   worst cases found earlier, no spec took longer per pass than eight
   canvas-sized blobs (about 600 ms) do, within 1.08x; the slowest took
-  0.95x their time. `lab/scripts/raster-fuzz.cjs` measures this.
+  0.95x their time. `lab/scripts/raster-fuzz.cjs` measures this. With
+  shader and terrain3d layers (80 random specs holding one or two, on
+  SwiftShader), the slowest took 1.06x; each GL layer at its most expensive
+  took 0.6 to 0.99x.
 - **A hard ceiling backs it.** `lab.composeWallpaper` rasterizes the scene
   before applying it and times the draw. A draw over 2 s changes nothing
   and returns an error with the time it took; until the page reloads,
@@ -232,6 +243,88 @@ rasterizer at 1080p on a 4 vCPU machine:
 A saved scene that is over the budget when the page loads (saved by an
 older build) is dropped. Building the markup is guarded separately (8 MB or
 2.5 s).
+
+### WebGL layers: shader and terrain3d
+
+Two layer types are drawn with WebGL2 (three.js) instead of SVG, into a
+bitmap the size of the output that the scene embeds in the layer's place.
+They compose like any layer: the layers before them show through their
+transparent parts (a terrain's sky, a shader band's soft edges), the
+layers after them paint on top, a water mirror reflects them, and the grain
+covers them. scoot never runs them: the lab bakes them into the WebP.
+
+- **`shader`**: a field from a curated program. `warp` (domain-warped
+  noise: smoke, silk, marble), `contours` (topographic lines over warped
+  noise), `caustics` (light on a pool floor) and `mesh` (a gradient mesh:
+  one soft point per color). `colors` is a ramp of 2 to 5 roles; `scale`,
+  `warp`, `octaves`, `angle`, `stretch` and `contrast` shape it, and
+  `top`, `bottom` and `feather` limit it to a soft-edged band. Raw GLSL is
+  not accepted (a `glsl` key is an unknown param): a shader's cost cannot
+  be known before it runs, and a runaway loop stalls the GPU process or
+  SwiftShader for seconds. A new effect is a new program in
+  [`src/wallpaper/gl/programs.ts`](src/wallpaper/gl/programs.ts), costed
+  like any primitive.
+- **`terrain3d`**: a heightfield seen from a low camera: seeded ridged
+  noise, flattened into `plains` near the camera and carved into a
+  `valley` that runs toward `valleyAt` (the focus by default). `style` is
+  `solid`, `wireframe` (a lit grid over a dim fill) or `contour` (height
+  lines). The camera pitches so the flat ground's vanishing line falls at
+  `horizon` (the scene's horizon by default), so a sun, glow or water
+  anchored there lines up with the land. `low`, `high`, `snow`, `line`,
+  `lit` and `fogColor` are roles; set `fogColor` to the sky's color at
+  the horizon and the far range melts into it.
+
+At most 2 GL layers per scene. Each costs, in the raster budget's
+full-canvas passes: 1.4 for its bitmap (sizing the GL canvas, the readback
+that forces the draw, painting it over the canvas), plus its draw. A shader
+costs 0.22 per noise evaluation per pixel: its program's fixed shading
+(warp 9, contours 10, caustics 11, mesh 6 evaluations) over the canvas and
+its octaves (3 evaluations each for warp and contours, 2 for caustics and
+mesh) over the band it covers, so a full-canvas warp at 6 octaves costs
+7.5 and leaves room for little else. A terrain costs 1 for its raster plus
+2.3e-5 per vertex and 5e-7 per vertex and octave (twice with ridged noise),
+times its overdraw: steep land (`amp` large for its `scale`) stands its
+triangles up toward the camera, so the draw grows by 0.33 per unit of
+`amp / scale` past 0.7 (amp 40 over scale 2 draws about 6.5 times as long
+as the default). `detail` 400 has 160,801 vertices, and with 8 ridged
+octaves at the default amp and scale it costs 7.4 in all. `lab.describeCatalog()` lists each program's evaluations. The numbers
+are measured in headless Chromium on SwiftShader, WebGL's software
+renderer, which is how a box with no GPU runs it; on a GPU the same draws
+take a few milliseconds. A program's first draw in a page session also
+compiles it (0.1 to 0.4 s on SwiftShader), outside the estimate and the
+ceiling.
+
+The bitmaps are drawn before the raster and count toward the 2 s ceiling.
+They are kept in memory by job (the layer's resolved params, colors, seed
+and output size), so a scene renders again without drawing again, and
+three.js loads with the first GL layer (a separate 534 kB chunk, 134 kB
+gzipped), so a session that never draws one never downloads it.
+
+The same scene always bakes to the same bytes in headless Chromium:
+`scripts/wallpapers.cjs` forces WebGL onto SwiftShader (and keeps the 2D
+canvas on the CPU rasterizer, which leaves every shipped WebP's bytes
+unchanged), the programs take no time or random input, and
+`scripts/gl-determinism.cjs` checks it. In the page on a real GPU a layer
+can differ in the last bit of a float from the bake (`gl-layers-on-a-gpu`
+in [`src/fidelity.ts`](src/fidelity.ts)).
+
+In a browser without WebGL2 (or with it turned off), `lab.validateWallpaper`,
+`lab.composeWallpaper` and `lab.generateLook` refuse a scene with a GL layer
+with one sentence saying so, and nothing changes. A GL scene the page would
+paint live (a lab token) shows the look's own image or color instead. A layer
+whose draw fails (a lost context) is refused the same way for the rest of the
+session.
+
+### The scene library
+
+Wallpapers that belong to no look live in
+[`src/scenes/<name>.scene.json`](src/scenes/). They name only roles, so
+each re-themes with whatever look applies it. `lab.listScenes()` lists them
+after the looks' own scenes, `lab.presetScene(name)` returns one, and the
+File tab's **Generate wallpaper** menu offers them. Composing one into a
+look and exporting it is how it reaches scoot, as that look's WebP;
+`node scripts/wallpapers.cjs --scenes DIR` bakes each under afterglow and
+linen. [LOOKS.md](LOOKS.md#the-scene-library) describes the three there today.
 
 A typical session (WebMCP tool names in brackets):
 
@@ -342,11 +435,16 @@ src/tokens/    schema (leaves, allowlist), grammar, validate, toml, resolve, col
 src/looks/     proposals not yet shipped (none today): look.toml, desktop config, scene, wallpaper
 src/wallpaper/ the wallpaper generator: svg (PRNG, noise, context), prims (drawing),
                palette (roles), catalog (primitives), spec (validator, schema), render,
-               grain (baked grain, file names)
+               grain (baked grain, file names), library (the scene library);
+               gl/: the WebGL layers (prims: shader and terrain3d, jobs, programs: the
+               GLSL, terrain: the heightfield, draw: three.js, bitmaps: the page's cache)
+src/scenes/    the scene library: <name>.scene.json
 src/design.ts  compose, generate, critique and export (look.toml, scene, look.nix)
 src/look-from-image.ts  lab.lookFromImage: decode, sample, build the look (tokens/from-image.ts: the generator)
-scripts/       wallpapers.cjs (rasterize scene specs), look-leaves.py (app files from
-               a look's palette), check-nix-export.sh/.nix
+scripts/       wallpapers.cjs (rasterize scene specs), bake.cjs (the bake's browser and
+               GL drawing, shared), gl-determinism.cjs, raster-fuzz.cjs and
+               raster-timing.cjs (the cost model's measurements), look-leaves.py (app
+               files from a look's palette), check-nix-export.sh/.nix
 src/scene/     Desktop, Wallpaper (+ wallpaper.ts), Strip, Window, clients/ (terminal,
                editor, btop, browser, files, music, chat), bar/, Launcher,
                NotifyStack, Osd, Lock, Badges; layout.ts and motion.ts (pure);
