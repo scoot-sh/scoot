@@ -5,6 +5,7 @@
   "seed": 31,
   "grain": 0.06,
   "horizon": 0.6,
+  "composition": "left",
   "pin": {
     "sun": "#e05a52",
     "sun-low": "#c34043"
@@ -51,7 +52,7 @@
       "type": "sun",
       "x": {
         "at": "focus",
-        "d": 0.03
+        "d": -0.03
       },
       "y": 0.33,
       "r": 124,
@@ -65,7 +66,7 @@
       "type": "birds",
       "x": {
         "at": "focus",
-        "d": -0.07
+        "d": 0.07
       },
       "y": 0.27,
       "count": 6,
@@ -105,7 +106,7 @@
         "at": "horizon",
         "d": -0.04
       },
-      "bottom": 1.0,
+      "bottom": 1,
       "far": {
         "mix": [
           "bg",
@@ -132,7 +133,7 @@
       "mist": 0.5,
       "peakAt": {
         "at": "focus",
-        "d": 0.05
+        "d": -0.05
       },
       "peakHeight": 140
     },
@@ -141,7 +142,7 @@
       "kind": "pagoda",
       "x": {
         "at": "focus",
-        "d": -0.06
+        "d": 0.06
       },
       "on": "land",
       "line": 2,
@@ -156,11 +157,11 @@
     },
     {
       "type": "forest",
-      "from": {
+      "from": -0.02,
+      "to": {
         "at": "focus",
-        "d": -0.02
+        "d": 0.02
       },
-      "to": 1.02,
       "on": "land",
       "line": 2,
       "min": 18,
@@ -176,7 +177,7 @@
     },
     {
       "type": "tree",
-      "x": 1.0,
+      "x": 1,
       "on": "y",
       "y": 1.02,
       "height": 470,
@@ -189,7 +190,7 @@
         ],
         "t": 0.45
       },
-      "note": "a gnarled pine framing the right edge"
+      "note": "a gnarled pine framing the right edge, the counterweight to the sun and pagoda on the left"
     },
     {
       "type": "texture",

@@ -4,7 +4,7 @@
 
 import { PRIMITIVE_BY_TYPE, type Env, type Pos } from "./catalog.ts"
 import { resolveColor, type ColorRef, type WallPalette } from "./palette.ts"
-import type { SceneSpec } from "./spec.ts"
+import type { SceneComposition, SceneSpec } from "./spec.ts"
 import { document, makeCtx, type Composition, type Pt } from "./svg.ts"
 import type { GlJob, GlSource } from "./gl/jobs.ts"
 
@@ -17,25 +17,33 @@ export interface DesktopGeometry {
   h: number
   /** Bottom of the bar band (bar height plus its margin), 0 for none. */
   barBottom: number
-  /** The span the default strip leaves showing wallpaper. */
-  open: { x0: number; x1: number }
+}
+
+/** The default desktop: a top bar about 52 px deep. */
+export function defaultGeometry(w = 1920, h = 1080): DesktopGeometry {
+  return { w, h, barBottom: Math.round(52 * (h / 1080)) }
 }
 
 /**
- * The default desktop: a top bar about 52 px deep and the strip's first
- * two 1/3 columns, so the right third of the output shows the wallpaper.
+ * The third of an output of width `w` (output px) a scene's composition puts
+ * its subject in: the right third by default, the left or the middle third
+ * otherwise. The right third keeps the exact bounds it had before scenes
+ * chose a side, so a spec without `composition` renders the same bytes.
  */
-export function defaultGeometry(w = 1920, h = 1080): DesktopGeometry {
-  return { w, h, barBottom: Math.round(52 * (h / 1080)), open: { x0: Math.round(w * 0.667), x1: w } }
+export function focusSpan(w: number, side: SceneComposition = "right"): { x0: number; x1: number } {
+  if (side === "left") return { x0: 0, x1: Math.round(w * 0.333) }
+  if (side === "center") return { x0: Math.round(w * 0.333), x1: Math.round(w * 0.667) }
+  return { x0: Math.round(w * 0.667), x1: w }
 }
 
-/** Convert desktop geometry to the design-space composition a spec renders against. */
-export function composition(g: DesktopGeometry, horizon = 0.72): Composition {
+/** Convert desktop geometry and a scene's side to the design-space composition a spec renders against. */
+export function composition(g: DesktopGeometry, horizon = 0.72, side: SceneComposition = "right"): Composition {
   const k = DESIGN_W / g.w
   const H = Math.round(g.h * k)
   const barBottom = g.barBottom * k
-  const x0 = g.open.x0 * k
-  const x1 = Math.max(x0 + 1, g.open.x1 * k)
+  const span = focusSpan(g.w, side)
+  const x0 = span.x0 * k
+  const x1 = Math.max(x0 + 1, span.x1 * k)
   const hz = H * horizon
   return {
     W: DESIGN_W,
@@ -59,8 +67,13 @@ const now = () => (typeof performance !== "undefined" ? performance.now() : Date
 export interface Rendered {
   svg: string
   grain: number
-  /** Where each subject layer landed, in design space. */
-  subjects: { layer: number; type: string; x: number; y: number }[]
+  /**
+   * Where each subject layer landed, in design space: its center and the
+   * half-width of its body (a sun's disc without its halo, a peak's foot, a
+   * group of spires), which the critique samples to tell a subject a window
+   * edge cuts in half from one that shows.
+   */
+  subjects: { layer: number; type: string; x: number; y: number; half: number }[]
   /** Layers that failed to render, or the guard that stopped the render (never thrown). */
   errors: string[]
   palette: WallPalette
@@ -90,7 +103,7 @@ export function renderSpec(
   gl?: GlSource,
 ): Rendered {
   const palette: WallPalette = { ...base, ...spec.pin }
-  const comp = composition(geometry, spec.horizon)
+  const comp = composition(geometry, spec.horizon, spec.composition)
   const c = makeCtx(comp, spec.seed)
   const w = size?.w ?? geometry.w
   const h = size?.h ?? geometry.h
@@ -172,7 +185,7 @@ export function renderSpec(
           bodyChars += svg.length
           outputs.push(svg)
         }
-        if (prim.subject) subjects.push({ layer: i, type: layer.type, x: env.x(layer.x ?? "focus"), y: subjectY(layer, env, lines) })
+        if (prim.subject) subjects.push({ layer: i, type: layer.type, x: env.x(layer.x ?? "focus"), y: subjectY(layer, env, lines), half: subjectHalf(layer) })
       } catch (e) {
         errors.push(`layers[${i}] (${layer.type}): ${(e as Error)?.message ?? String(e)}`)
       }
@@ -214,6 +227,17 @@ function subjectY(layer: Record<string, unknown>, e: Env, lines: Pt[][]): number
     return e.y(layer.y)
   }
   return e.y(layer.y)
+}
+
+/** Half the width of a subject's body, design px (halos and glows left out). */
+function subjectHalf(layer: Record<string, unknown>): number {
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0)
+  if (layer.type === "sun" || layer.type === "crescent") return n(layer.r)
+  if (layer.type === "peak") return n(layer.width) / 2
+  if (layer.type === "spires") return n(layer.spread) / 2 + n(layer.width) / 2
+  // A cabin, pagoda or house is 60 to 70 px wide at size 1.
+  if (layer.type === "building") return 32 * n(layer.size)
+  return 0
 }
 
 /** An SVG string as a data URL (for <img> and CSS backgrounds). */

@@ -34,7 +34,7 @@ const SPECS: Record<Art, unknown> = {
       { type: "sky", stops: [[0, "sky-top"], [1, "horizon"]] },
       { type: "stars", count: 120, top: 0, bottom: 0.6, color: "star", size: 4, calm: false },
       { type: "crescent", x: 0.7, y: 0.25, r: 140, color: "paper", phase: 0.35, glow: "glow" },
-      { type: "lowpoly", base: 0.72, amp: 380, step: 260, light: "far", dark: "mid", floor: "near", edge: "accent", edgeOpacity: 0.6 },
+      { type: "lowpoly", base: 0.72, amp: 380, step: 260, light: "far", dark: "mid", floor: "near", edge: "accent", edgeOpacity: 0.6, peakAt: 0.5 },
     ],
   },
   // A halftone sun in two inks.
@@ -58,7 +58,7 @@ const SPECS: Record<Art, unknown> = {
       { type: "sky", stops: [[0, "sky-mid"], [0.7, "horizon"], [1, "glow"]] },
       { type: "sun", x: 0.3, y: 0.5, r: 110, top: { mix: ["paper", "sun"], t: 0.3 }, bottom: "sun", halo: 3, haloColor: "glow", haloOpacity: 0.35 },
       { type: "peak", x: 0.62, top: 0.14, base: 0.72, width: 1500, lit: { mix: ["glow", "paper"], t: 0.55 }, shadow: { mix: ["far", "mid"], t: 0.5 }, snow: "paper", light: "left" },
-      { type: "ridges", count: 2, top: 0.7, bottom: 0.78, far: "far", near: "near", haze: "haze", amp: 40, roughness: 0.3, mist: 0.2 },
+      { type: "ridges", count: 2, top: 0.7, bottom: 0.78, far: "far", near: "near", haze: "haze", amp: 40, roughness: 0.3, mist: 0.2, peakAt: 0.5 },
       { type: "forest", from: -0.02, to: 1.02, on: "land", line: -1, min: 50, max: 120, color: "ground", density: 1.2 },
       { type: "water", y: 0.8, color: { mix: ["horizon", "ground"], t: 0.5 }, opacity: 0.9, mirror: 0.5, ripple: 10 },
     ],
@@ -70,7 +70,7 @@ export function useArt(t: ComputedRef<Theme>, art: Art, w: number, h: number): C
   return computed(() => {
     const v = validateSpec(SPECS[art])
     if (!v.spec) return ""
-    const r = renderSpec(v.spec, wallPaletteOf(t.value), { w, h, barBottom: 0, open: { x0: 0, x1: w } }, { w, h })
+    const r = renderSpec(v.spec, wallPaletteOf(t.value), { w, h, barBottom: 0 }, { w, h })
     return svgDataUrl(r.svg)
   })
 }

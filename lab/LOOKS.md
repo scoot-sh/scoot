@@ -27,7 +27,7 @@ does not make the cut.
 
 | Shipped look | Replaced by | Verdict | Why |
 |---|---|---|---|
-| Ginger Night | **Hearth** | Clearly better | Sandstone spires against a banded ember sun, in the open third: an illustration with a real subject where the cat's halftone was texture. The same warm-dark mood, one clay accent, a calm bar band. |
+| Ginger Night | **Hearth** | Clearly better | Sandstone spires against a banded ember sun: an illustration with a real subject where the cat's halftone was texture. The same warm-dark mood, one clay accent, a calm bar band. |
 | Music Desk | **Linen** | Clearly better | A risograph landscape in ink blue and coral on warm paper (hills, a white house, cypresses, a halftone sun) against Music Desk's isometric clip-art. The light flagship now wins at thumbnail size, which it did not in round 1. |
 | Radial Burst | **Afterglow** | Clearly better | Just as loud at thumbnail size, without the noise: one gradient, a banded poster sun ringed with ripples, swells darkening to the bottom. The accent is still computed from the gradient. |
 | Vinyl Sunset | **Frostline** | Better | A rose-lit snow peak, a crescent moon and a cabin with lit windows: as warm a mood as Vinyl Sunset's room, crisper at thumbnail size, and original. Vinyl Sunset's photo-illustration through translucent terminals is still the richer texture up close. |
@@ -52,15 +52,38 @@ Frostline); landscape (Hearth, Linen, Sumi, Frostline, Nocturne) and graphic
 (Afterglow, Matte Ink, Graphite); cheap hardware (Matte Ink: no radius, no
 shadow, no translucency, mono text).
 
+## Composition
+
+Each scene names the third of the output its subject sits in
+(`composition`: `right` by default, `left` or `center`). scoot opens new
+columns from the left edge at 1/2 width, so the side decides when the
+subject shows: `right` with one window open, `left` only on an empty
+workspace (the first window covers it), `center` half covered by the first
+window. `lab.critique()` reports each subject against those layouts
+(`wallpaper.layouts`). The shipped looks use all three sides, so the set
+does not read as one picture recolored:
+
+| Look | Side | Why |
+|---|---|---|
+| Afterglow | right | The default look and the first desktop most people see. Its poster sun is the whole picture, so it stays where one window leaves it showing. |
+| Linen | right | The light flagship and the `--from-image` base for light images; same reason as Afterglow. Its house and cypresses stand beside the sun. |
+| Matte Ink | right | Its halftone field grows out of the lower right; no subject layer, so the side only documents where the mass sits. |
+| Hearth | right | The spires and banded sun need the side the first columns leave open: on the left they only show through the window gaps, and the scene has no right-side counterweight (a moon, a tree) to carry the open half. |
+| Frostline | left | The snow peak and the lit cabin on the left, mirrored, with the moon moved to the upper right (x 0.78) as a counterweight: one window open still shows the moon over the pines. |
+| Sumi | left | The sun and pagoda on the left; the gnarled pine stays at the right edge as the counterweight, so the scene frames both sides. |
+| Nocturne | center | Aurora across the whole width, the main peak in the middle and the moon well right of center (focus + 0.2, x 0.7) so it clears both the first 1/2 window and the lab's two 1/3 columns. A lake mirror reads best symmetric, and the aurora still carries the open side. |
+| Graphite | none | No focal subject: an indigo bloom over a dot grid. |
+
 ## The scoot signature
 
 Elements every flagship shares, so a screenshot reads as scoot without a
 logo. Each is cheap because it touches few pixels, or none per frame.
 
-- **A subject in the open third.** Every flagship wallpaper is composed for
-  the strip: its subject (sun, spires, peak, pagoda, house) sits where the
-  default columns leave the wallpaper visible, and the bar band stays plain
-  sky. The generator knows the bar and column geometry (`focus`).
+- **A subject in its own third.** Every flagship wallpaper has one subject
+  (sun, spires, peak, pagoda, house) in the third its scene's
+  `composition` names, and the bar band stays plain sky. The looks do not
+  all use the same side (see [Composition](#composition)). The generator
+  knows the bar geometry and resolves `focus` to the chosen third.
 - **Columns of light.** The strip's own proportions in the art: Hearth's
   rock spires, Nocturne's aurora curtains (vertical rays), the `columns`
   primitive.
@@ -255,7 +278,7 @@ second or two of CPU on a 4K wallpaper change.
 Wallpapers that belong to no look, in [`src/scenes/`](src/scenes/): they
 name only roles, so each takes the colors of whatever look composes it. All
 three are built on the WebGL layers and keep the signature: a sun in the
-open third, a calm band under the bar. Their sky is the same four stops,
+right third (the default composition), a calm band under the bar. Their sky is the same four stops,
 from roles chosen to land on afterglow's own gradient (the `blue` and
 `magenta` terminal hues mixed toward the sky, `glow`, then `yellow`): under
 afterglow it reads lavender to coral to amber like the look's own wallpaper;

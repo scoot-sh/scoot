@@ -5,6 +5,7 @@
   "seed": 7,
   "grain": 0.05,
   "horizon": 0.76,
+  "composition": "right",
   "layers": [
     {
       "type": "sky",

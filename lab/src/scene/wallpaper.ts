@@ -22,7 +22,7 @@ import { OUTPUTS, state } from "../state"
 import type { Theme } from "./theme"
 import { derivePalette, type WallPalette } from "../wallpaper/palette.ts"
 import { renderSpec, svgDataUrl, type DesktopGeometry, type Rendered } from "../wallpaper/render.ts"
-import { specFile, validateSpec, type SceneSpec } from "../wallpaper/spec.ts"
+import { hashForm, specFile, validateSpec, type SceneSpec } from "../wallpaper/spec.ts"
 import { sceneHash } from "../wallpaper/grain.ts"
 import { cachedBitmap, canRaster, rasterBoth, rasterScene } from "./raster"
 import { bitmapError, bitmapFor, ensureBitmaps, glSupport, onBitmaps } from "../wallpaper/gl/bitmaps.ts"
@@ -37,12 +37,16 @@ export function wallPaletteOf(t: Theme): WallPalette {
   return derivePalette({ background: p.background, foreground: p.foreground, accent: p.accent, polarity: t.r.polarity, terminal: t.r.terminal ?? undefined })
 }
 
-/** The desktop geometry a scene composes against: the bar band from the theme, the default strip's open third. */
+/**
+ * The desktop geometry a scene composes against: the output and the bar band
+ * from the theme. Where the subject goes is the scene's own `composition`,
+ * part of the spec, so the scene's hash already covers it.
+ */
 export function geometryOf(t: Theme): DesktopGeometry {
   const out = OUTPUTS[state.output]
   const b = t.bar
   const barBottom = state.surfaces.bar && b.edge === "top" ? b.height + b.margin[0] : 0
-  return { w: out.w, h: out.h, barBottom, open: { x0: Math.round(out.w * 0.667), x1: out.w } }
+  return { w: out.w, h: out.h, barBottom }
 }
 
 /**
@@ -135,7 +139,7 @@ export function isStandIn(t: Theme, scene: SceneSpec | null): scene is SceneSpec
 
 /** A scene's bitmap key: the normalized scene, the palette, the geometry (output size included) and the renderer. */
 function bakeKey(t: Theme, scene: SceneSpec): string {
-  return sceneHash({ scene: validateSpec(scene).spec ?? scene, palette: wallPaletteOf(t), geometry: geometryOf(t), renderer: __RENDERER__ })
+  return sceneHash({ scene: hashForm(validateSpec(scene).spec ?? scene), palette: wallPaletteOf(t), geometry: geometryOf(t), renderer: __RENDERER__ })
 }
 
 async function bake(t: Theme, scene: SceneSpec, key: string): Promise<void> {

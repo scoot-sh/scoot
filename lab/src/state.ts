@@ -51,7 +51,8 @@ const win = (kind: ClientKind, title: string, app = "foot"): WindowModel => ({ i
 export function initialWorkspaces(): WorkspaceModel[] {
   return [
     // The hero: a terminal over a music player, a browser, and the right
-    // third of the output left to the wallpaper (where scenes put their subject).
+    // third of the output left to the wallpaper (where a right-composed scene
+    // puts its subject; see a scene's `composition`).
     {
       focused: 1,
       view: 0,
@@ -70,7 +71,7 @@ export function initialWorkspaces(): WorkspaceModel[] {
         { width: 0, focused: 0, windows: [win("editor", "hx crates/scootbar/src/main.rs"), win("btop", "btop")] },
       ],
     },
-    // A calm workspace: two narrow columns, wallpaper on the right third.
+    // A calm workspace: two narrow columns, the wallpaper showing in the right third.
     {
       focused: 1,
       view: 0,
