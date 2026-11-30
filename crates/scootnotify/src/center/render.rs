@@ -198,6 +198,12 @@ struct Ctx<'a> {
     block: Color,
     /// The lit top edge's strength (0 on a light look).
     edge: u8,
+    /// An opaque panel's fill gradient (top and bottom stops, its first
+    /// device row in the body window's rows, and how many rows it spans):
+    /// a block then stores its exact color row by row instead of blending
+    /// the foreground over the panel, which is most of a repaint's pixels.
+    /// None on a translucent panel, which blends.
+    opaque: Option<(Color, Color, i64, u32)>,
 }
 
 /// Paints `panel` into `canvas`, through `dev`: the chrome first
@@ -255,6 +261,24 @@ pub fn paint(
         } else {
             0
         },
+        opaque: None,
+    };
+    let top = dev.y_at(panel.body.y);
+    let ctx = Ctx {
+        opaque: (look.opacity >= 1.0).then(|| {
+            // The rows paint_chrome fills its gradient over: the frame
+            // inside its ring.
+            let frame = dev.rect(panel.frame);
+            let inset = dev.thick(config.border_px);
+            let stops = look.fill_stops();
+            (
+                stops.0,
+                stops.1,
+                i64::from(frame.y + inset) - i64::from(top),
+                frame.height.saturating_sub(2 * inset),
+            )
+        }),
+        ..ctx
     };
     let marked = |target: &Target| -> Option<Color> {
         if marks.focus == Some(target) {
@@ -334,7 +358,6 @@ pub fn paint(
     }
 
     // The body, scrolled inside its window.
-    let top = dev.y_at(panel.body.y);
     let bottom = dev.y_at(panel.body.y.saturating_add(panel.body.height));
     let mut window = canvas.window(top, bottom.saturating_sub(top));
     let scrolled = |dy: i32| {
@@ -463,13 +486,23 @@ fn paint_block(
 ) {
     let height = window.height();
     let radius = ctx.block_radius;
-    fill_clipped(
+    let shade = match ctx.opaque {
+        Some((top, bottom, first, rows)) if fade.alpha == 255 => Shade::Rows {
+            top,
+            bottom,
+            first,
+            rows,
+            ink: ctx.fg,
+            alpha: ctx.block_alpha,
+        },
+        _ => Shade::Flat(ctx.fg),
+    };
+    fill_shaded(
         window,
         dev,
         block,
         radius,
-        ctx.fg,
-        fade.of(ctx.block_alpha),
+        (shade, fade.of(ctx.block_alpha)),
         height,
         ctx.clip,
     );
@@ -1019,6 +1052,71 @@ fn fill_clipped(
     height: u32,
     clip: Span,
 ) {
+    fill_shaded(
+        window,
+        dev,
+        rect,
+        radius,
+        (Shade::Flat(color), alpha),
+        height,
+        clip,
+    );
+}
+
+/// What a shape is filled with.
+#[derive(Debug, Clone, Copy)]
+enum Shade {
+    /// One color, blended at the fill's alpha.
+    Flat(Color),
+    /// An opaque panel's gradient (`top` to `bottom` over `rows` device
+    /// rows from row `first` of the window) with `ink` mixed in at
+    /// `alpha`: the exact color a blend would make there, stored row by
+    /// row (a plain store, no read of what is under it).
+    Rows {
+        top: Color,
+        bottom: Color,
+        first: i64,
+        rows: u32,
+        ink: Color,
+        alpha: u8,
+    },
+}
+
+impl Shade {
+    /// The color at window row `y`, and the alpha to fill it at.
+    fn at(self, y: i64, alpha: u8) -> (Color, u8) {
+        match self {
+            Shade::Flat(color) => (color, alpha),
+            Shade::Rows {
+                top,
+                bottom,
+                first,
+                rows,
+                ink,
+                alpha: mix,
+            } => {
+                let row = u32::try_from((y - first).max(0)).unwrap_or(0);
+                let row = row.min(rows.saturating_sub(1));
+                (
+                    scootui::paint::row_color(top, bottom, row, rows.max(1)).mix(ink, mix),
+                    255,
+                )
+            }
+        }
+    }
+}
+
+/// [`fill_clipped`] with a [`Shade`]: a flat color is one run for the
+/// straight band; an opaque panel's gradient is one run per row.
+fn fill_shaded(
+    window: &mut Canvas<'_>,
+    dev: Dev,
+    rect: Rect,
+    radius: u32,
+    (shade, alpha): (Shade, u8),
+    height: u32,
+    clip: Span,
+) {
     if alpha == 0 || rect.width == 0 || rect.height == 0 {
         return;
     }
@@ -1034,8 +1132,8 @@ fn fill_clipped(
     }
     // The straight band between the corner rows.
     let (band0, band1) = ((y0 + r).max(top), (y0 + h - r).min(bottom));
-    if band1 > band0 {
-        fill_in(
+    match shade {
+        Shade::Flat(color) if band1 > band0 => fill_in(
             window,
             clip,
             Rect {
@@ -1047,7 +1145,20 @@ fn fill_clipped(
             0,
             color,
             alpha,
-        );
+        ),
+        Shade::Rows { .. } => {
+            for y in band0..band1 {
+                let (color, a) = shade.at(y, alpha);
+                let row = Rect {
+                    x: x0,
+                    y: y as u32,
+                    width: w,
+                    height: 1,
+                };
+                fill_in(window, clip, row, 0, color, a);
+            }
+        }
+        Shade::Flat(_) => {}
     }
     if r == 0 {
         return;
@@ -1073,6 +1184,7 @@ fn fill_clipped(
             width: w.saturating_sub(2 * r as u32),
             height: 1,
         };
+        let (color, alpha) = shade.at(y, alpha);
         if inner.width > 0 {
             fill_in(window, clip, inner, 0, color, alpha);
         }
