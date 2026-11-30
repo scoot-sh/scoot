@@ -70,6 +70,16 @@ describe("what a layout leaves showing", () => {
     // Entirely off the output.
     expect(subjectShown({ x: 3000, y: 500, half: 100 }, empty!)).toEqual({ shown: 0, visible: false, covered_by: "off-screen" })
   })
+  it("never counts a subject whose center is off the output, whatever edge shows", () => {
+    // Left: centers at -150 and -190 with 50 px and a 10 px sliver on screen, all uncovered.
+    expect(subjectShown({ x: -150, y: 500, half: 200 }, empty!)).toEqual({ shown: 1, visible: false, covered_by: "off-screen" })
+    expect(subjectShown({ x: -190, y: 500, half: 200 }, empty!)).toEqual({ shown: 1, visible: false, covered_by: "off-screen" })
+    // Right: the same past the right edge.
+    expect(subjectShown({ x: 1920 + 150, y: 500, half: 200 }, empty!)).toEqual({ shown: 1, visible: false, covered_by: "off-screen" })
+    expect(subjectShown({ x: 1920 + 190, y: 500, half: 200 }, empty!)).toEqual({ shown: 1, visible: false, covered_by: "off-screen" })
+    // Below the output, though its x is on it.
+    expect(subjectShown({ x: 960, y: 1200, half: 200 }, empty!)).toEqual({ shown: 0, visible: false, covered_by: "off-screen" })
+  })
   it("treats a zero, negative or non-finite half-width as the center point", () => {
     for (const half of [0, -5, Number.NaN, Infinity]) {
       expect(subjectShown({ x: 1600, y: 500, half }, one!).shown).toBe(1)

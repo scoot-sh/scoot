@@ -32,8 +32,10 @@ const SAMPLES = 9
  * center's cover, else the first covered sample's). Samples past the
  * output's edge are left out: a sun the edge crops is judged on the part
  * that is on screen. A subject counts as visible from half of that up, so
- * a sun a window edge cuts down the middle is not reported as showing; one
- * entirely off the output shows 0, covered by "off-screen".
+ * a sun a window edge cuts down the middle is not reported as showing. A
+ * subject whose center is off the output is never visible (covered by
+ * "off-screen"), however much of an edge shows; `shown` still reports the
+ * uncovered share of its on-screen part (0 when none of it is on screen).
  */
 export function subjectShown(sub: { x: number; y: number; half: number }, cover: Cover): { shown: number; visible: boolean; covered_by: string | null } {
   const half = Number.isFinite(sub.half) && sub.half > 0 ? sub.half : 0
@@ -49,8 +51,10 @@ export function subjectShown(sub: { x: number; y: number; half: number }, cover:
     else first ??= by
   }
   const shown = onScreen ? Number((open / onScreen).toFixed(2)) : 0
+  const center = cover(Math.round(sub.x), Math.round(sub.y))
+  if (center === "off-screen") return { shown, visible: false, covered_by: "off-screen" }
   const visible = shown >= 0.5
-  return { shown, visible, covered_by: visible ? null : (cover(Math.round(sub.x), Math.round(sub.y)) ?? first ?? "off-screen") }
+  return { shown, visible, covered_by: visible ? null : (center ?? first) }
 }
 
 /** Share of the output the wallpaper shows through (a coarse 20 px grid). */

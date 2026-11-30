@@ -37,5 +37,3 @@ export function sceneHash(value: unknown): string {
   return h.toString(16).padStart(8, "0")
 }
 
-/** The file name a scene rasterizes to. */
-export const sceneFile = (spec: unknown) => `wallpaper-${sceneHash(spec)}.webp`
