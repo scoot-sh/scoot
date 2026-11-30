@@ -69,29 +69,28 @@ describe("GL layer cost", () => {
     expect(cost({ type: "shader", octaves: 6, top: 0.5, bottom: 0.5 })).toBeCloseTo(fixed + 2 * COST.element, 9)
   })
   it("grows a terrain with its vertices and octaves, twice for ridged noise", () => {
-    expect(cost({ type: "terrain3d", detail: 400 })).toBeGreaterThan(cost({ type: "terrain3d", detail: 32 }))
+    expect(cost({ type: "terrain3d", detail: 300 })).toBeGreaterThan(cost({ type: "terrain3d", detail: 32 }))
     expect(cost({ type: "terrain3d", octaves: 8, ridged: 1 })).toBeGreaterThan(cost({ type: "terrain3d", octaves: 8, ridged: 0 }))
   })
   it("charges steep land for its overdraw: amp 40 over scale 2 is refused at full detail", () => {
-    expect(cost({ type: "terrain3d", amp: 20, scale: 6 })).toBeGreaterThan(cost({ type: "terrain3d", amp: 9, scale: 14 }))
+    expect(cost({ type: "terrain3d", detail: 100, amp: 20, scale: 6 })).toBeGreaterThan(cost({ type: "terrain3d", detail: 100, amp: 9, scale: 14 }))
     expect(cost({ type: "terrain3d", amp: 9, scale: 14 })).toBeCloseTo(cost({ type: "terrain3d", amp: 0, scale: 14 }), 9)
     const r = validateSpec(minimal([{ type: "terrain3d", amp: 40, scale: 2, detail: 400 }]))
     expect(r.spec).toBeNull()
     expect(r.errors.join()).toContain("too slow to rasterize")
   })
-  it("prices the framing: far, unflattened land under a narrow, low camera costs most", () => {
+  it("prices every framing at the costliest: no discount for the camera, horizon, depth, fov or plains", () => {
     const far = { type: "terrain3d", detail: 300, octaves: 8, ridged: 1, height: 2, fov: 20, horizon: 0.3, depth: 200, plains: 0 }
-    for (const easier of [{ plains: 1 }, { fov: 100 }, { height: 20 }, { horizon: 0.95 }, { depth: 10 }]) expect(cost({ ...far, ...easier }), JSON.stringify(easier)).toBeLessThan(cost(far))
-    // An anchored horizon is priced as the worst case.
-    expect(cost({ ...far, horizon: "horizon" })).toBeCloseTo(cost({ ...far, horizon: 0.3 }), 9)
+    for (const other of [{ plains: 1 }, { fov: 100 }, { height: 20 }, { height: 0.1 }, { horizon: 1.5 }, { horizon: "horizon" }, { depth: 10 }]) expect(cost({ ...far, ...other }), JSON.stringify(other)).toBeCloseTo(cost(far), 9)
     expect(cost({ ...far, style: "wireframe" })).toBeGreaterThan(cost(far))
-    // The review's measured case (8.4 passes on SwiftShader) is over the budget now.
+    // The reviews' measured cases are over the budget.
     expect(validateSpec(minimal([{ ...far, detail: 400, amp: 9.8, scale: 14, valley: 0 }])).spec).toBeNull()
+    expect(validateSpec(minimal([{ type: "terrain3d", detail: 400, octaves: 8, ridged: 1, valley: 0, height: 0.1, depth: 25, fov: 20, horizon: 1.5, plains: 1, scale: 2, amp: 7.3 }])).spec).toBeNull()
   })
   it("lets each GL layer at its most expensive stand alone, and refuses two of them", () => {
     const worst = [
       ...PROGRAMS.map((program) => ({ type: "shader", program, octaves: 6 })),
-      { type: "terrain3d", detail: 400, octaves: 8, ridged: 1 },
+      { type: "terrain3d", detail: 330, octaves: 8, ridged: 1 },
     ]
     for (const l of worst) expect(validateSpec(minimal([{ type: "sky" }, l])).errors, JSON.stringify(l)).toEqual([])
     const r = validateSpec(minimal([worst[0], worst[worst.length - 1]]))

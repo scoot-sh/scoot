@@ -57,7 +57,7 @@ export const COST = {
   /** One terrain vertex's height at one octave (doubled with ridged noise). */
   terrainNoise: 5e-7,
   /** A terrain's overdraw per unit of steepness (amp / scale) past 0.7: its draw multiplies by 1 + this times that. */
-  terrainSteep: 0.33,
+  terrainSteep: 0.45,
 }
 
 /** The reference canvas the shares are of. */

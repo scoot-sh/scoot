@@ -224,13 +224,16 @@ rasterizer at 1080p on a 4 vCPU machine:
   canvas-sized blobs (about 600 ms) do, within 1.08x; the slowest took
   0.95x their time. `lab/scripts/raster-fuzz.cjs` measures this. With
   shader and terrain3d layers on SwiftShader, on an 8 vCPU box at a load
-  under 3, 80 random specs holding one or two took at most 0.96x and each
-  GL layer at its most expensive valid params 0.70 to 0.96x (the costliest
-  terrain framings measured are refused). SwiftShader spreads a draw over
+  of 1.6 to 2.3: 80 terrains from a joint random search over the framing
+  (camera height, depth, fov, horizon, plains, style, scale) at the
+  largest amp the budget accepts took at most 0.85x (0.90x on a first
+  measurement), and each GL fixed case 0.56 to 0.95x. The worst terrain
+  found before the last price change, steep land under a narrow, deep
+  view, took 1.28x; it is refused now. SwiftShader spreads a draw over
   every core and the reference blur does not, so on a busy machine GL
-  layers take relatively longer: with the box at a load of 5 to 10 the
-  same cases measured up to 1.4x, and earlier runs up to 1.17x. The hard
-  ceiling below still holds in both.
+  layers take relatively longer: at a load of 5 to 10 GL cases measured
+  up to 1.4x and one sample 1.69x. The hard ceiling below holds either
+  way.
 - **A hard ceiling backs it.** `lab.composeWallpaper` rasterizes the scene
   before applying it and times the draw. A draw over 2 s changes nothing
   and returns an error with the time it took; until the page reloads,
@@ -288,17 +291,15 @@ its octaves (3 evaluations each for warp and contours, 2 for caustics and
 mesh) over the band it covers, so a full-canvas warp at 6 octaves costs
 7.5 and leaves room for little else. A terrain costs 2 for its raster plus
 3.2e-5 per vertex and 5e-7 per vertex and octave (twice with ridged noise),
-times two factors. Its overdraw: steep land (`amp` large for its `scale`)
-stands its triangles up toward the camera, so the draw grows by 0.33 per
-unit of `amp / scale` past 0.7 (amp 40 over scale 2 draws about 6.5 times
-as long as the default). Its framing: how much land the camera puts on
-screen, 1 at the costliest framing measured (a narrow, low camera over far,
-unflattened land) and down to about half for a numeric `horizon` low on the
-screen (an anchor is priced as the worst case), a high camera, `plains`, a
-wide `fov` or a shallow `depth`; a wireframe costs 1.2 times. `detail` 400
-has 160,801 vertices: with 8 ridged octaves at the default params it costs
-8.0 in all, and a narrow, low camera over 200 units of unflattened land at
-that detail is refused. `lab.describeCatalog()` lists each program's evaluations. The numbers
+times its overdraw: steep land (`amp` large for its `scale`) stands its
+triangles up toward the camera, so the draw grows by 0.45 per unit of
+`amp / scale` past 0.7 (amp 40 over scale 2 draws about 6.5 times as long
+as the default). A wireframe costs 1.2 times. The framing (camera height,
+`horizon`, `depth`, `fov`, `plains`) gets no discount: measured together
+with steep land, a framing that is cheap in one setting (a low horizon, a
+shallow view) cost three times as much in another, so every terrain is
+priced at the costliest framing found. With 8 ridged octaves, `detail` 330
+(109,561 vertices) costs 8.0 and `detail` 400 is over the budget. `lab.describeCatalog()` lists each program's evaluations. The numbers
 are measured in headless Chromium on SwiftShader, WebGL's software
 renderer, which is how a box with no GPU runs it; on a GPU the same draws
 take a few milliseconds. A program's first draw in a page session also

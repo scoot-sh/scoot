@@ -77,6 +77,14 @@
 // SwiftShader spreads over every core and the reference blur does not, so
 // contention inflates GL ratios. An N=80 run at a load under 3 with
 // terrainPixel 1.3: random max 0.96.
+// Second review round: the framing discounts inverted under a low camera
+// over steep land (terrain_low_steep measured 1.43-1.49 at 8.50), so they
+// are gone: every terrain is priced at its costliest framing, and
+// terrainSteep went from 0.33 to 0.45 after GL=framing found steep land
+// under a narrow, deep view at 1.28 (amp 18.2, scale 4, detail 160,
+// contour, facets). GL=framing N=80 SEED=4 with REPLAY of the first search,
+// load 1.56-2.31, blobs8 509-544 ms: max 0.85 (first 0.90); fixed GL cases
+// 0.56-0.95; the reviews' framings at detail 400 refused (12.7-21.2).
 // What the fit changed, worst offender first: the earlier model costed only
 // blurs (pattern masks, sun bands, mist gradients and glows were free); then
 // aurora rays overlap (costed by their own area, not the curtain's box: 1.42
@@ -96,6 +104,10 @@ const RATIO_MAX = Number(process.env.RATIO_MAX ?? 1.25)
 // GL=only: random specs that each hold one or two GL layers (spliced into
 // a random stack), for calibrating the GL terms.
 const GL_ONLY = process.env.GL === "only"
+// GL=framing: a joint random search over a terrain's framing (camera
+// height, depth, fov, horizon, plains, style, scale) at 8 ridged octaves,
+// each at a random detail and the largest amp the budget accepts there.
+const GL_FRAMING = process.env.GL === "framing"
 
 const rep = (n, f) => Array.from({ length: n }, (_, i) => f(i))
 const W = { type: "water", y: 0.3, mirror: 1, ripple: 2 }
@@ -153,6 +165,12 @@ const FIXED = {
   terrain_far_300: { version: 1, layers: [{ type: "terrain3d", detail: 300, octaves: 8, ridged: 1, amp: 9.8, scale: 14, height: 2, fov: 20, horizon: 0.3, depth: 200, plains: 0, valley: 0 }] },
   terrain_far_wire_300: { version: 1, layers: [{ type: "terrain3d", detail: 300, octaves: 4, ridged: 1, amp: 9.8, scale: 14, height: 2, fov: 20, horizon: 0.3, depth: 200, plains: 0, valley: 0, style: "wireframe", grid: 0.2, lineWidth: 4 }] },
   terrain_far_100: { version: 1, layers: [{ type: "terrain3d", detail: 100, octaves: 8, ridged: 1, amp: 9.8, scale: 14, height: 2, fov: 20, horizon: 0.3, depth: 200, plains: 0, valley: 0 }] },
+  // The re-review's low camera over steep land (the framing discounts inverted there).
+  terrain_low_steep: { version: 1, layers: [{ type: "terrain3d", detail: 400, octaves: 8, ridged: 1, valley: 0, height: 0.1, depth: 25, fov: 20, horizon: 1.5, plains: 1, scale: 2, amp: 7.3 }] },
+  terrain_low_steep_f100: { version: 1, layers: [{ type: "terrain3d", detail: 400, octaves: 8, ridged: 1, valley: 0, height: 0.1, depth: 25, fov: 100, horizon: 1.5, plains: 0, scale: 2, amp: 7.3 }] },
+  terrain_low_steep_d50: { version: 1, layers: [{ type: "terrain3d", detail: 400, octaves: 8, ridged: 1, valley: 0, height: 0.1, depth: 50, fov: 20, horizon: 1.5, plains: 0, scale: 2, amp: 3.3 }] },
+  terrain_low_steep_150: { version: 1, layers: [{ type: "terrain3d", detail: 150, octaves: 8, ridged: 1, valley: 0, height: 0.1, depth: 25, fov: 20, horizon: 1.5, plains: 1, scale: 2, amp: 7.3 }] },
+  terrain_low_hz03_220: { version: 1, layers: [{ type: "terrain3d", detail: 220, octaves: 8, ridged: 1, valley: 0, height: 0.1, depth: 200, fov: 20, horizon: 0.3, plains: 0, scale: 2, amp: 2 }] },
   mesh6_terrain: { version: 1, layers: [{ type: "shader", program: "mesh", octaves: 1 }, { type: "terrain3d", detail: 300, octaves: 5 }] },
   shader2_w2: { version: 1, layers: [{ type: "shader", program: "mesh", octaves: 1 }, { type: "shader", program: "mesh", octaves: 1, opacity: 0.5 }, W, W] },
   terrain_blobs: { version: 1, layers: [{ type: "terrain3d", detail: 120, octaves: 3, ridged: 0 }, blob(0.2), blob(0.7), blob(0.5), W] },
@@ -240,7 +258,7 @@ async function pageSetup() {
 }
 
 // Random valid specs, generated in the page from the live catalog.
-async function pageGenerate([n, seed, glOnly]) {
+async function pageGenerate([n, seed, glOnly, framing]) {
   const { S, K, roles } = window.__fuzz
   let a = seed >>> 0
   const rnd = () => {
@@ -298,6 +316,42 @@ async function pageGenerate([n, seed, glOnly]) {
   const water = () => ({ type: "water", y: pick([0, 0.3, "horizon", 0.9]), mirror: rnd() < 0.85 ? 1 : 0, ripple: pick([2, 2, 9, 40]) })
   const valid = (layers) => S.validateSpec({ version: 1, seed: 1, layers }).spec !== null
   const out = []
+  if (framing) {
+    const valid1 = (l) => S.validateSpec({ version: 1, seed: 1, layers: [l] }).spec !== null
+    while (out.length < n) {
+      const l = {
+        type: "terrain3d",
+        octaves: 8,
+        ridged: 1,
+        valley: rnd() < 0.5 ? 0 : rnd(),
+        height: pick([0.1, 0.1, 0.5, 2, 6, 20]),
+        depth: pick([10, 25, 50, 100, 200]),
+        fov: pick([20, 20, 40, 70, 100]),
+        horizon: pick([-0.5, 0.05, 0.3, 0.5, 0.72, 0.95, 1.5, "horizon"]),
+        plains: pick([0, 0, 0.5, 1]),
+        style: pick(["solid", "solid", "wireframe", "contour"]),
+        facets: rnd() < 0.3,
+        grid: pick([0.2, 1.4, 10]),
+        lineWidth: pick([1.2, 4]),
+        scale: pick([2, 2, 4, 8, 14, 40]),
+        detail: pick([100, 160, 220, 280, 340]),
+        amp: 0,
+      }
+      while (!valid1(l) && l.detail > 40) l.detail -= 20
+      if (!valid1(l)) continue
+      // The largest amp the budget accepts at this detail.
+      let lo = 0
+      let hi = 40
+      for (let k = 0; k < 16; k++) {
+        const mid = (lo + hi) / 2
+        if (valid1({ ...l, amp: mid })) lo = mid
+        else hi = mid
+      }
+      l.amp = Math.floor(lo * 100) / 100
+      out.push({ version: 1, seed: 1 + Math.floor(rnd() * 1000), layers: [l] })
+    }
+    return out
+  }
   let guard = 0
   while (out.length < n && guard++ < n * 50) {
     const kind = rnd()
@@ -401,7 +455,7 @@ async function main() {
     console.log(`  ${name.padEnd(22)} valid    raster ${r.raster}  raw ${Math.round(r.ms)} ms  ratio ${ratio.toFixed(2)}`)
   }
 
-  const specs = await page.evaluate(pageGenerate, [N, SEED, GL_ONLY])
+  const specs = await page.evaluate(pageGenerate, [N, SEED, GL_ONLY, GL_FRAMING])
   console.log(`\n${specs.length} random valid specs`)
   const samples = []
   for (let i = 0; i < specs.length; i++) {
