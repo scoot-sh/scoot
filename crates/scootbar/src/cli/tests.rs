@@ -1029,6 +1029,7 @@ fn the_flag_and_the_files_tables_are_checked_together() {
                 bar: BarOverride::default(),
                 font_size: None,
                 modules: None,
+                margin_gap: false,
             }],
         },
         ..Config::default()

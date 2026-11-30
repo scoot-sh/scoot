@@ -99,6 +99,9 @@ serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 
 [dev-dependencies]
+# The pin that `surface::GAP` is scoot-core's default layout gap: one pure
+# crate (no Wayland, no I/O), test-only, never in a shipped binary.
+scoot-core.workspace = true
 # `umask` in the control claim's publication tests.
 rustix = { version = "1", default-features = false, features = ["process"] }
 # The headless keyboard test's mapped surface (`xdg_shell`) and its held

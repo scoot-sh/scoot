@@ -252,6 +252,21 @@ bar, 20 on a window or the cards, 10 on the launcher and the center), since
 text that fades into its backdrop stops being found at all. On a gradient (a card's app wash) the tile fit reads the backdrop
 to within about 0.05 of a ratio.
 
+The same runs measure the one gap. `gap-measure.mjs` prints, in logical
+pixels, the bar's inset, the space under it, the gaps between and around
+the windows, and the card stack's top and right inset (found on pixels:
+the cards' own fill and hairline, never their shadow), and exits 1 when
+any of them differ (the cards by more than 1 px: over a dark photo their
+hairline and their shadow can read alike):
+
+```sh
+node lab/scripts/gap-measure.mjs /tmp/shots/busy
+# afterglow: bar top 12, bar left 12, bar right 12, under bar 12, window left 12, ...
+```
+
+`GAP=16` on `default-desktop-shot.sh` writes `[layout] gap = 16` to the
+run's scoot config, to compare a gap with the default.
+
 ## Designing with an agent
 
 A wallpaper is a scene spec: plain JSON, layers of primitives (sky, ridges,

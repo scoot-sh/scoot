@@ -462,9 +462,11 @@ fn reload_layer_applied(state: Option<&Path>) -> Result<(Look, Vec<String>), Str
 /// Reads the config file, or the defaults when it is missing (as at
 /// startup): `Err` only for a present-but-bad file.
 fn read_or_defaults(path: &PathBuf) -> Result<Config, String> {
-    match std::fs::read(path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
-        Err(error) => Err(format!("cannot read {}: {error}", path.display())),
-        Ok(bytes) => config::parse(&bytes),
-    }
+    let config = match std::fs::read(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Config::default(),
+        Err(error) => return Err(format!("cannot read {}: {error}", path.display())),
+        Ok(bytes) => config::parse(&bytes)?,
+    };
+    // The gap may have changed since start-up: asked again.
+    Ok(config.follow_gap())
 }

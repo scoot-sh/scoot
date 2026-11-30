@@ -11,7 +11,7 @@ right = ["network", "volume", "battery", "power"]
 
 [bar]
 height = 32
-margin = "5,10,0,10"
+margin = "gap"
 radius = 16
 
 [workspaces]

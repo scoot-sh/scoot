@@ -202,3 +202,66 @@ fn an_endless_reply_is_read_only_so_far() {
     assert!(started.elapsed() < Duration::from_secs(1));
     server.join().unwrap();
 }
+
+#[test]
+fn the_outputs_line_is_what_scoot_ipc_encodes() {
+    let ours: serde_json::Value = serde_json::from_str(OUTPUTS.trim_end()).unwrap();
+    let theirs = serde_json::to_value(scoot_ipc::Request::Outputs).unwrap();
+    assert_eq!(ours, theirs);
+    assert!(OUTPUTS.ends_with('\n'));
+}
+
+#[test]
+fn the_gap_is_read_from_the_first_output() {
+    let reply = r#"{"type":"outputs","outputs":[{"id":1,"name":"a","gap":16},{"id":2,"name":"b","gap":16}]}"#;
+    assert_eq!(gap_of(reply), Some(16));
+    assert_eq!(
+        gap_of(r#"{"type":"outputs","outputs":[{"id":1,"gap":0}]}"#),
+        Some(0)
+    );
+}
+
+#[test]
+fn an_answer_without_a_gap_is_none_not_a_guess() {
+    for reply in [
+        // A scoot predating the field.
+        r#"{"type":"outputs","outputs":[{"id":1,"name":"a"}]}"#,
+        // No outputs at all.
+        r#"{"type":"outputs","outputs":[]}"#,
+        r#"{"type":"error","message":"no"}"#,
+        r#"{"type":"outputs","outputs":[{"gap":-4}]}"#,
+        r#"{"type":"outputs","outputs":[{"gap":"12"}]}"#,
+        "not json",
+        "",
+    ] {
+        assert_eq!(gap_of(reply), None, "{reply}");
+    }
+}
+
+#[test]
+fn an_enormous_gap_is_cut_to_the_largest_margin() {
+    let reply = r#"{"type":"outputs","outputs":[{"gap":99999999999}]}"#;
+    assert_eq!(gap_of(reply), Some(crate::bar::MAX_MARGIN));
+}
+
+#[test]
+fn the_gap_is_asked_once_over_the_socket() {
+    let dir = Dir::new("gap");
+    let server = scoot(
+        &dir,
+        Some(r#"{"type":"outputs","outputs":[{"id":1,"name":"headless","gap":12}]}"#),
+    );
+    assert_eq!(layout_gap_at(&dir.socket()), Some(12));
+    assert_eq!(server.join().unwrap().trim(), r#"{"type":"outputs"}"#);
+}
+
+#[test]
+fn no_scoot_or_a_wedged_one_gives_no_gap_in_bounded_time() {
+    let dir = Dir::new("gap-absent");
+    assert_eq!(layout_gap_at(&dir.socket()), None);
+    let server = scoot(&dir, Some(""));
+    let started = Instant::now();
+    assert_eq!(layout_gap_at(&dir.socket()), None);
+    assert!(started.elapsed() < Duration::from_secs(5));
+    drop(server);
+}

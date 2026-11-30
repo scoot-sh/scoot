@@ -1804,6 +1804,7 @@ impl Given {
                 select: self.outputs.unwrap_or_default(),
                 overrides: Vec::new(),
             },
+            margin_gap: false,
         })
     }
 
@@ -1867,6 +1868,8 @@ impl Given {
         }
         if let Some(margin) = self.margin {
             base.bar.margin = margin;
+            // A flag's margin is fixed: it no longer follows the gap.
+            base.margin_gap = false;
         }
         if let Some(background) = self.background {
             base.theme.background = background;

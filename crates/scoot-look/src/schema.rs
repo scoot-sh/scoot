@@ -219,6 +219,10 @@ pub struct RawShape {
     pub ring_width: Option<i64>,
     #[serde(default, rename = "ring-inactive-width")]
     pub ring_inactive_width: Option<i64>,
+    /// How much of the focused window's app color its ring takes, `0.0` to
+    /// `1.0`; unset renders no key (the plain focus color).
+    #[serde(default, rename = "ring-tint")]
+    pub ring_tint: Option<f64>,
 }
 
 /// The depth and motion tokens (`[effects]`): the shell apps' shadow, card
@@ -578,6 +582,11 @@ fn validate_shape(shape: &RawShape, errors: &mut Vec<GrammarError>) {
         {
             errors.push(GrammarError::new(field, "must be 0 to 64"));
         }
+    }
+    if let Some(tint) = shape.ring_tint
+        && !(0.0..=1.0).contains(&tint)
+    {
+        errors.push(GrammarError::new("shape.ring-tint", "must be 0.0 to 1.0"));
     }
 }
 

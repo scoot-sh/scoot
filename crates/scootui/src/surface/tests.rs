@@ -49,3 +49,11 @@ fn a_lift_is_half_a_hover_step() {
     );
     assert_ne!(lift(fill, ink, &state), fill);
 }
+
+/// The desktop's one gap is the compositor's: a bar or notification stack
+/// following it without an answer from scoot falls back to this, so the two
+/// must never drift apart.
+#[test]
+fn the_gap_is_scoot_cores_default_layout_gap() {
+    assert_eq!(i64::from(GAP), i64::from(scoot_core::Config::default().gap));
+}

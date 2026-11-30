@@ -331,7 +331,12 @@ fn the_default_look_has_no_shadow_and_the_configured_margins() {
     let app = App::new(Config::default(), Look::default());
     assert!(app.shadow.is_none());
     assert!(app.stack.pad.is_zero());
-    let margin = app.config.margin_px;
+    let margin = app.config.margin();
+    assert_eq!(
+        margin,
+        scootui::surface::GAP,
+        "an unset margin_px follows the gap"
+    );
     assert_eq!(app.margins(), [margin; 4]);
 }
 
@@ -349,9 +354,9 @@ fn a_shadows_room_comes_out_of_the_margin_and_never_goes_negative() {
     // room fits inside the margin, and sit further in where it does not.
     assert_eq!(app.stack.pad.top, 8);
     assert_eq!(app.margins(), [4, 0, 0, 0]);
-    app.config.margin_px = 0;
+    app.config.margin_px = Some(0);
     assert_eq!(app.margins(), [0; 4]);
-    app.config.margin_px = 128;
+    app.config.margin_px = Some(128);
     let pad = app.stack.pad;
     assert_eq!(
         app.margins(),

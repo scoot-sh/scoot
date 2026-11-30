@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { scootPairs } from "../src/tokens/contrast"
 import { FLAGSHIPS, PRESETS, presetByName } from "../src/tokens/presets"
+import { followGap } from "../src/tokens/desktop"
 import { validateSpec } from "../src/wallpaper/spec"
 import { GAP_BY_ID } from "../src/fidelity"
 import { activeGaps, validateLab } from "../src/tokens/lab-ext"
@@ -37,9 +38,9 @@ describe("shipped looks as presets", () => {
     const c = compositorLook(p.look, r)
     expect(c).toMatchObject({ activeColor: "#d97a54", inactiveColor: "#302e2b", cornerRadius: 14, ringWidth: 2 })
     const bar = barLook(p.look, r, p.desktop)
-    expect(bar).toMatchObject({ height: 36, margin: [8, 16, 0, 16], radius: 18, opacity: 1, padding: 14, spacing: 2, shadow: "soft" })
+    expect(bar).toMatchObject({ height: 36, margin: [12, 12, 12, 12], radius: 18, opacity: 1, padding: 14, spacing: 2, shadow: "soft" })
     expect(bar.ws).toMatchObject({ pillShape: "pill", pillInset: 8, itemGap: 2, inactiveColor: "#7d776f" })
-    expect(p.desktop.layout.gap).toBe(16)
+    expect(p.desktop.layout.gap).toBe(12)
     expect(p.desktop.terminalAlpha).toBe(0.9)
     expect(bar.right).toEqual(["network", "volume", "battery", "clock"])
     expect(launchLook(p.look, r)).toMatchObject({ motion: "spring", motionMs: 240, shadow: "deep" })
@@ -82,11 +83,16 @@ describe("the shipped looks' scenes and desktops", () => {
     expect(resolveLook(p.look).ringWidth).toBeLessThanOrEqual(Math.floor(p.desktop.layout.gap / 2))
   })
 
-  it("flagships float the bar half a gap from the top and align its sides with the windows", () => {
+  it("flagships sit on the one gap: the bar's inset and the card stack follow it", () => {
     for (const name of FLAGSHIPS) {
       const p = presetByName(name)!
-      const gap = p.desktop.layout.gap
-      expect(p.desktop.bar.margin, name).toEqual([gap / 2, gap, 0, gap])
+      expect(p.desktop.layout.gap, name).toBe(12)
+      expect(p.desktop.bar.marginGap, name).toBe(true)
+      expect(p.desktop.notify.marginGap, name).toBe(true)
+      const resolved = followGap({ ...p.desktop, layout: { ...p.desktop.layout, gap: 20 } })
+      expect(resolved.bar.margin, name).toEqual([20, 20, 20, 20])
+      expect(resolved.notify.marginPx, name).toBe(20)
+      expect(followGap({ ...p.desktop, layout: { ...p.desktop.layout, gap: 0 } }).bar.margin, name).toEqual([0, 0, 0, 0])
       expect(p.desktop.notify.borderPx, name).toBe(1)
     }
   })
@@ -94,7 +100,7 @@ describe("the shipped looks' scenes and desktops", () => {
   it("reads launch.toml and notify.toml into the desktop", () => {
     const h = presetByName("hearth")!
     expect(h.desktop.launcher).toEqual({ widthEm: 34, rows: 8 })
-    expect(h.desktop.notify).toEqual({ widthPx: 400, borderPx: 1, marginPx: 16 })
+    expect(h.desktop.notify).toEqual({ widthPx: 400, borderPx: 1, marginPx: 12, marginGap: true })
   })
 
   it("afterglow's accent is the one its wallpaper gradient implies", () => {

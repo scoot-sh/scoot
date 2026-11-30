@@ -61,7 +61,7 @@ export interface Look {
     nix?: Record<string, string>
   }
   opacity: { bar?: number; popups?: number; terminal?: number }
-  shape: { radius?: number; "ring-width"?: number; "ring-inactive-width"?: number }
+  shape: { radius?: number; "ring-width"?: number; "ring-inactive-width"?: number; "ring-tint"?: number }
   effects: {
     shadow?: Shadow
     fill?: Fill
@@ -155,6 +155,7 @@ export const LEAVES: Leaf[] = [
   { path: "shape.radius", group: "shape", kind: { type: "int", min: 0, max: 64 }, fallback: "0" },
   { path: "shape.ring-width", group: "shape", kind: { type: "int", min: 0, max: 64 }, required: true },
   { path: "shape.ring-inactive-width", group: "shape", kind: { type: "int", min: 0, max: 64 }, fallback: "ring-width" },
+  { path: "shape.ring-tint", group: "shape", kind: { type: "float", min: 0, max: 1, step: 0.05 }, fallback: "0.0", help: "the focused ring's share of its window's app color" },
 
   { path: "effects.shadow", group: "effects", kind: { type: "enum", options: SHADOW_STYLES }, fallback: "none" },
   { path: "effects.fill", group: "effects", kind: { type: "enum", options: FILL_STYLES }, fallback: "solid" },
@@ -203,6 +204,7 @@ export const APP_ALLOWLIST: Record<string, Record<string, LeafKind>> = {
   scoot: {
     "appearance.focus_ring_width": { type: "int", min: 0, max: 64 },
     "appearance.focus_ring_inactive_width": { type: "int", min: 0, max: 64 },
+    "appearance.focus_ring_app_tint": { type: "float", min: 0, max: 1 },
     "appearance.focus_ring_active_color": COLOR,
     "appearance.focus_ring_inactive_color": COLOR,
     "appearance.background_color": COLOR,

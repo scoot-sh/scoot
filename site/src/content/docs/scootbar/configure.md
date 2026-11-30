@@ -8,8 +8,8 @@ Shape the bar: where it sits, what it looks like, which outputs it covers, and t
 ## The built-in default
 
 With no `bar.toml` (and no `--config`), scootbar draws its built-in
-default: one full-width bar, inset from the output's edges, in three
-sections.
+default: one full-width bar, inset from the output's edges by scoot's
+layout gap (`margin = "gap"`, see [Margins](#margins)), in three sections.
 
 - **Left, where you are:** the workspaces, the [column
   minimap](./modules.md#column-minimap) and the focused window's title
@@ -519,33 +519,29 @@ exclusive zone includes the margin"), and scoot and sway both do it.
 The margin on the edge opposite the bar's (the bottom margin of a top bar)
 does nothing; the protocol says so.
 
-To line a floating bar up with scoot's tiling, match `--margin` to scoot's
-`[layout] gap` ([configuration.md](../scoot/configure.md)): windows then sit
-one gap below the bar, as they sit one gap from each other. The default is
-a flush, square, opaque bar with no margin. To make it float, change
-these settings together, with values that match scoot's defaults (`gap` 12):
+To line the bar up with scoot's tiling, set `margin = "gap"`: the margin
+is scoot's `[layout] gap` on every side, so the bar sits one gap from the
+screen's edges and windows sit one gap below it, as they sit one gap from
+each other. The built-in default bar does this. Type: `"gap"`, or numbers
+as above. Default in a `bar.toml` that sets no `margin`: `0` (flush).
+Reload: `msg reload`, which also asks scoot for its gap again.
 
 ```toml
-# ~/.config/scoot/bar.toml: a floating bar that lines up with the windows
+# ~/.config/scoot/bar.toml: a floating bar on the windows' grid
 [bar]
-margin = 12            # = scoot's [layout] gap
-radius = 8             # = scoot's [appearance] corner_radius, if you round windows
-opacity = 1.0
+margin = "gap"
 ```
 
-```toml
-# ~/.config/scoot/config.toml: what they must match
-[layout]
-gap = 12               # the bar's margin
+The bar asks scoot for the gap over scoot's socket when it starts and on
+each `msg reload`, never per frame. Without an answer (another compositor,
+or a scoot too old to report it) `"gap"` is 12, scoot's default. An
+`[output."NAME"]` table takes `margin = "gap"` too. The `--margin` flag
+takes numbers only, and replaces a file's `"gap"`.
 
-[appearance]
-corner_radius = 8      # the bar's radius (0, square, is scoot's default)
-```
-
-Change `gap` and `margin` together and the bar keeps lining up; change
-only one and the bar's edge drifts from the windows'. The bar does not read
-scoot's config (it works on other compositors), so you keep them in
-step.
+> **Symptom:** the bar's edge drifts from the windows' after changing scoot's
+> `gap`.
+> The bar reads the gap when it starts or reloads: run `scootbar msg
+> reload`. If it still drifts, `margin` is a number: set `margin = "gap"`.
 
 
 

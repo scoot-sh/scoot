@@ -1,6 +1,6 @@
 # Nocturne: the r/unixporn tiled look. A Tokyo Night-derived palette
 # (deep indigo, periwinkle accent, violet and cyan support), crisp 2 px
-# rings, 10 px gaps, a floating mono bar, terminals at foot's own alpha over
+# rings, the one 12 px gap, a floating mono bar, terminals at foot's own alpha over
 # an aurora wallpaper whose curtains are columns of light.
 schema = 1
 name = "nocturne"

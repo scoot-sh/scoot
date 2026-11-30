@@ -1,7 +1,8 @@
 # Afterglow: the wallpaper owns one gradient, lavender to coral to
 # amber (gradient.json); the accent is sampled from it (accentFromGradient,
 # pinned by a test), so ring, active workspace and launcher matches belong
-# to the picture. Dark cards float on it with wide gaps. Flagship.
+# to the picture. Dark cards float on it; the focused ring takes a
+# quarter of its window's app color (ring-tint). Flagship.
 schema = 1
 name = "afterglow"
 title = "Afterglow"
@@ -46,6 +47,7 @@ terminal = 0.88
 radius = 16
 ring-width = 2
 ring-inactive-width = 0
+ring-tint = 0.25
 
 [effects]
 shadow = "soft"

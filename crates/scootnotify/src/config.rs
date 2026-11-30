@@ -28,7 +28,7 @@ pub fn default_path() -> PathBuf {
 /// The built-in defaults every row below documents: low 5 s, normal 10 s,
 /// critical never (the spec's urgency rule), at most 128 live, a
 /// per-sender bucket of 20 per second bursting to 40; a 400 px card
-/// list at the top right with a 12 px margin, at most 3 cards, bodies
+/// list at the top right, inset by the compositor's layout gap, at most 3 cards, bodies
 /// wrapped to 5 lines, expiry paused after 60 s without input; a history
 /// ring of 64, critical cards showing through DND, no per-update bar
 /// icons (empty), and no rules.
@@ -73,7 +73,15 @@ pub struct Config {
     /// all" pill counts the rest.
     pub max_visible: u32,
     /// The stack's distance from the screen edges, in logical pixels.
-    pub margin_px: u32,
+    /// Unset follows the compositor's layout gap ([`Config::margin`]), so
+    /// the stack's top and side line up with the windows'.
+    pub margin_px: Option<u32>,
+    /// The compositor's layout gap, which an unset `margin_px` follows:
+    /// never read from the file. [`scootui::surface::GAP`] until the
+    /// daemon asks scoot (`crate::origin::layout_gap`) at start-up and on
+    /// each reload.
+    #[serde(skip)]
+    pub layout_gap: u32,
     /// The screen corner the stack anchors to.
     pub anchor: Anchor,
     /// The output the stack shows on: `None` is a null output, the
@@ -449,7 +457,8 @@ impl Default for Config {
             rule: Vec::new(),
             width_px: 400,
             max_visible: 3,
-            margin_px: 12,
+            margin_px: None,
+            layout_gap: scootui::surface::GAP,
             anchor: Anchor::TopRight,
             output: None,
             body_lines: 5,
@@ -495,7 +504,29 @@ pub fn parse(bytes: &[u8]) -> Result<Config, String> {
     config.check()
 }
 
+/// The largest `margin_px`, and the most an unset one takes from the gap.
+pub const MAX_MARGIN: u32 = 128;
+
 impl Config {
+    /// The stack's (and the center's) distance from the screen edges, in
+    /// logical pixels: `margin_px` when the file sets it, else the
+    /// compositor's layout gap, bounded like `margin_px`.
+    pub fn margin(&self) -> u32 {
+        self.margin_px.unwrap_or(self.layout_gap.min(MAX_MARGIN))
+    }
+
+    /// Asks scoot for its layout gap when `margin_px` follows it (unset):
+    /// called once per load, at start-up and on each reload. Without an
+    /// answer the gap stays [`scootui::surface::GAP`].
+    pub fn follow_gap(mut self) -> Self {
+        if self.margin_px.is_none()
+            && let Some(gap) = crate::origin::layout_gap()
+        {
+            self.layout_gap = gap;
+        }
+        self
+    }
+
     /// Range-checks the parsed values: out-of-range numbers are refused
     /// with the key named, never clamped silently.
     fn check(self) -> Result<Self, String> {
@@ -562,10 +593,11 @@ impl Config {
                 self.max_visible
             ));
         }
-        if self.margin_px > 128 {
+        if let Some(margin) = self.margin_px
+            && margin > MAX_MARGIN
+        {
             return Err(format!(
-                "config refused: margin_px is {} (0 to 128)",
-                self.margin_px
+                "config refused: margin_px is {margin} (0 to {MAX_MARGIN})"
             ));
         }
         if let Some(output) = &self.output

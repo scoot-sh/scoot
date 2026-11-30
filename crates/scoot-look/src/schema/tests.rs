@@ -87,6 +87,21 @@ fn no_gap_in_v1() {
 }
 
 #[test]
+fn ring_tint_is_a_fraction() {
+    let with = |tint: &str| MINIMAL.replacen("[shape]", &format!("[shape]\nring-tint = {tint}"), 1);
+    for ok in ["0.0", "0.25", "1.0"] {
+        assert!(parse_look_toml(with(ok).as_bytes()).is_ok(), "{ok}");
+    }
+    for bad in ["1.5", "-0.1", "nan", "inf"] {
+        let err = parse_look_toml(with(bad).as_bytes()).expect_err(bad);
+        assert!(
+            err.iter().any(|e| e.field == "shape.ring-tint"),
+            "{bad}: {err:?}"
+        );
+    }
+}
+
+#[test]
 fn bad_colors_refused() {
     let text = MINIMAL.replacen("#2B3648", "blue", 1);
     let err = parse_look_toml(text.as_bytes()).expect_err("named color parses");

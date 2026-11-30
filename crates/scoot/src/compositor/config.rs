@@ -172,6 +172,8 @@ struct AppearanceConfig {
     focus_ring_inactive_width: Option<i32>,
     focus_ring_active_color: Option<String>,
     focus_ring_inactive_color: Option<String>,
+    /// `0.0` to `1.0`; clamped (with a warning) in `Appearance::clamped`.
+    focus_ring_app_tint: Option<f32>,
     background_color: Option<String>,
     corner_radius: Option<i32>,
     /// A raw string, parsed in `into_appearance` like the colors, so a typo
@@ -242,6 +244,9 @@ impl AppearanceConfig {
                 defaults.focus_ring_inactive_color,
                 "focus_ring_inactive_color",
             ),
+            focus_ring_app_tint: self
+                .focus_ring_app_tint
+                .unwrap_or(defaults.focus_ring_app_tint),
             background_color: color(
                 self.background_color,
                 "background_color",
@@ -1292,6 +1297,15 @@ fn validate_layer(layer: &LayerFile) -> Result<(), String> {
             appearance.focus_ring_inactive_width,
         )?;
         check_layer_int("appearance.corner_radius", appearance.corner_radius)?;
+        if let Some(tint) = appearance.focus_ring_app_tint
+            && let Some(error) = scoot_look::check_app_value(
+                "scoot",
+                "appearance.focus_ring_app_tint",
+                &toml::Value::Float(f64::from(tint)),
+            )
+        {
+            return Err(error.to_string());
+        }
         check_layer_int("appearance.cursor_size", appearance.cursor_size)?;
         check_layer_str(
             "appearance.focus_ring_active_color",
@@ -1520,6 +1534,12 @@ fn merge_layer(mut user: FileConfig, layer: &LayerFile) -> (FileConfig, Vec<Stri
             &mut user_appearance.corner_radius,
             layer_appearance.corner_radius,
             "appearance.corner_radius",
+            &mut shadowed,
+        );
+        merge_appearance_key(
+            &mut user_appearance.focus_ring_app_tint,
+            layer_appearance.focus_ring_app_tint,
+            "appearance.focus_ring_app_tint",
             &mut shadowed,
         );
         merge_appearance_key(
@@ -1841,6 +1861,14 @@ pub fn default_config_toml() -> String {
     out.push_str(&format!(
         "# focus_ring_inactive_color = \"{}\"\n",
         hex(appearance.focus_ring_inactive_color)
+    ));
+    out.push_str(
+        "# How much of the focused window's app color its ring takes: 0.0 is the\n\
+         # plain focus_ring_active_color, 1.0 the app color alone.\n",
+    );
+    out.push_str(&format!(
+        "# focus_ring_app_tint = {:?}\n",
+        appearance.focus_ring_app_tint
     ));
     out.push_str(&format!(
         "# background_color = \"{}\"\n",
@@ -2997,6 +3025,7 @@ fn fold_letter(key: &str, shift_held: bool) -> (Cow<'_, str>, bool) {
 #[cfg(test)]
 mod tests {
     mod gestures;
+    mod ring_tint;
     mod scroll;
 
     use std::io::Write;
@@ -5521,6 +5550,7 @@ mod tests {
             "focus_ring_inactive_width",
             "focus_ring_active_color",
             "focus_ring_inactive_color",
+            "focus_ring_app_tint",
             "background_color",
             "corner_radius",
             "corner_profile",

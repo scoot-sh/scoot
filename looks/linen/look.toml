@@ -1,6 +1,8 @@
 # Linen: the light flagship. Warm paper windows on a risograph-print
 # landscape, a paper capsule bar, hairline rings on every window (native:
-# ring-inactive-width 1), one ink-blue accent.
+# ring-inactive-width 1), one ink-blue accent with a quarter of the
+# focused window's app color (ring-tint). Terminals are opaque paper: at
+# 0.92 a busy photo wallpaper ghosted through them as a haze.
 # Pairs with Hearth for a day/night swap.
 schema = 1
 name = "linen"
@@ -40,12 +42,13 @@ terminal-size = 10.5
 [opacity]
 bar = 1.0
 popups = 1.0
-terminal = 0.92
+terminal = 1.0
 
 [shape]
 radius = 14
 ring-width = 2
 ring-inactive-width = 1
+ring-tint = 0.25
 
 [effects]
 shadow = "soft"

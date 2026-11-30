@@ -83,6 +83,18 @@ pub struct OutputSnapshot {
     /// master to lose.
     #[serde(default = "default_live")]
     pub live: bool,
+    /// The layout gap, in logical pixels: the space between windows, from
+    /// the usable area's edges to the windows, and so under a bar. The
+    /// same on every output (`[layout] gap`). A bar and a notification
+    /// daemon set to follow it (scootbar's `margin = "gap"`, scootnotify's
+    /// unset `margin_px`) read it here, so one value spaces the whole
+    /// desktop.
+    ///
+    /// Defaulted rather than required, like `scale` above and for the same
+    /// wire reason, so no `PROTOCOL_VERSION` bump. `None` means the server
+    /// predates the field; a client then uses its own default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gap: Option<u32>,
 }
 
 /// The `scale` an [`OutputSnapshot`] carries when the server predates the

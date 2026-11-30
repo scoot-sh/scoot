@@ -1105,6 +1105,9 @@ impl State {
                 // check this first: the composited frame outlives master,
                 // so a screenshot of a `live: false` output is stale.
                 live: self.tty.as_ref().is_none_or(Tty::is_active),
+                // The gap the layout actually uses (validated, so never
+                // negative), not the configured one.
+                gap: Some(u32::try_from(self.world.config().gap).unwrap_or(0)),
             })
             .collect()
     }

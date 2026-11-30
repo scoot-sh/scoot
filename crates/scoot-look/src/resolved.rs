@@ -85,6 +85,8 @@ pub struct Shape {
     pub radius: i64,
     pub ring_width: i64,
     pub ring_inactive_width: i64,
+    /// `shape.ring-tint`; `None` renders no key.
+    pub ring_tint: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -168,6 +170,7 @@ pub(crate) struct RawShapeAccum {
     pub radius: Option<i64>,
     pub ring_width: Option<i64>,
     pub ring_inactive_width: Option<i64>,
+    pub ring_tint: Option<f64>,
 }
 
 #[derive(Debug, Default)]
@@ -263,6 +266,9 @@ impl Partial {
         }
         if raw.shape.ring_inactive_width.is_some() {
             self.shape.ring_inactive_width = raw.shape.ring_inactive_width;
+        }
+        if raw.shape.ring_tint.is_some() {
+            self.shape.ring_tint = raw.shape.ring_tint;
         }
         if raw.effects.shadow.is_some() {
             self.effects.shadow = raw.effects.shadow.clone();
@@ -419,6 +425,7 @@ impl Partial {
                 radius: self.shape.radius.unwrap_or(0),
                 ring_inactive_width: self.shape.ring_inactive_width.unwrap_or(ring_width),
                 ring_width,
+                ring_tint: self.shape.ring_tint,
             },
             effects: self.effects,
             state: self.state.as_ref().map(crate::ladder::RawState::finish),

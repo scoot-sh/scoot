@@ -143,6 +143,9 @@ fn run_daemon(command: cli::DaemonCommand) -> ExitCode {
         }
         config
     };
+    // `margin = "gap"`: the compositor's real gap, asked once here.
+    let mut config = config;
+    follow_gap(&mut config);
     if command.check {
         return match daemon::check(&config) {
             Ok(()) => print_out("ok\n"),
@@ -158,6 +161,18 @@ fn run_daemon(command: cli::DaemonCommand) -> ExitCode {
             warn(format_args!("scootbar: {error}"));
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Gives every margin that follows the gap (`margin = "gap"`) the
+/// compositor's layout gap, asked over scoot's socket; without an answer
+/// (no scoot, a scoot predating the field) they keep the shared default
+/// ([`scootui::surface::GAP`]) they were parsed with. Nothing is asked
+/// when no margin follows the gap.
+pub(crate) fn follow_gap(config: &mut config::Config) {
+    let follows = config.margin_gap || config.outputs.overrides.iter().any(|each| each.margin_gap);
+    if follows && let Some(gap) = scoot::layout_gap() {
+        config.follow_gap(gap);
     }
 }
 

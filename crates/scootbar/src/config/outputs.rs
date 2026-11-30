@@ -11,7 +11,7 @@ use serde::Deserialize;
 #[cfg(test)]
 mod tests;
 
-use super::{Error, MAX_FONT_SIZE, ids, parse_margin};
+use super::{Error, MAX_FONT_SIZE, MarginSetting, gap_margin, ids, parse_margin};
 use crate::bar::{Edge, Layer, MAX_HEIGHT};
 use crate::layout::{Section, check_placement};
 use crate::policy::{
@@ -161,12 +161,14 @@ fn over(
             ));
         }
     };
-    let margin = match &table.margin {
-        None => None,
-        Some(margin) => Some(
-            parse_margin(margin)
-                .map_err(|message| refusal(path, name, "margin", format_args!("{message}")))?,
-        ),
+    let (margin, margin_gap) = match &table.margin {
+        None => (None, false),
+        Some(margin) => match parse_margin(margin)
+            .map_err(|message| refusal(path, name, "margin", format_args!("{message}")))?
+        {
+            MarginSetting::Fixed(margin) => (Some(margin), false),
+            MarginSetting::Gap => (Some(gap_margin(scootui::surface::GAP)), true),
+        },
     };
     let font_size = match table.font_size {
         None => None,
@@ -219,5 +221,6 @@ fn over(
         },
         font_size,
         modules,
+        margin_gap,
     })
 }

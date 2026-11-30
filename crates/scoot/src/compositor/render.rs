@@ -1713,6 +1713,18 @@ where
         gesture_dx: state.gesture_shift(state.outputs.id_of(output)),
     };
     let now = std::time::Instant::now();
+    // The focused window's app-tinted ring color, settled once per frame
+    // (it recomputes only when the window or its app id changed).
+    let focused = arrangement.and_then(|arranged| arranged.focused).map(|id| {
+        let app_id = state
+            .world
+            .window_info(id)
+            .map_or("", |info| info.app_id.as_str());
+        (id, app_id)
+    });
+    state
+        .decorations
+        .refresh_focus_tint(&state.appearance, focused);
     let ring_elements: Rings<R> = ring_elements(
         &mut state.decorations,
         &state.appearance,
@@ -2072,6 +2084,18 @@ where
     // separate timer. A late frame jumps forward (frames are skipped, never
     // queued); a frame past its deadline snaps.
     let now = std::time::Instant::now();
+    // The focused window's app-tinted ring color, settled once per frame
+    // (it recomputes only when the window or its app id changed).
+    let focused = arrangement.and_then(|arranged| arranged.focused).map(|id| {
+        let app_id = state
+            .world
+            .window_info(id)
+            .map_or("", |info| info.app_id.as_str());
+        (id, app_id)
+    });
+    state
+        .decorations
+        .refresh_focus_tint(&state.appearance, focused);
     let ring_elements: Rings<_> = ring_elements(
         &mut state.decorations,
         &state.appearance,

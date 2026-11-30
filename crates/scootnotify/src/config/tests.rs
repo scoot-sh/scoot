@@ -67,7 +67,8 @@ fn every_key_sets() {
     assert!(!config.dnd_allows_critical);
     assert_eq!(config.width_px, 400);
     assert_eq!(config.max_visible, 3);
-    assert_eq!(config.margin_px, 8);
+    assert_eq!(config.margin_px, Some(8));
+    assert_eq!(config.margin(), 8, "a set margin_px wins over the gap");
     assert_eq!(config.anchor, super::Anchor::BottomLeft);
     assert_eq!(config.output.as_deref(), Some("HDMI-1"));
     assert_eq!(config.body_lines, 3);
@@ -280,4 +281,24 @@ fn an_unset_radius_is_left_to_the_look() {
     assert_eq!(parse(b"").unwrap().radius, None);
     assert_eq!(parse(b"radius = 0\n").unwrap().radius, Some(0));
     assert_eq!(parse(b"radius = 64\n").unwrap().radius, Some(64));
+}
+
+#[test]
+fn an_unset_margin_follows_the_layout_gap_bounded_like_margin_px() {
+    let mut config = super::parse(b"").unwrap();
+    assert_eq!(config.margin_px, None);
+    assert_eq!(config.margin(), scootui::surface::GAP);
+    config.layout_gap = 16;
+    assert_eq!(config.margin(), 16);
+    config.layout_gap = 0;
+    assert_eq!(config.margin(), 0, "a gap of 0 is no gaps");
+    config.layout_gap = u32::MAX;
+    assert_eq!(config.margin(), super::MAX_MARGIN);
+    config.margin_px = Some(5);
+    assert_eq!(config.margin(), 5, "a set margin_px wins");
+}
+
+#[test]
+fn layout_gap_is_never_read_from_the_file() {
+    assert!(super::parse(b"layout_gap = 4\n").is_err());
 }
