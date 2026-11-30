@@ -11,7 +11,13 @@ import type { Look } from "./schema"
 import { resolveExtends, resolveLook, type ResolvedLook } from "./resolve"
 import type { Origin } from "./validate"
 
-/** Looks by name, for a look that `extends` another. */
+/**
+ * Looks by name, for a look that `extends` another. This and the
+ * `resolveExtends` step below exist for parity with wallpaper.rs, which
+ * reads the resolved look (a base's `"bar.opacity"` included). The lab's own
+ * looks are flattened before they reach here (presets and generated looks
+ * carry no `extends`), so no lab caller passes a catalog today.
+ */
 export type Catalog = (name: string) => Look | undefined
 
 /** The look with its `extends` chain merged in (as resolved.rs does), when a catalog is given. */

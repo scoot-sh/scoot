@@ -8,7 +8,7 @@ import { resolveLook } from "../tokens/resolve"
 
 const r = computed(() => resolveLook(state.look))
 const groups = computed(() => [
-  { title: "scoot-look report", note: "Refusing pairs stop `scoot look validate` for shipped and installed looks.", pairs: scootPairs(r.value, state.look) },
+  { title: "scoot-look report", note: "Refusing pairs stop `scoot look validate` for shipped and installed looks; the over-any-wallpaper pairs refuse shipped looks only and warn for installed ones.", pairs: scootPairs(r.value, state.look) },
   { title: "What the desktop draws", note: "Text and state pairs from the bar, launcher and cards.", pairs: labPairs(r.value) },
 ])
 const fails = computed(() => groups.value.flatMap((g) => g.pairs).filter((p) => !p.passWcag))

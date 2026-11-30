@@ -22,6 +22,11 @@ hand: it needs a headless scoot session per look and photo (about 50 s each,
 measured set catches what the analytic model leaves out (a new surface, a
 drawing change).
 
+The script's minimum mark counts (`MIN_MARKS`: bar 4, window 20, cards 20,
+launcher 10, center 10) cover `foreground` marks only. A surface whose quiet
+inks (`dim`, the inactive workspace color, the accent) vanish into a photo
+still passes on those inks; only `foreground` text going missing fails.
+
 ## What to do
 
 - A CI job on changes to `looks/`, `crates/scootbar`, `crates/scootnotify`,

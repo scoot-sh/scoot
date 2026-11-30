@@ -349,18 +349,24 @@ it says to move the text color further from the fill. For example,
 afterglow's bar at 0.8 holds `foreground` at 8.41 and `dim` at 3.03 over
 white; frostline's at 0.68 holds them at 5.45 and 3.00.
 
-> **Symptom:** `scoot look validate`, `apply`, `install` or `sync` prints
-> `warning: NAME: foreground/bar over any wallpaper is 3.54 (needs 4.5):
-> raise [opacity] bar to at least 0.68` (`apply` and `sync` print it as
-> `note: contrast: foreground/bar over any wallpaper is 3.54 (needs 4.5): …`;
-> `scoot-look validate` says `(bar 4.5)` for `(needs 4.5)`). A bright wallpaper, such as a photo, would wash out the bar's
-> text. Set `[opacity] bar` to the value named, or darken the bar's fill.
-> For a shipped look the same pair is an `error:` and the look does not
-> validate.
+> **Symptom:** a warning that `foreground/bar over any wallpaper is 3.54
+> (needs 4.5): raise [opacity] bar to at least 0.68`. Each command words it
+> its own way:
+>
+> - `scoot look validate`: `warning: NAME: foreground/bar over any wallpaper is 3.54 (needs 4.5): raise [opacity] bar to at least 0.68`
+> - `scoot look install`: `note: warning: foreground/bar over any wallpaper is 3.54 (needs 4.5): raise [opacity] bar to at least 0.68`
+> - `scoot look apply` and `sync`: `note: contrast: foreground/bar over any wallpaper is 3.54 (needs 4.5): raise [opacity] bar to at least 0.68`
+> - `scoot-look validate`: `warning: foreground/bar over any wallpaper is 3.54 (bar 4.5): raise [opacity] bar to at least 0.68`
+>
+> A bright wallpaper, such as a photo, would wash out the bar's text. Set
+> `[opacity] bar` to the value named, or darken the bar's fill. For a
+> shipped look the same pair is an `error:` and the look does not validate.
 
 Who a failure of a refusing pair stops depends on who chose the
 look: shipped and installed looks refuse, with the pair and the
-ratio named. A look the user's own configuration produced warns
+ratio named, except the over-any-wallpaper pairs, which refuse shipped
+looks only and warn for installed ones
+([above](#translucent-surfaces-over-any-wallpaper)). A look the user's own configuration produced warns
 and never refuses. The report-only pairs warn for everyone, so
 existing looks keep installing and applying; they only gain
 warnings.
