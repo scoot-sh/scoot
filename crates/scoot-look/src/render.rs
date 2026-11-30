@@ -209,6 +209,11 @@ pub fn render_scoot(look: &ResolvedLook, inputs: &RenderInputs) -> Result<String
     appearance.insert("focus_ring_inactive_color".to_string(), toml_str(&p.border));
     appearance.insert("background_color".to_string(), toml_str(&p.background));
     appearance.insert("corner_radius".to_string(), look.shape.radius.to_string());
+    // Only a look that opts in: one without a tint renders the fragment it
+    // always did.
+    if let Some(tint) = look.shape.ring_tint {
+        appearance.insert("focus_ring_app_tint".to_string(), format!("{tint:?}"));
+    }
     // An opted-out cursor (`RenderInputs::omit_cursor`) leaves no cursor
     // keys at all: the layer then carries no cursor and whatever the
     // compositor already has (its own config, its built-in fallback)

@@ -19,7 +19,7 @@ scootnotify daemon --check --config ./notify.toml
 width_px = 400
 max_visible = 3
 stack = "list"
-margin_px = 12
+# margin_px = 12   (unset: scoot's layout gap)
 anchor = "top-right"
 # output = "HDMI-1"
 body_lines = 5
@@ -55,8 +55,11 @@ edges:
 - `width_px`: the card width in logical pixels. Type: integer, 10 to
   1024. Default: `400`. Example: `width_px = 440`. Reload: `msg reload`.
 - `margin_px`: the stack's distance from the screen edges in logical
-  pixels. Type: integer, 0 to 128. Default: `12`. Example:
-  `margin_px = 24`. Reload: `msg reload`.
+  pixels. Type: integer, 0 to 128. Default: unset, which follows scoot's
+  `[layout] gap` (12 by default, capped at 128), so the stack's top and
+  right edges line up with the windows'. Example: `margin_px = 24`.
+  Reload: `msg reload`, which also asks scoot for its gap again. Without
+  scoot to ask (another compositor) an unset margin is 12.
 - `anchor`: the screen corner. Type: `top-left`, `top-right`,
   `bottom-left` or `bottom-right`. Default: `top-right`. Example:
   `anchor = "bottom-right"`. Reload: `msg reload`.
@@ -534,8 +537,8 @@ card keeps its default.
 | `solid` | The `surface` color, flat. The default. |
 | `gradient` | Light at the top. On a dark `surface` the top edge is lightened about 10% toward white and fades to `surface` at the bottom; on a light one the bottom is darkened about 8%. The card keeps the look's `opacity.popups`. |
 
-The shadow's room comes out of `margin_px`: with the default 12 px
-margin and `soft`, a top-right stack sits 12 px from the screen edge, as
+The shadow's room comes out of the margin: with a 12 px margin (scoot's
+default gap) and `soft`, a top-right stack sits 12 px from the screen edge, as
 it does without a shadow (a stack anchored to the bottom needs 16 px). A margin smaller than the room moves the cards that
 much further in, since a surface cannot start off screen. The shadow
 falls outside the cards only (a translucent card does not show its own

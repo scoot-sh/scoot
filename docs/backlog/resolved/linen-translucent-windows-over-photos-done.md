@@ -1,9 +1,10 @@
 ---
 title: "Linen's translucent windows look milky over busy or saturated photos"
-status: "open"
-area: "core"
-priority: "low"
+status: "resolved"
+area: "resolved"
+priority: null
 blocked: null
+resolved: "2026-11-30"
 ---
 
 # Linen's translucent windows look milky over busy or saturated photos
@@ -32,3 +33,15 @@ flat alpha.
 ## Not in this ticket
 
 Afterglow's dark windows (0.88), which darken a photo rather than wash it out.
+
+## Resolution
+
+Decided in design-push item 2w (windows on the shared surface language):
+Linen's terminals are opaque paper, `[opacity] terminal = 1.0`. Compared
+in the default-desktop rig over the busy and saturated photos at 0.92 and
+1.0 (`scripts/default-desktop-shot.sh linen` with `WALLPAPER=`): at 0.92
+the photo shows through as a tinted haze behind the text; at 1.0 the
+windows read as clean paper and the photo stays where it belongs, around
+them. A higher alpha only weakens the haze, and a scrim tint toward the
+background is the same paper at more cost. Afterglow's dark windows (0.88)
+are unchanged, as the ticket said.

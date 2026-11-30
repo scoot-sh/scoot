@@ -146,6 +146,7 @@ fn an_outputs_policy_change_is_not_style_only() {
             bar: crate::policy::BarOverride::default(),
             font_size: Some(20),
             modules: None,
+            margin_gap: false,
         });
     });
     assert!(!style_only(&old, &new));

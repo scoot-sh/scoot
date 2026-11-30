@@ -39,6 +39,10 @@
 #              photo would). The file is only read by scootbg and
 #              `scootbg sample-image`: never executed, never copied out.
 #   LOOKS_DIR  the looks catalog (default: looks/ beside this script)
+#   GAP        a layout gap to compare against the default: writes
+#              `[layout] gap = GAP` to the scratch scoot config, the one
+#              setting the bar's inset and the notification stack follow
+#              (no longer zero-config; unset leaves no config file at all)
 #   MEASURE    `1` also writes what lab/scripts/photo-contrast.mjs reads
 #              to measure text contrast on the composited pixels: each
 #              surface shot over exactly what lies under it
@@ -128,6 +132,11 @@ case "$DBUS_SESSION_BUS_ADDRESS" in
 esac
 i=0; until [ -S "$RT/bus" ]; do i=$((i + 1)); [ $i -lt 50 ] || { echo "default-desktop-shot: the private bus did not start"; exit 1; }; sleep 0.1; done
 
+if [ -n "${GAP:-}" ]; then
+  case "$GAP" in *[!0-9]*|'') echo "default-desktop-shot: GAP takes a whole number"; exit 2 ;; esac
+  mkdir -p "$XDG_CONFIG_HOME/scoot"
+  printf '[layout]\ngap = %s\n' "$GAP" >"$XDG_CONFIG_HOME/scoot/config.toml"
+fi
 APPLY=$LOOK
 if [ "$LOOK" = from-image ]; then
   [ -n "${WALLPAPER:-}" ] || { echo "default-desktop-shot: LOOK from-image needs WALLPAPER"; exit 2; }

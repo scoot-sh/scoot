@@ -9,6 +9,7 @@
 // must show the look's palette as you edit it.
 
 import { parse } from "smol-toml"
+import { GAP } from "./surface"
 import type { LeafKind } from "./schema"
 
 export interface DesktopConfig {
@@ -27,6 +28,8 @@ export interface DesktopConfig {
     edge: "top" | "bottom"
     height: number
     margin: [number, number, number, number]
+    /** `margin = "gap"`: the margin is the layout gap on every side (scootbar `Config::follow_gap`); `margin` then holds what it resolved to. */
+    marginGap: boolean
     radius?: number
     popupRadius?: number
     opacity?: number
@@ -57,13 +60,14 @@ export interface DesktopConfig {
     icons: Record<string, string>
   }
   launcher: { widthEm: number; rows: number }
-  notify: { widthPx: number; borderPx: number; marginPx: number }
+  /** `marginGap`: notify.toml sets no `margin_px`, so the stack follows the layout gap (scootnotify `Config::margin`); `marginPx` then holds what it resolved to. */
+  notify: { widthPx: number; borderPx: number; marginPx: number; marginGap: boolean }
 }
 
 /** scootui / scootbar / scoot-core defaults with the bare bar layout. */
 export function defaultDesktop(): DesktopConfig {
   return {
-    layout: { gap: 12, columnWidths: [1 / 3, 1 / 2, 2 / 3], defaultColumn: 1 },
+    layout: { gap: GAP, columnWidths: [1 / 3, 1 / 2, 2 / 3], defaultColumn: 1 },
     animation: { enabled: false, durationMs: 150, easing: "ease-out" },
     terminalAlpha: null,
     terminalPad: [2, 2],
@@ -72,6 +76,7 @@ export function defaultDesktop(): DesktopConfig {
       edge: "top",
       height: 28,
       margin: [0, 0, 0, 0],
+      marginGap: false,
       ws: {},
       titleMaxWidth: 480,
       networkText: true,
@@ -82,7 +87,23 @@ export function defaultDesktop(): DesktopConfig {
       icons: {},
     },
     launcher: { widthEm: 40, rows: 10 },
-    notify: { widthPx: 360, borderPx: 2, marginPx: 12 },
+    notify: { widthPx: 360, borderPx: 2, marginPx: GAP, marginGap: true },
+  }
+}
+
+/**
+ * The desktop with every gap-following margin resolved from `layout.gap`,
+ * as the apps resolve them at start-up and on reload: the bar's
+ * `margin = "gap"` on every side (scootbar), an unset `margin_px` (scootnotify,
+ * capped at 128 like its own). What the scene draws from.
+ */
+export function followGap(d: DesktopConfig): DesktopConfig {
+  const gap = Math.max(0, d.layout.gap)
+  if (!d.bar.marginGap && !d.notify.marginGap) return d
+  return {
+    ...d,
+    bar: d.bar.marginGap ? { ...d.bar, margin: [gap, gap, gap, gap] } : d.bar,
+    notify: d.notify.marginGap ? { ...d.notify, marginPx: Math.min(gap, 128) } : d.notify,
   }
 }
 
@@ -90,7 +111,8 @@ export function defaultDesktop(): DesktopConfig {
  * CSS-order margin, as scootbar reads `bar.margin` (scootui `Margin::parse`):
  * one whole number, or a string of one to four whole numbers separated by
  * commas with no spaces. Anything else throws, so a desktop file the real
- * bar would refuse is reported instead of drawn.
+ * bar would refuse is reported instead of drawn. `"gap"` is read by
+ * `desktopFromExamples` before this.
  */
 export function parseMargin(v: unknown): [number, number, number, number] {
   if (typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 1024) return [v, v, v, v]
@@ -121,7 +143,11 @@ export function desktopFromExamples(files: { scoot?: string; bar?: string; foot?
     const nt = parse(files.notify) as T
     d.notify.widthPx = clampInt(nt.width_px, 1, 4096) ?? d.notify.widthPx
     d.notify.borderPx = clampInt(nt.border_px, 0, 8) ?? d.notify.borderPx
-    d.notify.marginPx = clampInt(nt.margin_px, 0, 1024) ?? d.notify.marginPx
+    const margin = clampInt(nt.margin_px, 0, 128)
+    if (margin !== undefined) {
+      d.notify.marginPx = margin
+      d.notify.marginGap = false
+    }
   }
   if (files.scoot) {
     const s = parse(files.scoot) as T
@@ -143,7 +169,11 @@ export function desktopFromExamples(files: { scoot?: string; bar?: string; foot?
     d.bar.right = (b.right as string[]) ?? []
     if (bar.edge === "bottom") d.bar.edge = "bottom"
     d.bar.height = n(bar.height) ?? d.bar.height
-    if (bar.margin !== undefined) d.bar.margin = parseMargin(bar.margin)
+    if (bar.margin === "gap") {
+      d.bar.marginGap = true
+      const g = d.layout.gap
+      d.bar.margin = [g, g, g, g]
+    } else if (bar.margin !== undefined) d.bar.margin = parseMargin(bar.margin)
     d.bar.radius = n(bar.radius)
     d.bar.popupRadius = n(bar["popup-radius"])
     d.bar.opacity = n(bar.opacity)
@@ -227,5 +257,7 @@ export const DESKTOP_LEAVES: Readonly<Record<string, DesktopLeaf>> = {
   "launcher.rows": { kind: int(1, 64) },
   "notify.widthPx": { kind: int(1, 4096) },
   "notify.borderPx": { kind: int(0, 8) },
-  "notify.marginPx": { kind: int(0, 1024) },
+  "notify.marginPx": { kind: int(0, 128) },
+  "bar.marginGap": { kind: { type: "bool" } },
+  "notify.marginGap": { kind: { type: "bool" } },
 }

@@ -109,8 +109,21 @@ logo. Each is cheap because it touches few pixels, or none per frame.
   searched per look to a readable lightness: the notification tile, halo,
   wash and first button, the notification center's group tile and header
   wash, the launcher's letter tiles and its selected row's wash, and chat
-  avatars in the lab. A focus ring tinted with the app's color was
-  evaluated (`gap:ring-app-tint`) and not shipped: see the fidelity list.
+  avatars in the lab, and (since design-push 2w) the focused window's ring:
+  its OKLCH hue turns toward the app's hue along the shorter way round, at
+  the accent's own lightness and chroma (`shape.ring-tint`, twins
+  `rotate_toward_hue` / `rotateTowardHue`), so it never passes through gray
+  and its contrast holds: across the twelve hues, against the inactive
+  hairline, the window and the background, it stays within 4% of the
+  accent's in Afterglow (1.5% below to 3.7% above) and within 5.4% in
+  Linen (4.8% below to 5.4% above; against the hairline 5.00-5.53:1 where
+  the accent has 5.25:1). Chosen on the
+  twelve-hue sweep as the strongest tint where every hue still reads as a
+  variant of the look: Afterglow 0.25 (coral to amber, gold or pink; at
+  0.35 the teal-side hues reach an olive gold the gradient does not have),
+  Linen 0.35 (ink blue to violet or teal; at 0.5 the warm-side hues turn
+  plum). The bar's active workspace and the launcher caret keep the plain
+  accent.
 - **One surface language** (native since design-push 2u). Every floating
   surface takes its spacing and radii from `scootui::surface` (twin
   `src/tokens/surface.ts`): an 8 px step, 16 px pad on cards and the
@@ -120,8 +133,15 @@ logo. Each is cheap because it touches few pixels, or none per frame.
   the blur path will read.
 - **One shape language.** Status and inputs are capsules (bar, launcher
   field, notification pill, agent chip); content is a rounded rectangle with
-  concentric nested radii (`gap:concentric-radii`, free); the floating bar
-  sits half a window gap from the top and aligns with the windows.
+  concentric nested radii (`gap:concentric-radii`, free).
+- **One gap** (native since design-push 2w). The desktop sits on one
+  space, scoot's `[layout] gap` (12 by default): between windows, around
+  them, under the bar, the bar's own inset (`margin = "gap"`) and the
+  notification stack's (an unset `margin_px`), so the cards' top and right
+  edges line up with the windows'. Setting `gap` once moves all of them;
+  `0` is a flush desktop. Inspired by Hokum's calm spacing; scoot's own
+  part is that one setting drives every surface, measured
+  (`scripts/gap-measure.mjs`), not matched by hand.
 
 ## Flagships
 
@@ -133,7 +153,7 @@ recognize, and what they would gain.
 Warm graphite (`#1c1b1a`, text `#ece8e1`), one clay accent (`#d97a54`) for
 the focus ring and the active workspace, Inter in the shell, a capsule bar
 of islands. Wallpaper: desert spires against a banded ember sun, the first
-stars, dunes with print dots. Native: 16 px gaps, 2 px clay ring and 1 px
+stars, dunes with print dots. Native: the one 12 px gap, 2 px clay ring and 1 px
 inactive rings, foot at 0.9 alpha.
 
 - Mac: recognizes the bar on top with the clock at the right, a centered
@@ -149,7 +169,8 @@ inactive rings, foot at 0.9 alpha.
 
 The light flagship: warm paper (`#f7f2ea`), ink text (`#1d2433`) and one
 ink-blue accent (`#2f5596`, 7:1 for white text), 1 px hairline rings on
-every window, a paper capsule bar. Wallpaper: risograph hills in ink blue on
+every window, opaque paper terminals (a photo wallpaper stays around the
+windows, never behind the text), a paper capsule bar. Wallpaper: risograph hills in ink blue on
 paper, a coral sun with print dots and rings, a white house and cypresses on
 the ridge, birds. Pairs with Hearth for a day/night switch.
 
@@ -164,7 +185,7 @@ the ridge, birds. Pairs with Hearth for a day/night switch.
 
 The r/unixporn tiled look: deep indigo (`#16161f`), periwinkle accent
 (`#7da6ff`) and a Tokyo Night-derived terminal palette, crisp 2 px rings on
-every window, 10 px gaps, a floating mono bar, terminals at 0.86 alpha.
+every window, the one 12 px gap, a floating mono bar, terminals at 0.86 alpha.
 Wallpaper: green-to-magenta aurora curtains (columns of light again) over a
 crisp low-poly range with lit crest lines, a crescent moon, and a lake
 mirroring all of it. Aspirational adds a periwinkle-to-violet gradient ring
@@ -181,7 +202,8 @@ The wallpaper owns one gradient, lavender to coral to amber
 ([`gradient.json`](../looks/afterglow/gradient.json), pinned into the scene
 spec and tested), with a banded poster sun ringed with ripples and swells
 darkening toward the bottom. The accent (`#fd8c60`) is computed from it.
-Dark cards float on it with 24 px gaps; the bar is a full-width capsule at
+Dark cards float on it on the one 12 px gap, the focused ring turns its
+hue a quarter of the way toward its app's; the bar is a full-width capsule at
 0.8 opacity natively, baked glass (`gap:wallpaper-preblur`) in aspirational.
 
 - Mac: recognizes a vivid wallpaper behind calm dark windows. Gains an

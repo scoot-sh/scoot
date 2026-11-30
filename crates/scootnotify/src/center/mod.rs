@@ -200,7 +200,7 @@ impl Center {
             width: self.config.center.width_px,
             edge: edge.unwrap_or(self.config.center.edge),
             side: self.config.center.side,
-            margin: self.config.margin_px,
+            margin: self.config.margin(),
             output: output.map(str::to_owned),
             pad: room,
         };

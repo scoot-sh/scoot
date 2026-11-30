@@ -7,7 +7,7 @@ import { computed, inject, provide, type ComputedRef, type InjectionKey } from "
 import type { GapId } from "../fidelity"
 import { state, drawnGaps, assetUrl, type FidelityMode } from "../state"
 import { rgba } from "../tokens/color"
-import type { DesktopConfig } from "../tokens/desktop"
+import { followGap, type DesktopConfig } from "../tokens/desktop"
 import { builtInBar } from "../tokens/default-bar"
 import type { LabExt } from "../tokens/lab-ext"
 import {
@@ -73,12 +73,15 @@ export function fontStack(family: string, kind: "ui" | "mono" | "sans"): string 
 }
 
 /** Everything a desktop draws with, in the current fidelity mode (or `mode`). */
-export function buildTheme(look: Look, desktop: DesktopConfig, basePreset: string, mode: FidelityMode = state.fidelity): Theme {
+export function buildTheme(look: Look, given: DesktopConfig, basePreset: string, mode: FidelityMode = state.fidelity): Theme {
+  // The one gap: margins set to follow it resolve from layout.gap here, as
+  // scootbar and scootnotify resolve them from scoot's answer.
+  const desktop = followGap(given)
   const r = resolveLook(look)
   const comp = compositorLook(look, r)
   // "default": the bar with no bar.toml (scootbar's built-in default), the
   // look over it; else the preset's own bar.toml.
-  const bar = barLook(look, r, state.barLayout === "default" ? { ...desktop, bar: builtInBar() } : desktop)
+  const bar = barLook(look, r, state.barLayout === "default" ? followGap({ ...desktop, bar: builtInBar() }) : desktop)
   const launch = launchLook(look, r)
   const notify = notifyLook(look, r)
   const gaps = drawnGaps(look, mode)

@@ -94,7 +94,7 @@ jobs:
   #                           macos=true  (macOS)
   #   crates/scoot-version/ -> scoot, macos, scootbg and scootbar: the label
   #                           those three binaries print
-  #   crates/scoot-core/   -> scoot, macos, scootbg, scootbar, scootnotify and portal too:
+  #   crates/scoot-core/   -> scoot, macos, scootbg, scootbar, scootlaunch, scootnotify and portal too:
   #                           the leaf every parser depends on (checked by
   #                           scripts/check-ci-filters.py from cargo metadata)
   #   vm/compositor-deps.nix -> every Linux cargo job (it feeds nix/dev-shell.nix
@@ -359,6 +359,11 @@ jobs:
                 docs/examples/*/launch.toml | docs/examples/*/notify.toml)
                   lab=true ;;
                 *.md | docs/* | dev/*) ;;
+                # The ring-tint sweep scoot-look's app_color test and the
+                # design lab's signature test both read: a change runs both.
+                lab/tests/fixtures/ring-tint-sweep.json)
+                  look=true
+                  lab=true ;;
                 # The design lab (lab/): its own job, nothing else reads it.
                 lab/*)
                   lab=true ;;
@@ -420,13 +425,16 @@ jobs:
                   lab=true ;;
                 # scoot-core is the leaf everything parses through: scoot and
                 # scootctl directly, scoot-ipc (and through it scootbg,
-                # scootbar, scootnotify and portal). Fans out like scoot-ipc
-                # (checked by scripts/check-ci-filters.py from cargo metadata).
+                # scootbar, scootnotify and portal), and scootui's tests
+                # (a dev-dependency pinning surface::GAP to the core's
+                # default gap), so scootlaunch, which runs on scootui, too.
+                # Checked by scripts/check-ci-filters.py from cargo metadata.
                 crates/scoot-core/*)
                   scoot=true
                   macos=true
                   scootbg=true
                   scootbar=true
+                  scootlaunch=true
                   scootnotify=true
                   portal=true ;;
                 # The typo guesser and docs URL behind every binary's

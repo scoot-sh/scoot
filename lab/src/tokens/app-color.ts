@@ -9,7 +9,7 @@
 // notification center's group tiles and wash; the launcher's letter tiles
 // and its selected row's wash.
 
-import { contrastRatio, mix as mix255, oklchToHex } from "./color"
+import { contrastRatio, hexToOklch, mix as mix255, oklchToHex } from "./color"
 import { WASH_ALPHA, washReach } from "./surface"
 
 /**
@@ -117,4 +117,39 @@ export function rowWash(color: AppColor | null, selection: string, ink: string, 
     if (contrastRatio(ink, mix255(selection, color.fill, at)) >= 4.5) return { color: color.fill, alpha }
   }
   return null
+}
+
+/** app_color.rs hue_delta: the shortest signed angle from `from` to `to`, degrees (-180..180]. */
+function hueDelta(from: number, to: number): number {
+  const d = (to - from) % 360
+  return d > 180 ? d - 360 : d <= -180 ? d + 360 : d
+}
+
+/** app_color.rs wrap_hue: a hue wrapped into 0..360. */
+function wrapHue(h: number): number {
+  const w = h % 360
+  return w < 0 ? w + 360 : w
+}
+
+/**
+ * The accent turned toward `hue` (OKLCH degrees) along the short arc by
+ * `t`, at the accent's own lightness and chroma: the focused ring's share
+ * of its app (`shape.ring-tint`). Never through gray; the gamut map lowers
+ * the chroma only where the turned hue cannot hold it; a hue that is not
+ * finite returns `accent`. app_color.rs
+ * rotate_toward_hue is the twin (tests/fixtures/ring-tint-sweep.json pins
+ * both).
+ */
+export function rotateTowardHue(accent: string, hue: number, t: number): string {
+  if (!Number.isFinite(hue)) return accent
+  const k = Number.isNaN(t) ? 0 : Math.max(0, Math.min(1, t))
+  const { l, c, h } = hexToOklch(accent)
+  const turned = wrapHue(h + hueDelta(h, wrapHue(hue)) * k)
+  return oklchToHex({ l, c, h: turned })
+}
+
+/** The focused ring for `app` (decorations.rs tinted_ring_color): the accent turned toward the app's hue by `t`; the accent itself for an empty name or no tint. */
+export function tintedRing(accent: string, app: string, t: number): string {
+  if (!(t > 0) || !app.trim()) return accent
+  return rotateTowardHue(accent, appHue(app), t)
 }

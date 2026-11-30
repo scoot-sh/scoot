@@ -299,6 +299,9 @@ impl Responder<'_> {
         self.given
             .overlay(&mut config)
             .map_err(|error| error.to_string())?;
+        // The gap may have changed since start-up: asked again, keeping
+        // the applied one when scoot does not answer.
+        crate::follow_gap(&mut config, self.last.followed_gap());
         self.apply(config)?;
         // Committed only once the reload is known good: a refused reload
         // (a flag clash above, a font that vanished in `stage`) leaves
@@ -327,6 +330,7 @@ impl Responder<'_> {
         self.given
             .overlay(&mut config)
             .map_err(|error| error.to_string())?;
+        crate::follow_gap(&mut config, self.last.followed_gap());
         self.apply(config)?;
         *self.look = pending.look;
         for note in pending.notes {

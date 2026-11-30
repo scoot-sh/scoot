@@ -190,17 +190,6 @@ export const GAPS = [
     rendered: true,
   },
   {
-    id: "ring-app-tint",
-    title: "Focus ring in the app's color",
-    description:
-      "The focused window's ring takes a share of its app's color (the shared app color). Evaluated for the app-color PR and not shipped: the ring keeps the look's focus color, which the bar's active workspace and the launcher caret share.",
-    cost: "free",
-    cheaperPath: "The compositor already reads scoot-look; one app_color lookup per focus change, painted into the existing ring strips.",
-    tokens: ["lab.ring-tint"],
-    surfaces: ["windows"],
-    rendered: true,
-  },
-  {
     id: "hairline",
     title: "Alpha hairlines",
     description:
@@ -258,7 +247,7 @@ export const GAPS = [
   {
     id: "window-shadow",
     title: "Window shadows",
-    description: "Drop shadows under tiled or floating windows. The compositor draws none.",
+    description: "Drop shadows under tiled or floating windows, the look's shadow preset as the bar, launcher and cards cast it. The compositor draws none (docs/backlog/core/window-shadows.md: the one part of design-push 2w left out, for its per-frame cost on the pixman path).",
     cost: "moderate",
     cheaperPath:
       "9-slice corner and edge strips built once per (radius, blur), painted on damage, never under the opaque window; floating windows only.",
@@ -445,7 +434,8 @@ export function isGapId(id: string): id is GapId {
 export const NATIVE_EFFECTS = [
   "Solid fills, flat alpha (bar opacity, popup/card/launcher opacity, terminal alpha)",
   "Rounded rects with anti-aliased corners (bar, popups, launcher, cards)",
-  "Focus ring outside the window, solid, snaps on focus change",
+  "Focus ring outside the window, solid, snaps on focus change; the focused ring's OKLCH hue turns shape.ring-tint of the way toward its window's app hue at the accent's lightness and chroma (decorations.rs tinted_ring_color, scoot-look rotate_toward_hue; tests/fixtures/ring-tint-sweep.json pins the two byte for byte)",
+  "One gap (scootui surface.rs GAP, scoot [layout] gap): between windows, around them, under the bar, the bar's inset (bar.margin = \"gap\") and the notification stack's (an unset margin_px), so cards line up with the windows' top and right edges",
   "Rounded window corners as a 1 px staircase",
   "Vertical 2-stop gradient fill (effects.fill = gradient, ±26/20 shift)",
   "Shadow presets soft / deep / glow per surface (no window shadows)",

@@ -42,7 +42,7 @@ const TABLES: Record<string, Record<string, FieldType>> = {
     nix: "strmap",
   },
   opacity: { bar: "number", popups: "number", terminal: "number" },
-  shape: { radius: "int", "ring-width": "int", "ring-inactive-width": "int" },
+  shape: { radius: "int", "ring-width": "int", "ring-inactive-width": "int", "ring-tint": "number" },
   effects: { shadow: "string", fill: "string", motion: "string", "motion-duration-ms": "int", "motion-bounce": "number" },
   cursor: { theme: "string", size: "int", accent: "string", body: "string" },
   wallpaper: { image: "string", color: "string", mode: "string", fill: "string", sha256: "string", transition: "string" },

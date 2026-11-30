@@ -51,6 +51,33 @@ fn scoot_fragment() {
 }
 
 #[test]
+fn a_ring_tint_renders_only_when_the_look_sets_one() {
+    let frag = render_scoot(&moonrise(), &inputs()).expect("renders");
+    assert!(
+        !frag.contains("focus_ring_app_tint"),
+        "no tint, no key:\n{frag}"
+    );
+    let mut look = moonrise();
+    look.shape.ring_tint = Some(0.25);
+    let frag = render_scoot(&look, &inputs()).expect("renders");
+    assert!(frag.contains("focus_ring_app_tint = 0.25"), "{frag}");
+    let parsed: toml::Value = toml::from_str(&frag).expect("fragment is TOML");
+    assert_eq!(
+        parsed["appearance"]["focus_ring_app_tint"].as_float(),
+        Some(0.25)
+    );
+    assert!(
+        crate::check_app_value(
+            "scoot",
+            "appearance.focus_ring_app_tint",
+            &parsed["appearance"]["focus_ring_app_tint"]
+        )
+        .is_none(),
+        "the rendered key passes the allowlist it is checked against"
+    );
+}
+
+#[test]
 fn color_wallpaper_carries_no_image_keys() {
     // `mode` and `fill` apply to an image only: scootbg refuses them
     // beside a color (`ImageOnly`), so a color wallpaper renders `color`

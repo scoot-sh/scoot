@@ -182,11 +182,12 @@ pub fn serve(config_path: Option<&str>, font_path: Option<&str>) -> i32 {
 /// Loads `path`, or the defaults when it is missing (a missing file is
 /// the defaults, not an error): `Err` only for a present-but-bad file.
 fn load_or_defaults(path: &std::path::Path) -> Result<Config, String> {
-    match std::fs::read(path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
-        Err(error) => Err(format!("cannot read {}: {error}", path.display())),
-        Ok(bytes) => config::parse(&bytes),
-    }
+    let config = match std::fs::read(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Config::default(),
+        Err(error) => return Err(format!("cannot read {}: {error}", path.display())),
+        Ok(bytes) => config::parse(&bytes)?,
+    };
+    Ok(config.follow_gap(None))
 }
 
 /// Where the id reservation lives:

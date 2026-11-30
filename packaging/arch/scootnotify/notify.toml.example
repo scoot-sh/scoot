@@ -9,7 +9,7 @@
 # stopped) and the bus still serves.
 width_px = 360
 max_visible = 5
-margin_px = 12
+# margin_px = 12   # unset: follows scoot's [layout] gap (12 by default)
 anchor = "top-right"
 # output = "HDMI-1"
 body_lines = 5

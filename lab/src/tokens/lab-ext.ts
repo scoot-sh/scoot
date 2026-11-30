@@ -63,8 +63,6 @@ export interface LabExt {
   parallax?: number
   /** Inner-glow alpha of the focus ring, 0..0.6. */
   "ring-glow"?: number
-  /** How much of the focused window's app color the focus ring takes, 0..0.5 (evaluated for the app-color PR, not shipped). */
-  "ring-tint"?: number
   /** Strip glyph in notification headers pointing at the sender's column. */
   "notify-origin"?: boolean
   /** The agent's cursor, ring and bar chip color. */
@@ -127,7 +125,6 @@ export const LAB_LEAVES: LabLeaf[] = [
   { key: "color-emoji", gap: "color-emoji", kind: "bool", help: "color emoji in notification text" },
   { key: "parallax", gap: "wallpaper-parallax", kind: "float", min: 0, max: 0.5, step: 0.01, help: "wallpaper scroll / strip scroll" },
   { key: "ring-glow", gap: "ring-glow", kind: "alpha", min: 0, max: 0.6, step: 0.02, help: "inner line of the focus ring" },
-  { key: "ring-tint", gap: "ring-app-tint", kind: "alpha", min: 0, max: 0.5, step: 0.05, help: "focused ring takes this much of the window's app color" },
   { key: "notify-origin", gap: "notify-origin", kind: "bool", help: "column glyph in notification headers" },
   { key: "agent-color", gap: "agent-presence", kind: "color", help: "agent cursor, ring and chip" },
   { key: "launcher-style", gap: "spotlight-launcher", kind: "enum", options: ["native", "spotlight"], help: "spotlight = upper third, large field" },

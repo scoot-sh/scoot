@@ -383,7 +383,9 @@ impl Responder<'_> {
     /// them. `Err` is the reply, and the running daemon stands exactly as
     /// it was: the store moves only after both halves validate.
     fn reload(&mut self) -> Result<(), String> {
-        let config = read_or_defaults(self.config_path)?;
+        // The running gap, kept when scoot does not answer this reload.
+        let last = self.server.store().config().layout_gap;
+        let config = read_or_defaults(self.config_path, last)?;
         // A file with `look = false` themes with the built-ins; flipping
         // it back on re-reads the layer on the next reload.
         let (mut look, mut notes) = if config.look {
@@ -461,10 +463,13 @@ fn reload_layer_applied(state: Option<&Path>) -> Result<(Look, Vec<String>), Str
 
 /// Reads the config file, or the defaults when it is missing (as at
 /// startup): `Err` only for a present-but-bad file.
-fn read_or_defaults(path: &PathBuf) -> Result<Config, String> {
-    match std::fs::read(path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
-        Err(error) => Err(format!("cannot read {}: {error}", path.display())),
-        Ok(bytes) => config::parse(&bytes),
-    }
+fn read_or_defaults(path: &PathBuf, last_gap: u32) -> Result<Config, String> {
+    let config = match std::fs::read(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Config::default(),
+        Err(error) => return Err(format!("cannot read {}: {error}", path.display())),
+        Ok(bytes) => config::parse(&bytes)?,
+    };
+    // The gap may have changed since start-up: asked again, keeping the
+    // running one when scoot does not answer.
+    Ok(config.follow_gap(Some(last_gap)))
 }

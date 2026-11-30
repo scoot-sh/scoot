@@ -27,7 +27,7 @@ describe("nix printer", () => {
   })
   it("maps the bar to bar.toml's own keys", () => {
     const b = barSettings(presetByName("hearth")!.desktop)
-    expect(b.bar).toMatchObject({ height: 36, margin: "8,16,0,16", radius: 18 })
+    expect(b.bar).toMatchObject({ height: 36, margin: "gap", radius: 18 })
     expect(Object.keys(b)).toEqual(expect.arrayContaining(["left", "center", "right", "bar", "workspaces"]))
   })
   it("look.nix imports its own folder and declares the look", () => {

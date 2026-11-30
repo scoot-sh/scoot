@@ -5,6 +5,8 @@
 
 import { mix as mix255 } from "./color"
 
+/** The desktop's one gap, logical px: between and around windows, under the bar, the bar's inset and the card stack's (scoot-core's default layout gap). */
+export const GAP = 12
 /** The spacing step, logical px. */
 export const STEP = 8
 /** A floating surface's content pad: two steps (cards, center). */

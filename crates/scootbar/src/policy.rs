@@ -120,6 +120,9 @@ pub struct Override {
     /// `[bar] font-size`.
     pub font_size: Option<u32>,
     pub modules: Option<Sections>,
+    /// `margin = "gap"` in this output's table: its margin follows the
+    /// compositor's layout gap (see `Config::follow_gap`).
+    pub margin_gap: bool,
 }
 
 /// The `outputs` list and the overrides.

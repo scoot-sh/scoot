@@ -129,7 +129,7 @@ edge = "top"
 side = "right"
 ```
 
-The panel sits `margin_px` from the bar's edge and its side, like the
+The panel sits the stack's margin (`margin_px`, else scoot's layout gap) from the bar's edge and its side, like the
 cards, and draws with the cards' look: their surface, ring, radius,
 shadow, fonts and per-app accents. It slides in with the look's
 `[effects] motion` (`motion = "none"` opens it at once); scoot has no

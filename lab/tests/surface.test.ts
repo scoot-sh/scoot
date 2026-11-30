@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
-import { CONTROL_RADIUS, FROSTED, PAD, PAD_COMPACT, RADIUS, ROW_INSET, ROW_RADIUS, STEP, WASH_ALPHA, WASH_REACH_PCT, washAt, washReach } from "../src/tokens/surface"
+import { CONTROL_RADIUS, FROSTED, GAP, PAD, PAD_COMPACT, RADIUS, ROW_INSET, ROW_RADIUS, STEP, WASH_ALPHA, WASH_REACH_PCT, washAt, washReach } from "../src/tokens/surface"
 import { appColor, rowWash } from "../src/tokens/app-color"
 import { contrastRatio, mix } from "../src/tokens/color"
 import { PRESETS } from "../src/tokens/presets"
@@ -16,6 +16,7 @@ const konst = (name: string) => {
 
 describe("the shared surface tokens (twin of crates/scootui/src/surface.rs)", () => {
   it("keeps surface.rs's numbers", () => {
+    expect(GAP).toBe(konst("GAP"))
     expect(STEP).toBe(konst("STEP"))
     expect(PAD).toBe(konst("PAD"))
     expect(PAD_COMPACT).toBe(konst("PAD_COMPACT"))

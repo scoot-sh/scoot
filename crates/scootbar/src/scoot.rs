@@ -97,23 +97,7 @@ fn send_to(path: &Path, action: ScootAction) -> Result<(), String> {
 /// take this path: they are built by hand like `quit`'s, checked against
 /// `scoot-ipc`'s encoding in its tests.
 pub(crate) fn send_line(path: &Path, line: &str, name: &str) -> Result<(), String> {
-    let cannot =
-        |e: &dyn std::fmt::Display| format!("cannot reach scoot at {}: {e}", path.display());
-    let address = SocketAddrUnix::new(path).map_err(|e| cannot(&e))?;
-    let fd = socket_with(
-        AddressFamily::UNIX,
-        SocketType::STREAM,
-        SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
-        None,
-    )
-    .map_err(|e| cannot(&e))?;
-    connect(&fd, &address).map_err(|e| cannot(&e))?;
-    let stream = UnixStream::from(fd);
-    stream
-        .set_nonblocking(false)
-        .and_then(|()| stream.set_read_timeout(Some(TIMEOUT)))
-        .and_then(|()| stream.set_write_timeout(Some(TIMEOUT)))
-        .map_err(|e| cannot(&e))?;
+    let stream = open(path)?;
     match (&stream).write_all(line.as_bytes()) {
         Ok(()) => {}
         // Scoot closed first: it is going away.
@@ -134,6 +118,78 @@ pub(crate) fn send_line(path: &Path, line: &str, name: &str) -> Result<(), Strin
         Err(e) if gone(&e) => Ok(()),
         Err(e) => Err(format!("scoot did not answer {name}: {e}")),
     }
+}
+
+/// A connection to the scoot listening at `path`: connected without
+/// blocking (a full accept queue is "scoot is busy", not a wait), then
+/// blocking with [`TIMEOUT`] on each read and write.
+fn open(path: &Path) -> Result<UnixStream, String> {
+    let cannot =
+        |e: &dyn std::fmt::Display| format!("cannot reach scoot at {}: {e}", path.display());
+    let address = SocketAddrUnix::new(path).map_err(|e| cannot(&e))?;
+    let fd = socket_with(
+        AddressFamily::UNIX,
+        SocketType::STREAM,
+        SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+        None,
+    )
+    .map_err(|e| cannot(&e))?;
+    connect(&fd, &address).map_err(|e| cannot(&e))?;
+    let stream = UnixStream::from(fd);
+    stream
+        .set_nonblocking(false)
+        .and_then(|()| stream.set_read_timeout(Some(TIMEOUT)))
+        .and_then(|()| stream.set_write_timeout(Some(TIMEOUT)))
+        .map_err(|e| cannot(&e))?;
+    Ok(stream)
+}
+
+/// The `outputs` request line: what `scoot-ipc` encodes `Request::Outputs`
+/// as (checked by a test).
+pub(crate) const OUTPUTS: &str = "{\"type\":\"outputs\"}\n";
+
+/// The longest `outputs` reply read: a few hundred bytes an output, and a
+/// bar serves at most `policy::MAX_OUTPUTS` of them.
+const MAX_OUTPUTS_REPLY: u64 = 64 * 1024;
+
+/// The compositor's layout gap, for `bar.margin = "gap"`: what the
+/// session's scoot reports in its `outputs` reply. `None` when there is
+/// no scoot to ask (another compositor, no session), it does not answer in
+/// time, or it predates the field; the caller then keeps its default.
+/// Asked once at start-up and once per reload, never per frame: at worst
+/// it costs [`TIMEOUT`] each way, once.
+pub fn layout_gap() -> Option<u32> {
+    let path = resolve(
+        std::env::var_os(SOCKET_ENV),
+        std::env::var_os("XDG_RUNTIME_DIR"),
+    )?;
+    layout_gap_at(&path)
+}
+
+/// [`layout_gap`] against the scoot listening at `path`.
+fn layout_gap_at(path: &Path) -> Option<u32> {
+    let stream = open(path).ok()?;
+    (&stream).write_all(OUTPUTS.as_bytes()).ok()?;
+    let mut reply = String::new();
+    BufReader::new((&stream).take(MAX_OUTPUTS_REPLY))
+        .read_line(&mut reply)
+        .ok()?;
+    gap_of(&reply)
+}
+
+/// The gap in one `outputs` reply: the first output's, bounded to what a
+/// margin may be. Every output carries the same one.
+fn gap_of(reply: &str) -> Option<u32> {
+    let value: serde_json::Value = serde_json::from_str(reply).ok()?;
+    if value["type"] != "outputs" {
+        return None;
+    }
+    let gap = value["outputs"].get(0)?["gap"].as_u64()?;
+    Some(
+        u32::try_from(gap)
+            .unwrap_or(u32::MAX)
+            .min(crate::bar::MAX_MARGIN),
+    )
 }
 
 /// An error that means the other end closed the connection.

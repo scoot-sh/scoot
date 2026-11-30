@@ -1,0 +1,1922 @@
+[
+  {
+    "accent": "#fd8c60",
+    "hue": 15,
+    "ring": "#ff896c",
+    "t": 0.25
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 45,
+    "ring": "#fd8c5e",
+    "t": 0.25
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 75,
+    "ring": "#f99051",
+    "t": 0.25
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 105,
+    "ring": "#f59443",
+    "t": 0.25
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 135,
+    "ring": "#ef9936",
+    "t": 0.25
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 165,
+    "ring": "#e89e29",
+    "t": 0.25
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 195,
+    "ring": "#e0a31f",
+    "t": 0.25
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 225,
+    "ring": "#f984b0",
+    "t": 0.25
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 255,
+    "ring": "#fc84a3",
+    "t": 0.25
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 285,
+    "ring": "#ff8495",
+    "t": 0.25
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 315,
+    "ring": "#ff8688",
+    "t": 0.25
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 345,
+    "ring": "#ff877b",
+    "t": 0.25
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "code",
+    "hue": 165,
+    "ring": "#e89e29",
+    "t": 0.25
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "discord",
+    "hue": 225,
+    "ring": "#f984b0",
+    "t": 0.25
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "spotify",
+    "hue": 135,
+    "ring": "#ef9936",
+    "t": 0.25
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "org.gnome.Nautilus",
+    "hue": 75,
+    "ring": "#f99051",
+    "t": 0.25
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "firefox",
+    "hue": 15,
+    "ring": "#ff896c",
+    "t": 0.25
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "foot",
+    "hue": 345,
+    "ring": "#ff877b",
+    "t": 0.25
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "steam",
+    "hue": 165,
+    "ring": "#e89e29",
+    "t": 0.25
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "gimp",
+    "hue": 75,
+    "ring": "#f99051",
+    "t": 0.25
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 15,
+    "ring": "#ff8971",
+    "t": 0.35
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 45,
+    "ring": "#fd8d5e",
+    "t": 0.35
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 75,
+    "ring": "#f7924b",
+    "t": 0.35
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 105,
+    "ring": "#f09838",
+    "t": 0.35
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 135,
+    "ring": "#e69f27",
+    "t": 0.35
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 165,
+    "ring": "#dba61a",
+    "t": 0.35
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 195,
+    "ring": "#cdad1b",
+    "t": 0.35
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 225,
+    "ring": "#ed87cd",
+    "t": 0.35
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 255,
+    "ring": "#f585bc",
+    "t": 0.35
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 285,
+    "ring": "#fa84aa",
+    "t": 0.35
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 315,
+    "ring": "#fe8497",
+    "t": 0.35
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 345,
+    "ring": "#ff8685",
+    "t": 0.35
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "code",
+    "hue": 165,
+    "ring": "#dba61a",
+    "t": 0.35
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "discord",
+    "hue": 225,
+    "ring": "#ed87cd",
+    "t": 0.35
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "spotify",
+    "hue": 135,
+    "ring": "#e69f27",
+    "t": 0.35
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "org.gnome.Nautilus",
+    "hue": 75,
+    "ring": "#f7924b",
+    "t": 0.35
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "firefox",
+    "hue": 15,
+    "ring": "#ff8971",
+    "t": 0.35
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "foot",
+    "hue": 345,
+    "ring": "#ff8685",
+    "t": 0.35
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "steam",
+    "hue": 165,
+    "ring": "#dba61a",
+    "t": 0.35
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "gimp",
+    "hue": 75,
+    "ring": "#f7924b",
+    "t": 0.35
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 15,
+    "ring": "#ff8874",
+    "t": 0.4
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 45,
+    "ring": "#fc8d5d",
+    "t": 0.4
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 75,
+    "ring": "#f69348",
+    "t": 0.4
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 105,
+    "ring": "#ed9a33",
+    "t": 0.4
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 135,
+    "ring": "#e1a220",
+    "t": 0.4
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 165,
+    "ring": "#d3aa19",
+    "t": 0.4
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 195,
+    "ring": "#c1b225",
+    "t": 0.4
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 225,
+    "ring": "#e58adb",
+    "t": 0.4
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 255,
+    "ring": "#ef86c8",
+    "t": 0.4
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 285,
+    "ring": "#f784b4",
+    "t": 0.4
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 315,
+    "ring": "#fd849f",
+    "t": 0.4
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 345,
+    "ring": "#ff858a",
+    "t": 0.4
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "code",
+    "hue": 165,
+    "ring": "#d3aa19",
+    "t": 0.4
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "discord",
+    "hue": 225,
+    "ring": "#e58adb",
+    "t": 0.4
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "spotify",
+    "hue": 135,
+    "ring": "#e1a220",
+    "t": 0.4
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "org.gnome.Nautilus",
+    "hue": 75,
+    "ring": "#f69348",
+    "t": 0.4
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "firefox",
+    "hue": 15,
+    "ring": "#ff8874",
+    "t": 0.4
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "foot",
+    "hue": 345,
+    "ring": "#ff858a",
+    "t": 0.4
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "steam",
+    "hue": 165,
+    "ring": "#d3aa19",
+    "t": 0.4
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "gimp",
+    "hue": 75,
+    "ring": "#f69348",
+    "t": 0.4
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 15,
+    "ring": "#ff8879",
+    "t": 0.5
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 45,
+    "ring": "#fc8d5d",
+    "t": 0.5
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 75,
+    "ring": "#f49542",
+    "t": 0.5
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 105,
+    "ring": "#e79e28",
+    "t": 0.5
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 135,
+    "ring": "#d6a919",
+    "t": 0.5
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 165,
+    "ring": "#c1b325",
+    "t": 0.5
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 195,
+    "ring": "#a7bc3f",
+    "t": 0.5
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 225,
+    "ring": "#d191f2",
+    "t": 0.5
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 255,
+    "ring": "#e28bde",
+    "t": 0.5
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 285,
+    "ring": "#ef86c8",
+    "t": 0.5
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 315,
+    "ring": "#f984ae",
+    "t": 0.5
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 345,
+    "ring": "#ff8494",
+    "t": 0.5
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "code",
+    "hue": 165,
+    "ring": "#c1b325",
+    "t": 0.5
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "discord",
+    "hue": 225,
+    "ring": "#d191f2",
+    "t": 0.5
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "spotify",
+    "hue": 135,
+    "ring": "#d6a919",
+    "t": 0.5
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "org.gnome.Nautilus",
+    "hue": 75,
+    "ring": "#f49542",
+    "t": 0.5
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "firefox",
+    "hue": 15,
+    "ring": "#ff8879",
+    "t": 0.5
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "foot",
+    "hue": 345,
+    "ring": "#ff8494",
+    "t": 0.5
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "steam",
+    "hue": 165,
+    "ring": "#c1b325",
+    "t": 0.5
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "gimp",
+    "hue": 75,
+    "ring": "#f49542",
+    "t": 0.5
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 15,
+    "ring": "#ff8491",
+    "t": 1.0
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 45,
+    "ring": "#fc8e5a",
+    "t": 1.0
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 75,
+    "ring": "#e6a026",
+    "t": 1.0
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 105,
+    "ring": "#beb428",
+    "t": 1.0
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 135,
+    "ring": "#85c45e",
+    "t": 1.0
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 165,
+    "ring": "#2bcc97",
+    "t": 1.0
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 195,
+    "ring": "#00c8c8",
+    "t": 1.0
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 225,
+    "ring": "#00c1f3",
+    "t": 1.0
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 255,
+    "ring": "#76b2ff",
+    "t": 1.0
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 285,
+    "ring": "#a7a3ff",
+    "t": 1.0
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 315,
+    "ring": "#d390f0",
+    "t": 1.0
+  },
+  {
+    "accent": "#fd8c60",
+    "hue": 345,
+    "ring": "#f186c5",
+    "t": 1.0
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "code",
+    "hue": 165,
+    "ring": "#2bcc97",
+    "t": 1.0
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "discord",
+    "hue": 225,
+    "ring": "#00c1f3",
+    "t": 1.0
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "spotify",
+    "hue": 135,
+    "ring": "#85c45e",
+    "t": 1.0
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "org.gnome.Nautilus",
+    "hue": 75,
+    "ring": "#e6a026",
+    "t": 1.0
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "firefox",
+    "hue": 15,
+    "ring": "#ff8491",
+    "t": 1.0
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "foot",
+    "hue": 345,
+    "ring": "#f186c5",
+    "t": 1.0
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "steam",
+    "hue": 165,
+    "ring": "#2bcc97",
+    "t": 1.0
+  },
+  {
+    "accent": "#fd8c60",
+    "app": "gimp",
+    "hue": 75,
+    "ring": "#e6a026",
+    "t": 1.0
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 15,
+    "ring": "#564992",
+    "t": 0.25
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 45,
+    "ring": "#5e478e",
+    "t": 0.25
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 75,
+    "ring": "#65448a",
+    "t": 0.25
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 105,
+    "ring": "#006178",
+    "t": 0.25
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 135,
+    "ring": "#00607f",
+    "t": 0.25
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 165,
+    "ring": "#005e86",
+    "t": 0.25
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 195,
+    "ring": "#005c90",
+    "t": 0.25
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 225,
+    "ring": "#1c5994",
+    "t": 0.25
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 255,
+    "ring": "#2c5696",
+    "t": 0.25
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 285,
+    "ring": "#395296",
+    "t": 0.25
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 315,
+    "ring": "#444f96",
+    "t": 0.25
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 345,
+    "ring": "#4e4c94",
+    "t": 0.25
+  },
+  {
+    "accent": "#2f5596",
+    "app": "code",
+    "hue": 165,
+    "ring": "#005e86",
+    "t": 0.25
+  },
+  {
+    "accent": "#2f5596",
+    "app": "discord",
+    "hue": 225,
+    "ring": "#1c5994",
+    "t": 0.25
+  },
+  {
+    "accent": "#2f5596",
+    "app": "spotify",
+    "hue": 135,
+    "ring": "#00607f",
+    "t": 0.25
+  },
+  {
+    "accent": "#2f5596",
+    "app": "org.gnome.Nautilus",
+    "hue": 75,
+    "ring": "#65448a",
+    "t": 0.25
+  },
+  {
+    "accent": "#2f5596",
+    "app": "firefox",
+    "hue": 15,
+    "ring": "#564992",
+    "t": 0.25
+  },
+  {
+    "accent": "#2f5596",
+    "app": "foot",
+    "hue": 345,
+    "ring": "#4e4c94",
+    "t": 0.25
+  },
+  {
+    "accent": "#2f5596",
+    "app": "steam",
+    "hue": 165,
+    "ring": "#005e86",
+    "t": 0.25
+  },
+  {
+    "accent": "#2f5596",
+    "app": "gimp",
+    "hue": 75,
+    "ring": "#65448a",
+    "t": 0.25
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 15,
+    "ring": "#62458c",
+    "t": 0.35
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 45,
+    "ring": "#6b4285",
+    "t": 0.35
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 75,
+    "ring": "#733e7d",
+    "t": 0.35
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 105,
+    "ring": "#00636c",
+    "t": 0.35
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 135,
+    "ring": "#006274",
+    "t": 0.35
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 165,
+    "ring": "#00607d",
+    "t": 0.35
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 195,
+    "ring": "#005e88",
+    "t": 0.35
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 225,
+    "ring": "#105a93",
+    "t": 0.35
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 255,
+    "ring": "#2b5696",
+    "t": 0.35
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 285,
+    "ring": "#3d5196",
+    "t": 0.35
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 315,
+    "ring": "#4b4d95",
+    "t": 0.35
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 345,
+    "ring": "#574992",
+    "t": 0.35
+  },
+  {
+    "accent": "#2f5596",
+    "app": "code",
+    "hue": 165,
+    "ring": "#00607d",
+    "t": 0.35
+  },
+  {
+    "accent": "#2f5596",
+    "app": "discord",
+    "hue": 225,
+    "ring": "#105a93",
+    "t": 0.35
+  },
+  {
+    "accent": "#2f5596",
+    "app": "spotify",
+    "hue": 135,
+    "ring": "#006274",
+    "t": 0.35
+  },
+  {
+    "accent": "#2f5596",
+    "app": "org.gnome.Nautilus",
+    "hue": 75,
+    "ring": "#733e7d",
+    "t": 0.35
+  },
+  {
+    "accent": "#2f5596",
+    "app": "firefox",
+    "hue": 15,
+    "ring": "#62458c",
+    "t": 0.35
+  },
+  {
+    "accent": "#2f5596",
+    "app": "foot",
+    "hue": 345,
+    "ring": "#574992",
+    "t": 0.35
+  },
+  {
+    "accent": "#2f5596",
+    "app": "steam",
+    "hue": 165,
+    "ring": "#00607d",
+    "t": 0.35
+  },
+  {
+    "accent": "#2f5596",
+    "app": "gimp",
+    "hue": 75,
+    "ring": "#733e7d",
+    "t": 0.35
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 15,
+    "ring": "#674389",
+    "t": 0.4
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 45,
+    "ring": "#713f80",
+    "t": 0.4
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 75,
+    "ring": "#793c75",
+    "t": 0.4
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 105,
+    "ring": "#006467",
+    "t": 0.4
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 135,
+    "ring": "#00626f",
+    "t": 0.4
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 165,
+    "ring": "#006179",
+    "t": 0.4
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 195,
+    "ring": "#005e84",
+    "t": 0.4
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 225,
+    "ring": "#075b92",
+    "t": 0.4
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 255,
+    "ring": "#2b5696",
+    "t": 0.4
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 285,
+    "ring": "#3f5196",
+    "t": 0.4
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 315,
+    "ring": "#4e4c94",
+    "t": 0.4
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 345,
+    "ring": "#5c4790",
+    "t": 0.4
+  },
+  {
+    "accent": "#2f5596",
+    "app": "code",
+    "hue": 165,
+    "ring": "#006179",
+    "t": 0.4
+  },
+  {
+    "accent": "#2f5596",
+    "app": "discord",
+    "hue": 225,
+    "ring": "#075b92",
+    "t": 0.4
+  },
+  {
+    "accent": "#2f5596",
+    "app": "spotify",
+    "hue": 135,
+    "ring": "#00626f",
+    "t": 0.4
+  },
+  {
+    "accent": "#2f5596",
+    "app": "org.gnome.Nautilus",
+    "hue": 75,
+    "ring": "#793c75",
+    "t": 0.4
+  },
+  {
+    "accent": "#2f5596",
+    "app": "firefox",
+    "hue": 15,
+    "ring": "#674389",
+    "t": 0.4
+  },
+  {
+    "accent": "#2f5596",
+    "app": "foot",
+    "hue": 345,
+    "ring": "#5c4790",
+    "t": 0.4
+  },
+  {
+    "accent": "#2f5596",
+    "app": "steam",
+    "hue": 165,
+    "ring": "#006179",
+    "t": 0.4
+  },
+  {
+    "accent": "#2f5596",
+    "app": "gimp",
+    "hue": 75,
+    "ring": "#793c75",
+    "t": 0.4
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 15,
+    "ring": "#713f80",
+    "t": 0.5
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 45,
+    "ring": "#7b3b72",
+    "t": 0.5
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 75,
+    "ring": "#833862",
+    "t": 0.5
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 105,
+    "ring": "#00655b",
+    "t": 0.5
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 135,
+    "ring": "#006466",
+    "t": 0.5
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 165,
+    "ring": "#006271",
+    "t": 0.5
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 195,
+    "ring": "#00607d",
+    "t": 0.5
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 225,
+    "ring": "#005c8e",
+    "t": 0.5
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 255,
+    "ring": "#2a5696",
+    "t": 0.5
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 285,
+    "ring": "#425096",
+    "t": 0.5
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 315,
+    "ring": "#554a92",
+    "t": 0.5
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 345,
+    "ring": "#64448b",
+    "t": 0.5
+  },
+  {
+    "accent": "#2f5596",
+    "app": "code",
+    "hue": 165,
+    "ring": "#006271",
+    "t": 0.5
+  },
+  {
+    "accent": "#2f5596",
+    "app": "discord",
+    "hue": 225,
+    "ring": "#005c8e",
+    "t": 0.5
+  },
+  {
+    "accent": "#2f5596",
+    "app": "spotify",
+    "hue": 135,
+    "ring": "#006466",
+    "t": 0.5
+  },
+  {
+    "accent": "#2f5596",
+    "app": "org.gnome.Nautilus",
+    "hue": 75,
+    "ring": "#833862",
+    "t": 0.5
+  },
+  {
+    "accent": "#2f5596",
+    "app": "firefox",
+    "hue": 15,
+    "ring": "#713f80",
+    "t": 0.5
+  },
+  {
+    "accent": "#2f5596",
+    "app": "foot",
+    "hue": 345,
+    "ring": "#64448b",
+    "t": 0.5
+  },
+  {
+    "accent": "#2f5596",
+    "app": "steam",
+    "hue": 165,
+    "ring": "#006271",
+    "t": 0.5
+  },
+  {
+    "accent": "#2f5596",
+    "app": "gimp",
+    "hue": 75,
+    "ring": "#833862",
+    "t": 0.5
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 15,
+    "ring": "#8b3742",
+    "t": 1.0
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 45,
+    "ring": "#893e16",
+    "t": 1.0
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 75,
+    "ring": "#764e00",
+    "t": 1.0
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 105,
+    "ring": "#5f5900",
+    "t": 1.0
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 135,
+    "ring": "#396419",
+    "t": 1.0
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 165,
+    "ring": "#006749",
+    "t": 1.0
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 195,
+    "ring": "#006464",
+    "t": 1.0
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 225,
+    "ring": "#00607b",
+    "t": 1.0
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 255,
+    "ring": "#245795",
+    "t": 1.0
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 285,
+    "ring": "#524b93",
+    "t": 1.0
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 315,
+    "ring": "#6f4082",
+    "t": 1.0
+  },
+  {
+    "accent": "#2f5596",
+    "hue": 345,
+    "ring": "#823965",
+    "t": 1.0
+  },
+  {
+    "accent": "#2f5596",
+    "app": "code",
+    "hue": 165,
+    "ring": "#006749",
+    "t": 1.0
+  },
+  {
+    "accent": "#2f5596",
+    "app": "discord",
+    "hue": 225,
+    "ring": "#00607b",
+    "t": 1.0
+  },
+  {
+    "accent": "#2f5596",
+    "app": "spotify",
+    "hue": 135,
+    "ring": "#396419",
+    "t": 1.0
+  },
+  {
+    "accent": "#2f5596",
+    "app": "org.gnome.Nautilus",
+    "hue": 75,
+    "ring": "#764e00",
+    "t": 1.0
+  },
+  {
+    "accent": "#2f5596",
+    "app": "firefox",
+    "hue": 15,
+    "ring": "#8b3742",
+    "t": 1.0
+  },
+  {
+    "accent": "#2f5596",
+    "app": "foot",
+    "hue": 345,
+    "ring": "#823965",
+    "t": 1.0
+  },
+  {
+    "accent": "#2f5596",
+    "app": "steam",
+    "hue": 165,
+    "ring": "#006749",
+    "t": 1.0
+  },
+  {
+    "accent": "#2f5596",
+    "app": "gimp",
+    "hue": 75,
+    "ring": "#764e00",
+    "t": 1.0
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 15,
+    "ring": "#db785e",
+    "t": 0.25
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 45,
+    "ring": "#d97a53",
+    "t": 0.25
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 75,
+    "ring": "#d67d48",
+    "t": 0.25
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 105,
+    "ring": "#d2813d",
+    "t": 0.25
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 135,
+    "ring": "#cd8533",
+    "t": 0.25
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 165,
+    "ring": "#c7892a",
+    "t": 0.25
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 195,
+    "ring": "#c08d23",
+    "t": 0.25
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 225,
+    "ring": "#d67397",
+    "t": 0.25
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 255,
+    "ring": "#d9738c",
+    "t": 0.25
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 285,
+    "ring": "#db7381",
+    "t": 0.25
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 315,
+    "ring": "#dc7475",
+    "t": 0.25
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 345,
+    "ring": "#dc756a",
+    "t": 0.25
+  },
+  {
+    "accent": "#d97a54",
+    "app": "code",
+    "hue": 165,
+    "ring": "#c7892a",
+    "t": 0.25
+  },
+  {
+    "accent": "#d97a54",
+    "app": "discord",
+    "hue": 225,
+    "ring": "#d67397",
+    "t": 0.25
+  },
+  {
+    "accent": "#d97a54",
+    "app": "spotify",
+    "hue": 135,
+    "ring": "#cd8533",
+    "t": 0.25
+  },
+  {
+    "accent": "#d97a54",
+    "app": "org.gnome.Nautilus",
+    "hue": 75,
+    "ring": "#d67d48",
+    "t": 0.25
+  },
+  {
+    "accent": "#d97a54",
+    "app": "firefox",
+    "hue": 15,
+    "ring": "#db785e",
+    "t": 0.25
+  },
+  {
+    "accent": "#d97a54",
+    "app": "foot",
+    "hue": 345,
+    "ring": "#dc756a",
+    "t": 0.25
+  },
+  {
+    "accent": "#d97a54",
+    "app": "steam",
+    "hue": 165,
+    "ring": "#c7892a",
+    "t": 0.25
+  },
+  {
+    "accent": "#d97a54",
+    "app": "gimp",
+    "hue": 75,
+    "ring": "#d67d48",
+    "t": 0.25
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 15,
+    "ring": "#db7762",
+    "t": 0.35
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 45,
+    "ring": "#d97a52",
+    "t": 0.35
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 75,
+    "ring": "#d47f43",
+    "t": 0.35
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 105,
+    "ring": "#ce8434",
+    "t": 0.35
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 135,
+    "ring": "#c68a28",
+    "t": 0.35
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 165,
+    "ring": "#bc9020",
+    "t": 0.35
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 195,
+    "ring": "#b09621",
+    "t": 0.35
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 225,
+    "ring": "#cc76b0",
+    "t": 0.35
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 255,
+    "ring": "#d274a2",
+    "t": 0.35
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 285,
+    "ring": "#d77392",
+    "t": 0.35
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 315,
+    "ring": "#da7383",
+    "t": 0.35
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 345,
+    "ring": "#dc7472",
+    "t": 0.35
+  },
+  {
+    "accent": "#d97a54",
+    "app": "code",
+    "hue": 165,
+    "ring": "#bc9020",
+    "t": 0.35
+  },
+  {
+    "accent": "#d97a54",
+    "app": "discord",
+    "hue": 225,
+    "ring": "#cc76b0",
+    "t": 0.35
+  },
+  {
+    "accent": "#d97a54",
+    "app": "spotify",
+    "hue": 135,
+    "ring": "#c68a28",
+    "t": 0.35
+  },
+  {
+    "accent": "#d97a54",
+    "app": "org.gnome.Nautilus",
+    "hue": 75,
+    "ring": "#d47f43",
+    "t": 0.35
+  },
+  {
+    "accent": "#d97a54",
+    "app": "firefox",
+    "hue": 15,
+    "ring": "#db7762",
+    "t": 0.35
+  },
+  {
+    "accent": "#d97a54",
+    "app": "foot",
+    "hue": 345,
+    "ring": "#dc7472",
+    "t": 0.35
+  },
+  {
+    "accent": "#d97a54",
+    "app": "steam",
+    "hue": 165,
+    "ring": "#bc9020",
+    "t": 0.35
+  },
+  {
+    "accent": "#d97a54",
+    "app": "gimp",
+    "hue": 75,
+    "ring": "#d47f43",
+    "t": 0.35
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 15,
+    "ring": "#db7664",
+    "t": 0.4
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 45,
+    "ring": "#d97a52",
+    "t": 0.4
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 75,
+    "ring": "#d38041",
+    "t": 0.4
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 105,
+    "ring": "#cc8630",
+    "t": 0.4
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 135,
+    "ring": "#c18d24",
+    "t": 0.4
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 165,
+    "ring": "#b59320",
+    "t": 0.4
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 195,
+    "ring": "#a69a27",
+    "t": 0.4
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 225,
+    "ring": "#c578bc",
+    "t": 0.4
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 255,
+    "ring": "#ce75ac",
+    "t": 0.4
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 285,
+    "ring": "#d5739b",
+    "t": 0.4
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 315,
+    "ring": "#d97389",
+    "t": 0.4
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 345,
+    "ring": "#dc7477",
+    "t": 0.4
+  },
+  {
+    "accent": "#d97a54",
+    "app": "code",
+    "hue": 165,
+    "ring": "#b59320",
+    "t": 0.4
+  },
+  {
+    "accent": "#d97a54",
+    "app": "discord",
+    "hue": 225,
+    "ring": "#c578bc",
+    "t": 0.4
+  },
+  {
+    "accent": "#d97a54",
+    "app": "spotify",
+    "hue": 135,
+    "ring": "#c18d24",
+    "t": 0.4
+  },
+  {
+    "accent": "#d97a54",
+    "app": "org.gnome.Nautilus",
+    "hue": 75,
+    "ring": "#d38041",
+    "t": 0.4
+  },
+  {
+    "accent": "#d97a54",
+    "app": "firefox",
+    "hue": 15,
+    "ring": "#db7664",
+    "t": 0.4
+  },
+  {
+    "accent": "#d97a54",
+    "app": "foot",
+    "hue": 345,
+    "ring": "#dc7477",
+    "t": 0.4
+  },
+  {
+    "accent": "#d97a54",
+    "app": "steam",
+    "hue": 165,
+    "ring": "#b59320",
+    "t": 0.4
+  },
+  {
+    "accent": "#d97a54",
+    "app": "gimp",
+    "hue": 75,
+    "ring": "#d38041",
+    "t": 0.4
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 15,
+    "ring": "#dc7669",
+    "t": 0.5
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 45,
+    "ring": "#d97b52",
+    "t": 0.5
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 75,
+    "ring": "#d2813c",
+    "t": 0.5
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 105,
+    "ring": "#c78929",
+    "t": 0.5
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 135,
+    "ring": "#b89220",
+    "t": 0.5
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 165,
+    "ring": "#a69a28",
+    "t": 0.5
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 195,
+    "ring": "#90a23b",
+    "t": 0.5
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 225,
+    "ring": "#b47ecf",
+    "t": 0.5
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 255,
+    "ring": "#c279bf",
+    "t": 0.5
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 285,
+    "ring": "#ce75ab",
+    "t": 0.5
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 315,
+    "ring": "#d67396",
+    "t": 0.5
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 345,
+    "ring": "#db7380",
+    "t": 0.5
+  },
+  {
+    "accent": "#d97a54",
+    "app": "code",
+    "hue": 165,
+    "ring": "#a69a28",
+    "t": 0.5
+  },
+  {
+    "accent": "#d97a54",
+    "app": "discord",
+    "hue": 225,
+    "ring": "#b47ecf",
+    "t": 0.5
+  },
+  {
+    "accent": "#d97a54",
+    "app": "spotify",
+    "hue": 135,
+    "ring": "#b89220",
+    "t": 0.5
+  },
+  {
+    "accent": "#d97a54",
+    "app": "org.gnome.Nautilus",
+    "hue": 75,
+    "ring": "#d2813c",
+    "t": 0.5
+  },
+  {
+    "accent": "#d97a54",
+    "app": "firefox",
+    "hue": 15,
+    "ring": "#dc7669",
+    "t": 0.5
+  },
+  {
+    "accent": "#d97a54",
+    "app": "foot",
+    "hue": 345,
+    "ring": "#db7380",
+    "t": 0.5
+  },
+  {
+    "accent": "#d97a54",
+    "app": "steam",
+    "hue": 165,
+    "ring": "#a69a28",
+    "t": 0.5
+  },
+  {
+    "accent": "#d97a54",
+    "app": "gimp",
+    "hue": 75,
+    "ring": "#d2813c",
+    "t": 0.5
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 15,
+    "ring": "#db737d",
+    "t": 1.0
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 45,
+    "ring": "#d87b50",
+    "t": 1.0
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 75,
+    "ring": "#c58a28",
+    "t": 1.0
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 105,
+    "ring": "#a49b29",
+    "t": 1.0
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 135,
+    "ring": "#73a954",
+    "t": 1.0
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 165,
+    "ring": "#2db083",
+    "t": 1.0
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 195,
+    "ring": "#00adad",
+    "t": 1.0
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 225,
+    "ring": "#00a7d2",
+    "t": 1.0
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 255,
+    "ring": "#5d99e5",
+    "t": 1.0
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 285,
+    "ring": "#908be4",
+    "t": 1.0
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 315,
+    "ring": "#b57dce",
+    "t": 1.0
+  },
+  {
+    "accent": "#d97a54",
+    "hue": 345,
+    "ring": "#cf75a9",
+    "t": 1.0
+  },
+  {
+    "accent": "#d97a54",
+    "app": "code",
+    "hue": 165,
+    "ring": "#2db083",
+    "t": 1.0
+  },
+  {
+    "accent": "#d97a54",
+    "app": "discord",
+    "hue": 225,
+    "ring": "#00a7d2",
+    "t": 1.0
+  },
+  {
+    "accent": "#d97a54",
+    "app": "spotify",
+    "hue": 135,
+    "ring": "#73a954",
+    "t": 1.0
+  },
+  {
+    "accent": "#d97a54",
+    "app": "org.gnome.Nautilus",
+    "hue": 75,
+    "ring": "#c58a28",
+    "t": 1.0
+  },
+  {
+    "accent": "#d97a54",
+    "app": "firefox",
+    "hue": 15,
+    "ring": "#db737d",
+    "t": 1.0
+  },
+  {
+    "accent": "#d97a54",
+    "app": "foot",
+    "hue": 345,
+    "ring": "#cf75a9",
+    "t": 1.0
+  },
+  {
+    "accent": "#d97a54",
+    "app": "steam",
+    "hue": 165,
+    "ring": "#2db083",
+    "t": 1.0
+  },
+  {
+    "accent": "#d97a54",
+    "app": "gimp",
+    "hue": 75,
+    "ring": "#c58a28",
+    "t": 1.0
+  }
+]

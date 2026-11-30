@@ -17,7 +17,9 @@ describe("scootbar's built-in default bar (no bar.toml)", () => {
     expect(bar.right).toEqual(["network", "volume", "battery", "bluetooth", "media", "brightness", "tray", "notifications", "clock"])
     expect(bar.left).toEqual(file.left)
     expect(bar.right).toEqual(file.right)
-    expect(bar.margin).toEqual([6, 8, 0, 8])
+    // margin = "gap": the layout gap on every side (the default 12).
+    expect(bar.marginGap).toBe(true)
+    expect(bar.margin).toEqual([12, 12, 12, 12])
     expect(bar.bluetoothConnectedOnly).toBe(true)
     expect(bar.builtIn).toBe(true)
   })
@@ -30,7 +32,8 @@ describe("scootbar's built-in default bar (no bar.toml)", () => {
     expect(bar.radius).toBe(bare.radius)
     expect(bar.opacity).toBe(bare.opacity)
     expect(bar.colors).toEqual(bare.colors)
-    expect(bar.margin).toEqual([6, 8, 0, 8])
+    // margin = "gap", resolved: the layout gap on every side (the default 12).
+    expect(bar.margin).toEqual([12, 12, 12, 12])
     expect(bar.right).toContain("notifications")
   })
 

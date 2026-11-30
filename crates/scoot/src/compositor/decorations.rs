@@ -111,12 +111,15 @@ use smithay::backend::renderer::{ImportAll, ImportMem, Renderer, Texture};
 use smithay::utils::{Logical, Physical, Point, Rectangle, Size, Transform};
 
 use super::output_clip::to_output_local;
+
+mod focus_tint;
 use super::rounded::fringe::{FringeCache, FringeIds, FringeImages, FringeKey};
 use super::rounded::mask::{CornerMask, CornerMasks, CornerProfile};
 use super::rounded::{
     RingPaint, clip_rect, element_canvas, paint_backdrop_corners, paint_ring, physical_radius,
     ring_layout,
 };
+use focus_tint::{FocusTint, FocusTintKey, clamp_tint, tinted_ring_color};
 
 /// A straight (non-premultiplied) RGBA color in `0.0..=1.0`, the form a
 /// `"#rrggbb"`/`"#rrggbbaa"` config string parses into. Kept distinct from
@@ -245,6 +248,14 @@ pub struct Appearance {
     pub focus_ring_inactive_width: Option<i32>,
     pub focus_ring_active_color: Color,
     pub focus_ring_inactive_color: Color,
+    /// `[appearance] focus_ring_app_tint`: how far the active ring's OKLCH
+    /// hue turns toward the focused window's app hue (`scoot_look::app_color`,
+    /// the hue its notification cards and launcher tile carry), at the active
+    /// color's own lightness and chroma: `0.0` (the default: the plain
+    /// active color) to `1.0` (the app's hue). Always
+    /// finite and in range once [`Appearance::clamped`] has run. Read only
+    /// through [`Decorations::refresh_focus_tint`].
+    pub focus_ring_app_tint: f32,
     pub background_color: Color,
     /// Window corner radius in logical pixels (`[appearance] corner_radius`,
     /// default 0 = square). Rounds the window content (see `rounded.rs`) and
@@ -312,6 +323,9 @@ impl Default for Appearance {
             // to niri's own default palette without copying its exact hex
             // values.
             focus_ring_inactive_color: Color::new(0.35, 0.35, 0.38, 1.0),
+            // The plain active color: a tint is a look's (or the user's)
+            // choice.
+            focus_ring_app_tint: 0.0,
             background_color: Color::new(0.08, 0.08, 0.1, 1.0),
             // Square until configured: any non-zero radius opts the session
             // into the rounded window + ring path (see `rounded.rs`); the
@@ -451,6 +465,15 @@ impl Appearance {
                 "corner_radius is negative; clamping to zero"
             );
             self.corner_radius = 0;
+        }
+        let tint = clamp_tint(self.focus_ring_app_tint);
+        if tint != self.focus_ring_app_tint {
+            tracing::warn!(
+                configured = self.focus_ring_app_tint,
+                resolved = tint,
+                "focus_ring_app_tint is outside 0.0 to 1.0; clamping"
+            );
+            self.focus_ring_app_tint = tint;
         }
         let cursor_size = Self::clamp_cursor_size(self.cursor_size);
         if cursor_size != self.cursor_size {
@@ -761,6 +784,9 @@ fn strip_src(canvas: Size<i32, Physical>) -> Rectangle<f64, Logical> {
 /// decoration logic out of the render loop itself.
 #[derive(Default)]
 pub struct Decorations {
+    /// The focused window's active ring color with its app tint, while
+    /// `focus_ring_app_tint` is non-zero (see [`Decorations::refresh_focus_tint`]).
+    focus_tint: Option<FocusTint>,
     rings: HashMap<WindowId, WindowRing>,
     painted: HashMap<WindowId, PaintedRing>,
     /// Scratch space for `elements`'s "which windows are still around"
@@ -783,6 +809,45 @@ pub struct Decorations {
 }
 
 impl Decorations {
+    /// Settles the focused window's active ring color for this frame:
+    /// `focus_ring_active_color` mixed with the app color of `focused`
+    /// (its id and app id) by `focus_ring_app_tint`. Called once per frame
+    /// before the ring pass. The app color search (`scoot_look::app_color`)
+    /// runs only when the window, its app id, the active color, the
+    /// background or the tint changed; every other frame compares and
+    /// returns, allocating nothing. A tint of 0, no focused window or an
+    /// empty app id clears it, and the ring takes the plain active color.
+    pub fn refresh_focus_tint(
+        &mut self,
+        appearance: &Appearance,
+        focused: Option<(WindowId, &str)>,
+    ) {
+        let Some((window, app_id)) = focused.filter(|_| appearance.focus_ring_app_tint > 0.0)
+        else {
+            self.focus_tint = None;
+            return;
+        };
+        let key = FocusTintKey::new(window, app_id, appearance);
+        if self
+            .focus_tint
+            .as_ref()
+            .is_some_and(|cached| cached.key == key)
+        {
+            return;
+        }
+        let color = tinted_ring_color(appearance, app_id);
+        self.focus_tint = Some(FocusTint { key, color });
+    }
+
+    /// The focused window's active ring color: the app-tinted one while a
+    /// tint is settled for `id`, else `None` (the plain active color).
+    fn focus_color(&self, id: WindowId) -> Option<Color> {
+        self.focus_tint
+            .as_ref()
+            .filter(|tint| tint.key.window == id)
+            .and_then(|tint| tint.color)
+    }
+
     /// How one window's corners are cut this frame, at the window's own
     /// effective `radius` (physical pixels, from `physical_radius`) and
     /// `profile`: smooth, with the fringe above it, exactly when ring pass
@@ -898,7 +963,12 @@ impl Decorations {
                 if ring_width(arrangement, placement.id, appearance) > 0
                     && let Some(rect) = backdrop(placement)
                 {
-                    let color = ring_color(arrangement, placement.id, appearance);
+                    let color = ring_color(
+                        arrangement,
+                        placement.id,
+                        appearance,
+                        self.focus_color(placement.id),
+                    );
                     let ring = self.rings.entry(placement.id).or_default();
                     let corners =
                         backdrop_corners(to_output_local(rect, bounds), appearance.corner_radius);
@@ -952,7 +1022,12 @@ impl Decorations {
                 if ring_width(arrangement, placement.id, appearance) > 0
                     && let Some(rect) = backdrop(placement)
                 {
-                    let color = ring_color(arrangement, placement.id, appearance);
+                    let color = ring_color(
+                        arrangement,
+                        placement.id,
+                        appearance,
+                        self.focus_color(placement.id),
+                    );
                     let ring = self.rings.entry(placement.id).or_default();
                     let corners =
                         backdrop_corners(to_output_local(rect, bounds), appearance.corner_radius);
@@ -988,7 +1063,12 @@ impl Decorations {
         drawn: &impl Fn(&Placement) -> Rect,
     ) {
         let local_bounds = Rect::new(0, 0, bounds.w, bounds.h);
-        let color = ring_color(arrangement, placement.id, appearance);
+        let color = ring_color(
+            arrangement,
+            placement.id,
+            appearance,
+            self.focus_color(placement.id),
+        );
         let rect = to_output_local(drawn(placement), bounds);
         let width = ring_width(arrangement, placement.id, appearance);
         let rects = ring_rects(rect, width, local_bounds);
@@ -1041,7 +1121,12 @@ impl Decorations {
             if placement.floating || !ringed(placement, output) {
                 continue;
             }
-            let color = ring_color(arrangement, placement.id, appearance);
+            let color = ring_color(
+                arrangement,
+                placement.id,
+                appearance,
+                self.focus_color(placement.id),
+            );
             // the window's ring width (`ring_width(..)`) > 0 mirrors the ring's own gate: a
             // backdrop with no ring would be colored corners around nothing.
             let has_backdrop = ring_width(arrangement, placement.id, appearance) > 0
@@ -1090,7 +1175,12 @@ impl Decorations {
             if !placement.floating || !ringed(placement, output) {
                 continue;
             }
-            let color = ring_color(arrangement, placement.id, appearance);
+            let color = ring_color(
+                arrangement,
+                placement.id,
+                appearance,
+                self.focus_color(placement.id),
+            );
             let before = elements.len();
             // the window's ring width (`ring_width(..)`) > 0 mirrors the ring's own gate: a
             // backdrop with no ring would be colored corners around nothing.
@@ -1340,11 +1430,17 @@ fn ringed(placement: &Placement, output: OutputId) -> bool {
     placement.visible && !placement.fullscreen && placement.output == output
 }
 
-/// Active color for the focused window, inactive for the rest: the one rule
-/// both ring paths share.
-fn ring_color(arrangement: &Arrangement, id: WindowId, appearance: &Appearance) -> Color {
+/// Active color for the focused window (its app-tinted one, `tinted`, when
+/// [`Decorations::refresh_focus_tint`] settled one for it), inactive for the
+/// rest: the one rule both ring paths share.
+fn ring_color(
+    arrangement: &Arrangement,
+    id: WindowId,
+    appearance: &Appearance,
+    tinted: Option<Color>,
+) -> Color {
     if arrangement.focused == Some(id) {
-        appearance.focus_ring_active_color
+        tinted.unwrap_or(appearance.focus_ring_active_color)
     } else {
         appearance.focus_ring_inactive_color
     }

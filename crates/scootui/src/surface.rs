@@ -5,6 +5,8 @@
 //!
 //! What lives here:
 //!
+//! - **The gap**: [`GAP`], the one space the whole desktop is laid out
+//!   on (windows, the bar's inset, the notification stack's inset).
 //! - **Spacing**: one [`STEP`] of 8 logical pixels. A surface read in a
 //!   glance from the corner of the eye (a card, the center) pads by two
 //!   ([`PAD`]); a compact surface (a bar popup, the dmenu panel) by one
@@ -37,6 +39,13 @@ use crate::theme::StateColors;
 #[cfg(test)]
 mod tests;
 
+/// The desktop's one gap, in logical pixels: between windows, from the
+/// screen's edges to the windows, under the bar, and the bar's and the
+/// notification stack's inset from the screen's edges. scoot-core's default
+/// layout gap (`[layout] gap`), which a test pins equal. A bar or a
+/// notification daemon set to follow the gap asks the compositor for its
+/// real one and falls back to this only when there is no answer.
+pub const GAP: u32 = 12;
 /// The spacing step, in logical pixels.
 pub const STEP: u32 = 8;
 /// A floating surface's content pad, in logical pixels: two steps.

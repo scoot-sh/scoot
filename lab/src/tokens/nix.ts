@@ -79,7 +79,7 @@ export function barSettings(d: DesktopConfig): Record<string, unknown> {
   const bar = defined({
     edge: b.edge === "bottom" ? "bottom" : undefined,
     height: b.height,
-    margin: t === r && r === bo && bo === l ? t : `${t},${r},${bo},${l}`,
+    margin: b.marginGap ? "gap" : t === r && r === bo && bo === l ? t : `${t},${r},${bo},${l}`,
     radius: b.radius,
     "popup-radius": b.popupRadius,
     opacity: b.opacity,
@@ -158,7 +158,7 @@ export function lookNix(look: Look, d: DesktopConfig, opts: NixExportOptions = {
     ``,
     `  # launch.toml (scootlaunch) and notify.toml (scootnotify).`,
     `  programs.scootlaunch.settings = ${nixValue({ width_em: d.launcher.widthEm, rows: d.launcher.rows }, "  ", true)};`,
-    `  programs.scootnotify.settings = ${nixValue({ width_px: d.notify.widthPx, border_px: d.notify.borderPx, margin_px: d.notify.marginPx }, "  ", true)};`,
+    `  programs.scootnotify.settings = ${nixValue(defined({ width_px: d.notify.widthPx, border_px: d.notify.borderPx, margin_px: d.notify.marginGap ? undefined : d.notify.marginPx }), "  ", true)};`,
   ]
   const alpha = opts.terminalAlpha ?? d.terminalAlpha
   if (alpha !== null && alpha !== undefined && alpha < 1) {

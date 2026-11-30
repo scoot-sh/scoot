@@ -257,3 +257,39 @@ fn a_list_finds_the_window_and_its_column_from_one_query() {
     let missing = std::env::temp_dir().join("scootnotify-origin-no-such.sock");
     assert_eq!(windows_at(&missing, LOCATE_TIMEOUT), None);
 }
+
+#[test]
+fn the_outputs_line_is_what_scoot_ipc_encodes() {
+    let line = std::str::from_utf8(OUTPUTS_LINE).unwrap();
+    let ours: serde_json::Value = serde_json::from_str(line.trim_end()).unwrap();
+    assert_eq!(
+        ours,
+        serde_json::to_value(scoot_ipc::Request::Outputs).unwrap()
+    );
+}
+
+#[test]
+fn the_layout_gap_comes_from_scoots_outputs_reply() {
+    let outputs = json!({"type": "outputs", "outputs": [{"id": 1, "name": "headless", "gap": 16}]});
+    let (path, scoot) = fake_scoot("gap", outputs, json!({"type": "ok"}));
+    assert_eq!(layout_gap_at(&path, TIMEOUT), Some(16));
+    drop(UnixStream::connect(&path));
+    let seen = scoot.join().unwrap();
+    assert_eq!(seen[0], r#"{"type":"outputs"}"#);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn an_older_scoot_or_none_gives_no_gap() {
+    let older = json!({"type": "outputs", "outputs": [{"id": 1, "name": "headless"}]});
+    let (path, scoot) = fake_scoot("gap-old", older, json!({"type": "ok"}));
+    assert_eq!(layout_gap_at(&path, TIMEOUT), None);
+    drop(UnixStream::connect(&path));
+    let _ = scoot.join();
+    let _ = std::fs::remove_file(&path);
+    let missing = std::env::temp_dir().join(format!(
+        "scootnotify-origin-gap-absent-{}.sock",
+        std::process::id()
+    ));
+    assert_eq!(layout_gap_at(&missing, TIMEOUT), None);
+}

@@ -40,6 +40,8 @@ mod custom;
 mod custom_each_tests;
 #[cfg(all(test, feature = "button", feature = "push", feature = "exec"))]
 mod custom_tests;
+#[cfg(test)]
+mod gap_tests;
 #[cfg(any(
     feature = "clock",
     feature = "button",
@@ -130,6 +132,11 @@ pub struct Config {
     pub modules: Settings,
     /// Which outputs get a bar, and their overrides.
     pub outputs: Policy,
+    /// `bar.margin = "gap"`: the bar's margin is the compositor's layout
+    /// gap on every side, so the bar sits on the same grid as the windows.
+    /// Parsed as [`scootui::surface::GAP`]; [`Config::follow_gap`] sets the
+    /// real one once the compositor has answered. A `--margin` flag clears it.
+    pub margin_gap: bool,
 }
 
 impl Default for Config {
@@ -156,11 +163,42 @@ impl Default for Config {
             tooltip_delay: DEFAULT_TOOLTIP_DELAY,
             modules: Settings::default(),
             outputs: Policy::default(),
+            margin_gap: false,
         }
     }
 }
 
 impl Config {
+    /// The gap the margins that follow it were last given (by
+    /// [`Config::follow_gap`], or the parsed default): what a reload keeps
+    /// when scoot does not answer. `None` when no margin follows the gap.
+    pub fn followed_gap(&self) -> Option<u32> {
+        if self.margin_gap {
+            return Some(self.bar.margin.top);
+        }
+        self.outputs
+            .overrides
+            .iter()
+            .find(|each| each.margin_gap)
+            .and_then(|each| each.bar.margin.map(|margin| margin.top))
+    }
+
+    /// Sets every margin that follows the gap (`margin = "gap"` in `[bar]`
+    /// or an `[output."NAME"]` table) to `gap` on every side. The margin on
+    /// the edge opposite the bar's does nothing (the layer-shell protocol
+    /// says so), so one value serves a top bar and a bottom bar alike.
+    pub fn follow_gap(&mut self, gap: u32) {
+        let margin = gap_margin(gap);
+        if self.margin_gap {
+            self.bar.margin = margin;
+        }
+        for each in &mut self.outputs.overrides {
+            if each.margin_gap {
+                each.bar.margin = Some(margin);
+            }
+        }
+    }
+
     pub fn style(&self) -> Style {
         Style {
             theme: self.theme,
@@ -1262,10 +1300,14 @@ impl File {
                 ));
             }
         };
-        let margin = match &bar.margin {
-            None => defaults.bar.margin,
-            Some(margin) => parse_margin(margin)
-                .map_err(|message| value(path, "bar.margin", format_args!("{message}")))?,
+        let (margin, margin_gap) = match &bar.margin {
+            None => (defaults.bar.margin, false),
+            Some(margin) => match parse_margin(margin)
+                .map_err(|message| value(path, "bar.margin", format_args!("{message}")))?
+            {
+                MarginSetting::Fixed(margin) => (margin, false),
+                MarginSetting::Gap => (gap_margin(scootui::surface::GAP), true),
+            },
         };
         let radius = match bar.radius {
             None => defaults.radius,
@@ -2161,6 +2203,7 @@ impl File {
             tooltip_delay,
             modules,
             outputs,
+            margin_gap,
         })
     }
 
@@ -3437,19 +3480,46 @@ fn gap(path: &Path, key: &'static str, given: Option<u32>, fallback: u32) -> Res
 /// `bar.margin`: an integer (every side) or the CSS shorthand string the
 /// `--margin` flag takes. TOML has no convenient tuple for the shorthand,
 /// and an integer is what a file wants to say for one value.
-fn parse_margin(value: &toml::Value) -> Result<Margin, String> {
+/// A `margin` as written: fixed sides, or `"gap"` (follow the
+/// compositor's layout gap, see [`Config::follow_gap`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MarginSetting {
+    Fixed(Margin),
+    Gap,
+}
+
+/// The gap to apply: scoot's answer when there is one, else the gap the
+/// running bar last applied (`None` at start-up: the parsed default stays).
+pub(crate) fn resolve_gap(asked: Option<u32>, last: Option<u32>) -> Option<u32> {
+    asked.or(last)
+}
+
+/// The margin `"gap"` stands for: `gap` on every side.
+pub(crate) fn gap_margin(gap: u32) -> Margin {
+    let gap = gap.min(crate::bar::MAX_MARGIN);
+    Margin {
+        top: gap,
+        right: gap,
+        bottom: gap,
+        left: gap,
+    }
+}
+
+fn parse_margin(value: &toml::Value) -> Result<MarginSetting, String> {
+    const TAKES: &str = "takes one to four whole numbers separated by commas, one number \
+                         alone, or \"gap\" (the compositor's layout gap)";
     match value {
         toml::Value::Integer(sides) => {
-            let sides = u32::try_from(*sides).map_err(|_| {
-                "takes one to four whole numbers separated by commas, or one number alone"
-                    .to_owned()
-            })?;
-            Margin::parse(&sides.to_string()).map_err(|error| error.to_string())
+            let sides = u32::try_from(*sides).map_err(|_| TAKES.to_owned())?;
+            Margin::parse(&sides.to_string())
+                .map(MarginSetting::Fixed)
+                .map_err(|error| error.to_string())
         }
-        toml::Value::String(text) => Margin::parse(text).map_err(|error| error.to_string()),
-        _ => Err(
-            "takes one to four whole numbers separated by commas, or one number alone".to_owned(),
-        ),
+        toml::Value::String(text) if text == "gap" => Ok(MarginSetting::Gap),
+        toml::Value::String(text) => Margin::parse(text)
+            .map(MarginSetting::Fixed)
+            .map_err(|error| error.to_string()),
+        _ => Err(TAKES.to_owned()),
     }
 }
 

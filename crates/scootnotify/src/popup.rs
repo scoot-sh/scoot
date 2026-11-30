@@ -477,7 +477,7 @@ impl App {
     /// than the room leaves the cards that much further in; margins cannot
     /// go negative).
     fn margins(&self) -> [u32; 4] {
-        let margin = self.config.margin_px;
+        let margin = self.config.margin();
         let pad = self.stack.pad;
         [pad.top, pad.right, pad.bottom, pad.left].map(|room| margin.saturating_sub(room))
     }

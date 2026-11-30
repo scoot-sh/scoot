@@ -227,6 +227,29 @@ fn ask(socket: &Path, line: &[u8], timeout: Duration) -> Option<Value> {
     serde_json::from_str(&reply).ok()
 }
 
+/// The compositor's layout gap, which an unset `margin_px` follows: the
+/// first output's `gap` in scoot's `outputs` reply (every output carries
+/// the same one). `None` without scoot, an answer within
+/// [`LOCATE_TIMEOUT`] either way, or the field (an older scoot). Asked at
+/// start-up and on each reload, never per card.
+pub fn layout_gap() -> Option<u32> {
+    layout_gap_at(&socket()?, LOCATE_TIMEOUT)
+}
+
+/// [`layout_gap`] through scoot's socket at `socket`.
+pub(crate) fn layout_gap_at(socket: &Path, timeout: Duration) -> Option<u32> {
+    let reply = ask(socket, OUTPUTS_LINE, timeout)?;
+    if reply.get("type")? != "outputs" {
+        return None;
+    }
+    let gap = reply.get("outputs")?.get(0)?.get("gap")?.as_u64()?;
+    Some(u32::try_from(gap).unwrap_or(u32::MAX))
+}
+
+/// The `outputs` request line: what `scoot-ipc` encodes `Request::Outputs`
+/// as (a test checks).
+pub(crate) const OUTPUTS_LINE: &[u8] = b"{\"type\":\"outputs\"}\n";
+
 /// The `focus-window-id` request line for `id`: what `scoot-ipc` encodes
 /// `Request::Action(Action::FocusWindowId { id })` as (a test checks).
 pub(crate) fn focus_line(id: u64) -> String {

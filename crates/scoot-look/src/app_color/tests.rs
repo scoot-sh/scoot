@@ -378,3 +378,111 @@ fn only_reverse_dns_ids_key_on_their_last_segment() {
     assert_ne!(app_key("python3.12"), "12");
     assert!(app_accent("python3.12", s, f).is_some());
 }
+
+/// The ring tint's sweep, pinned against the lab's twin through one shared
+/// fixture (`lab/tests/fixtures/ring-tint-sweep.json`, read by
+/// `lab/tests/signature.test.ts` too): every one of the twelve hue steps
+/// and a few real app ids, for the shipped looks' focus colors, at the
+/// tints the looks choose from. `SCOOT_REGEN_RING_SWEEP=1` rewrites it.
+#[test]
+fn the_ring_tint_sweep_matches_the_lab_fixture() {
+    const ACCENTS: [&str; 3] = ["#fd8c60", "#2f5596", "#d97a54"];
+    const TINTS: [f64; 5] = [0.25, 0.35, 0.4, 0.5, 1.0];
+    const APPS: [&str; 8] = [
+        "code",
+        "discord",
+        "spotify",
+        "org.gnome.Nautilus",
+        "firefox",
+        "foot",
+        "steam",
+        "gimp",
+    ];
+    let mut entries = Vec::new();
+    for accent in ACCENTS {
+        for t in TINTS {
+            for step in 0..HUE_STEPS as usize {
+                let hue = step_hue(step);
+                let ring = rotate_toward_hue(hex(accent), f64::from(hue), t);
+                entries.push(serde_json::json!({
+                    "accent": accent, "t": t, "hue": hue, "ring": to_hex(ring),
+                }));
+            }
+            for app in APPS {
+                let hue = app_hue(app);
+                let ring = rotate_toward_hue(hex(accent), f64::from(hue), t);
+                entries.push(serde_json::json!({
+                    "accent": accent, "t": t, "app": app, "hue": hue, "ring": to_hex(ring),
+                }));
+            }
+        }
+    }
+    let ours = serde_json::to_string_pretty(&entries).unwrap() + "\n";
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../lab/tests/fixtures/ring-tint-sweep.json");
+    if std::env::var_os("SCOOT_REGEN_RING_SWEEP").is_some() {
+        std::fs::write(&path, &ours).unwrap();
+    }
+    let theirs = std::fs::read_to_string(&path).expect("the shared fixture");
+    assert_eq!(
+        ours, theirs,
+        "regenerate with SCOOT_REGEN_RING_SWEEP=1, then run the lab tests"
+    );
+}
+
+#[test]
+fn rotating_the_hue_keeps_lightness_and_never_goes_gray() {
+    let lab = |rgb: Rgb| {
+        linear_to_oklab(
+            srgb_to_linear(rgb[0]),
+            srgb_to_linear(rgb[1]),
+            srgb_to_linear(rgb[2]),
+        )
+    };
+    for accent in [hex("#fd8c60"), hex("#2f5596")] {
+        let [l0, a0, b0] = lab(accent);
+        let c0 = a0.hypot(b0);
+        for step in 0..HUE_STEPS as usize {
+            for t in [0.25, 0.5, 1.0] {
+                let [l, a, b] = lab(rotate_toward_hue(accent, f64::from(step_hue(step)), t));
+                assert!((l - l0).abs() < 0.01, "lightness moved: {l0} -> {l}");
+                // The gamut map may lower the chroma; it never collapses it.
+                assert!(
+                    a.hypot(b) > c0 * 0.5,
+                    "the ring went gray: {c0} -> {}",
+                    a.hypot(b)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn rotation_edges_are_the_accent_and_the_hue() {
+    let accent = hex("#fd8c60");
+    // t = 0 is the accent, up to one byte of round trip.
+    let same = rotate_toward_hue(accent, 200.0, 0.0);
+    assert!(
+        same.iter().zip(accent).all(|(a, b)| a.abs_diff(b) <= 1),
+        "{same:?}"
+    );
+    // NaN is 0, out of range clamps.
+    assert_eq!(rotate_toward_hue(accent, 200.0, f64::NAN), same);
+    assert_eq!(
+        rotate_toward_hue(accent, 200.0, 7.0),
+        rotate_toward_hue(accent, 200.0, 1.0)
+    );
+    // A gray has no hue to turn.
+    let gray_ring = rotate_toward_hue(gray(128), 200.0, 1.0);
+    assert!(
+        gray_ring.iter().all(|c| c.abs_diff(128) <= 1),
+        "{gray_ring:?}"
+    );
+}
+
+#[test]
+fn a_hue_that_is_not_finite_returns_the_accent() {
+    for hue in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert_eq!(rotate_toward_hue(hex("#fd8c60"), hue, 0.5), hex("#fd8c60"));
+    }
+}

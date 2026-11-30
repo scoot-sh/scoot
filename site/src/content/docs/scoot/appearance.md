@@ -14,6 +14,7 @@ Everything here re-applies live with `scoot msg reload`.
 | `focus_ring_inactive_width` | integer (pixels) | unset (same as `focus_ring_width`) | Ring thickness around every window that is not focused. `0` draws no ring at all on unfocused windows. |
 | `focus_ring_active_color` | `"#rrggbb"` / `"#rrggbbaa"` | `#6ba6fa` (accent blue) | Ring color around the focused window. |
 | `focus_ring_inactive_color` | `"#rrggbb"` / `"#rrggbbaa"` | `#595961` (muted gray) | Ring color around every other window. |
+| `focus_ring_app_tint` | float, `0.0` to `1.0` | `0.0` | How far the focused window's ring turns toward its app's hue (the hue that app's notification cards, launcher tile and bar title dot carry). The ring keeps `focus_ring_active_color`'s lightness and chroma and rotates only its hue, along the shorter way round, so it never turns gray or loses contrast. `0.0` is the plain `focus_ring_active_color`, `1.0` the app's hue. Out of range clamps (NaN is `0.0`). Re-applied live by `scoot msg reload` and a look swap. Costs nothing per frame: the color is worked out again only when focus moves to another app or the appearance changes. Afterglow sets `0.25` and Linen `0.35` (look key `shape.ring-tint`). |
 | `background_color` | `"#rrggbb"` / `"#rrggbbaa"` | `#141419` (near-black) | Cleared behind all window content (the frame clear color). Shows wherever [wallpaper](../scootbg/index.md) shows nothing. |
 | `corner_radius` | integer (pixels) | `0` (square) | Window corner radius in logical pixels. Rounds window content and ring together; clamped per window to half its smaller dimension. Corners with a ring around them are anti-aliased; a window with no ring keeps 1px steps (see [smooth corners](#smooth-corners)). Also clips each window to its window geometry, so a client's own frame or shadow drawn outside it does not show (see [client frames outside the window](#client-frames-outside-the-window)). Costs a little per frame when non-zero. Popups stay square and are never clipped. |
 | `corner_profile` | `"circular"` / `"continuous"` | `"circular"` | The curve rounded corners follow. `"continuous"` is a superellipse that flows into the straight edge with no visible seam, the corner shape macOS and iOS draw. It reads as the same size as a circular corner of the same `corner_radius`, but the bend starts about 1.5 times further from the corner. No effect while `corner_radius` is `0`. Any other value logs a warning and uses `"circular"`. Not settable by a look. |
@@ -29,6 +30,7 @@ focus_ring_width = 4
 focus_ring_inactive_width = 2
 focus_ring_active_color = "#ffaa00"
 focus_ring_inactive_color = "#333333"
+focus_ring_app_tint = 0.35
 background_color = "#101014"
 corner_radius = 8
 corner_profile = "continuous"

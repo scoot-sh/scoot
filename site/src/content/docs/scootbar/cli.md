@@ -66,7 +66,7 @@ Each flag at most once, as `--flag VALUE` or `--flag=VALUE`.
 | `--layer` | `bottom`, `top` or `overlay` | `top` | The layer-shell layer. See [Layers and the zone](./configure.md#layers-and-the-zone). |
 | `--exclusive` | `true` or `false` | `true` | Whether the bar reserves its height, so windows are arranged beside it, or floats over them, reserving nothing. |
 | `--height` | 1 to 1024 | 28 | The bar's height in logical pixels. On a scaled output it is drawn at the output's real pixels: 28 at scale 1.5 is 42 device pixels. |
-| `--margin` | one to four of 0 to 1024, comma-separated | `0` | Space between the bar and the output's edges, in logical pixels, in CSS order: `ALL`, `VERTICAL,HORIZONTAL`, `TOP,HORIZONTAL,BOTTOM` or `TOP,RIGHT,BOTTOM,LEFT`. See [Margins](./configure.md#margins). |
+| `--margin` | one to four of 0 to 1024, comma-separated | `0` | Space between the bar and the output's edges, in logical pixels, in CSS order: `ALL`, `VERTICAL,HORIZONTAL`, `TOP,HORIZONTAL,BOTTOM` or `TOP,RIGHT,BOTTOM,LEFT`. Replaces a file's `margin = "gap"` (the file alone takes `"gap"`). See [Margins](./configure.md#margins). |
 | `--background` | `'#rrggbb'` | `'#1e1e2e'` | The bar's color, six hex digits in either case. Quote it: the shell reads `#` as a comment. Its opacity is the file's `[bar] opacity`: see [Shape, opacity and depth](./configure.md#shape-opacity-and-depth). |
 | `--foreground` | `'#rrggbb'` | `'#cdd6f4'` | The text's color (the theme's `fg` token: see [Colors](./configure.md#colors)). |
 | `--font` | a path | the first [well-known font](./configure.md#fonts) found | The font file, TrueType or OpenType (`.ttf`, `.otf`; a collection's first face). Any bytes: a path need not be UTF-8. |
@@ -118,7 +118,7 @@ edge = "top"          # top or bottom
 layer = "top"         # bottom, top or overlay
 exclusive = true      # false: float over the windows, reserving nothing
 height = 28           # 1 to 1024
-margin = "8,4"        # one number, or the CSS shorthand "VERTICAL,HORIZONTAL", ...
+margin = "8,4"        # one number, the CSS shorthand "VERTICAL,HORIZONTAL", ..., or "gap" (scoot's layout gap)
 radius = 8            # 0 to 512, and at most half the height; 0 is square
 popup-radius = 8      # 0 to 512; unset is the bar's radius, or 8 under a square bar: see Popups
 opacity = 0.9         # 0 (transparent) to 1 (opaque), the background's alpha

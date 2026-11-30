@@ -35,6 +35,8 @@ export interface ResolvedLook {
   radius: number
   ringWidth: number
   ringInactiveWidth: number
+  /** shape.ring-tint: the focused ring's share of its app color (0: none). */
+  ringTint: number
   effects: {
     shadow: Shadow
     fill: Fill
@@ -164,6 +166,7 @@ export function resolveLook(look: Look): ResolvedLook {
     radius: look.shape.radius ?? 0,
     ringWidth: ring,
     ringInactiveWidth: look.shape["ring-inactive-width"] ?? ring,
+    ringTint: look.shape["ring-tint"] ?? 0,
     effects: {
       shadow: look.effects.shadow ?? "none",
       fill: look.effects.fill ?? "solid",
@@ -209,6 +212,8 @@ export function lookBarOpacity(look: Look, r: ResolvedLook): number {
 export interface CompositorLook {
   ringWidth: number
   ringInactiveWidth: number
+  /** appearance.focus_ring_app_tint (render_scoot emits it only when set). */
+  ringTint: number
   activeColor: string
   inactiveColor: string
   background: string
@@ -222,6 +227,7 @@ export function compositorLook(look: Look, r: ResolvedLook): CompositorLook {
   return {
     ringWidth: num(a["appearance.focus_ring_width"], r.ringWidth),
     ringInactiveWidth: num(a["appearance.focus_ring_inactive_width"], r.ringInactiveWidth),
+    ringTint: num(a["appearance.focus_ring_app_tint"], r.ringTint),
     activeColor: str(a["appearance.focus_ring_active_color"], r.palette.focus),
     inactiveColor: str(a["appearance.focus_ring_inactive_color"], r.palette.border),
     background: str(a["appearance.background_color"], r.palette.background),

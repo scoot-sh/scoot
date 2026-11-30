@@ -21,7 +21,7 @@ center = []
 right = ["network", "volume", "battery", "bluetooth", "media", "brightness", "tray", "notifications", "clock"]
 
 [bar]
-margin = "6,8,0,8"
+margin = "gap"
 radius = 14
 opacity = 0.86
 padding = 10

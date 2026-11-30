@@ -501,6 +501,7 @@ fn a_module_moved_between_outputs_keeps_running() {
             center: vec![],
             right: vec![id],
         }),
+        margin_gap: false,
     });
     let after = policy.to_start(&layout(vec![], vec![], vec![]));
     let mut old = start_fresh(&before, &modules);

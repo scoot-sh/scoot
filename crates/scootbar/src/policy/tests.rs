@@ -11,6 +11,7 @@ fn over(name: &str) -> Override {
         bar: BarOverride::default(),
         font_size: None,
         modules: None,
+        margin_gap: false,
     }
 }
 
@@ -106,6 +107,7 @@ fn an_override_changes_only_what_it_names() {
                 ..Default::default()
             },
             font_size: None,
+            margin_gap: false,
             modules: Some(Sections {
                 right: vec!["clock"],
                 ..Default::default()

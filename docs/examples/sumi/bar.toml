@@ -11,7 +11,7 @@ right = ["volume", "battery", "clock"]
 
 [bar]
 height = 30
-margin = "6,12,0,12"
+margin = "gap"
 radius = 15
 
 [workspaces]

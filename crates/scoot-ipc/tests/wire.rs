@@ -674,6 +674,7 @@ fn an_output_snapshot_carries_its_scale_on_the_wire() {
         },
         powered: true,
         live: true,
+        gap: None,
     };
     assert_eq!(
         json_of(&snapshot),
@@ -713,6 +714,7 @@ fn an_output_snapshot_carries_its_usable_rect_on_the_wire() {
         },
         powered: true,
         live: true,
+        gap: None,
     };
     assert_eq!(
         json_of(&snapshot),
@@ -726,6 +728,42 @@ fn an_output_snapshot_carries_its_usable_rect_on_the_wire() {
             "live": true,
         })
     );
+}
+
+/// The layout gap rides the snapshot when the server knows it, and an
+/// older server's reply (no `gap`) decodes to `None`, so a client can
+/// tell "predates the field" from a real 0 (no gaps).
+#[test]
+fn an_output_snapshot_carries_the_layout_gap() {
+    let snapshot = OutputSnapshot {
+        id: 1,
+        name: "headless".into(),
+        rect: Rect {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1200,
+        },
+        scale: 1.0,
+        usable: Rect {
+            x: 0,
+            y: 30,
+            width: 1920,
+            height: 1170,
+        },
+        powered: true,
+        live: true,
+        gap: Some(0),
+    };
+    assert_eq!(json_of(&snapshot)["gap"], json!(0));
+    assert_eq!(
+        decode::<OutputSnapshot>(&encode(&snapshot).unwrap()).unwrap(),
+        snapshot
+    );
+    let older: OutputSnapshot =
+        decode(r#"{"id":1,"name":"headless","rect":{"x":0,"y":0,"width":1920,"height":1200}}"#)
+            .unwrap();
+    assert_eq!(older.gap, None);
 }
 
 /// An older server's reply -- no `usable`, no `scale` -- still decodes:
