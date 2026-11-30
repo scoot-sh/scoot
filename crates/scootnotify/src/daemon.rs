@@ -354,6 +354,10 @@ fn run_loop(
             popup.set_bells(feed.bells());
             popup.note_closed(&closed);
         }
+        // The center opens under the bell and follows it.
+        if let Some(center) = center.as_mut() {
+            center.set_bells(feed.bells());
+        }
         if let Some(popup) = popup.as_mut()
             && !(quiet && popup.animating() && !popup.refresh_due())
         {
@@ -408,7 +412,11 @@ fn run_loop(
         }
         // The one timer: the next expiry, or the next relative time label
         // on screen turning over, whichever is first.
-        let relabel = popup.as_ref().and_then(|popup| popup.relabel_at(now_ms));
+        // The open center's relative times count as the cards' do.
+        let relabel = next_wake(
+            popup.as_ref().and_then(|popup| popup.relabel_at(now_ms)),
+            center.as_ref().and_then(|center| center.relabel_at(now_ms)),
+        );
         arm_timer(&timer, next_wake(server.earliest_deadline(), relabel));
         arm_dnd_timer(&mut dnd_timer, server.dnd_wake());
         if conn.dead() {
@@ -647,8 +655,8 @@ fn apply_center(
                 center.close();
             }
         }
-        center::Action::Restore(key) => {
-            if server.restore_and_signal(conn, Some(key), now_ms).is_some() {
+        center::Action::Go { key, token } => {
+            if server.go_entry_and_signal(conn, key, token.as_deref(), now_ms) {
                 center.close();
             }
         }

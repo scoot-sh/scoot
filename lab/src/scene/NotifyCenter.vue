@@ -2,24 +2,32 @@
 // scootnotify's notification center (crates/scootnotify/src/center/): one
 // overlay panel that slides out from under the bar's edge (top or bottom),
 // right-aligned at the card stack's margin, opened from the bar's bell. It
-// holds the history ring grouped by app, newest group first:
+// holds the history ring grouped by app and carries the Wash card's
+// language (inspired by Hokum's calm list, taken further):
 //
 // - a title row: "Notifications", Clear all, and the do-not-disturb switch;
 // - a status line while do-not-disturb is on or quiet hours are set;
-// - one group per app: the card's header anatomy (the 20 px tile in the app's
-//   OKLCH accent, the app name, a count, a chevron, a clear button), then its
-//   entries hanging under the app name: an unread dot, the summary in bold
-//   with the time, the body in two lines, and quiet buttons for the actions
-//   of a notification that is still open (one held by do-not-disturb);
-// - a collapsed group shows its newest summary on one line.
+// - one block per app, a gap in from the ring and a gap apart, no
+//   hairlines: the panel's fill lifted half a hover step, the app's color
+//   washed across its left, a lit top edge on dark looks; its glowing 36 px
+//   tile at the left; a head line beside the tile (the app, the count from
+//   two entries, the chevron, the clear button under the pointer);
+// - entries in the text column: the summary, two lines of body, a progress
+//   bar, buttons while the notification is open, and a quiet meta line (an
+//   unread dot or a critical "!" badge, then the relative time); under the
+//   pointer the meta line says "Go to app →" and a dismiss button shows; a
+//   critical entry sits on a faint urgent tint;
+// - a dismissed row slides out toward the near edge, fading, and once it
+//   is half-way out the rows under it close the gap (reduced motion: gone
+//   at once).
 //
-// "sheet" (the native choice) draws the groups as sections of one surface;
-// "cards" draws each group as its own card, for comparison.
-import { computed } from "vue"
+// Three directions are mocked (state.center.variant): "wash" (the native
+// choice), "islands" (each group its own floating card, no panel) and
+// "rail" (one plain panel, each group joined by a spine in its color).
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { state } from "../state"
-import { contrastRatio, mix } from "../tokens/color"
-import { cardAccent, NATIVE_CARD, NATIVE_CENTER as C, nativeColors, primaryFill } from "../tokens/notify"
-import { rgba } from "../tokens/color"
+import { contrastRatio, luminance, mix, rgba } from "../tokens/color"
+import { cardAccent, centerSideMargin, LADDER, NATIVE_CARD, NATIVE_CENTER as C, nativeColors } from "../tokens/notify"
 import { washAt, WASH_ALPHA, WASH_REACH_PCT } from "../tokens/surface"
 import { cssEasing } from "./motion"
 import { cornerShape, surfaceStyle, useTheme } from "./theme"
@@ -32,45 +40,39 @@ interface Entry {
   body?: string
   time: string
   unread?: boolean
+  /** The `value` hint, 0 to 100. */
+  progress?: number
   /** Still open (held by do-not-disturb): its actions can be invoked. */
   actions?: string[]
-  urgency?: "low" | "normal" | "critical"
+  critical?: boolean
 }
 interface Group {
   app: string
   entries: Entry[]
 }
 
-// Sample history: the same apps the card screenshots use, plus a chat app
-// whose messages were held while quiet hours ran.
-const GROUPS: Group[] = [
-  {
-    app: "Signal",
-    entries: [
-      { key: 9, summary: "Maya Chen", body: "Are we still on for the review at 10? I moved it to the small room.", time: "07:42", unread: true, actions: ["Reply", "Mark read"] },
-      { key: 8, summary: "Maya Chen", body: "Pushed the fixtures, CI should be green now.", time: "07:31", unread: true, actions: ["Reply", "Mark read"] },
-    ],
-  },
+// Sample history: what scripts/default-desktop-shot.sh CENTER=rich puts in
+// the native center (three cards put away, then two more from foot and a
+// critical one from Power), so the two can be compared side by side.
+const SAMPLE: Group[] = [
   {
     app: "foot",
     entries: [
-      { key: 7, summary: "cargo nextest finished", body: "1,214 passed, 0 failed in 38.2 s", time: "07:12", unread: true },
-      { key: 5, summary: "cargo build", body: "Finished dev profile in 2m 02s", time: "06:58" },
+      { key: 6, summary: "Tests passed", body: "333 tests run: 333 passed, 0 skipped", time: "now" },
+      { key: 5, summary: "cargo clippy", body: "No warnings in 14 crates", time: "now" },
+      { key: 3, summary: "Compiling scoot", body: "212 of 336 crates", time: "now", progress: 63 },
     ],
   },
-  {
-    app: "Calendar",
-    entries: [
-      { key: 6, summary: "Design review in 15 minutes", body: "Small room · Maya, Theo, Ana", time: "07:05" },
-      { key: 4, summary: "Standup moved to 09:30", time: "06:40" },
-      { key: 3, summary: "Focus block ends", time: "06:30" },
-    ],
-  },
-  {
-    app: "Screenshot",
-    entries: [{ key: 2, summary: "Screenshot saved", body: "2026-11-29-065012.png in Pictures", time: "06:50" }],
-  },
+  { app: "Power", entries: [{ key: 7, summary: "Battery low", body: "6% left. Plug in within 10 minutes.", time: "now", critical: true }] },
+  { app: "claude", entries: [{ key: 2, summary: "Waiting for your review", body: "3 files changed in crates/scootui", time: "now" }] },
+  { app: "Firefox", entries: [{ key: 1, summary: "Download complete", body: "scoot-default-desktop.png, 2.4 MB", time: "now" }] },
 ]
+
+/** Entries dismissed in the lab (the dismiss button): they slide out. */
+const dismissed = reactive(new Set<number>())
+function dismiss(key: number) {
+  dismissed.add(key)
+}
 
 const n = computed(() => t.value.notify)
 const variant = computed(() => state.center.variant)
@@ -78,7 +80,12 @@ const col = computed(() => nativeColors(n.value.colors.surface, n.value.colors.f
 const R = computed(() => (n.value.shape === "pill" ? 24 : n.value.radius))
 const lineH = computed(() => Math.ceil(n.value.fontSize * 1.18 + 4))
 const meta = computed(() => n.value.fontSize * NATIVE_CARD.metaScale)
-const groups = computed(() => (state.center.empty ? [] : GROUPS))
+const light = computed(() => luminance(n.value.colors.surface) >= 0.2)
+const groups = computed(() =>
+  state.center.empty
+    ? []
+    : SAMPLE.map((g) => ({ ...g, entries: g.entries.filter((e) => !dismissed.has(e.key)) })).filter((g) => g.entries.length),
+)
 const unread = computed(() => groups.value.reduce((k, g) => k + g.entries.filter((e) => e.unread).length, 0))
 
 function accent(app: string) {
@@ -88,9 +95,86 @@ function accent(app: string) {
   const fill = nn.colors.accent
   return { fill, ink: contrastRatio(nn.colors.foreground, fill) >= contrastRatio(nn.colors.surface, fill) ? nn.colors.foreground : nn.colors.surface }
 }
-// The focused row: the keyboard's place (scootnotify keeps one), drawn at the
-// ladder's selected step with a hairline ring.
-const focusFill = computed(() => mix(n.value.colors.surface, n.value.colors.foreground, 46))
+const urgent = computed(() => {
+  const nn = n.value
+  const fill = nn.colors.urgent
+  return { fill, ink: contrastRatio(nn.colors.foreground, fill) >= contrastRatio(nn.colors.surface, fill) ? nn.colors.foreground : nn.colors.surface }
+})
+
+/** A block's fill: the foreground at half the ladder's hover step over the panel (layout.rs block_alpha). */
+const BLOCK_ALPHA = Math.floor(LADDER.hover / 2)
+/** The block's color over a flat surface (what a leaving row fades toward natively). */
+const block = computed(() => mix(n.value.colors.surface, n.value.colors.foreground, BLOCK_ALPHA))
+/** layout.rs block_radius: the panel's less half the gap, never under the row radius, never past the panel's. */
+const blockRadius = computed(() => Math.min(R.value, Math.max(C.focusRadius, R.value - C.gap / 2)))
+
+// Every fill a group's text sits on (layout.rs group_bases): the block over
+// either fill stop, bare and washed where the text column starts, plain,
+// hovered and focused, and under the urgent tint for a critical group.
+function bases(wash: string | null, critical: boolean) {
+  const nn = n.value
+  const fg = nn.colors.foreground
+  const blockW = C.width - 2 * (C.ring + C.gap)
+  const alpha = washAt(C.block.pad + C.entry.indent, blockW)
+  const out: string[] = []
+  for (const fill of nn.fillStops) {
+    const b = mix(fill, fg, BLOCK_ALPHA)
+    for (const base of [b, wash ? mix(b, wash, alpha) : b]) {
+      for (const step of [0, LADDER.hover, LADDER.selected]) {
+        const under = step ? mix(base, fg, step) : base
+        out.push(under)
+        if (critical) out.push(mix(under, nn.colors.urgent, C.urgentTint))
+      }
+    }
+  }
+  return out
+}
+// layout.rs quiet_ink and the body ink: the first that reads at 4.5:1 on all.
+function inks(wash: string | null, critical: boolean) {
+  const nn = n.value
+  const all = bases(wash, critical)
+  const reads = (ink: string) => all.every((b) => contrastRatio(ink, b) >= 4.5)
+  const body = col.value.body
+  return {
+    quiet: [nn.colors.dim, body].find(reads) ?? nn.colors.foreground,
+    body: reads(body) ? body : nn.colors.foreground,
+  }
+}
+
+// The panel opens under the bar's bell (center/anchor.rs): measured from
+// the bell module the bar draws; without one (no bar, no bell) it sits in
+// its configured corner.
+const root = ref<HTMLElement | null>(null)
+const underBell = ref<number | null>(null)
+function measure() {
+  const el = root.value
+  const stage = el?.offsetParent as HTMLElement | null
+  const bell = state.surfaces.bar ? (stage?.querySelector(".bar .module.bell") as HTMLElement | null) : null
+  if (!el || !stage || !bell) {
+    underBell.value = null
+    return
+  }
+  const s = stage.getBoundingClientRect()
+  const k = s.width / (stage.offsetWidth || 1) || 1
+  const b = bell.getBoundingClientRect()
+  const center = (b.left + b.width / 2 - s.left) / k
+  underBell.value = centerSideMargin(Math.round(center), stage.offsetWidth, t.value.desktop.notify.marginPx, C.width)
+}
+let observer: ResizeObserver | null = null
+onMounted(() => {
+  nextTick(measure)
+  const stage = root.value?.offsetParent
+  if (stage && typeof ResizeObserver !== "undefined") {
+    observer = new ResizeObserver(() => measure())
+    observer.observe(stage)
+  }
+})
+onBeforeUnmount(() => observer?.disconnect())
+watch(
+  () => [t.value, state.surfaces.bar, state.center.bell],
+  () => nextTick(measure),
+  { deep: false },
+)
 
 const edge = computed(() => t.value.bar.edge)
 const offset = computed(() => {
@@ -98,107 +182,110 @@ const offset = computed(() => {
   const bar = state.surfaces.bar ? (edge.value === "top" ? b.height + b.margin[0] : b.height + b.margin[2]) : 0
   return bar + t.value.desktop.notify.marginPx
 })
+const surface = (shadow: string) => {
+  const nn = n.value
+  return surfaceStyle(t.value, {
+    fill: nn.colors.surface,
+    stops: nn.fillStops,
+    opacity: nn.opacity,
+    shadow: shadow as typeof nn.shadow,
+    glowTint: col.value.hairline,
+    border: { width: C.ring, color: col.value.hairline, keep: true },
+    surface: "notifications",
+  })
+}
+const easing = computed(() => cssEasing(n.value.motion === "spring" ? "spring" : "ease-out", n.value.bounce))
 
 const panelStyle = computed(() => {
   const nn = n.value
   const c = col.value
+  const fg = nn.colors.foreground
   const s: Record<string, string> = {
     [edge.value === "top" ? "top" : "bottom"]: offset.value + "px",
-    right: t.value.desktop.notify.marginPx + "px",
+    right: (underBell.value ?? t.value.desktop.notify.marginPx) + "px",
     width: C.width + "px",
     fontSize: nn.fontSize + "px",
     lineHeight: lineH.value + "px",
     fontFamily: "var(--font-ui)",
     color: c.fg,
     "--meta": meta.value + "px",
+    "--meta-line": Math.ceil(meta.value * 1.18 + 4) + "px",
+    "--fg": fg,
     "--body": c.body,
-    "--faint": c.faint,
-    "--hair": c.hairline,
     "--hover": c.hover,
-    "--focus": focusFill.value,
+    "--row-hover": rgba(fg, LADDER.hover / 255),
+    "--row-focus": rgba(fg, LADDER.selected / 255),
+    "--block": rgba(fg, BLOCK_ALPHA / 255),
+    "--block-solid": block.value,
+    "--urgent-tint": rgba(nn.colors.urgent, C.urgentTint / 255),
+    "--urgent": urgent.value.fill,
+    "--urgent-ink": urgent.value.ink,
     "--accent": nn.colors.accent,
-    "--accent-on": contrastRatio(nn.colors.foreground, nn.colors.accent) >= contrastRatio(nn.colors.surface, nn.colors.accent) ? nn.colors.foreground : nn.colors.surface,
-    "--track": mix(nn.colors.surface, nn.colors.foreground, 46),
+    "--accent-on": contrastRatio(fg, nn.colors.accent) >= contrastRatio(nn.colors.surface, nn.colors.accent) ? fg : nn.colors.surface,
+    "--track": mix(nn.colors.surface, fg, 46),
+    // render.rs paint_switch: the off knob in the body ink when it reads at 4.5:1 on the track, else the foreground.
+    "--knob": contrastRatio(c.body, mix(nn.colors.surface, fg, 46)) >= 4.5 ? c.body : fg,
+    "--progress-track": contrastRatio(nn.colors.accent, nn.colors.dim) >= 3 ? nn.colors.dim : mix(nn.colors.surface, fg, 32),
     "--r": R.value + "px",
-    "--r-in": Math.max(4, Math.min(C.focusRadius, R.value - 4)) + "px",
+    "--r-block": blockRadius.value + "px",
+    "--r-row": Math.min(C.focusRadius, R.value) + "px",
     "--r-tile": Math.min(C.group.tileRadius, R.value) + "px",
     "--r-btn": Math.min(C.button.radius, R.value) + "px",
-    "--pad": C.pad + "px",
+    "--gap": C.gap + "px",
     "--title-weight": String(nn.titleWeight),
+    "--edge": light.value ? "none" : `inset 0 1px 0 0 ${rgba("#ffffff", 22 / 255)}`,
+    "--leave-ms": nn.motion === "none" ? "0ms" : nn.motionMs + "ms",
+    "--leave-ease": easing.value,
+    "--slide-out": C.leave.slide + "px",
   }
-  if (variant.value === "sheet") {
-    Object.assign(
-      s,
-      surfaceStyle(t.value, {
-        fill: nn.colors.surface,
-        stops: nn.fillStops,
-        opacity: nn.opacity,
-        shadow: nn.shadow,
-        glowTint: c.hairline,
-        border: { width: C.ring, color: c.hairline, keep: true },
-        surface: "notifications",
-      }),
-      cornerShape(t.value),
-      { borderRadius: R.value + "px", padding: C.pad + "px" },
-    )
+  if (variant.value !== "islands") {
+    Object.assign(s, surface(nn.shadow), cornerShape(t.value), {
+      borderRadius: R.value + "px",
+      padding: `${C.pad}px ${C.gap}px ${C.gap}px`,
+    })
   }
   if (nn.motion !== "none") {
     const dy = (edge.value === "top" ? -1 : 1) * C.slide
     s["--slide"] = dy + "px"
-    s.animation = "center-in " + nn.motionMs + "ms " + cssEasing(nn.motion === "spring" ? "spring" : "ease-out", nn.bounce) + " both"
+    s.animation = "center-in " + nn.motionMs + "ms " + easing.value + " both"
   }
   return s
 })
-const cardStyle = computed(() => {
+const titleStyle = computed(() =>
+  variant.value === "islands"
+    ? { ...surface(n.value.shadow), ...cornerShape(t.value), borderRadius: R.value + "px", padding: `6px ${C.gap}px` }
+    : { padding: `0 ${C.block.pad}px` },
+)
+function groupStyle(g: Group) {
   const nn = n.value
-  if (variant.value !== "cards") return {}
-  return {
-    ...surfaceStyle(t.value, {
-      fill: nn.colors.surface,
-      stops: nn.fillStops,
-      opacity: nn.opacity,
-      shadow: nn.shadow,
-      glowTint: col.value.hairline,
-      border: { width: C.ring, color: col.value.hairline, keep: true },
-      surface: "notifications",
-    }),
-    ...cornerShape(t.value),
-    borderRadius: R.value + "px",
-    padding: "10px " + C.pad + "px",
+  const a = accent(g.app)
+  const wash = nn.appAccent ? a.fill : null
+  const critical = g.entries.some((e) => e.critical)
+  const k = inks(wash, critical)
+  const s: Record<string, string> = {
+    "--tile": a.fill,
+    "--tile-ink": a.ink,
+    "--glow": rgba(a.fill, light.value ? 120 / 255 : 191 / 255),
+    "--quiet": k.quiet,
+    "--body-ink": k.body,
+    "--primary": mix(nn.colors.surface, a.fill, LADDER.selected),
+    "--wash": wash ? `linear-gradient(90deg, ${rgba(wash, WASH_ALPHA / 255)}, transparent ${WASH_REACH_PCT}%)` : "none",
   }
-})
-// The app's wash across a group's header row, as across its cards
-// (center/layout.rs GroupRow::wash), and the count's ink under it
-// (header_ink: dim, else the body ink, else the foreground, the first that
-// reads at 4.5:1 on the plain, hovered and focused row). The lab measures
-// the count's ink where the name starts, the wash's strongest point under
-// any header text; native measures it at the count itself (fidelity.ts,
-// LAB_APPROXIMATIONS).
-function headerInk(wash: string | null) {
-  const nn = n.value
-  const c = col.value
-  const alpha = washAt(C.focusInset + C.entry.indent, C.width - 2 * C.ring - 2 * C.pad + 2 * C.focusInset)
-  const bases = [nn.colors.surface, c.hover, focusFill.value].map((b) => (wash ? mix(b, wash, alpha) : b))
-  const reads = (ink: string) => bases.every((b) => contrastRatio(ink, b) >= 4.5)
-  return [nn.colors.dim, c.body].find(reads) ?? nn.colors.foreground
-}
-const groupStyle = (app: string) => {
-  const wash = n.value.appAccent ? accent(app).fill : null
-  return {
-    "--tile": accent(app).fill,
-    "--tile-ink": accent(app).ink,
-    "--primary": primaryFill(n.value.colors.surface, accent(app).fill),
-    "--count": headerInk(wash),
-    // The peek line sits under the header, never under the wash.
-    "--peek": headerInk(null),
-    ...(wash ? { "--wash": `linear-gradient(90deg, ${rgba(wash, WASH_ALPHA / 255)}, transparent ${WASH_REACH_PCT}%)` } : {}),
+  if (variant.value === "islands") {
+    const own = surface(nn.shadow) as Record<string, string>
+    Object.assign(s, own, cornerShape(t.value), { borderRadius: R.value + "px" })
+    // The wash over the card's own fill, as on a card in the stack.
+    const under = own.background ?? own.backgroundColor
+    if (wash && under) s.background = s["--wash"] + ", " + under
   }
+  return s
 }
 const collapsed = (app: string) => state.center.collapsed.includes(app)
 const isFocus = (key: number | string) => state.center.focus === key
+const isHover = (key: number, part: "go" | "dismiss") => state.center.hover?.key === key && state.center.hover.part === part
 const CHEVRON = "M6 9l6 6 6-6"
 const CLOSE = "M6 6 18 18M18 6 6 18"
-// The do-not-disturb glyph: a crescent, fill only (scootnotify's center/icons.rs twin).
+// The do-not-disturb glyph: a crescent, fill only (scootnotify's center/render.rs twin).
 const MOON = "M13.5 2.6C8.4 2.9 4.5 7 4.5 12C4.5 17.2 8.8 21.5 14 21.5C16.9 21.5 19.5 20.1 21.2 18C15.9 18.4 11.5 14.4 11.5 9C11.5 6.5 12.2 4.3 13.5 2.6Z"
 const status = computed(() => {
   // Quiet hours (dnd_from/dnd_to) name their end; a manual switch says so.
@@ -208,8 +295,8 @@ const status = computed(() => {
 </script>
 
 <template>
-  <div class="center" :class="[variant, edge]" :style="panelStyle" data-surface="notify-center" aria-label="Notification center">
-    <header class="title" :style="cardStyle">
+  <div ref="root" class="center" :class="[variant, edge]" :style="panelStyle" data-surface="notify-center" aria-label="Notification center">
+    <header class="title" :style="titleStyle">
       <span class="name">Notifications</span>
       <span v-if="unread" class="count">{{ unread }} new</span>
       <span class="spacer" />
@@ -223,38 +310,50 @@ const status = computed(() => {
         <template v-if="status.held"><span class="dotsep">·</span><span>{{ status.held }} held</span></template>
       </div>
     </header>
-    <i v-if="variant === 'sheet'" class="rule" />
     <div v-if="!groups.length" class="empty">
       <span>No notifications</span>
     </div>
-    <section v-for="g in groups" :key="g.app" class="group" :class="{ collapsed: collapsed(g.app) }" :style="{ ...groupStyle(g.app), ...cardStyle }">
-      <div class="ghead" :class="{ focus: isFocus(g.app) }">
+    <TransitionGroup name="group" tag="div" class="groups">
+      <section v-for="g in groups" :key="g.app" class="group" :class="{ collapsed: collapsed(g.app) }" :style="groupStyle(g)">
         <span class="tile">{{ g.app[0]!.toUpperCase() }}</span>
-        <span class="app">{{ g.app }}</span>
-        <span class="n">{{ g.entries.length }}</span>
-        <span class="spacer" />
-        <button type="button" class="icon" :aria-label="collapsed(g.app) ? 'Expand' : 'Collapse'">
-          <svg viewBox="0 0 24 24" width="12" height="12" :style="{ transform: collapsed(g.app) ? 'rotate(-90deg)' : undefined }" aria-hidden="true"><path :d="CHEVRON" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg>
-        </button>
-        <button type="button" class="icon" aria-label="Clear group">
-          <svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true"><path :d="CLOSE" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none" /></svg>
-        </button>
-      </div>
-      <div v-if="collapsed(g.app)" class="peek">{{ g.entries[0]!.summary }}<template v-if="g.entries.length > 1"> · {{ g.entries.length - 1 }} more</template></div>
-      <template v-else>
-        <div v-for="e in g.entries" :key="e.key" class="entry" :class="{ focus: isFocus(e.key) }">
-          <i v-if="e.unread" class="dot" />
-          <div class="line">
-            <span class="summary">{{ e.summary }}</span>
-            <span class="time">{{ e.time }}</span>
-          </div>
-          <div v-if="e.body" class="body">{{ e.body }}</div>
-          <div v-if="e.actions" class="actions">
-            <button v-for="(a, k) in e.actions" :key="a" type="button" class="btn" :class="{ primary: k === 0 }">{{ a }}</button>
-          </div>
+        <div class="head" :class="{ focus: isFocus(g.app) }">
+          <span class="app">{{ g.app }}</span>
+          <span v-if="g.entries.length > 1" class="n">{{ g.entries.length }}</span>
+          <span class="spacer" />
+          <span v-if="g.entries.length > 1 || collapsed(g.app)" class="icon chevron" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="12" height="12" :style="{ transform: collapsed(g.app) ? 'rotate(-90deg)' : undefined }"><path :d="CHEVRON" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg>
+          </span>
+          <button type="button" class="icon hclear" aria-label="Clear group">
+            <svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true"><path :d="CLOSE" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none" /></svg>
+          </button>
         </div>
-      </template>
-    </section>
+        <div v-if="collapsed(g.app)" class="peek">{{ g.entries[0]!.summary }}<template v-if="g.entries.length > 1"> · {{ g.entries.length - 1 }} more</template></div>
+        <TransitionGroup v-else name="row" tag="div" class="rows">
+          <div
+            v-for="e in g.entries"
+            :key="e.key"
+            class="entry"
+            :class="{ focus: isFocus(e.key), critical: e.critical, go: isHover(e.key, 'go'), off: isHover(e.key, 'dismiss') }"
+          >
+            <div class="summary">{{ e.summary }}</div>
+            <div v-if="e.body" class="body">{{ e.body }}</div>
+            <div v-if="e.progress !== undefined" class="progress"><i :style="{ width: `${Math.min(100, e.progress)}%` }" /></div>
+            <div v-if="e.actions" class="actions">
+              <button v-for="(a, k) in e.actions" :key="a" type="button" class="btn" :class="{ primary: k === 0 }">{{ a }}</button>
+            </div>
+            <div class="meta">
+              <b v-if="e.critical" class="badge">!</b>
+              <i v-else-if="e.unread" class="dot" />
+              <span class="when">{{ e.time }}</span>
+              <span class="goto">Go to {{ g.app }} →</span>
+            </div>
+            <button type="button" class="dismiss" aria-label="Dismiss" @click="dismiss(e.key)">
+              <svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true"><path :d="CLOSE" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none" /></svg>
+            </button>
+          </div>
+        </TransitionGroup>
+      </section>
+    </TransitionGroup>
   </div>
 </template>
 
@@ -266,8 +365,8 @@ const status = computed(() => {
   display: flex;
   flex-direction: column;
 }
-.center.cards {
-  gap: 8px;
+.islands {
+  gap: var(--gap);
 }
 .title {
   display: flex;
@@ -277,11 +376,11 @@ const status = computed(() => {
   min-height: 28px;
 }
 .name {
-  font-weight: var(--title-weight);
+  font-weight: 700;
 }
 .count {
   font-size: var(--meta);
-  color: var(--faint);
+  color: var(--body);
   font-variant-numeric: tabular-nums;
 }
 .spacer {
@@ -317,7 +416,7 @@ const status = computed(() => {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: var(--body);
+  background: var(--knob);
   color: var(--track);
   display: grid;
   place-items: center;
@@ -341,59 +440,60 @@ const status = computed(() => {
   line-height: 18px;
   white-space: nowrap;
 }
-.sched,
-.dotsep {
-  color: var(--faint);
-}
-.rule {
-  display: block;
-  height: 1px;
-  margin: 8px 0 6px;
-  background: var(--hair);
-}
 .empty {
   height: 72px;
   display: grid;
   place-items: center;
-  color: var(--faint);
+  color: var(--body);
 }
-.group + .group {
-  margin-top: 6px;
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  margin-top: var(--gap);
 }
-.sheet .group + .group {
-  padding-top: 6px;
-  border-top: 1px solid var(--hair);
-}
-.cards .group + .group {
+.islands .groups {
   margin-top: 0;
 }
-.ghead {
-  background-image: var(--wash, none);
-  height: 28px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--meta);
-  margin: 0 -6px;
-  padding: 0 6px;
-  border-radius: var(--r-in);
+/* A block: the panel's fill lifted, the app's wash, the lit top edge. */
+.group {
+  position: relative;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  column-gap: 14px;
+  /* The last entry's own 6 px pad makes the block's 12 below its text. */
+  padding: 12px 12px 6px;
+  border-radius: var(--r-block);
+  background: var(--wash), var(--block);
+  box-shadow: var(--edge);
 }
 .tile {
-  width: 20px;
-  height: 20px;
-  flex: none;
+  grid-row: 1 / span 3;
+  width: 36px;
+  height: 36px;
   border-radius: var(--r-tile);
   display: grid;
   place-items: center;
   background: var(--tile);
   color: var(--tile-ink);
   font-weight: 700;
+  box-shadow: 0 0 16px -4px var(--glow);
 }
-.app {
-  color: inherit;
+.head {
+  height: 20px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--meta);
+  margin: 0 -6px;
+  padding: 0 6px;
+  border-radius: var(--r-row);
+}
+.head.focus {
+  background: var(--row-focus);
 }
 .n {
-  color: var(--count);
+  color: var(--quiet);
   font-variant-numeric: tabular-nums;
 }
 .icon {
@@ -402,68 +502,85 @@ const status = computed(() => {
   height: 22px;
   display: grid;
   place-items: center;
-  color: var(--faint);
+  color: var(--quiet);
   border-radius: var(--r-tile);
 }
+.hclear {
+  visibility: hidden;
+  margin-right: -4px;
+}
+.head:hover .hclear,
+.head.focus .hclear {
+  visibility: visible;
+}
 .icon:hover {
-  background: var(--hover);
-  color: inherit;
+  background: var(--row-hover);
+  color: var(--fg);
 }
 .peek {
-  padding-left: 28px;
+  grid-column: 2;
   height: 22px;
-  line-height: 18px;
-  color: var(--peek);
+  line-height: 22px;
+  color: var(--body-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.rows {
+  grid-column: 2;
+  margin-top: 0;
 }
 .entry {
   position: relative;
   margin: 0 -6px;
-  padding: 6px 6px 6px 34px;
-  border-radius: var(--r-in);
+  padding: 6px 6px;
+  border-radius: var(--r-row);
 }
-.entry.focus,
-.ghead.focus {
-  background-color: var(--focus);
-  box-shadow: inset 0 0 0 1px var(--hair);
+.entry.critical {
+  background: var(--urgent-tint);
 }
-.dot {
-  position: absolute;
-  left: 13px;
-  top: 14px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--tile);
+.entry:hover,
+.entry.go,
+.entry.off {
+  background: var(--row-hover);
 }
-.line {
-  display: flex;
-  gap: 8px;
+.entry.critical:hover,
+.entry.critical.go,
+.entry.critical.off {
+  background: linear-gradient(var(--row-hover), var(--row-hover)), var(--urgent-tint);
+}
+.entry.focus {
+  background: var(--row-focus);
 }
 .summary {
-  flex: 1;
-  min-width: 0;
   font-weight: var(--title-weight);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.time {
-  font-size: var(--meta);
-  color: var(--faint);
-  font-variant-numeric: tabular-nums;
+  padding-right: 22px;
 }
 .body {
-  color: var(--body);
+  color: var(--body-ink);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.actions {
+.progress {
   margin-top: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--progress-track);
+  overflow: hidden;
+}
+.progress i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.actions {
+  margin-top: 8px;
   display: flex;
   gap: 6px;
 }
@@ -478,8 +595,107 @@ const status = computed(() => {
 .btn.primary {
   background: var(--primary);
 }
-.btn:hover {
-  background: var(--hover);
+.meta {
+  margin-top: 4px;
+  min-height: var(--meta-line);
+  line-height: var(--meta-line);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--meta);
+  color: var(--quiet);
+}
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tile);
+}
+/* The critical "!" on its disc, parted from the urgent tint by the block's own color. */
+.badge {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--urgent);
+  color: var(--urgent-ink);
+  box-shadow: 0 0 0 2px var(--block-solid);
+  font-size: 0.8em;
+  line-height: 1;
+}
+.goto {
+  display: none;
+  color: var(--fg);
+}
+.entry:not(.off):hover .when,
+.entry.go .when {
+  display: none;
+}
+.entry:not(.off):hover .goto,
+.entry.go .goto {
+  display: inline;
+}
+.dismiss {
+  all: unset;
+  position: absolute;
+  top: 3px;
+  right: 2px;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  color: var(--quiet);
+  border-radius: var(--r-tile);
+  visibility: hidden;
+}
+.entry:hover .dismiss,
+.entry.go .dismiss,
+.entry.off .dismiss,
+.entry.focus .dismiss {
+  visibility: visible;
+}
+.dismiss:hover,
+.entry.off .dismiss {
+  background: var(--row-hover);
+  color: var(--fg);
+}
+
+/* Rail: one plain panel, each group joined by a spine in its color. */
+.rail .group {
+  background: none;
+  box-shadow: none;
+  padding: 0;
+}
+.rail .group::before {
+  content: "";
+  position: absolute;
+  left: 17px;
+  top: 40px;
+  bottom: 4px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--tile);
+  opacity: 0.6;
+}
+
+/* Leaving: slide toward the near edge, fading; the rest close the gap once it is half out. */
+.row-leave-active,
+.group-leave-active {
+  transition:
+    transform var(--leave-ms) var(--leave-ease),
+    opacity var(--leave-ms) var(--leave-ease);
+  position: absolute;
+  width: 100%;
+}
+.row-leave-to,
+.group-leave-to {
+  transform: translateX(var(--slide-out));
+  opacity: 0;
+}
+.row-move,
+.group-move {
+  transition: transform var(--leave-ms) var(--leave-ease) calc(var(--leave-ms) / 2);
 }
 </style>
 

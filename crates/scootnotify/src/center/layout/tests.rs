@@ -1,12 +1,15 @@
-//! The panel's geometry: rows and targets, collapsing, the height cap and
-//! scrolling, hit testing, the status line, and the edges (empty, a full
-//! ring, a too-short output, a narrow width).
+//! The panel's geometry: rows and targets, the washed blocks on the one
+//! gap, collapsing, the height cap, the held height and scrolling, hit
+//! testing (go versus dismiss), relative times, progress and critical
+//! rows, the status line, and the edges (empty, a full ring, a too-short
+//! output, a narrow width).
 
 use scootui::paint::Pad;
 
 use super::*;
 use crate::center::groups::group;
 use crate::center::test_support::{entry, history, sample, text};
+use crate::config::TimeStyle;
 use crate::model::dnd::{Dnd, Source, Status};
 use crate::model::schedule::Schedule;
 
@@ -29,8 +32,10 @@ fn input<'a>(groups: &'a [Group<'a>], collapsed: &'a [String], max_height: u32) 
         border: 1,
         radius: 12,
         max_height,
+        min_height: 0,
         pad: Pad::ZERO,
         now_ms: 2_000,
+        time_style: TimeStyle::Relative,
     }
 }
 
@@ -74,7 +79,20 @@ fn every_group_and_entry_is_a_row_with_its_targets() {
             .collect::<Vec<_>>(),
         vec!["reply", "read"]
     );
-    assert_eq!(panel.rows[2].targets.len(), 3, "the body and two buttons");
+    assert_eq!(
+        panel.rows[2]
+            .targets
+            .iter()
+            .map(|(t, _)| t.clone())
+            .collect::<Vec<_>>(),
+        vec![
+            Target::Entry(4),
+            Target::Action(4, "reply".into()),
+            Target::Action(4, "read".into()),
+            Target::Dismiss(4),
+        ],
+        "the body, two buttons, the dismiss button last"
+    );
     let RowKind::Entry(closed) = &panel.rows[4].kind else {
         panic!()
     };
@@ -170,7 +188,12 @@ fn a_tall_history_is_capped_and_scrolls() {
     // Scrolling to the last entry shows it whole; to the first, back to 0.
     let last = panel.rows.last().unwrap().targets[0].0.clone();
     let scroll = panel.scroll_to(&last, 0);
-    assert_eq!(scroll, max);
+    let row = panel.rows.last().unwrap();
+    assert_eq!(scroll, row.rect.y + row.rect.height - panel.body.height);
+    assert!(
+        max - scroll <= BLOCK_PAD,
+        "only the block's own pad is left below"
+    );
     let first = panel.rows[1].targets[0].0.clone();
     assert_eq!(panel.scroll_to(&first, scroll), panel.rows[1].rect.y);
     // A target in view keeps the scroll.
@@ -205,8 +228,16 @@ fn hits_land_on_buttons_rows_and_the_title_row() {
     assert_eq!(panel.hit(bx, at(by), 0), Some(row.targets[1].0.clone()));
     // Past the buttons, still on the row: the row's own target.
     let (rx, _) = center(row.rect);
+    let buttons_end = row
+        .targets
+        .iter()
+        .filter(|(t, _)| matches!(t, Target::Action(..)))
+        .map(|(_, r)| r.x + r.width)
+        .max()
+        .unwrap();
+    let past = i64::from(buttons_end) + 30;
     assert_eq!(
-        panel.hit(rx + 150, at(i64::from(row.rect.y) + 4), 0),
+        panel.hit(past, at(by), 0),
         Some(Target::Entry(row_key(row)))
     );
     assert_eq!(panel.hit(-5, -5, 0), None);
@@ -319,4 +350,264 @@ fn the_status_line_says_what_holds_notifications() {
     assert_eq!(status(&inp).as_deref(), Some("Do not disturb is on"));
     let panel = layout(&inp, &text(), &Look::default(), &Wall::utc());
     assert!(panel.header.on, "the switch reads on");
+}
+
+/// Each app's notifications are one block on the desktop's 12 px gap: a
+/// gap in from the ring either side, a gap between blocks, the tile a
+/// block's pad in, the head and every entry inside the block, and no
+/// hairline anywhere (the panel carries no rule to draw).
+#[test]
+fn a_group_is_one_washed_block_on_the_gap() {
+    let panel = panel(&sample(), &[], 0);
+    let mut blocks = Vec::new();
+    let mut current: Option<Rect> = None;
+    for row in &panel.rows {
+        match &row.kind {
+            RowKind::Group(group) => {
+                assert_eq!(
+                    group.block.x,
+                    panel.frame.x + 1 + GAP,
+                    "a gap from the ring"
+                );
+                assert_eq!(
+                    group.block.x + group.block.width,
+                    panel.frame.x + panel.frame.width - 1 - GAP
+                );
+                assert_eq!(group.tile.x, group.block.x + BLOCK_PAD);
+                assert_eq!(group.tile.y, group.block.y + BLOCK_PAD);
+                assert_eq!((group.tile.width, group.tile.height), (TILE_PX, TILE_PX));
+                assert!(group.wash.is_some(), "app accents wash the block");
+                blocks.push(group.block);
+                current = Some(group.block);
+            }
+            RowKind::Entry(_) => {
+                let block = current.expect("an entry sits in a block");
+                assert!(
+                    row.rect.x >= block.x && row.rect.x + row.rect.width <= block.x + block.width
+                );
+                assert!(
+                    row.rect.y >= block.y && row.rect.y + row.rect.height <= block.y + block.height
+                );
+                // Text hangs past the tile.
+                assert!(row.rect.x + FOCUS_INSET >= block.x + BLOCK_PAD + INDENT);
+            }
+            RowKind::Empty(_) => panic!("the sample is not empty"),
+        }
+    }
+    assert_eq!(blocks.len(), 3);
+    for pair in blocks.windows(2) {
+        assert_eq!(
+            pair[0].y + pair[0].height + GAP,
+            pair[1].y,
+            "a gap between blocks"
+        );
+    }
+    assert_eq!(blocks[0].y, 0, "the body starts at the first block");
+    assert_eq!(
+        panel.body.y,
+        panel.header.bottom + GAP,
+        "a gap under the title area"
+    );
+    let last = blocks[blocks.len() - 1];
+    assert_eq!(panel.content_h, last.y + last.height);
+    // The block's radius follows the panel's, never under the row radius.
+    assert_eq!(block_radius(12), FOCUS_RADIUS);
+    assert_eq!(block_radius(24), 18);
+    assert_eq!(block_radius(4), 4, "never past the panel's own");
+}
+
+/// A group with one entry draws no count or chevron (the paint reads
+/// `entries`), and reports its count as any group does.
+#[test]
+fn a_single_entry_group_knows_it_is_one() {
+    let panel = panel(&sample(), &[], 0);
+    let counts: Vec<usize> = panel
+        .rows
+        .iter()
+        .filter_map(|row| match &row.kind {
+            RowKind::Group(group) => Some(group.entries),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(counts, vec![2, 2, 1]);
+}
+
+/// The meta line says how long ago, in the cards' style, and the panel
+/// says when the earliest label turns over; the absolute style never does.
+#[test]
+fn relative_times_label_each_entry_and_say_when_they_turn() {
+    const MIN: u64 = 60_000;
+    let now = 10 * 3_600_000;
+    let at = |ms: u64, summary: &str| {
+        let mut e = entry("foot", summary, false, &[], true);
+        e.created_ms = ms;
+        e
+    };
+    let history = history(vec![
+        at(now - 3 * 3_600_000, "old"),
+        at(now - 5 * MIN - 1_000, "five"),
+        at(now - 30_000, "fresh"),
+    ]);
+    let groups = group(&history);
+    let mut inp = input(&groups, &[], 0);
+    inp.now_ms = now;
+    let labels = |panel: &Panel| -> Vec<String> {
+        panel
+            .rows
+            .iter()
+            .filter_map(|row| match &row.kind {
+                RowKind::Entry(e) => Some(e.time.runs.iter().map(|r| r.text.as_str()).collect()),
+                _ => None,
+            })
+            .collect()
+    };
+    let panel = layout(&inp, &text(), &Look::default(), &Wall::utc());
+    assert_eq!(labels(&panel), vec!["now", "5m", "07:00"]);
+    // "now" turns into "1m" a minute after it arrived, the first turn on
+    // the panel ("5m" turns 29 s later, its own wake).
+    assert_eq!(panel.relabel_ms, Some(now - 30_000 + MIN));
+    inp.time_style = TimeStyle::Absolute;
+    let panel = layout(&inp, &text(), &Look::default(), &Wall::utc());
+    assert_eq!(labels(&panel), vec!["09:59", "09:54", "07:00"]);
+    assert_eq!(
+        panel.relabel_ms, None,
+        "a clock time never turns on its own"
+    );
+}
+
+/// Under the pointer an entry's text means "go" and its dismiss button
+/// means "dismiss", each with its own hit box; the tile's column under
+/// the head line is neither.
+#[test]
+fn hover_hit_testing_tells_go_from_dismiss() {
+    let panel = panel(&sample(), &[], 0);
+    let at = |cy: u32| i64::from(cy) + i64::from(panel.body.y);
+    let row = &panel.rows[1];
+    let RowKind::Entry(e) = &row.kind else {
+        panic!("an entry")
+    };
+    let key = e.key;
+    // On the summary: go.
+    let text_x = i64::from(row.rect.x + FOCUS_INSET + 10);
+    assert_eq!(
+        panel.hit(text_x, at(row.rect.y + 12), 0),
+        Some(Target::Entry(key))
+    );
+    // On the dismiss button: dismiss, its box inside the row, top right.
+    let d = e.dismiss;
+    assert!(d.x + d.width <= row.rect.x + row.rect.width);
+    assert!(d.y >= row.rect.y && d.y + d.height <= row.rect.y + row.rect.height);
+    let (dx, dy) = (i64::from(d.x + d.width / 2), at(d.y + d.height / 2));
+    assert_eq!(panel.hit(dx, dy, 0), Some(Target::Dismiss(key)));
+    // The summary never runs under it.
+    let summary_end = e.summary.x
+        + i64::from(text().measure_face(
+            None,
+            &e.summary.runs[0].text,
+            Look::default().font_size_px,
+            scootui::text::Face::Bold,
+        ));
+    assert!(summary_end <= i64::from(d.x), "{summary_end} past {d:?}");
+    // The tile's column beside the entries: nothing.
+    let RowKind::Group(group) = &panel.rows[0].kind else {
+        panic!()
+    };
+    let below_tile = group.tile.y + group.tile.height + 4;
+    assert_eq!(
+        panel.hit(i64::from(group.tile.x + 4), at(below_tile), 0),
+        None
+    );
+    // The head line: the group (collapse), its clear button: clear.
+    let head = &panel.rows[0];
+    assert_eq!(
+        panel.hit(i64::from(head.rect.x + 8), at(head.rect.y + 8), 0),
+        Some(Target::Group("Signal".into()))
+    );
+    let c = group.clear;
+    assert_eq!(
+        panel.hit(i64::from(c.x + c.width / 2), at(c.y + c.height / 2), 0),
+        Some(Target::GroupClear("Signal".into()))
+    );
+}
+
+/// A progress row carries its bar (the value clamped to 100) under its
+/// text; a critical row carries the urgent badge in place of the unread
+/// dot, and its group's inks are checked under the urgent tint.
+#[test]
+fn progress_and_critical_rows() {
+    let mut build = entry("foot", "Compiling", false, &[], false);
+    build.value = Some(63);
+    let mut over = entry("foot", "Over", false, &[], false);
+    over.value = Some(250);
+    let mut low = entry("Power", "Battery low", false, &[], false);
+    low.urgency = crate::bus::hints::Urgency::Critical;
+    let history = history(vec![build, over, low]);
+    let panel = panel(&history, &[], 0);
+    let entries: Vec<&EntryRow> = panel
+        .rows
+        .iter()
+        .filter_map(|row| match &row.kind {
+            RowKind::Entry(e) => Some(e.as_ref()),
+            _ => None,
+        })
+        .collect();
+    let critical = entries[0];
+    assert!(critical.critical);
+    assert!(
+        critical.badge.is_some() && critical.dot.is_none(),
+        "the badge, not the dot"
+    );
+    assert!(critical.progress.is_none());
+    let (bar, value) = entries[1].progress.expect("a bar");
+    assert_eq!(value, 100, "clamped");
+    assert_eq!(bar.height, PROGRESS_H);
+    assert_eq!(entries[2].progress.map(|(_, v)| v), Some(63));
+    assert!(entries[2].dot.is_some() && entries[2].badge.is_none());
+    // The bar sits under the body and above the meta line, inside the row.
+    let row = panel
+        .rows
+        .iter()
+        .find(|row| matches!(&row.kind, RowKind::Entry(e) if e.key == entries[1].key))
+        .unwrap();
+    assert!(bar.y > entries[1].summary.baseline as u32);
+    assert!(bar.y + bar.height < entries[1].time.baseline as u32);
+    assert!(bar.y + bar.height <= row.rect.y + row.rect.height);
+    // Every quiet line reads on every fill of its group, the urgent tint
+    // included for the critical group.
+    let look = Look::default();
+    for (row, critical) in [(&panel.rows[0], true), (&panel.rows[2], false)] {
+        let RowKind::Group(group) = &row.kind else {
+            panic!()
+        };
+        let bases = group_bases(
+            &look,
+            group.wash,
+            BLOCK_PAD + INDENT,
+            group.block.width,
+            critical,
+        );
+        for base in bases {
+            assert!(group.quiet.contrast_ratio(base) >= 4.5);
+            assert!(group.body.contrast_ratio(base) >= 4.5);
+        }
+    }
+}
+
+/// A dismissal holds the panel's height while the rows close the gap: a
+/// held layout is as tall as asked, never past the output's room, and its
+/// rows sit where the unheld layout puts them.
+#[test]
+fn a_held_height_keeps_the_panel_and_moves_no_row() {
+    let history = sample();
+    let groups = group(&history);
+    let mut inp = input(&groups, &[], 0);
+    let free = layout(&inp, &text(), &Look::default(), &Wall::utc());
+    inp.min_height = free.height + 120;
+    let held = layout(&inp, &text(), &Look::default(), &Wall::utc());
+    assert_eq!(held.height, free.height + 120);
+    assert_eq!(held.rows, free.rows, "the rows stay put");
+    assert_eq!(held.content_h, free.content_h);
+    inp.max_height = free.height + 40;
+    let capped = layout(&inp, &text(), &Look::default(), &Wall::utc());
+    assert_eq!(capped.height, free.height + 40, "never past the room");
 }

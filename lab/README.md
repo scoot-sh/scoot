@@ -49,7 +49,7 @@ is the authority.
   (outside the window, clamped to gap/2) and staircase corners, scootbar
   with every module kind and its popups, scootlaunch, a scootnotify stack and
   its notification center (`lab.setCenter({ open, variant, dnd, collapsed,
-  focus, empty })`; the bell is placed on the example bar while it is on), the
+  focus, hover, empty })`; the bell is placed on the example bar while it is on), the
   wob OSD and the swaylock-effects lock screen. Geometry follows the Rust
   sources (`scoot-core` layout math, `scootlaunch/src/layout.rs`,
   `scootnotify/src/view/layout.rs`, `scootui/src/popup/layout.rs`).
@@ -129,7 +129,7 @@ in a browser with WebMCP (`document.modelContext`), as tools:
   | `lab.scene(action, index?)`, `lab.setNotifications(n)` | focus-left, focus-right, or workspace 0-3 (0: terminal, music, browser; 1: files, chat, editor; 2: calm; 3: dense); 1-4 notification cards |
   | `lab.setNotifyFan(on)` | fan the notification deck out (`lab.notify-direction = "deck"`), as the pointer on it does |
   | `lab.setNotifyHover(index)` | rest the pointer on notification card `index` (0 the newest, -1 none): the lift, "Go to …" and the close button |
-  | `lab.setCenter({ open?, variant?, dnd?, collapsed?, focus?, empty? })` | the notification center mock: open it, `"sheet"` (native) or `"cards"`, do-not-disturb, collapsed apps, the focused row (an entry key, an app, `"clear"` or null), the empty state |
+  | `lab.setCenter({ open?, variant?, dnd?, collapsed?, focus?, hover?, empty? })` | the notification center mock: open it, its direction (`"wash"`, the native one; `"islands"`, each group its own floating card; `"rail"`, a plain panel with a spine per group), do-not-disturb, collapsed apps, the focused row (an entry key, an app, `"clear"` or null), the pointer on an entry (`{ key, part: "go" \| "dismiss" }` or null), the empty state; a click on an entry's dismiss button slides it out |
   | `lab.describeCatalog()`, `lab.wallpaperSchema()`, `lab.validateWallpaper(spec)` | the wallpaper primitives, the scene spec's JSON Schema, a dry-run check (refused in a browser without WebGL2 when the scene has a shader or terrain3d layer) |
   | `lab.listScenes()` | every scene to start from: each look's own and the [scene library](#the-scene-library)'s, with `gl: true` for one that needs WebGL2, and `webgl`: whether this page has it |
   | `lab.presetScene(name)` | a look's own scene spec, or a library scene's, to read and remix |

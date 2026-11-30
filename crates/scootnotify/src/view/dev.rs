@@ -42,6 +42,9 @@ pub struct Dev {
     /// Device pixels added to every vertical position: a window's top
     /// taken back out ([`Dev::scrolled`]). 0 everywhere else.
     shift: i64,
+    /// Device pixels added to every horizontal position: a row sliding
+    /// out ([`Dev::nudged`]). 0 everywhere else.
+    xshift: i64,
 }
 
 impl Dev {
@@ -51,6 +54,7 @@ impl Dev {
         ox: 0,
         oy: 0,
         shift: 0,
+        xshift: 0,
     };
 
     /// Positions measured from the surface's corner at `scale`.
@@ -60,6 +64,7 @@ impl Dev {
             ox: 0,
             oy: 0,
             shift: 0,
+            xshift: 0,
         }
     }
 
@@ -74,6 +79,16 @@ impl Dev {
             ox: 0,
             oy: dy,
             shift: self.scale.to_device(dy).saturating_sub(top),
+            ..self
+        }
+    }
+
+    /// The same mapping with every horizontal position moved `dx` logical
+    /// pixels (negative: left): the notification center slides a leaving
+    /// row through this.
+    pub fn nudged(self, dx: i64) -> Self {
+        Self {
+            xshift: self.scale.to_device(dx),
             ..self
         }
     }
@@ -103,6 +118,7 @@ impl Dev {
         self.scale
             .to_device(x.saturating_add(self.ox))
             .saturating_sub(self.scale.to_device(self.ox))
+            .saturating_add(self.xshift)
     }
 
     /// A logical vertical position as a device position.

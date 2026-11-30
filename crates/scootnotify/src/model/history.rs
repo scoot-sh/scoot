@@ -60,6 +60,14 @@ pub struct HistoryEntry {
     pub desktop_entry: String,
     /// A name or path, never pixels: `Icon::Data` reads as none.
     pub icon: Option<IconName>,
+    /// The progress it showed (the `value` hint, 0 to 100), if any: the
+    /// notification center draws it as the card did.
+    pub value: Option<u8>,
+    /// The sender's process ancestry ([`crate::origin::ancestry`]), as
+    /// the card kept it: a click on the entry in the notification center
+    /// focuses the window it came from. Empty when the bus never named the
+    /// sender's process.
+    pub origin: Vec<u32>,
     /// CLOCK_REALTIME ms at arrival.
     pub created_ms: u64,
     /// Whether the card was ever on screen, or the entry shown in the
@@ -112,6 +120,8 @@ impl HistoryEntry {
             category: note.category.clone(),
             desktop_entry: note.desktop_entry.clone(),
             icon: IconName::of(note.shown_icon()),
+            value: note.value,
+            origin: note.origin.clone(),
             created_ms: note.created_ms,
             seen,
         }

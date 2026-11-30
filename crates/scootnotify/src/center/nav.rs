@@ -39,6 +39,8 @@ pub enum Target {
     Entry(u64),
     /// An open entry's action button (its key).
     Action(u64, String),
+    /// An entry's dismiss button: clears the entry.
+    Dismiss(u64),
 }
 
 impl Target {
@@ -46,7 +48,7 @@ impl Target {
     /// action clears the entry, a group's clear button the group.
     fn clearable(&self) -> Option<Target> {
         match self {
-            Self::Entry(key) | Self::Action(key, _) => Some(Self::Entry(*key)),
+            Self::Entry(key) | Self::Action(key, _) | Self::Dismiss(key) => Some(Self::Entry(*key)),
             Self::Group(app) | Self::GroupClear(app) => Some(Self::Group(app.clone())),
             Self::ClearAll | Self::Dnd => None,
         }

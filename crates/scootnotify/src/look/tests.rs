@@ -486,17 +486,17 @@ fn the_wash_and_the_lit_edge_keep_the_text_legible_in_every_shipped_look() {
     assert!(dark >= 1, "at least one shipped look is dark");
 }
 
-/// A notification-center group's header row carries the app's wash, as
-/// its cards do, open or collapsed (a collapsed group's peek line stays
-/// unwashed and is checked on its own below). As
-/// its cards do: the app name (foreground) and the count beside it (its
-/// resolved quiet ink, measured where the name begins, left of where the
-/// count sits and so under a stronger wash) still read at 4.5:1 where the name begins, on the plain row
-/// and under the hover and focus fills, in every shipped look.
+/// A notification-center group's block (the panel's fill lifted, the
+/// app's wash across its left) keeps every ink legible in every shipped
+/// look, for a spread of app hues, normal and critical: the summary and
+/// the app name (foreground), the quiet ink the layout resolves (times,
+/// the count, the peek) and the body ink, at 4.5:1 on every fill text sits
+/// on (either fill stop, bare and washed where the text column starts,
+/// plain, hovered and focused, and under a critical row's urgent tint);
+/// the critical "!" disc at 3:1 on the ring of block color around it.
 #[test]
-fn the_center_group_wash_keeps_its_header_legible_in_every_shipped_look() {
-    use crate::center::layout::{FOCUS_INSET, INDENT, PAD};
-    use scootui::surface::wash_at;
+fn the_center_group_block_keeps_its_text_legible_in_every_shipped_look() {
+    use crate::center::layout::{BLOCK_PAD, INDENT, group_bases, quiet_ink};
     let looks = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../looks");
     let catalog = scoot_look::catalog::discover_ordered(&[(looks, scoot_look::Origin::Shipped)]);
     let sources = catalog.sources();
@@ -507,35 +507,51 @@ fn the_center_group_wash_keeps_its_header_legible_in_every_shipped_look() {
             .expect("notify.toml renders");
         let (look, _) = parse(&fragment);
         assert!(look.app_accent, "{name}: app accents on by default");
-        let ladder = look.ladder();
-        // The default 400 px panel with a 1 px ring: the row's wash spans
-        // the content plus the focus inset either side.
-        let wash_w = 400 - 2 - 2 * PAD + 2 * FOCUS_INSET;
-        let alpha = wash_at(FOCUS_INSET + INDENT, wash_w);
+        // The default 400 px panel with a 1 px ring: the block is a gap in
+        // from the ring either side, its text column past the tile.
+        let block_w = 400 - 2 * (1 + crate::center::layout::GAP);
+        let text_at = BLOCK_PAD + INDENT;
+        let fg = look.theme.foreground;
+        let urgent = scootui::app_color::Accent::on(look.theme.urgent, fg, look.surface);
         for app in [
             "foot", "scoot", "claude", "Firefox", "UPower", "Slack", "cargo", "mpv",
         ] {
-            let accent = scootui::app_color::app_accent(app, look.surface, look.theme.foreground)
-                .expect("an accent");
-            for (state, base) in [
-                ("rest", look.surface),
-                ("hover", look.over_surface(ladder.hover)),
-                ("focus", look.over_surface(ladder.selected)),
-            ] {
-                let under = base.mix(accent.fill, alpha);
-                let title = look.theme.foreground.contrast_ratio(under);
-                let ink = crate::center::layout::header_ink(&look, Some(accent.fill), alpha);
-                let count = ink.contrast_ratio(under);
-                assert!(title >= 4.5, "{name} {app} {state}: name {title:.2}:1");
-                assert!(count >= 4.5, "{name} {app} {state}: count {count:.2}:1");
-                // A collapsed group's peek line, under the header: no wash
-                // reaches it (`wash_rect` stops at GROUP_H); its ink is
-                // resolved against the plain, hovered and focused row.
-                let peek = crate::center::layout::header_ink(&look, None, 0).contrast_ratio(base);
-                assert!(
-                    peek >= 4.5,
-                    "{name} {app} {state}: collapsed peek {peek:.2}:1"
-                );
+            let accent = scootui::app_color::app_accent(app, look.surface, fg).expect("an accent");
+            for critical in [false, true] {
+                let bases = group_bases(&look, Some(accent.fill), text_at, block_w, critical);
+                let quiet = quiet_ink(&look, &bases);
+                let body = if bases
+                    .iter()
+                    .all(|base| look.body_ink().contrast_ratio(*base) >= 4.5)
+                {
+                    look.body_ink()
+                } else {
+                    fg
+                };
+                for base in &bases {
+                    let title = fg.contrast_ratio(*base);
+                    assert!(
+                        title >= 4.5,
+                        "{name} {app} {critical}: summary {title:.2}:1 on {base}"
+                    );
+                    let q = quiet.contrast_ratio(*base);
+                    assert!(
+                        q >= 4.5,
+                        "{name} {app} {critical}: quiet {q:.2}:1 on {base}"
+                    );
+                    let b = body.contrast_ratio(*base);
+                    assert!(b >= 4.5, "{name} {app} {critical}: body {b:.2}:1 on {base}");
+                }
+                if critical {
+                    let block = look
+                        .surface
+                        .mix(fg, crate::center::layout::block_alpha(&look));
+                    let disc = urgent.fill.contrast_ratio(block);
+                    assert!(
+                        disc >= 3.0,
+                        "{name} {app}: badge {disc:.2}:1 on its ring {block}"
+                    );
+                }
             }
         }
         checked += 1;
@@ -572,6 +588,31 @@ fn the_critical_badge_reads_in_every_shipped_look() {
             mark >= 4.5,
             "{name}: \"!\" on {} is {mark:.2}:1",
             badge.fill
+        );
+        checked += 1;
+    }
+    assert!(checked >= 8, "{checked}");
+}
+
+/// The center's do-not-disturb switch, off: its knob reads at 4.5:1 on
+/// its track in every shipped look (the body ink, else the foreground).
+#[test]
+fn the_center_switch_knob_reads_in_every_shipped_look() {
+    let looks = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../looks");
+    let catalog = scoot_look::catalog::discover_ordered(&[(looks, scoot_look::Origin::Shipped)]);
+    let sources = catalog.sources();
+    let mut checked = 0;
+    for name in sources.keys() {
+        let resolved = scoot_look::resolve(&sources, name).expect("a shipped look resolves");
+        let fragment = scoot_look::render_notify(&resolved, &scoot_look::RenderInputs::default())
+            .expect("notify.toml renders");
+        let (look, _) = parse(&fragment);
+        let track = look.over_surface(look.ladder().selected);
+        let knob = crate::center::render::switch_knob(&look, false);
+        let ratio = knob.contrast_ratio(track);
+        assert!(
+            ratio >= 4.5,
+            "{name}: knob {knob} on {track} is {ratio:.2}:1"
         );
         checked += 1;
     }
