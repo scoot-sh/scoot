@@ -12,6 +12,8 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+use scoot_look::from_image::base::NEUTRAL_CHROMA;
+use scoot_look::from_image::oklab::Lch;
 use scoot_look::from_image::{Emit, Image, MAX_SIDE, build, parse_ppm};
 use scoot_look::schema::Polarity;
 
@@ -113,9 +115,28 @@ fn every_wallpaper_over_every_shipped_base_validates() {
                 text.contains(&format!("\nextends = \"{base}\"\n")),
                 "{text}"
             );
-            // Structure comes from the base: none of it is written.
-            for table in ["[fonts]", "[shape]", "[opacity]", "[cursor]", "[state]"] {
+            // Structure comes from the base: none of it is written, except
+            // an opacity raised so the new text reads over any wallpaper.
+            for table in ["[fonts]", "[shape]", "[cursor]", "[state]"] {
                 assert!(!text.contains(table), "{wall} over {base} wrote {table}");
+            }
+            if let Some(at) = text.find("[opacity]") {
+                let section = &text[at..];
+                let section = &section[..section[1..].find("\n[").map_or(section.len(), |i| i + 1)];
+                for line in section.lines().skip(1).filter(|l| !l.is_empty()) {
+                    let (key, value) = line.split_once(" = ").expect("key = value");
+                    let was = match key {
+                        "bar" => scoot_look::from_image::effective_bar_opacity(&base_look),
+                        "popups" => base_look.opacity.popups,
+                        "terminal" => base_look.opacity.terminal,
+                        _ => panic!("{wall} over {base} wrote opacity.{key}"),
+                    };
+                    let now: f64 = value.parse().expect("a number");
+                    assert!(
+                        now > was && now <= 1.0,
+                        "{wall} over {base}: {key} {was} -> {now}"
+                    );
+                }
             }
             // Every palette role is written, so none of the base's shows.
             let raw = scoot_look::parse_look_toml(text.as_bytes()).expect("parses");
@@ -145,6 +166,20 @@ fn every_wallpaper_over_every_shipped_base_validates() {
                 &child.palette.border,
                 &child.palette.accent_fg,
             ];
+            // A base color that is one of its palette's becomes that role;
+            // a neutral it placed between its background and foreground
+            // stays a neutral there (scoot_look::from_image::base::carry).
+            let old_palette = [
+                &base_look.palette.background,
+                &base_look.palette.foreground,
+                &base_look.palette.dim,
+                &base_look.palette.accent,
+                &base_look.palette.urgent,
+                &base_look.palette.surface,
+                &base_look.palette.border,
+                &base_look.palette.accent_fg,
+            ];
+            let lightness = |hex: &str| Lch::from_hex(hex).l;
             for (app, table) in &base_look.apps {
                 for (key, value) in table {
                     if let Some(hex) = value
@@ -152,10 +187,31 @@ fn every_wallpaper_over_every_shipped_base_validates() {
                         .filter(|v| v.len() == 7 && v.starts_with('#'))
                     {
                         let now = child.apps[app][key].as_str().unwrap_or_default().to_owned();
-                        assert!(
-                            palette.iter().any(|c| c.eq_ignore_ascii_case(&now)),
-                            "{wall} over {base}: apps.{app}.{key} is {now} (was {hex}), not a new role"
-                        );
+                        if old_palette.iter().any(|c| c.eq_ignore_ascii_case(hex)) {
+                            assert!(
+                                palette.iter().any(|c| c.eq_ignore_ascii_case(&now)),
+                                "{wall} over {base}: apps.{app}.{key} is {now} (was {hex}), not a new role"
+                            );
+                        } else if Lch::from_hex(hex).c < NEUTRAL_CHROMA {
+                            let (bg, fg) = (
+                                lightness(&child.palette.background),
+                                lightness(&child.palette.foreground),
+                            );
+                            let l = lightness(&now);
+                            assert!(
+                                Lch::from_hex(&now).c <= 0.05
+                                    && l >= bg.min(fg) - 0.02
+                                    && l <= bg.max(fg) + 0.02,
+                                "{wall} over {base}: apps.{app}.{key} is {now} (was the neutral {hex}): not a neutral between the new background and foreground"
+                            );
+                        } else {
+                            // A tint takes the role its base color is
+                            // closest to.
+                            assert!(
+                                palette.iter().any(|c| c.eq_ignore_ascii_case(&now)),
+                                "{wall} over {base}: apps.{app}.{key} is {now} (was the tint {hex}), not a new role"
+                            );
+                        }
                     }
                 }
             }

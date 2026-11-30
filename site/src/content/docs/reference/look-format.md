@@ -317,6 +317,38 @@ background, or with a `gradient` fill whichever of its two stops the
 pair reads worse on. The hairline and the lit edge are not text and
 outline no control, so they are not measured.
 
+### Translucent surfaces over any wallpaper
+
+A translucent bar, terminal or popup (`[opacity]` below 1.0, or an
+`[apps.scootbar]` `"bar.opacity"` override) shows whatever wallpaper is
+under it, including a photo set later with `scootbg set`. Its text is
+measured against the worst wallpaper there is: the fill at its opacity
+over white, over black, or over the gray that brings it closest to the
+ink. The pairs:
+
+| Pair | Bar | Refuses |
+|---|---|---|
+| `foreground/bar over any wallpaper` | 4.5 | yes |
+| `dim/bar over any wallpaper` | 3.0 | no |
+| `inactive workspace/bar over any wallpaper` (when `workspaces.inactive-color` is set) | 3.0 | no |
+| `foreground/terminal over any wallpaper` | 4.5 | yes |
+| `foreground/popup over any wallpaper` | 4.5 | yes |
+| `dim/popup over any wallpaper` | 4.5 | no |
+
+The bar's colors include its `[apps.scootbar]` overrides and its
+`gradient` fill (the worse stop). An opaque surface adds no pairs: the
+pairs above already cover it.
+
+To keep a translucent surface, darken (or, on a light look, lighten)
+its fill, move its text further from it, or raise the opacity. For
+example, afterglow's bar at 0.8 holds `foreground` at 8.41 and `dim` at
+3.03 over white; frostline's at 0.68 holds them at 5.45 and 3.00.
+
+> **Symptom:** `foreground/bar over any wallpaper is 3.54 (bar 4.5)`.
+> The bar is translucent enough that a white wallpaper (a bright photo)
+> washes out its text. Raise `[opacity] bar` until the pair passes;
+> `scoot look show NAME` prints the ratio.
+
 Who a failure of a refusing pair stops depends on who chose the
 look: shipped and installed looks refuse, with the pair and the
 ratio named. A look the user's own configuration produced warns

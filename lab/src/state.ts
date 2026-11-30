@@ -111,6 +111,8 @@ export const state = reactive({
   compare: null as null | { look: Look; basePreset: string; desktop: DesktopConfig },
   fidelity: "aspirational" as FidelityMode,
   badges: true,
+  /** A photo shown in place of the look's wallpaper (src/photo/photo.ts), or null. Not saved. */
+  photo: null as null | { url: string; name: string },
   output: "1920x1080" as OutputKey,
   surfaces: {
     wallpaper: true,

@@ -5,7 +5,7 @@
 // gradient, image or color); the grain overlay stands in for the grain a
 // scene bakes into its WebP.
 import { computed } from "vue"
-import { workspace } from "../state"
+import { state, workspace } from "../state"
 import { useStrip } from "./strip"
 import { useTheme } from "./theme"
 import { injectWallpaper } from "./wallpaper"
@@ -30,8 +30,14 @@ const GRAIN =
   "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 1 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>\")"
 
 const paint = injectWallpaper()
-const style = computed(() => paint.value.style)
-const grain = computed(() => paint.value.grain)
+// A dropped-in photo (src/photo/photo.ts) covers the output centered, as
+// scootbg's `fill` mode does, over the look's fill color.
+const style = computed(() =>
+  state.photo
+    ? { backgroundImage: `url(${JSON.stringify(state.photo.url)})`, backgroundSize: "cover", backgroundPosition: "center", backgroundColor: t.value.r.wallpaper.fill }
+    : paint.value.style,
+)
+const grain = computed(() => (state.photo ? 0 : paint.value.grain))
 </script>
 
 <template>

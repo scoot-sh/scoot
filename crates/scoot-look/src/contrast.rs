@@ -1,5 +1,7 @@
 //! Contrast (design section 3.5): the four refusing pairs; `dim`, `urgent`,
-//! `dim` on `surface` and the inactive ring (`border`) reported.
+//! `dim` on `surface` and the inactive ring (`border`) reported. A
+//! translucent bar, terminal or popup adds its text over any wallpaper
+//! ([`wallpaper`]): `foreground` refusing, the quiet inks reported.
 //!
 //! Thresholds are the ones `nix/tests.nix:14907-14932` already applies to
 //! `gtk.css`: foreground on background ≥ 4.5, accent-fg on accent ≥ 4.5,
@@ -11,6 +13,8 @@
 
 use crate::resolved::ResolvedLook;
 use crate::schema::Origin;
+
+pub mod wallpaper;
 
 fn channel(c: f64) -> f64 {
     if c <= 0.03928 {
@@ -239,6 +243,8 @@ pub fn check(look: &ResolvedLook, origin: Origin) -> ContrastReport {
         },
     ];
     pairs.extend(state_pairs(look, refuses));
+    // Translucent surfaces over a wallpaper the look cannot know.
+    pairs.extend(wallpaper::pairs(look, refuses));
     // The stored ratio stays full-precision: `refusals` and `warnings`
     // compare on the unrounded value, and callers print `format_ratio`.
     ContrastReport { pairs }

@@ -32,6 +32,7 @@ import { describeTokens, fontWarning } from "./tokens/describe"
 import { CHUNK_MAX } from "./design"
 import { clip } from "./clip"
 import { lookFromImage } from "./look-from-image"
+import { clearPhoto, photoFromUrl } from "./photo/photo"
 
 export const agent = createAgent()
 
@@ -163,6 +164,16 @@ export const lab = {
     }
     return lab.applyLook(name, "b")
   },
+  /** Show the look over a photo (a test-set id, or an http(s) or data: image link), or null for its own wallpaper. */
+  setPhoto(photo: string | null) {
+    if (photo === null) {
+      clearPhoto()
+      return { ok: true, photo: null }
+    }
+    if (typeof photo !== "string") return { ok: false, error: "photo must be a test-set id, an image link, or null" }
+    const error = photoFromUrl(photo)
+    return error ? { ok: false, error } : { ok: true, photo: state.photo?.name ?? null }
+  },
   setBarLayout(layout: "example" | "all" | "default") {
     if (layout !== "example" && layout !== "all" && layout !== "default")
       return { ok: false, error: 'layout must be "example", "all" or "default"' }
@@ -275,7 +286,7 @@ export const lab = {
       const look = lookOf(slot)
       if (!look) return null
       const r = resolveLook(look)
-      const pairs = allPairs(r)
+      const pairs = allPairs(r, look)
       return {
         name: look.name,
         title: look.title,
@@ -301,6 +312,7 @@ export const lab = {
       surfaces: { ...state.surfaces },
       popup: state.popup,
       barLayout: state.barLayout,
+      photo: state.photo?.name ?? null,
       workspace: state.activeWorkspace,
       focusedColumn: state.workspaces[state.activeWorkspace]?.focused ?? 0,
       a: summarize("a"),

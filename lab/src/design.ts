@@ -353,7 +353,7 @@ export async function critique(slot: unknown = "a"): Promise<Critique | Fail> {
   const t = buildTheme(tgt.look, tgt.desktop, tgt.basePreset, mode)
   const look = tgt.look
   const r = resolveLook(look)
-  const pairs = allPairs(r)
+  const pairs = allPairs(r, look)
   const issues: string[] = []
   const validation = validateLook(look)
   for (const e of validation) issues.push(`invalid: ${e.path}: ${e.message}`)

@@ -16,7 +16,10 @@
 # never touches the operator's.
 #
 # Writes OUT/LOOK-desktop.png (cards and launcher) and OUT/LOOK-center.png
-# (the cards put away, the center open). Environment:
+# (the cards put away, the center open). LOOK `from-image` is not a
+# shipped look: it runs `scoot look new photo --from-image WALLPAPER` in
+# the scratch HOME and applies what that makes (WALLPAPER is required).
+# Environment:
 #   BIN        directory holding scoot, scoot-look, scootbg, scootbar,
 #              scootnotify and scootlaunch (default: target/debug beside
 #              this script); scoot starts scootbg for the look's wallpaper
@@ -31,6 +34,21 @@
 #              (needs unprivileged user namespaces); `desktop` (or unset)
 #              runs it against the box's own /sys/class. Either way the
 #              output names carry no profile: pass a different OUT.
+#   WALLPAPER  an image file to show instead of the look's own wallpaper
+#              (`scootbg set FILE --mode fill`, as a user dropping in a
+#              photo would). The file is only read by scootbg and
+#              `scootbg sample-image`: never executed, never copied out.
+#   LOOKS_DIR  the looks catalog (default: looks/ beside this script)
+#   MEASURE    `1` also writes what lab/scripts/photo-contrast.mjs reads
+#              to measure text contrast on the composited pixels: each
+#              surface shot over exactly what lies under it
+#              (LOOK-m-bare.png: the wallpaper alone; -m-base.png: windows
+#              and bar; -m-cards.png: plus the cards; LOOK-desktop.png:
+#              plus the launcher; -m-launch-gone.png: the launcher closed
+#              again; LOOK-center.png; then the same over an empty
+#              workspace: -m-empty-base.png, -m-empty-cards.png,
+#              -m-empty-launch.png), and the geometry and colors as JSON
+#              (LOOK-m-geometry.json).
 #
 # Determinism: fresh HOME and XDG dirs per run, synthetic desktop entries,
 # client-set notification timeouts of an hour so no card expires mid-shot.
@@ -53,7 +71,8 @@ export XDG_RUNTIME_DIR=$RT HOME=$RT/home
 export XDG_CONFIG_HOME=$HOME/.config XDG_DATA_HOME=$HOME/.local/share
 export XDG_STATE_HOME=$HOME/.local/state XDG_CACHE_HOME=$HOME/.cache
 mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
-export SCOOT_SOCKET=$RT/scoot.sock SCOOT_LOOKS_DIR=$REPO/looks
+LOOKS=${LOOKS_DIR:-$REPO/looks}
+export SCOOT_SOCKET=$RT/scoot.sock SCOOT_LOOKS_DIR=$LOOKS
 export SCOOT_LOOK_STATE=$XDG_STATE_HOME/scoot
 export PATH="$BIN:$PATH"
 
@@ -109,13 +128,44 @@ case "$DBUS_SESSION_BUS_ADDRESS" in
 esac
 i=0; until [ -S "$RT/bus" ]; do i=$((i + 1)); [ $i -lt 50 ] || { echo "default-desktop-shot: the private bus did not start"; exit 1; }; sleep 0.1; done
 
-scoot look apply "$LOOK" --no-toolkit --no-helix --no-btop >"$RT/look.log" 2>&1
+APPLY=$LOOK
+if [ "$LOOK" = from-image ]; then
+  [ -n "${WALLPAPER:-}" ] || { echo "default-desktop-shot: LOOK from-image needs WALLPAPER"; exit 2; }
+  scoot look new photo --from-image "$WALLPAPER" >"$RT/look-new.log" 2>&1 ||
+    { cat "$RT/look-new.log"; exit 1; }
+  APPLY=photo
+  # The look carries the image as its own wallpaper: no `scootbg set`.
+  SET_WALLPAPER=
+else
+  SET_WALLPAPER=${WALLPAPER:-}
+fi
+scoot look apply "$APPLY" --no-toolkit --no-helix --no-btop >"$RT/look.log" 2>&1
 scoot --headless --width "$W" --height "$H" --socket "$SCOOT_SOCKET" >"$RT/scoot.log" 2>&1 &
 SCOOT_PID=$!
 i=0; until scoot msg outputs >/dev/null 2>&1; do i=$((i + 1)); [ $i -lt 150 ] || { tail "$RT/scoot.log"; exit 1; }; sleep 0.1; done
 WAYLAND_DISPLAY=$(grep -o 'wayland-[0-9]*' "$RT/scoot.log" | head -1)
 [ -n "$WAYLAND_DISPLAY" ] || { echo "default-desktop-shot: no Wayland socket in the log"; exit 1; }
 export WAYLAND_DISPLAY
+MEASURE=${MEASURE:-}
+shot() { # name
+  scoot msg screenshot --no-cursor --out "$OUT/$LOOK-$1.png" >/dev/null
+}
+
+if [ -n "$SET_WALLPAPER" ]; then
+  # Once the look's own scootbg run has started, as a user's `scootbg
+  # set` would come after it.
+  i=0; until scootbg query >/dev/null 2>&1; do i=$((i + 1)); [ $i -lt 100 ] || { echo "default-desktop-shot: scootbg did not start"; exit 1; }; sleep 0.1; done
+  scootbg set "$SET_WALLPAPER" --mode fill >"$RT/bg-set.log" 2>&1 || { cat "$RT/bg-set.log"; exit 1; }
+fi
+if [ -n "${WALLPAPER:-}" ]; then
+  # Until the image is on screen (the look's own copy, or the one set
+  # above): a bare shot of the fill color would measure nothing.
+  i=0; until scootbg query 2>/dev/null | grep -q '"shows":{"image"'; do
+    i=$((i + 1)); [ $i -lt 150 ] || { echo "default-desktop-shot: the wallpaper never showed"; exit 1; }; sleep 0.1
+  done
+fi
+sleep 1.5
+[ -n "$MEASURE" ] && shot m-bare
 
 if [ "${PROFILE:-desktop}" = laptop ]; then
   # A laptop's power supply and backlight, for the bar alone: tmpfs over
@@ -142,6 +192,9 @@ term foot 'guest@scoot ~/scoot $ cargo nextest run -p scootui\n   Compiling scoo
 term claude 'claude ~/scoot\n\n  > unify the bar and notifications\n\n  Reading crates/scootui/src/surface.rs\n  3 files changed, waiting for review\n'
 term firefox 'scoot.sh/docs/scootlaunch/panel\n\n  App colors\n  Each app has one color, the same one\n  its notification cards carry.\n'
 scoot msg action focus-column-first >/dev/null 2>&1 || true
+scoot msg pointer move "$((W - 4))" "$((H - 4))" >/dev/null 2>&1 || true
+sleep 0.5
+[ -n "$MEASURE" ] && shot m-base
 
 scootnotify daemon >"$RT/notify.log" 2>&1 & PIDS="$PIDS $!"
 sleep 1
@@ -151,10 +204,14 @@ notify() { # app, summary, body, hints...
     org.freedesktop.Notifications Notify susssasa{sv}i "$app" 0 "" "$summary" "$body" 0 "$@" 3600000 >/dev/null
   sleep 0.4
 }
-notify Firefox "Download complete" "scoot-default-desktop.png, 2.4 MB" 0
-notify claude "Waiting for your review" "3 files changed in crates/scootui" 0
-notify foot "Compiling scoot" "212 of 336 crates" 1 value i 63
-sleep 1
+cards() {
+  notify Firefox "Download complete" "scoot-default-desktop.png, 2.4 MB" 0
+  notify claude "Waiting for your review" "3 files changed in crates/scootui" 0
+  notify foot "Compiling scoot" "212 of 336 crates" 1 value i 63
+  sleep 1
+}
+cards
+[ -n "$MEASURE" ] && shot m-cards
 
 scootlaunch >"$RT/launch.log" 2>&1 & LAUNCH_PID=$!; PIDS="$PIDS $LAUNCH_PID"
 sleep 2
@@ -162,10 +219,42 @@ scoot msg pointer move "$((W - 4))" "$((H - 4))" >/dev/null 2>&1 || true
 sleep 0.5
 scoot msg screenshot --out "$OUT/$LOOK-desktop.png"
 kill "$LAUNCH_PID" 2>/dev/null || true
+if [ -n "$MEASURE" ]; then
+  sleep 1
+  shot m-launch-gone
+  geo=$RT/geometry
+  mkdir -p "$geo"
+  scootbar msg layout >"$geo/bar.json" 2>/dev/null || echo null >"$geo/bar.json"
+  scoot msg windows >"$geo/windows.json"
+  scootnotify msg list --json >"$geo/cards.json"
+  scoot look show "$APPLY" --json >"$geo/look.json"
+  if [ "$LOOK" = from-image ]; then cp "$XDG_DATA_HOME/scoot/user-looks/photo/look.toml" "$OUT/$LOOK-m-look.toml"
+  else cp "$LOOKS/$LOOK/look.toml" "$OUT/$LOOK-m-look.toml"; fi
+fi
 # Put the cards away (into the history the center shows), then open it.
 scootnotify msg dismiss --all >/dev/null
 sleep 1
 scootnotify msg center open >/dev/null
 sleep 1
 scoot msg screenshot --out "$OUT/$LOOK-center.png"
+if [ -n "$MEASURE" ]; then
+  scootnotify msg center --json >"$geo/center.json"
+  scootnotify msg center close >/dev/null
+  # The same surfaces over the bare wallpaper: an empty workspace.
+  scoot msg action focus-workspace down >/dev/null
+  sleep 1
+  shot m-empty-base
+  cards
+  shot m-empty-cards
+  scootlaunch >"$RT/launch2.log" 2>&1 & LAUNCH_PID=$!; PIDS="$PIDS $LAUNCH_PID"
+  sleep 2
+  shot m-empty-launch
+  kill "$LAUNCH_PID" 2>/dev/null || true
+  {
+    printf '{"look":"%s","width":%s,"height":%s,"bar":' "$LOOK" "$W" "$H"
+    cat "$geo/bar.json"; printf ',"windows":'; cat "$geo/windows.json"
+    printf ',"cards":'; cat "$geo/cards.json"; printf ',"center":'; cat "$geo/center.json"
+    printf ',"resolved":'; cat "$geo/look.json"; printf '}\n'
+  } >"$OUT/$LOOK-m-geometry.json"
+fi
 ls -l "$OUT/$LOOK-desktop.png" "$OUT/$LOOK-center.png"

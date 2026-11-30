@@ -123,9 +123,10 @@ pub struct FromImage {
     pub base: Option<String>,
     /// Said beside the report: a default base the catalog lacks.
     pub notes: Vec<String>,
-    /// The bar's opacity as drawn: the base's with a base
-    /// ([`scoot_look::from_image::effective_bar_opacity`]), else
-    /// [`scoot_look::from_image::BAR_OPACITY`].
+    /// The bar's opacity as the written look draws it
+    /// ([`scoot_look::from_image::bar_opacity_of`]): the base's, else
+    /// [`scoot_look::from_image::BAR_OPACITY`], unless the generator raised
+    /// it so the new text reads over any wallpaper.
     pub bar_opacity: f64,
     /// The wallpaper's file name inside it.
     pub image: String,
@@ -339,6 +340,11 @@ pub fn create_from_image_into(
         }),
     };
     let (generated, text, warnings) = build_from(generated, &emit)?;
+    // As the written look draws it: the base's, or the complete look's own,
+    // unless the generator raised it for the new text.
+    let bar_opacity =
+        scoot_look::from_image::bar_opacity_of(&text, emit.base.as_ref().map(|base| base.sources))
+            .unwrap_or(scoot_look::from_image::BAR_OPACITY);
     let manifest = stage.dir().join("look.toml");
     std::fs::write(&manifest, text)
         .map_err(|error| format!("cannot write {}: {error}", manifest.display()))?;
@@ -358,13 +364,6 @@ pub fn create_from_image_into(
         warnings: renamed(validation.warnings),
         notes: renamed(validation.notes),
     };
-    // Over a base the generated look writes only colors: the bar is the
-    // base's.
-    let bar_opacity = resolved_base
-        .as_ref()
-        .map_or(scoot_look::from_image::BAR_OPACITY, |(_, look)| {
-            scoot_look::from_image::effective_bar_opacity(look)
-        });
     let dir = stage.target().to_path_buf();
     let published = validation.errors.is_empty();
     if published {

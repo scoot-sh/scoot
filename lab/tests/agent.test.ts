@@ -16,6 +16,16 @@ beforeAll(async () => {
 })
 
 describe("agent bridge", () => {
+  it("setPhoto takes a test-set id or an image link, refuses anything else, and clears", () => {
+    expect(lab.setPhoto("foggy")).toEqual({ ok: true, photo: "foggy (Cody Chan)" })
+    expect(state.photo?.url).toMatch(/^https:\/\/images\.unsplash\.com\//)
+    expect(lab.setPhoto("javascript:alert(1)").ok).toBe(false)
+    expect(lab.setPhoto(42 as unknown as string).ok).toBe(false)
+    expect(state.photo?.name).toBe("foggy (Cody Chan)")
+    expect(lab.setPhoto(null)).toEqual({ ok: true, photo: null })
+    expect(state.photo).toBeNull()
+  })
+
   it("setBarLayout refuses anything but example, all or default", () => {
     expect(lab.setBarLayout("default")).toEqual({ ok: true })
     expect(state.barLayout).toBe("default")
