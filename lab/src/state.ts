@@ -145,12 +145,14 @@ export const state = reactive({
   notifyFan: false,
   /** Which shown card the pointer rests on (-1: none): the hover state. */
   notifyHover: -1,
-  /** The notification center mock: layout variant, do-not-disturb, collapsed groups, the keyboard's row. */
+  /** The notification center mock: direction, do-not-disturb, collapsed groups, the keyboard's row, the pointer's. */
   center: {
-    variant: "sheet" as "sheet" | "cards",
+    variant: "wash" as "wash" | "islands" | "rail",
     dnd: false,
-    collapsed: ["Calendar"] as string[],
-    focus: 8 as number | string | null,
+    collapsed: [] as string[],
+    focus: null as number | string | null,
+    /** The pointer on an entry: its text (where a click goes) or its dismiss button. */
+    hover: null as { key: number; part: "go" | "dismiss" } | null,
     empty: false,
     /** Place the bell on the example bar when it has none. */
     bell: true,

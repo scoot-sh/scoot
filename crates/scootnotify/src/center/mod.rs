@@ -11,17 +11,21 @@
 //! else: no connection, no surface, no buffer, no font (the
 //! [`Surface`] and the text are made at each open and dropped at each
 //! close). Open and at rest it draws nothing: it redraws on a change (the
-//! ring, do-not-disturb, a key, the pointer) and during the entrance, one
+//! ring, do-not-disturb, a key, the pointer, a relative time turning over)
+//! and while something moves (the entrance, a dismissed row leaving), one
 //! frame per frame callback.
 //!
 //! **Its pieces.** [`groups`] groups the ring, [`nav`] is the keyboard,
-//! [`layout`] the geometry, [`render`] the paint, [`surface`] the
-//! Wayland half and [`view`] what `msg center` reports. This module ties
+//! [`layout`] the geometry, [`motion`] the rows that move after a
+//! dismissal, [`render`] the paint, [`surface`] the Wayland half and
+//! [`view`] what `msg center` reports. This module ties
 //! them together and turns input into [`Action`]s the daemon carries out
 //! on the store (so the bus signals go out exactly as for `msg`).
 
+pub mod anchor;
 pub mod groups;
 pub mod layout;
+pub mod motion;
 pub mod nav;
 pub mod render;
 pub mod surface;
@@ -39,12 +43,13 @@ use scootui::output::Size;
 use scootui::paint::{Pad, Shadow};
 use scootui::text::Text;
 
-use self::layout::{Input as LayoutInput, Panel};
+use self::layout::{Input as LayoutInput, Panel, RowKey, RowKind};
+use self::motion::Motion;
 use self::nav::{Command, Nav, Target};
-use self::render::{Marks, Moon};
+use self::render::{Glow, Marks, Moon, Moving, Scene};
 use self::surface::{Input, Spec, Surface};
 use self::view::{CenterView, TargetView};
-use crate::config::{Config, Edge};
+use crate::config::{Config, Edge, Side};
 use crate::look::Look;
 use crate::model::dnd::Status;
 use crate::model::history::History;
@@ -60,6 +65,11 @@ pub const SLIDE: f32 = 12.0;
 /// arrives as a toggle right behind the close.
 pub const TOGGLE_GRACE: Duration = Duration::from_millis(400);
 
+/// How far past a relative time's turnover the panel's relabel wakes, and
+/// the shortest wait for one (as the cards').
+const RELABEL_SLACK_MS: u64 = 100;
+const RELABEL_FLOOR: Duration = Duration::from_millis(250);
+
 /// What the daemon carries out for the center: each is what the same
 /// `msg` request does, so the bus signals and control events go out the
 /// same way.
@@ -71,8 +81,14 @@ pub enum Action {
         action: String,
         token: Option<String>,
     },
-    /// Re-show an entry as a card.
-    Restore(u64),
+    /// "Go" to an entry (a click on its body, Enter on it): focus the
+    /// window it came from, then invoke an open entry's `default` action
+    /// (with its token, if one was minted); neither possible, re-show it
+    /// as a card.
+    Go {
+        key: u64,
+        token: Option<String>,
+    },
     ClearEntry(u64),
     ClearApp(String),
     ClearAll,
@@ -98,6 +114,8 @@ struct Built {
     collapsed: usize,
     look: u64,
     now_day: i64,
+    /// The height held while rows close a gap ([`layout::Input::min_height`]).
+    hold: u32,
 }
 
 /// What the kept chrome was painted for: the buffer's size, the shadow's
@@ -122,6 +140,10 @@ pub struct Center {
     /// The surface's inputs, swapped in each dispatch (kept, so it never
     /// allocates once grown).
     inputs: Vec<Input>,
+    /// Where the bar's bell is on each output (the feed's), and the
+    /// feed's generation of them: the panel opens under the bell.
+    bells: Vec<crate::feed::BellSpot>,
+    bells_gen: Option<u64>,
 }
 
 struct Open {
@@ -159,6 +181,22 @@ struct Open {
     pointer: Option<(f64, f64)>,
     /// The first frame was shown (and the `center` event sent).
     announced: bool,
+    /// The rows in motion (a dismissal); empty at rest.
+    motion: Motion,
+    /// The panel's height, held while rows close the gap a dismissal
+    /// left, so they are never cut by a panel that shrank first; 0 holds
+    /// nothing. Released when the motion lands.
+    hold: u32,
+    /// The groups in the order this open shows them (see
+    /// [`groups::keep_order`]): a dismissal never moves a group.
+    order: Vec<String>,
+    /// The groups' tile halos at the scale drawn, one per color: built
+    /// when a color first shows (or the scale moves), never per frame.
+    glows: Vec<Glow>,
+    glow_scale: Option<Scale>,
+    /// A new layout or scale may show a color no halo is built for yet:
+    /// the next draw looks (and only then, never per frame).
+    glows_due: bool,
     /// Every entry unread at some layout of this open: their dots stay
     /// while it lasts (see [`layout::Input::fresh`]).
     fresh: Vec<u64>,
@@ -178,6 +216,51 @@ impl Center {
             dismissed_at: None,
             actions: Vec::new(),
             inputs: Vec::new(),
+            bells: Vec::new(),
+            bells_gen: None,
+        }
+    }
+
+    /// The bar's bells, as the feed last heard them (`generation` moves
+    /// when they do): copied only on a change, never per turn. An open
+    /// panel moves to follow its bell, or back to its corner when the bell
+    /// is gone, at the next refresh.
+    pub fn set_bells(&mut self, (bells, generation): (&[crate::feed::BellSpot], u64)) {
+        if self.bells_gen == Some(generation) {
+            return;
+        }
+        self.bells_gen = Some(generation);
+        self.bells.clear();
+        self.bells.extend_from_slice(bells);
+    }
+
+    /// Puts the open panel under its output's bell, or in its configured
+    /// corner without one ([`anchor::side_margin`]). Arithmetic only; a
+    /// change re-commits the margins with the next frame.
+    fn place(&mut self) {
+        let Some(open) = self.open.as_mut() else {
+            return;
+        };
+        let output = open
+            .spec
+            .output
+            .as_deref()
+            .or_else(|| open.surface.output_name());
+        let width = open
+            .panel
+            .as_ref()
+            .map_or(self.config.center.width_px, |panel| panel.frame.width);
+        let at = anchor::Place {
+            output,
+            one_output: open.surface.output_count() == 1,
+            edge: open.spec.edge,
+            side: open.spec.side,
+            margin: open.spec.margin,
+            width,
+        };
+        let margin = anchor::side_margin(&self.bells, &at);
+        if open.surface.set_side_margin(margin) {
+            open.dirty = true;
         }
     }
 
@@ -203,6 +286,7 @@ impl Center {
             margin: self.config.margin(),
             output: output.map(str::to_owned),
             pad: room,
+            side_margin: None,
         };
         let surface = Surface::open(spec.clone())?;
         self.open = Some(Open {
@@ -227,6 +311,12 @@ impl Center {
             pointer: None,
             announced: false,
             fresh: Vec::new(),
+            motion: Motion::default(),
+            hold: 0,
+            order: Vec::new(),
+            glows: Vec::new(),
+            glow_scale: None,
+            glows_due: true,
         });
         Ok(true)
     }
@@ -268,6 +358,8 @@ impl Center {
         if let Some(open) = self.open.as_mut() {
             open.built = None;
             open.dirty = true;
+            open.motion.clear();
+            open.hold = 0;
         }
     }
 
@@ -286,6 +378,9 @@ impl Center {
             open.shadow_key = None;
             open.built = None;
             open.dirty = true;
+            open.motion.clear();
+            open.hold = 0;
+            open.glows.clear();
         }
     }
 
@@ -343,7 +438,7 @@ impl Center {
             Input::Resized => open.dirty = true,
             Input::Presented => {
                 open.frame_pending = false;
-                if open.entrance.is_some() {
+                if open.entrance.is_some() || open.motion.moving() {
                     open.dirty = true;
                 }
                 self.actions.push(Action::Presented);
@@ -439,9 +534,10 @@ impl Center {
     }
 
     /// Activates `target`: what Enter or a left press on it does. An
-    /// entry's body invokes `default` when the entry is open and has one,
-    /// else restores it as a card; an action button invokes its action. A
-    /// token is minted from `serial` for an invoke.
+    /// entry's body goes to it ([`Action::Go`]: its window, then its
+    /// `default` action); an action button invokes its action; the dismiss
+    /// button clears the entry. A token is minted from `serial` for a go
+    /// or an invoke.
     pub fn activate(&mut self, target: Target, serial: Option<u32>) {
         match target {
             Target::ClearAll => self.actions.push(Action::ClearAll),
@@ -449,28 +545,10 @@ impl Center {
             Target::Group(app) => self.toggle_group(&app),
             Target::GroupClear(app) => self.actions.push(Action::ClearApp(app)),
             Target::Entry(key) => {
-                let default = self.open.as_ref().and_then(|open| {
-                    open.panel.as_ref().and_then(|panel| {
-                        panel.rows.iter().find_map(|row| match &row.kind {
-                            layout::RowKind::Entry(entry) if entry.key == key => Some(entry.open),
-                            _ => None,
-                        })
-                    })
-                });
-                // The layout drops `default` from the buttons; whether the
-                // entry carries one is the store's to say, so the daemon
-                // tries it first and falls back to a restore.
-                if default == Some(true) {
-                    let token = self.token(serial);
-                    self.actions.push(Action::InvokeEntry {
-                        key,
-                        action: String::from("default"),
-                        token,
-                    });
-                } else {
-                    self.actions.push(Action::Restore(key));
-                }
+                let token = self.token(serial);
+                self.actions.push(Action::Go { key, token });
             }
+            Target::Dismiss(key) => self.actions.push(Action::ClearEntry(key)),
             Target::Action(key, action) => {
                 let token = self.token(serial);
                 self.actions
@@ -482,7 +560,7 @@ impl Center {
     /// Clears what `target` belongs to: an entry, or a group.
     fn clear(&mut self, target: &Target) {
         match target {
-            Target::Entry(key) | Target::Action(key, _) => {
+            Target::Entry(key) | Target::Action(key, _) | Target::Dismiss(key) => {
                 self.actions.push(Action::ClearEntry(*key));
             }
             Target::Group(app) | Target::GroupClear(app) => {
@@ -520,7 +598,10 @@ impl Center {
 
     /// Lays out again when what it reads moved (the ring's revision,
     /// do-not-disturb, the collapsed groups, the look, the free height,
-    /// the local day for the times). Cheap otherwise: a comparison.
+    /// the local day, a relative time turning over, the held height).
+    /// Cheap otherwise: a comparison. A new layout while the look moves
+    /// starts the rows' motion: the rows that stay glide to their new place
+    /// and the ones that left the ring slide out.
     pub fn refresh(
         &mut self,
         history: &History,
@@ -529,6 +610,7 @@ impl Center {
         wall: impl FnOnce() -> Wall,
         now_ms: u64,
     ) {
+        self.place();
         let Some(open) = self.open.as_mut() else {
             return;
         };
@@ -540,8 +622,14 @@ impl Center {
             collapsed: self.collapsed_revision,
             look: self.look_revision,
             now_day: i64::try_from(now_ms / 86_400_000).unwrap_or(0),
+            hold: open.hold,
         };
-        if open.built.as_ref() == Some(&built) && open.panel.is_some() {
+        let relabel = open
+            .panel
+            .as_ref()
+            .and_then(|panel| panel.relabel_ms)
+            .is_some_and(|at| at <= now_ms);
+        if open.built.as_ref() == Some(&built) && open.panel.is_some() && !relabel {
             return;
         }
         // Not laid out until the probe says how tall the panel may be.
@@ -558,9 +646,10 @@ impl Center {
             open.fresh
                 .retain(|key| history.iter().any(|entry| entry.key == *key));
         }
-        let grouped = groups::group(history);
+        let mut grouped = groups::group(history);
+        groups::keep_order(&mut grouped, &mut open.order);
         let pad = open.shadow_room;
-        let input = LayoutInput {
+        let mut input = LayoutInput {
             groups: &grouped,
             collapsed: &self.collapsed,
             fresh: &open.fresh,
@@ -570,46 +659,134 @@ impl Center {
             border: self.config.border_px,
             radius: self.look.card_radius(self.config.radius),
             max_height: available,
+            min_height: open.hold,
             pad,
             now_ms,
+            time_style: self.config.time_style,
         };
-        let panel = layout::layout(&input, &open.text, &self.look, &wall());
+        let wall = wall();
+        let mut panel = layout::layout(&input, &open.text, &self.look, &wall);
+        // The rows move only between two layouts of the same look, once the
+        // panel is on screen, and only when the look moves at all (reduced
+        // motion: they are simply at their new place).
+        let timing = self.look.motion.timing();
+        let same_look = open
+            .built
+            .as_ref()
+            .is_some_and(|was| was.look == built.look);
+        if let Some(mut old) = open.panel.take()
+            && open.announced
+            && same_look
+            && timing.active()
+        {
+            let gone = |key: RowKey<'_>| match key {
+                RowKey::Entry(key) => history.get(key).is_none(),
+                RowKey::Group(app) => !history.iter().any(|entry| entry.app_name == app),
+            };
+            let held = old.height;
+            open.motion
+                .retarget(&mut old, &panel, &timing, Instant::now(), gone);
+            // Rows closing a gap keep the panel's height until they land.
+            if open.motion.moving() && panel.height < held {
+                open.hold = held;
+                input.min_height = held;
+                panel = layout::layout(&input, &open.text, &self.look, &wall);
+            }
+        }
+        if !open.motion.moving() {
+            open.hold = 0;
+        }
         open.scroll = open.scroll.min(panel.max_scroll());
         open.nav.retain(&panel.target_rows());
         open.hover = open
             .pointer
             .and_then(|(x, y)| panel.hit(x as i64, y as i64, open.scroll));
+        open.glows_due = true;
+        open.glows.retain(|glow| {
+            panel.rows.iter().any(
+                |row| matches!(&row.kind, RowKind::Group(group) if group.accent.fill == glow.color),
+            )
+        });
         open.surface.ask(Size {
             width: panel.width,
             height: panel.height,
         });
         open.panel = Some(panel);
-        open.built = Some(built);
+        open.built = Some(Built {
+            hold: open.hold,
+            ..built
+        });
         open.dirty = true;
     }
 
+    /// When a relative time on the open panel next turns over: the
+    /// daemon's one timer wakes for it (and only then), so the panel's
+    /// "now" becomes "1m" while it is open. None when nothing on it is
+    /// relative, or it is closed.
+    pub fn relabel_at(&self, now_ms: u64) -> Option<Instant> {
+        let at = self.open.as_ref()?.panel.as_ref()?.relabel_ms?;
+        let wait =
+            Duration::from_millis(at.saturating_sub(now_ms).saturating_add(RELABEL_SLACK_MS))
+                .max(RELABEL_FLOOR);
+        Instant::now().checked_add(wait)
+    }
+
     /// Draws when something changed: the panel at its configured size,
-    /// with the entrance while it runs.
+    /// with the entrance while it runs and the rows wherever their motion
+    /// has them this frame.
     pub fn draw(&mut self, config: &Config) {
         let look = &self.look;
         let Some(open) = self.open.as_mut() else {
             return;
         };
-        if !open.dirty || open.frame_pending && open.entrance.is_some() {
+        let moving = open.entrance.is_some() || open.motion.moving();
+        if !open.dirty || open.frame_pending && moving {
             open.surface.flush();
             return;
+        }
+        if open.panel.is_none() || open.surface.size().is_none() {
+            return;
+        }
+        let timing = look.motion.timing();
+        let exit = timing.without_overshoot();
+        let now = Instant::now();
+        // The rows' motion, moved on to this frame; landing releases the
+        // held height (the next refresh lays out without it).
+        if open.motion.moving() && !open.motion.step(&timing, &exit, now) && open.hold > 0 {
+            open.hold = 0;
         }
         let Some(panel) = open.panel.as_ref() else {
             return;
         };
-        if open.surface.size().is_none() {
-            return;
-        }
         let scale = open.surface.scale();
         let dev = Dev::new(scale);
         if open.moon_scale != Some(scale) {
             open.moon_scale = Some(scale);
             open.moon = Moon::at(dev.len(layout::MOON_PX));
+        }
+        // The tiles' halos, once per color and scale.
+        if open.glow_scale != Some(scale) {
+            open.glow_scale = Some(scale);
+            open.glows.clear();
+        }
+        let light = look.surface.luminance() >= crate::view::layout::EDGE_LIGHT_MAX_LUMINANCE;
+        for row in &panel.rows {
+            if let RowKind::Group(group) = &row.kind
+                && !open
+                    .glows
+                    .iter()
+                    .any(|glow| glow.color == group.accent.fill)
+            {
+                open.glows.push(Glow {
+                    color: group.accent.fill,
+                    bits: crate::view::render::tile_glow(
+                        group.accent.fill,
+                        light,
+                        panel.radius,
+                        dev,
+                    ),
+                });
+            }
         }
         let key = (
             scale,
@@ -625,28 +802,7 @@ impl Center {
                 shadow
             });
         }
-        let timing = look.motion.timing();
-        let now = Instant::now();
-        let (offset, alpha) = match open.entrance {
-            _ if !timing.active() => (0, 255),
-            None => {
-                open.entrance = Some(now);
-                (-(SLIDE as i32), 0)
-            }
-            Some(start) => {
-                let left = scootui::motion::Settle::new(SLIDE, start).value(&timing, now);
-                if timing.settled(start, now) {
-                    open.entrance = None;
-                    (0, 255)
-                } else {
-                    let fraction = (left / SLIDE).clamp(0.0, 1.0);
-                    (
-                        -(left.round() as i32),
-                        ((1.0 - fraction) * 255.0).round() as u8,
-                    )
-                }
-            }
-        };
+        let (offset, alpha) = entrance_pose(&mut open.entrance, open.announced, &timing, now);
         let offset = match open.spec.edge {
             Edge::Top => offset,
             Edge::Bottom => -offset,
@@ -683,20 +839,37 @@ impl Center {
                 }
             }
         }
-        let marks = Marks {
-            focus: open.nav.focus(),
-            hover: open.hover.as_ref(),
+        let side = match self.config.center.side {
+            Side::Right => 1.0,
+            Side::Left => -1.0,
         };
-        let (text, shadow, moon, scroll) = (
-            &mut open.text,
-            open.shadow.as_ref(),
-            &open.moon,
-            open.scroll,
-        );
+        let scene = Scene {
+            marks: Marks {
+                focus: open.nav.focus(),
+                hover: open.hover.as_ref(),
+            },
+            scroll: open.scroll,
+            moving: open.motion.moving().then_some(Moving {
+                motion: &open.motion,
+                timing,
+                exit,
+                now,
+                side,
+            }),
+            glows: &open.glows,
+        };
+        // Only the body changes while rows move under a settled entrance:
+        // the compositor is told so.
+        let damage = (open.entrance.is_none() && open.motion.moving()).then(|| {
+            let top = dev.y_at(panel.body.y);
+            let bottom = dev.y_at(panel.body.y.saturating_add(panel.body.height));
+            (top, bottom.saturating_sub(top))
+        });
+        let (text, shadow, moon) = (&mut open.text, open.shadow.as_ref(), &open.moon);
         let base = open.chrome.as_ref().map(scootbg_mem::ShmBuffer::pixels);
         let drew = open
             .surface
-            .draw((offset, alpha), base, |canvas, scale, based| {
+            .draw((offset, alpha), base, damage, |canvas, scale, based| {
                 render::paint(
                     canvas,
                     text,
@@ -705,8 +878,7 @@ impl Center {
                     look,
                     shadow,
                     moon,
-                    marks,
-                    scroll,
+                    &scene,
                     Dev::new(scale),
                     based,
                 );
@@ -751,11 +923,47 @@ impl Center {
         view
     }
 
-    /// Whether the open panel waits on a frame (the entrance runs).
+    /// Whether the open panel waits on a frame (the entrance runs, or rows
+    /// move after a dismissal).
     pub fn animating(&self) -> bool {
         self.open
             .as_ref()
-            .is_some_and(|open| open.entrance.is_some())
+            .is_some_and(|open| open.entrance.is_some() || open.motion.moving())
+    }
+}
+
+/// The entrance's pose this frame (how far up the panel is drawn, logical
+/// pixels, and its opacity), moving `entrance` on: the first frame of an
+/// open starts it, a frame past its length lands it. Once the first frame
+/// was shown (`announced`) a landed entrance never starts again: a later
+/// redraw (a hover, a dismissal) draws the panel where it rests. No timing
+/// (`motion = "none"`): at rest from the first frame.
+pub(crate) fn entrance_pose(
+    entrance: &mut Option<Instant>,
+    announced: bool,
+    timing: &scootui::motion::Timing,
+    now: Instant,
+) -> (i32, u8) {
+    match *entrance {
+        _ if !timing.active() => (0, 255),
+        None if announced => (0, 255),
+        None => {
+            *entrance = Some(now);
+            (-(SLIDE as i32), 0)
+        }
+        Some(start) => {
+            let left = scootui::motion::Settle::new(SLIDE, start).value(timing, now);
+            if timing.settled(start, now) {
+                *entrance = None;
+                (0, 255)
+            } else {
+                let fraction = (left / SLIDE).clamp(0.0, 1.0);
+                (
+                    -(left.round() as i32),
+                    ((1.0 - fraction) * 255.0).round() as u8,
+                )
+            }
+        }
     }
 }
 

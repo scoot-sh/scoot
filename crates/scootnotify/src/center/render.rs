@@ -2,26 +2,37 @@
 //!
 //! Replays a [`Panel`]: the shadow, the ring and the fill, the title row
 //! (title, count, Clear all, the do-not-disturb switch), the status line,
-//! the rule, and the body's rows scrolled inside their window, with the
-//! focused target and the hovered one filled from the state ladder. No
-//! layout and no allocation: every string, rectangle and color was made at
-//! layout, and the moon's coverage at the scale it is drawn at.
+//! and the body scrolled inside its window: each group's block (the
+//! foreground's lift over the panel, the app's wash, a lit top edge on a
+//! dark look), its glowing tile and head line, and its rows, with the
+//! focused target and the hovered one filled from the state ladder. Under
+//! the pointer or the focus an entry shows where a click goes ("Go to app
+//! →" on its meta line) and its own dismiss button. While rows move
+//! ([`super::motion`]) each is drawn at its offset, and the rows that left
+//! slide toward the panel's near edge, fading. No layout and no
+//! allocation: every string, rectangle and color was made at layout, the
+//! moon's coverage and the tiles' halos at the scale they are drawn at.
+
+use std::time::Instant;
 
 use scootui::color::Color;
+use scootui::motion::Timing;
 use scootui::paint::{Canvas, Shadow, Span};
 use scootui::text::Text;
 
 use super::layout::{
-    self as lay, FOCUS_INSET, FOCUS_RADIUS, GLYPH_PX, GROUP_H, KNOB, Panel, Row, RowKind,
-    TILE_RADIUS,
+    self as lay, BLOCK_PAD, EntryRow, FOCUS_RADIUS, GLYPH_PX, GroupRow, KNOB, Panel, Row, RowKind,
+    TILE_RADIUS, URGENT_TINT,
 };
+use super::motion::Motion;
 use super::nav::Target;
 use crate::config::Config;
 use crate::look::{Look, ShadowStyle};
 use crate::view::dev::Dev;
-use crate::view::layout::{self as card, Rect};
+use crate::view::layout::{self as card, EDGE_LIGHT_ALPHA, EDGE_LIGHT_MAX_LUMINANCE, Rect};
 use crate::view::render::{
-    BODY_INK, Ink, fill_card, fill_gradient, paint_cross, paint_line, region,
+    BODY_INK, IconBits, Ink, TILE_GLOW_BLUR, fill_card, fill_gradient, paint_cross, paint_line,
+    region,
 };
 
 /// What the paint highlights: the keyboard's target and the pointer's.
@@ -111,11 +122,89 @@ pub fn paint_chrome(
     }
 }
 
-/// Paints `panel` scrolled by `scroll` into `canvas`, through `dev`:
-/// the chrome first ([`paint_chrome`]) unless `chrome_done` says the
-/// canvas already holds it (copied from the center's kept buffer), then
-/// the title row, the status line, the rule, the rows and the scroll
-/// thumb. Allocates nothing.
+/// Rows in motion: the motion, its two timings (the gap closing on the
+/// look's curve, a leaving row on the same length without overshoot), the
+/// frame's time, and the side a leaving row slides toward (+1 right, -1
+/// left).
+#[derive(Debug, Clone, Copy)]
+pub struct Moving<'a> {
+    pub motion: &'a Motion,
+    pub timing: Timing,
+    pub exit: Timing,
+    pub now: Instant,
+    pub side: f32,
+}
+
+/// One tile halo, built for its color at the scale drawn
+/// ([`crate::view::render::tile_glow`]).
+#[derive(Debug, Clone)]
+pub struct Glow {
+    pub color: Color,
+    pub bits: IconBits,
+}
+
+/// What one repaint shows past the panel itself: the marks, the scroll,
+/// the rows in motion (none at rest) and the tiles' halos.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Scene<'a> {
+    pub marks: Marks<'a>,
+    pub scroll: u32,
+    pub moving: Option<Moving<'a>>,
+    pub glows: &'a [Glow],
+}
+
+/// How a row is faded: its opacity, and the color under it its inks fade
+/// toward (the block's), so a leaving row's text goes as its fills do
+/// without a layer to composite.
+#[derive(Debug, Clone, Copy)]
+struct Fade {
+    alpha: u8,
+    under: Color,
+}
+
+impl Fade {
+    /// An ink at this opacity over [`Fade::under`].
+    fn ink(self, ink: Color) -> Color {
+        if self.alpha == 255 {
+            ink
+        } else {
+            self.under.mix(ink, self.alpha)
+        }
+    }
+
+    /// A fill's own alpha at this opacity.
+    fn of(self, alpha: u8) -> u8 {
+        ((u16::from(alpha) * u16::from(self.alpha) + 127) / 255) as u8
+    }
+}
+
+/// What every row's paint reads, resolved once per repaint.
+#[derive(Clone, Copy)]
+struct Ctx<'a> {
+    look: &'a Look,
+    marks: Marks<'a>,
+    glows: &'a [Glow],
+    em: f32,
+    meta: f32,
+    label_em: f32,
+    fg: Color,
+    clip: Span,
+    title_ink: Ink,
+    /// The small radius (tiles' cap, buttons', icon boxes').
+    small: u32,
+    block_radius: u32,
+    block_alpha: u8,
+    /// The block's color over a flat surface: what a fade fades toward.
+    block: Color,
+    /// The lit top edge's strength (0 on a light look).
+    edge: u8,
+}
+
+/// Paints `panel` into `canvas`, through `dev`: the chrome first
+/// ([`paint_chrome`]) unless `chrome_done` says the canvas already holds it
+/// (copied from the center's kept buffer), then the title row, the status
+/// line, the body as `scene` shows it and the scroll thumb. Allocates
+/// nothing.
 #[allow(clippy::too_many_arguments)] // A paint helper, as the cards' are.
 pub fn paint(
     canvas: &mut Canvas<'_>,
@@ -125,44 +214,57 @@ pub fn paint(
     look: &Look,
     shadow: Option<&Shadow>,
     moon: &Moon,
-    marks: Marks<'_>,
-    scroll: u32,
+    scene: &Scene<'_>,
     dev: Dev,
     chrome_done: bool,
 ) {
     if !chrome_done {
         paint_chrome(canvas, panel, config, look, shadow, dev);
     }
+    let marks = scene.marks;
+    let scroll = scene.scroll;
     let clip = Span {
         x: 0,
         width: canvas.width(),
     };
     let ladder = look.ladder();
-    let hairline = look.over_surface(ladder.hairline);
     let hover_fill = look.over_surface(ladder.hover);
     let focus_fill = look.over_surface(ladder.selected);
-    let em = dev.em(look.font_size_px);
-    let meta = dev.em(card::meta_em(look.font_size_px));
-    let label_em = dev.em(card::button_em(look.font_size_px));
-    let body_ink = look.body_ink();
     let fg = look.theme.foreground;
-    let title_ink = Ink {
-        strikes: look.title_strikes(),
-        tracking: look.title_tracking(),
-        heavy: scootui::text::Face::Bold,
+    let body_ink = look.body_ink();
+    let ctx = Ctx {
+        look,
+        marks,
+        glows: scene.glows,
+        em: dev.em(look.font_size_px),
+        meta: dev.em(card::meta_em(look.font_size_px)),
+        label_em: dev.em(card::button_em(look.font_size_px)),
+        fg,
+        clip,
+        title_ink: Ink {
+            strikes: look.title_strikes(),
+            tracking: look.title_tracking(),
+            heavy: look.title_face(),
+        },
+        small: dev.len(TILE_RADIUS.min(panel.radius)),
+        block_radius: dev.len(lay::block_radius(panel.radius)),
+        block_alpha: lay::block_alpha(look),
+        block: look.surface.mix(fg, lay::block_alpha(look)),
+        edge: if look.surface.luminance() < EDGE_LIGHT_MAX_LUMINANCE {
+            EDGE_LIGHT_ALPHA
+        } else {
+            0
+        },
     };
-    let small = dev.len(TILE_RADIUS.min(panel.radius));
-    // Matched by predicate, so no target is built (cloned) per frame.
-    let marked_if = |is: &dyn Fn(&Target) -> bool| -> Option<Color> {
-        if marks.focus.is_some_and(is) {
+    let marked = |target: &Target| -> Option<Color> {
+        if marks.focus == Some(target) {
             Some(focus_fill)
-        } else if marks.hover.is_some_and(is) {
+        } else if marks.hover == Some(target) {
             Some(hover_fill)
         } else {
             None
         }
     };
-    let marked = |target: &Target| marked_if(&|t: &Target| t == target);
 
     // The title row.
     let header = &panel.header;
@@ -172,9 +274,12 @@ pub fn paint(
         &header.title,
         fg,
         look,
-        em,
+        ctx.em,
         clip,
-        title_ink,
+        Ink {
+            heavy: scootui::text::Face::Bold,
+            ..ctx.title_ink
+        },
         dev,
     );
     if let Some(count) = &header.count {
@@ -184,7 +289,7 @@ pub fn paint(
             count,
             look.theme.dim,
             look,
-            meta,
+            ctx.meta,
             clip,
             BODY_INK,
             dev,
@@ -195,13 +300,21 @@ pub fn paint(
             fill_card(
                 canvas,
                 dev.rect(*rect),
-                dev.len(lay::CLEAR_H / 3).min(small.max(1)),
+                dev.len(lay::CLEAR_H / 3).min(ctx.small.max(1)),
                 fill,
                 255,
             );
         }
         paint_line(
-            text, canvas, label, body_ink, look, label_em, clip, BODY_INK, dev,
+            text,
+            canvas,
+            label,
+            body_ink,
+            look,
+            ctx.label_em,
+            clip,
+            BODY_INK,
+            dev,
         );
     }
     paint_switch(
@@ -216,233 +329,100 @@ pub fn paint(
     if let Some((glyph, line)) = &header.status {
         paint_moon(canvas, dev.rect(*glyph), moon, body_ink, clip);
         paint_line(
-            text, canvas, line, body_ink, look, meta, clip, BODY_INK, dev,
+            text, canvas, line, body_ink, look, ctx.meta, clip, BODY_INK, dev,
         );
     }
-    hairline_at(canvas, dev.rect(header.rule), hairline, dev);
 
     // The body, scrolled inside its window.
     let top = dev.y_at(panel.body.y);
     let bottom = dev.y_at(panel.body.y.saturating_add(panel.body.height));
     let mut window = canvas.window(top, bottom.saturating_sub(top));
-    let body_dev = dev.scrolled(i64::from(panel.body.y) - i64::from(scroll), i64::from(top));
-    let visible = |row: &Row| {
-        let y0 = i64::from(row.rect.y) - i64::from(scroll);
-        let y1 = y0 + i64::from(row.rect.height);
+    let scrolled = |dy: i32| {
+        dev.scrolled(
+            i64::from(panel.body.y) - i64::from(scroll) + i64::from(dy),
+            i64::from(top),
+        )
+    };
+    let shows = |rect: Rect, dy: i32| {
+        let y0 = i64::from(rect.y) + i64::from(dy) - i64::from(scroll);
+        let y1 = y0 + i64::from(rect.height);
         y1 > 0 && y0 < i64::from(panel.body.height)
     };
-    for row in panel.rows.iter().filter(|row| visible(row)) {
-        // The focused or hovered row's fill, reaching past the content.
-        if let Some((target, _)) = row.targets.first()
-            && let Some(fill) = marked(target)
-        {
-            let wide = Rect {
-                x: panel.content_x.saturating_sub(FOCUS_INSET),
-                width: panel.content_w + 2 * FOCUS_INSET,
-                ..row.rect
-            };
-            if let Some(rect) = clipped(body_dev, wide, window.height()) {
-                fill_card(&mut window, rect, body_dev.len(FOCUS_RADIUS), fill, 255);
+    let row_dy = |index: usize| {
+        scene
+            .moving
+            .map_or(0, |m| m.motion.row_dy(index, &m.timing, m.now))
+    };
+    let still = Fade {
+        alpha: 255,
+        under: ctx.block,
+    };
+    // The blocks first, every head's then every entry's over them.
+    for (index, row) in panel.rows.iter().enumerate() {
+        if let RowKind::Group(group) = &row.kind {
+            let dy = row_dy(index);
+            let extra = scene
+                .moving
+                .map_or(0, |m| m.motion.block_dy(index, &m.timing, m.now));
+            let block = grown(group.block, extra);
+            if shows(block, dy) {
+                paint_block(&mut window, &ctx, group, block, scrolled(dy), still);
             }
         }
-        match &row.kind {
-            RowKind::Empty(line) => {
-                paint_line(
-                    text,
-                    &mut window,
-                    line,
-                    look.theme.dim,
-                    look,
-                    em,
-                    clip,
-                    BODY_INK,
-                    body_dev,
-                );
+    }
+    for (index, row) in panel.rows.iter().enumerate() {
+        let dy = row_dy(index);
+        let reach = match &row.kind {
+            // A head's tile hangs below its row.
+            RowKind::Group(group) => Rect {
+                height: group.block.height,
+                ..row.rect
+            },
+            _ => row.rect,
+        };
+        if shows(reach, dy) {
+            paint_row(&mut window, text, &ctx, row, scrolled(dy), still);
+        }
+    }
+    // The rows that left, sliding out over the rest.
+    let border = config.border_px;
+    if let Some(moving) = scene.moving {
+        for ghost in moving.motion.ghosts() {
+            let (dx, alpha) = Motion::ghost_pose(ghost, &moving.exit, moving.now, moving.side);
+            if alpha == 0 {
+                continue;
             }
-            RowKind::Group(group) => {
-                if let Some(rule) = group.rule
-                    && let Some(rect) = clipped(body_dev, rule, window.height())
+            let fade = Fade {
+                alpha,
+                under: ctx.block,
+            };
+            let at = scrolled(ghost.dy).nudged(i64::from(dx));
+            // A leaving row is cut at the panel's ring, never drawn past it.
+            let inner_x = dev.x_at(panel.frame.x + border);
+            let inner_end = dev.x_at((panel.frame.x + panel.frame.width).saturating_sub(border));
+            let ctx = Ctx {
+                clip: Span {
+                    x: inner_x,
+                    width: inner_end.saturating_sub(inner_x),
+                },
+                ..ctx
+            };
+            for row in &ghost.rows {
+                if let RowKind::Group(group) = &row.kind
+                    && shows(group.block, ghost.dy)
                 {
-                    hairline_at(&mut window, rect, hairline, body_dev);
-                }
-                // The app's wash across the header row, over any focus or
-                // hover fill, as across the app's cards.
-                if let Some(wash) = group.wash
-                    && let Some(rect) = clipped(
-                        body_dev,
-                        wash_rect(panel.content_x, panel.content_w, row.rect),
-                        window.height(),
-                    )
-                {
-                    window.fill_rounded_hfade(
-                        region(rect),
-                        body_dev.len(FOCUS_RADIUS),
-                        wash,
-                        scootui::surface::WASH_ALPHA,
-                        scootui::surface::wash_reach(rect.width),
-                    );
-                }
-                if let Some(rect) = clipped(body_dev, group.tile, window.height()) {
-                    fill_card(&mut window, rect, small, group.accent.fill, 255);
-                    let mut buf = [0u8; 4];
-                    let letter = group.letter.encode_utf8(&mut buf);
-                    let face = card::face(true);
-                    let w = text.measure_face(None, letter, meta, face) as i64;
-                    let tile = body_dev.rect(group.tile);
-                    let tile_y = body_dev.y(i64::from(group.tile.y));
-                    let baseline = tile_y + text.metrics(meta).baseline(tile.height);
-                    text.draw_tracked(
-                        &mut window,
-                        None,
-                        letter,
-                        (meta, face, 0.0),
-                        i64::from(tile.x) + (i64::from(tile.width) - w) / 2,
-                        baseline,
-                        group.accent.ink,
-                        clip,
-                    );
-                }
-                paint_line(
-                    text,
-                    &mut window,
-                    &group.name,
-                    fg,
-                    look,
-                    meta,
-                    clip,
-                    BODY_INK,
-                    body_dev,
-                );
-                paint_line(
-                    text,
-                    &mut window,
-                    &group.count,
-                    group.count_ink,
-                    look,
-                    meta,
-                    clip,
-                    BODY_INK,
-                    body_dev,
-                );
-                let clear = marked_if(
-                    &|t: &Target| matches!(t, Target::GroupClear(app) if *app == group.app),
-                );
-                paint_icon_box(
-                    &mut window,
-                    group.clear,
-                    clear,
-                    small,
-                    body_dev,
-                    |canvas, glyph, hovered| {
-                        let ink = if hovered { fg } else { look.theme.dim };
-                        paint_cross(canvas, glyph, body_dev.em(1.5), ink, clip);
-                    },
-                );
-                paint_icon_box(
-                    &mut window,
-                    group.chevron,
-                    None,
-                    small,
-                    body_dev,
-                    |canvas, glyph, _| {
-                        paint_chevron(canvas, glyph, group.collapsed, look.theme.dim, clip);
-                    },
-                );
-                if let Some(peek) = &group.peek {
-                    paint_line(
-                        text,
-                        &mut window,
-                        peek,
-                        group.peek_ink,
-                        look,
-                        em,
-                        clip,
-                        BODY_INK,
-                        body_dev,
-                    );
+                    paint_block(&mut window, &ctx, group, group.block, at, fade);
                 }
             }
-            RowKind::Entry(entry) => {
-                if let Some(dot) = entry.dot
-                    && let Some(rect) = clipped(body_dev, dot, window.height())
-                {
-                    fill_card(&mut window, rect, rect.width / 2, entry.accent.fill, 255);
-                }
-                paint_line(
-                    text,
-                    &mut window,
-                    &entry.summary,
-                    fg,
-                    look,
-                    em,
-                    clip,
-                    title_ink,
-                    body_dev,
-                );
-                paint_line(
-                    text,
-                    &mut window,
-                    &entry.time,
-                    look.theme.dim,
-                    look,
-                    meta,
-                    clip,
-                    BODY_INK,
-                    body_dev,
-                );
-                for line in &entry.body {
-                    paint_line(
-                        text,
-                        &mut window,
-                        line,
-                        body_ink,
-                        look,
-                        em,
-                        clip,
-                        BODY_INK,
-                        body_dev,
-                    );
-                }
-                let button_radius = body_dev.len(lay::BUTTON_H / 3).min(small.max(1));
-                for (index, button) in entry.buttons.iter().enumerate() {
-                    let mark = marked_if(
-                        &|t: &Target| matches!(t, Target::Action(key, action) if *key == entry.key && *action == button.key),
-                    );
-                    let fill = match (index, mark) {
-                        (_, Some(fill)) if index > 0 => Some(fill),
-                        (0, Some(_)) => Some(entry.primary.1),
-                        (0, None) => Some(entry.primary.0),
-                        _ => None,
-                    };
-                    let Some(rect) = clipped(body_dev, button.rect, window.height()) else {
-                        continue;
-                    };
-                    if let Some(fill) = fill {
-                        fill_card(&mut window, rect, button_radius, fill, 255);
-                    }
-                    let baseline = body_dev.y(i64::from(button.rect.y))
-                        + text
-                            .metrics(label_em)
-                            .baseline(body_dev.len(button.rect.height));
-                    let label_w = text.measure(None, &button.label, label_em) as i64;
-                    let x = body_dev.x(i64::from(button.rect.x))
-                        + (i64::from(body_dev.len(button.rect.width)) - label_w).max(0) / 2;
-                    text.draw(
-                        &mut window,
-                        None,
-                        &button.label,
-                        label_em,
-                        x,
-                        baseline,
-                        fg,
-                        clip,
-                    );
+            for row in &ghost.rows {
+                if shows(row.rect, ghost.dy) {
+                    paint_row(&mut window, text, &ctx, row, at, fade);
                 }
             }
         }
     }
-    // The scroll thumb, while the body scrolls: 2 px in `dim` at the
-    // content's right edge.
+    // The scroll thumb, while the body scrolls: 2 px in `dim` in the gap
+    // between the blocks and the ring.
     if panel.content_h > panel.body.height && panel.body.height > 0 {
         let track = panel.body.height;
         let thumb_h =
@@ -451,13 +431,517 @@ pub fn paint(
         let at =
             (u64::from(scroll) * u64::from(travel) / u64::from(panel.max_scroll().max(1))) as u32;
         let thumb = Rect {
-            x: panel.content_x + panel.content_w + FOCUS_INSET + 2,
+            x: panel.content_x + panel.content_w + BLOCK_PAD + (lay::GAP - 2) / 2,
             y: panel.body.y + at.min(travel),
             width: 2,
             height: thumb_h.min(track),
         };
         let rect = dev.rect(thumb);
         fill_card(canvas, rect, rect.width / 2, look.theme.dim, 160);
+    }
+}
+
+/// `rect` with its bottom moved `by` logical pixels (a block closing a gap),
+/// never shorter than nothing.
+fn grown(rect: Rect, by: i32) -> Rect {
+    Rect {
+        height: u32::try_from((i64::from(rect.height) + i64::from(by)).max(0)).unwrap_or(0),
+        ..rect
+    }
+}
+
+/// One group's block: the foreground's lift over the panel, the app's
+/// wash from its left, the lit top edge on a dark look; then the tile's
+/// halo (a still block only: a leaving one fades without it).
+fn paint_block(
+    window: &mut Canvas<'_>,
+    ctx: &Ctx<'_>,
+    group: &GroupRow,
+    block: Rect,
+    dev: Dev,
+    fade: Fade,
+) {
+    let height = window.height();
+    let radius = ctx.block_radius;
+    fill_clipped(
+        window,
+        dev,
+        block,
+        radius,
+        ctx.fg,
+        fade.of(ctx.block_alpha),
+        height,
+        ctx.clip,
+    );
+    if let Some(wash) = group.wash
+        && let Some(rect) = whole(dev, block, height).and_then(|rect| cut(rect, ctx.clip))
+    {
+        window.fill_rounded_hfade(
+            region(rect),
+            radius,
+            wash,
+            fade.of(scootui::surface::WASH_ALPHA),
+            scootui::surface::wash_reach(rect.width),
+        );
+    }
+    if ctx.edge > 0
+        && let Some(rect) = whole(dev, block, height).and_then(|rect| cut(rect, ctx.clip))
+    {
+        window.edge_light(region(rect), radius, WHITE, fade.of(ctx.edge));
+    }
+    if fade.alpha == 255
+        && let Some(glow) = ctx
+            .glows
+            .iter()
+            .find(|glow| glow.color == group.accent.fill)
+    {
+        let tile = dev.rect(group.tile);
+        let reach = dev.len(TILE_GLOW_BLUR);
+        let x = tile.x.saturating_sub(reach);
+        let y = dev.y(i64::from(group.tile.y)) - i64::from(reach);
+        // Whole or not at all: a halo cut by the window's edge would show
+        // a hard line.
+        if let Ok(y) = u32::try_from(y)
+            && y.saturating_add(glow.bits.side) <= height
+        {
+            window.blit_rounded(x, y, glow.bits.side, &glow.bits.pixels, 0, ctx.clip);
+        }
+    }
+}
+
+/// The light of a dark block's top edge.
+const WHITE: Color = Color {
+    r: 255,
+    g: 255,
+    b: 255,
+};
+
+/// One row (a head or an entry) through `dev` (its offset already in),
+/// at `fade`.
+fn paint_row(
+    window: &mut Canvas<'_>,
+    text: &mut Text,
+    ctx: &Ctx<'_>,
+    row: &Row,
+    dev: Dev,
+    fade: Fade,
+) {
+    match &row.kind {
+        RowKind::Empty(line) => {
+            paint_line(
+                text,
+                window,
+                line,
+                fade.ink(ctx.look.theme.dim),
+                ctx.look,
+                ctx.em,
+                ctx.clip,
+                BODY_INK,
+                dev,
+            );
+        }
+        RowKind::Group(group) => paint_head(window, text, ctx, row, group, dev, fade),
+        RowKind::Entry(entry) => paint_entry(window, text, ctx, row, entry, dev, fade),
+    }
+}
+
+/// A row's fill under the keyboard's focus (the ladder's selected step)
+/// or the pointer (its hover step), over the block.
+fn row_mark(ctx: &Ctx<'_>, is: impl Fn(&Target) -> bool) -> Option<u8> {
+    let ladder = ctx.look.ladder();
+    if ctx.marks.focus.is_some_and(&is) {
+        Some(ladder.selected.alpha)
+    } else if ctx.marks.hover.is_some_and(&is) {
+        Some(ladder.hover.alpha)
+    } else {
+        None
+    }
+}
+
+/// A group's head: its focus or hover fill, the tile and its letter, the
+/// app name and count (two entries or more), the chevron (likewise, or
+/// collapsed), the clear button while the head is under the pointer or
+/// the focus, and a collapsed group's peek.
+fn paint_head(
+    window: &mut Canvas<'_>,
+    text: &mut Text,
+    ctx: &Ctx<'_>,
+    row: &Row,
+    group: &GroupRow,
+    dev: Dev,
+    fade: Fade,
+) {
+    let height = window.height();
+    let look = ctx.look;
+    let own = |t: &Target| matches!(t, Target::Group(app) if *app == group.app);
+    if let Some(alpha) = row_mark(ctx, own) {
+        fill_clipped(
+            window,
+            dev,
+            row.rect,
+            dev.len(FOCUS_RADIUS),
+            ctx.fg,
+            fade.of(alpha),
+            height,
+            ctx.clip,
+        );
+    }
+    if let Some(rect) = whole(dev, group.tile, height) {
+        fill_in(
+            window,
+            ctx.clip,
+            rect,
+            ctx.small,
+            group.accent.fill,
+            fade.of(255),
+        );
+        let mut buf = [0u8; 4];
+        let letter = group.letter.encode_utf8(&mut buf);
+        let face = card::face(true);
+        let w = text.measure_face(None, letter, ctx.em, face) as i64;
+        let baseline = dev.y(i64::from(group.tile.y)) + text.metrics(ctx.em).baseline(rect.height);
+        text.draw_tracked(
+            window,
+            None,
+            letter,
+            (ctx.em, face, 0.0),
+            i64::from(rect.x) + (i64::from(rect.width) - w) / 2,
+            baseline,
+            fade.ink(group.accent.ink),
+            ctx.clip,
+        );
+    }
+    paint_line(
+        text,
+        window,
+        &group.name,
+        fade.ink(ctx.fg),
+        look,
+        ctx.meta,
+        ctx.clip,
+        BODY_INK,
+        dev,
+    );
+    // One entry needs no count, nor a chevron while it shows.
+    let several = group.entries > 1;
+    if several {
+        paint_line(
+            text,
+            window,
+            &group.count,
+            fade.ink(group.quiet),
+            look,
+            ctx.meta,
+            ctx.clip,
+            BODY_INK,
+            dev,
+        );
+    }
+    // The clear button shows while the head is under the pointer or the
+    // focus, as a card's close button does: at rest the head is the tile,
+    // the name, the count and the chevron.
+    let in_head =
+        |t: &Target| matches!(t, Target::Group(app) | Target::GroupClear(app) if *app == group.app);
+    if ctx.marks.focus.is_some_and(in_head) || ctx.marks.hover.is_some_and(in_head) {
+        let clear = row_mark(
+            ctx,
+            |t: &Target| matches!(t, Target::GroupClear(app) if *app == group.app),
+        );
+        paint_icon_box(
+            window,
+            group.clear,
+            clear.map(|alpha| (ctx.fg, fade.of(alpha))),
+            (ctx.small, ctx.clip),
+            dev,
+            |canvas, glyph, hovered| {
+                let ink = if hovered { ctx.fg } else { group.quiet };
+                paint_cross(canvas, glyph, dev.em(1.5), fade.ink(ink), ctx.clip);
+            },
+        );
+    }
+    if several || group.collapsed {
+        paint_icon_box(
+            window,
+            group.chevron,
+            None,
+            (ctx.small, ctx.clip),
+            dev,
+            |canvas, glyph, _| {
+                paint_chevron(
+                    canvas,
+                    glyph,
+                    group.collapsed,
+                    fade.ink(group.quiet),
+                    ctx.clip,
+                );
+            },
+        );
+    }
+    if let Some(peek) = &group.peek {
+        paint_line(
+            text,
+            window,
+            peek,
+            fade.ink(group.body),
+            look,
+            ctx.em,
+            ctx.clip,
+            BODY_INK,
+            dev,
+        );
+    }
+}
+
+/// One entry: the urgent tint of a critical one, its focus or hover fill,
+/// the summary, body, progress and buttons, the meta line (its mark, then
+/// the time, or "Go to app →" when a click on the row goes there), and the
+/// dismiss button while the row is under the pointer or the focus.
+fn paint_entry(
+    window: &mut Canvas<'_>,
+    text: &mut Text,
+    ctx: &Ctx<'_>,
+    row: &Row,
+    entry: &EntryRow,
+    dev: Dev,
+    fade: Fade,
+) {
+    let height = window.height();
+    let look = ctx.look;
+    let key = entry.key;
+    let in_row = |t: &Target| matches!(t, Target::Entry(k) | Target::Action(k, _) | Target::Dismiss(k) if *k == key);
+    let radius = dev.len(FOCUS_RADIUS);
+    if entry.critical {
+        fill_clipped(
+            window,
+            dev,
+            row.rect,
+            radius,
+            look.theme.urgent,
+            fade.of(URGENT_TINT),
+            height,
+            ctx.clip,
+        );
+    }
+    if let Some(alpha) = row_mark(ctx, in_row) {
+        fill_clipped(
+            window,
+            dev,
+            row.rect,
+            radius,
+            ctx.fg,
+            fade.of(alpha),
+            height,
+            ctx.clip,
+        );
+    }
+    paint_line(
+        text,
+        window,
+        &entry.summary,
+        fade.ink(ctx.fg),
+        look,
+        ctx.em,
+        ctx.clip,
+        ctx.title_ink,
+        dev,
+    );
+    for line in &entry.body {
+        paint_line(
+            text,
+            window,
+            line,
+            fade.ink(entry.body_ink),
+            look,
+            ctx.em,
+            ctx.clip,
+            BODY_INK,
+            dev,
+        );
+    }
+    if let Some((bar, value)) = entry.progress
+        && let Some(rect) = whole(dev, bar, height)
+    {
+        paint_progress(window, rect, look, value, (fade, ctx.clip));
+    }
+    let button_radius = dev.len(lay::BUTTON_H / 3).min(ctx.small.max(1));
+    for (index, button) in entry.buttons.iter().enumerate() {
+        let mark = row_mark(
+            ctx,
+            |t: &Target| matches!(t, Target::Action(k, action) if *k == key && *action == button.key),
+        );
+        let fill = match (index, mark) {
+            (0, Some(_)) => Some((entry.primary.1, 255)),
+            (0, None) => Some((entry.primary.0, 255)),
+            (_, Some(alpha)) => Some((ctx.fg, alpha)),
+            _ => None,
+        };
+        let Some(rect) = whole(dev, button.rect, height) else {
+            continue;
+        };
+        if let Some((color, alpha)) = fill {
+            fill_in(window, ctx.clip, rect, button_radius, color, fade.of(alpha));
+        }
+        let baseline = dev.y(i64::from(button.rect.y))
+            + text
+                .metrics(ctx.label_em)
+                .baseline(dev.len(button.rect.height));
+        let label_w = text.measure(None, &button.label, ctx.label_em) as i64;
+        let x = dev.x(i64::from(button.rect.x))
+            + (i64::from(dev.len(button.rect.width)) - label_w).max(0) / 2;
+        text.draw(
+            window,
+            None,
+            &button.label,
+            ctx.label_em,
+            x,
+            baseline,
+            fade.ink(ctx.fg),
+            ctx.clip,
+        );
+    }
+    if let Some(badge) = entry.badge
+        && let Some(rect) = whole(dev, badge, height)
+    {
+        // The block's own color parts the disc from the urgent tint under
+        // it, as the card's fill parts its badge from an icon.
+        let ring = dev.len(2);
+        let outer = Rect {
+            x: rect.x.saturating_sub(ring),
+            y: rect.y.saturating_sub(ring),
+            width: rect.width + 2 * ring,
+            height: rect.height + 2 * ring,
+        };
+        fill_in(
+            window,
+            ctx.clip,
+            outer,
+            outer.width / 2,
+            ctx.block,
+            fade.of(255),
+        );
+        fill_in(
+            window,
+            ctx.clip,
+            rect,
+            rect.width / 2,
+            entry.urgent.fill,
+            fade.of(255),
+        );
+        let size = ctx.em * 0.8;
+        let face = card::face(true);
+        let w = text.measure_face(None, "!", size, face) as i64;
+        let baseline = dev.y(i64::from(badge.y)) + text.metrics(size).baseline(rect.height);
+        text.draw_tracked(
+            window,
+            None,
+            "!",
+            (size, face, 0.0),
+            i64::from(rect.x) + (i64::from(rect.width) - w) / 2,
+            baseline,
+            fade.ink(entry.urgent.ink),
+            ctx.clip,
+        );
+    }
+    if let Some(dot) = entry.dot
+        && let Some(rect) = whole(dev, dot, height)
+    {
+        fill_in(
+            window,
+            ctx.clip,
+            rect,
+            rect.width / 2,
+            entry.accent.fill,
+            fade.of(255),
+        );
+    }
+    // Where a click goes: the row itself (not its dismiss button, not a
+    // button of its own) under the pointer or the focus.
+    let goes = ctx.marks.focus == Some(&Target::Entry(key))
+        || ctx.marks.hover == Some(&Target::Entry(key));
+    if goes {
+        paint_line(
+            text,
+            window,
+            &entry.go,
+            fade.ink(ctx.fg),
+            look,
+            ctx.meta,
+            ctx.clip,
+            BODY_INK,
+            dev,
+        );
+    } else {
+        paint_line(
+            text,
+            window,
+            &entry.time,
+            fade.ink(entry.quiet),
+            look,
+            ctx.meta,
+            ctx.clip,
+            BODY_INK,
+            dev,
+        );
+    }
+    let shown = ctx.marks.focus.is_some_and(in_row) || ctx.marks.hover.is_some_and(in_row);
+    if shown {
+        let own = row_mark(ctx, |t: &Target| *t == Target::Dismiss(key));
+        paint_icon_box(
+            window,
+            entry.dismiss,
+            own.map(|alpha| (ctx.fg, fade.of(alpha))),
+            (ctx.small, ctx.clip),
+            dev,
+            |canvas, glyph, hovered| {
+                let ink = if hovered { ctx.fg } else { entry.quiet };
+                paint_cross(canvas, glyph, dev.em(1.5), fade.ink(ink), ctx.clip);
+            },
+        );
+    }
+}
+
+/// The progress bar in its track (`bar`, device pixels), both with fully
+/// round ends, as the card draws it: the look's progress track, and its
+/// `accent` for the first `value` percent (none at 0); faded with the row.
+fn paint_progress(
+    window: &mut Canvas<'_>,
+    bar: Rect,
+    look: &Look,
+    value: u8,
+    (fade, clip): (Fade, Span),
+) {
+    let radius = bar.height / 2;
+    let Some(track) = cut(bar, clip) else {
+        return;
+    };
+    window.fill_pill(
+        Span {
+            x: track.x,
+            width: track.width,
+        },
+        bar.y,
+        bar.y + bar.height,
+        radius,
+        fade.ink(look.progress_track()),
+    );
+    let fill = bar.width * u32::from(value.min(100)) / 100;
+    let done = Rect {
+        width: fill.max(bar.height.min(bar.width)),
+        ..bar
+    };
+    if fill > 0
+        && let Some(done) = cut(done, clip)
+    {
+        window.fill_pill(
+            Span {
+                x: done.x,
+                width: done.width,
+            },
+            bar.y,
+            bar.y + bar.height,
+            radius,
+            fade.ink(look.theme.accent),
+        );
     }
 }
 
@@ -473,16 +957,23 @@ pub fn fade(pixels: &mut [u8], alpha: u8) {
     }
 }
 
-/// A group header's wash: the header row alone ([`GROUP_H`] tall, never a
-/// collapsed group's peek line under it, whose body ink is checked against
-/// the plain row), reaching [`FOCUS_INSET`] past the content either side
-/// like its focus fill.
-pub(crate) fn wash_rect(content_x: u32, content_w: u32, row: Rect) -> Rect {
-    Rect {
-        x: content_x.saturating_sub(FOCUS_INSET),
-        width: content_w.saturating_add(2 * FOCUS_INSET),
-        height: row.height.min(GROUP_H),
-        ..row
+/// `rect` (device pixels) cut to the columns of `clip`; `None` when
+/// nothing is left.
+fn cut(rect: Rect, clip: Span) -> Option<Rect> {
+    let x0 = rect.x.max(clip.x);
+    let x1 = rect.x.saturating_add(rect.width).min(clip.end());
+    (x1 > x0).then_some(Rect {
+        x: x0,
+        width: x1 - x0,
+        ..rect
+    })
+}
+
+/// [`fill_card`] cut to the columns of `clip` (a leaving row stops at the
+/// panel's ring).
+fn fill_in(window: &mut Canvas<'_>, clip: Span, rect: Rect, radius: u32, color: Color, alpha: u8) {
+    if let Some(rect) = cut(rect, clip) {
+        fill_card(window, rect, radius, color, alpha);
     }
 }
 
@@ -503,17 +994,102 @@ fn clipped(dev: Dev, rect: Rect, height: u32) -> Option<Rect> {
     })
 }
 
-/// A 1 logical pixel rule across `rect` (device).
-fn hairline_at(canvas: &mut Canvas<'_>, rect: Rect, color: Color, dev: Dev) {
-    canvas.fill_rect(
-        Span {
-            x: rect.x,
-            width: rect.width,
-        },
-        rect.y,
-        rect.y + dev.thick(1),
-        color,
-    );
+/// A logical rect as a device rect when all of it is inside the window's
+/// rows: a shape that must not be cut (a tile, a badge, a button, the
+/// wash and the lit edge, which draw relative to their shape's top).
+fn whole(dev: Dev, rect: Rect, height: u32) -> Option<Rect> {
+    let cut = clipped(dev, rect, height)?;
+    (cut.height >= dev.len(rect.height)).then_some(cut)
+}
+
+/// Fills the logical `rect` in `color` at `alpha`, its corners
+/// rounded by `radius` (device pixels), cut to the columns of `clip` and to the window's rows without
+/// rounding the cut: a block scrolled half under the title row keeps a
+/// straight edge there and its own corners below. Corner pixels are
+/// anti-aliased; the straight runs go through [`fill_card`]. Allocates
+/// nothing.
+#[allow(clippy::too_many_arguments)] // A paint helper, as the cards' are.
+fn fill_clipped(
+    window: &mut Canvas<'_>,
+    dev: Dev,
+    rect: Rect,
+    radius: u32,
+    color: Color,
+    alpha: u8,
+    height: u32,
+    clip: Span,
+) {
+    if alpha == 0 || rect.width == 0 || rect.height == 0 {
+        return;
+    }
+    // The full shape in device rows, the top possibly above the window.
+    let y0 = dev.y(i64::from(rect.y));
+    let h = i64::from(dev.thick(rect.height));
+    let x0 = dev.x_at(rect.x);
+    let w = dev.thick(rect.width);
+    let r = i64::from(radius.min(w / 2).min(u32::try_from(h / 2).unwrap_or(0)));
+    let (top, bottom) = (y0.max(0), (y0 + h).min(i64::from(height)));
+    if bottom <= top {
+        return;
+    }
+    // The straight band between the corner rows.
+    let (band0, band1) = ((y0 + r).max(top), (y0 + h - r).min(bottom));
+    if band1 > band0 {
+        fill_in(
+            window,
+            clip,
+            Rect {
+                x: x0,
+                y: band0 as u32,
+                width: w,
+                height: (band1 - band0) as u32,
+            },
+            0,
+            color,
+            alpha,
+        );
+    }
+    if r == 0 {
+        return;
+    }
+    let rf = r as f32;
+    for y in top..bottom {
+        let from_top = y - y0;
+        let from_bottom = y0 + h - 1 - y;
+        if from_top >= r && from_bottom >= r {
+            continue;
+        }
+        // The row's distance into its corner square, from the circle's
+        // center line.
+        let dy = if from_top < r {
+            rf - from_top as f32 - 0.5
+        } else {
+            rf - from_bottom as f32 - 0.5
+        };
+        // The straight middle of a corner row, one run.
+        let inner = Rect {
+            x: x0 + r as u32,
+            y: y as u32,
+            width: w.saturating_sub(2 * r as u32),
+            height: 1,
+        };
+        if inner.width > 0 {
+            fill_in(window, clip, inner, 0, color, alpha);
+        }
+        for i in 0..r {
+            let dx = rf - i as f32 - 0.5;
+            let d = (dx * dx + dy * dy).sqrt();
+            let coverage = (rf - d + 0.5).clamp(0.0, 1.0);
+            let a = (coverage * f32::from(alpha)).round() as u8;
+            if a == 0 {
+                continue;
+            }
+            let left = i64::from(x0) + i;
+            let right = i64::from(x0) + i64::from(w) - 1 - i;
+            window.blend(left, y, a, color, clip);
+            window.blend(right, y, a, color, clip);
+        }
+    }
 }
 
 /// The do-not-disturb switch: the track (the accent while on, the
@@ -557,11 +1133,7 @@ fn paint_switch(
     } else {
         rect.x + gap
     };
-    let ink = if on {
-        scootui::app_color::Accent::on(accent, look.theme.foreground, look.surface).ink
-    } else {
-        look.body_ink()
-    };
+    let ink = switch_knob(look, on);
     let knob_rect = Rect {
         x,
         y: rect.y + gap,
@@ -570,6 +1142,26 @@ fn paint_switch(
     };
     fill_card(canvas, knob_rect, knob / 2, ink, 255);
     paint_moon(canvas, knob_rect, moon, fill, clip);
+}
+
+/// The do-not-disturb switch's knob: on, the ink that reads on the accent;
+/// off, the quiet body ink when it reads at 4.5:1 on the track (the
+/// ladder's selected step), else the foreground (afterglow's `dim` sits at
+/// 4.3:1 there). No allocation.
+pub fn switch_knob(look: &Look, on: bool) -> Color {
+    if on {
+        return scootui::app_color::Accent::on(
+            look.theme.accent,
+            look.theme.foreground,
+            look.surface,
+        )
+        .ink;
+    }
+    let track = look.over_surface(look.ladder().selected);
+    [look.body_ink(), look.theme.foreground]
+        .into_iter()
+        .find(|ink| ink.contrast_ratio(track) >= 4.5)
+        .unwrap_or(look.theme.foreground)
 }
 
 /// The moon's coverage blended in `ink` at `glyph` (device), centered.
@@ -595,13 +1187,14 @@ fn paint_moon(canvas: &mut Canvas<'_>, glyph: Rect, moon: &Moon, ink: Color, cli
     }
 }
 
-/// A 22 px icon box (device-mapped): its hover or focus fill, then
+/// A 22 px icon box (device-mapped): its hover or focus fill (a color at
+/// an alpha, blended over what is under it), then
 /// `glyph` drawn into the centered glyph square.
 fn paint_icon_box(
     canvas: &mut Canvas<'_>,
     rect: Rect,
-    mark: Option<Color>,
-    radius: u32,
+    mark: Option<(Color, u8)>,
+    (radius, clip): (u32, Span),
     dev: Dev,
     glyph: impl FnOnce(&mut Canvas<'_>, Rect, bool),
 ) {
@@ -613,8 +1206,8 @@ fn paint_icon_box(
     if boxed.height < dev.len(rect.height) {
         return;
     }
-    if let Some(mark) = mark {
-        fill_card(canvas, boxed, radius, mark, 255);
+    if let Some((color, alpha)) = mark {
+        fill_in(canvas, clip, boxed, radius, color, alpha);
     }
     let side = dev.len(GLYPH_PX);
     let square = Rect {

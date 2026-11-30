@@ -703,6 +703,12 @@ impl Server {
                     let chain = self.origin_of(conn, sender);
                     self.store.add_origin(id, chain);
                 }
+                // A held card (do-not-disturb, a rule's `hide`) waits in
+                // the center: its click leads back to its window too.
+                if let crate::model::store::Arrival::Held { id } = arrival {
+                    let chain = self.origin_of(conn, sender);
+                    self.store.add_held_origin(id, chain);
+                }
                 for closure in evicted.into_iter().chain(self.store.expired(now)) {
                     self.signal_closed(conn, closure);
                     self.push_close(closure);
@@ -885,6 +891,42 @@ impl Server {
             self.dismiss_and_signal(conn, id);
         }
         true
+    }
+
+    /// "Go" to history entry `key` (a click on its body in the notification
+    /// center, Enter on it): the window it came from is focused and scrolled
+    /// into view (the compositor's part; nothing happens without scoot or a
+    /// match), then an open entry's `default` action is invoked (the app's
+    /// part, with `token` before it). When neither happened (no window
+    /// found, no `default`), the entry is re-shown as a card instead, so a
+    /// click always does something. Returns whether anything did.
+    pub fn go_entry_and_signal(
+        &mut self,
+        conn: &mut Conn,
+        key: u64,
+        token: Option<&str>,
+        now_ms: u64,
+    ) -> bool {
+        let Some(entry) = self.store.history().get(key) else {
+            return false;
+        };
+        let has_default = entry.open && entry.actions.iter().any(|pair| pair.key == "default");
+        // (Not when origins are off, as in the tests: nothing asks scoot.)
+        let focused = !self.origin_timeout.is_zero() && {
+            let names = [entry.desktop_entry.as_str(), entry.app_name.as_str()];
+            crate::origin::focus_source(&entry.origin, &names).is_some()
+        };
+        if has_default
+            && self
+                .invoke_entry_and_signal(conn, key, "default", token)
+                .is_ok()
+        {
+            return true;
+        }
+        if focused {
+            return true;
+        }
+        self.restore_and_signal(conn, Some(key), now_ms).is_some()
     }
 
     /// Fires due expiries: invalidated first, signalled after.

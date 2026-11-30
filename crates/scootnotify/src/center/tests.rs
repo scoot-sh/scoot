@@ -2,7 +2,7 @@
 //! toggle grace, collapse bookkeeping, and what activating each target
 //! asks the daemon for.
 
-use super::{Action, Center, TOGGLE_GRACE};
+use super::{Action, Center, SLIDE, TOGGLE_GRACE, entrance_pose};
 use crate::center::nav::Target;
 use crate::config::Config;
 use crate::look::Look;
@@ -65,8 +65,10 @@ fn activating_and_clearing_ask_the_daemon() {
     center.activate(Target::Dnd, None);
     center.activate(Target::GroupClear("a".into()), None);
     center.activate(Target::Action(4, "reply".into()), Some(9));
-    // Closed: the entry's open state is unknown, so its body restores.
+    // An entry's body goes to it; its dismiss button clears it.
     center.activate(Target::Entry(4), None);
+    center.activate(Target::Dismiss(7), None);
+    center.clear(&Target::Dismiss(8));
     center.clear(&Target::Action(4, "reply".into()));
     center.clear(&Target::Group("b".into()));
     center.clear(&Target::Dnd);
@@ -81,7 +83,12 @@ fn activating_and_clearing_ask_the_daemon() {
                 action: "reply".into(),
                 token: None,
             },
-            Action::Restore(4),
+            Action::Go {
+                key: 4,
+                token: None
+            },
+            Action::ClearEntry(7),
+            Action::ClearEntry(8),
             Action::ClearEntry(4),
             Action::ClearApp("b".into()),
         ]
@@ -111,4 +118,75 @@ fn a_dispatch_allocates_nothing_once_warm() {
     let ((), allocs) = scootbg_mem::count_allocations(|| center.dispatch(&mut actions));
     assert_eq!(allocs, 0);
     assert!(actions.is_empty() && !center.has_actions());
+}
+
+/// The entrance runs once per open: its first frame starts it, it lands
+/// on time, and a redraw after it landed (a hover, a dismissal) draws the
+/// panel at rest instead of sliding it in again. No timing: at rest from
+/// the first frame.
+#[test]
+fn the_entrance_runs_once_per_open() {
+    use scootui::motion::{Curve, Timing};
+    use std::time::{Duration, Instant};
+    let timing = Timing::new(Curve::EaseOut, 240, 0.0);
+    let start = Instant::now();
+    let mut entrance = None;
+    assert_eq!(
+        entrance_pose(&mut entrance, false, &timing, start),
+        (-(SLIDE as i32), 0),
+        "the first frame starts it, up and clear"
+    );
+    assert_eq!(entrance, Some(start));
+    let (dy, alpha) = entrance_pose(
+        &mut entrance,
+        true,
+        &timing,
+        start + Duration::from_millis(120),
+    );
+    assert!(dy < 0 && dy > -(SLIDE as i32) && alpha > 0 && alpha < 255);
+    assert_eq!(
+        entrance_pose(
+            &mut entrance,
+            true,
+            &timing,
+            start + Duration::from_millis(240)
+        ),
+        (0, 255)
+    );
+    assert_eq!(entrance, None, "landed");
+    // A hover a second later: at rest, and nothing starts again.
+    assert_eq!(
+        entrance_pose(&mut entrance, true, &timing, start + Duration::from_secs(1)),
+        (0, 255)
+    );
+    assert_eq!(entrance, None);
+    // Reduced motion: at rest from the first frame.
+    let mut none = None;
+    assert_eq!(
+        entrance_pose(&mut none, false, &Timing::NONE, start),
+        (0, 255)
+    );
+    assert_eq!(none, None);
+}
+
+/// The bells are copied only when the feed's generation moves, so a turn
+/// with no news allocates and copies nothing.
+#[test]
+fn bells_are_taken_once_per_generation() {
+    let mut center = center();
+    let spot = crate::feed::BellSpot {
+        output: Some("DP-1".into()),
+        origin: (0, 0),
+        size: Some((1920, 1080)),
+        bar: (12, 12, 1896, 28),
+        bell: (900, 12, 36, 28),
+    };
+    center.set_bells((std::slice::from_ref(&spot), 1));
+    assert_eq!(center.bells, vec![spot.clone()]);
+    // The same generation: nothing taken, even with other contents.
+    center.set_bells((&[], 1));
+    assert_eq!(center.bells.len(), 1);
+    // The bell gone (generation 2): none, and the panel goes to its corner.
+    center.set_bells((&[], 2));
+    assert!(center.bells.is_empty());
 }

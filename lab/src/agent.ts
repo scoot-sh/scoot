@@ -199,12 +199,24 @@ export const lab = {
   },
   /**
    * The notification center mock: open it (the `center` surface) and set its
-   * layout variant, do-not-disturb, collapsed groups, the focused row (an
-   * entry key, an app name, "clear", or null) and the empty state.
+   * direction, do-not-disturb, collapsed groups, the focused row (an entry
+   * key, an app name, "clear", or null), the pointer (an entry's text,
+   * "go", or its dismiss button) and the empty state.
    */
-  setCenter(opts: { open?: boolean; variant?: "sheet" | "cards"; dnd?: boolean; collapsed?: string[]; focus?: number | string | null; empty?: boolean }) {
+  setCenter(opts: {
+    open?: boolean
+    variant?: "wash" | "islands" | "rail"
+    dnd?: boolean
+    collapsed?: string[]
+    focus?: number | string | null
+    hover?: { key: number; part: "go" | "dismiss" } | null
+    empty?: boolean
+  }) {
     if (typeof opts !== "object" || opts === null) return { ok: false, error: "takes an object" }
-    if (opts.variant !== undefined && opts.variant !== "sheet" && opts.variant !== "cards") return { ok: false, error: 'variant: "sheet" or "cards"' }
+    if (opts.variant !== undefined && !["wash", "islands", "rail"].includes(opts.variant)) return { ok: false, error: 'variant: "wash", "islands" or "rail"' }
+    if (opts.hover !== undefined && opts.hover !== null && (typeof opts.hover !== "object" || typeof opts.hover.key !== "number" || (opts.hover.part !== "go" && opts.hover.part !== "dismiss"))) {
+      return { ok: false, error: 'hover: { key, part: "go" | "dismiss" } or null' }
+    }
     if (opts.dnd !== undefined && typeof opts.dnd !== "boolean") return { ok: false, error: "dnd must be true or false" }
     if (opts.empty !== undefined && typeof opts.empty !== "boolean") return { ok: false, error: "empty must be true or false" }
     if (opts.collapsed !== undefined && (!Array.isArray(opts.collapsed) || opts.collapsed.some((a) => typeof a !== "string"))) return { ok: false, error: "collapsed: app names" }
@@ -214,6 +226,7 @@ export const lab = {
     if (opts.empty !== undefined) state.center.empty = opts.empty
     if (opts.collapsed !== undefined) state.center.collapsed = [...opts.collapsed]
     if (opts.focus !== undefined) state.center.focus = opts.focus
+    if (opts.hover !== undefined) state.center.hover = opts.hover ? { key: opts.hover.key, part: opts.hover.part } : null
     if (opts.open !== undefined) state.surfaces.center = !!opts.open
     return { ok: true }
   },

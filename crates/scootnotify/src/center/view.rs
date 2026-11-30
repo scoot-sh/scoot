@@ -78,8 +78,9 @@ pub struct RowView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TargetView {
     /// `clear-all`, `dnd`, `group` (collapse or expand),
-    /// `group-clear`, `entry` (invoke `default` or restore) or
-    /// `action`.
+    /// `group-clear`, `entry` (go: focus its window and invoke
+    /// `default`, else restore it as a card), `action` or `dismiss`
+    /// (clear the entry).
     pub target: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
@@ -127,6 +128,10 @@ impl TargetView {
                 view.entry = Some(*key);
                 view.action = Some(action.clone());
             }
+            Target::Dismiss(key) => {
+                view.target = "dismiss";
+                view.entry = Some(*key);
+            }
         }
         view
     }
@@ -168,14 +173,14 @@ pub fn rows(panel: &Panel, scroll: u32) -> Vec<RowView> {
             })
             .collect(),
     });
-    // The title row's box: from the frame's top to the rule.
+    // The title row's box: from the frame's top to where the title area ends.
     if let Some(row) = out.first_mut() {
         let top = i64::from(title.y);
         row.rect = [
             i64::from(title.x),
             top,
             i64::from(title.width),
-            i64::from(panel.header.rule.y) - top,
+            i64::from(panel.header.bottom) - top,
         ];
     }
     let dy = i64::from(panel.body.y) - i64::from(scroll);
@@ -206,11 +211,7 @@ pub fn rows(panel: &Panel, scroll: u32) -> Vec<RowView> {
                 app = Some(group.app.clone());
                 view.app = Some(group.app.clone());
                 view.collapsed = Some(group.collapsed);
-                view.count = group
-                    .count
-                    .runs
-                    .first()
-                    .and_then(|run| run.text.parse().ok());
+                view.count = Some(group.entries);
             }
             RowKind::Entry(entry) => {
                 view.kind = "entry";

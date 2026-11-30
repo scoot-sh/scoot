@@ -875,12 +875,12 @@ impl Store {
                 resident,
                 keep_history: true,
                 output: None,
-                value: None,
+                value: entry.value,
                 seq: self.seq,
                 timeout_ms: timeout,
                 created_ms: now_ms,
                 shown_ms: None,
-                origin: Vec::new(),
+                origin: entry.origin,
                 clock: Clock::waiting(),
             },
         );
@@ -1083,6 +1083,23 @@ impl Store {
         }
     }
 
+    /// Records the sender ancestry of the open history entry holding `id`
+    /// (a card do-not-disturb or a rule held), as [`Store::add_origin`]
+    /// does for a card on screen: a click on it in the notification center
+    /// leads back to its window. At most [`MAX_ORIGIN`] pids; no open entry
+    /// holding `id` is ignored.
+    pub fn add_held_origin(&mut self, id: u32, mut chain: Vec<u32>) {
+        if let Some(entry) = self.history.open_mut(id) {
+            for pid in entry.origin.drain(..) {
+                if chain.len() < MAX_ORIGIN && !chain.contains(&pid) {
+                    chain.push(pid);
+                }
+            }
+            chain.truncate(MAX_ORIGIN);
+            entry.origin = chain;
+        }
+    }
+
     /// Runs one card's clock again (its hover ended).
     pub fn resume(&mut self, id: u32, now: Instant) {
         if let Some(current) = self.live.get_mut(&id) {
@@ -1236,6 +1253,8 @@ fn held_entry(
         category: incoming.hints.category.clone(),
         desktop_entry: incoming.hints.desktop_entry.clone(),
         icon: IconName::of(&icon_of(incoming)),
+        value: incoming.hints.value,
+        origin: Vec::new(),
         created_ms: now_ms,
         seen: false,
     }

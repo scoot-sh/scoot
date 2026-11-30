@@ -28,6 +28,15 @@ scootnotify daemon, so there is nothing else to install; the bar's
   "super+alt+n" = "spawn scootnotify msg center toggle"
   ```
 
+The panel opens under the bar's bell: centered on the bell, but never
+nearer an output's side than the stack's margin, so a bell near the
+corner opens it in the corner. Under scoot with scootbar it uses the bell
+on the panel's own output; when that output has no bell (no bar, a bar
+without the bell module, a bar on the other edge, another compositor),
+the panel sits in its configured corner (`side`, below). If the bar
+reports the bell moved or gone while the panel is open, the panel follows
+it, or goes back to its corner.
+
 It closes on Escape, on a click outside it (scoot sends the panel
 `closed`; another compositor that moves keyboard focus on a click does
 the same through the focus leaving), and on `msg center close` or
@@ -44,43 +53,71 @@ you close it.
 - **A status line** while do-not-disturb is on ("Quiet hours until
   07:00", "Do not disturb until 22:00", "Do not disturb is on") or quiet
   hours are set ("Quiet hours 22:00–07:00").
-- **One group per app**, the group with the newest entry first: the app
-  tile and name, the entry count, a chevron that collapses or expands the
-  group, and a clear button. The header row carries the app's color
-  across its left, as the app's cards do, in the same color as its tile
-  and its launcher tile; `card.app-accent = false` turns both off. A collapsed group shows its newest summary
+- **One block per app**, the group with the newest entry first. A block
+  is drawn like the app's cards: the app's tile with its glow at the
+  left, the app's color washed across the block, and no dividing lines;
+  blocks sit the desktop's gap (12 px) apart and from the panel's edge.
+  Beside the tile is the app's name, the entry count when there are two
+  or more, a chevron that collapses or expands the group, and, under the
+  pointer, a clear button for the whole group. `card.app-accent = false`
+  turns the app colors off. A collapsed group shows its newest summary
   and how many more. Collapsed groups stay collapsed across opens until
   the daemon restarts.
-- **Entries**, newest first: the summary and time, two lines of body,
-  and the entry's action buttons when it is still open (see below).
+- **Entries**, newest first: the summary, two lines of body, a progress
+  bar when the notification carried one (the `value` hint), the action
+  buttons while it is still open (see below), and a meta line with how
+  long ago it arrived, in the cards' [`time_style`](./configure.md#limits)
+  ("now", "4m", then the clock time). An unread entry has a dot before the
+  time. A critical entry sits on a faint `urgent` tint with a "!" badge
+  before its time.
+
+While the panel is open, groups keep their places: clearing an entry, or
+a new notification from an app already shown, never moves a group under
+the pointer. A new app's group comes in at the top. The next open orders
+the groups by their newest entry again. Relative times update while the
+panel is open.
 
 Past the output's height the body scrolls (wheel, or the keyboard
 following the focus).
 
 ## Act on an entry
 
-What an entry can do depends on whether the app still holds its id.
+Under the pointer an entry shows what each part does: its meta line
+reads "Go to foot →" and a dismiss button (×) appears at its top right.
+
+- **Click the entry** (or Enter) to go to it: the window it came from is
+  focused and scrolled into view, the way a click on its card does, then
+  its `default` action runs if it has one (an open entry, see below).
+  The panel closes. When no window is found and the entry has no
+  `default` action, it is restored as a card instead.
+- **Click its ×** (or right-click the entry, or Delete) to clear it. The
+  entry slides out toward the screen's edge and fades, and the entries
+  under it move up to close the gap. With `motion = "none"` in the look
+  it is gone at once.
+
+What else an entry can do depends on whether the app still holds its id.
 
 - **Open entries** are notifications do-not-disturb or a rule's `hide`
   held. The app was given an id and was never told the notification
   closed, so it still exists for the app. Its action buttons are shown,
   and a click (or Enter) sends the app `ActionInvoked` for that id, as if
   the card had shown at arrival, then closes it (`NotificationClosed`,
-  reason 2) unless the app marked it `resident`. Clicking the entry's body
+  reason 2) unless the app marked it `resident`. Clicking the entry
   invokes its `default` action when it has one. Clearing an open entry
   closes it with reason 2; an open entry pushed out of a full ring closes
   with reason 4; the app can still close it itself
   (`CloseNotification`, reason 3) or replace it (`replaces_id`).
 - **Closed entries** are cards that showed and closed. Their id was
   invalidated by `NotificationClosed`, so the spec gives no way to reach
-  the app about them: they show no buttons. Clicking one (or Enter)
-  restores it as a new card with a new id.
+  the app about them: they show no buttons. Clicking one goes to its
+  window; with no window to go to, it is restored as a new card with a
+  new id (`msg restore` always restores).
 
 Restoring an open entry brings back the notification itself, with its id
 and its buttons, instead of a copy.
 
-An action or a restore from the panel closes the panel, so the app or the
-card gets the keyboard back (a key typed for the app must not clear
+Going to an entry, an action or a restore from the panel closes the
+panel, so the app or the card gets the keyboard back (a key typed for the app must not clear
 history). Clearing, collapsing and the do-not-disturb switch keep it
 open.
 
@@ -92,11 +129,11 @@ no signals.
 | Key | Does |
 |---|---|
 | Down / Up | next / previous row |
-| Tab / Shift+Tab | next / previous target, row after row |
+| Tab / Shift+Tab | next / previous target, row after row (an entry, its buttons, its dismiss button) |
 | Right / Left | next / previous target in the row |
 | Home / End | first / last row |
 | Page Down / Page Up | five rows down / up |
-| Enter, Space | activate the focused target |
+| Enter, Space | activate the focused target (on an entry: go to it) |
 | Delete, Backspace | clear the focused entry, or the focused group |
 | Escape | close the panel |
 
@@ -105,7 +142,8 @@ the same on every layout; an XKB remap of them (`caps:escape`) is not
 followed, so use the Escape key itself, or click outside. A key held
 down does not repeat; Page Down and End cover long lists. A left click
 activates what it lands on; a right click clears the entry or group under
-the pointer.
+the pointer. The focused entry shows its dismiss button and "Go to …" as
+the pointer does.
 
 ## Configure it
 
@@ -118,7 +156,8 @@ The `[center]` table in `notify.toml`:
   keybinding; the bell always names its bar's). Type: `"top"` or
   `"bottom"`. Default: `"top"`. Example: `edge = "bottom"`. Reload:
   `msg reload`, from the next open.
-- `side`: the side the panel sits on. Type: `"right"` or `"left"`.
+- `side`: the side the panel is anchored to, and the corner it sits in
+  when there is no bell to open under. Type: `"right"` or `"left"`.
   Default: `"right"`. Example: `side = "left"`. Reload: `msg reload`, from
   the next open.
 
@@ -131,9 +170,10 @@ side = "right"
 
 The panel sits the stack's margin (`margin_px`, else scoot's layout gap) from the bar's edge and its side, like the
 cards, and draws with the cards' look: their surface, ring, radius,
-shadow, fonts and per-app accents. It slides in with the look's
-`[effects] motion` (`motion = "none"` opens it at once); scoot has no
-global reduced-motion setting yet. Quiet hours are `dnd_from` and
+shadow, fonts, per-app accents and `time_style`. It slides in, and a
+cleared entry slides out, with the look's `[effects] motion`
+(`motion = "none"` opens it and clears entries at once, with no motion);
+scoot has no global reduced-motion setting yet. Quiet hours are `dnd_from` and
 `dnd_to` ([Do not disturb](./configure.md#do-not-disturb)).
 
 ## Drive it from a script
@@ -167,6 +207,9 @@ scootnotify msg center
 }
 ```
 
+- `margin` is where the panel is: under the bell, its side's entry is
+  the distance that centers it on the bell; without a bell, the stack's
+  margin.
 - `rect` is `[x, y, width, height]` in logical pixels on the panel's
   surface, at the scroll in force; a row scrolled out of the body has
   `"visible": false`.
@@ -185,8 +228,14 @@ scootnotify msg center
   `{"type":"center","open":true}` after `msg center open`.
 - The targets are what `msg` requests do too: `clear-all` is `msg clear
   --all`, `dnd` is `msg dnd toggle`, `group-clear` is `msg clear --app
-  APP`, an `entry` is `msg invoke --entry KEY` (open, with `default`) or
-  `msg restore KEY`, an `action` is `msg invoke --entry KEY ACTION`.
+  APP`, `dismiss` is `msg clear KEY`, an `action` is `msg invoke
+  --entry KEY ACTION`. An `entry` goes to the entry (its window, then
+  `msg invoke --entry KEY` for an open entry with `default`, else
+  `msg restore KEY` when no window was found); there is no `msg` request
+  for the whole of it.
+- A `dismiss` target's rectangle is there whether or not the button is
+  drawn: the button shows under the pointer, so a click on its rectangle
+  always lands on it.
 
 ```sh
 # Click Reply on entry 12, the way a user would.
@@ -200,7 +249,9 @@ scoot msg pointer click $xy
 
 Closed, the center holds nothing: no Wayland connection, no surface, no
 buffer and no font. Opening it connects, binds and lays out; open and at
-rest it draws nothing and wakes for nothing.
+rest it draws nothing and wakes for nothing but a relative time turning
+over ("now" to "1m"). A cleared entry's slide draws one frame per frame
+callback until it lands, then stops.
 
 ## Troubleshooting
 
@@ -218,6 +269,22 @@ rest it draws nothing and wakes for nothing.
 > The entry is closed: it showed as a card and closed, so its actions can
 > no longer reach the app. Restore it to see it again; only notifications
 > held by do-not-disturb or a rule keep their actions.
+
+> **Symptom:** a click on an entry restored it as a card instead of
+> going to its window.
+> No window matched: scootnotify looks for a window whose process sent
+> the notification (or one of its parents), else one whose app id matches
+> the notification's `desktop-entry` or app name. A sender the bus could
+> not name in time, a window that closed since, or a sandboxed app
+> (Flatpak) leaves nothing to match, and the entry falls back to a card.
+> Under another compositor nothing can match.
+
+> **Symptom:** the panel opens in the corner, not under the bell.
+> The daemon has not heard where the bell is: the bar reports it after
+> the daemon's first count push to it (any notification, or toggling
+> do-not-disturb), on each output where the bar shows the bell. A bar
+> on the other edge from the panel, or an older bar that does not report
+> its output's size, gives no position either.
 
 > **Symptom:** the panel opens from the top under a bottom bar.
 > A keybinding names no edge: set `[center] edge = "bottom"`, or pass

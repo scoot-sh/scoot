@@ -151,7 +151,8 @@ A card that expires is not lost: it lands in the center's history.
   foreground at 10% over the card), critical ones `urgent`.
 - `time_style`: what the meta line's time says. Type: `"relative"` or
   `"absolute"`. Default: `"relative"`. Example: `time_style =
-  "absolute"`. Reload: `msg reload`. Relative reads `now` for the first
+  "absolute"`. Reload: `msg reload`. The notification center's entries
+  follow it too. Relative reads `now` for the first
   minute, then `1m` to `59m`, then the arrival time. A card whose label
   matches the card above it shows no time, so a burst of cards says `now`
   once. Relative labels are rewritten only when one on screen changes:

@@ -1,8 +1,10 @@
-//! The panel's repaint: allocation-free after the first, every scale,
-//! scrolled rows cut at the body's edges, the entrance's fade and slide.
+//! The panel's repaint: allocation-free after the first (rows in motion
+//! and halos included), every scale, scrolled rows cut at the body's
+//! edges, the blocks, go versus dismiss under the pointer, a leaving row
+//! sliding toward the near edge, the entrance's fade.
 
 use scootui::density::Scale;
-use scootui::paint::{Canvas, Pad};
+use scootui::paint::{Canvas, Pad, Span};
 
 use super::*;
 use crate::center::groups::group;
@@ -11,6 +13,7 @@ use crate::center::test_support::{entry, history, sample, text};
 use crate::look::Look;
 use crate::model::dnd::{Dnd, Source, Status};
 use crate::view::clock::Wall;
+use crate::view::layout::Rect;
 
 fn panel(history: &crate::model::history::History, max_height: u32) -> Panel {
     let groups = group(history);
@@ -28,8 +31,10 @@ fn panel(history: &crate::model::history::History, max_height: u32) -> Panel {
         border: 1,
         radius: 12,
         max_height,
+        min_height: 0,
         pad: Pad::ZERO,
         now_ms: 2_000,
+        time_style: crate::config::TimeStyle::Relative,
     };
     layout(&input, &text(), &Look::default(), &Wall::utc())
 }
@@ -52,47 +57,302 @@ fn paint_into(panel: &Panel, scale: Scale, scroll: u32, marks: Marks<'_>) -> Vec
         &Look::default(),
         None,
         &moon,
-        marks,
-        scroll,
+        &Scene {
+            marks,
+            scroll,
+            ..Scene::default()
+        },
         Dev::new(scale),
         false,
     );
     pixels
 }
 
-#[test]
-fn a_repaint_allocates_nothing() {
-    let panel = panel(&sample(), 0);
-    let mut pixels = vec![0u8; (panel.width * panel.height * 4) as usize];
-    let mut glyphs = text();
-    let moon = Moon::at(crate::center::layout::MOON_PX);
-    let config = crate::config::Config::default();
-    let look = Look::default();
-    let focus = Target::Entry(4);
-    let marks = Marks {
-        focus: Some(&focus),
-        hover: Some(&Target::Dnd),
-    };
-    let once = |pixels: &mut [u8], glyphs: &mut scootui::text::Text| {
-        let mut canvas = Canvas::new(pixels, panel.width, panel.height).unwrap();
+/// One repaint of `panel` into `pixels` at scale 1 as `scene` shows it.
+fn paint_scene(
+    pixels: &mut [u8],
+    glyphs: &mut scootui::text::Text,
+    panel: &Panel,
+    scene: &Scene<'_>,
+) {
+    thread_local! {
+        static KEPT: (crate::config::Config, Look, Moon) = (
+            crate::config::Config::default(),
+            Look::default(),
+            Moon::at(crate::center::layout::MOON_PX),
+        );
+    }
+    let mut canvas = Canvas::new(pixels, panel.width, panel.height).unwrap();
+    KEPT.with(|(config, look, moon)| {
         paint(
             &mut canvas,
             glyphs,
-            &panel,
-            &config,
-            &look,
+            panel,
+            config,
+            look,
             None,
-            &moon,
-            marks,
-            0,
+            moon,
+            scene,
             Dev::UNIT,
             false,
         );
+    });
+}
+
+/// The sample with its first Signal entry gone, and the motion from the
+/// full sample to it half-way through (the ghost mid-flight, the rows
+/// under it still closing the gap).
+fn mid_dismissal() -> (
+    Panel,
+    crate::center::motion::Motion,
+    std::time::Instant,
+    scootui::motion::Timing,
+) {
+    use crate::center::layout::RowKey;
+    let full = sample();
+    let mut old = panel(&full, 0);
+    let mut fewer = full.clone();
+    let _ = fewer.remove(5);
+    let new = panel(&fewer, 0);
+    let timing = scootui::motion::Timing::new(scootui::motion::Curve::EaseOut, 240, 0.0);
+    let start = std::time::Instant::now();
+    let mut motion = crate::center::motion::Motion::default();
+    motion.retarget(&mut old, &new, &timing, start, |key| {
+        key == RowKey::Entry(5)
+    });
+    (
+        new,
+        motion,
+        start + std::time::Duration::from_millis(120),
+        timing,
+    )
+}
+
+#[test]
+fn a_repaint_allocates_nothing() {
+    let (panel, motion, mid, timing) = mid_dismissal();
+    let mut pixels = vec![0u8; (panel.width * panel.height * 4) as usize];
+    let mut glyphs = text();
+    let glows: Vec<Glow> = panel
+        .rows
+        .iter()
+        .filter_map(|row| match &row.kind {
+            RowKind::Group(group) => Some(Glow {
+                color: group.accent.fill,
+                bits: crate::view::render::tile_glow(group.accent.fill, false, 12, Dev::UNIT),
+            }),
+            _ => None,
+        })
+        .collect();
+    let focus = Target::Entry(4);
+    let hover = Target::Dismiss(3);
+    let scene = Scene {
+        marks: Marks {
+            focus: Some(&focus),
+            hover: Some(&hover),
+        },
+        scroll: 0,
+        moving: Some(Moving {
+            motion: &motion,
+            timing,
+            exit: timing,
+            now: mid,
+            side: 1.0,
+        }),
+        glows: &glows,
     };
-    // The first paint warms the glyph cache.
-    once(&mut pixels, &mut glyphs);
-    let (_, allocs) = scootbg_mem::count_allocations(|| once(&mut pixels, &mut glyphs));
+    // The first paint warms the glyph cache (and the kept config, look and
+    // moon).
+    paint_scene(&mut pixels, &mut glyphs, &panel, &scene);
+    let (_, allocs) =
+        scootbg_mem::count_allocations(|| paint_scene(&mut pixels, &mut glyphs, &panel, &scene));
     assert_eq!(allocs, 0, "a repaint allocates");
+}
+
+/// The pointer on an entry's text shows where a click goes and the row's
+/// dismiss button; on the dismiss button, that button lights and the meta
+/// line says the time again.
+#[test]
+fn hover_shows_go_and_the_dismiss_button() {
+    let panel = panel(&sample(), 0);
+    let row = &panel.rows[1];
+    let RowKind::Entry(entry) = &row.kind else {
+        panic!()
+    };
+    let key = entry.key;
+    let mut glyphs = text();
+    let frame = |hover: Option<&Target>, glyphs: &mut scootui::text::Text| {
+        let mut pixels = vec![0u8; (panel.width * panel.height * 4) as usize];
+        paint_scene(
+            &mut pixels,
+            glyphs,
+            &panel,
+            &Scene {
+                marks: Marks { focus: None, hover },
+                ..Scene::default()
+            },
+        );
+        pixels
+    };
+    let rest = frame(None, &mut glyphs);
+    let go = frame(Some(&Target::Entry(key)), &mut glyphs);
+    let dismiss = frame(Some(&Target::Dismiss(key)), &mut glyphs);
+    let stride = panel.width as usize * 4;
+    let region = |pixels: &[u8], rect: Rect| -> Vec<u8> {
+        let y0 = (rect.y + panel.body.y) as usize;
+        (y0..y0 + rect.height as usize)
+            .flat_map(|y| {
+                pixels[y * stride + rect.x as usize * 4
+                    ..y * stride + (rect.x + rect.width) as usize * 4]
+                    .to_vec()
+            })
+            .collect()
+    };
+    let d = entry.dismiss;
+    assert_ne!(
+        region(&rest, d),
+        region(&go, d),
+        "the dismiss button shows under the pointer"
+    );
+    assert_ne!(
+        region(&go, d),
+        region(&dismiss, d),
+        "and lights when it is the target"
+    );
+    // The meta line: the time at rest and on the dismiss button, "Go to"
+    // on the row.
+    let meta = Rect {
+        x: entry.time.x as u32,
+        y: (entry.time.baseline as u32).saturating_sub(10),
+        width: 120,
+        height: 12,
+    };
+    let strip = |pixels: &[u8]| region(pixels, meta);
+    assert_ne!(strip(&rest), strip(&go), "go says so");
+    // Under the dismiss button the row is filled as under any hover, but
+    // the meta line reads the time, not "Go to".
+    let ink_columns = |pixels: &[u8]| {
+        let s = strip(pixels);
+        let w = meta.width as usize;
+        (0..w)
+            .filter(|x| {
+                (0..meta.height as usize).any(|y| {
+                    let at = (y * w + x) * 4;
+                    s[at] > 140
+                })
+            })
+            .count()
+    };
+    assert!(
+        ink_columns(&go) > ink_columns(&dismiss),
+        "\"Go to foot →\" is longer than \"now\""
+    );
+}
+
+/// A block is drawn: the panel's fill lifted inside it, untouched in the
+/// gap between two blocks.
+#[test]
+fn blocks_lift_the_fill_and_the_gap_stays_the_panel() {
+    let panel = panel(&sample(), 0);
+    let mut pixels = vec![0u8; (panel.width * panel.height * 4) as usize];
+    paint_scene(&mut pixels, &mut text(), &panel, &Scene::default());
+    let blocks: Vec<Rect> = panel
+        .rows
+        .iter()
+        .filter_map(|row| match &row.kind {
+            RowKind::Group(group) => Some(group.block),
+            _ => None,
+        })
+        .collect();
+    let stride = panel.width as usize * 4;
+    // A point on the block's right, past any wash and text; and the same
+    // column in the gap under it.
+    let x = (blocks[0].x + blocks[0].width - 4) as usize;
+    let inside = (blocks[0].y + blocks[0].height - 3 + panel.body.y) as usize;
+    let gap =
+        (blocks[0].y + blocks[0].height + crate::center::layout::GAP / 2 + panel.body.y) as usize;
+    let px = |y: usize| &pixels[y * stride + x * 4..y * stride + x * 4 + 4];
+    assert_ne!(px(inside), px(gap), "the block reads apart from the panel");
+}
+
+/// A leaving row slides toward the near edge as it fades: mid-flight its
+/// ink sits right of where it was on a right-hand panel, left on a
+/// left-hand one, and it is gone once the exit lands.
+#[test]
+fn a_leaving_row_slides_toward_the_near_edge() {
+    let (panel, motion, mid, timing) = mid_dismissal();
+    let ghost = &motion.ghosts()[0];
+    let (dx, alpha) = crate::center::motion::Motion::ghost_pose(ghost, &timing, mid, 1.0);
+    assert!(dx > 0 && alpha < 255 && alpha > 0, "{dx} {alpha}");
+    let (left, _) = crate::center::motion::Motion::ghost_pose(ghost, &timing, mid, -1.0);
+    assert_eq!(left, -dx);
+    let (_, gone) = crate::center::motion::Motion::ghost_pose(
+        ghost,
+        &timing,
+        mid + std::time::Duration::from_millis(500),
+        1.0,
+    );
+    assert_eq!(gone, 0);
+    let mut glyphs = text();
+    let frame = |side: f32, glyphs: &mut scootui::text::Text| {
+        let mut pixels = vec![0u8; (panel.width * panel.height * 4) as usize];
+        paint_scene(
+            &mut pixels,
+            glyphs,
+            &panel,
+            &Scene {
+                moving: Some(Moving {
+                    motion: &motion,
+                    timing,
+                    exit: timing,
+                    now: mid,
+                    side,
+                }),
+                ..Scene::default()
+            },
+        );
+        pixels
+    };
+    let right = frame(1.0, &mut glyphs);
+    let left = frame(-1.0, &mut glyphs);
+    assert_ne!(right, left, "the side decides the way out");
+}
+
+/// A fill cut by the window's top keeps a straight edge there (no corner
+/// rounded at the cut) and its own rounded corners below.
+#[test]
+fn a_fill_cut_by_the_window_keeps_a_straight_edge() {
+    let (w, h) = (40u32, 20u32);
+    let mut pixels = vec![0u8; (w * h * 4) as usize];
+    let mut canvas = Canvas::new(&mut pixels, w, h).unwrap();
+    // A 30 tall shape starting 10 rows above the window, radius 8.
+    let dev = Dev::UNIT.scrolled(-10, 0);
+    let rect = Rect {
+        x: 5,
+        y: 0,
+        width: 30,
+        height: 30,
+    };
+    super::fill_clipped(
+        &mut canvas,
+        dev,
+        rect,
+        8,
+        scootui::color::Color {
+            r: 255,
+            g: 255,
+            b: 255,
+        },
+        255,
+        h,
+        Span { x: 0, width: w },
+    );
+    let alpha = |x: u32, y: u32| pixels[((y * w + x) * 4 + 3) as usize];
+    assert_eq!(alpha(5, 0), 255, "the cut row is straight to the corner");
+    assert_eq!(alpha(34, 0), 255);
+    assert!(alpha(5, 19) < 128, "the bottom corner is rounded");
+    assert_eq!(alpha(20, 19), 255);
+    assert_eq!(alpha(4, 5), 0, "nothing past the shape");
 }
 
 #[test]
@@ -157,34 +417,49 @@ fn the_moon_has_ink_and_fade_scales_alpha() {
     assert!(half.iter().all(|b| (99..=101).contains(b)), "{half:?}");
 }
 
-/// A group's wash covers its header row only: a collapsed group's peek
-/// line (body ink) sits on the plain row, never under the wash.
+/// A leaving row is cut at the panel's ring: however far it has slid,
+/// nothing lands right of the ring's inner edge.
 #[test]
-fn the_group_wash_stops_at_the_header_row() {
-    use crate::center::layout::{GROUP_H, PEEK_H};
-    let row = Rect {
-        x: 30,
-        y: 100,
-        width: 300,
-        height: GROUP_H + PEEK_H,
-    };
-    let wash = super::wash_rect(30, 300, row);
-    assert_eq!(
-        (wash.y, wash.height),
-        (100, GROUP_H),
-        "collapsed: header only"
+fn a_leaving_row_stops_at_the_ring() {
+    let (panel, motion, mid, timing) = mid_dismissal();
+    // Far into the exit: the row has slid nearly all the way.
+    let late = mid + std::time::Duration::from_millis(100);
+    let mut pixels = vec![0u8; (panel.width * panel.height * 4) as usize];
+    let mut glyphs = text();
+    let with =
+        |pixels: &mut Vec<u8>, glyphs: &mut scootui::text::Text, moving: Option<Moving<'_>>| {
+            pixels.fill(0);
+            paint_scene(
+                pixels,
+                glyphs,
+                &panel,
+                &Scene {
+                    moving,
+                    ..Scene::default()
+                },
+            );
+        };
+    with(&mut pixels, &mut glyphs, None);
+    let still = pixels.clone();
+    with(
+        &mut pixels,
+        &mut glyphs,
+        Some(Moving {
+            motion: &motion,
+            timing,
+            exit: timing,
+            now: late,
+            side: 1.0,
+        }),
     );
-    assert_eq!(wash.x, 30 - FOCUS_INSET);
-    assert_eq!(wash.width, 300 + 2 * FOCUS_INSET);
-    let open = super::wash_rect(
-        30,
-        300,
-        Rect {
-            height: GROUP_H,
-            ..row
-        },
-    );
-    assert_eq!(open.height, GROUP_H);
-    // A narrow content start never underflows.
-    assert_eq!(super::wash_rect(2, 10, row).x, 0);
+    let stride = panel.width as usize * 4;
+    let ring_end = (panel.frame.x + panel.frame.width - 1) as usize;
+    for y in panel.body.y as usize..(panel.body.y + panel.body.height) as usize {
+        let row = y * stride;
+        assert_eq!(
+            pixels[row + ring_end * 4..row + stride],
+            still[row + ring_end * 4..row + stride],
+            "row {y}: nothing past the ring"
+        );
+    }
 }

@@ -84,10 +84,11 @@ ones: a call past the 4 MiB cap gets `LimitsExceeded`, never silence.
   even under DND, and `msg clear` empties it by entry, app or all.
   A card DND held keeps its id and actions there until it closes.
 - Shows the history in a [notification center](./center.md): a panel
-  under the bar's bell, grouped by app, with collapse, clear per group
-  and Clear all, a do-not-disturb switch, the held notifications'
-  actions, keyboard navigation, and every row's rectangle over
-  `msg center`. Closed, it holds nothing.
+  under the bar's bell, one block per app in the app's color, with
+  collapse, clear per group and Clear all, a do-not-disturb switch, the
+  held notifications' actions, a click that goes to the source window, a
+  dismiss button per entry, keyboard navigation, and every row's
+  rectangle over `msg center`. Closed, it holds nothing.
 - Turns do-not-disturb on and off by the clock with quiet hours
   (`dnd_from`, `dnd_to`).
 - Matches `[[rule]]` tables against cards, in file order: hide a card

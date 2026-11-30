@@ -104,12 +104,16 @@ export const NATIVE_CARD = {
  * scootnotify's notification center (crates/scootnotify/src/center/layout.rs
  * constants), logical px at the look's 13 px text: one panel under the bar's
  * edge, right-aligned at the stack's margin, holding history grouped by app.
- * Groups reuse the card's header anatomy (tile, app name, hairline) and its
- * quiet buttons; rows take the ladder's selected step when focused.
+ * Each group is a block on the desktop's one 12 px gap (no hairlines): the
+ * panel's fill lifted half a hover step, the app's wash, the card's glowing
+ * 36 px tile, a head line beside it and its entries in the text column.
  */
 export const NATIVE_CENTER = {
   width: 400,
+  /** The title row's pad from the ring above it. */
   pad: 16,
+  /** A block's edge from the ring, between blocks, and under the title area. */
+  gap: 12,
   ring: 1,
   /** Title row: "Notifications", Clear all, the do-not-disturb switch. */
   header: 28,
@@ -117,21 +121,42 @@ export const NATIVE_CENTER = {
   toggle: { width: 34, height: 20, knob: 14 },
   /** The status line under the title (do-not-disturb, quiet hours), meta size. */
   status: 18,
-  ruleAbove: 8,
-  ruleBelow: 6,
-  /** One group per app: its header row reuses the card header. */
-  group: { header: 28, tile: 20, tileRadius: 6, gap: 8, chevron: 22, close: 22, between: 6 },
-  /** Entries hang under the app name (tile + gap). */
-  entry: { indent: 28, gap: 8, padY: 6, bodyLines: 2, dot: 6 },
-  button: { above: 6, height: 24, padX: 10, gap: 6, radius: 7 },
-  /** The focused row's fill reaches this far past the text either side. */
+  statusAbove: 4,
+  /** A block's pad inside its edge. */
+  block: { pad: 12 },
+  /** A group: the card's tile, the head line beside it, a collapsed group's peek. */
+  group: { head: 20, tile: 36, tileRadius: 11, tileGap: 14, icon: 22, peek: 22 },
+  /** Entries in the text column (tile + gap in): pads, body lines, the meta line's marks. */
+  entry: { indent: 50, padY: 6, bodyLines: 2, dot: 6, badge: 16, markGap: 6, metaAbove: 4 },
+  progress: { above: 6, height: 6 },
+  button: { above: 8, height: 24, padX: 10, gap: 6, radius: 7 },
+  /** A critical entry's urgent tint, out of 255. */
+  urgentTint: 28,
+  /** A row's fill past its text either side, and its radius. */
   focusInset: 6,
   focusRadius: 8,
   /** The empty state's height. */
   empty: 72,
   /** Slide from the bar edge on the look's motion (frame-callback driven, none when settled). */
   slide: 12,
+  /** A dismissed row slides this far toward the near edge as it fades; the gap closes once it is half out. */
+  leave: { slide: 56 },
 } as const
+
+/**
+ * Where the center opens across its edge (center/anchor.rs side_margin):
+ * the distance from its right side that centers a `width` panel under a
+ * bell whose center is `bell` px from an `output`-wide output's left,
+ * held `margin` from either side; null (the configured corner) without a
+ * bell, for a bell off the output, or on an output too narrow to move on.
+ */
+export function centerSideMargin(bell: number | null, output: number, margin: number, width: number): number | null {
+  if (bell === null || !Number.isFinite(bell) || bell < 0 || bell > output) return null
+  const room = output - 2 * margin - width
+  if (room < 0) return null
+  const left = Math.min(Math.max(Math.trunc(bell - Math.trunc(width / 2)), margin), margin + room)
+  return output - left - width
+}
 
 /**
  * The state ladder's default steps out of 255, keyed by the `[state]`

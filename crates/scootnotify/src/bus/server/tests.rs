@@ -503,8 +503,9 @@ fn read_one_frame(stream: &mut UnixStream) -> Vec<u8> {
 
 /// A shown card asks the bus for its sender's process before answering
 /// (the sender is still connected, and still there to walk up from), once
-/// per unique name; a held card asks nothing; with no answer in time the
-/// card simply has no origin.
+/// per unique name; a held card asks too, once, since a click on it in the
+/// notification center leads back to its window; with no answer in time
+/// the card simply has no origin.
 #[test]
 fn a_shown_card_asks_for_its_senders_process_once_before_the_reply() {
     use crate::model::dnd::Dnd;
@@ -522,8 +523,71 @@ fn a_shown_card_asks_for_its_senders_process_once_before_the_reply() {
     // The same sender again: answered from what was found, no new query.
     let _ = reply_u32(&harness.call(":1.7", INTERFACE, "Notify", NOTIFY_SIGNATURE, &body));
     assert_eq!(harness.origin_queries, [":1.7"]);
-    // Held by DND: nothing asked.
+    // Held by DND: asked once, for the center's click.
     harness.server.choose_dnd(Dnd::On, 0);
+    let held = reply_u32(&harness.call(":1.8", INTERFACE, "Notify", NOTIFY_SIGNATURE, &body));
+    assert_eq!(harness.origin_queries, [":1.7", ":1.8"]);
+    let entry = harness
+        .server
+        .store()
+        .history()
+        .open(held)
+        .expect("held open");
+    assert!(entry.origin.is_empty(), "no answer in time: no origin");
     let _ = reply_u32(&harness.call(":1.8", INTERFACE, "Notify", NOTIFY_SIGNATURE, &body));
-    assert_eq!(harness.origin_queries, [":1.7"]);
+    assert_eq!(harness.origin_queries, [":1.7", ":1.8"], "once per name");
+}
+
+/// "Go" on a history entry (the center's body click): an open entry with
+/// a `default` action invokes it (and closes, not resident); one without
+/// is put back as a card, since no window was focused (origins are off
+/// here, as without scoot); an unknown key does nothing.
+#[test]
+fn going_to_a_history_entry_invokes_its_default_or_restores_it() {
+    use crate::model::dnd::Dnd;
+    let mut harness = Harness::new();
+    harness.server.choose_dnd(Dnd::On, 0);
+    let with = notify_body("Mail", 0, "Hi", "there", &["default", "Open"], -1);
+    let held = reply_u32(&harness.call(":1.7", INTERFACE, "Notify", NOTIFY_SIGNATURE, &with));
+    let plain = notify_body("Files", 0, "Copied", "", &[], -1);
+    let bare = reply_u32(&harness.call(":1.7", INTERFACE, "Notify", NOTIFY_SIGNATURE, &plain));
+    let key_of =
+        |server: &Server, id: u32| server.store().history().open(id).map(|entry| entry.key);
+    let with_key = key_of(&harness.server, held).expect("held open");
+    let bare_key = key_of(&harness.server, bare).expect("held open");
+    assert!(
+        harness
+            .server
+            .go_entry_and_signal(&mut harness.conn, with_key, None, 0)
+    );
+    let entry = harness
+        .server
+        .store()
+        .history()
+        .get(with_key)
+        .expect("kept");
+    assert!(
+        !entry.open,
+        "invoked: closed, as an action from the center closes it"
+    );
+    assert_eq!(
+        harness.server.store().live_ids().len(),
+        0,
+        "nothing restored"
+    );
+    assert!(
+        harness
+            .server
+            .go_entry_and_signal(&mut harness.conn, bare_key, None, 0)
+    );
+    assert_eq!(
+        harness.server.store().live_ids().len(),
+        1,
+        "put back as a card"
+    );
+    assert!(
+        !harness
+            .server
+            .go_entry_and_signal(&mut harness.conn, 9_999, None, 0)
+    );
 }

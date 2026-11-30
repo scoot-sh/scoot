@@ -96,6 +96,9 @@ pub struct Spec {
     /// The look's shadow room around the panel: it comes out of the
     /// margin, so the panel itself (not its shadow) sits `margin` in.
     pub pad: scootui::paint::Pad,
+    /// The panel's distance from its side when it opens under the bar's
+    /// bell ([`super::anchor`]); none is `margin`, the configured corner.
+    pub side_margin: Option<u32>,
 }
 
 /// What the surface tells the center.
@@ -326,6 +329,24 @@ impl Surface {
         }
     }
 
+    /// Puts the panel `margin` from its side (none: the configured
+    /// `margin`), applied with the next commit. Whether it changed.
+    pub fn set_side_margin(&mut self, margin: Option<u32>) -> bool {
+        if self.app.spec.side_margin == margin {
+            return false;
+        }
+        self.app.spec.side_margin = margin;
+        if let Some(live) = self.app.live.as_ref() {
+            live.set_margin(margins(&self.app.spec));
+        }
+        true
+    }
+
+    /// How many outputs the compositor has announced.
+    pub fn output_count(&self) -> usize {
+        self.app.outputs.len()
+    }
+
     /// Asks for `size` (logical): once the probe answered, re-anchors to
     /// the edge alone; afterwards a new size is asked once, and the next
     /// configure applies it.
@@ -372,13 +393,16 @@ impl Surface {
     /// canvas, the scale, and whether `base` was copied in first: a kept
     /// frame of the buffer's exact byte size), with a frame callback, then moves the frame
     /// `entrance.0` logical pixels down (negative: up) and fades it to
-    /// `entrance.1` (255 opaque): the slide from the bar's edge. `false`
+    /// `entrance.1` (255 opaque): the slide from the bar's edge. `damage`
+    /// names the device rows that changed (first row, count) when only
+    /// those did; `None` damages the whole buffer. `false`
     /// when nothing went out: not configured yet, both buffers held (the
     /// release retries), or no memory (said by the caller's next try).
     pub fn draw(
         &mut self,
         entrance: (i32, u8),
         base: Option<&[u8]>,
+        damage: Option<(u32, u32)>,
         paint: impl FnOnce(&mut Canvas<'_>, Scale, bool),
     ) -> bool {
         let Some(size) = self.size() else {
@@ -435,8 +459,17 @@ impl Surface {
         super::render::fade(slot.pixels_mut(), alpha);
         live.prepare(size, scale);
         live.surface().attach(Some(slot.buffer()), 0, 0);
-        live.surface()
-            .damage_buffer(0, 0, dims.0 as i32, dims.1 as i32);
+        // The rows that changed when the caller knows (device rows from
+        // `damage`'s first, that many), else the whole buffer.
+        let (y, height) = damage
+            .filter(|(y, height)| *height > 0 && y.saturating_add(*height) <= dims.1)
+            .unwrap_or((0, dims.1));
+        live.surface().damage_buffer(
+            0,
+            i32::try_from(y).unwrap_or(0),
+            dims.0 as i32,
+            i32::try_from(height).unwrap_or(i32::MAX),
+        );
         // One callback per drawn frame: the center draws only on change,
         // so nothing is in flight at rest.
         live.surface().frame(&qh, ());
@@ -586,9 +619,10 @@ fn margins(spec: &Spec) -> [u32; 4] {
         Edge::Top => (m.saturating_sub(pad.top), 0),
         Edge::Bottom => (0, m.saturating_sub(pad.bottom)),
     };
+    let s = spec.side_margin.unwrap_or(m);
     let (right, left) = match spec.side {
-        Side::Right => (m.saturating_sub(pad.right), 0),
-        Side::Left => (0, m.saturating_sub(pad.left)),
+        Side::Right => (s.saturating_sub(pad.right), 0),
+        Side::Left => (0, s.saturating_sub(pad.left)),
     };
     [top, right, bottom, left]
 }
