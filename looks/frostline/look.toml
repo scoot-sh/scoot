@@ -1,7 +1,9 @@
 # Frostline: glass done the CPU way (research B §7.5). A dusk
 # wallpaper; the bar floats as a pill and shows the pre-blurred wallpaper
 # under a translucent tint (gap:wallpaper-preblur), with a specular top edge
-# and concentric radii. Native: the same pill, flat-translucent.
+# and concentric radii. Native: the same pill, flat-translucent, at the
+# least opacity (0.68) that keeps its text and its inactive workspaces
+# legible over any wallpaper, photos included.
 schema = 1
 name = "frostline"
 title = "Frostline"
@@ -38,7 +40,7 @@ terminal-size = 10
 
 
 [opacity]
-bar = 0.55
+bar = 0.68
 popups = 0.92
 
 [shape]

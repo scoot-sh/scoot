@@ -404,40 +404,187 @@ fn json_carries_the_palette_terminal_and_bar() {
     assert!(json["clusters"].as_array().is_some_and(|c| !c.is_empty()));
 }
 
+/// The shipped catalog, for generating over a real base.
+fn shipped() -> super::Sources {
+    let looks = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../looks");
+    crate::catalog::discover_ordered(&[(looks, crate::Origin::Shipped)]).sources()
+}
+
+fn over_base(
+    image: &Image,
+    base: &str,
+    sources: &super::Sources,
+) -> (super::Generated, String, crate::ResolvedLook) {
+    let base_look = crate::resolve(sources, base).expect("a shipped base resolves");
+    let emit = Emit {
+        name: "from-test",
+        image: Some("wallpaper.png"),
+        source: "wallpaper.png",
+        base: Some(super::Base {
+            name: base,
+            look: &base_look,
+            sources,
+        }),
+    };
+    let (g, text, warnings) = super::build(image, None, &emit).expect("builds");
+    assert!(warnings.is_empty(), "{base}: {warnings:?}");
+    let raw = crate::parse_look_toml(text.as_bytes()).expect("parses");
+    let mut map = sources.clone();
+    map.insert("from-test".to_owned(), (raw, crate::Origin::User));
+    let child = crate::resolve(&map, "from-test").expect("resolves");
+    (g, text, child)
+}
+
 #[test]
-fn repoint_maps_a_bases_app_colors_as_the_lab_does() {
-    // The same cases as lab/tests/from-image.test.ts "repoints as the Rust does".
-    let roles = super::Roles {
-        background: "#101010".into(),
-        surface: "#202020".into(),
-        foreground: "#eeeeee".into(),
-        dim: "#999999".into(),
-        border: "#555555".into(),
-        accent: "#ff8800".into(),
-        accent_fg: "#101010".into(),
-        urgent: "#ff3344".into(),
-        accent_source: AccentSource::Foreground,
-    };
-    let base = crate::resolved::Palette {
-        background: "#000000".into(),
-        foreground: "#ffffff".into(),
-        dim: "#777777".into(),
-        accent: "#010101".into(),
-        urgent: "#020202".into(),
-        surface: "#030303".into(),
-        hover: "#040404".into(),
-        focus: "#050505".into(),
-        border: "#060606".into(),
-        accent_fg: "#070707".into(),
-        selection: "#080808".into(),
-        selection_text: "#090909".into(),
-        r#match: "#0a0a0a".into(),
-    };
-    let r = |key: &str, value: &str| super::repoint(key, value, &base, &roles);
-    assert_eq!(r("colors.focus", "#123456"), "#ff8800");
-    assert_eq!(r("colors.background", "#f1efea"), "#101010");
-    assert_eq!(r("workspaces.inactive-color", "#8e918d"), "#999999");
-    assert_eq!(r("workspaces.active-color", "#8e918d"), "#ff8800");
-    assert_eq!(r("something", "#FFFFFF"), "#eeeeee");
-    assert_eq!(r("something", "#abcdef"), "#999999");
+fn a_pale_sky_over_green_trees_tints_the_background_like_the_sky() {
+    // A light photo: a near-gray lilac sky over saturated trees. The
+    // sky's own chroma is too low to keep, so the background borrows a
+    // cast: before, the whole image's (green, from the trees, a mint
+    // background under a lilac sky); now the clusters near its lightness.
+    let image = from_fn(64, 36, |_, y| {
+        if y < 24 {
+            [226, 222, 232]
+        } else {
+            [38, 112, 40]
+        }
+    });
+    let g = generate(&image, None);
+    assert_eq!(g.polarity, Polarity::Light);
+    let bg = Lch::from_hex(&g.roles.background);
+    let green = Lch::from_hex("#267028").h;
+    assert!(
+        bg.c < 0.006 || oklab::hue_delta(bg.h, green).abs() > 60.0,
+        "background {} leans green (hue {:.0}, chroma {:.3})",
+        g.roles.background,
+        bg.h,
+        bg.c
+    );
+}
+
+#[test]
+fn a_gray_image_with_a_warm_lean_takes_a_warm_accent() {
+    // A dark, nearly colorless photo of brown rock: no cluster is vivid
+    // enough for an accent. Its faint warm lean now picks the fallback
+    // hue (it was a fixed blue, 250).
+    let image = from_fn(64, 36, |x, y| match (x / 16 + y / 12) % 3 {
+        0 => [34, 31, 24],
+        1 => [58, 54, 45],
+        _ => [92, 88, 79],
+    });
+    let g = generate(&image, None);
+    let cast = super::palette::cast(&super::cluster::cluster(
+        &image
+            .rgb()
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|p| oklab::quantize(p[0], p[1], p[2]))
+            .collect::<Vec<_>>(),
+        &vec![1; 64 * 36],
+    ));
+    assert!(
+        cast.c >= super::palette::FAINT_CAST && cast.c < 0.02,
+        "the premise: a faint cast ({:.4})",
+        cast.c
+    );
+    match g.roles.accent_source {
+        // The generator weights pixels by where they show; this cast is
+        // unweighted, so the two agree to a few degrees.
+        AccentSource::Hue(h) => assert!(
+            oklab::hue_delta(h, cast.h).abs() < 5.0,
+            "accent hue {h}, cast {:.0}",
+            cast.h
+        ),
+        other => panic!("not a fallback accent: {other:?}"),
+    }
+    let accent = Lch::from_hex(&g.roles.accent);
+    assert!(
+        oklab::hue_delta(accent.h, cast.h).abs() < 35.0,
+        "{} is not warm",
+        g.roles.accent
+    );
+}
+
+#[test]
+fn over_afterglow_the_launcher_and_cards_keep_afterglows_quiet_fills() {
+    // Afterglow draws the launcher's border and the cards' focus fill in a
+    // raised gray (`colors.focus = "#2c2f2d"`) and its selected row in
+    // another (`selection`). Carried by key name they became the accent: a
+    // loud accent border and an accent selected row with dark text.
+    let sources = shipped();
+    let (g, _, child) = over_base(&noise(64, 36, 11), "afterglow", &sources);
+    let r = &g.roles;
+    for app in ["scootlaunch", "scootnotify"] {
+        let focus = child.apps[app]["colors.focus"].as_str().expect("carried");
+        assert_ne!(focus, r.accent, "{app}");
+        assert!(
+            crate::contrast::ratio(focus, &r.background) < 2.0,
+            "{app}: {focus} is not quiet"
+        );
+    }
+    assert_ne!(child.palette.selection, r.accent);
+    assert!(crate::contrast::ratio(&child.palette.selection_text, &child.palette.selection) >= 4.5);
+    // The launcher's selected-row text is the foreground, as afterglow's.
+    assert_eq!(
+        child.apps["scootlaunch"]["colors.background"].as_str(),
+        Some(r.foreground.as_str())
+    );
+}
+
+#[test]
+fn generated_text_stays_legible_on_every_translucent_surface_over_any_wallpaper() {
+    // Over afterglow (bar 0.8) and frostline (bar 0.68, popups 0.92),
+    // each generated look raises what its own colors need, and no
+    // wallpaper pair warns.
+    let sources = shipped();
+    for base in ["afterglow", "frostline", "linen"] {
+        for seed in 0..12u32 {
+            let image = if seed % 3 == 0 {
+                noise(48, 27, seed)
+            } else {
+                from_fn(48, 27, |x, y| {
+                    [(x * 5 + seed * 17) as u8, (y * 9) as u8, (seed * 23) as u8]
+                })
+            };
+            let (_, text, child) = over_base(&image, base, &sources);
+            assert!(
+                !crate::contrast::wallpaper::floors(&child).any(),
+                "{base} {seed}: {text}"
+            );
+            let pairs = crate::contrast::wallpaper::pairs(&child, crate::Origin::Shipped);
+            for p in pairs {
+                assert!(
+                    p.ratio >= p.threshold,
+                    "{base} {seed}: {} {:.2}",
+                    p.name,
+                    p.ratio
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_bases_own_bar_opacity_override_is_raised_where_it_is() {
+    // A base whose bar draws at its `[apps.scootbar] "bar.opacity"`: the
+    // raised opacity has to land there, or the override would keep the bar
+    // as translucent as before.
+    let text = format!(
+        "{}\n[apps.scootbar]\n\"bar.opacity\" = 0.3\n",
+        crate::schema::tests::minimal_toml().replacen(
+            "name = \"moonrise\"",
+            "name = \"glassy\"",
+            1
+        )
+    );
+    let raw = crate::parse_look_toml(text.as_bytes()).expect("the base parses");
+    let sources = super::Sources::from([("glassy".to_owned(), (raw, crate::Origin::Shipped))]);
+    let (_, written, child) = over_base(&noise(48, 27, 4), "glassy", &sources);
+    let bar = super::effective_bar_opacity(&child);
+    assert!(bar > 0.3, "{written}");
+    assert!(written.contains("\"bar.opacity\" = "), "{written}");
+    assert!(
+        !crate::contrast::wallpaper::floors(&child).any(),
+        "{written}"
+    );
 }

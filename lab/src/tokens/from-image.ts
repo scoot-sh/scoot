@@ -299,6 +299,10 @@ export const ACCENT_MIN_CHROMA = 0.08
 export const DARK_ACCENT_L: [number, number] = [0.7, 0.88]
 export const LIGHT_ACCENT_L: [number, number] = [0.4, 0.58]
 export const FALLBACK_HUES = [250, 145, 25]
+/** palette.rs FAINT_CAST: the least cast chroma whose hue a gray image's fallback accent follows. */
+export const FAINT_CAST = 0.006
+/** palette.rs NEAR_L: a near-gray background borrows the cast of clusters this close in lightness. */
+export const NEAR_L = 0.25
 export const FALLBACK_CHROMA = 0.14
 export const URGENT_HUES = [25, 5, 45, 350]
 export const URGENT_SEPARATION = 30
@@ -345,6 +349,11 @@ export function cast(clusters: readonly Cluster[]): Lch {
   return lchFromLab(0, a / total / SCALE, b / total / SCALE)
 }
 
+/** palette.rs `cast_near`: the cast of the clusters within NEAR_L of lightness `l`. */
+export function castNear(clusters: readonly Cluster[], l: number): Lch {
+  return cast(clusters.filter((c) => Math.abs(lchFromQuantized(c.lab).l - l) <= NEAR_L))
+}
+
 export function roles(clusters: readonly Cluster[], dark: boolean): { roles: Roles; accentSource: AccentSource } {
   const dir = dark ? 1 : -1
   let total = 0
@@ -361,7 +370,8 @@ export function roles(clusters: readonly Cluster[], dark: boolean): { roles: Rol
   const range = dark ? DARK_BG : LIGHT_BG
   const maxC = dark ? DARK_BG_CHROMA : LIGHT_BG_CHROMA
   const tone = cast(clusters)
-  const [bc, bh] = base.c >= 0.02 ? [base.c, base.h] : [Math.max(base.c, tone.c * 0.5), tone.h]
+  const near = castNear(clusters, base.l)
+  const [bc, bh] = base.c >= 0.02 ? [base.c, base.h] : [Math.max(base.c, near.c * 0.5), near.h]
   const bgLch: Lch = { l: clamp(base.l, range[0], range[1]), c: Math.min(bc, maxC), h: bh }
   const background = toHex(bgLch)[0]
   const surface = toHex({ ...bgLch, l: clamp(bgLch.l + (dark ? 0.045 : 0.025), 0, 1) })[0]
@@ -398,7 +408,7 @@ export function roles(clusters: readonly Cluster[], dark: boolean): { roles: Rol
     }
   }
   if (!accent) {
-    const hues = [...(tone.c >= 0.02 ? [tone.h] : []), ...FALLBACK_HUES]
+    const hues = [...(tone.c >= FAINT_CAST ? [tone.h] : []), ...FALLBACK_HUES]
     for (const h of hues) {
       const [hex, ok] = walk({ l: dark ? 0.75 : 0.5, c: FALLBACK_CHROMA, h }, dir, accentPass)
       if (ok) {

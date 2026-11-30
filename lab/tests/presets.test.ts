@@ -28,7 +28,7 @@ describe("shipped looks as presets", () => {
   })
 
   it.each(PRESETS.map((p) => [p.name, p] as const))("%s passes scoot's refusing contrast pairs", (_, p) => {
-    for (const pair of scootPairs(resolveLook(p.look)).filter((x) => x.refuses)) expect(pair.passWcag, pair.name).toBe(true)
+    for (const pair of scootPairs(resolveLook(p.look), p.look).filter((x) => x.refuses)) expect(pair.passWcag, pair.name).toBe(true)
   })
 
   it("resolves hearth like the shipped renderer and its example desktop", () => {

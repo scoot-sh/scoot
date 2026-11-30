@@ -6,6 +6,9 @@
 
 import { apca, contrastRatio, gradientStops } from "./color"
 import type { ResolvedLook } from "./resolve"
+import type { Look } from "./schema"
+import { wallpaperPairs } from "./wallpaper-contrast"
+import type { Origin } from "./validate"
 
 export interface ContrastPair {
   name: string
@@ -39,8 +42,22 @@ export function pair(
   return { name, fg, bg, ratio, threshold, lc, lcTarget, refuses, where, passWcag: ratio >= threshold, passApca: lc >= lcTarget }
 }
 
-/** scoot-look's own contrast report for a resolved look. */
-export function scootPairs(r: ResolvedLook): ContrastPair[] {
+/** APCA targets for the over-any-wallpaper pairs: body text and the quiet inks. */
+const WALLPAPER_LC: Record<string, number> = { foreground: 75, dim: 45, "inactive workspace": 45 }
+
+/**
+ * scoot-look's own contrast report for a resolved look. With the look
+ * itself (its per-app overrides), the translucent surfaces' text over any
+ * wallpaper too (contrast/wallpaper.rs).
+ */
+export function scootPairs(r: ResolvedLook, look?: Look, origin: Origin = "shipped"): ContrastPair[] {
+  const wall = look
+    ? wallpaperPairs(look, r, origin).map((w) => pair(w.name, w.fg, w.bg, w.threshold, WALLPAPER_LC[w.name.split("/")[0]!] ?? 60, "translucent surface over any wallpaper", w.refuses))
+    : []
+  return [...solidPairs(r), ...wall]
+}
+
+function solidPairs(r: ResolvedLook): ContrastPair[] {
   const p = r.palette
   const stops = r.effects.fill === "gradient" ? gradientStops(p.surface) : [p.surface, p.surface]
   const worst = stops.reduce((a, b) => (contrastRatio(p.dim, a) <= contrastRatio(p.dim, b) ? a : b))
@@ -70,8 +87,8 @@ export function labPairs(r: ResolvedLook): ContrastPair[] {
   ]
 }
 
-export function allPairs(r: ResolvedLook): ContrastPair[] {
-  return [...scootPairs(r), ...labPairs(r)]
+export function allPairs(r: ResolvedLook, look?: Look): ContrastPair[] {
+  return [...scootPairs(r, look), ...labPairs(r)]
 }
 
 /** Format a ratio the way contrast.rs prints it: two decimals, truncated. */

@@ -1,5 +1,7 @@
 //! Contrast (design section 3.5): the four refusing pairs; `dim`, `urgent`,
-//! `dim` on `surface` and the inactive ring (`border`) reported.
+//! `dim` on `surface` and the inactive ring (`border`) reported. A
+//! translucent bar, terminal or popup adds its text over any wallpaper
+//! ([`wallpaper`]): `foreground` refusing, the quiet inks reported.
 //!
 //! Thresholds are the ones `nix/tests.nix:14907-14932` already applies to
 //! `gtk.css`: foreground on background ≥ 4.5, accent-fg on accent ≥ 4.5,
@@ -11,6 +13,8 @@
 
 use crate::resolved::ResolvedLook;
 use crate::schema::Origin;
+
+pub mod wallpaper;
 
 fn channel(c: f64) -> f64 {
     if c <= 0.03928 {
@@ -110,6 +114,19 @@ pub struct ContrastPair {
     pub threshold: f64,
     /// Below the bar: refuse, or warn.
     pub refuses: bool,
+    /// For a pair under its bar, what to change to pass (`None` where
+    /// there is no single fix to name).
+    pub fix: Option<String>,
+}
+
+impl ContrastPair {
+    /// `": FIX"` for a pair that names its fix, else nothing: the tail
+    /// every refusal and warning message appends.
+    pub fn hint(&self) -> String {
+        self.fix
+            .as_ref()
+            .map_or_else(String::new, |fix| format!(": {fix}"))
+    }
 }
 
 /// The full verdict for a resolved look.
@@ -161,6 +178,7 @@ fn dim_on_surface(look: &ResolvedLook) -> ContrastPair {
         ratio: worst,
         threshold: 4.5,
         refuses: false,
+        fix: None,
     }
 }
 
@@ -177,6 +195,7 @@ pub fn check(look: &ResolvedLook, origin: Origin) -> ContrastReport {
             ratio: ratio(&p.foreground, &p.background),
             threshold: 4.5,
             refuses,
+            fix: None,
         },
         ContrastPair {
             name: "accent-fg/accent",
@@ -185,6 +204,7 @@ pub fn check(look: &ResolvedLook, origin: Origin) -> ContrastReport {
             ratio: ratio(&p.accent_fg, &p.accent),
             threshold: 4.5,
             refuses,
+            fix: None,
         },
         ContrastPair {
             name: "accent/background",
@@ -193,6 +213,7 @@ pub fn check(look: &ResolvedLook, origin: Origin) -> ContrastReport {
             ratio: ratio(&p.accent, &p.background),
             threshold: 3.0,
             refuses,
+            fix: None,
         },
         ContrastPair {
             name: "focus/background",
@@ -201,6 +222,7 @@ pub fn check(look: &ResolvedLook, origin: Origin) -> ContrastReport {
             ratio: ratio(&p.focus, &p.background),
             threshold: 3.0,
             refuses,
+            fix: None,
         },
         // `dim` is the role for inactive and incidental text, which WCAG
         // exempts, and `urgent` is a non-text alert indicator: reported,
@@ -212,6 +234,7 @@ pub fn check(look: &ResolvedLook, origin: Origin) -> ContrastReport {
             ratio: ratio(&p.dim, &p.background),
             threshold: 3.0,
             refuses: false,
+            fix: None,
         },
         // `dim` draws real text on the card and the launcher panel, which
         // sit on `surface` (the card fill), so it gets the text bar there.
@@ -228,6 +251,7 @@ pub fn check(look: &ResolvedLook, origin: Origin) -> ContrastReport {
             ratio: ratio(&p.border, &p.background),
             threshold: 3.0,
             refuses: false,
+            fix: None,
         },
         ContrastPair {
             name: "urgent/background",
@@ -236,9 +260,12 @@ pub fn check(look: &ResolvedLook, origin: Origin) -> ContrastReport {
             ratio: ratio(&p.urgent, &p.background),
             threshold: 3.0,
             refuses: false,
+            fix: None,
         },
     ];
     pairs.extend(state_pairs(look, refuses));
+    // Translucent surfaces over a wallpaper the look cannot know.
+    pairs.extend(wallpaper::pairs(look, origin));
     // The stored ratio stays full-precision: `refusals` and `warnings`
     // compare on the unrounded value, and callers print `format_ratio`.
     ContrastReport { pairs }
@@ -292,6 +319,7 @@ fn state_pairs(look: &ResolvedLook, refuses: bool) -> Vec<ContrastPair> {
                 ratio,
                 threshold,
                 refuses,
+                fix: None,
             });
         }
     }

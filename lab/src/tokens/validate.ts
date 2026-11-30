@@ -251,7 +251,7 @@ export function validateOrigin(look: Look, origin: Origin): LookError[] {
 export function validateContrast(look: Look, origin: Origin): LookError[] {
   if (origin !== "shipped" && origin !== "installed") return []
   if (look.extends !== undefined || validateRequired(look).length) return []
-  return scootPairs(resolveLook(look))
+  return scootPairs(resolveLook(look), look, origin)
     .filter((p) => p.refuses && !p.passWcag)
     .map((p) => ({ path: p.name, message: `is ${formatRatio(p.ratio)} (bar ${p.threshold})` }))
 }

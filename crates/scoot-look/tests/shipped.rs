@@ -167,7 +167,7 @@ fn every_shipped_look_validates_and_renders() {
         );
         let opacity = match *name {
             "afterglow" => 0.8,
-            "frostline" => 0.55,
+            "frostline" => 0.68,
             "graphite" | "hearth" | "linen" | "matte-ink" | "nocturne" | "sumi" => 1.0,
             _ => panic!("unexpected shipped look {name}"),
         };

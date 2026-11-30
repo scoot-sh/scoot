@@ -44,7 +44,7 @@
     "accent-fg": "#f7f6f6",
     "background": "#f7f6f6",
     "border": "#a38884",
-    "dim": "#6e6d6d",
+    "dim": "#6e6d6c",
     "foreground": "#201f1f",
     "surface": "#ffffff",
     "urgent": "#ab3276"
@@ -59,7 +59,7 @@
     "#2e69b2",
     "#914a8c",
     "#00787d",
-    "#6e6d6d",
+    "#6e6d6c",
     "#8e8d8d",
     "#972f27",
     "#0a6b1d",

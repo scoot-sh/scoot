@@ -14,6 +14,8 @@ import {
 import { appValueKind, emptyLook, getLeaf, setLeaf } from "../src/tokens/schema"
 import { checkLookText, exportLook, importLook } from "../src/tokens/toml"
 import { checkAppValue, validateLook } from "../src/tokens/validate"
+import { effectiveBarOpacity, wallpaperPairs } from "../src/tokens/wallpaper-contrast"
+import { resolveLook } from "../src/tokens/resolve"
 import { MINIMAL, MUST_ACCEPT_USER, MUST_REFUSE, SHIPPED_ONLY_REFUSE } from "./fixtures"
 
 describe("grammar ports", () => {
@@ -145,6 +147,24 @@ describe("import (scoot-look's verdict, no throwing)", () => {
   it("a bundled font needs a license whatever the origin", () => {
     const text = `${MINIMAL.replace('license = "MIT"\n', "")}\n[fonts.files]\nui = "fonts/Inter.ttf"\n`
     expect(checkLookText(text, "user")).toContainEqual({ path: "license", message: "looks bundling font files require a license" })
+  })
+
+  it("a washed-out translucent bar refuses a shipped look and only warns an installed or user one", () => {
+    const text = `${MINIMAL}\n[opacity]\nbar = 0.3\n`
+    expect(checkLookText(text, "shipped").map((e) => e.path)).toContain("foreground/bar over any wallpaper")
+    expect(checkLookText(text, "installed")).toEqual([])
+    expect(checkLookText(text, "user")).toEqual([])
+    const look = importLook(text).look!
+    const warn = wallpaperPairs(look, resolveLook(look), "installed").find((p) => p.name === "foreground/bar over any wallpaper")!
+    expect(warn.refuses).toBe(false)
+    expect(warn.fix).toMatch(/^raise \[opacity\] bar to at least 0\.\d+$/)
+  })
+
+  it("reads the bar opacity a look draws through the base it extends", () => {
+    const base = importLook(`${MINIMAL}\n[apps.scootbar]\n"bar.opacity" = 0.4\n`).look!
+    const child = { ...importLook(MINIMAL).look!, name: "child", extends: base.name, apps: {} }
+    const catalog = (name: string) => (name === base.name ? base : undefined)
+    expect(effectiveBarOpacity(child, resolveLook(child), catalog)).toBe(0.4)
   })
 
   it("contrast refuses shipped looks only", () => {

@@ -27,6 +27,9 @@ import type { Origin } from "../src/tokens/validate"
 import { MUST_ACCEPT_USER, MUST_REFUSE, SHIPPED_ONLY_REFUSE } from "./fixtures"
 import { CASES } from "./from-image-cases"
 import { generate, parsePpm } from "../src/tokens/from-image"
+import { resolveLook } from "../src/tokens/resolve"
+import { floors, wallpaperPairs } from "../src/tokens/wallpaper-contrast"
+import type { Look } from "../src/tokens/schema"
 
 const BIN = process.env.SCOOT_LOOK_BIN
 const REQUIRE = process.env.SCOOT_LOOK_REQUIRE === "1"
@@ -168,3 +171,68 @@ function importLookOrThrow(text: string, label: string) {
   if (!r.look) throw new Error(`${label}: ${JSON.stringify(r.errors)}`)
   return r as { look: NonNullable<typeof r.look> }
 }
+
+// The translucent surfaces' pairs over any wallpaper and the opacity floors
+// (crates/scoot-look/src/contrast/wallpaper.rs), number for number: the
+// lab's port (src/tokens/wallpaper-contrast.ts) against `scoot-look contrast`.
+describe("parity with scoot-look contrast (wallpaper pairs and floors)", () => {
+  if (!enabled) {
+    // The suite above fails a missing binary under SCOOT_LOOK_REQUIRE=1.
+    it.skip("needs SCOOT_LOOK_BIN", () => {})
+    return
+  }
+  type Variant = [string, (l: Look) => void]
+  const variants: Variant[] = [
+    ["as shipped", () => {}],
+    ["bar 0.3", (l) => void (l.opacity.bar = 0.3)],
+    ["bar 0.55", (l) => void (l.opacity.bar = 0.55)],
+    ["bar 0.8, gradient bar", (l) => {
+      l.opacity.bar = 0.8
+      l.apps.scootbar = { ...(l.apps.scootbar ?? {}), "bar.fill": "gradient" }
+    }],
+    ["bar override 0.4", (l) => void (l.apps.scootbar = { ...(l.apps.scootbar ?? {}), "bar.opacity": 0.4 })],
+    ["popups 0.7, gradient fill", (l) => {
+      l.opacity.popups = 0.7
+      l.effects.fill = "gradient"
+    }],
+    ["terminal 0.6", (l) => void (l.opacity.terminal = 0.6)],
+    ["bar 0.05", (l) => void (l.opacity.bar = 0.05)],
+  ]
+  const contrastOf = (text: string, name: string, origin: Origin) => {
+    if (!root) root = mkdtempSync(join(tmpdir(), "lab-parity-"))
+    const dir = join(root, String(n++), "look")
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, "look.toml"), text)
+    const r = spawnSync(BIN!, ["contrast", dir, "--origin", origin, "--name", name], { encoding: "utf8", timeout: 10_000 })
+    if (r.error) throw r.error
+    expect(r.status, r.stderr).toBe(0)
+    return JSON.parse(r.stdout) as {
+      pairs: { name: string; foreground: string; background: string; ratio: number; threshold: number; refuses: boolean; fix: string | null }[]
+      floors: { bar: number | null; popups: number | null; terminal: number | null }
+    }
+  }
+  const shipped = PRESETS.filter((p) => p.origin === "shipped")
+  for (const p of shipped)
+    for (const [label, edit] of variants)
+      for (const origin of ["shipped", "installed"] as Origin[])
+        it(`${p.name} ${label} [${origin}]`, () => {
+          const look = importLook(exportLook(p.look)).look!
+          edit(look)
+          const text = exportLook(look)
+          const again = importLook(text).look!
+          const r = resolveLook(again)
+          const scoot = contrastOf(text, again.name, origin)
+          const want = scoot.pairs.filter((x) => x.name.endsWith(" over any wallpaper"))
+          const got = wallpaperPairs(again, r, origin)
+          expect(got.map((x) => x.name)).toEqual(want.map((x) => x.name))
+          got.forEach((x, i) => {
+            const w = want[i]!
+            expect(x.ratio, x.name).toBeCloseTo(w.ratio, 9)
+            expect(x.bg, x.name).toBe(w.background)
+            expect(x.fg, x.name).toBe(w.foreground)
+            expect(x.refuses, x.name).toBe(w.refuses)
+            expect(x.fix, x.name).toBe(w.fix)
+          })
+          expect(floors(again, r)).toEqual(scoot.floors)
+        })
+})

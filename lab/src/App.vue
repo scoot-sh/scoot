@@ -13,6 +13,7 @@ import { PRESET_ERRORS, PRESETS } from "./tokens/presets"
 import { useSceneKeys, KEYMAP } from "./keyboard"
 import Desktop from "./scene/Desktop.vue"
 import EditorPanel from "./editor/EditorPanel.vue"
+import PhotoPicker from "./photo/PhotoPicker.vue"
 
 useSceneKeys()
 const editorOpen = ref(true)
@@ -158,6 +159,7 @@ const basePresetTitle = computed(() => PRESETS.find((x) => x.name === state.base
             </SelectContent>
           </Select>
         </div>
+        <PhotoPicker />
       </header>
 
       <section ref="stagesEl" class="stages" :class="{ split: comparing && !stacked, stack: comparing && stacked }">

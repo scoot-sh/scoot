@@ -43,8 +43,19 @@ pub const ACCENT_MIN_CHROMA: f64 = 0.08;
 pub const DARK_ACCENT_L: (f64, f64) = (0.70, 0.88);
 pub const LIGHT_ACCENT_L: (f64, f64) = (0.40, 0.58);
 /// Fallback accent hues when no cluster can be one (a gray image): the
-/// image's cast first when it has one, then blue, green, red.
+/// image's cast first when it has one ([`FAINT_CAST`]), then blue, green,
+/// red.
 pub const FALLBACK_HUES: [f64; 3] = [250.0, 145.0, 25.0];
+/// The least cast chroma whose hue a gray image's accent follows: a photo
+/// with no vivid cluster still leans warm or cool (a dark waterfall's brown
+/// rock, a fog's blue), and an accent in that lean belongs to it; a fixed
+/// blue does not. Under this the lean is noise (a neon street whose
+/// colors cancel out measures 0.003).
+pub const FAINT_CAST: f64 = 0.006;
+/// A near-gray background borrows the cast of the clusters within this
+/// OKLab lightness of its own: the sky's tint for a light look over a
+/// pale sky, never the trees' green below it.
+pub const NEAR_L: f64 = 0.25;
 pub const FALLBACK_CHROMA: f64 = 0.14;
 
 /// Urgent's hue: red, unless the accent is red; then the nearest of these
@@ -123,6 +134,16 @@ pub fn cast(clusters: &[Cluster]) -> Lch {
     Lch::from_lab(0.0, a / total / SCALE, b / total / SCALE)
 }
 
+/// [`cast`] over the clusters within [`NEAR_L`] of lightness `l`.
+pub fn cast_near(clusters: &[Cluster], l: f64) -> Lch {
+    let near: Vec<Cluster> = clusters
+        .iter()
+        .filter(|c| (Lch::from_quantized(c.lab).l - l).abs() <= NEAR_L)
+        .cloned()
+        .collect();
+    cast(&near)
+}
+
 /// Picks every role. `clusters` is weight-sorted and non-empty for a real
 /// image; empty, the roles still come out (from a mid gray).
 pub fn roles(clusters: &[Cluster], dark: bool) -> Roles {
@@ -162,13 +183,16 @@ pub fn roles(clusters: &[Cluster], dark: bool) -> Roles {
     } else {
         (LIGHT_BG, LIGHT_BG_CHROMA)
     };
-    // A near-gray darkest (or lightest) cluster borrows the image's cast,
-    // so a night sky over black silhouettes still gives a navy background.
+    // A near-gray darkest (or lightest) cluster borrows the cast of the
+    // clusters near it in lightness, so a night sky over black silhouettes
+    // still gives a navy background, and a pale sky over green trees a
+    // sky-tinted one, not a green one.
     let tone = cast(clusters);
+    let near = cast_near(clusters, base.l);
     let (c, h) = if base.c >= 0.02 {
         (base.c, base.h)
     } else {
-        (base.c.max(tone.c * 0.5), tone.h)
+        (base.c.max(near.c * 0.5), near.h)
     };
     let bg_lch = Lch {
         l: base.l.clamp(range.0, range.1),
@@ -241,7 +265,7 @@ pub fn roles(clusters: &[Cluster], dark: bool) -> Roles {
         }
     }
     if accent.is_none() {
-        let hues = (tone.c >= 0.02)
+        let hues = (tone.c >= FAINT_CAST)
             .then_some(tone.h)
             .into_iter()
             .chain(FALLBACK_HUES);

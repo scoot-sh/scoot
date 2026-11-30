@@ -865,11 +865,21 @@ scoot look apply dusk
   dark look, `linen` for a light one). The new look keeps the base's fonts, bar shape and spacing, radii,
   opacity, effects, cursor, `[state]` ladder and module settings, and
   overrides only what the image decides: polarity, every palette role, the
-  terminal colors and the wallpaper. Colors the base sets per app (for
-  example scootbar's `workspaces.inactive-color` or scootlaunch's
-  `colors.focus`) are repointed at the new palette: `colors.<role>` takes
-  that role, the workspaces' active and inactive colors take the accent
-  and `dim`, and any other color takes the role it matched in the base.
+  terminal colors and the wallpaper. The base's other colors (its
+  `hover`, `focus`, `selection`, `selection-text` and `match`, and the
+  colors it sets per app, such as scootbar's `workspaces.inactive-color`
+  or scootlaunch's `colors.focus`) carry over by what they are, not by
+  their key's name: a color that is one of the base's palette roles
+  becomes the new one; a gray the base placed between its background and
+  foreground (a raised selected row, a quiet panel border) stays a gray
+  at the same place between the new ones, with at least the contrast it
+  had (up to 4.5:1); any other color takes the role whose base color it is
+  closest to (a second accent becomes the accent, a muted tint beside
+  `dim` stays a quiet ink). So a base
+  with a quiet selected row keeps one. An opacity is raised only if the
+  new colors' text would not read on that translucent surface over any
+  wallpaper ([contrast](../reference/look-format.md#translucent-surfaces-over-any-wallpaper)),
+  and only as far as it must.
   `LOOK` names a shipped, declared or user-authored source look, never an
   installed one. A retired name extends the look that replaced it.
 - `--no-base`: write a complete look instead, with scoot's default fonts
@@ -886,15 +896,19 @@ grouped into at most eight OKLab color clusters. Pixels in the top 4 %
 (the bar band) count four times, the outer 3 % at the left, right and
 bottom count twice, and the center, which windows cover, counts once.
 The background is the darkest (or, for a light look, lightest) cluster
-holding a tenth of that weight, as a dark or light tint. The accent is the
-cluster with the most chroma × weight that can be made readable while
-keeping its hue; an image with no vivid color gets a hue picked for it
-instead of a gray accent. The terminal's red, green, yellow, blue,
+holding a tenth of that weight, as a dark or light tint; a near-gray one
+takes the tint of the clusters close to it in lightness (a pale sky's,
+not the trees' below it). The accent is the cluster with the most
+chroma × weight that can be made readable while keeping its hue. An
+image with no vivid color takes its accent from its faint overall lean
+(warm rock gives a gold accent, fog a blue one), and a truly neutral
+image gets blue. The terminal's red, green, yellow, blue,
 magenta and cyan lean toward the image's hues by up to 15 degrees and stay
 apart from each other.
 
 Every contrast pair `validate` refuses a shipped look on passes, the
-`[state]` hover and selection tints included, so the look validates as
+`[state]` hover and selection tints and a translucent bar's, terminal's
+or popup's text over any wallpaper included, so the look validates as
 written. The look is checked with the same validator as `validate`, over
 its base when it has one, before `new` reports success. A base whose own
 choices (a gradient fill, its own `[state]` alphas) would put a refusing

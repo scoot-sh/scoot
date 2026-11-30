@@ -457,6 +457,8 @@ export const NATIVE_EFFECTS = [
   "Pre-blurred lock-screen wallpaper (baked by scootbg/ImageMagick)",
   "One color per app (scoot-look app_color.rs, tokens/app-color.ts): notification tile, halo, wash and first button; center group tiles and header wash; launcher letter tiles and the selected row's wash",
   "Shared surface tokens (scootui surface.rs, tokens/surface.ts): 8 px step, 16 px floating pad, 8 px compact pad, radius 8 when the look names none, row radius 8 and inset 6, control radius 7, the 56/255 wash over 58 %",
+  "Translucent text surfaces held legible over any wallpaper (scoot-look contrast/wallpaper.rs, tokens/wallpaper-contrast.ts): a translucent bar, terminal or popup measured against the worst wallpaper, foreground 4.5:1 (refusing a shipped look), the quiet inks reported; --from-image raises an opacity only as far as its colors need",
+  "A photo in place of the look's wallpaper (scootbg set PHOTO --mode fill; the lab's Photo control and lab.setPhoto)",
 ] as const
 
 /**
@@ -472,6 +474,14 @@ export const LAB_APPROXIMATIONS = [
   {
     id: "gl-layers-on-a-gpu",
     what: "A scene's shader and terrain3d layers are drawn by the browser's WebGL. The shipped WebP is always baked in headless Chromium's SwiftShader (scripts/wallpapers.cjs); the live lab on a real GPU can differ from it in the last bit of a float (a level here and there), which no eye sees and which never reaches scoot.",
+  },
+  {
+    id: "default-bar-sample-data",
+    what: "With the built-in default bar (lab.setBarLayout(\"default\")) the lab draws every module of crates/scootbar/default-bar.toml with sample data: four workspaces, a sample window title, Wi-Fi, volume, battery, a playing track, brightness, three tray items. scootbar drops a module whose source is absent and shows the session's own values, so a headless native shot (PROFILE=laptop) has no volume, media, Bluetooth or tray, a wired network icon and its own title and clock. Layout, spacing, colors and opacity match.",
+  },
+  {
+    id: "photo-resample",
+    what: "A dropped-in photo is scaled by the browser (CSS background-size: cover, the browser's own filter); scootbg fills the output with lanczos3. Edges and fine detail can differ by a few levels, never the colors a surface's text is measured over by more than that. The window glass mock keeps showing the look's own wallpaper under a photo.",
   },
   {
     id: "wash-gradient",

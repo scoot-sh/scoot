@@ -1094,7 +1094,10 @@ fn from_image_reports_the_bar_opacity_the_base_draws() {
     let image = scratch.path().join("pic.png");
     std::fs::write(&image, PNG_HEAD).expect("an image");
     let parent = scratch.path().join("user-looks");
-    for (base, want) in [("opaque", 1.0), ("glass", 0.75), ("override", 0.6)] {
+    // The base's opacity, unless the generated text needs its bar more
+    // opaque to read over any wallpaper: then the least that does, written
+    // into the look (to the base's own override when it has one).
+    for (base, least) in [("opaque", 1.0), ("glass", 0.75), ("override", 0.6)] {
         let made = create_from_image_into(
             &format!("over-{base}"),
             &image,
@@ -1107,7 +1110,21 @@ fn from_image_reports_the_bar_opacity_the_base_draws() {
         )
         .expect("a look over the base");
         assert!(made.published, "{base}: {:?}", made.validation);
-        assert_eq!(made.bar_opacity, want, "{base}");
+        assert!(made.bar_opacity >= least, "{base}: {}", made.bar_opacity);
+        let text = std::fs::read_to_string(made.dir.join("look.toml")).expect("look.toml");
+        let raw = scoot_look::parse_look_toml(text.as_bytes()).expect("parses");
+        let mut sources = catalog.sources();
+        sources.insert(format!("over-{base}"), (raw, Origin::User));
+        let look = scoot_look::resolve(&sources, &format!("over-{base}")).expect("resolves");
+        assert_eq!(
+            made.bar_opacity,
+            scoot_look::from_image::effective_bar_opacity(&look),
+            "{base}: the report names the opacity the look draws"
+        );
+        assert!(
+            !scoot_look::contrast::wallpaper::floors(&look).any(),
+            "{base}: {text}"
+        );
     }
 }
 

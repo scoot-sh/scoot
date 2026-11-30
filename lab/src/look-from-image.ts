@@ -13,7 +13,9 @@
 import { applyLook, applyPreset, state } from "./state"
 import { PRESETS, presetByName } from "./tokens/presets"
 import { lookBarOpacity, resolveLook } from "./tokens/resolve"
-import { generate, MAX_SIDE, targetSize, boxDownsample, type Generated, type Pixels } from "./tokens/from-image"
+import { deltaE, generate, lchFromHex, MAX_SIDE, targetSize, boxDownsample, walk, type Generated, type Lch, type Pixels } from "./tokens/from-image"
+import { contrastRatio } from "./tokens/color"
+import { floors } from "./tokens/wallpaper-contrast"
 import { hasOwn, isName } from "./tokens/grammar"
 import { emptyLook, type Look, type PaletteRole } from "./tokens/schema"
 import { validateLook } from "./tokens/validate"
@@ -67,12 +69,67 @@ export function busyWarning(g: Generated, barOpacity: number = BAR_OPACITY): str
   return `the image is busy behind the bar (local lightness spread ${g.bar.local.toFixed(2)}, calm is under 0.06) and the bar is ${(barOpacity * 100).toFixed(0)} % opaque: crop the image so its top is calmer, or make the bar opaque with \`[opacity] bar = 1.0\``
 }
 
+/** base.rs NEUTRAL_CHROMA: under this chroma a base color is placed by lightness, never matched to the accent. */
+export const NEUTRAL_CHROMA = 0.04
+/** base.rs KEEP_CONTRAST_MAX: the most contrast a carried neutral is walked to keep. */
+export const KEEP_CONTRAST_MAX = 4.5
+
+type Roles = Generated["palette"]
+/** The five roles a base can leave derived, as the generated look writes them. */
+export type Written = Pick<Record<PaletteRole, string>, "hover" | "focus" | "selection" | "selection-text" | "match">
+
+/** base.rs `Written::defaults`: the accent, and the text on it. */
+export function writtenDefaults(r: Roles): Written {
+  return { hover: r.accent, focus: r.accent, selection: r.accent, "selection-text": r["accent-fg"], match: r.accent }
+}
+
+const IMAGE_ROLES = ["background", "foreground", "dim", "accent", "urgent", "surface", "border", "accent-fg"] as const
+
 /**
- * The thirteen palette roles a look over a base writes (from_image.rs
- * `palette_roles`): the five a base can leave derived take scoot's defaults,
- * written out so the base's own values, chosen for its old palette, never show.
+ * base.rs `carry`: a base's color, named `name` (a role, or the rest of an
+ * app key), onto the generated palette by what it is: a palette color
+ * becomes the role it was (the name breaks a tie); a near-neutral keeps its
+ * place between background and foreground, tinted like the new background,
+ * and at least the contrast it had (up to 4.5); anything else the role
+ * whose base color it is closest to.
  */
-export function paletteRoles(r: Generated["palette"]): Record<PaletteRole, string> {
+export function carry(name: string, value: string, base: Partial<Record<PaletteRole, string>>, r: Roles): string {
+  const same = (hex: string | undefined) => hex?.toLowerCase() === value.toLowerCase()
+  const hit = IMAGE_ROLES.find((role) => role === name && same(base[role])) ?? IMAGE_ROLES.find((role) => same(base[role]))
+  if (hit) return r[hit]
+  const old = lchFromHex(value)
+  if (old.c >= NEUTRAL_CHROMA) {
+    // The role whose base color it is closest to; the first of equals wins.
+    let best: [number, string] = [Infinity, r.accent]
+    for (const role of IMAGE_ROLES) {
+      const d = deltaE(value, base[role] ?? r[role])
+      if (d < best[0]) best = [d, r[role]]
+    }
+    return best[1]
+  }
+  const oldBg = lchFromHex(base.background ?? r.background)
+  const oldFg = lchFromHex(base.foreground ?? r.foreground)
+  const newBg = lchFromHex(r.background)
+  const newFg = lchFromHex(r.foreground)
+  const span = oldFg.l - oldBg.l
+  const t = Math.abs(span) < 1e-6 ? 0 : Math.max(-0.25, Math.min(1, (old.l - oldBg.l) / span))
+  const start: Lch = { l: Math.max(0, Math.min(1, newBg.l + t * (newFg.l - newBg.l))), c: newBg.c, h: newBg.h }
+  const keep = Math.min(contrastRatio(value, base.background ?? r.background), KEEP_CONTRAST_MAX)
+  let dir = newFg.l >= newBg.l ? 1 : -1
+  if (t < 0) dir = -dir
+  return walk(start, dir, (hex) => contrastRatio(hex, r.background) >= keep - 1e-9)[0]
+}
+
+/** base.rs `Written::from_base`: the base's derived roles carried; the selected row's text kept readable on it. */
+export function writtenFromBase(base: Partial<Record<PaletteRole, string>>, r: Roles): Written {
+  const c = (name: PaletteRole) => carry(name, base[name] ?? r.accent, base, r)
+  const selection = c("selection")
+  const selectionText = [c("selection-text"), r.foreground, r["accent-fg"]].find((ink) => contrastRatio(ink, selection) >= 4.5) ?? r.foreground
+  return { hover: c("hover"), focus: c("focus"), selection, "selection-text": selectionText, match: c("match") }
+}
+
+/** The thirteen palette roles a generated look writes (base.rs `palette_roles`). */
+export function paletteRoles(r: Roles, w: Written = writtenDefaults(r)): Record<PaletteRole, string> {
   return {
     background: r.background,
     foreground: r.foreground,
@@ -80,31 +137,26 @@ export function paletteRoles(r: Generated["palette"]): Record<PaletteRole, strin
     accent: r.accent,
     urgent: r.urgent,
     surface: r.surface,
-    hover: r.accent,
-    focus: r.accent,
+    hover: w.hover,
+    focus: w.focus,
     border: r.border,
     "accent-fg": r["accent-fg"],
-    selection: r.accent,
-    "selection-text": r["accent-fg"],
-    match: r.accent,
+    selection: w.selection,
+    "selection-text": w["selection-text"],
+    match: w.match,
   }
 }
 
-/**
- * The new color for a base's per-app color key (from_image.rs `repoint`):
- * `colors.<role>` takes that role, the workspaces' active and inactive colors
- * the accent and dim, any other color the role the base's palette gave that
- * same value, else dim.
- */
-export function repoint(key: string, value: string, base: Partial<Record<PaletteRole, string>>, roles: Record<PaletteRole, string>): string {
-  const named = key.startsWith("colors.") ? key.slice(7) : null
-  if (named && Object.prototype.hasOwnProperty.call(roles, named)) return roles[named as PaletteRole]
-  const last = key.split(".").pop() ?? key
-  if (last === "active-color") return roles.accent
-  if (last === "inactive-color") return roles.dim
-  const order = Object.keys(roles) as PaletteRole[]
-  const hit = order.find((r) => base[r]?.toLowerCase() === value.toLowerCase())
-  return hit ? roles[hit] : roles.dim
+/** Raises the look's translucent surfaces as far as its text needs over any wallpaper (from_image.rs `look_toml`). */
+function raiseOpacities(look: Look): void {
+  const f = floors(look, resolveLook(look))
+  if (f.bar !== null) {
+    look.opacity = { ...look.opacity, bar: f.bar }
+    const bar = look.apps.scootbar
+    if (bar && Object.prototype.hasOwnProperty.call(bar, "bar.opacity")) bar["bar.opacity"] = f.bar
+  }
+  if (f.popups !== null) look.opacity = { ...look.opacity, popups: f.popups }
+  if (f.terminal !== null) look.opacity = { ...look.opacity, terminal: f.terminal }
 }
 
 /**
@@ -119,7 +171,7 @@ export function lookFromPixels(p: Pixels, o: FromPixelsOptions, base?: { look: L
   const description = sanitizeDisplay(`Made from ${source || "an image"}: ${g.polarity}, its colors from the image.`, 200)
   if (base) {
     const look = JSON.parse(JSON.stringify(base.look)) as Look
-    const roles = paletteRoles(g.palette)
+    const roles = paletteRoles(g.palette, writtenFromBase(base.palette, g.palette))
     look.name = o.name
     delete look.extends
     delete look.license
@@ -133,7 +185,7 @@ export function lookFromPixels(p: Pixels, o: FromPixelsOptions, base?: { look: L
     look.wallpaper = { image: o.file, mode: "fill" }
     for (const table of Object.values(look.apps))
       for (const [key, value] of Object.entries(table))
-        if (typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value)) table[key] = repoint(key, value, base.palette, roles)
+        if (typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value)) table[key] = carry(key.startsWith("colors.") ? key.slice(7) : key, value, base.palette, g.palette)
     // The base's scene is its wallpaper (it would draw instead of the image),
     // and its lab-only surface steps were its colors: both go.
     if (look.lab) {
@@ -141,6 +193,7 @@ export function lookFromPixels(p: Pixels, o: FromPixelsOptions, base?: { look: L
       delete look.lab["surface-2"]
       delete look.lab["surface-3"]
     }
+    raiseOpacities(look)
     return { look, generated: g }
   }
   const look = emptyLook(o.name)
@@ -154,6 +207,7 @@ export function lookFromPixels(p: Pixels, o: FromPixelsOptions, base?: { look: L
   look.shape = { radius: 10, "ring-width": 2 }
   look.cursor = { theme: "Mocu" }
   look.wallpaper = { image: o.file, mode: "fill" }
+  raiseOpacities(look)
   return { look, generated: g }
 }
 

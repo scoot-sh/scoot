@@ -45,33 +45,33 @@
   "mean_lightness": 0.23117407918968694,
   "palette": {
     "accent": "#fe9650",
-    "accent-fg": "#1a1416",
-    "background": "#1a1416",
+    "accent-fg": "#161616",
+    "background": "#161616",
     "border": "#795d4c",
-    "dim": "#91898b",
-    "foreground": "#ede6e8",
-    "surface": "#241f20",
+    "dim": "#8c8b8c",
+    "foreground": "#e8e8e8",
+    "surface": "#212020",
     "urgent": "#f26a90"
   },
   "polarity": "dark",
   "polarity_from_image": true,
   "terminal": [
-    "#2b2426",
+    "#262626",
     "#eb8183",
     "#6dba70",
     "#d49838",
     "#6ca6f5",
     "#d883c1",
     "#00bbc3",
-    "#91898b",
-    "#71696b",
+    "#8c8b8c",
+    "#6b6b6b",
     "#ff9fa0",
     "#81d584",
     "#f2af48",
     "#92c0ff",
     "#f799de",
     "#00d7e0",
-    "#ede6e8"
+    "#e8e8e8"
   ],
   "warnings": []
 }

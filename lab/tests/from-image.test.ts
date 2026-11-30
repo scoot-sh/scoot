@@ -10,7 +10,8 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import { bundleEntries, bundleOf, urlBytes } from "../src/design"
-import { busyWarning, defaultBase, lookFromPixels, paletteRoles, repoint, sanitizeDisplay, sniffImage } from "../src/look-from-image"
+import { busyWarning, carry, defaultBase, lookFromPixels, NEUTRAL_CHROMA, paletteRoles, sanitizeDisplay, sniffImage, writtenFromBase } from "../src/look-from-image"
+import { floors, wallpaperPairs } from "../src/tokens/wallpaper-contrast"
 import { PRESETS } from "../src/tokens/presets"
 import type { PaletteRole } from "../src/tokens/schema"
 import { defaultDesktop } from "../src/tokens/desktop"
@@ -115,7 +116,7 @@ describe("the look the lab builds", () => {
     // Licensed, as a shipped look must be: then every refusing pair passes.
     expect(validateLook({ ...look, license: "MIT" })).toEqual([])
     expect(checkLookText(exportLook({ ...look, license: "MIT" }), "shipped")).toEqual([])
-    for (const p of scootPairs(resolveLook(look))) expect(p.passWcag, `${p.name} ${p.ratio}`).toBe(true)
+    for (const p of scootPairs(resolveLook(look), look)) expect(p.passWcag, `${p.name} ${p.ratio}`).toBe(true)
     // The ladder's pairs too: foreground on the pressed tint, accent on selected.
     expect(contrastRatio(look.palette.accent!, look.palette.background!)).toBeGreaterThanOrEqual(3)
     // The hued terminal slots stay apart.
@@ -175,20 +176,28 @@ describe("over a base (--base)", () => {
     for (const c of CASES) {
       const { look, generated } = lookFromPixels(pixelsOf(c.pixels), { name: "from-test", polarity: c.polarity, file: "from-test.png", source: c.pixels }, base)
       expect(validateLook(look, "user"), `${c.name} over ${name}`).toEqual([])
-      for (const p of scootPairs(resolveLook(look))) expect(p.passWcag, `${c.name} over ${name}: ${p.name} ${p.ratio}`).toBe(true)
-      // Structure from the base.
+      for (const p of scootPairs(resolveLook(look), look)) expect(p.passWcag, `${c.name} over ${name}: ${p.name} ${p.ratio}`).toBe(true)
+      // Structure from the base; an opacity only ever raised, as far as the
+      // new text needs over any wallpaper.
       expect(look.fonts).toEqual(base.look.fonts)
       expect(look.shape).toEqual(base.look.shape)
-      expect(look.opacity).toEqual(base.look.opacity)
       expect(look.effects).toEqual(base.look.effects)
-      // Colors from the image: every role, and the base's per-app colors repointed.
-      expect(look.palette).toEqual(paletteRoles(generated.palette))
+      const was = resolveLook(base.look).opacity
+      const now = resolveLook(look).opacity
+      for (const k of ["bar", "popups", "terminal"] as const) expect(now[k]).toBeGreaterThanOrEqual(was[k])
+      expect(Object.values(floors(look, resolveLook(look))).every((v) => v === null)).toBe(true)
+      // Colors from the image: every role, the derived five carried from the base.
+      expect(look.palette).toEqual(paletteRoles(generated.palette, writtenFromBase(base.palette, generated.palette)))
       const roles = Object.values(paletteRoles(generated.palette))
+      const oldRoles = ["background", "foreground", "dim", "accent", "urgent", "surface", "border", "accent-fg"].map((k) => base.palette[k as PaletteRole].toLowerCase())
       for (const [app, table] of Object.entries(base.look.apps))
         for (const [key, value] of Object.entries(table)) {
           const now = look.apps[app]![key]
-          if (typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value)) expect(roles, `${app}.${key}`).toContain(now)
-          else expect(now).toEqual(value)
+          if (typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value)) {
+            if (oldRoles.includes(value.toLowerCase())) expect(roles, `${app}.${key}`).toContain(now)
+            else if (lchFromHex(value).c < NEUTRAL_CHROMA) expect(lchFromHex(now as string).c, `${app}.${key}`).toBeLessThanOrEqual(0.05)
+            else expect(Object.values(generated.palette), `${app}.${key}`).toContain(now)
+          } else if (key !== "bar.opacity") expect(now).toEqual(value)
         }
       expect(look.wallpaper).toEqual({ image: "from-test.png", mode: "fill" })
       // The base's scene would draw instead of the image: it is gone.
@@ -196,15 +205,29 @@ describe("over a base (--base)", () => {
     }
   })
 
-  it("repoints as the Rust does", () => {
-    const roles = paletteRoles({ background: "#101010", surface: "#202020", foreground: "#eeeeee", dim: "#999999", border: "#555555", accent: "#ff8800", "accent-fg": "#101010", urgent: "#ff3344" })
-    const old = { background: "#000000", foreground: "#ffffff", dim: "#777777" }
-    expect(repoint("colors.focus", "#123456", old, roles)).toBe("#ff8800")
-    expect(repoint("colors.background", "#f1efea", old, roles)).toBe("#101010")
-    expect(repoint("workspaces.inactive-color", "#8e918d", old, roles)).toBe("#999999")
-    expect(repoint("workspaces.active-color", "#8e918d", old, roles)).toBe("#ff8800")
-    expect(repoint("something", "#FFFFFF", old, roles)).toBe("#eeeeee")
-    expect(repoint("something", "#abcdef", old, roles)).toBe("#999999")
+  it("carries a base's colors as the Rust does", () => {
+    // The same cases as crates/scoot-look/src/from_image/base/tests.rs.
+    const r = { background: "#0a1725", surface: "#142131", foreground: "#e1e9f2", dim: "#7f8d9e", border: "#4d5f73", accent: "#67b3ff", "accent-fg": "#0a1725", urgent: "#f66d67" }
+    const afterglow = resolveLook(PRESETS.find((p) => p.name === "afterglow")!.look).palette as Record<PaletteRole, string>
+    expect(carry("inactive-color", "#8e918d", afterglow, r)).toBe(r.dim)
+    expect(carry("background", "#F1EFEA", afterglow, r)).toBe(r.foreground)
+    expect(carry("accent-fg", "#141615", afterglow, r)).toBe(r["accent-fg"])
+    expect(carry("hover", "#f2b35c", afterglow, r)).toBe(r.accent)
+    expect(carry("inactive-color", "#9a8f6f", afterglow, r)).toBe(r.dim)
+    // Afterglow's raised gray under `colors.focus` stays quiet, never the ring's accent.
+    const quiet = carry("focus", "#2c2f2d", afterglow, r)
+    expect(quiet).not.toBe(r.accent)
+    expect(contrastRatio(quiet, r.background)).toBeLessThan(2)
+    const w = writtenFromBase(afterglow, r)
+    expect([w.focus, w.match, w.hover]).toEqual([r.accent, r.accent, r.accent])
+    expect(w.selection).not.toBe(r.accent)
+    expect(contrastRatio(w["selection-text"], w.selection)).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it("raises a translucent surface only as far as the text needs", () => {
+    const base = baseOf("frostline")
+    const { look } = lookFromPixels(pixelsOf("afterglow.ppm"), { name: "from-test", file: "x.png", source: "x" }, base)
+    for (const p of wallpaperPairs(look, resolveLook(look))) expect(p.ratio, p.name).toBeGreaterThanOrEqual(p.threshold)
   })
 })
 

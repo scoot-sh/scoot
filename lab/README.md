@@ -118,6 +118,7 @@ in a browser with WebMCP (`document.modelContext`), as tools:
   | `lab.listLooks()` | shipped looks, and what slots a and b show |
   | `lab.applyLook(name, slot?, { fresh? })` | apply a shipped look to slot `a` or `b`; slot `a` keeps its edits as a draft and gets them back next time, `fresh: true` loads the shipped file |
   | `lab.revertLook()` | drop slot `a`'s edits |
+  | `lab.setPhoto(photo)` | show the look over a photo: a test-set id (`busy`, `bright`, `dark`, `saturated`, `foggy`, `portrait`), an http(s) or `data:image/` link, or `null` for its own wallpaper |
   | `lab.exportLook(slot?)` | `{ toml, scene, nix, wallpaper, wallpaperFile }`: look.toml, the wallpaper scene JSON, look.nix (see [Use this look with Nix](#use-this-look-with-nix)), the wallpaper's file name and how to get its bytes |
   | `lab.importLook(toml, slot?)` | look.toml in; returns `errors` (refused) and `warnings` |
   | `lab.describeTokens()` | every settable path (look leaves, `apps.<app>.<key>`, `lab.*`, `desktop.*`) with its type, range or options and fallback; the palette roles and what each falls back to; the bundled fonts |
@@ -156,7 +157,14 @@ passing, and a warning when the image is busy behind the bar. `base` (or
 preset, shipped or lab, to start from, like `--base`: the look keeps that
 look's fonts, bar shape and spacing, radii, effects, per-app keys, gap
 tokens and desktop config, and only its palette (all thirteen roles),
-terminal colors, wallpaper and per-app colors change. Unset, it starts
+terminal colors, wallpaper and per-app colors change. The base's colors
+carry over by what they are (`carry` in
+[`src/look-from-image.ts`](src/look-from-image.ts), `base.rs` in the
+Rust): a palette color becomes the new role, a gray between background
+and foreground stays a gray at the same place, anything else takes the
+role whose base color it is closest to. A translucent surface's opacity is raised only as far as the new
+text needs over any wallpaper (`floors` in
+[`src/tokens/wallpaper-contrast.ts`](src/tokens/wallpaper-contrast.ts)). Unset, it starts
 from afterglow for a dark image and linen for a light one, as the CLI does;
 `base: null` (the menu's **none**, like `--no-base`) makes a complete look
 with scoot's default structure. The port is
@@ -188,6 +196,61 @@ The export bundles the image's own bytes. The zip (File tab) and
 `Download wallpaper` read an uploaded or preset image back as it is,
 never re-encoded, so a JPEG stays a JPEG at full size. Uploads last one
 page session; after a reload, upload the image again before exporting.
+
+## Photo wallpapers
+
+The **Photo** control (and `lab.setPhoto(idOrLink | null)`) shows the look
+over a photo instead of its own wallpaper, as `scootbg set PHOTO` does:
+one of the test set below, a file of your own, or an image link. Nothing
+is uploaded; a file is read by the browser and shown from an object URL,
+and only PNG, JPEG, GIF and WebP are taken.
+
+The test set is six Unsplash photos chosen to stress the desktop:
+
+| id | What it tests | Photo |
+|---|---|---|
+| `busy` | detail everywhere, neon on black | [Shibuya at night](https://unsplash.com/photos/busy-city-street-at-night-with-bright-neon-signs-wCRIiWd88wY) by [Janice Kwong](https://unsplash.com/@aobbj) |
+| `bright` | a near-white sky behind the bar | [a white-sand cove](https://unsplash.com/photos/white-sand-beach-under-white-sky-pl0cB5CYpks) by [Itchy Feet](https://unsplash.com/@boredbanker) |
+| `dark` | a dark, nearly colorless image | [snowy peaks under stars](https://unsplash.com/photos/snowy-mountains-under-a-starry-night-sky-SumjjLhysZM) by [Marek Piwnicki](https://unsplash.com/@marekpiwnicki) |
+| `saturated` | vivid hues on white | [paint swirls in a glass orb](https://unsplash.com/photos/abstract-colorful-swirls-of-paint-in-a-glass-orb-u0GrQ-ir6Wo) by [Susan Wilkinson](https://unsplash.com/@susan_wilkinson) |
+| `foggy` | low contrast, pale top, dark bottom | [evergreens in fog](https://unsplash.com/photos/a-foggy-forest-filled-with-lots-of-trees-tssW6xa6v1A) by [Cody Chan](https://unsplash.com/@cceee) |
+| `portrait` | a portrait image cropped to fill a landscape screen | [a dark waterfall](https://unsplash.com/photos/photography-of-waterfalls-IwNtnIB8P3w) by [Annie Spratt](https://unsplash.com/@anniespratt) |
+
+All six are under the [Unsplash License](https://unsplash.com/license)
+(free use, no attribution required; credited here anyway). They are test
+examples only: [`photos.json`](photos.json) pins each one's URL and
+SHA-256, and nothing ships them (not `looks/`, not a release artifact,
+not a Nix output, never a default). The lab loads them from Unsplash's
+CDN when picked; `scripts/photo-wallpapers.sh` fetches them into
+`~/.cache/scoot-lab/photos/<id>/photo.jpg`, each in its own fresh
+directory, checked against its pin.
+
+To see the zero-config desktop over each, and measure its text:
+
+```sh
+sh scripts/photo-wallpapers.sh
+for id in busy bright dark saturated foggy portrait; do
+  for look in afterglow linen from-image; do
+    WALLPAPER=~/.cache/scoot-lab/photos/$id/photo.jpg MEASURE=1 \
+      sh scripts/default-desktop-shot.sh $look /tmp/shots/$id
+  done
+done
+node lab/scripts/photo-contrast.mjs /tmp/shots/*      # exits 1 on any failing ink or missing text
+```
+
+`photo-contrast.mjs` ([`src/photo/measure.ts`](src/photo/measure.ts))
+measures each surface (bar, windows, cards, launcher, center) against the
+pixels composited behind it: every surface is shot once with it and once
+without, a per-tile fit of one against the other gives the backdrop under
+each glyph (and the surface's real opacity), and each text color is held
+to its bar (4.5:1 for `foreground`, 3:1 for the bar's quiet inks, 4.5:1
+for `dim` on the floating surfaces) against the worst backdrop beside its
+glyphs. It fails closed: a surface the run should have but does not (no bar,
+an empty diff for the cards or the launcher, no center) fails, and so does a
+surface that shows too little `foreground` text (at least 4 marks on the
+bar, 20 on a window or the cards, 10 on the launcher and the center), since
+text that fades into its backdrop stops being found at all. On a gradient (a card's app wash) the tile fit reads the backdrop
+to within about 0.05 of a ratio.
 
 ## Designing with an agent
 

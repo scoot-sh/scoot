@@ -34,8 +34,10 @@
 
 use std::collections::BTreeMap;
 
+use crate::contrast::wallpaper::Floors;
 use crate::schema::{Origin, Polarity};
 
+pub mod base;
 pub mod cluster;
 pub mod oklab;
 pub mod palette;
@@ -50,21 +52,7 @@ pub const MAX_SIDE: u32 = 256;
 pub const MAX_PPM_BYTES: usize = (MAX_SIDE as usize) * (MAX_SIDE as usize) * 3 + 32;
 /// The bar opacity a complete look (no `--base`) is written with.
 pub const BAR_OPACITY: f64 = 0.9;
-/// The bar's opacity as scootbar draws it: an `[apps.scootbar]
-/// "bar.opacity"` override wins over `[opacity] bar` (as the rendered bar
-/// fragment merges them).
-pub fn effective_bar_opacity(look: &crate::ResolvedLook) -> f64 {
-    let over = look
-        .apps
-        .get("scootbar")
-        .and_then(|keys| keys.get("bar.opacity"))
-        .and_then(|value| match value {
-            toml::Value::Float(f) => Some(*f),
-            toml::Value::Integer(i) => Some(*i as f64),
-            _ => None,
-        });
-    over.unwrap_or(look.opacity.bar)
-}
+pub use crate::contrast::wallpaper::effective_bar_opacity;
 
 /// A light look when the weighted mean OKLab lightness is at least this
 /// (out of [`oklab::SCALE`]): 0.66, a little lighter than mid gray, since
@@ -316,83 +304,42 @@ pub struct Emit<'a> {
     pub base: Option<Base<'a>>,
 }
 
-/// The thirteen palette roles a generated look writes, in the format's
-/// order. The five a base can leave derived (`hover`, `focus`,
-/// `selection`, `selection-text`, `match`) take scoot's defaults (the
-/// accent, and the text on it), written out so a base's own values for
-/// them, chosen for its old palette, never show through.
-fn palette_roles(r: &Roles) -> [(&'static str, &str); 13] {
-    [
-        ("background", &r.background),
-        ("foreground", &r.foreground),
-        ("dim", &r.dim),
-        ("accent", &r.accent),
-        ("urgent", &r.urgent),
-        ("surface", &r.surface),
-        ("hover", &r.accent),
-        ("focus", &r.accent),
-        ("border", &r.border),
-        ("accent-fg", &r.accent_fg),
-        ("selection", &r.accent),
-        ("selection-text", &r.accent_fg),
-        ("match", &r.accent),
-    ]
-}
-
-/// The new color for a base's per-app color key: `colors.<role>` takes
-/// that role; the workspaces' active and inactive colors take the accent
-/// and `dim`; any other color takes the role the base's own palette gave
-/// that same value, else `dim`.
-fn repoint(key: &str, value: &str, base: &crate::resolved::Palette, roles: &Roles) -> String {
-    let new = palette_roles(roles);
-    let role = key.rsplit('.').next().unwrap_or(key);
-    let named = key
-        .strip_prefix("colors.")
-        .and_then(|r| new.iter().find(|(name, _)| *name == r));
-    if let Some((_, hex)) = named {
-        return (*hex).to_owned();
-    }
-    if role == "active-color" {
-        return roles.accent.clone();
-    }
-    if role == "inactive-color" {
-        return roles.dim.clone();
-    }
-    let old = [
-        ("background", &base.background),
-        ("foreground", &base.foreground),
-        ("dim", &base.dim),
-        ("accent", &base.accent),
-        ("urgent", &base.urgent),
-        ("surface", &base.surface),
-        ("hover", &base.hover),
-        ("focus", &base.focus),
-        ("border", &base.border),
-        ("accent-fg", &base.accent_fg),
-        ("selection", &base.selection),
-        ("selection-text", &base.selection_text),
-        ("match", &base.r#match),
-    ];
-    old.iter()
-        .find(|(_, hex)| hex.eq_ignore_ascii_case(value))
-        .and_then(|(name, _)| new.iter().find(|(n, _)| n == name))
-        .map_or_else(|| roles.dim.clone(), |(_, hex)| (*hex).to_owned())
-}
-
-/// `#rrggbb` (not a tint with alpha, not anything else).
-fn is_hex6(value: &str) -> bool {
-    value.len() == 7 && value.starts_with('#') && value[1..].bytes().all(|b| b.is_ascii_hexdigit())
-}
-
 /// `look.toml` for a generated look, with the image as its wallpaper.
 /// Without a base it is complete, with `[state]` on (every default). With
 /// one it `extends` the base and writes only what the image decides:
-/// polarity, every palette role, the terminal colors, the wallpaper, and
-/// the base's per-app colors repointed at the new palette ([`repoint`]);
-/// fonts, shape, opacity, effects, the cursor, `[state]` and every other
-/// per-app key come from the base.
+/// polarity, every palette role (the five a base can leave derived carried
+/// from the base's own, [`base::Written::from_base`]), the terminal
+/// colors, the wallpaper, and the base's per-app colors carried onto the
+/// new palette ([`base::carry`]); fonts, shape, effects, the cursor,
+/// `[state]` and every other per-app key come from the base. Opacities
+/// come from the base too (a complete look's bar is [`BAR_OPACITY`]),
+/// unless the generated text would not read on a translucent surface over
+/// any wallpaper; then the least that does is written
+/// ([`crate::contrast::wallpaper::floors`], measured on the look as it
+/// resolves, so a base's own overrides count).
 pub fn look_toml(generated: &Generated, emit: &Emit<'_>) -> String {
+    let unraised = look_toml_with(generated, emit, &Floors::default());
+    let sources = emit.base.as_ref().map(|base| base.sources);
+    let Ok(look) = resolve_text(&unraised, sources) else {
+        // `verify` reports why; nothing to raise on a look that does not
+        // resolve.
+        return unraised;
+    };
+    let floors = crate::contrast::wallpaper::floors(&look);
+    if floors.any() {
+        look_toml_with(generated, emit, &floors)
+    } else {
+        unraised
+    }
+}
+
+/// [`look_toml`] with the opacities `floors` raises.
+fn look_toml_with(generated: &Generated, emit: &Emit<'_>, floors: &Floors) -> String {
     let r = &generated.roles;
+    let written = match &emit.base {
+        Some(b) => base::Written::from_base(&b.look.palette, r),
+        None => base::Written::defaults(r),
+    };
     let quote = |s: &str| format!("\"{s}\"");
     let source = crate::import::sanitize_display(emit.source, 120);
     let description = crate::import::sanitize_display(
@@ -422,13 +369,13 @@ pub fn look_toml(generated: &Generated, emit: &Emit<'_>) -> String {
         out.push_str(&format!("extends = {}\n", quote(base.name)));
     }
     out.push_str("\n[palette]\n");
-    let roles = palette_roles(r);
-    let written = if emit.base.is_some() {
+    let roles = base::palette_roles(r, &written);
+    let first = if emit.base.is_some() {
         &roles[..]
     } else {
         &roles[..6]
     };
-    for (key, value) in written {
+    for (key, value) in first {
         out.push_str(&format!("{key} = {}\n", quote(value)));
     }
     if emit.base.is_none() {
@@ -446,24 +393,47 @@ pub fn look_toml(generated: &Generated, emit: &Emit<'_>) -> String {
         out.push_str(&quote(c));
     }
     out.push_str("]\n");
-    if let Some(base) = &emit.base {
-        for (app, table) in &base.look.apps {
+    if let Some(b) = &emit.base {
+        let mut tables = Vec::new();
+        for (app, table) in &b.look.apps {
             let colors: Vec<(&String, String)> = table
                 .iter()
                 .filter_map(|(key, value)| match value {
-                    toml::Value::String(hex) if is_hex6(hex) => {
-                        Some((key, repoint(key, hex, &base.look.palette, r)))
+                    toml::Value::String(hex) if base::is_hex6(hex) => {
+                        let name = key.strip_prefix("colors.").unwrap_or(key);
+                        Some((key, base::carry(name, hex, &b.look.palette, r)))
                     }
                     _ => None,
                 })
                 .collect();
-            if colors.is_empty() {
-                continue;
+            if !colors.is_empty() {
+                tables.push((app, colors));
             }
+        }
+        // The base's opacities, unless the new text needs one raised. A
+        // base's own `"bar.opacity"` override is the opacity its bar draws
+        // at, so a raised bar is written there too.
+        push_floors(&mut out, floors);
+        let raised = floors.bar;
+        let overrides_bar = b
+            .look
+            .apps
+            .get("scootbar")
+            .is_some_and(|keys| keys.contains_key("bar.opacity"));
+        let bar_override = raised.filter(|_| overrides_bar);
+        let mut bar_written = false;
+        for (app, colors) in tables {
             out.push_str(&format!("\n[apps.{app}]\n"));
             for (key, hex) in colors {
                 out.push_str(&format!("{} = {}\n", quote(key), quote(&hex)));
             }
+            if let Some(opacity) = bar_override.filter(|_| app == "scootbar") {
+                out.push_str(&format!("\"bar.opacity\" = {opacity}\n"));
+                bar_written = true;
+            }
+        }
+        if let Some(opacity) = bar_override.filter(|_| !bar_written) {
+            out.push_str(&format!("\n[apps.scootbar]\n\"bar.opacity\" = {opacity}\n"));
         }
         push_wallpaper(&mut out, emit, r);
         return out;
@@ -471,12 +441,58 @@ pub fn look_toml(generated: &Generated, emit: &Emit<'_>) -> String {
     out.push_str(
         "\n[fonts]\nui = \"DejaVu Sans\"\nsans = \"DejaVu Sans\"\nmono = \"DejaVu Sans Mono\"\nsize = 10\n",
     );
-    out.push_str(&format!("\n[opacity]\nbar = {BAR_OPACITY}\n"));
+    let bar = floors.bar.unwrap_or(BAR_OPACITY);
+    out.push_str(&format!("\n[opacity]\nbar = {bar}\n"));
+    for (key, value) in [("popups", floors.popups), ("terminal", floors.terminal)] {
+        if let Some(value) = value {
+            out.push_str(&format!("{key} = {value}\n"));
+        }
+    }
     out.push_str("\n[shape]\nradius = 10\nring-width = 2\n");
     out.push_str("\n# The interactive-state ladder, every default.\n[state]\n");
     out.push_str("\n[cursor]\ntheme = \"Mocu\"\n");
     push_wallpaper(&mut out, emit, r);
     out
+}
+
+/// The raised opacities as an `[opacity]` table; nothing when none is.
+fn push_floors(out: &mut String, floors: &Floors) {
+    if !floors.any() {
+        return;
+    }
+    out.push_str("\n[opacity]\n");
+    for (key, value) in [
+        ("bar", floors.bar),
+        ("popups", floors.popups),
+        ("terminal", floors.terminal),
+    ] {
+        if let Some(value) = value {
+            out.push_str(&format!("{key} = {value}\n"));
+        }
+    }
+}
+
+/// The bar opacity generated look text draws at, resolved alone or over
+/// `sources` (a base's, or a raised one); `None` when it does not resolve.
+pub fn bar_opacity_of(text: &str, sources: Option<&Sources>) -> Option<f64> {
+    resolve_text(text, sources)
+        .ok()
+        .map(|look| effective_bar_opacity(&look))
+}
+
+/// Parses and resolves look text, alone or over `sources`.
+fn resolve_text(text: &str, sources: Option<&Sources>) -> Result<crate::ResolvedLook, String> {
+    let raw = crate::parse_look_toml(text.as_bytes()).map_err(|errors| {
+        errors
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("; ")
+    })?;
+    let name = raw.name.clone();
+    let mut map = sources.cloned().unwrap_or_default();
+    map.insert(name.clone(), (raw, Origin::Shipped));
+    crate::resolve(&map, &name).map_err(|error| error.to_string())
 }
 
 /// The `[wallpaper]` unit: the image filling the screen, else the
@@ -509,17 +525,15 @@ pub fn verify(text: &str, sources: Option<&Sources>) -> Result<Vec<String>, Stri
     if let Some(error) = crate::validate_apps_allowlist(&raw.apps).into_iter().next() {
         return Err(error.to_string());
     }
-    let name = raw.name.clone();
-    let mut map = sources.cloned().unwrap_or_default();
-    map.insert(name.clone(), (raw, Origin::Shipped));
-    let look = crate::resolve(&map, &name).map_err(|error| error.to_string())?;
+    let look = resolve_text(text, sources)?;
     let report = crate::check_contrast(&look, Origin::Shipped);
     let describe = |p: &crate::ContrastPair| {
         format!(
-            "{} is {} (needs {})",
+            "{} is {} (needs {}){}",
             p.name,
             crate::format_ratio(p.ratio),
-            p.threshold
+            p.threshold,
+            p.hint()
         )
     };
     let refusals: Vec<String> = report.refusals().into_iter().map(describe).collect();

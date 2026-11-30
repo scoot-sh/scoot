@@ -6286,3 +6286,54 @@ fn a_carried_mono_font_is_not_named_in_the_foot_default() {
         std::fs::read_to_string(rendered.join(super::FOOT_DEFAULT)).expect("the foot default");
     assert!(default.contains("\nfont=monospace:size="), "{default}");
 }
+
+#[test]
+fn a_washed_out_translucent_bar_refuses_a_shipped_look_and_warns_every_other() {
+    // The over-any-wallpaper pairs refuse shipped looks only: an installed,
+    // declared or user look whose bar text a bright photo would wash out
+    // still validates (and so applies, installs and syncs) with a warning
+    // that names the opacity to raise to.
+    for (origin, refuses) in [
+        (Origin::Shipped, true),
+        (Origin::Installed, false),
+        (Origin::Declared, false),
+        (Origin::User, false),
+    ] {
+        let scratch = scratch("glass-bar");
+        let root = scratch.path();
+        let sources = root.join("looks");
+        write_look(&sources, "look-glass", "\n[opacity]\nbar = 0.3\n");
+        let catalog = discover_ordered(&[(sources, origin)]);
+        assert!(catalog.find("look-glass").is_some(), "{:?}", catalog.notes);
+        let fonts = root.join("fonts");
+        std::fs::create_dir_all(&fonts).expect("a fonts dir");
+        let checks = FakeChecks::with_fonts(&fonts);
+        let validation =
+            validate_entry(&catalog, "look-glass", &checks, false, None).expect("validatable");
+        let pair = "foreground/bar over any wallpaper";
+        let (hit, other) = if refuses {
+            (&validation.errors, &validation.warnings)
+        } else {
+            (&validation.warnings, &validation.errors)
+        };
+        let line = hit
+            .iter()
+            .find(|line| line.contains(pair))
+            .unwrap_or_else(|| panic!("{origin:?}: {pair} missing from {hit:?}"));
+        assert!(
+            line.contains(": raise [opacity] bar to at least 0."),
+            "{origin:?}: {line}"
+        );
+        assert!(
+            !other.iter().any(|line| line.contains(pair)),
+            "{origin:?}: {other:?}"
+        );
+        if !refuses {
+            assert!(
+                validation.errors.is_empty(),
+                "{origin:?}: {:?}",
+                validation.errors
+            );
+        }
+    }
+}
