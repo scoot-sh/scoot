@@ -476,6 +476,10 @@ export const LAB_APPROXIMATIONS = [
     what: "A scene's shader and terrain3d layers are drawn by the browser's WebGL. The shipped WebP is always baked in headless Chromium's SwiftShader (scripts/wallpapers.cjs); the live lab on a real GPU can differ from it in the last bit of a float (a level here and there), which no eye sees and which never reaches scoot.",
   },
   {
+    id: "default-bar-sample-data",
+    what: "With the built-in default bar (lab.setBarLayout(\"default\")) the lab draws every module of crates/scootbar/default-bar.toml with sample data: four workspaces, a sample window title, Wi-Fi, volume, battery, a playing track, brightness, three tray items. scootbar drops a module whose source is absent and shows the session's own values, so a headless native shot (PROFILE=laptop) has no volume, media, Bluetooth or tray, a wired network icon and its own title and clock. Layout, spacing, colors and opacity match.",
+  },
+  {
     id: "photo-resample",
     what: "A dropped-in photo is scaled by the browser (CSS background-size: cover, the browser's own filter); scootbg fills the output with lanczos3. Edges and fine detail can differ by a few levels, never the colors a surface's text is measured over by more than that. The window glass mock keeps showing the look's own wallpaper under a photo.",
   },

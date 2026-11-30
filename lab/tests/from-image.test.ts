@@ -116,7 +116,7 @@ describe("the look the lab builds", () => {
     // Licensed, as a shipped look must be: then every refusing pair passes.
     expect(validateLook({ ...look, license: "MIT" })).toEqual([])
     expect(checkLookText(exportLook({ ...look, license: "MIT" }), "shipped")).toEqual([])
-    for (const p of scootPairs(resolveLook(look))) expect(p.passWcag, `${p.name} ${p.ratio}`).toBe(true)
+    for (const p of scootPairs(resolveLook(look), look)) expect(p.passWcag, `${p.name} ${p.ratio}`).toBe(true)
     // The ladder's pairs too: foreground on the pressed tint, accent on selected.
     expect(contrastRatio(look.palette.accent!, look.palette.background!)).toBeGreaterThanOrEqual(3)
     // The hued terminal slots stay apart.

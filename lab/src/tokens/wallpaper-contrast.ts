@@ -8,7 +8,22 @@
 
 import { contrastRatio, gradientStops, luminance, parseHex, toHex } from "./color"
 import type { Look } from "./schema"
-import type { ResolvedLook } from "./resolve"
+import { resolveExtends, resolveLook, type ResolvedLook } from "./resolve"
+import type { Origin } from "./validate"
+
+/** Looks by name, for a look that `extends` another. */
+export type Catalog = (name: string) => Look | undefined
+
+/** The look with its `extends` chain merged in (as resolved.rs does), when a catalog is given. */
+function merged(look: Look, catalog?: Catalog): Look {
+  return look.extends && catalog ? resolveExtends(look, catalog) : look
+}
+
+/** The merged look and its resolution (the given one when nothing merged). */
+function resolved(look: Look, r: ResolvedLook, catalog?: Catalog): [Look, ResolvedLook] {
+  const m = merged(look, catalog)
+  return m === look ? [look, r] : [m, resolveLook(m)]
+}
 
 /** An opacity as the byte every scoot surface draws it at (NaN reads opaque). */
 export function alphaByte(opacity: number): number {
@@ -51,8 +66,13 @@ export function legibleOpacity(fill: string, inks: [string, number][]): number |
 const scootbar = (look: Look) => (Object.prototype.hasOwnProperty.call(look.apps, "scootbar") ? look.apps.scootbar! : {})
 const str = (v: unknown) => (typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v) ? v : null)
 
-/** The bar's opacity as scootbar draws it: `"bar.opacity"` wins over `[opacity] bar`. */
-export function effectiveBarOpacity(look: Look, r: ResolvedLook): number {
+/**
+ * The bar's opacity as scootbar draws it (wallpaper.rs `effective_bar_opacity`):
+ * `"bar.opacity"` wins over `[opacity] bar`, both read from the resolved look,
+ * so a base's own override counts for a look that extends it.
+ */
+export function effectiveBarOpacity(look: Look, r: ResolvedLook, catalog?: Catalog): number {
+  ;[look, r] = resolved(look, r, catalog)
   const v = scootbar(look)["bar.opacity"]
   return typeof v === "number" ? v : r.opacity.bar
 }
@@ -79,29 +99,48 @@ export interface WallpaperPair {
   ratio: number
   threshold: number
   refuses: boolean
+  /** For a pair under its bar, what to change (wallpaper.rs `fix_for`). */
+  fix: string | null
 }
 
-/** One pair per text color on each translucent surface (wallpaper.rs `pairs`). */
-export function wallpaperPairs(look: Look, r: ResolvedLook): WallpaperPair[] {
+/** wallpaper.rs `fix_for`. */
+function fixFor(key: string, floor: number | null): string {
+  return floor === null ? "no opacity is enough: move the text color further from the fill" : `raise ${key} to at least ${floor}`
+}
+
+/**
+ * One pair per text color on each translucent surface (wallpaper.rs `pairs`):
+ * `foreground` refuses a shipped look only and warns for every other origin.
+ */
+export function wallpaperPairs(look: Look, r: ResolvedLook, origin: Origin = "shipped", catalog?: Catalog): WallpaperPair[] {
+  ;[look, r] = resolved(look, r, catalog)
+  const refusing = origin === "shipped"
+  let f: Floors | null = null
+  const barKey = Object.prototype.hasOwnProperty.call(scootbar(look), "bar.opacity") ? '[apps.scootbar] "bar.opacity"' : "[opacity] bar"
   const out: WallpaperPair[] = []
-  const push = (name: string, ink: string, fills: [string, string], opacity: number, threshold: number, refuses: boolean) => {
-    const [ratio, bg] = fills.map((f) => worstOverAnyWallpaper(ink, f, opacity)).reduce((a, b) => (b[0] < a[0] ? b : a))
-    out.push({ name, fg: ink, bg, ratio, threshold, refuses })
+  const push = (name: string, ink: string, fills: [string, string], opacity: number, threshold: number, refuses: boolean, surface: "bar" | "popups" | "terminal") => {
+    const [ratio, bg] = fills.map((fill) => worstOverAnyWallpaper(ink, fill, opacity)).reduce((a, b) => (b[0] < a[0] ? b : a))
+    let fix: string | null = null
+    if (ratio < threshold) {
+      f ??= floors(look, r)
+      fix = fixFor(surface === "bar" ? barKey : `[opacity] ${surface}`, f[surface])
+    }
+    out.push({ name, fg: ink, bg, ratio, threshold, refuses: refuses && refusing, fix })
   }
   const bar = effectiveBarOpacity(look, r)
   if (alphaByte(bar) < 255) {
     const b = barColors(look, r)
     const fills = stops(b.background, b.fill)
-    push("foreground/bar over any wallpaper", b.foreground, fills, bar, 4.5, true)
-    push("dim/bar over any wallpaper", b.dim, fills, bar, 3.0, false)
-    if (b.inactive) push("inactive workspace/bar over any wallpaper", b.inactive, fills, bar, 3.0, false)
+    push("foreground/bar over any wallpaper", b.foreground, fills, bar, 4.5, true, "bar")
+    push("dim/bar over any wallpaper", b.dim, fills, bar, 3.0, false, "bar")
+    if (b.inactive) push("inactive workspace/bar over any wallpaper", b.inactive, fills, bar, 3.0, false, "bar")
   }
   const p = r.palette
-  if (alphaByte(r.opacity.terminal) < 255) push("foreground/terminal over any wallpaper", p.foreground, [p.background, p.background], r.opacity.terminal, 4.5, true)
+  if (alphaByte(r.opacity.terminal) < 255) push("foreground/terminal over any wallpaper", p.foreground, [p.background, p.background], r.opacity.terminal, 4.5, true, "terminal")
   if (alphaByte(r.opacity.popups) < 255) {
     const fills = stops(p.surface, r.effects.fill)
-    push("foreground/popup over any wallpaper", p.foreground, fills, r.opacity.popups, 4.5, true)
-    push("dim/popup over any wallpaper", p.dim, fills, r.opacity.popups, 4.5, false)
+    push("foreground/popup over any wallpaper", p.foreground, fills, r.opacity.popups, 4.5, true, "popups")
+    push("dim/popup over any wallpaper", p.dim, fills, r.opacity.popups, 4.5, false, "popups")
   }
   return out
 }
@@ -113,7 +152,8 @@ export interface Floors {
 }
 
 /** wallpaper.rs `floors`: the least opacity each translucent surface needs, where the look's is less. */
-export function floors(look: Look, r: ResolvedLook): Floors {
+export function floors(look: Look, r: ResolvedLook, catalog?: Catalog): Floors {
+  ;[look, r] = resolved(look, r, catalog)
   const raise = (was: number, fills: [string, string], inks: [string, number][]): number | null => {
     if (alphaByte(was) === 255) return null
     let least = 0

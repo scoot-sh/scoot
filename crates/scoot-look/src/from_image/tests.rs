@@ -551,7 +551,7 @@ fn generated_text_stays_legible_on_every_translucent_surface_over_any_wallpaper(
                 !crate::contrast::wallpaper::floors(&child).any(),
                 "{base} {seed}: {text}"
             );
-            let pairs = crate::contrast::wallpaper::pairs(&child, true);
+            let pairs = crate::contrast::wallpaper::pairs(&child, crate::Origin::Shipped);
             for p in pairs {
                 assert!(
                     p.ratio >= p.threshold,

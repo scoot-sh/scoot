@@ -18,6 +18,7 @@
 use super::{ContrastPair, gradient_stops, luminance, ratio};
 use crate::ladder::rgb;
 use crate::resolved::ResolvedLook;
+use crate::schema::Origin;
 
 /// One channel of a fill drawn at `alpha` (out of 255) over `under`:
 /// `(f·a + u·(255 − a) + 127) / 255`, scootui's `Color::mix` and the
@@ -201,19 +202,44 @@ pub fn floors(look: &ResolvedLook) -> Floors {
     }
 }
 
+/// What to change to fix a failing pair on a surface: the least opacity
+/// that passes ([`floors`]), in the key the look draws it from, or, when
+/// no opacity is enough, the text color.
+fn fix_for(key: &str, floor: Option<f64>) -> String {
+    match floor {
+        Some(least) => format!("raise {key} to at least {least}"),
+        None => "no opacity is enough: move the text color further from the fill".to_owned(),
+    }
+}
+
 /// One pair per text color on each translucent surface. `foreground` is
-/// held to 4.5 and refuses like `foreground/background`; the quiet inks
-/// report, at the bars their opaque pairs have (`dim` 3.0 on the bar,
-/// as inactive text; 4.5 on a popup, as `dim/surface`).
-pub(crate) fn pairs(look: &ResolvedLook, refuses: bool) -> Vec<ContrastPair> {
+/// held to 4.5; it refuses a shipped look and warns for every other origin
+/// (an installed, declared or user look keeps applying, as it did before
+/// these pairs existed). The quiet inks always only report, at the bars
+/// their opaque pairs have (`dim` 3.0 on the bar, as inactive text; 4.5 on
+/// a popup, as `dim/surface`). A pair under its bar carries the fix
+/// (`ContrastPair::fix`): the opacity that passes, from [`floors`].
+pub(crate) fn pairs(look: &ResolvedLook, origin: Origin) -> Vec<ContrastPair> {
+    let refuses = origin == Origin::Shipped;
     let mut out = Vec::new();
+    // Computed only once a pair fails, and once per look.
+    let mut floors_once: Option<Floors> = None;
     let mut push = |name: &'static str,
                     ink: &str,
                     fills: &[String; 2],
                     opacity: f64,
                     threshold: f64,
-                    refuses: bool| {
+                    refuses: bool,
+                    surface: Surface| {
         if let Some((ratio, background)) = worst_on(ink, fills, opacity) {
+            let fix = (ratio < threshold).then(|| {
+                let f = *floors_once.get_or_insert_with(|| floors(look));
+                match surface {
+                    Surface::Bar => fix_for(bar_key(look), f.bar),
+                    Surface::Terminal => fix_for("[opacity] terminal", f.terminal),
+                    Surface::Popups => fix_for("[opacity] popups", f.popups),
+                }
+            });
             out.push(ContrastPair {
                 name,
                 foreground: ink.to_owned(),
@@ -221,6 +247,7 @@ pub(crate) fn pairs(look: &ResolvedLook, refuses: bool) -> Vec<ContrastPair> {
                 ratio,
                 threshold,
                 refuses,
+                fix,
             });
         }
     };
@@ -235,6 +262,7 @@ pub(crate) fn pairs(look: &ResolvedLook, refuses: bool) -> Vec<ContrastPair> {
             bar,
             4.5,
             refuses,
+            Surface::Bar,
         );
         push(
             "dim/bar over any wallpaper",
@@ -243,6 +271,7 @@ pub(crate) fn pairs(look: &ResolvedLook, refuses: bool) -> Vec<ContrastPair> {
             bar,
             3.0,
             false,
+            Surface::Bar,
         );
         if let Some(inactive) = inactive_color(look) {
             push(
@@ -252,6 +281,7 @@ pub(crate) fn pairs(look: &ResolvedLook, refuses: bool) -> Vec<ContrastPair> {
                 bar,
                 3.0,
                 false,
+                Surface::Bar,
             );
         }
     }
@@ -266,6 +296,7 @@ pub(crate) fn pairs(look: &ResolvedLook, refuses: bool) -> Vec<ContrastPair> {
             terminal,
             4.5,
             refuses,
+            Surface::Terminal,
         );
     }
     let popups = look.opacity.popups;
@@ -278,6 +309,7 @@ pub(crate) fn pairs(look: &ResolvedLook, refuses: bool) -> Vec<ContrastPair> {
             popups,
             4.5,
             refuses,
+            Surface::Popups,
         );
         push(
             "dim/popup over any wallpaper",
@@ -286,9 +318,32 @@ pub(crate) fn pairs(look: &ResolvedLook, refuses: bool) -> Vec<ContrastPair> {
             popups,
             4.5,
             false,
+            Surface::Popups,
         );
     }
     out
+}
+
+/// Which translucent surface a pair is on, for its fix.
+#[derive(Clone, Copy)]
+enum Surface {
+    Bar,
+    Terminal,
+    Popups,
+}
+
+/// The key the bar's opacity is drawn from: a `"bar.opacity"` override
+/// wins over `[opacity] bar` ([`effective_bar_opacity`]).
+fn bar_key(look: &ResolvedLook) -> &'static str {
+    let overridden = look
+        .apps
+        .get("scootbar")
+        .is_some_and(|keys| keys.contains_key("bar.opacity"));
+    if overridden {
+        "[apps.scootbar] \"bar.opacity\""
+    } else {
+        "[opacity] bar"
+    }
 }
 
 #[cfg(test)]

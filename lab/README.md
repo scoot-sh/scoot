@@ -235,7 +235,7 @@ for id in busy bright dark saturated foggy portrait; do
       sh scripts/default-desktop-shot.sh $look /tmp/shots/$id
   done
 done
-node lab/scripts/photo-contrast.mjs /tmp/shots/*      # exits 1 on any failing ink
+node lab/scripts/photo-contrast.mjs /tmp/shots/*      # exits 1 on any failing ink or missing text
 ```
 
 `photo-contrast.mjs` ([`src/photo/measure.ts`](src/photo/measure.ts))
@@ -245,7 +245,11 @@ without, a per-tile fit of one against the other gives the backdrop under
 each glyph (and the surface's real opacity), and each text color is held
 to its bar (4.5:1 for `foreground`, 3:1 for the bar's quiet inks, 4.5:1
 for `dim` on the floating surfaces) against the worst backdrop beside its
-glyphs. On a gradient (a card's app wash) the tile fit reads the backdrop
+glyphs. It fails closed: a surface the run should have but does not (no bar,
+an empty diff for the cards or the launcher, no center) fails, and so does a
+surface that shows too little `foreground` text (at least 4 marks on the
+bar, 20 on a window or the cards, 10 on the launcher and the center), since
+text that fades into its backdrop stops being found at all. On a gradient (a card's app wash) the tile fit reads the backdrop
 to within about 0.05 of a ratio.
 
 ## Designing with an agent

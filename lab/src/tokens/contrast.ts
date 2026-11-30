@@ -8,6 +8,7 @@ import { apca, contrastRatio, gradientStops } from "./color"
 import type { ResolvedLook } from "./resolve"
 import type { Look } from "./schema"
 import { wallpaperPairs } from "./wallpaper-contrast"
+import type { Origin } from "./validate"
 
 export interface ContrastPair {
   name: string
@@ -49,9 +50,9 @@ const WALLPAPER_LC: Record<string, number> = { foreground: 75, dim: 45, "inactiv
  * itself (its per-app overrides), the translucent surfaces' text over any
  * wallpaper too (contrast/wallpaper.rs).
  */
-export function scootPairs(r: ResolvedLook, look?: Look): ContrastPair[] {
+export function scootPairs(r: ResolvedLook, look?: Look, origin: Origin = "shipped"): ContrastPair[] {
   const wall = look
-    ? wallpaperPairs(look, r).map((w) => pair(w.name, w.fg, w.bg, w.threshold, WALLPAPER_LC[w.name.split("/")[0]!] ?? 60, "translucent surface over any wallpaper", w.refuses))
+    ? wallpaperPairs(look, r, origin).map((w) => pair(w.name, w.fg, w.bg, w.threshold, WALLPAPER_LC[w.name.split("/")[0]!] ?? 60, "translucent surface over any wallpaper", w.refuses))
     : []
   return [...solidPairs(r), ...wall]
 }

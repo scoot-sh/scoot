@@ -257,18 +257,20 @@ pub fn validate_entry(
     let report = check_contrast(&merged, entry.origin);
     for refusal in report.refusals() {
         validation.errors.push(format!(
-            "{} is {} (needs {})",
+            "{} is {} (needs {}){}",
             refusal.name,
             scoot_look::format_ratio(refusal.ratio),
-            refusal.threshold
+            refusal.threshold,
+            refusal.hint()
         ));
     }
     for warning in report.warnings() {
         validation.warnings.push(format!(
-            "{} is {} (needs {})",
+            "{} is {} (needs {}){}",
             warning.name,
             scoot_look::format_ratio(warning.ratio),
-            warning.threshold
+            warning.threshold,
+            warning.hint()
         ));
     }
     // Effectful refusals land in `errors`, not in `Err`, so `--json`
@@ -384,18 +386,20 @@ pub fn validate_dir(
     let report = check_contrast(&merged, origin);
     for refusal in report.refusals() {
         validation.errors.push(format!(
-            "{} is {} (needs {})",
+            "{} is {} (needs {}){}",
             refusal.name,
             scoot_look::format_ratio(refusal.ratio),
-            refusal.threshold
+            refusal.threshold,
+            refusal.hint()
         ));
     }
     for warning in report.warnings() {
         validation.warnings.push(format!(
-            "{} is {} (needs {})",
+            "{} is {} (needs {}){}",
             warning.name,
             scoot_look::format_ratio(warning.ratio),
-            warning.threshold
+            warning.threshold,
+            warning.hint()
         ));
     }
     if let Ok(inputs) = check_inputs(&chain, &merged, checks, &mut validation) {
@@ -3339,10 +3343,11 @@ pub fn apply_with_live(
     let mut contrast_errors = Vec::new();
     for refusal in contrast.refusals() {
         contrast_errors.push(format!(
-            "{} is {} (needs {})",
+            "{} is {} (needs {}){}",
             refusal.name,
             scoot_look::format_ratio(refusal.ratio),
-            refusal.threshold
+            refusal.threshold,
+            refusal.hint()
         ));
     }
     if !contrast_errors.is_empty() {
@@ -3353,10 +3358,11 @@ pub fn apply_with_live(
     }
     for warning in contrast.warnings() {
         report.notes.push(format!(
-            "contrast: {} is {} (needs {})",
+            "contrast: {} is {} (needs {}){}",
             warning.name,
             scoot_look::format_ratio(warning.ratio),
-            warning.threshold
+            warning.threshold,
+            warning.hint()
         ));
     }
     let mut validation = Validation::default();

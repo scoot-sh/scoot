@@ -529,10 +529,11 @@ pub fn verify(text: &str, sources: Option<&Sources>) -> Result<Vec<String>, Stri
     let report = crate::check_contrast(&look, Origin::Shipped);
     let describe = |p: &crate::ContrastPair| {
         format!(
-            "{} is {} (needs {})",
+            "{} is {} (needs {}){}",
             p.name,
             crate::format_ratio(p.ratio),
-            p.threshold
+            p.threshold,
+            p.hint()
         )
     };
     let refusals: Vec<String> = report.refusals().into_iter().map(describe).collect();

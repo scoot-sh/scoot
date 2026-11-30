@@ -184,7 +184,8 @@ It replaced Moonrise (see the verdict).
 Alpine dusk: navy (`#151b2e`), a rose-peach accent (`#ffb199`), a frosted
 pill bar. Wallpaper: a snow peak lit rose by the last light, a crescent moon
 and stars, two rows of pines, and one cabin with its windows lit. Natively
-foot at 0.88 over the scene and the bar at 0.68, the least that keeps its
+foot is opaque (the look sets no `terminal` opacity, so 1.0) and the bar
+is at 0.68, the least that keeps its
 text and inactive workspaces legible over any wallpaper (it was 0.55,
 which a bright photo washed out to 3.5:1); aspirational adds baked glass
 under the bar and the windows.

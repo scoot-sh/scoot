@@ -82,6 +82,25 @@ describe("measureSurface", () => {
     expect(v.inks[0]!.pass).toBe(false)
   })
 
+  it("fails closed when the text fades into the backdrop (the vanishing-ink case)", () => {
+    // White text on a dark fill so translucent over a white wallpaper that
+    // the text is no longer told from it: at 40/255 and 20/255 no glyph is
+    // found at all. Without a required count that read as a pass on
+    // nothing measured; with one (as photo-contrast.mjs requires of the
+    // bar's foreground) it fails.
+    const white = image(240, 40, () => [250, 250, 250])
+    for (const [alpha, pass] of [[255, true], [90, false], [40, false], [20, false]] as const) {
+      const shot = image(240, 40, (x, y) => {
+        if (y < 4 || y >= 32) return [250, 250, 250]
+        if (y >= 10 && y < 22 && x % 12 < 2 && x > 4 && x < 236) return ink
+        return [0, 1, 2].map((c) => blend(fill[c]!, 250, alpha)) as [number, number, number]
+      })
+      const v = measureSurface(shot, white, rect, [{ name: "foreground", rgb: ink, threshold: 4.5, min: 4 }])
+      expect(v.inks[0]!.pass, `alpha ${alpha}: ${v.inks[0]!.marks} marks`).toBe(pass)
+      if (alpha <= 40) expect(v.inks[0]!.missing, `alpha ${alpha}`).toBe(true)
+    }
+  })
+
   it("an opaque surface measures the same over any wallpaper", () => {
     const a = measureSurface(composite(under, fill, 255, ink, rect), under, rect, [{ name: "foreground", rgb: ink, threshold: 4.5 }])
     const other = image(240, 40, (x, y) => [(x * 7) & 255, (y * 11) & 255, 128])

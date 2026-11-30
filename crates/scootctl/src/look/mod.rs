@@ -1637,6 +1637,7 @@ fn run_show(look: &Look, name: &str) -> Result<(), String> {
                 "ratio": pair.ratio,
                 "threshold": pair.threshold,
                 "refuses": pair.refuses,
+                "fix": pair.fix,
             })
         })
         .collect();
@@ -1645,10 +1646,11 @@ fn run_show(look: &Look, name: &str) -> Result<(), String> {
         .iter()
         .map(|warning| {
             format!(
-                "{} is {} (needs {})",
+                "{} is {} (needs {}){}",
                 warning.name,
                 scoot_look::format_ratio(warning.ratio),
-                warning.threshold
+                warning.threshold,
+                warning.hint()
             )
         })
         .collect();
@@ -1657,10 +1659,11 @@ fn run_show(look: &Look, name: &str) -> Result<(), String> {
         .iter()
         .map(|refusal| {
             format!(
-                "{} is {} (needs {})",
+                "{} is {} (needs {}){}",
                 refusal.name,
                 scoot_look::format_ratio(refusal.ratio),
-                refusal.threshold
+                refusal.threshold,
+                refusal.hint()
             )
         })
         .collect();

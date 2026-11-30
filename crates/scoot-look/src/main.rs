@@ -62,6 +62,9 @@ fn usage() -> ! {
         "  scoot-look import-base16 <file> [--name NAME] [--extends LOOK] [--out <dir>] [--origin shipped|declared|user|installed]"
     );
     eprintln!("  scoot-look from-pixels <file.ppm> [--dark|--light] [--name NAME] [--toml]");
+    eprintln!(
+        "  scoot-look contrast <dir> [--origin shipped|declared|user|installed] [--name NAME]"
+    );
     std::process::exit(2);
 }
 
@@ -261,8 +264,63 @@ fn main() {
             }
             from_pixels(Path::new(&file), polarity, &name, toml);
         }
+        "contrast" => {
+            let dir = args.next().unwrap_or_else(|| usage());
+            let mut origin = Origin::User;
+            let mut name: Option<String> = None;
+            while let Some(flag) = args.next() {
+                match flag.as_str() {
+                    "--origin" => origin = parse_origin(&args.next().unwrap_or_else(|| usage())),
+                    "--name" => name = Some(args.next().unwrap_or_else(|| usage())),
+                    _ => usage(),
+                }
+            }
+            contrast_dir(Path::new(&dir), origin, name.as_deref());
+        }
         _ => usage(),
     }
+}
+
+/// `contrast`: every contrast pair of a single-file look (no `extends`)
+/// and the least opacity each translucent surface needs, as one JSON
+/// document on stdout. The design lab's parity test compares its port
+/// against this.
+fn contrast_dir(dir: &Path, origin: Origin, explicit_name: Option<&str>) {
+    let (raw, _) = load_raw(dir, explicit_name);
+    if raw.extends.is_some() {
+        eprintln!("error: `contrast` takes a look without `extends` (resolve the catalog first)");
+        std::process::exit(1);
+    }
+    let map = BTreeMap::from([(raw.name.clone(), (raw.clone(), origin))]);
+    let look = match resolve(&map, &raw.name) {
+        Ok(look) => look,
+        Err(error) => {
+            eprintln!("error: {error}");
+            std::process::exit(1);
+        }
+    };
+    let report = check_contrast(&look, origin);
+    let floors = scoot_look::contrast::wallpaper::floors(&look);
+    let pairs: Vec<serde_json::Value> = report
+        .pairs
+        .iter()
+        .map(|p| {
+            serde_json::json!({
+                "name": p.name,
+                "foreground": p.foreground,
+                "background": p.background,
+                "ratio": p.ratio,
+                "threshold": p.threshold,
+                "refuses": p.refuses,
+                "fix": p.fix,
+            })
+        })
+        .collect();
+    let doc = serde_json::json!({
+        "pairs": pairs,
+        "floors": { "bar": floors.bar, "popups": floors.popups, "terminal": floors.terminal },
+    });
+    println!("{doc}");
 }
 
 /// `from-pixels`: the generation over a pixel map, as JSON or `look.toml`.
@@ -365,18 +423,20 @@ fn validate_dir(dir: &Path, origin: Origin, explicit_name: Option<&str>, trust: 
                 let report = check_contrast(&look, origin);
                 for w in report.warnings() {
                     eprintln!(
-                        "warning: {} is {} (bar {})",
+                        "warning: {} is {} (bar {}){}",
                         w.name,
                         format_ratio(w.ratio),
-                        w.threshold
+                        w.threshold,
+                        w.hint()
                     );
                 }
                 for r in report.refusals() {
                     eprintln!(
-                        "error: {} is {} (bar {})",
+                        "error: {} is {} (bar {}){}",
                         r.name,
                         format_ratio(r.ratio),
-                        r.threshold
+                        r.threshold,
+                        r.hint()
                     );
                     failed = true;
                 }
@@ -656,10 +716,11 @@ fn build_dir(
     if !report.refusals().is_empty() {
         for r in report.refusals() {
             eprintln!(
-                "error: {} is {} (bar {})",
+                "error: {} is {} (bar {}){}",
                 r.name,
                 format_ratio(r.ratio),
-                r.threshold
+                r.threshold,
+                r.hint()
             );
         }
         std::process::exit(1);
@@ -857,18 +918,20 @@ fn import_scheme(
                 let report = check_contrast(&look, origin);
                 for w in report.warnings() {
                     eprintln!(
-                        "warning: {} is {} (bar {})",
+                        "warning: {} is {} (bar {}){}",
                         w.name,
                         format_ratio(w.ratio),
-                        w.threshold
+                        w.threshold,
+                        w.hint()
                     );
                 }
                 for r in report.refusals() {
                     eprintln!(
-                        "error: {} is {} (bar {})",
+                        "error: {} is {} (bar {}){}",
                         r.name,
                         format_ratio(r.ratio),
-                        r.threshold
+                        r.threshold,
+                        r.hint()
                     );
                     failed = true;
                 }

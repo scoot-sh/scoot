@@ -30,7 +30,13 @@ if (!dirs.length) {
   process.exit(2)
 }
 
-const ink = (name, hex, threshold) => ({ name, rgb: hexRgb(hex), threshold })
+const ink = (name, hex, threshold, min) => ({ name, rgb: hexRgb(hex), threshold, min })
+// The fewest foreground marks each surface must show (src/photo/measure.ts
+// `Ink.min`): text that fades into its backdrop is no longer found at all,
+// so finding too little of it fails instead of passing on nothing. Every
+// zero-config surface draws far more than this (the clock alone is several
+// glyphs; each card a title, a body and a meta line).
+const MIN_MARKS = { bar: 4, window: 20, cards: 20, launcher: 10, center: 10 }
 const fmt = (r) => (r === Infinity ? "-" : (Math.floor(r * 100 + 1e-9) / 100).toFixed(2))
 
 const rows = []
@@ -43,19 +49,27 @@ for (const dir of dirs) {
     const toml = existsSync(join(dir, `${look}-m-look.toml`)) ? readFileSync(join(dir, `${look}-m-look.toml`), "utf8") : ""
     const p = geo.resolved.palette
     const inactive = /"workspaces\.inactive-color"\s*=\s*"(#[0-9a-fA-F]{6})"/.exec(toml)?.[1] ?? p.dim
-    const barInks = [ink("foreground", p.foreground, 4.5), ink("dim", p.dim, 3), ink("inactive", inactive, 3), ink("accent", p.accent, 3)]
-    const floatInks = [ink("foreground", p.foreground, 4.5), ink("dim", p.dim, 4.5)]
-    const termInks = [ink("foreground", p.foreground, 4.5)]
+    const barInks = [ink("foreground", p.foreground, 4.5, MIN_MARKS.bar), ink("dim", p.dim, 3), ink("inactive", inactive, 3), ink("accent", p.accent, 3)]
+    const floatInks = (min) => [ink("foreground", p.foreground, 4.5, min), ink("dim", p.dim, 4.5)]
+    const termInks = [ink("foreground", p.foreground, 4.5, MIN_MARKS.window)]
     const shots = Object.fromEntries(["m-bare", "m-base", "m-cards", "desktop", "m-launch-gone", "center", "m-empty-base", "m-empty-cards", "m-empty-launch"].map((n) => [n, img(n)]))
     const W = geo.width, H = geo.height
     const bar = geo.bar?.outputs?.[0]?.bar
     const surfaces = []
+    // A surface the run should have and has not is a failure, never a skip.
+    const gone = (name, why) => {
+      failed = true
+      rows.push({ dir, look, surface: name, alpha: NaN, ink: "(surface)", threshold: 0, marks: 0, measured: Infinity, bound: Infinity, backdrop: null, pass: false, why })
+    }
+    if (!bar) gone("bar", "no bar in the layout reply")
     if (bar) {
       const corner = { corner: Math.min(24, bar.height) }
       surfaces.push(["bar", "m-base", "m-bare", bar, barInks, corner])
       surfaces.push(["bar (empty workspace)", "m-empty-base", "m-bare", bar, barInks, corner])
     }
-    for (const w of geo.windows.windows.filter((w) => w.visible)) {
+    const visible = geo.windows.windows.filter((w) => w.visible)
+    if (!visible.length) gone("windows", "no visible window")
+    for (const w of visible) {
       const inset = 4
       surfaces.push([`window ${w.app_id}`, "m-base", "m-bare", { x: w.rect.x + inset, y: w.rect.y + inset, width: w.rect.width - 2 * inset, height: w.rect.height - 2 * inset }, termInks, { corner: 24 }])
     }
@@ -73,24 +87,24 @@ for (const dir of dirs) {
     const cardBox = diffBox(shots["m-empty-cards"], shots["m-empty-base"], right)
     const launchBox = diffBox(shots["m-empty-launch"], shots["m-empty-cards"], middle)
     if (cardBox) {
-      surfaces.push(["cards", "m-cards", "m-base", cardBox, floatInks, popupBody])
-      surfaces.push(["cards (empty workspace)", "m-empty-cards", "m-empty-base", cardBox, floatInks, popupBody])
-    }
+      surfaces.push(["cards", "m-cards", "m-base", cardBox, floatInks(MIN_MARKS.cards), popupBody])
+      surfaces.push(["cards (empty workspace)", "m-empty-cards", "m-empty-base", cardBox, floatInks(MIN_MARKS.cards), popupBody])
+    } else gone("cards", "the cards shot does not differ from the one under it")
     if (launchBox) {
-      surfaces.push(["launcher", "desktop", "m-cards", launchBox, floatInks, popupBody])
-      surfaces.push(["launcher (empty workspace)", "m-empty-launch", "m-empty-cards", launchBox, floatInks, popupBody])
-    }
+      surfaces.push(["launcher", "desktop", "m-cards", launchBox, floatInks(MIN_MARKS.launcher), popupBody])
+      surfaces.push(["launcher (empty workspace)", "m-empty-launch", "m-empty-cards", launchBox, floatInks(MIN_MARKS.launcher), popupBody])
+    } else gone("launcher", "the launcher shot does not differ from the one under it")
     if (geo.center?.origin && geo.center?.size) {
       const [x, y] = geo.center.origin
       const [w, h] = geo.center.size
-      surfaces.push(["center", "center", "m-base", { x, y, width: w, height: h }, floatInks, { minAlpha: popupBody.minAlpha, corner: 24 }])
-    }
+      surfaces.push(["center", "center", "m-base", { x, y, width: w, height: h }, floatInks(MIN_MARKS.center), { minAlpha: popupBody.minAlpha, corner: 24 }])
+    } else gone("center", "no center geometry")
     for (const [name, shot, under, rect, inks, opts = {}] of surfaces) {
       const v = measureSurface(shots[shot], shots[under], rect, inks, opts)
       for (const k of v.inks) {
-        if (!k.marks) continue
+        if (!k.marks && !k.missing) continue
         if (!k.pass) failed = true
-        rows.push({ dir, look, surface: name, alpha: v.alpha, ink: k.ink.name, threshold: k.ink.threshold, marks: k.marks, measured: k.measured, bound: k.bound, backdrop: k.boundBackdrop, pass: k.pass })
+        rows.push({ dir, look, surface: name, alpha: v.alpha, ink: k.ink.name, threshold: k.ink.threshold, marks: k.marks, measured: k.measured, bound: k.bound, backdrop: k.boundBackdrop, pass: k.pass, why: k.missing ? `${k.marks} marks, needs ${k.ink.min}` : undefined })
       }
       const worstOther = v.other.reduce((a, m) => (m.ratio < a.ratio ? m : a), { ratio: Infinity })
       if (v.other.length) rows.push({ dir, look, surface: name, alpha: v.alpha, ink: "other marks", threshold: 3, marks: v.other.length, measured: worstOther.ratio, bound: worstOther.ratio, backdrop: worstOther.backdropRgb ?? null, where: worstOther.bbox, pass: true, info: true })
@@ -101,6 +115,6 @@ for (const dir of dirs) {
 const pad = (s, n) => String(s).padEnd(n)
 console.log([pad("dir", 28), pad("look", 11), pad("surface", 28), pad("alpha", 6), pad("ink", 12), pad("bar", 4), pad("marks", 6), pad("measured", 9), pad("bound", 7), "verdict"].join(" "))
 for (const r of rows)
-  console.log([pad(r.dir.split("/").slice(-1)[0], 28), pad(r.look, 11), pad(r.surface, 28), pad(Number.isFinite(r.alpha) ? r.alpha.toFixed(2) : "-", 6), pad(r.ink, 12), pad(r.threshold, 4), pad(r.marks, 6), pad(fmt(r.measured), 9), pad(fmt(r.bound), 7), r.info ? "(info)" : r.pass ? "ok" : "FAIL"].join(" "))
+  console.log([pad(r.dir.split("/").slice(-1)[0], 28), pad(r.look, 11), pad(r.surface, 28), pad(Number.isFinite(r.alpha) ? r.alpha.toFixed(2) : "-", 6), pad(r.ink, 12), pad(r.threshold, 4), pad(r.marks, 6), pad(fmt(r.measured), 9), pad(fmt(r.bound), 7), r.info ? "(info)" : r.pass ? "ok" : r.why ? `FAIL (${r.why})` : "FAIL"].join(" "))
 if (jsonOut) writeFileSync(jsonOut, JSON.stringify(rows, null, 1) + "\n")
 process.exit(failed ? 1 : 0)

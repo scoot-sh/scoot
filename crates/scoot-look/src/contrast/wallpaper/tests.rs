@@ -14,7 +14,10 @@ fn look(extra: &str, origin: Origin) -> ResolvedLook {
 }
 
 fn names(look: &ResolvedLook) -> Vec<&'static str> {
-    pairs(look, true).iter().map(|p| p.name).collect()
+    pairs(look, Origin::Shipped)
+        .iter()
+        .map(|p| p.name)
+        .collect()
 }
 
 #[test]
@@ -102,7 +105,7 @@ fn each_translucent_surface_adds_its_pairs() {
             "dim/popup over any wallpaper",
         ]
     );
-    let refusing: Vec<_> = pairs(&look, true)
+    let refusing: Vec<_> = pairs(&look, Origin::Shipped)
         .into_iter()
         .filter(|p| p.refuses)
         .map(|p| p.name)
@@ -115,7 +118,12 @@ fn each_translucent_surface_adds_its_pairs() {
             "foreground/popup over any wallpaper",
         ]
     );
-    assert!(pairs(&look, false).iter().all(|p| !p.refuses));
+    for origin in [Origin::Installed, Origin::Declared, Origin::User] {
+        assert!(
+            pairs(&look, origin).iter().all(|p| !p.refuses),
+            "{origin:?}"
+        );
+    }
 }
 
 #[test]
@@ -134,7 +142,10 @@ fn the_bar_override_and_the_inactive_color_count() {
             "inactive workspace/bar over any wallpaper",
         ]
     );
-    let inactive = pairs(&look, true).into_iter().last().expect("a pair");
+    let inactive = pairs(&look, Origin::Shipped)
+        .into_iter()
+        .last()
+        .expect("a pair");
     assert_eq!(inactive.foreground, "#777777");
 }
 
@@ -159,5 +170,71 @@ fn a_translucent_bar_over_white_refuses_a_shipped_look_and_warns_a_user_one() {
             .warnings()
             .iter()
             .any(|p| p.name == "foreground/bar over any wallpaper")
+    );
+}
+
+/// Frostline as it shipped before this check (bar 0.55), resolved under
+/// `origin`.
+fn frostline_at_055(origin: Origin) -> ResolvedLook {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../looks/frostline/look.toml");
+    let text = std::fs::read_to_string(path).expect("frostline's look.toml");
+    let text = text.replacen("\nbar = 0.68\n", "\nbar = 0.55\n", 1);
+    assert!(
+        text.contains("\nbar = 0.55\n"),
+        "the premise: frostline's bar line"
+    );
+    let raw = parse_look_toml(text.as_bytes()).expect("parses");
+    let map = BTreeMap::from([("frostline".to_string(), (raw, origin))]);
+    resolve(&map, "frostline").expect("resolves")
+}
+
+#[test]
+fn an_installed_frostline_at_055_warns_with_the_fix_and_a_shipped_one_refuses() {
+    let shipped = crate::contrast::check(&frostline_at_055(Origin::Shipped), Origin::Shipped);
+    let refused: Vec<_> = shipped.refusals().into_iter().map(|p| p.name).collect();
+    assert_eq!(refused, ["foreground/bar over any wallpaper"]);
+    for origin in [Origin::Installed, Origin::Declared, Origin::User] {
+        let report = crate::contrast::check(&frostline_at_055(origin), origin);
+        assert!(report.refusals().is_empty(), "{origin:?}");
+        let warned: Vec<_> = report
+            .warnings()
+            .into_iter()
+            .filter(|p| p.name.ends_with("over any wallpaper"))
+            .collect();
+        assert_eq!(warned.len(), 3, "{origin:?}: foreground, dim and inactive");
+        for pair in warned {
+            assert_eq!(
+                pair.hint(),
+                ": raise [opacity] bar to at least 0.68",
+                "{origin:?} {}",
+                pair.name
+            );
+        }
+    }
+}
+
+#[test]
+fn the_fix_names_the_key_the_bar_draws_from() {
+    let glass = look(
+        "[opacity]\nbar = 1.0\n[apps.scootbar]\n\"bar.opacity\" = 0.3",
+        Origin::Installed,
+    );
+    let pair = pairs(&glass, Origin::Installed)
+        .into_iter()
+        .find(|p| p.name == "foreground/bar over any wallpaper")
+        .expect("measured");
+    assert!(
+        pair.hint()
+            .starts_with(": raise [apps.scootbar] \"bar.opacity\" to at least 0."),
+        "{}",
+        pair.hint()
+    );
+    // A passing pair names no fix.
+    let opaque = look("[opacity]\nbar = 0.99", Origin::Installed);
+    assert!(
+        pairs(&opaque, Origin::Installed)
+            .iter()
+            .all(|p| p.ratio < p.threshold || p.fix.is_none())
     );
 }

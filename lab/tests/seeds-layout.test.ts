@@ -21,7 +21,7 @@ describe("seed generator", () => {
       it(`${seed.base}/${seed.accent} @${contrast} passes every refusing pair`, () => {
         const { look } = generateFromSeeds({ ...seed, contrast })
         expect(validateLook(look)).toEqual([])
-        for (const pair of scootPairs(resolveLook(look)).filter((p) => p.refuses)) expect(pair.passWcag, `${pair.name} ${pair.ratio}`).toBe(true)
+        for (const pair of scootPairs(resolveLook(look), look).filter((p) => p.refuses)) expect(pair.passWcag, `${pair.name} ${pair.ratio}`).toBe(true)
       })
 
   it("polarity follows the base", () => {

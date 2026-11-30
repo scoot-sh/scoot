@@ -218,10 +218,11 @@ pub fn apply_watched_dir(
     let mut contrast_errors = Vec::new();
     for refusal in contrast.refusals() {
         contrast_errors.push(format!(
-            "{} is {} (needs {})",
+            "{} is {} (needs {}){}",
             refusal.name,
             scoot_look::format_ratio(refusal.ratio),
-            refusal.threshold
+            refusal.threshold,
+            refusal.hint()
         ));
     }
     if !contrast_errors.is_empty() {
@@ -232,10 +233,11 @@ pub fn apply_watched_dir(
     }
     for warning in contrast.warnings() {
         report.notes.push(format!(
-            "contrast: {} is {} (needs {})",
+            "contrast: {} is {} (needs {}){}",
             warning.name,
             scoot_look::format_ratio(warning.ratio),
-            warning.threshold
+            warning.threshold,
+            warning.hint()
         ));
     }
     let mut validation = Validation::default();

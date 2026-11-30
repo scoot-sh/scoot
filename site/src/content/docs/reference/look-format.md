@@ -326,28 +326,37 @@ measured against the worst wallpaper there is: the fill at its opacity
 over white, over black, or over the gray that brings it closest to the
 ink. The pairs:
 
-| Pair | Bar | Refuses |
-|---|---|---|
-| `foreground/bar over any wallpaper` | 4.5 | yes |
-| `dim/bar over any wallpaper` | 3.0 | no |
-| `inactive workspace/bar over any wallpaper` (when `workspaces.inactive-color` is set) | 3.0 | no |
-| `foreground/terminal over any wallpaper` | 4.5 | yes |
-| `foreground/popup over any wallpaper` | 4.5 | yes |
-| `dim/popup over any wallpaper` | 4.5 | no |
+| Pair | Bar | Shipped looks | Installed, declared and user looks |
+|---|---|---|---|
+| `foreground/bar over any wallpaper` | 4.5 | refused | warning |
+| `dim/bar over any wallpaper` | 3.0 | warning | warning |
+| `inactive workspace/bar over any wallpaper` (when `workspaces.inactive-color` is set) | 3.0 | warning | warning |
+| `foreground/terminal over any wallpaper` | 4.5 | refused | warning |
+| `foreground/popup over any wallpaper` | 4.5 | refused | warning |
+| `dim/popup over any wallpaper` | 4.5 | warning | warning |
+
+So `scoot look apply`, `install` and `sync` never refuse an installed or
+declared look for these pairs; they print the warning and apply it.
 
 The bar's colors include its `[apps.scootbar]` overrides and its
 `gradient` fill (the worse stop). An opaque surface adds no pairs: the
 pairs above already cover it.
 
-To keep a translucent surface, darken (or, on a light look, lighten)
-its fill, move its text further from it, or raise the opacity. For
-example, afterglow's bar at 0.8 holds `foreground` at 8.41 and `dim` at
-3.03 over white; frostline's at 0.68 holds them at 5.45 and 3.00.
+Each message names the least opacity that passes, in the key the surface
+draws from (`[opacity] bar`, `[apps.scootbar] "bar.opacity"`,
+`[opacity] popups` or `[opacity] terminal`). When no opacity is enough,
+it says to move the text color further from the fill. For example,
+afterglow's bar at 0.8 holds `foreground` at 8.41 and `dim` at 3.03 over
+white; frostline's at 0.68 holds them at 5.45 and 3.00.
 
-> **Symptom:** `foreground/bar over any wallpaper is 3.54 (bar 4.5)`.
-> The bar is translucent enough that a white wallpaper (a bright photo)
-> washes out its text. Raise `[opacity] bar` until the pair passes;
-> `scoot look show NAME` prints the ratio.
+> **Symptom:** `scoot look validate`, `apply`, `install` or `sync` prints
+> `warning: NAME: foreground/bar over any wallpaper is 3.54 (needs 4.5):
+> raise [opacity] bar to at least 0.68` (`apply` and `sync` print it as
+> `note: contrast: foreground/bar over any wallpaper is 3.54 (needs 4.5): …`;
+> `scoot-look validate` says `(bar 4.5)` for `(needs 4.5)`). A bright wallpaper, such as a photo, would wash out the bar's
+> text. Set `[opacity] bar` to the value named, or darken the bar's fill.
+> For a shipped look the same pair is an `error:` and the look does not
+> validate.
 
 Who a failure of a refusing pair stops depends on who chose the
 look: shipped and installed looks refuse, with the pair and the
@@ -453,6 +462,7 @@ beside them under `targets/` — see [Look targets](./look-targets.md).
 
 ```sh
 scoot-look validate ./dusk --origin user
+scoot-look contrast ./dusk --origin user   # every contrast pair and the opacity floors, as JSON
 scoot-look build ./dusk --out /tmp/dusk --wallpaper-abs /tmp/dusk/wallpaper.png --ui-font-file /usr/share/fonts/TTF/DejaVuSans.ttf
 ```
 
@@ -467,6 +477,13 @@ checks the real directory name. A Nix store path
 against that instead of the directory for callers that lay the
 source down under another name. `--trust` keeps an installed
 look's `apps/` leaves (like `scoot look validate --trust`).
+
+`contrast` prints every contrast pair of a look without `extends` (name,
+foreground, background, ratio, bar, whether it refuses, and the fix for a
+pair under its bar) and the least bar, popup and terminal opacity that
+keeps the translucent surfaces' text legible over any wallpaper (`null`
+where the look's own is enough), as one JSON document.
+
 `validate` skips contrast for a
 look with `extends`: without the catalog only single-file looks
 resolve here. `build` takes a single source without `extends`

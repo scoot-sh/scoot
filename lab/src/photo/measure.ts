@@ -37,6 +37,13 @@ export interface Ink {
   name: string
   rgb: [number, number, number]
   threshold: number
+  /**
+   * The fewest marks the surface must show in this ink. Text that fades into
+   * its backdrop stops being found at all, so a surface that should carry
+   * text (the bar's clock, a card's title) fails with fewer marks than this
+   * rather than passing on nothing measured. Unset: none required.
+   */
+  min?: number
 }
 
 /** One mark (a glyph run, an icon) found on the surface. */
@@ -70,6 +77,8 @@ export interface InkVerdict {
   /** The mark the bound was found next to, and the pixel it was read at. */
   boundMark: Mark | null
   boundAt: [number, number] | null
+  /** Fewer marks than the ink's `min`: the text is gone (or never drawn). */
+  missing: boolean
   pass: boolean
 }
 
@@ -353,7 +362,8 @@ export function measureSurface(shot: Image, under: Image, rect: Rect, inks: Ink[
       mine = mine.filter((m) => near(m, region, reliable))
       measured = mine.reduce((a, m) => Math.min(a, m.ratio), Infinity)
     }
-    return { ink: k, marks: mine.length, measured, bound, boundBackdrop, boundMark, boundAt, pass: mine.length === 0 || bound >= k.threshold }
+    const missing = mine.length < (k.min ?? 0)
+    return { ink: k, marks: mine.length, measured, bound, boundBackdrop, boundMark, boundAt, missing, pass: !missing && (mine.length === 0 || bound >= k.threshold) }
   })
   return {
     alpha: bodyTiles ? alphaSum / bodyTiles : NaN,
