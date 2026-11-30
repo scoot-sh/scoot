@@ -317,7 +317,7 @@ name keys on the whole name (`python3.12` stays `python3.12`). A run-mode
 row keys on its command. A window row uses the desktop entry its
 `app_id` names (the desktop id, then `StartupWMClass`, ignoring case),
 else the `app_id`; a notification uses its `desktop-entry` hint, else its
-app name. So Files is the same color in the launcher, on its windows and on
+app name. So Files is the same color in the launcher, on its window rows and on
 its cards, in every look and on every machine; its lightness is picked per
 look so the tile reaches 3:1 on the panel. The wash starts at 22% and is
 lowered (down to none) until `selection-text` still reads at 4.5:1 where

@@ -509,6 +509,20 @@ existing entries are being checked against it by
   filed from here. There is no AI-contribution policy file.
 - **Drop the fork when** a released wayland-backend bounds the queue.
 
+- **Fork candidate, not carried (2026-11-30, #1011):** scoot sets the
+  per-client outgoing buffer cap to 1 MiB
+  (`crates/scoot/src/compositor/client_buffer.rs`, through the public
+  `DisplayHandle::set_default_max_buffer_size`, no fork change). The
+  backend's `BufferedSocket::flush` (`wayland-backend/src/rs/socket.rs`)
+  ends with `out_data.move_to_front()`, which `copy_within`s whatever was
+  not written back to the start of the buffer. With a slow reader holding a
+  backlog near the cap, each flush that writes only part of it copies the
+  rest: up to about 1 MiB of `memcpy` per flush, per lagging client, while
+  it lags. Nothing has measured this as a problem (a client that far behind
+  is rare, and is disconnected at the cap). If it ever is, a ring buffer for
+  `out_data` in the backend is the fork candidate, with the measurement as
+  its evidence in this file.
+
 ## Decision audit (2026-10-08)
 
 Audit for [fork-decisions-audit](../docs/backlog/resolved/fork-decisions-audit-done.md). Each

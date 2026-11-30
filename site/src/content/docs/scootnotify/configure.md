@@ -681,7 +681,7 @@ reverse-DNS id (no spaces, three or more dot-separated parts, the last
 starting with a letter) keys on its last part (`org.gnome.Nautilus` is
 `nautilus`, the same key the launcher reads from
 `org.gnome.Nautilus.desktop`); any other name keys on the whole name. The same app is the
-same color on every run and every machine, in the launcher, on its windows
+same color on every run and every machine, in the launcher, on its window rows
 and on its cards, and `Firefox` and `firefox` share one. Common apps have
 hand-picked hues so neighbors in a stack read apart (terminals such as
 `foot` pink, `scoot` violet, `claude` orange, `firefox` red,
