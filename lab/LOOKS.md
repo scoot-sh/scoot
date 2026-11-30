@@ -68,8 +68,8 @@ does not read as one picture recolored:
 | Afterglow | right | The default look and the first desktop most people see. Its poster sun is the whole picture, so it stays where one window leaves it showing. |
 | Linen | right | The light flagship and the `--from-image` base for light images; same reason as Afterglow. Its house and cypresses stand beside the sun. |
 | Matte Ink | right | Its halftone field grows out of the lower right; no subject layer, so the side only documents where the mass sits. |
+| Hearth | right | The spires and banded sun need the side the first columns leave open: on the left they only show through the window gaps, and the scene has no right-side counterweight (a moon, a tree) to carry the open half. |
 | Frostline | left | The snow peak and the lit cabin on the left, mirrored, with the moon moved to the upper right (x 0.78) as a counterweight: one window open still shows the moon over the pines. |
-| Hearth | left | Mirrored: the near spires and the banded sun on the left, the far buttes on the right, so the right half keeps a horizon of rock with one window open. |
 | Sumi | left | The sun and pagoda on the left; the gnarled pine stays at the right edge as the counterweight, so the scene frames both sides. |
 | Nocturne | center | Aurora across the whole width, the main peak in the middle and the moon just right of center (focus + 0.04) so the first window does not cover it. A lake mirror reads best symmetric. |
 | Graphite | none | No focal subject: an indigo bloom over a dot grid. |
