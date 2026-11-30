@@ -12,7 +12,8 @@ use scootui::paint::{Canvas, Shadow, Span};
 use scootui::text::Text;
 
 use super::layout::{
-    self as lay, FOCUS_INSET, FOCUS_RADIUS, GLYPH_PX, KNOB, Panel, Row, RowKind, TILE_RADIUS,
+    self as lay, FOCUS_INSET, FOCUS_RADIUS, GLYPH_PX, GROUP_H, KNOB, Panel, Row, RowKind,
+    TILE_RADIUS,
 };
 use super::nav::Target;
 use crate::config::Config;
@@ -264,6 +265,23 @@ pub fn paint(
                 {
                     hairline_at(&mut window, rect, hairline, body_dev);
                 }
+                // The app's wash across the header row, over any focus or
+                // hover fill, as across the app's cards.
+                if let Some(wash) = group.wash
+                    && let Some(rect) = clipped(
+                        body_dev,
+                        wash_rect(panel.content_x, panel.content_w, row.rect),
+                        window.height(),
+                    )
+                {
+                    window.fill_rounded_hfade(
+                        region(rect),
+                        body_dev.len(FOCUS_RADIUS),
+                        wash,
+                        scootui::surface::WASH_ALPHA,
+                        scootui::surface::wash_reach(rect.width),
+                    );
+                }
                 if let Some(rect) = clipped(body_dev, group.tile, window.height()) {
                     fill_card(&mut window, rect, small, group.accent.fill, 255);
                     let mut buf = [0u8; 4];
@@ -299,7 +317,7 @@ pub fn paint(
                     text,
                     &mut window,
                     &group.count,
-                    look.theme.dim,
+                    group.count_ink,
                     look,
                     meta,
                     clip,
@@ -335,7 +353,7 @@ pub fn paint(
                         text,
                         &mut window,
                         peek,
-                        body_ink,
+                        group.peek_ink,
                         look,
                         em,
                         clip,
@@ -455,6 +473,19 @@ pub fn fade(pixels: &mut [u8], alpha: u8) {
     }
 }
 
+/// A group header's wash: the header row alone ([`GROUP_H`] tall, never a
+/// collapsed group's peek line under it, whose body ink is checked against
+/// the plain row), reaching [`FOCUS_INSET`] past the content either side
+/// like its focus fill.
+pub(crate) fn wash_rect(content_x: u32, content_w: u32, row: Rect) -> Rect {
+    Rect {
+        x: content_x.saturating_sub(FOCUS_INSET),
+        width: content_w.saturating_add(2 * FOCUS_INSET),
+        height: row.height.min(GROUP_H),
+        ..row
+    }
+}
+
 /// A logical rect in the body's window as a device rect cut to the
 /// window's rows; `None` when none of it shows.
 fn clipped(dev: Dev, rect: Rect, height: u32) -> Option<Rect> {
@@ -527,7 +558,7 @@ fn paint_switch(
         rect.x + gap
     };
     let ink = if on {
-        crate::look::style::Accent::on(accent, look.theme.foreground, look.surface).ink
+        scootui::app_color::Accent::on(accent, look.theme.foreground, look.surface).ink
     } else {
         look.body_ink()
     };

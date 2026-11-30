@@ -46,7 +46,9 @@ you close it.
   hours are set ("Quiet hours 22:00–07:00").
 - **One group per app**, the group with the newest entry first: the app
   tile and name, the entry count, a chevron that collapses or expands the
-  group, and a clear button. A collapsed group shows its newest summary
+  group, and a clear button. The header row carries the app's color
+  across its left, as the app's cards do, in the same color as its tile
+  and its launcher tile; `card.app-accent = false` turns both off. A collapsed group shows its newest summary
   and how many more. Collapsed groups stay collapsed across opens until
   the daemon restarts.
 - **Entries**, newest first: the summary and time, two lines of body,

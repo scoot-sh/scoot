@@ -190,14 +190,14 @@ export const GAPS = [
     rendered: true,
   },
   {
-    id: "app-accents",
-    title: "One accent per app, everywhere",
+    id: "ring-app-tint",
+    title: "Focus ring in the app's color",
     description:
-      "Each app gets one stable color, oklch(0.64 0.13 hash(app)), used by its launcher tile and its notification badge, so an app is recognizable across surfaces. scootlaunch tiles use the look's accent; scootnotify's tiles use the per-app OKLCH accent (on by default since the card redesign).",
+      "The focused window's ring takes a share of its app's color (the shared app color). Evaluated for the app-color PR and not shipped: the ring keeps the look's focus color, which the bar's active workspace and the launcher caret share.",
     cost: "free",
-    cheaperPath: "Computed once per app name and cached; the same function in scootlaunch and scootnotify (scoot-look would host it).",
-    tokens: ["lab.app-accents"],
-    surfaces: ["launcher", "notifications"],
+    cheaperPath: "The compositor already reads scoot-look; one app_color lookup per focus change, painted into the existing ring strips.",
+    tokens: ["lab.ring-tint"],
+    surfaces: ["windows"],
     rendered: true,
   },
   {
@@ -455,4 +455,22 @@ export const NATIVE_EFFECTS = [
   "Spring and ease-out curves (one baked spring, bounce blend)",
   "Regular and Bold text, synthetic heavy, title tracking in the notifier",
   "Pre-blurred lock-screen wallpaper (baked by scootbg/ImageMagick)",
+  "One color per app (scoot-look app_color.rs, tokens/app-color.ts): notification tile, halo, wash and first button; center group tiles and header wash; launcher letter tiles and the selected row's wash",
+  "Shared surface tokens (scootui surface.rs, tokens/surface.ts): 8 px step, 16 px floating pad, 8 px compact pad, radius 8 when the look names none, row radius 8 and inset 6, control radius 7, the 56/255 wash over 58 %",
+] as const
+
+/**
+ * Where the lab draws a native effect a little differently from scoot,
+ * named so "lab == native" stays an honest claim: each entry says what
+ * differs and why it does not change what the picture shows.
+ */
+export const LAB_APPROXIMATIONS = [
+  {
+    id: "center-count-ink",
+    what: "The notification center's group count ink is resolved where the app name starts (the wash's strongest point under header text); scootnotify resolves it at the count itself, further right, so native can keep `dim` where the lab already moved to the body ink.",
+  },
+  {
+    id: "wash-gradient",
+    what: "Washes are a CSS linear-gradient to transparent at 58 %; scootui's fill_rounded_hfade steps the same line in whole pixels and rounds each blend, so a channel can differ by 1.",
+  },
 ] as const

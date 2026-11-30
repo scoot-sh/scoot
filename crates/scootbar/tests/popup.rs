@@ -1130,9 +1130,12 @@ fn a_state_ladder_draws_the_hairline_the_lit_edge_and_the_hover_fill() {
     let ladder = format!(
         "hairline = \"{HAIRLINE_TINT}\"\nhighlight = \"{HIGHLIGHT_TINT}\"\nstate-hover = \"{HOVER_TINT}\"\n"
     );
+    // A square popup (`popup-radius = 0`; unset it takes the shared
+    // radius 8 under this square bar), so the frame's corner rows hold
+    // straight edges for the probes below.
     fs::write(
         &rig.file,
-        config(BINDING).replace("[volume]", &format!("{ladder}[volume]")),
+        config_bar("popup-radius = 0\n", BINDING).replace("[volume]", &format!("{ladder}[volume]")),
     )
     .unwrap();
     assert!(rig.msg(&["reload"]).status.success());

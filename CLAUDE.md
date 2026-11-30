@@ -27,6 +27,22 @@ window layout OmniWM-style through the Accessibility API.
   desktop. Treat any request to deploy scoot onto a user's real, primary
   machine as consequential and hard to reverse: require explicit confirmation,
   scoped to what was actually asked.
+- **The default is the product.** (User, 2026-11-29: "Out of the box,
+  with zero settings touched, the whole desktop — windows, bar,
+  menu/launcher, notifications, center, toasts, pickers — must look
+  incredible TOGETHER. Everything stays flexible and overridable, but the
+  default is the product.") Judge every visual PR by a full-desktop
+  default screenshot (no user config: two or three windows, the bar and
+  the popups the change touches), not by the component alone, and post it
+  for afterglow and linen.
+- **Lab == native.** (User, 2026-11-29.) The design lab and the native
+  implementation change together, in the same PR, never one without the
+  other: every design decision lands in the lab's mocks and tokens
+  (`lab/src`, `lab/LOOKS.md`, `lab/README.md`) and in the crates, and
+  the lab's fidelity lists (`lab/src/fidelity.ts`: the gaps, the native
+  effects and `LAB_APPROXIMATIONS`) name every difference that remains.
+  Each visual PR posts lab and native previews side by side, and review
+  checks that they match.
 - **License: MIT.** niri (GPL-3.0) and OmniWM (GPL-2.0-only) may inspire
   design, but their code — including cursor-theme assets — must not be
   copied. Check licenses before borrowing from either.

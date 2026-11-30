@@ -228,6 +228,8 @@ pub fn open(opts: Options) -> i32 {
         Mode::Dmenu(config) => &config.colors,
     };
     apply_colors(&mut look, colors);
+    // The app colors follow the final surface and foreground.
+    look.settle();
     // The index and the frecency the apps list ranks with (run mode
     // scans `$PATH` instead, dmenu ranks its own lines with no
     // history): building the index anywhere else wastes a full scan.
@@ -1438,6 +1440,16 @@ fn paint_panel(
                 ..layout.row(width_d, 0)
             };
             fill_round_rect(&mut canvas, rect, layout.radius, look.selection_fill());
+            // The wash keys on the row's app, never its title.
+            let app = ui.row_app(range.start.saturating_add(slide.ink_slot));
+            wash_row(
+                &mut canvas,
+                look,
+                app,
+                rect,
+                layout.radius,
+                layout.text_x(rect),
+            );
             paint_list_over_ink(
                 &mut canvas,
                 text,
@@ -1453,6 +1465,15 @@ fn paint_panel(
                 if selected == Some(row) {
                     let rect = layout.row(width_d, slot as u32);
                     fill_round_rect(&mut canvas, rect, layout.radius, look.selection_fill());
+                    let app = ui.row_app(row);
+                    wash_row(
+                        &mut canvas,
+                        look,
+                        app,
+                        rect,
+                        layout.radius,
+                        layout.text_x(rect),
+                    );
                 }
             }
             paint_list_over(
@@ -1482,7 +1503,7 @@ fn paint_panel(
             icon_theme,
             icon_bases,
             ui.row_icon(row),
-            ui.row_label(row),
+            (ui.row_label(row), ui.row_app(row)),
             rect,
             inked == Some(row),
         );
@@ -1585,11 +1606,37 @@ fn dmenu_layout(look: &Look, scale: scootui::density::Scale, height: u32, rows: 
     Layout::dmenu_fitted(em as f32, scale, Some(fit))
 }
 
+/// The color of `app` ([`Ui::row_app`]) washed across the selected row `rect` (rounded by
+/// `radius`, its text at device x `text_x`), as across the app's
+/// notification cards: [`Look::row_wash`]'s strength, fading to nothing
+/// [`WASH_REACH_PCT`](scootui::surface::WASH_REACH_PCT) across. Nothing
+/// with app colors off or when no strength keeps the row's ink legible.
+fn wash_row(canvas: &mut Canvas<'_>, look: &Look, app: &str, rect: Rect, radius: u32, text_x: u32) {
+    let into = text_x.saturating_sub(rect.x);
+    if let Some((color, alpha)) = look.row_wash(app, rect.width, into) {
+        canvas.fill_rounded_hfade(
+            scootui::region::Rect {
+                x: rect.x,
+                y: rect.y,
+                width: rect.width,
+                height: rect.height,
+            },
+            radius,
+            color,
+            alpha,
+            scootui::surface::wash_reach(rect.width),
+        );
+    }
+}
+
 /// Draws one row's icon into `rect` (a square, `rect.width` device pixels
 /// a side): the decoded image blended over the row, or a rounded letter
-/// tile in `accent` with the letter in `background` (swapped on the
-/// `selected` row, whose fill is the accent already). Never panics: a
-/// short buffer or a missing glyph draws nothing.
+/// tile (the letter from `label`) in the color of `app` ([`Ui::row_app`])
+/// with the letter in its ink ([`Look::app_color`]).
+/// With app colors off the tile is `accent` with the letter in
+/// `background`, swapped on the `selected` row, whose fill may be the
+/// accent already. Never panics: a short buffer or a missing glyph draws
+/// nothing.
 #[allow(clippy::too_many_arguments)]
 fn draw_icon(
     canvas: &mut Canvas<'_>,
@@ -1599,7 +1646,7 @@ fn draw_icon(
     theme: &str,
     bases: &[PathBuf],
     icon: Option<&str>,
-    label: &str,
+    (label, app): (&str, &str),
     rect: Rect,
     selected: bool,
 ) {
@@ -1635,10 +1682,10 @@ fn draw_icon(
         crate::icons::Icon::Tile(letter) => {
             // The selected row's fill may be the accent: invert there, so
             // the tile stays a visible square.
-            let (fill, ink) = if selected {
-                (look.theme.background, look.selection_fill())
-            } else {
-                (look.theme.accent, look.entry_theme().background)
+            let (fill, ink) = match look.app_color(app) {
+                Some(accent) => (accent.fill, accent.ink),
+                None if selected => (look.theme.background, look.selection_fill()),
+                None => (look.theme.accent, look.entry_theme().background),
             };
             fill_round_rect(canvas, rect, side / 5, fill);
             let mut letter_text = [0u8; 4];
@@ -2776,6 +2823,8 @@ mod scale;
 mod staged;
 
 #[cfg(test)]
+mod app_color_tests;
+#[cfg(test)]
 mod bytes_tests;
 #[cfg(test)]
 mod closed_tests;
@@ -2848,6 +2897,7 @@ mod tests {
             workdir: None,
             startup_wm_class: None,
             hidden: None,
+            app: None,
         };
         let ui = Ui::open(vec![entry], Frecency::empty(), 0, 10);
         let look = Look::default();
@@ -2945,11 +2995,16 @@ mod tests {
                             workdir: None,
                             startup_wm_class: None,
                             hidden: None,
+                            app: None,
                         })
                         .collect();
                     let ui = Ui::open(entries, Frecency::empty(), 0, 10);
+                    // App colors off: the highlight is the plain fill
+                    // edge to edge (the wash is `app_color_tests`').
                     let look = Look {
                         font_size_px: font,
+                        app_accent: false,
+                        apps: None,
                         ..Look::default()
                     };
                     let logical =

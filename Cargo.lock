@@ -992,6 +992,7 @@ dependencies = [
  "wayland-protocols",
  "wayland-protocols-misc",
  "wayland-protocols-wlr",
+ "wayland-server",
  "x11rb",
  "xcursor",
 ]
@@ -1174,6 +1175,7 @@ dependencies = [
  "base64",
  "png",
  "rustix 1.1.6",
+ "scoot-look",
  "scoot-rt",
  "scootbg-mem",
  "serde",

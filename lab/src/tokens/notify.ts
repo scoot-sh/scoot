@@ -1,12 +1,11 @@
 // Notification cards. The first half is the research reference: Hokum's
 // default template (github.com/anomalyco/hokum, MIT), which inspired
-// scootnotify's card (geometry, derived colors, its per-app accent); the
-// launcher's app-accents gap still draws from it. The second half is the
-// card scootnotify draws natively. Pure, so tests pin the numbers;
+// scootnotify's card (geometry, derived colors, its per-app accent). The
+// second half is the card scootnotify draws natively. Pure, so tests pin the numbers;
 // NotifyStack draws from it. Every color is resolved against the opaque
 // card fill once, the way scootui would at look load (no per-pixel alpha).
 
-import { contrastRatio, mix as mix255, oklchToHex } from "./color"
+import { contrastRatio, mix as mix255 } from "./color"
 
 /** scootui's Color::mix with `t` as a fraction 0..1 of `toward`. */
 const mix = (a: string, toward: string, t: number) => mix255(a, toward, t * 255)
@@ -33,31 +32,6 @@ export const HEADER_CARD = {
   /** Enter: slide from the anchored side, fade, scale (spring 380 ms, bounce 0.12). */
   enter: { offset: 48, scale: 0.97, ms: 380, bounce: 0.12 },
 } as const
-
-/** FNV-1a (32-bit) of a string's UTF-16 code units, as Hokum hashes the app name. */
-export function fnv1a(text: string): number {
-  let h = 0x811c9dc5
-  for (let i = 0; i < text.length; i++) {
-    h ^= text.charCodeAt(i)
-    h = Math.imul(h, 0x01000193) >>> 0
-  }
-  return h >>> 0
-}
-
-/** A stable color per sender: oklch(0.64, 0.13, fnv1a(app) % 360). */
-export function appAccent(app: string): string {
-  return oklchToHex({ l: 0.64, c: 0.13, h: fnv1a(app) % 360 })
-}
-
-/**
- * Darken an accent until white text on it reaches 4.5:1 (Hokum's
- * `accent-deep`), for the letter badge.
- */
-export function deepAccent(accent: string): string {
-  let c = accent
-  for (let i = 0; i < 40 && contrastRatio("#ffffff", c) < 4.5; i++) c = mix(c, "#000000", 0.06)
-  return c
-}
 
 /** The card's derived roles, as opaque colors over `fill`. */
 export interface CardColors {
@@ -135,7 +109,7 @@ export const NATIVE_CARD = {
  */
 export const NATIVE_CENTER = {
   width: 400,
-  pad: 14,
+  pad: 16,
   ring: 1,
   /** Title row: "Notifications", Clear all, the do-not-disturb switch. */
   header: 28,
@@ -162,72 +136,10 @@ export const NATIVE_CENTER = {
 /** The state ladder's default steps out of 255 (scootui theme.rs StateColors). */
 export const LADDER = { hover: 20, pressed: 56, selected: 46, hairline: 26, highlight: 15 } as const
 
-/**
- * The app name's hash: 32-bit FNV-1a over the trimmed, ASCII-lowercased
- * UTF-8 bytes, then murmur3's fmix32 so short, similar names land far
- * apart. scootnotify's look/style.rs name_hash is the twin.
- */
-export function appHash(app: string): number {
-  let h = 0x811c9dc5
-  for (const byte of new TextEncoder().encode(app.trim())) {
-    const lower = byte >= 0x41 && byte <= 0x5a ? byte + 32 : byte
-    h = Math.imul(h ^ lower, 0x01000193) >>> 0
-  }
-  h ^= h >>> 16
-  h = Math.imul(h, 0x85ebca6b) >>> 0
-  h ^= h >>> 13
-  h = Math.imul(h, 0xc2b2ae35) >>> 0
-  h ^= h >>> 16
-  return h >>> 0
-}
-
-/** The accent's chroma and the lightness the search starts from. */
-export const ACCENT_CHROMA = 0.14
-
-/** look/style.rs KNOWN_HUES: hand-picked hues for the apps seen most. */
-export const KNOWN_HUES: ReadonlyArray<readonly [string, number]> = [
-  ["foot", 345], ["kitty", 345], ["alacritty", 345], ["wezterm", 345],
-  ["scoot", 285], ["scootnotify", 285], ["claude", 45], ["firefox", 15],
-  ["thunderbird", 255], ["slack", 315], ["discord", 225], ["spotify", 135],
-  ["upower", 75], ["code", 165],
-]
-/** look/style.rs HUE_STEPS: an unknown app's hash lands on one of these. */
-export const HUE_STEPS = 12
-/** look/style.rs HUE_OFFSET: the first step, 15, 45, ... 345 degrees. */
-export const HUE_OFFSET = 15
-
-/** look/style.rs app_hue: the table, else one of HUE_STEPS steps of the hash. */
-export function appHue(app: string): number {
-  const name = app.trim().toLowerCase()
-  const tail = name.split(".").pop() ?? name
-  const known = KNOWN_HUES.find(([k]) => k === name || k === tail)
-  return known ? known[1] : (appHash(app) % HUE_STEPS) * (360 / HUE_STEPS) + HUE_OFFSET
-}
-
-/**
- * An app's tile color and the letter ink on it: oklch(L, ACCENT_CHROMA, hue) with
- * the hue from the app's name. L is the nearest to 0.60 (0.30 to 0.85, in
- * 0.01 steps, nearer first, the lower first on a tie) where the tile
- * reaches 3:1 on the card surface and the better of the look's foreground
- * and the surface itself reaches 4.5:1 on the tile. null for a name with
- * nothing in it. scootnotify's look/style.rs app_accent is the twin.
- */
-export function cardAccent(app: string, surface: string, fg: string): { fill: string; ink: string } | null {
-  if (!app.trim()) return null
-  const hue = appHue(app)
-  let best: { fill: string; ink: string } | null = null
-  for (let step = 0; step <= 60; step++) {
-    const k = Math.ceil(step / 2) * (step % 2 === 1 ? -1 : 1)
-    const centi = 60 + k
-    if (centi < 30 || centi > 85) continue
-    const l = centi / 100
-    const fill = oklchToHex({ l, c: ACCENT_CHROMA, h: hue })
-    const ink = contrastRatio(fg, fill) >= contrastRatio(surface, fill) ? fg : surface
-    best ??= { fill, ink }
-    if (contrastRatio(fill, surface) >= 3 && contrastRatio(ink, fill) >= 4.5) return { fill, ink }
-  }
-  return best
-}
+// The app color moved to ./app-color (the twin of scoot-look's
+// app_color.rs, shared by every surface that shows an app); the card
+// reads it from there.
+export { ACCENT_CHROMA, appHash, appHue, HUE_OFFSET, HUE_STEPS, KNOWN_HUES, appColor as cardAccent } from "./app-color"
 
 /** The native card's colors over its opaque surface (view/render.rs). */
 export interface NativeColors {

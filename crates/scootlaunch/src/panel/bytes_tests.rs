@@ -1,7 +1,9 @@
 //! The panel paints the bytes it always did when no depth or motion
-//! token is set: one FNV-1a fingerprint over a spread of looks, scales and
-//! contents, recorded on the commit before the effects landed
-//! (`4e8293664`) and pinned here. Any change to the default path moves it.
+//! token is set and app colors are off (`app-accent = false`): one FNV-1a
+//! fingerprint over a spread of looks, scales and contents, recorded on
+//! the commit before the effects landed (`4e8293664`) and pinned here.
+//! Any change to that path moves it. App colors (on by default) are
+//! pinned on their own in `app_color_tests`.
 
 use super::*;
 use crate::rank::frecency::Frecency;
@@ -29,6 +31,7 @@ pub(super) fn entries(count: usize) -> Vec<Entry> {
             workdir: None,
             startup_wm_class: None,
             hidden: None,
+            app: None,
         })
         .collect()
 }
@@ -40,8 +43,17 @@ fn fnv(hash: &mut u64, bytes: &[u8]) {
     }
 }
 
+/// The default look with app colors off: the path the fingerprint pins.
+pub(super) fn plain() -> Look {
+    Look {
+        app_accent: false,
+        apps: None,
+        ..Look::default()
+    }
+}
+
 /// The looks the fingerprint covers: the defaults, a translucent
-/// restyled one and a square, large-font one.
+/// restyled one and a square, large-font one, all with app colors off.
 fn looks() -> Vec<Look> {
     let translucent = Look {
         opacity: 0.8,
@@ -56,14 +68,14 @@ fn looks() -> Vec<Look> {
             g: 226,
             b: 175,
         },
-        ..Look::default()
+        ..plain()
     };
     let square = Look {
         radius: 0,
         font_size_px: 20.0,
-        ..Look::default()
+        ..plain()
     };
-    vec![Look::default(), translucent, square]
+    vec![plain(), translucent, square]
 }
 
 /// The fingerprint of every apps panel draw (three looks, the given

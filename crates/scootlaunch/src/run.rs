@@ -74,6 +74,10 @@ fn is_executable(meta: &std::fs::Metadata) -> bool {
     meta.is_file() && meta.permissions().mode() & 0o111 != 0
 }
 
+/// The prefix of a run row's id: `run:` and the command's basename, the
+/// frecency key.
+pub const ID_PREFIX: &str = "run:";
+
 /// Builds the panel's entries for `names`: one row per basename, the
 /// id carrying the `run:` frecency key, the argv its basename (a
 /// `PATH` lookup at spawn). Allocates (the open, not the keystroke).
@@ -81,7 +85,7 @@ pub fn to_entries(names: &[String]) -> Vec<crate::index::Entry> {
     names
         .iter()
         .map(|name| crate::index::Entry {
-            id: format!("run:{name}"),
+            id: format!("{ID_PREFIX}{name}"),
             name: name.clone(),
             generic_name: None,
             comment: None,
@@ -95,6 +99,7 @@ pub fn to_entries(names: &[String]) -> Vec<crate::index::Entry> {
             workdir: None,
             startup_wm_class: None,
             hidden: None,
+            app: None,
         })
         .collect()
 }

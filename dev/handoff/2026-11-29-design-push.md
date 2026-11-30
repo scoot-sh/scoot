@@ -88,6 +88,9 @@ Handoff from the session that built the design lab, the new looks and the minima
 - New looks good enough to throw out the old ones. The user prefers **afterglow** over hearth.
 - Procedural wallpapers keep raising the bar. Agents must be able to drive the lab and create their own designs; outputs include Nix look code. Bring-your-own wallpaper works via `--from-image`.
 - **Performance is never traded for looks:** CPU-only, GPU-free, damage-limited, 0 idle wakeups.
+- **The default is the product** (the user, 2026-11-29): "Out of the box, with zero settings touched, the whole desktop — windows, bar, menu/launcher, notifications, center, toasts, pickers — must look incredible TOGETHER. Everything stays flexible and overridable, but the default is the product." Judge every visual PR by a full-desktop default screenshot (no user config: two or three windows, the bar and the relevant popups), not the component alone; post it for afterglow and linen.
+- **Lab == native** (the user, 2026-11-29): the lab and the native implementation change in the same PR, never one without the other. Every decision lands in the lab's mocks and tokens and in the crates; `lab/src/fidelity.ts` names whatever still differs. Post lab and native previews side by side.
+- **Hokum's feel, taken further:** keep its calm (soft, generous spacing, legible hierarchy, quiet dark cards) and add what only scoot can (per-app color identity, glow and depth from the look, inline progress, urgency, motion). Hokum and the other references are inspiration, never a template: write "inspired by", never "follows".
 - Send the user screenshots when something looks great; they review on a phone.
 
 ## How this push ran (practical notes for this cloud container)

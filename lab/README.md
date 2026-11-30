@@ -69,6 +69,15 @@ description and CPU cost. "scoot-native only" draws
 native effects alone, so the picture is what ships; "aspirational" (the
 default) also draws gap effects and badges each surface that uses one.
 
+The lab and scoot change together (`CLAUDE.md`, "Lab == native"): a
+native design decision lands in the lab's tokens and mocks in the same PR
+as the crates, and `LAB_APPROXIMATIONS` in `src/fidelity.ts` names each
+place the lab draws a native effect a little differently. The shared
+tokens are pinned against their Rust sources: `tests/signature.test.ts`
+reads `crates/scoot-look/src/app_color.rs` (the app color) and the
+notifier's layout, `tests/surface.test.ts` reads
+`crates/scootui/src/surface.rs`.
+
 Lab tokens never break a look: export writes them as trailing
 `# lab.<key> = <json>` comments, which scoot ignores and import reads back.
 A `# lab.` comment that is not a lab token, or has a bad value, is skipped
@@ -326,7 +335,9 @@ same keys); `NIX_EXPORT_CHECK=1 pnpm test` runs it on three looks.
 ```
 src/tokens/    schema (leaves, allowlist), grammar, validate, toml, resolve, color
                (WCAG, APCA, OKLCH), contrast, seeds, desktop, lab-ext, presets,
-               notify (header-first card), wallpaper (gradient accents),
+               notify (header-first card), app-color (one color per app, twin
+               of scoot-look app_color.rs), surface (the shared surface tokens,
+               twin of scootui surface.rs), wallpaper (gradient accents),
                describe (lab.describeTokens, bundled fonts)
 src/looks/     proposals not yet shipped (none today): look.toml, desktop config, scene, wallpaper
 src/wallpaper/ the wallpaper generator: svg (PRNG, noise, context), prims (drawing),
@@ -342,7 +353,8 @@ src/scene/     Desktop, Wallpaper (+ wallpaper.ts), Strip, Window, clients/ (ter
                drawn.ts (the contrast pairs the scene draws, the launcher's selected row)
 src/editor/    the editor sheet and its tabs
 src/agent.ts   createAgent, WebMCP, window.lab
-src/fidelity.ts  gap ids, descriptions, CPU costs
+src/fidelity.ts  gap ids, descriptions, CPU costs; NATIVE_EFFECTS; LAB_APPROXIMATIONS
+               (where the lab draws a native effect slightly differently)
 tests/         vitest
 ```
 

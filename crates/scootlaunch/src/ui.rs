@@ -195,6 +195,32 @@ impl Ui {
         self.row_text(row)
     }
 
+    /// The identity the shown row's app color is keyed on, or nothing past
+    /// the end: a window row's app (`Entry::app`: the desktop id its
+    /// `app_id` maps to), else the desktop id without `.desktop`, the
+    /// same key the app's notifications carry in their `desktop-entry`
+    /// hint. A run row and a window with no `app_id` go by their name. No
+    /// allocation.
+    pub fn row_app(&self, row: usize) -> &str {
+        self.displayed
+            .get(row)
+            .and_then(|shown| self.entries.get(shown.entry))
+            .map_or("", |entry| match &entry.app {
+                Some(app) => app.as_str(),
+                // A window with no `app_id` (or an entry with no id) has
+                // only its name to go by; a run row's name is its command
+                // (`run:firefox` is `firefox`, the key its windows and
+                // notifications carry).
+                None if entry.id.is_empty()
+                    || entry.id.starts_with(crate::run::ID_PREFIX)
+                    || crate::windows::window_number(&entry.id).is_some() =>
+                {
+                    entry.name.as_str()
+                }
+                None => entry.id.strip_suffix(".desktop").unwrap_or(&entry.id),
+            })
+    }
+
     /// Feeds one decoded key: `keysym` from the seat, `ctrl` whether
     /// Control is held (the app's own tracking off the modifiers mask),
     /// `text` what the seat decoded (possibly empty, possibly a control

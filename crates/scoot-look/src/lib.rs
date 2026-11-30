@@ -62,6 +62,10 @@
 //! startup, the seed a private session copies at startup, and the lock
 //! every writer takes for the `scoot look apply` tool.
 //!
+//! [`app_color`] is the color each app carries across the desktop (its
+//! notification tile and wash, its launcher tile and selected row): one
+//! stable hue per app name, searched per look to a lightness that reads.
+//!
 //! [`retired`] maps the names of looks retired from the shipped catalog to
 //! the shipped looks that replaced them.
 //!
@@ -73,6 +77,7 @@
 //! apps' own strict parsers.
 
 pub mod allowlist;
+pub mod app_color;
 pub mod catalog;
 pub mod contrast;
 pub mod from_image;

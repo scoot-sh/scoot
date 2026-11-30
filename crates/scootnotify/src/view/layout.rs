@@ -30,12 +30,14 @@ use scootui::color::Color;
 use super::clock::Wall;
 use crate::bus::hints::Urgency;
 use crate::config::{Anchor, Config, TimeStyle};
-use crate::look::style::{Accent, DOT_GAP, DOT_PX, PILL_INSET};
+use crate::look::style::{DOT_GAP, DOT_PX, PILL_INSET};
 use crate::look::{CardMark, CardShape, Look};
 use crate::model::store::Notification;
+use scootui::app_color::Accent;
 
-/// The content pad inside the ring, in logical pixels.
-pub const PAD: u32 = 16;
+/// The content pad inside the ring, in logical pixels: the shared
+/// floating-surface pad.
+pub const PAD: u32 = scootui::surface::PAD;
 /// The gap between cards, and above the pill, in logical pixels: the gaps
 /// click through (the input region is the cards' union).
 pub const GAP: u32 = 12;
@@ -75,8 +77,8 @@ pub const BUTTON_PAD_X: u32 = 12;
 /// The gap between action buttons, in logical pixels.
 pub const BUTTON_GAP: u32 = 6;
 /// An action button's corner radius, in logical pixels (never past the
-/// card's).
-pub const BUTTON_RADIUS: u32 = 7;
+/// card's): the shared control radius.
+pub const BUTTON_RADIUS: u32 = scootui::surface::CONTROL_RADIUS;
 /// The pill's height, in logical pixels.
 pub const PILL_H: u32 = 26;
 /// The pill's horizontal pad, in logical pixels.
@@ -226,12 +228,10 @@ pub struct Card {
     pub lifted: (Color, Color),
 }
 
-/// How much of the app's accent washes the left edge of its card, out of
-/// 255 (fading to nothing [`WASH_REACH_PCT`] of the way across): says whose
-/// card it is before the tile is read, faint enough for many apps at once.
-pub const WASH_ALPHA: u8 = 56;
-/// How far across the card the wash reaches, in percent of its width.
-pub const WASH_REACH_PCT: u32 = 58;
+/// The app color washed across a card's left: the shared surface wash
+/// ([`scootui::surface`]), [`WASH_ALPHA`] at the edge, gone
+/// [`WASH_REACH_PCT`] across, [`wash_at`] its strength at a point.
+pub use scootui::surface::{WASH_ALPHA, WASH_REACH_PCT, wash_at};
 /// The lit top edge's strength on a dark card, out of 255: one row of white
 /// inside the ring.
 pub const EDGE_LIGHT_ALPHA: u8 = 22;
@@ -249,13 +249,6 @@ pub fn card_wash(look: &Look, accent: Color) -> Option<Color> {
 pub fn fill_extremes(fill: (Color, Color), wash: Option<Color>, alpha: u8) -> [Color; 3] {
     let washed = wash.map_or(fill.0, |wash| fill.0.mix(wash, alpha));
     [fill.0, fill.1, washed]
-}
-
-/// The wash's strength `x` logical pixels into a card `width` wide (the
-/// linear fade of [`Canvas::fill_rounded_hfade`](scootui::paint::Canvas)).
-pub fn wash_at(x: u32, width: u32) -> u8 {
-    let reach = (width * WASH_REACH_PCT / 100).max(1);
-    (u32::from(WASH_ALPHA) * reach.saturating_sub(x) / reach) as u8
 }
 
 /// A card's colors past its accent, each resolved once at layout from the
@@ -734,8 +727,8 @@ pub fn layout_styled(
         let fill = look.fill_stops();
         let wash = card_wash(look, accent.fill);
         let lifted = (
-            fill.0.mix(look.theme.foreground, ladder.hover.alpha / 2),
-            fill.1.mix(look.theme.foreground, ladder.hover.alpha / 2),
+            scootui::surface::lift(fill.0, look.theme.foreground, &ladder),
+            scootui::surface::lift(fill.1, look.theme.foreground, &ladder),
         );
         let primary = (
             look.surface.mix(accent.fill, ladder.selected.alpha),
@@ -889,6 +882,22 @@ pub(crate) fn make_pill(
     }
 }
 
+/// The identity a notification's app color is keyed on: its
+/// `desktop-entry` hint (the sender's desktop id, the key the launcher's
+/// row and the app's windows carry), else its app name.
+pub fn app_identity(note: &Notification) -> &str {
+    identity(&note.desktop_entry, &note.app_name)
+}
+
+/// `desktop_entry` when it has anything in it, else `app_name`.
+pub fn identity<'a>(desktop_entry: &'a str, app_name: &'a str) -> &'a str {
+    if desktop_entry.trim().is_empty() {
+        app_name
+    } else {
+        desktop_entry
+    }
+}
+
 /// A card's accent: `urgent` on a critical card, the app's own color
 /// when the look asks for app accents and the app has a name, else the
 /// look's `accent`; each with the ink its letter reads in.
@@ -898,7 +907,7 @@ fn card_accent(note: &Notification, look: &Look) -> Accent {
         return Accent::on(look.theme.urgent, fg, surface);
     }
     look.app_accent
-        .then(|| crate::look::style::app_accent(&note.app_name, surface, fg))
+        .then(|| scootui::app_color::app_accent(app_identity(note), surface, fg))
         .flatten()
         .unwrap_or_else(|| Accent::on(look.theme.accent, fg, surface))
 }

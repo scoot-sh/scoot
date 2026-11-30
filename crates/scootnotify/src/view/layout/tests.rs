@@ -490,7 +490,7 @@ fn app_accents_follow_the_look_switch() {
             &Wall::utc(),
         )
     };
-    let own = crate::look::style::app_accent("firefox", on.surface, on.theme.foreground).unwrap();
+    let own = scootui::app_color::app_accent("firefox", on.surface, on.theme.foreground).unwrap();
     assert_eq!(lay(&on).cards[0].accent, own);
     assert_eq!(lay(&off).cards[0].accent.fill, off.theme.accent);
     // The first button's tint is the accent on the ladder over the surface.
@@ -709,4 +709,25 @@ fn label_changes_a_few_seconds_apart_share_one_wake() {
         Some(73_000),
         "one wake at the last 'now' → '1m'"
     );
+}
+
+/// A card keys its app color on the `desktop-entry` hint, else the app
+/// name: Files (`org.gnome.Nautilus`) and VS Code (`code`) read the
+/// colors their launcher rows and windows read.
+#[test]
+fn a_card_keys_its_color_on_its_desktop_entry() {
+    assert_eq!(
+        identity("org.gnome.Nautilus", "Files"),
+        "org.gnome.Nautilus"
+    );
+    assert_eq!(identity("", "Files"), "Files");
+    assert_eq!(identity("  ", "Files"), "Files");
+    let look = Look::default();
+    let accent =
+        |key: &str| scootui::app_color::app_accent(key, look.surface, look.theme.foreground);
+    assert_eq!(
+        accent(identity("org.gnome.Nautilus", "Files")),
+        accent("nautilus")
+    );
+    assert_eq!(accent(identity("code", "Code")), accent("code.desktop"));
 }

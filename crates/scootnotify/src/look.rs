@@ -20,7 +20,7 @@
 //! | Time, close glyph, "N more" | `dim` | `theme.dim` |
 //! | Ring (low, normal), header rule | the ladder's hairline over `surface` | [`Look::ladder`], [`Look::over_surface`] |
 //! | Ring, critical | `urgent` | `theme.urgent` |
-//! | Tile, first button tint, mark | the app's accent, else `accent` | `style::app_accent` |
+//! | Tile, first button tint, mark | the app's accent, else `accent` | [`scootui::app_color::app_accent`] |
 //! | Hovered button, close, pill | the ladder's hover over `surface` | [`Look::ladder`] |
 //! | Glow (`shadow = "glow"`) | `border` low, `focus` normal, `urgent` critical | [`Look::border`], [`Look::focus`] |
 //! | Progress bar | `accent` over a `dim` track (a quieter track when `accent` sits under 3:1 on `dim`) | `theme.accent`, [`Look::progress_track`] |
@@ -32,7 +32,7 @@
 //! progress bar take `accent` itself, so a look's quiet `selection` (a
 //! row fill elsewhere) never lowers their contrast. `selection-text`
 //! lands in `theme.background`, which no card part reads either (the tile
-//! letter is the foreground or the surface, `style::Accent::on`).
+//! letter is the foreground or the surface, `scootui::app_color::Accent::on`).
 //! Accepting them keeps the fragment forward-compatible: a role the cards
 //! grow into never refused yesterday's look.
 //!
@@ -84,8 +84,9 @@ use scootui::theme::{StateColors, Theme, Tint};
 /// The default font size, in logical pixels: the contract's 10 pt
 /// `popup-size` default (`clamp(1, 256, (pt*4+1)/3)`).
 pub const DEFAULT_FONT_SIZE_PX: f32 = 13.0;
-/// The default card corner radius, in logical pixels.
-pub const DEFAULT_RADIUS: u32 = 8;
+/// The default card corner radius, in logical pixels: the shared surface
+/// radius.
+pub const DEFAULT_RADIUS: u32 = scootui::surface::RADIUS;
 /// The default icon theme, when the fragment names none: what the
 /// looks resolve to (`Adwaita`).
 pub const DEFAULT_ICON_THEME: &str = "Adwaita";

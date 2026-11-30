@@ -6,8 +6,11 @@
 // round(1.2em); icon gap = round(.5em); highlight radius = min(radius,
 // row/2); lead = max(round(.6em), ceil(radius/2)). Selected row =
 // `selection` fill with `selection-text`; matches in `match` (contrast rule
-// on the selected row); letter tiles where an app has no icon. Opens by
-// scaling from 0.96 with a fade on the look's motion.
+// on the selected row); letter tiles where an app has no icon, in the app's
+// own color (app-color.ts, the twin of scoot-look app_color.rs) with the
+// app's wash across the selected row (look.rs Look::row_wash), both behind
+// `app-accent` (default on). Opens by scaling from 0.96 with a fade on the
+// look's motion.
 import { computed, nextTick, onMounted, ref } from "vue"
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandItemText, CommandList } from "@ui-sdk/vue/command"
 import { OUTPUTS, openTerminal, state } from "../state"
@@ -16,7 +19,8 @@ import { launcherSelection } from "./drawn"
 import { cssEasing } from "./motion"
 import { cornerShape, surfaceStyle, useTheme } from "./theme"
 import { innerRadius } from "../tokens/lab-ext"
-import { appAccent, deepAccent } from "../tokens/notify"
+import { appColor, rowWash } from "../tokens/app-color"
+import { WASH_REACH_PCT } from "../tokens/surface"
 
 const t = useTheme()
 
@@ -152,9 +156,24 @@ const alphaSel = computed(() => {
 // Rows and field follow the panel's corner profile (gap:continuous-corners).
 const rowShape = computed(() => ({ "--row-shape": cornerShape(t.value).cornerShape ?? "round" }))
 
-// gap:app-accents: the app's own color, white letter (same as its notification badge).
-const accents = computed(() => t.value.fx("app-accents") && !!t.value.lab["app-accents"])
-const tileStyle = (app: string) => (accents.value ? { background: deepAccent(appAccent(app)), color: "#fff" } : undefined)
+// The app's own color (native, `app-accent`): the tile in it with its
+// ink, and the app's wash across the selected row, as across its
+// notification cards. The wash's strength is lowered until the row's ink
+// still reads where the text begins (look.rs row_wash).
+const colorOf = (app: string) => {
+  const l = t.value.launch
+  return l.appAccent ? appColor(app, l.colors.surface, l.colors.foreground) : null
+}
+const tileStyle = (app: string) => {
+  const c = colorOf(app)
+  return c ? { background: c.fill, color: c.ink } : undefined
+}
+const rowStyle = (app: string) => {
+  const l = t.value.launch
+  const textX = L.value.lead + L.value.icon + L.value.iconGap
+  const wash = rowWash(colorOf(app), l.colors.selection, l.colors["selection-text"], L.value.width - 2 * (L.value.border + L.value.pad), textX)
+  return wash ? { "--wash": `linear-gradient(90deg, ${rgba(wash.color, wash.alpha / 255)}, transparent ${WASH_REACH_PCT}%)` } : undefined
+}
 
 const scrim = computed(() => (t.value.fx("launcher-scrim") ? (t.value.lab.scrim ?? 0) : 0))
 const hints = computed(() => t.value.fx("launcher-hints") && !!t.value.lab["launcher-hints"])
@@ -188,7 +207,7 @@ function close() {
         />
       </div>
       <CommandList class="list">
-        <CommandItem v-for="app in APPS" :key="app" :value="app" class="row">
+        <CommandItem v-for="app in APPS" :key="app" :value="app" class="row" :class="{ own: !!tileStyle(app) }" :style="rowStyle(app)">
           <span class="tile" :style="tileStyle(app)">{{ app[0]!.toUpperCase() }}</span>
           <CommandItemText class="name">{{ app }}</CommandItemText>
           <span v-if="hints" class="kind">{{ app === "Foot" ? "Terminal" : "Application" }}</span>
@@ -276,7 +295,7 @@ function close() {
   transition: background var(--transition);
 }
 .row[data-highlighted] {
-  background: var(--sel);
+  background: var(--wash, linear-gradient(transparent, transparent)), var(--sel);
   color: var(--sel-text);
 }
 .tile {
@@ -291,7 +310,7 @@ function close() {
   font-size: 0.72em;
   font-weight: 700;
 }
-.row[data-highlighted] .tile {
+.row[data-highlighted]:not(.own) .tile {
   background: var(--l-bg);
   color: var(--l-accent);
 }

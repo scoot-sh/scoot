@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // A GTK chat client (Fractal-like): rooms with letter avatars in a sidebar,
 // a conversation of bubbles, and a composer. Avatars take a per-person
-// OKLCH hue (as gap:app-accents does for apps); the own bubbles take the
+// OKLCH hue (as the shared app color does for apps); the own bubbles take the
 // accent.
 import { computed } from "vue"
 import { oklchToHex } from "../../tokens/color"

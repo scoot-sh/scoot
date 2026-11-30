@@ -1328,7 +1328,12 @@ fn without_popups_there_is_no_tooltip_delay_key() {
 #[cfg(feature = "popup")]
 #[test]
 fn a_popup_radius_follows_the_bar_and_is_bounded() {
-    assert_eq!(read("").unwrap().popup_radius, 0);
+    // A square bar's popups are floating surfaces: the shared radius.
+    assert_eq!(read("").unwrap().popup_radius, scootui::surface::RADIUS);
+    assert_eq!(
+        read("[bar]\nradius = 0\n").unwrap().popup_radius,
+        scootui::surface::RADIUS
+    );
     assert_eq!(read("[bar]\nradius = 12\n").unwrap().popup_radius, 12);
     let config = read("[bar]\nradius = 12\npopup-radius = 4\n").unwrap();
     assert_eq!(config.popup_radius, 4);

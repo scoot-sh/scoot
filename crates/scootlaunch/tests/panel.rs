@@ -536,8 +536,10 @@ fn golden_one(name: &str) {
         near(fill, expected_fill, 4),
         "{name}: fill {fill:?} for {expected_fill:?} at opacity {opacity}"
     );
+    // The selected row's right end, past the app wash's reach (58% of
+    // the row), is the plain selection fill.
     let row_center_y = y0 + g.list_y() + g.row_h / 2;
-    let selected = shot.at((x0 + x1) / 2, row_center_y);
+    let selected = shot.at(x1 - g.inner - 4, row_center_y);
     assert_eq!(
         selected, selection,
         "{name}: first row {selected:?} for selection {selection:?}"
@@ -633,9 +635,15 @@ fn icons_docs_one(name: &str) {
     let colors = table["colors"].as_table().expect("colors").clone();
     let color = |key: &str| rgb(colors[key].as_str().unwrap());
     let focus = color("focus");
-    // Plain rows fill their letter tile with `accent` (the selected row
-    // inverts it over its `selection` fill).
-    let accent = color("accent");
+    // A letter tile is filled with its app's color, on every row: the
+    // shared app color for `Gamma` on this look's panel surface.
+    let gamma = {
+        let ui = |key: &str| scootui::color::Color::parse(colors[key].as_str().unwrap()).unwrap();
+        let fill = scootui::app_color::app_accent("Gamma", ui("surface"), ui("foreground"))
+            .expect("an app color")
+            .fill;
+        [fill.r, fill.g, fill.b]
+    };
     let em = table["font-size"].as_integer().expect("font-size") as f32;
     panel.wait_shown(focus);
     std::thread::sleep(Duration::from_millis(300));
@@ -677,9 +685,8 @@ fn icons_docs_one(name: &str) {
                 if pixel == BROWSER_BLUE || pixel == MARK_WHITE {
                     browser += 1;
                 }
-                // The first row is selected, its fill the accent already:
-                // only the rows below count the tile's own fill.
-                if row > 0 && pixel == accent {
+                // Gamma's letter tile is filled with Gamma's app color.
+                if pixel == gamma {
                     tile += 1;
                 }
             }
@@ -695,7 +702,7 @@ fn icons_docs_one(name: &str) {
     );
     assert!(
         tile >= side * side / 2,
-        "{name}: {tile} accent tile pixels for one {side}px tile row"
+        "{name}: {tile} app-color tile pixels for one {side}px tile row"
     );
     panel.key("Escape");
     panel.wait_exit();

@@ -63,6 +63,11 @@ test-support = [
 
 [dependencies]
 scoot-rt.workspace = true
+# The app color (`app_color`): the hue table, name hash and per-look
+# contrast search live in the pure look crate, the one source every
+# surface that shows an app reads. Already a dependency of every app that
+# links scootui, so no new package enters the tree.
+scoot-look.workspace = true
 scootbg-mem.workspace = true
 ab_glyph = "0.2"
 rustix = { version = "1", default-features = false, features = ["std", "fs"] }
