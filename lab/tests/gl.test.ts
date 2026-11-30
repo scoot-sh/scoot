@@ -79,6 +79,15 @@ describe("GL layer cost", () => {
     expect(r.spec).toBeNull()
     expect(r.errors.join()).toContain("too slow to rasterize")
   })
+  it("prices the framing: far, unflattened land under a narrow, low camera costs most", () => {
+    const far = { type: "terrain3d", detail: 300, octaves: 8, ridged: 1, height: 2, fov: 20, horizon: 0.3, depth: 200, plains: 0 }
+    for (const easier of [{ plains: 1 }, { fov: 100 }, { height: 20 }, { horizon: 0.95 }, { depth: 10 }]) expect(cost({ ...far, ...easier }), JSON.stringify(easier)).toBeLessThan(cost(far))
+    // An anchored horizon is priced as the worst case.
+    expect(cost({ ...far, horizon: "horizon" })).toBeCloseTo(cost({ ...far, horizon: 0.3 }), 9)
+    expect(cost({ ...far, style: "wireframe" })).toBeGreaterThan(cost(far))
+    // The review's measured case (8.4 passes on SwiftShader) is over the budget now.
+    expect(validateSpec(minimal([{ ...far, detail: 400, amp: 9.8, scale: 14, valley: 0 }])).spec).toBeNull()
+  })
   it("lets each GL layer at its most expensive stand alone, and refuses two of them", () => {
     const worst = [
       ...PROGRAMS.map((program) => ({ type: "shader", program, octaves: 6 })),

@@ -114,7 +114,7 @@
       "count": 4,
       "amp": 80,
       "roughness": 0.45,
-      "mist": 0.45,
+      "mist": 0,
       "far": {
         "mix": [
           "far",

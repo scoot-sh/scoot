@@ -261,13 +261,13 @@ coral.
 
 | Scene | What | Under afterglow | Under linen | Cost |
 |---|---|---|---|---|
-| **Ember range** | A snow-capped range in 3D (`terrain3d`, solid) under a low sun, a valley leading to it, fog rising into the horizon's glow | dark silhouettes against the vivid sky, as the look's dark cards sit on its gradient | an ink-blue range on a pale sky | 4.77 |
-| **Gridline** | A wireframe valley (`terrain3d`, wireframe) runs flat to a banded sun between ridges: the strip's grid drawn to the horizon | coral lines on a dark floor, the retro grid | ink-blue lines on paper, a blueprint | 5.33 |
-| **Silk** | Streaked silk clouds (`shader`, warp stretched along the horizon) over receding ridges | coral and lavender silk | blush and mauve silk | 6.87 |
+| **Ember range** | A snow-capped range in 3D (`terrain3d`, solid) under a low sun, a valley leading to it, fog rising into the horizon's glow | dark silhouettes against the vivid sky, as the look's dark cards sit on its gradient | an ink-blue range on a pale sky | 5.33 |
+| **Gridline** | A wireframe valley (`terrain3d`, wireframe) runs flat to a banded sun between ridges: the strip's grid drawn to the horizon | coral lines on a dark floor, the retro grid | ink-blue lines on paper, a blueprint | 6.25 |
+| **Silk** | Streaked silk clouds (`shader`, warp stretched along the horizon) over receding ridges, the sun setting behind the farthest one | coral and lavender silk | blush and mauve silk | 6.45 |
 
 Cost is the raster budget's full-canvas passes (the budget is 8.5). The
 WebP each bakes to at 2560x1440 (`scripts/wallpapers.cjs --scenes`): Ember
-range 265 / 277 KiB, Gridline 344 / 319 KiB, Silk 269 / 180 KiB (afterglow /
+range 265 / 277 KiB, Gridline 344 / 319 KiB, Silk 261 / 182 KiB (afterglow /
 linen).
 
 Candidates rendered and left out: a full-canvas gradient mesh with a ringed

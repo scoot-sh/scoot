@@ -51,9 +51,9 @@ export const COST = {
   /** One noise evaluation per pixel over the whole canvas, in a shader layer (a program's fixed shading counts as evaluations too). */
   shaderEval: 0.22,
   /** A terrain3d layer's shaded raster over the whole canvas. */
-  terrainPixel: 1,
+  terrainPixel: 2,
   /** One terrain vertex: its share of the mesh, normals and triangles. */
-  terrainVertex: 2.3e-5,
+  terrainVertex: 3.2e-5,
   /** One terrain vertex's height at one octave (doubled with ridged noise). */
   terrainNoise: 5e-7,
   /** A terrain's overdraw per unit of steepness (amp / scale) past 0.7: its draw multiplies by 1 + this times that. */

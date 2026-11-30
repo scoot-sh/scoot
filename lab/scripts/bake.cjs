@@ -1,5 +1,5 @@
 // Shared by the scripts that bake scenes in headless Chromium
-// (wallpapers.cjs, gl-determinism.cjs, gl-timing.cjs): launching the browser
+// (wallpapers.cjs and gl-determinism.cjs): launching the browser
 // the way every baked WebP is made, drawing a scene's WebGL layers in the
 // page, and rasterizing the SVG with its grain.
 
@@ -9,7 +9,9 @@ const QUALITY = 0.9
 
 // WebGL on SwiftShader whatever the machine has, and the 2D canvas kept on
 // the CPU rasterizer (the SwiftShader switch alone moves it to the GPU path,
-// which changed every shipped WebP's bytes): the same bytes everywhere.
+// which changed every shipped WebP's bytes): the same bytes on every run in
+// one Chromium build on one machine (SwiftShader's JIT may pick different
+// instructions on a CPU with other features, so another machine can differ).
 const ARGS = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-accelerated-2d-canvas"]
 
 function playwright() {

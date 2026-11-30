@@ -65,6 +65,18 @@
 //   sample of 4 lowpoly, 8 blobs and 12 cypresses at 1.94. COST's SVG
 //   coefficients are unchanged here; refitting them for this box is not
 //   part of the GL work.
+// Review round (2026-11-30): a narrow, low camera over far, unflattened land
+// (terrain_far_*) measured 1.05-1.23 against the amp/scale-only model, so
+// the terrain cost gained a framing factor (plains, fov, depth, camera
+// height, a numeric horizon, wireframe) and a higher raster and vertex
+// price. GL=only N=10 at a load under 2.5 (blobs8 534-617 ms): warp6 0.87,
+// contours6 0.77, caustics6 0.70, mesh6 0.79, terrain400_8 0.71,
+// terrain_far_300 0.96, terrain_far_wire_300 0.81, terrain_far_100 0.90;
+// the costliest framings at detail 400 are refused. GL=only N=80 at a load
+// of 5-10 (blobs8 819-943 ms): GL cases up to 1.38, one random sample 1.69:
+// SwiftShader spreads over every core and the reference blur does not, so
+// contention inflates GL ratios. An N=80 run at a load under 3 with
+// terrainPixel 1.3: random max 0.96.
 // What the fit changed, worst offender first: the earlier model costed only
 // blurs (pattern masks, sun bands, mist gradients and glows were free); then
 // aurora rays overlap (costed by their own area, not the curtain's box: 1.42
@@ -131,6 +143,16 @@ const FIXED = {
   terrain400_8: { version: 1, layers: [{ type: "terrain3d", detail: 400, octaves: 8, ridged: 1, facets: true }] },
   terrain400_wire: { version: 1, layers: [{ type: "terrain3d", detail: 400, octaves: 8, ridged: 1, style: "wireframe", grid: 0.2, lineWidth: 4 }] },
   terrain400_low: { version: 1, layers: [{ type: "terrain3d", detail: 400, octaves: 8, ridged: 1, height: 0.1, fov: 100, horizon: 0.05, depth: 200, amp: 40 }] },
+  // The review's framings (a narrow, low camera over far, unflattened land):
+  // the overdraw that terrainFraming prices.
+  terrain_far_narrow: { version: 1, layers: [{ type: "terrain3d", detail: 400, octaves: 8, ridged: 1, amp: 9.8, scale: 14, height: 2, fov: 20, horizon: 0.3, depth: 200, plains: 0, valley: 0 }] },
+  terrain_far_h4: { version: 1, layers: [{ type: "terrain3d", detail: 400, octaves: 8, ridged: 1, amp: 9.8, scale: 14, height: 4, fov: 20, horizon: 0.2, depth: 200, plains: 0, valley: 0 }] },
+  terrain_far_facets: { version: 1, layers: [{ type: "terrain3d", detail: 400, octaves: 8, ridged: 1, amp: 9.8, scale: 14, height: 2, fov: 30, horizon: 0.3, depth: 200, plains: 0, valley: 0, facets: true }] },
+  terrain_far_contour: { version: 1, layers: [{ type: "terrain3d", detail: 400, octaves: 8, ridged: 1, amp: 9.8, scale: 14, height: 2, fov: 20, horizon: 0.3, depth: 200, plains: 0, valley: 0, style: "contour", grid: 0.2 }] },
+  terrain_far_oct1: { version: 1, layers: [{ type: "terrain3d", detail: 400, octaves: 1, ridged: 1, amp: 9.8, scale: 14, height: 2, fov: 20, horizon: 0.3, depth: 200, plains: 0, valley: 0 }] },
+  terrain_far_300: { version: 1, layers: [{ type: "terrain3d", detail: 300, octaves: 8, ridged: 1, amp: 9.8, scale: 14, height: 2, fov: 20, horizon: 0.3, depth: 200, plains: 0, valley: 0 }] },
+  terrain_far_wire_300: { version: 1, layers: [{ type: "terrain3d", detail: 300, octaves: 4, ridged: 1, amp: 9.8, scale: 14, height: 2, fov: 20, horizon: 0.3, depth: 200, plains: 0, valley: 0, style: "wireframe", grid: 0.2, lineWidth: 4 }] },
+  terrain_far_100: { version: 1, layers: [{ type: "terrain3d", detail: 100, octaves: 8, ridged: 1, amp: 9.8, scale: 14, height: 2, fov: 20, horizon: 0.3, depth: 200, plains: 0, valley: 0 }] },
   mesh6_terrain: { version: 1, layers: [{ type: "shader", program: "mesh", octaves: 1 }, { type: "terrain3d", detail: 300, octaves: 5 }] },
   shader2_w2: { version: 1, layers: [{ type: "shader", program: "mesh", octaves: 1 }, { type: "shader", program: "mesh", octaves: 1, opacity: 0.5 }, W, W] },
   terrain_blobs: { version: 1, layers: [{ type: "terrain3d", detail: 120, octaves: 3, ridged: 0 }, blob(0.2), blob(0.7), blob(0.5), W] },

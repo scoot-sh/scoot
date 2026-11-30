@@ -35,6 +35,28 @@ export function terrainOverdraw(p: Params): number {
   return 1 + COST.terrainSteep * Math.max(0, N(p.amp) / N(p.scale) - 0.7)
 }
 
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
+
+/**
+ * How much of a terrain's land the framing puts on screen, 1 at the most
+ * expensive framing measured (a narrow, low camera over far, unflattened
+ * land with the horizon high) and less as each of these takes land away,
+ * each factor at or above what was measured at detail 400 (lab/scripts/
+ * raster-fuzz.cjs, its terrain fixed cases): a horizon low on the screen
+ * (a fraction; an anchor counts as the worst case), a high camera, plains
+ * near the camera, a wide field of view, shallow depth. A wireframe's lines
+ * cost a fifth more.
+ */
+export function terrainFraming(p: Params): number {
+  const hz = typeof p.horizon === "number" ? 0.75 + 0.25 * clamp01((1 - p.horizon) / 0.7) : 1
+  const height = Math.min(1, Math.max(0.6, 1.05 - 0.02 * N(p.height)))
+  const plains = 1 - 0.2 * N(p.plains)
+  const fov = 1 - 0.2 * clamp01((N(p.fov) - 20) / 80)
+  const depth = 0.55 + 0.45 * Math.min(1, N(p.depth) / 80)
+  const style = p.style === "wireframe" ? 1.2 : 1
+  return hz * height * plains * fov * depth * style
+}
+
 /** Embed a bitmap (or nothing yet) in the layer's place. */
 function embed(e: Env, url: string | null): string {
   if (url === null) return ""
@@ -134,9 +156,9 @@ export const GL_PRIMITIVES: Primitive[] = [
     elements: () => 2,
     // The blocking GL draw: the mesh (per vertex, plus its heights per
     // octave, twice with ridged noise) and the shaded raster, both times
-    // the overdraw of steep land (terrainOverdraw), then the bitmap's
-    // readback and paint.
-    raster: (p) => COST.gl + terrainOverdraw(p) * (COST.terrainPixel + (N(p.detail) + 1) ** 2 * (COST.terrainVertex + COST.terrainNoise * N(p.octaves) * (N(p.ridged) > 0 ? 2 : 1))),
+    // the overdraw of steep land (terrainOverdraw) and the share of land the
+    // framing shows (terrainFraming), then the bitmap's readback and paint.
+    raster: (p) => COST.gl + terrainOverdraw(p) * terrainFraming(p) * (COST.terrainPixel + (N(p.detail) + 1) ** 2 * (COST.terrainVertex + COST.terrainNoise * N(p.octaves) * (N(p.ridged) > 0 ? 2 : 1))),
     example: { type: "terrain3d", style: "solid", horizon: "horizon", amp: 10, ridged: 0.7, valley: 0.7, snow: "paper", fog: 0.6 },
     render: (p, e) => {
       const fr = e.frame

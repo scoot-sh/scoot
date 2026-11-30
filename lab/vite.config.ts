@@ -31,6 +31,8 @@ for (const f of [
   "tokens/color.ts",
 ])
   renderer.update(readFileSync(fileURLToPath(new URL(`./src/${f}`, import.meta.url))))
+// three.js draws the shader and terrain3d layers: a new version can change their pixels.
+renderer.update(JSON.parse(readFileSync(fileURLToPath(new URL("./node_modules/three/package.json", import.meta.url)), "utf8")).version)
 
 export default defineConfig({
   plugins: [vue()],
