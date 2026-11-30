@@ -187,9 +187,12 @@ in
       };
       description = ''
         The contents of `bar.toml`, rendered as TOML. The options are
-        listed in site/src/content/docs/scootbar/cli.md ("The config file"). What is not
-        set takes the binary's own default, unless a look layer carries
-        it at runtime: the `stylix` look's fragment while `stylix.enable`
+        listed in site/src/content/docs/scootbar/cli.md ("The config file").
+        Any file here replaces the bar's built-in default layout whole
+        (site/src/content/docs/scootbar/configure.md, "The built-in
+        default"): with no `left`/`center`/`right` set, the bar shows
+        only the clock. What is not set takes the binary's plain default,
+        unless a look layer carries it at runtime: the `stylix` look's fragment while `stylix.enable`
         renders one, else the active look through `scoot look sync`.
       '';
     };

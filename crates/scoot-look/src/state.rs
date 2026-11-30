@@ -102,7 +102,9 @@ pub const XDG_DIR: &str = "look/xdg";
 /// [`XDG_DIR`] first, then `existing` (or `/etc/xdg`, the spec's default,
 /// when unset or empty: setting the variable replaces that default). An
 /// entry for the same dir already in `existing` (a nested session's
-/// inheritance) is not repeated. An app finds its file here only when the
+/// inheritance) is not repeated, and any other look's entry (a dir ending
+/// in [`XDG_DIR`]: a parent private session's, inherited by a nested
+/// session) is dropped, as `SCOOT_LOOK_STATE` is. An app finds its file here only when the
 /// user has none in `XDG_CONFIG_HOME`, which is searched first. `None`
 /// for a dir with a `:` in it, which the list cannot hold.
 pub fn config_dirs(dir: &Path, existing: Option<&OsStr>) -> Option<std::ffi::OsString> {
@@ -114,7 +116,7 @@ pub fn config_dirs(dir: &Path, existing: Option<&OsStr>) -> Option<std::ffi::OsS
     let existing = existing.filter(|value| !value.is_empty());
     let rest = existing.unwrap_or(OsStr::new("/etc/xdg"));
     for entry in std::env::split_paths(rest) {
-        if entry.as_os_str().is_empty() || entry == ours {
+        if entry.as_os_str().is_empty() || entry == ours || entry.ends_with(XDG_DIR) {
             continue;
         }
         out.push(":");

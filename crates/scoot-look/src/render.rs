@@ -69,6 +69,12 @@ pub struct RenderInputs {
     /// this shape against them instead, with a note. Absent (false)
     /// renders the modern fragment.
     pub foot_legacy: bool,
+    /// Whether the look's `fonts.mono` family is installed where foot can
+    /// find it (the tool's font check found it by name). foot's session
+    /// default names it only then, else fontconfig's `monospace`: a
+    /// missing family would fall back to a proportional face and foot's
+    /// warning banner. Absent (false) names `monospace`.
+    pub mono_installed: bool,
 }
 
 /// Quote one TOML string value. Every input is already grammar-checked, so
@@ -974,18 +980,27 @@ pub fn render_foot(look: &ResolvedLook) -> Result<Option<String>, GrammarError> 
 /// their own): `fragment` (the rendered [`render_foot`] or
 /// [`render_foot_legacy`] text) with the look's terminal font and a
 /// padding added to `[main]`. A user's own `foot.ini` replaces this file
-/// whole, as foot reads only the first config it finds. A font name foot
-/// could misread (a control character, `:`) is left out.
-pub fn render_foot_default(fragment: &str, look: &ResolvedLook) -> String {
+/// whole, as foot reads only the first config it finds. The font is the
+/// look's `fonts.mono` when `mono_installed` (the tool found the family),
+/// else fontconfig's `monospace`: a family foot cannot find falls back to
+/// a proportional face. A family name foot could misread (a control
+/// character, `:`, `,`) also takes `monospace`.
+pub fn render_foot_default(fragment: &str, look: &ResolvedLook, mono_installed: bool) -> String {
     let mono = look.fonts.mono.trim();
+    let family = if mono_installed
+        && !mono.is_empty()
+        && !mono.chars().any(|c| c.is_control() || c == ':' || c == ',')
+    {
+        mono
+    } else {
+        "monospace"
+    };
     let size = look.fonts.terminal_size;
     let mut main = String::new();
-    if !mono.is_empty()
-        && !mono.chars().any(|c| c.is_control() || c == ':')
-        && size.is_finite()
-        && size > 0.0
-    {
-        main.push_str(&format!("font={mono}:size={size}\n"));
+    if size.is_finite() && size > 0.0 {
+        main.push_str(&format!("font={family}:size={size}\n"));
+    } else {
+        main.push_str(&format!("font={family}\n"));
     }
     main.push_str(&format!("pad={FOOT_PAD}x{FOOT_PAD}\n"));
     let mut out = String::from(

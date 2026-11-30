@@ -74,10 +74,14 @@ your own replaces the default whole. A swap reaches new terminals;
 running ones keep their colors.
 
 > **Symptom:** foot is not themed in a scoot session.
-> You have a `foot.ini` (it wins), the terminal was started outside scoot
-> (it lacks scoot's `XDG_CONFIG_DIRS`), or no look has been applied yet.
+> You have a `foot.ini` (it wins), the terminal was not started by scoot,
+> or no look has been applied yet. Only programs scoot starts (keybindings,
+> the launcher, `scoot msg action spawn`) get its `XDG_CONFIG_DIRS`:
+> programs systemd starts do not, among them `foot --server` run as a user
+> unit (its `footclient` windows) and anything the scootbar unit spawns.
 > `echo $XDG_CONFIG_DIRS` in the terminal shows whether the look's entry is
-> first.
+> first. For a systemd-started foot, include
+> `~/.local/state/scoot/look/foot.ini` from a `foot.ini` of your own.
 
 Each replaces a file you may already have; merge by hand to keep your
 own settings (`$XDG_CONFIG_HOME` replaces `~/.config` when it is set).

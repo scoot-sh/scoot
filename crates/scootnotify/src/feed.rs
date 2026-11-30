@@ -207,7 +207,10 @@ pub fn payload(state: State, icon_unread: &str, icon_dnd: &str) -> serde_json::V
     object.insert("dnd".to_owned(), Value::Bool(state.dnd.holds()));
     // The newest card's app hue: the bell flashes its badge in that app's
     // color when the count rises.
-    if let Some(hue) = state.latest_hue {
+    // Only while something is counted: at 0 there is nothing to flash.
+    if state.unread > 0
+        && let Some(hue) = state.latest_hue
+    {
         object.insert("latest-hue".to_owned(), Value::from(hue));
     }
     Value::Object(object)

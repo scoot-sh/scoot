@@ -240,6 +240,10 @@ struct Tl {
     title_len: usize,
     app_id: [u8; MAX_APP_ID],
     app_id_len: usize,
+    /// The app's color hue, keyed on the whole app id as sent (before the
+    /// display copy above is cut to `MAX_APP_ID`), as every surface keys
+    /// it. `None` for an empty id.
+    app_hue: Option<u32>,
     outputs: [Standing; MAX_WINDOW_OUTPUTS],
     outputs_len: usize,
     activated: bool,
@@ -254,6 +258,7 @@ impl Default for Tl {
             title_len: 0,
             app_id: [0; MAX_APP_ID],
             app_id_len: 0,
+            app_hue: None,
             outputs: std::array::from_fn(|_| Standing::default()),
             outputs_len: 0,
             activated: false,
@@ -269,6 +274,14 @@ impl Tl {
 
     fn app_id(&self) -> &str {
         std::str::from_utf8(&self.app_id[..self.app_id_len]).unwrap_or("")
+    }
+
+    /// Takes a new app id: the display copy (cut to `MAX_APP_ID`) and the
+    /// color hue, keyed before the cut, as every surface keys it (a long
+    /// reverse-DNS id keys on its last segment, which the copy may lose).
+    fn set_app_id(&mut self, app_id: &str) {
+        store(&mut self.app_id, &mut self.app_id_len, app_id);
+        self.app_hue = (!app_id.trim().is_empty()).then(|| scoot_look::app_color::app_hue(app_id));
     }
 }
 
@@ -451,7 +464,7 @@ impl Shared {
     pub(crate) fn on_app_id(&mut self, handle: &ZwlrForeignToplevelHandleV1, app_id: &str) {
         if let Some(index) = self.index(handle) {
             let toplevel = &mut self.toplevels[index];
-            store(&mut toplevel.app_id, &mut toplevel.app_id_len, app_id);
+            toplevel.set_app_id(app_id);
             self.bump();
         }
     }
@@ -1065,33 +1078,20 @@ impl WindowTitle {
         ((em * DOT_EM).round() as u32).max(2)
     }
 
-    /// The focused window's `app_id` on `output`, when the dot shows for
-    /// it: copied into `into` (a stack buffer), so no borrow outlives the
-    /// shared state's.
-    fn dot_app<'b>(&self, output: &OutputView<'_>, into: &'b mut [u8; 64]) -> Option<&'b str> {
+    /// The focused window's app hue on `output`, when the dot shows for
+    /// it (keyed on the whole app id when it arrived).
+    fn dot_hue(&self, output: &OutputView<'_>) -> Option<u32> {
         if !self.app_dot || self.icon.is_some() || !self.show_text {
             return None;
         }
         let shared = self.link.0.borrow();
         let index = shared.focused_on(output.name)?;
-        let app = shared.toplevels[index].app_id().trim();
-        if app.is_empty() {
-            return None;
-        }
-        // An app id past the buffer keys on its first 64 bytes, cut at a
-        // char boundary: still one stable color.
-        let mut end = app.len().min(into.len());
-        while !app.is_char_boundary(end) {
-            end -= 1;
-        }
-        into[..end].copy_from_slice(&app.as_bytes()[..end]);
-        std::str::from_utf8(&into[..end]).ok()
+        shared.toplevels[index].app_hue
     }
 
     /// The dot and its gap in device pixels, 0 when no dot shows.
     fn dot_room(&self, output: &OutputView<'_>, em: f32) -> u32 {
-        let mut buf = [0u8; 64];
-        if self.dot_app(output, &mut buf).is_none() {
+        if self.dot_hue(output).is_none() {
             return 0;
         }
         Self::dot_side(em).saturating_add((em * DOT_GAP_EM).round() as u32)
@@ -1100,14 +1100,12 @@ impl WindowTitle {
     /// The dot, at the span's leading edge inside its padding, centered on
     /// the bar's height, in the focused window's app color.
     fn draw_dot(&self, ctx: &mut CustomDraw<'_, '_>) {
-        let mut buf = [0u8; 64];
-        let Some(app) = self.dot_app(&ctx.output, &mut buf) else {
+        let Some(hue) = self.dot_hue(&ctx.output) else {
             return;
         };
-        let palette = self.palette_for(ctx.theme.background, ctx.theme.foreground);
-        let Some(accent) = palette.of(app) else {
-            return;
-        };
+        let accent = self
+            .palette_for(ctx.theme.background, ctx.theme.foreground)
+            .of_hue(hue);
         let side = Self::dot_side(ctx.em);
         let y = ctx.canvas.height().saturating_sub(side) / 2;
         ctx.canvas.fill_rounded_gradient(

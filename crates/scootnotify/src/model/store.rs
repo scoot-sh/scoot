@@ -378,6 +378,10 @@ pub struct Store {
     /// `NotificationClosed` is owed. The server drains these after
     /// every change, so this never holds more than one change's worth.
     history_closed: Vec<Closure>,
+    /// The app hue of the last notification that arrived (shown, held or
+    /// replacing): the bell flashes it when the count rises, which only
+    /// an arrival does.
+    last_arrival_hue: Option<u32>,
 }
 
 impl Store {
@@ -395,6 +399,7 @@ impl Store {
             history: History::default(),
             pending_exec: Vec::new(),
             history_closed: Vec::new(),
+            last_arrival_hue: None,
         }
     }
 
@@ -479,14 +484,13 @@ impl Store {
         self.live.len() + self.history.unread()
     }
 
-    /// The hue of the newest live card's app (its `desktop-entry`, else
-    /// its app name, keyed as every surface keys an app): what the bar's
-    /// bell flashes when a card arrives. `None` with no live card or a
-    /// nameless one. No allocation.
+    /// The hue of the last arrival's app (its `desktop-entry`, else its app
+    /// name, keyed as every surface keys an app): what the bar's bell
+    /// flashes when the count rises, which only an arrival does, so it is
+    /// the notification that raised it, shown or held. `None` before any
+    /// arrival or for a nameless one. No allocation.
     pub fn feed_latest_hue(&self) -> Option<u32> {
-        let (_, note) = self.live.iter().max_by_key(|(id, _)| **id)?;
-        let app = crate::view::layout::identity(&note.desktop_entry, &note.app_name);
-        (!app.trim().is_empty()).then(|| scoot_look::app_color::app_hue(app))
+        self.last_arrival_hue
     }
 
     /// Whether any counted card is critical: live or unseen in
@@ -527,6 +531,11 @@ impl Store {
         now: Instant,
         now_ms: u64,
     ) -> (Arrival, Option<Closure>) {
+        // The bell's arrival flash: this arrival's app, keyed as every
+        // surface keys an app (its desktop entry, else its name).
+        let app = crate::view::layout::identity(&incoming.hints.desktop_entry, &incoming.app_name);
+        self.last_arrival_hue =
+            (!app.trim().is_empty()).then(|| scoot_look::app_color::app_hue(app));
         // A replace for the same unique sender or the same app:
         // swapped in place, expiry restarted, never a new id. DND never
         // holds a replace (the card is already on screen); the rules'

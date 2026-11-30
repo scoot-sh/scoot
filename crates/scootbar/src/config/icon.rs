@@ -147,14 +147,54 @@ pub(super) fn network(table: &super::NetworkFile) -> Result<NetworkIcons, (Strin
     // would need three keys per state, and the bar draws the static one
     // wherever a state has none. `icon-wifi` alone takes four glyphs as
     // well as one (a static path or picture has no levels).
-    let glyph = |name: &str, text: Option<&str>| glyph("network", name, text);
+    // A per-state path (`icon-ethernet-path`, ...) in place of its glyph:
+    // the built-in default bar draws every state in path icons.
+    let state = |name: &str, text: Option<&str>, path: Option<&str>| {
+        state_icon("network", name, text, path)
+    };
     Ok(NetworkIcons {
         icon,
-        ethernet: glyph("icon-ethernet", table.icon_ethernet.as_deref())?,
+        ethernet: state(
+            "icon-ethernet",
+            table.icon_ethernet.as_deref(),
+            table.icon_ethernet_path.as_deref(),
+        )?,
         wifi: wifi_icon(table.icon_wifi.as_ref())?,
-        vpn: glyph("icon-vpn", table.icon_vpn.as_deref())?,
-        offline: glyph("icon-offline", table.icon_offline.as_deref())?,
+        vpn: state(
+            "icon-vpn",
+            table.icon_vpn.as_deref(),
+            table.icon_vpn_path.as_deref(),
+        )?,
+        offline: state(
+            "icon-offline",
+            table.icon_offline.as_deref(),
+            table.icon_offline_path.as_deref(),
+        )?,
     })
+}
+
+/// One state's icon: the glyph key `name`, or SVG path data in
+/// `name-path` (on a 24 by 24 viewbox), never both. `Err` names the key.
+#[cfg(feature = "network")]
+fn state_icon(
+    prefix: &str,
+    name: &str,
+    text: Option<&str>,
+    path: Option<&str>,
+) -> Result<Option<Icon>, (String, String)> {
+    let Some(d) = path else {
+        return glyph(prefix, name, text);
+    };
+    let key = format!("{prefix}.{name}-path");
+    if text.is_some() {
+        return Err((
+            key,
+            format!("is the path form of {prefix}.{name}: set one or the other"),
+        ));
+    }
+    Vector::parse(d, ViewBox::default())
+        .map(|vector| Some(Icon::Art(Art::Vector(Arc::new(vector)))))
+        .map_err(|error| (key, format!("not usable SVG path data: {error}")))
 }
 
 /// The network table's WiFi icon: one glyph for every signal level, or

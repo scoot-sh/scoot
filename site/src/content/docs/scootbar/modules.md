@@ -377,7 +377,10 @@ Cargo feature (`network`), on by default.
   nothing and takes no space. An icon can stand before the text, or
   alone: `icon`, `icon-path` with `icon-viewbox`, or `icon-image` (at
   most one, as the [clock's](./modules.md#icons)) for every state, or one glyph each
-  in `icon-ethernet`, `icon-wifi`, `icon-vpn` and `icon-offline`; see
+  in `icon-ethernet`, `icon-wifi`, `icon-vpn` and `icon-offline`. The wired,
+  tunnel and offline states also take SVG path data (24 by 24) in
+  `icon-ethernet-path`, `icon-vpn-path` and `icon-offline-path`, one form
+  per state, as the built-in default bar does; see
   [Per-state and per-level icons](./modules.md#per-state-and-per-level-icons). The
   WiFi level is four at −55 dBm and better, one at −78 and worse, as
   `query`'s `bars` counts it.
@@ -1386,7 +1389,8 @@ the payload's `count` and `dnd` keys, and an older daemon's text (`3`,
 - The tooltip is the bell's own: the state (`3 unread notifications`,
   `Do not disturb is on: 2 notifications held`), then a line for each click
   that still has its default action. A bound click is not described.
-- It holds a timer only while a flash runs; `scootbar msg query` reports
+- Its flash timer (a timerfd) lives as long as the module and is polled
+  only while a flash runs; `scootbar msg query` reports
   `{"count": n, "dnd": bool, "critical": bool}` as its value. It comes with
   the `push` feature.
 
@@ -1708,7 +1712,7 @@ vector or PNG icons are out of scope.
 
 | Module | Keys | Picks |
 | --- | --- | --- |
-| `network` | `icon-ethernet`, `icon-wifi`, `icon-vpn`, `icon-offline` | the state; `icon-wifi` takes one glyph, or 4 (weakest to strongest), picked by the signal level |
+| `network` | `icon-ethernet`, `icon-wifi`, `icon-vpn`, `icon-offline` (or `icon-ethernet-path`, `icon-vpn-path`, `icon-offline-path`: path data) | the state; `icon-wifi` takes one glyph, or 4 (weakest to strongest), picked by the signal level |
 | `battery` | `icon`, plus `icon-charging` and `icon-full` | `icon` takes one glyph, or 5 (empty to full, quintiles: 0–19, 20–39, 40–59, 60–79, 80–100); charging wins over the level, full over charging |
 | `brightness` | `icon` | one glyph, or 4 (dim to bright, quartiles: 0–24, 25–49, 50–74, 75–100) |
 | `bluetooth` | `icon-off`, `icon-on`, `icon-connected` | the state |

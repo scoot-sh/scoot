@@ -73,13 +73,39 @@ fn every_module_the_default_places_is_one_it_names() {
 fn every_icon_path_is_fills_with_m_l_c_z_only() {
     let table: toml::Table = SOURCE.parse().expect("the source is TOML");
     for (id, value) in &table {
-        let Some(path) = value.get("icon-path").and_then(toml::Value::as_str) else {
+        let Some(table) = value.as_table() else {
             continue;
         };
-        assert!(
-            path.chars()
-                .all(|c| c.is_ascii_digit() || " .-MLCZz".contains(c)),
-            "{id}: only M, L, C and z with numbers"
-        );
+        for (key, path) in table {
+            if !key.starts_with("icon") || !key.ends_with("path") {
+                continue;
+            }
+            let path = path.as_str().expect("path data is a string");
+            assert!(
+                path.chars()
+                    .all(|c| c.is_ascii_digit() || " .-MLCZz".contains(c)),
+                "{id}.{key}: only M, L, C and z with numbers"
+            );
+        }
     }
+}
+
+#[cfg(feature = "network")]
+#[test]
+fn a_network_state_takes_a_glyph_or_a_path_not_both() {
+    let parse = |text: &str| {
+        super::super::config_from_value(
+            toml::Value::Table(text.parse::<toml::Table>().unwrap()),
+            Path::new("bar.toml"),
+        )
+    };
+    assert!(parse("[network]\nicon-offline-path = \"M0 0L24 0 24 24z\"\n").is_ok());
+    let both = parse("[network]\nicon-offline = \"x\"\nicon-offline-path = \"M0 0L24 0 24 24z\"\n")
+        .expect_err("one form per state");
+    assert!(
+        both.to_string().contains("network.icon-offline-path"),
+        "{both}"
+    );
+    let bad = parse("[network]\nicon-vpn-path = \"not a path\"\n").expect_err("bad path data");
+    assert!(bad.to_string().contains("network.icon-vpn-path"), "{bad}");
 }

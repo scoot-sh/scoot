@@ -916,6 +916,17 @@ struct NetworkFile {
     #[cfg(feature = "network")]
     #[serde(rename = "icon-offline")]
     icon_offline: Option<String>,
+    /// SVG path data on a 24 by 24 viewbox for those three states, in
+    /// place of the one-glyph keys (one or the other per state).
+    #[cfg(feature = "network")]
+    #[serde(rename = "icon-ethernet-path")]
+    icon_ethernet_path: Option<String>,
+    #[cfg(feature = "network")]
+    #[serde(rename = "icon-vpn-path")]
+    icon_vpn_path: Option<String>,
+    #[cfg(feature = "network")]
+    #[serde(rename = "icon-offline-path")]
+    icon_offline_path: Option<String>,
     /// Whether the text is drawn beside the icon (default true): false
     /// draws only the icon, with the text moved into the tooltip.
     #[cfg(feature = "network")]

@@ -23,6 +23,7 @@ fn inputs() -> RenderInputs {
         bar_drop_sections: Vec::new(),
         omit_cursor: false,
         foot_legacy: false,
+        mono_installed: false,
     }
 }
 
@@ -1619,7 +1620,7 @@ fn an_author_cannot_set_font_file_through_apps() {
 fn foot_default_adds_the_terminal_font_and_padding_to_main() {
     let look = terminal_look();
     let fragment = render_foot(&look).unwrap().unwrap();
-    let default = render_foot_default(&fragment, &look);
+    let default = render_foot_default(&fragment, &look, true);
     assert_eq!(default.matches("\n[main]\n").count(), 1, "{default}");
     let main = default.split("\n[main]\n").nth(1).unwrap();
     let font = format!("font={}:size={}", look.fonts.mono, look.fonts.terminal_size);
@@ -1629,27 +1630,39 @@ fn foot_default_adds_the_terminal_font_and_padding_to_main() {
     assert!(default.contains("initial-color-theme="), "{default}");
     assert!(default.contains("[colors-dark]") && default.contains("[colors-light]"));
     // The legacy shape has no [main]: one is added, ahead of [colors].
-    let legacy = render_foot_default(&render_foot_legacy(&look).unwrap().unwrap(), &look);
+    let legacy = render_foot_default(&render_foot_legacy(&look).unwrap().unwrap(), &look, true);
     let main_at = legacy.find("\n[main]\n").expect("a [main]");
     assert!(main_at < legacy.find("[colors]").unwrap(), "{legacy}");
     assert!(legacy.contains("pad=12x12"));
 }
 
 #[test]
-fn foot_default_leaves_out_a_font_foot_would_misread() {
+fn foot_default_names_monospace_for_a_family_foot_cannot_use() {
     let mut look = terminal_look();
-    for bad in ["Evil:size=99", "Two\nLines", ""] {
+    look.fonts.terminal_size = 10.5;
+    look.fonts.mono = "JetBrains Mono".to_owned();
+    let fragment = render_foot(&look).unwrap().unwrap();
+    // Installed: the look's family.
+    let found = render_foot_default(&fragment, &look, true);
+    assert!(
+        found.contains("\nfont=JetBrains Mono:size=10.5\n"),
+        "{found}"
+    );
+    // Not installed: fontconfig's monospace at the look's size.
+    let missing = render_foot_default(&fragment, &look, false);
+    assert!(
+        missing.contains("\nfont=monospace:size=10.5\n"),
+        "{missing}"
+    );
+    assert!(!missing.contains("JetBrains"), "{missing}");
+    // A name foot would misread takes monospace even when "installed".
+    for bad in ["Evil:size=99", "Two\nLines", "A,B", ""] {
         look.fonts.mono = bad.to_owned();
-        let fragment = render_foot(&look).unwrap().unwrap();
-        let default = render_foot_default(&fragment, &look);
-        assert!(!default.contains("font="), "{bad:?}: {default}");
+        let default = render_foot_default(&fragment, &look, true);
+        assert!(
+            default.contains("\nfont=monospace:size=10.5\n"),
+            "{bad:?}: {default}"
+        );
         assert!(default.contains("pad=12x12"));
     }
-    look.fonts.mono = "JetBrains Mono".to_owned();
-    look.fonts.terminal_size = 10.5;
-    let default = render_foot_default(&render_foot(&look).unwrap().unwrap(), &look);
-    assert!(
-        default.contains("font=JetBrains Mono:size=10.5\n"),
-        "{default}"
-    );
 }

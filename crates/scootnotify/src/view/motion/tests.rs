@@ -690,7 +690,24 @@ fn an_expired_card_is_stowed_into_the_bell() {
     };
     let cx = card.x as f32 + card.width as f32 / 2.0;
     let cy = card.y as f32 + card.height as f32 / 2.0;
-    assert_eq!((dx, dy), (bell.0 - cx, bell.1 - cy));
+    // The bell is above the surface: the card ends at the top edge, whole,
+    // under the bell's x.
+    let end_h = card.height as f32 * STOW_TO;
+    let surface_h = two.height.max(1) as f32;
+    let (tx, ty) = stow_target(
+        bell,
+        (card.width as f32, card.height as f32),
+        (two.width as f32, surface_h),
+    );
+    assert!(
+        (bell.0 - tx).abs() <= card.width as f32 * STOW_TO,
+        "toward the bell's x"
+    );
+    assert_eq!(dx, tx - cx);
+    assert_eq!(dy, ty - cy);
+    assert_eq!(ty, end_h / 2.0, "to the top edge, not past it");
+    let end_top = cy + dy - end_h / 2.0;
+    assert!(end_top >= 0.0, "never clipped: ends at {end_top}");
     assert!(dx > 0.0 && dy < 0.0, "up and toward the bell's side");
     // Half way: moved toward it, smaller, still mostly there.
     let half = Pose::toward(dx, dy, 0.5);
@@ -704,4 +721,20 @@ fn an_expired_card_is_stowed_into_the_bell() {
     assert!((end.scale - STOW_TO).abs() < 1e-6);
     assert!(motion.settle(at(t1, 3_000)));
     assert!(!motion.active());
+}
+
+#[test]
+fn a_stow_target_stays_inside_the_surface() {
+    let card = (360.0, 100.0);
+    let surface = (380.0, 300.0);
+    // Above and to the right of the surface: held at the top right, the
+    // shrunk card whole.
+    assert_eq!(
+        stow_target((500.0, -20.0), card, surface),
+        (380.0 - 36.0, 10.0)
+    );
+    // Inside: unchanged.
+    assert_eq!(stow_target((200.0, 150.0), card, surface), (200.0, 150.0));
+    // A surface narrower than the shrunk card: its middle.
+    assert_eq!(stow_target((500.0, -20.0), card, (40.0, 300.0)).0, 20.0);
 }

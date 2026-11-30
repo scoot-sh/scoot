@@ -803,6 +803,16 @@ fn state_carries_the_newest_live_cards_app_hue() {
         Some(scoot_look::app_color::app_hue("b")),
         "the newest card's"
     );
+    // The card that raised the count, not the newest live one: dismiss
+    // "b", then an arrival held by do-not-disturb goes to history unseen
+    // (the count rises) and its hue is the one carried.
+    store.set_dnd(Dnd::On);
+    let _ = store.notify(incoming(":1.3", "c"), now(), 0);
+    assert_eq!(
+        State::of(&store).latest_hue,
+        Some(scoot_look::app_color::app_hue("c")),
+        "the held arrival's, though \"b\" is the newest live card"
+    );
 }
 
 #[test]

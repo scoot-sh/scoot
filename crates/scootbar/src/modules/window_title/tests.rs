@@ -71,7 +71,7 @@ fn show_inner(
         ..Tl::default()
     };
     super::store(&mut toplevel.title, &mut toplevel.title_len, title);
-    super::store(&mut toplevel.app_id, &mut toplevel.app_id_len, app_id);
+    toplevel.set_app_id(app_id);
     for name in outputs {
         let mut standing = Standing::default();
         standing.set_name(name);
@@ -678,6 +678,41 @@ fn the_title_leads_with_its_apps_color_dot() {
         [pixels[center + 2], pixels[center + 1], pixels[center]],
         [foot.r, foot.g, foot.b],
         "the dot's middle is foot's color"
+    );
+
+    // A reverse-DNS id longer than the stored copy still keys on its last
+    // segment, as every other surface keys it.
+    let long = format!("org.{}.firefox", "a".repeat(80));
+    let firefox = scootui::app_color::Palette::new(theme.background, theme.foreground)
+        .of("firefox")
+        .unwrap()
+        .fill;
+    let wide = super::super::Settings::default();
+    show(&wide.window_title.link, "editor", &long, true, &["DP-1"]);
+    let module = start(&wide);
+    let mut view = View::default();
+    module.view(&DP1, &mut view);
+    let mut font = text();
+    let mut pixels = vec![0u8; 60 * 400 * 4];
+    let mut canvas = Canvas::new(&mut pixels, 400, 60).unwrap();
+    let mut custom = CustomDraw {
+        output: DP1,
+        view: &view,
+        canvas: &mut canvas,
+        text: &mut font,
+        span: Span { x: 0, width: 400 },
+        em: EM,
+        baseline,
+        padding: PAD,
+        hovered: false,
+        scale: Scale::Integer(1),
+        theme: &theme,
+    };
+    assert!(module.custom_draw(&mut custom));
+    assert_eq!(
+        [pixels[center + 2], pixels[center + 1], pixels[center]],
+        [firefox.r, firefox.g, firefox.b],
+        "a long id keys on its whole name"
     );
 
     // No app id: no dot.

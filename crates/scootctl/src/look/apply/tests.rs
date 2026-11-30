@@ -3927,11 +3927,22 @@ fn an_older_foot_downgrades_the_fragment_instead_of_refusing_the_look() {
     );
     // Both shapes were checked: the themed fragment refused, the legacy
     // one passed.
+    // Fragments only: the session default (it carries `pad=`) is checked
+    // after them, in the shape that passed.
+    let fragments = |seen: &[String]| seen.iter().filter(|text| !text.contains("\npad=")).count();
     assert_eq!(
-        checks.foot_seen.borrow().len(),
+        fragments(&checks.foot_seen.borrow()),
         2,
         "the downgrade never re-checked: {:?}",
         checks.foot_seen.borrow().len()
+    );
+    assert!(
+        checks
+            .foot_seen
+            .borrow()
+            .last()
+            .is_some_and(|text| text.contains("\npad=") && !text.contains("initial-color-theme")),
+        "the legacy session default was checked last"
     );
     assert!(
         checks.foot_seen.borrow()[0].contains("initial-color-theme"),
@@ -3984,8 +3995,9 @@ fn a_probed_old_foot_renders_legacy_up_front() {
         "no probe note names the version: {:?}",
         report.notes
     );
+    let fragments = |seen: &[String]| seen.iter().filter(|text| !text.contains("\npad=")).count();
     assert_eq!(
-        checks.foot_seen.borrow().len(),
+        fragments(&checks.foot_seen.borrow()),
         1,
         "the probe rendered modern first: {:?}",
         checks.foot_seen.borrow().len()
@@ -6137,4 +6149,103 @@ fn nix_dir_symlink_shape_succeeds_but_per_file_symlinks_refuse() {
         "per-file symlinks refuse: {:?}",
         validation.errors
     );
+}
+
+/// foot's session default names the look's mono family only when the font
+/// check found it, else fontconfig's `monospace`; and the whole default
+/// goes through `foot --check-config`, not only the fragment.
+#[test]
+fn the_foot_default_names_an_installed_mono_or_monospace_and_is_checked_whole() {
+    for (tag, installed) in [
+        ("foot-default-mono", true),
+        ("foot-default-fallback", false),
+    ] {
+        let fixture = terminal_fixture(tag);
+        let fonts = fixture._root.join("fonts");
+        std::fs::create_dir_all(&fonts).expect("a fonts dir");
+        let mut checks = FakeChecks::with_fonts(&fonts);
+        if !installed {
+            // No fontconfig answer by name: the family is not known installed.
+            checks.font_dir = None;
+        }
+        let mut compositor = FakeCompositor::not_running();
+        apply_with_live(
+            "look-t",
+            &options(),
+            &fixture.catalog,
+            &fixture.cache,
+            &fixture.state,
+            Some(&fixture.config),
+            &mut compositor,
+            &[],
+            &checks,
+            &FakeDconf::absent(),
+            &ScriptedLeaves::failing(),
+            &[],
+        )
+        .expect("an offline apply succeeds");
+        let rendered = PathBuf::from(&record_of(&fixture.state).rendered);
+        let default =
+            std::fs::read_to_string(rendered.join(super::FOOT_DEFAULT)).expect("the foot default");
+        let want = if installed {
+            "\nfont=DejaVu Sans Mono:size="
+        } else {
+            "\nfont=monospace:size="
+        };
+        assert!(default.contains(want), "{tag}: {default}");
+        assert!(
+            checks
+                .foot_seen
+                .borrow()
+                .iter()
+                .any(|seen| seen == &default),
+            "{tag}: the whole default was checked"
+        );
+    }
+}
+
+/// A foot that refuses the session default refuses the swap, naming it.
+#[test]
+fn a_refused_foot_default_refuses_the_swap() {
+    let fixture = terminal_fixture("foot-default-refused");
+    let fonts = fixture._root.join("fonts");
+    std::fs::create_dir_all(&fonts).expect("a fonts dir");
+    let checks = FakeChecks::with_fonts(&fonts);
+    // The fragment passes; only a file with `pad=` (the default) refuses.
+    struct PadRefuses(FakeChecks);
+    impl Checks for PadRefuses {
+        fn font_file(&self, family: &str) -> Result<Availability<String>, String> {
+            self.0.font_file(family)
+        }
+        fn wallpaper(&self, path: &Path) -> Result<Availability<()>, String> {
+            self.0.wallpaper(path)
+        }
+        fn bar_fragment(&self, path: &Path) -> Result<Availability<()>, String> {
+            self.0.bar_fragment(path)
+        }
+        fn foot_fragment(&self, path: &Path) -> Result<Availability<()>, String> {
+            let text = std::fs::read_to_string(path).unwrap_or_default();
+            if text.contains("\npad=") {
+                return Err("foot --check-config: [main].pad: refused".to_owned());
+            }
+            self.0.foot_fragment(path)
+        }
+    }
+    let mut compositor = FakeCompositor::not_running();
+    let error = apply_with_live(
+        "look-t",
+        &options(),
+        &fixture.catalog,
+        &fixture.cache,
+        &fixture.state,
+        Some(&fixture.config),
+        &mut compositor,
+        &[],
+        &PadRefuses(checks),
+        &FakeDconf::absent(),
+        &ScriptedLeaves::failing(),
+        &[],
+    )
+    .expect_err("a refused default refuses");
+    assert!(error.message.contains("foot's session default"), "{error}");
 }

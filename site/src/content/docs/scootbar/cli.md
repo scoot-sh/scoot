@@ -199,6 +199,9 @@ player = "spotify"    # the player to prefer when several run; absent is the one
 max-width = 320       # the most logical pixels wide the module's span may be, 1 to 4096
 margin = 0            # as the clock's
 
+[network]
+# icon-offline-path = "M3 3L21 21..."   # a state's icon as SVG path data (also icon-ethernet-path, icon-vpn-path)
+
 [bluetooth]
 menu-command = ["fuzzel", "--dmenu"]   # the device picker, fed the device list on stdin
 connected-only = false   # true: shown only while a device is connected

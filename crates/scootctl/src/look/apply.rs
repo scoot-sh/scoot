@@ -895,7 +895,9 @@ fn check_foot_fragment(
         return;
     }
     match checks.foot_fragment(&path) {
-        Ok(Availability::Available(())) => {}
+        Ok(Availability::Available(())) => {
+            check_foot_default_text(&path, &foot, merged, &inputs, checks, validation);
+        }
         Ok(Availability::Unavailable(note)) => validation.notes.push(note),
         Err(message) => {
             // Version skew, not a broken fragment: an older foot naming
@@ -912,6 +914,9 @@ fn check_foot_fragment(
                     match checks.foot_fragment(&path) {
                         Ok(Availability::Available(())) => {
                             validation.notes.push(foot_legacy_note(&message));
+                            check_foot_default_text(
+                                &path, &legacy, merged, &inputs, checks, validation,
+                            );
                             return;
                         }
                         Ok(Availability::Unavailable(note)) => {
@@ -925,6 +930,33 @@ fn check_foot_fragment(
             }
             validation.errors.push(message);
         }
+    }
+}
+
+/// Checks foot's session default rendered from `fragment` (which passed),
+/// whole: staged beside `path` and run through `foot --check-config`. A
+/// refusal is an error, like the fragment's.
+fn check_foot_default_text(
+    path: &Path,
+    fragment: &str,
+    merged: &scoot_look::ResolvedLook,
+    inputs: &RenderInputs,
+    checks: &dyn Checks,
+    validation: &mut Validation,
+) {
+    let default = path.with_file_name("foot-default.ini");
+    let text = scoot_look::render::render_foot_default(fragment, merged, inputs.mono_installed);
+    if let Err(error) = std::fs::write(&default, text) {
+        validation.errors.push(format!(
+            "cannot stage foot's session default {}: {error}",
+            default.display()
+        ));
+        return;
+    }
+    if let Err(message) = checks.foot_fragment(&default) {
+        validation.errors.push(format!(
+            "foot's session default ({FOOT_DEFAULT}): {message}"
+        ));
     }
 }
 
@@ -948,6 +980,31 @@ fn foot_legacy_note(refusal: &str) -> String {
 /// fragment unchecked with a note. A missing foot is a note, like
 /// everywhere else.
 fn check_foot_for_swap(
+    target: &mut PathBuf,
+    render_inputs: &mut RenderInputs,
+    merged: &scoot_look::ResolvedLook,
+    checks: &dyn Checks,
+    notes: &mut Vec<String>,
+    rerender: impl FnOnce(&RenderInputs, &mut Vec<String>) -> Result<PathBuf, String>,
+) -> Result<(), String> {
+    check_foot_fragment_for_swap(target, render_inputs, merged, checks, notes, rerender)?;
+    // foot's session default is a whole config (the fragment plus the font
+    // and padding): checked whole too, as rendered (after any downgrade).
+    let default = target.join(FOOT_DEFAULT);
+    if merged.terminal.is_none() || !default.is_file() {
+        return Ok(());
+    }
+    match checks.foot_fragment(&default) {
+        Ok(_) => Ok(()),
+        Err(message) => Err(format!(
+            "foot's session default ({FOOT_DEFAULT}): {message}"
+        )),
+    }
+}
+
+/// The fragment half of [`check_foot_for_swap`]: the version-skew
+/// downgrade over `foot.ini`.
+fn check_foot_fragment_for_swap(
     target: &mut PathBuf,
     render_inputs: &mut RenderInputs,
     merged: &scoot_look::ResolvedLook,
@@ -1553,6 +1610,11 @@ pub(crate) fn check_inputs(
         // note is already pushed, and the look applies without a file.
     }
     let ui_font_file: Option<String> = resolved.first().cloned().flatten();
+    // foot's session default names the mono family only when it resolved
+    // by name (a look file, or fontconfig with the family matched), never
+    // through a fallback: foot looks the family up itself.
+    let mono_installed =
+        pending.get(2).is_some_and(Option::is_none) && resolved.get(2).is_some_and(Option::is_some);
     // Wallpaper: an image resolves inside the look directory that names
     // it (the unit is inherited whole, so that directory is the chain's
     // last entry with a `[wallpaper]` table); a color needs no path.
@@ -1634,6 +1696,7 @@ pub(crate) fn check_inputs(
             bar_drop_sections: Vec::new(),
             omit_cursor: false,
             foot_legacy,
+            mono_installed,
         },
         details,
     })
@@ -1973,6 +2036,9 @@ fn cache_key(
     // An opted-out cursor renders a different fragment (no cursor keys),
     // so it keys apart from the full render of the same sources.
     buffer.push(if inputs.omit_cursor { 1 } else { 0 });
+    // foot's session default names the look's mono family or `monospace`
+    // by whether the family is installed: a font install re-renders.
+    buffer.push(if inputs.mono_installed { 1 } else { 0 });
     // A legacy foot renders a different fragment (one `[colors]` section
     // instead of the themed pair), so it keys apart the same way.
     buffer.push(if inputs.foot_legacy { 1 } else { 0 });
@@ -2060,9 +2126,9 @@ fn render_all_fragments(
     let gtk4_css = render_gtk4_css(merged);
     let qt_scheme = render_qt_scheme(merged);
     let foot = render_foot_for(name, merged, inputs)?;
-    let foot_default = foot
-        .as_deref()
-        .map(|fragment| scoot_look::render::render_foot_default(fragment, merged));
+    let foot_default = foot.as_deref().map(|fragment| {
+        scoot_look::render::render_foot_default(fragment, merged, inputs.mono_installed)
+    });
     let fuzzel = render_fuzzel(merged).map_err(|error| format!("cannot render {name}: {error}"))?;
     let swaylock =
         render_swaylock(merged).map_err(|error| format!("cannot render {name}: {error}"))?;

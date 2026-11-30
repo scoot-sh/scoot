@@ -116,13 +116,34 @@ pub fn exit_for(reason: crate::model::store::CloseReason, look: CardMotion) -> E
     }
 }
 
+/// Where a stowed card's center ends: the bell's point, held inside the
+/// surface so the card, shrunk to [`STOW_TO`], ends whole on it. The bell
+/// itself is on the bar, past the surface's edge where nothing can be
+/// drawn, so the card shrinks and fades toward the bell's side at the
+/// edge nearest the bar instead of being cut off by it.
+pub fn stow_target(bell: (f32, f32), card: (f32, f32), surface: (f32, f32)) -> (f32, f32) {
+    let (half_w, half_h) = (card.0 * STOW_TO / 2.0, card.1 * STOW_TO / 2.0);
+    let clamp = |value: f32, low: f32, high: f32| {
+        if high < low {
+            (low + high) / 2.0
+        } else {
+            value.clamp(low, high)
+        }
+    };
+    (
+        clamp(bell.0, half_w, surface.0 - half_w),
+        clamp(bell.1, half_h, surface.1 - half_h),
+    )
+}
+
 /// How a leaving card is posed on its way out.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Away {
     /// A look style run backwards.
     Style(CardMotion),
     /// Toward a point: its center travels `(dx, dy)` logical pixels while
-    /// it shrinks to [`STOW_TO`] and fades.
+    /// it shrinks to [`STOW_TO`] and fades; the point is inside the
+    /// surface ([`stow_target`]), so the card is never clipped.
     Toward { dx: f32, dy: f32 },
 }
 
@@ -551,16 +572,22 @@ impl Motion {
                         // From the card's center where it was drawn: its
                         // top is `e` from the anchored edge.
                         let rect = &before.rect;
+                        let height = self.surface.max(old.height) as f32;
                         let top = if self.bottom {
-                            e as f32 + self.surface.max(old.height) as f32
+                            e as f32 + height
                         } else {
                             e as f32
                         };
                         let cx = rect.x as f32 + rect.width as f32 / 2.0;
                         let cy = top + rect.height as f32 / 2.0;
+                        let (tx, ty) = stow_target(
+                            bell,
+                            (rect.width as f32, rect.height as f32),
+                            (old.width as f32, height),
+                        );
                         Away::Toward {
-                            dx: bell.0 - cx,
-                            dy: bell.1 - cy,
+                            dx: tx - cx,
+                            dy: ty - cy,
                         }
                     }
                 };

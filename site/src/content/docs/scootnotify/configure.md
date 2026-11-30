@@ -638,9 +638,10 @@ arrived counts. `msg list` shows the match as `source` (`window`,
 
 **How cards leave**, under a look with motion: a dismissed card slides out
 toward the screen edge the stack sits on, and an expired one is put away
-into the bar's [bell](../scootbar/modules.md#the-bell): it travels toward
-the bell, shrinking and fading, since it is kept in the
-[center](./center.md) the bell opens. The cards below close the gap. With
+toward the bar's [bell](../scootbar/modules.md#the-bell): it shrinks and
+fades as it moves under the bell's position at the stack's edge nearest
+the bar (the cards cannot be drawn past that edge, so it never reaches the
+bar itself), since it is kept in the [center](./center.md) the bell opens. The cards below close the gap. With
 `motion = "none"` cards simply go.
 
 The daemon learns where the bell is from the bar: after each update it

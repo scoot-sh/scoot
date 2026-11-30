@@ -742,5 +742,17 @@ fn the_session_config_dirs_lead_with_the_look_and_keep_the_rest() {
         config_dirs(dir, Some(OsStr::new(&inherited))).unwrap(),
         OsStr::new(&inherited)
     );
+    // A parent private session's entry, inherited by a nested session on
+    // the user state, is dropped.
+    assert_eq!(
+        config_dirs(
+            dir,
+            Some(OsStr::new(
+                "/run/user/1000/scoot-look-wayland-1/look/xdg:/etc/xdg"
+            ))
+        )
+        .unwrap(),
+        OsStr::new(&format!("{ours}:/etc/xdg"))
+    );
     assert_eq!(config_dirs(Path::new("/odd:dir"), None), None);
 }
