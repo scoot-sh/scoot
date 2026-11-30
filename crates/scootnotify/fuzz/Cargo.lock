@@ -341,6 +341,7 @@ dependencies = [
  "ab_glyph",
  "png",
  "rustix",
+ "scoot-look",
  "scoot-rt",
  "scootbg-mem",
  "serde",
