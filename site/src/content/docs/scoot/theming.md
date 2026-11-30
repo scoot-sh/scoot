@@ -68,7 +68,10 @@ colors (light terminals under a light look), its `fonts.mono` at
 `fonts.terminal-size`, and a 12 px padding. `scoot look apply` renders
 that default to `~/.local/state/scoot/look/xdg/foot/foot.ini`, and scoot
 puts `~/.local/state/scoot/look/xdg` first in `XDG_CONFIG_DIRS` for the
-programs it starts. foot reads only the first config it finds, and your
+programs it starts (and names that entry in `SCOOT_LOOK_XDG`). If
+`fonts.mono` is not installed when the look is applied, the default uses
+fontconfig's `monospace` instead; installing the font takes effect at the
+next `scoot look apply`. foot reads only the first config it finds, and your
 `XDG_CONFIG_HOME` comes before `XDG_CONFIG_DIRS`, so a `foot.ini` of
 your own replaces the default whole. A swap reaches new terminals;
 running ones keep their colors.

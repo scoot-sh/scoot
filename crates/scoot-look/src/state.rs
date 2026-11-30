@@ -98,16 +98,25 @@ pub fn resolve_state_dir(
 /// It holds `foot/foot.ini` (the look's colors, font and padding).
 pub const XDG_DIR: &str = "look/xdg";
 
-/// `XDG_CONFIG_DIRS` for a session on the look state dir `dir`: its
-/// [`XDG_DIR`] first, then `existing` (or `/etc/xdg`, the spec's default,
-/// when unset or empty: setting the variable replaces that default). An
-/// entry for the same dir already in `existing` (a nested session's
-/// inheritance) is not repeated, and any other look's entry (a dir ending
-/// in [`XDG_DIR`]: a parent private session's, inherited by a nested
-/// session) is dropped, as `SCOOT_LOOK_STATE` is. An app finds its file here only when the
-/// user has none in `XDG_CONFIG_HOME`, which is searched first. `None`
-/// for a dir with a `:` in it, which the list cannot hold.
-pub fn config_dirs(dir: &Path, existing: Option<&OsStr>) -> Option<std::ffi::OsString> {
+/// The variable naming the exact `XDG_CONFIG_DIRS` entry a scoot session
+/// added, so a nested session drops that one entry (and only it) when it
+/// adds its own.
+pub const XDG_ENV: &str = "SCOOT_LOOK_XDG";
+
+/// `XDG_CONFIG_DIRS` for a session on the look state dir `dir`, and the
+/// entry it adds (export it as [`XDG_ENV`]): `dir`'s [`XDG_DIR`] first,
+/// then `existing` (or `/etc/xdg`, the spec's default, when unset or empty:
+/// setting the variable replaces that default). The entry a parent session
+/// exported (`inherited`, its [`XDG_ENV`]) is dropped, as
+/// `SCOOT_LOOK_STATE` is, and ours is not repeated; nothing else is
+/// touched, whatever its name. An app finds its file here only when the
+/// user has none in `XDG_CONFIG_HOME`, which is searched first. `None` for
+/// a dir with a `:` in it, which the list cannot hold.
+pub fn config_dirs(
+    dir: &Path,
+    existing: Option<&OsStr>,
+    inherited: Option<&OsStr>,
+) -> Option<(std::ffi::OsString, PathBuf)> {
     let ours = dir.join(XDG_DIR);
     if ours.as_os_str().as_encoded_bytes().contains(&b':') {
         return None;
@@ -116,13 +125,15 @@ pub fn config_dirs(dir: &Path, existing: Option<&OsStr>) -> Option<std::ffi::OsS
     let existing = existing.filter(|value| !value.is_empty());
     let rest = existing.unwrap_or(OsStr::new("/etc/xdg"));
     for entry in std::env::split_paths(rest) {
-        if entry.as_os_str().is_empty() || entry == ours || entry.ends_with(XDG_DIR) {
+        let parents =
+            inherited.is_some_and(|value| !value.is_empty() && entry.as_os_str() == value);
+        if entry.as_os_str().is_empty() || entry == ours || parents {
             continue;
         }
         out.push(":");
         out.push(entry.as_os_str());
     }
-    Some(out)
+    Some((out, ours))
 }
 
 /// [`resolve_state_dir`] over the live environment, for production call

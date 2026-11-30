@@ -1503,6 +1503,7 @@ pub(crate) fn check_inputs(
     // The resolved file per key, or the pending (key, family, refused)
     // triple when the named lookup did not answer a file.
     let mut resolved: Vec<Option<String>> = Vec::new();
+    let mut mono_by_name = false;
     let mut pending: Vec<Option<(String, String, bool)>> = Vec::new();
     for (key, family) in keys.iter().zip(families.iter()) {
         if let Some((dir, rel)) = carrier_file(chain, key) {
@@ -1535,6 +1536,7 @@ pub(crate) fn check_inputs(
         }
         match checks.font_file(family) {
             Ok(Availability::Available(path)) => {
+                mono_by_name |= *key == "mono";
                 details.push(format!("font {key} `{family}`: {path}"));
                 resolved.push(Some(path));
                 pending.push(None);
@@ -1610,11 +1612,10 @@ pub(crate) fn check_inputs(
         // note is already pushed, and the look applies without a file.
     }
     let ui_font_file: Option<String> = resolved.first().cloned().flatten();
-    // foot's session default names the mono family only when it resolved
-    // by name (a look file, or fontconfig with the family matched), never
-    // through a fallback: foot looks the family up itself.
-    let mono_installed =
-        pending.get(2).is_some_and(Option::is_none) && resolved.get(2).is_some_and(Option::is_some);
+    // foot's session default names the mono family only when fontconfig
+    // matched it by name: foot looks the family up itself, so neither a
+    // fallback nor a look's own `[fonts.files]` file counts.
+    let mono_installed = mono_by_name;
     // Wallpaper: an image resolves inside the look directory that names
     // it (the unit is inherited whole, so that directory is the chain's
     // last entry with a `[wallpaper]` table); a color needs no path.

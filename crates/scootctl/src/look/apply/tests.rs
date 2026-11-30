@@ -6249,3 +6249,40 @@ fn a_refused_foot_default_refuses_the_swap() {
     .expect_err("a refused default refuses");
     assert!(error.message.contains("foot's session default"), "{error}");
 }
+
+/// A mono family the look carries in `[fonts.files]` is not installed for
+/// foot (it reads fontconfig by name): its session default takes
+/// `monospace`.
+#[test]
+fn a_carried_mono_font_is_not_named_in_the_foot_default() {
+    let fixture = terminal_fixture("foot-default-carried");
+    let fonts = fixture._root.join("fonts");
+    std::fs::create_dir_all(&fonts).expect("a fonts dir");
+    let checks = FakeChecks::with_fonts(&fonts);
+    let sources = fixture._root.join("carried-looks");
+    let extra = format!("{TERMINAL_EXTRA}\n[fonts.files]\nmono = \"fonts/Carried.ttf\"\n");
+    let dir = write_look(&sources, "look-c", &extra);
+    std::fs::create_dir_all(dir.join("fonts")).expect("a fonts dir");
+    std::fs::write(dir.join("fonts/Carried.ttf"), b"font").expect("a font");
+    let catalog = discover_ordered(&[(sources, Origin::User)]);
+    let mut compositor = FakeCompositor::not_running();
+    apply_with_live(
+        "look-c",
+        &options(),
+        &catalog,
+        &fixture.cache,
+        &fixture.state,
+        Some(&fixture.config),
+        &mut compositor,
+        &[],
+        &checks,
+        &FakeDconf::absent(),
+        &ScriptedLeaves::failing(),
+        &[],
+    )
+    .expect("an offline apply succeeds");
+    let rendered = PathBuf::from(&record_of(&fixture.state).rendered);
+    let default =
+        std::fs::read_to_string(rendered.join(super::FOOT_DEFAULT)).expect("the foot default");
+    assert!(default.contains("\nfont=monospace:size="), "{default}");
+}

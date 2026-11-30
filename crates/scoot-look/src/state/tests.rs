@@ -723,36 +723,43 @@ fn a_relative_user_link_seeds_as_an_absolute_target() {
 fn the_session_config_dirs_lead_with_the_look_and_keep_the_rest() {
     let dir = Path::new("/home/u/.local/state/scoot");
     let ours = "/home/u/.local/state/scoot/look/xdg";
+    let dirs = |existing: Option<&str>, inherited: Option<&str>| {
+        let (value, entry) =
+            config_dirs(dir, existing.map(OsStr::new), inherited.map(OsStr::new)).unwrap();
+        assert_eq!(entry, Path::new(ours), "the entry to export");
+        value
+    };
     assert_eq!(
-        config_dirs(dir, None).unwrap(),
+        dirs(None, None),
         OsStr::new(&format!("{ours}:/etc/xdg")),
-        "unset: the spec's default kept"
+        "unset: the default kept"
     );
     assert_eq!(
-        config_dirs(dir, Some(OsStr::new(""))).unwrap(),
+        dirs(Some(""), None),
         OsStr::new(&format!("{ours}:/etc/xdg"))
     );
     assert_eq!(
-        config_dirs(dir, Some(OsStr::new("/nix/xdg:/etc/xdg"))).unwrap(),
+        dirs(Some("/nix/xdg:/etc/xdg"), None),
         OsStr::new(&format!("{ours}:/nix/xdg:/etc/xdg"))
     );
     // A nested session inheriting the same entry does not repeat it.
     let inherited = format!("{ours}:/etc/xdg");
+    assert_eq!(dirs(Some(&inherited), Some(ours)), OsStr::new(&inherited));
+    // A parent private session's exported entry is dropped, by its value.
+    let parent = "/run/user/1000/scoot-look-wayland-1/look/xdg";
     assert_eq!(
-        config_dirs(dir, Some(OsStr::new(&inherited))).unwrap(),
-        OsStr::new(&inherited)
-    );
-    // A parent private session's entry, inherited by a nested session on
-    // the user state, is dropped.
-    assert_eq!(
-        config_dirs(
-            dir,
-            Some(OsStr::new(
-                "/run/user/1000/scoot-look-wayland-1/look/xdg:/etc/xdg"
-            ))
-        )
-        .unwrap(),
+        dirs(Some(&format!("{parent}:/etc/xdg")), Some(parent)),
         OsStr::new(&format!("{ours}:/etc/xdg"))
     );
-    assert_eq!(config_dirs(Path::new("/odd:dir"), None), None);
+    // A user's own dir that merely ends in look/xdg survives, with or
+    // without a parent session's entry beside it.
+    assert_eq!(
+        dirs(Some("/opt/stuff/look/xdg:/etc/xdg"), None),
+        OsStr::new(&format!("{ours}:/opt/stuff/look/xdg:/etc/xdg"))
+    );
+    assert_eq!(
+        dirs(Some(&format!("{parent}:/opt/stuff/look/xdg")), Some(parent)),
+        OsStr::new(&format!("{ours}:/opt/stuff/look/xdg"))
+    );
+    assert_eq!(config_dirs(Path::new("/odd:dir"), None, None), None);
 }
