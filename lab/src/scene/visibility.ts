@@ -26,25 +26,31 @@ export function coverOf(out: { w: number; h: number }, barBottom: number, window
 const SAMPLES = 9
 
 /**
- * How much of a subject shows, in output px: the share of points sampled
- * across its body (`half` either side of its center, at its center height)
- * that nothing covers, and what covers it (its center's cover, else the
- * first sample's). A subject counts as visible from half its body up, so a
- * sun a window edge cuts down the middle is not reported as showing.
+ * How much of a subject shows, in output px: of the points sampled across
+ * its body (`half` either side of its center, at its center height) that
+ * fall on the output, the share nothing covers, and what covers it (its
+ * center's cover, else the first covered sample's). Samples past the
+ * output's edge are left out: a sun the edge crops is judged on the part
+ * that is on screen. A subject counts as visible from half of that up, so
+ * a sun a window edge cuts down the middle is not reported as showing; one
+ * entirely off the output shows 0, covered by "off-screen".
  */
 export function subjectShown(sub: { x: number; y: number; half: number }, cover: Cover): { shown: number; visible: boolean; covered_by: string | null } {
   const half = Number.isFinite(sub.half) && sub.half > 0 ? sub.half : 0
   let open = 0
+  let onScreen = 0
   let first: string | null = null
   for (let i = 0; i < SAMPLES; i++) {
     const x = Math.round(sub.x + half * ((2 * i) / (SAMPLES - 1) - 1))
     const by = cover(x, Math.round(sub.y))
+    if (by === "off-screen") continue
+    onScreen++
     if (by === null) open++
     else first ??= by
   }
-  const shown = Number((open / SAMPLES).toFixed(2))
+  const shown = onScreen ? Number((open / onScreen).toFixed(2)) : 0
   const visible = shown >= 0.5
-  return { shown, visible, covered_by: visible ? null : (cover(Math.round(sub.x), Math.round(sub.y)) ?? first) }
+  return { shown, visible, covered_by: visible ? null : (cover(Math.round(sub.x), Math.round(sub.y)) ?? first ?? "off-screen") }
 }
 
 /** Share of the output the wallpaper shows through (a coarse 20 px grid). */

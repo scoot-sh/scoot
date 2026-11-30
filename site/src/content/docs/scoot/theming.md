@@ -53,7 +53,7 @@ left edge, so the side decides when you see the subject:
 |---|---|---|---|
 | right | shows | shows | afterglow, linen, hearth, matte-ink |
 | left | shows | covered; the right half shows the rest of the scene | frostline, sumi |
-| center | shows | nocturne's moon sits just right of center and stays clear | nocturne |
+| center | shows | covers about half of a subject at the center | nocturne (its moon sits right of center, so it stays clear) |
 
 Two default columns fill the output, so no side shows then. graphite has
 no focal subject.
@@ -69,9 +69,21 @@ The side is the `composition` field of the look's `wallpaper.scene.json`:
 ```
 
 The `focus` anchor resolves to the middle of that third. scoot loads only
-the WebP, so a changed scene takes effect once the
-[design lab](https://github.com/scoot-sh/scoot/tree/main/lab) or
-`node lab/scripts/wallpapers.cjs NAME` bakes it again.
+the WebP, so a changed scene takes effect once it is baked again, in the
+[design lab](https://github.com/scoot-sh/scoot/tree/main/lab) or from a
+checkout of the repository. The bake needs Node 22.18 or later and
+Playwright (`playwright` or `playwright-core`) where `NODE_PATH` finds it;
+set `CHROME` to a Chromium binary when Playwright's own browser is not
+installed. It writes `looks/NAME/wallpaper.webp` at 2560x1440:
+
+```sh
+cd lab
+pnpm install
+NODE_PATH=/path/to/node_modules CHROME=/path/to/chromium node scripts/wallpapers.cjs NAME
+```
+
+The [lab README](https://github.com/scoot-sh/scoot/tree/main/lab#scoot-design-lab)
+lists the bake's other options.
 
 The desktop around each look (gaps, bar geometry and modules, launcher
 and notification sizes, terminal size and padding) is in

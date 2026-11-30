@@ -558,6 +558,18 @@ export interface LookBundle {
   wallpaperFile: WallpaperRecipe | null
 }
 
+/** A scene for wallpaper.scene.json: `composition` right after `horizon`, before `pin` and `layers`, as the shipped files have it. */
+function exportOrder(spec: SceneSpec): SceneSpec {
+  if (spec.composition === undefined) return spec
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(spec)) {
+    if (k === "composition") continue
+    out[k] = v
+    if (k === "horizon") out.composition = spec.composition
+  }
+  return out as unknown as SceneSpec
+}
+
 /** look.toml + scene JSON + look.nix for a look and its desktop config (pure). */
 export function bundleOf(look: Look, desktop: DesktopConfig): LookBundle {
   const spec = look.lab?.["wallpaper-scene"] as SceneSpec | undefined
@@ -571,7 +583,7 @@ export function bundleOf(look: Look, desktop: DesktopConfig): LookBundle {
     name: look.name,
     dir,
     toml: exportLook(look),
-    scene: spec ? JSON.stringify(spec, null, 2) + "\n" : null,
+    scene: spec ? JSON.stringify(exportOrder(spec), null, 2) + "\n" : null,
     nix: lookNix(look, desktop, { dir, labLines }),
     wallpaper: look.wallpaper?.image ?? null,
     wallpaperFile:

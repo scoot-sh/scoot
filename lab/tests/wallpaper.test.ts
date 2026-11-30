@@ -391,7 +391,7 @@ describe("JSON Schema and catalog", () => {
 })
 
 describe("renderer", () => {
-  it("renders every lab scene with no layer errors, a subject in the open region", () => {
+  it("renders every lab scene with no layer errors, a subject in its composition's third", () => {
     for (const p of PRESETS.filter((x) => x.look.lab?.["wallpaper-scene"])) {
       const spec = validateSpec(p.look.lab!["wallpaper-scene"]).spec!
       const pal = derivePalette({ background: p.look.palette.background!, foreground: p.look.palette.foreground!, accent: p.look.palette.accent!, polarity: p.look.polarity!, terminal: p.look.terminal?.colors })
@@ -399,7 +399,14 @@ describe("renderer", () => {
       expect(r.errors, p.name).toEqual([])
       expect(r.svg.startsWith("<svg")).toBe(true)
       // Each flagship has a subject in the third its composition names.
-      if (!["matte-ink", "graphite"].includes(p.name)) expect(r.subjects.some((s) => s.x >= r.comp.open.x0 && s.x <= r.comp.open.x1), p.name).toBe(true)
+      // Nocturne's only subject layer is its moon, set at focus + 0.2 on
+      // purpose so the first windows leave it showing; its centered element
+      // is the main lowpoly peak (peakAt: focus), which is not a subject
+      // primitive. So for nocturne: the moon is anchored on focus, right of it.
+      if (p.name === "nocturne") {
+        const moon = r.subjects.find((s) => s.type === "crescent")!
+        expect(moon.x - r.comp.focus.x).toBeCloseTo(0.2 * r.comp.W, 5)
+      } else if (!["matte-ink", "graphite"].includes(p.name)) expect(r.subjects.some((s) => s.x >= r.comp.open.x0 && s.x <= r.comp.open.x1), p.name).toBe(true)
     }
   })
   it("composes the shipped flagships on more than one side", () => {
@@ -457,6 +464,21 @@ describe("renderer", () => {
     const old = minimal([{ type: "sun" }])
     expect(specHash(old)).toBe(specHash(validateSpec(old).spec))
     expect(specFile({ ...old, composition: "left" })).not.toBe(specFile(old))
+    // The default said explicitly is the same scene: same hash, same file.
+    expect(specHash({ ...old, composition: "right" })).toBe(specHash(old))
+    expect(specFile({ ...old, composition: "center" })).not.toBe(specFile(old))
+  })
+  it("keeps afterglow's wallpaper file name from before composition existed, with or without an explicit right", () => {
+    const shipped = JSON.parse(readFileSync(resolve(__dirname, "../../looks/afterglow/wallpaper.scene.json"), "utf8")) as Record<string, unknown>
+    expect(shipped.composition).toBe("right")
+    const bare = { ...shipped }
+    delete bare.composition
+    // origin/main's name for this scene (before the field existed).
+    expect(specFile(bare)).toBe("wallpaper-6941e240.webp")
+    expect(specFile(shipped)).toBe("wallpaper-6941e240.webp")
+    expect(specHash(presetByName("afterglow")!.look.lab!["wallpaper-scene"])).toBe("6941e240")
+    // The normalized spec keeps the explicit field for export.
+    expect(validateSpec(shipped).spec!.composition).toBe("right")
   })
   it("re-themes: the same spec under two palettes differs only in color", () => {
     const spec = validateSpec(presetByName("hearth")!.look.lab!["wallpaper-scene"]).spec!
@@ -483,6 +505,10 @@ describe("round trip", () => {
     expect(back.look!.lab!["wallpaper-scene"]).toEqual(spec)
     expect(back.look!.lab!["wallpaper-scene"]!.composition).toBe("center")
     const b = bundleOf(back.look!, p.desktop)
+    // composition sits after horizon, before pin and layers, as in the shipped files.
+    const keys = Object.keys(JSON.parse(b.scene!) as object)
+    expect(keys.indexOf("composition")).toBe(keys.indexOf("horizon") + 1)
+    expect(keys.indexOf("composition")).toBeLessThan(keys.indexOf("layers"))
     expect(JSON.parse(b.scene!)).toEqual(spec)
     expect(b.nix).toContain('programs.scoot.look = lib.mkDefault "nocturne";')
   })

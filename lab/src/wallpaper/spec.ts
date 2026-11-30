@@ -317,12 +317,25 @@ export function usesGl(spec: SceneSpec): boolean {
 }
 
 /**
+ * A normalized spec as it is hashed: `composition: "right"` is the default,
+ * so it is left out here (the spec itself keeps it, so a shipped file can
+ * say so explicitly). Anything that is not a normalized spec passes through.
+ */
+export function hashForm(spec: unknown): unknown {
+  if (spec && typeof spec === "object" && (spec as SceneSpec).composition === "right") {
+    const { composition: _, ...rest } = spec as SceneSpec
+    return rest
+  }
+  return spec
+}
+
+/**
  * The hash a scene is known by (its file name, the bitmap cache, refusals):
  * of the normalized spec, so a spec with its defaults left out and the same
- * spec with them filled in are one scene.
+ * spec with them filled in are one scene (`composition: "right"` included).
  */
 export function specHash(spec: unknown): string {
-  return sceneHash(validateSpec(spec).spec ?? spec)
+  return sceneHash(hashForm(validateSpec(spec).spec ?? spec))
 }
 
 /** The file a scene rasterizes to: wallpaper-<specHash>.webp. */

@@ -61,6 +61,15 @@ describe("what a layout leaves showing", () => {
     expect(two!(960, 500)).toBeNull()
     expect(subjectShown({ x: 960, y: 500, half: 400 }, two!)).toEqual({ shown: 0.11, visible: false, covered_by: "window" })
   })
+  it("judges a subject the output edge crops on its on-screen part only", () => {
+    // A sun centered on the right edge: its left half is on screen and open.
+    expect(subjectShown({ x: 1919, y: 500, half: 200 }, empty!)).toEqual({ shown: 1, visible: true, covered_by: null })
+    // Cropped by the left edge and covered by the first window where it is on screen.
+    // (x 0 is the 12 px gap left of the column: 1 of the 5 on-screen samples.)
+    expect(subjectShown({ x: 0, y: 500, half: 200 }, one!)).toEqual({ shown: 0.2, visible: false, covered_by: "window" })
+    // Entirely off the output.
+    expect(subjectShown({ x: 3000, y: 500, half: 100 }, empty!)).toEqual({ shown: 0, visible: false, covered_by: "off-screen" })
+  })
   it("treats a zero, negative or non-finite half-width as the center point", () => {
     for (const half of [0, -5, Number.NaN, Infinity]) {
       expect(subjectShown({ x: 1600, y: 500, half }, one!).shown).toBe(1)

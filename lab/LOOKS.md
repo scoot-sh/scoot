@@ -71,7 +71,7 @@ does not read as one picture recolored:
 | Hearth | right | The spires and banded sun need the side the first columns leave open: on the left they only show through the window gaps, and the scene has no right-side counterweight (a moon, a tree) to carry the open half. |
 | Frostline | left | The snow peak and the lit cabin on the left, mirrored, with the moon moved to the upper right (x 0.78) as a counterweight: one window open still shows the moon over the pines. |
 | Sumi | left | The sun and pagoda on the left; the gnarled pine stays at the right edge as the counterweight, so the scene frames both sides. |
-| Nocturne | center | Aurora across the whole width, the main peak in the middle and the moon just right of center (focus + 0.04) so the first window does not cover it. A lake mirror reads best symmetric. |
+| Nocturne | center | Aurora across the whole width, the main peak in the middle and the moon well right of center (focus + 0.2, x 0.7) so it clears both the first 1/2 window and the lab's two 1/3 columns. A lake mirror reads best symmetric, and the aurora still carries the open side. |
 | Graphite | none | No focal subject: an indigo bloom over a dot grid. |
 
 ## The scoot signature
@@ -278,7 +278,7 @@ second or two of CPU on a 4K wallpaper change.
 Wallpapers that belong to no look, in [`src/scenes/`](src/scenes/): they
 name only roles, so each takes the colors of whatever look composes it. All
 three are built on the WebGL layers and keep the signature: a sun in the
-open third, a calm band under the bar. Their sky is the same four stops,
+right third (the default composition), a calm band under the bar. Their sky is the same four stops,
 from roles chosen to land on afterglow's own gradient (the `blue` and
 `magenta` terminal hues mixed toward the sky, `glow`, then `yellow`): under
 afterglow it reads lavender to coral to amber like the look's own wallpaper;

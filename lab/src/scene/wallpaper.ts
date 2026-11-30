@@ -22,7 +22,7 @@ import { OUTPUTS, state } from "../state"
 import type { Theme } from "./theme"
 import { derivePalette, type WallPalette } from "../wallpaper/palette.ts"
 import { renderSpec, svgDataUrl, type DesktopGeometry, type Rendered } from "../wallpaper/render.ts"
-import { specFile, validateSpec, type SceneSpec } from "../wallpaper/spec.ts"
+import { hashForm, specFile, validateSpec, type SceneSpec } from "../wallpaper/spec.ts"
 import { sceneHash } from "../wallpaper/grain.ts"
 import { cachedBitmap, canRaster, rasterBoth, rasterScene } from "./raster"
 import { bitmapError, bitmapFor, ensureBitmaps, glSupport, onBitmaps } from "../wallpaper/gl/bitmaps.ts"
@@ -139,7 +139,7 @@ export function isStandIn(t: Theme, scene: SceneSpec | null): scene is SceneSpec
 
 /** A scene's bitmap key: the normalized scene, the palette, the geometry (output size included) and the renderer. */
 function bakeKey(t: Theme, scene: SceneSpec): string {
-  return sceneHash({ scene: validateSpec(scene).spec ?? scene, palette: wallPaletteOf(t), geometry: geometryOf(t), renderer: __RENDERER__ })
+  return sceneHash({ scene: hashForm(validateSpec(scene).spec ?? scene), palette: wallPaletteOf(t), geometry: geometryOf(t), renderer: __RENDERER__ })
 }
 
 async function bake(t: Theme, scene: SceneSpec, key: string): Promise<void> {

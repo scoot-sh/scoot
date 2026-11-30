@@ -280,7 +280,7 @@ describe("the page's bitmaps", () => {
 })
 
 describe("the scene library", () => {
-  it("holds GL scenes that validate, fit the budget and render with a subject in the open third", () => {
+  it("holds GL scenes that validate, fit the budget and render with a subject in the right third (their default composition)", () => {
     expect(SCENES.length).toBeGreaterThanOrEqual(2)
     for (const s of SCENES) {
       const v = validateSpec(s.scene)

@@ -2,7 +2,7 @@
 title: "Re-shoot the site look screenshots after the per-look wallpaper composition"
 status: "open"
 area: "core"
-priority: "low"
+priority: "medium"
 blocked: null
 ---
 
@@ -31,9 +31,11 @@ before, so their captures are still current.
 
 Re-shoot the six files the same way the originals were made (headless scoot,
 the look's example desktop, `scoot msg screenshot`, then WebP at the
-committed sizes: 1280x720 previews, 480x270 thumbs). Check the alt text still
-describes the image (the subject is now covered by the two terminal columns
-on frostline and sumi, and the moon on nocturne). Update NOTICE only if the
+committed sizes: 1280x720 previews, 480x270 thumbs). Rewrite the alt text of all three in `site/src/content/docs/scoot/theming.md`
+and `site/src/content/docs/index.md` to describe the new images: on the
+two-column desktop, frostline's peak and cabin and sumi's sun and pagoda sit
+behind the terminal columns (frostline's moon and sumi's pine show in the open
+third), and nocturne's moon now sits right of center over a centered peak. Update NOTICE only if the
 file list changes.
 
 ## Not in this ticket
