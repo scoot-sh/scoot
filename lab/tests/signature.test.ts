@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import { contrastRatio } from "../src/tokens/color"
 import { activeGaps } from "../src/tokens/lab-ext"
 import { cardColors, HEADER_CARD, NATIVE_CARD, NATIVE_CENTER, nativeColors, primaryFill } from "../src/tokens/notify"
-import { ACCENT_CHROMA, appColor as cardAccent, appHash, appHue, appKey, HUE_OFFSET, HUE_STEPS, KNOWN_HUES } from "../src/tokens/app-color"
+import { ACCENT_CHROMA, appColor as cardAccent, appHash, appHue, appKey, HUE_OFFSET, HUE_STEPS, KNOWN_HUES, rotateTowardHue, tintedRing } from "../src/tokens/app-color"
 import { PAD, ROW_INSET, ROW_RADIUS, WASH_ALPHA, WASH_REACH_PCT } from "../src/tokens/surface"
 import { BUILTIN_PATHS } from "../src/scene/icons"
 import { PRESETS } from "../src/tokens/presets"
@@ -229,5 +229,22 @@ describe("scootnotify's notification center (twin of crates/scootnotify center/l
     const path = (name: string) => bell.match(new RegExp(`pub const ${name}: &str = "([^"]+)";`))?.[1]
     expect(BUILTIN_PATHS.bell).toBe(path("BELL"))
     expect(BUILTIN_PATHS["bell:quiet"]).toBe(path("MOON"))
+  })
+})
+
+describe("the ring tint (twin of app_color.rs rotate_toward_hue)", () => {
+  const sweep = JSON.parse(readFileSync(fileURLToPath(new URL("./fixtures/ring-tint-sweep.json", import.meta.url)), "utf8")) as { accent: string; t: number; hue: number; app?: string; ring: string }[]
+  it("matches scoot-look over every hue step and the real app ids", () => {
+    // 3 accents x 5 tints x (12 hue steps + 8 app ids).
+    expect(sweep.length).toBe(300)
+    for (const e of sweep) {
+      if (e.app) expect(appHue(e.app), e.app).toBe(e.hue)
+      expect(rotateTowardHue(e.accent, e.hue, e.t), `${e.accent} t=${e.t} hue=${e.hue}`).toBe(e.ring)
+      if (e.app) expect(tintedRing(e.accent, e.app, e.t)).toBe(e.ring)
+    }
+  })
+  it("is the accent itself with no tint or no app", () => {
+    expect(tintedRing("#fd8c60", "firefox", 0)).toBe("#fd8c60")
+    expect(tintedRing("#fd8c60", "  ", 0.5)).toBe("#fd8c60")
   })
 })

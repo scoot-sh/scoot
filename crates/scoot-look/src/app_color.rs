@@ -14,7 +14,9 @@
 //! adapter can use it too. Colors are `[r, g, b]` sRGB bytes. Nothing here
 //! allocates.
 
-use crate::from_image::oklab::{linear_to_srgb_byte, oklab_to_linear};
+use crate::from_image::oklab::{
+    hue_delta, linear_to_oklab, linear_to_srgb_byte, oklab_to_linear, srgb_to_linear, wrap_hue,
+};
 
 #[cfg(test)]
 mod tests;
@@ -225,6 +227,29 @@ pub fn oklch(l: f64, c: f64, h: f64) -> Rgb {
         rgb = at(lo);
     }
     rgb.map(linear_to_srgb_byte)
+}
+
+/// `accent` turned toward `hue` (OKLCH degrees) along the short arc by
+/// `t` (0 the accent, 1 the hue itself), keeping the accent's own OKLCH
+/// lightness and chroma: what a focused ring takes from its window's app
+/// (`appearance.focus_ring_app_tint`). Rotating the hue rather than mixing
+/// the two colors means the ring never passes through gray and keeps its
+/// lightness, so its contrast against what it sits on hardly moves; only
+/// where the turned hue cannot hold the accent's chroma at that lightness
+/// does the gamut map ([`oklch`]) lower the chroma. `t` outside 0..=1 is
+/// clamped and NaN is 0. A gray accent (no hue to turn) comes back gray.
+/// The lab's `rotateTowardHue` (`lab/src/tokens/app-color.ts`) is the twin.
+pub fn rotate_toward_hue(accent: Rgb, hue: f64, t: f64) -> Rgb {
+    let t = if t.is_nan() { 0.0 } else { t.clamp(0.0, 1.0) };
+    let [l, a, b] = linear_to_oklab(
+        srgb_to_linear(accent[0]),
+        srgb_to_linear(accent[1]),
+        srgb_to_linear(accent[2]),
+    );
+    let chroma = a.hypot(b);
+    let from = wrap_hue(b.atan2(a).to_degrees());
+    let turned = wrap_hue(from + hue_delta(from, wrap_hue(hue)) * t);
+    oklch(l, chroma, turned)
 }
 
 /// WCAG relative luminance of sRGB bytes (0 black, 1 white).

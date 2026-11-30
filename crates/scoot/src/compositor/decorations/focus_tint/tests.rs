@@ -1,4 +1,4 @@
-//! The focus tint: off at 0, the lab's byte mix when on, recomputed only
+//! The focus tint: off at 0, the accent's hue turned toward the app's when on, recomputed only
 //! when its inputs change, and never a crash on hostile input.
 
 use scoot_core::WindowId;
@@ -28,24 +28,49 @@ fn no_tint_keeps_the_plain_active_color() {
 }
 
 #[test]
-fn a_tint_mixes_toward_the_app_color_like_the_lab() {
+fn a_tint_turns_the_accent_hue_toward_the_app_like_the_lab() {
     let look = appearance(0.25);
-    let tinted = tinted_ring_color(&look, "firefox").expect("firefox has a color");
-    let accent = scoot_look::app_color::app_accent("firefox", [247, 242, 234], [47, 85, 150])
-        .expect("an app color")
-        .fill;
-    // lab/src/tokens/color.ts mix: k = round(0.25 * 255) = 64.
-    let mix = |a: u8, b: u8| ((u32::from(a) * 191 + u32::from(b) * 64 + 127) / 255) as u8;
+    let tinted = tinted_ring_color(&look, "firefox").expect("firefox has a hue");
+    let hue = f64::from(scoot_look::app_color::app_hue("firefox"));
     assert_eq!(
         bytes(tinted),
-        [mix(47, accent[0]), mix(85, accent[1]), mix(150, accent[2])]
+        scoot_look::app_color::rotate_toward_hue([47, 85, 150], hue, 0.25)
     );
     assert_eq!(tinted.a, 1.0, "the active color's alpha is kept");
-    // The whole tint is the app color itself.
-    assert_eq!(
-        bytes(tinted_ring_color(&appearance(1.0), "firefox").unwrap()),
-        accent
-    );
+}
+
+/// The reason for the rotation: a hue opposite the accent (Afterglow's
+/// coral against code's teal, Linen's ink blue against Nautilus's) turns
+/// the ring instead of mixing it toward gray.
+#[test]
+fn an_opposite_hue_turns_the_ring_and_never_grays_it() {
+    let chroma = |rgb: [u8; 3]| {
+        let lin = rgb.map(scoot_look::from_image::oklab::srgb_to_linear);
+        let [_, a, b] = scoot_look::from_image::oklab::linear_to_oklab(lin[0], lin[1], lin[2]);
+        a.hypot(b)
+    };
+    for (accent, app) in [
+        ([253u8, 140, 96], "code"),
+        ([253, 140, 96], "discord"),
+        ([47, 85, 150], "org.gnome.Nautilus"),
+        ([47, 85, 150], "gimp"),
+    ] {
+        let look = Appearance {
+            focus_ring_active_color: Color::new(
+                f32::from(accent[0]) / 255.0,
+                f32::from(accent[1]) / 255.0,
+                f32::from(accent[2]) / 255.0,
+                1.0,
+            ),
+            focus_ring_app_tint: 0.5,
+            ..Appearance::default()
+        };
+        let ring = bytes(tinted_ring_color(&look, app).expect("a hue"));
+        assert!(
+            chroma(ring) > chroma(accent) * 0.6,
+            "{app} grayed {accent:?} to {ring:?}"
+        );
+    }
 }
 
 #[test]

@@ -219,8 +219,9 @@ pub struct RawShape {
     pub ring_width: Option<i64>,
     #[serde(default, rename = "ring-inactive-width")]
     pub ring_inactive_width: Option<i64>,
-    /// How much of the focused window's app color its ring takes, `0.0` to
-    /// `1.0`; unset renders no key (the plain focus color).
+    /// How far the focused ring's hue turns toward its window's app hue, `0.0`
+    /// to `1.0` (`app_color::rotate_toward_hue`); unset renders no key (the
+    /// plain focus color).
     #[serde(default, rename = "ring-tint")]
     pub ring_tint: Option<f64>,
 }

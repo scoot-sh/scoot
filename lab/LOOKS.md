@@ -109,12 +109,18 @@ logo. Each is cheap because it touches few pixels, or none per frame.
   searched per look to a readable lightness: the notification tile, halo,
   wash and first button, the notification center's group tile and header
   wash, the launcher's letter tiles and its selected row's wash, and chat
-  avatars in the lab, and (since design-push 2w) a share of the focused
-  window's ring (`shape.ring-tint`: 0.5 in Afterglow, 0.4 in Linen, the
-  strongest each takes before the ring leaves its accent's family: Linen's
-  ink blue turns plum at 0.5). The ring keeps the look's focus color as its
-  base, so it still sits with the bar's active workspace and the launcher
-  caret, and says whose window it is.
+  avatars in the lab, and (since design-push 2w) the focused window's ring:
+  its OKLCH hue turns toward the app's hue along the shorter way round, at
+  the accent's own lightness and chroma (`shape.ring-tint`, twins
+  `rotate_toward_hue` / `rotateTowardHue`), so it never passes through gray
+  and its contrast holds (within about 5% of the accent's against the
+  inactive hairline, the window and the background). Chosen on the
+  twelve-hue sweep as the strongest tint where every hue still reads as a
+  variant of the look: Afterglow 0.25 (coral to amber, gold or pink; at
+  0.35 the teal-side hues reach an olive gold the gradient does not have),
+  Linen 0.35 (ink blue to violet or teal; at 0.5 the warm-side hues turn
+  plum). The bar's active workspace and the launcher caret keep the plain
+  accent.
 - **One surface language** (native since design-push 2u). Every floating
   surface takes its spacing and radii from `scootui::surface` (twin
   `src/tokens/surface.ts`): an 8 px step, 16 px pad on cards and the
@@ -193,8 +199,8 @@ The wallpaper owns one gradient, lavender to coral to amber
 ([`gradient.json`](../looks/afterglow/gradient.json), pinned into the scene
 spec and tested), with a banded poster sun ringed with ripples and swells
 darkening toward the bottom. The accent (`#fd8c60`) is computed from it.
-Dark cards float on it on the one 12 px gap, the focused ring takes a
-half its app's color; the bar is a full-width capsule at
+Dark cards float on it on the one 12 px gap, the focused ring turns its
+hue a quarter of the way toward its app's; the bar is a full-width capsule at
 0.8 opacity natively, baked glass (`gap:wallpaper-preblur`) in aspirational.
 
 - Mac: recognizes a vivid wallpaper behind calm dark windows. Gains an

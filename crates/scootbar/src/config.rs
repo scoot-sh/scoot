@@ -169,10 +169,6 @@ impl Default for Config {
 }
 
 impl Config {
-    /// Sets every margin that follows the gap (`margin = "gap"` in `[bar]`
-    /// or an `[output."NAME"]` table) to `gap` on every side. The margin on
-    /// the edge opposite the bar's does nothing (the layer-shell protocol
-    /// says so), so one value serves a top bar and a bottom bar alike.
     /// The gap the margins that follow it were last given (by
     /// [`Config::follow_gap`], or the parsed default): what a reload keeps
     /// when scoot does not answer. `None` when no margin follows the gap.
@@ -187,6 +183,10 @@ impl Config {
             .and_then(|each| each.bar.margin.map(|margin| margin.top))
     }
 
+    /// Sets every margin that follows the gap (`margin = "gap"` in `[bar]`
+    /// or an `[output."NAME"]` table) to `gap` on every side. The margin on
+    /// the edge opposite the bar's does nothing (the layer-shell protocol
+    /// says so), so one value serves a top bar and a bottom bar alike.
     pub fn follow_gap(&mut self, gap: u32) {
         let margin = gap_margin(gap);
         if self.margin_gap {

@@ -1863,8 +1863,9 @@ pub fn default_config_toml() -> String {
         hex(appearance.focus_ring_inactive_color)
     ));
     out.push_str(
-        "# How much of the focused window's app color its ring takes: 0.0 is the\n\
-         # plain focus_ring_active_color, 1.0 the app color alone.\n",
+        "# How far the focused ring's hue turns toward its window's app hue, at\n\
+         # the active color's own lightness and chroma: 0.0 is the plain\n\
+         # focus_ring_active_color, 1.0 the app's hue.\n",
     );
     out.push_str(&format!(
         "# focus_ring_app_tint = {:?}\n",

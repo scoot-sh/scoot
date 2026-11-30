@@ -248,10 +248,11 @@ pub struct Appearance {
     pub focus_ring_inactive_width: Option<i32>,
     pub focus_ring_active_color: Color,
     pub focus_ring_inactive_color: Color,
-    /// `[appearance] focus_ring_app_tint`: how much of the focused window's
-    /// app color (`scoot_look::app_color`, the color its notification cards
-    /// and launcher tile carry) the active ring takes, `0.0` (the default:
-    /// the plain active color) to `1.0` (the app color alone). Always
+    /// `[appearance] focus_ring_app_tint`: how far the active ring's OKLCH
+    /// hue turns toward the focused window's app hue (`scoot_look::app_color`,
+    /// the hue its notification cards and launcher tile carry), at the active
+    /// color's own lightness and chroma: `0.0` (the default: the plain
+    /// active color) to `1.0` (the app's hue). Always
     /// finite and in range once [`Appearance::clamped`] has run. Read only
     /// through [`Decorations::refresh_focus_tint`].
     pub focus_ring_app_tint: f32,

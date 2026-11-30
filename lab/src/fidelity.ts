@@ -434,7 +434,7 @@ export function isGapId(id: string): id is GapId {
 export const NATIVE_EFFECTS = [
   "Solid fills, flat alpha (bar opacity, popup/card/launcher opacity, terminal alpha)",
   "Rounded rects with anti-aliased corners (bar, popups, launcher, cards)",
-  "Focus ring outside the window, solid, snaps on focus change; the focused ring takes shape.ring-tint of its window's app color (decorations.rs tinted_ring_color, the lab's mix byte for byte)",
+  "Focus ring outside the window, solid, snaps on focus change; the focused ring's OKLCH hue turns shape.ring-tint of the way toward its window's app hue at the accent's lightness and chroma (decorations.rs tinted_ring_color, scoot-look rotate_toward_hue; tests/fixtures/ring-tint-sweep.json pins the two byte for byte)",
   "One gap (scootui surface.rs GAP, scoot [layout] gap): between windows, around them, under the bar, the bar's inset (bar.margin = \"gap\") and the notification stack's (an unset margin_px), so cards line up with the windows' top and right edges",
   "Rounded window corners as a 1 px staircase",
   "Vertical 2-stop gradient fill (effects.fill = gradient, ±26/20 shift)",

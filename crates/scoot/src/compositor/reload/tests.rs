@@ -3943,21 +3943,12 @@ fn a_reload_applies_the_ring_app_tint_to_the_focused_ring() {
         fixture.state.needs_render,
         "a tint change requests a render"
     );
-    let accent =
-        scoot_look::app_color::app_accent("firefox", [0xf7, 0xf2, 0xea], [0x2f, 0x55, 0x96])
-            .expect("firefox has an app color")
-            .fill;
-    // The lab's mix: k = round(0.25 * 255) = 64.
-    let mix = |a: u8, b: u8| ((u32::from(a) * 191 + u32::from(b) * 64 + 127) / 255) as u8;
+    let hue = f64::from(scoot_look::app_color::app_hue("firefox"));
+    let [r, g, b] = scoot_look::app_color::rotate_toward_hue([0x2f, 0x55, 0x96], hue, 0.25);
     assert_eq!(
         ring(&mut fixture),
-        [
-            mix(0x96, accent[2]),
-            mix(0x55, accent[1]),
-            mix(0x2f, accent[0]),
-            0xff
-        ],
-        "the focused ring takes a quarter of firefox's color"
+        [b, g, r, 0xff],
+        "the focused ring's hue turns a quarter of the way toward firefox's"
     );
 
     // And back: a second identical reload is silent, a reload to 0 restores.

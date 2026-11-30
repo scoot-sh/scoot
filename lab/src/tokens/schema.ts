@@ -155,7 +155,7 @@ export const LEAVES: Leaf[] = [
   { path: "shape.radius", group: "shape", kind: { type: "int", min: 0, max: 64 }, fallback: "0" },
   { path: "shape.ring-width", group: "shape", kind: { type: "int", min: 0, max: 64 }, required: true },
   { path: "shape.ring-inactive-width", group: "shape", kind: { type: "int", min: 0, max: 64 }, fallback: "ring-width" },
-  { path: "shape.ring-tint", group: "shape", kind: { type: "float", min: 0, max: 1, step: 0.05 }, fallback: "0.0", help: "the focused ring's share of its window's app color" },
+  { path: "shape.ring-tint", group: "shape", kind: { type: "float", min: 0, max: 1, step: 0.05 }, fallback: "0.0", help: "how far the focused ring's hue turns toward its window's app hue (OKLCH, lightness and chroma kept)" },
 
   { path: "effects.shadow", group: "effects", kind: { type: "enum", options: SHADOW_STYLES }, fallback: "none" },
   { path: "effects.fill", group: "effects", kind: { type: "enum", options: FILL_STYLES }, fallback: "solid" },
