@@ -4101,7 +4101,8 @@ fn apply_notes_name_the_foot_include_setup_until_it_exists() {
     let fonts = fixture._root.join("fonts");
     std::fs::create_dir_all(&fonts).expect("a fonts dir");
     let checks = FakeChecks::with_fonts(&fonts);
-    // No foot.ini at all: the reply carries the one-time setup.
+    // No foot.ini at all: the session default applies, and the reply
+    // still names the include a foot.ini of the user's would need.
     let mut compositor = FakeCompositor::not_running();
     let report = apply_with_live(
         "look-t",
@@ -4250,6 +4251,17 @@ fn a_second_apply_reuses_the_cached_foot_ini() {
         report.notes
     );
     assert!(second.join("foot.ini").is_file(), "reuse loses foot.ini");
+    // foot's session default rides beside it, reached through the state
+    // link the session's XDG_CONFIG_DIRS names.
+    let default =
+        std::fs::read_to_string(second.join(super::FOOT_DEFAULT)).expect("the foot default");
+    assert!(default.contains("\npad=12x12\n"), "{default}");
+    assert!(default.contains("[colors-dark]"), "{default}");
+    let linked = fixture
+        .state
+        .join(scoot_look::state::XDG_DIR)
+        .join("foot/foot.ini");
+    assert_eq!(std::fs::read_to_string(linked).ok(), Some(default));
 }
 
 // Static terminal leaves through the transaction: rendering, the trust
@@ -5625,6 +5637,7 @@ fn empty_fragments(targets: Vec<crate::look::targets::TargetFile>) -> RenderedFr
         launch: String::new(),
         notify: String::new(),
         rendered_json: String::new(),
+        foot_default: None,
         leaves: Vec::new(),
         static_files: Vec::new(),
         targets,

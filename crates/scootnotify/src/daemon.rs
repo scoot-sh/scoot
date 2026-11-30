@@ -350,6 +350,7 @@ fn run_loop(
         // the paint themselves allocate nothing.
         server.take_closed(&mut closed);
         if let Some(popup) = popup.as_mut() {
+            popup.set_bells(feed.bells());
             popup.note_closed(&closed);
         }
         if let Some(popup) = popup.as_mut()

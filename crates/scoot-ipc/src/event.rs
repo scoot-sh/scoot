@@ -372,7 +372,7 @@ pub struct ColumnsSnapshot {
 }
 
 /// One column of a [`ColumnsSnapshot`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ColumnInfo {
     /// The column's left edge, in strip coordinates.
     pub x: i32,
@@ -385,6 +385,12 @@ pub struct ColumnInfo {
     /// focus lands on in this column, so `focus-window-id` with it focuses
     /// the column (on whichever output it is).
     pub window: u64,
+    /// That window's `app_id` (`xdg_toplevel.set_app_id`), empty when it
+    /// set none: what a bar colors the column by, keyed as every surface
+    /// keys an app (`scoot_look::app_color::app_key`). New in protocol 15;
+    /// absent from an older scoot's events, which decode with it empty.
+    #[serde(default)]
+    pub app_id: String,
 }
 
 /// One portal global-shortcut press or release: what

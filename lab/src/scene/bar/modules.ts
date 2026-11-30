@@ -6,6 +6,7 @@
 import type { PopupKind } from "../../state"
 import type { BarLook } from "../../tokens/resolve"
 import { DEFAULT_GLYPHS, volumeIcon } from "../icons"
+import { appColor } from "../../tokens/app-color"
 
 export type ModClass = "normal" | "warn" | "urgent" | "muted"
 
@@ -23,6 +24,8 @@ export interface ModView {
   popup?: PopupKind
   maxWidth?: number
   label: string
+  /** The window title's app-color dot (scootbar's `app-dot`): its fill. */
+  dot?: string
 }
 
 export const ALL_MODULES = {
@@ -40,6 +43,8 @@ function level(list: string | undefined, fallback: string[], pct: number): strin
 
 export interface Sample {
   title: string | null
+  /** The focused window's app id, for the title's app-color dot. */
+  app: string | null
   clock: string
   look: string
   volume: number
@@ -50,17 +55,21 @@ export interface Sample {
 }
 
 export function moduleView(id: string, bar: BarLook, s: Sample, networkText: boolean): ModView | null {
-  const icon = (key: string) => bar.icons[key]
+  // A module's `icon-path` is drawn in every state (in place of its glyphs).
+  const icon = (key: string) => bar.icons[`${key.split(".")[0]}.icon-path`] ?? bar.icons[key]
   const all = s.showAll
   switch (id) {
     case "workspaces":
       return { id, kind: "ws", cls: "normal", binding: true, label: "Workspaces" }
     case "minimap":
       return { id, kind: "minimap", cls: "normal", binding: true, label: "Column minimap" }
-    case "window-title":
-      return s.title
-        ? { id, kind: "std", icon: icon("window-title.icon") ?? (all ? DEFAULT_GLYPHS.title : null), text: s.title, cls: "normal", binding: false, maxWidth: bar.titleMaxWidth, label: "Window title" }
-        : null
+    case "window-title": {
+      if (!s.title) return null
+      const glyph = icon("window-title.icon") ?? (all ? DEFAULT_GLYPHS.title : null)
+      // scootbar's app dot: before the title, in the app's color, where no icon is set.
+      const dot = !glyph && s.app ? appColor(s.app, bar.colors.background, bar.colors.foreground)?.fill : undefined
+      return { id, kind: "std", icon: glyph, dot, text: s.title, cls: "normal", binding: false, maxWidth: bar.titleMaxWidth, label: "Window title" }
+    }
     case "clock":
       return { id, kind: "std", icon: icon("clock.icon") ?? (all ? DEFAULT_GLYPHS.clock : null), text: s.clock, cls: "normal", binding: false, label: "Clock" }
     case "load":
@@ -87,9 +96,12 @@ export function moduleView(id: string, bar: BarLook, s: Sample, networkText: boo
     case "battery":
       return { id, kind: "std", icon: level(icon("battery.icon"), DEFAULT_GLYPHS.battery, 80), text: "80%", cls: "normal", binding: false, popup: undefined, label: "Battery" }
     case "bluetooth":
+      // `connected-only` (the built-in default): the sample adapter is on
+      // with nothing connected, so the module takes no space.
+      if (bar.bluetoothConnectedOnly) return null
       return { id, kind: "std", icon: icon("bluetooth.icon-on") ?? DEFAULT_GLYPHS.bluetoothOn, text: "on", cls: "normal", binding: true, label: "Bluetooth" }
     case "media":
-      return { id, kind: "std", icon: "media:pause", text: "Khruangbin - Maria También", cls: "normal", binding: true, maxWidth: 320, label: "Media" }
+      return { id, kind: "std", icon: icon("media.icon") ?? "media:pause", text: "Khruangbin - Maria También", cls: "normal", binding: true, maxWidth: 320, label: "Media" }
     case "tray":
       return { id, kind: "tray", cls: "normal", binding: true, popup: "tray", label: "Tray" }
     case "notifications":

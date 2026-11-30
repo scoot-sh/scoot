@@ -5,6 +5,40 @@ description: "Layout, fonts, colors, layers, outputs, hiding, margins, spacing, 
 
 Shape the bar: where it sits, what it looks like, which outputs it covers, and the icons it draws.
 
+## The built-in default
+
+With no `bar.toml` (and no `--config`), scootbar draws its built-in
+default: one full-width bar, inset from the output's edges, in three
+sections.
+
+- **Left, where you are:** the workspaces, the [column
+  minimap](./modules.md#column-minimap) and the focused window's title
+  behind its app's color dot.
+- **Center:** empty. It is kept for an activities module.
+- **Right, status:** network, volume, battery, Bluetooth, media and
+  brightness, then the tray, the notification [bell](./modules.md#the-bell)
+  and the clock at the far edge. Each status module shows only when it has
+  something to report: battery only where a battery exists, brightness only
+  with a backlight, media only while a player runs, Bluetooth only while a
+  device is connected (`connected-only`).
+
+The icons are scootbar's own path icons, so no symbol font is needed. The
+active look applies over the default: its colors, radius, opacity and font
+win. Without a look the default draws a rounded, slightly translucent bar.
+
+The default is the file scootbar embeds, `crates/scootbar/default-bar.toml`.
+A module this build lacks (a build with some features off) is left out of
+it.
+
+To change one thing, copy that file to `~/.config/scoot/bar.toml` and
+edit it. A `bar.toml` replaces the default whole: a file that sets only
+`[colors]` gets the plain defaults (the clock in the center), not the
+built-in default with new colors.
+
+> **Symptom:** the bar shows only a clock after you created `bar.toml`.
+> Your file has no `left`, `center` or `right` list, so the plain
+> default layout applies. Start from a copy of `default-bar.toml`.
+
 ## Layout
 
 - **Left** modules are packed from the left edge, **right** ones from the

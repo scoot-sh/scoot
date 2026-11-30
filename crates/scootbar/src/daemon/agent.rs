@@ -16,7 +16,8 @@
 //!   module. A hidden
 //!   or not-yet-configured bar has no rectangle and no modules.
 //!   The reply is `{"type":"layout","outputs":[{"output":"DP-1","origin":
-//!   {"x":0,"y":0},"scale":1.5,"bar":{"x":0,"y":0,"width":1600,"height":28}
+//!   {"x":0,"y":0},"size":{"width":1600,"height":900},"scale":1.5,
+//!   "bar":{"x":0,"y":0,"width":1600,"height":28}
 //!   or null,"modules":[{"id":"clock","section":"center","x":..,"y":..,
 //!   "width":..,"height":..}]}]}`, written straight into the reply buffer.
 //! - **`invoke`** runs an action exactly as a click or a scroll would: the
@@ -36,7 +37,7 @@ use super::surfaces::Objects;
 use super::wayland::State;
 use crate::action::{Action, ModuleAction, Trigger, perform};
 use crate::bar::{Bar, Edge};
-use crate::control::protocol::{ModuleView, PlacedRect, Point, Rect, Reply, write_reply};
+use crate::control::protocol::{Extent, ModuleView, PlacedRect, Point, Rect, Reply, write_reply};
 use crate::density::Scale;
 use crate::modules::{ArgKind, OutputView, Placed, View};
 use crate::outputs::{Outputs, Size};
@@ -246,6 +247,18 @@ pub(super) fn write_layout(out: &mut Vec<u8>, state: &State) {
         };
         failed |= write_json(out, br#"{"output":"#, &info.name.as_deref());
         failed |= write_json(out, br#","origin":"#, &origin);
+        // The output's logical size (null before its first mode): with
+        // the origin, where the output's far edges are, which a client
+        // anchoring to them (scootnotify's stack) needs to place itself
+        // against the bar.
+        let size = info.device().map(|device| {
+            let logical = scale.logical(device);
+            Extent {
+                width: logical.width,
+                height: logical.height,
+            }
+        });
+        failed |= write_json(out, br#","size":"#, &size);
         failed |= write_json(out, br#","scale":"#, &scale.factor());
         failed |= write_json(out, br#","bar":"#, &bar);
         out.extend_from_slice(br#","modules":["#);

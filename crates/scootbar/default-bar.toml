@@ -1,0 +1,55 @@
+# scootbar's built-in default: what the bar is with no config file.
+#
+# One full-width frosted pill with three sections:
+#   left   = where you are: workspaces, the column minimap, the focused
+#            window's title behind its app's color dot;
+#   center = what is happening now: the activities slot, kept empty until
+#            an activities module exists (it goes in this list, so it sits
+#            truly centered);
+#   right  = status: network, volume, battery (only where one exists),
+#            bluetooth (only while a device is connected), media (only
+#            while something plays), brightness (only with a backlight),
+#            the tray, the notification bell and the clock at the far edge.
+# A module that is not built into this binary is dropped from the lists
+# and its table ignored. A look layer applies on top, as over any file.
+#
+# The icons are scootbar's own path icons (SVG path data, 24 by 24, fills
+# only), one weight, sized to the bar's text.
+
+left = ["workspaces", "minimap", "window-title"]
+center = []
+right = ["network", "volume", "battery", "bluetooth", "media", "brightness", "tray", "notifications", "clock"]
+
+[bar]
+margin = "6,8,0,8"
+radius = 14
+opacity = 0.86
+padding = 10
+spacing = 2
+
+[workspaces]
+pill-shape = "pill"
+
+[window-title]
+max-width = 360
+
+[network]
+icon-path = "M12 4C7.6 4 3.7 5.8 1 8.8L3 10.8C5.2 8.4 8.4 7 12 7C15.6 7 18.8 8.4 21 10.8L23 8.8C20.3 5.8 16.4 4 12 4zM12 10C9.6 10 7.4 11 5.8 12.6L7.9 14.7C8.9 13.6 10.4 13 12 13C13.6 13 15.1 13.6 16.1 14.7L18.2 12.6C16.6 11 14.4 10 12 10zM12 16C10.9 16 10 16.9 10 18C10 19.1 10.9 20 12 20C13.1 20 14 19.1 14 18C14 16.9 13.1 16 12 16z"
+show-text = false
+
+[battery]
+icon-path = "M4 7C2.9 7 2 7.9 2 9L2 15C2 16.1 2.9 17 4 17L18 17C19.1 17 20 16.1 20 15L20 9C20 7.9 19.1 7 18 7zM4.5 9L17.5 9C17.8 9 18 9.2 18 9.5L18 14.5C18 14.8 17.8 15 17.5 15L4.5 15C4.2 15 4 14.8 4 14.5L4 9.5C4 9.2 4.2 9 4.5 9zM5.5 10.5L12.5 10.5 12.5 13.5 5.5 13.5zM21 10L22 10C22.6 10 23 10.4 23 11L23 13C23 13.6 22.6 14 22 14L21 14z"
+
+[bluetooth]
+icon-path = "M11 2L11 9.6 7.2 5.8 5.8 7.2 10.6 12 5.8 16.8 7.2 18.2 11 14.4 11 22 12 22 17.7 16.3 13.4 12 17.7 7.7 12 2zM13 6.8L14.9 7.7 13 9.6zM13 14.4L14.9 16.3 13 18.2z"
+show-text = false
+connected-only = true
+
+[media]
+icon-path = "M9 4L20 2 20 15.5C20 17.4 18.4 19 16.5 19C14.6 19 13 17.4 13 15.5C13 13.6 14.6 12 16.5 12C17.1 12 17.6 12.1 18 12.4L18 6.4 11 7.7 11 17.5C11 19.4 9.4 21 7.5 21C5.6 21 4 19.4 4 17.5C4 15.6 5.6 14 7.5 14C8.1 14 8.6 14.1 9 14.4z"
+max-width = 240
+
+[brightness]
+icon-path = "M12 8C9.8 8 8 9.8 8 12C8 14.2 9.8 16 12 16C14.2 16 16 14.2 16 12C16 9.8 14.2 8 12 8zM11 1L13 1 13 5 11 5zM11 19L13 19 13 23 11 23zM1 11L5 11 5 13 1 13zM19 11L23 11 23 13 19 13zM3.5 4.9L4.9 3.5 7.8 6.4 6.4 7.8zM16.2 17.6L17.6 16.2 20.5 19.1 19.1 20.5zM3.5 19.1L6.4 16.2 7.8 17.6 4.9 20.5zM16.2 6.4L19.1 3.5 20.5 4.9 17.6 7.8z"
+
+[bell.notifications]

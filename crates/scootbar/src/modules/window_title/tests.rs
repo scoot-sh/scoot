@@ -603,3 +603,97 @@ fn without_an_icon_the_title_shows_text_alone() {
     assert_eq!(view.text(), "editor");
     assert!(view.icon().is_none() && view.art().is_none());
 }
+
+/// A dot in the focused window's app color leads the title: room for it
+/// is the span's extra, and it is drawn in the shared app color; no dot
+/// without an `app_id`, with `app-dot = false`, or beside an icon.
+#[test]
+fn the_title_leads_with_its_apps_color_dot() {
+    use super::super::{Init, Measure, View};
+    let measure = |module: &dyn super::super::Module, view: &View| {
+        let font = text();
+        module.span_extra(&Measure {
+            output: DP1,
+            view,
+            text: &font,
+            em: EM,
+            scale: Scale::Integer(1),
+            height: 60,
+        })
+    };
+    let start = |settings: &super::super::Settings| match super::init(settings) {
+        Init::Available(module) => module,
+        Init::Unavailable(why) => panic!("window-title unavailable: {why}"),
+    };
+    let settings = super::super::Settings::default();
+    show(
+        &settings.window_title.link,
+        "editor",
+        "foot",
+        true,
+        &["DP-1"],
+    );
+    let module = start(&settings);
+    let mut view = View::default();
+    module.view(&DP1, &mut view);
+    let room = measure(module.as_ref(), &view);
+    let side = super::WindowTitle::dot_side(EM);
+    assert!(room > side, "room for the dot and its gap: {room}");
+
+    let theme = Theme::default();
+    let foot = scootui::app_color::Palette::new(theme.background, theme.foreground)
+        .of("foot")
+        .unwrap()
+        .fill;
+    let mut font = text();
+    let baseline = font.metrics(EM).baseline(60);
+    let mut pixels = vec![0u8; 60 * 400 * 4];
+    let mut canvas = Canvas::new(&mut pixels, 400, 60).unwrap();
+    let full = font.measure(None, view.text(), EM);
+    let mut custom = CustomDraw {
+        output: DP1,
+        view: &view,
+        canvas: &mut canvas,
+        text: &mut font,
+        span: Span {
+            x: 0,
+            width: full + PAD * 2 + room,
+        },
+        em: EM,
+        baseline,
+        padding: PAD,
+        hovered: false,
+        scale: Scale::Integer(1),
+        theme: &theme,
+    };
+    assert!(
+        module.custom_draw(&mut custom),
+        "a title with a dot draws itself"
+    );
+    // A repaint (the palette already built) allocates nothing.
+    let (_, allocs) = scootbg_mem::count_allocations(|| module.custom_draw(&mut custom));
+    assert_eq!(allocs, 0, "a repaint with the dot allocates");
+    let center = ((30 * 400 + PAD + side / 2) * 4) as usize;
+    assert_eq!(
+        [pixels[center + 2], pixels[center + 1], pixels[center]],
+        [foot.r, foot.g, foot.b],
+        "the dot's middle is foot's color"
+    );
+
+    // No app id: no dot.
+    let bare = super::super::Settings::default();
+    show(&bare.window_title.link, "editor", "", true, &["DP-1"]);
+    let module = start(&bare);
+    let mut view = View::default();
+    module.view(&DP1, &mut view);
+    assert_eq!(measure(module.as_ref(), &view), 0);
+
+    // Turned off: no dot.
+    let mut off = super::super::Settings::default();
+    off.window_title.app_dot = false;
+    show(&off.window_title.link, "editor", "foot", true, &["DP-1"]);
+    let module = start(&off);
+    let mut view = View::default();
+    module.view(&DP1, &mut view);
+    assert_eq!(measure(module.as_ref(), &view), 0);
+}

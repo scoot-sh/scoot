@@ -969,6 +969,48 @@ pub fn render_foot(look: &ResolvedLook) -> Result<Option<String>, GrammarError> 
     Ok(Some(out))
 }
 
+/// foot's default config inside a scoot session (`look/xdg/foot/foot.ini`,
+/// found through `XDG_CONFIG_DIRS` when the user has no `foot.ini` of
+/// their own): `fragment` (the rendered [`render_foot`] or
+/// [`render_foot_legacy`] text) with the look's terminal font and a
+/// padding added to `[main]`. A user's own `foot.ini` replaces this file
+/// whole, as foot reads only the first config it finds. A font name foot
+/// could misread (a control character, `:`) is left out.
+pub fn render_foot_default(fragment: &str, look: &ResolvedLook) -> String {
+    let mono = look.fonts.mono.trim();
+    let size = look.fonts.terminal_size;
+    let mut main = String::new();
+    if !mono.is_empty()
+        && !mono.chars().any(|c| c.is_control() || c == ':')
+        && size.is_finite()
+        && size > 0.0
+    {
+        main.push_str(&format!("font={mono}:size={size}\n"));
+    }
+    main.push_str(&format!("pad={FOOT_PAD}x{FOOT_PAD}\n"));
+    let mut out = String::from(
+        "# foot's default config in a scoot session: the look's terminal colors, font and padding.\n# A foot.ini of your own replaces this file whole.\n",
+    );
+    match fragment.find("\n[main]\n") {
+        Some(at) => {
+            let split = at + "\n[main]\n".len();
+            out.push_str(&fragment[..split]);
+            out.push_str(&main);
+            out.push_str(&fragment[split..]);
+        }
+        None => {
+            out.push_str("\n[main]\n");
+            out.push_str(&main);
+            out.push_str(fragment);
+        }
+    }
+    out
+}
+
+/// The padding [`render_foot_default`] gives the terminal, in pixels per
+/// side.
+pub const FOOT_PAD: u32 = 12;
+
 /// Render the foot fragment in its pre-1.26 shape (`foot.ini`): one
 /// `[colors]` section carrying the look's 16 ANSI hues as `regular0-7`
 /// then `bright0-7`, with `alpha` from `opacity.terminal`. No `[main]`

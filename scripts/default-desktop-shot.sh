@@ -25,6 +25,12 @@
 #              system's (point it at Inter and JetBrains Mono when the box
 #              has no fontconfig entry for them); JetBrains Mono is
 #              preferred for `monospace`, as the desktop profile ships it
+#   PROFILE    `laptop` runs the bar in a user and mount namespace whose
+#              /sys/class holds one battery (80%, discharging) and one
+#              backlight (42%), so the shot shows what a laptop's bar does
+#              (needs unprivileged user namespaces); `desktop` (or unset)
+#              runs it against the box's own /sys/class. Either way the
+#              output names carry no profile: pass a different OUT.
 #
 # Determinism: fresh HOME and XDG dirs per run, synthetic desktop entries,
 # client-set notification timeouts of an hour so no card expires mid-shot.
@@ -111,10 +117,26 @@ WAYLAND_DISPLAY=$(grep -o 'wayland-[0-9]*' "$RT/scoot.log" | head -1)
 [ -n "$WAYLAND_DISPLAY" ] || { echo "default-desktop-shot: no Wayland socket in the log"; exit 1; }
 export WAYLAND_DISPLAY
 
-scootbar daemon >"$RT/bar.log" 2>&1 & PIDS="$PIDS $!"
+if [ "${PROFILE:-desktop}" = laptop ]; then
+  # A laptop's power supply and backlight, for the bar alone: tmpfs over
+  # /sys/class inside its own namespaces, nothing on the host touched.
+  unshare -r -m sh -c '
+    mount -t tmpfs none /sys/class || exit 1
+    mkdir -p /sys/class/power_supply/BAT0 /sys/class/backlight/panel
+    cd /sys/class/power_supply/BAT0 && printf "Battery\n" >type && printf "1\n" >present &&
+      printf "80\n" >capacity && printf "Discharging\n" >status
+    cd /sys/class/backlight/panel && printf "420\n" >brightness && printf "1000\n" >max_brightness &&
+      printf "420\n" >actual_brightness
+    exec scootbar daemon' >"$RT/bar.log" 2>&1 & PIDS="$PIDS $!"
+else
+  scootbar daemon >"$RT/bar.log" 2>&1 & PIDS="$PIDS $!"
+fi
 term() { # app id, text
-  foot --app-id "$1" sh -c "printf '%b' '$2'; exec sleep 600" >"$RT/foot-$1.log" 2>&1 & PIDS="$PIDS $!"
-  sleep 0.6
+  # Through the compositor, as a keybinding would: the terminal inherits
+  # the session's environment (its XDG_CONFIG_DIRS carries the look's
+  # foot default), and scoot reaps it when it quits.
+  scoot msg action spawn foot --app-id "$1" sh -c "printf '%b' '$2'; exec sleep 600" >"$RT/foot-$1.log" 2>&1
+  sleep 0.8
 }
 term foot 'guest@scoot ~/scoot $ cargo nextest run -p scootui\n   Compiling scootui v0.7.24\n    Finished test profile\n     Summary 333 tests run: 333 passed\nguest@scoot ~/scoot $ '
 term claude 'claude ~/scoot\n\n  > unify the bar and notifications\n\n  Reading crates/scootui/src/surface.rs\n  3 files changed, waiting for review\n'

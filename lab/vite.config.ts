@@ -5,10 +5,11 @@ import vue from "@vitejs/plugin-vue"
 import { defineConfig } from "vitest/config"
 
 // The lab reads the shipped looks straight from ../looks (and the example
-// desktops from ../docs/examples), so the presets can never drift from the
-// files scoot ships. `fs.allow` lets the dev server serve those two
-// directories and the lab itself, and nothing else in the repository.
-const allow = ["./", "../looks", "../docs/examples"].map((p) => fileURLToPath(new URL(p, import.meta.url)))
+// desktops from ../docs/examples, and scootbar's built-in default bar), so
+// the presets can never drift from the files scoot ships. `fs.allow` lets
+// the dev server serve those and the lab itself, and nothing else in the
+// repository.
+const allow = ["./", "../looks", "../docs/examples", "../crates/scootbar/default-bar.toml"].map((p) => fileURLToPath(new URL(p, import.meta.url)))
 
 // The renderer's version for the bitmap cache's keys: a hash of the files
 // that decide a scene's pixels, so a bitmap cached by an older renderer is

@@ -718,3 +718,29 @@ fn a_relative_user_link_seeds_as_an_absolute_target() {
     );
     assert_eq!(seeded, rendered, "it names the same rendered directory");
 }
+
+#[test]
+fn the_session_config_dirs_lead_with_the_look_and_keep_the_rest() {
+    let dir = Path::new("/home/u/.local/state/scoot");
+    let ours = "/home/u/.local/state/scoot/look/xdg";
+    assert_eq!(
+        config_dirs(dir, None).unwrap(),
+        OsStr::new(&format!("{ours}:/etc/xdg")),
+        "unset: the spec's default kept"
+    );
+    assert_eq!(
+        config_dirs(dir, Some(OsStr::new(""))).unwrap(),
+        OsStr::new(&format!("{ours}:/etc/xdg"))
+    );
+    assert_eq!(
+        config_dirs(dir, Some(OsStr::new("/nix/xdg:/etc/xdg"))).unwrap(),
+        OsStr::new(&format!("{ours}:/nix/xdg:/etc/xdg"))
+    );
+    // A nested session inheriting the same entry does not repeat it.
+    let inherited = format!("{ours}:/etc/xdg");
+    assert_eq!(
+        config_dirs(dir, Some(OsStr::new(&inherited))).unwrap(),
+        OsStr::new(&inherited)
+    );
+    assert_eq!(config_dirs(Path::new("/odd:dir"), None), None);
+}

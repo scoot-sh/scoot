@@ -1614,3 +1614,42 @@ fn an_author_cannot_set_font_file_through_apps() {
     )]);
     assert!(render_notify(&look, &RenderInputs::default()).is_err());
 }
+
+#[test]
+fn foot_default_adds_the_terminal_font_and_padding_to_main() {
+    let look = terminal_look();
+    let fragment = render_foot(&look).unwrap().unwrap();
+    let default = render_foot_default(&fragment, &look);
+    assert_eq!(default.matches("\n[main]\n").count(), 1, "{default}");
+    let main = default.split("\n[main]\n").nth(1).unwrap();
+    let font = format!("font={}:size={}", look.fonts.mono, look.fonts.terminal_size);
+    let mut lines = main.lines();
+    assert_eq!(lines.next(), Some(font.as_str()));
+    assert_eq!(lines.next(), Some("pad=12x12"));
+    assert!(default.contains("initial-color-theme="), "{default}");
+    assert!(default.contains("[colors-dark]") && default.contains("[colors-light]"));
+    // The legacy shape has no [main]: one is added, ahead of [colors].
+    let legacy = render_foot_default(&render_foot_legacy(&look).unwrap().unwrap(), &look);
+    let main_at = legacy.find("\n[main]\n").expect("a [main]");
+    assert!(main_at < legacy.find("[colors]").unwrap(), "{legacy}");
+    assert!(legacy.contains("pad=12x12"));
+}
+
+#[test]
+fn foot_default_leaves_out_a_font_foot_would_misread() {
+    let mut look = terminal_look();
+    for bad in ["Evil:size=99", "Two\nLines", ""] {
+        look.fonts.mono = bad.to_owned();
+        let fragment = render_foot(&look).unwrap().unwrap();
+        let default = render_foot_default(&fragment, &look);
+        assert!(!default.contains("font="), "{bad:?}: {default}");
+        assert!(default.contains("pad=12x12"));
+    }
+    look.fonts.mono = "JetBrains Mono".to_owned();
+    look.fonts.terminal_size = 10.5;
+    let default = render_foot_default(&render_foot(&look).unwrap().unwrap(), &look);
+    assert!(
+        default.contains("font=JetBrains Mono:size=10.5\n"),
+        "{default}"
+    );
+}

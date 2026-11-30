@@ -16,7 +16,9 @@ beforeAll(async () => {
 })
 
 describe("agent bridge", () => {
-  it("setBarLayout refuses anything but example or all", () => {
+  it("setBarLayout refuses anything but example, all or default", () => {
+    expect(lab.setBarLayout("default")).toEqual({ ok: true })
+    expect(state.barLayout).toBe("default")
     expect(lab.setBarLayout("all")).toEqual({ ok: true })
     expect(state.barLayout).toBe("all")
     expect(lab.setBarLayout("sideways" as "all").ok).toBe(false)

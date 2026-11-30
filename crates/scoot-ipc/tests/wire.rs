@@ -501,8 +501,8 @@ fn a_reload_report_round_trips_with_both_lists() {
 #[test]
 fn reworded_reload_refusals_are_payload_not_wire_format() {
     assert_eq!(
-        PROTOCOL_VERSION, 14,
-        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14)"
+        PROTOCOL_VERSION, 15,
+        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15)"
     );
     let response = Response::Reloaded {
         applied: vec!["autostart.commands".into()],
@@ -1282,8 +1282,8 @@ fn an_output_changed_event_round_trips_with_the_new_mode() {
 #[test]
 fn an_output_added_event_round_trips_and_moved_the_protocol() {
     assert_eq!(
-        PROTOCOL_VERSION, 14,
-        "the output-added event moved the protocol 9 → 10 (and the look-layer event 10 → 11, the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14)"
+        PROTOCOL_VERSION, 15,
+        "the output-added event moved the protocol 9 → 10 (and the look-layer event 10 → 11, the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15)"
     );
     let response = Response::OutputAdded(OutputAdded {
         output: 3,
@@ -1421,8 +1421,8 @@ fn a_locked_query_round_trips_with_the_live_state() {
 #[test]
 fn a_binds_query_round_trips_rows_and_skipped() {
     assert_eq!(
-        PROTOCOL_VERSION, 14,
-        "the binds reply moved the protocol 8 → 9 (and the output-added event 9 → 10, the look-layer event 10 → 11, the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14)"
+        PROTOCOL_VERSION, 15,
+        "the binds reply moved the protocol 8 → 9 (and the output-added event 9 → 10, the look-layer event 10 → 11, the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15)"
     );
     let request = Request::Binds;
     assert_eq!(json_of(&request), json!({ "type": "binds" }));
@@ -1555,8 +1555,8 @@ fn a_lock_changed_event_round_trips_for_both_transitions() {
 #[test]
 fn a_look_changed_event_round_trips_and_moved_the_protocol() {
     assert_eq!(
-        PROTOCOL_VERSION, 14,
-        "the look-layer event moved the protocol 10 → 11 (and the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14)"
+        PROTOCOL_VERSION, 15,
+        "the look-layer event moved the protocol 10 → 11 (and the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15)"
     );
     let request = Request::Subscribe {
         events: vec![EventKind::Look],
@@ -1599,8 +1599,8 @@ fn a_look_changed_event_round_trips_and_moved_the_protocol() {
 #[test]
 fn a_look_apply_round_trips_and_moved_the_protocol() {
     assert_eq!(
-        PROTOCOL_VERSION, 14,
-        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14)"
+        PROTOCOL_VERSION, 15,
+        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15)"
     );
     let request = Request::LookApply {
         name: "moonrise".into(),
@@ -1660,8 +1660,8 @@ fn a_look_apply_round_trips_and_moved_the_protocol() {
 #[test]
 fn a_looks_query_round_trips_catalog_active_and_state_dir() {
     assert_eq!(
-        PROTOCOL_VERSION, 14,
-        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14)"
+        PROTOCOL_VERSION, 15,
+        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15)"
     );
     let request = Request::Looks;
     assert_eq!(json_of(&request), json!({ "type": "looks" }));
@@ -1908,7 +1908,7 @@ fn a_wallpaper_wait_reload_round_trips_as_its_own_tag() {
 #[test]
 fn a_wallpaper_wait_reload_against_an_older_server_is_an_error_never_immediate() {
     assert_eq!(
-        PROTOCOL_VERSION, 14,
+        PROTOCOL_VERSION, 15,
         "the wallpaper-wait reload is additive: the request half is a new tag, \
          the reply half the existing Reloaded, so the protocol does not move"
     );
@@ -1951,8 +1951,8 @@ fn a_wallpaper_wait_reload_against_an_older_server_is_an_error_never_immediate()
 #[test]
 fn global_shortcut_requests_and_events_round_trip_and_moved_the_protocol() {
     assert_eq!(
-        PROTOCOL_VERSION, 14,
-        "the global shortcuts moved the protocol 12 → 13 (and the strip event 13 → 14)"
+        PROTOCOL_VERSION, 15,
+        "the global shortcuts moved the protocol 12 → 13 (and the strip event 13 → 14, the columns' app_id 14 → 15)"
     );
     let register = Request::ShortcutRegister {
         app_id: "org.obs-studio".into(),
@@ -2095,8 +2095,8 @@ fn global_shortcut_requests_and_events_round_trip_and_moved_the_protocol() {
 #[test]
 fn a_columns_subscribe_and_snapshot_round_trip() {
     assert_eq!(
-        PROTOCOL_VERSION, 14,
-        "the strip event moved the protocol 13 → 14"
+        PROTOCOL_VERSION, 15,
+        "the strip event moved the protocol 13 → 14, the columns' app_id 14 → 15"
     );
     let request = Request::Subscribe {
         events: vec![EventKind::Columns],
@@ -2120,12 +2120,14 @@ fn a_columns_subscribe_and_snapshot_round_trip() {
                         width: 940,
                         windows: 1,
                         window: 4,
+                        app_id: "foot".into(),
                     },
                     scoot_ipc::ColumnInfo {
                         x: 956,
                         width: 1260,
                         windows: 2,
                         window: 7,
+                        app_id: String::new(),
                     },
                 ]
             } else {
@@ -2134,8 +2136,8 @@ fn a_columns_subscribe_and_snapshot_round_trip() {
         });
         let columns = if focused.is_some() {
             json!([
-                { "x": 0, "width": 940, "windows": 1, "window": 4 },
-                { "x": 956, "width": 1260, "windows": 2, "window": 7 },
+                { "x": 0, "width": 940, "windows": 1, "window": 4, "app_id": "foot" },
+                { "x": 956, "width": 1260, "windows": 2, "window": 7, "app_id": "" },
             ])
         } else {
             json!([])
@@ -2158,4 +2160,16 @@ fn a_columns_subscribe_and_snapshot_round_trip() {
             response
         );
     }
+}
+
+/// Protocol 15's `app_id` on a column is additive: an older scoot's event
+/// (no `app_id`) decodes with it empty.
+#[test]
+fn a_column_without_an_app_id_decodes_empty() {
+    let line = r#"{"type":"columns","output":1,"name":"DP-1","workspace":0,"focused":0,"view_x":0,"view_width":800,"columns":[{"x":0,"width":400,"windows":1,"window":3}]}"#;
+    let Ok(Response::Columns(snapshot)) = scoot_ipc::decode::<Response>(line) else {
+        panic!("a columns event decodes");
+    };
+    assert_eq!(snapshot.columns[0].app_id, "");
+    assert_eq!(snapshot.columns[0].window, 3);
 }

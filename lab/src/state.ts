@@ -127,7 +127,8 @@ export const state = reactive({
     agent: false,
   } as Record<SurfaceKey, boolean>,
   popup: "volume" as PopupKind,
-  barLayout: "example" as "example" | "all",
+  /** The bar's modules: the preset's bar.toml ("example"), every module kind ("all"), or scootbar's built-in default with no bar.toml ("default"). */
+  barLayout: "example" as "example" | "all" | "default",
   workspaces: initialWorkspaces(),
   activeWorkspace: 0,
   launcherQuery: "",

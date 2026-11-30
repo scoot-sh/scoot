@@ -490,6 +490,13 @@ pub struct PlacedRect<'a> {
     pub rect: Rect,
 }
 
+/// A size in logical pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Extent {
+    pub width: u32,
+    pub height: u32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Point {
     pub x: i32,

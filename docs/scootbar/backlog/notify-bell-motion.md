@@ -25,6 +25,15 @@ mirror. Driven by the existing motion layers (`view/motion.rs`), frame
 callbacks only while moving, none at rest; `motion = "none"` and reduced
 motion skip it.
 
+## Progress
+
+The exit landed on 2026-11-30 (item 2u): an expired card travels toward the
+bell, shrinking and fading, when the bar reports the bell on the stack's
+output and edge (`scootnotify/src/view/stow.rs`, `Exit::Stow` in
+`view/motion.rs`); and the bell's badge takes the arriving app's color
+for 2 s. What is left: the entry from the bell, and the count ticking up as
+the card lands rather than when it expires.
+
 ## Not in this ticket
 
 Motion across outputs (a bell on another output than the stack).

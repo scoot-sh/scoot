@@ -31,6 +31,9 @@ use scootui::motion::{Curve, DEFAULT_BOUNCE, DEFAULT_DURATION_MS, Timing};
 
 #[cfg(test)]
 mod binding_tests;
+mod default_bar;
+pub use default_bar::config as default_config;
+pub use default_bar::value as default_value;
 mod bindings;
 mod custom;
 #[cfg(test)]
@@ -288,14 +291,16 @@ pub fn load_startup(explicit: Option<&Path>) -> Result<Startup, Error> {
             file: Some(path.to_owned()),
             from_file: true,
         }),
+        // No file: the built-in default (`default-bar.toml`), not the
+        // bare `Config::default`.
         None => match default_path() {
             None => Ok(Startup {
-                config: Config::default(),
+                config: default_config(),
                 file: None,
                 from_file: false,
             }),
             Some(path) if !path.exists() => Ok(Startup {
-                config: Config::default(),
+                config: default_config(),
                 file: Some(path),
                 from_file: false,
             }),
@@ -681,6 +686,10 @@ struct MinimapFile {
     #[cfg(feature = "minimap")]
     #[serde(rename = "pill-inset")]
     pill_inset: Option<u32>,
+    /// Whether each block takes its app's color (on by default).
+    #[cfg(feature = "minimap")]
+    #[serde(rename = "app-colors")]
+    app_colors: Option<bool>,
     /// The interaction keys (`bindings`): a module action, `{ exec = [...] }`
     /// or `{ scoot = "..." }`.
     #[cfg(feature = "minimap")]
@@ -712,6 +721,10 @@ struct WindowTitleFile {
     #[cfg(feature = "window-title")]
     #[serde(rename = "show-app-id")]
     show_app_id: Option<bool>,
+    /// Whether a dot in the focused window's app color leads the title.
+    #[cfg(feature = "window-title")]
+    #[serde(rename = "app-dot")]
+    app_dot: Option<bool>,
     /// One glyph, drawn before the title whenever a window is focused.
     #[cfg(feature = "window-title")]
     icon: Option<String>,
@@ -1907,6 +1920,9 @@ impl File {
             if let Some(stack) = table.stack {
                 minimap.stack = stack;
             }
+            if let Some(app_colors) = table.app_colors {
+                minimap.app_colors = app_colors;
+            }
             minimap.active_color =
                 color_opt(path, "minimap.active-color", table.active_color.as_ref())?;
             if let Some(inset) = table.pill_inset {
@@ -1939,6 +1955,9 @@ impl File {
             let title = &mut modules.window_title;
             if let Some(show) = self.window_title.show_app_id {
                 title.show_app_id = show;
+            }
+            if let Some(dot) = self.window_title.app_dot {
+                title.app_dot = dot;
             }
             if let Some(width) = self.window_title.max_width {
                 if !(1..=MAX_MAX_WIDTH).contains(&width) {
@@ -2854,6 +2873,9 @@ fn apply_bluetooth(
     if let Some(show) = table.show_text {
         settings.show_text = show;
     }
+    if let Some(only) = table.connected_only {
+        settings.connected_only = only;
+    }
     let read = bindings::read(
         crate::modules::bluetooth::ID,
         [
@@ -2931,6 +2953,11 @@ struct BluetoothFile {
     #[cfg(feature = "bluetooth")]
     #[serde(rename = "show-text")]
     show_text: Option<bool>,
+    /// Whether the module shows only while a device is connected
+    /// (default false: it shows the adapter's state too).
+    #[cfg(feature = "bluetooth")]
+    #[serde(rename = "connected-only")]
+    connected_only: Option<bool>,
     /// The interaction keys (`bindings`): a module action, `{ exec = [...] }`
     /// or `{ scoot = "..." }`.
     #[cfg(feature = "bluetooth")]

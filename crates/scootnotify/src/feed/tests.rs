@@ -57,6 +57,7 @@ fn state(dnd: Dnd, unread: usize, critical: bool) -> State {
         dnd,
         unread,
         critical,
+        latest_hue: None,
     }
 }
 
@@ -411,7 +412,7 @@ fn dismissals_and_dnd_toggles_push_exactly() {
     assert_eq!(received.len(), 3, "arrival, dismissal, DND toggle");
     assert_eq!(
         received[0],
-        serde_json::json!({"text": "1", "class": "normal", "tooltip": "1 notifications -- click to hold them with do-not-disturb", "count": 1, "dnd": false})
+        serde_json::json!({"text": "1", "class": "normal", "tooltip": "1 notifications -- click to hold them with do-not-disturb", "count": 1, "dnd": false, "latest-hue": scoot_look::app_color::app_hue("a")})
     );
     assert_eq!(
         received[1],
@@ -765,20 +766,43 @@ fn drive(feed: &mut Feed, store: &Store, timeout: Duration) -> Vec<String> {
 
 #[test]
 fn state_counts_live_plus_unseen() {
+    // The counts alone; the hue has its own test.
+    let counts = |store: &crate::model::store::Store| State {
+        latest_hue: None,
+        ..State::of(store)
+    };
     let mut store = store();
-    assert_eq!(State::of(&store), state(Dnd::Off, 0, false));
+    assert_eq!(counts(&store), state(Dnd::Off, 0, false));
     let id = shown(&mut store, ":1.1", "a");
-    assert_eq!(State::of(&store), state(Dnd::Off, 1, false));
+    assert_eq!(counts(&store), state(Dnd::Off, 1, false));
     // Dismissing closes to history seen: the count falls.
     store.dismiss(id);
-    assert_eq!(State::of(&store), state(Dnd::Off, 0, false));
+    assert_eq!(counts(&store), state(Dnd::Off, 0, false));
     // DND holds the next arrival unseen: the count holds it.
     store.set_dnd(Dnd::On);
     let _ = {
         let (arrival, _) = store.notify(incoming(":1.1", "b"), now(), 0);
         arrival
     };
-    assert_eq!(State::of(&store), state(Dnd::On, 1, false));
+    assert_eq!(counts(&store), state(Dnd::On, 1, false));
+}
+
+#[test]
+fn state_carries_the_newest_live_cards_app_hue() {
+    let mut store = store();
+    assert_eq!(State::of(&store).latest_hue, None, "no card, no hue");
+    let first = shown(&mut store, ":1.1", "a");
+    assert_eq!(
+        State::of(&store).latest_hue,
+        Some(scoot_look::app_color::app_hue("a"))
+    );
+    let _ = first;
+    shown(&mut store, ":1.2", "b");
+    assert_eq!(
+        State::of(&store).latest_hue,
+        Some(scoot_look::app_color::app_hue("b")),
+        "the newest card's"
+    );
 }
 
 #[test]
@@ -824,4 +848,80 @@ fn snapshot_and_idle_sync_allocate_nothing() {
         let _ = feed.sync(&store);
     });
     assert_eq!(allocs, 0, "an unchanged turn allocates nothing");
+}
+
+#[test]
+fn the_payload_carries_the_newest_cards_app_hue_only_when_there_is_one() {
+    let quiet = payload(state(Dnd::Off, 0, false), "", "");
+    assert!(quiet.get("latest-hue").is_none(), "{quiet}");
+    let mut one = state(Dnd::Off, 1, false);
+    one.latest_hue = Some(scoot_look::app_color::app_hue("firefox"));
+    let loud = payload(one, "", "");
+    assert_eq!(
+        get(&loud, "latest-hue").as_u64(),
+        Some(u64::from(scoot_look::app_color::app_hue("firefox")))
+    );
+}
+
+const LAYOUT_REPLY: &str = r#"{"type":"layout","outputs":[{"output":"DP-1","origin":{"x":1920,"y":0},"size":{"width":1600,"height":900},"scale":1.0,"bar":{"x":1928,"y":6,"width":1584,"height":28},"modules":[{"id":"clock","section":"right","x":3440,"y":6,"width":64,"height":28},{"id":"notifications","section":"right","x":3400,"y":6,"width":36,"height":28}]},{"output":"HDMI-A-1","origin":{"x":0,"y":0},"scale":1.0,"bar":null,"modules":[]}]}"#;
+
+#[test]
+fn a_layout_reply_names_each_outputs_bell() {
+    let bells = super::parse_layout(LAYOUT_REPLY.as_bytes()).expect("a layout");
+    assert_eq!(
+        bells,
+        [super::BellSpot {
+            output: Some("DP-1".to_owned()),
+            origin: (1920, 0),
+            size: Some((1600, 900)),
+            bar: (1928, 6, 1584, 28),
+            bell: (3400, 6, 36, 28),
+        }],
+        "the barless output is left out"
+    );
+    // An older bar without `size`, and refusals that are not layouts.
+    let old = LAYOUT_REPLY.replace(r#""size":{"width":1600,"height":900},"#, "");
+    assert_eq!(super::parse_layout(old.as_bytes()).unwrap()[0].size, None);
+    assert_eq!(
+        super::parse_layout(br#"{"type":"error","message":"x"}"#),
+        None
+    );
+    assert_eq!(super::parse_layout(b"not json"), None);
+    // A hostile rectangle (out of range) drops that output, not the read.
+    let wide = LAYOUT_REPLY.replace(r#""width":36"#, r#""width":-36"#);
+    assert!(super::parse_layout(wide.as_bytes()).unwrap().is_empty());
+}
+
+#[test]
+fn a_placed_push_asks_where_the_bell_is_on_the_same_connection() {
+    let (_dir, socket) = scratch_socket("layout");
+    let listener = UnixListener::bind(&socket).expect("the fake bar binds");
+    let thread = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().expect("the feed dials");
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let mut reader = BufReader::new(&stream);
+        let mut set = String::new();
+        reader.read_line(&mut set).expect("the set");
+        (&stream).write_all(b"{\"type\":\"ok\"}\n").unwrap();
+        let mut layout = String::new();
+        reader.read_line(&mut layout).expect("the layout request");
+        (&stream).write_all(LAYOUT_REPLY.as_bytes()).unwrap();
+        (&stream).write_all(b"\n").unwrap();
+        (set, layout)
+    });
+    let mut store = store();
+    let mut feed = Feed::for_test(socket, "", "");
+    feed.baseline(&store);
+    assert_eq!(feed.bells().1, 0);
+    shown(&mut store, ":1.1", "a");
+    assert!(feed.sync(&store).is_none());
+    assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
+    let (set, layout) = thread.join().unwrap();
+    assert!(set.contains(r#""type":"set""#), "{set}");
+    assert_eq!(layout.trim_end(), r#"{"protocol":1,"type":"layout"}"#);
+    let (bells, generation) = feed.bells();
+    assert_eq!(generation, 1);
+    assert_eq!(bells.len(), 1);
+    assert_eq!(bells[0].bell, (3400, 6, 36, 28));
+    assert!(!feed.owed(), "placed, nothing owed");
 }

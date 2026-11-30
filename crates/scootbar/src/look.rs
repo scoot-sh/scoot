@@ -100,11 +100,24 @@ impl Features {
 pub struct LookState {
     snapshot: toml::Value,
     active: bool,
+    /// The snapshot is the built-in default (no file): the layer's keys
+    /// win over it, where a user's file wins over the layer.
+    built_in: bool,
 }
 
 impl LookState {
     pub(crate) fn new(snapshot: toml::Value, active: bool) -> Self {
-        Self { snapshot, active }
+        Self {
+            snapshot,
+            active,
+            built_in: false,
+        }
+    }
+
+    /// This state over the built-in default rather than a user's file.
+    fn over_built_in(mut self, built_in: bool) -> Self {
+        self.built_in = built_in;
+        self
     }
 }
 
@@ -189,7 +202,6 @@ pub fn load_startup(
     explicit: Option<&Path>,
     state: Option<&Path>,
 ) -> Result<Startup, config::Error> {
-    let empty = || toml::Value::Table(toml::map::Map::new());
     // The user's file alone first, so its errors keep their positions:
     // the merged table can only fail where the layer changed it.
     let user = config::load_startup(explicit)?;
@@ -198,26 +210,36 @@ pub fn load_startup(
         file,
         from_file,
     } = user;
+    // With no file the snapshot is the built-in default, and the look
+    // layer's keys win over it: the default places the modules and draws a
+    // look-less bar, and a look's own shape and opacity are its to set.
+    let built_in = !from_file;
     let snapshot = match file.as_deref() {
         Some(path) if from_file => config::read_value(path)?,
-        _ => empty(),
+        _ => config::default_value(),
     };
     let features = Features::compiled();
     let mut notes = Vec::new();
-    let (config, active) =
-        match start_layer(&snapshot, file.as_deref(), &features, state, &mut notes) {
-            Ok(Some(config)) => (config, true),
-            Ok(None) => (alone, false),
-            Err(broken) => {
-                notes.push(broken);
-                (alone, false)
-            }
-        };
+    let (config, active) = match start_layer(
+        &snapshot,
+        built_in,
+        file.as_deref(),
+        &features,
+        state,
+        &mut notes,
+    ) {
+        Ok(Some(config)) => (config, true),
+        Ok(None) => (alone, false),
+        Err(broken) => {
+            notes.push(broken);
+            (alone, false)
+        }
+    };
     Ok(Startup {
         config,
         file,
         from_file,
-        look: LookState::new(snapshot, active),
+        look: LookState::new(snapshot, active).over_built_in(built_in),
         notes,
     })
 }
@@ -228,6 +250,7 @@ pub fn load_startup(
 /// when there is no layer, `Err` when it is broken.
 fn start_layer(
     user: &toml::Value,
+    built_in: bool,
     file: Option<&Path>,
     features: &Features,
     state: Option<&Path>,
@@ -249,7 +272,7 @@ fn start_layer(
         Layer::Broken(reason) => return Err(reason),
         Layer::Table(layer) => layer,
     };
-    let (mut merged, staged, mut layer_notes) = merge(user, &layer, features, &origin)?;
+    let (mut merged, staged, mut layer_notes) = merge(user, built_in, &layer, features, &origin)?;
     notes.append(&mut layer_notes);
     let path = layer_path(&origin);
     let mut config = config::config_from_value(merged.clone(), &path)
@@ -337,7 +360,7 @@ pub fn reload_user(
         Layer::Broken(reason) => return Err(reason),
         Layer::Table(layer) => layer,
     };
-    let (merged, _, mut layer_notes) = merge(&user, &layer, features, &origin)?;
+    let (merged, _, mut layer_notes) = merge(&user, false, &layer, features, &origin)?;
     notes.append(&mut layer_notes);
     let path = layer_path(&origin);
     let config =
@@ -379,7 +402,8 @@ pub fn reload_look(
         Layer::Broken(reason) => return Err(reason),
         Layer::Table(layer) => layer,
     };
-    let (merged, _, mut layer_notes) = merge(&look.snapshot, &layer, features, &origin)?;
+    let (merged, _, mut layer_notes) =
+        merge(&look.snapshot, look.built_in, &layer, features, &origin)?;
     notes.append(&mut layer_notes);
     let path = layer_path(&origin);
     let config =
@@ -387,7 +411,7 @@ pub fn reload_look(
     Ok(Reloaded {
         config,
         notes,
-        look: LookState::new(look.snapshot.clone(), true),
+        look: LookState::new(look.snapshot.clone(), true).over_built_in(look.built_in),
     })
 }
 
@@ -534,6 +558,7 @@ fn check_font_path(key: &str, value: &str) -> Option<String> {
 /// key whose feature is not compiled in is dropped with a note.
 fn merge(
     user: &toml::Value,
+    layer_wins: bool,
     layer: &toml::Value,
     features: &Features,
     origin: &Origin,
@@ -634,7 +659,11 @@ fn merge(
             .entry(section.clone())
             .or_insert_with(|| toml::Value::Table(toml::map::Map::new()));
         if let Some(table) = table.as_table_mut() {
-            table.entry(key.clone()).or_insert(value.clone());
+            if layer_wins {
+                table.insert(key.clone(), value.clone());
+            } else {
+                table.entry(key.clone()).or_insert(value.clone());
+            }
         }
     }
     // The derived pair: the user's `hover` if set; else, if the user set

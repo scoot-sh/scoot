@@ -107,6 +107,11 @@ impl Fixture {
                     width: c.width,
                     windows: c.windows,
                     window: c.window.0,
+                    app_id: self
+                        .state
+                        .world
+                        .window_info(c.window)
+                        .map_or_else(String::new, |info| info.app_id.clone()),
                 })
                 .collect(),
         }
@@ -377,4 +382,51 @@ fn other_kinds_see_nothing_and_the_last_subscriber_leaving_drops_the_marks() {
     lock.get_mut().set_nonblocking(true).expect("non-blocking");
     let mut line = String::new();
     assert!(lock.read_line(&mut line).is_err(), "got {line:?}");
+}
+
+/// Protocol 15: each column carries its focused window's `app_id`, and a
+/// window that changes its `app_id` sends a new snapshot (a bar recolors
+/// the column).
+#[test]
+fn a_column_carries_its_windows_app_id_and_a_change_sends_a_snapshot() {
+    let mut fixture = Fixture::new();
+    fixture.state.world.handle_event(CoreEvent::WindowOpened {
+        id: WindowId(1),
+        info: WindowInfo {
+            app_id: "foot".into(),
+            ..WindowInfo::default()
+        },
+        output: None,
+        focus: true,
+    });
+    fixture.state.apply();
+    let mut reader = subscribed(&mut fixture.state);
+    fixture.tick();
+    let events = drain(&mut reader);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].columns[0].app_id, "foot");
+    fixture.state.world.handle_event(CoreEvent::WindowChanged {
+        id: WindowId(1),
+        info: WindowInfo {
+            app_id: "org.mozilla.firefox".into(),
+            ..WindowInfo::default()
+        },
+    });
+    fixture.state.apply();
+    fixture.tick();
+    let events = drain(&mut reader);
+    assert_eq!(events.len(), 1, "an app_id change is a strip change");
+    assert_eq!(events[0].columns[0].app_id, "org.mozilla.firefox");
+    assert_eq!(events[0], fixture.expected(1, "headless"));
+    // The same app_id again: nothing to send.
+    fixture.state.world.handle_event(CoreEvent::WindowChanged {
+        id: WindowId(1),
+        info: WindowInfo {
+            app_id: "org.mozilla.firefox".into(),
+            ..WindowInfo::default()
+        },
+    });
+    fixture.state.apply();
+    fixture.tick();
+    assert!(drain(&mut reader).is_empty());
 }

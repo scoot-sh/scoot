@@ -479,6 +479,16 @@ impl Store {
         self.live.len() + self.history.unread()
     }
 
+    /// The hue of the newest live card's app (its `desktop-entry`, else
+    /// its app name, keyed as every surface keys an app): what the bar's
+    /// bell flashes when a card arrives. `None` with no live card or a
+    /// nameless one. No allocation.
+    pub fn feed_latest_hue(&self) -> Option<u32> {
+        let (_, note) = self.live.iter().max_by_key(|(id, _)| **id)?;
+        let app = crate::view::layout::identity(&note.desktop_entry, &note.app_name);
+        (!app.trim().is_empty()).then(|| scoot_look::app_color::app_hue(app))
+    }
+
     /// Whether any counted card is critical: live or unseen in
     /// history. The feed's `urgent` class reads this. No allocation.
     pub fn feed_has_critical(&self) -> bool {

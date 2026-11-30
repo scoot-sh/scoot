@@ -252,3 +252,74 @@ fn the_tooltip_says_what_the_clicks_do() {
     write_tooltip(&mut out, state(0, true), &bound).unwrap();
     assert_eq!(out, "Do not disturb is on");
 }
+
+/// The badge's pixels for `harness` as it stands.
+fn badge_pixels(harness: &Harness) -> Vec<u8> {
+    let mut font = text();
+    let view = harness.view();
+    let theme = Theme::default();
+    let mut pixels = vec![0u8; 30 * 200 * 4];
+    let mut canvas = Canvas::new(&mut pixels, 200, 30).unwrap();
+    harness.custom_draw(&mut CustomDraw {
+        output: OutputView { name: None },
+        view: &view,
+        canvas: &mut canvas,
+        text: &mut font,
+        span: Span { x: 20, width: 60 },
+        em: 16.0,
+        baseline: 22,
+        padding: 8,
+        hovered: false,
+        scale: Scale::Integer(1),
+        theme: &theme,
+    });
+    pixels
+}
+
+#[test]
+fn an_arrival_flashes_the_badge_in_its_apps_color_then_settles() {
+    let mut plain = bell(Edge::Top);
+    let _ = plain.set(&json!({"count": 1})).unwrap();
+    let settled = badge_pixels(&plain);
+
+    let mut harness = bell(Edge::Top);
+    let hue = scoot_look::app_color::app_hue("firefox");
+    let _ = harness
+        .set(&json!({"count": 1, "latest-hue": hue}))
+        .unwrap();
+    assert_eq!(harness.source_count(), 1, "the flash timer is polled");
+    let flashed = badge_pixels(&harness);
+    assert_ne!(flashed, settled, "the badge takes the app's color");
+    // The same app's color the launcher and the cards use.
+    let theme = Theme::default();
+    let fill = Palette::new(theme.background, theme.foreground)
+        .of_hue(hue)
+        .fill;
+    assert_ne!(fill, theme.accent);
+
+    assert_eq!(harness.deliver(0, PollFlags::IN), Update::Changed);
+    assert_eq!(harness.source_count(), 0, "no fd once settled");
+    assert_eq!(badge_pixels(&harness), settled, "back to the accent");
+}
+
+#[test]
+fn only_a_rising_count_out_of_dnd_flashes() {
+    let hue = 200;
+    let mut harness = bell(Edge::Top);
+    let _ = harness
+        .set(&json!({"count": 2, "dnd": true, "latest-hue": hue}))
+        .unwrap();
+    assert_eq!(harness.source_count(), 0, "do-not-disturb holds it quiet");
+    let _ = harness
+        .set(&json!({"count": 2, "latest-hue": hue}))
+        .unwrap();
+    assert_eq!(harness.source_count(), 0, "a count that did not rise");
+    let _ = harness
+        .set(&json!({"count": 3, "latest-hue": hue}))
+        .unwrap();
+    assert_eq!(harness.source_count(), 1);
+    let _ = harness.set(&json!({"count": 0})).unwrap();
+    assert_eq!(harness.source_count(), 0, "read to zero ends the flash");
+    let _ = harness.set(&json!({"count": 1})).unwrap();
+    assert_eq!(harness.source_count(), 0, "no hue, no flash");
+}

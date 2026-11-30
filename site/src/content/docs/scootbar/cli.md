@@ -71,7 +71,7 @@ Each flag at most once, as `--flag VALUE` or `--flag=VALUE`.
 | `--foreground` | `'#rrggbb'` | `'#cdd6f4'` | The text's color (the theme's `fg` token: see [Colors](./configure.md#colors)). |
 | `--font` | a path | the first [well-known font](./configure.md#fonts) found | The font file, TrueType or OpenType (`.ttf`, `.otf`; a collection's first face). Any bytes: a path need not be UTF-8. |
 | `--font-size` | 1 to 256 | 14 | The text's size, the em, in logical pixels; drawn at the output's real pixels like the bar. An `[output."NAME"]` table's `font-size` overrides it for that output only. |
-| `--left`, `--center`, `--right` | module ids, comma-separated, or empty | the clock in the center | The modules along each part of the bar, in order. Giving any of the three sets the whole layout: a part not given is empty, so `--right clock` moves the clock rather than adding a second one. `--center ''` places nothing: a plain bar that needs no font. See [Layout](./configure.md#layout). |
+| `--left`, `--center`, `--right` | module ids, comma-separated, or empty | with no config file, the [built-in default](./configure.md#the-built-in-default); with one, the clock in the center | The modules along each part of the bar, in order. Giving any of the three sets the whole layout: a part not given is empty, so `--right clock` moves the clock rather than adding a second one. `--center ''` places nothing: a plain bar that needs no font. See [Layout](./configure.md#layout). |
 | `--padding` | 0 to 1024 | 8 | Logical pixels either side of each module's content. |
 | `--spacing` | 0 to 1024 | 0 | Logical pixels between neighbouring modules. |
 | `--clock-format` | a format, at most 256 bytes | `'%-I:%M %P'` | What the clock shows; see [The clock](./modules.md#the-clock). |
@@ -91,12 +91,15 @@ control character.
 (`~/.config/scoot/bar.toml` when `XDG_CONFIG_HOME` is unset or empty). It is
 separate from scoot's `config.toml`, so it works on other
 compositors and a bar change never breaks scoot. `--config PATH` reads
-another file instead. A missing file means the defaults; an explicit
+another file instead. A missing file means the [built-in
+default](./configure.md#the-built-in-default); an explicit
 `--config` naming nothing is a refusal. The file must be a regular file:
 a FIFO, device or directory is refused, since reading
 one could hang the daemon.
 
-Every section is optional; absent is the default. Precedence is defaults,
+Every section is optional; absent is the default (the plain defaults
+below, not the built-in default bar, which only a missing file gets).
+Precedence is defaults,
 then the file, then the flags. A flag replaces the file's value for
 its own option, any of `--left`/`--center`/`--right` replaces just that
 section of the file's layout, and a reload keeps the flags over the file,
@@ -155,6 +158,7 @@ on-scroll-down = "next"
 max-width = 56        # the capsule's width, 16 to 512 logical pixels
 show-empty = true     # an empty capsule on an empty workspace (false hides it)
 stack = true          # a column with several windows drawn in segments
+app-colors = true     # each column in its window's app color (false: accent and foreground)
 # active-color = "#f9e2af"   # the focused block; unset is the accent
 # pill-inset = 6             # unset follows [workspaces] pill-inset
 margin = 0            # as the clock's
@@ -164,6 +168,7 @@ show-app-id = false   # the app id after the title: "title - app"
 max-width = 480       # the most logical pixels wide the title's span may be
 placeholder = ""      # shown when no window is focused (empty takes no space)
 allow-close = false   # a middle click (or the close action) closes the window
+app-dot = true        # a disc in the window's app color before the title (where no icon is set)
 margin = 0            # as the clock's
 
 [volume]
@@ -196,6 +201,7 @@ margin = 0            # as the clock's
 
 [bluetooth]
 menu-command = ["fuzzel", "--dmenu"]   # the device picker, fed the device list on stdin
+connected-only = false   # true: shown only while a device is connected
 margin = 0            # as the clock's
 
 [tray]
@@ -363,7 +369,9 @@ All of it is on the bar's own
 socket, separate from scoot's IPC.
 
 **`layout`** prints, per output, its `output` name, `origin` (in the
-compositor's global logical pixels), `scale`, the `bar` rectangle (`null`
+compositor's global logical pixels), `size` (the output's logical
+`width` and `height`, `null` before its first mode; an older bar sends
+no `size`), `scale`, the `bar` rectangle (`null`
 while the bar is hidden or not yet configured) and the `modules` that show
 something, left to right, each with `id`, `section` and an `x`, `y`,
 `width`, `height` rectangle in the same global logical pixels. It is the

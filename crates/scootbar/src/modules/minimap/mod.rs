@@ -37,9 +37,15 @@
 //! as the workspaces pill (its `pill-inset`, unless `[minimap] pill-inset`
 //! says otherwise) and `max-width` wide; it is drawn only when the module's
 //! revision moves (a snapshot that differs from the last), never per frame.
-//! Unfocused blocks are the foreground at the state ladder's `pressed` step,
-//! blended over whatever the bar drew (a gradient, a translucent fill); the
-//! focused block is opaque `active-color`; the viewport outline and the
+//! Each block takes its app's color (`app-colors`, on by default: the
+//! shared app color of the column's focused window, from the `app_id`
+//! scoot's protocol-15 events carry), opaque on the focused block and at
+//! [`UNFOCUSED_APP_ALPHA`] on the others; a column with no `app_id` (or an
+//! older scoot, or `app-colors = false`) falls back to the plain colors:
+//! unfocused blocks are the foreground at the state ladder's `pressed`
+//! step, blended over whatever the bar drew (a gradient, a translucent
+//! fill); the focused block is opaque `active-color` (which also wins over
+//! the app color when set); the viewport outline and the
 //! overflow dots are `dim`. A column stacking several windows is split
 //! into that many segments (up to [`MAX_SEGMENTS`]) with `stack`.
 //!
@@ -54,6 +60,7 @@
 //! The strip's own event then redraws the minimap; nothing is drawn ahead
 //! of it.
 
+use std::cell::Cell;
 use std::fmt::Write as _;
 use std::io;
 use std::os::fd::AsFd;
@@ -75,6 +82,7 @@ use crate::print::warn;
 use crate::region::Rect;
 use crate::render::device;
 use crate::theme::StateColors;
+use scootui::app_color::Palette;
 
 pub mod layout;
 mod timer;
@@ -133,6 +141,10 @@ const MAX_LINE: usize = 64 * 1024;
 pub const RETRY_FIRST: Duration = Duration::from_secs(1);
 pub const RETRY_MAX: Duration = Duration::from_secs(60);
 
+/// An unfocused block's app color strength over the bar, out of 255: the
+/// app reads at a glance, the focused block (opaque) still stands out.
+pub const UNFOCUSED_APP_ALPHA: u8 = 128;
+
 /// What the module asks scoot on connecting.
 const SUBSCRIBE: &[u8] = b"{\"type\":\"subscribe\",\"events\":[\"columns\"]}\n";
 
@@ -151,6 +163,9 @@ pub struct Settings {
     /// The capsule's inset from the bar's top and bottom; `None` follows
     /// the workspaces pill's.
     pub inset: Option<u32>,
+    /// Whether each block takes its app's color (`app-colors`, on by
+    /// default): the shared app color of the column's focused window.
+    pub app_colors: bool,
 }
 
 impl Default for Settings {
@@ -161,6 +176,7 @@ impl Default for Settings {
             stack: true,
             active_color: None,
             inset: None,
+            app_colors: true,
         }
     }
 }
@@ -249,6 +265,11 @@ pub struct Minimap {
     stack: bool,
     active_color: Option<Color>,
     inset: u32,
+    app_colors: bool,
+    /// The app colors on the bar's background and foreground, built on the
+    /// first draw that needs them and again only when the theme moves:
+    /// a draw reads a column's color as a table index.
+    palette: Cell<Option<(Color, Color, Palette)>>,
     /// The reconnect timer, made on first need; polled only while `armed`.
     retry: Option<timer::Timer>,
     armed: bool,
@@ -292,6 +313,8 @@ impl Minimap {
             stack: own.stack,
             active_color: own.active_color,
             inset: own.inset.unwrap_or(pill_inset),
+            app_colors: own.app_colors,
+            palette: Cell::new(None),
             retry: None,
             armed: false,
             backoff: RETRY_FIRST,
@@ -642,15 +665,25 @@ impl Module for Minimap {
             255,
         );
         let segment_gap = device(1, ctx.scale).max(1);
+        let palette = self
+            .app_colors
+            .then(|| self.palette_for(theme.background, theme.foreground));
         for block in plan.blocks() {
             let Some(column) = strip.columns.get(block.column) else {
                 continue;
             };
             let focused = strip.focused == Some(block.column);
-            let (color, alpha) = if focused {
-                (self.active_color.unwrap_or(theme.accent), 255)
-            } else {
-                (ladder.pressed.color, ladder.pressed.alpha)
+            let app = palette
+                .zip(column.hue)
+                .map(|(palette, hue)| palette.of_hue(hue).fill);
+            let (color, alpha) = match (focused, app) {
+                (true, _) if self.active_color.is_some() => {
+                    (self.active_color.unwrap_or(theme.accent), 255)
+                }
+                (true, Some(app)) => (app, 255),
+                (true, None) => (theme.accent, 255),
+                (false, Some(app)) => (app, UNFOCUSED_APP_ALPHA),
+                (false, None) => (ladder.pressed.color, ladder.pressed.alpha),
             };
             let x = inner_x.saturating_add(block.x);
             let segments = if self.stack {
@@ -784,5 +817,21 @@ impl Module for Minimap {
             })).collect::<Vec<_>>(),
             "truncated": strip.truncated,
         }))
+    }
+}
+
+impl Minimap {
+    /// The app colors for a bar of `background` and `foreground`, from the
+    /// cache when the theme has not moved since they were built.
+    fn palette_for(&self, background: Color, foreground: Color) -> Palette {
+        if let Some((bg, fg, palette)) = self.palette.get()
+            && bg == background
+            && fg == foreground
+        {
+            return palette;
+        }
+        let palette = Palette::new(background, foreground);
+        self.palette.set(Some((background, foreground, palette)));
+        palette
     }
 }

@@ -70,6 +70,7 @@ fn snapshot(name: &str, widths: &[i32], focused: Option<usize>) -> ColumnsSnapsh
                     width,
                     windows: 1,
                     window: 10 + i as u64,
+                    app_id: String::new(),
                 };
                 x += width + 16;
                 column
@@ -732,4 +733,83 @@ fn draw_cost() {
         let each = start.elapsed().as_nanos() as f64 / f64::from(runs);
         println!("BENCH draw={label} ns_per_draw={each:.0} (span fill included)");
     }
+}
+
+/// Protocol 15: a block takes its app's color (the shared app color on the
+/// bar's background and foreground), opaque when focused and blended over
+/// the bar when not; `app-colors = false` keeps the plain colors.
+#[test]
+fn blocks_take_their_apps_color() {
+    let apps = |snapshot: &mut ColumnsSnapshot| {
+        snapshot.columns[0].app_id = "foot".into();
+        snapshot.columns[1].app_id = "org.mozilla.firefox".into();
+    };
+    let theme = Theme::default();
+    let palette = scootui::app_color::Palette::new(theme.background, theme.foreground);
+    let foot = palette.of("foot").unwrap().fill;
+    let firefox = palette.of("firefox").unwrap().fill;
+    let middle = HEIGHT / 2;
+    let (left_x, right_x) = (PAD + 3 + 6, PAD + super::DEFAULT_MAX_WIDTH - 3 - 6);
+
+    let (mut harness, mut scoot) = started();
+    let mut shot = snapshot("DP-1", &[936, 936], Some(1));
+    apps(&mut shot);
+    send(&mut scoot, shot);
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    let at = draw(&harness, &theme, false);
+    assert_eq!(
+        at(right_x, middle),
+        rgb(firefox),
+        "focused: the app's color, opaque"
+    );
+    let blended = theme.background.mix(foot, super::UNFOCUSED_APP_ALPHA);
+    let left = at(left_x, middle);
+    for (got, want) in left.iter().zip(rgb(blended)) {
+        assert!(
+            got.abs_diff(want) <= 2,
+            "unfocused: the app's color over the bar, {left:?}"
+        );
+    }
+
+    // A repaint in app colors allocates nothing (the palette is built once
+    // per bar colors, on the first paint above).
+    let width = PAD * 2 + super::DEFAULT_MAX_WIDTH;
+    let mut pixels = vec![0u8; (width * HEIGHT * 4) as usize];
+    let mut canvas = Canvas::new(&mut pixels, width, HEIGHT).unwrap();
+    let view = harness.view_on(Some("DP-1"));
+    let mut font = text();
+    let baseline = font.metrics(EM).baseline(HEIGHT);
+    let mut ctx = CustomDraw {
+        output: DP1,
+        view: &view,
+        canvas: &mut canvas,
+        text: &mut font,
+        span: Span { x: 0, width },
+        em: EM,
+        baseline,
+        padding: PAD,
+        hovered: false,
+        scale: Scale::Integer(1),
+        theme: &theme,
+    };
+    let (_, allocs) = scootbg_mem::count_allocations(|| harness.custom_draw(&mut ctx));
+    assert_eq!(allocs, 0, "an app-colored repaint allocates");
+
+    let (mut plain, mut scoot) = started_with(
+        Settings {
+            app_colors: false,
+            ..Settings::default()
+        },
+        None,
+    );
+    let mut shot = snapshot("DP-1", &[936, 936], Some(1));
+    apps(&mut shot);
+    send(&mut scoot, shot);
+    assert_eq!(pump(&mut plain), Some(Update::Changed));
+    let at = draw(&plain, &theme, false);
+    assert_eq!(
+        at(right_x, middle),
+        rgb(theme.accent),
+        "app-colors off: the accent"
+    );
 }

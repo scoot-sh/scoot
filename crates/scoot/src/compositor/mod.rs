@@ -625,6 +625,20 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
         } else {
             std::env::remove_var(scoot_look::state::STATE_ENV);
         }
+        // The look's default app configs (foot's colors, font and
+        // padding) for the programs in this session, through the state
+        // link so every apply reaches the next terminal: first in
+        // `XDG_CONFIG_DIRS`, which an app searches only after the user's
+        // own `XDG_CONFIG_HOME`, so a config of the user's still wins.
+        let look_dir = state
+            .private_look_dir
+            .as_deref()
+            .or(user_look_dir.as_deref());
+        if let Some(dirs) = look_dir.and_then(|dir| {
+            scoot_look::state::config_dirs(dir, std::env::var_os("XDG_CONFIG_DIRS").as_deref())
+        }) {
+            std::env::set_var("XDG_CONFIG_DIRS", dirs);
+        }
     }
 
     // The SIGCHLD reaper, before the first spawn below: an exit between the

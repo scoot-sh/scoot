@@ -1913,8 +1913,15 @@ pub fn render_cache_dir() -> Result<PathBuf, String> {
 /// (the resolved UI font) to `launch.toml` and `notify.toml`, so an
 /// unchanged look re-renders with it; 16 adds the user-owned targets
 /// (`targets/<output>` rendered from `look-targets/` templates), so an
-/// unchanged look re-renders with them.
-pub const RENDER_VERSION: u32 = 16;
+/// unchanged look re-renders with them; 17 adds foot's session default
+/// (`xdg/foot/foot.ini`: the fragment plus the look's terminal font and
+/// padding, found through `XDG_CONFIG_DIRS`), so an unchanged look
+/// re-renders with it.
+pub const RENDER_VERSION: u32 = 17;
+
+/// foot's session default, under the render dir (see
+/// [`scoot_look::state::XDG_DIR`]).
+pub const FOOT_DEFAULT: &str = "xdg/foot/foot.ini";
 
 /// The cache key for a render: the chain's names and bytes, the user
 /// targets' outputs and rendered bytes, plus the resolved inputs
@@ -2020,6 +2027,8 @@ struct RenderedFragments {
     launch: String,
     notify: String,
     rendered_json: String,
+    /// foot's session default ([`FOOT_DEFAULT`]), beside `foot`.
+    foot_default: Option<String>,
     leaves: Vec<(String, String)>,
     static_files: Vec<(String, Vec<u8>)>,
     targets: Vec<TargetFile>,
@@ -2051,6 +2060,9 @@ fn render_all_fragments(
     let gtk4_css = render_gtk4_css(merged);
     let qt_scheme = render_qt_scheme(merged);
     let foot = render_foot_for(name, merged, inputs)?;
+    let foot_default = foot
+        .as_deref()
+        .map(|fragment| scoot_look::render::render_foot_default(fragment, merged));
     let fuzzel = render_fuzzel(merged).map_err(|error| format!("cannot render {name}: {error}"))?;
     let swaylock =
         render_swaylock(merged).map_err(|error| format!("cannot render {name}: {error}"))?;
@@ -2093,6 +2105,7 @@ fn render_all_fragments(
         launch,
         notify,
         rendered_json,
+        foot_default,
         leaves,
         static_files,
         targets: target_files.to_vec(),
@@ -2133,6 +2146,11 @@ fn write_render_dir(tmp: &Path, fragments: &RenderedFragments) -> Result<(), std
     ];
     if let Some(foot) = &fragments.foot {
         files.push(("foot.ini", foot.as_str()));
+    }
+    // foot's default in a scoot session (`XDG_CONFIG_DIRS`): the fragment
+    // plus the look's terminal font and padding.
+    if let Some(default) = &fragments.foot_default {
+        files.push((FOOT_DEFAULT, default.as_str()));
     }
     for (file, contents) in &files {
         let path = tmp.join(file);
@@ -2235,6 +2253,7 @@ fn cached_complete(
         && target.join("gtk/gtk-4.0.css").is_file()
         && target.join("qt/scoot-look.conf").is_file()
         && (merged.terminal.is_none() || target.join("foot.ini").is_file())
+        && (merged.terminal.is_none() || target.join(FOOT_DEFAULT).is_file())
         && target.join("fuzzel.ini").is_file()
         && target.join("swaylock").is_file()
         && target.join("greet.toml").is_file()

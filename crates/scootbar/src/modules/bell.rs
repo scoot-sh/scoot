@@ -27,13 +27,29 @@
 //! No badge at 0. Nothing here allocates per frame: the badge's digits are
 //! written into a stack buffer.
 //!
+//! **The arrival flash.** When the count rises and the update carries
+//! `latest-hue` (scootnotify's newest card's app hue), the badge takes that
+//! app's color for [`FLASH`], the same color the card's wash and the
+//! launcher give the app, then settles back to the accent. Not while
+//! do-not-disturb holds notifications, and a critical count keeps `urgent`.
+//! The flash timer is a timerfd polled only while a flash is on.
+//!
 //! **Its defaults.** Without bindings, a click runs
 //! `scootnotify msg center toggle --edge EDGE --output NAME` (the bar's own
 //! edge and the output clicked, so the panel slides out from under this
 //! bar), and a right click `scootnotify msg dnd toggle`. Any binding the
 //! table sets wins, as for every module.
 
+use std::cell::Cell;
+use std::os::fd::{AsFd, OwnedFd};
 use std::sync::Arc;
+use std::time::Duration;
+
+use rustix::time::{
+    Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, timerfd_create,
+    timerfd_settime,
+};
+use scootui::app_color::Palette;
 
 use rustix::event::PollFlags;
 use scootui::bar::Edge;
@@ -46,6 +62,7 @@ use super::{
     View,
 };
 use crate::action::{Action, Trigger};
+use crate::color::Color;
 use crate::icon::{Art, Icon};
 
 #[cfg(test)]
@@ -57,6 +74,9 @@ pub const BELL: &str = "M12 3C8.9 3 6.5 5.4 6.5 8.6L6.5 13.5 4.6 16.4C4.3 16.9 4
 /// The crescent shown while do-not-disturb holds notifications (the
 /// notification center's switch draws the same one).
 pub const MOON: &str = "M13.5 2.6C8.4 2.9 4.5 7 4.5 12C4.5 17.2 8.8 21.5 14 21.5C16.9 21.5 19.5 20.1 21.2 18C15.9 18.4 11.5 14.4 11.5 9C11.5 6.5 12.2 4.3 13.5 2.6Z";
+
+/// How long the badge holds an arriving app's color.
+pub const FLASH: Duration = Duration::from_secs(2);
 
 /// The badge's count past which it reads "99+".
 pub const MAX_SHOWN: u64 = 99;
@@ -99,6 +119,13 @@ pub struct Bell {
     shown: Shown,
     bell: Option<Icon>,
     moon: Option<Icon>,
+    /// The arriving app's hue while its flash is on.
+    flash: Option<u32>,
+    /// The flash's one-shot timer; `None` if the timerfd could not be
+    /// made, which leaves the badge unflashed rather than stuck.
+    timer: Option<OwnedFd>,
+    /// The app palette, rebuilt only when the bar's colors change.
+    palette: Cell<Option<(Color, Color, Palette)>>,
 }
 
 /// Starts a bell as its table defines it.
@@ -114,6 +141,13 @@ pub fn start(settings: &Settings) -> Box<dyn Module> {
         shown: Shown::default(),
         bell: icon(BELL),
         moon: icon(MOON),
+        flash: None,
+        timer: timerfd_create(
+            TimerfdClockId::Monotonic,
+            TimerfdFlags::CLOEXEC | TimerfdFlags::NONBLOCK,
+        )
+        .ok(),
+        palette: Cell::new(None),
     })
 }
 
@@ -198,7 +232,46 @@ fn badge_left(side: u32) -> u32 {
     side * 3 / 4
 }
 
+/// The flash's hue in an update: `latest-hue`, a whole number of degrees.
+fn read_hue(value: &Value) -> Option<u32> {
+    let hue = value.as_object()?.get("latest-hue")?.as_u64()?;
+    u32::try_from(hue % 360).ok()
+}
+
 impl Bell {
+    /// Starts (or restarts) the flash in `hue`'s color. With no timer it
+    /// does not start: a flash nothing would end must not stick.
+    fn start_flash(&mut self, hue: u32) {
+        let Some(timer) = &self.timer else {
+            return;
+        };
+        let spec = Itimerspec {
+            it_interval: Timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            },
+            it_value: Timespec {
+                tv_sec: FLASH.as_secs() as i64,
+                tv_nsec: i64::from(FLASH.subsec_nanos()),
+            },
+        };
+        if timerfd_settime(timer, TimerfdTimerFlags::empty(), &spec).is_ok() {
+            self.flash = Some(hue);
+        }
+    }
+
+    fn palette_for(&self, background: Color, foreground: Color) -> Palette {
+        if let Some((bg, fg, palette)) = self.palette.get()
+            && bg == background
+            && fg == foreground
+        {
+            return palette;
+        }
+        let palette = Palette::new(background, foreground);
+        self.palette.set(Some((background, foreground, palette)));
+        palette
+    }
+
     fn icon(&self) -> Option<&Icon> {
         if self.state.dnd {
             self.moon.as_ref()
@@ -209,10 +282,25 @@ impl Bell {
 }
 
 impl Module for Bell {
-    fn sources<'fd>(&'fd self, _: &mut Sources<'_, 'fd>) {}
+    fn sources<'fd>(&'fd self, sources: &mut Sources<'_, 'fd>) {
+        if self.flash.is_some()
+            && let Some(timer) = &self.timer
+        {
+            sources.add(timer.as_fd(), PollFlags::IN);
+        }
+    }
 
+    /// The flash timer fired: back to the accent.
     fn on_ready(&mut self, _: usize, _: PollFlags) -> Update {
-        Update::Unchanged
+        if let Some(timer) = &self.timer {
+            let mut expirations = [0u8; 8];
+            let _ = rustix::io::read(timer, &mut expirations);
+        }
+        if self.flash.take().is_some() {
+            Update::Changed
+        } else {
+            Update::Unchanged
+        }
     }
 
     #[cfg(feature = "popup")]
@@ -238,11 +326,17 @@ impl Module for Bell {
         let mut next = self.shown.clone();
         payload::from_value(value, &mut next).map_err(SetError::Invalid)?;
         let state = read_state(value, &next);
+        let arrived = state.count > self.state.count && !state.dnd;
         if next == self.shown && state == self.state {
             return Ok(Update::Unchanged);
         }
         self.shown = next;
         self.state = state;
+        if state.count == 0 || state.dnd {
+            self.flash = None;
+        } else if arrived && let Some(hue) = read_hue(value) {
+            self.start_flash(hue);
+        }
         Ok(Update::Changed)
     }
 
@@ -317,6 +411,10 @@ impl Module for Bell {
             theme.dim
         } else if self.state.critical {
             theme.urgent
+        } else if let Some(hue) = self.flash {
+            self.palette_for(theme.background, theme.foreground)
+                .of_hue(hue)
+                .fill
         } else {
             theme.accent
         };

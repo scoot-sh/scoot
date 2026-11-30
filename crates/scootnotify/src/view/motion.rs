@@ -87,21 +87,43 @@ pub const MAX_GHOSTS: usize = 8;
 /// surface holds this much more than the distance a card travels.
 const OVERSHOOT: f32 = 0.11;
 
+/// How far a card stowed into the bar's bell shrinks: to this fraction of
+/// its size as it arrives.
+pub const STOW_TO: f32 = 0.2;
+
+/// How a closed card leaves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    /// Run a look style backwards.
+    Style(CardMotion),
+    /// Put away into the bar's bell: it glides toward the bell, shrinking
+    /// and fading ([`Motion::set_bell`]). With no bell known it glides up
+    /// toward the bar's edge instead ([`CardMotion::Drop`] run backwards).
+    Stow,
+}
+
 /// How a card that closed for `reason` leaves, under a look whose own exit
 /// is `look`: dismissed (the close button, a right click, `msg dismiss`)
 /// it slides out to the edge the stack is anchored to, gone; expired (it is
-/// kept in the center) it glides up toward the bar's edge, put away. Closed
-/// by its app or evicted, the look's exit. The put-away glide is the
-/// [`CardMotion::Drop`] pose run backwards; a target rect (the bar bell's,
-/// once the bar reports it) would replace that pose without changing this
-/// mapping.
-pub fn exit_for(reason: crate::model::store::CloseReason, look: CardMotion) -> CardMotion {
+/// kept in the center) it is stowed into the bar's bell. Closed by its app
+/// or evicted, the look's exit.
+pub fn exit_for(reason: crate::model::store::CloseReason, look: CardMotion) -> Exit {
     use crate::model::store::CloseReason;
     match reason {
-        CloseReason::Dismissed => CardMotion::Slide,
-        CloseReason::Expired => CardMotion::Drop,
-        CloseReason::Closed | CloseReason::Evicted => look,
+        CloseReason::Dismissed => Exit::Style(CardMotion::Slide),
+        CloseReason::Expired => Exit::Stow,
+        CloseReason::Closed | CloseReason::Evicted => Exit::Style(look),
     }
+}
+
+/// How a leaving card is posed on its way out.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Away {
+    /// A look style run backwards.
+    Style(CardMotion),
+    /// Toward a point: its center travels `(dx, dy)` logical pixels while
+    /// it shrinks to [`STOW_TO`] and fades.
+    Toward { dx: f32, dy: f32 },
 }
 
 /// Where one card is drawn relative to where the layout put it.
@@ -146,6 +168,19 @@ impl Pose {
         pose
     }
 
+    /// The pose of a card `away` of the way to the point `(dx, dy)` from
+    /// its center: it travels there, shrinks to [`STOW_TO`], and fades
+    /// late (it stays readable for most of the way, then goes).
+    fn toward(dx: f32, dy: f32, away: f32) -> Pose {
+        let away = away.clamp(0.0, 1.0);
+        Pose {
+            dx: (dx * away).round() as i32,
+            dy: (dy * away).round() as i32,
+            alpha: ((1.0 - away * away) * 255.0).round() as u8,
+            scale: (1.0 - (1.0 - STOW_TO) * away).max(0.05),
+        }
+    }
+
     /// Whether this is the pose of a card that has not moved.
     pub fn is_rest(&self) -> bool {
         *self == Pose::REST
@@ -174,7 +209,7 @@ struct Ghost {
     /// How far gone it already was (it closed mid-enter): the exit
     /// continues from there.
     away0: f32,
-    style: CardMotion,
+    away: Away,
     picture: Picture,
 }
 
@@ -267,6 +302,10 @@ pub struct Motion {
     surface: u32,
     /// The scale the layers are drawn and composited at.
     scale: Scale,
+    /// Where the bar's bell is, in the surface's logical pixels (top-left
+    /// origin): a stowed card heads for it. `None` while the bar has not
+    /// said, or the bell is not where the stack can reach it.
+    bell: Option<(f32, f32)>,
 }
 
 impl Motion {
@@ -286,7 +325,15 @@ impl Motion {
             hold: 0,
             surface: 0,
             scale: Scale::Integer(1),
+            bell: None,
         }
+    }
+
+    /// Where the bar's bell is, in the surface's logical pixels: a card
+    /// stowed from now on heads for it. `None` stows by gliding up.
+    /// Cards already leaving keep their course.
+    pub fn set_bell(&mut self, bell: Option<(f32, f32)>) {
+        self.bell = bell;
     }
 
     /// The scale cards are drawn at, as a mapper from logical pixels.
@@ -407,7 +454,7 @@ impl Motion {
         old: &Stack,
         new: &Stack,
         now: Instant,
-        exits: &[(u32, CardMotion)],
+        exits: &[(u32, Exit)],
     ) {
         if !self.enabled() {
             return;
@@ -492,16 +539,36 @@ impl Motion {
                     let oldest = self.ghosts.remove(0);
                     self.recycle(oldest.picture);
                 }
-                let style = exits
+                let exit = exits
                     .iter()
                     .rev()
                     .find(|(id, _)| *id == before.id)
-                    .map_or(self.exit, |(_, style)| *style);
+                    .map_or(Exit::Style(self.exit), |(_, exit)| *exit);
+                let away = match (exit, self.bell) {
+                    (Exit::Style(style), _) => Away::Style(style),
+                    (Exit::Stow, None) => Away::Style(CardMotion::Drop),
+                    (Exit::Stow, Some(bell)) => {
+                        // From the card's center where it was drawn: its
+                        // top is `e` from the anchored edge.
+                        let rect = &before.rect;
+                        let top = if self.bottom {
+                            e as f32 + self.surface.max(old.height) as f32
+                        } else {
+                            e as f32
+                        };
+                        let cx = rect.x as f32 + rect.width as f32 / 2.0;
+                        let cy = top + rect.height as f32 / 2.0;
+                        Away::Toward {
+                            dx: bell.0 - cx,
+                            dy: bell.1 - cy,
+                        }
+                    }
+                };
                 self.ghosts.push(Ghost {
                     e,
                     start: now,
                     away0,
-                    style,
+                    away,
                     picture,
                 });
             }
@@ -544,8 +611,8 @@ impl Motion {
 impl Motion {
     /// The exit style of every leaving card, oldest first: for tests.
     #[cfg(test)]
-    pub(crate) fn ghost_styles(&self) -> Vec<CardMotion> {
-        self.ghosts.iter().map(|ghost| ghost.style).collect()
+    pub(crate) fn ghost_styles(&self) -> Vec<Away> {
+        self.ghosts.iter().map(|ghost| ghost.away).collect()
     }
 
     /// Drops what has landed at `now` and returns its layers to the pool.
@@ -672,7 +739,10 @@ impl Motion {
             } else {
                 ghost.away0 + (1.0 - ghost.away0) * self.exit_timing.eased(ghost.start, now)
             };
-            let pose = Pose::of(ghost.style, leaving, self.right);
+            let pose = match ghost.away {
+                Away::Style(style) => Pose::of(style, leaving, self.right),
+                Away::Toward { dx, dy } => Pose::toward(dx, dy, leaving),
+            };
             blit(
                 canvas,
                 self.dev(),

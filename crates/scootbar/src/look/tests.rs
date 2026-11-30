@@ -83,7 +83,7 @@ fn per_key_precedence() {
     let layer = value(
         "[colors]\nbackground = \"#222222\"\nforeground = \"#333333\"\naccent = \"#444444\"\n[bar]\nradius = 9\nopacity = 0.5\n",
     );
-    let (merged, _, notes) = merge(&user, &layer, &FULL, &origin()).expect("merges");
+    let (merged, _, notes) = merge(&user, false, &layer, &FULL, &origin()).expect("merges");
     assert!(notes.is_empty(), "notes: {notes:?}");
     assert_eq!(merged["colors"]["background"].as_str(), Some("#111111"));
     assert_eq!(merged["colors"]["foreground"].as_str(), Some("#333333"));
@@ -93,13 +93,42 @@ fn per_key_precedence() {
 }
 
 #[test]
+fn a_look_wins_over_the_built_in_default_and_keeps_its_placement() {
+    let default = crate::config::default_value();
+    let layer = value("[colors]\naccent = \"#444444\"\n[bar]\nradius = 9\nopacity = 0.5\n");
+    let (merged, _, _) = merge(&default, true, &layer, &FULL, &origin()).expect("merges");
+    assert_eq!(
+        merged["bar"]["radius"].as_integer(),
+        Some(9),
+        "the look's shape"
+    );
+    assert_eq!(merged["bar"]["opacity"].as_float(), Some(0.5));
+    assert_eq!(merged["colors"]["accent"].as_str(), Some("#444444"));
+    assert_eq!(merged["left"], default["left"], "the default still places");
+    assert_eq!(merged["bar"]["margin"], default["bar"]["margin"]);
+}
+
+#[test]
+fn a_scoped_reload_over_the_built_in_default_lets_the_look_win_again() {
+    let scratch = Scratch::new("built-in");
+    let state = scratch.path.join("state");
+    let link = state.join("look");
+    std::fs::create_dir_all(&link).unwrap();
+    std::fs::write(link.join("bar.toml"), "[bar]\nradius = 4\n").unwrap();
+    let look = LookState::new(crate::config::default_value(), true).over_built_in(true);
+    let reloaded = reload_look(None, &look, &FULL, Some(&state)).expect("scoped reloads");
+    assert_eq!(reloaded.config.radius, 4, "the look over the default");
+    assert!(reloaded.look.built_in, "still over the built-in default");
+}
+
+#[test]
 fn user_file_wins_over_the_look_for_depth() {
     use scootui::effects::{FillStyle, ShadowStyle};
     // The user's file wins per key over the look layer for the depth
     // tokens together, and the look fills the keys the file leaves alone.
     let user = value("[bar]\nshadow = \"soft\"\n");
     let layer = value("[bar]\nshadow = \"deep\"\nfill = \"gradient\"\n");
-    let (merged, _, notes) = merge(&user, &layer, &FULL, &origin()).expect("merges");
+    let (merged, _, notes) = merge(&user, false, &layer, &FULL, &origin()).expect("merges");
     assert!(notes.is_empty(), "notes: {notes:?}");
     assert_eq!(merged["bar"]["shadow"].as_str(), Some("soft"));
     assert_eq!(merged["bar"]["fill"].as_str(), Some("gradient"));
@@ -110,7 +139,7 @@ fn user_file_wins_over_the_look_for_depth() {
     // while the file's fill still wins its own key.
     let user = value("[bar]\nfill = \"gradient\"\n");
     let layer = value("[bar]\nshadow = \"glow\"\nfill = \"solid\"\n");
-    let (merged, _, _) = merge(&user, &layer, &FULL, &origin()).expect("merges");
+    let (merged, _, _) = merge(&user, false, &layer, &FULL, &origin()).expect("merges");
     let config = config::config_from_value(merged, Path::new("bar.toml")).expect("merged parses");
     assert_eq!(config.shadow, ShadowStyle::Glow);
     assert_eq!(config.fill, FillStyle::Gradient);
@@ -122,7 +151,7 @@ fn user_accent_alone_drives_hover() {
     // `hover` is dropped so the bar derives hover from the user's accent.
     let user = value("[colors]\naccent = \"#111111\"\n");
     let layer = value("[colors]\naccent = \"#222222\"\nhover = \"#333333\"\n");
-    let (merged, _, _) = merge(&user, &layer, &FULL, &origin()).expect("merges");
+    let (merged, _, _) = merge(&user, false, &layer, &FULL, &origin()).expect("merges");
     assert!(merged.get("colors").and_then(|c| c.get("hover")).is_none());
     let config = config::config_from_value(merged, Path::new("bar.toml")).expect("merged parses");
     assert_eq!(config.theme.accent.to_string(), "#111111");
@@ -139,7 +168,7 @@ fn user_hover_alone_keeps_the_look_accent() {
     // built-in yellow).
     let user = value("[colors]\nhover = \"#444444\"\n");
     let layer = value("[colors]\naccent = \"#222222\"\nhover = \"#333333\"\n");
-    let (merged, _, _) = merge(&user, &layer, &FULL, &origin()).expect("merges");
+    let (merged, _, _) = merge(&user, false, &layer, &FULL, &origin()).expect("merges");
     let config = config::config_from_value(merged, Path::new("bar.toml")).expect("merged parses");
     assert_eq!(config.theme.hover.to_string(), "#444444");
     assert_eq!(
@@ -153,7 +182,7 @@ fn user_hover_alone_keeps_the_look_accent() {
 fn look_hover_stands_with_neither_user_key() {
     let user = value("[colors]\nbackground = \"#111111\"\n");
     let layer = value("[colors]\naccent = \"#222222\"\nhover = \"#333333\"\n");
-    let (merged, _, _) = merge(&user, &layer, &FULL, &origin()).expect("merges");
+    let (merged, _, _) = merge(&user, false, &layer, &FULL, &origin()).expect("merges");
     let config = config::config_from_value(merged, Path::new("bar.toml")).expect("merged parses");
     assert_eq!(config.theme.hover.to_string(), "#333333");
 }
@@ -170,8 +199,8 @@ fn forbidden_keys_refuse_the_layer() {
         "[exec.weather]\ncommand = [\"weather\"]\n",
         "[clock]\non-click = \"popup\"\n",
     ] {
-        let error =
-            merge(&value(""), &value(layer), &FULL, &origin()).expect_err("forbidden layer passes");
+        let error = merge(&value(""), false, &value(layer), &FULL, &origin())
+            .expect_err("forbidden layer passes");
         assert!(
             error.contains("not a look key"),
             "refusal names the rule: {error}"
@@ -189,8 +218,8 @@ fn bad_layer_values_refuse_the_layer() {
             "[workspaces]\npill-shape = \"hexagon\"\n",
         ),
     ] {
-        let error =
-            merge(&value(""), &value(layer), &FULL, &origin()).expect_err("bad layer value passes");
+        let error = merge(&value(""), false, &value(layer), &FULL, &origin())
+            .expect_err("bad layer value passes");
         assert!(error.contains(key), "refusal names {key}: {error}");
     }
 }
@@ -205,7 +234,7 @@ fn gated_keys_drop_with_a_note() {
         popup: false,
         ..FULL
     };
-    let (merged, _, notes) = merge(&user, &layer, &features, &origin()).expect("merges");
+    let (merged, _, notes) = merge(&user, false, &layer, &features, &origin()).expect("merges");
     assert_eq!(
         merged["colors"]["accent"].as_str(),
         Some("#222222"),
@@ -249,7 +278,7 @@ fn module_keys_gate_on_their_module() {
         workspaces: false,
         ..FULL
     };
-    let (merged, _, notes) = merge(&user, &layer, &features, &origin()).expect("merges");
+    let (merged, _, notes) = merge(&user, false, &layer, &features, &origin()).expect("merges");
     assert!(
         merged
             .get("workspaces")
@@ -561,13 +590,13 @@ fn renderer_font_rides_the_layer() {
     // takes the renderer's absolute path, and refuses a relative one.
     let user = value("");
     let layer = value("[bar]\nfont = \"/fonts/DejaVuSans.ttf\"\n");
-    let (merged, _, _) = merge(&user, &layer, &FULL, &origin()).expect("merges");
+    let (merged, _, _) = merge(&user, false, &layer, &FULL, &origin()).expect("merges");
     assert_eq!(
         merged["bar"]["font"].as_str(),
         Some("/fonts/DejaVuSans.ttf")
     );
     let layer = value("[bar]\nfont = \"relative.ttf\"\n");
-    let error = merge(&user, &layer, &FULL, &origin()).expect_err("relative font passes");
+    let error = merge(&user, false, &layer, &FULL, &origin()).expect_err("relative font passes");
     assert!(error.contains("bar.font"), "{error}");
 }
 
@@ -743,7 +772,7 @@ fn the_looks_tints_merge_per_key_under_a_users_colors() {
     // alphas included. They are blended over whatever the popup draws, so
     // they lift the user's surface as they lifted the look's.
     let user = value("[colors]\nbackground = \"#800000\"\n");
-    let (merged, _, _) = merge(&user, &layer, &FULL, &origin()).expect("merges");
+    let (merged, _, _) = merge(&user, false, &layer, &FULL, &origin()).expect("merges");
     let config = config::config_from_value(merged, Path::new("bar.toml")).expect("parses");
     assert_eq!(config.theme.background, Color::parse("#800000").unwrap());
     let state = config.theme.state.expect("a ladder");
@@ -755,7 +784,7 @@ fn the_looks_tints_merge_per_key_under_a_users_colors() {
     );
     // A user state key of its own wins that key; the look's others stand.
     let user = value("[colors]\nbackground = \"#800000\"\nhairline = \"#0a0a0a\"\n");
-    let (merged, _, _) = merge(&user, &layer, &FULL, &origin()).expect("merges");
+    let (merged, _, _) = merge(&user, false, &layer, &FULL, &origin()).expect("merges");
     let config = config::config_from_value(merged, Path::new("bar.toml")).expect("parses");
     let state = config.theme.state.expect("a ladder");
     assert_eq!(state.hairline, tint("#0a0a0a"));
@@ -765,6 +794,7 @@ fn the_looks_tints_merge_per_key_under_a_users_colors() {
     let plain = value("[colors]\nbackground = \"#222222\"\n");
     let (merged, _, _) = merge(
         &value("[colors]\nbackground = \"#800000\"\n"),
+        false,
         &plain,
         &FULL,
         &origin(),
@@ -783,7 +813,8 @@ fn a_bar_without_popups_drops_the_looks_state_ladder_with_a_note() {
     let layer = value(
         "[colors]\nbackground = \"#222222\"\nhairline = \"#040404\"\nstate-hover = \"#010101\"\n",
     );
-    let (merged, _, notes) = merge(&value(""), &layer, &features, &origin()).expect("merges");
+    let (merged, _, notes) =
+        merge(&value(""), false, &layer, &features, &origin()).expect("merges");
     assert!(merged["colors"].get("hairline").is_none());
     assert!(merged["colors"].get("state-hover").is_none());
     assert_eq!(merged["colors"]["background"].as_str(), Some("#222222"));
@@ -796,13 +827,13 @@ fn the_layer_carries_the_renderers_tints_and_refuses_a_malformed_one() {
     // Not author overrides (`scoot-look` refuses them under
     // `[apps.scootbar]`), but the renderer's own keys from `[state]`.
     let layer = value("[colors]\nhairline = \"#dddddd1a\"\nstate-hover = \"#dddddd\"\n");
-    let (merged, _, notes) = merge(&value(""), &layer, &FULL, &origin()).expect("merges");
+    let (merged, _, notes) = merge(&value(""), false, &layer, &FULL, &origin()).expect("merges");
     assert!(notes.is_empty(), "{notes:?}");
     assert_eq!(merged["colors"]["hairline"].as_str(), Some("#dddddd1a"));
     assert_eq!(merged["colors"]["state-hover"].as_str(), Some("#dddddd"));
     for bad in ["\"grey\"", "\"#dddddd1\"", "7"] {
         let layer = value(&format!("[colors]\nhairline = {bad}\n"));
-        let error = merge(&value(""), &layer, &FULL, &origin()).unwrap_err();
+        let error = merge(&value(""), false, &layer, &FULL, &origin()).unwrap_err();
         assert!(error.contains("colors.hairline"), "{bad}: {error}");
     }
 }
