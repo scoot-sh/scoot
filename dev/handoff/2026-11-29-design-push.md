@@ -48,7 +48,7 @@ Handoff from the session that built the design lab, the new looks and the minima
    - 0 idle wakeups.
 
    It builds on the existing history ring, `dnd`, `msg history` and `restore`. Lab first as well.
-3. **Lab scene spec: a shader layer and a 3D terrain layer.** The user approved this.
+3. **Lab scene spec: a shader layer and a 3D terrain layer.** The user approved this. **Merged in #1013.**
    - regl/twgl for the fragment shader, three.js for `terrain3d`.
    - Both are declarative JSON layer types with schema, validator and cost-model entries, so agents can design with them.
    - Render deterministically on headless Chromium's SwiftShader, and bake to WebP. There is no runtime cost to scoot.
