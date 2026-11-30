@@ -463,3 +463,44 @@ fn a_leaving_row_stops_at_the_ring() {
         );
     }
 }
+
+/// On an opaque panel a block stores its color row by row instead of
+/// blending the foreground over the panel: the same pixels, within the
+/// one level the two roundings can differ by.
+#[test]
+fn an_opaque_block_stores_what_the_blend_would_make() {
+    let panel = panel(&sample(), 0);
+    let config = crate::config::Config::default();
+    let moon = Moon::at(crate::center::layout::MOON_PX);
+    let frame = |opacity: f32| {
+        let look = Look {
+            opacity,
+            ..Look::default()
+        };
+        let mut pixels = vec![0u8; (panel.width * panel.height * 4) as usize];
+        let mut canvas = Canvas::new(&mut pixels, panel.width, panel.height).unwrap();
+        paint(
+            &mut canvas,
+            &mut text(),
+            &panel,
+            &config,
+            &look,
+            None,
+            &moon,
+            &Scene::default(),
+            Dev::UNIT,
+            false,
+        );
+        pixels
+    };
+    // 0.9999 fills the panel at 255 as 1.0 does, but takes the blend.
+    let (stored, blended) = (frame(1.0), frame(0.9999));
+    let worst = stored
+        .iter()
+        .zip(&blended)
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap();
+    assert!(worst <= 1, "{worst}");
+    assert_ne!(frame(1.0), frame(0.5), "a translucent panel differs");
+}

@@ -190,19 +190,19 @@ scootnotify msg center
 {
   "type": "center", "open": true, "shown": true, "keyboard": true,
   "edge": "top", "side": "right",
-  "output": "DP-1", "margin": [16, 12, 0, 0], "size": [424, 678],
-  "scroll": 0, "focus": null, "origin": [3484, 64],
+  "output": "DP-1", "margin": [4, 0, 0, 0], "size": [424, 786],
+  "scroll": 0, "focus": null, "origin": [1496, 44],
   "rows": [
-    {"kind": "title", "rect": [12, 8, 400, 73], "global": [3496, 72, 400, 73], "visible": true,
-     "targets": [{"target": "clear-all", "rect": [278, 25, 77, 24], "global": [3762, 89, 77, 24]},
-                 {"target": "dnd", "rect": [363, 27, 34, 20], "global": [3847, 91, 34, 20]}]},
-    {"kind": "group", "app": "Signal", "count": 2, "collapsed": false, "rect": [27, 88, 370, 28], "visible": true,
-     "targets": [{"target": "group", "app": "Signal", "rect": [27, 88, 370, 28]},
-                 {"target": "group-clear", "app": "Signal", "rect": [379, 91, 22, 22]}]},
-    {"kind": "entry", "app": "Signal", "entry": 12, "summary": "Maya Chen", "open": true,
-     "rect": [27, 116, 370, 102], "visible": true,
-     "targets": [{"target": "entry", "entry": 12, "rect": [27, 116, 370, 102]},
-                 {"target": "action", "entry": 12, "action": "reply", "label": "Reply", "rect": [55, 188, 52, 24]}]}
+    {"kind": "title", "rect": [12, 8, 400, 45], "global": [1508, 52, 400, 45], "visible": true,
+     "targets": [{"target": "clear-all", "rect": [268, 27, 77, 24], "global": [1764, 71, 77, 24]},
+                 {"target": "dnd", "rect": [353, 29, 34, 20], "global": [1849, 73, 34, 20]}]},
+    {"kind": "group", "app": "foot", "count": 3, "collapsed": false, "rect": [81, 71, 312, 26], "global": [1577, 115, 312, 26], "visible": true,
+     "targets": [{"target": "group", "app": "foot", "rect": [81, 71, 312, 26], "global": [1577, 115, 312, 26]},
+                 {"target": "group-clear", "app": "foot", "rect": [369, 76, 22, 22], "global": [1865, 120, 22, 22]}]},
+    {"kind": "entry", "app": "foot", "entry": 6, "summary": "cargo clippy", "open": false,
+     "rect": [81, 97, 312, 82], "global": [1577, 141, 312, 82], "visible": true,
+     "targets": [{"target": "entry", "entry": 6, "rect": [81, 97, 312, 82], "global": [1577, 141, 312, 82]},
+                 {"target": "dismiss", "entry": 6, "rect": [369, 103, 22, 22], "global": [1865, 147, 22, 22]}]}
   ]
 }
 ```
@@ -238,9 +238,9 @@ scootnotify msg center
   always lands on it.
 
 ```sh
-# Click Reply on entry 12, the way a user would.
-xy=$(scootnotify msg center | jq -r '.rows[] | select(.entry == 12)
-  | .targets[] | select(.action == "reply") | .global
+# Dismiss entry 6 with its button, the way a user would.
+xy=$(scootnotify msg center | jq -r '.rows[] | select(.entry == 6)
+  | .targets[] | select(.target == "dismiss") | .global
   | "\(.[0] + .[2] / 2) \(.[1] + .[3] / 2)"')
 scoot msg pointer click $xy
 ```
