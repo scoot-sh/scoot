@@ -5,6 +5,7 @@
   "seed": 47,
   "grain": 0.045,
   "horizon": 0.72,
+  "composition": "left",
   "layers": [
     {
       "type": "sky",
@@ -52,15 +53,13 @@
     },
     {
       "type": "crescent",
-      "x": {
-        "at": "focus",
-        "d": 0.085
-      },
+      "x": 0.78,
       "y": 0.22,
       "r": 30,
       "color": "paper",
       "phase": 0.3,
-      "glow": "star"
+      "glow": "star",
+      "note": "the moon on the open side, a counterweight to the peak on the left"
     },
     {
       "type": "glow",
@@ -75,7 +74,7 @@
       "type": "peak",
       "x": {
         "at": "focus",
-        "d": -0.24
+        "d": 0.24
       },
       "top": 0.42,
       "base": {
@@ -98,7 +97,7 @@
         "t": 0.3
       },
       "snow": "paper",
-      "light": "right"
+      "light": "left"
     },
     {
       "type": "peak",
@@ -124,14 +123,14 @@
         "t": 0.42
       },
       "snow": "paper",
-      "light": "left"
+      "light": "right"
     },
     {
       "type": "ridges",
       "count": 2,
       "top": {
         "at": "horizon",
-        "d": 0.0
+        "d": 0
       },
       "bottom": {
         "at": "horizon",
@@ -209,7 +208,7 @@
       "kind": "cabin",
       "x": {
         "at": "focus",
-        "d": 0.0
+        "d": 0
       },
       "on": "land",
       "line": -1,
@@ -226,11 +225,11 @@
     },
     {
       "type": "forest",
-      "from": {
+      "from": -0.04,
+      "to": {
         "at": "focus",
-        "d": 0.1
+        "d": -0.1
       },
-      "to": 1.04,
       "on": "land",
       "line": -1,
       "min": 120,

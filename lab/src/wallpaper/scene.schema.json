@@ -39,6 +39,15 @@
       "maximum": 0.95,
       "default": 0.72
     },
+    "composition": {
+      "enum": [
+        "left",
+        "center",
+        "right"
+      ],
+      "default": "right",
+      "description": "Which third of the output the focal subject sits in, where the focus anchor resolves: \"right\" (the default; the side scoot's first columns leave open), \"left\" (shows on an empty workspace, covered once the first window opens) or \"center\" (shows on an empty workspace; the first window covers about half of it)."
+    },
     "pin": {
       "type": "object",
       "additionalProperties": false,

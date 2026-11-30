@@ -5,6 +5,7 @@
   "seed": 61,
   "grain": 0.035,
   "horizon": 0.7,
+  "composition": "center",
   "layers": [
     {
       "type": "sky",
@@ -38,8 +39,8 @@
     },
     {
       "type": "aurora",
-      "from": 0.22,
-      "to": 1.06,
+      "from": -0.04,
+      "to": 1.04,
       "y": 0.52,
       "wave": 110,
       "height": 400,
@@ -58,7 +59,7 @@
       "type": "crescent",
       "x": {
         "at": "focus",
-        "d": -0.06
+        "d": 0.04
       },
       "y": 0.3,
       "r": 40,
@@ -105,7 +106,7 @@
       "edgeOpacity": 0.45,
       "peakAt": {
         "at": "focus",
-        "d": -0.12
+        "d": -0.2
       },
       "peakHeight": 140
     },

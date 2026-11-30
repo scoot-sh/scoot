@@ -6,7 +6,7 @@ import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import { CATALOG, CHARS_PER_ELEMENT } from "../src/wallpaper/catalog"
 import { derivePalette, ROLES } from "../src/wallpaper/palette"
-import { defaultGeometry, RENDER_LIMITS, renderSpec } from "../src/wallpaper/render"
+import { composition, defaultGeometry, focusSpan, RENDER_LIMITS, renderSpec } from "../src/wallpaper/render"
 import { describeCatalog, LIMITS, rasterCost, sceneJsonSchema, specFile, specHash, validateSpec } from "../src/wallpaper/spec"
 import { COST } from "../src/wallpaper/cost"
 import { bundleOf } from "../src/design"
@@ -66,6 +66,12 @@ describe("scene spec validator", () => {
       [{ ...minimal([{ type: "sky" }]), pin: { "sky-top": "red" } }, "pin.sky-top: must be #rrggbb"],
       [{ ...minimal([{ type: "sky" }]), extra: 1 }, "extra: unknown key"],
       [{ ...minimal([{ type: "sky" }]), seed: -1 }, "seed: must be a whole number"],
+      [{ ...minimal([{ type: "sky" }]), composition: "top" }, 'composition: must be "left", "center" or "right" (got "top"; absent means "right")'],
+      [{ ...minimal([{ type: "sky" }]), composition: "Left" }, 'composition: must be "left", "center" or "right" (got "Left"'],
+      [{ ...minimal([{ type: "sky" }]), composition: 1 }, 'composition: must be "left", "center" or "right" (got number'],
+      [{ ...minimal([{ type: "sky" }]), composition: null }, 'composition: must be "left", "center" or "right" (got null'],
+      [{ ...minimal([{ type: "sky" }]), composition: ["left"] }, 'composition: must be "left", "center" or "right" (got object'],
+      [{ ...minimal([{ type: "sky" }]), composition: "x".repeat(5000) }, "composition: must be"],
     ]
     for (const [input, msg] of bad) {
       let r: ReturnType<typeof validateSpec> | undefined
@@ -306,7 +312,7 @@ describe("water and the render budget", () => {
   it("counts the ripple mask at its densest", () => {
     const spec = validateSpec(minimal([{ type: "sky" }, { type: "water", y: 0, ripple: 2 }])).spec!
     const est = validateSpec(spec).elements
-    const svg = renderSpec(spec, dark, { w: 1280, h: 800, barBottom: 0, open: { x0: 860, x1: 1280 } }).svg
+    const svg = renderSpec(spec, dark, { w: 1280, h: 800, barBottom: 0 }).svg
     const rects = svg.match(/<rect /g)!.length
     expect(est).toBeGreaterThanOrEqual(rects)
   })
@@ -392,9 +398,13 @@ describe("renderer", () => {
       const r = renderSpec(spec, pal, defaultGeometry())
       expect(r.errors, p.name).toEqual([])
       expect(r.svg.startsWith("<svg")).toBe(true)
-      // The flagships' subjects sit in the right third the default strip leaves open.
-      if (!["matte-ink", "graphite"].includes(p.name)) expect(r.subjects.some((s) => s.x > r.comp.open.x0), p.name).toBe(true)
+      // Each flagship has a subject in the third its composition names.
+      if (!["matte-ink", "graphite"].includes(p.name)) expect(r.subjects.some((s) => s.x >= r.comp.open.x0 && s.x <= r.comp.open.x1), p.name).toBe(true)
     }
+  })
+  it("composes the shipped flagships on more than one side", () => {
+    const sides = new Set(PRESETS.filter((x) => x.look.lab?.["wallpaper-scene"]).map((p) => validateSpec(p.look.lab!["wallpaper-scene"]).spec!.composition ?? "right"))
+    expect(sides.size).toBeGreaterThanOrEqual(2)
   })
   it("is resolution independent: the same SVG body at 1080p and 4K", () => {
     const spec = validateSpec(presetByName("linen")!.look.lab!["wallpaper-scene"]).spec!
@@ -403,11 +413,50 @@ describe("renderer", () => {
     expect(a.replace(/width="\d+" height="\d+"/, "")).toBe(b.replace(/width="\d+" height="\d+"/, ""))
   })
   it("moves the subject with the composition", () => {
-    const spec = validateSpec(minimal([{ type: "sun" }])).spec!
-    const right = renderSpec(spec, dark, defaultGeometry()).subjects[0]!.x
-    const left = renderSpec(spec, dark, { ...defaultGeometry(), open: { x0: 0, x1: 640 } }).subjects[0]!.x
-    expect(right).toBeGreaterThan(1500)
-    expect(left).toBeLessThan(400)
+    const at = (c?: string) => renderSpec(validateSpec({ ...minimal([{ type: "sun" }]), ...(c ? { composition: c } : {}) }).spec!, dark, defaultGeometry()).subjects[0]!.x
+    // Absent is the right third, the same as "right".
+    expect(at()).toBeCloseTo(1600.5, 5)
+    expect(at("right")).toBe(at())
+    // The left third mirrors the right: 1920 - 1600.5.
+    expect(at("left")).toBeCloseTo(319.5, 5)
+    expect(at("center")).toBeCloseTo(960, 5)
+    // An offset from focus moves with it.
+    const off = (c: string) => renderSpec(validateSpec({ ...minimal([{ type: "sun", x: { at: "focus", d: -0.1 } }]), composition: c }).spec!, dark, defaultGeometry()).subjects[0]!.x
+    expect(off("left")).toBeCloseTo(319.5 - 192, 5)
+  })
+  it("resolves focus to the middle of the composition's third at any output size", () => {
+    for (const [w, h] of [[1920, 1080], [1280, 800], [2560, 1440], [3840, 2160], [640, 480]] as const) {
+      const right = focusSpan(w)
+      expect(right).toEqual({ x0: Math.round(w * 0.667), x1: w })
+      expect(focusSpan(w, "right")).toEqual(right)
+      expect(focusSpan(w, "left")).toEqual({ x0: 0, x1: Math.round(w * 0.333) })
+      expect(focusSpan(w, "center")).toEqual({ x0: Math.round(w * 0.333), x1: Math.round(w * 0.667) })
+      for (const side of ["left", "center", "right"] as const) {
+        const c = composition({ w, h, barBottom: 0 }, 0.72, side)
+        // Never an empty span, focus inside it, on the canvas.
+        expect(c.open.x1).toBeGreaterThan(c.open.x0)
+        expect(c.focus.x).toBeGreaterThanOrEqual(c.open.x0)
+        expect(c.focus.x).toBeLessThanOrEqual(c.open.x1)
+        expect(c.focus.x).toBeGreaterThanOrEqual(0)
+        expect(c.focus.x).toBeLessThanOrEqual(c.W)
+      }
+    }
+  })
+  it("renders a spec without composition byte for byte as one that says right, and keeps its hash", () => {
+    for (const p of PRESETS.filter((x) => x.look.lab?.["wallpaper-scene"])) {
+      const raw = JSON.parse(JSON.stringify(p.look.lab!["wallpaper-scene"])) as Record<string, unknown>
+      delete raw.composition
+      const bare = validateSpec(raw).spec!
+      expect("composition" in bare, p.name).toBe(false)
+      const right = validateSpec({ ...raw, composition: "right" }).spec!
+      expect(right.composition).toBe("right")
+      expect(renderSpec(right, dark, defaultGeometry()).svg, p.name).toBe(renderSpec(bare, dark, defaultGeometry()).svg)
+    }
+    // Absent stays absent through normalization, so a spec written before
+    // composition existed keeps its hash and its wallpaper-<hash>.webp name.
+    const old = minimal([{ type: "sun" }])
+    expect(specHash(old)).toBe(specHash(validateSpec(old).spec))
+    expect(specFile({ ...old, composition: "left" })).not.toBe(specFile(old))
   })
   it("re-themes: the same spec under two palettes differs only in color", () => {
     const spec = validateSpec(presetByName("hearth")!.look.lab!["wallpaper-scene"]).spec!
@@ -432,6 +481,7 @@ describe("round trip", () => {
     const back = importLook(text)
     expect(back.errors).toEqual([])
     expect(back.look!.lab!["wallpaper-scene"]).toEqual(spec)
+    expect(back.look!.lab!["wallpaper-scene"]!.composition).toBe("center")
     const b = bundleOf(back.look!, p.desktop)
     expect(JSON.parse(b.scene!)).toEqual(spec)
     expect(b.nix).toContain('programs.scoot.look = lib.mkDefault "nocturne";')

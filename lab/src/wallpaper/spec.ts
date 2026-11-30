@@ -84,12 +84,24 @@ export interface SceneSpec {
   grain: number
   /** Horizon height as a fraction of the canvas, 0.3..0.95. */
   horizon: number
+  /**
+   * Which third of the output the focal subject sits in: where the `focus`
+   * anchor resolves. Absent means "right" (kept absent, so a spec that never
+   * set it keeps its hash and its file name).
+   */
+  composition?: SceneComposition
   /** Roles pinned to a hex color: they stop following the look. */
   pin: Partial<Record<Role, string>>
   layers: Layer[]
 }
 
-const TOP_KEYS = ["version", "name", "description", "seed", "grain", "horizon", "pin", "layers"]
+/** Where a scene's focal subject sits: the third of the output the `focus` anchor resolves to. */
+export type SceneComposition = "left" | "center" | "right"
+export const COMPOSITIONS: readonly SceneComposition[] = ["left", "center", "right"]
+const COMPOSITION_HELP =
+  'which third of the output the focal subject sits in, where the focus anchor resolves: "right" (the default; the side scoot\'s first columns leave open), "left" (shows on an empty workspace, covered once the first window opens) or "center" (shows on an empty workspace; the first window covers about half of it)'
+
+const TOP_KEYS = ["version", "name", "description", "seed", "grain", "horizon", "composition", "pin", "layers"]
 const BAD_KEYS = new Set(["__proto__", "constructor", "prototype"])
 const ANCHORS = ["focus", "horizon", "bar"]
 const HEX = /^#[0-9a-fA-F]{6}$/
@@ -209,6 +221,9 @@ export function validateSpec(input: unknown): SpecResult {
   if (!isNum(grain) || grain < 0 || grain > 0.2) err("grain", "must be 0 to 0.2")
   const horizon = raw.horizon ?? 0.72
   if (!isNum(horizon) || horizon < 0.3 || horizon > 0.95) err("horizon", "must be 0.3 to 0.95")
+  const composition = raw.composition
+  if (composition !== undefined && !COMPOSITIONS.includes(composition as SceneComposition))
+    err("composition", `must be "left", "center" or "right" (${typeof composition === "string" ? `got "${clip(composition)}"` : `got ${composition === null ? "null" : typeof composition}`}; absent means "right")`)
   for (const k of ["name", "description"] as const)
     if (raw[k] !== undefined && (typeof raw[k] !== "string" || (raw[k] as string).length > 200)) err(k, "must be text up to 200 characters")
   const pin: Partial<Record<Role, string>> = {}
@@ -290,6 +305,7 @@ export function validateSpec(input: unknown): SpecResult {
     )
   if (errors.length) return { spec: null, errors, elements: Math.round(elements), raster }
   const spec: SceneSpec = { version: 1, seed: seed as number, grain: grain as number, horizon: horizon as number, pin, layers }
+  if (composition !== undefined) spec.composition = composition as SceneComposition
   if (typeof raw.name === "string") spec.name = raw.name
   if (typeof raw.description === "string") spec.description = raw.description
   return { spec, errors: [], elements: Math.round(elements), raster }
@@ -369,6 +385,7 @@ export function sceneJsonSchema(): object {
       seed: { type: "integer", minimum: 0, maximum: 2147483647, default: 1 },
       grain: { type: "number", minimum: 0, maximum: 0.2, default: 0.04 },
       horizon: { type: "number", minimum: 0.3, maximum: 0.95, default: 0.72 },
+      composition: { enum: [...COMPOSITIONS], default: "right", description: `${COMPOSITION_HELP[0]!.toUpperCase()}${COMPOSITION_HELP.slice(1)}.` },
       pin: { type: "object", additionalProperties: false, properties: Object.fromEntries(ROLES.map((r) => [r, { type: "string", pattern: "^#[0-9a-fA-F]{6}$" }])) },
       layers: {
         type: "array",
@@ -396,7 +413,8 @@ export function describeCatalog() {
     raster: `Raster cost is budgeted in full-canvas filter passes (at most ${LIMITS.raster}; one Gaussian blur over the whole 1920x1080 canvas is 1). Each paint costs the share of the canvas it covers times: blur ${COST.blur} (its box grown by 3 std deviations a side), drop shadow ${COST.shadow}, noise texture ${COST.noise}, mask ${COST.mask} (by its region: a pattern's fade and a sun's bands mask the whole canvas), offscreen group ${COST.layer}, pattern ${COST.pattern}, gradient ${COST.gradient}, solid fill ${COST.fill}; each element adds ${COST.element.toPrecision(2)} and the canvas ${COST.base}. A WebGL layer costs ${COST.gl} for its bitmap plus its draw: a shader ${COST.shaderEval} per noise evaluation per pixel (its program's fixed shading over the canvas, plus its evaluations per octave times octaves over the band it covers), a terrain3d ${COST.terrainPixel} for its raster plus ${COST.terrainVertex.toPrecision(2)} per vertex and ${COST.terrainNoise.toPrecision(2)} per vertex and octave ((detail + 1)^2 vertices; the octaves count twice with ridged noise), all times 1 + ${COST.terrainSteep} per unit of steepness (amp / scale) past 0.7 (the overdraw of steep land); a wireframe costs 1.2 times. The framing (camera, horizon, depth, fov, plains) is priced at its costliest, whatever it is. Measured worst, on SwiftShader on a quiet machine: about 1.18x the budget's reference, from moderate steepness (amp / scale 2 to 3) at the highest detail the budget allows under a low camera (the fuzz bound is 1.25); the 2 s ceiling is the backstop. A mirroring water layer doubles the whole total before it. lab.validateWallpaper reports a spec's \`raster\`.`,
     gl: `shader and terrain3d layers are drawn with WebGL2 (three.js) into a bitmap the size of the output, embedded in the scene in their place: layers before them show through their transparent parts (a terrain's sky, a shader's band edges), layers after them paint on top, a water mirror reflects them, and the grain covers them. At most ${LIMITS.gl} per scene. They need WebGL2 in the page (lab.validateWallpaper and lab.composeWallpaper say so when it is missing) and render the same pixels every time in headless Chromium's SwiftShader, where the shipped WebP is baked; scoot itself only loads the WebP. Shader programs are a curated list (no raw GLSL: its cost could not be bounded before it runs).`,
     roles: ROLES,
-    positions: "x and y are fractions of the canvas (0..1, -0.5..1.5 allowed), or an anchor: focus (where the desktop leaves the wallpaper visible), horizon, bar (bottom of the bar band), or { at, d } for an anchor plus an offset fraction.",
+    positions: 'x and y are fractions of the canvas (0..1, -0.5..1.5 allowed), or an anchor: focus (the middle of the third the scene\'s composition names: the right third unless "composition" says "left" or "center"), horizon, bar (bottom of the bar band), or { at, d } for an anchor plus an offset fraction.',
+    composition: `Top-level "composition": ${COMPOSITION_HELP}. Put the subject at x: "focus" and lay the other layers out around it (mirror counterweights to the other side), so changing the side keeps the picture balanced. lab_critique reports which default layouts hide each subject.`,
     canvas: "Design space is 1920 px wide, height by the output's aspect; px params are in that space and scale with the output.",
     colors: 'A color is a role name, or { "mix": [role, role], "t": 0..1 }. Roles derive from the look, so the scene re-themes; `pin` fixes a role to a hex.',
     programs: Object.fromEntries(PROGRAMS.map((p) => [p, { help: PROGRAM_HELP[p], evals: PROGRAM_EVALS[p] }])),

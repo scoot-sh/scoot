@@ -4,6 +4,8 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import { critique, generateLook } from "../src/design"
 import { applyPreset, state } from "../src/state"
+import { PRESETS } from "../src/tokens/presets"
+import { validateSpec } from "../src/wallpaper/spec"
 import { drawnPairs, selectedRow } from "../src/scene/drawn"
 import { buildTheme } from "../src/scene/theme"
 import { contrastRatio } from "../src/tokens/color"
@@ -64,6 +66,46 @@ describe("critique", () => {
     expect(c.issues.some((i) => i.startsWith("apca: "))).toBe(true)
     expect(c.wallpaper.subjects[0]!.visible).toBe(false)
     expect(c.issues.some((i) => i.includes("the sun at") && i.includes("covered by the window"))).toBe(true)
+  })
+  it("reports each subject on scoot's default layouts: empty, one window, two columns", async () => {
+    const sun = (composition?: string) => ({ version: 1, seed: 1, ...(composition ? { composition } : {}), layers: [{ type: "sky" }, { type: "sun", r: 120, halo: 0 }] })
+    state.look.lab = { ...(state.look.lab ?? {}), "wallpaper-scene": sun() as never }
+    const right = await critique()
+    if (!right.ok) throw new Error(right.error)
+    expect(right.wallpaper.layouts.map((l) => [l.name, l.windows, l.coversAll])).toEqual([
+      ["empty", 0, false],
+      ["one-window", 1, false],
+      ["two-columns", 2, true],
+    ])
+    expect(right.wallpaper.layouts.map((l) => l.subjects[0]!.visible)).toEqual([true, true, false])
+    expect(right.wallpaper.subjects[0]!.hidden_in).toEqual(["two-columns"])
+    // Two default columns fill the output: nothing to fix, so no sentence.
+    expect(right.issues.filter((i) => i.includes("default layout"))).toEqual([])
+
+    state.look.lab = { ...(state.look.lab ?? {}), "wallpaper-scene": sun("left") as never }
+    const left = await critique()
+    if (!left.ok) throw new Error(left.error)
+    expect(left.wallpaper.subjects[0]!.x).toBeLessThan(640)
+    expect(left.wallpaper.subjects[0]!.hidden_in).toEqual(["one-window", "two-columns"])
+    expect(left.wallpaper.layouts[1]!.subjects[0]).toMatchObject({ type: "sun", visible: false, shown: 0, covered_by: "window" })
+    expect(left.issues).toContain(`wallpaper: the sun is hidden on one window (a 1/2 column at the left edge) under scoot's default layout (composition "left"); visible on an empty workspace`)
+  })
+  it("reports the shipped looks honestly: every subject shows on an empty workspace, right-composed ones with a window open", async () => {
+    for (const p of PRESETS.filter((x) => x.look.lab?.["wallpaper-scene"])) {
+      state.drafts = {}
+      applyPreset(p.name, "a", { fresh: true })
+      const c = await critique()
+      if (!c.ok) throw new Error(c.error)
+      const side = validateSpec(p.look.lab!["wallpaper-scene"]).spec!.composition ?? "right"
+      const [empty, one] = c.wallpaper.layouts
+      for (const s of empty!.subjects) expect(s.visible, `${p.name} ${s.type}`).toBe(true)
+      if (!c.wallpaper.subjects.length) continue
+      // Every subject hidden by a layout that leaves wallpaper is named in a sentence.
+      const hidden = c.wallpaper.subjects.filter((s) => s.hidden_in.includes("one-window"))
+      for (const s of hidden) expect(c.issues.some((i) => i.includes("default layout") && i.includes(s.type) && i.includes(`composition "${side}"`)), `${p.name} ${s.type}`).toBe(true)
+      if (side === "right") expect(one!.subjects.some((s) => s.visible), p.name).toBe(true)
+      if (side === "left") expect(hidden.length, p.name).toBeGreaterThan(0)
+    }
   })
   it("costs follow the fidelity mode", async () => {
     state.look.lab = { ...(state.look.lab ?? {}), glass: "live" }

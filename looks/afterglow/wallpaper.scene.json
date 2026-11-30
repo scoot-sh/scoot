@@ -5,6 +5,7 @@
   "seed": 5,
   "grain": 0.1,
   "horizon": 0.7,
+  "composition": "right",
   "pin": {
     "sky-top": "#cbb4fd",
     "sky-mid": "#d6aef0",

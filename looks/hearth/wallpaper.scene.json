@@ -5,6 +5,7 @@
   "seed": 7,
   "grain": 0.05,
   "horizon": 0.76,
+  "composition": "left",
   "layers": [
     {
       "type": "sky",
@@ -67,7 +68,7 @@
     },
     {
       "type": "glow",
-      "x": 0.55,
+      "x": 0.45,
       "y": "horizon",
       "rx": 1500,
       "ry": 150,
@@ -79,7 +80,7 @@
       "type": "sun",
       "x": {
         "at": "focus",
-        "d": 0.02
+        "d": -0.02
       },
       "y": {
         "at": "horizon",
@@ -113,7 +114,7 @@
       },
       "bottom": {
         "at": "horizon",
-        "d": 0.0
+        "d": 0
       },
       "far": "far",
       "near": {
@@ -130,7 +131,7 @@
     },
     {
       "type": "spires",
-      "x": 0.3,
+      "x": 0.7,
       "count": 4,
       "spread": 900,
       "base": {
@@ -219,7 +220,7 @@
       "type": "halftone",
       "x": {
         "at": "focus",
-        "d": 0.02
+        "d": -0.02
       },
       "y": {
         "at": "horizon",

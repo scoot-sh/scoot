@@ -43,6 +43,36 @@ Each look's wallpaper is a WebP at 2560x1440, drawn from the
 `fill` mode scales it to the output: on a 4K output it is upscaled 1.5x,
 so fine detail is softer than at 1440p.
 
+### Where the wallpaper's subject sits
+
+Each scene puts its focal subject (a sun, a moon, a peak, spires or a
+building) in one third of the output. scoot opens new columns from the
+left edge, so the side decides when you see the subject:
+
+| Side | Empty workspace | One window open (default 1/2 column) | Looks |
+|---|---|---|---|
+| right | shows | shows | afterglow, linen, matte-ink |
+| left | shows | covered; the right half shows the rest of the scene | frostline, hearth, sumi |
+| center | shows | nocturne's moon sits just right of center and stays clear | nocturne |
+
+Two default columns fill the output, so no side shows then. graphite has
+no focal subject.
+
+The side is the `composition` field of the look's `wallpaper.scene.json`:
+
+| Field | Type | Default | Applies |
+|---|---|---|---|
+| `composition` | `"left"`, `"center"` or `"right"` | `"right"` | when the WebP is baked again |
+
+```json
+{ "version": 1, "composition": "left", "layers": [{ "type": "sky" }, { "type": "sun", "x": "focus" }] }
+```
+
+The `focus` anchor resolves to the middle of that third. scoot loads only
+the WebP, so a changed scene takes effect once the
+[design lab](https://github.com/scoot-sh/scoot/tree/main/lab) or
+`node lab/scripts/wallpapers.cjs NAME` bakes it again.
+
 The desktop around each look (gaps, bar geometry and modules, launcher
 and notification sizes, terminal size and padding) is in
 [`docs/examples/<name>/`](https://github.com/scoot-sh/scoot/tree/main/docs/examples).

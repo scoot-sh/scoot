@@ -263,9 +263,20 @@ the same scene re-themes with any look. `lab.presetScene(name)`
 `lab.wallpaperSchema()` (`lab_wallpaper_schema`) is the schema and
 `lab.describeCatalog()` (`lab_describe_catalog`) the primitives with their
 params, ranges and costs. Positions are fractions of the canvas or anchors:
-`focus` is where the default strip leaves the wallpaper visible (the right
-third), `horizon`, and `bar` (the bottom of the bar band, which should stay
-calm).
+`focus` (the middle of the third the scene's `composition` names),
+`horizon`, and `bar` (the bottom of the bar band, which should stay calm).
+
+`composition` is a top-level field: `"right"` (the default), `"left"` or
+`"center"`, the third of the output the focal subject sits in. scoot opens
+new columns from the left edge, so a right-third subject still shows with one
+window open, a left-third subject shows on an empty workspace and is covered
+by the first window, and a centered one is half covered by it. Put the
+subject at `x: "focus"` and mirror the rest of the scene around it, so the
+side the first window leaves open still has something to look at.
+
+```json
+{ "version": 1, "seed": 7, "composition": "left", "layers": [{ "type": "sky" }, { "type": "sun", "x": "focus" }] }
+```
 
 Limits keep a spec from stalling the page: at most 24 layers, 12 blurred
 layers, 2 water layers and 2 WebGL layers, an estimated 40,000 elements, and a raster cost
@@ -441,7 +452,15 @@ shows the new look's title.
 
 `critique()` lists every problem as a sentence in `issues`: invalid tokens,
 WCAG and APCA failures, a busy bar band (luminance spread over 0.05), each
-subject that is covered or off-screen, and expensive gap effects. Contrast is
+subject that is covered or off-screen, each subject a default layout hides,
+and expensive gap effects. `wallpaper.layouts` checks the subjects against
+the layouts scoot's default config gives a workspace (gap 12, new columns at
+1/2 width from the left edge, under the look's bar): `empty`, `one-window`
+and `two-columns`, each with its `visibleShare` and, per subject, `shown`
+(the share of the subject's body nothing covers) and `visible` (half or
+more). Each subject in `wallpaper.subjects` lists the layouts that hide it in
+`hidden_in`. Two default columns fill the output (`coversAll`), so hiding a
+subject there is reported but not an issue. Contrast is
 checked twice: palette pairs, and the pairs as the scene draws them in both
 fidelity modes (`contrast.drawn.native` and `.aspirational`): bar text over
 the wallpaper behind it, the launcher's rows and selected row, popups and

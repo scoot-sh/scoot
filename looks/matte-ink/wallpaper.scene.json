@@ -4,6 +4,7 @@
   "description": "Near-black with one amber halftone sun growing out of the lower right: the only hue on screen.",
   "seed": 3,
   "grain": 0.03,
+  "composition": "right",
   "layers": [
     { "type": "sky", "stops": [[0, { "mix": ["bg", "black"], "t": 0.3 }], [1, { "mix": ["bg", "black"], "t": 0.4 }]] },
     { "type": "halftone", "x": 0.855, "y": 0.76, "reach": 1500, "step": 22, "dot": 9.2, "color": { "mix": ["bg", "accent"], "t": 0.32 }, "opacity": 1 }

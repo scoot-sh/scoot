@@ -52,16 +52,16 @@ export type Pt = [number, number]
 export const pts = (p: readonly Pt[]) => p.map(([x, y]) => `${f(x)},${f(y)}`).join(" ")
 
 /**
- * Where the desktop leaves the wallpaper visible, in design space (the
- * SVG's viewBox: 1920 wide, height by aspect). Scenes put their subject at
- * `focus` and keep everything above `barBottom` calm.
+ * Where a scene composes its subject, in design space (the SVG's viewBox:
+ * 1920 wide, height by aspect). Scenes put their subject at `focus` and keep
+ * everything above `barBottom` calm.
  */
 export interface Composition {
   W: number
   H: number
   /** Bottom of the bar's band (0 when there is no top bar). */
   barBottom: number
-  /** The horizontal span the default strip leaves open. */
+  /** The third of the canvas the scene's composition names (render.ts focusSpan). */
   open: { x0: number; x1: number }
   /** Where the subject goes. */
   focus: { x: number; y: number }

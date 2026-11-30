@@ -37,12 +37,16 @@ export function wallPaletteOf(t: Theme): WallPalette {
   return derivePalette({ background: p.background, foreground: p.foreground, accent: p.accent, polarity: t.r.polarity, terminal: t.r.terminal ?? undefined })
 }
 
-/** The desktop geometry a scene composes against: the bar band from the theme, the default strip's open third. */
+/**
+ * The desktop geometry a scene composes against: the output and the bar band
+ * from the theme. Where the subject goes is the scene's own `composition`,
+ * part of the spec, so the scene's hash already covers it.
+ */
 export function geometryOf(t: Theme): DesktopGeometry {
   const out = OUTPUTS[state.output]
   const b = t.bar
   const barBottom = state.surfaces.bar && b.edge === "top" ? b.height + b.margin[0] : 0
-  return { w: out.w, h: out.h, barBottom, open: { x0: Math.round(out.w * 0.667), x1: out.w } }
+  return { w: out.w, h: out.h, barBottom }
 }
 
 /**

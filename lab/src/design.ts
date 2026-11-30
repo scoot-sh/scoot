@@ -10,6 +10,7 @@ import { applyPreset, OUTPUTS, state, drawnGaps, type FidelityMode } from "./sta
 import { drawnPairs } from "./scene/drawn"
 import { buildTheme, type Theme } from "./scene/theme"
 import { columnOffsets, columnWidth, distribute, usableArea, type Rect } from "./scene/layout"
+import { coverOf, defaultLayouts, openShare, subjectShown, type LayoutName } from "./scene/visibility"
 import { bakedWebp, geometryOf, prerasterize, renderComplete, renderFor, wallPaletteOf } from "./scene/wallpaper"
 import { glSupport, NO_WEBGL } from "./wallpaper/gl/bitmaps.ts"
 import { RASTER_CEILING_MS, refuse, refusedMs } from "./scene/raster"
@@ -304,8 +305,6 @@ export function windowRects(t: Theme): Rect[] {
   return rects
 }
 
-const inside = (r: Rect, x: number, y: number) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
-
 export interface Critique {
   ok: true
   look: string
@@ -334,7 +333,20 @@ export interface Critique {
     /** Estimated raster cost in full-canvas filter passes (the budget is LIMITS.raster). */
     raster: number | null
     bar: { band: number; stdev: number | null; calm: boolean | null; mean?: string; note?: string }
-    subjects: { type: string; x: number; y: number; visible: boolean; covered_by: string | null }[]
+    /**
+     * Each focal subject on the workspace as it stands: visible from half its
+     * body up (`shown` is the share of its body nothing covers), what covers
+     * it, and the default layouts (`layouts`) that hide it.
+     */
+    subjects: { type: string; x: number; y: number; visible: boolean; shown: number; covered_by: string | null; hidden_in: LayoutName[] }[]
+    /**
+     * The layouts scoot's default config gives a workspace (gap 12, new
+     * columns at 1/2 from the left edge) under this bar: empty, one window,
+     * two columns. `coversAll` when the columns fill the usable width (only
+     * the gaps show wallpaper), so hiding a subject there is not an issue.
+     */
+    layouts: { name: LayoutName; label: string; windows: number; visibleShare: number; coversAll: boolean; subjects: { layer: number; type: string; shown: number; visible: boolean; covered_by: string | null }[] }[]
+    /** Share of the output the wallpaper shows through, on the workspace as it stands. */
     visibleShare: number
   }
   issues: string[]
@@ -387,31 +399,50 @@ export async function critique(slot: unknown = "a"): Promise<Critique | Fail> {
   const notifyRect: Rect | null = state.surfaces.notifications
     ? { x: out.w - t.desktop.notify.marginPx - 400, y: geo.barBottom + t.desktop.notify.marginPx, w: 400, h: 110 * Math.max(1, Math.min(4, state.notifyCount)) + 40 }
     : null
-  const coveredBy = (x: number, y: number): string | null => {
-    if (x < 0 || y < 0 || x >= out.w || y >= out.h) return "off-screen"
-    if (y < geo.barBottom) return "bar"
-    if (rects.some((rc) => inside(rc, x, y))) return "window"
-    if (notifyRect && inside(notifyRect, x, y)) return "notifications"
-    return null
-  }
-  const subjects = (rendered?.subjects ?? []).map((sub) => {
-    const x = Math.round(sub.x * k)
-    const y = Math.round(sub.y * k)
-    const by = coveredBy(x, y)
-    return { type: sub.type, x, y, visible: by === null, covered_by: by }
+  const coveredBy = coverOf(out, geo.barBottom, rects, notifyRect ? [{ name: "notifications", rect: notifyRect }] : [])
+  // Each subject in output px, its body's half-width included.
+  const placed = (rendered?.subjects ?? []).map((sub) => ({ layer: sub.layer, type: sub.type, x: Math.round(sub.x * k), y: Math.round(sub.y * k), half: sub.half * k }))
+  // The layouts scoot's default config gives a workspace, under this bar.
+  const bandBar = state.surfaces.bar ? { edge: t.bar.edge, exclusive: t.bar.height + (t.bar.edge === "top" ? t.bar.margin[0] : t.bar.margin[2]) } : null
+  const layouts = defaultLayouts(out, bandBar, defaultDesktop().layout).map((l) => {
+    const cover = coverOf(out, geo.barBottom, l.windows)
+    const share = openShare(out, cover)
+    return {
+      name: l.name,
+      label: l.label,
+      windows: l.windows.length,
+      visibleShare: share,
+      // Nothing to compose around: the columns fill the usable width.
+      coversAll: l.fills,
+      subjects: placed.map((p) => ({ layer: p.layer, type: p.type, ...subjectShown(p, cover) })),
+    }
+  })
+  const subjects = placed.map((p, i) => {
+    const s = subjectShown(p, coveredBy)
+    return { type: p.type, x: p.x, y: p.y, visible: s.visible, shown: s.shown, covered_by: s.covered_by, hidden_in: layouts.filter((l) => !l.subjects[i]!.visible).map((l) => l.name) }
   })
   if (spec && !subjects.length) issues.push("wallpaper: the scene has no focal subject (sun, crescent, peak, spires or building)")
+  const checked = spec ? validateSpec(spec) : null
+  const side = checked?.spec?.composition ?? "right"
   for (const sub of subjects)
-    if (!sub.visible) issues.push(`wallpaper: the ${sub.type} at (${sub.x}, ${sub.y}) is ${sub.covered_by === "off-screen" ? "off-screen" : `covered by the ${sub.covered_by}`}; move it into the open region (x: "focus")`)
+    if (!sub.visible) issues.push(`wallpaper: the ${sub.type} at (${sub.x}, ${sub.y}) is ${sub.covered_by === "off-screen" ? "off-screen" : `covered by the ${sub.covered_by}`}; put it at x: "focus" in a third the windows leave open, or choose another "composition"`)
   if (subjects.length && !subjects.some((x) => x.visible)) issues.push("wallpaper: no subject is visible on this workspace")
-  // Share of the output where wallpaper shows (a coarse grid).
-  let open = 0
-  let total = 0
-  for (let y = 10; y < out.h; y += 20)
-    for (let x = 10; x < out.w; x += 20) {
-      total++
-      if (!coveredBy(x, y)) open++
-    }
+  // Default layouts that leave wallpaper showing but hide a subject: one
+  // sentence per set of layouts, naming every subject they hide.
+  const bySet = new Map<string, string[]>()
+  for (const sub of subjects) {
+    const key = layouts.filter((l) => !l.coversAll && sub.hidden_in.includes(l.name)).map((l) => l.name).join(",")
+    const have = bySet.get(key) ?? []
+    if (key && !have.includes(sub.type)) bySet.set(key, [...have, sub.type])
+  }
+  for (const [key, types] of bySet) {
+    const names = key.split(",")
+    const hiding = layouts.filter((l) => names.includes(l.name))
+    const shows = layouts.filter((l) => !l.coversAll && !names.includes(l.name))
+    const what = types.length === 1 ? `the ${types[0]} is` : `the ${types.slice(0, -1).join(", ")} and ${types[types.length - 1]} are`
+    issues.push(`wallpaper: ${what} hidden on ${hiding.map((l) => l.label).join(" and ")} under scoot's default layout (composition "${side}")${shows.length ? `; visible on ${shows.map((l) => l.label).join(" and ")}` : ""}`)
+  }
+  const open = openShare(out, coveredBy)
   const bar = await barCalm(t, rendered ? svgDataUrl(rendered.svg) : t.wallpaperUrl, geo.barBottom)
   if (bar.calm === false) issues.push(`wallpaper: busy under the bar (luminance stdev ${bar.stdev}); keep the top ${geo.barBottom}px plain (sky, no stars or detail)`)
 
@@ -453,7 +484,7 @@ export async function critique(slot: unknown = "a"): Promise<Critique | Fail> {
     validation,
     contrast: { failures, apca, drawn: drawnBy },
     gaps: { drawn, set, costs, setCosts },
-    wallpaper: { scene: !!spec, ...(() => { const v = spec ? validateSpec(spec) : null; return { elements: v ? v.elements : null, raster: v ? v.raster : null } })(), bar, subjects, visibleShare: Number((open / Math.max(1, total)).toFixed(2)) },
+    wallpaper: { scene: !!spec, elements: checked ? checked.elements : null, raster: checked ? checked.raster : null, bar, subjects, layouts, visibleShare: open },
     issues,
   }
 }
