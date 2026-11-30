@@ -359,6 +359,11 @@ jobs:
                 docs/examples/*/launch.toml | docs/examples/*/notify.toml)
                   lab=true ;;
                 *.md | docs/* | dev/*) ;;
+                # The ring-tint sweep scoot-look's app_color test and the
+                # design lab's signature test both read: a change runs both.
+                lab/tests/fixtures/ring-tint-sweep.json)
+                  look=true
+                  lab=true ;;
                 # The design lab (lab/): its own job, nothing else reads it.
                 lab/*)
                   lab=true ;;

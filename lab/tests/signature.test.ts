@@ -243,6 +243,9 @@ describe("the ring tint (twin of app_color.rs rotate_toward_hue)", () => {
       if (e.app) expect(tintedRing(e.accent, e.app, e.t)).toBe(e.ring)
     }
   })
+  it("returns the accent for a hue that is not finite", () => {
+    for (const hue of [NaN, Infinity, -Infinity]) expect(rotateTowardHue("#fd8c60", hue, 0.5)).toBe("#fd8c60")
+  })
   it("is the accent itself with no tint or no app", () => {
     expect(tintedRing("#fd8c60", "firefox", 0)).toBe("#fd8c60")
     expect(tintedRing("#fd8c60", "  ", 0.5)).toBe("#fd8c60")

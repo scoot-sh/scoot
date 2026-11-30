@@ -113,8 +113,11 @@ logo. Each is cheap because it touches few pixels, or none per frame.
   its OKLCH hue turns toward the app's hue along the shorter way round, at
   the accent's own lightness and chroma (`shape.ring-tint`, twins
   `rotate_toward_hue` / `rotateTowardHue`), so it never passes through gray
-  and its contrast holds (within about 5% of the accent's against the
-  inactive hairline, the window and the background). Chosen on the
+  and its contrast holds: across the twelve hues, against the inactive
+  hairline, the window and the background, it stays within 4% of the
+  accent's in Afterglow (1.5% below to 3.7% above) and within 5.4% in
+  Linen (4.8% below to 5.4% above; against the hairline 5.00-5.53:1 where
+  the accent has 5.25:1). Chosen on the
   twelve-hue sweep as the strongest tint where every hue still reads as a
   variant of the look: Afterglow 0.25 (coral to amber, gold or pink; at
   0.35 the teal-side hues reach an olive gold the gradient does not have),

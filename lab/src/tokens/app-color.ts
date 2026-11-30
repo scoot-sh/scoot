@@ -135,11 +135,13 @@ function wrapHue(h: number): number {
  * The accent turned toward `hue` (OKLCH degrees) along the short arc by
  * `t`, at the accent's own lightness and chroma: the focused ring's share
  * of its app (`shape.ring-tint`). Never through gray; the gamut map lowers
- * the chroma only where the turned hue cannot hold it. app_color.rs
+ * the chroma only where the turned hue cannot hold it; a hue that is not
+ * finite returns `accent`. app_color.rs
  * rotate_toward_hue is the twin (tests/fixtures/ring-tint-sweep.json pins
  * both).
  */
 export function rotateTowardHue(accent: string, hue: number, t: number): string {
+  if (!Number.isFinite(hue)) return accent
   const k = Number.isNaN(t) ? 0 : Math.max(0, Math.min(1, t))
   const { l, c, h } = hexToOklch(accent)
   const turned = wrapHue(h + hueDelta(h, wrapHue(hue)) * k)

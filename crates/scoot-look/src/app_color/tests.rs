@@ -479,3 +479,10 @@ fn rotation_edges_are_the_accent_and_the_hue() {
         "{gray_ring:?}"
     );
 }
+
+#[test]
+fn a_hue_that_is_not_finite_returns_the_accent() {
+    for hue in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert_eq!(rotate_toward_hue(hex("#fd8c60"), hue, 0.5), hex("#fd8c60"));
+    }
+}

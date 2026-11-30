@@ -237,9 +237,13 @@ pub fn oklch(l: f64, c: f64, h: f64) -> Rgb {
 /// lightness, so its contrast against what it sits on hardly moves; only
 /// where the turned hue cannot hold the accent's chroma at that lightness
 /// does the gamut map ([`oklch`]) lower the chroma. `t` outside 0..=1 is
-/// clamped and NaN is 0. A gray accent (no hue to turn) comes back gray.
+/// clamped and NaN is 0. A gray accent (no hue to turn) comes back gray,
+/// and a hue that is not finite returns `accent` unchanged.
 /// The lab's `rotateTowardHue` (`lab/src/tokens/app-color.ts`) is the twin.
 pub fn rotate_toward_hue(accent: Rgb, hue: f64, t: f64) -> Rgb {
+    if !hue.is_finite() {
+        return accent;
+    }
     let t = if t.is_nan() { 0.0 } else { t.clamp(0.0, 1.0) };
     let [l, a, b] = linear_to_oklab(
         srgb_to_linear(accent[0]),
