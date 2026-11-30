@@ -173,6 +173,20 @@ impl Config {
     /// or an `[output."NAME"]` table) to `gap` on every side. The margin on
     /// the edge opposite the bar's does nothing (the layer-shell protocol
     /// says so), so one value serves a top bar and a bottom bar alike.
+    /// The gap the margins that follow it were last given (by
+    /// [`Config::follow_gap`], or the parsed default): what a reload keeps
+    /// when scoot does not answer. `None` when no margin follows the gap.
+    pub fn followed_gap(&self) -> Option<u32> {
+        if self.margin_gap {
+            return Some(self.bar.margin.top);
+        }
+        self.outputs
+            .overrides
+            .iter()
+            .find(|each| each.margin_gap)
+            .and_then(|each| each.bar.margin.map(|margin| margin.top))
+    }
+
     pub fn follow_gap(&mut self, gap: u32) {
         let margin = gap_margin(gap);
         if self.margin_gap {
@@ -3472,6 +3486,12 @@ fn gap(path: &Path, key: &'static str, given: Option<u32>, fallback: u32) -> Res
 pub(crate) enum MarginSetting {
     Fixed(Margin),
     Gap,
+}
+
+/// The gap to apply: scoot's answer when there is one, else the gap the
+/// running bar last applied (`None` at start-up: the parsed default stays).
+pub(crate) fn resolve_gap(asked: Option<u32>, last: Option<u32>) -> Option<u32> {
+    asked.or(last)
 }
 
 /// The margin `"gap"` stands for: `gap` on every side.

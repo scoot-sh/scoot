@@ -8,3 +8,7 @@
 left = ["workspaces"]
 center = ["clock"]
 right = ["window-title"]
+
+[bar]
+# Inset by scoot's layout gap, on the windows' grid (remove for a flush bar).
+margin = "gap"

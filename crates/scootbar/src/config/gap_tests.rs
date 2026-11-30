@@ -80,3 +80,29 @@ fn the_built_in_bar_follows_the_gap() {
     assert!(config.margin_gap, "default-bar.toml says margin = \"gap\"");
     assert_eq!(config.bar.margin, uniform(scootui::surface::GAP));
 }
+
+#[test]
+fn a_reload_without_an_answer_keeps_the_applied_gap() {
+    // The running bar applied scoot's 20.
+    let mut running = read("[bar]\nmargin = \"gap\"\n").unwrap();
+    running.follow_gap(20);
+    assert_eq!(running.followed_gap(), Some(20));
+    // The reload's fresh parse starts at the constant; scoot does not answer.
+    let mut fresh = read("[bar]\nmargin = \"gap\"\n").unwrap();
+    let gap = super::resolve_gap(None, running.followed_gap());
+    assert_eq!(gap, Some(20));
+    fresh.follow_gap(gap.unwrap());
+    assert_eq!(fresh.bar.margin, uniform(20), "not the constant 12");
+    // An answer always wins over the kept one.
+    assert_eq!(super::resolve_gap(Some(8), Some(20)), Some(8));
+    // A start with nothing applied keeps the parsed default.
+    assert_eq!(super::resolve_gap(None, None), None);
+}
+
+#[test]
+fn followed_gap_reads_an_output_table_when_the_bar_is_fixed() {
+    let mut config = read("[bar]\nmargin = 3\n[output.\"DP-1\"]\nmargin = \"gap\"\n").unwrap();
+    config.follow_gap(16);
+    assert_eq!(config.followed_gap(), Some(16));
+    assert_eq!(read("[bar]\nmargin = 3\n").unwrap().followed_gap(), None);
+}

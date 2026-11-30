@@ -516,11 +516,23 @@ impl Config {
     }
 
     /// Asks scoot for its layout gap when `margin_px` follows it (unset):
-    /// called once per load, at start-up and on each reload. Without an
-    /// answer the gap stays [`scootui::surface::GAP`].
-    pub fn follow_gap(mut self) -> Self {
+    /// called once per load, at start-up (`last` `None`) and on each
+    /// reload (`last` the running daemon's gap). Without an answer a reload
+    /// keeps `last` rather than snapping to the constant; a start keeps
+    /// [`scootui::surface::GAP`].
+    pub fn follow_gap(self, last: Option<u32>) -> Self {
+        if self.margin_px.is_some() {
+            return self;
+        }
+        let asked = crate::origin::layout_gap();
+        self.with_gap(asked, last)
+    }
+
+    /// [`Config::follow_gap`] with scoot's answer given: `asked` wins,
+    /// else `last`, else the gap this config already holds.
+    pub fn with_gap(mut self, asked: Option<u32>, last: Option<u32>) -> Self {
         if self.margin_px.is_none()
-            && let Some(gap) = crate::origin::layout_gap()
+            && let Some(gap) = asked.or(last)
         {
             self.layout_gap = gap;
         }

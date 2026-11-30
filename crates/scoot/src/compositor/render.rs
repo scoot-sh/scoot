@@ -1713,18 +1713,7 @@ where
         gesture_dx: state.gesture_shift(state.outputs.id_of(output)),
     };
     let now = std::time::Instant::now();
-    // The focused window's app-tinted ring color, settled once per frame
-    // (it recomputes only when the window or its app id changed).
-    let focused = arrangement.and_then(|arranged| arranged.focused).map(|id| {
-        let app_id = state
-            .world
-            .window_info(id)
-            .map_or("", |info| info.app_id.as_str());
-        (id, app_id)
-    });
-    state
-        .decorations
-        .refresh_focus_tint(&state.appearance, focused);
+    settle_focus_tint(state, arrangement);
     let ring_elements: Rings<R> = ring_elements(
         &mut state.decorations,
         &state.appearance,
@@ -2084,18 +2073,7 @@ where
     // separate timer. A late frame jumps forward (frames are skipped, never
     // queued); a frame past its deadline snaps.
     let now = std::time::Instant::now();
-    // The focused window's app-tinted ring color, settled once per frame
-    // (it recomputes only when the window or its app id changed).
-    let focused = arrangement.and_then(|arranged| arranged.focused).map(|id| {
-        let app_id = state
-            .world
-            .window_info(id)
-            .map_or("", |info| info.app_id.as_str());
-        (id, app_id)
-    });
-    state
-        .decorations
-        .refresh_focus_tint(&state.appearance, focused);
+    settle_focus_tint(state, arrangement);
     let ring_elements: Rings<_> = ring_elements(
         &mut state.decorations,
         &state.appearance,
@@ -2378,3 +2356,21 @@ impl LiveGlObjects {
 
 #[cfg(test)]
 mod tests;
+
+/// Settles the focused window's app-tinted ring color before a ring pass
+/// (see `Decorations::refresh_focus_tint`): every path that builds rings
+/// (the frame, the screenshot, the cursor-patch capture) calls this first,
+/// so none draws a tint left from an earlier focus or appearance. Cheap: a
+/// hash and a compare unless the focused app or the appearance changed.
+pub(super) fn settle_focus_tint(state: &mut State, arrangement: Option<&Arrangement>) {
+    let focused = arrangement.and_then(|arranged| arranged.focused).map(|id| {
+        let app_id = state
+            .world
+            .window_info(id)
+            .map_or("", |info| info.app_id.as_str());
+        (id, app_id)
+    });
+    state
+        .decorations
+        .refresh_focus_tint(&state.appearance, focused);
+}

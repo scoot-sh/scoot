@@ -3878,3 +3878,93 @@ fn a_corner_radius_reload_visits_every_outputs_scanout_presenter() {
         fixture.state.scanout_radius_arms_for_test
     );
 }
+
+/// The ring tint applies on a plain reload (and so on a look swap, which
+/// reloads the layer through the same path): reported under its own name,
+/// and the focused window's ring pixels move from the plain active color
+/// to the tinted one on the next frame.
+#[test]
+fn a_reload_applies_the_ring_app_tint_to_the_focused_ring() {
+    const BASE: &str = "[layout]\ngap = 20\n[appearance]\nfocus_ring_width = 4\n\
+        focus_ring_active_color = \"#2f5596\"\nbackground_color = \"#f7f2ea\"\n";
+    let mut fixture = Fixture::with_config(BASE);
+    let first = fixture.reload();
+    assert!(refused(&first).is_empty(), "{first:?}");
+    assert_eq!(fixture.state.appearance.focus_ring_app_tint, 0.0);
+    fixture.state.world.handle_event(Event::WindowOpened {
+        id: WindowId(1),
+        info: WindowInfo {
+            app_id: "firefox".into(),
+            ..WindowInfo::default()
+        },
+        output: None,
+        focus: true,
+    });
+    fixture.state.apply();
+    let rect = fixture
+        .state
+        .world
+        .arrange()
+        .get(WindowId(1))
+        .expect("the opened window is placed")
+        .rect;
+    // Two pixels into the 4 px ring, left of the window, halfway down.
+    let (x, y) = (rect.x - 2, rect.y + rect.h / 2);
+    let ring = |fixture: &mut Fixture| {
+        fixture.state.request_render();
+        fixture.state.render();
+        let id = fixture.state.outputs.primary_id().expect("an output");
+        let pixels = fixture
+            .state
+            .backends
+            .get_mut(&id)
+            .expect("a backend")
+            .capture(<[u8]>::to_vec)
+            .expect("a framebuffer readback");
+        crate::compositor::test_support::pixel(&pixels, CANVAS, x, y)
+    };
+    // BGRA.
+    assert_eq!(
+        ring(&mut fixture),
+        [0x96, 0x55, 0x2f, 0xff],
+        "the plain active color"
+    );
+
+    fixture.rewrite(&format!("{BASE}focus_ring_app_tint = 0.25\n"));
+    fixture.state.needs_render = false;
+    let response = fixture.reload();
+    assert_eq!(
+        applied(&response),
+        [field::RING_APP_TINT.to_owned()],
+        "the tint applies under its own name: {response:?}"
+    );
+    assert_eq!(fixture.state.appearance.focus_ring_app_tint, 0.25);
+    assert!(
+        fixture.state.needs_render,
+        "a tint change requests a render"
+    );
+    let accent =
+        scoot_look::app_color::app_accent("firefox", [0xf7, 0xf2, 0xea], [0x2f, 0x55, 0x96])
+            .expect("firefox has an app color")
+            .fill;
+    // The lab's mix: k = round(0.25 * 255) = 64.
+    let mix = |a: u8, b: u8| ((u32::from(a) * 191 + u32::from(b) * 64 + 127) / 255) as u8;
+    assert_eq!(
+        ring(&mut fixture),
+        [
+            mix(0x96, accent[2]),
+            mix(0x55, accent[1]),
+            mix(0x2f, accent[0]),
+            0xff
+        ],
+        "the focused ring takes a quarter of firefox's color"
+    );
+
+    // And back: a second identical reload is silent, a reload to 0 restores.
+    let silent = fixture.reload();
+    assert!(applied(&silent).is_empty(), "{silent:?}");
+    fixture.rewrite(BASE);
+    let back = fixture.reload();
+    assert_eq!(applied(&back), [field::RING_APP_TINT.to_owned()]);
+    assert_eq!(ring(&mut fixture), [0x96, 0x55, 0x2f, 0xff]);
+}

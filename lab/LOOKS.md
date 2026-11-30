@@ -109,11 +109,12 @@ logo. Each is cheap because it touches few pixels, or none per frame.
   searched per look to a readable lightness: the notification tile, halo,
   wash and first button, the notification center's group tile and header
   wash, the launcher's letter tiles and its selected row's wash, and chat
-  avatars in the lab, and (since design-push 2w) a faint share of the
-  focused window's ring (`shape.ring-tint`, 0.25 in Afterglow and Linen).
-  The ring keeps the look's focus color as its base, so it still matches
-  the bar's active workspace and the launcher caret, and takes a hint of
-  whose window it is.
+  avatars in the lab, and (since design-push 2w) a share of the focused
+  window's ring (`shape.ring-tint`: 0.5 in Afterglow, 0.4 in Linen, the
+  strongest each takes before the ring leaves its accent's family: Linen's
+  ink blue turns plum at 0.5). The ring keeps the look's focus color as its
+  base, so it still sits with the bar's active workspace and the launcher
+  caret, and says whose window it is.
 - **One surface language** (native since design-push 2u). Every floating
   surface takes its spacing and radii from `scootui::surface` (twin
   `src/tokens/surface.ts`): an 8 px step, 16 px pad on cards and the
@@ -193,7 +194,7 @@ The wallpaper owns one gradient, lavender to coral to amber
 spec and tested), with a banded poster sun ringed with ripples and swells
 darkening toward the bottom. The accent (`#fd8c60`) is computed from it.
 Dark cards float on it on the one 12 px gap, the focused ring takes a
-quarter of its app's color; the bar is a full-width capsule at
+half its app's color; the bar is a full-width capsule at
 0.8 opacity natively, baked glass (`gap:wallpaper-preblur`) in aspirational.
 
 - Mac: recognizes a vivid wallpaper behind calm dark windows. Gains an

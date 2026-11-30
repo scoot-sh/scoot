@@ -259,6 +259,7 @@ mod field {
     pub const RING_INACTIVE_WIDTH: &str = "appearance.focus_ring_inactive_width";
     pub const RING_ACTIVE: &str = "appearance.focus_ring_active_color";
     pub const RING_INACTIVE: &str = "appearance.focus_ring_inactive_color";
+    pub const RING_APP_TINT: &str = "appearance.focus_ring_app_tint";
     pub const BACKGROUND: &str = "appearance.background_color";
     pub const CORNER_RADIUS: &str = "appearance.corner_radius";
     pub const CORNER_PROFILE: &str = "appearance.corner_profile";
@@ -633,6 +634,7 @@ impl State {
                 || name == field::RING_INACTIVE_WIDTH
                 || name == field::RING_ACTIVE
                 || name == field::RING_INACTIVE
+                || name == field::RING_APP_TINT
                 || name == field::BACKGROUND
                 || name == field::CORNER_RADIUS
                 || name == field::CORNER_PROFILE
@@ -754,6 +756,13 @@ impl State {
         if appearance.focus_ring_inactive_color != live.focus_ring_inactive_color {
             self.appearance.focus_ring_inactive_color = appearance.focus_ring_inactive_color;
             report.applied.push(field::RING_INACTIVE.to_owned());
+            appearance_changed = true;
+        }
+        // Repaints only the focused ring: `Decorations::refresh_focus_tint`
+        // keys its cache on the tint, so the next frame recomputes it.
+        if appearance.focus_ring_app_tint != live.focus_ring_app_tint {
+            self.appearance.focus_ring_app_tint = appearance.focus_ring_app_tint;
+            report.applied.push(field::RING_APP_TINT.to_owned());
             appearance_changed = true;
         }
         if appearance.background_color != live.background_color {

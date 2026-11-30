@@ -145,7 +145,7 @@ fn run_daemon(command: cli::DaemonCommand) -> ExitCode {
     };
     // `margin = "gap"`: the compositor's real gap, asked once here.
     let mut config = config;
-    follow_gap(&mut config);
+    follow_gap(&mut config, None);
     if command.check {
         return match daemon::check(&config) {
             Ok(()) => print_out("ok\n"),
@@ -165,13 +165,15 @@ fn run_daemon(command: cli::DaemonCommand) -> ExitCode {
 }
 
 /// Gives every margin that follows the gap (`margin = "gap"`) the
-/// compositor's layout gap, asked over scoot's socket; without an answer
-/// (no scoot, a scoot predating the field) they keep the shared default
-/// ([`scootui::surface::GAP`]) they were parsed with. Nothing is asked
-/// when no margin follows the gap.
-pub(crate) fn follow_gap(config: &mut config::Config) {
+/// compositor's layout gap, asked over scoot's socket. Without an answer
+/// (no scoot, a scoot predating the field, a busy one) a reload keeps
+/// `last`, the gap the running bar applied, rather than snapping to the
+/// constant; a start with nothing applied yet keeps the shared default
+/// ([`scootui::surface::GAP`]) the margins were parsed with. Nothing is
+/// asked when no margin follows the gap.
+pub(crate) fn follow_gap(config: &mut config::Config, last: Option<u32>) {
     let follows = config.margin_gap || config.outputs.overrides.iter().any(|each| each.margin_gap);
-    if follows && let Some(gap) = scoot::layout_gap() {
+    if follows && let Some(gap) = config::resolve_gap(scoot::layout_gap(), last) {
         config.follow_gap(gap);
     }
 }

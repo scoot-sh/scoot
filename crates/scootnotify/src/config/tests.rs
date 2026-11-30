@@ -302,3 +302,29 @@ fn an_unset_margin_follows_the_layout_gap_bounded_like_margin_px() {
 fn layout_gap_is_never_read_from_the_file() {
     assert!(super::parse(b"layout_gap = 4\n").is_err());
 }
+
+#[test]
+fn a_reload_without_an_answer_keeps_the_running_gap() {
+    // A fresh parse starts at the constant; scoot does not answer; the
+    // running daemon had 20.
+    let fresh = super::parse(b"").unwrap().with_gap(None, Some(20));
+    assert_eq!(fresh.margin(), 20, "not the constant 12");
+    // An answer wins.
+    assert_eq!(
+        super::parse(b"")
+            .unwrap()
+            .with_gap(Some(8), Some(20))
+            .margin(),
+        8
+    );
+    // A start with nothing applied keeps the constant.
+    assert_eq!(
+        super::parse(b"").unwrap().with_gap(None, None).margin(),
+        scootui::surface::GAP
+    );
+    // A set margin_px ignores the gap entirely.
+    let set = super::parse(b"margin_px = 5\n")
+        .unwrap()
+        .with_gap(Some(30), Some(20));
+    assert_eq!((set.margin(), set.layout_gap), (5, scootui::surface::GAP));
+}

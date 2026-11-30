@@ -1349,6 +1349,65 @@ fn a_broken_look_is_nothing_like_its_golden() {
     );
 }
 
+/// `look-apply linen` with a mapped client tints the focused ring by the
+/// client's app color (`shape.ring-tint`, `appearance.focus_ring_app_tint`):
+/// the ring pixel just left of the window, halfway down, is Linen's focus
+/// color mixed toward `scoot-golden`'s app color by the look's own tint,
+/// byte for byte as the lab mixes. Font-independent (no glyph near it), so
+/// it pins the tint on any box, where the golden pins the whole scene.
+#[test]
+fn look_apply_linen_tints_the_focused_ring_with_its_app_color() {
+    let Some(bar_bin) = bar_or_skip() else {
+        return;
+    };
+    let manifest = shipped_looks_dir().join("linen").join("look.toml");
+    let look: toml::Table = std::fs::read_to_string(&manifest)
+        .expect("linen's manifest")
+        .parse()
+        .expect("linen's manifest is TOML");
+    let hex = |key: &str| -> [u8; 3] {
+        let text = look["palette"][key].as_str().expect("a palette color");
+        let byte = |i: usize| u8::from_str_radix(&text[i..i + 2], 16).expect("hex");
+        [byte(1), byte(3), byte(5)]
+    };
+    let (focus, background) = (hex("focus"), hex("background"));
+    let tint = look["shape"]["ring-tint"]
+        .as_float()
+        .expect("linen sets a ring tint");
+    assert!(tint > 0.0, "linen ships a visible tint");
+    let accent = scoot_look::app_color::app_accent("scoot-golden", background, focus)
+        .expect("an app color")
+        .fill;
+    let k = (tint * 255.0).round() as u32;
+    let mix = |a: u8, b: u8| ((u32::from(a) * (255 - k) + u32::from(b) * k + 127) / 255) as u8;
+    let expected = [
+        mix(focus[0], accent[0]),
+        mix(focus[1], accent[1]),
+        mix(focus[2], accent[2]),
+    ];
+
+    let image = render_look("tint", "linen", &shipped_looks_dir(), &bar_bin).expect("a screenshot");
+    let y = image.height / 2;
+    let at = |x: u32| {
+        let i = ((y * image.width + x) * 4) as usize;
+        [image.rgba[i], image.rgba[i + 1], image.rgba[i + 2]]
+    };
+    let left = (0..image.width)
+        .find(|&x| at(x) == [0xFF, 0x00, 0xFF])
+        .expect("the magenta window is on screen");
+    assert!(left >= 2, "room for the ring left of the window");
+    let ring = at(left - 1);
+    let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= TOLERANCE);
+    assert!(
+        near(ring, expected),
+        "the focused ring is {ring:?}, want linen's focus {focus:?} tinted {tint} toward {accent:?} = {expected:?}"
+    );
+    assert!(
+        !near(ring, focus),
+        "the ring is the plain focus color: the tint never applied"
+    );
+}
+
 /// Copies `source` (a look dir) to `target`, file by file, so the broken
 /// look keeps the image wallpaper and every other token of its parent.
 fn copy_dir(source: &Path, target: &Path) {

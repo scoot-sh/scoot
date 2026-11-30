@@ -44,8 +44,12 @@ impl FocusTintKey {
     }
 }
 
-/// FNV-1a over the app id's bytes: a cache key, not a security boundary
-/// (a collision costs one frame of a stale tint until focus moves).
+/// FNV-1a over the app id's bytes: a cache key, not a security boundary.
+/// A collision only matters when the focused window renames its app id to
+/// another id with the same 64-bit hash: its ring then keeps the old app's
+/// tint until some other part of the key changes (focus moves, or a reload
+/// changes the tint, the active color or the background). Nothing worse
+/// than a ring color is at stake.
 fn tint_hash(app_id: &str) -> u64 {
     app_id.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)

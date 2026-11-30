@@ -815,6 +815,7 @@ where
         Some(state.frame_arrangement())
     };
     let now = std::time::Instant::now();
+    super::settle_focus_tint(state, arrangement.as_ref());
     let ring = ring_elements(
         &mut state.decorations,
         &state.appearance,

@@ -10,7 +10,7 @@ Every request, `type` vs `key`, and what the replies carry. All of these work as
 | Request | What it does |
 | --- | --- |
 | `version` | Version and IPC protocol of the running compositor — needs a session. `scoot --version` answers locally with no session (`scoot <version> (ipc protocol <N>)`). `<version>` is the release (`0.2.1`), or the last release plus commits since (`0.2.1+14.g615608c`); the reply's `version` field carries the same string. Compare the protocol number, not the version. |
-| `outputs` | Every output's name, rectangle, usable rectangle, scale and power state. |
+| `outputs` | Every output's name, rectangle, usable rectangle, scale, power state and the layout gap. |
 | `windows` | Every window: id, app id, title, icon, output, workspace, adoption, focus, popup grab. |
 | `keyboard` | The active keyboard layout's name and index — what a layout indicator shows, and which layout the next `type` will produce. |
 | `locked` | Whether the session is locked — the side-effect-free lock probe, answered locked or not (`{"type":"locked","locked":false}`). What tells an agent whether injected input would reach the lock screen instead of the desktop. |
@@ -125,6 +125,7 @@ for its modifier only when no key on the layout can hold it.
 | `scale` | This output's own scale. Outputs need not share one (see [`[[outputs]]`](../scoot/outputs.md)); `rect` and `usable` are logical, screenshots are physical. |
 | `powered` | Whether the output is powered on — `false` while `output-power` (or `wlopm` over `zwlr_output_power_v1`) has it switched off. A powered-off output does no render work and takes no screenshots (refused, naming the recovery). |
 | `live` | Whether the output is currently driven — `false` while a `--tty` session has lost DRM master (usually a VT switch seatd failed to re-acquire master for; see [VT switching](../scoot/backends.md#hotplug-vt-switching-captures)). Always `true` off `--tty`, and on servers predating the field. The composited frame outlives master, so a screenshot of a `live: false` output is stale. |
+| `gap` | The layout gap in logical pixels (`[layout] gap`, the same on every output): between windows, around them and under a bar. What scootbar's `margin = "gap"` and scootnotify's unset `margin_px` read, so a third-party bar can sit on the same grid. Absent from a server predating the field; `0` means no gaps. |
 
 **`windows`**, one entry per window, in layout order:
 
@@ -225,12 +226,12 @@ Every `ok` reply also carries a **`locked` field**: the session-lock state it wa
 built under. An agent typing a password over IPC learns the unlock landed
 from the next reply.
 
-`locked`, `usable`, `scale`, `icon`, `popup_grab`, `fullscreen`,
+`locked`, `usable`, `scale`, `gap`, `icon`, `popup_grab`, `fullscreen`,
 `maximized` and `floating` are additive and defaulted: an older server omits them, with no `PROTOCOL_VERSION`
 bump, so read each asymmetrically. `locked: true`,
 `popup_grab: true`, `fullscreen: true`, `maximized: true` and `floating: true` are always truthful, while `false` means "no, *or* a
 server predating the field"; an all-zero `usable` means the same (fall back
-to `rect`), and a missing `scale` decodes as `1.0`.
+to `rect`), a missing `scale` decodes as `1.0`, and a missing `gap` means the server predates it (use your own default; scoot's is 12).
 
 **`reloaded`**, the answer to `reload`, is a new reply variant, not a
 defaulted field, and moved `PROTOCOL_VERSION` 2 → 3. An older client handed

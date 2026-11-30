@@ -187,7 +187,7 @@ fn load_or_defaults(path: &std::path::Path) -> Result<Config, String> {
         Err(error) => return Err(format!("cannot read {}: {error}", path.display())),
         Ok(bytes) => config::parse(&bytes)?,
     };
-    Ok(config.follow_gap())
+    Ok(config.follow_gap(None))
 }
 
 /// Where the id reservation lives:
