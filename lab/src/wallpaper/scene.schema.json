@@ -6945,6 +6945,1021 @@
                 "maximum": 1
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "A fragment-shader field over the canvas or a band of it, from a curated program: warp: domain-warped noise: marbled smoke and silk (scale, warp, octaves, contrast, angle, stretch); contours: topographic lines over warped noise: the last color draws the lines (lines, lineWidth, warp, octaves); caustics: light caustics on a pool floor (scale, warp, contrast); mesh: a gradient mesh: one soft point of each color, blended and warped (warp, contrast: how crisp the blend is). Colors are a ramp of roles. Seeded and deterministic; drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 2 GL layers. CPU: moderate.",
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "shader"
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "program": {
+                "description": "which program",
+                "default": "warp",
+                "enum": [
+                  "warp",
+                  "contours",
+                  "caustics",
+                  "mesh"
+                ]
+              },
+              "colors": {
+                "description": "the ramp, low to high (contours: the last color draws the lines; mesh: one point per color)",
+                "default": [
+                  "sky-top",
+                  "sky-mid",
+                  "horizon",
+                  "glow"
+                ],
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 5,
+                "items": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "sky-top",
+                        "sky-mid",
+                        "horizon",
+                        "glow",
+                        "sun",
+                        "sun-low",
+                        "haze",
+                        "far",
+                        "mid",
+                        "near",
+                        "ground",
+                        "accent",
+                        "accent-2",
+                        "ink",
+                        "star",
+                        "paper",
+                        "bg",
+                        "fg",
+                        "white",
+                        "black",
+                        "red",
+                        "green",
+                        "yellow",
+                        "blue",
+                        "magenta",
+                        "cyan"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "mix",
+                        "t"
+                      ],
+                      "properties": {
+                        "mix": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": {
+                            "enum": [
+                              "sky-top",
+                              "sky-mid",
+                              "horizon",
+                              "glow",
+                              "sun",
+                              "sun-low",
+                              "haze",
+                              "far",
+                              "mid",
+                              "near",
+                              "ground",
+                              "accent",
+                              "accent-2",
+                              "ink",
+                              "star",
+                              "paper",
+                              "bg",
+                              "fg",
+                              "white",
+                              "black",
+                              "red",
+                              "green",
+                              "yellow",
+                              "blue",
+                              "magenta",
+                              "cyan"
+                            ]
+                          }
+                        },
+                        "t": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "scale": {
+                "description": "features across the canvas width",
+                "default": 2.2,
+                "type": "number",
+                "minimum": 0.2,
+                "maximum": 12
+              },
+              "warp": {
+                "description": "how far the noise folds into itself",
+                "default": 0.8,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 2
+              },
+              "octaves": {
+                "description": "noise detail (each octave costs: see the cost line)",
+                "default": 4,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 6
+              },
+              "angle": {
+                "description": "direction of the stretch, degrees",
+                "default": 0,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 360
+              },
+              "stretch": {
+                "description": "stretch along the angle (> 1 streaks)",
+                "default": 1,
+                "type": "number",
+                "minimum": 0.25,
+                "maximum": 4
+              },
+              "contrast": {
+                "description": "how hard the ramp is driven (mesh: how crisp the blend is)",
+                "default": 1,
+                "type": "number",
+                "minimum": 0.2,
+                "maximum": 3
+              },
+              "lines": {
+                "description": "contours: lines across the value range",
+                "default": 18,
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 80
+              },
+              "lineWidth": {
+                "description": "contours: line width, px at 1080p",
+                "default": 1.2,
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 6
+              },
+              "top": {
+                "description": "top of the band it covers",
+                "default": 0,
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": -0.5,
+                    "maximum": 1.5
+                  },
+                  {
+                    "enum": [
+                      "focus",
+                      "horizon",
+                      "bar"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "at",
+                      "d"
+                    ],
+                    "properties": {
+                      "at": {
+                        "enum": [
+                          "focus",
+                          "horizon",
+                          "bar"
+                        ]
+                      },
+                      "d": {
+                        "type": "number",
+                        "minimum": -1,
+                        "maximum": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "bottom": {
+                "description": "bottom of the band",
+                "default": 1,
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": -0.5,
+                    "maximum": 1.5
+                  },
+                  {
+                    "enum": [
+                      "focus",
+                      "horizon",
+                      "bar"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "at",
+                      "d"
+                    ],
+                    "properties": {
+                      "at": {
+                        "enum": [
+                          "focus",
+                          "horizon",
+                          "bar"
+                        ]
+                      },
+                      "d": {
+                        "type": "number",
+                        "minimum": -1,
+                        "maximum": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "feather": {
+                "description": "soft edge at the band's top and bottom, px",
+                "default": 0,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 600
+              },
+              "opacity": {
+                "description": "opacity",
+                "default": 1,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A 3D heightfield seen from a low camera (three.js): seeded ridged noise flattened into plains near the camera and carved into a valley toward a point on screen, shaded solid, as a wireframe grid or with contour lines, lit from one side and fading into fog at the horizon. Its sky is transparent, so the layers before it show above the land. Drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 2 GL layers. CPU: expensive.",
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "terrain3d"
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "style": {
+                "description": "solid: shaded land; wireframe: a lit grid over a dim fill; contour: height lines over shaded land",
+                "default": "solid",
+                "enum": [
+                  "solid",
+                  "wireframe",
+                  "contour"
+                ]
+              },
+              "horizon": {
+                "description": "where the flat ground's vanishing line falls (the camera pitches to put it there)",
+                "default": "horizon",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": -0.5,
+                    "maximum": 1.5
+                  },
+                  {
+                    "enum": [
+                      "focus",
+                      "horizon",
+                      "bar"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "at",
+                      "d"
+                    ],
+                    "properties": {
+                      "at": {
+                        "enum": [
+                          "focus",
+                          "horizon",
+                          "bar"
+                        ]
+                      },
+                      "d": {
+                        "type": "number",
+                        "minimum": -1,
+                        "maximum": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "fov": {
+                "description": "vertical field of view, degrees",
+                "default": 55,
+                "type": "number",
+                "minimum": 20,
+                "maximum": 100
+              },
+              "height": {
+                "description": "camera height above the ground in front of it",
+                "default": 1.6,
+                "type": "number",
+                "minimum": 0.1,
+                "maximum": 20
+              },
+              "depth": {
+                "description": "how far the land reaches",
+                "default": 70,
+                "type": "number",
+                "minimum": 10,
+                "maximum": 200
+              },
+              "amp": {
+                "description": "mountain height",
+                "default": 9,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 40
+              },
+              "scale": {
+                "description": "feature size (larger: broader mountains)",
+                "default": 14,
+                "type": "number",
+                "minimum": 2,
+                "maximum": 80
+              },
+              "octaves": {
+                "description": "detail",
+                "default": 5,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8
+              },
+              "ridged": {
+                "description": "0 rolling hills .. 1 sharp ridges",
+                "default": 0.6,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "plains": {
+                "description": "how flat the land is near the camera",
+                "default": 0.6,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "valley": {
+                "description": "depth of a valley running toward valleyAt",
+                "default": 0.6,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "valleyAt": {
+                "description": "where the valley runs to",
+                "default": "focus",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": -0.5,
+                    "maximum": 1.5
+                  },
+                  {
+                    "enum": [
+                      "focus",
+                      "horizon",
+                      "bar"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "at",
+                      "d"
+                    ],
+                    "properties": {
+                      "at": {
+                        "enum": [
+                          "focus",
+                          "horizon",
+                          "bar"
+                        ]
+                      },
+                      "d": {
+                        "type": "number",
+                        "minimum": -1,
+                        "maximum": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "detail": {
+                "description": "grid resolution per side (cost: see the cost line)",
+                "default": 220,
+                "type": "integer",
+                "minimum": 32,
+                "maximum": 400
+              },
+              "facets": {
+                "description": "flat-shaded facets (a low-poly look)",
+                "default": false,
+                "type": "boolean"
+              },
+              "low": {
+                "description": "the land's lowest color",
+                "default": "ground",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mix",
+                      "t"
+                    ],
+                    "properties": {
+                      "mix": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "enum": [
+                            "sky-top",
+                            "sky-mid",
+                            "horizon",
+                            "glow",
+                            "sun",
+                            "sun-low",
+                            "haze",
+                            "far",
+                            "mid",
+                            "near",
+                            "ground",
+                            "accent",
+                            "accent-2",
+                            "ink",
+                            "star",
+                            "paper",
+                            "bg",
+                            "fg",
+                            "white",
+                            "black",
+                            "red",
+                            "green",
+                            "yellow",
+                            "blue",
+                            "magenta",
+                            "cyan"
+                          ]
+                        }
+                      },
+                      "t": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "high": {
+                "description": "the land's highest color",
+                "default": "far",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mix",
+                      "t"
+                    ],
+                    "properties": {
+                      "mix": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "enum": [
+                            "sky-top",
+                            "sky-mid",
+                            "horizon",
+                            "glow",
+                            "sun",
+                            "sun-low",
+                            "haze",
+                            "far",
+                            "mid",
+                            "near",
+                            "ground",
+                            "accent",
+                            "accent-2",
+                            "ink",
+                            "star",
+                            "paper",
+                            "bg",
+                            "fg",
+                            "white",
+                            "black",
+                            "red",
+                            "green",
+                            "yellow",
+                            "blue",
+                            "magenta",
+                            "cyan"
+                          ]
+                        }
+                      },
+                      "t": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "snow": {
+                "description": "snow on high, gentle slopes, or none",
+                "default": "none",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mix",
+                      "t"
+                    ],
+                    "properties": {
+                      "mix": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "enum": [
+                            "sky-top",
+                            "sky-mid",
+                            "horizon",
+                            "glow",
+                            "sun",
+                            "sun-low",
+                            "haze",
+                            "far",
+                            "mid",
+                            "near",
+                            "ground",
+                            "accent",
+                            "accent-2",
+                            "ink",
+                            "star",
+                            "paper",
+                            "bg",
+                            "fg",
+                            "white",
+                            "black",
+                            "red",
+                            "green",
+                            "yellow",
+                            "blue",
+                            "magenta",
+                            "cyan"
+                          ]
+                        }
+                      },
+                      "t": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  },
+                  {
+                    "const": "none"
+                  }
+                ]
+              },
+              "line": {
+                "description": "wireframe and contour line color",
+                "default": "accent",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mix",
+                      "t"
+                    ],
+                    "properties": {
+                      "mix": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "enum": [
+                            "sky-top",
+                            "sky-mid",
+                            "horizon",
+                            "glow",
+                            "sun",
+                            "sun-low",
+                            "haze",
+                            "far",
+                            "mid",
+                            "near",
+                            "ground",
+                            "accent",
+                            "accent-2",
+                            "ink",
+                            "star",
+                            "paper",
+                            "bg",
+                            "fg",
+                            "white",
+                            "black",
+                            "red",
+                            "green",
+                            "yellow",
+                            "blue",
+                            "magenta",
+                            "cyan"
+                          ]
+                        }
+                      },
+                      "t": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "lit": {
+                "description": "the light's tint on sunlit slopes",
+                "default": "glow",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mix",
+                      "t"
+                    ],
+                    "properties": {
+                      "mix": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "enum": [
+                            "sky-top",
+                            "sky-mid",
+                            "horizon",
+                            "glow",
+                            "sun",
+                            "sun-low",
+                            "haze",
+                            "far",
+                            "mid",
+                            "near",
+                            "ground",
+                            "accent",
+                            "accent-2",
+                            "ink",
+                            "star",
+                            "paper",
+                            "bg",
+                            "fg",
+                            "white",
+                            "black",
+                            "red",
+                            "green",
+                            "yellow",
+                            "blue",
+                            "magenta",
+                            "cyan"
+                          ]
+                        }
+                      },
+                      "t": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "fogColor": {
+                "description": "the fog (match the sky at the horizon)",
+                "default": "horizon",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mix",
+                      "t"
+                    ],
+                    "properties": {
+                      "mix": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "enum": [
+                            "sky-top",
+                            "sky-mid",
+                            "horizon",
+                            "glow",
+                            "sun",
+                            "sun-low",
+                            "haze",
+                            "far",
+                            "mid",
+                            "near",
+                            "ground",
+                            "accent",
+                            "accent-2",
+                            "ink",
+                            "star",
+                            "paper",
+                            "bg",
+                            "fg",
+                            "white",
+                            "black",
+                            "red",
+                            "green",
+                            "yellow",
+                            "blue",
+                            "magenta",
+                            "cyan"
+                          ]
+                        }
+                      },
+                      "t": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "fog": {
+                "description": "fog density toward the horizon",
+                "default": 0.55,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "azimuth": {
+                "description": "light direction from straight ahead, degrees (0: backlit)",
+                "default": -40,
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              },
+              "elevation": {
+                "description": "light height, degrees",
+                "default": 22,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 90
+              },
+              "grid": {
+                "description": "wireframe spacing, or the contour interval in height units",
+                "default": 1.4,
+                "type": "number",
+                "minimum": 0.2,
+                "maximum": 10
+              },
+              "lineWidth": {
+                "description": "line width, px at 1080p",
+                "default": 1.2,
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 4
+              },
+              "opacity": {
+                "description": "opacity",
+                "default": 1,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
           }
         ]
       }

@@ -1,0 +1,353 @@
+// The WebGL renderer behind the shader and terrain3d layers: three.js with
+// raw GLSL ES 3.00 materials (three manages the context, programs, buffers
+// and the camera; every pixel's math is ours, in programs.ts and below).
+// One renderer and one canvas serve every job, so a scene never holds more
+// than one WebGL context. Browser only: the lab imports this lazily
+// (bitmaps.ts), and scripts/wallpapers.cjs bundles it into its page.
+//
+// Deterministic: no clock, no Math.random; the drawing buffer is preserved
+// for the readback; MSAA is fixed at the context's default; colors go in as
+// the hex the scene resolved (sRGB, no color management), so a job draws the
+// same pixels every time in one browser build.
+
+import {
+  BufferAttribute,
+  BufferGeometry,
+  GLSL3,
+  Matrix2,
+  Mesh,
+  OrthographicCamera,
+  PerspectiveCamera,
+  RawShaderMaterial,
+  Scene,
+  Vector3,
+  WebGLRenderer,
+  type IUniform,
+} from "three"
+import { FULLSCREEN_VERTEX, PRELUDE, fragmentSource, type Program } from "./programs.ts"
+import { pitchFor, terrainMesh } from "./terrain.ts"
+import type { GlJob, ShaderJob, TerrainJob } from "./jobs.ts"
+
+/** The encoding of a job's bitmap: lossy WebP at this quality, alpha kept (lossless). */
+export const BITMAP_QUALITY = 0.95
+
+let renderer: WebGLRenderer | null = null
+let lost = false
+const shaderMaterials = new Map<Program, RawShaderMaterial>()
+const terrainMaterials = new Map<boolean, RawShaderMaterial>()
+let triangle: BufferGeometry | null = null
+// Programs drawn once already (their pipeline is compiled), by kind and variant.
+const warmed = new Set<string>()
+
+function dropRenderer() {
+  for (const m of shaderMaterials.values()) m.dispose()
+  for (const m of terrainMaterials.values()) m.dispose()
+  shaderMaterials.clear()
+  terrainMaterials.clear()
+  warmed.clear()
+  triangle?.dispose()
+  triangle = null
+  try {
+    renderer?.dispose()
+  } catch {
+    /* already gone */
+  }
+  renderer = null
+}
+
+/** The shared renderer, made on first use; throws a sentence when the browser has no WebGL2. */
+function getRenderer(): WebGLRenderer {
+  if (renderer && !lost) return renderer
+  dropRenderer()
+  lost = false
+  const canvas = document.createElement("canvas")
+  canvas.width = 1
+  canvas.height = 1
+  const probe = canvas.getContext("webgl2", { alpha: true, antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: true, powerPreference: "low-power" })
+  if (!probe) throw new Error("this browser has no WebGL2 (shader and terrain3d layers need it)")
+  canvas.addEventListener("webglcontextlost", (e) => {
+    e.preventDefault()
+    lost = true
+  })
+  try {
+    renderer = new WebGLRenderer({ canvas, context: probe, alpha: true, antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: true })
+  } catch (e) {
+    throw new Error(`WebGL2 failed to start: ${(e as Error)?.message ?? String(e)}`)
+  }
+  renderer.setPixelRatio(1)
+  renderer.autoClear = true
+  renderer.setClearColor(0x000000, 0)
+  // Our shaders write sRGB values directly: no tone mapping or color conversion.
+  renderer.toneMapping = 0
+  return renderer
+}
+
+/** Whether this browser can draw GL layers (makes the shared context once). */
+export function glAvailable(): boolean {
+  try {
+    getRenderer()
+    return true
+  } catch {
+    return false
+  }
+}
+
+const rgb = (hex: string): [number, number, number] => {
+  const n = parseInt(hex.slice(1), 16)
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]
+}
+const vec = (hex: string) => new Vector3(...rgb(hex))
+
+function shaderMaterial(program: Program): RawShaderMaterial {
+  let m = shaderMaterials.get(program)
+  if (!m) {
+    const uniforms: Record<string, IUniform> = {}
+    for (const k of ["uSeed", "uRes", "uK", "uW", "uH", "uColors", "uCount", "uScale", "uWarp", "uOctaves", "uRot", "uContrast", "uLines", "uLineWidth", "uTop", "uBottom", "uFeather", "uOpacity"]) uniforms[k] = { value: 0 }
+    m = new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: FULLSCREEN_VERTEX, fragmentShader: fragmentSource(program), uniforms, depthTest: false, depthWrite: false, transparent: false })
+    shaderMaterials.set(program, m)
+  }
+  return m
+}
+
+function drawShader(r: WebGLRenderer, job: ShaderJob) {
+  const m = shaderMaterial(job.program)
+  const colors = new Float32Array(15)
+  job.colors.slice(0, 5).forEach((c, i) => colors.set(rgb(c), i * 3))
+  const u = m.uniforms
+  const set = (k: string, v: unknown) => (u[k]!.value = v)
+  set("uSeed", job.seed >>> 0)
+  set("uRes", [job.w, job.h])
+  set("uK", job.w / job.W)
+  set("uW", job.W)
+  set("uH", job.H)
+  set("uColors", colors)
+  set("uCount", Math.min(5, job.colors.length))
+  set("uScale", job.scale)
+  set("uWarp", job.warp)
+  set("uOctaves", job.octaves)
+  // The angle's turn and the stretch, folded into one matrix here rather than per pixel.
+  const a = (job.angle * Math.PI) / 180
+  const s = Math.sqrt(job.stretch)
+  set("uRot", new Matrix2().set(Math.cos(a) / s, -Math.sin(a) / s, Math.sin(a) * s, Math.cos(a) * s))
+  set("uContrast", job.contrast)
+  set("uLines", job.lines)
+  set("uLineWidth", job.lineWidth)
+  set("uTop", job.top)
+  set("uBottom", job.bottom)
+  set("uFeather", job.feather)
+  set("uOpacity", job.opacity)
+  if (!triangle) {
+    triangle = new BufferGeometry()
+    triangle.setAttribute("position", new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3))
+  }
+  const mesh = new Mesh(triangle, m)
+  mesh.frustumCulled = false
+  const scene = new Scene()
+  scene.add(mesh)
+  r.render(scene, new OrthographicCamera(-1, 1, 1, -1, 0, 1))
+}
+
+const TERRAIN_VERTEX = `
+in vec3 position;
+in vec3 normal;
+uniform mat4 modelViewMatrix;
+uniform mat4 projectionMatrix;
+out vec3 vWorld;
+out vec3 vNormal;
+out float vDist;
+void main() {
+  vWorld = position;
+  vNormal = normal;
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vDist = -mv.z;
+  gl_Position = projectionMatrix * mv;
+}
+`
+
+const TERRAIN_FRAGMENT = (facets: boolean) => `${facets ? "#define FACETS\n" : ""}${PRELUDE}
+uniform vec3 uLow;
+uniform vec3 uHigh;
+uniform vec3 uSnow;
+uniform float uHasSnow;
+uniform vec3 uLine;
+uniform vec3 uLit;
+uniform vec3 uFog;
+uniform float uFogD;
+uniform float uTop;
+uniform float uDepth;
+uniform float uGrid;
+uniform float uLineWidth;
+uniform float uOpacity;
+uniform vec3 uLightDir;
+uniform int uStyle;
+in vec3 vWorld;
+in vec3 vNormal;
+in float vDist;
+out vec4 outColor;
+
+// Anti-aliased lines of \`width\` px where \`x\` crosses a whole number, fading
+// out where they would crowd closer than a few px (no moire far away).
+float lines(vec2 x, float width) {
+  vec2 fw = max(fwidth(x), vec2(1e-5));
+  vec2 d = abs(fract(x - 0.5) - 0.5) / fw;
+  vec2 l = (1.0 - smoothstep(width * 0.5 - 0.5, width * 0.5 + 0.5, d)) * (1.0 - smoothstep(0.12, 0.4, fw));
+  return max(l.x, l.y);
+}
+
+void main() {
+#ifdef FACETS
+  vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+  if (n.y < 0.0) n = -n;
+#else
+  vec3 n = normalize(vNormal);
+#endif
+  float ht = clamp(vWorld.y / max(uTop, 1e-3), 0.0, 1.0);
+  vec3 base = mix(uLow, uHigh, smoothstep(0.0, 1.0, ht));
+  float slope = 1.0 - n.y;
+  if (uHasSnow > 0.5) base = mix(base, uSnow, smoothstep(0.5, 0.72, ht) * (1.0 - smoothstep(0.3, 0.55, slope)));
+  float diff = max(dot(n, uLightDir), 0.0);
+  vec3 c = base * mix(vec3(0.42), vec3(0.3) + 0.9 * uLit, diff);
+  if (uStyle == 1) {
+    // Wireframe: a world-aligned grid, lit like a neon trace over a dim fill.
+    // Offset half a cell: no line runs straight up the middle of the screen.
+    float l = lines(vWorld.xz / uGrid + 0.5, uLineWidth);
+    c = mix(base * mix(0.72, 1.0, diff), uLine, l);
+  } else if (uStyle == 2) {
+    // Contour: a line every \`grid\` units of height.
+    float l = lines(vec2(vWorld.y / uGrid, 0.5), uLineWidth);
+    c = mix(c, uLine, l * 0.9);
+  }
+  float f = 1.0 - exp(-pow(vDist / uDepth * uFogD * 2.6, 2.0));
+  c = mix(c, uFog, f);
+  float a = uOpacity * (1.0 - smoothstep(0.88 * uDepth, uDepth, vDist));
+  c += (hash01(ivec2(gl_FragCoord.xy) + ivec2(7919, 104729)) - 0.5) / 255.0;
+  outColor = vec4(clamp(c, 0.0, 1.0) * a, a);
+}
+`
+
+function terrainMaterial(facets: boolean): RawShaderMaterial {
+  let m = terrainMaterials.get(facets)
+  if (!m) {
+    const uniforms: Record<string, IUniform> = {}
+    for (const k of ["uSeed", "uLow", "uHigh", "uSnow", "uHasSnow", "uLine", "uLit", "uFog", "uFogD", "uTop", "uDepth", "uGrid", "uLineWidth", "uOpacity", "uLightDir", "uStyle"]) uniforms[k] = { value: 0 }
+    m = new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: TERRAIN_VERTEX, fragmentShader: TERRAIN_FRAGMENT(facets), uniforms, depthTest: true, depthWrite: true })
+    terrainMaterials.set(facets, m)
+  }
+  return m
+}
+
+function drawTerrain(r: WebGLRenderer, job: TerrainJob) {
+  const mesh = terrainMesh(job)
+  const geometry = new BufferGeometry()
+  try {
+    geometry.setAttribute("position", new BufferAttribute(mesh.positions, 3))
+    geometry.setIndex(new BufferAttribute(mesh.indices, 1))
+    geometry.computeVertexNormals()
+    const m = terrainMaterial(job.facets)
+    const u = m.uniforms
+    const set = (k: string, v: unknown) => (u[k]!.value = v)
+    const az = (job.azimuth * Math.PI) / 180
+    const el = (job.elevation * Math.PI) / 180
+    set("uSeed", job.seed >>> 0)
+    set("uLow", vec(job.low))
+    set("uHigh", vec(job.high))
+    set("uSnow", vec(job.snow ?? job.high))
+    set("uHasSnow", job.snow ? 1 : 0)
+    set("uLine", vec(job.line))
+    set("uLit", vec(job.lit))
+    set("uFog", vec(job.fogColor))
+    set("uFogD", job.fog)
+    set("uTop", Math.max(mesh.top, 1e-3))
+    set("uDepth", job.depth)
+    set("uGrid", job.grid)
+    set("uLineWidth", job.lineWidth)
+    set("uOpacity", job.opacity)
+    set("uLightDir", new Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).normalize())
+    set("uStyle", job.style === "wireframe" ? 1 : job.style === "contour" ? 2 : 0)
+    const aspect = job.w / job.h
+    const camera = new PerspectiveCamera(job.fov, aspect, 0.05, job.depth * 1.2)
+    // Never inside a hill: stand the camera on the ground in front of it.
+    let ground = 0
+    const n = job.detail
+    for (let row = 0; row <= Math.min(2, n); row++) ground = Math.max(ground, mesh.positions[(row * (n + 1) + (n >> 1)) * 3 + 1]!)
+    camera.position.set(0, job.height + ground, 0)
+    camera.rotation.set(pitchFor(job.horizon / job.H, job.fov), 0, 0, "YXZ")
+    const scene = new Scene()
+    const object = new Mesh(geometry, m)
+    object.frustumCulled = false
+    scene.add(object)
+    r.render(scene, camera)
+  } finally {
+    geometry.dispose()
+  }
+}
+
+function drawAt(r: WebGLRenderer, job: GlJob) {
+  // Resizing reallocates the drawing buffer (and its multisampled copy): only when the size changes.
+  const c = r.domElement
+  if (c.width !== job.w || c.height !== job.h) r.setSize(job.w, job.h, false)
+  r.clear()
+  if (job.kind === "shader") drawShader(r, job)
+  else drawTerrain(r, job)
+  const gl = r.getContext()
+  // A one-pixel readback forces the draw, so the timing covers it.
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
+  if (lost || gl.isContextLost()) throw new Error("the WebGL context was lost while drawing")
+}
+
+/**
+ * Draw a job on the shared canvas at its output size, timed: the part that
+ * blocks the page. A program's first use in a session compiles it on a tiny
+ * draw first (`compileMs`), a fixed cost outside the scene's estimate.
+ * Returns the canvas, valid until the next draw.
+ */
+export function drawJobSync(job: GlJob): { canvas: HTMLCanvasElement; ms: number; compileMs: number } {
+  const r = getRenderer()
+  const max = r.capabilities.maxTextureSize
+  if (job.w > max || job.h > max) throw new Error(`${job.w}x${job.h} is larger than this WebGL's ${max} px limit`)
+  let compileMs = 0
+  const variant = job.kind === "shader" ? `shader:${job.program}` : `terrain:${job.facets}`
+  if (!warmed.has(variant)) {
+    const t = performance.now()
+    drawAt(r, job.kind === "shader" ? { ...job, w: 4, h: 4 } : { ...job, w: 4, h: 4, detail: 2 })
+    compileMs = performance.now() - t
+    warmed.add(variant)
+  }
+  const t0 = performance.now()
+  drawAt(r, job)
+  return { canvas: r.domElement, ms: performance.now() - t0, compileMs }
+}
+
+/** The canvas's pixels as a WebP data URL (encoded off the main thread). */
+export function encodeCanvas(canvas: HTMLCanvasElement): Promise<string> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) return reject(new Error("the GL bitmap could not be encoded"))
+        const fr = new FileReader()
+        fr.onload = () => (typeof fr.result === "string" ? resolve(fr.result) : reject(new Error("the GL bitmap could not be read")))
+        fr.onerror = () => reject(new Error("the GL bitmap could not be read"))
+        fr.readAsDataURL(blob)
+      },
+      "image/webp",
+      BITMAP_QUALITY,
+    )
+  })
+}
+
+/** Draw a job and encode it: its data URL, and how long the draw (and a first compile) blocked the page. */
+export async function drawJob(job: GlJob): Promise<{ url: string; ms: number; compileMs: number }> {
+  const { canvas, ms, compileMs } = drawJobSync(job)
+  // toBlob snapshots the canvas when called, so the next job may draw at once.
+  const url = await encodeCanvas(canvas)
+  return { url, ms, compileMs }
+}
+
+/** Raw RGBA of a job (the determinism check), top row first. */
+export function jobPixels(job: GlJob): Uint8Array {
+  const { canvas } = drawJobSync(job)
+  const gl = getRenderer().getContext()
+  const px = new Uint8Array(canvas.width * canvas.height * 4)
+  gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, px)
+  return px
+}

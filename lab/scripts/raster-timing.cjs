@@ -34,6 +34,15 @@
 //   halftone_water2       2.7     156-196  538-552 / 668-840      233-317 / 233-250   179 / 85
 //   hearth (preset)       1.19    67-99    378-482 / 633-680      134-150 / 150       136 / 84
 //   reload with blobs8 saved: 1498-2098 ms to the stage showing its bitmap.
+// With the WebGL layers, recorded 2026-11-30 (8 vCPU box shared with cargo
+// builds, headless Chrome 151, WebGL on SwiftShader; `raw` includes the GL
+// draws):
+//   spec              raster  raw   compose asp / nat   longest asp / nat   switch max asp / nat
+//   blobs8            8.32    605   1063 / 979          599 / 699           67 / 46
+//   warp6_ridges      8.16    430   1033 / 965          500 / 450           67 / 48
+//   terrain400_sun    7.79    418   881 / 907           433 / 417           56 / 46
+//   silk (library)    6.87    321   959 / 1084          300 / 317           60 / 53
+//   hearth (preset)   2.98    59    400 / 369           93 / 99             74 / 40
 // Before (live SVG paint, no raster budget), the reviewer's runs: twelve
 // such blobs took 6-12 s per switch, plus two mirroring water layers 18-65 s
 // per switch and a 7.9 s reload; hearth 27-462 ms per switch.
@@ -55,6 +64,11 @@ const SPECS = {
   blobs9: { version: 1, layers: Array.from({ length: 9 }, (_, i) => blob(i / 9)) },
   blobs12_water2: { version: 1, layers: [...Array.from({ length: 12 }, (_, i) => blob(i / 12)), W, W] },
   hearth: null,
+  // WebGL layers (WebGL on SwiftShader on a box with no GPU): the heaviest
+  // of each near the budget, and a library scene. `raw` adds the GL draws.
+  warp6_ridges: { version: 1, layers: [{ type: "sky" }, { type: "shader", program: "warp", octaves: 6 }, { type: "ridges" }] },
+  terrain400_sun: { version: 1, layers: [{ type: "sky" }, { type: "sun" }, { type: "terrain3d", detail: 400, octaves: 8, ridged: 1 }] },
+  silk: "silk",
 }
 
 async function main() {
@@ -82,23 +96,40 @@ async function main() {
         return ok()
       }
       L.applyLook("hearth", "a", { fresh: true })
-      const scene = spec ?? L.presetScene("hearth").scene
+      const scene = typeof spec === "string" ? L.presetScene(spec).scene : (spec ?? L.presetScene("hearth").scene)
       const v = L.validateWallpaper(scene)
       if (!v.ok) return { refused: v.errors.join("; "), raster: v.raster }
-      // One raw raster of the SVG (what the budget models).
+      // One raw raster of the SVG (what the budget models), after its GL
+      // layers' draws (timed too, each after its program compiled once).
       const R = await import("/src/wallpaper/render.ts")
       const P = await import("/src/wallpaper/palette.ts")
+      const G = await import("/src/wallpaper/gl/draw.ts")
+      const J = await import("/src/wallpaper/gl/jobs.ts")
       const pal = P.derivePalette({ background: "#14161c", foreground: "#e6e1d6", accent: "#e0a458", polarity: "dark" })
+      const geo = R.defaultGeometry(1920, 1080)
+      let rendered = R.renderSpec(v.spec, pal, geo)
+      let glMs = 0
+      if (rendered.gl.jobs.length) {
+        const bitmaps = new Map()
+        for (const job of rendered.gl.jobs) {
+          const d = G.drawJobSync(job)
+          glMs += d.ms
+          bitmaps.set(J.jobKey(job), await G.encodeCanvas(d.canvas))
+        }
+        rendered = R.renderSpec(v.spec, pal, geo, undefined, undefined, (job) => bitmaps.get(J.jobKey(job)) ?? null)
+      }
       const img = new Image()
-      img.src = R.svgDataUrl(R.renderSpec(v.spec, pal, R.defaultGeometry(1920, 1080)).svg)
+      img.src = R.svgDataUrl(rendered.svg)
       await img.decode()
       const c = document.createElement("canvas")
       c.width = 1920
       c.height = 1080
-      const raw = await time(async () => {
-        c.getContext("2d").drawImage(img, 0, 0)
-        c.getContext("2d").getImageData(0, 0, 1, 1)
-      })
+      const raw =
+        Math.round(glMs) +
+        (await time(async () => {
+          c.getContext("2d").drawImage(img, 0, 0)
+          c.getContext("2d").getImageData(0, 0, 1, 1)
+        }))
       const out = { raster: v.raster, raw }
       for (const mode of ["aspirational", "native"]) {
         L.setFidelity(mode)

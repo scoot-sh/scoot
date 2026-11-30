@@ -17,7 +17,7 @@
 // browser canvas (the tests) the SVG itself is the paint. Every bitmap is
 // cached across reloads (raster.ts), so a reload draws nothing.
 
-import { computed, inject, provide, reactive, watchEffect, type ComputedRef, type InjectionKey } from "vue"
+import { computed, inject, provide, reactive, ref, watchEffect, type ComputedRef, type InjectionKey } from "vue"
 import { OUTPUTS, state } from "../state"
 import type { Theme } from "./theme"
 import { derivePalette, type WallPalette } from "../wallpaper/palette.ts"
@@ -25,6 +25,11 @@ import { renderSpec, svgDataUrl, type DesktopGeometry, type Rendered } from "../
 import { specFile, validateSpec, type SceneSpec } from "../wallpaper/spec.ts"
 import { sceneHash } from "../wallpaper/grain.ts"
 import { cachedBitmap, canRaster, rasterBoth, rasterScene } from "./raster"
+import { bitmapError, bitmapFor, ensureBitmaps, glSupport, onBitmaps } from "../wallpaper/gl/bitmaps.ts"
+
+// Bumped when a GL layer's bitmap lands, so every paint that waited on one renders again.
+const glTick = ref(0)
+onBitmaps(() => glTick.value++)
 
 /** The palette roles for a theme's look. */
 export function wallPaletteOf(t: Theme): WallPalette {
@@ -40,11 +45,31 @@ export function geometryOf(t: Theme): DesktopGeometry {
   return { w: out.w, h: out.h, barBottom, open: { x0: Math.round(out.w * 0.667), x1: out.w } }
 }
 
-/** Render a spec for a theme; null when the spec does not validate. */
+/**
+ * Render a spec for a theme, with the GL bitmaps the page has; null when the
+ * spec does not validate. A GL layer without its bitmap yet is left out and
+ * listed in `gl.pending` (see renderComplete).
+ */
 export function renderFor(t: Theme, spec: unknown, size?: { w: number; h: number }) {
   const v = validateSpec(spec)
   if (!v.spec) return null
-  return renderSpec(v.spec, wallPaletteOf(t), geometryOf(t), size)
+  return renderSpec(v.spec, wallPaletteOf(t), geometryOf(t), size, undefined, bitmapFor)
+}
+
+/**
+ * Render a spec with every GL layer drawn: draws the bitmaps it lacks first
+ * (timed: `glMs` is how long the GL draws blocked the page). `error` when a
+ * bitmap cannot be drawn (no WebGL2, a lost context). Without a browser
+ * there is nothing to draw, and the render keeps its pending layers.
+ */
+export async function renderComplete(t: Theme, spec: unknown, size?: { w: number; h: number }): Promise<{ r: Rendered | null; glMs: number; error?: string }> {
+  let r = renderFor(t, spec, size)
+  if (!r || !r.gl.pending.length || glSupport() === undefined) return { r, glMs: 0 }
+  const e = await ensureBitmaps(r.gl.jobs)
+  if (!e.ok) return { r, glMs: e.ms, error: e.error }
+  r = renderFor(t, spec, size)
+  if (r?.gl.pending.length) return { r, glMs: e.ms, error: "a GL layer's bitmap was dropped before it was used; try again" }
+  return { r, glMs: e.ms }
 }
 
 // --- the scene's own WebP, baked in the browser ---------------------------------
@@ -115,8 +140,8 @@ function bakeKey(t: Theme, scene: SceneSpec): string {
 
 async function bake(t: Theme, scene: SceneSpec, key: string): Promise<void> {
   const out = OUTPUTS[state.output]
-  const r = renderFor(t, scene, { w: out.w, h: out.h })
-  if (!r || r.errors.length) return
+  const { r, error } = await renderComplete(t, scene, { w: out.w, h: out.h })
+  if (!r || r.errors.length || error || r.gl.pending.length) return
   const b = await rasterScene(`baked:${key}`, r.svg, out.w, out.h, r.grain, "image/webp")
   if (b.url) putUrl(baked, key, b.url, BAKED_MAX)
 }
@@ -140,17 +165,19 @@ export async function bakedWebp(t: Theme, scene: SceneSpec): Promise<Blob | null
  * Rasterize a scene for a theme before it is applied, timed: both the live
  * bitmap and the baked WebP, from one draw, so applying it draws nothing
  * more. `ok: false` (with the ms it took) when the draw passed the ceiling:
- * the caller then applies nothing. Without a browser canvas it does nothing
- * and passes.
+ * the caller then applies nothing. A scene's GL layers draw first, and their
+ * draws count toward the ceiling; `error` (with ok false) when they cannot
+ * draw at all. Without a browser canvas it does nothing and passes.
  */
-export async function prerasterize(t: Theme, scene: SceneSpec): Promise<{ ok: boolean; ms: number }> {
+export async function prerasterize(t: Theme, scene: SceneSpec): Promise<{ ok: boolean; ms: number; error?: string }> {
   if (!canRaster()) return { ok: true, ms: 0 }
   const out = OUTPUTS[state.output]
-  const r = renderFor(t, scene, { w: out.w, h: out.h })
+  const { r, glMs, error } = await renderComplete(t, scene, { w: out.w, h: out.h })
+  if (error) return { ok: false, ms: Math.round(glMs), error }
   if (!r || r.errors.length) return { ok: true, ms: 0 }
   const key = bakeKey(t, scene)
-  const both = await rasterBoth({ live: `live:${key}`, baked: `baked:${key}` }, r.svg, out.w, out.h, r.grain)
-  if (both.slow) return { ok: false, ms: Math.round(both.ms) }
+  const both = await rasterBoth({ live: `live:${key}`, baked: `baked:${key}` }, r.svg, out.w, out.h, r.grain, glMs)
+  if (both.slow) return { ok: false, ms: Math.round(both.ms + glMs) }
   if (both.live) putUrl(live, key, both.live, LIVE_MAX)
   if (both.baked) putUrl(baked, key, both.baked, BAKED_MAX)
   return { ok: true, ms: Math.round(both.ms) }
@@ -209,14 +236,24 @@ export function useWallpaper(t: ComputedRef<Theme>): ComputedRef<WallpaperPaint>
       url ? { backgroundColor: fill, backgroundImage: `url("${url}")`, backgroundSize: "100% 100%", backgroundRepeat: "no-repeat" } : { backgroundColor: fill }
     const paintScene = (spec: SceneSpec, standIn = false): WallpaperPaint | null => {
       const key = bakeKey(th, spec)
+      // A render missing GL bitmaps is never remembered: it renders again when they land.
+      void glTick.value
       const r = renders.get(key) ?? renderFor(th, spec)
       if (!r) return null
-      remember(key, r)
+      if (!r.gl.pending.length) remember(key, r)
       const out = OUTPUTS[state.output]
       const k = out.w / r.comp.W
       const subjects = r.subjects.map((s) => ({ type: s.type, x: s.x * k, y: s.y * k }))
       if (!canRaster()) return { style: bg(svgDataUrl(r.svg), th.comp.background), grain: spec.grain, scene: spec, subjects }
       const url = live.get(key)
+      if (!url && r.gl.pending.length) {
+        // No WebGL2, or a layer that cannot draw: not this scene (the look's
+        // image or color shows instead, never a broken picture).
+        if (glSupport() === false || r.gl.jobs.some((j) => bitmapError(j))) return null
+        if (!standIn) void ensureBitmaps(r.gl.jobs)
+        const fallback = shown ? (live.get(shown) ?? null) : null
+        return { style: bg(fallback, th.comp.background), grain: spec.grain, scene: spec, subjects }
+      }
       // A stand-in waits for its own WebP (the baker renders it); it shows a
       // live bitmap already made in the other mode, but never renders one.
       if (!url && !standIn) requestLive(key, r.svg, out.w, out.h)

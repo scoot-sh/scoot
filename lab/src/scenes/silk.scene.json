@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "name": "Silk",
+  "description": "Streaked silk clouds in the look's warm hues over receding ridges, a sun in the open third.",
+  "seed": 4,
+  "grain": 0.05,
+  "horizon": 0.72,
+  "layers": [
+    {
+      "type": "sky",
+      "stops": [
+        [
+          0,
+          {
+            "mix": [
+              "blue",
+              "sky-mid"
+            ],
+            "t": 0.55
+          }
+        ],
+        [
+          0.38,
+          {
+            "mix": [
+              "magenta",
+              "horizon"
+            ],
+            "t": 0.6
+          }
+        ],
+        [
+          0.72,
+          "glow"
+        ],
+        [
+          1,
+          {
+            "mix": [
+              "yellow",
+              "glow"
+            ],
+            "t": 0.45
+          }
+        ]
+      ]
+    },
+    {
+      "type": "shader",
+      "program": "warp",
+      "colors": [
+        {
+          "mix": [
+            "blue",
+            "sky-mid"
+          ],
+          "t": 0.4
+        },
+        {
+          "mix": [
+            "magenta",
+            "horizon"
+          ],
+          "t": 0.3
+        },
+        "glow",
+        {
+          "mix": [
+            "yellow",
+            "white"
+          ],
+          "t": 0.35
+        }
+      ],
+      "scale": 1.5,
+      "warp": 0.8,
+      "octaves": 4,
+      "angle": 4,
+      "stretch": 3.8,
+      "contrast": 0.8,
+      "top": "bar",
+      "bottom": "horizon",
+      "feather": 260,
+      "opacity": 0.7
+    },
+    {
+      "type": "sun",
+      "x": "focus",
+      "y": {
+        "at": "horizon",
+        "d": -0.13
+      },
+      "r": 115,
+      "top": {
+        "mix": [
+          "white",
+          "yellow"
+        ],
+        "t": 0.25
+      },
+      "bottom": {
+        "mix": [
+          "glow",
+          "white"
+        ],
+        "t": 0.3
+      },
+      "halo": 2.6,
+      "haloColor": "white",
+      "haloOpacity": 0.25
+    },
+    {
+      "type": "ridges",
+      "count": 4,
+      "amp": 80,
+      "roughness": 0.45,
+      "mist": 0,
+      "far": {
+        "mix": [
+          "far",
+          "accent-2"
+        ],
+        "t": 0.3
+      },
+      "near": "near",
+      "haze": "glow"
+    }
+  ]
+}

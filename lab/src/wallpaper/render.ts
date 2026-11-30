@@ -6,6 +6,7 @@ import { PRIMITIVE_BY_TYPE, type Env, type Pos } from "./catalog.ts"
 import { resolveColor, type ColorRef, type WallPalette } from "./palette.ts"
 import type { SceneSpec } from "./spec.ts"
 import { document, makeCtx, type Composition, type Pt } from "./svg.ts"
+import type { GlJob, GlSource } from "./gl/jobs.ts"
 
 /** Design-space width; height follows the output's aspect. */
 export const DESIGN_W = 1920
@@ -64,12 +65,21 @@ export interface Rendered {
   errors: string[]
   palette: WallPalette
   comp: Composition
+  /**
+   * The WebGL layers' jobs (in layer order) and the layers among them still
+   * waiting for a bitmap (drawn as nothing): render again once the bitmaps
+   * exist. Never an error; a scene with pending layers is not final.
+   */
+  gl: { jobs: GlJob[]; pending: number[] }
 }
 
 /**
  * Render `spec` (already validated) over `palette`, at `size` output pixels.
  * Never throws: a layer that fails, or a render that passes RENDER_LIMITS,
- * is reported in `errors` and the layers after it are skipped.
+ * is reported in `errors` and the layers after it are skipped. `gl` hands
+ * the WebGL layers their bitmaps (gl/bitmaps.ts in the page); a bitmap's
+ * data URL is not markup the renderer builds, so it is outside the
+ * character limit (its size is bounded by the output's pixels).
  */
 export function renderSpec(
   spec: SceneSpec,
@@ -77,6 +87,7 @@ export function renderSpec(
   geometry: DesktopGeometry,
   size?: { w: number; h: number },
   limits: { chars: number; ms: number } = RENDER_LIMITS,
+  gl?: GlSource,
 ): Rendered {
   const palette: WallPalette = { ...base, ...spec.pin }
   const comp = composition(geometry, spec.horizon)
@@ -86,6 +97,10 @@ export function renderSpec(
   const outputs: string[] = []
   const subjects: Rendered["subjects"] = []
   const errors: string[] = []
+  const jobs: GlJob[] = []
+  const pending: number[] = []
+  // Bitmap data URLs in the defs, left out of the character count.
+  let bitmapChars = 0
   try {
     const color = (v: unknown) => resolveColor(palette, v as ColorRef)
     const pos = (v: unknown, axis: "x" | "y"): number => {
@@ -101,7 +116,7 @@ export function renderSpec(
     // guard never joins strings to measure them.
     let bodyChars = 0
     let defsChars = 0
-    const size = () => bodyChars + defsChars
+    const size = () => bodyChars + defsChars - bitmapChars
     let lines: Pt[][] = []
     for (let i = 0; i < spec.layers.length; i++) {
       const layer = spec.layers[i]!
@@ -124,12 +139,28 @@ export function renderSpec(
         },
         previous: outputs[outputs.length - 1] ?? "",
         seed: spec.seed + i * 7919,
+        frame: { w, h },
+        gl: (job) => {
+          jobs.push(job)
+          let url: string | null = null
+          try {
+            url = gl?.(job) ?? null
+          } catch {
+            url = null
+          }
+          if (url === null) pending.push(i)
+          else bitmapChars += url.length
+          return url
+        },
       }
       const defsBefore = c.defs.length
       const prev = outputs[outputs.length - 1]
       const outBefore = outputs.length
       const bodyBefore = bodyChars
       const subjectsBefore = subjects.length
+      const jobsBefore = jobs.length
+      const pendingBefore = pending.length
+      const bitmapBefore = bitmapChars
       try {
         const r = prim.render(layer, env)
         const svg = typeof r === "string" ? r : r.svg
@@ -154,6 +185,9 @@ export function renderSpec(
         c.defs.length = defsBefore
         bodyChars = bodyBefore
         subjects.length = subjectsBefore
+        jobs.length = jobsBefore
+        pending.length = pendingBefore
+        bitmapChars = bitmapBefore
         break
       }
       if (now() - started > limits.ms) {
@@ -161,11 +195,11 @@ export function renderSpec(
         break
       }
     }
-    return { svg: document(c, outputs.join(""), w, h), grain: spec.grain, subjects, errors, palette, comp }
+    return { svg: document(c, outputs.join(""), w, h), grain: spec.grain, subjects, errors, palette, comp, gl: { jobs, pending } }
   } catch (e) {
     // Out of memory joining, or anything else: an empty picture and the reason.
     errors.push(`render: ${(e as Error)?.message ?? String(e)}`)
-    return { svg: document({ ...c, defs: [] }, "", w, h), grain: spec.grain, subjects: [], errors, palette, comp }
+    return { svg: document({ ...c, defs: [] }, "", w, h), grain: spec.grain, subjects: [], errors, palette, comp, gl: { jobs, pending } }
   }
 }
 

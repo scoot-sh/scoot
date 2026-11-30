@@ -8,6 +8,7 @@ import { exportLook } from "../tokens/toml"
 import { validateLook } from "../tokens/validate"
 import { bundleEntries, exportBundle, wallpaperBytes } from "../design"
 import { PRESETS } from "../tokens/presets"
+import { SCENES, sceneByName } from "../wallpaper/library.ts"
 import { storeZip } from "../tokens/zip"
 
 const withLab = ref(true)
@@ -55,11 +56,19 @@ async function downloadBundle() {
 
 // Generate wallpaper: a scene from a lab look (or the current one), reseeded, in this look's palette.
 const scenes = computed(() => PRESETS.filter((p) => p.look.lab?.["wallpaper-scene"]).map((p) => p.name))
+// Library scenes (src/scenes/) as "lib:<name>", after the looks' own.
+const library = SCENES.map((s) => ({ value: `lib:${s.name}`, label: `${s.title}${s.gl ? " (WebGL)" : ""}` }))
 const sceneFrom = ref(state.look.lab?.["wallpaper-scene"] ? "current" : (scenes.value[0] ?? ""))
 const seed = ref(1)
 const genNote = ref("")
 async function generate() {
-  const base = sceneFrom.value === "current" ? state.look.lab?.["wallpaper-scene"] : PRESETS.find((p) => p.name === sceneFrom.value)?.look.lab?.["wallpaper-scene"]
+  const from = sceneFrom.value
+  const base =
+    from === "current"
+      ? state.look.lab?.["wallpaper-scene"]
+      : from.startsWith("lib:")
+        ? sceneByName(from.slice(4))?.scene
+        : PRESETS.find((p) => p.name === from)?.look.lab?.["wallpaper-scene"]
   if (!base) {
     genNote.value = "no scene to start from"
     return
@@ -130,6 +139,7 @@ async function copy() {
         <select v-model="sceneFrom" aria-label="Scene">
           <option v-if="state.look.lab?.['wallpaper-scene']" value="current">current scene</option>
           <option v-for="n in scenes" :key="n" :value="n">{{ n }} scene</option>
+          <option v-for="s in library" :key="s.value" :value="s.value">{{ s.label }}</option>
         </select>
         <label class="opt">seed <input v-model.number="seed" type="number" min="0" max="2147483647" aria-label="Seed" /></label>
         <button type="button" class="l-chip l-primary" @click="generate">Generate wallpaper</button>

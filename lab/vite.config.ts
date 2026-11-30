@@ -15,8 +15,24 @@ const allow = ["./", "../looks", "../docs/examples", "../crates/scootbar/default
 // that decide a scene's pixels, so a bitmap cached by an older renderer is
 // never shown. Computed when the config loads (each build, each dev start).
 const renderer = createHash("sha256")
-for (const f of ["wallpaper/prims.ts", "wallpaper/catalog.ts", "wallpaper/svg.ts", "wallpaper/render.ts", "wallpaper/palette.ts", "wallpaper/grain.ts", "scene/raster.ts", "tokens/color.ts"])
+for (const f of [
+  "wallpaper/prims.ts",
+  "wallpaper/catalog.ts",
+  "wallpaper/svg.ts",
+  "wallpaper/render.ts",
+  "wallpaper/palette.ts",
+  "wallpaper/grain.ts",
+  "wallpaper/gl/jobs.ts",
+  "wallpaper/gl/prims.ts",
+  "wallpaper/gl/programs.ts",
+  "wallpaper/gl/terrain.ts",
+  "wallpaper/gl/draw.ts",
+  "scene/raster.ts",
+  "tokens/color.ts",
+])
   renderer.update(readFileSync(fileURLToPath(new URL(`./src/${f}`, import.meta.url))))
+// three.js draws the shader and terrain3d layers: a new version can change their pixels.
+renderer.update(JSON.parse(readFileSync(fileURLToPath(new URL("./node_modules/three/package.json", import.meta.url)), "utf8")).version)
 
 export default defineConfig({
   plugins: [vue()],

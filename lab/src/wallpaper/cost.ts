@@ -42,6 +42,22 @@ export const COST = {
   element: 1 / 30000,
   /** One scanline crossing of a path edge, per px of the edge's height. */
   edge: 1e-6,
+  /**
+   * A WebGL layer's fixed part (shader, terrain3d): sizing and clearing the
+   * GL canvas, the readback that forces the draw, and painting the embedded
+   * bitmap over the canvas.
+   */
+  gl: 1.4,
+  /** One noise evaluation per pixel over the whole canvas, in a shader layer (a program's fixed shading counts as evaluations too). */
+  shaderEval: 0.22,
+  /** A terrain3d layer's shaded raster over the whole canvas. */
+  terrainPixel: 2,
+  /** One terrain vertex: its share of the mesh, normals and triangles. */
+  terrainVertex: 3.2e-5,
+  /** One terrain vertex's height at one octave (doubled with ridged noise). */
+  terrainNoise: 5e-7,
+  /** A terrain's overdraw per unit of steepness (amp / scale) past 0.7: its draw multiplies by 1 + this times that. */
+  terrainSteep: 0.45,
 }
 
 /** The reference canvas the shares are of. */

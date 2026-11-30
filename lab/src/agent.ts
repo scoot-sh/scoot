@@ -25,7 +25,9 @@ import { hasOwn } from "./tokens/grammar"
 import { importLook } from "./tokens/toml"
 import { validateLook } from "./tokens/validate"
 import { composeWallpaper, critique, exportBundle, generateLook, seedLook, wallpaperFile } from "./design"
-import { describeCatalog, sceneJsonSchema, validateSpec } from "./wallpaper/spec.ts"
+import { describeCatalog, sceneJsonSchema, usesGl, validateSpec } from "./wallpaper/spec.ts"
+import { SCENES, sceneByName } from "./wallpaper/library.ts"
+import { glSupport, NO_WEBGL } from "./wallpaper/gl/bitmaps.ts"
 import { describeTokens, fontWarning } from "./tokens/describe"
 import { CHUNK_MAX } from "./design"
 import { clip } from "./clip"
@@ -223,17 +225,29 @@ export const lab = {
   wallpaperSchema() {
     return sceneJsonSchema()
   },
-  /** A look's own scene spec (defaults filled), to read and remix. */
+  /** A look's own scene spec, or a library scene's (defaults filled), to read and remix. */
   presetScene(name: string) {
     const withScene = PRESETS.filter((p) => p.look.lab?.["wallpaper-scene"])
     const p = typeof name === "string" ? withScene.find((x) => x.name === name) : undefined
-    if (!p) return { ok: false, error: `no scene for ${clip(name)}; looks with one: ${withScene.map((x) => x.name).join(", ")}` }
-    return { ok: true, name: p.name, scene: JSON.parse(JSON.stringify(p.look.lab!["wallpaper-scene"])) }
+    const lib = typeof name === "string" && !p ? sceneByName(name) : undefined
+    if (lib) return { ok: true, name: lib.name, origin: "library", scene: JSON.parse(JSON.stringify(lib.scene)) }
+    if (!p) return { ok: false, error: `no scene for ${clip(name)}; looks with one: ${withScene.map((x) => x.name).join(", ")}; library scenes: ${SCENES.map((s) => s.name).join(", ")}` }
+    return { ok: true, name: p.name, origin: "look", scene: JSON.parse(JSON.stringify(p.look.lab!["wallpaper-scene"])) }
   },
-  /** Check a scene spec without applying it: errors, or the spec with defaults filled. */
+  /** Every scene to start from: each look's own, then the library's, with whether it needs WebGL2. */
+  listScenes() {
+    const looks = PRESETS.filter((p) => p.look.lab?.["wallpaper-scene"]).map((p) => {
+      const s = p.look.lab!["wallpaper-scene"]!
+      return { name: p.name, origin: "look" as const, title: s.name ?? p.name, gl: usesGl(s) }
+    })
+    const library = SCENES.map((s) => ({ name: s.name, origin: "library" as const, title: s.title, description: s.description, gl: s.gl }))
+    return { ok: true, scenes: [...looks, ...library], webgl: glSupport() ?? null }
+  },
+  /** Check a scene spec without applying it: errors, or the spec with defaults filled. A scene with a GL layer is refused in a browser without WebGL2. */
   validateWallpaper(spec: unknown) {
     const r = validateSpec(spec)
-    return r.spec ? { ok: true, spec: r.spec, elements: r.elements, raster: r.raster } : { ok: false, errors: r.errors, elements: r.elements, raster: r.raster }
+    if (r.spec && usesGl(r.spec) && glSupport() === false) return { ok: false, errors: [NO_WEBGL], elements: r.elements, raster: r.raster }
+    return r.spec ? { ok: true, spec: r.spec, elements: r.elements, raster: r.raster, gl: usesGl(r.spec) } : { ok: false, errors: r.errors, elements: r.elements, raster: r.raster }
   },
   /** Validate, render and apply a scene spec as a slot's wallpaper. */
   composeWallpaper(spec: unknown, slot: Slot = "a") {
@@ -389,7 +403,8 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
     readOnly: true,
     run: (i) => lab.wallpaperFile({ ...(i as { slot?: Slot; type?: "webp" | "png"; width?: number; length?: number }), offset: (i.offset === undefined ? 0 : i.offset) as number }), // wallpaperFile refuses an offset that is not a whole number
   },
-  { name: "lab_preset_scene", description: "A look's own wallpaper scene spec (defaults filled), to read and remix before lab_compose_wallpaper.", inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] }, readOnly: true, run: (i) => lab.presetScene(String(i.name)) },
+  { name: "lab_preset_scene", description: "A wallpaper scene spec to read and remix before lab_compose_wallpaper (defaults filled): a look's own (by look name) or a library scene's (lab_list_scenes).", inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] }, readOnly: true, run: (i) => lab.presetScene(String(i.name)) },
+  { name: "lab_list_scenes", description: "Every scene to start from: each look's own and the library's, with titles and whether it has a shader or terrain3d layer (gl: needs WebGL2; webgl says whether this page has it).", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.listScenes() },
   { name: "lab_describe_tokens", description: "Every settable token path for lab_set_tokens: look leaves, apps.<app>.<key>, lab.* gap tokens and desktop.* config, each with its type, range or options and fallback; the palette roles and what each falls back to; the fonts the lab bundles.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.describeTokens() },
   { name: "lab_scene", description: "Drive the scene: focus-left, focus-right, or workspace with index (0 hero: terminal, music, browser; 1 files, chat, editor; 2 calm; 3 dense).", inputSchema: { type: "object", properties: { action: { enum: ["focus-left", "focus-right", "workspace"] }, index: { type: "integer" } }, required: ["action"] }, run: (i) => lab.scene(i.action as "workspace", (i.index as number) ?? 0) },
   { name: "lab_set_notify_hover", description: "Rest the pointer on notification card INDEX (0 the newest, -1 none).", inputSchema: { type: "object", properties: { index: { type: "integer" } }, required: ["index"] }, run: (i) => lab.setNotifyHover(i.index as number) },

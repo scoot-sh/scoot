@@ -205,8 +205,10 @@ Every lab wallpaper is a scene spec rendered by the generator in
 [`src/wallpaper/`](src/wallpaper/): layered primitives (ridgelines with
 atmospheric perspective, sun and moon with halos and bands, faceted peaks,
 rock spires, forests, gnarled pines, buildings, aurora, water reflections,
-halftone, patterns, noise textures, light columns), colored by palette roles
-derived from the look, composed against the bar and column geometry. The
+halftone, patterns, noise textures, light columns, and two WebGL layers: a
+fragment shader from a curated list of programs and a 3D terrain), colored
+by palette roles derived from the look, composed against the bar and column
+geometry. The
 same spec re-themes with any look, including one the three-seed generator
 made. It is original work under the repository's MIT license.
 
@@ -244,6 +246,38 @@ nothing per frame. What it buys: one small text file per look instead of a
 WebP per resolution, exact pixels at any output size, and a wallpaper that
 follows the palette. What it costs: a vector rasterizer in scootbg and a
 second or two of CPU on a 4K wallpaper change.
+
+## The scene library
+
+Wallpapers that belong to no look, in [`src/scenes/`](src/scenes/): they
+name only roles, so each takes the colors of whatever look composes it. All
+three are built on the WebGL layers and keep the signature: a sun in the
+open third, a calm band under the bar. Their sky is the same four stops,
+from roles chosen to land on afterglow's own gradient (the `blue` and
+`magenta` terminal hues mixed toward the sky, `glow`, then `yellow`): under
+afterglow it reads lavender to coral to amber like the look's own wallpaper;
+under linen, dusty blue to blush to peach, the light look's ink blue and
+coral.
+
+| Scene | What | Under afterglow | Under linen | Cost |
+|---|---|---|---|---|
+| **Ember range** | A snow-capped range in 3D (`terrain3d`, solid) under a low sun, a valley leading to it, fog rising into the horizon's glow | dark silhouettes against the vivid sky, as the look's dark cards sit on its gradient | an ink-blue range on a pale sky | 6.38 |
+| **Gridline** | A wireframe valley (`terrain3d`, wireframe) runs flat to a banded sun between ridges: the strip's grid drawn to the horizon | coral lines on a dark floor, the retro grid | ink-blue lines on paper, a blueprint | 8.32 |
+| **Silk** | Streaked silk clouds (`shader`, warp stretched along the horizon) over receding ridges, the sun setting behind the farthest one | coral and lavender silk | blush and mauve silk | 6.45 |
+
+Cost is the raster budget's full-canvas passes (the budget is 8.5). The
+WebP each bakes to at 2560x1440 (`scripts/wallpapers.cjs --scenes`): Ember
+range 265 / 277 KiB, Gridline 344 / 319 KiB, Silk 261 / 182 KiB (afterglow /
+linen).
+
+Candidates rendered and left out: a full-canvas gradient mesh with a ringed
+sun (`mesh`; pleasant but generic next to afterglow's own poster sun), a 3D
+valley in contour lines (the lines read as noise at desktop size), a sky of
+the look's raw derived roles (near black under afterglow, so the dark
+windows sat on a dark wallpaper) and water caustics below the horizon (the
+caustic field clipped to a white band). None of the eight looks changes its
+wallpaper: each scene ships as a lab scene, and reaches scoot as the WebP of
+a look that composes it.
 
 ## Notifications
 
