@@ -25,6 +25,7 @@ fn snapshot(columns: usize, focused: Option<usize>) -> ColumnsSnapshot {
                 width: 90,
                 windows: i % 3 + 1,
                 window: 40 + i as u64,
+                app_id: String::new(),
             })
             .collect(),
     }
@@ -48,19 +49,22 @@ fn a_snapshot_scoot_encodes_reads_back_whole() {
                 x: 0,
                 width: 90,
                 windows: 1,
-                window: 40
+                window: 40,
+                hue: None,
             },
             Column {
                 x: 100,
                 width: 90,
                 windows: 2,
-                window: 41
+                window: 41,
+                hue: None,
             },
             Column {
                 x: 200,
                 width: 90,
                 windows: 3,
-                window: 42
+                window: 42,
+                hue: None,
             },
         ]
     );
@@ -210,4 +214,27 @@ fn reading_into_grown_buffers_allocates_nothing_new() {
     parse(line.as_bytes(), &mut strip, &mut name, &mut message).unwrap();
     assert_eq!(strip.columns.as_ptr(), columns);
     assert_eq!(name.as_ptr(), name_buf);
+}
+
+/// Protocol 15's `app_id` reads as the app's hue, without keeping the
+/// name: empty or absent is no hue, an escaped name still reads.
+#[test]
+fn an_app_id_reads_as_its_hue() {
+    let mut strip = Strip::default();
+    let (mut name, mut message) = (String::new(), String::new());
+    let line = br#"{"type":"columns","output":1,"name":"DP-1","workspace":0,"focused":0,"view_x":0,"view_width":800,"columns":[{"x":0,"width":300,"windows":1,"window":3,"app_id":"org.mozilla.firefox"},{"x":316,"width":300,"windows":1,"window":4,"app_id":""},{"x":632,"width":100,"windows":1,"window":5},{"x":748,"width":40,"windows":1,"window":6,"app_id":"fo\u006ft"}]}"#;
+    assert_eq!(
+        parse(line, &mut strip, &mut name, &mut message).unwrap(),
+        Line::Columns
+    );
+    let hues: Vec<_> = strip.columns.iter().map(|c| c.hue).collect();
+    assert_eq!(
+        hues,
+        [
+            Some(scoot_look::app_color::app_hue("firefox")),
+            None,
+            None,
+            Some(scoot_look::app_color::app_hue("foot")),
+        ]
+    );
 }

@@ -28,7 +28,7 @@ $ scoot msg subscribe workspace
 {"type":"workspaces","output":1,"name":"DP-1","active":0,"counts":[2,0,1]}
 $ scoot msg subscribe columns
 {"type":"subscribed","events":["columns"]}
-{"type":"columns","output":1,"name":"DP-1","workspace":0,"focused":1,"view_x":0,"view_width":1888,"columns":[{"x":0,"width":620,"windows":1,"window":4},{"x":636,"width":1252,"windows":2,"window":7}]}
+{"type":"columns","output":1,"name":"DP-1","workspace":0,"focused":1,"view_x":0,"view_width":1888,"columns":[{"x":0,"width":620,"windows":1,"window":4,"app_id":"foot"},{"x":636,"width":1252,"windows":2,"window":7,"app_id":"org.mozilla.firefox"}]}
 $ scoot msg subscribe lock
 {"type":"subscribed","events":["lock"]}
 {"type":"lock_changed","locked":true}
@@ -176,10 +176,10 @@ Wayland protocol carries a scrolling layout's columns.
 | `focused` | The focused column's index into `columns`, `null` with no columns. The strip's own focus: while a floating window has the keyboard, it is the column focus returns to. |
 | `view_x` | The scroll offset: the strip coordinate at the view's left edge. |
 | `view_width` | The view's width: the output's usable width less the layout gap at each side. |
-| `columns` | Left to right, each `{x, width, windows, window}`: the left edge in strip coordinates (the first column at 0, the layout gap between neighbours), the width in logical pixels (the whole output's while its window is fullscreen), how many windows it stacks, and its focused window's id (`focus-window-id` with it focuses the column). |
+| `columns` | Left to right, each `{x, width, windows, window, app_id}`: the left edge in strip coordinates (the first column at 0, the layout gap between neighbours), the width in logical pixels (the whole output's while its window is fullscreen), how many windows it stacks, its focused window's id (`focus-window-id` with it focuses the column), and that window's `app_id` (empty when it set none). |
 
 One event per output whose snapshot moved: a column opened, closed, moved,
-resized or restacked, focus moved to another column, the strip scrolled,
+resized or restacked, its focused window's app id changed, focus moved to another column, the strip scrolled,
 the active workspace switched, or the usable area changed. Coalesced to at
 most one per output per frame tick, and nothing is sent when a change
 reverts before the tick. **Unlike the other kinds, a `columns`
@@ -231,5 +231,6 @@ Protocol versions, by the version that introduced each part:
 - **12**: the look swap. The `look_apply` and `looks` request tags with their `look_applied` and `looks` replies. An older server answers either request with an ordinary `error`, never a misapplied swap.
 - **13**: global shortcuts. The `shortcut_register`, `shortcut_unregister`, `shortcuts` and `shortcut_bind` request tags with the `shortcuts` reply, plus the `shortcut_activated`, `shortcut_deactivated` and `shortcuts_changed` tags on the new `global-shortcut` kind.
 - **14**: the `columns` tag on the new `columns` kind.
+- **15**: each column's `app_id`. A client built against 14 ignores it; one built against 15 reads an older server's columns with it empty.
 
 A client that never sends `subscribe` (or `keyboard`, or `locked`) never receives any of them. An unknown event kind in a `subscribe` is answered with an ordinary `error` like any unknown request tag, so an older server meets a newer subscriber with an error, not a kill.

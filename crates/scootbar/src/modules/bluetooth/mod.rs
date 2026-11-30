@@ -130,6 +130,9 @@ pub struct Settings {
     /// icon, with the text moved into the tooltip (which already names
     /// the state: `Bluetooth off`, `Bluetooth on`, the device list).
     pub show_text: bool,
+    /// Whether the module shows only while a device is connected
+    /// (`connected-only`): off and idle adapters take no space.
+    pub connected_only: bool,
 }
 
 impl Default for Settings {
@@ -141,6 +144,7 @@ impl Default for Settings {
             icon_on: None,
             icon_connected: None,
             show_text: true,
+            connected_only: false,
         }
     }
 }
@@ -179,6 +183,7 @@ fn start_with(settings: &Settings, addr: Addr) -> Box<dyn Module> {
         icon_on: settings.icon_on.clone(),
         icon_connected: settings.icon_connected.clone(),
         show_text: settings.show_text,
+        connected_only: settings.connected_only,
         menu: None,
         drawn: None,
         held: None,
@@ -200,6 +205,7 @@ struct Bluetooth {
     icon_on: Option<Icon>,
     icon_connected: Option<Icon>,
     show_text: bool,
+    connected_only: bool,
     menu: Option<Menu>,
     /// When a change was last reported to the bar.
     drawn: Option<Instant>,
@@ -481,6 +487,11 @@ impl Module for Bluetooth {
             return;
         };
         if live.adapters.is_empty() {
+            return;
+        }
+        // Only a connected device shows, when asked: off and idle adapters
+        // take no space.
+        if self.connected_only && self.shown_device().is_none() {
             return;
         }
         if !self.any_powered() {

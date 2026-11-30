@@ -118,4 +118,10 @@ pub use socket::{SOCKET_ENV, socket_path};
 /// `Response::Columns`, on the new `columns` kind, under the same rule --
 /// only a subscriber to that kind ever receives one. An older server meets
 /// the new kind with an ordinary `Error`, like any unknown tag.
-pub const PROTOCOL_VERSION: u32 = 14;
+///
+/// And again 14 → 15 for the app-colored minimap (2026-11): each
+/// `ColumnInfo` of a `columns` event carries its focused window's
+/// `app_id`. The field is `#[serde(default)]`, so a newer client reads an
+/// older scoot's events with it empty, and an older client skips it as an
+/// unknown field.
+pub const PROTOCOL_VERSION: u32 = 15;

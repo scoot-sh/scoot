@@ -93,6 +93,49 @@ pub fn resolve_state_dir(
         .map(|dir| PathBuf::from(dir).join(".local/state/scoot"))
 }
 
+/// Where under the look state dir the session's default app configs live:
+/// `<state>/look/xdg`, through the state link, so it follows every apply.
+/// It holds `foot/foot.ini` (the look's colors, font and padding).
+pub const XDG_DIR: &str = "look/xdg";
+
+/// The variable naming the exact `XDG_CONFIG_DIRS` entry a scoot session
+/// added, so a nested session drops that one entry (and only it) when it
+/// adds its own.
+pub const XDG_ENV: &str = "SCOOT_LOOK_XDG";
+
+/// `XDG_CONFIG_DIRS` for a session on the look state dir `dir`, and the
+/// entry it adds (export it as [`XDG_ENV`]): `dir`'s [`XDG_DIR`] first,
+/// then `existing` (or `/etc/xdg`, the spec's default, when unset or empty:
+/// setting the variable replaces that default). The entry a parent session
+/// exported (`inherited`, its [`XDG_ENV`]) is dropped, as
+/// `SCOOT_LOOK_STATE` is, and ours is not repeated; nothing else is
+/// touched, whatever its name. An app finds its file here only when the
+/// user has none in `XDG_CONFIG_HOME`, which is searched first. `None` for
+/// a dir with a `:` in it, which the list cannot hold.
+pub fn config_dirs(
+    dir: &Path,
+    existing: Option<&OsStr>,
+    inherited: Option<&OsStr>,
+) -> Option<(std::ffi::OsString, PathBuf)> {
+    let ours = dir.join(XDG_DIR);
+    if ours.as_os_str().as_encoded_bytes().contains(&b':') {
+        return None;
+    }
+    let mut out = std::ffi::OsString::from(ours.as_os_str());
+    let existing = existing.filter(|value| !value.is_empty());
+    let rest = existing.unwrap_or(OsStr::new("/etc/xdg"));
+    for entry in std::env::split_paths(rest) {
+        let parents =
+            inherited.is_some_and(|value| !value.is_empty() && entry.as_os_str() == value);
+        if entry.as_os_str().is_empty() || entry == ours || parents {
+            continue;
+        }
+        out.push(":");
+        out.push(entry.as_os_str());
+    }
+    Some((out, ours))
+}
+
 /// [`resolve_state_dir`] over the live environment, for production call
 /// sites (the compositor, the future `scoot look` tool with its `--state`
 /// flag as `explicit`).

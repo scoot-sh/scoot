@@ -549,6 +549,18 @@ impl Session {
                 .iter()
                 .any(|flag| arg.starts_with(flag))
         });
+        // The plain bar the tests measure, not scootbar's built-in default
+        // (its `default-bar.toml`: a margin, a radius, translucency and
+        // modules): a config file placing nothing, where a test gives none
+        // and has not written one. A test of the built-in default removes
+        // it first.
+        if !args.iter().any(|arg| arg.starts_with("--config")) {
+            let file = self.scratch.config_home().join("scoot").join("bar.toml");
+            if !file.exists() {
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                fs::write(&file, "center = []\n").unwrap();
+            }
+        }
         let mut command = self.scootbar();
         command.arg("daemon").arg("--font").arg(self.font());
         if !placed {

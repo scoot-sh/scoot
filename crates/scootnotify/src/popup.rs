@@ -203,7 +203,11 @@ pub struct App {
     pointer_in: bool,
     /// Why the cards that closed since the last layout left, as exits
     /// ([`crate::view::motion::exit_for`]); consumed by the next restack.
-    exits: Vec<(u32, crate::look::CardMotion)>,
+    exits: Vec<(u32, crate::view::motion::Exit)>,
+    /// Where the bar's bell is, as the feed last read it, with the feed's
+    /// generation for it: copied only when that changes.
+    bells: Vec<crate::feed::BellSpot>,
+    bells_gen: u64,
     /// The deck is fanned out into a list: the pointer is on the stack
     /// (`stack = "deck"` only; a list never collapses).
     fanned: bool,
@@ -343,6 +347,8 @@ impl App {
             pointer_in: false,
             fanned: false,
             exits: Vec::new(),
+            bells: Vec::new(),
+            bells_gen: 0,
             pointer_x: 0,
             pointer_y: 0,
             hover: None,
@@ -1218,6 +1224,19 @@ impl Popup {
                 if stack.cards.is_empty() && app.live.is_none() {
                     // Nothing was ever drawn: nothing leaves.
                 } else {
+                    // A stowed card heads for the bar's bell, from the
+                    // surface as it is (the one the leaving cards are on).
+                    let bell = crate::view::stow::bell_point(
+                        &app.bells,
+                        &crate::view::stow::Placement {
+                            output: app.config.output.as_deref(),
+                            one_output: app.outputs.len() == 1,
+                            anchor: app.config.anchor,
+                            margin: app.margin_sent,
+                            surface: (app.stack.width, app.stack.height),
+                        },
+                    );
+                    app.motion.set_bell(bell);
                     app.motion
                         .retarget_exits(&app.stack, &stack, Instant::now(), &app.exits);
                 }
@@ -1305,6 +1324,16 @@ impl Popup {
                     app.unpresented.push(card.id);
                 }
             }
+        }
+    }
+
+    /// Takes the feed's bell spots when they changed (`generation` differs
+    /// from the last one taken): a clone then, a comparison otherwise.
+    pub fn set_bells(&mut self, (bells, generation): (&[crate::feed::BellSpot], u64)) {
+        if generation != self.app.bells_gen {
+            self.app.bells_gen = generation;
+            self.app.bells.clear();
+            self.app.bells.extend_from_slice(bells);
         }
     }
 

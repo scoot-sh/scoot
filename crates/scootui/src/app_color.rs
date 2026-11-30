@@ -82,6 +82,13 @@ impl Palette {
         }
     }
 
+    /// The accent of an app whose hue is `hue` (from [`app_hue`]), for a
+    /// reader that kept the hue rather than the name.
+    pub fn of_hue(&self, hue: u32) -> Accent {
+        let step = core::hue_step(hue);
+        self.steps.get(step).copied().unwrap_or(self.steps[0])
+    }
+
     /// The accent of `app`, exactly what [`app_accent`] computes; `None`
     /// for a name with nothing in it.
     pub fn of(&self, app: &str) -> Option<Accent> {

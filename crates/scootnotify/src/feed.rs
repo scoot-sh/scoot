@@ -92,6 +92,28 @@ const TEST_RETRY_AFTER: Duration = Duration::from_millis(50);
 #[cfg(test)]
 const TEST_RETRY_CAP: u32 = 2;
 
+/// The longest `layout` reply read: the bar's own bound on any reply.
+const MAX_LAYOUT: u64 = 512 * 1024;
+
+/// The `layout` request sent behind a placed push.
+const LAYOUT_LINE: &[u8] = b"{\"protocol\":1,\"type\":\"layout\"}\n";
+
+/// The bar's bell on one output, as its `layout` reply says, in the
+/// compositor's global logical pixels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BellSpot {
+    /// The output's name, when the bar knows it.
+    pub output: Option<String>,
+    /// The output's top-left.
+    pub origin: (i32, i32),
+    /// The output's logical size, from a bar that reports it.
+    pub size: Option<(u32, u32)>,
+    /// The bar's rectangle: `x`, `y`, width, height.
+    pub bar: (i32, i32, u32, u32),
+    /// The bell's rectangle, the same way.
+    pub bell: (i32, i32, u32, u32),
+}
+
 /// The longest control reply read. Replies are one line (`ok` or an
 /// error); this only bounds a daemon gone wrong.
 const MAX_REPLY: u64 = 64 * 1024;
@@ -106,6 +128,8 @@ pub struct State {
     pub unread: usize,
     /// Whether any counted card is critical.
     pub critical: bool,
+    /// The newest live card's app hue, for the bell's arrival flash.
+    pub latest_hue: Option<u32>,
 }
 
 impl State {
@@ -116,6 +140,7 @@ impl State {
             dnd: store.dnd(),
             unread: store.feed_count(),
             critical: store.feed_has_critical(),
+            latest_hue: store.feed_latest_hue(),
         }
     }
 }
@@ -180,6 +205,14 @@ pub fn payload(state: State, icon_unread: &str, icon_dnd: &str) -> serde_json::V
     // The bell's own keys (see the module docs).
     object.insert("count".to_owned(), Value::from(state.unread as u64));
     object.insert("dnd".to_owned(), Value::Bool(state.dnd.holds()));
+    // The newest card's app hue: the bell flashes its badge in that app's
+    // color when the count rises.
+    // Only while something is counted: at 0 there is nothing to flash.
+    if state.unread > 0
+        && let Some(hue) = state.latest_hue
+    {
+        object.insert("latest-hue".to_owned(), Value::from(hue));
+    }
     Value::Object(object)
 }
 
@@ -235,6 +268,12 @@ pub struct Feed {
     push_deadline: Duration,
     retry_after: Duration,
     retry_cap: u32,
+    /// Where the bar's bell is, per output, as of the last `layout`
+    /// reply that named one.
+    bells: Vec<BellSpot>,
+    /// Bumped whenever `bells` changes, so the popup re-reads it only
+    /// then.
+    bells_gen: u64,
 }
 
 /// One armed watch: the inotify fd plus the socket file name whose
@@ -265,6 +304,10 @@ struct Pending {
     /// This attempt is the race grace: a refusal parks rather than
     /// scheduling another.
     race: bool,
+    /// The `layout` request sent behind a placed push, on the same
+    /// connection: best effort and silent. Whatever ends it, the push it
+    /// follows stays placed and nothing is owed.
+    layout: bool,
 }
 
 /// Where one push waits: the daemon's poll interest follows it.
@@ -317,6 +360,8 @@ impl Feed {
             push_deadline: PUSH_DEADLINE,
             retry_after: RETRY_AFTER,
             retry_cap: RETRY_CAP,
+            bells: Vec::new(),
+            bells_gen: 0,
         }
     }
 
@@ -339,6 +384,8 @@ impl Feed {
             push_deadline: TEST_DEADLINE,
             retry_after: TEST_RETRY_AFTER,
             retry_cap: TEST_RETRY_CAP,
+            bells: Vec::new(),
+            bells_gen: 0,
         }
     }
 
@@ -354,6 +401,12 @@ impl Feed {
     /// later shows its placeholder until then).
     pub fn baseline(&mut self, store: &Store) {
         self.last = Some(State::of(store));
+    }
+
+    /// Where the bar's bell is, per output, and a generation that changes
+    /// with it.
+    pub fn bells(&self) -> (&[BellSpot], u64) {
+        (&self.bells, self.bells_gen)
     }
 
     /// Whether a push is owed: the last attempt found no bar.
@@ -512,6 +565,7 @@ impl Feed {
                     deadline,
                     loud,
                     race,
+                    layout: false,
                 });
             }
             Dial::Connecting(stream) => {
@@ -524,6 +578,7 @@ impl Feed {
                     deadline,
                     loud,
                     race,
+                    layout: false,
                 });
             }
             Dial::Absent(detail) => {
@@ -626,9 +681,18 @@ impl Feed {
                     ))),
                     Ok(n) => {
                         pending.read.extend_from_slice(&chunk[..n]);
+                        let max = if pending.layout {
+                            MAX_LAYOUT
+                        } else {
+                            MAX_REPLY
+                        };
                         if let Some(end) = pending.read.iter().position(|byte| *byte == b'\n') {
-                            Step::Done(parse_reply(&pending.read[..end]))
-                        } else if pending.read.len() as u64 > MAX_REPLY {
+                            if pending.layout {
+                                Step::Done(Outcome::Layout(parse_layout(&pending.read[..end])))
+                            } else {
+                                Step::Done(parse_reply(&pending.read[..end]))
+                            }
+                        } else if pending.read.len() as u64 > max {
                             Step::Done(Outcome::Refused(String::from(
                                 "unreadable reply from the bar",
                             )))
@@ -668,20 +732,47 @@ impl Feed {
     /// the watch or the next change retries what is owed, never a
     /// turn.
     fn finish(&mut self, outcome: Outcome) -> Option<String> {
-        let (loud, race) = self
+        let (loud, race, layout) = self
             .pending
             .as_ref()
-            .map(|pending| (pending.loud, pending.race))
-            .unwrap_or((false, false));
+            .map(|pending| (pending.loud, pending.race, pending.layout))
+            .unwrap_or((false, false, false));
+        if layout {
+            // The layout behind a placed push: silent whatever ends it,
+            // and the push stays placed.
+            self.pending = None;
+            if let Outcome::Layout(Some(bells)) = outcome
+                && bells != self.bells
+            {
+                self.bells = bells;
+                self.bells_gen = self.bells_gen.wrapping_add(1);
+            }
+            return None;
+        }
         match outcome {
             Outcome::Sent => {
-                self.pending = None;
+                // Placed: ask the bar, on the same connection, where its
+                // bell is (the expired card's way out).
+                let stream = self.pending.take().map(|pending| pending.stream);
                 self.owed = false;
                 self.redial = None;
                 self.reachable = false;
                 self.disarm();
+                self.pending = stream.map(|stream| Pending {
+                    stream,
+                    line: LAYOUT_LINE.to_vec(),
+                    written: 0,
+                    phase: Phase::Write,
+                    read: Vec::new(),
+                    deadline: Instant::now() + self.push_deadline,
+                    loud: false,
+                    race: false,
+                    layout: true,
+                });
                 None
             }
+            // Only a layout read finishes this way, handled above.
+            Outcome::Layout(_) => None,
             Outcome::NotPlaced => {
                 // Retrying the same payload cannot help, and the next
                 // change retries (silently). The guidance goes out
@@ -859,6 +950,9 @@ fn scan_names(buf: &[u8], want: &[u8]) -> bool {
 enum Outcome {
     /// The bar answered `ok`.
     Sent,
+    /// The `layout` reply behind it: the bells it names, `None` when it
+    /// was not a layout (an error, an unreadable line).
+    Layout(Option<Vec<BellSpot>>),
     /// The bar answered an error naming the unplaced module.
     NotPlaced,
     /// The bar answered another error: settled like a placement (the
@@ -921,6 +1015,65 @@ fn out_ready(fd: BorrowedFd<'_>) -> bool {
         Ok(_) => !fds[0].revents().is_empty(),
         Err(_) => false,
     }
+}
+
+/// The bells a `layout` reply names: each output's `notifications` module
+/// with its output and bar. `None` for anything but a layout reply. An
+/// output without a bar or a bell is left out.
+fn parse_layout(line: &[u8]) -> Option<Vec<BellSpot>> {
+    use serde_json::Value;
+    let reply: Value = serde_json::from_slice(line).ok()?;
+    if reply.get("type")?.as_str()? != "layout" {
+        return None;
+    }
+    let int =
+        |value: &Value, key: &str| -> Option<i32> { i32::try_from(value.get(key)?.as_i64()?).ok() };
+    let len =
+        |value: &Value, key: &str| -> Option<u32> { u32::try_from(value.get(key)?.as_u64()?).ok() };
+    let rect = |value: &Value| -> Option<(i32, i32, u32, u32)> {
+        Some((
+            int(value, "x")?,
+            int(value, "y")?,
+            len(value, "width")?,
+            len(value, "height")?,
+        ))
+    };
+    let mut bells = Vec::new();
+    for output in reply.get("outputs")?.as_array()? {
+        let Some(bar) = output.get("bar").and_then(rect) else {
+            continue;
+        };
+        let Some(bell) = output
+            .get("modules")
+            .and_then(Value::as_array)
+            .and_then(|modules| {
+                modules
+                    .iter()
+                    .find(|module| module.get("id").and_then(Value::as_str) == Some(MODULE_ID))
+            })
+            .and_then(rect)
+        else {
+            continue;
+        };
+        let origin = output
+            .get("origin")
+            .and_then(|origin| Some((int(origin, "x")?, int(origin, "y")?)))
+            .unwrap_or((0, 0));
+        let size = output
+            .get("size")
+            .and_then(|size| Some((len(size, "width")?, len(size, "height")?)));
+        bells.push(BellSpot {
+            output: output
+                .get("output")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            origin,
+            size,
+            bar,
+            bell,
+        });
+    }
+    Some(bells)
 }
 
 /// The not-placed guidance: once per run.

@@ -49,6 +49,7 @@ const margin = computed({
   },
 })
 const layoutAll = computed({ get: () => state.barLayout === "all", set: (v: boolean) => (state.barLayout = v ? "all" : "example") })
+const layoutDefault = computed({ get: () => state.barLayout === "default", set: (v: boolean) => (state.barLayout = v ? "default" : "example") })
 </script>
 
 <template>
@@ -65,6 +66,7 @@ const layoutAll = computed({ get: () => state.barLayout === "all", set: (v: bool
       />
       <TokenField class="wide" path="desktop.bar.margin" label="bar.margin (CSS order)" :kind="{ type: 'text' }" :value="margin" @set="(v) => (margin = String(v ?? '0'))" />
       <TokenField class="wide" path="Bar shows every module" label="bar layout: every module kind" :kind="{ type: 'bool' }" :value="layoutAll" @set="(v) => (layoutAll = !!v)" />
+      <TokenField class="wide" path="Bar is scootbar's built-in default" label="bar: no bar.toml (the built-in default)" :kind="{ type: 'bool' }" :value="layoutDefault" @set="(v) => (layoutDefault = !!v)" />
     </Section>
     <Section v-for="a in APPS" :key="a.app" :title="`apps.${a.app}`" :note="a.note">
       <TokenField

@@ -254,6 +254,9 @@ hits the wall:
 - [notify-tether](notify-tether.md) (low): a column map on each card, the source lit
 - [notify-capsules](notify-capsules.md) (low): in-progress work as a pill with a progress ring
 - [activities-module](activities-module.md) (low): in-progress work as an app-colored ring in the bar's center slot, a card only on completion
+- [microphone-in-use](microphone-in-use.md) (medium): a microphone module that shows only while a source records, for the default's status group
+- [bar-sections-islands](bar-sections-islands.md) (low): each section its own capsule on a transparent bar
+- [nix-profile-default-bar](nix-profile-default-bar.md) (medium): the desktop profile's bar.toml shadows the built-in default layout
 - [toasts-from-modules](toasts-from-modules.md) (low): a volume, battery or brightness toast grows out of its bar module
 - [notify-stack-targets-and-touch](notify-stack-targets-and-touch.md) (medium): the cards' hit rectangles over IPC, touch input, slide-to-dismiss
 - [**launcher-scaled-composite-cost**](resolved/launcher-scaled-composite-cost-done.md) — RESOLVED 2026-11-01: the scaled path blends rows vertically into a pooled scratch row then horizontally, byte-identical output, 3x entrance 19.8 ms to 13.7 ms median (under 16.6 ms), `bench_effects` now covers 3x

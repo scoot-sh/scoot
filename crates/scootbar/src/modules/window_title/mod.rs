@@ -48,7 +48,7 @@
 //! [`Module::custom_draw`], measured in device pixels, never counted in
 //! characters.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fmt::Write;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
@@ -66,12 +66,14 @@ use wayland_protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_h
 use wayland_protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_manager_v1::ZwlrForeignToplevelManagerV1;
 
 use super::{
-    ActionSpec, ArgKind, CustomDraw, Init, Input, InvokeError, MAX_TEXT, Module, OutputView,
-    Sources, Update, View,
+    ActionSpec, ArgKind, CustomDraw, Init, Input, InvokeError, MAX_TEXT, Measure, Module,
+    OutputView, Sources, Update, View,
 };
 use crate::action::{Action, ModuleAction, Trigger};
+use crate::color::Color;
 use crate::icon::Icon;
 use crate::print::warn;
+use scootui::app_color::Palette;
 
 #[cfg(test)]
 mod tests;
@@ -135,6 +137,9 @@ pub struct Settings {
     /// icon, with the text moved into the tooltip (which already carries
     /// the full title).
     pub show_text: bool,
+    /// Whether a dot in the focused window's app color leads the title
+    /// (`app-dot`, on by default; never beside a configured icon).
+    pub app_dot: bool,
 }
 
 impl Default for Settings {
@@ -147,6 +152,7 @@ impl Default for Settings {
             allow_close: false,
             icon: None,
             show_text: true,
+            app_dot: true,
         }
     }
 }
@@ -158,6 +164,7 @@ impl PartialEq for Settings {
             && self.max_width == other.max_width
             && self.placeholder == other.placeholder
             && self.allow_close == other.allow_close
+            && self.app_dot == other.app_dot
             && self.icon == other.icon
             && self.show_text == other.show_text
     }
@@ -233,6 +240,10 @@ struct Tl {
     title_len: usize,
     app_id: [u8; MAX_APP_ID],
     app_id_len: usize,
+    /// The app's color hue, keyed on the whole app id as sent (before the
+    /// display copy above is cut to `MAX_APP_ID`), as every surface keys
+    /// it. `None` for an empty id.
+    app_hue: Option<u32>,
     outputs: [Standing; MAX_WINDOW_OUTPUTS],
     outputs_len: usize,
     activated: bool,
@@ -247,6 +258,7 @@ impl Default for Tl {
             title_len: 0,
             app_id: [0; MAX_APP_ID],
             app_id_len: 0,
+            app_hue: None,
             outputs: std::array::from_fn(|_| Standing::default()),
             outputs_len: 0,
             activated: false,
@@ -262,6 +274,14 @@ impl Tl {
 
     fn app_id(&self) -> &str {
         std::str::from_utf8(&self.app_id[..self.app_id_len]).unwrap_or("")
+    }
+
+    /// Takes a new app id: the display copy (cut to `MAX_APP_ID`) and the
+    /// color hue, keyed before the cut, as every surface keys it (a long
+    /// reverse-DNS id keys on its last segment, which the copy may lose).
+    fn set_app_id(&mut self, app_id: &str) {
+        store(&mut self.app_id, &mut self.app_id_len, app_id);
+        self.app_hue = (!app_id.trim().is_empty()).then(|| scoot_look::app_color::app_hue(app_id));
     }
 }
 
@@ -444,7 +464,7 @@ impl Shared {
     pub(crate) fn on_app_id(&mut self, handle: &ZwlrForeignToplevelHandleV1, app_id: &str) {
         if let Some(index) = self.index(handle) {
             let toplevel = &mut self.toplevels[index];
-            store(&mut toplevel.app_id, &mut toplevel.app_id_len, app_id);
+            toplevel.set_app_id(app_id);
             self.bump();
         }
     }
@@ -626,6 +646,8 @@ pub fn init(settings: &super::Settings) -> Init {
         allow_close: settings.window_title.allow_close,
         icon: settings.window_title.icon.clone(),
         show_text: settings.window_title.show_text,
+        app_dot: settings.window_title.app_dot,
+        palette: Cell::new(None),
         seen_gen: 0,
         seen_focus: 0,
         last_title: None,
@@ -644,6 +666,10 @@ pub struct WindowTitle {
     allow_close: bool,
     icon: Option<Icon>,
     show_text: bool,
+    app_dot: bool,
+    /// The app colors on the bar's background and foreground, built on the
+    /// first dot drawn and again only when the theme moves.
+    palette: Cell<Option<(Color, Color, Palette)>>,
     seen_gen: u64,
     seen_focus: u64,
     /// When a title-only change was last drawn: later ones within
@@ -986,24 +1012,42 @@ impl Module for WindowTitle {
         true
     }
 
-    /// Cuts a title longer than its span with an ellipsis, measured in
-    /// device pixels; a title that fits draws the plain way (returning
-    /// `false`). The color follows the plain draw (accent under the
-    /// pointer, else the class), so truncating never changes the look.
+    /// Room for the app dot before the title: the dot and its gap, in
+    /// device pixels; none without a focused window that names its app,
+    /// with `app-dot = false`, or beside a configured icon.
+    fn span_extra(&self, measure: &Measure<'_>) -> u32 {
+        self.dot_room(&measure.output, measure.em)
+    }
+
+    /// Draws the app dot (when there is one) and the title after it, the
+    /// title cut with an ellipsis when longer than its span, measured in
+    /// device pixels. A title with no dot that fits draws the plain way
+    /// (returning `false`). The color follows the plain draw (hover tint
+    /// under the pointer, else the class), so truncating never changes the
+    /// look.
     fn custom_draw(&self, ctx: &mut CustomDraw<'_, '_>) -> bool {
         let full = ctx.view.text();
         if full.is_empty() {
             return false;
         }
+        let room = self.dot_room(&ctx.output, ctx.em);
         let padding = ctx.padding;
-        let available = ctx.span.width.saturating_sub(padding.saturating_mul(2));
+        let available = ctx
+            .span
+            .width
+            .saturating_sub(padding.saturating_mul(2))
+            .saturating_sub(room);
         let mut kept = [0u8; MAX_TEXT];
         let shown = match super::ellipsis::cut(ctx.text, full, ctx.em, available, &mut kept) {
-            super::ellipsis::Cut::Fits => return false,
+            super::ellipsis::Cut::Fits if room == 0 => return false,
+            super::ellipsis::Cut::Fits => full,
             // Not even the ellipsis fits: leave the span blank.
             super::ellipsis::Cut::Blank => return true,
             super::ellipsis::Cut::Shown(shown) => shown,
         };
+        if room > 0 {
+            self.draw_dot(ctx);
+        }
         let color = if ctx.hovered {
             ctx.theme.hover
         } else {
@@ -1014,11 +1058,81 @@ impl Module for WindowTitle {
             None,
             shown,
             ctx.em,
-            i64::from(ctx.span.x) + i64::from(padding),
+            i64::from(ctx.span.x) + i64::from(padding) + i64::from(room),
             ctx.baseline,
             color,
             ctx.span,
         );
         true
+    }
+}
+
+/// The app dot's diameter and its gap to the title, as fractions of the
+/// em: a small, quiet mark at text size.
+const DOT_EM: f32 = 0.5;
+const DOT_GAP_EM: f32 = 0.45;
+
+impl WindowTitle {
+    /// The dot's diameter in device pixels at `em`, at least 2.
+    fn dot_side(em: f32) -> u32 {
+        ((em * DOT_EM).round() as u32).max(2)
+    }
+
+    /// The focused window's app hue on `output`, when the dot shows for
+    /// it (keyed on the whole app id when it arrived).
+    fn dot_hue(&self, output: &OutputView<'_>) -> Option<u32> {
+        if !self.app_dot || self.icon.is_some() || !self.show_text {
+            return None;
+        }
+        let shared = self.link.0.borrow();
+        let index = shared.focused_on(output.name)?;
+        shared.toplevels[index].app_hue
+    }
+
+    /// The dot and its gap in device pixels, 0 when no dot shows.
+    fn dot_room(&self, output: &OutputView<'_>, em: f32) -> u32 {
+        if self.dot_hue(output).is_none() {
+            return 0;
+        }
+        Self::dot_side(em).saturating_add((em * DOT_GAP_EM).round() as u32)
+    }
+
+    /// The dot, at the span's leading edge inside its padding, centered on
+    /// the bar's height, in the focused window's app color.
+    fn draw_dot(&self, ctx: &mut CustomDraw<'_, '_>) {
+        let Some(hue) = self.dot_hue(&ctx.output) else {
+            return;
+        };
+        let accent = self
+            .palette_for(ctx.theme.background, ctx.theme.foreground)
+            .of_hue(hue);
+        let side = Self::dot_side(ctx.em);
+        let y = ctx.canvas.height().saturating_sub(side) / 2;
+        ctx.canvas.fill_rounded_gradient(
+            crate::region::Rect {
+                x: ctx.span.x.saturating_add(ctx.padding),
+                y,
+                width: side,
+                height: side,
+            },
+            side / 2,
+            accent.fill,
+            accent.fill,
+            255,
+        );
+    }
+
+    /// The app colors for a bar of `background` and `foreground`, from the
+    /// cache when the theme has not moved.
+    fn palette_for(&self, background: Color, foreground: Color) -> Palette {
+        if let Some((bg, fg, palette)) = self.palette.get()
+            && bg == background
+            && fg == foreground
+        {
+            return palette;
+        }
+        let palette = Palette::new(background, foreground);
+        self.palette.set(Some((background, foreground, palette)));
+        palette
     }
 }

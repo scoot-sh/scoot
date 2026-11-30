@@ -266,6 +266,7 @@ export interface BarLook {
   center: string[]
   right: string[]
   titleMaxWidth: number
+  bluetoothConnectedOnly: boolean
 }
 
 /**
@@ -316,7 +317,11 @@ export function barLook(look: Look, r: ResolvedLook, desktop: DesktopConfig): Ba
       inactiveColor: str(u.ws.inactiveColor, str(a["workspaces.inactive-color"], colors.foreground)),
       itemGap: u.ws.itemGap ?? num(a["workspaces.item-gap"], 3),
       display: u.ws.display ?? str(a["workspaces.display"], "numbers"),
-      pillShape: u.ws.pillShape ?? str(a["workspaces.pill-shape"], "square"),
+      // The built-in default sits under the look (a look's key wins);
+      // a user's bar.toml sits over it.
+      pillShape: u.builtIn
+        ? str(a["workspaces.pill-shape"], u.ws.pillShape ?? "square")
+        : (u.ws.pillShape ?? str(a["workspaces.pill-shape"], "square")),
       pillRadius: num(a["workspaces.pill-radius"], 3),
       pillInset: u.ws.pillInset ?? num(a["workspaces.pill-inset"], 6),
       disc: u.ws.disc ?? bool(a["workspaces.disc"], true),
@@ -327,6 +332,7 @@ export function barLook(look: Look, r: ResolvedLook, desktop: DesktopConfig): Ba
     center: u.center,
     right: u.right,
     titleMaxWidth: u.titleMaxWidth,
+    bluetoothConnectedOnly: u.bluetoothConnectedOnly,
   }
 }
 

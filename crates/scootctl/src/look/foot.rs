@@ -7,6 +7,9 @@ use std::path::Path;
 
 use scoot_look::catalog::config_home;
 
+#[cfg(test)]
+mod tests;
+
 /// The foot leaf after a swap: new terminals read the rendered `foot.ini`
 /// through the state link, so the reply names the one-time setup until the
 /// user's `foot.ini` includes it, and says running terminals keep their
@@ -31,27 +34,39 @@ pub(crate) fn foot_notes(
             "foot: new terminals read the look's colors; running terminals keep their palette until restart".to_owned(),
         ];
     }
+    // No foot.ini of the user's: a scoot session's own default (through
+    // XDG_CONFIG_DIRS) already carries the look.
+    if !user_foot_ini(config).is_some_and(|path| path.exists()) {
+        return vec![format!(
+            "foot: new terminals in a scoot session take the look's colors, font and padding (you have no foot.ini; a foot.ini of your own that includes `{}` keeps the colors); running terminals keep their palette until restart",
+            state_dir.join("look/foot.ini").display()
+        )];
+    }
     vec![format!(
         "foot: new terminals follow the look once foot.ini includes `{}`; running terminals keep their palette until restart",
         state_dir.join("look/foot.ini").display()
     )]
 }
 
+/// The user's own `foot.ini`: under `config` when given, else the config
+/// home. `None` when no home resolves.
+fn user_foot_ini(config: Option<&Path>) -> Option<std::path::PathBuf> {
+    let base = match config {
+        Some(dir) => dir.to_owned(),
+        None => {
+            let xdg = std::env::var_os("XDG_CONFIG_HOME");
+            let home = std::env::var_os("HOME");
+            config_home(xdg.as_deref(), home.as_deref())?
+        }
+    };
+    Some(base.join("foot/foot.ini"))
+}
+
 /// Whether the user's `foot.ini` already includes a look fragment: any
 /// uncommented `include` line naming `look/foot.ini`. A missing or
 /// unreadable file counts as absent: the setup hint covers creating it.
 fn foot_include_present(config: Option<&Path>) -> bool {
-    let owned;
-    let base = match config {
-        Some(dir) => Some(dir),
-        None => {
-            let xdg = std::env::var_os("XDG_CONFIG_HOME");
-            let home = std::env::var_os("HOME");
-            owned = config_home(xdg.as_deref(), home.as_deref());
-            owned.as_deref()
-        }
-    };
-    let Some(path) = base.map(|dir| dir.join("foot/foot.ini")) else {
+    let Some(path) = user_foot_ini(config) else {
         return false;
     };
     // The user's own file: home-manager links it into the store, so

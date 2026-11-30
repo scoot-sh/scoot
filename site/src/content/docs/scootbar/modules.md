@@ -215,6 +215,9 @@ window activated on it; with none focused the module shows its
   the icon — see [Per-state and per-level
   icons](./modules.md#per-state-and-per-level-icons)). The full title
   is the tooltip (and the `query` value's `title`), uncut by the span.
+- **The app's color dot.** Where no icon is set, a small disc in the
+  window's app color leads the title: the same color its launcher tile and
+  notification cards carry. `window-title.app-dot = false` turns it off.
 - **Width.** The span never grows past `window-title.max-width` (default
   480 logical pixels, 1 to 4096), so the title yields the bar to the other
   modules; a longer title is cut with an ellipsis by measured pixel
@@ -260,9 +263,14 @@ left = ["workspaces", "minimap", "window-title"]
   that does not fit, the blocks around the focused column are shown, with
   a dot at each side that has more. A column stacking several windows is
   split into that many segments, up to four.
-- **Colors follow the look.** The focused block is `accent` (or
-  `active-color`), the others the foreground at the state ladder's
-  `pressed` step (22 % by default), blended over the bar's own fill; the
+- **Colors are the apps'.** Each block takes its column's app color
+  (from the focused window's app id: the color its launcher tile and
+  notification cards carry), the focused block whole and the others at
+  half strength. `active-color` set, the focused block takes it instead. A
+  column whose window names no app, and every block with
+  `app-colors = false`, falls back to the look: the focused block
+  `accent`, the others the foreground at the state ladder's `pressed`
+  step (22 % by default), blended over the bar's own fill; the
   outline and the overflow dots are `dim`, and `hover` while the pointer is
   over the module.
 - **Height matches the workspaces pill**: the capsule takes the
@@ -284,6 +292,7 @@ left = ["workspaces", "minimap", "window-title"]
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
+| `app-colors` | bool | `true` | Draw each column in its window's app color (the focused one whole, the others at half strength). `false` uses `accent` and the foreground, as below. |
 | `max-width` | logical pixels, 16 to 512 | `56` | The capsule's width. It stays this wide whatever the columns do, so the bar never re-lays out as windows come and go. |
 | `show-empty` | bool | `true` | On an empty workspace, show an empty capsule (`true`) or hide the module and its space (`false`). |
 | `stack` | bool | `true` | Split a column with several windows into segments. |
@@ -368,7 +377,10 @@ Cargo feature (`network`), on by default.
   nothing and takes no space. An icon can stand before the text, or
   alone: `icon`, `icon-path` with `icon-viewbox`, or `icon-image` (at
   most one, as the [clock's](./modules.md#icons)) for every state, or one glyph each
-  in `icon-ethernet`, `icon-wifi`, `icon-vpn` and `icon-offline`; see
+  in `icon-ethernet`, `icon-wifi`, `icon-vpn` and `icon-offline`. The wired,
+  tunnel and offline states also take SVG path data (24 by 24) in
+  `icon-ethernet-path`, `icon-vpn-path` and `icon-offline-path`, one form
+  per state, as the built-in default bar does; see
   [Per-state and per-level icons](./modules.md#per-state-and-per-level-icons). The
   WiFi level is four at −55 dBm and better, one at −78 and worse, as
   `query`'s `bars` counts it.
@@ -1361,6 +1373,11 @@ the payload's `count` and `dnd` keys, and an older daemon's text (`3`,
   accent, on `urgent` while a counted notification is critical, on `dim`
   while do-not-disturb holds them. There is no badge at 0. Opening the
   center marks the history seen, so the badge empties.
+- **When a notification arrives**, the badge takes the arriving app's color
+  for 2 seconds (the color of its card and launcher tile), then returns to
+  the accent. scootnotify sends the app's hue as `latest-hue` (degrees,
+  0 to 359) beside `count`; the flash runs only when the count rises, and
+  never under do-not-disturb or while a counted notification is critical.
 - The table takes `margin` and the five interaction keys; a binding wins
   over the defaults:
 
@@ -1372,7 +1389,8 @@ the payload's `count` and `dnd` keys, and an older daemon's text (`3`,
 - The tooltip is the bell's own: the state (`3 unread notifications`,
   `Do not disturb is on: 2 notifications held`), then a line for each click
   that still has its default action. A bound click is not described.
-- It has no fd and no timer; `scootbar msg query` reports
+- Its flash timer (a timerfd) lives as long as the module and is polled
+  only while a flash runs; `scootbar msg query` reports
   `{"count": n, "dnd": bool, "critical": bool}` as its value. It comes with
   the `push` feature.
 
@@ -1694,7 +1712,7 @@ vector or PNG icons are out of scope.
 
 | Module | Keys | Picks |
 | --- | --- | --- |
-| `network` | `icon-ethernet`, `icon-wifi`, `icon-vpn`, `icon-offline` | the state; `icon-wifi` takes one glyph, or 4 (weakest to strongest), picked by the signal level |
+| `network` | `icon-ethernet`, `icon-wifi`, `icon-vpn`, `icon-offline` (or `icon-ethernet-path`, `icon-vpn-path`, `icon-offline-path`: path data) | the state; `icon-wifi` takes one glyph, or 4 (weakest to strongest), picked by the signal level |
 | `battery` | `icon`, plus `icon-charging` and `icon-full` | `icon` takes one glyph, or 5 (empty to full, quintiles: 0–19, 20–39, 40–59, 60–79, 80–100); charging wins over the level, full over charging |
 | `brightness` | `icon` | one glyph, or 4 (dim to bright, quartiles: 0–24, 25–49, 50–74, 75–100) |
 | `bluetooth` | `icon-off`, `icon-on`, `icon-connected` | the state |

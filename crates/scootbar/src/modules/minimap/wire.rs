@@ -44,6 +44,34 @@ pub struct Column {
     pub windows: u32,
     /// The column's focused window, the id `focus_window_id` takes.
     pub window: u64,
+    /// Its app's hue (`scoot_look::app_color::app_hue` of the window's
+    /// `app_id`, protocol 15), read straight off the line with no copy of
+    /// the name; `None` when the window set no `app_id` or scoot is older.
+    #[serde(default, rename = "app_id", deserialize_with = "app_hue")]
+    pub hue: Option<u32>,
+}
+
+/// Reads an `app_id` string as its app's hue without keeping the string:
+/// borrowed from the line when it has no escapes, else the one decoded
+/// copy serde makes. An empty `app_id` is no hue.
+fn app_hue<'de, D: de::Deserializer<'de>>(deserializer: D) -> Result<Option<u32>, D::Error> {
+    struct Hue;
+    impl Visitor<'_> for Hue {
+        type Value = Option<u32>;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("an app id")
+        }
+
+        fn visit_str<E: de::Error>(self, value: &str) -> Result<Self::Value, E> {
+            Ok((!value.trim().is_empty()).then(|| scoot_look::app_color::app_hue(value)))
+        }
+
+        fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+    }
+    deserializer.deserialize_any(Hue)
 }
 
 /// One output's active strip, as the last event said.

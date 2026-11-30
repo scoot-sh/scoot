@@ -15,6 +15,7 @@ import { surfaceStyle, useTheme } from "../theme"
 import Icon from "../Icon.vue"
 import BarPopup from "./BarPopup.vue"
 import { ALL_MODULES, moduleView, type ModView } from "./modules"
+import { appColor } from "../../tokens/app-color"
 
 const t = useTheme()
 const now = ref(new Date())
@@ -39,6 +40,7 @@ const layout = computed(() => {
 const sections = computed(() => {
   const sample = {
     title: focusedWindow.value?.title ?? null,
+    app: focusedWindow.value?.app ?? null,
     clock: clockText.value,
     look: t.value.r.name,
     volume: state.osdValue,
@@ -128,13 +130,26 @@ const strip = useStrip(t)
 // blocks, blocks at least 3 px wide, an overflow dot plus its gap at a
 // clipped side, a 5 px outer radius, up to four stacked segments.
 const MINI = { width: 56, pad: 3, gap: 2, minBlock: 3, radius: 5, segments: 4 }
+/**
+ * window_title/mod.rs dot_side and dot_room: a disc half the text size (at
+ * least 2 px), then 0.45 em before the title.
+ */
+function appDot(fill: string) {
+  const em = t.value.bar.fontSize
+  const side = Math.max(2, Math.round(em * 0.5))
+  return { width: `${side}px`, height: `${side}px`, background: fill, marginRight: `${em * 0.45}px` }
+}
+/** minimap/mod.rs UNFOCUSED_APP_ALPHA: an unfocused column's app color strength, out of 255. */
+const UNFOCUSED_APP_ALPHA = 128
 const mini = computed(() => {
   const th = t.value
   const ws = workspace.value
   const gap = th.desktop.layout.gap
   let x = 0
   const columns = strip.widths.value.map((width, i) => {
-    const column = { x, width, windows: ws.columns[i]?.windows.length ?? 1 }
+    const model = ws.columns[i]
+    const app = model?.windows[model.focused]?.app ?? model?.windows[0]?.app ?? ""
+    const column = { x, width, windows: model?.windows.length ?? 1, app }
     x += width + gap
     return column
   })
@@ -154,14 +169,19 @@ const mini = computed(() => {
   const innerH = Math.max(1, h - 2 * MINI.pad)
   const radius = Math.min(MINI.radius, Math.floor(h / 2))
   const blockRadius = Math.max(1, radius - MINI.pad)
+  // scootbar's `app-colors`: each column in its app's color (the focused
+  // one whole, the others at half strength), the accent where no app reads.
+  const tint = (app: string) => appColor(app, b.colors.background, b.colors.foreground)?.fill ?? null
   const rects = plan.blocks.flatMap((block) => {
     const focused = block.column === ws.focused
+    const color = tint(columns[block.column]!.app)
     const n = Math.max(1, Math.min(columns[block.column]!.windows, MINI.segments, Math.floor((innerH + 1) / 3)))
     const each = Math.floor((innerH - (n - 1)) / n)
     return Array.from({ length: n }, (_, k) => {
       const y = MINI.pad + k * (each + 1)
       const rows = k === n - 1 ? MINI.pad + innerH - y : each
-      return { key: `${block.column}-${k}`, x: MINI.pad + block.x, y, w: block.w, h: rows, focused }
+      const fill = focused ? (color ?? b.colors.accent) : color ? rgba(color, UNFOCUSED_APP_ALPHA / 255) : rgba(b.colors.foreground, 0.22)
+      return { key: `${block.column}-${k}`, x: MINI.pad + block.x, y, w: block.w, h: rows, focused, fill }
     })
   })
   const dot = Math.min(MINI.minBlock, innerH)
@@ -302,7 +322,7 @@ defineExpose({ rgba })
                 :width="r.w"
                 :height="r.h"
                 :rx="mini.blockRadius"
-                :fill="r.focused ? t.bar.colors.accent : rgba(t.bar.colors.foreground, 0.22)"
+                :fill="r.fill"
               />
               <circle v-for="(d, di) in mini.dots" :key="`dot-${di}`" :cx="d.x + d.d / 2" :cy="d.y + d.d / 2" :r="d.d / 2" :fill="t.bar.colors.dim" />
               <rect :x="mini.outline.x + 0.5" y="0.5" :width="mini.outline.w - 1" :height="mini.h - 1" :rx="mini.radius" fill="none" :stroke="t.bar.colors.dim" />
@@ -333,6 +353,7 @@ defineExpose({ rgba })
             @click="onModule(m)"
           >
             <Icon v-if="m.icon" :glyph="m.icon" :size="iconSize" />
+            <span v-if="m.dot" class="app-dot" :style="appDot(m.dot)" />
             <span v-if="m.text" class="text" :class="{ clock: m.id === 'clock' }" :style="{ maxWidth: m.maxWidth ? `${m.maxWidth}px` : undefined, fontFamily: m.id === 'clock' ? clockFont : undefined }">{{ m.text }}</span>
           </component>
         </template>
@@ -522,6 +543,11 @@ defineExpose({ rgba })
 .bell-wrap {
   position: relative;
   display: block;
+}
+.app-dot {
+  flex: none;
+  border-radius: 50%;
+  align-self: center;
 }
 .badge {
   position: absolute;

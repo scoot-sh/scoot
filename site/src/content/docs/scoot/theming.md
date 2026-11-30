@@ -62,6 +62,30 @@ The example `foot.ini` carries a fixed palette. To have foot follow look
 swaps, replace its `[colors]` section with
 `include=~/.local/state/scoot/look/foot.ini`.
 
+**foot needs no file of yours.** Inside a scoot session, a terminal
+started without a `~/.config/foot/foot.ini` takes the active look's
+colors (light terminals under a light look), its `fonts.mono` at
+`fonts.terminal-size`, and a 12 px padding. `scoot look apply` renders
+that default to `~/.local/state/scoot/look/xdg/foot/foot.ini`, and scoot
+puts `~/.local/state/scoot/look/xdg` first in `XDG_CONFIG_DIRS` for the
+programs it starts (and names that entry in `SCOOT_LOOK_XDG`). If
+`fonts.mono` is not installed when the look is applied, the default uses
+fontconfig's `monospace` instead; installing the font takes effect at the
+next `scoot look apply`. foot reads only the first config it finds, and your
+`XDG_CONFIG_HOME` comes before `XDG_CONFIG_DIRS`, so a `foot.ini` of
+your own replaces the default whole. A swap reaches new terminals;
+running ones keep their colors.
+
+> **Symptom:** foot is not themed in a scoot session.
+> You have a `foot.ini` (it wins), the terminal was not started by scoot,
+> or no look has been applied yet. Only programs scoot starts (keybindings,
+> the launcher, `scoot msg action spawn`) get its `XDG_CONFIG_DIRS`:
+> programs systemd starts do not, among them `foot --server` run as a user
+> unit (its `footclient` windows) and anything the scootbar unit spawns.
+> `echo $XDG_CONFIG_DIRS` in the terminal shows whether the look's entry is
+> first. For a systemd-started foot, include
+> `~/.local/state/scoot/look/foot.ini` from a `foot.ini` of your own.
+
 Each replaces a file you may already have; merge by hand to keep your
 own settings (`$XDG_CONFIG_HOME` replaces `~/.config` when it is set).
 `config.toml` takes effect with `scoot msg reload`, the bar with

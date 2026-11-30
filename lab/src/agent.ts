@@ -161,8 +161,9 @@ export const lab = {
     }
     return lab.applyLook(name, "b")
   },
-  setBarLayout(layout: "example" | "all") {
-    if (layout !== "example" && layout !== "all") return { ok: false, error: 'layout must be "example" or "all"' }
+  setBarLayout(layout: "example" | "all" | "default") {
+    if (layout !== "example" && layout !== "all" && layout !== "default")
+      return { ok: false, error: 'layout must be "example", "all" or "default"' }
     state.barLayout = layout
     return { ok: true }
   },

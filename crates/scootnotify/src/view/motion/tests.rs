@@ -618,10 +618,13 @@ fn a_spring_never_carries_a_card_off_the_surface() {
 fn a_dismissed_card_slides_out_and_an_expired_one_glides_up() {
     use crate::model::store::CloseReason;
     let look = CardMotion::Fade;
-    assert_eq!(exit_for(CloseReason::Dismissed, look), CardMotion::Slide);
-    assert_eq!(exit_for(CloseReason::Expired, look), CardMotion::Drop);
-    assert_eq!(exit_for(CloseReason::Closed, look), look);
-    assert_eq!(exit_for(CloseReason::Evicted, look), look);
+    assert_eq!(
+        exit_for(CloseReason::Dismissed, look),
+        Exit::Style(CardMotion::Slide)
+    );
+    assert_eq!(exit_for(CloseReason::Expired, look), Exit::Stow);
+    assert_eq!(exit_for(CloseReason::Closed, look), Exit::Style(look));
+    assert_eq!(exit_for(CloseReason::Evicted, look), Exit::Style(look));
     let mut motion = Motion::new(&tokens(Curve::Spring, CardMotion::Fade), Anchor::TopRight);
     let t0 = Instant::now();
     let three = stack_of(&[1, 2, 3], Pad::ZERO);
@@ -633,13 +636,13 @@ fn a_dismissed_card_slides_out_and_an_expired_one_glides_up() {
         &three,
         &stack_of(&[1], Pad::ZERO),
         t1,
-        &[(3, CardMotion::Slide), (2, CardMotion::Drop)],
+        &[(3, Exit::Style(CardMotion::Slide)), (2, Exit::Stow)],
     );
-    let mut styles = motion.ghost_styles();
-    styles.sort_by_key(|style| *style as u8);
-    let mut want = vec![CardMotion::Slide, CardMotion::Drop];
-    want.sort_by_key(|style| *style as u8);
-    assert_eq!(styles, want);
+    // No bell known: the stowed card glides up.
+    let styles = motion.ghost_styles();
+    assert_eq!(styles.len(), 2);
+    assert!(styles.contains(&Away::Style(CardMotion::Slide)));
+    assert!(styles.contains(&Away::Style(CardMotion::Drop)));
     // Mid-exit the slide has moved sideways, the glide upward.
     let mid = at(t1, 100);
     let slide = Pose::of(CardMotion::Slide, 0.5, true);
@@ -662,8 +665,76 @@ fn reduced_motion_removes_a_dismissed_card_at_once() {
         &stack_of(&[1, 2], Pad::ZERO),
         &stack_of(&[1], Pad::ZERO),
         t0,
-        &[(2, CardMotion::Slide)],
+        &[(2, Exit::Style(CardMotion::Slide))],
     );
     assert!(!motion.active());
     assert!(motion.ghost_styles().is_empty());
+}
+
+/// With the bar's bell known, an expired card heads for it from its own
+/// center, shrinking and fading as it goes, and lands like any exit.
+#[test]
+fn an_expired_card_is_stowed_into_the_bell() {
+    let mut motion = Motion::new(&tokens(Curve::Spring, CardMotion::Fade), Anchor::TopRight);
+    let t0 = Instant::now();
+    let two = stack_of(&[1, 2], Pad::ZERO);
+    motion.retarget(&empty(), &two, t0);
+    let t1 = at(t0, 400);
+    motion.settle(t1);
+    let card = two.cards.iter().find(|card| card.id == 2).unwrap().rect;
+    let bell = (card.x as f32 + card.width as f32 - 20.0, -14.0);
+    motion.set_bell(Some(bell));
+    motion.retarget_exits(&two, &stack_of(&[1], Pad::ZERO), t1, &[(2, Exit::Stow)]);
+    let [Away::Toward { dx, dy }] = motion.ghost_styles()[..] else {
+        panic!("stowed toward the bell: {:?}", motion.ghost_styles());
+    };
+    let cx = card.x as f32 + card.width as f32 / 2.0;
+    let cy = card.y as f32 + card.height as f32 / 2.0;
+    // The bell is above the surface: the card ends at the top edge, whole,
+    // under the bell's x.
+    let end_h = card.height as f32 * STOW_TO;
+    let surface_h = two.height.max(1) as f32;
+    let (tx, ty) = stow_target(
+        bell,
+        (card.width as f32, card.height as f32),
+        (two.width as f32, surface_h),
+    );
+    assert!(
+        (bell.0 - tx).abs() <= card.width as f32 * STOW_TO,
+        "toward the bell's x"
+    );
+    assert_eq!(dx, tx - cx);
+    assert_eq!(dy, ty - cy);
+    assert_eq!(ty, end_h / 2.0, "to the top edge, not past it");
+    let end_top = cy + dy - end_h / 2.0;
+    assert!(end_top >= 0.0, "never clipped: ends at {end_top}");
+    assert!(dx > 0.0 && dy < 0.0, "up and toward the bell's side");
+    // Half way: moved toward it, smaller, still mostly there.
+    let half = Pose::toward(dx, dy, 0.5);
+    assert!(half.dx > 0 && half.dy < 0, "{half:?}");
+    assert!(half.scale < 1.0 && half.scale > STOW_TO, "{half:?}");
+    assert!(half.alpha > 128, "it fades late: {half:?}");
+    // Arrived: at the bell, small and gone.
+    let end = Pose::toward(dx, dy, 1.0);
+    assert_eq!((end.dx, end.dy), (dx.round() as i32, dy.round() as i32));
+    assert_eq!(end.alpha, 0);
+    assert!((end.scale - STOW_TO).abs() < 1e-6);
+    assert!(motion.settle(at(t1, 3_000)));
+    assert!(!motion.active());
+}
+
+#[test]
+fn a_stow_target_stays_inside_the_surface() {
+    let card = (360.0, 100.0);
+    let surface = (380.0, 300.0);
+    // Above and to the right of the surface: held at the top right, the
+    // shrunk card whole.
+    assert_eq!(
+        stow_target((500.0, -20.0), card, surface),
+        (380.0 - 36.0, 10.0)
+    );
+    // Inside: unchanged.
+    assert_eq!(stow_target((200.0, 150.0), card, surface), (200.0, 150.0));
+    // A surface narrower than the shrunk card: its middle.
+    assert_eq!(stow_target((500.0, -20.0), card, (40.0, 300.0)).0, 20.0);
 }

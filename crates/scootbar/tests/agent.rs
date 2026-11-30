@@ -305,6 +305,9 @@ fn layout_rectangles_are_where_a_click_lands_on_two_outputs_at_two_scales() {
             "{output}"
         );
         assert!(bw > 0, "{output}");
+        // A full-width bar: the output's logical width is the bar's.
+        assert_eq!(output["size"]["width"].as_i64(), Some(bw), "{output}");
+        assert!(output["size"]["height"].as_i64().unwrap() > bh, "{output}");
         let modules = output["modules"].as_array().unwrap();
         assert_eq!(modules.len(), 2, "scale {scale}: {output}");
         for module in modules {

@@ -21,7 +21,8 @@
 //! - **Allocation-free on the mark path**: the core fills a reused scratch
 //!   buffer, which is compared against the published snapshot in place and
 //!   copied into the output's pending slot, whose buffer is kept across
-//!   ticks; the tick swaps a sent snapshot into the published record rather
+//!   ticks (each column's `app_id`, protocol 15, is read off the core's
+//!   window info and copied into the column's kept string); the tick swaps a sent snapshot into the published record rather
 //!   than copying it. Connector names are read off smithay's `Output` (an
 //!   owned `String`) once per output and cached by id, so a mark copies the
 //!   cached name into the slot's own buffer. Encoding the line is the one
@@ -67,6 +68,14 @@ impl State {
                 continue;
             };
             let scratch = &self.column_scratch;
+            let world = &self.world;
+            // A column's app: its focused window's `app_id`, borrowed from
+            // the core (no copy unless it differs from what was sent).
+            let app_of = |column: &scoot_core::StripColumn| {
+                world
+                    .window_info(column.window)
+                    .map_or("", |info| info.app_id.as_str())
+            };
             let same = |told: &ColumnsSnapshot| {
                 told.workspace == strip.workspace
                     && told.focused == strip.focused
@@ -78,6 +87,7 @@ impl State {
                             && told.width == now.width
                             && told.windows == now.windows
                             && told.window == now.window.0
+                            && told.app_id == app_of(now)
                     })
             };
             let changed = !self
@@ -135,14 +145,32 @@ impl State {
             slot.focused = strip.focused;
             slot.view_x = strip.view_x;
             slot.view_width = strip.view_width;
-            slot.columns.clear();
-            slot.columns
-                .extend(self.column_scratch.iter().map(|column| ColumnInfo {
-                    x: column.x,
-                    width: column.width,
-                    windows: column.windows,
-                    window: column.window.0,
-                }));
+            // In place: a kept column's `app_id` buffer is reused, so a
+            // steady strip allocates nothing past its high-water mark.
+            slot.columns.truncate(self.column_scratch.len());
+            for (index, column) in self.column_scratch.iter().enumerate() {
+                let app = self
+                    .world
+                    .window_info(column.window)
+                    .map_or("", |info| info.app_id.as_str());
+                match slot.columns.get_mut(index) {
+                    Some(told) => {
+                        told.x = column.x;
+                        told.width = column.width;
+                        told.windows = column.windows;
+                        told.window = column.window.0;
+                        told.app_id.clear();
+                        told.app_id.push_str(app);
+                    }
+                    None => slot.columns.push(ColumnInfo {
+                        x: column.x,
+                        width: column.width,
+                        windows: column.windows,
+                        window: column.window.0,
+                        app_id: app.to_owned(),
+                    }),
+                }
+            }
         }
         if newly_marked {
             // The tick may have dropped itself on a quiet screen.

@@ -637,9 +637,21 @@ arrived counts. `msg list` shows the match as `source` (`window`,
 > it send a `default` action of its own.
 
 **How cards leave**, under a look with motion: a dismissed card slides out
-toward the screen edge the stack sits on, and an expired one glides up
-toward the bar (it is kept in the [center](./center.md)); the cards below
-close the gap. With `motion = "none"` cards simply go.
+toward the screen edge the stack sits on, and an expired one is put away
+toward the bar's [bell](../scootbar/modules.md#the-bell): it shrinks and
+fades as it moves under the bell's position at the stack's edge nearest
+the bar (the cards cannot be drawn past that edge, so it never reaches the
+bar itself), since it is kept in the [center](./center.md) the bell opens. The cards below close the gap. With
+`motion = "none"` cards simply go.
+
+The daemon learns where the bell is from the bar: after each update it
+pushes, it asks scootbar's `layout` on the same connection. The card heads
+for the bell when the bar is on the edge the stack is anchored to (both at
+the top or both at the bottom) and the bell is on the stack's output: the
+output set by `output`, or the only one. Otherwise (several outputs with
+no `output` set, a bar on the other edge, no bell placed, or a bar too old
+to report the output's size) an expired card glides up toward the bar's
+edge instead.
 
 Under a stack of two or more cards, a pill on the anchored side reads
 "Clear all", with the count of cards past `max_visible` before it ("3 more

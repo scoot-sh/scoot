@@ -8,6 +8,7 @@ import type { GapId } from "../fidelity"
 import { state, drawnGaps, assetUrl, type FidelityMode } from "../state"
 import { rgba } from "../tokens/color"
 import type { DesktopConfig } from "../tokens/desktop"
+import { builtInBar } from "../tokens/default-bar"
 import type { LabExt } from "../tokens/lab-ext"
 import {
   barLook,
@@ -75,7 +76,9 @@ export function fontStack(family: string, kind: "ui" | "mono" | "sans"): string 
 export function buildTheme(look: Look, desktop: DesktopConfig, basePreset: string, mode: FidelityMode = state.fidelity): Theme {
   const r = resolveLook(look)
   const comp = compositorLook(look, r)
-  const bar = barLook(look, r, desktop)
+  // "default": the bar with no bar.toml (scootbar's built-in default), the
+  // look over it; else the preset's own bar.toml.
+  const bar = barLook(look, r, state.barLayout === "default" ? { ...desktop, bar: builtInBar() } : desktop)
   const launch = launchLook(look, r)
   const notify = notifyLook(look, r)
   const gaps = drawnGaps(look, mode)

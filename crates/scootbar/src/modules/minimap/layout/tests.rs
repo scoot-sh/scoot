@@ -23,6 +23,7 @@ fn strip(widths: &[i32]) -> Vec<Column> {
                 width,
                 windows: 1,
                 window: i as u64,
+                hue: None,
             };
             x += width + 16;
             column
@@ -153,12 +154,14 @@ fn extreme_and_hostile_values_never_panic_or_spill() {
                 width: i32::MIN,
                 windows: 0,
                 window: 0,
+                hue: None,
             },
             Column {
                 x: i32::MAX,
                 width: i32::MAX,
                 windows: u32::MAX,
                 window: u64::MAX,
+                hue: None,
             },
         ],
         strip(&[i32::MAX / 4, i32::MAX / 4, i32::MAX / 4]),
@@ -263,6 +266,7 @@ fn the_plan_is_pinned_for_the_lab() {
                 width,
                 windows: 1,
                 window: i as u64,
+                hue: None,
             };
             x += width + gap;
             column
