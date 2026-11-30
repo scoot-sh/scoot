@@ -106,7 +106,8 @@ const RATIO_MAX = Number(process.env.RATIO_MAX ?? 1.25)
 const GL_ONLY = process.env.GL === "only"
 // GL=framing: a joint random search over a terrain's framing (camera
 // height, depth, fov, horizon, plains, style, scale) at 8 ridged octaves,
-// each at a random detail and the largest amp the budget accepts there.
+// each at a random detail and an amp drawn uniformly up to the largest the
+// budget accepts there.
 const GL_FRAMING = process.env.GL === "framing"
 
 const rep = (n, f) => Array.from({ length: n }, (_, i) => f(i))
@@ -170,6 +171,11 @@ const FIXED = {
   terrain_low_steep_f100: { version: 1, layers: [{ type: "terrain3d", detail: 400, octaves: 8, ridged: 1, valley: 0, height: 0.1, depth: 25, fov: 100, horizon: 1.5, plains: 0, scale: 2, amp: 7.3 }] },
   terrain_low_steep_d50: { version: 1, layers: [{ type: "terrain3d", detail: 400, octaves: 8, ridged: 1, valley: 0, height: 0.1, depth: 50, fov: 20, horizon: 1.5, plains: 0, scale: 2, amp: 3.3 }] },
   terrain_low_steep_150: { version: 1, layers: [{ type: "terrain3d", detail: 150, octaves: 8, ridged: 1, valley: 0, height: 0.1, depth: 25, fov: 20, horizon: 1.5, plains: 1, scale: 2, amp: 7.3 }] },
+  // The third review's: moderate steepness at the highest detail the budget
+  // allows with a low camera (priced 8.50; measured 1.00-1.18 over 7 runs at
+  // load 2.3-3.4, the horizon 0.3 variant 1.02-1.05).
+  terrain_steep3_212: { version: 1, layers: [{ type: "terrain3d", octaves: 8, ridged: 1, valley: 0, scale: 8, amp: 20, detail: 212, height: 0.1, fov: 20, depth: 200, horizon: 0.5, plains: 0 }] },
+  terrain_steep3_212_hz03: { version: 1, layers: [{ type: "terrain3d", octaves: 8, ridged: 1, valley: 0, scale: 8, amp: 20, detail: 212, height: 0.1, fov: 20, depth: 200, horizon: 0.3, plains: 0 }] },
   terrain_low_hz03_220: { version: 1, layers: [{ type: "terrain3d", detail: 220, octaves: 8, ridged: 1, valley: 0, height: 0.1, depth: 200, fov: 20, horizon: 0.3, plains: 0, scale: 2, amp: 2 }] },
   mesh6_terrain: { version: 1, layers: [{ type: "shader", program: "mesh", octaves: 1 }, { type: "terrain3d", detail: 300, octaves: 5 }] },
   shader2_w2: { version: 1, layers: [{ type: "shader", program: "mesh", octaves: 1 }, { type: "shader", program: "mesh", octaves: 1, opacity: 0.5 }, W, W] },
@@ -339,7 +345,7 @@ async function pageGenerate([n, seed, glOnly, framing]) {
       }
       while (!valid1(l) && l.detail > 40) l.detail -= 20
       if (!valid1(l)) continue
-      // The largest amp the budget accepts at this detail.
+      // An amp drawn uniformly up to the largest the budget accepts at this detail.
       let lo = 0
       let hi = 40
       for (let k = 0; k < 16; k++) {
@@ -347,7 +353,7 @@ async function pageGenerate([n, seed, glOnly, framing]) {
         if (valid1({ ...l, amp: mid })) lo = mid
         else hi = mid
       }
-      l.amp = Math.floor(lo * 100) / 100
+      l.amp = Math.floor(rnd() * lo * 100) / 100
       out.push({ version: 1, seed: 1 + Math.floor(rnd() * 1000), layers: [l] })
     }
     return out

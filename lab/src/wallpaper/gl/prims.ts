@@ -28,8 +28,9 @@ export function shaderEvals(p: Params): number {
 /**
  * How many times over a terrain's land is drawn: steep land (tall for its
  * feature size, amp / scale) stands its triangles up toward the camera,
- * and each pixel is shaded under several of them. Measured: amp 40 over
- * scale 2 draws about 6.5 times as long as the default's (amp 9, scale 14).
+ * and each pixel is shaded under several of them. The price (COST.terrainSteep)
+ * sits above the measurements: amp 40 over scale 2 is charged about 9.7 times
+ * the default's draw (amp 9, scale 14); one measurement drew 6.5 times.
  */
 export function terrainOverdraw(p: Params): number {
   return 1 + COST.terrainSteep * Math.max(0, N(p.amp) / N(p.scale) - 0.7)

@@ -224,12 +224,14 @@ rasterizer at 1080p on a 4 vCPU machine:
   canvas-sized blobs (about 600 ms) do, within 1.08x; the slowest took
   0.95x their time. `lab/scripts/raster-fuzz.cjs` measures this. With
   shader and terrain3d layers on SwiftShader, on an 8 vCPU box at a load
-  of 1.6 to 2.3: 80 terrains from a joint random search over the framing
-  (camera height, depth, fov, horizon, plains, style, scale) at the
-  largest amp the budget accepts took at most 0.85x (0.90x on a first
-  measurement), and each GL fixed case 0.56 to 0.95x. The worst terrain
-  found before the last price change, steep land under a narrow, deep
-  view, took 1.28x; it is refused now. SwiftShader spreads a draw over
+  of 1.6 to 3.4, the worst found is about 1.18x, under the fuzz's 1.25
+  bound: moderate steepness (`amp / scale` 2 to 3) at the highest
+  `detail` the budget allows, under a low camera (amp 20 over scale 8,
+  detail 212, height 0.1, fov 20, depth 200 measured 1.00 to 1.18x over 7
+  runs). Shader layers at their most expensive measured 0.66 to 0.92x. A
+  joint random search over the terrain's framing (camera height, depth,
+  fov, horizon, plains, style, scale) checks this; the 2 s ceiling below is
+  the backstop. SwiftShader spreads a draw over
   every core and the reference blur does not, so on a busy machine GL
   layers take relatively longer: at a load of 5 to 10 GL cases measured
   up to 1.4x and one sample 1.69x. The hard ceiling below holds either
@@ -293,8 +295,9 @@ mesh) over the band it covers, so a full-canvas warp at 6 octaves costs
 3.2e-5 per vertex and 5e-7 per vertex and octave (twice with ridged noise),
 times its overdraw: steep land (`amp` large for its `scale`) stands its
 triangles up toward the camera, so the draw grows by 0.45 per unit of
-`amp / scale` past 0.7 (amp 40 over scale 2 draws about 6.5 times as long
-as the default). A wireframe costs 1.2 times. The framing (camera height,
+`amp / scale` past 0.7 (the price is deliberately above what was measured:
+at amp 40 over scale 2 it charges about 9.7 times the default's draw,
+where one measurement drew about 6.5 times). A wireframe costs 1.2 times. The framing (camera height,
 `horizon`, `depth`, `fov`, `plains`) gets no discount: measured together
 with steep land, a framing that is cheap in one setting (a low horizon, a
 shallow view) cost three times as much in another, so every terrain is
