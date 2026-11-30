@@ -262,7 +262,7 @@ coral.
 | Scene | What | Under afterglow | Under linen | Cost |
 |---|---|---|---|---|
 | **Ember range** | A snow-capped range in 3D (`terrain3d`, solid) under a low sun, a valley leading to it, fog rising into the horizon's glow | dark silhouettes against the vivid sky, as the look's dark cards sit on its gradient | an ink-blue range on a pale sky | 4.77 |
-| **Gridline** | A wireframe valley (`terrain3d`, wireframe) runs flat to a banded sun between ridges: the strip's grid drawn to the horizon | coral lines on a dark floor, the retro grid | ink-blue lines on paper, a blueprint | 4.92 |
+| **Gridline** | A wireframe valley (`terrain3d`, wireframe) runs flat to a banded sun between ridges: the strip's grid drawn to the horizon | coral lines on a dark floor, the retro grid | ink-blue lines on paper, a blueprint | 5.33 |
 | **Silk** | Streaked silk clouds (`shader`, warp stretched along the horizon) over receding ridges | coral and lavender silk | blush and mauve silk | 6.87 |
 
 Cost is the raster budget's full-canvas passes (the budget is 8.5). The
