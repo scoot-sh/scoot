@@ -86,9 +86,10 @@ field, 4 px outline) ([Omarchy hyprlock.conf](https://github.com/basecamp/omarch
   0.10 (`background` = paper). Then a contrast check at bake time: sample the text column's
   rect and raise α in 0.05 steps until `foreground` reaches 4.5:1 at the worst sample (cap
   0.8). This is the same solver idea as `wallpaper-contrast.ts`, run once.
-- **Glow from the look ("lit from the look")**: one radial bloom of `accent` at 10 % (dark) /
-  6 % (light), radius 0.9 × clock width, centered 40 % down the clock's height, baked into the
-  same buffer. In afterglow it reads as the poster sun's light leaking onto the time. Costs a
+- **Glow from the look ("lit from the look")**: one radial bloom of `accent` at 20 % (dark) /
+  11 % (light), radius 1.3 × clock width, centered 40 % down the clock's height, baked into the
+  same buffer. (Amended 2026-12-01: the scootui auth kit, #1048, supersedes the first 10 % / 6 %
+  and 0.9 ×, which were invisible over afterglow; its `GLOW_*` tokens are the source of truth.) In afterglow it reads as the poster sun's light leaking onto the time. Costs a
   single pass over the bloom's bounding box at bake time, nothing after.
 - Per frame: **zero** for the backdrop; damage only repaints the dirty rects from the
   persistent buffer.
@@ -248,6 +249,13 @@ WCAG 2.3.3: non-essential motion triggered by interaction must be suppressible
   greeter when the user was picked from a configured list. With a typed username, the greeter
   shows its own uniform text and owns the backoff and countdown, because pam_faillock's
   "account locked" confirms the account exists (amended 2026-12-01, from the scootgreet review).
+- For a typed name, the lockout countdown comes **only** from the greeter's uniform backoff,
+  which applies after every `auth_error` whatever its cause (a wrong password, an unknown
+  user, a locked account alike). It never comes from detecting PAM's lockout text:
+  pam_faillock tallies only existing accounts, so a countdown that appeared only for them
+  would confirm the account exists. Whether a name was typed or picked is decided by how the
+  user chose it (no list, or Other…, is typed), never by the size of the list (amended
+  2026-12-01, PR #1048 review).
 
 ### 1.6 Busy state
 
@@ -317,7 +325,8 @@ component boundaries against adjacent colors ([Understanding 1.4.11](https://www
   hairline 10 %, lit top edge on dark looks, 20 px glyph in `foreground`. Hover: `lift`
   (`HOVER` 20/255). Pressed: `PRESSED` 56/255, glyph scale 0.96 for 80 ms. Label in a tooltip
   and, on keyboard focus, as a text label under the button (no hover-only meaning).
-- **Text button** (confirm rows): height 36 px, radius `CONTROL_RADIUS` 7, pad 16 px, label
+- **Text button** (confirm rows): height 40 px (amended 2026-12-01: the auth kit's `BUTTON_HEIGHT`,
+  #1048, supersedes the first 36 px), radius `CONTROL_RADIUS` 7, pad 16 px, label
   weight 500. Default action: `surface` fill. Destructive action: `urgent` fill with
   `accent-fg`-like text chosen for 4.5:1 (afterglow: `#141615` on `#ff5f6d` = 6.2:1; linen
   white on `#c0392b` = 5.4:1).
@@ -664,8 +673,8 @@ loops while idle.
   session chip and power confirm.
 - Tokens to add to the twins (`surface.ts` / `surface.rs`): `FIELD_HEIGHT` 48, `FIELD_WIDTH`
   360, `ICON_BUTTON` 40, `AVATAR` 64/40, `SHAKE` {amp 10, ms 360, osc 3}, `BUSY_DELAY_MS` 300,
-  `BUSY_MIN_MS` 400, `CLOCK_SCALE` 0.15, scrim α pairs per polarity, `GLOW_ALPHA` 26/15 per
-  polarity.
+  `BUSY_MIN_MS` 400, `CLOCK_SCALE` 0.15, scrim α pairs per polarity, a glow alpha per
+  polarity (landed as `GLOW_DARK` 51 / `GLOW_LIGHT` 28, superseding the first 26/15; see §1.1).
 - `fidelity.ts`: list the display face (`opsz` static file needed), the hand-placed colon, and
   the scrim solver as native items; the lab's CSS blur remains a `LAB_APPROXIMATIONS` entry
   (native uses scootbg's baked image).

@@ -1,0 +1,22 @@
+<script setup lang="ts">
+// One auth kit glyph (./icons.ts) at `size` px in the current color.
+import { computed } from "vue"
+import { AUTH_ICONS, type AuthIcon } from "./icons"
+
+const props = withDefaults(defineProps<{ name: AuthIcon; size?: number; stroke?: number }>(), { size: 20, stroke: 1.75 })
+// The stroke keeps its width in px whatever the size: 1.75 at 20 px.
+const width = computed(() => (props.stroke * 24) / props.size)
+</script>
+
+<template>
+  <svg class="glyph" :width="size" :height="size" viewBox="0 0 24 24" fill="none" stroke="currentColor" :stroke-width="width" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path v-for="(d, i) in AUTH_ICONS[name]" :key="i" :d="d" />
+  </svg>
+</template>
+
+<style scoped>
+.glyph {
+  display: block;
+  flex: none;
+}
+</style>

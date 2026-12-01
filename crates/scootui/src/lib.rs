@@ -54,6 +54,7 @@ compile_error!(
 
 pub mod app_color;
 pub mod bar;
+pub mod bound_text;
 pub mod class;
 pub mod color;
 pub mod density;

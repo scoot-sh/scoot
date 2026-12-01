@@ -5,7 +5,7 @@
 // the agent bridge reads and writes it through `lab` (agent.ts).
 
 import { computed, reactive, watch } from "vue"
-import { GAP_BY_ID, type GapId } from "./fidelity"
+import { GAP_BY_ID, GAPS, type GapId } from "./fidelity"
 import { activeGaps } from "./tokens/lab-ext"
 import { PRESETS, fallbackPreset, presetByName } from "./tokens/presets"
 import { defaultDesktop, DESKTOP_LEAVES, type DesktopConfig } from "./tokens/desktop"
@@ -38,7 +38,7 @@ export interface WorkspaceModel {
   view: number
 }
 
-export const SURFACES = ["wallpaper", "windows", "bar", "popup", "launcher", "switcher", "notifications", "center", "osd", "lock", "greeter", "agent"] as const
+export const SURFACES = ["wallpaper", "windows", "bar", "popup", "launcher", "switcher", "notifications", "center", "osd", "lock", "greeter", "agent", "authkit"] as const
 export type SurfaceKey = (typeof SURFACES)[number]
 
 export const OUTPUTS = {
@@ -134,7 +134,11 @@ export const state = reactive({
     greeter: false,
     /** An AI agent driving the desktop (gap:agent-presence). */
     agent: false,
+    /** The auth kit's showcase (src/scene/auth/): the lock and greeter components. */
+    authkit: false,
   } as Record<SurfaceKey, boolean>,
+  /** The lab's reduced-motion switch; the page's prefers-reduced-motion also turns it on. */
+  reducedMotion: false,
   popup: "volume" as PopupKind,
   /** The bar's modules: the preset's bar.toml ("example"), every module kind ("all"), or scootbar's built-in default with no bar.toml ("default"). */
   barLayout: "example" as "example" | "all" | "default",
@@ -216,8 +220,14 @@ export function drawnGaps(look: Look, mode: FidelityMode = state.fidelity): GapI
   const ids = activeGaps(look.lab)
   // The lock is scootlock's design until the crate lands: open, it is a gap.
   if (state.surfaces.lock) ids.push("scootlock")
+  // The auth kit is lab-only as a whole: every auth-* gap draws while it
+  // shows. The greeter replaces the whole desktop, so while it is open the kit is hidden.
+  if (state.surfaces.authkit && !state.surfaces.greeter) ids.push(...AUTH_GAPS)
   return ids.filter((id) => GAP_BY_ID.get(id)?.rendered)
 }
+
+/** The auth kit's gaps (src/scene/auth/): drawn whenever its surface shows, never by a look token. */
+export const AUTH_GAPS = GAPS.map((g) => g.id).filter((id): id is GapId => id.startsWith("auth-"))
 
 /** Whether slot A differs from the preset it started from. */
 export function isModified(): boolean {

@@ -33,7 +33,7 @@ export const GREET = {
   chip: { height: 28, alpha: 0.6 },
   /** Icon buttons (power): 40 px circles, 24 px from the output's edges, 12 apart (brief §1.8, §1.11). */
   power: { size: 40, edge: 24, gap: GAP, glyph: 20 },
-  /** Text buttons (the confirm row). */
+  /** Text buttons (the confirm row); the auth kit's BUTTON_HEIGHT 40 supersedes 36 (the same ticket). */
   button: { height: 36, padX: 2 * STEP, radius: CONTROL_RADIUS },
   /** The focus ring: 2 px accent, offset 2 px, with a 1 px background halo at 60 % (brief §1.7). */
   ring: { width: 2, offset: 2, halo: 0.6 },
@@ -92,7 +92,10 @@ export const SCRIM = {
   light: { text: 0.3, subject: 0.1, flat: 0.22, panel: 0.08 },
 } as const
 
-/** The accent's glow behind the clock, out of 255 (brief §6: 26 dark, 15 light). */
+/**
+ * The accent's glow behind the clock, out of 255: the brief's first numbers, superseded by the
+ * auth kit's GLOW_DARK / GLOW_LIGHT (docs/scootbar/backlog/greet-lab-adopt-auth-kit.md).
+ */
 export const GLOW_ALPHA = { dark: 26, light: 15 } as const
 
 export interface GreetColors {

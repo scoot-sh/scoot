@@ -151,6 +151,14 @@ logo. Each is cheap because it touches few pixels, or none per frame.
 - **One shape language.** Status and inputs are capsules (bar, launcher
   field, notification pill, agent chip); content is a rounded rectangle with
   concentric nested radii (`gap:concentric-radii`, free).
+- **The lock and greeter, composed for the look** (`gap:auth-*`, the auth
+  kit in `src/scene/auth/`). The date, clock, user and field stand on one
+  edge in the third opposite the wallpaper's subject (centered for a look
+  with no side), over the blurred wallpaper with a scrim strongest behind
+  the text and lightest over the subject, solved per wallpaper until
+  `foreground` reads 4.5:1, and a faint bloom of the accent behind the
+  clock. The field is the only filled surface; a capsule of dots with a
+  solid caret and the lit two-tone ring. No ring indicator, no banner.
 - **One gap** (native since design-push 2w). The desktop sits on one
   space, scoot's `[layout] gap` (12 by default): between windows, around
   them, under the bar, the bar's own inset (`margin = "gap"`) and the

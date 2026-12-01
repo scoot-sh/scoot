@@ -42,6 +42,8 @@ import { LOCK_STATES, LOCK_VARIANTS } from "./scene/lock/layout"
 import { BAR_TOML_PATH, barJsonSchema, validateBar } from "./bar/spec"
 import { BAR_MOODS } from "./bar/generate"
 import { composeBar, exportBar, generateAndCompose } from "./bar/apply"
+import { setAuthKit } from "./scene/auth/kit"
+import { authReport } from "./scene/auth/useBackdrop"
 
 export const agent = createAgent()
 
@@ -276,6 +278,32 @@ export const lab = {
   setNotifyHover(index: number) {
     if (typeof index !== "number" || !Number.isInteger(index) || index < -1 || index > 3) return { ok: false, error: "index must be a whole number -1 to 3" }
     state.notifyHover = index
+    return { ok: true }
+  },
+  /**
+   * The auth kit showcase (the `authkit` surface, shown by this call): the
+   * view ("sheet", "lock", "greeter") and the state its components are
+   * driven into: the field's state, chars, caps, layout, message,
+   * lockoutSeconds, focused; users ("one", "few", "many"), picker ("typed", "menu", "avatars"), userMenuOpen,
+   * sessions, sessionOpen, armed ("none", "restart", "shutdown"); hour12,
+   * highContrast, textScale (1-2), time ("YYYY-MM-DDTHH:MM" or null).
+   */
+  setAuthKit(opts: Record<string, unknown>) {
+    const r = setAuthKit(opts)
+    if (!r.ok) return r
+    // The greeter replaces the whole desktop and would hide the kit: close it.
+    state.surfaces.greeter = false
+    state.surfaces.authkit = true
+    return r
+  },
+  /** What the auth kit measured: the solved scrim and each text's contrast against the pixels behind it. */
+  authKitReport() {
+    return { ok: true, ...JSON.parse(JSON.stringify(authReport)) }
+  },
+  /** The lab's reduced-motion switch (the page's prefers-reduced-motion also turns it on). */
+  setReducedMotion(on: boolean) {
+    if (typeof on !== "boolean") return { ok: false, error: "on must be true or false" }
+    state.reducedMotion = on
     return { ok: true }
   },
   /** How many notification cards show (1-4); the rest fold into the pill. */
@@ -645,6 +673,9 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   },
   { name: "lab_set_notify_hover", description: "Rest the pointer on notification card INDEX (0 the newest, -1 none).", inputSchema: { type: "object", properties: { index: { type: "integer" } }, required: ["index"] }, run: (i) => lab.setNotifyHover(i.index as number) },
   { name: "lab_set_notify_fan", description: "Fan the notification deck out (true) or collapse it (false).", inputSchema: { type: "object", properties: { on: { type: "boolean" } }, required: ["on"] }, run: (i) => lab.setNotifyFan(i.on as boolean) },
+  { name: "lab_set_auth_kit", description: "The auth kit showcase (lock screen and greeter components): view sheet | lock | greeter, and the state to drive them into: state (idle, typing, checking, failed, lockout, disabled), chars, caps, layout (\"EN\" or null), message, lockoutSeconds, focused, users (one, few, many), picker (typed, menu, avatars), userMenuOpen, sessions, sessionOpen, armed (none, restart, shutdown), hour12, highContrast, textScale (1-2), time.", inputSchema: { type: "object", properties: { view: { enum: ["sheet", "lock", "greeter"] }, state: { enum: ["idle", "typing", "checking", "failed", "lockout", "disabled"] }, chars: { type: "integer" }, caps: { type: "boolean" }, layout: { type: ["string", "null"] }, message: { type: ["string", "null"] }, lockoutSeconds: { type: "integer" }, focused: { type: "boolean" }, users: { enum: ["one", "few", "many"] }, picker: { enum: ["typed", "menu", "avatars"] }, userMenuOpen: { type: "boolean" }, sessions: { type: "integer" }, sessionOpen: { type: "boolean" }, armed: { enum: ["none", "restart", "shutdown"] }, hour12: { type: "boolean" }, highContrast: { type: "boolean" }, textScale: { type: "number" }, time: { type: ["string", "null"] } } }, run: (i) => lab.setAuthKit(i) },
+  { name: "lab_auth_kit_report", description: "The auth kit's measurements: the solved scrim and every text's contrast against the pixels composited behind it.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.authKitReport() },
+  { name: "lab_set_reduced_motion", description: "The lab's reduced-motion switch.", inputSchema: { type: "object", properties: { on: { type: "boolean" } }, required: ["on"] }, run: (i) => lab.setReducedMotion(i.on as boolean) },
   { name: "lab_set_notifications", description: "How many notification cards show, 1 to 4.", inputSchema: { type: "object", properties: { count: { type: "integer" } }, required: ["count"] }, run: (i) => lab.setNotifications(i.count as number) },
   { name: "lab_import_look", description: "Load look.toml text into a slot.", inputSchema: { type: "object", properties: { toml: { type: "string" }, slot: { enum: ["a", "b"] } }, required: ["toml"] }, run: (i) => lab.importLook(String(i.toml), (i.slot as Slot) ?? "a") },
   { name: "lab_set_tokens", description: "Set tokens by dotted path (lab_describe_tokens lists them): palette.accent, fonts.size, shape.radius, apps.scootbar.bar.padding, lab.hairline, desktop.layout.gap. A null value unsets. Stops at the first refusal; warns about fonts the lab does not bundle.", inputSchema: { type: "object", properties: { tokens: { type: "object" }, slot: { enum: ["a", "b"] } }, required: ["tokens"] }, run: (i) => lab.setTokens(i.tokens as Record<string, unknown>, (i.slot as Slot) ?? "a") },

@@ -1,0 +1,126 @@
+<script setup lang="ts">
+// An icon button (power, switch user, back): a 40 px circle of the
+// frosted surface with a hairline and, on dark looks, the lit top edge; a
+// 20 px glyph in `foreground`. Hover lifts it a hover step, a press takes
+// the pressed step and scales the glyph to 0.96 for 80 ms. Its label is a
+// tooltip, and on keyboard focus also a small capsule under the button,
+// so no meaning hangs on hover alone. No ghost buttons on the wallpaper:
+// the glyph's contrast must not depend on the photo.
+import { computed, ref } from "vue"
+import { ICON_BUTTON, ICON_GLYPH } from "../../tokens/auth"
+import { mix } from "../../tokens/color"
+import { LADDER } from "../../tokens/notify"
+import AuthGlyph from "./AuthGlyph.vue"
+import FocusRing from "./FocusRing.vue"
+import type { AuthIcon } from "./icons"
+import { useAuthTheme } from "./theme"
+import type { ButtonState } from "./types"
+
+const props = withDefaults(defineProps<{ icon: AuthIcon; label: string; force?: ButtonState; disabled?: boolean }>(), { force: undefined, disabled: false })
+const emit = defineEmits<{ activate: [] }>()
+const a = useAuthTheme()
+const el = ref<HTMLButtonElement | null>(null)
+defineExpose({ focus: () => el.value?.focus({ focusVisible: true } as FocusOptions), el })
+
+const hovered = ref(false)
+const pressed = ref(false)
+const focusVisible = ref(false)
+const isDisabled = computed(() => props.force === "disabled" || (props.force === undefined && props.disabled))
+const showHover = computed(() => props.force === "hover" || (props.force === undefined && hovered.value && !isDisabled.value))
+const showPressed = computed(() => props.force === "pressed" || (props.force === undefined && pressed.value && !isDisabled.value))
+const showFocus = computed(() => props.force === "focus" || (props.force === undefined && focusVisible.value))
+
+const solid = computed(() => mix(a.value.controlSolid, a.value.fg, showPressed.value ? LADDER.pressed : showHover.value ? LADDER.hover : 0))
+const style = computed(() => {
+  const A = a.value
+  const d = A.px(ICON_BUTTON)
+  const fill = showPressed.value ? A.controlPressed : showHover.value ? A.controlHover : A.controlFill
+  return {
+    width: `${d}px`,
+    height: `${d}px`,
+    background: fill,
+    color: A.fg,
+    boxShadow: [`inset 0 0 0 1px ${A.hairline}`, A.highlight, A.contact].filter(Boolean).join(", "),
+    opacity: isDisabled.value ? 0.45 : 1,
+  }
+})
+const glyphStyle = computed(() => ({
+  transform: showPressed.value && !a.value.reduced ? "scale(0.96)" : "none",
+  transition: a.value.reduced ? "none" : "transform 80ms ease-out",
+}))
+const tipStyle = computed(() => {
+  const A = a.value
+  return {
+    top: `calc(100% + ${A.px(10)}px)`,
+    height: `${A.px(24)}px`,
+    padding: `0 ${A.px(10)}px`,
+    borderRadius: `${A.px(12)}px`,
+    fontSize: `${A.px(12)}px`,
+    background: A.controlFill,
+    color: A.fg,
+    boxShadow: [`inset 0 0 0 1px ${A.hairline}`, A.contact].join(", "),
+  }
+})
+function onFocus(e: FocusEvent) {
+  focusVisible.value = (e.target as HTMLElement).matches?.(":focus-visible") ?? false
+}
+function activate() {
+  if (isDisabled.value || props.force) return
+  emit("activate")
+}
+</script>
+
+<template>
+  <button
+    ref="el"
+    type="button"
+    class="ibtn"
+    :style="style"
+    :aria-label="label"
+    :title="label"
+    :disabled="isDisabled"
+    :tabindex="force ? -1 : 0"
+    data-chain
+    @pointerenter="hovered = true"
+    @pointerleave="(hovered = false), (pressed = false)"
+    @pointerdown="pressed = true"
+    @pointerup="pressed = false"
+    @focus="onFocus"
+    @blur="focusVisible = false"
+    @click="activate"
+  >
+    <span class="g" :style="glyphStyle"><AuthGlyph :name="icon" :size="a.px(ICON_GLYPH)" /></span>
+    <FocusRing :visible="showFocus" :gap="solid" radius="50%" />
+    <span v-if="showFocus" class="tip" :style="tipStyle" data-surface-text>{{ label }}</span>
+  </button>
+</template>
+
+<style scoped>
+.ibtn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  border-radius: 50%;
+  font: inherit;
+  cursor: pointer;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.ibtn:disabled {
+  cursor: default;
+}
+.tip {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  display: grid;
+  place-items: center;
+  white-space: nowrap;
+  font-weight: 500;
+  pointer-events: none;
+}
+</style>

@@ -17,6 +17,7 @@ import NotifyCenter from "./NotifyCenter.vue"
 import Osd from "./Osd.vue"
 import Lock from "./Lock.vue"
 import Greeter from "./greet/Greeter.vue"
+import AuthKit from "./auth/AuthKit.vue"
 import Badges from "./Badges.vue"
 import { provideWallpaper } from "./wallpaper"
 import ThemeScope from "./ThemeScope.vue"
@@ -83,7 +84,8 @@ defineExpose({ scale, paint })
           <Switcher v-if="state.surfaces.switcher" />
           <Osd v-if="state.surfaces.osd" />
           <Lock v-if="state.surfaces.lock" />
-          <Badges v-if="state.badges && state.fidelity === 'aspirational'" />
+          <AuthKit v-if="state.surfaces.authkit" />
+          <Badges v-if="state.badges && state.fidelity === 'aspirational' && !state.surfaces.authkit" />
         </template>
       </div>
     </div>

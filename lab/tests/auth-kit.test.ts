@@ -1,0 +1,209 @@
+// The auth kit's logic: the showcase's state setter, the backdrop math (the
+// scrim, its solver and the contrast measure), the focus chain's walk, the
+// stand-in PAM's timing, and the lockout text.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { reactive } from "vue"
+import { GAPS } from "../src/fidelity"
+import { lockoutText, SCRIM_CAP, SCRIM_HIGH_CONTRAST } from "../src/tokens/auth"
+import { contrastRatio } from "../src/tokens/color"
+import { backdropAt, defaultScrim, scrimAt, scrimCss, solveScrim, worstIn, type Pixels } from "../src/scene/auth/backdrop"
+import { stepFrom } from "../src/scene/auth/chain"
+import { DEMO_LENGTH, useAuthDemo } from "../src/scene/auth/demo"
+import { authKit, setAuthKit, type AuthKitState } from "../src/scene/auth/kit"
+import { backgroundUrl } from "../src/scene/auth/sample"
+
+const flat = (rgb: [number, number, number], w = 8, h = 8): Pixels => {
+  const data = new Uint8ClampedArray(w * h * 4)
+  for (let i = 0; i < w * h; i++) data.set([...rgb, 255], i * 4)
+  return { width: w, height: h, data }
+}
+
+describe("setAuthKit", () => {
+  it("sets what it is given and refuses a bad value without changing anything", () => {
+    const before = { ...authKit }
+    expect(setAuthKit({ view: "lock", state: "failed", chars: 3, layout: "de" }).ok).toBe(true)
+    expect([authKit.view, authKit.state, authKit.chars, authKit.layout]).toEqual(["lock", "failed", 3, "DE"])
+    const snap = { ...authKit }
+    for (const bad of [
+      { state: "broken" },
+      { chars: -1 },
+      { chars: 1.5 },
+      { chars: 1e9 },
+      { textScale: 3 },
+      { textScale: Number.NaN },
+      { layout: "<script>" },
+      { time: "yesterday" },
+      { message: 42 },
+      { caps: "yes" },
+      { nope: true },
+      { view: "lock", state: "nah" },
+      { picker: "list" },
+      { userMenuOpen: "yes" },
+    ])
+      expect(setAuthKit(bad).ok, JSON.stringify(bad)).toBe(false)
+    expect({ ...authKit }).toEqual(snap)
+    expect(setAuthKit(null).ok).toBe(false)
+    expect(setAuthKit([]).ok).toBe(false)
+    expect(setAuthKit({ toString: 1 }).ok).toBe(false)
+    Object.assign(authKit, before)
+  })
+})
+
+describe("the backdrop", () => {
+  const s = defaultScrim(true)
+  it("holds the text alpha behind the column and fades to the subject's", () => {
+    expect(scrimAt(0, "left", s)).toBe(s.text)
+    expect(scrimAt(1, "left", s)).toBe(s.subject)
+    expect(scrimAt(1, "right", s)).toBe(s.text)
+    expect(scrimAt(0.5, "left", s)).toBeLessThan(s.text)
+    expect(scrimAt(0.5, "left", s)).toBeGreaterThan(s.subject)
+    expect(scrimAt(0.9, "center", s)).toBe(s.text)
+    expect(scrimAt(0.9, "left", s, true)).toBe(SCRIM_HIGH_CONTRAST / 255)
+    expect(scrimCss("#141615", "left", s)).toMatch(/^linear-gradient\(90deg/)
+    expect(scrimCss("#141615", "right", s)).toMatch(/^linear-gradient\(270deg/)
+  })
+
+  it("measures text over the composite, and the solver raises the scrim until fg reads", () => {
+    const base = { img: flat([255, 255, 255]), w: 100, h: 100, bg: "#141615", side: "left" as const, dark: true }
+    // White wallpaper: the starting 55 % scrim leaves fg below 4.5.
+    const start = worstIn({ ...base, scrim: s }, { x: 0, y: 0, w: 20, h: 20 }, "#f1efea").ratio
+    expect(start).toBeLessThan(4.5)
+    const r = solveScrim(base, s, { x: 0, y: 0, w: 20, h: 20 }, "#f1efea")
+    expect(r.reached).toBe(true)
+    expect(r.worst).toBeGreaterThanOrEqual(4.5)
+    expect(r.scrim.text).toBeGreaterThan(s.text)
+    expect(r.scrim.text).toBeLessThanOrEqual(SCRIM_CAP / 255)
+    // Already dark: nothing to raise.
+    const dark = solveScrim({ ...base, img: flat([10, 10, 10]) }, s, { x: 0, y: 0, w: 20, h: 20 }, "#f1efea")
+    expect(dark.scrim.text).toBe(s.text)
+    // An ink that can never read stops at the cap, said so.
+    const never = solveScrim(base, s, { x: 0, y: 0, w: 20, h: 20 }, "#808080")
+    expect(never.reached).toBe(false)
+    expect(never.scrim.text).toBeCloseTo(SCRIM_CAP / 255, 6)
+  })
+
+  it("counts a translucent ink and a surface under it", () => {
+    const c = { img: flat([128, 128, 128]), w: 10, h: 10, bg: "#000000", side: "center" as const, scrim: { text: 0, subject: 0 }, dark: true }
+    const opaque = worstIn(c, { x: 0, y: 0, w: 10, h: 10 }, "#ffffff").ratio
+    const half = worstIn(c, { x: 0, y: 0, w: 10, h: 10 }, "#ffffff", 0.5).ratio
+    expect(half).toBeLessThan(opaque)
+    const onFill = worstIn(c, { x: 0, y: 0, w: 10, h: 10 }, "#ffffff", 1, { color: "#000000", alpha: 1 }).ratio
+    expect(onFill).toBeCloseTo(contrastRatio("#ffffff", "#000000"), 5)
+    // A zero-sized rect still samples, and pixels outside the image clamp.
+    expect(worstIn(c, { x: -50, y: 500, w: 0, h: 0 }, "#ffffff").ratio).toBeGreaterThan(1)
+    expect(backdropAt({ ...c, glow: { x: 5, y: 5, r: 4 }, accent: "#ff0000" }, 5, 5)[0]).toBeGreaterThan(128)
+  })
+
+  it("reads the picture's url from a paint style", () => {
+    expect(backgroundUrl({ backgroundImage: 'url("blob:x/1")' })).toBe("blob:x/1")
+    expect(backgroundUrl({ background: "url(a.webp) center/cover" })).toBe("a.webp")
+    expect(backgroundUrl({ background: "#000" })).toBeNull()
+  })
+})
+
+describe("the focus chain", () => {
+  const els = ["a", "b", "c"].map((id) => ({ id, contains: (o: unknown) => o === id }) as unknown as HTMLElement)
+  it("walks both ways and wraps", () => {
+    expect(stepFrom(els, els[0]!, 1)).toBe(els[1])
+    expect(stepFrom(els, els[2]!, 1)).toBe(els[0])
+    expect(stepFrom(els, els[0]!, -1)).toBe(els[2])
+    expect(stepFrom(els, null, 1)).toBe(els[0])
+    expect(stepFrom(els, null, -1)).toBe(els[2])
+    expect(stepFrom([], null, 1)).toBeNull()
+  })
+})
+
+describe("the stand-in PAM", () => {
+  let kit: AuthKitState
+  beforeEach(() => {
+    vi.useFakeTimers()
+    kit = reactive({ ...authKit, state: "idle", chars: 0, message: null }) as AuthKitState
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it("counts keys, ignores an empty Enter, fails a wrong length and keeps keys typed while it checks", () => {
+    const d = useAuthDemo(kit)
+    d.submit()
+    expect(kit.state).toBe("idle")
+    d.type(3)
+    expect([kit.state, kit.chars]).toEqual(["typing", 3])
+    d.submit()
+    expect(kit.state).toBe("checking")
+    d.type(2)
+    d.erase()
+    expect(kit.chars).toBe(3)
+    vi.advanceTimersByTime(5000)
+    expect([kit.state, kit.chars]).toEqual(["failed", 2])
+    d.type(1)
+    expect(kit.state).toBe("typing")
+    d.dispose()
+  })
+
+  it("passes the demo length and locks out after three failures", () => {
+    const d = useAuthDemo(kit)
+    d.type(DEMO_LENGTH)
+    d.submit()
+    vi.advanceTimersByTime(5000)
+    expect([kit.state, kit.chars]).toEqual(["idle", 0])
+    for (let i = 0; i < 3; i++) {
+      d.type(1)
+      d.submit()
+      vi.advanceTimersByTime(5000)
+    }
+    expect(kit.state).toBe("lockout")
+    d.type(1)
+    expect(kit.chars).toBe(0)
+    d.lockoutOver()
+    expect(kit.state).toBe("idle")
+  })
+})
+
+describe("the auth kit's fidelity entries", () => {
+  it("lists one gap per component, each on the lock or greeter", () => {
+    const ids = GAPS.map((g) => g.id as string).filter((id) => id.startsWith("auth-"))
+    for (const want of ["auth-password-field", "auth-caps-indicator", "auth-layout-chip", "auth-button", "auth-icon-button", "auth-focus-ring", "auth-avatar", "auth-user-picker", "auth-session-picker", "auth-clock", "auth-message-line", "auth-power-actions"])
+      expect(ids).toContain(want)
+  })
+})
+
+describe("lockoutText", () => {
+  it("speaks minutes, then seconds, then lets go", () => {
+    expect(lockoutText(600)).toBe("Too many attempts. Try again in 10 minutes.")
+    expect(lockoutText(61)).toBe("Too many attempts. Try again in 2 minutes.")
+    expect(lockoutText(60)).toBe("Too many attempts. Try again in 1 minute.")
+    expect(lockoutText(1)).toBe("Too many attempts. Try again in 1 second.")
+    expect(lockoutText(0)).toBe("You can try again now.")
+    expect(lockoutText(Number.NaN)).toBe("You can try again now.")
+  })
+})
+
+describe("avatar colors", () => {
+  it("never land in the yellow-olive band and always read 4.5:1 on both default looks", async () => {
+    const { avatarColor, AVATAR_HUES } = await import("../src/scene/auth/avatar-color")
+    for (const h of AVATAR_HUES) expect(h < 65 || h > 135, `hue ${h}`).toBe(true)
+    const names = ["alex", "ada", "grace", "kenji", "noor", "sam", "sam2", "lin", "tomas", "", "  ", "é", "x".repeat(300)]
+    for (const [dark, bg, fg] of [
+      [true, "#141615", "#f1efea"],
+      [false, "#f7f2ea", "#1d2433"],
+    ] as const)
+      for (const n of names) {
+        const c = avatarColor(n, dark, bg, fg)
+        expect(contrastRatio(c.ink, c.fill), `${n} on ${bg}`).toBeGreaterThanOrEqual(4.5)
+      }
+  })
+})
+
+describe("the auth kit in the fidelity gate", () => {
+  it("draws every auth-* gap while its surface shows, none in native mode", async () => {
+    const { drawnGaps, state, AUTH_GAPS } = await import("../src/state")
+    const before = state.surfaces.authkit
+    state.surfaces.authkit = true
+    const drawn = drawnGaps(state.look, "aspirational")
+    for (const id of ["auth-backdrop", "auth-access-settings", "auth-password-field"]) expect(drawn).toContain(id)
+    expect(AUTH_GAPS.length).toBeGreaterThanOrEqual(14)
+    expect(drawnGaps(state.look, "native")).toEqual([])
+    state.surfaces.authkit = false
+    expect(drawnGaps(state.look, "aspirational").some((id) => id.startsWith("auth-"))).toBe(false)
+    state.surfaces.authkit = before
+  })
+})

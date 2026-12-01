@@ -1,0 +1,214 @@
+{
+ "comment": "boundText (lab/src/scene/auth/text.ts) and scootui::bound_text read these cases; change both twins with them.",
+ "cases": [
+  {
+   "name": "whitespace folds to one line",
+   "input": "Account temporarily locked\n\tdue to 3 failed logins",
+   "bound": {
+    "max_bytes": 512,
+    "max_chars": null,
+    "max_lines": 1,
+    "ellipsis": true
+   },
+   "expected": "Account temporarily locked due to 3 failed logins"
+  },
+  {
+   "name": "bidi override and BEL become spaces",
+   "input": "a\u202eevil\u202c b\u0007",
+   "bound": {
+    "max_bytes": 128,
+    "max_chars": null,
+    "max_lines": 1,
+    "ellipsis": true
+   },
+   "expected": "a evil b"
+  },
+  {
+   "name": "isolates and ESC",
+   "input": "\u2066x\u2069\u001b[31m",
+   "bound": {
+    "max_bytes": 128,
+    "max_chars": null,
+    "max_lines": 1,
+    "ellipsis": true
+   },
+   "expected": "x [31m"
+  },
+  {
+   "name": "C1 controls and DEL",
+   "input": "\u0085\u009bok\u007f",
+   "bound": {
+    "max_bytes": 128,
+    "max_chars": null,
+    "max_lines": 1,
+    "ellipsis": true
+   },
+   "expected": "ok"
+  },
+  {
+   "name": "line separator on one line",
+   "input": "one\u2028two",
+   "bound": {
+    "max_bytes": 128,
+    "max_chars": null,
+    "max_lines": 1,
+    "ellipsis": true
+   },
+   "expected": "one two"
+  },
+  {
+   "name": "invisibles are removed",
+   "input": "a\u200bd\u200emi\u200fn\u061c\u2060\udb40\udc41\udb40\udc7f",
+   "bound": {
+    "max_bytes": 128,
+    "max_chars": null,
+    "max_lines": 1,
+    "ellipsis": true
+   },
+   "expected": "admin"
+  },
+  {
+   "name": "ZWJ is kept",
+   "input": "\ud83d\udc68\u200d\ud83d\udc69",
+   "bound": {
+    "max_bytes": 128,
+    "max_chars": null,
+    "max_lines": 1,
+    "ellipsis": true
+   },
+   "expected": "\ud83d\udc68\u200d\ud83d\udc69"
+  },
+  {
+   "name": "only whitespace",
+   "input": "   ",
+   "bound": {
+    "max_bytes": 128,
+    "max_chars": null,
+    "max_lines": 1,
+    "ellipsis": true
+   },
+   "expected": ""
+  },
+  {
+   "name": "ASCII cut inside the bytes",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "bound": {
+    "max_bytes": 128,
+    "max_chars": null,
+    "max_lines": 1,
+    "ellipsis": true
+   },
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026"
+  },
+  {
+   "name": "four-byte characters are never split",
+   "input": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00",
+   "bound": {
+    "max_bytes": 128,
+    "max_chars": null,
+    "max_lines": 1,
+    "ellipsis": true
+   },
+   "expected": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\u2026"
+  },
+  {
+   "name": "characters capped on the lock",
+   "input": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+   "bound": {
+    "max_bytes": 480,
+    "max_chars": 120,
+    "max_lines": 2,
+    "ellipsis": true
+   },
+   "expected": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u2026"
+  },
+  {
+   "name": "a trailing space does not survive the cut",
+   "input": "ab cdef",
+   "bound": {
+    "max_bytes": 6,
+    "max_chars": null,
+    "max_lines": 1,
+    "ellipsis": true
+   },
+   "expected": "ab\u2026"
+  },
+  {
+   "name": "too small for the ellipsis",
+   "input": "abcdef",
+   "bound": {
+    "max_bytes": 2,
+    "max_chars": null,
+    "max_lines": 1,
+    "ellipsis": true
+   },
+   "expected": ""
+  },
+  {
+   "name": "no ellipsis",
+   "input": "abcdef",
+   "bound": {
+    "max_bytes": 2,
+    "max_chars": null,
+    "max_lines": 1,
+    "ellipsis": false
+   },
+   "expected": "ab"
+  },
+  {
+   "name": "max_chars zero",
+   "input": "abc",
+   "bound": {
+    "max_bytes": 64,
+    "max_chars": 0,
+    "max_lines": 1,
+    "ellipsis": true
+   },
+   "expected": ""
+  },
+  {
+   "name": "lines kept, blanks dropped",
+   "input": "a\n\n b \r\nc",
+   "bound": {
+    "max_bytes": 64,
+    "max_chars": null,
+    "max_lines": 4,
+    "ellipsis": true
+   },
+   "expected": "a\nb\nc"
+  },
+  {
+   "name": "a dropped line is marked",
+   "input": "a\nb\nc",
+   "bound": {
+    "max_bytes": 64,
+    "max_chars": null,
+    "max_lines": 2,
+    "ellipsis": true
+   },
+   "expected": "a\nb\u2026"
+  },
+  {
+   "name": "a dropped line without the ellipsis",
+   "input": "a\nb\nc",
+   "bound": {
+    "max_bytes": 64,
+    "max_chars": null,
+    "max_lines": 2,
+    "ellipsis": false
+   },
+   "expected": "a\nb"
+  },
+  {
+   "name": "pam_faillock on the lock's two lines",
+   "input": "Account temporarily locked due to 3 failed logins\n(10 minutes left to unlock)",
+   "bound": {
+    "max_bytes": 480,
+    "max_chars": 120,
+    "max_lines": 2,
+    "ellipsis": true
+   },
+   "expected": "Account temporarily locked due to 3 failed logins\n(10 minutes left to unlock)"
+  }
+ ]
+}

@@ -1,0 +1,408 @@
+<script setup lang="ts">
+// The greeter's user picker (brief §1.9), in the lock screen's grammar:
+// who signs in is an avatar and a name on the column, never a card.
+//
+// - `typed` (the default): a quiet capsule, "Username", so the greeter
+//   names nobody.
+// - `menu` (a configured list): the chosen user as the lock's row (40 px
+//   avatar, the name at 20 px) with a quiet chevron; Down, Enter, Space or
+//   a click opens the others in a frosted list under it (the shared
+//   surface language: frosted backdrop, rows at radius 8 inset 6, the
+//   current one on the ladder's neutral selected fill). Past five rows it
+//   scrolls with 24 px fade masks. Up/Down move, letters jump to the next
+//   matching name, Enter picks, Escape closes.
+// - `avatars` (a configured list of five or fewer): a quiet row of 40 px
+//   avatars over the chosen one's name, the chosen avatar at 56 px and
+//   ringed; Left/Right (or Up/Down) move, letters jump, Enter goes on.
+//
+// "Other…" is always last: a "+" tile.
+import { computed, nextTick, ref, watch } from "vue"
+import { AVATAR_SMALL, FIELD_HEIGHT, FIELD_WIDTH, LIST_FADE, USER_ROWS_SHOWN } from "../../tokens/auth"
+import { mix, rgba } from "../../tokens/color"
+import { LADDER } from "../../tokens/notify"
+import { FROSTED, RADIUS, ROW_INSET, ROW_RADIUS } from "../../tokens/surface"
+import AuthGlyph from "./AuthGlyph.vue"
+import Avatar from "./Avatar.vue"
+import FocusRing from "./FocusRing.vue"
+import { boundText, BOUNDS, nameKey } from "./text"
+import { useAuthTheme } from "./theme"
+import { OTHER_USER, type AuthUser } from "./types"
+
+const props = withDefaults(
+  defineProps<{
+    users: AuthUser[]
+    /** The chosen login name (raw: the identity, never the bounded display text); OTHER_USER is "Other…". */
+    selected: string | null
+    mode?: "typed" | "menu" | "avatars"
+    typed?: string
+    /** The menu's list is open (v-model:open). */
+    open?: boolean
+    /** Pin the keyboard focus ring for the component sheet. */
+    forceFocus?: boolean
+    /** Rows the menu shows before it scrolls. */
+    rows?: number
+  }>(),
+  { mode: "typed", typed: "", open: false, forceFocus: false, rows: USER_ROWS_SHOWN },
+)
+const emit = defineEmits<{ select: [user: string]; choose: [user: string]; "update:typed": [v: string]; "update:open": [open: boolean] }>()
+const a = useAuthTheme()
+const root = ref<HTMLElement | null>(null)
+defineExpose({ focus: () => root.value?.querySelector<HTMLElement>("[data-chain]")?.focus({ focusVisible: true } as FocusOptions) })
+
+const OTHER = OTHER_USER
+const entries = computed(() => {
+  const names = props.users.map((u) => boundText(u.name, BOUNDS.name))
+  // Two names that look alike (ignorables and fillers removed, case folded) both show their login.
+  const folded = names.map(nameKey)
+  const dupes = new Set(folded.filter((n, i) => n && folded.indexOf(n) !== i))
+  const rows = props.users.map((u, i) => ({
+    // The identity is the raw login; bounded text is for display only.
+    key: u.user,
+    user: u as AuthUser | null,
+    title: names[i] || boundText(u.user, BOUNDS.name),
+    sub: !names[i] || dupes.has(folded[i]!) ? boundText(u.user, BOUNDS.name) : "",
+  }))
+  return [...rows, { key: OTHER, user: null as AuthUser | null, title: "Other…", sub: "" }]
+})
+const index = computed(() => Math.max(0, entries.value.findIndex((e) => e.key === props.selected)))
+const chosen = computed(() => entries.value[index.value]!)
+const cursor = ref(index.value)
+watch(
+  () => props.open,
+  (o) => o && (cursor.value = index.value),
+)
+const focusVisible = ref(false)
+let ids = 0
+const listId = `users-${++ids}-${Math.random().toString(36).slice(2, 8)}`
+const onFocus = (e: FocusEvent) => (focusVisible.value = (e.target as HTMLElement).matches?.(":focus-visible") ?? false)
+
+function typeAhead(ch: string, from: number): number | null {
+  const n = entries.value.length
+  const c = ch.toLocaleLowerCase()
+  for (let s = 1; s <= n; s++) {
+    const e = entries.value[(from + s) % n]!
+    if (e.user && e.title.toLocaleLowerCase().startsWith(c)) return (from + s) % n
+  }
+  return null
+}
+const letter = (e: KeyboardEvent) => [...e.key].length === 1 && /\p{L}/u.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey
+
+// --- menu ----------------------------------------------------------------------
+function onMenuKey(e: KeyboardEvent) {
+  const n = entries.value.length
+  if (props.open) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") cursor.value = (cursor.value + (e.key === "ArrowDown" ? 1 : -1) + n) % n
+    else if (e.key === "Enter" || e.key === " ") pick(cursor.value)
+    else if (e.key === "Escape") emit("update:open", false)
+    else if (e.key === "Tab") return emit("update:open", false)
+    else if (letter(e)) cursor.value = typeAhead(e.key, cursor.value) ?? cursor.value
+    else return
+  } else {
+    if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") emit("update:open", true)
+    else if (letter(e)) {
+      const i = typeAhead(e.key, index.value)
+      if (i !== null) emit("select", entries.value[i]!.key)
+    } else return
+  }
+  e.preventDefault()
+  e.stopPropagation()
+}
+function pick(i: number) {
+  emit("select", entries.value[i]!.key)
+  emit("update:open", false)
+  emit("choose", entries.value[i]!.key)
+}
+const row = computed(() => a.value.px(48))
+const inset = computed(() => a.value.px(ROW_INSET))
+const shown = computed(() => Math.min(entries.value.length, Math.max(1, props.rows)))
+const viewH = computed(() => shown.value * row.value)
+const scrolls = computed(() => entries.value.length > shown.value)
+const listEl = ref<HTMLElement | null>(null)
+const scrollTop = ref(0)
+watch([cursor, () => props.open], () => {
+  const top = cursor.value * row.value
+  if (top < scrollTop.value) scrollTop.value = top
+  else if (top + row.value > scrollTop.value + viewH.value) scrollTop.value = top + row.value - viewH.value
+  nextTick(() => listEl.value && (listEl.value.scrollTop = scrollTop.value))
+})
+const popStyle = computed(() => {
+  const A = a.value
+  const blur = A.reduced || A.hc ? undefined : `blur(${FROSTED.blur}px) saturate(1.3)`
+  return {
+    width: `${A.px(FIELD_WIDTH)}px`,
+    padding: `${inset.value}px`,
+    borderRadius: `${A.px(RADIUS) + inset.value}px`,
+    background: A.controlFill,
+    backdropFilter: blur,
+    WebkitBackdropFilter: blur,
+    boxShadow: [`inset 0 0 0 1px ${A.hairline}`, A.highlight, A.dark ? `0 12px 32px ${rgba("#000000", 0.35)}` : `0 12px 32px ${rgba(A.fg, 0.12)}`].filter(Boolean).join(", "),
+  }
+})
+const maskStyle = computed(() => {
+  if (!scrolls.value) return {}
+  const f = a.value.px(LIST_FADE)
+  const top = scrollTop.value > 0 ? `transparent 0, #000 ${f}px` : "#000 0"
+  const atEnd = scrollTop.value + viewH.value >= entries.value.length * row.value - 1
+  const bottom = atEnd ? "#000 100%" : `#000 calc(100% - ${f}px), transparent 100%`
+  const m = `linear-gradient(180deg, ${top}, ${bottom})`
+  return { maskImage: m, WebkitMaskImage: m }
+})
+function rowStyle(i: number) {
+  const A = a.value
+  const bg = i === index.value ? A.selected : i === cursor.value ? mix(A.controlSolid, A.fg, LADDER.hover) : "transparent"
+  return { height: `${row.value}px`, padding: `0 ${A.px(10)}px`, borderRadius: `${A.px(ROW_RADIUS)}px`, gap: `${A.px(12)}px`, background: bg }
+}
+
+// --- avatars ---------------------------------------------------------------------
+function onAvatarsKey(e: KeyboardEvent) {
+  const n = entries.value.length
+  const d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0
+  if (d) emit("select", entries.value[(index.value + d + n) % n]!.key)
+  else if (e.key === "Enter" || e.key === " ") emit("choose", chosen.value.key)
+  else if (letter(e)) {
+    const i = typeAhead(e.key, index.value)
+    if (i !== null) emit("select", entries.value[i]!.key)
+  } else return
+  e.preventDefault()
+  e.stopPropagation()
+}
+const BIG = 56
+function ringFor(selected: boolean) {
+  const A = a.value
+  if (!selected) return "none"
+  // The chosen face is ringed in the look's ink; keyboard focus turns it into the focus ring.
+  const tone = focusVisible.value || props.forceFocus ? A.accent : rgba(A.fg, 0.75)
+  return A.ring(tone, "transparent").join(", ")
+}
+
+// --- typed -----------------------------------------------------------------------
+const inputFocus = ref(false)
+const inputStyle = computed(() => {
+  const A = a.value
+  const h = A.px(FIELD_HEIGHT)
+  return {
+    width: `${A.px(FIELD_WIDTH)}px`,
+    height: `${h}px`,
+    borderRadius: `${h / 2}px`,
+    padding: `0 ${Math.round(h * 0.42)}px`,
+    fontSize: `${A.px(15)}px`,
+    color: A.fg,
+    background: inputFocus.value || props.typed ? A.fieldFill : A.fieldRest,
+    boxShadow: [`inset 0 0 0 1px ${inputFocus.value || props.forceFocus ? "transparent" : A.hairline}`, A.highlight].filter(Boolean).join(", "),
+    "--ph": A.fg,
+  }
+})
+</script>
+
+<template>
+  <div ref="root" class="picker" :class="[`picker-${mode}`, { reduced: a.reduced }]">
+    <template v-if="mode === 'typed'">
+      <input
+        class="name-input"
+        :style="inputStyle"
+        :value="typed"
+        placeholder="Username"
+        aria-label="Username"
+        autocomplete="username"
+        autocapitalize="off"
+        spellcheck="false"
+        maxlength="32"
+        data-chain
+        @input="emit('update:typed', ($event.target as HTMLInputElement).value)"
+        @keydown.enter.prevent="typed.trim() && emit('choose', typed.trim())"
+        @focus="inputFocus = true"
+        @blur="inputFocus = false"
+      />
+      <FocusRing :visible="forceFocus || inputFocus" :gap="a.fieldFill" :radius="`${a.px(FIELD_HEIGHT) / 2}px`" />
+    </template>
+
+    <template v-else-if="mode === 'menu'">
+      <button
+        type="button"
+        class="who"
+        :style="{ gap: `${a.px(12)}px`, padding: `${a.px(4)}px ${a.px(12)}px ${a.px(4)}px ${a.px(4)}px`, margin: `-${a.px(4)}px` }"
+        role="combobox"
+        aria-haspopup="listbox"
+        :aria-expanded="open"
+        :aria-controls="listId"
+        :aria-activedescendant="open ? `${listId}-${cursor}` : undefined"
+        :aria-label="`User ${chosen.title}`"
+        data-chain
+        @click="emit('update:open', !open)"
+        @keydown="onMenuKey"
+        @focus="onFocus"
+        @blur="focusVisible = false"
+      >
+        <Avatar v-if="chosen.user" :user="chosen.user" :size="AVATAR_SMALL" />
+        <span v-else class="plus" :style="{ width: `${a.px(AVATAR_SMALL)}px`, height: `${a.px(AVATAR_SMALL)}px`, color: a.fg, boxShadow: `inset 0 0 0 1px ${a.hairline}`, background: a.controlFill }"><AuthGlyph name="plus" :size="a.px(18)" /></span>
+        <span class="name" :style="{ fontSize: `${a.px(20)}px`, color: a.fg }" data-ink :data-ink-color="a.fg">{{ chosen.title }}</span>
+        <span class="chev" :style="{ color: a.fg, transform: open && !a.reduced ? 'rotate(180deg)' : 'none' }"><AuthGlyph name="chevron" :size="a.px(16)" :stroke="1.7" /></span>
+        <FocusRing :visible="forceFocus || focusVisible" gap="transparent" :radius="`${a.px(AVATAR_SMALL + 8) / 2}px`" />
+      </button>
+      <Transition name="pop" :duration="a.ms(160)">
+        <div v-if="open" class="pop" :style="[popStyle, { top: `calc(100% + ${a.px(12)}px)`, '--rise': `${a.px(4)}px`, '--dur': `${a.ms(160)}ms`, '--ease': a.ease }]">
+          <div :id="listId" ref="listEl" class="list" :style="{ height: `${viewH}px`, ...maskStyle }" role="listbox" aria-label="Users" @scroll="scrollTop = ($event.target as HTMLElement).scrollTop">
+            <div v-for="(e, i) in entries" :id="`${listId}-${i}`" :key="e.key" class="row" :style="rowStyle(i)" role="option" :aria-selected="i === index" @pointerenter="cursor = i" @click="pick(i)">
+              <Avatar v-if="e.user" :user="e.user" :size="32" />
+              <span v-else class="plus" :style="{ width: `${a.px(32)}px`, height: `${a.px(32)}px`, color: a.fg, boxShadow: `inset 0 0 0 1px ${a.hairline}` }"><AuthGlyph name="plus" :size="a.px(16)" /></span>
+              <span class="names">
+                <span class="title" :style="{ fontSize: `${a.px(15)}px`, color: a.fg }">{{ e.title }}</span>
+                <span v-if="e.sub" class="sub" :style="{ fontSize: `${a.px(12)}px`, color: a.dim }">{{ e.sub }}</span>
+              </span>
+              <AuthGlyph v-if="i === index" name="check" :size="a.px(16)" :stroke="1.8" :style="{ color: a.accent }" />
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </template>
+
+    <template v-else>
+      <div
+        class="faces"
+        role="listbox"
+        aria-label="Users"
+        aria-orientation="horizontal"
+        :aria-activedescendant="`${listId}-${index}`"
+        tabindex="0"
+        data-chain
+        :style="{ gap: `${a.px(14)}px`, height: `${a.px(BIG)}px` }"
+        @keydown="onAvatarsKey"
+        @focus="onFocus"
+        @blur="focusVisible = false"
+      >
+        <span
+          v-for="(e, i) in entries"
+          :id="`${listId}-${i}`"
+          :key="e.key"
+          class="face"
+          role="option"
+          :aria-selected="i === index"
+          :aria-label="e.title"
+          :title="e.title"
+          :style="{ boxShadow: ringFor(i === index), opacity: i === index ? 1 : 0.82 }"
+          @click="emit('select', e.key)"
+        >
+          <Avatar v-if="e.user" :user="e.user" :size="i === index ? BIG : AVATAR_SMALL" />
+          <span v-else class="plus" :style="{ width: `${a.px(i === index ? BIG : AVATAR_SMALL)}px`, height: `${a.px(i === index ? BIG : AVATAR_SMALL)}px`, color: a.fg, boxShadow: `inset 0 0 0 1px ${a.hairline}`, background: a.controlFill }"><AuthGlyph name="plus" :size="a.px(18)" /></span>
+        </span>
+        <!-- Keyboard focus: the shared ring around the whole row, besides the chosen face's accent ring. -->
+        <FocusRing :visible="forceFocus || focusVisible" gap="transparent" :radius="`${a.px(BIG + 12) / 2}px`" class="row-ring" :style="{ inset: `-${a.px(6)}px` }" />
+      </div>
+      <span class="name chosen-name" :style="{ fontSize: `${a.px(20)}px`, color: a.fg, marginTop: `${a.px(14)}px` }" data-ink :data-ink-color="a.fg">{{ chosen.title }}</span>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.picker {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.name-input {
+  display: block;
+  border: 0;
+  outline: none;
+  font: inherit;
+  box-sizing: border-box;
+  letter-spacing: -0.005em;
+}
+.name-input::placeholder {
+  color: var(--ph);
+  opacity: 0.7;
+}
+.who {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  outline: none;
+  border-radius: 999px;
+}
+.name {
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.chev {
+  display: grid;
+  opacity: 0.7;
+  transition: transform 160ms ease-out;
+}
+.plus {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  flex: none;
+}
+.pop {
+  position: absolute;
+  left: 0;
+  z-index: 5;
+}
+.list {
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.list::-webkit-scrollbar {
+  display: none;
+}
+.row {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.names {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.title {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sub {
+  white-space: nowrap;
+}
+.faces {
+  position: relative;
+  display: flex;
+  align-items: center;
+  outline: none;
+}
+.face {
+  display: grid;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: opacity 120ms ease-out;
+}
+.pop-enter-active {
+  transition:
+    opacity var(--dur) ease-out,
+    translate var(--dur) var(--ease);
+}
+.pop-leave-active {
+  transition: opacity 100ms ease-out;
+}
+.pop-enter-from {
+  opacity: 0;
+  translate: 0 calc(-1 * var(--rise));
+}
+.pop-leave-to {
+  opacity: 0;
+}
+/* Reduced motion: no chevron turn, no rise; the list only fades. */
+.reduced .chev {
+  transition: none;
+}
+.reduced .pop-enter-from {
+  translate: 0 0;
+}
+</style>

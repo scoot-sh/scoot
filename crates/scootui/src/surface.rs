@@ -30,11 +30,17 @@
 //!   (`docs/backlog/core/frosted-backdrops.md`) and the design lab's
 //!   glass mock agree when it lands.
 //!
+//! - **The lock screen and the greeter** ([`auth`]): the password field,
+//!   buttons, focus ring, avatars, clock and power row on top of this
+//!   language.
+//!
 //! The design lab mirrors these numbers in `lab/src/tokens/surface.ts`,
 //! and `lab/tests/surface.test.ts` reads this file to keep the two equal.
 
 use crate::color::Color;
 use crate::theme::StateColors;
+
+pub mod auth;
 
 #[cfg(test)]
 mod tests;

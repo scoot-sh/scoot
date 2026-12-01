@@ -397,12 +397,159 @@ export const GAPS = [
     id: "greeter",
     title: "Login greeter (scootgreet, lab-only)",
     description:
-      "The whole login screen is lab-only: crates/scootgreet has no UI yet (dev/design/scootgreet.md; the greetd client is a separate ticket), so the greeter surface draws in both fidelity modes and nothing of it ships. It is a composition over pending scootui input components (docs/scootbar/backlog/scootui-input-components.md): the secure password field (the auth kit's props, shared with the lock screen: state idle | typing | checking | failed | lockout | disabled, echo for a PAM visible prompt, prompt; dots, solid caret, trailing Caps Lock / layout / ! / spinner slot) and its MessageLine (kind info | error | lockout), the user and avatar picker (initials on the user's app_color, full name, the 56 px list with its wash, Other…), the session picker (chip and popup), the power buttons with the inline confirm, the big clock and date, and the failure shake. The lab draws each as a placeholder from src/tokens/greet.ts until those components land. Native effects it needs, with their cost: (1) the backdrop: the look's wallpaper decoded and scaled once per output size (zune-jpeg or the WebP path scootbg has), then the scrim (background at 0.55 to 0.25 dark, 0.30 to 0.10 light, a horizontal gradient in the editorial direction, flat in the others) and the accent glow (one radial bloom, 26/255 dark, 15/255 light) baked into the same persistent buffer: one pass at map time, zero per frame; (2) the scrim solver: raise the text side's alpha in 0.05 steps until foreground reaches 4.5:1 at the worst sample under the text column (cap 0.8), once at bake time, the wallpaper-contrast idea run once; (3) frosted panels for the card and column alternates: scootbg's FROSTED blur (30 px, tint 204) of the same image, baked once; the editorial default draws no panel; (4) the clock and the lockout countdown: a display face (Inter Display, needs an opsz static file), weight 300 dark / 400 light (needs gap:font-weights), tabular digits (native), the colon at 70 % and raised by hand (no calt), glyphs rasterized once into an atlas per (face, px), one CLOCK_REALTIME timerfd with TFD_TIMER_CANCEL_ON_SET at each minute boundary: the only idle wakeup. The lockout is the greeter's own: scootgreet applies a uniform backoff after every auth_error whatever the cause (a wrong password, an unknown user, pam_faillock), on top of PAM, and owns the countdown (an orchestrator decision that supersedes dev/design/scootgreet.md's \"Lockout and rate limits are PAM's job\" in its Security model, and, for a typed username, the verbatim pam_faillock lockout text in dev/research/input-components-2026-12/ux-brief.md §1.5 and §4; the scootgreet crate PR updates the design doc). Uniform means its text never tells whether an account exists. While a lockout is active its countdown wakes once a second when a minute or less is left, and above that at whole minutes measured back from the moment the lockout ends, on its own monotonic timer, not on the clock's minute tick (greet.ts lockoutWakeMs; the text changes exactly at those wakes, pinned by a test). A lockout is not idle: at rest the only wake is still the clock's minute. With 0 s left the lockout is over and its line is gone, never \"Try again in 0 seconds\". Enumeration risk: with a typed username, pam_faillock's own \"too many attempts\" / \"account locked\" text would confirm the account exists, so native shows the greeter's uniform lockout text there in place of faillock's wording (with a listed user the account is already shown, and PAM's text may show); (5) the field's states: an opaque fill at FROSTED's tint, a 2 px ring 2 px outside with a 1 px background halo, a 6 px accent glow on focus (gap:ring-glow), the first-key lift (200 ms, about 420x90 px of damage, 12 frames), the shake (360 ms damped sine, about 400x90 px, 22 frames), the spinner (30 fps, 20x20 px, only from 300 ms to 10 s); (6) the user list's wash (the shared 56/255 wash over 58 %) and initials tiles (app_color, native); (7) untrusted text: PAM messages, GECOS full and login names and session names are stripped of control characters (C0, DEL, C1 and the bidi embedding, override and isolate controls) and cut at a character boundary to a byte bound with \"…\" (messages 512 bytes, names 128), and at most 4 PAM messages show, the newest (greet.ts boundText, MAX_MESSAGES; dev/design/scootgreet.md's client bounds); each message row is clamped to two lines; no markup is interpreted; (8) everything else is static between keystrokes: damage only, no animation at rest.",
+      "The whole login screen is lab-only: crates/scootgreet has no UI yet (dev/design/scootgreet.md; the greetd client is a separate ticket), so the greeter surface draws in both fidelity modes and nothing of it ships. It is a composition over pending scootui input components (docs/scootbar/backlog/scootui-input-components.md): the secure password field (the auth kit's props, shared with the lock screen: state idle | typing | checking | failed | lockout | disabled, echo for a PAM visible prompt, prompt; dots, solid caret, trailing Caps Lock / layout / ! / spinner slot) and its MessageLine (kind info | error | lockout), the user and avatar picker (initials on the user's app_color, full name, the 56 px list with its wash, Other…), the session picker (chip and popup), the power buttons with the inline confirm, the big clock and date, and the failure shake. The lab draws each as a placeholder from src/tokens/greet.ts until those components land. Native effects it needs, with their cost: (1) the backdrop: the look's wallpaper decoded and scaled once per output size (zune-jpeg or the WebP path scootbg has), then the scrim (background at 0.55 to 0.25 dark, 0.30 to 0.10 light, a horizontal gradient in the editorial direction, flat in the others) and the accent glow (one radial bloom; the lab greeter still draws 26/255 dark, 15/255 light at 0.9 x the clock's width, where the auth kit's tokens, the source of truth, settled 51/255 and 28/255 at 1.3 x: docs/scootbar/backlog/greet-lab-adopt-auth-kit.md) baked into the same persistent buffer: one pass at map time, zero per frame; (2) the scrim solver: raise the text side's alpha in 0.05 steps until foreground reaches 4.5:1 at the worst sample under the text column (cap 0.8), once at bake time, the wallpaper-contrast idea run once; (3) frosted panels for the card and column alternates: scootbg's FROSTED blur (30 px, tint 204) of the same image, baked once; the editorial default draws no panel; (4) the clock and the lockout countdown: a display face (Inter Display, needs an opsz static file), weight 300 dark / 400 light (needs gap:font-weights), tabular digits (native), the colon at 70 % and raised by hand (no calt), glyphs rasterized once into an atlas per (face, px), one CLOCK_REALTIME timerfd with TFD_TIMER_CANCEL_ON_SET at each minute boundary: the only idle wakeup. The lockout is the greeter's own: scootgreet applies a uniform backoff after every auth_error whatever the cause (a wrong password, an unknown user, pam_faillock), on top of PAM, and owns the countdown (an orchestrator decision that supersedes dev/design/scootgreet.md's \"Lockout and rate limits are PAM's job\" in its Security model, and, for a typed username, the verbatim pam_faillock lockout text in dev/research/input-components-2026-12/ux-brief.md §1.5 and §4; the scootgreet crate PR updates the design doc). Uniform means its text never tells whether an account exists. While a lockout is active its countdown wakes once a second when a minute or less is left, and above that at whole minutes measured back from the moment the lockout ends, on its own monotonic timer, not on the clock's minute tick (greet.ts lockoutWakeMs; the text changes exactly at those wakes, pinned by a test). A lockout is not idle: at rest the only wake is still the clock's minute. With 0 s left the lockout is over and its line is gone, never \"Try again in 0 seconds\". Enumeration risk: with a typed username, pam_faillock's own \"too many attempts\" / \"account locked\" text would confirm the account exists, so native shows the greeter's uniform lockout text there in place of faillock's wording (with a listed user the account is already shown, and PAM's text may show); (5) the field's states: an opaque fill at FROSTED's tint, a 2 px ring 2 px outside with a 1 px background halo, a 6 px accent glow on focus (gap:ring-glow), the first-key lift (200 ms, about 420x90 px of damage, 12 frames), the shake (360 ms damped sine, about 400x90 px, 22 frames), the spinner (30 fps, 20x20 px, only from 300 ms to 10 s); (6) the user list's wash (the shared 56/255 wash over 58 %) and initials tiles (app_color, native); (7) untrusted text: PAM messages, GECOS full and login names and session names are stripped of control characters (C0, DEL, C1 and the bidi embedding, override and isolate controls) and cut at a character boundary to a byte bound with \"…\" (messages 512 bytes, names 128), and at most 4 PAM messages show, the newest (greet.ts boundText, MAX_MESSAGES; dev/design/scootgreet.md's client bounds); each message row is clamped to two lines; no markup is interpreted; (8) everything else is static between keystrokes: damage only, no animation at rest.",
     cost: "cheap",
     cheaperPath:
       "Everything wide is baked once per output size into one persistent backdrop buffer (wallpaper, scrim, glow, and for the panel alternates the blur); per keystroke only the field's rect repaints; at idle only the clock's rect, once a minute.",
     tokens: [],
     surfaces: ["greeter"],
+    rendered: true,
+  },
+  // The auth kit (src/scene/auth/, the `authkit` surface): the lock
+  // screen's and greeter's input components, lab-only until their native
+  // scootui widgets land, one PR per group (docs/scootbar/backlog/
+  // scootui-input-components.md). Each native PR removes its entry. They
+  // switch on with the surface, not a look token.
+  {
+    id: "auth-password-field",
+    title: "Auth: secure password field",
+    description:
+      "The 360x48 capsule over a locked, zeroized secret: rest at 40 % fill, the first key's 200 ms reveal (fill, ring and bloom, a 4 px lift), circle dots on a 14 px step scaling in over 90 ms and scrolling past the slot, a solid caret, the busy ring and spinner, the failure ring and 360 ms damped shake, lockout and disabled, an echoed PAM visible prompt (one-time code) and a prompt label above the field. scootui's PasswordEntry draws one `*` per char, no states.",
+    cost: "cheap",
+    cheaperPath:
+      "Damage is the field and its shadow (~420x90) for the 12-frame reveal and the 22-frame shake, 8x8 per new dot, 20x20 per spinner frame at 30 fps for at most 10 s; nothing while idle (no caret blink).",
+    tokens: [],
+    surfaces: ["lock", "greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-caps-indicator",
+    title: "Auth: Caps Lock indicator",
+    description: "⇪ in the field's trailing slot and \"Caps Lock is on\" under it, only while the field is focused, from the locked modifier mask so the first frame is right. Not drawn natively.",
+    cost: "free",
+    cheaperPath: "One cached 16 px path glyph and one line of text, on a modifiers event only.",
+    tokens: [],
+    surfaces: ["lock", "greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-layout-chip",
+    title: "Auth: keyboard layout chip",
+    description: "A short layout code (EN, DE) before ⇪ when the keymap has more than one group, and a 4 s first-focus hint naming the layout and its switch keys. Not drawn natively.",
+    cost: "free",
+    tokens: [],
+    surfaces: ["lock", "greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-button",
+    title: "Auth: text buttons",
+    description:
+      "40 px capsules (the field's height family): primary is the accent washed over the frosted surface at the ladder's pressed step, danger the same with urgent, quiet the frosted surface with a hairline, bare (inside a capsule group such as the armed confirm) nothing until hovered; labels in foreground; hover, pressed, focus, disabled and busy on the state ladder. The fills match the notification card's buttons. scootui has no button widget.",
+    cost: "free",
+    tokens: [],
+    surfaces: ["lock", "greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-icon-button",
+    title: "Auth: icon buttons",
+    description: "40 px frosted circles with a 20 px glyph, a hairline and a lit top edge, hover and pressed steps (glyph at 0.96 for 80 ms), and a label capsule under the button on keyboard focus. Not drawn natively.",
+    cost: "free",
+    tokens: [],
+    surfaces: ["greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-focus-ring",
+    title: "Auth: two-tone focus ring",
+    description:
+      "2 px of accent at a 2 px offset with the control's fill in the gap, a 1 px background halo at 60 % so it holds 3:1 over any wallpaper; 3 px under high contrast. On the field it replaces the resting hairline, so the edge never reads double. scootui's entry draws a 2 px accent stroke on the control's own rect, no offset or halo.",
+    cost: "cheap",
+    cheaperPath: "Concentric rounded strokes drawn once per focus change; the bloom is a small cached blur.",
+    tokens: [],
+    surfaces: ["lock", "greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-avatar",
+    title: "Auth: avatars",
+    description:
+      "A circle-cropped picture, else an initials tile in the user's own color: the app_color hash over ten curated OKLCH hues (none in the yellow-olive band, which reads as mustard on both default looks), its lightness searched so the look's background reads 4.5:1 on it; 64, 56 and 40 px. Not drawn natively.",
+    cost: "free",
+    cheaperPath: "The picture is scaled and masked once at load; the tile is one fill and two cached glyphs.",
+    tokens: [],
+    surfaces: ["lock", "greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-user-picker",
+    title: "Auth: user picker",
+    description:
+      "A typed name by default. A configured list as the lock's own row (avatar and name with a quiet chevron) that opens a frosted list of the others on Down, Enter or a click: rows on the neutral selected fill, five then a scroll with 24 px fade masks, type-ahead, Other… last. An avatar row (the chosen face at 56 px, ringed) is the alternative for five or fewer. Not drawn natively.",
+    cost: "cheap",
+    tokens: [],
+    surfaces: ["greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-session-picker",
+    title: "Auth: session picker",
+    description:
+      "The installed session as a 40 px frosted capsule in the greeter's corner group beside the power buttons (or the brief's 28 px chip), shown only for more than one session (none: \"No sessions installed\"), opening a bar-popup-style list upward in 160 ms with a 4 px rise; Up/Down cycles while it is closed. Not drawn natively.",
+    cost: "free",
+    tokens: [],
+    surfaces: ["greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-clock",
+    title: "Auth: big clock and date",
+    description:
+      "A minute-tick clock at 15 % of the output's height (72 to 200 px) in Inter Display, light on dark looks and regular on light ones, tabular, with the colon drawn as two dots about the stroke's width (8 % of the size light, 9.6 % regular) centered on the cap height at 70 %, and the date as an editorial kicker. Natively it needs a static Inter Display file (ab_glyph does not instance the opsz axis) and draws the colon's dots by hand as the lab does; the lab draws Inter Light with tighter tracking.",
+    cost: "free",
+    cheaperPath: "Digits and colon rasterized once per size into an atlas; a tick blits the clock's rect once a minute.",
+    tokens: [],
+    surfaces: ["lock", "greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-message-line",
+    title: "Auth: message line",
+    description: "Untrusted text in foreground under the field: info, error, warning, a quieter hint, and a lockout countdown that wakes once a minute until its last minute (PAM's lockout text only for a known account; a typed username gets scoot's uniform line). Up to two lines on the lock screen, so pam_faillock's wait time shows. The sanitizer is native (scootui bound_text, twin of the lab's boundText: controls and bidi controls become spaces, invisible format characters (ZWSP, LRM, RLM, ALM, the word joiner, the tag block) are removed while ZWJ stays, whitespace folds, and the cut lands on a character boundary: the lock's two lines of 120 characters, greeter messages 512 bytes, names 128, prompts 48 characters); the line itself is not drawn natively.",
+    cost: "free",
+    tokens: [],
+    surfaces: ["lock", "greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-power-actions",
+    title: "Auth: power row with inline confirm",
+    description: "Suspend, Restart and Shut down; Restart and Shut down arm an inline confirm with Cancel focused, ignore an activation in the first 400 ms, revert after 10 s and never act on their own. The component emits the action; the app calls logind. Not drawn natively.",
+    cost: "free",
+    tokens: [],
+    surfaces: ["greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-backdrop",
+    title: "Auth: scrim and glow baked into the backdrop",
+    description:
+      "Over scootbg's blurred picture: a background scrim strongest behind the text column (dark 55 % to 25 %, light 30 % to 10 %) whose text-side alpha a solver raises in 13/255 steps until foreground reads 4.5:1 at the worst sample (cap 80 %), and an accent bloom behind the clock (20 % dark, 11 % light, 1.3 times the clock's width, a soft shoulder then a long tail). High contrast: a flat 85 % scrim, no glow. The blurred picture is native; the scrim, its solver and the glow are not.",
+    cost: "cheap",
+    cheaperPath: "One pass over the persistent backdrop buffer at bake time (per wallpaper and output), nothing per frame.",
+    tokens: [],
+    surfaces: ["lock", "greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-access-settings",
+    title: "Auth: reduced motion, high contrast, text scale",
+    description:
+      "Reduced motion (the setting, prefers-reduced-motion, or the lab switch): opacity and color only within 120 ms, no lift, dot scale, shake or spinner. High contrast: 3 px rings, 30 % hairlines, no glow, dim as foreground. Text scale 1.0 to 2.0 multiplies every size and falls back to the centered layout past 1.5. scootui has none of the three settings (polish-gaps reduced-motion).",
+    cost: "free",
+    tokens: [],
+    surfaces: ["lock", "greeter"],
     rendered: true,
   },
 ] as const satisfies readonly GapEffect[]
@@ -568,6 +715,10 @@ export const LAB_APPROXIMATIONS = [
   {
     id: "weight-between-faces",
     what: "The lab's Inter is fontsource's static 400, 500, 600 and 700 files, so a weight between them (510, 550) draws the face CSS's rule picks (600). scootui picks the same face from static files, but instances a variable font (NixOS's InterVariable.ttf) at the exact weight. The shipped looks use 500 and 600 only, which every install has.",
+  },
+  {
+    id: "auth-backdrop-blur",
+    what: "The auth kit's backdrop is the look's wallpaper under a CSS blur (28 px over a box 60 px past each edge); natively it is scootbg's blurred copy (at most 320 px on its long side) upscaled once with bilinear and Repeat::Pad. Both are soft enough that no text sits on detail; the scrim solver samples the lab's own blur, so its alpha can differ from the native bake's by a step.",
   },
   {
     id: "wash-gradient",
