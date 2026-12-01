@@ -7754,7 +7754,7 @@
                 ]
               },
               "lit": {
-                "description": "the light's tint on sunlit slopes",
+                "description": "hour day: the light's tint on sunlit slopes (golden and blue use key)",
                 "default": "glow",
                 "anyOf": [
                   {
@@ -7940,11 +7940,395 @@
                 "maximum": 180
               },
               "elevation": {
-                "description": "light height, degrees",
+                "description": "light height, degrees (golden and blue: the angle shadows fall at)",
                 "default": 22,
                 "type": "number",
                 "minimum": 0,
                 "maximum": 90
+              },
+              "hour": {
+                "description": "the light. day: one light tinted by lit, fog by distance. golden: a warm key with long soft shadows, sky fill, valley bounce, fog pooling in valleys and glowing toward the sun. blue: the sun has set for all but the peaks, which keep a pink rim (pair it with a blue-hour sky and a violet fogColor). golden and blue set every light param below; name one to change it; left out: day",
+                "enum": [
+                  "day",
+                  "golden",
+                  "blue"
+                ]
+              },
+              "key": {
+                "description": "golden and blue: the sunlight's color; left out: the hour's (golden {\"mix\":[\"yellow\",\"glow\"],\"t\":0.45}, blue {\"mix\":[\"red\",\"magenta\"],\"t\":0.5})",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mix",
+                      "t"
+                    ],
+                    "properties": {
+                      "mix": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "enum": [
+                            "sky-top",
+                            "sky-mid",
+                            "horizon",
+                            "glow",
+                            "sun",
+                            "sun-low",
+                            "haze",
+                            "far",
+                            "mid",
+                            "near",
+                            "ground",
+                            "accent",
+                            "accent-2",
+                            "ink",
+                            "star",
+                            "paper",
+                            "bg",
+                            "fg",
+                            "white",
+                            "black",
+                            "red",
+                            "green",
+                            "yellow",
+                            "blue",
+                            "magenta",
+                            "cyan"
+                          ]
+                        }
+                      },
+                      "t": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "fill": {
+                "description": "golden and blue: the sky's light from above, on every face; left out: the hour's (golden {\"mix\":[\"blue\",\"sky-mid\"],\"t\":0.3}, blue {\"mix\":[\"blue\",\"sky-mid\"],\"t\":0.3})",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mix",
+                      "t"
+                    ],
+                    "properties": {
+                      "mix": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "enum": [
+                            "sky-top",
+                            "sky-mid",
+                            "horizon",
+                            "glow",
+                            "sun",
+                            "sun-low",
+                            "haze",
+                            "far",
+                            "mid",
+                            "near",
+                            "ground",
+                            "accent",
+                            "accent-2",
+                            "ink",
+                            "star",
+                            "paper",
+                            "bg",
+                            "fg",
+                            "white",
+                            "black",
+                            "red",
+                            "green",
+                            "yellow",
+                            "blue",
+                            "magenta",
+                            "cyan"
+                          ]
+                        }
+                      },
+                      "t": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "bounce": {
+                "description": "golden and blue: light thrown back from the side away from the sun; left out: the hour's (golden {\"mix\":[\"glow\",\"far\"],\"t\":0.4}, blue {\"mix\":[\"magenta\",\"blue\"],\"t\":0.5})",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mix",
+                      "t"
+                    ],
+                    "properties": {
+                      "mix": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "enum": [
+                            "sky-top",
+                            "sky-mid",
+                            "horizon",
+                            "glow",
+                            "sun",
+                            "sun-low",
+                            "haze",
+                            "far",
+                            "mid",
+                            "near",
+                            "ground",
+                            "accent",
+                            "accent-2",
+                            "ink",
+                            "star",
+                            "paper",
+                            "bg",
+                            "fg",
+                            "white",
+                            "black",
+                            "red",
+                            "green",
+                            "yellow",
+                            "blue",
+                            "magenta",
+                            "cyan"
+                          ]
+                        }
+                      },
+                      "t": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "sunGlow": {
+                "description": "golden and blue: the color the fog turns toward the sun; left out: the hour's (golden {\"mix\":[\"sun\",\"yellow\"],\"t\":0.4}, blue {\"mix\":[\"magenta\",\"horizon\"],\"t\":0.5})",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mix",
+                      "t"
+                    ],
+                    "properties": {
+                      "mix": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "enum": [
+                            "sky-top",
+                            "sky-mid",
+                            "horizon",
+                            "glow",
+                            "sun",
+                            "sun-low",
+                            "haze",
+                            "far",
+                            "mid",
+                            "near",
+                            "ground",
+                            "accent",
+                            "accent-2",
+                            "ink",
+                            "star",
+                            "paper",
+                            "bg",
+                            "fg",
+                            "white",
+                            "black",
+                            "red",
+                            "green",
+                            "yellow",
+                            "blue",
+                            "magenta",
+                            "cyan"
+                          ]
+                        }
+                      },
+                      "t": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "keyStrength": {
+                "description": "golden and blue: the sunlight's strength; left out: the hour's (golden 3.5, blue 2.5)",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 6
+              },
+              "penumbra": {
+                "description": "golden and blue: how warm shadow edges turn (0 gray); left out: the hour's (golden 0.5, blue 0.8)",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "shadows": {
+                "description": "golden and blue: how dark the cast shadows are (0 none: no shadow bake, see the cost line); left out: the hour's (golden 1, blue 1)",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "keyLine": {
+                "description": "golden and blue: the height, as a fraction of the highest peak, below which the sun has set; left out: the hour's (golden 0, blue 0.6)",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 0.95
+              },
+              "fogHeight": {
+                "description": "golden and blue: fog that pools in valleys and thins on peaks, on top of fog; left out: the hour's (golden 0.5, blue 0.8)",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "fogSun": {
+                "description": "golden and blue: how much the fog brightens toward the sun, into sunGlow; left out: the hour's (golden 0.75, blue 0.35)",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
               },
               "grid": {
                 "description": "wireframe spacing, or the contour interval in height units",

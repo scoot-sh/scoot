@@ -5,6 +5,9 @@
 // far away (about even in screen space). draw.ts hands the arrays to
 // three.js; nothing here touches the DOM.
 //
+// A golden or blue hour also bakes the key light's cast shadow per vertex
+// (horizonShadow): a march over the height grid toward the sun.
+//
 // Deterministic for a job: the noise is a seeded permutation table, and
 // the shaping (pow, exp, tan) runs in the page that draws it, so one
 // browser build always makes the same mesh.
@@ -74,7 +77,14 @@ export interface TerrainMesh {
   indices: Uint32Array
   /** The highest height, for the color ramp. */
   top: number
+  /** Per vertex, how much of the key light reaches it (0 shadowed .. 1 lit); null for day, or with shadows 0. */
+  shadow: Float32Array | null
 }
+
+/** The distance of the grid's first row from the camera. */
+const NEAR = 0.2
+/** Half the width of the grid's row at a distance (a little wider than the view, so its edges never show). */
+const rowHalfWidth = (dist: number, tanHalf: number) => (dist + 2) * tanHalf * 1.25 + 2
 
 /** The mesh a job draws: (detail + 1)^2 vertices, 2 detail^2 triangles. */
 export function terrainMesh(job: TerrainJob): TerrainMesh {
@@ -104,7 +114,8 @@ export function terrainMesh(job: TerrainJob): TerrainMesh {
     }
     return s / norm
   }
-  const near = 0.2
+  const near = NEAR
+  const tanHalf = Math.tan(half)
   const positions = new Float32Array((n + 1) * (n + 1) * 3)
   let top = 0
   let k = 0
@@ -112,9 +123,9 @@ export function terrainMesh(job: TerrainJob): TerrainMesh {
     const t = r / n
     const dist = near + (job.depth - near) * t * t
     const z = -dist
-    const halfW = (dist + 2) * Math.tan(half) * 1.25 + 2
-    const vx = valleyNdc * dist * Math.tan(half)
-    const vw = 0.22 * dist * Math.tan(half) + job.scale * 0.35
+    const halfW = rowHalfWidth(dist, tanHalf)
+    const vx = valleyNdc * dist * tanHalf
+    const vw = 0.22 * dist * tanHalf + job.scale * 0.35
     const rise = 1 - job.plains * (1 - smoothstep(0, job.depth * 0.55, dist))
     for (let c = 0; c <= n; c++) {
       const x = -halfW + (2 * halfW * c) / n
@@ -145,7 +156,80 @@ export function terrainMesh(job: TerrainJob): TerrainMesh {
       indices[i++] = b + 1
       indices[i++] = b
     }
-  return { positions, indices, top }
+  const shadow = job.light && job.light.shadows > 0 ? horizonShadow(positions, job, top) : null
+  return { positions, indices, top, shadow }
+}
+
+/** Steps of the shadow march: a constant bound, whatever the job. */
+export const SHADOW_STEPS = 32
+/** Shadow softness: a ray this many times its distance clear of the land is fully lit (8: about 7 degrees of penumbra). */
+const SHADOW_SOFT = 8
+
+/**
+ * How much of the key light reaches each vertex: a march from the vertex
+ * toward the sun's azimuth over the height grid (bilinear between the grid's
+ * rows and columns), keeping the smallest clearance of the ray rising at the
+ * sun's elevation above the land, as a soft 0..1. Steps grow with the square
+ * of their index (fine near the vertex, where the self-shadow edge is) and
+ * reach as far as the highest peak could cast a shadow, at most the land's
+ * depth. A ray stops early once it leaves the grid, or once even the
+ * highest peak could not bring it closer to the land than it has been
+ * (the result is the same as marching on).
+ *
+ * The sun's direction is the layer's own azimuth and elevation (the same
+ * light the shader uses): a shared sun placement would set those two.
+ */
+export function horizonShadow(positions: Float32Array, job: TerrainJob, top: number): Float32Array {
+  const n = job.detail
+  const count = (n + 1) * (n + 1)
+  const out = new Float32Array(count).fill(1)
+  const el = (job.elevation * Math.PI) / 180
+  const tanEl = Math.tan(el)
+  // A sun overhead casts nothing; flat land casts nothing.
+  if (!(top > 0) || job.elevation >= 89.9 || n < 1) return out
+  const maxDist = Math.min(job.depth, top / Math.max(tanEl, 0.02))
+  const az = (job.azimuth * Math.PI) / 180
+  const dx = Math.sin(az)
+  const dz = -Math.cos(az)
+  const tanHalf = Math.tan(halfHfov(job.fov, job.w / job.h))
+  const span = job.depth - NEAR
+  const stride = n + 1
+  for (let v = 0; v < count; v++) {
+    const x = positions[v * 3]!
+    const h = positions[v * 3 + 1]!
+    const z = positions[v * 3 + 2]!
+    let res = 1
+    for (let i = 0; i < SHADOW_STEPS; i++) {
+      const q = (i + 1) / SHADOW_STEPS
+      const s = maxDist * q * q
+      // Even the highest peak this far out, or any farther, leaves the ray
+      // clearer than it already is: (h - top) / s only grows with s.
+      if ((SHADOW_SOFT * (h - top)) / s + SHADOW_SOFT * tanEl >= res) break
+      const dist = -(z + dz * s)
+      if (dist < NEAR || dist > job.depth) break
+      const rf = Math.sqrt((dist - NEAR) / span) * n
+      const halfW = rowHalfWidth(dist, tanHalf)
+      const cf = ((x + dx * s + halfW) / (2 * halfW)) * n
+      if (!(cf >= 0 && cf <= n)) break
+      const r0 = Math.min(Math.floor(rf), n - 1)
+      const c0 = Math.min(Math.floor(cf), n - 1)
+      const fr = rf - r0
+      const fc = cf - c0
+      const a = (r0 * stride + c0) * 3 + 1
+      const b = a + stride * 3
+      const h0 = positions[a]! + (positions[a + 3]! - positions[a]!) * fc
+      const h1 = positions[b]! + (positions[b + 3]! - positions[b]!) * fc
+      const land = h0 + (h1 - h0) * fr
+      const clear = (SHADOW_SOFT * (h + s * tanEl - land)) / s
+      if (clear < res) {
+        res = clear
+        if (res <= 0) break
+      }
+    }
+    const t = res > 0 ? res : 0
+    out[v] = t * t * (3 - 2 * t)
+  }
+  return out
 }
 
 function smoothstep(a: number, b: number, x: number): number {

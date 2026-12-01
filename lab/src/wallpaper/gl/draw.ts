@@ -34,7 +34,8 @@ export const BITMAP_QUALITY = 0.95
 let renderer: WebGLRenderer | null = null
 let lost = false
 const shaderMaterials = new Map<Program, RawShaderMaterial>()
-const terrainMaterials = new Map<boolean, RawShaderMaterial>()
+// By variant: facets, and whether it is a golden or blue hour's lit shader.
+const terrainMaterials = new Map<string, RawShaderMaterial>()
 let triangle: BufferGeometry | null = null
 // Programs drawn once already (their pipeline is compiled), by kind and variant.
 const warmed = new Set<string>()
@@ -97,6 +98,19 @@ const rgb = (hex: string): [number, number, number] => {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]
 }
 const vec = (hex: string) => new Vector3(...rgb(hex))
+/** A hex color in linear light (the sRGB transfer function undone), for the lit hours' shader. */
+const srgbToLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+const linear = (hex: string) => new Vector3(...rgb(hex).map(srgbToLinear))
+/**
+ * A light's color as a hue at unit luminance (linear Rec. 709 Y): the role
+ * picks the light's color and the layer's strengths its brightness, so a
+ * dark palette's sky lights the land as much as a light one's. A near-black
+ * role (Y under 0.02) stays dim instead of blowing up.
+ */
+const lightHue = (hex: string) => {
+  const v = linear(hex)
+  return v.multiplyScalar(1 / Math.max(0.2126 * v.x + 0.7152 * v.y + 0.0722 * v.z, 0.02))
+}
 
 function shaderMaterial(program: Program): RawShaderMaterial {
   let m = shaderMaterials.get(program)
@@ -164,6 +178,16 @@ void main() {
 }
 `
 
+const LINES_GLSL = `// Anti-aliased lines of \`width\` px where \`x\` crosses a whole number, fading
+// out where they would crowd closer than a few px (no moire far away).
+float lines(vec2 x, float width) {
+  vec2 fw = max(fwidth(x), vec2(1e-5));
+  vec2 d = abs(fract(x - 0.5) - 0.5) / fw;
+  vec2 l = (1.0 - smoothstep(width * 0.5 - 0.5, width * 0.5 + 0.5, d)) * (1.0 - smoothstep(0.12, 0.4, fw));
+  return max(l.x, l.y);
+}
+`
+
 const TERRAIN_FRAGMENT = (facets: boolean) => `${facets ? "#define FACETS\n" : ""}${PRELUDE}
 uniform vec3 uLow;
 uniform vec3 uHigh;
@@ -185,15 +209,7 @@ in vec3 vNormal;
 in float vDist;
 out vec4 outColor;
 
-// Anti-aliased lines of \`width\` px where \`x\` crosses a whole number, fading
-// out where they would crowd closer than a few px (no moire far away).
-float lines(vec2 x, float width) {
-  vec2 fw = max(fwidth(x), vec2(1e-5));
-  vec2 d = abs(fract(x - 0.5) - 0.5) / fw;
-  vec2 l = (1.0 - smoothstep(width * 0.5 - 0.5, width * 0.5 + 0.5, d)) * (1.0 - smoothstep(0.12, 0.4, fw));
-  return max(l.x, l.y);
-}
-
+${LINES_GLSL}
 void main() {
 #ifdef FACETS
   vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
@@ -225,13 +241,142 @@ void main() {
 }
 `
 
-function terrainMaterial(facets: boolean): RawShaderMaterial {
-  let m = terrainMaterials.get(facets)
+// The golden and blue hours: the same land and styles, lit by three lights
+// in linear light with one gamma at the end. Every color uniform but the
+// day-only uLit arrives linear. vShadow is the baked share of the key light
+// (terrain.ts: horizonShadow).
+const TERRAIN_VERTEX_LIT = `
+in vec3 position;
+in vec3 normal;
+in float shadow;
+uniform mat4 modelViewMatrix;
+uniform mat4 projectionMatrix;
+out vec3 vWorld;
+out vec3 vNormal;
+out float vDist;
+out float vShadow;
+void main() {
+  vWorld = position;
+  vNormal = normal;
+  vShadow = shadow;
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vDist = -mv.z;
+  gl_Position = projectionMatrix * mv;
+}
+`
+
+const TERRAIN_FRAGMENT_LIT = (facets: boolean) => `${facets ? "#define FACETS\n" : ""}${PRELUDE}
+uniform vec3 uLow;
+uniform vec3 uHigh;
+uniform vec3 uSnow;
+uniform float uHasSnow;
+uniform vec3 uLine;
+uniform vec3 uFog;
+uniform float uFogD;
+uniform float uTop;
+uniform float uDepth;
+uniform float uGrid;
+uniform float uLineWidth;
+uniform float uOpacity;
+uniform vec3 uLightDir;
+uniform int uStyle;
+uniform vec3 uKey;
+uniform vec3 uFill;
+uniform vec3 uBounce;
+uniform vec3 uBounceDir;
+uniform vec3 uSunGlow;
+uniform float uKeyStrength;
+uniform float uPenumbra;
+uniform float uShadows;
+uniform float uKeyLine;
+uniform float uFogHeight;
+uniform float uFogSun;
+uniform vec3 uCam;
+in vec3 vWorld;
+in vec3 vNormal;
+in float vDist;
+in float vShadow;
+out vec4 outColor;
+
+${LINES_GLSL}
+// The sky's share on a face (from above) and the bounce's (from the side away from the sun).
+const float FILL = 0.3;
+const float BOUNCE = 0.15;
+// Height fog starts this far out, as a share of the land's depth.
+const float FOG_START = 0.12;
+
+vec3 toSrgb(vec3 c) {
+  c = clamp(c, 0.0, 1.0);
+  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+}
+
+void main() {
+#ifdef FACETS
+  vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+  if (n.y < 0.0) n = -n;
+#else
+  vec3 n = normalize(vNormal);
+#endif
+  float ht = clamp(vWorld.y / max(uTop, 1e-3), 0.0, 1.0);
+  vec3 base = mix(uLow, uHigh, smoothstep(0.0, 1.0, ht));
+  float slope = 1.0 - n.y;
+  if (uHasSnow > 0.5) base = mix(base, uSnow, smoothstep(0.5, 0.72, ht) * (1.0 - smoothstep(0.3, 0.55, slope)));
+  // Key: the baked cast shadow, and below keyLine the sun has set. Each
+  // channel falls off at its own rate, so a shadow's edge runs warm.
+  float sh = mix(1.0, clamp(vShadow, 0.0, 1.0), uShadows);
+  if (uKeyLine > 0.0) sh *= smoothstep(uKeyLine, min(uKeyLine + 0.1, 1.0), ht);
+  vec3 tint = pow(vec3(sh), vec3(1.0, 1.0 + 0.4 * uPenumbra, 1.0 + uPenumbra));
+  float diff = max(dot(n, uLightDir), 0.0);
+  vec3 light = uKey * (uKeyStrength * diff) * tint;
+  light += uFill * (FILL * (0.55 + 0.45 * n.y));
+  light += uBounce * (BOUNCE * clamp(dot(n, uBounceDir), 0.0, 1.0));
+  vec3 c = base * light;
+  if (uStyle == 1) {
+    float l = lines(vWorld.xz / uGrid + 0.5, uLineWidth);
+    c = mix(c, uLine, l);
+  } else if (uStyle == 2) {
+    float l = lines(vec2(vWorld.y / uGrid, 0.5), uLineWidth);
+    c = mix(c, uLine, l * 0.9);
+  }
+  // Fog: by distance toward the horizon (day's), plus fog whose density
+  // falls with height (e^(-b y)), integrated in closed form along the ray
+  // from FOG_START of the land's depth out to the point: it pools in the
+  // valleys and thins on the peaks, and the land nearest the camera, which
+  // stands in it, stays clear.
+  vec3 ray = vWorld - uCam;
+  float t = max(length(ray), 1e-4);
+  vec3 rd = ray / t;
+  float depth = pow(vDist / uDepth * uFogD * 2.6, 2.0);
+  float b = 4.0 / max(uTop, 1e-3);
+  float t0 = min(FOG_START * uDepth, t);
+  float k = b * rd.y;
+  // The integral of e^(-b (cam.y + rd.y s)) ds from t0 to t; its limit when the ray is level.
+  float seg = abs(k) > 1e-5 ? (exp(-k * t0) - exp(-k * t)) / k : t - t0;
+  depth += uFogHeight * 3.0 / uDepth * exp(-b * uCam.y) * seg;
+  float f = 1.0 - exp(-depth);
+  // Toward the sun the fog scatters its light: it turns to sunGlow there.
+  float sun = pow(max(dot(rd, uLightDir), 0.0), 8.0);
+  c = mix(c, mix(uFog, uSunGlow, uFogSun * sun), f);
+  c = toSrgb(c);
+  float a = uOpacity * (1.0 - smoothstep(0.88 * uDepth, uDepth, vDist));
+  c += (hash01(ivec2(gl_FragCoord.xy) + ivec2(7919, 104729)) - 0.5) / 255.0;
+  outColor = vec4(clamp(c, 0.0, 1.0) * a, a);
+}
+`
+
+const TERRAIN_UNIFORMS = ["uSeed", "uLow", "uHigh", "uSnow", "uHasSnow", "uLine", "uLit", "uFog", "uFogD", "uTop", "uDepth", "uGrid", "uLineWidth", "uOpacity", "uLightDir", "uStyle"]
+const TERRAIN_LIT_UNIFORMS = [...TERRAIN_UNIFORMS.filter((k) => k !== "uLit"), "uKey", "uFill", "uBounce", "uBounceDir", "uSunGlow", "uKeyStrength", "uPenumbra", "uShadows", "uKeyLine", "uFogHeight", "uFogSun", "uCam"]
+
+function terrainMaterial(facets: boolean, lit: boolean): RawShaderMaterial {
+  const variant = `${facets}:${lit}`
+  let m = terrainMaterials.get(variant)
   if (!m) {
     const uniforms: Record<string, IUniform> = {}
-    for (const k of ["uSeed", "uLow", "uHigh", "uSnow", "uHasSnow", "uLine", "uLit", "uFog", "uFogD", "uTop", "uDepth", "uGrid", "uLineWidth", "uOpacity", "uLightDir", "uStyle"]) uniforms[k] = { value: 0 }
-    m = new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: TERRAIN_VERTEX, fragmentShader: TERRAIN_FRAGMENT(facets), uniforms, depthTest: true, depthWrite: true })
-    terrainMaterials.set(facets, m)
+    for (const k of lit ? TERRAIN_LIT_UNIFORMS : TERRAIN_UNIFORMS) uniforms[k] = { value: 0 }
+    m = lit
+      ? new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: TERRAIN_VERTEX_LIT, fragmentShader: TERRAIN_FRAGMENT_LIT(facets), uniforms, depthTest: true, depthWrite: true })
+      : new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: TERRAIN_VERTEX, fragmentShader: TERRAIN_FRAGMENT(facets), uniforms, depthTest: true, depthWrite: true })
+    terrainMaterials.set(variant, m)
   }
   return m
 }
@@ -243,19 +388,23 @@ function drawTerrain(r: WebGLRenderer, job: TerrainJob) {
     geometry.setAttribute("position", new BufferAttribute(mesh.positions, 3))
     geometry.setIndex(new BufferAttribute(mesh.indices, 1))
     geometry.computeVertexNormals()
-    const m = terrainMaterial(job.facets)
+    const light = job.light
+    if (light) geometry.setAttribute("shadow", new BufferAttribute(mesh.shadow ?? new Float32Array(mesh.positions.length / 3).fill(1), 1))
+    const m = terrainMaterial(job.facets, !!light)
     const u = m.uniforms
     const set = (k: string, v: unknown) => (u[k]!.value = v)
     const az = (job.azimuth * Math.PI) / 180
     const el = (job.elevation * Math.PI) / 180
+    // Day's colors go in as sRGB, as they always have; a lit hour's in linear light.
+    const color = light ? linear : vec
     set("uSeed", job.seed >>> 0)
-    set("uLow", vec(job.low))
-    set("uHigh", vec(job.high))
-    set("uSnow", vec(job.snow ?? job.high))
+    set("uLow", color(job.low))
+    set("uHigh", color(job.high))
+    set("uSnow", color(job.snow ?? job.high))
     set("uHasSnow", job.snow ? 1 : 0)
-    set("uLine", vec(job.line))
-    set("uLit", vec(job.lit))
-    set("uFog", vec(job.fogColor))
+    set("uLine", color(job.line))
+    if (!light) set("uLit", vec(job.lit))
+    set("uFog", color(job.fogColor))
     set("uFogD", job.fog)
     set("uTop", Math.max(mesh.top, 1e-3))
     set("uDepth", job.depth)
@@ -264,6 +413,21 @@ function drawTerrain(r: WebGLRenderer, job: TerrainJob) {
     set("uOpacity", job.opacity)
     set("uLightDir", new Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).normalize())
     set("uStyle", job.style === "wireframe" ? 1 : job.style === "contour" ? 2 : 0)
+    if (light) {
+      set("uKey", lightHue(light.key))
+      set("uFill", lightHue(light.fill))
+      set("uBounce", lightHue(light.bounce))
+      set("uSunGlow", linear(light.sunGlow))
+      // Level, away from the sun; none when the sun is overhead.
+      const away = new Vector3(-Math.sin(az), 0, Math.cos(az))
+      set("uBounceDir", el < Math.PI / 2 - 1e-3 ? away : new Vector3(0, 0, 0))
+      set("uKeyStrength", light.keyStrength)
+      set("uPenumbra", light.penumbra)
+      set("uShadows", light.shadows)
+      set("uKeyLine", light.keyLine)
+      set("uFogHeight", light.fogHeight)
+      set("uFogSun", light.fogSun)
+    }
     const aspect = job.w / job.h
     const camera = new PerspectiveCamera(job.fov, aspect, 0.05, job.depth * 1.2)
     // Never inside a hill: stand the camera on the ground in front of it.
@@ -272,6 +436,7 @@ function drawTerrain(r: WebGLRenderer, job: TerrainJob) {
     for (let row = 0; row <= Math.min(2, n); row++) ground = Math.max(ground, mesh.positions[(row * (n + 1) + (n >> 1)) * 3 + 1]!)
     camera.position.set(0, job.height + ground, 0)
     camera.rotation.set(pitchFor(job.horizon / job.H, job.fov), 0, 0, "YXZ")
+    if (light) set("uCam", camera.position.clone())
     const scene = new Scene()
     const object = new Mesh(geometry, m)
     object.frustumCulled = false
@@ -306,7 +471,7 @@ export function drawJobSync(job: GlJob): { canvas: HTMLCanvasElement; ms: number
   const max = r.capabilities.maxTextureSize
   if (job.w > max || job.h > max) throw new Error(`${job.w}x${job.h} is larger than this WebGL's ${max} px limit`)
   let compileMs = 0
-  const variant = job.kind === "shader" ? `shader:${job.program}` : `terrain:${job.facets}`
+  const variant = job.kind === "shader" ? `shader:${job.program}` : `terrain:${job.facets}:${!!job.light}`
   if (!warmed.has(variant)) {
     const t = performance.now()
     drawAt(r, job.kind === "shader" ? { ...job, w: 4, h: 4 } : { ...job, w: 4, h: 4, detail: 2 })
