@@ -58,6 +58,7 @@ const NAMES: &[&str] = &[
     "workspaces-default-tile-1x",
     "workspaces-square-1x",
     "workspaces-square-1.5x",
+    "workspaces-underline-1x",
     "workspaces-square-two-digits-1x",
 ];
 

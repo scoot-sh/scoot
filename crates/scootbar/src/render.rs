@@ -790,8 +790,11 @@ impl Scene {
     /// of their capsules (see [`paint`]): no state-ladder edges (a slice
     /// would erase the hairline and the lit row), every capsule wide enough
     /// for the bar's corners `radius` (a narrower one rounds by less), and
-    /// every changed module inside one.
+    /// every changed module inside one, clear of its corner squares when
+    /// the bar casts a shadow (a slice stores a corner's antialiased pixels
+    /// over nothing, where the whole paint blends them over the shadow).
     fn slices_hold(&self, radius: u32, style: &Style, record: &Record) -> bool {
+        let shadowed = style.shadow != ShadowStyle::None;
         style.theme.state.is_none()
             && self
                 .islands
@@ -799,7 +802,14 @@ impl Scene {
                 .all(|island| island.width == 0 || island.width >= radius.saturating_mul(2))
             && (0..self.views.len()).all(|index| {
                 let span = self.spans[index];
-                !record.differs(self, index) || span.width == 0 || self.island_of(span).is_some()
+                if !record.differs(self, index) || span.width == 0 {
+                    return true;
+                }
+                self.island_of(span).is_some_and(|island| {
+                    !shadowed
+                        || (span.x >= island.x.saturating_add(radius)
+                            && span.end() <= island.end().saturating_sub(radius))
+                })
             })
     }
 

@@ -89,7 +89,7 @@ radius = 20
 "card.exit" = "fade"
 
 # --- scoot design lab: proposed tokens (gap effects; scoot ignores comments) ---
-# lab.bar-shape = "islands"
+# bar proposal, not applied (native now; bar-design-generator picks): [apps.scootbar] "bar.shape" = "islands"
 # lab.hairline = 0.07
 # lab.highlight = 0.06
 # lab.surface-2 = "#2e2c2a"

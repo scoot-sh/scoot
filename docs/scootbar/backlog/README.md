@@ -257,6 +257,7 @@ hits the wall:
 - [activities-module](activities-module.md) (low): in-progress work as an app-colored ring in the bar's center slot, a card only on completion
 - [microphone-in-use](microphone-in-use.md) (medium): a microphone module that shows only while a source records, for the default's status group
 - [**bar-sections-islands**](resolved/bar-sections-islands-done.md) — RESOLVED 2026-12-01: `[bar] shape = "islands"` (a capsule per section, transparent and click-through between) and `"island"` (one centered capsule), with `[bar] chrome` (chips, hairline separators) and the workspaces `underline`; lab == native
+- [bar-corner-repaint-drops-shadow](bar-corner-repaint-drops-shadow.md) (low): a clock tick at a rounded, shadowed bar's end leaves the corner's edge without its shadow until the next whole paint
 - [bar-design-generator](bar-design-generator.md) (medium): generate the bar's layout, shape and module chrome (lab + native, agent tool)
 - [nix-profile-default-bar](nix-profile-default-bar.md) (medium): the desktop profile's bar.toml shadows the built-in default layout
 - [toasts-from-modules](toasts-from-modules.md) (low): a volume, battery or brightness toast grows out of its bar module

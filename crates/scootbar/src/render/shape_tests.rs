@@ -10,10 +10,18 @@ fn the_numbers_are_the_surface_languages() {
 
 #[test]
 fn the_names_round_trip_and_nothing_else_parses() {
-    for (name, shape) in BarShape::NAMES.iter().zip([BarShape::Span, BarShape::Islands, BarShape::Island]) {
+    for (name, shape) in
+        BarShape::NAMES
+            .iter()
+            .zip([BarShape::Span, BarShape::Islands, BarShape::Island])
+    {
         assert_eq!(BarShape::parse(name), Some(shape));
     }
-    for (name, chrome) in Chrome::NAMES.iter().zip([Chrome::None, Chrome::Chips, Chrome::Separators]) {
+    for (name, chrome) in
+        Chrome::NAMES
+            .iter()
+            .zip([Chrome::None, Chrome::Chips, Chrome::Separators])
+    {
         assert_eq!(Chrome::parse(name), Some(chrome));
     }
     for bad in ["", "Span", "islands ", "chip", "separator"] {

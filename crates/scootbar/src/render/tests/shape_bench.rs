@@ -3,7 +3,8 @@
 //! `bar.chrome` on the built-in default bar's style (radius 14, opacity
 //! 0.86, the `soft` shadow a look like afterglow adds) at 1x and 2x:
 //! `span` against three capsules (three fills, three shadows), one
-//! capsule, and chips. A measurement, not a check (`#[ignore]`):
+//! capsule, chips, and the two shadowless rows. A measurement, not a check
+//! (`#[ignore]`):
 //!
 //! ```sh
 //! taskset -c 2 cargo test -p scootbar --release --bin scootbar -- --ignored --nocapture shape_repaint
@@ -16,13 +17,48 @@ use crate::density::Scale;
 use crate::render::{BarShape, Chrome, Record};
 use scootui::effects::{FillStyle, ShadowStyle};
 
-const COMBOS: &[(&str, BarShape, Chrome)] = &[
-    ("span", BarShape::Span, Chrome::None),
-    ("islands", BarShape::Islands, Chrome::None),
-    ("island", BarShape::Island, Chrome::None),
-    ("span-chips", BarShape::Span, Chrome::Chips),
-    ("islands-chips", BarShape::Islands, Chrome::Chips),
-    ("span-separators", BarShape::Span, Chrome::Separators),
+/// (label, shape, chrome, shadow). Every module of the rig sits at its
+/// capsule's end, so with a shadow a capsule's tick repaints the capsules
+/// whole (`Scene::slices_hold`); the shadowless rows time the slice.
+const COMBOS: &[(&str, BarShape, Chrome, ShadowStyle)] = &[
+    ("span", BarShape::Span, Chrome::None, ShadowStyle::Soft),
+    (
+        "islands",
+        BarShape::Islands,
+        Chrome::None,
+        ShadowStyle::Soft,
+    ),
+    ("island", BarShape::Island, Chrome::None, ShadowStyle::Soft),
+    (
+        "span-chips",
+        BarShape::Span,
+        Chrome::Chips,
+        ShadowStyle::Soft,
+    ),
+    (
+        "islands-chips",
+        BarShape::Islands,
+        Chrome::Chips,
+        ShadowStyle::Soft,
+    ),
+    (
+        "span-separators",
+        BarShape::Span,
+        Chrome::Separators,
+        ShadowStyle::Soft,
+    ),
+    (
+        "span-noshadow",
+        BarShape::Span,
+        Chrome::None,
+        ShadowStyle::None,
+    ),
+    (
+        "islands-noshadow",
+        BarShape::Islands,
+        Chrome::None,
+        ShadowStyle::None,
+    ),
 ];
 
 #[test]
@@ -52,8 +88,8 @@ fn shape_repaint_cost() {
             let mut cells: Vec<Cell> = COMBOS
                 .iter()
                 .enumerate()
-                .map(|(slot, &(_, shape, chrome))| {
-                    let mut rig = Rig::with_depth(scale, ShadowStyle::Soft, FillStyle::Solid);
+                .map(|(slot, &(_, shape, chrome, shadow))| {
+                    let mut rig = Rig::with_depth(scale, shadow, FillStyle::Solid);
                     rig.style.radius = 14;
                     rig.style.opacity = 219;
                     rig.style.shape = shape;
@@ -115,7 +151,7 @@ fn shape_repaint_cost() {
                     Some(span_best[slot].map_or(t, |(m, p)| (m.min(t.0), p.min(t.1))));
             }
         }
-        for (slot, &(label, _, _)) in COMBOS.iter().enumerate() {
+        for (slot, &(label, ..)) in COMBOS.iter().enumerate() {
             for (kind, best) in [("full", full_best[slot]), ("tick", span_best[slot])] {
                 let (median, p5) = best.expect("measured");
                 println!(
@@ -128,4 +164,3 @@ fn shape_repaint_cost() {
         }
     }
 }
-

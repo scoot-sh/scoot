@@ -277,18 +277,29 @@ fn a_warm_capsule_repaint_allocates_nothing() {
 
 #[test]
 fn a_capsule_repaint_paints_only_its_module() {
-    let mut bar = shaped(BarShape::Islands, Chrome::Chips, &SECTIONS);
+    // A shadowed bar, the changed module clear of its capsule's corners:
+    // the slice path (an end module takes the whole path, tested above).
+    let mut bar = shaped(
+        BarShape::Islands,
+        Chrome::Chips,
+        &[
+            (Section::Left, "1"),
+            (Section::Left, "2:00"),
+            (Section::Left, "3"),
+            (Section::Right, "4:00"),
+        ],
+    );
     bar.style.radius = 20;
     bar.style.shadow = ShadowStyle::Soft;
     let mut pixels = buffer();
-    let mut record = Record::new(3);
+    let mut record = Record::new(4);
     bar.paint(&mut pixels, &mut record);
-    // Scribble inside the right capsule: a slice repaint of the left
-    // module must leave it alone.
-    let right = bar.scene.spans()[2];
+    // Scribble inside the right capsule: a slice repaint of the middle
+    // left module must leave it alone.
+    let right = bar.scene.spans()[3];
     let i = ((HEIGHT / 2 * WIDTH + right.x + 1) * 4) as usize;
     pixels[i..i + 4].copy_from_slice(&[1, 2, 3, 0xff]);
-    bar.set(0, "1:01", Class::Normal);
+    bar.set(1, "2:01", Class::Normal);
     bar.paint(&mut pixels, &mut record);
     assert_eq!(pixel(&pixels, right.x + 1, HEIGHT / 2), [3, 2, 1]);
 }
@@ -310,5 +321,24 @@ fn a_new_shape_or_chrome_on_a_laid_out_scene_arranges_again() {
     let before = pair.scene.spans().to_vec();
     pair.style.chrome = Chrome::Chips;
     pair.update();
-    assert_eq!(pair.scene.spans()[1].x - before[1].x, CHIP_GAP, "chips widen the spacing");
+    assert_eq!(
+        pair.scene.spans()[1].x - before[1].x,
+        CHIP_GAP,
+        "chips widen the spacing"
+    );
+}
+
+/// A shadowed capsule's corner pixels blend over its shadow: a module
+/// reaching into a corner square repaints the capsules whole, so a clock
+/// tick at a capsule's end leaves exactly the pixels a whole paint draws.
+#[test]
+fn a_shadowed_capsules_corners_survive_a_repaint() {
+    for shape in [BarShape::Islands, BarShape::Island] {
+        for index in 0..3 {
+            let mut bar = shaped(shape, Chrome::Chips, &SECTIONS);
+            bar.style.radius = 20;
+            bar.style.shadow = ShadowStyle::Soft;
+            partial_matches_whole(&mut bar, index, "4:44");
+        }
+    }
 }
