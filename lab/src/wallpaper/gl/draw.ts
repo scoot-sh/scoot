@@ -24,6 +24,7 @@ import {
   WebGLRenderer,
   type IUniform,
 } from "three"
+import { clip } from "../../clip.ts"
 import { FULLSCREEN_VERTEX, PRELUDE, fragmentSource, type Program } from "./programs.ts"
 import { pitchFor, terrainMesh } from "./terrain.ts"
 import type { GlJob, ShaderJob, TerrainJob } from "./jobs.ts"
@@ -90,6 +91,31 @@ export function glAvailable(): boolean {
   } catch {
     return false
   }
+}
+
+/** What three keeps for a material once drawn: its program, and the compiler's logs when checkShaderErrors is on (the default). */
+interface DrawnProgram {
+  program?: WebGLProgram
+  diagnostics?: { programLog?: string; vertexShader?: { log?: string }; fragmentShader?: { log?: string } }
+}
+
+/**
+ * Why a material's program failed to compile or link (the log's first error
+ * line), or null when it linked. Call it after the material's first draw:
+ * three compiles a program there, and a program that fails draws nothing
+ * without throwing. Throws when the context was lost.
+ */
+export function programError(r: WebGLRenderer, m: RawShaderMaterial): string | null {
+  const gl = r.getContext()
+  if (gl.isContextLost()) throw new Error("the WebGL context was lost while compiling")
+  const drawn = (r.properties.get(m) as { currentProgram?: DrawnProgram } | undefined)?.currentProgram
+  if (!drawn?.program) return "it was not compiled"
+  if (gl.getProgramParameter(drawn.program, gl.LINK_STATUS) === true) return null
+  const d = drawn.diagnostics
+  const log = [d?.fragmentShader?.log, d?.vertexShader?.log, d?.programLog].find((l) => !!l) ?? ""
+  const lines = log.split("\n").map((l) => l.trim())
+  const line = lines.find((l) => /error/i.test(l)) ?? lines.find((l) => l) ?? "no log"
+  return clip(line, 160)
 }
 
 const rgb = (hex: string): [number, number, number] => {
@@ -310,6 +336,15 @@ export function drawJobSync(job: GlJob): { canvas: HTMLCanvasElement; ms: number
   if (!warmed.has(variant)) {
     const t = performance.now()
     drawAt(r, job.kind === "shader" ? { ...job, w: 4, h: 4 } : { ...job, w: 4, h: 4, detail: 2 })
+    // A program that failed to compile draws nothing and throws nothing: drop it (the next draw retries) and say so.
+    const m = job.kind === "shader" ? shaderMaterials.get(job.program) : terrainMaterials.get(job.facets)
+    const why = m ? programError(r, m) : null
+    if (why) {
+      m!.dispose()
+      if (job.kind === "shader") shaderMaterials.delete(job.program)
+      else terrainMaterials.delete(job.facets)
+      throw new Error(`the ${job.kind === "shader" ? `${job.program} shader` : "terrain3d"} program did not compile: ${why}`)
+    }
     compileMs = performance.now() - t
     warmed.add(variant)
   }

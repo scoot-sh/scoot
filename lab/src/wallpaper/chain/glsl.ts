@@ -67,3 +67,42 @@ export function declaredUniforms(source: string): string[] {
   for (const m of source.matchAll(/\buniform\s+(?:(?:highp|mediump|lowp)\s+)?\w+\s+(\w+)/g)) out.add(m[1]!)
   return [...out]
 }
+
+const QUALIFIER = /^(?:uniform|const|in|out|inout|flat|smooth|invariant|highp|mediump|lowp)\s+/
+
+/**
+ * The names a GLSL source declares at its top level (uniforms, globals,
+ * functions, structs, #defines), in order, repeats kept (an overload
+ * repeats its name). The registry holds a stage to `$` names with it; a
+ * merged pass's names must not repeat more than its stages' own do.
+ */
+export function globalNames(source: string): string[] {
+  const names: string[] = []
+  let s = source.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\/\/[^\n]*/g, "")
+  s = s.replace(/^[ \t]*#[^\n]*/gm, (line) => {
+    const m = /^\s*#\s*define\s+([$\w]+)/.exec(line)
+    if (m) names.push(m[1]!)
+    return ""
+  })
+  // The top level only: every body and parameter list collapsed, innermost first.
+  for (let prev = ""; prev !== s; ) {
+    prev = s
+    s = s.replace(/\{[^{}]*\}/g, ";").replace(/\([^()]*\)/g, "()")
+  }
+  for (let st of s.split(";")) {
+    st = st.trim()
+    if (!st || /^precision\b/.test(st)) continue
+    while (QUALIFIER.test(st)) st = st.replace(QUALIFIER, "")
+    const struct = /^struct\s+([$\w]+)/.exec(st)
+    if (struct) {
+      names.push(struct[1]!)
+      continue
+    }
+    const decl = /^[$\w]+(?:\s*\[[^\]]*\])?\s+([$\w]+)/.exec(st)
+    if (!decl) continue
+    names.push(decl[1]!)
+    // A list (`float $a, $b = 1.0;`): each name after a comma.
+    for (const m of st.slice(decl[0].length).matchAll(/,\s*([$\w]+)/g)) names.push(m[1]!)
+  }
+  return names
+}

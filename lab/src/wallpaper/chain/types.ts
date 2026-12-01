@@ -75,6 +75,13 @@ interface StageCommon {
    * a 2560 and a 3840 bake are the same picture.
    */
   uniforms: (p: Params, ctx: StageContext) => Record<string, UniformValue>
+  /**
+   * Fixed cases for scripts/raster-fuzz.cjs, by name: chains (each a spec's
+   * `style` array) that use this stage where it costs most. The fuzz runs
+   * each over a plain sky at grain 0, as `<type>:<name>`, beside the random
+   * chains it draws from every registered stage.
+   */
+  fuzz?: Record<string, readonly Record<string, unknown>[]>
 }
 
 /**
@@ -130,7 +137,12 @@ export interface ConvPass {
 /** A stage that samples neighboring pixels: each of its passes is a pass of its own. */
 export interface ConvStage extends StageCommon {
   kind: "convolution"
-  /** Its passes at these params and `k` output px per design px, in order (at least one; the last at scale 1). */
+  /**
+   * Its passes at these params and `k` output px per design px, in order (at
+   * least one; the last at scale 1). Their taps may grow with `k`, their
+   * number must not: the validator holds a chain to the pass budget at
+   * k = 1, and the planner refuses a stage whose count differs at another k.
+   */
   passes: (p: Params, k: number) => readonly ConvPass[]
 }
 

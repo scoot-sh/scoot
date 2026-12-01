@@ -18,6 +18,13 @@
 // - seeding: a stage's noise follows its seed;
 // - refusals: a uniform a stage declares but is not given, and a stage that
 //   reads the G-buffer, throw a sentence;
+// - a pass that does not compile (the `broken` fixture) throws a sentence
+//   naming its stages, twice in a row (its material is not kept), leaves the
+//   pixels as they were, and a bake's rasterize encodes nothing; every
+//   registered stage, twice in one chain (two point-wise ones in one merged
+//   pass), compiles;
+// - a new pass's 4 x 4 warm-up makes no kept target or input texture (it
+//   leaves the full-size ones it would otherwise have evicted);
 // - determinism: every check's output hashed twice in one browser and once
 //   in a fresh one;
 // - speed (unless --no-bench): each fixture chain's ms at 1920x1080 and
@@ -33,26 +40,32 @@
 
 const fs = require("node:fs")
 const path = require("node:path")
-const { glBundle, launch } = require("./bake.cjs")
+const { glBundle, launch, rasterize } = require("./bake.cjs")
 
 const FIXTURE_PAGE = path.join(__dirname, "..", "tests", "chain", "fixture-page.ts")
 
 async function main() {
   const bench = !process.argv.includes("--no-bench")
-  const { registerFixtureStages } = await import("../tests/chain/fixture-stages.ts")
+  const { broken, registerFixtureStages } = await import("../tests/chain/fixture-stages.ts")
   const { styleJob } = await import("../src/wallpaper/chain/job.ts")
+  const { allStages, registerStage } = await import("../src/wallpaper/chain/registry.ts")
   const { validateSpec } = await import("../src/wallpaper/spec.ts")
   registerFixtureStages()
+  registerStage(broken)
   const bundle = await glBundle(FIXTURE_PAGE)
 
   /** A job for a chain at w x h, as the renderer would build it (y anchors: bar = `bar` design px). */
-  const jobFor = (style, w, h, { bar = 0, seed = 7 } = {}) => {
-    const v = validateSpec({ version: 1, seed, grain: 0, layers: [{ type: "sky" }], style })
+  const jobFor = (style, w, h, opts = {}) => {
+    const v = validateSpec({ version: 1, seed: opts.seed ?? 7, grain: 0, layers: [{ type: "sky" }], style })
     if (!v.spec) throw new Error(v.errors.join("; "))
+    return jobOf(v.spec.style, w, h, opts)
+  }
+  /** A job for normalized stages, unvalidated (a chain the validator would refuse, to test the runner alone). */
+  const jobOf = (stages, w, h, { bar = 0, seed = 7 } = {}) => {
     const W = 1920
     const H = Math.round((h * W) / w)
     const roles = { accent: "#e0a458", ink: "#101418", paper: "#f2ede4" }
-    return styleJob(v.spec.style, {
+    return styleJob(stages, {
       color: (c) => roles[c] ?? "#808080",
       x: (p) => (typeof p === "number" ? p * W : W / 2),
       y: (p) => (typeof p === "number" ? p * H : p === "bar" ? bar : H / 2),
@@ -257,6 +270,83 @@ async function main() {
       }
     })
     check("a zero-sized canvas is refused", /cannot run at 0x4/.test(e5), e5)
+  }
+
+  // A pass that does not compile.
+  {
+    const res = await page.evaluate(
+      ({ job, merged, w, h }) => {
+        const px = window.testImage(w, h)
+        const before = window.hash(px)
+        const cache = [window.scootGl.chainCache().passes]
+        const tries = []
+        for (const j of [job, job, merged]) {
+          try {
+            window.scootGl.runChain(px, w, h, j)
+            tries.push("no error")
+          } catch (e) {
+            tries.push(String(e.message))
+          }
+          cache.push(window.scootGl.chainCache().passes)
+        }
+        return { tries, same: window.hash(px) === before, cache }
+      },
+      { job: jobFor([{ type: "broken" }], W, H), merged: jobFor([{ type: "invert" }, { type: "broken" }], W, H), w: W, h: H },
+    )
+    const [first, again, merged] = res.tries
+    check("a pass that does not compile throws a sentence naming its stage", /^the style pass for style\[0\] `broken` did not compile: \S/.test(first), first)
+    check("a retry compiles it again and throws the same (its material was not kept)", again === first && res.cache.every((n) => n === res.cache[0]), `passes cached ${res.cache.join(" -> ")}`)
+    check("a merged pass that does not compile names every stage in it", /^the style pass for style\[0\] `invert`, style\[1\] `broken` did not compile: /.test(merged), merged)
+    check("a pass that does not compile leaves the pixels as they were", res.same)
+    r = await run(jobFor([{ type: "invert" }], W, H))
+    check("the next chain after it is exact", maxDiff(map(r.input, (a, b, c) => [255 - a, 255 - b, 255 - c]), r.out) === 0)
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#345"/></svg>`
+    const baked = await rasterize(page, svg, W, H, 0, 0.9, jobFor([{ type: "broken" }], W, H)).then(
+      (b) => `encoded ${b.length} bytes`,
+      (e) => String(e.message),
+    )
+    check("a bake's rasterize encodes nothing for it", /did not compile/.test(baked), baked.split("\n")[0])
+  }
+  // Every registered stage twice in one chain (point-wise ones merged into one pass), at its defaults: it compiles.
+  {
+    const failed = []
+    const defs = allStages().filter((d) => !d.gbuffer && d.type !== "broken")
+    for (const def of defs) {
+      const stage = { type: def.type, ...Object.fromEntries(Object.entries(def.params).map(([k, d]) => [k, d.default])), mix: 1, quiet: 0.6 }
+      const e = await page.evaluate(
+        ({ job, w, h }) => {
+          try {
+            window.scootGl.runChain(window.testImage(w, h), w, h, job)
+            return null
+          } catch (e) {
+            return String(e.message)
+          }
+        },
+        { job: jobOf([stage, stage], W, H), w: W, h: H },
+      )
+      if (e) failed.push(`${def.type}: ${e}`)
+    }
+    check(`every registered stage twice in one chain compiles (${defs.map((d) => d.type).join(", ")})`, failed.length === 0, failed.join("; "))
+  }
+  // A new pass's warm-up leaves the kept full-size target and input alone.
+  {
+    const res = await page.evaluate(
+      ({ a, b, w, h }) => {
+        const px = window.testImage(w, h)
+        window.scootGl.runChain(px, w, h, a)
+        window.scootGl.runChain(px, w, h, a)
+        const s0 = window.scootGl.chainCache()
+        window.scootGl.runChain(px, w, h, b)
+        return { s0, s1: window.scootGl.chainCache() }
+      },
+      { a: jobFor([{ type: "invert" }], W, H), b: jobFor([{ type: "invert", amount: 0.3 }, { type: "posterize", levels: 3 }], W, H), w: W, h: H },
+    )
+    const { s0, s1 } = res
+    check(
+      "a new pass's warm-up makes no kept target or input",
+      s1.passes > s0.passes && s1.targetsMade === s0.targetsMade && s1.inputsMade === s0.inputsMade,
+      `passes ${s0.passes} -> ${s1.passes}, targets made ${s0.targetsMade} -> ${s1.targetsMade}, inputs made ${s0.inputsMade} -> ${s1.inputsMade}`,
+    )
   }
 
   // Determinism: the same checks in a fresh browser.

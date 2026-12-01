@@ -38,9 +38,11 @@ const rgb = (hex: string): [number, number, number] => {
 export const stageSeed = (seed: number, index: number) => (seed + STAGE_SEED_STEP * (index + 1)) >>> 0
 
 /**
- * Resolve a validated chain. Throws only on a stage that is not registered
- * (a spec validated against another registry), which the renderer reports
- * as a render error.
+ * Resolve a validated chain. Throws on a stage that is not registered (a
+ * spec validated against another registry) and on a region that comes out
+ * empty in this composition (`{ "top": "horizon", "bottom": "bar" }`: the
+ * validator refuses only two plain fractions out of order, since anchors
+ * move with the composition). The renderer reports either as a render error.
  */
 export function styleJob(stages: readonly StyleStage[], env: JobEnv): StyleJob {
   const ctx: StageContext = { k: env.w / env.W, W: env.W, H: env.H, w: env.w, h: env.h, color: (v) => rgb(env.color(v)), x: env.x, y: env.y }
@@ -54,13 +56,20 @@ export function styleJob(stages: readonly StyleStage[], env: JobEnv): StyleJob {
       const def = stageByType(s.type)
       if (!def) throw new Error(`style[${i}]: no stage "${s.type}"`)
       const { params } = planStage(s)
+      let region: [number, number, number] | null = null
+      if (s.region) {
+        const top = env.y(s.region.top)
+        const bottom = env.y(s.region.bottom)
+        if (!(top < bottom)) throw new Error(`style[${i}] ${s.type}: its region is empty here (top at ${Math.round(top)} design px, bottom at ${Math.round(bottom)}); set top above bottom`)
+        region = [top, bottom, s.region.feather]
+      }
       return {
         type: s.type,
         params,
         seed: stageSeed(env.seed, i),
         mix: s.mix,
         quiet: s.quiet,
-        region: s.region ? [env.y(s.region.top), env.y(s.region.bottom), s.region.feather] : null,
+        region,
         uniforms: def.uniforms(params, ctx),
       }
     }),

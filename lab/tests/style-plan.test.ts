@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { PASS_TAPS, planChain, planCost } from "../src/wallpaper/chain/plan"
 import { styleRaster } from "../src/wallpaper/chain/validate"
 import { allStages, registerStage } from "../src/wallpaper/chain/registry"
-import { declaredUniforms } from "../src/wallpaper/chain/glsl"
+import { declaredUniforms, globalNames } from "../src/wallpaper/chain/glsl"
 import { stageSeed } from "../src/wallpaper/chain/job"
 import { SHIPPED_STAGES } from "../src/wallpaper/chain/stages/index"
 import { COST, describeCatalog, sceneJsonSchema, validateSpec } from "../src/wallpaper/spec"
@@ -80,6 +80,27 @@ describe("merging", () => {
     expect(styleRaster(stages, 2)).toBeCloseTo(COST.styleBase + (17 + 17 + 1 + 2 * PASS_TAPS) * COST.styleTap)
     expect(styleRaster([], 2)).toBe(0)
   })
+  it("refuses a stage whose pass count changes with the output size", () => {
+    const offGrow = registerStage({
+      type: "grows",
+      class: 5,
+      kind: "convolution",
+      help: "test",
+      params: {},
+      example: { type: "grows" },
+      passes: (_p, k) => Array.from({ length: k > 1 ? 2 : 1 }, () => ({ scale: 1 as const, taps: 1, glsl: "vec4 $pass(vec2 p, ivec2 ip, vec2 uv, float hf) { return tap($src, ip); }" })),
+      uniforms: () => ({}),
+    })
+    try {
+      expect(planChain([{ type: "grows", params: {} }]).passes).toHaveLength(1)
+      expect(() => planChain([{ type: "grows", params: {} }], 2)).toThrow("style[0] grows: its pass count changes with the output size")
+      expect(validateSpec({ version: 1, grain: 0, layers: [{ type: "sky" }], style: [{ type: "grows" }] }).errors).toEqual([
+        "style: a stage could not be planned: style[0] grows: its pass count changes with the output size",
+      ])
+    } finally {
+      offGrow()
+    }
+  })
   it("costs nothing without stages", () => {
     expect(planChain([])).toEqual({ passes: [], out: 0, gbuffer: false })
     expect(planCost(planChain([]))).toBe(0)
@@ -127,6 +148,56 @@ describe("the registry", () => {
     offOk()
     expect(allStages().map((s) => s.type)).toEqual(FIXTURE_STAGES.map((s) => s.type))
   })
+  it("refuses a top-level name without the $ prefix, in a point-wise stage or a convolution pass", () => {
+    const ok = { ...invert, type: "okay", example: { type: "okay" } }
+    const helper = "float half(float x) { return x * 0.5; }\nvec3 $apply(vec3 c, vec2 p, ivec2 ip, float hf) { return vec3(half(c.r)); }\n"
+    expect(() => registerStage({ ...ok, glsl: helper })).toThrow('stage okay: its GLSL declares "half" without the $ prefix (two of it in one pass would collide)')
+    expect(() => registerStage({ ...ok, glsl: "uniform float amount;\nvec3 $apply(vec3 c, vec2 p, ivec2 ip, float hf) { return c * amount; }\n" })).toThrow(/declares "amount"/)
+    expect(() => registerStage({ ...ok, glsl: "const float K = 2.0;\nvec3 $apply(vec3 c, vec2 p, ivec2 ip, float hf) { return c * K; }\n" })).toThrow(/declares "K"/)
+    expect(() =>
+      registerStage({
+        type: "convy",
+        class: 5,
+        kind: "convolution",
+        help: "test",
+        params: {},
+        example: { type: "convy" },
+        passes: () => [{ scale: 1, taps: 1, glsl: "vec4 grab(sampler2D s, ivec2 ip) { return tap(s, ip); }\nvec4 $pass(vec2 p, ivec2 ip, vec2 uv, float hf) { return grab($src, ip); }" }],
+        uniforms: () => ({}),
+      }),
+    ).toThrow(/stage convy: its GLSL declares "grab"/)
+    expect(allStages().some((s) => s.type === "okay" || s.type === "convy")).toBe(false)
+  })
+  it("reads a source's top-level names: not locals, parameters or comments", () => {
+    const src = `#define $N 4
+// float notMe;
+/* vec3 norMe() {} */
+uniform highp float $a, $b;
+uniform vec3 $c[3];
+const float $k = max(1.0, 2.0);
+struct $S { float x; };
+vec3 $f(vec3 c, float y) { float local = 1.0; for (int i = 0; i < 3; i++) { local += y; } return c * local; }
+float $f(float c) { return c; }
+`
+    expect(globalNames(src)).toEqual(["$N", "$a", "$b", "$c", "$k", "$S", "$f", "$f"])
+  })
+  it("merges every registered point-wise stage with itself without a name repeating", () => {
+    // A merged pass carries each stage's names once per slot, renamed: none may repeat more than in the stage alone.
+    const repeats = (names: string[]) => names.filter((n, i) => names.indexOf(n) !== i).sort()
+    const stages = allStages()
+    expect(stages.length).toBeGreaterThan(0)
+    for (const def of stages) {
+      const one = planChain([st(def.type)])
+      const two = planChain([st(def.type), st(def.type)])
+      if (def.kind === "point") expect(two.passes).toHaveLength(1)
+      for (const p of two.passes) expect(p.fragment).not.toContain("$")
+      const once = new Set(repeats(globalNames(one.passes.at(-1)!.fragment)))
+      const twice = new Set(repeats(globalNames(two.passes.at(-1)!.fragment)))
+      // The stage's own overloads (if any) repeat in each slot; nothing else may.
+      const expected = new Set([...once, ...(def.kind === "point" ? [...once].map((n) => n.replace(/^s0_/, "s1_")) : [])])
+      expect([...twice].sort(), def.type).toEqual([...expected].sort())
+    }
+  })
   it("finds every uniform a source declares", () => {
     expect(declaredUniforms("uniform float a;\nuniform highp vec3 b[5];\nuniform sampler2D c;\nfloat uniformish;")).toEqual(["a", "b", "c"])
   })
@@ -163,6 +234,17 @@ describe("the job", () => {
     expect(r.style!.bar).toBe(comp.barBottom)
     expect(r.style!.stages[0]!.region).toEqual([comp.barBottom, comp.horizon + 0.1 * comp.H, 30])
     expect(renderSpec(spec([{ type: "invert" }]), pal, geo).style!.stages[0]!.region).toBeNull()
+  })
+  it("refuses a region whose anchors come out empty in the composition, as a render error", () => {
+    const sp = spec([{ type: "invert", region: { top: "horizon", bottom: "bar" } }])
+    const r = renderSpec(sp, pal, geo)
+    expect(r.style).toBeNull()
+    expect(r.errors).toHaveLength(1)
+    expect(r.errors[0]).toMatch(/^style: style\[0\] invert: its region is empty here \(top at \d+ design px, bottom at \d+\); set top above bottom$/)
+    // The same anchors the right way round resolve.
+    expect(renderSpec(spec([{ type: "invert", region: { top: "bar", bottom: "horizon" } }]), pal, geo).errors).toEqual([])
+    // A fraction against an anchor is judged where the anchor lands.
+    expect(renderSpec(spec([{ type: "invert", region: { top: 0.95, bottom: "horizon" } }]), pal, geo).errors[0]).toMatch(/region is empty here/)
   })
   it("scales design px to output px (a 2560 and a 3840 bake are the same picture)", () => {
     const sp = spec([{ type: "boxblur", radius: 4 }])

@@ -91,8 +91,9 @@ function fragment(conv: { slot: Slot; glsl: string; samplers: string[]; final: b
  * Plan a chain at `k` output px per design px (1: the 1920-wide reference
  * the raster budget is priced at). Throws on an unknown stage or a malformed one (a
  * convolution stage with no passes, a scale not 1, 1/2 or 1/4, a last pass
- * not at scale 1, a read of a pass that is not earlier): stage-author
- * errors, which the validator reports rather than throws.
+ * not at scale 1, a read of a pass that is not earlier, a pass count that
+ * changes with `k`): stage-author errors, which the validator reports
+ * rather than throws.
  */
 export function planChain(stages: readonly PlanStage[], k = 1): Plan {
   const passes: PlannedPass[] = []
@@ -125,6 +126,8 @@ export function planChain(stages: readonly PlanStage[], k = 1): Plan {
     close()
     const list = def.passes(st.params, k)
     if (!list.length) throw new Error(`style[${i}] ${def.type}: a convolution stage needs at least one pass`)
+    // The validator counts passes at k = 1: an export at any other size must draw as many.
+    if (k !== 1 && def.passes(st.params, 1).length !== list.length) throw new Error(`style[${i}] ${def.type}: its pass count changes with the output size`)
     const stageIn = cur
     const outs: number[] = []
     list.forEach((cp, j) => {

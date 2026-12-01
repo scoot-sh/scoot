@@ -175,6 +175,8 @@ export function validateStyle(raw: unknown, o: StyleOptions): StyleResult {
 
   try {
     const plan = planChain(stages.map(planStage))
+    // Planned at a 4K export's scale too: a stage whose pass count follows the size is refused here, not at bake time.
+    planChain(stages.map(planStage), 2)
     const passes = plan.passes.length
     if (passes > STYLE_LIMITS.stylePasses)
       err("style", `${passes} shader passes after merging, the budget is ${STYLE_LIMITS.stylePasses} (point-wise stages merge into the pass before them; each convolution pass counts)`)

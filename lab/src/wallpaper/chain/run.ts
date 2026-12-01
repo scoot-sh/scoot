@@ -14,7 +14,14 @@
 // The input texture and the targets are kept between runs (at the sizes
 // the last run used; any other size is freed): allocating them per run left
 // each run's memory to the GPU process's deferred frees, and ten 4K runs in
-// a row grew the browser by 450 MB where one grew it by 200 MB.
+// a row grew the browser by 450 MB where one grew it by 200 MB. A new pass's
+// 4 x 4 warm-up uses targets of its own and leaves the kept ones alone.
+//
+// A pass whose GLSL fails to compile or link draws nothing and throws
+// nothing in WebGL, so after a pass's first draw the runner checks that its
+// program linked, and throws a sentence naming the pass's stages (the
+// material dropped, so a retry compiles it again) rather than read back
+// zeros or a pooled target's old pixels.
 //
 // Deterministic as the GL layers are: no clock, no random input, no
 // blending, no color management (NoColorSpace textures, raw shaders), the
@@ -41,7 +48,7 @@ import {
   type Texture,
   type WebGLRenderer,
 } from "three"
-import { getRenderer } from "../gl/draw.ts"
+import { getRenderer, programError } from "../gl/draw.ts"
 import { FULLSCREEN_VERTEX } from "../gl/programs.ts"
 import { declaredUniforms } from "./glsl.ts"
 import { planChain, type Plan } from "./plan.ts"
@@ -52,6 +59,8 @@ const MATERIALS_MAX = 24
 
 let owner: WebGLRenderer | null = null
 const materials = new Map<string, RawShaderMaterial>()
+/** Materials whose program has linked (checked after their first draw). */
+let linked = new WeakSet<RawShaderMaterial>()
 let triangle: BufferGeometry | null = null
 const camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
 /** Free render targets, by size ("w x h"). */
@@ -60,6 +69,9 @@ const pool = new Map<string, WebGLRenderTarget[]>()
 let input: DataTexture | null = null
 /** What the input texture holds between runs (so it keeps no caller's pixels alive). */
 const NO_PIXELS = new Uint8Array(4)
+/** Kept targets and input textures made so far (scripts/style-check.cjs checks the warm-up makes none). */
+let targetsMade = 0
+let inputsMade = 0
 
 function dropTargets() {
   for (const list of pool.values()) for (const t of list) t.dispose()
@@ -74,6 +86,7 @@ function renderer(): WebGLRenderer {
   if (r !== owner) {
     for (const m of materials.values()) m.dispose()
     materials.clear()
+    linked = new WeakSet()
     triangle?.dispose()
     triangle = null
     dropTargets()
@@ -82,13 +95,13 @@ function renderer(): WebGLRenderer {
   return r
 }
 
-function material(fragment: string): { m: RawShaderMaterial; fresh: boolean } {
+function material(fragment: string): RawShaderMaterial {
   const have = materials.get(fragment)
   if (have) {
     // Most recently used last.
     materials.delete(fragment)
     materials.set(fragment, have)
-    return { m: have, fresh: false }
+    return have
   }
   const uniforms: Record<string, IUniform> = {}
   for (const name of declaredUniforms(fragment)) uniforms[name] = { value: null }
@@ -99,7 +112,12 @@ function material(fragment: string): { m: RawShaderMaterial; fresh: boolean } {
     materials.delete(k)
   }
   materials.set(fragment, m)
-  return { m, fresh: true }
+  return m
+}
+
+/** What the runner keeps between runs: compiled passes, and how many kept targets and input textures it has made. */
+export function chainCache(): { passes: number; targetsMade: number; inputsMade: number } {
+  return { passes: materials.size, targetsMade, inputsMade }
 }
 
 const makeTarget = (w: number, h: number) =>
@@ -117,14 +135,7 @@ const makeTarget = (w: number, h: number) =>
 
 const sized = (n: number, scale: number) => Math.max(1, Math.ceil(n * scale))
 
-/** The input texture for these pixels: the kept one when the size matches (re-uploaded), else a new one. */
-function inputFor(pixels: Uint8Array, w: number, h: number): DataTexture {
-  if (input && input.image.width === w && input.image.height === h) {
-    input.image.data = pixels
-    input.needsUpdate = true
-    return input
-  }
-  input?.dispose()
+function makeInput(pixels: Uint8Array, w: number, h: number): DataTexture {
   const t = new DataTexture(pixels, w, h, RGBAFormat, UnsignedByteType)
   t.colorSpace = NoColorSpace
   t.minFilter = LinearFilter
@@ -134,16 +145,36 @@ function inputFor(pixels: Uint8Array, w: number, h: number): DataTexture {
   t.premultiplyAlpha = false
   t.unpackAlignment = 4
   t.needsUpdate = true
-  input = t
   return t
+}
+
+/** The input texture for these pixels: the kept one when the size matches (re-uploaded), else a new one. */
+function inputFor(pixels: Uint8Array, w: number, h: number): DataTexture {
+  if (input && input.image.width === w && input.image.height === h) {
+    input.image.data = pixels
+    input.needsUpdate = true
+    return input
+  }
+  input?.dispose()
+  input = makeInput(pixels, w, h)
+  inputsMade++
+  return input
+}
+
+/** The sentence for a pass that did not compile, naming its stages. */
+function compileFailure(job: StyleJob, slots: readonly { stage: number }[], why: string): Error {
+  const names = slots.map(({ stage }) => `style[${stage}] \`${job.stages[stage]?.type ?? "?"}\``).join(", ")
+  return new Error(`the style pass for ${names} did not compile: ${why}`)
 }
 
 /**
  * Run a planned chain over `pixels` (RGBA, w x h, rows top-down), in place.
  * Throws a sentence when it cannot (no WebGL2, a size over the GPU's limit,
- * a lost context, a stage whose uniforms do not match its GLSL).
+ * a lost context, a stage whose uniforms do not match its GLSL, a pass that
+ * does not compile). `warm` (a new pass's 4 x 4 compile run) uses its own
+ * input and targets, freed after, and leaves the kept ones as they were.
  */
-function runPlan(r: WebGLRenderer, plan: Plan, job: StyleJob, pixels: Uint8Array, w: number, h: number) {
+function runPlan(r: WebGLRenderer, plan: Plan, job: StyleJob, pixels: Uint8Array, w: number, h: number, warm = false) {
   const max = r.capabilities.maxTextureSize
   if (w > max || h > max) throw new Error(`${w}x${h} is larger than this WebGL's ${max} px limit`)
   if (plan.gbuffer) throw new Error("a style stage reads the G-buffer, which this build does not draw")
@@ -156,7 +187,7 @@ function runPlan(r: WebGLRenderer, plan: Plan, job: StyleJob, pixels: Uint8Array
   plan.passes.forEach((p, i) => {
     for (const [, b] of p.inputs) lastUse.set(b, i)
   })
-  const source = inputFor(pixels, w, h)
+  const source = warm ? makeInput(pixels, w, h) : inputFor(pixels, w, h)
   const buffers = new Map<number, WebGLRenderTarget>()
   const tex = (b: number): Texture => {
     if (b === 0) return source
@@ -167,11 +198,16 @@ function runPlan(r: WebGLRenderer, plan: Plan, job: StyleJob, pixels: Uint8Array
   // The sizes this run draws at: the pool keeps those, and frees the rest after.
   const sizes = new Set<string>()
   const take = (tw: number, th: number) => {
+    if (warm) return makeTarget(tw, th)
     const k = `${tw}x${th}`
     sizes.add(k)
-    return pool.get(k)?.pop() ?? makeTarget(tw, th)
+    const kept = pool.get(k)?.pop()
+    if (kept) return kept
+    targetsMade++
+    return makeTarget(tw, th)
   }
   const give = (t: WebGLRenderTarget) => {
+    if (warm) return t.dispose()
     const k = `${t.width}x${t.height}`
     const list = pool.get(k)
     if (list) list.push(t)
@@ -190,7 +226,7 @@ function runPlan(r: WebGLRenderer, plan: Plan, job: StyleJob, pixels: Uint8Array
     // Every pass writes every pixel with blending off: nothing to clear.
     r.autoClear = false
     plan.passes.forEach((pass, i) => {
-      const { m } = material(pass.fragment)
+      const m = material(pass.fragment)
       const u = m.uniforms
       // Every declared uniform is set on every run: a cached material must
       // never draw with a value left over from another scene.
@@ -229,6 +265,15 @@ function runPlan(r: WebGLRenderer, plan: Plan, job: StyleJob, pixels: Uint8Array
       mesh.material = m
       r.setRenderTarget(out)
       r.render(scene, camera)
+      if (!linked.has(m)) {
+        const why = programError(r, m)
+        if (why) {
+          materials.delete(pass.fragment)
+          m.dispose()
+          throw compileFailure(job, pass.slots, why)
+        }
+        linked.add(m)
+      }
       // Give back what no later pass reads.
       for (const [b, last] of lastUse) {
         if (last !== i || b === plan.out) continue
@@ -248,8 +293,12 @@ function runPlan(r: WebGLRenderer, plan: Plan, job: StyleJob, pixels: Uint8Array
   } finally {
     r.setRenderTarget(before)
     r.autoClear = autoClear
-    source.image.data = NO_PIXELS
-    if (ok) {
+    if (warm) {
+      // Its own targets and input only: the kept ones stay as they were.
+      for (const t of buffers.values()) t.dispose()
+      source.dispose()
+    } else if (ok) {
+      source.image.data = NO_PIXELS
       for (const t of buffers.values()) give(t)
       for (const [k, list] of pool)
         if (!sizes.has(k)) {
@@ -258,6 +307,7 @@ function runPlan(r: WebGLRenderer, plan: Plan, job: StyleJob, pixels: Uint8Array
         }
     } else {
       // After a failure nothing is kept: the next run starts clean.
+      source.image.data = NO_PIXELS
       for (const t of buffers.values()) t.dispose()
       dropTargets()
     }
@@ -279,7 +329,7 @@ export function runChain(pixels: Uint8Array, w: number, h: number, job: StyleJob
   if (plan.passes.some((p) => !materials.has(p.fragment))) {
     const t = performance.now()
     for (const p of plan.passes) material(p.fragment)
-    runPlan(r, plan, job, new Uint8Array(4 * 4 * 4), 4, 4)
+    runPlan(r, plan, job, new Uint8Array(4 * 4 * 4), 4, 4, true)
     compileMs = performance.now() - t
   }
   const t0 = performance.now()
