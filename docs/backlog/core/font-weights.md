@@ -28,3 +28,16 @@ linen. Gap `font-weights` in `lab/src/fidelity.ts`;
 ## Not in this ticket
 
 Kerning, subpixel pen, tabular digits.
+
+## Status (2026-12-01, 05:31 UTC)
+
+Implemented and reviewed, not merged: PR #1045, branch `claude/font-weights`,
+head `dcd1cb5`. The independent review (`scoot-reviewer`, two rounds) came
+back clean, and its verdict is posted on the PR. All 26 CI jobs are green at
+`dcd1cb5`, but by the 05:45 deadline main had moved 49 commits and the PR
+conflicts with it again. Next: rebase onto main, resolve the conflicts
+(`lab/src/fidelity.ts` before; check scoot-look too), re-run the scootui,
+scootbar, scootnotify, scootlaunch, scoot-look and lab checks, wait for CI,
+merge. The entry is resolved inside the PR's own diff. Open low notes from
+the review: a stale doc comment at `crates/scootui/src/font/faces.rs:45`,
+and collection faces matched by raw name bytes.
