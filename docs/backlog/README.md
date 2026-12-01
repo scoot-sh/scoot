@@ -441,7 +441,7 @@ The bar's three children are in [scootbar's backlog](../scootbar/backlog/README.
 - [`look auto --follow-portal`: follow the desktop light/dark setting](./resolved/look-auto-follow-portal-done.md) (low) — RESOLVED 2026-11-07: a path unit on the dconf database, polarity-compared so one external flip is one swap
 - [Later: accept context-bearing path strings in `programs.scoot.looks`](./resolved/look-packs-context-strings-done.md) (low) — RESOLVED 2026-11-07
 - [`scoot-look validate` passes a look whose wallpaper image is missing](./core/look-validate-missing-wallpaper.md) (low, filed 2026-11-28)
-- [Re-shoot the site look screenshots after the per-look wallpaper composition](./core/site-look-screenshots-recompose.md) — medium, filed 2026-11-30: frostline, sumi and nocturne moved their subjects in #1015; their site previews and home-page thumbs still show the old right-third composition
+- [Re-shoot the site look screenshots after the per-look wallpaper composition](./resolved/site-look-screenshots-recompose-done.md) — RESOLVED 2026-12-01: the six re-shot with `scripts/look-preview-shot.sh`, alts rewritten; the other five still show pre-#1016 chrome
 
 ### Found reviewing the shell-app extractions (2026-10-18)
 
@@ -998,7 +998,7 @@ The scootnotify, scootlaunch and scootgreet plans ([dev/design/shell-apps.md](..
 ### Meta
 - [Docs migration remainder: M7 split, M8 STE pass, M9 coming-flips](./core/docs-migration-m7-m9.md)
 - [Site: scootlaunch/scootnotify break the per-app page template](./resolved/site-section-templates-done.md) — RESOLVED 2026-10-27: new troubleshooting pages for both apps, sidebar entries, links both ways; panel+configure stays one page
-- [Site: verify search ranking in a browser; descriptive preview alts](./core/site-search-alts-pass.md)
+- [Site: verify search ranking in a browser; descriptive preview alts](./resolved/site-search-alts-pass-done.md) — RESOLVED 2026-12-01: all ten queries rank the right page first at desktop and phone widths; hero sized
 - [Split the CLI out into `scootctl`](./resolved/rename-flex-family-done.md) — CLOSED 2026-09-20: the `flexwm` → `scoot` rename half landed 2026-09-18 (PR #128); the crate split landed 2026-09-20 ([record](./resolved/scootctl-split-done.md)): new `scootctl` lib+bin crate, `scoot msg` kept as a permanent alias, Darwin default is `scootctl`. A status bar stays separate.
 
 ### Not-yet removal plan (2026-09-21, macOS excluded)

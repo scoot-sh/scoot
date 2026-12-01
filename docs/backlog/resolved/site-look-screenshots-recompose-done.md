@@ -1,9 +1,10 @@
 ---
 title: "Re-shoot the site look screenshots after the per-look wallpaper composition"
-status: "open"
-area: "core"
-priority: "medium"
+status: "resolved"
+area: "resolved"
+priority: null
 blocked: null
+resolved: "2026-12-01"
 ---
 
 # Re-shoot the site look screenshots after the per-look wallpaper composition
@@ -41,3 +42,20 @@ file list changes.
 ## Not in this ticket
 
 Changing any look's composition; the lab previews (already posted on #1015).
+
+## Resolution (2026-12-01)
+
+Re-shot the six files with `scripts/look-preview-shot.sh`, which records the
+rig the originals came from (it was never committed): headless scoot at
+1920x1080, `scoot look apply`, `docs/examples/LOOK/` copied where the Theming
+page says, two 1/3 foot columns of staged text, the example bar with its
+symbols fallback font, one scootnotify card, `scoot msg screenshot`, then
+WebP at 1280x720 (q82) and 480x270 (q80). A re-shot afterglow matched the
+committed one in framing, windows and bar (open-third wallpaper patch: mean
+difference 2.06/255, WebP noise); what differed was the 12 px gap from #1016
+and the newer card and bar chrome. The alts of all three in `theming.md` and
+`index.md` describe the new pictures. NOTICE unchanged (same file list).
+
+Not done here: the other five captures (afterglow, linen, hearth, graphite,
+matte-ink) still show the pre-#1016 gaps and the old card and bar chrome,
+so the Theming table now mixes the two. The same script re-shoots them.
