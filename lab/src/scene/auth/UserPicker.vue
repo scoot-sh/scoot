@@ -24,7 +24,7 @@ import { FROSTED, RADIUS, ROW_INSET, ROW_RADIUS } from "../../tokens/surface"
 import AuthGlyph from "./AuthGlyph.vue"
 import Avatar from "./Avatar.vue"
 import FocusRing from "./FocusRing.vue"
-import { boundText, BOUNDS, stripInvisible } from "./text"
+import { boundText, BOUNDS, nameKey } from "./text"
 import { useAuthTheme } from "./theme"
 import { OTHER_USER, type AuthUser } from "./types"
 
@@ -52,8 +52,8 @@ defineExpose({ focus: () => root.value?.querySelector<HTMLElement>("[data-chain]
 const OTHER = OTHER_USER
 const entries = computed(() => {
   const names = props.users.map((u) => boundText(u.name, BOUNDS.name))
-  // Two names that look alike (invisibles stripped, case folded) both show their login.
-  const folded = names.map((n) => stripInvisible(n).trim().toLocaleLowerCase())
+  // Two names that look alike (ignorables and fillers removed, case folded) both show their login.
+  const folded = names.map(nameKey)
   const dupes = new Set(folded.filter((n, i) => n && folded.indexOf(n) !== i))
   const rows = props.users.map((u, i) => ({
     // The identity is the raw login; bounded text is for display only.

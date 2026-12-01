@@ -93,7 +93,7 @@ const failing = computed(() => authReport.inks.filter((i) => i.ratio < i.need).l
       <header class="top">
         <h1 :style="head" data-ink :data-ink-color="a.fg" data-ink-large>Auth kit</h1>
         <p :style="label" data-ink :data-ink-color="a.fg" :data-ink-alpha="label.opacity">
-          The lock screen's and greeter's input components, from the look's tokens. Every one is lab-only for now (gap:auth-*).
+          The lock screen's and greeter's input components, from the look's tokens. Lab-only unless noted: the field's Caps Lock indicator and layout chip go native in #1061; the rest are gap:auth-*.
         </p>
       </header>
 

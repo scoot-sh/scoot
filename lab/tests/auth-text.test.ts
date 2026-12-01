@@ -91,3 +91,18 @@ describe("boundText's limits (twin of crates/scootui/src/bound_text.rs)", () => 
     expect(GREET_MAX_MESSAGES).toBe(Number(/pub const GREET_MAX_MESSAGES: usize = (\d+);/.exec(rust)?.[1]))
   })
 })
+
+describe("nameKey (the duplicate-name fold)", () => {
+  it("folds away every invisible a look-alike name could hide behind", async () => {
+    const { nameKey } = await import("../src/scene/auth/text")
+    const hidden = [0x200d, 0x200c, 0x00ad, 0x034f, 0xfe0f, 0x2061, 0x3164, 0x115f, 0x1160, 0xffa0, 0x200b, 0x2060, 0xe0041]
+    for (const cp of hidden) expect(nameKey(`Sam${c(cp)} Okafor`), `U+${cp.toString(16)}`).toBe(nameKey("sam okafor"))
+    expect(nameKey(`  SAM   OKAFOR `)).toBe("sam okafor")
+    expect(nameKey("Sam Okafor")).not.toBe(nameKey("Sam Okafor2"))
+  })
+
+  it("is for comparison only: a displayed name keeps its ZWJ", () => {
+    const family = c(0x1f468, 0x200d, 0x1f469)
+    expect(boundText(`${family} Rivera`, BOUNDS.name)).toBe(`${family} Rivera`)
+  })
+})

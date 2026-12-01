@@ -60,6 +60,18 @@ function utf8Len(cp: number): number {
 /** Text with its invisible format characters removed (for comparing names). */
 export const stripInvisible = (s: string) => s.replace(INVISIBLE, "")
 
+// For comparison only: every default-ignorable code point (ZWJ, ZWNJ, the
+// soft hyphen, CGJ, variation selectors, U+2061..., the tag block) and the
+// Hangul fillers, which draw nothing but are not default-ignorable.
+const IGNORABLE = /[\p{Default_Ignorable_Code_Point}\u3164\u115f\u1160\uffa0]/gu
+
+/**
+ * A name folded for comparing two of them (the duplicate check): ignorables
+ * and Hangul fillers removed, whitespace folded, case folded. Never for
+ * display: a shown name keeps its ZWJ.
+ */
+export const nameKey = (s: string) => s.replace(IGNORABLE, "").replace(/\s+/gu, " ").trim().toLocaleLowerCase()
+
 /**
  * The longest prefix of `text` within `limit` UTF-8 bytes, cut at a code
  * point (a surrogate pair is never split; a lone surrogate counts as the
