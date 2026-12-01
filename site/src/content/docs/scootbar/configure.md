@@ -783,10 +783,13 @@ shape = "island"
   ladder's hairline along its outline and the lit row along its top, as
   popups do.
 - **Cost.** A capsule bar is an `ARGB8888` buffer that declares no opaque
-  region, so the compositor blends the whole strip. A module's repaint
-  touches only its own slice of its capsule, as on a `span` bar; with a
-  `[state]` ladder or a `gradient` fill a change repaints every capsule
-  (still damaging only the changed module).
+  region, so the compositor blends the whole strip. A module's change
+  repaints only its own columns of its capsule: the shadow under a rounded
+  corner and a `gradient` fill are redrawn there too, so a clock tick at a
+  capsule's end costs about what it does on a `span` bar. With a look's
+  `[state]` ladder a change repaints every capsule, since the hairline and
+  the lit edge run along the whole outline. Either way only the changed
+  module is damaged.
 
 > **Symptom:** a module sits outside its capsule's color, or the capsules
 > touch. The bar is too narrow for its content: the sections are cut as on
@@ -814,7 +817,8 @@ shape = "island"
   instead of `dim`. It is 1 px wide unless `separator` asks for more, and
   `spacing` is widened to the line's width when it is smaller. `"|"` marks
   still choose which gaps get a line. Under `shape = "island"` a line also
-  goes between the sections.
+  goes between the sections; `separator` without this chrome never draws
+  one there (the sections' 12 px gap already sets them apart).
 
 ```toml
 # Chips on a floating bar

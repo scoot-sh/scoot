@@ -409,9 +409,10 @@ pub struct Scene {
     hover: Option<usize>,
     sections: Vec<Section>,
     layout: u64,
-    /// The scale, bar width and em everything was measured at: a changed
-    /// `font-size` re-measures like a new scale or width does.
-    measured: Option<(Scale, u32, u32)>,
+    /// The scale, bar width, em and padding everything was measured at: a
+    /// changed `font-size` or `padding` re-measures like a new scale or
+    /// width does.
+    measured: Option<(Scale, u32, u32, u32)>,
     /// The corners' coverage, rebuilt only when their radius changes.
     corners: Corners,
     /// The device shadow room the spans were last arranged with: a margin
@@ -438,10 +439,12 @@ pub struct Scene {
     /// surface x, the bar's own rows; 0 wide where nothing shows, and all
     /// three 0 wide for a `span` bar.
     islands: [Span; 3],
-    /// The shape and chrome the spans were last arranged for: either
-    /// changes the arrangement (and the chrome its spacing) even when no
-    /// width moved.
-    arranged: Option<(BarShape, Chrome)>,
+    /// What the spans were last arranged for besides the widths, the bar
+    /// and the room: the shape, the chrome, the spacing laid out and the
+    /// ends' corner clearance (device pixels). Any of them moves the
+    /// arrangement even when no width moved, so a reused scene never keeps
+    /// spans laid out for another style.
+    arranged: Option<(BarShape, Chrome, u32, u32)>,
 }
 
 impl Scene {
@@ -615,8 +618,8 @@ impl Scene {
             );
         }
         let width = bar_size.width;
-        let all = self.measured != Some((scale, width, style.font_size));
-        self.measured = Some((scale, width, style.font_size));
+        let all = self.measured != Some((scale, width, style.font_size, style.padding));
+        self.measured = Some((scale, width, style.font_size, style.padding));
         let em = em(style.font_size, scale);
         let padding = device(style.padding, scale).saturating_mul(2);
         let entries = self
@@ -686,11 +689,6 @@ impl Scene {
         // The layout is recomputed only when a width, the bar, or the grown
         // room changed (a margin reload moves the bar's origin inside a new
         // surface even when every module measures the same).
-        let arranged = Some((style.shape, style.chrome));
-        if !resized && room == self.room && arranged == self.arranged && !self.spans.is_empty() {
-            return;
-        }
-        self.arranged = arranged;
         let spacing = device(
             shape::spacing(style.spacing, style.separator, style.chrome),
             scale,
@@ -699,6 +697,21 @@ impl Scene {
         // radius (its pill, which reaches half a padding out, stays past
         // it), so nothing is drawn in a corner square.
         let clear = radius.saturating_sub(padding / 4);
+        let arranged = Some((style.shape, style.chrome, spacing, clear));
+        if !resized && room == self.room && arranged == self.arranged && !self.spans.is_empty() {
+            // The layout stands, but the capsules' shadow tables still
+            // follow the style (a soft-to-glow or radius change on a reused
+            // scene): checking the key builds nothing when it holds.
+            if style.shape != BarShape::Span {
+                let islands = self.islands.map(|island| Size {
+                    width: island.width,
+                    height: bar_size.height,
+                });
+                self.prepare_shadow(style, scale, room, radius, islands);
+            }
+            return;
+        }
+        self.arranged = arranged;
         for (device_margin, &margin) in self.margins_device.iter_mut().zip(&self.margins) {
             *device_margin = device(margin, scale);
         }
@@ -788,28 +801,15 @@ impl Scene {
 
     /// Whether a capsule bar's changed modules can be repainted as slices
     /// of their capsules (see [`paint`]): no state-ladder edges (a slice
-    /// would erase the hairline and the lit row), every capsule wide enough
-    /// for the bar's corners `radius` (a narrower one rounds by less), and
-    /// every changed module inside one, clear of its corner squares when
-    /// the bar casts a shadow (a slice stores a corner's antialiased pixels
-    /// over nothing, where the whole paint blends them over the shadow).
-    fn slices_hold(&self, radius: u32, style: &Style, record: &Record) -> bool {
-        let shadowed = style.shadow != ShadowStyle::None;
+    /// would erase the hairline and the lit row), and every changed module
+    /// inside a capsule. A slice clears its columns and paints the shadows,
+    /// the capsule's fill (gradient included) and the module there, exactly
+    /// as the whole paint does, corners and narrow capsules included.
+    fn slices_hold(&self, style: &Style, record: &Record) -> bool {
         style.theme.state.is_none()
-            && self
-                .islands
-                .iter()
-                .all(|island| island.width == 0 || island.width >= radius.saturating_mul(2))
             && (0..self.views.len()).all(|index| {
                 let span = self.spans[index];
-                if !record.differs(self, index) || span.width == 0 {
-                    return true;
-                }
-                self.island_of(span).is_some_and(|island| {
-                    !shadowed
-                        || (span.x >= island.x.saturating_add(radius)
-                            && span.end() <= island.end().saturating_sub(radius))
-                })
+                !record.differs(self, index) || span.width == 0 || self.island_of(span).is_some()
             })
     }
 
@@ -971,19 +971,20 @@ pub fn paint(
         .min(bar_rect.width / 2)
         .min(bar_rect.height / 2);
     let capsules = style.shape != BarShape::Span;
-    // A gradient bar repaints whole on any module change: a partial span's
-    // rounded slice would need outer-only corners, so the whole fill goes
-    // instead (still no allocation, just more pixels on clock ticks). So do
-    // capsules whose repaint a module's slice cannot reproduce: ones with
-    // the state ladder's edges (a slice would erase their hairline and lit
-    // row), or one too narrow for the bar's corners (its own are smaller).
+    // A gradient `span` bar repaints whole on any module change: a partial
+    // span's rounded slice would need outer-only corners, so the whole fill
+    // goes instead (still no allocation, just more pixels on clock ticks).
+    // A capsule's slice redraws its columns exactly (see below), so only
+    // what a slice cannot redraw takes the whole paint there: the state
+    // ladder's edges, or a module outside every capsule.
     let any_differs = (0..scene.views.len()).any(|i| record.differs(scene, i));
     let mut whole = record.at != Some((frame, scene.layout));
-    if !whole
-        && any_differs
-        && (style.fill != FillStyle::Solid
-            || (capsules && !scene.slices_hold(radius, style, record)))
-    {
+    let slices = if capsules {
+        scene.slices_hold(style, record)
+    } else {
+        style.fill == FillStyle::Solid
+    };
+    if !whole && any_differs && !slices {
         whole = true;
     }
     let (top_fill, bottom_fill) = style.fill_stops();
@@ -1054,22 +1055,52 @@ pub fn paint(
             continue;
         }
         if !whole {
-            // Solid-only partial: the module's own background slice of the
-            // bar (or of its capsule), rounded like the whole, never
-            // touching the shadow. Gradient bars never reach here (they
-            // force `whole` above).
-            let mut bar_view = canvas.window(bar_y, bar_h);
             if capsules {
+                // The capsule's slice, as the whole paint makes those
+                // pixels: cleared, every capsule's shadow, then the
+                // capsule's fill, all cut to the module's columns in the
+                // bar's rows (the shadow outside them is untouched by any
+                // module). Corner pixels blend over their shadow again.
                 if let Some(island) = scene.island_of(span) {
-                    bar_view.fill_shaped_within(
+                    let clip = scootui::region::Rect {
+                        x: span.x,
+                        y: bar_y,
+                        width: span.width,
+                        height: bar_h,
+                    };
+                    canvas.window(bar_y, bar_h).fill_shaped(
                         span,
-                        island,
                         style.theme.background,
+                        0,
+                        &Corners::NONE,
+                    );
+                    if let Some(shadow) = scene.shadow.as_ref() {
+                        let tint = shape::shadow_tint(style.shadow, &style.theme);
+                        for other in scene.islands.iter().filter(|other| other.width > 0) {
+                            shadow.paint_within(
+                                canvas,
+                                island_rect(*other, bar_rect),
+                                radius,
+                                tint,
+                                clip,
+                            );
+                        }
+                    }
+                    canvas.fill_rounded_gradient_within(
+                        island_rect(island, bar_rect),
+                        radius,
+                        top_fill,
+                        bottom_fill,
                         style.opacity,
-                        &scene.corners,
+                        span,
                     );
                 }
             } else {
+                // Solid-only partial: the module's own background slice of
+                // the bar, rounded like the whole bar, never touching the
+                // shadow. Gradient bars never reach here (they force
+                // `whole` above).
+                let mut bar_view = canvas.window(bar_y, bar_h);
                 bar_view.fill_shaped(span, style.theme.background, style.opacity, &scene.corners);
             }
         }
@@ -1177,7 +1208,8 @@ fn run(view: &View, em: f32) -> Run {
 /// ladder's hairline, at least 1 px (see [`shape::separator_line`]). One
 /// is centered in each gap that asks for one (every gap in a section whose
 /// list has no `"|"` mark; only the marked gaps in one with any), and in
-/// one `island` also between the sections, which sit side by side there;
+/// one `island` with `chrome = "separators"` also between the sections,
+/// which sit side by side there;
 /// cut back to the gap, so a line never touches a module's span, which the
 /// module's own repaint would overwrite; from a quarter of the bar's height
 /// down to three quarters. A mark beside a module that shows nothing still
@@ -1189,7 +1221,10 @@ fn separators(canvas: &mut Canvas<'_>, scene: &Scene, style: &Style, scale: Scal
     if width == 0 {
         return;
     }
-    let one_island = style.shape == BarShape::Island;
+    // Between two sections only in one island, and only for the chrome's
+    // hairlines: `bar.separator`'s own lines keep their rule (never between
+    // sections), and the sections' 12 px gap groups them without a line.
+    let one_island = style.shape == BarShape::Island && style.chrome == Chrome::Separators;
     let height = canvas.height();
     let (top, bottom) = (height / 4, height - height / 4);
     let mut previous: Option<(Section, u32)> = None;

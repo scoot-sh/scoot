@@ -31,9 +31,34 @@ impl Canvas<'_> {
         bottom: Color,
         alpha: u8,
     ) {
+        let all = Span {
+            x: 0,
+            width: self.width(),
+        };
+        self.fill_rounded_gradient_within(rect, radius, top, bottom, alpha, all);
+    }
+
+    /// [`Canvas::fill_rounded_gradient`] painting only the columns `clip`:
+    /// the shape, corners and gradient are `rect`'s own, and every pixel
+    /// in `clip` gets exactly what the whole fill gives it; nothing outside
+    /// `clip` is touched. One slice of a rounded surface (a bar capsule's
+    /// module) repainted over what is under it. With `clip` the whole
+    /// canvas this is `fill_rounded_gradient`, byte for byte. No allocation.
+    pub fn fill_rounded_gradient_within(
+        &mut self,
+        rect: Rect,
+        radius: u32,
+        top: Color,
+        bottom: Color,
+        alpha: u8,
+        clip: Span,
+    ) {
         if rect.width == 0 || rect.height == 0 {
             return;
         }
+        // Each stretch below, cut to the clip's columns.
+        let (lo, hi) = (clip.x, clip.end());
+        let cut = |from: u32, to: u32| (from.max(lo), to.min(hi));
         let radius = effective_radius(radius, rect.width, rect.height);
         let rows = rect.height;
         let y_end = rect.y.saturating_add(rows).min(self.height());
@@ -61,21 +86,26 @@ impl Canvas<'_> {
                 let covered = |x: u32| rounded_coverage(x, y, rect, radius);
                 let seen = first_where(rect.x, left_end, |x| covered(x) > 0);
                 let whole = first_where(seen, left_end, |x| covered(x) == 255);
-                for x in seen..whole {
+                let (a, b) = cut(seen, whole);
+                for x in a..b {
                     self.blend_covered(x, y, rect, radius, alpha, color);
                 }
-                self.blend_run(whole, left_end, y, alpha, color);
+                let (a, b) = cut(whole, left_end);
+                self.blend_run(a, b, y, alpha, color);
                 run_from = left_end;
                 let right_start = u32::try_from(right_corner).unwrap_or(u32::MAX);
                 let first = right_start.max(run_from);
                 let whole_end = first_where(first, x_end, |x| covered(x) < 255);
                 let gone = first_where(whole_end, x_end, |x| covered(x) == 0);
-                self.blend_run(first, whole_end, y, alpha, color);
-                for x in whole_end..gone {
+                let (a, b) = cut(first, whole_end);
+                self.blend_run(a, b, y, alpha, color);
+                let (a, b) = cut(whole_end, gone);
+                for x in a..b {
                     self.blend_covered(x, y, rect, radius, alpha, color);
                 }
                 run_to = right_start.min(x_end);
             }
+            let (run_from, run_to) = cut(run_from, run_to);
             if run_from < run_to {
                 self.blend_run(run_from, run_to, y, alpha, color);
             }

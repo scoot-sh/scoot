@@ -7,7 +7,7 @@ use crate::layout::Section;
 use crate::modules::Class;
 use crate::render::shape::{CHIP_GAP, ladder};
 use crate::render::{BarShape, Chrome, Record, damage};
-use scootui::effects::ShadowStyle;
+use scootui::effects::{FillStyle, ShadowStyle};
 use scootui::theme::StateColors;
 
 const SECTIONS: [(Section, &str); 3] = [
@@ -39,7 +39,10 @@ fn partial_matches_whole(bar: &mut Bar, index: usize, text: &str) {
     // level: the slice scales the premultiplied fill by the corner's
     // coverage, the whole fill blends at alpha times coverage, and the two
     // round apart (the `span` bar has always done this; nothing larger).
-    let slack = u8::from(bar.style.radius > 0 && bar.style.opacity < u8::MAX);
+    // A capsule's slice redraws its pixels the whole paint's way: exact.
+    let slack = u8::from(
+        bar.style.shape == BarShape::Span && bar.style.radius > 0 && bar.style.opacity < u8::MAX,
+    );
     let differs = pixels
         .as_chunks::<4>()
         .0
@@ -140,6 +143,23 @@ fn every_shape_and_chrome_repaints_a_slice_as_the_whole_would() {
                     let mut bar = shaped(shape, chrome, &SECTIONS);
                     bar.style.radius = radius;
                     bar.style.opacity = opacity;
+                    partial_matches_whole(&mut bar, index, "4:44");
+                }
+            }
+            // Capsules under a shadow and a gradient: every module of
+            // SECTIONS sits at its capsule's end, inside a corner square.
+            if shape == BarShape::Span {
+                continue;
+            }
+            for (shadow, fill) in [
+                (ShadowStyle::Soft, FillStyle::Solid),
+                (ShadowStyle::Glow, FillStyle::Gradient),
+                (ShadowStyle::Deep, FillStyle::Solid),
+            ] {
+                for index in 0..3 {
+                    let mut bar = shaped(shape, chrome, &SECTIONS);
+                    (bar.style.radius, bar.style.opacity) = (20, 219);
+                    (bar.style.shadow, bar.style.fill) = (shadow, fill);
                     partial_matches_whole(&mut bar, index, "4:44");
                 }
             }
@@ -329,8 +349,9 @@ fn a_new_shape_or_chrome_on_a_laid_out_scene_arranges_again() {
 }
 
 /// A shadowed capsule's corner pixels blend over its shadow: a module
-/// reaching into a corner square repaints the capsules whole, so a clock
-/// tick at a capsule's end leaves exactly the pixels a whole paint draws.
+/// reaching into a corner square repaints its slice with the shadow under
+/// it, so a clock tick at a capsule's end leaves exactly the pixels a whole
+/// paint draws.
 #[test]
 fn a_shadowed_capsules_corners_survive_a_repaint() {
     for shape in [BarShape::Islands, BarShape::Island] {
@@ -341,4 +362,84 @@ fn a_shadowed_capsules_corners_survive_a_repaint() {
             partial_matches_whole(&mut bar, index, "4:44");
         }
     }
+}
+
+/// A reused scene follows a style change that keeps every width and the
+/// shadow's room: soft to glow (same pad, other tables) and a new radius
+/// (other corner tables, other corner clearance) rebuild the capsules'
+/// shadow tables and their arrangement, as a fresh scene would.
+#[test]
+fn a_reused_scene_follows_a_style_change_that_keeps_the_layout() {
+    for (from, to) in [
+        ((ShadowStyle::Soft, 20), (ShadowStyle::Glow, 20)),
+        ((ShadowStyle::Soft, 20), (ShadowStyle::Soft, 12)),
+    ] {
+        let mut bar = shaped(BarShape::Islands, Chrome::None, &SECTIONS);
+        (bar.style.shadow, bar.style.radius) = from;
+        bar.paint(&mut buffer(), &mut Record::new(3));
+        let before = bar.scene.shadow_for;
+        (bar.style.shadow, bar.style.radius) = to;
+        let mut reused = buffer();
+        bar.paint(&mut reused, &mut Record::new(3));
+        assert_ne!(bar.scene.shadow_for, before, "{from:?} -> {to:?}");
+        let mut fresh_bar = shaped(BarShape::Islands, Chrome::None, &SECTIONS);
+        (fresh_bar.style.shadow, fresh_bar.style.radius) = to;
+        let mut fresh = buffer();
+        fresh_bar.paint(&mut fresh, &mut Record::new(3));
+        assert_eq!(bar.scene.shadow_for, fresh_bar.scene.shadow_for);
+        assert_eq!(bar.scene.islands(), fresh_bar.scene.islands());
+        assert!(
+            reused == fresh,
+            "{from:?} -> {to:?}: the reused scene paints as a fresh one"
+        );
+    }
+}
+
+/// The clock at the right capsule's end, under a shadow, is still a slice:
+/// the other capsules' pixels are not painted again.
+#[test]
+fn a_shadowed_end_module_repaints_as_a_slice() {
+    let mut bar = shaped(BarShape::Islands, Chrome::Chips, &SECTIONS);
+    bar.style.radius = 20;
+    bar.style.shadow = ShadowStyle::Soft;
+    let mut pixels = buffer();
+    let mut record = Record::new(3);
+    bar.paint(&mut pixels, &mut record);
+    let left = bar.scene.spans()[0];
+    let i = ((HEIGHT / 2 * WIDTH + left.x + 1) * 4) as usize;
+    pixels[i..i + 4].copy_from_slice(&[1, 2, 3, 0xff]);
+    bar.set(2, "3:01", Class::Normal);
+    bar.paint(&mut pixels, &mut record);
+    assert_eq!(pixel(&pixels, left.x + 1, HEIGHT / 2), [3, 2, 1]);
+}
+
+/// `bar.separator` without the separators chrome keeps its rule in one
+/// island: a line within a section, never between two.
+#[test]
+fn one_island_draws_plain_separators_only_within_a_section() {
+    let mut bar = shaped(
+        BarShape::Island,
+        Chrome::None,
+        &[
+            (Section::Left, "1:00"),
+            (Section::Left, "2:00"),
+            (Section::Right, "3:00"),
+        ],
+    );
+    (bar.style.spacing, bar.style.separator) = (4, 2);
+    let mut pixels = buffer();
+    bar.paint(&mut pixels, &mut Record::new(3));
+    let spans = bar.scene.spans().to_vec();
+    let background = rgb(bar.style.theme.background);
+    let lit = |from: u32, to: u32| {
+        (from..to)
+            .filter(|&x| pixel(&pixels, x, HEIGHT / 2) != background)
+            .count()
+    };
+    assert_eq!(
+        lit(spans[0].end(), spans[1].x),
+        2,
+        "within the left section"
+    );
+    assert_eq!(lit(spans[1].end(), spans[2].x), 0, "none between sections");
 }

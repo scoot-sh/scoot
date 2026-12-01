@@ -531,3 +531,62 @@ fn a_horizontal_fade_is_strongest_at_the_left_and_stops_at_its_reach() {
     );
     canvas.fill_rounded_hfade(rect, 4, Color { r: 1, g: 2, b: 3 }, 0, 20);
 }
+
+/// A column-clipped fill gives every pixel in the clip exactly what the
+/// whole fill gives it (corners, gradient, alpha), and nothing else; over
+/// the whole canvas it is `fill_rounded_gradient`, byte for byte.
+#[test]
+fn a_clipped_fill_is_the_whole_fill_inside_the_clip_only() {
+    use crate::paint::Span;
+    let (w, h) = (60u32, 30u32);
+    let rect = Rect {
+        x: 5,
+        y: 3,
+        width: 48,
+        height: 24,
+    };
+    let (top, bottom) = (
+        Color {
+            r: 200,
+            g: 120,
+            b: 40,
+        },
+        Color {
+            r: 40,
+            g: 60,
+            b: 90,
+        },
+    );
+    let mut whole = vec![0u8; (w * h * 4) as usize];
+    Canvas::new(&mut whole, w, h)
+        .unwrap()
+        .fill_rounded_gradient(rect, 12, top, bottom, 210);
+    for clip in [
+        Span { x: 0, width: 9 },
+        Span { x: 7, width: 30 },
+        Span { x: 45, width: 40 },
+        Span { x: 30, width: 0 },
+        Span { x: 70, width: 5 },
+    ] {
+        let mut part = vec![0u8; (w * h * 4) as usize];
+        Canvas::new(&mut part, w, h)
+            .unwrap()
+            .fill_rounded_gradient_within(rect, 12, top, bottom, 210, clip);
+        for y in 0..h {
+            for x in 0..w {
+                let at = ((y * w + x) * 4) as usize;
+                let want: &[u8] = if x >= clip.x && x < clip.end() {
+                    &whole[at..at + 4]
+                } else {
+                    &[0, 0, 0, 0]
+                };
+                assert_eq!(&part[at..at + 4], want, "({x}, {y}) in {clip:?}");
+            }
+        }
+    }
+    let mut all = vec![0u8; (w * h * 4) as usize];
+    Canvas::new(&mut all, w, h)
+        .unwrap()
+        .fill_rounded_gradient_within(rect, 12, top, bottom, 210, Span { x: 0, width: w });
+    assert_eq!(all, whole);
+}

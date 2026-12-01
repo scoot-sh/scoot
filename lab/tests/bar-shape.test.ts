@@ -77,5 +77,22 @@ describe("bar shape and chrome (twin of crates/scootbar/src/render/shape.rs)", (
     expect(own.look?.apps.scootbar?.["bar.shape"]).toBe("span")
     const native = importLook(base + '# lab.workspace-style = "native"\n')
     expect(native.look?.apps.scootbar).toBeUndefined()
+    expect(native.warnings).toEqual([])
+  })
+
+  it("warns on a moved lab token, and on a value the old token never took", () => {
+    const base = 'schema = 1\nname = "x"\npolarity = "dark"\n[palette]\nbackground = "#101010"\nforeground = "#f0f0f0"\naccent = "#ff8800"\n'
+    const moved = importLook(base + '# lab.bar-shape = "islands"\n')
+    expect(moved.errors).toEqual([])
+    expect(moved.warnings).toHaveLength(1)
+    expect(moved.warnings[0]!.path).toBe("lab.bar-shape")
+    expect(moved.warnings[0]!.message).toContain('now a native key: [apps.scootbar] "bar.shape" = "islands"')
+    expect(moved.warnings[0]!.message).toContain("re-export to apply it in scoot")
+    for (const bad of ['# lab.bar-shape = "round"', "# lab.bar-shape = nope", '# lab.workspace-style = "dots"', "# lab.workspace-style = 3"]) {
+      const r = importLook(base + bad + "\n")
+      expect(r.look?.apps.scootbar, bad).toBeUndefined()
+      expect(r.warnings, bad).toHaveLength(1)
+      expect(r.warnings[0]!.message, bad).toMatch(/^not a value it takes, comment ignored/)
+    }
   })
 })

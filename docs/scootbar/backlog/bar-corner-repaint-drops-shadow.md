@@ -25,18 +25,21 @@ Measured with the render test rig (600x60 bar, radius 20, `soft` shadow,
 a module at each end and one in the center; changing one module and
 comparing against a fresh whole paint): an end module's repaint leaves **9
 pixels** different, **34 levels** at worst; the center module's leaves
-none. Capsules (`bar.shape = "islands"`/`"island"`) avoid it: a shadowed
-capsule repaints whole when the changed module reaches into a corner square
-(`Scene::slices_hold`), measured in `render::tests::shape_bench`.
+none. Capsules (`bar.shape = "islands"`/`"island"`) do not have it: a
+capsule's slice clears its columns, then paints the shadows
+(`Shadow::paint_within`) and the fill (`Canvas::fill_rounded_gradient_within`)
+cut to them, exactly as the whole paint makes those pixels.
 
 ## What to do
 
-Either the same rule for a `span` bar (repaint whole when a changed span
-reaches into a corner square of a shadowed rounded bar: one whole paint a
-minute for the clock, 180 to 700 us at 1x to 2x by `depth_repaint_cost`),
-or repaint the shadow under the span's corner columns before the slice's
-fill. Pin it with the shape tests' `partial_matches_whole` over a `span`
-bar with a shadow.
+Give the `span` bar's partial path the capsules' slice (clear the span's
+columns in the bar's rows, `paint_within`, `fill_rounded_gradient_within`
+over the bar rect) when the bar is rounded and shadowed, which also lets a
+`gradient` bar repaint a slice instead of the whole bar. Pin it with the
+shape tests' `partial_matches_whole` over a shadowed `span` bar, and
+measure the tick against today's (`render::tests::shape_bench`). It
+changes the default bar's partial pixels (toward the whole paint's), so it
+is its own PR.
 
 ## Not in this ticket
 

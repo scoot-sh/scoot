@@ -143,13 +143,16 @@ export const RETIRED_LAB_KEYS: ReadonlySet<string> = new Set(["minimap", "app-ac
 /**
  * Lab tokens scoot now reads natively under a look key of its own: an old
  * lab file's comment is read as that key (`[apps.scootbar]`), unless the
- * look sets it already. `bar-shape` is scootbar's `bar.shape`;
+ * look sets it already, with an import warning saying so (scoot itself
+ * ignores the comment until the look is exported again). `bar-shape` is scootbar's `bar.shape`;
  * `workspace-style = "underline"` is `workspaces.pill-shape = "underline"`
  * (`"native"` was the look's own pill, so it maps to nothing).
  */
-export const MOVED_LAB_KEYS: Readonly<Record<string, (v: unknown) => [string, string] | null>> = {
-  "bar-shape": (v) => (v === "span" || v === "island" || v === "islands" ? ["bar.shape", v] : null),
-  "workspace-style": (v) => (v === "underline" ? ["workspaces.pill-shape", "underline"] : null),
+export const MOVED_LAB_KEYS: Readonly<Record<string, (v: unknown) => [string, string] | null | undefined>> = {
+  // `[key, value]` to set, `null` for a value that maps to nothing
+  // (`"native"`), `undefined` for one the old token never took.
+  "bar-shape": (v) => (v === "span" || v === "island" || v === "islands" ? ["bar.shape", v] : undefined),
+  "workspace-style": (v) => (v === "underline" ? ["workspaces.pill-shape", "underline"] : v === "native" ? null : undefined),
 }
 
 /** Whether a lab token is set to something that changes the picture. */

@@ -142,7 +142,15 @@ export function parseLabComments(text: string): { ext: LabExt; warnings: LookErr
         parsed = undefined
       }
       const native = move(parsed)
-      if (native) moved[native[0]] = native[1]
+      if (native === undefined) {
+        warnings.push({ path: `lab.${key}`, message: `not a value it takes, comment ignored: ${clip(raw)}` })
+      } else if (native) {
+        moved[native[0]] = native[1]
+        warnings.push({
+          path: `lab.${key}`,
+          message: `now a native key: [apps.scootbar] "${native[0]}" = ${JSON.stringify(native[1])}, read as that key unless the look sets it; re-export to apply it in scoot (scoot ignores the comment)`,
+        })
+      }
       continue
     }
     if (!LAB_LEAF_BY_KEY.has(key)) {

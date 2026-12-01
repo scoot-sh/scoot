@@ -221,14 +221,43 @@ impl Shadow {
     /// must have been [`prepare`](Shadow::prepare)d; without it the corners
     /// are drawn square, never a panic. Allocates nothing.
     pub fn paint(&self, canvas: &mut Canvas<'_>, card: Rect, radius: u32, color: Color) {
-        self.paint_layer(canvas, card, radius, color);
+        let all = Rect {
+            x: 0,
+            y: 0,
+            width: canvas.width,
+            height: canvas.height,
+        };
+        self.paint_within(canvas, card, radius, color, all);
+    }
+
+    /// [`Shadow::paint`] painting only the pixels in `clip`: each gets
+    /// exactly what the whole paint gives it, and nothing outside `clip` is
+    /// touched. One slice of a shadowed surface (a bar capsule's module,
+    /// next to its corner) repainted over a cleared slice. With `clip` the
+    /// whole canvas this is `paint`, byte for byte. Allocates nothing.
+    pub fn paint_within(
+        &self,
+        canvas: &mut Canvas<'_>,
+        card: Rect,
+        radius: u32,
+        color: Color,
+        clip: Rect,
+    ) {
+        self.paint_layer(canvas, card, radius, color, clip);
         if let Some(contact) = &self.contact {
-            contact.paint_layer(canvas, card, radius, color);
+            contact.paint_layer(canvas, card, radius, color, clip);
         }
     }
 
-    /// Paints this layer alone (see [`Shadow::paint`]).
-    fn paint_layer(&self, canvas: &mut Canvas<'_>, card: Rect, radius: u32, color: Color) {
+    /// Paints this layer alone (see [`Shadow::paint_within`]).
+    fn paint_layer(
+        &self,
+        canvas: &mut Canvas<'_>,
+        card: Rect,
+        radius: u32,
+        color: Color,
+        clip: Rect,
+    ) {
         if card.width == 0 || card.height == 0 || self.spec.alpha == 0 {
             return;
         }
@@ -238,9 +267,11 @@ impl Shadow {
         let sx0 = i64::from(card.x) + i64::from(self.spec.offset_x);
         let sy0 = i64::from(card.y) + i64::from(self.spec.offset_y);
         let (sx1, sy1) = (sx0 + i64::from(card.width), sy0 + i64::from(card.height));
-        let (width, height) = (i64::from(canvas.width), i64::from(canvas.height));
-        let (x_from, x_to) = ((sx0 - blur).max(0), (sx1 + blur).min(width));
-        let (y_from, y_to) = ((sy0 - blur).max(0), (sy1 + blur).min(height));
+        let width = i64::from(canvas.width).min(i64::from(clip.x) + i64::from(clip.width));
+        let height = i64::from(canvas.height).min(i64::from(clip.y) + i64::from(clip.height));
+        let x_from = (sx0 - blur).max(0).max(i64::from(clip.x));
+        let y_from = (sy0 - blur).max(0).max(i64::from(clip.y));
+        let (x_to, y_to) = ((sx1 + blur).min(width), (sy1 + blur).min(height));
         if x_from >= x_to || y_from >= y_to {
             return;
         }

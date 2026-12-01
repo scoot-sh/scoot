@@ -307,9 +307,10 @@ const sepStyle = computed(() => {
   const color = sep.hairline ? rgba(b.colors.foreground, LADDER.hairline / 255) : b.colors.dim
   return { width: `${Math.min(sep.width, spacing.value)}px`, background: color }
 })
+// One island draws a line between its sections only for chrome = "separators".
 const sectionSepStyle = computed(() => {
   const sep = separatorLine(t.value.bar.separator, t.value.bar.chrome)
-  return sepStyle.value && sep.width > 0 ? { ...sepStyle.value, width: `${sep.width}px` } : null
+  return sepStyle.value && t.value.bar.chrome === "separators" ? { ...sepStyle.value, width: `${sep.width}px` } : null
 })
 const clockFont = computed(() =>
   t.value.fx("display-font") && t.value.lab["display-font"] ? `"${t.value.lab["display-font"]}", var(--font-ui)` : undefined,

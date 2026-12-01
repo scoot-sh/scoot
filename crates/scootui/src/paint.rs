@@ -478,42 +478,92 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// The stored bytes of the pixel at `(x, y)` (`b, g, r, a`,
+    /// premultiplied on an `ARGB8888` buffer), or `None` outside the
+    /// canvas: what a module reads of its own background before drawing
+    /// over it.
+    pub fn pixel(&self, x: u32, y: u32) -> Option<[u8; 4]> {
+        if x >= self.width || y >= self.height {
+            return None;
+        }
+        let at = (y as usize * self.width as usize + x as usize) * 4;
+        let p = self.pixels.get(at..at + 4)?;
+        Some([p[0], p[1], p[2], p[3]])
+    }
+
+    /// Paints the pill `span` x `y0 .. y1` (corners of `radius`, cut back
+    /// to what it holds; clipped to the canvas) with stored pixels: each
+    /// row `y` takes `ground(y)` (premultiplied bytes, as [`Canvas::pixel`]
+    /// reads them), whole inside the shape and mixed by coverage at its
+    /// antialiased edge. Puts back what was under something drawn since
+    /// (a translucent fill, a chip, a gradient's row), rather than an
+    /// opaque color: a badge's cutout over its icon. Only the shape's own
+    /// pixels are visited. No allocation.
+    pub fn fill_pill_from(
+        &mut self,
+        span: Span,
+        y0: u32,
+        y1: u32,
+        radius: u32,
+        ground: impl Fn(u32) -> [u8; 4],
+    ) {
+        let (w, h) = (span.width, y1.saturating_sub(y0));
+        let radius = radius.min(w / 2).min(h / 2);
+        let r = radius as f32;
+        for ly in 0..h {
+            let y = y0.saturating_add(ly);
+            if y >= self.height {
+                break;
+            }
+            let pixel = ground(y);
+            let dy = if ly < radius {
+                Some(r - (ly as f32 + 0.5))
+            } else if ly >= h - radius {
+                Some((ly as f32 + 0.5) - (h - radius) as f32)
+            } else {
+                None
+            };
+            for lx in 0..w {
+                let x = span.x.saturating_add(lx);
+                if x >= self.width {
+                    break;
+                }
+                let dx = if lx < radius {
+                    Some(r - (lx as f32 + 0.5))
+                } else if lx >= w - radius {
+                    Some((lx as f32 + 0.5) - (w - radius) as f32)
+                } else {
+                    None
+                };
+                let coverage = match (dx, dy) {
+                    (Some(dx), Some(dy)) => corner_coverage(r, dx, dy),
+                    _ => 255,
+                };
+                let at = (y as usize * self.width as usize + x as usize) * 4;
+                let Some(dest) = self.pixels.get_mut(at..at + 4) else {
+                    continue;
+                };
+                let c = u32::from(coverage);
+                for (d, &s) in dest.iter_mut().zip(&pixel) {
+                    *d = ((u32::from(s) * c + u32::from(*d) * (255 - c) + 127) / 255) as u8;
+                }
+            }
+        }
+    }
+
     /// Fills the full-height `span`, clipped to the canvas, with `color` at
     /// `alpha` (premultiplied), less the pixels `corners` cuts from the
     /// canvas's four corners (partly, at their edge). With square corners,
     /// or a canvas too small to hold them (`2 × radius` past a side), this
     /// is a plain fill.
     pub fn fill_shaped(&mut self, span: Span, color: Color, alpha: u8, corners: &Corners) {
-        let whole = Span {
-            x: 0,
-            width: self.width,
-        };
-        self.fill_shaped_within(span, whole, color, alpha, corners);
-    }
-
-    /// [`Canvas::fill_shaped`] for a shape that spans only the columns
-    /// `within` (full height): `span`'s pixels, clipped to `within` and the
-    /// canvas, less what `corners` cuts from `within`'s own four corners. A
-    /// bar island's repaint of one module: the island's corners, not the
-    /// surface's. With `within` the whole canvas this is `fill_shaped`,
-    /// byte for byte. No allocation.
-    pub fn fill_shaped_within(
-        &mut self,
-        span: Span,
-        within: Span,
-        color: Color,
-        alpha: u8,
-        corners: &Corners,
-    ) {
-        let lo = within.x.min(self.width) as usize;
-        let hi = within.end().min(self.width) as usize;
-        let x0 = (span.x.min(self.width) as usize).max(lo);
-        let x1 = (span.end().min(self.width) as usize).min(hi);
+        let x0 = span.x.min(self.width) as usize;
+        let x1 = span.end().min(self.width) as usize;
         if x0 >= x1 {
             return;
         }
         let pixel = color.argb8888(alpha).to_le_bytes();
-        let (width, height) = (hi - lo, self.height as usize);
+        let (width, height) = (self.width as usize, self.height as usize);
         let radius = corners.radius as usize;
         // Rows within `radius` of the top or bottom, and only if the
         // corners fit.
@@ -522,7 +572,7 @@ impl<'a> Canvas<'a> {
         } else {
             0
         };
-        let stride = self.width as usize * 4;
+        let stride = width * 4;
         for (y, row) in self
             .pixels
             .chunks_exact_mut(stride)
@@ -539,13 +589,14 @@ impl<'a> Canvas<'a> {
                 continue;
             }
             let from_edge = y.min(height - 1 - y);
-            for x in x0..x1.min(lo + cut) {
+            for x in x0..x1.min(cut) {
                 let at = x * 4;
-                row[at..at + 4].copy_from_slice(&scaled(pixel, corners.at(x - lo, from_edge)));
+                row[at..at + 4].copy_from_slice(&scaled(pixel, corners.at(x, from_edge)));
             }
-            for x in x0.max(hi - cut)..x1 {
+            for x in x0.max(width - cut)..x1 {
                 let at = x * 4;
-                row[at..at + 4].copy_from_slice(&scaled(pixel, corners.at(hi - 1 - x, from_edge)));
+                row[at..at + 4]
+                    .copy_from_slice(&scaled(pixel, corners.at(width - 1 - x, from_edge)));
             }
         }
     }

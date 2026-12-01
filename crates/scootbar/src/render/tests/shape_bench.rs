@@ -18,8 +18,9 @@ use crate::render::{BarShape, Chrome, Record};
 use scootui::effects::{FillStyle, ShadowStyle};
 
 /// (label, shape, chrome, shadow). Every module of the rig sits at its
-/// capsule's end, so with a shadow a capsule's tick repaints the capsules
-/// whole (`Scene::slices_hold`); the shadowless rows time the slice.
+/// capsule's end, inside a corner square: with a shadow a capsule's tick
+/// repaints its slice over the shadow cut to it; the shadowless rows time
+/// the slice without one.
 const COMBOS: &[(&str, BarShape, Chrome, ShadowStyle)] = &[
     ("span", BarShape::Span, Chrome::None, ShadowStyle::Soft),
     (

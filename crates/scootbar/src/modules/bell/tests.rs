@@ -323,3 +323,59 @@ fn only_a_rising_count_out_of_dnd_flashes() {
     let _ = harness.set(&json!({"count": 1})).unwrap();
     assert_eq!(harness.source_count(), 0, "no hue, no flash");
 }
+
+/// The badge's cutout puts back what was under the module (a chip over a
+/// translucent bar, here one premultiplied pixel), never an opaque ring
+/// of the bar's background color; and it still draws allocation-free.
+#[test]
+fn the_badge_cutout_is_cut_in_what_lies_under_it() {
+    let mut harness = bell(Edge::Top);
+    let _ = harness.set(&json!({"count": 3})).unwrap();
+    let mut font = text();
+    let view = harness.view();
+    let theme = Theme::default();
+    // A chip's pixel over a bar at 0.86: premultiplied, not opaque.
+    let ground = [40u8, 36, 34, 230];
+    let (w, h) = (200u32, 30u32);
+    let mut pixels: Vec<u8> = std::iter::repeat_n(ground, (w * h) as usize)
+        .flatten()
+        .collect();
+    let em = 16.0;
+    let span = Span { x: 20, width: 60 };
+    let padding = 8;
+    let mut draw = |pixels: &mut [u8]| {
+        let mut canvas = Canvas::new(pixels, w, h).unwrap();
+        harness.custom_draw(&mut CustomDraw {
+            output: OutputView { name: None },
+            view: &view,
+            canvas: &mut canvas,
+            text: &mut font,
+            span,
+            em,
+            baseline: 22,
+            padding,
+            hovered: false,
+            scale: Scale::Integer(1),
+            theme: &theme,
+        })
+    };
+    assert!(draw(&mut pixels));
+    let side = crate::text::Text::art_side(em);
+    let height = badge_height(side);
+    let left = span.x + padding + badge_left(side);
+    let top = (h - side) / 2 - height / 3;
+    let at = |x: u32, y: u32| {
+        let i = ((y * w + x) * 4) as usize;
+        [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]]
+    };
+    // The ring just left of the badge, on its middle row: over the bell's
+    // shoulder, cut back to the ground.
+    assert_eq!(at(left - 1, top + height / 2), ground);
+    let opaque_bar = theme.background.argb8888(u8::MAX).to_le_bytes();
+    assert!(
+        pixels.as_chunks::<4>().0.iter().all(|px| *px != opaque_bar),
+        "no ring of the bar's own color"
+    );
+    let (_, allocs) = scootbg_mem::count_allocations(|| draw(&mut pixels));
+    assert_eq!(allocs, 0, "a repaint allocates");
+}
