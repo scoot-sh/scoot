@@ -596,7 +596,7 @@ false-color view (a hue per layer, lighter nearer, a dark line at every
 edge) or as the raw bytes, with every ID and the share of the canvas it
 covers. Look at it before scoping a stage.
 
-A chain that reads the G-buffer costs more: 0.5 (calibration below) plus
+A chain that reads the G-buffer costs more: 0.8 passes plus
 the scene's solid layers priced again by the layer model, without their
 light or mirror; a `terrain3d` reuses its mesh and costs its fixed part
 and its raster. A scene with heavy solid layers can have no room for one.

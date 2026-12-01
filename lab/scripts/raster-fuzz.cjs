@@ -122,6 +122,14 @@
 //   separate (every sample has exactly one): an invert at 1920x1080, canvas
 //   read and write included, takes 36 ms in style-check.cjs, about 0.5 of
 //   blobs8's ms per pass, against a priced 0.45 + 3 taps x 0.07 = 0.66.
+// The G-buffer (COST.gbuffer), recorded 2026-12-01 (4 vCPU box shared with
+// other agents' browsers, load 2.7 to 4.8; blobs8 549-692 ms raw):
+//   CHAIN=ids N=60 SEED=7 at gbuffer 0.5: median 0.76, p90 1.15, max 1.28
+//     (#3 rings, spires and idedge + halfsoft at raster 2.66, 243 ms) and
+//     1.27 (#15, raster 2.41): cheap scenes, where the fixed part dominates.
+//     Fixed: style_invert 0.57, gbuf_sky 0.62 (75 ms against 40 ms without
+//     the G-buffer), gbuf_forest8 0.65, gbuf_ridges_water 0.65, gbuf_peaks12
+//     0.23; gbuf_terrain and gbuf_terrain_steep refused. Shipped 0.8.
 // What the fit changed, worst offender first: the earlier model costed only
 // blurs (pattern masks, sun bands, mist gradients and glows were free); then
 // aurora rays overlap (costed by their own area, not the curtain's box: 1.42
