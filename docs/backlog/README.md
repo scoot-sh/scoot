@@ -276,6 +276,9 @@ falsify. Read `flexwm` there as `scoot`.
 - [Pointer cursor session follow-ups from the #774 review](./protocols/cursor-session-followups.md) — low, filed 2026-10-27: scale-change test, a real-GPU run, hotspot rounding at fractional scale, a session cap
 - [Verify the corner_radius reload repaint on a real GPU scanout output](./core/corner-radius-reload-scanout-hardware.md) — low, filed 2026-11-02: #868 arms a full repaint on the scanout tier from the pinned fork source; no GPU run has confirmed it
 - [Promote the over-any-wallpaper warnings to refusals for installed looks at a breaking release](./core/wallpaper-pairs-refuse-installed.md) — low, filed 2026-11-30, blocked on a breaking release: installed looks only warn so apply, install and sync keep accepting them
+- [Alt/Super+Tab window switcher](./resolved/window-switcher-done.md) — RESOLVED 2026-12-01: scoot keeps the focus history and runs the cycle (commit on release, 130 ms show delay, every cancel path), `focus-recent N`, `switcher` actions, request and event over IPC, `scootlaunch --switcher` draws it
+- [Window switcher: live window thumbnails on the cards](./core/switcher-thumbnails.md) — low, filed 2026-12-01: cards show icon, title and position; thumbnails need a cheap per-cycle capture
+- [Switch between windows of one app (Mod+grave)](./core/switcher-same-app.md) — low, filed 2026-12-01: the switcher cycles every window in scope; no bind keeps to the focused app
 - [Windows cast the shared shadow presets](./core/window-shadows.md) — medium, filed 2026-11-30: cards, the bar and the launcher cast the look's shadow; windows cast none, so the depth family stops at the windows
 - [Linen's translucent windows look milky over busy or saturated photos](./resolved/linen-translucent-windows-over-photos-done.md) — RESOLVED 2026-11-30 (item 2w): Linen's terminals are opaque paper (`terminal = 1.0`)
 - [Hold the workspaces' inactive color to a bar on an opaque bar](./core/inactive-workspace-contrast.md) — low, filed 2026-11-30: nocturne's reads 2.79:1 on its opaque bar and no check measures it there
@@ -322,6 +325,7 @@ falsify. Read `flexwm` there as `scoot`.
 - [Probe Sunshine/Moonlight on the M2](./testing/moonlight-sunshine-on-m2.md) (low, filed 2026-10-04): KMS capture + uinput may already stream a `--tty` session; Asahi's DCP is the open question
 - [Pin idle-notify activity on the pinch and hold paths](./resolved/gesture-idle-notify-test-done.md) — RESOLVED 2026-11-06: a real `ext_idle_notifier_v1` client watches the seat; a pinch or hold begin must resume it, and both tests fail with `announce_activity()` removed
 - [Pin idle-notify activity on the remaining gesture paths](./testing/gesture-idle-notify-update-end-swipe.md) — pinch update/end, hold end and swipe are unpinned (low, filed 2026-11-07, #967 review)
+- [CI: run the lab job when a Rust file a lab twin test reads changes](./testing/lab-twin-ci-filters.md) (low, filed 2026-12-01): `crates/scootui/src/surface.rs` alone never runs the lab job its twin test lives in
 - [Run the photo wallpaper contrast set in CI](./testing/photo-contrast-ci.md) (low, filed 2026-11-30): `lab/scripts/photo-contrast.mjs` runs by hand only; needs cached photos and a headless session per look
 - [CI wall-clock: the speed-ups left after #1018](./testing/ci-wall-clock-followups.md) (medium, filed 2026-12-01): 7 GB cache restored by five jobs, serial scootbar module loop, a nightly that reruns a green HEAD
 - [Confirm #1018 and #1066 on main](./testing/ci-post-merge-confirmations.md) (medium, filed 2026-12-01): first nightly `cargo test` run, release-plz's new install (run 46583298758), docs-only pushes starting nothing
@@ -453,7 +457,6 @@ The bar's three children are in [scootbar's backlog](../scootbar/backlog/README.
 - [look_ipc second-swap test flakes when the lock holder exits early](./resolved/look-second-swap-timing-flake-done.md) — RESOLVED 2026-10-27 (test-only: in-process exclusive lock held until the second request is answered, 300 ms grace removed; 50/50 green).
 
 ### Core / config / rendering
-- [Alt/Super+Tab window switcher](./core/window-switcher.md) — medium, filed 2026-11-28: no recency-ordered switcher exists; focus moves only along the strip
 - [A lock action, scoot msg lock, and idle-lock in scoot's config](./core/lock-action-and-idle-lock.md) — medium, filed 2026-12-01: scoot can query a lock but not start one; no bind, no IPC request, no idle timeout
 - [A core action that scrolls the view to a column](./core/scroll-view-to-column.md) — medium, filed 2026-10-31 (touchpad swipes, #820): a swipe follows the fingers then eases back when the target column is already fully visible; only the focus ring moves
 - [Slide animation follow-up: open/close fade](./resolved/animation-open-close-fade-done.md) — RESOLVED 2026-10-26: tiled windows fade in on open and out on close behind the same gate (fade-only, no scale; closes retain last buffers bounded at 8 × one duration)

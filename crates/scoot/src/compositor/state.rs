@@ -1257,6 +1257,9 @@ pub struct State {
     /// on the next repeatable press instead of stranding a repeat nothing
     /// serves. The `cursor_hide_timer_live` shape, for the same reason.
     pub(crate) bind_repeat_timer_live: bool,
+    /// The window switcher: the focus history, the open cycle (if any),
+    /// `[switcher]` and the UI client scoot started. See `switcher.rs`.
+    pub(crate) switcher: super::switcher::Switcher,
 
     /// Something changed that the framebuffer doesn't show yet.
     pub needs_render: bool,
@@ -1631,6 +1634,7 @@ impl State {
             held_keys: HashSet::new(),
             bind_repeat: None,
             bind_repeat_timer_live: false,
+            switcher: Default::default(),
             // true without going through request_render(), so nothing has
             // armed the frame timer yet. That's only safe because
             // headless::init() unconditionally and synchronously calls

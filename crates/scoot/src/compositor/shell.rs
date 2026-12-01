@@ -62,6 +62,9 @@ impl State {
         // about when a window came into existence.
         self.open_foreign_toplevel(id, &info);
         self.open_wlr_toplevel(id, &info);
+        // Into the focus history at the back; one that opens focused moves
+        // to the front in `set_focus` (see `switcher.rs`).
+        self.switcher_window_opened(id);
         // The pointer's output, falling back to the primary when the pointer
         // names no output (or, before any output exists, to nothing -- the
         // core parks the window until one appears). The milestone-19 focus
@@ -115,6 +118,10 @@ impl State {
             self.focus = None;
             self.focus_generation = self.focus_generation.wrapping_add(1);
         }
+        // Out of the focus history and any open switcher, before the
+        // `apply()` below refocuses: the switcher never names a window
+        // that is gone.
+        self.switcher_window_closed(id);
         self.world.handle_event(Event::WindowClosed { id });
         self.apply();
     }
@@ -506,6 +513,13 @@ impl State {
         if self.focus != focus {
             self.focus = focus;
             self.focus_generation = self.focus_generation.wrapping_add(1);
+            // The focus history's one writer of recency: every way window
+            // focus moves (a bind, a click, IPC, activation, a taskbar, a
+            // close refocusing, a switcher commit) ends here. A move to no
+            // window leaves the history as it was.
+            if let Some(id) = focus {
+                self.switcher_focused(id);
+            }
             for (id, window) in &self.windows {
                 window.set_activated(Some(*id) == focus);
                 if let Some(toplevel) = window.toplevel() {

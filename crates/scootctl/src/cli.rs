@@ -35,6 +35,8 @@ pub const REQUESTS_HELP: &str = "\
                                     index -- what a layout indicator shows
     locked                          whether the session is locked -- the
                                     side-effect-free lock probe
+    switcher                        the window switcher's state: open or
+                                    not, its windows and the selection
     binds [--json]                  the live keymap: every combo, its action,
                                     where it came from, its flags, plus the
                                     config binds that were skipped (JSON
@@ -59,7 +61,8 @@ pub const REQUESTS_HELP: &str = "\
     wait-idle [--quiet-ms N] [--timeout-ms N]
     subscribe [EVENT...]          stream events until killed (default: output;
                                     known events: output, keyboard, workspace,
-                                    lock, look, global-shortcut, columns)
+                                    lock, look, global-shortcut, columns,
+                                    switcher)
     look-apply NAME                   swap the active look and wait for the
                                     swap to land (answered when the swap's
                                     child exits: `look_applied`, or `error`)
@@ -83,6 +86,7 @@ pub const ACTIONS_HELP: &str = "\
     focus-window|move-window                    up|down
     focus-workspace|move-window-to-workspace    up|down
     focus-window-id ID | focus-workspace-index N [--output ID]
+    focus-recent N | switcher next|prev|cancel | switcher commit [ID]
     move-window-to-workspace-index N | focus-output ID
     move-window-to-output ID | focus-output-index N
     move-window-to-output-index N | focus-output-left | focus-output-right
@@ -259,6 +263,7 @@ fn message(mut args: impl Iterator<Item = String>) -> Result<Msg, Error> {
         }
         "keyboard" => Request::Keyboard,
         "locked" => Request::Locked,
+        "switcher" => Request::Switcher,
         "binds" => {
             for flag in args.by_ref() {
                 match flag.as_str() {
@@ -394,6 +399,7 @@ fn message(mut args: impl Iterator<Item = String>) -> Result<Msg, Error> {
                     "look" => events.push(EventKind::Look),
                     "global-shortcut" | "global_shortcut" => events.push(EventKind::GlobalShortcut),
                     "columns" => events.push(EventKind::Columns),
+                    "switcher" => events.push(EventKind::Switcher),
                     other => {
                         return Err(
                             match scoot_ipc::suggest(
@@ -406,6 +412,7 @@ fn message(mut args: impl Iterator<Item = String>) -> Result<Msg, Error> {
                                     "look",
                                     "global-shortcut",
                                     "columns",
+                                    "switcher",
                                 ],
                             ) {
                                 Some(suggestion) => Error::Hinted {
@@ -415,7 +422,7 @@ fn message(mut args: impl Iterator<Item = String>) -> Result<Msg, Error> {
                                     topic: "help subscribe",
                                 },
                                 None => Error::Unknown(format!(
-                                    "event {other} (known events: output, keyboard, workspace, lock, look, global-shortcut, columns)"
+                                    "event {other} (known events: output, keyboard, workspace, lock, look, global-shortcut, columns, switcher)"
                                 )),
                             },
                         );
@@ -593,6 +600,39 @@ pub fn action(args: &mut impl Iterator<Item = String>) -> Result<Action, Error> 
         "focus-window-id" => Action::FocusWindowId {
             id: number("a window id", args.next())?,
         },
+        "focus-recent" => Action::FocusRecent {
+            n: number("a history rank", args.next())?,
+        },
+        "switcher" => {
+            let step = args
+                .next()
+                .ok_or(Error::Missing("next, prev, commit or cancel"))?;
+            let step = match step.as_str() {
+                "next" => scoot_ipc::SwitcherStep::Next,
+                "prev" => scoot_ipc::SwitcherStep::Prev,
+                "commit" => scoot_ipc::SwitcherStep::Commit,
+                "cancel" => scoot_ipc::SwitcherStep::Cancel,
+                other => {
+                    return Err(Error::Invalid {
+                        what: "switcher step (next, prev, commit or cancel)",
+                        value: other.to_owned(),
+                    });
+                }
+            };
+            // Only `commit` takes a window, and only optionally: what a
+            // click on a card sends. Peeked through `by_ref` so a bind's
+            // trailing-text check still sees anything after a bare step.
+            let window = if step == scoot_ipc::SwitcherStep::Commit {
+                let mut rest = args.by_ref().peekable();
+                match rest.peek() {
+                    Some(_) => Some(number("a window id", rest.next())?),
+                    None => None,
+                }
+            } else {
+                None
+            };
+            Action::Switcher { step, window }
+        }
         "focus-workspace-index" => {
             let index = number("a workspace index", args.next())?;
             // The only flag an action takes: without it this names the

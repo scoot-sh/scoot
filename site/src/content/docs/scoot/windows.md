@@ -1,6 +1,6 @@
 ---
 title: Windows
-description: "Floating windows, drag and resize, and window rules."
+description: "The window switcher, floating windows, drag and resize, and window rules."
 ---
 
 Tiling is the default; floating windows sit above each workspace's
@@ -21,6 +21,60 @@ floating windows and the strip (with a floating window focused,
 strip-moving actions do nothing). Floating a column takes it out of the
 strip; the rest of the strip is unchanged. A floating window
 can go fullscreen and comes back floating.
+
+## Window switcher
+
+Hold <kbd>Alt</kbd> (or <kbd>Super</kbd>) and tap <kbd>Tab</kbd> to go back
+to the window you used before. Keep holding and tap <kbd>Tab</kbd> again to
+reach older windows; <kbd>Shift</kbd>+<kbd>Tab</kbd> goes the other way.
+Let go of the modifier to switch. The switcher lists windows by when you
+last used them, on every workspace and output, and switching to a window on
+another workspace or output goes there.
+
+A quick tap shows nothing: the strip of cards appears only once you have
+held the modifier for 130 ms. Each card shows the app's icon in its color,
+the window title, the workspace number and where the window's column sits
+in that workspace's strip. The selected card is ringed in the color the
+window's focus ring takes.
+
+While the switcher is open:
+
+| Key | Does |
+|---|---|
+| <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> | Next / previous window. Hold to step at the keyboard's repeat rate. |
+| arrow keys | Right and down step forward, left and up step back. |
+| <kbd>Return</kbd> | Switch now. |
+| <kbd>Escape</kbd> | Close without switching. |
+| any other key | Closes without switching, then does what it normally does. |
+| click a card | Switch to that window. |
+
+Focus does not move until you let go, so the window you are in keeps the
+keyboard. Locking the screen, switching VT, or unplugging the switcher's
+monitor closes it without switching. A window that closes while the
+switcher is open leaves the list.
+
+> **Symptom:** <kbd>Alt</kbd>+<kbd>Tab</kbd> does nothing under `--nested`.
+> The host desktop usually takes <kbd>Alt</kbd>+<kbd>Tab</kbd> first. Use
+> <kbd>Super</kbd>+<kbd>Tab</kbd>, or rebind the switcher (see below).
+
+### Configure the switcher
+
+| Field | Type | Default | Reload | Meaning |
+|---|---|---|---|---|
+| `[switcher] scope` | string | `"all"` | live, from the next switcher | Which windows the switcher lists: `"all"` (every workspace and output), `"output"` (every workspace of the focused output) or `"workspace"` (the focused workspace only). Any other value warns at startup and uses `"all"`; a reload refuses it and keeps the current scope. |
+| `[switcher] command` | array of strings | `["scootlaunch", "--switcher"]` | live, for the next start | The program that draws the switcher. scoot starts it on the first <kbd>Alt</kbd>+<kbd>Tab</kbd> and it stays running, idle, after that. `[]` draws nothing; the keys still switch windows. |
+
+```toml
+[switcher]
+scope = "workspace"
+```
+
+If the command is missing or crashes, the switcher still works with the
+keyboard; scoot logs one warning. To rebind the switcher, bind
+`switcher next` and `switcher prev` in `[binds]`; see
+[Keybindings](./keybindings.md#switch-windows). The switcher waits for every
+modifier of its bind except <kbd>Shift</kbd> to come up; a bind with no
+modifier switches at once.
 
 ## Window rules
 

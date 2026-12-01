@@ -15,7 +15,8 @@
 # (unix:path=/run/user/$(id -u)/bus): the notification daemon it starts
 # never touches the operator's.
 #
-# Writes OUT/LOOK-desktop.png (cards and launcher) and OUT/LOOK-center.png
+# Writes OUT/LOOK-desktop.png (cards and launcher), OUT/LOOK-switcher.png
+# (the cards and the window switcher held open) and OUT/LOOK-center.png
 # (the cards put away, the center open). LOOK `from-image` is not a
 # shipped look: it runs `scoot look new photo --from-image WALLPAPER` in
 # the scratch HOME and applies what that makes (WALLPAPER is required).
@@ -240,6 +241,21 @@ if [ -n "$MEASURE" ]; then
   if [ "$LOOK" = from-image ]; then cp "$XDG_DATA_HOME/scoot/user-looks/photo/look.toml" "$OUT/$LOOK-m-look.toml"
   else cp "$LOOKS/$LOOK/look.toml" "$OUT/$LOOK-m-look.toml"; fi
 fi
+# The window switcher, held open over the desktop (as Alt+Tab held past
+# its show delay looks): driven over IPC, which shows at once. scoot starts
+# its UI (scootlaunch --switcher, from BIN on PATH) on the first open; the
+# first open waits for it to come up, the second is the shot.
+scoot msg action switcher next >/dev/null
+i=0; until [ -n "$(pgrep -f 'scootlaunch --switcher' 2>/dev/null)" ]; do i=$((i + 1)); [ $i -lt 50 ] || break; sleep 0.1; done
+sleep 3
+scoot msg action switcher cancel >/dev/null
+scoot msg action switcher next >/dev/null
+sleep 2
+scoot msg pointer move "$((W - 4))" "$((H - 4))" >/dev/null 2>&1 || true
+sleep 0.5
+scoot msg screenshot --out "$OUT/$LOOK-switcher.png"
+scoot msg action switcher cancel >/dev/null
+sleep 0.5
 # Put the cards away (into the history the center shows), then open it.
 scootnotify msg dismiss --all >/dev/null
 sleep 1
@@ -266,4 +282,4 @@ if [ -n "$MEASURE" ]; then
     printf ',"resolved":'; cat "$geo/look.json"; printf '}\n'
   } >"$OUT/$LOOK-m-geometry.json"
 fi
-ls -l "$OUT/$LOOK-desktop.png" "$OUT/$LOOK-center.png"
+ls -l "$OUT/$LOOK-desktop.png" "$OUT/$LOOK-switcher.png" "$OUT/$LOOK-center.png"

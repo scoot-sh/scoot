@@ -14,6 +14,7 @@
 //! keybindings (e.g. niri, sway) already work.
 
 use scoot_core::{Action, Horizontal, Vertical};
+use scoot_ipc::{ShellAction, SwitcherStep};
 use smithay::input::keyboard::{Keysym, ModifiersState};
 
 /// The modifiers a keybinding can require. Lock states (`caps_lock`,
@@ -58,6 +59,8 @@ const SUPER_ALT: Modifiers = mods(true, false, false, true);
 const SUPER_CTRL: Modifiers = mods(true, false, true, false);
 const SUPER_CTRL_SHIFT: Modifiers = mods(true, true, true, false);
 const CTRL_ALT: Modifiers = mods(false, false, true, true);
+const ALT: Modifiers = mods(false, false, false, true);
+const ALT_SHIFT: Modifiers = mods(false, true, false, true);
 
 /// What a keybinding can be bound to.
 ///
@@ -70,10 +73,23 @@ const CTRL_ALT: Modifiers = mods(false, false, true, true);
 /// adapter that depends on that). See `tty::init` for where `ChangeVt`
 /// bindings get added to the table, and `State::change_vt` for what handling
 /// one actually does.
+///
+/// `Shell` is the third kind: an action scoot answers from its own focus
+/// history rather than the layout core (`switcher next|prev|commit|cancel`
+/// and `focus-recent N`, see `switcher.rs`). It shares the action grammar
+/// (`scootctl::action`) with `Action`, so a bind and `scoot msg action`
+/// spell it the same way, but never reaches `scoot_core`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Bound {
     Action(Action),
     ChangeVt(u32),
+    Shell(ShellAction),
+}
+
+/// A `switcher` step as a bound target (no window: a key commits the
+/// selection).
+const fn switcher(step: SwitcherStep) -> Bound {
+    Bound::Shell(ShellAction::Switcher { step, window: None })
 }
 
 /// The digit keys, in order: `DIGITS[i]` is the keycap for workspace index
@@ -321,6 +337,17 @@ impl Default for Keybindings {
             // from Super+q (close-focused), and a slip shouldn't be able to
             // end the whole session.
             (SUPER_SHIFT, Keysym::e, Bound::Action(Action::Quit)),
+            // The window switcher, on both chords people bring with them:
+            // Alt+Tab (Windows, GNOME, KDE) and Super+Tab (the macOS
+            // Cmd+Tab position, and scoot's own modifier). Shift reverses.
+            // Held, Tab steps at the keyboard's repeat rate; releasing the
+            // modifier focuses the selection (see `switcher.rs`). Under
+            // `--nested` the host usually takes Alt+Tab first; Super+Tab
+            // still reaches scoot.
+            (ALT, Keysym::Tab, switcher(SwitcherStep::Next)),
+            (ALT_SHIFT, Keysym::Tab, switcher(SwitcherStep::Prev)),
+            (SUPER, Keysym::Tab, switcher(SwitcherStep::Next)),
+            (SUPER_SHIFT, Keysym::Tab, switcher(SwitcherStep::Prev)),
             // Across outputs, stepping left and right through every screen in
             // geometry order (x, then y), wrapping around -- needing neither
             // an id nor a position (ids are never reused, so a replugged

@@ -528,6 +528,49 @@ if [ "$(focused_window)" != "$first_id" ]; then
 fi
 echo "ok: super+h moved focus from window $second_id to window $first_id"
 
+echo "--- the window switcher: alt+tab and super+tab flip to the previous window, IPC drives it ---"
+# An injected combo presses the modifier, taps Tab and releases: the
+# keyboard path's commit-on-release, with no UI ever shown (a tap).
+"$SCOOT" msg key alt+Tab
+"$SCOOT" msg wait-idle --quiet-ms 300 --timeout-ms 10000
+if [ "$(focused_window)" != "$second_id" ]; then
+    echo "BUG: alt+Tab did not flip to the previous window ($second_id)"
+    "$SCOOT" msg windows
+    exit 1
+fi
+"$SCOOT" msg key super+Tab
+"$SCOOT" msg wait-idle --quiet-ms 300 --timeout-ms 10000
+if [ "$(focused_window)" != "$first_id" ]; then
+    echo "BUG: super+Tab did not flip back to window $first_id"
+    exit 1
+fi
+recent=$("$SCOOT" msg windows | jq -r --argjson id "$second_id" '.windows[] | select(.id == $id) | .recent')
+if [ "$recent" != 1 ]; then
+    echo "BUG: windows reports rank '$recent' for the previous window, not 1"
+    exit 1
+fi
+"$SCOOT" msg action switcher next >/dev/null
+state=$("$SCOOT" msg switcher)
+if [ "$(echo "$state" | jq -r '.open and .visible')" != true ] ||
+    [ "$(echo "$state" | jq -r '.selected_id')" != "$second_id" ] ||
+    [ "$(echo "$state" | jq -r '.windows | length')" != 2 ]; then
+    echo "BUG: an IPC switcher did not open visible on the previous window: $state"
+    exit 1
+fi
+"$SCOOT" msg action switcher cancel >/dev/null
+if [ "$(focused_window)" != "$first_id" ] || [ "$("$SCOOT" msg switcher | jq -r '.open')" != false ]; then
+    echo "BUG: switcher cancel moved focus or left the switcher open"
+    exit 1
+fi
+"$SCOOT" msg action focus-recent 1 >/dev/null
+"$SCOOT" msg action focus-recent 1 >/dev/null
+"$SCOOT" msg wait-idle --quiet-ms 300 --timeout-ms 10000
+if [ "$(focused_window)" != "$first_id" ]; then
+    echo "BUG: focus-recent 1 twice did not come back to window $first_id"
+    exit 1
+fi
+echo "ok: alt+Tab, super+Tab, switcher next/cancel and focus-recent all follow the focus history"
+
 # At this point (after the super+h test above) $first_id is focused and
 # $second_id is not. Sampling the *top* of each window's ring rather than a
 # side facing the other window sidesteps needing to reason about which side

@@ -362,7 +362,9 @@ impl State {
                         Bound::Action(action) => {
                             bind_fires(locked, action, flags).then_some((action, flags))
                         }
-                        Bound::ChangeVt(_) => None,
+                        // A shell action needs a key (see `config.rs`'s
+                        // refusal): never on a scroll.
+                        Bound::ChangeVt(_) | Bound::Shell(_) => None,
                     });
                 match usable {
                     Some((action, flags)) => {

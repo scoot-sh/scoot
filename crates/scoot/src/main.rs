@@ -17,6 +17,14 @@ mod gbm_stub;
 
 use std::process::ExitCode;
 
+// The window switcher's zero-allocation pins count heap allocations
+// through this (`scootbg_mem::count_allocations`); everything else is
+// forwarded to the system allocator unchanged. Test-only: the shipped
+// binary uses the default.
+#[cfg(all(test, target_os = "linux"))]
+#[global_allocator]
+static COUNTING_ALLOC: scootbg_mem::CountingAlloc = scootbg_mem::CountingAlloc;
+
 /// Exit status for a usage error, as for most Unix tools (and as `scootbar`
 /// and `scootbg` already do): the invocation was wrong, so the error names
 /// what was wrong on stderr. Anything else that fails is exit status 1.

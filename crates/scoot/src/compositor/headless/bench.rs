@@ -67,10 +67,12 @@ use crate::compositor::test_support::{Harness, test_renderer};
 
 mod apply;
 mod columns;
+mod focus;
 mod keys;
 mod outputs;
 mod pointer;
 mod relative;
+mod switcher;
 mod virtual_input;
 mod workspace;
 

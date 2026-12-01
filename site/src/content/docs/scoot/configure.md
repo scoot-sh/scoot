@@ -76,7 +76,8 @@ scales and positions, `[[outputs]]` modes (a live resize per backend;
 `--nested` refuses them because the host owns the size), appearance (ring, background, corners, cursor), animation
 (enabled, duration, easing), `[scroll] step`, `[gestures]` (all but `client_gestures`), the whole
 `[binds]` table (scroll binds included), the `[global_shortcuts]` chords, new `[autostart]` spawn entries, `[floating]` and the
-`[[window_rule]]`s (for windows that map after the reload), `[wallpaper]`
+`[[window_rule]]`s (for windows that map after the reload), `[switcher]`
+(from the next switcher), `[wallpaper]`
 (handed to scootbg again), `[xwayland] fractional`. The reply names
 each applied field:
 

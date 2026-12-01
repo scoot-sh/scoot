@@ -32,6 +32,10 @@ scootui = { path = "../scootui", default-features = false, features = ["entry", 
 # client (`std` + `rustix` only, no new package in the tree, no `libc`
 # crate, no new `.so` in the link set).
 scoot-dbus.workspace = true
+# The switcher mode's feed: scoot's control protocol (the `switcher`
+# event and the click's `commit`), the workspace's own crate; it adds
+# nothing past `serde`/`serde_json`, already here.
+scoot-ipc.workspace = true
 # The look layer's allowlist, value grammar and state-dir rule: the
 # workspace's existing version, so no new package enters the tree.
 scoot-look.workspace = true

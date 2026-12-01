@@ -274,6 +274,11 @@ pub enum Request {
     /// half. (The reply half is a new `Response` variant, which is why the
     /// version still moved -- see `Response::Locked`.)
     Locked,
+    /// The window switcher's current state, with its window list -- see
+    /// [`Response::Switcher`](crate::Response::Switcher). Read-only; drive
+    /// the switcher with the `switcher` action. Additive like `Locked`: an
+    /// older server meets this tag with an ordinary `Error`.
+    Switcher,
     /// The live keymap: every combo the running compositor binds, in its
     /// canonical spelling, with each row's action, where it came from
     /// (`default`, `config`, `config (replaces default: ...)`, `config

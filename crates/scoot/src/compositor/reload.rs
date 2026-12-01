@@ -74,6 +74,11 @@
 //!   never consults the table mid-hold: the press records its keycode in
 //!   `suppressed_keys` (or doesn't), and the release is routed by that set,
 //!   not by what the table says now (see `input::key`).
+//! - `[switcher]` `scope` and `command`: applied live, from the next cycle
+//!   (a cycle already open keeps the windows it opened with, and a UI
+//!   already running keeps running). A `scope` that names no scope is
+//!   refused by name and the session keeps its own, like `[floating]
+//!   modifier`. See `switcher.rs`.
 //! - `[global_shortcuts]`: the user-assigned chords are swapped in and
 //!   re-resolved against the live registrations (see `global_shortcuts.rs`).
 //!   Registrations survive a reload -- only the file's chords move -- and a
@@ -292,6 +297,8 @@ mod field {
     pub const ANIMATION_DURATION: &str = "animation.duration_ms";
     pub const ANIMATION_EASING: &str = "animation.easing";
     pub const SCROLL_STEP: &str = "scroll.step";
+    pub const SWITCHER_SCOPE: &str = "switcher.scope";
+    pub const SWITCHER_COMMAND: &str = "switcher.command";
     pub const GESTURES_SWIPE_FINGERS: &str = "gestures.swipe_fingers";
     pub const GESTURES_HORIZONTAL: &str = "gestures.horizontal";
     pub const GESTURES_VERTICAL: &str = "gestures.vertical";
@@ -583,6 +590,7 @@ impl State {
         self.apply_binds_reload(fresh, &mut report);
         self.apply_animation_reload(fresh, &mut report);
         self.apply_scroll_reload(fresh, &mut report);
+        self.apply_switcher_reload(fresh, &mut report);
         self.apply_gestures_reload(fresh, &mut report);
         self.apply_global_shortcuts_reload(fresh, &mut report);
         self.apply_wallpaper_reload(fresh, &mut report);
@@ -1449,6 +1457,27 @@ impl State {
             self.scroll_binds.step = fresh.scroll_step;
             self.scroll_binds.reset_partial_steps();
             report.applied.push(field::SCROLL_STEP.to_owned());
+        }
+    }
+
+    /// `[switcher]`: swaps the live scope and command. Both are read when a
+    /// cycle opens, so an open cycle finishes under the old values and the
+    /// next one uses these.
+    fn apply_switcher_reload(&mut self, fresh: &LoadedConfig, report: &mut Report) {
+        let live = &mut self.switcher.settings;
+        if let Some(name) = &fresh.invalid_switcher_scope {
+            report.refused.push(format!(
+                "{} (`{name}` is not one of all, workspace or output; kept {})",
+                field::SWITCHER_SCOPE,
+                live.scope.name()
+            ));
+        } else if fresh.switcher.scope != live.scope {
+            live.scope = fresh.switcher.scope;
+            report.applied.push(field::SWITCHER_SCOPE.to_owned());
+        }
+        if fresh.switcher.command != live.command {
+            live.command.clone_from(&fresh.switcher.command);
+            report.applied.push(field::SWITCHER_COMMAND.to_owned());
         }
     }
 

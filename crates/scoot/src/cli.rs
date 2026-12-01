@@ -57,6 +57,7 @@ const CONFIG_SECTIONS: &[&str] = &[
     "[autostart]",
     "[floating]",
     "[[window_rule]]",
+    "[switcher]",
     "[wallpaper]",
 ];
 

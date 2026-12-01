@@ -1653,7 +1653,7 @@ fn wash_row(canvas: &mut Canvas<'_>, look: &Look, app: &str, rect: Rect, radius:
 /// accent already. Never panics: a short buffer or a missing glyph draws
 /// nothing.
 #[allow(clippy::too_many_arguments)]
-fn draw_icon(
+pub(crate) fn draw_icon(
     canvas: &mut Canvas<'_>,
     text: &mut Text,
     look: &Look,
@@ -1860,7 +1860,7 @@ fn paint_dmenu(
 /// top row to `stops.1` at the bottom; equal stops are the flat `surface`
 /// fill, written as it always was.
 #[allow(clippy::too_many_arguments)]
-fn chrome_scaled(
+pub(crate) fn chrome_scaled(
     pixels: &mut [u8],
     buffer_w: u32,
     width: u32,

@@ -37,6 +37,7 @@ mod run;
 mod socket;
 mod spawn;
 mod stage;
+mod switcher;
 mod ui;
 mod windows;
 
@@ -99,6 +100,12 @@ fn run(argv: &[String]) -> i32 {
             mode: panel::Mode::Run {
                 colors: args.colors,
             },
+        })
+    } else if args.switcher {
+        switcher::run(switcher::Options {
+            font: args.font.map(PathBuf::from),
+            config: args.config.map(PathBuf::from),
+            lenient: args.lenient,
         })
     } else if args.windows {
         panel::open(panel::Options {

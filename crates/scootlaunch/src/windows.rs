@@ -41,7 +41,7 @@ use wayland_client::{Connection, EventQueue, QueueHandle};
 use wayland_protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_handle_v1::ZwlrForeignToplevelHandleV1;
 use wayland_protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_manager_v1::ZwlrForeignToplevelManagerV1;
 
-pub use entries::{to_entries, window_number};
+pub use entries::{app_for, icon_for, to_entries, window_number};
 
 /// At most this many windows are kept: a hostile or runaway compositor
 /// cannot grow the list without bound. Past it the extra handles are

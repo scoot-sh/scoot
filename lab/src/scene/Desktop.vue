@@ -2,7 +2,8 @@
 // One virtual output (1920x1080 or 1280x800 logical px) drawn at 1:1 and
 // scaled to fit its box. Each surface is its own component, stacked in the
 // order scoot composites them: background layer (wallpaper), windows, top
-// layer (bar), overlay layer (notifications, launcher, OSD), lock.
+// layer (bar), overlay layer (notifications, launcher, window switcher,
+// OSD), lock.
 import { computed, onBeforeUnmount, onMounted, ref } from "vue"
 import { OUTPUTS, state } from "../state"
 import { provideTheme, themeFor, type Theme } from "./theme"
@@ -10,6 +11,7 @@ import Wallpaper from "./Wallpaper.vue"
 import Strip from "./Strip.vue"
 import Bar from "./bar/Bar.vue"
 import Launcher from "./Launcher.vue"
+import Switcher from "./Switcher.vue"
 import NotifyStack from "./NotifyStack.vue"
 import NotifyCenter from "./NotifyCenter.vue"
 import Osd from "./Osd.vue"
@@ -78,6 +80,7 @@ defineExpose({ scale, paint })
           <NotifyStack v-if="state.surfaces.notifications" />
           <NotifyCenter v-if="state.surfaces.center" />
           <Launcher v-if="state.surfaces.launcher" />
+          <Switcher v-if="state.surfaces.switcher" />
           <Osd v-if="state.surfaces.osd" />
           <Lock v-if="state.surfaces.lock" />
           <Badges v-if="state.badges && state.fidelity === 'aspirational'" />

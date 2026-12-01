@@ -125,7 +125,7 @@ impl State {
     pub fn subscribe(&mut self, conn: u64, stream: UnixStream, events: Vec<EventKind>) -> Response {
         if events.is_empty() {
             return Response::error(
-                "subscribe names no event kinds; name at least one (\"output\", \"keyboard\", \"workspace\", \"lock\", \"look\", \"global-shortcut\", \"columns\"), \
+                "subscribe names no event kinds; name at least one (\"output\", \"keyboard\", \"workspace\", \"lock\", \"look\", \"global-shortcut\", \"columns\", \"switcher\"), \
                  or open a connection for requests instead",
             );
         }
@@ -164,6 +164,13 @@ impl State {
         // `columns.rs`).
         if events.contains(&EventKind::Columns) {
             self.baseline_column_snapshots();
+        }
+        // Likewise a switcher subscription starts with the current state
+        // (window list included), sent on the next tick so it follows the
+        // `subscribed` reply: a UI started mid-cycle draws at once.
+        if events.contains(&EventKind::Switcher) {
+            self.switcher.baseline_pending = true;
+            self.ensure_ticking();
         }
         Response::Subscribed { events }
     }

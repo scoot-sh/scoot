@@ -80,6 +80,7 @@ mod single_pixel_buffer;
 mod state;
 mod subsurface_depth;
 mod subsurface_role;
+mod switcher;
 mod tablet;
 mod toplevel_cap;
 mod toplevel_icon;
@@ -484,6 +485,7 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
     state.virtual_input_binds = loaded.virtual_input_binds;
     state.animation = loaded.animation;
     state.scroll_binds.step = loaded.scroll_step;
+    state.switcher.settings = loaded.switcher.clone();
     state.gestures.config = loaded.gestures;
     // Advertised once here, never mid-session (see `gesture/client.rs`); the
     // live `Option` is what reload diffs the file against.

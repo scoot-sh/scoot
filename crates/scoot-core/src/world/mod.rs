@@ -247,6 +247,28 @@ impl World {
         Some((output.id, loc.workspace, origin))
     }
 
+    /// Where `id` sits in its workspace's strip: its column (0-based, strip
+    /// order; `None` for a floating window) and how many columns that strip
+    /// holds. `None` for an unknown window or one waiting in `unplaced`.
+    ///
+    /// What a window switcher shows beside each window, the way a minimap
+    /// does. A per-request path like [`World::window_workspace`] (read once
+    /// per window when a switcher opens), never a per-frame one, and it
+    /// allocates nothing.
+    pub fn window_column(&self, id: WindowId) -> Option<(Option<usize>, usize)> {
+        let loc = self.locate(id)?;
+        let workspace = self
+            .outputs
+            .get(loc.output)?
+            .workspaces
+            .get(loc.workspace)?;
+        let column = match loc.slot {
+            Slot::Tiled { column, .. } => Some(column),
+            Slot::Floating { .. } => None,
+        };
+        Some((column, workspace.columns.len()))
+    }
+
     /// How many windows sit on each of one output's workspaces, in workspace
     /// order -- what a bar's occupancy indicator reads, and what IPC's
     /// `workspace` event publishes. Writes one count per workspace into

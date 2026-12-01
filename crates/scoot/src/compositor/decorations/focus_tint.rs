@@ -72,7 +72,7 @@ pub fn clamp_tint(tint: f32) -> f32 {
 /// through gray, so a hue opposite the accent turns the ring rather than
 /// muddying it. Keeps the active color's alpha. `None` for an empty app
 /// id, which has no hue to turn toward.
-pub(super) fn tinted_ring_color(appearance: &Appearance, app_id: &str) -> Option<Color> {
+pub(crate) fn tinted_ring_color(appearance: &Appearance, app_id: &str) -> Option<Color> {
     if app_id.trim().is_empty() {
         return None;
     }

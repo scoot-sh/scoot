@@ -104,3 +104,25 @@ fn a_fullscreen_column_is_the_whole_output_wide() {
     let (_, columns) = strip(&world);
     assert_eq!(columns[1].width, SCREEN.w);
 }
+
+/// `World::window_column`: a window's column and its strip's column count,
+/// what the window switcher shows beside each window.
+#[test]
+fn window_column_names_the_column_and_the_strip_length() {
+    let mut world = world();
+    assert_eq!(world.window_column(WindowId(1)), None, "unknown window");
+    for id in 1..=3 {
+        open(&mut world, id);
+    }
+    for id in 1..=3u64 {
+        assert_eq!(
+            world.window_column(WindowId(id)),
+            Some((Some(id as usize - 1), 3)),
+            "window {id}"
+        );
+    }
+    world.handle_action(Action::ToggleFloating);
+    // The focused window (3) floated: no column, and the strip is down to two.
+    assert_eq!(world.window_column(WindowId(3)), Some((None, 2)));
+    assert_eq!(world.window_column(WindowId(1)), Some((Some(0), 2)));
+}

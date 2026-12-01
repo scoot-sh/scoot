@@ -2228,6 +2228,9 @@ fn session_event(event: SessionEvent, _: &mut (), state: &mut State) {
         // switch-back.
         state.disarm_cursor_hide();
         state.cancel_bind_repeat();
+        // The modifier an open switcher waits on is released in another
+        // session: it would never commit. It cancels instead.
+        state.switcher_cancel();
     }
 }
 
@@ -2654,6 +2657,7 @@ impl State {
         // pause lands: the key is gone with the session, and its releases
         // will never arrive here.
         self.cancel_bind_repeat();
+        self.switcher_cancel();
         let Some(tty) = &mut self.tty else {
             tracing::debug!(vt, "change_vt requested with no tty session active");
             return VtSwitchOutcome::Ignored;

@@ -29,6 +29,7 @@ The whole map on one card:
 | <kbd>Super</kbd>+<kbd>Return</kbd> / <kbd>q</kbd> / <kbd>Shift</kbd>+<kbd>e</kbd> | terminal / close window / quit |
 | <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>/</kbd> | show the live keymap (this page, in a terminal) |
 | <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>t</kbd> | next look (wraps; nothing while locked) |
+| <kbd>Alt</kbd>+<kbd>Tab</kbd> or <kbd>Super</kbd>+<kbd>Tab</kbd> (+<kbd>Shift</kbd>) | window switcher: back to recent windows |
 
 ## Move around
 
@@ -44,6 +45,21 @@ The whole map on one card:
 Targeting a workspace that doesn't exist yet does nothing: it neither
 creates one nor falls back. Empty workspaces are dropped, so an index
 is only valid against the list it was read from.
+
+## Switch windows
+
+| Keys | Does | Action |
+|---|---|---|
+| <kbd>Alt</kbd>+<kbd>Tab</kbd>, <kbd>Super</kbd>+<kbd>Tab</kbd> | Open the window switcher on the previous window, or step to the next | `switcher next` |
+| <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd>, <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> | Open it on the oldest window, or step back | `switcher prev` |
+
+Release the modifier to switch. The keys that work while it is open, and
+the `[switcher]` settings, are on [Windows](./windows.md#window-switcher).
+Two more actions take no key by default: `focus-recent N` switches straight
+to the Nth most recent window (`1` is the previous one), and `switcher
+commit` / `switcher cancel` close an open switcher. `switcher` and
+`focus-recent` binds take no `repeat` or `allow_when_locked` flag and cannot
+be scroll binds.
 
 ## Move windows
 

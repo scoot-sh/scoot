@@ -634,6 +634,10 @@ struct FileConfig {
     gestures: Option<super::gesture::GesturesFile>,
     #[serde(default)]
     floating: Option<FloatingConfig>,
+    /// `[switcher]`: the window switcher's scope and UI command (see
+    /// `switcher/settings.rs`).
+    #[serde(default)]
+    switcher: Option<super::switcher::SwitcherFile>,
     /// `[[window_rule]]`, an array of tables: see `window_rules.rs`.
     #[serde(default)]
     window_rule: Vec<WindowRuleConfig>,
@@ -785,6 +789,12 @@ pub struct LoadedConfig {
     /// advertises `zwp_pointer_gestures_v1` (see `gesture/client.rs`).
     /// Applied once at startup; a reload that disagrees is refused.
     pub client_gestures: bool,
+    /// `[switcher]`: which windows a cycle covers and the UI command (see
+    /// `switcher.rs`). Re-applied live by a reload, from the next cycle.
+    pub switcher: super::switcher::SwitcherSettings,
+    /// The `[switcher] scope` value, when it named no scope: startup warned
+    /// and uses `all`; a reload refuses it by name and keeps the session's.
+    pub invalid_switcher_scope: Option<String>,
 }
 
 impl LoadedConfig {
@@ -814,6 +824,8 @@ impl LoadedConfig {
             scroll_step: super::scroll_binds::DEFAULT_STEP,
             gestures: super::gesture::GestureConfig::default(),
             client_gestures: false,
+            switcher: super::switcher::SwitcherSettings::default(),
+            invalid_switcher_scope: None,
         }
     }
 
@@ -910,6 +922,10 @@ impl LoadedConfig {
         let gestures_file = file.gestures.unwrap_or_default();
         let gestures = gestures_file.resolve();
         let client_gestures = gestures_file.client_gestures();
+        let super::switcher::ResolvedSwitcher {
+            settings: switcher,
+            invalid_scope: invalid_switcher_scope,
+        } = file.switcher.unwrap_or_default().resolve();
         let wallpaper =
             WallpaperSetting::resolve(file.wallpaper, path, std::env::var_os("HOME").as_deref());
         for skipped in &skipped_rules {
@@ -941,6 +957,8 @@ impl LoadedConfig {
                 scroll_step,
                 gestures,
                 client_gestures,
+                switcher,
+                invalid_switcher_scope,
             },
             shadowed,
             invalid,
@@ -1988,6 +2006,23 @@ pub fn default_config_toml() -> String {
         super::scroll_binds::MAX_STEP,
     ));
 
+    out.push_str("\n[switcher]\n");
+    out.push_str(
+        "# The Alt+Tab / Super+Tab window switcher. `scope` is \"all\" (every workspace\n\
+         # and output), \"output\" or \"workspace\"; `command` draws it ([] draws nothing,\n\
+         # the keys still switch). Re-applies live on reload, from the next switch.\n",
+    );
+    {
+        let defaults = super::switcher::SwitcherSettings::default();
+        let command: Vec<String> = defaults
+            .command
+            .iter()
+            .map(|arg| format!("\"{arg}\""))
+            .collect();
+        out.push_str(&format!("# scope = \"{}\"\n", defaults.scope.name()));
+        out.push_str(&format!("# command = [{}]\n", command.join(", ")));
+    }
+
     out.push_str("\n[gestures]\n");
     out.push_str(
         "# Multi-finger touchpad swipes. Exactly `swipe_fingers` fingers (3 or 4) are\n\
@@ -2113,6 +2148,13 @@ pub fn default_config_toml() -> String {
                 out.push_str(&format!(
                     "# (plus a session-managed VT-switch binding for VT {vt}, \
                      which has no config spelling)\n"
+                ));
+            }
+            Bound::Shell(action) => {
+                out.push_str(&format!(
+                    "# \"{}\" = \"{}\"\n",
+                    combo_string(mods, keysym),
+                    shell_action_string(*action)
                 ));
             }
         }
@@ -2281,6 +2323,27 @@ pub(crate) fn action_string(action: &Action) -> String {
     }
 }
 
+/// A shell action (`switcher.rs`) in the grammar `scootctl::action` parses
+/// back: `switcher next`, `switcher commit 7`, `focus-recent 1`.
+pub(crate) fn shell_action_string(action: scoot_ipc::ShellAction) -> String {
+    use scoot_ipc::{ShellAction, SwitcherStep};
+    match action {
+        ShellAction::FocusRecent { n } => format!("focus-recent {n}"),
+        ShellAction::Switcher { step, window } => {
+            let step = match step {
+                SwitcherStep::Next => "next",
+                SwitcherStep::Prev => "prev",
+                SwitcherStep::Commit => "commit",
+                SwitcherStep::Cancel => "cancel",
+            };
+            match window {
+                Some(id) => format!("switcher {step} {id}"),
+                None => format!("switcher {step}"),
+            }
+        }
+    }
+}
+
 /// One bound target back in a readable string: an action through
 /// [`action_string`], a session-managed VT-switch bind as `change-vt N`
 /// (which has no config spelling -- see `default_config_toml`'s emission).
@@ -2290,6 +2353,7 @@ pub(crate) fn bound_string(bound: &Bound) -> String {
     match bound {
         Bound::Action(action) => action_string(action),
         Bound::ChangeVt(vt) => format!("change-vt {vt}"),
+        Bound::Shell(action) => shell_action_string(*action),
     }
 }
 
@@ -2793,7 +2857,36 @@ fn parse_bind(
     if tokens.next().is_some() {
         return Err(format!("trailing text after the action in `{action_text}`"));
     }
-    let action: Action = action.into();
+    let action: Action = match Action::try_from(action) {
+        Ok(action) => action,
+        // `switcher ...` and `focus-recent N`: answered by scoot itself (see
+        // `switcher.rs`). Neither takes a flag -- a switcher step already
+        // repeats while its key is held, and nothing here may fire while
+        // locked -- and a scroll has no key to hold or release, so neither
+        // binds to one.
+        Err(shell) => {
+            if matches!(trigger, Trigger::Scroll(_)) {
+                return Err(format!(
+                    "`{}` cannot be bound to a scroll: the switcher needs a key",
+                    action_text.trim()
+                ));
+            }
+            if flags.repeat || flags.allow_when_locked {
+                tracing::warn!(
+                    bind = key,
+                    action = action_text,
+                    "`repeat`/`allow_when_locked` on `switcher` or `focus-recent` are ignored: \
+                     a switcher step repeats while held anyway, and neither fires while locked"
+                );
+            }
+            return Ok((
+                mods,
+                trigger,
+                ParsedBind::Bind(Bound::Shell(shell)),
+                BindFlags::default(),
+            ));
+        }
+    };
     // Clamped beyond parsing, loudly: holding `quit` must never end the
     // session, holding `close` must never work through every window, and
     // holding the keymap key must never stack terminals -- and layout,
@@ -2911,7 +3004,14 @@ fn parse_autostart(value: &str) -> Result<Action, String> {
     if tokens.next().is_some() {
         return Err(format!("trailing text after the action in `{value}`"));
     }
-    Ok(action.into())
+    // A switcher step or `focus-recent` at startup has no history to act
+    // on (nothing has been focused yet) and no key to release: refused.
+    Action::try_from(action).map_err(|_| {
+        format!(
+            "`{}` needs a running session and cannot autostart",
+            value.trim()
+        )
+    })
 }
 
 /// Parses a combo string (`"super+shift+t"`) into this table's `Modifiers`
@@ -5603,11 +5703,14 @@ mod tests {
 
         let mut binds = 0;
         for (mods, keysym, bound, _) in Keybindings::default().iter() {
-            let Bound::Action(action) = bound else {
-                panic!("the defaults hold no session-managed binds to emit as comments");
+            let spelling = match bound {
+                Bound::Action(action) => action_string(action),
+                Bound::Shell(action) => shell_action_string(*action),
+                Bound::ChangeVt(_) => {
+                    panic!("the defaults hold no session-managed binds to emit as comments")
+                }
             };
             let combo = combo_string(mods, keysym);
-            let spelling = action_string(action);
             assert!(
                 emitted
                     .lines()
@@ -5627,16 +5730,19 @@ mod tests {
                 tokens.next().is_none(),
                 "emitted action `{spelling}` leaves trailing text"
             );
+            let resolved = match Action::try_from(parsed) {
+                Ok(action) => Bound::Action(action),
+                Err(shell) => Bound::Shell(shell),
+            };
             assert_eq!(
-                Action::from(parsed),
-                *action,
+                resolved, *bound,
                 "emitted action `{spelling}` does not resolve back"
             );
             binds += 1;
         }
-        // "All 46 of them" (see site/src/content/docs/scoot/keybindings.md): a dropped default
+        // "All 50 of them" (see site/src/content/docs/scoot/keybindings.md): a dropped default
         // bind must fail loudly here, not just shrink the file.
-        assert_eq!(binds, 46, "a default bind was added or lost");
+        assert_eq!(binds, 50, "a default bind was added or lost");
     }
 
     /// Commented scalar values are pinned to their live defaults, not just

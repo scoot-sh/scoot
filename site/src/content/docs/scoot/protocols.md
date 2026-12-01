@@ -2204,10 +2204,11 @@ state to raise instead.
 ## Window icons (`xdg-toplevel-icon-v1`)
 
 `xdg_toplevel_icon_manager_v1` (version 1), so a client can say which icon
-belongs to its window. scoot draws no icons itself (it has no titlebars,
-taskbar or window switcher), so this exists for the two consumers outside it:
-a bar or dock showing a window list, and an agent driving the session, which
-reads the name off `scoot msg windows`' `icon` field.
+belongs to its window. scoot itself draws no icons (it has no titlebars or
+taskbar), so this exists for the consumers outside it: a bar or dock showing a
+window list, the window switcher's UI (which looks icons up by app id), and an
+agent driving the session, which reads the name off `scoot msg windows`'
+`icon` field.
 
 Two limits: no *preferred icon sizes* are advertised, since nothing in scoot
 draws an icon and so it has no size to prefer; and a client that supplies raw
