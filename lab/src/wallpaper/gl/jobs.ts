@@ -42,16 +42,16 @@ export interface ShaderJob extends GlFrame {
   /** Design px, top and bottom of the band the layer covers, and the soft edge. */
   top: number
   bottom: number
-  /** Design px, the hard left and right edges. */
-  left: number
-  right: number
+  /** Design px, the hard left and right edges (left out: the canvas's edges). */
+  left?: number
+  right?: number
   feather: number
   /** rain only: the composition's horizon, design px (its highlights lean away from it). */
   horizon?: number
-  /** rain: drop density, drop and streak size, streak count. */
-  density: number
-  size: number
-  streaks: number
+  /** rain only: drop density, drop and streak size, streak count. */
+  density?: number
+  size?: number
+  streaks?: number
   opacity: number
 }
 

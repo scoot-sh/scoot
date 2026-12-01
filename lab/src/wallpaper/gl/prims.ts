@@ -30,8 +30,8 @@ const N = (v: unknown) => v as number
  */
 export function shaderEvals(p: Params): number {
   const e = PROGRAM_EVALS[p.program as Program] ?? PROGRAM_EVALS.warp
-  const inside = e.perOctave * N(p.octaves) + (e.area ?? 0) + (e.perDensity ?? 0) * N(p.density) + (e.perStreak ?? 0) * N(p.streaks)
-  return e.fixed + inside * span(p.top, p.bottom) * span(p.left, p.right)
+  const inside = e.perOctave * N(p.octaves) + (e.area ?? 0) + (e.perDensity ?? 0) * N(p.density ?? RAIN.density) + (e.perStreak ?? 0) * N(p.streaks ?? RAIN.streaks)
+  return e.fixed + inside * span(p.top, p.bottom) * span(p.left ?? 0, p.right ?? 1)
 }
 
 /**
@@ -92,6 +92,9 @@ const lightColor = (k: keyof HourLight, help: string): ParamDef => ({ kind: "col
 /** A shape param left out of the normalized spec: its default applies, and only its shapes take it. */
 const shapeNum = (k: ShapeParam, kind: "number" | "int", min: number, max: number, help: string): ParamDef => ({ kind, min, max, default: SHAPE_PARAMS[k].default, help, absent: shapeNote(k) })
 
+/** Rain's params when a layer leaves them out (they stay out of the normalized spec: an older shader scene keeps its hash and job key). */
+export const RAIN = { density: 0.3, size: 1, streaks: 30 } as const
+
 /**
  * One worked layer per program (lab.describeCatalog lists them). Rain's
  * edges are fractions around a window's glass: set:window.tl and
@@ -132,12 +135,12 @@ export const GL_PRIMITIVES: Primitive[] = [
       lineWidth: num(0.5, 6, 1.2, "contours: line width, px at 1080p"),
       top: { kind: "pos", axis: "y", default: 0, help: "top of the band it covers" },
       bottom: { kind: "pos", axis: "y", default: 1, help: "bottom of the band" },
-      left: { kind: "pos", axis: "x", default: 0, help: "left edge of what it covers (a hard edge)" },
-      right: { kind: "pos", axis: "x", default: 1, help: "right edge of what it covers (a hard edge)" },
+      left: { kind: "pos", axis: "x", default: 0, help: "left edge of what it covers (a hard edge)", absent: "left out: the canvas's left edge" },
+      right: { kind: "pos", axis: "x", default: 1, help: "right edge of what it covers (a hard edge)", absent: "left out: the canvas's right edge" },
       feather: num(0, 600, 0, "soft edge at the band's top and bottom, px"),
-      density: num(0, 1, 0.3, "rain: how many cells of the glass hold a drop (calm at 0.3)"),
-      size: num(0.4, 2.5, 1, "rain: drop and streak size (1: drops about 7 to 16 px across at 1080p)"),
-      streaks: int(0, 48, 30, "rain: trails running down the glass"),
+      density: { ...num(0, 1, RAIN.density, "rain: how many cells of the glass hold a drop (calm at 0.3)"), absent: "left out: 0.3 (rain only)" },
+      size: { ...num(0.4, 2.5, RAIN.size, "rain: drop and streak size (1: drops about 7 to 16 px across at 1080p)"), absent: "left out: 1 (rain only)" },
+      streaks: { ...int(0, 48, RAIN.streaks, "rain: trails running down the glass"), absent: "left out: 30 (rain only)" },
       opacity: num(0, 1, 1, "opacity"),
     },
     check: (p) => {
@@ -172,14 +175,12 @@ export const GL_PRIMITIVES: Primitive[] = [
         lineWidth: N(p.lineWidth) * (fr.w / 1920),
         top: e.y(p.top),
         bottom: e.y(p.bottom),
-        left: e.x(p.left),
-        right: e.x(p.right),
+        // Left and right only when named, rain's own params only for rain: an
+        // older shader scene's job (and so its bitmap's key) stays as it was.
+        ...(p.left !== undefined ? { left: e.x(p.left) } : {}),
+        ...(p.right !== undefined ? { right: e.x(p.right) } : {}),
         feather: N(p.feather),
-        // Rain alone reads the horizon: the other programs' jobs (and so their bitmaps' keys) stay as they were.
-        ...(p.program === "rain" ? { horizon: e.c.horizon } : {}),
-        density: N(p.density),
-        size: N(p.size),
-        streaks: N(p.streaks),
+        ...(p.program === "rain" ? { horizon: e.c.horizon, density: N(p.density ?? RAIN.density), size: N(p.size ?? RAIN.size), streaks: N(p.streaks ?? RAIN.streaks) } : {}),
         opacity: N(p.opacity),
       }
       return embed(e, e.gl(job))

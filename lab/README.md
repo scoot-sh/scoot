@@ -789,7 +789,7 @@ after the looks' own scenes, `lab.presetScene(name)` returns one, and the
 File tab's **Generate wallpaper** menu offers them. Composing one into a
 look and exporting it is how it reaches scoot, as that look's WebP;
 `node scripts/wallpapers.cjs --scenes DIR` bakes each under afterglow and
-linen. [LOOKS.md](LOOKS.md#the-scene-library) describes the fourteen there today.
+linen. [LOOKS.md](LOOKS.md#the-scene-library) describes the fifteen there today.
 
 A typical session (WebMCP tool names in brackets):
 

@@ -9941,8 +9941,7 @@
                 ]
               },
               "left": {
-                "description": "left edge of what it covers (a hard edge)",
-                "default": 0,
+                "description": "left edge of what it covers (a hard edge); left out: the canvas's left edge",
                 "anyOf": [
                   {
                     "type": "number",
@@ -10027,8 +10026,7 @@
                 ]
               },
               "right": {
-                "description": "right edge of what it covers (a hard edge)",
-                "default": 1,
+                "description": "right edge of what it covers (a hard edge); left out: the canvas's right edge",
                 "anyOf": [
                   {
                     "type": "number",
@@ -10120,22 +10118,19 @@
                 "maximum": 600
               },
               "density": {
-                "description": "rain: how many cells of the glass hold a drop (calm at 0.3)",
-                "default": 0.3,
+                "description": "rain: how many cells of the glass hold a drop (calm at 0.3); left out: 0.3 (rain only)",
                 "type": "number",
                 "minimum": 0,
                 "maximum": 1
               },
               "size": {
-                "description": "rain: drop and streak size (1: drops about 7 to 16 px across at 1080p)",
-                "default": 1,
+                "description": "rain: drop and streak size (1: drops about 7 to 16 px across at 1080p); left out: 1 (rain only)",
                 "type": "number",
                 "minimum": 0.4,
                 "maximum": 2.5
               },
               "streaks": {
-                "description": "rain: trails running down the glass",
-                "default": 30,
+                "description": "rain: trails running down the glass; left out: 30 (rain only)",
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 48
