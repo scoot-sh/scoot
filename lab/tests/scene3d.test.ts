@@ -17,7 +17,7 @@ import { buildScene, sceneCounts } from "../src/wallpaper/gl/scene3d/build"
 import { SCENE3D_LIMITS } from "../src/wallpaper/gl/scene3d/layer"
 import { bytesHash, catmullRom, MeshBuilder, roundedRect, type PropMesh, type Vec3 } from "../src/wallpaper/gl/scene3d/mesh"
 import { buildProp, propCounts, propLayout, PROPS } from "../src/wallpaper/gl/scene3d/props/index"
-import { clip, keyDirection, nodeCorners, sceneModel, solveView, toScreen, windowSource } from "../src/wallpaper/gl/scene3d/view"
+import { clip, keyDirection, nodeCorners, sceneModel, shadowOutside, solveView, toScreen, windowSource } from "../src/wallpaper/gl/scene3d/view"
 import { SCENES } from "../src/wallpaper/library"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -313,7 +313,7 @@ describe("scene3d validation", () => {
       [{ ...base, nodes: [{ kind: "turntable", scale: 2 }] }, "layers[0].nodes[0].scale: must be 0.7 to 1.3"],
       [{ ...base, nodes: [{ kind: "turntable", at: [0, 0] }] }, "layers[0].nodes[0].at: must be [x, y, z] numbers"],
       [{ ...base, nodes: [{ kind: "turntable", glsl: "x" }] }, "layers[0].nodes[0].glsl: unknown key for a node"],
-      [{ ...base, nodes: [{ kind: "turntable", id: "a" }, { kind: "records", id: "a" }] }, 'layers[0].nodes[1].id: "a" is used by an earlier node'],
+      [{ ...base, nodes: [{ kind: "turntable", id: "a" }, { kind: "records", id: "a" }] }, 'layers[0].nodes[1].id: "a" names both nodes[0] (its id) and this node (its id)'],
       [{ ...base, nodes: [{ kind: "turntable", id: "Bad Id" }] }, "layers[0].nodes[0].id: must be a name"],
       [{ ...base, set: { window: {} } }, "layers[0].set.window: needs a wall to sit in"],
       [{ ...base, light: { bands: 2 } }, "layers[0].light.bands: must be 0 (smooth) or 3 to 6"],
@@ -350,7 +350,9 @@ describe("scene3d validation", () => {
     expect(behind).toContain("behind the camera")
     expect(errorsOf(minimal([base]))).toBe("")
   })
-  it("enforces its caps on triangles, AO proxies and the AO bake (lowered here: no prop in the registry reaches them yet)", () => {
+  // Lowered here: 24 of today's heaviest props stay under the triangle and
+  // proxy caps, and the raster budget refuses an AO bake before its cap.
+  it("enforces its caps on triangles, AO proxies and the AO bake", () => {
     const limits = SCENE3D_LIMITS as { -readonly [K in keyof typeof SCENE3D_LIMITS]: number }
     const saved = { ...limits }
     try {
@@ -456,6 +458,42 @@ describe("anchors", () => {
   it("name a second node of a kind kind-2, or by its id", () => {
     const layer = { ...example(), nodes: [{ kind: "records", at: [0.3, 0, 0] }, { kind: "records", at: [-0.3, 0, 0] }, { kind: "turntable", id: "deck", at: [0, 0, -0.1] }] }
     expect(errorsOf(minimal([layer, { type: "glow", x: "prop:records-2.top", y: "prop:deck.needle" }]))).toBe("")
+  })
+})
+
+describe("review fixes", () => {
+  it("refuses an id that collides with another node's default name, either way round", () => {
+    const base = example()
+    const one = errorsOf(minimal([{ ...base, nodes: [{ kind: "records", id: "records-2" }, { kind: "records" }, { kind: "records" }] }]))
+    expect(one).toContain('layers[0].nodes[2].id: "records-2" names both nodes[0] (its id) and this node (by default')
+    const two = errorsOf(minimal([{ ...base, nodes: [{ kind: "records" }, { kind: "records", id: "records" }] }]))
+    expect(two).toContain('layers[0].nodes[1].id: "records" names both nodes[0] (by default')
+    // Distinct names validate, and each anchor resolves to its own node.
+    expect(errorsOf(minimal([{ ...base, nodes: [{ kind: "records", id: "stack" }, { kind: "records" }, { kind: "records" }] }]))).toBe("")
+  })
+  it("lights the props with the default key when the set has no window", () => {
+    const l = validateSpec(minimal([{ type: "scene3d", nodes: [{ kind: "turntable" }], camera: { eye: [0.3, 1.2, 1.4], look: [0, 0.85, 0] } }])).spec!.layers[0]!
+    const m = sceneModel(l, 1)
+    expect(m.set.wall).not.toBeNull()
+    expect(m.set.window).toBeNull()
+    const L = keyDirection(m)
+    // From the room's side of the wall, above the desk: the wall casts no shade on the subject.
+    expect(L[2]).toBeGreaterThan(0)
+    expect(L[1]).toBeGreaterThan(0)
+    expect(shadowOutside(m, L)).toBe(1)
+    // The subject's top faces it: the key adds light (n . L > 0 for an upward face).
+    expect(L[1]).toBeGreaterThan(0.3)
+  })
+  it("refuses null params and a null camera kind, as the schema does", () => {
+    expect(errorsOf(minimal([{ ...example(), nodes: [{ kind: "turntable", params: null }] }]))).toContain("layers[0].nodes[0].params: must be an object")
+    expect(errorsOf(minimal([{ ...example(), camera: { kind: null } }]))).toContain("layers[0].camera.kind: must be perspective or ortho")
+  })
+  it("warns, never refuses, when a prop runs off the canvas's side", () => {
+    const v = validateSpec(minimal([{ ...example(), nodes: [{ kind: "turntable" }, { kind: "records", id: "far", at: [3, 0, 0] }] }]))
+    expect(v.errors).toEqual([])
+    expect(v.warnings.join("\n")).toContain("layers[0].nodes[1] (far): runs off the right edge")
+    const side = SCENES.find((s) => s.name === "side-b")!
+    expect(validateSpec(side.scene).warnings).toEqual([])
   })
 })
 

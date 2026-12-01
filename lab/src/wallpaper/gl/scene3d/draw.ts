@@ -32,7 +32,7 @@ import { buildScene } from "./build.ts"
 import type { Scene3dJob } from "./job.ts"
 import { add, cross, dot, norm, scale, sub, type Vec3 } from "./mesh.ts"
 import { DEPTH_FRAGMENT, DEPTH_VERTEX, SCENE_FRAGMENT, SCENE_VERTEX } from "./shaders.ts"
-import { keyDirection, nodeCorners, solveView, type SceneModel } from "./view.ts"
+import { keyDirection, nodeCorners, shadowOutside, solveView, type SceneModel } from "./view.ts"
 
 export const SHADOW_SIZE = 2048
 
@@ -233,6 +233,7 @@ export function drawScene3d(r: WebGLRenderer, job: Scene3dJob) {
       r.setRenderTarget(target)
       r.clear()
       r.render(scene, dummy)
+      // Back on the default framebuffer (the finally does it too, if this throws).
       r.setRenderTarget(null)
     }
     const view = solveView(m, job.W / job.H, job.anchorX === null ? null : (job.anchorX / job.W) * 2 - 1)
@@ -258,7 +259,7 @@ export function drawScene3d(r: WebGLRenderer, job: Scene3dJob) {
     set("uShadowDepth", shadow?.depth ?? 0)
     set("uShadowOn", shadow ? 1 : 0)
     // Outside the fitted map: in the wall's shade when the light comes from behind a wall, lit otherwise.
-    set("uShadowOutside", m.set.wall && L[2] < 0 ? 0 : 1)
+    set("uShadowOutside", shadowOutside(m, L))
     set("uFill", win ? l.fill : 0)
     set("uWin", (win ?? [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]).map(vec3))
     set("uHasWin", win ? 1 : 0)
@@ -283,6 +284,7 @@ export function drawScene3d(r: WebGLRenderer, job: Scene3dJob) {
     scene.add(mesh)
     r.render(scene, dummy)
   } finally {
+    r.setRenderTarget(null)
     geometry.dispose()
   }
 }

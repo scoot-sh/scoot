@@ -12,7 +12,7 @@ import { embed } from "../prims.ts"
 import { sceneCounts } from "./build.ts"
 import type { Scene3dJob } from "./job.ts"
 import { SCENE3D_LIMITS, SCENE3D_PARAMS } from "./layer.ts"
-import { anchorNames, frameErrors, projectAnchors, sceneModel, solveView, subjectOnScreen, type SceneModel } from "./view.ts"
+import { anchorNames, frameErrors, frameWarnings, projectAnchors, sceneModel, solveView, subjectOnScreen, type SceneModel } from "./view.ts"
 import { SET_PARTS } from "./set.ts"
 import { PROP_BY_KIND } from "./props/index.ts"
 
@@ -52,7 +52,7 @@ function view(p: Params, ctx: LayerContext): { m: SceneModel; v: ReturnType<type
 
 export const SCENE3D_PRIMITIVE: Primitive = {
   type: "scene3d",
-  help: `A lit 3D still in one WebGL bitmap: a camera (perspective or ortho) trucked so the subject prop lands on \`anchor\`, a room (desk, wall, floor, a window whose clear glass shows the layers before this one: the look's own sky), props from the registry (nodes: kind, at, yaw, params, roles), one key light with a soft shadow, the window's fill, hemisphere ambient, baked contact AO, poster bands and split-tone warmth. Exports its props' screen points as anchors for every layer (x: "prop:turntable.spindle", "set:window"). Caps: ${SCENE3D_LIMITS.nodes} nodes, ${SCENE3D_LIMITS.tris} triangles, ${SCENE3D_LIMITS.proxies} AO proxies; no prop may reach the top ${SCENE3D_LIMITS.band * 100}% (the bar band). At most 2 GL layers.`,
+  help: `A lit 3D still in one WebGL bitmap: a camera (perspective or ortho) trucked so the subject prop lands on \`anchor\`, a room (desk, wall, floor, a window whose clear glass shows the layers drawn before this one: the scene's own sky), props from the registry (nodes: kind, at, yaw, params, roles), one key light with a soft shadow, the window's fill, hemisphere ambient, baked contact AO, poster bands and split-tone warmth. Exports its props' screen points as anchors for every layer (x: "prop:turntable.spindle", "set:window"). Caps: ${SCENE3D_LIMITS.nodes} nodes, ${SCENE3D_LIMITS.tris} triangles, ${SCENE3D_LIMITS.proxies} AO proxies; no prop may reach the top ${SCENE3D_LIMITS.band * 100}% (the bar band). At most 2 GL layers.`,
   cost: "expensive",
   gl: true,
   params: SCENE3D_PARAMS,
@@ -66,11 +66,16 @@ export const SCENE3D_PRIMITIVE: Primitive = {
     const { m, v } = view(p, ctx)
     const c = sceneCounts(m)
     if (c.tris > SCENE3D_LIMITS.tris) errors.push(`nodes: too many triangles: ${c.tris}, at most ${SCENE3D_LIMITS.tris} (fewer or simpler props)`)
-    if (c.proxies > SCENE3D_LIMITS.proxies) errors.push(`nodes: too many AO proxies: ${c.proxies}, at most ${SCENE3D_LIMITS.proxies} (fewer props; a fan of records adds one per sleeve)`)
+    if (c.proxies > SCENE3D_LIMITS.proxies) errors.push(`nodes: too many AO proxies: ${c.proxies}, at most ${SCENE3D_LIMITS.proxies} (fewer props: each declares one or more)`)
     if (aoPairs(c) > SCENE3D_LIMITS.aoPairs) errors.push(`nodes: the AO bake is too large: ${c.verts} vertices x ${c.proxies} proxies, at most ${SCENE3D_LIMITS.aoPairs} pairs (fewer props, or a smaller desk)`)
     if (m.subject < 0 && !m.set.desk && !m.set.wall && !m.set.floor) errors.push("nodes: the scene is empty (no node and no set)")
     for (const e of frameErrors(m, v, ctx.comp.W, ctx.comp.H)) errors.push(e)
     return errors
+  },
+  warnFramed(p, ctx) {
+    if (typeof p.anchor === "string" && /^(prop|set):/.test(p.anchor)) return []
+    const { m, v } = view(p, ctx)
+    return frameWarnings(m, v, ctx.comp.W, ctx.comp.H)
   },
   anchors(p, ctx) {
     const { m, v } = view(p, ctx)

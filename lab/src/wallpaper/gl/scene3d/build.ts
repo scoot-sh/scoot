@@ -32,8 +32,22 @@ const rgb = (hex: string): Vec3 => {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]
 }
 
-/** Exact vertex and triangle counts of the set and every node (the validator's caps and cost). */
+/** The last few models' counts: one validation asks twice (the raster cost and the caps), the lab on every edit. */
+const COUNTS = new Map<string, { verts: number; tris: number; proxies: number }>()
+
+/** Exact vertex and triangle counts of the set and every node (the validator's caps and cost). Memoized on the geometry. */
 export function sceneCounts(m: SceneModel): { verts: number; tris: number; proxies: number } {
+  // Everything the counts read: the set, every node (the subject's place centers the wall's fine grid).
+  const key = JSON.stringify([m.set, m.nodes, m.subject])
+  const hit = COUNTS.get(key)
+  if (hit) return { ...hit }
+  const c = countScene(m)
+  if (COUNTS.size >= 16) COUNTS.delete(COUNTS.keys().next().value as string)
+  COUNTS.set(key, c)
+  return { ...c }
+}
+
+function countScene(m: SceneModel): { verts: number; tris: number; proxies: number } {
   const b = new MeshBuilder(true)
   buildSet(m.set, b, setFocusX(m))
   let verts = b.verts

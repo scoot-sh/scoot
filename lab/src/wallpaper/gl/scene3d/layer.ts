@@ -66,7 +66,7 @@ export const WINDOW: Fields = {
   frame: { kind: "color", default: "ink", help: "the frame, mullions and sill" },
   sill: { kind: "bool", default: true, help: "a sill under the opening" },
   depth: num(0.02, 0.4, 0.14, "how deep the opening runs into the wall (its reveal)"),
-  glass: { kind: "enum", options: ["clear"], default: "clear", help: "clear: nothing drawn, the layers before this one show through (the look's own sky)" },
+  glass: { kind: "enum", options: ["clear"], default: "clear", help: "clear: nothing drawn, so the layers drawn before this one show through (the scene's own sky)" },
 }
 export const SET: Fields = {
   desk: { kind: "object", fields: DESK, nullable: true, help: "a desk; null for none" },
@@ -77,7 +77,7 @@ export const SET: Fields = {
 
 export const KEY: Fields = {
   from: { kind: "enum", options: ["window", "angle"], default: "window", help: "window: from the center of the pane nearest the window's center toward the subject (from azimuth and elevation when the set has no window); angle: from azimuth and elevation" },
-  azimuth: num(-180, 180, 30, "angle: the light's direction around the vertical, degrees (0: from behind the scene, backlit)"),
+  azimuth: num(-180, 180, 150, "angle: the light's direction around the vertical, degrees (0: from behind the scene, backlit, which a wall blocks; 180: from the camera's side). The default comes from the front right, so with no window the key lights the props"),
   elevation: num(2, 90, 30, "angle: the light's height, degrees"),
   color: { kind: "color", default: "glow", help: "the key light's tint" },
   strength: num(0, 2, 1, "the key light's strength"),
@@ -124,6 +124,22 @@ const NODE_KEYS = ["kind", ...Object.keys(NODE), "params", "roles"]
 const propParams = (def: PropDef): Fields => def.params as Fields
 const propRoles = (def: PropDef): Fields => Object.fromEntries(def.parts.map((part) => [part.name, { kind: "color", default: part.role, help: part.help } as Field]))
 
+/**
+ * Every node's id: its own, or its kind for the first unnamed node of that
+ * kind, then kind-2, kind-3 (counting only the unnamed ones). The model
+ * (view.ts) names nodes with this, and the validator refuses a repeat.
+ */
+export function nodeIds(nodes: readonly Record<string, unknown>[]): string[] {
+  const counts = new Map<string, number>()
+  return nodes.map((n) => {
+    if (typeof n.id === "string") return n.id
+    const kind = String(n.kind)
+    const k = (counts.get(kind) ?? 0) + 1
+    counts.set(kind, k)
+    return k === 1 ? kind : `${kind}-${k}`
+  })
+}
+
 /** Check one node: its kind picks its params and roles. */
 function checkNode(v: unknown, path: string, err: Err): Record<string, unknown> | undefined {
   if (!isPlain(v)) return err(path, "must be an object") as undefined
@@ -137,7 +153,7 @@ function checkNode(v: unknown, path: string, err: Err): Record<string, unknown> 
   for (const k of Object.keys(v)) if (!NODE_KEYS.includes(k)) bad(`${path}.${k.slice(0, 40)}`, `unknown key for a node (allowed: ${NODE_KEYS.join(", ")})`)
   const { kind: _k, params: _p, roles: _r, ...rest } = v
   const own = checkObject(NODE, rest, path, bad)
-  const params = checkObject(propParams(def), v.params ?? {}, `${path}.params`, bad)
+  const params = checkObject(propParams(def), v.params === undefined ? {} : v.params, `${path}.params`, bad)
   const roles: Record<string, unknown> = {}
   if (v.roles !== undefined) {
     if (!isPlain(v.roles)) bad(`${path}.roles`, "must be an object of part → color")
@@ -156,7 +172,7 @@ function checkNode(v: unknown, path: string, err: Err): Record<string, unknown> 
 
 function checkCamera(v: unknown, path: string, err: Err): Record<string, unknown> | undefined {
   if (!isPlain(v)) return err(path, 'must be { "kind": "perspective", fov, eye, look } or { "kind": "ortho", azimuth, elevation, zoom, look }') as undefined
-  const kind = v.kind ?? "perspective"
+  const kind = v.kind === undefined ? "perspective" : v.kind
   if (kind !== "perspective" && kind !== "ortho") return err(`${path}.kind`, "must be perspective or ortho") as undefined
   const { kind: _, ...rest } = v
   const out = checkObject(kind === "ortho" ? ORTHO : PERSPECTIVE, rest, path, err)
@@ -196,12 +212,18 @@ function checkNodes(v: unknown, path: string, err: Err): unknown[] | undefined {
     if (r) out.push(r)
   })
   if (!ok) return undefined
-  // Ids name exported anchors: each once.
-  const ids = new Set<string>()
-  for (const [i, n] of (out as Record<string, unknown>[]).entries()) {
-    if (typeof n.id !== "string") continue
-    if (ids.has(n.id)) return err(`${path}[${i}].id`, `"${n.id}" is used by an earlier node`) as undefined
-    ids.add(n.id)
+  // Ids name exported anchors: each once, given or implicit (kind, kind-2, ...).
+  const nodes = out as Record<string, unknown>[]
+  const ids = nodeIds(nodes)
+  const first = new Map<string, number>()
+  for (const [i, id] of ids.entries()) {
+    const j = first.get(id)
+    if (j === undefined) {
+      first.set(id, i)
+      continue
+    }
+    const how = (k: number) => (typeof nodes[k]!.id === "string" ? "its id" : "by default: its kind, then kind-2, kind-3")
+    return err(`${path}[${i}].id`, `"${id}" names both nodes[${j}] (${how(j)}) and this node (${how(i)}): give one of them another id`) as undefined
   }
   return out
 }

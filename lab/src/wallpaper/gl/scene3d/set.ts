@@ -2,7 +2,7 @@
 // its edges and legs), a back wall with an optional window hole (its
 // reveal, frame, mullions and sill), and a floor. The window's glass is
 // nothing at all: the hole stays transparent in the bitmap, so the layers
-// before the scene3d layer (a look's own sky and sun) are the view outside.
+// before the scene3d layer (the scene's own sky and sun) are the view outside.
 // Pure: the same calls count (validator) and build (renderer).
 
 import { SURF, type MeshBuilder } from "./mesh.ts"

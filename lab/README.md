@@ -609,8 +609,10 @@ baked contact occlusion. Meters, y up; the wall stands behind, toward -z.
   `{ "kind": "ortho", azimuth, elevation, zoom, look }` (elevation 90 is a
   flat lay; the frame is 1.5 / zoom meters tall). The camera then trucks
   sideways so the subject's center lands on **`anchor`** (`focus` by
-  default), so the same scene re-aims itself for a left, center or right
-  composition.
+  default) in every composition. The rest of the room moves with it, so
+  a prop can run off a side in another composition or on a 16:10 screen:
+  `lab.validateWallpaper` warns when one leaves the canvas at 1920x1080 or
+  1280x800.
 - **`set`**: `desk` (`x`, `z`, `w`, `d`, `y`, `thick`, `top`, `edge`,
   `grain`, `legs`), `wall` (`z`, `color`), `floor` (`color`) and `window`
   (`x`, `y`, `w`, `h`, `mullions: [vertical, horizontal]`, `frame`, `sill`,

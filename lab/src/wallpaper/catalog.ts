@@ -157,6 +157,8 @@ export interface Primitive {
    * errors, the layer's path prepended.
    */
   checkFramed?: (p: Params, ctx: LayerContext) => string[]
+  /** Warnings that need the composition (a scene3d prop running off the canvas): `param: message`. */
+  warnFramed?: (p: Params, ctx: LayerContext) => string[]
   /** Named points the layer exports to every layer of the scene, in design px. */
   anchors?: (p: Params, ctx: LayerContext) => Record<string, [number, number]>
   /** The names anchors() exports (the validator's reference check; no projection). */

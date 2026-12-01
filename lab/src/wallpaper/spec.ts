@@ -385,6 +385,7 @@ export function validateSpec(input: unknown): SpecResult {
   // Checks across a layer's params (a scene3d layer's caps and framing, at
   // the reference 1920x1080 output), and every exported anchor a position
   // names: it must come from some scene3d layer (before or after it).
+  const framed: string[] = []
   if (!errors.length) {
     const comp = composition(defaultGeometry(1920, 1080), horizon as number, composition_ as SceneComposition | undefined)
     const exported = new Set<string>()
@@ -402,6 +403,19 @@ export function validateSpec(input: unknown): SpecResult {
         err(`layers[${i}].${e.slice(0, cut)}`, e.slice(cut + 2))
       }
       for (const name of prim.anchorNames?.(l) ?? []) exported.add(name)
+      // Framing warnings at the reference output and at 16:10 (a laptop), where the same design width is taller.
+      if (prim.warnFramed)
+        for (const [w, h] of [
+          [1920, 1080],
+          [1280, 800],
+        ] as const) {
+          const c = composition(defaultGeometry(w, h), horizon as number, composition_ as SceneComposition | undefined)
+          try {
+            for (const e of prim.warnFramed(l, { comp: c, seed: seedOf, x: (v) => resolvePos(v, "x", c) })) framed.push(`layers[${i}].${e} at ${w}x${h}`)
+          } catch {
+            /* the errors above say why */
+          }
+        }
     })
     layers.forEach((l, i) => {
       const prim = PRIMITIVE_BY_TYPE.get(l.type)!
@@ -432,6 +446,7 @@ export function validateSpec(input: unknown): SpecResult {
     const kc = keepClearRules(layers, comp, keepClear ?? { bar: KEEP_CLEAR.bar, margin: KEEP_CLEAR.margin.default })
     for (const e of kc.errors) err(e.at, e.message)
     for (const w of kc.warnings) warnings.push(`${w.at}: ${w.message}`)
+    warnings.push(...framed)
   }
   if (errors.length) return { spec: null, errors, elements: Math.round(elements), raster, warnings: [] }
   const spec: SceneSpec = { version: 1, seed: seed as number, grain: grain as number, horizon: horizon as number, pin, layers }
@@ -580,7 +595,7 @@ export function describeCatalog() {
     version: SPEC_VERSION,
     limits: LIMITS,
     raster: `Raster cost is budgeted in full-canvas filter passes (at most ${LIMITS.raster}; one Gaussian blur over the whole 1920x1080 canvas is 1). Each paint costs the share of the canvas it covers times: blur ${COST.blur} (its box grown by 3 std deviations a side), drop shadow ${COST.shadow}, noise texture ${COST.noise}, mask ${COST.mask} (by its region: a pattern's fade and a sun's bands mask the whole canvas), offscreen group ${COST.layer}, pattern ${COST.pattern}, gradient ${COST.gradient}, solid fill ${COST.fill}; each element adds ${COST.element.toPrecision(2)} and the canvas ${COST.base}. A WebGL layer costs ${COST.gl} for its bitmap plus its draw: a shader ${COST.shaderEval} per noise evaluation per pixel (its program's fixed shading over the canvas, plus its evaluations per octave times octaves over the band it covers), a terrain3d ${COST.terrainPixel} for its raster plus ${COST.terrainVertex.toPrecision(2)} per vertex and ${COST.terrainNoise.toPrecision(2)} per vertex and noise evaluation ((detail + 1)^2 vertices; mountains and mesas take one evaluation per octave, twice with ridged noise, dunes octaves plus 2, snowfield one per octave), plus, when hour is golden or blue, ${COST.terrainLight} for its lit raster and ${COST.terrainShadow.toPrecision(2)} per vertex for the shadow bake (with shadows above 0), all times 1 + ${COST.terrainSteep} per unit of steepness past 0.7 (the overdraw of steep land: amp / scale, amp / (0.6 scale) for mesas, whose caps stand at amp, amp / wavelength for dunes); a wireframe costs 1.2 times. The framing (camera, horizon, depth, fov, plains) is priced at its costliest, whatever it is. Measured worst, on SwiftShader on a quiet machine: about 1.18x the budget's reference, from moderate steepness (amp / scale 2 to 3) at the highest detail the budget allows under a low camera (the fuzz bound is 1.25); the 2 s ceiling is the backstop. A mirroring water layer doubles the whole total before it. lab.validateWallpaper reports a spec's \`raster\`.`,
-    scene3d: `A scene3d layer is a lit 3D still in one GL bitmap. camera: perspective { fov, eye, look } or ortho { azimuth, elevation, zoom, look }, in meters (y up; the wall stands behind, toward -z); the camera trucks sideways so the subject node's center lands on \`anchor\` (focus by default), so a left, center or right composition re-aims it. set: desk, wall, floor, window (clear glass: the layers before the scene3d layer are the view outside, so paint the look's sky and sun first and aim them at "set:window"). nodes: props from \`props\` below, each { kind, at: [x, y above the desk, z], yaw, scale 0.7..1.3, seed, vary 0..1, subject, material (lit, toon, flat, emissive), params, roles: part -> color }. light: key { from: window | angle, color, strength, softness }, fill, ambient { sky, ground, strength }, lamp, ao, bands (0 or 3..6), warmth, shadow. Every node exports anchors for every layer: "prop:<id>" (its center) and "prop:<id>.<anchor>" (id defaults to its kind, then kind-2), plus "set:window"; use them as x or y ({ "at": "prop:turntable.needle", "d": 0.01 } too). Caps: ${SCENE3D_LIMITS.nodes} nodes, ${SCENE3D_LIMITS.tris} triangles, ${SCENE3D_LIMITS.proxies} AO proxies, ${SCENE3D_LIMITS.aoPairs} AO vertex-proxy pairs; no prop may reach the top ${SCENE3D_LIMITS.band * 100}% of the canvas (the bar band) or sit behind the camera (checked at 1920x1080). Cost: ${COST.gl} for its bitmap, ${COST.scene3dPixel} for its raster, ${COST.scene3dShadow} for its shadow pass, ${COST.tri.toPrecision(2)} per triangle and ${COST.aoPair.toPrecision(2)} per AO vertex-proxy pair.`,
+    scene3d: `A scene3d layer is a lit 3D still in one GL bitmap. camera: perspective { fov, eye, look } or ortho { azimuth, elevation, zoom, look }, in meters (y up; the wall stands behind, toward -z); the camera trucks sideways so the subject node's center lands on \`anchor\` (focus by default) whatever the composition; the room moves with it, so check each composition's framing (lab.validateWallpaper warns when a prop runs off the canvas at 1920x1080 or 1280x800). set: desk, wall, floor, window (clear glass: the layers before the scene3d layer are the view outside, so paint the look's sky and sun first and aim them at "set:window"). nodes: props from \`props\` below, each { kind, at: [x, y above the desk, z], yaw, scale 0.7..1.3, seed, vary 0..1, subject, material (lit, toon, flat, emissive), params, roles: part -> color }. light: key { from: window | angle, color, strength, softness }, fill, ambient { sky, ground, strength }, lamp, ao, bands (0 or 3..6), warmth, shadow. Every node exports anchors for every layer: "prop:<id>" (its center) and "prop:<id>.<anchor>" (id defaults to its kind, then kind-2), plus "set:window"; use them as x or y ({ "at": "prop:turntable.needle", "d": 0.01 } too). Caps: ${SCENE3D_LIMITS.nodes} nodes, ${SCENE3D_LIMITS.tris} triangles, ${SCENE3D_LIMITS.proxies} AO proxies, ${SCENE3D_LIMITS.aoPairs} AO vertex-proxy pairs; no prop may reach the top ${SCENE3D_LIMITS.band * 100}% of the canvas (the bar band) or sit behind the camera (checked at 1920x1080). Cost: ${COST.gl} for its bitmap, ${COST.scene3dPixel} for its raster, ${COST.scene3dShadow} for its shadow pass, ${COST.tri.toPrecision(2)} per triangle and ${COST.aoPair.toPrecision(2)} per AO vertex-proxy pair.`,
     props: describeProps((def) => {
       const p = Object.fromEntries(Object.entries(def.params).map(([k, d]) => [k, d.default]))
       return propCounts(def, p, propLayout(def, p, 1, 0.5)).tris

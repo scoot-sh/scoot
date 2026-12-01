@@ -14,7 +14,7 @@ import { add, cross, dot, norm, scale, sub, type Vec3 } from "./mesh.ts"
 import { PROP_BY_KIND, propLayout, type PropDef } from "./props/index.ts"
 import type { Bounds } from "./props/types.ts"
 import type { DeskSet, SetGeometry, WindowSet } from "./set.ts"
-import { SCENE3D_LIMITS } from "./layer.ts"
+import { nodeIds, SCENE3D_LIMITS } from "./layer.ts"
 
 export type Camera = { kind: "perspective"; fov: number; eye: Vec3; look: Vec3 } | { kind: "ortho"; azimuth: number; elevation: number; zoom: number; look: Vec3 }
 
@@ -57,16 +57,11 @@ export function sceneModel(p: Params, layerSeed: number): SceneModel {
     window: win ? ({ ...(win as object), mullions: [...(win.mullions as number[])] } as unknown as WindowSet) : null,
   }
   const support = desk ? desk.y : 0
-  const counts = new Map<string, number>()
   const raw = p.nodes as Record<string, unknown>[]
+  const ids = nodeIds(raw)
   const nodes: ModelNode[] = raw.map((n, i) => {
     const kind = n.kind as string
-    let id = n.id as string | undefined
-    if (id === undefined) {
-      const k = (counts.get(kind) ?? 0) + 1
-      counts.set(kind, k)
-      id = k === 1 ? kind : `${kind}-${k}`
-    }
+    const id = ids[i]!
     const at = n.at as Vec3
     return {
       kind,
@@ -172,6 +167,13 @@ export function windowSource(m: SceneModel): Vec3 | null {
     }
   return best
 }
+
+/**
+ * What the key's shadow lookup answers outside its fitted map: in the
+ * wall's shade when the light comes from behind a wall (only the window
+ * lets it in), lit otherwise.
+ */
+export const shadowOutside = (m: SceneModel, L: Vec3) => (m.set.wall && L[2] < 0 ? 0 : 1)
 
 /** The unit direction toward the key light. */
 export function keyDirection(m: SceneModel): Vec3 {
@@ -320,7 +322,7 @@ export function anchorNames(m: SceneModel): string[] {
   return out
 }
 
-/** Every exported anchor in design px (a point behind the camera lands on the subject's x, the canvas's middle height). */
+/** Every exported anchor in design px (a point behind the camera lands at the canvas's center; the validator refuses props behind it). */
 export function projectAnchors(m: SceneModel, v: View, W: number, H: number): Record<string, [number, number]> {
   const out: Record<string, [number, number]> = {}
   const put = (name: string, p: Vec3) => {
@@ -351,6 +353,24 @@ export function subjectOnScreen(m: SceneModel, v: View, W: number, H: number): {
     x1 = Math.max(x1, s[0])
   }
   return { x: c[0], y: c[1], half: (x1 - x0) / 2 }
+}
+
+/** Props whose projected bounds leave the canvas on the left or right (a warning: the subject third can still read, but a prop is cut). */
+export function frameWarnings(m: SceneModel, v: View, W: number, H: number): string[] {
+  const out: string[] = []
+  m.nodes.forEach((n, i) => {
+    let x0 = Infinity
+    let x1 = -Infinity
+    for (const p of nodeCorners(n)) {
+      const s = toScreen(v, p, W, H)
+      if (!s) return
+      x0 = Math.min(x0, s[0])
+      x1 = Math.max(x1, s[0])
+    }
+    const side = x0 < 0 && x1 > W ? "both edges" : x0 < 0 ? "the left edge" : x1 > W ? "the right edge" : null
+    if (side) out.push(`nodes[${i}] (${n.id}): runs off ${side} by ${Math.round(Math.max(-x0, x1 - W))} px`)
+  })
+  return out
 }
 
 /** Why a model's framing is refused: a prop behind the camera or reaching into the bar band (the top SCENE3D_LIMITS.band of the canvas). */
