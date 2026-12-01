@@ -40,6 +40,7 @@ use std::time::{Duration, Instant};
 
 use scoot_rt::print::warn;
 use scootui::density::Scale;
+use scootui::frost::{Frost, layer_place};
 use scootui::output::Size;
 use scootui::paint::{Pad, Shadow};
 use scootui::text::Text;
@@ -57,6 +58,7 @@ use crate::model::history::History;
 use crate::model::schedule::Schedule;
 use crate::view::clock::Wall;
 use crate::view::dev::Dev;
+use crate::view::under::{Flat, Under};
 
 /// How far the panel slides in from the bar's edge, logical pixels.
 pub const SLIDE: f32 = 12.0;
@@ -138,8 +140,11 @@ struct Built {
 }
 
 /// What the kept chrome was painted for: the buffer's size, the shadow's
-/// key (scale, frame size, radius) and the look's revision.
-type ChromeKey = ((u32, u32), (Scale, u32, u32, u32), u64);
+/// key (scale, frame size, radius), the look's revision, the frost's (a
+/// new backdrop, or reduced transparency turned on or off) and the paint's
+/// generation ([`Open::chrome_gen`]). The output the backdrop was placed
+/// on is kept beside it ([`Open::chrome_on`]).
+type ChromeKey = ((u32, u32), (Scale, u32, u32, u32), u64, u64, u64);
 
 /// The notification center (see the module docs).
 pub struct Center {
@@ -147,6 +152,9 @@ pub struct Center {
     look: Look,
     /// Bumped by a re-theme or a reload: the layout reads both.
     look_revision: u64,
+    /// Bumped when the frost changed under the panel ([`Center::frost_changed`]):
+    /// the kept chrome, which holds the backdrop, is painted again.
+    frost_revision: u64,
     font: Option<PathBuf>,
     /// Open: the panel's connection, its text and its layout.
     open: Option<Open>,
@@ -210,6 +218,18 @@ struct Open {
     laid_out_ms: u64,
     /// The scroll the last frame was drawn at.
     drawn_scroll: Option<u32>,
+    /// Whether the kept chrome's fill came out opaque (frosted, or an
+    /// opaque fill): the settled panel then says so to the compositor.
+    chrome_opaque: bool,
+    /// Whether scoot was asked where the usable area is since the panel
+    /// opened (`Frost::refresh_area`): once per opening.
+    area_asked: bool,
+    /// The output the kept chrome's backdrop was placed on (part of its
+    /// key, held apart so the key stays `Copy`).
+    chrome_on: Option<String>,
+    /// Bumped with every chrome painted: the kept layers made from it
+    /// ([`Open::blocks`], [`Open::body`]) are keyed by it.
+    chrome_gen: u64,
     /// The entrance's start, from the first frame; none once settled.
     entrance: Option<Instant>,
     /// A frame is out and not yet shown.
@@ -250,6 +270,7 @@ impl Center {
             config: config.clone(),
             look: look.clone(),
             look_revision: 0,
+            frost_revision: 0,
             font: font.cloned(),
             open: None,
             collapsed: Vec::new(),
@@ -365,6 +386,10 @@ impl Center {
             panel_gen: 0,
             laid_out_ms: 0,
             drawn_scroll: None,
+            chrome_opaque: false,
+            area_asked: false,
+            chrome_on: None,
+            chrome_gen: 0,
             entrance: None,
             frame_pending: false,
             pointer: None,
@@ -434,6 +459,15 @@ impl Center {
             open.dirty = true;
             open.motion.clear();
             open.hold = 0;
+        }
+    }
+
+    /// The backdrop or the reduced-transparency setting changed: the open
+    /// panel's chrome is painted again over the new one.
+    pub fn frost_changed(&mut self) {
+        self.frost_revision = self.frost_revision.wrapping_add(1);
+        if let Some(open) = self.open.as_mut() {
+            open.dirty = true;
         }
     }
 
@@ -812,7 +846,7 @@ impl Center {
     /// Draws when something changed: the panel at its configured size,
     /// with the entrance while it runs and the rows wherever their motion
     /// has them this frame.
-    pub fn draw(&mut self, config: &Config) {
+    pub fn draw(&mut self, config: &Config, frost: Option<&mut Frost>) {
         let look = &self.look;
         let Some(open) = self.open.as_mut() else {
             return;
@@ -891,8 +925,24 @@ impl Center {
         // The chrome, painted once per size, scale and look and copied
         // under every repaint after.
         if let Some(dims) = open.surface.buffer_dims() {
-            let chrome_key = (dims, key, self.look_revision);
-            if open.chrome_key != Some(chrome_key) {
+            // Allocates the name only while the chrome is stale or the
+            // output moved: the comparison borrows.
+            let on = open.surface.output_name();
+            let current = open.chrome_key.is_some_and(|(d, k, l, f, _)| {
+                (d, k, l, f) == (dims, key, self.look_revision, self.frost_revision)
+            }) && open.chrome_on.as_deref() == on;
+            if !current {
+                open.chrome_gen = open.chrome_gen.wrapping_add(1);
+                let chrome_key = (
+                    dims,
+                    key,
+                    self.look_revision,
+                    self.frost_revision,
+                    open.chrome_gen,
+                );
+                if open.chrome_on.as_deref() != on {
+                    open.chrome_on = on.map(str::to_owned);
+                }
                 open.chrome_key = None;
                 open.chrome =
                     scootbg_mem::ShmBuffer::with_name(dims.0, dims.1, c"scootnotify-chrome")
@@ -901,6 +951,36 @@ impl Center {
                             buffer.close_fd();
                             buffer
                         });
+                // Frosted: the backdrop under the panel's rest place,
+                // painted once with the chrome (the entrance slides the
+                // whole panel, backdrop and all: cheap, and a 12 px
+                // travel under a 30 px blur does not show).
+                let mut flat = Flat::default();
+                let output = open.surface.output_name();
+                let mut under = match frost {
+                    Some(frost) => {
+                        // The bar may have come or gone since the cards
+                        // last asked: where the panel sits, once per
+                        // opening, never per frame.
+                        if !open.area_asked {
+                            open.area_asked = true;
+                            frost.refresh_area();
+                        }
+                        let place = output.zip(open.surface.size()).and_then(|(name, size)| {
+                            frost.area(name).map(|area| {
+                                layer_place(
+                                    open.surface.edges(),
+                                    open.surface.margins(),
+                                    (size.width, size.height),
+                                    area,
+                                    scale.factor() as f32,
+                                )
+                            })
+                        });
+                        Under::new(frost, output, place)
+                    }
+                    None => flat.under(),
+                };
                 if let Some(buffer) = open.chrome.as_mut()
                     && let Some(mut canvas) =
                         scootui::paint::Canvas::new(buffer.pixels_mut(), dims.0, dims.1)
@@ -912,8 +992,10 @@ impl Center {
                         look,
                         open.shadow.as_ref(),
                         dev,
+                        &mut under,
                     );
                     open.chrome_key = Some(chrome_key);
+                    open.chrome_opaque = under.opaque();
                 }
                 if open.chrome_key.is_none() {
                     open.chrome = None;
@@ -1025,6 +1107,10 @@ impl Center {
             &open.body,
             open.scroll,
         );
+        // Opaque only at rest over the kept chrome: the entrance fades the
+        // panel in.
+        let opaque = (open.chrome_opaque && chrome.is_some() && offset == 0 && alpha == 255)
+            .then_some((panel.frame, panel.radius));
         let holes = render::cut_rows(panel, scroll, dev);
         let base = |to: &mut [u8]| {
             let kept = match kind {
@@ -1043,9 +1129,12 @@ impl Center {
                 _ => false,
             }
         };
-        let drew = open
-            .surface
-            .draw((offset, alpha), base, damage, |canvas, scale, based| {
+        let drew = open.surface.draw(
+            (offset, alpha),
+            base,
+            damage,
+            opaque,
+            |canvas, scale, based| {
                 render::paint(
                     canvas,
                     text,
@@ -1058,7 +1147,8 @@ impl Center {
                     Dev::new(scale),
                     if based { kind } else { Base::Nothing },
                 );
-            });
+            },
+        );
         if drew {
             open.dirty = false;
             open.frame_pending = true;

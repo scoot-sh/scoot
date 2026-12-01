@@ -19,6 +19,7 @@ use scootui::text::{Face, Text};
 use super::dev::Dev;
 use super::layout::{self as lay, Card, Part, Rect, Stack};
 use super::motion::Motion;
+use super::under::Under;
 use crate::bus::hints::Urgency;
 use crate::config::Config;
 use crate::look::style::{DOT_PX, STRIPE_PX};
@@ -120,6 +121,7 @@ pub fn paint(
     icons: &HashMap<u32, Art>,
     shadow: Option<&Shadow>,
     dev: Dev,
+    under: &mut Under<'_>,
 ) {
     canvas.clear();
     paint_stack(
@@ -135,6 +137,7 @@ pub fn paint(
         dev,
         |_| false,
         0,
+        under,
     );
 }
 
@@ -158,6 +161,7 @@ pub fn paint_moving(
     shadow: Option<&Shadow>,
     motion: &Motion,
     now: Instant,
+    under: &mut Under<'_>,
 ) {
     canvas.clear();
     let dev = motion.dev();
@@ -188,6 +192,9 @@ pub fn paint_moving(
                 .last()
                 .and_then(|card| motion.pose(card.id, now))
                 .map_or(0, |pose| pose.dy),
+            // The rows below `shift`: the backdrop is sampled that much
+            // lower too.
+            &mut under.below(shift),
         );
     }
     motion.compose(canvas, stack.height, now);
@@ -210,6 +217,7 @@ pub fn paint_layer(
     icons: &HashMap<u32, Art>,
     shadow: Option<&Shadow>,
     dev: Dev,
+    under: &mut Under<'_>,
 ) {
     let clip = Span {
         x: 0,
@@ -219,7 +227,9 @@ pub fn paint_layer(
         shadow_of(canvas, shadow, card, config, look, urgency, dev);
     }
     let hover = part.map(|part| Hit::Card(card.id, Some(part)));
-    paint_card(canvas, text, card, config, look, clip, hover, icons, dev);
+    paint_card(
+        canvas, text, card, config, look, clip, hover, icons, dev, under,
+    );
 }
 
 /// The look's card shadow at `dev`'s scale: its style's wide layer with
@@ -277,6 +287,7 @@ fn paint_stack(
     dev: Dev,
     skip: impl Fn(u32) -> bool,
     pill_dy: i32,
+    under: &mut Under<'_>,
 ) {
     let clip = Span {
         x: 0,
@@ -290,10 +301,12 @@ fn paint_stack(
     }
     // The deck's sheets, back to front, under every card.
     for sheet in &stack.sheets {
-        paint_sheet(canvas, sheet, config, look, dev);
+        paint_sheet(canvas, sheet, config, look, dev, under);
     }
     for card in stack.cards.iter().filter(|card| !skip(card.id)) {
-        paint_card(canvas, text, card, config, look, clip, hover, icons, dev);
+        paint_card(
+            canvas, text, card, config, look, clip, hover, icons, dev, under,
+        );
     }
     if let Some(pill) = &stack.pill {
         paint_pill(
@@ -305,6 +318,7 @@ fn paint_stack(
             hover == Some(Hit::Pill),
             clip,
             dev,
+            under,
         );
     }
 }
@@ -323,13 +337,13 @@ fn paint_card(
     hover: Hover,
     icons: &HashMap<u32, Art>,
     dev: Dev,
+    under: &mut Under<'_>,
 ) {
     let em = dev.em(look.font_size_px);
     let meta = dev.em(lay::meta_em(look.font_size_px));
     let inks = card.inks;
     let card_radius = look.card_radius(config.radius);
     let radius = dev.len(card_radius);
-    let alpha = (look.opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
     let rect = dev.rect(card.rect);
     // The ring is one width all round: the border's own mapped length, not
     // the difference of two mapped edges.
@@ -344,14 +358,15 @@ fn paint_card(
     // button shown, the meta line saying where a click goes.
     let on = matches!(hover, Some(Hit::Card(id, _)) if id == card.id);
     let fill = if on { card.lifted } else { card.fill };
+    // What is under the fill (the frosted backdrop, or nothing) and the
+    // alpha the fill goes on at.
     let surface = if config.border_px > 0 {
         fill_card(canvas, rect, radius, inks.ring, 255);
-        fill_gradient(canvas, inner, radius.saturating_sub(inset), fill, alpha);
         (inner, radius.saturating_sub(inset))
     } else {
-        fill_gradient(canvas, rect, radius, fill, alpha);
         (rect, radius)
     };
+    under.fill(canvas, surface.0, surface.1, dev, look.opacity, fill);
     // The app's color across the left of the card, fading out.
     if let Some(wash) = card.wash {
         let reach = scootui::surface::wash_reach(surface.0.width);
@@ -466,11 +481,11 @@ fn paint_sheet(
     config: &Config,
     look: &Look,
     dev: Dev,
+    under: &mut Under<'_>,
 ) {
     let rect = dev.rect(sheet.rect);
     let radius = dev.len(look.card_radius(config.radius));
-    let alpha = (look.opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
-    if config.border_px > 0 {
+    let inner = if config.border_px > 0 {
         let inset = dev.thick(config.border_px);
         fill_card(canvas, rect, radius, sheet.ring, 255);
         let inner = Rect {
@@ -479,16 +494,18 @@ fn paint_sheet(
             width: rect.width.saturating_sub(2 * inset),
             height: rect.height.saturating_sub(2 * inset),
         };
-        fill_card(
-            canvas,
-            inner,
-            radius.saturating_sub(inset),
-            sheet.fill,
-            alpha,
-        );
+        (inner, radius.saturating_sub(inset))
     } else {
-        fill_card(canvas, rect, radius, sheet.fill, alpha);
-    }
+        (rect, radius)
+    };
+    under.fill(
+        canvas,
+        inner.0,
+        inner.1,
+        dev,
+        look.opacity,
+        (sheet.fill, sheet.fill),
+    );
 }
 
 /// The tile glow's blur, in logical pixels: how far the halo reaches past
@@ -1087,6 +1104,7 @@ fn paint_pill(
     hovered: bool,
     clip: Span,
     dev: Dev,
+    under: &mut Under<'_>,
 ) {
     let moved = Rect {
         y: (i64::from(pill.rect.y) + i64::from(dy)).clamp(0, i64::from(u32::MAX)) as u32,
@@ -1094,7 +1112,6 @@ fn paint_pill(
     };
     let rect = dev.rect(moved);
     let radius = rect.height / 2;
-    let alpha = (look.opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
     // As a card: a ring under the fill when the card has one, the fill
     // alone (at the cards' opacity) when it has none.
     let inset = dev.thick(config.border_px.min(1));
@@ -1108,7 +1125,14 @@ fn paint_pill(
         width: rect.width.saturating_sub(2 * inset),
         height: rect.height.saturating_sub(2 * inset),
     };
-    fill_card(canvas, inner, radius.saturating_sub(inset), fill, alpha);
+    under.fill(
+        canvas,
+        inner,
+        radius.saturating_sub(inset),
+        dev,
+        look.opacity,
+        (fill, fill),
+    );
     let em = dev.em(lay::meta_em(look.font_size_px));
     let baseline = dev.y(pill.baseline + i64::from(dy));
     let mut pen = dev.x(pill.x);

@@ -69,6 +69,7 @@ fn chrome_of(panel: &Panel, look: &Look, dev: Dev, (w, h): (u32, u32)) -> Vec<u8
         look,
         None,
         dev,
+        &mut crate::view::under::Flat::default().under(),
     );
     chrome
 }

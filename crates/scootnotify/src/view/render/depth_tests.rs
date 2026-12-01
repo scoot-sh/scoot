@@ -64,6 +64,7 @@ fn paint_styled(
         &HashMap::new(),
         shadow,
         Dev::UNIT,
+        &mut crate::view::under::Flat::default().under(),
     );
     pixels
 }
@@ -329,6 +330,7 @@ fn a_repaint_with_depth_allocates_nothing_after_warm_up() {
                 &HashMap::new(),
                 tables.as_ref(),
                 Dev::UNIT,
+                &mut crate::view::under::Flat::default().under(),
             );
         };
         for _ in 0..3 {

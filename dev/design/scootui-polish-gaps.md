@@ -112,6 +112,32 @@ it caches, how damage works, what to benchmark and what can go wrong.
 
 ### 3.1 `wallpaper-preblur`: a baked backdrop for the bar and panels
 
+**Status (2026-12-01, `feat/frosted-backdrops`).** The producer and the
+shared consumer are built, and the notification cards and center use them
+(`effects.backdrop = "frosted"`, six of the eight looks). Where the build
+departs from the sketch below, and why:
+
+- **Read, not mapped.** The consumer reads the file into its heap
+  (`scootui::backdrop`) instead of mapping it: a user-writable file
+  truncated in place kills a mapper with `SIGBUS`, the reason
+  `scootbg_mem::file` maps fonts only where root alone could do that. At
+  480 px on the long side the picture is 506 KiB, read once per change,
+  and only for the output an app shows something on.
+- **480 px long side, not ¼ resolution.** ¼ at 1080p, ⅛ at 4K, so the
+  heap copy is bounded whatever the output; a blur of tens of logical
+  pixels erases the detail a larger picture would hold.
+- **Unblurred, each app blurs at its own radius.** scootbg publishes the
+  area average only; `scootui::backdrop::Picture::blur` blurs once per
+  change at the app's `backdrop-blur` (about a millisecond). One product
+  then serves every radius, a user's per-app override costs scootbg
+  nothing, and scootbg never learns a look's or an app's settings.
+- **The bar is not frosted yet**, nor the launcher and the bar's popups:
+  the bar needs the overlay-over-fullscreen fallback the risks below name,
+  and the other two adopt `scootui::frost` the way the cards did.
+- **Where a layer surface sits** comes from scoot's `outputs` reply (the
+  usable area), asked when a surface appears and on a reload, since
+  Wayland tells a client nothing about its surface's position.
+
 **Why it is exact for the bar.** The bar is a `top`-layer surface with an
 exclusive zone, so tiled and floating windows are laid out outside it, and
 fullscreen hides the `top` layer (inventory §1.2). What is under the bar is

@@ -37,6 +37,8 @@ pub struct Paths {
     pub lock: PathBuf,
     /// The directory of lock screen pictures (`crate::lockscreen`).
     pub lockscreen: PathBuf,
+    /// The directory of frosted backdrops (`crate::backdrop`).
+    pub backdrop: PathBuf,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,6 +101,7 @@ pub fn resolve(
     let socket = dir.join(format!("scootbg-{display}.sock"));
     let lock = dir.join(format!("scootbg-{display}.lock"));
     let lockscreen = dir.join(format!("scootbg-{display}.lockscreen"));
+    let backdrop = dir.join(format!("scootbg-{display}.backdrop"));
     // The lock path is the same length, so one check covers both.
     if socket.as_os_str().len() > MAX_SOCKET_PATH {
         return Err(PathError::TooLong(socket));
@@ -108,6 +111,7 @@ pub fn resolve(
         socket,
         lock,
         lockscreen,
+        backdrop,
     })
 }
 

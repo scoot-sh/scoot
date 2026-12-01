@@ -54,6 +54,7 @@ use wayland_protocols::wp::viewporter::client::wp_viewporter::WpViewporter;
 use wayland_protocols::xdg::xdg_output::zv1::client::zxdg_output_manager_v1::ZxdgOutputManagerV1;
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::ZwlrLayerShellV1;
 
+use super::backdrop;
 use super::images::Images;
 use super::respond::Ready;
 use super::rotation::Rotation;
@@ -63,7 +64,7 @@ use super::workspaces::Workspaces;
 use crate::choices::Choices;
 use crate::control::{ConnId, MAX_CONNECTIONS};
 use crate::jobs::MAX_TRIALS;
-use crate::lockscreen::Lockscreen;
+use crate::lockscreen::PictureDir;
 use crate::outputs::Outputs;
 use crate::paint::Path;
 use crate::state::Saved;
@@ -181,7 +182,10 @@ pub struct State {
     pub workspaces: Workspaces,
     /// The pictures the lock screen shows, one per output
     /// (`daemon::lockscreen`, `crate::lockscreen`).
-    pub lockscreen: Lockscreen,
+    pub lockscreen: PictureDir,
+    /// The frosted backdrops, one per output (`daemon::backdrop`,
+    /// `crate::backdrop`).
+    pub backdrops: PictureDir<backdrop::Made>,
 }
 
 pub struct Wayland {
@@ -260,7 +264,8 @@ impl Wayland {
             transitions: Transitions::default(),
             rotation: None,
             workspaces: Workspaces::default(),
-            lockscreen: Lockscreen::disabled(),
+            lockscreen: PictureDir::disabled(),
+            backdrops: PictureDir::disabled(),
         };
         let registry = list.registry().clone();
         list.contents().with_list(|advertised| {

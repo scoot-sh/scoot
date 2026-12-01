@@ -87,6 +87,7 @@ fn paint_styled(
         &HashMap::new(),
         shadow,
         Dev::UNIT,
+        &mut crate::view::under::Flat::default().under(),
     );
     pixels
 }
@@ -334,6 +335,7 @@ fn a_mark_is_painted_with_its_card_into_a_motion_layer() {
             &HashMap::new(),
             None,
             Dev::UNIT,
+            &mut crate::view::under::Flat::default().under(),
         );
         // Compare the card's rows away from the neighbors' shadows (none
         // painted here): the first card is the newest, painted last, so
@@ -561,6 +563,7 @@ fn a_repaint_with_every_style_allocates_nothing_after_warm_up() {
                 &HashMap::new(),
                 tables.as_ref(),
                 Dev::UNIT,
+                &mut crate::view::under::Flat::default().under(),
             );
         };
         for _ in 0..3 {
@@ -642,6 +645,7 @@ fn a_mark_travels_with_a_card_in_flight_and_lands_on_the_static_paint() {
                     &icons,
                     tables.as_ref(),
                     dev,
+                    &mut crate::view::under::Flat::default().under(),
                 );
             });
             paint_moving(
@@ -656,6 +660,7 @@ fn a_mark_travels_with_a_card_in_flight_and_lands_on_the_static_paint() {
                 tables.as_ref(),
                 &motion,
                 now,
+                &mut crate::view::under::Flat::default().under(),
             );
         } else {
             paint(
@@ -669,6 +674,7 @@ fn a_mark_travels_with_a_card_in_flight_and_lands_on_the_static_paint() {
                 &icons,
                 tables.as_ref(),
                 Dev::UNIT,
+                &mut crate::view::under::Flat::default().under(),
             );
         }
         (pixels, stack)

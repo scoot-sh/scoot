@@ -153,6 +153,8 @@ pub struct Surface {
 
 struct App {
     compositor: Option<wl_compositor::WlCompositor>,
+    /// Whether the panel's surface carries an opaque region now.
+    opaque_set: bool,
     shm: Option<wl_shm::WlShm>,
     layer_shell: Option<ZwlrLayerShellV1>,
     seat: Option<wl_seat::WlSeat>,
@@ -239,6 +241,7 @@ impl Surface {
             token_done: None,
             synced: 0,
             draw_skipped: false,
+            opaque_set: false,
             gone: false,
         };
         // The globals, then the outputs' names and the seat's capabilities.
@@ -316,6 +319,17 @@ impl Surface {
         match self.app.phase {
             Phase::Ready => self.app.configured,
             _ => None,
+        }
+    }
+
+    /// The edges the sized panel is anchored to (its edge and its side).
+    pub fn edges(&self) -> scootui::frost::Edges {
+        let anchor = edge_anchor(&self.app.spec);
+        scootui::frost::Edges {
+            top: anchor.contains(Anchor::Top),
+            bottom: anchor.contains(Anchor::Bottom),
+            left: anchor.contains(Anchor::Left),
+            right: anchor.contains(Anchor::Right),
         }
     }
 
@@ -428,11 +442,18 @@ impl Surface {
     /// those did; `None` damages the whole buffer. `false`
     /// when nothing went out: not configured yet, both buffers held (the
     /// release retries), or no memory (said by the caller's next try).
+    ///
+    /// `opaque`, the panel's rectangle (surface logical pixels) and corner
+    /// radius, says the panel is opaque there (a frosted or opaque fill, the
+    /// entrance done) when `base` wrote the kept chrome: the surface then carries that rectangle less its
+    /// corners as its opaque region, so the compositor draws nothing under
+    /// it. `None` clears the region.
     pub fn draw(
         &mut self,
         entrance: (i32, u8),
         base: impl FnOnce(&mut [u8]) -> bool,
         damage: Option<(u32, u32)>,
+        opaque: Option<(crate::view::layout::Rect, u32)>,
         paint: impl FnOnce(&mut Canvas<'_>, Scale, bool),
     ) -> bool {
         let Some(size) = self.size() else {
@@ -482,6 +503,35 @@ impl Surface {
             shift_rows(slot.pixels_mut(), dims.0, dims.1, device);
         }
         super::render::fade(slot.pixels_mut(), alpha);
+        // Opaque only over a kept chrome: a frame painted without one has
+        // the flat fill, which may be translucent.
+        match (opaque.filter(|_| based), self.app.compositor.as_ref()) {
+            (Some((r, radius)), Some(compositor)) => {
+                let region = compositor.create_region(&qh, ());
+                let corner = radius.min(r.width / 2).min(r.height / 2);
+                let as_i32 = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
+                region.add(
+                    as_i32(r.x.saturating_add(corner)),
+                    as_i32(r.y),
+                    as_i32(r.width.saturating_sub(2 * corner)),
+                    as_i32(r.height),
+                );
+                region.add(
+                    as_i32(r.x),
+                    as_i32(r.y.saturating_add(corner)),
+                    as_i32(r.width),
+                    as_i32(r.height.saturating_sub(2 * corner)),
+                );
+                live.surface().set_opaque_region(Some(&region));
+                region.destroy();
+                self.app.opaque_set = true;
+            }
+            _ if self.app.opaque_set => {
+                live.surface().set_opaque_region(None);
+                self.app.opaque_set = false;
+            }
+            _ => {}
+        }
         live.prepare(size, scale);
         live.surface().attach(Some(slot.buffer()), 0, 0);
         // The rows that changed when the caller knows (device rows from

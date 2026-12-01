@@ -173,6 +173,7 @@ fn main() {
                     &icons,
                     shadow.as_ref(),
                     scootnotify::view::dev::Dev::UNIT,
+                    &mut scootnotify::view::under::Flat::default().under(),
                 );
             };
             for _ in 0..20 {

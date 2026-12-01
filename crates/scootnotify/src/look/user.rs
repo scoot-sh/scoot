@@ -24,6 +24,9 @@ use crate::config::Config;
 /// value (prefixed with `path`, the user's file). Runs after every
 /// resolution of the look (start, reload, look swap), whether or not the
 /// look layer is on: these are the user's own values, over the built-ins.
+///
+/// Last, with every frosted key known, the quiet ink is settled for the
+/// frosted fill ([`Look::settle_frost`]).
 pub fn apply_user(look: &mut Look, config: &Config, path: &Path, notes: &mut Vec<String>) {
     for (table, values) in config.user_look_tables() {
         for (key, value) in values {
@@ -50,6 +53,7 @@ pub fn apply_user(look: &mut Look, config: &Config, path: &Path, notes: &mut Vec
             );
         }
     }
+    look.settle_frost();
 }
 
 #[cfg(test)]

@@ -166,6 +166,12 @@ pub struct State {
     /// path (which curve and duration in-flight slides and fades follow at creation;
     /// in-flight ones keep the timing they started with).
     pub animation: super::animation::AnimationSettings,
+    /// `[accessibility]`: what `accessibility` subscribers are told (see
+    /// `ipc/accessibility.rs`). Set at startup and swapped by a reload.
+    pub accessibility: scoot_ipc::Accessibility,
+    /// The `accessibility` snapshot is owed to its subscribers: a new
+    /// subscription's baseline, or a reload's change. Sent by the tick.
+    pub(super) accessibility_pending: bool,
     /// Windows mid-slide, pooled in place (capacity retained, finished slides
     /// pruned, never rebuilt per frame). Empty whenever the option is off and
     /// whenever it is on but idle, so every hot path branches once on
@@ -1530,6 +1536,8 @@ impl State {
             workspace_published: Vec::new(),
             workspace_pending: Vec::new(),
             workspace_counts: Vec::new(),
+            accessibility: scoot_ipc::Accessibility::default(),
+            accessibility_pending: false,
             columns_published: Vec::new(),
             columns_pending: Vec::new(),
             columns_spare: Vec::new(),

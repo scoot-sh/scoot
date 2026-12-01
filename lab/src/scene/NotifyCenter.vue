@@ -31,6 +31,8 @@ import { cardAccent, centerSideMargin, LADDER, NATIVE_CARD, NATIVE_CENTER as C, 
 import { washAt, WASH_ALPHA, WASH_REACH_PCT } from "../tokens/surface"
 import { cssEasing } from "./motion"
 import { cornerShape, surfaceStyle, useTheme } from "./theme"
+import { fillOf, frostLayerStyle, useOffsets } from "./frost"
+import { injectWallpaper } from "./wallpaper"
 
 const t = useTheme()
 
@@ -183,12 +185,14 @@ const offset = computed(() => {
   const bar = state.surfaces.bar ? (edge.value === "top" ? b.height + b.margin[0] : b.height + b.margin[2]) : 0
   return bar + t.value.desktop.notify.marginPx
 })
-const surface = (shadow: string) => {
+// The panel's fill: `opacity` is the frost's when the panel is frosted (or
+// reduced transparency's); an island card keeps the look's own opacity.
+const surface = (shadow: string, opacity = n.value.opacity) => {
   const nn = n.value
   return surfaceStyle(t.value, {
     fill: nn.colors.surface,
     stops: nn.fillStops,
-    opacity: nn.opacity,
+    opacity,
     shadow: shadow as typeof nn.shadow,
     glowTint: col.value.hairline,
     border: { width: C.ring, color: col.value.hairline, keep: true },
@@ -196,6 +200,25 @@ const surface = (shadow: string) => {
   })
 }
 const easing = computed(() => cssEasing(n.value.motion === "spring" ? "spring" : "ease-out", n.value.bounce))
+
+// The frosted backdrop under the panel (native: the center's kept chrome,
+// scootui::frost): the blurred wallpaper where the panel sits, under the
+// fill at the tint.
+const paint = injectWallpaper()
+const fill = computed(() => fillOf(t.value, n.value.frost, n.value.opacity))
+const panelEl = ref(new Map<string | number, HTMLElement>())
+const offsets = useOffsets(panelEl)
+const keepPanel = (el: unknown) => {
+  // Also the root the bell anchor measures from.
+  root.value = el instanceof HTMLElement ? el : null
+  if (el instanceof HTMLElement) panelEl.value.set("panel", el)
+  else panelEl.value.delete("panel")
+}
+const frostStyle = computed(() => {
+  const f = fill.value.frost
+  const at = offsets.panel
+  return variant.value !== "islands" && f && at ? frostLayerStyle(paint.value, f, at) : null
+})
 
 const panelStyle = computed(() => {
   const nn = n.value
@@ -240,10 +263,15 @@ const panelStyle = computed(() => {
     "--slide-out": C.leave.slide + "px",
   }
   if (variant.value !== "islands") {
-    Object.assign(s, surface(nn.shadow), cornerShape(t.value), {
+    Object.assign(s, surface(nn.shadow, fill.value.alpha), cornerShape(t.value), {
       borderRadius: R.value + "px",
       padding: `${C.pad}px ${C.gap}px ${C.gap}px`,
     })
+    // Frosted: the fill goes over the backdrop, inside the frost layer.
+    if (frostStyle.value && s.background) {
+      s["--frost-fill"] = s.background
+      s.background = "transparent"
+    }
   }
   if (nn.motion !== "none") {
     const dy = (edge.value === "top" ? -1 : 1) * C.slide
@@ -296,7 +324,8 @@ const status = computed(() => {
 </script>
 
 <template>
-  <div ref="root" class="center" :class="[variant, edge]" :style="panelStyle" data-surface="notify-center" aria-label="Notification center">
+  <div :ref="keepPanel" class="center" :class="[variant, edge]" :style="panelStyle" data-surface="notify-center" aria-label="Notification center">
+    <div v-if="frostStyle" class="frost" aria-hidden="true"><div :style="frostStyle" /><i /></div>
     <header class="title" :style="titleStyle">
       <span class="name">Notifications</span>
       <span v-if="unread" class="count">{{ unread }} new</span>
@@ -359,6 +388,26 @@ const status = computed(() => {
 </template>
 
 <style scoped>
+/* The frosted backdrop: under everything the panel draws, clipped to its shape. */
+.frost {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  z-index: -1;
+  pointer-events: none;
+}
+.frost > div {
+  position: absolute;
+}
+.frost > i {
+  position: absolute;
+  inset: 0;
+  background: var(--frost-fill);
+}
+.center:not(.islands) {
+  isolation: isolate;
+}
 .center {
   position: absolute;
   z-index: 36;

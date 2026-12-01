@@ -555,6 +555,25 @@ impl AnimationConfig {
     }
 }
 
+/// `[accessibility]`: session-wide preferences the shell apps follow over
+/// IPC (the `accessibility` event kind, `ipc/accessibility.rs`). One key
+/// today, `reduce-transparency`: frosted and translucent floating surfaces
+/// draw opaque. Off by default; a reload applies it live. The table is
+/// where `reduce-motion` will sit (`docs/backlog/core/reduced-motion.md`).
+#[derive(Debug, Default, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct AccessibilityConfig {
+    reduce_transparency: Option<bool>,
+}
+
+impl AccessibilityConfig {
+    fn into_settings(self) -> scoot_ipc::Accessibility {
+        scoot_ipc::Accessibility {
+            reduce_transparency: self.reduce_transparency.unwrap_or(false),
+        }
+    }
+}
+
 /// `[scroll]`: how scroll binds count continuous motion into steps (see
 /// `scroll_binds.rs`). `step` is a number (integer or float) of scroll units
 /// per step; kept as a raw value so a wrong type warns and falls back to the
@@ -628,6 +647,8 @@ struct FileConfig {
     autostart: Option<AutostartConfig>,
     #[serde(default)]
     animation: Option<AnimationConfig>,
+    #[serde(default)]
+    accessibility: Option<AccessibilityConfig>,
     #[serde(default)]
     scroll: Option<ScrollConfig>,
     #[serde(default)]
@@ -776,6 +797,9 @@ pub struct LoadedConfig {
     /// problem (named; startup logs it and runs nothing, a reload refuses
     /// the field).
     pub wallpaper: WallpaperSetting,
+    /// `[accessibility]`: what the shell apps are told over IPC
+    /// (`reduce-transparency`), all off by default.
+    pub accessibility: scoot_ipc::Accessibility,
     /// `[animation]`: the optional window slide, disabled by default.
     /// Re-applied live by a reload; disabling snaps any live slide.
     pub animation: super::animation::AnimationSettings,
@@ -821,6 +845,7 @@ impl LoadedConfig {
             invalid_floating_modifier: None,
             wallpaper: WallpaperSetting::Absent,
             animation: super::animation::AnimationSettings::default(),
+            accessibility: scoot_ipc::Accessibility::default(),
             scroll_step: super::scroll_binds::DEFAULT_STEP,
             gestures: super::gesture::GestureConfig::default(),
             client_gestures: false,
@@ -919,6 +944,7 @@ impl LoadedConfig {
         let (floating, skipped_rules) =
             FloatingRules::from_config(file.floating, &file.window_rule);
         let animation = file.animation.unwrap_or_default().into_settings();
+        let accessibility = file.accessibility.unwrap_or_default().into_settings();
         let scroll_step = file.scroll.unwrap_or_default().step();
         let gestures_file = file.gestures.unwrap_or_default();
         let gestures = gestures_file.resolve();
@@ -955,6 +981,7 @@ impl LoadedConfig {
                 invalid_floating_modifier,
                 wallpaper,
                 animation,
+                accessibility,
                 scroll_step,
                 gestures,
                 client_gestures,
@@ -2018,6 +2045,14 @@ pub fn default_config_toml() -> String {
         super::animation::MAX_DURATION_MS,
     ));
     out.push_str("# easing = \"ease-out\"  # \"linear\" or \"spring\"\n");
+
+    out.push_str("\n[accessibility]\n");
+    out.push_str(
+        "# reduce-transparency makes scootnotify's frosted and translucent\n\
+         # surfaces (the notification cards, their pill and the center) opaque.\n\
+         # It follows the setting over IPC the moment a reload changes it.\n",
+    );
+    out.push_str("# reduce-transparency = false\n");
 
     out.push_str("\n[scroll]\n");
     out.push_str(

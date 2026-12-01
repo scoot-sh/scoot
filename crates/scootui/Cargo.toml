@@ -48,6 +48,13 @@ wayland = ["dep:wayland-client", "rustix/event"]
 # interface every shell daemon serves. The error lines use the same JSON
 # encoding as the apps' own reply writers.
 control = ["rustix/event", "rustix/net", "rustix/rand", "dep:serde", "dep:serde_json"]
+# Frosted backdrops (`backdrop`, `frost`): scootbg's small copy of each
+# output's wallpaper, read (checked like a font file, never mapped),
+# blurred once and painted under a floating surface's fill, watched with
+# one inotify fd; and scoot's reduced-transparency setting over one
+# subscribed IPC connection. Needs `control` for the display name and the
+# JSON; no new dependency.
+frost = ["control", "rustix/process"]
 # The seat keyboard: the keymap fd with a size cap, modifiers with Caps
 # and Num Lock, key repeat on one timerfd, keysyms and UTF-8 into a
 # caller-supplied buffer, and Compose. Needs `wayland` for the seat
@@ -113,6 +120,9 @@ serde_json = { workspace = true, optional = true }
 [dev-dependencies]
 # bound_text's tests read the fixture the design lab's twin reads.
 serde_json.workspace = true
+# The pin that `frost::SUBSCRIBE` is what scoot-ipc encodes a subscription
+# to the `accessibility` kind as. Test-only: never in a shipped binary.
+scoot-ipc.workspace = true
 # The pin that `surface::GAP` is scoot-core's default layout gap: one pure
 # crate (no Wayland, no I/O), test-only, never in a shipped binary.
 scoot-core.workspace = true

@@ -3,10 +3,11 @@
 // crates/scoot-look/src/resolved.rs (defaults) and render.rs (fragments):
 // app defaults < look fragment < `apps.<app>` < the user's own config file.
 
-import { gradientStops } from "./color"
+import { contrastRatio, gradientStops, luminance, mix } from "./color"
 import { hasOwn } from "./grammar"
 import type { BarChrome, BarShape, DesktopConfig, PillShape } from "./desktop"
-import { PALETTE_ROLES, type Fill, type Look, type Motion, type PaletteRole, type Shadow, type WallpaperMode } from "./schema"
+import { PALETTE_ROLES, type Backdrop, type Fill, type Look, type Motion, type PaletteRole, type Shadow, type WallpaperMode } from "./schema"
+import { FROSTED } from "./surface"
 
 export type Palette = Record<PaletteRole, string>
 
@@ -45,6 +46,11 @@ export interface ResolvedLook {
     motion: Motion
     motionMs: number | null
     bounce: number
+    backdrop: Backdrop
+    /** The fill's alpha over the frosted backdrop, 0..1. */
+    backdropTint: number
+    /** The backdrop's blur, logical px. */
+    backdropBlur: number
   }
   cursor: { theme: string; size: number; accent: string | null; body: string | null }
   wallpaper: {
@@ -176,6 +182,10 @@ export function resolveLook(look: Look): ResolvedLook {
       motion: look.effects.motion ?? "none",
       motionMs: look.effects["motion-duration-ms"] ?? null,
       bounce: look.effects["motion-bounce"] ?? 1,
+      backdrop: look.effects.backdrop ?? "none",
+      // scootui::surface::FROSTED: 204/255 and 30 px when the look sets none.
+      backdropTint: look.effects["backdrop-tint"] ?? FROSTED.tint / 255,
+      backdropBlur: look.effects["backdrop-blur"] ?? FROSTED.blur,
     },
     cursor: {
       theme: look.cursor.theme ?? "default",
@@ -418,11 +428,45 @@ export interface NotifyLook extends ShellLook {
   appAccent: boolean
   titleWeight: number
   titleSpacing: number
+  /** The frosted backdrop (`backdrop = "frosted"`): the fill's alpha over scootbg's blurred wallpaper, and the blur in logical px. `null`: the flat fill at `opacity`. */
+  frost: { tint: number; blur: number } | null
+}
+
+/**
+ * The fill a frosted surface shows over the wallpaper that reads worst under
+ * the look's text: the surface at `tint` over white on a dark look, over
+ * black on a light one (scootnotify look.rs Look::frost_worst_fill).
+ */
+export function frostWorstFill(surface: string, foreground: string, tint255: number): string {
+  const extreme = luminance(surface) < luminance(foreground) ? "#ffffff" : "#000000"
+  return mix(extreme, surface, tint255)
+}
+
+/**
+ * The quiet ink of a frosted surface (scootnotify look.rs
+ * Look::settle_frost): `dim`, or `dim` moved toward the foreground by the
+ * least that reads 4.5:1 on the worst frosted fill.
+ */
+export function frostDim(colors: { dim: string; foreground: string; surface: string }, tint255: number): string {
+  // The surface and the ladder's hover step over it (LADDER.hover, 20/255
+  // of the foreground), each frosted over the worst wallpaper.
+  const worst = [colors.surface, mix(colors.surface, colors.foreground, 20)].map((f) => frostWorstFill(f, colors.foreground, tint255))
+  const reads = (ink: string) => worst.every((w) => contrastRatio(ink, w) >= 4.5)
+  if (reads(colors.dim)) return colors.dim
+  for (let k = 1; k <= 255; k++) {
+    const ink = mix(colors.dim, colors.foreground, k)
+    if (reads(ink)) return ink
+  }
+  return colors.foreground
 }
 
 export function notifyLook(look: Look, r: ResolvedLook): NotifyLook {
   const base = shellLook(look, r, "scootnotify", 250)
   const a = app(look, "scootnotify")
+  const frosted = str<Backdrop>(a.backdrop, r.effects.backdrop) === "frosted"
+  const frost = frosted ? { tint: num(a["backdrop-tint"], r.effects.backdropTint), blur: num(a["backdrop-blur"], r.effects.backdropBlur) } : null
+  // Frosted, the quiet ink is settled for the worst fill, as natively.
+  if (frost) base.colors = { ...base.colors, dim: frostDim(base.colors, Math.round(frost.tint * 255)) }
   // scootnotify falls back to radius 8 when the look leaves shape.radius unset.
   const radius = typeof a.radius === "number" ? a.radius : look.shape.radius ?? 8
   return {
@@ -435,5 +479,6 @@ export function notifyLook(look: Look, r: ResolvedLook): NotifyLook {
     appAccent: bool(a["card.app-accent"], true),
     titleWeight: num(a["title.weight"], 600),
     titleSpacing: num(a["title.spacing"], 0),
+    frost,
   }
 }

@@ -27,6 +27,11 @@ export type PaletteRole = (typeof PALETTE_ROLES)[number]
 export const SHADOW_STYLES = ["none", "soft", "deep", "glow"] as const
 export const FILL_STYLES = ["solid", "gradient"] as const
 export const MOTION_CURVES = ["none", "ease-out", "spring"] as const
+/** `[effects] backdrop` (allowlist.rs BACKDROP_STYLES): frosted = scootbg's blurred wallpaper under the fill. */
+export const BACKDROP_STYLES = ["none", "frosted"] as const
+export type Backdrop = (typeof BACKDROP_STYLES)[number]
+/** The largest `backdrop-blur`, logical px (allowlist.rs BACKDROP_BLUR_MAX). */
+export const BACKDROP_BLUR_MAX = 64
 export const WALLPAPER_MODES = ["fill", "fit", "stretch", "center", "tile"] as const
 export const WALLPAPER_TRANSITIONS = ["none", "fade", "wipe", "grow", "bloom", "curtain", "dawn", "dusk"] as const
 /** scootbg's caps on a transition's duration and a wipe's or grow's feather. */
@@ -73,6 +78,9 @@ export interface Look {
     motion?: Motion
     "motion-duration-ms"?: number
     "motion-bounce"?: number
+    backdrop?: Backdrop
+    "backdrop-tint"?: number
+    "backdrop-blur"?: number
   }
   cursor: { theme?: string; size?: number; accent?: string; body?: string }
   wallpaper?: {
@@ -180,6 +188,9 @@ export const LEAVES: Leaf[] = [
   { path: "effects.motion", group: "effects", kind: { type: "enum", options: MOTION_CURVES }, fallback: "none" },
   { path: "effects.motion-duration-ms", group: "effects", kind: { type: "int", min: 0, max: MOTION_DURATION_MAX_MS }, fallback: "app default (bar/notify 250, launch 160)" },
   { path: "effects.motion-bounce", group: "effects", kind: { type: "float", min: 0, max: 1, step: 0.05 }, fallback: "1.0" },
+  { path: "effects.backdrop", group: "effects", kind: { type: "enum", options: BACKDROP_STYLES }, fallback: "none", help: "frosted: floating surfaces (notification cards and center) show scootbg's blurred wallpaper under their fill" },
+  { path: "effects.backdrop-tint", group: "effects", kind: { type: "float", min: 0, max: 1, step: 0.01 }, fallback: "0.8", help: "the fill's alpha over the frosted backdrop" },
+  { path: "effects.backdrop-blur", group: "effects", kind: { type: "int", min: 0, max: BACKDROP_BLUR_MAX }, fallback: "30", help: "the backdrop's blur, logical px" },
 
   { path: "cursor.theme", group: "cursor", kind: { type: "ident" }, required: true },
   { path: "cursor.size", group: "cursor", kind: { type: "int", min: 4, max: 256 }, fallback: "24" },
@@ -212,6 +223,12 @@ const DEPTH = {
   motion: { type: "enum", options: MOTION_CURVES },
   "motion-duration-ms": { type: "int", min: 0, max: MOTION_DURATION_MAX_MS },
   "motion-bounce": { type: "float", min: 0, max: 1 },
+} as const satisfies Record<string, LeafKind>
+/** The frosted backdrop's keys: scootnotify's alone (allowlist.rs reads_backdrop). */
+const BACKDROP = {
+  backdrop: { type: "enum", options: BACKDROP_STYLES },
+  "backdrop-tint": { type: "float", min: 0, max: 1 },
+  "backdrop-blur": { type: "int", min: 0, max: BACKDROP_BLUR_MAX },
 } as const satisfies Record<string, LeafKind>
 const SHELL = {
   ...SHELL_COLORS,
@@ -301,6 +318,7 @@ export const APP_ALLOWLIST: Record<string, Record<string, LeafKind>> = {
   scootnotify: {
     ...SHELL,
     ...DEPTH,
+    ...BACKDROP,
     "card.enter": { type: "enum", options: ["slide", "fade", "scale", "drop"] },
     "card.exit": { type: "enum", options: ["slide", "fade", "scale", "drop"] },
     "card.mark": { type: "enum", options: ["none", "stripe", "dot", "badge"] },

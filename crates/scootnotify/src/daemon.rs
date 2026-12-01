@@ -381,7 +381,10 @@ fn run_loop(
                 || crate::view::clock::Wall::new(tz.clone(), format),
                 now_ms,
             );
-            center.draw(server.store().config());
+            center.draw(
+                server.store().config(),
+                popup.as_mut().map(Popup::frost_mut),
+            );
         }
         // The bar feed pushes on change only: arrivals, expiries,
         // dismissals, restores and DND toggles above all landed before
@@ -409,6 +412,11 @@ fn run_loop(
         }
         if let Some(popup) = popup.as_mut() {
             popup.draw();
+            // Nothing frosted shows: the backdrops read so far go (the
+            // watch stays), so an idle daemon holds no picture.
+            if !popup.is_live() && !center.as_ref().is_some_and(Center::is_open) {
+                popup.frost_mut().release();
+            }
         }
         // The one timer: the next expiry, or the next relative time label
         // on screen turning over, whichever is first.
@@ -446,6 +454,10 @@ fn run_loop(
         // read-after-poll shape: the next turn collects it).
         let guard = popup.as_ref().and_then(|popup| popup.prepare_read());
         let center_guard = center.as_ref().and_then(Center::prepare_read);
+        let frost_fds = popup.as_ref().map_or([None, None], |popup| {
+            let mut fds = popup.frost().fds();
+            [fds.next(), fds.next()]
+        });
         let woke = poll_turn(
             conn.as_fd(),
             timer.as_fd(),
@@ -453,6 +465,7 @@ fn run_loop(
             Extra {
                 center: center.as_ref().and_then(Center::fd),
                 dnd: dnd_timer.as_ref().map(|timer| timer.as_fd()),
+                frost: frost_fds,
             },
             control,
             listener,
@@ -476,6 +489,15 @@ fn run_loop(
             && let Some(guard) = center_guard
         {
             let _ = guard.read();
+        }
+        // A new wallpaper, or reduced transparency turned on or off: the
+        // stack and the center repaint over it on the next turn.
+        if woke.frost
+            && let Some(popup) = popup.as_mut()
+            && popup.service_frost()
+            && let Some(center) = center.as_mut()
+        {
+            center.frost_changed();
         }
         // The bar feed advances without blocking: the in-flight push
         // moves, a due re-dial fires, or an appeared socket retries
@@ -796,6 +818,10 @@ fn arm_dnd_timer(timer: &mut Option<rustix::fd::OwnedFd>, wake: Option<i64>) {
 struct Extra<'fd> {
     center: Option<BorrowedFd<'fd>>,
     dnd: Option<BorrowedFd<'fd>>,
+    /// The frost's backdrop watch and scoot subscription, while each is
+    /// open (`scootui::frost`): readable only on a wallpaper or setting
+    /// change.
+    frost: [Option<BorrowedFd<'fd>>; 2],
 }
 
 /// What one poll found.
@@ -805,6 +831,7 @@ struct Woke {
     only_wayland: bool,
     center: bool,
     dnd: bool,
+    frost: bool,
 }
 
 /// Polls the bus fd, the timerfd, the Wayland fd (when there is one),
@@ -897,6 +924,14 @@ fn poll_turn(
         fds.push(PollFd::new(&dnd_fd, PollFlags::IN));
         dnd_at = Some(fds.len() - 1);
     }
+    let frost_fds = extra.frost.map(|fd| fd.unwrap_or(bus));
+    let mut frost_at = [None, None];
+    for (slot, (fd, wanted)) in frost_at.iter_mut().zip(frost_fds.iter().zip(extra.frost)) {
+        if wanted.is_some() {
+            fds.push(PollFd::new(fd, PollFlags::IN));
+            *slot = Some(fds.len() - 1);
+        }
+    }
     let rest = rest_until.and_then(|until| until.checked_duration_since(Instant::now()));
     let timeout = [stall, server.exec_poll_timeout(), rest, feed.poll_timeout()]
         .into_iter()
@@ -921,6 +956,7 @@ fn poll_turn(
         only_wayland: alone,
         center: fired(center_at),
         dnd: fired(dnd_at),
+        frost: frost_at.into_iter().any(fired),
     }
 }
 

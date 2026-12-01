@@ -68,6 +68,17 @@ impl<K: PartialEq + Clone> OutputScales<K> {
         self.entered.clear();
     }
 
+    /// The output the surface is on, when it is on exactly one: what a
+    /// frosted backdrop is sampled from (a layer surface lives on one
+    /// output; while it is on none, or reported on several, nothing is
+    /// guessed).
+    pub fn only(&self) -> Option<&K> {
+        match self.entered.as_slice() {
+            [one] => Some(one),
+            _ => None,
+        }
+    }
+
     /// The scale to fall back on: the largest of the outputs the surface is
     /// on (drawn larger and scaled down is sharp; the other way is soft),
     /// `None` while it is on none, so nothing is guessed.

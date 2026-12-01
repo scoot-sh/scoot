@@ -31,9 +31,9 @@ use crate::look::{Look, ShadowStyle};
 use crate::view::dev::Dev;
 use crate::view::layout::{self as card, EDGE_LIGHT_ALPHA, EDGE_LIGHT_MAX_LUMINANCE, Rect};
 use crate::view::render::{
-    BODY_INK, IconBits, Ink, TILE_GLOW_BLUR, fill_card, fill_gradient, paint_cross, paint_line,
-    region,
+    BODY_INK, IconBits, Ink, TILE_GLOW_BLUR, fill_card, paint_cross, paint_line, region,
 };
+use crate::view::under::{Flat, Under};
 
 /// What the paint highlights: the keyboard's target and the pointer's.
 #[derive(Debug, Clone, Copy, Default)]
@@ -88,6 +88,7 @@ pub fn paint_chrome(
     look: &Look,
     shadow: Option<&Shadow>,
     dev: Dev,
+    under: &mut Under<'_>,
 ) {
     canvas.clear();
     let radius = dev.len(panel.radius);
@@ -100,9 +101,8 @@ pub fn paint_chrome(
         shadow.paint(canvas, region(frame), radius, tint);
     }
     let hairline = look.over_surface(look.ladder().hairline);
-    let alpha = (look.opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
     let inset = dev.thick(config.border_px);
-    if config.border_px > 0 {
+    let (inner, inner_radius) = if config.border_px > 0 {
         fill_card(canvas, frame, radius, hairline, 255);
         let inner = Rect {
             x: frame.x + inset,
@@ -110,16 +110,20 @@ pub fn paint_chrome(
             width: frame.width.saturating_sub(2 * inset),
             height: frame.height.saturating_sub(2 * inset),
         };
-        fill_gradient(
-            canvas,
-            inner,
-            radius.saturating_sub(inset),
-            look.fill_stops(),
-            alpha,
-        );
+        (inner, radius.saturating_sub(inset))
     } else {
-        fill_gradient(canvas, frame, radius, look.fill_stops(), alpha);
-    }
+        (frame, radius)
+    };
+    // The frosted backdrop under the fill, or nothing (the flat fill at
+    // the cards' opacity).
+    under.fill(
+        canvas,
+        inner,
+        inner_radius,
+        dev,
+        look.opacity,
+        look.fill_stops(),
+    );
 }
 
 /// Rows in motion: the motion, its two timings (the gap closing on the
@@ -202,7 +206,7 @@ struct Ctx<'a> {
     /// device row in the body window's rows, and how many rows it spans):
     /// a block then stores its exact color row by row instead of blending
     /// the foreground over the panel, which is most of a repaint's pixels.
-    /// None on a translucent panel, which blends.
+    /// None on a translucent or a frosted panel, which blends.
     opaque: Option<(Color, Color, i64, u32)>,
 }
 
@@ -240,7 +244,9 @@ fn context<'a>(
         } else {
             0
         },
-        opaque: (look.opacity >= 1.0).then(|| {
+        // Frosted, the chrome under the blocks is the backdrop, not the
+        // gradient: the blocks blend over it.
+        opaque: (look.opacity >= 1.0 && !look.frost.frosted).then(|| {
             // The rows paint_chrome fills its gradient over: the frame
             // inside its ring.
             let frame = dev.rect(panel.frame);
@@ -434,7 +440,17 @@ pub fn paint(
     base: Base,
 ) {
     if base == Base::Nothing {
-        paint_chrome(canvas, panel, config, look, shadow, dev);
+        // No kept chrome (its buffer could not be made): the flat fill,
+        // never a frosted one painted on every repaint.
+        paint_chrome(
+            canvas,
+            panel,
+            config,
+            look,
+            shadow,
+            dev,
+            &mut Flat::default().under(),
+        );
     }
     let blocks_done = matches!(base, Base::Blocks | Base::Body) && scene.moving.is_none();
     let halos_due = base == Base::Body && scene.moving.is_none();

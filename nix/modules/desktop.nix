@@ -1572,7 +1572,9 @@ in
             description = ''
               The look's `[effects]` tokens, over whatever look is
               active: `shadow`, `fill`, `motion`, `motion-duration-ms`
-              and `motion-bounce`. Written into `[effects]` of
+              and `motion-bounce`, and for the notifier alone the
+              frosted backdrop's `backdrop`, `backdrop-tint` and
+              `backdrop-blur`. Written into `[effects]` of
               `notify.toml` and `launch.toml`. An empty set writes
               nothing, and the look decides.
             '';

@@ -428,6 +428,7 @@ false`](../../desktop/notifications/) writes.
 | Font | `fonts.ui`, found by name (see [Fonts](#fonts)), at `fonts.popup-size` |
 | Corners | the file's `radius` if set, else `shape.radius`; or `card.shape` |
 | Shadow, fill | `effects.shadow`, `effects.fill` (see [Depth](#depth)) |
+| Frosted backdrop | `effects.backdrop`, `effects.backdrop-tint`, `effects.backdrop-blur` (see [Frosted backdrop](#frosted-backdrop)) |
 | Motion | `effects.motion`, `effects.motion-duration-ms`, `effects.motion-bounce`, and `card.enter`, `card.exit` (see [Motion](#motion)) |
 | Accent marker, outline, per-app color | `card.mark`, `card.shape`, `card.app-accent` (see [Card styles](#card-styles)) |
 | Summary weight and spacing | `title.weight`, `title.spacing` (see [Title weight and spacing](#title-weight-and-spacing)) |
@@ -471,6 +472,9 @@ weight = 600
 | `[effects]` `motion` | `none`, `ease-out` or `spring` | `effects.motion` ([Motion](#motion)) |
 | `[effects]` `motion-duration-ms` | whole number, 0 to 1000 | `effects.motion-duration-ms` |
 | `[effects]` `motion-bounce` | number, 0 to 1 | `effects.motion-bounce` |
+| `[effects]` `backdrop` | `none` or `frosted` | `effects.backdrop` ([Frosted backdrop](#frosted-backdrop)) |
+| `[effects]` `backdrop-tint` | number, 0 to 1 | `effects.backdrop-tint` |
+| `[effects]` `backdrop-blur` | whole number, 0 to 64 | `effects.backdrop-blur` |
 | `[card]` `enter`, `exit` | `slide`, `fade`, `scale` or `drop` | `card.enter`, `card.exit` |
 | `[card]` `mark` | `none`, `stripe`, `dot` or `badge` | `card.mark` ([Card styles](#card-styles)) |
 | `[card]` `shape` | `rounded` or `pill` | `card.shape` |
@@ -498,8 +502,9 @@ With the Nix profile, `programs.scoot.desktop.theme.overrides` writes these
 tables for you (see [Look and theme](../../desktop/look/#look-independent-effects)).
 
 > **Symptom:** `daemon --check` says `config refused: [effects] has no key`.
-> The key is not one of the five effect tokens. `[effects]` takes
-> `shadow`, `fill`, `motion`, `motion-duration-ms` and `motion-bounce`;
+> The key is not one of the eight effect tokens. `[effects]` takes
+> `shadow`, `fill`, `motion`, `motion-duration-ms`, `motion-bounce`,
+> `backdrop`, `backdrop-tint` and `backdrop-blur`;
 > `enter`, `exit`, `mark`, `shape` and `app-accent` go in `[card]`, and
 > `weight` and `spacing` in `[title]`.
 
@@ -567,6 +572,74 @@ and an `[apps.scootbar]` `shadow` key refuses at validation.
 > The shadow needs room that comes out of the margin. With `margin_px`
 > below the room (for a top-right stack, 12 px for `soft` and 28 px for
 > `deep`), the cards sit that much further in. Raise `margin_px`, or pick a lighter `shadow`.
+
+### Frosted backdrop
+
+A look can frost the cards, their deck, the "Clear all" pill and the
+notification center: each shows the wallpaper behind it, blurred, under
+its own fill. Six of the eight shipped looks turn it on (Graphite and Matte
+Ink stay flat). Set it in `look.toml`, or for every look in
+`notify.toml`'s `[effects]` table ([Effects over any look](#effects-over-any-look)):
+
+```toml
+[effects]
+backdrop = "frosted"   # none | frosted
+backdrop-tint = 0.82   # the fill's alpha over the blur, 0 to 1
+backdrop-blur = 30     # logical pixels, 0 to 64
+```
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `backdrop` | `none` or `frosted` | `none` | `frosted` paints the blurred wallpaper under every card, the pill and the center, and the fill over it at `backdrop-tint`. |
+| `backdrop-tint` | number, 0 to 1 | `0.8` | How much of the fill covers the blur: 1 is the plain fill, 0 the bare blur. |
+| `backdrop-blur` | whole number, 0 to 64 | `30` | The blur's strength (a Gaussian's deviation), in logical pixels. |
+
+Reload: `scootnotify msg reload` (the user's `[effects]`) or `msg reload
+--look` and `scoot look apply` (the look's) apply them to the cards on
+screen.
+
+**It is the wallpaper, not the windows.** The CPU renderer cannot blur
+what changes every frame, so scootbg blurs only the wallpaper, once per
+wallpaper change. A card over a terminal shows the frosted wallpaper
+behind that terminal, as if the windows were not there. Over bare
+wallpaper (where cards and the center usually sit) it is exact.
+
+**Frosted cards are opaque.** With a backdrop under it the fill covers
+the screen, so `opacity` (the look's `opacity.popups`) no longer applies,
+and the compositor draws nothing under the cards.
+
+**What it needs.** scootbg running for this display: it publishes the
+backdrop (see [scootbg's backdrop](../scootbg/index.md#a-backdrop-for-frosted-surfaces)).
+Without one, the cards keep the flat fill at `opacity`, never a blank
+card: scootbg not running, an output scootbg shows nothing on, or a
+backdrop file that cannot be read. (A solid-color wallpaper is frosted
+too: its blur is that color.) A new wallpaper, a hotplugged output or a scale change
+reaches the cards at their next paint, without a reload.
+
+**Cost.** The backdrop is read and blurred once per wallpaper change,
+about 3 ms, only while a card or the center shows (the picture is dropped
+when the last one goes, about 1 MB). A repaint of five frosted cards
+takes about 0.5 ms longer than flat ones at scale 1 and 1 ms at scale 2;
+a card in motion carries the backdrop it was painted with, so frames cost
+what they did. Idle, nothing wakes.
+
+**Reduced transparency.** `[accessibility] reduce-transparency = true` in
+scoot's config makes every card, the pill and the center opaque, frosted
+or not (see [Accessibility](../scoot/configure.md#accessibility)).
+
+> **Symptom:** a frosted look shows flat cards.
+> Check that scootbg runs for this display (`scootbg query`) and that
+> `$XDG_RUNTIME_DIR/scootbg-NAME.backdrop/index` lists the output the
+> cards are on. Check `scoot msg subscribe accessibility` for
+> `"reduce_transparency":true`, which turns frosting off.
+
+> **Symptom:** the frosted part does not match the wallpaper around the
+> card.
+> The cards and the center place the backdrop by the bar's reserved space,
+> which they ask scoot for each time the stack appears, each time the
+> center opens, and on a reload. Under another compositor they assume no
+> bar. A bar that appears or changes height while cards are shown
+> corrects itself the next time the stack appears.
 
 ### The card
 

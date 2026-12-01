@@ -165,6 +165,43 @@ runs between changes: no wakeups, no per-frame work. The picture is kept
 with the pixels it was made from (so a workspace switch re-points the lock
 screen with no work), about 50 KB per image and size for a photograph.
 
+## A backdrop for frosted surfaces
+
+Beside the lock picture, scootbg keeps a second copy of what each output
+shows: the backdrop the shell apps frost their floating surfaces with
+(the notification cards and center: [Frosted
+backdrop](../scootnotify/configure.md#frosted-backdrop)). Nothing to set:
+it is there whenever scootbg runs, and costs nothing until an app reads
+it.
+
+It lives in `$XDG_RUNTIME_DIR/scootbg-NAME.backdrop/`, a `0700`
+directory with the lock directory's rules (an `index` of `NAME<TAB>FILE`
+lines, numbered files, each replaced atomically, emptied at start and
+removed at a clean exit):
+
+```text
+index
+output-3.bgra
+```
+
+- **Unblurred, small.** The wallpaper as the output shows it, averaged
+  down to at most 480 pixels on its long side (a quarter at 1080p, an
+  eighth at 4K): about 500 KB raw. Each app blurs it at its own
+  `backdrop-blur`, once per change.
+- **The format.** A 24-byte header of little-endian 32-bit numbers (`SCBD`,
+  format version 1, the output's logical width and height, the picture's
+  width and height), then the pixels, 4 bytes each (blue, green, red,
+  255), row by row. A color wallpaper is one pixel of that color.
+- **It follows the choice, not the frame**, as the lock picture does: a
+  transition's frames never reach it, and a workspace switch to stashed
+  pixels re-points it with no work.
+
+Cost: made on the decode thread from the drawn buffer, once per image and
+size, so the loop never waits for it: a `set` takes about 4 ms longer at
+1080p and 8 ms at 4K. The copy is kept with the pixels it was made from
+(about 500 KB per image and size, so a workspace switch re-points it with
+no work). Nothing runs between changes.
+
 ## What it costs
 
 On a compositor with `wp_single_pixel_buffer_manager_v1` and

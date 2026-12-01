@@ -223,6 +223,32 @@ Disabling mid-slide or mid-fade snaps to the final frame. The clamped
 duration bounds a spring's settle, and a frame past its deadline snaps
 instead of queuing.
 
+## Accessibility
+
+`[accessibility]` holds session-wide preferences the shell apps follow.
+
+| Field | Type | Default | Reload | Meaning |
+|---|---|---|---|---|
+| `reduce-transparency` | boolean | `false` | live | Make scootnotify's frosted or translucent surfaces opaque: the notification cards, their pill and the notification center draw their fill at full opacity, with no wallpaper behind it. Windows, the bar, the launcher and the wallpaper are unchanged. |
+
+```toml
+[accessibility]
+reduce-transparency = true
+```
+
+scootnotify reads it over IPC (the [`accessibility` event](../msg/events.md#accessibility)),
+so a `scoot msg reload` after editing the file turns the cards opaque
+at its next paint; nothing restarts. An app running under another
+compositor, or under a scoot older than IPC protocol 17, sees it as
+off.
+
+> **Symptom:** you turned `reduce-transparency` on and the cards are still
+> frosted. Check that `scoot msg reload` listed
+> `accessibility.reduce-transparency` among the applied keys, and that
+> `scoot msg subscribe accessibility` prints
+> `"reduce_transparency":true`. A scootnotify started before scoot (or
+> against another compositor) has no link to it: restart scootnotify.
+
 ## Scroll
 
 `[scroll]` tunes [scroll binds](./keybindings.md#scroll-binds), the

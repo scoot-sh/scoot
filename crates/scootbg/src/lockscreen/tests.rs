@@ -28,13 +28,13 @@ const IMAGE: Source = Source::Image(1, (10, 10));
 fn a_picture_is_a_file_and_a_line_of_the_index() {
     let dir = scratch("put").join("pics");
     let [a, b] = ids(2)[..] else { unreachable!() };
-    let mut lock = Lockscreen::open(&dir);
-    lock.put(a, "DP-1", IMAGE, b"aaa");
+    let mut lock = PictureDir::lock(&dir);
+    lock.put(a, "DP-1", IMAGE, &[b"aaa"]);
     lock.put(
         b,
         "HDMI-A-1",
         Source::Color(Color { r: 1, g: 2, b: 3 }),
-        b"bbb",
+        &[b"bb", b"b"],
     );
     assert_eq!(index(&dir), "", "nothing is listed before the flush");
     lock.flush();
@@ -62,12 +62,12 @@ fn a_picture_is_a_file_and_a_line_of_the_index() {
 fn a_change_for_one_output_leaves_the_other_alone() {
     let dir = scratch("one").join("pics");
     let [a, b] = ids(2)[..] else { unreachable!() };
-    let mut lock = Lockscreen::open(&dir);
-    lock.put(a, "A", IMAGE, b"a1");
-    lock.put(b, "B", IMAGE, b"b1");
+    let mut lock = PictureDir::lock(&dir);
+    lock.put(a, "A", IMAGE, &[b"a1"]);
+    lock.put(b, "B", IMAGE, &[b"b1"]);
     lock.flush();
     let before = fs::metadata(dir.join(format!("output-{}.png", b.number()))).unwrap();
-    lock.put(a, "A", Source::Image(2, (10, 10)), b"a2");
+    lock.put(a, "A", Source::Image(2, (10, 10)), &[b"a2"]);
     lock.flush();
     assert_eq!(
         fs::read(dir.join(format!("output-{}.png", a.number()))).unwrap(),
@@ -93,9 +93,9 @@ fn a_change_for_one_output_leaves_the_other_alone() {
 fn an_unplugged_output_loses_its_file_and_its_line() {
     let dir = scratch("unplug").join("pics");
     let [a, b] = ids(2)[..] else { unreachable!() };
-    let mut lock = Lockscreen::open(&dir);
-    lock.put(a, "A", IMAGE, b"a");
-    lock.put(b, "B", IMAGE, b"b");
+    let mut lock = PictureDir::lock(&dir);
+    lock.put(a, "A", IMAGE, &[b"a"]);
+    lock.put(b, "B", IMAGE, &[b"b"]);
     lock.flush();
     lock.retain(|id| id == b);
     lock.flush();
@@ -114,12 +114,12 @@ fn an_unplugged_output_loses_its_file_and_its_line() {
 fn a_name_a_locker_could_not_take_whole_is_left_out_and_never_a_path() {
     let dir = scratch("names").join("pics");
     let ids = ids(5);
-    let mut lock = Lockscreen::open(&dir);
+    let mut lock = PictureDir::lock(&dir);
     for (id, name) in ids
         .iter()
         .zip(["a:b", "tab\tname", "new\nline", "", "../../escape"])
     {
-        lock.put(*id, name, IMAGE, b"x");
+        lock.put(*id, name, IMAGE, &[b"x"]);
     }
     lock.flush();
     let listed = index(&dir);
@@ -156,14 +156,14 @@ fn opening_wipes_what_a_dead_daemon_left_and_closing_removes_the_directory() {
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("output-9.png"), b"stale").unwrap();
     fs::write(dir.join("index"), "X\tstale\n").unwrap();
-    let mut lock = Lockscreen::open(&dir);
+    let mut lock = PictureDir::lock(&dir);
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
     assert!(lock.enabled());
     lock.close();
     assert!(!dir.exists());
     assert!(!lock.enabled(), "nothing is written after a close");
     let [a] = ids(1)[..] else { unreachable!() };
-    lock.put(a, "A", IMAGE, b"a");
+    lock.put(a, "A", IMAGE, &[b"a"]);
     lock.flush();
     assert!(!dir.exists());
     fs::remove_dir_all(dir.parent().unwrap()).unwrap();
@@ -174,8 +174,8 @@ fn the_directory_is_private() {
     use std::os::unix::fs::PermissionsExt;
     let dir = scratch("mode").join("pics");
     let [a] = ids(1)[..] else { unreachable!() };
-    let mut lock = Lockscreen::open(&dir);
-    lock.put(a, "A", IMAGE, b"a");
+    let mut lock = PictureDir::lock(&dir);
+    lock.put(a, "A", IMAGE, &[b"a"]);
     lock.flush();
     assert_eq!(
         fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
@@ -195,10 +195,10 @@ fn a_directory_that_cannot_be_made_disables_it_without_a_panic() {
     let blocker = parent.join("file");
     fs::write(&blocker, b"").unwrap();
     // A path under a regular file cannot be made (root included).
-    let mut lock = Lockscreen::open(&blocker.join("pics"));
+    let mut lock = PictureDir::lock(&blocker.join("pics"));
     assert!(!lock.enabled());
     let [a] = ids(1)[..] else { unreachable!() };
-    lock.put(a, "A", IMAGE, b"a");
+    lock.put(a, "A", IMAGE, &[b"a"]);
     lock.flush();
     lock.remove(a);
     lock.close();
@@ -209,11 +209,11 @@ fn a_directory_that_cannot_be_made_disables_it_without_a_panic() {
 fn a_write_that_fails_unlists_the_output_and_is_not_retried() {
     let dir = scratch("fail").join("pics");
     let [a] = ids(1)[..] else { unreachable!() };
-    let mut lock = Lockscreen::open(&dir);
+    let mut lock = PictureDir::lock(&dir);
     // The directory vanishes under a running daemon (someone cleaned the
     // runtime dir).
     fs::remove_dir_all(&dir).unwrap();
-    lock.put(a, "A", IMAGE, b"a");
+    lock.put(a, "A", IMAGE, &[b"a"]);
     assert!(lock.has(a, "A", IMAGE), "the failure is remembered");
     lock.flush();
     assert!(!dir.exists());
@@ -224,8 +224,8 @@ fn a_write_that_fails_unlists_the_output_and_is_not_retried() {
 fn a_withheld_picture_removes_the_old_one_and_is_not_asked_for_again() {
     let dir = scratch("withhold").join("pics");
     let [a] = ids(1)[..] else { unreachable!() };
-    let mut lock = Lockscreen::open(&dir);
-    lock.put(a, "A", IMAGE, b"old");
+    let mut lock = PictureDir::lock(&dir);
+    lock.put(a, "A", IMAGE, &[b"old"]);
     lock.flush();
     let next = Source::Image(2, (10, 10));
     lock.withhold(a, "A", next);

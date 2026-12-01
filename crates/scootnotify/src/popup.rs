@@ -45,6 +45,7 @@ use std::time::{Duration, Instant};
 use scoot_rt::print::warn;
 use scootui::density::Scale;
 use scootui::density::outputs::OutputScales;
+use scootui::frost::{Edges, Frost};
 use scootui::output::Size;
 use scootui::outputs::Frame;
 use scootui::paint::{Canvas, Pad, Shadow};
@@ -77,6 +78,7 @@ use crate::view::layout::Part;
 use crate::view::layout::{self, Rect, Stack};
 use crate::view::motion::Motion;
 use crate::view::render::{self, Art, Hit, Hover, IconBits};
+use crate::view::under::Under;
 
 /// evdev button codes: wayland-client names no button codes.
 const BTN_LEFT: u32 = 0x110;
@@ -273,6 +275,12 @@ pub struct App {
     /// while an earlier one waits for its token queues behind it.
     clicks: VecDeque<Click>,
     gone: bool,
+    /// The frosted backdrop and the reduced-transparency setting, shared
+    /// with the notification center (`Popup::frost_mut`).
+    frost: Frost,
+    /// Whether the last frame's fills all came out opaque (the opaque
+    /// region then covers the cards at rest).
+    frost_opaque: bool,
 }
 
 /// Whether a re-theme from `old` to `new` builds the cards' text again: a
@@ -379,6 +387,8 @@ impl App {
             pending: Vec::new(),
             clicks: VecDeque::new(),
             gone: false,
+            frost: Frost::detached(scootui::frost::Settings::OFF),
+            frost_opaque: false,
         }
     }
 
@@ -449,6 +459,10 @@ impl App {
         match LayerLive::create(&globals, output.as_ref(), &spec, qh, ()) {
             Ok(live) => {
                 self.live = Some(live);
+                // Where the usable area is now (the bar may have come or
+                // gone since): asked once per appearance, never per frame.
+                self.frost.refresh_area();
+                self.frost_opaque = false;
                 self.region.forget();
                 self.configured_size = None;
                 self.dirty = true;
@@ -481,6 +495,39 @@ impl App {
         // never comes.
         self.motion.reset();
         self.frame_pending = false;
+    }
+
+    /// Where the surface's top-left corner sits on its output, for the
+    /// frosted backdrop: from the output's usable area (scoot's, else the
+    /// whole output), the anchor, `margin` (what this frame's commit
+    /// carries) and the surface's size. `None` while frosting is off or the output is not known.
+    fn place(&mut self, frame: Frame, margin: [u32; 4]) -> Option<scootui::backdrop::Place> {
+        if !self.frost.frosting() {
+            return None;
+        }
+        let on = self.scales.only()?;
+        // Borrowed, not cloned: this runs on every frame.
+        let name = self
+            .outputs
+            .iter()
+            .find(|(_, output, _)| output == on)
+            .map(|(_, _, name)| name.as_str())
+            .filter(|name| !name.is_empty())?;
+        let area = self.frost.area(name)?;
+        let anchor = anchor_of(self.config.anchor);
+        let edges = Edges {
+            top: anchor.contains(Anchor::Top),
+            bottom: anchor.contains(Anchor::Bottom),
+            left: anchor.contains(Anchor::Left),
+            right: anchor.contains(Anchor::Right),
+        };
+        Some(scootui::frost::layer_place(
+            edges,
+            margin,
+            (frame.size.width, frame.size.height),
+            area,
+            frame.scale.factor() as f32,
+        ))
     }
 
     /// The layer margins: `margin_px` from the screen edge to the cards, so
@@ -756,9 +803,17 @@ impl App {
         // before the buffer is taken (the take borrows the pools, and
         // the text borrows the glyph cache).
         self.set_input_region(qh);
+        let place = self.place(frame, margin);
         let (Some(shm), Some(text)) = (shm, self.text.as_mut()) else {
             return false;
         };
+        let output = self
+            .scales
+            .only()
+            .and_then(|on| self.outputs.iter().find(|(_, output, _)| output == on))
+            .map(|(_, _, name)| name.as_str())
+            .filter(|name| !name.is_empty());
+        let mut under = Under::new(&mut self.frost, output, place);
         let slot = match self
             .buffers
             .take(&shm, qh, dims, wl_shm::Format::Argb8888, ())
@@ -804,6 +859,7 @@ impl App {
                     .paint_layers(self.hover, |card, layer, button, dev| {
                         paint_picture(
                             layer, text, card, config, look, urgencies, button, icons, shadow, dev,
+                            &mut under,
                         );
                     });
                 render::paint_moving(
@@ -818,6 +874,7 @@ impl App {
                     self.shadow_at.as_ref(),
                     &self.motion,
                     Instant::now(),
+                    &mut under,
                 );
             } else {
                 render::paint(
@@ -831,9 +888,15 @@ impl App {
                     &self.icons,
                     self.shadow_at.as_ref(),
                     dev,
+                    &mut under,
                 );
             }
         }
+        // Opaque only at rest, with the cards where the layout puts them: a
+        // card in motion fades, and a surface held taller than its layout
+        // draws them lower than their rectangles say.
+        let opaque =
+            under.opaque() && !self.motion.active() && frame.size.height == self.stack.height;
         let Some(live) = self.live.as_mut() else {
             return false;
         };
@@ -850,6 +913,17 @@ impl App {
         {
             live.set_size(content.width.max(1), content.height.max(1));
             self.sized_to = Some(content);
+        }
+        if opaque != self.frost_opaque || opaque {
+            set_opaque_region(
+                live,
+                &self.stack,
+                self.look.card_radius(self.config.radius),
+                opaque,
+                self.compositor.as_ref(),
+                qh,
+            );
+            self.frost_opaque = opaque;
         }
         live.surface().attach(Some(slot.buffer()), 0, 0);
         // Full damage, every draw: the bar's shape (exact buffer rect).
@@ -1092,7 +1166,32 @@ impl Popup {
         if let Err(error) = queue.flush() {
             return Err(format!("no compositor ({error:?}): headless"));
         }
+        // Frosting reads scootbg's backdrops and follows scoot's reduced
+        // transparency only with a compositor to show cards on.
+        app.frost = Frost::new(look.frost);
         Ok(Self { conn, queue, app })
+    }
+
+    /// The frost, for its fds.
+    pub fn frost(&self) -> &Frost {
+        &self.app.frost
+    }
+
+    /// The frosted backdrop and the reduced-transparency setting: the
+    /// notification center paints with the same one.
+    pub fn frost_mut(&mut self) -> &mut Frost {
+        &mut self.app.frost
+    }
+
+    /// Takes what the frost's fds have (see `scootui::frost`), and
+    /// repaints the stack when a backdrop or the setting changed. Returns
+    /// whether anything did, so the center repaints too.
+    pub fn service_frost(&mut self) -> bool {
+        let changed = self.app.frost.service();
+        if changed {
+            self.app.dirty = true;
+        }
+        changed
     }
 
     /// The Wayland fd: the daemon polls this beside the bus and the
@@ -1278,6 +1377,22 @@ impl Popup {
         }
         // Paint the pictures of the cards that now move or leave, while
         // the leaving cards' urgencies and icons are still known.
+        // Where the surface sits, for a frosted layer: the cards in motion
+        // carry the backdrop under their rest place (cheap: painted once
+        // per layer, not per frame).
+        let place = match app.configured_size.or(app.content_size) {
+            Some(size) if app.motion.active() => {
+                let margin = app.margins();
+                app.place(
+                    Frame {
+                        size,
+                        scale: app.shadow_scale,
+                    },
+                    margin,
+                )
+            }
+            _ => None,
+        };
         if app.motion.active()
             && let Some(text) = app.text.as_mut()
         {
@@ -1289,9 +1404,17 @@ impl Popup {
                 app.shadow_at.as_ref(),
                 app.hover,
             );
+            let output = app
+                .scales
+                .only()
+                .and_then(|on| app.outputs.iter().find(|(_, output, _)| output == on))
+                .map(|(_, _, name)| name.as_str())
+                .filter(|name| !name.is_empty());
+            let mut under = Under::new(&mut app.frost, output, place);
             app.motion.paint_layers(hover, |card, layer, button, dev| {
                 paint_picture(
                     layer, text, card, config, look, urgencies, button, icons, shadow, dev,
+                    &mut under,
                 );
             });
         }
@@ -1495,6 +1618,8 @@ impl Popup {
     /// reload` (with `scope = "look"`) calls this; refused fragments
     /// never reach it (the caller keeps the last good).
     pub fn retheme(&mut self, look: Look) {
+        self.app.frost.set_settings(look.frost);
+        self.app.frost.refresh_area();
         self.app.retheme(look);
     }
 
@@ -1503,6 +1628,8 @@ impl Popup {
     /// unchanged. The control ticket's plain `msg reload` calls this; a
     /// refused file never reaches it (the caller keeps the last good).
     pub fn reconfigure(&mut self, config: Config) {
+        // Where the stack sits is asked again by the retheme every reload
+        // ends with (`daemon::apply_reload`), once.
         if self.app.apply_config(config) {
             let qh = self.queue.handle();
             self.app.rearm_idle(&qh);
@@ -1525,6 +1652,7 @@ fn paint_picture(
     icons: &HashMap<u32, Art>,
     shadow: Option<&Shadow>,
     dev: Dev,
+    under: &mut Under<'_>,
 ) {
     let Some(mut canvas) = layer.canvas() else {
         return;
@@ -1541,7 +1669,49 @@ fn paint_picture(
         icons,
         shadow,
         dev,
+        under,
     );
+}
+
+/// Says which part of the stack is opaque: the cards at rest, each less
+/// its corners (two rectangles, the band between the corner rows and the
+/// band between the corner columns), when every fill came out opaque; no
+/// region otherwise. The compositor then skips what is under the cards.
+fn set_opaque_region(
+    live: &LayerLive,
+    stack: &Stack,
+    radius: u32,
+    opaque: bool,
+    compositor: Option<&wl_compositor::WlCompositor>,
+    qh: &QueueHandle<App>,
+) {
+    let Some(compositor) = compositor else {
+        return;
+    };
+    if !opaque {
+        live.surface().set_opaque_region(None);
+        return;
+    }
+    let region = compositor.create_region(qh, ());
+    for card in &stack.cards {
+        let r = card.rect;
+        let corner = radius.min(r.width / 2).min(r.height / 2);
+        let as_i32 = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
+        region.add(
+            as_i32(r.x.saturating_add(corner)),
+            as_i32(r.y),
+            as_i32(r.width.saturating_sub(2 * corner)),
+            as_i32(r.height),
+        );
+        region.add(
+            as_i32(r.x),
+            as_i32(r.y.saturating_add(corner)),
+            as_i32(r.width),
+            as_i32(r.height.saturating_sub(2 * corner)),
+        );
+    }
+    live.surface().set_opaque_region(Some(&region));
+    region.destroy();
 }
 
 /// The card the pointer is over, if it is over one: what pauses.

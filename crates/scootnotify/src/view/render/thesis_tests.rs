@@ -85,6 +85,7 @@ fn paint_into(
         art,
         shadow,
         Dev::UNIT,
+        &mut crate::view::under::Flat::default().under(),
     );
 }
 
@@ -252,6 +253,7 @@ fn a_hovered_card_lifts_shows_its_close_and_says_where_it_goes() {
             &HashMap::new(),
             None,
             Dev::UNIT,
+            &mut crate::view::under::Flat::default().under(),
         );
         pixels
     };

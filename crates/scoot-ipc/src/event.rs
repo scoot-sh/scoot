@@ -116,6 +116,29 @@ pub enum EventKind {
     /// UI draws and what tells an agent which window `Alt+Tab` is on. Like
     /// `columns`, a subscription starts with the current state.
     Switcher,
+    /// The session's accessibility settings changed (`[accessibility]` in
+    /// scoot's config), as a full [`Accessibility`] snapshot. What a shell
+    /// app follows to turn its frosted and translucent surfaces opaque the
+    /// moment `reduce-transparency` turns on. No standard Wayland protocol
+    /// carries a reduced-transparency preference (the freedesktop
+    /// appearance portal has none). Like `columns`, **a subscription starts
+    /// with the current snapshot**, queued right after the `subscribed`
+    /// reply, so an app needs no query first; later events come only when
+    /// a reload changes a value. New in protocol 17.
+    Accessibility,
+}
+
+/// The session's accessibility settings: what an
+/// [`EventKind::Accessibility`] subscription carries. A full snapshot, so a
+/// subscriber that missed one is never wrong. Each field is defaulted, so
+/// a later field (the reduced-motion setting is the planned next) decodes
+/// as its default from an older scoot, and an older client skips it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Accessibility {
+    /// `[accessibility] reduce-transparency`: frosted and translucent
+    /// floating surfaces draw opaque.
+    #[serde(default)]
+    pub reduce_transparency: bool,
 }
 
 /// An output was removed: its workspaces were adopted onto a remaining

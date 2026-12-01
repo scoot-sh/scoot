@@ -43,6 +43,7 @@ ring-inactive-width = 2
 
 [effects]
 shadow = "none"
+backdrop = "none"
 
 [cursor]
 theme = "Mocu"

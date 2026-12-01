@@ -119,6 +119,7 @@ impl Scene {
                 &HashMap::new(),
                 self.shadow.as_ref(),
                 dev,
+                &mut crate::view::under::Flat::default().under(),
             );
         }
         (pixels, w, h)
@@ -309,6 +310,7 @@ fn a_layer_at_rest_is_the_static_card() {
                     &HashMap::new(),
                     scene.shadow.as_ref(),
                     dev.from_origin(origin.0, origin.1),
+                    &mut crate::view::under::Flat::default().under(),
                 );
             }
             let mut pixels = vec![0u8; w as usize * h as usize * 4];
@@ -393,6 +395,7 @@ fn the_moving_path_with_nothing_in_flight_is_the_static_paint() {
             scene.shadow.as_ref(),
             &motion,
             Instant::now(),
+            &mut crate::view::under::Flat::default().under(),
         );
         assert!(pixels == expected, "{scale}");
     }
@@ -461,6 +464,7 @@ fn a_warm_frame_allocates_nothing_after_a_scale_change() {
                     &HashMap::new(),
                     shadow.as_ref(),
                     dev,
+                    &mut crate::view::under::Flat::default().under(),
                 );
             });
         };
@@ -491,6 +495,7 @@ fn a_warm_frame_allocates_nothing_after_a_scale_change() {
                 scene.shadow.as_ref(),
                 motion,
                 now,
+                &mut crate::view::under::Flat::default().under(),
             );
         };
         // Warm: glyphs rasterized, layers painted.
@@ -515,6 +520,7 @@ fn a_warm_frame_allocates_nothing_after_a_scale_change() {
                 &icons,
                 scene.shadow.as_ref(),
                 dev,
+                &mut crate::view::under::Flat::default().under(),
             );
         };
         run(&mut scene, &mut canvas);
@@ -621,6 +627,7 @@ fn a_moving_card_is_drawn_where_the_static_card_lands() {
                             &HashMap::new(),
                             shadow.as_ref(),
                             dev,
+                            &mut crate::view::under::Flat::default().under(),
                         );
                     });
                     let mut canvas = Canvas::new(&mut pixels, w, h).unwrap();
@@ -636,6 +643,7 @@ fn a_moving_card_is_drawn_where_the_static_card_lands() {
                         shadow.as_ref(),
                         motion,
                         now,
+                        &mut crate::view::under::Flat::default().under(),
                     );
                     pixels
                 };

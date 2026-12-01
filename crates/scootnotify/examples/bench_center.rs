@@ -189,7 +189,15 @@ fn main() {
             let mut chrome = vec![0u8; pixels.len()];
             {
                 let mut canvas = Canvas::new(&mut chrome, dims.0, dims.1).expect("a canvas");
-                paint_chrome(&mut canvas, &panel, &config, &look, None, Dev::new(scale));
+                paint_chrome(
+                    &mut canvas,
+                    &panel,
+                    &config,
+                    &look,
+                    None,
+                    Dev::new(scale),
+                    &mut scootnotify::view::under::Flat::default().under(),
+                );
             }
             // The blocks the center keeps at a scroll (chrome and blocks at
             // rest), built on the second frame there: its cost is `rebase`.

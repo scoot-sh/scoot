@@ -466,3 +466,32 @@ fn a_whole_number_bounce_parses_as_a_bounce() {
     let text = minimal_toml().replacen("[cursor]", "[effects]\nmotion-bounce = 2\n[cursor]", 1);
     assert!(parse_look_toml(text.as_bytes()).is_err());
 }
+
+#[test]
+fn backdrop_tokens_parse_and_bad_ones_refuse_by_name() {
+    let none = parse_look_toml(minimal_toml().as_bytes()).expect("parses");
+    assert!(none.effects.backdrop.is_none());
+    let text = minimal_toml().replacen(
+        "[cursor]",
+        "[effects]\nbackdrop = \"frosted\"\nbackdrop-tint = 0.8\nbackdrop-blur = 30\n[cursor]",
+        1,
+    );
+    let raw = parse_look_toml(text.as_bytes()).expect("parses");
+    assert_eq!(raw.effects.backdrop.as_deref(), Some("frosted"));
+    assert_eq!(raw.effects.backdrop_tint, Some(0.8));
+    assert_eq!(raw.effects.backdrop_blur, Some(30));
+    for (extra, field) in [
+        ("backdrop = \"glass\"", "effects.backdrop"),
+        ("backdrop-tint = 1.5", "effects.backdrop-tint"),
+        ("backdrop-tint = -0.1", "effects.backdrop-tint"),
+        ("backdrop-blur = 65", "effects.backdrop-blur"),
+        ("backdrop-blur = -1", "effects.backdrop-blur"),
+    ] {
+        let text = minimal_toml().replacen("[cursor]", &format!("[effects]\n{extra}\n[cursor]"), 1);
+        let errors = parse_look_toml(text.as_bytes()).expect_err("refused");
+        assert!(
+            errors.iter().any(|e| e.to_string().contains(field)),
+            "{extra}: {errors:?}"
+        );
+    }
+}

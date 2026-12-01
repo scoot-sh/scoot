@@ -62,7 +62,7 @@ pub fn sync(state: &mut State) {
                     continue;
                 }
                 match solid_png(*color, dims.0, dims.1) {
-                    Ok(png) => lockscreen.put(id, name, source, &png),
+                    Ok(png) => lockscreen.put(id, name, source, &[&png]),
                     Err(error) => {
                         warn(format_args!(
                             "scootbg: no lock screen picture for {name}: {error}"
@@ -81,7 +81,7 @@ pub fn sync(state: &mut State) {
                     continue;
                 };
                 match pixels.memory().lock_png() {
-                    Some(png) => lockscreen.put(id, name, source, png),
+                    Some(png) => lockscreen.put(id, name, source, &[png]),
                     // The blur could not be made (said by the worker): the
                     // old picture is of another wallpaper, so none is
                     // better than that one.

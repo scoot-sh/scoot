@@ -274,19 +274,33 @@ pub struct Inks {
 }
 
 impl Inks {
-    /// The colors `look` gives a card of `urgency` filled with `fill` and
-    /// washed with `wash` at `wash_alpha` where its text begins.
+    /// The colors `look` gives a card of `urgency` filled with `fill`
+    /// (`lifted` under the pointer) and washed with `wash` at `wash_alpha`
+    /// where its text begins. Frosted, `dim` must also read on each of
+    /// those fills over the worst wallpaper ([`Look::frost_worst`]), washed
+    /// and lifted alike; where it does not, the body takes the foreground.
     pub fn of(
         look: &Look,
         urgency: Urgency,
         fill: (Color, Color),
+        lifted: (Color, Color),
         (wash, wash_alpha): (Option<Color>, u8),
     ) -> Self {
         let ladder = look.ladder();
         let dim = look.theme.dim;
         let reads = |on: Color| dim.contrast_ratio(on) >= crate::look::style::ACCENT_CONTRAST;
+        let frost_reads = || {
+            !look.frost.frosted
+                || [fill, lifted].into_iter().all(|(top, bottom)| {
+                    let frosted = (look.frost_worst(top), look.frost_worst(bottom));
+                    fill_extremes(frosted, wash, wash_alpha)
+                        .into_iter()
+                        .all(reads)
+                })
+        };
         let body = if look.body_ink() == dim
             && fill_extremes(fill, wash, wash_alpha).into_iter().all(reads)
+            && frost_reads()
         {
             dim
         } else {
@@ -775,6 +789,7 @@ pub fn layout_styled(
                 look,
                 note.urgency,
                 fill,
+                lifted,
                 (
                     wash,
                     wash_at(

@@ -252,6 +252,18 @@ pub struct Effects {
     /// The spring's overshoot, 0 (none) to 1 (the compositor's spring).
     #[serde(default, rename = "motion-bounce")]
     pub motion_bounce: Option<f64>,
+    /// What floating surfaces show behind their fill: `none` or `frosted`
+    /// ([`crate::allowlist::BACKDROP_STYLES`]): the blurred wallpaper
+    /// scootbg publishes, under the fill at `backdrop-tint`.
+    #[serde(default)]
+    pub backdrop: Option<String>,
+    /// The fill's alpha over the frosted backdrop, 0 to 1.
+    #[serde(default, rename = "backdrop-tint")]
+    pub backdrop_tint: Option<f64>,
+    /// The backdrop's blur, in logical pixels, 0 to
+    /// [`crate::allowlist::BACKDROP_BLUR_MAX`].
+    #[serde(default, rename = "backdrop-blur")]
+    pub backdrop_blur: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -661,10 +673,34 @@ fn validate_effects(effects: &Effects, errors: &mut Vec<GrammarError>) {
             "must be a number from 0 (no overshoot) to 1 (the compositor's spring)",
         ));
     }
+    if let Some(tint) = effects.backdrop_tint
+        && !(0.0..=1.0).contains(&tint)
+    {
+        errors.push(GrammarError::new(
+            "effects.backdrop-tint",
+            "must be a number from 0 (the bare blur) to 1 (the opaque fill)",
+        ));
+    }
+    if let Some(blur) = effects.backdrop_blur
+        && !(0..=allowlist::BACKDROP_BLUR_MAX).contains(&blur)
+    {
+        errors.push(GrammarError::new(
+            "effects.backdrop-blur",
+            format!(
+                "must be a whole number of pixels from 0 to {}",
+                allowlist::BACKDROP_BLUR_MAX
+            ),
+        ));
+    }
     for (field, value, options) in [
         ("effects.shadow", &effects.shadow, allowlist::SHADOW_STYLES),
         ("effects.fill", &effects.fill, allowlist::FILL_STYLES),
         ("effects.motion", &effects.motion, allowlist::MOTION_CURVES),
+        (
+            "effects.backdrop",
+            &effects.backdrop,
+            allowlist::BACKDROP_STYLES,
+        ),
     ] {
         if let Some(value) = value
             && !options.contains(&value.as_str())

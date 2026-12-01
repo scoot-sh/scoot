@@ -39,7 +39,7 @@ scootnotify. scootbg publishes a small copy of each output's wallpaper
 `scootui::frost` read, watch (inotify) and blur it once per change,
 `[effects] backdrop / backdrop-tint / backdrop-blur` per look,
 `[accessibility] reduce-transparency` (IPC `accessibility` event,
-protocol 16); cards, deck, pill and center frosted; lab and docs.
+protocol 17); cards, deck, pill and center frosted; lab and docs.
 
 **PR A state at handoff (05:35 UTC):** independent review clean at
 `56a7903` (verdict comment on #1063); head `0494f8a` adds only a CI

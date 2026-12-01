@@ -16,6 +16,28 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { diffBox, hexRgb, measureSurface } from "../src/photo/measure.ts"
+
+// scootnotify Look::settle_frost (twin of src/tokens/resolve.ts frostDim,
+// pinned in tests/surface.test.ts), inline: node cannot load resolve.ts's
+// extensionless imports. Colors as #rrggbb.
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))
+const lum = (h) => {
+  const [r, g, b] = hex(h).map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05)
+const mix = (a, b, k) => "#" + hex(a).map((c, i) => Math.floor((c * (255 - k) + hex(b)[i] * k + 127) / 255).toString(16).padStart(2, "0")).join("")
+function frostDim(p, tint255) {
+  const extreme = lum(p.surface) < lum(p.foreground) ? "#ffffff" : "#000000"
+  const worst = [p.surface, mix(p.surface, p.foreground, 20)].map((f) => mix(extreme, f, tint255))
+  const reads = (ink) => worst.every((w) => ratio(ink, w) >= 4.5)
+  if (reads(p.dim)) return p.dim
+  for (let k = 1; k <= 255; k++) {
+    const ink = mix(p.dim, p.foreground, k)
+    if (reads(ink)) return ink
+  }
+  return p.foreground
+}
 import { readPng } from "./png.mjs"
 
 const args = process.argv.slice(2)
@@ -50,7 +72,12 @@ for (const dir of dirs) {
     const p = geo.resolved.palette
     const inactive = /"workspaces\.inactive-color"\s*=\s*"(#[0-9a-fA-F]{6})"/.exec(toml)?.[1] ?? p.dim
     const barInks = [ink("foreground", p.foreground, 4.5, MIN_MARKS.bar), ink("dim", p.dim, 3), ink("inactive", inactive, 3), ink("accent", p.accent, 3)]
-    const floatInks = (min) => [ink("foreground", p.foreground, 4.5, min), ink("dim", p.dim, 4.5)]
+    // A frosted look's floating surfaces draw the settled dim
+    // (scootnotify Look::settle_frost, twin src/tokens/resolve.ts frostDim):
+    // measure that, not the palette's.
+    const fx = geo.resolved.effects ?? {}
+    const floatDim = fx.backdrop === "frosted" ? frostDim(p, Math.round((fx["backdrop-tint"] ?? 0.8) * 255)) : p.dim
+    const floatInks = (min) => [ink("foreground", p.foreground, 4.5, min), ink("dim", floatDim, 4.5)]
     const termInks = [ink("foreground", p.foreground, 4.5, MIN_MARKS.window)]
     const shots = Object.fromEntries(["m-bare", "m-base", "m-cards", "desktop", "m-launch-gone", "center", "m-empty-base", "m-empty-cards", "m-empty-launch"].map((n) => [n, img(n)]))
     const W = geo.width, H = geo.height

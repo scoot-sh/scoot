@@ -29,6 +29,7 @@ use rustix::event::{EventfdFlags, eventfd};
 use rustix::io::Errno;
 use scootbg_mem::ShmBuffer;
 
+use crate::backdrop::{self, Small};
 use crate::image::DECODE_STACK;
 use crate::image::animated::{Animated, Checked, decode_checked};
 use crate::image::decode::{DecodeError, Decoded, decode_file};
@@ -47,15 +48,17 @@ mod tests;
 pub type Rendered = ((u32, u32), Result<Drawn, String>);
 
 /// One drawn size: the buffer, the lock screen's blurred picture of it
-/// (`crate::lockblur`) when that could be made, and its light at
-/// transition-field resolution (`crate::transition::field::Light`), so a
-/// transition into it never reads the full buffer on the loop. A picture
-/// that could not be made leaves the wallpaper unaffected: the lock screen
-/// shows its own background on that output instead, and a transition
-/// reads the picture as flat.
+/// (`crate::lockblur`), the frosted backdrop's small copy of it
+/// (`crate::backdrop`), and its light at transition-field resolution
+/// (`crate::transition::field::Light`), so a transition into it never
+/// reads the full buffer on the loop; each when it could be made. One that
+/// could not leaves the wallpaper unaffected: the lock screen shows its
+/// own background on that output instead, the shell apps keep their flat
+/// fill, and a transition reads the picture as flat.
 pub struct Drawn {
     pub buffer: ShmBuffer,
     pub lock: Option<Box<[u8]>>,
+    pub backdrop: Option<Small>,
     pub light: Option<Light>,
 }
 
@@ -312,10 +315,12 @@ pub fn work(image: &Image, targets: &[Target]) -> Done {
         let drawn = drawn
             .map(|buffer| {
                 let lock = lock_picture(&buffer, dims);
+                let backdrop = backdrop_picture(&buffer, dims);
                 let light = light(&buffer, dims);
                 Drawn {
                     buffer,
                     lock,
+                    backdrop,
                     light,
                 }
             })
@@ -349,6 +354,23 @@ fn lock_picture(buffer: &ShmBuffer, dims: (u32, u32)) -> Option<Box<[u8]>> {
 fn light(buffer: &ShmBuffer, dims: (u32, u32)) -> Option<Light> {
     let stride = usize::try_from(buffer.geometry().stride).ok()?;
     Light::of_xrgb(buffer.pixels(), dims, stride)
+}
+
+/// The frosted backdrop's small copy of a drawn buffer, on this thread and
+/// once per size, like [`lock_picture`]. Said on stderr if it cannot be
+/// made.
+fn backdrop_picture(buffer: &ShmBuffer, dims: (u32, u32)) -> Option<Small> {
+    let stride = usize::try_from(buffer.geometry().stride).ok()?;
+    match backdrop::small(buffer.pixels(), dims.0, dims.1, stride) {
+        Ok(small) => Some(small),
+        Err(error) => {
+            warn(format_args!(
+                "scootbg: no frosted backdrop at {}x{}: {error}",
+                dims.0, dims.1
+            ));
+            None
+        }
+    }
 }
 
 /// The still an animation shows: its first, composited frame. The full

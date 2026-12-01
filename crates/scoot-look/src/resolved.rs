@@ -292,6 +292,15 @@ impl Partial {
         if raw.effects.motion_bounce.is_some() {
             self.effects.motion_bounce = raw.effects.motion_bounce;
         }
+        if raw.effects.backdrop.is_some() {
+            self.effects.backdrop = raw.effects.backdrop.clone();
+        }
+        if raw.effects.backdrop_tint.is_some() {
+            self.effects.backdrop_tint = raw.effects.backdrop_tint;
+        }
+        if raw.effects.backdrop_blur.is_some() {
+            self.effects.backdrop_blur = raw.effects.backdrop_blur;
+        }
         if let Some(state) = &raw.state {
             self.state.get_or_insert_default().layer(state);
         }

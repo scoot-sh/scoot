@@ -103,6 +103,17 @@ impl Dev {
         }
     }
 
+    /// Where this mapping's device `(0, 0)` sits on the surface, in
+    /// logical pixels: `(0, 0)` for the surface's own canvas, a layer's
+    /// corner for a layer, a window's first row for a scrolled body. What
+    /// the frosted backdrop is sampled from (`super::under`).
+    pub fn canvas_origin(self) -> (f32, f32) {
+        let factor = self.scale.factor() as f32;
+        let x = self.scale.to_device(self.ox) as f32;
+        let y = self.scale.to_device(self.oy).saturating_sub(self.shift) as f32;
+        (x / factor, y / factor)
+    }
+
     /// The scale drawn at.
     pub fn scale(self) -> Scale {
         self.scale

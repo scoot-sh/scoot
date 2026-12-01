@@ -31,6 +31,12 @@
 //!
 //! This module only keeps the directory. Which picture an output gets is
 //! `daemon::lockscreen`'s.
+//!
+//! **The same keeper serves the frosted backdrops** ([`Kind::Backdrop`]):
+//! `scootbg-NAME.backdrop/`, one raw `output-N.bgra` per output
+//! ([`crate::backdrop`] has the format) and an index of the same shape,
+//! with the same atomic, private, wiped-at-start contract. What differs is
+//! only the file suffix and the words in a warning.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
@@ -46,6 +52,43 @@ mod tests;
 
 const INDEX: &str = "index";
 
+/// What a directory holds: the lock screen's pictures or the frosted
+/// backdrops. The two are kept by one [`PictureDir`] each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Kind {
+    /// Blurred PNGs a locker shows (`crate::lockblur`).
+    #[default]
+    Lock,
+    /// Raw backdrops the shell apps frost their surfaces with
+    /// (`crate::backdrop`).
+    Backdrop,
+}
+
+impl Kind {
+    /// The file name suffix.
+    fn suffix(self) -> &'static str {
+        match self {
+            Self::Lock => "png",
+            Self::Backdrop => "bgra",
+        }
+    }
+
+    /// What one file is, for a warning.
+    fn noun(self) -> &'static str {
+        match self {
+            Self::Lock => "lock screen picture",
+            Self::Backdrop => "frosted backdrop",
+        }
+    }
+
+    /// What shows instead when there is none, for a warning.
+    fn fallback(self) -> &'static str {
+        match self {
+            Self::Lock => "the lock screen shows its own background",
+            Self::Backdrop => "floating surfaces keep their flat fill",
+        }
+    }
+}
 /// What a picture was made from: enough to know it is still current.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
@@ -55,20 +98,24 @@ pub enum Source {
 }
 
 #[derive(Debug)]
-struct Entry {
+struct Entry<S> {
     id: OutputId,
     name: String,
-    source: Source,
+    source: S,
     /// The file is on disk and the index lists it. False after a write
     /// failed: remembered so it is not retried on every turn of the loop.
     listed: bool,
 }
 
-#[derive(Debug, Default)]
-pub struct Lockscreen {
+/// One directory of per-output pictures. `S` is what a picture was made
+/// from, compared to know it is still current: a [`Source`] for the lock
+/// screen, a source and the logical size its header names for a backdrop.
+#[derive(Debug)]
+pub struct PictureDir<S = Source> {
     /// `None`: the directory could not be made, or this is a test double.
     dir: Option<PathBuf>,
-    entries: Vec<Entry>,
+    kind: Kind,
+    entries: Vec<Entry<S>>,
     /// The index differs from what is on disk.
     dirty: bool,
 }
@@ -79,37 +126,67 @@ fn listable(name: &str) -> bool {
     !name.is_empty() && !name.contains(':') && !name.chars().any(char::is_control)
 }
 
-impl Lockscreen {
+impl<S> Default for PictureDir<S> {
+    fn default() -> Self {
+        Self {
+            dir: None,
+            kind: Kind::default(),
+            entries: Vec::new(),
+            dirty: false,
+        }
+    }
+}
+
+impl PictureDir<Source> {
+    /// The lock screen's pictures in `dir` ([`PictureDir::open`]).
+    pub fn lock(dir: &Path) -> Self {
+        Self::open(dir, Kind::Lock)
+    }
+}
+
+impl<S: Copy + PartialEq> PictureDir<S> {
     /// No directory: nothing is written (a test, or a daemon whose
     /// directory could not be made).
     pub fn disabled() -> Self {
         Self::default()
     }
 
+    /// The frosted backdrops in `dir` ([`PictureDir::open`]).
+    pub fn backdrop(dir: &Path) -> Self {
+        Self::open(dir, Kind::Backdrop)
+    }
+
     /// Makes `dir` (private to the user) and empties it of whatever an
     /// earlier daemon left. Said once on stderr, and disabled, if it
     /// cannot: the wallpaper does not depend on it.
-    pub fn open(dir: &Path) -> Self {
+    pub fn open(dir: &Path, kind: Kind) -> Self {
         match prepare(dir) {
             Ok(()) => Self {
                 dir: Some(dir.to_path_buf()),
+                kind,
                 entries: Vec::new(),
                 dirty: false,
             },
             Err(error) => {
                 warn(format_args!(
-                    "scootbg: cannot keep the lock screen pictures in {}: {error}; the \
-                     lock screen shows its own background",
-                    dir.display()
+                    "scootbg: cannot keep the {}s in {}: {error}; {}",
+                    kind.noun(),
+                    dir.display(),
+                    kind.fallback()
                 ));
                 Self::disabled()
             }
         }
     }
 
+    /// `id`'s file in `dir`.
+    fn file(&self, dir: &Path, id: OutputId) -> PathBuf {
+        dir.join(format!("output-{}.{}", id.number(), self.kind.suffix()))
+    }
+
     /// Whether `id` already has a picture made from `source` under `name`
     /// (or a failed attempt at one, not to be retried).
-    pub fn has(&self, id: OutputId, name: &str, source: Source) -> bool {
+    pub fn has(&self, id: OutputId, name: &str, source: S) -> bool {
         self.entries
             .iter()
             .any(|e| e.id == id && e.name == name && e.source == source)
@@ -126,20 +203,22 @@ impl Lockscreen {
         self.dir.is_some()
     }
 
-    /// Gives `id` (named `name`) the picture `png`, made from `source`.
-    /// An output a locker could not name gets none (its old one goes).
-    pub fn put(&mut self, id: OutputId, name: &str, source: Source, png: &[u8]) {
+    /// Gives `id` (named `name`) the picture whose bytes are `parts` one
+    /// after the other, made from `source`. An output a locker could not
+    /// name gets none (its old one goes).
+    pub fn put(&mut self, id: OutputId, name: &str, source: S, parts: &[&[u8]]) {
         let Some(dir) = self.dir.as_deref() else {
             return;
         };
-        let file = dir.join(format!("output-{}.png", id.number()));
+        let file = self.file(dir, id);
         let listed = listable(name)
-            && match write_atomic(&file, png) {
+            && match write_atomic(&file, parts) {
                 Ok(()) => true,
                 Err(error) => {
                     warn(format_args!(
-                        "scootbg: cannot write the lock screen picture for {name}: {error}; \
-                         the lock screen shows its own background there"
+                        "scootbg: cannot write the {} for {name}: {error}; {} there",
+                        self.kind.noun(),
+                        self.kind.fallback()
                     ));
                     false
                 }
@@ -153,15 +232,15 @@ impl Lockscreen {
     /// There is no picture of `source` to give `id` (it could not be made):
     /// the old one, of another wallpaper, goes, and the attempt is
     /// remembered so the next turn of the loop does not make it again.
-    pub fn withhold(&mut self, id: OutputId, name: &str, source: Source) {
+    pub fn withhold(&mut self, id: OutputId, name: &str, source: S) {
         let Some(dir) = self.dir.as_deref() else {
             return;
         };
-        let _ = fs::remove_file(dir.join(format!("output-{}.png", id.number())));
+        let _ = fs::remove_file(self.file(dir, id));
         self.record(id, name, source, false);
     }
 
-    fn record(&mut self, id: OutputId, name: &str, source: Source, listed: bool) {
+    fn record(&mut self, id: OutputId, name: &str, source: S, listed: bool) {
         let entry = Entry {
             id,
             name: name.to_owned(),
@@ -182,7 +261,7 @@ impl Lockscreen {
         };
         if let Some(at) = self.entries.iter().position(|e| e.id == id) {
             self.entries.swap_remove(at);
-            let _ = fs::remove_file(dir.join(format!("output-{}.png", id.number())));
+            let _ = fs::remove_file(self.file(dir, id));
             self.dirty = true;
         }
     }
@@ -206,21 +285,19 @@ impl Lockscreen {
         self.dirty = false;
         let mut index = String::new();
         // Stable order: by output, so the index does not shuffle.
-        let mut listed: Vec<&Entry> = self.entries.iter().filter(|e| e.listed).collect();
+        let mut listed: Vec<&Entry<S>> = self.entries.iter().filter(|e| e.listed).collect();
         listed.sort_by_key(|e| e.id.number());
         for entry in listed {
             index.push_str(&entry.name);
             index.push('\t');
-            index.push_str(
-                &dir.join(format!("output-{}.png", entry.id.number()))
-                    .to_string_lossy(),
-            );
+            index.push_str(&self.file(dir, entry.id).to_string_lossy());
             index.push('\n');
         }
-        if let Err(error) = write_atomic(&dir.join(INDEX), index.as_bytes()) {
+        if let Err(error) = write_atomic(&dir.join(INDEX), &[index.as_bytes()]) {
             warn(format_args!(
-                "scootbg: cannot write the lock screen index: {error}; the lock screen \
-                 shows its own background"
+                "scootbg: cannot write the {} index: {error}; {}",
+                self.kind.noun(),
+                self.kind.fallback()
             ));
         }
     }
@@ -245,9 +322,9 @@ fn prepare(dir: &Path) -> io::Result<()> {
     fs::DirBuilder::new().mode(0o700).create(dir)
 }
 
-/// Writes `bytes` to `path` through a sibling temporary file, renamed
-/// over it.
-fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+/// Writes `parts`, one after the other, to `path` through a sibling
+/// temporary file, renamed over it.
+fn write_atomic(path: &Path, parts: &[&[u8]]) -> io::Result<()> {
     let mut temporary = path.as_os_str().to_owned();
     temporary.push(".tmp");
     let temporary = PathBuf::from(temporary);
@@ -258,7 +335,9 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
             .truncate(true)
             .mode(0o600)
             .open(&temporary)?;
-        file.write_all(bytes)?;
+        for part in parts {
+            file.write_all(part)?;
+        }
         fs::rename(&temporary, path)
     })();
     if result.is_err() {

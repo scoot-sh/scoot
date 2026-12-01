@@ -5,7 +5,7 @@ import { CONTROL_RADIUS, FROSTED, GAP, PAD, PAD_COMPACT, RADIUS, ROW_INSET, ROW_
 import { appColor, rowWash } from "../src/tokens/app-color"
 import { contrastRatio, mix } from "../src/tokens/color"
 import { PRESETS } from "../src/tokens/presets"
-import { launchLook, resolveLook } from "../src/tokens/resolve"
+import { frostDim, frostWorstFill, launchLook, notifyLook, resolveLook } from "../src/tokens/resolve"
 
 const rust = readFileSync(fileURLToPath(new URL("../../crates/scootui/src/surface.rs", import.meta.url)), "utf8")
 const konst = (name: string) => {
@@ -56,6 +56,48 @@ describe("the launcher's app colors (twin of scootlaunch look.rs)", () => {
         const ink = contrastRatio(l.colors["selection-text"], mix(l.colors.selection, wash.color, at))
         expect(ink, `${p.name} ${app} row ink`).toBeGreaterThanOrEqual(4.5)
       }
+    }
+  })
+})
+
+describe("the frosted backdrop (twin of scootnotify's look and scootui::frost)", () => {
+  it("reads each shipped look's backdrop keys as scootnotify does", () => {
+    const shipped = PRESETS.filter((p) => p.origin === "shipped")
+    const frosted = shipped.filter((p) => p.look.effects.backdrop === "frosted")
+    expect(frosted.map((p) => p.name).sort()).toEqual(["afterglow", "frostline", "hearth", "linen", "nocturne", "sumi"])
+    for (const p of shipped) {
+      const n = notifyLook(p.look, resolveLook(p.look))
+      if (p.look.effects.backdrop === "frosted") {
+        expect(n.frost, p.name).toEqual({ tint: p.look.effects["backdrop-tint"], blur: p.look.effects["backdrop-blur"] })
+      } else {
+        expect(n.frost, p.name).toBeNull()
+      }
+    }
+  })
+
+  it("defaults an unset tint and blur to FROSTED", () => {
+    const p = PRESETS.find((x) => x.name === "graphite")!
+    const look = structuredClone(p.look)
+    look.effects.backdrop = "frosted"
+    const n = notifyLook(look, resolveLook(look))
+    expect(n.frost).toEqual({ tint: FROSTED.tint / 255, blur: FROSTED.blur })
+  })
+})
+
+describe("the frosted quiet ink (twin of scootnotify Look::settle_frost)", () => {
+  it("moves dim toward the foreground by the least that reads over the worst wallpaper", () => {
+    expect(frostDim({ foreground: "#f1efea", dim: "#8e918d", surface: "#1b1d1c" }, 209)).toBe("#c6c6c1")
+    expect(frostDim({ foreground: "#1d2433", dim: "#676b73", surface: "#fffdf8" }, 219)).toBe("#525660")
+    expect(frostDim({ foreground: "#ffffff", dim: "#e0e0e0", surface: "#000000" }, 209)).toBe("#e0e0e0")
+  })
+
+  it("keeps every frosted shipped look's body inks at 4.5:1 on its worst fill", () => {
+    for (const p of PRESETS.filter((x) => x.origin === "shipped")) {
+      const n = notifyLook(p.look, resolveLook(p.look))
+      if (!n.frost) continue
+      const worst = frostWorstFill(n.colors.surface, n.colors.foreground, Math.round(n.frost.tint * 255))
+      expect(contrastRatio(n.colors.dim, worst), `${p.name} dim`).toBeGreaterThanOrEqual(4.5)
+      expect(contrastRatio(n.colors.foreground, worst), `${p.name} foreground`).toBeGreaterThanOrEqual(4.5)
     }
   })
 })

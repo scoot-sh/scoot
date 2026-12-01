@@ -328,10 +328,17 @@ pub fn target_tokens(look: &ResolvedLook) -> BTreeMap<String, String> {
         ("effects.shadow", look.effects.shadow.as_ref()),
         ("effects.fill", look.effects.fill.as_ref()),
         ("effects.motion", look.effects.motion.as_ref()),
+        ("effects.backdrop", look.effects.backdrop.as_ref()),
     ] {
         if let Some(value) = value {
             tokens.insert(key.to_owned(), value.clone());
         }
+    }
+    if let Some(tint) = look.effects.backdrop_tint {
+        tokens.insert("effects.backdrop-tint".to_owned(), format_number(tint));
+    }
+    if let Some(blur) = look.effects.backdrop_blur {
+        tokens.insert("effects.backdrop-blur".to_owned(), blur.to_string());
     }
     if let Some(ms) = look.effects.motion_duration_ms {
         tokens.insert("effects.motion-duration-ms".to_owned(), ms.to_string());
