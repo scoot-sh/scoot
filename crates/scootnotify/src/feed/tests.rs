@@ -1038,12 +1038,26 @@ fn no_bar_to_ask_or_to_push_to_forgets_where_the_bell_was() {
     thread.join().unwrap();
     assert_eq!((feed.bells().0.len(), feed.bells().1), (0, 4));
 
-    // And a push with no bar at all (killed, its socket left behind):
-    // nothing to forget twice, the generation holds.
-    shown(&mut store, ":1.1", "b");
-    feed.sync(&store);
-    drive(&mut feed, &store, Duration::from_secs(5));
-    assert_eq!(feed.bells().1, 4, "already forgotten: no new generation");
+    // A push to a bar killed with its socket left behind (a refused
+    // dial), and one to no socket at all: each forgets the bells.
+    for gone in ["killed", "absent"] {
+        let _ = std::fs::remove_file(&socket);
+        let listener = UnixListener::bind(&socket).expect("the fake bar binds again");
+        let thread = answer_each(listener, &[LAYOUT_REPLY]);
+        feed.ask_layout();
+        drive(&mut feed, &store, Duration::from_secs(5));
+        thread.join().unwrap();
+        assert_eq!(feed.bells().0.len(), 1, "{gone}: bells again");
+        let before = feed.bells().1;
+        if gone == "absent" {
+            std::fs::remove_file(&socket).unwrap();
+        }
+        shown(&mut store, ":1.1", gone);
+        feed.sync(&store);
+        assert_eq!(feed.bells().0.len(), 0, "{gone}: forgotten at the dial");
+        assert_eq!(feed.bells().1, before.wrapping_add(1), "{gone}");
+        drive(&mut feed, &store, Duration::from_secs(5));
+    }
 }
 
 #[test]

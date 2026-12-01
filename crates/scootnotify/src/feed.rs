@@ -582,6 +582,8 @@ impl Feed {
                 });
             }
             Dial::Absent(detail) => {
+                // No bar: whatever it said about its bell no longer holds.
+                self.forget_bells();
                 self.owed = true;
                 self.arm();
                 if loud {
@@ -592,6 +594,9 @@ impl Feed {
                 return None;
             }
             Dial::Stale => {
+                // A refused dial (a bar killed with its socket left
+                // behind, or one mid-bind): its old answer no longer holds.
+                self.forget_bells();
                 self.owed = true;
                 self.arm();
                 // The bar may be mid-bind (the socket file lands before
