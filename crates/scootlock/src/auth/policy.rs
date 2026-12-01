@@ -89,6 +89,10 @@ enum Phase {
 #[derive(Debug, Clone)]
 pub struct Policy {
     phase: Phase,
+    /// When the latest lockout ends (or ended): the idle clear counts from
+    /// here, so typing done during a lockout is not wiped before Enter is
+    /// allowed again.
+    lockout_end: Option<Instant>,
     /// Wrong passwords in a row.
     failures: u32,
 }
@@ -116,6 +120,7 @@ impl Policy {
     pub fn new() -> Self {
         Self {
             phase: Phase::Disabled,
+            lockout_end: None,
             failures: 0,
         }
     }
@@ -156,9 +161,11 @@ impl Policy {
             self.failures = self.failures.saturating_add(1);
         }
         self.phase = match backoff(self.failures).filter(|_| wrong_password) {
-            Some(wait) => Phase::Lockout {
-                until: now.checked_add(wait).unwrap_or(now),
-            },
+            Some(wait) => {
+                let until = now.checked_add(wait).unwrap_or(now);
+                self.lockout_end = Some(until);
+                Phase::Lockout { until }
+            }
             None => Phase::Failed,
         };
     }
@@ -170,6 +177,18 @@ impl Policy {
         {
             self.phase = Phase::Failed;
         }
+    }
+
+    /// When a half-typed password last typed at `last_key` is wiped:
+    /// `idle` after the later of that key and the latest lockout's end.
+    /// During a lockout that is always after the lockout, so its typing
+    /// survives until Enter is allowed again, and the count restarts there.
+    pub fn idle_clear_at(&self, last_key: Instant, idle: Duration) -> Option<Instant> {
+        let from = match self.lockout_end {
+            Some(end) => last_key.max(end),
+            None => last_key,
+        };
+        from.checked_add(idle)
     }
 
     /// The state to draw, given whether the field is empty.

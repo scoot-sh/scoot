@@ -99,8 +99,7 @@ F7) and unlock.
 - There is no option to choose which output shows the field.
 - Each output keeps a full-size copy of its screen plus two buffers in
   memory (about 24 MB per 1920x1080 output).
-- scootlock needs Linux-PAM; it runs against any version with
-  `pam_start`.
+- scootlock needs glibc 2.34 or later and Linux-PAM 1.0 or later.
 
 ## The backdrop
 

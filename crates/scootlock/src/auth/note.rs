@@ -112,7 +112,7 @@ impl AttemptNotes {
         self.notes = [None, None];
     }
 
-    /// One more note from the running check (the oldest of three goes).
+    /// One more note from the running check (with two kept, the older of the two goes).
     pub fn push(&mut self, note: Note) {
         if note.text.is_empty() {
             return;

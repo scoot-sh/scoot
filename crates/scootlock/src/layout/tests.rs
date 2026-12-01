@@ -200,3 +200,30 @@ fn rect_helpers_saturate() {
         }
     );
 }
+
+#[test]
+fn a_wider_clock_face_widens_its_box_on_screen() {
+    let mut l = editorial_1080();
+    let before = l.time.rect;
+    l.fit_clock(before.w - 10);
+    assert_eq!(l.time.rect, before, "a narrower face changes nothing");
+    l.fit_clock(700);
+    assert_eq!((l.time.rect.x, l.time.rect.w), (before.x, 700));
+    assert!(l.clock.right() >= l.time.rect.right());
+    assert!(l.dynamic().right() >= l.time.rect.right());
+    let mut right = layout(1920, 1080, 1, Side::Right, true);
+    let edge = right.time.rect.right();
+    right.fit_clock(700);
+    assert_eq!(
+        right.time.rect.right(),
+        edge,
+        "grows away from the right edge"
+    );
+    let mut hero = layout(1920, 1080, 1, Side::Center, true);
+    hero.fit_clock(5000);
+    assert_eq!(
+        (hero.time.rect.x, hero.time.rect.w),
+        (0, 1920),
+        "clipped to the screen"
+    );
+}
