@@ -489,7 +489,7 @@ export const LAB_APPROXIMATIONS = [
   },
   {
     id: "gl-layers-on-a-gpu",
-    what: "A scene's shader, terrain3d and scene3d layers are drawn by the browser's WebGL. The shipped WebP is always baked in headless Chromium's SwiftShader (scripts/wallpapers.cjs); the live lab on a real GPU can differ from it in the last bit of a float (a level here and there; in a scene3d layer a shadow edge or a poster band's edge can move by a pixel; in a rain layer a drop's rim), which no eye sees and which never reaches scoot. The contours and grooves programs also read screen-space derivatives, which a GPU may take per pixel where SwiftShader takes them per 2x2 quad: their anti-aliased edges can differ by a fraction of a pixel.",
+    what: "A scene's shader, terrain3d and scene3d layers are drawn by the browser's WebGL. The shipped WebP is always baked in headless Chromium's SwiftShader (scripts/wallpapers.cjs); the live lab on a real GPU can differ from it in the last bit of a float (a level here and there; in a scene3d layer a shadow edge or a poster band's edge can move by a pixel; in a rain layer a drop's rim; in a sea one of its sparks a cell over, where a pixel sits on a cell's edge), which no eye sees and which never reaches scoot. The contours and grooves programs also read screen-space derivatives, which a GPU may take per pixel where SwiftShader takes them per 2x2 quad: their anti-aliased edges can differ by a fraction of a pixel.",
   },
   {
     id: "grooves-at-the-bake-size",

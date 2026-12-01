@@ -149,7 +149,7 @@ function shaderMaterial(source: string, disc: boolean): RawShaderMaterial {
   let m = shaderMaterials.get(source)
   if (!m) {
     const uniforms: Record<string, IUniform> = {}
-    for (const k of ["uSeed", "uRes", "uK", "uKy", "uW", "uH", "uColors", "uCount", "uScale", "uWarp", "uOctaves", "uRot", "uContrast", "uLines", "uLineWidth", "uTop", "uBottom", "uFeather", "uLeft", "uRight", "uSun", "uHorizon", "uDensity", "uDropSize", "uStreaks", "uOpacity"]) uniforms[k] = { value: 0 }
+    for (const k of ["uSeed", "uRes", "uK", "uKy", "uW", "uH", "uColors", "uCount", "uScale", "uWarp", "uOctaves", "uRot", "uContrast", "uLines", "uLineWidth", "uTop", "uBottom", "uFeather", "uLeft", "uRight", "uSun", "uHorizon", "uDensity", "uDropSize", "uStreaks", "uOpacity", "uSwell", "uGlint", "uShininess", "uHaze"]) uniforms[k] = { value: 0 }
     if (disc) for (const k of ["uDisc", "uLabel", "uLabelR", "uGrooves", "uTracks", "uSheen", "uSheenDir"]) uniforms[k] = { value: 0 }
     m = new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: FULLSCREEN_VERTEX, fragmentShader: source, uniforms, depthTest: false, depthWrite: false, transparent: false })
     shaderMaterials.set(source, m)
@@ -214,6 +214,10 @@ function drawShader(r: WebGLRenderer, job: ShaderJob, source: string) {
     set("uSheenDir", new Vector2(Math.cos(a), -Math.sin(a)))
   }
   set("uSun", [job.sun[0], job.sun[1]])
+  set("uSwell", job.swell ?? 1)
+  set("uGlint", job.glint ?? 0)
+  set("uShininess", job.shininess ?? 400)
+  set("uHaze", job.haze ?? 0)
   if (!triangle) {
     triangle = new BufferGeometry()
     triangle.setAttribute("position", new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3))

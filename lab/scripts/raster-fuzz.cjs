@@ -234,6 +234,20 @@
 // TYPES=bridge,sky,stars,glow,sun,ridges N=40 SEED=3, two runs: samples with
 // a bridge at most 0.54-0.63. Priced well above its time: every hanger is
 // charged at the tallest tower, the whole silhouette at the full canvas.
+// The sea program, recorded 2026-12-01 (4 vCPU container, other agents'
+// browsers beside it, load 1.9-3.3; headless Chromium, WebGL on SwiftShader;
+// blobs8 565-635 ms raw), at 3705f8d (rebased unchanged as aae97b8):
+//   PROGRAM_EVALS.sea from interleaved draw timings (median of 5) against
+//     warp at 1920x1080: warp 82 ms at 12 evaluations, 209 ms at 27 (about
+//     7 ms an evaluation over the canvas once the ~19 ms draw overhead is
+//     taken off); sea over a 0.7 band 66 ms at 1 octave to 124 ms at 6
+//     (132 ms with no octave fine enough to skip), over a 0.3 band 39 to
+//     65 ms: about 7.3 evaluations fixed and 2.3-2.6 per octave over its
+//     band, set to 8 and 3.
+//   Fixed cases (GL=only ONLY=sea): sea6 0.40-0.43, sea6_steep 0.37-0.38,
+//     sea6_add 0.44-0.49, sea2_w 0.25 (warp6 beside them 0.45-0.49).
+//     GL=only N=40 SEED=33 (f162084, rebased as 014c466): max 0.54, the sea samples
+//     0.14 and 0.54.
 // What the fit changed, worst offender first: the earlier model costed only
 // blurs (pattern masks, sun bands, mist gradients and glows were free); then
 // aurora rays overlap (costed by their own area, not the curtain's box: 1.42
@@ -554,6 +568,14 @@ const FIXED = {
       { type: "water", y: "horizon", mirror: 0.5, ripple: 7 },
     ],
   },
+  // The sea at its most expensive: the highest horizon (the widest band),
+  // six octaves none of which is fine enough to skip (scale 0.2), the
+  // tightest lobe; then the widest, steepest waves, the add blend, and under
+  // a mirror.
+  sea6: { version: 1, horizon: 0.3, layers: [{ type: "sun", r: 60, y: { at: "horizon", d: -0.05 } }, { type: "shader", program: "sea", octaves: 6, scale: 0.2, shininess: 3000 }] },
+  sea6_steep: { version: 1, horizon: 0.3, layers: [{ type: "sun", r: 60, y: { at: "horizon", d: -0.05 } }, { type: "shader", program: "sea", octaves: 6, scale: 12, swell: 3, stretch: 0.25, angle: 45 }] },
+  sea6_add: { version: 1, horizon: 0.3, layers: [{ type: "sky" }, { type: "shader", program: "sea", octaves: 6, scale: 0.2, blend: "add" }] },
+  sea2_w: { version: 1, horizon: 0.3, layers: [{ type: "shader", program: "sea", octaves: 2, scale: 0.2 }, W] },
 }
 
 // GL=cap: two GL layers against three (validated one layer at a time).

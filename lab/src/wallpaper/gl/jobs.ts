@@ -82,6 +82,11 @@ export interface ShaderJob extends GlFrame {
   /** Design px: the sun the field is lit from, and the scene's horizon (rain's highlights lean away from it). */
   sun: [number, number]
   horizon: number
+  /** sea only (absent on every other program, so their keys stay as they were): wave steepness, glitter strength (0 to 1), the sun's specular exponent, haze toward the horizon. */
+  swell?: number
+  glint?: number
+  shininess?: number
+  haze?: number
 }
 
 export interface TerrainJob extends GlFrame {

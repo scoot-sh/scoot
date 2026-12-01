@@ -20,7 +20,7 @@
 // code (CC BY-NC-SA 3.0 unless it says otherwise) and unlicensed article
 // code may be read for technique, never copied.
 
-export const PROGRAMS = ["warp", "contours", "mesh", "rain", "grooves"] as const
+export const PROGRAMS = ["warp", "contours", "mesh", "rain", "grooves", "sea"] as const
 export type Program = (typeof PROGRAMS)[number]
 
 /**
@@ -29,9 +29,12 @@ export type Program = (typeof PROGRAMS)[number]
  * shading (the ramp, the lines' derivatives, the color points). Measured
  * by lab/scripts/raster-fuzz.cjs. A gnoiseD call (value and gradient)
  * counts as about one evaluation: the same four hashes (its measured cost
- * next to gnoise varies by run: dev/benches/lab-gl-layers/).
+ * next to gnoise varies by run: dev/benches/lab-gl-layers/). `banded`: the
+ * fixed part runs only inside the band too, so it is charged over the band
+ * (a program that runs every pixel, or may fill the canvas, is charged its
+ * fixed part over the whole canvas).
  */
-export const PROGRAM_EVALS: Record<Program, { perOctave: number; fixed: number; area?: number; perDensity?: number; perStreak?: number }> = {
+export const PROGRAM_EVALS: Record<Program, { perOctave: number; fixed: number; area?: number; perDensity?: number; perStreak?: number; banded?: true }> = {
   // One warp pass (two fbm), then the field.
   warp: { perOctave: 3, fixed: 9 },
   // One warp pass (two fbm), then the field and its derivatives.
@@ -51,6 +54,10 @@ export const PROGRAM_EVALS: Record<Program, { perOctave: number; fixed: number; 
   // 9.3 ms each (warp at 6 octaves, 27 evaluations, 285 ms, both less
   // the 35 ms any draw spends whatever it covers). Priced above that.
   grooves: { perOctave: 0, fixed: 8 },
+  // One gnoiseD per wave octave (skipped once the octave is finer than a
+  // pixel), then the ray, the Fresnel, the sky, the sun's lobe, a sparkle
+  // hash and the haze; nothing above the horizon or outside the band.
+  sea: { perOctave: 3, fixed: 8, banded: true },
 }
 
 /**
@@ -88,6 +95,7 @@ export const PROGRAM_HELP: Record<Program, string> = {
   rain: "rain on glass, clipped to a rectangle (top, bottom, left, right: the box of a scene3d window's glass, set:window.tl and set:window.br; fractions are priced by their area, an anchored edge as the whole axis): seeded still drops, each a small lens with a darker rim (the first color), a tinted body (the second) and a light highlight (the third, horizon by default) on the side away from the horizon, as a lens inverts the view, plus `streaks` trails that wobble and fade upward; transparent between them (density, size, streaks)",
   grooves:
     "the groove sun: a vinyl record as the sun or moon disc at x, y (radius r, tilt squashes it into an ellipse), ramping down the colors but the last, which tints the grooves; a label disc, a spindle hole, seeded track gaps and a bow-tie sheen (label, labelR, grooves, tracks, sheen, sheenAngle). A focal subject; bottom: \"horizon\" sets it into the horizon",
+  sea: "a sea in perspective from the horizon down, with a glitter path under the sun or moon (sunX, sunY): colors are deep water, the sky low, the sky high and the glint; swell, scale (swells across the width), angle (wind), stretch, octaves, glint, shininess, haze",
 }
 
 /**
@@ -100,6 +108,7 @@ export const PROGRAM_PARAMS: Record<Program, readonly string[]> = {
   mesh: ["scale", "warp", "octaves", "angle", "stretch", "contrast"],
   rain: ["left", "right", "density", "size", "streaks"],
   grooves: ["x", "y", "r", "tilt", "label", "labelR", "grooves", "tracks", "sheen", "sheenAngle"],
+  sea: ["scale", "octaves", "angle", "stretch", "swell", "glint", "shininess", "haze"],
 }
 
 /** The vertex shader: one triangle covering the canvas. */
@@ -195,6 +204,11 @@ uniform float uHorizon;
 uniform float uDensity;
 uniform float uDropSize;
 uniform int uStreaks;
+// sea: wave steepness, glitter strength, the sun's specular exponent, haze.
+uniform float uSwell;
+uniform float uGlint;
+uniform float uShininess;
+uniform float uHaze;
 out vec4 outColor;
 
 const mat2 ROT = mat2(0.8, 0.6, -0.6, 0.8);
@@ -482,6 +496,126 @@ vec4 shadeA(vec2 p) {
   float cov = disc * hole;
   return vec4(c * cov, cov);
 }`,
+  sea: `
+// Each wave octave's turn off the wind (cos, sin of 0, 0.42, -0.38, 0.74,
+// -0.66 and 0.18 rad): alternate sides, so the crests stay across the wind.
+const vec2 SEA_TURN[6] = vec2[6](vec2(1.0, 0.0), vec2(0.9131, 0.4078), vec2(0.9287, -0.3709), vec2(0.7385, 0.6743), vec2(0.79, -0.6131), vec2(0.9838, 0.179));
+
+vec3 shade(vec2 p) {
+  // The camera: the eye 1 unit over the water (the plane y = 0), looking
+  // level, so the water's vanishing line is the horizon; the focal length is
+  // the canvas height. x right, y up, z ahead.
+  float F = uH;
+  float cx = uW * 0.5;
+  // Design px under the horizon, at least a quarter px: the depth stays finite.
+  float d = max(p.y - uHorizon, 0.25);
+  float db = max(uH - uHorizon, 1.0);
+  vec3 ray = normalize(vec3(p.x - cx, -d, F));
+  // Where the ray meets the water, in eye heights: no loop, just the projection.
+  vec2 w = vec2(p.x - cx, F) / d;
+  // The field: uScale swells across the width at the bottom edge.
+  float k = uScale * db / uW;
+  vec2 q = uRot * (w * k);
+  // A pixel's footprint in the field, from the projection's derivatives. The
+  // pixel is a design px (a 1920-wide output's), or the bitmap's own where
+  // that is larger: the waves and sparks a 1080p bake resolves are the ones a
+  // 4K bake draws, so every size keeps the same character.
+  float px = 1.0 / min(uK, 1.0);
+  float pxy = 1.0 / min(uKy, 1.0);
+  float foot = max(length(uRot * vec2(k * px / d, 0.0)), length(uRot * vec2(p.x - cx, F)) * k * pxy / (d * d));
+
+  // The waves: octaves of gradient noise along the wind, each 1.9 times
+  // finer. An octave finer than about two pixels is not sampled: its slopes
+  // widen the sun's lobe and soften the Fresnel instead (sampled, they would
+  // only alias).
+  vec2 g = vec2(0.0);
+  float rough = 0.0;
+  float amp = 1.0;
+  float fr = 1.0;
+  for (int i = 0; i < 6; i++) {
+    if (i >= uOctaves) break;
+    float keep = 1.0 - smoothstep(0.2, 0.6, foot * fr);
+    rough += (1.0 - keep * keep) * amp * amp * fr * fr;
+    if (keep > 0.0) {
+      vec2 t = SEA_TURN[i] * fr;
+      mat2 m = mat2(t.x, t.y, -t.y, t.x);
+      vec3 nd = gnoiseD(m * q + vec2(float(i) * 17.3, float(i) * 5.9));
+      g += keep * amp * (nd.yz * m);
+    }
+    amp *= 0.52;
+    fr *= 1.9;
+  }
+  // Slopes in the water's plane: steepness by swell, whatever the scale.
+  float steep = 0.07 * uSwell;
+  vec2 gw = steep * (g * uRot);
+  vec3 n = normalize(vec3(-gw.x, 1.0, -gw.y));
+  vec3 r = reflect(ray, n);
+  // The slope variance of the octaves left out, per axis of the water (a
+  // noise gradient's axis varies by about a third), turned and stretched
+  // with the wind: x across the view, z along it.
+  float vs = steep * steep * rough * 0.35;
+  float vx = vs * dot(uRot[0], uRot[0]);
+  float vz = vs * dot(uRot[1], uRot[1]);
+
+  // Fresnel (Schlick, water's 0.02 head on): the water shows its depth
+  // looking down and the sky at grazing angles, so the horizon glows. The
+  // slopes left out turn some facets toward the eye (a fifth of a deviation
+  // more head on), so the smooth far water keeps some of the waves' depth.
+  float fres = 1.0 - clamp(dot(-ray, n) + 0.2 * sqrt(vz), 0.0, 1.0);
+  fres = 0.02 + 0.98 * fres * fres * fres * fres * fres;
+  // The reflected sky: where that direction stands on the canvas above the
+  // horizon, low to high, so the reflection matches the sky drawn above.
+  float up = max(r.y, 0.0) / max(r.z, 0.05) * F / max(uHorizon, 1.0);
+  vec3 sky = mix(uColors[1], uColors[2], smoothstep(0.0, 1.0, clamp(up, 0.0, 1.0)));
+  vec3 c = mix(uColors[0], sky, fres);
+
+  // The sun's (or moon's) path: a lobe around its reflection, Gaussian in
+  // elevation and azimuth (the reflection's offset from the sun along the
+  // sky's up and sideways at the sun: no trig), 1 / shininess wide (squared,
+  // rad) where the waves are resolved. The slopes of the octaves left out
+  // widen it: a slope toward the eye tilts the reflection up and down by
+  // twice its angle, a slope across it sideways by twice its angle times the
+  // sine of the view's grazing angle, so far off the path narrows to a
+  // column under the sun. Normalized: the light spreads, its total stays.
+  vec3 sun = normalize(vec3(uSun.x - cx, uHorizon - uSun.y, F));
+  vec3 side = normalize(vec3(sun.z, 0.0, -sun.x));
+  vec3 off = r - sun;
+  float dEl = dot(off, cross(side, sun));
+  float dAz = dot(off, side);
+  float v0 = 1.0 / uShininess;
+  float graze = -ray.y;
+  float vEl = v0 + 4.0 * vz;
+  float vAz = v0 + 4.0 * vx * graze * graze;
+  float spread = sqrt(v0 * v0 / (vEl * vAz));
+  // exp under a floor: no denormals (which SwiftShader handles slowly); a
+  // reflection facing away from the sun gets none.
+  float spec = dot(r, sun) > 0.0 ? exp(max(-0.5 * (dEl * dEl / vEl + dAz * dAz / vAz), -40.0)) * spread : 0.0;
+  // Glitter: the light of the octaves left out gathers into sparks, one
+  // facet in a few cells of the water (the same mean light, so the path
+  // keeps its brightness). Cells shrink toward the horizon: broad flashes
+  // near the bottom, fine sparks far off, and where a cell is under a couple
+  // of pixels the sparks blur back into their mean, a smooth column.
+  vec2 cq = q * 3.0;
+  uint h = hash2(ivec2(floor(cq)));
+  vec2 at = vec2(float((h >> 8u) & 255u), float((h >> 16u) & 255u)) / 255.0 * 0.4 + 0.3;
+  // One cell in four, a spark about 0.07 of the cell: 56 times the mean light.
+  float on = step(0.75, float(h & 255u) / 255.0) * (1.0 - smoothstep(0.08, 0.22, length(fract(cq) - at)));
+  float cellPx = 1.0 / (3.0 * foot);
+  spec *= mix(1.0, on * 56.0, (1.0 - spread) * smoothstep(1.5, 4.0, cellPx));
+  c += uColors[3] * uGlint * 6.0 * (0.25 + 0.75 * fres) * spec;
+
+  // Haze: distance toward the horizon fades the water into the sky low,
+  // warmed toward the glint under the sun.
+  // Under a floor like the lobe's: no denormals right at the horizon.
+  float fog = 1.0 - exp(max(-uHaze * 0.08 * db / d, -40.0));
+  float under = max(dot(normalize(ray.xz), normalize(sun.xz)), 0.0);
+  // To the 24th: three squarings, then cubed.
+  under *= under;
+  under *= under;
+  under *= under;
+  under *= under * under;
+  return mix(c, mix(uColors[1], uColors[3], 0.45 * under * uGlint), fog);
+}`,
 }
 
 export const PROGRAM_DEFS: Record<Program, ProgramDef> = {
@@ -491,6 +625,7 @@ export const PROGRAM_DEFS: Record<Program, ProgramDef> = {
   // Their own coverage: premultiplied, transparent between their marks.
   rain: { body: BODIES.rain, output: "density" },
   grooves: { body: BODIES.grooves, output: "density", derivatives: true },
+  sea: { body: BODIES.sea, output: "color" },
 }
 
 // The output is always premultiplied: the band's alpha times, for a density

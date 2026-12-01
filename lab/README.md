@@ -537,7 +537,8 @@ covers them. scoot never runs them: the lab bakes them into the WebP.
 - **`shader`**: a field from a curated program. `warp` (domain-warped
   noise: smoke, silk, marble), `contours` (topographic lines over warped
   noise), `mesh` (a gradient mesh: one soft point per color), `rain`
-  (rain on glass, below) and `grooves` (the groove sun, below). `colors` is a ramp of 2 to 5 roles; `scale`,
+  (rain on glass, below), `grooves` (the groove sun, below) and `sea` (an
+  open sea in perspective with a glitter path under the sun, below). `colors` is a ramp of 2 to 5 roles; `scale`,
   `warp`, `octaves`, `angle`, `stretch` and `contrast` shape it, `top`,
   `bottom` and `feather` limit it to a soft-edged band, and `left` and
   `right` clip it with hard edges. Raw GLSL is not accepted (a
@@ -717,8 +718,53 @@ Every `shader` layer also takes these:
   stand: the focus, 12% of the canvas height above the horizon. Any
   position works, and `{ "at": "sun", "d": 0.05 }` offsets from the sun
   (only these two params take the `sun` anchor, which sits beside the
-  composition anchors in [`src/wallpaper/anchors.ts`](src/wallpaper/anchors.ts)). None of the current
-  programs reads it yet.
+  composition anchors in [`src/wallpaper/anchors.ts`](src/wallpaper/anchors.ts)). `sea` reads it; the
+  other programs ignore it.
+
+#### A sea with a glitter path: `program: "sea"`
+
+`sea` draws open water from the scene's horizon to `bottom`, seen from a
+low eye, with the sun's or moon's reflection broken into a path of glitter
+under it. Put a `sun` or `crescent` layer in the scene and the path lines
+up under it on its own (`sunX` and `sunY` default to that layer).
+
+```json
+{ "type": "shader", "program": "sea",
+  "colors": [{ "mix": ["blue", "bg"], "t": 0.55 }, "glow", { "mix": ["magenta", "horizon"], "t": 0.6 }, { "mix": ["sun", "white"], "t": 0.3 }],
+  "scale": 6, "octaves": 4, "stretch": 2.5 }
+```
+
+- **`colors`**: exactly 4 roles, in this order: the deep water (what you
+  see looking down), the sky low (match the `sky` layer's color at the
+  horizon, so the far water meets it without a seam), the sky high (what
+  the wave faces turned up reflect) and the glint (the path and its
+  sparks). Any other count is refused.
+- **`top`**: the sea never starts above the horizon; `top` only matters
+  below it (for example behind a ridge). A `bottom` above the horizon
+  draws nothing.
+- **`swell`** (0 to 3, default 1): how steep the waves are. 0 is a mirror
+  that shows the sun's reflection as one soft spot; above about 1.5 the
+  path breaks up and dims.
+- **`scale`**: about how many long swells cross the canvas at the bottom
+  edge (6 reads as open sea at desktop size). **`angle`** turns the wind
+  (0: crests run along the horizon) and **`stretch`** above 1 lengthens
+  the crests across it. **`octaves`** (1 to 6) adds finer chop; each costs.
+- **`glint`** (0 to 1, default 0.7): how bright the path and its sparks
+  are. 0 leaves the water lit by the sky alone.
+- **`shininess`** (20 to 3000, default 400): how tight the sun's
+  reflection is. Higher draws a narrower path of finer glints; lower a
+  broad, soft one.
+- **`haze`** (0 to 1, default 0.5): how far toward the horizon the water
+  fades into the sky low (tinted with the glint under the sun).
+
+`swell`, `glint`, `shininess` and `haze` belong to `sea` alone: another
+program refuses them.
+
+The path is narrow near the horizon and spreads toward you, as on real
+water: a low sun gives a long column, a high one a pool of sparks near the
+bottom. The detail is fixed in design px, so a 1080p, 2560 and 4K bake
+show the same waves and sparks with the same average light; at 1080p the
+nearest sparks read slightly harder, since each pixel samples them once.
 
 A program writes either opaque color inside its band, as the current
 programs do, or a density: premultiplied color with its own coverage, so its
@@ -741,7 +787,10 @@ costs 0.22 per noise evaluation per pixel: its program's fixed shading
 (warp 9, contours 10, mesh 6 evaluations) over the canvas and its octaves
 (3 evaluations each for warp and contours, 2 for mesh) over the band it
 covers, so a full-canvas warp at 6 octaves costs 7.5 and leaves room for
-little else. At `resolution` 0.5 the draw costs a quarter of that (the
+little else. A `sea` costs 8 evaluations plus 3 per octave, all over its
+band, which is charged as at most the canvas below 0.3 (the highest a
+scene's horizon goes) whatever the scene's horizon: 4.9 at 5 octaves, 4.0
+at 3. At `resolution` 0.5 the draw costs a quarter of that (the
 same warp costs 3.1) and at 0.25 a sixteenth (2.0); the bitmap's 1.4
 stays. `blend: "add"` costs 0.65 more. Three GL layers fit the budget only
 when most of them are small or drawn below full resolution. `grooves`
