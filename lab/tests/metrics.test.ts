@@ -6,6 +6,7 @@ import { bandingRun, focalShare, sobelMean, thumbnailRead, type Pixels } from ".
 import { dominantColors, paletteDrift } from "../src/critique/kmeans"
 import { ADVISORY, measure, metricIssues, type Frame } from "../src/critique/score"
 import { addGrainPixels } from "../src/wallpaper/grain"
+import { mixOklab } from "../src/tokens/color"
 
 const W = 480
 const H = 270
@@ -173,6 +174,23 @@ describe("palette drift (k-means, CIEDE2000)", () => {
     const d = paletteDrift(dominantColors(green), roles)
     expect(d.drift!).toBeGreaterThan(30)
     expect(d.clusters[0]!.hex).toBe("#28c83c")
+  })
+  it("a role mix is the palette: a field of { mix: [blue, sky-mid], t: 0.3 } scores about 0", () => {
+    const pal = [
+      { name: "bg", hex: "#141615" },
+      { name: "blue", hex: "#7aa2f7" },
+      { name: "sky-mid", hex: "#6b4c7a" },
+      { name: "sun", hex: "#f0c878" },
+    ]
+    const mixed = parseInt(mixOklab("#7aa2f7", "#6b4c7a", 0.3).slice(1), 16)
+    const field = flat([(mixed >> 16) & 255, (mixed >> 8) & 255, mixed & 255])
+    const d = paletteDrift(dominantColors(field), pal)
+    expect(d.drift!).toBeLessThan(1)
+    expect(d.clusters[0]!.mix!.roles).toEqual(["blue", "sky-mid"])
+    expect(d.clusters[0]!.mix!.t).toBeCloseTo(0.3, 1)
+    expect(d.clusters[0]!.role).toBe("blue+sky-mid")
+    // Without the mix's second role only a farther mix (blue toward bg) comes near.
+    expect(paletteDrift(dominantColors(field), pal.filter((r) => r.name !== "sky-mid")).drift!).toBeGreaterThan(3)
   })
   it("gives at most k colors for a noisy picture, and nothing for no roles", () => {
     const noisy = image(W, H, (x, y) => [(x * 7 + y * 3) & 255, (x * 13) & 255, (y * 5) & 255])

@@ -1,6 +1,7 @@
 // CIELAB and CIEDE2000 against the published reference values.
 import { describe, expect, it } from "vitest"
-import { ciede2000, deltaE2000, hexToLab } from "../src/tokens/delta-e"
+import { ciede2000, deltaE2000, hexToLab, oklabToLab } from "../src/tokens/delta-e"
+import { hexToOklab } from "../src/tokens/color"
 
 // Sharma, Wu and Dalal (2005), Table 1: the 34 pairs and their ΔE00 to four decimals.
 const SHARMA: [number[], number[], number][] = [
@@ -47,6 +48,15 @@ describe("CIELAB", () => {
     expect(Math.abs(w[1])).toBeLessThan(1e-3)
     expect(Math.abs(w[2])).toBeLessThan(1e-3)
     expect(hexToLab("#000000")[0]).toBeCloseTo(0, 6)
+  })
+  it("OKLab to CIELAB agrees with the sRGB path", () => {
+    for (const hex of ["#000000", "#ffffff", "#ff0000", "#7aa2f7", "#6b4c7a", "#f0c878"]) {
+      const o = hexToOklab(hex)
+      const out = [0, 0, 0]
+      oklabToLab(o.L, o.a, o.b, out)
+      const want = hexToLab(hex)
+      for (let i = 0; i < 3; i++) expect(out[i]!).toBeCloseTo(want[i]!, 3)
+    }
   })
   it("sRGB red lands where the standard puts it", () => {
     const [l, a, b] = hexToLab("#ff0000")

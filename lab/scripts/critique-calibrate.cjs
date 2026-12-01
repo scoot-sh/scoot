@@ -18,7 +18,9 @@
 //   - lab.critique() wall time (median of 5 after a warm-up) and the metric
 //     pass alone (measure() on the 480 px pixels, median of 20);
 //   - lab.sweep() over 8 seeds at 480 px of afterglow's scene (with and
-//     without the PNGs) and of the ember-range library scene (GL).
+//     without the PNGs) and of the ember-range library scene (GL);
+//   - each look's response sizes: its preview's two images at 480 and 640
+//     px, and how many of 8 sweep previews fit under the response cap.
 //
 // With OUTDIR it also writes lab.preview() for afterglow and linen and a
 // contact sheet of the ember-range sweep's previews there.
@@ -146,6 +148,30 @@ async function main() {
   })
   console.log(`\nsweep, afterglow's scene, 8 seeds at 480 px: ${sweep.withImages} ms with previews, ${sweep.without} ms without; ember-range (GL) 8 seeds with previews ${sweep.gl} ms`)
   console.log(`per variant ms: ${JSON.stringify(sweep.perVariant)}; ember-range: ${JSON.stringify(sweep.glPerVariant)}; preview bytes: ${JSON.stringify(sweep.bytes)}; issues per variant: ${JSON.stringify(sweep.issues)}; previews dropped by the response cap (afterglow, ember-range): ${JSON.stringify(sweep.dropped)}`)
+
+  // Response sizes: each look's preview at 480 and 640 px (both images, in
+  // base64 characters), and how many of 8 sweep previews of its own scene
+  // fit under the response cap.
+  const sizes = await page.evaluate(async (LOOKS) => {
+    const L = window.lab
+    const out = []
+    for (const look of LOOKS) {
+      L.applyLook(look, "a", { fresh: true })
+      L.setFidelity("native")
+      const row = { look }
+      for (const width of [480, 640]) {
+        const p = await L.preview({ width })
+        row[`preview${width}`] = p.ok ? p.desktop.length + (p.wallpaper?.length ?? 0) + (p.wallpaper === null ? " (wallpaper dropped)" : "") : p.error
+        const s = await L.sweep({ spec: L.presetScene(look).scene, seeds: [1, 2, 3, 4, 5, 6, 7, 8], width })
+        row[`kept${width}`] = s.ok ? s.variants.filter((v) => v.preview).length : s.error
+      }
+      out.push(row)
+    }
+    return out
+  }, LOOKS)
+  console.log("\nresponse sizes: preview = both images' base64 characters; kept = sweep previews of 8 kept under the cap")
+  console.log(["look", "preview480", "preview640", "kept480", "kept640"].join("\t"))
+  for (const r of sizes) console.log([r.look, r.preview480, r.preview640, r.kept480, r.kept640].join("\t"))
 
   if (OUT) {
     fs.mkdirSync(OUT, { recursive: true })

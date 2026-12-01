@@ -36,6 +36,27 @@ export function rgbToLab(r: number, g: number, b: number, out: Float64Array | nu
   out[o + 2] = 200 * (fy - fz)
 }
 
+/**
+ * CIELAB of an OKLab color, written to `out` at `o`. Linear light is
+ * clamped to the sRGB gamut first (a mix of two in-gamut colors can step
+ * just outside it; the palette's own mixes are gamut-mapped too).
+ */
+export function oklabToLab(L: number, a: number, b: number, out: Float64Array | number[], o = 0): void {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3
+  const clamp = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v)
+  const lr = clamp(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s)
+  const lg = clamp(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s)
+  const lb = clamp(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s)
+  const fx = f((0.4124564 * lr + 0.3575761 * lg + 0.1804375 * lb) / XN)
+  const fy = f((0.2126729 * lr + 0.7151522 * lg + 0.072175 * lb) / YN)
+  const fz = f((0.0193339 * lr + 0.119192 * lg + 0.9503041 * lb) / ZN)
+  out[o] = 116 * fy - 16
+  out[o + 1] = 500 * (fx - fy)
+  out[o + 2] = 200 * (fy - fz)
+}
+
 /** CIELAB of `#rrggbb`. */
 export function hexToLab(hex: string): [number, number, number] {
   const n = parseInt(hex.slice(1, 7), 16)

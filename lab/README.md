@@ -587,8 +587,10 @@ stage: text shows as bars of its color (`LAB_APPROXIMATIONS`,
 the preview's size and the bake's grain is left out. The bar and windows
 follow the stage's surface toggles and output, read once when the call
 starts. A response is kept under 1,000,000 base64 characters: when the two
-images together would pass that, `wallpaper` is null and `dropped` says so
-(at 640 px the shipped looks' two images reach about 810,000).
+images together would pass that, `wallpaper` is null and `dropped` says so.
+For the shipped looks the two images come to 280,000 to 505,000 characters
+at 480 px and 554,000 to 952,000 at 640 px (afterglow the largest), so both
+fit today.
 
 **Image metrics.** `critique()` measures the wallpaper at 480 px wide,
 before grain, and reports `wallpaper.image` (null without a browser
@@ -601,14 +603,14 @@ issue past its limit (`ADVISORY` in `src/critique/score.ts`):
 | `focal.share` | share of a center-surround salience map (CIELAB, two scales, below the bar band) that falls in the `composition` third; a uniform texture scores about 0.33 | under 0.3, with a subject |
 | `thumbnail[].ratio` | each subject's square against the ring around it at 1/8 of the output's scale, as a WCAG ratio | the best subject is under 1.25:1 |
 | `banding.run` | the widest flat band in a smooth gradient (stairs of 1 or 2 levels), in output px, with the scene's `grain` | over 64 px and `grain` under 0.02 |
-| `palette.drift` | share-weighted mean CIEDE2000 from the 5 dominant colors (seeded k-means in CIELAB) to the nearest palette role; `palette.clusters` lists each | over 15 |
+| `palette.drift` | share-weighted mean CIEDE2000 from the 5 dominant colors (seeded k-means in CIELAB) to the nearest palette role or mix of two roles (the point on the OKLab segment between them nearest the color, as `{ mix: [a, b], t }` mixes); `palette.clusters` lists each with its `role` or `mix` | over 6 |
 
 Every shipped look's own scene passes these limits except matte-ink's
 busyness (its halftone field). Of the library scenes under afterglow and
-linen, four cases are flagged: pixel-dusk's dither under afterglow (busy),
-flat-planet's and pixel-planet's lavender field under afterglow (drift), and
+linen, two cases are flagged: pixel-dusk's dither under afterglow (busy) and
 gridline's sun under linen at thumbnail size (it reads by hue, not
-lightness). `lab/scripts/critique-calibrate.cjs` prints the table. The metrics add
+lightness). Palette drift is at most 2.8 across all of them.
+`lab/scripts/critique-calibrate.cjs` prints the table. The metrics add
 about 15 to 25 ms to a critique.
 
 **`lab.sweep({ spec, seeds?, param?, width?, images?, layout?, slot? })`**
@@ -634,8 +636,11 @@ the sweep starts.
 The whole response is kept under 1,000,000 base64 characters. Previews stay
 in variant order while they fit; the rest are left out, each such variant
 marked `previewDropped: true`, and `previews: { dropped, reason }` lists
-them. Eight previews at 480 px come to about a million characters, so the
-last one or two may drop; sweep those seeds again, or use a smaller width.
+them. How many of eight fit depends on the picture: of the shipped looks'
+own scenes, 4 (linen) to 8 at 480 px and 2 (linen) to 8 at 640 px; a calm
+dark scene such as graphite keeps all eight at either width. To see every
+variant, sweep four at a time, or pass `images: false` and preview the ones
+you pick.
 
 A sweep draws each variant at its own width. For a scene with only SVG
 layers its metrics match `critique()`'s exactly; a scene's shader and

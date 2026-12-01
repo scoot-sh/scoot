@@ -4,7 +4,8 @@
 // sample grid, a seeded k-means++ start, a bounded number of rounds. The
 // sample arrays are pooled and reused.
 
-import { ciede2000, hexToLab, rgbToLab } from "../tokens/delta-e"
+import { hexToOklab } from "../tokens/color"
+import { ciede2000, hexToLab, oklabToLab, rgbToLab } from "../tokens/delta-e"
 import { rng } from "../wallpaper/svg"
 import type { Pixels } from "./metrics"
 
@@ -144,32 +145,87 @@ export function dominantColors(px: Pixels, k = 5, seed = KMEANS_SEED): Dominant[
 }
 
 export interface Drift {
-  /** Share-weighted mean ΔE00 from each dominant color to its nearest role; null with no colors. */
+  /** Share-weighted mean ΔE00 from each dominant color to the nearest role or role mix; null with no colors. */
   drift: number | null
-  clusters: { hex: string; share: number; role: string; deltaE: number }[]
+  /**
+   * Each dominant color and what it sits nearest: a role (`role`), or a mix
+   * of two (`role` "a+b", `mix` with the share `t` of the second), and the
+   * ΔE00 to it.
+   */
+  clusters: { hex: string; share: number; role: string; mix: { roles: [string, string]; t: number } | null; deltaE: number }[]
 }
 
-/** How far a picture's dominant colors sit from a palette's roles (each to its nearest, CIEDE2000). */
+/** A mix's share past which it counts as a role on its own (the ends of a segment are the roles). */
+const ENDS = 0.005
+
+/**
+ * How far a picture's dominant colors sit from a palette, by CIEDE2000:
+ * each color against every role and every mix of two roles, the colors a
+ * scene spec can name (`{ mix: [a, b], t }` mixes in OKLab). For each pair
+ * the mix scored is the point on the OKLab segment between them nearest the
+ * color (in OKLab); its CIEDE2000 to the color is the distance. So a layer
+ * colored by a role mix scores about 0, and only colors no role or mix can
+ * reach (pins, filters, blends far from both ends) add drift. Roles count
+ * pairwise (24 roles: 276 segments per color), with no allocation per pair.
+ */
 export function paletteDrift(colors: readonly Dominant[], roles: readonly { name: string; hex: string }[]): Drift {
   if (!colors.length || !roles.length) return { drift: null, clusters: [] }
-  const roleLab = roles.map((r) => hexToLab(r.hex))
+  const n = roles.length
+  const ok = new Float64Array(n * 3)
+  const lab = new Float64Array(n * 3)
+  for (let i = 0; i < n; i++) {
+    const o = hexToOklab(roles[i]!.hex)
+    ok[i * 3] = o.L
+    ok[i * 3 + 1] = o.a
+    ok[i * 3 + 2] = o.b
+    rgbHexToLab(roles[i]!.hex, lab, i * 3)
+  }
+  const point = new Float64Array(3)
   let sum = 0
   let weight = 0
   const clusters = colors.map((c) => {
     const p = hexToLab(c.hex)
-    let best = 0
+    const q = hexToOklab(c.hex)
     let bd = Infinity
-    for (let i = 0; i < roles.length; i++) {
-      const q = roleLab[i]!
-      const d = ciede2000(p[0], p[1], p[2], q[0], q[1], q[2])
+    let bi = 0
+    let bj = -1
+    let bt = 0
+    for (let i = 0; i < n; i++) {
+      const d = ciede2000(p[0], p[1], p[2], lab[i * 3]!, lab[i * 3 + 1]!, lab[i * 3 + 2]!)
       if (d < bd) {
         bd = d
-        best = i
+        bi = i
+        bj = -1
       }
     }
+    for (let i = 0; i < n; i++)
+      for (let j = i + 1; j < n; j++) {
+        const dl = ok[j * 3]! - ok[i * 3]!
+        const da = ok[j * 3 + 1]! - ok[i * 3 + 1]!
+        const db = ok[j * 3 + 2]! - ok[i * 3 + 2]!
+        const len2 = dl * dl + da * da + db * db
+        if (!(len2 > 1e-12)) continue
+        const t = ((q.L - ok[i * 3]!) * dl + (q.a - ok[i * 3 + 1]!) * da + (q.b - ok[i * 3 + 2]!) * db) / len2
+        // The ends are the roles themselves, scored above.
+        if (!(t > ENDS && t < 1 - ENDS)) continue
+        oklabToLab(ok[i * 3]! + t * dl, ok[i * 3 + 1]! + t * da, ok[i * 3 + 2]! + t * db, point)
+        const d = ciede2000(p[0], p[1], p[2], point[0]!, point[1]!, point[2]!)
+        if (d < bd) {
+          bd = d
+          bi = i
+          bj = j
+          bt = t
+        }
+      }
     sum += c.share * bd
     weight += c.share
-    return { hex: c.hex, share: c.share, role: roles[best]!.name, deltaE: bd }
+    const mix = bj >= 0 ? { roles: [roles[bi]!.name, roles[bj]!.name] as [string, string], t: Math.round(bt * 100) / 100 } : null
+    return { hex: c.hex, share: c.share, role: mix ? `${mix.roles[0]}+${mix.roles[1]}` : roles[bi]!.name, mix, deltaE: bd }
   })
   return { drift: weight > 0 ? sum / weight : null, clusters }
+}
+
+function rgbHexToLab(hex: string, out: Float64Array, o: number) {
+  const n = parseInt(hex.slice(1, 7), 16)
+  rgbToLab((n >> 16) & 255, (n >> 8) & 255, n & 255, out, o)
 }

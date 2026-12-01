@@ -7,11 +7,11 @@
 // library under afterglow and linen, measured in headless Chromium
 // (lab/scripts/critique-calibrate.cjs prints the table). Every shipped
 // look's own scene passes all of them but matte-ink's busyness (its halftone
-// field, 66). Of the 18 library cases (nine scenes, two looks), four are
+// field, 66). Of the 18 library cases (nine scenes, two looks), two are
 // flagged, each for something visible: pixel-dusk's dither under afterglow
-// (busy, 85), flat-planet's and pixel-planet's lavender field under
-// afterglow (drift 16.6, 72% of the picture), and gridline's sun under
-// linen at thumbnail size (1.08:1: it reads by hue, not lightness).
+// (busy, 85) and gridline's sun under linen at thumbnail size (1.08:1: it
+// reads by hue, not lightness). Palette drift, scored against roles and
+// role mixes, is at most 2.8 across all 26 cases.
 
 import type { Rect } from "../scene/layout"
 import type { LayoutName } from "../scene/visibility"
@@ -33,8 +33,12 @@ export const ADVISORY = {
   band: 64,
   /** Grain from which the bake's dither hides a band (triangular noise of ±grain·100 levels). */
   bandGrain: 0.02,
-  /** Share-weighted mean CIEDE2000 from the dominant colors to the nearest palette role, at most (shipped looks 0.8 to 9.9, library up to 16.6). */
-  drift: 15,
+  /**
+   * Share-weighted mean CIEDE2000 from the dominant colors to the nearest
+   * palette role or mix of two roles, at most (shipped looks and library:
+   * 0 to 2.8; past about 6 a color reads as a different color).
+   */
+  drift: 6,
 } as const
 
 /** What a wallpaper is measured against, all in output px. */
@@ -67,7 +71,7 @@ export interface ImageMetrics {
   thumbnail: { type: string; x: number; y: number; ratio: number | null }[]
   /** The longest flat band in a smooth gradient before grain, output px, and the grain that dithers it. */
   banding: { run: number; grain: number; at: { x: number; y: number; axis: "row" | "column" } | null }
-  /** The dominant colors (k-means, k = 5) and their CIEDE2000 to the nearest palette role. */
+  /** The dominant colors (k-means, k = 5) and their CIEDE2000 to the nearest palette role or mix of two roles. */
   palette: Drift
 }
 
@@ -158,7 +162,7 @@ export function metricIssues(m: ImageMetrics, frame: Frame): string[] {
   if (m.palette.drift !== null && m.palette.drift > ADVISORY.drift) {
     const far = m.palette.clusters.reduce((a, c) => (c.deltaE * c.share > a.deltaE * a.share ? c : a), m.palette.clusters[0]!)
     issues.push(
-      `wallpaper: drifts from the look's palette: its dominant colors sit ΔE00 ${m.palette.drift} from the nearest roles on average (advisory limit ${ADVISORY.drift}), most of it ${far.hex} (${Math.round(far.share * 100)}% of the picture, ΔE00 ${far.deltaE} from ${far.role}); color layers by roles and keep pins near the palette`,
+      `wallpaper: drifts from the look's palette: its dominant colors sit ΔE00 ${m.palette.drift} from the nearest roles and role mixes on average (advisory limit ${ADVISORY.drift}), most of it ${far.hex} (${Math.round(far.share * 100)}% of the picture, ΔE00 ${far.deltaE} from ${far.mix ? `${Math.round(far.mix.t * 100)}% of the way from ${far.mix.roles[0]} to ${far.mix.roles[1]}` : far.role}); keep pins near the palette, and look for a filter, blend or opacity that moves colors away from the roles`,
     )
   }
   return issues
