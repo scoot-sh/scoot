@@ -321,16 +321,18 @@ scootgreet:
   launcher, and on a password field only when its caller builds it with
   `PastePolicy::Allow` (a lock screen, for a password manager); the default refuses. A
   password paste is validated as UTF-8, keeps its first line only (a password manager may
-  paste the password, a newline, then notes; the newline never submits), is stripped of
+  paste the password, a newline, then notes; the newline never submits; LF, CR, CRLF, NEL,
+  U+2028 and U+2029 all end the line), is stripped of
   other control characters and is cut at capacity. A password field always refuses copy, and
   has no undo. It has no word moves either: Ctrl+Left and Ctrl+Right go to the start and the
   end, and Ctrl+W deletes to the start, as GTK's and Qt's password fields do, since stopping
   at spaces would show where the words are.
 - **A crash with a secret held**: release builds use `panic = "abort"`, so no drop runs and
-  the entry is not wiped. Every app that holds a secret (scootlaunch's `--password`,
-  scootgreet, the lock screen) therefore sets `PR_SET_DUMPABLE` to 0 at start (rustix's
-  safe `set_dumpable_behavior`): no core dump, and no `ptrace` or `/proc/PID/mem` read by
-  another process of the same uid. The kernel zeroes the freed pages before reuse.
+  the entry is not wiped. Every app that holds a secret therefore must set
+  `PR_SET_DUMPABLE` to 0 at start, with rustix's safe `set_dumpable_behavior`
+  (scootlaunch's `--password` does; scootgreet and the lock screen must): no core dump,
+  and no `ptrace` or `/proc/PID/mem` read by another process of the same uid. The kernel
+  zeroes the freed pages before reuse.
 - **Password mode**: draws a fixed glyph per character (or a fixed-width
   dot row that does not leak length, as an option), and keeps the buffer in a
   fixed allocation that is never resized, so no copy of the secret is left in freed heap.

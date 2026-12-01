@@ -109,3 +109,36 @@ fn a_failed_write_still_clears_the_entry() {
     assert!(dui.write_secret(&writer).is_err());
     assert!(dui.secret_entry().expect("password mode").is_empty());
 }
+
+/// Keys queued behind Enter (the compositor's next events, dispatched
+/// before `finish` writes) must not change what prints: the pick is the
+/// entry as it was when Enter landed.
+#[test]
+fn keys_after_enter_do_not_change_the_printed_password() {
+    const KEY_BACKSPACE: u32 = 0xff08;
+    let mut app = app(DmenuUi::open_secret(Vec::new(), 6, false));
+    type_secret(&mut app, "s3cret");
+    app.apply_press(KEY_RETURN, "\r");
+    assert!(matches!(app.exit, Some(Exit::PrintSecret)));
+    app.apply_press(u32::from(b'x'), "x");
+    app.apply_press(KEY_BACKSPACE, "");
+    app.ctrl = true;
+    app.apply_press(u32::from(b'u'), "");
+    app.ctrl = false;
+    app.apply_press(u32::from(b'y'), "y");
+    assert!(
+        matches!(app.exit, Some(Exit::PrintSecret)),
+        "the exit stands"
+    );
+    let Model::Dmenu(dui) = &mut app.model else {
+        panic!("dmenu model");
+    };
+    let (reader, writer) = rustix::pipe::pipe().expect("pipe");
+    dui.write_secret(&writer).expect("write");
+    drop(writer);
+    let mut out = Vec::new();
+    std::fs::File::from(reader)
+        .read_to_end(&mut out)
+        .expect("read");
+    assert_eq!(out, b"s3cret\n");
+}

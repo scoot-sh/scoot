@@ -65,8 +65,8 @@ pub enum KeyOutcome {
 /// holds a secret sets `PR_SET_DUMPABLE` to 0 at start (no core dump, and
 /// no `ptrace` or `/proc/PID/mem` read by another process of the same
 /// uid), and the kernel zeroes the freed pages before any other process
-/// gets them. scootlaunch's `--password`, scootgreet and the lock screen
-/// all do.
+/// gets them. scootlaunch's `--password` does; scootgreet and the lock
+/// screen must.
 ///
 /// What it refuses, and why:
 /// - **Copy** ([`PasswordEntry::copy_text`] is always `None`) and **IME**
@@ -242,17 +242,17 @@ impl<S: SecretStore> PasswordEntry<S> {
             }
             Err(_) => return Err(PasteError::NotUtf8),
         };
-        // The first line: up to the first line break (`\n`, `\r`, or the
-        // `\r\n` pair). Anything after one line break is the rest of a
+        // The first line: up to the first line break (`\n`, `\r`, the
+        // `\r\n` pair, NEL U+0085, or Unicode's LINE and PARAGRAPH
+        // SEPARATOR, U+2028 and U+2029). Anything after one line break is the rest of a
         // multi-line clipboard, never part of the password.
-        let (line, rest) = match text.find(['\n', '\r']) {
+        let (line, rest) = match text.find(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}']) {
             Some(at) => text.split_at(at),
             None => (text, ""),
         };
         let rest = rest
             .strip_prefix("\r\n")
-            .or_else(|| rest.strip_prefix('\n'))
-            .or_else(|| rest.strip_prefix('\r'))
+            .or_else(|| rest.strip_prefix(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}']))
             .unwrap_or(rest);
         let dropped = cut || !rest.is_empty();
         Ok(match self.insert_printable(line) {

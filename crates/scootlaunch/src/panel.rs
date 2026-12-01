@@ -1192,7 +1192,10 @@ impl App {
     fn apply_press(&mut self, keysym: u32, decoded: &str) {
         // A fading panel takes nothing: a key queued before the keyboard
         // was released must not launch what the user already dismissed.
-        if self.fading {
+        // Nor does a panel that already has its exit: keys dispatched
+        // between the pick and `finish` must not edit what it prints
+        // (`Exit::PrintSecret` reads the live entry) or replace the pick.
+        if self.fading || self.exit.is_some() {
             return;
         }
         match &mut self.model {
@@ -2665,7 +2668,9 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
                 if matches!(state, WEnum::Value(wl_pointer::ButtonState::Pressed)) {
                     app.button_serial = Some(serial);
                 }
-                if button != BTN_LEFT || app.fading {
+                // As for keys: once the panel has its exit, a later click
+                // neither replaces the pick nor edits the entry.
+                if button != BTN_LEFT || app.fading || app.exit.is_some() {
                     return;
                 }
                 if !matches!(state, WEnum::Value(wl_pointer::ButtonState::Pressed)) {

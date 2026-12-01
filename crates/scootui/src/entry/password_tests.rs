@@ -699,3 +699,24 @@ fn a_secret_buf_and_its_entry_cross_threads() {
     let entry = std::thread::spawn(move || entry).join().expect("thread");
     assert_eq!(entry.secret_bytes(), b"abc");
 }
+
+#[test]
+fn unicode_line_breaks_end_the_pasted_line_too() {
+    let mut entry = PasswordEntry::with_paste(SecretBuf::new(64), PastePolicy::Allow);
+    for brk in ["\u{85}", "\u{2028}", "\u{2029}"] {
+        entry.clear();
+        let paste = format!("pw{brk}notes");
+        assert_eq!(
+            entry.paste(paste.as_bytes()),
+            Ok(InsertOutcome::Partial),
+            "{brk:?}"
+        );
+        assert_eq!(entry.secret_bytes(), b"pw", "{brk:?}");
+        assert!(entry.backing_bytes()[2..].iter().all(|b| *b == 0));
+        // Trailing only: the whole first line landed.
+        entry.clear();
+        let paste = format!("pw{brk}");
+        assert_eq!(entry.paste(paste.as_bytes()), Ok(InsertOutcome::Inserted));
+        assert_eq!(entry.secret_bytes(), b"pw");
+    }
+}
