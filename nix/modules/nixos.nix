@@ -461,12 +461,14 @@ in
                 (
                   if cfg.desktop.idle.lock.daemon == "swaylock-effects" then
                     pkgs.swaylock-effects or null
+                  else if cfg.desktop.idle.lock.daemon == "scootlock" then
+                    pkgs.scootlock or null
                   else
                     pkgs.swaylock or null
                 )
               else
                 null;
-            defaultText = lib.literalExpression "if pkgs.stdenv.hostPlatform.isLinux then (the package speaking idle.lock.daemon: pkgs.swaylock-effects or null by default, pkgs.swaylock or null beside daemon = \"swaylock\") else null";
+            defaultText = lib.literalExpression "if pkgs.stdenv.hostPlatform.isLinux then (the package speaking idle.lock.daemon: pkgs.swaylock-effects or null by default, pkgs.swaylock or null beside daemon = \"swaylock\", pkgs.scootlock or null beside daemon = \"scootlock\" -- the flake's own build through its wrapper or overlay) else null";
             description = ''
               The locker package to install system-wide (must speak the
               daemon's flags: the default follows the daemon, so the two
@@ -2678,6 +2680,12 @@ in
         security.pam.services.swaylock = lib.mkDefault { };
       }
     )
+    # scootlock's own PAM service (it checks passwords through
+    # `scootlock`, never `swaylock`), under the same gate: scoot on and
+    # the daemon set to it, whatever the NixOS-level idle switches say.
+    (lib.mkIf (cfg.enable && cfg.desktop.idle.lock.daemon == "scootlock") {
+      security.pam.services.scootlock = lib.mkDefault { };
+    })
     # Refusals that must fire whatever else is on (kept outside
     # `idle.enable` so they still fire then).
     (lib.mkIf cfg.desktop.idle.lock.enable {

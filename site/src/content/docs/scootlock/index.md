@@ -14,9 +14,19 @@ your look.
 scootlock               # lock now; returns after you unlock
 ```
 
-> Binding scootlock to a key, `scoot msg lock` and locking when idle come
-> in a later release. Until then, bind `scootlock` with a `spawn` bind or
-> start it from your idle daemon.
+With the scoot Nix desktop profile, make scootlock the locker for idle,
+sleep, lid close and `Super+Escape`, and add its PAM service, with one line
+(on both the NixOS and the home-manager side; see
+[Idle and lock](../desktop/idle-lock.md#use-scootlock)):
+
+```nix title="configuration.nix and home.nix"
+programs.scoot.desktop.idle.lock.daemon = "scootlock";
+```
+
+Without the profile, bind `scootlock` with a `spawn` bind or start it from
+your idle daemon. It stays in the foreground until you unlock, so an idle
+daemon that waits for each command to exit (swayidle with `-w`) must start
+it in the background.
 
 ## Set up PAM first
 

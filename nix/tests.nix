@@ -77,6 +77,15 @@
 #   profile runs it by default (`desktop.launcher.daemon =
 #   "scootlaunch"`) behind the launcher and every menu with no
 #   color flags (`daemon = "fuzzel"` stays one line away).
+# - scootlock as the locker (`desktop.idle.lock.daemon = "scootlock"`,
+#   opt-in): the overlay and the flake wrappers make the flake's own
+#   build the locker's package on both sides; no swaylock config; the
+#   NixOS side declares the `scootlock` PAM service (not `swaylock`'s),
+#   and the home side warns through `osConfig` when it is missing;
+#   swaylock `lock.settings` beside it warn; and the locker script,
+#   run for real against stand-ins, returns once the compositor reports
+#   the lock held (never waiting for the unlock), passes scootlock's
+#   exit 3 through, and gives up after its 5 s bound.
 # - scootnotify (docs/scootbar/backlog/notify-nix.md): the overlay
 #   provides `pkgs.scootnotify` on Linux, the flake's own build; on
 #   Darwin neither the overlay nor `packages` has one; the module
@@ -875,6 +884,7 @@ let
     (final: prev: {
       scootlaunch = fakeLaunchScoot;
       scootnotify = fakeNotifyScoot;
+      scootlock = fakeLockScoot;
     })
   ];
   evalHomeModules =
@@ -1355,6 +1365,18 @@ let
   # A stand-in `scootnotify` for the opt-in evaluations: named like the
   # real package, so `lib.getExe` resolves the binary the scripts and
   # the bar click name.
+  # The flake's scootlock stand-in, `mainProgram` set as the real one's.
+  fakeLockScoot =
+    (pkgs.runCommand "scootlock" { } ''
+      mkdir -p $out/bin
+      echo '#!/bin/sh' > $out/bin/scootlock
+      chmod +x $out/bin/scootlock
+    '').overrideAttrs
+      (old: {
+        meta = (old.meta or { }) // {
+          mainProgram = "scootlock";
+        };
+      });
   fakeNotifyScoot =
     (pkgs.runCommand "scootnotify" { } ''
       mkdir -p $out/bin
@@ -1788,6 +1810,20 @@ let
     desktop.enable = true;
     look = null;
     desktop.notifications.daemon = "scootnotify";
+  };
+  # scootlock as the locker through the flake wrappers: the flake's own
+  # build as the default package on both sides.
+  hmFlakeScootlock = evalHomeWith flake.homeModule pkgs {
+    enable = true;
+    desktop.enable = true;
+    look = null;
+    desktop.idle.lock.daemon = "scootlock";
+  };
+  osFlakeScootlock = evalNixosWithRealLook [ flake.nixosModule ] pkgs {
+    enable = true;
+    desktop.enable = true;
+    look = null;
+    desktop.idle.lock.daemon = "scootlock";
   };
   darwinOverlaid = darwinPkgs.appendOverlays [ flake.overlays.default ];
   # `lib.hasInfix` over strings that name store paths: the check is of
@@ -2526,6 +2562,25 @@ let
     desktop.idle.enable = false;
     desktop.idle.lock.enable = false;
     desktop.idle.mediaInhibit.enable = false;
+  };
+  # ...scootlock as the locker (opt-in): its package by default (the
+  # overlay's, a stand-in here), no swaylock config, a locker script
+  # that backgrounds it and waits on the compositor's `locked` query.
+  hmIdleScootlock = evalHome {
+    enable = true;
+    package = fakePkg;
+    desktop.enable = true;
+    look = "linen";
+    desktop.idle.lock.daemon = "scootlock";
+  };
+  # ...with swaylock settings left behind: a warning, not a silent drop.
+  hmIdleScootlockSettings = evalHome {
+    enable = true;
+    package = fakePkg;
+    desktop.enable = true;
+    look = "linen";
+    desktop.idle.lock.daemon = "scootlock";
+    desktop.idle.lock.settings.color = "000000";
   };
   # ...the lock off: dim and screens-off stay, nothing locks.
   hmLockOff = evalHome {
@@ -5970,6 +6025,71 @@ let
     package = fakePkg;
   };
   osPamOff = evalNixos { enable = false; };
+  # scootlock as the locker on the system side: its own PAM service
+  # (`scootlock`) only while it is chosen, and none with scoot off.
+  osIdleScootlock = evalNixos {
+    enable = true;
+    package = fakePkg;
+    desktop.enable = true;
+    look = null;
+    desktop.idle.lock.daemon = "scootlock";
+  };
+  # The home side's PAM warning for scootlock, seen through an
+  # `osConfig` (a home configuration inside NixOS): the system has only
+  # the swaylock service (its daemon left at the default), so the
+  # warning names `scootlock`; with the service it is quiet.
+  hmScootlockOsNoPam =
+    evalHomeModules [ { _module.args.osConfig.security.pam.services.swaylock = { }; } ]
+      {
+        enable = true;
+        package = fakePkg;
+        desktop.enable = true;
+        look = null;
+        desktop.idle.lock.daemon = "scootlock";
+      };
+  hmScootlockOsPam =
+    evalHomeModules [ { _module.args.osConfig.security.pam.services.scootlock = { }; } ]
+      {
+        enable = true;
+        package = fakePkg;
+        desktop.enable = true;
+        look = null;
+        desktop.idle.lock.daemon = "scootlock";
+      };
+  # The scootlock locker script run for real, against stand-ins: a
+  # `scootlock` that marks the lock held (or exits 3, another locker
+  # holding it; or never locks) and a `scoot` whose `msg locked`
+  # answers from that mark, as the real one pretty-prints it.
+  fakeLockRunner = pkgs.writeShellScriptBin "scootlock" ''
+    echo "$$" > "$LOCK_T/pid"
+    case "$LOCK_T_MODE" in
+      busy) exit 3 ;;
+      hang) exec ${pkgs.coreutils}/bin/sleep 30 ;;
+    esac
+    ${pkgs.coreutils}/bin/sleep 0.2
+    : > "$LOCK_T/locked"
+    exec ${pkgs.coreutils}/bin/sleep 30
+  '';
+  fakeScootLocked = pkgs.writeShellScriptBin "scoot" ''
+    [ "$1 $2" = "msg locked" ] || exit 2
+    if [ -e "$LOCK_T/locked" ]; then
+      printf '{\n  "type": "locked",\n  "locked": true\n}\n'
+    else
+      printf '{\n  "type": "locked",\n  "locked": false\n}\n'
+    fi
+  '';
+  hmScootlockRun = evalHome {
+    enable = true;
+    package = fakeScootLocked;
+    desktop.enable = true;
+    look = null;
+    desktop.idle.lock.daemon = "scootlock";
+    desktop.idle.lock.package = fakeLockRunner;
+  };
+  osPamOffScootlock = evalNixos {
+    enable = false;
+    desktop.idle.lock.daemon = "scootlock";
+  };
   # ...with an explicit lid rule: the user's value wins over the
   # profile's docked-lock default (a separate module, the way the
   # greeter's overrides ride along -- the evaluation above can only
@@ -7730,6 +7850,37 @@ let
         assert overlaid.scootnotify.drvPath == built.scootnotify.drvPath;
         true
       )
+      # ...and scootlock, which the flake wrappers make the locker's
+      # package once `lock.daemon = "scootlock"` (and only then: the
+      # default daemon keeps nixpkgs' swaylock-effects)...
+      (
+        assert overlaid.scootlock.drvPath == built.scootlock.drvPath;
+        true
+      )
+      (
+        assert lib.getExe built.scootlock == "${built.scootlock}/bin/scootlock";
+        true
+      )
+      (
+        assert
+          hmFlakeScootlock.config.programs.scoot.desktop.idle.lock.package.drvPath == built.scootlock.drvPath;
+        true
+      )
+      (
+        assert
+          osFlakeScootlock.config.programs.scoot.desktop.idle.lock.package.drvPath == built.scootlock.drvPath;
+        true
+      )
+      (
+        assert osFlakeScootlock.config.security.pam.services ? scootlock;
+        true
+      )
+      (
+        assert
+          hmDocsDesktop.config.programs.scoot.desktop.idle.lock.package.drvPath
+          == pkgs.swaylock-effects.drvPath;
+        true
+      )
       (
         assert lib.getExe built.scootnotify == "${built.scootnotify}/bin/scootnotify";
         true
@@ -8007,6 +8158,9 @@ let
   idleTargetOffConf = hmThemeTargetOff.config.xdg.configFile."swaylock/config".source;
   idleNoLookConf = hmIdleNoLook.config.xdg.configFile."swaylock/config".source;
   idleLocker = slotScriptBin hmIdle "scoot-locker";
+  idleScootlockConf = hmIdleScootlock.config.xdg.configFile."swayidle/config".source;
+  idleScootlockLocker = slotScriptBin hmIdleScootlock "scoot-locker";
+  idleScootlockRunLocker = slotScriptBin hmScootlockRun "scoot-locker";
   idleLockerSettings = slotScriptBin hmLockSettings "scoot-locker";
   idleLockerOwnImage = slotScriptBin hmLockOwnImage "scoot-locker";
   idleLockerTargetOff = slotScriptBin hmThemeTargetOff "scoot-locker";
@@ -9809,6 +9963,86 @@ let
   # policy, whose tools refuse evaluation on Darwin (the null
   # degradation itself is pinned in `_darwinIdlePins`).
   _idlePins = lib.optionals isLinux [
+    # scootlock as the locker (`lock.daemon = "scootlock"`): every
+    # assertion holds, its package is the default (the overlay's), it
+    # is installed, no swaylock config is written, and the swayidle
+    # lines still run the one locker script.
+    (
+      assert allAssertionsHold hmIdleScootlock.config;
+      true
+    )
+    (
+      assert hmIdleScootlock.config.programs.scoot.desktop.idle.lock.package == fakeLockScoot;
+      true
+    )
+    (
+      assert lib.elem fakeLockScoot hmIdleScootlock.config.home.packages;
+      true
+    )
+    (
+      assert !(hmIdleScootlock.config.xdg.configFile ? "swaylock/config");
+      true
+    )
+    (
+      assert hmIdleScootlock.config.xdg.configFile ? "swayidle/config";
+      true
+    )
+    (
+      assert hmIdleScootlock.config.warnings == [ ];
+      true
+    )
+    # ...swaylock settings beside it: one warning saying they are
+    # ignored.
+    (
+      assert lib.any (
+        w: lib.hasInfix "reads no swaylock settings" w
+      ) hmIdleScootlockSettings.config.warnings;
+      true
+    )
+    # ...the PAM warning names the `scootlock` service, and stays quiet
+    # once the system has it.
+    (
+      assert lib.any (
+        w: lib.hasInfix "no `security.pam.services.scootlock`" w
+      ) hmScootlockOsNoPam.config.warnings;
+      true
+    )
+    (
+      assert !(lib.any (w: lib.hasInfix "security.pam.services" w) hmScootlockOsPam.config.warnings);
+      true
+    )
+    # ...and on the system side its own PAM service in place of the
+    # swaylock one (each service follows the daemon chosen), its
+    # package installed, nothing with scoot off. The default daemon
+    # adds no `scootlock` service.
+    (
+      assert allAssertionsHold osIdleScootlock.config;
+      true
+    )
+    (
+      assert osIdleScootlock.config.security.pam.services ? scootlock;
+      true
+    )
+    (
+      assert !(osIdleScootlock.config.security.pam.services ? swaylock);
+      true
+    )
+    (
+      assert osIdleScootlock.config.programs.scoot.desktop.idle.lock.package == fakeLockScoot;
+      true
+    )
+    (
+      assert lib.elem fakeLockScoot osIdleScootlock.config.environment.systemPackages;
+      true
+    )
+    (
+      assert !(osPamOffScootlock.config.security.pam.services ? scootlock);
+      true
+    )
+    (
+      assert !(osIdle.config.security.pam.services ? scootlock);
+      true
+    )
     # Home-manager: the whole policy on (units, files, tools beside
     # the profile's own)...
     (
@@ -18532,6 +18766,38 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     grep -F "before-sleep '${leanClip}/bin/cliphist wipe; ${idleLocker}'" ${idleConf}
     grep -F "lock '${leanClip}/bin/cliphist wipe; ${idleLocker}'" ${idleConf}
     echo "ok: swayidle config carries the idle timeouts, the sleep lock and the lock event"
+
+    # 11a. scootlock as the locker: swayidle's lock and before-sleep
+    #      lines run the same locker script, which runs scootlock with
+    #      no swaylock flags and waits on the `locked` query. Run for
+    #      real against stand-ins: it returns 0 once the lock is held
+    #      while scootlock keeps running (swayidle `-w` is not held
+    #      until the unlock), passes scootlock's own status through when
+    #      it exits first (3: another locker), and gives up after its
+    #      bound when nothing ever locks.
+    grep -F "lock '${leanClip}/bin/cliphist wipe; ${idleScootlockLocker}'" ${idleScootlockConf}
+    grep -F "before-sleep '${leanClip}/bin/cliphist wipe; ${idleScootlockLocker}'" ${idleScootlockConf}
+    grep -F -q '${fakeLockScoot}/bin/scootlock &' ${idleScootlockLocker}
+    grep -F -q '${fakePkg}/bin/scoot msg locked' ${idleScootlockLocker}
+    if grep -E -q 'swaylock| -f | -C ' ${idleScootlockLocker}; then echo "the scootlock locker carries swaylock flags" >&2; exit 1; fi
+    (
+      export LOCK_T="$(mktemp -d)"
+      LOCK_T_MODE=ok ${idleScootlockRunLocker}
+      [ -e "$LOCK_T/locked" ] || { echo "the scootlock locker returned before the lock was held (11a)" >&2; exit 1; }
+      kill -0 "$(cat "$LOCK_T/pid")" || { echo "scootlock did not outlive the locker script (11a)" >&2; exit 1; }
+      kill "$(cat "$LOCK_T/pid")"
+      rm -f "$LOCK_T/locked"
+      status=0
+      LOCK_T_MODE=busy ${idleScootlockRunLocker} || status=$?
+      [ "$status" = 3 ] || { echo "the scootlock locker hid scootlock's exit 3 (got $status) (11a)" >&2; exit 1; }
+      start=$(date +%s)
+      LOCK_T_MODE=hang ${idleScootlockRunLocker} 2>"$LOCK_T/err"
+      end=$(date +%s)
+      grep -q "not locked after 5 s" "$LOCK_T/err" || { echo "no give-up message (11a): $(cat "$LOCK_T/err")" >&2; exit 1; }
+      [ $((end - start)) -le 20 ] || { echo "the bound did not hold: $((end - start)) s (11a)" >&2; exit 1; }
+      kill "$(cat "$LOCK_T/pid")"
+    )
+    echo "ok: scootlock locks through the same lines, the locker waits for the lock and never for the unlock"
 
     # 11b. The lock off: dim and screens-off stay, and no line locks
     #      (no timeout through loginctl, no before-sleep, no lock event).

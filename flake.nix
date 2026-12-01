@@ -933,6 +933,14 @@
               scootnotifyDaemon = nixpkgs.lib.mkIf (
                 config.programs.scoot.desktop.notifications.daemon == "scootnotify"
               ) (nixpkgs.lib.mkDefault (built.scootnotify or null));
+              # The locker behind `desktop.idle.lock.daemon`, but only
+              # while it names scootlock (opt-in; swaylock-effects is the
+              # default): the flake's own build, null where it does not
+              # build (Darwin). Any other daemon gets no definition here
+              # and the pure module's nixpkgs swaylock stands.
+              scootlockLocker = nixpkgs.lib.mkIf (config.programs.scoot.desktop.idle.lock.daemon == "scootlock") (
+                nixpkgs.lib.mkDefault (built.scootlock or null)
+              );
             in
             {
               imports = [ ./nix/modules/home.nix ];
@@ -957,6 +965,7 @@
               programs.scoot.desktop.capture.menuPackage = scootlaunchMenu;
               programs.scoot.desktop.notifications.package = scootnotifyDaemon;
               programs.scootnotify.package = nixpkgs.lib.mkDefault (built.scootnotify or null);
+              programs.scoot.desktop.idle.lock.package = scootlockLocker;
             };
         in
         {
@@ -1042,6 +1051,11 @@
               scootnotifyDaemon = nixpkgs.lib.mkIf (
                 config.programs.scoot.desktop.notifications.daemon == "scootnotify"
               ) (nixpkgs.lib.mkDefault (built.scootnotify or null));
+              # The locker behind `desktop.idle.lock.daemon`, only while
+              # it names scootlock: the flake's own build.
+              scootlockLocker = nixpkgs.lib.mkIf (config.programs.scoot.desktop.idle.lock.daemon == "scootlock") (
+                nixpkgs.lib.mkDefault (built.scootlock or null)
+              );
             in
             {
               imports = [ ./nix/modules/nixos.nix ];
@@ -1057,6 +1071,7 @@
               programs.scoot.desktop.capture.menuPackage = scootlaunchMenu;
               programs.scoot.desktop.notifications.package = scootnotifyDaemon;
               programs.scootnotify.package = nixpkgs.lib.mkDefault (built.scootnotify or null);
+              programs.scoot.desktop.idle.lock.package = scootlockLocker;
             };
         in
         {
