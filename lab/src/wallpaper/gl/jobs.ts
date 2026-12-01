@@ -11,6 +11,7 @@ import { sceneHash } from "../grain.ts"
 import type { TerrainLight } from "./light.ts"
 import type { TerrainShape } from "./shapes.ts"
 import type { Scene3dJob } from "./scene3d/job.ts"
+import type { Program } from "./programs.ts"
 
 /** The output a job draws at: design space (W x H) mapped onto w x h px. */
 export interface GlFrame {
@@ -24,11 +25,33 @@ export interface GlFrame {
   seed: number
 }
 
+/** The grooves program's disc: where it sits and how it is cut. Design px unless said. */
+export interface GrooveDisc {
+  x: number
+  y: number
+  r: number
+  /** 0..0.6: the record tilted away, its height 1 - tilt of its width. */
+  tilt: number
+  /** Hex. */
+  label: string
+  /** The label's radius, a fraction of r; 0 is no label and no spindle hole. */
+  labelR: number
+  /** Grooves across the radius. */
+  grooves: number
+  /** Track gaps, 0..6. */
+  tracks: number
+  sheen: number
+  /** Degrees counterclockwise from the right: the direction the bow-tie runs. */
+  sheenAngle: number
+}
+
 export interface ShaderJob extends GlFrame {
   kind: "shader"
-  program: "warp" | "contours" | "mesh" | "rain"
+  program: Program
   /** The ramp, 2 to 5 hex colors. */
   colors: string[]
+  /** The grooves program's disc; absent for every other program (their jobs, and keys, are as before). */
+  disc?: GrooveDisc
   scale: number
   warp: number
   octaves: number
@@ -96,6 +119,35 @@ export interface TerrainJob extends GlFrame {
 
 export type GlJob = ShaderJob | TerrainJob | Scene3dJob
 export type { Scene3dJob }
+
+/** An output-px rectangle, top-left origin. */
+export interface PxRect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/**
+ * The part of the output a grooves disc can touch: its box (2 px of margin
+ * for the edge's anti-aliasing) cut to the band (and the left and right
+ * edges) the layer covers and to the
+ * output. null when nothing of it is on the output, or for a job without a
+ * disc. The draw is scissored to it, so a pixel outside costs nothing.
+ */
+export function discRect(job: ShaderJob): PxRect | null {
+  const d = job.disc
+  if (!d) return null
+  const k = job.w / job.W
+  const ry = d.r * (1 - d.tilt)
+  // Cut to the hard left and right edges too, when the layer names them.
+  const x0 = Math.max(0, Math.floor(Math.max(d.x - d.r, job.left ?? -Infinity) * k) - 2)
+  const x1 = Math.min(job.w, Math.ceil(Math.min(d.x + d.r, job.right ?? Infinity) * k) + 2)
+  const y0 = Math.max(0, Math.floor(Math.max(d.y - ry, job.top) * k) - 2)
+  const y1 = Math.min(job.h, Math.ceil(Math.min(d.y + ry, job.bottom) * k) + 2)
+  if (!(x1 > x0 && y1 > y0)) return null
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+}
 
 /**
  * The key a job's bitmap is kept by in memory (one page session, one bake).

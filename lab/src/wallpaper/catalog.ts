@@ -53,6 +53,22 @@ import { SCENE3D_PRIMITIVE } from "./gl/scene3d/prim.ts"
 /** A position: a fraction of the canvas, an anchor (anchors.ts, including a point a scene3d layer exports) plus an offset, or the subject's mirror. */
 export type { NamedAnchor, Pos }
 
+/**
+ * A condition on another param of the same layer: it holds when that param
+ * (given, or its default) is one of `is`. Plain data, so describeCatalog
+ * hands it to an agent as it is.
+ */
+export interface When {
+  param: string
+  is: readonly string[]
+}
+
+/** Whether `when` holds for a layer's params (normalized, or as given with `defaults` behind them). */
+export function holds(when: When, p: Params, defaults?: Record<string, ParamDef>): boolean {
+  const v = Object.prototype.hasOwnProperty.call(p, when.param) ? p[when.param] : defaults?.[when.param]?.default
+  return typeof v === "string" && when.is.includes(v)
+}
+
 export type ParamDef = (
   | { kind: "number"; min: number; max: number; default: number; help: string }
   | { kind: "int"; min: number; max: number; default: number; help: string }
@@ -83,6 +99,12 @@ export type ParamDef = (
    * validating it again keeps it. `default` is what most layers get.
    */
   defaultFrom?: (named: Params) => unknown
+  /**
+   * The param exists only when this holds (a shader program's own params):
+   * given otherwise it is refused, and its default is filled only when it
+   * holds, so a layer that never uses it normalizes (and hashes) as before.
+   */
+  only?: When
 }
 
 export type Params = Record<string, unknown>
@@ -121,6 +143,12 @@ export interface Primitive {
   cost: CpuCost
   /** Whether the layer is a focal subject (critique checks where it lands); a function decides per layer (a skyline's tower is not one). */
   subject?: boolean | ((p: Params) => boolean)
+  /**
+   * The condition a function `subject` tests, as data for an agent
+   * (describeCatalog's subjectWhen): a shader is a subject with program
+   * grooves. The function decides; this only describes it.
+   */
+  subjectWhen?: When
   /**
    * Whether the layer reports its subject from its render (a scene3d
    * layer's subject prop): the critique checks where it lands, but it is

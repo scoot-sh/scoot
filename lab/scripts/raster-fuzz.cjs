@@ -166,6 +166,17 @@
 // (a 0.4-size head drop's edge), blobs8 1280 and 1215 ms: rain_max 0.83,
 // rain_small48 0.91, rain_default 0.96, rain_band 0.55, warp6 0.31. Not yet
 // covered: a random GL=only sweep with rain drawn, and any other box.
+// The grooves program (the groove sun), recorded 2026-12-01 at 02d513fb
+// (4 vCPU box at a load of 2-3, headless Chrome on SwiftShader, blobs8
+// 1257-1418 ms raw): GL=only N=60 SEED=21: random ratio median 0.18, p90
+// 0.51, max 1.18 (#0, spires, lowpoly and an outline: no GL layer). Of the
+// six samples with grooves layers the highest is 0.89 (#12: five textures
+// and two discs mostly above the canvas; textures are this box's known
+// worst, below), the rest at most 0.22. Fixed cases: grooves600 0.30,
+// grooves600_x2 0.33, grooves300 0.34, grooves120 0.29, grooves600_blobs
+// 0.79 (the blobs' cost), against warp6 0.32, contours6 0.34, mesh6 0.43
+// in the same run. Only textures8 (1.49, SVG only) is over the bound, as
+// recorded above; textures3_w_t read 1.05.
 // What the fit changed, worst offender first: the earlier model costed only
 // blurs (pattern masks, sun bands, mist gradients and glows were free); then
 // aurora rays overlap (costed by their own area, not the curtain's box: 1.42
@@ -316,6 +327,12 @@ const FIXED = {
   rain_default: { version: 1, layers: [{ type: "sky" }, { type: "shader", program: "rain" }] },
   rain_band: { version: 1, layers: [{ type: "sky" }, { type: "shader", program: "rain", top: 0.2, bottom: 0.6, left: 0.5, right: 0.95, streaks: 48 }] },
   rain_terrain: { version: 1, layers: [{ type: "terrain3d", detail: 300, octaves: 5 }, { type: "shader", program: "rain", density: 1, streaks: 48 }] },
+  // The groove sun at its largest and finest (scissored to the disc's box), two of them, and one under blobs.
+  grooves600: { version: 1, layers: [{ type: "shader", program: "grooves", r: 600, tilt: 0, grooves: 160, tracks: 6, labelR: 0.5, sheen: 1 }] },
+  grooves600_x2: { version: 1, layers: [{ type: "shader", program: "grooves", r: 600, tilt: 0, grooves: 160, tracks: 6, sheen: 1 }, { type: "shader", program: "grooves", x: 0.3, r: 600, tilt: 0, grooves: 8, tracks: 0, sheen: 0 }] },
+  grooves300: { version: 1, layers: [{ type: "shader", program: "grooves", r: 300, tilt: 0.1, grooves: 60, tracks: 4 }] },
+  grooves120: { version: 1, layers: [{ type: "shader", program: "grooves", r: 120, tilt: 0.6, grooves: 160, tracks: 6 }] },
+  grooves600_blobs: { version: 1, layers: [{ type: "shader", program: "grooves", r: 600, tilt: 0, grooves: 160, tracks: 6 }, blob(0.2), blob(0.5), blob(0.8), blob(0.4), blob(0.6)] },
   mesh6_terrain: { version: 1, layers: [{ type: "shader", program: "mesh", octaves: 1 }, { type: "terrain3d", detail: 300, octaves: 5 }] },
   shader2_w2: { version: 1, layers: [{ type: "shader", program: "mesh", octaves: 1 }, { type: "shader", program: "mesh", octaves: 1, opacity: 0.5 }, W, W] },
   // Filter layers (duotone, pixelate, outline: each wraps everything below
@@ -495,6 +512,8 @@ async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, li
     const out = { type }
     // An object param (scene3d's camera, set, light, nodes) keeps its default here: GL=scene3d generates those.
     for (const [k, def] of Object.entries(prim.params)) if (def.kind !== "object" && rnd() < 0.9) out[k] = value(def, extreme)
+    // A param gated on another (a shader program's own) only where it holds.
+    for (const [k, def] of Object.entries(prim.params)) if (def.only && !(typeof out[def.only.param] === "string" ? def.only.is.includes(out[def.only.param]) : def.only.is.includes(prim.params[def.only.param].default))) delete out[k]
     return out
   }
   const types = K.CATALOG.map((p) => p.type).filter((t) => t !== "water")

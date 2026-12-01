@@ -9593,7 +9593,7 @@
           },
           {
             "type": "object",
-            "description": "A fragment-shader field over the canvas or a band of it, from a curated program: warp: domain-warped noise: marbled smoke and silk (scale, warp, octaves, contrast, angle, stretch); contours: topographic lines over warped noise: the last color draws the lines (lines, lineWidth, warp, octaves); mesh: a gradient mesh: one soft point of each color, blended and warped (warp, contrast: how crisp the blend is); rain: rain on glass, clipped to a rectangle (top, bottom, left, right: the box of a scene3d window's glass, set:window.tl and set:window.br; fractions are priced by their area, an anchored edge as the whole axis): seeded still drops, each a small lens with a darker rim (the first color), a tinted body (the second) and a light highlight (the third, horizon by default) on the side away from the horizon, as a lens inverts the view, plus `streaks` trails that wobble and fade upward; transparent between them (density, size, streaks). Colors are a ramp of roles. Seeded and deterministic; drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 2 GL layers. CPU: moderate.",
+            "description": "A fragment-shader field over the canvas or a band of it, from a curated program: warp: domain-warped noise: marbled smoke and silk (scale, warp, octaves, contrast, angle, stretch); contours: topographic lines over warped noise: the last color draws the lines (lines, lineWidth, warp, octaves); mesh: a gradient mesh: one soft point of each color, blended and warped (warp, contrast: how crisp the blend is); rain: rain on glass, clipped to a rectangle (top, bottom, left, right: the box of a scene3d window's glass, set:window.tl and set:window.br; fractions are priced by their area, an anchored edge as the whole axis): seeded still drops, each a small lens with a darker rim (the first color), a tinted body (the second) and a light highlight (the third, horizon by default) on the side away from the horizon, as a lens inverts the view, plus `streaks` trails that wobble and fade upward; transparent between them (density, size, streaks); grooves: the groove sun: a vinyl record as the sun or moon disc at x, y (radius r, tilt squashes it into an ellipse), ramping down the colors but the last, which tints the grooves; a label disc, a spindle hole, seeded track gaps and a bow-tie sheen (label, labelR, grooves, tracks, sheen, sheenAngle). A focal subject; bottom: \"horizon\" sets it into the horizon. Colors are a ramp of roles. Seeded and deterministic; drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 2 GL layers. CPU: moderate.",
             "additionalProperties": false,
             "required": [
               "type"
@@ -9613,11 +9613,12 @@
                   "warp",
                   "contours",
                   "mesh",
-                  "rain"
+                  "rain",
+                  "grooves"
                 ]
               },
               "colors": {
-                "description": "the ramp, low to high (contours: the last color draws the lines; mesh: one point per color)",
+                "description": "the ramp, low to high (contours: the last color draws the lines; mesh: one point per color; grooves: the disc ramps top to bottom over all but the last, which tints the grooves, e.g. [sun, sun-low, far])",
                 "default": [
                   "sky-top",
                   "sky-mid",
@@ -10141,8 +10142,348 @@
                 "type": "number",
                 "minimum": 0,
                 "maximum": 1
+              },
+              "x": {
+                "description": "grooves: the disc's center (only when program is grooves)",
+                "default": "focus",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": -0.5,
+                    "maximum": 1.5
+                  },
+                  {
+                    "enum": [
+                      "focus",
+                      "horizon",
+                      "bar",
+                      "open",
+                      "thirds.tl",
+                      "thirds.tr",
+                      "thirds.bl",
+                      "thirds.br",
+                      "golden.l",
+                      "golden.r"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                    "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "at",
+                      "d"
+                    ],
+                    "properties": {
+                      "at": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "focus",
+                              "horizon",
+                              "bar",
+                              "open",
+                              "thirds.tl",
+                              "thirds.tr",
+                              "thirds.bl",
+                              "thirds.br",
+                              "golden.l",
+                              "golden.r"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                            "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                          }
+                        ]
+                      },
+                      "d": {
+                        "type": "number",
+                        "minimum": -1,
+                        "maximum": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mirror"
+                    ],
+                    "properties": {
+                      "mirror": {
+                        "const": "subject"
+                      },
+                      "scale": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1,
+                        "default": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "y": {
+                "description": "grooves: the disc's center (on the horizon with bottom: \"horizon\" to set it) (only when program is grooves)",
+                "default": {
+                  "at": "horizon",
+                  "d": -0.1
+                },
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": -0.5,
+                    "maximum": 1.5
+                  },
+                  {
+                    "enum": [
+                      "focus",
+                      "horizon",
+                      "bar",
+                      "open",
+                      "thirds.tl",
+                      "thirds.tr",
+                      "thirds.bl",
+                      "thirds.br",
+                      "golden.l",
+                      "golden.r"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                    "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "at",
+                      "d"
+                    ],
+                    "properties": {
+                      "at": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "focus",
+                              "horizon",
+                              "bar",
+                              "open",
+                              "thirds.tl",
+                              "thirds.tr",
+                              "thirds.bl",
+                              "thirds.br",
+                              "golden.l",
+                              "golden.r"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                            "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                          }
+                        ]
+                      },
+                      "d": {
+                        "type": "number",
+                        "minimum": -1,
+                        "maximum": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mirror"
+                    ],
+                    "properties": {
+                      "mirror": {
+                        "const": "subject"
+                      },
+                      "scale": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1,
+                        "default": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "r": {
+                "description": "grooves: the disc's radius, px (only when program is grooves)",
+                "default": 200,
+                "type": "number",
+                "minimum": 40,
+                "maximum": 600
+              },
+              "tilt": {
+                "description": "grooves: the record tilted away: its height is 1 - tilt of its width (only when program is grooves)",
+                "default": 0,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 0.6
+              },
+              "label": {
+                "description": "grooves: the label's color (only when program is grooves)",
+                "default": "accent",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mix",
+                      "t"
+                    ],
+                    "properties": {
+                      "mix": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "enum": [
+                            "sky-top",
+                            "sky-mid",
+                            "horizon",
+                            "glow",
+                            "sun",
+                            "sun-low",
+                            "haze",
+                            "far",
+                            "mid",
+                            "near",
+                            "ground",
+                            "accent",
+                            "accent-2",
+                            "ink",
+                            "star",
+                            "paper",
+                            "bg",
+                            "fg",
+                            "white",
+                            "black",
+                            "red",
+                            "green",
+                            "yellow",
+                            "blue",
+                            "magenta",
+                            "cyan"
+                          ]
+                        }
+                      },
+                      "t": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "labelR": {
+                "description": "grooves: the label's radius as a fraction of r (0: no label and no spindle hole) (only when program is grooves)",
+                "default": 0.32,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 0.5
+              },
+              "grooves": {
+                "description": "grooves: grooves across the radius; where they would be finer than about 2 output px they fade to an even tint (no moire) (only when program is grooves)",
+                "default": 48,
+                "type": "integer",
+                "minimum": 8,
+                "maximum": 160
+              },
+              "tracks": {
+                "description": "grooves: track gaps, bands of smooth vinyl at seeded radii (only when program is grooves)",
+                "default": 4,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 6
+              },
+              "sheen": {
+                "description": "grooves: the bow-tie highlight's strength (0: none) (only when program is grooves)",
+                "default": 0.5,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "sheenAngle": {
+                "description": "grooves: the direction the bow-tie runs through the center, degrees counterclockwise from the right (only when program is grooves)",
+                "default": 35,
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
               }
-            }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "required": [
+                    "program"
+                  ],
+                  "properties": {
+                    "program": {
+                      "enum": [
+                        "grooves"
+                      ]
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "x": false,
+                    "y": false,
+                    "r": false,
+                    "tilt": false,
+                    "label": false,
+                    "labelR": false,
+                    "grooves": false,
+                    "tracks": false,
+                    "sheen": false,
+                    "sheenAngle": false
+                  }
+                }
+              }
+            ]
           },
           {
             "type": "object",

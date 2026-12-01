@@ -14,12 +14,12 @@
 // raster itself (scene/raster.ts) and refuses a scene that passes a hard
 // ceiling.
 
-import { CATALOG, CHARS_PER_ELEMENT, PRIMITIVE_BY_TYPE, type ParamDef, type Params } from "./catalog.ts"
+import { CATALOG, CHARS_PER_ELEMENT, holds, PRIMITIVE_BY_TYPE, type ParamDef, type Params } from "./catalog.ts"
 import { legacySceneHash, sceneHash } from "./grain.ts"
 import { ROLES, type ColorRef, type Role } from "./palette.ts"
 import { clip } from "../clip.ts"
 import { COST } from "./cost.ts"
-import { PROGRAM_EVALS, PROGRAM_HELP, PROGRAMS } from "./gl/programs.ts"
+import { PROGRAM_EVALS, PROGRAM_HELP, PROGRAM_PARAMS, PROGRAMS } from "./gl/programs.ts"
 import { TERRAIN_LIGHT_HELP } from "./gl/light.ts"
 import { ANCHOR_HELP, ANCHORS, MIRROR_SCALE, NAMED, isAnchor, isNamed, resolvePos } from "./anchors.ts"
 import { BOXED, KEEP_CLEAR, isMirror, keepClearRules, subjectIndex, subjectPoint, type KeepClear } from "./keepclear.ts"
@@ -336,6 +336,10 @@ export function validateSpec(input: unknown): SpecResult {
           err(`${at}.${clip(k)}`, `unknown param for ${prim.type} (allowed: ${Object.keys(prim.params).join(", ")})`)
           continue
         }
+        if (def.only && !holds(def.only, l, prim.params)) {
+          err(`${at}.${clip(k)}`, `only for ${def.only.param} ${def.only.is.join(" or ")} (this layer's ${def.only.param} is ${clip(JSON.stringify(own(l, def.only.param) ? l[def.only.param] : prim.params[def.only.param]?.default) ?? "unset")})`)
+          continue
+        }
         if (def.kind === "object") {
           let ok = true
           const v = def.check(l[k], (path, m) => {
@@ -354,7 +358,7 @@ export function validateSpec(input: unknown): SpecResult {
         }
       }
       // An object param's default is its own checker's normalized copy (never shared).
-      for (const [k, def] of Object.entries(prim.params)) if (!own(out, k) && def.absent === undefined) out[k] = def.kind === "object" ? def.check(def.default, () => {}) : def.defaultFrom ? def.defaultFrom(out) : def.default
+      for (const [k, def] of Object.entries(prim.params)) if (!own(out, k) && def.absent === undefined && (!def.only || holds(def.only, out, prim.params))) out[k] = def.kind === "object" ? def.check(def.default, () => {}) : def.defaultFrom ? def.defaultFrom(out) : def.default
       // Cross-param rules only once every named param is valid on its own.
       const rule = errors.length === before ? prim.check?.(out) : null
       if (rule) err(at, rule)
@@ -533,7 +537,8 @@ const posSchema = {
 
 function paramSchema(def: ParamDef): object {
   // A param left out of the normalized spec has no one default: its help says what decides it.
-  const base = def.absent === undefined ? { description: def.help, default: def.default } : { description: `${def.help}; ${def.absent}` }
+  const help = def.only ? `${def.help} (only when ${def.only.param} is ${def.only.is.join(" or ")})` : def.help
+  const base = def.absent === undefined ? { description: help, default: def.default } : { description: `${help}; ${def.absent}` }
   switch (def.kind) {
     case "number":
       return { ...base, type: "number", minimum: def.min, maximum: def.max }
@@ -553,6 +558,33 @@ function paramSchema(def: ParamDef): object {
       return { ...base, type: "array", minItems: def.min, maxItems: def.max, items: colorSchema(false) }
     case "object":
       return { ...base, ...def.schema() }
+  }
+}
+
+/**
+ * The params that exist only under a condition (a shader program's own), as
+ * if/else clauses: where the condition fails (the param it names absent, so
+ * at its default, or another value) those params may not appear.
+ */
+function onlySchema(params: Record<string, ParamDef>): object {
+  const groups = new Map<string, { param: string; is: readonly string[]; keys: string[] }>()
+  for (const [k, d] of Object.entries(params)) {
+    if (!d.only) continue
+    const id = JSON.stringify(d.only)
+    const g = groups.get(id) ?? { param: d.only.param, is: d.only.is, keys: [] }
+    g.keys.push(k)
+    groups.set(id, g)
+  }
+  if (!groups.size) return {}
+  return {
+    allOf: [...groups.values()].map((g) => {
+      // Absent, the param is at its default: the condition holds then only if the default is one of `is`.
+      const byDefault = g.is.includes(params[g.param]?.default as string)
+      return {
+        if: { ...(byDefault ? {} : { required: [g.param] }), properties: { [g.param]: { enum: [...g.is] } } },
+        else: { properties: Object.fromEntries(g.keys.map((k) => [k, false])) },
+      }
+    }),
   }
 }
 
@@ -595,6 +627,7 @@ export function sceneJsonSchema(): object {
             additionalProperties: false,
             required: ["type"],
             properties: { type: { const: p.type }, note: { type: "string", maxLength: 200 }, ...Object.fromEntries(Object.entries(p.params).map(([k, d]) => [k, paramSchema(d)])) },
+            ...onlySchema(p.params),
           })),
         },
       },
@@ -622,7 +655,9 @@ export function describeCatalog() {
     composition: `Top-level "composition": ${COMPOSITION_HELP}. Put the subject at x: "focus" and lay the other layers out around it (a counterweight at x: { mirror: "subject" } lands on the other side), so changing the side keeps the picture balanced. lab_validate_wallpaper warns when one window covers a subject. lab_critique reports which default layouts hide each subject.`,
     canvas: "Design space is 1920 px wide, height by the output's aspect; px params are in that space and scale with the output.",
     colors: 'A color is a role name, or { "mix": [role, role], "t": 0..1 }. Roles derive from the look, so the scene re-themes; `pin` fixes a role to a hex.',
-    programs: Object.fromEntries(PROGRAMS.map((p) => [p, { help: PROGRAM_HELP[p], evals: PROGRAM_EVALS[p], example: PROGRAM_EXAMPLES[p] }])),
+    programs: Object.fromEntries(
+      PROGRAMS.map((p) => [p, { help: PROGRAM_HELP[p], evals: PROGRAM_EVALS[p], params: PROGRAM_PARAMS[p], example: PROGRAM_EXAMPLES[p], ...(p === "grooves" ? { cost: "its shading over its disc's box only (2r by 2r(1 - tilt)), not the canvas" } : {}) }]),
+    ),
     order: "Layers paint in order, back to front. ridges, lowpoly and dunes publish lines that later forest, cypresses, building and linework layers use (on: land, line). water mirrors everything above it; shadowed shadows the previous layer. duotone, pixelate and outline are filters (wraps: true): each transforms every layer before it, WebGL layers included, and layers after it draw on top unchanged.",
     filters: `duotone, pixelate and outline recolor, pixelate or trace everything listed before them (at most ${LIMITS.wraps} per scene; they nest). A ramp of roles (duotone, pixelate) is ordered dark to light by the look's own lightness when it renders, so a scene keeps its tones under a light and a dark look; low and high pick the luma range the ramp spans (raise low and lower high when a scene uses only part of the ramp), invert turns it over. pixelate's cell is rounded to whole output pixels, so cells stay square and sharp at every size. Raster cost: duotone ${COST.duotone}, pixelate ${COST.pixelate} plus ${COST.pixelateSmooth} with smooth above 0, outline ${COST.outline} plus ${COST.outlineWeight} per px of weight, each plus an offscreen group (${COST.layer}); a linework stroke ${COST.stroke} per px of width per line or hatch line.`,
     styles: {
@@ -635,7 +670,12 @@ export function describeCatalog() {
       type: p.type,
       help: p.help,
       cost: p.cost,
-      subject: !!(p.subject || p.subjectComputed),
+      // Always a boolean. true: a subject (a scene3d layer reports its prop
+      // from its render; a skyline is one unless it is a lone tower). A
+      // primitive that is one only under a param says so in subjectWhen
+      // ({ param, is }) and is false here (a shader with program grooves).
+      subject: p.subject === true || !!p.subjectComputed || (typeof p.subject === "function" && !p.subjectWhen),
+      subjectWhen: p.subjectWhen ?? null,
       gl: !!p.gl,
       wraps: !!p.wraps,
       params: Object.fromEntries(Object.entries(p.params).map(([k, d]) => [k, d.kind === "object" ? { kind: d.kind, help: d.help, default: d.default, schema: d.schema() } : { ...d }])),

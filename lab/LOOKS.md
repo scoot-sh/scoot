@@ -259,7 +259,7 @@ Every lab wallpaper is a scene spec rendered by the generator in
 atmospheric perspective, sun and moon with halos and bands, faceted peaks,
 rock spires, forests, gnarled pines, buildings, aurora, water reflections,
 halftone, patterns, noise textures, light columns, and three WebGL layers: a
-fragment shader from a curated list of programs, a 3D terrain, and a lit 3D
+fragment shader from a curated list of programs (the groove sun among them), a 3D terrain, and a lit 3D
 still of props in a room), colored
 by palette roles derived from the look, composed against the bar and column
 geometry. The
@@ -305,7 +305,7 @@ second or two of CPU on a 4K wallpaper change.
 
 Wallpapers that belong to no look, in [`src/scenes/`](src/scenes/): they
 name only roles, so each takes the colors of whatever look composes it. The
-eight below are built on the WebGL layers and keep the signature: a subject in the
+ten below are built on the WebGL layers and keep the signature: a subject in the
 right third (the default composition), a calm band under the bar. Their sky is the same four stops,
 from roles chosen to land on afterglow's own gradient (the `blue` and
 `magenta` terminal hues mixed toward the sky, `glow`, then `yellow`): under
@@ -324,12 +324,14 @@ coral.
 | **Silk** | Streaked silk clouds (`shader`, warp stretched along the horizon) over receding ridges, the sun setting behind the farthest one | coral and lavender silk | blush and mauve silk | 6.45 |
 | **Side B** | A turntable on a wooden desk at dusk (`scene3d`): the record's grooves, track gaps and a warm sheen wedge, the strip glyph on its label, a sleeve leaning back beside the deck and a short stack, lit through a window whose glass shows the scene's own banded sun; the light falls in 4 poster bands, with contact occlusion under every foot and sleeve | a dusky mauve room, a cream deck on warm wood, a pale banded sun in the window | a pale mauve room, an ink-blue deck and sleeve on light tan wood | 6.14 |
 | **Night desk** | A desk at night facing a two-pane window streaked with calm rain (`shader` rain, clipped to the glass) over a row of towers with a few lit windows; a desk lamp (`scene3d`) throws a warm pool in 4 poster bands across a tape deck with lit VU meters, a cassette spilled from its case, headphones whose cable loops toward the deck and a mug with a thin steam wisp: cool window light against the warm lamp | under nocturne an indigo room, the warm pool and meters against a blue city; under hearth all amber | (a night scene: under linen it turns into a pale room, which is not what it is for) | 8.42 |
+| **Side A** | The groove sun (`shader`, grooves): a record, tilted a little, setting into the swells, its grooves catching a bow-tie of light, a label in `accent-2` | a peach record with a lavender label in the coral dusk | a terracotta record with a plum label in the blush dusk | 2.01 |
 
 Cost is the raster budget's full-canvas passes (the budget is 8.5). The
 WebP each bakes to at 2560x1440 (`scripts/wallpapers.cjs --scenes`): Ember
 range 278 / 283 KiB, Alpenglow 267 / 187 KiB, Gridline 344 / 319 KiB, Dune
 sea 274 / 278 KiB, Mesa dusk 275 / 277 KiB, Snowfield 261 / 262 KiB, Silk
-261 / 182 KiB (afterglow / linen), Side B 420 / 428 KiB (416 KiB under hearth).
+261 / 182 KiB, Side A 376 / 370 KiB (afterglow / linen), Side B 420 / 428 KiB (416 KiB
+under hearth).
 
 Side B is the first `scene3d` scene: a record player on a desk, framed so
 the deck fills the subject third and reads at thumbnail size, with the
@@ -363,6 +365,13 @@ nocturne's, graphite's and hearth's wallpapers it is a convincing still,
 but the room is darker than each look's own sky, so a dark look's windows
 would sit on a darker wallpaper than today (Side B's finding), and it was
 not judged on full-desktop shots.
+
+**Side A against Afterglow's own wallpaper** (2026-12-01): not clearly
+better, so Afterglow keeps its poster sun. The record reads as a record
+first and a sun second: its grooves and label pull the eye inward and darken
+the disc, where the banded poster sun is the brightest thing on the desktop
+and carries the whole picture at thumbnail size. Side A is the calmer
+picture and the music-inspired one; it ships as a library scene.
 
 Candidates rendered and left out: a full-canvas gradient mesh with a ringed
 sun (`mesh`; pleasant but generic next to afterglow's own poster sun), a 3D

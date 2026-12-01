@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "name": "Side A",
+  "description": "A record sun setting into the swells: fine grooves, a bow-tie sheen and a label, the last light over the water.",
+  "seed": 33,
+  "grain": 0.06,
+  "horizon": 0.7,
+  "layers": [
+    {
+      "type": "sky",
+      "stops": [
+        [
+          0,
+          {
+            "mix": [
+              "blue",
+              "sky-mid"
+            ],
+            "t": 0.55
+          }
+        ],
+        [
+          0.38,
+          {
+            "mix": [
+              "magenta",
+              "horizon"
+            ],
+            "t": 0.45
+          }
+        ],
+        [
+          0.72,
+          "glow"
+        ],
+        [
+          1,
+          {
+            "mix": [
+              "yellow",
+              "glow"
+            ],
+            "t": 0.45
+          }
+        ]
+      ]
+    },
+    {
+      "type": "glow",
+      "x": "focus",
+      "y": {
+        "at": "horizon",
+        "d": -0.1
+      },
+      "rx": 700,
+      "ry": 520,
+      "color": {
+        "mix": [
+          "yellow",
+          "white"
+        ],
+        "t": 0.3
+      },
+      "opacity": 0.5
+    },
+    {
+      "type": "shader",
+      "program": "grooves",
+      "x": "focus",
+      "y": {
+        "at": "horizon",
+        "d": -0.1
+      },
+      "r": 220,
+      "tilt": 0.1,
+      "colors": [
+        {
+          "mix": [
+            "sun",
+            "white"
+          ],
+          "t": 0.35
+        },
+        "sun-low",
+        {
+          "mix": [
+            "sun-low",
+            "far"
+          ],
+          "t": 0.45
+        }
+      ],
+      "label": {
+        "mix": [
+          "accent-2",
+          "bg"
+        ],
+        "t": 0.2
+      },
+      "labelR": 0.32,
+      "grooves": 44,
+      "tracks": 4,
+      "sheen": 0.6,
+      "sheenAngle": 35
+    },
+    {
+      "type": "waves",
+      "top": 0.69,
+      "bottom": 0.96,
+      "count": 4,
+      "amp": 30,
+      "length": 1100,
+      "from": {
+        "mix": [
+          "horizon",
+          "accent-2"
+        ],
+        "t": 0.55
+      },
+      "to": {
+        "mix": [
+          "bg",
+          "accent-2"
+        ],
+        "t": 0.25
+      },
+      "opacity": 0.96
+    }
+  ]
+}

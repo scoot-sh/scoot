@@ -229,8 +229,10 @@ describe("the shader programs", () => {
       expect(src, program).not.toMatch(/uTime|iTime|random\(/)
       for (const loop of src.match(/for \(int [a-z] = 0; [a-z] < [^;]+;/g) ?? []) expect(loop, program).toMatch(/< \d+;$/)
       // Every program costs something per pixel inside what it covers: per octave, or a fixed area (rain's drop cells).
+      // grooves draws no noise and is priced by its disc's box (fixed), so its octaves cost nothing.
       const e = PROGRAM_EVALS[program]
-      expect(e.perOctave + (e.area ?? 0), program).toBeGreaterThan(0)
+      if (program === "grooves") expect(e.perOctave).toBe(0)
+      else expect(e.perOctave + (e.area ?? 0), program).toBeGreaterThan(0)
     }
   })
 })

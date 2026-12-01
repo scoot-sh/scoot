@@ -56,7 +56,8 @@ const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0)
 
 /** Half the width of a subject's body, design px (halos and glows left out): what the critique samples. */
 export function subjectHalf(layer: Params): number {
-  if (layer.type === "sun" || layer.type === "crescent") return n(layer.r)
+  // A shader is a subject only as the grooves disc (isSubject), whose r is its radius.
+  if (layer.type === "sun" || layer.type === "crescent" || layer.type === "shader") return n(layer.r)
   if (layer.type === "peak") return n(layer.width) / 2
   if (layer.type === "spires") return n(layer.spread) / 2 + n(layer.width) / 2
   // A cabin, pagoda or house is 60 to 70 px wide at size 1.
