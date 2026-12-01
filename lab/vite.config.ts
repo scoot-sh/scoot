@@ -41,6 +41,10 @@ for (const f of [
   "wallpaper/gl/shapes.ts",
   "wallpaper/places/observatory.ts",
   "wallpaper/places/trails.ts",
+  "wallpaper/places/lights.ts",
+  "wallpaper/places/skyline.ts",
+  "wallpaper/places/archetypes.ts",
+  "wallpaper/places/landmark.ts",
   "scene/raster.ts",
   // The open anchor follows the default layouts.
   "scene/visibility.ts",

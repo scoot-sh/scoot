@@ -522,6 +522,11 @@ function lateDefaultsOut(l: Layer): Layer {
  * spec with them filled in are one scene (`composition: "right"` included),
  * and of its canonical JSON, so the order its keys were written in (or the
  * validator builds them in) never matters.
+ * A param with `absent` (a terrain3d's hour light, a skyline's archetype
+ * params) is not filled in, so leaving it out and spelling out the value it
+ * would get are two scenes with two hashes; the same picture either way. That
+ * is on purpose: left out means "whatever the hour or archetype says", which
+ * can change with it, and a written value does not.
  */
 export function specHash(spec: unknown): string {
   return sceneHash(hashForm(validateSpec(spec).spec ?? spec))

@@ -66,9 +66,9 @@ export const sizeClass = (height: number): 0 | 1 => (height < 900 ? 1 : 0)
 
 /**
  * Where the editorial text column goes: opposite the wallpaper's subject.
- * A scene composed right (afterglow, linen, hearth), or one that states no
+ * A scene composed right (afterglow, linen, hearth, nocturne), or one that states no
  * composition (graphite: the spec's default is right), puts the text left;
- * left (frostline, sumi) puts it right; centered (nocturne) falls back to the
+ * left (frostline, sumi) puts it right; centered (no shipped look) falls back to the
  * hero direction (brief §2 C). Portrait or narrow outputs (aspect under
  * 1.25) fall back too. The same rule as the lock screen's (scene/lock/layout.ts
  * textSide and effectiveVariant), so both screens put the text on one side.

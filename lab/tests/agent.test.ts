@@ -247,7 +247,9 @@ describe("agent bridge: tokens, scenes and the wallpaper file", () => {
     const long = "x".repeat(5000)
     const e1 = (lab.presetScene(long) as { error: string }).error
     expect(e1).toContain(`no scene for ${"x".repeat(64)}…;`)
-    expect(e1.length).toBeLessThan(400)
+    // The echo is bounded; the rest lists the looks and library scenes, which grows with the library.
+    expect(e1.replace(/; looks with one: .*$/, "").length).toBeLessThan(100)
+    expect(e1).not.toContain("x".repeat(65))
     expect((lab.applyLook(long) as { error: string }).error.length).toBeLessThan(100)
     const e2 = lab.setTokens({ [`palette.${long}`]: "#000000" })
     expect(JSON.stringify(e2).length).toBeLessThan(400)

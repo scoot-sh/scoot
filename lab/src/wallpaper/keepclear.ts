@@ -6,8 +6,8 @@
 // wallpapers bake at in 16:9.
 //
 // Which layers have an estimate (BOXED): the subjects (sun, crescent,
-// emblem, peak, spires, building, and a shader with program grooves,
-// which layerBox boxes by its disc outside this list) and the crisp marks placed by a point
+// emblem, peak, spires, building, skyline, and a shader with program
+// grooves, which layerBox boxes by its disc outside this list) and the crisp marks placed by a point
 // (birds, rings, tree). A building or tree standing on land has no height
 // until the land layer under it is drawn (its line is seeded noise), so it
 // is boxed only when it stands on a flat `y`; the window check still uses
@@ -20,12 +20,13 @@
 import { isSubject, PRIMITIVE_BY_TYPE, type Params } from "./catalog.ts"
 import { EMBLEM_BOX, type Emblem } from "./emblems.ts"
 import { OBSERVATORY_SCALE } from "./places/observatory.ts"
+import { skylineBox, skylineCeiling, skylineSubject } from "./places/skyline.ts"
 import { DEFAULT_LAYOUT, resolvePos } from "./anchors.ts"
 import { coverOf, defaultLayouts, subjectShown, type Cover, type DefaultLayout } from "../scene/visibility.ts"
 import type { Composition } from "./svg.ts"
 
 /** Layer types the keep-clear rules can place without rendering. */
-export const BOXED = ["sun", "crescent", "emblem", "peak", "spires", "building", "birds", "rings", "tree"] as const
+export const BOXED = ["sun", "crescent", "emblem", "peak", "spires", "building", "skyline", "birds", "rings", "tree"] as const
 
 /** `keepClear` params: their ranges and defaults. */
 export const KEEP_CLEAR = {
@@ -64,6 +65,8 @@ export function subjectHalf(layer: Params): number {
   if (layer.type === "spires") return n(layer.spread) / 2 + n(layer.width) / 2
   // A cabin, pagoda or house is 60 to 70 px wide at size 1; an observatory 1.4 times that.
   if (layer.type === "building") return (layer.kind === "observatory" ? 32 * OBSERVATORY_SCALE : 32) * n(layer.size)
+  // A skyline's landmark (or its downtown, with no landmark).
+  if (layer.type === "skyline") return skylineSubject(layer, 0).half
   // An emblem's body: its half-width (a planet's ring left out).
   if (layer.type === "emblem") return n(layer.size) * (layer.kind === "planet" ? 1 : (EMBLEM_BOX[layer.kind as Emblem]?.half ?? 1))
   return 0
@@ -111,6 +114,13 @@ export function layerBox(layer: Params, comp: Composition, subject: { x: number;
       if (layer.on === "y") return box(cx, y(layer.y) - 40 * s, 120 * s, 150 * s, 40 * s)
       // On land: no height until the land is drawn; the horizon stands in for the window check.
       return { x0: cx - 120 * s, x1: cx + 120 * s, y0: null, y1: null, cx, cy: comp.horizon, half: subjectHalf(layer) }
+    }
+    case "skyline": {
+      // The full width, from its tallest possible point down to its shore;
+      // it clamps itself under the bar band (skyline.ts skylineCeiling).
+      const base = y(layer.base)
+      const sub = skylineSubject(layer, base)
+      return { x0: -40, x1: comp.W + 40, ...skylineBox(layer, base, skylineCeiling(comp.barBottom, comp.H)), cx: x(layer.x), cy: sub.y, half: sub.half }
     }
     case "birds": {
       const s = n(layer.size)

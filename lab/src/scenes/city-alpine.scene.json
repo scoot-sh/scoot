@@ -1,0 +1,137 @@
+{
+  "version": 1,
+  "name": "Alpine town",
+  "description": "A small town at night under a faceted mountain: steep gables, a slender steepled tower, snow in front, the moon above.",
+  "seed": 14,
+  "grain": 0.04,
+  "horizon": 0.78,
+  "layers": [
+    {
+      "type": "sky",
+      "stops": [
+        [
+          0,
+          "sky-top"
+        ],
+        [
+          0.5,
+          "sky-mid"
+        ],
+        [
+          1,
+          {
+            "mix": [
+              "sky-mid",
+              "accent-2"
+            ],
+            "t": 0.35
+          }
+        ]
+      ]
+    },
+    {
+      "type": "stars",
+      "count": 220,
+      "top": "bar",
+      "bottom": 0.55,
+      "size": 1.4
+    },
+    {
+      "type": "crescent",
+      "x": {
+        "at": "focus",
+        "d": -0.08
+      },
+      "y": 0.26,
+      "r": 36,
+      "color": {
+        "mix": [
+          "fg",
+          "white"
+        ],
+        "t": 0.4
+      },
+      "phase": 0.3,
+      "glow": "blue"
+    },
+    {
+      "type": "lowpoly",
+      "base": {
+        "at": "horizon",
+        "d": -0.02
+      },
+      "amp": 300,
+      "step": 160,
+      "light": {
+        "mix": [
+          "sky-mid",
+          "blue"
+        ],
+        "t": 0.45
+      },
+      "dark": {
+        "mix": [
+          "sky-mid",
+          "blue"
+        ],
+        "t": 0.2
+      },
+      "floor": {
+        "mix": [
+          "sky-mid",
+          "blue"
+        ],
+        "t": 0.2
+      },
+      "edge": "paper",
+      "edgeOpacity": 0.5,
+      "peakAt": {
+        "at": "focus",
+        "d": -0.24
+      },
+      "peakHeight": 320
+    },
+    {
+      "type": "skyline",
+      "archetype": "alpine",
+      "far": {
+        "mix": [
+          "sky-mid",
+          "blue"
+        ],
+        "t": 0.3
+      },
+      "near": {
+        "mix": [
+          "bg",
+          "black"
+        ],
+        "t": 0.25
+      },
+      "haze": {
+        "mix": [
+          "sky-mid",
+          "blue"
+        ],
+        "t": 0.4
+      },
+      "rim": "paper"
+    },
+    {
+      "type": "dunes",
+      "base": {
+        "at": "horizon",
+        "d": 0.03
+      },
+      "amp": 14,
+      "fill": {
+        "mix": [
+          "paper",
+          "sky-mid"
+        ],
+        "t": 0.55
+      },
+      "ripples": 0
+    }
+  ]
+}

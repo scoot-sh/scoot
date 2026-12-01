@@ -31,7 +31,7 @@ declaration only wins when it changes.
 |---|---|---|---|
 | [`afterglow`](https://github.com/scoot-sh/scoot/tree/main/looks/afterglow) (default) | coral `#fd8c60` on charcoal `#141615` | a lavender-to-amber gradient with a banded poster sun | ![The afterglow look: a translucent capsule bar over two dark terminal cards, a coral ring, a banded sun on a lavender-to-amber gradient](../../../assets/afterglow-preview.webp) |
 | [`linen`](https://github.com/scoot-sh/scoot/tree/main/looks/linen) | ink blue `#2f5596` on paper `#f7f2ea` | a risograph landscape: hills, a white house, cypresses and a coral sun | ![The linen look: a paper capsule bar over two light terminal columns, an ink-blue focus ring, a risograph landscape with a coral sun in the open third](../../../assets/linen-preview.webp) |
-| [`nocturne`](https://github.com/scoot-sh/scoot/tree/main/looks/nocturne) | periwinkle `#7da6ff` on deep indigo `#16161f` | aurora curtains over a low-poly range and a lake | ![The nocturne look: a mono bar over two indigo terminal columns, a periwinkle ring, a low-poly peak centered behind the terminals and a crescent moon right of center in green and violet aurora](../../../assets/nocturne-preview.webp) |
+| [`nocturne`](https://github.com/scoot-sh/scoot/tree/main/looks/nocturne) | periwinkle `#7da6ff` on deep indigo `#16161f` | a lit harbor city under aurora curtains | ![The nocturne look: a mono bar over two indigo terminal columns, a periwinkle ring, a lit harbor city under green and violet aurora in the open third, its landmark tower beside a crescent moon](../../../assets/nocturne-preview.webp) |
 | [`hearth`](https://github.com/scoot-sh/scoot/tree/main/looks/hearth) | clay `#d97a54` on warm graphite `#1c1b1a` | desert spires against a banded ember sun | ![The hearth look: a floating capsule bar over two terminal columns on warm graphite, a clay focus ring, desert spires and a banded sun in the open third](../../../assets/hearth-preview.webp) |
 | [`sumi`](https://github.com/scoot-sh/scoot/tree/main/looks/sumi) | paper `#dcd7ba` ring, gold `#c0a36e` accent, on ink `#1f1f28` | a hanko-red sun over misty ink ridges, a pagoda and a pine | ![The sumi look: a capsule bar over two ink-dark terminal columns, a paper-colored ring, a red sun and a pagoda behind the terminals, a gnarled pine in the open third](../../../assets/sumi-preview.webp) |
 | [`frostline`](https://github.com/scoot-sh/scoot/tree/main/looks/frostline) | rose-peach `#ffb199` on navy `#151b2e` | a rose-lit snow peak, a crescent moon and a lit cabin | ![The frostline look: a frosted capsule bar over two navy terminal columns, a rose-peach ring, a snow peak and a lit cabin behind the terminals, a crescent moon in the open third](../../../assets/frostline-preview.webp) |
@@ -51,9 +51,9 @@ left edge, so the side decides when you see the subject:
 
 | Side | Empty workspace | One window open (default 1/2 column) | Looks |
 |---|---|---|---|
-| right | shows | shows | afterglow, linen, hearth, matte-ink |
+| right | shows | shows | afterglow, linen, hearth, matte-ink, nocturne |
 | left | shows | covered; the right half shows the rest of the scene | frostline, sumi |
-| center | shows | covers about half of a subject at the center | nocturne (its moon sits right of center, so it stays clear) |
+| center | shows | covers about half of a subject at the center | none of the shipped looks |
 
 Two default columns fill the output, so no side shows then. graphite has
 no focal subject.

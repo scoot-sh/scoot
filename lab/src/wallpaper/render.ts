@@ -10,6 +10,7 @@ import type { SceneComposition, SceneSpec } from "./spec.ts"
 import { document, makeCtx, type Composition, type Pt } from "./svg.ts"
 import type { GlJob, GlSource } from "./gl/jobs.ts"
 import { OBSERVATORY_SCALE } from "./places/observatory.ts"
+import { skylineSubject } from "./places/skyline.ts"
 
 /** Design-space width; height follows the output's aspect. */
 export const DESIGN_W = 1920
@@ -256,6 +257,7 @@ export function renderSpec(
 function subjectY(layer: Record<string, unknown>, e: Env, lines: Pt[][]): number {
   if (layer.type === "peak") return (e.y(layer.top) + e.y(layer.base)) / 2
   if (layer.type === "spires") return e.y(layer.base) - (layer.height as number) / 2
+  if (layer.type === "skyline") return skylineSubject(layer, e.y(layer.base)).y
   if (layer.type === "building") {
     // The ridgeline it stands on (its `line`), as the building itself picks it.
     const line = landLine(layer, { lines })
