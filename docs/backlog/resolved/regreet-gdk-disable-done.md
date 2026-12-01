@@ -1,9 +1,10 @@
 ---
 title: "ReGreet on GPU-less systems: set GDK_DISABLE=gl,vulkan (about 0.5 GiB to 170 MiB RSS)"
-status: "open"
-area: "packaging"
-priority: "medium"
+status: "resolved"
+area: "resolved"
+priority: null
 blocked: null
+resolved: "2026-12-01"
 ---
 
 # ReGreet on GPU-less systems: set GDK_DISABLE=gl,vulkan (about 0.5 GiB to 170 MiB RSS)
@@ -49,3 +50,14 @@ NixOS module (the greetd command, or a wrapper around `regreet`). Pin:
 
 scootgreet (the [epic](../../scootbar/backlog/scootgreet.md)); the 1.7 GiB that greetd's
 `graphical-desktop` defaults add to the closure.
+
+## Resolution (2026-12-01)
+
+Landed in #1060: `programs.scoot.greeter.softwareRendering` (`"auto"` by default, `"on"`,
+`"off"`) and a launcher that sets `GDK_DISABLE=gl,vulkan` for regreet only when no
+`/dev/dri/renderD*` exists and the user has not set it. The eval pins check that greetd's
+command is nixpkgs' apart from its last word. The fake-`/dev/dri` runs and a live cage run
+(environment read from `/proc`) confirm regreet gets the variable and cage does not.
+**Not verified here** (no dev VM, no KVM): the RSS re-measure on a GPU-less VM with Mesa (the
+numbers above are #1044's, same variable, same nixpkgs), cage's DRM backend on a GPU-less VM,
+and a NixOS VM test. Check them on the dev VM with `greet-nixos`.
