@@ -210,12 +210,25 @@ pub fn glow(
             let t = 1.0 - d;
             let a = alpha * t * t * (3.0 - 2.0 * t);
             let at = y as usize * stride + x as usize * 4;
-            if let Some(under) = pixel(scene, at) {
-                let c = over(under, color, a);
-                if let Some(px) = scene.get_mut(at..at + 4) {
-                    px.copy_from_slice(&[c.b, c.g, c.r, 0xff]);
-                }
+            // A few percent of accent over a flat backdrop is only a
+            // handful of 8-bit steps: dithered, or it draws rings.
+            let dither = bayer(x, y);
+            if let Some(px) = scene.get_mut(at..at + 4) {
+                let mix = |under: u8, over: u8| {
+                    let v = f32::from(under) * (1.0 - a) + f32::from(over) * a + dither;
+                    v.round().clamp(0.0, 255.0) as u8
+                };
+                px[0] = mix(px[0], color.b);
+                px[1] = mix(px[1], color.g);
+                px[2] = mix(px[2], color.r);
+                px[3] = 0xff;
             }
         }
     }
+}
+
+/// A 4x4 ordered-dither offset for pixel `(x, y)`, in `[-0.5, 0.5)`.
+fn bayer(x: u32, y: u32) -> f32 {
+    const M: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+    f32::from(M[(y & 3) as usize][(x & 3) as usize]) / 16.0 - 0.5
 }
