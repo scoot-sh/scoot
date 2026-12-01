@@ -143,7 +143,9 @@ pub enum Action {
     Exec(Vec<String>),
     /// A module's own command line with variables set in its environment
     /// alone (the bell's click says where the bell is): never read from
-    /// the config, so the same bounds hold by construction.
+    /// the config, so the same bounds hold by construction. Only the bell
+    /// (the `push` feature) builds one.
+    #[cfg_attr(not(feature = "push"), allow(dead_code))]
     ExecEnv {
         argv: Vec<String>,
         env: Vec<(&'static str, String)>,
