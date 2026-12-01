@@ -40,10 +40,26 @@ Against a **real greetd 0.10.3** on the dev VM:
 
 A "do not build" criterion from the design ends the epic.
 
-## Verdict (2026-12-01): no
+## Verdict (2026-12-01): no on the written criteria, go by maintainer direction
 
-Recorded for review; not yet resolved. The weight case fails, and the ticket makes that a no
-whatever the other rows say. The design's third "do not build" criterion holds too.
+Recorded for review; not yet resolved. The verdict has two parts:
+
+- **(a) On the written criteria, no.** The weight case fails: 11.3 MiB marginal over the
+  installed profile, 30.6 MiB net for the whole system. The ticket makes that a no whatever the
+  other rows say, and the design's third "do not build" criterion holds too. The evidence is
+  below, unchanged.
+- **(b) Go, by maintainer direction.** On 2026-12-01 the maintainer directed that the scootgreet
+  epic be built through `greet-default-flip`. The gate resolves as go on that direction, not on
+  weight. The case now rests on:
+  - **RSS.** ReGreet uses 488–537 MiB on a GPU-less NixOS box with Mesa installed (164–178 MiB
+    with `GDK_DISABLE=gl,vulkan`; [greet-baseline](greet-baseline.md#results-2026-12-01)).
+    `greet-ui` measures scootgreet's RSS and first frame and records them against those rows.
+  - **The look.** "The default is the product": the login screen drawn in the session's look.
+  - **Localization.** ReGreet's labels are hard-coded English, so a message catalog in
+    scootgreet is a gain, not parity.
+  - **Headless login** for computer use (`greet-headless-login`).
+
+Part (a) in detail:
 
 - **Marginal closure:** 11.3 MiB over the installed desktop profile (the `regreet` package
   alone), and 37.6 MiB gross (30.6 MiB net) for the whole system
@@ -78,8 +94,8 @@ design's `scootgreet-greeter` and `scootgreet-fallback` scripts. Transcripts are
 | PAM: info and error messages, then a password | Pass. Both are answered with no response |
 | PAM: info only, no prompt | Pass |
 | PAM: expired-password change | **Not possible through greetd 0.10.3.** It calls `pam_acct_mgmt` (`session/worker.rs:132`) and never `pam_chauthtok`, so an expired password ends in the PAM error message and `auth_error` "pam_acct_mgmt: NEW_AUTHTOK_REQD". agreety fails the same way, and so would ReGreet. The user has to change the password from a getty |
-| Typing every keyboard-spike layout, Compose included | **Not run.** cage 0.3.1 has `zwp_virtual_keyboard_v1` and screencopy (`cage.c:486,531`), so injecting keys and taking screenshots would work headless in this container. But that needs the full-screen UI prototype, which was not built because the weight row had already decided the verdict |
-| RSS and first frame against ReGreet | **Not run**, for the same reason. ReGreet's numbers are in greet-baseline |
+| Typing every keyboard-spike layout, Compose included | **Not run.** cage 0.3.1 has `zwp_virtual_keyboard_v1` and screencopy (`cage.c:486,531`), so injecting keys and taking screenshots would work headless in this container. But that needs the full-screen UI prototype, which was not built because the weight row had already decided the verdict. Carried into [greet-ui](greet-ui.md)'s acceptance |
+| RSS and first frame against ReGreet | **Not run**, for the same reason. ReGreet's numbers are in greet-baseline. Carried into [greet-ui](greet-ui.md)'s acceptance |
 
 **`cancel_session` answers `error` after a failed attempt, but still clears the session.**
 `Context::cancel` takes the `configuring` session first and then tells its worker to stop

@@ -70,7 +70,9 @@ leaves the machine without a way to log in.
   system shrinks by **30.6 MiB net** without ReGreet. The 1.7 GiB that `greeter.enable` adds
   comes from greetd, which turns on `services.displayManager.enable` and with it nixpkgs'
   `graphical-desktop` defaults (speech synthesis, Mesa, LLVM, fonts), so any greetd greeter
-  carries it. **So weight is not a case for scootgreet**; see the verdict in `greet-prototype`.
+  carries it. **So weight is not a case for scootgreet**: `greet-prototype` is a no on its written
+  criteria, and a go by the maintainer's direction of 2026-12-01 on RSS, the look, localization
+  and headless login.
   ReGreet's RSS is a stronger case: 99–201 MiB with GTK on cairo, and 488–537 MiB when Mesa is
   loadable, as it is on a GPU-less NixOS box (GTK picks Vulkan on lavapipe;
   `GDK_DISABLE=gl,vulkan` brings it to 164–178 MiB). The ticket's go condition does not count

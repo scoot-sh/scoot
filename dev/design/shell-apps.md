@@ -769,8 +769,9 @@ Only the items that are the maintainer's call are asked. The rest are recorded a
 
 1. **Go-ahead and queue.** The gated work is blocked on it.
    **Given 2026-10-17 for `scootlaunch` and `scootnotify`** (the maintainer asked for both, launcher
-   first), and **2026-12-01 for `scootgreet`**. Its tickets stay behind the `greet-prototype`
-   verdict, which came back no on weight ([greet-prototype](../../docs/scootbar/backlog/greet-prototype.md)).
+   first), and **2026-12-01 for `scootgreet`**. The `greet-prototype` gate came back no on its
+   written weight criterion, and the maintainer directed the epic be built through
+   `greet-default-flip` regardless ([greet-prototype](../../docs/scootbar/backlog/greet-prototype.md)).
    *Recommend:*
    - start now: the two spikes, `greet-baseline`, and `layer-shell-default-output`. The last is
      unblocked in this PR because it helps mako and fuzzel today;

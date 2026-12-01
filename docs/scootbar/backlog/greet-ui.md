@@ -28,6 +28,15 @@ round. Serves **daily-drive**.
 - Fake-greetd screenshot tests per state.
 - A bad config shows the defaults plus an error line, and logs in.
 - A real login on the dev VM.
+- Every layout the keyboard spike passes, typed into the password field, Compose included
+  (carried from `greet-prototype`, where it was not run). cage has `zwp_virtual_keyboard_v1`
+  and screencopy, so this can run headless.
+- scootgreet's RSS (every greeter-user process) and first frame (greetd start to the first
+  frame on the output) under cage, recorded against
+  [greet-baseline](greet-baseline.md#results-2026-12-01)'s ReGreet rows: GPU-less with Mesa
+  installed (regreet 488–537 MiB, first frame 1.09–1.36 s), and without Mesa (99–201 MiB,
+  0.32–0.47 s). The case for building scootgreet rests partly on this row (greet-prototype's
+  verdict).
 
 ## Evidence the review needs
 
