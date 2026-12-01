@@ -17,6 +17,11 @@
 #   python3 -c 'import sys; from PIL import Image as I; im=I.open(sys.argv[1]).convert("RGB")
 #   im.resize((1280,720),I.LANCZOS).save(sys.argv[2],quality=82,method=6)
 #   im.resize((480,270),I.LANCZOS).save(sys.argv[3],quality=80,method=6)' OUT/LOOK.png PREVIEW THUMB
+# The afterglow desktop shot (site/src/assets/afterglow-desktop.webp and its
+# copy docs/assets/afterglow-desktop.webp) is OUT/afterglow.png at full size,
+# through cwebp with spatial noise shaping and the loop filter off, which
+# keep the hard-edged palette swatches and text from smearing:
+#   cwebp -q 90 -m 6 -sns 0 -f 0 -segments 2 OUT/afterglow.png -o DESKTOP
 #
 # Environment:
 #   BIN    directory holding scoot, scoot-look, scootbg, scootbar and
@@ -54,22 +59,24 @@ case "$SYMBOLS_FONT" in *\"*|*\|*|*\\*) echo "look-preview-shot: SYMBOLS_FONT pa
 case "$CLOCK" in [01][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9]) ;; *) echo "look-preview-shot: CLOCK takes HH:MM, 00:00 to 23:59"; exit 2 ;; esac
 mkdir -p "$OUT"
 
-PIDS="" BUS_PID="" SCOOT_PID=""
-RT=$(mktemp -d "${TMPDIR:-/tmp}/scoot-preview-XXXXXX")
+PIDS="" BUS_PID="" SCOOT_PID="" RT=""
 cleanup() {
   for p in $PIDS; do kill "$p" 2>/dev/null || true; done
   [ -n "$BUS_PID" ] && kill "$BUS_PID" 2>/dev/null || true
   [ -n "$SCOOT_PID" ] && { scoot msg action quit >/dev/null 2>&1 || kill "$SCOOT_PID" 2>/dev/null || true; }
   wait 2>/dev/null || true
+  [ -n "$RT" ] || return 0
   for f in "$RT"/*.log; do [ -f "$f" ] && cp "$f" "$OUT/$LOOK-$(basename "$f")"; done
   rm -rf "$RT"
 }
 # dash runs no EXIT trap on a signal: turn each into an exit, so Ctrl-C
-# still stops what the script started and removes the scratch dir.
+# still stops what the script started and removes the scratch dir. Set
+# before anything is created, so no step runs without it.
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
+RT=$(mktemp -d "${TMPDIR:-/tmp}/scoot-preview-XXXXXX")
 chmod 700 "$RT"
 export LC_ALL=C.UTF-8 # foot warns into the terminal under a non-UTF-8 locale
 export XDG_RUNTIME_DIR="$RT" HOME="$RT/home"
@@ -119,7 +126,9 @@ cat >"$RT/bus.conf" <<EOF
   </policy>
 </busconfig>
 EOF
-BUS_PID=$(dbus-daemon --config-file="$RT/bus.conf" --fork --print-pid)
+# In the foreground of a background job, so $! is its PID at once (a
+# --fork daemon's PID arrives later, through a pipe a signal can cut).
+dbus-daemon --config-file="$RT/bus.conf" --nofork >"$RT/bus.log" 2>&1 & BUS_PID=$!
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$RT/bus"
 unset DBUS_SYSTEM_BUS_ADDRESS
 i=0; until [ -S "$RT/bus" ]; do i=$((i + 1)); [ $i -lt 50 ] || { echo "look-preview-shot: the private bus did not start"; exit 1; }; sleep 0.1; done

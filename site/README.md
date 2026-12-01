@@ -134,9 +134,11 @@ for look in afterglow linen nocturne hearth sumi frostline graphite matte-ink; d
 done
 ```
 
-Encode with WebP `method=6`: the previews at q82, the thumbnails at q80
-(the script's header has the Pillow lines), and the desktop shot from
-`/tmp/shots/afterglow.png` at full size and q90. Check each alt in
+Encode the previews at WebP q82 and the thumbnails at q80 (the script's
+header has the Pillow lines). Encode the desktop shot from
+`/tmp/shots/afterglow.png` at full size with
+`cwebp -q 90 -m 6 -sns 0 -f 0 -segments 2` (from libwebp), and copy it to
+both paths: Pillow's defaults smear its palette swatches. Check each alt in
 `scoot/theming.md`, `index.md` and `README.md` against the new picture.
 
 ## Nix build

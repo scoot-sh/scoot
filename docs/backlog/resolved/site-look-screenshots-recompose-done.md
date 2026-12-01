@@ -60,7 +60,8 @@ too, beyond the ticket's six: the table and the home strip now all show
 current chrome. The alts of frostline, sumi and nocturne in `theming.md` and
 `index.md` describe the new pictures; the other five alts still match theirs.
 The afterglow desktop shot (`site/src/assets/afterglow-desktop.webp` and
-`docs/assets/afterglow-desktop.webp`, 1920x1080, q90) comes from the same
+`docs/assets/afterglow-desktop.webp`, 1920x1080, `cwebp -q 90 -m 6 -sns 0 -f 0
+-segments 2` so its swatches do not smear) comes from the same
 afterglow capture; its alts in `index.md` and `README.md` still match.
 NOTICE unchanged (same file list). The rig cleans up on Ctrl-C under dash,
 pins the locale and computes the clock offset in seconds; re-running it
