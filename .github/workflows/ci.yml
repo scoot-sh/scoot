@@ -263,8 +263,12 @@ jobs:
   #                                           lab/scripts/* (bar the bundle
   #                                           gate, check-bundle.mjs) are not
   #                                           in it and set lab=true only.
+  #                                           lab/assets/ (the meshes and
+  #                                           their manifest; the lab job's
+  #                                           check-assets) is in the bundle
+  #                                           too, and sets lab_gl below.
   #                                           No always-run job.
-  #   lab/src/wallpaper/*, lab/src/scenes/*,
+  #   lab/assets/*, lab/src/wallpaper/*, lab/src/scenes/*,
   #   lab/src/tokens/{color,delta-e}.ts,
   #   lab/scripts/{bake,wallpapers,gl-determinism,
   #   verify-bakes,manifest}.cjs,
@@ -454,7 +458,9 @@ jobs:
                 # playwright-core). The lab job and the GL determinism job
                 # (lab-gl), which re-bakes them; the docs site too, which
                 # builds these sources into the bundle it serves at /lab/.
-                lab/src/wallpaper/* | lab/src/scenes/* | lab/src/tokens/color.ts | lab/src/tokens/delta-e.ts | lab/package.json | lab/pnpm-lock.yaml)
+                # The lab's meshes (lab/assets/) too: scene3d props are drawn
+                # from them, and the bundle imports them.
+                lab/assets/* | lab/src/wallpaper/* | lab/src/scenes/* | lab/src/tokens/color.ts | lab/src/tokens/delta-e.ts | lab/package.json | lab/pnpm-lock.yaml)
                   lab=true
                   lab_gl=true
                   docs_site=true ;;
@@ -2026,6 +2032,14 @@ jobs:
       - name: Build scoot-look (the parity check's reference)
         shell: nix develop --command bash -euo pipefail {0}
         run: cargo build -p scoot-look --bin scoot-look
+
+      # The provenance gate for lab/assets/: every file listed and every
+      # entry present, sha256 and size match, license on the allow-list
+      # (CC0-1.0, MIT), size caps, and every `asset:` id a scene names is
+      # in the manifest. No dependencies, so it runs before the install.
+      - name: Lab assets (provenance and caps)
+        shell: nix shell --inputs-from . nixpkgs#nodejs_22 --command bash -euo pipefail {0}
+        run: node lab/scripts/check-assets.mjs
 
       - name: pnpm install
         shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}

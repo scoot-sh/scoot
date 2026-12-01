@@ -56,6 +56,10 @@ python3 scripts/look-leaves.py [--check] [name ...]
                   # and its docs/examples/ app files (foot, helix, btop, starship,
                   # ReGreet) from its look.toml; --check fails on a stale file
                   # (pnpm test runs it). Needs Python 3.11+.
+node scripts/asset-intake.mjs --id ID --source SRC --file PATH --url URL
+                  # bring one CC0/MIT mesh into assets/ (see "Assets")
+node scripts/check-assets.mjs
+                  # the assets/ provenance gate CI runs
 
 # Parity with the real validator (CI runs this):
 cargo build -p scoot-look
@@ -1485,7 +1489,7 @@ environment and why the perceptual check exists.
 
 CI's `lab-gl` job runs `gl-determinism.cjs` and `verify-bakes.cjs` with the
 pinned Chromium. It runs when something that decides a wallpaper's pixels
-changes: `src/wallpaper/`, `src/scenes/`, `src/tokens/color.ts` and
+changes: `assets/`, `src/wallpaper/`, `src/scenes/`, `src/tokens/color.ts` and
 `delta-e.ts` (the perceptual check's CIEDE2000), the bake
 scripts (`bake`, `wallpapers`, `gl-determinism`, `verify-bakes`,
 `manifest`), `package.json`, `pnpm-lock.yaml`, `looks/*/wallpaper.*` or
@@ -1540,6 +1544,105 @@ lab.exportBar()                              // [lab_export_bar] { toml }: ~/.co
   `exportBar` refuses once the slot's bar was changed some other way (a
   look applied, a token set): compose again.
 - **Applying a design to slot a shows the slot's own bar** (`setBarLayout("example")`). The layout is shared by both slots, so composing into slot b leaves it alone and warns when slot b's bar is not what the stage shows.
+
+## Assets
+
+`assets/` holds small third-party or original meshes (`<id>.glb`) that a
+scene can use as set dressing: a rock, a boat hull, a kit piece. The
+subject of a scene stays procedural and original; an asset only fills in a
+shape the primitives cannot make. Every asset is recolored by role, so its
+own materials are dropped. A scene names one as `"asset:<id>"`; the prop
+registry (not built yet) resolves it through `src/assets/index.ts`, whose
+`assetById(id)` returns the manifest entry and a loader that refuses an
+unknown id or a file whose size or sha256 does not match the manifest.
+
+**Sources and licenses.** Only `CC0-1.0` and `MIT` are allowed, and only
+from these sources:
+
+| Source | License | Evidence recorded | How to get the file |
+| --- | --- | --- | --- |
+| `kenney` (kenney.nl) | CC0-1.0 | https://kenney.nl/support | download the kit, pass `--file` |
+| `polyhaven` (polyhaven.com) | CC0-1.0 | https://polyhaven.com/license | `--fetch <id>`, or download and pass `--file` |
+| `ambientcg` (ambientcg.com) | CC0-1.0 | https://docs.ambientcg.com/license/ | download, pass `--file` |
+| `scoot` (original work) | MIT | `LICENSE` | `--file` |
+
+An asset's `url` must be on its source's host: kenney.nl, polyhaven.com or
+ambientcg.com, and for `scoot` a github.com page (the commit, PR or
+repository the mesh was made in).
+
+None of these sources states the license per asset in an API: Kenney and
+ambientCG publish none for models, and Poly Haven's API has no license
+field. All three license every asset as CC0 by site policy, so the manifest
+records that policy page as `evidence`. Two rules:
+
+- Never use the Kenney logo (Kenney's own terms). Kit meshes are fine.
+- Poly Haven's terms forbid scraping, and its API asks for a unique
+  User-Agent (the intake sends `scoot-lab-asset-intake`). Fetch one asset
+  at a time, by an id you picked on the site; never loop over the
+  catalog. Only Poly Haven's assets are CC0: its renders, logos and page
+  text are not, so do not commit them.
+
+**Adding one:**
+
+```sh
+node scripts/asset-intake.mjs --id kenney-rock-03 --source kenney \
+  --file ~/Downloads/nature-kit/Models/GLTF\ format/rock_largeA.glb \
+  --url https://kenney.nl/assets/nature-kit
+node scripts/asset-intake.mjs --id ph-boulder --source polyhaven --fetch rock_moss_set_01 --node rock_moss_set_01_rock02
+```
+
+A `.gltf`'s buffers must sit beside it: a relative path to a regular file
+in its directory (no `..`, no absolute path, no symlink, no other URL
+scheme) or a base64 `data:` URI. Compressed geometry (Draco, meshopt) is
+refused: export it uncompressed. One intake reads at most 64 MiB across
+the file and its buffers. `--fetch` downloads only from
+`dl.polyhaven.org` over https, follows redirects only on that host, and
+requires Poly Haven's md5 for each file; the md5 catches a broken
+download, not a bad source.
+
+The intake reads a `.glb` or `.gltf` (unzip a kit first), bakes the node
+transforms, drops materials, textures, normals, UVs and every other
+attribute, welds equal vertices, decimates to the triangle cap with
+meshoptimizer, normalizes (longest side 1, centered on x and z, base at
+y 0) and quantizes positions to int16 (`KHR_mesh_quantization`). It writes
+`assets/<id>.glb` and adds the entry to `assets/manifest.json` (sorted by
+id) with the sha256, size, triangle count, retrieval date and the
+transforms it applied. The same input always gives the same bytes. Both
+files are written to temp files and renamed into place, so a failed write
+leaves the manifest and the files on disk in step. If restoring the old
+file fails as well, the error names where it is
+(`assets/.<id>.glb.<pid>.bak`) so you can move it back by hand. It refuses to write
+through a symlink, and to overwrite a `<id>.glb` the manifest does not
+list unless you pass `--replace`. The
+loader has no normals to read: compute them, or use a flat-shaded material.
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `--tris N` | 1500 | triangle cap, 1 to 5000 |
+| `--ao` | off | keep the occlusion map as a per-vertex `_AO` byte (PNG maps only; Poly Haven's are JPEG) |
+| `--node NAME` | whole scene | take one node and its children (one rock from a set) |
+| `--license SPDX` | the source's | must be on the allow-list and granted by the source |
+| `--author NAME` | Kenney, ambientCG, or Poly Haven's API | required for `scoot` |
+| `--url URL` | Poly Haven's asset page | the asset's page on the source's host; required otherwise |
+| `--retrieved YYYY-MM-DD` | today (UTC) | the date the source file was taken |
+| `--replace` | off | overwrite an existing id |
+
+**Caps:** 200 KiB per asset, 4 MiB for all of them, 5000 triangles each.
+A source may have at most 2,000,000 triangles, counted across every node
+that instances a mesh (use `--node` to take one part of a larger file), and
+no edge may be shared by more than 16 triangles (a fan or badly
+non-manifold mesh, which makes decimation very slow). Exact duplicate
+triangles are dropped.
+
+**What CI checks** (`node scripts/check-assets.mjs`, in the lab job): every
+file in `assets/` is a regular file (not a symlink) and a listed `<id>.glb`,
+and every entry's file exists; size
+and sha256 match; the license is on the allow-list and the source grants
+it; the caps hold; each glb has no materials or textures, only triangles,
+and the triangle count the manifest states; and every `asset:<id>` in
+`src/scenes/*.scene.json` and `../looks/*/wallpaper.scene.json` is in the
+manifest. `assets/manifest.schema.json` describes an entry for editors;
+`tests/assets.test.ts` keeps it in step with the check.
 
 ## Use this look with Nix
 
