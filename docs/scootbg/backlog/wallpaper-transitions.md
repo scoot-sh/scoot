@@ -47,4 +47,4 @@ Resolve this entry once both PRs merge.
 
 ## Not in this ticket
 
-The wallpaper/look picker and generative styles (`core/wallpaper-look-picker`, `core/wallpaper-generative-styles`).
+The wallpaper/look picker and generative styles (`resolved/wallpaper-look-picker-done`, landed in #1050, `core/wallpaper-generative-styles`).

@@ -1,9 +1,10 @@
 ---
 title: "Wallpaper and look picker: a scootui popup over a blurred backdrop"
-status: "open"
-area: "core"
-priority: "medium"
+status: "resolved"
+area: "resolved"
+priority: null
 blocked: null
+resolved: "2026-12-01"
 ---
 
 # Wallpaper and look picker: a scootui popup over a blurred backdrop
@@ -22,12 +23,10 @@ Mock several layouts in the lab (gallery grid, filmstrip, orbit, something new),
 
 The transitions themselves (another session owns them).
 
-## Status (2026-12-01, 05:25 UTC)
+## Resolution (2026-12-01)
 
-- **Done:** PR #1050 (branch `feat/wallpaper-look-picker`). The picker is a columns layout, chosen over grid, filmstrip and orbit with screenshots in the PR. It runs as `scootlaunch --looks` from `scoot look pick` and Super+Shift+P, and adds `scoot look apply --wallpaper` and `--no-leaves`. Lab and native match.
-- **Review:** independent review round 1 found 3 blockers; all were fixed. The re-review at `46fd756a` said merge, and the review comment is posted on the PR.
-- **After the review:** main was merged into the branch as `c2ec1212`. That commit contains only text conflict resolutions in `lab/README.md`, `lab/src/scene/Desktop.vue` and `lab/src/state.ts`; the orchestrator checked it and the local checks pass.
-- **Not merged:** CI on `c2ec1212` stayed queued past the 05:45 deadline (52+ runs queued repo-wide).
-- **Next:** merge #1050 once CI is green on its head. If main moves again, merge main in, re-run the checks and wait for green. Then resolve this entry, release its claim and remove `/tmp/wt-picker`.
-- **Follow-ups:** [picker-followups](./picker-followups.md).
+Landed in PR #1050 (branch `feat/wallpaper-look-picker`). The picker is a columns layout, chosen over grid, filmstrip and orbit with screenshots in the PR. It runs as `scootlaunch --looks` (driven by `scootlaunch --looks-msg`) from `scoot look pick` and Super+Shift+P, and adds `scoot look apply --wallpaper` and `--no-leaves`. Lab (`lab/src/scene/picker/`) and native (`crates/scootlaunch/src/looks/`) match; the remaining differences are in `lab/src/fidelity.ts` (`picker-*`).
 
+Independent review: round 1 found 3 blockers, all fixed; a later round's fixes landed as the branch's second commit. Rebased onto main after the window switcher (#1033, #1078) and font weights (#1045): the picker draws at the launcher's `font-weight` (`fonts.ui-weight`), and Alt+Tab while the picker holds the keyboard leaves the keyboard on the picker (`layer_shell::tests::input::alt_tab_under_an_exclusive_surface_leaves_it_the_keyboard`).
+
+Follow-ups: [picker-followups](../core/picker-followups.md).
