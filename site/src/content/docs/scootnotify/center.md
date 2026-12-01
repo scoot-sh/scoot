@@ -168,8 +168,11 @@ edge = "top"
 side = "right"
 ```
 
-The panel sits the stack's margin (`margin_px`, else scoot's layout gap) from the bar's edge and its side, like the
-cards, and draws with the cards' look: their surface, ring, radius,
+The panel sits the stack's margin (`margin_px`, else scoot's layout
+gap, 12 by default) below the bar and at least that far from the
+output's sides, like the cards, so it lines up with the windows and the
+bar. A `msg reload` that changes the margin moves an open panel at once.
+It draws with the cards' look: their surface, ring, radius,
 shadow, fonts, per-app accents and `time_style`. It slides in, and a
 cleared entry slides out, with the look's `[effects] motion`
 (`motion = "none"` opens it and clears entries at once, with no motion);
@@ -250,7 +253,9 @@ scoot msg pointer click $xy
 Closed, the center holds nothing: no Wayland connection, no surface, no
 buffer and no font. Opening it connects, binds and lays out; open and at
 rest it draws nothing and wakes for nothing but a relative time turning
-over ("now" to "1m"). A cleared entry's slide draws one frame per frame
+over ("now" to "1m"): at most once a minute, with labels that turn within
+a few seconds of each other redrawn together, and never with
+`time_style = "absolute"`. A cleared entry's slide draws one frame per frame
 callback until it lands, then stops.
 
 ## Troubleshooting

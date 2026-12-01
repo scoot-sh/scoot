@@ -58,7 +58,8 @@ edges:
   pixels. Type: integer, 0 to 128. Default: unset, which follows scoot's
   `[layout] gap` (12 by default, capped at 128), so the stack's top and
   right edges line up with the windows'. Example: `margin_px = 24`.
-  Reload: `msg reload`, which also asks scoot for its gap again. Without
+  Reload: `msg reload`, which also asks scoot for its gap again and
+  moves an open [notification center](./center.md) at once. Without
   scoot to ask (another compositor) an unset margin is 12.
 - `anchor`: the screen corner. Type: `top-left`, `top-right`,
   `bottom-left` or `bottom-right`. Default: `top-right`. Example:
