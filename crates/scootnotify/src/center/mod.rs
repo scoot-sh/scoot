@@ -70,6 +70,20 @@ pub const TOGGLE_GRACE: Duration = Duration::from_millis(400);
 const RELABEL_SLACK_MS: u64 = 100;
 const RELABEL_FLOOR: Duration = Duration::from_millis(250);
 
+/// The open panel relabels at most once in this long: every layout
+/// rewrites every label, so the next relabel waits for the earliest
+/// turnover and for this much past the last layout, whichever is later.
+/// Entries that arrived at different seconds then cost one wake a minute
+/// together, not one each; a label lags its turnover by under this.
+pub const RELABEL_WINDOW_MS: u64 = 60_000;
+
+/// When the open panel next relabels: its earliest turnover
+/// (`relabel_ms`, wall-clock ms), held to [`RELABEL_WINDOW_MS`] past the
+/// layout at `laid_out_ms`. None when nothing on it turns.
+pub fn relabel_due(relabel_ms: Option<u64>, laid_out_ms: u64) -> Option<u64> {
+    Some(relabel_ms?.max(laid_out_ms.saturating_add(RELABEL_WINDOW_MS)))
+}
+
 /// What the daemon carries out for the center: each is what the same
 /// `msg` request does, so the bus signals and control events go out the
 /// same way.
@@ -183,6 +197,9 @@ struct Open {
     blocks_key: Option<(ChromeKey, u64, u32)>,
     /// Bumped with every new layout (the blocks' key).
     panel_gen: u64,
+    /// The wall-clock ms the panel was last laid out at: every label was
+    /// written then ([`relabel_due`]).
+    laid_out_ms: u64,
     /// The scroll the last frame was drawn at.
     drawn_scroll: Option<u32>,
     /// The entrance's start, from the first frame; none once settled.
@@ -321,6 +338,7 @@ impl Center {
             blocks: None,
             blocks_key: None,
             panel_gen: 0,
+            laid_out_ms: 0,
             drawn_scroll: None,
             entrance: None,
             frame_pending: false,
@@ -367,7 +385,9 @@ impl Center {
         Ok(true)
     }
 
-    /// A reloaded config: the next open (and the open panel, now) uses it.
+    /// A reloaded config: the next open uses all of it; the open panel
+    /// takes its margin and lays out again now, and keeps the edge and
+    /// side it is anchored to until it closes.
     pub fn reconfigure(&mut self, config: &Config) {
         self.config = config.clone();
         self.look_revision = self.look_revision.wrapping_add(1);
@@ -394,6 +414,7 @@ impl Center {
                 open.text = text;
             }
             open.shadow_room = shadow_room(&self.look);
+            open.spec.pad = open.shadow_room;
             open.surface.set_pad(open.shadow_room);
             open.shadow_key = None;
             open.built = None;
@@ -647,7 +668,7 @@ impl Center {
         let relabel = open
             .panel
             .as_ref()
-            .and_then(|panel| panel.relabel_ms)
+            .and_then(|panel| relabel_due(panel.relabel_ms, open.laid_out_ms))
             .is_some_and(|at| at <= now_ms);
         if open.built.as_ref() == Some(&built) && open.panel.is_some() && !relabel {
             return;
@@ -733,6 +754,7 @@ impl Center {
         });
         open.panel = Some(panel);
         open.panel_gen = open.panel_gen.wrapping_add(1);
+        open.laid_out_ms = now_ms;
         open.built = Some(Built {
             hold: open.hold,
             ..built
@@ -740,12 +762,13 @@ impl Center {
         open.dirty = true;
     }
 
-    /// When a relative time on the open panel next turns over: the
-    /// daemon's one timer wakes for it (and only then), so the panel's
-    /// "now" becomes "1m" while it is open. None when nothing on it is
-    /// relative, or it is closed.
+    /// When the open panel next relabels ([`relabel_due`]): the daemon's
+    /// one timer wakes for it (and only then), so the panel's "now"
+    /// becomes "1m" while it is open, at most once a minute. None when
+    /// nothing on it is relative, or it is closed.
     pub fn relabel_at(&self, now_ms: u64) -> Option<Instant> {
-        let at = self.open.as_ref()?.panel.as_ref()?.relabel_ms?;
+        let open = self.open.as_ref()?;
+        let at = relabel_due(open.panel.as_ref()?.relabel_ms, open.laid_out_ms)?;
         let wait =
             Duration::from_millis(at.saturating_sub(now_ms).saturating_add(RELABEL_SLACK_MS))
                 .max(RELABEL_FLOOR);
@@ -957,16 +980,20 @@ impl Center {
 
     /// The panel as `msg center` reports it.
     pub fn view(&self) -> CenterView {
-        let edge = self
+        // An open panel's edge and side are the ones it opened with (a
+        // reload moves them from the next open).
+        let (edge, side) = self
             .open
             .as_ref()
-            .map_or(self.config.center.edge, |open| open.spec.edge);
+            .map_or((self.config.center.edge, self.config.center.side), |open| {
+                (open.spec.edge, open.spec.side)
+            });
         let mut view = CenterView {
             open: self.open.is_some(),
             shown: false,
             keyboard: false,
             edge: edge.name(),
-            side: self.config.center.side.name(),
+            side: side.name(),
             output: None,
             margin: [0; 4],
             size: None,
