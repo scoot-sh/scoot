@@ -64,6 +64,7 @@ export const ID_RULES: Readonly<Record<string, IdRule>> = {
   building: { kind: "solid", sub: "each", why: "walls, roof and each window (a cabin's window glow is light)" },
   skyline: { kind: "solid", sub: "each", params: { mist: 0, rim: "none" }, why: "each tower, roof shape and window path (the mist, the landmark's rim and the beacons are light)" },
   bridge: { kind: "solid", sub: "each", params: { lamps: "none" }, why: "towers, deck, cables, hangers and piers (the lamps, beacons and their halo are light)" },
+  rooftop: { kind: "solid", sub: "each", params: { rim: "none", glow: 0 }, why: "parapets, props, the water tower, the poles and their cable (the bulbs, their halo and the parapet rim are light)" },
   birds: ATMOSPHERE("brush marks"),
   wisp: ATMOSPHERE("steam or smoke: translucent, blurred strands"),
   halftone: ATMOSPHERE("a print screen"),

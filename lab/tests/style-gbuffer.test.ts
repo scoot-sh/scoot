@@ -72,7 +72,7 @@ describe("every primitive is classified", () => {
       Object.keys(ID_RULES)
         .filter((t) => idKind({ ...Object.fromEntries(Object.entries(PRIMITIVE_BY_TYPE.get(t)!.params).map(([p, d]) => [p, d.default])), type: t }) === k)
         .sort()
-    expect(kinds("solid")).toEqual(["bridge", "building", "crescent", "cypresses", "dunes", "emblem", "fill", "forest", "lowpoly", "peak", "ridges", "sky", "skyline", "spires", "sun", "terrain3d", "tree", "water", "waves"])
+    expect(kinds("solid")).toEqual(["bridge", "building", "crescent", "cypresses", "dunes", "emblem", "fill", "forest", "lowpoly", "peak", "ridges", "rooftop", "sky", "skyline", "spires", "sun", "terrain3d", "tree", "water", "waves"])
     expect(kinds("atmosphere")).toEqual(["aurora", "birds", "blob", "columns", "glow", "halftone", "linework", "pattern", "rings", "scene3d", "shader", "shadowed", "stars", "texture", "wisp"])
     expect(kinds("filter")).toEqual(["duotone", "outline", "pixelate"])
   })
@@ -211,6 +211,10 @@ describe("the scene in ID mode", () => {
       ...["harbor", "rain", "desert", "riverside", "alpine"].map((archetype) => ({ archetype, height: 900, landmarkHeight: 1000, rim: "glow", beacons: "red", roof: 1 })),
     ],
     bridge: [{ kind: "suspension", towerHeight: 900, lamps: "glow", glow: 1 }, { kind: "arch", towerHeight: 900 }, { kind: "viaduct" }],
+    rooftop: [
+      { edge: "both", reach: 1, props: 1, rim: "glow", bulbs: "glow", glow: 1 },
+      { edge: "left", top: 0.55, reach: 1, props: 1, rim: "glow", bulbs: "glow", glow: 1 },
+    ],
     waves: [{ count: 6 }],
   }
   const SHAPE_TAG = /<(rect|circle|ellipse|polygon|polyline|path|line)\b([^>]*?)\/?>/g
@@ -219,7 +223,7 @@ describe("the scene in ID mode", () => {
   const shapes = (svg: string) => new Set([...svg.matchAll(SHAPE_TAG)].map((m) => [m[1], ...[...m[2]!.matchAll(GEOMETRY)].map((g) => `${g[1]}=${g[2]}`)].join(" ")))
   const drawnThrough = Object.keys(ID_RULES).filter((t) => t !== "water" && t !== "terrain3d" && idKind({ type: t }) === "solid")
   it("checks every solid type the ID render draws through its primitive", () => {
-    expect(drawnThrough).toEqual(["sky", "sun", "crescent", "ridges", "lowpoly", "peak", "spires", "dunes", "forest", "cypresses", "tree", "building", "skyline", "bridge", "waves", "fill", "emblem"])
+    expect(drawnThrough).toEqual(["sky", "sun", "crescent", "ridges", "lowpoly", "peak", "spires", "dunes", "forest", "cypresses", "tree", "building", "skyline", "bridge", "rooftop", "waves", "fill", "emblem"])
     for (const t of Object.keys(LIT)) expect(drawnThrough).toContain(t)
   })
   for (const type of drawnThrough) {
@@ -243,6 +247,17 @@ describe("the scene in ID mode", () => {
     const halo = /a[\d.]+ [\d.]+ 0 1 0 /
     expect(r.svg).toMatch(halo)
     expect(r.style!.gbuffer!.svg).not.toMatch(halo)
+  })
+  it("draws no rooftop bulb in ID mode, keeping the poles and the cable", () => {
+    const spec = probed({ version: 1, seed: 5, layers: [{ type: "sky" }, { type: "rooftop", edge: "both", reach: 1, bulbs: "glow", glow: 1 }] })
+    const r = render(spec, { w: 1920, h: 1080 })
+    // The bulbs are one path of round dots, two arcs each and never closed (a tree's crown clumps end in z);
+    // the scene draws them, the ID map does not.
+    const bulb = /a\d+ \d+ 0 1 0 -\d+ 0(?:M|")/
+    expect(r.svg).toMatch(bulb)
+    expect(r.style!.gbuffer!.svg).not.toMatch(bulb)
+    // The cable (an unfilled path) still draws.
+    expect(r.style!.gbuffer!.svg).toMatch(/fill="none"/)
   })
   it("leaves the IDs under a filter layer, a shadow and an atmosphere layer as they are", () => {
     const base = [{ type: "sky" }, { type: "ridges", count: 2 }]

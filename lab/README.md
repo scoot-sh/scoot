@@ -372,7 +372,7 @@ run's scoot config, to compare a gap with the default.
 ## Designing with an agent
 
 A wallpaper is a scene spec: plain JSON, layers of primitives (sky, ridges,
-sun, spires, forest, a lit city skyline, a bridge, aurora, halftone, water, a
+sun, spires, forest, a lit city skyline, a bridge, a rooftop, aurora, halftone, water, a
 fragment shader, 3D terrain, a lit 3D still with props, ...) whose colors are palette
 roles (`horizon`, `near`, `accent`, `green`, ...) rather than hex values, so
 the same scene re-themes with any look. `lab.presetScene(name)`
@@ -416,7 +416,7 @@ params at the default 1920x1080 output and checks two things:
   are land (ridges, lowpoly, dunes, waves, water, forest, cypresses,
   terrain3d), fields (sky, fill, glow, blob, stars, aurora, columns,
   halftone, pattern, texture, any other shader, linework), `shadowed` and
-  filters.
+  filters, nor `rooftop`, which scales its props so it cannot reach the band.
 - **One window (a warning).** A subject whose body the one-window layout (a
   1/2 column at the left edge) mostly covers gets a warning in
   `lab.validateWallpaper`'s `warnings`. It never refuses the spec: a
@@ -1105,7 +1105,7 @@ time in ID mode into one more RGBA8 image, the size of the output. Per pixel:
 
 Only solid layers write an ID: `sky`, `fill`, `ridges`, `lowpoly`, `peak`,
 `spires`, `dunes`, `forest`, `cypresses`, `tree`, `building`, `skyline`,
-`bridge`, `emblem`, `sun`, `crescent`, `water`, `waves` and `terrain3d`. A `fill`, `waves`,
+`bridge`, `rooftop`, `emblem`, `sun`, `crescent`, `water`, `waves` and `terrain3d`. A `fill`, `waves`,
 `water` or `terrain3d` layer under 0.5 opacity is a tint and writes none. Light and marks
 write
 none (`glow`, `blob`, `stars`, `birds`, `wisp`, `halftone`, `columns`, `aurora`,
@@ -1116,7 +1116,7 @@ ID draw yet and writes none: the pixels it covers keep the IDs of the
 layers under it, so do not scope a stage over a scene3d room. In ID mode a solid layer
 draws flat: its light is off (a sun's halo and print dots, a ridge's mist,
 a spire's rim, a cabin's window glow, a skyline's mist, rim and beacons, a
-bridge's lamps, a water layer's mirror) and every shape stays where the
+bridge's lamps, a rooftop's bulbs, halo and parapet rim, a water layer's mirror) and every shape stays where the
 scene draws it, gradients,
 opacity and filters are gone, and shapes draw without anti-aliasing, so an
 edge pixel holds one ID. The exception is a clip path's edge (an `emblem`'s
@@ -1385,8 +1385,39 @@ a `glow` at the horizon before the ridges it stands on.
   lines at 4K: 1 px wide up to 1440p, 2 px at 4K.
 
 The cable curve is a shared helper (`src/wallpaper/places/catenary.ts`:
-`catenary(from, to, sag, segments)`), for later primitives that hang a line
-between two supports (string bulbs, tram wires).
+`catenary(from, to, sag, segments)`), also used by `rooftop`'s string of
+bulbs and later by tram wires.
+
+### Places: `rooftop`
+
+`rooftop` is a foreground framing layer in SVG: the viewer stands on a roof.
+Put it last (before any filter).
+
+- **`edge`**: `auto` (default: the edge beyond the focus, `both` for a
+  centered composition; with the default `right` composition that is the
+  side scoot's default window layouts leave open),
+  `left`, `right` or `both` (two roofs with an opening under the focus).
+  **`reach`** (0.15 to 1, default 0.5) is how much of the width the roof
+  covers. **`top`** is the roofline (default 0.8, the bottom fifth); it is
+  kept in the lower 45% of the canvas whatever it says.
+- The parapet runs in one to three seeded steps. On it stand a wooden water
+  tower on a steel stand with a conical cap and a ladder (**`watertower`**,
+  default true, at **`towerX`**, default 0.95: off the roof it is mirrored
+  across the canvas, then moved whole onto the nearest roof), and vents, AC
+  boxes and potted trees (**`props`** 0 to 1, default 0.5). Every prop
+  stands whole on one parapet run.
+- **`bulbs`**: a role (default `glow`) or `none`: two poles on the roof and
+  a string of small bulbs hanging between their tops as a catenary
+  (`catenary.ts`). **`glow`** is the opacity of one soft halo along the
+  string, its filter region the string's box. No tree stands under the
+  string, and the tower is never between the poles.
+- **`color`** (default `ground`) is the silhouette and **`rim`** (default
+  `none`) a thin lit edge along the parapet tops.
+- Props are scaled down when the roofline is high, so the water tower (the
+  tallest) and the halo stay under the keep-clear rule's bar band at any
+  `top` and bar height; the keep-clear rule does not box it for that
+  reason. Legs, braces, ladder rungs and poles are drawn in whole output
+  pixels.
 
 ### The scene library
 
