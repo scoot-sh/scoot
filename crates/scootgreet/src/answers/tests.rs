@@ -268,3 +268,9 @@ fn prefetch_never_waits_on_an_open_empty_pipe() {
     drop(writer);
     assert_eq!(answers.prefetch().expect("hung up"), Prefetch::Exhausted);
 }
+
+#[test]
+fn dev_null_is_exhausted_before_any_prompt() {
+    let mut answers = Answers::new(File::open("/dev/null").expect("opens"));
+    assert_eq!(answers.prefetch().expect("reads"), Prefetch::Exhausted);
+}

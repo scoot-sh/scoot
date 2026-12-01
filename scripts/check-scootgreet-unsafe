@@ -25,10 +25,18 @@ import sys
 from pathlib import Path
 
 crate = Path(sys.argv[1] if len(sys.argv) > 1 else "crates/scootgreet")
-# Anywhere on a line, so `#[cfg_attr(test, allow(unsafe_code))]` counts too.
+# Matched over whole files, not lines, so an attribute or a block split
+# across lines (`#[allow(\n unsafe_code\n)]`, `unsafe\n{` under
+# `#[rustfmt::skip]`) is caught. `[^)]` and `[^\]]` span newlines.
+# Anywhere, so `#[cfg_attr(test, allow(unsafe_code))]` counts too.
 LEVER = re.compile(r"\b(allow|expect|warn)\s*\([^)]*\bunsafe_code\b")
-INNER = re.compile(r"#!\[[^\]]*\bunsafe_code\b")
+THE_ONE = re.compile(r"#\s*\[\s*allow\s*\(\s*unsafe_code\s*\)\s*\]")
+INNER = re.compile(r"#\s*!\s*\[[^\]]*\bunsafe_code\b[^\]]*\]")
+DENY = re.compile(r"#\s*!\s*\[\s*deny\s*\(\s*unsafe_code\s*\)\s*\]")
 UNSAFE = re.compile(r"\bunsafe\s*(\{|fn\b|impl\b|trait\b|extern\b)")
+# Line comments and block comments, so prose that names the lint is not
+# counted (string literals naming it are, which errs on the strict side).
+COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
 
 errors = []
 levers, inners, unsafes = [], [], []
@@ -36,28 +44,31 @@ for path in sorted(crate.rglob("*.rs")):
     if "target" in path.parts:
         continue
     rel = path.relative_to(crate).as_posix()
-    for number, line in enumerate(path.read_text().splitlines(), 1):
-        code = line.split("//", 1)[0]
-        where = f"{rel}:{number}: {line.strip()}"
-        if LEVER.search(code):
-            levers.append((rel, code.strip(), where))
-        if INNER.search(code):
-            inners.append((rel, code.strip(), where))
-        for _ in UNSAFE.finditer(code):
-            unsafes.append((rel, where))
+    # Comments blanked to spaces of the same shape, so line numbers hold.
+    text = COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), path.read_text())
+    line = lambda pos: text.count("\n", 0, pos) + 1
+    ones = [m.span() for m in THE_ONE.finditer(text)]
+    for m in LEVER.finditer(text):
+        # The allowed form is exactly `#[allow(unsafe_code)]`: the lever
+        # must lie inside one of those, not in a wider attribute.
+        exact = any(start <= m.start() and m.end() <= end for start, end in ones)
+        levers.append((rel, exact, f"{rel}:{line(m.start())}"))
+    for m in INNER.finditer(text):
+        inners.append((rel, bool(DENY.fullmatch(m.group(0))), f"{rel}:{line(m.start())}: {' '.join(m.group(0).split())}"))
+    for m in UNSAFE.finditer(text):
+        unsafes.append((rel, f"{rel}:{line(m.start())}"))
 
-if [(r, c) for r, c, _ in levers] != [("src/fd.rs", "#[allow(unsafe_code)]")]:
-    errors.append("expected exactly one `#[allow(unsafe_code)]`, in src/fd.rs; found:\n  "
-                  + "\n  ".join(w for _, _, w in levers) if levers else
-                  "the `#[allow(unsafe_code)]` in src/fd.rs is missing")
-bad_inner = [w for r, c, w in inners if (r, c) != ("src/main.rs", "#![deny(unsafe_code)]")]
+if [(r, e) for r, e, _ in levers] != [("src/fd.rs", True)]:
+    errors.append("expected exactly one `#[allow(unsafe_code)]`, in src/fd.rs; found: "
+                  + (", ".join(w for _, _, w in levers) or "none"))
+bad_inner = [w for r, ok, w in inners if not (r == "src/main.rs" and ok)]
 if bad_inner:
-    errors.append("inner attributes naming unsafe_code:\n  " + "\n  ".join(bad_inner))
-if not any((r, c) == ("src/main.rs", "#![deny(unsafe_code)]") for r, c, _ in inners):
+    errors.append("inner attributes naming unsafe_code: " + ", ".join(bad_inner))
+if not any(r == "src/main.rs" and ok for r, ok, _ in inners):
     errors.append("src/main.rs lost `#![deny(unsafe_code)]`")
 if [r for r, _ in unsafes] != ["src/fd.rs", "src/fd.rs"]:
-    errors.append("expected two `unsafe` blocks, both in src/fd.rs; found:\n  "
-                  + "\n  ".join(w for _, w in unsafes))
+    errors.append("expected two `unsafe` blocks, both in src/fd.rs; found: "
+                  + (", ".join(w for _, w in unsafes) or "none"))
 manifest = (crate / "Cargo.toml").read_text()
 if not re.search(r'(?m)^unsafe_code\s*=\s*"deny"\s*$', manifest):
     errors.append('Cargo.toml lost `unsafe_code = "deny"`')

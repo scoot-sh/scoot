@@ -58,6 +58,9 @@ including an argument that is not UTF-8, is a usage error, exit 2.
 
 - One answer per line, in the order PAM asks. A password-then-OTP login
   needs two lines.
+- Give at least one line, even for an account PAM accepts without a
+  prompt: an input with no answer at all (an empty file, `/dev/null`) is
+  refused with exit 2 before greetd is asked to open an attempt.
 - `visible` and `secret` prompts both take the next line. `info` and
   `error` messages take none; scootgreet prints them and goes on.
 - A line ends at a newline; one `\r` before it is dropped too. The last

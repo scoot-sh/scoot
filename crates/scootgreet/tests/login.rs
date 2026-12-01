@@ -679,6 +679,43 @@ fn no_attempt_is_opened_without_a_usable_answer_source() {
         assert_eq!(greetd.creates(), 0, "{name}: no create_session");
     }
 
+    // Stdin on /dev/null: what greetd hands a greeter under `vt = "none"`.
+    let output = command(&greetd, data.path(), "alice")
+        .stdin(Stdio::null())
+        .output()
+        .expect("runs");
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "/dev/null: {}",
+        stderr(&output)
+    );
+    assert_eq!(greetd.creates(), 0, "/dev/null: no create_session");
+    let output = via_sh(&greetd, data.path(), ":", "--answers-fd 3 3</dev/null")
+        .stdin(Stdio::null())
+        .output()
+        .expect("runs");
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "fd /dev/null: {}",
+        stderr(&output)
+    );
+    assert_eq!(greetd.creates(), 0, "fd /dev/null: no create_session");
+
+    // The same refusals on stdin: a directory and a write-only descriptor.
+    for (name, redirect) in [
+        ("stdin a directory", format!("< '{d}'")),
+        ("stdin write-only", format!("0> '{d}/wo-stdin'")),
+    ] {
+        let output = via_sh(&greetd, data.path(), ":", &redirect)
+            .stdin(Stdio::null())
+            .output()
+            .expect("runs");
+        assert_eq!(output.status.code(), Some(2), "{name}: {}", stderr(&output));
+        assert_eq!(greetd.creates(), 0, "{name}: no create_session");
+    }
+
     // A closed, empty pipe.
     let (reader, writer) = std::io::pipe().expect("pipe");
     drop(writer);
@@ -713,6 +750,35 @@ fn no_attempt_is_opened_without_a_usable_answer_source() {
     assert_eq!(output.status.code(), Some(2), "O_PATH: {}", stderr(&output));
     assert!(stderr(&output).contains("O_PATH"), "{}", stderr(&output));
     assert_eq!(greetd.creates(), 0, "O_PATH: no create_session");
+
+    // An O_PATH descriptor on stdin.
+    let output = Command::new("python3")
+        .arg("-I")
+        .arg("-c")
+        .arg(
+            "import os, sys; fd = os.open(sys.argv[2], os.O_PATH); os.dup2(fd, 0); \
+             os.set_inheritable(0, True); os.execv(sys.argv[1], ['scootgreet', 'login', \
+             '--user', 'alice', '--session', 'test'])",
+        )
+        .arg(BIN)
+        .arg(data.path().join("one"))
+        .env("GREETD_SOCK", greetd.path())
+        .env("XDG_DATA_DIRS", data.path())
+        .stdin(Stdio::null())
+        .output()
+        .expect("runs");
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "stdin O_PATH: {}",
+        stderr(&output)
+    );
+    assert!(
+        stderr(&output).contains("stdin is an O_PATH"),
+        "{}",
+        stderr(&output)
+    );
+    assert_eq!(greetd.creates(), 0, "stdin O_PATH: no create_session");
 }
 
 #[test]

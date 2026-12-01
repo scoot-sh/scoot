@@ -97,10 +97,31 @@ impl Source for File {
                 let mut file = self;
                 file.stream_position().is_ok_and(|at| at < meta.len())
             }
-            Ok(_) => rustix::io::ioctl_fionread(self).is_ok_and(|unread| unread > 0),
+            // A pipe or socket: its count of unread bytes. A character
+            // device has none to give (`/dev/null` answers `ENOTTY`, and
+            // greetd hands a greeter systemd's `/dev/null` as stdin under
+            // `vt = "none"`): there, readable now by a zero-timeout `poll`
+            // decides, and the read that follows (into the zeroized line,
+            // like any other) finds the end of input.
+            Ok(_) => match rustix::io::ioctl_fionread(self) {
+                Ok(unread) => unread > 0,
+                Err(_) => readable_now(self),
+            },
             Err(_) => false,
         }
     }
+}
+
+/// Whether `file` can be read without waiting, by `poll` with a zero
+/// timeout.
+fn readable_now(file: &File) -> bool {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let mut fds = [PollFd::new(file, PollFlags::IN)];
+    let zero = Timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    poll(&mut fds, Some(&zero)).is_ok_and(|_| fds[0].revents().contains(PollFlags::IN))
 }
 
 impl<S: Source + ?Sized> Source for &mut S {

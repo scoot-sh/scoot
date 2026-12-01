@@ -57,6 +57,12 @@ class Gate(unittest.TestCase):
             ("warn", self.append("src/cli.rs", "\n#[warn(unsafe_code)]\nfn x() {}\n")),
             ("cfg_attr allow", self.append("src/cli.rs", "\n#[cfg_attr(test, allow(unsafe_code))]\nfn x() {}\n")),
             ("cfg_attr inner allow", inner_cfg),
+            ("an allow split across lines", self.append(
+                "src/cli.rs", "\n#[rustfmt::skip]\n#[allow(\n    unsafe_code\n)]\nfn x() {}\n")),
+            ("an unsafe block split across lines", self.append(
+                "src/session.rs", "\n#[rustfmt::skip]\nfn y() { unsafe\n{ } }\n")),
+            ("an inner allow split across lines", self.append(
+                "src/answers.rs", "\nmod m {\n#![allow(\n unsafe_code)]\n}\n")),
             ("inner allow", inner),
             ("a third unsafe block", self.append("src/fd.rs", "\nfn y() { unsafe {} }\n")),
             ("an unsafe fn", self.append("src/session.rs", "\nunsafe fn z() {}\n")),
