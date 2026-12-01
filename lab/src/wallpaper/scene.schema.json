@@ -51,7 +51,7 @@
     "keepClear": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Keep-clear rules, checked at validate time at the default 1920x1080 output with the default bar. bar (default true): refuse a crisp layer (sun, crescent, emblem, peak, spires, building, skyline, birds, rings, tree, and a shader with program grooves) drawn at opacity 0.5 or more whose box reaches into the bar band, down to the bar's bottom plus margin (0 to 0.1 of the height, default 0.03). Always on, as a warning: a subject the one-window layout (a 1/2 column at the left edge) mostly covers (a counterweight whose x mirrors the subject excepted). Buildings and trees on land are checked by x only; land, fields, shadowed and filters are not checked.",
+      "description": "Keep-clear rules, checked at validate time at the default 1920x1080 output with the default bar. bar (default true): refuse a crisp layer (sun, crescent, emblem, peak, spires, building, skyline, bridge, birds, rings, tree, and a shader with program grooves) drawn at opacity 0.5 or more whose box reaches into the bar band, down to the bar's bottom plus margin (0 to 0.1 of the height, default 0.03). Always on, as a warning: a subject the one-window layout (a 1/2 column at the left edge) mostly covers (a counterweight whose x mirrors the subject excepted). Buildings and trees on land are checked by x only; land, fields, shadowed and filters are not checked.",
       "properties": {
         "bar": {
           "type": "boolean",
@@ -10950,6 +10950,460 @@
                 ]
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "A long bridge crossing the canvas side-on: a suspension bridge (two towers, cables hanging as catenaries, a comb of hangers), an arch, or a viaduct of round arches; its deck runs edge to edge with a dotted line of deck lamps and one soft halo. Put it before water so it reflects. A focal subject. CPU: cheap.",
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "bridge"
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "kind": {
+                "description": "suspension: towers and hanging cables; arch: one elliptical arch with hangers above the deck and spandrel posts below; viaduct: a flat deck on a wall of round arches",
+                "default": "suspension",
+                "enum": [
+                  "suspension",
+                  "arch",
+                  "viaduct"
+                ]
+              },
+              "x": {
+                "description": "suspension: the main tower (the second stands `span` away, toward the wider side of the canvas); arch: the crown; viaduct: the middle of one arch",
+                "default": "focus",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": -0.5,
+                    "maximum": 1.5
+                  },
+                  {
+                    "enum": [
+                      "focus",
+                      "horizon",
+                      "bar",
+                      "open",
+                      "thirds.tl",
+                      "thirds.tr",
+                      "thirds.bl",
+                      "thirds.br",
+                      "golden.l",
+                      "golden.r"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                    "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "at",
+                      "d"
+                    ],
+                    "properties": {
+                      "at": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "focus",
+                              "horizon",
+                              "bar",
+                              "open",
+                              "thirds.tl",
+                              "thirds.tr",
+                              "thirds.bl",
+                              "thirds.br",
+                              "golden.l",
+                              "golden.r"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                            "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                          }
+                        ]
+                      },
+                      "d": {
+                        "type": "number",
+                        "minimum": -1,
+                        "maximum": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mirror"
+                    ],
+                    "properties": {
+                      "mirror": {
+                        "const": "subject"
+                      },
+                      "scale": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1,
+                        "default": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "deck": {
+                "description": "the road deck's height (its ends; the deck rises a little over a suspension or arch span). The default stands it just above the horizon, on a water line there; never inside the bar band",
+                "default": {
+                  "at": "horizon",
+                  "d": -0.035
+                },
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": -0.5,
+                    "maximum": 1.5
+                  },
+                  {
+                    "enum": [
+                      "focus",
+                      "horizon",
+                      "bar",
+                      "open",
+                      "thirds.tl",
+                      "thirds.tr",
+                      "thirds.bl",
+                      "thirds.br",
+                      "golden.l",
+                      "golden.r"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                    "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "at",
+                      "d"
+                    ],
+                    "properties": {
+                      "at": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "focus",
+                              "horizon",
+                              "bar",
+                              "open",
+                              "thirds.tl",
+                              "thirds.tr",
+                              "thirds.bl",
+                              "thirds.br",
+                              "golden.l",
+                              "golden.r"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                            "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                          }
+                        ]
+                      },
+                      "d": {
+                        "type": "number",
+                        "minimum": -1,
+                        "maximum": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mirror"
+                    ],
+                    "properties": {
+                      "mirror": {
+                        "const": "subject"
+                      },
+                      "scale": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1,
+                        "default": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "span": {
+                "description": "suspension: between the two towers; arch: between its springings; viaduct: each arch's width, px. Wider than the canvas runs the far tower off it",
+                "default": 760,
+                "type": "number",
+                "minimum": 40,
+                "maximum": 4000
+              },
+              "towerHeight": {
+                "description": "suspension: the towers above the deck (at least 24); arch: the crown above the deck (0 = a deck arch under the road). Clamped so no tower top or crown rises above the bar band's bottom plus max(24, 0.03 of the height) plus 5 px (only when kind is suspension or arch)",
+                "default": 300,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 900
+              },
+              "sag": {
+                "description": "how far the main cable dips toward the deck at mid-span: 0 straight between the tower tops, 1 down to the deck (only when kind is suspension)",
+                "default": 0.85,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "hangers": {
+                "description": "vertical hangers over a suspension bridge's main span (its side spans keep the same spacing), or over the arch: hangers above the deck, spandrel posts below (only when kind is suspension or arch)",
+                "default": 48,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 200
+              },
+              "color": {
+                "description": "silhouette: towers, deck, piers, cables and hangers",
+                "default": "near",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mix",
+                      "t"
+                    ],
+                    "properties": {
+                      "mix": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "enum": [
+                            "sky-top",
+                            "sky-mid",
+                            "horizon",
+                            "glow",
+                            "sun",
+                            "sun-low",
+                            "haze",
+                            "far",
+                            "mid",
+                            "near",
+                            "ground",
+                            "accent",
+                            "accent-2",
+                            "ink",
+                            "star",
+                            "paper",
+                            "bg",
+                            "fg",
+                            "white",
+                            "black",
+                            "red",
+                            "green",
+                            "yellow",
+                            "blue",
+                            "magenta",
+                            "cyan"
+                          ]
+                        }
+                      },
+                      "t": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "lamps": {
+                "description": "deck lamps and tower beacons, or none",
+                "default": "glow",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mix",
+                      "t"
+                    ],
+                    "properties": {
+                      "mix": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "enum": [
+                            "sky-top",
+                            "sky-mid",
+                            "horizon",
+                            "glow",
+                            "sun",
+                            "sun-low",
+                            "haze",
+                            "far",
+                            "mid",
+                            "near",
+                            "ground",
+                            "accent",
+                            "accent-2",
+                            "ink",
+                            "star",
+                            "paper",
+                            "bg",
+                            "fg",
+                            "white",
+                            "black",
+                            "red",
+                            "green",
+                            "yellow",
+                            "blue",
+                            "magenta",
+                            "cyan"
+                          ]
+                        }
+                      },
+                      "t": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  },
+                  {
+                    "const": "none"
+                  }
+                ]
+              },
+              "lampStep": {
+                "description": "spacing of the deck lamps, px",
+                "default": 26,
+                "type": "number",
+                "minimum": 6,
+                "maximum": 200
+              },
+              "glow": {
+                "description": "opacity of the one soft halo over the lamp line (0 = none)",
+                "default": 0.45,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "suspension",
+                        "arch"
+                      ]
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "towerHeight": false,
+                    "hangers": false
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "suspension"
+                      ]
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "sag": false
+                  }
+                }
+              }
+            ]
           },
           {
             "type": "object",

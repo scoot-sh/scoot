@@ -226,6 +226,14 @@
 //     layer's peak resident memory over the whole browser was at most about
 //     150 MiB at 4K and 40 MiB at 1080p. LIMITS.gl went from 2 to 3
 //     (dev/benches/lab-gl-layers/).
+// bridge (2026-12-01, 4 vCPU container, load 1.0-3.3, blobs8 564-827 ms
+// raw): ONLY='^bridge|^blobs8' TYPES=bridge N=40 SEED=8, two runs: random
+// max 0.23-0.28 (median 0.13); bridge_max 0.10-0.11, bridge_tight
+// 0.08-0.11, bridge_arch 0.13-0.15, bridge_viaduct 0.19-0.21,
+// bridge_max_w2 0.22-0.26, bridge4_w 0.16-0.17, bridge_harbor 0.28-0.42.
+// TYPES=bridge,sky,stars,glow,sun,ridges N=40 SEED=3, two runs: samples with
+// a bridge at most 0.54-0.63. Priced well above its time: every hanger is
+// charged at the tallest tower, the whole silhouette at the full canvas.
 // What the fit changed, worst offender first: the earlier model costed only
 // blurs (pattern masks, sun bands, mist gradients and glows were free); then
 // aurora rays overlap (costed by their own area, not the curtain's box: 1.42
@@ -290,8 +298,8 @@ const GL_SHAPES = process.env.GL === "shapes"
 // few SVG layers, for calibrating the scene3d terms (COST.scene3dPixel,
 // scene3dShadow, tri, aoPair).
 const GL_SCENE3D = process.env.GL === "scene3d"
-// TYPES=skyline,sky: random stacks draw only these primitives (water is
-// spliced in as always), for calibrating one primitive's terms.
+// TYPES=skyline,sky (or bridge,sky): random stacks draw only these primitives
+// (water is spliced in as always), for calibrating one primitive's terms.
 const TYPES = (process.env.TYPES ?? "").split(",").filter(Boolean)
 // GL=cap: scenes with two and three GL layers, past LIMITS.gl (each layer
 // validated alone, so the cap does not refuse them), at 1080p and 4K: the
@@ -525,6 +533,27 @@ const FIXED = {
     ],
   },
   shader2_half_w2: { version: 1, layers: [{ type: "shader", program: "warp", octaves: 6, resolution: 0.5 }, { type: "shader", program: "contours", octaves: 6, resolution: 0.5, blend: "add" }, W, W] },
+  // bridge (places/bridge.ts): the densest comb and lamp line, each kind,
+  // mirrored twice, stacked, and a harbor scene.
+  bridge_max: { version: 1, layers: [{ type: "bridge", span: 1200, towerHeight: 900, hangers: 200, lampStep: 6, glow: 1 }] },
+  bridge_tight: { version: 1, layers: [{ type: "bridge", span: 40, towerHeight: 900, hangers: 200, lampStep: 6, glow: 1 }] },
+  bridge_arch: { version: 1, layers: [{ type: "bridge", kind: "arch", span: 1800, towerHeight: 900, hangers: 200, lampStep: 6, glow: 1, x: 0.5 }] },
+  bridge_viaduct: { version: 1, layers: [{ type: "bridge", kind: "viaduct", span: 40, deck: 0.3, lampStep: 6, glow: 1 }] },
+  bridge_max_w2: { version: 1, layers: [{ type: "bridge", span: 1200, towerHeight: 900, hangers: 200, lampStep: 6, glow: 1 }, W, W] },
+  // A viaduct takes no towerHeight or hangers (refused: it draws neither).
+  bridge4_w: { version: 1, layers: [...rep(4, (i) => ({ type: "bridge", kind: ["suspension", "arch", "viaduct", "suspension"][i], deck: 0.3 + i * 0.15, span: 900, ...(i === 2 ? {} : { towerHeight: 900, hangers: 200 }), lampStep: 6, glow: 1 })), W] },
+  bridge_harbor: {
+    version: 1,
+    horizon: 0.7,
+    layers: [
+      { type: "sky" },
+      { type: "stars", count: 90, top: "bar", bottom: 0.3 },
+      { type: "glow", x: "focus", y: "horizon", rx: 1000, ry: 380, opacity: 0.4 },
+      { type: "sun", x: { at: "focus", d: 0.07 }, y: { at: "horizon", d: -0.11 }, r: 130, halo: 2.2 },
+      { type: "bridge", span: 820, towerHeight: 320, hangers: 70 },
+      { type: "water", y: "horizon", mirror: 0.5, ripple: 7 },
+    ],
+  },
 }
 
 // GL=cap: two GL layers against three (validated one layer at a time).

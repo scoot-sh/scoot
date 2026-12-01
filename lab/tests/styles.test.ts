@@ -332,6 +332,7 @@ describe("the bitmap cache key", () => {
     const files = (readdirSync(root, { recursive: true }) as string[]).map((f) => f.split("\\").join("/")).filter((f) => f.endsWith(".ts") && !pixelFree.has(f))
     expect(files).toContain("places/observatory.ts")
     expect(files).toContain("places/skyline.ts")
+    expect(files).toContain("places/bridge.ts")
     // gl/scene3d/ and chain/ are hashed whole: the config walks those directories.
     const walkedDirs = ["gl/scene3d/", "chain/"]
     const walked = (f: string) => walkedDirs.some((d) => f.startsWith(d) && config.includes(`"./src/wallpaper/${d.slice(0, -1)}"`))

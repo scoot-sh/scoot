@@ -14,7 +14,7 @@
 // raster itself (scene/raster.ts) and refuses a scene that passes a hard
 // ceiling.
 
-import { CATALOG, CHARS_PER_ELEMENT, holds, PRIMITIVE_BY_TYPE, type ParamDef, type Params } from "./catalog.ts"
+import { CATALOG, CHARS_PER_ELEMENT, holds, PRIMITIVE_BY_TYPE, SUBJECT_TYPES, type ParamDef, type Params } from "./catalog.ts"
 import { legacySceneHash, sceneHash } from "./grain.ts"
 import { ROLES, type ColorRef, type Role } from "./palette.ts"
 import { clip } from "../clip.ts"
@@ -486,7 +486,7 @@ export function validateSpec(input: unknown): SpecResult {
   if (mirrors.length) {
     const subject = subjectIndex(layers)
     for (const m of mirrors)
-      if (subject < 0) err(m.path, "mirrors the subject, but the scene has none (sun, crescent, peak, spires, building, emblem, or a shader with program grooves)")
+      if (subject < 0) err(m.path, `mirrors the subject, but the scene has none (${SUBJECT_TYPES}, or a shader with program grooves)`)
       else if (m.layer === subject) err(m.path, "the subject cannot mirror itself (it is the first subject layer)")
   }
   const warnings: string[] = []

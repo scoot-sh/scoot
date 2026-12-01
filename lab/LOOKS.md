@@ -274,7 +274,7 @@ under the bar and the windows.
 Every lab wallpaper is a scene spec rendered by the generator in
 [`src/wallpaper/`](src/wallpaper/): layered primitives (ridgelines with
 atmospheric perspective, sun and moon with halos and bands, faceted peaks,
-rock spires, forests, gnarled pines, buildings, a city skyline with lit windows, aurora, water reflections,
+rock spires, forests, gnarled pines, buildings, a city skyline with lit windows, bridges, aurora, water reflections,
 halftone, patterns, noise textures, light columns, and three WebGL layers: a
 fragment shader from a curated list of programs (the groove sun among them), a 3D terrain, and a lit 3D
 still of props in a room), colored
@@ -322,7 +322,7 @@ second or two of CPU on a 4K wallpaper change.
 
 Wallpapers that belong to no look, in [`src/scenes/`](src/scenes/): they
 name only roles, so each takes the colors of whatever look composes it. The
-ten WebGL scenes (all but Observatory and the five cities) are built on the WebGL layers and keep the signature: a subject in the
+ten WebGL scenes (all but Observatory, the five cities and Harbor bridge) are built on the WebGL layers and keep the signature: a subject in the
 right third (the default composition), a calm band under the bar. Their sky is the same four stops,
 from roles chosen to land on afterglow's own gradient (the `blue` and
 `magenta` terminal hues mixed toward the sky, `glow`, then `yellow`): under
@@ -348,13 +348,14 @@ coral.
 | **Desert city** | A low, warm city at dusk (`desert`): flat roofs and small domes, a needle tower with a lit deck beside a banded sun, dunes in front | ember dusk, black dunes | peach dusk, blue dunes | 1.16 |
 | **Riverside** | An old riverside town at dusk (`riverside`): stone rows with gables, domes and spires, a domed hall with a lantern, the river mirroring it | dark rows on the coral sky | blue-gray rows on blush | 2.04 |
 | **Alpine town** | A small town at night under a faceted mountain (`alpine`): steep gables, a slender tower with a pyramid roof, snow in front, the moon | dark gables under a gray range | pale town under a pale range | 0.52 |
+| **Harbor bridge** | A suspension bridge (`bridge`) across a bay at dusk in the right third, its deck lamps lit, the sun setting by the main tower behind two low misty ridges, all of it mirrored in still water; afterglow's four-stop sky | a black bridge and a warm lamp line on the coral and lavender sky | an ink-blue bridge on a blush sky | 2.35 |
 
 Cost is the raster budget's full-canvas passes (the budget is 8.5). The
 WebP each bakes to at 2560x1440 (`scripts/wallpapers.cjs --scenes`): Ember
 range 278 / 283 KiB, Alpenglow 267 / 187 KiB, Gridline 344 / 319 KiB, Dune
 sea 274 / 278 KiB, Mesa dusk 275 / 277 KiB, Snowfield 261 / 262 KiB, Silk
 261 / 182 KiB, Side A 376 / 370 KiB (afterglow / linen), Side B 420 / 428 KiB (416 KiB
-under hearth); Observatory 257 / 252 KiB (and 248 KiB under Nocturne, 267 KiB under Frostline). Harbor 273 / 247 KiB, Rain city 394 / 302, Desert city 153 / 152, Riverside 216 / 209, Alpine town 160 / 138.
+under hearth); Observatory 257 / 252 KiB (and 248 KiB under Nocturne, 267 KiB under Frostline). Harbor 273 / 247 KiB, Rain city 394 / 302, Desert city 153 / 152, Riverside 216 / 209, Alpine town 160 / 138, Harbor bridge 238 / 222.
 
 Side B is the first `scene3d` scene: a record player on a desk, framed so
 the deck fills the subject third and reads at thumbnail size, with the
@@ -413,6 +414,17 @@ Nocturne's own wallpaper (above), which replaced Nocturne's low-poly peaks:
 on the full default desktop the lit city under the aurora carries the open
 third far better than the peaks did, where only the aurora showed beside
 the windows.
+
+Harbor bridge is SVG only too: a suspension bridge (`bridge`) with its main
+tower in the right third. In the default desktop the main tower, the sun and
+the side span show to the right of the windows; the second tower is under
+them. `lab.critique()` reports the same issues as each look's own wallpaper
+(afterglow's bar-over-wallpaper APCA notes improve from Lc 35.6 to 39.8: the
+bar sits over the darker sky top). `lab_sweep` keeps it calm under the
+windows: 48 hangers hold afterglow's busiest layout (two columns) at a Sobel
+mean of 57 against the advisory 60, where 72 measured 65 (the comb and its
+reflection are the edges there). It ships as a library scene, not a look's
+wallpaper.
 
 Candidates rendered and left out: a full-canvas gradient mesh with a ringed
 sun (`mesh`; pleasant but generic next to afterglow's own poster sun), a 3D

@@ -6,6 +6,7 @@ import { critique, generateLook } from "../src/design"
 import { applyPreset, state } from "../src/state"
 import { PRESETS } from "../src/tokens/presets"
 import { validateSpec } from "../src/wallpaper/spec"
+import { CATALOG } from "../src/wallpaper/catalog"
 import { drawnPairs, selectedRow } from "../src/scene/drawn"
 import { buildTheme } from "../src/scene/theme"
 import { contrastRatio } from "../src/tokens/color"
@@ -66,6 +67,16 @@ describe("critique", () => {
     expect(c.issues.some((i) => i.startsWith("apca: "))).toBe(true)
     expect(c.wallpaper.subjects[0]!.visible).toBe(false)
     expect(c.issues.some((i) => i.includes("the sun at") && i.includes("covered by the window"))).toBe(true)
+  })
+  it("names every catalog subject when a scene has none, bridge and emblem included", async () => {
+    state.look.lab = { ...(state.look.lab ?? {}), "wallpaper-scene": { version: 1, seed: 1, layers: [{ type: "sky" }] } as never }
+    const c = await critique()
+    if (!c.ok) throw new Error(c.error)
+    const msg = c.issues.find((i) => i.startsWith("wallpaper: the scene has no focal subject"))!
+    // The shader is a subject only with program grooves, named after the list.
+    const subjects = CATALOG.filter((p) => p.subject && p.type !== "shader").map((p) => p.type)
+    expect(subjects).toEqual(expect.arrayContaining(["sun", "bridge", "emblem", "skyline"]))
+    expect(msg).toBe(`wallpaper: the scene has no focal subject (${subjects.join(", ")}, or a shader with program grooves: the record sun)`)
   })
   it("reports each subject on scoot's default layouts: empty, one window, two columns", async () => {
     const sun = (composition?: string) => ({ version: 1, seed: 1, ...(composition ? { composition } : {}), layers: [{ type: "sky" }, { type: "sun", r: 120, halo: 0 }] })

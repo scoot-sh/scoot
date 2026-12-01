@@ -50,6 +50,7 @@ import { STYLE_PRIMITIVES } from "./styles.ts"
 import type { NamedAnchor, Pos, SUN_ANCHOR } from "./anchors.ts"
 import { SCENE3D_PRIMITIVE } from "./gl/scene3d/prim.ts"
 import { SKYLINE } from "./places/skyline.ts"
+import { BRIDGE } from "./places/bridge.ts"
 
 // --- param kinds ------------------------------------------------------------------
 
@@ -927,6 +928,7 @@ export const CATALOG: Primitive[] = [
     render: (p, e) => `<g filter="url(#${softShadow(e.c, N(p.blur), N(p.dy), e.color(p.color), N(p.opacity))})">${e.previous}</g>`,
   },
   SKYLINE,
+  BRIDGE,
   ...GL_PRIMITIVES,
   ...STYLE_PRIMITIVES,
   ...FILTER_PRIMITIVES,
@@ -948,6 +950,13 @@ function mixHex(a: string, b: string, t: number): string {
 }
 
 export const PRIMITIVE_BY_TYPE: ReadonlyMap<string, Primitive> = new Map(CATALOG.map((p) => [p.type, p]))
+
+/**
+ * The focal-subject primitives, as messages name them: "sun, crescent, ...,
+ * bridge". The shader is one only with program grooves, so each message
+ * names it after the list.
+ */
+export const SUBJECT_TYPES = CATALOG.filter((p) => p.subject && p.type !== "shader").map((p) => p.type).join(", ")
 
 /** Whether a layer is a focal subject: its primitive's flag, or its rule for that layer (a tower is not). */
 export function isSubject(prim: Primitive | undefined, layer: Params): boolean {

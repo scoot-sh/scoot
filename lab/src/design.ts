@@ -29,6 +29,7 @@ import { exportLook } from "./tokens/toml"
 import { withSubjectPosition } from "./transition/subject"
 import { validateLook } from "./tokens/validate"
 import { svgDataUrl } from "./wallpaper/render.ts"
+import { SUBJECT_TYPES } from "./wallpaper/catalog.ts"
 import { addGrainPixels, GRAIN_SEED, sceneHash } from "./wallpaper/grain.ts"
 import { barBand, CRITIQUE_W, measure, metricIssues, type ImageMetrics } from "./critique/score"
 import { frameOf, stageOf } from "./critique/picture"
@@ -434,7 +435,7 @@ export async function critique(slot: unknown = "a"): Promise<Critique | Fail> {
     const s = subjectShown(p, coveredBy)
     return { type: p.type, x: p.x, y: p.y, visible: s.visible, shown: s.shown, covered_by: s.covered_by, hidden_in: layouts.filter((l) => !l.subjects[i]!.visible).map((l) => l.name) }
   })
-  if (spec && !subjects.length) issues.push("wallpaper: the scene has no focal subject (sun, crescent, peak, spires, building, or a shader with program grooves: the record sun)")
+  if (spec && !subjects.length) issues.push(`wallpaper: the scene has no focal subject (${SUBJECT_TYPES}, or a shader with program grooves: the record sun)`)
   const checked = spec ? validateSpec(spec) : null
   const side = checked?.spec?.composition ?? "right"
   for (const sub of subjects)
