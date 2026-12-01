@@ -11,6 +11,6 @@
     { "type": "glow", "x": "focus", "y": "horizon", "rx": 900, "ry": 340, "color": { "mix": ["yellow", "white"], "t": 0.3 }, "opacity": 0.4 },
     { "type": "sun", "x": "focus", "y": { "at": "horizon", "d": -0.08 }, "r": 110, "top": { "mix": ["white", "yellow"], "t": 0.25 }, "bottom": { "mix": ["glow", "white"], "t": 0.3 }, "halo": 2, "haloColor": "white", "haloOpacity": 0.2 },
     { "type": "ridges", "count": 3, "top": { "at": "horizon", "d": -0.06 }, "bottom": { "at": "horizon", "d": 0.12 }, "amp": 80, "roughness": 0.35, "mist": 0.5, "far": { "mix": ["far", "glow"], "t": 0.35 }, "near": "mid" },
-    { "type": "rooftop", "edge": "auto", "top": 0.82, "reach": 0.5, "props": 0.55, "watertower": true, "towerX": 0.14, "color": "near", "rim": { "mix": ["glow", "near"], "t": 0.55 }, "bulbs": { "mix": ["yellow", "white"], "t": 0.35 }, "glow": 0.55 }
+    { "type": "rooftop", "edge": "auto", "top": 0.82, "reach": 0.45, "props": 0.55, "watertower": true, "towerX": 0.95, "color": "near", "rim": { "mix": ["glow", "near"], "t": 0.55 }, "bulbs": { "mix": ["yellow", "white"], "t": 0.35 }, "glow": 0.55 }
   ]
 }

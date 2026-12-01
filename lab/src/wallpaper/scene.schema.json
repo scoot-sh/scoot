@@ -11421,7 +11421,7 @@
                 "maxLength": 200
               },
               "edge": {
-                "description": "which side the roof runs in from: auto = the side away from the focus (both for a centered composition); both leaves an opening under the focus",
+                "description": "which side the roof runs in from: auto = the edge beyond the focus, the side the default window layouts leave open (both for a centered composition); both leaves an opening under the focus",
                 "default": "auto",
                 "enum": [
                   "auto",
@@ -11536,8 +11536,8 @@
                 "type": "boolean"
               },
               "towerX": {
-                "description": "where the water tower stands; off the roof, it is mirrored across the canvas and moved onto the nearest roof",
-                "default": 0.14,
+                "description": "where the water tower stands; off the roof, it is mirrored across the canvas (so the default 0.95 stands it near the outer edge of a roof from either side), then moved whole onto the nearest roof",
+                "default": 0.95,
                 "anyOf": [
                   {
                     "type": "number",

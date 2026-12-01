@@ -1,6 +1,7 @@
 // `rooftop`: a foreground framing layer. The viewer stands on a roof: the
 // bottom of the canvas is a near silhouette of parapets along a roofline,
-// running in from one edge (or both, leaving an opening under the focus),
+// running in from one edge (auto: the edge beyond the focus, which scoot's
+// default layouts leave open) or both, leaving an opening under the focus,
 // with props standing on it: a wooden water tower on a steel stand (barrel,
 // conical cap, ladder), vent stacks, AC boxes and potted trees, and a string
 // of small warm bulbs sagging between two poles (catenary.ts).
@@ -105,11 +106,15 @@ export interface Plan {
   poles: [Pole, Pole] | null
 }
 
-/** The side `auto` resolves to: the one away from the focus (both for a centered focus). */
+/**
+ * The side `auto` resolves to: the edge beyond the focus (both for a
+ * centered focus), the side scoot's default layouts leave open, so the roof
+ * frames the subject the way a pine at the edge does.
+ */
 export function edgeOf(p: Params, comp: Composition): Edge {
   if (p.edge === "left" || p.edge === "right" || p.edge === "both") return p.edge
   const fx = comp.focus.x / comp.W
-  return fx > 0.55 ? "left" : fx < 0.45 ? "right" : "both"
+  return fx > 0.55 ? "right" : fx < 0.45 ? "left" : "both"
 }
 
 /** The roofs' x spans, design px, for an edge. */
@@ -174,7 +179,7 @@ export function rooftopPlan(p: Params, comp: Composition, y: (v: unknown) => num
     const left = 0.62 * bw
     const right = 0.74 * bw
     let cx = x(p.towerX)
-    if (!Number.isFinite(cx)) cx = 0.14 * W
+    if (!Number.isFinite(cx)) cx = 0.95 * W
     const onRoof = (c: number) => roofs.some(([a, b]) => c >= a && c <= b)
     if (!onRoof(cx)) cx = W - cx
     // Onto the nearest segment wide enough, whole.
@@ -236,6 +241,8 @@ export function rooftopPlan(p: Params, comp: Composition, y: (v: unknown) => num
     const x0 = -MARGIN + r() * (W + 2 * MARGIN - w)
     const s = holding(x0, x0 + w, 4)
     if (!s || !onCanvas(x0, x0 + w) || !free(x0, x0 + w, 14 * u)) continue
+    // A tree's crown would tangle with the bulbs: none under the cable.
+    if (kind === "tree" && poles && x0 + w > poles[0].x - 8 && x0 < poles[1].x + 8) continue
     props.push({ kind, x0, x1: x0 + w, base: s.top, top: s.top - h, a, b })
     taken.push([x0, x0 + w])
   }
@@ -255,12 +262,12 @@ export const ROOFTOP: Primitive = {
   help: "A foreground of rooftops: the viewer stands on a roof. A near silhouette of parapets along the bottom of the canvas from one edge (or both), with a wooden water tower on a steel stand, vent stacks, AC boxes, potted trees and a string of warm bulbs sagging between two poles. Frames a scene; put it last (before any filter).",
   cost: "free",
   params: {
-    edge: { kind: "enum", options: ["auto", "left", "right", "both"], default: "auto", help: "which side the roof runs in from: auto = the side away from the focus (both for a centered composition); both leaves an opening under the focus" },
+    edge: { kind: "enum", options: ["auto", "left", "right", "both"], default: "auto", help: "which side the roof runs in from: auto = the edge beyond the focus, the side the default window layouts leave open (both for a centered composition); both leaves an opening under the focus" },
     top: { kind: "pos", axis: "y", default: 0.8, help: "the roofline's height; kept in the lower 45% of the canvas, so the default 0.8 leaves the bottom fifth to the roof" },
     reach: num(0.15, 1, 0.5, "how much of the width the roof covers (both: the two roofs together; 1 runs edge to edge)"),
     props: num(0, 1, 0.5, "how many vents, AC boxes and potted trees stand on the roof (0 = a bare parapet)"),
     watertower: { kind: "bool", default: true, help: "a wooden water tower on a steel stand, with a conical cap and a ladder" },
-    towerX: { kind: "pos", axis: "x", default: 0.14, help: "where the water tower stands; off the roof, it is mirrored across the canvas and moved onto the nearest roof" },
+    towerX: { kind: "pos", axis: "x", default: 0.95, help: "where the water tower stands; off the roof, it is mirrored across the canvas (so the default 0.95 stands it near the outer edge of a roof from either side), then moved whole onto the nearest roof" },
     color: { kind: "color", default: "ground", help: "the silhouette: parapets, props, the tower, the poles and the bulbs' cable" },
     rim: { kind: "color", default: "none", optional: true, help: "a thin lit edge along the parapet tops, or none" },
     bulbs: { kind: "color", default: "glow", optional: true, help: "the string of bulbs between two poles, or none (no poles either)" },
@@ -277,7 +284,7 @@ export const ROOFTOP: Primitive = {
     return fill + edges + halo
   },
   extent: (p) => [1920 + 2 * MARGIN, tallBand(p)],
-  example: { type: "rooftop", edge: "auto", top: 0.8, reach: 0.5, props: 0.5, watertower: true, towerX: 0.14, color: "ground", rim: "none", bulbs: "glow", glow: 0.5 },
+  example: { type: "rooftop", edge: "auto", top: 0.8, reach: 0.5, props: 0.5, watertower: true, towerX: 0.95, color: "ground", rim: "none", bulbs: "glow", glow: 0.5 },
   render: (p, e) => renderRooftop(p, e),
 }
 

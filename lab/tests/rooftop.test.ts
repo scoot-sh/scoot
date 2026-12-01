@@ -102,9 +102,9 @@ describe("rooftop: rendering", () => {
     expect(g).toMatch(/<filter id="rh\d+" filterUnits="userSpaceOnUse"/)
   })
 
-  it("puts the roof on the side away from the focus with edge auto, and leaves the opening under the focus with both", () => {
-    expect(edgeOf({ edge: "auto" }, composition(defaultGeometry(), 0.72, "right"))).toBe("left")
-    expect(edgeOf({ edge: "auto" }, composition(defaultGeometry(), 0.72, "left"))).toBe("right")
+  it("puts the roof at the edge beyond the focus with edge auto, and leaves the opening under the focus with both", () => {
+    expect(edgeOf({ edge: "auto" }, composition(defaultGeometry(), 0.72, "right"))).toBe("right")
+    expect(edgeOf({ edge: "auto" }, composition(defaultGeometry(), 0.72, "left"))).toBe("left")
     expect(edgeOf({ edge: "auto" }, composition(defaultGeometry(), 0.72, "center"))).toBe("both")
     for (const side of SIDES) {
       const comp = composition(defaultGeometry(), 0.72, side)
@@ -180,7 +180,7 @@ describe("rooftop: every part touches what holds it", () => {
     expect(plan({ watertower: false }).tower).toBeNull()
   })
 
-  it("the bulb cable hangs from the two pole tops, the poles stand on the roof, and the tower is not between them", () => {
+  it("the bulb cable hangs from the two pole tops, the poles stand on the roof, and neither the tower nor a tree is between them", () => {
     let n = 0
     for (const [r, e] of cases) {
       const p = plan(r, e)
@@ -193,6 +193,7 @@ describe("rooftop: every part touches what holds it", () => {
       const [a, b] = p.poles
       expect(b.x).toBeGreaterThan(a.x)
       if (p.tower) expect(p.tower.x1 <= a.x || p.tower.x0 >= b.x).toBe(true)
+      for (const q of p.props) if (q.kind === "tree") expect(q.x1 <= a.x || q.x0 >= b.x).toBe(true)
     }
     expect(n).toBeGreaterThan(cases.length / 2)
     // In the markup: the cable path starts and ends at the pole tops.

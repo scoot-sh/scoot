@@ -259,6 +259,10 @@
 //     sea6_add 0.44-0.49, sea2_w 0.25 (warp6 beside them 0.45-0.49).
 //     GL=only N=40 SEED=33 (f162084, rebased as 014c466): max 0.54, the sea samples
 //     0.14 and 0.54.
+// rooftop (2026-12-01, 4 vCPU container, blobs8 626-753 ms raw):
+// ONLY='^rooftop|^blobs8' TYPES=rooftop N=40 SEED=8 and SEED=9: random max
+// 0.39 and 0.50 (median 0.20); rooftop_max 0.14-0.16, rooftop_left
+// 0.13-0.21, rooftop_max_w2 0.40-0.43, rooftop4 0.23-0.24.
 // What the fit changed, worst offender first: the earlier model costed only
 // blurs (pattern masks, sun bands, mist gradients and glows were free); then
 // aurora rays overlap (costed by their own area, not the curtain's box: 1.42
@@ -577,6 +581,11 @@ const FIXED = {
   bridge_max_w2: { version: 1, layers: [{ type: "bridge", span: 1200, towerHeight: 900, hangers: 200, lampStep: 6, glow: 1 }, W, W] },
   // A viaduct takes no towerHeight or hangers (refused: it draws neither).
   bridge4_w: { version: 1, layers: [...rep(4, (i) => ({ type: "bridge", kind: ["suspension", "arch", "viaduct", "suspension"][i], deck: 0.3 + i * 0.15, span: 900, ...(i === 2 ? {} : { towerHeight: 900, hangers: 200 }), lampStep: 6, glow: 1 })), W] },
+  // rooftop (places/rooftop.ts): the densest props, the halo at full, each edge, mirrored twice, stacked.
+  rooftop_max: { version: 1, layers: [{ type: "rooftop", edge: "both", top: 0.55, reach: 1, props: 1, glow: 1, rim: "glow" }] },
+  rooftop_left: { version: 1, layers: [{ type: "rooftop", edge: "left", top: 0.55, reach: 1, props: 1, glow: 1, rim: "glow" }] },
+  rooftop_max_w2: { version: 1, layers: [{ type: "rooftop", edge: "both", top: 0.55, reach: 1, props: 1, glow: 1, rim: "glow" }, W, W] },
+  rooftop4: { version: 1, layers: rep(4, (i) => ({ type: "rooftop", edge: ["left", "right", "both", "auto"][i], top: 0.55 + i * 0.1, reach: 1, props: 1, glow: 1, rim: "glow" })) },
   bridge_harbor: {
     version: 1,
     horizon: 0.7,
