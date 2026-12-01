@@ -57,7 +57,7 @@ pub mod zeroed;
 pub use alloc::LargeAlloc;
 pub use count::{CountingAlloc, count_allocations, refuse_from};
 #[cfg(feature = "locked")]
-pub use locked::LockedRegion;
+pub use locked::{LockedRegion, Protection};
 pub use shm::{ShmBuffer, ShmError};
 #[cfg(feature = "wipe")]
 pub use wipe::wipe;

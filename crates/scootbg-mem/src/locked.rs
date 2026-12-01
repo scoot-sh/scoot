@@ -6,6 +6,8 @@
 //!
 //! - `mlock`s them, so the kernel never writes them to swap;
 //! - `madvise(MADV_DONTDUMP)`s them, so a core dump leaves them out;
+//! - `madvise(MADV_WIPEONFORK)`s them, so a forked child sees zeros, not
+//!   the secret;
 //!
 //! and on drop zeroes them with volatile stores ([`crate::wipe`]), unlocks
 //! and unmaps them. A password entry's bytes and the frame built from them
@@ -18,8 +20,9 @@
 //! screen that refused to start over that would strand the user, so the
 //! region is still returned, unlocked, and [`LockedRegion::is_locked`]
 //! says so: the caller logs one warning (naming no secret) and goes on. The
-//! same holds for `MADV_DONTDUMP` ([`LockedRegion::is_dont_dump`]). Only
-//! the mapping itself failing (out of memory, address space) is an error.
+//! same holds for `MADV_DONTDUMP` and `MADV_WIPEONFORK` (before Linux
+//! 4.14): [`LockedRegion::protection`] reports all three. Only the mapping
+//! itself failing (out of memory, address space) is an error.
 //!
 //! **Not `mlockall`.** It would lock every later allocation too, and under
 //! an unprivileged 8 MiB `RLIMIT_MEMLOCK` turn ordinary allocations into
@@ -36,8 +39,8 @@
 //! still need this path as the fallback. It is the next step if the
 //! threat model ever needs it.
 //!
-//! The type holds a raw pointer and so is neither `Send` nor `Sync`: the
-//! shell apps run one thread, and a secret has no reason to cross one.
+//! The region owns its mapping uniquely, as a `Box<[u8]>` owns its block,
+//! so it is `Send` and `Sync` like one.
 
 use core::ffi::c_void;
 use core::ptr::{self, NonNull};
@@ -50,6 +53,25 @@ use crate::wipe::wipe;
 #[cfg(test)]
 mod tests;
 
+/// What the kernel granted a [`LockedRegion`]. Not a secret: a caller logs
+/// it (one warning when [`Protection::is_complete`] is false).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Protection {
+    /// `mlock` succeeded: no byte can be written to swap.
+    pub locked: bool,
+    /// `MADV_DONTDUMP` took: a core dump leaves the pages out.
+    pub dont_dump: bool,
+    /// `MADV_WIPEONFORK` took: a forked child reads zeros here.
+    pub wipe_on_fork: bool,
+}
+
+impl Protection {
+    /// Every protection took.
+    pub fn is_complete(&self) -> bool {
+        self.locked && self.dont_dump && self.wipe_on_fork
+    }
+}
+
 /// A fixed-length, page-backed byte region that is locked in RAM, left out
 /// of core dumps, and wiped and unmapped on drop. See the module docs.
 pub struct LockedRegion {
@@ -59,17 +81,26 @@ pub struct LockedRegion {
     len: usize,
     /// The mapping's length: `len` rounded up to the page size, or 0.
     map_len: usize,
-    locked: bool,
-    dont_dump: bool,
+    protection: Protection,
 }
+
+// SAFETY: the region is the only owner of its mapping (nothing else holds
+// its address; every access goes through `&self` or `&mut self`), exactly
+// as a `Box<[u8]>` owns its block, so moving it to another thread moves
+// that ownership whole, and `munmap` on drop is valid from any thread.
+unsafe impl Send for LockedRegion {}
+
+// SAFETY: `&LockedRegion` gives only `&[u8]` (shared reads of plain bytes)
+// and the flags; every write needs `&mut self`. That is `Box<[u8]>`'s
+// `Sync` argument, and it holds here for the same reason.
+unsafe impl Sync for LockedRegion {}
 
 // Prints the flags only: never the bytes (a derived `Debug` on a type
 // holding a secret is how secrets reach logs and panic messages).
 impl core::fmt::Debug for LockedRegion {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("LockedRegion")
-            .field("locked", &self.locked)
-            .field("dont_dump", &self.dont_dump)
+            .field("protection", &self.protection)
             .finish_non_exhaustive()
     }
 }
@@ -89,9 +120,13 @@ impl LockedRegion {
                 ptr: NonNull::dangling(),
                 len: 0,
                 map_len: 0,
-                // Nothing is held, so nothing can reach swap or a dump.
-                locked: true,
-                dont_dump: true,
+                // Nothing is held, so nothing can reach swap, a dump or a
+                // child.
+                protection: Protection {
+                    locked: true,
+                    dont_dump: true,
+                    wipe_on_fork: true,
+                },
             });
         }
         let page = rustix::param::page_size();
@@ -122,13 +157,20 @@ impl LockedRegion {
         // SAFETY: the same range; `MADV_DONTDUMP` sets a flag on the
         // mapping and changes no byte of it.
         let dont_dump = unsafe { madvise(mapped, map_len, Advice::LinuxDontDump) }.is_ok();
+        // SAFETY: the same range; `MADV_WIPEONFORK` sets a flag on the
+        // mapping (a child of a later `fork` gets zero pages here) and
+        // changes no byte of it in this process.
+        let wipe_on_fork = unsafe { madvise(mapped, map_len, Advice::LinuxWipeOnFork) }.is_ok();
         // Anonymous pages arrive zeroed, so there is nothing to clear here.
         Ok(Self {
             ptr,
             len,
             map_len,
-            locked,
-            dont_dump,
+            protection: Protection {
+                locked,
+                dont_dump,
+                wipe_on_fork,
+            },
         })
     }
 
@@ -160,12 +202,12 @@ impl LockedRegion {
     /// False under a low `RLIMIT_MEMLOCK` or a refusing policy: the region
     /// works the same, without that guarantee.
     pub fn is_locked(&self) -> bool {
-        self.locked
+        self.protection.locked
     }
 
-    /// Whether `MADV_DONTDUMP` took, so a core dump leaves these pages out.
-    pub fn is_dont_dump(&self) -> bool {
-        self.dont_dump
+    /// Which protections the kernel granted: lock, no-dump, wipe-on-fork.
+    pub fn protection(&self) -> Protection {
+        self.protection
     }
 
     /// Zero every byte (volatile stores, [`crate::wipe`]).
@@ -181,7 +223,7 @@ impl Drop for LockedRegion {
             return;
         }
         let start = self.ptr.as_ptr().cast::<c_void>();
-        if self.locked {
+        if self.protection.locked {
             // SAFETY: the range this region mapped and locked, which no
             // reference outlives (`&mut self`, in drop). Unmapping below
             // unlocks anyway; doing it first keeps the lock count exact if

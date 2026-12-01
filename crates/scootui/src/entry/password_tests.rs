@@ -9,7 +9,7 @@ use super::line::{
     KEY_LEFT, KEY_RETURN, KEY_RIGHT, KEY_TAB,
 };
 use super::password::{KeyOutcome, PasswordEntry, PasteError, PastePolicy};
-use super::secret::{MAX_SECRET_BYTES, SecretBuf};
+use super::secret::{MAX_SECRET_BYTES, SecretBuf, SecretStorage};
 
 #[test]
 fn password_writes_into_the_caller_slice_and_never_past_it() {
@@ -43,7 +43,7 @@ fn password_clears_to_zeros_and_drops_to_zeros() {
             password.insert_text("hunter2 hunter2"),
             InsertOutcome::Inserted
         );
-        password.move_word_left();
+        password.move_left();
         password.backspace();
         password.clear();
         // The whole slice reads zeros after clear, not just the used
@@ -113,9 +113,12 @@ fn password_edits_multibyte_and_keys_like_the_entry() {
         InsertOutcome::Inserted
     );
     password.move_home();
-    password.move_word_right();
-    assert_eq!(password.caret(), 6);
-    password.delete_word_back();
+    password.move_right();
+    password.move_right();
+    password.move_right();
+    password.move_right();
+    assert_eq!(password.caret(), 5, "four characters, five bytes");
+    password.delete();
     assert_eq!(password.secret_bytes(), "caf\u{e9}ok".as_bytes());
     assert!(password.apply_key(u32::from(b'a'), true, ""));
     assert!(password.selected_all());
@@ -134,7 +137,7 @@ fn password_keystrokes_allocate_nothing() {
     let (_, allocs) = count_allocations(|| {
         for word in ["one", "two", "three"] {
             password.insert_text(word);
-            password.move_word_left();
+            password.move_left();
             password.backspace();
             password.delete_to_start();
             password.select_all();
@@ -179,7 +182,11 @@ fn a_secret_buf_debug_prints_neither_bytes_nor_length() {
     assert!(!shown.contains("104"), "{shown}");
     assert!(!shown.contains("32"), "{shown}");
     assert!(!shown.contains('7'), "{shown}");
-    assert_eq!(shown, "SecretBuf { locked: false, .. }");
+    assert_eq!(
+        shown,
+        "SecretBuf { protection: SecretProtection { storage: Heap, locked: false, \
+         dont_dump: false, wipe_on_fork: false }, .. }"
+    );
 }
 
 #[cfg(feature = "locked-secret")]
@@ -190,7 +197,10 @@ fn a_locked_secret_buf_is_locked_where_the_kernel_allows() {
     let mut buf = SecretBuf::locked(1024);
     assert!(buf.is_locked());
     assert_eq!(buf.capacity(), 1024);
-    assert_eq!(format!("{buf:?}"), "SecretBuf { locked: true, .. }");
+    let protection = buf.protection();
+    assert_eq!(protection.storage, SecretStorage::Region);
+    assert!(protection.is_complete(), "{protection:?}");
+    assert!(!format!("{buf:?}").contains("1024"));
     let mut entry = PasswordEntry::new(SecretBuf::locked(64));
     assert_eq!(entry.insert_text("s3cret"), InsertOutcome::Inserted);
     assert_eq!(entry.secret_bytes(), b"s3cret");
@@ -366,7 +376,7 @@ fn a_paste_past_capacity_is_cut_at_a_character_boundary() {
     assert_eq!(entry.paste(b"z"), Ok(InsertOutcome::Full));
     // A run cut short after a control character still says Partial.
     let mut entry = PasswordEntry::with_paste(SecretBuf::new(3), PastePolicy::Allow);
-    assert_eq!(entry.paste(b"ab\ncd"), Ok(InsertOutcome::Partial));
+    assert_eq!(entry.paste(b"a\tbcd"), Ok(InsertOutcome::Partial));
     assert_eq!(entry.secret_bytes(), b"abc");
 }
 
@@ -605,4 +615,87 @@ fn keystrokes_and_pastes_into_a_secret_buf_allocate_nothing() {
         }
     });
     assert_eq!(allocs, 0, "a keystroke or paste must not allocate");
+}
+
+// ---- Review round: word structure, multi-line paste, protection ----
+
+#[test]
+fn ctrl_word_keys_never_stop_at_a_space() {
+    // A word move would land after "correct", telling the screen (and a
+    // shoulder) where the space is. Ctrl+Left/Right go to the ends.
+    let mut entry = PasswordEntry::new(SecretBuf::new(64));
+    entry.insert_text("correct horse battery");
+    entry.move_left();
+    assert!(entry.apply_key(KEY_LEFT, true, ""));
+    assert_eq!(entry.caret_chars(), 0, "Ctrl+Left goes home");
+    assert!(entry.apply_key(KEY_RIGHT, true, ""));
+    assert_eq!(
+        entry.caret_chars(),
+        entry.char_len(),
+        "Ctrl+Right goes to the end"
+    );
+    // Ctrl+W from the middle kills everything before the caret, not the
+    // last word.
+    entry.move_left();
+    entry.move_left();
+    assert!(entry.apply_key(u32::from(b'w'), true, ""));
+    assert_eq!(entry.secret_bytes(), b"ry");
+    assert_eq!(entry.caret_chars(), 0);
+    assert!(entry.backing_bytes()[2..].iter().all(|b| *b == 0));
+    // The control-character spelling of Ctrl+W does the same.
+    let mut entry = PasswordEntry::new(SecretBuf::new(64));
+    entry.insert_text("a b c");
+    assert!(entry.apply_key(0x17, true, ""));
+    assert!(entry.is_empty());
+}
+
+#[test]
+fn a_multi_line_paste_keeps_the_first_line_and_never_submits() {
+    let mut entry = PasswordEntry::with_paste(SecretBuf::new(64), PastePolicy::Allow);
+    // What a password manager may put on the clipboard: the password, a
+    // newline, then notes.
+    assert_eq!(
+        entry.paste(b"hunter2\nusername: me\nnotes: old"),
+        Ok(InsertOutcome::Partial)
+    );
+    assert_eq!(entry.secret_bytes(), b"hunter2");
+    assert!(entry.backing_bytes()[7..].iter().all(|b| *b == 0));
+    // A CRLF or a lone CR ends the line the same way.
+    for (paste, landed) in [
+        (&b"pw\r\nnotes"[..], &b"pw"[..]),
+        (b"pw\rnotes", b"pw"),
+        (b"pw\r\n", b"pw"),
+        (b"pw\n", b"pw"),
+    ] {
+        entry.clear();
+        let outcome = entry.paste(paste);
+        assert!(outcome.is_ok(), "{outcome:?}");
+        assert_eq!(entry.secret_bytes(), landed, "{paste:?}");
+    }
+    // Only a trailing line break: everything landed.
+    entry.clear();
+    assert_eq!(entry.paste(b"pw\r\n"), Ok(InsertOutcome::Inserted));
+    // A paste starting with a line break lands nothing (the first line is
+    // empty), and still never submits.
+    entry.clear();
+    assert_eq!(entry.paste(b"\nsecret"), Ok(InsertOutcome::Full));
+    assert!(entry.is_empty());
+}
+
+#[test]
+fn a_heap_buffer_says_heap_and_never_claims_a_protection() {
+    let buf = SecretBuf::new(16);
+    let protection = buf.protection();
+    assert_eq!(protection.storage, SecretStorage::Heap);
+    assert!(!protection.locked && !protection.dont_dump && !protection.wipe_on_fork);
+    assert!(!protection.is_complete());
+    assert!(!buf.is_locked());
+}
+
+#[test]
+fn a_secret_buf_and_its_entry_cross_threads() {
+    let mut entry = PasswordEntry::new(SecretBuf::new(16));
+    entry.insert_text("abc");
+    let entry = std::thread::spawn(move || entry).join().expect("thread");
+    assert_eq!(entry.secret_bytes(), b"abc");
 }

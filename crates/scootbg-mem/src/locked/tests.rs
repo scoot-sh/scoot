@@ -89,7 +89,11 @@ fn the_mapping_is_locked_and_left_out_of_core_dumps() {
     let mut region = LockedRegion::new(64).expect("map");
     region.as_mut_bytes()[0] = 1;
     assert!(region.is_locked());
-    assert!(region.is_dont_dump());
+    assert!(
+        region.protection().is_complete(),
+        "{:?}",
+        region.protection()
+    );
     let addr = region.as_bytes().as_ptr() as usize;
     let block = smaps_block(addr).expect("the region's mapping in smaps");
     // Printed for the record (`--no-capture`): the evidence a reviewer
@@ -101,6 +105,10 @@ fn the_mapping_is_locked_and_left_out_of_core_dumps() {
         "no `dd` (MADV_DONTDUMP) in {flags:?}"
     );
     assert!(flags.contains(&"lo"), "no `lo` (VM_LOCKED) in {flags:?}");
+    assert!(
+        flags.contains(&"wf"),
+        "no `wf` (MADV_WIPEONFORK) in {flags:?}"
+    );
     let locked_kb = field_kb(&block, "Locked:").expect("Locked: line");
     assert!(locked_kb > 0, "Locked: {locked_kb} kB");
 }
@@ -134,6 +142,25 @@ fn zero_length_maps_nothing_and_works() {
 #[test]
 fn an_overflowing_length_is_an_error_not_a_panic() {
     assert!(LockedRegion::new(usize::MAX).is_err());
+}
+
+/// The region crosses threads like a `Box<[u8]>` does.
+const _: () = {
+    const fn send_sync<T: Send + Sync>() {}
+    send_sync::<LockedRegion>();
+};
+
+#[test]
+fn a_region_moves_to_another_thread_and_back() {
+    let mut region = LockedRegion::new(8).expect("map");
+    region.as_mut_bytes().copy_from_slice(b"12345678");
+    let region = std::thread::spawn(move || {
+        assert_eq!(region.as_bytes(), b"12345678");
+        region
+    })
+    .join()
+    .expect("thread");
+    assert_eq!(region.as_bytes(), b"12345678");
 }
 
 #[test]
@@ -198,13 +225,17 @@ fn a_refused_lock_degrades_to_an_unlocked_region() {
 
             let mut region = LockedRegion::new(1024).expect("the mapping still succeeds");
             assert!(!region.is_locked(), "mlock should have been refused");
-            assert!(region.is_dont_dump(), "MADV_DONTDUMP needs no privilege");
+            let protection = region.protection();
+            assert!(protection.dont_dump, "MADV_DONTDUMP needs no privilege");
+            assert!(protection.wipe_on_fork, "MADV_WIPEONFORK needs none either");
+            assert!(!protection.is_complete());
             region.as_mut_bytes()[..6].copy_from_slice(b"secret");
             assert_eq!(&region.as_bytes()[..6], b"secret");
             let addr = region.as_bytes().as_ptr() as usize;
             let block = smaps_block(addr).expect("mapping");
             println!("degraded region smaps:\n{block}");
             assert!(!vm_flags(&block).contains(&"lo"));
+            assert!(vm_flags(&block).contains(&"wf"));
             assert_eq!(field_kb(&block, "Locked:"), Some(0));
             region.wipe();
             assert!(region.as_bytes().iter().all(|b| *b == 0));

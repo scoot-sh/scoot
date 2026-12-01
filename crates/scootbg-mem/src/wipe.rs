@@ -9,9 +9,9 @@
 //! audited `unsafe` crate, so the shell apps take no new dependency for
 //! one loop.
 //!
-//! A per-byte volatile store costs about a nanosecond: the 1 KiB a
-//! password entry holds wipes in about a microsecond, on a clear or a
-//! drop, never per frame.
+//! Volatile stores cannot be merged or vectorized: wiping the 1 KiB a
+//! password entry holds measured about 165 ns in a release build (against
+//! about 17 ns for `fill(0)`), on a clear or a drop, never per frame.
 
 use core::ptr;
 use core::sync::atomic::{Ordering, compiler_fence};

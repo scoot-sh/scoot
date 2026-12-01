@@ -126,6 +126,18 @@ fn run(argv: &[String]) -> i32 {
 /// nothing. `--prompt-only` never reads stdin (an input field with no
 /// list); `--no-run-if-empty` exits 1 without opening on empty stdin.
 fn cmd_dmenu(args: &cli::Args) -> i32 {
+    // Before any secret exists: no core dump, and no same-uid `ptrace` or
+    // `/proc/PID/mem` read, for as long as the password is held. A release
+    // build aborts on a panic without dropping (and so without wiping) the
+    // entry, so this is what covers a crash. A refusal is reported, not
+    // fatal: the prompt still works.
+    if args.password
+        && let Err(error) = dmenu::forbid_dumps()
+    {
+        warn(format_args!(
+            "scootlaunch: cannot mark the process undumpable: {error}"
+        ));
+    }
     // `--prompt-only` does not read anything from stdin (fuzzel's
     // meaning): the panel opens on no lines.
     let lines = if args.prompt_only.is_some() {

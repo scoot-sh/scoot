@@ -7,8 +7,7 @@ use scootbg_mem::wipe;
 
 use super::line::{
     InsertOutcome, KEY_BACKSPACE, KEY_DELETE, KEY_END, KEY_ESCAPE, KEY_HOME, KEY_KP_ENTER,
-    KEY_LEFT, KEY_RETURN, KEY_RIGHT, ascii_lower, next_boundary, prev_boundary, rubout_left,
-    word_left, word_right,
+    KEY_LEFT, KEY_RETURN, KEY_RIGHT, ascii_lower, next_boundary, prev_boundary,
 };
 use super::secret::{SecretBuf, SecretStore};
 
@@ -60,6 +59,15 @@ pub enum KeyOutcome {
 /// zeroed where it stood: deletes zero the freed tail, and
 /// [`PasswordEntry::clear`] and `Drop` wipe the whole store.
 ///
+/// **Drop does not run on a panic in a release build**: the workspace
+/// builds with `panic = "abort"`, so the process dies with the bytes in
+/// place. What covers that case is the process, not this type: an app that
+/// holds a secret sets `PR_SET_DUMPABLE` to 0 at start (no core dump, and
+/// no `ptrace` or `/proc/PID/mem` read by another process of the same
+/// uid), and the kernel zeroes the freed pages before any other process
+/// gets them. scootlaunch's `--password`, scootgreet and the lock screen
+/// all do.
+///
 /// What it refuses, and why:
 /// - **Copy** ([`PasswordEntry::copy_text`] is always `None`) and **IME**
 ///   ([`PasswordEntry::accepts_ime`] is false: a candidate popup would
@@ -68,7 +76,11 @@ pub enum KeyOutcome {
 /// - **Undo**: there is no history, so no earlier state of the secret
 ///   exists anywhere. Ctrl+Z and Ctrl+Shift+Z are ignored keys.
 /// - **Control characters**, typed or pasted: a pasted newline never
-///   lands and never submits.
+///   lands and never submits, and a multi-line paste keeps its first line
+///   only.
+/// - **Word structure**: Ctrl+Left and Ctrl+Right go to the start and end,
+///   and Ctrl+W deletes to the start, as GTK's and Qt's password fields
+///   do. Moving by word would show where the spaces are.
 /// - **Length beyond the dots**: the paint shows one mask per character,
 ///   and nothing public tells more. No byte length, no byte caret, and a
 ///   `Debug` that prints only whether the entry is empty.
@@ -209,10 +221,12 @@ impl<S: SecretStore> PasswordEntry<S> {
     /// buffer, which the caller wipes: this entry never sees it again).
     /// They go straight into the store: validated as UTF-8 (a last
     /// character cut short by the caller's read is dropped, anything else
-    /// invalid refuses the whole paste), control characters and newlines
-    /// stripped (so a trailing newline never submits), cut at a character
-    /// boundary at capacity. Refused unless built with
-    /// [`PastePolicy::Allow`].
+    /// invalid refuses the whole paste), **only the first line kept** (a
+    /// password manager may paste the password, a newline, then notes;
+    /// the newline never submits), other control characters stripped, cut
+    /// at a character boundary at capacity. [`InsertOutcome::Partial`]
+    /// when anything was dropped other than the one line break ending the
+    /// first line. Refused unless built with [`PastePolicy::Allow`].
     pub fn paste(&mut self, bytes: &[u8]) -> Result<InsertOutcome, PasteError> {
         if self.disabled {
             return Err(PasteError::Disabled);
@@ -228,8 +242,21 @@ impl<S: SecretStore> PasswordEntry<S> {
             }
             Err(_) => return Err(PasteError::NotUtf8),
         };
-        Ok(match self.insert_printable(text) {
-            InsertOutcome::Inserted if cut => InsertOutcome::Partial,
+        // The first line: up to the first line break (`\n`, `\r`, or the
+        // `\r\n` pair). Anything after one line break is the rest of a
+        // multi-line clipboard, never part of the password.
+        let (line, rest) = match text.find(['\n', '\r']) {
+            Some(at) => text.split_at(at),
+            None => (text, ""),
+        };
+        let rest = rest
+            .strip_prefix("\r\n")
+            .or_else(|| rest.strip_prefix('\n'))
+            .or_else(|| rest.strip_prefix('\r'))
+            .unwrap_or(rest);
+        let dropped = cut || !rest.is_empty();
+        Ok(match self.insert_printable(line) {
+            InsertOutcome::Inserted if dropped => InsertOutcome::Partial,
             outcome => outcome,
         })
     }
@@ -269,20 +296,24 @@ impl<S: SecretStore> PasswordEntry<S> {
             return false;
         }
         if ctrl {
+            // No word moves over a password: they would stop at spaces and
+            // so show where the words are. Ctrl+Left/Right go to the ends,
+            // and Ctrl+W kills to the start (GTK's and Qt's password fields
+            // do the same).
             match keysym {
                 KEY_LEFT => {
-                    self.move_word_left();
+                    self.move_home();
                     return true;
                 }
                 KEY_RIGHT => {
-                    self.move_word_right();
+                    self.move_end();
                     return true;
                 }
                 _ => {}
             }
             let lower = ascii_lower(keysym);
             if lower == u32::from(b'w') || keysym == 0x17 {
-                self.delete_word_back();
+                self.delete_to_start();
                 return true;
             }
             if lower == u32::from(b'u') || keysym == 0x15 {
@@ -334,16 +365,6 @@ impl<S: SecretStore> PasswordEntry<S> {
         self.caret = self.len;
     }
 
-    pub fn move_word_left(&mut self) {
-        self.selected_all = false;
-        self.caret = word_left(self.secret(), self.caret);
-    }
-
-    pub fn move_word_right(&mut self) {
-        self.selected_all = false;
-        self.caret = word_right(self.secret(), self.caret);
-    }
-
     pub fn backspace(&mut self) {
         if self.clear_selected() {
             return;
@@ -362,17 +383,6 @@ impl<S: SecretStore> PasswordEntry<S> {
         let next = next_boundary(self.secret(), self.caret);
         if next > self.caret {
             self.remove_range(self.caret..next);
-        }
-    }
-
-    pub fn delete_word_back(&mut self) {
-        if self.clear_selected() {
-            return;
-        }
-        let start = rubout_left(self.secret(), self.caret);
-        if start < self.caret {
-            self.remove_range(start..self.caret);
-            self.caret = start;
         }
     }
 
@@ -498,8 +508,10 @@ impl<S: SecretStore> PasswordEntry<S> {
 }
 
 impl<S: SecretStore> Drop for PasswordEntry<S> {
-    /// Zero the whole store: dropping without clearing (panic unwinding
-    /// past the login screen, an early return) leaves nothing either.
+    /// Zero the whole store: dropping without clearing (an early return,
+    /// or unwinding in a test or debug build) leaves nothing either. A
+    /// release build aborts on panic and skips this; see the type's docs
+    /// for what covers that.
     fn drop(&mut self) {
         wipe(self.store.bytes_mut());
     }

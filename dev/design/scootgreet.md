@@ -432,10 +432,15 @@ If it is ever built, it is opt-in (`programs.scoot.greeter.host = "scoot"`).
     leave copies of typed characters in freed heap. The keyboard spike records which call each
     candidate offers.
   - **Locked memory.** Each buffer is a `scootui::entry::SecretBuf::locked` (feature
-    `locked-secret`), one small `scootbg_mem::LockedRegion` apiece (one page each, so two in
-    all): mapped, `mlock`ed, `MADV_DONTDUMP`, and zeroed (volatile stores), unlocked and
-    unmapped on drop. If `mlock` is refused (a low `RLIMIT_MEMLOCK`), the buffer still works
-    and `is_locked()` is false: the greeter logs one warning, naming no secret, and goes on. In rustix 1.1, `mlock` is an
+    `locked-secret`), one `scootbg_mem::LockedRegion` apiece: its capacity rounded up to whole
+    pages, so a 1 KiB entry and a 4 KiB frame take one page each on x86 (4 KiB pages) and on
+    Asahi (16 KiB pages), and a capacity past one page takes more. Each is mapped, `mlock`ed,
+    `MADV_DONTDUMP`, `MADV_WIPEONFORK`, and zeroed (volatile stores), unlocked and unmapped on
+    drop. A protection the kernel refuses (a low `RLIMIT_MEMLOCK`) is done without: the buffer
+    still works, and `SecretBuf::protection()` says what it got (heap, heap fallback, or a
+    region with which of the three flags took). The greeter logs that once, naming no secret,
+    and goes on. A capacity past `MAX_SECRET_BYTES` (8 KiB) is clamped silently: the frame
+    writer checks `capacity()` and treats "does not fit" as an error. In rustix 1.1, `mlock` is an
     `unsafe fn` (`src/mm/mmap.rs:312` in 1.1.5), so the region is a new type in `scootbg-mem`,
     the family's one audited `unsafe` crate. It sits **behind a `locked` feature that is off by
     default**, so scootbg's release-gated binary never builds it, and the PR that adds it updates

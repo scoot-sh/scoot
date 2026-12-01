@@ -199,10 +199,9 @@ fn secret_mode_types_and_prints_while_hiding_the_type() {
     let secret = ui.secret_entry().expect("masked in secret mode");
     assert_eq!(secret.secret_bytes(), b"s3cret!");
     assert_eq!(ui.query(), "s3cret!");
-    assert_eq!(
-        ui.key(KEY_RETURN, false, ""),
-        Outcome::Print(Print::Text("s3cret!".to_string()))
-    );
+    // Enter picks the secret without copying it: the panel writes it from
+    // the entry (`DmenuUi::write_secret`).
+    assert_eq!(ui.key(KEY_RETURN, false, ""), Outcome::Print(Print::Secret));
 }
 
 /// A password prompt with a stdin list never reveals the secret through
@@ -236,8 +235,8 @@ fn secret_mode_never_filters_or_highlights_on_the_secret() {
     ui.key(0, false, "alpha");
     assert_eq!(
         ui.key(KEY_RETURN, false, ""),
-        Outcome::Print(Print::Text("alpha".to_string())),
-        "Enter prints the secret even when it equals a stdin line"
+        Outcome::Print(Print::Secret),
+        "Enter prints the secret (not a stdin line) even when they are equal"
     );
 }
 
@@ -378,4 +377,49 @@ fn bounds_hold() {
     assert_eq!(lines::MAX_LINE_BYTES, 4096);
     assert_eq!(QUERY_CAP, 4096);
     assert_eq!(SECRET_CAP, 1024);
+}
+
+/// `--password` marks the process undumpable before any secret exists.
+/// Run in a child (`--exact`): an undumpable test binary would change
+/// what its neighbours may read under `/proc/self`.
+#[test]
+fn forbid_dumps_marks_the_process_undumpable() {
+    const CHILD: &str = "SCOOTLAUNCH_DUMPABLE_CHILD";
+    let name = "dmenu::tests::forbid_dumps_marks_the_process_undumpable";
+    if std::env::var_os(CHILD).is_some() {
+        use rustix::process::{DumpableBehavior, dumpable_behavior};
+        assert_eq!(
+            dumpable_behavior().expect("PR_GET_DUMPABLE"),
+            DumpableBehavior::Dumpable,
+            "premise: a test binary starts dumpable"
+        );
+        super::forbid_dumps().expect("PR_SET_DUMPABLE");
+        assert_eq!(
+            dumpable_behavior().expect("PR_GET_DUMPABLE"),
+            DumpableBehavior::NotDumpable
+        );
+        println!("PR_GET_DUMPABLE after forbid_dumps: NotDumpable");
+        return;
+    }
+    let out = std::process::Command::new(std::env::current_exe().expect("test binary"))
+        .args([name, "--exact", "--nocapture", "--test-threads=1"])
+        .env(CHILD, "1")
+        .output()
+        .expect("re-run as a child");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "child failed: {stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(stdout.contains("1 passed"), "child ran nothing: {stdout}");
+    println!("{stdout}");
+}
+
+#[test]
+fn a_password_pick_carries_no_copy_of_the_secret() {
+    let mut ui = DmenuUi::open_secret(Vec::new(), 10, false);
+    ui.key(0, false, "s3cret!");
+    assert_eq!(ui.key(KEY_RETURN, false, ""), Outcome::Print(Print::Secret));
+    assert_eq!(ui.key(KEY_RETURN, true, ""), Outcome::Print(Print::Secret));
 }

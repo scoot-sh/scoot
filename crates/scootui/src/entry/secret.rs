@@ -23,11 +23,57 @@
 
 use super::line::MAX_ENTRY_BYTES;
 
-/// The most bytes a [`SecretBuf`] holds: a larger capacity is clamped to
-/// this. The same bound as [`Entry`](super::Entry)'s, and eight times what
-/// Linux-PAM accepts as one response (`PAM_MAX_RESP_SIZE`, 512), so a
-/// frame holding an escaped password still fits.
+/// The most bytes a [`SecretBuf`] holds. A larger capacity asked of
+/// [`SecretBuf::new`] or [`SecretBuf::locked`] is **clamped silently** to
+/// this, so a caller that needs an exact size checks
+/// [`SecretBuf::capacity`], and a frame writer handles "does not fit" as
+/// an error of its own. The same bound as [`Entry`](super::Entry)'s, and
+/// sixteen times what Linux-PAM accepts as one response
+/// (`PAM_MAX_RESP_SIZE`, 512), so a frame holding an escaped password
+/// still fits.
 pub const MAX_SECRET_BYTES: usize = MAX_ENTRY_BYTES;
+
+/// Where a [`SecretBuf`]'s bytes live.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SecretStorage {
+    /// The heap, as [`SecretBuf::new`] asks: never locked.
+    Heap,
+    /// The heap, because [`SecretBuf::locked`] could not map a region at
+    /// all (out of memory or address space).
+    HeapFallback,
+    /// A `scootbg_mem::LockedRegion` (the `locked-secret` feature), with
+    /// the flags below saying what the kernel granted.
+    Region,
+}
+
+/// What protects a [`SecretBuf`]'s bytes ([`SecretBuf::protection`]). Not a
+/// secret: when [`SecretProtection::is_complete`] is false for a buffer
+/// that asked for [`SecretBuf::locked`], the app logs this once, as it is
+/// (it names no byte of the secret).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SecretProtection {
+    pub storage: SecretStorage,
+    /// `mlock`ed: no byte is written to swap.
+    pub locked: bool,
+    /// `MADV_DONTDUMP`: a core dump leaves the bytes out.
+    pub dont_dump: bool,
+    /// `MADV_WIPEONFORK`: a forked child reads zeros.
+    pub wipe_on_fork: bool,
+}
+
+impl SecretProtection {
+    /// In a region, with every protection granted.
+    pub fn is_complete(&self) -> bool {
+        self.storage == SecretStorage::Region && self.locked && self.dont_dump && self.wipe_on_fork
+    }
+
+    const HEAP: Self = Self {
+        storage: SecretStorage::Heap,
+        locked: false,
+        dont_dump: false,
+        wipe_on_fork: false,
+    };
+}
 
 /// An owned, fixed-capacity, wiped-on-drop byte buffer for a secret. See
 /// the module docs.
@@ -36,8 +82,9 @@ pub struct SecretBuf {
 }
 
 enum Backing {
-    /// Allocated once, at exactly the capacity, never resized.
-    Heap(Box<[u8]>),
+    /// Allocated once, at exactly the capacity, never resized. `fallback`
+    /// when a locked region was asked for and could not be mapped.
+    Heap { bytes: Box<[u8]>, fallback: bool },
     #[cfg(feature = "locked-secret")]
     Locked(scootbg_mem::LockedRegion),
 }
@@ -47,25 +94,35 @@ enum Backing {
 impl core::fmt::Debug for SecretBuf {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("SecretBuf")
-            .field("locked", &self.is_locked())
+            .field("protection", &self.protection())
             .finish_non_exhaustive()
     }
 }
 
 impl SecretBuf {
-    /// `cap` zero bytes on the heap (clamped to [`MAX_SECRET_BYTES`]). The
-    /// one allocation is here; nothing later resizes it.
+    /// `cap` zero bytes on the heap, `cap` clamped silently to
+    /// [`MAX_SECRET_BYTES`] (check [`SecretBuf::capacity`]). The one
+    /// allocation is here; nothing later resizes it.
     pub fn new(cap: usize) -> Self {
+        Self::heap(cap, false)
+    }
+
+    fn heap(cap: usize, fallback: bool) -> Self {
         let cap = cap.min(MAX_SECRET_BYTES);
         Self {
-            backing: Backing::Heap(vec![0u8; cap].into_boxed_slice()),
+            backing: Backing::Heap {
+                bytes: vec![0u8; cap].into_boxed_slice(),
+                fallback,
+            },
         }
     }
 
-    /// `cap` zero bytes (clamped to [`MAX_SECRET_BYTES`]) in a locked,
-    /// never-dumped region. Never fails: if the region cannot be mapped at
-    /// all, the bytes go on the heap, and if it cannot be locked, it is
-    /// used unlocked. [`SecretBuf::is_locked`] tells which.
+    /// `cap` zero bytes (`cap` clamped silently to [`MAX_SECRET_BYTES`];
+    /// check [`SecretBuf::capacity`]) in a locked, never-dumped,
+    /// wiped-on-fork region. Never fails: if the region cannot be mapped at
+    /// all, the bytes go on the heap ([`SecretStorage::HeapFallback`]), and
+    /// a protection the kernel refuses is done without.
+    /// [`SecretBuf::protection`] tells which.
     #[cfg(feature = "locked-secret")]
     pub fn locked(cap: usize) -> Self {
         let cap = cap.min(MAX_SECRET_BYTES);
@@ -73,17 +130,37 @@ impl SecretBuf {
             Ok(region) => Self {
                 backing: Backing::Locked(region),
             },
-            Err(_) => Self::new(cap),
+            Err(_) => Self::heap(cap, true),
         }
     }
 
     /// Whether the bytes are locked in RAM (never swapped). Always false
-    /// for [`SecretBuf::new`]. Not a secret: a caller logs it.
+    /// on the heap. Not a secret: a caller logs it.
     pub fn is_locked(&self) -> bool {
+        self.protection().locked
+    }
+
+    /// Where the bytes live and what protects them. Not a secret.
+    pub fn protection(&self) -> SecretProtection {
         match &self.backing {
-            Backing::Heap(_) => false,
+            Backing::Heap { fallback, .. } => SecretProtection {
+                storage: if *fallback {
+                    SecretStorage::HeapFallback
+                } else {
+                    SecretStorage::Heap
+                },
+                ..SecretProtection::HEAP
+            },
             #[cfg(feature = "locked-secret")]
-            Backing::Locked(region) => region.is_locked(),
+            Backing::Locked(region) => {
+                let granted = region.protection();
+                SecretProtection {
+                    storage: SecretStorage::Region,
+                    locked: granted.locked,
+                    dont_dump: granted.dont_dump,
+                    wipe_on_fork: granted.wipe_on_fork,
+                }
+            }
         }
     }
 
@@ -97,7 +174,7 @@ impl SecretBuf {
     /// display these.
     pub fn as_bytes(&self) -> &[u8] {
         match &self.backing {
-            Backing::Heap(bytes) => bytes,
+            Backing::Heap { bytes, .. } => bytes,
             #[cfg(feature = "locked-secret")]
             Backing::Locked(region) => region.as_bytes(),
         }
@@ -107,7 +184,7 @@ impl SecretBuf {
     /// writer fills.
     pub fn as_mut_bytes(&mut self) -> &mut [u8] {
         match &mut self.backing {
-            Backing::Heap(bytes) => bytes,
+            Backing::Heap { bytes, .. } => bytes,
             #[cfg(feature = "locked-secret")]
             Backing::Locked(region) => region.as_mut_bytes(),
         }
@@ -127,6 +204,16 @@ impl Drop for SecretBuf {
         self.clear();
     }
 }
+
+// A secret buffer and the entry over it may live in state a worker thread
+// owns, under every feature set: the locked region is `Send + Sync` like the
+// `Box<[u8]>` it replaces, and this fails to compile the day it is not.
+const _: () = {
+    const fn send_sync<T: Send + Sync>() {}
+    send_sync::<SecretBuf>();
+    send_sync::<super::PasswordEntry>();
+    send_sync::<super::PasswordEntry<&'static mut [u8]>>();
+};
 
 pub(super) mod sealed {
     /// The storage operations a [`PasswordEntry`](super::super::PasswordEntry)

@@ -320,8 +320,17 @@ scootgreet:
   Ctrl+W, Ctrl+U, Ctrl+A select-all. Clipboard paste (`wl_data_device`) in the
   launcher, and on a password field only when its caller builds it with
   `PastePolicy::Allow` (a lock screen, for a password manager); the default refuses. A
-  password paste is validated as UTF-8, stripped of control characters (a pasted newline
-  never submits) and cut at capacity. A password field always refuses copy, and has no undo.
+  password paste is validated as UTF-8, keeps its first line only (a password manager may
+  paste the password, a newline, then notes; the newline never submits), is stripped of
+  other control characters and is cut at capacity. A password field always refuses copy, and
+  has no undo. It has no word moves either: Ctrl+Left and Ctrl+Right go to the start and the
+  end, and Ctrl+W deletes to the start, as GTK's and Qt's password fields do, since stopping
+  at spaces would show where the words are.
+- **A crash with a secret held**: release builds use `panic = "abort"`, so no drop runs and
+  the entry is not wiped. Every app that holds a secret (scootlaunch's `--password`,
+  scootgreet, the lock screen) therefore sets `PR_SET_DUMPABLE` to 0 at start (rustix's
+  safe `set_dumpable_behavior`): no core dump, and no `ptrace` or `/proc/PID/mem` read by
+  another process of the same uid. The kernel zeroes the freed pages before reuse.
 - **Password mode**: draws a fixed glyph per character (or a fixed-width
   dot row that does not leak length, as an option), and keeps the buffer in a
   fixed allocation that is never resized, so no copy of the secret is left in freed heap.
@@ -330,7 +339,9 @@ scootgreet:
   for `unsafe`) on clear and on drop. scootgreet's is `SecretBuf::locked` (feature
   `locked-secret`), in a locked, never-dumped page from `scootbg-mem`
   ([scootgreet.md](scootgreet.md#security-model)); scootlaunch's `--password` prompt uses
-  the heap `SecretBuf::new`. The fixed-width dot row is not built yet.
+  the heap `SecretBuf::new`, and on Enter writes the bytes straight from the entry to
+  stdout's fd (no `String`, no `Stdout` buffer) and clears it. The fixed-width dot row is
+  not built yet.
 - Key repeat: a `timerfd` armed on press of a repeatable key and disarmed on release
   or focus loss. Rate and delay come from `repeat_info`; a rate of 0 means no repeat.
   At idle it costs zero wakeups (no timer exists).

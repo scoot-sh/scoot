@@ -92,4 +92,4 @@ pub use paint::{
     paint_selector,
 };
 pub use password::{KeyOutcome, PasswordEntry, PasteError, PastePolicy};
-pub use secret::{MAX_SECRET_BYTES, SecretBuf, SecretStore};
+pub use secret::{MAX_SECRET_BYTES, SecretBuf, SecretProtection, SecretStorage, SecretStore};

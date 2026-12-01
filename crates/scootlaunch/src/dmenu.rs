@@ -27,6 +27,8 @@ pub mod lines;
 #[cfg(test)]
 mod tests;
 
+use std::io;
+use std::os::fd::AsFd;
 use std::time::{Duration, Instant};
 
 use scootui::entry::{Entry, KEY_TAB, List, PasswordEntry, SecretBuf};
@@ -130,6 +132,20 @@ pub enum Outcome {
 pub enum Print {
     Line(usize),
     Text(String),
+    /// The `--password` entry's secret. It carries no copy: the bytes
+    /// stay in the entry until [`DmenuUi::write_secret`] writes them
+    /// straight to the output and clears it, so no `String` ever holds
+    /// them.
+    Secret,
+}
+
+/// `PR_SET_DUMPABLE` 0, for `--password` before any secret exists: no
+/// core dump (release builds abort on a panic, so no drop wipes the
+/// entry then), and no `ptrace` or `/proc/PID/mem` read by another
+/// process of the same uid. Failure is reported, never fatal.
+pub fn forbid_dumps() -> io::Result<()> {
+    rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)?;
+    Ok(())
 }
 
 /// The query entry, plain or masked. The masked entry owns its
@@ -172,8 +188,12 @@ impl EntryKind {
 /// and leaves no copy in freed heap: it draws `*` per character,
 /// refuses copy, paste and IME,
 /// never logs the secret (its `Debug` is redacted), and is wiped on
-/// drop, so an early return or an unwinding panic leaves no secret
-/// behind. There is no `Debug` on this type either. Password mode is
+/// drop, so an early return leaves no secret behind (a release build
+/// aborts on a panic without dropping; `--password` sets
+/// `PR_SET_DUMPABLE` 0 first, [`forbid_dumps`], so that leaves no core
+/// dump and no same-uid reader). Enter prints through
+/// [`DmenuUi::write_secret`], never through a `String`. There is no
+/// `Debug` on this type either. Password mode is
 /// always list-less ([`DmenuUi::open_secret`]): the list never ranks,
 /// highlights or selects on the secret, and no folded copy of it is made.
 pub struct DmenuUi {
@@ -306,6 +326,29 @@ impl DmenuUi {
             .unwrap_or("")
     }
 
+    /// The typed text as a pick: an owned copy for a plain query, and
+    /// [`Print::Secret`] (no copy at all) for a password.
+    fn typed(&self) -> Print {
+        match &self.entry {
+            EntryKind::Plain(entry) => Print::Text(entry.text().to_owned()),
+            EntryKind::Secret(_) => Print::Secret,
+        }
+    }
+
+    /// Writes the password and a newline to `out` with no copy and no
+    /// buffer in between (`out` is stdout's fd: `std`'s `Stdout` would
+    /// keep the bytes in its own heap buffer), then clears the entry,
+    /// whether or not the write succeeded. A plain entry writes nothing.
+    pub fn write_secret(&mut self, out: impl AsFd) -> io::Result<()> {
+        let EntryKind::Secret(secret) = &mut self.entry else {
+            return Ok(());
+        };
+        let written =
+            write_all_fd(&out, secret.secret_bytes()).and_then(|()| write_all_fd(&out, b"\n"));
+        secret.clear();
+        written
+    }
+
     /// Feeds one decoded key: `keysym` from the seat, `ctrl` whether
     /// Control is held (the app's own tracking off the modifiers mask),
     /// `text` what the seat decoded (possibly empty).
@@ -320,13 +363,13 @@ impl DmenuUi {
                 if self.entry.is_empty() {
                     return Outcome::Ignored;
                 }
-                return Outcome::Print(Print::Text(self.entry.text().to_owned()));
+                return Outcome::Print(self.typed());
             }
             return match self.selected_line() {
                 Some(line) => Outcome::Print(Print::Line(line)),
                 None if self.only_match => Outcome::Ignored,
                 None if self.entry.is_empty() => Outcome::Ignored,
-                None => Outcome::Print(Print::Text(self.entry.text().to_owned())),
+                None => Outcome::Print(self.typed()),
             };
         }
         if keysym == KEY_TAB {
@@ -521,4 +564,18 @@ fn build_rows(lines: &[String]) -> Vec<Row> {
         });
     }
     rows
+}
+
+/// `write(2)` until `bytes` is all written: no userspace buffer, retrying
+/// an interrupted or short write.
+fn write_all_fd(fd: &impl AsFd, mut bytes: &[u8]) -> io::Result<()> {
+    while !bytes.is_empty() {
+        match rustix::io::write(fd, bytes) {
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Ok(n) => bytes = bytes.get(n..).unwrap_or(&[]),
+            Err(rustix::io::Errno::INTR) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(())
 }

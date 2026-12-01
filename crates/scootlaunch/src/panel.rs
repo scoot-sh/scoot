@@ -582,6 +582,19 @@ fn run_panel(
     pump.drive(app, text, look)
 }
 
+/// The exit a dmenu pick ends the panel with: the line, its index or the
+/// typed text, newline-terminated, or, for `--password`, the marker that
+/// writes the secret from the entry itself ([`Exit::PrintSecret`]).
+fn dmenu_exit(print: DmenuPrint, index: bool, dui: &DmenuUi) -> Exit {
+    let output = match print {
+        DmenuPrint::Secret => return Exit::PrintSecret,
+        DmenuPrint::Text(text) => text,
+        DmenuPrint::Line(line) if index => format!("{line}"),
+        DmenuPrint::Line(line) => dui.line(line).unwrap_or("").to_string(),
+    };
+    Exit::Print(format!("{output}\n"))
+}
+
 /// The exit: what the drive ended with.
 enum Exit {
     /// A pick or run text: launched on the way out (the token, the
@@ -591,6 +604,10 @@ enum Exit {
     /// A dmenu pick: printed on the way out (the line, its index, or
     /// the typed text), never launched.
     Print(String),
+    /// A `--password` pick: the entry's secret, written on the way out
+    /// straight from the entry to stdout's fd
+    /// ([`DmenuUi::write_secret`]), so no `String` ever holds it.
+    PrintSecret,
     /// A windows pick: the window's number, activated on the way out once
     /// the panel is gone.
     Activate(usize),
@@ -1258,12 +1275,7 @@ impl App {
                 DmenuOutcome::Changed => self.dirty = true,
                 DmenuOutcome::Print(print) => {
                     let index = self.dmenu.as_ref().is_some_and(|spec| spec.index);
-                    let output = match print {
-                        DmenuPrint::Text(text) => text,
-                        DmenuPrint::Line(line) if index => format!("{line}"),
-                        DmenuPrint::Line(line) => dui.line(line).unwrap_or("").to_string(),
-                    };
-                    self.exit = Some(Exit::Print(format!("{output}\n")));
+                    self.exit = Some(dmenu_exit(print, index, dui));
                 }
                 DmenuOutcome::Cancelled => self.exit = Some(Exit::Dismiss),
             },
@@ -2102,6 +2114,7 @@ impl Pump {
                 Exit::Closed => return self.finish(app, 1, Some(Exit::Closed)),
                 Exit::Failed => return self.finish(app, 1, Some(Exit::Failed)),
                 Exit::Print(text) => return self.finish(app, 0, Some(Exit::Print(text))),
+                Exit::PrintSecret => return self.finish(app, 0, Some(Exit::PrintSecret)),
                 // The panel fades while the keyboard is released, then
                 // the window is activated from `finish`, once the panel
                 // is gone. Whatever closed the fading panel, the pick
@@ -2344,6 +2357,15 @@ impl Pump {
         };
         app.destroy_live();
         self.queue.flush().ok();
+        // The password goes out before `app` (and the entry in it) is
+        // dropped: written from the entry to stdout's fd, then cleared.
+        let secret_written = match (&exit, &mut app.model) {
+            (Some(Exit::PrintSecret), Model::Dmenu(dui)) => {
+                let stdout = std::io::stdout().lock();
+                Some(dui.write_secret(&stdout))
+            }
+            _ => None,
+        };
         drop(app);
         let Pump {
             queue, mut windows, ..
@@ -2386,6 +2408,16 @@ impl Pump {
                     warn(format_args!("scootlaunch: cannot write the pick: {error}"));
                     1
                 }
+            },
+            Some(Exit::PrintSecret) => match secret_written {
+                Some(Ok(())) => 0,
+                Some(Err(error)) => {
+                    warn(format_args!(
+                        "scootlaunch: cannot write the password: {error}"
+                    ));
+                    1
+                }
+                None => 1,
             },
             Some(Exit::Failed) | None => code,
         }
@@ -2697,14 +2729,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
                             match dui.click(row) {
                                 DmenuOutcome::Print(print) => {
                                     let index = app.dmenu.as_ref().is_some_and(|spec| spec.index);
-                                    let output = match print {
-                                        DmenuPrint::Text(text) => text,
-                                        DmenuPrint::Line(line) if index => format!("{line}"),
-                                        DmenuPrint::Line(line) => {
-                                            dui.line(line).unwrap_or("").to_string()
-                                        }
-                                    };
-                                    app.exit = Some(Exit::Print(format!("{output}\n")));
+                                    app.exit = Some(dmenu_exit(print, index, dui));
                                 }
                                 DmenuOutcome::Cancelled => app.exit = Some(Exit::Dismiss),
                                 DmenuOutcome::Ignored | DmenuOutcome::Changed => {}
@@ -2834,6 +2859,8 @@ mod dmenu_staged_tests;
 mod padding_tests;
 #[cfg(test)]
 mod round_tests;
+#[cfg(test)]
+mod secret_print_tests;
 #[cfg(test)]
 mod shrink_tests;
 #[cfg(test)]

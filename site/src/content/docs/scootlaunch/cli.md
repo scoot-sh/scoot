@@ -78,7 +78,11 @@ order — the writer's order, with no frecency to break it.
 next argument. `--prompt-only` is an input field with no list: stdin
 is not read at all (a password or WiFi-key prompt reading from
 `/dev/null`). `--password` masks the entry with `*`; the secret is written to stdout
-only on Enter, never logged, and wiped when the panel closes.
+only on Enter, never logged, and wiped when the panel closes. The process is
+marked undumpable while it runs, so a crash leaves no core dump with the
+secret in it. Paste is refused, and Ctrl+Left, Ctrl+Right and Ctrl+W act on
+the whole entry (start, end, delete to the start) rather than by word, so
+nothing shows where the spaces are.
 `--password` also hides the list, as `--prompt-only` does, so stdin
 lines are never filtered or highlighted on the secret and Enter prints
 what was typed. `--no-run-if-empty` exits 1 without
