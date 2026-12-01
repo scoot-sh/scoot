@@ -15,10 +15,12 @@ use super::url::sanitize;
 /// on stdin, and when stdin closes (scoot returned, or was killed by a
 /// signal, Ctrl-C included) kill that group if it is still registered and
 /// remove the scratch directory. `$1` is the directory; it is an argument,
-/// never spliced into the script.
-const WATCHDOG: &str = r#"last=0
+/// never spliced into the script. `kill -s KILL`, not `kill -KILL`: dash
+/// (`/bin/sh` on Debian and Ubuntu) rejects `kill -KILL -- -PGID` with
+/// "Illegal number", which left git running there.
+pub(super) const WATCHDOG: &str = r#"last=0
 while read -r pg; do last=$pg; done
-if [ "$last" -gt 0 ] 2>/dev/null; then kill -KILL -- "-$last" 2>/dev/null; fi
+if [ "$last" -gt 0 ] 2>/dev/null; then kill -s KILL -- "-$last" 2>/dev/null; fi
 rm -rf -- "$1""#;
 
 /// A private scratch directory, removed when dropped, with a watchdog

@@ -25,6 +25,7 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'crates/**/Cargo.toml'
+      - 'crates/*/fuzz/Cargo.lock'
       - 'deny.toml'
       - 'scripts/vendor-release.sh'
       - 'nix/dev-shell.nix'
@@ -37,6 +38,7 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'crates/**/Cargo.toml'
+      - 'crates/*/fuzz/Cargo.lock'
       - 'deny.toml'
       - 'scripts/vendor-release.sh'
       - 'nix/dev-shell.nix'
@@ -121,7 +123,11 @@ jobs:
   # RustSec advisories (plus yanked and unmaintained). Fetches the
   # advisory DB, so it needs the network; runs on dependency changes
   # and on the weekly schedule above. Two accepted risks are recorded
-  # in deny.toml with reasons; anything new fails here.
+  # in deny.toml with reasons; anything new fails here. Each fuzz crate
+  # is its own workspace with its own lockfile, which the root check
+  # never reads, so each is checked too, against the same deny.toml.
+  # `--locked`: a lockfile that no longer matches its manifest fails
+  # rather than being re-resolved and scanned as something else.
   advisories:
     name: RustSec advisories (cargo-deny)
     runs-on: ubuntu-latest
@@ -133,4 +139,11 @@ jobs:
 
       - name: cargo deny check advisories
         shell: nix develop --command bash -euo pipefail {0}
-        run: cargo deny check advisories
+        run: |
+          failed=0
+          for manifest in Cargo.toml crates/*/fuzz/Cargo.toml; do
+            echo "::group::$manifest"
+            cargo deny --locked --manifest-path "$manifest" check advisories || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"

@@ -517,7 +517,12 @@ fn tiled_rects(world: &World) -> Vec<(WindowId, Rect)> {
         .collect()
 }
 
-fn assert_invariants(world: &World) {
+/// Checks every invariant, and returns how many tiled `active_strip`
+/// entries had their width and place compared against the arrangement, so a
+/// caller can tell that comparison ran rather than passing vacuously (it
+/// skips fullscreen, maximized and floating columns, and an empty strip has
+/// none to compare).
+fn assert_invariants(world: &World) -> usize {
     let mut placed = world.unplaced.clone();
     for output in &world.outputs {
         // Whatever a platform reported, an output's usable area is always a
@@ -604,6 +609,7 @@ fn assert_invariants(world: &World) {
     // the whole output or the usable area instead, so only their width is
     // a share of the view).
     let mut strip = Vec::new();
+    let mut strip_entries_checked = 0;
     for output in &world.outputs {
         let summary = world
             .active_strip(output.id, &mut strip)
@@ -640,6 +646,7 @@ fn assert_invariants(world: &World) {
                 "strip place of {:?}",
                 entry.window
             );
+            strip_entries_checked += 1;
         }
     }
     // The drawing order reorders floating windows; it must neither lose nor
@@ -880,6 +887,7 @@ fn assert_invariants(world: &World) {
             }
         }
     }
+    strip_entries_checked
 }
 
 #[test]
@@ -901,6 +909,9 @@ fn random_sequences_keep_the_tree_consistent() {
     // evict → switch → restore shape is known to have been exercised
     // rather than passing vacuously.
     let (mut evict_steps, mut restore_steps) = (0, 0);
+    // And for `active_strip`: tiled strip entries whose width and place
+    // were compared against the arrangement.
+    let mut strip_entries = 0;
     for seed in 1..=24 {
         let mut rng = Rng(seed);
         let mut world = World::new(config());
@@ -939,10 +950,11 @@ fn random_sequences_keep_the_tree_consistent() {
                     transfers += 1;
                 }
             }
-            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| assert_invariants(&world)))
-                .is_err()
-            {
-                panic!("invariant broken with seed {seed} at step {step}");
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                assert_invariants(&world)
+            })) {
+                Ok(checked) => strip_entries += checked,
+                Err(_) => panic!("invariant broken with seed {seed} at step {step}"),
             }
             if let Some((before, what)) = focus_before {
                 assert_eq!(
@@ -1030,6 +1042,10 @@ fn random_sequences_keep_the_tree_consistent() {
     assert!(
         evict_steps > 500,
         "only {evict_steps} steps evicted an output"
+    );
+    assert!(
+        strip_entries > 100_000,
+        "only {strip_entries} active_strip entries were compared"
     );
     assert!(
         restore_steps > 500,

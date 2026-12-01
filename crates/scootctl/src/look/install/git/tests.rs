@@ -867,6 +867,86 @@ fn the_watchdog_stops_git_and_removes_the_directory_when_scoot_dies() {
     assert!(!dir.exists(), "the watchdog left {}", dir.display());
 }
 
+/// The watchdog is plain `sh`, which is dash on Debian and Ubuntu (and on
+/// CI's runners as `/bin/sh`) but bash in the dev shell, so the unit above
+/// proves only whichever `sh` is first on PATH. This runs the script under
+/// every shell the box has. Dash refused `kill -KILL -- -PGID` ("Illegal
+/// number: -"), so a killed scoot left git running there.
+#[test]
+fn the_watchdog_script_kills_the_group_under_every_shell_present() {
+    use std::io::Write as _;
+    use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
+    let on_path = |name: &str| {
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+            .map(|dir| dir.join(name))
+            .find(|path| path.is_file())
+    };
+    let mut shells: Vec<PathBuf> = Vec::new();
+    for shell in [
+        on_path("sh"),
+        Some(PathBuf::from("/bin/sh")),
+        on_path("dash"),
+        Some(PathBuf::from("/bin/dash")),
+        on_path("bash"),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let Ok(real) = std::fs::canonicalize(&shell) else {
+            continue;
+        };
+        if !shells.contains(&real) {
+            shells.push(real);
+        }
+    }
+    assert!(!shells.is_empty(), "no shell to run the watchdog under");
+    for shell in &shells {
+        let base = tempfile::tempdir().expect("a base");
+        let dir = base.path().join("scratch");
+        std::fs::create_dir(&dir).expect("a scratch dir");
+        let mut git = Command::new("sleep")
+            .arg("300")
+            .process_group(0)
+            .spawn()
+            .expect("a stand-in git");
+        let mut watchdog = Command::new(shell)
+            .arg("-c")
+            .arg(super::scratch::WATCHDOG)
+            .arg("scoot-look-watchdog")
+            .arg(&dir)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .expect("the watchdog runs");
+        let mut stdin = watchdog.stdin.take().expect("a pipe");
+        writeln!(stdin, "{}", git.id()).expect("the group is registered");
+        drop(stdin);
+        watchdog.wait().expect("the watchdog finishes");
+        // The watchdog has exited, so its signal is already sent; allow
+        // only for delivery. A survivor is stopped here, but as a failure.
+        let started = std::time::Instant::now();
+        let status = loop {
+            if let Some(status) = git.try_wait().expect("git can be polled") {
+                break Some(status);
+            }
+            if started.elapsed() > Duration::from_secs(5) {
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        if status.is_none() {
+            let _ = git.kill();
+            let _ = git.wait();
+        }
+        assert_eq!(
+            status.and_then(|status| status.signal()),
+            Some(9),
+            "{}: git was not killed",
+            shell.display()
+        );
+        assert!(!dir.exists(), "{}: the directory stayed", shell.display());
+    }
+}
+
 /// The runner, not just `Scratch`, must hand git's group to the watchdog:
 /// the unit above registers by hand and so cannot see the call deleted.
 /// Git leads its own group (its pid is its group id), so the first id

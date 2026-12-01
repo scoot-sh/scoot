@@ -17,7 +17,16 @@
 # RustSec advisories (vulnerabilities, yanked versions, unmaintained
 # crates). Checked on every Cargo.lock/manifest change and weekly, so a
 # vulnerable dependency is a visible red, not a surprise.
+#
+# The same check runs against every fuzz crate's own lockfile
+# (crates/*/fuzz/Cargo.lock, each its own workspace).
 [advisories]
+# Unsound advisories on any dependency, not only on direct dependencies of
+# workspace members (cargo-deny's default, "workspace"). A fuzz crate's
+# only workspace member is the harness, so under the default every real
+# dependency is transitive and an unsound one (RUSTSEC-2026-0486 on rustix
+# was one) would pass unreported.
+unsound = "all"
 ignore = [
     # paste 1.0.15 (RUSTSEC-2024-0436, unmaintained): a proc-macro used by
     # pixman, so compile-time only with no runtime exposure. Upstream is

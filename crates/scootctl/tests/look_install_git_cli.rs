@@ -120,6 +120,29 @@ fn hang_child_main() {
     let _ = run(&["install", "ssh://git@example.com/a/b.git"]);
 }
 
+/// Whether `pid` has exited: no such process, or a zombie (an orphaned
+/// helper is reparented to a reaper that may never reap it, as in a
+/// container whose init does not).
+///
+/// On Linux this reads `/proc/PID/stat` directly rather than running `ps`:
+/// no fork and exec per poll, and no dependency on a tool a minimal box may
+/// lack.
+#[cfg(target_os = "linux")]
+fn process_gone(pid: u32) -> bool {
+    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        return true;
+    };
+    // `PID (COMM) STATE ...`: COMM may hold spaces and parentheses, so the
+    // state is the first field after the last `)`.
+    let state = stat
+        .rsplit_once(')')
+        .and_then(|(_, rest)| rest.split_whitespace().next())
+        .unwrap_or_else(|| panic!("an unparsable /proc/{pid}/stat: {stat:?}"));
+    matches!(state, "Z" | "X" | "x")
+}
+
+/// Elsewhere (macOS has no `/proc`), `ps`.
+#[cfg(not(target_os = "linux"))]
 fn process_gone(pid: u32) -> bool {
     let out = std::process::Command::new("ps")
         .args(["-o", "stat=", "-p", &pid.to_string()])

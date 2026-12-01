@@ -113,6 +113,8 @@ use smithay::utils::{Logical, Physical, Point, Rectangle, Size, Transform};
 use super::output_clip::to_output_local;
 
 mod focus_tint;
+#[cfg(test)]
+mod ring_damage;
 use super::rounded::fringe::{FringeCache, FringeIds, FringeImages, FringeKey};
 use super::rounded::mask::{CornerMask, CornerMasks, CornerProfile};
 use super::rounded::{
