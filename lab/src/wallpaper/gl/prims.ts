@@ -14,7 +14,7 @@ import { box, CANVAS, COST, span } from "../cost.ts"
 import { f } from "../svg.ts"
 import type { ColorRef } from "../palette.ts"
 import type { GrooveDisc, ShaderJob, TerrainJob } from "./jobs.ts"
-import { PROGRAM_EVALS, PROGRAM_HELP, PROGRAMS, type Program } from "./programs.ts"
+import { BLENDS, PROGRAM_EVALS, PROGRAM_HELP, PROGRAMS, type Blend, type Program } from "./programs.ts"
 import { checkLight, HOUR_LIGHT, HOURS, presetNote, resolveLight, type HourLight } from "./light.ts"
 import { checkShape, resolveShape, SHAPE_AMP, SHAPE_PARAMS, SHAPES, shapeNoiseEvals, shapeNote, type Shape, type ShapeParam } from "./shapes.ts"
 
@@ -34,6 +34,29 @@ export function shaderEvals(p: Params): number {
   if (p.program === "grooves") return e.fixed * discShare(p)
   const inside = e.perOctave * N(p.octaves) + (e.area ?? 0) + (e.perDensity ?? 0) * N(p.density ?? RAIN.density) + (e.perStreak ?? 0) * N(p.streaks ?? RAIN.streaks)
   return e.fixed + inside * span(p.top, p.bottom) * span(p.left ?? 0, p.right ?? 1)
+}
+
+/** The share of the output size a shader layer draws at (its `resolution`, 1 when unset). */
+export const RESOLUTIONS = [1, 0.5, 0.25] as const
+
+/**
+ * A shader layer's bitmap size for an output: `resolution` of each side,
+ * rounded, never below 1 px. The embed stretches it over the whole output.
+ */
+export function bitmapSize(out: { w: number; h: number }, resolution: number): { w: number; h: number } {
+  const r = RESOLUTIONS.includes(resolution as (typeof RESOLUTIONS)[number]) ? resolution : 1
+  return { w: Math.max(1, Math.round(out.w * r)), h: Math.max(1, Math.round(out.h * r)) }
+}
+
+/**
+ * A shader layer's raster cost: the bitmap (COST.gl, whatever its
+ * resolution: the readback and the paint over the canvas stay), its draw
+ * (evaluations per pixel, times the share of the pixels drawn,
+ * resolution squared), and for `add` the blended composite.
+ */
+export function shaderRaster(p: Params): number {
+  const r = RESOLUTIONS.includes(N(p.resolution) as (typeof RESOLUTIONS)[number]) ? N(p.resolution) : 1
+  return COST.gl + COST.shaderEval * r * r * shaderEvals(p) + (p.blend === "add" ? COST.add : 0)
 }
 
 /**
@@ -159,18 +182,24 @@ function grooveDisc(p: Params, e: Env): GrooveDisc {
   }
 }
 
-/** Embed a bitmap (or nothing yet) in the layer's place. */
-export function embed(e: Env, url: string | null): string {
+/**
+ * Embed a bitmap (or nothing yet) in the layer's place, stretched over the
+ * canvas (a bitmap drawn below the output size is upscaled smoothly by the
+ * rasterizer). `add` adds its light to what is behind it: the bitmap's
+ * pixels are premultiplied with alpha at their brightest channel
+ * (programs.ts), so plus-lighter gives dst + rgb.
+ */
+export function embed(e: Env, url: string | null, blend: Blend = "normal"): string {
   if (url === null) return ""
   const id = e.c.uid("gl")
   e.c.defs.push(`<image id="${id}" href="${url}" x="0" y="0" width="${e.c.W}" height="${f(e.c.H)}" preserveAspectRatio="none"/>`)
-  return `<use href="#${id}"/>`
+  return blend === "add" ? `<use href="#${id}" style="mix-blend-mode:plus-lighter"/>` : `<use href="#${id}"/>`
 }
 
 export const GL_PRIMITIVES: Primitive[] = [
   {
     type: "shader",
-    help: `A fragment-shader field over the canvas or a band of it, from a curated program: ${PROGRAMS.map((p) => `${p}: ${PROGRAM_HELP[p]}`).join("; ")}. Colors are a ramp of roles. Seeded and deterministic; drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 2 GL layers.`,
+    help: `A fragment-shader field over the canvas or a band of it, from a curated program: ${PROGRAMS.map((p) => `${p}: ${PROGRAM_HELP[p]}`).join("; ")}. Colors are a ramp of roles. Seeded and deterministic; drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 3 GL layers.`,
     cost: "moderate",
     gl: true,
     // A subject only as the groove sun; subjectWhen describes the rule for an agent.
@@ -206,6 +235,18 @@ export const GL_PRIMITIVES: Primitive[] = [
       tracks: g(int(0, 6, 4, "grooves: track gaps, bands of smooth vinyl at seeded radii")),
       sheen: g(num(0, 1, 0.5, "grooves: the bow-tie highlight's strength (0: none)")),
       sheenAngle: g(num(-180, 180, 35, "grooves: the direction the bow-tie runs through the center, degrees counterclockwise from the right")),
+      blend: { kind: "enum", options: BLENDS, default: "normal", help: "normal: paint over the layers behind; add: add its light to them (dark parts change nothing, bright parts brighten: aurora, glints, glow)", late: true },
+      resolution: {
+        kind: "number",
+        min: 0.25,
+        max: 1,
+        default: 1,
+        steps: RESOLUTIONS,
+        help: "draw at this share of the output size (1, 0.5 or 0.25) and stretch it smoothly: softer, and the draw costs resolution squared (for soft fields such as clouds and mist)",
+        late: true,
+      },
+      sunX: { kind: "pos", axis: "x", default: "sun", sun: true, help: "where the light comes from, for programs that light their field: sun (the default) is the scene's first sun, crescent or sun emblem layer, else where a default sun stands", late: true },
+      sunY: { kind: "pos", axis: "y", default: "sun", sun: true, help: "the light's height (sun: as sunX)", late: true },
     },
     check: (p) => {
       const l = p.left
@@ -215,18 +256,18 @@ export const GL_PRIMITIVES: Primitive[] = [
     elements: () => 2,
     // The blocking GL draw (in noise evaluations: the program's fixed
     // shading over the whole canvas, its octaves over the band; grooves'
-    // shading over its disc's box) and its bitmap: read back, decoded,
-    // painted over the canvas.
-    raster: (p) => COST.gl + COST.shaderEval * shaderEvals(p),
+    // shading over its disc's box), times the share of the pixels drawn,
+    // and its bitmap: read back, decoded, painted over the canvas.
+    raster: shaderRaster,
     example: { type: "shader", program: "warp", colors: ["sky-top", "sky-mid", "horizon", "glow"], scale: 2.4, warp: 0.9, octaves: 4, bottom: "horizon", feather: 160 },
     render: (p, e) => {
-      const fr = e.frame
+      const size = bitmapSize(e.frame, N(p.resolution))
       const job: ShaderJob = {
         kind: "shader",
         W: e.c.W,
         H: e.c.H,
-        w: fr.w,
-        h: fr.h,
+        w: size.w,
+        h: size.h,
         seed: e.seed,
         program: p.program as Program,
         colors: (p.colors as unknown[]).map(e.color),
@@ -237,7 +278,8 @@ export const GL_PRIMITIVES: Primitive[] = [
         stretch: N(p.stretch),
         contrast: N(p.contrast),
         lines: N(p.lines),
-        lineWidth: N(p.lineWidth) * (fr.w / 1920),
+        // Px of the bitmap: a contour line keeps its width on the output.
+        lineWidth: N(p.lineWidth) * (size.w / 1920),
         top: e.y(p.top),
         bottom: e.y(p.bottom),
         // Left and right only when named, rain's own params only for rain: an
@@ -245,16 +287,19 @@ export const GL_PRIMITIVES: Primitive[] = [
         ...(p.left !== undefined ? { left: e.x(p.left) } : {}),
         ...(p.right !== undefined ? { right: e.x(p.right) } : {}),
         feather: N(p.feather),
-        ...(p.program === "rain" ? { horizon: e.c.horizon, density: N(p.density ?? RAIN.density), size: N(p.size ?? RAIN.size), streaks: N(p.streaks ?? RAIN.streaks) } : {}),
+        ...(p.program === "rain" ? { density: N(p.density ?? RAIN.density), size: N(p.size ?? RAIN.size), streaks: N(p.streaks ?? RAIN.streaks) } : {}),
         opacity: N(p.opacity),
+        blend: p.blend === "add" ? "add" : "normal",
+        sun: [e.x(p.sunX), e.y(p.sunY)],
+        horizon: e.y("horizon"),
       }
       if (p.program === "grooves") job.disc = grooveDisc(p, e)
-      return embed(e, e.gl(job))
+      return embed(e, e.gl(job), job.blend)
     },
   },
   {
     type: "terrain3d",
-    help: "A 3D heightfield seen from a low camera (three.js): seeded land (mountains of ridged noise, dunes, mesas or a snowfield) flattened into plains near the camera and carved into a valley toward a point on screen, shaded solid, as a wireframe grid or with contour lines, lit from one side and fading into fog at the horizon. Its sky is transparent, so the layers before it show above the land. Drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 2 GL layers.",
+    help: "A 3D heightfield seen from a low camera (three.js): seeded land (mountains of ridged noise, dunes, mesas or a snowfield) flattened into plains near the camera and carved into a valley toward a point on screen, shaded solid, as a wireframe grid or with contour lines, lit from one side and fading into fog at the horizon. Its sky is transparent, so the layers before it show above the land. Drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 3 GL layers.",
     cost: "expensive",
     gl: true,
     params: {

@@ -21,6 +21,19 @@
 // is the bake's (scripts/bake.cjs): WebGL on SwiftShader (refused otherwise,
 // before any GL job), the 2D canvas on the CPU. CHROME names a Chromium
 // binary if Playwright's own is not installed. Exits 1 on any difference.
+//
+// Before the scenes it checks what the shader programs share
+// (src/wallpaper/gl/programs.ts), in the same browser:
+//   - the prelude's gnoiseD returns gnoise's value and a gradient that
+//     matches central differences, and fbmD does the same for fbm (rendered
+//     to a float target over a grid of points, the worst errors printed);
+//     and what gnoiseD costs next to gnoise (informational);
+//   - a density program (tests/fixtures/gl-programs.ts) writes valid
+//     premultiplied pixels (rgb <= alpha), with the blend `add` alpha at the
+//     brightest channel, at resolution 1 and 0.5, the same bytes twice;
+//   - the bake's rasterizer composites an embed with
+//     mix-blend-mode:plus-lighter as dst + src (the `add` blend) and a
+//     half-size bitmap stretched over the canvas.
 
 const crypto = require("node:crypto")
 const fs = require("node:fs")
@@ -98,6 +111,7 @@ async function main() {
     }
   }
   const t0 = Date.now()
+  const checks = await sharedChecks(bundle, { renderSpec, defaultGeometry, validateSpec, derivePalette })
   const [a, b] = await run(2)
   const [c] = await run(1)
   const f = fingerprint
@@ -111,7 +125,220 @@ async function main() {
     if (!same) console.log(`  same browser: ${JSON.stringify(b.get(key))}\n  fresh browser: ${JSON.stringify(c.get(key))}`)
   }
   console.log(bad ? `\nFAIL: ${bad} of ${a.size} differ` : `\nok: ${a.size} scene/look pairs, byte-identical across 3 renders (2 in one browser, 1 in a fresh one), ${((Date.now() - t0) / 1000).toFixed(1)} s`)
-  process.exit(bad ? 1 : 0)
+  if (checks) console.log(`FAIL: ${checks} shared check(s) above`)
+  process.exit(bad || checks ? 1 : 0)
+}
+
+// --- what the programs share -------------------------------------------------------
+
+// The prelude's noise against itself: every pixel of a 512x512 float target
+// is a point (spread over many cells, negative ones too), and writes the
+// worst-case errors as its four channels.
+const NOISE_MAIN = `
+const float H = 1e-3;
+const float HF = 5e-4;
+vec2 fd(vec2 x, float h, bool octaves) {
+  vec2 xp = x + vec2(h, 0.0), xm = x - vec2(h, 0.0), yp = x + vec2(0.0, h), ym = x - vec2(0.0, h);
+  if (octaves) return vec2((fbm(xp) - fbm(xm)) / (xp.x - xm.x), (fbm(yp) - fbm(ym)) / (yp.y - ym.y));
+  return vec2((gnoise(xp) - gnoise(xm)) / (xp.x - xm.x), (gnoise(yp) - gnoise(ym)) / (yp.y - ym.y));
+}
+void main() {
+  vec2 x = (gl_FragCoord.xy - 256.0) * 0.0573 + vec2(0.31, -0.17);
+  vec3 n = gnoiseD(x);
+  vec2 dn = fd(x, H, false);
+  vec3 m = fbmD(x * 0.25);
+  vec2 dm = fd(x * 0.25, HF, true);
+  outColor = vec4(abs(n.x - gnoise(x)), length(n.yz - dn) / (1.0 + length(dn)), abs(m.x - fbm(x * 0.25)), length(m.yz - dm) / (1.0 + length(dm)));
+}`
+
+// The same loop over gnoise or gnoiseD, for their relative cost.
+const COST_MAIN = (fn) => `
+void main() {
+  vec2 x = gl_FragCoord.xy * 0.0137;
+  float s = 0.0;
+  for (int i = 0; i < 24; i++) {
+    ${fn === "gnoise" ? "s += gnoise(x);" : "vec3 d = gnoiseD(x); s += d.x + 1e-3 * d.y;"}
+    x = x * 1.31 + vec2(0.7, 1.9);
+  }
+  outColor = vec4(s * 0.01 + 0.5);
+}`
+
+async function sharedChecks(bundle, { renderSpec, defaultGeometry, validateSpec, derivePalette }) {
+  const P = await import("../src/wallpaper/gl/programs.ts")
+  const { FOG_FIXTURE } = await import("../tests/fixtures/gl-programs.ts")
+  // PRELUDE + SHADER_HEAD, without SHADER_MAIN (which needs shade()).
+  const whole = P.programSource({ body: "", output: "color" })
+  const prelude = whole.slice(0, whole.indexOf("\nvoid main()"))
+  let failed = 0
+  // The bake's browser: refused without WebGL2 on SwiftShader.
+  const { browser, page } = await open()
+  try {
+    await page.addScriptTag({ content: bundle })
+    // 1. gnoiseD and fbmD.
+    const noise = await page.evaluate(
+      ({ src, costG, costD }) => {
+        const c = document.createElement("canvas")
+        const gl = c.getContext("webgl2")
+        if (!gl) return { error: "no WebGL2" }
+        if (!gl.getExtension("EXT_color_buffer_float")) return { error: "no EXT_color_buffer_float" }
+        const compile = (frag) => {
+          const prog = gl.createProgram()
+          for (const [type, text] of [
+            [gl.VERTEX_SHADER, "#version 300 es\nin vec2 pos; void main() { gl_Position = vec4(pos, 0.0, 1.0); }"],
+            [gl.FRAGMENT_SHADER, "#version 300 es\n" + frag],
+          ]) {
+            const sh = gl.createShader(type)
+            gl.shaderSource(sh, text)
+            gl.compileShader(sh)
+            if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh))
+            gl.attachShader(prog, sh)
+          }
+          gl.bindAttribLocation(prog, 0, "pos")
+          gl.linkProgram(prog)
+          if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog))
+          gl.useProgram(prog)
+          gl.uniform1ui(gl.getUniformLocation(prog, "uSeed"), 12345)
+          gl.uniform1i(gl.getUniformLocation(prog, "uOctaves"), 6)
+          return prog
+        }
+        const buf = gl.createBuffer()
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
+        gl.enableVertexAttribArray(0)
+        gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+        const target = (format, w, h) => {
+          const rb = gl.createRenderbuffer()
+          gl.bindRenderbuffer(gl.RENDERBUFFER, rb)
+          gl.renderbufferStorage(gl.RENDERBUFFER, format, w, h)
+          const fb = gl.createFramebuffer()
+          gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
+          gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, rb)
+          gl.viewport(0, 0, w, h)
+        }
+        try {
+          target(gl.RGBA32F, 512, 512)
+          compile(src)
+          gl.drawArrays(gl.TRIANGLES, 0, 3)
+          const px = new Float32Array(512 * 512 * 4)
+          gl.readPixels(0, 0, 512, 512, gl.RGBA, gl.FLOAT, px)
+          const worst = [0, 0, 0, 0]
+          let nan = 0
+          for (let i = 0; i < px.length; i++) {
+            if (!Number.isFinite(px[i])) nan++
+            else worst[i & 3] = Math.max(worst[i & 3], px[i])
+          }
+          // Cost: 24 calls a pixel over 1920x1080, median of 5 after a warm-up.
+          target(gl.RGBA8, 1920, 1080)
+          const one = new Uint8Array(4)
+          const time = (frag) => {
+            compile(frag)
+            const ms = []
+            for (let k = 0; k < 6; k++) {
+              const t = performance.now()
+              gl.drawArrays(gl.TRIANGLES, 0, 3)
+              gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, one)
+              ms.push(performance.now() - t)
+            }
+            return ms.slice(1).sort((a, b) => a - b)[2]
+          }
+          return { worst, nan, gnoiseMs: time(costG), gnoiseDMs: time(costD) }
+        } catch (e) {
+          return { error: String(e.message ?? e) }
+        } finally {
+          gl.getExtension("WEBGL_lose_context")?.loseContext()
+        }
+      },
+      { src: prelude + NOISE_MAIN, costG: prelude + COST_MAIN("gnoise"), costD: prelude + COST_MAIN("gnoiseD") },
+    )
+    if (noise.error) {
+      console.log(`FAIL  noise check: ${noise.error}`)
+      failed++
+    } else {
+      const [v, g, fv, fg] = noise.worst
+      // Values: the same expression, so equal but for the compiler's
+      // freedom (fused multiply-adds). Gradients, relative to 1 + |gradient|:
+      // float32 differences bound how close they can get (measured on
+      // SwiftShader: gnoiseD 5.1e-4; fbmD 3.5e-3 at HF 5e-4, its best step,
+      // the sixth octave's argument rounding below it, curvature above),
+      // while a wrong term (a swapped fade derivative, an untransposed
+      // octave matrix) measured 2.8 to 3.6.
+      const ok = v <= 1e-6 && g <= 2e-3 && fv <= 1e-6 && fg <= 1e-2 && noise.nan === 0
+      if (!ok) failed++
+      console.log(
+        `${ok ? "ok  " : "FAIL"}  gnoiseD over 262144 points: |value - gnoise| <= ${v.toExponential(2)}, gradient vs central differences <= ${g.toExponential(2)} (relative); fbmD (6 octaves): |value - fbm| <= ${fv.toExponential(2)}, gradient <= ${fg.toExponential(2)}; non-finite ${noise.nan}`,
+      )
+      console.log(`      cost at 1920x1080, 24 calls a pixel: gnoise ${noise.gnoiseMs.toFixed(1)} ms, gnoiseD ${noise.gnoiseDMs.toFixed(1)} ms (${(noise.gnoiseDMs / noise.gnoiseMs).toFixed(2)}x)`)
+    }
+
+    // 2. A density program's pixels, normal and add, full and half resolution.
+    const pal = derivePalette({ background: "#14161c", foreground: "#e6e1d6", accent: "#e0a458", polarity: "dark" })
+    for (const blend of ["normal", "add"])
+      for (const resolution of [1, 0.5]) {
+        const v = validateSpec({ version: 1, seed: 5, layers: [{ type: "sun" }, { type: "shader", program: "warp", colors: ["far", "horizon", "glow"], scale: 3, octaves: 5, blend, resolution, top: "bar", feather: 120 }] })
+        if (!v.spec) throw new Error(v.errors.join("; "))
+        const job = renderSpec(v.spec, pal, defaultGeometry(1920, 1080), { w: 1920, h: 1080 }).gl.jobs[0]
+        const r = await page.evaluate(
+          ({ job, fixture, add }) => {
+            const stats = () => {
+              const px = window.scootGl.jobPixels(job, fixture)
+              let h = 0x811c9dc5
+              let over = 0
+              let notMax = 0
+              let lit = 0
+              for (let i = 0; i < px.length; i += 4) {
+                const m = Math.max(px[i], px[i + 1], px[i + 2])
+                if (m > px[i + 3]) over++
+                if (add && px[i + 3] !== m) notMax++
+                if (px[i + 3] > 0) lit++
+                h = Math.imul(h ^ (px[i] | (px[i + 1] << 8) | (px[i + 2] << 16) | (px[i + 3] << 24)), 0x01000193) >>> 0
+              }
+              return { hash: h.toString(16), over, notMax, lit, n: px.length / 4 }
+            }
+            return [stats(), stats()]
+          },
+          { job, fixture: FOG_FIXTURE, add: blend === "add" },
+        )
+        const [x, y] = r
+        const ok = x.hash === y.hash && x.over === 0 && x.notMax === 0 && x.lit > 0 && x.lit < x.n && x.n === job.w * job.h
+        if (!ok) failed++
+        console.log(
+          `${ok ? "ok  " : "FAIL"}  density fixture, ${blend}, resolution ${resolution} (${job.w}x${job.h}): ${x.over} px with rgb above alpha${blend === "add" ? `, ${x.notMax} px with alpha not the brightest channel` : ""}, ${((100 * x.lit) / x.n).toFixed(1)}% covered, rgba ${x.hash} ${x.hash === y.hash ? "twice" : `then ${y.hash}`}`,
+        )
+      }
+
+    // 3. The bake's composite: plus-lighter adds, a half-size bitmap stretches.
+    const comp = await page.evaluate(async () => {
+      // A 2x2 bitmap of premultiplied (64, 64, 64, 64): white at a quarter.
+      const src = document.createElement("canvas")
+      src.width = 2
+      src.height = 2
+      const sx = src.getContext("2d")
+      sx.fillStyle = "rgba(255,255,255,0.25)"
+      sx.fillRect(0, 0, 2, 2)
+      const url = src.toDataURL("image/png")
+      const raster = async (style) => {
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8" viewBox="0 0 8 8"><defs><image id="b" href="${url}" x="0" y="0" width="8" height="8" preserveAspectRatio="none"/></defs><rect width="8" height="8" fill="#404040"/><use href="#b"${style}/></svg>`
+        const img = new Image()
+        img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg)
+        await img.decode()
+        const c = document.createElement("canvas")
+        c.width = 8
+        c.height = 8
+        const ctx = c.getContext("2d")
+        ctx.drawImage(img, 0, 0)
+        return [...ctx.getImageData(4, 4, 1, 1).data]
+      }
+      return { add: await raster(' style="mix-blend-mode:plus-lighter"'), normal: await raster("") }
+    })
+    // add: 0x40 + 0x40 = 0x80; normal: 0x40 + 0x40 * 0.75 = 0x70 (a level either way for the PNG's rounding).
+    const near = (px, v) => px.slice(0, 3).every((c) => Math.abs(c - v) <= 1) && px[3] === 255
+    const okComp = near(comp.add, 0x80) && near(comp.normal, 0x70)
+    if (!okComp) failed++
+    console.log(`${okComp ? "ok  " : "FAIL"}  composite in the bake's rasterizer: add ${JSON.stringify(comp.add)} (want 128), normal ${JSON.stringify(comp.normal)} (want 112)`)
+  } finally {
+    await closeBrowser(browser)
+  }
+  return failed
 }
 
 main().catch((e) => {

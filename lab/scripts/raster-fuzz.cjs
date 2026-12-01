@@ -190,6 +190,26 @@
 // N=60 SEED=12: median 0.06, p90 0.15, max 0.18; skyline_rain_max 0.12,
 // _desert_max 0.14, _riverside_max 0.10, _alpine_max 0.11, _rain_w 0.21,
 // skyline_harbor 0.21, skyline_max 0.09.
+// Shader enablers, recorded 2026-12-01 (4 vCPU container, other agents'
+// browsers running beside it, load 1.5-2.9; headless Chrome, WebGL on
+// SwiftShader; blobs8 578-617 ms raw), at d077d7c (before the rebase
+// onto the caustics removal and the style layers):
+//   GL=only N=60 SEED=21: ratio median 0.26, p90 0.50, max 0.75 (#9, 2
+//     shaders, 13 glows and a mirror). GL fixed cases 0.16-0.56: warp6 0.43,
+//     warp6_half 0.29, warp6_quarter 0.17, mesh1_quarter 0.16, warp6_add
+//     0.48, mesh1_add_quarter 0.30, gl3_shaders (three shaders) 0.38. COST.gl
+//     stays 1.4 (the NNLS cross-check fits 0.10-0.34 on this box: an upper
+//     bound for the 8 vCPU box it was set on). An interleaved A/B (9 and 11
+//     runs) put the add composite at +41-46 ms over a full-size bitmap
+//     (0.62 of a pass) and +16 ms over a quarter-size one, so COST.add is
+//     0.65; the draw at resolution 0.5 and 0.25 measured 0.34 and 0.09 of the
+//     full draw (a canvas resize included), inside the r^2 term plus the
+//     fixed part.
+//   GL=cap CAP_RUNS=3: two against three GL layers at 1080p and 4K (past
+//     LIMITS.gl): ratios 0.19-0.55, pixels the same on every run; the third
+//     layer's peak resident memory over the whole browser was at most about
+//     150 MiB at 4K and 40 MiB at 1080p. LIMITS.gl went from 2 to 3
+//     (dev/benches/lab-gl-layers/).
 // What the fit changed, worst offender first: the earlier model costed only
 // blurs (pattern masks, sun bands, mist gradients and glows were free); then
 // aurora rays overlap (costed by their own area, not the curtain's box: 1.42
@@ -221,7 +241,7 @@ const URL_ = process.argv[2] ?? "http://localhost:5423/"
 const N = Number(process.env.N ?? 300)
 const SEED = Number(process.env.SEED ?? 1)
 const RATIO_MAX = Number(process.env.RATIO_MAX ?? 1.25)
-// GL=only: random specs that each hold one or two GL layers (spliced into
+// GL=only: random specs that each hold one to LIMITS.gl GL layers (spliced into
 // a random stack), for calibrating the GL terms.
 const GL_ONLY = process.env.GL === "only"
 // GL=framing: a joint random search over a terrain's framing (camera
@@ -248,6 +268,13 @@ const GL_SCENE3D = process.env.GL === "scene3d"
 // TYPES=skyline,sky: random stacks draw only these primitives (water is
 // spliced in as always), for calibrating one primitive's terms.
 const TYPES = (process.env.TYPES ?? "").split(",").filter(Boolean)
+// GL=cap: scenes with two and three GL layers, past LIMITS.gl (each layer
+// validated alone, so the cap does not refuse them), at 1080p and 4K: the
+// raster ratio, the browser's peak resident memory while drawing and
+// rasterizing them, and whether two renders give the same pixels. It
+// measures whether the cap can rise; it changes nothing. CAP_RUNS (default
+// 3) is how many times each case is measured.
+const GL_CAP = process.env.GL === "cap"
 
 const rep = (n, f) => Array.from({ length: n }, (_, i) => f(i))
 // scene3d rooms the fixed cases share: a desk under a window, a near
@@ -438,6 +465,86 @@ const FIXED = {
       { type: "water", y: "horizon", mirror: 0.5, ripple: 7 },
     ],
   },
+  // A shader drawn below the output size (the eval term times resolution
+  // squared; the bitmap's fixed part stays), and the add blend's group.
+  warp6_half: { version: 1, layers: [{ type: "shader", program: "warp", octaves: 6, resolution: 0.5 }] },
+  warp6_quarter: { version: 1, layers: [{ type: "shader", program: "warp", octaves: 6, resolution: 0.25 }] },
+  mesh1_quarter: { version: 1, layers: [{ type: "shader", program: "mesh", octaves: 1, resolution: 0.25 }] },
+  warp6_add: { version: 1, layers: [{ type: "sky" }, { type: "shader", program: "warp", octaves: 6, blend: "add" }] },
+  mesh1_add_quarter: { version: 1, layers: [{ type: "sky" }, { type: "shader", program: "mesh", octaves: 1, blend: "add", resolution: 0.25 }] },
+  // Three GL layers at the budget: two shaders drawn small and a terrain.
+  gl3_budget: {
+    version: 1,
+    layers: [
+      { type: "shader", program: "warp", octaves: 6, resolution: 0.25, bottom: "horizon" },
+      { type: "terrain3d", detail: 120, octaves: 5 },
+      { type: "shader", program: "mesh", octaves: 2, resolution: 0.25, blend: "add", top: "bar", bottom: 0.5, opacity: 0.5 },
+    ],
+  },
+  gl3_shaders: {
+    version: 1,
+    layers: [
+      { type: "shader", program: "warp", octaves: 6, resolution: 0.5 },
+      { type: "shader", program: "contours", octaves: 6, resolution: 0.25 },
+      { type: "shader", program: "mesh", octaves: 3, resolution: 0.5, blend: "add" },
+    ],
+  },
+  shader2_half_w2: { version: 1, layers: [{ type: "shader", program: "warp", octaves: 6, resolution: 0.5 }, { type: "shader", program: "contours", octaves: 6, resolution: 0.5, blend: "add" }, W, W] },
+}
+
+// GL=cap: two GL layers against three (validated one layer at a time).
+const CAP = {
+  shaders2: [{ type: "sky" }, { type: "shader", program: "warp", octaves: 5, bottom: "horizon", feather: 160 }, { type: "ridges" }, { type: "shader", program: "mesh", octaves: 2, top: "horizon", opacity: 0.6 }],
+  shaders3: [
+    { type: "sky" },
+    { type: "shader", program: "warp", octaves: 5, bottom: "horizon", feather: 160 },
+    { type: "ridges" },
+    { type: "shader", program: "mesh", octaves: 2, top: "horizon", opacity: 0.6 },
+    { type: "shader", program: "warp", octaves: 4, top: "bar", bottom: 0.4, blend: "add", opacity: 0.5 },
+  ],
+  shaders3_half: [
+    { type: "sky" },
+    { type: "shader", program: "warp", octaves: 5, bottom: "horizon", feather: 160, resolution: 0.5 },
+    { type: "ridges" },
+    { type: "shader", program: "mesh", octaves: 2, top: "horizon", opacity: 0.6, resolution: 0.5 },
+    { type: "shader", program: "warp", octaves: 4, top: "bar", bottom: 0.4, blend: "add", opacity: 0.5, resolution: 0.5 },
+  ],
+  mix2: [{ type: "sky" }, { type: "shader", program: "warp", octaves: 5, bottom: "horizon", feather: 160 }, { type: "terrain3d", detail: 220 }],
+  mix3: [
+    { type: "sky" },
+    { type: "shader", program: "warp", octaves: 5, bottom: "horizon", feather: 160 },
+    { type: "terrain3d", detail: 220 },
+    { type: "shader", program: "warp", octaves: 4, top: 0.55, bottom: 0.8, feather: 80, opacity: 0.7, resolution: 0.5 },
+  ],
+}
+
+/** Resident memory of a process's descendants (not itself), in MiB (Linux /proc). */
+function treeRss(root) {
+  const fs = require("fs")
+  const kids = new Map()
+  for (const d of fs.readdirSync("/proc")) {
+    if (!/^\d+$/.test(d)) continue
+    try {
+      const stat = fs.readFileSync(`/proc/${d}/stat`, "utf8")
+      const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1])
+      if (!kids.has(ppid)) kids.set(ppid, [])
+      kids.get(ppid).push(Number(d))
+    } catch {
+      /* gone */
+    }
+  }
+  let kb = 0
+  const walk = (pid) => {
+    try {
+      const m = /VmRSS:\s+(\d+)/.exec(fs.readFileSync(`/proc/${pid}/status`, "utf8"))
+      if (m && pid !== root) kb += Number(m[1])
+    } catch {
+      /* gone */
+    }
+    for (const k of kids.get(pid) ?? []) walk(k)
+  }
+  walk(root)
+  return kb / 1024
 }
 
 // --- in the page --------------------------------------------------------------------
@@ -465,9 +572,11 @@ async function pageSetup() {
   // One raster of a validated spec at `seed`: its GL layers' draws (timed,
   // each after its program compiled once), then decode, then time drawImage
   // plus a one-pixel readback (which forces the draw).
-  const once = async (spec, seed) => {
+  const once = async (spec, seed, size, hash) => {
     const full = { ...spec, seed }
-    let r = R.renderSpec(full, pal, geo)
+    const w = size?.w ?? 1920
+    const h = size?.h ?? 1080
+    let r = R.renderSpec(full, pal, geo, size)
     let glMs = 0
     if (r.gl.jobs.length) {
       const bitmaps = new Map()
@@ -476,16 +585,25 @@ async function pageSetup() {
         glMs += d.ms
         bitmaps.set(J.jobKey(job), await G.encodeCanvas(d.canvas))
       }
-      r = R.renderSpec(full, pal, geo, undefined, undefined, (job) => bitmaps.get(J.jobKey(job)) ?? null)
+      r = R.renderSpec(full, pal, geo, size, undefined, (job) => bitmaps.get(J.jobKey(job)) ?? null)
     }
     const img = new Image()
     img.src = R.svgDataUrl(r.svg)
     await img.decode()
-    ctx.clearRect(0, 0, 1920, 1080)
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w
+      canvas.height = h
+    }
+    ctx.clearRect(0, 0, w, h)
     const t = performance.now()
     ctx.drawImage(img, 0, 0)
     ctx.getImageData(0, 0, 1, 1)
-    return glMs + performance.now() - t
+    const ms = glMs + performance.now() - t
+    if (!hash) return ms
+    const px = new Uint32Array(ctx.getImageData(0, 0, w, h).data.buffer)
+    let a = 0x811c9dc5
+    for (let i = 0; i < px.length; i++) a = Math.imul(a ^ px[i], 0x01000193) >>> 0
+    return { ms, hash: a.toString(16) }
   }
   // The cost-term features: the score with one COST coefficient at 1, the rest 0.
   const keys = Object.keys(C.COST)
@@ -512,6 +630,18 @@ async function pageSetup() {
       const v = S.validateSpec(spec)
       return { ok: !!v.spec, raster: v.raster, errors: v.errors.slice(0, 3), spec: v.spec }
     },
+    // GL=cap: layers normalized one at a time (the GL cap does not apply),
+    // scored with the validator's own sum; one raster at `size`, hashed.
+    capScene: (layers) => {
+      const out = []
+      for (const l of layers) {
+        const v = S.validateSpec({ version: 1, seed: 1, layers: [l] })
+        if (!v.spec) return { error: v.errors.join("; ") }
+        out.push(v.spec.layers[0])
+      }
+      return { spec: { version: 1, seed: 1, grain: 0, horizon: 0.72, pin: {}, layers: out }, raster: Math.round(S.rasterCost(out) * 100) / 100 }
+    },
+    capOnce: (spec, size) => once(spec, spec.seed, size, true),
     measure: async (spec, runs = 3) => {
       const v = S.validateSpec(spec)
       const full = v.spec ?? spec
@@ -541,6 +671,7 @@ async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, li
     switch (def.kind) {
       case "number":
       case "int": {
+        if (def.steps) return pick(def.steps)
         let v = e ? (rnd() < 0.5 ? def.min : def.max) : def.min + rnd() * (def.max - def.min)
         if (def.kind === "int") v = Math.round(v)
         return v
@@ -692,10 +823,10 @@ async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, li
       const one = layer(t, true)
       layers = rep(1 + Math.floor(rnd() * 24), () => (rnd() < 0.7 ? { ...one } : layer(t, true)))
     }
-    // GL=only: one or two GL layers at extreme params, anywhere in the stack.
+    // GL=only: one to LIMITS.gl GL layers at extreme params, anywhere in the stack.
     if (glOnly) {
       layers = layers.filter((l) => !glTypes.includes(l.type)).slice(0, Math.floor(rnd() * 8))
-      for (let g = rnd() < 0.5 ? 1 : 2; g > 0; g--) layers.splice(Math.floor(rnd() * (layers.length + 1)), 0, layer(pick(glTypes), rnd() < 0.7))
+      for (let g = 1 + Math.floor(rnd() * S.LIMITS.gl); g > 0; g--) layers.splice(Math.floor(rnd() * (layers.length + 1)), 0, layer(pick(glTypes), rnd() < 0.7))
     }
     // STYLE=only: one or two style layers anywhere in the stack (a linework after a land layer).
     if (styleOnly) {
@@ -765,6 +896,12 @@ async function main() {
       return gl ? gl.getParameter(d ? d.UNMASKED_RENDERER_WEBGL : gl.RENDERER) : "none"
     }),
   )
+
+  if (GL_CAP) {
+    await capRun(page, browser, measure)
+    await browser.close()
+    return
+  }
 
   console.log("\nfixed cases:")
   const fixed = []
@@ -853,6 +990,50 @@ async function main() {
   console.log(bad.length || over.length ? `\nFAIL: ${bad.length} samples and ${over.length} fixed cases over the bound` : "\nok: every sample within the bound")
   await browser.close()
   process.exit(bad.length || over.length ? 1 : 0)
+}
+
+/** GL=cap: each CAP scene at 1080p and 4K, between two references. */
+async function capRun(page, browser, measure) {
+  // The browser is this process's child: every process under this one but itself.
+  void browser
+  const root = process.pid
+  const runs = Number(process.env.CAP_RUNS ?? 3)
+  console.log(`\nGL=cap: ${runs} runs a case; memory is the browser's whole process tree (resident, MiB), sampled every 10 ms`)
+  for (const [name, layers] of Object.entries(CAP)) {
+    const scene = await page.evaluate((l) => window.__fuzz.capScene(l), layers)
+    if (scene.error) throw new Error(`${name}: ${scene.error}`)
+    const gl = layers.filter((l) => l.type === "shader" || l.type === "terrain3d").length
+    for (const size of [
+      { w: 1920, h: 1080 },
+      { w: 3840, h: 2160 },
+    ]) {
+      const ratios = []
+      const ms = []
+      const peaks = []
+      const hashes = new Set()
+      for (let k = 0; k < runs; k++) {
+        const a = await measure(REFERENCE)
+        // A fresh browser state would cost a relaunch; settle and sample instead.
+        await page.evaluate(() => new Promise((r) => setTimeout(r, 200)))
+        const before = treeRss(root)
+        let peak = before
+        const timer = setInterval(() => (peak = Math.max(peak, treeRss(root))), 10)
+        const r = await page.evaluate(([s, z]) => window.__fuzz.capOnce(s, z), [scene.spec, size])
+        clearInterval(timer)
+        peak = Math.max(peak, treeRss(root))
+        const b = await measure(REFERENCE)
+        // The 4K raster is judged per pass of the 1080p reference times the pixel ratio.
+        const px = (size.w * size.h) / (1920 * 1080)
+        ratios.push(r.ms / scene.raster / px / ((a.ms + b.ms) / 2 / a.raster))
+        ms.push(Math.round(r.ms))
+        peaks.push({ before: Math.round(before), peak: Math.round(peak) })
+        hashes.add(r.hash)
+      }
+      console.log(
+        `  ${name.padEnd(14)} ${gl} GL  ${size.w}x${size.h}  raster ${scene.raster}  raw ${ms.join("/")} ms  ratio ${ratios.map((x) => x.toFixed(2)).join("/")}  rss ${peaks.map((p) => `${p.before}->${p.peak}`).join(" ")} MiB  pixels ${hashes.size === 1 ? "same" : `DIFFERENT (${hashes.size})`}`,
+      )
+    }
+  }
 }
 
 /** Nonnegative least squares by cyclic coordinate descent (small problems only). */

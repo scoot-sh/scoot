@@ -499,6 +499,10 @@ export const LAB_APPROXIMATIONS = [
     what: "The duotone, pixelate and outline layers are SVG filters, run by the browser that rasterizes the scene. The shipped WebP is baked in headless Chromium (scripts/wallpapers.cjs); another browser showing the live lab (Firefox, Safari) can place an outline's anti-aliased edge or a pixel cell's sample a pixel apart. The lab page sizes pixel cells to the stage's output, the bake to 2560x1440, so the same spec has about the same cells in design px at every size (each cell rounded to whole output pixels, at least 2, which a small preview can make larger than the spec asks).",
   },
   {
+    id: "gl-blend-and-stretch",
+    what: "A shader layer with blend add is composited with the browser's mix-blend-mode plus-lighter, and one with resolution 0.5 or 0.25 is stretched over the output by the browser's image filter. The shipped WebP is baked in headless Chromium, which the live lab in Chromium matches (scripts/gl-determinism.cjs checks the add composite there); another browser's filter can differ by a level at soft edges, and one without plus-lighter paints an add layer over the scene instead of adding it. A water mirror reflects an add layer with the same blend.",
+  },
+  {
     id: "default-bar-sample-data",
     what: "With the built-in default bar (lab.setBarLayout(\"default\")) the lab draws every module of crates/scootbar/default-bar.toml with sample data: four workspaces, a sample window title, Wi-Fi, volume, battery, a playing track, brightness, three tray items. scootbar drops a module whose source is absent and shows the session's own values, so a headless native shot (PROFILE=laptop) has no volume, media, Bluetooth or tray, a wired network icon and its own title and clock. Layout, spacing, colors and opacity match.",
   },

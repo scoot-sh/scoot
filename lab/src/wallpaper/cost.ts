@@ -48,8 +48,18 @@ export const COST = {
    * bitmap over the canvas.
    */
   gl: 1.4,
-  /** One noise evaluation per pixel over the whole canvas, in a shader layer (a program's fixed shading counts as evaluations too). */
+  /**
+   * One noise evaluation per pixel over the whole canvas, in a shader layer
+   * (a program's fixed shading counts as evaluations too), drawn at full
+   * resolution: a layer drawn at `resolution` r pays r squared of it.
+   */
   shaderEval: 0.22,
+  /**
+   * A shader layer with blend `add`: compositing its bitmap through
+   * mix-blend-mode plus-lighter instead of painting it (measured 0.62 of a
+   * pass for a full-size bitmap, 0.23 for a quarter-size one).
+   */
+  add: 0.65,
   /** A terrain3d layer's shaded raster over the whole canvas. */
   terrainPixel: 2,
   /** One terrain vertex: its share of the mesh, normals and triangles. */

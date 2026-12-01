@@ -1,0 +1,266 @@
+# GL=cap run, commit d077d7c, 2026-12-01
+$ GL=cap CAP_RUNS=3 node lab/scripts/raster-fuzz.cjs   # dev server on :5423
+ 02:02:06 up 27 min,  0 user,  load average: 1.51, 1.77, 1.44
+cost {"base":0.2,"fill":0.015,"gradient":0.14,"pattern":0.26,"mask":0.5,"layer":0.25,"blur":1,"noise":1,"shadow":2.4,"element":0.000033333333333333335,"edge":0.000001,"gl":1.4,"shaderEval":0.22,"add":0.65,"terrainPixel":2,"terrainVertex":0.000032,"terrainNoise":5e-7,"terrainSteep":0.45}
+reference blobs8 {"at":0,"ms":617.5,"raster":8.32}
+webgl ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+
+GL=cap: 3 runs a case; memory is the browser's whole process tree (resident, MiB), sampled every 10 ms
+  shaders2       2 GL  1920x1080  raster 11.1  raw 384/198/254 ms  ratio 0.48/0.26/0.33  rss 726->870 848->879 857->888 MiB  pixels same
+  shaders2       2 GL  3840x2160  raster 11.1  raw 1304/813/784 ms  ratio 0.42/0.26/0.25  rss 844->1256 1209->1340 1212->1348 MiB  pixels same
+  shaders3       3 GL  1920x1080  raster 17.77  raw 658/298/392 ms  ratio 0.51/0.22/0.31  rss 1211->1211 947->984 953->974 MiB  pixels same
+  shaders3       3 GL  3840x2160  raster 17.77  raw 1934/1170/1127 ms  ratio 0.36/0.24/0.22  rss 968->1417 1345->1497 1349->1499 MiB  pixels same
+  shaders3_half  3 GL  1920x1080  raster 8.7  raw 232/121/120 ms  ratio 0.39/0.19/0.19  rss 1350->1350 1038->1046 992->1009 MiB  pixels same
+  shaders3_half  3 GL  3840x2160  raster 8.7  raw 637/546/562 ms  ratio 0.26/0.23/0.23  rss 994->1184 1122->1215 1123->1211 MiB  pixels same
+  mix2           2 GL  1920x1080  raster 12.23  raw 340/221/236 ms  ratio 0.39/0.26/0.27  rss 1122->1153 1113->1149 1112->1143 MiB  pixels same
+  mix2           2 GL  3840x2160  raster 12.23  raw 1277/768/801 ms  ratio 0.38/0.22/0.23  rss 1112->1508 1455->1607 1459->1608 MiB  pixels same
+  mix3           3 GL  1920x1080  raster 14.29  raw 554/364/355 ms  ratio 0.55/0.37/0.35  rss 1457->1457 1169->1267 1175->1269 MiB  pixels same
+  mix3           3 GL  3840x2160  raster 14.29  raw 1461/1353/1341 ms  ratio 0.36/0.32/0.34  rss 1130->1591 1290->1663 1288->1668 MiB  pixels same
+exit 0
+ 02:05:00 up 30 min,  0 user,  load average: 2.23, 1.98, 1.58
+
+# Interleaved A/B (scratch script, same method as raster-fuzz's measure), commit d077d7c's parent tree with COST.layer in place of COST.add (costs only differ in the printed raster)
+warp6              raster 7.68  gl median 263.0 ms  svg raster median 28.3 ms  total 291.3 ms   svg all 28,27,27,30,30,27,29,28,36
+warp6_add          raster 7.93  gl median 204.3 ms  svg raster median 69.3 ms  total 273.6 ms   svg all 72,68,66,69,65,70,76,68,80
+warp6_half         raster 3.23  gl median 88.6 ms  svg raster median 21.7 ms  total 110.3 ms   svg all 20,21,21,22,32,31,22,22,22
+warp6_quarter      raster 2.11  gl median 22.6 ms  svg raster median 16.8 ms  total 39.4 ms   svg all 18,17,17,19,26,17,17,17,17
+mesh1_quarter      raster 1.85  gl median 7.3 ms  svg raster median 15.6 ms  total 22.9 ms   svg all 16,15,17,16,25,16,15,15,16
+mesh1_quarter_add  raster 2.1   gl median 7.2 ms  svg raster median 32.2 ms  total 39.4 ms   svg all 31,32,37,32,35,32,32,32,33
+sky                raster 0.34  gl median 0.0 ms  svg raster median 6.7 ms  total 6.7 ms   svg all 7,7,7,7,7,7,7,7,7
+
+warp6              raster 7.68  gl median 261.7 ms  svg raster median 27.9 ms  total 289.6 ms   svg all 28,26,31,41,27,26,27,29,28,30,28
+warp6_add          raster 7.93  gl median 200.5 ms  svg raster median 74.2 ms  total 274.7 ms   svg all 72,71,63,78,64,74,79,78,113,80,68
+warp6_half         raster 3.23  gl median 90.8 ms  svg raster median 21.1 ms  total 111.9 ms   svg all 20,22,21,21,24,21,21,21,21,38,21
+warp6_quarter      raster 2.11  gl median 22.4 ms  svg raster median 17.1 ms  total 39.5 ms   svg all 18,17,17,19,26,17,17,17,17,17,17
+mesh1_quarter      raster 1.85  gl median 7.2 ms  svg raster median 15.6 ms  total 22.8 ms   svg all 23,15,15,16,16,15,17,16,21,16,15
+mesh1_quarter_add  raster 2.1   gl median 7.3 ms  svg raster median 31.6 ms  total 38.9 ms   svg all 32,32,31,32,31,31,31,32,32,32,33
+sky                raster 0.34  gl median 0.0 ms  svg raster median 6.6 ms  total 6.6 ms   svg all 7,7,6,7,7,7,7,7,6,7,7
+
+# GL=only N=60 SEED=21 CONFIRM=10, commit d077d7c
+ 02:05:00 up 30 min,  0 user,  load average: 2.23, 1.98, 1.58
+cost {"base":0.2,"fill":0.015,"gradient":0.14,"pattern":0.26,"mask":0.5,"layer":0.25,"blur":1,"noise":1,"shadow":2.4,"element":0.000033333333333333335,"edge":0.000001,"gl":1.4,"shaderEval":0.22,"add":0.65,"terrainPixel":2,"terrainVertex":0.000032,"terrainNoise":5e-7,"terrainSteep":0.45}
+reference blobs8 {"at":0,"ms":584.8999999999069,"raster":8.32}
+webgl ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+
+fixed cases:
+  pattern22_w2           refused  raster 81.62
+  pattern22_nofade_w2    refused  raster 25.3
+  pattern22_step120_w2   refused  raster 81.62
+  pattern24              refused  raster 21.8
+  pattern24_nofade       valid    raster 6.44  raw 261 ms  ratio 0.56
+  sun22_w2               refused  raster 102.69
+  sun22_nohalf_w2        refused  raster 67.31
+  sun24                  refused  raster 27.55
+  ridges22_w2            refused  raster 99.26
+  glow22_w2              refused  raster 14.73
+  mix22_w2               refused  raster 94.89
+  textures8              valid    raster 8.2  raw 501 ms  ratio 0.84
+  textures3_w_t          valid    raster 7.94  raw 381 ms  ratio 0.67
+  ridges_shadow7         refused  raster 18.1
+  halftone6_blobs7       refused  raster 10.18
+  columns8               refused  raster 9.32
+  aurora8                refused  raster 11.05
+  halftone8_w2           refused  raster 9.87
+  rings22_w2             refused  raster 22.98
+  mix_tex_shadow_w2      refused  raster 18.26
+  blobs9                 refused  raster 9.34
+  blobs12_w2             refused  raster 51.13
+  warp6                  valid    raster 7.54  raw 229 ms  ratio 0.43
+  contours6              valid    raster 7.76  raw 311 ms  ratio 0.56
+  caustics6              valid    raster 6.66  raw 249 ms  ratio 0.52
+  mesh6                  valid    raster 5.56  raw 208 ms  ratio 0.52
+  terrain400_8           refused  raster 10.03
+  terrain400_wire        refused  raster 11.72
+  terrain400_low         refused  raster 18.22
+  terrain_far_narrow     refused  raster 10.03
+  terrain_far_h4         refused  raster 10.03
+  terrain_far_facets     refused  raster 10.03
+  terrain_far_contour    refused  raster 10.03
+  terrain_far_oct1       refused  raster 8.91
+  terrain_far_300        valid    raster 7.22  raw 276 ms  ratio 0.49
+  terrain_far_wire_300   valid    raster 7.91  raw 281 ms  ratio 0.47
+  terrain_far_100        valid    raster 4.01  raw 168 ms  ratio 0.54
+  terrain_low_steep      refused  raster 21.23
+  terrain_low_steep_f100 refused  raster 21.23
+  terrain_low_steep_d50  refused  raster 13.64
+  terrain_low_steep_150  valid    raster 8.38  raw 213 ms  ratio 0.34
+  terrain_steep3_212     valid    raster 8.5  raw 267 ms  ratio 0.42
+  terrain_steep3_212_hz03 valid    raster 8.5  raw 270 ms  ratio 0.41
+  terrain_low_hz03_220   valid    raster 6.09  raw 218 ms  ratio 0.52
+  mesh6_terrain          refused  raster 10.11
+  shader2_w2             refused  raster 27.69
+  terrain_blobs          refused  raster 14.81
+  warp6_half             valid    raster 3.09  raw 69 ms  ratio 0.29
+  warp6_quarter          valid    raster 1.97  raw 25 ms  ratio 0.17
+  mesh1_quarter          valid    raster 1.71  raw 20 ms  ratio 0.16
+  warp6_add              valid    raster 8.33  raw 292 ms  ratio 0.48
+  mesh1_add_quarter      valid    raster 2.5  raw 54 ms  ratio 0.30
+  gl3_budget             refused  raster 8.95
+  gl3_shaders            valid    raster 7.58  raw 210 ms  ratio 0.38
+  shader2_half_w2        refused  raster 28.31
+
+60 random valid specs
+
+reference blobs8 raw ms over the run: 585, 578, 606, 587
+ratio (ms per pass / blobs8's): median 0.26, p90 0.50, max 0.75 (bound 1.25)
+slowest valid sample: 384 ms raw = 0.66x blobs8 (raster 8.5)
+worst offenders (highest ratio):
+  #9 ratio 0.75 (first 0.75) raw 357 ms raster 6.47 {"shader":2,"glow":13,"water":1}
+  #18 ratio 0.75 (first 0.83) raw 75 ms raster 1.33 {"ridges":23,"water":1}
+  #1 ratio 0.62 (first 0.61) raw 384 ms raster 8.5 {"tree":5,"texture":1,"waves":5,"spires":4,"lowpoly":1,"shadowed":1,"terrain3d":1}
+  #20 ratio 0.52 (first 0.54) raw 255 ms raster 6.5 {"crescent":23,"water":1}
+  #50 ratio 0.50 (first 0.53) raw 300 ms raster 8.4 {"crescent":3,"shader":2,"blob":1}
+  #29 ratio 0.50 (first 0.54) raw 318 ms raster 8.49 {"sun":2,"shader":2,"glow":4,"building":6,"sky":3}
+  #52 ratio 0.48 (first 0.50) raw 173 ms raster 4.94 {"terrain3d":1}
+  #10 ratio 0.45 (first 0.41) raw 182 ms raster 5.5 {"building":15,"pattern":8,"terrain3d":1}
+  #11 ratio 0.43 (first 0.42) raw 29 ms raster 0.94 {"water":1}
+  #13 ratio 0.42 (first 0.45) raw 6 ms raster 0.21 {"forest":24}
+nnls fit of measured passes on the features (cross-check):
+  base 0.222, fill 0.00529, gradient 0.116, pattern 0.0976, mask 0.0583, layer 0.00344, blur 0.0226, noise 0.0516, shadow 1.53, element 0.00, edge 0.00, gl 0.103, shaderEval 0.113, add 0.230, terrainPixel 0.764, terrainVertex 0.00, terrainNoise 0.00000369, terrainSteep 0.00
+
+ok: every sample within the bound
+exit 0
+ 02:08:28 up 33 min,  0 user,  load average: 2.87, 2.29, 1.78
+
+# After the rebase onto main e3571f9 (caustics removed, style layers added), at 59e7e69:
+$ node lab/scripts/gl-determinism.cjs
+59e7e691626c203a76faf80aeb8aad68fc9599b4
+ 02:16:18 up 41 min,  0 user,  load average: 1.96, 1.84, 1.72
+ok    gnoiseD over 262144 points: |value - gnoise| <= 0.00e+0, gradient vs central differences <= 5.09e-4 (relative); fbmD (6 octaves): |value - fbm| <= 0.00e+0, gradient <= 3.53e-3; non-finite 0
+      cost at 1920x1080, 24 calls a pixel: gnoise 184.8 ms, gnoiseD 207.0 ms (1.12x)
+ok    density fixture, normal, resolution 1 (1920x1080): 0 px with rgb above alpha, 46.3% covered, rgba b094daac twice
+ok    density fixture, normal, resolution 0.5 (960x540): 0 px with rgb above alpha, 46.3% covered, rgba 2d51b27d twice
+ok    density fixture, add, resolution 1 (1920x1080): 0 px with rgb above alpha, 0 px with alpha not the brightest channel, 45.6% covered, rgba 5894daac twice
+ok    density fixture, add, resolution 0.5 (960x540): 0 px with rgb above alpha, 0 px with alpha not the brightest channel, 45.6% covered, rgba 6551b27d twice
+ok    composite in the bake's rasterizer: add [128,128,128,255] (want 128), normal [112,112,112,255] (want 112)
+same  duotone-range @ afterglow (1920x1080): no GL layers; webp b1f7b6e1675a21e8
+same  duotone-range @ linen (1920x1080): no GL layers; webp d3420011bfcc25bd
+same  ember-range @ afterglow (1920x1080): terrain3d rgba 8be2bf6ed91017c8 bitmap 6853651d94202070; webp 6790c1f94fe7cab4
+same  ember-range @ linen (1920x1080): terrain3d rgba 7a5590c1d3a66019 bitmap 38bfa4c41a79fa09; webp 4e5ba6014c7cd67b
+same  engraving @ afterglow (1920x1080): no GL layers; webp 1d6f66e6ab19b1f5
+same  engraving @ linen (1920x1080): no GL layers; webp 34cb283a3be83981
+same  flat-planet @ afterglow (1920x1080): no GL layers; webp 59fec04a80be9c2f
+same  flat-planet @ linen (1920x1080): no GL layers; webp 204ba97428bb2ee8
+same  gridline @ afterglow (1920x1080): terrain3d rgba a3cec13f6a4a06a7 bitmap 431e0761b72663e8; webp 26db1b9729aad13d
+same  gridline @ linen (1920x1080): terrain3d rgba d938dd82dc9011ba bitmap a9a3b344151397ad; webp 0de5963faafbb532
+same  ink-range @ afterglow (1920x1080): no GL layers; webp 50b9c90350379bbc
+same  ink-range @ linen (1920x1080): no GL layers; webp 3ec55e368e262781
+same  pixel-dusk @ afterglow (1920x1080): no GL layers; webp acab43c0b4d418dc
+same  pixel-dusk @ linen (1920x1080): no GL layers; webp 7112f601b59d88f7
+same  pixel-planet @ afterglow (1920x1080): no GL layers; webp 2d7a470f1390d83d
+same  pixel-planet @ linen (1920x1080): no GL layers; webp 4f09e573777598bd
+same  silk @ afterglow (1920x1080): shader rgba 4e377911a00e8f1b bitmap fd86cebabf6f4e85; webp 8730de35acea2026
+same  silk @ linen (1920x1080): shader rgba 7ffc7fac85bd6da4 bitmap f5f2b8bfc1bae368; webp 06a13b3bbc9f3668
+
+ok: 18 scene/look pairs, byte-identical across 3 renders (2 in one browser, 1 in a fresh one)
+exit 0
+
+$ GL=only N=20 SEED=5 CONFIRM=5 node lab/scripts/raster-fuzz.cjs
+59e7e691626c203a76faf80aeb8aad68fc9599b4
+ 02:17:02 up 42 min,  0 user,  load average: 1.50, 1.74, 1.69
+cost {"base":0.2,"fill":0.015,"gradient":0.14,"pattern":0.26,"mask":0.5,"layer":0.25,"blur":1,"noise":1,"shadow":2.4,"element":0.000033333333333333335,"edge":0.000001,"gl":1.4,"shaderEval":0.22,"add":0.65,"terrainPixel":2,"terrainVertex":0.000032,"terrainNoise":5e-7,"terrainSteep":0.45,"duotone":0.5,"pixelate":2.2,"pixelateSmooth":1.8,"outline":2,"outlineWeight":0.4,"stroke":0.0016}
+reference blobs8 {"at":0,"ms":569.8999999999069,"raster":8.32}
+webgl ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+
+fixed cases:
+  pattern22_w2           refused  raster 81.62
+  pattern22_nofade_w2    refused  raster 25.3
+  pattern22_step120_w2   refused  raster 81.62
+  pattern24              refused  raster 21.8
+  pattern24_nofade       valid    raster 6.44  raw 259 ms  ratio 0.59
+  sun22_w2               refused  raster 102.69
+  sun22_nohalf_w2        refused  raster 67.31
+  sun24                  refused  raster 27.55
+  ridges22_w2            refused  raster 99.26
+  glow22_w2              refused  raster 14.73
+  mix22_w2               refused  raster 94.89
+  textures8              valid    raster 8.2  raw 500 ms  ratio 0.91
+  textures3_w_t          valid    raster 7.94  raw 373 ms  ratio 0.71
+  ridges_shadow7         refused  raster 18.1
+  halftone6_blobs7       refused  raster 10.18
+  columns8               refused  raster 9.32
+  aurora8                refused  raster 11.05
+  halftone8_w2           refused  raster 9.87
+  rings22_w2             refused  raster 22.98
+  mix_tex_shadow_w2      refused  raster 18.26
+  blobs9                 refused  raster 9.34
+  blobs12_w2             refused  raster 51.13
+  warp6                  valid    raster 7.54  raw 265 ms  ratio 0.51
+  contours6              valid    raster 7.76  raw 272 ms  ratio 0.51
+  mesh6                  valid    raster 5.56  raw 205 ms  ratio 0.54
+  terrain400_8           refused  raster 10.03
+  terrain400_wire        refused  raster 11.72
+  terrain400_low         refused  raster 18.22
+  terrain_far_narrow     refused  raster 10.03
+  terrain_far_h4         refused  raster 10.03
+  terrain_far_facets     refused  raster 10.03
+  terrain_far_contour    refused  raster 10.03
+  terrain_far_oct1       refused  raster 8.91
+  terrain_far_300        valid    raster 7.22  raw 232 ms  ratio 0.47
+  terrain_far_wire_300   valid    raster 7.91  raw 264 ms  ratio 0.48
+  terrain_far_100        valid    raster 4.01  raw 118 ms  ratio 0.42
+  terrain_low_steep      refused  raster 21.23
+  terrain_low_steep_f100 refused  raster 21.23
+  terrain_low_steep_d50  refused  raster 13.64
+  terrain_low_steep_150  valid    raster 8.38  raw 227 ms  ratio 0.39
+  terrain_steep3_212     valid    raster 8.5  raw 240 ms  ratio 0.40
+  terrain_steep3_212_hz03 valid    raster 8.5  raw 212 ms  ratio 0.35
+  terrain_low_hz03_220   valid    raster 6.09  raw 157 ms  ratio 0.37
+  mesh6_terrain          refused  raster 10.11
+  shader2_w2             refused  raster 27.69
+  duotone4               valid    raster 1.09  raw 43 ms  ratio 0.55
+  duotone3               valid    raster 2.59  raw 118 ms  ratio 0.63
+  pixelate4              valid    raster 4.59  raw 243 ms  ratio 0.76
+  pixelate96             valid    raster 4.59  raw 328 ms  ratio 1.03
+  pixelate4_nosmooth     valid    raster 2.79  raw 144 ms  ratio 0.75
+  pixelate4_color        valid    raster 4.59  raw 133 ms  ratio 0.41
+  pixelate3              refused  raster 13.09
+  outline12              valid    raster 8.49  raw 501 ms  ratio 0.83
+  outline2               valid    raster 4.49  raw 225 ms  ratio 0.72
+  outline3_12            refused  raster 21.49
+  wraps3_w2              refused  raster 35.58
+  pixelate_blobs         valid    raster 7.5  raw 466 ms  ratio 0.89
+  wraps3                 valid    raster 6.59  raw 360 ms  ratio 0.75
+  pixelate_w             refused  raster 11.92
+  linework3_hatch12      valid    raster 6.38  raw 268 ms  ratio 0.59
+  linework5_hatch12_w5   valid    raster 6.6  raw 369 ms  ratio 0.78
+  outline_terrain        refused  raster 12.6
+  emblem24               valid    raster 3.33  raw 40 ms  ratio 0.17
+  fill24                 valid    raster 0.56  raw 16 ms  ratio 0.39
+  linework_hatch12       refused  raster 11.47
+  linework_w05           valid    raster 4.48  raw 83 ms  ratio 0.27
+  linework_w8_h0         valid    raster 2.83  raw 97 ms  ratio 0.48
+  linework_nognd         refused  raster 10.66
+  emblem8                valid    raster 1.25  raw 13 ms  ratio 0.15
+  terrain_blobs          refused  raster 14.81
+  warp6_half             valid    raster 3.09  raw 72 ms  ratio 0.32
+  warp6_quarter          valid    raster 1.97  raw 30 ms  ratio 0.21
+  mesh1_quarter          valid    raster 1.71  raw 17 ms  ratio 0.14
+  warp6_add              valid    raster 8.33  raw 312 ms  ratio 0.54
+  mesh1_add_quarter      valid    raster 2.5  raw 51 ms  ratio 0.29
+  gl3_budget             valid    raster 8.1  raw 215 ms  ratio 0.36
+  gl3_shaders            valid    raster 7.58  raw 199 ms  ratio 0.36
+  shader2_half_w2        refused  raster 28.31
+
+20 random valid specs
+
+reference blobs8 raw ms over the run: 570, 579
+ratio (ms per pass / blobs8's): median 0.20, p90 0.48, max 0.52 (bound 1.25)
+slowest valid sample: 279 ms raw = 0.48x blobs8 (raster 8.45)
+worst offenders (highest ratio):
+  #10 ratio 0.52 (first 0.52) raw 85 ms raster 2.42 {"building":23,"water":1}
+  #19 ratio 0.48 (first 0.46) raw 251 ms raster 7.49 {"stars":22,"terrain3d":1,"shader":1}
+  #18 ratio 0.46 (first 0.49) raw 279 ms raster 8.45 {"blob":9,"shader":1}
+  #7 ratio 0.39 (first 0.37) raw 28 ms raster 1.06 {"water":2}
+  #5 ratio 0.39 (first 0.43) raw 221 ms raster 8.43 {"peak":23,"shader":1}
+  #14 ratio 0.32 raw 177 ms raster 8.08 {"sky":21,"shader":3}
+  #0 ratio 0.29 raw 123 ms raster 6.21 {"shader":2}
+  #17 ratio 0.24 raw 142 ms raster 8.45 {"pixelate":1,"shader":1,"sun":2}
+  #8 ratio 0.22 raw 130 ms raster 8.43 {"ridges":4,"pattern":3,"water":2}
+  #16 ratio 0.20 raw 114 ms raster 8.06 {"lowpoly":16,"shader":2,"pattern":6}
+nnls fit of measured passes on the features (cross-check):
+  base 0.00, fill 0.000555, gradient 0.0660, pattern 0.00, mask 0.0313, layer 0.112, blur 0.259, noise 0.00, shadow 0.00, element 0.0000466, edge 0.00, gl 0.260, shaderEval 0.0805, add 0.00, terrainPixel 1.84, terrainVertex 1.94e-19, terrainNoise 6.35e-36, terrainSteep 0.00, duotone 0.00, pixelate 0.425, pixelateSmooth 2.78e-17, outline 0.00, outlineWeight 0.00, stroke 0.00
+
+ok: every sample within the bound
+exit 0
+ 02:20:28 up 45 min,  0 user,  load average: 1.35, 1.60, 1.65

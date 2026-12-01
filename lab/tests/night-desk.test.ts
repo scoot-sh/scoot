@@ -92,11 +92,11 @@ describe("the rain program", () => {
   })
   it("is its own program: premultiplied coverage, constant loops, no time; the others' sources do not gain it", () => {
     const src = fragmentSource("rain")
-    expect(src.startsWith("#define ALPHA\n")).toBe(true)
+    expect(src.startsWith("#define DENSITY\n")).toBe(true)
     expect(src).toContain("vec4 shadeA(vec2 p)")
     expect(src).toMatch(/for \(int i = 0; i < 48; i\+\+\)/)
     // grooves has its own coverage too (its disc); the field programs do not.
-    for (const p of PROGRAMS.filter((p) => p !== "rain" && p !== "grooves")) expect(fragmentSource(p)).not.toContain("#define ALPHA")
+    for (const p of PROGRAMS.filter((p) => p !== "rain" && p !== "grooves")) expect(fragmentSource(p)).not.toContain("#define DENSITY")
   })
   it("resolves its rectangle and the horizon into the job, so the bitmap is keyed by them", () => {
     const r = renderSpec(
@@ -114,10 +114,12 @@ describe("the rain program", () => {
     expect(job.right).toBeCloseTo(1440, 9)
     expect(job.horizon).toBeCloseTo(r.comp.horizon, 9)
     expect([job.density, job.size, job.streaks]).toEqual([0.3, 1, 30])
-    // Only rain carries the horizon: the other programs' jobs, and so their bitmaps' keys, are unchanged.
+    // Only rain carries its own params; every shader job carries the horizon (and the sun) a program may be lit by.
     for (const program of ["warp", "contours", "mesh"]) {
-      const other = renderSpec(validateSpec(minimal([{ type: "shader", program }])).spec!, dark, geo).gl.jobs[0] as ShaderJob
-      expect(Object.keys(other), program).not.toContain("horizon")
+      const o = renderSpec(validateSpec(minimal([{ type: "shader", program }])).spec!, dark, geo)
+      const other = o.gl.jobs[0] as ShaderJob
+      for (const k of ["density", "size", "streaks"]) expect(Object.keys(other), program).not.toContain(k)
+      expect(other.horizon, program).toBeCloseTo(o.comp.horizon, 9)
     }
   })
   it("is listed with a worked example that validates beside a scene3d window", () => {
@@ -129,22 +131,25 @@ describe("the rain program", () => {
 })
 
 describe("rain's params leave older shader scenes alone", () => {
-  it("names Silk (a warp shader scene) by the hash and job key it had before rain existed", () => {
+  it("names Silk (a warp shader scene) by the file name it had before rain existed", () => {
     // Recorded from origin/main 58ce1d29, before this change, with this palette.
     const palette = derivePalette({ background: "#141615", foreground: "#f1efea", accent: "#fd8c60", polarity: "dark" })
     const text = readFileSync(resolve(__dirname, "../src/scenes/silk.scene.json"), "utf8")
     // Pinned as the order-sensitive hashes of then (spec.ts legacySpecFile,
     // grain.ts legacySceneHash); specHash and jobKey sort keys now.
     expect(legacySpecFile(JSON.parse(text))).toBe("wallpaper-528d7842.webp")
+    // The job (an in-memory bitmap key, scoped by the gl/ source hash across
+    // reloads) carries every shader's blend, sun and horizon since the shader
+    // enablers: pinned again there, at "shader-1920x1080-df9f3331" before.
     const job = renderSpec(validateSpec(text).spec!, palette, defaultGeometry()).gl.jobs[0]!
-    expect(`${job.kind}-${job.w}x${job.h}-${legacySceneHash(job)}`).toBe("shader-1920x1080-df9f3331")
+    expect(`${job.kind}-${job.w}x${job.h}-${legacySceneHash(job)}`).toBe("shader-1920x1080-bcd93f2b")
   })
   it("leaves left, right and rain's params out of a shader layer and job that never named them", () => {
     const l = validateSpec(minimal([{ type: "shader", program: "warp" }])).spec!.layers[0]!
     for (const k of ["left", "right", "density", "size", "streaks"]) expect(Object.hasOwn(l, k), k).toBe(false)
     const job = renderSpec(validateSpec(minimal([{ type: "shader", program: "warp", left: 0.25 }])).spec!, dark, geo).gl.jobs[0] as ShaderJob
     expect(job.left).toBeCloseTo(480, 9)
-    for (const k of ["right", "density", "size", "streaks", "horizon"]) expect(Object.hasOwn(job, k), k).toBe(false)
+    for (const k of ["right", "density", "size", "streaks"]) expect(Object.hasOwn(job, k), k).toBe(false)
   })
 })
 

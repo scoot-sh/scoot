@@ -26,7 +26,7 @@ import {
   WebGLRenderer,
   type IUniform,
 } from "three"
-import { FULLSCREEN_VERTEX, PRELUDE, fragmentSource, type Program } from "./programs.ts"
+import { FULLSCREEN_VERTEX, PRELUDE, PROGRAM_DEFS, programSource, type ProgramDef } from "./programs.ts"
 import { pitchFor, terrainMesh } from "./terrain.ts"
 import { HEIGHT_FOG_GLSL } from "./fog.ts"
 import { discRect, type GlJob, type ShaderJob, type TerrainJob } from "./jobs.ts"
@@ -37,7 +37,8 @@ export const BITMAP_QUALITY = 0.95
 
 let renderer: WebGLRenderer | null = null
 let lost = false
-const shaderMaterials = new Map<Program, RawShaderMaterial>()
+// By fragment source: a program's blend variants (and a test fixture's) are separate programs.
+const shaderMaterials = new Map<string, RawShaderMaterial>()
 // By variant: facets, whether it is a golden or blue hour's lit shader, and the shape's coloring.
 const terrainMaterials = new Map<string, RawShaderMaterial>()
 let triangle: BufferGeometry | null = null
@@ -117,23 +118,31 @@ const lightHue = (hex: string) => {
   return v.multiplyScalar(1 / Math.max(0.2126 * v.x + 0.7152 * v.y + 0.0722 * v.z, 0.02))
 }
 
-function shaderMaterial(program: Program): RawShaderMaterial {
-  let m = shaderMaterials.get(program)
+/** A material for a fragment source; `disc` adds the grooves program's disc uniforms. */
+function shaderMaterial(source: string, disc: boolean): RawShaderMaterial {
+  let m = shaderMaterials.get(source)
   if (!m) {
     const uniforms: Record<string, IUniform> = {}
-    for (const k of ["uSeed", "uRes", "uK", "uW", "uH", "uColors", "uCount", "uScale", "uWarp", "uOctaves", "uRot", "uContrast", "uLines", "uLineWidth", "uTop", "uBottom", "uFeather", "uLeft", "uRight", "uHorizon", "uDensity", "uDropSize", "uStreaks", "uOpacity"]) uniforms[k] = { value: 0 }
-    if (program === "grooves") for (const k of ["uDisc", "uLabel", "uLabelR", "uGrooves", "uTracks", "uSheen", "uSheenDir"]) uniforms[k] = { value: 0 }
-    m = new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: FULLSCREEN_VERTEX, fragmentShader: fragmentSource(program), uniforms, depthTest: false, depthWrite: false, transparent: false })
-    shaderMaterials.set(program, m)
+    for (const k of ["uSeed", "uRes", "uK", "uKy", "uW", "uH", "uColors", "uCount", "uScale", "uWarp", "uOctaves", "uRot", "uContrast", "uLines", "uLineWidth", "uTop", "uBottom", "uFeather", "uLeft", "uRight", "uSun", "uHorizon", "uDensity", "uDropSize", "uStreaks", "uOpacity"]) uniforms[k] = { value: 0 }
+    if (disc) for (const k of ["uDisc", "uLabel", "uLabelR", "uGrooves", "uTracks", "uSheen", "uSheenDir"]) uniforms[k] = { value: 0 }
+    m = new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: FULLSCREEN_VERTEX, fragmentShader: source, uniforms, depthTest: false, depthWrite: false, transparent: false })
+    shaderMaterials.set(source, m)
   }
   return m
 }
 
-function drawShader(r: WebGLRenderer, job: ShaderJob) {
+/** The fragment source a shader job draws with: its program's, or a test fixture's. */
+function shaderSource(job: ShaderJob, fixture?: ProgramDef): string {
+  const def = fixture ?? (Object.prototype.hasOwnProperty.call(PROGRAM_DEFS, job.program) ? PROGRAM_DEFS[job.program] : undefined)
+  if (!def) throw new Error(`no shader program named ${String(job.program).slice(0, 40)}`)
+  return programSource(def, job.blend)
+}
+
+function drawShader(r: WebGLRenderer, job: ShaderJob, source: string) {
   // grooves draws only its disc's box (scissored), and nothing without a disc on the output.
   const rect = job.program === "grooves" ? discRect(job) : null
   if (job.program === "grooves" && !rect) return
-  const m = shaderMaterial(job.program)
+  const m = shaderMaterial(source, job.program === "grooves")
   const colors = new Float32Array(15)
   job.colors.slice(0, 5).forEach((c, i) => colors.set(rgb(c), i * 3))
   const u = m.uniforms
@@ -141,6 +150,7 @@ function drawShader(r: WebGLRenderer, job: ShaderJob) {
   set("uSeed", job.seed >>> 0)
   set("uRes", [job.w, job.h])
   set("uK", job.w / job.W)
+  set("uKy", job.h / job.H)
   set("uW", job.W)
   set("uH", job.H)
   set("uColors", colors)
@@ -160,7 +170,7 @@ function drawShader(r: WebGLRenderer, job: ShaderJob) {
   set("uFeather", job.feather)
   set("uLeft", job.left ?? 0)
   set("uRight", job.right ?? job.W)
-  set("uHorizon", job.horizon ?? 0)
+  set("uHorizon", job.horizon)
   set("uDensity", job.density ?? 0)
   set("uDropSize", job.size ?? 1)
   set("uStreaks", job.streaks ?? 0)
@@ -177,6 +187,7 @@ function drawShader(r: WebGLRenderer, job: ShaderJob) {
     // Counterclockwise on screen, in the shader's y-down design space.
     set("uSheenDir", new Vector2(Math.cos(a), -Math.sin(a)))
   }
+  set("uSun", [job.sun[0], job.sun[1]])
   if (!triangle) {
     triangle = new BufferGeometry()
     triangle.setAttribute("position", new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3))
@@ -518,12 +529,12 @@ function drawTerrain(r: WebGLRenderer, job: TerrainJob) {
   }
 }
 
-function drawAt(r: WebGLRenderer, job: GlJob) {
+function drawAt(r: WebGLRenderer, job: GlJob, source: string) {
   // Resizing reallocates the drawing buffer (and its multisampled copy): only when the size changes.
   const c = r.domElement
   if (c.width !== job.w || c.height !== job.h) r.setSize(job.w, job.h, false)
   r.clear()
-  if (job.kind === "shader") drawShader(r, job)
+  if (job.kind === "shader") drawShader(r, job, source)
   else if (job.kind === "terrain3d") drawTerrain(r, job)
   else drawScene3d(r, job)
   const gl = r.getContext()
@@ -546,25 +557,26 @@ function warmup(job: GlJob): GlJob {
 }
 
 /**
- * Draw a job on the shared canvas at its output size, timed: the part that
+ * Draw a job on the shared canvas at its bitmap size, timed: the part that
  * blocks the page. A program's first use in a session compiles it on a tiny
  * draw first (`compileMs`), a fixed cost outside the scene's estimate.
  * Returns the canvas, valid until the next draw.
  */
-export function drawJobSync(job: GlJob): { canvas: HTMLCanvasElement; ms: number; compileMs: number } {
+export function drawJobSync(job: GlJob, fixture?: ProgramDef): { canvas: HTMLCanvasElement; ms: number; compileMs: number } {
   const r = getRenderer()
   const max = r.capabilities.maxTextureSize
   if (job.w > max || job.h > max) throw new Error(`${job.w}x${job.h} is larger than this WebGL's ${max} px limit`)
   let compileMs = 0
-  const variant = job.kind === "shader" ? `shader:${job.program}` : job.kind === "terrain3d" ? `terrain:${terrainVariant(job)}` : "scene3d"
+  const source = job.kind === "shader" ? shaderSource(job, fixture) : ""
+  const variant = job.kind === "shader" ? `shader:${source}` : job.kind === "terrain3d" ? `terrain:${terrainVariant(job)}` : "scene3d"
   if (!warmed.has(variant)) {
     const t = performance.now()
-    drawAt(r, warmup(job))
+    drawAt(r, warmup(job), source)
     compileMs = performance.now() - t
     warmed.add(variant)
   }
   const t0 = performance.now()
-  drawAt(r, job)
+  drawAt(r, job, source)
   return { canvas: r.domElement, ms: performance.now() - t0, compileMs }
 }
 
@@ -586,9 +598,18 @@ export function encodeCanvas(canvas: HTMLCanvasElement): Promise<string> {
 }
 
 /** Draw a job and encode it: its data URL, and how long the draw (and a first compile) blocked the page. */
-export async function drawJob(job: GlJob): Promise<{ url: string; ms: number; compileMs: number }> {
-  const { canvas, ms, compileMs } = drawJobSync(job)
+export async function drawJob(job: GlJob, fixture?: ProgramDef): Promise<{ url: string; ms: number; compileMs: number }> {
+  const { canvas, ms, compileMs } = drawJobSync(job, fixture)
   // toBlob snapshots the canvas when called, so the next job may draw at once.
   const url = await encodeCanvas(canvas)
   return { url, ms, compileMs }
+}
+
+/** Raw RGBA of a job (the determinism check), top row first. */
+export function jobPixels(job: GlJob, fixture?: ProgramDef): Uint8Array {
+  const { canvas } = drawJobSync(job, fixture)
+  const gl = getRenderer().getContext()
+  const px = new Uint8Array(canvas.width * canvas.height * 4)
+  gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, px)
+  return px
 }
