@@ -606,7 +606,8 @@ vec3 shade(vec2 p) {
 
   // Haze: distance toward the horizon fades the water into the sky low,
   // warmed toward the glint under the sun.
-  float fog = 1.0 - exp(-uHaze * 0.08 * db / d);
+  // Under a floor like the lobe's: no denormals right at the horizon.
+  float fog = 1.0 - exp(max(-uHaze * 0.08 * db / d, -40.0));
   float under = max(dot(normalize(ray.xz), normalize(sun.xz)), 0.0);
   // To the 24th: three squarings, then cubed.
   under *= under;

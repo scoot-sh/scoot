@@ -760,7 +760,8 @@ up under it on its own (`sunX` and `sunY` default to that layer).
 The path is narrow near the horizon and spreads toward you, as on real
 water: a low sun gives a long column, a high one a pool of sparks near the
 bottom. The detail is fixed in design px, so a 1080p, 2560 and 4K bake
-show the same waves and sparks; only the edges get sharper.
+show the same waves and sparks with the same average light; at 1080p the
+nearest sparks read slightly harder, since each pixel samples them once.
 
 A program writes either opaque color inside its band, as the current
 programs do, or a density: premultiplied color with its own coverage, so its
