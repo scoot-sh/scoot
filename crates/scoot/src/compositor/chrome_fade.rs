@@ -15,10 +15,14 @@
 //! # What `State::appearance` means while a fade runs
 //!
 //! Those three fields of `State::appearance` hold what is *drawn*: every
-//! frame of a fade writes the mix into them before the ring pass, so no
-//! reader changes. What the session *runs* -- the look's values, which a
-//! reload diffs against so a second reload re-reports nothing -- is the
-//! fade's [`ChromeFade::target`]; `reload.rs` reads it there. A reload
+//! frame of a fade writes the mix into them before the ring pass, so the
+//! readers that draw (the ring pass, screenshots, the cursor capture)
+//! change nothing. What the session *runs* -- the look's values -- is the
+//! fade's [`ChromeFade::target`] ([`State::session_chrome`]), and two
+//! readers want that instead: a reload, which diffs against it so a second
+//! reload re-reports nothing (`reload.rs`), and the switcher's `ring` per
+//! window (`switcher/wire.rs`), which scootlaunch keeps for the whole
+//! cycle while fade frames send it nothing new. A reload
 //! mid-fade starts the next fade from what is on screen, never from either
 //! end. A fade lands on exactly its target colors, so after it the field
 //! means what it always meant.
@@ -201,6 +205,14 @@ impl State {
         if landed {
             self.chrome_fade = None;
         }
+    }
+
+    /// The ring colors the session runs: a running fade's target, else
+    /// what `State::appearance` holds (see the module doc).
+    pub(crate) fn session_chrome(&self) -> Chrome {
+        self.chrome_fade
+            .as_ref()
+            .map_or_else(|| Chrome::of(&self.appearance), ChromeFade::target)
     }
 
     /// Lands a running fade at once on its target: a locked session draws

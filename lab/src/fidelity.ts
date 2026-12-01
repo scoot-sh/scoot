@@ -477,6 +477,10 @@ export const LAB_APPROXIMATIONS = [
     what: "The lab cross-fades the notification surfaces, popups and launcher with the bar; natively the focus ring (active, inactive and app-tinted) and scootbar's bar fade; an open bar popup or tooltip, scootnotify and scootlaunch take the new look at once.",
   },
   {
+    id: "chrome-fade-paper-precision",
+    what: "The lab rounds the mixed background to a hex color at each step of a chrome cross-fade before the ink rule measures contrast against it; scoot and scootbar keep it unrounded. The two pick a different end for an ink only where its two ends read exactly as well on that step's background, which no eye sees.",
+  },
+  {
     id: "chrome-fade-clients",
     what: "The lab flips client app colors (terminal, editor) once at the transition's midpoint; natively `scoot look apply` signals them at apply time, so they change at the start.",
   },

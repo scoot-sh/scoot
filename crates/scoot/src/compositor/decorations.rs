@@ -125,8 +125,8 @@ use super::rounded::{
     RingPaint, clip_rect, element_canvas, paint_backdrop_corners, paint_ring, physical_radius,
     ring_layout,
 };
-pub(crate) use focus_tint::tinted_ring_color;
 use focus_tint::{FocusTint, FocusTintKey, clamp_tint};
+pub(crate) use focus_tint::{tint_toward_app, tinted_ring_color};
 
 /// A straight (non-premultiplied) RGBA color in `0.0..=1.0`, the form a
 /// `"#rrggbb"`/`"#rrggbbaa"` config string parses into. Kept distinct from

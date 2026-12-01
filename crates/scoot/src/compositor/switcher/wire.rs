@@ -17,7 +17,8 @@ use serde::Serialize;
 use serde::ser::{SerializeMap, SerializeSeq, Serializer};
 
 use crate::compositor::State;
-use crate::compositor::decorations::{Appearance, tinted_ring_color};
+use crate::compositor::chrome_fade::Chrome;
+use crate::compositor::decorations::tint_toward_app;
 
 /// The longest title a switcher window carries, in bytes: a card shows a
 /// line of it, and this bounds the event whatever a client names its
@@ -40,17 +41,18 @@ pub(crate) fn clip_title(title: &str) -> &str {
     &title[..end]
 }
 
-/// The ring color window `app_id` takes when focused, as `#rrggbb` in a
-/// stack buffer: the same tinted color the render path draws
-/// (`tinted_ring_color`), or the plain active color with no tint (or no
-/// app id).
-pub(crate) fn ring_hex(appearance: &Appearance, app_id: &str) -> [u8; 7] {
-    let color = if appearance.focus_ring_app_tint > 0.0 {
-        tinted_ring_color(appearance, app_id)
+/// The ring color window `app_id` takes when focused under `chrome`, as
+/// `#rrggbb` in a stack buffer: the same tinted color the render path
+/// draws (`tinted_ring_color`), or the plain active color with no tint (or
+/// no app id). Callers pass [`State::session_chrome`], the look's ring,
+/// not a fade frame: a client keeps what it is sent for the whole cycle.
+pub(crate) fn ring_hex(chrome: Chrome, app_id: &str) -> [u8; 7] {
+    let color = if chrome.tint > 0.0 {
+        tint_toward_app(chrome.active, chrome.tint, app_id)
     } else {
         None
     }
-    .unwrap_or(appearance.focus_ring_active_color);
+    .unwrap_or(chrome.active);
     let byte = |v: f32| (v * 255.0).round().clamp(0.0, 255.0) as u8;
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = *b"#000000";
@@ -148,7 +150,7 @@ impl Serialize for WindowOut<'_> {
             .window_workspace(id)
             .map_or((0, 0), |(output, workspace, _)| (output.0, workspace));
         let (column, columns) = state.world.window_column(id).unwrap_or((None, 0));
-        let ring = ring_hex(&state.appearance, app_id);
+        let ring = ring_hex(state.session_chrome(), app_id);
         let mut map = serializer.serialize_map(None)?;
         map.serialize_entry("id", &id.0)?;
         map.serialize_entry("app_id", app_id)?;
@@ -212,7 +214,7 @@ impl State {
             .map_or((0, 0), |(output, workspace, _)| (output.0, workspace));
         let (column, columns) = self.world.window_column(id).unwrap_or((None, 0));
         let app_id = info.map(|info| info.app_id.clone()).unwrap_or_default();
-        let ring = ring_hex(&self.appearance, &app_id);
+        let ring = ring_hex(self.session_chrome(), &app_id);
         SwitcherWindow {
             id: id.0,
             title: info

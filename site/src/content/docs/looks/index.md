@@ -1155,8 +1155,9 @@ where it would vanish.
   chrome at once.
 - The timing comes from the look you apply, even when your own
   `scoot.toml` replaces its wallpaper.
-- A reload of your own config (`scoot msg reload`) changes colors at once,
-  unless it also picks up a different look.
+- A reload of your own config (`scoot msg reload`) changes colors at once.
+  If it picks up a different look, the focus ring fades but the bar
+  changes at once: only `scoot look apply` hands the fade to the bar.
 - Only colors fade. Ring width, corners, the compositor background, the
   cursor, bar radius, opacity and fonts, and open bar popups change at
   once.
