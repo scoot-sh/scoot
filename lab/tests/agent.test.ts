@@ -69,6 +69,40 @@ describe("agent bridge: the greeter", () => {
     expect(lab.describeGreeter().variants[0]).toMatchObject({ name: "editorial", default: true })
   })
 
+  it("describeGreeter().current round-trips through setGreeter", () => {
+    lab.setGreeter({ open: true, variant: "card", state: "otp", users: "list", user: 1, caps: true, sessionOpen: true, session: 2, confirm: "poweroff", lockoutSeconds: 30, pam: ["note"] })
+    const before = JSON.parse(JSON.stringify(state.greet))
+    const current = lab.describeGreeter().current
+    expect(current).toMatchObject({ state: "otp", open: true })
+    expect(current).not.toHaveProperty("step")
+    lab.setGreeter({ state: "idle", variant: "editorial", users: "typed", confirm: null, pam: null })
+    const r = lab.setGreeter(current) as { ok: boolean; state?: string }
+    expect(r.ok).toBe(true)
+    expect(r.state).toBe("otp")
+    expect(JSON.parse(JSON.stringify(state.greet))).toEqual(before)
+    lab.setGreeter({ open: false, state: "idle", variant: "editorial", users: "typed", caps: false, sessionOpen: false, session: 0, confirm: null, lockoutSeconds: 600, pam: null })
+  })
+
+  it("Escape backs out of the greeter one level at a time, before a hidden lock", async () => {
+    const { handleKey } = await import("../src/keyboard")
+    const esc = { key: "Escape", altKey: false, metaKey: false, ctrlKey: false, shiftKey: false } as KeyboardEvent
+    state.surfaces.lock = true
+    state.surfaces.launcher = true
+    lab.setGreeter({ open: true, confirm: "poweroff", sessionOpen: true })
+    expect(handleKey(esc)).toBe(true)
+    expect(state.greet.confirm).toBeNull()
+    expect(state.greet.sessionOpen).toBe(true)
+    handleKey(esc)
+    expect(state.greet.sessionOpen).toBe(false)
+    expect(state.surfaces.greeter).toBe(true)
+    handleKey(esc)
+    expect(state.surfaces.greeter).toBe(false)
+    expect(state.surfaces.launcher).toBe(true)
+    expect(state.surfaces.lock).toBe(true)
+    state.surfaces.launcher = false
+    state.surfaces.lock = false
+  })
+
   it("registers the greeter's WebMCP tools", () => {
     expect(tools.has("lab_set_greeter")).toBe(true)
     expect(tools.has("lab_describe_greeter")).toBe(true)

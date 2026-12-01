@@ -35,7 +35,7 @@ import { PREVIEW } from "./critique/picture"
 import { clip } from "./clip"
 import { lookFromImage } from "./look-from-image"
 import { clearPhoto, photoFromUrl } from "./photo/photo"
-import { applyGreetOptions, describeGreeter, greetView, type GreetOptions } from "./greet"
+import { applyGreetOptions, describeGreeter, greetOptionsOf, greetView, type GreetOptions } from "./greet"
 
 export const agent = createAgent()
 
@@ -222,11 +222,12 @@ export const lab = {
     const r = applyGreetOptions(state.greet, opts)
     if (!r.ok) return r
     if (opts.open !== undefined) state.surfaces.greeter = opts.open
-    return { ok: true, open: state.surfaces.greeter, ...JSON.parse(JSON.stringify(state.greet)), view: greetView(state.greet) }
+    return { ok: true, ...greetOptionsOf(state.greet, state.surfaces.greeter), view: greetView(state.greet) }
   },
   /** Every greeter direction, state and option, and what the current state shows. */
   describeGreeter() {
-    return { ...describeGreeter(), current: { open: state.surfaces.greeter, ...JSON.parse(JSON.stringify(state.greet)) }, view: greetView(state.greet) }
+    // `current` takes setGreeter's keys (`state`, not `step`), so it round-trips.
+    return { ...describeGreeter(), current: greetOptionsOf(state.greet, state.surfaces.greeter), view: greetView(state.greet) }
   },
   /** Fan the deck direction out (as the pointer on it does), or collapse it. */
   setNotifyFan(on: boolean) {
@@ -338,7 +339,7 @@ export const lab = {
       output: state.output,
       surfaces: { ...state.surfaces },
       popup: state.popup,
-      greeter: { open: state.surfaces.greeter, labOnly: true, ...state.greet },
+      greeter: { labOnly: true, ...greetOptionsOf(state.greet, state.surfaces.greeter) },
       barLayout: state.barLayout,
       photo: state.photo?.name ?? null,
       workspace: state.activeWorkspace,
@@ -494,7 +495,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   {
     name: "lab_set_greeter",
     description:
-      "The login greeter mock (scootgreet, lab-only; it replaces the desktop while open). open; variant (editorial: the default, the text column opposite the wallpaper's subject, falling back to hero for a centered scene; hero; card; column); state (idle, typing, authenticating, error, lockout, info, otp, expired); users (typed: a Username field, no list, the default; list: the config's short list) and user (index); caps; sessionOpen and session (index); confirm (restart or poweroff: the inline confirm; null: none; Suspend has none); lockoutSeconds. A bad key changes nothing. Returns the state and what it shows (view).",
+      "The login greeter mock (scootgreet, lab-only; it replaces the desktop while open). open; variant (editorial: the default, the text column opposite the wallpaper's subject, falling back to hero for a centered scene; hero; card; column); state (idle, typing, authenticating, error, lockout, info, otp, expired); users (typed: a Username field, no list, the default; list: the config's short list) and user (index); caps; sessionOpen and session (index); confirm (restart or poweroff: the inline confirm; null: none; Suspend has none); lockoutSeconds (0: the lockout is over); pam (PAM messages for the info state, bounded as the native greeter bounds them). A bad key changes nothing. Returns the state and what it shows (view).",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -509,6 +510,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
         session: { type: "integer", minimum: 0 },
         confirm: { enum: ["restart", "poweroff", null] },
         lockoutSeconds: { type: "integer", minimum: 0, maximum: 86400 },
+        pam: { anyOf: [{ type: "array", maxItems: 16, items: { type: "string", maxLength: 4096 } }, { type: "null" }], description: "PAM messages for the info state (untrusted text: the screen keeps the newest 4, each cut to 512 bytes with control characters stripped); null: the sample" },
       },
     },
     run: (i) => lab.setGreeter(i as GreetOptions),

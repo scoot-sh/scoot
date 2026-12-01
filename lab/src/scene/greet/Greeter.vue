@@ -291,6 +291,11 @@ const columnW = computed(() => columnWidth(out.value.w - 2 * gap.value, gap.valu
   display: flex;
   justify-content: center;
 }
+/* Inside the card, messages wrap within it (two lines at most) instead of running past its edge. */
+.calm :deep(.msgs) {
+  max-width: 100%;
+  width: auto;
+}
 
 /* Column */
 .colpanel {

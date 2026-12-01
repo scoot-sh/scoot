@@ -451,12 +451,28 @@ What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
 - **States.** idle, typing, authenticating ("Signing in…", the ring dim, a
   spinner), error (the entry zeroed, one damped shake, the ring `urgent`,
   "That password didn't work. Try again." or, after a typed name, "That
-  username and password didn't match. Try again."), lockout ("Too many
-  attempts. Try again in 10 minutes."), a PAM info message shown verbatim, an
-  OTP second prompt ("Verification code") after a checked "Password" row, and
+  username and password didn't match. Try again."), lockout (the greeter's
+  own, below: "Too many attempts. Try again in 10 minutes."), a PAM info
+  message (PAM's wording, bounded: see Untrusted text), an OTP second prompt ("Verification code") after a checked "Password" row, and
   the expired-password change (PAM's text, "New password", "Retype new
   password"). Caps Lock is the glyph plus "Caps Lock is on" in `foreground`,
   never `urgent`, and only while a secret field is live.
+- **Lockout.** scootgreet applies its own uniform backoff after every failed
+  attempt, whatever the cause (a wrong password, an unknown user,
+  pam_faillock), on top of PAM, and owns the countdown. The text is the same
+  in every case, so it never tells whether an account exists. With a typed
+  name, pam_faillock's own "account locked" wording would confirm the account,
+  so the greeter's text shows in its place. Once the time is up the line goes
+  and the field is live again: never "Try again in 0 seconds". (This replaces
+  `dev/design/scootgreet.md`'s "lockout is PAM's job"; the scootgreet crate
+  PR updates that doc.)
+- **Untrusted text.** PAM messages, GECOS names and session names are
+  stripped of control characters (C0, DEL, C1, and the bidi embedding,
+  override and isolate controls) and cut at a character boundary with "…":
+  messages at 512 bytes, names at 128. At most 4 PAM messages show, the
+  newest, each row clamped to two lines. No markup is interpreted.
+  `lab.setGreeter({ state: "info", pam: [...] })` feeds arbitrary messages
+  through the same bounds.
 - **Session.** A quiet "scoot ▾" chip under the field, only when more than
   one session is installed; it opens a popup in the bar-popup language.
 - **Power.** Suspend, Restart and Shut down as 40 px frosted circles.
@@ -474,8 +490,11 @@ components.
 
 Native cost: the wallpaper, scrim, glow and (for the panel alternates) the
 blur are baked once per output size into one buffer; per keystroke only the
-field's rect repaints; at idle only the clock's rect, once a minute. Each
-native effect it needs is listed under `gap:greeter`.
+field's rect repaints; at idle only the clock's rect, once a minute. A lockout
+is not idle: while one is active its countdown wakes once a second with a
+minute or less left, and above that at whole minutes measured back from the
+lockout's end, on its own timer rather than the clock's (`lockoutWakeMs`).
+Each native effect it needs is listed under `gap:greeter`.
 
 ## Honest gaps to the bar
 

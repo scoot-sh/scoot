@@ -17,7 +17,7 @@ import { computed } from "vue"
 import type { GreetField } from "../../greet"
 import { PATH } from "./icons"
 
-const props = defineProps<{ field: GreetField; layout?: string | null; shake?: boolean; focused?: boolean }>()
+const props = defineProps<{ field: GreetField; layout?: { short: string; name: string } | null; shake?: boolean }>()
 const f = computed(() => props.field)
 const empty = computed(() => (f.value.kind === "secret" ? f.value.dots === 0 : !f.value.text))
 const caret = computed(() => f.value.mode === "active" || f.value.mode === "error")
@@ -39,7 +39,7 @@ const caret = computed(() => f.value.mode === "active" || f.value.mode === "erro
     <span v-else class="dots" :aria-label="`${f.label}, hidden`"><i v-for="n in f.dots" :key="n" /></span>
     <i v-if="caret && !empty" class="caret" />
     <span class="grow" />
-    <span v-if="layout && f.kind === 'secret' && (f.mode === 'active' || f.mode === 'error')" class="lay" title="English (US)">{{ layout }}</span>
+    <span v-if="layout && f.kind === 'secret' && (f.mode === 'active' || f.mode === 'error')" :title="layout.name" :aria-label="`Keyboard layout: ${layout.name}`" class="lay">{{ layout.short }}</span>
     <span v-if="f.trail === 'caps'" class="trail" aria-label="Caps Lock is on"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path :d="PATH.caps" fill="currentColor" /></svg></span>
     <span v-else-if="f.trail === 'alert'" class="trail alert" aria-hidden="true">!</span>
     <span v-else-if="f.trail === 'spinner'" class="trail" aria-hidden="true"><svg viewBox="0 0 20 20" width="16" height="16" class="spin"><path d="M10 2.5A7.5 7.5 0 1 1 2.5 10" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none" /></svg></span>

@@ -283,11 +283,18 @@ const others = computed<GreetRow[]>(() => props.view.list?.filter((u) => !u.chos
 .prow svg {
   color: var(--g-accent);
 }
+/* Up to MAX_MESSAGES rows (greet.ts bounds each to 512 bytes); each row
+   is clamped to two lines here, and the row may run past the field toward
+   the output's edge (24 px short of it), so the brief's longest string,
+   "That username and password didn't match. Try again.", stays on one line. */
 .msgs {
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding: 0 20px;
+  width: max-content;
+  max-width: calc(var(--g-field-w) + var(--g-x, 152px) - 44px);
+  box-sizing: border-box;
 }
 .center .msgs {
   align-items: center;
@@ -298,6 +305,11 @@ const others = computed<GreetRow[]>(() => props.view.list?.filter((u) => !u.chos
   line-height: 20px;
   color: var(--g-fg);
   text-shadow: var(--g-on-wall);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .msg.caps {
   font-weight: 500;
