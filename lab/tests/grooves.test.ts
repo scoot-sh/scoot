@@ -13,7 +13,7 @@ import { defaultGeometry, renderSpec } from "../src/wallpaper/render"
 import { describeCatalog, rasterCost, sceneJsonSchema, specHash, validateSpec } from "../src/wallpaper/spec"
 import { discRect, jobKey, type ShaderJob } from "../src/wallpaper/gl/jobs"
 import { discShare, GROOVES_EXAMPLE } from "../src/wallpaper/gl/prims"
-import { fragmentSource, PROGRAM_EVALS, PROGRAM_PARAMS } from "../src/wallpaper/gl/programs"
+import { fragmentSource, PROGRAM_EVALS, PROGRAM_PARAMS, PROGRAMS } from "../src/wallpaper/gl/programs"
 import { SCENES } from "../src/wallpaper/library"
 
 const dark = derivePalette({ background: "#141615", foreground: "#f1efea", accent: "#fd8c60", polarity: "dark" })
@@ -231,5 +231,21 @@ describe("a grooves record under the keep-clear rules and counterweights (#1036)
     // Side A's subject is its record.
     const sideA = SCENES.find((s) => s.name === "side-a")!.scene
     expect(validateSpec({ ...sideA, layers: [...sideA.layers, { type: "glow", x: { mirror: "subject" }, opacity: 0.2 }] }).errors).toEqual([])
+  })
+})
+
+describe("every shader program's source", () => {
+  it("has balanced preprocessor blocks, at most one #else each (a merge once doubled one and blanked every shader)", () => {
+    for (const program of PROGRAMS) {
+      const depth: number[] = []
+      for (const line of fragmentSource(program).split("\n").map((l) => l.trim())) {
+        if (line.startsWith("#ifdef") || line.startsWith("#ifndef")) depth.push(0)
+        else if (line.startsWith("#else")) {
+          expect(depth.length, program).toBeGreaterThan(0)
+          expect(++depth[depth.length - 1]!, program).toBe(1)
+        } else if (line.startsWith("#endif")) expect(depth.pop(), program).not.toBeUndefined()
+      }
+      expect(depth, program).toEqual([])
+    }
   })
 })

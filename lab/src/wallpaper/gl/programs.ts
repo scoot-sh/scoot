@@ -424,7 +424,6 @@ void main() {
   outColor = vec4(clamp(cs, 0.0, s.a) * a, s.a * a);
 #else
   vec3 c = shade(p);
-#endif
   // Half a level of ordered noise: no banding survives the 8-bit bitmap.
   c += (hash01(ivec2(gl_FragCoord.xy) + ivec2(7919, 104729)) - 0.5) / 255.0;
   outColor = vec4(clamp(c, 0.0, 1.0) * a, a);

@@ -95,7 +95,8 @@ describe("the rain program", () => {
     expect(src.startsWith("#define ALPHA\n")).toBe(true)
     expect(src).toContain("vec4 shadeA(vec2 p)")
     expect(src).toMatch(/for \(int i = 0; i < 48; i\+\+\)/)
-    for (const p of PROGRAMS.filter((p) => p !== "rain")) expect(fragmentSource(p)).not.toContain("#define ALPHA")
+    // grooves has its own coverage too (its disc); the field programs do not.
+    for (const p of PROGRAMS.filter((p) => p !== "rain" && p !== "grooves")) expect(fragmentSource(p)).not.toContain("#define ALPHA")
   })
   it("resolves its rectangle and the horizon into the job, so the bitmap is keyed by them", () => {
     const r = renderSpec(
