@@ -7,7 +7,8 @@
 // - the source: the scene, the look's palette, the size, and what our code
 //   makes of them: a hash of the SVG the generator writes (with its grain),
 //   of the page code that rasterizes it, and for a scene with a GL layer, of
-//   the GL renderer bundle the page runs (three.js inside). All of it is
+//   the GL renderer bundle the page runs (three.js inside); code hashed as
+//   parsed and printed without comments (bake.cjs codeHash). All of it is
 //   computed without a browser, so it is the same on every machine: a
 //   difference is a new picture, and the shipped file is stale whatever it
 //   looks like. Re-bake it.

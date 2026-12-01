@@ -78,13 +78,27 @@ function cpuFlags(cpuinfo) {
 }
 
 /**
- * A hash of the GL renderer exactly as the page runs it: the vite bundle of
+ * A hash of JavaScript as code: parsed and printed back without comments
+ * (TypeScript's parser and printer), so a comment, a bundler's path
+ * annotation or reformatting never changes it and any change to what runs
+ * does.
+ */
+function codeHash(text) {
+  const ts = require("typescript")
+  const sf = ts.createSourceFile("code.js", text, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS)
+  const printed = ts.createPrinter({ removeComments: true }).printFile(sf)
+  return sha256(printed).slice(0, 16)
+}
+
+/**
+ * A hash of the GL renderer as the page runs it: the vite bundle of
  * src/wallpaper/gl/draw.ts with everything it imports (inside gl/ or not)
- * and three.js inlined, comments stripped. A GL layer's pixels can change
- * only if this does (or the environment does).
+ * and three.js inlined, as code (codeHash: comments, the bundler's path
+ * annotations and whitespace left out). A GL layer's pixels can change only
+ * if this does (or the environment does).
  */
 async function glSourceHash() {
-  return sha256(await glBundle()).slice(0, 16)
+  return codeHash(await glBundle())
 }
 
 /** The three.js version the GL layers draw with (also inside glSourceHash; recorded to say why it moved). */
@@ -299,9 +313,9 @@ function svgHash(ctx, spec, palette, size) {
   return { hash: sha256(`${r.grain}\n${r.svg}`).slice(0, 16), gl: r.gl.jobs.length > 0 }
 }
 
-/** A hash of the page code that turns the SVG into the WebP (rasterize, its grain loop, the quality). */
-function rasterHash() {
-  return sha256(`${QUALITY}\n${rasterize.toString()}`).slice(0, 16)
+/** A hash of the page code that turns the SVG into the WebP (rasterize and its grain loop, as code: codeHash) and the quality. */
+function rasterHash(source = rasterize.toString()) {
+  return codeHash(`${QUALITY};${source}`)
 }
 
 /**
@@ -324,4 +338,4 @@ function paletteOf(derivePalette, look) {
   })
 }
 
-module.exports = { ARGS, QUALITY, SHIP, assertSwiftShader, cpuFlags, decodeRgba, drawHashed, glBundle, glSourceHash, launch, open, paletteOf, playwright, probeGl, rasterHash, rasterize, renderWithGl, sha256, sourceOf, svgHash, threeVersion, toolchain }
+module.exports = { ARGS, QUALITY, SHIP, assertSwiftShader, codeHash, cpuFlags, decodeRgba, drawHashed, glBundle, glSourceHash, launch, open, paletteOf, playwright, probeGl, rasterHash, rasterize, renderWithGl, sha256, sourceOf, svgHash, threeVersion, toolchain }

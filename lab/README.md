@@ -994,9 +994,12 @@ or CPU changed the bytes" (judged by eye).
   - the source: the scene's spec hash, the look's palette hash, the size, and
     hashes of what our code makes of them: the SVG the generator writes for
     the scene (with its grain; a GL layer stands in as its job), the page
-    code that rasterizes it, and for a scene with a GL layer, the GL renderer
+    code that rasterizes it (`bake.cjs` `rasterize` and its grain loop) and
+    the WebP quality, and for a scene with a GL layer, the GL renderer
     bundle the page runs (`src/wallpaper/gl/draw.ts` with everything it
-    imports and three.js, built by vite) and the three.js version;
+    imports and three.js, built by vite) and the three.js version. Code is
+    hashed as parsed and printed back without comments, so a comment,
+    reformatting or the directory the script runs from never changes it;
   - the bytes: the WebP's SHA-256 and byte count and each GL layer's raw
     RGBA hash;
   - the environment: the Chromium version, the WebGL version, renderer and
@@ -1012,8 +1015,9 @@ What each check guarantees:
   matches the tree. Any change to the generator, the palette derivation, the
   color math or the bake's raster code that changes the SVG or the raster
   step for a shipped scene fails here, however small its effect on the
-  pixels. An edit that leaves the SVG the same (a comment, a refactor)
-  passes. A failure means re-bake; if the pixels did not move,
+  pixels. An edit that leaves the SVG and the code the same (a comment,
+  reformatting, a refactor that writes the same SVG) passes; a code change to
+  `rasterize` or the GL bundle fails even if it moves no pixel. A failure means re-bake; if the pixels did not move,
   `verify-bakes.cjs --write` on a machine that reproduces the WebP byte for
   byte records the new source.
 - **In the manifest's own environment** (same Chromium, WebGL, flags and CPU

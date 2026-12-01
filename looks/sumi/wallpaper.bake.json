@@ -10,7 +10,7 @@
   ],
   "source": {
     "svg": "cd9fa68e9fe6ca84",
-    "raster": "a94e60038905ee58",
+    "raster": "bb789faab296bae7",
     "gl": null,
     "three": null
   },
@@ -62,5 +62,5 @@
       "all": "c339bde104692497"
     }
   },
-  "bakeMs": 803
+  "bakeMs": 622
 }

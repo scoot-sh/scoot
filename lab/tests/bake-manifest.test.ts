@@ -7,6 +7,7 @@
 // without a browser: any change to the generator that moves a shipped
 // picture fails this until the wallpaper is re-baked).
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
+import { execFileSync } from "node:child_process"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
@@ -37,6 +38,9 @@ const bake = require("../scripts/bake.cjs") as {
   assertSwiftShader: <T>(gl: T) => T
   paletteOf: (derive: typeof derivePalette, look: unknown) => ReturnType<typeof derivePalette>
   sourceOf: (ctx: Json, spec: unknown, palette: unknown, size: { w: number; h: number }) => Promise<Json>
+  codeHash: (text: string) => string
+  rasterHash: (source?: string) => string
+  rasterize: (...a: unknown[]) => unknown
 }
 const LOOKS = resolve(__dirname, "../../looks")
 
@@ -127,29 +131,62 @@ describe("the bake's checks", () => {
   })
 })
 
+describe("the source fingerprint's code hashes", () => {
+  it("ignore comments, whitespace and a bundler's path annotations, and see any change to the code", () => {
+    const code = "function f(a) {\n  return a * 2 + 1\n}\nf(3)"
+    expect(bake.codeHash("// lab/src/wallpaper/gl/terrain.ts\n" + code.replace("return", "/* why */ return").replace("\n  ", "\n\t\t"))).toBe(bake.codeHash(code))
+    expect(bake.codeHash("// src/wallpaper/gl/terrain.ts\n" + code)).toBe(bake.codeHash(code))
+    expect(bake.codeHash(code.replace("2", "3"))).not.toBe(bake.codeHash(code))
+    // A regex with comment-like text, a template literal and a string keep their contents.
+    const tricky = "const r = /\\/\\/x/g; const t = `a ${1} // b`; const s = '/* c */'"
+    expect(bake.codeHash(tricky)).not.toBe(bake.codeHash(tricky.replace("// b", "// c")))
+    expect(bake.codeHash(tricky)).not.toBe(bake.codeHash(tricky.replace("/* c */", "/* d */")))
+  })
+  it("leave the raster hash alone for a comment inside rasterize, and move it for a code change", () => {
+    const src = bake.rasterize.toString()
+    expect(bake.rasterHash(src.replace("{", "{\n  // a note that changes no pixel\n"))).toBe(bake.rasterHash())
+    expect(bake.rasterHash(src.replace("1664525", "1664527"))).not.toBe(bake.rasterHash())
+  })
+  it("give the GL bundle the same hash from any working directory", () => {
+    const at = (cwd: string) =>
+      execFileSync(process.execPath, ["-e", `require(${JSON.stringify(resolve(__dirname, "../scripts/bake.cjs"))}).glSourceHash().then((h) => process.stdout.write(h))`], { cwd, encoding: "utf8" })
+    const fromRoot = at(resolve(__dirname, "../.."))
+    expect(fromRoot).toMatch(/^[0-9a-f]{16}$/)
+    expect(at(resolve(__dirname, ".."))).toBe(fromRoot)
+    expect(at(resolve(__dirname, "../scripts"))).toBe(fromRoot)
+  }, 60_000)
+})
+
 describe("the shipped looks' manifests", () => {
   const looks = readdirSync(LOOKS).filter((l) => existsSync(join(LOOKS, l, "wallpaper.scene.json")))
   it("are there for every look with a scene, and name the committed WebP, its scene and its palette as they are now", async () => {
     const { createHash } = await import("node:crypto")
     const { specHash } = await import("../src/wallpaper/spec")
     expect(looks.length).toBeGreaterThan(0)
+    // Every problem with every look, so one run lists all the looks to re-bake.
+    const problems: string[] = []
+    const check = (ok: boolean, why: string) => void (ok || problems.push(why))
     for (const l of looks) {
       const file = join(LOOKS, l, "wallpaper.bake.json")
-      expect(existsSync(file), `${l}: no wallpaper.bake.json (node lab/scripts/wallpapers.cjs ${l})`).toBe(true)
+      if (!existsSync(file)) {
+        problems.push(`${l}: no wallpaper.bake.json (node lab/scripts/wallpapers.cjs ${l})`)
+        continue
+      }
       const m = JSON.parse(readFileSync(file, "utf8"))
       const webp = readFileSync(join(LOOKS, l, "wallpaper.webp"))
-      expect(m.version, l).toBe(manifest.MANIFEST_VERSION)
-      expect(m.look, l).toBe(l)
-      expect(m.size, l).toEqual(bake.SHIP)
-      expect(m.webp, `${l}: the manifest does not name the committed WebP: re-bake with wallpapers.cjs`).toEqual({ sha256: createHash("sha256").update(webp).digest("hex"), bytes: webp.length })
-      expect(m.specHash, `${l}: the scene changed since its bake: re-bake with wallpapers.cjs`).toBe(specHash(JSON.parse(readFileSync(join(LOOKS, l, "wallpaper.scene.json"), "utf8"))))
+      check(m.version === manifest.MANIFEST_VERSION, `${l}: manifest version ${m.version}, not ${manifest.MANIFEST_VERSION}`)
+      check(m.look === l, `${l}: the manifest is for ${m.look}`)
+      check(JSON.stringify(m.size) === JSON.stringify(bake.SHIP), `${l}: the manifest's size is ${m.size}, not ${bake.SHIP}`)
+      check(m.webp?.sha256 === createHash("sha256").update(webp).digest("hex") && m.webp?.bytes === webp.length, `${l}: the manifest does not name the committed WebP: re-bake with wallpapers.cjs`)
+      check(m.specHash === specHash(JSON.parse(readFileSync(join(LOOKS, l, "wallpaper.scene.json"), "utf8"))), `${l}: the scene changed since its bake: re-bake with wallpapers.cjs`)
       const palette = bake.paletteOf(derivePalette, parse(readFileSync(join(LOOKS, l, "look.toml"), "utf8")))
-      expect(m.palette, `${l}: the look's palette changed since its bake: re-bake with wallpapers.cjs`).toBe(sceneHash(palette))
+      check(m.palette === sceneHash(palette), `${l}: the look's palette changed since its bake: re-bake with wallpapers.cjs`)
       const spec = validateSpec(readFileSync(join(LOOKS, l, "wallpaper.scene.json"), "utf8")).spec!
       const src = await bake.sourceOf({ renderSpec, defaultGeometry, jobKey }, spec, palette, { w: bake.SHIP[0], h: bake.SHIP[1] })
-      expect(m.source, `${l}: the generator draws this look's wallpaper differently since its bake (or the bake's raster or GL code changed): re-bake with wallpapers.cjs`).toEqual(src)
+      check(JSON.stringify(m.source) === JSON.stringify(src), `${l}: the generator draws this look's wallpaper differently since its bake, or the bake's raster or GL code changed (${JSON.stringify(m.source)} → ${JSON.stringify(src)}): re-bake with wallpapers.cjs`)
       // Either a toolchain that reproduces the file, or the perceptual comparison it was adopted on.
-      expect(m.toolchain !== null || (m.adopted && m.adopted.maxDeltaE <= 2), l).toBe(true)
+      check(m.toolchain !== null || (m.adopted && m.adopted.maxDeltaE <= 2), `${l}: neither a toolchain nor an adoption within the gates`)
     }
+    expect(problems).toEqual([])
   })
 })
