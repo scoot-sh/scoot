@@ -125,7 +125,11 @@ async function main() {
       grids.push(
         await page.evaluate(
           ([j, gw, gh]) => {
-            const px = window.scootGl.jobPixels(j)
+            // The job's raw RGBA (bottom row first), read back as bake.cjs drawHashed does.
+            const { canvas } = window.scootGl.drawJobSync(j)
+            const gl = canvas.getContext("webgl2")
+            const px = new Uint8Array(canvas.width * canvas.height * 4)
+            gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, px)
             const cw = j.w / gw
             const ch = j.h / gh
             const out = new Float64Array(gw * gh * 4)
