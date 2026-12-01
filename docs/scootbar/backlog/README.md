@@ -206,6 +206,10 @@ The bar's slice of the [shell motion/depth epic](https://github.com/scoot-sh/sco
 
 - [Nix desktop profile: place the bell instead of the push notifications module](nix-profile-bell.md) (medium)
 
+### Design-push follow-ups (filed 2026-12-01)
+
+- [Workspaces: a circle or square pill can reach the next number's ink](workspace-pill-room.md) (low): `pill_geometry`'s room ends at the neighbours' ink; no shipped look hits it after #1021
+
 ### Unscheduled (until someone asks)
 - [Hung spawned children block every other exec binding until the bar restarts](resolved/hung-spawn-blocks-binds-done.md) (low) — RESOLVED 2026-10-28: a refused spawn names the running commands (program, pid, age, oldest first); queue and `msg` kill declined
 - [Gate integration tests on module features, tidy the unit-test script](resolved/scootbar-test-gating-and-script-hygiene-done.md) (low) — RESOLVED 2026-10-08 in #527

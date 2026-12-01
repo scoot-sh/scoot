@@ -18,23 +18,34 @@ A ringed window's corner is cut on its smooth edge, with four fringe
 elements above it (`crates/scoot/src/compositor/rounded/fringe.rs`); a
 ringless one keeps the staircase. Moving focus under
 `focus_ring_inactive_width = 0` switches a window between the two with no
-client commit. The PR's argument is that the vanishing or appearing ring
-strips and fringe elements damage every corner pixel that changes, and
-`rounded::tests::damage::losing_the_ring_repaints_every_corner_pixel_that_changes`
-pins that through a real `OutputDamageTracker` at buffer age 1 on pixman.
-A `corner_profile` reload takes the same full-damage reset and scanout
-arming as a `corner_radius` reload (pinned in `reload::tests`).
+client commit, and the default look (afterglow, `ring-inactive-width = 0`)
+does this on every focus change. A focus change also recolors the
+focused ring when `focus_ring_app_tint` is set (#1016).
 
-Neither has run on real `--tty` hardware: the PR was built where no dev VM
-and no GPU were available. The GPU scanout tier's `DrmCompositor` keeps its
-own damage tracker, so the age-1 test covers the dumb tier's mechanism
+What pins it, all on pixman through a real `OutputDamageTracker` at
+buffer age 1:
+
+- `rounded::tests::damage::losing_the_ring_repaints_every_corner_pixel_that_changes`
+- `decorations::ring_damage::a_rounded_ring_and_its_fringe_repaint_on_focus_and_color_changes`
+  and its square-ring twin (#1019)
+- a `corner_profile` reload takes the same full-damage reset and scanout
+  arming as a `corner_radius` reload
+  (`reload::tests::a_corner_profile_reload_applies_live_and_forces_full_damage`)
+
+None of it has run on real `--tty` hardware: #998, #1016, #1019 and the
+open #1021 (continuous ring offset; an alpha-0 ring counts as no ring,
+which is one more way to switch a window between the two cuts) were all
+built without a dev VM. The GPU scanout tier's `DrmCompositor` keeps its
+own damage tracker, so the age-1 tests cover the dumb tier's mechanism
 only.
 
 ## What to do
 
 On the dev VM (`--tty`, dumb tier) and on a real GPU output (`--tty
 --renderer gpu`), with `corner_radius = 12`, `focus_ring_inactive_width =
-0` and two windows: move focus back and forth and screenshot both windows'
+0` and two windows (then again with `focus_ring_app_tint = 0.25`, and, once
+#1021 is on main, with an inactive ring of width 1 whose
+`focus_ring_inactive_color` has alpha `00`): move focus back and forth and screenshot both windows'
 corners after each move; then reload `corner_profile` between `"circular"`
 and `"continuous"` and screenshot again. A stale blend on the window that
 lost its ring, or a corner still on the old curve after the reload, is a
