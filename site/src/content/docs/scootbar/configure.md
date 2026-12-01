@@ -250,7 +250,7 @@ named, and a start never fails over it.
 - **What a look sets**: the six `[colors]` tokens and the five popup
   state tints; `[bar]` `radius`,
   `popup-radius`, `opacity`, `font-size`, `padding`, `spacing`,
-  `separator`, `shadow`, `fill` (plus the renderer's own `bar.font` file path); the
+  `separator`, `shadow`, `fill`, `shape`, `chrome` (plus the renderer's own `bar.font` file path); the
   workspaces pill keys and the per-module glyph icons. It never sets
   geometry or placement (`edge`, `height`, `margin`, `layer`,
   `exclusive`), module lists, `exec`/`button`/`push` tables, `on-*`
@@ -452,7 +452,7 @@ font-size = 20                  # 1 to 256, as [bar] font-size; absent is the sh
   except an `exec` whose table is unchanged, which keeps its child (above)
   — unless the reload changed only style (`[colors]`; `[bar]` `radius`,
   `popup-radius`, `opacity`, `shadow`, `fill`, `motion`,
-  `motion-duration-ms`, `motion-bounce`, `font`, `fallback-fonts`,
+  `motion-duration-ms`, `motion-bounce`, `shape`, `chrome`, `font`, `fallback-fonts`,
   `font-size`; the layout's `padding`, `spacing`, `separator` and
   per-module `margins`; `tooltip-delay`), in which case every module keeps running with its
   state and the bar only repaints (remaking its surface where the shadow's
@@ -729,6 +729,112 @@ an unknown `[effects]` key is refused by name. The look layer, by
 contrast, reports a bad value and ignores it.
 
 
+
+## Islands and module chrome
+
+Two `[bar]` keys change the bar's outline and what each module sits on.
+Both are file-only (no flag), a look may set them, and a reload applies
+them without restarting a module.
+
+### `shape`: one bar, a capsule per section, or one capsule
+
+| | |
+| --- | --- |
+| Type | `"span"`, `"islands"` or `"island"` |
+| Default | `"span"` |
+| Reload | `scootbar msg reload` (style only: repaints, modules keep running) |
+
+- **`span`** is the bar as it always was: one fill across the output.
+- **`islands`** draws each section that shows something (`left`,
+  `center`, `right`) as its own capsule with the bar's fill, `radius`,
+  `opacity`, `shadow` and `fill`. The left capsule starts at the bar's left
+  end, the right one ends at its right end, and the center one is centered.
+  Each capsule pads its ends by the radius less half a `padding`, as a
+  rounded bar does. Between the capsules the bar is transparent. A section
+  with nothing to show draws nothing.
+- **`island`** draws one capsule as wide as its content, centered on the
+  bar. The sections run left, center, right inside it, 12 px apart (the
+  desktop's one gap), so "center" means between the other two, not the
+  middle of the output.
+
+```toml
+# Three floating capsules on the windows' grid
+[bar]
+margin = "gap"
+radius = 14
+opacity = 0.86
+shape = "islands"
+```
+
+```toml
+# Everything in one centered capsule
+[bar]
+margin = "gap"
+radius = 14
+shape = "island"
+```
+
+- **Clicks between capsules reach what is below the bar.** The input
+  region is the capsules' rounded shapes, so a press between or beside
+  them goes to the wallpaper or a window under the bar.
+- **The bar keeps its place.** Every shape keeps the surface, its margins
+  and the exclusive zone, so windows do not move when the shape changes.
+- **With a look's `[state]` ladder**, each capsule also carries the
+  ladder's hairline along its outline and the lit row along its top, as
+  popups do.
+- **Cost.** A capsule bar is an `ARGB8888` buffer that declares no opaque
+  region, so the compositor blends the whole strip. A module's repaint
+  touches only its own slice of its capsule, as on a `span` bar; with a
+  `[state]` ladder or a `gradient` fill a change repaints every capsule
+  (still damaging only the changed module).
+
+> **Symptom:** a module sits outside its capsule's color, or the capsules
+> touch. The bar is too narrow for its content: the sections are cut as on
+> a `span` bar, and touching capsules mean there was no room between them.
+> Shorten a module (`max-width`) or drop one.
+
+### `chrome`: what each module sits on
+
+| | |
+| --- | --- |
+| Type | `"none"`, `"chips"` or `"separators"` |
+| Default | `"none"` |
+| Reload | `scootbar msg reload` (style only) |
+
+- **`none`** draws nothing around modules.
+- **`chips`** puts each module on its own capsule: the state ladder's hover
+  step (the foreground at 8 %, or the look's `[state]` hover) over the bar's
+  fill, the selected step under the pointer on a clickable module. A chip
+  is 4 px in from the bar's top and bottom (less where the text needs the
+  room) and its corners are the bar's radius less that inset, so a square
+  bar has square chips. Neighbouring chips stay at least 4 px apart: a
+  smaller `spacing` is widened to 4.
+- **`separators`** draws the [separator](#spacing) line in the ladder's
+  hairline (the foreground at 10 %, or the look's `[state]` hairline)
+  instead of `dim`. It is 1 px wide unless `separator` asks for more, and
+  `spacing` is widened to the line's width when it is smaller. `"|"` marks
+  still choose which gaps get a line. Under `shape = "island"` a line also
+  goes between the sections.
+
+```toml
+# Chips on a floating bar
+[bar]
+radius = 14
+spacing = 6
+chrome = "chips"
+```
+
+```toml
+# A hairline between the workspaces and the title only
+left = ["workspaces", "minimap", "|", "window-title"]
+
+[bar]
+chrome = "separators"
+```
+
+> **Symptom:** modules moved apart after setting `chrome`. That is the
+> widened `spacing` (4 px for chips, the line's width for separators); set
+> `spacing` to at least that to keep the layout you had.
 
 ## Icons and fonts: mechanism and measurements
 

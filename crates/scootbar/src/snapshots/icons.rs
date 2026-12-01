@@ -101,6 +101,8 @@ fn bar(width: u32, scale: Scale, modules: Vec<Iconic>) -> Image {
         shadow: scootui::effects::ShadowStyle::None,
         fill: scootui::effects::FillStyle::Solid,
         timing: scootui::motion::Timing::NONE,
+        shape: crate::render::BarShape::Span,
+        chrome: crate::render::Chrome::None,
     };
     let frame = Frame {
         size: Size { width, height: 20 },

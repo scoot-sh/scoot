@@ -5,6 +5,13 @@
 // + text, each padded both sides; `separator` px lines in `dim` from ¼ to ¾
 // of the height, centred in each `spacing` gap. A rounded bar starts its
 // first module `radius − padding/2` in from the end.
+// `bar.shape` (render/shape.rs): `islands` gives each section that shows
+// something its own capsule (the bar's fill, radius, shadow), padded
+// `radius − padding/2` at both ends, transparent between; `island` packs
+// every section into one centred capsule, SECTION_GAP apart. `bar.chrome`:
+// `chips` puts each module on a capsule in the ladder's hover step,
+// CHIP_INSET in from the bar's edges, corners concentric with the bar's;
+// `separators` draws the line in the ladder's hairline, at least 1 px.
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue"
 import { focusedWindow, state, focusWorkspace, workspace, type PopupKind } from "../../state"
 import { minimap } from "../layout"
@@ -16,6 +23,7 @@ import Icon from "../Icon.vue"
 import BarPopup from "./BarPopup.vue"
 import { ALL_MODULES, moduleView, type ModView } from "./modules"
 import { appColor } from "../../tokens/app-color"
+import { LADDER, SECTION_GAP, UNDERLINE, chipInset, chromeSpacing, separatorLine } from "./shape"
 
 const t = useTheme()
 const now = ref(new Date())
@@ -53,9 +61,21 @@ const sections = computed(() => {
   return { left: views(layout.value.left), center: views(layout.value.center), right: views(layout.value.right) }
 })
 
-const island = computed(() => t.value.fx("bar-island") && t.value.lab["bar-shape"] === "island")
-// gap:bar-islands: each section is its own capsule on a transparent bar.
-const islands = computed(() => t.value.fx("bar-islands") && t.value.lab["bar-shape"] === "islands")
+// bar.shape: one centred capsule, or a capsule per section on a
+// transparent bar.
+const island = computed(() => t.value.bar.shape === "island")
+const islands = computed(() => t.value.bar.shape === "islands")
+const chips = computed(() => t.value.bar.chrome === "chips")
+/** The spacing laid out between modules: the chrome keeps its gaps open. */
+const spacing = computed(() => chromeSpacing(t.value.bar.spacing, t.value.bar.separator, t.value.bar.chrome))
+/** The text line's height, as the minimap and the pill rows read it. */
+const line = computed(() => Math.ceil(t.value.bar.fontSize * 1.2))
+/** One island: whether a section gap (and, with a separator line, a line) comes before `side`. */
+function sectionLead(side: "left" | "center" | "right"): boolean {
+  if (!island.value || !sections.value[side].length) return false
+  const order = ["left", "center", "right"] as const
+  return order.slice(0, order.indexOf(side)).some((s) => sections.value[s].length > 0)
+}
 
 const surface = computed(() => {
   const b = t.value.bar
@@ -70,6 +90,8 @@ const surface = computed(() => {
   })
 })
 const sectionStyle = (side: "left" | "center" | "right", count: number): Record<string, string> => {
+  // One island pads its two ends only (the capsule's), never a section's.
+  if (island.value) return {}
   const pad: Record<string, string> = side === "left" ? { paddingLeft: `${endInset.value}px` } : side === "right" ? { paddingRight: `${endInset.value}px` } : {}
   if (!islands.value) return pad
   if (!count) return { visibility: "hidden" }
@@ -94,14 +116,23 @@ const barStyle = computed(() => {
     // The bell badge's ink: the better of the bar's foreground and background on the accent.
     "--bar-accent-on": contrastRatio(b.colors.foreground, b.colors.accent) >= contrastRatio(b.colors.background, b.colors.accent) ? b.colors.foreground : b.colors.background,
     "--pad": `${b.padding}px`,
-    "--spacing": `${b.spacing}px`,
+    "--spacing": `${spacing.value}px`,
+    "--section-gap": `${SECTION_GAP}px`,
+    // Chips: the ladder's hover step at rest, selected under the pointer.
+    "--chip": rgba(b.colors.foreground, LADDER.hover / 255),
+    "--chip-hover": rgba(b.colors.foreground, LADDER.selected / 255),
+    "--chip-inset": `${chipInset(b.height, line.value)}px`,
+    "--chip-radius": `${Math.max(0, b.radius - chipInset(b.height, line.value))}px`,
     ...(islands.value ? {} : surface.value),
   }
   if (b.edge === "top") s.top = `${mt}px`
   else s.bottom = `${mb}px`
   if (island.value) {
-    s.left = "50%"
+    // Centred on the bar between its margins, padded like a rounded bar's ends.
+    s.left = `calc(${ml}px + (100% - ${ml + mr}px) / 2)`
     s.transform = "translateX(-50%)"
+    s.paddingLeft = `${endInset.value}px`
+    s.paddingRight = `${endInset.value}px`
   } else {
     s.left = `${ml}px`
     s.right = `${mr}px`
@@ -121,7 +152,15 @@ const wsPill = computed(() => {
   const inner = b.height - 2 * b.ws.pillInset
   return { inner: Math.max(4, inner), shape: b.ws.pillShape, radius: b.ws.pillRadius, disc: b.ws.disc }
 })
-const underline = computed(() => t.value.fx("workspace-underline") && t.value.lab["workspace-style"] === "underline")
+const underline = computed(() => t.value.bar.ws.pillShape === "underline")
+// pill.rs rows: the inset, cut back so the pill stays as tall as the line;
+// the underline sits along their bottom.
+const ulineBottom = computed(() => {
+  const b = t.value.bar
+  const rows = Math.min(b.ws.pillInset, Math.floor(Math.max(0, b.height - line.value) / 2))
+  // A chip's margins lift the module off the bar's edges; the rows do not move.
+  return rows - (chips.value ? chipInset(b.height, line.value) : 0)
+})
 
 // --- column minimap (native: scootbar's `minimap` module) and agent chip ----
 const strip = useStrip(t)
@@ -263,7 +302,14 @@ function onModule(m: ModView) {
 const iconSize = computed(() => Math.round(t.value.bar.fontSize))
 const sepStyle = computed(() => {
   const b = t.value.bar
-  return b.separator > 0 ? { width: `${Math.min(b.separator, b.spacing)}px`, background: b.colors.dim } : null
+  const sep = separatorLine(b.separator, b.chrome)
+  if (sep.width <= 0) return null
+  const color = sep.hairline ? rgba(b.colors.foreground, LADDER.hairline / 255) : b.colors.dim
+  return { width: `${Math.min(sep.width, spacing.value)}px`, background: color }
+})
+const sectionSepStyle = computed(() => {
+  const sep = separatorLine(t.value.bar.separator, t.value.bar.chrome)
+  return sepStyle.value && sep.width > 0 ? { ...sepStyle.value, width: `${sep.width}px` } : null
 })
 const clockFont = computed(() =>
   t.value.fx("display-font") && t.value.lab["display-font"] ? `"${t.value.lab["display-font"]}", var(--font-ui)` : undefined,
@@ -277,8 +323,9 @@ defineExpose({ rgba })
 </script>
 
 <template>
-  <div ref="barEl" class="bar" :class="{ island, islands, 'has-radius': t.bar.radius > 0 }" :style="barStyle" data-surface="bar">
+  <div ref="barEl" class="bar" :class="{ island, islands, chips, 'has-radius': t.bar.radius > 0 }" :style="barStyle" data-surface="bar">
     <template v-for="side in (['left', 'center', 'right'] as const)" :key="side">
+      <span v-if="sectionLead(side)" class="gap section-gap"><i v-if="sectionSepStyle" class="sep" :style="sectionSepStyle" /></span>
       <div class="section" :class="side" :style="sectionStyle(side, sections[side].length)">
         <span v-if="side === 'right' && agent" class="agent-chip" :style="{ '--agent': agent }"><i class="agent-dot" />Agent · running cargo test</span>
         <template v-for="(m, i) in sections[side]" :key="m.id">
@@ -308,7 +355,7 @@ defineExpose({ rgba })
               />
               <span v-if="t.bar.ws.display === 'dots'" class="dot" :style="{ background: w.active ? t.bar.ws.activeColor : t.bar.colors.dim }" />
               <span v-else class="num" :style="{ color: underline ? (w.active ? t.bar.colors.foreground : t.bar.ws.inactiveColor) : w.active ? t.bar.colors.background : t.bar.ws.inactiveColor }">{{ w.n }}</span>
-              <span v-if="underline && w.active" class="uline" />
+              <span v-if="underline && w.active" class="uline" :style="{ bottom: `${ulineBottom}px`, height: `${UNDERLINE}px` }" />
             </button>
           </div>
           <!-- column minimap -->
@@ -377,8 +424,9 @@ defineExpose({ rgba })
 }
 .bar.island {
   width: max-content;
-  gap: calc(var(--spacing) * 3);
-  padding: 0 4px;
+}
+.section-gap {
+  width: var(--section-gap);
 }
 .section {
   display: flex;
@@ -453,6 +501,16 @@ defineExpose({ rgba })
 .module.bound:hover {
   color: var(--bar-hover);
 }
+/* bar.chrome = "chips": each module on its own capsule. */
+.chips .module {
+  margin-block: var(--chip-inset);
+  border-radius: var(--chip-radius);
+  background: var(--chip);
+}
+.chips .module.bound:hover,
+.chips .module.ws:hover {
+  background: var(--chip-hover);
+}
 .text {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -500,13 +558,17 @@ defineExpose({ rgba })
   height: 0.55em;
   border-radius: 50%;
 }
+/* pill-shape = "underline": as wide as the number plus a quarter of the
+   padding each side, along the pill rows' bottom. */
 .uline {
-  align-self: end;
-  width: 1.4ch;
-  height: 2px;
-  margin-bottom: 22%;
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  width: calc(1ch + var(--pad) / 2);
   background: var(--bar-accent);
-  border-radius: 1px;
+}
+.ws:hover .uline {
+  background: var(--bar-hover);
 }
 .tray {
   gap: 0.5em;

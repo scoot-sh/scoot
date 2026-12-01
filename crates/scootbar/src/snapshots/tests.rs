@@ -232,6 +232,8 @@ fn draw(width: u32, height: u32, scale: Scale, look: Look) -> (Vec<u8>, u32, u32
         shadow: look.shadow,
         fill: look.fill,
         timing: scootui::motion::Timing::NONE,
+        shape: crate::render::BarShape::Span,
+        chrome: crate::render::Chrome::None,
     };
     // A shadowed bar's surface reserves the window-facing room plus, where
     // the bar holds a margin, the side and anchored-edge room grown into it

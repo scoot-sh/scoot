@@ -484,13 +484,36 @@ impl<'a> Canvas<'a> {
     /// or a canvas too small to hold them (`2 × radius` past a side), this
     /// is a plain fill.
     pub fn fill_shaped(&mut self, span: Span, color: Color, alpha: u8, corners: &Corners) {
-        let x0 = span.x.min(self.width) as usize;
-        let x1 = span.end().min(self.width) as usize;
+        let whole = Span {
+            x: 0,
+            width: self.width,
+        };
+        self.fill_shaped_within(span, whole, color, alpha, corners);
+    }
+
+    /// [`Canvas::fill_shaped`] for a shape that spans only the columns
+    /// `within` (full height): `span`'s pixels, clipped to `within` and the
+    /// canvas, less what `corners` cuts from `within`'s own four corners. A
+    /// bar island's repaint of one module: the island's corners, not the
+    /// surface's. With `within` the whole canvas this is `fill_shaped`,
+    /// byte for byte. No allocation.
+    pub fn fill_shaped_within(
+        &mut self,
+        span: Span,
+        within: Span,
+        color: Color,
+        alpha: u8,
+        corners: &Corners,
+    ) {
+        let lo = within.x.min(self.width) as usize;
+        let hi = within.end().min(self.width) as usize;
+        let x0 = (span.x.min(self.width) as usize).max(lo);
+        let x1 = (span.end().min(self.width) as usize).min(hi);
         if x0 >= x1 {
             return;
         }
         let pixel = color.argb8888(alpha).to_le_bytes();
-        let (width, height) = (self.width as usize, self.height as usize);
+        let (width, height) = (hi - lo, self.height as usize);
         let radius = corners.radius as usize;
         // Rows within `radius` of the top or bottom, and only if the
         // corners fit.
@@ -499,7 +522,7 @@ impl<'a> Canvas<'a> {
         } else {
             0
         };
-        let stride = width * 4;
+        let stride = self.width as usize * 4;
         for (y, row) in self
             .pixels
             .chunks_exact_mut(stride)
@@ -516,14 +539,13 @@ impl<'a> Canvas<'a> {
                 continue;
             }
             let from_edge = y.min(height - 1 - y);
-            for x in x0..x1.min(cut) {
+            for x in x0..x1.min(lo + cut) {
                 let at = x * 4;
-                row[at..at + 4].copy_from_slice(&scaled(pixel, corners.at(x, from_edge)));
+                row[at..at + 4].copy_from_slice(&scaled(pixel, corners.at(x - lo, from_edge)));
             }
-            for x in x0.max(width - cut)..x1 {
+            for x in x0.max(hi - cut)..x1 {
                 let at = x * 4;
-                row[at..at + 4]
-                    .copy_from_slice(&scaled(pixel, corners.at(width - 1 - x, from_edge)));
+                row[at..at + 4].copy_from_slice(&scaled(pixel, corners.at(hi - 1 - x, from_edge)));
             }
         }
     }

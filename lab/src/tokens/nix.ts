@@ -87,6 +87,8 @@ export function barSettings(d: DesktopConfig): Record<string, unknown> {
     padding: b.padding,
     spacing: b.spacing,
     separator: b.separator,
+    shape: b.shape,
+    chrome: b.chrome,
   })
   const workspaces = defined({
     "pill-shape": b.ws.pillShape,

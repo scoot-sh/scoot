@@ -5,7 +5,7 @@
 
 import { gradientStops } from "./color"
 import { hasOwn } from "./grammar"
-import type { DesktopConfig } from "./desktop"
+import type { BarChrome, BarShape, DesktopConfig, PillShape } from "./desktop"
 import { PALETTE_ROLES, type Fill, type Look, type Motion, type PaletteRole, type Shadow, type WallpaperMode } from "./schema"
 
 export type Palette = Record<PaletteRole, string>
@@ -250,6 +250,10 @@ export interface BarLook {
   padding: number
   spacing: number
   separator: number
+  /** `bar.shape`: one fill, a capsule per section, or one centered capsule. */
+  shape: BarShape
+  /** `bar.chrome`: nothing, a chip under each module, or hairline separators. */
+  chrome: BarChrome
   shadow: Shadow
   fill: Fill
   fillStops: [string, string]
@@ -261,7 +265,7 @@ export interface BarLook {
     inactiveColor: string
     itemGap: number
     display: "numbers" | "dots"
-    pillShape: "square" | "rect" | "pill" | "circle"
+    pillShape: PillShape
     pillRadius: number
     pillInset: number
     disc: boolean
@@ -312,6 +316,10 @@ export function barLook(look: Look, r: ResolvedLook, desktop: DesktopConfig): Ba
     padding: u.padding ?? num(a["bar.padding"], 8),
     spacing: u.spacing ?? num(a["bar.spacing"], 0),
     separator: u.separator ?? num(a["bar.separator"], 0),
+    // The built-in default sits under the look (a look's key wins); a
+    // user's bar.toml sits over it.
+    shape: u.builtIn ? str<BarShape>(a["bar.shape"], u.shape ?? "span") : (u.shape ?? str<BarShape>(a["bar.shape"], "span")),
+    chrome: u.builtIn ? str<BarChrome>(a["bar.chrome"], u.chrome ?? "none") : (u.chrome ?? str<BarChrome>(a["bar.chrome"], "none")),
     shadow: str<Shadow>(a["bar.shadow"], r.effects.shadow),
     fill,
     fillStops: fill === "gradient" ? gradientStops(colors.background) : [colors.background, colors.background],

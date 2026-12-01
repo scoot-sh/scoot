@@ -83,17 +83,17 @@ export function drawnPairs(t: Theme, under: { bar?: string | null; desktop?: str
     out.push({ ...pair(`${surface}: ${name}`, fg, bg, threshold, lc, where), surface })
   const desk = under.desktop ?? t.r.palette.background
 
-  // scootbar. Islands and glass draw the same bar fill over the wallpaper;
+  // scootbar. Capsules and glass draw the same bar fill over the wallpaper;
   // glass blurs it first, which leaves about its mean color.
   const b = t.bar
   const wall = under.bar ?? t.comp.background
   const barBg = panelFill(b.fillStops, b.opacity, b.colors.foreground, wall)
-  const where = t.fx("bar-islands") && t.lab["bar-shape"] === "islands" ? "bar islands over the wallpaper" : t.fx("backdrop-blur") && t.lab.glass ? "glass bar over the wallpaper" : "bar over the wallpaper"
+  const where = b.shape !== "span" ? "bar capsules over the wallpaper" : t.fx("backdrop-blur") && t.lab.glass ? "glass bar over the wallpaper" : "bar over the wallpaper"
   add("bar", "text", b.colors.foreground, barBg, 4.5, 75, where)
   add("bar", "dim text", b.colors.dim, barBg, 3.0, 45, `${where}: incidental text, separators`)
   add("bar", "accent", b.colors.accent, barBg, 3.0, 45, `${where}: accent marks`)
   add("bar", "urgent", b.colors.urgent, barBg, 3.0, 45, `${where}: urgent module`)
-  const underline = t.fx("workspace-underline") && t.lab["workspace-style"] === "underline"
+  const underline = b.ws.pillShape === "underline"
   if (b.ws.display !== "dots") {
     if (underline) add("bar", "active workspace", b.colors.foreground, barBg, 4.5, 60, "active workspace digit (underline style)")
     else add("bar", "active workspace", b.colors.background, b.ws.activeColor, 3.0, 45, "digit on the active workspace pill")

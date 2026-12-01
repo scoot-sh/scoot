@@ -26,9 +26,7 @@ export interface LabExt {
   "window-shadow"?: "none" | "soft" | "deep"
   /** Selected rows as foreground at this alpha instead of the accent fill. */
   "state-alpha"?: number
-  "bar-shape"?: "span" | "island" | "islands"
   "bar-edge"?: "top" | "bottom" | "left" | "right"
-  "workspace-style"?: "native" | "underline"
   /** Film grain opacity over the wallpaper, 0..0.2. */
   grain?: number
   /** Desktop dim behind the launcher, 0..0.8. */
@@ -87,7 +85,7 @@ export interface LabLeaf {
   max?: number
   step?: number
   options?: readonly string[]
-  /** Values that switch on a different gap than `gap` (glass=baked, bar-shape=islands). */
+  /** Values that switch on a different gap than `gap` (glass=baked). */
   gapByValue?: Readonly<Record<string, GapId>>
   help: string
 }
@@ -103,9 +101,7 @@ export const LAB_LEAVES: LabLeaf[] = [
   { key: "ring-gradient-angle", gap: "gradient-ring", kind: "int", min: 0, max: 360, step: 5, help: "degrees" },
   { key: "window-shadow", gap: "window-shadow", kind: "enum", options: ["none", "soft", "deep"], help: "shadow under windows" },
   { key: "state-alpha", gap: "alpha-states", kind: "alpha", min: 0, max: 0.4, step: 0.01, help: "selected row = fg at this alpha" },
-  { key: "bar-shape", gap: "bar-island", kind: "enum", options: ["span", "island", "islands"], gapByValue: { islands: "bar-islands" }, help: "island = content-wide, centred; islands = one capsule per section" },
   { key: "bar-edge", gap: "bar-vertical", kind: "enum", options: ["top", "bottom", "left", "right"], help: "left/right are not drawn yet" },
-  { key: "workspace-style", gap: "workspace-underline", kind: "enum", options: ["native", "underline"], help: "active workspace indicator" },
   { key: "grain", gap: "grain", kind: "alpha", min: 0, max: 0.2, step: 0.005, help: "noise over the wallpaper" },
   { key: "scrim", gap: "launcher-scrim", kind: "alpha", min: 0, max: 0.8, step: 0.05, help: "dim behind the launcher" },
   { key: "display-font", gap: "display-font", kind: "text", help: "family for the bar clock" },
@@ -144,6 +140,18 @@ export const LAB_LEAF_BY_KEY: ReadonlyMap<string, LabLeaf> = new Map(LAB_LEAVES.
  */
 export const RETIRED_LAB_KEYS: ReadonlySet<string> = new Set(["minimap", "app-accents"])
 
+/**
+ * Lab tokens scoot now reads natively under a look key of its own: an old
+ * lab file's comment is read as that key (`[apps.scootbar]`), unless the
+ * look sets it already. `bar-shape` is scootbar's `bar.shape`;
+ * `workspace-style = "underline"` is `workspaces.pill-shape = "underline"`
+ * (`"native"` was the look's own pill, so it maps to nothing).
+ */
+export const MOVED_LAB_KEYS: Readonly<Record<string, (v: unknown) => [string, string] | null>> = {
+  "bar-shape": (v) => (v === "span" || v === "island" || v === "islands" ? ["bar.shape", v] : null),
+  "workspace-style": (v) => (v === "underline" ? ["workspaces.pill-shape", "underline"] : null),
+}
+
 /** Whether a lab token is set to something that changes the picture. */
 export function labKeyActive(ext: LabExt, key: LabKey): boolean {
   const v = ext[key]
@@ -161,12 +169,8 @@ export function labKeyActive(ext: LabExt, key: LabKey): boolean {
       return v === "spotlight"
     case "window-shadow":
       return v !== "none"
-    case "bar-shape":
-      return v === "island" || v === "islands"
     case "bar-edge":
       return v === "left" || v === "right"
-    case "workspace-style":
-      return v === "underline"
     case "window-glass":
       return v === "baked"
     case "ring-gradient-angle":

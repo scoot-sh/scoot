@@ -8,7 +8,7 @@
 import { parse } from "smol-toml"
 import { clip } from "../clip"
 import { MAX_FILE_BYTES, hasOwn, utf8Len } from "./grammar"
-import { LAB_LEAF_BY_KEY, RETIRED_LAB_KEYS, validateLab, type LabExt } from "./lab-ext"
+import { LAB_LEAF_BY_KEY, MOVED_LAB_KEYS, RETIRED_LAB_KEYS, validateLab, type LabExt } from "./lab-ext"
 import { LEAF_BY_PATH, appValueKind, emptyLook, type Look } from "./schema"
 import { validateGrammar, validateLook, type LookError, type Origin } from "./validate"
 
@@ -123,14 +123,28 @@ function typeError(type: FieldType, v: unknown): string | null {
 }
 
 /** Parse `# lab.<key> = <json>` comment lines into a lab block. Bad lines warn and are skipped. */
-export function parseLabComments(text: string): { ext: LabExt; warnings: LookError[] } {
+export function parseLabComments(text: string): { ext: LabExt; warnings: LookError[]; moved: Record<string, string> } {
   const ext: Record<string, unknown> = {}
   const warnings: LookError[] = []
+  // Old lab tokens scoot now reads natively, as their `[apps.scootbar]` keys.
+  const moved: Record<string, string> = {}
   for (const line of text.split(/\r?\n/)) {
     const m = /^#\s*lab\.([a-z0-9-]+)\s*=\s*(.+?)\s*$/.exec(line)
     if (!m) continue
     const [, key, raw] = m as unknown as [string, string, string]
     if (RETIRED_LAB_KEYS.has(key)) continue
+    const move = MOVED_LAB_KEYS[key]
+    if (move) {
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(raw)
+      } catch {
+        parsed = undefined
+      }
+      const native = move(parsed)
+      if (native) moved[native[0]] = native[1]
+      continue
+    }
     if (!LAB_LEAF_BY_KEY.has(key)) {
       warnings.push({ path: `lab.${clip(key)}`, message: "not a lab token; comment ignored" })
       continue
@@ -149,7 +163,7 @@ export function parseLabComments(text: string): { ext: LabExt; warnings: LookErr
     }
     ext[key] = value
   }
-  return { ext: ext as LabExt, warnings }
+  return { ext: ext as LabExt, warnings, moved }
 }
 
 /**
@@ -250,6 +264,11 @@ function importChecked(text: string): ImportResult {
 
   const lab = parseLabComments(text)
   if (Object.keys(lab.ext).length) look.lab = lab.ext
+  // A moved lab token is the look's own key now; the look's wins.
+  for (const [k, v] of Object.entries(lab.moved)) {
+    const bar = (look.apps.scootbar ??= {}) as Record<string, unknown>
+    if (!hasOwn(bar, k)) bar[k] = v
+  }
   return { look, errors: validateGrammar(look), warnings: lab.warnings }
 }
 

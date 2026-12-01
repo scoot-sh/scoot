@@ -51,8 +51,11 @@ use crate::paint::{self, Span};
 use crate::region;
 use crate::render::{self, Record, Scene, Style};
 
+mod input;
 #[cfg(test)]
 mod tests;
+
+pub(super) use input::InputShape;
 
 /// Buffers per output: one on screen, one to draw the next frame in.
 pub const SLOTS: usize = 2;
@@ -195,6 +198,8 @@ pub struct Canvas {
     damage: Vec<Span>,
     /// How many modules the bar has: each record's length.
     modules: usize,
+    /// The input region's rectangles, reused change to change.
+    input_rects: Vec<region::Rect>,
 }
 
 impl Canvas {
@@ -205,6 +210,7 @@ impl Canvas {
             shown: Record::new(modules),
             damage: Vec::with_capacity(modules),
             modules,
+            input_rects: Vec::new(),
         }
     }
 
@@ -359,40 +365,32 @@ impl Canvas {
             set_opaque_region(globals, qh, surface, opaque);
             layer.opaque = Some(opaque);
         }
-        // The input region is the bar's own rounded shape (logical pixels,
-        // so the scale is not part of its key): the bar's rect inside the
-        // surface, never its shadow. Only when the size, offset or
-        // effective radius changes, and never for a square shadowless bar,
-        // which keeps the default (the whole surface, which is the bar).
+        // The input region is the bar's own rounded shape, or each capsule's
+        // (logical pixels, so the scale is not part of its key): never the
+        // shadow, never between capsules. Sent only when it changes, and
+        // never for a square shadowless `span` bar, which keeps the default
+        // (the whole surface, which is the bar).
         let room = style.shadow_room(scene.edge, scene.margin);
-        let bar_x = room.left.min(frame.size.width);
-        let bar_y = room.top.min(frame.size.height);
-        let bar_w = frame
-            .size
-            .width
-            .saturating_sub(room.left)
-            .saturating_sub(room.right)
-            .max(1);
-        let bar_h = frame
-            .size
-            .height
-            .saturating_sub(room.top)
-            .saturating_sub(room.bottom)
-            .max(1);
-        let round = region::effective_radius(style.radius, bar_w, bar_h);
-        let has_shadow = style.shadow != scootui::effects::ShadowStyle::None;
-        let input = (frame.size, bar_x, bar_y, bar_w, bar_h, round);
+        let input = InputShape::new(style, room, frame.size, dims, scene.islands());
         if layer.input != Some(input) {
-            let needs_region = round > 0 || has_shadow;
-            let was = layer.input.is_some_and(|(size, x, y, w, h, r)| {
-                r > 0 || size.height != h || size.width != w || y != 0 || x != 0
-            });
+            let was = layer.input.is_some_and(|shape| shape.explicit);
             // Send when the shape needs an explicit region, or when it
             // stops needing one (back to the default whole surface).
-            if needs_region || was {
-                set_input_region_bar(
-                    globals, qh, surface, bar_x, bar_y, bar_w, bar_h, round, has_shadow,
-                );
+            if input.explicit {
+                input.rects(&mut self.input_rects);
+                let region = globals.compositor.create_region(qh, ());
+                for rect in &self.input_rects {
+                    region.add(
+                        logical(rect.x),
+                        logical(rect.y),
+                        logical(rect.width),
+                        logical(rect.height),
+                    );
+                }
+                surface.set_input_region(Some(&region));
+                region.destroy();
+            } else if was {
+                surface.set_input_region(None);
             }
             layer.input = Some(input);
         }
@@ -457,56 +455,6 @@ pub(super) fn set_opaque_region(
         );
     }
     surface.set_opaque_region(Some(&region));
-    region.destroy();
-}
-
-/// `wl_surface.set_input_region` for the bar's own rect inside a shadowed
-/// surface: `(bar_x, bar_y, bar_width, bar_height)` in surface-local logical
-/// pixels, corners cut by `radius`. The shadow never takes input: clicks in
-/// it fall through to the windows below, the way a tooltip's empty region
-/// falls through to the bar. A square shadowless bar keeps the default
-/// (the whole surface, which is the bar); a square shadowed bar gets its
-/// own rect explicitly, so the shadow stays click-through.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn set_input_region_bar(
-    globals: &Globals,
-    qh: &QueueHandle<State>,
-    surface: &WlSurface,
-    bar_x: u32,
-    bar_y: u32,
-    bar_width: u32,
-    bar_height: u32,
-    radius: u32,
-    has_shadow: bool,
-) {
-    if radius == 0 && !has_shadow {
-        surface.set_input_region(None);
-        return;
-    }
-    if radius == 0 {
-        let region = globals.compositor.create_region(qh, ());
-        region.add(
-            logical(bar_x),
-            logical(bar_y),
-            logical(bar_width),
-            logical(bar_height),
-        );
-        surface.set_input_region(Some(&region));
-        region.destroy();
-        return;
-    }
-    let mut rects = Vec::with_capacity(2 * radius as usize + 1);
-    region::input_rects(bar_width, bar_height, radius, &mut rects);
-    let region = globals.compositor.create_region(qh, ());
-    for rect in rects {
-        region.add(
-            logical(rect.x.saturating_add(bar_x)),
-            logical(rect.y.saturating_add(bar_y)),
-            logical(rect.width),
-            logical(rect.height),
-        );
-    }
-    surface.set_input_region(Some(&region));
     region.destroy();
 }
 

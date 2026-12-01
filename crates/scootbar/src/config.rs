@@ -23,7 +23,7 @@ use crate::color::Color;
 use crate::layout::{Layout, MAX_GAP, SEPARATOR, Section, check_placement};
 use crate::modules::Settings;
 use crate::policy::Policy;
-use crate::render::Style;
+use crate::render::{BarShape, Chrome, Style};
 use crate::text::MAX_FALLBACKS;
 use crate::theme::Theme;
 use scootui::effects::{FillStyle, ShadowStyle};
@@ -62,6 +62,8 @@ mod icon;
 #[cfg(all(test, feature = "clock"))]
 mod icon_tests;
 mod outputs;
+#[cfg(test)]
+mod shape_tests;
 #[cfg(test)]
 mod spacing_tests;
 #[cfg(test)]
@@ -124,6 +126,12 @@ pub struct Config {
     pub motion_ms: u32,
     /// The spring's overshoot (`bar.motion-bounce`, 0 to 1).
     pub motion_bounce: f32,
+    /// The bar's outline (`bar.shape`): `span` (the default), `islands` or
+    /// `island`. No flag: config file only.
+    pub shape: BarShape,
+    /// What each module carries around it (`bar.chrome`): `none` (the
+    /// default), `chips` or `separators`. No flag: config file only.
+    pub chrome: Chrome,
     /// `bar.tooltip-delay`: how long the pointer rests on a module with a
     /// tooltip before it shows, in milliseconds; 0 turns tooltips off. No
     /// flag: config file only.
@@ -155,6 +163,8 @@ impl Default for Config {
             motion: Curve::None,
             motion_ms: DEFAULT_DURATION_MS,
             motion_bounce: DEFAULT_BOUNCE,
+            shape: BarShape::Span,
+            chrome: Chrome::None,
             // The bar is square by default, so its popups take the shared
             // floating-surface radius (as an unset `popup-radius` does).
             #[cfg(feature = "popup")]
@@ -215,6 +225,8 @@ impl Config {
             shadow: self.shadow,
             fill: self.fill,
             timing: Timing::new(self.motion, self.motion_ms, self.motion_bounce),
+            shape: self.shape,
+            chrome: self.chrome,
         }
     }
 }
@@ -544,6 +556,11 @@ struct BarFile {
     /// The spring's overshoot: 0 to 1.
     #[serde(rename = "motion-bounce")]
     motion_bounce: Option<toml::Value>,
+    /// The bar's outline: `span` (the default), `islands` or `island`.
+    shape: Option<toml::Value>,
+    /// What each module carries around it: `none` (the default), `chips`
+    /// or `separators`.
+    chrome: Option<toml::Value>,
     /// Without the `popup` feature there is no such key (and so no
     /// tooltip), and `deny_unknown_fields` refuses it loudly.
     #[cfg(feature = "popup")]
@@ -1460,6 +1477,17 @@ impl File {
                 }
             }
         };
+        // The shape and the chrome share the look's allowlist, as the
+        // depth tokens do: the same check the look layer passes, then the
+        // typed parse.
+        let shape = match &bar.shape {
+            None => defaults.shape,
+            Some(v) => style_enum(path, "bar.shape", v, BarShape::parse, &BarShape::NAMES)?,
+        };
+        let chrome = match &bar.chrome {
+            None => defaults.chrome,
+            Some(v) => style_enum(path, "bar.chrome", v, Chrome::parse, &Chrome::NAMES)?,
+        };
         // The popup entrance motion shares the look's allowlist too:
         // `[bar] motion`/`motion-duration-ms`/`motion-bounce` go through
         // `check_app_value` first, then the typed parse. `none` (the
@@ -1821,7 +1849,7 @@ impl File {
                         path,
                         "workspaces.pill-shape",
                         format_args!(
-                            "takes rect, pill, circle or square, not `{}`",
+                            "takes rect, pill, circle, square or underline, not `{}`",
                             text.escape_debug()
                         ),
                     )
@@ -1835,7 +1863,8 @@ impl File {
                         "workspaces.pill-radius",
                         format_args!(
                             "rounds a `rect` or `square` pill; the `pill` and `circle` shapes are \
-                             already as round as they fit (drop it, or set pill-shape = \"rect\")"
+                             already as round as they fit and an `underline` has no corners (drop \
+                             it, or set pill-shape = \"rect\")"
                         ),
                     ));
                 }
@@ -2197,6 +2226,8 @@ impl File {
             motion,
             motion_ms,
             motion_bounce,
+            shape,
+            chrome,
             #[cfg(feature = "popup")]
             popup_radius,
             #[cfg(feature = "popup")]
@@ -3318,6 +3349,32 @@ struct Gaps {
 }
 
 /// A value error at `key`: what it takes, in `message`.
+/// A `[bar]` style token from a closed set (`bar.shape`, `bar.chrome`):
+/// checked against the look's allowlist first, so the file and a look are
+/// refused alike, then parsed; the refusal names every value it takes.
+fn style_enum<T>(
+    path: &Path,
+    key: &'static str,
+    v: &toml::Value,
+    parse: fn(&str) -> Option<T>,
+    names: &[&str],
+) -> Result<T, Error> {
+    let refused = |shown: &dyn fmt::Display| {
+        value(
+            path,
+            key,
+            format_args!("takes {}, not `{shown}`", names.join(", ")),
+        )
+    };
+    if let Some(err) = scoot_look::allowlist::check_app_value("scootbar", key, v) {
+        return Err(value(path, key, format_args!("{err}")));
+    }
+    match v {
+        toml::Value::String(text) => parse(text).ok_or_else(|| refused(text)),
+        other => Err(refused(other)),
+    }
+}
+
 fn value(path: &Path, key: &'static str, message: impl fmt::Display) -> Error {
     Error::Value {
         path: path.to_owned(),

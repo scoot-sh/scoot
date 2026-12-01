@@ -837,3 +837,17 @@ fn the_layer_carries_the_renderers_tints_and_refuses_a_malformed_one() {
         assert!(error.contains("colors.hairline"), "{bad}: {error}");
     }
 }
+
+#[test]
+fn a_look_may_set_the_bar_shape_and_chrome_and_the_user_still_wins() {
+    let layer = value("[bar]\nshape = \"islands\"\nchrome = \"chips\"\n");
+    let user = value("[bar]\nchrome = \"separators\"\n");
+    let (merged, _, notes) = merge(&user, false, &layer, &FULL, &origin()).expect("merges");
+    assert!(notes.is_empty(), "notes: {notes:?}");
+    let config = config::config_from_value(merged, Path::new("bar.toml")).expect("merged parses");
+    assert_eq!(config.shape, crate::render::BarShape::Islands);
+    assert_eq!(config.chrome, crate::render::Chrome::Separators);
+    // A name outside the set refuses the layer, as any bad layer value.
+    let bad = value("[bar]\nshape = \"round\"\n");
+    assert!(merge(&user, false, &bad, &FULL, &origin()).is_err());
+}

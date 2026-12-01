@@ -915,6 +915,86 @@ struct Geometry {
     bottom: u32,
 }
 
+impl Workspaces {
+    /// The `underline` marker: every number in its ink, the active one in
+    /// the module's text color, and a [`pill::UNDERLINE`] bar in the accent
+    /// (the hover tint under the pointer) under the active number,
+    /// `number` (its ink extent, span-relative) widened by a quarter of
+    /// the padding on each side and kept inside the span. `pill` is the
+    /// active item's padded extent: the clip between the two inks, which
+    /// falls in the spaces between numbers.
+    fn draw_underline(
+        &self,
+        ctx: &mut CustomDraw<'_, '_>,
+        full: &str,
+        x0: i64,
+        pill: Span,
+        geometry: &Geometry,
+        number: Option<(u32, u32)>,
+    ) {
+        let ink = self
+            .inactive_color
+            .unwrap_or(ctx.theme.class(ctx.view.class()));
+        let active_ink = ctx.theme.class(ctx.view.class());
+        let x = ctx.span.x;
+        let end = ctx.span.end();
+        if let Some((start, stop)) = number {
+            let side = ctx.padding / 4;
+            let lo = x.saturating_add(start.saturating_sub(side)).max(x);
+            let hi = x.saturating_add(stop.saturating_add(side)).min(end);
+            if hi > lo {
+                let (top, bottom) =
+                    Pill::underline_rows((geometry.top, geometry.bottom), ctx.scale);
+                let color = if ctx.hovered {
+                    ctx.theme.hover
+                } else {
+                    self.active_color.unwrap_or(ctx.theme.accent)
+                };
+                ctx.canvas.fill_rect(
+                    Span {
+                        x: lo,
+                        width: hi - lo,
+                    },
+                    top,
+                    bottom,
+                    color,
+                );
+            }
+        }
+        let parts = [
+            (
+                Span {
+                    x,
+                    width: pill.x.saturating_sub(x),
+                },
+                ink,
+            ),
+            (pill, active_ink),
+            (
+                Span {
+                    x: pill.end(),
+                    width: end.saturating_sub(pill.end()),
+                },
+                ink,
+            ),
+        ];
+        for (clip, color) in parts {
+            if clip.width > 0 {
+                ctx.text.draw(
+                    ctx.canvas,
+                    None,
+                    full,
+                    ctx.em,
+                    x0,
+                    ctx.baseline,
+                    color,
+                    clip,
+                );
+            }
+        }
+    }
+}
+
 /// Item `active`'s pill in a module span `span_width` wide on a bar
 /// `height` tall, everything device pixels at `scale`. `None` when there
 /// is nothing to paint (no such item, an empty extent).
@@ -1244,6 +1324,12 @@ impl Module for Workspaces {
             x: ctx.span.x.saturating_add(geometry.lo),
             width: geometry.hi - geometry.lo,
         };
+        if self.pill.shape == Shape::Underline {
+            let number = item_span(ctx.text, full, ctx.em, i64::from(ctx.padding), active);
+            drop(shared);
+            self.draw_underline(ctx, full, x0, pill, &geometry, number);
+            return true;
+        }
         // The borrows end here: the draws below take the canvas and the
         // text, not the shared state.
         drop(shared);

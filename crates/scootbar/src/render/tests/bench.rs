@@ -48,7 +48,7 @@ use crate::theme::Theme;
 /// machine is not interrupting it (a shared VM's noise comes in bursts,
 /// which move the median and leave the low tail alone). The same
 /// statistic `crates/scootnotify/examples/bench_depth.rs` reports.
-fn median_and_p5(samples: &mut [Duration]) -> (Duration, Duration) {
+pub(super) fn median_and_p5(samples: &mut [Duration]) -> (Duration, Duration) {
     samples.sort_unstable();
     (samples[samples.len() / 2], samples[samples.len() / 20])
 }
@@ -86,15 +86,15 @@ impl Module for Fixed {
     }
 }
 
-struct Rig {
-    placed: Vec<Placed>,
-    shown: Vec<Rc<RefCell<String>>>,
-    scene: Scene,
-    text: Text,
-    style: Style,
-    scale: Scale,
-    frame: Frame,
-    device: (u32, u32),
+pub(super) struct Rig {
+    pub(super) placed: Vec<Placed>,
+    pub(super) shown: Vec<Rc<RefCell<String>>>,
+    pub(super) scene: Scene,
+    pub(super) text: Text,
+    pub(super) style: Style,
+    pub(super) scale: Scale,
+    pub(super) frame: Frame,
+    pub(super) device: (u32, u32),
 }
 
 impl Rig {
@@ -138,6 +138,8 @@ impl Rig {
                 shadow: scootui::effects::ShadowStyle::None,
                 fill: scootui::effects::FillStyle::Solid,
                 timing: scootui::motion::Timing::NONE,
+                shape: crate::render::BarShape::Span,
+                chrome: crate::render::Chrome::None,
             },
             scale,
             frame: Frame {
@@ -153,7 +155,7 @@ impl Rig {
         rig
     }
 
-    fn update(&mut self) {
+    pub(super) fn update(&mut self) {
         self.scene.update(
             &self.placed,
             &OutputView { name: None },
@@ -169,12 +171,12 @@ impl Rig {
 
     /// A clock-tick-sized change: the left module's text, the way `12:34`
     /// becomes `12:35`.
-    fn tick(&mut self, minute: &str) {
+    pub(super) fn tick(&mut self, minute: &str) {
         *self.shown[0].borrow_mut() = minute.to_owned();
         self.placed[0].revision += 1;
     }
 
-    fn paint(&mut self, pixels: &mut [u8], record: &mut Record) {
+    pub(super) fn paint(&mut self, pixels: &mut [u8], record: &mut Record) {
         self.update();
         let mut canvas = Canvas::new(pixels, self.device.0, self.device.1).unwrap();
         paint(
@@ -189,7 +191,7 @@ impl Rig {
         );
     }
 
-    fn with_depth(
+    pub(super) fn with_depth(
         scale: Scale,
         shadow: scootui::effects::ShadowStyle,
         fill: scootui::effects::FillStyle,
@@ -473,6 +475,8 @@ fn cells_device(scale: Scale, label: &str) -> (u32, u32) {
         shadow,
         fill: FillStyle::Solid,
         timing: scootui::motion::Timing::NONE,
+        shape: crate::render::BarShape::Span,
+        chrome: crate::render::Chrome::None,
     };
     let surf_h =
         style.surface_height_in(HEIGHT, crate::bar::Edge::Top, crate::bar::Margin::default());

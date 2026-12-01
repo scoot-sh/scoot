@@ -41,7 +41,9 @@ pub const SCOOT_ALLOWLIST: &[&str] = &[
 ];
 
 /// Dotted keys a look may set in scootbar's fragment: the six color roles,
-/// the bar's style (never its geometry or placement), the workspaces
+/// the bar's style (never its geometry or placement: `bar.shape` and
+/// `bar.chrome` are style, since every shape keeps the surface, its
+/// margins and its zone), the workspaces
 /// module's visual keys, and one glyph per icon key that takes a single
 /// string. `workspaces.active-color` / `inactive-color` are the module's
 /// own override knobs (`crates/scootbar/src/config.rs:512-518`);
@@ -82,6 +84,8 @@ pub const SCOOTBAR_ALLOWLIST: &[&str] = &[
     "bar.padding",
     "bar.spacing",
     "bar.separator",
+    "bar.shape",
+    "bar.chrome",
     "workspaces.active-color",
     "workspaces.inactive-color",
     "workspaces.item-gap",
@@ -157,6 +161,19 @@ pub const CARD_MOTIONS: &[&str] = &["slide", "fade", "scale", "drop"];
 
 /// The `card.mark` values: the accent marker a notification card carries.
 pub const CARD_MARKS: &[&str] = &["none", "stripe", "dot", "badge"];
+
+/// The `bar.shape` values: the bar's outline. `span` is one fill across
+/// the output; `islands` a capsule per section, transparent between them;
+/// `island` one capsule as wide as the content, centered. Style, not
+/// placement: every shape keeps the bar's edge, height, margins and
+/// exclusive zone, so a look may set it.
+pub const BAR_SHAPES: &[&str] = &["span", "islands", "island"];
+
+/// The `bar.chrome` values: what each bar module carries around it.
+pub const BAR_CHROMES: &[&str] = &["none", "chips", "separators"];
+
+/// The `workspaces.pill-shape` values: the active workspace's marker.
+pub const PILL_SHAPES: &[&str] = &["rect", "pill", "circle", "square", "underline"];
 
 /// The `card.shape` values: the card's outline.
 pub const CARD_SHAPES: &[&str] = &["rounded", "pill"];
@@ -463,6 +480,8 @@ pub fn value_kind(app: &str, key: &str) -> Option<ValueKind> {
             }
             "bar.shadow" => Some(ValueKind::Enum(SHADOW_STYLES)),
             "bar.fill" => Some(ValueKind::Enum(FILL_STYLES)),
+            "bar.shape" => Some(ValueKind::Enum(BAR_SHAPES)),
+            "bar.chrome" => Some(ValueKind::Enum(BAR_CHROMES)),
             "bar.motion" => Some(ValueKind::Enum(MOTION_CURVES)),
             "bar.motion-duration-ms" => Some(ValueKind::IntRange {
                 min: 0,
@@ -472,7 +491,7 @@ pub fn value_kind(app: &str, key: &str) -> Option<ValueKind> {
             "workspaces.active-color" | "workspaces.inactive-color" => Some(ValueKind::Color),
             "workspaces.item-gap" => Some(ValueKind::IntRange { min: 0, max: 1024 }),
             "workspaces.display" => Some(ValueKind::Enum(&["numbers", "dots"])),
-            "workspaces.pill-shape" => Some(ValueKind::Enum(&["rect", "pill", "circle", "square"])),
+            "workspaces.pill-shape" => Some(ValueKind::Enum(PILL_SHAPES)),
             "workspaces.pill-radius" | "workspaces.pill-inset" => {
                 Some(ValueKind::IntRange { min: 0, max: 1024 })
             }

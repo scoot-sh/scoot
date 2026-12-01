@@ -179,6 +179,8 @@ fn a_warm_tick_allocates_nothing() {
         shadow: scootui::effects::ShadowStyle::None,
         fill: scootui::effects::FillStyle::Solid,
         timing: scootui::motion::Timing::NONE,
+        shape: crate::render::BarShape::Span,
+        chrome: crate::render::Chrome::None,
     };
     let scale = Scale::Integer(1);
     let frame = Frame {
