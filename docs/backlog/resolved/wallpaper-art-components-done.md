@@ -13,7 +13,7 @@ Filed 2026-12-01. Serves **daily-drive**: the default is the product, and the wa
 
 ## The gap
 
-The lab's GL layers are `shader` (`warp`, `contours`, `caustics`, `mesh`) and `terrain3d` (#1013). `lab/LOOKS.md` records that *Music Desk* lost to Linen for reading as "isometric clip-art": a music scene needs a real, softly lit 3D still, which no layer can draw today.
+The lab's GL layers are `shader` (`warp`, `contours`, `mesh`; `caustics` was removed in #1023 for its license) and `terrain3d` (#1013). `lab/LOOKS.md` records that *Music Desk* lost to Linen for reading as "isometric clip-art": a music scene needs a real, softly lit 3D still, which no layer can draw today.
 
 ## What to do
 
