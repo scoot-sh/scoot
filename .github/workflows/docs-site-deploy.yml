@@ -7,15 +7,16 @@
 # that same value plus the DNS/API steps in site/README.md ("Moving to
 # scoot.sh").
 #
-# `push.paths` names the site's sources: nix/docs-site.nix builds from
-# `../site` alone (`builtins.path`), so docs/ is not listed and a push
-# touching only docs/ (backlog claims, mostly) or dev/ deploys nothing; it
-# would rebuild an identical site. Add a path here in the same change that
-# makes the build read it. The site serves the design lab at /lab/
-# (nix/design-lab.nix), so what its bundle is built from deploys too: lab/
-# (not its Markdown), the shipped looks, scootbar's built-in bar and the
-# five example-desktop files per look it reads from docs/examples/ (keep
-# those in step with the fileset there).
+# `push.paths` names every source file the build reads: `../site`
+# (nix/docs-site.nix) and the design lab it serves at /lab/
+# (nix/design-lab.nix's fileset): lab/
+# (not its Markdown), the shipped looks, scootbar's built-in bar and the five
+# example-desktop files per look under docs/examples/ (keep those in step
+# with that fileset). The rest of docs/ (backlog claims, mostly) and dev/
+# are not read, so a push touching only them deploys nothing; it would
+# rebuild an identical site. Add a path here in the same change that makes
+# the build read it. A toolchain-only change (flake.nix, flake.lock) does not
+# redeploy: run this workflow by hand (workflow_dispatch) after one.
 name: Docs site deploy
 
 on:
