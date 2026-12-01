@@ -51,13 +51,21 @@
 # with plain `curl --retry`, which does not retry the HTTP 618 GitHub's
 # release download intermittently answers, and it has no input to skip
 # that install (runs 46559125648 and 46566341913 failed there). So each
-# job installs release-plz with taiki-e/install-action instead, which
-# downloads the release binary, retries any failed download with backoff
-# and checks its sha256 against the action's manifest. `fallback: none`
-# means it never falls back to cargo-binstall, and never sees a token. Then
-# the job runs release-plz the way the action did (same flags, same
-# outputs). The action's other install, cargo-semver-checks, is not needed:
+# job runs scripts/install-release-plz, which downloads the release's
+# x86_64-unknown-linux-gnu tarball itself, retries any failure
+# (`--retry-all-errors`) and checks it against a pinned sha256. Then the
+# job runs release-plz the way the action did (same flags, same outputs).
+# The action's other install, cargo-semver-checks, is not needed:
 # release-plz.toml sets `semver_check = false`.
+#
+# GNU, NOT MUSL: release-plz 0.3.172's musl binary fails `release-pr`
+# while building the changelog ("Template parse error: --> 1:1 |
+# # Changelog ... = stack limit reached"), on every commit, the last
+# good one too; the gnu binary of the same release succeeds on the same
+# tree. The action's cargo-binstall picked gnu (run 46567928059); the
+# taiki-e/install-action that replaced it in #1066 installs musl and has
+# no input to choose, which broke every run on main from 46584396325 on.
+# Reproduce: `release-plz update` in a full clone, once with each binary.
 #
 # DOCS-ONLY PUSHES: `paths-ignore` skips a push that touches only docs/ or
 # dev/ (backlog claims, mostly). Neither is part of any crate, and
@@ -111,10 +119,7 @@ jobs:
 
       - name: Install release-plz
         if: steps.gate.outputs.run == 'true'
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
-        with:
-          tool: release-plz@0.3.172
-          fallback: none
+        run: scripts/install-release-plz
 
       # The git identity release-plz commits as (the token's user), as
       # release-plz/action configures it.
@@ -201,10 +206,7 @@ jobs:
 
       - name: Install release-plz
         if: steps.gate.outputs.run == 'true'
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
-        with:
-          tool: release-plz@0.3.172
-          fallback: none
+        run: scripts/install-release-plz
 
       # The git identity release-plz commits as (the token's user), as
       # release-plz/action configures it.
