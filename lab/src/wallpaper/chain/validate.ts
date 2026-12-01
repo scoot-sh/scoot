@@ -19,7 +19,9 @@ import type { ParamDef, Params } from "../catalog.ts"
 import { clip } from "../../clip.ts"
 import { planChain, planCost, type PlanStage } from "./plan.ts"
 import { allStages, classOf, className, SHARED_KEYS, stageByType } from "./registry.ts"
-import { CLASS_NAMES, PRINT_CLASS, type StageDef, type StageRegion, type StyleStage } from "./types.ts"
+import { CLASS_NAMES, PRINT_CLASS, type LayerScope, type StageDef, type StageRegion, type StyleStage } from "./types.ts"
+import { idKind, idRule } from "./idrules.ts"
+import { MAX_IDS } from "./gbuffer.ts"
 
 export const STYLE_LIMITS = {
   /** Stages in a chain. */
@@ -63,6 +65,13 @@ export interface StyleOptions {
   check: (def: ParamDef, v: unknown) => string | null
   /** Record an error at a path. */
   err: (path: string, message: string) => void
+  /** The spec's normalized layers, for checking a scope's indices and types; null when they did not all validate (only a scope's shape is checked then). */
+  layers: readonly Params[] | null
+  /**
+   * The ID-mode render's layers' raster cost (spec.ts prices them with the
+   * layer model; COST.gbuffer is the rest), for a chain that reads the G-buffer.
+   */
+  idRaster: () => number
 }
 
 export interface StyleResult {
@@ -87,7 +96,8 @@ export function styleRaster(stages: readonly StyleStage[], k: number): number {
 export function planStage(s: StyleStage): PlanStage {
   const params: Params = {}
   for (const [k, v] of Object.entries(s)) if (!(SHARED_KEYS as readonly string[]).includes(k)) params[k] = v
-  return { type: s.type, params }
+  const scoped = s.layers !== undefined || s.exceptLayers !== undefined
+  return scoped ? { type: s.type, params, scoped } : { type: s.type, params }
 }
 
 const ORDER = CLASS_NAMES.join(", ")
@@ -136,9 +146,15 @@ export function validateStyle(raw: unknown, o: StyleOptions): StyleResult {
         if (r) stage.region = r
         continue
       }
+      if (k === "layers" || k === "exceptLayers") {
+        const sc = checkScope(s[k], `${at}.${k}`, k === "exceptLayers", o.layers, err)
+        // layers: "all" is every pixel: the same as no scope, so it is dropped.
+        if (sc !== null && !(k === "layers" && sc === "all")) stage[k] = sc
+        continue
+      }
       const def2 = own(SHARED_PARAMS, k) ? SHARED_PARAMS[k as keyof typeof SHARED_PARAMS] : own(def.params, k) ? def.params[k] : undefined
       if (!def2) {
-        err(`${at}.${clip(k)}`, `unknown param for ${def.type} (allowed: ${[...Object.keys(def.params), "mix", "quiet", "region", "note"].join(", ")})`)
+        err(`${at}.${clip(k)}`, `unknown param for ${def.type} (allowed: ${[...Object.keys(def.params), "mix", "quiet", "region", "layers", "exceptLayers", "note"].join(", ")})`)
         continue
       }
       const e = o.check(def2, s[k])
@@ -146,6 +162,7 @@ export function validateStyle(raw: unknown, o: StyleOptions): StyleResult {
       else stage[k] = s[k]
     }
     for (const [k, d] of Object.entries(def.params)) if (!own(stage, k)) stage[k] = d.default
+    if (own(s, "layers") && own(s, "exceptLayers")) err(at, "takes layers or exceptLayers, not both")
     const done = canonical(def, stage)
     stages.push(done)
     entries.push({ i, def, stage: done })
@@ -178,7 +195,7 @@ export function validateStyle(raw: unknown, o: StyleOptions): StyleResult {
     const passes = plan.passes.length
     if (passes > STYLE_LIMITS.stylePasses)
       err("style", `${passes} shader passes after merging, the budget is ${STYLE_LIMITS.stylePasses} (point-wise stages merge into the pass before them; each convolution pass counts)`)
-    return { stages, cost: planCost(plan), passes }
+    return { stages, cost: planCost(plan) + (plan.gbuffer ? o.idRaster() : 0), passes }
   } catch (e) {
     err("style", `a stage could not be planned: ${clip(String((e as Error)?.message ?? e), 160)}`)
     return { stages, cost: 0, passes: 0 }
@@ -197,6 +214,8 @@ function canonical(def: StageDef, s: StyleStage): StyleStage {
   out.mix = s.mix
   out.quiet = s.quiet
   if (s.region) out.region = { top: s.region.top, bottom: s.region.bottom, feather: s.region.feather }
+  if (s.layers !== undefined) out.layers = s.layers
+  if (s.exceptLayers !== undefined) out.exceptLayers = s.exceptLayers
   if (s.note !== undefined) out.note = s.note
   return out as StyleStage
 }
@@ -227,4 +246,61 @@ function checkRegion(v: unknown, at: string, check: StyleOptions["check"], err: 
     ok = false
   }
   return ok ? { top: r.top, bottom: r.bottom, feather: r.feather as number } : null
+}
+
+/** The most entries a scope's list takes (one per layer). */
+const SCOPE_MAX = 24
+
+/**
+ * A stage's `layers` or `exceptLayers`: "solid", "all" or a list of layer
+ * indices and types, each naming a layer of this scene that writes an ID
+ * (idrules.ts). Returns the scope (a list copied) or null after an error.
+ */
+function checkScope(v: unknown, at: string, except: boolean, layers: readonly Params[] | null, err: (p: string, m: string) => void): LayerScope | null {
+  const shape = 'must be "solid", "all", or a list of layer indices (into layers) and layer types'
+  if (v === "solid" || v === "all") {
+    if (except && v === "all") {
+      err(at, '"all" leaves no pixel for the stage: leave the stage out, or name the layers it skips')
+      return null
+    }
+    return v
+  }
+  if (!Array.isArray(v) || v.length === 0 || v.length > SCOPE_MAX) {
+    err(at, `${shape} (1 to ${SCOPE_MAX} entries)`)
+    return null
+  }
+  let ok = true
+  const seen = new Set<unknown>()
+  const out: (number | string)[] = []
+  v.forEach((item: unknown, n: number) => {
+    const here = `${at}[${n}]`
+    const bad = (m: string) => {
+      err(here, m)
+      ok = false
+    }
+    if (seen.has(item)) return bad("is listed twice")
+    seen.add(item)
+    if (typeof item === "number") {
+      if (!Number.isInteger(item) || item < 0 || item >= MAX_IDS) return bad("a layer index is a whole number from 0")
+      if (layers) {
+        const l = layers[item]
+        if (!l) return bad(`there is no layers[${item}] (the scene has ${layers.length} layers)`)
+        const kind = idKind(l)
+        if (kind !== "solid") return bad(`layers[${item}] is a ${String(l.type)}, which writes no ID (${kind}: ${idRule(l.type)?.why ?? "unknown"}): a scope names solid layers`)
+      }
+      out.push(item)
+      return
+    }
+    if (typeof item === "string") {
+      const rule = idRule(item)
+      if (!rule) return bad(`"${clip(item)}" is not a layer type`)
+      if (rule.kind !== "solid" && typeof rule.kind !== "function") return bad(`a ${item} writes no ID (${rule.kind}: ${rule.why}): a scope names solid layers`)
+      if (layers && !layers.some((l, i) => i < MAX_IDS && l.type === item && idKind(l) === "solid"))
+        return bad(layers.some((l) => l.type === item) ? `this scene's ${item} layers write no ID (${rule.why})` : `this scene has no ${item} layer`)
+      out.push(item)
+      return
+    }
+    bad("must be a layer index or a layer type")
+  })
+  return ok ? out : null
 }

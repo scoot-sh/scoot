@@ -32,12 +32,12 @@ describe("a stage's params", () => {
     expect(v.spec!.style![0]).toEqual({ type: "tint", mix: 1, quiet: 0.6, color: "accent", strength: 0.5, note: "warm", region: { top: "bar", bottom: 1, feather: 0 } })
   })
   it("refuses an unknown type, naming the stages", () => {
-    expect(styled([{ type: "sepia" }]).errors).toEqual([expect.stringMatching(/^style\[0\]\.type: must be one of invert, tint, speckle, posterize, boxblur, halfsoft, idprobe$/)])
+    expect(styled([{ type: "sepia" }]).errors).toEqual([expect.stringMatching(/^style\[0\]\.type: must be one of invert, tint, speckle, posterize, boxblur, halfsoft, idprobe, idedge$/)])
     expect(styled([{}]).errors[0]).toMatch(/^style\[0\]\.type:/)
     expect(styled(["invert"]).errors).toEqual(["style[0]: must be an object"])
   })
   it("refuses an unknown param, listing the allowed ones (GLSL included)", () => {
-    expect(styled([{ type: "invert", glsl: "void main(){}" }]).errors).toEqual(["style[0].glsl: unknown param for invert (allowed: amount, mix, quiet, region, note)"])
+    expect(styled([{ type: "invert", glsl: "void main(){}" }]).errors).toEqual(["style[0].glsl: unknown param for invert (allowed: amount, mix, quiet, region, layers, exceptLayers, note)"])
   })
   it("refuses out-of-range and mistyped params", () => {
     expect(styled([{ type: "invert", amount: 2 }]).errors).toEqual(["style[0].amount: must be 0 to 1"])
@@ -137,9 +137,11 @@ describe("passes and cost", () => {
     const half = styled([{ type: "halfsoft" }])
     expect(half.raster).toBe(withStyle(COST.styleBase + ((1 + PASS_TAPS) * 0.25 + 2 + PASS_TAPS) * COST.styleTap))
   })
-  it("adds the G-buffer when a stage reads it", () => {
+  it("adds the G-buffer when a stage reads it: its fixed part and the solid layers drawn again", () => {
     const v = styled([{ type: "idprobe" }])
-    expect(v.raster).toBe(withStyle(COST.styleBase + (2 + PASS_TAPS) * COST.styleTap + COST.gbuffer))
+    // The one sky, drawn again in ID mode.
+    const sky = rasterCost([{ type: "sky", stops: v.spec!.layers[0]!.stops }]) - COST.base
+    expect(v.raster).toBe(withStyle(COST.styleBase + (2 + PASS_TAPS) * COST.styleTap + COST.gbuffer + sky))
   })
   it("refuses a chain over the raster budget, saying what the chain costs", () => {
     const saved = COST.styleTap

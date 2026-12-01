@@ -62,7 +62,12 @@ interface StageCommon {
   params: Record<string, ParamDef>
   /** A good-default stage entry, `type` included, for the catalog. */
   example: Record<string, unknown>
-  /** Whether it reads the scene's ID and depth map (the G-buffer). Nothing does yet: it lands with the G-buffer. */
+  /**
+   * Whether it reads the scene's structure map (the G-buffer: layer ID,
+   * depth, sub-index and coverage per pixel, gbuffer.ts) through the
+   * prelude's `g*` helpers (glsl.ts). The scene is then drawn a second time
+   * in ID mode (idmap.ts), which the chain's cost counts (COST.gbuffer).
+   */
   gbuffer?: boolean
   /**
    * Whether it adds noise at these params (film grain, a dither). A chain
@@ -143,6 +148,13 @@ export interface StageRegion {
   feather: number
 }
 
+/**
+ * A stage's layer scope: `"solid"` (every layer that writes an ID),
+ * `"all"`, or a list of layer indices (into the spec's `layers`) and
+ * layer types. The runner turns it into a per-pixel mask from the G-buffer.
+ */
+export type LayerScope = "solid" | "all" | readonly (number | string)[]
+
 /** A validated stage: its own params with defaults filled, and the shared ones. */
 export interface StyleStage extends Params {
   type: string
@@ -152,6 +164,10 @@ export interface StyleStage extends Params {
   quiet: number
   /** Absent: the whole canvas. */
   region?: StageRegion
+  /** Only where these layers are on top (absent: everywhere). At most one of layers and exceptLayers. */
+  layers?: LayerScope
+  /** Everywhere but where these layers are on top. */
+  exceptLayers?: LayerScope
   note?: string
 }
 
@@ -166,7 +182,35 @@ export interface StyleJobStage {
   quiet: number
   /** Top, bottom and feather in design px, or null for the whole canvas. */
   region: [number, number, number] | null
+  /**
+   * Its layer scope as a mask over G-buffer IDs: 8 uint32 words, bit `r`
+   * set where the stage applies to pixels of ID `r` (gbuffer.ts
+   * scopeMask); null when it applies everywhere.
+   */
+  scope: number[] | null
   uniforms: Record<string, UniformValue>
+}
+
+/** One ID the G-buffer holds: a solid layer, and what its pixels carry. */
+export interface IdEntry {
+  /** The R value: the layer's index in the spec + 1. */
+  r: number
+  /** Its index in the spec's layers. */
+  layer: number
+  type: string
+  /** How many sub-indices its pixels use (B is 0 .. subs - 1). */
+  subs: number
+  /** Its depth (G) span, bytes 0..255: far end and near end (equal for a flat layer). */
+  depth: [number, number]
+}
+
+/**
+ * The scene drawn in ID mode, for a chain that reads the G-buffer: the
+ * SVG (the same size as the scene's) and every ID it can hold.
+ */
+export interface GbufferJob {
+  svg: string
+  ids: IdEntry[]
 }
 
 /**
@@ -183,4 +227,6 @@ export interface StyleJob {
   /** The bottom of the bar band in design px (0: no bar band, nothing is quieted). */
   bar: number
   stages: StyleJobStage[]
+  /** The ID-mode render, when a stage reads the G-buffer or is scoped to layers; else null. */
+  gbuffer: GbufferJob | null
 }

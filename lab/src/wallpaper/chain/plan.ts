@@ -17,9 +17,9 @@
 
 import type { Params } from "../catalog.ts"
 import { COST } from "../cost.ts"
-import { CHAIN_PRELUDE, renamed, slotUniforms } from "./glsl.ts"
+import { CHAIN_PRELUDE, GBUFFER_PRELUDE, renamed, slotUniforms } from "./glsl.ts"
 import { stageByType } from "./registry.ts"
-import { PASS_SCALES, type PassScale, type StageDef } from "./types.ts"
+import { PASS_SCALES, type PassScale, type StageDef, type StyleJob } from "./types.ts"
 
 /**
  * What a pass costs besides its taps, in taps: the draw itself and the write
@@ -28,10 +28,12 @@ import { PASS_SCALES, type PassScale, type StageDef } from "./types.ts"
  */
 export const PASS_TAPS = 2
 
-/** What planning needs of a stage: its type and its normalized params. */
+/** What planning needs of a stage: its type, its normalized params, and whether it is scoped to layers. */
 export interface PlanStage {
   type: string
   params: Params
+  /** Its `layers` or `exceptLayers` is set: the runner masks it by the G-buffer. */
+  scoped?: boolean
 }
 
 export interface PlannedPass {
@@ -60,13 +62,24 @@ interface Slot {
   prefix: string
   stage: number
   def: StageDef
+  /** Masked by its layer scope (its final blend). */
+  scoped: boolean
 }
+
+/** The weight a stage's result is blended in with: mix, its region and its layer scope. */
+const weight = (s: Slot) => `${s.prefix}mix * sRegionW(p, ${s.prefix}region)${s.scoped ? ` * sScopeW(ip, ${s.prefix}scope)` : ""}`
 
 /** Build one pass's fragment source. `conv` is the convolution pass it runs (if any); `points` the point-wise stages after it. */
 function fragment(conv: { slot: Slot; glsl: string; samplers: string[]; final: boolean } | null, points: Slot[]): string {
   const parts = [CHAIN_PRELUDE]
+  const slots = [...(conv ? [conv.slot] : []), ...points]
+  // The G-buffer only in a pass that reads it, so a chain without one compiles as it always did.
+  if (slots.some((s) => s.def.gbuffer || (s.scoped && (s !== conv?.slot || conv.final)))) parts.push(GBUFFER_PRELUDE)
   if (!conv) parts.push("uniform sampler2D uSrc;\n")
-  for (const s of [...(conv ? [conv.slot] : []), ...points]) parts.push(slotUniforms(s.prefix))
+  for (const s of slots) {
+    parts.push(slotUniforms(s.prefix))
+    if (s.scoped && (s !== conv?.slot || conv.final)) parts.push(`uniform uint ${s.prefix}scope[8];\n`)
+  }
   if (conv) {
     for (const name of conv.samplers) parts.push(`uniform sampler2D ${name};\n`)
     parts.push(renamed(conv.glsl, conv.slot.prefix), "\n")
@@ -80,9 +93,9 @@ function fragment(conv: { slot: Slot; glsl: string; samplers: string[]; final: b
       main.push("  outColor = o;", "}")
       return parts.join("") + main.join("\n") + "\n"
     }
-    main.push(`  vec4 src = texelFetch(${q}in, ip, 0);`, `  vec3 c = mix(src.rgb, o.rgb, ${q}mix * sRegionW(p, ${q}region));`)
+    main.push(`  vec4 src = texelFetch(${q}in, ip, 0);`, `  vec3 c = mix(src.rgb, o.rgb, ${weight(conv.slot)});`)
   } else main.push("  vec4 src = texelFetch(uSrc, ip, 0);", "  vec3 c = src.rgb;")
-  for (const s of points) main.push(`  c = mix(c, ${s.prefix}apply(c, p, ip, sQuietW(p, ${s.prefix}quiet)), ${s.prefix}mix * sRegionW(p, ${s.prefix}region));`)
+  for (const s of points) main.push(`  c = mix(c, ${s.prefix}apply(c, p, ip, sQuietW(p, ${s.prefix}quiet)), ${weight(s)});`)
   main.push("  outColor = vec4(clamp(c, 0.0, 1.0), src.a);", "}")
   return parts.join("") + main.join("\n") + "\n"
 }
@@ -108,7 +121,10 @@ export function planChain(stages: readonly PlanStage[], k = 1): Plan {
   stages.forEach((st, i) => {
     const def = stageByType(st.type)
     if (!def) throw new Error(`style[${i}]: no stage "${st.type}"`)
-    if (def.gbuffer) gbuffer = true
+    const scoped = st.scoped === true
+    if (def.gbuffer || scoped) gbuffer = true
+    // A scope reads one G-buffer texel per pixel.
+    const scopeTaps = scoped ? 1 : 0
     if (def.kind === "point") {
       if (!open) {
         const pass: PlannedPass = { fragment: "", scale: 1, out: ++buffers, inputs: [["uSrc", cur]], slots: [], taps: 1 + PASS_TAPS }
@@ -118,8 +134,8 @@ export function planChain(stages: readonly PlanStage[], k = 1): Plan {
       }
       const prefix = `s${open.pass.slots.length}_`
       open.pass.slots.push({ prefix, stage: i })
-      open.points.push({ prefix, stage: i, def })
-      open.pass.taps += stageTaps(def.taps(st.params, k), i)
+      open.points.push({ prefix, stage: i, def, scoped })
+      open.pass.taps += stageTaps(def.taps(st.params, k), i) + scopeTaps
       return
     }
     close()
@@ -131,7 +147,7 @@ export function planChain(stages: readonly PlanStage[], k = 1): Plan {
       if (!PASS_SCALES.includes(cp.scale)) throw new Error(`style[${i}] ${def.type}: pass ${j}'s scale must be 1, 0.5 or 0.25`)
       const final = j === list.length - 1
       if (final && cp.scale !== 1) throw new Error(`style[${i}] ${def.type}: its last pass must draw at scale 1`)
-      const slot: Slot = { prefix: "s0_", stage: i, def }
+      const slot: Slot = { prefix: "s0_", stage: i, def, scoped }
       const inputs: [string, number][] = [
         ["s0_src", j === 0 ? stageIn : outs[j - 1]!],
         ["s0_in", stageIn],
@@ -140,7 +156,7 @@ export function planChain(stages: readonly PlanStage[], k = 1): Plan {
         if (!Number.isInteger(r) || r < 0 || r >= j) throw new Error(`style[${i}] ${def.type}: pass ${j} reads pass ${r}, which is not an earlier pass`)
         inputs.push([`s0_p${r}`, outs[r]!])
       }
-      const pass: PlannedPass = { fragment: "", scale: cp.scale, out: ++buffers, inputs, slots: [{ prefix: "s0_", stage: i }], taps: stageTaps(cp.taps, i) + PASS_TAPS + (final ? 1 : 0) }
+      const pass: PlannedPass = { fragment: "", scale: cp.scale, out: ++buffers, inputs, slots: [{ prefix: "s0_", stage: i }], taps: stageTaps(cp.taps, i) + PASS_TAPS + (final ? 1 + scopeTaps : 0) }
       passes.push(pass)
       outs.push(pass.out)
       const conv = { slot, glsl: cp.glsl, samplers: inputs.map(([n]) => n), final }
@@ -152,6 +168,9 @@ export function planChain(stages: readonly PlanStage[], k = 1): Plan {
   close()
   return { passes, out: cur, gbuffer }
 }
+
+/** Plan a job as the runner draws it: a stage with a scope is planned scoped (its blend masked), as the validator planned it. */
+export const planJob = (job: Pick<StyleJob, "stages">, k: number): Plan => planChain(job.stages.map((s) => ({ type: s.type, params: s.params, scoped: s.scope !== null })), k)
 
 /** A declared tap count, checked: a stage's arithmetic must not make the cost NaN or negative. */
 function stageTaps(n: number, i: number): number {

@@ -16,6 +16,12 @@
 // each run's memory to the GPU process's deferred frees, and ten 4K runs in
 // a row grew the browser by 450 MB where one grew it by 200 MB.
 //
+// A chain that reads the G-buffer (a stage that declares it, or one scoped
+// to layers) also gets the scene drawn in ID mode (the job's
+// `gbuffer.svg`, decoded by idImage and passed in): it is drawn to a canvas
+// of its own, checked and resolved (gbuffer.ts resolveIds), and uploaded as
+// one more exact texture, `uG`, bound to every pass that declares it.
+//
 // Deterministic as the GL layers are: no clock, no random input, no
 // blending, no color management (NoColorSpace textures, raw shaders), the
 // same bytes on every run in one browser build. Browser only: the page
@@ -29,6 +35,7 @@ import {
   GLSL3,
   LinearFilter,
   Mesh,
+  NearestFilter,
   NoBlending,
   NoColorSpace,
   OrthographicCamera,
@@ -44,7 +51,8 @@ import {
 import { getRenderer } from "../gl/draw.ts"
 import { FULLSCREEN_VERTEX } from "../gl/programs.ts"
 import { declaredUniforms } from "./glsl.ts"
-import { planChain, type Plan } from "./plan.ts"
+import { resolveIds } from "./gbuffer.ts"
+import { planJob, type Plan } from "./plan.ts"
 import type { StyleJob } from "./types.ts"
 
 /** Compiled passes kept between runs, by fragment source (each a few kB of GLSL). */
@@ -58,6 +66,8 @@ const camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
 const pool = new Map<string, WebGLRenderTarget[]>()
 /** The input texture, reused while the size holds. */
 let input: DataTexture | null = null
+/** The G-buffer's texture, likewise. */
+let gInput: DataTexture | null = null
 /** What the input texture holds between runs (so it keeps no caller's pixels alive). */
 const NO_PIXELS = new Uint8Array(4)
 
@@ -66,6 +76,8 @@ function dropTargets() {
   pool.clear()
   input?.dispose()
   input = null
+  gInput?.dispose()
+  gInput = null
 }
 
 /** The renderer, with this module's caches dropped if it changed (a lost context made a new one). */
@@ -117,24 +129,24 @@ const makeTarget = (w: number, h: number) =>
 
 const sized = (n: number, scale: number) => Math.max(1, Math.ceil(n * scale))
 
-/** The input texture for these pixels: the kept one when the size matches (re-uploaded), else a new one. */
-function inputFor(pixels: Uint8Array, w: number, h: number): DataTexture {
-  if (input && input.image.width === w && input.image.height === h) {
-    input.image.data = pixels
-    input.needsUpdate = true
-    return input
+/** An exact RGBA8 texture of these pixels: `kept` re-uploaded when its size matches, else a new one (`kept` disposed). */
+function uploaded(kept: DataTexture | null, pixels: Uint8Array, w: number, h: number, nearest: boolean): DataTexture {
+  if (kept && kept.image.width === w && kept.image.height === h) {
+    kept.image.data = pixels
+    kept.needsUpdate = true
+    return kept
   }
-  input?.dispose()
+  kept?.dispose()
   const t = new DataTexture(pixels, w, h, RGBAFormat, UnsignedByteType)
   t.colorSpace = NoColorSpace
-  t.minFilter = LinearFilter
-  t.magFilter = LinearFilter
+  // The G-buffer is IDs: a bilinear tap (tapUv at another scale) must never blend two.
+  t.minFilter = nearest ? NearestFilter : LinearFilter
+  t.magFilter = nearest ? NearestFilter : LinearFilter
   t.generateMipmaps = false
   t.flipY = false
   t.premultiplyAlpha = false
   t.unpackAlignment = 4
   t.needsUpdate = true
-  input = t
   return t
 }
 
@@ -143,10 +155,11 @@ function inputFor(pixels: Uint8Array, w: number, h: number): DataTexture {
  * Throws a sentence when it cannot (no WebGL2, a size over the GPU's limit,
  * a lost context, a stage whose uniforms do not match its GLSL).
  */
-function runPlan(r: WebGLRenderer, plan: Plan, job: StyleJob, pixels: Uint8Array, w: number, h: number) {
+function runPlan(r: WebGLRenderer, plan: Plan, job: StyleJob, pixels: Uint8Array, w: number, h: number, ids: Uint8Array | null) {
   const max = r.capabilities.maxTextureSize
   if (w > max || h > max) throw new Error(`${w}x${h} is larger than this WebGL's ${max} px limit`)
-  if (plan.gbuffer) throw new Error("a style stage reads the G-buffer, which this build does not draw")
+  if (plan.gbuffer && !ids) throw new Error("a style stage reads the G-buffer, and it was not drawn")
+  if (ids && ids.length !== w * h * 4) throw new Error(`the G-buffer has ${ids.length} bytes for ${w}x${h}`)
   if (!triangle) {
     triangle = new BufferGeometry()
     triangle.setAttribute("position", new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3))
@@ -156,7 +169,13 @@ function runPlan(r: WebGLRenderer, plan: Plan, job: StyleJob, pixels: Uint8Array
   plan.passes.forEach((p, i) => {
     for (const [, b] of p.inputs) lastUse.set(b, i)
   })
-  const source = inputFor(pixels, w, h)
+  const source = (input = uploaded(input, pixels, w, h, false))
+  const gbuffer = plan.gbuffer && ids ? (gInput = uploaded(gInput, ids, w, h, true)) : null
+  if (!gbuffer && gInput) {
+    // A chain without one keeps no G-buffer texture (33 MB at 4K) from an earlier run.
+    gInput.dispose()
+    gInput = null
+  }
   const buffers = new Map<number, WebGLRenderTarget>()
   const tex = (b: number): Texture => {
     if (b === 0) return source
@@ -208,6 +227,10 @@ function runPlan(r: WebGLRenderer, plan: Plan, job: StyleJob, pixels: Uint8Array
       set("uScale", pass.scale)
       set("uBar", job.bar)
       for (const [name, b] of pass.inputs) set(name, tex(b))
+      if ("uG" in u) {
+        if (!gbuffer) throw new Error("a style pass reads the G-buffer, and the chain has none")
+        set("uG", gbuffer)
+      }
       for (const { prefix, stage } of pass.slots) {
         const s = job.stages[stage]
         if (!s) throw new Error(`style pass names stage ${stage}, which the job lacks`)
@@ -215,6 +238,10 @@ function runPlan(r: WebGLRenderer, plan: Plan, job: StyleJob, pixels: Uint8Array
         set(`${prefix}quiet`, s.quiet)
         set(`${prefix}region`, s.region ? [s.region[0], s.region[1], s.region[2], 1] : [0, 0, 0, 0])
         set(`${prefix}seed`, s.seed >>> 0)
+        if (`${prefix}scope` in u) {
+          if (!s.scope || s.scope.length !== 8) throw new Error(`style[${stage}] ${s.type}: its pass is scoped and the job has no scope`)
+          set(`${prefix}scope`, s.scope)
+        }
         // A stage's pass declares the uniforms it uses; another pass of it may use others.
         for (const [k, v] of Object.entries(s.uniforms)) {
           if (!(`${prefix}${k}` in u)) continue
@@ -249,6 +276,7 @@ function runPlan(r: WebGLRenderer, plan: Plan, job: StyleJob, pixels: Uint8Array
     r.setRenderTarget(before)
     r.autoClear = autoClear
     source.image.data = NO_PIXELS
+    if (gbuffer) gbuffer.image.data = NO_PIXELS
     if (ok) {
       for (const t of buffers.values()) give(t)
       for (const [k, list] of pool)
@@ -267,41 +295,79 @@ function runPlan(r: WebGLRenderer, plan: Plan, job: StyleJob, pixels: Uint8Array
 
 /**
  * Run a job's chain over RGBA pixels (w x h, rows top-down) in place, timed.
+ * `ids` is the resolved G-buffer (idPixels), the same size, for a chain
+ * that reads it.
  * A pass's first use in a page session compiles it on a 4 x 4 run first
  * (`compileMs`, outside `ms`), as a GL layer's first draw does.
  */
-export function runChain(pixels: Uint8Array, w: number, h: number, job: StyleJob): { ms: number; compileMs: number } {
+export function runChain(pixels: Uint8Array, w: number, h: number, job: StyleJob, ids: Uint8Array | null = null): { ms: number; compileMs: number } {
   if (!(Number.isInteger(w) && Number.isInteger(h) && w > 0 && h > 0)) throw new Error(`the style chain cannot run at ${w}x${h}`)
   if (pixels.length !== w * h * 4) throw new Error(`the style chain got ${pixels.length} bytes for ${w}x${h}`)
   const r = renderer()
-  const plan = planChain(job.stages, w / job.W)
+  const plan = planJob(job, w / job.W)
   let compileMs = 0
   if (plan.passes.some((p) => !materials.has(p.fragment))) {
     const t = performance.now()
     for (const p of plan.passes) material(p.fragment)
-    runPlan(r, plan, job, new Uint8Array(4 * 4 * 4), 4, 4)
+    runPlan(r, plan, job, new Uint8Array(4 * 4 * 4), 4, 4, plan.gbuffer ? new Uint8Array(4 * 4 * 4) : null)
     compileMs = performance.now() - t
   }
   const t0 = performance.now()
-  runPlan(r, plan, job, pixels, w, h)
+  runPlan(r, plan, job, pixels, w, h, plan.gbuffer ? ids : null)
   return { ms: performance.now() - t0, compileMs }
+}
+
+/** The job's ID-mode SVG decoded, ready for styleCanvas; null when the chain does not read the G-buffer. Decoding is off the main thread, so it is not timed. */
+export async function idImage(job: StyleJob): Promise<HTMLImageElement | null> {
+  if (!job.gbuffer) return null
+  const img = new Image()
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(job.gbuffer.svg)}`
+  await img.decode()
+  return img
+}
+
+/**
+ * The G-buffer's pixels: the ID-mode image drawn at w x h on a canvas of its
+ * own (freed after), read back and resolved (gbuffer.ts resolveIds).
+ */
+export function idPixels(image: CanvasImageSource, w: number, h: number, job: StyleJob): Uint8Array {
+  if (!job.gbuffer) throw new Error("the style chain has no ID map")
+  const c = document.createElement("canvas")
+  c.width = w
+  c.height = h
+  try {
+    const ctx = c.getContext("2d", { willReadFrequently: true })
+    if (!ctx) throw new Error("no 2d context for the G-buffer")
+    ctx.imageSmoothingEnabled = false
+    ctx.drawImage(image, 0, 0, w, h)
+    const im = ctx.getImageData(0, 0, w, h)
+    const px = new Uint8Array(im.data.buffer, im.data.byteOffset, im.data.byteLength)
+    resolveIds(px, w, h, job.gbuffer.ids)
+    return px
+  } finally {
+    // Free the canvas's backing store now, not at the next collection.
+    c.width = c.height = 0
+  }
 }
 
 /**
  * Run a job's chain over a 2D canvas in place (the raster, before its
- * grain): the canvas's pixels out, through the chain, and back. The timing
- * covers the read and the write.
+ * grain): the canvas's pixels out, through the chain, and back. A chain that
+ * reads the G-buffer needs `ids`, the job's ID image (idImage). The timing
+ * covers the read, the G-buffer's draw and resolve, and the write.
  */
-export function styleCanvas(canvas: HTMLCanvasElement, job: StyleJob): { ms: number; compileMs: number } {
+export function styleCanvas(canvas: HTMLCanvasElement, job: StyleJob, ids: CanvasImageSource | null = null): { ms: number; compileMs: number } {
   const w = canvas.width
   const h = canvas.height
   if (w !== job.w || h !== job.h) throw new Error(`the style chain is for ${job.w}x${job.h}, the canvas is ${w}x${h}`)
+  if (job.gbuffer && !ids) throw new Error("the style chain reads the G-buffer: pass its ID image (idImage)")
   const ctx = canvas.getContext("2d")
   if (!ctx) throw new Error("no 2d context to style")
   const t = performance.now()
   const im = ctx.getImageData(0, 0, w, h)
+  const gpx = job.gbuffer && ids ? idPixels(ids, w, h, job) : null
   const read = performance.now() - t
-  const { ms, compileMs } = runChain(new Uint8Array(im.data.buffer, im.data.byteOffset, im.data.byteLength), w, h, job)
+  const { ms, compileMs } = runChain(new Uint8Array(im.data.buffer, im.data.byteOffset, im.data.byteLength), w, h, job, gpx)
   const t1 = performance.now()
   ctx.putImageData(im, 0, 0)
   return { ms: read + ms + (performance.now() - t1), compileMs }

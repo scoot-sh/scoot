@@ -7,7 +7,8 @@
 //   generateLook). The paint never refuses: a slow paint raster just
 //   completes, and the cache makes the next load fast;
 // - a scene's style chain runs over the drawn canvas before the grain, and
-//   its time counts toward the ceiling (its passes' first compile does not);
+//   its time counts toward the ceiling (its passes' first compile does not),
+//   its G-buffer's draw included;
 // - every bitmap is cached in IndexedDB, keyed by the scene (its style chain
 //   included), palette, size and renderer, so a reload paints the cached bitmap instead of
 //   rasterizing. Each IndexedDB call races a short timeout; a store that is
@@ -26,8 +27,12 @@ export const RASTER_CEILING_MS = 2000
 
 export type BitmapType = "image/png" | "image/webp"
 
-/** Runs a style chain over a drawn canvas in place; the ms it blocked (a first compile left out). Throws a sentence when it cannot. */
-export type Styler = (canvas: unknown, job: StyleJob) => { ms: number }
+/**
+ * Runs a style chain over a drawn canvas in place; the ms it blocked (a
+ * first compile left out). `ids` is the chain's decoded ID-mode SVG (its
+ * G-buffer) or null. Throws a sentence when it cannot.
+ */
+export type Styler = (canvas: unknown, job: StyleJob, ids: unknown) => { ms: number }
 
 /** What drawing a scene needs from the browser; tests swap it out. */
 export interface RasterBackend {
@@ -66,7 +71,7 @@ const browser: RasterBackend = {
   },
   styler: async () => {
     const m = await import("../wallpaper/chain/run.ts")
-    return (canvas, job) => m.styleCanvas(canvas as HTMLCanvasElement, job)
+    return (canvas, job, ids) => m.styleCanvas(canvas as HTMLCanvasElement, job, (ids as HTMLImageElement | null) ?? null)
   },
   encode: async (canvas, grain, type) => {
     const c = canvas as HTMLCanvasElement | null
@@ -269,12 +274,20 @@ async function draw(svg: string, w: number, h: number, style: StyleJob | null): 
     }
     if (!styler) return { canvas: null, ms: 0, error: "this page cannot run a style chain" }
   }
+  // The chain's G-buffer: the scene in ID mode, decoded off the critical path like the scene.
+  let ids: unknown = null
+  if (style?.gbuffer)
+    try {
+      ids = await backend.decode(style.gbuffer.svg)
+    } catch (e) {
+      return { canvas: null, ms: 0, error: `the style chain's ID map could not be decoded: ${String((e as Error)?.message ?? e).slice(0, 160)}` }
+    }
   const t = backend.now()
   const canvas = backend.draw(img, w, h)
   let ms = backend.now() - t
   if (style && styler && canvas) {
     try {
-      ms += styler(canvas, style).ms
+      ms += styler(canvas, style, ids).ms
     } catch (e) {
       return { canvas: null, ms, error: `the style chain failed: ${String((e as Error)?.message ?? e).slice(0, 160)}` }
     }

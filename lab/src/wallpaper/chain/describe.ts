@@ -10,10 +10,20 @@ import { allStages, classOf, className } from "./registry.ts"
 import { QUIET_FEATHER } from "./glsl.ts"
 import { CLASS_NAMES, type StageDef } from "./types.ts"
 import { REGION_PARAMS, SHARED_PARAMS, STYLE_LIMITS } from "./validate.ts"
+import { ID_RULES } from "./idrules.ts"
 
 const ORDER = CLASS_NAMES.map((n, i) => `${i + 1} ${n}`).join(", ")
 
-const SUMMARY = `Optional post-process styles over the whole raster, in order: after the SVG and its WebGL layers, before the grain. A stage is a curated program with typed, ranged params (never GLSL). The validator holds the chain to the class order ${ORDER} and never reorders it: a stage out of order is refused with the move that fixes it. At most ${STYLE_LIMITS.styles} stages, one print stage (class 6), and one stage that adds noise (none when the top-level grain is over 0); at most ${STYLE_LIMITS.stylePasses} shader passes after merging (consecutive point-wise stages share a pass, and point-wise stages after a convolution stage join its last pass). Every stage also takes mix (0..1, default 1), quiet (0..1, default 0.6: its screens, hatching, grain or dither turned down inside the bar band, fading out over ${QUIET_FEATHER} design px below it) and region ({ top, bottom, feather }: where it applies). Colors are palette roles and lengths are design px, so a styled scene re-themes and looks the same at every size. A styled scene needs WebGL2 and exists only as a raster: the live SVG never shows the chain.`
+const SUMMARY = `Optional post-process styles over the whole raster, in order: after the SVG and its WebGL layers, before the grain. A stage is a curated program with typed, ranged params (never GLSL). The validator holds the chain to the class order ${ORDER} and never reorders it: a stage out of order is refused with the move that fixes it. At most ${STYLE_LIMITS.styles} stages, one print stage (class 6), and one stage that adds noise (none when the top-level grain is over 0); at most ${STYLE_LIMITS.stylePasses} shader passes after merging (consecutive point-wise stages share a pass, and point-wise stages after a convolution stage join its last pass). Every stage also takes mix (0..1, default 1), quiet (0..1, default 0.6: its screens, hatching, grain or dither turned down inside the bar band, fading out over ${QUIET_FEATHER} design px below it), region ({ top, bottom, feather }: where it applies) and layers or exceptLayers (a layer scope: only, or everywhere but, where the named layers are on top, per pixel from the G-buffer). Colors are palette roles and lengths are design px, so a styled scene re-themes and looks the same at every size. A styled scene needs WebGL2 and exists only as a raster: the live SVG never shows the chain.`
+
+/** What a layer scope (layers, exceptLayers) is, for the schema and the catalog. */
+const SCOPE_HELP =
+  'A layer scope, per pixel from the G-buffer: "solid" (every layer that writes an ID), "all", or a list of layer indices (into layers) and layer types. Only solid layers can be named (see gbuffer.layers); a scope reads the G-buffer, which costs.'
+
+const scopeSchema = (except: boolean) => ({
+  description: `${except ? "Everywhere but where these layers are on top." : "Only where these layers are on top."} ${SCOPE_HELP}`,
+  oneOf: [{ enum: except ? ["solid"] : ["solid", "all"] }, { type: "array", minItems: 1, maxItems: 24, uniqueItems: true, items: { oneOf: [{ type: "integer", minimum: 0 }, { type: "string" }] } }],
+})
 
 /** The `style` property of the scene's JSON Schema. */
 export function styleSchema(paramSchema: (def: ParamDef) => object): object {
@@ -37,7 +47,8 @@ export function styleSchema(paramSchema: (def: ParamDef) => object): object {
             description: `${s.help} Class ${classLabel(s)}; ${s.kind === "point" ? "point-wise" : "convolution"}.`,
             additionalProperties: false,
             required: ["type"],
-            properties: { type: { const: s.type }, note: { type: "string", maxLength: 200 }, ...shared, region, ...Object.fromEntries(Object.entries(s.params).map(([k, d]) => [k, paramSchema(d)])) },
+            not: { required: ["layers", "exceptLayers"] },
+            properties: { type: { const: s.type }, note: { type: "string", maxLength: 200 }, ...shared, region, layers: scopeSchema(false), exceptLayers: scopeSchema(true), ...Object.fromEntries(Object.entries(s.params).map(([k, d]) => [k, paramSchema(d)])) },
           })),
         }
       : false,
@@ -55,8 +66,12 @@ export function describeStyles() {
     help: SUMMARY,
     order: CLASS_NAMES,
     limits: STYLE_LIMITS,
-    shared: { ...SHARED_PARAMS, region: REGION_PARAMS },
-    cost: `A chain costs ${COST.styleBase} full-canvas passes for reading the raster and writing it back, plus ${COST.styleTap} per texture tap per pixel over the canvas (a pass at half scale costs a quarter)${COST.gbuffer ? `, plus ${COST.gbuffer} when a stage reads the G-buffer` : ""}; it counts toward the raster budget with the layers.`,
+    shared: { ...SHARED_PARAMS, region: REGION_PARAMS, layers: SCOPE_HELP, exceptLayers: `the complement of layers; ${SCOPE_HELP}` },
+    cost: `A chain costs ${COST.styleBase} full-canvas passes for reading the raster and writing it back, plus ${COST.styleTap} per texture tap per pixel over the canvas (a pass at half scale costs a quarter); when a stage reads the G-buffer (or is scoped to layers), plus ${COST.gbuffer} and the scene's solid layers priced again (their light off, a water layer's mirror off, a terrain3d's draw without its mesh). It counts toward the raster budget with the layers.`,
+    gbuffer: {
+      help: "The G-buffer is the scene's structure map, drawn again in ID mode when a stage reads it: per pixel R = layer index + 1 (0: no solid layer), G = depth 0 far .. 255 near (the sky 0; each later solid layer a step nearer, a ridges or waves layer one step per band, terrain3d its true view depth inside its step), B = the sub-index inside the layer (a ridge band, a tree, a window), A = coverage. Only solid layers write IDs, flat and without anti-aliasing (their light, gradients, opacity and filters off). lab_wallpaper_id_map draws it for any scene.",
+      layers: Object.fromEntries(Object.entries(ID_RULES).map(([t, r]) => [t, { kind: typeof r.kind === "function" ? "solid (under half opacity: atmosphere)" : r.kind, sub: r.sub ?? null, why: r.why }])),
+    },
     stages: allStages().map((s) => {
       const example = { ...s.example }
       let cost: number | null = null

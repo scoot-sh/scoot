@@ -76,6 +76,12 @@ export interface TerrainJob extends GlFrame {
   /** Output px. */
   lineWidth: number
   opacity: number
+  /**
+   * Draw the G-buffer's ID bitmap instead of the land (chain/idmap.ts): R
+   * the layer's ID, G its view depth from g1 (near) to g0 (far), B 0, A
+   * 255 where land is, with no anti-aliasing, encoded losslessly.
+   */
+  id?: { r: number; g0: number; g1: number }
 }
 
 export type GlJob = ShaderJob | TerrainJob

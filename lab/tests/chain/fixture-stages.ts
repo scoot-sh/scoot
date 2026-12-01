@@ -129,21 +129,49 @@ export const halfsoft: ConvStage = {
   uniforms: () => ({}),
 }
 
-/** Claims the G-buffer (node tests only: the runner refuses it until the G-buffer lands). */
+/**
+ * Shows the G-buffer through the prelude's decoders: R the ID, G the depth,
+ * B the sub-index, so at amount 1 the output is the resolved ID map's RGB.
+ */
 export const idprobe: PointStage = {
   type: "idprobe",
   class: 3,
   kind: "point",
-  help: "Fixture: reads the G-buffer.",
-  params: {},
+  help: "Fixture: shows the G-buffer (ID, depth, sub-index) as the color.",
+  params: { amount: num(0, 1, 1, "how far toward the G-buffer") },
   example: { type: "idprobe" },
   gbuffer: true,
   taps: () => 1,
-  uniforms: () => ({}),
-  glsl: "vec3 $apply(vec3 c, vec2 p, ivec2 ip, float hf) { return c; }\n",
+  uniforms: (p) => ({ amount: p.amount as number }),
+  glsl: `
+uniform float $amount;
+vec3 $apply(vec3 c, vec2 p, ivec2 ip, float hf) { return mix(c, vec3(float(gId(ip)) / 255.0, gDepth(ip), float(gSub(ip)) / 255.0), $amount); }
+`,
 }
 
-export const FIXTURE_STAGES: StageDef[] = [invert, tint, speckle, posterize, boxblur, halfsoft, idprobe]
+/** Darkens where the layer or the sub-index changes within `width` design px: an outline from the G-buffer. */
+export const idedge: PointStage = {
+  type: "idedge",
+  class: 3,
+  kind: "point",
+  help: "Fixture: an ink line along every G-buffer edge.",
+  params: { width: num(0.5, 8, 1.5, "how far the line reaches, design px"), color: { kind: "color", default: "ink", help: "the line" }, layersOnly: { kind: "bool", default: false, help: "only where the layer changes" } },
+  example: { type: "idedge" },
+  gbuffer: true,
+  taps: () => 9,
+  uniforms: (p, ctx) => ({ r: Math.max(1, Math.round((p.width as number) * ctx.k)), color: ctx.color(p.color), layersOnly: p.layersOnly ? 1 : 0 }),
+  glsl: `
+uniform int $r;
+uniform vec3 $color;
+uniform int $layersOnly;
+vec3 $apply(vec3 c, vec2 p, ivec2 ip, float hf) {
+  float e = $layersOnly == 1 ? gLayerEdge(ip, $r) : gEdge(ip, $r);
+  return mix(c, $color, e);
+}
+`,
+}
+
+export const FIXTURE_STAGES: StageDef[] = [invert, tint, speckle, posterize, boxblur, halfsoft, idprobe, idedge]
 
 /** Register every fixture stage; returns the function that removes them. */
 export function registerFixtureStages(): () => void {

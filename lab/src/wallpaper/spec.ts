@@ -21,6 +21,8 @@ import { clip } from "../clip.ts"
 import { COST } from "./cost.ts"
 import { PROGRAM_EVALS, PROGRAM_HELP, PROGRAMS } from "./gl/programs.ts"
 import { STYLE_LIMITS, validateStyle } from "./chain/validate.ts"
+import { idLayers } from "./chain/idrules.ts"
+import { MAX_IDS } from "./chain/gbuffer.ts"
 import { describeStyles, styleSchema } from "./chain/describe.ts"
 import type { StyleStage } from "./chain/types.ts"
 
@@ -64,6 +66,22 @@ export function rasterCost(layers: readonly Params[]): number {
   let total = 0
   for (let i = 0; i < layers.length; i++) total = layerCost(layers[i]!, layers[i - 1], total)
   return total + COST.base
+}
+
+/**
+ * What drawing a scene's G-buffer costs beyond COST.gbuffer (a style chain
+ * that reads it, chain/idmap.ts): its solid layers drawn again, their light
+ * off and no mirror, by the layer model, except a terrain3d. Its ID draw is a
+ * flat shader over the mesh its color draw built (gl/draw.ts keeps it), so
+ * it costs about its fixed part, whatever its overdraw: on SwiftShader at
+ * 1920x1080 it measured 42 to 57 ms (90 to 97 ms with the mesh rebuilt)
+ * against 61 to 128 ms for the color draw, and COST.gl (1.4 passes, about
+ * 100 ms) bounds both.
+ */
+export function idRasterCost(layers: readonly Params[]): number {
+  const drawn = idLayers(layers, MAX_IDS)
+  const terrains = drawn.filter((l) => l.type === "terrain3d").length
+  return rasterCost(drawn.filter((l) => l.type !== "terrain3d")) - COST.base + terrains * COST.gl
 }
 
 /** The running raster total after one more layer (`previous` is the one before it). */
@@ -316,7 +334,10 @@ export function validateSpec(input: unknown): SpecResult {
   if (water > LIMITS.water) err("layers", `at most ${LIMITS.water} water layers (each mirror copies every layer before it)`)
   if (wraps > LIMITS.wraps) err("layers", `at most ${LIMITS.wraps} duotone, pixelate or outline layers (each redraws everything below it through a filter)`)
   if (gl > LIMITS.gl) err("layers", `at most ${LIMITS.gl} shader or terrain3d layers (each draws a WebGL bitmap the size of the output)`)
-  const style = validateStyle(raw.style, { grain, grainSet: raw.grain !== undefined, check: checkParam, err })
+  // A scope names layers by index: check those only when every layer validated (else the indices shift).
+  const scoped = Array.isArray(raw.layers) && layers.length === raw.layers.length ? layers : null
+  const idRaster = () => idRasterCost(layers)
+  const style = validateStyle(raw.style, { grain, grainSet: raw.grain !== undefined, check: checkParam, err, layers: scoped, idRaster })
   const raster = Math.round((cost + COST.base + style.cost) * 100) / 100
   if (raster > LIMITS.raster)
     err(

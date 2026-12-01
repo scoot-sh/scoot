@@ -24,7 +24,7 @@ import { resolveLook } from "./tokens/resolve"
 import { hasOwn } from "./tokens/grammar"
 import { importLook } from "./tokens/toml"
 import { validateLook } from "./tokens/validate"
-import { composeWallpaper, critique, exportBundle, generateLook, seedLook, wallpaperFile } from "./design"
+import { composeWallpaper, critique, exportBundle, generateLook, seedLook, wallpaperFile, wallpaperIdMap, type IdMapOptions } from "./design"
 import { describeCatalog, sceneJsonSchema, usesGl, validateSpec } from "./wallpaper/spec.ts"
 import { SCENES, sceneByName } from "./wallpaper/library.ts"
 import { glSupport, NO_WEBGL } from "./wallpaper/gl/bitmaps.ts"
@@ -276,6 +276,10 @@ export const lab = {
   wallpaperFile(opts: { slot?: Slot; type?: "webp" | "png"; width?: number; offset?: number; length?: number } = {}) {
     return wallpaperFile(opts ?? {})
   },
+  /** The scene's G-buffer (the structure map style stages read) as a PNG, with every ID and its share. */
+  wallpaperIdMap(opts: IdMapOptions = {}) {
+    return wallpaperIdMap(opts ?? {})
+  },
   /** Every gap effect: id, description, CPU cost. */
   gaps() {
     return GAPS
@@ -414,6 +418,23 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
     },
     readOnly: true,
     run: (i) => lab.wallpaperFile({ ...(i as { slot?: Slot; type?: "webp" | "png"; width?: number; length?: number }), offset: (i.offset === undefined ? 0 : i.offset) as number }), // wallpaperFile refuses an offset that is not a whole number
+  },
+  {
+    name: "lab_wallpaper_id_map",
+    description:
+      "A scene's G-buffer: the structure map style stages read (layer ID, depth, sub-index, coverage per pixel), drawn for the slot's scene or a given spec, as a PNG data URL, with every ID (r = layer index + 1, its type, sub-index count, depth span and the share of the canvas it covers). view color (default): a hue per layer, lighter nearer, a dark line at every layer or sub-index edge; raw: the bytes themselves. Only solid layers have IDs (sky, land, silhouettes, sun, moon, water, terrain3d); light and marks (glows, blobs, stars, patterns, textures, shaders, linework) and filters have none. Use it before scoping a style stage with layers or exceptLayers. Changes nothing.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        spec: { type: "object", description: "a scene spec; default: the slot's scene" },
+        slot: { enum: ["a", "b"] },
+        width: { type: "integer", minimum: 64, maximum: 1920, default: 960 },
+        view: { enum: ["color", "raw"], default: "color" },
+      },
+    },
+    readOnly: true,
+    run: (i) => lab.wallpaperIdMap(i),
   },
   { name: "lab_preset_scene", description: "A wallpaper scene spec to read and remix before lab_compose_wallpaper (defaults filled): a look's own (by look name) or a library scene's (lab_list_scenes).", inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] }, readOnly: true, run: (i) => lab.presetScene(String(i.name)) },
   { name: "lab_list_scenes", description: "Every scene to start from: each look's own and the library's, with titles and whether it has a shader or terrain3d layer (gl: needs WebGL2; webgl says whether this page has it).", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.listScenes() },

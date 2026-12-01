@@ -17,7 +17,8 @@
 //   band untouched at quiet 1;
 // - seeding: a stage's noise follows its seed;
 // - refusals: a uniform a stage declares but is not given, and a stage that
-//   reads the G-buffer, throw a sentence;
+//   reads the G-buffer run without one, throw a sentence (the G-buffer
+//   itself is scripts/gbuffer-check.cjs's);
 // - determinism: every check's output hashed twice in one browser and once
 //   in a fresh one;
 // - speed (unless --no-bench): each fixture chain's ms at 1920x1080 and
@@ -62,6 +63,8 @@ async function main() {
       w,
       h,
       seed,
+      layers: [{ type: "sky", solid: true }],
+      gbuffer: null,
     })
   }
 
@@ -237,8 +240,16 @@ async function main() {
     job2.stages[0].uniforms = { amount: 1, typo: 2 }
     const e2 = await refusal(job2)
     check("a uniform no pass declares is refused", /uniform typo is not declared/.test(e2), e2)
-    const e3 = await refusal(jobFor([{ type: "idprobe" }], 2, 2))
-    check("a stage that reads the G-buffer is refused", /G-buffer/.test(e3), e3)
+    // jobFor gives no ID map: a stage that reads one is refused without it (scripts/gbuffer-check.cjs runs one).
+    const e3 = await page.evaluate(() => {
+      try {
+        window.scootGl.runChain(new Uint8Array(16), 2, 2, { w: 2, h: 2, W: 1920, H: 1920, bar: 0, gbuffer: null, stages: [{ type: "idprobe", params: { amount: 1 }, seed: 1, mix: 1, quiet: 0.6, region: null, scope: null, uniforms: { amount: 1 } }] })
+        return "no error"
+      } catch (e) {
+        return String(e.message)
+      }
+    })
+    check("a stage that reads the G-buffer is refused without one", /G-buffer, and it was not drawn/.test(e3), e3)
     const e4 = await page.evaluate(() => {
       try {
         window.scootGl.runChain(new Uint8Array(12), 2, 2, { w: 2, h: 2, W: 1920, H: 1920, bar: 0, stages: [] })

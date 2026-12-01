@@ -157,7 +157,10 @@ const STYLE_TYPES = ["fill", "emblem", "linework", "duotone", "pixelate", "outli
 // a random stack, for calibrating COST.styleBase and COST.styleTap. The
 // fixture stages are registered in the page in every mode (the fixed chain
 // cases below use them); no shipped scene can name them.
-const CHAIN_ONLY = process.env.CHAIN === "only"
+// CHAIN=ids: the same, each chain reading the G-buffer (a stage scoped to
+// layers, or the idedge fixture), for calibrating COST.gbuffer.
+const CHAIN_IDS = process.env.CHAIN === "ids"
+const CHAIN_ONLY = process.env.CHAIN === "only" || CHAIN_IDS
 
 const rep = (n, f) => Array.from({ length: n }, (_, i) => f(i))
 const W = { type: "water", y: 0.3, mirror: 1, ripple: 2 }
@@ -265,6 +268,13 @@ const FIXED = {
   style_blur1x6: { version: 1, grain: 0, layers: [{ type: "sky" }], style: rep(6, () => ({ type: "boxblur", radius: 1 })) },
   style_halfsoft: { version: 1, grain: 0, layers: [{ type: "sky" }], style: [{ type: "halfsoft" }] },
   style_blobs4_blur16: { version: 1, grain: 0, layers: rep(4, (i) => blob(i / 4)), style: [{ type: "boxblur", radius: 16 }, { type: "speckle" }] },
+  // The G-buffer (COST.gbuffer): a scope over a bare sky, dense solid layers drawn twice, a terrain's ID draw.
+  gbuf_sky: { version: 1, grain: 0, layers: [{ type: "sky" }], style: [{ type: "invert", layers: "solid" }] },
+  gbuf_forest8: { version: 1, grain: 0, layers: [{ type: "sky" }, ...rep(8, (i) => ({ type: "forest", on: "y", y: 0.5 + i * 0.06, min: 6, max: 40, density: 3 }))], style: [{ type: "idedge" }] },
+  gbuf_ridges_water: { version: 1, grain: 0, layers: [{ type: "sky" }, { type: "sun", halo: 4, bands: 8 }, { type: "ridges", count: 8, mist: 1 }, { type: "water", mirror: 1 }, { type: "ridges", count: 8, top: 0.8 }], style: [{ type: "idedge" }] },
+  gbuf_peaks12: { version: 1, grain: 0, layers: [{ type: "sky" }, ...rep(12, (i) => ({ type: "peak", x: i / 12, width: 2400 }))], style: [{ type: "invert", exceptLayers: "solid" }] },
+  gbuf_terrain: { version: 1, grain: 0, layers: [{ type: "sky" }, { type: "terrain3d" }], style: [{ type: "idedge" }] },
+  gbuf_terrain_steep: { version: 1, grain: 0, layers: [{ type: "sky" }, { type: "terrain3d", detail: 300, amp: 20, scale: 10 }], style: [{ type: "idprobe" }] },
 }
 
 // --- in the page --------------------------------------------------------------------
@@ -301,9 +311,10 @@ async function pageSetup() {
     if (r.gl.jobs.length) {
       const bitmaps = new Map()
       for (const job of r.gl.jobs) {
-        const d = G.drawJobSync(job)
+        // A G-buffer's terrain ID bitmap (a chain that reads the G-buffer) draws apart, losslessly.
+        const d = await G.drawJob(job)
         glMs += d.ms
-        bitmaps.set(J.jobKey(job), await G.encodeCanvas(d.canvas))
+        bitmaps.set(J.jobKey(job), d.url)
       }
       r = R.renderSpec(full, pal, geo, undefined, undefined, (job) => bitmaps.get(J.jobKey(job)) ?? null)
     }
@@ -315,7 +326,8 @@ async function pageSetup() {
     ctx.drawImage(img, 0, 0)
     ctx.getImageData(0, 0, 1, 1)
     const svgMs = performance.now() - t
-    return glMs + svgMs + (r.style ? Y.styleCanvas(canvas, r.style).ms : 0)
+    // The G-buffer's ID image decodes off the clock (as the page decodes it); its draw is timed in styleCanvas.
+    return glMs + svgMs + (r.style ? Y.styleCanvas(canvas, r.style, await Y.idImage(r.style)).ms : 0)
   }
   // The cost-term features: the score with one COST coefficient at 1, the rest 0.
   // The style terms come from the validator (rasterCost prices layers only).
@@ -355,7 +367,7 @@ async function pageSetup() {
 }
 
 // Random valid specs, generated in the page from the live catalog.
-async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, chainOnly]) {
+async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, chainOnly, chainIds]) {
   const { S, K, roles } = window.__fuzz
   let a = seed >>> 0
   const rnd = () => {
@@ -471,10 +483,23 @@ async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, ch
           style.push(entry)
         }
       }
-      let spec = { version: 1, seed: 1 + Math.floor(rnd() * 1000), grain: 0, layers, style: style.slice(0, 6) }
+      let chain = style.slice(0, 6)
+      if (chainIds) {
+        // Read the G-buffer: scope one stage, or add an outline from it at its class (3: after tone, before lens).
+        if (chain.length && rnd() < 0.5) {
+          const k = Math.floor(rnd() * chain.length)
+          chain[k] = { ...chain[k], ...(rnd() < 0.5 ? { layers: "solid" } : { exceptLayers: "solid" }) }
+        } else {
+          const at = chain.findIndex((st) => !["tint", "invert"].includes(st.type))
+          chain.splice(at < 0 ? chain.length : at, 0, { type: "idedge", width: Math.round(rnd() * 8 * 10) / 10 + 0.5 })
+          chain = chain.slice(0, 6)
+        }
+      }
+      let spec = { version: 1, seed: 1 + Math.floor(rnd() * 1000), grain: 0, layers, style: chain }
       while (spec.style.length && !S.validateSpec(spec).spec) spec = { ...spec, style: spec.style.slice(0, -1) }
       while (spec.layers.length > 1 && !S.validateSpec(spec).spec) spec = { ...spec, layers: spec.layers.slice(1) }
       if (!spec.style.length || !S.validateSpec(spec).spec) continue
+      if (chainIds && !spec.style.some((st) => st.layers || st.exceptLayers || st.type === "idedge")) continue
       out.push(spec)
     }
     return out
@@ -593,7 +618,7 @@ async function main() {
     console.log(`  ${name.padEnd(22)} valid    raster ${r.raster}  raw ${Math.round(r.ms)} ms  ratio ${ratio.toFixed(2)}`)
   }
 
-  const specs = await page.evaluate(pageGenerate, [N, SEED, GL_ONLY, GL_FRAMING, STYLE_ONLY, STYLE_TYPES, CHAIN_ONLY])
+  const specs = await page.evaluate(pageGenerate, [N, SEED, GL_ONLY, GL_FRAMING, STYLE_ONLY, STYLE_TYPES, CHAIN_ONLY, CHAIN_IDS])
   console.log(`\n${specs.length} random valid specs`)
   const samples = []
   for (let i = 0; i < specs.length; i++) {
