@@ -248,10 +248,14 @@ function bakeLimits(args) {
  * canvas and the grain's getImageData copy; for each GL job at its size, the
  * multisampled buffer, the resolved (preserved) drawing buffer, the hash's
  * readPixels copy and its bitmap decoded into the SVG. Strings (the SVG, the
- * WebP data URLs) are left out: they are a fraction of a frame. Also left
- * out: the GL depth buffer. And the MSAA buffer is counted per GL job
- * although the page reuses one renderer, so a two-layer scene is
- * over-counted by one multisampled buffer: the proxy errs high.
+ * WebP data URLs) are left out: they are a fraction of a frame. Two
+ * errors pull opposite ways: the renderer's multisampled depth buffer
+ * (about 16 B/px) is left out, and the multisampled color buffer is
+ * counted per GL job although the page reuses one renderer. So a one-layer
+ * scene is estimated low (at 4K about 332 MB against about 465 MB) and a
+ * two-layer one about even (the extra color buffer and the missing depth
+ * buffer are the same size). MAX_MB leaves headroom over the two-layer 4K
+ * worst case either way.
  */
 function estimateBytes(w, h, glJobs, samples = MSAA_SAMPLES) {
   let bytes = w * h * 4 * 3
