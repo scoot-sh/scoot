@@ -3,8 +3,9 @@
 //! [--lenient] [--json]`, `scootlaunch --run-id ID [--action A]
 //! [--lenient]`, `scootlaunch --check [--config PATH]`,
 //! `scootlaunch --dmenu [flags]` (lines on stdin, the pick on stdout),
-//! `scootlaunch --run` (executables on `$PATH`) and `scootlaunch
-//! --windows` (the open windows; the pick is activated).
+//! `scootlaunch --run` (executables on `$PATH`), `scootlaunch
+//! --windows` (the open windows; the pick is activated) and
+//! `scootlaunch --switcher` (scoot's Alt+Tab window switcher UI).
 //!
 //! Anything not listed here is a loud error (exit 2, naming the flag
 //! and the supported list), never silently ignored. A value flag takes
@@ -52,6 +53,10 @@ pub struct Args {
     /// `--windows`: the panel over the open windows, through
     /// `wlr-foreign-toplevel-management`. A pick activates the window.
     pub windows: bool,
+    /// `--switcher`: draw scoot's window switcher (Alt+Tab) from its
+    /// `switcher` event, until scoot goes away. Takes no keyboard: scoot
+    /// handles the keys. What scoot starts by default.
+    pub switcher: bool,
     /// `--prompt TEXT`: the prompt drawn before the entry (`> ` when
     /// neither `--prompt` nor `--prompt-only` names one). Dmenu only.
     pub prompt: Option<String>,
@@ -125,6 +130,7 @@ usage: scootlaunch [--font PATH] [--config PATH] [--lenient]
                      [--background-color RRGGBBAA ...]
        scootlaunch --run
        scootlaunch --windows
+       scootlaunch --switcher
 
   (no command) open the panel: the overlay exclusive-keyboard launcher,
     launching the chosen entry (exit 0), or nothing on dismiss (exit 1)
@@ -153,6 +159,8 @@ usage: scootlaunch [--font PATH] [--config PATH] [--lenient]
                          --list-executables-in-path, fuzzel's flag)
   --windows            the panel over the open windows; Enter activates the
                          chosen one (needs wlr-foreign-toplevel-management)
+  --switcher           draw scoot's Alt+Tab window switcher; scoot starts this
+                         itself on the first Alt+Tab (one instance per display)
   --layer overlay      accepted; the panel is always overlay
   --background-color, --text-color, --border-color, --selection-color,
     --selection-text-color, --match-color, --prompt-color (rrggbbaa):
@@ -202,14 +210,14 @@ pub enum Error {
     },
 }
 
-const USAGE: &str = "usage is scootlaunch [--font PATH] [--config PATH] [--lenient], scootlaunch --list [--all] [--lenient] [--json], scootlaunch --query TEXT [--all] [--lenient] [--json], scootlaunch --run-id ID [--action A] [--lenient], scootlaunch --check [--config PATH], scootlaunch --dmenu [flags], scootlaunch --run or scootlaunch --windows";
+const USAGE: &str = "usage is scootlaunch [--font PATH] [--config PATH] [--lenient], scootlaunch --list [--all] [--lenient] [--json], scootlaunch --query TEXT [--all] [--lenient] [--json], scootlaunch --run-id ID [--action A] [--lenient], scootlaunch --check [--config PATH], scootlaunch --dmenu [flags], scootlaunch --run, scootlaunch --windows or scootlaunch --switcher";
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::UnknownFlag(flag) => write!(
                 f,
-                "unknown flag {flag}: supported flags are --list --query --run-id --action --all --lenient --json --font --config --check --dmenu --run --windows --prompt --prompt-only --password --no-run-if-empty --only-match --index --placeholder --layer --background-color --text-color --border-color --selection-color --selection-text-color --match-color --prompt-color --help --version"
+                "unknown flag {flag}: supported flags are --list --query --run-id --action --all --lenient --json --font --config --check --dmenu --run --windows --switcher --prompt --prompt-only --password --no-run-if-empty --only-match --index --placeholder --layer --background-color --text-color --border-color --selection-color --selection-text-color --match-color --prompt-color --help --version"
             ),
             Error::UnexpectedArg(arg) => write!(f, "unexpected argument {arg}: {USAGE}"),
             Error::NeedsCommand(flag) => {
@@ -261,6 +269,7 @@ pub fn parse_args(argv: &[String]) -> Result<Args, Error> {
         dmenu: false,
         run: false,
         windows: false,
+        switcher: false,
         prompt: None,
         prompt_only: None,
         password: false,
@@ -362,6 +371,10 @@ pub fn parse_args(argv: &[String]) -> Result<Args, Error> {
             "--windows" => {
                 no_attached(&argv[index], attached)?;
                 args.windows = true;
+            }
+            "--switcher" => {
+                no_attached(&argv[index], attached)?;
+                args.switcher = true;
             }
             "--prompt" => {
                 args.prompt = Some(take_value(argv, &mut index, attached, "--prompt")?);
@@ -478,6 +491,9 @@ pub fn parse_args(argv: &[String]) -> Result<Args, Error> {
     if args.windows {
         commands += 1;
     }
+    if args.switcher {
+        commands += 1;
+    }
     if commands > 1 {
         return Err(Error::ConflictingCommands);
     }
@@ -560,6 +576,7 @@ fn empty_args() -> Args {
         dmenu: false,
         run: false,
         windows: false,
+        switcher: false,
         prompt: None,
         prompt_only: None,
         password: false,

@@ -541,6 +541,14 @@ impl Dispatch2<ZwpVirtualKeyboardV1, State> for VirtualKeyboardUserData {
             } else if let Some(keyboard) = state.seat.get_keyboard() {
                 keyboard.release_source(state, device.source);
             }
+            // The releases above may have lifted the modifier an open
+            // switcher waits on, through a path that runs no key check.
+            if state.switcher.cycle.is_open()
+                && let Some(keyboard) = state.seat.get_keyboard()
+            {
+                let modifiers = keyboard.modifier_state();
+                state.switcher_check_release(&modifiers);
+            }
         }
     }
 }
@@ -1054,6 +1062,12 @@ fn virtual_key(state: &mut State, resource: &ZwpVirtualKeyboardV1, key: u32, key
         }
     }
     state.check_keyboard_layout();
+    // A switcher a virtual bind opened commits when its modifiers come up,
+    // like a physical one (see `input.rs`).
+    if state.switcher.cycle.is_open() {
+        let modifiers = keyboard.modifier_state();
+        state.switcher_check_release(&modifiers);
+    }
 }
 
 /// The `input_from_source` filter for virtual keys: forward-only with
@@ -1163,6 +1177,11 @@ fn virtual_filter(
         Bound::ChangeVt(vt) => {
             let _ = data.change_vt(vt);
         }
+        // A virtual keyboard's modifiers reach the seat like a physical
+        // one's, so its cycle commits on their release the same way (see
+        // `virtual_key`'s release check). A virtual hold has no repeat
+        // lifecycle: Tab steps once per press.
+        Bound::Shell(action) => data.run_shell_bind(action, mods),
     }
     FilterResult::Intercept(())
 }

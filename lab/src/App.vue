@@ -61,6 +61,7 @@ const SURFACE_LABEL: Record<SurfaceKey, string> = {
   bar: "Bar",
   popup: "Popup",
   launcher: "Launcher",
+  switcher: "Window switcher",
   notifications: "Notifications",
   center: "Notification center",
   osd: "OSD",

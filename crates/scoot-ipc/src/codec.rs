@@ -12,6 +12,15 @@ pub fn encode<T: Serialize>(message: &T) -> serde_json::Result<String> {
     Ok(line)
 }
 
+/// [`encode`] into a caller-owned buffer, cleared first: what a server
+/// emitting events on a hot path reuses, so a warm buffer allocates nothing.
+pub fn encode_into<T: Serialize>(buffer: &mut Vec<u8>, message: &T) -> serde_json::Result<()> {
+    buffer.clear();
+    serde_json::to_writer(&mut *buffer, message)?;
+    buffer.push(b'\n');
+    Ok(())
+}
+
 pub fn decode<T: DeserializeOwned>(line: &str) -> serde_json::Result<T> {
     serde_json::from_str(line.trim_end())
 }

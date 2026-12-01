@@ -470,6 +470,7 @@ export const NATIVE_EFFECTS = [
   "Translucent text surfaces held legible over any wallpaper (scoot-look contrast/wallpaper.rs, tokens/wallpaper-contrast.ts): a translucent bar, terminal or popup measured against the worst wallpaper, foreground 4.5:1 (refusing a shipped look), the quiet inks reported; --from-image raises an opacity only as far as its colors need",
   "A photo in place of the look's wallpaper (scootbg set PHOTO --mode fill; the lab's Photo control and lab.setPhoto)",
   "Wallpaper transitions along an arrival field (scootbg transition/field.rs, transition/field.ts): bloom from the look's subject (`position`) or the picture's brightest region, its front following the light; curtain from an edge; dawn and dusk led by the picture's light; feathered wipe and grow; a glow of the look's accent in the soft front. One field per change from the picture's light (one byte per 8 px cell, made on scootbg's worker), then per frame only the tiles the front crossed",
+  "The window switcher (scoot's Alt+Tab, drawn by scootlaunch --switcher; tokens/switcher.ts twins switcher/model.rs and paint.rs): the launcher's panel chrome centered on the output, 136 px cards most recent first with the previous window selected, the app's letter tile, the title cut with an ellipsis, the workspace number and one bar per column with the window's own lit in its app color; the selected card lifted 20/255 toward the ink, washed in its app's color and ringed 2 px in the window's own focus-ring color",
 ] as const
 
 /**
@@ -557,6 +558,10 @@ export const LAB_APPROXIMATIONS = [
   {
     id: "lock-avatar",
     what: "The lab never shows an AccountsService picture and keys the initials tile's color on the display name; scootlock shows the picture when the user has one and keys app_color on the username, so the tile's hue differs from the lab's for the same person.",
+  },
+  {
+    id: "switcher-sample-history",
+    what: "The lab's switcher orders its cards from the scene (the active workspace's focused window, the rest of its strip, then the other workspaces) because the lab has no focus history; scoot orders them by real recency. The selection, sizes, colors and the position strip match. Its letter tile is cut from the window's app key; scootlaunch cuts it from the desktop entry's Name, which starts with the same letter for every app the lab names.",
   },
   {
     id: "wash-gradient",

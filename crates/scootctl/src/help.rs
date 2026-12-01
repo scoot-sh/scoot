@@ -86,6 +86,13 @@ pub const REQUESTS: &[RequestDoc] = &[
         reply: "`{\"type\":\"locked\",\"locked\":false}`",
     },
     RequestDoc {
+        verb: "switcher",
+        syntax: "switcher",
+        description: "the window switcher's state: open or not, its windows and the selection",
+        example: "scoot msg switcher",
+        reply: "`{\"type\":\"switcher\",\"cycle\":0,\"open\":false,...}`",
+    },
+    RequestDoc {
         verb: "binds",
         syntax: "binds [--json]",
         description: "the live keymap: every combo, its action, source and flags, plus skipped config binds",
@@ -151,7 +158,7 @@ pub const REQUESTS: &[RequestDoc] = &[
     RequestDoc {
         verb: "subscribe",
         syntax: "subscribe [EVENT...]",
-        description: "stream events (output, keyboard, workspace, lock, look, global-shortcut, columns)",
+        description: "stream events (output, keyboard, workspace, lock, look, global-shortcut, columns, switcher)",
         example: "scoot msg subscribe workspace",
         reply: "`{\"type\":\"subscribed\",...}`, then one event per line, e.g. `{\"type\":\"output_added\",...}`",
     },
@@ -247,6 +254,16 @@ pub const ACTIONS: &[ActionDoc] = &[
         name: "focus-window-id",
         args: "ID",
         description: "focus a window by id (see `windows`)",
+    },
+    ActionDoc {
+        name: "focus-recent",
+        args: "N",
+        description: "focus the window at rank N of the focus history (1 is the previous window)",
+    },
+    ActionDoc {
+        name: "switcher",
+        args: "next|prev|cancel | commit [ID]",
+        description: "drive the window switcher (Alt+Tab): open or step, focus the selection, or close",
     },
     ActionDoc {
         name: "focus-workspace-index",

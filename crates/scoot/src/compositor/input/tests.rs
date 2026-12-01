@@ -1234,18 +1234,18 @@ fn a_bare_modifier_name_is_not_a_pressable_key() {
 /// The other two IPC modifiers on a plain layout: `alt` must hold the key
 /// that sets `Mod1`, `super` the one that sets `Mod4` -- the names
 /// toolkits decode -- not just any key the probe found. Four key events
-/// each, and the text proves the right modifier was held: `alt+Tab` still
-/// types a tab (Alt changes no keysym), while a wrongly-held Shift would
-/// have produced `ISO_Left_Tab` and no text at all. (`super+z`, not
-/// `super+h`: the latter is a default keybinding, which would swallow the
-/// press before any client saw it.)
+/// each, and the text proves the right modifier was held: `alt+a` still
+/// types `a` (Alt changes no keysym), while a wrongly-held Shift would
+/// have produced `A`. (`alt+a` and `super+z`, not `alt+Tab` and `super+h`:
+/// those are default keybindings -- the window switcher and focus left --
+/// which would swallow the press before any client saw it.)
 #[test]
 fn alt_and_super_resolve_through_the_probe_on_a_plain_layout() {
     let mut fixture = Fixture::new();
-    let typed = fixture.press("alt+Tab").expect("`alt+Tab` is pressable");
-    assert_eq!((typed.text.as_str(), typed.keys), ("\t", 4));
+    let typed = fixture.press("alt+a").expect("`alt+a` is pressable");
+    assert_eq!((typed.text.as_str(), typed.keys), ("a", 4));
     let typed = fixture.press("super+z").expect("`super+z` is pressable");
-    assert_eq!((typed.text.as_str(), typed.keys), ("\tz", 8));
+    assert_eq!((typed.text.as_str(), typed.keys), ("az", 8));
 }
 
 // -------------------------------------------------------------------------

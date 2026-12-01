@@ -1061,6 +1061,34 @@ impl State {
                             return FilterResult::Forward;
                         };
                         let mods: super::keybindings::Modifiers = mods.into();
+                        // An open window switcher takes its keys first --
+                        // Tab, the arrows, Return and Escape, whatever they
+                        // are bound to -- and swallows them, press and
+                        // release; any other key cancels it and carries on
+                        // below as usual (see `switcher.rs`). One `bool`
+                        // read while no cycle is open.
+                        if data.switcher.cycle.is_open()
+                            && let Some(key) = data.switcher_key(keysym, mods)
+                        {
+                            data.suppressed_keys.insert(keycode);
+                            // A held Tab steps at the keyboard's repeat
+                            // rate, whatever the bind's flags: the
+                            // switcher's own behavior, not an opt-in.
+                            if let super::switcher::CycleKey::Step(direction) = key
+                                && data.switcher.cycle.is_open()
+                            {
+                                data.arm_bind_repeat(
+                                    keycode,
+                                    Bound::Shell(super::switcher::step_action(direction)),
+                                    false,
+                                    Instant::now(),
+                                );
+                            }
+                            return FilterResult::Intercept(KeyOutcome {
+                                intercepted: true,
+                                vt_switch: None,
+                            });
+                        }
                         let Some((bound, flags)) = data.keybindings.match_key(keysym, mods) else {
                             // Portal global shortcuts, stage 1: after
                             // compositor binds miss, before forwarding (see
@@ -1125,6 +1153,8 @@ impl State {
                                 Bound::Action(action) => {
                                     flags.allow_when_locked && matches!(action, Action::Spawn(_))
                                 }
+                                // The switcher never runs behind a lock.
+                                Bound::Shell(_) => false,
                             };
                             if !allowed {
                                 return FilterResult::Forward;
@@ -1151,7 +1181,7 @@ impl State {
                                     data.act_bind(action.clone(), flags.allow_when_locked);
                                     data.arm_bind_repeat(
                                         keycode,
-                                        action,
+                                        Bound::Action(action),
                                         flags.allow_when_locked,
                                         Instant::now(),
                                     );
@@ -1161,6 +1191,22 @@ impl State {
                                 None
                             }
                             Bound::ChangeVt(vt) => Some(data.change_vt(vt)),
+                            Bound::Shell(action) => {
+                                data.run_shell_bind(action, mods);
+                                // A switcher step that left a cycle open
+                                // repeats while its key is held (see
+                                // above): copied, so no allocation.
+                                if super::switcher::is_step(action) && data.switcher.cycle.is_open()
+                                {
+                                    data.arm_bind_repeat(
+                                        keycode,
+                                        Bound::Shell(action),
+                                        false,
+                                        Instant::now(),
+                                    );
+                                }
+                                None
+                            }
                         };
                         FilterResult::Intercept(KeyOutcome {
                             intercepted: true,
@@ -1234,6 +1280,13 @@ impl State {
         // returns, catches every path through this function: tty libinput,
         // the nested host, and IPC `key`/`type`.
         self.check_keyboard_layout();
+        // A keyboard switcher commits once its bind's modifiers are all up.
+        // After `input`, so the seat's modifier state already includes this
+        // key; one `bool` read while no cycle is open.
+        if self.switcher.cycle.is_open() {
+            let modifiers = keyboard.modifier_state();
+            self.switcher_check_release(&modifiers);
+        }
         if transition
             && !outcome.intercepted
             && let Some(client) = recipient

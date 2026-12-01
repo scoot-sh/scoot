@@ -59,10 +59,12 @@
 use std::time::{Duration, Instant};
 
 use scoot_core::Action;
+use scoot_ipc::{ShellAction, SwitcherStep};
 use smithay::input::keyboard::Keycode;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use super::State;
+use super::keybindings::Bound;
 
 #[cfg(test)]
 mod tests;
@@ -112,8 +114,10 @@ pub(crate) struct BindRepeat {
     /// The bound action, cloned at press time: re-firing never re-reads
     /// the table, so a reload swapping the table mid-hold cannot change
     /// what repeats (the reload cancels the repeat outright instead --
-    /// see `reload.rs`).
-    pub action: Action,
+    /// see `reload.rs`). A layout action, or a held switcher step (which
+    /// repeats whatever its flags say, and only into an open cycle -- see
+    /// `switcher.rs`); never a VT switch.
+    pub action: Bound,
     /// Whether the press was allowed while locked: the timer's re-fires go
     /// through the same locked-aware path as the press, so a repeat armed
     /// before a lock cannot outlive it (the lock cancels it first) and one
@@ -122,6 +126,21 @@ pub(crate) struct BindRepeat {
     /// When the next re-fire is due: press time plus the delay for the
     /// first, then stepping at the rate.
     pub next: Instant,
+}
+
+impl BindRepeat {
+    /// Whether this repeat steps the window switcher: what a closing cycle
+    /// ends, so a `Tab` still held after the modifier came up steps
+    /// nothing.
+    pub(crate) fn is_switcher_step(&self) -> bool {
+        matches!(
+            self.action,
+            Bound::Shell(ShellAction::Switcher {
+                step: SwitcherStep::Next | SwitcherStep::Prev,
+                ..
+            })
+        )
+    }
 }
 
 impl State {
@@ -136,7 +155,7 @@ impl State {
     pub(super) fn arm_bind_repeat(
         &mut self,
         keycode: Keycode,
-        action: Action,
+        action: Bound,
         allow_when_locked: bool,
         now: Instant,
     ) {
@@ -211,7 +230,14 @@ impl State {
             live.next = now + repeat_interval();
         }
         self.bind_repeat_timer_live = true;
-        self.act_bind(repeat.action, repeat.allow_when_locked);
+        match repeat.action {
+            Bound::Action(action) => {
+                self.act_bind(action, repeat.allow_when_locked);
+            }
+            Bound::Shell(action) => self.repeat_shell(action),
+            // Never armed for one (see `input.rs`); nothing to re-fire.
+            Bound::ChangeVt(_) => {}
+        }
         TimeoutAction::ToDuration(repeat_interval())
     }
 }

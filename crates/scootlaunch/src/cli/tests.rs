@@ -28,6 +28,7 @@ fn list_alone_parses() {
             dmenu: false,
             run: false,
             windows: false,
+            switcher: false,
             prompt: None,
             prompt_only: None,
             password: false,
@@ -627,4 +628,17 @@ fn windows_takes_no_value_and_no_dmenu_flag() {
         parse_args(&argv(&["scootlaunch", "--windows", "--json"])),
         Err(Error::NeedsCommand("--json".to_string()))
     );
+}
+
+#[test]
+fn switcher_is_a_command_of_its_own() {
+    let args = parse_args(&argv(&["scootlaunch", "--switcher"])).expect("parses");
+    assert!(args.switcher);
+    assert_eq!(
+        parse_args(&argv(&["scootlaunch", "--switcher", "--windows"])),
+        Err(Error::ConflictingCommands)
+    );
+    let args = parse_args(&argv(&["scootlaunch", "--switcher", "--font", "/x.ttf"]))
+        .expect("a panel option");
+    assert_eq!(args.font.as_deref(), Some("/x.ttf"));
 }

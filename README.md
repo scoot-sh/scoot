@@ -100,10 +100,10 @@ file.
 
 | Piece | What it does |
 |---|---|
-| `scoot` | The compositor, plus `scoot msg`, its control client |
+| `scoot` | The compositor, plus `scoot msg`, its control client. `Alt+Tab` / `Super+Tab` switch between recent windows on every workspace and output; agents read and drive the same history (`focus-recent N`, `switcher`). |
 | `scootbar` | A status bar: workspaces, clock, sound, network, battery, tray. It also works on sway, niri and Hyprland. |
 | `scootbg` | A wallpaper daemon. Set `[wallpaper]` in the config and scoot starts it. |
-| `scootlaunch` | The default application launcher: an overlay panel with ranked search, plus dmenu and run modes. On Nix it is the default (`launcher.daemon = "fuzzel"` keeps fuzzel); elsewhere `install.sh --launch`. [Docs](https://www.scoot.sh/scootlaunch/) |
+| `scootlaunch` | The default application launcher: an overlay panel with ranked search, plus dmenu and run modes. It also draws the `Alt+Tab` window switcher. On Nix it is the default (`launcher.daemon = "fuzzel"` keeps fuzzel); elsewhere `install.sh --launch`. [Docs](https://www.scoot.sh/scootlaunch/) |
 | `scootnotify` | A notification server: it owns `org.freedesktop.Notifications` and shows popup cards washed in each app's color; a click on a card focuses the window it came from, then runs the card's action. It has do-not-disturb and quiet hours, a history ring with restore, a notification center (history grouped by app under the bar's bell, keyboard-driven, every row's rectangle over IPC), `[[rule]]` tables, and `scootnotify msg` for list, history, center, dnd, clear, dismiss, invoke, reload, subscribe and wait. The default notification daemon on Nix (`desktop.notifications.daemon = "mako"` keeps mako), with deb, rpm and Arch packages and `install.sh --notify` elsewhere. [Docs](https://www.scoot.sh/scootnotify/) |
 | `scoot-globalshortcuts-portal` | The GlobalShortcuts portal backend: it owns `org.freedesktop.impl.portal.desktop.scoot`, registers app shortcuts with the compositor over IPC, and turns presses and releases into portal signals. Media keys and push-to-talk that work while another app holds focus. |
 

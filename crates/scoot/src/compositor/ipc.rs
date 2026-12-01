@@ -392,6 +392,9 @@ impl State {
             Request::Locked => Response::Locked {
                 locked: self.session_lock.is_locked(),
             },
+            // Read-only, so never refused while locked: a lock cancels any
+            // open switcher, so it answers closed then.
+            Request::Switcher => Response::Switcher(self.switcher_state()),
             // Session-level like `outputs`: the live merged keymap plus the
             // config binds that were skipped, read off the running table on
             // every request (see `binds::snapshot`) -- never refused while
@@ -565,6 +568,28 @@ impl State {
                 // `act`; the click above is spent and the keyboard half
                 // below runs on both halves, so the two agree about the
                 // same gesture. The reply is `ok()` either way.
+                // `focus-recent` and `switcher`: answered from scoot's own
+                // focus history, never by the core (see `switcher.rs`). After
+                // the click is spent: both move window focus.
+                if let Some(shell) = action.as_shell() {
+                    // Both move window focus (a commit to its selection),
+                    // so both spend the click, as `focus-window-id` does.
+                    // Steps and a cancel move no focus and keep it.
+                    if matches!(
+                        shell,
+                        scoot_ipc::ShellAction::FocusRecent { .. }
+                            | scoot_ipc::ShellAction::Switcher {
+                                step: scoot_ipc::SwitcherStep::Commit,
+                                ..
+                            }
+                    ) {
+                        self.clicked_layer = None;
+                    }
+                    return match self.run_shell(shell, super::switcher::Origin::Ipc) {
+                        Ok(()) => self.ok(),
+                        Err(message) => Response::error(message),
+                    };
+                }
                 if self.focus_action_is_noop(&action) {
                     self.refresh_keyboard_focus();
                     return self.ok();
@@ -589,7 +614,13 @@ impl State {
                 {
                     self.sync_size_hints(WindowId(*id));
                 }
-                self.act(Action::from(action));
+                // `as_shell` above took every action the core has no twin
+                // for, so this conversion cannot fail; answered as an error
+                // rather than assumed, all the same.
+                let Ok(action) = Action::try_from(action) else {
+                    return Response::error("this action is not a layout action");
+                };
+                self.act(action);
                 if let Some(id) = told_fullscreen {
                     self.tell_fullscreen(id);
                 }
@@ -912,6 +943,9 @@ impl State {
                     fullscreen: placement.fullscreen,
                     maximized: placement.maximized,
                     floating: placement.floating,
+                    // One search of the 256-entry history per window per
+                    // `windows` request, not a per-frame path.
+                    recent: self.switcher.mru.rank(placement.id),
                 }
             })
             .collect()

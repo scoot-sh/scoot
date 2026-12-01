@@ -650,6 +650,25 @@ pixels under it), plus a faint accent bloom behind the clock. Nothing from
 the session shows. `lab.setLock({ state, caps, layout, message, output })`
 draws each field state and the clock-only view of other outputs.
 
+## Window switcher
+
+Alt+Tab (or Super+Tab) is scoot's own: the compositor keeps the focus
+history and the keys, and `scootlaunch --switcher` draws what it says
+(`src/scene/Switcher.vue`, tokens in `src/tokens/switcher.ts`, the twin of
+`crates/scootlaunch/src/switcher/model.rs` and `paint.rs`). It is the
+launcher's panel, so the two read as one family in every look: the same
+fill, 2 px `focus` border, radius and shadow, centered on the output. One
+136 px card per window, most recent first, the previous window selected: the
+app's letter tile (or icon) in its color, the title cut with an ellipsis, and
+under it what only scoot can show, where the window sits: its workspace
+number and one bar per column of that strip, its own lit in the app's
+color, the bar's minimap in miniature. The selected card lifts 20/255 toward
+the ink, carries the app's wash (lowered until its title reads at 4.5:1) and
+a 2 px ring in the exact color the window's focus ring takes when it lands
+(`shape.ring-tint` included), so the card and the window agree. A quick tap
+shows nothing: the strip appears only after 130 ms. Not mocked: the lab
+orders cards from the scene rather than real recency (`LAB_APPROXIMATIONS`).
+
 ## Honest gaps to the bar
 
 - No shipped look sets `bar.shape` or `bar.chrome` yet: every look keeps

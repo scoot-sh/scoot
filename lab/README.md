@@ -112,7 +112,9 @@ pin in `nix/design-lab.nix`.
 - **The desktop** at a virtual 1920×1080 or 1280×800 output: scootbg
   wallpaper modes, scrolling columns with the compositor's gaps, focus rings
   (outside the window, clamped to gap/2) and staircase corners, scootbar
-  with every module kind and its popups, scootlaunch, a scootnotify stack and
+  with every module kind and its popups, scootlaunch, the Alt+Tab window
+  switcher held open (`lab.toggleSurface("switcher", true)`; `scootlaunch
+  --switcher`, geometry from `scootlaunch/src/switcher/model.rs`), a scootnotify stack and
   its notification center (`lab.setCenter({ open, variant, dnd, collapsed,
   focus, hover, empty })`; the bell is placed on the example bar while it is on), the
   wob OSD and scootlock's lock screen (`lab.setLock({ open, variant, state,
@@ -209,7 +211,7 @@ in a browser with WebMCP (`document.modelContext`), as tools:
   | `lab.setToken(path, value, slot?)`, `lab.setTokens({...})` | `palette.accent`, `apps.scootbar.bar.padding`, `lab.hairline`, `desktop.layout.gap`; `null` unsets; refused values return the reason; a font the lab does not bundle is set but returns a warning (scoot uses it if fontconfig finds it, the lab draws a fallback) |
   | `lab.generateFromSeeds({ base, accent, contrast }, slot?)` | repaint from three seeds, keeping fonts, shape and wallpaper |
   | `await lab.lookFromImage({ file \| dataUrl, polarity?, name?, base?, slot? })` | a whole look from an image, as `scoot look new NAME --from-image PATH` makes it (see [Looks from an image](#looks-from-an-image)); WebMCP `lab_look_from_image` takes `dataUrl` |
-  | `lab.toggleSurface(name, on?)`, `lab.setPopup(kind)` | wallpaper, windows, bar, popup, launcher, notifications, center, osd, lock, greeter, agent |
+  | `lab.toggleSurface(name, on?)`, `lab.setPopup(kind)` | wallpaper, windows, bar, popup, launcher, switcher, notifications, center, osd, lock, greeter, agent |
   | `lab.scene(action, index?)`, `lab.setNotifications(n)` | focus-left, focus-right, or workspace 0-3 (0: terminal, music, browser; 1: files, chat, editor; 2: calm; 3: dense); 1-4 notification cards |
   | `lab.setNotifyFan(on)` | fan the notification deck out (`lab.notify-direction = "deck"`), as the pointer on it does |
   | `lab.setNotifyHover(index)` | rest the pointer on notification card `index` (0 the newest, -1 none): the lift, "Go to …" and the close button |

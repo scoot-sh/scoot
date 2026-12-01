@@ -1,9 +1,10 @@
 ---
 title: "Alt/Super+Tab window switcher"
-status: "open"
-area: "core"
-priority: "medium"
+status: "resolved"
+area: "resolved"
+priority: null
 blocked: null
+resolved: "2026-12-01"
 ---
 
 # Alt/Super+Tab window switcher
@@ -49,3 +50,26 @@ Decide the shape first, then build:
 
 Application-level (same-app) switching, Mod+` style, and a full overview /
 exposé mode.
+
+## Resolution
+
+Landed 2026-12-01 (PR: feat/window-switcher).
+
+- **Compositor** (`crates/scoot/src/compositor/switcher.rs` and
+  `switcher/`): a 256-entry focus history touched in `set_focus` (every focus
+  path), a cycle over the history in `[switcher] scope` (`all` default,
+  `output`, `workspace`) bounded to 64 windows, opened and stepped by the
+  `switcher next|prev` binds (Alt+Tab, Super+Tab, +Shift), committed when
+  the bind's modifiers (less Shift) are released, cancelled by Escape, any
+  other key, a lock, a VT switch or session pause, and the removal of its
+  output. Tab, arrows, Return and Escape are the cycle's while it is open; a
+  held Tab steps at the keyboard repeat rate and never outlives its cycle.
+  The UI shows after 130 ms (one calloop timer per open cycle, none at idle).
+- **IPC** (protocol 15 → 16): `focus-recent N`, `switcher
+  next|prev|commit [ID]|cancel` (an IPC cycle idles out after 10 s), the
+  `switcher` request and event kind, `recent` on `windows`.
+- **UI**: `scootlaunch --switcher`, started by scoot on the first switch and
+  resident after (idle in `poll`, no surface between cycles); lab mock in
+  `lab/src/scene/Switcher.vue`, twin tokens in `lab/src/tokens/switcher.ts`.
+- Follow-ups: `core/switcher-thumbnails.md`, `core/switcher-same-app.md`,
+  `testing/lab-twin-ci-filters.md`.

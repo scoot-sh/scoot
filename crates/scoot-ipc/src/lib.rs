@@ -19,13 +19,13 @@ mod request;
 mod response;
 mod socket;
 
-pub use action::{Action, Horizontal, Vertical};
+pub use action::{Action, Horizontal, ShellAction, SwitcherStep, Vertical};
 #[cfg(unix)]
 pub use client::Client;
-pub use codec::{decode, encode, read_message, read_message_buffered, write_message};
+pub use codec::{decode, encode, encode_into, read_message, read_message_buffered, write_message};
 pub use event::{
     ColumnInfo, ColumnsSnapshot, EventKind, KeyboardLayout, OutputAdded, OutputChanged,
-    OutputRemoved, OutputRestored, ShortcutEvent, WorkspaceSnapshot,
+    OutputRemoved, OutputRestored, ShortcutEvent, SwitcherState, SwitcherWindow, WorkspaceSnapshot,
 };
 pub use help::{DOCS_URL, docs_tail, suggest};
 pub use key::{KeyCombo, Modifier, ParseKeyComboError};
@@ -124,4 +124,11 @@ pub use socket::{SOCKET_ENV, socket_path};
 /// `app_id`. The field is `#[serde(default)]`, so a newer client reads an
 /// older scoot's events with it empty, and an older client skips it as an
 /// unknown field.
-pub const PROTOCOL_VERSION: u32 = 15;
+///
+/// And again 15 → 16 for the window switcher (2026-12): one new tag,
+/// `Response::Switcher`, the reply to the new `switcher` request and the
+/// event on the new `switcher` kind, under the same rule -- only a client
+/// new enough to ask or subscribe ever receives one. The new `focus_recent`
+/// and `switcher` action tags and the `recent` field on `windows` are
+/// additive and moved nothing.
+pub const PROTOCOL_VERSION: u32 = 16;

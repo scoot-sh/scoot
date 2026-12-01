@@ -9,11 +9,12 @@
 //!
 //! # What scoot does with it
 //!
-//! Stores nothing, and draws nothing. scoot has no titlebars, no taskbar and
-//! no window-switcher of its own (see `decorations.rs`), so there is no place
-//! in this compositor an icon would appear. What it is for here is the two
-//! consumers *outside* it: a bar or dock showing a window list, and an agent
-//! driving the session over IPC -- and both read it through
+//! Stores nothing, and draws nothing. scoot has no titlebars and no taskbar
+//! (see `decorations.rs`), and its window switcher is drawn by a separate
+//! client (`switcher.rs`), so there is no place in this compositor an icon
+//! would appear. What it is for here is the consumers *outside* it: a bar or
+//! dock showing a window list, the switcher's UI, and an agent
+//! driving the session over IPC -- and the agent reads it through
 //! [`State::icon_name_of`], which resolves the surface's own current cached
 //! state at the moment it is asked.
 //!

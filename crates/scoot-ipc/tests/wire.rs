@@ -501,8 +501,8 @@ fn a_reload_report_round_trips_with_both_lists() {
 #[test]
 fn reworded_reload_refusals_are_payload_not_wire_format() {
     assert_eq!(
-        PROTOCOL_VERSION, 15,
-        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15)"
+        PROTOCOL_VERSION, 16,
+        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16)"
     );
     let response = Response::Reloaded {
         applied: vec!["autostart.commands".into()],
@@ -996,6 +996,7 @@ fn a_window_snapshot_carries_its_popup_grab_on_the_wire() {
         fullscreen: false,
         maximized: false,
         floating: true,
+        recent: None,
     };
     assert_eq!(
         json_of(&snapshot),
@@ -1320,7 +1321,7 @@ fn an_output_changed_event_round_trips_with_the_new_mode() {
 #[test]
 fn an_output_added_event_round_trips_and_moved_the_protocol() {
     assert_eq!(
-        PROTOCOL_VERSION, 15,
+        PROTOCOL_VERSION, 16,
         "the output-added event moved the protocol 9 → 10 (and the look-layer event 10 → 11, the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15)"
     );
     let response = Response::OutputAdded(OutputAdded {
@@ -1459,7 +1460,7 @@ fn a_locked_query_round_trips_with_the_live_state() {
 #[test]
 fn a_binds_query_round_trips_rows_and_skipped() {
     assert_eq!(
-        PROTOCOL_VERSION, 15,
+        PROTOCOL_VERSION, 16,
         "the binds reply moved the protocol 8 → 9 (and the output-added event 9 → 10, the look-layer event 10 → 11, the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15)"
     );
     let request = Request::Binds;
@@ -1593,7 +1594,7 @@ fn a_lock_changed_event_round_trips_for_both_transitions() {
 #[test]
 fn a_look_changed_event_round_trips_and_moved_the_protocol() {
     assert_eq!(
-        PROTOCOL_VERSION, 15,
+        PROTOCOL_VERSION, 16,
         "the look-layer event moved the protocol 10 → 11 (and the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15)"
     );
     let request = Request::Subscribe {
@@ -1637,8 +1638,8 @@ fn a_look_changed_event_round_trips_and_moved_the_protocol() {
 #[test]
 fn a_look_apply_round_trips_and_moved_the_protocol() {
     assert_eq!(
-        PROTOCOL_VERSION, 15,
-        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15)"
+        PROTOCOL_VERSION, 16,
+        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16)"
     );
     let request = Request::LookApply {
         name: "moonrise".into(),
@@ -1698,8 +1699,8 @@ fn a_look_apply_round_trips_and_moved_the_protocol() {
 #[test]
 fn a_looks_query_round_trips_catalog_active_and_state_dir() {
     assert_eq!(
-        PROTOCOL_VERSION, 15,
-        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15)"
+        PROTOCOL_VERSION, 16,
+        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16)"
     );
     let request = Request::Looks;
     assert_eq!(json_of(&request), json!({ "type": "looks" }));
@@ -1946,7 +1947,7 @@ fn a_wallpaper_wait_reload_round_trips_as_its_own_tag() {
 #[test]
 fn a_wallpaper_wait_reload_against_an_older_server_is_an_error_never_immediate() {
     assert_eq!(
-        PROTOCOL_VERSION, 15,
+        PROTOCOL_VERSION, 16,
         "the wallpaper-wait reload is additive: the request half is a new tag, \
          the reply half the existing Reloaded, so the protocol does not move"
     );
@@ -1989,7 +1990,7 @@ fn a_wallpaper_wait_reload_against_an_older_server_is_an_error_never_immediate()
 #[test]
 fn global_shortcut_requests_and_events_round_trip_and_moved_the_protocol() {
     assert_eq!(
-        PROTOCOL_VERSION, 15,
+        PROTOCOL_VERSION, 16,
         "the global shortcuts moved the protocol 12 → 13 (and the strip event 13 → 14, the columns' app_id 14 → 15)"
     );
     let register = Request::ShortcutRegister {
@@ -2133,8 +2134,8 @@ fn global_shortcut_requests_and_events_round_trip_and_moved_the_protocol() {
 #[test]
 fn a_columns_subscribe_and_snapshot_round_trip() {
     assert_eq!(
-        PROTOCOL_VERSION, 15,
-        "the strip event moved the protocol 13 → 14, the columns' app_id 14 → 15"
+        PROTOCOL_VERSION, 16,
+        "the strip event moved the protocol 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16"
     );
     let request = Request::Subscribe {
         events: vec![EventKind::Columns],
@@ -2210,4 +2211,132 @@ fn a_column_without_an_app_id_decodes_empty() {
     };
     assert_eq!(snapshot.columns[0].app_id, "");
     assert_eq!(snapshot.columns[0].window, 3);
+}
+
+/// The window switcher's wire shapes: the two action tags (additive), the
+/// `switcher` request and event kind, and the state they carry. A new reply
+/// tag, so it moved the protocol 15 → 16.
+#[test]
+fn the_switcher_actions_request_and_event_round_trip() {
+    assert_eq!(
+        PROTOCOL_VERSION, 16,
+        "the switcher moved the protocol 15 → 16"
+    );
+    let recent = Request::Action(Action::FocusRecent { n: 1 });
+    assert_eq!(
+        json_of(&recent),
+        json!({ "type": "action", "action": "focus_recent", "n": 1 })
+    );
+    let next = Request::Action(Action::Switcher {
+        step: scoot_ipc::SwitcherStep::Next,
+        window: None,
+    });
+    assert_eq!(
+        json_of(&next),
+        json!({ "type": "action", "action": "switcher", "step": "next" })
+    );
+    let click = Request::Action(Action::Switcher {
+        step: scoot_ipc::SwitcherStep::Commit,
+        window: Some(7),
+    });
+    assert_eq!(
+        json_of(&click),
+        json!({ "type": "action", "action": "switcher", "step": "commit", "window": 7 })
+    );
+    for request in [recent, next, click, Request::Switcher] {
+        assert_eq!(
+            decode::<Request>(&encode(&request).unwrap()).unwrap(),
+            request
+        );
+    }
+    assert_eq!(json_of(&Request::Switcher), json!({ "type": "switcher" }));
+    assert_eq!(
+        json_of(&Request::Subscribe {
+            events: vec![EventKind::Switcher]
+        }),
+        json!({ "type": "subscribe", "events": ["switcher"] })
+    );
+
+    let open = Response::Switcher(scoot_ipc::SwitcherState {
+        cycle: 3,
+        open: true,
+        visible: false,
+        output: Some(1),
+        output_name: Some("DP-1".into()),
+        selected: Some(1),
+        selected_id: Some(4),
+        windows: Some(vec![
+            scoot_ipc::SwitcherWindow {
+                id: 2,
+                app_id: "foot".into(),
+                title: "zsh".into(),
+                output: 1,
+                workspace: 0,
+                column: Some(1),
+                columns: 2,
+                floating: false,
+                fullscreen: false,
+                ring: "#ff8a65".into(),
+            },
+            scoot_ipc::SwitcherWindow {
+                id: 4,
+                app_id: "firefox".into(),
+                title: "News".into(),
+                output: 1,
+                workspace: 1,
+                column: None,
+                columns: 0,
+                floating: true,
+                fullscreen: false,
+                ring: String::new(),
+            },
+        ]),
+        committed: None,
+    });
+    assert_eq!(
+        json_of(&open),
+        json!({
+            "type": "switcher", "cycle": 3, "open": true, "visible": false,
+            "output": 1, "output_name": "DP-1", "selected": 1, "selected_id": 4,
+            "windows": [
+                { "id": 2, "app_id": "foot", "title": "zsh", "output": 1, "workspace": 0,
+                  "column": 1, "columns": 2, "floating": false, "fullscreen": false,
+                  "ring": "#ff8a65" },
+                { "id": 4, "app_id": "firefox", "title": "News", "output": 1, "workspace": 1,
+                  "columns": 0, "floating": true, "fullscreen": false }
+            ]
+        })
+    );
+    // A step that only moves the selection carries no list, and a close
+    // carries only the outcome.
+    let closed = Response::Switcher(scoot_ipc::SwitcherState {
+        cycle: 3,
+        open: false,
+        visible: false,
+        output: None,
+        output_name: None,
+        selected: None,
+        selected_id: None,
+        windows: None,
+        committed: Some(4),
+    });
+    assert_eq!(
+        json_of(&closed),
+        json!({ "type": "switcher", "cycle": 3, "open": false, "visible": false, "committed": 4 })
+    );
+    for response in [open, closed] {
+        assert_eq!(
+            decode::<Response>(&encode(&response).unwrap()).unwrap(),
+            response
+        );
+    }
+}
+
+/// `recent` on a window snapshot is additive: absent from an older server
+/// (decodes `None`), and skipped on the wire when unknown.
+#[test]
+fn a_window_snapshot_without_recent_still_decodes() {
+    let line = r#"{"id":1,"app_id":"foot","title":"zsh","output":1,"rect":{"x":0,"y":0,"width":1,"height":1},"visible":true,"focused":true}"#;
+    let snapshot: WindowSnapshot = decode(line).expect("an older snapshot decodes");
+    assert_eq!(snapshot.recent, None);
 }

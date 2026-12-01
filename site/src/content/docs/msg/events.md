@@ -1,14 +1,14 @@
 ---
 title: Events
-description: "Subscribe to output, keyboard, workspace, lock, look, global-shortcut and columns events over IPC."
+description: "Subscribe to output, keyboard, workspace, lock, look, global-shortcut, columns and switcher events over IPC."
 ---
 
-Subscribe instead of polling: dedicate a connection to the event stream for outputs, layouts, workspaces, the session lock, the active look, portal global shortcuts and each output's columns.
+Subscribe instead of polling: dedicate a connection to the event stream for outputs, layouts, workspaces, the session lock, the active look, portal global shortcuts, each output's columns and the window switcher.
 
 ## Events
 
 `subscribe` names the event kinds it wants (`output`, `keyboard`,
-`workspace`, `lock`, `look`, `global-shortcut`, `columns`;
+`workspace`, `lock`, `look`, `global-shortcut`, `columns`, `switcher`;
 `scoot msg subscribe` with no names sends `output`; an empty
 `events` list on the raw socket is refused); the reply echoes the subscription,
 and afterwards that connection carries events until the session ends:
@@ -29,6 +29,12 @@ $ scoot msg subscribe workspace
 $ scoot msg subscribe columns
 {"type":"subscribed","events":["columns"]}
 {"type":"columns","output":1,"name":"DP-1","workspace":0,"focused":1,"view_x":0,"view_width":1888,"columns":[{"x":0,"width":620,"windows":1,"window":4,"app_id":"foot"},{"x":636,"width":1252,"windows":2,"window":7,"app_id":"org.mozilla.firefox"}]}
+$ scoot msg subscribe switcher
+{"type":"subscribed","events":["switcher"]}
+{"type":"switcher","cycle":0,"open":false,"visible":false}
+{"type":"switcher","cycle":1,"open":true,"visible":false,"output":1,"output_name":"DP-1","selected":1,"selected_id":4,"windows":[{"id":7,"app_id":"foot","title":"zsh","output":1,"workspace":0,"column":1,"columns":2,"floating":false,"fullscreen":false,"ring":"#ff8a65"},{"id":4,"app_id":"firefox","title":"News","output":1,"workspace":0,"column":0,"columns":2,"floating":false,"fullscreen":false,"ring":"#f0846a"}]}
+{"type":"switcher","cycle":1,"open":true,"visible":true,"selected":1,"selected_id":4}
+{"type":"switcher","cycle":1,"open":false,"visible":false,"committed":4}
 $ scoot msg subscribe lock
 {"type":"subscribed","events":["lock"]}
 {"type":"lock_changed","locked":true}
@@ -210,6 +216,28 @@ reload; a reload that changes nothing emits nothing. A fresh
 subscription starts silent: the current look is whatever the last
 `look_changed` said, or no look if none arrived yet.
 
+**`switcher`** — the window switcher (<kbd>Alt</kbd>+<kbd>Tab</kbd>, see
+[Windows](../scoot/windows.md#window-switcher)) opened, moved its selection,
+became visible, lost a window, or closed. A subscription starts with the
+current state, list included, so a client started mid-switch draws at once.
+The same object answers the `switcher` request.
+
+| Field | Meaning |
+| --- | --- |
+| `cycle` | A new number each time a switcher opens (`0` before any has). Tell a new switcher from the last by this. |
+| `open` | Whether a switcher is open. |
+| `visible` | Whether its UI should be on screen. A switcher opened by a key shows only after 130 ms, so a quick tap never flashes; one opened over IPC shows at once. |
+| `output`, `output_name` | The output it opened on (the focused output), by id and connector name. Sent with `windows`; absent from a step and when closed. |
+| `selected`, `selected_id` | The selected window's position in `windows` and its id; absent when closed. |
+| `windows` | The windows it cycles through, most recently focused first, at most 64. Sent when the list is new or changed (an open, a window closing, the first state of a subscription). A step (the selection moving, or the switcher becoming visible) carries only `cycle`, `open`, `visible`, `selected` and `selected_id`: keep the list and output you last got. |
+| `committed` | On the event that closes a switcher: the window it switched to, or absent for a cancel. |
+
+Each window carries `id`, `app_id`, `title` (cut to 256 bytes), `output`,
+`workspace` (0-based), `column` (0-based in that workspace's strip; absent
+for a floating window), `columns` (how many columns that strip has),
+`floating`, `fullscreen`, and `ring`: the `#rrggbb` color the window's focus
+ring takes when it is focused, which a UI rings the selected card with.
+
 **`shortcut_activated` / `shortcut_deactivated`** — a portal global
 shortcut's chord was pressed / released: `app_id` and `shortcut_id`
 naming the registration, `timestamp_ms` the compositor clock at
@@ -232,5 +260,6 @@ Protocol versions, by the version that introduced each part:
 - **13**: global shortcuts. The `shortcut_register`, `shortcut_unregister`, `shortcuts` and `shortcut_bind` request tags with the `shortcuts` reply, plus the `shortcut_activated`, `shortcut_deactivated` and `shortcuts_changed` tags on the new `global-shortcut` kind.
 - **14**: the `columns` tag on the new `columns` kind.
 - **15**: each column's `app_id`. A client built against 14 ignores it; one built against 15 reads an older server's columns with it empty.
+- **16**: the window switcher. The `switcher` reply, answering the new `switcher` request and sent on the new `switcher` kind. The `focus_recent` and `switcher` action tags and the `recent` field on `windows` are additive.
 
 A client that never sends `subscribe` (or `keyboard`, or `locked`) never receives any of them. An unknown event kind in a `subscribe` is answered with an ordinary `error` like any unknown request tag, so an older server meets a newer subscriber with an error, not a kill.

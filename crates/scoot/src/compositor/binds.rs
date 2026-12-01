@@ -38,7 +38,7 @@ pub fn snapshot(keybindings: &Keybindings, skipped: &[SkippedBind]) -> Response 
     for (mods, trigger, bound, flags) in keybindings.iter_triggers() {
         let (action, source) = match bound {
             Bound::ChangeVt(_) => (bound_string(bound), "session (VT switch)".to_owned()),
-            Bound::Action(_) => match defaults.lookup(trigger, mods) {
+            Bound::Action(_) | Bound::Shell(_) => match defaults.lookup(trigger, mods) {
                 None => (bound_string(bound), "config".to_owned()),
                 Some((previous, previous_flags)) => {
                     if previous == *bound && previous_flags == flags {

@@ -19,6 +19,38 @@ pub enum Vertical {
     Down,
 }
 
+/// One step of the window switcher (`scoot msg action switcher STEP`):
+/// what the `Alt+Tab` / `Super+Tab` binds send, and what an agent drives
+/// the switcher with when no keyboard is involved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SwitcherStep {
+    /// Open the switcher on the previous window, or select the next one.
+    Next,
+    /// Open the switcher on the least recent window, or select the
+    /// previous one.
+    Prev,
+    /// Focus the selected window (or the one `window` names) and close.
+    Commit,
+    /// Close without moving focus.
+    Cancel,
+}
+
+/// The actions scoot answers itself, from its own focus history, rather
+/// than passing to the layout core: what an [`Action`] that has no
+/// `scoot_core::Action` twin converts to (see `convert.rs`). Plain data, no
+/// heap, so a keybinding holding one costs nothing to fire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShellAction {
+    /// [`Action::FocusRecent`].
+    FocusRecent { n: usize },
+    /// [`Action::Switcher`].
+    Switcher {
+        step: SwitcherStep,
+        window: Option<u64>,
+    },
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Action {
@@ -42,6 +74,31 @@ pub enum Action {
     },
     FocusWindowId {
         id: u64,
+    },
+    /// Focus the window at rank `n` of the focus history: 0 is the most
+    /// recently focused window (the focused one, when a window is focused),
+    /// 1 the one before it. The rank is the `recent` field `windows`
+    /// reports. Like `FocusWindowId` it switches workspace and output to
+    /// reach the window. Past the end does nothing. Answered by scoot from
+    /// its own history, never by the layout core. Additive: a client that
+    /// never sends this tag decodes exactly as before, so no
+    /// `PROTOCOL_VERSION` bump.
+    FocusRecent {
+        n: usize,
+    },
+    /// Drive the window switcher: `next`/`prev` open it (or move the
+    /// selection), `commit` focuses the selected window and closes it,
+    /// `cancel` closes it without moving focus. `window` on `commit` names
+    /// the window to focus instead of the selection (what a click on a
+    /// card sends); it must be one of the open switcher's windows, and is
+    /// ignored on the other steps. A switcher opened here has no modifier
+    /// to release: it stays open until `commit` or `cancel`, a key that
+    /// closes it, or 10 seconds without a `switcher` action (then it
+    /// cancels). Additive: no `PROTOCOL_VERSION` bump for this tag.
+    Switcher {
+        step: SwitcherStep,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        window: Option<u64>,
     },
     MoveColumn {
         direction: Horizontal,
@@ -284,4 +341,28 @@ pub enum Action {
     /// decodes exactly as before, so no `PROTOCOL_VERSION` bump.
     ShowKeymap,
     Quit,
+}
+
+impl Action {
+    /// The shell-answered half of this action, if it is one: the actions
+    /// with no `scoot_core::Action` twin. `None` for every core action.
+    pub fn as_shell(&self) -> Option<ShellAction> {
+        match self {
+            Self::FocusRecent { n } => Some(ShellAction::FocusRecent { n: *n }),
+            Self::Switcher { step, window } => Some(ShellAction::Switcher {
+                step: *step,
+                window: *window,
+            }),
+            _ => None,
+        }
+    }
+}
+
+impl From<ShellAction> for Action {
+    fn from(action: ShellAction) -> Self {
+        match action {
+            ShellAction::FocusRecent { n } => Self::FocusRecent { n },
+            ShellAction::Switcher { step, window } => Self::Switcher { step, window },
+        }
+    }
 }

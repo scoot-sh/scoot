@@ -156,6 +156,12 @@ xcursor = "0.3"
 libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
+# The counting allocator behind the window switcher's zero-allocation pins
+# (compositor/switcher/tests): the workspace's own crate, already a
+# dependency of scootbar, scootlaunch and scootnotify's tests. Installed as
+# this test binary's global allocator; unarmed, it is one relaxed load per
+# allocation over `System`.
+scootbg-mem.workspace = true
 # For look_authoring_cli.rs's screenshot assertions: decodes the headless
 # session's PNGs to check the screen follows a watched save. Already in
 # the tree (scootbg decodes with it), so this adds no new version, just a

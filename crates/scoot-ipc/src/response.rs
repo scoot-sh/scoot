@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::event::{
     ColumnsSnapshot, EventKind, KeyboardLayout, OutputAdded, OutputChanged, OutputRemoved,
-    OutputRestored, WorkspaceSnapshot,
+    OutputRestored, SwitcherState, WorkspaceSnapshot,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -259,6 +259,17 @@ pub struct WindowSnapshot {
     /// had no floating windows.
     #[serde(default)]
     pub floating: bool,
+    /// The window's rank in the focus history: 0 for the most recently
+    /// focused window (the focused one, whenever a window is focused), 1
+    /// for the one before it, and so on -- the `n` that `focus-recent`
+    /// takes. Sort by it for most-recent-first. `None` for a window past
+    /// the history's 256 entries -- and from a server predating the
+    /// field.
+    ///
+    /// Defaulted like `floating` above, for the same wire reason, so no
+    /// `PROTOCOL_VERSION` bump.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recent: Option<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -524,6 +535,13 @@ pub enum Response {
     /// constant's doc): an older client handed one would fail its decode,
     /// which can only happen to a client new enough to have subscribed.
     Columns(ColumnsSnapshot),
+    /// The window switcher's state; see [`SwitcherState`]. The reply to
+    /// [`Request::Switcher`](crate::Request::Switcher), and the event sent
+    /// to connections subscribed to [`EventKind::Switcher`].
+    ///
+    /// A new variant, so this moves `PROTOCOL_VERSION` 15 → 16 (see that
+    /// constant's doc).
+    Switcher(SwitcherState),
     /// The answer to [`Request::Locked`](crate::Request::Locked): whether
     /// the session is locked, read live off the compositor's lock state on
     /// every request -- there is no scoot-side copy to go stale.

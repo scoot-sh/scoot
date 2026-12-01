@@ -111,6 +111,11 @@ pub enum EventKind {
     /// Unlike the other kinds, a `columns` subscription starts with the
     /// current snapshot of every output, so a bar needs no query first.
     Columns,
+    /// The window switcher opened, moved its selection, became visible,
+    /// lost a window or closed -- see [`SwitcherState`]. What the switcher
+    /// UI draws and what tells an agent which window `Alt+Tab` is on. Like
+    /// `columns`, a subscription starts with the current state.
+    Switcher,
 }
 
 /// An output was removed: its workspaces were adopted onto a remaining
@@ -407,4 +412,90 @@ pub struct ShortcutEvent {
     /// Milliseconds since session start, at press (activated) or release
     /// (deactivated) intercept time.
     pub timestamp_ms: u32,
+}
+
+/// The window switcher's state: what an [`EventKind::Switcher`]
+/// subscription carries, and the reply to
+/// [`Request::Switcher`](crate::Request::Switcher).
+///
+/// One event per change: the switcher opening (`open` turns true under a
+/// new `cycle`), the selection moving, the switcher becoming `visible`, a
+/// window in it closing, and the switcher closing (`open` false, with
+/// `committed` naming the window focused, or `None` for a cancel). **A
+/// subscription starts with the current state**, queued right after the
+/// `subscribed` reply, so a client started mid-cycle draws at once.
+///
+/// `windows` is sent when the list is new or has changed (an open, a
+/// window closing mid-cycle, and the first state a subscription gets);
+/// a step (the selection moving, the switcher becoming visible) carries
+/// only `cycle`, `open`, `visible`, `selected` and `selected_id`, leaving
+/// `windows`, `output` and `output_name` `None`, so a client keeps what it
+/// has. It holds at most 64 windows, most recent first.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SwitcherState {
+    /// Which switcher this is: a fresh number each time one opens, 0
+    /// before any has. A client tells a new switcher from the last one by
+    /// this, not by `open`.
+    pub cycle: u64,
+    /// Whether a switcher is open.
+    pub open: bool,
+    /// Whether the UI should be on screen: a keyboard switcher shows only
+    /// once it has been open for a moment, so a quick `Alt+Tab` flips
+    /// windows without a flash. An IPC switcher is visible at once.
+    pub visible: bool,
+    /// The output it opened on (the focused output then), as `outputs`
+    /// reports it. `None` when closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<u64>,
+    /// That output's connector name (`DP-1`, `headless-2`): what a UI
+    /// matches against `wl_output.name` to put itself on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_name: Option<String>,
+    /// The selected window's position in `windows`. `None` when closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected: Option<usize>,
+    /// The selected window's id, so a client that skipped a list never
+    /// has to guess. `None` when closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_id: Option<u64>,
+    /// The windows it cycles through, most recently focused first. See the
+    /// type's doc for when this is sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub windows: Option<Vec<SwitcherWindow>>,
+    /// On the event that closes a switcher: the window it focused, or
+    /// `None` when it was cancelled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub committed: Option<u64>,
+}
+
+/// One window in a [`SwitcherState`]: what a card shows, and where the
+/// window sits.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SwitcherWindow {
+    /// The window's id, as `windows` reports it.
+    pub id: u64,
+    pub app_id: String,
+    /// The title, cut to at most 256 bytes (on a character boundary).
+    pub title: String,
+    /// The output it is on, as `outputs` reports it.
+    pub output: u64,
+    /// Its workspace on that output, 0-based.
+    pub workspace: usize,
+    /// Its column in that workspace's strip, 0-based. `None` for a
+    /// floating window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column: Option<usize>,
+    /// How many columns that workspace's strip holds.
+    pub columns: usize,
+    #[serde(default)]
+    pub floating: bool,
+    #[serde(default)]
+    pub fullscreen: bool,
+    /// The color the window's focus ring takes when it is focused
+    /// (`#rrggbb`): the active ring color, turned toward the window's app
+    /// hue by `focus_ring_app_tint`. What a switcher rings the selected
+    /// card with, so the card and the window it lands on agree. Empty when
+    /// unknown.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ring: String,
 }

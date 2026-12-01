@@ -305,8 +305,10 @@ jobs:
   #                                           `quit` request scootbar's
   #                                           tests pin), portal too:
   #                                           the backend registers over it,
-  #                                           and scootnotify: it finds a
-  #                                           card's source window over it
+  #                                           scootnotify: it finds a
+  #                                           card's source window over it,
+  #                                           and scootlaunch: --switcher
+  #                                           follows the switcher event
   #   either scoot or scootbar             -> the scootbar-on-scoot
   #                                           integration job
   #
@@ -504,6 +506,16 @@ jobs:
                 # openSUSE container workflow (rpm.yml) owns them, so a
                 # change there alone runs nothing here.
                 packaging/rpm/*) ;;
+                # The window switcher's numbers, which the design lab's
+                # switcher test reads (lab/tests/switcher.test.ts): a change
+                # runs its own job and the lab's.
+                crates/scoot/src/compositor/switcher.rs)
+                  scoot=true
+                  macos=true
+                  lab=true ;;
+                crates/scootlaunch/src/switcher/model.rs | crates/scootlaunch/src/switcher/paint.rs)
+                  scootlaunch=true
+                  lab=true ;;
                 crates/scoot/* | crates/scootctl/* | scripts/smoke-test.sh)
                   scoot=true
                   macos=true ;;
@@ -539,12 +551,14 @@ jobs:
                 # `--help` live here: scoot and scootctl use them directly,
                 # and since help-followups so do scootbar and scootbg.
                 # scootnotify reads scoot's window list through its types
-                # to find a notification's source window.
+                # to find a notification's source window, and scootlaunch's
+                # --switcher follows the switcher event over it.
                 crates/scoot-ipc/*)
                   scoot=true
                   macos=true
                   scootbg=true
                   scootbar=true
+                  scootlaunch=true
                   scootnotify=true
                   portal=true ;;
                 # The version label scoot, scootbg and scootbar print (and

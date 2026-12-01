@@ -1497,6 +1497,9 @@ impl State {
         // belongs to the session state being locked away (a repeat armed
         // while locked re-arms from a fresh press, which is unaffected).
         self.cancel_bind_repeat();
+        // An open window switcher cancels: nothing behind the lock may take
+        // focus, and its UI must not draw over the lock screen.
+        self.switcher_cancel();
         self.drop_input_grabs();
         // Virtual devices hold no grabs, but they can hold keys and buttons
         // a remote client pressed: release those first, so the releases

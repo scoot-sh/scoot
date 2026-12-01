@@ -1626,6 +1626,11 @@ impl State {
         // context the press happened in: an in-flight repeat ends here, and
         // re-arms from a fresh press.
         self.cancel_bind_repeat();
+        // A window switcher opened on this output has nowhere left to show:
+        // it cancels (its windows are adopted, focus stays where it was).
+        if self.switcher.cycle.output() == Some(id) {
+            self.switcher_cancel();
+        }
         let layers: Vec<smithay::desktop::LayerSurface> =
             layer_map_for_output(&output).layers().cloned().collect();
         {
@@ -1980,6 +1985,7 @@ fn frame_tick(_now: std::time::Instant, _metadata: &mut (), state: &mut State) -
     // however many applies marked it in between (see `ipc/workspace.rs`).
     state.flush_workspace_events();
     state.flush_column_events();
+    state.flush_switcher_baseline();
     state.settle_subscribers();
     if state.needs_render
         || !state.pending_idle.is_empty()

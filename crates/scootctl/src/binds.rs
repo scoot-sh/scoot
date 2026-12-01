@@ -124,6 +124,8 @@ fn group_of(action: &str) -> &'static str {
         | "focus-workspace"
         | "focus-workspace-index"
         | "focus-window-id"
+        | "focus-recent"
+        | "switcher"
         | "focus-output"
         | "focus-output-index"
         | "focus-output-left"

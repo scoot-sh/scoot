@@ -1546,3 +1546,36 @@ fn a_cross_output_move_over_ipc_leaves_a_clicked_taskbars_keyboard_alone() {
         "a move-to-output spent the taskbar's click"
     );
 }
+
+/// The window switcher over IPC: `focus-recent` and a `switcher commit`
+/// move window focus, so they spend a clicked taskbar's keyboard like
+/// `focus-window-id`; opening and stepping the switcher moves no focus and
+/// leaves the click alone.
+#[test]
+fn switcher_commit_and_focus_recent_spend_the_click_and_steps_do_not() {
+    let mut fixture = Fixture::drive();
+    fixture.state.switcher.settings.command.clear();
+    let switcher = |step| Request::Action(scoot_ipc::Action::Switcher { step, window: None });
+
+    fixture.click_taskbar();
+    for step in [scoot_ipc::SwitcherStep::Next, scoot_ipc::SwitcherStep::Next] {
+        let response = fixture.state.handle_request(switcher(step));
+        assert!(matches!(response, Response::Ok { .. }), "{response:?}");
+        assert!(
+            fixture.state.clicked_layer.is_some(),
+            "a switcher step spent the taskbar's click"
+        );
+    }
+    let response = fixture
+        .state
+        .handle_request(switcher(scoot_ipc::SwitcherStep::Commit));
+    assert!(matches!(response, Response::Ok { .. }), "{response:?}");
+    fixture.assert_keyboard_follows_focus("switcher commit");
+
+    fixture.click_taskbar();
+    let response = fixture
+        .state
+        .handle_request(Request::Action(scoot_ipc::Action::FocusRecent { n: 1 }));
+    assert!(matches!(response, Response::Ok { .. }), "{response:?}");
+    fixture.assert_keyboard_follows_focus("focus-recent 1");
+}

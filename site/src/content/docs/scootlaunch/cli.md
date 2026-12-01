@@ -1,6 +1,6 @@
 ---
 title: scootlaunch CLI reference
-description: "Every scootlaunch command and flag that ships today: the panel, --list, --query, --run-id, --dmenu, --run, --windows, --all, --lenient, --json, --check, and the agent JSON schema."
+description: "Every scootlaunch command and flag that ships today: the panel, --list, --query, --run-id, --dmenu, --run, --windows, --switcher, --all, --lenient, --json, --check, and the agent JSON schema."
 ---
 
 Every `scootlaunch` command and flag that ships today, and how it
@@ -27,6 +27,7 @@ scootlaunch --run-id ID [--action A]       # launch one entry headlessly, one JS
 scootlaunch --dmenu [flags]                # lines on stdin, the pick on stdout
 scootlaunch --run                          # the panel over executables on $PATH
 scootlaunch --windows                      # the panel over open windows; Enter activates
+scootlaunch --switcher                     # scoot's Alt+Tab switcher UI (scoot starts it)
 scootlaunch --help                         # print help
 scootlaunch --version                      # print the version
 ```
@@ -35,7 +36,7 @@ scootlaunch --version                      # print the version
 also shapes the panel's index and `--run-id`). `--action` needs
 `--run-id`. `--font` is a panel option; `--config` belongs to the
 panel and `--check`. `--list`, `--query`, `--run-id`, `--check`,
-`--dmenu`, `--run` and `--windows` cannot combine. `--check` refuses a bad config
+`--dmenu`, `--run`, `--windows` and `--switcher` cannot combine. `--check` refuses a bad config
 file with exit 1, except a bad value in `[effects]`: that prints on
 stderr and exits 0, as the panel ignores it. TEXT is the next
 argument after `--query`, whatever it holds. Anything else is a loud
@@ -140,6 +141,27 @@ opening. `--dmenu` neither listens nor signals.
 
 ```sh
 scootlaunch --windows
+```
+
+## Switcher mode
+
+`--switcher` draws scoot's window switcher (<kbd>Alt</kbd>+<kbd>Tab</kbd>; see
+[Windows](../scoot/windows.md#window-switcher)). You do not need to run it:
+scoot starts it on the first <kbd>Alt</kbd>+<kbd>Tab</kbd> (its `[switcher]
+command`), and it stays running after that, idle until the next switch. It
+follows scoot's `switcher` event and draws a strip of cards on the output
+the switch started on, in the launcher's look (fonts, colors, radius,
+shadow, icon theme and app colors). It takes no keyboard: scoot handles the
+keys. A click on a card switches to that window.
+
+It takes `--font`, `--config` and `--lenient` like the panel. One runs per
+Wayland display: a second exits 0 at once. It exits 0 when scoot goes away,
+and 1 when it cannot start (no scoot socket, no Wayland display, no
+layer-shell). If it is missing or crashes, the switcher still works from the
+keyboard.
+
+```sh
+scootlaunch --switcher
 ```
 
 ## Per-invocation colors

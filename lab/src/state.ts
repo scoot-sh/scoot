@@ -38,7 +38,7 @@ export interface WorkspaceModel {
   view: number
 }
 
-export const SURFACES = ["wallpaper", "windows", "bar", "popup", "launcher", "notifications", "center", "osd", "lock", "greeter", "agent"] as const
+export const SURFACES = ["wallpaper", "windows", "bar", "popup", "launcher", "switcher", "notifications", "center", "osd", "lock", "greeter", "agent"] as const
 export type SurfaceKey = (typeof SURFACES)[number]
 
 export const OUTPUTS = {
@@ -123,6 +123,8 @@ export const state = reactive({
     bar: true,
     popup: false,
     launcher: false,
+    /** scoot's Alt+Tab window switcher, held open. */
+    switcher: false,
     notifications: false,
     /** scootnotify's notification center, opened from the bar's bell. */
     center: false,
@@ -139,6 +141,8 @@ export const state = reactive({
   workspaces: initialWorkspaces(),
   activeWorkspace: 0,
   launcherQuery: "",
+  /** The switcher's selected card (0 is the focused window; 1, the previous one, is where Alt+Tab opens). */
+  switcherSelected: 1,
   /** How many notification cards the stack shows (1-4; the rest fold into the overflow pill). */
   notifyCount: 3,
   /** The deck direction fanned out (the pointer is on it), else collapsed. */

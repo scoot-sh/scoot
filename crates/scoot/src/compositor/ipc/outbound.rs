@@ -180,6 +180,30 @@ impl Outbound {
     }
 
     /// Pushes out as much of the queue as the socket will take.
+    /// [`Outbound::send`] for a borrowed line: what an event emitter
+    /// sharing one encoded line among its subscribers uses. The common case
+    /// -- nothing queued, the socket takes it all -- writes straight from
+    /// `line` and allocates nothing; only a tail the socket would not take
+    /// (or a line behind one) is copied into the queue.
+    pub(crate) fn send_slice<W: Write>(&mut self, socket: &mut W, line: &[u8]) -> io::Result<()> {
+        if !self.is_empty() {
+            self.buffer.drain(..self.sent);
+            self.sent = 0;
+            self.buffer.extend_from_slice(line);
+            return self.flush(socket);
+        }
+        self.sent = 0;
+        self.buffer.clear();
+        let written = write_some(socket, line)?;
+        self.total_sent += written as u64;
+        if let Some(tail) = line.get(written..)
+            && !tail.is_empty()
+        {
+            self.buffer.extend_from_slice(tail);
+        }
+        Ok(())
+    }
+
     pub(crate) fn flush<W: Write>(&mut self, socket: &mut W) -> io::Result<()> {
         if self.is_empty() {
             return Ok(());

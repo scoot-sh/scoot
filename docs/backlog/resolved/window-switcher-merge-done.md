@@ -1,9 +1,10 @@
 ---
 title: "Merge the window switcher (PR #1033)"
-status: "open"
-area: "core"
-priority: "high"
-blocked: "green CI on the PR head"
+status: "resolved"
+area: "resolved"
+priority: null
+blocked: null
+resolved: "2026-12-01"
 ---
 
 # Merge the window switcher (PR #1033)
@@ -44,3 +45,19 @@ Filed 2026-12-01 at the 05:45 UTC deadline of the session that built it. It serv
 ## Not in this ticket
 
 The follow-ups: `core/switcher-review-nits` and `core/keyboard-input-allocates` are filed on main. `core/switcher-thumbnails`, `core/switcher-same-app` and `testing/lab-twin-ci-filters` are filed inside the PR, so they land with it.
+
+## Resolution
+
+Resolved 2026-12-01 inside PR #1033 itself, so the entry is archived by the
+same squash-merge that lands the switcher.
+
+- **Rebase:** onto main `fb86f0db`, past #1025, #1028, #1032 (wallpaper
+  transitions) and #1071. The only conflict was `lab/src/fidelity.ts`,
+  where #1032 and this PR each appended a native-effects entry; both are
+  kept. #1032 did not touch `scoot-ipc`, so the switcher's protocol 16
+  stands.
+- **Verification:** the compositor set (nextest under `soft-egl`, clippy
+  with `-D warnings`, fmt, the smoke test), scootlaunch's and the lab's CI
+  job steps, and `scripts/backlog check` re-run on the rebased head; the
+  counts are in the PR's rebase comment.
+- **Merge:** on green CI, squash-merged with the PR title.

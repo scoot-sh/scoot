@@ -1,6 +1,6 @@
 //! Conversions into `scoot_core`, for shells that host the protocol.
 
-use crate::action::{Action, Horizontal, Vertical};
+use crate::action::{Action, Horizontal, ShellAction, Vertical};
 
 impl From<Horizontal> for scoot_core::Horizontal {
     fn from(direction: Horizontal) -> Self {
@@ -20,9 +20,18 @@ impl From<Vertical> for scoot_core::Vertical {
     }
 }
 
-impl From<Action> for scoot_core::Action {
-    fn from(action: Action) -> Self {
-        match action {
+/// A wire action as the layout core's, or -- for the actions scoot answers
+/// itself from its focus history ([`ShellAction`]) -- that instead. A
+/// `TryFrom` rather than a `From` so a shell that hosts the protocol cannot
+/// silently hand the core an action it has no twin for.
+impl TryFrom<Action> for scoot_core::Action {
+    type Error = ShellAction;
+
+    fn try_from(action: Action) -> Result<Self, ShellAction> {
+        if let Some(shell) = action.as_shell() {
+            return Err(shell);
+        }
+        Ok(match action {
             Action::FocusColumn { direction } => Self::FocusColumn(direction.into()),
             Action::ScrollViewToColumn { index } => Self::ScrollViewToColumn(index),
             Action::FocusWindow { direction } => Self::FocusWindow(direction.into()),
@@ -94,32 +103,64 @@ impl From<Action> for scoot_core::Action {
             Action::Spawn { command } => Self::Spawn(command),
             Action::ShowKeymap => Self::ShowKeymap,
             Action::Quit => Self::Quit,
-        }
+            // Answered above: `as_shell` names exactly these two.
+            Action::FocusRecent { n } => return Err(ShellAction::FocusRecent { n }),
+            Action::Switcher { step, window } => {
+                return Err(ShellAction::Switcher { step, window });
+            }
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::action::SwitcherStep;
+
+    fn core(action: Action) -> scoot_core::Action {
+        scoot_core::Action::try_from(action).expect("a core action")
+    }
+
+    #[test]
+    fn shell_actions_never_reach_the_core() {
+        assert_eq!(
+            scoot_core::Action::try_from(Action::FocusRecent { n: 1 }),
+            Err(ShellAction::FocusRecent { n: 1 })
+        );
+        assert_eq!(
+            scoot_core::Action::try_from(Action::Switcher {
+                step: SwitcherStep::Commit,
+                window: Some(4)
+            }),
+            Err(ShellAction::Switcher {
+                step: SwitcherStep::Commit,
+                window: Some(4)
+            })
+        );
+        assert_eq!(
+            Action::from(ShellAction::FocusRecent { n: 3 }),
+            Action::FocusRecent { n: 3 }
+        );
+    }
 
     #[test]
     fn actions_map_onto_core_actions() {
         assert_eq!(
-            scoot_core::Action::from(Action::ConsumeOrExpel {
+            core(Action::ConsumeOrExpel {
                 direction: Horizontal::Right
             }),
             scoot_core::Action::ConsumeOrExpel(scoot_core::Horizontal::Right)
         );
         assert_eq!(
-            scoot_core::Action::from(Action::FocusWindowId { id: 7 }),
+            core(Action::FocusWindowId { id: 7 }),
             scoot_core::Action::FocusWindowId(scoot_core::WindowId(7))
         );
         assert_eq!(
-            scoot_core::Action::from(Action::FocusWorkspaceIndex { index: 2 }),
+            core(Action::FocusWorkspaceIndex { index: 2 }),
             scoot_core::Action::FocusWorkspaceIndex(2)
         );
         assert_eq!(
-            scoot_core::Action::from(Action::FocusOutputWorkspaceIndex {
+            core(Action::FocusOutputWorkspaceIndex {
                 output: 2,
                 index: 1
             }),
@@ -129,51 +170,51 @@ mod tests {
             }
         );
         assert_eq!(
-            scoot_core::Action::from(Action::MoveWindowToWorkspaceIndex { index: 3 }),
+            core(Action::MoveWindowToWorkspaceIndex { index: 3 }),
             scoot_core::Action::MoveWindowToWorkspaceIndex(3)
         );
         assert_eq!(
-            scoot_core::Action::from(Action::SetColumnWidth { index: 2 }),
+            core(Action::SetColumnWidth { index: 2 }),
             scoot_core::Action::SetColumnWidth(2)
         );
         assert_eq!(
-            scoot_core::Action::from(Action::ScrollViewToColumn { index: 2 }),
+            core(Action::ScrollViewToColumn { index: 2 }),
             scoot_core::Action::ScrollViewToColumn(2)
         );
         assert_eq!(
-            scoot_core::Action::from(Action::MoveFocusedWindowToOutput { output: 2 }),
+            core(Action::MoveFocusedWindowToOutput { output: 2 }),
             scoot_core::Action::MoveFocusedWindowToOutput(scoot_core::OutputId(2))
         );
         assert_eq!(
-            scoot_core::Action::from(Action::FocusOutput { output: 2 }),
+            core(Action::FocusOutput { output: 2 }),
             scoot_core::Action::FocusOutput(scoot_core::OutputId(2))
         );
         assert_eq!(
-            scoot_core::Action::from(Action::FocusOutputIndex { index: 1 }),
+            core(Action::FocusOutputIndex { index: 1 }),
             scoot_core::Action::FocusOutputIndex(1)
         );
         assert_eq!(
-            scoot_core::Action::from(Action::FocusOutputDirection {
+            core(Action::FocusOutputDirection {
                 direction: Horizontal::Left
             }),
             scoot_core::Action::FocusOutputDirection(scoot_core::Horizontal::Left)
         );
         assert_eq!(
-            scoot_core::Action::from(Action::MoveWindowToOutputDirection {
+            core(Action::MoveWindowToOutputDirection {
                 direction: Horizontal::Right
             }),
             scoot_core::Action::MoveWindowToOutputDirection(scoot_core::Horizontal::Right)
         );
         assert_eq!(
-            scoot_core::Action::from(Action::MoveFocusedWindowToOutputIndex { index: 1 }),
+            core(Action::MoveFocusedWindowToOutputIndex { index: 1 }),
             scoot_core::Action::MoveFocusedWindowToOutputIndex(1)
         );
         assert_eq!(
-            scoot_core::Action::from(Action::ToggleFullscreen),
+            core(Action::ToggleFullscreen),
             scoot_core::Action::ToggleFullscreen
         );
         assert_eq!(
-            scoot_core::Action::from(Action::SetFullscreen {
+            core(Action::SetFullscreen {
                 id: 7,
                 fullscreen: true
             }),
@@ -183,11 +224,11 @@ mod tests {
             }
         );
         assert_eq!(
-            scoot_core::Action::from(Action::ToggleMaximize),
+            core(Action::ToggleMaximize),
             scoot_core::Action::ToggleMaximize
         );
         assert_eq!(
-            scoot_core::Action::from(Action::SetMaximized {
+            core(Action::SetMaximized {
                 id: 7,
                 maximized: true
             }),
@@ -197,11 +238,11 @@ mod tests {
             }
         );
         assert_eq!(
-            scoot_core::Action::from(Action::ToggleFloating),
+            core(Action::ToggleFloating),
             scoot_core::Action::ToggleFloating
         );
         assert_eq!(
-            scoot_core::Action::from(Action::SetFloating {
+            core(Action::SetFloating {
                 id: 7,
                 floating: false
             }),
@@ -211,11 +252,11 @@ mod tests {
             }
         );
         assert_eq!(
-            scoot_core::Action::from(Action::ToggleFloatingFocus),
+            core(Action::ToggleFloatingFocus),
             scoot_core::Action::ToggleFloatingFocus
         );
         assert_eq!(
-            scoot_core::Action::from(Action::MoveFloating {
+            core(Action::MoveFloating {
                 id: 7,
                 x: -20,
                 y: 40
@@ -227,7 +268,7 @@ mod tests {
             }
         );
         assert_eq!(
-            scoot_core::Action::from(Action::ResizeFloating {
+            core(Action::ResizeFloating {
                 id: 7,
                 width: 640,
                 height: u32::MAX

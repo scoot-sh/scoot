@@ -303,3 +303,30 @@ fn what_has_gone_out_is_counted_across_replies_and_partial_writes() {
     assert_eq!(outbound.total_sent(), 12, "both replies, whole");
     assert_eq!(socket.accepted, b"hello\nworld\n");
 }
+
+/// `send_slice` writes a borrowed line straight through when nothing is
+/// queued, queues only the tail a full socket would not take, and lines up
+/// behind a queued tail like `send`.
+#[test]
+fn send_slice_writes_through_and_queues_only_a_tail() {
+    let (server, client) = std::os::unix::net::UnixStream::pair().expect("pair");
+    server.set_nonblocking(true).expect("nonblocking");
+    let mut outbound = Outbound::default();
+    let ((), allocations) = scootbg_mem::count_allocations(|| {
+        outbound
+            .send_slice(&mut &server, b"hello\n")
+            .expect("written");
+    });
+    assert_eq!(allocations, 0, "a line the socket takes is never copied");
+    assert!(outbound.is_empty());
+    super::super::tests::set_sndbuf(&server, 1024);
+    let big = vec![b'x'; 512 * 1024];
+    outbound.send_slice(&mut &server, &big).expect("queued");
+    assert!(!outbound.is_empty(), "the tail waits");
+    let pending = outbound.pending();
+    outbound
+        .send_slice(&mut &server, b"next\n")
+        .expect("queued behind");
+    assert_eq!(outbound.pending(), pending + 5);
+    drop(client);
+}

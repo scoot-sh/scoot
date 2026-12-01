@@ -13,9 +13,9 @@ re-applies live with `scoot msg reload`. No config file yet?
 `--config PATH` loads a TOML file explicitly. Without it, scoot looks
 for `$XDG_CONFIG_HOME/scoot/config.toml`, falling back to
 `~/.config/scoot/config.toml`, and runs on built-in defaults if
-neither exists. Sixteen optional tables: `[layout]`, `[appearance]`,
+neither exists. Seventeen optional tables: `[layout]`, `[appearance]`,
 `[animation]`, `[scroll]`, `[gestures]`, `[output]`, `[[outputs]]`, `[renderer]`, `[tty]`, `[xwayland]`, `[virtual_input]`,
-`[autostart]`, `[floating]`, `[wallpaper]`, `[binds]`, `[global_shortcuts]`, plus any number of
+`[autostart]`, `[floating]`, `[switcher]` (see [Windows](./windows.md#configure-the-switcher)), `[wallpaper]`, `[binds]`, `[global_shortcuts]`, plus any number of
 `[[window_rule]]` entries. Every field in every table is itself
 optional and defaults independently, so a config that only sets `gap`
 leaves everything else at its built-in default.
@@ -76,7 +76,8 @@ scales and positions, `[[outputs]]` modes (a live resize per backend;
 `--nested` refuses them because the host owns the size), appearance (ring, background, corners, cursor), animation
 (enabled, duration, easing), `[scroll] step`, `[gestures]` (all but `client_gestures`), the whole
 `[binds]` table (scroll binds included), the `[global_shortcuts]` chords, new `[autostart]` spawn entries, `[floating]` and the
-`[[window_rule]]`s (for windows that map after the reload), `[wallpaper]`
+`[[window_rule]]`s (for windows that map after the reload), `[switcher]`
+(from the next switcher), `[wallpaper]`
 (handed to scootbg again), `[xwayland] fractional`. The reply names
 each applied field:
 
