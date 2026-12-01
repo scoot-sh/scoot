@@ -10,10 +10,10 @@
 // primitives': the blocking GL draw at 1080p plus painting the bitmap.
 
 import type { Env, ParamDef, Params, Primitive } from "../catalog.ts"
-import { COST, span } from "../cost.ts"
+import { box, CANVAS, COST, span } from "../cost.ts"
 import { f } from "../svg.ts"
 import type { ColorRef } from "../palette.ts"
-import type { ShaderJob, TerrainJob } from "./jobs.ts"
+import type { GrooveDisc, ShaderJob, TerrainJob } from "./jobs.ts"
 import { PROGRAM_EVALS, PROGRAM_HELP, PROGRAMS, type Program } from "./programs.ts"
 import { checkLight, HOUR_LIGHT, HOURS, presetNote, resolveLight, type HourLight } from "./light.ts"
 import { checkShape, resolveShape, SHAPE_AMP, SHAPE_PARAMS, SHAPES, shapeNoiseEvals, shapeNote, type Shape, type ShapeParam } from "./shapes.ts"
@@ -26,13 +26,47 @@ const N = (v: unknown) => v as number
  * Noise evaluations a shader layer's pixel costs (the cost model's unit):
  * the program's fixed shading over the canvas, then over the rectangle it
  * covers its octaves (warp, contours, mesh) or its drop cells and streaks
- * (rain). An anchored edge counts as the whole axis.
+ * (rain). An anchored edge counts as the whole axis. grooves is scissored
+ * to its disc's box, so it costs its shading over that box's share only.
  */
 export function shaderEvals(p: Params): number {
   const e = PROGRAM_EVALS[p.program as Program] ?? PROGRAM_EVALS.warp
+  if (p.program === "grooves") return e.fixed * discShare(p)
   const inside = e.perOctave * N(p.octaves) + (e.area ?? 0) + (e.perDensity ?? 0) * N(p.density ?? RAIN.density) + (e.perStreak ?? 0) * N(p.streaks ?? RAIN.streaks)
   return e.fixed + inside * span(p.top, p.bottom) * span(p.left ?? 0, p.right ?? 1)
 }
+
+/**
+ * The share of the canvas a grooves disc's box covers: 2r wide, 2r(1 - tilt)
+ * tall, no taller than its band. Unplaced (an anchor depends on the
+ * desktop), so costed as if it lay wholly on the canvas, like every box.
+ */
+export function discShare(p: Params): number {
+  const r = N(p.r)
+  return box(2 * r, Math.min(2 * r * (1 - N(p.tilt)), span(p.top, p.bottom) * CANVAS.h))
+}
+
+/** A grooves layer to start from (describeCatalog lists it with the program): a record sun setting into the horizon. */
+export const GROOVES_EXAMPLE: Params = {
+  type: "shader",
+  program: "grooves",
+  x: "focus",
+  y: "horizon",
+  r: 210,
+  tilt: 0.12,
+  colors: ["sun", "sun-low", "far"],
+  label: "accent",
+  labelR: 0.32,
+  grooves: 48,
+  tracks: 4,
+  sheen: 0.55,
+  sheenAngle: 35,
+  bottom: "horizon",
+}
+
+/** A grooves-only param. */
+const GROOVES = { param: "program", is: ["grooves"] } as const
+const g = (def: ParamDef): ParamDef => ({ ...def, only: GROOVES })
 
 /**
  * How many times over a terrain's land is drawn: steep land (tall for its
@@ -106,6 +140,23 @@ export const PROGRAM_EXAMPLES: Record<Program, Params> = {
   contours: { type: "shader", program: "contours", colors: ["sky-top", "sky-mid", "horizon", "accent"], lines: 18, lineWidth: 1.2, octaves: 4 },
   mesh: { type: "shader", program: "mesh", colors: ["sky-top", "accent-2", "horizon", "glow"], warp: 0.6, octaves: 3 },
   rain: { type: "shader", program: "rain", colors: [{ mix: ["sky-top", "ground"], t: 0.5 }, "sky-mid", "horizon"], top: 0.1, bottom: 0.55, left: 0.42, right: 0.88, density: 0.3, size: 1, streaks: 30 },
+  grooves: GROOVES_EXAMPLE,
+}
+
+/** A grooves layer's disc, its anchors resolved to design px and its label to hex. */
+function grooveDisc(p: Params, e: Env): GrooveDisc {
+  return {
+    x: e.x(p.x),
+    y: e.y(p.y),
+    r: N(p.r),
+    tilt: N(p.tilt),
+    label: e.color(p.label),
+    labelR: N(p.labelR),
+    grooves: N(p.grooves),
+    tracks: N(p.tracks),
+    sheen: N(p.sheen),
+    sheenAngle: N(p.sheenAngle),
+  }
 }
 
 /** Embed a bitmap (or nothing yet) in the layer's place. */
@@ -122,9 +173,12 @@ export const GL_PRIMITIVES: Primitive[] = [
     help: `A fragment-shader field over the canvas or a band of it, from a curated program: ${PROGRAMS.map((p) => `${p}: ${PROGRAM_HELP[p]}`).join("; ")}. Colors are a ramp of roles. Seeded and deterministic; drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 2 GL layers.`,
     cost: "moderate",
     gl: true,
+    // A subject only as the groove sun; subjectWhen describes the rule for an agent.
+    subject: (l) => l.program === "grooves",
+    subjectWhen: GROOVES,
     params: {
       program: { kind: "enum", options: PROGRAMS, default: "warp", help: "which program" },
-      colors: { kind: "colors", min: 2, max: 5, default: ["sky-top", "sky-mid", "horizon", "glow"], help: "the ramp, low to high (contours: the last color draws the lines; mesh: one point per color)" },
+      colors: { kind: "colors", min: 2, max: 5, default: ["sky-top", "sky-mid", "horizon", "glow"], help: "the ramp, low to high (contours: the last color draws the lines; mesh: one point per color; grooves: the disc ramps top to bottom over all but the last, which tints the grooves, e.g. [sun, sun-low, far])" },
       scale: num(0.2, 12, 2.2, "features across the canvas width"),
       warp: num(0, 2, 0.8, "how far the noise folds into itself"),
       octaves: int(1, 6, 4, "noise detail (each octave costs: see the cost line)"),
@@ -142,6 +196,16 @@ export const GL_PRIMITIVES: Primitive[] = [
       size: { ...num(0.4, 2.5, RAIN.size, "rain: drop and streak size (1: drops about 7 to 16 px across at 1080p)"), absent: "left out: 1 (rain only)" },
       streaks: { ...int(0, 48, RAIN.streaks, "rain: trails running down the glass"), absent: "left out: 30 (rain only)" },
       opacity: num(0, 1, 1, "opacity"),
+      x: g({ kind: "pos", axis: "x", default: "focus", help: "grooves: the disc's center" }),
+      y: g({ kind: "pos", axis: "y", default: { at: "horizon", d: -0.1 }, help: "grooves: the disc's center (on the horizon with bottom: \"horizon\" to set it)" }),
+      r: g(num(40, 600, 200, "grooves: the disc's radius, px")),
+      tilt: g(num(0, 0.6, 0, "grooves: the record tilted away: its height is 1 - tilt of its width")),
+      label: g({ kind: "color", default: "accent", help: "grooves: the label's color" }),
+      labelR: g(num(0, 0.5, 0.32, "grooves: the label's radius as a fraction of r (0: no label and no spindle hole)")),
+      grooves: g(int(8, 160, 48, "grooves: grooves across the radius; where they would be finer than about 2 output px they fade to an even tint (no moire)")),
+      tracks: g(int(0, 6, 4, "grooves: track gaps, bands of smooth vinyl at seeded radii")),
+      sheen: g(num(0, 1, 0.5, "grooves: the bow-tie highlight's strength (0: none)")),
+      sheenAngle: g(num(-180, 180, 35, "grooves: the direction the bow-tie runs through the center, degrees counterclockwise from the right")),
     },
     check: (p) => {
       const l = p.left
@@ -150,8 +214,9 @@ export const GL_PRIMITIVES: Primitive[] = [
     },
     elements: () => 2,
     // The blocking GL draw (in noise evaluations: the program's fixed
-    // shading over the whole canvas, its octaves over the band) and its
-    // bitmap: read back, decoded, painted over the canvas.
+    // shading over the whole canvas, its octaves over the band; grooves'
+    // shading over its disc's box) and its bitmap: read back, decoded,
+    // painted over the canvas.
     raster: (p) => COST.gl + COST.shaderEval * shaderEvals(p),
     example: { type: "shader", program: "warp", colors: ["sky-top", "sky-mid", "horizon", "glow"], scale: 2.4, warp: 0.9, octaves: 4, bottom: "horizon", feather: 160 },
     render: (p, e) => {
@@ -183,6 +248,7 @@ export const GL_PRIMITIVES: Primitive[] = [
         ...(p.program === "rain" ? { horizon: e.c.horizon, density: N(p.density ?? RAIN.density), size: N(p.size ?? RAIN.size), streaks: N(p.streaks ?? RAIN.streaks) } : {}),
         opacity: N(p.opacity),
       }
+      if (p.program === "grooves") job.disc = grooveDisc(p, e)
       return embed(e, e.gl(job))
     },
   },

@@ -35,6 +35,9 @@ node scripts/gl-determinism.cjs [scene ...]
 node scripts/verify-bakes.cjs [name ...] [--write]
                   # re-bake the shipped wallpapers and check them against their
                   # manifests (see "Determinism" below)
+NODE_PATH=<dir with playwright> node scripts/grooves-alias.cjs [N] [--seed S]
+                  # draw random grooves layers at 720p to 4K and fail unless
+                  # every size matches 4K on a 320x180 grid (no moire)
 python3 scripts/look-leaves.py [--check] [name ...]
                   # derive each look's apps/ leaves (helix, nvim, btop, starship)
                   # and its docs/examples/ app files (foot, helix, btop, starship,
@@ -331,7 +334,7 @@ relative to the first window on a 16:10 laptop and an ultrawide.
 
 **Counterweight.** `{ "mirror": "subject", "scale": 0..1 }` places a layer at
 the scene's subject (its first subject layer: sun, crescent, peak, spires,
-building or emblem) mirrored across the canvas center on that axis. `scale`
+building, emblem, or a shader with program `grooves`) mirrored across the canvas center on that axis. `scale`
 (default 1) is the share of the subject's distance from the center, so 0.5
 lands halfway. The subject itself cannot mirror, and a scene without one is
 refused. A counterweight moves with the subject when `composition` changes:
@@ -343,11 +346,13 @@ params at the default 1920x1080 output and checks two things:
 - **Bar band (an error).** A crisp layer drawn at opacity 0.5 or more whose
   box reaches above the bar's bottom plus a margin is refused. The boxed
   layers are `sun`, `crescent`, `emblem`, `peak`, `spires`, `building` and
-  `tree` (on a flat `y`), `birds` and `rings`. A building or tree on land is
+  `tree` (on a flat `y`), `birds`, `rings` and a `shader` with program
+  `grooves` (its disc: `r` wide, `r` (1 - `tilt`) tall a side). A building or tree on land is
   not checked (its height comes from the land drawn under it), and neither
   are land (ridges, lowpoly, dunes, waves, water, forest, cypresses,
   terrain3d), fields (sky, fill, glow, blob, stars, aurora, columns,
-  halftone, pattern, texture, shader, linework), `shadowed` and filters.
+  halftone, pattern, texture, any other shader, linework), `shadowed` and
+  filters.
 - **One window (a warning).** A subject whose body the one-window layout (a
   1/2 column at the left edge) mostly covers gets a warning in
   `lab.validateWallpaper`'s `warnings`. It never refuses the spec: a
@@ -366,6 +371,18 @@ out of the spec's hash when absent:
 ```json
 { "version": 1, "keepClear": { "bar": true, "margin": 0.05 }, "layers": [{ "type": "sky" }, { "type": "sun", "x": "open", "y": "thirds.tr" }] }
 ```
+
+Each primitive's `subject` in `lab.describeCatalog()` is a boolean: `true`
+for one that is always a focal subject (`sun`, `crescent`, `peak`,
+`spires`, `building`, `emblem`). `subjectWhen` is `null`, or
+`{ "param", "is" }` for a primitive that is a subject only when that param
+is one of `is`: a `shader` is a subject with `program: "grooves"` (the
+record sun) and not otherwise; the keep-clear rules and counterweights treat
+it as a subject like a sun. A param with `only: { "param",
+"is" }` exists under the same kind of condition (the grooves params), and
+`programs` lists each shader program's params and, for `grooves`, an
+example.
+
 
 `composition` is a top-level field: `"right"` (the default), `"left"` or
 `"center"`, the third of the output the focal subject sits in. scoot opens
@@ -455,8 +472,8 @@ covers them. scoot never runs them: the lab bakes them into the WebP.
 
 - **`shader`**: a field from a curated program. `warp` (domain-warped
   noise: smoke, silk, marble), `contours` (topographic lines over warped
-  noise), `mesh` (a gradient mesh: one soft point per color) and `rain`
-  (rain on glass, below). `colors` is a ramp of 2 to 5 roles; `scale`,
+  noise), `mesh` (a gradient mesh: one soft point per color), `rain`
+  (rain on glass, below) and `grooves` (the groove sun, below). `colors` is a ramp of 2 to 5 roles; `scale`,
   `warp`, `octaves`, `angle`, `stretch` and `contrast` shape it, `top`,
   `bottom` and `feather` limit it to a soft-edged band, and `left` and
   `right` clip it with hard edges. Raw GLSL is not accepted (a
@@ -481,6 +498,32 @@ covers them. scoot never runs them: the lab bakes them into the WebP.
   evaluation per pixel: 1 over the canvas, plus 6, 9 times `density` and
   0.25 per streak over its rectangle (a full-canvas rain at its maximum
   costs 7.9).
+- **`shader` program `grooves`**: the look's sun or moon as a vinyl record,
+  face on or tilted, a focal subject. The disc ramps top to bottom over
+  every color but the last, which tints the grooves (`["sun", "sun-low",
+  "far"]` is a start). Its own params, refused on any other program:
+
+  | Param | Type, range | Default | What |
+  |---|---|---|---|
+  | `x`, `y` | position | `focus`, `{ "at": "horizon", "d": -0.1 }` | the disc's center |
+  | `r` | number, 40 to 600 | 200 | radius, px |
+  | `tilt` | number, 0 to 0.6 | 0 | the record tilted away: its height is 1 - tilt of its width |
+  | `label` | color | `accent` | the label |
+  | `labelR` | number, 0 to 0.5 | 0.32 | the label's radius as a fraction of `r`; 0 is no label and no spindle hole |
+  | `grooves` | int, 8 to 160 | 48 | grooves across the radius |
+  | `tracks` | int, 0 to 6 | 4 | track gaps: bands of smooth vinyl at seeded radii |
+  | `sheen` | number, 0 to 1 | 0.5 | the bow-tie highlight (two bright wedges through the center) |
+  | `sheenAngle` | number, -180 to 180 | 35 | the direction the bow-tie runs, degrees counterclockwise from the right |
+
+  Set it into the horizon with `bottom: "horizon"` (the band clips it), or
+  paint land or water after it. Grooves finer than about 2 output px fade
+  to an even tint, so a fine record does not moire at 1080p: give the disc
+  about `r / 4` grooves or fewer to see them at 1080p (48 at `r` 200).
+  ```json
+  { "type": "shader", "program": "grooves", "x": "focus", "y": "horizon", "r": 210, "tilt": 0.12,
+    "colors": ["sun", "sun-low", "far"], "label": "accent", "labelR": 0.32, "grooves": 48,
+    "tracks": 4, "sheen": 0.55, "sheenAngle": 35, "bottom": "horizon" }
+  ```
 - **`terrain3d`**: a heightfield seen from a low camera: seeded land,
   flattened into `plains` near the camera and carved into a
   `valley` that runs toward `valleyAt` (the focus by default). `style` is
@@ -593,7 +636,10 @@ costs 0.22 per noise evaluation per pixel: its program's fixed shading
 (warp 9, contours 10, mesh 6 evaluations) over the canvas and its octaves
 (3 evaluations each for warp and contours, 2 for mesh) over the band it
 covers, so a full-canvas warp at 6 octaves costs 7.5 and leaves room for
-little else. A terrain costs 2 for its raster plus
+little else. `grooves` draws only its disc's box (2`r` by 2`r`(1 - `tilt`),
+cut to the band) and costs 8 evaluations over that box, nothing for
+octaves: a disc at `r` 200 costs 1.54 with its bitmap, the largest (`r`
+600) 2.5. A terrain costs 2 for its raster plus
 3.2e-5 per vertex and 5e-7 per vertex and noise evaluation (mountains
 and mesas: one per octave, twice with ridged noise; dunes: octaves plus 2;
 snowfield: one per octave),
@@ -811,7 +857,7 @@ after the looks' own scenes, `lab.presetScene(name)` returns one, and the
 File tab's **Generate wallpaper** menu offers them. Composing one into a
 look and exporting it is how it reaches scoot, as that look's WebP;
 `node scripts/wallpapers.cjs --scenes DIR` bakes each under afterglow and
-linen. [LOOKS.md](LOOKS.md#the-scene-library) describes the fifteen there today.
+linen. [LOOKS.md](LOOKS.md#the-scene-library) describes the sixteen there today.
 
 A typical session (WebMCP tool names in brackets):
 
@@ -1147,7 +1193,7 @@ src/critique/  the critique loop: metrics and kmeans (the image metrics, pure), 
 src/look-from-image.ts  lab.lookFromImage: decode, sample, build the look (tokens/from-image.ts: the generator)
 scripts/       wallpapers.cjs (rasterize scene specs), bake.cjs (the bake's browser, its
                fingerprint and GL drawing, shared), manifest.cjs (bake manifests),
-               verify-bakes.cjs, gl-determinism.cjs, raster-fuzz.cjs and
+               verify-bakes.cjs, gl-determinism.cjs, grooves-alias.cjs, raster-fuzz.cjs and
                raster-timing.cjs (the cost model's measurements), critique-calibrate.cjs
                (the image metrics' limits and timings), look-leaves.py (app
                files from a look's palette), check-nix-export.sh/.nix

@@ -6,7 +6,8 @@
 // wallpapers bake at in 16:9.
 //
 // Which layers have an estimate (BOXED): the subjects (sun, crescent,
-// emblem, peak, spires, building) and the crisp marks placed by a point
+// emblem, peak, spires, building, and a shader with program grooves,
+// which layerBox boxes by its disc outside this list) and the crisp marks placed by a point
 // (birds, rings, tree). A building or tree standing on land has no height
 // until the land layer under it is drawn (its line is seeded noise), so it
 // is boxed only when it stands on a flat `y`; the window check still uses
@@ -56,7 +57,8 @@ const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0)
 
 /** Half the width of a subject's body, design px (halos and glows left out): what the critique samples. */
 export function subjectHalf(layer: Params): number {
-  if (layer.type === "sun" || layer.type === "crescent") return n(layer.r)
+  // A shader is a subject only as the grooves disc (isSubject), whose r is its radius.
+  if (layer.type === "sun" || layer.type === "crescent" || layer.type === "shader") return n(layer.r)
   if (layer.type === "peak") return n(layer.width) / 2
   if (layer.type === "spires") return n(layer.spread) / 2 + n(layer.width) / 2
   // A cabin, pagoda or house is 60 to 70 px wide at size 1.
@@ -116,6 +118,13 @@ export function layerBox(layer: Params, comp: Composition, subject: { x: number;
     case "rings": {
       const r = n(layer.r) + Math.max(0, n(layer.count) - 1) * n(layer.step) + n(layer.width) / 2
       return box(x(layer.x), y(layer.y), r, r, r)
+    }
+    case "shader": {
+      // Only the grooves record is a body: its disc, r wide and r(1 - tilt) tall a side.
+      if (layer.program !== "grooves") return null
+      const r = n(layer.r)
+      const ry = r * (1 - n(layer.tilt))
+      return box(x(layer.x), y(layer.y), r, ry, ry)
     }
     case "tree": {
       const cx = x(layer.x)

@@ -20,7 +20,7 @@
 // code (CC BY-NC-SA 3.0 unless it says otherwise) and unlicensed article
 // code may be read for technique, never copied.
 
-export const PROGRAMS = ["warp", "contours", "mesh", "rain"] as const
+export const PROGRAMS = ["warp", "contours", "mesh", "rain", "grooves"] as const
 export type Program = (typeof PROGRAMS)[number]
 
 /**
@@ -41,6 +41,14 @@ export const PROGRAM_EVALS: Record<Program, { perOctave: number; fixed: number; 
   // lenses drawn) and every streak's test (perStreak). Measured on
   // SwiftShader (raster-fuzz rain_*): about 10% over the costliest.
   rain: { perOctave: 0, fixed: 1, area: 6, perDensity: 9, perStreak: 0.25 },
+  // No noise: the disc, its grooves, up to six track gaps and the sheen,
+  // over the disc's box only (the draw is scissored to it). Measured
+  // 2026-12-01 on SwiftShader (4 vCPU): a disc at r 600 with every track,
+  // 160 grooves and full sheen draws in 70 ms at 1080p against 45 ms at
+  // r 300, so about 53 ms per canvas of box: 5.7 evaluations at warp's
+  // 9.3 ms each (warp at 6 octaves, 27 evaluations, 285 ms, both less
+  // the 35 ms any draw spends whatever it covers). Priced above that.
+  grooves: { perOctave: 0, fixed: 8 },
 }
 
 export const PROGRAM_HELP: Record<Program, string> = {
@@ -48,6 +56,20 @@ export const PROGRAM_HELP: Record<Program, string> = {
   contours: "topographic lines over warped noise: the last color draws the lines (lines, lineWidth, warp, octaves)",
   mesh: "a gradient mesh: one soft point of each color, blended and warped (warp, contrast: how crisp the blend is)",
   rain: "rain on glass, clipped to a rectangle (top, bottom, left, right: the box of a scene3d window's glass, set:window.tl and set:window.br; fractions are priced by their area, an anchored edge as the whole axis): seeded still drops, each a small lens with a darker rim (the first color), a tinted body (the second) and a light highlight (the third, horizon by default) on the side away from the horizon, as a lens inverts the view, plus `streaks` trails that wobble and fade upward; transparent between them (density, size, streaks)",
+  grooves:
+    "the groove sun: a vinyl record as the sun or moon disc at x, y (radius r, tilt squashes it into an ellipse), ramping down the colors but the last, which tints the grooves; a label disc, a spindle hole, seeded track gaps and a bow-tie sheen (label, labelR, grooves, tracks, sheen, sheenAngle). A focal subject; bottom: \"horizon\" sets it into the horizon",
+}
+
+/**
+ * The shader params each program reads (beyond colors, the band and the
+ * opacity, which every program reads): what an agent sets for it.
+ */
+export const PROGRAM_PARAMS: Record<Program, readonly string[]> = {
+  warp: ["scale", "warp", "octaves", "angle", "stretch", "contrast"],
+  contours: ["scale", "warp", "octaves", "angle", "stretch", "contrast", "lines", "lineWidth"],
+  mesh: ["scale", "warp", "octaves", "angle", "stretch", "contrast"],
+  rain: ["left", "right", "density", "size", "streaks"],
+  grooves: ["x", "y", "r", "tilt", "label", "labelR", "grooves", "tracks", "sheen", "sheenAngle"],
 }
 
 /** The vertex shader: one triangle covering the canvas. */
@@ -287,6 +309,101 @@ vec4 shadeA(vec2 p) {
   }
   return acc;
 }`,
+  // The groove sun. Disc-local coordinates q (unit radius, the tilt undone)
+  // give the radius rho; everything else is a function of rho and the
+  // direction from the center, so the cost is flat per pixel (one track loop
+  // of constant bound, no noise). Anti-aliasing works in output px through
+  // the gradient of rho (its length, not fwidth's |dx| + |dy|, so the
+  // grooves fade at the same pitch in every direction and leave no diagonal
+  // cross): every edge is a one-px ramp, and the grooves fade to their mean
+  // between a pitch of 4 and 2 output px, so no size moires.
+  grooves: `
+uniform vec4 uDisc;
+uniform vec3 uLabel;
+uniform float uLabelR;
+uniform float uGrooves;
+uniform int uTracks;
+uniform float uSheen;
+uniform vec2 uSheenDir;
+
+// Ward's anisotropic lobe with the half vector leaning M off the disc's
+// normal toward the light: roughness AT across the grooves' direction (the
+// tangent), AB along the radius. Its peak (the half vector on the radius)
+// is normalized to 1.
+const float M = 0.55;
+const float HN = 0.8351647;
+const float AT = 0.2;
+const float AB = 1.0;
+const float WARD_PEAK = 0.7192;
+
+// How much of a px (aa wide, at x) the ring [c - w, c + w] covers: the box
+// filter of the ring, so its share of an area is the same at every size.
+float ring(float x, float c, float w, float aa) {
+  return clamp((min(x + 0.5 * aa, c + w) - max(x - 0.5 * aa, c - w)) / aa, 0.0, 1.0);
+}
+
+vec4 shadeA(vec2 p) {
+  vec2 d = p - uDisc.xy;
+  vec2 q = vec2(d.x, d.y / uDisc.w) / uDisc.z;
+  float rho = length(q);
+  // One output px in rho, whatever the direction.
+  float aa = max(length(vec2(dFdx(rho), dFdy(rho))), 1e-6);
+
+  // The disc ramps over the colors but the last, top to bottom on screen.
+  float t = clamp(d.y / (uDisc.z * uDisc.w) * 0.5 + 0.5, 0.0, 1.0);
+  vec3 base = rampN(t, uCount - 1);
+  vec3 ink = uColors[uCount - 1];
+
+  // The grooved band: from a run-out past the label to a smooth rim.
+  float inner = uLabelR + 0.05;
+  float outer = 0.965;
+  float band = clamp((rho - inner) / aa + 0.5, 0.0, 1.0) * clamp((outer - rho) / aa + 0.5, 0.0, 1.0);
+  // Track gaps: smooth vinyl at seeded radii, spread evenly with a jitter.
+  // Their width is the disc's, not the output's, so a small disc at 720p
+  // keeps the 4K picture's proportions (a gap narrower than a px dims).
+  float gap = 0.0;
+  for (int i = 0; i < 6; i++) {
+    if (i >= uTracks) break;
+    float at = inner + (outer - inner) * (float(i) + 1.0 + 0.5 * (hash01(ivec2(i, 433)) - 0.5)) / float(uTracks + 1);
+    gap = max(gap, ring(rho, at, 0.009, aa));
+  }
+  band *= 1.0 - gap;
+
+  // The grooves: a cosine of their phase (band-limited), faded to its mean
+  // where the pitch passes 4 output px and gone at 2.
+  float g = rho * uGrooves + float(pcg(uSeed) & 1023u) / 1024.0;
+  float vis = 1.0 - smoothstep(0.25, 0.5, aa * uGrooves);
+  float wave = cos(6.2831853 * g) * vis;
+  vec3 c = mix(base, ink, band * 0.15 * (0.5 + 0.5 * wave));
+
+  // The bow-tie: the lobe is brightest where the radius points along the
+  // light, so two wedges cross the center. Smooth vinyl (the gaps, the
+  // run-out, the label) scatters none of it, so the gaps cross the wedges
+  // as dark rings.
+  vec2 radial = rho > 1e-5 ? q / rho : vec2(1.0, 0.0);
+  vec2 tangent = vec2(-radial.y, radial.x);
+  float hT = M * dot(tangent, uSheenDir);
+  float hB = M * dot(radial, uSheenDir);
+  float ward = exp(-2.0 * (hT * hT / (AT * AT) + hB * hB / (AB * AB)) / (1.0 + HN)) / WARD_PEAK;
+  // Off the wedges the grooves turn their faces away and read darker; on
+  // them they lift toward the light.
+  c *= mix(1.0, mix(1.0 - 0.15 * uSheen, 1.0, ward), band);
+  vec3 lift = mix(uColors[0], vec3(1.0), 0.5);
+  c = mix(c, lift, clamp(uSheen * 0.55 * ward * band * (0.85 + 0.15 * wave), 0.0, 1.0));
+
+  // The label, a printed ring on it, and the spindle hole (labelR 0: none).
+  if (uLabelR > 0.0) {
+    float onLabel = clamp((uLabelR - rho) / aa + 0.5, 0.0, 1.0);
+    vec3 label = mix(uLabel, base, 0.12 * t);
+    label = mix(label, ink, 0.22 * ring(rho, 0.72 * uLabelR, 0.004, aa));
+    c = mix(c, label, onLabel);
+  }
+  float hole = uLabelR > 0.0 ? clamp((rho - 0.03) / aa + 0.5, 0.0, 1.0) : 1.0;
+  float disc = clamp((1.0 - rho) / aa + 0.5, 0.0, 1.0);
+  // Premultiplied, as the coverage path takes it.
+  float cov = disc * hole;
+  return vec4(c * cov, cov);
+}`,
 }
 
 const SHADER_MAIN = `
@@ -301,7 +418,7 @@ void main() {
   if (a <= 0.0) { outColor = vec4(0.0); return; }
 #endif
 #ifdef ALPHA
-  // A program with its own coverage (rain): premultiplied, transparent between its marks.
+  // A program with its own coverage (rain, grooves): premultiplied, transparent between its marks.
   vec4 s = shadeA(p);
   vec3 cs = s.rgb + s.a * (hash01(ivec2(gl_FragCoord.xy) + ivec2(7919, 104729)) - 0.5) / 255.0;
   outColor = vec4(clamp(cs, 0.0, s.a) * a, s.a * a);
@@ -315,6 +432,6 @@ void main() {
 
 /** One program's whole fragment shader (three.js adds the #version line). */
 export function fragmentSource(program: Program): string {
-  const defines = program === "contours" ? "#define DERIVATIVES\n" : program === "rain" ? "#define ALPHA\n" : ""
+  const defines = program === "contours" ? "#define DERIVATIVES\n" : program === "rain" ? "#define ALPHA\n" : program === "grooves" ? "#define DERIVATIVES\n#define ALPHA\n" : ""
   return defines + PRELUDE + SHADER_HEAD + BODIES[program] + SHADER_MAIN
 }

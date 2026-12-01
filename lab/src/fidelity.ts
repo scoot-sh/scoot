@@ -458,7 +458,11 @@ export const LAB_APPROXIMATIONS = [
   },
   {
     id: "gl-layers-on-a-gpu",
-    what: "A scene's shader, terrain3d and scene3d layers are drawn by the browser's WebGL. The shipped WebP is always baked in headless Chromium's SwiftShader (scripts/wallpapers.cjs); the live lab on a real GPU can differ from it in the last bit of a float (a level here and there; in a scene3d layer a shadow edge or a poster band's edge can move by a pixel; in a rain layer a drop's rim), which no eye sees and which never reaches scoot.",
+    what: "A scene's shader, terrain3d and scene3d layers are drawn by the browser's WebGL. The shipped WebP is always baked in headless Chromium's SwiftShader (scripts/wallpapers.cjs); the live lab on a real GPU can differ from it in the last bit of a float (a level here and there; in a scene3d layer a shadow edge or a poster band's edge can move by a pixel; in a rain layer a drop's rim), which no eye sees and which never reaches scoot. The contours and grooves programs also read screen-space derivatives, which a GPU may take per pixel where SwiftShader takes them per 2x2 quad: their anti-aliased edges can differ by a fraction of a pixel.",
+  },
+  {
+    id: "grooves-at-the-bake-size",
+    what: "A grooves layer (the groove sun) fades each groove to its mean where its pitch passes 4 output px, so the lab draws it for the page's own output size. scoot loads the 2560x1440 bake, scaled to the output by scootbg (lanczos3): on a 4K output the finest grooves the lab still shows are already an even tint in the bake, and at 1080p the scaling averages grooves the lab would have faded. The disc, its label, track gaps and bow-tie sheen match at every size (scripts/grooves-alias.cjs checks it).",
   },
   {
     id: "filter-layers-in-the-browser",

@@ -432,7 +432,7 @@ export async function critique(slot: unknown = "a"): Promise<Critique | Fail> {
     const s = subjectShown(p, coveredBy)
     return { type: p.type, x: p.x, y: p.y, visible: s.visible, shown: s.shown, covered_by: s.covered_by, hidden_in: layouts.filter((l) => !l.subjects[i]!.visible).map((l) => l.name) }
   })
-  if (spec && !subjects.length) issues.push("wallpaper: the scene has no focal subject (sun, crescent, peak, spires or building)")
+  if (spec && !subjects.length) issues.push("wallpaper: the scene has no focal subject (sun, crescent, peak, spires, building, or a shader with program grooves: the record sun)")
   const checked = spec ? validateSpec(spec) : null
   const side = checked?.spec?.composition ?? "right"
   for (const sub of subjects)

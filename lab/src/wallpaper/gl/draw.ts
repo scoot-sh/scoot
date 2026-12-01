@@ -20,14 +20,16 @@ import {
   PerspectiveCamera,
   RawShaderMaterial,
   Scene,
+  Vector2,
   Vector3,
+  Vector4,
   WebGLRenderer,
   type IUniform,
 } from "three"
 import { FULLSCREEN_VERTEX, PRELUDE, fragmentSource, type Program } from "./programs.ts"
 import { pitchFor, terrainMesh } from "./terrain.ts"
 import { HEIGHT_FOG_GLSL } from "./fog.ts"
-import type { GlJob, ShaderJob, TerrainJob } from "./jobs.ts"
+import { discRect, type GlJob, type ShaderJob, type TerrainJob } from "./jobs.ts"
 import { dropScene3d, drawScene3d } from "./scene3d/draw.ts"
 
 /** The encoding of a job's bitmap: lossy WebP at this quality, alpha kept (lossless). */
@@ -120,6 +122,7 @@ function shaderMaterial(program: Program): RawShaderMaterial {
   if (!m) {
     const uniforms: Record<string, IUniform> = {}
     for (const k of ["uSeed", "uRes", "uK", "uW", "uH", "uColors", "uCount", "uScale", "uWarp", "uOctaves", "uRot", "uContrast", "uLines", "uLineWidth", "uTop", "uBottom", "uFeather", "uLeft", "uRight", "uHorizon", "uDensity", "uDropSize", "uStreaks", "uOpacity"]) uniforms[k] = { value: 0 }
+    if (program === "grooves") for (const k of ["uDisc", "uLabel", "uLabelR", "uGrooves", "uTracks", "uSheen", "uSheenDir"]) uniforms[k] = { value: 0 }
     m = new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: FULLSCREEN_VERTEX, fragmentShader: fragmentSource(program), uniforms, depthTest: false, depthWrite: false, transparent: false })
     shaderMaterials.set(program, m)
   }
@@ -127,6 +130,9 @@ function shaderMaterial(program: Program): RawShaderMaterial {
 }
 
 function drawShader(r: WebGLRenderer, job: ShaderJob) {
+  // grooves draws only its disc's box (scissored), and nothing without a disc on the output.
+  const rect = job.program === "grooves" ? discRect(job) : null
+  if (job.program === "grooves" && !rect) return
   const m = shaderMaterial(job.program)
   const colors = new Float32Array(15)
   job.colors.slice(0, 5).forEach((c, i) => colors.set(rgb(c), i * 3))
@@ -159,6 +165,18 @@ function drawShader(r: WebGLRenderer, job: ShaderJob) {
   set("uDropSize", job.size ?? 1)
   set("uStreaks", job.streaks ?? 0)
   set("uOpacity", job.opacity)
+  if (job.disc) {
+    const d = job.disc
+    const a = (d.sheenAngle * Math.PI) / 180
+    set("uDisc", new Vector4(d.x, d.y, d.r, 1 - d.tilt))
+    set("uLabel", vec(d.label))
+    set("uLabelR", d.labelR)
+    set("uGrooves", d.grooves)
+    set("uTracks", d.tracks)
+    set("uSheen", d.sheen)
+    // Counterclockwise on screen, in the shader's y-down design space.
+    set("uSheenDir", new Vector2(Math.cos(a), -Math.sin(a)))
+  }
   if (!triangle) {
     triangle = new BufferGeometry()
     triangle.setAttribute("position", new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3))
@@ -167,7 +185,16 @@ function drawShader(r: WebGLRenderer, job: ShaderJob) {
   mesh.frustumCulled = false
   const scene = new Scene()
   scene.add(mesh)
-  r.render(scene, new OrthographicCamera(-1, 1, 1, -1, 0, 1))
+  if (rect) {
+    // GL's scissor counts y up from the bottom.
+    r.setScissor(rect.x, job.h - rect.y - rect.h, rect.w, rect.h)
+    r.setScissorTest(true)
+  }
+  try {
+    r.render(scene, new OrthographicCamera(-1, 1, 1, -1, 0, 1))
+  } finally {
+    if (rect) r.setScissorTest(false)
+  }
 }
 
 const TERRAIN_VERTEX = `
@@ -507,7 +534,12 @@ function drawAt(r: WebGLRenderer, job: GlJob) {
 
 /** A tiny job that compiles the same programs as `job` (a scene3d one: a bare desk, which still runs the shadow pass). */
 function warmup(job: GlJob): GlJob {
-  if (job.kind === "shader") return { ...job, w: 4, h: 4 }
+  if (job.kind === "shader") {
+    // A grooves disc moved onto the tiny canvas, so the scissor never skips the draw that should compile it.
+    const small: ShaderJob = { ...job, w: 4, h: 4 }
+    if (job.disc) Object.assign(small, { top: 0, bottom: job.H, disc: { ...job.disc, x: job.W / 2, y: job.H / 2, r: job.W } })
+    return small
+  }
   if (job.kind === "terrain3d") return { ...job, w: 4, h: 4, detail: 2 }
   const desk = { x: 0, z: 0, w: 0.4, d: 0.3, y: 0.75, thick: 0.03, grain: 0, legs: false }
   return { ...job, w: 4, h: 4, anchorX: null, model: { ...job.model, nodes: [], subject: -1, set: { desk, wall: null, floor: false, window: null }, key: { from: "angle", azimuth: 0, elevation: 45 } }, colors: { ...job.colors, nodes: [] } }
