@@ -8,7 +8,7 @@ Research only. Nothing was built or run.
 - **Spec** (`lab/src/wallpaper/spec.ts`) is version 1 JSON: `seed`, `grain`, `horizon`, `composition` (left, center or right third), `pin` (role to hex), and up to 24 `layers` of catalog primitives (`catalog.ts`, about 30 types).
   - Colors are palette roles or `{mix:[role,role],t}`.
   - Positions are fractions or the anchors `focus`, `horizon` and `bar`.
-  - The validator never throws. It refuses prototype keys, fills defaults and enforces caps: 40k elements, 7 MB of markup, 12 filtered layers, 2 water layers and **2 GL layers**.
+  - The validator never throws. It refuses prototype keys, fills defaults and enforces caps: 40k elements, 7 MB of markup, 12 filtered layers, 2 water layers and **3 GL layers** (2 before #1034).
   - It also enforces a **raster budget of 8.5 full-canvas blur passes** (`cost.ts`, calibrated by `scripts/raster-fuzz.cjs`, worst case measured at about 1.18x the budget).
 - **The GL layers** are `shader` (four curated GLSL programs, no raw GLSL) and `terrain3d`, a JS heightfield in `gl/terrain.ts` drawn by a raw-GLSL `RawShaderMaterial` in `gl/draw.ts`.
   - Each GL layer is a separate full-output bitmap. It is encoded as WebP (q 0.95) and embedded in the SVG as a data URL in z-order (`gl/jobs.ts`, `GlSource`).

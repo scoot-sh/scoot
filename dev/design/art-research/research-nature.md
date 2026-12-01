@@ -17,7 +17,7 @@ and the design direction in `dev/handoff/2026-11-29-design-push.md`.
   seeded heightfield mesh (fbm mixed with ridged noise, plains, a valley) drawn
   with three.js `RawShaderMaterial` under a `PerspectiveCamera`. It has
   `solid`, `wireframe` and `contour` styles, fog and one directional light.
-- **Hard budget.** A scene may hold at most 2 GL layers (`LIMITS.gl`), and its
+- **Hard budget.** A scene may hold at most 3 GL layers (`LIMITS.gl`, 2 before #1034), and its
   raster cost is capped at 8.5 full-canvas passes. A shader layer costs
   `1.4 + 0.22 × (fixed evals over the canvas + perOctave × octaves × band
   fraction)`. That leaves roughly **20–25 noise evaluations per pixel** for one

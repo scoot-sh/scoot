@@ -17,7 +17,7 @@ From `dev/design/art-research/research-pipeline.md` (branch `research/art-concep
 - `lab/scripts/gl-determinism.cjs` exists but is not in CI; nothing records which toolchain produced a shipped WebP, and the spec hash names a file whose bytes can change under it.
 - `lab/src/wallpaper/prims.ts` `pine(..., r = Math.random)` is a latent determinism hazard.
 - Agents compose once and read `lab_critique`; there is no preview, no image metric for busyness or thumbnail read, and no sweep.
-- Each GL layer round-trips through readback, WebP and a base64 data URL, which caps a scene at two GL layers and costs ~33 MB per layer at 4K.
+- Each GL layer round-trips through readback, WebP and a base64 data URL, which caps a scene at three GL layers (`LIMITS.gl`; two before #1034) and costs ~33 MB per layer at 4K.
 - One scene is one wallpaper: no light/dark, time-of-day or season variants, and no per-aspect bakes.
 
 ## What to do
@@ -42,7 +42,7 @@ One PR each, in order:
 | 4 | Bounded bake time and memory | **partly merged, #1057**: `--max-ms` kill, `--max-mb` budget, manifest `memory`, GL draw chain unstuck. The rest is in `bake-gl-composite` |
 | 5 | Variant sets + scootbg | **not built**: design settled in `scene-variants` |
 | 6 | Per-output aspect matrix | **not started**: `scene-aspect-matrix` |
-| 7 | CC0 asset intake | **PR #1046 open, review-clean** (six rounds incl. a security pass), waiting only on CI at head `e2f917a4` (branch `claude/scene-pipeline-lab-e9xu0v-assets`). Next: when CI is green, rebase on main if `lab/` moved, re-run `pnpm --dir lab test` and `check-assets.mjs`, merge. Follow-up: `asset-intake-worker-timeout` |
+| 7 | CC0 asset intake | **merged, #1046** (`bc3b3447`): `lab/assets/manifest.json` with a JSON Schema, `asset-intake.mjs`, `check-assets.mjs` in the lab job, `assetById` in `lab/src/assets/index.ts`. Follow-ups: `asset-intake-worker-timeout`, `lab-export-and-gate-followups` (bundle gate for `.glb`, NOTICE wording, look scene scan) |
 
 Close this entry when #1046 merges. The remaining work lives in the linked entries.
 

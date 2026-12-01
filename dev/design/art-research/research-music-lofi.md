@@ -18,7 +18,7 @@ props an agent places in a lit 3D still that the lab bakes to WebP.
   `preserveDrawingBuffer`, fixed MSAA, one shared context, and no clock or
   `Math.random`. Their bitmaps embed between the SVG layers in z-order, and
   the terrain's sky is transparent, so earlier layers show through it.
-  Limits: at most 2 GL layers (`LIMITS.gl`), a raster budget of 8.5
+  Limits: at most 3 GL layers (`LIMITS.gl`, 2 before #1034), a raster budget of 8.5
   full-canvas passes (`LIMITS.raster`), a 2 s raster ceiling, and a bake at
   2560x1440 with a 3840x2160 variant. The lab ships no raw GLSL: programs
   come from a curated list, because the validator cannot bound the cost of
@@ -332,14 +332,14 @@ looping toward the deck, and a mug with a thin steam wisp. Cool `sky-mid`
 ambient from the window, warm `glow` from the lamp: a two-temperature
 still.
 - **Technique**: `still` + `shader(program: "rain")` clipped to the window
-  rect (the 2 GL layers), then SVG `glow` at `prop:lamp` and a `wisp` at
+  rect (2 of the 3 GL layers), then SVG `glow` at `prop:lamp` and a `wisp` at
   `prop:mug.steam`. The city is existing `building` / `ridges` /
   `stars` layers *before* the still.
 - **JSON**: lamp `kind/color/reach`; rain `density, size, streaks`;
   deck `vu` levels; cassette `played`; headphones `pose`; window
   `mullions`.
 - **Suits**: Nocturne, Graphite (cool), Hearth (warm lamp dominant).
-- **Cost/risks**: 2 GL layers, the max. The rain program costs about a
+- **Cost/risks**: 2 of the 3 GL layers. The rain program costs about a
   caustics shader over the window share only. Risk: the light pool can
   overexpose under the lamp, so clamp the sum before `bands`. Risk: busy
   rain behind windows, so keep it sparse by default and check
