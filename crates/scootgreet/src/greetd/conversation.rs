@@ -1,0 +1,401 @@
+//! The greetd conversation as a pure state machine: responses in, the next
+//! step out. No I/O and no clock of its own (the caller passes `now`), so
+//! every order of responses, and the retry delay, is testable without a
+//! socket or a sleep. The headless `scootgreet login` drives it today; the
+//! graphical greeter drives the same machine later.
+//!
+//! **The cancel discipline.** greetd 0.10.3 keeps a session under
+//! configuration until someone cancels it: an EOF on the greeter's
+//! connection returns without a cancel (`greetd/src/server.rs:73`), a
+//! failed session's last message stays cached (`session/interface.rs:159-165`),
+//! and the next `create_session` then fails with "a session is already being
+//! configured" (`context.rs:185-186`). So this machine sends
+//! `cancel_session` before every `create_session` (which covers the first
+//! one after a connect or a reconnect) and after every `error` response.
+//! Cancelling with nothing pending is a no-op returning `success`
+//! (`context.rs:224-230`).
+//!
+//! **The start invariant.** `start_session` is sent from one place only:
+//! the `success` that ends authentication (the answer to `create_session`
+//! or to a `post_auth_message_response`). greetd starts a session only once
+//! `start_session` has succeeded and the greeter has exited
+//! (`context.rs:270-299,338-371`), so a client that dies at any earlier
+//! step leaves no session behind, only a configuring one the next client
+//! cancels.
+//!
+//! **The retry delay.** After each `auth_error` the next [`begin`] waits:
+//! 1 s after the first failure, doubling to a cap of 16 s
+//! ([`retry_delay`]). PAM still owns lockout (`pam_faillock`) and its own
+//! failure delay; this is a floor every client of this machine inherits,
+//! so a script or a UI bug answering in a loop cannot hammer PAM. It is
+//! not a security boundary: any process running as the greeter user can
+//! talk to greetd directly.
+//!
+//! [`begin`]: Conversation::begin
+
+use std::time::{Duration, Instant};
+
+use super::frame::{ErrorType, MessageKind, Request, Response};
+
+#[cfg(test)]
+mod tests;
+
+/// The first retry delay after an `auth_error`.
+pub const RETRY_BASE: Duration = Duration::from_secs(1);
+/// The longest retry delay.
+pub const RETRY_CAP: Duration = Duration::from_secs(16);
+
+/// How long to wait before the next attempt after `failures` consecutive
+/// `auth_error`s: 0 for none, then 1 s, 2 s, 4 s, 8 s and 16 s from then on.
+pub fn retry_delay(failures: u32) -> Duration {
+    match failures {
+        0 => Duration::ZERO,
+        n => {
+            // 2^(n-1) seconds, saturating well before any overflow.
+            let shift = (n - 1).min(4);
+            RETRY_BASE.saturating_mul(1 << shift).min(RETRY_CAP)
+        }
+    }
+}
+
+/// Who to log in, and the session to start once authenticated.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Login {
+    pub username: String,
+    /// `start_session`'s `cmd`. greetd joins it with spaces and runs it
+    /// with `/bin/sh -c "exec …"` (`session/worker.rs:228-235,267-272`).
+    pub cmd: Vec<String>,
+    /// `start_session`'s `env`, `NAME=value` each.
+    pub env: Vec<String>,
+}
+
+/// What the caller does next.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Next<'a> {
+    /// Send this request, then pass greetd's response to
+    /// [`Conversation::on_response`].
+    Send(Request<'a>),
+    /// PAM asks a question. Send the answer as a `secret::AnswerFrame` and
+    /// call [`Conversation::answer_sent`], or call [`Conversation::abort`]
+    /// when there is no answer. `echo` is false for a `secret` prompt.
+    Ask { echo: bool, prompt: &'a str },
+    /// PAM says something (`error` true for an error message). Show it,
+    /// then call [`Conversation::acknowledged`].
+    Notice { error: bool, text: &'a str },
+    /// An answer was sent: read greetd's response.
+    Await,
+    /// The credentials were refused (`auth_error`), and the session has
+    /// been cancelled. Call [`Conversation::begin`] to try again; it may
+    /// answer [`Next::Wait`] first.
+    Rejected { description: &'a str },
+    /// Too soon after a refusal: call [`Conversation::begin`] again at or
+    /// after this instant.
+    Wait(Instant),
+    /// `start_session` succeeded. The greeter exits now; greetd starts the
+    /// session once it has.
+    Started,
+    /// The login cannot go on.
+    Failed(Failure<'a>),
+}
+
+/// Why a conversation failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Failure<'a> {
+    pub reason: Reason<'a>,
+    /// Whether greetd has confirmed a `cancel_session` since the last
+    /// `create_session`. When false (a protocol error mid-conversation),
+    /// the caller reconnects and cancels before giving up, so it never
+    /// leaves a configuring session behind.
+    pub cancelled: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reason<'a> {
+    /// greetd answered `error` (or an `error_type` this client does not
+    /// know) while authenticating. Its description.
+    Greetd(&'a str),
+    /// `start_session` failed. greetd's description.
+    StartFailed(&'a str),
+    /// `cancel_session` itself failed. greetd's description.
+    CancelFailed(&'a str),
+    /// A response that does not fit the conversation (an unknown message
+    /// kind, a prompt after `start_session`, a response with nothing
+    /// asked).
+    Protocol(&'static str),
+    /// The caller had no answer for a prompt.
+    Aborted,
+    /// The caller called a method in a state that does not take it: a bug
+    /// in the driver, reported rather than panicked on.
+    Misuse(&'static str),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum State {
+    /// Nothing under configuration (never started, or cancelled after a
+    /// refusal).
+    Idle,
+    /// `cancel_session` sent; what follows its `success`.
+    Cancelling(AfterCancel),
+    /// `create_session`, an answer or an acknowledgement sent: greetd
+    /// answers with the next message, `success` or an error.
+    Authenticating,
+    /// A `visible` or `secret` prompt is waiting for the caller's answer.
+    Asking,
+    /// An `info` or `error` message is waiting to be acknowledged.
+    Noticing,
+    /// `start_session` sent.
+    Starting,
+    /// Terminal: the session is scheduled.
+    Started,
+    /// Terminal.
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AfterCancel {
+    /// Send `create_session`.
+    Create,
+    /// Report the `auth_error` held in `message`, back in `Idle`.
+    Reject,
+    /// Fail for this reason (`Greetd` and `StartFailed` read `message`).
+    Fail(Failed),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Failed {
+    Greetd,
+    Start,
+    Protocol(&'static str),
+    Aborted,
+}
+
+/// One login's conversation with greetd.
+#[derive(Debug)]
+pub struct Conversation {
+    login: Login,
+    state: State,
+    /// Consecutive `auth_error`s, for the retry delay.
+    failures: u32,
+    /// No new attempt before this.
+    retry_at: Option<Instant>,
+    /// greetd's last error description, kept across the cancel that follows
+    /// it. Reused, so a retry loop does not allocate per attempt.
+    message: String,
+}
+
+impl Conversation {
+    pub fn new(login: Login) -> Self {
+        Self {
+            login,
+            state: State::Idle,
+            failures: 0,
+            retry_at: None,
+            message: String::new(),
+        }
+    }
+
+    /// Starts (or, after [`Next::Rejected`], restarts) the login: always
+    /// `cancel_session` first, then `create_session`. Before the retry delay
+    /// has passed, answers [`Next::Wait`] and changes nothing.
+    pub fn begin(&mut self, now: Instant) -> Next<'_> {
+        if self.state != State::Idle {
+            return self.misuse("begin outside Idle");
+        }
+        if let Some(at) = self.retry_at
+            && now < at
+        {
+            return Next::Wait(at);
+        }
+        self.state = State::Cancelling(AfterCancel::Create);
+        Next::Send(Request::CancelSession)
+    }
+
+    /// The answer to an `Ask` has been written to greetd.
+    pub fn answer_sent(&mut self) -> Next<'_> {
+        if self.state != State::Asking {
+            return self.misuse("answer_sent without a prompt");
+        }
+        self.state = State::Authenticating;
+        Next::Await
+    }
+
+    /// The `Notice` has been shown: acknowledge it to greetd.
+    pub fn acknowledged(&mut self) -> Next<'_> {
+        if self.state != State::Noticing {
+            return self.misuse("acknowledged without a message");
+        }
+        self.state = State::Authenticating;
+        Next::Send(Request::Acknowledge)
+    }
+
+    /// The caller cannot answer (no more answers, the user pressed
+    /// Escape). Cancels whatever is configured, then fails.
+    pub fn abort(&mut self) -> Next<'_> {
+        match self.state {
+            State::Asking | State::Noticing => {
+                self.state = State::Cancelling(AfterCancel::Fail(Failed::Aborted));
+                Next::Send(Request::CancelSession)
+            }
+            State::Idle => {
+                self.state = State::Failed;
+                Next::Failed(Failure {
+                    reason: Reason::Aborted,
+                    cancelled: true,
+                })
+            }
+            _ => self.misuse("abort while a request is in flight"),
+        }
+    }
+
+    /// greetd's response to the request last sent.
+    pub fn on_response<'a>(&'a mut self, response: &'a Response, now: Instant) -> Next<'a> {
+        match self.state {
+            State::Cancelling(after) => self.on_cancelled(after, response),
+            State::Authenticating => self.on_authenticating(response, now),
+            State::Starting => match response {
+                Response::Success => {
+                    self.state = State::Started;
+                    Next::Started
+                }
+                Response::Error { description, .. } => {
+                    self.cancel_then_fail(Failed::Start, description)
+                }
+                Response::AuthMessage { .. } => {
+                    self.cancel_then_fail(Failed::Protocol("a prompt after start_session"), "")
+                }
+            },
+            State::Idle | State::Asking | State::Noticing | State::Started | State::Failed => {
+                // Nothing was asked: whatever greetd thinks is configured is
+                // unknown here, so the caller must reconnect and cancel.
+                self.state = State::Failed;
+                Next::Failed(Failure {
+                    reason: Reason::Protocol("a response with no request outstanding"),
+                    cancelled: false,
+                })
+            }
+        }
+    }
+
+    fn on_authenticating<'a>(&'a mut self, response: &'a Response, now: Instant) -> Next<'a> {
+        match response {
+            // The one path to `start_session`: authentication succeeded.
+            Response::Success => {
+                self.state = State::Starting;
+                Next::Send(Request::StartSession {
+                    cmd: &self.login.cmd,
+                    env: &self.login.env,
+                })
+            }
+            Response::AuthMessage {
+                auth_message_type,
+                auth_message,
+            } => match auth_message_type {
+                MessageKind::Visible | MessageKind::Secret => {
+                    self.state = State::Asking;
+                    Next::Ask {
+                        echo: *auth_message_type == MessageKind::Visible,
+                        prompt: auth_message,
+                    }
+                }
+                MessageKind::Info | MessageKind::Error => {
+                    self.state = State::Noticing;
+                    Next::Notice {
+                        error: *auth_message_type == MessageKind::Error,
+                        text: auth_message,
+                    }
+                }
+                MessageKind::Unknown => {
+                    self.cancel_then_fail(Failed::Protocol("an unknown auth message type"), "")
+                }
+            },
+            Response::Error {
+                error_type: ErrorType::AuthError,
+                description,
+            } => {
+                self.failures = self.failures.saturating_add(1);
+                self.retry_at = now.checked_add(retry_delay(self.failures));
+                self.keep(description);
+                self.state = State::Cancelling(AfterCancel::Reject);
+                Next::Send(Request::CancelSession)
+            }
+            Response::Error {
+                error_type: ErrorType::Error | ErrorType::Unknown,
+                description,
+            } => self.cancel_then_fail(Failed::Greetd, description),
+        }
+    }
+
+    fn on_cancelled<'a>(&'a mut self, after: AfterCancel, response: &'a Response) -> Next<'a> {
+        match response {
+            Response::Success => {}
+            Response::Error { description, .. } => {
+                self.state = State::Failed;
+                return Next::Failed(Failure {
+                    reason: Reason::CancelFailed(description),
+                    cancelled: false,
+                });
+            }
+            Response::AuthMessage { .. } => {
+                self.state = State::Failed;
+                return Next::Failed(Failure {
+                    reason: Reason::Protocol("a prompt in answer to cancel_session"),
+                    cancelled: false,
+                });
+            }
+        }
+        match after {
+            AfterCancel::Create => {
+                self.state = State::Authenticating;
+                Next::Send(Request::CreateSession {
+                    username: &self.login.username,
+                })
+            }
+            AfterCancel::Reject => {
+                self.state = State::Idle;
+                Next::Rejected {
+                    description: &self.message,
+                }
+            }
+            AfterCancel::Fail(failed) => {
+                self.state = State::Failed;
+                let reason = match failed {
+                    Failed::Greetd => Reason::Greetd(&self.message),
+                    Failed::Start => Reason::StartFailed(&self.message),
+                    Failed::Protocol(why) => Reason::Protocol(why),
+                    Failed::Aborted => Reason::Aborted,
+                };
+                Next::Failed(Failure {
+                    reason,
+                    cancelled: true,
+                })
+            }
+        }
+    }
+
+    fn cancel_then_fail(&mut self, failed: Failed, description: &str) -> Next<'_> {
+        self.keep(description);
+        self.state = State::Cancelling(AfterCancel::Fail(failed));
+        Next::Send(Request::CancelSession)
+    }
+
+    fn keep(&mut self, description: &str) {
+        self.message.clear();
+        self.message.push_str(description);
+    }
+
+    fn misuse(&mut self, why: &'static str) -> Next<'_> {
+        // A driver bug: what is configured in greetd is unknown, so the
+        // caller reconnects and cancels.
+        self.state = State::Failed;
+        Next::Failed(Failure {
+            reason: Reason::Misuse(why),
+            cancelled: false,
+        })
+    }
+
+    /// Consecutive `auth_error`s so far.
+    #[cfg(test)]
+    pub fn failures(&self) -> u32 {
+        self.failures
+    }
+}

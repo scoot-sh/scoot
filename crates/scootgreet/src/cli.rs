@@ -1,0 +1,187 @@
+//! The command line: `scootgreet login --user USER [--session NAME]
+//! [--answers-fd N]`, plus `--help` and `--version`.
+//!
+//! Anything else is a loud error (exit 2). A value flag takes its value
+//! attached (`--user=alice`) or as the next argument (`--user alice`).
+//! **No answer is ever taken from argv**: argv is readable by every local
+//! user through `/proc/PID/cmdline`, and a `visible` answer can be an OTP.
+//! A flag that looks like one (`--password`, `--answer`, …) is refused
+//! with a pointer to stdin.
+
+use std::fmt;
+
+#[cfg(test)]
+mod tests;
+
+pub const HELP: &str = "\
+scootgreet: a greeter for greetd
+
+Usage:
+  scootgreet login --user USER [--session NAME] [--answers-fd N]
+  scootgreet --help | --version
+
+login   Log USER in through greetd ($GREETD_SOCK), headless. Every PAM
+        prompt is answered with the next line of stdin, or of file
+        descriptor N with --answers-fd. Answers are never accepted on
+        the command line. Exits 0 once greetd has the session; greetd
+        starts it after this process exits.
+
+Options:
+  --user USER       the account to log in (required)
+  --session NAME    the session to start: wayland-sessions/NAME.desktop
+                    under $XDG_DATA_DIRS (default: scoot)
+  --answers-fd N    read answers from file descriptor N, not stdin
+  -h, --help        this text
+  -V, --version     the version
+
+Exit status: 0 the session is started; 1 the login failed (refused with no
+answers left, or greetd said no); 2 a usage or setup error.
+
+Docs: https://www.scoot.sh/scootgreet/login/
+";
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Command {
+    Help,
+    Version,
+    Login(LoginArgs),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct LoginArgs {
+    pub user: String,
+    pub session: Option<String>,
+    pub answers_fd: Option<u32>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error {
+    NoCommand,
+    /// A word that is not `login`. Not echoed: it could be an answer
+    /// typed in the wrong place.
+    UnknownCommand,
+    UnknownFlag(String),
+    /// A word that is not a flag. Not echoed, for the same reason.
+    Positional,
+    /// A flag that would carry an answer on argv.
+    AnswerOnArgv(String),
+    MissingValue(&'static str),
+    Repeated(&'static str),
+    BadFd(String),
+    NoUser,
+    EmptyUser,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoCommand => write!(f, "no command; try `scootgreet --help`"),
+            Self::UnknownCommand => write!(f, "unknown command; the command is `login`"),
+            Self::Positional => write!(
+                f,
+                "unexpected argument (not shown); login takes only flags, and answers go on \
+                 stdin or --answers-fd"
+            ),
+            Self::UnknownFlag(flag) => write!(
+                f,
+                "unknown flag `{flag}`; login takes --user, --session and --answers-fd"
+            ),
+            Self::AnswerOnArgv(flag) => write!(
+                f,
+                "`{flag}`: answers are never taken on the command line (any local user can \
+                 read it); give them one per line on stdin or --answers-fd"
+            ),
+            Self::MissingValue(flag) => write!(f, "{flag} needs a value"),
+            Self::Repeated(flag) => write!(f, "{flag} given twice"),
+            Self::BadFd(value) => write!(f, "--answers-fd `{value}` is not a file descriptor"),
+            Self::NoUser => write!(f, "login needs --user USER"),
+            Self::EmptyUser => write!(f, "--user is empty"),
+        }
+    }
+}
+
+/// Flags refused because they would put an answer in argv. The check is a
+/// prefix match on the flag's name, so `--password=x` and `--pass x` both
+/// land here, and the value is never echoed.
+const ANSWER_FLAGS: [&str; 6] = [
+    "--pass", "--answer", "--secret", "--otp", "--pin", "--token",
+];
+
+/// Parses argv (`argv[0]` included).
+pub fn parse(argv: &[String]) -> Result<Command, Error> {
+    let mut args = argv.iter().skip(1).map(String::as_str);
+    let command = match args.next() {
+        None => return Err(Error::NoCommand),
+        Some("-h" | "--help") => return Ok(Command::Help),
+        Some("-V" | "--version") => return Ok(Command::Version),
+        Some("login") => "login",
+        Some(other) if other.starts_with('-') => return Err(flag_error(other)),
+        Some(_) => return Err(Error::UnknownCommand),
+    };
+    debug_assert_eq!(command, "login");
+    let mut user = None;
+    let mut session = None;
+    let mut answers_fd = None;
+    while let Some(arg) = args.next() {
+        let (name, attached) = match arg.split_once('=') {
+            Some((name, value)) if name.starts_with("--") => (name, Some(value)),
+            _ => (arg, None),
+        };
+        let mut value = |flag: &'static str| -> Result<String, Error> {
+            match attached {
+                Some(value) => Ok(value.to_owned()),
+                None => args
+                    .next()
+                    .map(str::to_owned)
+                    .ok_or(Error::MissingValue(flag)),
+            }
+        };
+        match name {
+            "-h" | "--help" => return Ok(Command::Help),
+            "--user" => set(&mut user, value("--user")?, "--user")?,
+            "--session" => set(&mut session, value("--session")?, "--session")?,
+            "--answers-fd" => {
+                let raw = value("--answers-fd")?;
+                let fd = parse_fd(&raw)?;
+                set(&mut answers_fd, fd, "--answers-fd")?;
+            }
+            other if other.starts_with('-') => return Err(flag_error(other)),
+            _ => return Err(Error::Positional),
+        }
+    }
+    let user = user.ok_or(Error::NoUser)?;
+    if user.is_empty() {
+        return Err(Error::EmptyUser);
+    }
+    Ok(Command::Login(LoginArgs {
+        user,
+        session,
+        answers_fd,
+    }))
+}
+
+fn set<T>(slot: &mut Option<T>, value: T, flag: &'static str) -> Result<(), Error> {
+    if slot.is_some() {
+        return Err(Error::Repeated(flag));
+    }
+    *slot = Some(value);
+    Ok(())
+}
+
+fn parse_fd(raw: &str) -> Result<u32, Error> {
+    match raw.parse::<u32>() {
+        // A file descriptor is a non-negative C int.
+        Ok(fd) if i32::try_from(fd).is_ok() => Ok(fd),
+        _ => Err(Error::BadFd(raw.to_owned())),
+    }
+}
+
+/// An unknown flag's error, never echoing what follows an `=`.
+fn flag_error(arg: &str) -> Error {
+    let name = arg.split_once('=').map_or(arg, |(name, _)| name);
+    if ANSWER_FLAGS.iter().any(|flag| name.starts_with(flag)) {
+        Error::AnswerOnArgv(name.to_owned())
+    } else {
+        Error::UnknownFlag(name.to_owned())
+    }
+}
