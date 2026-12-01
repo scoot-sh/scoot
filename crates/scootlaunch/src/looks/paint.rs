@@ -327,9 +327,9 @@ impl Painter {
             );
         };
         let title_face = if frame.has_bold {
-            Face::Bold
+            Face::BOLD
         } else {
-            Face::Regular
+            Face::BODY
         };
         draw(
             text,
@@ -352,7 +352,7 @@ impl Painter {
             &mut canvas,
             count.as_str(),
             s.em(BODY_PX),
-            Face::Regular,
+            Face::BODY,
             i64::from(s.px(PAD + COUNT_X)),
             head_mid,
             quiet,
@@ -378,7 +378,7 @@ impl Painter {
                 &mut canvas,
                 PLACEHOLDER,
                 s.em(BODY_PX + 1.0),
-                Face::Regular,
+                Face::BODY,
                 field_text_x,
                 field.y + field.height / 2,
                 quiet,
@@ -390,7 +390,7 @@ impl Painter {
                 &mut canvas,
                 query,
                 s.em(BODY_PX + 1.0),
-                Face::Regular,
+                Face::BODY,
                 field_text_x,
                 field.y + field.height / 2,
                 c.foreground,
@@ -450,7 +450,7 @@ impl Painter {
                     &mut canvas,
                     key,
                     s.em(KBD_PX),
-                    Face::Regular,
+                    Face::BODY,
                     at + i64::from(s.px(CHIP_PAD)),
                     head_mid,
                     c.foreground,
@@ -464,7 +464,7 @@ impl Painter {
                 &mut canvas,
                 label,
                 s.em(BODY_PX),
-                Face::Regular,
+                Face::BODY,
                 at,
                 head_mid,
                 quiet,
@@ -600,9 +600,9 @@ impl Painter {
                 let text_w = slack.saturating_sub(s.px(2 * COL_PAD + 8));
                 let name_mid = s.px(g.name_y() - g.strip_y) + s.px(NAME_H) / 2;
                 let name_face = if focused && frame.has_bold {
-                    Face::Bold
+                    Face::BOLD
                 } else {
-                    Face::Regular
+                    Face::BODY
                 };
                 let name_em = s.em(NAME_PX);
                 let clip = scootui::paint::Span {
@@ -647,9 +647,9 @@ impl Painter {
                             CURRENT,
                             tag_em,
                             if frame.has_bold {
-                                Face::Bold
+                                Face::BOLD
                             } else {
-                                Face::Regular
+                                Face::BODY
                             },
                             i64::from(dot_x + dot + s.px(5)),
                             name_mid,
@@ -680,7 +680,7 @@ impl Painter {
                         &mut canvas,
                         now,
                         body_em,
-                        Face::Regular,
+                        Face::BODY,
                         text_x,
                         mid,
                         frame.inks.quiet,
@@ -736,13 +736,13 @@ impl Painter {
                         (
                             c.foreground,
                             if frame.has_bold {
-                                Face::Bold
+                                Face::BOLD
                             } else {
-                                Face::Regular
+                                Face::BODY
                             },
                         )
                     } else {
-                        (frame.inks.quiet, Face::Regular)
+                        (frame.inks.quiet, Face::BODY)
                     };
                     draw_line(
                         text,

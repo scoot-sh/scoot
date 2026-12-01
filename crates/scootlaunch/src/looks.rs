@@ -145,6 +145,7 @@ pub fn open(opts: Options) -> i32 {
         given.as_deref(),
         look.font_file.as_deref(),
         &look.font_family,
+        look.font_weight,
     ) {
         Ok(text) => text,
         Err(error) => {
@@ -234,6 +235,7 @@ pub fn open(opts: Options) -> i32 {
             given,
             family: look.font_family.clone(),
             file: look.font_file.clone(),
+            weight: look.font_weight,
             pending: false,
         },
         config,
@@ -320,18 +322,21 @@ pub fn msg(request: &str) -> i32 {
 
 /// The picker's text in the launcher look's font, bold included: the
 /// font the user named wins, then the look's file, then its family.
+/// Plain text draws at `weight` (the launcher's `font-weight`, from
+/// `fonts.ui-weight`), as on the panel; the bold labels at 700.
 pub(crate) fn load_text(
     given: Option<&std::path::Path>,
     file: Option<&std::path::Path>,
     family: &str,
+    weight: u16,
 ) -> Result<scootui::text::Text, String> {
     let spec = scootui::font::Spec {
         given,
         file,
         family,
-        fallbacks: &[],
-        bold: true,
-        medium: false,
+        body: weight,
+        weights: &[scootui::text::face::BOLD],
+        ..scootui::font::Spec::default()
     };
     match scootui::font::text_with(&spec) {
         Ok((text, note)) => {

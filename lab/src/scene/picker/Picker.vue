@@ -62,6 +62,9 @@ const vars = computed(() => {
     "--pk-r": `${c.radius}px`,
     "--pk-r-in": `${Math.max(6, c.radius - 8)}px`,
     "--pk-shadow": shadowCss(t.value.launch.shadow),
+    // scootlaunch's `font-weight` (fonts.ui-weight), as on the launcher
+    // panel: plain text draws at it, the bold labels at 700.
+    "font-weight": String(t.value.launch.fontWeight),
   } as Record<string, string>
 })
 </script>

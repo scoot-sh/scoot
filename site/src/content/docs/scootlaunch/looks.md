@@ -60,8 +60,9 @@ a time; the newest focus runs after it.
 | GTK/Qt settings, Helix, btop | untouched | change | untouched |
 | `look.json` | rewritten (the look layer reads it) | the kept choice | the original choice again |
 
-The pane itself follows the preview: its colors and font are the previewed
-look's (a `--font` or a config `font` keeps its font).
+The pane itself follows the preview: its colors, font and
+[`font-weight`](./panel.md#theming) are the previewed look's (a `--font` or a config
+`font` keeps its font, at the previewed look's weight).
 The desktop changes with the wallpaper transition the look sets. A preview
 that refuses (a look that does not validate) leaves the desktop on the last
 look that applied and shows the reason in the `error` field of the state;

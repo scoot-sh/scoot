@@ -754,7 +754,8 @@ as one column, so no band sits empty under the others; the strip scrolls
 to keep the focused column centered once the looks outgrow the output.
 The pane is the launcher's surface over scootbg's blurred lock picture,
 tinted to the opacity that holds the foreground at 4.5:1 over the worst
-wallpaper pixel; the quiet ink steps toward the foreground until it reads
+wallpaper pixel, its plain text at the launcher's `fonts.ui-weight` and its
+labels bold; the quiet ink steps toward the foreground until it reads
 too (`inks.ts`, the twin of `crates/scootlaunch/src/looks/inks.rs`). The
 focused look previews live after 150 ms; Enter keeps it, Esc restores the
 look and wallpaper it opened on.

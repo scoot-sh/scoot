@@ -382,11 +382,17 @@ fn restore(app: &mut App, original: &super::model::Original) {
     }
 }
 
-/// Rebuilds the text in the applied look's font. Runs once per preview
-/// that changes the font, never per key or frame; a font that cannot load
-/// keeps the one in use.
+/// Rebuilds the text in the applied look's font and weight (the font the
+/// user named, when they named one). Runs once per preview that changes
+/// either, never per key or frame; a font that cannot load keeps the one
+/// in use.
 fn swap_font(app: &mut App, text: &mut Text) {
-    match super::load_text(None, app.font.file.as_deref(), &app.font.family) {
+    match super::load_text(
+        app.font.given.as_deref(),
+        app.font.file.as_deref(),
+        &app.font.family,
+        app.font.weight,
+    ) {
         Ok(fresh) => {
             app.has_bold = fresh.has_bold();
             *text = fresh;

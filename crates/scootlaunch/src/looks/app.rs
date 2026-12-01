@@ -162,14 +162,22 @@ pub struct FontSource {
     pub given: Option<std::path::PathBuf>,
     pub family: String,
     pub file: Option<std::path::PathBuf>,
+    /// The weight plain text draws at: the launcher's `font-weight`
+    /// (`fonts.ui-weight`), as on the panel.
+    pub weight: u16,
     /// The applied look names another font: rebuild the text next tick.
     pub pending: bool,
 }
 
 impl FontSource {
     /// Follows the applied look's font: marks a rebuild when it names
-    /// another one, unless the user named a font, which always wins.
-    pub fn follow(&mut self, family: String, file: Option<std::path::PathBuf>) {
+    /// another one or another weight. A font the user named always wins,
+    /// but still draws at the applied look's weight, as the panel does.
+    pub fn follow(&mut self, family: String, file: Option<std::path::PathBuf>, weight: u16) {
+        if self.weight != weight {
+            self.weight = weight;
+            self.pending = true;
+        }
         if self.given.is_some() || (self.family == family && self.file == file) {
             return;
         }
@@ -331,7 +339,8 @@ impl App {
                 let (mut look, mut notes) = crate::look::load(None);
                 crate::look::apply_user(&mut look, &self.config, &self.config_path, &mut notes);
                 self.set_chrome(&look);
-                self.font.follow(look.font_family, look.font_file);
+                self.font
+                    .follow(look.font_family, look.font_file, look.font_weight);
                 let now = Instant::now();
                 self.backdrop_checks = BACKDROP_CHECKS.iter().map(|d| now + *d).collect();
             }
