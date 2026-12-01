@@ -82,9 +82,11 @@ The bundle is public, so two things guard it:
   images whose bytes equal a `looks/*/wallpaper.*` or a proposal's
   `src/looks/*/wallpaper.*`. A `.md`, a source map, a `reference/` or
   `research/` directory, an SVG file, or a photo that is no look's wallpaper
-  fails it, and so does a raster image inlined into the JS or CSS as a
-  data: URL (an `?inline` import). The Nix build and the CI `lab` job run
-  it. Keep internal notes, reference screenshots and third-party images out
+  fails it, and so does any image inlined as base64 into the page, JS or
+  CSS (`data:image/<type>;base64,` and 16 or more base64 characters, as an
+  `?inline` import writes, SVG included). Hand-written URL-encoded or utf8
+  SVGs, inlined fonts and data: URLs built at run time pass. The Nix build
+  and the CI `lab` job run it. Keep internal notes, reference screenshots and third-party images out
   of `src/` and out of a `public/` directory.
 - `vite-licenses.ts` writes `THIRD-PARTY-LICENSES.txt`: the license text of
   every npm package with a module in the bundle (the minifier drops their
@@ -1063,9 +1065,10 @@ is of the normalized scene with its keys sorted, so the order a spec writes
 its keys in never changes the name. A look composed before the keys were
 sorted names the same scene by its older hash; the lab still treats that
 file as the scene's own. That file is
-`lab.wallpaperFile({ type: "webp", width: 1920 })` at the 1920×1080 output:
-the scene rendered with its grain, WebP at quality 0.9 (`exportLook()`'s
-`wallpaperFile` says the same). In the page the call returns `dataUrl`. Over
+`lab.wallpaperFile({ type: "webp", width: 1920 })`: 1920 wide at the
+output's aspect (1920×1080, or 1920×1200 at 1280×800), the scene rendered
+with its grain, WebP at quality 0.9 (`exportLook()`'s `wallpaperFile`
+reports the same size). In the page the call returns `dataUrl`. Over
 WebMCP, `lab_wallpaper_file` returns the base64 bytes in chunks of up to one
 million characters: call it with `offset: 0`, then with `offset` set to the
 returned `next` until `next` is null, and decode the joined `data`. At the

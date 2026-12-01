@@ -91,27 +91,45 @@ describe("check-bundle: what the published lab may carry", () => {
     expect(check()).toEqual([])
   })
 
+  // A real payload: 16+ base64 characters, as an `?inline` import writes.
+  const B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB"
   it.each([
-    ["png", "data:image/png;base64,iVBORw0KGgo="],
-    ["jpeg", 'url("data:image/jpeg;base64,/9j/4AAQ")'],
-    ["jpg", "data:image/jpg,abc"],
-    ["webp", "data:image/webp;base64,UklGR"],
-    ["gif", "data:image/gif;base64,R0lGOD"],
-    ["avif", "data:image/avif;base64,AAAA"],
-  ])("fails a raster %s inlined into the JS or CSS (an ?inline import)", (_, data) => {
+    ["png", `data:image/png;base64,${B64}`],
+    ["jpeg", `data:image/jpeg;base64,${B64}`],
+    ["webp", `data:image/webp;base64,${B64}`],
+    ["gif", `data:image/gif;base64,${B64}`],
+    ["avif", `data:image/avif;base64,${B64}`],
+    ["bmp", `data:image/bmp;base64,${B64}`],
+    ["x-icon", `data:image/x-icon;base64,${B64}`],
+    ["vnd.microsoft.icon", `data:image/vnd.microsoft.icon;base64,${B64}`],
+    ["jxl", `data:image/jxl;base64,${B64}`],
+    ["apng", `data:image/apng;base64,${B64}`],
+    ["base64 svg (can wrap a raster)", "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjxpbWFnZSBocmVmPSJkYXRhOmltYWdlL3BuZzsi"],
+  ])("fails an image inlined as base64 into the JS, CSS or page: %s", (_, data) => {
     put(join(dist, "assets", "index-BuJoaGmp.js"), `const a=\`${data}\``)
-    put(join(dist, "assets", "index-Bnqo_ViP.css"), `.x{background:${data}}`)
+    put(join(dist, "assets", "index-Bnqo_ViP.css"), `.x{background:url(${data})}`)
+    put(join(dist, "index.html"), `<!doctype html><link rel="icon" href="${data}">`)
     const failures = check()
-    expect(failures).toHaveLength(2)
-    for (const f of failures) expect(f).toContain("inlines a raster image")
+    expect(failures).toHaveLength(3)
+    for (const f of failures) expect(f).toContain("inlines an image as base64")
   })
 
-  it("passes the hand-written inline SVGs, inlined fonts and photo.ts's escaped URL check", () => {
+  it("passes the hand-written inline SVGs, inlined fonts, a run-time data: URL and photo.ts's escaped URL check", () => {
     put(
       join(dist, "assets", "index-BuJoaGmp.js"),
-      "const g=`url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg'/>\")`;const r=/^data:image\\/(png|jpeg|gif|webp);/i",
+      [
+        // Wallpaper.vue's grain (utf8) and NotifyStack.vue's icon (URL-encoded)
+        "const g=`url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise'/></filter></svg>\")`",
+        "const i=`url(\"data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2036%2036'%3E%3C%2Fsvg%3E\")`",
+        // wallpaper/render.ts and wallpaper/filters.ts build theirs at run time
+        "function e2(e){return`data:image/svg+xml;charset=utf-8,${encodeURIComponent(e)}`}",
+        "function b(l){return`data:image/bmp;base64,${btoa(l)}`}",
+        // photo.ts's check, minified
+        "const r=/^data:image\\/(png|jpeg|gif|webp);/i",
+      ].join(";"),
     )
-    put(join(dist, "assets", "index-Bnqo_ViP.css"), "@font-face{src:url(data:font/woff2;base64,d09GMgAB)}")
+    put(join(dist, "assets", "index-Bnqo_ViP.css"), "@font-face{src:url(data:font/woff2;base64,d09GMgABAAAAAA6kABAAAAAAHUAAAA6)}")
+    put(join(dist, "index.html"), '<!doctype html><link rel="icon" href="data:,">')
     expect(check()).toEqual([])
   })
 

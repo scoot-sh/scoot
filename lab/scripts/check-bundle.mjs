@@ -20,10 +20,14 @@
 // a source map, a dotfile, a reference/research/notes/screenshots directory).
 //
 // vite.config.ts inlines fonts only, so an image imported as a URL is a file
-// this gate sees. An image imported with `?inline` (or read with `?raw` and
-// turned into a data: URL) would still land inside the JS or CSS, so the JS
-// and CSS must not contain a raster data: URL (`data:image/png`, jpeg, webp,
-// gif, avif). The hand-written inline SVGs (grain, icons) are code and pass.
+// this gate sees. An image imported with `?inline` still lands inside the JS
+// or CSS as a base64 data: URL, so index.html, the JS and the CSS must not
+// contain `data:image/<any type>;base64,` followed by 16 or more base64
+// characters: any raster type (png, bmp, x-icon, jxl, apng, ...) and a
+// base64 SVG (which can wrap a raster). What passes: the hand-written inline
+// SVGs (URL-encoded or utf8, not base64), inlined fonts (`data:font/`), and
+// a data: URL built at run time, whose payload in the code is an expression
+// (`data:image/bmp;base64,${btoa(s)}` in wallpaper/filters.ts).
 //
 //     node scripts/check-bundle.mjs DIST LOOKS_DIR...
 //
@@ -47,10 +51,10 @@ const DENY = [
 const ALLOW = [/^index\.html$/, /^THIRD-PARTY-LICENSES\.txt$/, /^assets\/[A-Za-z0-9_.-]+\.(js|css|woff2?)$/]
 const WALLPAPER = /^assets\/wallpaper-[A-Za-z0-9_-]+\.(webp|png|jpe?g)$/
 const WALLPAPER_SOURCE = /^wallpaper\.(webp|png|jpe?g)$/
-// A raster image inlined as a data: URL. The escaped `data:image\/(png|…)`
-// in photo.ts's URL check is a regex in the code, not an image, and does not
-// match (the slash is escaped).
-const INLINE_RASTER = /data:image\/(png|jpe?g|webp|gif|avif)[;,]/i
+// An image inlined as a base64 data: URL with a real payload. The escaped
+// `data:image\/(png|…)` in photo.ts's URL check is a regex in the code, not
+// an image, and does not match.
+const INLINE_IMAGE = /data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/]{16}/i
 
 const sha256 = (path) => createHash("sha256").update(readFileSync(path)).digest("hex")
 
@@ -95,9 +99,9 @@ export function checkBundle(dist, wallpapers) {
       failures.push(`${rel}: not an allowed file (the page, its notices, code, styles, fonts, look wallpapers)`)
       continue
     }
-    if (/\.(js|css)$/.test(rel)) {
-      const inline = readFileSync(file, "utf8").match(INLINE_RASTER)
-      if (inline) failures.push(`${rel}: inlines a raster image (${inline[0]}); import images as files, not with ?inline`)
+    if (/\.(js|css|html)$/.test(rel)) {
+      const inline = readFileSync(file, "utf8").match(INLINE_IMAGE)
+      if (inline) failures.push(`${rel}: inlines an image as base64 (${inline[0].slice(0, inline[0].indexOf(",") + 1)}…); import images as files, not with ?inline`)
     }
   }
   return failures

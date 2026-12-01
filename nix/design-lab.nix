@@ -10,8 +10,8 @@
 #
 # The bundle is published, so `lab/scripts/check-bundle.mjs` fails the build
 # on any file outside its allowlist (a `.md`, a reference image, a photo that
-# is no shipped look's or lab proposal's wallpaper, an inlined raster image,
-# ...). The bundle carries
+# is no shipped look's or lab proposal's wallpaper, an image inlined as
+# base64, ...). The bundle carries
 # THIRD-PARTY-LICENSES.txt (lab/vite-licenses.ts) for the code and fonts it
 # includes.
 #

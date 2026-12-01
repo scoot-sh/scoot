@@ -273,6 +273,21 @@ describe("agent bridge: tokens, scenes and the wallpaper file", () => {
     expect(b.wallpaperFile.name).toBe(b.wallpaper)
     expect(b.wallpaperFile.options).toEqual({ type: "webp", width: 1920 })
   })
+  it("exportLook reports the wallpaper file's real size: 1920 wide at the output's aspect", async () => {
+    expect((await lab.composeWallpaper({ version: 1, layers: [{ type: "sky" }, { type: "sun" }] })).ok).toBe(true)
+    const was = state.output
+    try {
+      for (const [output, height] of [["1920x1080", 1080], ["1280x800", 1200]] as const) {
+        state.output = output
+        const b = lab.exportLook() as { ok: true; wallpaperFile: { width: number; height: number; options: { width: number }; how: string } }
+        expect([b.wallpaperFile.width, b.wallpaperFile.height], output).toEqual([1920, height])
+        expect(b.wallpaperFile.options.width).toBe(1920)
+        expect(b.wallpaperFile.how).toContain(`at the ${output} output gives 1920x${height}`)
+      }
+    } finally {
+      state.output = was
+    }
+  })
 })
 
 describe("agent bridge: the critique loop", () => {
