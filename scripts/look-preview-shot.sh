@@ -29,10 +29,12 @@
 #          fallback-fonts as the example bar.toml says to; without it the
 #          bar's icons draw as missing glyphs, so it is required
 #
-# The script starts its own session bus (a private dbus-daemon in its
-# scratch dir) and refuses to run on this user's real session bus. Fresh
-# HOME and XDG dirs per run; the card's timeout is an hour so it cannot
-# expire mid-shot. Cleanup kills exactly the PIDs it started.
+# Run it inside `devenv shell --` (foot, busctl and dbus-daemon on PATH).
+# It starts its own session bus (a private dbus-daemon in its scratch dir)
+# and points DBUS_SESSION_BUS_ADDRESS there, so the operator's bus is never
+# used. Fresh HOME and XDG dirs per run; the card's timeout is an hour so it
+# cannot expire mid-shot. Cleanup, on exit or Ctrl-C, kills exactly the PIDs
+# it started and removes the scratch dir.
 set -eu
 LOOK=${1:?look name}; OUT=${2:?output dir}
 W=${W:-1920}; H=${H:-1080}; CLOCK=${CLOCK:-20:32}
@@ -52,24 +54,45 @@ case "$SYMBOLS_FONT" in *\"*|*\|*|*\\*) echo "look-preview-shot: SYMBOLS_FONT pa
 case "$CLOCK" in [01][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9]) ;; *) echo "look-preview-shot: CLOCK takes HH:MM, 00:00 to 23:59"; exit 2 ;; esac
 mkdir -p "$OUT"
 
-RT=$(mktemp -d "${TMPDIR:-/tmp}/scoot-preview-XXXXXX"); chmod 700 "$RT"
-export XDG_RUNTIME_DIR=$RT HOME=$RT/home
-export XDG_CONFIG_HOME=$HOME/.config XDG_DATA_HOME=$HOME/.local/share
-export XDG_STATE_HOME=$HOME/.local/state XDG_CACHE_HOME=$HOME/.cache
+PIDS="" BUS_PID="" SCOOT_PID=""
+RT=$(mktemp -d "${TMPDIR:-/tmp}/scoot-preview-XXXXXX")
+cleanup() {
+  for p in $PIDS; do kill "$p" 2>/dev/null || true; done
+  [ -n "$BUS_PID" ] && kill "$BUS_PID" 2>/dev/null || true
+  [ -n "$SCOOT_PID" ] && { scoot msg action quit >/dev/null 2>&1 || kill "$SCOOT_PID" 2>/dev/null || true; }
+  wait 2>/dev/null || true
+  for f in "$RT"/*.log; do [ -f "$f" ] && cp "$f" "$OUT/$LOOK-$(basename "$f")"; done
+  rm -rf "$RT"
+}
+# dash runs no EXIT trap on a signal: turn each into an exit, so Ctrl-C
+# still stops what the script started and removes the scratch dir.
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+chmod 700 "$RT"
+export LC_ALL=C.UTF-8 # foot warns into the terminal under a non-UTF-8 locale
+export XDG_RUNTIME_DIR="$RT" HOME="$RT/home"
+export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
+export XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache"
 mkdir -p "$XDG_CONFIG_HOME/scoot" "$XDG_CONFIG_HOME/foot" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
-export SCOOT_SOCKET=$RT/scoot.sock SCOOT_LOOKS_DIR=$REPO/looks
-export SCOOT_LOOK_STATE=$XDG_STATE_HOME/scoot
+export SCOOT_SOCKET="$RT/scoot.sock" SCOOT_LOOKS_DIR="$REPO/looks"
+export SCOOT_LOOK_STATE="$XDG_STATE_HOME/scoot"
 export PATH="$BIN:$PATH"
 
-# The bar clock reads CLOCK: a fixed UTC offset for this session only.
-minutes() { # HH:MM; one leading zero dropped from each part, or 08 reads as octal
-  h=${1%%:*} m=${1#*:}
-  echo $(( ${h#0} * 60 + ${m#0} ))
+# The bar clock reads CLOCK: a fixed UTC offset, in seconds, that makes the
+# session's local time exactly CLOCK:00 now. A run takes well under a
+# minute, so the shot shows CLOCK whatever second the script starts at.
+seconds() { # HH:MM[:SS]; one leading zero dropped from each part, or 08 reads as octal
+  h=${1%%:*} rest=${1#*:}
+  m=${rest%%:*} s=00
+  [ "$rest" != "$m" ] && s=${rest#*:}
+  echo $(( ${h#0} * 3600 + ${m#0} * 60 + ${s#0} ))
 }
-off=$(( $(minutes "$CLOCK") - $(minutes "$(date -u +%H:%M)") ))
-off=$(( (off + 1440 + 720) % 1440 - 720 ))  # -720 <= off < 720 minutes east of UTC
+off=$(( $(seconds "$CLOCK") - $(seconds "$(date -u +%H:%M:%S)") ))
+off=$(( (off + 86400 + 43200) % 86400 - 43200 )) # -12 h <= off < 12 h east of UTC
 sign=-; [ "$off" -lt 0 ] && { sign=+; off=$(( -off )); }
-TZ=$(printf 'SHOT%s%02d:%02d' "$sign" $((off / 60)) $((off % 60)))
+TZ=$(printf 'SHOT%s%02d:%02d:%02d' "$sign" $((off / 3600)) $((off / 60 % 60)) $((off % 60)))
 export TZ
 
 # The example desktop, where the Theming page says to copy it.
@@ -80,17 +103,6 @@ sed -i "s|^\[bar\]\$|[bar]\nfallback-fonts = [\"$SYMBOLS_FONT\"]|" "$XDG_CONFIG_
 grep -q '^fallback-fonts' "$XDG_CONFIG_HOME/scoot/bar.toml" || { echo "look-preview-shot: bar edit failed"; exit 2; }
 cp "$EX/notify.toml" "$XDG_CONFIG_HOME/scoot/notify.toml"
 cp "$EX/foot.ini" "$XDG_CONFIG_HOME/foot/foot.ini"
-
-PIDS=""
-cleanup() {
-  for p in $PIDS; do kill "$p" 2>/dev/null || true; done
-  [ -n "${BUS_PID:-}" ] && kill "$BUS_PID" 2>/dev/null || true
-  [ -n "${SCOOT_PID:-}" ] && { scoot msg action quit >/dev/null 2>&1 || kill "$SCOOT_PID" 2>/dev/null || true; }
-  wait 2>/dev/null || true
-  for f in "$RT"/*.log; do [ -f "$f" ] && cp "$f" "$OUT/$LOOK-$(basename "$f")"; done
-  rm -rf "$RT"
-}
-trap cleanup EXIT
 
 # A private session bus, never the operator's.
 cat >"$RT/bus.conf" <<EOF
@@ -110,9 +122,6 @@ EOF
 BUS_PID=$(dbus-daemon --config-file="$RT/bus.conf" --fork --print-pid)
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$RT/bus"
 unset DBUS_SYSTEM_BUS_ADDRESS
-case "$DBUS_SESSION_BUS_ADDRESS" in
-  "unix:path=/run/user/$(id -u)/bus"*) echo "look-preview-shot: refusing: the bus address is this user's real session bus"; exit 2 ;;
-esac
 i=0; until [ -S "$RT/bus" ]; do i=$((i + 1)); [ $i -lt 50 ] || { echo "look-preview-shot: the private bus did not start"; exit 1; }; sleep 0.1; done
 
 scoot look apply "$LOOK" --no-toolkit --no-helix --no-btop >"$RT/look.log" 2>&1
