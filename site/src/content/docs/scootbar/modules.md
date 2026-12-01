@@ -1400,8 +1400,14 @@ the payload's `count` and `dnd` keys, and an older daemon's text (`3`,
 
   | Input | Default |
   |---|---|
-  | click | `scootnotify msg center toggle --edge EDGE --output NAME` |
+  | click | `scootnotify msg center toggle --edge EDGE --output NAME --bell CENTER,WIDTH` |
   | right click | `scootnotify msg dnd toggle` |
+
+  `--bell` is where the bell was clicked (its center from the output's
+  left edge, and the output's width), so the panel opens under it. The
+  flag is newer than the bell: run scootbar and scootnotify from the same
+  release, or an older `scootnotify` refuses it and the click does
+  nothing.
 
 - The tooltip is the bell's own: the state (`3 unread notifications`,
   `Do not disturb is on: 2 notifications held`), then a line for each click

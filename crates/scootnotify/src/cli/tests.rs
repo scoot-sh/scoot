@@ -389,6 +389,7 @@ fn msg_center_takes_an_op_an_edge_an_output_and_json() {
             op: None,
             edge: None,
             output: None,
+            bell: None,
             json: false
         })
     );
@@ -400,6 +401,7 @@ fn msg_center_takes_an_op_an_edge_an_output_and_json() {
             op: None,
             edge: None,
             output: None,
+            bell: None,
             json: false
         })
     );
@@ -421,7 +423,27 @@ fn msg_center_takes_an_op_an_edge_an_output_and_json() {
             op: Some(CenterOp::Toggle),
             edge: Some(Edge::Bottom),
             output: Some("DP-1".into()),
+            bell: None,
             json: true,
+        })
+    );
+    assert_eq!(
+        parse(&[
+            "scootnotify",
+            "msg",
+            "center",
+            "toggle",
+            "--bell",
+            "1594,1920",
+        ])
+        .unwrap()
+        .command,
+        Command::Msg(Msg::Center {
+            op: Some(CenterOp::Toggle),
+            edge: None,
+            output: None,
+            bell: crate::center::anchor::BellAt::new(1594, 1920),
+            json: false,
         })
     );
     for bad in [
@@ -430,6 +452,11 @@ fn msg_center_takes_an_op_an_edge_an_output_and_json() {
         &["scootnotify", "msg", "center", "--edge", "left"],
         &["scootnotify", "msg", "center", "--edge"],
         &["scootnotify", "msg", "center", "--output"],
+        &["scootnotify", "msg", "center", "--bell"],
+        &["scootnotify", "msg", "center", "--bell", "1921,1920"],
+        &["scootnotify", "msg", "center", "--bell", "5,0"],
+        &["scootnotify", "msg", "center", "--bell", "-5,10"],
+        &["scootnotify", "msg", "center", "--bell", "5"],
     ] {
         assert!(parse(bad).is_err(), "{bad:?}");
     }

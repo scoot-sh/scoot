@@ -420,6 +420,7 @@ fn a_right_click_and_an_item_is_menu_click_open_menus() {
             span_width: 400,
             height: 40,
             scale: Scale::Integer(1),
+            spot: None,
         };
         harness.input(&Input { trigger, at: &ctx })
     };

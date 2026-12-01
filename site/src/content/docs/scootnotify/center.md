@@ -21,6 +21,12 @@ scootnotify daemon, so there is nothing else to install; the bar's
   scootnotify msg center close
   ```
 
+  `--output NAME` opens the panel on that output, and `--bell
+  CENTER,WIDTH` opens it under a bell whose center is `CENTER` logical
+  pixels from the output's left edge on an output `WIDTH` wide. The bar's
+  bell passes both. A script normally leaves `--bell` out and lets
+  scootnotify ask the bar.
+
   A scoot keybinding (`~/.config/scoot/config.toml`):
 
   ```toml
@@ -30,12 +36,25 @@ scootnotify daemon, so there is nothing else to install; the bar's
 
 The panel opens under the bar's bell: centered on the bell, but never
 nearer an output's side than the stack's margin, so a bell near the
-corner opens it in the corner. Under scoot with scootbar it uses the bell
-on the panel's own output; when that output has no bell (no bar, a bar
-without the bell module, a bar on the other edge, another compositor),
-the panel sits in its configured corner (`side`, below). If the bar
-reports the bell moved or gone while the panel is open, the panel follows
-it, or goes back to its corner.
+corner opens it in the corner. Where it finds the bell:
+
+- **A click on the bell** passes the bell's place with the command
+  (`--bell`, below), so the panel opens under the bell you clicked.
+- **A keybinding or script** (no `--bell`): scootnotify asks the bar
+  (scootbar's `layout` request) as the panel opens, and moves the panel
+  under the bell when the answer arrives, usually before the first
+  frame.
+- **No bell to open from** (no bar, a bar without the bell module, the
+  bell on another output or a bar on the other edge, another compositor):
+  the panel sits in its configured corner (`side`, below).
+
+While the panel is open, scootnotify hears about the bell only when it
+pushes a change to the bar (a new notification, a dismissal, a
+do-not-disturb toggle) and reads the bar's layout after it. If that
+push finds the bell moved, the panel follows it. If the push finds no
+bar (it quit or was killed) or no bell module, the panel goes back to its
+corner. Between pushes the panel stays where it is: scootnotify does not
+poll the bar.
 
 It closes on Escape, on a click outside it (scoot sends the panel
 `closed`; another compositor that moves keyboard focus on a click does
@@ -210,9 +229,15 @@ scootnotify msg center
 }
 ```
 
-- `margin` is where the panel is: under the bell, its side's entry is
-  the distance that centers it on the bell; without a bell, the stack's
-  margin.
+- `margin` is the panel surface's layer-shell margins, `[top, right,
+  bottom, left]`: how far the surface sits from the bar's edge and from
+  its side. The surface includes room for the shadow, so the panel itself
+  sits that far plus the shadow room in. In the example the shadow takes
+  8 px above the panel and 12 px at its side (the title row's `rect`
+  starts at `[12, 8]`), so `[4, 0, 0, 0]` puts the panel 12 px under the
+  bar and 12 px from the output's right side: the stack's margin. Under a
+  bell, the side's entry is what centers the panel on the bell, less the
+  same shadow room.
 - `rect` is `[x, y, width, height]` in logical pixels on the panel's
   surface, at the scroll in force; a row scrolled out of the body has
   `"visible": false`.

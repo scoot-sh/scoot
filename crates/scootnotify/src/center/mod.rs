@@ -115,6 +115,10 @@ pub enum Action {
     Shown,
     /// The panel closed (Escape, a press outside, the compositor).
     Closed,
+    /// The panel opened without a click's word on where the bell is (a
+    /// keybinding, a script): ask the bar now, so it opens under where
+    /// the bell is rather than where it was at the last push.
+    LocateBell,
 }
 
 /// What the layout was last built from: the center lays out again only
@@ -226,6 +230,10 @@ struct Open {
     /// A new layout or scale may show a color no halo is built for yet:
     /// the next draw looks (and only then, never per frame).
     glows_due: bool,
+    /// Where the click that opened the panel said the bell is, and the
+    /// bells' generation then: it places the panel until the bar reports
+    /// again.
+    clicked: Option<(anchor::BellAt, Option<u64>)>,
     /// Every entry unread at some layout of this open: their dots stay
     /// while it lasts (see [`layout::Input::fresh`]).
     fresh: Vec<u64>,
@@ -264,8 +272,10 @@ impl Center {
     }
 
     /// Puts the open panel under its output's bell, or in its configured
-    /// corner without one ([`anchor::side_margin`]). Arithmetic only; a
-    /// change re-commits the margins with the next frame.
+    /// corner without one: where the click that opened it says the bell
+    /// is ([`anchor::side_margin_at`]) until the bar reports again, then
+    /// where the bar reports it ([`anchor::side_margin`]). Arithmetic
+    /// only; a change re-commits the margins with the next frame.
     fn place(&mut self) {
         let Some(open) = self.open.as_mut() else {
             return;
@@ -287,7 +297,10 @@ impl Center {
             margin: open.spec.margin,
             width,
         };
-        let margin = anchor::side_margin(&self.bells, &at);
+        let margin = match open.clicked {
+            Some((bell, seen)) if seen == self.bells_gen => anchor::side_margin_at(bell, &at),
+            _ => anchor::side_margin(&self.bells, &at),
+        };
         if open.surface.set_side_margin(margin) {
             open.dirty = true;
         }
@@ -299,10 +312,17 @@ impl Center {
     }
 
     /// Opens the panel on `edge` (the config's when `None`) and `output`
-    /// (the compositor's choice when `None`). Already open: nothing
-    /// changes (`Ok(false)`). `Err` is the reason it cannot open (no
-    /// compositor, no layer shell, no font), for the reply.
-    pub fn open(&mut self, edge: Option<Edge>, output: Option<&str>) -> Result<bool, String> {
+    /// (the compositor's choice when `None`), under `bell` when a click on
+    /// it says where it is (else the bar is asked: [`Action::LocateBell`]).
+    /// Already open: nothing changes (`Ok(false)`). `Err` is the reason it
+    /// cannot open (no compositor, no layer shell, no font), for the
+    /// reply.
+    pub fn open(
+        &mut self,
+        edge: Option<Edge>,
+        output: Option<&str>,
+        bell: Option<anchor::BellAt>,
+    ) -> Result<bool, String> {
         if self.open.is_some() {
             return Ok(false);
         }
@@ -351,7 +371,11 @@ impl Center {
             glows: Vec::new(),
             glow_scale: None,
             glows_due: true,
+            clicked: bell.map(|bell| (bell, self.bells_gen)),
         });
+        if bell.is_none() {
+            self.actions.push(Action::LocateBell);
+        }
         Ok(true)
     }
 
@@ -369,7 +393,12 @@ impl Center {
     /// Opens a closed panel, closes an open one. A toggle right behind a
     /// press outside that closed it (the bell press itself) stays closed.
     /// Returns whether the panel is open after.
-    pub fn toggle(&mut self, edge: Option<Edge>, output: Option<&str>) -> Result<bool, String> {
+    pub fn toggle(
+        &mut self,
+        edge: Option<Edge>,
+        output: Option<&str>,
+        bell: Option<anchor::BellAt>,
+    ) -> Result<bool, String> {
         if self.open.is_some() {
             self.close();
             return Ok(false);
@@ -381,7 +410,7 @@ impl Center {
             self.dismissed_at = None;
             return Ok(false);
         }
-        self.open(edge, output)?;
+        self.open(edge, output, bell)?;
         Ok(true)
     }
 

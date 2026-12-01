@@ -800,6 +800,20 @@ pub struct ClickCtx<'a> {
     pub span_width: u32,
     pub height: u32,
     pub scale: Scale,
+    /// Where the module is on its output, as the bar's `layout` reply
+    /// would say: none before the output's first mode or the bar's first
+    /// configure. The bell passes it on, so the notification center opens
+    /// under the bell that was clicked.
+    pub spot: Option<Spot>,
+}
+
+/// A module's place across its output, in the output's logical pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Spot {
+    /// The module's center, from the output's left edge.
+    pub center: u32,
+    /// The output's width.
+    pub output_width: u32,
 }
 
 /// A pointer input for [`Module::on_input`]. (The workspaces,

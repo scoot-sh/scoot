@@ -35,9 +35,10 @@
 //! The flash timer is a timerfd polled only while a flash is on.
 //!
 //! **Its defaults.** Without bindings, a click runs
-//! `scootnotify msg center toggle --edge EDGE --output NAME` (the bar's own
-//! edge and the output clicked, so the panel slides out from under this
-//! bar), and a right click `scootnotify msg dnd toggle`. Any binding the
+//! `scootnotify msg center toggle --edge EDGE --output NAME --bell
+//! CENTER,WIDTH` (the bar's own edge, the output clicked and where the
+//! bell is on it, so the panel slides out from under this bell), and a
+//! right click `scootnotify msg dnd toggle`. Any binding the
 //! table sets wins, as for every module.
 
 use std::cell::Cell;
@@ -481,7 +482,8 @@ impl Module for Bell {
 }
 
 /// `scootnotify msg center toggle` for a click on `at`'s output, from the
-/// bar's `edge`.
+/// bar's `edge`, under the bell where it was clicked (`--bell CENTER,WIDTH`:
+/// the bell's center from the output's left and the output's width).
 fn center_toggle(edge: Edge, at: &ClickCtx<'_>) -> Vec<String> {
     let mut argv: Vec<String> = ["scootnotify", "msg", "center", "toggle", "--edge"]
         .map(str::to_owned)
@@ -496,6 +498,10 @@ fn center_toggle(edge: Edge, at: &ClickCtx<'_>) -> Vec<String> {
     if let Some(name) = at.output.name {
         argv.push(String::from("--output"));
         argv.push(name.to_owned());
+    }
+    if let Some(spot) = at.spot {
+        argv.push(String::from("--bell"));
+        argv.push(format!("{},{}", spot.center, spot.output_width));
     }
     argv
 }

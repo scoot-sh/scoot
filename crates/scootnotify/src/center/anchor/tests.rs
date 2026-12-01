@@ -151,3 +151,34 @@ fn a_scaled_output_below_another_with_a_bottom_bar_is_measured_in_its_own_logica
     // The same bar read as on the top edge is the other edge's: the corner.
     assert_eq!(side_margin(&[spot], &place(Some("eDP-1"))), None);
 }
+
+#[test]
+fn a_clicked_bell_centers_the_panel_with_the_same_arithmetic() {
+    let at = place(Some("DP-1"));
+    let bell = BellAt::new(918, 1920).expect("a bell");
+    let from_spot = side_margin(&[spot("DP-1", (0, 0), 900)], &at);
+    assert_eq!(side_margin_at(bell, &at), from_spot);
+    assert_eq!(
+        side_margin_at(BellAt::new(1910, 1920).unwrap(), &at),
+        Some(12)
+    );
+    assert_eq!(
+        side_margin_at(BellAt::new(5, 410).unwrap(), &at),
+        None,
+        "too narrow"
+    );
+    assert_eq!(BellAt::parse("918,1920"), Some(bell));
+    assert_eq!(BellAt::parse(" 0 , 1"), BellAt::new(0, 1));
+    for bad in [
+        "",
+        "918",
+        "1921,1920",
+        "5,0",
+        "-1,10",
+        "a,b",
+        "1,2,3",
+        "1,4294967296",
+    ] {
+        assert_eq!(BellAt::parse(bad), None, "{bad:?}");
+    }
+}

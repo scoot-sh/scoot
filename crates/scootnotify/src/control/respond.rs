@@ -239,7 +239,12 @@ impl Handler for Responder<'_> {
                 };
                 write_reply(out, &Reply::Cleared { count });
             }
-            Request::Center { op, edge, output } => {
+            Request::Center {
+                op,
+                edge,
+                output,
+                bell,
+            } => {
                 let Some(center) = self.center.as_deref_mut() else {
                     write_reply(
                         out,
@@ -251,12 +256,14 @@ impl Handler for Responder<'_> {
                 };
                 let done = match op {
                     None => Ok(()),
-                    Some(CenterOp::Open) => center.open(edge, output.as_deref()).map(drop),
+                    Some(CenterOp::Open) => center.open(edge, output.as_deref(), bell).map(drop),
                     Some(CenterOp::Close) => {
                         center.close();
                         Ok(())
                     }
-                    Some(CenterOp::Toggle) => center.toggle(edge, output.as_deref()).map(drop),
+                    Some(CenterOp::Toggle) => {
+                        center.toggle(edge, output.as_deref(), bell).map(drop)
+                    }
                 };
                 match done {
                     Ok(()) => write_reply(out, &Reply::Center(Box::new(center.view()))),

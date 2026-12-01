@@ -5,6 +5,8 @@
 //! anchored to its edge and one side; [`side_margin`] gives the distance
 //! from that side that centers it under the bell on the panel's output,
 //! held at least the configured margin from either side of the output.
+//! A click on the bell says where it is itself ([`BellAt`]), and that
+//! wins until the bar reports again.
 //! When there is no bell to open from (no bar, a bar without the bell
 //! module, the bell on another output or on the other edge, an older bar
 //! that does not report the output's size, another compositor) it says
@@ -30,6 +32,35 @@ pub struct Place<'a> {
     pub margin: u32,
     /// The panel's own width (its shadow's room not included).
     pub width: u32,
+}
+
+/// Where a click on the bell says it is: its center from its output's
+/// left edge, and the output's width, logical pixels (`msg center
+/// --bell CENTER,WIDTH`, which the bar's bell passes). A click comes from
+/// the bar's own edge, so no edge is checked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BellAt {
+    pub center: u32,
+    pub width: u32,
+}
+
+impl BellAt {
+    /// `CENTER,WIDTH`, a center no further than the width, which is not 0.
+    pub fn parse(value: &str) -> Option<Self> {
+        let (center, width) = value.split_once(',')?;
+        Self::new(center.trim().parse().ok()?, width.trim().parse().ok()?)
+    }
+
+    /// A center no further than a width that is not 0.
+    pub fn new(center: u32, width: u32) -> Option<Self> {
+        (width > 0 && center <= width).then_some(Self { center, width })
+    }
+}
+
+/// The distance from the panel's side that centers it under the bell a
+/// click reported ([`BellAt`]), or none (an output too narrow to move on).
+pub fn side_margin_at(bell: BellAt, at: &Place<'_>) -> Option<u32> {
+    under(i64::from(bell.center), i64::from(bell.width), at)
 }
 
 /// The distance from the panel's side that centers it under the bell, or
@@ -59,6 +90,12 @@ pub fn side_margin(spots: &[BellSpot], at: &Place<'_>) -> Option<u32> {
     if !(0..=out_w).contains(&center) {
         return None;
     }
+    under(center, out_w, at)
+}
+
+/// The side distance that centers the panel on `center` of an `out_w`-wide
+/// output, held the margin from both sides; none when it cannot move.
+fn under(center: i64, out_w: i64, at: &Place<'_>) -> Option<u32> {
     let margin = i64::from(at.margin);
     let width = i64::from(at.width);
     let room = out_w - 2 * margin - width;

@@ -148,8 +148,9 @@ fn run_msg(msg: cli::Msg) -> i32 {
             op,
             edge,
             output,
+            bell,
             json,
-        } => center(op, edge, output, json),
+        } => center(op, edge, output, bell, json),
         cli::Msg::Dismiss { id, all } => send(&Request::Dismiss { id, all }, false),
         cli::Msg::Go { id } => send(&Request::Go { id }, false),
         cli::Msg::Invoke { id, action } => send(
@@ -197,12 +198,14 @@ fn center(
     op: Option<CenterOp>,
     edge: Option<scootnotify::config::Edge>,
     output: Option<String>,
+    bell: Option<scootnotify::center::anchor::BellAt>,
     json: bool,
 ) -> i32 {
     let request = Request::Center {
         op,
         edge,
         output: output.map(Cow::Owned),
+        bell,
     };
     let reply = match client::send(&request) {
         Ok(reply) => reply,

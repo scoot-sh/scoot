@@ -305,7 +305,7 @@ fn run_loop(
                 }
                 quiet = false;
                 for action in center_actions.drain(..) {
-                    apply_center(conn, server, center, action, now_ms);
+                    apply_center(conn, server, center, feed, action, now_ms);
                 }
                 if !center.has_actions() {
                     break;
@@ -425,7 +425,14 @@ fn run_loop(
         if popup.as_ref().is_some_and(|popup| popup.gone()) {
             return LoopEnd::CompositorGone;
         }
-        if capped || conn.has_staged_work() || conn.want_write() {
+        // A panel opened or closed over the socket this turn queued its
+        // follow-up (asking the bar where the bell is, the `center`
+        // event): carry it out now, not after the next wake.
+        if capped
+            || conn.has_staged_work()
+            || conn.want_write()
+            || center.as_ref().is_some_and(Center::has_actions)
+        {
             continue;
         }
         let stalled = control.sweep(now);
@@ -631,6 +638,7 @@ fn apply_center(
     conn: &mut Conn,
     server: &mut Server,
     center: &mut Center,
+    feed: &mut Feed,
     action: center::Action,
     now_ms: u64,
 ) {
@@ -679,6 +687,9 @@ fn apply_center(
         }
         center::Action::Shown => server.push_center(true),
         center::Action::Closed => server.push_center(false),
+        // Silent and best effort: the reply moves the open panel, no
+        // reply leaves it where the last one said (or in its corner).
+        center::Action::LocateBell => feed.ask_layout(),
     }
 }
 
