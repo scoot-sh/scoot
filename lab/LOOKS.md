@@ -124,8 +124,8 @@ logo. Each is cheap because it touches few pixels, or none per frame.
 - **One app, one color** (native since design-push 2u). One OKLCH hue per
   app name (`scoot_look::app_color`, twin `src/tokens/app-color.ts`),
   searched per look to a readable lightness: the notification tile, halo,
-  wash and first button, the notification center's group tile and header
-  wash, the launcher's letter tiles and its selected row's wash, and chat
+  wash and first button, the notification center's group tile, halo and
+  block wash, the launcher's letter tiles and its selected row's wash, and chat
   avatars in the lab, and (since design-push 2w) the focused window's ring:
   its OKLCH hue turns toward the app's hue along the shorter way round, at
   the accent's own lightness and chroma (`shape.ring-tint`, twins
@@ -480,6 +480,21 @@ each card (`gap:notify-tether`, not native). The samples are the thesis's: a
 build updating in place, a compositor screenshot event, an agent waiting, a
 critical battery. Native but not mocked here: the exit motions (dismissed
 slides to the edge, expired glides up toward the bar).
+
+The notification center (spec `NATIVE_CENTER`, twin of
+`crates/scootnotify/src/center/layout.rs`) carries the same language into
+its groups: each app is one block on the one 12 px gap, with no hairlines
+(the panel's fill lifted half a hover step, the app's wash, a lit top edge
+on dark looks), led by the card's glowing tile, with the app and its count
+on a head line beside it. Its rows read title, body, progress, then a meta
+line with the time; under the pointer the meta line says "Go to foot →"
+and the row's dismiss button shows, so where a click goes and how to
+dismiss are never confused. A critical row sits on a faint urgent tint
+with a "!" badge. A dismissed row slides toward the near edge as it fades,
+and the rows under it close the gap once it is half out. `lab.setCenter`
+picks among three directions: `wash` (native), `islands` (each group its
+own floating card) and `rail` (a plain panel, a spine in the app's color
+per group).
 
 ## The greeter
 

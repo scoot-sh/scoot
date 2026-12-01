@@ -530,6 +530,7 @@ fn click(harness: &Harness, x: u32, trigger: Trigger) -> Option<Action> {
         span_width: PAD * 2 + super::DEFAULT_MAX_WIDTH,
         height: HEIGHT,
         scale: Scale::Integer(1),
+        spot: None,
     };
     harness.input(&Input { trigger, at: &ctx })
 }

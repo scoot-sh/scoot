@@ -279,6 +279,7 @@ fn a_click_activates_and_a_scroll_scrolls() {
             span_width: 400,
             height: 40,
             scale: Scale::Integer(1),
+            spot: None,
         };
         harness.input(&Input { trigger, at: &ctx })
     };
@@ -1148,6 +1149,7 @@ fn a_passive_or_pixmapless_item_takes_no_room() {
         span_width: 400,
         height: 40,
         scale: Scale::Integer(1),
+        spot: None,
     };
     assert_eq!(
         harness.input(&Input {

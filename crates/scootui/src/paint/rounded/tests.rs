@@ -532,6 +532,49 @@ fn a_horizontal_fade_is_strongest_at_the_left_and_stops_at_its_reach() {
     canvas.fill_rounded_hfade(rect, 4, Color { r: 1, g: 2, b: 3 }, 0, 20);
 }
 
+#[test]
+fn a_horizontal_fade_on_some_rows_draws_those_rows_as_the_whole_fade_does() {
+    let (w, h) = (48u32, 20u32);
+    let base: Vec<u8> = (0..w * h * 4).map(|i| (i * 7 % 251) as u8).collect();
+    let shape = rect(3, 2, 40, 15);
+    let color = Color {
+        r: 30,
+        g: 140,
+        b: 220,
+    };
+    let mut whole = base.clone();
+    Canvas::new(&mut whole, w, h)
+        .unwrap()
+        .fill_rounded_hfade(shape, 5, color, 180, 23);
+    let row = (w * 4) as usize;
+    for rows in [
+        0..h,
+        2..3,
+        6..11,
+        15..17,
+        16..30,
+        30..40,
+        std::ops::Range { start: 9, end: 4 },
+    ] {
+        let mut part = base.clone();
+        Canvas::new(&mut part, w, h)
+            .unwrap()
+            .fill_rounded_hfade_rows(shape, 5, color, 180, 23, rows.clone());
+        for y in 0..h as usize {
+            let want = if rows.contains(&(y as u32)) {
+                &whole
+            } else {
+                &base
+            };
+            assert_eq!(
+                &part[y * row..(y + 1) * row],
+                &want[y * row..(y + 1) * row],
+                "row {y} of {rows:?}"
+            );
+        }
+    }
+}
+
 /// A column-clipped fill gives every pixel in the clip exactly what the
 /// whole fill gives it (corners, gradient, alpha), and nothing else; over
 /// the whole canvas it is `fill_rounded_gradient`, byte for byte.

@@ -462,3 +462,29 @@ fn a_child_that_exited_but_is_not_yet_reaped_frees_its_slot_and_is_not_named() {
     assert_eq!(error.matches("pid ").count(), MAX_CHILDREN, "{error}");
     kill_all(&mut spawner);
 }
+
+#[test]
+fn spawn_with_sets_the_variable_in_the_child_alone() {
+    let dir = tempfile::TempDir::with_prefix("scootbar-spawn-env").expect("a scratch dir");
+    let out = dir.path().join("env");
+    let mut spawner = Spawner::default();
+    let script = format!("printf %s \"$SCOOTBAR_TEST_VAR\" > {}", out.display());
+    spawner
+        .spawn_with(
+            &argv(&["sh", "-c", &script]),
+            &[("SCOOTBAR_TEST_VAR", "918,1920".to_owned())],
+        )
+        .expect("spawned");
+    let start = std::time::Instant::now();
+    while std::fs::read_to_string(&out).unwrap_or_default() != "918,1920" {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(5),
+            "the child never saw the variable"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(
+        std::env::var_os("SCOOTBAR_TEST_VAR").is_none(),
+        "the bar's own environment is untouched"
+    );
+}

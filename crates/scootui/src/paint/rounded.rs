@@ -259,12 +259,37 @@ impl Canvas<'_> {
         alpha: u8,
         reach: u32,
     ) {
+        let rows = rect.y..rect.y.saturating_add(rect.height);
+        self.fill_rounded_hfade_rows(rect, radius, color, alpha, reach, rows);
+    }
+
+    /// [`Canvas::fill_rounded_hfade`] on the canvas rows in `rows` alone:
+    /// each row drawn exactly as the whole fade draws it, the rest left
+    /// alone (a painter that copies identical rows paints one of them).
+    /// Allocates nothing.
+    pub fn fill_rounded_hfade_rows(
+        &mut self,
+        rect: Rect,
+        radius: u32,
+        color: Color,
+        alpha: u8,
+        reach: u32,
+        rows: std::ops::Range<u32>,
+    ) {
         if rect.width == 0 || rect.height == 0 || alpha == 0 || reach == 0 {
             return;
         }
         let radius = effective_radius(radius, rect.width, rect.height);
         let reach = reach.min(rect.width);
-        let y_end = rect.y.saturating_add(rect.height).min(self.height());
+        let y_end = rect
+            .y
+            .saturating_add(rect.height)
+            .min(self.height())
+            .min(rows.end);
+        let y_start = rect.y.max(rows.start);
+        if y_start >= y_end {
+            return;
+        }
         let x_end = rect.x.saturating_add(reach).min(self.width());
         if rect.x >= x_end {
             return;
@@ -298,7 +323,7 @@ impl Canvas<'_> {
             count += 1;
             col = end;
         }
-        for y in rect.y..y_end {
+        for y in y_start..y_end {
             let from_top = y - rect.y;
             let in_corner_band =
                 radius > 0 && (from_top < radius || from_top >= rect.height - radius);

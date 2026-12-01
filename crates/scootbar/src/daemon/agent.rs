@@ -207,6 +207,39 @@ pub(super) fn module_rect(x: u32, width: u32, scale: Scale, bar: Rect, room_left
     }
 }
 
+/// Where the module drawn over device `span` of `entry`'s bar is on its
+/// output, from the same rectangles the `layout` reply reports: none
+/// before the output's first mode or the bar's first configure, or for a
+/// module whose center is off its output (which a drawn module never is).
+pub(super) fn spot_of(
+    entry: &crate::outputs::Entry<super::surfaces::Objects>,
+    style: &crate::render::Style,
+    span: crate::paint::Span,
+) -> Option<crate::modules::Spot> {
+    let info = entry.output.info();
+    let scale = entry.output.scale();
+    let device = info.device()?;
+    let surface = entry.output.surface_size(&entry.objects.bar)?;
+    let room = style.shadow_room(entry.objects.bar.edge, entry.objects.bar.margin);
+    let logical = scale.logical(device);
+    let bar = bar_rect(&entry.objects.bar, info.origin, logical, surface, room);
+    let module = module_rect(span.x, span.width, scale, bar, room.left);
+    spot(module, info.origin.0, logical.width)
+}
+
+/// [`spot_of`]'s arithmetic: `module` (global logical pixels) on the
+/// output whose left edge is at `origin_x` and which is `width` wide.
+pub(super) fn spot(module: Rect, origin_x: i32, width: u32) -> Option<crate::modules::Spot> {
+    let center = i64::from(module.x) + i64::from(module.width / 2) - i64::from(origin_x);
+    let center = u32::try_from(center)
+        .ok()
+        .filter(|center| *center <= width)?;
+    Some(crate::modules::Spot {
+        center,
+        output_width: width,
+    })
+}
+
 fn clamp_i32(value: i64) -> i32 {
     i32::try_from(value).unwrap_or(if value < 0 { i32::MIN } else { i32::MAX })
 }

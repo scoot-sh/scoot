@@ -169,6 +169,24 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// Copies the pixels of row `from` in `span` onto row `to` (a painter
+    /// whose rows come out the same paints one and copies it). Clipped to
+    /// the canvas; rows outside it copy nothing. Allocates nothing.
+    pub fn copy_row(&mut self, from: u32, to: u32, span: Span) {
+        if from >= self.height || to >= self.height || from == to {
+            return;
+        }
+        let x0 = span.x.min(self.width) as usize;
+        let x1 = span.x.saturating_add(span.width).min(self.width) as usize;
+        if x0 >= x1 {
+            return;
+        }
+        let stride = self.width as usize * 4;
+        let source = from as usize * stride + x0 * 4..from as usize * stride + x1 * 4;
+        self.pixels
+            .copy_within(source, to as usize * stride + x0 * 4);
+    }
+
     /// Fills the full-height `span`, clipped to the canvas, with `color`.
     #[allow(dead_code)] // Only the workspaces module reads it; the bar fills through `fill_shaped`.
     pub fn fill_span(&mut self, span: Span, color: Color) {

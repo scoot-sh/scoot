@@ -213,6 +213,7 @@ fn input_of(harness: &Harness, output: OutputView<'_>, trigger: Trigger) -> Opti
         span_width: 400,
         height: 60,
         scale: Scale::Integer(1),
+        spot: None,
     };
     harness.input(&Input { trigger, at: &ctx })
 }

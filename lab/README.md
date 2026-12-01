@@ -114,7 +114,7 @@ pin in `nix/design-lab.nix`.
   (outside the window, clamped to gap/2) and staircase corners, scootbar
   with every module kind and its popups, scootlaunch, a scootnotify stack and
   its notification center (`lab.setCenter({ open, variant, dnd, collapsed,
-  focus, empty })`; the bell is placed on the example bar while it is on), the
+  focus, hover, empty })`; the bell is placed on the example bar while it is on), the
   wob OSD and scootlock's lock screen (`lab.setLock({ open, variant, state,
   chars, message, caps, layout, lockoutSeconds, checkingMs, output, user })`:
   the editorial default, with its hero fallback, and the card and column
@@ -213,7 +213,7 @@ in a browser with WebMCP (`document.modelContext`), as tools:
   | `lab.scene(action, index?)`, `lab.setNotifications(n)` | focus-left, focus-right, or workspace 0-3 (0: terminal, music, browser; 1: files, chat, editor; 2: calm; 3: dense); 1-4 notification cards |
   | `lab.setNotifyFan(on)` | fan the notification deck out (`lab.notify-direction = "deck"`), as the pointer on it does |
   | `lab.setNotifyHover(index)` | rest the pointer on notification card `index` (0 the newest, -1 none): the lift, "Go to …" and the close button |
-  | `lab.setCenter({ open?, variant?, dnd?, collapsed?, focus?, empty? })` | the notification center mock: open it, `"sheet"` (native) or `"cards"`, do-not-disturb, collapsed apps, the focused row (an entry key, an app, `"clear"` or null), the empty state |
+  | `lab.setCenter({ open?, variant?, dnd?, collapsed?, focus?, hover?, empty? })` | the notification center mock: open it, its direction (`"wash"`, the native one; `"islands"`, each group its own floating card; `"rail"`, a plain panel with a spine per group), do-not-disturb, collapsed apps, the focused row (an entry key, an app, `"clear"` or null), the pointer on an entry (`{ key, part: "go" \| "dismiss" }` or null), the empty state; a click on an entry's dismiss button slides it out |
   | `lab.setGreeter({ open?, variant?, scenario?, users?, user?, caps?, sessionOpen?, session?, confirm?, lockoutSeconds?, pam? })` | the login greeter mock (lab-only): `variant` `"editorial"` (default), `"hero"`, `"card"` or `"column"`; `scenario`, a preset over the field's canonical states (shared with the lock screen): idle, typing, checking, failed, lockout, or info, otp or expired; `users` `"typed"` (default, no list) or `"list"`; `confirm` `"restart"`, `"poweroff"` or null; `lockoutSeconds` (0: the lockout is over); `pam`, PAM messages for the info scenario, bounded as native bounds them (the newest 4, 512 bytes each, control characters stripped). A bad key changes nothing. Returns the settings under the same keys and what they show (`view`) |
   | `lab.describeGreeter()` | the greeter's directions, scenarios, field states, options and bounds; `current` (setGreeter's keys, so it round-trips) and what it shows |
   | `lab.setLock({ open?, variant?, state?, chars?, message?, caps?, layout?, lockoutSeconds?, checkingMs?, output?, user? })` | the lock screen mock (`gap:scootlock`, spec `dev/design/scootlock.md`): `"editorial"` (default; falls back to `"hero"` on an output narrower than 1.25:1 or a centred wallpaper subject), `"hero"`, `"card"`, `"column"`; the field's state (`idle`, `typing`, `checking`, `failed`, `lockout`, `disabled`, each with sample dots and its own text), caps lock, the layout name (null for one layout), a PAM message, how long a check has run (the spinner from 300 ms), `"focused"` or `"other"` output; refused input changes nothing |

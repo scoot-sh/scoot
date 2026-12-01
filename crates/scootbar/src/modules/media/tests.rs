@@ -1016,6 +1016,7 @@ fn clicks_and_scrolls_have_defaults_only_with_a_player() {
         span_width: 400,
         height: 60,
         scale: Scale::Integer(1),
+        spot: None,
     };
     settle(&mut harness, &mut fake);
     assert_eq!(

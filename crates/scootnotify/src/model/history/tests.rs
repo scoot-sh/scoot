@@ -38,6 +38,8 @@ fn entry(seen: bool) -> HistoryEntry {
         category: String::new(),
         desktop_entry: String::new(),
         icon: None,
+        value: None,
+        origin: Vec::new(),
         created_ms: 0,
         seen,
     }

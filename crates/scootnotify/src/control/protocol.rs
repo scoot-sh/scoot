@@ -45,6 +45,8 @@ use std::fmt;
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize, Serializer};
+
+pub use crate::center::anchor::BellAt;
 use serde_json::Value;
 
 use crate::bus::hints::Urgency;
@@ -132,11 +134,14 @@ pub enum Request<'a> {
     Clear(ClearWhat<'a>),
     /// The notification center: `op` opens, closes, toggles or (absent)
     /// reads it. `edge` and `output` place an opening panel (the config's
-    /// `[center] edge` and the compositor's choice when absent).
+    /// `[center] edge` and the compositor's choice when absent), `bell`
+    /// (`[center, width]`, what the bar's bell passes) where across the
+    /// output it opens under.
     Center {
         op: Option<CenterOp>,
         edge: Option<Edge>,
         output: Option<Cow<'a, str>>,
+        bell: Option<BellAt>,
     },
     /// The daemon's version and protocol.
     Version,
@@ -318,6 +323,8 @@ impl Request<'_> {
             #[serde(skip_serializing_if = "Option::is_none")]
             output: Option<&'r str>,
             #[serde(skip_serializing_if = "Option::is_none")]
+            bell: Option<[u32; 2]>,
+            #[serde(skip_serializing_if = "Option::is_none")]
             action: Option<&'r str>,
             #[serde(skip_serializing_if = "Option::is_none")]
             scope: Option<&'r str>,
@@ -336,6 +343,7 @@ impl Request<'_> {
             op: None,
             edge: None,
             output: None,
+            bell: None,
             action: None,
             scope: None,
             mode: None,
@@ -353,10 +361,16 @@ impl Request<'_> {
                 ClearWhat::App(app) => line.app = Some(app.as_ref()),
                 ClearWhat::All => line.all = Some(true),
             },
-            Self::Center { op, edge, output } => {
+            Self::Center {
+                op,
+                edge,
+                output,
+                bell,
+            } => {
                 line.op = op.map(|op| op.name());
                 line.edge = edge.map(|edge| edge.name());
                 line.output = output.as_deref();
+                line.bell = bell.map(|bell| [bell.center, bell.width]);
             }
             Self::Dismiss { id, all } => {
                 line.id = *id;
@@ -419,6 +433,9 @@ pub enum RequestError {
     UnknownEdge(String),
     /// An `app` or `output` that is empty or past 256 bytes.
     BadName(&'static str),
+    /// A `bell` that is not `[center, width]` with the center no further
+    /// than a width that is not 0.
+    BadBell,
 }
 
 impl fmt::Display for RequestError {
@@ -473,6 +490,10 @@ impl fmt::Display for RequestError {
                 edge.escape_debug()
             ),
             Self::BadName(key) => write!(f, "`{key}` takes 1 to 256 bytes"),
+            Self::BadBell => write!(
+                f,
+                "`bell` takes [center, width]: whole numbers, the center no further than a width that is not 0"
+            ),
         }
     }
 }
@@ -498,6 +519,8 @@ struct Envelope<'a> {
     edge: Option<Cow<'a, str>>,
     #[serde(borrow)]
     output: Option<Cow<'a, str>>,
+    /// A `center` request's `[center, width]`: any JSON value, checked.
+    bell: Option<Value>,
     #[serde(borrow)]
     action: Option<Cow<'a, str>>,
     /// A `reload`'s scope, absent for a plain reload.
@@ -507,6 +530,15 @@ struct Envelope<'a> {
     #[serde(borrow)]
     mode: Option<Cow<'a, str>>,
     events: Option<Vec<String>>,
+}
+
+/// Reads a `center` request's `[center, width]`.
+fn read_bell(value: &Value) -> Option<BellAt> {
+    let [center, width] = value.as_array()?.as_slice() else {
+        return None;
+    };
+    let read = |value: &Value| value.as_u64().and_then(|n| u32::try_from(n).ok());
+    BellAt::new(read(center)?, read(width)?)
 }
 
 /// Reads a `u32` id from its JSON value: whole numbers that fit, nothing
@@ -674,7 +706,16 @@ pub fn parse(line: &[u8]) -> Result<Request<'_>, RequestError> {
                 None => None,
                 Some(name) => Some(read_name(name, "output")?),
             };
-            Ok(Request::Center { op, edge, output })
+            let bell = match envelope.bell {
+                None | Some(Value::Null) => None,
+                Some(value) => Some(read_bell(&value).ok_or(RequestError::BadBell)?),
+            };
+            Ok(Request::Center {
+                op,
+                edge,
+                output,
+                bell,
+            })
         }
         "version" => Ok(Request::Version),
         _ => Err(RequestError::Unknown(kind.into_owned())),

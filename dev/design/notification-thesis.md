@@ -199,6 +199,26 @@ pill with a ring) were liked and filed for later
 (`notify-tether`, `notify-capsules`); frost waits on the shared blur path
 (`frosted-backdrops`).
 
+## The center (design-push 2c, 2026-11-30)
+
+The user's call: carry Wash into the center's groups. Three lab mocks
+(`lab.setCenter({ variant })`), each in afterglow and linen, judged on the
+same two tests:
+
+| Direction | Keeps the feel | Adds what Hokum lacks | Cost and risk |
+|---|---|---|---|
+| **wash** (chosen): one panel, each app a block (the fill lifted half a hover step, the app's wash, a lit top edge), the card's glowing tile, no hairlines | yes: quiet, roomy, the list reads top to bottom | identity by color, go versus dismiss under the pointer, urgency tint, the slide-out | one surface, one shadow; a block is two alpha fills and a fade |
+| **islands**: no panel, each group its own floating card | yes, it is the card | the same | a shadow per group, a transparent surface between them, contrast at the mercy of the wallpaper under each island; reads as a second toast stack |
+| **rail**: one plain panel, a spine in the app's color down each group | calmest | weakest identity | the spine reads as a hairline, which the Wash decision dropped |
+
+What is scoot's own: the click on an entry goes to the window it came
+from (only the compositor knows which), the urgency tint and badge come
+from the look's `urgent`, the rows leave the way a dismissed card does,
+and groups keep their places while the panel is open (a dismissal never
+moves a group from under the pointer). The meta line under a group says
+the time alone: the head line beside the tile already names the app once,
+and "foot · now" repeated on every row of a group of three was noise.
+
 ## Not in this round
 
 Filed as backlog entries rather than built here:

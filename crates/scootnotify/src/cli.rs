@@ -55,6 +55,9 @@ pub enum Msg {
         op: Option<CenterOp>,
         edge: Option<Edge>,
         output: Option<String>,
+        /// Where the bar's bell is (`--bell CENTER,WIDTH`): the bar's
+        /// click passes it, so the panel opens under the bell clicked.
+        bell: Option<crate::center::anchor::BellAt>,
         json: bool,
     },
     /// Close one card, or every live card with `--all`, as a click would.
@@ -135,7 +138,7 @@ pub const HELP: &str = "scootnotify: the notification daemon\n\
     \tscootnotify msg dnd [on|off|toggle|status]\n\
     \tscootnotify msg restore [ENTRY]\n\
     \tscootnotify msg clear (ENTRY | --app APP | --all)\n\
-    \tscootnotify msg center [open|close|toggle|status] [--edge top|bottom] [--output NAME] [--json]\n\
+    \tscootnotify msg center [open|close|toggle|status] [--edge top|bottom] [--output NAME] [--bell CENTER,WIDTH] [--json]\n\
     \tscootnotify msg dismiss [ID | --all]\n\
     \tscootnotify msg go [ID]\n\
     \tscootnotify msg invoke ID [ACTION]\n\
@@ -169,6 +172,10 @@ pub const HELP: &str = "scootnotify: the notification daemon\n\
     and still-open ones (held, their actions invokable) with `open`.\n\
     `msg center` with no argument (or `status`) prints the panel's state and\n\
     the rectangle of every row and button as JSON, output-global under scoot.\n\
+    `msg center open` and `toggle` open under the bell at `--bell CENTER,WIDTH`\n\
+    (logical pixels: the bell's center from the output's left, the output's\n\
+    width), else at $SCOOTNOTIFY_BELL (the same, set by the bar's bell), else\n\
+    where the bar says its bell is.\n\
     \n\
     Exit statuses: 0 done, 1 failed, 2 misused, 3 the name is already owned.\n\
     The full reference is in the scootnotify section of the docs site.\n";
@@ -451,6 +458,7 @@ fn parse_center(words: &[String]) -> Result<Msg, String> {
     let mut seen_op = false;
     let mut edge = None;
     let mut output = None;
+    let mut bell = None;
     let mut json = false;
     let mut at = 0;
     while let Some(word) = words.get(at) {
@@ -458,6 +466,17 @@ fn parse_center(words: &[String]) -> Result<Msg, String> {
             "--json" => {
                 json = true;
                 at += 1;
+            }
+            "--bell" => {
+                let value = words.get(at + 1).ok_or_else(|| {
+                    String::from("`--bell` needs a value (CENTER,WIDTH in logical pixels)")
+                })?;
+                bell = Some(crate::center::anchor::BellAt::parse(value).ok_or_else(|| {
+                    format!(
+                        "`--bell` takes CENTER,WIDTH: whole numbers, the center no further than a width that is not 0, not '{value}'"
+                    )
+                })?);
+                at += 2;
             }
             "--edge" => {
                 let value = words
@@ -493,7 +512,7 @@ fn parse_center(words: &[String]) -> Result<Msg, String> {
             }
             other => {
                 return Err(format!(
-                    "unknown argument '{other}' for `msg center` (it takes: [open|close|toggle|status] [--edge top|bottom] [--output NAME] [--json])"
+                    "unknown argument '{other}' for `msg center` (it takes: [open|close|toggle|status] [--edge top|bottom] [--output NAME] [--bell CENTER,WIDTH] [--json])"
                 ));
             }
         }
@@ -502,6 +521,7 @@ fn parse_center(words: &[String]) -> Result<Msg, String> {
         op,
         edge,
         output,
+        bell,
         json,
     })
 }

@@ -1400,8 +1400,13 @@ the payload's `count` and `dnd` keys, and an older daemon's text (`3`,
 
   | Input | Default |
   |---|---|
-  | click | `scootnotify msg center toggle --edge EDGE --output NAME` |
+  | click | `scootnotify msg center toggle --edge EDGE --output NAME`, with `SCOOTNOTIFY_BELL=CENTER,WIDTH` set |
   | right click | `scootnotify msg dnd toggle` |
+
+  `SCOOTNOTIFY_BELL` is where the bell was clicked (its center from the
+  output's left edge, and the output's width), set in that command's
+  environment only, so the panel opens under the bell. A `scootnotify`
+  that predates it ignores it and opens the panel where it did before.
 
 - The tooltip is the bell's own: the state (`3 unread notifications`,
   `Do not disturb is on: 2 notifications held`), then a line for each click

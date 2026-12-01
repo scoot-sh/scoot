@@ -234,6 +234,7 @@ impl State {
         // The click is measured in the output's own em, as its bar was
         // drawn: a press lands on what that output shows.
         let font_size = entry.objects.font_size;
+        let spot = super::agent::spot_of(entry, style, span);
         let at = ClickCtx {
             output,
             x: x.saturating_sub(span.x),
@@ -244,6 +245,7 @@ impl State {
             span_width: span.width,
             height,
             scale,
+            spot,
         };
         let input = Input { trigger, at: &at };
         let Placed {
@@ -450,8 +452,8 @@ impl Effects for Launch<'_> {
         Ok(())
     }
 
-    fn exec(&mut self, argv: &[String]) -> Result<(), String> {
-        self.spawner.spawn(argv)
+    fn exec(&mut self, argv: &[String], env: &[(&'static str, String)]) -> Result<(), String> {
+        self.spawner.spawn_with(argv, env)
     }
 
     fn scoot(&mut self, action: ScootAction) -> Result<(), String> {

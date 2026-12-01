@@ -3,9 +3,9 @@ import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import { contrastRatio } from "../src/tokens/color"
 import { activeGaps } from "../src/tokens/lab-ext"
-import { cardColors, HEADER_CARD, NATIVE_CARD, NATIVE_CENTER, nativeColors, primaryFill } from "../src/tokens/notify"
+import { cardColors, centerSideMargin, HEADER_CARD, NATIVE_CARD, NATIVE_CENTER, nativeColors, primaryFill } from "../src/tokens/notify"
 import { ACCENT_CHROMA, appColor as cardAccent, appHash, appHue, appKey, HUE_OFFSET, HUE_STEPS, KNOWN_HUES, rotateTowardHue, tintedRing } from "../src/tokens/app-color"
-import { PAD, ROW_INSET, ROW_RADIUS, WASH_ALPHA, WASH_REACH_PCT } from "../src/tokens/surface"
+import { GAP, PAD, ROW_INSET, ROW_RADIUS, WASH_ALPHA, WASH_REACH_PCT } from "../src/tokens/surface"
 import { BUILTIN_PATHS } from "../src/scene/icons"
 import { PRESETS } from "../src/tokens/presets"
 import { notifyLook, resolveLook } from "../src/tokens/resolve"
@@ -205,24 +205,57 @@ describe("scootnotify's notification center (twin of crates/scootnotify center/l
   }
   it("matches the native geometry", () => {
     expect(rust).toContain("pub const PAD: u32 = scootui::surface::PAD;")
+    expect(rust).toContain("pub const GAP: u32 = scootui::surface::GAP;")
+    expect(rust).toContain("pub const BLOCK_PAD: u32 = GAP;")
     expect(NATIVE_CENTER.pad).toBe(PAD)
+    expect(NATIVE_CENTER.gap).toBe(GAP)
+    expect(NATIVE_CENTER.block.pad).toBe(GAP)
     expect(NATIVE_CENTER.header).toBe(constant("TITLE_H"))
     expect(NATIVE_CENTER.clear).toEqual({ height: constant("CLEAR_H"), padX: constant("CLEAR_PAD_X") })
     expect(NATIVE_CENTER.toggle).toEqual({ width: constant("SWITCH_W"), height: constant("SWITCH_H"), knob: constant("KNOB") })
     expect(NATIVE_CENTER.status).toBe(constant("STATUS_H"))
-    expect(NATIVE_CENTER.ruleAbove).toBe(constant("RULE_ABOVE"))
-    expect(NATIVE_CENTER.ruleBelow).toBe(constant("RULE_BELOW"))
-    expect(NATIVE_CENTER.group.header).toBe(constant("GROUP_H"))
-    expect(NATIVE_CENTER.group.chevron).toBe(constant("ICON_BOX"))
-    expect(NATIVE_CENTER.group.between).toBe(constant("GROUP_GAP"))
+    expect(NATIVE_CENTER.statusAbove).toBe(constant("STATUS_ABOVE"))
+    // The tile is the card's.
+    expect(rust).toContain("pub const TILE_PX: u32 = card::TILE_PX;")
+    expect(rust).toContain("pub const TILE_RADIUS: u32 = card::TILE_RADIUS;")
+    expect(rust).toContain("pub const TILE_GAP: u32 = card::TILE_GAP;")
+    expect(NATIVE_CENTER.group).toMatchObject({ tile: NATIVE_CARD.tile, tileRadius: NATIVE_CARD.tileRadius, tileGap: NATIVE_CARD.tileGap })
+    expect(NATIVE_CENTER.entry.indent).toBe(NATIVE_CARD.tile + NATIVE_CARD.tileGap)
+    expect(NATIVE_CENTER.group.head).toBe(constant("HEAD_H"))
+    expect(NATIVE_CENTER.group.icon).toBe(constant("ICON_BOX"))
+    expect(NATIVE_CENTER.group.peek).toBe(constant("PEEK_H"))
     expect(NATIVE_CENTER.entry.padY).toBe(constant("ENTRY_PAD_Y"))
     expect(NATIVE_CENTER.entry.dot).toBe(constant("DOT_PX"))
+    expect(NATIVE_CENTER.entry.markGap).toBe(constant("MARK_GAP"))
+    expect(NATIVE_CENTER.entry.metaAbove).toBe(constant("META_ABOVE"))
+    expect(rust).toContain("pub const BADGE_PX: u32 = card::BADGE_PX;")
+    expect(NATIVE_CENTER.entry.badge).toBe(NATIVE_CARD.badge.size)
+    expect(rust).toContain("pub const PROGRESS_ABOVE: u32 = card::PROGRESS_ABOVE;")
+    expect(NATIVE_CENTER.progress).toEqual(NATIVE_CARD.progress)
     expect(NATIVE_CENTER.button).toMatchObject({ above: constant("BUTTON_ABOVE"), height: constant("BUTTON_H"), padX: constant("BUTTON_PAD_X"), gap: constant("BUTTON_GAP") })
+    expect(rust).toMatch(new RegExp(`pub const URGENT_TINT: u8 = ${NATIVE_CENTER.urgentTint};`))
     expect(rust).toContain("pub const FOCUS_INSET: u32 = scootui::surface::ROW_INSET;")
     expect(rust).toContain("pub const FOCUS_RADIUS: u32 = scootui::surface::ROW_RADIUS;")
     expect(NATIVE_CENTER.focusInset).toBe(ROW_INSET)
     expect(NATIVE_CENTER.focusRadius).toBe(ROW_RADIUS)
     expect(NATIVE_CENTER.empty).toBe(constant("EMPTY_H"))
+    // No rule anywhere: the panel's parts are parted by the gap.
+    expect(rust).not.toMatch(/RULE_ABOVE|RULE_BELOW|GROUP_GAP/)
+    const motion = readFileSync(fileURLToPath(new URL("../../crates/scootnotify/src/center/motion.rs", import.meta.url)), "utf8")
+    expect(motion).toMatch(new RegExp(`pub const SLIDE_OUT: f32 = ${NATIVE_CENTER.leave.slide}\\.0;`))
+  })
+  it("opens under the bell as center/anchor.rs does", () => {
+    // The same cases as anchor/tests.rs: centered under the bell, held a
+    // margin from either side, none without a bell or off the output.
+    expect(1920 - centerSideMargin(918, 1920, 12, 400)! - 200).toBe(918)
+    expect(centerSideMargin(1878, 1920, 12, 400)).toBe(12)
+    expect(centerSideMargin(38, 1920, 12, 400)).toBe(1920 - 12 - 400)
+    expect(centerSideMargin(null, 1920, 12, 400)).toBeNull()
+    expect(centerSideMargin(5018, 1920, 12, 400)).toBeNull()
+    expect(centerSideMargin(-482, 1920, 12, 400)).toBeNull()
+    expect(centerSideMargin(118, 410, 12, 400)).toBeNull()
+    const anchor = readFileSync(fileURLToPath(new URL("../../crates/scootnotify/src/center/anchor.rs", import.meta.url)), "utf8")
+    expect(anchor).toContain("let left = (center - width / 2).clamp(margin, margin + room);")
   })
   it("draws the bell module's paths", () => {
     const bell = readFileSync(fileURLToPath(new URL("../../crates/scootbar/src/modules/bell.rs", import.meta.url)), "utf8")

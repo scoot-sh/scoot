@@ -305,7 +305,7 @@ fn run_loop(
                 }
                 quiet = false;
                 for action in center_actions.drain(..) {
-                    apply_center(conn, server, center, action, now_ms);
+                    apply_center(conn, server, center, feed, action, now_ms);
                 }
                 if !center.has_actions() {
                     break;
@@ -353,6 +353,10 @@ fn run_loop(
         if let Some(popup) = popup.as_mut() {
             popup.set_bells(feed.bells());
             popup.note_closed(&closed);
+        }
+        // The center opens under the bell and follows it.
+        if let Some(center) = center.as_mut() {
+            center.set_bells(feed.bells());
         }
         if let Some(popup) = popup.as_mut()
             && !(quiet && popup.animating() && !popup.refresh_due())
@@ -408,7 +412,11 @@ fn run_loop(
         }
         // The one timer: the next expiry, or the next relative time label
         // on screen turning over, whichever is first.
-        let relabel = popup.as_ref().and_then(|popup| popup.relabel_at(now_ms));
+        // The open center's relative times count as the cards' do.
+        let relabel = next_wake(
+            popup.as_ref().and_then(|popup| popup.relabel_at(now_ms)),
+            center.as_ref().and_then(|center| center.relabel_at(now_ms)),
+        );
         arm_timer(&timer, next_wake(server.earliest_deadline(), relabel));
         arm_dnd_timer(&mut dnd_timer, server.dnd_wake());
         if conn.dead() {
@@ -417,7 +425,14 @@ fn run_loop(
         if popup.as_ref().is_some_and(|popup| popup.gone()) {
             return LoopEnd::CompositorGone;
         }
-        if capped || conn.has_staged_work() || conn.want_write() {
+        // A panel opened or closed over the socket this turn queued its
+        // follow-up (asking the bar where the bell is, the `center`
+        // event): carry it out now, not after the next wake.
+        if capped
+            || conn.has_staged_work()
+            || conn.want_write()
+            || center.as_ref().is_some_and(Center::has_actions)
+        {
             continue;
         }
         let stalled = control.sweep(now);
@@ -623,6 +638,7 @@ fn apply_center(
     conn: &mut Conn,
     server: &mut Server,
     center: &mut Center,
+    feed: &mut Feed,
     action: center::Action,
     now_ms: u64,
 ) {
@@ -647,8 +663,8 @@ fn apply_center(
                 center.close();
             }
         }
-        center::Action::Restore(key) => {
-            if server.restore_and_signal(conn, Some(key), now_ms).is_some() {
+        center::Action::Go { key, token } => {
+            if server.go_entry_and_signal(conn, key, token.as_deref(), now_ms) {
                 center.close();
             }
         }
@@ -671,6 +687,9 @@ fn apply_center(
         }
         center::Action::Shown => server.push_center(true),
         center::Action::Closed => server.push_center(false),
+        // Silent and best effort: the reply moves the open panel, no
+        // reply leaves it where the last one said (or in its corner).
+        center::Action::LocateBell => feed.ask_layout(),
     }
 }
 

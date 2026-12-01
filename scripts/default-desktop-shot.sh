@@ -43,6 +43,18 @@
 #              `[layout] gap = GAP` to the scratch scoot config, the one
 #              setting the bar's inset and the notification stack follow
 #              (no longer zero-config; unset leaves no config file at all)
+#   CENTER     `rich` fills the center's history with more samples before
+#              opening it (a group of three, a progress row, a critical
+#              row), and also writes LOOK-center-go.png (the pointer on an
+#              entry: where a click goes), LOOK-center-dismiss.png (the
+#              pointer on that entry's dismiss button), then clears the
+#              entry under it and writes LOOK-center-leaving.png at once
+#              (the row sliding out, the gap closing) and
+#              LOOK-center-left.png once it has landed
+#   BELL       `center` moves the bar's bell to the bar's center section (a
+#              bar.toml in the scratch config, so no longer zero-config):
+#              the notification center opens under it rather than in its
+#              corner
 #   MEASURE    `1` also writes what lab/scripts/photo-contrast.mjs reads
 #              to measure text contrast on the composited pixels: each
 #              surface shot over exactly what lies under it
@@ -136,6 +148,13 @@ if [ -n "${GAP:-}" ]; then
   case "$GAP" in *[!0-9]*|'') echo "default-desktop-shot: GAP takes a whole number"; exit 2 ;; esac
   mkdir -p "$XDG_CONFIG_HOME/scoot"
   printf '[layout]\ngap = %s\n' "$GAP" >"$XDG_CONFIG_HOME/scoot/config.toml"
+fi
+if [ "${BELL:-}" = center ]; then
+  mkdir -p "$XDG_CONFIG_HOME/scoot"
+  printf '%s\n' 'left = ["workspaces", "minimap", "window-title"]' 'center = ["notifications"]' \
+    'right = ["network", "volume", "battery", "bluetooth", "media", "brightness", "tray", "clock"]' \
+    '' '[bar]' 'margin = "gap"' 'radius = 14' 'opacity = 0.86' '' '[bell.notifications]' \
+    >"$XDG_CONFIG_HOME/scoot/bar.toml"
 fi
 APPLY=$LOOK
 if [ "$LOOK" = from-image ]; then
@@ -242,12 +261,41 @@ if [ -n "$MEASURE" ]; then
 fi
 # Put the cards away (into the history the center shows), then open it.
 scootnotify msg dismiss --all >/dev/null
+if [ "${CENTER:-}" = rich ]; then
+  notify foot "Tests passed" "333 tests run: 333 passed, 0 skipped" 0
+  notify foot "cargo clippy" "No warnings in 14 crates" 0
+  notify Power "Battery low" "6% left. Plug in within 10 minutes." 1 urgency y 2
+  sleep 0.5
+  scootnotify msg dismiss --all >/dev/null
+fi
 sleep 1
 scootnotify msg center open >/dev/null
 sleep 1
 scoot msg screenshot --out "$OUT/$LOOK-center.png"
+[ -n "$MEASURE" ] && scootnotify msg center --json >"$geo/center.json"
+if [ "${CENTER:-}" = rich ]; then
+  # The pointer on the first foot entry's text, then on its dismiss button.
+  entry=$(scootnotify msg center | jq -c '[.rows[] | select(.kind == "entry" and .app == "foot")][0].targets')
+  go=$(printf '%s' "$entry" | jq -r '.[] | select(.target == "entry") | .global | "\(.[0] + 40) \(.[1] + 14)"')
+  dismiss=$(printf '%s' "$entry" | jq -r '.[] | select(.target == "dismiss") | .global | "\(.[0] + .[2] / 2) \(.[1] + .[3] / 2)"')
+  # shellcheck disable=SC2086 # two numbers
+  scoot msg pointer move $go >/dev/null
+  sleep 0.5
+  scoot msg screenshot --out "$OUT/$LOOK-center-go.png"
+  # shellcheck disable=SC2086
+  scoot msg pointer move $dismiss >/dev/null
+  sleep 0.5
+  scoot msg screenshot --out "$OUT/$LOOK-center-dismiss.png"
+  scoot msg pointer move "$((W - 4))" "$((H - 4))" >/dev/null 2>&1 || true
+  sleep 0.3
+  key=$(printf '%s' "$entry" | jq -r '.[] | select(.target == "entry") | .entry')
+  scootnotify msg clear "$key" >/dev/null
+  sleep 0.12
+  scoot msg screenshot --out "$OUT/$LOOK-center-leaving.png"
+  sleep 1
+  scoot msg screenshot --out "$OUT/$LOOK-center-left.png"
+fi
 if [ -n "$MEASURE" ]; then
-  scootnotify msg center --json >"$geo/center.json"
   scootnotify msg center close >/dev/null
   # The same surfaces over the bare wallpaper: an empty workspace.
   scoot msg action focus-workspace down >/dev/null

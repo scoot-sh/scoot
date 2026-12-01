@@ -141,6 +141,15 @@ pub enum Action {
     /// A command line: at least one argument, at most [`MAX_EXEC_ARGS`],
     /// each at most [`MAX_EXEC_ARG`] bytes (checked where it is read).
     Exec(Vec<String>),
+    /// A module's own command line with variables set in its environment
+    /// alone (the bell's click says where the bell is): never read from
+    /// the config, so the same bounds hold by construction. Only the bell
+    /// (the `push` feature) builds one.
+    #[cfg_attr(not(feature = "push"), allow(dead_code))]
+    ExecEnv {
+        argv: Vec<String>,
+        env: Vec<(&'static str, String)>,
+    },
     Scoot(ScootAction),
 }
 
@@ -178,9 +187,10 @@ impl Bindings {
 /// actions that leave the process. The daemon's ([`crate::daemon`])
 /// spawns a child and writes to scoot's socket; a test's counts.
 pub trait Effects {
-    /// Runs `argv` (never through a shell). A scroll runs it once however
+    /// Runs `argv` (never through a shell) with `env` added to the bar's
+    /// environment for that child alone. A scroll runs it once however
     /// many notches it covers: the step count is for module actions.
-    fn exec(&mut self, argv: &[String]) -> Result<(), String>;
+    fn exec(&mut self, argv: &[String], env: &[(&'static str, String)]) -> Result<(), String>;
     /// Sends `action` to scoot.
     fn scoot(&mut self, action: ScootAction) -> Result<(), String>;
     /// Opens (or, when it is open, closes) the popup of the module the
@@ -232,7 +242,8 @@ pub fn perform(
             }
             Ok(())
         }
-        Action::Exec(argv) => effects.exec(argv).map_err(Failed::Effect),
+        Action::Exec(argv) => effects.exec(argv, &[]).map_err(Failed::Effect),
+        Action::ExecEnv { argv, env } => effects.exec(argv, env).map_err(Failed::Effect),
         Action::Scoot(action) => effects.scoot(*action).map_err(Failed::Effect),
     }
 }

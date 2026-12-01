@@ -462,7 +462,10 @@ export const NATIVE_EFFECTS = [
   "Spring and ease-out curves (one baked spring, bounce blend)",
   "Regular and Bold text, synthetic heavy, title tracking in the notifier",
   "Pre-blurred lock-screen wallpaper, one ≤320 px PNG per output (scootbg lockblur.rs), shown by swaylock-effects with its ring and banner: the lock that ships until scootlock lands (gap:scootlock), drawn in native mode",
-  "One color per app (scoot-look app_color.rs, tokens/app-color.ts): notification tile, halo, wash and first button; center group tiles and header wash; launcher letter tiles and the selected row's wash",
+  "One color per app (scoot-look app_color.rs, tokens/app-color.ts): notification tile, halo, wash and first button; the center's group tile, halo and block wash; launcher letter tiles and the selected row's wash",
+  "Notification center groups as Wash blocks on the one gap (center/layout.rs, NotifyCenter.vue): the panel's fill lifted half a hover step, the app's wash, a lit top edge on dark looks, the card's glowing tile, no hairlines; under the pointer \"Go to app →\" and a dismiss button; a critical row on the urgent tint with its \"!\" badge; a progress bar",
+  "The notification center opens centered under the bar's bell on its output, held the stack's margin from the output's sides; without a bell, in its configured corner (center/anchor.rs, tokens/notify.ts centerSideMargin)",
+  "A dismissed center row slides 56 px toward the near edge, fading, and the rows under it close the gap once it is half out (center/motion.rs); none with motion = \"none\"",
   "Shared surface tokens (scootui surface.rs, tokens/surface.ts): 8 px step, 16 px floating pad, 8 px compact pad, radius 8 when the look names none, row radius 8 and inset 6, control radius 7, the 56/255 wash over 58 %",
   "Translucent text surfaces held legible over any wallpaper (scoot-look contrast/wallpaper.rs, tokens/wallpaper-contrast.ts): a translucent bar, terminal or popup measured against the worst wallpaper, foreground 4.5:1 (refusing a shipped look), the quiet inks reported; --from-image raises an opacity only as far as its colors need",
   "A photo in place of the look's wallpaper (scootbg set PHOTO --mode fill; the lab's Photo control and lab.setPhoto)",
@@ -476,8 +479,12 @@ export const NATIVE_EFFECTS = [
  */
 export const LAB_APPROXIMATIONS = [
   {
-    id: "center-count-ink",
-    what: "The notification center's group count ink is resolved where the app name starts (the wash's strongest point under header text); scootnotify resolves it at the count itself, further right, so native can keep `dim` where the lab already moved to the body ink.",
+    id: "center-leaving-row",
+    what: "A dismissed center row fades natively by mixing its inks toward the block's color (no layer to composite) and its block drops the tile's halo while it leaves; the lab fades the row with CSS opacity. Over a washed block the native ink lands a few levels off the lab's mid-flight; at rest the two match.",
+  },
+  {
+    id: "center-held-height",
+    what: "While rows close a dismissal's gap, scootnotify holds the panel's height and shrinks it in one step once they land (a resize per frame would repaint the shadow every frame); the lab's panel follows its content as the rows move.",
   },
   {
     id: "gl-layers-on-a-gpu",

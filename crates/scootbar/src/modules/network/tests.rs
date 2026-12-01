@@ -1211,6 +1211,7 @@ fn a_click_is_the_menu_and_nothing_else_is() {
         span_width: 400,
         height: 60,
         scale: Scale::Integer(1),
+        spot: None,
     };
     let input = |trigger| harness.input(&Input { trigger, at: &ctx });
     assert_eq!(

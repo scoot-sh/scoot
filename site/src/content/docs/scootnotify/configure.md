@@ -58,7 +58,8 @@ edges:
   pixels. Type: integer, 0 to 128. Default: unset, which follows scoot's
   `[layout] gap` (12 by default, capped at 128), so the stack's top and
   right edges line up with the windows'. Example: `margin_px = 24`.
-  Reload: `msg reload`, which also asks scoot for its gap again. Without
+  Reload: `msg reload`, which also asks scoot for its gap again and
+  moves an open [notification center](./center.md) at once. Without
   scoot to ask (another compositor) an unset margin is 12.
 - `anchor`: the screen corner. Type: `top-left`, `top-right`,
   `bottom-left` or `bottom-right`. Default: `top-right`. Example:
@@ -151,7 +152,8 @@ A card that expires is not lost: it lands in the center's history.
   foreground at 10% over the card), critical ones `urgent`.
 - `time_style`: what the meta line's time says. Type: `"relative"` or
   `"absolute"`. Default: `"relative"`. Example: `time_style =
-  "absolute"`. Reload: `msg reload`. Relative reads `now` for the first
+  "absolute"`. Reload: `msg reload`. The notification center's entries
+  follow it too. Relative reads `now` for the first
   minute, then `1m` to `59m`, then the arrival time. A card whose label
   matches the card above it shows no time, so a burst of cards says `now`
   once. Relative labels are rewritten only when one on screen changes:

@@ -34,6 +34,9 @@
 //! outside the panel: both close it. A leave with the pointer over the panel
 //! (a locker taking the keyboard) keeps it open.
 
+#[cfg(test)]
+mod tests;
+
 use std::os::fd::BorrowedFd;
 use std::time::{Duration, Instant};
 
@@ -96,6 +99,9 @@ pub struct Spec {
     /// The look's shadow room around the panel: it comes out of the
     /// margin, so the panel itself (not its shadow) sits `margin` in.
     pub pad: scootui::paint::Pad,
+    /// The panel's distance from its side when it opens under the bar's
+    /// bell ([`super::anchor`]); none is `margin`, the configured corner.
+    pub side_margin: Option<u32>,
 }
 
 /// What the surface tells the center.
@@ -160,6 +166,9 @@ struct App {
     spec: Spec,
     /// The free area's height the probe found (0: unknown, nothing caps).
     available: u32,
+    /// The edge's margin the probe's commit carried: the probe's answer
+    /// is measured below it, whatever the margin became since.
+    probed_edge: u32,
     /// The size last asked of the compositor.
     asked: Option<Size>,
     /// The size the compositor configured.
@@ -213,6 +222,7 @@ impl Surface {
             phase: Phase::Probing,
             spec,
             available: 0,
+            probed_edge: 0,
             asked: None,
             configured: None,
             preferred: Preferred::default(),
@@ -309,7 +319,7 @@ impl Surface {
         }
     }
 
-    /// The margins the panel was opened with: top, right, bottom, left.
+    /// The margins the panel is at: top, right, bottom, left.
     pub fn margins(&self) -> [u32; 4] {
         margins(&self.app.spec)
     }
@@ -320,10 +330,51 @@ impl Surface {
         if self.app.spec.pad == pad {
             return;
         }
+        let before = edge_margin(&self.app.spec);
         self.app.spec.pad = pad;
+        self.remargin(before);
+    }
+
+    /// A new configured margin (a reload): the margins follow, applied
+    /// with the next commit. Whether it changed.
+    pub fn set_margin(&mut self, margin: u32) -> bool {
+        if self.app.spec.margin == margin {
+            return false;
+        }
+        let before = edge_margin(&self.app.spec);
+        self.app.spec.margin = margin;
+        self.remargin(before);
+        true
+    }
+
+    /// Sends the spec's margins, and moves the free height the probe found
+    /// by what the edge's margin moved from `before` (the probe measured
+    /// it below that margin), so the panel stays inside the free area
+    /// without probing again.
+    fn remargin(&mut self, before: u32) {
+        let after = edge_margin(&self.app.spec);
+        self.app.available = moved_available(self.app.available, before, after);
         if let Some(live) = self.app.live.as_ref() {
             live.set_margin(margins(&self.app.spec));
         }
+    }
+
+    /// Puts the panel `margin` from its side (none: the configured
+    /// `margin`), applied with the next commit. Whether it changed.
+    pub fn set_side_margin(&mut self, margin: Option<u32>) -> bool {
+        if self.app.spec.side_margin == margin {
+            return false;
+        }
+        self.app.spec.side_margin = margin;
+        if let Some(live) = self.app.live.as_ref() {
+            live.set_margin(margins(&self.app.spec));
+        }
+        true
+    }
+
+    /// How many outputs the compositor has announced.
+    pub fn output_count(&self) -> usize {
+        self.app.outputs.len()
     }
 
     /// Asks for `size` (logical): once the probe answered, re-anchors to
@@ -372,13 +423,16 @@ impl Surface {
     /// canvas, the scale, and whether `base` was copied in first: a kept
     /// frame of the buffer's exact byte size), with a frame callback, then moves the frame
     /// `entrance.0` logical pixels down (negative: up) and fades it to
-    /// `entrance.1` (255 opaque): the slide from the bar's edge. `false`
+    /// `entrance.1` (255 opaque): the slide from the bar's edge. `damage`
+    /// names the device rows that changed (first row, count) when only
+    /// those did; `None` damages the whole buffer. `false`
     /// when nothing went out: not configured yet, both buffers held (the
     /// release retries), or no memory (said by the caller's next try).
     pub fn draw(
         &mut self,
         entrance: (i32, u8),
-        base: Option<&[u8]>,
+        base: impl FnOnce(&mut [u8]) -> bool,
+        damage: Option<(u32, u32)>,
         paint: impl FnOnce(&mut Canvas<'_>, Scale, bool),
     ) -> bool {
         let Some(size) = self.size() else {
@@ -412,15 +466,10 @@ impl Surface {
                 return false;
             }
         };
-        // A kept base frame of this exact size is copied under the paint
-        // (the chrome, see `render::paint_chrome`); the paint is told so.
-        let based = match base {
-            Some(base) if base.len() == slot.pixels_mut().len() => {
-                slot.pixels_mut().copy_from_slice(base);
-                true
-            }
-            _ => false,
-        };
+        // A kept base frame of this exact size goes under the paint (the
+        // chrome, see `render::paint_chrome`, or the kept layers made from
+        // it), when `base` writes one; the paint is told whether it did.
+        let based = base(slot.pixels_mut());
         {
             let Some(mut canvas) = Canvas::new(slot.pixels_mut(), dims.0, dims.1) else {
                 return false;
@@ -435,8 +484,17 @@ impl Surface {
         super::render::fade(slot.pixels_mut(), alpha);
         live.prepare(size, scale);
         live.surface().attach(Some(slot.buffer()), 0, 0);
-        live.surface()
-            .damage_buffer(0, 0, dims.0 as i32, dims.1 as i32);
+        // The rows that changed when the caller knows (device rows from
+        // `damage`'s first, that many), else the whole buffer.
+        let (y, height) = damage
+            .filter(|(y, height)| *height > 0 && y.saturating_add(*height) <= dims.1)
+            .unwrap_or((0, dims.1));
+        live.surface().damage_buffer(
+            0,
+            i32::try_from(y).unwrap_or(0),
+            dims.0 as i32,
+            i32::try_from(height).unwrap_or(i32::MAX),
+        );
         // One callback per drawn frame: the center draws only on change,
         // so nothing is in flight at rest.
         live.surface().frame(&qh, ());
@@ -586,11 +644,41 @@ fn margins(spec: &Spec) -> [u32; 4] {
         Edge::Top => (m.saturating_sub(pad.top), 0),
         Edge::Bottom => (0, m.saturating_sub(pad.bottom)),
     };
+    let s = spec.side_margin.unwrap_or(m);
     let (right, left) = match spec.side {
-        Side::Right => (m.saturating_sub(pad.right), 0),
-        Side::Left => (0, m.saturating_sub(pad.left)),
+        Side::Right => (s.saturating_sub(pad.right), 0),
+        Side::Left => (0, s.saturating_sub(pad.left)),
     };
     [top, right, bottom, left]
+}
+
+/// The probed free height once the edge's margin moved from `before` to
+/// `after`: 0 (unknown, nothing caps) stays 0, and a known height never
+/// falls to 0, which would read as unknown.
+fn moved_available(available: u32, before: u32, after: u32) -> u32 {
+    if available == 0 {
+        return 0;
+    }
+    available
+        .saturating_add(before)
+        .saturating_sub(after)
+        .max(1)
+}
+
+/// The free height a probe's configure (`height` tall) leaves the panel:
+/// the probe was committed `probed_edge` from the bar's edge, and a
+/// reload while it was out may have moved that margin since.
+fn probe_answer(height: u32, probed_edge: u32, spec: &Spec) -> u32 {
+    moved_available(height, probed_edge, edge_margin(spec))
+}
+
+/// The margin on the panel's edge (the bar's), as sent.
+fn edge_margin(spec: &Spec) -> u32 {
+    let [top, _, bottom, _] = margins(spec);
+    match spec.edge {
+        Edge::Top => top,
+        Edge::Bottom => bottom,
+    }
 }
 
 /// The panel's anchor once sized: its edge and its side.
@@ -639,6 +727,7 @@ impl App {
         let live = LayerLive::create(&globals, output.as_ref(), &spec, qh, ())
             .map_err(|error| format!("notification center: cannot create the panel: {error:?}"))?;
         self.live = Some(live);
+        self.probed_edge = edge_margin(&self.spec);
         Ok(())
     }
 
@@ -940,7 +1029,9 @@ impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ()> for App {
                 };
                 match app.phase {
                     Phase::Probing => {
-                        app.available = size.height;
+                        // A reload while the probe was out moved the
+                        // margin past what it measured below.
+                        app.available = probe_answer(size.height, app.probed_edge, &app.spec);
                         // The size the surface stands at: a later ask that
                         // lands on it exactly (content as tall as the free
                         // area) earns no new configure, and draws at once.
