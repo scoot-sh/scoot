@@ -1,0 +1,46 @@
+---
+title: "scootui input components for the lock screen and greeter"
+status: "open"
+area: "scootbar"
+priority: "medium"
+blocked: null
+---
+
+# scootui input components for the lock screen and greeter
+
+Filed 2026-12-01 (user request). Serves **daily-drive**: it is the
+prerequisite [scoot-lock-and-greeter](scoot-lock-and-greeter.md) and
+[greet-ui](greet-ui.md) name, and nothing on either screen starts without it.
+
+## The gap
+
+`scootui::entry` has a `PasswordEntry` over a caller slice, a `FocusChain`
+and a `Selector`, but no owned secret buffer (locked, zeroized, never
+dumped), no paste policy, no Caps Lock or layout indicator, no buttons, no
+user/avatar or session picker, no clock, no error/busy state and no power
+confirm. The lab's `Lock.vue` still mocks swaylock-effects.
+
+## What to do
+
+One PR per group, foundations first, lab and native together:
+
+1. The secure password field: a locked, zeroized, never-dumped secret
+   region (`scootbg-mem`, `locked` feature, per
+   [scootgreet's secret path](../../../dev/design/scootgreet.md)), the
+   entry over it, paste per caller policy, no undo, no length leak beyond
+   the dots; Caps Lock and layout indicators.
+2. Buttons and icon buttons; focus chain with keyboard-only navigation and
+   a visible focus ring.
+3. Large clock and date; error/auth-failure state (gentle shake, message,
+   reduced motion) and busy/progress.
+4. User and avatar picker; session picker.
+5. Power action buttons with confirm.
+
+All in the shared surface language (#1011, #1012, #1016), accessible
+(contrast, visible focus, reduced motion), no hot-path allocation, zero idle
+cost. Every PR touching secret handling gets a dedicated security review.
+
+## Not in this ticket
+
+The lock and greeter apps themselves (their own tickets), greetd and PAM,
+logind calls (the power buttons emit an action; the app performs it).
