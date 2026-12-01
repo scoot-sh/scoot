@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/scoot-sh/scoot/lab/assets/manifest.schema.json",
+  "title": "scoot design lab asset manifest",
+  "description": "Provenance for every mesh in lab/assets/. Written by lab/scripts/asset-intake.mjs; enforced by lab/scripts/check-assets.mjs, which also checks what a schema cannot: file hashes, sizes, triangle counts, sorted unique ids and the total-size cap.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["assets"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "assets": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/entry" }
+    }
+  },
+  "$defs": {
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "source", "url", "author", "license", "evidence", "sha256", "retrieved", "tris", "bytes", "transforms"],
+      "properties": {
+        "id": { "description": "The asset's name: scenes refer to it as \"asset:<id>\"; the file is <id>.glb.", "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$", "maxLength": 64 },
+        "source": { "description": "Where the asset came from. scoot means original work under this repository's MIT license.", "enum": ["kenney", "polyhaven", "ambientcg", "scoot"] },
+        "url": { "description": "The asset's page at its source (https, on the source's host).", "type": "string", "pattern": "^https://" },
+        "author": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "license": { "description": "SPDX id; only these are allowed.", "enum": ["CC0-1.0", "MIT"] },
+        "evidence": { "description": "Where the license is stated: the source's license policy page, or LICENSE for scoot.", "enum": ["https://kenney.nl/support", "https://polyhaven.com/license", "https://docs.ambientcg.com/license/", "LICENSE"] },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "retrieved": { "description": "The date the source file was taken (UTC).", "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "tris": { "type": "integer", "minimum": 1, "maximum": 5000 },
+        "bytes": { "type": "integer", "minimum": 1, "maximum": 204800 },
+        "transforms": { "description": "What the intake did to the source file, in order.", "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1, "maxLength": 200 } }
+      }
+    }
+  }
+}

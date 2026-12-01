@@ -49,6 +49,9 @@ ignore = [
 # allowed (e.g. rustix's Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR
 # MIT passes on MIT), so this list stays the minimal set actually relied
 # on rather than every license text a crate mentions.
+# Cargo dependencies only: the design lab's meshes (lab/assets/) have
+# their own gate, CC0-1.0 or MIT with provenance in
+# lab/assets/manifest.json, checked by lab/scripts/check-assets.mjs.
 [licenses]
 allow = [
     "MIT",

@@ -121,6 +121,10 @@ CASES = {
     "lab/tests/bundle.test.ts": {"lab"},
     "lab/scripts/foo.mjs": {"lab"},
     "lab/scripts/check-bundle.mjs": {"lab", "docs_site"},
+    # lab assets and their manifest: the lab job's check-assets step, and
+    # the /lab/ bundle imports them
+    "lab/assets/manifest.json": {"lab", "lab_gl", "docs_site"},
+    "lab/assets/kenney-rock-03.glb": {"lab", "lab_gl", "docs_site"},
     "crates/scootbar/default-bar.toml": {"scoot", "scootbar", "lab", "docs_site"},
     "looks/hearth/look.toml": {"scoot", "look", "scootbg", "lab", "docs_site"},
     # what decides a baked wallpaper's pixels: the lab job and the GL
@@ -162,6 +166,9 @@ NOT_RUN = {
     # the lab runs its own job and the docs site (which serves its bundle
     # at /lab/), never the catch-all, and the GL determinism job only for
     # what decides a wallpaper's pixels
+    "lab/assets/kenney-rock-03.glb": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
+                                      "scootnotify", "portal", "look", "backlog",
+                                      "release_config", "session"},
     "lab/src/state.ts": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
                          "scootnotify", "portal", "look", "backlog",
                          "release_config", "session", "lab_gl"},

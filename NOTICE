@@ -72,3 +72,14 @@ ships the same art as a real XCursor theme too (`Mocu` white plus
 `Mocu-Black`, built by `nix/mocu-cursor-theme.nix` from those SVGs at
 24/32/48/64 px with the full cursor name set; the busy cursors are static
 first frames there as well), under the same CC0 dedication.
+
+----------------------------------------------------------------------------
+
+The design lab's meshes (lab/assets/*.glb) are each either
+CC0-1.0 (from Kenney, Poly Haven or ambientCG, which license their assets
+as CC0 by site policy) or MIT (original work under this repository's
+license). lab/assets/manifest.json records each one's source, author, URL,
+license, the policy page stating it, its sha256 and retrieval date, and
+the changes made to it; CI (lab/scripts/check-assets.mjs) refuses any other
+license or an unrecorded file. They are design-lab inputs and are not
+shipped in any scoot binary.
