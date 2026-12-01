@@ -314,11 +314,10 @@ callback until it lands, then stops.
 > Under another compositor nothing can match.
 
 > **Symptom:** the panel opens in the corner, not under the bell.
-> The daemon has not heard where the bell is: the bar reports it after
-> the daemon's first count push to it (any notification, or toggling
-> do-not-disturb), on each output where the bar shows the bell. A bar
-> on the other edge from the panel, or an older bar that does not report
-> its output's size, gives no position either.
+> No bell position reached the daemon. Either no bar is running, or the
+> bar has no `bell` module on that output. An older bar does not report
+> its output's size. The bar is on the other edge from the panel. Or the
+> output is too narrow for the panel to move away from its corner.
 
 > **Symptom:** the panel opens from the top under a bottom bar.
 > A keybinding names no edge: set `[center] edge = "bottom"`, or pass

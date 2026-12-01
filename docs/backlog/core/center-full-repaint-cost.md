@@ -48,3 +48,15 @@ layouts is the likely win.
 ## Not in this ticket
 
 The scroll and rest-repaint paths (done in PR #1024).
+
+## Also: the fractional-scale scroll path
+
+The body layer applies only at integer scales. At scale 1.5 (`bench_center` with `Fractional(150)`, 3 interleaved runs, the PR #1024 second review):
+
+| entries | scrolled, main → head |
+|---|---|
+| 5 | 554–560 → 689–788 µs (about +37%; the panel is 21% taller) |
+| 64 | 647–676 → 550–673 µs |
+| 256 | 556–631 → 561–654 µs |
+
+A full repaint at 5 entries and scale 1.5 is about 1.08 → 1.5 ms. The worst frame is the one where a scroll leaves the band and up to three body heights are repainted. `bench_center` reports only p50 and p95, so nothing measures that frame yet: add a max to the bench.
