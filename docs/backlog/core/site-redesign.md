@@ -24,8 +24,8 @@ the native apps, so site == lab == native.
    CSS-variables file from the looks (the same tokens the lab exports) and
    theme Starlight from it. Serve the Vue design lab as a prebuilt static
    app under `/lab` on the same domain, with its own build and path filter,
-   linked from the nav. [design-lab-packaging](../packaging/design-lab-packaging.md)
-   owns the `/lab` wiring; this entry owns the restyle and the shared token
+   linked from the nav. [design-lab-packaging](../resolved/design-lab-packaging-done.md)
+   owns the `/lab` wiring (done: `nix/design-lab.nix`, served at `/lab/`); this entry owns the restyle and the shared token
    file.
    Astro can also mount Vue islands for live look demos inside doc pages.
 2. **Merge both into one Vue / static Nuxt site.** One framework, but the

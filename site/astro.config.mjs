@@ -158,7 +158,15 @@ export default defineConfig({
         },
         {
           label: 'Looks',
-          items: [{ label: 'Pick and apply', slug: 'looks' }],
+          items: [
+            { label: 'Pick and apply', slug: 'looks' },
+            // The design lab: a prebuilt static app copied into the build
+            // at /lab/ (nix/design-lab.nix), not a Starlight page, so a
+            // `link`, which Starlight prefixes with `base`. Outside the
+            // content collection, it is in no llms.txt set and Pagefind
+            // never indexes it.
+            { label: 'Design lab', link: '/lab/' },
+          ],
         },
         {
           label: 'scoot',

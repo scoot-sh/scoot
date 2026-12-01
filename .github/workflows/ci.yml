@@ -241,11 +241,22 @@ jobs:
   #                                           scoot-look). It also reads
   #                                           crates/scoot-look/ (the parity
   #                                           check's binary), looks/ (its
-  #                                           presets) and docs/examples/*/
+  #                                           presets), docs/examples/*/
   #                                           {scoot.toml,bar.toml,foot.ini,
   #                                           launch.toml,notify.toml}
-  #                                           (their desktops), so those set
-  #                                           lab=true too. No always-run job.
+  #                                           (their desktops) and
+  #                                           crates/scootbar/default-bar.toml,
+  #                                           so those set lab=true too.
+  #                                           The docs site serves the lab's
+  #                                           bundle at /lab/
+  #                                           (nix/design-lab.nix), so
+  #                                           everything that bundle is built
+  #                                           from sets docs_site=true as
+  #                                           well; lab/tests/* and
+  #                                           lab/scripts/* (bar the bundle
+  #                                           gate, check-bundle.mjs) are not
+  #                                           in it and set lab=true only.
+  #                                           No always-run job.
   #   lab/src/wallpaper/*, lab/src/scenes/*,
   #   lab/src/tokens/{color,delta-e}.ts,
   #   lab/scripts/{bake,wallpapers,gl-determinism,
@@ -404,13 +415,18 @@ jobs:
                 # an edit that breaks the agreement must run it. The design
                 # lab builds its presets' desktops from these three files
                 # (lab/src/tokens/presets.ts), so they run lab too.
+                # The lab's bundle carries them, so the docs site, which
+                # serves it at /lab/, rebuilds too.
                 docs/examples/*/scoot.toml | docs/examples/*/bar.toml | docs/examples/*/foot.ini)
                   scoot=true
-                  lab=true ;;
+                  lab=true
+                  docs_site=true ;;
                 # The lab's presets also read the launcher and notifier
-                # desktop files; nothing else evaluates them.
+                # desktop files (and its bundle at /lab/ carries them);
+                # nothing else evaluates them.
                 docs/examples/*/launch.toml | docs/examples/*/notify.toml)
-                  lab=true ;;
+                  lab=true
+                  docs_site=true ;;
                 *.md | docs/* | dev/*) ;;
                 # The ring-tint sweep scoot-look's app_color test and the
                 # design lab's signature test both read: a change runs both.
@@ -418,22 +434,40 @@ jobs:
                   look=true
                   lab=true ;;
                 # What decides a baked wallpaper's pixels: the renderer, the
-                # scene library, the bake scripts and the lab's lockfile
-                # (three.js, the bake's playwright-core). The lab job and the
-                # GL determinism job (lab-gl), which re-bakes them.
-                lab/src/wallpaper/* | lab/src/scenes/* | lab/src/tokens/color.ts | lab/src/tokens/delta-e.ts | lab/scripts/bake.cjs | lab/scripts/wallpapers.cjs | lab/scripts/gl-determinism.cjs | lab/scripts/verify-bakes.cjs | lab/scripts/manifest.cjs | lab/package.json | lab/pnpm-lock.yaml)
+                # scene library and the lab's lockfile (three.js, the bake's
+                # playwright-core). The lab job and the GL determinism job
+                # (lab-gl), which re-bakes them; the docs site too, which
+                # builds these sources into the bundle it serves at /lab/.
+                lab/src/wallpaper/* | lab/src/scenes/* | lab/src/tokens/color.ts | lab/src/tokens/delta-e.ts | lab/package.json | lab/pnpm-lock.yaml)
+                  lab=true
+                  lab_gl=true
+                  docs_site=true ;;
+                # The bake scripts: the lab and lab-gl jobs, not the docs
+                # site (tools are not in the /lab/ bundle).
+                lab/scripts/bake.cjs | lab/scripts/wallpapers.cjs | lab/scripts/gl-determinism.cjs | lab/scripts/verify-bakes.cjs | lab/scripts/manifest.cjs)
                   lab=true
                   lab_gl=true ;;
-                # The design lab (lab/): its own job, nothing else reads it.
-                lab/*)
+                # The lab's tests and tools: its own job only. They are not
+                # in the bundle the docs site serves (nix/design-lab.nix
+                # leaves them out), except the bundle gate itself.
+                lab/scripts/check-bundle.mjs)
+                  lab=true
+                  docs_site=true ;;
+                lab/tests/* | lab/scripts/*)
                   lab=true ;;
+                # The design lab (lab/): its own job, and the docs site,
+                # which builds its bundle (nix/design-lab.nix) and serves it
+                # at /lab/.
+                lab/*)
+                  lab=true
+                  docs_site=true ;;
                 # Needs a real `systemd --user`, which CI has none of: run by hand
                 # (dev/research/scootbar-testing.md), so a change to it alone runs nothing.
                 # The same for the Stylix run (fetches two flakes and builds
                 # Stylix's palette generator; dev/research/scootbar-testing.md).
                 scripts/scootbar-unit-test.sh | scripts/scootbar-stylix-test.sh) ;;
                 # The pnpm hash helper: run by hand on a Linux box after a
-                # site lockfile change (dev/pnpm-deps-hash.md). Nothing in CI
+                # site or lab lockfile change (dev/pnpm-deps-hash.md). Nothing in CI
                 # executes it; the docs-site job checks the pin it writes.
                 scripts/update-pnpm-deps-hash) ;;
                 # The Arch PKGBUILDs and their README: the Arch container
@@ -559,6 +593,15 @@ jobs:
                 crates/scootbar/Cargo.toml)
                   scoot=true
                   scootbar=true ;;
+                # The built-in bar the binary embeds: the design lab reads
+                # it for presets without a bar.toml
+                # (lab/src/tokens/default-bar.ts, pinned by its
+                # default-bar test), and its bundle at /lab/ carries it.
+                crates/scootbar/default-bar.toml)
+                  scoot=true
+                  scootbar=true
+                  lab=true
+                  docs_site=true ;;
                 crates/scootbar/*)
                   scoot=true
                   scootbar=true ;;
@@ -675,21 +718,27 @@ jobs:
                 # (look/style/tests.rs: each app's tile reads in every
                 # shipped look).
                 # A shipped wallpaper, its scene or its bake manifest: all of
-                # the above, and the GL determinism job (lab-gl), which
-                # re-bakes it against the manifest.
+                # the above, the GL determinism job (lab-gl), which re-bakes
+                # it against the manifest, and the docs site, whose /lab/
+                # bundle carries the wallpapers.
                 looks/*/wallpaper.*)
                   scoot=true
                   look=true
                   scootbg=true
                   scootnotify=true
                   lab=true
-                  lab_gl=true ;;
+                  lab_gl=true
+                  docs_site=true ;;
+                # Any other looks/ file: the design lab's presets are these
+                # looks, and its bundle at /lab/ on the docs site carries
+                # their look.toml.
                 looks/*)
                   scoot=true
                   look=true
                   scootbg=true
                   scootnotify=true
-                  lab=true ;;
+                  lab=true
+                  docs_site=true ;;
                 # scootbar's benchmark harness; its unit tests run in the
                 # scootbar job. It imports scootbg's runner, whose own
                 # changes fall to the catch-all below and run everything.
@@ -811,10 +860,14 @@ jobs:
   # `test-mdx-twin` (the fixture `.mdx` converts to plain Markdown, broken
   # variants trip the JSX gate) and `test-nix`
   # (fenced nix blocks parse) — so a red gate fails this job, not the
-  # deploy. Runs when `site/**` changes
+  # deploy. It also builds the design lab's bundle (nix/design-lab.nix,
+  # its own derivation, with its bundle gate `check-bundle.mjs`) and serves
+  # it at /lab/. Runs when `site/**` changes
   # (checked before `*.md`, since the site's own pages are Markdown), when
   # a published ReGreet look changes (`docs/examples/*/regreet.css`, for
-  # the card-scope gate below), on the
+  # the card-scope gate below), when anything the lab's bundle is built
+  # from changes (lab/ bar its tests and tools, looks/, the example
+  # desktops it reads, scootbar's default-bar.toml), on the
   # catch-all, and on every push to main; fail open like the other jobs
   # (only an explicit `false` skips). No store cache: the pnpm dependencies
   # arrive through the derivation's own hash.
@@ -850,14 +903,15 @@ jobs:
           set -o pipefail
           nix build -L --no-link .#docs-site 2>&1 | tee "$RUNNER_TEMP/docs-site-build.log"
 
-      # A stale `pnpmDeps.hash` (site/pnpm-lock.yaml changed, the pin in
-      # nix/docs-site.nix did not) fails the build above with "hash
-      # mismatch"; say how to fix it instead of leaving that to the log.
+      # A stale `pnpmDeps.hash` (site/pnpm-lock.yaml or lab/pnpm-lock.yaml
+      # changed, the pin in nix/docs-site.nix or nix/design-lab.nix did
+      # not) fails the build above with "hash mismatch"; say how to fix it
+      # instead of leaving that to the log.
       - name: How to fix a stale pnpmDeps hash
         if: ${{ failure() && steps.build.outcome == 'failure' }}
         run: |
           if grep -q 'hash mismatch' "$RUNNER_TEMP/docs-site-build.log"; then
-            echo "::error title=Stale pnpmDeps hash::site/pnpm-lock.yaml and the pin in nix/docs-site.nix disagree. On a Linux box run scripts/update-pnpm-deps-hash and commit nix/docs-site.nix (see dev/pnpm-deps-hash.md)."
+            echo "::error title=Stale pnpmDeps hash::A pnpm lockfile (site/ or lab/) and its pin (nix/docs-site.nix or nix/design-lab.nix) disagree. On a Linux box run scripts/update-pnpm-deps-hash and commit the .nix file it names (see dev/pnpm-deps-hash.md)."
           fi
 
       # The installer served at scoot.sh/install.sh, against a fake release

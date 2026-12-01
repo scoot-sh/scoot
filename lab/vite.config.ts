@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs"
 import { fileURLToPath, URL } from "node:url"
 import vue from "@vitejs/plugin-vue"
 import { defineConfig } from "vitest/config"
+import { thirdPartyLicenses } from "./vite-licenses.ts"
 
 // The lab reads the shipped looks straight from ../looks (and the example
 // desktops from ../docs/examples, and scootbar's built-in default bar), so
@@ -48,10 +49,13 @@ for (const f of [
 renderer.update(JSON.parse(readFileSync(fileURLToPath(new URL("./node_modules/three/package.json", import.meta.url)), "utf8")).version)
 
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [vue(), thirdPartyLicenses()],
   define: { __RENDERER__: JSON.stringify(renderer.digest("hex").slice(0, 12)) },
   base: "./",
   server: { fs: { allow } },
-  build: { target: "es2022", chunkSizeWarningLimit: 900 },
+  // Only fonts are inlined (as data: URLs, under Vite's 4 KiB default): every
+  // other asset is emitted as a file, so scripts/check-bundle.mjs sees each
+  // image the published bundle carries.
+  build: { target: "es2022", chunkSizeWarningLimit: 900, assetsInlineLimit: (file) => (/\.woff2?$/.test(file) ? undefined : false) },
   test: { include: ["tests/**/*.test.ts"], environment: "node" },
 })

@@ -1,0 +1,104 @@
+// The published bundle's two guards: scripts/check-bundle.mjs (nothing
+// outside the allowlist ships) and vite-licenses.ts (every bundled package's
+// notice ships). Both directions: a clean tree passes, each planted file fails.
+
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { checkBundle, shippedWallpapers } from "../scripts/check-bundle.mjs"
+import { packageDir } from "../vite-licenses"
+
+let root: string
+let dist: string
+let looks: string
+
+const put = (path: string, data: string | Uint8Array = "x") => {
+  mkdirSync(join(path, ".."), { recursive: true })
+  writeFileSync(path, data)
+}
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "lab-bundle-"))
+  dist = join(root, "dist")
+  looks = join(root, "looks")
+  put(join(looks, "afterglow", "wallpaper.webp"), "afterglow pixels")
+  put(join(looks, "afterglow", "look.toml"), "name = 'afterglow'")
+  put(join(dist, "index.html"), "<!doctype html>")
+  put(join(dist, "THIRD-PARTY-LICENSES.txt"), "notices")
+  put(join(dist, "assets", "index-BuJoaGmp.js"), "code")
+  put(join(dist, "assets", "index-Bnqo_ViP.css"), "styles")
+  put(join(dist, "assets", "inter-latin-400-normal-CyCys3Eg.woff2"), "font")
+  put(join(dist, "assets", "inter-latin-400-normal-CyCys3Eg.woff"), "font")
+  put(join(dist, "assets", "wallpaper-B3wdMMHF.webp"), "afterglow pixels")
+})
+
+afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+const check = () => checkBundle(dist, shippedWallpapers(looks))
+
+describe("check-bundle: what the published lab may carry", () => {
+  it("passes a clean bundle", () => {
+    expect(check()).toEqual([])
+  })
+
+  it("passes the real build when one is there (pnpm build first)", () => {
+    const real = join(__dirname, "..", "dist")
+    let has = false
+    try {
+      has = readdirSync(real).includes("index.html")
+    } catch {
+      has = false
+    }
+    if (!has) return
+    expect(checkBundle(real, shippedWallpapers(join(__dirname, "..", "..", "looks")))).toEqual([])
+  })
+
+  it.each([
+    ["notes.md", "Markdown"],
+    ["assets/LOOKS.md", "Markdown"],
+    ["assets/index-x.js.map", "source map"],
+    [".DS_Store", "dotfile"],
+    ["assets/.env", "dotfile"],
+    ["reference/hokum.png", "reference/research/notes directory"],
+    ["research/omarchy.webp", "reference/research/notes directory"],
+    ["assets/screenshots/x.js", "reference/research/notes directory"],
+    ["assets/hokum-Bx1.png", "not an allowed file"],
+    ["assets/logo-Bx1.svg", "not an allowed file"],
+    ["assets/photo-Bx1.jpg", "not an allowed file"],
+    ["photos.json", "not an allowed file"],
+    ["assets/sub/index-x.js", "not an allowed file"],
+    ["look.toml", "not an allowed file"],
+  ])("fails a planted %s (%s)", (path, reason) => {
+    put(join(dist, path))
+    const failures = check()
+    expect(failures).toHaveLength(1)
+    expect(failures[0]).toContain(path)
+    expect(failures[0]).toContain(reason)
+  })
+
+  it("fails an image named like a wallpaper that is no shipped look's", () => {
+    put(join(dist, "assets", "wallpaper-Zz9.jpg"), "an Unsplash photo")
+    expect(check()).toEqual([expect.stringContaining("no shipped look's wallpaper")])
+  })
+
+  it("fails a tree without its page, and a missing tree", () => {
+    rmSync(join(dist, "index.html"))
+    expect(check()).toEqual(["index.html: missing"])
+    expect(checkBundle(join(root, "nope"), new Set())).toEqual([expect.stringContaining("no bundle directory")])
+  })
+})
+
+describe("vite-licenses: the package a bundled module comes from", () => {
+  it.each([
+    ["/b/lab/node_modules/.pnpm/three@0.187.0/node_modules/three/build/three.module.js", "/b/lab/node_modules/.pnpm/three@0.187.0/node_modules/three"],
+    ["/b/lab/node_modules/.pnpm/x/node_modules/@fontsource/inter/latin-400.css?inline", "/b/lab/node_modules/.pnpm/x/node_modules/@fontsource/inter"],
+    ["C:\\b\\node_modules\\vue\\dist\\vue.js", "C:/b/node_modules/vue"],
+  ])("%s is %s", (id, dir) => {
+    expect(packageDir(id)).toBe(dir)
+  })
+
+  it.each([["/b/lab/src/main.ts"], ["\0vite/preload-helper.js"], ["/b/node_modules/@scope"], ["/b/node_modules/"]])("%s is the lab's own (or no package)", (id) => {
+    expect(packageDir(id)).toBeNull()
+  })
+})

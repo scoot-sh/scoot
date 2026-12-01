@@ -11,7 +11,11 @@
 # `../site` alone (`builtins.path`), so docs/ is not listed and a push
 # touching only docs/ (backlog claims, mostly) or dev/ deploys nothing; it
 # would rebuild an identical site. Add a path here in the same change that
-# makes the build read it.
+# makes the build read it. The site serves the design lab at /lab/
+# (nix/design-lab.nix), so what its bundle is built from deploys too: lab/
+# (not its Markdown), the shipped looks, scootbar's built-in bar and the
+# five example-desktop files per look it reads from docs/examples/ (keep
+# those in step with the fileset there).
 name: Docs site deploy
 
 on:
@@ -20,6 +24,16 @@ on:
     paths:
       - 'site/**'
       - 'nix/docs-site.nix'
+      - 'lab/**'
+      - '!lab/**/*.md'
+      - 'looks/**'
+      - 'crates/scootbar/default-bar.toml'
+      - 'docs/examples/*/scoot.toml'
+      - 'docs/examples/*/bar.toml'
+      - 'docs/examples/*/foot.ini'
+      - 'docs/examples/*/launch.toml'
+      - 'docs/examples/*/notify.toml'
+      - 'nix/design-lab.nix'
       - '.github/workflows/docs-site-deploy.yml'
   workflow_dispatch:
 
