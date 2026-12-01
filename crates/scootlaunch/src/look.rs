@@ -98,6 +98,9 @@ pub struct Look {
     pub accent_fg: Option<Color>,
     /// The text size in logical pixels (`font-size`, 1 to 256).
     pub font_size_px: f32,
+    /// The text's weight (`font-weight`, 100 to 900, from the look's
+    /// `fonts.ui-weight`): drawn in the family's nearest face.
+    pub font_weight: u16,
     /// The panel fill's alpha (`opacity`, 0 to 1).
     pub opacity: f32,
     /// The panel corner radius in logical pixels (`radius`, 0 to 64), scaled
@@ -225,6 +228,7 @@ impl Default for Look {
             selection: None,
             accent_fg: None,
             font_size_px: DEFAULT_FONT_SIZE_PX,
+            font_weight: scootui::text::face::REGULAR,
             opacity: 1.0,
             radius: DEFAULT_RADIUS,
             font_family: String::new(),
@@ -361,6 +365,7 @@ enum Slot<'a> {
     Color(&'a mut Color),
     OptColor(&'a mut Option<Color>),
     FontSize(&'a mut f32),
+    FontWeight(&'a mut u16),
     Opacity(&'a mut f32),
     Radius(&'a mut u32),
     FontFamily(&'a mut String),
@@ -395,6 +400,12 @@ impl Slot<'_> {
             Slot::FontSize(slot) => match value.as_integer() {
                 Some(size) => *slot = size as f32,
                 None => notes.push(format!("`{dotted}` is not a size: value ignored")),
+            },
+            // Range-checked by the allowlist (100 to 900) before it gets
+            // here; the clamp only keeps a cast from wrapping.
+            Slot::FontWeight(slot) => match value.as_integer() {
+                Some(weight) => *slot = weight.clamp(1, 1000) as u16,
+                None => notes.push(format!("`{dotted}` is not a weight: value ignored")),
             },
             Slot::Opacity(slot) => {
                 let alpha = value
@@ -482,12 +493,13 @@ fn look_color<'a>(look: &'a mut Look, name: &str) -> Option<Slot<'a>> {
     }
 }
 
-/// The slot for a dotless top-level key, if it is one of the nine.
+/// The slot for a dotless top-level key, if it is one.
 fn look_dotless<'a>(look: &'a mut Look, key: &str) -> Option<Slot<'a>> {
     match key {
         "font" => Some(Slot::FontFamily(&mut look.font_family)),
         "font-file" => Some(Slot::FontFile(&mut look.font_file)),
         "font-size" => Some(Slot::FontSize(&mut look.font_size_px)),
+        "font-weight" => Some(Slot::FontWeight(&mut look.font_weight)),
         "opacity" => Some(Slot::Opacity(&mut look.opacity)),
         "radius" => Some(Slot::Radius(&mut look.radius)),
         "shadow" => Some(Slot::Shadow(&mut look.shadow)),

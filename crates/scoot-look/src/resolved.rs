@@ -69,6 +69,9 @@ pub struct Fonts {
     pub popup_size: f64,
     pub app_size: f64,
     pub terminal_size: f64,
+    /// `fonts.ui-weight`: the bar's and launcher's text weight, 100 to 900;
+    /// `None` renders no key (regular).
+    pub ui_weight: Option<u16>,
     pub files: BTreeMap<String, String>,
     pub nix: BTreeMap<String, String>,
 }
@@ -154,6 +157,7 @@ pub(crate) struct RawFontsAccum {
     pub popup_size: Option<f64>,
     pub app_size: Option<f64>,
     pub terminal_size: Option<f64>,
+    pub ui_weight: Option<i64>,
     pub files: BTreeMap<String, String>,
     pub nix: BTreeMap<String, String>,
 }
@@ -246,6 +250,9 @@ impl Partial {
         }
         if f.terminal_size.is_some() {
             self.fonts.terminal_size = f.terminal_size;
+        }
+        if f.ui_weight.is_some() {
+            self.fonts.ui_weight = f.ui_weight;
         }
         self.fonts.files.extend(f.files.clone());
         self.fonts.nix.extend(f.nix.clone());
@@ -412,6 +419,12 @@ impl Partial {
                 popup_size: self.fonts.popup_size.unwrap_or(size),
                 app_size: self.fonts.app_size.unwrap_or(12.0),
                 terminal_size: self.fonts.terminal_size.unwrap_or(size),
+                // Range-checked by the schema on every file of the chain;
+                // `try_from` only keeps a hand-built value from wrapping.
+                ui_weight: self
+                    .fonts
+                    .ui_weight
+                    .and_then(|weight| u16::try_from(weight).ok()),
                 files: self.fonts.files,
                 nix: self.fonts.nix,
                 size,

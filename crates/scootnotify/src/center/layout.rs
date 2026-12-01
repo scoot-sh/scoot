@@ -422,7 +422,7 @@ pub fn layout(input: &Input<'_>, text: &Text, look: &Look, wall: &Wall) -> Panel
     // The title row, lined up with the tiles.
     let top = pad.top + border + PAD;
     let baseline = body_m.centered(top, TITLE_H);
-    let title_w = text.measure_face(None, TITLE, em, scootui::text::Face::Bold);
+    let title_w = text.measure_face(None, TITLE, em, scootui::text::Face::BOLD);
     let title = card_line(TITLE, content_x, baseline, true);
     let unread: usize = input.groups.iter().map(Group::unread).sum();
     let count = (unread > 0).then(|| {
@@ -812,7 +812,7 @@ fn entry_row(
             line_base,
             f.body_m.line_h,
             0.0,
-            scootui::text::Face::Bold,
+            scootui::text::Face::BOLD,
         )
     };
     y += body.len() as u32 * f.body_m.line_h;
@@ -969,10 +969,10 @@ fn card_line(text: &str, x: u32, baseline: i64, bold: bool) -> Line {
 /// [`ellipsize`] measured in the bold face (the summary draws bold).
 fn ellipsize_bold(full: &str, text: &Text, em: f32, available: u32) -> String {
     use scootui::text::Face;
-    if text.measure_face(None, full, em, Face::Bold) <= available {
+    if text.measure_face(None, full, em, Face::BOLD) <= available {
         return full.to_owned();
     }
-    let ellipsis = text.measure_face(None, "…", em, Face::Bold);
+    let ellipsis = text.measure_face(None, "…", em, Face::BOLD);
     if ellipsis > available {
         return String::new();
     }
@@ -980,7 +980,7 @@ fn ellipsize_bold(full: &str, text: &Text, em: f32, available: u32) -> String {
     let mut pen = 0.0f32;
     let mut len = 0usize;
     for c in full.chars() {
-        pen += text.advance_face(c, em, Face::Bold);
+        pen += text.advance_face(c, em, Face::BOLD);
         if pen.round() > budget as f32 {
             break;
         }

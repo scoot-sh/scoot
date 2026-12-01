@@ -71,6 +71,8 @@ mod state_tests;
 #[cfg(test)]
 mod tests;
 
+/// The weights `bar.font-weight` takes: CSS's 100 to 900.
+pub const FONT_WEIGHTS: std::ops::RangeInclusive<u32> = 100..=900;
 /// The em when `--font-size` is not given, in logical pixels.
 pub const DEFAULT_FONT_SIZE: u32 = 14;
 /// The largest `--font-size`: past it a glyph is too big to cache (it is
@@ -102,6 +104,10 @@ pub struct Config {
     pub fallback_fonts: Vec<PathBuf>,
     /// The em, in logical pixels, 1 to [`MAX_FONT_SIZE`].
     pub font_size: u32,
+    /// `bar.font-weight`: the weight the bar's text draws at, 100 to 900
+    /// ([`FONT_WEIGHTS`]), in the family's nearest face. No flag: config
+    /// file (and look) only.
+    pub font_weight: u16,
     /// The bar's corner radius, in logical pixels: 0 to [`MAX_RADIUS`], and
     /// at most half the height.
     pub radius: u32,
@@ -156,6 +162,7 @@ impl Default for Config {
             font: None,
             fallback_fonts: Vec::new(),
             font_size: DEFAULT_FONT_SIZE,
+            font_weight: scootui::text::face::REGULAR,
             radius: 0,
             opacity: u8::MAX,
             shadow: ShadowStyle::None,
@@ -207,6 +214,21 @@ impl Config {
                 each.bar.margin = Some(margin);
             }
         }
+    }
+
+    /// The bar's text: the font (`--font`, else the well-known places) with
+    /// the fallbacks behind it and the faces `font-weight` draws in beside
+    /// it. Loaded at start or on a reload, never per frame.
+    pub fn text(&self) -> Result<scootui::text::Text, scootui::font::Error> {
+        let spec = scootui::font::Spec {
+            given: self.font.as_deref(),
+            fallbacks: &self.fallback_fonts,
+            body: self.font_weight,
+            ..scootui::font::Spec::default()
+        };
+        // No look family or file here (the look renders the bar's `font`
+        // as a path), so there is no note to say.
+        scootui::font::text_with(&spec).map(|(text, _)| text)
     }
 
     pub fn style(&self) -> Style {
@@ -538,6 +560,8 @@ struct BarFile {
     fallback_fonts: Option<Vec<String>>,
     #[serde(rename = "font-size")]
     font_size: Option<u32>,
+    #[serde(rename = "font-weight")]
+    font_weight: Option<u32>,
     padding: Option<u32>,
     spacing: Option<u32>,
     separator: Option<u32>,
@@ -1401,6 +1425,21 @@ impl File {
                 ));
             }
         };
+        let font_weight = match bar.font_weight {
+            None => defaults.font_weight,
+            Some(weight) if FONT_WEIGHTS.contains(&weight) => weight as u16,
+            Some(weight) => {
+                return Err(value(
+                    path,
+                    "bar.font-weight",
+                    format_args!(
+                        "takes a weight from {} to {} (400 regular, 700 bold), not `{weight}`",
+                        FONT_WEIGHTS.start(),
+                        FONT_WEIGHTS.end()
+                    ),
+                ));
+            }
+        };
         #[cfg(feature = "popup")]
         let tooltip_delay = match bar.tooltip_delay {
             None => defaults.tooltip_delay,
@@ -2219,6 +2258,7 @@ impl File {
             font,
             fallback_fonts,
             font_size,
+            font_weight,
             radius,
             opacity,
             shadow,

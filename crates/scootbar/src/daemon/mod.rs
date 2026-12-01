@@ -164,8 +164,7 @@ fn prepare(config: &Config) -> Result<(Content, bool), Error> {
     let text = if modules.is_empty() {
         None
     } else {
-        let text =
-            font::text(config.font.as_deref(), &config.fallback_fonts).map_err(Error::Font)?;
+        let text = config.text().map_err(Error::Font)?;
         Some(text)
     };
     Ok((

@@ -11,9 +11,9 @@
 //! flag and the well-known list the file is tried first and reads nothing
 //! else; with no file (a hand-edited config, a look applied by an older
 //! tool) [`family`] looks for the family's files in the usual font
-//! directories instead. A bold face beside the regular one (the same for a
-//! `--font` file or a well-known one) is loaded when the app draws bold.
-//! A family or file that cannot be used is a note and the next choice,
+//! directories instead. The heavier weights and the italic the app draws
+//! are loaded beside the regular face, whichever way it was found
+//! ([`faces`]). A family or file that cannot be used is a note and the next choice,
 //! never a refusal. All of it happens when the text is built, at start or
 //! on a reload, never when a frame is drawn.
 //!
@@ -48,10 +48,13 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use ab_glyph::{FontArc, FontRef, FontVec, VariableFont};
+
+use crate::text::face::REGULAR;
 use rustix::fs::{FileType, Mode, OFlags, fstat, open};
 
 use crate::text::{MAX_FALLBACKS, Text};
 
+pub mod faces;
 pub mod family;
 
 #[cfg(test)]
@@ -95,6 +98,31 @@ pub struct Font {
     pub face: FontArc,
     pub path: PathBuf,
     pub held: Held,
+    /// The mapped bytes, when [`Held::Mapped`]: another instance of a
+    /// variable font is parsed from these, sharing the pages.
+    mapped: Option<&'static [u8]>,
+    /// The `wght` axis, when it is a variable font with one.
+    pub wght: Option<Axis>,
+}
+
+/// A variable font's `wght` axis: the weights it can be instanced at.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Axis {
+    pub min: f32,
+    pub default: f32,
+    pub max: f32,
+}
+
+impl Axis {
+    /// `weight` within the axis, as the whole weight a face records.
+    pub fn clamp(self, weight: u16) -> u16 {
+        // Both bounds are finite (`wght_of` keeps no other axis), so `as`
+        // only rounds.
+        f32::from(weight)
+            .clamp(self.min, self.max)
+            .round()
+            .clamp(0.0, f32::from(u16::MAX)) as u16
+    }
 }
 
 impl fmt::Debug for Font {
@@ -102,6 +130,7 @@ impl fmt::Debug for Font {
         f.debug_struct("Font")
             .field("path", &self.path)
             .field("held", &self.held)
+            .field("wght", &self.wght)
             .finish_non_exhaustive()
     }
 }
@@ -213,7 +242,7 @@ fn text_of(primary: Font, fallbacks: &[PathBuf]) -> Result<Text, Error> {
 }
 
 /// What an app asks of [`text_with`].
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub struct Spec<'a> {
     /// The font file the user named (`--font`, a config's `font`): it wins.
     pub given: Option<&'a Path>,
@@ -226,36 +255,40 @@ pub struct Spec<'a> {
     pub family: &'a str,
     /// Fallback files, as for [`text`].
     pub fallbacks: &'a [PathBuf],
-    /// Whether the app draws bold, and so wants the family's bold face.
-    pub bold: bool,
-    /// Whether the app draws a medium weight ([`crate::text::Face::Medium`]),
-    /// and so wants the family's medium face ([`medium_of`]).
-    pub medium: bool,
+    /// The weight plain text draws at ([`crate::text::Face::BODY`]): the
+    /// app's `font-weight`, from the look's `fonts.ui-weight`. 400 regular.
+    pub body: u16,
+    /// The other weights the app draws, most wanted first (the notifier: its
+    /// title's, then bold): a face is loaded for each, as far as
+    /// [`faces`]'s caps allow, and a weight with none draws the nearest.
+    pub weights: &'a [u16],
+    /// Whether the app draws italic, and so wants the family's italic face
+    /// at the body weight.
+    pub italic: bool,
 }
 
-/// The weight a medium face is instanced at from a variable font.
-pub const MEDIUM_WEIGHT: f32 = 550.0;
-
-/// The medium face of the family `regular` belongs to: `regular` itself
-/// instanced at [`MEDIUM_WEIGHT`] when it is a variable font with a `wght`
-/// axis, else a SemiBold or Medium file beside it
-/// ([`family::medium_sibling`]). `None` when neither exists or loads. A
-/// mapped variable font is mapped again (the page cache shares the pages); a
-/// read one is read again, which costs its size once more on the heap.
-pub fn medium_of(regular: &Path) -> Option<FontArc> {
-    load_weighted(regular, MEDIUM_WEIGHT).or_else(|| {
-        family::medium_sibling(regular).and_then(|path| load(&path).ok().map(|font| font.face))
-    })
+impl Default for Spec<'_> {
+    fn default() -> Self {
+        Self {
+            given: None,
+            file: None,
+            family: "",
+            fallbacks: &[],
+            body: REGULAR,
+            weights: &[],
+            italic: false,
+        }
+    }
 }
 
 /// [`text`] for an app with a look: the font `spec.given` names, else the
 /// look's resolved `spec.file`, else its `spec.family` found by name, else
-/// the first well-known one, with the bold face beside it when
-/// `spec.bold`. The note says why a named file or family was not used (not
-/// installed, or its file cannot be read), for the caller to log; the
-/// text is the next choice then. A bold file that cannot be used is
-/// dropped without a note (the app strikes regular glyphs twice, as it did
-/// before there was a bold face).
+/// the first well-known one, with the faces for `spec.body`,
+/// `spec.weights` and `spec.italic` beside it ([`faces`]). The note says
+/// why a named file or family was not used (not installed, or its file
+/// cannot be read), for the caller to log; the text is the next choice
+/// then. A missing weight or italic is no note: it draws the nearest face
+/// (and an app that wants more weight than that strikes the glyphs again).
 pub fn text_with(spec: &Spec<'_>) -> Result<(Text, Option<String>), Error> {
     build(spec, family::font_dirs)
 }
@@ -267,18 +300,24 @@ fn build(
     dirs: impl FnOnce() -> Vec<PathBuf>,
 ) -> Result<(Text, Option<String>), Error> {
     let looked_up = spec.given.is_none();
+    // The weights to load faces for, most wanted first: the body's, then
+    // the app's others. Bounded by what an app passes (a handful).
+    let mut wanted: Vec<u16> = Vec::with_capacity(1 + spec.weights.len());
+    for &weight in std::iter::once(&spec.body).chain(spec.weights) {
+        let weight = crate::text::face::clamp(weight);
+        if !wanted.contains(&weight) {
+            wanted.push(weight);
+        }
+    }
+    let want_bold = wanted.iter().any(|&weight| weight > 500);
     let mut notes: Vec<String> = Vec::new();
     let mut primary = None;
+    // A bold file found with the family in another folder of its font
+    // directory, which the siblings beside the regular one would miss.
     let mut bold_path = None;
     if looked_up && let Some(file) = spec.file {
         match load(file) {
-            Ok(font) => {
-                bold_path = spec
-                    .bold
-                    .then(|| family::bold_sibling(&font.path))
-                    .flatten();
-                primary = Some(font);
-            }
+            Ok(font) => primary = Some(font),
             Err(error) => notes.push(format!(
                 "the look's font file {}: {error}{}",
                 file.display(),
@@ -291,7 +330,7 @@ fn build(
         }
     }
     if primary.is_none() && looked_up && !spec.family.is_empty() {
-        match family::find_family(spec.family, &dirs(), spec.bold) {
+        match family::find_family(spec.family, &dirs(), want_bold) {
             Some(found) => match load(&found.regular) {
                 Ok(font) => {
                     primary = Some(font);
@@ -314,28 +353,19 @@ fn build(
     let default_used = primary.is_none();
     let primary = match primary {
         Some(primary) => primary,
-        None => {
-            let font = find(spec.given).map_err(|error| match error {
-                Error::NoneFound { tried, .. } => Error::NoneFound {
-                    named: std::mem::take(&mut notes),
-                    tried,
-                },
-                other => other,
-            })?;
-            bold_path = spec
-                .bold
-                .then(|| family::bold_sibling(&font.path))
-                .flatten();
-            font
-        }
+        None => find(spec.given).map_err(|error| match error {
+            Error::NoneFound { tried, .. } => Error::NoneFound {
+                named: std::mem::take(&mut notes),
+                tried,
+            },
+            other => other,
+        })?,
     };
-    let medium = spec.medium.then(|| medium_of(&primary.path)).flatten();
-    let mut text = text_of(primary, spec.fallbacks)?;
-    if let Some(medium) = medium {
-        text = text.with_medium(medium);
-    }
-    if let Some(bold) = bold_path.as_deref().and_then(|path| load(path).ok()) {
-        text = text.with_bold(bold.face);
+    let italic = spec.italic.then_some(crate::text::face::clamp(spec.body));
+    let loaded = faces::load(&primary, bold_path.as_deref(), &wanted, italic);
+    let mut text = text_of(primary, spec.fallbacks)?.with_body_weight(spec.body);
+    for face in loaded {
+        text = text.with_face(face.weight, face.italic, face.font);
     }
     let note = (!notes.is_empty()).then(|| {
         let tail = if default_used {
@@ -381,6 +411,13 @@ enum Bytes {
 /// Opens `path` and maps or reads it, refusing what is not a regular,
 /// non-empty file within [`MAX_FONT`].
 fn bytes_of(path: &Path) -> Result<Bytes, FileError> {
+    bytes_if(path, true)?.ok_or(FileError::NotRegular)
+}
+
+/// [`bytes_of`], but `None` rather than reading the file into the heap
+/// when it cannot be mapped and `read` is false: what a face past the
+/// heap's cap asks ([`faces`]).
+fn bytes_if(path: &Path, read: bool) -> Result<Option<Bytes>, FileError> {
     let fd = open(
         path,
         OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC | OFlags::NOCTTY,
@@ -401,44 +438,89 @@ fn bytes_of(path: &Path) -> Result<Bytes, FileError> {
     if let Some(bytes) =
         scootbg_mem::file::map_if_read_only(&fd, MAX_FONT).map_err(FileError::Io)?
     {
-        return Ok(Bytes::Mapped(bytes));
+        return Ok(Some(Bytes::Mapped(bytes)));
     }
-    read_capped(fd, size).map(Bytes::Read)
+    if !read {
+        return Ok(None);
+    }
+    read_capped(fd, size).map(|bytes| Some(Bytes::Read(bytes)))
 }
 
 /// Loads the font at `path`, mapped or read (see the module docs).
 pub fn load(path: &Path) -> Result<Font, FileError> {
-    let (face, held) = match bytes_of(path)? {
-        Bytes::Mapped(bytes) => (
-            FontArc::new(FontRef::try_from_slice(bytes).map_err(|_| FileError::NotAFont)?),
-            Held::Mapped,
-        ),
-        Bytes::Read(bytes) => (
-            FontArc::new(FontVec::try_from_vec(bytes).map_err(|_| FileError::NotAFont)?),
-            Held::Read,
-        ),
+    font_of(path, bytes_of(path)?, None)
+}
+
+/// [`load`], with a variable font's `wght` axis set to `at` (clamped to
+/// the axis; ignored for a font with none), and `None` for a file that
+/// would be read into the heap when `read` is false.
+fn load_at(path: &Path, read: bool, at: Option<u16>) -> Result<Option<Font>, FileError> {
+    bytes_if(path, read)?
+        .map(|bytes| font_of(path, bytes, at))
+        .transpose()
+}
+
+/// The `wght` axis of `face`, if it has one with finite, ordered bounds.
+fn wght_of(face: &impl VariableFont) -> Option<Axis> {
+    face.variations()
+        .into_iter()
+        .find(|axis| axis.tag == *b"wght")
+        .map(|axis| Axis {
+            min: axis.min_value,
+            default: axis.default_value,
+            max: axis.max_value,
+        })
+        .filter(|axis| axis.min.is_finite() && axis.max.is_finite() && axis.min <= axis.max)
+}
+
+/// `face` with its `wght` axis at `at`, clamped to the axis, when it has
+/// one and `at` is given; its axis either way.
+fn weighted<F: VariableFont>(mut face: F, at: Option<u16>) -> (F, Option<Axis>) {
+    let wght = wght_of(&face);
+    if let (Some(axis), Some(at)) = (wght, at) {
+        face.set_variation(b"wght", f32::from(axis.clamp(at)));
+    }
+    (face, wght)
+}
+
+/// The font `bytes` hold, read from `path`, its `wght` axis at `at`
+/// ([`load_at`]).
+fn font_of(path: &Path, bytes: Bytes, at: Option<u16>) -> Result<Font, FileError> {
+    let (face, held, mapped, wght) = match bytes {
+        Bytes::Mapped(bytes) => {
+            let face = FontRef::try_from_slice(bytes).map_err(|_| FileError::NotAFont)?;
+            let (face, wght) = weighted(face, at);
+            (FontArc::new(face), Held::Mapped, Some(bytes), wght)
+        }
+        Bytes::Read(bytes) => {
+            let face = FontVec::try_from_vec(bytes).map_err(|_| FileError::NotAFont)?;
+            let (face, wght) = weighted(face, at);
+            (FontArc::new(face), Held::Read, None, wght)
+        }
     };
     Ok(Font {
         face,
         path: path.to_owned(),
         held,
+        mapped,
+        wght,
     })
 }
 
-/// The font at `path` with its `wght` axis set to `weight`: `None` when it
-/// cannot be loaded or is not a variable font with that axis.
-fn load_weighted(path: &Path, weight: f32) -> Option<FontArc> {
-    fn weighted<F: VariableFont + ab_glyph::Font + Send + Sync + 'static>(
-        mut face: F,
-        weight: f32,
-    ) -> Option<FontArc> {
-        let has = face.variations().iter().any(|axis| axis.tag == *b"wght");
-        (has && face.set_variation(b"wght", weight)).then(|| FontArc::new(face))
-    }
-    match bytes_of(path).ok()? {
-        Bytes::Mapped(bytes) => weighted(FontRef::try_from_slice(bytes).ok()?, weight),
-        Bytes::Read(bytes) => weighted(FontVec::try_from_vec(bytes).ok()?, weight),
-    }
+/// Another instance of the variable font `font` with its `wght` axis at
+/// `at` (clamped to the axis): parsed from the mapped pages when `font` is
+/// mapped (no new mapping, no read), else the file read again, which only
+/// `read` allows. `None` when `font` has no `wght` axis, or it is past
+/// `read`, or it cannot be loaded again.
+fn instance(font: &Font, at: u16, read: bool) -> Option<Font> {
+    font.wght?;
+    let bytes = match font.mapped {
+        Some(bytes) => Bytes::Mapped(bytes),
+        None => bytes_if(&font.path, read).ok()??,
+    };
+    let again = font_of(&font.path, bytes, Some(at)).ok()?;
+    // The file read again may no longer be the variable font it was.
+    again.wght.is_some().then_some(again)
 }
 
 /// The file's bytes, at most [`MAX_FONT`]: a file that grew past it since

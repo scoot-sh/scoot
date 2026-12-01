@@ -8,10 +8,13 @@
 //!
 //! A name matches when, with case, spaces, hyphens and underscores dropped,
 //! the file stem is the family (`DejaVuSans.ttf`), the family and
-//! `regular` (`NotoSans-Regular.ttf`) for the regular face, or the family
-//! and `bold` (`DejaVuSans-Bold.ttf`) for the bold one. Only `.ttf` and
-//! `.otf` files are taken; collections (`.ttc`) and styles in between
-//! (semibold, medium) are not.
+//! `regular` (`NotoSans-Regular.ttf`) or `variable` (`InterVariable.ttf`)
+//! for the regular face, or the family and `bold` (`DejaVuSans-Bold.ttf`)
+//! for the bold one; a variable font's axes in brackets
+//! (`Inter[opsz,wght].ttf`) are not part of the name. Only `.ttf` and
+//! `.otf` files are taken; collections (`.ttc`) are not. The other weights
+//! and the italic are found beside the regular file, by name
+//! ([`weight_siblings`], [`italic_siblings`]).
 //!
 //! The walk is bounded ([`MAX_DEPTH`], [`MAX_ENTRIES`]), so a symlink loop
 //! or an enormous tree costs a bounded start-up, never a hang. Symlinks are
@@ -105,10 +108,11 @@ fn style_of(file: &OsStr, family: &str) -> Option<Style> {
     if !(ext.eq_ignore_ascii_case("ttf") || ext.eq_ignore_ascii_case("otf")) {
         return None;
     }
-    let stem = squash(path.file_stem()?.to_str()?);
+    let (stem, _) = split_axes(path.file_stem()?.to_str()?);
+    let stem = squash(stem);
     let rest = stem.strip_prefix(family)?;
     match rest {
-        "" | "regular" => Some(Style::Regular),
+        "" | "regular" | "variable" => Some(Style::Regular),
         "bold" => Some(Style::Bold),
         _ => None,
     }
@@ -219,49 +223,108 @@ fn walk(
     }
 }
 
-/// The bold file beside `regular`, by name: `DejaVuSans.ttf` and
-/// `NotoSans-Regular.ttf` give `DejaVuSans-Bold.ttf` and
-/// `NotoSans-Bold.ttf`. `None` if the name is not a regular face's or the
-/// file is not there.
-pub fn bold_sibling(regular: &Path) -> Option<PathBuf> {
-    let stem = regular.file_stem()?.to_str()?;
-    let ext = regular.extension()?.to_str()?;
-    let base = ["-Regular", "_Regular", "Regular"]
-        .iter()
-        .find_map(|suffix| stem.strip_suffix(suffix))
-        .unwrap_or(stem);
-    if base.is_empty() || stem.ends_with("Bold") {
-        return None;
+/// What a static family calls each weight in its file names, by weight
+/// (400, regular, is the file with none).
+pub const WEIGHT_NAMES: &[(u16, &[&str])] = &[
+    (100, &["Thin", "Hairline"]),
+    (200, &["ExtraLight", "UltraLight"]),
+    (300, &["Light"]),
+    (500, &["Medium"]),
+    (600, &["SemiBold", "DemiBold"]),
+    (700, &["Bold"]),
+    (800, &["ExtraBold", "UltraBold"]),
+    (900, &["Black", "Heavy"]),
+];
+
+/// A stem and the variable font's axes after it, if it names them in
+/// brackets: `Inter[opsz,wght]` is `Inter` and `[opsz,wght]`.
+fn split_axes(stem: &str) -> (&str, &str) {
+    match stem.rfind('[') {
+        Some(at) if stem.ends_with(']') => stem.split_at(at),
+        _ => (stem, ""),
     }
-    let base = base.trim_end_matches(['-', '_']);
-    let bold = regular.with_file_name(format!("{base}-Bold.{ext}"));
-    bold.is_file().then_some(bold)
 }
 
-/// The medium file beside `regular`, by name, as [`bold_sibling`] finds
-/// the bold one: `Inter-Regular.otf` gives `Inter-SemiBold.otf`, else
-/// `Inter-Medium.otf`. SemiBold first: of the two, it is the one that
-/// reads as a title over a regular body. `None` if the name is not a
-/// regular face's or neither file is there.
-pub fn medium_sibling(regular: &Path) -> Option<PathBuf> {
-    let stem = regular.file_stem()?.to_str()?;
+/// A regular face's file, by name: the family's base name (`Inter` of
+/// `Inter-Regular.otf`, `InterVariable` of `InterVariable.ttf`), its axes
+/// in brackets if any, and the extension. `None` for a name that is
+/// already a weight's or an italic's (`Inter-Bold.otf`), or not UTF-8.
+fn base_of(regular: &Path) -> Option<(&str, &str, &str)> {
+    let (stem, axes) = split_axes(regular.file_stem()?.to_str()?);
     let ext = regular.extension()?.to_str()?;
     let base = ["-Regular", "_Regular", "Regular"]
         .iter()
         .find_map(|suffix| stem.strip_suffix(suffix))
         .unwrap_or(stem);
-    if base.is_empty()
-        || ["Bold", "SemiBold", "Medium"]
-            .iter()
-            .any(|w| stem.ends_with(w))
-    {
+    let weighted = WEIGHT_NAMES
+        .iter()
+        .flat_map(|(_, names)| names.iter())
+        .chain(&["Italic", "Oblique"])
+        .any(|name| stem.ends_with(name));
+    if base.is_empty() || weighted {
         return None;
     }
-    let base = base.trim_end_matches(['-', '_']);
-    ["SemiBold", "Medium"]
+    Some((base.trim_end_matches(['-', '_']), axes, ext))
+}
+
+/// The static weights beside `regular`, by name, lightest first:
+/// `Inter-Regular.otf` gives `Inter-Medium.otf` (500), `Inter-SemiBold.otf`
+/// (600), `Inter-Bold.otf` (700) and so on, those that are there; and
+/// `DejaVuSans.ttf` gives `DejaVuSans-Bold.ttf`. Empty if the name is not a
+/// regular face's. One `stat` per name tried, at load only.
+pub fn weight_siblings(regular: &Path) -> Vec<(u16, PathBuf)> {
+    let Some((base, axes, ext)) = base_of(regular) else {
+        return Vec::new();
+    };
+    WEIGHT_NAMES
         .iter()
-        .map(|weight| regular.with_file_name(format!("{base}-{weight}.{ext}")))
-        .find(|path| path.is_file())
+        .filter_map(|(weight, names)| {
+            names
+                .iter()
+                .map(|name| regular.with_file_name(format!("{base}-{name}{axes}.{ext}")))
+                .find(|path| path.is_file())
+                .map(|path| (*weight, path))
+        })
+        .collect()
+}
+
+/// The italic files beside `regular`, by name, lightest first:
+/// `Inter-Regular.otf` gives `Inter-Italic.otf` (400) and
+/// `Inter-MediumItalic.otf` (500) and so on; `InterVariable.ttf` gives
+/// `InterVariable-Italic.ttf` and `Inter[opsz,wght].ttf` gives
+/// `Inter-Italic[opsz,wght].ttf` (a variable italic, instanced by the
+/// caller). Empty if the name is not a regular face's.
+pub fn italic_siblings(regular: &Path) -> Vec<(u16, PathBuf)> {
+    let Some((base, axes, ext)) = base_of(regular) else {
+        return Vec::new();
+    };
+    let named = |name: &str| {
+        let path = regular.with_file_name(format!("{base}-{name}{axes}.{ext}"));
+        path.is_file().then_some(path)
+    };
+    let mut found: Vec<(u16, PathBuf)> = WEIGHT_NAMES
+        .iter()
+        .filter(|(weight, _)| *weight < 400)
+        .filter_map(|(weight, names)| {
+            let path = names
+                .iter()
+                .find_map(|name| named(&format!("{name}Italic")))?;
+            Some((*weight, path))
+        })
+        .collect();
+    found.extend(named("Italic").map(|path| (400, path)));
+    found.extend(
+        WEIGHT_NAMES
+            .iter()
+            .filter(|(weight, _)| *weight > 400)
+            .filter_map(|(weight, names)| {
+                let path = names
+                    .iter()
+                    .find_map(|name| named(&format!("{name}Italic")))?;
+                Some((*weight, path))
+            }),
+    );
+    found
 }
 
 #[cfg(test)]

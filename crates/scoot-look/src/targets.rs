@@ -305,6 +305,11 @@ pub fn target_tokens(look: &ResolvedLook) -> BTreeMap<String, String> {
     ] {
         tokens.insert(key.to_owned(), format_number(size));
     }
+    // Unset is regular: a template always has a weight to write.
+    tokens.insert(
+        "fonts.ui-weight".to_owned(),
+        look.fonts.ui_weight.unwrap_or(400).to_string(),
+    );
     for (key, value) in [
         ("opacity.bar", look.opacity.bar),
         ("opacity.popups", look.opacity.popups),

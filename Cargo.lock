@@ -1183,6 +1183,7 @@ dependencies = [
  "scootbg-mem",
  "serde",
  "serde_json",
+ "ttf-parser",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-misc",

@@ -38,6 +38,7 @@ const TABLES: Record<string, Record<string, FieldType>> = {
     "popup-size": "number",
     "app-size": "number",
     "terminal-size": "number",
+    "ui-weight": "int",
     files: "strmap",
     nix: "strmap",
   },
@@ -120,6 +121,17 @@ function typeError(type: FieldType, v: unknown): string | null {
     case "strmap":
       return isTable(v) && Object.values(v).every((x) => typeof x === "string") ? null : "invalid type: expected a table of strings"
   }
+}
+
+/** The last valid `# lab.ui-weight = N` (100..900, whole) in `text`, if any. */
+function retiredUiWeight(text: string): number | undefined {
+  let found: number | undefined
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^#\s*lab\.ui-weight\s*=\s*(\d{3})\s*$/.exec(line)
+    const n = m ? Number(m[1]) : NaN
+    if (Number.isInteger(n) && n >= 100 && n <= 900) found = n
+  }
+  return found
 }
 
 /** Parse `# lab.<key> = <json>` comment lines into a lab block. Bad lines warn and are skipped. */
@@ -277,6 +289,10 @@ function importChecked(text: string): ImportResult {
     const bar = (look.apps.scootbar ??= {}) as Record<string, unknown>
     if (!hasOwn(bar, k)) bar[k] = v
   }
+  // `lab.ui-weight` is native now (`fonts.ui-weight`): an old lab file's
+  // value moves there unless the look already sets one.
+  const weight = retiredUiWeight(text)
+  if (weight !== undefined && look.fonts["ui-weight"] === undefined) look.fonts["ui-weight"] = weight
   return { look, errors: validateGrammar(look), warnings: lab.warnings }
 }
 

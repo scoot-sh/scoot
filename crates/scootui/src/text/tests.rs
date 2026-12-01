@@ -14,7 +14,7 @@ const FG: Color = Color {
     b: 0xff,
 };
 
-fn text() -> Text {
+pub(super) fn text() -> Text {
     Text::new(ab_glyph::FontArc::new(
         FontVec::try_from_vec(testfont::build()).unwrap(),
     ))
@@ -413,7 +413,7 @@ fn tracking_widens_the_pen_and_zero_is_the_plain_draw() {
         &mut Canvas::new(&mut zero, 80, 20).unwrap(),
         None,
         "123",
-        (12.0, Face::Regular, 0.0),
+        (12.0, Face::BODY, 0.0),
         2,
         14,
         FG,
@@ -424,7 +424,7 @@ fn tracking_widens_the_pen_and_zero_is_the_plain_draw() {
         &mut Canvas::new(&mut tracked, 80, 20).unwrap(),
         None,
         "123",
-        (12.0, Face::Regular, 4.0),
+        (12.0, Face::BODY, 4.0),
         2,
         14,
         FG,
@@ -441,7 +441,7 @@ fn tracking_widens_the_pen_and_zero_is_the_plain_draw() {
     assert_eq!(Text::tracking_extra("123", f32::INFINITY), 0.0);
 }
 
-fn arc(bytes: Vec<u8>) -> ab_glyph::FontArc {
+pub(super) fn arc(bytes: Vec<u8>) -> ab_glyph::FontArc {
     ab_glyph::FontArc::new(FontVec::try_from_vec(bytes).unwrap())
 }
 
@@ -456,14 +456,14 @@ fn bold_text_is_measured_with_the_bold_face() {
     assert!(text.has_bold());
     // Regular `3` is 600 units, bold 900: 30 and 45 pixels at a 50 em.
     assert_eq!(text.measure(None, "3", 50.0), 30);
-    assert_eq!(text.measure_face(None, "3", 50.0, Face::Bold), 45);
-    assert!((text.advance_face('3', 50.0, Face::Bold) - 45.0).abs() < 1e-3);
+    assert_eq!(text.measure_face(None, "3", 50.0, Face::BOLD), 45);
+    assert!((text.advance_face('3', 50.0, Face::BOLD) - 45.0).abs() < 1e-3);
     // The bold file lacks `1`: that character keeps the regular glyph and
     // advance, so a bold run never loses a character to a thin bold file.
-    assert_eq!(text.measure_face(None, "1", 50.0, Face::Bold), 30);
-    assert_eq!(text.measure_face(None, "31", 50.0, Face::Bold), 75);
+    assert_eq!(text.measure_face(None, "1", 50.0, Face::BOLD), 30);
+    assert_eq!(text.measure_face(None, "31", 50.0, Face::BOLD), 75);
     // `x` is only in the bold file: bold finds it, regular draws `.notdef`.
-    assert_eq!(text.measure_face(None, "x", 50.0, Face::Bold), 45);
+    assert_eq!(text.measure_face(None, "x", 50.0, Face::BOLD), 45);
     assert_eq!(text.measure(None, "x", 50.0), 30);
 }
 
@@ -472,11 +472,11 @@ fn bold_without_a_bold_face_is_the_regular_face() {
     let text = text();
     assert!(!text.has_bold());
     assert_eq!(
-        text.measure_face(None, "3:07", 50.0, Face::Bold),
+        text.measure_face(None, "3:07", 50.0, Face::BOLD),
         text.measure(None, "3:07", 50.0)
     );
     assert_eq!(
-        text.advance_face('3', 50.0, Face::Bold),
+        text.advance_face('3', 50.0, Face::BOLD),
         text.advance('3', 50.0)
     );
 }
@@ -488,7 +488,7 @@ fn bold_falls_back_through_the_chain_and_keeps_its_own_cache_slot() {
     let fallback = arc(testfont::build_symbols_advance(['y'], 700));
     let mut text = Text::with_fallbacks(arc(testfont::build()), vec![fallback])
         .with_bold(arc(testfont::build_symbols_advance(['3'], 900)));
-    assert_eq!(text.measure_face(None, "y", 50.0, Face::Bold), 35);
+    assert_eq!(text.measure_face(None, "y", 50.0, Face::BOLD), 35);
     // The same glyph in two faces is two cache entries, drawn differently.
     let mut regular = vec![0u8; 80 * 60 * 4];
     let mut bold = vec![0u8; 80 * 60 * 4];
@@ -507,7 +507,7 @@ fn bold_falls_back_through_the_chain_and_keeps_its_own_cache_slot() {
         &mut Canvas::new(&mut bold, 80, 60).unwrap(),
         None,
         "3",
-        (50.0, Face::Bold, 0.0),
+        (50.0, Face::BOLD, 0.0),
         2,
         45,
         FG,
@@ -515,78 +515,6 @@ fn bold_falls_back_through_the_chain_and_keeps_its_own_cache_slot() {
     );
     assert_ne!(regular, bold, "the bold file's `3` is its own glyph");
     assert_eq!(text.cached().0, 2);
-}
-
-/// The test font with a medium face 750 units wide holding `3`, and the
-/// 900-unit bold face of [`with_bold`].
-fn with_medium() -> Text {
-    with_bold().with_medium(arc(testfont::build_symbols_advance(['3'], 750)))
-}
-
-#[test]
-fn medium_text_is_measured_with_the_medium_face() {
-    let text = with_medium();
-    assert!(text.has_medium());
-    assert!(text.has_weight(Face::Medium));
-    // Regular 600, medium 750, bold 900: 30, 37.5 and 45 pixels at 50.
-    assert!((text.advance_face('3', 50.0, Face::Medium) - 37.5).abs() < 1e-3);
-    assert_eq!(text.measure_face(None, "3", 50.0, Face::Bold), 45);
-    // A glyph the medium file lacks comes from the bold face, as a medium
-    // run without a medium file would draw it: `x` is bold-only.
-    assert_eq!(text.measure_face(None, "x", 50.0, Face::Medium), 45);
-    // And one neither has keeps the regular glyph.
-    assert_eq!(text.measure_face(None, "1", 50.0, Face::Medium), 30);
-}
-
-#[test]
-fn medium_without_a_medium_face_is_the_bold_face_then_regular() {
-    let bold = with_bold();
-    assert!(!bold.has_medium());
-    assert!(bold.has_weight(Face::Medium));
-    assert_eq!(
-        bold.measure_face(None, "3x", 50.0, Face::Medium),
-        bold.measure_face(None, "3x", 50.0, Face::Bold)
-    );
-    let plain = text();
-    assert!(!plain.has_weight(Face::Medium));
-    assert!(!plain.has_weight(Face::Regular));
-    assert_eq!(
-        plain.measure_face(None, "3:07", 50.0, Face::Medium),
-        plain.measure(None, "3:07", 50.0)
-    );
-}
-
-#[test]
-fn the_medium_face_keeps_its_own_cache_slot_and_tabular_digits() {
-    let mut text = Text::with_fallbacks(arc(testfont::build()), Vec::new())
-        .with_bold(arc(testfont::build_symbols_advance(['3'], 900)))
-        .with_medium(arc(testfont::build_symbols_advance(['3'], 750)));
-    let clip = Span { x: 0, width: 80 };
-    let mut pixels = |face| {
-        let mut buf = vec![0u8; 80 * 60 * 4];
-        text.draw_tracked(
-            &mut Canvas::new(&mut buf, 80, 60).unwrap(),
-            None,
-            "3",
-            (50.0, face, 0.0),
-            2,
-            45,
-            FG,
-            clip,
-        );
-        buf
-    };
-    let (medium, bold) = (pixels(Face::Medium), pixels(Face::Bold));
-    assert!(medium.iter().any(|&b| b != 0), "the medium `3` draws");
-    assert!(bold.iter().any(|&b| b != 0), "the bold `3` draws");
-    // The two faces' `3` (same outline here, different files) are two
-    // cache entries, never one glyph id shared across fonts.
-    assert_eq!(text.cached().0, 2);
-    // Tabular digits in medium step by the widest medium digit.
-    let run = crate::text::Run::new(50.0)
-        .with_face(Face::Medium)
-        .with_digits(crate::text::Digits::Tabular);
-    assert!(text.measure_run(None, "3", run) > 0);
 }
 
 #[test]

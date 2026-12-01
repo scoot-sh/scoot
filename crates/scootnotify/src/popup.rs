@@ -276,17 +276,19 @@ pub struct App {
 }
 
 /// The cards' text: `--font`, else the look's resolved file, else its
-/// family, else the default font, with the bold face beside the regular one
-/// (the summary and `<b>` runs draw it). A note about the look's font goes
-/// to stderr.
+/// family, else the default font, with the faces beside the regular one
+/// that the summary (`title.weight`), `<b>` runs (bold) and `<i>` runs
+/// (italic) draw. The body stays regular. A note about the look's font
+/// goes to stderr.
 fn build_text(given: Option<&Path>, look: &Look) -> Result<Text, scootui::font::Error> {
     let spec = scootui::font::Spec {
         given,
         file: look.font_file.as_deref(),
         family: &look.font_family,
         fallbacks: &[],
-        bold: true,
-        medium: true,
+        weights: &[look.title_weight, scootui::text::face::BOLD],
+        italic: true,
+        ..scootui::font::Spec::default()
     };
     let (text, note) = scootui::font::text_with(&spec)?;
     if let Some(note) = note {

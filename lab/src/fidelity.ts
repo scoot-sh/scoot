@@ -89,7 +89,7 @@ export const GAPS = [
     id: "notify-header-card",
     title: "Notification card extras",
     description:
-      "The Wash card is native (2026-11-29): the tile and its halo, the wash, the 550 title, the 44 px image, the lit edge, the contact shadow, the meta line and the hover lift with its close button. Left: color emoji (gap:color-emoji); the image, a CSS gradient placeholder in the lab and the decoded picture natively; and the exit motions, which are native but not mocked in the lab (a dismissed card slides to the edge, an expired one shrinks and fades toward the bar's bell, under its position at the stack's edge, where the bar reports the bell on the stack's output and edge, else it glides up), nor the bell's arrival flash (the badge takes the arriving app's color for 2 s). The token is kept for old lab files; it changes nothing now.",
+      "The Wash card is native (2026-11-29): the tile and its halo, the wash, the 600 title, the 44 px image, the lit edge, the contact shadow, the meta line and the hover lift with its close button. Left: color emoji (gap:color-emoji); the image, a CSS gradient placeholder in the lab and the decoded picture natively; and the exit motions, which are native but not mocked in the lab (a dismissed card slides to the edge, an expired one shrinks and fades toward the bar's bell, under its position at the stack's edge, where the bar reports the bell on the stack's output and edge, else it glides up), nor the bell's arrival flash (the badge takes the arriving app's color for 2 s). The token is kept for old lab files; it changes nothing now.",
     cost: "cheap",
     cheaperPath:
       "The image is one decode per notification and a rounded blit by corner coverage (Corners::coverage_at, blend_premultiplied), about 2k pixels a paint. The lit edge is one row per card. The second shadow layer roughly doubles the shadow's paint (measured 230 µs per stack paint for deep).",
@@ -253,17 +253,6 @@ export const GAPS = [
     cheaperPath: "Mask only the 4·r² corner pixels with analytic coverage; skip for fullscreen and maximized.",
     tokens: ["lab.aa-corners"],
     surfaces: ["windows"],
-    rendered: true,
-  },
-  {
-    id: "font-weights",
-    title: "Medium and semibold weights",
-    description:
-      "Any weight between Regular and Bold (Linear 510/590). scootui draws Regular, Bold, a synthetic heavy and one medium face (Face::Medium at 550: the variable font's wght axis set by font.rs load_weighted, or a SemiBold or Medium file beside it); no other weight, and no light one.",
-    cost: "moderate",
-    cheaperPath: "Generalize load_weighted from MEDIUM_WEIGHT to the weights a look asks for: scoot ships the variable InterVariable.ttf, so a weight is one more instanced face (no files); a static family falls back to its nearest file.",
-    tokens: ["lab.ui-weight"],
-    surfaces: ["bar", "launcher", "notifications"],
     rendered: true,
   },
   {
@@ -460,7 +449,7 @@ export const NATIVE_EFFECTS = [
   "Column minimap (scootbar `minimap`): blocks at their columns' widths, focused in the accent, the viewport outlined",
   "Popup entrance slide (12 px), launcher scale 0.96 + fade, card slide/fade/scale/drop",
   "Spring and ease-out curves (one baked spring, bounce blend)",
-  "Regular and Bold text, synthetic heavy, title tracking in the notifier",
+  "Text weights 100-900 in the family's nearest face by CSS's matching rule (scootui text/face.rs): a variable font instanced at the weight, else the Medium/SemiBold/Bold file beside the regular one; the bar's and launcher's text at fonts.ui-weight, the notification summary at title.weight (600), bold runs bold. A real italic face for <i>, else the upright face slanted 14° as a browser synthesizes it. Title tracking in the notifier",
   "Pre-blurred lock-screen wallpaper, one ≤320 px PNG per output (scootbg lockblur.rs), shown by swaylock-effects with its ring and banner: the lock that ships until scootlock lands (gap:scootlock), drawn in native mode",
   "One color per app (scoot-look app_color.rs, tokens/app-color.ts): notification tile, halo, wash and first button; the center's group tile, halo and block wash; launcher letter tiles and the selected row's wash",
   "Notification center groups as Wash blocks on the one gap (center/layout.rs, NotifyCenter.vue): the panel's fill lifted half a hover step, the app's wash, a lit top edge on dark looks, the card's glowing tile, no hairlines; under the pointer \"Go to app →\" and a dismiss button; a critical row on the urgent tint with its \"!\" badge; a progress bar",
@@ -557,7 +546,7 @@ export const LAB_APPROXIMATIONS = [
   },
   {
     id: "lock-type",
-    what: "The lock's clock (300 on dark looks) and kicker (600) use Inter's web-font weights; natively they come from load_weighted generalized to those weights on the variable Inter scoot ships (gap:scootlock), the name and date from Face::Medium (550, where the lab draws 500). Widths the lab measures with the browser's canvas, natively Text::advance: a line can wrap or ellipsize a word apart. The colon's raise and spacing are CSS approximations of the hand placement scootlock does without `calt`.",
+    what: "The lock's clock (300 on dark looks) and kicker (600) use Inter's web-font weights; natively scootlock (gap:scootlock) would draw them through scootui's weight matching (text/face.rs): the variable Inter scoot ships instanced at those weights, the name and date at 550 (where the lab's static files draw 600). Widths the lab measures with the browser's canvas, natively Text::advance: a line can wrap or ellipsize a word apart. The colon's raise and spacing are CSS approximations of the hand placement scootlock does without `calt`.",
   },
   {
     id: "lock-avatar",
@@ -566,6 +555,10 @@ export const LAB_APPROXIMATIONS = [
   {
     id: "switcher-sample-history",
     what: "The lab's switcher orders its cards from the scene (the active workspace's focused window, the rest of its strip, then the other workspaces) because the lab has no focus history; scoot orders them by real recency. The selection, sizes, colors and the position strip match. Its letter tile is cut from the window's app key; scootlaunch cuts it from the desktop entry's Name, which starts with the same letter for every app the lab names.",
+  },
+  {
+    id: "weight-between-faces",
+    what: "The lab's Inter is fontsource's static 400, 500, 600 and 700 files, so a weight between them (510, 550) draws the face CSS's rule picks (600). scootui picks the same face from static files, but instances a variable font (NixOS's InterVariable.ttf) at the exact weight. The shipped looks use 500 and 600 only, which every install has.",
   },
   {
     id: "wash-gradient",

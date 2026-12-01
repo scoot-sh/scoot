@@ -1788,6 +1788,7 @@ impl Given {
             font: self.font,
             fallback_fonts: defaults.fallback_fonts,
             font_size: self.font_size.unwrap_or(defaults.font_size),
+            font_weight: defaults.font_weight,
             radius: defaults.radius,
             opacity: defaults.opacity,
             shadow: defaults.shadow,

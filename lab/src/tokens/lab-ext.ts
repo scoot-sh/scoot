@@ -33,8 +33,6 @@ export interface LabExt {
   scrim?: number
   /** A second family for the bar clock. */
   "display-font"?: string
-  /** UI text weight, 100..900 (scootui: 400 or 700). */
-  "ui-weight"?: number
   /** Letter-spacing in em, -0.05..0.1. */
   tracking?: number
   "tabular-nums"?: boolean
@@ -105,7 +103,6 @@ export const LAB_LEAVES: LabLeaf[] = [
   { key: "grain", gap: "grain", kind: "alpha", min: 0, max: 0.2, step: 0.005, help: "noise over the wallpaper" },
   { key: "scrim", gap: "launcher-scrim", kind: "alpha", min: 0, max: 0.8, step: 0.05, help: "dim behind the launcher" },
   { key: "display-font", gap: "display-font", kind: "text", help: "family for the bar clock" },
-  { key: "ui-weight", gap: "font-weights", kind: "int", min: 100, max: 900, step: 10, help: "shell text weight" },
   { key: "tracking", gap: "letter-spacing", kind: "float", min: -0.05, max: 0.1, step: 0.005, help: "em" },
   { key: "tabular-nums", gap: "tabular-nums", kind: "bool", help: "fixed-width digits in the bar" },
   { key: "unfocused-dim", gap: "focus-dim", kind: "alpha", min: 0, max: 0.6, step: 0.02, help: "darken unfocused windows" },
@@ -116,7 +113,7 @@ export const LAB_LEAVES: LabLeaf[] = [
   { key: "aa-corners", gap: "aa-window-corners", kind: "bool", help: "smooth window corners" },
   { key: "corners", gap: "continuous-corners", kind: "enum", options: ["circular", "continuous"], help: "continuous = squircle on every rounded shape" },
   { key: "concentric", gap: "concentric-radii", kind: "bool", help: "nested radius = outer minus inset" },
-  { key: "notify-card", gap: "notify-header-card", kind: "enum", options: ["native", "header"], help: "header = the card with its gap extras (550 title, image, lit edge)" },
+  { key: "notify-card", gap: "notify-header-card", kind: "enum", options: ["native", "header"], help: "header = the card with its gap extras (600 title, image, lit edge)" },
   { key: "notify-direction", gap: "notify-tether", kind: "enum", options: ["wash", "deck", "tether"], help: "wash list (native), deck (native stack = \"deck\"), tether (column map, gap)" },
   { key: "color-emoji", gap: "color-emoji", kind: "bool", help: "color emoji in notification text" },
   { key: "parallax", gap: "wallpaper-parallax", kind: "float", min: 0, max: 0.5, step: 0.01, help: "wallpaper scroll / strip scroll" },
@@ -136,9 +133,10 @@ export const LAB_LEAF_BY_KEY: ReadonlyMap<string, LabLeaf> = new Map(LAB_LEAVES.
  * needs them: read quietly and dropped. `minimap` is scootbar's `minimap`
  * module, placed in the look's bar.toml; `app-accents` is the shared app
  * color (scoot-look app_color.rs), on by default in the launcher
- * (`app-accent`) and the notifier (`card.app-accent`).
+ * (`app-accent`) and the notifier (`card.app-accent`); `ui-weight` is the
+ * look's `fonts.ui-weight` (import moves an old value there, toml.ts).
  */
-export const RETIRED_LAB_KEYS: ReadonlySet<string> = new Set(["minimap", "app-accents"])
+export const RETIRED_LAB_KEYS: ReadonlySet<string> = new Set(["minimap", "app-accents", "ui-weight"])
 
 /**
  * Lab tokens scoot now reads natively under a look key of its own: an old
@@ -182,7 +180,7 @@ export function labKeyActive(ext: LabExt, key: LabKey): boolean {
     case "window-glass-alpha":
       return false // modifiers only
     default:
-      if (typeof v === "number") return v !== 0 && !(key === "ui-weight" && (v === 400 || v === 700))
+      if (typeof v === "number") return v !== 0
       if (typeof v === "boolean") return v
       if (Array.isArray(v)) return v.length > 0
       if (typeof v === "object") return true
@@ -282,7 +280,6 @@ export const GAP_SAMPLE: LabExt = {
   scrim: 0.35,
   "launcher-hints": true,
   "tabular-nums": true,
-  "ui-weight": 500,
   "unfocused-dim": 0.16,
   transitions: true,
 }

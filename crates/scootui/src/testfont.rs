@@ -200,12 +200,109 @@ fn build_from(glyphs: Vec<(Option<char>, Vec<Rect>)>, units_per_em: u16, advance
     build_advances(glyphs, units_per_em, |_| advance)
 }
 
+/// [`build_symbols_advance`] as a variable font: an `fvar` table with one
+/// `wght` axis from `min` to `max`, default 400, and nothing that varies
+/// (no `gvar`, no `HVAR`), so every instance draws and measures as the
+/// default. Enough for a test of which weights are instanced.
+pub fn build_variable(
+    chars: impl IntoIterator<Item = char>,
+    advance: u16,
+    (min, max): (u16, u16),
+) -> Vec<u8> {
+    let mut glyphs = vec![(None, vec![NOTDEF])];
+    glyphs.extend(chars.into_iter().map(|c| (Some(c), vec![BAR])));
+    let mut fvar = Vec::new();
+    for v in [1, 0, 16, 2, 1, 20, 0, 8] {
+        u16be(&mut fvar, v); // version, axes offset, reserved, axes, sizes
+    }
+    fvar.extend_from_slice(b"wght");
+    for v in [min, 400, max] {
+        u32be(&mut fvar, u32::from(v) << 16); // 16.16 fixed
+    }
+    u16be(&mut fvar, 0); // flags
+    u16be(&mut fvar, 256); // name id
+    build_tables(glyphs, UNITS_PER_EM, |_| advance, vec![(b"fvar", fvar)])
+}
+
+/// A font collection (`.ttc`) of [`build_symbols_advance`] faces, one per
+/// `(family, weight, italic, advance)`, each with a `name` table naming
+/// its family (typographic family, name id 16) and an `OS/2` table with
+/// its weight class and italic bit, so a test can tell the faces apart by
+/// width.
+pub fn build_collection(faces: &[(&str, u16, bool, u16)]) -> Vec<u8> {
+    let fonts: Vec<Vec<u8>> = faces
+        .iter()
+        .map(|&(family, weight, italic, advance)| {
+            let mut glyphs = vec![(None, vec![NOTDEF])];
+            glyphs.extend(['3', 'x'].map(|c| (Some(c), vec![BAR])));
+            let mut os2 = vec![0u8; 78]; // version 0
+            os2[4..6].copy_from_slice(&weight.to_be_bytes());
+            os2[6..8].copy_from_slice(&5u16.to_be_bytes()); // normal width
+            let selection: u16 = if italic { 0x01 } else { 0x40 };
+            os2[62..64].copy_from_slice(&selection.to_be_bytes());
+            let text: Vec<u8> = family.encode_utf16().flat_map(u16::to_be_bytes).collect();
+            let mut name = Vec::new();
+            for v in [0u16, 1, 18] {
+                u16be(&mut name, v); // format, one record, strings at 6 + 12
+            }
+            for v in [3u16, 1, 0x409, 16, text.len() as u16, 0] {
+                u16be(&mut name, v); // Windows, Unicode BMP, en-US, id 16
+            }
+            name.extend(text);
+            build_tables(
+                glyphs,
+                UNITS_PER_EM,
+                |_| advance,
+                vec![(b"OS/2", os2), (b"name", name)],
+            )
+        })
+        .collect();
+    let mut out = Vec::new();
+    out.extend_from_slice(b"ttcf");
+    u32be(&mut out, 0x0001_0000);
+    u32be(&mut out, fonts.len() as u32);
+    let mut base = 12 + 4 * fonts.len();
+    for font in &fonts {
+        u32be(&mut out, base as u32);
+        base += font.len();
+    }
+    for font in fonts {
+        // Each font's table offsets count from its own start: move them to
+        // the collection's.
+        let at = out.len() as u32;
+        let tables = u16::from_be_bytes([font[4], font[5]]) as usize;
+        let mut font = font;
+        for t in 0..tables {
+            let field = 12 + 16 * t + 8;
+            let offset = u32::from_be_bytes([
+                font[field],
+                font[field + 1],
+                font[field + 2],
+                font[field + 3],
+            ]);
+            font[field..field + 4].copy_from_slice(&(offset + at).to_be_bytes());
+        }
+        out.extend(font);
+    }
+    out
+}
+
 /// The font file for `glyphs`, each `advance(its character)` units wide
 /// (`None` for `.notdef`).
 fn build_advances(
     glyphs: Vec<(Option<char>, Vec<Rect>)>,
     units_per_em: u16,
     advance: impl Fn(Option<char>) -> u16,
+) -> Vec<u8> {
+    build_tables(glyphs, units_per_em, advance, Vec::new())
+}
+
+/// [`build_advances`] with `extra` tables beside the seven every face has.
+fn build_tables(
+    glyphs: Vec<(Option<char>, Vec<Rect>)>,
+    units_per_em: u16,
+    advance: impl Fn(Option<char>) -> u16,
+    extra: Vec<(&[u8; 4], Vec<u8>)>,
 ) -> Vec<u8> {
     let count = glyphs.len() as u16;
     let widest = glyphs.iter().map(|(c, _)| advance(*c)).max().unwrap_or(0);
@@ -288,15 +385,18 @@ fn build_advances(
         u32be(&mut cmap, id);
     }
 
-    let tables: [(&[u8; 4], Vec<u8>); 7] = [
-        (b"cmap", cmap),
+    let mut tables: Vec<(&[u8; 4], Vec<u8>)> = vec![(b"cmap", cmap)];
+    tables.extend(extra);
+    tables.extend([
         (b"glyf", glyf),
         (b"head", head),
         (b"hhea", hhea),
         (b"hmtx", hmtx),
         (b"loca", loca),
         (b"maxp", maxp),
-    ];
+    ]);
+    // In tag order: readers search the directory by binary search.
+    tables.sort_by_key(|(tag, _)| **tag);
     let mut out = Vec::new();
     u32be(&mut out, 0x0001_0000);
     u16be(&mut out, tables.len() as u16);
@@ -306,7 +406,7 @@ fn build_advances(
     let mut offset = 12 + 16 * tables.len();
     let mut body = Vec::new();
     for (tag, data) in &tables {
-        out.extend_from_slice(*tag);
+        out.extend_from_slice(&tag[..]);
         u32be(&mut out, 0); // checksum: not checked by readers
         u32be(&mut out, offset as u32);
         u32be(&mut out, data.len() as u32);

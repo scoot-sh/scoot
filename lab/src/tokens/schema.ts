@@ -60,6 +60,8 @@ export interface Look {
     "popup-size"?: number
     "app-size"?: number
     "terminal-size"?: number
+    /** The bar's and launcher's text weight, 100..900 (scoot-look `fonts.ui-weight`). */
+    "ui-weight"?: number
     files?: Record<string, string>
     nix?: Record<string, string>
   }
@@ -162,6 +164,7 @@ export const LEAVES: Leaf[] = [
   { path: "fonts.popup-size", group: "fonts", kind: { type: "float", min: 4, max: 192, step: 0.5 }, fallback: "size" },
   { path: "fonts.app-size", group: "fonts", kind: { type: "float", min: 4, max: 192, step: 0.5 }, fallback: "12" },
   { path: "fonts.terminal-size", group: "fonts", kind: { type: "float", min: 4, max: 192, step: 0.5 }, fallback: "size" },
+  { path: "fonts.ui-weight", group: "fonts", kind: { type: "int", min: 100, max: 900 }, fallback: "400", help: "bar and launcher text weight; the family's nearest face (CSS's rule)" },
 
   { path: "opacity.bar", group: "opacity", kind: { type: "float", min: 0, max: 1, step: 0.01 }, fallback: "1.0" },
   { path: "opacity.popups", group: "opacity", kind: { type: "float", min: 0, max: 1, step: 0.01 }, fallback: "1.0" },
@@ -252,6 +255,7 @@ export const APP_ALLOWLIST: Record<string, Record<string, LeafKind>> = {
     "bar.popup-radius": { type: "int", min: 0, max: 512 },
     "bar.opacity": { type: "float", min: 0, max: 1 },
     "bar.font-size": { type: "int", min: 1, max: 256 },
+    "bar.font-weight": { type: "int", min: 100, max: 900 },
     "bar.padding": { type: "int", min: 0, max: 1024 },
     "bar.spacing": { type: "int", min: 0, max: 1024 },
     "bar.separator": { type: "int", min: 0, max: 1024 },
@@ -305,7 +309,7 @@ export const APP_ALLOWLIST: Record<string, Record<string, LeafKind>> = {
     "title.weight": { type: "int", min: 100, max: 900 },
     "title.spacing": { type: "int", min: -2, max: 8 },
   },
-  scootlaunch: { ...SHELL, ...DEPTH, "app-accent": { type: "bool" } },
+  scootlaunch: { ...SHELL, ...DEPTH, "app-accent": { type: "bool" }, "font-weight": { type: "int", min: 100, max: 900 } },
   scootgreet: { ...SHELL },
 }
 

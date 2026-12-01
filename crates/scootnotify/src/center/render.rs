@@ -472,7 +472,7 @@ pub fn paint(
         ctx.em,
         clip,
         Ink {
-            heavy: scootui::text::Face::Bold,
+            heavy: scootui::text::Face::BOLD,
             ..ctx.title_ink
         },
         dev,
@@ -937,7 +937,7 @@ fn paint_head(
         );
         let mut buf = [0u8; 4];
         let letter = group.letter.encode_utf8(&mut buf);
-        let face = card::face(true);
+        let face = scootui::text::Face::BOLD;
         let w = text.measure_face(None, letter, ctx.em, face) as i64;
         let baseline = dev.y(i64::from(group.tile.y)) + text.metrics(ctx.em).baseline(rect.height);
         text.draw_tracked(
@@ -1168,7 +1168,7 @@ fn paint_entry(
             fade.of(255),
         );
         let size = ctx.em * 0.8;
-        let face = card::face(true);
+        let face = scootui::text::Face::BOLD;
         let w = text.measure_face(None, "!", size, face) as i64;
         let baseline = dev.y(i64::from(badge.y)) + text.metrics(size).baseline(rect.height);
         text.draw_tracked(

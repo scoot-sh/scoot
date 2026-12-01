@@ -105,6 +105,8 @@ const panel = computed(() => {
     padding: `${l.pad}px`,
     paddingBottom: `${l.pad + (hints.value ? 30 : 0)}px`,
     fontSize: `${l.em}px`,
+    // scootlaunch's `font-weight` (fonts.ui-weight): the family's nearest face.
+    fontWeight: String(t.value.launch.fontWeight),
     fontFamily: `${s.font === t.value.r.fonts.ui ? "var(--font-ui)" : `"${s.font}", var(--font-ui)`}`,
     color: s.colors.foreground,
     "--row": `${l.row}px`,
@@ -233,7 +235,6 @@ function close() {
   box-sizing: border-box;
   overflow: hidden;
   line-height: 1;
-  font-weight: var(--ui-weight);
   letter-spacing: var(--tracking);
 }
 .cmd {

@@ -96,6 +96,7 @@ a stray `}}` with no opening `{{` stays literal (JSON nests `}}`).
 | `terminal.color0` … `terminal.color15` | the look's sixteen hues, only when it has a `[terminal]` table |
 | `fonts.ui`, `fonts.sans`, `fonts.mono` | family names |
 | `fonts.size`, `fonts.popup-size`, `fonts.app-size`, `fonts.terminal-size` | points (`10`, never `10.0`) |
+| `fonts.ui-weight` | the UI weight, 100 to 900; `400` when the look sets none |
 | `opacity.bar`, `opacity.popups`, `opacity.terminal` | `0` to `1` |
 | `shape.radius`, `shape.ring-width`, `shape.ring-inactive-width` | whole numbers |
 | `effects.shadow`, `effects.fill`, `effects.motion`, `effects.motion-duration-ms`, `effects.motion-bounce` | only when the look sets them |

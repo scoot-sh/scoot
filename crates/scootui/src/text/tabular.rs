@@ -4,7 +4,7 @@
 //!
 //! Which digit is widest, and in which font of the chain, is found once
 //! per face when the [`Text`] is built ([`Text::with_fallbacks`],
-//! [`Text::with_bold`]). Advances scale linearly with the em, so the
+//! [`Text::with_face`]). Advances scale linearly with the em, so the
 //! widest digit at one size is the widest at every size: a draw or measure
 //! only scales that one glyph's advance to its em, once per call. A digit
 //! no font in the chain has draws the primary's `.notdef`, and that box's
@@ -17,7 +17,7 @@
 
 use ab_glyph::{Font, GlyphId, ScaleFont};
 
-use super::{Face, Text};
+use super::{Face, Pick, Text};
 
 #[cfg(test)]
 mod tests;
@@ -34,7 +34,7 @@ pub enum Digits {
 }
 
 /// How a run of text is set: its em in device pixels, its face, and how
-/// its digits advance. [`Run::new`] is the regular face with proportional
+/// its digits advance. [`Run::new`] is the body face with proportional
 /// digits, what [`Text::measure`] and [`Text::draw`] use.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Run {
@@ -47,7 +47,7 @@ impl Run {
     pub const fn new(em: f32) -> Self {
         Self {
             em,
-            face: Face::Regular,
+            face: Face::BODY,
             digits: Digits::Proportional,
         }
     }
@@ -74,23 +74,14 @@ pub(super) struct Widest {
 /// noise.
 const COMPARE_EM: f32 = 1000.0;
 
-/// A face's slot in [`Text`]'s table of widest digits.
-pub(super) const fn slot(face: Face) -> usize {
-    match face {
-        Face::Regular => 0,
-        Face::Bold => 1,
-        Face::Medium => 2,
-    }
-}
-
 impl Text {
-    /// The widest digit in `face`, resolved through the chain as a draw
-    /// resolves it; `None` only if no digit has a finite advance (a broken
-    /// font), which leaves that face's digits proportional.
-    pub(super) fn find_widest(&self, face: Face) -> Option<Widest> {
+    /// The widest digit drawn from `pick`, resolved through the chain as a
+    /// draw resolves it; `None` only if no digit has a finite advance (a
+    /// broken font), which leaves that face's digits proportional.
+    fn find_widest(&self, pick: Pick) -> Option<Widest> {
         let mut best: Option<(f32, Widest)> = None;
         for c in '0'..='9' {
-            let resolved = self.resolve(c, COMPARE_EM, face);
+            let resolved = self.resolve(c, COMPARE_EM, pick);
             if !resolved.advance.is_finite() {
                 continue;
             }
@@ -107,21 +98,25 @@ impl Text {
 
     /// Recomputes the widest digit of every face: after the chain changes.
     pub(super) fn refresh_widest(&mut self) {
-        self.widest = [
-            self.find_widest(Face::Regular),
-            self.find_widest(Face::Bold),
-            self.find_widest(Face::Medium),
-        ];
+        let mut widest = [None; 1 + super::MAX_FACES];
+        widest[0] = self.find_widest(Pick::PRIMARY);
+        for (i, slot) in widest.iter_mut().skip(1).take(self.faces.len()).enumerate() {
+            *slot = self.find_widest(Pick {
+                font: super::FACE0 + i,
+                oblique: false,
+            });
+        }
+        self.widest = widest;
     }
 
-    /// The advance every digit of `run` takes, in device pixels: `None`
-    /// for proportional digits (or a face with no usable digit), when each
-    /// digit takes its own.
-    pub(super) fn digit_advance(&self, run: Run) -> Option<f32> {
+    /// The advance every digit of `run` takes, in device pixels, when it
+    /// draws from `pick`: `None` for proportional digits (or a face with no
+    /// usable digit), when each digit takes its own.
+    pub(super) fn digit_advance(&self, run: Run, pick: Pick) -> Option<f32> {
         if run.digits != Digits::Tabular {
             return None;
         }
-        let widest = self.widest[slot(run.face)]?;
+        let widest = (*self.widest.get(pick.slot())?)?;
         let font = self.face(widest.font);
         let advance = font
             .as_scaled(Self::scale(font, run.em))

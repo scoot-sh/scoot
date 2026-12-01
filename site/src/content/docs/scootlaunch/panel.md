@@ -249,8 +249,8 @@ failure.
 ## Theming
 
 The panel reads `<state>/look/launch.toml` at every open: the
-thirteen shell-app color roles plus `font`, `font-size`, `opacity`,
-`radius`, `[icons] theme`, `app-accent` and the optional depth and motion keys (see
+thirteen shell-app color roles plus `font`, `font-size`, `font-weight`,
+`opacity`, `radius`, `[icons] theme`, `app-accent` and the optional depth and motion keys (see
 [Depth and motion](#depth-and-motion)), merged per key as flags, then this file,
 then the look, then the built-ins. A refused key keeps its default
 and is reported; a missing layer is the defaults with one warning.
@@ -268,6 +268,7 @@ and is reported; a missing layer is the defaults with one warning.
 | Selected row wash | the app's color across the row's left (see [App colors](#app-colors)) |
 | Corners | `radius` (default 8, the shared surface radius), for the panel, the selection highlight, the search field's focus ring and the inverted match chip (at most half a row) |
 | Size | `font-size` (the look's popup size) |
+| Weight | `font-weight` (the look's `fonts.ui-weight`, default 400; see below) |
 | Spacing | derived from `font-size` and `radius`: no keys |
 | Shadow, fill | `shadow`, `fill` (see [Depth](#depth)) |
 | Entrance, fade-out, sliding selection | `motion`, `motion-duration-ms`, `motion-bounce` (see [Motion](#motion)) |
@@ -290,8 +291,18 @@ the usual font directories (the list is under
 [Fonts](../scootnotify/configure.md#fonts); this is the path for a
 `launch.toml` written by hand or applied by an older `scoot`), else the
 first usable well-known file. A `[apps.scootlaunch] font` override drops
-`font-file`, since it names a different family. The panel draws no bold, so
-it loads only the regular file. A file or family it cannot use is a warning
+`font-file`, since it names a different family. The panel draws no bold.
+
+`font-weight` (100 to 900, default 400) is the weight of the field and the
+rows, drawn in the family's nearest face: a variable font set to the exact
+weight, a collection's own face (NixOS's `Inter.ttc`), else the file named
+for the weight beside the regular one
+(`Inter-Medium.otf` for 500, `Inter-SemiBold.otf` for 600). A weight the
+family has no face for draws the nearest it has (500 with only regular and
+bold files draws regular), never an error. The look sets it from
+`fonts.ui-weight`; `[apps.scootlaunch] font-weight = 600` overrides it for
+the launcher alone. It is read at every open, so the next open shows a
+change. A file or family it cannot use is a warning
 on stderr and the next choice. Rows show the entry icon with the
 name beside it and its match highlighted. A light look draws the same
 panel from the same roles:

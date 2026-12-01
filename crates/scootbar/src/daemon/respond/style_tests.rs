@@ -54,7 +54,7 @@ fn every_theme_token_alone_is_style_only() {
 
 #[test]
 fn bar_style_keys_and_the_font_are_style_only() {
-    let changes: [fn(&mut Config); 14] = [
+    let changes: [fn(&mut Config); 15] = [
         |new: &mut Config| new.radius += 1,
         |new: &mut Config| new.opacity = new.opacity.saturating_sub(1),
         |new: &mut Config| {
@@ -64,6 +64,7 @@ fn bar_style_keys_and_the_font_are_style_only() {
             new.fallback_fonts = vec![std::path::PathBuf::from("/fonts/fallback.ttf")];
         },
         |new: &mut Config| new.font_size += 1,
+        |new: &mut Config| new.font_weight = 500,
         |new: &mut Config| new.layout.padding += 1,
         |new: &mut Config| new.layout.spacing += 1,
         |new: &mut Config| new.layout.separator += 1,

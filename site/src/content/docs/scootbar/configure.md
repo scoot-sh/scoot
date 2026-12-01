@@ -124,6 +124,47 @@ with `SIGBUS`, which is why the read path exists. The file is read at start and 
 reload: change `bar.font` (or any option) and run
 `scootbar msg reload` to swap it live.
 
+### Font weight
+
+`font-weight` sets how heavy the bar's text is, as a CSS weight: 400 is
+regular, 500 medium, 600 semibold, 700 bold.
+
+```toml
+[bar]
+font-weight = 500   # 100 to 900; default 400
+```
+
+- **Type:** a whole number from 100 to 900. **Default:** 400. A look sets
+  it from its `fonts.ui-weight` (the shipped looks use 500).
+- **Reload:** `scootbar msg reload` applies it live, as style: no module
+  restarts.
+- **Which face draws it:** the nearest face of the font's family, picked
+  the way a browser picks one. A variable font (one file with a weight
+  axis, such as `InterVariable.ttf`) is set to the exact weight; a font
+  collection (`.ttc`) gives its own face of that weight.
+  Otherwise the bar looks beside the font file for one named for the
+  weight: `Inter-Medium.otf` (500), `Inter-SemiBold.otf` (600),
+  `Inter-Bold.otf` (700), and `Thin`, `ExtraLight`, `Light`, `ExtraBold`
+  and `Black` for the rest.
+- **A weight the family does not have** draws the nearest face it has,
+  never an error: 500 with only regular and bold files draws regular, 600
+  draws bold. DejaVu Sans, the default font, has only those two.
+- **Where it looks on NixOS:** the `inter` package installs Inter as a
+  variable font and as a collection (`Inter.ttc`, which `fc-match Inter`
+  answers). The bar takes the Medium face out of the collection, or sets
+  the variable font to the weight.
+- **Memory:** a face read into the bar's memory costs its file's size
+  again (about 620 KB for an Inter static file, 880 KB for each instance
+  of the variable font in a writable directory). A collection is never
+  read twice: outside a read-only store it gives no other weights. On a
+  read-only store, such as `/nix/store`, a face shares the mapped file and
+  costs almost nothing.
+
+> **Symptom:** `font-weight = 500` looks the same as regular.
+> The font has no Medium face beside it (and is not a variable font).
+> Install the family's Medium file next to the regular one, with the same
+> name and `-Medium` in place of `-Regular`, or use a variable font.
+
 
 
 ### Fallback fonts and icons
@@ -249,7 +290,7 @@ named, and a start never fails over it.
 
 - **What a look sets**: the six `[colors]` tokens and the five popup
   state tints; `[bar]` `radius`,
-  `popup-radius`, `opacity`, `font-size`, `padding`, `spacing`,
+  `popup-radius`, `opacity`, `font-size`, `font-weight`, `padding`, `spacing`,
   `separator`, `shadow`, `fill`, `shape`, `chrome` (plus the renderer's own `bar.font` file path); the
   workspaces pill keys and the per-module glyph icons. It never sets
   geometry or placement (`edge`, `height`, `margin`, `layer`,
@@ -453,7 +494,7 @@ font-size = 20                  # 1 to 256, as [bar] font-size; absent is the sh
   — unless the reload changed only style (`[colors]`; `[bar]` `radius`,
   `popup-radius`, `opacity`, `shadow`, `fill`, `motion`,
   `motion-duration-ms`, `motion-bounce`, `shape`, `chrome`, `font`, `fallback-fonts`,
-  `font-size`; the layout's `padding`, `spacing`, `separator` and
+  `font-size`, `font-weight`; the layout's `padding`, `spacing`, `separator` and
   per-module `margins`; `tooltip-delay`), in which case every module keeps running with its
   state and the bar only repaints (remaking its surface where the shadow's
   room changed); an open popup or tooltip is restyled

@@ -505,7 +505,7 @@ fn hover_hit_testing_tells_go_from_dismiss() {
             None,
             &e.summary.runs[0].text,
             Look::default().font_size_px,
-            scootui::text::Face::Bold,
+            scootui::text::Face::BOLD,
         ));
     assert!(summary_end <= i64::from(d.x), "{summary_end} past {d:?}");
     // The tile's column beside the entries: nothing.

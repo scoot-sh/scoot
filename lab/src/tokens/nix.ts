@@ -96,6 +96,7 @@ export function barSettings(d: DesktopConfig): Record<string, unknown> {
     "popup-radius": b.popupRadius,
     opacity: b.opacity,
     "font-size": b.fontSize,
+    "font-weight": b.fontWeight,
     padding: b.padding,
     spacing: b.spacing,
     separator: b.separator,

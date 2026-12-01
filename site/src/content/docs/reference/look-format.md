@@ -80,7 +80,7 @@ color = "#2B3648"
 |---|---|
 | `palette` | Thirteen `#rrggbb` roles. Required: `background`, `foreground`, `dim`, `accent`, `urgent`. Defaults: `surface` = `background`; `hover` = `accent`; `focus` = `accent`; `border` = `dim`; `accent-fg` = `background`; `selection` = `accent`; `selection-text` = `accent-fg`; `match` = `hover`. |
 | `terminal` | `colors`: exactly 16 `#rrggbb` hues, hand-placed. No table means no foot fragment, never a synthesized palette. Renders the themed fragment (`[main]` `initial-color-theme` plus `[colors-dark]`/`[colors-light]`, each with the look's `background` and `foreground` and the 16 hues; needs foot 1.26+); against an older foot the apply renders the legacy `[colors]` fragment instead, with a note. |
-| `fonts` | `ui`, `sans`, `mono`: family names. `size`: points, desktop text. `popup-size`: default = `size`. `app-size`: default = `12`. `terminal-size`: default = `size`. Sizes convert to pixels as `clamp(1, 256, (pt * 4 + 1) / 3)`. A named family that is not installed falls back with a note (the look's other families first, then fontconfig's generic answer); only a box with no usable font file at all refuses. |
+| `fonts` | `ui`, `sans`, `mono`: family names. `size`: points, desktop text. `popup-size`: default = `size`. `app-size`: default = `12`. `terminal-size`: default = `size`. Sizes convert to pixels as `clamp(1, 256, (pt * 4 + 1) / 3)`. `ui-weight`: 100 to 900, the weight of the bar's and the launcher's text (400 regular, 500 medium, 600 semibold); unset renders no key and the text is regular. It renders as the bar's `bar.font-weight` and the launcher's `font-weight`; the notification cards keep a regular body under their `title.weight`. Each app draws the family's nearest face: a variable font at the exact weight, else the static file named for the weight (`Inter-Medium.otf`), else the nearest weight it has, never a refusal. The shipped looks set 500. A named family that is not installed falls back with a note (the look's other families first, then fontconfig's generic answer); only a box with no usable font file at all refuses. |
 | `fonts.files` | Bundled files in `fonts/`: `ui`, `sans` or `mono` to a `.ttf` or `.otf` path. License required. A bundled face wins over the fallback chain for its key. |
 | `fonts.nix` | Nixpkgs attribute paths: `ui`, `sans` or `mono` to one to eight `Name.segment` paths. Resolved only with `lib.attrByPath` against `pkgs`. Nix-only; a non-Nix box resolves families with `fc-match`. |
 | `opacity` | `bar`, `popups`, `terminal`: 0.0 to 1.0, each default 1.0. |
@@ -160,6 +160,7 @@ value gets only a length check.
 | `bar.motion-duration-ms` | whole number, 0 to 1000 |
 | `bar.motion-bounce` | number, 0 to 1 |
 | `bar.font-size`, shell `font-size` | whole number, 1 to 256 |
+| `bar.font-weight`, `scootlaunch` `font-weight` | whole number, 100 to 900 |
 | `bar.padding`, `bar.spacing`, `bar.separator` | whole number, 0 to 1024 |
 | `workspaces.item-gap` | whole number, 0 to 1024 |
 | `workspaces.display` | `numbers` or `dots` |
@@ -384,7 +385,8 @@ warnings.
 corner radius and the wallpaper unit. `bar.toml` carries the six
 bar colors, radius (clamped to half the default bar height, 14),
 `popup-radius` (only when the target binary
-has the `popup` feature), opacity, font size, and the depth and motion
+has the `popup` feature), opacity, font size, `font-weight` (only when the
+look sets `fonts.ui-weight`), and the depth and motion
 tokens the look sets (`shadow`, `fill`, `motion`, `motion-duration-ms`,
 `motion-bounce`). A look with `[state]` also gets five `[colors]` keys
 when the bar has the `popup` feature: `state-hover`, `state-pressed`,
@@ -422,7 +424,8 @@ always survive a swap; the look only fills the colors.
 `launch.toml` carries the launcher panel's look: the thirteen shell-app
 color roles as a `[colors]` table, the look's UI family as `font` and,
 when the tool resolved one, the file it resolved to as `font-file` (see
-below), its popup size as `font-size`, the popups opacity as `opacity`, the shape
+below), its popup size as `font-size`, `fonts.ui-weight` as `font-weight` (only
+when the look sets it), the popups opacity as `opacity`, the shape
 radius as `radius`, and the icon theme as `[icons] theme`. `notify.toml`
 carries the same thirteen roles and dotless keys for the notification
 cards. An `[apps.scootlaunch]` (or `[apps.scootnotify]`) `colors.*` key

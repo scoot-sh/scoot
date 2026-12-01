@@ -89,6 +89,7 @@ pub const SCOOTBAR_ALLOWLIST: &[&str] = &[
     "bar.popup-radius",
     "bar.opacity",
     "bar.font-size",
+    "bar.font-weight",
     "bar.padding",
     "bar.spacing",
     "bar.separator",
@@ -189,6 +190,10 @@ pub const CARD_SHAPES: &[&str] = &["rounded", "pill"];
 /// The `title.weight` range (CSS-style weights): 100 to 900.
 pub const TITLE_WEIGHT_RANGE: (i64, i64) = (100, 900);
 
+/// The `fonts.ui-weight` range, and so the bar's `bar.font-weight` and the
+/// launcher's `font-weight`: CSS-style weights, 100 to 900.
+pub const FONT_WEIGHT_RANGE: (i64, i64) = (100, 900);
+
 /// The `title.spacing` range, in logical pixels per character.
 pub const TITLE_SPACING_RANGE: (i64, i64) = (-2, 8);
 
@@ -229,8 +234,9 @@ pub const LAUNCH_DEPTH_KEYS: &[&str] = &[
 
 /// The launcher's own keys past its depth and motion ones: `app-accent`,
 /// whether rows carry their app's color (the letter tile, and the wash
-/// across the selected row).
-pub const LAUNCH_KEYS: &[&str] = &["app-accent"];
+/// across the selected row), and `font-weight`, its text's weight (the
+/// look's `fonts.ui-weight`).
+pub const LAUNCH_KEYS: &[&str] = &["app-accent", "font-weight"];
 
 /// The depth keys `scootbar` reads, as dotted look keys under `[bar]`:
 /// the shadow under the bar and its popups, how their fill is laid
@@ -301,6 +307,13 @@ pub fn user_effect_key(app: &str, table: &str, key: &str) -> Option<&'static str
 /// the value kinds both ask this, so an app joins in one place.
 pub fn reads_depth(app: &str) -> bool {
     matches!(app, "scootnotify" | "scootlaunch" | "scootbar")
+}
+
+/// Whether `app` draws its text at the look's `fonts.ui-weight` (its
+/// top-level `font-weight`): the launcher. The bar reads it as
+/// `bar.font-weight`; the notifier and the greeter do not read it.
+pub fn reads_ui_weight(app: &str) -> bool {
+    app == "scootlaunch"
 }
 
 /// Whether `key` (an `[apps.<app>]` dotted key) is allowlisted for `app`.
@@ -497,6 +510,10 @@ pub fn value_kind(app: &str, key: &str) -> Option<ValueKind> {
             "bar.radius" | "bar.popup-radius" => Some(ValueKind::IntRange { min: 0, max: 512 }),
             "bar.opacity" => Some(ValueKind::Opacity),
             "bar.font-size" => Some(ValueKind::IntRange { min: 1, max: 256 }),
+            "bar.font-weight" => Some(ValueKind::IntRange {
+                min: FONT_WEIGHT_RANGE.0,
+                max: FONT_WEIGHT_RANGE.1,
+            }),
             "bar.padding" | "bar.spacing" | "bar.separator" => {
                 Some(ValueKind::IntRange { min: 0, max: 1024 })
             }
@@ -576,6 +593,10 @@ pub fn value_kind(app: &str, key: &str) -> Option<ValueKind> {
             "card.shape" if app == "scootnotify" => Some(ValueKind::Enum(CARD_SHAPES)),
             "card.app-accent" if app == "scootnotify" => Some(ValueKind::Bool),
             "app-accent" if app == "scootlaunch" => Some(ValueKind::Bool),
+            "font-weight" if app == "scootlaunch" => Some(ValueKind::IntRange {
+                min: FONT_WEIGHT_RANGE.0,
+                max: FONT_WEIGHT_RANGE.1,
+            }),
             "title.weight" if app == "scootnotify" => Some(ValueKind::IntRange {
                 min: TITLE_WEIGHT_RANGE.0,
                 max: TITLE_WEIGHT_RANGE.1,

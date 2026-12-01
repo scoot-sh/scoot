@@ -5,7 +5,7 @@
 // pill on the anchored side. The card is the Wash card (NATIVE_CARD in
 // tokens/notify.ts; dev/design/notification-thesis.md): no header row and
 // no rule; a 36 px app tile with a soft halo of the app's color at the left,
-// the app's color washed faintly into the fill, the summary at 550 over the
+// the app's color washed faintly into the fill, the summary at title.weight (600) over the
 // body, a rounded progress bar, quiet buttons, and a meta line last
 // ("app · now"). Under the pointer the card lifts, the meta line reads
 // "Go to app →" and a close button shows in the top-right corner.
@@ -147,7 +147,7 @@ const stackStyle = computed(() => {
     "--faint": c.faint,
     "--hair": c.hairline,
     "--hover": c.hover,
-    "--title-weight": "550",
+    "--title-weight": String(n.value.titleWeight),
     "--badge": `${C.badge.size}px`,
     "--badge-out": `${-C.badge.overlap}px`,
     "--r-tile": inner(C.tileRadius),
