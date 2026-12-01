@@ -259,6 +259,7 @@ hits the wall:
 - [shell-font-resolution](resolved/shell-font-resolution-done.md): scootnotify and scootlaunch resolve the look's font family to a file, and scootnotify draws a real bold face beside it
 - [notify-card-image-and-ladder](notify-card-image-and-ladder.md): after the card redesign, the 44 px image at the right and a look's `[state]` ladder in the notify fragment
 - [notify-origin-minimap](notify-origin-minimap.md) (low): the bar's minimap highlights, in the app's color, the column a hovered or focused card came from
+- [center-wash-land](center-wash-land.md) (high): land PR #1024, the notification center opened at the bell. It is reviewed clean and needs a lab-prose merge and green CI
 - [notify-bell-motion](notify-bell-motion.md) (low): cards enter from and collapse into the bar's bell
 - [notify-tether](notify-tether.md) (low): a column map on each card, the source lit
 - [notify-capsules](notify-capsules.md) (low): in-progress work as a pill with a progress ring
