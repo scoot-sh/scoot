@@ -41,6 +41,12 @@ scootnotify. scootbg publishes a small copy of each output's wallpaper
 `[accessibility] reduce-transparency` (IPC `accessibility` event,
 protocol 16); cards, deck, pill and center frosted; lab and docs.
 
+**PR A state at handoff (05:35 UTC):** independent review clean at
+`56a7903` (verdict comment on #1063); head `0494f8a` adds only a CI
+path-filter fix (`check-ci-filters.py` ok locally). Not merged: CI at
+`0494f8a` had not started before the deadline. Next owner: merge #1063
+once CI at its head is green (rebase on main first if it has moved).
+
 **Next (PR B):**
 
 - Frost scootlaunch's panel and scootbar's popups with `Frost::fill`, and
