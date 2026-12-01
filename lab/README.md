@@ -426,8 +426,8 @@ covers them. scoot never runs them: the lab bakes them into the WebP.
   SwiftShader for seconds. A new effect is a new program in
   [`src/wallpaper/gl/programs.ts`](src/wallpaper/gl/programs.ts), costed
   like any primitive.
-- **`terrain3d`**: a heightfield seen from a low camera: seeded ridged
-  noise, flattened into `plains` near the camera and carved into a
+- **`terrain3d`**: a heightfield seen from a low camera: seeded land,
+  flattened into `plains` near the camera and carved into a
   `valley` that runs toward `valleyAt` (the focus by default). `style` is
   `solid`, `wireframe` (a lit grid over a dim fill) or `contour` (height
   lines). The camera pitches so the flat ground's vanishing line falls at
@@ -468,6 +468,47 @@ covers them. scoot never runs them: the lab bakes them into the WebP.
   names its cached bitmap, and its terrain draws the same pixels. `lab.describeCatalog().light` explains the
   hours for an agent.
 
+  `shape` sets the land. Every shape takes `plains`, `valley`, the hours,
+  their shadows and fog, and every style:
+
+  - `mountains` (the default): ridged noise. `ridged` sets how sharp the
+    ridges are.
+  - `dunes`: crests across the wind, each a long windward rise and a
+    slip face at sand's angle of repose, bent into crescents where they
+    run low, with ripples (`octaves` of them) on top. `amp` is the
+    tallest crest: 2 to 5 suits the default camera. A dune too tall for
+    its `wavelength` cannot keep its slip face at the angle of repose and
+    turns symmetric, so keep `wavelength` above about 3 times `amp`.
+  - `mesas`: the mountains' land cut flat into caps and stepped into
+    terraces with cliffs between them; the cliffs are banded into strata
+    colors drawn from `low`, `high` and `line`. `amp` is the height of
+    the caps. Low `ridged` (0 to 0.3) and 3 or 4 `octaves` give clean
+    buttes; sharp ridged noise gives jagged ones.
+  - `snowfield`: smooth, low-gain land stretched along the wind and
+    flattened into a plateau. Snow (`snow`, or `high` when `snow` is
+    `none`) lies on every gentle slope, the hollows turn partway toward
+    `low` (a blue role reads as blue shadow) and steep scarps toward
+    `high`. `amp` 2 to 5 keeps it calm; it pairs with `hour` `blue`.
+
+  | Param | Shapes | What it does | Left out |
+  |---|---|---|---|
+  | `wind` | dunes, snowfield | where the wind blows from, degrees from straight ahead (like `azimuth`): crests run across it, drifts along it | 20 |
+  | `wavelength` | dunes | the distance between crests, in world units, 2 to 40 | 9 |
+  | `crest` | dunes | how sharp the brink is, 0 (rounded) to 1 (a knife edge) | 0.7 |
+  | `terraces` | mesas | steps between the plain and the caps, 1 to 12 | 5 |
+  | `ledge` | mesas | the share of each step that is cliff, 0.05 to 1 (low: sheer cliffs, wide benches) | 0.3 |
+  | `cap` | mesas | the share of the land's height cut flat into caps, 0.1 to 1 (lower: more and broader mesas) | 0.45 |
+  | `strata` | mesas | color bands up the cliffs, 0 to 24 (0: none) | 9 |
+
+  A shape param is refused for a shape that does not use it. Like the
+  light params, one left out stays out of the validated spec, and a layer
+  that never names `shape` validates, hashes and draws exactly as it did
+  before shapes existed. The grid cannot hold detail finer than its own
+  spacing, so far away the dunes' ripples fade out, their brinks and the
+  mesas' rims round off, and the mesas' terraces blend into the plain
+  land instead of breaking into stair noise. `lab.describeCatalog().shapes`
+  explains the shapes for an agent.
+
 **The camera solver** ([`src/wallpaper/solve.ts`](src/wallpaper/solve.ts))
 is the closed-form framing a 3D layer uses to land a target on an anchor.
 `solveFrame` takes a target's bounding sphere, a screen point in NDC
@@ -494,12 +535,16 @@ costs 0.22 per noise evaluation per pixel: its program's fixed shading
 (3 evaluations each for warp and contours, 2 for mesh) over the band it
 covers, so a full-canvas warp at 6 octaves costs 7.5 and leaves room for
 little else. A terrain costs 2 for its raster plus
-3.2e-5 per vertex and 5e-7 per vertex and octave (twice with ridged noise),
+3.2e-5 per vertex and 5e-7 per vertex and noise evaluation (mountains
+and mesas: one per octave, twice with ridged noise; dunes: octaves plus 2;
+snowfield: one per octave),
 plus, with `hour` `golden` or `blue`, 0.35 for the lit shading and 2e-5
 per vertex for the shadow bake (unless `shadows` is 0), all times its
 overdraw: steep land (`amp` large for its `scale`) stands its
 triangles up toward the camera, so the draw grows by 0.45 per unit of
-`amp / scale` past 0.7 (the price is deliberately above what was measured:
+`amp / scale` past 0.7 (mesas: `amp / (0.6 scale)`, since their caps stand
+at `amp` where mountains' peaks reach about 0.6 of it; dunes:
+`amp / wavelength`) (the price is deliberately above what was measured:
 at amp 40 over scale 2 it charges about 9.7 times the default's draw,
 where one measurement drew about 6.5 times). A wireframe costs 1.2 times. The framing (camera height,
 `horizon`, `depth`, `fov`, `plains`) gets no discount: measured together
@@ -510,7 +555,10 @@ priced at the costliest framing found. With 8 ridged octaves, `detail` 330
 golden or blue hour fits about `detail` 270 there. The shadow bake marches
 from each vertex toward the sun over the height grid in at most 32 steps:
 about 0.5 µs a vertex on typical land and 1.5 µs at worst (low land under a
-low sun), which is what the price is set at. `lab.describeCatalog()` lists each program's evaluations. The numbers
+low sun), which is what the price is set at. Dunes, mesas and snowfields
+measure at or below mountains under the same price (their meshes build
+faster, and the steepness terms above already cover mesa cliffs).
+`lab.describeCatalog()` lists each program's evaluations. The numbers
 are measured in headless Chromium on SwiftShader, WebGL's software
 renderer, which is how a box with no GPU runs it; on a GPU the same draws
 take a few milliseconds. A program's first draw in a page session also
@@ -614,7 +662,7 @@ after the looks' own scenes, `lab.presetScene(name)` returns one, and the
 File tab's **Generate wallpaper** menu offers them. Composing one into a
 look and exporting it is how it reaches scoot, as that look's WebP;
 `node scripts/wallpapers.cjs --scenes DIR` bakes each under afterglow and
-linen. [LOOKS.md](LOOKS.md#the-scene-library) describes the ten there today.
+linen. [LOOKS.md](LOOKS.md#the-scene-library) describes the thirteen there today.
 
 A typical session (WebMCP tool names in brackets):
 
@@ -831,7 +879,8 @@ src/wallpaper/ the wallpaper generator: svg (PRNG, noise, context), prims (drawi
                (fill, emblem, linework), emblems (the emblem shapes), filters
                (duotone, pixelate, outline);
                gl/: the WebGL layers (prims: shader and terrain3d, jobs, programs: the
-               GLSL, terrain: the heightfield, draw: three.js, bitmaps: the page's cache)
+               GLSL, terrain: the heightfield, shapes: dunes, mesas and snowfield, light
+               and fog: the golden and blue hours, draw: three.js, bitmaps: the page's cache)
 src/scenes/    the scene library: <name>.scene.json
 src/design.ts  compose, generate, critique and export (look.toml, scene, look.nix)
 src/critique/  the critique loop: metrics and kmeans (the image metrics, pure), score
