@@ -41,6 +41,10 @@ A Rust renderer for the scene spec, in a crate `scoot-look` can call (or a
   terrain a heightfield (`terrain.ts`), so each ports as a per-pixel loop
   (rayon over rows) and a small triangle rasterizer. Byte parity with
   SwiftShader is not the goal; a tolerance test against the lab's bakes is.
+- The filter layers (duotone, pixelate, outline, `lab/src/wallpaper/filters.ts`)
+  as per-pixel passes over the canvas drawn so far: a luma ramp, a cell
+  sample with an ordered dither, and a dilate-minus-erode gradient. Each is
+  simpler on a CPU than as the SVG filter chain the lab uses.
 - `scoot look new NAME --scene SCENE` (a library scene or a look's own)
   writing `wallpaper.webp` into the new look, and the time it takes at
   1440p and 4K measured on the 4 vCPU reference box.

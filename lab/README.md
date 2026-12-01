@@ -22,8 +22,8 @@ NODE_PATH=<dir with playwright> node scripts/wallpapers.cjs --scenes DIR [scene 
                   # bake the scene library (src/scenes/) under each look to
                   # DIR/<scene>-<look>.webp at 2560x1440
 NODE_PATH=<dir with playwright> node scripts/gl-determinism.cjs [scene ...]
-                  # render scenes with shader/terrain3d layers three times and
-                  # fail unless every layer's pixels and the WebP are identical
+                  # render the library scenes three times and fail unless every
+                  # GL layer's pixels and every WebP are identical
 python3 scripts/look-leaves.py [--check] [name ...]
                   # derive each look's apps/ leaves (helix, nvim, btop, starship)
                   # and its docs/examples/ app files (foot, helix, btop, starship,
@@ -294,7 +294,8 @@ side the first window leaves open still has something to look at.
 ```
 
 Limits keep a spec from stalling the page: at most 24 layers, 12 blurred
-layers, 2 water layers and 2 WebGL layers, an estimated 40,000 elements, and a raster cost
+layers, 2 water layers, 2 WebGL layers and 3 filter layers (duotone,
+pixelate, outline), an estimated 40,000 elements, and a raster cost
 of 8.5 full-canvas filter passes (one Gaussian blur over the whole 1920x1080
 canvas is one pass; eight canvas-sized blurs fit). Every layer costs what it
 paints: each fill, gradient, pattern, mask and filter costs the share of the
@@ -324,7 +325,12 @@ rasterizer at 1080p on a 4 vCPU machine:
   every core and the reference blur does not, so on a busy machine GL
   layers take relatively longer: at a load of 5 to 10 GL cases measured
   up to 1.4x and one sample 1.69x. The hard ceiling below holds either
-  way.
+  way. The flat, line-art and filter layers (fill, emblem, linework,
+  duotone, pixelate, outline) were fitted the same way on SwiftShader's
+  host, a 4 vCPU box at a load under 2: 80 random specs holding one or two
+  of them (`STYLE=only`) measured at most 0.90x, and their costliest fixed
+  cases (a 4 px pixelate with a full blur and dither, a 12 px outline, three
+  filters stacked, six hatched linework layers) 0.16 to 0.95x.
 - **A hard ceiling backs it.** `lab.composeWallpaper` rasterizes the scene
   before applying it and times the draw. A draw over 2 s changes nothing
   and returns an error with the time it took; until the page reloads,
@@ -421,6 +427,58 @@ paint live (a lab token) shows the look's own image or color instead. A layer
 whose draw fails (a lost context) is refused the same way for the rest of the
 session.
 
+### Flat, duotone, line-art and pixel-art layers
+
+Three layer types draw something new:
+
+- **`fill`**: a flat field of one role over the canvas or a band of it
+  (`top`, `bottom`). The saturated roles (`accent`, `accent-2`, `blue`,
+  `red`, ...) make a bold flat ground; a second fill makes a ground band.
+- **`emblem`**: one iconic subject in flat fills (`kind`: `sun`, `planet`,
+  `peak`, `arch`, `wave`, `tree`, `sprout`), `size` design px, a `body`, a
+  `detail` (the ring, snowcap, trunk, ...), a flat `highlight` and a hard
+  `shadow` offset by `dx`, `dy` (no blur). It defaults to `x: "focus"`, so
+  it lands in the third the `composition` names, and critique checks it as
+  a subject.
+- **`linework`**: the ridgelines of the nearest `ridges`, `lowpoly` or
+  `dunes` layer before it as strokes, each with `hatch` fading parallel
+  lines below it. With a `ground` role it first covers everything below in
+  that color, and each nearer line hides the hatching behind it (an
+  engraving); with `ground: "none"` it strokes over the picture. Widths are
+  design px, so they scale with the output.
+
+Three are filters: each transforms every layer listed before it (WebGL
+layers included) the way a water mirror copies them, and the layers after
+it draw on top unchanged. At most 3 per scene; they nest.
+
+- **`duotone`**: the luma of everything below through a ramp of 2 to 4
+  roles (two: a duotone; three or four: a tritone or more), `amount` mixing
+  it with the picture.
+- **`pixelate`**: square cells of about `cell` design px, rounded to whole
+  output pixels (12 is 16 px on a 2560-wide output), so cells stay sharp and
+  even at every size. `mode: "ramp"` quantizes each cell's luma to 2 to 8
+  roles with a 4x4 Bayer `dither`; `mode: "color"` keeps each cell's color.
+  `smooth` averages a cell before sampling it.
+- **`outline`**: the edges between shapes (lightness and hue) as lines
+  `weight` design px wide in the `line` role, on a flat `ground` role or,
+  with `ground: "none"`, over the picture. Soft gradients under `threshold`
+  draw nothing.
+
+A ramp (duotone, pixelate) is ordered dark to light by each look's own
+lightness when it renders, so a scene keeps its tones when a look flips
+polarity (`invert` turns it over). `low` and `high` pick the luma range the
+ramp spans. To make a duotone or pixel scene look the same under every
+look, draw its picture in grays (`{ "mix": ["black", "white"], "t": ... }`)
+and let only the filter's ramp name look roles: the library's Duotone
+range and Pixel dusk do. `lab.describeCatalog()` lists a recipe per style
+(`styles`) and the filters' costs (`filters`).
+
+All six are SVG (filters in sRGB, plain `feColorMatrix`,
+`feComponentTransfer`, `feMorphology`, `feDisplacementMap`, floods and a
+small BMP strip for pixelate's sampling map), so they bake into the WebP
+like every other layer and need no WebGL. `scripts/gl-determinism.cjs`
+checks every library scene, these included, bakes to the same bytes.
+
 ### The scene library
 
 Wallpapers that belong to no look live in
@@ -430,7 +488,7 @@ after the looks' own scenes, `lab.presetScene(name)` returns one, and the
 File tab's **Generate wallpaper** menu offers them. Composing one into a
 look and exporting it is how it reaches scoot, as that look's WebP;
 `node scripts/wallpapers.cjs --scenes DIR` bakes each under afterglow and
-linen. [LOOKS.md](LOOKS.md#the-scene-library) describes the three there today.
+linen. [LOOKS.md](LOOKS.md#the-scene-library) describes the nine there today.
 
 A typical session (WebMCP tool names in brackets):
 
@@ -549,7 +607,9 @@ src/tokens/    schema (leaves, allowlist), grammar, validate, toml, resolve, col
 src/looks/     proposals not yet shipped (none today): look.toml, desktop config, scene, wallpaper
 src/wallpaper/ the wallpaper generator: svg (PRNG, noise, context), prims (drawing),
                palette (roles), catalog (primitives), spec (validator, schema), render,
-               grain (baked grain, file names), library (the scene library);
+               grain (baked grain, file names), library (the scene library), styles
+               (fill, emblem, linework), emblems (the emblem shapes), filters
+               (duotone, pixelate, outline);
                gl/: the WebGL layers (prims: shader and terrain3d, jobs, programs: the
                GLSL, terrain: the heightfield, draw: three.js, bitmaps: the page's cache)
 src/scenes/    the scene library: <name>.scene.json

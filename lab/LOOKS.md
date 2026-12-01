@@ -328,6 +328,43 @@ removed for its license). None of the eight looks changes its wallpaper:
 each scene ships as a lab scene, and reaches scoot as the WebP of a look
 that composes it.
 
+### Flat, duotone, line-art and pixel-art scenes
+
+Six more, at least one per style, built on the flat, line-art and filter
+layers (`fill`, `emblem`, `linework`, `duotone`, `pixelate`, `outline`).
+Every subject sits at the focus in the right third, and the band under the
+bar stays one flat color. The duotone and pixel scenes draw their picture in
+grays (`black` and `white` mixed), so its tones are the same under every
+look, and only the filter's ramp takes the look's roles.
+
+| Scene | Style | What | Under afterglow | Under linen | Cost |
+|---|---|---|---|---|---|
+| **Flat planet** | flat | A ringed planet in flat fills, a flat highlight and a hard offset shadow, on a field of the `blue` hue over a darker ground band | a peach planet on afterglow's lavender, the bar's own hue | a coral planet on a bold ink-blue field | 0.24 |
+| **Pixel planet** | pixel, flat | Flat planet through `pixelate` (12 px cells, color mode), crisp stars drawn after it | the same planet as 16 px pixel art at 2560 | the same, coral on blue | 2.69 |
+| **Duotone range** | duotone | A misty range and a setting sun in grays, a texture over them, then `duotone` from `ground` to `glow` | black to coral, a print of a sunset | ink blue to salmon, the classic blue and peach duotone | 2.69 |
+| **Ink range** | line art | A sky, a sun and five ridges traced by `outline` on a flat ground, the sun filled in `accent` after it | light lines on a dark ground, a coral sun | ink-blue lines on paper, a blue sun | 3.67 |
+| **Engraving** | line art | Six ridgelines as `linework` strokes with six fading hatch lines each, nearer land hiding the hatching behind it, a small `accent` sun above | an etching in light lines | an etching in ink blue | 0.69 |
+| **Pixel dusk** | pixel | A sunset over four ridges in grays, then `pixelate` (10 px cells) to a ramp from `ground` through `glow` to `sun` with a Bayer dither, stars over it | black, rust and coral dithered bands, a peach sun | blue, mauve and salmon bands | 4.66 |
+
+The WebP each bakes to at 2560x1440 (afterglow / linen): Flat planet 60 /
+49 KiB, Pixel planet 11 / 12 KiB, Duotone range 465 / 279 KiB, Ink range
+87 / 80 KiB, Engraving 216 / 209 KiB, Pixel dusk 172 / 222 KiB.
+
+Candidates rendered and left out: a flat peak and a flat wave (the peak
+read heavy under afterglow's near-black ground and washed out under linen;
+the wave's curl reads as a hook at desktop size), a duotone of dunes drawn
+in the look's own roles (under linen every tone sat in the light half of
+the ramp, so the duotone was nearly white: drawing the source in grays fixed
+it), a tritone of the duotone range (`ground`, `glow`, `paper`: the white
+sun was the loudest thing on the desktop), a pixel sunset quantized from the
+look's raw roles (near black under afterglow, a blank blush under linen),
+the same sunset with a dither under the bar (`lab.critique()` flagged the
+bar band as busy; Pixel dusk's sky now holds a flat level there), a
+duotone of Ember range (it composes with the GL layer, but under afterglow
+the range went to black: dark windows on a dark wallpaper) and a hatched
+range with a ringed sun crossing the ridgelines (the hatching read as
+railway tracks).
+
 ## Notifications
 
 Every look draws scootnotify's Wash card (spec `NATIVE_CARD` in
