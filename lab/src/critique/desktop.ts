@@ -9,6 +9,7 @@ import type { Rect } from "../scene/layout"
 import { clampRadius, clampRing } from "../scene/layout"
 import type { Theme } from "../scene/theme"
 import { rgba } from "../tokens/color"
+import { LADDER, SECTION_GAP, chipInset, chromeSpacing, separatorLine } from "../scene/bar/shape"
 
 /** The part of a 2D canvas context the drawing uses (a recorder stands in for it in the tests). */
 export type Paint = Pick<
@@ -94,6 +95,43 @@ export function drawBar(p: Paint, t: Theme, out: { w: number; h: number }, k: nu
   const w = Math.max(0, out.w - ml - mr) * k
   const h = b.height * k
   const y = (b.edge === "top" ? mt : out.h - mb - b.height) * k
+  // Modules as marks, in three groups: four workspaces on the left (the
+  // first active), a title in the center, three status items on the right.
+  const pill = h * 0.42
+  const text = Math.max(1, b.fontSize * 0.5 * k)
+  const gap = Math.max(2, chromeSpacing(b.spacing, b.separator, b.chrome)) * k
+  type Item = { w: number; h: number; color: string }
+  const groups: Item[][] = [
+    [0, 1, 2, 3].map((i) => ({ w: pill, h: pill, color: i === 0 ? b.ws.activeColor : b.ws.inactiveColor })),
+    [{ w: 72 * k, h: text, color: b.colors.foreground }],
+    [
+      { w: 46 * k, h: text, color: b.colors.foreground },
+      { w: 34 * k, h: text, color: b.colors.foreground },
+      { w: 28 * k, h: text, color: b.colors.dim },
+    ],
+  ]
+  const pad = b.padding * k
+  const span = (g: Item[]) => g.reduce((sum, it) => sum + it.w + 2 * pad, 0) + gap * (g.length - 1)
+  // bar.shape (scootbar render/shape.rs): each capsule pads its ends by
+  // radius - padding/2; `span` clears the bar's ends by the same.
+  const clear = Math.max(0, b.radius - b.padding / 2) * k
+  const capsules: { x: number; w: number }[] = []
+  const starts: number[] = []
+  if (b.shape === "island") {
+    const total = groups.reduce((sum, g) => sum + span(g), 0) + 2 * SECTION_GAP * k + 2 * clear
+    const x0 = x + Math.max(0, (w - total) / 2)
+    capsules.push({ x: x0, w: Math.min(total, w) })
+    let pen = x0 + clear
+    for (const g of groups) {
+      starts.push(pen)
+      pen += span(g) + SECTION_GAP * k
+    }
+  } else {
+    starts.push(x + clear, x + (w - span(groups[1]!)) / 2, x + w - clear - span(groups[2]!))
+    if (b.shape === "islands")
+      groups.forEach((g, i) => capsules.push({ x: starts[i]! - clear, w: span(g) + 2 * clear }))
+    else capsules.push({ x, w })
+  }
   p.save()
   const [top, bottom] = b.fillStops
   if (top === bottom) p.fillStyle = rgba(b.colors.background, b.opacity)
@@ -103,31 +141,32 @@ export function drawBar(p: Paint, t: Theme, out: { w: number; h: number }, k: nu
     g.addColorStop(1, rgba(bottom, b.opacity))
     p.fillStyle = g
   }
+  const fill = p.fillStyle
+  // Every shadow, then every fill, as the bar paints its capsules.
   shadow(p, b.shadow, b.colors.accent, k)
-  rounded(p, x, y, w, h, b.radius * k)
-  p.fill()
-  shadow(p, "none", "", k)
-  // Modules: four workspaces on the left (the first active), a title and
-  // clock in the middle, status on the right.
-  const inset = (b.padding + b.radius / 2) * k
-  const pill = h * 0.42
-  const py = y + (h - pill) / 2
-  const step = pill + Math.max(2, b.spacing) * k
-  for (let i = 0; i < 4; i++) mark(p, i === 0 ? b.ws.activeColor : b.ws.inactiveColor, x + inset + i * step, py, pill, pill)
-  const text = Math.max(1, b.fontSize * 0.5 * k)
-  const ty = y + (h - text) / 2
-  mark(p, b.colors.foreground, x + w / 2 - 36 * k, ty, 72 * k, text)
-  const right = [
-    [28, b.colors.dim],
-    [34, b.colors.foreground],
-    [46, b.colors.foreground],
-  ] as const
-  let rx = x + w - inset
-  for (const [len, color] of right) {
-    rx -= len * k
-    mark(p, color, rx, ty, len * k, text)
-    rx -= Math.max(6, b.spacing) * k
+  for (const c of capsules) {
+    p.fillStyle = fill
+    rounded(p, c.x, y, c.w, h, b.radius * k)
+    p.fill()
   }
+  shadow(p, "none", "", k)
+  // bar.chrome: a chip under each module (the ladder's hover step, its
+  // corners concentric with the bar's), or a hairline in each gap.
+  const inset = chipInset(b.height, Math.ceil(b.fontSize * 1.2)) * k
+  const sep = separatorLine(b.separator, b.chrome)
+  groups.forEach((g, i) => {
+    let pen = starts[i]!
+    g.forEach((it, j) => {
+      if (j > 0 && sep.width > 0) mark(p, sep.hairline ? rgba(b.colors.foreground, LADDER.hairline / 255) : b.colors.dim, pen - gap / 2 - (sep.width * k) / 2, y + h / 4, sep.width * k, h / 2)
+      if (b.chrome === "chips") {
+        p.fillStyle = rgba(b.colors.foreground, LADDER.hover / 255)
+        rounded(p, pen, y + inset, it.w + 2 * pad, h - 2 * inset, Math.max(0, b.radius * k - inset))
+        p.fill()
+      }
+      mark(p, it.color, pen + pad, y + (h - it.h) / 2, it.w, it.h)
+      pen += it.w + 2 * pad + gap
+    })
+  })
   p.restore()
 }
 

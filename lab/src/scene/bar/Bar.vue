@@ -23,7 +23,7 @@ import Icon from "../Icon.vue"
 import BarPopup from "./BarPopup.vue"
 import { ALL_MODULES, moduleView, type ModView } from "./modules"
 import { appColor } from "../../tokens/app-color"
-import { LADDER, SECTION_GAP, UNDERLINE, chipInset, chromeSpacing, separatorLine } from "./shape"
+import { LADDER, SECTION_GAP, UNDERLINE, badgeHole, badgeMask, chipInset, chromeSpacing, separatorLine } from "./shape"
 
 const t = useTheme()
 const now = ref(new Date())
@@ -300,6 +300,12 @@ function onModule(m: ModView) {
 }
 
 const iconSize = computed(() => Math.round(t.value.bar.fontSize))
+// The badge's cutout: a hole in the bell icon around the badge, so the
+// bar's fill or a chip shows through it, as scootbar cuts it.
+function bellMask(label: string | number): Record<string, string> {
+  const mask = badgeMask(badgeHole(t.value.bar.fontSize, iconSize.value, String(label)))
+  return { maskImage: mask, webkitMaskImage: mask }
+}
 const sepStyle = computed(() => {
   const b = t.value.bar
   const sep = separatorLine(b.separator, b.chrome)
@@ -385,7 +391,7 @@ defineExpose({ rgba })
           <!-- the bell: an unread badge cut out of the bell's top right -->
           <button v-else-if="m.kind === 'bell'" :ref="(el) => setRef(m.id, el)" type="button" class="module bell bound" :class="[m.cls, { open: state.surfaces.center }]" :aria-label="m.label" @click="onModule(m)">
             <span class="bell-wrap" :style="{ width: iconSize + 'px', height: iconSize + 'px' }">
-              <Icon :glyph="m.icon" :size="iconSize" />
+              <Icon :glyph="m.icon" :size="iconSize" :style="m.badge ? bellMask(m.badge) : undefined" />
               <span v-if="m.badge" class="badge" :class="{ urgent: m.badgeUrgent, quiet: m.cls === 'muted' }">{{ m.badge }}</span>
             </span>
           </button>
@@ -629,7 +635,6 @@ defineExpose({ rgba })
   font-variant-numeric: tabular-nums;
   background: var(--bar-accent);
   color: var(--bar-accent-on);
-  box-shadow: 0 0 0 1.5px var(--bar-bg);
 }
 .badge.urgent {
   background: var(--bar-urgent);

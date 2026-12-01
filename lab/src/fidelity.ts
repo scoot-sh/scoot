@@ -449,11 +449,15 @@ export const LAB_APPROXIMATIONS = [
   },
   {
     id: "preview-desktop-model",
-    what: "lab.preview and lab.sweep draw the desktop over the wallpaper from the rects and colors the lab models, not by capturing the stage: one of scoot's default layouts (terminal windows with their focus ring, corner radius and translucent background, the last opened one focused), and the bar's fill, radius, margins and shadow. Text is drawn as bars of its color, the bar's modules as a few marks (four workspace pills, a centered title, three status items), and window corners anti-aliased where scoot cuts a 1 px staircase. The picture is the stage's in native mode, its SVG drawn at the preview's size (320 to 640 px wide), and it omits the bake's grain: afterglow's grain 0.1, triangular noise of ±10 levels at full size, would still be about 1 level of spread averaged down to 480 px.",
+    what: "lab.preview and lab.sweep draw the desktop over the wallpaper from the rects and colors the lab models, not by capturing the stage: one of scoot's default layouts (terminal windows with their focus ring, corner radius and translucent background, the last opened one focused), and the bar's fill, radius, margins and shadow, its shape (one fill, a capsule per section, one centered capsule) and chrome (chips, separators). Text is drawn as bars of its color, the bar's modules as a few marks (four workspace pills, a centered title, three status items), and window corners anti-aliased where scoot cuts a 1 px staircase. The picture is the stage's in native mode, its SVG drawn at the preview's size (320 to 640 px wide), and it omits the bake's grain: afterglow's grain 0.1, triangular noise of ±10 levels at full size, would still be about 1 level of spread averaged down to 480 px.",
   },
   {
     id: "bar-capsule-ladder",
     what: "A capsule bar's hairline and lit top edge (bar.shape islands or island, a look with [state]) are drawn by the lab's own hairline and top-highlight effects (lab.hairline, lab.highlight), not from the look's [state] ladder, as for the bar's popups: the lab does not read [state] yet. Native draws them only from [state], 1 device pixel wide, the lit row faded across the corners.",
+  },
+  {
+    id: "bell-badge-cutout",
+    what: "The bell badge's cutout is a CSS mask on the icon: an ellipse through the outside of a max(1, height/8) ring around the badge pill, so the bar's fill or a chip shows through it as natively (scootbar fills the ring's pill from the pixels under the badge). For one digit the badge is round and the hole is the native ring; for two digits the ellipse runs a little thinner than the native pill's ring at the badge's flat sides.",
   },
   {
     id: "bar-shape-text-metrics",

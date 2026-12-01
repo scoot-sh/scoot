@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
-import { CHIP_GAP, CHIP_INSET, LADDER, SECTION_GAP, UNDERLINE, chipInset, chromeSpacing, separatorLine } from "../src/scene/bar/shape"
+import { CHIP_GAP, CHIP_INSET, LADDER, SECTION_GAP, UNDERLINE, badgeHole, badgeMask, chipInset, chromeSpacing, separatorLine } from "../src/scene/bar/shape"
 import { BAR_CHROMES, BAR_SHAPES, PILL_SHAPES, desktopFromExamples } from "../src/tokens/desktop"
 import { barLook, resolveLook } from "../src/tokens/resolve"
 import { PRESETS } from "../src/tokens/presets"
@@ -93,6 +93,22 @@ describe("bar shape and chrome (twin of crates/scootbar/src/render/shape.rs)", (
       expect(r.look?.apps.scootbar, bad).toBeUndefined()
       expect(r.warnings, bad).toHaveLength(1)
       expect(r.warnings[0]!.message, bad).toMatch(/^not a value it takes, comment ignored/)
+    }
+  })
+
+  it("cuts the bell badge out of the icon instead of ringing it in the bar's color", () => {
+    // scootbar fills the ring from what is under the badge (bell.rs fill_pill_from), never theme.background.
+    const bell = read("../../crates/scootbar/src/modules/bell.rs")
+    expect(bell).toContain("fill_pill_from")
+    expect(read("../src/scene/bar/Bar.vue")).not.toMatch(/box-shadow:[^;]*var\(--bar-bg\)/)
+    for (const label of ["3", "12"]) {
+      const hole = badgeHole(14, 14, label)
+      const em = 0.72 * 14
+      expect(hole.ring).toBe(Math.max(1, (1.02 * em) / 8))
+      // The hole holds the whole badge pill and its ring.
+      expect(hole.ry).toBeCloseTo((1.02 * em) / 2 + hole.ring)
+      expect(hole.cx - hole.rx).toBeCloseTo(0.52 * 14 - hole.ring)
+      expect(badgeMask(hole)).toMatch(/^radial-gradient\(ellipse [\d.]+px [\d.]+px at [\d.]+px -?[\d.]+px, transparent 99%, #000 100%\)$/)
     }
   })
 })
