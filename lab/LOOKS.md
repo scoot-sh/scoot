@@ -391,6 +391,26 @@ build updating in place, a compositor screenshot event, an agent waiting, a
 critical battery. Native but not mocked here: the exit motions (dismissed
 slides to the edge, expired glides up toward the bar).
 
+## Lock screen
+
+Every look draws scootlock's editorial lock (spec `dev/design/scootlock.md`,
+mock `src/scene/lock/`; `gap:scootlock` until the crate lands, so native
+mode still shows swaylock-effects). The text column takes the third
+opposite the scene's `composition`, the same side table as above: left for
+Afterglow, Linen, Hearth, Matte Ink and Graphite, right for Frostline and
+Sumi; Nocturne's centred subject (or an output narrower than 1.25:1) falls
+back to a centred hero clock. Down that one edge: the date in spaced
+capitals, the clock at 15 % of the output height (light weight on dark
+looks, regular on light ones), the user's initials tile in their own color
+beside the name, the 360x48 capsule field and a two-line message row. The
+backdrop is the pre-blurred wallpaper under a scrim of the look's
+background that is heaviest behind the text and lightest over the subject
+(0.55 to 0.25 on dark looks, 0.30 to 0.10 on light ones, raised until every
+ink of the column, the 80 % kicker included, reaches its contrast over the
+pixels under it), plus a faint accent bloom behind the clock. Nothing from
+the session shows. `lab.setLock({ state, caps, layout, message, output })`
+draws each field state and the clock-only view of other outputs.
+
 ## Honest gaps to the bar
 
 - Window glass in the lab blurs the sharp wallpaper live; it ignores the

@@ -314,3 +314,31 @@ describe("agent bridge: the sweep's response cap", () => {
     expect(JSON.stringify(none).length).toBeLessThanOrEqual(10_000)
   })
 })
+
+describe("lab.setLock", () => {
+  it("leaves the lock and the surfaces unchanged on bad input, through the bridge and its WebMCP tool", () => {
+    const before = JSON.stringify(state.lock)
+    const open = state.surfaces.lock
+    for (const bad of [{ state: "wrong" }, { variant: "swaylock", open: !open }, { user: "\u2066 " }, { layout: "us de" }, { chars: -1, open: !open }, null])
+      expect(lab.setLock(bad as never).ok).toBe(false)
+    expect(JSON.stringify(state.lock)).toBe(before)
+    expect(state.surfaces.lock).toBe(open)
+    expect((tools.get("lab_set_lock")!.execute({ state: "nope" }) as { ok: boolean }).ok).toBe(false)
+    expect(JSON.stringify(state.lock)).toBe(before)
+  })
+
+  it("applies good input, and names what is drawn only while the lock is open", () => {
+    const was = { lock: JSON.parse(JSON.stringify(state.lock)), open: state.surfaces.lock, fidelity: state.fidelity }
+    try {
+      state.fidelity = "aspirational"
+      expect(lab.setLock({ open: false, state: "failed" })).toMatchObject({ ok: true, drawn: null, lock: { state: "failed", open: false } })
+      expect(lab.setLock({ open: true })).toMatchObject({ ok: true, drawn: "scootlock" })
+      state.fidelity = "native"
+      expect(lab.setLock({})).toMatchObject({ ok: true, drawn: "swaylock" })
+    } finally {
+      Object.assign(state.lock, was.lock)
+      state.surfaces.lock = was.open
+      state.fidelity = was.fidelity
+    }
+  })
+})

@@ -13,6 +13,7 @@ import { checkKind } from "./tokens/validate"
 import { hasOwn } from "./tokens/grammar"
 import type { Look } from "./tokens/schema"
 import { exportLook, importLook } from "./tokens/toml"
+import type { LockOutput, LockState, LockVariant } from "./scene/lock/layout"
 
 export type FidelityMode = "native" | "aspirational"
 export type PopupKind = "volume" | "network" | "power" | "looks" | "tray" | "tooltip"
@@ -151,6 +152,29 @@ export const state = reactive({
     /** Place the bell on the example bar when it has none. */
     bell: true,
   },
+  /**
+   * scootlock's lock screen mock (scene/lock/): the layout variant, the
+   * field's state and props (the scootui auth field's), and which output is
+   * shown. Drawn in aspirational mode (gap:scootlock); native mode draws
+   * what ships today.
+   */
+  lock: {
+    variant: "editorial" as LockVariant,
+    state: "idle" as LockState,
+    /** Characters typed (the mask's dots). */
+    chars: 0,
+    /** A PAM or client message for the line (untrusted plain text); null: the state's own. */
+    message: null as string | null,
+    caps: false,
+    /** The active layout's short name when the keymap has more than one; null otherwise. */
+    layout: null as string | null,
+    lockoutSeconds: 30,
+    /** How long the current check has run, ms (checking: the spinner shows from 300). */
+    checkingMs: 1200 as number,
+    output: "focused" as LockOutput,
+    /** The display name: the one thing on the lock the session supplies. */
+    user: "Alex Rivera",
+  },
   /** A fixed clock for reproducible screenshots; null = live. */
   clock: "9:06 pm" as string | null,
   osdValue: 49,
@@ -179,6 +203,8 @@ export const lookGaps = computed<GapId[]>(() => activeGaps(state.look.lab))
 export function drawnGaps(look: Look, mode: FidelityMode = state.fidelity): GapId[] {
   if (mode === "native") return []
   const ids = activeGaps(look.lab)
+  // The lock is scootlock's design until the crate lands: open, it is a gap.
+  if (state.surfaces.lock) ids.push("scootlock")
   return ids.filter((id) => GAP_BY_ID.get(id)?.rendered)
 }
 
