@@ -88,6 +88,24 @@
 // contour, facets). GL=framing N=80 SEED=4 with REPLAY of the first search,
 // load 1.56-2.31, blobs8 509-544 ms: max 0.85 (first 0.90); fixed GL cases
 // 0.56-0.95; the reviews' framings at detail 400 refused (12.7-21.2).
+// Style and filter layers, recorded 2026-12-01 (4 vCPU box, headless
+// Chromium 158, load 1.0-2.6, blobs8 502-580 ms raw), at 4954341e:
+//   STYLE=only N=80 SEED=21: median 0.26, p90 0.69, max 0.90 (outline +
+//     23 stars). STYLE=only N=120 SEED=41 with REPLAY of that run: median
+//     0.27, p90 0.82, max 1.04 (one 12 px outline); replayed 0.84-0.96.
+//   Fixed cases: duotone4 0.58, duotone3 0.66, pixelate4 0.70, pixelate96
+//     0.87, pixelate4_nosmooth 0.74, pixelate4_color 0.41, outline12 0.83,
+//     outline2 0.69, pixelate_blobs 0.89, wraps3 0.81, linework3_hatch12
+//     0.60, linework5_hatch12_w5 0.83, linework_w05 0.27, linework_w8_h0
+//     0.50, emblem24 0.17, emblem8 0.15, fill24 0.41; pixelate3,
+//     outline3_12, wraps3_w2, pixelate_w, outline_terrain,
+//     linework_hatch12 and linework_nognd refused. Before the linework
+//     stroke term, six hatched layers at width 8 measured 1.96-2.45 (a long
+//     wide polyline stroke costs far more than its coverage).
+//   N=200 SEED=31 (every primitive): max 2.00 and 1.36, both SVG-only specs
+//     with no style layer (24 ridges at raster 0.69, 82-92 ms; 8 thin tall
+//     blobs and a mirror, 725-779 ms); both reproduce on main 0f4b0bbd
+//     (1.90, 1.37). Filed as docs/backlog/core/raster-cost-svg-refit.md.
 // What the fit changed, worst offender first: the earlier model costed only
 // blurs (pattern masks, sun bands, mist gradients and glows were free); then
 // aurora rays overlap (costed by their own area, not the curtain's box: 1.42

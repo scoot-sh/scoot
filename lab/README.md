@@ -326,11 +326,12 @@ rasterizer at 1080p on a 4 vCPU machine:
   layers take relatively longer: at a load of 5 to 10 GL cases measured
   up to 1.4x and one sample 1.69x. The hard ceiling below holds either
   way. The flat, line-art and filter layers (fill, emblem, linework,
-  duotone, pixelate, outline) were fitted the same way on SwiftShader's
-  host, a 4 vCPU box at a load under 2: 80 random specs holding one or two
-  of them (`STYLE=only`) measured at most 0.90x, and their costliest fixed
-  cases (a 4 px pixelate with a full blur and dither, a 12 px outline, three
-  filters stacked, six hatched linework layers) 0.16 to 0.95x.
+  duotone, pixelate, outline) were fitted the same way, on a 4 vCPU box at
+  a load of 1 to 2.6: 200 random specs holding one or two of them
+  (`STYLE=only`, two runs) measured at most 1.04x (a 12 px outline), and
+  their costliest fixed cases (a 4 px pixelate with a full blur and dither,
+  a 12 px outline, three filters stacked, hatched linework at 8 px) 0.15 to
+  0.89x.
 - **A hard ceiling backs it.** `lab.composeWallpaper` rasterizes the scene
   before applying it and times the draw. A draw over 2 s changes nothing
   and returns an error with the time it took; until the page reloads,
