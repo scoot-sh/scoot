@@ -276,6 +276,19 @@ expect_pixel_color() {
     echo "ok: $label pixel at ($x,$y) matches #$want_hex"
 }
 
+# The newest process named exactly $2 among $1's descendants, or nothing.
+# State::spawn starts children directly (Command::new, no shell), but a
+# wrapper that forks rather than execs would put one more level between, so
+# this walks the whole tree rather than only $1's direct children.
+descendant_named() {
+    local parents="$1" frontier="$1" next
+    while next=$(pgrep -d, -P "$frontier") && [ -n "$next" ]; do
+        parents="$parents,$next"
+        frontier=$next
+    done
+    pgrep -n -x -P "$parents" "$2" || true
+}
+
 "$SCOOT" "$MODE" --width 1200 --height 800 "${RENDERER_ARGS[@]}" --socket "$SOCKET" \
     --config "$CONFIG" >"$LOG" 2>&1 &
 compositor=$!
@@ -380,9 +393,15 @@ echo "ok: the client answers requests and refuses bad arguments"
 
 echo "--- checking the spawned terminal got an activation token ---"
 # State::spawn mints an xdg-activation token per child
-# (XDG_ACTIVATION_TOKEN). Exactly one foot exists this early in the script,
-# so the newest match is unambiguous.
-foot_pid=$(pgrep -n -x foot)
+# (XDG_ACTIVATION_TOKEN). Exactly one foot descends from this compositor
+# this early in the script, so the newest match among its descendants is
+# unambiguous. A system-wide `pgrep` is not: another session's foot (a
+# desktop the test runs nested in, a second smoke run) can be newer.
+foot_pid=$(descendant_named "$compositor" foot)
+if [ -z "$foot_pid" ]; then
+    echo "BUG: no foot process descends from the compositor (pid $compositor)"
+    exit 1
+fi
 if ! tr '\0' '\n' <"/proc/$foot_pid/environ" | grep -q '^XDG_ACTIVATION_TOKEN=.\+$'; then
     echo "BUG: the foot State::spawn started carries no XDG_ACTIVATION_TOKEN"
     exit 1
