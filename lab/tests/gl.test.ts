@@ -276,6 +276,49 @@ describe("the page's bitmaps", () => {
     expect((await ensureBitmaps([other])).ok).toBe(true)
     expect((await ensureBitmaps([job])).error).toContain("context lost")
   })
+  it("fail a draw that never settles after the timeout, and draw the next one", async () => {
+    const other = { ...job, seed: job.seed + 1 }
+    const drawn: number[] = []
+    setGlDrawer(
+      (j) => (drawn.push(j.seed), j.seed === job.seed ? new Promise(() => {}) : Promise.resolve({ url: fakeUrl(j), ms: 1 })),
+      true,
+      20,
+    )
+    const stuck = ensureBitmaps([job])
+    // Queued behind the stuck draw: before the fix this never resolved.
+    const next = ensureBitmaps([other])
+    const r = await stuck
+    expect(r.ok).toBe(false)
+    expect(r.error).toContain("did not finish")
+    expect(await next).toEqual({ ok: true, ms: 1 })
+    expect(drawn).toEqual([job.seed, other.seed])
+    expect(bitmapFor(other)).toBe(fakeUrl(other))
+  })
+  it("start a fresh chain on setGlDrawer, dropping what the old one finishes with", async () => {
+    let release: (v: { url: string; ms: number }) => void = () => {}
+    setGlDrawer(() => new Promise((res) => (release = res)))
+    const old = ensureBitmaps([job])
+    // A new drawer does not wait behind the old one's pending draw.
+    setGlDrawer(async (j) => ({ url: `new:${j.seed}`, ms: 2 }))
+    expect(await ensureBitmaps([job])).toEqual({ ok: true, ms: 2 })
+    expect(bitmapFor(job)).toBe(`new:${job.seed}`)
+    // The old draw lands late: it changes nothing.
+    release({ url: "stale", ms: 9 })
+    await old
+    expect(bitmapFor(job)).toBe(`new:${job.seed}`)
+  })
+  it("keep a failure from a replaced drawer out of the new one's memory", async () => {
+    let reject: (e: Error) => void = () => {}
+    setGlDrawer(() => new Promise((_, rej) => (reject = rej)))
+    const old = ensureBitmaps([job])
+    setGlDrawer(async (j) => ({ url: `new:${j.seed}`, ms: 3 }))
+    // The old draw fails after the swap: nothing is remembered against the new drawer.
+    reject(new Error("context lost"))
+    expect((await old).ok).toBe(false)
+    expect(bitmapError(job)).toBeUndefined()
+    expect(await ensureBitmaps([job])).toEqual({ ok: true, ms: 3 })
+    expect(bitmapFor(job)).toBe(`new:${job.seed}`)
+  })
   it("say so without a browser at all", async () => {
     expect(glSupport()).toBeUndefined()
     expect(await ensureBitmaps([job])).toEqual({ ok: false, ms: 0, error: "needs a browser" })

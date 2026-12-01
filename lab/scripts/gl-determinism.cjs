@@ -10,7 +10,11 @@
 // the bake scripts change; run it yourself after touching src/wallpaper/gl/,
 // src/wallpaper/filters.ts or the scenes, and before re-baking a shipped WebP.
 //
-//   CHROME=/path/to/chromium node scripts/gl-determinism.cjs [scene ...] [--looks afterglow,linen] [--size 1920x1080]
+//   CHROME=/path/to/chromium node scripts/gl-determinism.cjs [scene ...] [--looks afterglow,linen] [--size 1920x1080] [--max-ms N] [--max-mb N]
+//
+// --max-ms and --max-mb bound each render as wallpapers.cjs does: one past N
+// ms kills the browser and fails the run, naming it; one whose buffers are
+// estimated over N MB is refused before it draws.
 //
 // Scenes default to every library scene (src/scenes/*.scene.json); a name
 // that is a look (../looks/<name>) checks that look's own scene. The browser
@@ -21,14 +25,14 @@
 const crypto = require("node:crypto")
 const fs = require("node:fs")
 const path = require("node:path")
-const { drawHashed, glBundle, open, paletteOf, rasterize } = require("./bake.cjs")
+const { bakeLimits, closeBrowser, drawHashed, estimateBytes, glBundle, open, paletteOf, rasterize, withDeadline } = require("./bake.cjs")
 
 const LOOKS = path.join(__dirname, "..", "..", "looks")
 const SCENES = path.join(__dirname, "..", "src", "scenes")
 const sha = (buf) => crypto.createHash("sha256").update(buf).digest("hex").slice(0, 16)
 
 async function main() {
-  const args = process.argv.slice(2)
+  const { maxMs, maxMb, rest: args } = bakeLimits(process.argv.slice(2))
   const valueOf = (flag) => {
     const i = args.indexOf(flag)
     return i >= 0 ? args[i + 1] : null
@@ -53,26 +57,30 @@ async function main() {
   }
   const paletteFor = (look) => paletteOf(derivePalette, parse(fs.readFileSync(path.join(LOOKS, look, "look.toml"), "utf8")))
 
+  // One render of a scene under a look in `page`, bounded (bake.cjs): its GL layers' hashes and its WebP's.
+  const renderOne = async (page, scene, look) => {
+    const spec = specOf(scene)
+    const palette = paletteFor(look)
+    const geo = defaultGeometry(1920, 1080)
+    const first = renderSpec(spec, palette, geo, { w, h })
+    const mb = estimateBytes(w, h, first.gl.jobs) / 1e6
+    if (mb > maxMb) throw new Error(`${scene} under ${look}: its buffers at ${w}x${h} come to about ${Math.round(mb)} MB, over --max-mb ${maxMb}: refusing to bake`)
+    const layers = []
+    const bitmaps = new Map()
+    for (const job of first.gl.jobs) {
+      const r = await drawHashed(page, job)
+      bitmaps.set(jobKey(job), r.url)
+      layers.push({ kind: job.kind, pixels: r.rgba, bitmap: sha(r.url) })
+    }
+    const r = renderSpec(spec, palette, geo, { w, h }, undefined, (job) => bitmaps.get(jobKey(job)) ?? null)
+    if (r.errors.length || r.gl.pending.length) throw new Error(`${scene} under ${look}: ${r.errors.join("; ") || "pending GL layers"}`)
+    return { layers, webp: sha(await rasterize(page, r.svg, w, h, r.grain)) }
+  }
   // One pass: every scene under every look, in one browser.
-  const pass = async (page) => {
+  const pass = async (browser, page) => {
     const out = new Map()
     for (const scene of scenes)
-      for (const look of looks) {
-        const spec = specOf(scene)
-        const palette = paletteFor(look)
-        const geo = defaultGeometry(1920, 1080)
-        const first = renderSpec(spec, palette, geo, { w, h })
-        const layers = []
-        const bitmaps = new Map()
-        for (const job of first.gl.jobs) {
-          const r = await drawHashed(page, job)
-          bitmaps.set(jobKey(job), r.url)
-          layers.push({ kind: job.kind, pixels: r.rgba, bitmap: sha(r.url) })
-        }
-        const r = renderSpec(spec, palette, geo, { w, h }, undefined, (job) => bitmaps.get(jobKey(job)) ?? null)
-        if (r.errors.length || r.gl.pending.length) throw new Error(`${scene} under ${look}: ${r.errors.join("; ") || "pending GL layers"}`)
-        out.set(`${scene} @ ${look}`, { layers, webp: sha(await rasterize(page, r.svg, w, h, r.grain)) })
-      }
+      for (const look of looks) out.set(`${scene} @ ${look}`, await withDeadline(browser, `${scene} under ${look} at ${w}x${h}`, maxMs, () => renderOne(page, scene, look)))
     return out
   }
   let fingerprint = null
@@ -83,10 +91,10 @@ async function main() {
     try {
       await page.addScriptTag({ content: bundle })
       const results = []
-      for (let i = 0; i < times; i++) results.push(await pass(page))
+      for (let i = 0; i < times; i++) results.push(await pass(browser, page))
       return results
     } finally {
-      await browser.close()
+      await closeBrowser(browser)
     }
   }
   const t0 = Date.now()

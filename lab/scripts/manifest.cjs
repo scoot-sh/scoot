@@ -34,7 +34,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
  * verify-bakes.cjs --write against its perceptual gates: `adopted` holds
  * that comparison); its `source` is still recorded and still checked.
  */
-function buildManifest({ scene, specHash, look, palette, size, source, webp, glLayers, toolchain, bakeMs, adopted }) {
+function buildManifest({ scene, specHash, look, palette, size, source, webp, glLayers, toolchain, bakeMs, memory, adopted }) {
   const m = {
     version: MANIFEST_VERSION,
     scene,
@@ -48,6 +48,9 @@ function buildManifest({ scene, specHash, look, palette, size, source, webp, glL
     toolchain,
     bakeMs,
   }
+  // The bake's buffer estimate and the page's measured JS heap peak (bake.cjs
+  // bakeJob): a record, like bakeMs, never checked against a re-bake.
+  if (memory) m.memory = memory
   if (adopted) m.adopted = adopted
   return m
 }
@@ -92,14 +95,18 @@ function readManifest(file) {
   }
 }
 
+/** A manifest without its measurements (wall time, memory), which differ run to run. */
+const unmeasured = (m) => ({ ...m, bakeMs: 0, memory: undefined })
+
 /**
  * Write a manifest, unless the file already says the same thing apart from
- * the bake's wall time (a re-bake that changed nothing leaves no diff).
- * Returns whether it wrote.
+ * the bake's measurements, its wall time and memory (a re-bake that changed
+ * nothing leaves no diff, and a manifest written before `memory` existed is
+ * not rewritten for it). Returns whether it wrote.
  */
 function writeManifest(file, manifest) {
   const old = readManifest(file)
-  if (old && same({ ...old, bakeMs: 0 }, { ...manifest, bakeMs: 0 })) return false
+  if (old && same(unmeasured(old), unmeasured(manifest))) return false
   fs.writeFileSync(file, JSON.stringify(manifest, null, 2) + "\n")
   return true
 }

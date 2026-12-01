@@ -1,8 +1,10 @@
 // Shared by the scripts that bake scenes in headless Chromium
 // (wallpapers.cjs, gl-determinism.cjs and verify-bakes.cjs): launching the
 // browser the way every baked WebP is made and fingerprinting it, drawing a
-// scene's WebGL layers in the page (hashing each layer's raw RGBA), and
-// rasterizing the SVG with its grain.
+// scene's WebGL layers in the page (hashing each layer's raw RGBA),
+// rasterizing the SVG with its grain, and bounding each job: a wall clock
+// (--max-ms) that kills the browser, and a buffer budget (--max-mb) checked
+// before anything draws.
 
 const crypto = require("node:crypto")
 const fs = require("node:fs")
@@ -182,6 +184,126 @@ async function open() {
   }
 }
 
+/** Close the browser, giving up after 10 s (a renderer stuck in a draw can hold up a graceful close); the process exit kills what is left. */
+async function closeBrowser(browser) {
+  let timer
+  await Promise.race([browser.close().catch(() => undefined), new Promise((r) => (timer = setTimeout(r, 10_000)))])
+  clearTimeout(timer)
+}
+
+// --- bounds: a wall clock per job and a buffer budget ------------------------------
+
+/**
+ * The default wall clock for one job (a scene at one size: its GL draws, its
+ * raster, its encode). Fixed rather than derived from the spec's raster
+ * estimate: the estimate is calibrated against the lab's 2 s ceiling at
+ * 1080p on a quiet machine, and a shared CI runner on SwiftShader is not
+ * one, so a derived bound would flake. Every shipped look bakes at 2560x1440
+ * in under 1 s and the heaviest 4K GL scene in a few: 60 s says only that a
+ * job is stuck, which is what it is for.
+ */
+const MAX_MS = 60_000
+/**
+ * The default buffer budget per job, in MB (10^6 bytes). The largest a valid
+ * spec can reach at 4K (two GL layers, the LIMITS.gl cap) is about 564 MB
+ * (estimateBytes), so every scene passes at every size up to 4K and an 8K
+ * GL bake is refused.
+ */
+const MAX_MB = 768
+/** The samples of the GL canvas's multisampled buffer (antialias: true; Chromium takes 4). */
+const MSAA_SAMPLES = 4
+
+/** The longest timer setTimeout keeps (2^31 - 1 ms); a longer one fires at once. */
+const TIMER_MAX_MS = 2 ** 31 - 1
+
+/**
+ * --max-ms and --max-mb from `args` (`--max-ms N` or `--max-ms=N`; defaults
+ * MAX_MS, MAX_MB), and the args without them. Throws on a value that is not
+ * a positive number, a --max-ms past TIMER_MAX_MS, and any other --max-* flag.
+ */
+function bakeLimits(args) {
+  const rest = []
+  const out = { maxMs: MAX_MS, maxMb: MAX_MB }
+  for (let i = 0; i < args.length; i++) {
+    if (!args[i].startsWith("--max-")) {
+      rest.push(args[i])
+      continue
+    }
+    const eq = args[i].indexOf("=")
+    const flag = eq < 0 ? args[i] : args[i].slice(0, eq)
+    const key = flag === "--max-ms" ? "maxMs" : flag === "--max-mb" ? "maxMb" : null
+    if (!key) throw new Error(`${flag}: not a bake flag (--max-ms, --max-mb)`)
+    const raw = eq < 0 ? args[++i] : args[i].slice(eq + 1)
+    const v = raw === undefined || raw === "" ? NaN : Number(raw)
+    if (!Number.isFinite(v) || v <= 0) throw new Error(`${flag} takes a positive number, not ${raw || "nothing"}`)
+    if (key === "maxMs" && v > TIMER_MAX_MS) throw new Error(`${flag} takes at most ${TIMER_MAX_MS} (about 24.8 days), not ${raw}`)
+    out[key] = v
+  }
+  return { ...out, rest }
+}
+
+/**
+ * A budget proxy for the page buffers a job holds at once, made before
+ * anything draws, not a measurement: at the output size, the decoded SVG image, the 2D
+ * canvas and the grain's getImageData copy; for each GL job at its size, the
+ * multisampled buffer, the resolved (preserved) drawing buffer, the hash's
+ * readPixels copy and its bitmap decoded into the SVG. Strings (the SVG, the
+ * WebP data URLs) are left out: they are a fraction of a frame. Two
+ * errors pull opposite ways: the renderer's multisampled depth buffer
+ * (about 16 B/px) is left out, and the multisampled color buffer is
+ * counted per GL job although the page reuses one renderer. So a one-layer
+ * scene is estimated low (at 4K about 332 MB against about 465 MB) and a
+ * two-layer one about even (the extra color buffer and the missing depth
+ * buffer are the same size). MAX_MB leaves headroom over the two-layer 4K
+ * worst case either way.
+ */
+function estimateBytes(w, h, glJobs, samples = MSAA_SAMPLES) {
+  let bytes = w * h * 4 * 3
+  for (const j of glJobs) bytes += j.w * j.h * 4 * (samples + 3)
+  return bytes
+}
+
+/** A job that passed its wall clock: the browser was killed. */
+class BakeTimeout extends Error {}
+
+/**
+ * Run `fn` (one job in the browser's page) against a wall clock of `ms`.
+ * Past it, the browser is closed (killing the page wherever it is stuck) and
+ * this throws a BakeTimeout naming `label`; the browser is gone, so the run
+ * ends there.
+ */
+async function withDeadline(browser, label, ms, fn) {
+  let timer
+  const job = fn()
+  job.catch(() => undefined) // its failure after a kill is the kill's
+  const expired = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new BakeTimeout(`${label}: the bake passed --max-ms ${ms} ms; killed the browser`)), ms)
+  })
+  try {
+    return await Promise.race([job, expired])
+  } catch (e) {
+    if (e instanceof BakeTimeout) await closeBrowser(browser)
+    throw e
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** The page's JS heap in use, in MB (CDP Performance.getMetrics JSHeapUsedSize); null where CDP cannot say. */
+async function heapMb(ctx) {
+  try {
+    if (!ctx.cdp) {
+      ctx.cdp = await ctx.page.context().newCDPSession(ctx.page)
+      await ctx.cdp.send("Performance.enable")
+    }
+    const { metrics } = await ctx.cdp.send("Performance.getMetrics")
+    const m = metrics.find((x) => x.name === "JSHeapUsedSize")
+    return m ? m.value / 1e6 : null
+  } catch {
+    return null
+  }
+}
+
 // --- drawing ---------------------------------------------------------------------
 
 /**
@@ -219,6 +341,10 @@ async function renderWithGl(ctx, spec, palette, size) {
   const { renderSpec, defaultGeometry, jobKey } = ctx
   const geo = defaultGeometry(1920, 1080)
   let r = renderSpec(spec, palette, geo, size)
+  const estimateMb = estimateBytes(size.w, size.h, r.gl.jobs) / 1e6
+  const maxMb = ctx.maxMb ?? MAX_MB
+  if (estimateMb > maxMb)
+    throw new Error(`its buffers at ${size.w}x${size.h} come to about ${Math.round(estimateMb)} MB (${r.gl.jobs.length} GL layer(s)), over --max-mb ${maxMb}: refusing to bake`)
   const glLayers = []
   if (r.gl.jobs.length) {
     if (!ctx.glLoaded) {
@@ -235,7 +361,35 @@ async function renderWithGl(ctx, spec, palette, size) {
     if (r.gl.pending.length) throw new Error(`GL layers ${r.gl.pending.join(", ")} still pending`)
   }
   r.glLayers = glLayers
+  r.estimateMb = estimateMb
   return r
+}
+
+/**
+ * Bake one job, bounded: render `spec` at `size` with its GL layers and
+ * rasterize it, within ctx.maxMs (killing the browser past it) and refusing
+ * a spec over ctx.maxMb before anything draws. Every error names `label`.
+ * Returns the render, the WebP bytes and `memory` for the manifest: the
+ * buffer estimate and the page's JS heap sampled after the GL draws and
+ * after the raster (the peak of the two; canvas and GL buffers live outside
+ * the JS heap, which the estimate covers).
+ */
+async function bakeJob(ctx, label, spec, palette, size) {
+  return withDeadline(ctx.browser, label, ctx.maxMs ?? MAX_MS, async () => {
+    let r
+    try {
+      r = await renderWithGl(ctx, spec, palette, size)
+    } catch (e) {
+      throw new Error(`${label}: ${e.message}`)
+    }
+    if (r.errors.length) throw new Error(`${label}: ${r.errors.join("; ")}`)
+    const drawn = await heapMb(ctx)
+    const buf = await rasterize(ctx.page, r.svg, size.w, size.h, r.grain)
+    const rastered = await heapMb(ctx)
+    const peaks = [drawn, rastered].filter((v) => v !== null)
+    const memory = { estimateMb: Math.round(r.estimateMb), jsHeapPeakMb: peaks.length ? Number(Math.max(...peaks).toFixed(1)) : null }
+    return { r, buf, memory }
+  })
 }
 
 /** Rasterize an SVG in the page at w x h with the grain baked in: the WebP bytes. */
@@ -338,4 +492,37 @@ function paletteOf(derivePalette, look) {
   })
 }
 
-module.exports = { ARGS, QUALITY, SHIP, assertSwiftShader, codeHash, cpuFlags, decodeRgba, drawHashed, glBundle, glSourceHash, launch, open, paletteOf, playwright, probeGl, rasterHash, rasterize, renderWithGl, sha256, sourceOf, svgHash, threeVersion, toolchain }
+module.exports = {
+  ARGS,
+  BakeTimeout,
+  MAX_MB,
+  MAX_MS,
+  MSAA_SAMPLES,
+  QUALITY,
+  SHIP,
+  assertSwiftShader,
+  bakeJob,
+  bakeLimits,
+  closeBrowser,
+  codeHash,
+  cpuFlags,
+  decodeRgba,
+  drawHashed,
+  estimateBytes,
+  glBundle,
+  glSourceHash,
+  launch,
+  open,
+  paletteOf,
+  playwright,
+  probeGl,
+  rasterHash,
+  rasterize,
+  renderWithGl,
+  sha256,
+  sourceOf,
+  svgHash,
+  threeVersion,
+  toolchain,
+  withDeadline,
+}
