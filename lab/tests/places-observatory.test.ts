@@ -101,7 +101,7 @@ describe("star trails", () => {
     for (const n of SHIPPED) {
       const raw = readLook(n)
       const layers = (raw.layers as Record<string, unknown>[]).map((l) =>
-        l.type === "stars" ? { ...l, trails: 0, pole: [{ at: "focus", d: -0.06 }, -0.32] } : l.type === "building" ? { ...l, slit: 0.6, slitColor: "ground" } : l,
+        l.type === "stars" ? { ...l, trails: 0, pole: [{ at: "focus", d: 0 }, { at: "bar", d: 0.2 }], tints: ["star", "glow", "accent"] } : l.type === "building" ? { ...l, slit: 0.7, slitColor: "ground", rim: "horizon" } : l,
       )
       const a = validateSpec(raw).spec!
       const b = validateSpec({ ...raw, layers }).spec!
@@ -122,12 +122,44 @@ describe("star trails", () => {
     expect(specHash(minimal([{ type: "stars", pole: [0.5, 0.1] }]))).not.toBe(specHash(base))
     expect(specHash(minimal([{ type: "building", kind: "observatory", slit: 0.2 }]))).not.toBe(specHash(minimal([{ type: "building", kind: "observatory" }])))
   })
-  it("draws 600 trails as at most two paths, one per brightness bucket, and no dots", () => {
+  it("draws 600 trails as one path per tier and tint (faint, middle, each bright tint), and no dots", () => {
     const svg = svgOf(spec([{ type: "stars", count: 600, trails: 0.5 }]))
     const body = svg.slice(svg.indexOf("</defs>"))
-    expect(body.match(/<path /g)).toHaveLength(2)
+    expect(body.match(/<path /g)).toHaveLength(2 + 3)
     expect(body).not.toContain("<circle")
     expect(arcsOf(svg).length).toBeGreaterThan(500)
+    // One tint: four paths, and the bright one in it.
+    const one = svgOf(spec([{ type: "stars", count: 600, trails: 0.5, tints: ["red"] }]))
+    expect(one.slice(one.indexOf("</defs>")).match(/<path /g)).toHaveLength(3)
+    expect(one).toContain(`stop-color="${dark.red}"`)
+  })
+  it("puts many trails in the faint tier, a few in the bright one, each wider than the last", () => {
+    const svg = svgOf(spec([{ type: "stars", count: 600, trails: 0.3, tints: ["star"] }]))
+    const paths = [...svg.slice(svg.indexOf("</defs>")).matchAll(/<path d="([^"]*)"[^>]*stroke-width="([\d.]+)" stroke-opacity="([\d.]+)"/g)]
+    expect(paths).toHaveLength(3)
+    const arcs = paths.map((p) => (p[1]!.match(/A/g) ?? []).length)
+    expect(arcs[0]).toBeGreaterThan(arcs[1]!)
+    expect(arcs[1]).toBeGreaterThan(arcs[2]!)
+    expect(arcs[2]).toBeGreaterThan(0)
+    const widths = paths.map((p) => +p[2]!)
+    const opacities = paths.map((p) => +p[3]!)
+    expect(widths[0]).toBeLessThan(widths[1]!)
+    expect(widths[1]).toBeLessThan(widths[2]!)
+    expect(opacities[0]).toBeLessThan(opacities[2]!)
+    // Every width stays under a pixel at the reference (the hairline the cost model prices).
+    for (const w of widths) expect(w).toBeLessThan(1)
+  })
+  it("defaults the pole onto the canvas, in the open third under the bar, so rings circle it", () => {
+    for (const side of ["left", "center", "right"]) {
+      const s = spec([{ type: "stars", count: 400, trails: 0.4 }], { composition: side })
+      const r = renderSpec(s, dark, defaultGeometry())
+      const [px, py] = [r.comp.focus.x, r.comp.barBottom + 0.2 * r.comp.H]
+      expect(px).toBeGreaterThanOrEqual(r.comp.open.x0)
+      expect(px).toBeLessThanOrEqual(r.comp.open.x1)
+      // Arcs on every side of the pole: whole rings, not a fan.
+      const sides = new Set(arcsOf(r.svg).map((a) => `${a.x0 >= px},${a.y0 >= py}`))
+      expect(sides.size, side).toBe(4)
+    }
   })
   it("sweeps every star through the same angle around the pole (unclipped arcs)", () => {
     const s = spec([{ type: "stars", count: 400, trails: 0.6, top: 0, bottom: 1, calm: false, pole: [0.5, 0.5] }])
@@ -229,12 +261,14 @@ describe("star trails", () => {
 
 describe("the observatory", () => {
   const obs = (p: Record<string, unknown> = {}) => ({ type: "building", kind: "observatory", ...p })
-  it("draws a dome, a slit with a light in it, a door and a lamp in at most the six elements the building estimates", () => {
+  it("draws a dome, a slit with a light in it, a beam, a rim, a door, a lamp and its pool in at most the elements the building estimates for it", () => {
     for (const slit of [0, 0.01, 0.5, 1]) {
       const svg = svgOf(spec([obs({ slit, on: "y", y: 0.8, size: 2 })]))
       const body = svg.slice(svg.indexOf("</defs>"))
       const elements = body.match(/<(path|ellipse|circle|rect) /g)!.length
-      expect(elements, `slit ${slit}`).toBeLessThanOrEqual(PRIMITIVE_BY_TYPE.get("building")!.elements({}))
+      expect(elements, `slit ${slit}`).toBeLessThanOrEqual(PRIMITIVE_BY_TYPE.get("building")!.elements({ kind: "observatory" }))
+      // The other kinds keep their estimate.
+      expect(PRIMITIVE_BY_TYPE.get("building")!.elements({ kind: "cabin" })).toBe(6)
       // Open: the slit's light is a gradient; closed: a seam stroke and no slit light.
       if (slit >= 0.1) expect(body, `slit ${slit}`).toMatch(/fill="url\(#o\d+\)"/g)
       else expect(body, `slit ${slit}`).toContain('stroke-opacity="0.5"')
@@ -270,12 +304,13 @@ describe("the observatory", () => {
   })
   it("uses the body color for the dome when trim is none", () => {
     const svg = svgOf(spec([obs({ trim: "none", body: "red" })]))
-    expect(svg).toContain(`stop-color="${dark.red}" stop-opacity="0.7"`)
+    // The lit side is the body color itself.
+    expect(svg).toMatch(new RegExp(`<linearGradient id="o\\d+" x1="0.1"[^>]*><stop offset="0" stop-color="${dark.red}"/>`))
   })
   it("leaves the cabin, house and pagoda as they were, slit params at their defaults included", () => {
     for (const kind of ["cabin", "house", "pagoda"]) {
       const a = svgOf(spec([{ type: "building", kind }]))
-      expect(svgOf(spec([{ type: "building", kind, slit: 0.6, slitColor: "ground" }]))).toBe(a)
+      expect(svgOf(spec([{ type: "building", kind, slit: 0.7, slitColor: "ground", rim: "horizon" }]))).toBe(a)
     }
   })
 })

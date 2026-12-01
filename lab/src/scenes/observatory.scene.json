@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "Observatory",
-  "description": "A white dome with its slit open on the highest ridge, under a long exposure of the sky turning around the pole above it.",
+  "description": "A white dome with its slit open on the highest ridge, the sky turning in rings around the pole above it, the last light of dusk behind the range.",
   "seed": 7,
   "grain": 0.04,
   "horizon": 0.74,
@@ -10,38 +10,44 @@
       "type": "sky",
       "stops": [
         [0, "sky-top"],
-        [0.55, "sky-mid"],
-        [1, { "mix": ["sky-mid", "horizon"], "t": 0.6 }]
+        [0.34, { "mix": ["sky-top", "sky-mid"], "t": 0.7 }],
+        [0.56, { "mix": ["sky-mid", "blue"], "t": 0.32 }],
+        [0.68, { "mix": ["magenta", "horizon"], "t": 0.55 }],
+        [0.76, "glow"]
       ]
     },
     {
       "type": "stars",
-      "count": 300,
+      "count": 240,
       "top": "bar",
-      "bottom": 0.74,
-      "size": 1.2,
-      "trails": 0.32,
-      "note": "the pole defaults to just above the canvas over the focus, so the arcs bow over the dome"
+      "bottom": 0.7,
+      "size": 1.6,
+      "trails": 0.42,
+      "note": "the pole defaults to the open third under the bar, so whole rings circle a point above the dome"
     },
     {
       "type": "glow",
       "x": "focus",
       "y": "horizon",
-      "rx": 1300,
-      "ry": 300,
-      "color": "glow",
-      "opacity": 0.22
+      "rx": 1500,
+      "ry": 340,
+      "color": { "mix": ["glow", "yellow"], "t": 0.25 },
+      "opacity": 0.45,
+      "note": "the horizon's last light behind the range, for depth"
     },
     {
       "type": "ridges",
       "count": 4,
       "top": { "at": "horizon", "d": -0.05 },
       "bottom": 0.98,
+      "far": { "mix": ["sky-mid", "blue"], "t": 0.18 },
+      "near": "near",
+      "haze": { "mix": ["glow", "magenta"], "t": 0.5 },
       "amp": 80,
       "roughness": 0.5,
-      "mist": 0.32,
+      "mist": 0.24,
       "peakAt": "focus",
-      "peakHeight": 210
+      "peakHeight": 200
     },
     {
       "type": "building",
@@ -49,11 +55,12 @@
       "x": "focus",
       "on": "land",
       "line": 0,
-      "size": 1.4,
-      "body": { "mix": ["far", "near"], "t": 0.45 },
+      "size": 1.35,
+      "body": { "mix": ["sky-mid", "near"], "t": 0.45 },
       "trim": "paper",
-      "detail": { "mix": ["yellow", "glow"], "t": 0.35 },
-      "slit": 0.7,
+      "detail": { "mix": ["yellow", "glow"], "t": 0.15 },
+      "rim": { "mix": ["blue", "paper"], "t": 0.45 },
+      "slit": 0.8,
       "note": "on the farthest, highest ridge: the peak the ridges raise at the focus"
     }
   ]

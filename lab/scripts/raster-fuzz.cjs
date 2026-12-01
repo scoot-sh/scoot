@@ -199,6 +199,11 @@
 // observatory24 0.13; 16 single-layer probes (size 0.4-4, trails 0.1-1,
 // pole off and on the canvas, a short band, 300 stars) 0.36-0.81.
 // N=80 SEED=21: median 0.21, p90 0.51, max 1.10 (24 dunes, 37 ms raw).
+// Rework (tiers, tints, the pole on the canvas, the larger observatory; the
+// same day and box): trails_far 0.52, trails_ring 0.35, trails_x3 0.58,
+// trails_w 0.59, trails_thin 0.36, observatory24 0.34, observatory_scene
+// 0.28; the 16 probes 0.31-0.77; N=80 SEED=22: median 0.23, p90 0.57, max
+// 1.04 (2 outline layers).
 
 const URL_ = process.argv[2] ?? "http://localhost:5423/"
 const N = Number(process.env.N ?? 300)

@@ -19,6 +19,7 @@
 
 import { isSubject, PRIMITIVE_BY_TYPE, type Params } from "./catalog.ts"
 import { EMBLEM_BOX, type Emblem } from "./emblems.ts"
+import { OBSERVATORY_SCALE } from "./places/observatory.ts"
 import { DEFAULT_LAYOUT, resolvePos } from "./anchors.ts"
 import { coverOf, defaultLayouts, subjectShown, type Cover, type DefaultLayout } from "../scene/visibility.ts"
 import type { Composition } from "./svg.ts"
@@ -61,8 +62,8 @@ export function subjectHalf(layer: Params): number {
   if (layer.type === "sun" || layer.type === "crescent" || layer.type === "shader") return n(layer.r)
   if (layer.type === "peak") return n(layer.width) / 2
   if (layer.type === "spires") return n(layer.spread) / 2 + n(layer.width) / 2
-  // A cabin, pagoda or house is 60 to 70 px wide at size 1.
-  if (layer.type === "building") return 32 * n(layer.size)
+  // A cabin, pagoda or house is 60 to 70 px wide at size 1; an observatory 1.4 times that.
+  if (layer.type === "building") return (layer.kind === "observatory" ? 32 * OBSERVATORY_SCALE : 32) * n(layer.size)
   // An emblem's body: its half-width (a planet's ring left out).
   if (layer.type === "emblem") return n(layer.size) * (layer.kind === "planet" ? 1 : (EMBLEM_BOX[layer.kind as Emblem]?.half ?? 1))
   return 0
@@ -105,7 +106,8 @@ export function layerBox(layer: Params, comp: Composition, subject: { x: number;
     case "building": {
       const cx = x(layer.x)
       const s = n(layer.size)
-      // A pagoda is 190 px tall at size 1, a cabin or house less.
+      // A pagoda is 190 px tall at size 1, a cabin, house or observatory
+      // (76 px to its dome's top; its faint beam is soft, not crisp) less.
       if (layer.on === "y") return box(cx, y(layer.y) - 40 * s, 120 * s, 150 * s, 40 * s)
       // On land: no height until the land is drawn; the horizon stands in for the window check.
       return { x0: cx - 120 * s, x1: cx + 120 * s, y0: null, y1: null, cx, cy: comp.horizon, half: subjectHalf(layer) }

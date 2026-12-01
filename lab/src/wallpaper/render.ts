@@ -9,6 +9,7 @@ import { resolveColor, type ColorRef, type WallPalette } from "./palette.ts"
 import type { SceneComposition, SceneSpec } from "./spec.ts"
 import { document, makeCtx, type Composition, type Pt } from "./svg.ts"
 import type { GlJob, GlSource } from "./gl/jobs.ts"
+import { OBSERVATORY_SCALE } from "./places/observatory.ts"
 
 /** Design-space width; height follows the output's aspect. */
 export const DESIGN_W = 1920
@@ -258,7 +259,7 @@ function subjectY(layer: Record<string, unknown>, e: Env, lines: Pt[][]): number
   if (layer.type === "building") {
     const line = layer.on === "land" && lines.length ? lines[lines.length - 1] : undefined
     const x = e.x(layer.x)
-    if (line) for (let i = 1; i < line.length; i++) if (line[i]![0] >= x) return line[i]![1] - 40 * (layer.size as number)
+    if (line) for (let i = 1; i < line.length; i++) if (line[i]![0] >= x) return line[i]![1] - (layer.kind === "observatory" ? 38 * OBSERVATORY_SCALE : 40) * (layer.size as number)
     return e.y(layer.y)
   }
   return e.y(layer.y)

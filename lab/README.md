@@ -863,27 +863,50 @@ checks every library scene, these included, bakes to the same bytes.
 `stars` takes `trails` (0 to 1, default 0): each star becomes an arc around
 `pole`, all sweeping the same angle, up to a quarter turn at 1. That is a
 long exposure: short arcs near the pole, long ones far from it. At 0 the
-layer draws dots, byte for byte as before `trails` existed, and `pole` is
-ignored. `pole` is `[x, y]`, two positions; the default,
-`[{ "at": "focus", "d": -0.06 }, -0.32]`, sits above the canvas over the
-subject, so the arcs bow over it. Trails stay inside the stars' band and
-below the bar band when `calm` is on (the arcs are cut there exactly, then
-faded in over 70 px, so no ruled line shows under the bar), fade toward the
-band's bottom, and draw as two paths (bright and faint) at under 1 px, so
-600 trails are two elements. Raster cost: a setup per arc plus its length,
-measured with `scripts/raster-fuzz.cjs` (the `trails_*` cases).
+layer draws dots, byte for byte as before `trails` existed, and `pole` and
+`tints` are ignored.
 
-`building` takes `kind: "observatory"`: a dome (`trim`, shaded toward its
-left) on a drum (`body`), its slit open by `slit` (0 closed, a seam; 1 a
-fifth of the dome wide) showing `slitColor` with a faint glow of `detail`
-low inside, and a door with a lamp in `detail`. It stands on `on`/`line`
-like the cabin. `slit` and `slitColor` shape only the observatory: on any
-other kind, a value other than their defaults is refused with the reason.
+- `pole` is `[x, y]`, two positions. The default,
+  `[{ "at": "focus", "d": 0 }, { "at": "bar", "d": 0.2 }]`, is on the canvas
+  in the open third, a fifth of the height under the bar, so whole rings
+  circle a center above the subject. A pole off the canvas gives long,
+  nearly straight arcs.
+- Trails come in three tiers: most faint, some brighter, a bright few. The
+  bright ones each take a color from `tints` (1 to 4 roles, default `star`,
+  `glow`, `accent`). Each tier is a little wider than the last, all under
+  1 px. Each tier and tint is one path, so 600 trails are at most six
+  elements.
+- Trails stay inside the stars' band, below the bar band when `calm` is on.
+  The arcs are cut there exactly, then fade in over the band's first fifth
+  and out again toward its bottom, so the top of the screen stays calm and
+  the horizon clear.
+- Use fewer stars than for dots: 150 to 250.
+
+Raster cost: a setup per arc plus its length, measured with
+`scripts/raster-fuzz.cjs` (the `trails_*` cases).
+
+`building` takes `kind: "observatory"`, 1.4 times the cabin's scale at the
+same `size`:
+
+- `trim` is the dome's lit side; its shadow side mixes toward `body`, the
+  drum. `rim` (default `horizon`, or `none`) is the sky's light along the
+  shadow side's edge.
+- `slit` (0 closed, a seam; 1 a fifth of the dome wide) opens the slit onto
+  `slitColor`, with the warm `detail` light glowing low inside and rising
+  as a faint beam above the dome.
+- A door with a lamp in `detail` pools light on the ground.
+- It stands on `on`/`line` like the cabin, and its drum reaches down to the
+  ground on a slope.
+
+`slit`, `slitColor` and `rim` shape only the observatory: on any other kind,
+a value other than their defaults is refused with the reason. For depth, put
+a `glow` at the horizon before the ridges it stands on.
 
 ```json
-{ "type": "stars", "count": 300, "trails": 0.32, "size": 1.2 },
-{ "type": "ridges", "count": 4, "peakAt": "focus", "peakHeight": 210 },
-{ "type": "building", "kind": "observatory", "x": "focus", "on": "land", "line": 0, "size": 1.4, "slit": 0.7 }
+{ "type": "stars", "count": 240, "trails": 0.42, "size": 1.6 },
+{ "type": "glow", "x": "focus", "y": "horizon", "rx": 1500, "ry": 340, "opacity": 0.45 },
+{ "type": "ridges", "count": 4, "peakAt": "focus", "peakHeight": 200 },
+{ "type": "building", "kind": "observatory", "x": "focus", "on": "land", "line": 0, "size": 1.35, "slit": 0.8 }
 ```
 
 ### The scene library
