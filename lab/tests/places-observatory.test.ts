@@ -299,6 +299,13 @@ describe("the observatory", () => {
           expect(subject.x).toBeLessThanOrEqual(comp.open.x1)
         }
   })
+  it("reports its subject point on the ridgeline it stands on (its line), not the nearest one", () => {
+    const ridges = { type: "ridges", count: 4, peakAt: "focus", peakHeight: 200 }
+    const at = (line: number) => renderSpec(spec([ridges, obs({ on: "land", line })]), dark, defaultGeometry()).subjects[0]!.y
+    // The farthest ridge, raised at the focus, stands higher than the nearest.
+    expect(at(0)).toBeLessThan(at(-1) - 50)
+    expect(at(-1)).toBe(at(3))
+  })
   it("with no land layer before it, falls back to the flat height", () => {
     expect(svgOf(spec([obs({ on: "land" })]))).toBe(svgOf(spec([obs({ on: "y" })])))
   })
@@ -344,6 +351,13 @@ describe("the validator and the agent surface", () => {
       expect(r.spec, JSON.stringify(l)).toBeNull()
       expect(r.errors.join("\n"), JSON.stringify(l)).toContain(msg)
     }
+  })
+  it("takes a pole that mirrors the subject, and refuses one when the scene has no subject", () => {
+    const pole = [{ mirror: "subject" }, { at: "bar", d: 0.2 }]
+    expect(validateSpec(minimal([{ type: "stars", trails: 0.4, pole }, { type: "building", kind: "observatory" }])).errors).toEqual([])
+    const r = validateSpec(minimal([{ type: "stars", trails: 0.4, pole }]))
+    expect(r.spec).toBeNull()
+    expect(r.errors.join()).toContain("layers[0].pole: mirrors the subject, but the scene has none")
   })
   it("describes the new params with ranges and help, and publishes them in the schema", () => {
     const c = describeCatalog()

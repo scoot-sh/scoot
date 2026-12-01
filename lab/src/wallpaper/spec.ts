@@ -359,7 +359,7 @@ export function validateSpec(input: unknown): SpecResult {
         else {
           out[k] = l[k]
           // A default is never a mirror: only a param the spec sets can be.
-          if (def.kind === "pos" && isMirror(l[k])) mirrors.push({ layer: layers.length, path: `${at}.${k}` })
+          if ((def.kind === "pos" && isMirror(l[k])) || (def.kind === "point" && (l[k] as unknown[]).some(isMirror))) mirrors.push({ layer: layers.length, path: `${at}.${k}` })
         }
       }
       // An object param's default is its own checker's normalized copy (never shared).

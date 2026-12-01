@@ -259,7 +259,8 @@ function groundAt(p: Params, e: Env, x: number): number {
   }
   return e.y(p.y)
 }
-function landLine(p: Params, e: Env): Pt[] | undefined {
+/** The ridgeline a layer stands on (its `on` and `line`), or undefined on a flat `y` or with no land before it. */
+export function landLine(p: Params, e: Pick<Env, "lines">): Pt[] | undefined {
   if (p.on !== "land" || !e.lines.length) return undefined
   const i = N(p.line)
   return e.lines[i < 0 ? Math.max(0, e.lines.length + i) : Math.min(i, e.lines.length - 1)]

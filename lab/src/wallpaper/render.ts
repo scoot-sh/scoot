@@ -2,7 +2,7 @@
 // Pure: the lab calls it client-side (instant, re-themes live), the Node
 // rasterizer calls it to write the WebP scoot loads.
 
-import { isSubject, PRIMITIVE_BY_TYPE, type Env, type Params } from "./catalog.ts"
+import { isSubject, landLine, PRIMITIVE_BY_TYPE, type Env, type Params } from "./catalog.ts"
 import { openPoint, resolvePos } from "./anchors.ts"
 import { subjectHalf, subjectPoint } from "./keepclear.ts"
 import { resolveColor, type ColorRef, type WallPalette } from "./palette.ts"
@@ -257,7 +257,8 @@ function subjectY(layer: Record<string, unknown>, e: Env, lines: Pt[][]): number
   if (layer.type === "peak") return (e.y(layer.top) + e.y(layer.base)) / 2
   if (layer.type === "spires") return e.y(layer.base) - (layer.height as number) / 2
   if (layer.type === "building") {
-    const line = layer.on === "land" && lines.length ? lines[lines.length - 1] : undefined
+    // The ridgeline it stands on (its `line`), as the building itself picks it.
+    const line = landLine(layer, { lines })
     const x = e.x(layer.x)
     if (line) for (let i = 1; i < line.length; i++) if (line[i]![0] >= x) return line[i]![1] - (layer.kind === "observatory" ? 38 * OBSERVATORY_SCALE : 40) * (layer.size as number)
     return e.y(layer.y)
