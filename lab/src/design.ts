@@ -29,15 +29,17 @@ import { exportLook } from "./tokens/toml"
 import { validateLook } from "./tokens/validate"
 import { svgDataUrl } from "./wallpaper/render.ts"
 import { addGrainPixels, GRAIN_SEED, sceneHash } from "./wallpaper/grain.ts"
+import { barBand, CRITIQUE_W, measure, metricIssues, type ImageMetrics } from "./critique/score"
+import { frameOf } from "./critique/picture"
 import { LIMITS, specFile, specHash, usesGl, validateSpec, type SceneSpec } from "./wallpaper/spec.ts"
 
 type Fail = { ok: false; error: string; errors?: string[] }
 const fail = (error: string, errors?: string[]): Fail => (errors ? { ok: false, error, errors } : { ok: false, error })
 
-function slotOf(slot: unknown): Slot | null {
+export function slotOf(slot: unknown): Slot | null {
   return slot === undefined || slot === "a" ? "a" : slot === "b" ? "b" : null
 }
-function target(slot: Slot) {
+export function target(slot: Slot) {
   if (slot === "a") return { look: state.look, desktop: state.desktop, basePreset: state.basePreset }
   return state.compare ? { look: state.compare.look, desktop: state.compare.desktop, basePreset: state.compare.basePreset } : null
 }
@@ -348,6 +350,14 @@ export interface Critique {
     layouts: { name: LayoutName; label: string; windows: number; visibleShare: number; coversAll: boolean; subjects: { layer: number; type: string; shown: number; visible: boolean; covered_by: string | null }[] }[]
     /** Share of the output the wallpaper shows through, on the workspace as it stands. */
     visibleShare: number
+    /**
+     * Image metrics on the wallpaper at the critique's size (480 px wide),
+     * before grain: busyness under the default layouts' windows, the
+     * salience in the composition's third, each subject at thumbnail size,
+     * banding, and drift from the palette. Advisory. Null without a picture
+     * or a browser canvas.
+     */
+    image: ImageMetrics | null
   }
   issues: string[]
 }
@@ -404,7 +414,8 @@ export async function critique(slot: unknown = "a"): Promise<Critique | Fail> {
   const placed = (rendered?.subjects ?? []).map((sub) => ({ layer: sub.layer, type: sub.type, x: Math.round(sub.x * k), y: Math.round(sub.y * k), half: sub.half * k }))
   // The layouts scoot's default config gives a workspace, under this bar.
   const bandBar = state.surfaces.bar ? { edge: t.bar.edge, exclusive: t.bar.height + (t.bar.edge === "top" ? t.bar.margin[0] : t.bar.margin[2]) } : null
-  const layouts = defaultLayouts(out, bandBar, defaultDesktop().layout).map((l) => {
+  const defaults = defaultLayouts(out, bandBar, defaultDesktop().layout)
+  const layouts = defaults.map((l) => {
     const cover = coverOf(out, geo.barBottom, l.windows)
     const share = openShare(out, cover)
     return {
@@ -443,8 +454,12 @@ export async function critique(slot: unknown = "a"): Promise<Critique | Fail> {
     issues.push(`wallpaper: ${what} hidden on ${hiding.map((l) => l.label).join(" and ")} under scoot's default layout (composition "${side}")${shows.length ? `; visible on ${shows.map((l) => l.label).join(" and ")}` : ""}`)
   }
   const open = openShare(out, coveredBy)
-  const bar = await barCalm(t, rendered ? svgDataUrl(rendered.svg) : t.wallpaperUrl, geo.barBottom)
+  const sampled = await sampleWallpaper(rendered ? svgDataUrl(rendered.svg) : t.wallpaperUrl, geo.barBottom)
+  const bar = sampled.bar
   if (bar.calm === false) issues.push(`wallpaper: busy under the bar (luminance stdev ${bar.stdev}); keep the top ${geo.barBottom}px plain (sky, no stars or detail)`)
+  const frame = frameOf(t, rendered, checked?.spec ?? null, defaults)
+  const image = sampled.pixels ? measure(sampled.pixels, frame) : null
+  if (image) issues.push(...metricIssues(image, frame))
 
   // Contrast as drawn, in both modes: the bar over the sampled wallpaper,
   // floating surfaces over the windows.
@@ -484,51 +499,40 @@ export async function critique(slot: unknown = "a"): Promise<Critique | Fail> {
     validation,
     contrast: { failures, apca, drawn: drawnBy },
     gaps: { drawn, set, costs, setCosts },
-    wallpaper: { scene: !!spec, elements: checked ? checked.elements : null, raster: checked ? checked.raster : null, bar, subjects, layouts, visibleShare: open },
+    wallpaper: { scene: !!spec, elements: checked ? checked.elements : null, raster: checked ? checked.raster : null, bar, subjects, layouts, visibleShare: open, image },
     issues,
   }
 }
 
-/** Luminance spread and mean color in the bar band of the wallpaper (needs a browser canvas). */
-async function barCalm(_t: Theme, src: string | null, band: number): Promise<Critique["wallpaper"]["bar"]> {
-  if (!src) return { band, stdev: null, calm: null, note: "no wallpaper image" }
-  if (typeof document === "undefined" || typeof document.createElement !== "function" || typeof Image === "undefined")
-    return { band, stdev: null, calm: null, note: "needs a browser canvas" }
+/**
+ * The wallpaper drawn at the critique's size (cover, as scootbg's fill
+ * mode), read back once: the bar band's luminance spread and mean color,
+ * and the pixels the image metrics measure. Needs a browser canvas.
+ */
+async function sampleWallpaper(src: string | null, band: number): Promise<{ bar: Critique["wallpaper"]["bar"]; pixels: { data: Uint8ClampedArray; w: number; h: number } | null }> {
+  const none = (note: string) => ({ bar: { band, stdev: null, calm: null, note }, pixels: null })
+  if (!src) return none("no wallpaper image")
+  if (typeof document === "undefined" || typeof document.createElement !== "function" || typeof Image === "undefined") return none("needs a browser canvas")
   try {
     const out = OUTPUTS[state.output]
-    const w = 480
+    const w = CRITIQUE_W
     const h = Math.round((w * out.h) / out.w)
     const img = await loadImage(src)
     const c = document.createElement("canvas")
     c.width = w
     c.height = h
-    const ctx = c.getContext("2d")
-    if (!ctx) return { band, stdev: null, calm: null, note: "no 2d context" }
+    const ctx = c.getContext("2d", { willReadFrequently: true })
+    if (!ctx) return none("no 2d context")
     // cover, as scootbg's fill mode
     const s = Math.max(w / img.width, h / img.height)
     ctx.drawImage(img, (w - img.width * s) / 2, (h - img.height * s) / 2, img.width * s, img.height * s)
+    const pixels = { data: ctx.getImageData(0, 0, w, h).data, w, h }
     const rows = Math.max(1, Math.round((band * h) / out.h))
-    const d = ctx.getImageData(0, 0, w, rows).data
-    let sum = 0
-    let sq = 0
-    let red = 0
-    let green = 0
-    let blue = 0
-    const n = d.length / 4
-    for (let i = 0; i < d.length; i += 4) {
-      const l = (0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!) / 255
-      sum += l
-      sq += l * l
-      red += d[i]!
-      green += d[i + 1]!
-      blue += d[i + 2]!
-    }
-    const mean = sum / n
-    const stdev = Math.sqrt(Math.max(0, sq / n - mean * mean))
-    const hex = `#${[red, green, blue].map((v) => Math.round(v / n).toString(16).padStart(2, "0")).join("")}`
-    return { band, stdev: Number(stdev.toFixed(4)), calm: stdev < 0.05, mean: hex }
+    const b = barBand(pixels, rows)
+    if (!b) return none("could not sample: empty picture")
+    return { bar: { band, ...b }, pixels }
   } catch (e) {
-    return { band, stdev: null, calm: null, note: `could not sample: ${(e as Error).message}` }
+    return none(`could not sample: ${(e as Error).message}`)
   }
 }
 
