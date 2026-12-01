@@ -279,3 +279,38 @@ describe("agent bridge: the critique loop", () => {
     for (const name of ["lab_preview", "lab_sweep"]) expect(tools.has(name), name).toBe(true)
   })
 })
+
+describe("agent bridge: the sweep's response cap", () => {
+  it("keeps previews in variant order while they fit, drops the rest and says which", async () => {
+    const { capPreviews } = await import("../src/critique/loop")
+    type Sweep = import("../src/critique/loop").Sweep
+    const variant = (index: number, chars: number) => ({ index, seed: index, ok: true as const, raster: 1, elements: 1, ms: 1, metrics: null, bar: null, subjects: [], issues: [], preview: "A".repeat(chars) })
+    const sweep = (): Sweep => ({
+      ok: true as const,
+      axis: "seeds" as const,
+      varies: "seed",
+      width: 480,
+      height: 270,
+      layout: "one-window" as const,
+      mime: "image/png" as const,
+      budget: { passes: 68, ms: 20000 },
+      ms: 1,
+      variants: [variant(0, 300_000), variant(1, 300_000), { index: 2, seed: 2, ok: false as const, error: "refused" }, variant(3, 300_000), variant(4, 300_000)],
+    })
+    const r = sweep()
+    expect(capPreviews(r, 1_000_000)).toEqual([4])
+    expect(JSON.stringify(r).length).toBeLessThanOrEqual(1_000_000)
+    expect(r.variants.map((v) => ("preview" in v ? v.preview!.length : 0))).toEqual([300_000, 300_000, 0, 300_000, 0])
+    expect((r.variants[4] as { previewDropped?: true }).previewDropped).toBe(true)
+    expect(r.previews?.dropped).toEqual([4])
+    expect(r.previews?.reason).toContain("the preview of variant 4 was left out")
+    // Everything fits: nothing is dropped and no note is added.
+    const small = sweep()
+    expect(capPreviews(small, 2_000_000)).toEqual([])
+    expect(small.previews).toBeUndefined()
+    // A tight cap drops every preview but keeps the metrics.
+    const none = sweep()
+    expect(capPreviews(none, 10_000)).toEqual([0, 1, 3, 4])
+    expect(JSON.stringify(none).length).toBeLessThanOrEqual(10_000)
+  })
+})

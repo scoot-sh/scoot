@@ -14,10 +14,11 @@ const LINEAR = (() => {
   return t
 })()
 
-// D65 reference white.
+// D65 reference white: the row sums of the sRGB to XYZ matrix below, so
+// sRGB white lands exactly on a = b = 0.
 const XN = 0.95047
 const YN = 1
-const ZN = 1.08883
+const ZN = 1.08882 // 0.0193339 + 0.119192 + 0.9503041 = 1.088820
 const EPS = 216 / 24389
 const KAPPA = 24389 / 27
 const f = (t: number) => (t > EPS ? Math.cbrt(t) : (KAPPA * t + 16) / 116)

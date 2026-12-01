@@ -134,12 +134,17 @@ async function main() {
       glPerVariant: g.ok ? g.variants.map((v) => v.ms ?? v.error) : g.error,
       bytes: a.ok ? a.variants.map((v) => (v.preview ? Math.round((v.preview.length * 3) / 4) : 0)) : [],
       issues: a.ok ? a.variants.map((v) => v.issues.length) : [],
-      previews: g.ok ? g.variants.map((v) => v.preview) : [],
+      dropped: [a.ok ? a.previews?.dropped ?? [] : a.error, g.ok ? g.previews?.dropped ?? [] : g.error],
+      // The contact sheet: two sweeps of four, so no preview is dropped by the response cap.
+      previews: await (async () => {
+        const halves = [await L.sweep({ spec: ember, seeds: seeds.slice(0, 4) }), await L.sweep({ spec: ember, seeds: seeds.slice(4) })]
+        return halves.flatMap((h) => (h.ok ? h.variants.map((v) => v.preview) : []))
+      })(),
       okB: b.ok,
     }
   })
   console.log(`\nsweep, afterglow's scene, 8 seeds at 480 px: ${sweep.withImages} ms with previews, ${sweep.without} ms without; ember-range (GL) 8 seeds with previews ${sweep.gl} ms`)
-  console.log(`per variant ms: ${JSON.stringify(sweep.perVariant)}; ember-range: ${JSON.stringify(sweep.glPerVariant)}; preview bytes: ${JSON.stringify(sweep.bytes)}; issues per variant: ${JSON.stringify(sweep.issues)}`)
+  console.log(`per variant ms: ${JSON.stringify(sweep.perVariant)}; ember-range: ${JSON.stringify(sweep.glPerVariant)}; preview bytes: ${JSON.stringify(sweep.bytes)}; issues per variant: ${JSON.stringify(sweep.issues)}; previews dropped by the response cap (afterglow, ember-range): ${JSON.stringify(sweep.dropped)}`)
 
   if (OUT) {
     fs.mkdirSync(OUT, { recursive: true })
