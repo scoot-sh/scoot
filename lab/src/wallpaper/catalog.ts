@@ -41,6 +41,8 @@ import { f, linear, pts, rng, type Ctx, type Pt } from "./svg.ts"
 import { COST, below, blurBox, box, clamp01, crossings, span } from "./cost.ts"
 import type { GlJob } from "./gl/jobs.ts"
 import { GL_PRIMITIVES } from "./gl/prims.ts"
+import { FILTER_PRIMITIVES } from "./filters.ts"
+import { STYLE_PRIMITIVES } from "./styles.ts"
 
 // --- param kinds ------------------------------------------------------------------
 
@@ -86,6 +88,14 @@ export interface Primitive {
   subject?: boolean
   /** Whether the layer is drawn with WebGL (shader, terrain3d): baked into the WebP, needs WebGL2 in the page. */
   gl?: boolean
+  /**
+   * Whether the layer is a filter over everything drawn before it (duotone,
+   * pixelate, outline): its render wraps `Env.drawn`, and the renderer
+   * replaces every layer so far with what it returns.
+   */
+  wraps?: boolean
+  /** A rule across params (after each param passed its own): an error message, or null. */
+  check?: (p: Params) => string | null
   params: Record<string, ParamDef>
   /** Rough element count, for the render budget. */
   elements: (p: Params) => number
@@ -713,6 +723,8 @@ export const CATALOG: Primitive[] = [
     render: (p, e) => `<g filter="url(#${softShadow(e.c, N(p.blur), N(p.dy), e.color(p.color), N(p.opacity))})">${e.previous}</g>`,
   },
   ...GL_PRIMITIVES,
+  ...STYLE_PRIMITIVES,
+  ...FILTER_PRIMITIVES,
 ]
 
 /** Mix between two color refs at t. */

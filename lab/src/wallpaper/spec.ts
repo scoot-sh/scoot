@@ -41,6 +41,8 @@ export const LIMITS = {
   water: 2,
   /** WebGL layers (shader, terrain3d): each draws a bitmap the size of the output. */
   gl: 2,
+  /** Filter layers (duotone, pixelate, outline): each redraws the whole picture below it through a filter. */
+  wraps: 3,
   /** Estimated raster cost, in full-canvas filter passes (see cost.ts): eight full-canvas blurs and the canvas fit. */
   raster: 8.5,
   errors: 40,
@@ -244,6 +246,7 @@ export function validateSpec(input: unknown): SpecResult {
   let filtered = 0
   let water = 0
   let gl = 0
+  let wraps = 0
   if (!Array.isArray(raw.layers) || raw.layers.length === 0) err("layers", "must be a non-empty array")
   else if (raw.layers.length > LIMITS.layers) err("layers", `at most ${LIMITS.layers} layers`)
   else
@@ -274,6 +277,8 @@ export function validateSpec(input: unknown): SpecResult {
         else out[k] = l[k]
       }
       for (const [k, def] of Object.entries(prim.params)) if (!own(out, k)) out[k] = def.default
+      const rule = prim.check?.(out)
+      if (rule) err(at, rule)
       const guess = prim.elements(out)
       const est = Number.isFinite(guess) && guess >= 0 ? guess : LIMITS.elements + 1
       // A mirror inlines every layer drawn so far, so both totals double.
@@ -289,6 +294,7 @@ export function validateSpec(input: unknown): SpecResult {
       cost = layerCost(out, layers[layers.length - 1], cost)
       if (FILTERED.has(prim.type)) filtered++
       if (prim.gl) gl++
+      if (prim.wraps) wraps++
       layers.push(out)
     })
   if (elements > LIMITS.elements) err("layers", `too heavy: about ${Math.round(elements)} elements, the budget is ${LIMITS.elements} (fewer stars, rays or trees, or a larger halftone step)`)
@@ -296,6 +302,7 @@ export function validateSpec(input: unknown): SpecResult {
     err("layers", `too heavy: about ${(chars / 1e6).toFixed(1)} MB of markup, the budget is ${LIMITS.chars / 1e6} MB (fewer or larger trees, birds or spires, fewer ridge, dune or wave lines)`)
   if (filtered > LIMITS.filtered) err("layers", `at most ${LIMITS.filtered} blob, columns, aurora or shadowed layers`)
   if (water > LIMITS.water) err("layers", `at most ${LIMITS.water} water layers (each mirror copies every layer before it)`)
+  if (wraps > LIMITS.wraps) err("layers", `at most ${LIMITS.wraps} duotone, pixelate or outline layers (each redraws everything below it through a filter)`)
   if (gl > LIMITS.gl) err("layers", `at most ${LIMITS.gl} shader or terrain3d layers (each draws a WebGL bitmap the size of the output)`)
   const raster = Math.round((cost + COST.base) * 100) / 100
   if (raster > LIMITS.raster)
@@ -387,7 +394,7 @@ export function sceneJsonSchema(): object {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "https://scoot.sh/schemas/wallpaper-scene-1.json",
     title: "scoot wallpaper scene",
-    description: `A procedural wallpaper: layers of primitives whose colors are palette roles, so the scene re-themes with any look. Validators also cap the total at ${LIMITS.elements} estimated elements and ${LIMITS.raster} full-canvas filter passes of raster cost (every fill, gradient, pattern, mask and filter costs by the share of the canvas it covers; a mirroring water layer doubles both totals before it), ${LIMITS.filtered} filtered layers and ${LIMITS.water} water layers.`,
+    description: `A procedural wallpaper: layers of primitives whose colors are palette roles, so the scene re-themes with any look. Validators also cap the total at ${LIMITS.elements} estimated elements and ${LIMITS.raster} full-canvas filter passes of raster cost (every fill, gradient, pattern, mask and filter costs by the share of the canvas it covers; a mirroring water layer doubles both totals before it), ${LIMITS.filtered} filtered layers, ${LIMITS.water} water layers, ${LIMITS.gl} WebGL layers and ${LIMITS.wraps} filter layers (duotone, pixelate, outline).`,
     type: "object",
     additionalProperties: false,
     required: ["version", "layers"],
@@ -431,13 +438,21 @@ export function describeCatalog() {
     canvas: "Design space is 1920 px wide, height by the output's aspect; px params are in that space and scale with the output.",
     colors: 'A color is a role name, or { "mix": [role, role], "t": 0..1 }. Roles derive from the look, so the scene re-themes; `pin` fixes a role to a hex.',
     programs: Object.fromEntries(PROGRAMS.map((p) => [p, { help: PROGRAM_HELP[p], evals: PROGRAM_EVALS[p] }])),
-    order: "Layers paint in order, back to front. ridges, lowpoly and dunes publish lines that later forest, cypresses and building layers can stand on (on: land, line). water mirrors everything above it; shadowed shadows the previous layer.",
+    order: "Layers paint in order, back to front. ridges, lowpoly and dunes publish lines that later forest, cypresses, building and linework layers use (on: land, line). water mirrors everything above it; shadowed shadows the previous layer. duotone, pixelate and outline are filters (wraps: true): each transforms every layer before it, WebGL layers included, and layers after it draw on top unchanged.",
+    filters: `duotone, pixelate and outline recolor, pixelate or trace everything listed before them (at most ${LIMITS.wraps} per scene; they nest). A ramp of roles (duotone, pixelate) is ordered dark to light by the look's own lightness when it renders, so a scene keeps its tones under a light and a dark look; low and high pick the luma range the ramp spans (raise low and lower high when a scene uses only part of the ramp), invert turns it over. pixelate's cell is rounded to whole output pixels, so cells stay square and sharp at every size. Raster cost: duotone ${COST.duotone}, pixelate ${COST.pixelate} plus ${COST.pixelateSmooth} with smooth above 0, outline ${COST.outline} plus ${COST.outlineWeight} per px of weight, each plus an offscreen group (${COST.layer}); a linework stroke ${COST.stroke} per px of width per line or hatch line.`,
+    styles: {
+      flat: "A bold flat field behind one subject: fill (a saturated role: accent, accent-2, red, blue, ...), optionally a second fill as a ground band, then emblem at x: focus (it lands in the open third the composition names) with a highlight and a hard shadow (shadow: a darker mix of the field, dx/dy). Library: flat-planet.",
+      duotone: "Any scene, then duotone with 2 roles (dark, light) or 3 to 4 for a tritone; standalone, a simple scene (sky, sun, ridges, texture) under a duotone of the look's two strongest roles. Library: duotone-dunes.",
+      lineart: "Strokes only on a flat ground: ridges (or lowpoly, dunes) then linework with ground set (an engraving, hatched), and outline over a subject or a whole scene for its contours (ground: a flat role, or none to ink over the picture). Library: ink-ridges.",
+      pixel: "Any scene, then pixelate (cell 8 to 16 at 1080p; mode ramp with 4 to 7 roles from dark to light and a dither, or mode color). Layers after it (stars, a crisp emblem) draw over the pixels. Library: pixel-dusk.",
+    },
     primitives: CATALOG.map((p) => ({
       type: p.type,
       help: p.help,
       cost: p.cost,
       subject: !!p.subject,
       gl: !!p.gl,
+      wraps: !!p.wraps,
       params: Object.fromEntries(Object.entries(p.params).map(([k, d]) => [k, { ...d }])),
       example: p.example,
     })),

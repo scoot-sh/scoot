@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "name": "Pixel planet",
+  "description": "The flat planet as pixel art: 12 px cells, crisp stars drawn over them.",
+  "seed": 7,
+  "grain": 0.02,
+  "horizon": 0.74,
+  "layers": [
+    {
+      "type": "fill",
+      "color": {
+        "mix": [
+          "blue",
+          "sky-mid"
+        ],
+        "t": 0.3
+      }
+    },
+    {
+      "type": "fill",
+      "color": {
+        "mix": [
+          "blue",
+          "ground"
+        ],
+        "t": 0.4
+      },
+      "top": "horizon"
+    },
+    {
+      "type": "emblem",
+      "kind": "planet",
+      "x": "focus",
+      "y": {
+        "at": "horizon",
+        "d": -0.27
+      },
+      "size": 115,
+      "body": {
+        "mix": [
+          "sun",
+          "glow"
+        ],
+        "t": 0.35
+      },
+      "detail": {
+        "mix": [
+          "paper",
+          "blue"
+        ],
+        "t": 0.2
+      },
+      "highlight": {
+        "mix": [
+          "sun",
+          "white"
+        ],
+        "t": 0.5
+      },
+      "shadow": {
+        "mix": [
+          "blue",
+          "ground"
+        ],
+        "t": 0.4
+      },
+      "dx": 14,
+      "dy": 14
+    },
+    {
+      "type": "pixelate",
+      "cell": 12,
+      "mode": "color",
+      "smooth": 0
+    },
+    {
+      "type": "stars",
+      "count": 40,
+      "bottom": 0.6,
+      "color": {
+        "mix": [
+          "paper",
+          "blue"
+        ],
+        "t": 0.3
+      },
+      "size": 1.4
+    }
+  ]
+}

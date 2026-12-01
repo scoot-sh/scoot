@@ -7,6 +7,7 @@ import { resolveColor, type ColorRef, type WallPalette } from "./palette.ts"
 import type { SceneComposition, SceneSpec } from "./spec.ts"
 import { document, makeCtx, type Composition, type Pt } from "./svg.ts"
 import type { GlJob, GlSource } from "./gl/jobs.ts"
+import { EMBLEM_BOX, type Emblem } from "./emblems.ts"
 
 /** Design-space width; height follows the output's aspect. */
 export const DESIGN_W = 1920
@@ -168,6 +169,8 @@ export function renderSpec(
       }
       const defsBefore = c.defs.length
       const prev = outputs[outputs.length - 1]
+      // A filter layer replaces every layer so far: keep them to undo it.
+      const wrapped = prim.wraps ? outputs.slice() : null
       const outBefore = outputs.length
       const bodyBefore = bodyChars
       const subjectsBefore = subjects.length
@@ -178,7 +181,11 @@ export function renderSpec(
         const r = prim.render(layer, env)
         const svg = typeof r === "string" ? r : r.svg
         if (typeof r !== "string" && r.lines) lines = r.lines
-        if (layer.type === "shadowed" && outputs.length) {
+        if (wrapped) {
+          outputs.length = 0
+          outputs.push(svg)
+          bodyChars = svg.length
+        } else if (layer.type === "shadowed" && outputs.length) {
           bodyChars += svg.length - outputs[outputs.length - 1]!.length
           outputs[outputs.length - 1] = svg
         } else {
@@ -193,8 +200,11 @@ export function renderSpec(
       if (size() > limits.chars) {
         errors.push(`layers[${i}] (${layer.type}): the scene passed the ${limits.chars}-character render limit; render stopped`)
         // Keep what fits: undo the layer that crossed the line.
-        outputs.length = outBefore
-        if (prev !== undefined && outBefore > 0) outputs[outBefore - 1] = prev
+        if (wrapped) outputs.splice(0, outputs.length, ...wrapped)
+        else {
+          outputs.length = outBefore
+          if (prev !== undefined && outBefore > 0) outputs[outBefore - 1] = prev
+        }
         c.defs.length = defsBefore
         bodyChars = bodyBefore
         subjects.length = subjectsBefore
@@ -237,6 +247,8 @@ function subjectHalf(layer: Record<string, unknown>): number {
   if (layer.type === "spires") return n(layer.spread) / 2 + n(layer.width) / 2
   // A cabin, pagoda or house is 60 to 70 px wide at size 1.
   if (layer.type === "building") return 32 * n(layer.size)
+  // An emblem's body: its half-width (a planet's ring left out).
+  if (layer.type === "emblem") return n(layer.size) * (layer.kind === "planet" ? 1 : (EMBLEM_BOX[layer.kind as Emblem]?.half ?? 1))
   return 0
 }
 
