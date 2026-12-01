@@ -686,6 +686,15 @@ jobs:
                   scootbar=true
                   scootlaunch=true
                   scootnotify=true ;;
+                # The files the design lab's twins read (lab/tests/
+                # surface.test.ts, auth.test.ts, auth-text.test.ts): a
+                # change runs the lab too, besides every scootui consumer.
+                crates/scootui/src/surface.rs | crates/scootui/src/surface/* | crates/scootui/src/bound_text.rs)
+                  scoot=true
+                  scootbar=true
+                  scootlaunch=true
+                  scootnotify=true
+                  lab=true ;;
                 crates/scootui/*)
                   scoot=true
                   scootbar=true

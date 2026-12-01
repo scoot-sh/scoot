@@ -416,6 +416,149 @@ export const GAPS = [
     surfaces: ["greeter"],
     rendered: true,
   },
+  // The auth kit (src/scene/auth/, the `authkit` surface): the lock
+  // screen's and greeter's input components, lab-only until their native
+  // scootui widgets land, one PR per group (docs/scootbar/backlog/
+  // scootui-input-components.md). Each native PR removes its entry. They
+  // switch on with the surface, not a look token.
+  {
+    id: "auth-password-field",
+    title: "Auth: secure password field",
+    description:
+      "The 360x48 capsule over a locked, zeroized secret: rest at 40 % fill, the first key's 200 ms reveal (fill, ring and bloom, a 4 px lift), circle dots on a 14 px step scaling in over 90 ms and scrolling past the slot, a solid caret, the busy ring and spinner, the failure ring and 360 ms damped shake, lockout and disabled, an echoed PAM visible prompt (one-time code) and a prompt label above the field. scootui's PasswordEntry draws one `*` per char, no states.",
+    cost: "cheap",
+    cheaperPath:
+      "Damage is the field and its shadow (~420x90) for the 12-frame reveal and the 22-frame shake, 8x8 per new dot, 20x20 per spinner frame at 30 fps for at most 10 s; nothing while idle (no caret blink).",
+    tokens: [],
+    surfaces: ["lock", "greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-caps-indicator",
+    title: "Auth: Caps Lock indicator",
+    description: "⇪ in the field's trailing slot and \"Caps Lock is on\" under it, only while the field is focused, from the locked modifier mask so the first frame is right. Not drawn natively.",
+    cost: "free",
+    cheaperPath: "One cached 16 px path glyph and one line of text, on a modifiers event only.",
+    tokens: [],
+    surfaces: ["lock", "greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-layout-chip",
+    title: "Auth: keyboard layout chip",
+    description: "A short layout code (EN, DE) before ⇪ when the keymap has more than one group, and a 4 s first-focus hint naming the layout and its switch keys. Not drawn natively.",
+    cost: "free",
+    tokens: [],
+    surfaces: ["lock", "greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-button",
+    title: "Auth: text buttons",
+    description: "36 px buttons at radius 7: primary (accent), quiet (frosted surface and hairline), danger (urgent with the ink that reads 4.5:1), with hover, pressed, focus, disabled and busy states on the state ladder. scootui has no button widget.",
+    cost: "free",
+    tokens: [],
+    surfaces: ["lock", "greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-icon-button",
+    title: "Auth: icon buttons",
+    description: "40 px frosted circles with a 20 px glyph, a hairline and a lit top edge, hover and pressed steps (glyph at 0.96 for 80 ms), and a label capsule under the button on keyboard focus. Not drawn natively.",
+    cost: "free",
+    tokens: [],
+    surfaces: ["greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-focus-ring",
+    title: "Auth: two-tone focus ring",
+    description:
+      "2 px of accent at a 2 px offset with the control's fill in the gap, a 1 px background halo at 60 % so it holds 3:1 over any wallpaper, and on the field a 6 px bloom at 35 %; 3 px under high contrast. scootui's entry draws a 2 px accent stroke on the control's own rect, no offset or halo.",
+    cost: "cheap",
+    cheaperPath: "Concentric rounded strokes drawn once per focus change; the bloom is a small cached blur.",
+    tokens: [],
+    surfaces: ["lock", "greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-avatar",
+    title: "Auth: avatars",
+    description: "A circle-cropped picture, else an initials tile in the user's own app_color (one user, one color), 64 and 40 px. Not drawn natively.",
+    cost: "free",
+    cheaperPath: "The picture is scaled and masked once at load; the tile is one fill and two cached glyphs.",
+    tokens: [],
+    surfaces: ["lock", "greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-user-picker",
+    title: "Auth: user picker",
+    description: "A typed name by default; an opt-in list of 56 px rows with the chosen row's selected fill and the user's hue wash, five rows then a scroll with 24 px fade masks, Other… last, Up/Down and type-ahead. Not drawn natively.",
+    cost: "cheap",
+    tokens: [],
+    surfaces: ["greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-session-picker",
+    title: "Auth: session picker",
+    description: "A quiet 28 px chip under the field, only for more than one session (none: \"No sessions installed\"), opening a bar-popup-style list in 160 ms with a 4 px rise; Up/Down cycles while it is closed. Not drawn natively.",
+    cost: "free",
+    tokens: [],
+    surfaces: ["greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-clock",
+    title: "Auth: big clock and date",
+    description:
+      "A minute-tick clock at 15 % of the output's height (72 to 200 px) in Inter Display, light on dark looks and regular on light ones, tabular, the colon at 70 % raised to the digits' middle, with the date as an editorial kicker. Natively it needs a static Inter Display file (ab_glyph does not instance the opsz axis) and the colon placed by hand (no calt or case); the lab draws Inter Light with tighter tracking and Inter's case feature.",
+    cost: "free",
+    cheaperPath: "Digits and colon rasterized once per size into an atlas; a tick blits the clock's rect once a minute.",
+    tokens: [],
+    surfaces: ["lock", "greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-message-line",
+    title: "Auth: message line",
+    description: "Untrusted text in foreground under the field: info, error, warning, a quieter hint, and a lockout countdown that wakes once a minute until its last minute (PAM's lockout text only for a known account; a typed username gets scoot's uniform line). The sanitizer is native (scootui bound_text, twin of the lab's boundText: controls and bidi controls dropped, whitespace folded, cut at a character boundary: the lock's one 120-char line, greeter messages 512 bytes, names 128); the line itself is not drawn natively.",
+    cost: "free",
+    tokens: [],
+    surfaces: ["lock", "greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-power-actions",
+    title: "Auth: power row with inline confirm",
+    description: "Suspend, Restart and Shut down; Restart and Shut down arm an inline confirm with Cancel focused, ignore an activation in the first 400 ms, revert after 10 s and never act on their own. The component emits the action; the app calls logind. Not drawn natively.",
+    cost: "free",
+    tokens: [],
+    surfaces: ["greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-backdrop",
+    title: "Auth: scrim and glow baked into the backdrop",
+    description:
+      "Over scootbg's blurred picture: a background scrim strongest behind the text column (dark 55 % to 25 %, light 30 % to 10 %) whose text-side alpha a solver raises in 13/255 steps until foreground reads 4.5:1 at the worst sample (cap 80 %), and an accent bloom behind the clock (10 % dark, 6 % light). High contrast: a flat 85 % scrim, no glow. The blurred picture is native; the scrim, its solver and the glow are not.",
+    cost: "cheap",
+    cheaperPath: "One pass over the persistent backdrop buffer at bake time (per wallpaper and output), nothing per frame.",
+    tokens: [],
+    surfaces: ["lock", "greeter"],
+    rendered: true,
+  },
+  {
+    id: "auth-access-settings",
+    title: "Auth: reduced motion, high contrast, text scale",
+    description:
+      "Reduced motion (the setting, prefers-reduced-motion, or the lab switch): opacity and color only within 120 ms, no lift, dot scale, shake or spinner. High contrast: 3 px rings, 30 % hairlines, no glow, dim as foreground. Text scale 1.0 to 2.0 multiplies every size and falls back to the centered layout past 1.5. scootui has none of the three settings (polish-gaps reduced-motion).",
+    cost: "free",
+    tokens: [],
+    surfaces: ["lock", "greeter"],
+    rendered: true,
+  },
 ] as const satisfies readonly GapEffect[]
 
 export type GapId = (typeof GAPS)[number]["id"]
@@ -563,6 +706,10 @@ export const LAB_APPROXIMATIONS = [
   {
     id: "weight-between-faces",
     what: "The lab's Inter is fontsource's static 400, 500, 600 and 700 files, so a weight between them (510, 550) draws the face CSS's rule picks (600). scootui picks the same face from static files, but instances a variable font (NixOS's InterVariable.ttf) at the exact weight. The shipped looks use 500 and 600 only, which every install has.",
+  },
+  {
+    id: "auth-backdrop-blur",
+    what: "The auth kit's backdrop is the look's wallpaper under a CSS blur (28 px over a box 60 px past each edge); natively it is scootbg's blurred copy (at most 320 px on its long side) upscaled once with bilinear and Repeat::Pad. Both are soft enough that no text sits on detail; the scrim solver samples the lab's own blur, so its alpha can differ from the native bake's by a step.",
   },
   {
     id: "wash-gradient",

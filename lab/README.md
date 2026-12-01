@@ -130,6 +130,22 @@ pin in `nix/design-lab.nix`.
   `scootnotify/src/view/layout.rs`, `scootui/src/popup/layout.rs`). The
   **Greeter** surface replaces the desktop with scootgreet's login screen,
   a lab-only mock (`gap:greeter`; see [LOOKS.md](LOOKS.md#the-greeter)).
+- **The auth kit** (the **Auth kit** surface): the lock screen's and
+  greeter's components ([`src/scene/auth/`](src/scene/auth/), from the
+  [UX brief](../dev/research/input-components-2026-12/ux-brief.md)). A sheet
+  of every component in every state, and lock and greeter previews built
+  only from the kit (direction C: the text column opposite the wallpaper's
+  subject; centered where a look has no side). It solves the backdrop's
+  scrim on the real blurred wallpaper and measures every text against the
+  pixels behind it (the sheet's Contrast panel, `lab.authKitReport()`). The
+  previews are live: type, Tab, Enter (eight characters unlock, three
+  failures lock out for 30 s). Its tokens are `src/tokens/auth.ts`, pinned
+  to `crates/scootui/src/surface/auth.rs` by `tests/auth.test.ts`; every
+  component is a `gap:auth-*` until its native widget lands. Untrusted
+  text (PAM's messages, names) goes through one sanitizer, `boundText` in
+  `src/scene/auth/text.ts`, the twin of `scootui::bound_text`. The header's
+  **Reduced motion** switch (or the page's `prefers-reduced-motion`) shows
+  the reduced variants.
 - **The editor**: every look leaf with scoot's names, types, ranges and
   fallbacks; per-app keys (`apps.<app>`, the scoot-look allowlist); the
   desktop config around a look (gap, bar geometry, animation), which is user
@@ -218,9 +234,12 @@ in a browser with WebMCP (`document.modelContext`), as tools:
   | `lab.setToken(path, value, slot?)`, `lab.setTokens({...})` | `palette.accent`, `apps.scootbar.bar.padding`, `lab.hairline`, `desktop.layout.gap`; `null` unsets; refused values return the reason; a font the lab does not bundle is set but returns a warning (scoot uses it if fontconfig finds it, the lab draws a fallback) |
   | `lab.generateFromSeeds({ base, accent, contrast }, slot?)` | repaint from three seeds, keeping fonts, shape and wallpaper |
   | `await lab.lookFromImage({ file \| dataUrl, polarity?, name?, base?, slot? })` | a whole look from an image, as `scoot look new NAME --from-image PATH` makes it (see [Looks from an image](#looks-from-an-image)); WebMCP `lab_look_from_image` takes `dataUrl` |
-  | `lab.toggleSurface(name, on?)`, `lab.setPopup(kind)` | wallpaper, windows, bar, popup, launcher, switcher, notifications, center, osd, lock, greeter, agent |
+  | `lab.toggleSurface(name, on?)`, `lab.setPopup(kind)` | wallpaper, windows, bar, popup, launcher, switcher, notifications, center, osd, lock, greeter, agent, authkit |
   | `lab.scene(action, index?)`, `lab.setNotifications(n)` | focus-left, focus-right, or workspace 0-3 (0: terminal, music, browser; 1: files, chat, editor; 2: calm; 3: dense); 1-4 notification cards |
-  | `lab.setNotifyFan(on)` | fan the notification deck out (`lab.notify-direction = "deck"`), as the pointer on it does |
+  | `lab.setAuthKit({ view?, state?, chars?, caps?, layout?, message?, lockoutSeconds?, focused?, users?, userList?, sessions?, sessionOpen?, armed?, hour12?, highContrast?, textScale?, time? })` | show the auth kit: `view` `"sheet"`, `"lock"` or `"greeter"`; the field's `state` (`idle`, `typing`, `checking`, `failed`, `lockout`, `disabled`); the greeter's `users` (`"one"`, `"few"`, `"many"`) and power confirm (`armed`: `"none"`, `"restart"`, `"shutdown"`); the access settings; `time` pins the clock (`"2026-12-01T14:07"`, the default) or `null` for the live minute tick |
+  | `lab.authKitReport()` | the auth kit's solved scrim and each text's contrast over the pixels behind it |
+  | `lab.setReducedMotion(on)` | the lab's reduced-motion switch |
+    | `lab.setNotifyFan(on)` | fan the notification deck out (`lab.notify-direction = "deck"`), as the pointer on it does |
   | `lab.setNotifyHover(index)` | rest the pointer on notification card `index` (0 the newest, -1 none): the lift, "Go to …" and the close button |
   | `lab.setCenter({ open?, variant?, dnd?, collapsed?, focus?, hover?, empty? })` | the notification center mock: open it, its direction (`"wash"`, the native one; `"islands"`, each group its own floating card; `"rail"`, a plain panel with a spine per group), do-not-disturb, collapsed apps, the focused row (an entry key, an app, `"clear"` or null), the pointer on an entry (`{ key, part: "go" \| "dismiss" }` or null), the empty state; a click on an entry's dismiss button slides it out |
   | `lab.setGreeter({ open?, variant?, scenario?, users?, user?, caps?, sessionOpen?, session?, confirm?, lockoutSeconds?, pam? })` | the login greeter mock (lab-only): `variant` `"editorial"` (default), `"hero"`, `"card"` or `"column"`; `scenario`, a preset over the field's canonical states (shared with the lock screen): idle, typing, checking, failed, lockout, or info, otp or expired; `users` `"typed"` (default, no list) or `"list"`; `confirm` `"restart"`, `"poweroff"` or null; `lockoutSeconds` (0: the lockout is over); `pam`, PAM messages for the info scenario, bounded as native bounds them (the newest 4, 512 bytes each, control characters stripped). A bad key changes nothing. Returns the settings under the same keys and what they show (`view`) |

@@ -1,0 +1,175 @@
+//! One sanitizer for untrusted text on the lock screen and the greeter:
+//! PAM's prompts and messages, GECOS names, session names. A pure
+//! function, run when the text arrives (never per frame), into a caller's
+//! reusable buffer.
+//!
+//! - C0 controls, DEL, C1 controls and the bidi embeddings, overrides and
+//!   isolates (U+202A..=U+202E, U+2066..=U+2069) become spaces, so a
+//!   message cannot reorder what is around it or move the cursor;
+//! - whitespace runs fold to one space and the ends are trimmed; with
+//!   [`Bound::max_lines`] above one, line breaks are kept between at most
+//!   that many non-empty lines;
+//! - the result is cut at a character boundary to [`Bound::max_bytes`] of
+//!   UTF-8 and [`Bound::max_chars`] characters, the ellipsis (`…`, three
+//!   bytes, one character) included.
+//!
+//! The work is bounded however large the input: only its first
+//! `budget · 8 + 64` bytes are read (the budget is `max_bytes`, or
+//! `max_chars · 4` when smaller). The design lab's twin is
+//! `lab/src/scene/auth/text.ts` (`boundText`), whose tests pin the same
+//! cases; a `&str` cannot hold the lone surrogates the twin also replaces.
+
+#[cfg(test)]
+mod tests;
+
+/// How far untrusted text may reach once drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Bound {
+    /// UTF-8 bytes, the ellipsis included.
+    pub max_bytes: usize,
+    /// Characters, the ellipsis included; `None` for no limit past the bytes.
+    pub max_chars: Option<usize>,
+    /// Lines kept (1: everything on one line).
+    pub max_lines: usize,
+    /// Mark a cut with `…`.
+    pub ellipsis: bool,
+}
+
+/// A greeter message (one of at most [`GREET_MAX_MESSAGES`]).
+pub const GREETER_MESSAGE: Bound = Bound {
+    max_bytes: 512,
+    max_chars: None,
+    max_lines: 1,
+    ellipsis: true,
+};
+/// A name: GECOS, login, session.
+pub const NAME: Bound = Bound {
+    max_bytes: 128,
+    max_chars: None,
+    max_lines: 1,
+    ellipsis: true,
+};
+/// The lock screen's message line: one line of 120 characters.
+pub const LOCK_MESSAGE: Bound = Bound {
+    max_bytes: 480,
+    max_chars: Some(120),
+    max_lines: 1,
+    ellipsis: true,
+};
+/// The greeter shows the newest this many PAM messages.
+pub const GREET_MAX_MESSAGES: usize = 4;
+
+const ELLIPSIS: char = '…';
+
+fn stripped(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// JavaScript's `\s`: Unicode White_Space plus U+FEFF, so the twins fold alike.
+fn space(c: char) -> bool {
+    c.is_whitespace() || c == '\u{feff}'
+}
+
+fn line_break(c: char) -> bool {
+    matches!(
+        c,
+        '\n' | '\r' | '\u{2028}' | '\u{2029}' | '\u{85}' | '\u{b}' | '\u{c}'
+    )
+}
+
+/// `line` cleaned onto the end of `out`: stripped characters and
+/// whitespace runs become one space, nothing at either end. Whether it
+/// wrote anything.
+fn clean_into(line: &str, out: &mut String) -> bool {
+    let mut any = false;
+    let mut gap = false;
+    for c in line.chars() {
+        let c = if stripped(c) { ' ' } else { c };
+        if space(c) {
+            gap = any;
+            continue;
+        }
+        if gap {
+            out.push(' ');
+            gap = false;
+        }
+        out.push(c);
+        any = true;
+    }
+    any
+}
+
+/// `text` bounded by `bound`, written into `out` (cleared first).
+pub fn bound_text_into(text: &str, bound: &Bound, out: &mut String) {
+    out.clear();
+    let max_chars = bound.max_chars.unwrap_or(usize::MAX);
+    let budget = bound.max_bytes.min(max_chars.saturating_mul(4));
+    // Bounded work: never read more than a generous multiple of the budget.
+    let limit = budget.saturating_mul(8).saturating_add(64);
+    let mut head = text;
+    if head.len() > limit {
+        let mut at = limit;
+        while !head.is_char_boundary(at) {
+            at -= 1;
+        }
+        head = &head[..at];
+    }
+    let mut dropped = head.len() < text.len();
+    let max_lines = bound.max_lines.max(1);
+    if max_lines == 1 {
+        clean_into(head, out);
+    } else {
+        let mut kept = 0;
+        for line in head.split(line_break) {
+            let mark = out.len();
+            if kept > 0 {
+                out.push('\n');
+            }
+            if !clean_into(line, out) {
+                out.truncate(mark);
+                continue;
+            }
+            if kept == max_lines {
+                out.truncate(mark);
+                dropped = true;
+                break;
+            }
+            kept += 1;
+        }
+    }
+    let chars = out.chars().count();
+    if out.len() <= bound.max_bytes && chars <= max_chars && !(dropped && bound.ellipsis) {
+        return;
+    }
+    let (room_bytes, room_chars) = if bound.ellipsis {
+        match (bound.max_bytes.checked_sub(3), max_chars.checked_sub(1)) {
+            (Some(b), Some(c)) => (b, c),
+            _ => {
+                out.clear();
+                return;
+            }
+        }
+    } else {
+        (bound.max_bytes, max_chars)
+    };
+    let mut cut = 0;
+    for (n, (i, c)) in out.char_indices().enumerate() {
+        if i + c.len_utf8() > room_bytes || n + 1 > room_chars {
+            break;
+        }
+        cut = i + c.len_utf8();
+    }
+    out.truncate(cut);
+    if bound.ellipsis {
+        let trimmed = out.trim_end().len();
+        out.truncate(trimmed);
+        out.push(ELLIPSIS);
+    }
+}
+
+/// `text` bounded by `bound`, in a new string.
+pub fn bound_text(text: &str, bound: &Bound) -> String {
+    let mut out = String::new();
+    bound_text_into(text, bound, &mut out);
+    out
+}

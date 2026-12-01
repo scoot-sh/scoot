@@ -38,7 +38,7 @@ export interface WorkspaceModel {
   view: number
 }
 
-export const SURFACES = ["wallpaper", "windows", "bar", "popup", "launcher", "switcher", "notifications", "center", "osd", "lock", "greeter", "agent"] as const
+export const SURFACES = ["wallpaper", "windows", "bar", "popup", "launcher", "switcher", "notifications", "center", "osd", "lock", "greeter", "agent", "authkit"] as const
 export type SurfaceKey = (typeof SURFACES)[number]
 
 export const OUTPUTS = {
@@ -134,7 +134,11 @@ export const state = reactive({
     greeter: false,
     /** An AI agent driving the desktop (gap:agent-presence). */
     agent: false,
+    /** The auth kit's showcase (src/scene/auth/): the lock and greeter components. */
+    authkit: false,
   } as Record<SurfaceKey, boolean>,
+  /** The lab's reduced-motion switch; the page's prefers-reduced-motion also turns it on. */
+  reducedMotion: false,
   popup: "volume" as PopupKind,
   /** The bar's modules: the preset's bar.toml ("example"), every module kind ("all"), or scootbar's built-in default with no bar.toml ("default"). */
   barLayout: "example" as "example" | "all" | "default",

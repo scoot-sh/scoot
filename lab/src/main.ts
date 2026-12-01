@@ -2,7 +2,8 @@ import "@fontsource/noto-sans-mono/400.css"
 import "@fontsource/noto-sans-mono/700.css"
 import "@fontsource/fira-code/400.css"
 import "@fontsource/fira-code/700.css"
-// Faces the lab-only looks name (all OFL): Inter for UI, JetBrains Mono and
+// Faces the lab-only looks name (all OFL): Inter for UI (300 for the auth
+// kit's clock), JetBrains Mono and
 // IBM Plex Mono for terminals, IBM Plex Sans, Fraunces for display clocks.
 // Latin subsets only, to keep the bundle small.
 // 300: the greeter's and the lock's clocks on dark looks (ux-brief §1.2; Inter Display is not bundled).

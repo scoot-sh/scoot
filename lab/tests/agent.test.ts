@@ -41,6 +41,19 @@ describe("agent bridge", () => {
     expect(r.errors.length).toBeGreaterThan(0)
   })
 
+  it("setAuthKit shows the kit, refuses a bad value, and the report and reduced-motion calls answer", () => {
+    expect(lab.setAuthKit({ view: "greeter", state: "checking" }).ok).toBe(true)
+    expect(state.surfaces.authkit).toBe(true)
+    expect(lab.setAuthKit({ state: "melted" }).ok).toBe(false)
+    expect(lab.setAuthKit("lock" as unknown as Record<string, unknown>).ok).toBe(false)
+    expect(lab.authKitReport().ok).toBe(true)
+    expect(lab.setReducedMotion("on" as unknown as boolean).ok).toBe(false)
+    expect(lab.setReducedMotion(true)).toEqual({ ok: true })
+    expect(state.reducedMotion).toBe(true)
+    lab.setReducedMotion(false)
+    lab.toggleSurface("authkit", false)
+  })
+
   it("setBadges, setOutput and toggleSurface refuse bad arguments", () => {
     expect(lab.setBadges("false" as unknown as boolean).ok).toBe(false)
     expect(lab.setBadges(false)).toEqual({ ok: true })

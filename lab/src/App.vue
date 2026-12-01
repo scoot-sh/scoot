@@ -68,6 +68,7 @@ const SURFACE_LABEL: Record<SurfaceKey, string> = {
   lock: "Lock",
   greeter: "Greeter",
   agent: "Agent",
+  authkit: "Auth kit",
 }
 // Compare: put A and B side by side or stacked, whichever draws them bigger.
 const stagesEl = ref<HTMLElement | null>(null)
@@ -127,6 +128,12 @@ const basePresetTitle = computed(() => PRESETS.find((x) => x.name === state.base
           <label class="l-chip l-plain">
             scoot-native only
             <Switch v-model:checked="native" aria-label="scoot-native only" class="l-switch"><SwitchThumb class="l-thumb" /></Switch>
+          </label>
+        </div>
+        <div class="l-capsule">
+          <label class="l-chip l-plain">
+            Reduced motion
+            <Switch v-model:checked="state.reducedMotion" aria-label="Reduced motion" class="l-switch"><SwitchThumb class="l-thumb" /></Switch>
           </label>
         </div>
         <div class="l-capsule">
