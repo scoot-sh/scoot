@@ -28,6 +28,8 @@ Close the whole class rather than adding a fifth per-shape limit. Run `decimate(
 
 Optional: note in `lab/README.md` that double-sided cards count twice toward the 16-per-edge limit.
 
+Also, a comment-only nit from #1046's rebase review: `.github/workflows/ci.yml` (the `lab_gl` arm, about line 416) says scene3d props "are drawn" from `lab/assets/`. Nothing reads them yet, so it should say "will be drawn".
+
 ## Not in this ticket
 
 Committing any asset (that waits for the prop registry in `wallpaper-art-components`).

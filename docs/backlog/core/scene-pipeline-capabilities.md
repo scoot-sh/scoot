@@ -32,6 +32,20 @@ One PR each, in order:
 6. Per-output aspect matrix, with scootbg picking the nearest aspect.
 7. CC0 asset intake: manifest, sha256, licenses, CI check.
 
+## Status (2026-12-01, 05:30 UTC deadline)
+
+| # | Capability | State |
+|---|---|---|
+| 1 | Golden-hash determinism harness, pinned toolchain | **merged, #1030**: geometry goldens in vitest; per-wallpaper `wallpaper.bake.json` manifests; `verify-bakes.cjs` (exact tier, perceptual ΔE2000 fallback); `lab-gl` CI job (green on an AMD runner, cross-CPU byte-identical); AST determinism lint; `pine` fix; key-order-independent hashes |
+| 2 | Agent critique loop | **merged, #1027**: `lab_preview`, five image metrics in `lab_critique`, `lab_sweep` |
+| 3 | Composition and camera solver | **merged, #1036**: `thirds.*`, `golden.*`, `open` anchors; counterweight mirror; keep-clear validator rules; pure solver `solve.ts` (not yet called by a layer) |
+| 4 | Bounded bake time and memory | **partly merged, #1057**: `--max-ms` kill, `--max-mb` budget, manifest `memory`, GL draw chain unstuck. The rest is in `bake-gl-composite` |
+| 5 | Variant sets + scootbg | **not built**: design settled in `scene-variants` |
+| 6 | Per-output aspect matrix | **not started**: `scene-aspect-matrix` |
+| 7 | CC0 asset intake | **PR #1046 open, review-clean** (six rounds incl. a security pass), waiting only on CI at head `e2f917a4` (branch `claude/scene-pipeline-lab-e9xu0v-assets`). Next: when CI is green, rebase on main if `lab/` moved, re-run `pnpm --dir lab test` and `check-assets.mjs`, merge. Follow-up: `asset-intake-worker-timeout` |
+
+Close this entry when #1046 merges. The remaining work lives in the linked entries.
+
 ## Not in this ticket
 
 The `scene3d`/`still` 3D layer and the prop registry (`wallpaper-art-components`), nature and atmosphere, generative styles (`wallpaper-generative-styles`) and transitions (`wallpaper-transitions`).
