@@ -9,8 +9,9 @@ import { resolve } from "node:path"
 import { PRIMITIVE_BY_TYPE } from "../src/wallpaper/catalog"
 import { derivePalette } from "../src/wallpaper/palette"
 import { defaultGeometry, renderSpec } from "../src/wallpaper/render"
-import { describeCatalog, rasterCost, specHash, validateSpec } from "../src/wallpaper/spec"
-import { jobKey, type Scene3dJob, type ShaderJob } from "../src/wallpaper/gl/jobs"
+import { describeCatalog, legacySpecFile, rasterCost, validateSpec } from "../src/wallpaper/spec"
+import { legacySceneHash } from "../src/wallpaper/grain"
+import type { Scene3dJob, ShaderJob } from "../src/wallpaper/gl/jobs"
 import { fragmentSource, PROGRAMS } from "../src/wallpaper/gl/programs"
 import { shaderEvals } from "../src/wallpaper/gl/prims"
 import { buildScene, MATERIALS } from "../src/wallpaper/gl/scene3d/build"
@@ -131,8 +132,11 @@ describe("rain's params leave older shader scenes alone", () => {
     // Recorded from origin/main 58ce1d29, before this change, with this palette.
     const palette = derivePalette({ background: "#141615", foreground: "#f1efea", accent: "#fd8c60", polarity: "dark" })
     const text = readFileSync(resolve(__dirname, "../src/scenes/silk.scene.json"), "utf8")
-    expect(specHash(JSON.parse(text))).toBe("528d7842")
-    expect(jobKey(renderSpec(validateSpec(text).spec!, palette, defaultGeometry()).gl.jobs[0]!)).toBe("shader-1920x1080-df9f3331")
+    // Pinned as the order-sensitive hashes of then (spec.ts legacySpecFile,
+    // grain.ts legacySceneHash); specHash and jobKey sort keys now.
+    expect(legacySpecFile(JSON.parse(text))).toBe("wallpaper-528d7842.webp")
+    const job = renderSpec(validateSpec(text).spec!, palette, defaultGeometry()).gl.jobs[0]!
+    expect(`${job.kind}-${job.w}x${job.h}-${legacySceneHash(job)}`).toBe("shader-1920x1080-df9f3331")
   })
   it("leaves left, right and rain's params out of a shader layer and job that never named them", () => {
     const l = validateSpec(minimal([{ type: "shader", program: "warp" }])).spec!.layers[0]!
