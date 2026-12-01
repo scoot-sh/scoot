@@ -22,6 +22,7 @@ import { OUTPUTS, state } from "../state"
 import type { Theme } from "./theme"
 import { derivePalette, type WallPalette } from "../wallpaper/palette.ts"
 import { renderSpec, svgDataUrl, type DesktopGeometry, type Rendered } from "../wallpaper/render.ts"
+import type { StyleJob } from "../wallpaper/chain/types.ts"
 import { hashForm, specFile, validateSpec, type SceneSpec } from "../wallpaper/spec.ts"
 import { sceneHash } from "../wallpaper/grain.ts"
 import { cachedBitmap, canRaster, rasterBoth, rasterScene } from "./raster"
@@ -108,12 +109,12 @@ function putUrl(m: Map<string, string>, key: string, url: string, max: number) {
 const live = reactive(new Map<string, string>())
 const LIVE_MAX = 6
 let liveRunning = false
-let liveNext: { key: string; svg: string; w: number; h: number } | null = null
+let liveNext: { key: string; svg: string; w: number; h: number; style: StyleJob | null } | null = null
 
-function requestLive(key: string, svg: string, w: number, h: number) {
+function requestLive(key: string, svg: string, w: number, h: number, style: StyleJob | null) {
   if (live.has(key)) return
   if (liveNext?.key === key) return
-  liveNext = { key, svg, w, h }
+  liveNext = { key, svg, w, h, style }
   if (!liveRunning) void pumpLive()
 }
 
@@ -124,7 +125,7 @@ async function pumpLive() {
       const job = liveNext
       liveNext = null
       if (live.has(job.key)) continue
-      const r = await rasterScene(`live:${job.key}`, job.svg, job.w, job.h, 0, "image/png").catch(() => null)
+      const r = await rasterScene(`live:${job.key}`, job.svg, job.w, job.h, 0, "image/png", job.style).catch(() => null)
       if (r?.url) putUrl(live, job.key, r.url, LIVE_MAX)
     }
   } finally {
@@ -146,7 +147,7 @@ async function bake(t: Theme, scene: SceneSpec, key: string): Promise<void> {
   const out = OUTPUTS[state.output]
   const { r, error } = await renderComplete(t, scene, { w: out.w, h: out.h })
   if (!r || r.errors.length || error || r.gl.pending.length) return
-  const b = await rasterScene(`baked:${key}`, r.svg, out.w, out.h, r.grain, "image/webp")
+  const b = await rasterScene(`baked:${key}`, r.svg, out.w, out.h, r.grain, "image/webp", r.style)
   if (b.url) putUrl(baked, key, b.url, BAKED_MAX)
 }
 
@@ -180,7 +181,8 @@ export async function prerasterize(t: Theme, scene: SceneSpec): Promise<{ ok: bo
   if (error) return { ok: false, ms: Math.round(glMs), error }
   if (!r || r.errors.length) return { ok: true, ms: 0 }
   const key = bakeKey(t, scene)
-  const both = await rasterBoth({ live: `live:${key}`, baked: `baked:${key}` }, r.svg, out.w, out.h, r.grain, glMs)
+  const both = await rasterBoth({ live: `live:${key}`, baked: `baked:${key}` }, r.svg, out.w, out.h, r.grain, glMs, r.style)
+  if (both.error) return { ok: false, ms: Math.round(both.ms + glMs), error: both.error }
   if (both.slow) return { ok: false, ms: Math.round(both.ms + glMs) }
   if (both.live) putUrl(live, key, both.live, LIVE_MAX)
   if (both.baked) putUrl(baked, key, both.baked, BAKED_MAX)
@@ -249,6 +251,8 @@ export function useWallpaper(t: ComputedRef<Theme>): ComputedRef<WallpaperPaint>
       const k = out.w / r.comp.W
       const subjects = r.subjects.map((s) => ({ type: s.type, x: s.x * k, y: s.y * k }))
       if (!canRaster()) return { style: bg(svgDataUrl(r.svg), th.comp.background), grain: spec.grain, scene: spec, subjects }
+      // No WebGL2 for its style chain: not this scene, as for a GL layer.
+      if (r.style && glSupport() === false) return null
       const url = live.get(key)
       if (!url && r.gl.pending.length) {
         // No WebGL2, or a layer that cannot draw: not this scene (the look's
@@ -260,7 +264,7 @@ export function useWallpaper(t: ComputedRef<Theme>): ComputedRef<WallpaperPaint>
       }
       // A stand-in waits for its own WebP (the baker renders it); it shows a
       // live bitmap already made in the other mode, but never renders one.
-      if (!url && !standIn) requestLive(key, r.svg, out.w, out.h)
+      if (!url && !standIn) requestLive(key, r.svg, out.w, out.h, r.style)
       if (url) shown = key
       const fallback = shown ? (live.get(shown) ?? null) : null
       return { style: bg(url ?? fallback, th.comp.background), grain: spec.grain, scene: spec, subjects }

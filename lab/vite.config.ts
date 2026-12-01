@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import { fileURLToPath, URL } from "node:url"
 import vue from "@vitejs/plugin-vue"
 import { defineConfig } from "vitest/config"
@@ -32,6 +32,11 @@ for (const f of [
   "wallpaper/gl/draw.ts",
   "scene/raster.ts",
   "tokens/color.ts",
+  // The style chain: its runner, planner and every stage's GLSL.
+  ...readdirSync(fileURLToPath(new URL("./src/wallpaper/chain", import.meta.url)), { recursive: true, encoding: "utf8" })
+    .filter((f) => f.endsWith(".ts"))
+    .sort()
+    .map((f) => `wallpaper/chain/${f}`),
 ])
   renderer.update(readFileSync(fileURLToPath(new URL(`./src/${f}`, import.meta.url))))
 // three.js draws the shader and terrain3d layers: a new version can change their pixels.

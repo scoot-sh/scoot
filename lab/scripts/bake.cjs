@@ -1,7 +1,7 @@
 // Shared by the scripts that bake scenes in headless Chromium
-// (wallpapers.cjs and gl-determinism.cjs): launching the browser
-// the way every baked WebP is made, drawing a scene's WebGL layers in the
-// page, and rasterizing the SVG with its grain.
+// (wallpapers.cjs, gl-determinism.cjs and style-check.cjs): launching the
+// browser the way every baked WebP is made, drawing a scene's WebGL layers in
+// the page, and rasterizing the SVG, then its style chain, then its grain.
 
 const path = require("node:path")
 
@@ -22,13 +22,20 @@ function playwright() {
   }
 }
 
-/** The GL renderer as one script for the page (window.scootGl), built by vite in memory. */
-async function glBundle() {
+/** The bundle's default entry: the GL layers' renderer and the style chain's runner. */
+const PAGE_ENTRY = path.join(__dirname, "..", "src", "wallpaper", "chain", "page.ts")
+
+/**
+ * The GL renderer and the style runner as one script for the page
+ * (window.scootGl), built by vite in memory. `entry` swaps the entry (the
+ * style checks bundle their fixture stages with it).
+ */
+async function glBundle(entry = PAGE_ENTRY) {
   const { build } = await import("vite")
   const out = await build({
     configFile: false,
     logLevel: "silent",
-    build: { write: false, minify: false, lib: { entry: path.join(__dirname, "..", "src", "wallpaper", "gl", "draw.ts"), formats: ["iife"], name: "scootGl", fileName: () => "gl.js" } },
+    build: { write: false, minify: false, lib: { entry, formats: ["iife"], name: "scootGl", fileName: () => "gl.js" } },
   })
   const chunks = (Array.isArray(out) ? out : [out]).flatMap((o) => o.output)
   const code = chunks.find((c) => c.type === "chunk")?.code
@@ -45,11 +52,11 @@ async function renderWithGl(ctx, spec, palette, size) {
   const { renderSpec, defaultGeometry, jobKey } = ctx
   const geo = defaultGeometry(1920, 1080)
   let r = renderSpec(spec, palette, geo, size)
+  if ((r.gl.jobs.length || r.style) && !ctx.glLoaded) {
+    await ctx.page.addScriptTag({ content: await glBundle() })
+    ctx.glLoaded = true
+  }
   if (r.gl.jobs.length) {
-    if (!ctx.glLoaded) {
-      await ctx.page.addScriptTag({ content: await glBundle() })
-      ctx.glLoaded = true
-    }
     const bitmaps = new Map()
     for (const job of r.gl.jobs) bitmaps.set(jobKey(job), await ctx.page.evaluate(async (j) => (await window.scootGl.drawJob(j)).url, job))
     r = renderSpec(spec, palette, geo, size, undefined, (job) => bitmaps.get(jobKey(job)) ?? null)
@@ -58,10 +65,14 @@ async function renderWithGl(ctx, spec, palette, size) {
   return r
 }
 
-/** Rasterize an SVG in the page at w x h with the grain baked in: the WebP bytes. */
-async function rasterize(page, svg, w, h, grain, quality = QUALITY) {
+/**
+ * Rasterize an SVG in the page at w x h, run its style chain (a render's
+ * `style`, or null; it needs the bundle in the page, which renderWithGl
+ * loads), and bake the grain in: the WebP bytes.
+ */
+async function rasterize(page, svg, w, h, grain, quality = QUALITY, style = null) {
   const dataUrl = await page.evaluate(
-    async ({ text, w, h, q, amp }) => {
+    async ({ text, w, h, q, amp, style }) => {
       const img = new Image()
       img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(text)
       await img.decode()
@@ -70,6 +81,7 @@ async function rasterize(page, svg, w, h, grain, quality = QUALITY) {
       c.height = h
       const ctx = c.getContext("2d")
       ctx.drawImage(img, 0, 0, w, h)
+      if (style) window.scootGl.styleCanvas(c, style)
       // The grain loop of src/wallpaper/grain.ts (addGrainPixels), inlined
       // because it runs inside the page; keep the two identical.
       if (amp > 0) {
@@ -87,7 +99,7 @@ async function rasterize(page, svg, w, h, grain, quality = QUALITY) {
       }
       return c.toDataURL("image/webp", q)
     },
-    { text: svg, w, h, q: quality, amp: grain * 100 },
+    { text: svg, w, h, q: quality, amp: grain * 100, style },
   )
   return Buffer.from(dataUrl.split(",")[1], "base64")
 }

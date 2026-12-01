@@ -6,8 +6,10 @@
 //   refused at once for the rest of this page session (compose and
 //   generateLook). The paint never refuses: a slow paint raster just
 //   completes, and the cache makes the next load fast;
-// - every bitmap is cached in IndexedDB, keyed by the scene, palette, size
-//   and renderer, so a reload paints the cached bitmap instead of
+// - a scene's style chain runs over the drawn canvas before the grain, and
+//   its time counts toward the ceiling (its passes' first compile does not);
+// - every bitmap is cached in IndexedDB, keyed by the scene (its style chain
+//   included), palette, size and renderer, so a reload paints the cached bitmap instead of
 //   rasterizing. Each IndexedDB call races a short timeout; a store that is
 //   missing, throws, fails or hangs reads as a miss, and after a timeout the
 //   page stops using it for the session.
@@ -17,11 +19,15 @@
 import { addGrainPixels } from "../wallpaper/grain.ts"
 import { specHash } from "../wallpaper/spec.ts"
 import { svgDataUrl } from "../wallpaper/render.ts"
+import type { StyleJob } from "../wallpaper/chain/types.ts"
 
 /** The longest one raster may block the page before its spec is refused, in ms. */
 export const RASTER_CEILING_MS = 2000
 
 export type BitmapType = "image/png" | "image/webp"
+
+/** Runs a style chain over a drawn canvas in place; the ms it blocked (a first compile left out). Throws a sentence when it cannot. */
+export type Styler = (canvas: unknown, job: StyleJob) => { ms: number }
 
 /** What drawing a scene needs from the browser; tests swap it out. */
 export interface RasterBackend {
@@ -31,6 +37,8 @@ export interface RasterBackend {
   decode: (svg: string) => Promise<unknown>
   /** Draw it at w x h and force the draw: the part that blocks the page, and the part timed. */
   draw: (img: unknown, w: number, h: number) => unknown
+  /** Load the style chain's runner (three.js), before any clock starts; absent: styled scenes cannot be drawn. */
+  styler?: () => Promise<Styler>
   /** Add grain and encode. */
   encode: (canvas: unknown, grain: number, type: BitmapType) => Promise<Blob | null>
   url: (blob: Blob) => string
@@ -55,6 +63,10 @@ const browser: RasterBackend = {
     // A one-pixel readback forces the draw, so the timing covers it.
     ctx.getImageData(0, 0, 1, 1)
     return c
+  },
+  styler: async () => {
+    const m = await import("../wallpaper/chain/run.ts")
+    return (canvas, job) => m.styleCanvas(canvas as HTMLCanvasElement, job)
   },
   encode: async (canvas, grain, type) => {
     const c = canvas as HTMLCanvasElement | null
@@ -245,25 +257,44 @@ export interface Raster {
   cached: boolean
 }
 
-/** Draw once, timed. */
-async function draw(svg: string, w: number, h: number): Promise<{ canvas: unknown; ms: number }> {
+/** Draw once, then run the style chain over it, timed; `error` (and no canvas) when the chain cannot run. */
+async function draw(svg: string, w: number, h: number, style: StyleJob | null): Promise<{ canvas: unknown; ms: number; error?: string }> {
   const img = await backend.decode(svg)
+  let styler: Styler | undefined
+  if (style) {
+    try {
+      styler = await backend.styler?.()
+    } catch (e) {
+      return { canvas: null, ms: 0, error: `the style chain could not load: ${String((e as Error)?.message ?? e).slice(0, 160)}` }
+    }
+    if (!styler) return { canvas: null, ms: 0, error: "this page cannot run a style chain" }
+  }
   const t = backend.now()
   const canvas = backend.draw(img, w, h)
-  return { canvas, ms: backend.now() - t }
+  let ms = backend.now() - t
+  if (style && styler && canvas) {
+    try {
+      ms += styler(canvas, style).ms
+    } catch (e) {
+      return { canvas: null, ms, error: `the style chain failed: ${String((e as Error)?.message ?? e).slice(0, 160)}` }
+    }
+  }
+  return { canvas, ms }
 }
 
 /** A cached bitmap, or null (a miss, or no usable cache). */
 export const cachedBitmap = (key: string) => safely(() => store.get(key), null)
 
 /**
- * One bitmap of a scene's SVG at w x h, for the paint: from the cache when
- * it is there, else drawn and cached. The paint never refuses a scene.
+ * One bitmap of a scene's SVG at w x h (its style chain run over it), for
+ * the paint: from the cache when it is there, else drawn and cached. The
+ * paint never refuses a scene; a chain that cannot run gives no bitmap.
  */
-export async function rasterScene(key: string, svg: string, w: number, h: number, grain: number, type: BitmapType): Promise<Raster> {
+export async function rasterScene(key: string, svg: string, w: number, h: number, grain: number, type: BitmapType, style: StyleJob | null = null): Promise<Raster> {
   const hit = await cachedBitmap(key)
   if (hit) return { url: backend.url(hit), ms: 0, cached: true }
-  const d = await draw(svg, w, h)
+  const d = await draw(svg, w, h, style)
+  if (d.error) return { url: null, ms: d.ms, cached: false }
   const blob = await backend.encode(d.canvas, grain, type)
   if (!blob) return { url: null, ms: d.ms, cached: false }
   void safely(() => store.put(key, blob), undefined)
@@ -276,9 +307,20 @@ export async function rasterScene(key: string, svg: string, w: number, h: number
  * null urls when the draw passed RASTER_CEILING_MS (nothing is cached; the
  * caller refuses the spec). `spentMs` is time the scene already blocked the
  * page before this draw (its GL layers' draws), counted toward the ceiling.
+ * The style chain runs before either encode (both bitmaps show it), and its
+ * time counts too; `error` when it cannot run.
  */
-export async function rasterBoth(keys: { live: string; baked: string }, svg: string, w: number, h: number, grain: number, spentMs = 0): Promise<{ live: string | null; baked: string | null; ms: number; slow: boolean }> {
-  const d = await draw(svg, w, h)
+export async function rasterBoth(
+  keys: { live: string; baked: string },
+  svg: string,
+  w: number,
+  h: number,
+  grain: number,
+  spentMs = 0,
+  style: StyleJob | null = null,
+): Promise<{ live: string | null; baked: string | null; ms: number; slow: boolean; error?: string }> {
+  const d = await draw(svg, w, h, style)
+  if (d.error) return { live: null, baked: null, ms: d.ms, slow: false, error: d.error }
   if (d.ms + spentMs > RASTER_CEILING_MS) return { live: null, baked: null, ms: d.ms, slow: true }
   const live = await backend.encode(d.canvas, 0, "image/png")
   // The grain pass changes the canvas, so it runs after the clean encode.

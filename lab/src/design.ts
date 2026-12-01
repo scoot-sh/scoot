@@ -30,6 +30,7 @@ import { validateLook } from "./tokens/validate"
 import { svgDataUrl } from "./wallpaper/render.ts"
 import { addGrainPixels, GRAIN_SEED, sceneHash } from "./wallpaper/grain.ts"
 import { LIMITS, specFile, specHash, usesGl, validateSpec, type SceneSpec } from "./wallpaper/spec.ts"
+import { styleRaster } from "./wallpaper/chain/validate.ts"
 
 type Fail = { ok: false; error: string; errors?: string[] }
 const fail = (error: string, errors?: string[]): Fail => (errors ? { ok: false, error, errors } : { ok: false, error })
@@ -757,7 +758,8 @@ export async function wallpaperFile(opts: WallpaperOptions = {}): Promise<Wallpa
  * WebP at the output size is the bitmap the page already baked (or cached):
  * no raster. Any other size or type rasterizes once, and is refused when the
  * scene's cost scaled by its pixels passes the raster budget (a 3840-wide
- * export costs 4x the 1080p estimate); the grain runs in strips between
+ * export costs 4x the 1080p estimate, and its style chain's taps grow with
+ * the width too); the grain runs in strips between
  * frames, and the encode (toBlob) runs off the main thread.
  */
 async function makeFile(t: Theme, spec: SceneSpec | undefined, w: number, h: number, type: "webp" | "png"): Promise<{ ok: true; mime: string; base64: string } | Fail> {
@@ -768,7 +770,9 @@ async function makeFile(t: Theme, spec: SceneSpec | undefined, w: number, h: num
     if (!v.spec) return fail("the scene spec was refused", v.errors)
     if (w === out.w && h === out.h && type === "webp") blob = await bakedWebp(t, v.spec)
     if (!blob) {
-      const cost = (v.raster * (w * h)) / (1920 * 1080)
+      // A style chain's kernels are in design px: at a wider output each pixel takes more taps.
+      const style = v.spec.style ?? []
+      const cost = ((v.raster - styleRaster(style, 1) + styleRaster(style, w / 1920)) * (w * h)) / (1920 * 1080)
       if (cost > LIMITS.raster)
         return fail(
           `too slow to rasterize at ${w}x${h}: the scene costs about ${cost.toFixed(1)} passes at that size (${v.raster} at 1920x1080, scaled by its pixels), over the ${LIMITS.raster}-pass budget; export the ${out.w}-wide WebP, a smaller width, or simplify the scene`,
@@ -780,6 +784,16 @@ async function makeFile(t: Theme, spec: SceneSpec | undefined, w: number, h: num
       if (r.gl.pending.length) return fail("needs a browser")
       const c = await drawTo(await loadImage(svgDataUrl(r.svg)), w, h)
       if (!c) return fail("no 2d context")
+      if (r.style) {
+        const style = r.style
+        const run = await import("./wallpaper/chain/run.ts").catch(() => null)
+        if (!run) return fail("the style chain could not load")
+        try {
+          run.styleCanvas(c, style)
+        } catch (e) {
+          return fail(`the style chain failed: ${clip(String((e as Error)?.message ?? e), 160)}`)
+        }
+      }
       await grainInStrips(c, r.grain)
       blob = await toBlob(c, type)
     }

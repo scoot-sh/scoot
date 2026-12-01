@@ -1,15 +1,21 @@
 #!/usr/bin/env node
 // Check that scenes bake to the same bytes every time, those with WebGL
-// layers (shader, terrain3d) or filter layers (duotone, pixelate, outline)
-// above all: each scene under each look is rendered twice in one
-// browser and once more in a fresh one, and compared at three points: each
-// GL layer's raw RGBA (a 64-bit hash), its encoded bitmap (SHA-256), and the
-// final WebP (SHA-256).
+// layers (shader, terrain3d), filter layers (duotone, pixelate, outline) or
+// a style chain above all: each scene under each look is rendered twice in
+// one browser and once more in a fresh one, and compared at three points:
+// each GL layer's raw RGBA (a 64-bit hash), its encoded bitmap (SHA-256),
+// and the final WebP (SHA-256), which includes the style chain's output.
 // Not run in CI (it needs a browser); run it after touching
-// src/wallpaper/gl/, src/wallpaper/filters.ts or the scenes, and before
-// re-baking a shipped WebP.
+// src/wallpaper/gl/, src/wallpaper/chain/, src/wallpaper/filters.ts or the
+// scenes, and before re-baking a shipped WebP.
 //
-//   NODE_PATH=/path/to/node_modules node scripts/gl-determinism.cjs [scene ...] [--looks afterglow,linen] [--size 1920x1080]
+//   NODE_PATH=/path/to/node_modules node scripts/gl-determinism.cjs [scene ...] [--looks afterglow,linen] [--size 1920x1080] [--styles]
+//
+// --styles  also checks each scene with a style chain of the test-only
+//           fixture stages (tests/chain/fixture-stages.ts: merged point-wise
+//           stages, a two-pass box blur, a half-scale round trip, a region,
+//           seeded noise) appended, as `<scene> +chain`. No shipped stage
+//           exists yet; this proves the runner itself is deterministic.
 //
 // Scenes default to every library scene (src/scenes/*.scene.json); a name
 // that is a look (../looks/<name>) checks that look's own scene. The browser
@@ -21,6 +27,20 @@ const crypto = require("node:crypto")
 const fs = require("node:fs")
 const path = require("node:path")
 const { glBundle, launch, paletteOf, rasterize } = require("./bake.cjs")
+
+const FIXTURE_PAGE = path.join(__dirname, "..", "tests", "chain", "fixture-page.ts")
+// The chain --styles appends: every fixture kind, in class order, noise
+// included (so the spec's grain goes to 0). A scene it would put over the
+// raster budget gets the point-wise part only.
+const CHAIN = [
+  { type: "tint", color: "accent", strength: 0.25 },
+  { type: "invert", amount: 1, mix: 0.15, region: { top: "bar", bottom: "horizon", feather: 40 } },
+  { type: "boxblur", radius: 2 },
+  { type: "halfsoft", mix: 0.5 },
+  { type: "posterize", levels: 12 },
+  { type: "speckle", amount: 0.06 },
+]
+const CHAIN_CHEAP = CHAIN.filter((s) => s.type !== "boxblur" && s.type !== "halfsoft")
 
 const LOOKS = path.join(__dirname, "..", "..", "looks")
 const SCENES = path.join(__dirname, "..", "src", "scenes")
@@ -34,6 +54,7 @@ async function main() {
   }
   const looks = (valueOf("--looks") ?? "afterglow,linen").split(",").filter(Boolean)
   const [w, h] = (valueOf("--size") ?? "1920x1080").split("x").map(Number)
+  const styles = args.includes("--styles")
   const flagValues = new Set(["--looks", "--size"].map(valueOf).filter(Boolean))
   const names = args.filter((a) => !a.startsWith("--") && !flagValues.has(a))
   const library = fs.readdirSync(SCENES).filter((f) => f.endsWith(".scene.json")).map((f) => f.replace(/\.scene\.json$/, ""))
@@ -43,13 +64,28 @@ async function main() {
   const { renderSpec, defaultGeometry } = await import("../src/wallpaper/render.ts")
   const { derivePalette } = await import("../src/wallpaper/palette.ts")
   const { jobKey } = await import("../src/wallpaper/gl/jobs.ts")
-  const bundle = await glBundle()
+  if (styles) (await import("../tests/chain/fixture-stages.ts")).registerFixtureStages()
+  const bundle = await glBundle(styles ? FIXTURE_PAGE : undefined)
+  const SUFFIX = " +chain"
   const specOf = (name) => {
-    const file = library.includes(name) ? path.join(SCENES, `${name}.scene.json`) : path.join(LOOKS, name, "wallpaper.scene.json")
-    const v = validateSpec(fs.readFileSync(file, "utf8"))
+    const base = name.endsWith(SUFFIX) ? name.slice(0, -SUFFIX.length) : name
+    const file = library.includes(base) ? path.join(SCENES, `${base}.scene.json`) : path.join(LOOKS, base, "wallpaper.scene.json")
+    const raw = JSON.parse(fs.readFileSync(file, "utf8"))
+    let v = validateSpec(raw)
+    if (v.spec && base !== name) {
+      v = validateSpec({ ...raw, grain: 0, style: CHAIN })
+      if (!v.spec) v = validateSpec({ ...raw, grain: 0, style: CHAIN_CHEAP })
+      if (!v.spec) return null
+    }
     if (!v.spec) throw new Error(`${name}: ${v.errors.join("; ")}`)
     return v.spec
   }
+  if (styles)
+    for (const s of [...scenes]) {
+      // A scene already at the raster budget has no room for a chain.
+      if (specOf(s + SUFFIX)) scenes.push(s + SUFFIX)
+      else console.log(`skipped  ${s}${SUFFIX}: the scene leaves no room in the raster budget for even the point-wise chain`)
+    }
   const paletteFor = (look) => paletteOf(derivePalette, parse(fs.readFileSync(path.join(LOOKS, look, "look.toml"), "utf8")))
 
   // One pass: every scene under every look, in one browser.
@@ -82,7 +118,8 @@ async function main() {
         }
         const r = renderSpec(spec, palette, geo, { w, h }, undefined, (job) => bitmaps.get(jobKey(job)) ?? null)
         if (r.errors.length || r.gl.pending.length) throw new Error(`${scene} under ${look}: ${r.errors.join("; ") || "pending GL layers"}`)
-        out.set(`${scene} @ ${look}`, { layers, webp: sha(await rasterize(page, r.svg, w, h, r.grain)) })
+        const chain = r.style ? r.style.stages.map((s) => s.type).join(",") : null
+        out.set(`${scene} @ ${look}`, { layers, chain, webp: sha(await rasterize(page, r.svg, w, h, r.grain, undefined, r.style)) })
       }
     return out
   }
@@ -104,7 +141,7 @@ async function main() {
   for (const [key, ra] of a) {
     const same = [b.get(key), c.get(key)].every((r) => JSON.stringify(r) === JSON.stringify(ra))
     if (!same) bad++
-    const gl = ra.layers.map((l) => `${l.kind} rgba ${l.pixels} bitmap ${l.bitmap}`).join(", ") || "no GL layers"
+    const gl = (ra.layers.map((l) => `${l.kind} rgba ${l.pixels} bitmap ${l.bitmap}`).join(", ") || "no GL layers") + (ra.chain ? `; chain ${ra.chain}` : "")
     console.log(`${same ? "same" : "DIFFERENT"}  ${key} (${w}x${h}): ${gl}; webp ${ra.webp}`)
     if (!same) console.log(`  same browser: ${JSON.stringify(b.get(key))}\n  fresh browser: ${JSON.stringify(c.get(key))}`)
   }

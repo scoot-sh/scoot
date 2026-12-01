@@ -20,6 +20,9 @@ import { ROLES, type ColorRef, type Role } from "./palette.ts"
 import { clip } from "../clip.ts"
 import { COST } from "./cost.ts"
 import { PROGRAM_EVALS, PROGRAM_HELP, PROGRAMS } from "./gl/programs.ts"
+import { STYLE_LIMITS, validateStyle } from "./chain/validate.ts"
+import { describeStyles, styleSchema } from "./chain/describe.ts"
+import type { StyleStage } from "./chain/types.ts"
 
 export { COST }
 
@@ -45,6 +48,9 @@ export const LIMITS = {
   wraps: 3,
   /** Estimated raster cost, in full-canvas filter passes (see cost.ts): eight full-canvas blurs and the canvas fit. */
   raster: 8.5,
+  /** Stages in a style chain, and its shader passes after merging (chain/validate.ts). */
+  styles: STYLE_LIMITS.styles,
+  stylePasses: STYLE_LIMITS.stylePasses,
   errors: 40,
 } as const
 
@@ -95,6 +101,12 @@ export interface SceneSpec {
   /** Roles pinned to a hex color: they stop following the look. */
   pin: Partial<Record<Role, string>>
   layers: Layer[]
+  /**
+   * Post-process styles over the raster, in order (chain/). Absent when the
+   * spec has none (an empty array normalizes to absent), so a spec without
+   * one keeps its hash and its file name.
+   */
+  style?: StyleStage[]
 }
 
 /** Where a scene's focal subject sits: the third of the output the `focus` anchor resolves to. */
@@ -103,7 +115,7 @@ export const COMPOSITIONS: readonly SceneComposition[] = ["left", "center", "rig
 const COMPOSITION_HELP =
   'which third of the output the focal subject sits in, where the focus anchor resolves: "right" (the default; the side scoot\'s first columns leave open), "left" (shows on an empty workspace, covered once the first window opens) or "center" (shows on an empty workspace; the first window covers about half of it)'
 
-const TOP_KEYS = ["version", "name", "description", "seed", "grain", "horizon", "composition", "pin", "layers"]
+const TOP_KEYS = ["version", "name", "description", "seed", "grain", "horizon", "composition", "pin", "layers", "style"]
 const BAD_KEYS = new Set(["__proto__", "constructor", "prototype"])
 const ANCHORS = ["focus", "horizon", "bar"]
 const HEX = /^#[0-9a-fA-F]{6}$/
@@ -304,23 +316,25 @@ export function validateSpec(input: unknown): SpecResult {
   if (water > LIMITS.water) err("layers", `at most ${LIMITS.water} water layers (each mirror copies every layer before it)`)
   if (wraps > LIMITS.wraps) err("layers", `at most ${LIMITS.wraps} duotone, pixelate or outline layers (each redraws everything below it through a filter)`)
   if (gl > LIMITS.gl) err("layers", `at most ${LIMITS.gl} shader or terrain3d layers (each draws a WebGL bitmap the size of the output)`)
-  const raster = Math.round((cost + COST.base) * 100) / 100
+  const style = validateStyle(raw.style, { grain, grainSet: raw.grain !== undefined, check: checkParam, err })
+  const raster = Math.round((cost + COST.base + style.cost) * 100) / 100
   if (raster > LIMITS.raster)
     err(
       "layers",
-      `too slow to rasterize: about ${raster.toFixed(1)} full-canvas filter passes, the budget is ${LIMITS.raster} (fewer or smaller layers: blur, shadow and texture filters cost most, then masks such as a pattern's fade or a sun's bands, then gradients and patterns over the whole canvas; or put water before them: a mirror doubles everything above it)`,
+      `too slow to rasterize: about ${raster.toFixed(1)} full-canvas filter passes${style.cost ? ` (the style chain ${style.cost.toFixed(1)} of them)` : ""}, the budget is ${LIMITS.raster} (fewer or smaller layers: blur, shadow and texture filters cost most, then masks such as a pattern's fade or a sun's bands, then gradients and patterns over the whole canvas; or put water before them: a mirror doubles everything above it)`,
     )
   if (errors.length) return { spec: null, errors, elements: Math.round(elements), raster }
   const spec: SceneSpec = { version: 1, seed: seed as number, grain: grain as number, horizon: horizon as number, pin, layers }
   if (composition !== undefined) spec.composition = composition as SceneComposition
+  if (style.stages.length) spec.style = style.stages
   if (typeof raw.name === "string") spec.name = raw.name
   if (typeof raw.description === "string") spec.description = raw.description
   return { spec, errors: [], elements: Math.round(elements), raster }
 }
 
-/** Whether a (normalized) scene has a WebGL layer (shader, terrain3d): it needs WebGL2 to draw. */
+/** Whether a (normalized) scene draws with WebGL2: a WebGL layer (shader, terrain3d) or a style chain. */
 export function usesGl(spec: SceneSpec): boolean {
-  return spec.layers.some((l) => PRIMITIVE_BY_TYPE.get(l.type)?.gl === true)
+  return !!spec.style?.length || spec.layers.some((l) => PRIMITIVE_BY_TYPE.get(l.type)?.gl === true)
 }
 
 /**
@@ -421,6 +435,7 @@ export function sceneJsonSchema(): object {
           })),
         },
       },
+      style: styleSchema(paramSchema),
     },
   }
 }
@@ -437,6 +452,7 @@ export function describeCatalog() {
     composition: `Top-level "composition": ${COMPOSITION_HELP}. Put the subject at x: "focus" and lay the other layers out around it (mirror counterweights to the other side), so changing the side keeps the picture balanced. lab_critique reports which default layouts hide each subject.`,
     canvas: "Design space is 1920 px wide, height by the output's aspect; px params are in that space and scale with the output.",
     colors: 'A color is a role name, or { "mix": [role, role], "t": 0..1 }. Roles derive from the look, so the scene re-themes; `pin` fixes a role to a hex.',
+    styleChain: describeStyles(),
     programs: Object.fromEntries(PROGRAMS.map((p) => [p, { help: PROGRAM_HELP[p], evals: PROGRAM_EVALS[p] }])),
     order: "Layers paint in order, back to front. ridges, lowpoly and dunes publish lines that later forest, cypresses, building and linework layers use (on: land, line). water mirrors everything above it; shadowed shadows the previous layer. duotone, pixelate and outline are filters (wraps: true): each transforms every layer before it, WebGL layers included, and layers after it draw on top unchanged.",
     filters: `duotone, pixelate and outline recolor, pixelate or trace everything listed before them (at most ${LIMITS.wraps} per scene; they nest). A ramp of roles (duotone, pixelate) is ordered dark to light by the look's own lightness when it renders, so a scene keeps its tones under a light and a dark look; low and high pick the luma range the ramp spans (raise low and lower high when a scene uses only part of the ramp), invert turns it over. pixelate's cell is rounded to whole output pixels, so cells stay square and sharp at every size. Raster cost: duotone ${COST.duotone}, pixelate ${COST.pixelate} plus ${COST.pixelateSmooth} with smooth above 0, outline ${COST.outline} plus ${COST.outlineWeight} per px of weight, each plus an offscreen group (${COST.layer}); a linework stroke ${COST.stroke} per px of width per line or hatch line.`,

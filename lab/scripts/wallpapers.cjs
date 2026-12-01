@@ -73,7 +73,7 @@ async function main() {
         const [w, h] = SHIP
         const r = await renderWithGl(ctx, v.spec, paletteOf(derivePalette, readLook(name)), { w, h })
         if (r.errors.length) throw new Error(`${scene} under ${name}: ${r.errors.join("; ")}`)
-        const buf = await rasterize(page, r.svg, w, h, r.grain)
+        const buf = await rasterize(page, r.svg, w, h, r.grain, undefined, r.style)
         fs.writeFileSync(path.join(scenesDir, `${scene}-${name}.webp`), buf)
         console.log(`${scene} under ${name}: ${w}x${h} ${(buf.length / 1024).toFixed(0)} KiB (${Date.now() - t0} ms, ${r.gl.jobs.length} GL layer(s))`)
       }
@@ -97,7 +97,7 @@ async function main() {
       if (r.errors.length) throw new Error(`${name}: ${r.errors.join("; ")}`)
       const shipped = w === SHIP[0] && h === SHIP[1]
       if (writeSvg && shipped) fs.writeFileSync(path.join(dir, "wallpaper.svg"), r.svg)
-      const buf = await rasterize(page, r.svg, w, h, r.grain)
+      const buf = await rasterize(page, r.svg, w, h, r.grain, undefined, r.style)
       const out = shipped ? path.join(dir, "wallpaper.webp") : path.join(sizesDir, `${name}-${w}x${h}.webp`)
       if (!shipped) fs.mkdirSync(sizesDir, { recursive: true })
       fs.writeFileSync(out, buf)

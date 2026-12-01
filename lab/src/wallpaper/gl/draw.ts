@@ -55,8 +55,8 @@ function dropRenderer() {
   renderer = null
 }
 
-/** The shared renderer, made on first use; throws a sentence when the browser has no WebGL2. */
-function getRenderer(): WebGLRenderer {
+/** The shared renderer (the GL layers' and the style chain's, chain/run.ts), made on first use; throws a sentence when the browser has no WebGL2. */
+export function getRenderer(): WebGLRenderer {
   if (renderer && !lost) return renderer
   dropRenderer()
   lost = false
@@ -64,7 +64,7 @@ function getRenderer(): WebGLRenderer {
   canvas.width = 1
   canvas.height = 1
   const probe = canvas.getContext("webgl2", { alpha: true, antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: true, powerPreference: "low-power" })
-  if (!probe) throw new Error("this browser has no WebGL2 (shader and terrain3d layers need it)")
+  if (!probe) throw new Error("this browser has no WebGL2 (shader and terrain3d layers and style chains need it)")
   canvas.addEventListener("webglcontextlost", (e) => {
     e.preventDefault()
     lost = true
