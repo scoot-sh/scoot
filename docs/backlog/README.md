@@ -323,6 +323,7 @@ falsify. Read `flexwm` there as `scoot`.
 - [Pin idle-notify activity on the pinch and hold paths](./resolved/gesture-idle-notify-test-done.md) — RESOLVED 2026-11-06: a real `ext_idle_notifier_v1` client watches the seat; a pinch or hold begin must resume it, and both tests fail with `announce_activity()` removed
 - [Pin idle-notify activity on the remaining gesture paths](./testing/gesture-idle-notify-update-end-swipe.md) — pinch update/end, hold end and swipe are unpinned (low, filed 2026-11-07, #967 review)
 - [Run the photo wallpaper contrast set in CI](./testing/photo-contrast-ci.md) (low, filed 2026-11-30): `lab/scripts/photo-contrast.mjs` runs by hand only; needs cached photos and a headless session per look
+- [CI wall-clock: the speed-ups left after #1018](./testing/ci-wall-clock-followups.md) (medium, filed 2026-12-01): 7 GB cache restored by five jobs, serial scootbar module loop, a nightly that reruns a green HEAD
 - [look_leaves_cli editor_signals_are_really_delivered flakes on macOS under load](./testing/editor-signals-test-flake.md) (low, filed 2026-11-07): fails on about a third of full-suite runs on macOS, also on clean main; passes alone
 - [Session launcher harness T23 reads env-at-graphical before it exists](./resolved/session-test-t23-race-done.md) — RESOLVED 2026-11-06 (`wait_graphical` gate plus an atomic publish in the fake systemctl; T1, T3 and T23)
 - [Pin the look auto vanished-executable refusal](./resolved/look-auto-deleted-exe-test-done.md) — RESOLVED 2026-11-07: the check is now `unit_exe`; a missing and a `(deleted)` path are refused, and both tests fail with the check removed
@@ -419,6 +420,7 @@ The bar's three children are in [scootbar's backlog](../scootbar/backlog/README.
 - [Stylix becomes a synthesized `stylix` look instead of a layer above the look](./resolved/look-stylix-source-done.md) (high, breaking) — RESOLVED 2026-10-16
 - [GTK, libadwaita, Qt, cursor and fonts follow a swap through dconf and the portal](./resolved/look-toolkit-live-done.md) (medium) — RESOLVED 2026-10-15
 - [Qt palette under the Adwaita style ignores the look (measured)](./packaging/qt-adwaita-palette.md) (low)
+- [ReGreet on GPU-less systems: set `GDK_DISABLE=gl,vulkan`](./packaging/regreet-gdk-disable.md) (medium, filed 2026-12-01): about 0.5 GiB to 170 MiB RSS at the login screen
 - [Skip every udiskie keyring test, not two](./resolved/udiskie-skip-all-keyring-tests-done.md) — RESOLVED 2026-10-24: the shared udiskie default skips the whole of `test_keyutils.py` and `test_cache.py` (`TestPasswordCache` included), so Docker's default seccomp EPERM no longer fails the check
 - [bump-downstream resolves tags via prefix glob; query the exact ref and peel](./resolved/bump-downstream-exact-ref-done.md) — RESOLVED 2026-10-24: the resolve queries the exact ref plus its peel, with an offline test that fails on the old glob
 - [Bump the nixpkgs pin past the eMudhra/Comodo CA mitigation](./resolved/nixpkgs-pin-ca-mitigation-done.md) (low) — RESOLVED 2026-10-21
@@ -475,6 +477,7 @@ The bar's three children are in [scootbar's backlog](../scootbar/backlog/README.
 - [Scene pipeline capabilities: determinism harness, critique loop, camera solver, bake budgets, variants, aspects, CC0 intake](./core/scene-pipeline-capabilities.md) — medium, filed 2026-12-01: GL determinism is not in CI, agents cannot preview or sweep, one scene is one wallpaper
 - [Wallpaper nature and atmosphere: sea, clouds, terrain light, fog, aurora, deep sky](./core/wallpaper-nature-atmosphere.md) — medium, filed 2026-12-01: no GL layer draws lit water, clouds, mist or hour light; `caustics` removed for its license
 - [Wallpaper and look picker: a scootui popup over a blurred backdrop](./core/wallpaper-look-picker.md) — medium, filed 2026-12-01: the look picker is a plain list and there is no wallpaper picker
+- [Look picker follow-ups: 4K repaint cache, backdrop key, stalls, retired lenders](./core/picker-followups.md) — low, filed 2026-12-01: deferred findings from the review of #1050
 - [App colors: name Flatpak ids in KNOWN_HUES](./core/known-hues-flatpak-ids.md) — low, filed 2026-11-30: com.spotify.Client keys as "Client"; look up the whole id first
 - [Restyle the docs site in the shared design language](./core/site-redesign.md) — low, filed 2026-11-29: keep Astro/Starlight, theme it from tokens generated from the looks, serve the lab at /lab
 - [Native scene renderer (Rust, tiny-skia) so `scoot look new` can generate wallpapers](./core/native-scene-renderer.md) — low, filed 2026-11-30: scene specs (and the lab's shader and terrain3d layers) render only in the lab's Chromium today; scoot loads the baked WebP

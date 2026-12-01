@@ -14,6 +14,7 @@ const POS: Record<string, { left?: number; right?: number; top?: number; bottom?
   launcher: { right: 16, bottom: 16 },
   popups: { right: 16, bottom: 88 },
   notifications: { right: 16, bottom: 52 },
+  lock: { left: 16, bottom: 16 },
 }
 const groups = computed(() => {
   const out: { surface: string; ids: string[] }[] = []
@@ -22,7 +23,10 @@ const groups = computed(() => {
     const g = GAP_BY_ID.get(id)
     if (!g) continue
     for (const s of g.surfaces) {
+      // The lock covers the desktop: only its own gaps are badged under it.
+      if (state.surfaces.lock !== (s === "lock")) continue
       const visible =
+        s === "lock" ||
         (s === "launcher" && state.surfaces.launcher) ||
         (s === "popups" && state.surfaces.popup) ||
         (s === "notifications" && state.surfaces.notifications) ||

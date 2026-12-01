@@ -391,11 +391,11 @@ describe("greeter sizes (ux-brief §1-2)", () => {
     expect(editorialX(0)).toBe(0)
   })
 
-  it("sets the text opposite the subject, and falls back to the hero for a centered, absent or narrow composition", () => {
+  it("sets the text opposite the subject (an absent composition is the spec's default, right), and falls back to the hero for a centered or narrow one", () => {
     expect(editorialSide("right", 1920, 1080)).toBe("left")
     expect(editorialSide("left", 1920, 1080)).toBe("right")
     expect(editorialSide("center", 1920, 1080)).toBe("center")
-    expect(editorialSide(undefined, 1920, 1080)).toBe("center")
+    expect(editorialSide(undefined, 1920, 1080)).toBe("left")
     expect(editorialSide("right", 1080, 1920)).toBe("center")
     expect(editorialSide("right", 1200, 1000)).toBe("center")
     expect(editorialSide("right", 1920, 0)).toBe("center")

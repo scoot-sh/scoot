@@ -80,7 +80,7 @@ Measured baselines (all aarch64, Asahi M2 or dev VM):
 |---|---|---|---|---|---|
 | Notifications | lean mako + `scoot-notify-sync` (busctl + jq feed) | 183.4 MiB (stock mako: 357.4 MiB) | 53.3 MiB | 9.3 MB empty, plus an 11.4 MB feed tree. Stock mako 1.11.0, idle: 9,424 kB RSS, 7,332 kB PSS, 1 thread, 8 fds | 0 wakeups/60 s idle (`desktop-notifications-done.md`, Decisions; stock re-measured by the #579 review) |
 | Launcher | fuzzel via `scoot-launcher` | 152.4 MiB | 41.7 MiB | ~22 MB open with icons, 0 closed. fuzzel 1.14.1 open, empty `$HOME`: 18,944 kB RSS, 15,951 kB PSS, 17 threads | first frame 57/50/52 ms (`desktop-launcher-done.md`, Resolution) |
-| Greeter | ReGreet 0.5.0 (GTK4, GStreamer, AccountsService) in `dbus-run-session cage` | ReGreet 956.7 MiB; ReGreet ∪ cage 1,018.5 MiB (307 paths). cage stays the host (380.2 MiB), so **the most scootgreet can remove is 638.4 MiB** (166 paths), before subtracting what the profile already carries. Package unions only: no greetd, dbus or accounts-daemon | not measured (`greet-baseline`) | not measured (`greet-baseline`) | nixpkgs `regreet` build inputs: `accountsservice dbus glib gtk4 gst_all_1.{gstreamer,gst-plugins-good,gst-plugins-base} pango librsvg libseccomp` |
+| Greeter | ReGreet 0.5.0 (GTK4, GStreamer, AccountsService) in `dbus-run-session cage` | ReGreet 908.8 MiB; ReGreet ∪ cage 967.1 MiB (304 paths); ReGreet beyond cage 624.6 MiB (x86_64, nixpkgs `78cc855f`; `greet-baseline`) | **11.3 MiB** (the `regreet` package alone; 30.6 MiB net for the whole system) | regreet 99–201 MiB on cairo, 488–537 MiB when Mesa is loadable (GPU-less NixOS); cage 18 MiB; portals and buses about 63 MiB more | nixpkgs `regreet` build inputs: `accountsservice dbus glib gtk4 gst_all_1.{gstreamer,gst-plugins-good,gst-plugins-base} pango librsvg libseccomp` |
 
 The figures added in the #579 review were measured on the M2 at the pinned nixpkgs
 (`8ce4ef6c`): under `scoot --headless` with a fresh `XDG_RUNTIME_DIR` and `HOME`, sampled after
@@ -658,7 +658,7 @@ Ordered by what unblocks what, and by risk. **Nothing is extracted until a gate 
      and [`scootui-text-shaping-spike`](../../docs/scootbar/backlog/resolved/scootui-text-shaping-spike-done.md)
      (NO-GO, measured 2026-10-18),
      which decide the two choices that are expensive to reverse;
-   - [`greet-baseline`](../../docs/scootbar/backlog/greet-baseline.md), measurement only;
+   - [`greet-baseline`](../../docs/scootbar/backlog/resolved/greet-baseline-done.md), measurement only;
    - the core ticket [`layer-shell-default-output`](../../docs/backlog/core/layer-shell-default-output.md),
      which fixes mako and fuzzel today.
 2. **The gates, out of the workspace, on the go-ahead.** Each is a prototype that `#[path]`-includes scootbar's
@@ -666,7 +666,7 @@ Ordered by what unblocks what, and by risk. **Nothing is extracted until a gate 
    refactor:
    - [`notify-prototype`](../../docs/scootbar/backlog/resolved/notify-prototype-done.md) can start at once;
    - [`launch-prototype`](../../docs/scootbar/backlog/resolved/launch-prototype-done.md) (GO, measured 2026-10-18) and
-     [`greet-prototype`](../../docs/scootbar/backlog/greet-prototype.md) follow the keyboard
+     [`greet-prototype`](../../docs/scootbar/backlog/resolved/greet-prototype-done.md) follow the keyboard
      spike.
 
    All three wait on the maintainer's go-ahead.
@@ -769,7 +769,9 @@ Only the items that are the maintainer's call are asked. The rest are recorded a
 
 1. **Go-ahead and queue.** The gated work is blocked on it.
    **Given 2026-10-17 for `scootlaunch` and `scootnotify`** (the maintainer asked for both, launcher
-   first); the `scootgreet` tickets stay gated.
+   first), and **2026-12-01 for `scootgreet`**. The `greet-prototype` gate came back no on its
+   written weight criterion, and the maintainer directed the epic be built through
+   `greet-default-flip` regardless ([greet-prototype](../../docs/scootbar/backlog/resolved/greet-prototype-done.md)).
    *Recommend:*
    - start now: the two spikes, `greet-baseline`, and `layer-shell-default-output`. The last is
      unblocked in this PR because it helps mako and fuzzel today;
@@ -803,17 +805,21 @@ Only the items that are the maintainer's call are asked. The rest are recorded a
    The repo's own call sites are pinned to the supported set, and the opt-in period is when a
    user's personal scripts surface. The alternative is warn-and-ignore for flags that take no
    value.
-9. **(d) scootlock or scootgreet first** (they share the widget set). *Recommend:* decide on
-   `greet-baseline`'s number, not now.
-   - The most scootgreet can remove is what ReGreet adds beyond cage: 638.4 MiB (166 paths),
-     because cage stays the host (cage alone is 380.2 MiB; #579 re-review, pinned nixpkgs). The
-     real saving is that figure minus the GTK and GStreamer libraries the installed desktop
-     profile already carries, and it may be much smaller.
+9. **(d) scootlock or scootgreet first** (they share the widget set). **Settled 2026-12-01:
+   both, in parallel.** The maintainer directed that scootgreet be built through
+   `greet-default-flip`, which overrides the rule below for scootgreet. The lock screen's auth
+   components are being built in another session (PRs #1040 and #1041), and scootgreet
+   composes the same components. The rule and its measured inputs stay as the record of why
+   the written gate said no ([greet-prototype](../../docs/scootbar/backlog/resolved/greet-prototype-done.md)).
+   - Measured by `greet-baseline` (2026-12-01): ReGreet adds 624.6 MiB beyond cage at the package
+     level, but only **11.3 MiB over the installed desktop profile** (the `regreet` package
+     alone), and the whole system shrinks by 30.6 MiB net without it.
    - scootlock's incumbent (swaylock) is already small, but a lock screen is used many times a
      day.
    - The rule: **scootgreet first** if its marginal saving over the installed profile is at least
      about 300 MiB, or if the scoot-iso image is still over its size cap. That is the
-     `greet-prototype` go condition. **Otherwise scootlock first**, or neither.
+     `greet-prototype` go condition. **Otherwise scootlock first**, or neither. (Overridden
+     for scootgreet by the 2026-12-01 direction above.)
    - The computer-use half of the greeter, a headless login, does not wait on either: it is
      [`greet-headless-login`](../../docs/scootbar/backlog/greet-headless-login.md), a candidate
      early ticket.
@@ -845,9 +851,8 @@ These were found by the #579 review and are deliberately not done here, each wit
   the hazard with no tooling change. A status would need its own PR with tests.
 - **The bar's `scootbg` copy of `print.rs`** stays until scootbg is moved onto the shared crates,
   which is a later ticket behind scootbg's release gate.
-- **A message catalog for UI strings** (greeter and notifications). v1 is English, stated as a
-  regression risk in [scootgreet.md](scootgreet.md#what-the-screen-offers). Whether ReGreet
-  localizes is unverified.
+- **A message catalog for UI strings** (greeter and notifications). v1 is English. For the
+  greeter that is no regression: ReGreet 0.5.0's labels are English too (`greet-baseline`).
 - **RTL caret and bidi in the launcher's entry**: v1 states it. IME is a follow-up (fuzzel has
   none, so there is no regression).
 - **Greeter screen blanking:** cage has no output-power support. Stated, not solved.

@@ -50,7 +50,11 @@ is the authority.
   with every module kind and its popups, scootlaunch, a scootnotify stack and
   its notification center (`lab.setCenter({ open, variant, dnd, collapsed,
   focus, empty })`; the bell is placed on the example bar while it is on), the
-  wob OSD and the swaylock-effects lock screen. Geometry follows the Rust
+  wob OSD and scootlock's lock screen (`lab.setLock({ open, variant, state,
+  chars, message, caps, layout, lockoutSeconds, checkingMs, output, user })`:
+  the editorial default, with its hero fallback, and the card and column
+  variants; each field state; other outputs; aspirational mode only, native
+  mode shows the swaylock-effects lock that ships). Geometry follows the Rust
   sources (`scoot-core` layout math, `scootlaunch/src/layout.rs`,
   `scootnotify/src/view/layout.rs`, `scootui/src/popup/layout.rs`). The
   **Greeter** surface replaces the desktop with scootgreet's login screen,
@@ -66,7 +70,9 @@ is the authority.
 - **Keyboard** (Alt stands in for Super): Alt+h/l focus column, Alt+j/k focus
   window, Alt+Shift+h/l move column, Alt+1–9 workspace, Alt+r cycle width,
   Alt+Return terminal, Alt+q close, Alt+d launcher, Alt+Shift+t next look,
-  Alt+Esc lock, Esc closes the launcher, popup, lock or greeter.
+  Alt+Esc lock (scootlock's mock; set its state with `lab.setLock`). Esc backs
+  out of the greeter first (its power confirm, its session popup, then the
+  greeter), else closes the launcher, popup or lock.
 
 ## The fidelity gate
 
@@ -134,6 +140,7 @@ in a browser with WebMCP (`document.modelContext`), as tools:
   | `lab.setCenter({ open?, variant?, dnd?, collapsed?, focus?, empty? })` | the notification center mock: open it, `"sheet"` (native) or `"cards"`, do-not-disturb, collapsed apps, the focused row (an entry key, an app, `"clear"` or null), the empty state |
   | `lab.setGreeter({ open?, variant?, scenario?, users?, user?, caps?, sessionOpen?, session?, confirm?, lockoutSeconds?, pam? })` | the login greeter mock (lab-only): `variant` `"editorial"` (default), `"hero"`, `"card"` or `"column"`; `scenario`, a preset over the field's canonical states (shared with the lock screen): idle, typing, checking, failed, lockout, or info, otp or expired; `users` `"typed"` (default, no list) or `"list"`; `confirm` `"restart"`, `"poweroff"` or null; `lockoutSeconds` (0: the lockout is over); `pam`, PAM messages for the info scenario, bounded as native bounds them (the newest 4, 512 bytes each, control characters stripped). A bad key changes nothing. Returns the settings under the same keys and what they show (`view`) |
   | `lab.describeGreeter()` | the greeter's directions, scenarios, field states, options and bounds; `current` (setGreeter's keys, so it round-trips) and what it shows |
+  | `lab.setLock({ open?, variant?, state?, chars?, message?, caps?, layout?, lockoutSeconds?, checkingMs?, output?, user? })` | the lock screen mock (`gap:scootlock`, spec `dev/design/scootlock.md`): `"editorial"` (default; falls back to `"hero"` on an output narrower than 1.25:1 or a centred wallpaper subject), `"hero"`, `"card"`, `"column"`; the field's state (`idle`, `typing`, `checking`, `failed`, `lockout`, `disabled`, each with sample dots and its own text), caps lock, the layout name (null for one layout), a PAM message, how long a check has run (the spinner from 300 ms), `"focused"` or `"other"` output; refused input changes nothing |
   | `lab.describeCatalog()`, `lab.wallpaperSchema()`, `lab.validateWallpaper(spec)` | the wallpaper primitives, the scene spec's JSON Schema, a dry-run check: errors (keep-clear included) or the normalized spec with `warnings` (refused in a browser without WebGL2 when the scene has a shader or terrain3d layer) |
   | `lab.listScenes()` | every scene to start from: each look's own and the [scene library](#the-scene-library)'s, with `gl: true` for one that needs WebGL2, and `webgl`: whether this page has it |
   | `lab.presetScene(name)` | a look's own scene spec, or a library scene's, to read and remix |

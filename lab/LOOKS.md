@@ -405,16 +405,16 @@ that appear beside the toggle.
 
 **The default: Editorial.** The text column sits in the third opposite the
 wallpaper's subject, read from the scene's `composition`: right (Afterglow,
-Linen, Hearth, Matte Ink) puts it at the left, left (Frostline, Sumi) at the
-right, 8 % of the width in (152 px at 1920, capped at 240). From the top: the
+Linen, Hearth, Matte Ink, and Graphite, which states none) puts it at the
+left, left (Frostline, Sumi) at the right, as on the lock screen, 8 % of the width in (152 px at 1920, capped at 240). From the top: the
 date as a small-caps kicker, the clock (output height × 0.15 on the 8 px
 step, 160 px at 1080, weight 300 on dark looks and 400 on light), then the
 form. A scrim of `background` is baked over the sharp wallpaper, strongest
 behind the text (0.55 dark, 0.30 light) and lightest over the subject (0.25,
 0.10), with one faint `accent` bloom behind the clock, so the subject stays
 vivid and no panel is drawn. Power sits in the subject's corner, 24 px in,
-far from the field. A centered or absent composition (Nocturne, Graphite) and
-an output narrower than 1.25:1 fall back to the hero direction.
+far from the field. A centered composition (Nocturne) and an output narrower
+than 1.25:1 fall back to the hero direction.
 
 Why it wins over the alternates, judged on the full screen in Afterglow and
 Linen: it is the one layout no reference uses (macOS, GNOME, Windows and
@@ -504,6 +504,26 @@ is not idle: while one is active its countdown wakes once a second with a
 minute or less left, and above that at whole minutes measured back from the
 lockout's end, on its own timer rather than the clock's (`lockoutWakeMs`).
 Each native effect it needs is listed under `gap:greeter`.
+
+## Lock screen
+
+Every look draws scootlock's editorial lock (spec `dev/design/scootlock.md`,
+mock `src/scene/lock/`; `gap:scootlock` until the crate lands, so native
+mode still shows swaylock-effects). The text column takes the third
+opposite the scene's `composition`, the same side table as above: left for
+Afterglow, Linen, Hearth, Matte Ink and Graphite, right for Frostline and
+Sumi; Nocturne's centred subject (or an output narrower than 1.25:1) falls
+back to a centred hero clock. Down that one edge: the date in spaced
+capitals, the clock at 15 % of the output height (light weight on dark
+looks, regular on light ones), the user's initials tile in their own color
+beside the name, the 360x48 capsule field and a two-line message row. The
+backdrop is the pre-blurred wallpaper under a scrim of the look's
+background that is heaviest behind the text and lightest over the subject
+(0.55 to 0.25 on dark looks, 0.30 to 0.10 on light ones, raised until every
+ink of the column, the 80 % kicker included, reaches its contrast over the
+pixels under it), plus a faint accent bloom behind the clock. Nothing from
+the session shows. `lab.setLock({ state, caps, layout, message, output })`
+draws each field state and the clock-only view of other outputs.
 
 ## Honest gaps to the bar
 
