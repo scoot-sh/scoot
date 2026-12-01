@@ -27,6 +27,14 @@ From the research on `research/art-concepts` (`dev/design/art-research/threejs-c
 
 Each is declarative JSON with a schema, validator rules, a cost-model entry and agent tools; deterministic from a seed; palette roles and per-look composition (#1015); procedural geometry only. Ship the strongest as look wallpapers.
 
+## What landed (2026-12-01)
+
+- #1035 `grooves` shader program and the *Side A* library scene, plus the research in `dev/design/art-research/`.
+- #1047 the `scene3d` layer, the prop registry (`turntable`, `records`) and *Side B*.
+- #1062 the `rain` program, the `lamp`, `cassette`, `tapedeck`, `headphones` and `mug` props, `wisp`, and *Night desk*.
+
+All three ship as library scenes; none beat a look's current wallpaper by the LOOKS.md bar yet. What remains has its own entries: `scene3d-flat-lay`, `scene3d-morning-keys`, `scene3d-practice-corner`, `scene3d-listening-room`, `wallpaper-vinyl-backgrounds` and `scene3d-followups`.
+
 ## Not in this ticket
 
 The generative styles, the picker, transitions, terrain3d lighting/fog/atmosphere/shafts, and the pipeline items (determinism hashing, critique loop, camera solver, bake budgets, variants, aspects, asset intake): other sessions own them. A native renderer (`native-scene-renderer`).
