@@ -37,3 +37,20 @@ chrome (no per-module capsule, separator or hairline exists natively).
 ## Not in this ticket
 
 A vertical bar (`gap:bar-vertical`), bar backdrop blur, new modules.
+
+## Status (2026-12-01, bar-design-orchestrator)
+
+- **Done (merged):** #1039: native `[bar] shape` (span, islands,
+  island), `[bar] chrome` (none, chips, separators), workspace
+  `pill-shape = "underline"`, mocked in the lab and allowed as look keys.
+- **Reviewed, waiting on CI:** #1059 (branch `feat/lab-bar-generator`,
+  head `75a2976`). It adds the lab's bar-design spec, a seeded generator
+  and the `lab.generateBar`/`composeBar`/`exportBar` agent tools. Three
+  review rounds came back clean and the review comment is on the PR.
+  Merge it once CI is green; if main has moved, rebase it first and
+  re-run `pnpm test` with `SCOOTBAR` set.
+- **Next:** a Rust port of the generator plus a `scootbar design` CLI, with
+  parity fixtures against the lab's goldens. Then decide on the default:
+  #1059 proposes seed 1 `calm` (full width, clock centered). Judge that
+  from full-desktop native screenshots under afterglow and linen.
+- **Follow-up filed:** `lab-bar-badge-and-preview-fidelity`.
