@@ -430,9 +430,12 @@ export function validateSpec(input: unknown): SpecResult {
     layers.forEach((l, i) => {
       const prim = PRIMITIVE_BY_TYPE.get(l.type)!
       for (const [k, def] of Object.entries(prim.params)) {
-        if (def.kind !== "pos") continue
-        const name = namedIn(l[k])
-        if (name && !exported.has(name)) err(`layers[${i}].${k}`, `"${name}" is not an anchor any scene3d layer exports${exported.size ? ` (exported: ${[...exported].join(", ")})` : ""}`)
+        // A point is two positions, each of which can name an anchor (stars.pole).
+        const vs = def.kind === "pos" ? [l[k]] : def.kind === "point" && Array.isArray(l[k]) ? (l[k] as unknown[]) : []
+        vs.forEach((v, j) => {
+          const name = namedIn(v)
+          if (name && !exported.has(name) && (j === 0 || name !== namedIn(vs[0]))) err(`layers[${i}].${k}`, `"${name}" is not an anchor any scene3d layer exports${exported.size ? ` (exported: ${[...exported].join(", ")})` : ""}`)
+        })
       }
     })
   }

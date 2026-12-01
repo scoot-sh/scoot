@@ -805,9 +805,10 @@ the scene3d layer: `prop:<id>` (its center) and `prop:<id>.<anchor>`, where
 `id` defaults to the kind (`records`, then `records-2`), and `set:window`
 (the opening's center), `set:window.tl` and `set:window.br` (the top-left
 and bottom-right of the box the opening projects to).
-Use them as any `x` or `y`, alone or as `{ "at": "prop:turntable.needle",
-"d": 0.01 }`. The same projection math runs in the validator and in the
-renderer.
+Use them as any `x` or `y`, or either half of a point such as the stars'
+`pole`, alone or as `{ "at": "prop:turntable.needle", "d": 0.01 }`. A name
+no scene3d layer exports is refused, with the names that are. The same
+projection math runs in the validator and in the renderer.
 
 The validator refuses, with a path and a reason: a prop reaching the top
 7% of the canvas (the bar band) or sitting behind the camera (checked at
@@ -942,8 +943,8 @@ same `size`:
 - It stands on `on`/`line` like the cabin, and its drum reaches down to the
   ground on a slope.
 
-`slit`, `slitColor` and `rim` shape only the observatory: on any other kind,
-a value other than their defaults is refused with the reason. For depth, put
+`slit`, `slitColor` and `rim` shape only the observatory: on any other kind
+they are refused with the reason, even at their defaults. For depth, put
 a `glow` at the horizon before the ridges it stands on.
 
 ```json

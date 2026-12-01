@@ -101,7 +101,7 @@ describe("star trails", () => {
     for (const n of SHIPPED) {
       const raw = readLook(n)
       const layers = (raw.layers as Record<string, unknown>[]).map((l) =>
-        l.type === "stars" ? { ...l, trails: 0, pole: [{ at: "focus", d: 0 }, { at: "bar", d: 0.2 }], tints: ["star", "glow", "accent"] } : l.type === "building" ? { ...l, slit: 0.7, slitColor: "ground", rim: "horizon" } : l,
+        l.type === "stars" ? { ...l, trails: 0, pole: [{ at: "focus", d: 0 }, { at: "bar", d: 0.2 }], tints: ["star", "glow", "accent"] } : l.type === "building" && l.kind === "observatory" ? { ...l, slit: 0.7, slitColor: "ground", rim: "horizon" } : l,
       )
       const a = validateSpec(raw).spec!
       const b = validateSpec({ ...raw, layers }).spec!
@@ -315,23 +315,27 @@ describe("the observatory", () => {
     // The lit side is the body color itself.
     expect(svg).toMatch(new RegExp(`<linearGradient id="o\\d+" x1="0.1"[^>]*><stop offset="0" stop-color="${dark.red}"/>`))
   })
-  it("leaves the cabin, house and pagoda as they were, slit params at their defaults included", () => {
+  it("leaves the cabin, house and pagoda as they were, without the slit params in their normalized spec", () => {
     for (const kind of ["cabin", "house", "pagoda"]) {
-      const a = svgOf(spec([{ type: "building", kind }]))
-      expect(svgOf(spec([{ type: "building", kind, slit: 0.7, slitColor: "ground", rim: "horizon" }]))).toBe(a)
+      const s = spec([{ type: "building", kind }])
+      for (const k of ["slit", "slitColor", "rim"]) expect(s.layers[0], `${kind} ${k}`).not.toHaveProperty(k)
     }
   })
 })
 
 describe("the validator and the agent surface", () => {
-  it("refuses slit or slitColor on a building that is not an observatory, saying why", () => {
+  it("refuses slit, slitColor or rim on a building that is not an observatory, saying why, at their defaults too", () => {
     const r = validateSpec(minimal([{ type: "building", kind: "cabin", slit: 0.9, slitColor: "ink" }]))
     expect(r.spec).toBeNull()
-    expect(r.errors).toEqual(['layers[0]: slit and slitColor shape only kind "observatory" (this building is a cabin): remove them, or set kind to observatory'])
-    expect(validateSpec(minimal([{ type: "building", kind: "house", slit: 0 }])).errors).toEqual(['layers[0]: slit shapes only kind "observatory" (this building is a house): remove it, or set kind to observatory'])
-    // A normalized spec (defaults filled on every kind) validates again.
-    const ok = validateSpec(minimal([{ type: "building", kind: "house" }]))
-    expect(validateSpec(ok.spec).errors).toEqual([])
+    expect(r.errors).toEqual(['layers[0].slit: only for kind observatory (this layer\'s kind is "cabin")', 'layers[0].slitColor: only for kind observatory (this layer\'s kind is "cabin")'])
+    expect(validateSpec(minimal([{ type: "building", kind: "house", rim: "horizon" }])).errors).toEqual(['layers[0].rim: only for kind observatory (this layer\'s kind is "house")'])
+    // kind left out is its default, a cabin.
+    expect(validateSpec(minimal([{ type: "building", slit: 0.7 }])).errors).toEqual(['layers[0].slit: only for kind observatory (this layer\'s kind is "cabin")'])
+    // A normalized spec validates again, on every kind.
+    for (const kind of ["house", "observatory"]) {
+      const ok = validateSpec(minimal([{ type: "building", kind }]))
+      expect(validateSpec(ok.spec).spec, kind).toEqual(ok.spec)
+    }
   })
   it("refuses a malformed pole or trails with a path and a sentence", () => {
     const bad: [unknown, string][] = [
@@ -370,7 +374,7 @@ describe("the validator and the agent surface", () => {
     expect((stars.params.pole as { help: string }).help).toContain("ignored at 0")
     const building = c.primitives.find((p) => p.type === "building")!
     expect((building.params.kind as unknown as { options: string[] }).options).toContain("observatory")
-    expect((building.params.slit as { help: string }).help).toContain("refused on another kind")
+    expect(building.params.slit).toMatchObject({ only: { param: "kind", is: ["observatory"] } })
     expect(c.positions).toContain("[x, y]")
     const schema = sceneJsonSchema() as { properties: { layers: { items: { oneOf: { properties: Record<string, Record<string, unknown>> }[] } } } }
     const branch = schema.properties.layers.items.oneOf.find((b) => (b.properties.type as { const: string }).const === "stars")!
@@ -423,7 +427,7 @@ describe("the agent bridge", () => {
     expect((await lab.composeWallpaper(good)).ok).toBe(true)
     const bad = lab.validateWallpaper({ version: 1, layers: [{ type: "building", kind: "cabin", slit: 1 }] }) as { ok: boolean; errors: string[] }
     expect(bad.ok).toBe(false)
-    expect(bad.errors[0]).toContain('shapes only kind "observatory"')
+    expect(bad.errors[0]).toContain("layers[0].slit: only for kind observatory")
     expect(lab.presetScene("observatory")).toMatchObject({ ok: true, origin: "library" })
   })
 })
