@@ -49,11 +49,13 @@ export function terrainFraming(p: Params): number {
   return p.style === "wireframe" ? 1.2 : 1
 }
 
+/** Whether a terrain is lit by a golden or blue hour (the lit shader), rather than day's. */
+export const terrainLit = (p: Params): boolean => (p.hour ?? "day") !== "day"
+
 /** Whether a terrain bakes its key light's shadow: a lit hour, with shadows above 0. */
 export function terrainShadowed(p: Params): boolean {
-  const hour = p.hour ?? "day"
-  if (hour === "day") return false
-  return N(p.shadows ?? HOUR_LIGHT[hour as "golden" | "blue"].shadows) > 0
+  if (!terrainLit(p)) return false
+  return N(p.shadows ?? HOUR_LIGHT[p.hour as "golden" | "blue"].shadows) > 0
 }
 
 /** A light param left out of the normalized spec: its hour decides it. */
@@ -177,14 +179,16 @@ export const GL_PRIMITIVES: Primitive[] = [
     elements: () => 2,
     // The blocking GL draw: the mesh (per vertex, plus its heights per
     // octave, twice with ridged noise, plus the shadow bake's march when
-    // the hour casts shadows) and the shaded raster, both times the overdraw
-    // of steep land (terrainOverdraw) and a wireframe's lines
-    // (terrainFraming), then the bitmap's readback and paint.
+    // the hour casts shadows) and the shaded raster (more for a lit hour),
+    // both times the overdraw of steep land (terrainOverdraw) and a
+    // wireframe's lines (terrainFraming), then the bitmap's readback and paint.
     raster: (p) =>
       COST.gl +
       terrainOverdraw(p) *
         terrainFraming(p) *
-        (COST.terrainPixel + (N(p.detail) + 1) ** 2 * (COST.terrainVertex + COST.terrainNoise * N(p.octaves) * (N(p.ridged) > 0 ? 2 : 1) + (terrainShadowed(p) ? COST.terrainShadow : 0))),
+        (COST.terrainPixel +
+          (terrainLit(p) ? COST.terrainLight : 0) +
+          (N(p.detail) + 1) ** 2 * (COST.terrainVertex + COST.terrainNoise * N(p.octaves) * (N(p.ridged) > 0 ? 2 : 1) + (terrainShadowed(p) ? COST.terrainShadow : 0))),
     example: { type: "terrain3d", style: "solid", horizon: "horizon", amp: 10, ridged: 0.7, valley: 0.7, snow: "paper", fog: 0.6 },
     render: (p, e) => {
       const fr = e.frame

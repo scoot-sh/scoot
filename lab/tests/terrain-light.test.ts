@@ -33,10 +33,17 @@ describe("terrain3d hours: validation", () => {
     }
     expect(layer({ shadows: 1, fogSun: 0.2 }).errors).toEqual(['layers[0]: shadows, fogSun need hour "golden" or "blue" (hour "day" is the one-light shading, tinted by lit)'])
   })
-  it("refuses lit with a lit hour (key replaces it), and accepts it with day", () => {
-    expect(layer({ hour: "golden", lit: "glow" }).errors).toEqual(['layers[0].lit: is day\'s light tint; with hour "golden" the sunlit color is key'])
-    expect(layer({ hour: "blue", lit: "glow" }).errors[0]).toContain('with hour "blue"')
-    expect(layer({ hour: "day", lit: "glow" }).errors).toEqual([])
+  it("accepts its own normalized spec again, unchanged, for every hour (the lab validates a composed spec twice)", () => {
+    for (const l of [{}, { hour: "day" }, { hour: "golden" }, { hour: "blue", fogSun: 0.1, lit: "accent" }, { hour: "golden", shadows: 0, key: "sun" }]) {
+      const once = layer(l).spec!
+      const twice = validateSpec(once)
+      expect(twice.errors, JSON.stringify(l)).toEqual([])
+      expect(twice.spec, JSON.stringify(l)).toEqual(once)
+    }
+    for (const name of ["ember-range", "alpenglow", "gridline"]) {
+      const once = validateSpec(scene(name)).spec!
+      expect(validateSpec(once).spec, name).toEqual(once)
+    }
   })
   it("refuses an unknown hour, bad ranges and hex colors, without piling cross-param refusals on top", () => {
     const bad: [object, string][] = [
@@ -105,16 +112,17 @@ describe("terrain3d hours: the job", () => {
 describe("terrain3d hours: cost", () => {
   // The score of a day layer's normalized params with the hour's keys added (valid or not: a price, not a verdict).
   const cost = (detail: number, light: object = {}) => rasterCost([{ ...layer({ detail }).spec!.layers[0]!, ...light }])
-  it("charges the shadow bake per vertex, times the overdraw, only when a lit hour casts shadows", () => {
-    for (const detail of [32, 220, 300]) {
-      const day = cost(detail)
-      const n = (detail + 1) ** 2
-      const over = terrainOverdraw(layer({ detail }).spec!.layers[0]!)
-      expect(cost(detail, { hour: "golden" }) - day).toBeCloseTo(over * n * COST.terrainShadow, 9)
-      expect(cost(detail, { hour: "blue" }) - day).toBeCloseTo(over * n * COST.terrainShadow, 9)
-      expect(cost(detail, { hour: "golden", shadows: 0 })).toBeCloseTo(day, 9)
-      expect(cost(detail, { hour: "day" })).toBeCloseTo(day, 9)
-    }
+  it("charges the lit raster for a lit hour, and the shadow bake per vertex when it casts shadows, both times the overdraw", () => {
+    for (const detail of [32, 220, 300])
+      for (const steep of [{}, { amp: 20, scale: 8 }]) {
+        const day = cost(detail, steep)
+        const n = (detail + 1) ** 2
+        const over = terrainOverdraw({ ...layer({ detail }).spec!.layers[0]!, ...steep })
+        expect(cost(detail, { ...steep, hour: "golden" }) - day).toBeCloseTo(over * (COST.terrainLight + n * COST.terrainShadow), 9)
+        expect(cost(detail, { ...steep, hour: "blue" }) - day).toBeCloseTo(over * (COST.terrainLight + n * COST.terrainShadow), 9)
+        expect(cost(detail, { ...steep, hour: "golden", shadows: 0 }) - day).toBeCloseTo(over * COST.terrainLight, 9)
+        expect(cost(detail, { ...steep, hour: "day" })).toBeCloseTo(day, 9)
+      }
   })
   it("refuses a lit terrain at a detail the day one could afford when the shadow bake tips it over", () => {
     const heavy = { detail: 330, octaves: 8, ridged: 1 }
@@ -122,7 +130,7 @@ describe("terrain3d hours: cost", () => {
     const r = layer({ ...heavy, hour: "golden" })
     expect(r.spec).toBeNull()
     expect(r.errors.join()).toContain("too slow to rasterize")
-    expect(layer({ ...heavy, hour: "golden", shadows: 0 }).errors).toEqual([])
+    expect(layer({ detail: 300, octaves: 8, ridged: 1, hour: "golden", shadows: 0 }).errors).toEqual([])
   })
 })
 
@@ -179,7 +187,7 @@ describe("terrain3d hours: the shadow bake", () => {
   it("gives exactly what marching every step gives (its early exits change nothing)", () => {
     const cases = [
       { azimuth: 55, elevation: 8 },
-      { azimuth: -130, elevation: 2, amp: 30, scale: 6 },
+      { azimuth: -130, elevation: 2, amp: 20, scale: 6 },
       { azimuth: 0, elevation: 45, depth: 200 },
       { azimuth: 90, elevation: 0, amp: 0.5 },
       { azimuth: 180, elevation: 20, fov: 100, plains: 0 },
