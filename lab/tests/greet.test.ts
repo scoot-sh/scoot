@@ -11,7 +11,10 @@ import {
   DEFAULT_GREET_VARIANT,
   describeGreeter,
   GREET_SAMPLE,
-  GREET_STATES,
+  GREET_SCENARIOS,
+  FIELD_STATES,
+  CAPS_TEXT,
+  CHECKING_TEXT,
   GREET_VARIANTS,
   greetOptionsOf,
   greetView,
@@ -43,82 +46,125 @@ describe("greeter defaults", () => {
     const v = greetView(s)
     expect(v.list).toBeNull()
     expect(v.user).toBeNull()
-    expect(v.fields.map((f) => [f.id, f.label, f.mode])).toEqual([
-      ["user", "Username", "active"],
-      ["secret", "Password", "rest"],
+    expect(v.fields.map((f) => [f.id, f.prompt, f.state, f.echo, f.focused])).toEqual([
+      ["user", "Username", "idle", true, true],
+      ["secret", "Password", "idle", false, false],
     ])
   })
 })
 
-describe("what each state shows", () => {
-  it("covers every state with the brief's strings, for a typed name and a listed user", () => {
+const prompt = (v: ReturnType<typeof greetView>) => v.fields.find((f) => f.id === "secret")!
+
+describe("the field's canonical states (shared with the lock screen)", () => {
+  it("uses only idle, typing, checking, failed, lockout and disabled, in every scenario", () => {
+    expect([...FIELD_STATES]).toEqual(["idle", "typing", "checking", "failed", "lockout", "disabled"])
     for (const users of ["typed", "list"] as const)
-      for (const step of GREET_STATES) {
-        const v = greetView(at({ users, step }))
-        expect(v.fields.length, `${users}/${step}`).toBeGreaterThan(0)
+      for (const scenario of GREET_SCENARIOS)
+        for (const f of greetView(at({ users, scenario })).fields) expect(FIELD_STATES, `${users}/${scenario}/${f.id}`).toContain(f.state)
+  })
+
+  it("maps each scenario onto the field's state, echo and prompt", () => {
+    const want: Record<string, [string, boolean, string]> = {
+      idle: ["idle", false, "Password"],
+      typing: ["typing", false, "Password"],
+      checking: ["checking", false, "Password"],
+      failed: ["failed", false, "Password"],
+      lockout: ["lockout", false, "Password"],
+      // info is a MessageLine over an idle field, not a field state.
+      info: ["idle", false, "Password"],
+      // otp: the same field, echoed, with PAM's prompt.
+      otp: ["typing", true, "Verification code"],
+      // expired: the same field with another prompt, plus an info line.
+      expired: ["typing", false, "Retype new password"],
+    }
+    for (const scenario of GREET_SCENARIOS) {
+      const f = prompt(greetView(at({ scenario, users: "list" })))
+      expect([f.state, f.echo, f.prompt], scenario).toEqual(want[scenario])
+    }
+    // One prompt field per scenario, whatever PAM asks.
+    for (const scenario of GREET_SCENARIOS) expect(greetView(at({ scenario, users: "list" })).fields.filter((f) => f.id === "secret"), scenario).toHaveLength(1)
+  })
+
+  it("holds the typed name disabled once the conversation starts", () => {
+    for (const scenario of GREET_SCENARIOS.filter((x) => x !== "idle")) {
+      const name = greetView(at({ scenario })).fields.find((f) => f.id === "user")!
+      expect([name.state, name.echo, name.text, name.focused], scenario).toEqual(["disabled", true, "alex", false])
+    }
+  })
+})
+
+describe("what each scenario shows", () => {
+  it("speaks in MessageLines of kind info, error or lockout, with the brief's strings", () => {
+    for (const users of ["typed", "list"] as const)
+      for (const scenario of GREET_SCENARIOS) {
+        const v = greetView(at({ users, scenario }))
+        for (const m of v.messages) expect(["info", "error", "lockout"], `${users}/${scenario}`).toContain(m.kind)
         // Never "error", "invalid" or an exclamation mark in what the screen says (brief §4).
-        for (const m of v.messages) expect(m.text, `${users}/${step}`).not.toMatch(/\berror\b|invalid|!/i)
+        for (const t of [...v.hints, ...v.messages.map((m) => m.text)]) expect(t, `${users}/${scenario}`).not.toMatch(/\berror\b|invalid|!/i)
       }
-    expect(greetView(at({ step: "error", users: "list" })).messages).toEqual([{ tone: "error", text: "That password didn't work. Try again." }])
-    expect(greetView(at({ step: "error" })).messages[0]!.text).toBe("That username and password didn't match. Try again.")
-    expect(greetView(at({ step: "authenticating" })).messages[0]).toEqual({ tone: "busy", text: "Signing in…" })
-    const otp = greetView(at({ step: "otp" }))
+    expect(greetView(at({ scenario: "failed", users: "list" })).messages).toEqual([{ kind: "error", text: "That password didn't work. Try again." }])
+    expect(greetView(at({ scenario: "failed" })).messages[0]!.text).toBe("That username and password didn't match. Try again.")
+    expect(greetView(at({ scenario: "info" })).messages).toEqual([{ kind: "info", text: GREET_SAMPLE.info }])
+    const exp = greetView(at({ scenario: "expired", users: "list" }))
+    expect(exp.messages).toEqual([{ kind: "info", text: GREET_SAMPLE.expired }])
+    expect(exp.done.map((d) => d.label)).toEqual(["Current password", "New password"])
+    const otp = greetView(at({ scenario: "otp" }))
     expect(otp.done).toEqual([{ label: "Password" }])
-    expect(otp.fields.at(-1)).toMatchObject({ id: "otp", label: "Verification code", kind: "visible", mode: "active" })
-    const exp = greetView(at({ step: "expired", users: "list" }))
-    expect(exp.fields.map((f) => f.label)).toEqual(["New password", "Retype new password"])
-    expect(exp.fields.map((f) => f.mode)).toEqual(["off", "active"])
+    expect(prompt(otp).text).toBe(GREET_SAMPLE.otpTyped)
+    expect(prompt(otp).dots).toBe(0)
   })
 
-  it("zeroes the entry on a failure, shakes once and rings it urgent", () => {
-    const v = greetView(at({ step: "error", users: "list" }))
-    const f = v.fields.find((x) => x.id === "secret")!
-    expect(f.dots).toBe(0)
-    expect(f.mode).toBe("error")
-    expect(f.trail).toBe("alert")
+  it("zeroes the entry on a failure and shakes once", () => {
+    const v = greetView(at({ scenario: "failed", users: "list" }))
+    expect(prompt(v).dots).toBe(0)
+    expect(prompt(v).focused).toBe(true)
     expect(v.shake).toBe(true)
-    expect(greetView(at({ step: "typing" })).shake).toBe(false)
+    expect(greetView(at({ scenario: "typing" })).shake).toBe(false)
   })
 
-  it("holds input while signing in: a dim ring, the spinner, no session popup", () => {
-    const v = greetView(at({ step: "authenticating", users: "list", sessionOpen: true }))
-    const f = v.fields.find((x) => x.id === "secret")!
-    expect(f.mode).toBe("busy")
-    expect(f.trail).toBe("spinner")
+  it("while checking: the busy line, no session popup", () => {
+    const v = greetView(at({ scenario: "checking", users: "list", sessionOpen: true }))
+    expect(v.hints).toEqual([CHECKING_TEXT])
+    expect(v.messages).toEqual([])
     expect(v.sessionOpen).toBe(false)
   })
 
   it("locks the field out and says when to try again; at 0 s the lockout is over", () => {
-    const v = greetView(at({ step: "lockout", lockoutSeconds: 42 }))
-    expect(v.fields.find((x) => x.id === "secret")!.mode).toBe("off")
-    expect(v.messages[0]!.text).toBe("Too many attempts. Try again in 42 seconds.")
-    const over = greetView(at({ step: "lockout", lockoutSeconds: 0 }))
+    const v = greetView(at({ scenario: "lockout", lockoutSeconds: 42 }))
+    expect(prompt(v).state).toBe("lockout")
+    expect(v.messages).toEqual([{ kind: "lockout", text: "Too many attempts. Try again in 42 seconds." }])
+    const over = greetView(at({ scenario: "lockout", lockoutSeconds: 0 }))
     expect(over.messages).toEqual([])
-    expect(over.fields.find((x) => x.id === "secret")!.mode).toBe("active")
+    expect([prompt(over).state, prompt(over).focused]).toEqual(["idle", true])
     for (const users of ["typed", "list"] as const) for (const n of [0, 1, 59, 60, 61, 600, 86400]) {
-      const text = greetView(at({ step: "lockout", users, lockoutSeconds: n })).messages.map((m) => m.text).join(" ")
+      const text = greetView(at({ scenario: "lockout", users, lockoutSeconds: n })).messages.map((m) => m.text).join(" ")
       expect(text, `${users}/${n}`).not.toMatch(/\b0 seconds|locked|account/i)
     }
   })
 
-  it("shows Caps Lock only while a secret field is live, as the glyph and a line, never as urgent", () => {
-    const typing = greetView(at({ step: "typing", caps: true }))
-    expect(typing.messages[0]).toEqual({ tone: "caps", text: "Caps Lock is on" })
-    expect(typing.fields.find((f) => f.id === "secret")!.trail).toBe("caps")
+  it("shows Caps Lock only on a focused, non-echoed field that takes input, as the glyph and a line", () => {
+    const typing = greetView(at({ scenario: "typing", caps: true }))
+    expect(typing.hints).toEqual([CAPS_TEXT])
+    expect(prompt(typing).caps).toBe(true)
     // Typed idle: the focus is on the username, so no Caps hint yet.
-    expect(greetView(at({ step: "idle", caps: true })).messages).toEqual([])
+    expect(greetView(at({ scenario: "idle", caps: true })).hints).toEqual([])
     // Listed idle: the preselected user's field is the focus.
-    expect(greetView(at({ step: "idle", users: "list", caps: true })).messages[0]!.tone).toBe("caps")
-    // Busy, locked out or past the password (OTP is visible): none.
-    for (const step of ["authenticating", "lockout", "otp"] as const) expect(greetView(at({ step, caps: true })).messages.some((m) => m.tone === "caps"), step).toBe(false)
-    // A failure keeps its "!" in the slot, and the Caps line still shows.
-    const err = greetView(at({ step: "error", users: "list", caps: true }))
-    expect(err.fields.find((f) => f.id === "secret")!.trail).toBe("alert")
-    expect(err.messages.map((m) => m.tone)).toEqual(["caps", "error"])
+    expect(greetView(at({ scenario: "idle", users: "list", caps: true })).hints).toEqual([CAPS_TEXT])
+    // Checking, locked out, or an echoed prompt (OTP): none.
+    for (const scenario of ["checking", "lockout", "otp"] as const) {
+      const v = greetView(at({ scenario, caps: true }))
+      expect(v.hints.includes(CAPS_TEXT), scenario).toBe(false)
+      expect(prompt(v).caps, scenario).toBe(false)
+    }
+    // A failure keeps Caps (the glyph gives way to "!" in the slot, the line stays).
+    const err = greetView(at({ scenario: "failed", users: "list", caps: true }))
+    expect(prompt(err).caps).toBe(true)
+    expect(err.hints).toEqual([CAPS_TEXT])
+    expect(err.messages.map((m) => m.kind)).toEqual(["error"])
   })
 
   it("never draws more than MAX_DOTS, so the row stops measuring the secret", () => {
-    for (const step of GREET_STATES) for (const f of greetView(at({ step })).fields) expect(f.dots).toBeLessThanOrEqual(MAX_DOTS)
+    for (const scenario of GREET_SCENARIOS) for (const f of greetView(at({ scenario })).fields) expect(f.dots).toBeLessThanOrEqual(MAX_DOTS)
   })
 
   it("shows the session chip only with more than one session, and the layout chip only with more than one group", () => {
@@ -235,10 +281,11 @@ describe("untrusted text", () => {
 
   it("keeps the newest 4 PAM messages, each bounded, and the greeter's Caps line on top", () => {
     const pam = Array.from({ length: 9 }, (_, i) => `m${i}\u001b ${"x".repeat(600)}`)
-    const v = greetView(at({ step: "info", pam, caps: true }))
-    expect(v.messages[0]).toEqual({ tone: "caps", text: "Caps Lock is on" })
-    const rest = v.messages.slice(1)
+    const v = greetView(at({ scenario: "info", pam, caps: true }))
+    expect(v.hints).toEqual([CAPS_TEXT])
+    const rest = v.messages
     expect(rest).toHaveLength(MAX_MESSAGES)
+    for (const m of rest) expect(m.kind).toBe("info")
     expect(rest.map((m) => m.text.slice(0, 2))).toEqual(["m5", "m6", "m7", "m8"])
     for (const m of rest) {
       expect(new TextEncoder().encode(m.text).length).toBeLessThanOrEqual(MESSAGE_MAX_BYTES)
@@ -271,8 +318,8 @@ describe("untrusted text", () => {
 describe("setGreeter's checks", () => {
   it("applies a whole valid call", () => {
     const s = defaultGreet()
-    expect(applyGreetOptions(s, { variant: "card", state: "otp", users: "list", user: 2, caps: true, sessionOpen: true, session: 1, confirm: "poweroff", lockoutSeconds: 30, open: true })).toEqual({ ok: true })
-    expect(s).toMatchObject({ variant: "card", step: "otp", users: "list", user: 2, caps: true, sessionOpen: true, session: 1, confirm: "poweroff", lockoutSeconds: 30 })
+    expect(applyGreetOptions(s, { variant: "card", scenario: "otp", users: "list", user: 2, caps: true, sessionOpen: true, session: 1, confirm: "poweroff", lockoutSeconds: 30, open: true })).toEqual({ ok: true })
+    expect(s).toMatchObject({ variant: "card", scenario: "otp", users: "list", user: 2, caps: true, sessionOpen: true, session: 1, confirm: "poweroff", lockoutSeconds: 30 })
   })
 
   it("refuses a bad key and changes nothing, even when other keys were fine", () => {
@@ -281,7 +328,10 @@ describe("setGreeter's checks", () => {
       [],
       "editorial",
       { variant: "spotlight" },
-      { state: "done" },
+      { scenario: "done" },
+      { scenario: "authenticating" },
+      { scenario: "error" },
+      { state: "idle" },
       { users: "all" },
       { user: 9 },
       { user: 1.5 },
@@ -306,10 +356,9 @@ describe("setGreeter's checks", () => {
 
   it("round-trips: the options read back apply unchanged", () => {
     const s = defaultGreet()
-    applyGreetOptions(s, { variant: "column", state: "lockout", users: "list", user: 3, caps: true, session: 2, confirm: "restart", lockoutSeconds: 75, pam: ["hello"] })
+    applyGreetOptions(s, { variant: "column", scenario: "lockout", users: "list", user: 3, caps: true, session: 2, confirm: "restart", lockoutSeconds: 75, pam: ["hello"] })
     const opts = greetOptionsOf(s, true)
-    expect(opts.state).toBe("lockout")
-    expect("step" in opts).toBe(false)
+    expect(opts.scenario).toBe("lockout")
     const t = defaultGreet()
     expect(applyGreetOptions(t, opts)).toEqual({ ok: true })
     expect(t).toEqual(s)
@@ -318,7 +367,8 @@ describe("setGreeter's checks", () => {
   it("describes itself for an agent", () => {
     const d = describeGreeter()
     expect(d.variants.filter((v) => v.default).map((v) => v.name)).toEqual(["editorial"])
-    expect(d.states).toEqual([...GREET_STATES])
+    expect(d.scenarios).toEqual([...GREET_SCENARIOS])
+    expect(d.fieldStates).toEqual([...FIELD_STATES])
     expect(d.confirms).toEqual(["restart", "poweroff"])
   })
 })

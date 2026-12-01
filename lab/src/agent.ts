@@ -226,7 +226,7 @@ export const lab = {
   },
   /** Every greeter direction, state and option, and what the current state shows. */
   describeGreeter() {
-    // `current` takes setGreeter's keys (`state`, not `step`), so it round-trips.
+    // `current` takes setGreeter's own keys, so it round-trips.
     return { ...describeGreeter(), current: greetOptionsOf(state.greet, state.surfaces.greeter), view: greetView(state.greet) }
   },
   /** Fan the deck direction out (as the pointer on it does), or collapse it. */
@@ -495,14 +495,14 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   {
     name: "lab_set_greeter",
     description:
-      "The login greeter mock (scootgreet, lab-only; it replaces the desktop while open). open; variant (editorial: the default, the text column opposite the wallpaper's subject, falling back to hero for a centered scene; hero; card; column); state (idle, typing, authenticating, error, lockout, info, otp, expired); users (typed: a Username field, no list, the default; list: the config's short list) and user (index); caps; sessionOpen and session (index); confirm (restart or poweroff: the inline confirm; null: none; Suspend has none); lockoutSeconds (0: the lockout is over); pam (PAM messages for the info state, bounded as the native greeter bounds them). A bad key changes nothing. Returns the state and what it shows (view).",
+      "The login greeter mock (scootgreet, lab-only; it replaces the desktop while open). open; variant (editorial: the default, the text column opposite the wallpaper's subject, falling back to hero for a centered scene; hero; card; column); scenario (a preset over the field's canonical states: idle, typing, checking, failed, lockout, plus info, otp and expired); users (typed: a Username field, no list, the default; list: the config's short list) and user (index); caps; sessionOpen and session (index); confirm (restart or poweroff: the inline confirm; null: none; Suspend has none); lockoutSeconds (0: the lockout is over); pam (PAM messages for the info scenario, bounded as the native greeter bounds them). A bad key changes nothing. Returns the state and what it shows (view).",
     inputSchema: {
       type: "object",
       additionalProperties: false,
       properties: {
         open: { type: "boolean" },
         variant: { enum: ["editorial", "hero", "card", "column"] },
-        state: { enum: ["idle", "typing", "authenticating", "error", "lockout", "info", "otp", "expired"] },
+        scenario: { enum: ["idle", "typing", "checking", "failed", "lockout", "info", "otp", "expired"] },
         users: { enum: ["typed", "list"] },
         user: { type: "integer", minimum: 0 },
         caps: { type: "boolean" },
@@ -510,12 +510,12 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
         session: { type: "integer", minimum: 0 },
         confirm: { enum: ["restart", "poweroff", null] },
         lockoutSeconds: { type: "integer", minimum: 0, maximum: 86400 },
-        pam: { anyOf: [{ type: "array", maxItems: 16, items: { type: "string", maxLength: 4096 } }, { type: "null" }], description: "PAM messages for the info state (untrusted text: the screen keeps the newest 4, each cut to 512 bytes with control characters stripped); null: the sample" },
+        pam: { anyOf: [{ type: "array", maxItems: 16, items: { type: "string", maxLength: 4096 } }, { type: "null" }], description: "PAM messages for the info scenario (untrusted text: the screen keeps the newest 4, each cut to 512 bytes with control characters stripped); null: the sample" },
       },
     },
     run: (i) => lab.setGreeter(i as GreetOptions),
   },
-  { name: "lab_describe_greeter", description: "The greeter mock's directions (and the default), states, user modes, sessions and power actions, the current settings and what they show.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.describeGreeter() },
+  { name: "lab_describe_greeter", description: "The greeter mock's directions (and the default), scenarios, the field states, user modes, sessions and power actions, the current settings and what they show.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.describeGreeter() },
   { name: "lab_set_notify_hover", description: "Rest the pointer on notification card INDEX (0 the newest, -1 none).", inputSchema: { type: "object", properties: { index: { type: "integer" } }, required: ["index"] }, run: (i) => lab.setNotifyHover(i.index as number) },
   { name: "lab_set_notify_fan", description: "Fan the notification deck out (true) or collapse it (false).", inputSchema: { type: "object", properties: { on: { type: "boolean" } }, required: ["on"] }, run: (i) => lab.setNotifyFan(i.on as boolean) },
   { name: "lab_set_notifications", description: "How many notification cards show, 1 to 4.", inputSchema: { type: "object", properties: { count: { type: "integer" } }, required: ["count"] }, run: (i) => lab.setNotifications(i.count as number) },

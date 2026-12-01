@@ -132,8 +132,8 @@ in a browser with WebMCP (`document.modelContext`), as tools:
   | `lab.setNotifyFan(on)` | fan the notification deck out (`lab.notify-direction = "deck"`), as the pointer on it does |
   | `lab.setNotifyHover(index)` | rest the pointer on notification card `index` (0 the newest, -1 none): the lift, "Go to …" and the close button |
   | `lab.setCenter({ open?, variant?, dnd?, collapsed?, focus?, empty? })` | the notification center mock: open it, `"sheet"` (native) or `"cards"`, do-not-disturb, collapsed apps, the focused row (an entry key, an app, `"clear"` or null), the empty state |
-  | `lab.setGreeter({ open?, variant?, state?, users?, user?, caps?, sessionOpen?, session?, confirm?, lockoutSeconds?, pam? })` | the login greeter mock (lab-only): `variant` `"editorial"` (default), `"hero"`, `"card"` or `"column"`; `state` idle, typing, authenticating, error, lockout, info, otp or expired; `users` `"typed"` (default, no list) or `"list"`; `confirm` `"restart"`, `"poweroff"` or null; `lockoutSeconds` (0: the lockout is over); `pam`, PAM messages for the info state, bounded as native bounds them (the newest 4, 512 bytes each, control characters stripped). A bad key changes nothing. Returns the settings under the same keys and what they show (`view`) |
-  | `lab.describeGreeter()` | the greeter's directions, states, options and bounds; `current` (setGreeter's keys, so it round-trips) and what it shows |
+  | `lab.setGreeter({ open?, variant?, scenario?, users?, user?, caps?, sessionOpen?, session?, confirm?, lockoutSeconds?, pam? })` | the login greeter mock (lab-only): `variant` `"editorial"` (default), `"hero"`, `"card"` or `"column"`; `scenario`, a preset over the field's canonical states (shared with the lock screen): idle, typing, checking, failed, lockout, or info, otp or expired; `users` `"typed"` (default, no list) or `"list"`; `confirm` `"restart"`, `"poweroff"` or null; `lockoutSeconds` (0: the lockout is over); `pam`, PAM messages for the info scenario, bounded as native bounds them (the newest 4, 512 bytes each, control characters stripped). A bad key changes nothing. Returns the settings under the same keys and what they show (`view`) |
+  | `lab.describeGreeter()` | the greeter's directions, scenarios, field states, options and bounds; `current` (setGreeter's keys, so it round-trips) and what it shows |
   | `lab.describeCatalog()`, `lab.wallpaperSchema()`, `lab.validateWallpaper(spec)` | the wallpaper primitives, the scene spec's JSON Schema, a dry-run check: errors (keep-clear included) or the normalized spec with `warnings` (refused in a browser without WebGL2 when the scene has a shader or terrain3d layer) |
   | `lab.listScenes()` | every scene to start from: each look's own and the [scene library](#the-scene-library)'s, with `gl: true` for one that needs WebGL2, and `webgl`: whether this page has it |
   | `lab.presetScene(name)` | a look's own scene spec, or a library scene's, to read and remix |
@@ -853,7 +853,7 @@ src/scene/     Desktop, Wallpaper (+ wallpaper.ts), Strip, Window, clients/ (ter
                GreetForm, GreetField, GreetPower); layout.ts and motion.ts (pure);
                drawn.ts (the contrast pairs the scene draws, the launcher's selected row)
 src/editor/    the editor sheet and its tabs
-src/greet.ts   the greeter mock's states and what each shows (pure); tokens/greet.ts its sizes and colors
+src/greet.ts   the greeter mock's scenarios, the field's canonical states and what each shows (pure); tokens/greet.ts its sizes and colors
 src/agent.ts   createAgent, WebMCP, window.lab
 src/fidelity.ts  gap ids, descriptions, CPU costs; NATIVE_EFFECTS; LAB_APPROXIMATIONS
                (where the lab draws a native effect slightly differently)

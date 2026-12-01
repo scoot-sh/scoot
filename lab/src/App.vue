@@ -14,7 +14,7 @@ import { useSceneKeys, KEYMAP } from "./keyboard"
 import Desktop from "./scene/Desktop.vue"
 import EditorPanel from "./editor/EditorPanel.vue"
 import PhotoPicker from "./photo/PhotoPicker.vue"
-import { GREET_STATES, GREET_VARIANT_TITLES, GREET_VARIANTS, type GreetStep, type GreetVariant } from "./greet"
+import { GREET_SCENARIOS, GREET_VARIANT_TITLES, GREET_VARIANTS, type GreetScenario, type GreetVariant } from "./greet"
 
 useSceneKeys()
 const editorOpen = ref(true)
@@ -53,7 +53,7 @@ const popupKind = computed({
 })
 // The greeter's direction and conversation state (src/greet.ts), shown while the greeter is on.
 const greetVariant = computed({ get: () => state.greet.variant, set: (v: string | null) => v && (state.greet.variant = v as GreetVariant) })
-const greetStep = computed({ get: () => state.greet.step, set: (v: string | null) => v && (state.greet.step = v as GreetStep) })
+const greetScenario = computed({ get: () => state.greet.scenario, set: (v: string | null) => v && (state.greet.scenario = v as GreetScenario) })
 const greetList = computed({ get: () => state.greet.users === "list", set: (v: boolean) => (state.greet.users = v ? "list" : "typed") })
 const SURFACE_LABEL: Record<SurfaceKey, string> = {
   wallpaper: "Wallpaper",
@@ -174,12 +174,12 @@ const basePresetTitle = computed(() => PRESETS.find((x) => x.name === state.base
                 <SelectItem v-for="v in GREET_VARIANTS" :key="v" :value="v" class="l-menu-item">{{ GREET_VARIANT_TITLES[v] }}</SelectItem>
               </SelectContent>
             </Select>
-            <Select v-model="greetStep">
-              <SelectTrigger aria-label="Greeter state" class="l-chip">
+            <Select v-model="greetScenario">
+              <SelectTrigger aria-label="Greeter scenario" class="l-chip">
                 <SelectValue /><span class="l-chev">▾</span>
               </SelectTrigger>
               <SelectContent class="l-menu">
-                <SelectItem v-for="k in GREET_STATES" :key="k" :value="k" class="l-menu-item">{{ k }}</SelectItem>
+                <SelectItem v-for="k in GREET_SCENARIOS" :key="k" :value="k" class="l-menu-item">{{ k }}</SelectItem>
               </SelectContent>
             </Select>
             <Toggle v-model:pressed="greetList" aria-label="Greeter user list" class="l-chip">Users</Toggle>

@@ -443,20 +443,28 @@ What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
   the login name in its place when the full name is empty and under it when
   two users share one, with an initials circle in the user's own color
   (`app_color` of the login name: one user, one color). "Other…" is last.
-- **The field.** A 360×48 capsule (320×44 on an 800-class output): quiet at
-  rest (40 % fill, no ring), the 2 px `accent` ring with a `background` halo
-  when live, dots as 8 px circles, a solid caret, and a trailing slot for the
-  layout chip (only with more than one keymap group), Caps Lock, the failure
-  `!` or the spinner.
-- **States.** idle, typing, authenticating ("Signing in…", the ring dim, a
-  spinner), error (the entry zeroed, one damped shake, the ring `urgent`,
-  "That password didn't work. Try again." or, after a typed name, "That
-  username and password didn't match. Try again."), lockout (the greeter's
-  own, below: "Too many attempts. Try again in 10 minutes."), a PAM info
-  message (PAM's wording, bounded: see Untrusted text), an OTP second prompt ("Verification code") after a checked "Password" row, and
-  the expired-password change (PAM's text, "New password", "Retype new
-  password"). Caps Lock is the glyph plus "Caps Lock is on" in `foreground`,
-  never `urgent`, and only while a secret field is live.
+- **The field.** A 360×48 capsule (320×44 on an 800-class output) with the
+  auth kit's props, shared with the lock screen: `state` (`idle`, `typing`,
+  `checking`, `failed`, `lockout`, `disabled`), `echo` (a PAM visible prompt:
+  the typed name, an OTP) and `prompt` (PAM's prompt, the placeholder).
+  `idle` is quiet (40 % fill, no ring); `typing` has the 2 px `accent` ring
+  with a `background` halo; `failed` zeroes the entry, shakes once and rings
+  `urgent`; `checking` rings `dim` with a spinner. Dots are 8 px circles, the
+  caret is solid, and a trailing slot holds the layout chip (only with more
+  than one keymap group), Caps Lock, the failure `!` or the spinner.
+- **Messages.** Under the field, a MessageLine of kind `info`, `error` or
+  `lockout`, in `foreground` (the ring carries the color), after the
+  greeter's own lines: "Caps Lock is on" (weight 500, never `urgent`, only on
+  a focused field that is not echoed) and "Signing in…" while checking.
+- **Scenarios** (`lab.setGreeter({ scenario })`, presets over the field):
+  `idle`, `typing`, `checking`, `failed` ("That password didn't work. Try
+  again." or, after a typed name, "That username and password didn't match.
+  Try again."), `lockout` (the greeter's own, below), `info` (an info line
+  with PAM's wording, bounded, while the field stays idle), `otp` (the same
+  field with `echo` on and the prompt "Verification code", after a checked
+  "Password" row) and `expired` (the same field with the prompt "Retype new
+  password", after "Current password" and "New password" rows, and PAM's text
+  as an info line).
 - **Lockout.** scootgreet applies its own uniform backoff after every failed
   attempt, whatever the cause (a wrong password, an unknown user,
   pam_faillock), on top of PAM, and owns the countdown. The text is the same
@@ -471,7 +479,7 @@ What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
   override and isolate controls) and cut at a character boundary with "…":
   messages at 512 bytes, names at 128. At most 4 PAM messages show, the
   newest, each row clamped to two lines. No markup is interpreted.
-  `lab.setGreeter({ state: "info", pam: [...] })` feeds arbitrary messages
+  `lab.setGreeter({ scenario: "info", pam: [...] })` feeds arbitrary messages
   through the same bounds.
 - **Session.** A quiet "scoot ▾" chip under the field, only when more than
   one session is installed; it opens a popup in the bar-popup language.

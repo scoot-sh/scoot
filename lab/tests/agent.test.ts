@@ -56,13 +56,16 @@ describe("agent bridge", () => {
 
 describe("agent bridge: the greeter", () => {
   it("setGreeter opens it, sets a state and returns what it shows; a bad key changes nothing", () => {
-    const r = lab.setGreeter({ open: true, variant: "hero", state: "error", users: "list" }) as { ok: boolean; view: { messages: { text: string }[] } }
+    const r = lab.setGreeter({ open: true, variant: "hero", scenario: "failed", users: "list" }) as { ok: boolean; view: { messages: { text: string }[] } }
     expect(r.ok).toBe(true)
     expect(state.surfaces.greeter).toBe(true)
     expect(state.greet.variant).toBe("hero")
     expect(r.view.messages[0]!.text).toBe("That password didn't work. Try again.")
-    expect(lab.setGreeter({ state: "typing", variant: "nope" } as never).ok).toBe(false)
-    expect(state.greet.step).toBe("error")
+    expect(lab.setGreeter({ scenario: "typing", variant: "nope" } as never).ok).toBe(false)
+    expect(state.greet.scenario).toBe("failed")
+    // The old names are not the API: the field states are canonical, scenarios are presets.
+    expect(lab.setGreeter({ scenario: "error" } as never).ok).toBe(false)
+    expect(lab.setGreeter({ state: "typing" } as never).ok).toBe(false)
     expect(lab.setGreeter("x" as never).ok).toBe(false)
     expect(lab.setGreeter({ open: false })).toMatchObject({ ok: true, open: false })
     expect(state.surfaces.greeter).toBe(false)
@@ -70,17 +73,17 @@ describe("agent bridge: the greeter", () => {
   })
 
   it("describeGreeter().current round-trips through setGreeter", () => {
-    lab.setGreeter({ open: true, variant: "card", state: "otp", users: "list", user: 1, caps: true, sessionOpen: true, session: 2, confirm: "poweroff", lockoutSeconds: 30, pam: ["note"] })
+    lab.setGreeter({ open: true, variant: "card", scenario: "otp", users: "list", user: 1, caps: true, sessionOpen: true, session: 2, confirm: "poweroff", lockoutSeconds: 30, pam: ["note"] })
     const before = JSON.parse(JSON.stringify(state.greet))
     const current = lab.describeGreeter().current
-    expect(current).toMatchObject({ state: "otp", open: true })
-    expect(current).not.toHaveProperty("step")
-    lab.setGreeter({ state: "idle", variant: "editorial", users: "typed", confirm: null, pam: null })
-    const r = lab.setGreeter(current) as { ok: boolean; state?: string }
+    expect(current).toMatchObject({ scenario: "otp", open: true })
+    lab.setGreeter({ scenario: "idle", variant: "editorial", users: "typed", confirm: null, pam: null })
+    const r = lab.setGreeter(current) as { ok: boolean; scenario?: string; view: { fields: { id: string; state: string; echo: boolean; prompt: string }[] } }
     expect(r.ok).toBe(true)
-    expect(r.state).toBe("otp")
+    expect(r.scenario).toBe("otp")
+    expect(r.view.fields.find((f) => f.id === "secret")).toMatchObject({ state: "typing", echo: true, prompt: "Verification code" })
     expect(JSON.parse(JSON.stringify(state.greet))).toEqual(before)
-    lab.setGreeter({ open: false, state: "idle", variant: "editorial", users: "typed", caps: false, sessionOpen: false, session: 0, confirm: null, lockoutSeconds: 600, pam: null })
+    lab.setGreeter({ open: false, scenario: "idle", variant: "editorial", users: "typed", caps: false, sessionOpen: false, session: 0, confirm: null, lockoutSeconds: 600, pam: null })
   })
 
   it("Escape backs out of the greeter one level at a time, before a hidden lock", async () => {
@@ -108,7 +111,7 @@ describe("agent bridge: the greeter", () => {
     expect(tools.has("lab_describe_greeter")).toBe(true)
     expect((tools.get("lab_set_greeter")!.execute({ confirm: "restart" }) as { ok: boolean }).ok).toBe(true)
     expect(state.greet.confirm).toBe("restart")
-    lab.setGreeter({ confirm: null, variant: "editorial", state: "idle", users: "typed" })
+    lab.setGreeter({ confirm: null, variant: "editorial", scenario: "idle", users: "typed" })
   })
 })
 

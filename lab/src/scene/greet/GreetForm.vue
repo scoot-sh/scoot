@@ -13,7 +13,7 @@
 // The avatar and the list are placeholders for scootui's "user and avatar
 // picker", the chip and its popup for its "session picker" (both pending).
 import { computed } from "vue"
-import type { GreetRow, GreetView } from "../../greet"
+import { CAPS_TEXT, type GreetRow, type GreetView } from "../../greet"
 import { userColor } from "../../tokens/greet"
 import { rgba } from "../../tokens/color"
 import { WASH_ALPHA, WASH_REACH_PCT } from "../../tokens/surface"
@@ -77,14 +77,19 @@ const others = computed<GreetRow[]>(() => props.view.list?.filter((u) => !u.chos
     </div>
 
     <!-- The typed name first, then the finished prompts, then the live ones. -->
-    <GreetField v-if="nameField" :field="nameField" />
+    <GreetField v-if="nameField" :field="nameField" :layout="view.layout" />
     <div v-for="d in view.done" :key="d.label" class="done">
       <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path :d="PATH.check" fill="currentColor" /></svg>
       <span>{{ d.label }}</span>
     </div>
-    <GreetField v-for="f in prompts" :key="f.id" :field="f" :layout="view.layout" :shake="view.shake && f.id === 'secret'" />
-    <div v-if="view.messages.length" class="msgs" role="status">
-      <div v-for="m in view.messages" :key="m.tone + m.text" class="msg" :class="m.tone" data-greet-message>{{ m.text }}</div>
+    <template v-for="f in prompts" :key="f.id">
+      <!-- A prompt other than "Password" stays readable once the field has content (the placeholder is gone). -->
+      <div v-if="f.prompt !== 'Password' && (f.echo ? !!f.text : f.dots > 0)" class="plabel" data-greet-prompt>{{ f.prompt }}</div>
+      <GreetField :field="f" :layout="view.layout" :shake="view.shake && f.id === 'secret'" />
+    </template>
+    <div v-if="view.hints.length || view.messages.length" class="msgs" role="status">
+      <div v-for="h in view.hints" :key="h" class="msg hint" :class="h === CAPS_TEXT ? 'caps' : 'checking'" data-greet-hint>{{ h }}</div>
+      <div v-for="(m, i) in view.messages" :key="i" class="msg" :class="m.kind" :data-greet-message="m.kind">{{ m.text }}</div>
     </div>
 
     <div class="under">
@@ -211,6 +216,13 @@ const others = computed<GreetRow[]>(() => props.view.list?.filter((u) => !u.chos
   font-size: 14px;
   color: var(--g-fg);
 }
+.plabel {
+  padding: 0 20px;
+  margin-bottom: -4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--g-body-wall);
+}
 .done svg {
   color: var(--g-accent);
 }
@@ -311,10 +323,11 @@ const others = computed<GreetRow[]>(() => props.view.list?.filter((u) => !u.chos
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* The Caps line is a warning (weight 500, never urgent); "Signing in…" and PAM's info are quieter. */
 .msg.caps {
   font-weight: 500;
 }
-.msg.busy,
+.msg.checking,
 .msg.info {
   color: var(--g-body-wall);
 }

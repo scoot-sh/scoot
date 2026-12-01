@@ -1,48 +1,56 @@
 <script setup lang="ts">
-// One field of the login form, in the brief's states (ux-brief §1.3-1.6):
-// - rest: quiet, the fill at 40 %, hairline only, the placeholder;
-// - active: full fill, lifted 4 px, the 2 px accent ring 2 px outside with a
+// One field of the login form, drawn from the auth kit's props: `state`
+// (idle | typing | checking | failed | lockout | disabled, the names the lock
+// screen uses), `echo` and `prompt` (ux-brief §1.3-1.6):
+// - idle: quiet, the fill at 40 %, hairline only, the prompt as placeholder;
+// - typing: full fill, lifted 4 px, the 2 px accent ring 2 px outside with a
 //   1 px background halo so it holds 3:1 on any wallpaper;
-// - error: the ring in urgent and "!" in the trailing slot (the buffer is
+// - failed: the ring in urgent and "!" in the trailing slot (the buffer is
 //   already zeroed; the shake plays once);
-// - busy: the ring in dim at once, the spinner in the trailing slot;
-// - off: not live (a finished or locked-out prompt).
-// Dots are 8 px circles on a 14 px step; the caret is solid (no blink: a blink
-// is two wakeups a second).
+// - checking: the ring in dim at once, the spinner in the trailing slot;
+// - lockout, disabled: not live.
+// echo shows the text (a typed name, an OTP); otherwise dots, 8 px circles
+// on a 14 px step. The caret is solid (no blink: a blink is two wakeups a
+// second).
 //
 // A placeholder for scootui's "secure password field" and text entry
 // (pending scootui component, docs/scootbar/backlog/scootui-input-components.md),
 // built from the greeter tokens only.
 import { computed } from "vue"
-import type { GreetField } from "../../greet"
+import type { FieldState, GreetField } from "../../greet"
 import { PATH } from "./icons"
 
 const props = defineProps<{ field: GreetField; layout?: { short: string; name: string } | null; shake?: boolean }>()
 const f = computed(() => props.field)
-const empty = computed(() => (f.value.kind === "secret" ? f.value.dots === 0 : !f.value.text))
-const caret = computed(() => f.value.mode === "active" || f.value.mode === "error")
+const empty = computed(() => (f.value.echo ? !f.value.text : f.value.dots === 0))
+// The look each state takes (the CSS below).
+const LOOK: Record<FieldState, "rest" | "active" | "error" | "busy" | "off"> = { idle: "rest", typing: "active", failed: "error", checking: "busy", lockout: "off", disabled: "off" }
+const look = computed(() => LOOK[f.value.state])
+const caret = computed(() => f.value.focused && (f.value.state === "idle" || f.value.state === "typing" || f.value.state === "failed"))
+const trail = computed(() => (f.value.state === "failed" ? "alert" : f.value.state === "checking" ? "spinner" : f.value.caps ? "caps" : null))
 </script>
 
 <template>
   <div
     class="gfield"
-    :class="[f.mode, { shake, empty }]"
+    :class="[look, { shake, empty }]"
     :data-greet-field="f.id"
-    :data-mode="f.mode"
+    :data-state="f.state"
+    :data-echo="f.echo"
     role="textbox"
-    :aria-label="f.label"
-    :aria-disabled="f.mode === 'off' || f.mode === 'busy'"
+    :aria-label="f.prompt"
+    :aria-disabled="f.state === 'lockout' || f.state === 'disabled' || f.state === 'checking'"
   >
     <i v-if="caret && empty" class="caret" />
-    <span v-if="empty" class="ph">{{ f.label }}</span>
-    <span v-else-if="f.kind === 'visible'" class="text">{{ f.text }}</span>
-    <span v-else class="dots" :aria-label="`${f.label}, hidden`"><i v-for="n in f.dots" :key="n" /></span>
+    <span v-if="empty" class="ph">{{ f.prompt }}</span>
+    <span v-else-if="f.echo" class="text">{{ f.text }}</span>
+    <span v-else class="dots" :aria-label="`${f.prompt}, hidden`"><i v-for="n in f.dots" :key="n" /></span>
     <i v-if="caret && !empty" class="caret" />
     <span class="grow" />
-    <span v-if="layout && f.kind === 'secret' && (f.mode === 'active' || f.mode === 'error')" :title="layout.name" :aria-label="`Keyboard layout: ${layout.name}`" class="lay">{{ layout.short }}</span>
-    <span v-if="f.trail === 'caps'" class="trail" aria-label="Caps Lock is on"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path :d="PATH.caps" fill="currentColor" /></svg></span>
-    <span v-else-if="f.trail === 'alert'" class="trail alert" aria-hidden="true">!</span>
-    <span v-else-if="f.trail === 'spinner'" class="trail" aria-hidden="true"><svg viewBox="0 0 20 20" width="16" height="16" class="spin"><path d="M10 2.5A7.5 7.5 0 1 1 2.5 10" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none" /></svg></span>
+    <span v-if="layout && !f.echo && f.focused && (f.state === 'typing' || f.state === 'failed')" :title="layout.name" :aria-label="`Keyboard layout: ${layout.name}`" class="lay">{{ layout.short }}</span>
+    <span v-if="trail === 'caps'" class="trail" aria-label="Caps Lock is on"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path :d="PATH.caps" fill="currentColor" /></svg></span>
+    <span v-else-if="trail === 'alert'" class="trail alert" aria-hidden="true">!</span>
+    <span v-else-if="trail === 'spinner'" class="trail" aria-hidden="true"><svg viewBox="0 0 20 20" width="16" height="16" class="spin"><path d="M10 2.5A7.5 7.5 0 1 1 2.5 10" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none" /></svg></span>
   </div>
 </template>
 

@@ -25,15 +25,26 @@ export const GREET_VARIANT_TITLES: Record<GreetVariant, string> = {
 }
 
 /**
- * The conversation's steps (scootgreet.md, "Conversation state machine"):
- * idle (nothing typed: the field at rest), typing, authenticating (a request
- * in flight), error (an auth_error: the buffer zeroed, shake, message),
- * lockout (too many attempts), info (a PAM info message over a live prompt),
- * otp (a second, visible prompt after the password), expired (pam_unix's
- * expired-password change: new, then retype).
+ * The field's own states, the names the lock screen and the scootui secret
+ * field share (canonical across the auth kit): idle (nothing typed, at
+ * rest), typing, checking (a request in flight), failed (an auth_error: the
+ * buffer zeroed, shake), lockout (the greeter's backoff), disabled (a
+ * finished prompt, such as the typed name once the conversation started).
  */
-export const GREET_STATES = ["idle", "typing", "authenticating", "error", "lockout", "info", "otp", "expired"] as const
-export type GreetStep = (typeof GREET_STATES)[number]
+export const FIELD_STATES = ["idle", "typing", "checking", "failed", "lockout", "disabled"] as const
+export type FieldState = (typeof FIELD_STATES)[number]
+
+/**
+ * Scenario presets for agents and the UI: points in the greetd/PAM
+ * conversation (scootgreet.md, "Conversation state machine"), each mapped
+ * onto the field's states, its `echo` and `prompt`, and the message lines:
+ * the six field states, plus info (a PAM info MessageLine while the field is
+ * idle), otp (the same field with echo on and the prompt "Verification
+ * code") and expired (the same field with the prompt "Retype new password"
+ * and an info MessageLine with PAM's text).
+ */
+export const GREET_SCENARIOS = ["idle", "typing", "checking", "failed", "lockout", "info", "otp", "expired"] as const
+export type GreetScenario = (typeof GREET_SCENARIOS)[number]
 
 /** "typed": no user list (the default: nothing enumerates /etc/passwd); "list": the config's `users`. */
 export const GREET_USER_MODES = ["typed", "list"] as const
@@ -134,7 +145,7 @@ export const boundName = (name: string) => boundText(name, NAME_MAX_BYTES)
 
 export interface GreetState {
   variant: GreetVariant
-  step: GreetStep
+  scenario: GreetScenario
   users: GreetUserMode
   /** Which listed user is chosen (list mode). */
   user: number
@@ -148,14 +159,14 @@ export interface GreetState {
   confirm: GreetConfirm | null
   /** The lockout's remaining seconds; 0 means it is over. */
   lockoutSeconds: number
-  /** PAM messages the `info` state shows, as they arrived (untrusted; bounded on the way to the screen). Null: the sample. */
+  /** PAM messages the `info` scenario shows, as they arrived (untrusted; bounded on the way to the screen). Null: the sample. */
   pam: string[] | null
 }
 
 export function defaultGreet(): GreetState {
   return {
     variant: DEFAULT_GREET_VARIANT,
-    step: "idle",
+    scenario: "idle",
     users: "typed",
     user: 0,
     caps: false,
@@ -167,20 +178,28 @@ export function defaultGreet(): GreetState {
   }
 }
 
-/** A field the form shows. */
+/**
+ * A field the form shows, with the auth kit's props: `state`, `echo` (a PAM
+ * visible prompt: the typed name, an OTP) and `prompt` (PAM's prompt with
+ * the trailing ": " stripped, the placeholder). What draws follows from them
+ * (brief §1.3-1.6): idle is quiet (40 % fill, no ring); typing has the
+ * accent ring; failed rings `urgent` with "!" in the trailing slot; checking
+ * rings `dim` with the spinner; lockout and disabled are not live.
+ */
 export interface GreetField {
-  id: "user" | "secret" | "otp" | "new" | "retype"
-  /** The placeholder: PAM's prompt with the trailing ": " stripped. */
-  label: string
-  kind: "visible" | "secret"
-  /** Visible text, or null when empty (the placeholder shows). */
+  /** "user": the typed name (typed mode only); "secret": the conversation's prompt, one field whatever PAM asks. */
+  id: "user" | "secret"
+  prompt: string
+  echo: boolean
+  state: FieldState
+  /** Keyboard focus is here (the caret shows; Caps Lock reports only to a focused, non-echo field). */
+  focused: boolean
+  /** The echoed text, or null when empty (the prompt shows). Echo only. */
   text: string | null
-  /** Dots to draw (secret only), at most MAX_DOTS. */
+  /** Dots to draw (not echoed), at most MAX_DOTS. */
   dots: number
-  /** "rest": quiet, 40 % fill, no ring (brief §1.3); "active": full fill and the ring; "error": the ring in urgent; "busy": the ring in dim; "off": not live. */
-  mode: "rest" | "active" | "error" | "busy" | "off"
-  /** What the trailing slot shows: the Caps Lock glyph, the failure "!", the spinner, or nothing. */
-  trail: "caps" | "alert" | "spinner" | null
+  /** Caps Lock is on and this field shows it (the glyph in its trailing slot). */
+  caps: boolean
 }
 
 /** A finished step of a multi-prompt conversation, shown as a quiet check row. */
@@ -188,11 +207,19 @@ export interface GreetDone {
   label: string
 }
 
-/** One message row. Failure text is foreground, not urgent (brief §1.5): the field's ring carries the color. */
-export interface GreetMessage {
-  tone: "info" | "error" | "busy" | "caps"
+/**
+ * One MessageLine under the field, the auth kit's kinds: info (PAM's info
+ * text), error (a failure), lockout (the greeter's countdown). Drawn in
+ * `foreground`, never `urgent` (brief §1.5): the field's ring carries color.
+ */
+export interface MessageLine {
+  kind: "info" | "error" | "lockout"
   text: string
 }
+
+/** The greeter's own lines, derived from the field (not MessageLines): Caps Lock and the busy text (brief §4). */
+export const CAPS_TEXT = "Caps Lock is on"
+export const CHECKING_TEXT = "Signing in…"
 
 export interface GreetRow {
   name: string
@@ -211,8 +238,10 @@ export interface GreetView {
   list: GreetRow[] | null
   done: GreetDone[]
   fields: GreetField[]
-  /** The message rows under the field: Caps Lock first, then the conversation's line. */
-  messages: GreetMessage[]
+  /** The field's derived lines, shown first: Caps Lock, then "Signing in…" while checking. */
+  hints: string[]
+  /** The conversation's MessageLines, bounded (untrusted text). */
+  messages: MessageLine[]
   /** The error shake plays once (reduced motion: none). */
   shake: boolean
   session: string
@@ -284,98 +313,93 @@ export function lockoutWakeMs(ms: number): number | null {
 
 const clampIndex = (i: number, n: number) => Math.max(0, Math.min(n - 1, i))
 
-const secret = (id: GreetField["id"], label: string, dots: number, mode: GreetField["mode"]): GreetField => ({
+const dotsOf = (n: number) => Math.max(0, Math.min(MAX_DOTS, Math.floor(n)))
+const field = (id: GreetField["id"], prompt: string, state: FieldState, focused: boolean, rest: Partial<GreetField> = {}): GreetField => ({
   id,
-  label,
-  kind: "secret",
+  prompt,
+  echo: false,
+  state,
+  focused,
   text: null,
-  dots: Math.max(0, Math.min(MAX_DOTS, Math.floor(dots))),
-  mode,
-  trail: null,
+  dots: 0,
+  caps: false,
+  ...rest,
 })
 
-/** What a state shows. Every direction draws this, nothing else. */
+/** What a scenario shows. Every direction draws this, nothing else. */
 export function greetView(s: GreetState): GreetView {
   const listed = s.users === "list"
   const users = GREET_SAMPLE.users
   const chosenIndex = clampIndex(s.user, users.length)
   const rows = userRows(users, chosenIndex)
-  const step = s.step
+  const sc = s.scenario
   const fields: GreetField[] = []
   const done: GreetDone[] = []
-  const messages: GreetMessage[] = []
-  // Typed mode: the name is its own field (Username, brief §4) until
-  // create_session; then it stays, filled and quiet, above the prompt.
+  const messages: MessageLine[] = []
+  // Typed mode: the name is its own echoed field ("Username", brief §4),
+  // focused at idle; once the conversation starts it stays, filled and disabled.
   if (!listed)
-    fields.push({
-      id: "user",
-      label: "Username",
-      kind: "visible",
-      text: step === "idle" ? null : GREET_SAMPLE.typedUser,
-      dots: 0,
-      mode: step === "idle" ? "active" : "off",
-      trail: null,
-    })
-  switch (step) {
+    fields.push(
+      sc === "idle" ? field("user", "Username", "idle", true, { echo: true }) : field("user", "Username", "disabled", false, { echo: true, text: GREET_SAMPLE.typedUser }),
+    )
+  // Listed: the preselected user's prompt has focus at once; typed: after the name.
+  const focusPrompt = listed || sc !== "idle"
+  switch (sc) {
     case "idle":
-      // Listed: the preselected user's field is focused at rest; typed: the username takes focus.
-      fields.push(secret("secret", "Password", 0, "rest"))
+      fields.push(field("secret", "Password", "idle", focusPrompt))
       break
     case "typing":
-      fields.push(secret("secret", "Password", GREET_SAMPLE.typed, "active"))
+      fields.push(field("secret", "Password", "typing", true, { dots: dotsOf(GREET_SAMPLE.typed) }))
       break
     case "info":
-      fields.push(secret("secret", "Password", 0, "active"))
-      // The newest MAX_MESSAGES of what PAM sent (the greeter's own Caps line is added on top).
-      for (const text of (s.pam ?? [GREET_SAMPLE.info]).slice(-MAX_MESSAGES)) messages.push({ tone: "info", text })
+      // An info MessageLine while the field stays idle: the newest MAX_MESSAGES of what PAM sent.
+      fields.push(field("secret", "Password", "idle", true))
+      for (const text of (s.pam ?? [GREET_SAMPLE.info]).slice(-MAX_MESSAGES)) messages.push({ kind: "info", text })
       break
-    case "authenticating":
-      fields.push({ ...secret("secret", "Password", GREET_SAMPLE.typed, "busy"), trail: "spinner" })
-      messages.push({ tone: "busy", text: "Signing in…" })
+    case "checking":
+      fields.push(field("secret", "Password", "checking", true, { dots: dotsOf(GREET_SAMPLE.typed) }))
       break
-    case "error":
-      fields.push({ ...secret("secret", "Password", 0, "error"), trail: "alert" })
-      messages.push({ tone: "error", text: listed ? "That password didn't work. Try again." : "That username and password didn't match. Try again." })
+    case "failed":
+      fields.push(field("secret", "Password", "failed", true))
+      messages.push({ kind: "error", text: listed ? "That password didn't work. Try again." : "That username and password didn't match. Try again." })
       break
     case "lockout": {
-      // Over (0 s left): the field is live again and the line is gone.
+      // Over (0 s left): the field is idle and focused again and the line is gone.
       const text = lockoutText(s.lockoutSeconds)
-      fields.push(secret("secret", "Password", 0, text ? "off" : "active"))
-      if (text) messages.push({ tone: "error", text })
+      fields.push(field("secret", "Password", text ? "lockout" : "idle", !text))
+      if (text) messages.push({ kind: "lockout", text })
       break
     }
     case "otp":
+      // The same field, echoed (a PAM visible prompt), with PAM's prompt.
       done.push({ label: "Password" })
-      fields.push({ id: "otp", label: "Verification code", kind: "visible", text: GREET_SAMPLE.otpTyped, dots: 0, mode: "active", trail: null })
+      fields.push(field("secret", "Verification code", "typing", true, { echo: true, text: GREET_SAMPLE.otpTyped }))
       break
     case "expired":
-      done.push({ label: "Current password" })
-      fields.push(secret("new", "New password", 11, "off"))
-      fields.push(secret("retype", "Retype new password", 4, "active"))
-      messages.push({ tone: "info", text: GREET_SAMPLE.expired })
+      // The same field with another prompt, plus PAM's text as an info line.
+      done.push({ label: "Current password" }, { label: "New password" })
+      fields.push(field("secret", "Retype new password", "typing", true, { dots: dotsOf(4) }))
+      messages.push({ kind: "info", text: GREET_SAMPLE.expired })
       break
   }
-  // Caps Lock: the glyph in the focused secret field's trailing slot and the
-  // line under it, only while a secret field is focused (brief §1.4).
-  const live = fields.find((f) => f.kind === "secret" && (f.mode === "active" || f.mode === "rest" || f.mode === "error") && (listed || step !== "idle"))
-  if (s.caps && live) {
-    if (!live.trail) live.trail = "caps"
-    messages.unshift({ tone: "caps", text: "Caps Lock is on" })
-  }
-  const busy = step === "authenticating"
-  // Untrusted text on its way to the screen: each message bounded (PAM's already cut to the newest MAX_MESSAGES).
-  const shown = messages.map((m) => ({ tone: m.tone, text: boundText(m.text, MESSAGE_MAX_BYTES) }))
+  const prompt = fields.find((f) => f.id === "secret")!
+  // Caps Lock reports to a focused, non-echoed field that takes input (brief §1.4).
+  prompt.caps = s.caps && prompt.focused && !prompt.echo && (prompt.state === "idle" || prompt.state === "typing" || prompt.state === "failed")
+  const checking = prompt.state === "checking"
+  const hints = [...(prompt.caps ? [CAPS_TEXT] : []), ...(checking ? [CHECKING_TEXT] : [])]
   return {
     user: listed ? rows[chosenIndex]! : null,
     list: listed ? rows : null,
     done,
     fields,
-    messages: shown,
-    shake: step === "error",
+    hints,
+    // Untrusted text on its way to the screen: each line bounded (PAM's already cut to the newest MAX_MESSAGES).
+    messages: messages.map((m) => ({ kind: m.kind, text: boundText(m.text, MESSAGE_MAX_BYTES) })),
+    shake: prompt.state === "failed",
     session: boundName(GREET_SAMPLE.sessions[clampIndex(s.session, GREET_SAMPLE.sessions.length)]!),
     sessions: GREET_SAMPLE.sessions.map((name, i) => ({ name: boundName(name), chosen: i === clampIndex(s.session, GREET_SAMPLE.sessions.length) })),
     sessionChip: GREET_SAMPLE.sessions.length > 1,
-    sessionOpen: s.sessionOpen && !busy,
+    sessionOpen: s.sessionOpen && !checking,
     layout: GREET_SAMPLE.layouts.length > 1 ? { ...GREET_SAMPLE.layouts[0]! } : null,
     confirm: s.confirm,
   }
@@ -388,7 +412,7 @@ const isIndex = (v: unknown, n: number): v is number => typeof v === "number" &&
 export interface GreetOptions {
   open?: boolean
   variant?: GreetVariant
-  state?: GreetStep
+  scenario?: GreetScenario
   users?: GreetUserMode
   user?: number
   caps?: boolean
@@ -399,14 +423,14 @@ export interface GreetOptions {
   pam?: string[] | null
 }
 
-const KEYS = ["open", "variant", "state", "users", "user", "caps", "sessionOpen", "session", "confirm", "lockoutSeconds", "pam"] as const
+const KEYS = ["open", "variant", "scenario", "users", "user", "caps", "sessionOpen", "session", "confirm", "lockoutSeconds", "pam"] as const
 
-/** The state as setGreeter's options (`step` is `state` there), so it round-trips through setGreeter. */
+/** The state as setGreeter's options, under the same keys, so it round-trips through setGreeter. */
 export function greetOptionsOf(s: GreetState, open: boolean): Required<GreetOptions> {
   return {
     open,
     variant: s.variant,
-    state: s.step,
+    scenario: s.scenario,
     users: s.users,
     user: s.user,
     caps: s.caps,
@@ -429,7 +453,7 @@ export function applyGreetOptions(s: GreetState, opts: unknown): { ok: true } | 
   if (unknown !== undefined) return { ok: false, error: `unknown key ${JSON.stringify(unknown.slice(0, 40))}; keys: ${KEYS.join(", ")}` }
   if (o.open !== undefined && typeof o.open !== "boolean") return { ok: false, error: "open must be true or false" }
   if (o.variant !== undefined && !has(GREET_VARIANTS, o.variant)) return { ok: false, error: `variant: ${GREET_VARIANTS.join(", ")}` }
-  if (o.state !== undefined && !has(GREET_STATES, o.state)) return { ok: false, error: `state: ${GREET_STATES.join(", ")}` }
+  if (o.scenario !== undefined && !has(GREET_SCENARIOS, o.scenario)) return { ok: false, error: `scenario: ${GREET_SCENARIOS.join(", ")}` }
   if (o.users !== undefined && !has(GREET_USER_MODES, o.users)) return { ok: false, error: `users: ${GREET_USER_MODES.join(", ")}` }
   if (o.user !== undefined && !isIndex(o.user, GREET_SAMPLE.users.length)) return { ok: false, error: `user: a whole number 0 to ${GREET_SAMPLE.users.length - 1}` }
   if (o.caps !== undefined && typeof o.caps !== "boolean") return { ok: false, error: "caps must be true or false" }
@@ -445,7 +469,7 @@ export function applyGreetOptions(s: GreetState, opts: unknown): { ok: true } | 
   )
     return { ok: false, error: `pam: null or up to ${PAM_INPUT_MAX.entries} strings of at most ${PAM_INPUT_MAX.chars} characters` }
   if (o.variant !== undefined) s.variant = o.variant as GreetVariant
-  if (o.state !== undefined) s.step = o.state as GreetStep
+  if (o.scenario !== undefined) s.scenario = o.scenario as GreetScenario
   if (o.users !== undefined) s.users = o.users as GreetUserMode
   if (o.user !== undefined) s.user = o.user as number
   if (o.caps !== undefined) s.caps = o.caps as boolean
@@ -461,13 +485,14 @@ export function applyGreetOptions(s: GreetState, opts: unknown): { ok: true } | 
 export function describeGreeter() {
   return {
     variants: GREET_VARIANTS.map((v) => ({ name: v, title: GREET_VARIANT_TITLES[v], default: v === DEFAULT_GREET_VARIANT })),
-    states: [...GREET_STATES],
+    scenarios: [...GREET_SCENARIOS],
+    fieldStates: [...FIELD_STATES],
     users: [...GREET_USER_MODES],
     listedUsers: GREET_SAMPLE.users.map((u) => u.name),
     sessions: [...GREET_SAMPLE.sessions],
     power: [...GREET_POWER],
     confirms: [...GREET_CONFIRMS],
-    options: "lab.setGreeter({ open, variant, state, users, user, caps, sessionOpen, session, confirm, lockoutSeconds, pam })",
+    options: "lab.setGreeter({ open, variant, scenario, users, user, caps, sessionOpen, session, confirm, lockoutSeconds, pam })",
     bounds: { messages: MAX_MESSAGES, messageBytes: MESSAGE_MAX_BYTES, nameBytes: NAME_MAX_BYTES },
   }
 }
