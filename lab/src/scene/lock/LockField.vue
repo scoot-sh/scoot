@@ -1,8 +1,8 @@
 <script setup lang="ts">
-// scootlock's password field (the brief's §1.3-1.6). Lock-local on purpose:
-// it takes the shared scootui auth field's props (state via `status`,
-// chars, caps, layout, message), so the shared component can replace it
-// without the lock screen changing.
+// scootlock's password field (the brief's §1.3-1.6). Lock-local for now:
+// it will be replaced by the shared auth kit (the input-components work, not
+// yet merged), and takes that kit's props (state via `status`, chars, caps,
+// layout, message) so the swap leaves the lock screen unchanged.
 //
 // A capsule: `surface` lifted half a hover step at the frosted tint
 // (204/255), a 10 % hairline, a lit top edge on dark looks, the soft
@@ -19,7 +19,7 @@ import { computed } from "vue"
 import { rgba } from "../../tokens/color"
 import { FROSTED, lift } from "../../tokens/surface"
 import { LADDER } from "../../tokens/notify"
-import { LOCK, maskCapacity, maskDots, type LockStatus } from "./layout"
+import { LOCK, maskCapacity, maskDots, maskScrolled, type LockStatus } from "./layout"
 
 const props = defineProps<{
   x: number
@@ -42,7 +42,10 @@ const slots = computed(() => {
   const s = props.status.slot
   return (s.layout ? 1 : 0) + (s.caps ? 1 : 0) + (s.alert ? 1 : 0) + (s.spinner !== "none" ? 1 : 0)
 })
-const dots = computed(() => maskDots(props.chars, maskCapacity(props.w, slots.value)))
+const capacity = computed(() => maskCapacity(props.w, slots.value))
+const dots = computed(() => maskDots(props.chars, capacity.value))
+// More characters than dots: the oldest have scrolled out, and the leading edge fades over 24 px.
+const scrolled = computed(() => maskScrolled(props.chars, capacity.value))
 const ringColor = computed(() => {
   const p = props.palette
   return props.status.ring === "urgent" ? p.urgent : props.status.ring === "dim" ? p.dim : p.accent
@@ -80,7 +83,8 @@ const style = computed(() => {
     "--slot-gap": F.slotGap + "px",
     "--shake-ms": LOCK.shake.ms + "ms",
     "--ring": ringColor.value,
-    "--justify": props.align === "center" ? "center" : "flex-start",
+    "--justify": props.align === "center" && !scrolled.value ? "center" : "flex-start",
+    "--fade": F.fade + "px",
     "--accent": p.accent,
     "--fg": p.foreground,
     "--dim": p.dim,
@@ -95,7 +99,7 @@ const CAPS = "M12 3 4 12h4.5v4h7v-4H20L12 3ZM8.5 18h7v2.5h-7Z"
 <template>
   <div :key="status.ring === 'urgent' ? `f${attempt}` : 'f'" class="field" :class="{ failed: status.ring === 'urgent' }" :style="style" data-lock="field">
     <span class="body">
-      <span v-if="dots" class="dots"><i v-for="k in dots" :key="k" /></span>
+      <span v-if="dots" class="dots" :class="{ scrolled }"><i v-for="k in dots" :key="k" /></span>
       <i v-if="status.caret" class="caret" />
       <span v-if="!dots" class="ph">{{ status.placeholder }}</span>
     </span>
@@ -132,6 +136,10 @@ const CAPS = "M12 3 4 12h4.5v4h7v-4H20L12 3ZM8.5 18h7v2.5h-7Z"
 .dots {
   display: flex;
   gap: var(--dot-gap);
+}
+.dots.scrolled {
+  -webkit-mask: linear-gradient(90deg, transparent, #000 var(--fade));
+  mask: linear-gradient(90deg, transparent, #000 var(--fade));
 }
 .dots i {
   width: var(--dot);

@@ -5,7 +5,7 @@
 // an image the page may not read (a cross-origin photo), it returns null
 // and the scrim keeps its base alpha.
 
-import type { Rect } from "./layout"
+import type { Rect, Sample } from "./layout"
 
 const LONG_SIDE = 320
 const SIGMA = 0.031
@@ -45,8 +45,8 @@ async function small(url: string, w: number, h: number): Promise<ImageData | nul
   }
 }
 
-/** Every small-picture pixel under `rect` (output px), as [r, g, b]; null when the picture cannot be read. */
-export async function sampleRect(url: string, w: number, h: number, rect: Rect): Promise<[number, number, number][] | null> {
+/** Every small-picture pixel under `rect` (output px), with its x across the output (0..1); null when the picture cannot be read. */
+export async function sampleRect(url: string, w: number, h: number, rect: Rect): Promise<Sample[] | null> {
   const key = `${url}|${w}x${h}`
   let p = cache.get(key)
   if (!p) {
@@ -61,11 +61,11 @@ export async function sampleRect(url: string, w: number, h: number, rect: Rect):
   const y0 = Math.max(0, Math.floor(rect.y * ky))
   const x1 = Math.min(data.width, Math.ceil((rect.x + rect.w) * kx))
   const y1 = Math.min(data.height, Math.ceil((rect.y + rect.h) * ky))
-  const out: [number, number, number][] = []
+  const out: Sample[] = []
   for (let y = y0; y < y1; y++)
     for (let x = x0; x < x1; x++) {
       const i = (y * data.width + x) * 4
-      out.push([data.data[i]!, data.data[i + 1]!, data.data[i + 2]!])
+      out.push({ x: (x + 0.5) / data.width, rgb: [data.data[i]!, data.data[i + 1]!, data.data[i + 2]!] })
     }
   return out
 }
@@ -74,4 +74,17 @@ export async function sampleRect(url: string, w: number, h: number, rect: Rect):
 export function cssUrl(background: string | undefined): string | null {
   const m = background?.match(/url\((['"]?)(.*?)\1\)/)
   return m ? m[2]! : null
+}
+
+/** A width function for text in `font` (a CSS font shorthand), from a canvas; the estimate where there is none. */
+let ctx: CanvasRenderingContext2D | null | undefined
+export function canvasMeasure(font: string, fallback: (s: string) => number): (s: string) => number {
+  if (typeof document === "undefined") return fallback
+  ctx ??= document.createElement("canvas").getContext("2d")
+  const c = ctx
+  if (!c) return fallback
+  return (s) => {
+    c.font = font
+    return c.measureText(s).width
+  }
 }

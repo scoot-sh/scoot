@@ -5,8 +5,9 @@
 //
 // One persistent backdrop per output, baked once: scootbg's blurred picture
 // scaled up, the look's background as a scrim (a horizontal gradient in the
-// editorial direction, flat in the others, raised by the solver until the
-// text column reads at 4.5:1 over the actual pixels), and a bloom of the
+// editorial direction, flat in the others, raised by the solver until every
+// ink of the text column, the 80 % kicker included, reaches its ratio over
+// the actual pixels at the scrim's own alpha there), and a bloom of the
 // accent behind the clock. Over it: the date, the clock, and on the output
 // with input the avatar, name, field and message row. Every other output
 // shows the date and clock only. Nothing from the session is drawn.
@@ -18,18 +19,24 @@ import { LADDER } from "../../tokens/notify"
 import { shadowCss, useTheme } from "../theme"
 import { injectWallpaper } from "../wallpaper"
 import LockField from "./LockField.vue"
-import { cssUrl, sampleRect } from "./sample"
+import { appColor } from "../../tokens/app-color"
+import { canvasMeasure, cssUrl, sampleRect } from "./sample"
 import {
   LOCK,
   clockText,
+  cleanText,
   effectiveVariant,
-  initialOf,
+  estimate,
+  fitLine,
+  initialsOf,
   lockLayout,
   lockStatus,
   scrimPair,
   scrimStops,
   shownChars,
   solveScrim,
+  solverInks,
+  wrapLines,
   type Composition,
 } from "./layout"
 
@@ -48,11 +55,13 @@ const composition = computed<Composition>(() => {
 })
 const variant = computed(() => effectiveVariant(state.lock.variant, out.value.w, out.value.h, composition.value))
 const time = computed(() => clockText(state.clock ?? new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })))
-const L = computed(() =>
-  lockLayout(variant.value, out.value.w, out.value.h, { output: state.lock.output, composition: composition.value, radius: t.value.r.radius, time: time.value }),
-)
 const date = computed(() =>
   state.clock ? "Tuesday, December 1" : new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }),
+)
+// On an output under 720 px tall the date joins the clock's line, short.
+const shortDate = computed(() => "\u00b7 " + (state.clock ? "Tue, Dec 1" : new Date().toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })))
+const L = computed(() =>
+  lockLayout(variant.value, out.value.w, out.value.h, { output: state.lock.output, composition: composition.value, radius: t.value.r.radius, time: time.value, shortDate: shortDate.value }),
 )
 
 const status = computed(() =>
@@ -84,28 +93,29 @@ const backdrop = computed(() =>
     : paint.value.style,
 )
 
-// The scrim: the direction's pair, the text side raised by the solver over
-// the picture's pixels under the text column (native: the same pixels).
-const base = computed(() => scrimPair(variant.value, light.value))
-const solved = ref<number | null>(null)
+// The scrim: the direction's profile, raised by the solver over the
+// picture's pixels under the text column (native: the same pixels), each
+// judged at the profile's alpha at its own x.
+const baseStops = computed(() => {
+  const [text, subject] = scrimPair(variant.value, light.value)
+  return scrimStops(L.value.side, text, subject)
+})
+const raise = ref(0)
 watch(
-  [() => cssUrl(backdrop.value.backgroundImage), L, base, p],
-  async ([url, lay, [text]], _old, onCleanup) => {
+  [() => cssUrl(backdrop.value.backgroundImage), L, baseStops, p, variant],
+  async ([url, lay, stops, pal, v], _old, onCleanup) => {
     let live = true
     onCleanup(() => (live = false))
-    solved.value = null
+    raise.value = 0
     if (!url) return
     const samples = await sampleRect(url, out.value.w, out.value.h, lay.column)
     if (!live || !samples) return
-    solved.value = solveScrim(text, p.value.background, p.value.foreground, samples)
+    raise.value = solveScrim(pal.background, pal.foreground, stops, solverInks(v), samples)
   },
   { immediate: true },
 )
 const scrimStyle = computed(() => {
-  const [text, subject] = base.value
-  const hi = Math.max(text, solved.value ?? text)
-  const lo = Math.min(hi, subject + (hi - text))
-  const stops = scrimStops(L.value.side, hi, lo)
+  const stops = baseStops.value.map((s) => ({ at: s.at, a: Math.min(0.8, s.a + raise.value) }))
   return { background: `linear-gradient(90deg, ${stops.map((s) => `${rgba(p.value.background, s.a)} ${(s.at * 100).toFixed(1)}%`).join(", ")})` }
 })
 const glowStyle = computed(() => {
@@ -121,6 +131,25 @@ const clockParts = computed(() => {
   return i < 0 ? [time.value, "", ""] : [time.value.slice(0, i), ":", time.value.slice(i + 1)]
 })
 const kickerText = computed(() => date.value.toUpperCase())
+
+// Drawn text is measured in its own face and size (natively Text::advance),
+// then fitted: the name on one line, the message on two, ellipsized past.
+const family = computed(() => t.value.vars["--font-ui"] ?? "sans-serif")
+const user = computed(() => cleanText(state.lock.user) ?? "")
+const nameText = computed(() => {
+  const n = L.value.name
+  return n ? fitLine(user.value, n.w, canvasMeasure(`${LOCK.name.weight} ${n.size}px ${family.value}`, estimate(n.size))) : ""
+})
+const messageLines = computed(() => {
+  const m = L.value.message
+  const line = status.value.line
+  if (!m || !line) return []
+  return wrapLines(line.text, m.w, canvasMeasure(`${line.weight} ${m.size}px ${family.value}`, estimate(m.size)), m.lines)
+})
+// The avatar: no picture in the lab (natively AccountsService's, when the
+// user has one), so the initials tile in the user's own color: app_color
+// of the name, the ink its lightness search picked.
+const tile = computed(() => appColor(user.value, p.value.background, p.value.foreground) ?? { fill: p.value.accent, ink: p.value["accent-fg"] })
 
 const panelStyle = computed(() => {
   const pn = L.value.panel
@@ -151,11 +180,11 @@ const at = (x: number, align: "center" | "left" | "right") =>
     <div v-if="panelStyle" class="panel" :style="panelStyle" data-lock="panel" />
     <div
       class="date"
-      :class="{ kicker: L.date.kicker }"
-      :style="{ ...at(L.date.x, L.date.align), top: L.date.y + 'px', fontSize: L.date.size + 'px', lineHeight: L.date.line + 'px', color: L.date.kicker ? rgba(p.foreground, LOCK.kicker.alpha) : p.foreground }"
+      :class="L.date.kind"
+      :style="{ ...at(L.date.x, L.date.align), top: L.date.y + 'px', fontSize: L.date.size + 'px', lineHeight: L.date.line + 'px', color: L.date.kind === 'kicker' ? rgba(p.foreground, LOCK.kicker.alpha) : p.foreground }"
       data-lock="date"
     >
-      {{ L.date.kicker ? kickerText : date }}
+      {{ L.date.kind === "kicker" ? kickerText : L.date.kind === "merged" ? shortDate : date }}
     </div>
     <div
       class="clock"
@@ -167,13 +196,13 @@ const at = (x: number, align: "center" | "left" | "right") =>
     <div
       v-if="L.avatar"
       class="avatar"
-      :style="{ left: L.avatar.x + 'px', top: L.avatar.y + 'px', width: L.avatar.w + 'px', height: L.avatar.h + 'px', fontSize: L.avatar.letter + 'px', background: p.accent, color: p['accent-fg'], boxShadow: `inset 0 0 0 1px ${rgba(p.foreground, LADDER.hairline / 255)}` }"
+      :style="{ left: L.avatar.x + 'px', top: L.avatar.y + 'px', width: L.avatar.w + 'px', height: L.avatar.h + 'px', fontSize: L.avatar.letter + 'px', background: tile.fill, color: tile.ink, boxShadow: `inset 0 0 0 1px ${rgba(p.foreground, LADDER.hairline / 255)}` }"
       data-lock="avatar"
     >
-      {{ initialOf(state.lock.user) }}
+      {{ initialsOf(user) }}
     </div>
     <div v-if="L.name" class="name" :style="{ ...at(L.name.x, L.name.align), top: L.name.y + 'px', fontSize: L.name.size + 'px', lineHeight: L.name.line + 'px', color: p.foreground }" data-lock="name">
-      {{ state.lock.user }}
+      {{ nameText }}
     </div>
     <LockField
       v-if="L.field"
@@ -191,10 +220,10 @@ const at = (x: number, align: "center" | "left" | "right") =>
     <div
       v-if="L.message && status.line"
       class="message"
-      :style="{ left: L.message.x + 'px', top: L.message.y + 'px', width: L.message.w + 'px', lineHeight: L.message.h + 'px', fontSize: L.message.size + 'px', textAlign: L.message.align === 'center' ? 'center' : L.message.align === 'right' ? 'right' : 'left', color: p.foreground, fontWeight: status.line.weight }"
+      :style="{ left: L.message.x + 'px', top: L.message.y + 'px', width: L.message.w + 'px', height: L.message.h + 'px', lineHeight: L.message.line + 'px', fontSize: L.message.size + 'px', textAlign: L.message.align === 'center' ? 'center' : L.message.align === 'right' ? 'right' : 'left', color: p.foreground, fontWeight: status.line.weight }"
       data-lock="message"
     >
-      {{ status.line.text }}
+      <div v-for="(ln, i) in messageLines" :key="i">{{ ln }}</div>
     </div>
   </div>
 </template>
@@ -225,6 +254,9 @@ const at = (x: number, align: "center" | "left" | "right") =>
   font-weight: 600;
   letter-spacing: 0.08em;
 }
+.date.merged {
+  font-weight: 500;
+}
 .clock {
   position: absolute;
   font-variant-numeric: tabular-nums;
@@ -245,13 +277,11 @@ const at = (x: number, align: "center" | "left" | "right") =>
 }
 .name {
   position: absolute;
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
 }
 .message {
   position: absolute;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 </style>

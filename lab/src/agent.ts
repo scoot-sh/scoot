@@ -35,7 +35,7 @@ import { PREVIEW } from "./critique/picture"
 import { clip } from "./clip"
 import { lookFromImage } from "./look-from-image"
 import { clearPhoto, photoFromUrl } from "./photo/photo"
-import { nextLock, type LockOptions } from "./scene/lock/options"
+import { LAYOUT_PATTERN, MESSAGE_LIMIT, USER_LIMIT, nextLock, type LockOptions } from "./scene/lock/options"
 import { LOCK_STATES, LOCK_VARIANTS } from "./scene/lock/layout"
 
 export const agent = createAgent()
@@ -228,7 +228,8 @@ export const lab = {
     Object.assign(state.lock, r.lock)
     if (r.open !== undefined) state.surfaces.lock = r.open
     // The variant drawn (after editorial's fallback) is the lock's data-lock-variant once it renders.
-    return { ok: true, lock: { ...state.lock, open: state.surfaces.lock }, drawn: state.fidelity === "aspirational" ? "scootlock" : "swaylock" }
+    const drawn = !state.surfaces.lock ? null : state.fidelity === "aspirational" ? "scootlock" : "swaylock"
+    return { ok: true, lock: { ...state.lock, open: state.surfaces.lock }, drawn }
   },
   /** Fan the deck direction out (as the pointer on it does), or collapse it. */
   setNotifyFan(on: boolean) {
@@ -504,13 +505,13 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
         variant: { enum: [...LOCK_VARIANTS] },
         state: { enum: [...LOCK_STATES] },
         chars: { type: "integer", minimum: 0, maximum: 256, description: "characters typed (mask dots); a state sets a sample count" },
-        message: { type: ["string", "null"], description: "PAM or client text for the status line (untrusted, capped); null: the state's own" },
+        message: { type: ["string", "null"], maxLength: MESSAGE_LIMIT, description: "PAM or client text for the message row (untrusted: cleaned, wrapped to two lines, ellipsized past them); null: the state's own" },
         caps: { type: "boolean" },
-        layout: { type: ["string", "null"], description: "the active layout's short name when there is more than one; null otherwise" },
+        layout: { type: ["string", "null"], pattern: LAYOUT_PATTERN, description: "the active layout's short name when there is more than one; null otherwise" },
         lockoutSeconds: { type: "integer", minimum: 1, maximum: 3600 },
         checkingMs: { type: "integer", minimum: 0, maximum: 60000, description: "how long the check has run: under 300 no spinner, from 10000 'Still checking…'" },
         output: { enum: ["focused", "other"] },
-        user: { type: "string", description: "the display name" },
+        user: { type: "string", minLength: 1, maxLength: USER_LIMIT, description: "the display name (cleaned of control and bidi characters, drawn on one line)" },
       },
     },
     run: (i) => lab.setLock(i as LockOptions),

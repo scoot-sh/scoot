@@ -270,9 +270,9 @@ export const GAPS = [
     id: "font-weights",
     title: "Medium and semibold weights",
     description:
-      "Variable or intermediate weights (Linear 510/590). scootui draws Regular and Bold only, plus a synthetic heavy.",
+      "Any weight between Regular and Bold (Linear 510/590). scootui draws Regular, Bold, a synthetic heavy and one medium face (Face::Medium at 550: the variable font's wght axis set by font.rs load_weighted, or a SemiBold or Medium file beside it); no other weight, and no light one.",
     cost: "moderate",
-    cheaperPath: "Ship pre-instanced static TTFs (Inter is OFL) and pick them by file at load.",
+    cheaperPath: "Generalize load_weighted from MEDIUM_WEIGHT to the weights a look asks for: scoot ships the variable InterVariable.ttf, so a weight is one more instanced face (no files); a static family falls back to its nearest file.",
     tokens: ["lab.ui-weight"],
     surfaces: ["bar", "launcher", "notifications"],
     rendered: true,
@@ -406,10 +406,10 @@ export const GAPS = [
     id: "scootlock",
     title: "scootlock lock screen",
     description:
-      "scoot's own ext-session-lock-v1 client (dev/design/scootlock.md, from the brief in dev/research/input-components-2026-12/ux-brief.md), replacing swaylock-effects' ring and banner. Default (editorial): the text column in the third opposite the wallpaper's subject, a capitals date kicker, a 160 px clock, the avatar initial and name, a 360x48 capsule field and a message row on one edge, over the pre-blurred wallpaper under a horizontal scrim (dark 0.55 to 0.25, light 0.30 to 0.10, raised until the column reads at 4.5:1 over the actual pixels) with an accent bloom behind the clock; a centred hero clock on narrow outputs or a centred subject. Other outputs show the backdrop, date and clock only. Nothing from the session is shown. Missing natively: the client itself; a light display weight for the clock (Inter Display Light 300 on dark looks, 400 on light: scootui draws Regular and Bold, so it needs a static file, gap:font-weights; Regular until then) and the 600 weight of the name and kicker (Bold until then); a look key for the text side when the wallpaper is not the look's own scene. Everything else is a scootui primitive that exists: rounded and capsule fills, alpha, hairlines, the lit edge, the soft shadow, tabular and tracked text. Drawn whenever the lock is open in aspirational mode; native mode draws the swaylock-effects lock that ships today.",
+      "scoot's own ext-session-lock-v1 client (dev/design/scootlock.md, from the brief in dev/research/input-components-2026-12/ux-brief.md), replacing swaylock-effects' ring and banner. Default (editorial): the text column in the third opposite the wallpaper's subject, a capitals date kicker, a 160 px clock, the user's initials tile (or AccountsService picture) and name, a 360x48 capsule field and a two-line message row on one edge, over the pre-blurred wallpaper under a horizontal scrim (dark 0.55 to 0.25, light 0.30 to 0.10, raised until every ink of the column, the 80 % kicker included, reaches its ratio over the actual pixels at the scrim's alpha there) with an accent bloom behind the clock; a centred hero clock on narrow outputs or a centred subject. Other outputs show the backdrop, date and clock only. Nothing from the session is shown. Missing natively: the client itself; the clock's light weight (300 on dark looks) and the 600 kicker, which need font.rs load_weighted generalized from its one MEDIUM_WEIGHT (550) to any wght (and opsz 32, Inter Display, where the file has that axis) on the variable Inter scoot ships (name and date use Face::Medium, which exists); the radial glow and gradient scrim folded into the backdrop's scale pass; two look keys (fonts.display, [apps.scootlock] text-side). Everything else is a scootui primitive that exists: rounded and capsule fills, alpha, hairlines, the lit edge, the soft shadow, tabular and tracked text. Drawn whenever the lock is open in aspirational mode; native mode draws the swaylock-effects lock that ships today.",
     cost: "cheap",
     cheaperPath:
-      "Bake once per output at lock: the ≤320 px blurred PNG scootbg writes, scaled bilinearly to the output with the scrim and the bloom folded into the same pass (~6-10 ms at 1080p, once; the scrim solver reads only the small picture's pixels under the text column, a few thousand), into one persistent buffer. After that only damage from that buffer: a key repaints the field (~420x90 px), the clock its rect once a minute, a lockout line once a second while it counts, the spinner a 20x20 px rect at 30 fps only while a check runs past 300 ms and never past 10 s, the failed shake 22 frames of the field. No live blur, no per-frame allocation, no fade in or out, 0 idle wakeups but the minute tick.",
+      "Bake once per output at lock: the ≤320 px blurred PNG scootbg writes, scaled bilinearly to the output (new code in scootlock, no pixman) with the scrim and the bloom folded into the same pass (~6-10 ms at 1080p, once; the scrim solver reads only the small picture's pixels under the text column, a few thousand), into one persistent buffer. After that only damage from that buffer: a key repaints the field (~420x90 px), the clock its rect once a minute, a lockout line once a second while it counts, the spinner a 20x20 px rect at 30 fps only while a check runs past 300 ms and never past 10 s, the failed shake 22 frames of the field. No live blur, no per-frame allocation, no fade in or out, 0 idle wakeups but the minute tick.",
     tokens: [],
     surfaces: ["lock"],
     rendered: true,
@@ -499,7 +499,11 @@ export const LAB_APPROXIMATIONS = [
   },
   {
     id: "lock-type",
-    what: "The lock's clock, kicker and name use Inter 300 and 600 from the bundled web fonts; natively they need static Inter Display Light and SemiBold files (gap:scootlock), and draw in Regular and Bold until then. The colon's raise and spacing are CSS approximations of the hand placement scootlock does without `calt`.",
+    what: "The lock's clock (300 on dark looks) and kicker (600) use Inter's web-font weights; natively they come from load_weighted generalized to those weights on the variable Inter scoot ships (gap:scootlock), the name and date from Face::Medium (550, where the lab draws 500). Widths the lab measures with the browser's canvas, natively Text::advance: a line can wrap or ellipsize a word apart. The colon's raise and spacing are CSS approximations of the hand placement scootlock does without `calt`.",
+  },
+  {
+    id: "lock-avatar",
+    what: "The lab never shows an AccountsService picture and keys the initials tile's color on the display name; scootlock shows the picture when the user has one and keys app_color on the username, so the tile's hue differs from the lab's for the same person.",
   },
   {
     id: "wash-gradient",
