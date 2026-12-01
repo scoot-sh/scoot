@@ -106,6 +106,8 @@ const barStyle = computed(() => {
     height: `${b.height}px`,
     borderRadius: `${b.radius}px`,
     fontSize: `${b.fontSize}px`,
+    // scootbar's `bar.font-weight` (fonts.ui-weight): the family's nearest face.
+    fontWeight: String(b.fontWeight),
     color: b.colors.foreground,
     "--bar-fg": b.colors.foreground,
     "--bar-bg": b.colors.background,
@@ -432,7 +434,6 @@ defineExpose({ rgba })
   display: flex;
   align-items: stretch;
   z-index: 20;
-  font-weight: var(--ui-weight);
   letter-spacing: var(--tracking);
   font-variant-numeric: var(--numeric);
   white-space: nowrap;

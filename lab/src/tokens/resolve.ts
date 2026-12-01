@@ -30,6 +30,8 @@ export interface ResolvedLook {
     popupPx: number
     appPx: number
     terminalPx: number
+    /** `fonts.ui-weight`, 400 unset: the bar's and launcher's text weight. */
+    uiWeight: number
   }
   opacity: { bar: number; popups: number; terminal: number }
   radius: number
@@ -157,6 +159,7 @@ export function resolveLook(look: Look): ResolvedLook {
       popupPx: ptToPx(popup),
       appPx: ptToPx(app),
       terminalPx: ptToPx(term),
+      uiWeight: look.fonts["ui-weight"] ?? 400,
     },
     opacity: {
       bar: look.opacity.bar ?? 1,
@@ -246,6 +249,8 @@ export interface BarLook {
   popupRadius: number
   opacity: number
   fontSize: number
+  /** `bar.font-weight`: the user's, else apps.scootbar, else `fonts.ui-weight`. */
+  fontWeight: number
   font: string
   padding: number
   spacing: number
@@ -314,6 +319,7 @@ export function barLook(look: Look, r: ResolvedLook, desktop: DesktopConfig): Ba
     popupRadius: u.popupRadius ?? num(a["bar.popup-radius"], u.radius ?? r.radius),
     opacity: u.opacity ?? lookBarOpacity(look, r),
     fontSize: u.fontSize ?? num(a["bar.font-size"], r.fonts.px),
+    fontWeight: u.fontWeight ?? num(a["bar.font-weight"], r.fonts.uiWeight),
     font: r.fonts.ui,
     padding: u.padding ?? num(a["bar.padding"], 8),
     spacing: u.spacing ?? num(a["bar.spacing"], 0),
@@ -394,11 +400,14 @@ function shellLook(look: Look, r: ResolvedLook, name: string, defaultMs: number)
 export interface LaunchLook extends ShellLook {
   /** Rows carry their app's color (`app-accent`, scootlaunch look.rs): the tile, and the selected row's wash. */
   appAccent: boolean
+  /** The text weight (`font-weight`, from `fonts.ui-weight`; scootlaunch look.rs). */
+  fontWeight: number
 }
 
 export const launchLook = (look: Look, r: ResolvedLook): LaunchLook => ({
   ...shellLook(look, r, "scootlaunch", 160),
   appAccent: bool(app(look, "scootlaunch")["app-accent"], true),
+  fontWeight: num(app(look, "scootlaunch")["font-weight"], r.fonts.uiWeight),
 })
 
 export interface NotifyLook extends ShellLook {
@@ -424,7 +433,7 @@ export function notifyLook(look: Look, r: ResolvedLook): NotifyLook {
     mark: str(a["card.mark"], "none"),
     shape: str(a["card.shape"], "rounded"),
     appAccent: bool(a["card.app-accent"], true),
-    titleWeight: num(a["title.weight"], 700),
+    titleWeight: num(a["title.weight"], 600),
     titleSpacing: num(a["title.spacing"], 0),
   }
 }

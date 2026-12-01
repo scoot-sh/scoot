@@ -204,6 +204,10 @@ fn bad_values_name_their_key() {
         ("[bar]\nmargin = -1\n", "bar.margin"),
         ("[bar]\nmargin = [1]\n", "bar.margin"),
         ("[bar]\nfont-size = 0\n", "bar.font-size"),
+        ("[bar]\nfont-weight = 99\n", "bar.font-weight"),
+        ("[bar]\nfont-weight = 901\n", "bar.font-weight"),
+        ("[bar]\nfont-weight = 70000\n", "bar.font-weight"),
+        ("[bar]\nfont-weight = \"bold\"\n", "font-weight"),
         ("[bar]\npadding = 2048\n", "bar.padding"),
         ("[colors]\nbackground = \"red\"\n", "colors.background"),
         ("[colors]\nhover = \"blue\"\n", "colors.hover"),
@@ -1741,4 +1745,28 @@ fn a_minimap_section_is_refused_loudly() {
         let error = read(text).unwrap_err().to_string();
         assert!(error.contains(key), "{text:?}: {error}");
     }
+}
+
+/// `bar.font-weight`: regular unset, any weight 100 to 900 taken as given
+/// (the text draws the family's nearest face), and the bar's text carries
+/// it as its body weight.
+#[test]
+fn the_font_weight_is_read_and_reaches_the_text() {
+    assert_eq!(read("").unwrap().font_weight, 400);
+    for weight in [100u16, 500, 550, 900] {
+        let config = read(&format!("[bar]\nfont-weight = {weight}\n")).unwrap();
+        assert_eq!(config.font_weight, weight);
+    }
+    // With a font file the bar loads, the text's body weight is the
+    // config's (a missing Medium face draws regular: no refusal).
+    let dir = std::env::temp_dir().join(format!("scootbar-weight-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let font = dir.join("Face-Regular.ttf");
+    std::fs::write(&font, scootui::testfont::build()).unwrap();
+    let mut config = read("[bar]\nfont-weight = 500\n").unwrap();
+    config.font = Some(font);
+    let text = config.text().unwrap();
+    assert_eq!(text.body_weight(), 500);
+    assert_eq!(text.faces().count(), 0);
+    let _ = std::fs::remove_dir_all(&dir);
 }

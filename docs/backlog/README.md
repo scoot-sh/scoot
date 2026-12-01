@@ -288,7 +288,7 @@ falsify. Read `flexwm` there as `scoot`.
 - [Lit focus ring (ring glow)](./core/ring-glow.md) — medium, filed 2026-12-01: lab gap `ring-glow`
 - [Agent presence: agent cursor, ring and bar chip](./core/agent-presence.md) — medium, filed 2026-12-01: lab gap `agent-presence`
 - [Wallpaper parallax with the column scroll](./core/wallpaper-parallax.md) — medium, filed 2026-12-01: lab gap `wallpaper-parallax`
-- [Medium and semibold font weights in scootui](./core/font-weights.md) — medium, filed 2026-12-01: lab gap `font-weights`
+- [Medium and semibold font weights in scootui](./resolved/font-weights-done.md) — RESOLVED 2026-12-01: weights 100 to 900 in the family's nearest face (variable instance, `.ttc` face, or static sibling), italic, `fonts.ui-weight` (500 in the shipped looks) on the bar and launcher; lab gap closed
 - [Harden look-target reloads and paths: bounded pipes, NFC duplicates, write-site path check](./resolved/look-targets-hardening-done.md) — RESOLVED 2026-11-02: one shared bounded runner (process-group kill, 64 KiB cap per stream) serves the target reloads and `run_with_timeout`; non-ASCII outputs refuse at parse; absolute and `..` outputs refuse at the join; the look-targets page names the case-insensitive duplicate refusal (PR #874).
 - [Ring annulus test gaps: translucent ring, tiny windows, client rounder than the config](./resolved/ring-annulus-test-gaps-done.md) — RESOLVED 2026-11-03: all three cases pinned on pixman and the GPU tier (PR #885)
 - [CSD backdrop is cut off at the ring strip's height](./resolved/csd-backdrop-truncated-by-strip-done.md) — RESOLVED 2026-11-03: a CSD window's strips now hold the whole backdrop square, so a rounder client no longer shows a background sliver (PR #885)

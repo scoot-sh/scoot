@@ -123,9 +123,8 @@ pub fn run(opts: Options) -> i32 {
         given: given.as_deref(),
         file: look.font_file.as_deref(),
         family: &look.font_family,
-        fallbacks: &[],
-        bold: false,
-        medium: false,
+        body: look.font_weight,
+        ..scootui::font::Spec::default()
     };
     let text = match scootui::font::text_with(&spec) {
         Ok((text, note)) => {

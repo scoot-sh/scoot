@@ -274,7 +274,7 @@ fn a_wider_digit_in_a_fallback_sets_the_width() {
 fn a_bold_face_has_its_own_widest_digit() {
     let digits: Vec<char> = ('0'..='9').collect();
     let text = proportional().with_bold(font(testfont::build_symbols_advance(digits, 800)));
-    let bold = tabular().with_face(Face::Bold);
+    let bold = tabular().with_face(Face::BOLD);
     assert!((text.advance_run('1', bold) - 800.0 * UNIT).abs() < 1e-3);
     assert!((text.advance_run('1', tabular()) - 700.0 * UNIT).abs() < 1e-3);
     // No bold file: bold is the regular chain, widest included.

@@ -13,7 +13,8 @@ The layer carries the six `[colors]` tokens, the five popup state tints
 (`state-hover`, `state-pressed`, `state-selected`, `hairline`, `highlight`,
 only for a bar with popups, from a look with a
 [`[state]` table](../reference/look-format.md#state-ladder)), the `[bar]` style keys
-(`radius`, `popup-radius`, `opacity`, `font-size`, `padding`, `spacing`,
+(`radius`, `popup-radius`, `opacity`, `font-size`, `font-weight` from the
+look's `fonts.ui-weight`, `padding`, `spacing`,
 `separator`, `shadow`, `fill`, `motion`, `motion-duration-ms`, `motion-bounce`), the workspaces pill keys and the per-module glyph icons.
 It never carries geometry, placement, module lists, commands or
 actions. `hover` follows a custom `accent` when unset: a file that sets

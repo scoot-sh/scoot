@@ -89,7 +89,7 @@ export const GAPS = [
     id: "notify-header-card",
     title: "Notification card extras",
     description:
-      "The Wash card is native (2026-11-29): the tile and its halo, the wash, the 550 title, the 44 px image, the lit edge, the contact shadow, the meta line and the hover lift with its close button. Left: color emoji (gap:color-emoji); the image, a CSS gradient placeholder in the lab and the decoded picture natively; and the exit motions, which are native but not mocked in the lab (a dismissed card slides to the edge, an expired one shrinks and fades toward the bar's bell, under its position at the stack's edge, where the bar reports the bell on the stack's output and edge, else it glides up), nor the bell's arrival flash (the badge takes the arriving app's color for 2 s). The token is kept for old lab files; it changes nothing now.",
+      "The Wash card is native (2026-11-29): the tile and its halo, the wash, the 600 title, the 44 px image, the lit edge, the contact shadow, the meta line and the hover lift with its close button. Left: color emoji (gap:color-emoji); the image, a CSS gradient placeholder in the lab and the decoded picture natively; and the exit motions, which are native but not mocked in the lab (a dismissed card slides to the edge, an expired one shrinks and fades toward the bar's bell, under its position at the stack's edge, where the bar reports the bell on the stack's output and edge, else it glides up), nor the bell's arrival flash (the badge takes the arriving app's color for 2 s). The token is kept for old lab files; it changes nothing now.",
     cost: "cheap",
     cheaperPath:
       "The image is one decode per notification and a rounded blit by corner coverage (Corners::coverage_at, blend_premultiplied), about 2k pixels a paint. The lit edge is one row per card. The second shadow layer roughly doubles the shadow's paint (measured 230 µs per stack paint for deep).",
@@ -256,17 +256,6 @@ export const GAPS = [
     rendered: true,
   },
   {
-    id: "font-weights",
-    title: "Medium and semibold weights",
-    description:
-      "Any weight between Regular and Bold (Linear 510/590). scootui draws Regular, Bold, a synthetic heavy and one medium face (Face::Medium at 550: the variable font's wght axis set by font.rs load_weighted, or a SemiBold or Medium file beside it); no other weight, and no light one.",
-    cost: "moderate",
-    cheaperPath: "Generalize load_weighted from MEDIUM_WEIGHT to the weights a look asks for: scoot ships the variable InterVariable.ttf, so a weight is one more instanced face (no files); a static family falls back to its nearest file.",
-    tokens: ["lab.ui-weight"],
-    surfaces: ["bar", "launcher", "notifications"],
-    rendered: true,
-  },
-  {
     id: "letter-spacing",
     title: "Tracking",
     description:
@@ -375,7 +364,7 @@ export const GAPS = [
     id: "scootlock",
     title: "scootlock lock screen",
     description:
-      "scoot's own ext-session-lock-v1 client (dev/design/scootlock.md, from the brief in dev/research/input-components-2026-12/ux-brief.md), replacing swaylock-effects' ring and banner. Default (editorial): the text column in the third opposite the wallpaper's subject, a capitals date kicker, a 160 px clock, the user's initials tile (or AccountsService picture) and name, a 360x48 capsule field and a two-line message row on one edge, over the pre-blurred wallpaper under a horizontal scrim (dark 0.55 to 0.25, light 0.30 to 0.10, raised until every ink of the column, the 80 % kicker included, reaches its ratio over the actual pixels at the scrim's alpha there) with an accent bloom behind the clock; a centred hero clock on narrow outputs or a centred subject. Other outputs show the backdrop, date and clock only. Nothing from the session is shown. Missing natively: the client itself; the clock's light weight (300 on dark looks) and the 600 kicker, which need font.rs load_weighted generalized from its one MEDIUM_WEIGHT (550) to any wght (and opsz 32, Inter Display, where the file has that axis) on the variable Inter scoot ships (name and date use Face::Medium, which exists); the radial glow and gradient scrim folded into the backdrop's scale pass; two look keys (fonts.display, [apps.scootlock] text-side). Everything else is a scootui primitive that exists: rounded and capsule fills, alpha, hairlines, the lit edge, the soft shadow, tabular and tracked text. Drawn whenever the lock is open in aspirational mode; native mode draws the swaylock-effects lock that ships today.",
+      "scoot's own ext-session-lock-v1 client (dev/design/scootlock.md, from the brief in dev/research/input-components-2026-12/ux-brief.md), replacing swaylock-effects' ring and banner. Default (editorial): the text column in the third opposite the wallpaper's subject, a capitals date kicker, a 160 px clock, the user's initials tile (or AccountsService picture) and name, a 360x48 capsule field and a two-line message row on one edge, over the pre-blurred wallpaper under a horizontal scrim (dark 0.55 to 0.25, light 0.30 to 0.10, raised until every ink of the column, the 80 % kicker included, reaches its ratio over the actual pixels at the scrim's alpha there) with an accent bloom behind the clock; a centred hero clock on narrow outputs or a centred subject. Other outputs show the backdrop, date and clock only. Nothing from the session is shown. Missing natively: the client itself; the clock's optical size (opsz 32, Inter Display, where the file has that axis; its 300 weight on dark looks, the 600 kicker and the 550 name and date are scootui weights since font-weights, text/face.rs); the radial glow and gradient scrim folded into the backdrop's scale pass; two look keys (fonts.display, [apps.scootlock] text-side). Everything else is a scootui primitive that exists: rounded and capsule fills, alpha, hairlines, the lit edge, the soft shadow, tabular and tracked text. Drawn whenever the lock is open in aspirational mode; native mode draws the swaylock-effects lock that ships today.",
     cost: "cheap",
     cheaperPath:
       "Bake once per output at lock: the ≤320 px blurred PNG scootbg writes, scaled bilinearly to the output (new code in scootlock, no pixman) with the scrim and the bloom folded into the same pass (~6-10 ms at 1080p, once; the scrim solver reads only the small picture's pixels under the text column, a few thousand), into one persistent buffer. After that only damage from that buffer: a key repaints the field (~420x90 px), the clock its rect once a minute, a lockout line once a second while it counts, the spinner a 20x20 px rect at 30 fps only while a check runs past 300 ms and never past 10 s, the failed shake 22 frames of the field. No live blur, no per-frame allocation, no fade in or out, 0 idle wakeups but the minute tick.",
@@ -460,7 +449,7 @@ export const NATIVE_EFFECTS = [
   "Column minimap (scootbar `minimap`): blocks at their columns' widths, focused in the accent, the viewport outlined",
   "Popup entrance slide (12 px), launcher scale 0.96 + fade, card slide/fade/scale/drop",
   "Spring and ease-out curves (one baked spring, bounce blend)",
-  "Regular and Bold text, synthetic heavy, title tracking in the notifier",
+  "Text weights 100-900 in the family's nearest face by CSS's matching rule (scootui text/face.rs): a variable font instanced at the weight, else the Medium/SemiBold/Bold file beside the regular one; the bar's and launcher's text at fonts.ui-weight, the notification summary at title.weight (600), bold runs bold. A real italic face for <i>, else the upright face slanted 14° as a browser synthesizes it. Title tracking in the notifier",
   "Pre-blurred lock-screen wallpaper, one ≤320 px PNG per output (scootbg lockblur.rs), shown by swaylock-effects with its ring and banner: the lock that ships until scootlock lands (gap:scootlock), drawn in native mode",
   "One color per app (scoot-look app_color.rs, tokens/app-color.ts): notification tile, halo, wash and first button; the center's group tile, halo and block wash; launcher letter tiles and the selected row's wash",
   "Notification center groups as Wash blocks on the one gap (center/layout.rs, NotifyCenter.vue): the panel's fill lifted half a hover step, the app's wash, a lit top edge on dark looks, the card's glowing tile, no hairlines; under the pointer \"Go to app →\" and a dismiss button; a critical row on the urgent tint with its \"!\" badge; a progress bar",
@@ -561,7 +550,7 @@ export const LAB_APPROXIMATIONS = [
   },
   {
     id: "lock-type",
-    what: "The lock's clock (300 on dark looks) and kicker (600) use Inter's web-font weights; natively they come from load_weighted generalized to those weights on the variable Inter scoot ships (gap:scootlock), the name and date from Face::Medium (550, where the lab draws 500). Widths the lab measures with the browser's canvas, natively Text::advance: a line can wrap or ellipsize a word apart. The colon's raise and spacing are CSS approximations of the hand placement scootlock does without `calt`.",
+    what: "The lock's clock (300 on dark looks) and kicker (600) use Inter's web-font weights; natively scootlock (gap:scootlock) would draw them through scootui's weight matching (text/face.rs): the variable Inter scoot ships instanced at those weights, the name and date at 550 (where the lab's static files draw 600). Widths the lab measures with the browser's canvas, natively Text::advance: a line can wrap or ellipsize a word apart. The colon's raise and spacing are CSS approximations of the hand placement scootlock does without `calt`.",
   },
   {
     id: "lock-avatar",
@@ -570,6 +559,10 @@ export const LAB_APPROXIMATIONS = [
   {
     id: "switcher-sample-history",
     what: "The lab's switcher orders its cards from the scene (the active workspace's focused window, the rest of its strip, then the other workspaces) because the lab has no focus history; scoot orders them by real recency. The selection, sizes, colors and the position strip match. Its letter tile is cut from the window's app key; scootlaunch cuts it from the desktop entry's Name, which starts with the same letter for every app the lab names.",
+  },
+  {
+    id: "weight-between-faces",
+    what: "The lab's Inter is fontsource's static 400, 500, 600 and 700 files, so a weight between them (510, 550) draws the face CSS's rule picks (600). scootui picks the same face from static files, but instances a variable font (NixOS's InterVariable.ttf) at the exact weight. The shipped looks use 500 and 600 only, which every install has.",
   },
   {
     id: "wash-gradient",

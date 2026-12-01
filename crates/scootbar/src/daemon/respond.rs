@@ -29,7 +29,6 @@ use crate::cli::Given;
 use crate::config::Config;
 use crate::control::protocol::{PROTOCOL_VERSION, ReloadScope, Reply, Request, write_reply};
 use crate::control::{Handler, Kinds, MAX_SUBSCRIBERS};
-use crate::font;
 use crate::look::LookState;
 use crate::modules::{self, Placed, Update, View};
 use crate::policy::Placement;
@@ -228,7 +227,7 @@ impl Handler for Responder<'_> {
 
 /// Whether `new` differs from the running `old` in style alone: the theme
 /// (`[colors]`), the `[bar]` style keys (`radius`, `popup-radius`,
-/// `opacity`, `font`, `fallback-fonts`, `font-size`), the layout's gaps
+/// `opacity`, `font`, `fallback-fonts`, `font-size`, `font-weight`), the layout's gaps
 /// (`padding`, `spacing`, `separator`, the per-module `margins`) and the
 /// tooltip delay. Everything else — the bar geometry, the module lists,
 /// the outputs policy, the module tables and their bindings — takes the
@@ -246,6 +245,7 @@ fn style_only(old: &Config, new: &Config) -> bool {
     probe.font.clone_from(&old.font);
     probe.fallback_fonts.clone_from(&old.fallback_fonts);
     probe.font_size = old.font_size;
+    probe.font_weight = old.font_weight;
     probe.radius = old.radius;
     #[cfg(feature = "popup")]
     {
@@ -392,8 +392,7 @@ impl Responder<'_> {
         let text = if placing.placed().next().is_none() {
             None
         } else {
-            let text = font::text(config.font.as_deref(), &config.fallback_fonts)
-                .map_err(|error| error.to_string())?;
+            let text = config.text().map_err(|error| error.to_string())?;
             Some(text)
         };
         self.state.content.style = config.style();
@@ -490,8 +489,7 @@ impl Responder<'_> {
         let text = if placing.placed().next().is_none() {
             None
         } else {
-            let text = font::text(config.font.as_deref(), &config.fallback_fonts)
-                .map_err(|error| error.to_string())?;
+            let text = config.text().map_err(|error| error.to_string())?;
             Some(text)
         };
         let modules = modules::start(&placing, &config.modules, old, warn);

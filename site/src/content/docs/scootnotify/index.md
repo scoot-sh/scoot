@@ -154,7 +154,7 @@ Against version 1.3 of the Desktop Notifications Specification:
 | `expire_timeout` (§9.1.2) | -1 the urgency default, 0 never, positive clamped to 1 h, counted from first presentation (a scoot-specific guarantee: elsewhere the clock may start while hidden) |
 | Urgency (§7) | Low 5 s, normal 10 s, critical never (an explicit timeout is honored) |
 | Actions (§2) | 16 pairs read, 4 shown as buttons; `default` never a button but the body invokes it; `resident` keeps the card after an invoke |
-| Body markup (§4) | `b` emboldened, `i` upright, `u` underlined, `a` underlined accent text (never clickable in v1), `img` dropped with `alt` kept; the rest stripped with text kept; entities decoded |
+| Body markup (§4) | `b` in the bold face, `i` in the italic face (slanted when the family has none), `u` underlined, `a` underlined accent text (never clickable in v1), `img` dropped with `alt` kept; the rest stripped with text kept; entities decoded |
 | Icons and images (§5.1) | `image-data` over `image-path` over `app_icon`, plus the 1.1 spellings; theme names draw a letter tile in v1 |
 | `image-data` (§5.2) | Validated, downscaled to 128 px at arrival |
 | Hints (§8) | Urgency, category, `desktop-entry`, `image-data`/`image_data`, `image-path`/`image_path`, `transient`, `resident` and `value` read, `suppress-sound` accepted and ignored; sound, position and `action-icons` ignored; `x-` skipped unread |

@@ -56,6 +56,13 @@ pub fn parse(input: &str) -> Vec<Span> {
     parser.finish()
 }
 
+/// Whether `input` has an italic run (`<i>`): what loads the italic face.
+/// Parses only a body that could have one, and only while the face is
+/// still to load (never per frame).
+pub fn has_italic(input: &str) -> bool {
+    input.contains("<i") && parse(input).iter().any(|span| span.italic)
+}
+
 /// The spans' text concatenated: the plain-text body the JSON view and
 /// the history ring keep.
 pub fn plain(spans: &[Span]) -> String {

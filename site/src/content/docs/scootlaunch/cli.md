@@ -150,7 +150,7 @@ scootlaunch --windows
 scoot starts it on the first <kbd>Alt</kbd>+<kbd>Tab</kbd> (its `[switcher]
 command`), and it stays running after that, idle until the next switch. It
 follows scoot's `switcher` event and draws a strip of cards on the output
-the switch started on, in the launcher's look (fonts, colors, radius,
+the switch started on, in the launcher's look (font, font weight, colors, radius,
 shadow, icon theme and app colors). It takes no keyboard: scoot handles the
 keys. A click on a card switches to that window.
 

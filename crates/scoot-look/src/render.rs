@@ -376,6 +376,9 @@ pub fn render_bar(look: &ResolvedLook, inputs: &RenderInputs) -> Result<String, 
         "font-size".to_string(),
         pt_to_px(look.fonts.size).to_string(),
     );
+    if let Some(weight) = look.fonts.ui_weight {
+        bar.insert("font-weight".to_string(), checked_weight(weight)?);
+    }
     for (section, keys) in override_sections("scootbar", &look.apps)? {
         // Tokens for modules the installed bar lacks never render: the
         // tool drops those sections against the binary's own parser (the
@@ -561,6 +564,14 @@ fn render_shell_fragment(
     );
     top.insert("opacity".to_string(), format!("{:?}", look.opacity.popups));
     top.insert("radius".to_string(), look.shape.radius.to_string());
+    // The UI weight, for the app that draws its text at it (the launcher;
+    // the notifier keeps a regular body under its heavier title), and only
+    // when the look sets it.
+    if crate::allowlist::reads_ui_weight(app)
+        && let Some(weight) = look.fonts.ui_weight
+    {
+        top.insert("font-weight".to_string(), checked_weight(weight)?);
+    }
     // The depth tokens, only for an app that reads them and only when the
     // look sets them: a look that does not opt in renders the fragment it
     // always did. A hand-built `ResolvedLook` skips the schema, so the
@@ -667,6 +678,19 @@ fn render_shell_fragment(
         }
     }
     Ok(out)
+}
+
+/// A `fonts.ui-weight` as a fragment value: a hand-built look skips the
+/// schema, so the range is checked here too.
+fn checked_weight(weight: u16) -> Result<String, GrammarError> {
+    let (min, max) = crate::allowlist::FONT_WEIGHT_RANGE;
+    if !(min..=max).contains(&i64::from(weight)) {
+        return Err(GrammarError::new(
+            "fonts.ui-weight",
+            "must be a whole number from 100 to 900",
+        ));
+    }
+    Ok(weight.to_string())
 }
 
 /// The GTK theme name from the look's polarity (Adwaita ships inside
@@ -1345,3 +1369,5 @@ pub fn render_json(name: &str, hash: &str, inputs: &RenderInputs) -> String {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod weight_tests;

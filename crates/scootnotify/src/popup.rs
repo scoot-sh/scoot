@@ -275,18 +275,29 @@ pub struct App {
     gone: bool,
 }
 
+/// Whether a re-theme from `old` to `new` builds the cards' text again: a
+/// new family or resolved file (unless `--font` names the file, which a
+/// look never changes), or a new `title.weight`, whose face is loaded with
+/// the text (`--font` or not).
+pub(crate) fn rebuilds_text(old: &Look, new: &Look, font_given: bool) -> bool {
+    let family = new.font_family != old.font_family || new.font_file != old.font_file;
+    (family && !font_given) || new.title_weight != old.title_weight
+}
+
 /// The cards' text: `--font`, else the look's resolved file, else its
-/// family, else the default font, with the bold face beside the regular one
-/// (the summary and `<b>` runs draw it). A note about the look's font goes
-/// to stderr.
+/// family, else the default font, with the faces beside the regular one
+/// that the summary (`title.weight`), `<b>` runs (bold) and `<i>` runs
+/// (italic) draw. The body stays regular. A note about the look's font
+/// goes to stderr.
 fn build_text(given: Option<&Path>, look: &Look) -> Result<Text, scootui::font::Error> {
     let spec = scootui::font::Spec {
         given,
         file: look.font_file.as_deref(),
         family: &look.font_family,
         fallbacks: &[],
-        bold: true,
-        medium: true,
+        weights: &[look.title_weight, scootui::text::face::BOLD],
+        italic: true,
+        ..scootui::font::Spec::default()
     };
     let (text, note) = scootui::font::text_with(&spec)?;
     if let Some(note) = note {
@@ -935,13 +946,10 @@ impl App {
         // snaps, and `none` leaves nothing behind.
         self.motion = self.new_motion(&look.motion, self.config.anchor);
         self.refresh_due = true;
-        // A new family loads its own files, now and not at the next draw;
-        // a family that cannot be built keeps the running text.
-        if (look.font_family != self.look.font_family || look.font_file != self.look.font_file)
-            && self.font_path.is_none()
-            && self.text.is_some()
-        {
-            match build_text(None, &look) {
+        // A new family or title weight loads its own files, now and not at
+        // the next draw; a text that cannot be built keeps the running one.
+        if rebuilds_text(&self.look, &look, self.font_path.is_some()) && self.text.is_some() {
+            match build_text(self.font_path.as_deref(), &look) {
                 Ok(text) => self.text = Some(text),
                 Err(error) => warn(format_args!("scootnotify: keeping the font: {error}")),
             }
@@ -1129,6 +1137,16 @@ impl Popup {
         let scale = app.demand.scale();
         app.sync_scale(scale);
         let em = app.look.font_size_px;
+        // The italic face loads at the first card with an italic run (a
+        // content change, never a frame); until then nothing holds it.
+        if let Some(text) = app.text.as_mut()
+            && text.italic_pending()
+            && live
+                .iter()
+                .any(|note| crate::markup::has_italic(&note.body))
+        {
+            text.load_italic();
+        }
         let text = match app.text.as_ref() {
             Some(text) => text,
             None => return,

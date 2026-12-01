@@ -694,3 +694,42 @@ fn a_repaint_over_the_kept_blocks_is_the_full_paint() {
         }
     }
 }
+
+/// The header's "Notifications" is bold, as the layout measures it to
+/// place "N new": `title.weight` and `title.spacing` are the summary's, so
+/// neither moves a header pixel.
+#[test]
+fn the_title_weight_and_spacing_leave_the_header_alone() {
+    let panel = panel(&sample(), 0);
+    let header = |look: &Look| {
+        let mut pixels = vec![0u8; (panel.width * panel.height * 4) as usize];
+        let mut canvas = Canvas::new(&mut pixels, panel.width, panel.height).unwrap();
+        paint(
+            &mut canvas,
+            &mut text(),
+            &panel,
+            &crate::config::Config::default(),
+            look,
+            None,
+            &Moon::at(crate::center::layout::MOON_PX),
+            &Scene::default(),
+            Dev::UNIT,
+            Base::Nothing,
+        );
+        // Every row above the body: the title row and the status line.
+        pixels.truncate((panel.body.y * panel.width * 4) as usize);
+        pixels
+    };
+    let plain = header(&Look::default());
+    for (weight, spacing) in [(600, 8), (900, 0), (400, 0), (100, -2)] {
+        let look = Look {
+            title_weight: weight,
+            title_spacing: spacing,
+            ..Look::default()
+        };
+        assert!(
+            header(&look) == plain,
+            "title.weight {weight}, title.spacing {spacing} changed the header"
+        );
+    }
+}

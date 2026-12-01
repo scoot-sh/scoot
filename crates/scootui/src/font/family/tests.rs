@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::{Family, bold_sibling, find_family, medium_sibling, squash};
+use super::{Family, find_family, italic_siblings, squash, weight_siblings};
 use crate::font::{Spec, build};
 use crate::testfont;
 
@@ -132,20 +132,79 @@ fn a_symlink_loop_and_a_missing_directory_end_the_search() {
 }
 
 #[test]
-fn a_bold_sibling_is_named_from_the_regular_file() {
+fn weight_siblings_are_named_from_the_regular_file() {
     let s = Scratch::new("sibling");
     let plain = s.font("DejaVuSans.ttf");
     let bold = s.font("DejaVuSans-Bold.ttf");
     let noto = s.font("NotoSans-Regular.otf");
     let noto_bold = s.font("NotoSans-Bold.otf");
+    let noto_medium = s.font("NotoSans-Medium.otf");
+    let noto_demi = s.font("NotoSans-DemiBold.otf");
+    let noto_black = s.font("NotoSans-Heavy.otf");
     let alone = s.font("Alone-Regular.ttf");
-    assert_eq!(bold_sibling(&plain), Some(bold.clone()));
-    assert_eq!(bold_sibling(&noto), Some(noto_bold));
-    assert_eq!(bold_sibling(&alone), None);
-    // A bold file has no bold sibling of its own.
-    assert_eq!(bold_sibling(&bold), None);
-    assert_eq!(bold_sibling(Path::new("/nonexistent/Regular.ttf")), None);
-    assert_eq!(bold_sibling(Path::new("/")), None);
+    assert_eq!(weight_siblings(&plain), vec![(700, bold.clone())]);
+    assert_eq!(
+        weight_siblings(&noto),
+        vec![
+            (500, noto_medium.clone()),
+            (600, noto_demi),
+            (700, noto_bold),
+            (900, noto_black)
+        ]
+    );
+    assert_eq!(weight_siblings(&alone), Vec::new());
+    // A weighted file has no siblings of its own.
+    assert_eq!(weight_siblings(&bold), Vec::new());
+    assert_eq!(weight_siblings(&noto_medium), Vec::new());
+    assert_eq!(
+        weight_siblings(Path::new("/nonexistent/Regular.ttf")),
+        Vec::new()
+    );
+    assert_eq!(weight_siblings(Path::new("/")), Vec::new());
+}
+
+#[test]
+fn italic_siblings_are_named_from_the_regular_file() {
+    let s = Scratch::new("italic");
+    let inter = s.font("Inter-Regular.otf");
+    let italic = s.font("Inter-Italic.otf");
+    let medium_italic = s.font("Inter-MediumItalic.otf");
+    let light_italic = s.font("Inter-LightItalic.otf");
+    assert_eq!(
+        italic_siblings(&inter),
+        vec![
+            (300, light_italic),
+            (400, italic.clone()),
+            (500, medium_italic)
+        ]
+    );
+    // A variable font's italic, by both spellings.
+    let variable = s.font("InterVariable.ttf");
+    let variable_italic = s.font("InterVariable-Italic.ttf");
+    assert_eq!(italic_siblings(&variable), vec![(400, variable_italic)]);
+    let axes = s.font("Inter[opsz,wght].ttf");
+    let axes_italic = s.font("Inter-Italic[opsz,wght].ttf");
+    assert_eq!(italic_siblings(&axes), vec![(400, axes_italic)]);
+    // An italic has no italic sibling.
+    assert_eq!(italic_siblings(&italic), Vec::new());
+}
+
+#[test]
+fn a_variable_file_is_its_family_regular_face() {
+    let s = Scratch::new("variable");
+    let variable = s.font("inter/InterVariable.ttf");
+    s.font("inter/InterVariable-Italic.ttf");
+    let found = find_family("Inter", &dirs(&s, &["inter"]), false).unwrap();
+    assert_eq!(found.regular, variable);
+    let s = Scratch::new("axes");
+    let axes = s.font("Inter[opsz,wght].ttf");
+    s.font("Inter-Italic[opsz,wght].ttf");
+    assert_eq!(
+        find_family("Inter", &dirs(&s, &["."]), false)
+            .unwrap()
+            .regular,
+        axes
+    );
 }
 
 #[test]
@@ -154,7 +213,7 @@ fn a_text_has_its_bold_face_beside_a_given_file() {
     let regular = s.font("Face-Regular.ttf");
     let spec = Spec {
         given: Some(&regular),
-        bold: true,
+        weights: &[700],
         ..Spec::default()
     };
     // No sibling yet: regular only.
@@ -167,12 +226,12 @@ fn a_text_has_its_bold_face_beside_a_given_file() {
     assert!(text.has_bold());
     assert_eq!(note, None);
     assert_eq!(
-        text.measure_face(None, "x", 50.0, crate::text::Face::Bold),
+        text.measure_face(None, "x", 50.0, crate::text::Face::BOLD),
         45
     );
     // Not asked for: not loaded.
     let spec = Spec {
-        bold: false,
+        weights: &[],
         ..spec
     };
     assert!(!build(&spec, Vec::new).unwrap().0.has_bold());
@@ -189,7 +248,7 @@ fn a_family_picks_its_file_and_an_unknown_one_is_a_note() {
     let dirs = dirs(&s, &["."]);
     let spec = Spec {
         family: "Brand",
-        bold: true,
+        weights: &[700],
         ..Spec::default()
     };
     let (text, note) = build(&spec, || dirs.clone()).unwrap();
@@ -243,7 +302,7 @@ fn a_resolved_file_is_read_without_walking_a_directory() {
     let spec = Spec {
         file: Some(&file),
         family: "Brand",
-        bold: true,
+        weights: &[700],
         ..Spec::default()
     };
     // The directories are never asked for: a file that loads ends the
@@ -323,59 +382,4 @@ fn a_missing_family_with_no_default_font_names_the_family() {
     .to_string();
     assert!(message.contains("`ZZ Family`"), "{message}");
     assert!(message.contains("--font PATH"), "{message}");
-}
-
-#[test]
-fn a_medium_sibling_is_named_from_the_regular_file() {
-    let s = Scratch::new("medium-sibling");
-    let inter = s.font("Inter-Regular.otf");
-    let semibold = s.font("Inter-SemiBold.otf");
-    let noto = s.font("NotoSans-Regular.ttf");
-    let noto_medium = s.font("NotoSans-Medium.ttf");
-    let alone = s.font("Alone-Regular.ttf");
-    // SemiBold wins over Medium when both are there.
-    let _ = s.font("Inter-Medium.otf");
-    assert_eq!(medium_sibling(&inter), Some(semibold.clone()));
-    assert_eq!(medium_sibling(&noto), Some(noto_medium.clone()));
-    assert_eq!(medium_sibling(&alone), None);
-    // A weighted file has no medium sibling of its own.
-    assert_eq!(medium_sibling(&semibold), None);
-    assert_eq!(medium_sibling(&noto_medium), None);
-    assert_eq!(medium_sibling(Path::new("/")), None);
-}
-
-#[test]
-fn a_text_has_its_medium_face_beside_a_given_file_only_when_asked() {
-    let s = Scratch::new("given-medium");
-    let regular = s.font("Face-Regular.ttf");
-    let spec = Spec {
-        given: Some(&regular),
-        medium: true,
-        ..Spec::default()
-    };
-    // No sibling, and the test font is not variable: no medium face.
-    assert!(!build(&spec, Vec::new).unwrap().0.has_medium());
-    s.file(
-        "Face-SemiBold.ttf",
-        &testfont::build_symbols_advance(['x'], 750),
-    );
-    let (text, _) = build(&spec, Vec::new).unwrap();
-    assert!(text.has_medium());
-    assert_eq!(
-        text.measure_face(None, "x", 50.0, crate::text::Face::Medium),
-        38
-    );
-    let spec = Spec {
-        medium: false,
-        ..spec
-    };
-    assert!(!build(&spec, Vec::new).unwrap().0.has_medium());
-}
-
-#[test]
-fn a_font_without_a_weight_axis_is_no_weighted_instance() {
-    let s = Scratch::new("weighted");
-    let regular = s.font("Face-Regular.ttf");
-    assert!(crate::font::medium_of(&regular).is_none());
-    assert!(crate::font::medium_of(Path::new("/nonexistent/Face-Regular.ttf")).is_none());
 }

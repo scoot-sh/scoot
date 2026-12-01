@@ -15,22 +15,22 @@
 //! ascent overflows its row rather than moving the bar's text. The cache key
 //! carries the font, so two fonts' glyph ids never collide.
 //!
-//! ## A bold face
+//! ## Weights and italic
 //!
-//! [`Text::with_bold`] adds a bold face of the primary's family. A character
-//! asked for in [`Face::Bold`] is drawn from it when it has a glyph, else
-//! from the regular chain above, so a bold file missing a character (or no
-//! bold file at all) costs the character its weight, never its glyph. Bold
-//! text is measured with the face it is drawn with. The face is loaded by
-//! the caller once, at load or reload; nothing here reads a file.
-//!
-//! ## A medium face
-//!
-//! [`Text::with_medium`] adds a medium face (about weight 550: a variable
-//! font's `wght` axis set there, or a SemiBold or Medium file of the
-//! family). [`Face::Medium`] draws from it the way [`Face::Bold`] draws from
-//! the bold face, and falls back to [`Face::Bold`] (then regular) without
-//! one, so a family with no medium file draws what a bold title always drew.
+//! [`Text::with_face`] adds a face of the primary's family beside it: a
+//! weight (a variable font instanced there, or a Medium, SemiBold or Bold
+//! file of the family) or an italic. A run asks for a [`Face`], a weight
+//! (or the text's body weight, [`Text::with_body_weight`]) upright or
+//! italic, and draws in the face that serves it best by CSS's
+//! weight-matching rule (`text/face.rs`), the primary counting as regular
+//! (400). A missing weight is the nearest face there is, never an error;
+//! an italic run with no italic face is the upright face slanted
+//! (`text/oblique.rs`). A character the picked face lacks is drawn from the
+//! regular chain above, so a face missing a character costs the character
+//! its weight, never its glyph. Each face is measured with the face it is
+//! drawn with. The faces are loaded by the caller once, at load or reload;
+//! nothing here reads a file, and a draw picks among at most [`MAX_FACES`]
+//! with a few comparisons and no allocation.
 //!
 //! ## Tabular digits
 //!
@@ -81,10 +81,16 @@ use crate::color::Color;
 use crate::icon::{self, Art, Bitmap};
 use crate::paint::{Canvas, Span};
 
+pub mod face;
+mod oblique;
 mod tabular;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod weight_tests;
 
+pub use face::{Face, Weight};
+use oblique::Sheared;
 use tabular::Widest;
 pub use tabular::{Digits, Run};
 
@@ -102,20 +108,43 @@ pub const MAX_RASTER_SIDE: u32 = 4096;
 /// rasterizer's buffer is 4 bytes each, so at most 16 MiB, transiently.
 pub const MAX_RASTER: usize = 4 * 1024 * 1024;
 
-/// The bold face's font index: past the fallbacks, so no key collides.
-const BOLD: usize = MAX_FALLBACKS + 1;
-/// The medium face's font index: past the bold one.
-const MEDIUM: usize = MAX_FALLBACKS + 2;
+/// Faces of the primary's family beside it, at most: three weights and an
+/// italic (`crate::font` loads no more).
+pub const MAX_FACES: usize = 4;
 
-/// Which face of the family a run is drawn in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Face {
-    #[default]
-    Regular,
-    /// The bold file if the text has one, else the regular face.
-    Bold,
-    /// The medium face (about 550) if the text has one, else [`Face::Bold`].
-    Medium,
+/// The first face's font index: past the fallbacks, so no key collides.
+const FACE0: usize = MAX_FALLBACKS + 1;
+
+/// A face of the primary's family beside it.
+struct Styled {
+    weight: u16,
+    italic: bool,
+    font: FontArc,
+}
+
+/// The italic face's loader ([`Text::with_lazy_italic`]).
+struct LazyItalic(Box<dyn FnOnce() -> Option<(u16, FontArc)> + Send>);
+
+/// Where a [`Face`] lands: the font index it draws from first (0, the
+/// primary, or a face's) and whether it is slanted synthetically.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Pick {
+    font: usize,
+    oblique: bool,
+}
+
+impl Pick {
+    /// The primary, upright.
+    const PRIMARY: Self = Self {
+        font: 0,
+        oblique: false,
+    };
+
+    /// The pick's slot in [`Text`]'s table of widest digits: 0 the primary,
+    /// then one per face.
+    fn slot(self) -> usize {
+        self.font.checked_sub(FACE0).map_or(0, |i| i + 1)
+    }
 }
 
 /// One cached glyph: its coverage at `arena[offset..offset + w × h]`, and
@@ -140,6 +169,8 @@ struct Resolved {
     scale: PxScale,
     /// In device pixels, unrounded.
     advance: f32,
+    /// Slanted synthetically (an italic run with no italic face).
+    oblique: bool,
 }
 
 /// A glyph ready to draw.
@@ -164,13 +195,22 @@ pub struct Text {
     primary: FontArc,
     /// At most [`MAX_FALLBACKS`], in the order they are tried.
     fallbacks: Vec<FontArc>,
-    /// The primary family's bold face, if one was found.
-    bold: Option<FontArc>,
-    /// The primary family's medium face, if one was found.
-    medium: Option<FontArc>,
-    /// The widest digit of each face (regular, bold, medium), found when the
-    /// chain is set: what a [`Digits::Tabular`] run advances its digits by.
-    widest: [Option<Widest>; 3],
+    /// Faces of the primary's family beside it, at most [`MAX_FACES`]:
+    /// font index [`FACE0`] and on.
+    faces: Vec<Styled>,
+    /// The weight [`Face::BODY`] asks for.
+    body: u16,
+    /// The primary's own weight: regular, unless the caller made a weighted
+    /// face the primary because regular is never drawn
+    /// ([`Text::with_primary_weight`]).
+    primary_weight: u16,
+    /// Loads the family's italic face, once, at the first italic run that
+    /// asks ([`Text::load_italic`]); until then an italic run is slanted.
+    lazy_italic: Option<LazyItalic>,
+    /// The widest digit of each face (the primary, then each of `faces`),
+    /// found when the chain is set: what a [`Digits::Tabular`] run advances
+    /// its digits by.
+    widest: [Option<Widest>; 1 + MAX_FACES],
     /// Sorted by `key`.
     entries: Vec<Cached>,
     arena: Vec<u8>,
@@ -212,9 +252,11 @@ impl Text {
         let mut text = Self {
             primary,
             fallbacks,
-            bold: None,
-            medium: None,
-            widest: [None; 3],
+            faces: Vec::new(),
+            body: face::REGULAR,
+            primary_weight: face::REGULAR,
+            lazy_italic: None,
+            widest: [None; 1 + MAX_FACES],
             entries: Vec::new(),
             arena: Vec::new(),
             #[cfg(feature = "icons")]
@@ -224,24 +266,115 @@ impl Text {
         text
     }
 
-    /// This text with `bold` as the bold face of its family.
-    pub fn with_bold(mut self, bold: FontArc) -> Self {
-        self.bold = Some(bold);
-        self.refresh_widest();
+    /// This text with `font` as its family's face at `weight` (clamped to
+    /// 1 to 1000), italic or upright. It replaces a face of the same weight
+    /// and slant; past [`MAX_FACES`] faces it is not added. A face at
+    /// regular weight, upright, is never picked over the primary.
+    pub fn with_face(mut self, weight: u16, italic: bool, font: FontArc) -> Self {
+        self.add_face(weight, italic, font);
         self
     }
 
-    /// Whether [`Face::Bold`] is a real face (else it draws regular, and a
-    /// caller that wants weight strikes the glyphs again).
+    /// [`Text::with_face`] in place.
+    fn add_face(&mut self, weight: u16, italic: bool, font: FontArc) {
+        let weight = face::clamp(weight);
+        let styled = Styled {
+            weight,
+            italic,
+            font,
+        };
+        let same = |f: &Styled| f.weight == weight && f.italic == italic;
+        match self.faces.iter().position(same) {
+            Some(at) => {
+                if let Some(slot) = self.faces.get_mut(at) {
+                    *slot = styled;
+                }
+                // The old face's glyphs are keyed by the same index.
+                self.entries.clear();
+                self.arena.clear();
+            }
+            None if self.faces.len() < MAX_FACES => self.faces.push(styled),
+            None => return,
+        }
+        self.refresh_widest();
+    }
+
+    /// This text with `bold` as the bold face (700) of its family.
+    pub fn with_bold(self, bold: FontArc) -> Self {
+        self.with_face(face::BOLD, false, bold)
+    }
+
+    /// This text with `weight` (clamped to 1 to 1000) as the weight
+    /// [`Face::BODY`] asks for: what [`Text::draw`], [`Text::measure`] and
+    /// [`Text::advance`] draw in.
+    pub fn with_body_weight(mut self, weight: u16) -> Self {
+        self.body = face::clamp(weight);
+        self
+    }
+
+    /// The weight [`Face::BODY`] asks for.
+    pub fn body_weight(&self) -> u16 {
+        self.body
+    }
+
+    /// This text with its primary counted as `weight` (clamped to 1 to
+    /// 1000) when a face is picked: for a primary that is not the family's
+    /// regular face (a variable font whose axis stops above 400, or a
+    /// weighted face made the primary because regular is never drawn).
+    pub fn with_primary_weight(mut self, weight: u16) -> Self {
+        self.primary_weight = face::clamp(weight);
+        self
+    }
+
+    /// The weight the primary is counted as: regular unless set.
+    pub fn primary_weight(&self) -> u16 {
+        self.primary_weight
+    }
+
+    /// This text with `load` as the way to its family's italic face, run
+    /// at most once, by [`Text::load_italic`]: so an app that may draw
+    /// italic holds no italic face until it does.
+    pub fn with_lazy_italic(
+        mut self,
+        load: impl FnOnce() -> Option<(u16, FontArc)> + Send + 'static,
+    ) -> Self {
+        self.lazy_italic = Some(LazyItalic(Box::new(load)));
+        self
+    }
+
+    /// Whether an italic face is still to be loaded by [`Text::load_italic`].
+    pub fn italic_pending(&self) -> bool {
+        self.lazy_italic.is_some()
+    }
+
+    /// Loads the italic face [`Text::with_lazy_italic`] named, if it has
+    /// not been: reads a file, so call it when content changes (an italic
+    /// run arrives), never per frame. Whether a face was added; with none
+    /// (the family has no italic), italic runs stay slanted and nothing is
+    /// tried again.
+    pub fn load_italic(&mut self) -> bool {
+        let Some(LazyItalic(load)) = self.lazy_italic.take() else {
+            return false;
+        };
+        let Some((weight, font)) = load() else {
+            return false;
+        };
+        let before = self.faces.len();
+        self.add_face(weight, true, font);
+        self.faces.len() > before
+    }
+
+    /// The weights and slants of the faces beside the primary, in the order
+    /// they were added.
+    pub fn faces(&self) -> impl Iterator<Item = (u16, bool)> + '_ {
+        self.faces.iter().map(|f| (f.weight, f.italic))
+    }
+
+    /// Whether [`Face::BOLD`] draws a real face heavier than regular (else
+    /// it draws regular, and a caller that wants weight strikes the glyphs
+    /// again).
     pub fn has_bold(&self) -> bool {
-        self.bold.is_some()
-    }
-
-    /// This text with `medium` as the medium face of its family.
-    pub fn with_medium(mut self, medium: FontArc) -> Self {
-        self.medium = Some(medium);
-        self.refresh_widest();
-        self
+        self.has_weight(Face::BOLD)
     }
 
     /// Whether some font of the chain has a glyph for `c` (else it draws as
@@ -251,31 +384,69 @@ impl Text {
         self.primary.glyph_id(c).0 != 0 || self.fallbacks.iter().any(|font| font.glyph_id(c).0 != 0)
     }
 
-    /// Whether [`Face::Medium`] draws a face of its own (else it is
-    /// [`Face::Bold`]).
-    pub fn has_medium(&self) -> bool {
-        self.medium.is_some()
-    }
-
     /// Whether `face` draws a real face heavier than regular: what a caller
     /// that strikes glyphs again for weight asks before striking.
     pub fn has_weight(&self, face: Face) -> bool {
-        match face {
-            Face::Regular => false,
-            Face::Bold => self.has_bold(),
-            Face::Medium => self.has_medium() || self.has_bold(),
+        self.drawn_weight(face) > face::REGULAR
+    }
+
+    /// The weight `face` asks for: the body weight, or its own, clamped.
+    pub fn weight_of(&self, face: Face) -> u16 {
+        match face.weight {
+            Weight::Body => self.body,
+            Weight::Exact(weight) => face::clamp(weight),
         }
     }
 
-    /// Font `index`: 0 the primary, then the fallbacks, then [`BOLD`] and
-    /// [`MEDIUM`]. An index with no font behind it is the primary (none is
+    /// The weight of the face `face` draws in: the nearest the text has
+    /// (regular for the primary). Less than [`Text::weight_of`] when the
+    /// family has nothing as heavy.
+    pub fn drawn_weight(&self, face: Face) -> u16 {
+        let pick = self.pick(face);
+        pick.font
+            .checked_sub(FACE0)
+            .and_then(|i| self.faces.get(i))
+            .map_or(self.primary_weight, |f| f.weight)
+    }
+
+    /// The face `face` draws in first: the nearest weight among the faces
+    /// of its slant (the primary counting as regular upright), and an
+    /// italic with no italic face is the nearest upright one, slanted.
+    fn pick(&self, face: Face) -> Pick {
+        let want = self.weight_of(face);
+        if face.italic {
+            let italics = self.faces.iter().enumerate().filter(|(_, f)| f.italic);
+            if let Some(i) = face::nearest(want, italics.clone().map(|(_, f)| f.weight))
+                && let Some((index, _)) = italics.clone().nth(i)
+            {
+                return Pick {
+                    font: FACE0 + index,
+                    oblique: false,
+                };
+            }
+        }
+        let upright = self.faces.iter().enumerate().filter(|(_, f)| !f.italic);
+        let weights =
+            std::iter::once(self.primary_weight).chain(upright.clone().map(|(_, f)| f.weight));
+        let font = match face::nearest(want, weights) {
+            Some(i) if i > 0 => upright
+                .clone()
+                .nth(i - 1)
+                .map_or(0, |(index, _)| FACE0 + index),
+            _ => 0,
+        };
+        Pick {
+            font,
+            oblique: face.italic,
+        }
+    }
+
+    /// Font `index`: 0 the primary, then the fallbacks, then the faces from
+    /// [`FACE0`]. An index with no font behind it is the primary (none is
     /// ever made).
     fn face(&self, index: usize) -> &FontArc {
-        if index == BOLD {
-            return self.bold.as_ref().unwrap_or(&self.primary);
-        }
-        if index == MEDIUM {
-            return self.medium.as_ref().unwrap_or(&self.primary);
+        if let Some(i) = index.checked_sub(FACE0) {
+            return self.faces.get(i).map_or(&self.primary, |f| &f.font);
         }
         match index.checked_sub(1) {
             None => &self.primary,
@@ -288,26 +459,16 @@ impl Text {
         PxScale::from(em.max(0.0) * font.height_unscaled() / units)
     }
 
-    /// The font that draws `c` at `em`, with its glyph, scale and advance:
-    /// the first with a glyph for it, else the primary's `.notdef`.
-    fn resolve(&self, c: char, em: f32, face: Face) -> Resolved {
+    /// The font that draws `c` at `em` for `pick`, with its glyph, scale
+    /// and advance: the picked face if it has a glyph for it, else the first
+    /// of the regular chain that does, else the primary's `.notdef`.
+    fn resolve(&self, c: char, em: f32, pick: Pick) -> Resolved {
         let mut index = 0;
         let mut id = self.primary.glyph_id(c);
-        if face == Face::Medium
-            && let Some(medium) = &self.medium
-        {
-            let found = medium.glyph_id(c);
+        if pick.font != 0 {
+            let found = self.face(pick.font).glyph_id(c);
             if found.0 != 0 {
-                (index, id) = (MEDIUM, found);
-            }
-        }
-        // Medium without a face of its own (or without this glyph) is bold.
-        if (face == Face::Bold || (face == Face::Medium && index != MEDIUM))
-            && let Some(bold) = &self.bold
-        {
-            let found = bold.glyph_id(c);
-            if found.0 != 0 {
-                (index, id) = (BOLD, found);
+                (index, id) = (pick.font, found);
             }
         }
         if id.0 == 0 {
@@ -326,6 +487,7 @@ impl Text {
             id,
             scale,
             advance: font.as_scaled(scale).h_advance(id),
+            oblique: pick.oblique,
         }
     }
 
@@ -340,7 +502,7 @@ impl Text {
     /// The width, in device pixels rounded up, of `icon` (then a space)
     /// and `text` at `em`.
     pub fn measure(&self, icon: Option<char>, text: &str, em: f32) -> u32 {
-        self.measure_face(icon, text, em, Face::Regular)
+        self.measure_face(icon, text, em, Face::BODY)
     }
 
     /// [`Text::measure`] in `face`.
@@ -350,12 +512,13 @@ impl Text {
 
     /// [`Text::measure`] set as `run`: its face and its digits.
     pub fn measure_run(&self, icon: Option<char>, text: &str, run: Run) -> u32 {
-        let digit = self.digit_advance(run);
+        let pick = self.pick(run.face);
+        let digit = self.digit_advance(run, pick);
         let mut width = 0.0f32;
         for c in chars(icon, text) {
             width += match digit {
                 Some(advance) if c.is_ascii_digit() => advance,
-                _ => self.resolve(c, run.em, run.face).advance,
+                _ => self.resolve(c, run.em, pick).advance,
             };
         }
         // Finite and non-negative for any real font; `as` saturates the
@@ -370,20 +533,21 @@ impl Text {
     /// match its ink.
     #[allow(dead_code)] // Only the workspaces module walks advances.
     pub fn advance(&self, c: char, em: f32) -> f32 {
-        self.advance_face(c, em, Face::Regular)
+        self.advance_face(c, em, Face::BODY)
     }
 
     /// [`Text::advance`] in `face`.
     pub fn advance_face(&self, c: char, em: f32, face: Face) -> f32 {
-        self.resolve(c, em, face).advance
+        self.resolve(c, em, self.pick(face)).advance
     }
 
     /// [`Text::advance`] set as `run`: a digit of a tabular run advances
     /// by the widest digit's advance, as [`Text::draw_run`] steps it.
     pub fn advance_run(&self, c: char, run: Run) -> f32 {
-        match self.digit_advance(run) {
+        let pick = self.pick(run.face);
+        match self.digit_advance(run, pick) {
             Some(advance) if c.is_ascii_digit() => advance,
-            _ => self.resolve(c, run.em, run.face).advance,
+            _ => self.resolve(c, run.em, pick).advance,
         }
     }
 
@@ -474,7 +638,7 @@ impl Text {
             canvas,
             icon,
             text,
-            (em, Face::Regular, 0.0),
+            (em, Face::BODY, 0.0),
             x,
             baseline,
             color,
@@ -542,10 +706,11 @@ impl Text {
         clip: Span,
     ) {
         let tracking = finite_tracking(tracking);
-        let digit = self.digit_advance(run);
+        let pick = self.pick(run.face);
+        let digit = self.digit_advance(run, pick);
         let mut pen = x as f32;
         for c in chars(icon, text) {
-            let glyph = self.resolve(c, run.em, run.face);
+            let glyph = self.resolve(c, run.em, pick);
             // A tabular digit sits centered in the widest digit's advance.
             let (inset, advance) = match digit {
                 Some(advance) if c.is_ascii_digit() => ((advance - glyph.advance) / 2.0, advance),
@@ -572,20 +737,16 @@ impl Text {
     fn draw_glyph(
         &mut self,
         canvas: &mut Canvas<'_>,
-        Resolved {
-            font, id, scale, ..
-        }: Resolved,
+        glyph: Resolved,
         x: i64,
         baseline: i64,
         color: Color,
         clip: Span,
     ) {
-        // Font, glyph id and size: the font's index (at most 3) above the
-        // id's 16 bits above the size's 32.
-        let key = (font as u64) << 48 | u64::from(id.0) << 32 | u64::from(scale.y.to_bits());
+        let key = cache_key(glyph);
         let found = match self.entries.binary_search_by_key(&key, |e| e.key) {
             Ok(index) => self.entries.get(index).copied().map(Glyph::Cached),
-            Err(index) => self.fill(key, font, id, scale, index),
+            Err(index) => self.fill(key, glyph, index),
         };
         match found {
             Some(Glyph::Cached(glyph)) => {
@@ -607,9 +768,15 @@ impl Text {
             Some(Glyph::Uncached(outline)) => {
                 let bounds = outline.px_bounds();
                 let (left, top) = (bounds.min.x as i64, bounds.min.y as i64);
+                let oblique = glyph.oblique;
                 outline.draw(|gx, gy, c| {
+                    let slant = if oblique {
+                        Sheared::row(top as i32, gy)
+                    } else {
+                        0
+                    };
                     canvas.blend(
-                        x + left + i64::from(gx),
+                        x + left + slant + i64::from(gx),
                         baseline + top + i64::from(gy),
                         coverage(c),
                         color,
@@ -627,22 +794,18 @@ impl Text {
             .outline_glyph(id.with_scale_and_position(scale, point(0.0, 0.0)))
     }
 
-    /// Rasterizes glyph `id` at `scale` into the cache at `index` (where a
-    /// search for `key` found its place). The outline alone for a glyph
-    /// too big to cache; `None` for one with no outline (a space) or too
-    /// big to rasterize (see the module docs).
-    fn fill(
-        &mut self,
-        key: u64,
-        font: usize,
-        id: GlyphId,
-        scale: PxScale,
-        index: usize,
-    ) -> Option<Glyph> {
-        let outline = self.outline(font, id, scale)?;
+    /// Rasterizes `glyph` into the cache at `index` (where a search for
+    /// `key` found its place), slanted if it is oblique. The outline alone
+    /// for a glyph too big to cache; `None` for one with no outline (a
+    /// space) or too big to rasterize (see the module docs).
+    fn fill(&mut self, key: u64, glyph: Resolved, index: usize) -> Option<Glyph> {
+        let outline = self.outline(glyph.font, glyph.id, glyph.scale)?;
         let bounds = outline.px_bounds();
         let (width, height) = raster_size(bounds.width(), bounds.height())?;
-        let len = width as usize * height as usize;
+        let (left, top) = (bounds.min.x as i32, bounds.min.y as i32);
+        let sheared = glyph.oblique.then(|| Sheared::of(top, height));
+        let stored = width.saturating_add(sheared.map_or(0, |s| s.extra));
+        let len = stored as usize * height as usize;
         if len > MAX_GLYPH {
             return Some(Glyph::Uncached(outline));
         }
@@ -658,23 +821,42 @@ impl Text {
         self.arena.try_reserve(len).ok()?;
         self.arena.resize(offset + len, 0);
         let target = self.arena.get_mut(offset..offset + len)?;
-        outline.draw(|gx, gy, c| {
-            if gx < width
-                && let Some(slot) = target.get_mut(gy as usize * width as usize + gx as usize)
-            {
-                *slot = coverage(c);
-            }
-        });
-        let glyph = Cached {
+        let row = stored as usize;
+        match sheared {
+            None => outline.draw(|gx, gy, c| {
+                if gx < width
+                    && let Some(slot) = target.get_mut(gy as usize * row + gx as usize)
+                {
+                    *slot = coverage(c);
+                }
+            }),
+            // Each pixel split between the two columns its slanted
+            // position spans; the parts of neighbours add up.
+            Some(sheared) => outline.draw(|gx, gy, c| {
+                if gx >= width {
+                    return;
+                }
+                let (column, share) = sheared.place(top, gx, gy);
+                let at = gy as usize * row + column as usize;
+                for (i, part) in [(at, c * share), (at + 1, c * (1.0 - share))] {
+                    if column as usize + (i - at) < row
+                        && let Some(slot) = target.get_mut(i)
+                    {
+                        *slot = slot.saturating_add(coverage(part));
+                    }
+                }
+            }),
+        }
+        let cached = Cached {
             key,
-            width,
+            width: stored,
             height,
-            left: bounds.min.x as i32,
-            top: bounds.min.y as i32,
+            left: left.saturating_add(sheared.map_or(0, |s| s.left)),
+            top,
             offset,
         };
-        self.entries.insert(index.min(self.entries.len()), glyph);
-        Some(Glyph::Cached(glyph))
+        self.entries.insert(index.min(self.entries.len()), cached);
+        Some(Glyph::Cached(cached))
     }
 
     /// Glyphs cached now, for tests and the bench.
@@ -682,6 +864,16 @@ impl Text {
     pub fn cached(&self) -> (usize, usize) {
         (self.entries.len(), self.arena.len())
     }
+}
+
+/// A glyph's cache key: the font's index (at most [`FACE0`] +
+/// [`MAX_FACES`], well inside 15 bits) above the synthetic-slant bit above
+/// the id's 16 bits above the size's 32.
+fn cache_key(glyph: Resolved) -> u64 {
+    (glyph.font as u64) << 49
+        | u64::from(glyph.oblique) << 48
+        | u64::from(glyph.id.0) << 32
+        | u64::from(glyph.scale.y.to_bits())
 }
 
 /// `icon`, a space after it if there is text, then `text`, without control

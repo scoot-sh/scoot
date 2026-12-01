@@ -37,6 +37,7 @@ size = 10
 popup-size = 11
 app-size = 10
 terminal-size = 10
+ui-weight = 500
 
 
 [opacity]
@@ -93,7 +94,6 @@ radius = 16
 # lab.concentric = true
 # lab.surface-2 = "#232b45"
 # lab.scrim = 0.3
-# lab.ui-weight = 500
 # lab.notify-card = "header"
 # lab.parallax = 0.15
 # lab.ring-glow = 0.35

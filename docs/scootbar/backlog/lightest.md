@@ -975,6 +975,36 @@ rows, the soak, a real app as the item (the peers are scripted), and
 rule 2 against yambar (unchanged from the M6 tray round: passed
 against Waybar, open against yambar).
 
+## Font weights (measured 2026-12-01, PR #1045)
+
+`bar.font-weight` (the looks' `fonts.ui-weight`, 500 in Afterglow, the
+default). Release builds (`lto = "fat"`, stripped) of base `1779037` and the
+PR head, the bar under a headless scoot at 1920×1080, workspaces + clock,
+`font = Inter-Regular.otf` (Debian's static Inter: a writable install, so
+read into the heap), read 5 s after start with both binaries in the page
+cache. kB, three runs each:
+
+| | VmRSS | Pss | Pss_Anon | Pss_File |
+| --- | --- | --- | --- | --- |
+| base, 400 | 6756 / 6788 / 6724 | 5113 / 4777 / 4712 | 1112 ×3 | 3895 / 3559 / 3494 |
+| head, 400 | 6744 / 6808 / 6764 | 4696 / 4766 / 4720 | 1112 / 1108 / 1112 | 3478 / 3552 / 3502 |
+| head, 500 | 6804 / 6828 / 6956 | 4793 / 4787 / 4839 | 1124 / 1124 / 1128 | 3563 / 3557 / 3499 |
+
+Per mapping (Pss kB, one run each, same conditions): the binary's text
+2724 / 2660 / 2724, its rodata 484 / 496 / 428, the font block on the heap
+632 / 632 / 648, every library within 14 kB. No row regresses: at 400 the
+head equals the base, and at 500 the bar holds the Medium file *instead of*
+the regular one (nothing draws regular, so the regular face is dropped at
+load), +16 kB anonymous. Stripped binary: 4,080,608 → 4,150,240 bytes
+(+69,632).
+
+A first measurement showed +380 to +420 kB of Pss_File at 400. It was the
+method, not the code: the base binary had been copied an hour earlier and
+partly evicted, the head's freshly, so fault-around mapped more of the
+head's cached text. With both files read into the page cache first (and the
+leftover daemons of an earlier interrupted run killed), the rows above are
+equal. Measure with both binaries warm.
+
 ## M3 gate: clock and workspaces (measured 2026-09-30, does not pass)
 
 Run on the Asahi M2 by `scripts/scootbar-bench`, release scootbar from `main`

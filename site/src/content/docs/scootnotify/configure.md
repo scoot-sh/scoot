@@ -764,28 +764,59 @@ scootnotify has no fontconfig. It picks the card font in this order:
    six directories deep. `DroidSansM Nerd Font Propo` finds
    `DroidSansMNerdFontPropo-Regular.otf`; case, spaces, hyphens and
    underscores do not matter, and only `.ttf` and `.otf` files named
-   exactly the family, the family plus `Regular`, or the family plus
-   `Bold` count.
+   exactly the family, the family plus `Regular` or `Variable`
+   (`InterVariable.ttf`), or the family plus `Bold` count. A variable
+   font's axes in brackets (`Inter[opsz,wght].ttf`) are not part of the
+   name.
 4. The first well-known file (DejaVu Sans, then Noto Sans).
 
 Steps 3 and 4 are the fallbacks for a `notify.toml` with no `font-file`
 (one you wrote by hand, or a look applied by an older `scoot`), and for a
 `font-file` that cannot be used; the log says which.
 
-The bold face is the `Bold` file next to the regular one. For a family
-found in the font directories (step 3) it is the `Bold` file anywhere
-under the same font directory root as the regular file. For every other
-file (`--font`, `font-file`, a well-known file) it is the `Bold` file in
-the same folder: `DejaVuSans.ttf` or `NotoSans-Regular.ttf` take
-`DejaVuSans-Bold.ttf` or `NotoSans-Bold.ttf`.
-It draws the summary and `<b>` runs, and wraps and ellipsizes them with
-their own width. A family with no bold file draws the regular
-face twice, 1 px apart. With no look font set, a
-`DejaVuSans-Bold.ttf` beside the well-known `DejaVuSans.ttf` is used.
+Beside the regular face the cards load the summary's weight
+(`title.weight`, 600 by default) and bold for `<b>` runs, and, at the
+first card with an `<i>` run, the italic (until then nothing holds it).
+The notification center loads the summary's weight and bold (for its
+header and group tiles), never the italic. Each is the family's nearest
+face, picked the way a browser picks one:
+
+- **A font collection** (`.ttc`, such as the `Inter.ttc` NixOS's `inter`
+  package installs, which `fc-match Inter` answers) gives its own faces of
+  the family, by the weight and slant each one states. Only from a
+  read-only store such as `/nix/store`: elsewhere each face would copy the
+  whole collection (13 MB for Inter's), so it gives none.
+- **A variable font** (one file with a weight axis, such as
+  `InterVariable.ttf`) is set to the exact weight. Its italic is the
+  `-Italic` file beside it (`InterVariable-Italic.ttf`,
+  `Inter-Italic[opsz,wght].ttf`), set to the body's weight.
+- **Static files** are found beside the regular one by name:
+  `Inter-Regular.otf` takes `Inter-SemiBold.otf` for 600, `Inter-Bold.otf`
+  for 700 and `Inter-Italic.otf` for italic, and `DejaVuSans.ttf` takes
+  `DejaVuSans-Bold.ttf`. The names are `Thin`, `ExtraLight`, `Light`,
+  `Medium`, `SemiBold`, `Bold`, `ExtraBold` and `Black` (also `Hairline`,
+  `UltraLight`, `DemiBold`, `UltraBold`, `Heavy`), with `Italic` after them
+  for the italics. For a family found in the font directories (step 3),
+  a `Bold` file anywhere under the same font directory root also counts.
+- **A weight with no face** draws the nearest face there is, never an
+  error: 600 with only regular and bold files draws bold.
+
+A face read into memory (any font outside a read-only store such as
+`/nix/store`) costs its file's size, so at most two weights are read
+that way, the summary's first; the third draws the nearest of those. A
+mapped face on a read-only store costs almost nothing, and up to three are
+loaded.
+
+The faces measure and draw their own runs, so a wrap or an ellipsis
+lands where the ink does. A family with no face heavier than regular
+draws a bold run as the regular face twice, 1 px apart. A family with no
+italic draws an italic run as the upright face slanted, as a browser
+does.
 
 The files are read at start and when a `msg reload --look` changes the
-family or the file, never when a card draws. A `--font` file keeps its font through a
-look reload.
+family, the file or `title.weight` (the italic at the first `<i>` card),
+never when a card draws. A `--font` file keeps its font through a look
+reload; a new `title.weight` loads its face beside it.
 
 > **Symptom:** the cards ignore the look's font.
 > The daemon logs `the look's font ... has no .ttf or .otf file in the font
@@ -812,20 +843,16 @@ drawing bold.
 The look renders them into `notify.toml` as a `[title]` table with
 `weight` and `spacing`, only when the look sets them.
 
-| `title.weight` | What it draws |
-|---|---|
-| 100 to 500 | The summary in the regular weight, like the body. |
-| 501 to 650 | Medium. The default is 550. |
-| 651 to 700 | Bold. |
-| 701 to 900 | Heavier: the bold face drawn once more, 1 px to the right, so the strokes are a pixel thicker again. |
-
-The medium face is the regular font set to weight 550 when it is a
-variable font with a weight axis (Inter's `InterVariable.ttf`, Noto
-Sans), else a `SemiBold` (or `Medium`) file beside the regular one
-(`Inter-SemiBold.otf` next to `Inter-Regular.otf`). A family with neither
-draws medium as bold, and with no bold file either, the regular face
-twice, 1 px apart. Bold uses the `Bold` file (see [Fonts](#fonts)).
-Weights 100 to 500 never use either file.
+- **Type:** a whole number from 100 to 900. **Default:** 600 (semibold).
+- **What it draws:** the family's face nearest that weight (see
+  [Fonts](#fonts)): a variable font at the exact weight, else the static
+  file the browser's rule picks (550 draws `SemiBold`, 650 draws `Bold`).
+- **Strikes:** the summary is drawn once in a face at least as heavy as
+  `title.weight`. In a lighter face that is still heavier than regular (a
+  900 title with only a Bold file) it is drawn once for 501 to 700 and
+  twice, 1 px apart, for 701 to 900. With only the regular face it is drawn
+  once up to 500, twice for 501 to 700 and three times for 701 to 900.
+- **Reload:** `scootnotify msg reload --look`.
 
 `title.spacing` adds that many logical pixels after every character of the
 summary (negative tightens). The summary wraps and ellipsizes with the
@@ -833,8 +860,9 @@ spacing included, so a wider summary breaks earlier instead of running out
 of the card.
 
 > **Symptom:** `title.weight` makes no visible change between 550 and 700.
-> The family has no medium face, so medium draws as bold. Install a
-> variable or `SemiBold` file of the family.
+> The family has no `SemiBold` face, so both draw the bold one. Install
+> the family's `SemiBold` file beside the regular one, or a variable font
+> of the family.
 
 ### Motion
 

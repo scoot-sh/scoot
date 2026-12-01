@@ -1148,15 +1148,19 @@ pub(crate) fn entrance_pose(
 }
 
 /// The center's text: `--font`, else the look's resolved file, else its
-/// family, with the bold face (as the cards').
+/// family, with the faces it draws: the summary's weight (`title.weight`,
+/// as the cards') and bold for the header and the group tiles.
 fn build_text(given: Option<&std::path::Path>, look: &Look) -> Result<Text, String> {
     let spec = scootui::font::Spec {
         given,
         file: look.font_file.as_deref(),
         family: &look.font_family,
         fallbacks: &[],
-        bold: true,
-        medium: true,
+        // Its bodies are plain text: no italic. A `retheme` builds the text
+        // again, so a new `title.weight` loads its face.
+        weights: &[look.title_weight, scootui::text::face::BOLD],
+        italic: false,
+        ..scootui::font::Spec::default()
     };
     let (text, note) = scootui::font::text_with(&spec)
         .map_err(|error| format!("notification center: no font ({error})"))?;

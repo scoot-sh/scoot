@@ -76,6 +76,12 @@ scoot-rt.workspace = true
 scoot-look.workspace = true
 scootbg-mem.workspace = true
 ab_glyph = "0.2"
+# The faces of a font collection (`.ttc`: NixOS's `Inter.ttc`), read at
+# load for their family, weight and slant. Already in the tree under
+# `ab_glyph` (through `owned_ttf_parser`), at the same version: no new
+# package, and with no features of its own the build unifies on the set
+# `ab_glyph` enables.
+ttf-parser = { version = "0.25", default-features = false }
 rustix = { version = "1", default-features = false, features = ["std", "fs"] }
 png = { version = "0.18", optional = true }
 # The Wayland connection and its errors, for `wayland` (and through it

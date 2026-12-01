@@ -125,8 +125,11 @@ pub struct Run {
     pub text: String,
     /// `b`: drawn in the bold face when the look's family has one (measured
     /// with it too), else struck again 1 px to the right (synthetic
-    /// emboldening). See [`face`].
+    /// emboldening). See [`run_face`].
     pub bold: bool,
+    /// `i`: drawn in the family's italic face, else the upright face
+    /// slanted.
+    pub italic: bool,
     /// `u` (and `a`): a 1 px rule under the baseline.
     pub underline: bool,
     /// `a`: accent text, never a link in v1.
@@ -483,6 +486,7 @@ pub(crate) fn plain(text: String, x: u32, baseline: i64) -> Line {
         runs: vec![Run {
             text,
             bold: false,
+            italic: false,
             underline: false,
             link: false,
         }],
@@ -567,7 +571,7 @@ pub fn layout_styled(
         // The summary also keeps clear of the close button.
         let title_w = column_w.saturating_sub(CLOSE_PX.saturating_sub(CLOSE_INSET));
         let summary = wrap_spans(
-            &summary_runs(&note.summary, look.title_strikes() > 1),
+            &summary_runs(&note.summary),
             text,
             em,
             title_w.min(text_w),
@@ -592,7 +596,7 @@ pub fn layout_styled(
             body_m.line_baseline(),
             body_m.line_h,
             0.0,
-            Face::Bold,
+            Face::BOLD,
         );
         card_y += body.len() as u32 * body_m.line_h;
         let progress_bar = note.value.map(|_| {
@@ -682,12 +686,14 @@ pub fn layout_styled(
                 Run {
                     text: name,
                     bold: false,
+                    italic: false,
                     underline: false,
                     link: false,
                 },
                 Run {
                     text: time_part,
                     bold: false,
+                    italic: false,
                     underline: false,
                     link: false,
                 },
@@ -965,17 +971,20 @@ pub(crate) fn tile_letter(app: &str) -> char {
         .unwrap_or('•')
 }
 
-/// The face a run is drawn and measured in.
-pub fn face(bold: bool) -> Face {
-    if bold { Face::Bold } else { Face::Regular }
+/// The face a run is drawn and measured in: `heavy` for a bold run (the
+/// bold face in the body, the title's weight in the summary), else the
+/// body's; italic or upright.
+pub fn run_face(bold: bool, italic: bool, heavy: Face) -> Face {
+    if bold { heavy } else { Face::BODY }.with_italic(italic)
 }
 
-/// The summary as one run, bold when `title.weight` asks for weight above
-/// regular (a regular weight has no strike to add either way).
-fn summary_runs(summary: &str, bold: bool) -> Vec<crate::markup::Span> {
+/// The summary as one run in the title's face: "bold" here means drawn in
+/// `heavy`, the face at `title.weight`, whatever that weight is (a weight
+/// at or under 500 never adds a strike, [`crate::look::style::title_strikes`]).
+fn summary_runs(summary: &str) -> Vec<crate::markup::Span> {
     vec![crate::markup::Span {
         text: summary.to_owned(),
-        bold,
+        bold: true,
         italic: false,
         underline: false,
     }]
@@ -998,16 +1007,19 @@ pub(crate) fn wrap_spans(
 ) -> Vec<Line> {
     // Flatten to characters with their style: the wrap owns this (layout
     // time, never the repaint).
-    let mut chars: Vec<(char, bool, bool, bool)> = Vec::new();
+    let mut chars: Vec<(char, Style)> = Vec::new();
     for span in spans {
         // `img` alt text already reads as text; control characters other
         // than tab never reach the screen.
         for c in span.text.chars().filter(|c| !c.is_control() || *c == '\t') {
             chars.push((
                 if c == '\t' { ' ' } else { c },
-                span.bold,
-                span.underline,
-                span_is_link(span),
+                Style {
+                    bold: span.bold,
+                    italic: span.italic,
+                    underline: span.underline,
+                    link: span_is_link(span),
+                },
             ));
         }
     }
@@ -1019,23 +1031,25 @@ pub(crate) fn wrap_spans(
         let last = lines.len() + 1 == max_lines;
         let (next, truncated) = take_line(&chars, at, text, em, max_width, (tracking, heavy));
         let mut runs: Vec<Run> = Vec::new();
-        for (c, bold, underline, link) in &chars[at..next] {
-            if *c == '\n' {
+        for &(c, style) in &chars[at..next] {
+            if c == '\n' {
                 continue;
             }
             if let Some(run) = runs.last_mut()
-                && run.bold == *bold
-                && run.underline == *underline
-                && run.link == *link
+                && run.bold == style.bold
+                && run.italic == style.italic
+                && run.underline == style.underline
+                && run.link == style.link
             {
-                run.text.push(*c);
+                run.text.push(c);
                 continue;
             }
             runs.push(Run {
-                text: String::from(*c),
-                bold: *bold,
-                underline: *underline,
-                link: *link,
+                text: String::from(c),
+                bold: style.bold,
+                italic: style.italic,
+                underline: style.underline,
+                link: style.link,
             });
         }
         if truncated && last {
@@ -1054,14 +1068,12 @@ pub(crate) fn wrap_spans(
         at = if next == at { at + 1 } else { next };
         // Skip the newline that ended the line, and leading spaces of
         // the next (a wrapped line never starts with a space).
-        if chars.get(at).is_some_and(|(c, _, _, _)| *c == '\n') {
+        if chars.get(at).is_some_and(|(c, _)| *c == '\n') {
             at += 1;
         }
         while lines.len() < max_lines
-            && chars.get(at).is_some_and(|(c, _, _, _)| *c == ' ')
-            && chars[..at]
-                .iter()
-                .any(|(c, _, _, _)| *c != ' ' && *c != '\n')
+            && chars.get(at).is_some_and(|(c, _)| *c == ' ')
+            && chars[..at].iter().any(|(c, _)| *c != ' ' && *c != '\n')
         {
             at += 1;
         }
@@ -1078,11 +1090,21 @@ pub(crate) fn wrap_spans(
     lines
 }
 
+/// One character's style in the wrap: what a [`Run`] carries besides its
+/// text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Style {
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    link: bool,
+}
+
 /// Takes one line from `chars` at `at`: the end index and whether text
 /// remains past it. Breaks at spaces and after CJK characters;
 /// hard-breaks a word wider than the line.
 fn take_line(
-    chars: &[(char, bool, bool, bool)],
+    chars: &[(char, Style)],
     at: usize,
     text: &Text,
     em: f32,
@@ -1093,11 +1115,11 @@ fn take_line(
     let mut break_at: Option<usize> = None;
     let mut i = at;
     while i < chars.len() {
-        let (c, bold, _, _) = chars[i];
+        let (c, style) = chars[i];
         if c == '\n' {
             return (i, i + 1 < chars.len());
         }
-        pen += text.advance_face(c, em, if bold { heavy } else { Face::Regular }) + tracking;
+        pen += text.advance_face(c, em, run_face(style.bold, style.italic, heavy)) + tracking;
         if pen.round() > max_width as f32 {
             // Over the edge: break at the last opportunity, else here
             // (a hard break: an overlong word still shows).
@@ -1135,10 +1157,12 @@ fn ellipsize_runs(
     max_width: u32,
     (tracking, heavy): (f32, Face),
 ) {
-    // The "…" joins whichever run the cut lands in: reserve the wider face.
-    let ellipsis_w = text
-        .measure_face(None, "…", em, Face::Regular)
-        .max(text.measure_face(None, "…", em, heavy))
+    // The "…" joins whichever run the cut lands in: reserve the widest face
+    // a run can have.
+    let ellipsis_w = runs
+        .iter()
+        .map(|run| text.measure_face(None, "…", em, run_face(run.bold, run.italic, heavy)))
+        .fold(text.measure_face(None, "…", em, Face::BODY), u32::max)
         + tracking.max(0.0).ceil() as u32;
     if ellipsis_w > max_width {
         runs.clear();
@@ -1150,8 +1174,7 @@ fn ellipsize_runs(
     let mut end_char = 0usize;
     'outer: for (r, run) in runs.iter().enumerate() {
         for (k, c) in run.text.chars().enumerate() {
-            let face = if run.bold { heavy } else { Face::Regular };
-            pen += text.advance_face(c, em, face) + tracking;
+            pen += text.advance_face(c, em, run_face(run.bold, run.italic, heavy)) + tracking;
             if pen.round() > budget as f32 {
                 end_run = r;
                 end_char = k;

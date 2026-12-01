@@ -267,7 +267,7 @@ under the bar and the windows.
 | Look | Mood | Palette | Wallpaper | To ship |
 |---|---|---|---|---|
 | **Matte Ink** | Stealth, mono, square | `#121212`, `#bebebe`, amber `#e68e0d` | an amber halftone sun | Native today; the cheapest look with character |
-| **Graphite** | Linear-grade neutral | `#0f1011`, `#f7f8f8`, indigo `#7170ff` | an indigo bloom over a dot grid | Inter; `font-weights` for the 510 weight |
+| **Graphite** | Linear-grade neutral | `#0f1011`, `#f7f8f8`, indigo `#7170ff` | an indigo bloom over a dot grid | Inter at `fonts.ui-weight = 500` (Linear's 510 is between Inter's static faces, so the lab and a static install would draw 600 for it) |
 
 ## Wallpapers: the procedural generator
 
@@ -509,14 +509,30 @@ the range went to black: dark windows on a dark wallpaper) and a hatched
 range with a ringed sun crossing the ridgelines (the hatching read as
 railway tracks).
 
+## Type
+
+Shell text has the look's weight: `fonts.ui-weight` (500, medium, in every
+look that sets one) is the bar's and the launcher's text, drawn in the
+family's nearest face by CSS's matching rule in the lab and in scootui
+alike: Inter's Medium file, or a variable Inter instanced at 500. The
+notification card keeps a regular body under its 600 summary, so the
+hierarchy holds; `<b>` draws the Bold face and `<i>` the Italic one (a
+family with no italic is slanted, as a browser slants it). The center draws
+its summaries at the same `title.weight`, its header and tiles bold. The
+lab loads Inter's static 400 to 700, so a weight between them draws the
+face that rule picks (LAB_APPROXIMATIONS `weight-between-faces`); the
+shipped looks use only 500 and 600 (Matte Ink, Nocturne and Sumi leave
+`fonts.ui-weight` unset, so 400).
+
 ## Notifications
 
 Every look draws scootnotify's Wash card (spec `NATIVE_CARD` in
 `src/tokens/notify.ts`, the twin of `crates/scootnotify/src/view/layout.rs`;
 the decision is in `dev/design/notification-thesis.md`): no header row and
 no rule; a 36 px app tile with a soft halo of the app's OKLCH accent at the
-left; the accent washed faintly across the card's left; the summary at 550
-over the body; a 44 px image in its own column at the right; a rounded progress bar; quiet buttons, the
+left; the accent washed faintly across the card's left; the summary at
+`title.weight` 600 (a real SemiBold face, the one every Inter install and the
+lab's web fonts have) over a regular body; a 44 px image in its own column at the right; a rounded progress bar; quiet buttons, the
 first tinted; a meta line last ("foot · now", said once for a burst); a lit
 top edge on dark looks; a 1 px ring (urgent, with a `!` tile, for critical);
 and a "N more · Clear all" pill. `lab.setNotifyHover(0)` rests the pointer

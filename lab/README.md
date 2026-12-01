@@ -177,7 +177,10 @@ tokens.
 Lab tokens never break a look: export writes them as trailing
 `# lab.<key> = <json>` comments, which scoot ignores and import reads back.
 A `# lab.` comment that is not a lab token, or has a bad value, is skipped
-with a warning.
+with a warning. A lab token whose effect became native is read quietly:
+dropped where the look's own keys now say it (`minimap`, `app-accents`),
+or moved into the look (`lab.ui-weight` becomes `fonts.ui-weight` unless the
+look already sets one).
 
 ## Agent bridge
 

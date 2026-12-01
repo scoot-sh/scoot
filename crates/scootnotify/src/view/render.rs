@@ -560,7 +560,7 @@ const WHITE: Color = Color {
 pub(crate) struct Ink {
     pub(crate) strikes: u8,
     pub(crate) tracking: f32,
-    /// The face a bold run draws in: [`Face::Bold`] in the body, the
+    /// The face a bold run draws in: [`Face::BOLD`] in the body, the
     /// look's title face ([`Look::title_face`]) in the summary.
     pub(crate) heavy: Face,
 }
@@ -570,7 +570,7 @@ pub(crate) struct Ink {
 pub(crate) const BODY_INK: Ink = Ink {
     strikes: 2,
     tracking: 0.0,
-    heavy: Face::Bold,
+    heavy: Face::BOLD,
 };
 
 /// Paints the stripe or the dot (the badge is the tile every card has):
@@ -702,7 +702,7 @@ fn paint_tile(
         card.accent.fill,
         255,
     );
-    let face = lay::face(true);
+    let face = Face::BOLD;
     // The letter on the stack (no format!: the repaint allocates nothing).
     let mut buf = [0u8; 4];
     let tile = card.tile.encode_utf8(&mut buf);
@@ -763,7 +763,7 @@ fn paint_badge(
     fill_card(canvas, outer, outer.width / 2, ring, 255);
     fill_card(canvas, badge, badge.width / 2, card.accent.fill, 255);
     let size = em * 0.8;
-    let face = lay::face(true);
+    let face = Face::BOLD;
     let width = text.measure_face(None, "!", size, face) as i64;
     let baseline = i64::from(badge.y) + text.metrics(size).baseline(badge.height);
     text.draw_tracked(
@@ -953,12 +953,11 @@ pub(crate) fn paint_line(
     let mut pen = dev.x(line.x);
     for run in &line.runs {
         let color = if run.link { look.theme.accent } else { base };
-        let face = if run.bold { ink.heavy } else { Face::Regular };
-        let strikes = match (run.bold, text.has_weight(face)) {
-            (false, _) => 1,
-            (true, false) => ink.strikes.max(1),
-            // The face is the first strike of a two-strike bold.
-            (true, true) => ink.strikes.saturating_sub(1).max(1),
+        let face = lay::run_face(run.bold, run.italic, ink.heavy);
+        let strikes = if run.bold {
+            strikes(text, face, ink.strikes)
+        } else {
+            1
         };
         for strike in 0..strikes {
             text.draw_tracked(
@@ -989,6 +988,22 @@ pub(crate) fn paint_line(
             );
         }
         pen += width;
+    }
+}
+
+/// How many times a bold run in `face` is struck, 1 px apart, for a look
+/// that asks for `wanted` strikes with no face heavier than regular: once
+/// when the family has a face as heavy as `face` asks (the face is the
+/// weight, never struck again); once less than `wanted` when its nearest
+/// face is heavier than regular but lighter than asked (a 900 title in the
+/// bold face); `wanted` when there is no heavier face at all.
+pub(crate) fn strikes(text: &Text, face: Face, wanted: u8) -> u8 {
+    if text.drawn_weight(face) >= text.weight_of(face) {
+        1
+    } else if text.has_weight(face) {
+        wanted.saturating_sub(1).max(1)
+    } else {
+        wanted.max(1)
     }
 }
 

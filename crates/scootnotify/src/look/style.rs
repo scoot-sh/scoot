@@ -17,9 +17,12 @@ pub const PILL_RADIUS: u32 = 36;
 /// The extra room, in logical pixels, a pill keeps between its curved
 /// ends and the content (text, progress bar, buttons) on each side.
 pub const PILL_INSET: u32 = 8;
-/// The default summary weight: medium (550), drawn in the family's medium
-/// face, else its bold face (what a summary drew before the medium face).
-pub const DEFAULT_TITLE_WEIGHT: u16 = 550;
+/// The default summary weight: semibold (600), drawn in the family's
+/// semibold face (a `SemiBold` file, or a variable font instanced there),
+/// else the nearest heavier one. 600 rather than a weight between: a
+/// family's static files and the design lab's web fonts all have it, so
+/// every install draws the same face.
+pub const DEFAULT_TITLE_WEIGHT: u16 = 600;
 /// The accent marker's stripe, in logical pixels.
 pub const STRIPE_PX: u32 = 3;
 /// The dot's diameter, in logical pixels.
@@ -79,22 +82,19 @@ impl CardShape {
     }
 }
 
-/// How many times the summary's bold runs are struck, 1 px apart, when the
-/// text has no bold face: `title.weight` 100 to 500 is one (regular), 501 to
-/// 700 two (bold: what a summary always was), 701 to 900 three. With a bold
-/// face the face is the second strike: 501 to 700 draw the bold face once,
-/// 701 to 900 draw it twice, 1 px apart.
-/// The face the summary draws in at `title.weight`: 501 to 650 the medium
-/// face ([`Face::Medium`], which is the bold face when the family has no
-/// medium one), 651 and up the bold face. At 500 and under the summary has
-/// no weight to draw ([`title_strikes`] is 1 and no run is bold).
+/// The face the summary draws in at `title.weight`: that weight, which the
+/// text draws in the family's nearest face (CSS's rule: a missing 550 is
+/// the semibold, else the bold; a missing 300 is the regular).
 pub fn title_face(weight: u16) -> scootui::text::Face {
-    match weight {
-        0..=650 => scootui::text::Face::Medium,
-        _ => scootui::text::Face::Bold,
-    }
+    scootui::text::Face::weight(weight)
 }
 
+/// How many times the summary is struck, 1 px apart, when the family has
+/// no face heavier than regular: `title.weight` 100 to 500 is one, 501 to
+/// 700 two (a synthetic bold), 701 to 900 three. A real face heavier than
+/// regular is the first strikes' worth: as heavy as asked, it is struck
+/// once; lighter than asked (a 900 drawn in the bold face), once less
+/// than this. See `view::render::strikes`.
 pub fn title_strikes(weight: u16) -> u8 {
     match weight {
         0..=500 => 1,

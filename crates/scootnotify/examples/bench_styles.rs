@@ -103,10 +103,7 @@ fn main() {
             other => panic!("unknown argument {other}"),
         }
     }
-    let medium = font_path
-        .as_deref()
-        .and_then(|path| scootui::font::medium_of(std::path::Path::new(path)));
-    let font_bytes = match font_path {
+    let font_bytes = match font_path.as_deref() {
         Some(path) => std::fs::read(path).expect("the font reads"),
         None => scootui::testfont::build(),
     };
@@ -115,16 +112,29 @@ fn main() {
         let bytes = std::fs::read(path).expect("the bold font reads");
         FontArc::new(FontVec::try_from_vec(bytes).expect("a usable bold font"))
     });
-    // A text with the bold face when one was given, as the daemon builds it.
-    // And the medium face (a variable font's wght at 550, or a SemiBold
-    // file beside it), as the daemon loads it for the summary.
+    // With `--font`, the text the daemon builds: the faces beside it for
+    // the title's weight, bold and italic (a variable font instanced, or
+    // the files named for their weight). Else the test font. And the bold
+    // face when one was given.
+    let weights = [
+        scootnotify::look::style::DEFAULT_TITLE_WEIGHT,
+        scootui::text::face::BOLD,
+    ];
     let text_of = |font: &FontArc| {
-        let text = match &bold {
-            Some(bold) => Text::new(font.clone()).with_bold(bold.clone()),
+        let text = match font_path.as_deref() {
+            Some(path) => {
+                let spec = scootui::font::Spec {
+                    given: Some(std::path::Path::new(path)),
+                    weights: &weights,
+                    italic: true,
+                    ..scootui::font::Spec::default()
+                };
+                scootui::font::text_with(&spec).expect("the font loads").0
+            }
             None => Text::new(font.clone()),
         };
-        match &medium {
-            Some(medium) => text.with_medium(medium.clone()),
+        match &bold {
+            Some(bold) => text.with_bold(bold.clone()),
             None => text,
         }
     };

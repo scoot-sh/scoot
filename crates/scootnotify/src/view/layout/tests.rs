@@ -611,7 +611,18 @@ fn an_image_takes_the_right_of_the_text_and_holds_the_card_open() {
         let width: u32 = line
             .runs
             .iter()
-            .map(|run| text.measure_face(None, &run.text, 13.0, face(run.bold)))
+            .map(|run| {
+                text.measure_face(
+                    None,
+                    &run.text,
+                    13.0,
+                    run_face(
+                        run.bold,
+                        run.italic,
+                        scootui::text::Face::weight(crate::look::style::DEFAULT_TITLE_WEIGHT),
+                    ),
+                )
+            })
             .sum();
         line.x as u32 + width <= image.x - IMAGE_GAP + 2
     }));

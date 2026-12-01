@@ -37,6 +37,7 @@ size = 10.5
 popup-size = 12
 app-size = 10.5
 terminal-size = 10.5
+ui-weight = 500
 
 
 [opacity]
@@ -101,7 +102,6 @@ radius = 20
 # lab.corners = "continuous"
 # lab.concentric = true
 # lab.aa-corners = true
-# lab.ui-weight = 500
 # lab.tracking = -0.006
 # lab.tabular-nums = true
 # lab.launcher-hints = true

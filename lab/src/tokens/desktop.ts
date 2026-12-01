@@ -44,6 +44,8 @@ export interface DesktopConfig {
     popupRadius?: number
     opacity?: number
     fontSize?: number
+    /** `[bar] font-weight`, 100..900. */
+    fontWeight?: number
     padding?: number
     spacing?: number
     separator?: number
@@ -203,6 +205,7 @@ export function desktopFromExamples(files: { scoot?: string; bar?: string; foot?
     d.bar.popupRadius = n(bar["popup-radius"])
     d.bar.opacity = n(bar.opacity)
     d.bar.fontSize = n(bar["font-size"])
+    d.bar.fontWeight = n(bar["font-weight"])
     d.bar.padding = n(bar.padding)
     d.bar.spacing = n(bar.spacing)
     d.bar.separator = n(bar.separator)
@@ -273,6 +276,7 @@ export const DESKTOP_LEAVES: Readonly<Record<string, DesktopLeaf>> = {
   "bar.popupRadius": { kind: int(0, 512), optional: true },
   "bar.opacity": { kind: float(0, 1), optional: true },
   "bar.fontSize": { kind: int(1, 256), optional: true },
+  "bar.fontWeight": { kind: int(100, 900), optional: true },
   "bar.padding": { kind: int(0, 1024), optional: true },
   "bar.spacing": { kind: int(0, 1024), optional: true },
   "bar.separator": { kind: int(0, 1024), optional: true },

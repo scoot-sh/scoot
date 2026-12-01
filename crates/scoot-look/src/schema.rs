@@ -193,6 +193,11 @@ pub struct RawFonts {
     pub app_size: Option<f64>,
     #[serde(default, rename = "terminal-size")]
     pub terminal_size: Option<f64>,
+    /// The weight of the shell's UI text (the bar's and the launcher's),
+    /// 100 to 900 ([`crate::allowlist::FONT_WEIGHT_RANGE`]); unset renders no
+    /// key (regular).
+    #[serde(default, rename = "ui-weight")]
+    pub ui_weight: Option<i64>,
     #[serde(default)]
     pub files: BTreeMap<String, String>,
     #[serde(default)]
@@ -557,6 +562,15 @@ fn validate_fonts(fonts: &RawFonts, errors: &mut Vec<GrammarError>) {
         {
             errors.push(GrammarError::new(field, "must be 4 to 192 points"));
         }
+    }
+    if let Some(weight) = fonts.ui_weight
+        && !(crate::allowlist::FONT_WEIGHT_RANGE.0..=crate::allowlist::FONT_WEIGHT_RANGE.1)
+            .contains(&weight)
+    {
+        errors.push(GrammarError::new(
+            "fonts.ui-weight",
+            "must be a whole number from 100 to 900",
+        ));
     }
     for (slot, path) in &fonts.files {
         if !matches!(slot.as_str(), "ui" | "sans" | "mono") {

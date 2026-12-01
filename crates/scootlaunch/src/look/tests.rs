@@ -142,6 +142,25 @@ fn bad_depth_and_motion_values_are_noted_and_ignored() {
 }
 
 #[test]
+fn the_font_weight_lands_and_a_bad_one_is_a_note() {
+    let (look, notes) = parse("font-weight = 500\n");
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(look.font_weight, 500);
+    assert_eq!(Look::default().font_weight, 400);
+    for text in [
+        "font-weight = 99\n",
+        "font-weight = 901\n",
+        "font-weight = \"bold\"\n",
+        "font-weight = 500.5\n",
+    ] {
+        let (look, notes) = parse(text);
+        assert_eq!(look, Look::default(), "{text:?}");
+        assert_eq!(notes.len(), 1, "{text:?}: {notes:?}");
+        assert!(notes[0].contains("font-weight"), "{notes:?}");
+    }
+}
+
+#[test]
 fn the_notifiers_card_keys_are_refused_here() {
     let (look, notes) = parse("card = { mark = \"stripe\" }\n[title]\nweight = 600\n");
     assert_eq!(look, Look::default());
