@@ -35,6 +35,7 @@ import { PREVIEW } from "./critique/picture"
 import { clip } from "./clip"
 import { lookFromImage } from "./look-from-image"
 import { clearPhoto, photoFromUrl } from "./photo/photo"
+import { applyGreetOptions, describeGreeter, greetView, type GreetOptions } from "./greet"
 
 export const agent = createAgent()
 
@@ -211,6 +212,22 @@ export const lab = {
     if (opts.open !== undefined) state.surfaces.center = !!opts.open
     return { ok: true }
   },
+  /**
+   * The login greeter mock (scootgreet, lab-only): open it (the `greeter`
+   * surface, which replaces the desktop) and set its direction, conversation
+   * state, typed name or listed users, Caps Lock, the session picker and a
+   * power confirm. A bad key changes nothing.
+   */
+  setGreeter(opts: GreetOptions) {
+    const r = applyGreetOptions(state.greet, opts)
+    if (!r.ok) return r
+    if (opts.open !== undefined) state.surfaces.greeter = opts.open
+    return { ok: true, open: state.surfaces.greeter, ...JSON.parse(JSON.stringify(state.greet)), view: greetView(state.greet) }
+  },
+  /** Every greeter direction, state and option, and what the current state shows. */
+  describeGreeter() {
+    return { ...describeGreeter(), current: { open: state.surfaces.greeter, ...JSON.parse(JSON.stringify(state.greet)) }, view: greetView(state.greet) }
+  },
   /** Fan the deck direction out (as the pointer on it does), or collapse it. */
   setNotifyFan(on: boolean) {
     if (typeof on !== "boolean") return { ok: false, error: "on must be true or false" }
@@ -321,6 +338,7 @@ export const lab = {
       output: state.output,
       surfaces: { ...state.surfaces },
       popup: state.popup,
+      greeter: { open: state.surfaces.greeter, labOnly: true, ...state.greet },
       barLayout: state.barLayout,
       photo: state.photo?.name ?? null,
       workspace: state.activeWorkspace,
@@ -473,6 +491,29 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   { name: "lab_list_scenes", description: "Every scene to start from: each look's own and the library's, with titles and whether it has a shader or terrain3d layer (gl: needs WebGL2; webgl says whether this page has it).", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.listScenes() },
   { name: "lab_describe_tokens", description: "Every settable token path for lab_set_tokens: look leaves, apps.<app>.<key>, lab.* gap tokens and desktop.* config, each with its type, range or options and fallback; the palette roles and what each falls back to; the fonts the lab bundles.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.describeTokens() },
   { name: "lab_scene", description: "Drive the scene: focus-left, focus-right, or workspace with index (0 hero: terminal, music, browser; 1 files, chat, editor; 2 calm; 3 dense).", inputSchema: { type: "object", properties: { action: { enum: ["focus-left", "focus-right", "workspace"] }, index: { type: "integer" } }, required: ["action"] }, run: (i) => lab.scene(i.action as "workspace", (i.index as number) ?? 0) },
+  {
+    name: "lab_set_greeter",
+    description:
+      "The login greeter mock (scootgreet, lab-only; it replaces the desktop while open). open; variant (editorial: the default, the text column opposite the wallpaper's subject, falling back to hero for a centered scene; hero; card; column); state (idle, typing, authenticating, error, lockout, info, otp, expired); users (typed: a Username field, no list, the default; list: the config's short list) and user (index); caps; sessionOpen and session (index); confirm (restart or poweroff: the inline confirm; null: none; Suspend has none); lockoutSeconds. A bad key changes nothing. Returns the state and what it shows (view).",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        open: { type: "boolean" },
+        variant: { enum: ["editorial", "hero", "card", "column"] },
+        state: { enum: ["idle", "typing", "authenticating", "error", "lockout", "info", "otp", "expired"] },
+        users: { enum: ["typed", "list"] },
+        user: { type: "integer", minimum: 0 },
+        caps: { type: "boolean" },
+        sessionOpen: { type: "boolean" },
+        session: { type: "integer", minimum: 0 },
+        confirm: { enum: ["restart", "poweroff", null] },
+        lockoutSeconds: { type: "integer", minimum: 0, maximum: 86400 },
+      },
+    },
+    run: (i) => lab.setGreeter(i as GreetOptions),
+  },
+  { name: "lab_describe_greeter", description: "The greeter mock's directions (and the default), states, user modes, sessions and power actions, the current settings and what they show.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.describeGreeter() },
   { name: "lab_set_notify_hover", description: "Rest the pointer on notification card INDEX (0 the newest, -1 none).", inputSchema: { type: "object", properties: { index: { type: "integer" } }, required: ["index"] }, run: (i) => lab.setNotifyHover(i.index as number) },
   { name: "lab_set_notify_fan", description: "Fan the notification deck out (true) or collapse it (false).", inputSchema: { type: "object", properties: { on: { type: "boolean" } }, required: ["on"] }, run: (i) => lab.setNotifyFan(i.on as boolean) },
   { name: "lab_set_notifications", description: "How many notification cards show, 1 to 4.", inputSchema: { type: "object", properties: { count: { type: "integer" } }, required: ["count"] }, run: (i) => lab.setNotifications(i.count as number) },

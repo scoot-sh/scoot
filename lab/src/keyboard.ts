@@ -52,6 +52,7 @@ export function handleKey(e: KeyboardEvent): boolean {
     if (state.surfaces.launcher) state.surfaces.launcher = false
     else if (state.surfaces.popup) state.surfaces.popup = false
     else if (state.surfaces.lock) state.surfaces.lock = false
+    else if (state.surfaces.greeter) state.surfaces.greeter = false
     else return false
     return true
   }

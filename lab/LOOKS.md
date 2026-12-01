@@ -391,6 +391,92 @@ build updating in place, a compositor screenshot event, an agent waiting, a
 critical battery. Native but not mocked here: the exit motions (dismissed
 slides to the edge, expired glides up toward the bar).
 
+## The greeter
+
+scootgreet's login screen, mocked in the lab before any native UI exists
+(`gap:greeter` in [`src/fidelity.ts`](src/fidelity.ts): nothing of it ships
+yet). It follows the input-components UX brief
+(`dev/research/input-components-2026-12/ux-brief.md`, direction C and
+"Greeter in the same grammar"); the field, pickers, power confirm and clock
+are placeholders for the scootui input components and swap in when they
+land. `lab.setGreeter({ open: true, ... })` or the **Greeter** surface
+toggle shows it; every state is switchable there and from the controls
+that appear beside the toggle.
+
+**The default: Editorial.** The text column sits in the third opposite the
+wallpaper's subject, read from the scene's `composition`: right (Afterglow,
+Linen, Hearth, Matte Ink) puts it at the left, left (Frostline, Sumi) at the
+right, 8 % of the width in (152 px at 1920, capped at 240). From the top: the
+date as a small-caps kicker, the clock (output height × 0.15 on the 8 px
+step, 160 px at 1080, weight 300 on dark looks and 400 on light), then the
+form. A scrim of `background` is baked over the sharp wallpaper, strongest
+behind the text (0.55 dark, 0.30 light) and lightest over the subject (0.25,
+0.10), with one faint `accent` bloom behind the clock, so the subject stays
+vivid and no panel is drawn. Power sits in the subject's corner, 24 px in,
+far from the field. A centered or absent composition (Nocturne, Graphite) and
+an output narrower than 1.25:1 fall back to the hero direction.
+
+Why it wins over the alternates, judged on the full screen in Afterglow and
+Linen: it is the one layout no reference uses (macOS, GNOME, Windows and
+hyprlock all center), it keeps the look's wallpaper as the hero beside the
+type the way every scoot scene is composed around the strip, and it costs the
+least natively (no panel, no blur; per keystroke only the field repaints).
+A Mac user still finds a big clock and an obvious field focused at once; a
+Hyprland or Omarchy user sees a composed screen rather than a stack of
+widgets.
+
+**The alternates** (`variant`): `hero` (B: centered, the clock first, the
+avatar, name and field below, a flat scrim), `card` (A: the clock over a
+frosted card holding the user and field) and `column` (the form in a frosted
+1/3 column on the one gap at the left edge, where the session's first column
+opens). Hero is the most Mac-like and the editorial direction's fallback;
+card reads as a polished GDM; column was this pass's own idea, strong on any
+photo since its panel carries the contrast, but it covers a third of the
+wallpaper and costs a baked blur. A fifth, a bar-like capsule on top with the
+form as one capsule at the bottom, was tried and dropped: it read as a
+desktop already running.
+
+What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
+
+- **Who.** By default a typed `Username` field: nothing enumerates
+  `/etc/passwd`. When `greet.toml` lists users, each shows by its full name,
+  the login name in its place when the full name is empty and under it when
+  two users share one, with an initials circle in the user's own color
+  (`app_color` of the login name: one user, one color). "Other…" is last.
+- **The field.** A 360×48 capsule (320×44 on an 800-class output): quiet at
+  rest (40 % fill, no ring), the 2 px `accent` ring with a `background` halo
+  when live, dots as 8 px circles, a solid caret, and a trailing slot for the
+  layout chip (only with more than one keymap group), Caps Lock, the failure
+  `!` or the spinner.
+- **States.** idle, typing, authenticating ("Signing in…", the ring dim, a
+  spinner), error (the entry zeroed, one damped shake, the ring `urgent`,
+  "That password didn't work. Try again." or, after a typed name, "That
+  username and password didn't match. Try again."), lockout ("Too many
+  attempts. Try again in 10 minutes."), a PAM info message shown verbatim, an
+  OTP second prompt ("Verification code") after a checked "Password" row, and
+  the expired-password change (PAM's text, "New password", "Retype new
+  password"). Caps Lock is the glyph plus "Caps Lock is on" in `foreground`,
+  never `urgent`, and only while a secret field is live.
+- **Session.** A quiet "scoot ▾" chip under the field, only when more than
+  one session is installed; it opens a popup in the bar-popup language.
+- **Power.** Suspend, Restart and Shut down as 40 px frosted circles.
+  Suspend acts at once; Restart and Shut down swap the row for "Shut down
+  now?" [Cancel] [Shut down], Cancel focused, no countdown, reverting after
+  10 s without input.
+
+Tokens (`src/tokens/greet.ts`): `GREET` (clock scale and clamp, kicker, field,
+avatar, rows, chip, power, ring, shake, busy timings, editorial x), `SCRIM`
+per polarity, `GLOW_ALPHA`, and `greetColors` (field fill: the surface lifted
+half a hover step at FROSTED's tint; selected: the ladder's selected step;
+hairline; the text on an `urgent` fill). The component sizes are the ones the
+brief proposes for `surface.ts`; they move there with the scootui input
+components.
+
+Native cost: the wallpaper, scrim, glow and (for the panel alternates) the
+blur are baked once per output size into one buffer; per keystroke only the
+field's rect repaints; at idle only the clock's rect, once a minute. Each
+native effect it needs is listed under `gap:greeter`.
+
 ## Honest gaps to the bar
 
 - Window glass in the lab blurs the sharp wallpaper live; it ignores the

@@ -35,6 +35,7 @@ export type Surface =
   | "notifications"
   | "osd"
   | "lock"
+  | "greeter"
 
 export const GAPS = [
   {
@@ -412,6 +413,18 @@ export const GAPS = [
     surfaces: ["bar", "launcher", "popups"],
     rendered: true,
   },
+  {
+    id: "greeter",
+    title: "Login greeter (scootgreet, lab-only)",
+    description:
+      "The whole login screen is lab-only: crates/scootgreet has no UI yet (dev/design/scootgreet.md; the greetd client is a separate ticket), so the greeter surface draws in both fidelity modes and nothing of it ships. It is a composition over pending scootui input components (docs/scootbar/backlog/scootui-input-components.md): the secure password field (rest, active, error, busy; dots, solid caret, trailing Caps Lock / layout / ! / spinner slot), the user and avatar picker (initials on the user's app_color, full name, the 56 px list with its wash, Other…), the session picker (chip and popup), the power buttons with the inline confirm, the big clock and date, and the failure shake. The lab draws each as a placeholder from src/tokens/greet.ts until those components land. Native effects it needs, with their cost: (1) the backdrop: the look's wallpaper decoded and scaled once per output size (zune-jpeg or the WebP path scootbg has), then the scrim (background at 0.55 to 0.25 dark, 0.30 to 0.10 light, a horizontal gradient in the editorial direction, flat in the others) and the accent glow (one radial bloom, 26/255 dark, 15/255 light) baked into the same persistent buffer: one pass at map time, zero per frame; (2) the scrim solver: raise the text side's alpha in 0.05 steps until foreground reaches 4.5:1 at the worst sample under the text column (cap 0.8), once at bake time, the wallpaper-contrast idea run once; (3) frosted panels for the card and column alternates: scootbg's FROSTED blur (30 px, tint 204) of the same image, baked once; the editorial default draws no panel; (4) the clock: a display face (Inter Display, needs an opsz static file), weight 300 dark / 400 light (needs gap:font-weights), tabular digits (native), the colon at 70 % and raised by hand (no calt), glyphs rasterized once into an atlas per (face, px), one CLOCK_REALTIME timerfd with TFD_TIMER_CANCEL_ON_SET at each minute boundary: the only idle wakeup; (5) the field's states: an opaque fill at FROSTED's tint, a 2 px ring 2 px outside with a 1 px background halo, a 6 px accent glow on focus (gap:ring-glow), the first-key lift (200 ms, about 420x90 px of damage, 12 frames), the shake (360 ms damped sine, about 400x90 px, 22 frames), the spinner (30 fps, 20x20 px, only from 300 ms to 10 s); (6) the user list's wash (the shared 56/255 wash over 58 %) and initials tiles (app_color, native); (7) everything else is static between keystrokes: damage only, no animation at rest.",
+    cost: "cheap",
+    cheaperPath:
+      "Everything wide is baked once per output size into one persistent backdrop buffer (wallpaper, scrim, glow, and for the panel alternates the blur); per keystroke only the field's rect repaints; at idle only the clock's rect, once a minute.",
+    tokens: [],
+    surfaces: ["greeter"],
+    rendered: true,
+  },
 ] as const satisfies readonly GapEffect[]
 
 export type GapId = (typeof GAPS)[number]["id"]
@@ -480,6 +493,22 @@ export const LAB_APPROXIMATIONS = [
   {
     id: "preview-desktop-model",
     what: "lab.preview and lab.sweep draw the desktop over the wallpaper from the rects and colors the lab models, not by capturing the stage: one of scoot's default layouts (terminal windows with their focus ring, corner radius and translucent background, the last opened one focused), and the bar's fill, radius, margins and shadow. Text is drawn as bars of its color, the bar's modules as a few marks (four workspace pills, a centered title, three status items), and window corners anti-aliased where scoot cuts a 1 px staircase. The picture is the stage's in native mode, its SVG drawn at the preview's size (320 to 640 px wide), and it omits the bake's grain: afterglow's grain 0.1, triangular noise of ±10 levels at full size, would still be about 1 level of spread averaged down to 480 px.",
+  },
+  {
+    id: "greeter-css-blur",
+    what: "The greeter's card and column alternates frost the wallpaper with CSS backdrop-filter at 30 px; natively the blur is baked once from the decoded wallpaper (scootbg's FROSTED product), so edges and the exact falloff can differ slightly. The editorial default draws no blur.",
+  },
+  {
+    id: "greeter-clock-face",
+    what: "The greeter clock draws Inter at 300 (dark looks) or 400 (light) from the bundled Inter files; the brief's face is Inter Display (opsz), not bundled, and native scootui has Regular and Bold only (gap:font-weights). The colon is raised and pulled in by CSS; natively it is placed by hand per glyph.",
+  },
+  {
+    id: "greeter-scrim-solver",
+    what: "The lab bakes the scrim at the brief's fixed alphas; native would also run the scrim solver (raise the text side until foreground reaches 4.5:1 at the worst sample, cap 0.8), so on a bright photo native's scrim can be darker than the lab's.",
+  },
+  {
+    id: "greeter-sample-world",
+    what: "The greeter's users, sessions, keymap groups, time and date are fixed samples (src/greet.ts GREET_SAMPLE) so captures are reproducible; natively they come from greet.toml's users, the wayland-sessions directories, the compositor's keymap and the clock.",
   },
   {
     id: "wash-gradient",

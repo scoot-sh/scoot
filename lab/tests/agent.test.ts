@@ -54,6 +54,30 @@ describe("agent bridge", () => {
   })
 })
 
+describe("agent bridge: the greeter", () => {
+  it("setGreeter opens it, sets a state and returns what it shows; a bad key changes nothing", () => {
+    const r = lab.setGreeter({ open: true, variant: "hero", state: "error", users: "list" }) as { ok: boolean; view: { messages: { text: string }[] } }
+    expect(r.ok).toBe(true)
+    expect(state.surfaces.greeter).toBe(true)
+    expect(state.greet.variant).toBe("hero")
+    expect(r.view.messages[0]!.text).toBe("That password didn't work. Try again.")
+    expect(lab.setGreeter({ state: "typing", variant: "nope" } as never).ok).toBe(false)
+    expect(state.greet.step).toBe("error")
+    expect(lab.setGreeter("x" as never).ok).toBe(false)
+    expect(lab.setGreeter({ open: false })).toMatchObject({ ok: true, open: false })
+    expect(state.surfaces.greeter).toBe(false)
+    expect(lab.describeGreeter().variants[0]).toMatchObject({ name: "editorial", default: true })
+  })
+
+  it("registers the greeter's WebMCP tools", () => {
+    expect(tools.has("lab_set_greeter")).toBe(true)
+    expect(tools.has("lab_describe_greeter")).toBe(true)
+    expect((tools.get("lab_set_greeter")!.execute({ confirm: "restart" }) as { ok: boolean }).ok).toBe(true)
+    expect(state.greet.confirm).toBe("restart")
+    lab.setGreeter({ confirm: null, variant: "editorial", state: "idle", users: "typed" })
+  })
+})
+
 describe("agent bridge: never throws", () => {
   it("seed and token setters refuse bad input with { ok: false }", () => {
     for (const r of [

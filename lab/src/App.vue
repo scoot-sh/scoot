@@ -14,6 +14,7 @@ import { useSceneKeys, KEYMAP } from "./keyboard"
 import Desktop from "./scene/Desktop.vue"
 import EditorPanel from "./editor/EditorPanel.vue"
 import PhotoPicker from "./photo/PhotoPicker.vue"
+import { GREET_STATES, GREET_VARIANT_TITLES, GREET_VARIANTS, type GreetStep, type GreetVariant } from "./greet"
 
 useSceneKeys()
 const editorOpen = ref(true)
@@ -50,6 +51,10 @@ const popupKind = computed({
     state.surfaces.popup = true
   },
 })
+// The greeter's direction and conversation state (src/greet.ts), shown while the greeter is on.
+const greetVariant = computed({ get: () => state.greet.variant, set: (v: string | null) => v && (state.greet.variant = v as GreetVariant) })
+const greetStep = computed({ get: () => state.greet.step, set: (v: string | null) => v && (state.greet.step = v as GreetStep) })
+const greetList = computed({ get: () => state.greet.users === "list", set: (v: boolean) => (state.greet.users = v ? "list" : "typed") })
 const SURFACE_LABEL: Record<SurfaceKey, string> = {
   wallpaper: "Wallpaper",
   windows: "Windows",
@@ -60,6 +65,7 @@ const SURFACE_LABEL: Record<SurfaceKey, string> = {
   center: "Notification center",
   osd: "OSD",
   lock: "Lock",
+  greeter: "Greeter",
   agent: "Agent",
 }
 // Compare: put A and B side by side or stacked, whichever draws them bigger.
@@ -78,7 +84,8 @@ const stacked = computed(() => {
   const stack = Math.min(w / o.w, (h - 76) / 2 / o.h)
   return stack > side
 })
-const drawn = computed(() => drawnGaps(state.look))
+// The greeter is lab-only in either mode, so it always counts as a gap while it shows.
+const drawn = computed(() => [...drawnGaps(state.look), ...(state.surfaces.greeter ? ["greeter"] : [])])
 const modified = computed(() => PRESETS.some((x) => x.name === state.basePreset) && isModified())
 const renamed = computed(() => state.look.name !== state.basePreset)
 const basePresetTitle = computed(() => PRESETS.find((x) => x.name === state.basePreset)?.look.title ?? state.basePreset)
@@ -158,6 +165,27 @@ const basePresetTitle = computed(() => PRESETS.find((x) => x.name === state.base
               <SelectItem v-for="k in ['volume', 'network', 'power', 'looks', 'tray', 'tooltip']" :key="k" :value="k" class="l-menu-item">{{ k }}</SelectItem>
             </SelectContent>
           </Select>
+          <template v-if="state.surfaces.greeter">
+            <Select v-model="greetVariant">
+              <SelectTrigger aria-label="Greeter direction" class="l-chip">
+                <SelectValue /><span class="l-chev">▾</span>
+              </SelectTrigger>
+              <SelectContent class="l-menu">
+                <SelectItem v-for="v in GREET_VARIANTS" :key="v" :value="v" class="l-menu-item">{{ GREET_VARIANT_TITLES[v] }}</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select v-model="greetStep">
+              <SelectTrigger aria-label="Greeter state" class="l-chip">
+                <SelectValue /><span class="l-chev">▾</span>
+              </SelectTrigger>
+              <SelectContent class="l-menu">
+                <SelectItem v-for="k in GREET_STATES" :key="k" :value="k" class="l-menu-item">{{ k }}</SelectItem>
+              </SelectContent>
+            </Select>
+            <Toggle v-model:pressed="greetList" aria-label="Greeter user list" class="l-chip">Users</Toggle>
+            <Toggle v-model:pressed="state.greet.caps" aria-label="Greeter Caps Lock" class="l-chip">Caps</Toggle>
+            <Toggle v-model:pressed="state.greet.sessionOpen" aria-label="Greeter sessions" class="l-chip">Sessions</Toggle>
+          </template>
         </div>
         <PhotoPicker />
       </header>

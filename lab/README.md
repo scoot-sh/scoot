@@ -52,7 +52,9 @@ is the authority.
   focus, empty })`; the bell is placed on the example bar while it is on), the
   wob OSD and the swaylock-effects lock screen. Geometry follows the Rust
   sources (`scoot-core` layout math, `scootlaunch/src/layout.rs`,
-  `scootnotify/src/view/layout.rs`, `scootui/src/popup/layout.rs`).
+  `scootnotify/src/view/layout.rs`, `scootui/src/popup/layout.rs`). The
+  **Greeter** surface replaces the desktop with scootgreet's login screen,
+  a lab-only mock (`gap:greeter`; see [LOOKS.md](LOOKS.md#the-greeter)).
 - **The editor**: every look leaf with scoot's names, types, ranges and
   fallbacks; per-app keys (`apps.<app>`, the scoot-look allowlist); the
   desktop config around a look (gap, bar geometry, animation), which is user
@@ -64,7 +66,7 @@ is the authority.
 - **Keyboard** (Alt stands in for Super): Alt+h/l focus column, Alt+j/k focus
   window, Alt+Shift+h/l move column, Alt+1–9 workspace, Alt+r cycle width,
   Alt+Return terminal, Alt+q close, Alt+d launcher, Alt+Shift+t next look,
-  Alt+Esc lock, Esc closes the launcher, popup or lock.
+  Alt+Esc lock, Esc closes the launcher, popup, lock or greeter.
 
 ## The fidelity gate
 
@@ -125,11 +127,13 @@ in a browser with WebMCP (`document.modelContext`), as tools:
   | `lab.setToken(path, value, slot?)`, `lab.setTokens({...})` | `palette.accent`, `apps.scootbar.bar.padding`, `lab.hairline`, `desktop.layout.gap`; `null` unsets; refused values return the reason; a font the lab does not bundle is set but returns a warning (scoot uses it if fontconfig finds it, the lab draws a fallback) |
   | `lab.generateFromSeeds({ base, accent, contrast }, slot?)` | repaint from three seeds, keeping fonts, shape and wallpaper |
   | `await lab.lookFromImage({ file \| dataUrl, polarity?, name?, base?, slot? })` | a whole look from an image, as `scoot look new NAME --from-image PATH` makes it (see [Looks from an image](#looks-from-an-image)); WebMCP `lab_look_from_image` takes `dataUrl` |
-  | `lab.toggleSurface(name, on?)`, `lab.setPopup(kind)` | wallpaper, windows, bar, popup, launcher, notifications, osd, lock, agent |
+  | `lab.toggleSurface(name, on?)`, `lab.setPopup(kind)` | wallpaper, windows, bar, popup, launcher, notifications, center, osd, lock, greeter, agent |
   | `lab.scene(action, index?)`, `lab.setNotifications(n)` | focus-left, focus-right, or workspace 0-3 (0: terminal, music, browser; 1: files, chat, editor; 2: calm; 3: dense); 1-4 notification cards |
   | `lab.setNotifyFan(on)` | fan the notification deck out (`lab.notify-direction = "deck"`), as the pointer on it does |
   | `lab.setNotifyHover(index)` | rest the pointer on notification card `index` (0 the newest, -1 none): the lift, "Go to …" and the close button |
   | `lab.setCenter({ open?, variant?, dnd?, collapsed?, focus?, empty? })` | the notification center mock: open it, `"sheet"` (native) or `"cards"`, do-not-disturb, collapsed apps, the focused row (an entry key, an app, `"clear"` or null), the empty state |
+  | `lab.setGreeter({ open?, variant?, state?, users?, user?, caps?, sessionOpen?, session?, confirm?, lockoutSeconds? })` | the login greeter mock (lab-only): `variant` `"editorial"` (default), `"hero"`, `"card"` or `"column"`; `state` idle, typing, authenticating, error, lockout, info, otp or expired; `users` `"typed"` (default, no list) or `"list"`; `confirm` `"restart"`, `"poweroff"` or null. A bad key changes nothing. Returns the state and what it shows (`view`) |
+  | `lab.describeGreeter()` | the greeter's directions, states and options, the current settings and what they show |
   | `lab.describeCatalog()`, `lab.wallpaperSchema()`, `lab.validateWallpaper(spec)` | the wallpaper primitives, the scene spec's JSON Schema, a dry-run check: errors (keep-clear included) or the normalized spec with `warnings` (refused in a browser without WebGL2 when the scene has a shader or terrain3d layer) |
   | `lab.listScenes()` | every scene to start from: each look's own and the [scene library](#the-scene-library)'s, with `gl: true` for one that needs WebGL2, and `webgl`: whether this page has it |
   | `lab.presetScene(name)` | a look's own scene spec, or a library scene's, to read and remix |
@@ -845,9 +849,11 @@ scripts/       wallpapers.cjs (rasterize scene specs), bake.cjs (the bake's brow
                files from a look's palette), check-nix-export.sh/.nix
 src/scene/     Desktop, Wallpaper (+ wallpaper.ts), Strip, Window, clients/ (terminal,
                editor, btop, browser, files, music, chat), bar/, Launcher,
-               NotifyStack, Osd, Lock, Badges; layout.ts and motion.ts (pure);
+               NotifyStack, Osd, Lock, Badges, greet/ (the greeter mock: Greeter,
+               GreetForm, GreetField, GreetPower); layout.ts and motion.ts (pure);
                drawn.ts (the contrast pairs the scene draws, the launcher's selected row)
 src/editor/    the editor sheet and its tabs
+src/greet.ts   the greeter mock's states and what each shows (pure); tokens/greet.ts its sizes and colors
 src/agent.ts   createAgent, WebMCP, window.lab
 src/fidelity.ts  gap ids, descriptions, CPU costs; NATIVE_EFFECTS; LAB_APPROXIMATIONS
                (where the lab draws a native effect slightly differently)

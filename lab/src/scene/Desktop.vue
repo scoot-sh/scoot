@@ -14,6 +14,7 @@ import NotifyStack from "./NotifyStack.vue"
 import NotifyCenter from "./NotifyCenter.vue"
 import Osd from "./Osd.vue"
 import Lock from "./Lock.vue"
+import Greeter from "./greet/Greeter.vue"
 import Badges from "./Badges.vue"
 import { provideWallpaper } from "./wallpaper"
 
@@ -56,15 +57,22 @@ defineExpose({ scale, paint })
   <div ref="box" class="stage-box" :data-side="side">
     <div v-if="themeOrNull" class="frame" :style="frameStyle">
       <div class="output" :style="outStyle" :data-output="state.output" data-agent-hidden>
-        <Wallpaper v-if="state.surfaces.wallpaper" />
-        <Strip v-if="state.surfaces.windows" />
-        <Bar v-if="state.surfaces.bar" />
-        <NotifyStack v-if="state.surfaces.notifications" />
-        <NotifyCenter v-if="state.surfaces.center" />
-        <Launcher v-if="state.surfaces.launcher" />
-        <Osd v-if="state.surfaces.osd" />
-        <Lock v-if="state.surfaces.lock" />
-        <Badges v-if="state.badges && state.fidelity === 'aspirational'" />
+        <!-- The greeter runs before any session: the wallpaper and the login screen, nothing else. -->
+        <template v-if="state.surfaces.greeter">
+          <Wallpaper />
+          <Greeter />
+        </template>
+        <template v-else>
+          <Wallpaper v-if="state.surfaces.wallpaper" />
+          <Strip v-if="state.surfaces.windows" />
+          <Bar v-if="state.surfaces.bar" />
+          <NotifyStack v-if="state.surfaces.notifications" />
+          <NotifyCenter v-if="state.surfaces.center" />
+          <Launcher v-if="state.surfaces.launcher" />
+          <Osd v-if="state.surfaces.osd" />
+          <Lock v-if="state.surfaces.lock" />
+          <Badges v-if="state.badges && state.fidelity === 'aspirational'" />
+        </template>
       </div>
     </div>
   </div>
