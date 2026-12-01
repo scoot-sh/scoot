@@ -48,11 +48,59 @@ export const SOLVE = {
   pitch: { max: Math.PI / 2 - 0.01 },
   /** Smallest target radius, world units. */
   radius: 1e-3,
+  /** Largest coordinate or radius, world units: past it the math loses every digit (1e308 squared is Infinity). */
+  extent: 1e9,
 } as const
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v)
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 const vFinite = (v: unknown): v is Vec3 => Array.isArray(v) && v.length === 3 && v.every(finite)
+
+/**
+ * A number input's reader: a non-finite value takes the fallback and a
+ * value out of range is clamped, each noted in `errors` as a clause.
+ * `range` names the range in the note ("the frame"); default "lo to hi".
+ */
+function reader(errors: string[]) {
+  return (v: unknown, name: string, fallback: number, lo: number, hi: number, range = `${lo} to ${hi}`): number => {
+    if (!finite(v)) {
+      errors.push(`${name} is not a finite number, so ${round(fallback)} was used`)
+      return fallback
+    }
+    const c = clamp(v, lo, hi)
+    if (c !== v) errors.push(`${name} (${round(v)}) is outside ${range}, so it was clamped to ${round(c)}`)
+    return c
+  }
+}
+
+/** A point input: three finite numbers within SOLVE.extent, or the origin (noted in `errors`). */
+function point(v: unknown, name: string, errors: string[]): [number, number, number] {
+  if (!vFinite(v)) {
+    errors.push(`${name} is not three finite numbers, so the origin was used`)
+    return [0, 0, 0]
+  }
+  const e = SOLVE.extent
+  const c: [number, number, number] = [clamp(v[0], -e, e), clamp(v[1], -e, e), clamp(v[2], -e, e)]
+  if (c[0] !== v[0] || c[1] !== v[1] || c[2] !== v[2]) errors.push(`${name} is farther than ${e} from the origin on an axis, so it was clamped to ${e}`)
+  return c
+}
+
+/** Whether every field of a camera is a finite number. */
+const cameraFinite = (c: Camera) => c.position.every(finite) && finite(c.yaw) && finite(c.pitch) && finite(c.fov) && finite(c.aspect)
+
+/** The camera a solve falls back to when its arithmetic still overflowed: at the origin, looking down -z. */
+const fallbackCamera = (): Camera => ({ position: [0, 0, 0], yaw: 0, pitch: 0, fov: DEFAULTS.fov, aspect: DEFAULTS.aspect })
+
+/** A solve's result: the errors as one sentence, and never a non-finite camera. */
+function result(camera: Camera, errors: string[]): Solved {
+  if (!cameraFinite(camera)) {
+    errors.push("the solution overflowed, so the default camera was returned")
+    camera = fallbackCamera()
+  }
+  if (!errors.length) return { camera, error: null }
+  const text = errors.join("; ")
+  return { camera, error: `${text[0]!.toUpperCase()}${text.slice(1)}.` }
+}
 
 /** Wrap an angle to (-pi, pi]. */
 export function wrapAngle(a: number): number {
@@ -137,29 +185,23 @@ const DEFAULTS = { fov: 50, aspect: 16 / 9 } as const
  */
 export function solveFrame(req: FrameRequest): Solved {
   const errors: string[] = []
-  const num = (v: unknown, name: string, fallback: number, lo: number, hi: number): number => {
-    if (!finite(v)) {
-      errors.push(`${name} was not a finite number; used ${fallback}`)
-      return fallback
-    }
-    const c = clamp(v, lo, hi)
-    if (c !== v) errors.push(`${name} ${round(v)} is outside ${lo} to ${hi}; clamped to ${round(c)}`)
-    return c
-  }
-  const center: Vec3 = vFinite(req?.center) ? req.center : [0, 0, 0]
-  if (!vFinite(req?.center)) errors.push("the target's center was not three finite numbers; used the origin")
+  const num = reader(errors)
+  const center = point(req?.center, "the target's center", errors)
   let radius = finite(req?.radius) ? req.radius : 0
   if (!(radius >= SOLVE.radius)) {
-    errors.push(`the target has no size (radius ${finite(req?.radius) ? round(req.radius) : "not a number"}); framed a ${SOLVE.radius} radius`)
+    errors.push(`the target has no size (its radius is ${finite(req?.radius) ? round(req.radius) : "not a number"}), so a ${SOLVE.radius} radius was framed`)
     radius = SOLVE.radius
+  } else if (radius > SOLVE.extent) {
+    errors.push(`the target's radius (${round(radius)}) is over ${SOLVE.extent}, so it was clamped to ${SOLVE.extent}`)
+    radius = SOLVE.extent
   }
   const fov = num(req?.fov, "fov", DEFAULTS.fov, SOLVE.fov.min, SOLVE.fov.max)
   const aspect = num(req?.aspect, "aspect", DEFAULTS.aspect, SOLVE.aspect.min, SOLVE.aspect.max)
   const pitch = num(req?.pitch, "pitch", 0, -SOLVE.pitch.max, SOLVE.pitch.max)
   const size = num(req?.size, "size", (SOLVE.size.min + SOLVE.size.max) / 2, SOLVE.size.min, SOLVE.size.max)
   const bearing = req?.bearing === undefined ? 0 : num(req.bearing, "bearing", 0, -Infinity, Infinity)
-  const ax = num(req?.at?.x, "the anchor's x (outside the frame)", 0, -1, 1)
-  const ay = num(req?.at?.y, "the anchor's y (outside the frame)", 0, -1, 1)
+  const ax = num(req?.at?.x, "the anchor's x", 0, -1, 1, "the frame (-1 to 1)")
+  const ay = num(req?.at?.y, "the anchor's y", 0, -1, 1, "the frame (-1 to 1)")
   const t = halfTans(fov, aspect)
   const depth = radius / (size * t.v)
   // The view ray to the target in camera space, then pitched (Rx(pitch)).
@@ -174,7 +216,7 @@ export function solveFrame(req: FrameRequest): Solved {
   let yaw: number
   if (Math.hypot(qx, qz) < 1e-9 * depth) {
     // The ray is vertical: any yaw frames it; keep the bearing.
-    errors.push("the anchor puts the target straight above or below the camera; yaw kept at the bearing")
+    errors.push("the anchor puts the target straight above or below the camera, so yaw was kept at the bearing")
     yaw = wrapAngle(bearing)
   } else yaw = wrapAngle(bearing - Math.atan2(-qx, -qz))
   // Turn the ray into world space (Ry(yaw)) and step back from the target along it.
@@ -182,8 +224,7 @@ export function solveFrame(req: FrameRequest): Solved {
   const sy = Math.sin(yaw)
   const wx = cy * qx + sy * qz
   const wz = -sy * qx + cy * qz
-  const camera: Camera = { position: [center[0] - wx, center[1] - qy, center[2] - wz], yaw, pitch, fov, aspect }
-  return { camera, error: errors.length ? `${errors.join("; ")}.` : null }
+  return result({ position: [center[0] - wx, center[1] - qy, center[2] - wz], yaw, pitch, fov, aspect }, errors)
 }
 
 export interface AimRequest {
@@ -204,64 +245,73 @@ export interface AimRequest {
  * length and a its bearing, the target's camera-space x over its depth is
  * tan(hfov/2) · x, which is r sin(b) = x T (dy sin p + r cos(b) cos p) for
  * b = yaw - a: one sine equation, solved in closed form. The solution with
- * the target in front is taken. When none exists (the anchor is past what
- * a target that high or low can reach) the nearest reachable x is used.
+ * the target in front is taken.
+ *
+ * Not every x is reachable. With A = dy sin p and B = r cos p, the x a yaw
+ * gives is r sin(b) / (T (A + B cos b)). When A <= B it sweeps every x
+ * before the target leaves the front. When A > B (a target far enough
+ * above a camera pitched up, or below one pitched down) it peaks at
+ * cos b = -B/A, at |x| = r / (T sqrt(A^2 - B^2)): an x past that is aimed
+ * at that peak, the reachable x nearest to it, and the error says so.
  */
 export function solveYaw(req: AimRequest): Solved {
   const errors: string[] = []
-  const num = (v: unknown, name: string, fallback: number, lo: number, hi: number): number => {
-    if (!finite(v)) {
-      errors.push(`${name} was not a finite number; used ${fallback}`)
-      return fallback
-    }
-    const c = clamp(v, lo, hi)
-    if (c !== v) errors.push(`${name} ${round(v)} is outside ${lo} to ${hi}; clamped to ${round(c)}`)
-    return c
-  }
-  const position: [number, number, number] = vFinite(req?.position) ? [req.position[0], req.position[1], req.position[2]] : [0, 0, 0]
-  if (!vFinite(req?.position)) errors.push("the camera's position was not three finite numbers; used the origin")
+  const num = reader(errors)
+  const position = point(req?.position, "the camera's position", errors)
   const fov = num(req?.fov, "fov", DEFAULTS.fov, SOLVE.fov.min, SOLVE.fov.max)
   const aspect = num(req?.aspect, "aspect", DEFAULTS.aspect, SOLVE.aspect.min, SOLVE.aspect.max)
   const pitch = num(req?.pitch, "pitch", 0, -SOLVE.pitch.max, SOLVE.pitch.max)
-  const x = num(req?.x, "the anchor's x (outside the frame)", 0, -1, 1)
-  const cam = (yaw: number): Solved => ({ camera: { position, yaw: wrapAngle(yaw), pitch, fov, aspect }, error: errors.length ? `${errors.join("; ")}.` : null })
+  const x = num(req?.x, "the anchor's x", 0, -1, 1, "the frame (-1 to 1)")
+  const cam = (yaw: number): Solved => result({ position, yaw: wrapAngle(yaw), pitch, fov, aspect }, errors)
   if (!vFinite(req?.target)) {
-    errors.push("the target was not three finite numbers; yaw left at 0")
+    errors.push("the target is not three finite numbers, so yaw was left at 0")
     return cam(0)
   }
-  const dx = req.target[0] - position[0]
-  const dy = req.target[1] - position[1]
-  const dz = req.target[2] - position[2]
+  const target = point(req.target, "the target", errors)
+  const dx = target[0] - position[0]
+  const dy = target[1] - position[1]
+  const dz = target[2] - position[2]
   const r = Math.hypot(dx, dz)
   if (r < 1e-9 * Math.max(1, Math.abs(dy))) {
-    errors.push("the target is straight above or below the camera, so no yaw moves it across the screen; yaw left at 0")
+    errors.push("the target is straight above or below the camera, so no yaw moves it across the screen and yaw was left at 0")
     return cam(0)
   }
   const a = Math.atan2(-dx, -dz)
   const T = halfTans(fov, aspect).h
   const cp = Math.cos(pitch)
   const sp = Math.sin(pitch)
+  const A = dy * sp
+  const Bc = r * cp
+  if (A <= -Bc) {
+    errors.push("the target cannot be brought in front of the camera at this pitch, so yaw faces it")
+    return cam(a)
+  }
+  if (A > Bc) {
+    const reach = r / (T * Math.sqrt((A - Bc) * (A + Bc)))
+    if (Math.abs(x) > reach) {
+      errors.push(`no yaw puts a target that far ${dy > 0 ? "above" : "below"} the camera at x ${round(x)}, so it was aimed at x ${round(Math.sign(x) * reach)}, the nearest x it can reach`)
+      // The peak: cos b = -B/A, sin b on the asked side.
+      return cam(a + Math.atan2(Math.sign(x) * Math.sqrt((A - Bc) * (A + Bc)), -Bc))
+    }
+  }
   // r sin b - x T cos p r cos b = x T sin p dy  ->  R sin(b - phi) = C.
   const B = x * T * cp * r
   const R = Math.hypot(r, B)
   const phi = Math.atan2(B, r)
   const C = x * T * sp * dy
-  let s = C / R
-  if (s > 1 || s < -1) {
-    errors.push(`no yaw puts a target that far ${dy > 0 ? "above" : "below"} the camera at x ${round(x)}; aimed at the nearest x that works`)
-    s = clamp(s, -1, 1)
-  }
-  const base = Math.asin(s)
+  // In range by the reach check above; the clamp absorbs rounding only.
+  const base = Math.asin(clamp(C / R, -1, 1))
   // Two solutions; the target must be in front (positive depth).
   const front = (b: number) => dy * sp + r * Math.cos(b) * cp
   const b1 = phi + base
   const b2 = phi + Math.PI - base
   const b = front(b1) > 0 ? b1 : front(b2) > 0 ? b2 : null
   if (b === null) {
-    errors.push("the target cannot be brought in front of the camera at this pitch; yaw faces it")
+    errors.push("the target cannot be brought in front of the camera at this pitch, so yaw faces it")
     return cam(a)
   }
   return cam(a + b)
 }
 
-const round = (v: number) => Math.round(v * 1000) / 1000
+/** Three decimals for an error sentence; a value too large to scale is shown as it is. */
+const round = (v: number) => (Math.abs(v) < 1e12 ? Math.round(v * 1000) / 1000 : v)

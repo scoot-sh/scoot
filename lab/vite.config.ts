@@ -22,7 +22,6 @@ for (const f of [
   "wallpaper/render.ts",
   "wallpaper/anchors.ts",
   "wallpaper/keepclear.ts",
-  "wallpaper/solve.ts",
   "wallpaper/styles.ts",
   "wallpaper/emblems.ts",
   "wallpaper/filters.ts",

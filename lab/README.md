@@ -311,7 +311,7 @@ params at the default 1920x1080 output and checks two things:
   not checked (its height comes from the land drawn under it), and neither
   are land (ridges, lowpoly, dunes, waves, water, forest, cypresses,
   terrain3d), fields (sky, fill, glow, blob, stars, aurora, columns,
-  halftone, pattern, texture, shader, linework) and filters.
+  halftone, pattern, texture, shader, linework), `shadowed` and filters.
 - **One window (a warning).** A subject whose body the one-window layout (a
   1/2 column at the left edge) mostly covers gets a warning in
   `lab.validateWallpaper`'s `warnings`. It never refuses the spec: a
@@ -397,7 +397,11 @@ rasterizer at 1080p on a 4 vCPU machine:
   and draws instead.
 
 A saved scene that is over the budget when the page loads (saved by an
-older build) is dropped. Building the markup is guarded separately (8 MB or
+older build) is dropped. A spec written before the keep-clear rules
+whose crisp layer reaches into the bar band is now refused wherever a spec
+is checked (a look's `wallpaper.scene.json`, an imported look.toml,
+`lab.setToken`, `lab.composeWallpaper`); add `"keepClear": { "bar": false }`
+to it to load it as it was. Its file name does not change. Building the markup is guarded separately (8 MB or
 2.5 s).
 
 ### WebGL layers: shader and terrain3d

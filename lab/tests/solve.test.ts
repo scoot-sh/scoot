@@ -111,10 +111,12 @@ describe("solveFrame", () => {
       ["NaN center", { center: [NaN, 0, 0] }, /center/],
       ["anchor outside the frame", { at: { x: 3, y: -2 } }, /outside the frame/],
       ["NaN anchor", { at: { x: NaN, y: 0 } }, /not a finite number/],
-      ["size too large", { size: 0.9 }, /size 0.9 is outside/],
-      ["size too small", { size: 0 }, /size 0 is outside/],
+      ["size too large", { size: 0.9 }, /size \(0.9\) is outside 0.18 to 0.45, so it was clamped to 0.45/],
+      ["size too small", { size: 0 }, /size \(0\) is outside/],
       ["infinite fov", { fov: Infinity }, /fov/],
-      ["fov past range", { fov: 179 }, /fov 179/],
+      ["fov past range", { fov: 179 }, /fov \(179\)/],
+      ["huge radius", { radius: 1e308 }, /radius \(1e\+308\) is over/],
+      ["huge center", { center: [1e308, -1e308, 1e300] }, /farther than/],
       ["aspect zero", { aspect: 0 }, /aspect/],
       ["pitch straight up", { pitch: Math.PI / 2 }, /pitch/],
       ["NaN bearing", { bearing: NaN }, /bearing/],
@@ -122,8 +124,10 @@ describe("solveFrame", () => {
     for (const [name, patch, re] of cases) {
       const s = solveFrame({ ...base, ...patch } as never)
       finiteCamera(s.camera)
-      expect(s.error, name).toMatch(re)
+      expect(s.error, name).toMatch(new RegExp(re.source, "i"))
+      // One sentence: a capital first, a period last.
       expect(s.error!.endsWith("."), name).toBe(true)
+      expect(s.error![0], name).toBe(s.error![0]!.toUpperCase())
     }
     // A clamped anchor still lands where it was clamped to.
     const s = solveFrame({ ...base, at: { x: 3, y: -2 } })
@@ -142,6 +146,29 @@ describe("solveFrame", () => {
     expect(s.camera.yaw).toBeCloseTo(0.7, 12)
     const p = project(s.camera, [1, 2, 3])
     expect(p.y).toBeCloseTo(ay, 6)
+  })
+})
+
+describe("extreme magnitudes", () => {
+  it("returns a finite camera, and says so, for every extreme input", () => {
+    const r = rng(23)
+    const pick = <T,>(xs: readonly T[]) => xs[Math.floor(r() * xs.length)]!
+    const mags = [0, 1e-300, 1e-12, 1, 1e6, 1e9, 1e12, 1e154, 1e200, 1e300, 1e308, Number.MAX_VALUE, Infinity, NaN]
+    const v = () => (r() < 0.5 ? -1 : 1) * pick(mags)
+    for (let i = 0; i < 3000; i++) {
+      const f = solveFrame({ center: [v(), v(), v()], radius: v(), at: { x: v(), y: v() }, size: v(), pitch: v(), fov: v(), aspect: v(), bearing: v() })
+      finiteCamera(f.camera)
+      const y = solveYaw({ position: [v(), v(), v()], target: [v(), v(), v()], x: v(), pitch: v(), fov: v(), aspect: v() })
+      finiteCamera(y.camera)
+      // A solve with no error is exact; anything clamped says so.
+      if (f.error === null) expect(Number.isFinite(project(f.camera, [0, 0, 0]).depth)).toBe(true)
+    }
+    // The case review found: a huge but finite radius.
+    const big = solveFrame({ center: [0, 0, 0], radius: 1e308, at: { x: 0.2, y: 0 }, size: 0.3, pitch: 0, fov: 50, aspect: 1.6 })
+    finiteCamera(big.camera)
+    expect(big.error).toMatch(/radius/)
+    // At the clamp the solution still lands on the anchor.
+    expect(project(big.camera, [0, 0, 0]).x).toBeCloseTo(0.2, 6)
   })
 })
 
@@ -174,6 +201,41 @@ describe("solveYaw", () => {
     expect(a.error).toBeNull()
     expect(wrapAngle(a.camera.yaw - f.camera.yaw)).toBeCloseTo(0, 9)
   })
+  it("aims an unreachable x at the true extreme, checked against a fine sweep of yaw", () => {
+    const r = rng(5)
+    let checked = 0
+    for (let i = 0; i < 60; i++) {
+      const fov = 20 + r() * 80
+      const aspect = 0.6 + r() * 2.4
+      const pitch = (r() < 0.5 ? 1 : -1) * (0.3 + r() * 1.1)
+      const position: Vec3 = [0, 0, 0]
+      // High above when looking up, low below when looking down: the cases with a reach limit.
+      const target: Vec3 = [(r() - 0.5) * 4, Math.sign(pitch) * (5 + r() * 40), -(0.5 + r() * 4)]
+      const x = r() < 0.5 ? 1 : -1
+      const s = solveYaw({ position, target, x, pitch, fov, aspect })
+      finiteCamera(s.camera)
+      // The sweep: the most extreme x on the asked side over 200k yaws with the target in front.
+      let best = 0
+      for (let k = 0; k < 200000; k++) {
+        const p = project({ ...s.camera, yaw: -Math.PI + (2 * Math.PI * k) / 200000 }, target)
+        if (p.depth > 1e-9 && p.x * x > best) best = p.x * x
+      }
+      const got = project(s.camera, target)
+      expect(got.depth).toBeGreaterThan(0)
+      if (best >= 1) {
+        // Reachable: met exactly.
+        expect(s.error).toBeNull()
+        expect(got.x).toBeCloseTo(x, 9)
+      } else {
+        // Unreachable: at the sweep's extreme (a sweep can only fall short of the true peak, by its step).
+        expect(s.error).toMatch(/nearest x it can reach/)
+        expect(got.x * x).toBeGreaterThanOrEqual(best - 1e-9)
+        expect(got.x * x - best).toBeLessThan(1e-6)
+        checked++
+      }
+    }
+    expect(checked).toBeGreaterThan(10)
+  })
   it("never returns NaN on degenerate input", () => {
     const base = { position: [0, 1, 0] as Vec3, target: [0, 0, -10] as Vec3, x: 0.3, pitch: 0.1, fov: 50, aspect: 1.6 }
     const cases: [string, Record<string, unknown>, RegExp][] = [
@@ -187,11 +249,12 @@ describe("solveYaw", () => {
     for (const [name, patch, re] of cases) {
       const s = solveYaw({ ...base, ...patch } as never)
       finiteCamera(s.camera)
-      expect(s.error, name).toMatch(re)
+      expect(s.error, name).toMatch(new RegExp(re.source, "i"))
     }
     // A target high above a camera pitched far up, asked for the frame's edge: unreachable, clamped.
     const s = solveYaw({ position: [0, 0, 0], target: [0, 100, -1], x: 1, pitch: 1.4, fov: 30, aspect: 1 })
     finiteCamera(s.camera)
+    expect(s.error).toMatch(/nearest x it can reach/)
     for (const junk of [null, undefined, {}]) finiteCamera(solveYaw(junk as never).camera)
   })
 })

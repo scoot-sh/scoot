@@ -1,13 +1,15 @@
 // Composition anchors (src/wallpaper/anchors.ts) through the renderer, the
 // counterweight position, and the keep-clear rules the validator runs
 // (src/wallpaper/keepclear.ts).
+import { existsSync, readdirSync, readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import { ANCHORS, anchorPoint, DEFAULT_LAYOUT, openPoint, resolvePos } from "../src/wallpaper/anchors"
 import { BOXED, KEEP_CLEAR, layerBox } from "../src/wallpaper/keepclear"
 import { CATALOG } from "../src/wallpaper/catalog"
 import { derivePalette } from "../src/wallpaper/palette"
 import { composition, defaultGeometry, renderSpec } from "../src/wallpaper/render"
-import { describeCatalog, sceneJsonSchema, specHash, validateSpec } from "../src/wallpaper/spec"
+import { describeCatalog, sceneJsonSchema, specFile, validateSpec } from "../src/wallpaper/spec"
 import { defaultDesktop } from "../src/tokens/desktop"
 import { defaultLayouts } from "../src/scene/visibility"
 import { PRESETS } from "../src/tokens/presets"
@@ -141,17 +143,23 @@ describe("counterweight (mirror)", () => {
 
 describe("keep-clear rules", () => {
   it("never refuses a shipped look's scene or a library scene", () => {
-    const looks = PRESETS.filter((p) => p.look.lab?.["wallpaper-scene"])
-    expect(looks.length).toBeGreaterThanOrEqual(8)
-    for (const p of looks) expect(validateSpec(p.look.lab!["wallpaper-scene"]).errors, p.name).toEqual([])
-    expect(SCENES.length).toBeGreaterThanOrEqual(9)
-    for (const s of SCENES) expect(validateSpec(s.scene).errors, s.name).toEqual([])
+    // The shipped files themselves: the preset loader reports a refused scene elsewhere and loads the look without it.
+    const looksDir = resolve(__dirname, "../../looks")
+    const shipped = readdirSync(looksDir).filter((d) => existsSync(resolve(looksDir, d, "wallpaper.scene.json")))
+    expect(shipped.length).toBeGreaterThanOrEqual(8)
+    for (const d of shipped) expect(validateSpec(readFileSync(resolve(looksDir, d, "wallpaper.scene.json"), "utf8")).errors, d).toEqual([])
+    // The raw files, not library.ts's list (which drops a refused scene with a console error).
+    const dir = resolve(__dirname, "../src/scenes")
+    const files = readdirSync(dir).filter((f) => f.endsWith(".scene.json"))
+    expect(files.length).toBeGreaterThanOrEqual(9)
+    for (const f of files) expect(validateSpec(readFileSync(resolve(dir, f), "utf8")).errors, f).toEqual([])
+    expect(SCENES.length).toBe(files.length)
   })
   it("refuses a sun in the bar band, and allows it with keepClear.bar false", () => {
     const bad = minimal([{ type: "sun", x: "focus", y: 0.08, r: 120 }])
     const v = validateSpec(bad)
     expect(v.spec).toBeNull()
-    expect(v.errors.join(" ")).toMatch(/layers\[0\]: the sun reaches up to y -34, into the bar band/)
+    expect(v.errors.join(" ")).toMatch(/layers\[0\]: the sun layer reaches up to y -34, into the bar band/)
     const off = validateSpec({ ...bad, keepClear: { bar: false } })
     expect(off.errors).toEqual([])
     expect(off.spec!.keepClear).toEqual({ bar: false, margin: KEEP_CLEAR.margin.default })
@@ -165,7 +173,7 @@ describe("keep-clear rules", () => {
   })
   it("lets a faint layer cross, and covers each boxed type", () => {
     expect(validateSpec(minimal([{ type: "rings", x: "focus", y: 0.2, r: 200, opacity: 0.3 }])).errors).toEqual([])
-    expect(validateSpec(minimal([{ type: "rings", x: "focus", y: 0.2, r: 200, opacity: 0.8 }])).errors.join(" ")).toMatch(/rings reaches up/)
+    expect(validateSpec(minimal([{ type: "rings", x: "focus", y: 0.2, r: 200, opacity: 0.8 }])).errors.join(" ")).toMatch(/rings layer reaches up/)
     const high: Record<string, Record<string, unknown>> = {
       sun: { y: 0.05 },
       crescent: { y: 0.02 },
@@ -180,7 +188,7 @@ describe("keep-clear rules", () => {
     expect(Object.keys(high).sort()).toEqual([...BOXED].sort())
     for (const [type, p] of Object.entries(high)) {
       expect(CATALOG.some((c) => c.type === type)).toBe(true)
-      expect(validateSpec(minimal([{ type, ...p }])).errors.join(" "), type).toMatch(new RegExp(`the ${type} reaches up`))
+      expect(validateSpec(minimal([{ type, ...p }])).errors.join(" "), type).toMatch(new RegExp(`the ${type} layer reaches up`))
     }
     // On land: no height before rendering, so never refused.
     expect(validateSpec(minimal([{ type: "ridges" }, { type: "building", on: "land", size: 4 }])).errors).toEqual([])
@@ -192,7 +200,12 @@ describe("keep-clear rules", () => {
   it("warns when one window covers a subject, and the warning does not refuse", () => {
     const left = validateSpec(minimal([{ type: "sun", x: "focus", y: 0.4, r: 80 }], { composition: "left" }))
     expect(left.errors).toEqual([])
-    expect(left.warnings.join(" ")).toMatch(/layers\[0\]: the sun at x 320 is 100% covered by one window/)
+    expect(left.warnings.join(" ")).toMatch(/layers\[0\]: the sun layer at x 320 is 100% covered by one window/)
+    // In a left composition focus is the covered spot: the advice never sends it back there.
+    expect(left.warnings.join(" ")).not.toMatch(/x: "focus" or/)
+    expect(left.warnings.join(" ")).toMatch(/x: "open", or set composition to "right"/)
+    // In a right composition focus is open, so it is suggested.
+    expect(validateSpec(minimal([{ type: "sun", x: 0.2, y: 0.4, r: 80 }])).warnings.join(" ")).toMatch(/put it at x: "focus" or x: "open"/)
     expect(validateSpec(minimal([{ type: "sun", x: "focus", y: 0.4, r: 80 }])).warnings).toEqual([])
     expect(validateSpec(minimal([{ type: "sun", x: "open", y: 0.4, r: 80 }], { composition: "left" })).warnings).toEqual([])
     // A counterweight opposite the subject is placed there on purpose.
@@ -202,14 +215,24 @@ describe("keep-clear rules", () => {
     expect(validateSpec(minimal([{ type: "sun", y: 0.4, r: 80 }, { type: "birds", x: 0.1, y: 0.3 }])).warnings).toEqual([])
   })
   it("validates keepClear itself, never throwing", () => {
-    for (const bad of [true, null, [], "bar", { bar: 1 }, { margin: 0.2 }, { margin: -0.01 }, { margin: NaN }, { extra: 1 }, JSON.parse('{"__proto__": 1}')])
+    for (const bad of [true, null, [], "bar", { bar: 1 }, { margin: 0.2 }, { margin: -0.01 }, { margin: NaN }, { bar: null }, { margin: null }, { extra: 1 }, JSON.parse('{"__proto__": 1}')])
       expect(validateSpec(minimal([{ type: "sun" }], { keepClear: bad })).errors.join(" "), JSON.stringify(bad)).toMatch(/keepClear/)
   })
-  it("keeps keepClear out of the hash when absent, and in it when set", () => {
-    const base = minimal([{ type: "sun", y: 0.4 }])
-    expect("keepClear" in validateSpec(base).spec!).toBe(false)
-    expect(specHash(base)).toBe(specHash(validateSpec(base).spec))
-    expect(specHash({ ...base, keepClear: { margin: 0.05 } })).not.toBe(specHash(base))
+  it("leaves keepClear out of the hash: it decides validation, never a pixel", () => {
+    for (const composition of [undefined, "left", "center", "right"]) {
+      const base = minimal([{ type: "sun", y: 0.4 }], composition ? { composition } : {})
+      expect("keepClear" in validateSpec(base).spec!).toBe(false)
+      const file = specFile(base)
+      for (const keepClear of [{}, { bar: true, margin: KEEP_CLEAR.margin.default }, { bar: false }, { margin: 0.1 }, { bar: false, margin: 0 }])
+        expect(specFile({ ...base, keepClear }), JSON.stringify({ composition, keepClear })).toBe(file)
+    }
+    // A spec only keepClear.bar: false lets through is named by its normalized form without it.
+    const crossing = minimal([{ type: "sun", y: 0.05 }])
+    const allowed = validateSpec({ ...crossing, keepClear: { bar: false } }).spec!
+    const { keepClear: _, ...without } = allowed
+    expect(specFile({ ...crossing, keepClear: { bar: false } })).toBe(specFile(without))
+    // The normalized spec keeps it (an exported scene says what it set).
+    expect(validateSpec({ ...minimal([{ type: "sun", y: 0.4 }]), keepClear: { margin: 0.05 } }).spec!.keepClear).toEqual({ bar: true, margin: 0.05 })
   })
   it("costs little: validating every shipped and library scene stays well under a millisecond each", () => {
     const specs = [...PRESETS.filter((p) => p.look.lab?.["wallpaper-scene"]).map((p) => p.look.lab!["wallpaper-scene"]), ...SCENES.map((s) => s.scene)]

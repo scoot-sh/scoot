@@ -99,7 +99,8 @@ export interface SceneSpec {
   /**
    * The keep-clear rules (keepclear.ts): `bar` refuses a crisp layer in the
    * bar band (plus `margin` of the height). Absent means the defaults (bar
-   * on, no margin), kept absent so a spec that never set it keeps its hash.
+   * on, margin 0.03). It decides validation only, never a pixel, so the
+   * hash leaves it out (hashForm): setting it never renames the file.
    */
   keepClear?: KeepClear
   /** Roles pinned to a hex color: they stop following the look. */
@@ -113,7 +114,7 @@ export const COMPOSITIONS: readonly SceneComposition[] = ["left", "center", "rig
 const COMPOSITION_HELP =
   'which third of the output the focal subject sits in, where the focus anchor resolves: "right" (the default; the side scoot\'s first columns leave open), "left" (shows on an empty workspace, covered once the first window opens) or "center" (shows on an empty workspace; the first window covers about half of it)'
 
-const KEEP_CLEAR_HELP = `Keep-clear rules, checked at validate time at the default 1920x1080 output with the default bar. bar (default ${KEEP_CLEAR.bar}): refuse a crisp layer (${BOXED.join(", ")}) drawn at opacity ${KEEP_CLEAR.opacity} or more whose box reaches into the bar band, down to the bar's bottom plus margin (${KEEP_CLEAR.margin.min} to ${KEEP_CLEAR.margin.max} of the height, default ${KEEP_CLEAR.margin.default}). Always on, as a warning: a subject the one-window layout (a 1/2 column at the left edge) mostly covers (a counterweight whose x mirrors the subject excepted). Buildings and trees on land are checked by x only; land, fields and filters are not checked.`
+const KEEP_CLEAR_HELP = `Keep-clear rules, checked at validate time at the default 1920x1080 output with the default bar. bar (default ${KEEP_CLEAR.bar}): refuse a crisp layer (${BOXED.join(", ")}) drawn at opacity ${KEEP_CLEAR.opacity} or more whose box reaches into the bar band, down to the bar's bottom plus margin (${KEEP_CLEAR.margin.min} to ${KEEP_CLEAR.margin.max} of the height, default ${KEEP_CLEAR.margin.default}). Always on, as a warning: a subject the one-window layout (a 1/2 column at the left edge) mostly covers (a counterweight whose x mirrors the subject excepted). Buildings and trees on land are checked by x only; land, fields, shadowed and filters are not checked.`
 
 const TOP_KEYS = ["version", "name", "description", "seed", "grain", "horizon", "composition", "keepClear", "pin", "layers"]
 const BAD_KEYS = new Set(["__proto__", "constructor", "prototype"])
@@ -173,12 +174,12 @@ function checkKeepClear(v: unknown, err: (path: string, m: string) => void): Kee
       err(`keepClear.${clip(k)}`, BAD_KEYS.has(k) ? "refused key" : "unknown key (allowed: bar, margin)")
       ok = false
     }
-  const bar = v.bar ?? KEEP_CLEAR.bar
+  const bar = v.bar === undefined ? KEEP_CLEAR.bar : v.bar
   if (typeof bar !== "boolean") {
     err("keepClear.bar", "must be true or false")
     ok = false
   }
-  const margin = v.margin ?? KEEP_CLEAR.margin.default
+  const margin = v.margin === undefined ? KEEP_CLEAR.margin.default : v.margin
   if (!isNum(margin) || margin < KEEP_CLEAR.margin.min || margin > KEEP_CLEAR.margin.max) {
     err("keepClear.margin", `must be ${KEEP_CLEAR.margin.min} to ${KEEP_CLEAR.margin.max} (a fraction of the canvas height)`)
     ok = false
@@ -398,14 +399,19 @@ export function usesGl(spec: SceneSpec): boolean {
 /**
  * A normalized spec as it is hashed: `composition: "right"` is the default,
  * so it is left out here (the spec itself keeps it, so a shipped file can
- * say so explicitly). Anything that is not a normalized spec passes through.
+ * say so explicitly), and `keepClear` decides only whether a spec
+ * validates, never a pixel, so it is always left out. Anything that is not
+ * a normalized spec passes through.
  */
 export function hashForm(spec: unknown): unknown {
-  if (spec && typeof spec === "object" && (spec as SceneSpec).composition === "right") {
-    const { composition: _, ...rest } = spec as SceneSpec
-    return rest
-  }
-  return spec
+  if (!spec || typeof spec !== "object" || Array.isArray(spec)) return spec
+  const s = spec as SceneSpec
+  if (s.composition !== "right" && !own(s, "keepClear")) return spec
+  // A copy with the keys deleted: the rest keep their order, which the hash sees.
+  const rest: Partial<SceneSpec> = { ...s }
+  if (rest.composition === "right") delete rest.composition
+  delete rest.keepClear
+  return rest
 }
 
 /**

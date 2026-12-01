@@ -13,7 +13,7 @@
 // its x. Every other layer is unboxed: land (ridges, lowpoly, dunes,
 // waves, water, forest, cypresses, terrain3d) has its top in seeded noise
 // or a mesh, and fields (sky, fill, glow, blob, stars, aurora, columns,
-// halftone, pattern, texture, shader, linework, the filters) are soft,
+// halftone, pattern, texture, shader, linework, shadowed, the filters) are soft,
 // faint or full-canvas by design (stars keep the bar band empty already).
 
 import { PRIMITIVE_BY_TYPE, type Params } from "./catalog.ts"
@@ -188,16 +188,20 @@ export function keepClearRules(layers: readonly Params[], comp: Composition, opt
     if (opts.bar && !faint && b.y0 !== null && b.y1 !== null && b.y0 < band && b.y1 > 0 && b.x1 > 0 && b.x0 < comp.W)
       errors.push({
         at: `layers[${i}]`,
-        message: `the ${l.type} reaches up to y ${px(b.y0)}, into the bar band (above y ${px(band)}${opts.margin > 0 ? `, the bar plus a ${opts.margin} margin` : ""}): move it down, make it smaller${typeof l.opacity === "number" ? ` or fainter (opacity under ${KEEP_CLEAR.opacity})` : ""}, or set keepClear.bar to false`,
+        message: `the ${l.type} layer reaches up to y ${px(b.y0)}, into the bar band (above y ${px(band)}${opts.margin > 0 ? `, the bar plus a ${opts.margin} margin` : ""}): move it down, make it smaller${typeof l.opacity === "number" ? ` or fainter (opacity under ${KEEP_CLEAR.opacity})` : ""}, or set keepClear.bar to false`,
       })
     // A counterweight (x mirrors the subject) sits opposite the subject by design: no warning.
     if (cover && PRIMITIVE_BY_TYPE.get(l.type as string)?.subject && !isMirror(l.x)) {
       const s = subjectShown({ x: b.cx, y: b.cy, half: b.half }, cover)
-      if (!s.visible && s.covered_by === "window")
+      if (!s.visible && s.covered_by === "window") {
+        // Suggest only spots the window leaves open: focus is one only when the composition's third is.
+        const atFocus = subjectShown({ x: comp.focus.x, y: b.cy, half: b.half }, cover).visible
+        const fix = atFocus ? 'put it at x: "focus" or x: "open"' : 'put it at x: "open", or set composition to "right" and keep x: "focus"'
         warnings.push({
           at: `layers[${i}]`,
-          message: `the ${l.type} at x ${px(b.cx)} is ${Math.round((1 - s.shown) * 100)}% covered by ${one!.label}: it shows only on an empty workspace (put it at x: "focus" or "open", or keep it if that is the intent)`,
+          message: `the ${l.type} layer at x ${px(b.cx)} is ${Math.round((1 - s.shown) * 100)}% covered by ${one!.label}, so it shows only on an empty workspace: ${fix}, or keep it if that is the intent`,
         })
+      }
     }
   })
   return { errors, warnings }
