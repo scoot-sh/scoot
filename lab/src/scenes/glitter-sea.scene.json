@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "name": "Glitter sea",
+  "description": "A low sun over an open sea in perspective, its light breaking into a path of glitter under it.",
+  "seed": 7,
+  "grain": 0.04,
+  "horizon": 0.7,
+  "layers": [
+    {
+      "type": "sky",
+      "stops": [
+        [
+          0,
+          {
+            "mix": [
+              "blue",
+              "sky-mid"
+            ],
+            "t": 0.55
+          }
+        ],
+        [
+          0.38,
+          {
+            "mix": [
+              "magenta",
+              "horizon"
+            ],
+            "t": 0.6
+          }
+        ],
+        [
+          0.72,
+          "glow"
+        ],
+        [
+          1,
+          {
+            "mix": [
+              "yellow",
+              "glow"
+            ],
+            "t": 0.45
+          }
+        ]
+      ]
+    },
+    {
+      "type": "sun",
+      "x": "focus",
+      "y": {
+        "at": "horizon",
+        "d": -0.09
+      },
+      "r": 120,
+      "halo": 3
+    },
+    {
+      "type": "shader",
+      "program": "sea",
+      "colors": [
+        {
+          "mix": [
+            "blue",
+            "bg"
+          ],
+          "t": 0.55
+        },
+        "glow",
+        {
+          "mix": [
+            "magenta",
+            "horizon"
+          ],
+          "t": 0.6
+        },
+        {
+          "mix": [
+            "sun",
+            "white"
+          ],
+          "t": 0.3
+        }
+      ],
+      "scale": 6,
+      "octaves": 5,
+      "stretch": 2.5,
+      "note": "the sea from the horizon down, lit from the sun layer (sunX and sunY default to it)"
+    }
+  ]
+}
