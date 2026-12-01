@@ -206,47 +206,26 @@ struct Ctx<'a> {
     opaque: Option<(Color, Color, i64, u32)>,
 }
 
-/// Paints `panel` into `canvas`, through `dev`: the chrome first
-/// ([`paint_chrome`]) unless `chrome_done` says the canvas already holds it
-/// (copied from the center's kept buffer), then the title row, the status
-/// line, the body as `scene` shows it and the scroll thumb. Allocates
-/// nothing.
-#[allow(clippy::too_many_arguments)] // A paint helper, as the cards' are.
-pub fn paint(
-    canvas: &mut Canvas<'_>,
-    text: &mut Text,
+/// What every row's paint reads for `panel` in a canvas `width` wide.
+fn context<'a>(
+    width: u32,
     panel: &Panel,
     config: &Config,
-    look: &Look,
-    shadow: Option<&Shadow>,
-    moon: &Moon,
-    scene: &Scene<'_>,
+    look: &'a Look,
+    scene: &Scene<'a>,
     dev: Dev,
-    chrome_done: bool,
-) {
-    if !chrome_done {
-        paint_chrome(canvas, panel, config, look, shadow, dev);
-    }
-    let marks = scene.marks;
-    let scroll = scene.scroll;
-    let clip = Span {
-        x: 0,
-        width: canvas.width(),
-    };
-    let ladder = look.ladder();
-    let hover_fill = look.over_surface(ladder.hover);
-    let focus_fill = look.over_surface(ladder.selected);
+) -> Ctx<'a> {
     let fg = look.theme.foreground;
-    let body_ink = look.body_ink();
-    let ctx = Ctx {
+    let top = dev.y_at(panel.body.y);
+    Ctx {
         look,
-        marks,
+        marks: scene.marks,
         glows: scene.glows,
         em: dev.em(look.font_size_px),
         meta: dev.em(card::meta_em(look.font_size_px)),
         label_em: dev.em(card::button_em(look.font_size_px)),
         fg,
-        clip,
+        clip: Span { x: 0, width },
         title_ink: Ink {
             strikes: look.title_strikes(),
             tracking: look.title_tracking(),
@@ -261,10 +240,6 @@ pub fn paint(
         } else {
             0
         },
-        opaque: None,
-    };
-    let top = dev.y_at(panel.body.y);
-    let ctx = Ctx {
         opaque: (look.opacity >= 1.0).then(|| {
             // The rows paint_chrome fills its gradient over: the frame
             // inside its ring.
@@ -278,8 +253,96 @@ pub fn paint(
                 frame.height.saturating_sub(2 * inset),
             )
         }),
-        ..ctx
+    }
+}
+
+/// Paints the groups' blocks at rest (fill, wash, lit edge, tile halo) at
+/// `scene`'s scroll into `canvas`, which holds the chrome: the center keeps
+/// this as the base a hover or a focus repaints over ([`Base::Blocks`]),
+/// so such a repaint is a copy plus the rows. The marks and any motion in
+/// `scene` are not read. Allocates nothing.
+pub fn paint_blocks(
+    canvas: &mut Canvas<'_>,
+    panel: &Panel,
+    config: &Config,
+    look: &Look,
+    scene: &Scene<'_>,
+    dev: Dev,
+) {
+    let ctx = context(canvas.width(), panel, config, look, scene, dev);
+    let top = dev.y_at(panel.body.y);
+    let bottom = dev.y_at(panel.body.y.saturating_add(panel.body.height));
+    let mut window = canvas.window(top, bottom.saturating_sub(top));
+    let at = dev.scrolled(
+        i64::from(panel.body.y) - i64::from(scene.scroll),
+        i64::from(top),
+    );
+    let still = Fade {
+        alpha: 255,
+        under: ctx.block,
     };
+    for row in &panel.rows {
+        if let RowKind::Group(group) = &row.kind {
+            let y0 = i64::from(group.block.y) - i64::from(scene.scroll);
+            let y1 = y0 + i64::from(group.block.height);
+            if y1 > 0 && y0 < i64::from(panel.body.height) {
+                paint_block(&mut window, &ctx, group, group.block, at, still);
+            }
+        }
+    }
+}
+
+/// What the canvas already holds when [`paint`] starts, copied from the
+/// center's kept layers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Base {
+    /// Nothing: the chrome and the blocks are painted.
+    Nothing,
+    /// The chrome ([`paint_chrome`]): the blocks are painted.
+    Chrome,
+    /// The chrome and the blocks at rest at the scene's scroll
+    /// ([`paint_blocks`]): only the rows and the marks are painted. Only
+    /// for a scene with no rows in motion (moving blocks are not the kept
+    /// ones); with rows in motion it is taken as [`Base::Chrome`] and the
+    /// blocks are painted again over the kept ones.
+    Blocks,
+}
+
+/// Paints `panel` into `canvas`, through `dev`, over what `base` says the
+/// canvas holds: the chrome ([`paint_chrome`]) and the blocks
+/// ([`paint_blocks`]) where it does not hold them, then the title row,
+/// the status line, the rows as `scene` shows them and the scroll thumb.
+/// Allocates nothing.
+#[allow(clippy::too_many_arguments)] // A paint helper, as the cards' are.
+pub fn paint(
+    canvas: &mut Canvas<'_>,
+    text: &mut Text,
+    panel: &Panel,
+    config: &Config,
+    look: &Look,
+    shadow: Option<&Shadow>,
+    moon: &Moon,
+    scene: &Scene<'_>,
+    dev: Dev,
+    base: Base,
+) {
+    if base == Base::Nothing {
+        paint_chrome(canvas, panel, config, look, shadow, dev);
+    }
+    let blocks_done = base == Base::Blocks && scene.moving.is_none();
+    let marks = scene.marks;
+    let scroll = scene.scroll;
+    let clip = Span {
+        x: 0,
+        width: canvas.width(),
+    };
+    let ladder = look.ladder();
+    let hover_fill = look.over_surface(ladder.hover);
+    let focus_fill = look.over_surface(ladder.selected);
+    let fg = look.theme.foreground;
+    let body_ink = look.body_ink();
+    let ctx = context(canvas.width(), panel, config, look, scene, dev);
+    let top = dev.y_at(panel.body.y);
     let marked = |target: &Target| -> Option<Color> {
         if marks.focus == Some(target) {
             Some(focus_fill)
@@ -380,8 +443,12 @@ pub fn paint(
         alpha: 255,
         under: ctx.block,
     };
-    // The blocks first, every head's then every entry's over them.
+    // The blocks first (unless the base holds them at rest), every
+    // head's then every entry's over them.
     for (index, row) in panel.rows.iter().enumerate() {
+        if blocks_done {
+            break;
+        }
         if let RowKind::Group(group) = &row.kind {
             let dy = row_dy(index);
             let extra = scene
@@ -486,36 +553,49 @@ fn paint_block(
 ) {
     let height = window.height();
     let radius = ctx.block_radius;
-    let shade = match ctx.opaque {
-        Some((top, bottom, first, rows)) if fade.alpha == 255 => Shade::Rows {
-            top,
-            bottom,
-            first,
-            rows,
-            ink: ctx.fg,
-            alpha: ctx.block_alpha,
-        },
-        _ => Shade::Flat(ctx.fg),
-    };
-    fill_shaded(
-        window,
-        dev,
-        block,
-        radius,
-        (shade, fade.of(ctx.block_alpha)),
-        height,
-        ctx.clip,
-    );
-    if let Some(wash) = group.wash
-        && let Some(rect) = whole(dev, block, height).and_then(|rect| cut(rect, ctx.clip))
-    {
-        window.fill_rounded_hfade(
-            region(rect),
-            radius,
-            wash,
-            fade.of(scootui::surface::WASH_ALPHA),
-            scootui::surface::wash_reach(rect.width),
-        );
+    let wash = group.wash.and_then(|wash| {
+        let rect = whole(dev, block, height).and_then(|rect| cut(rect, ctx.clip))?;
+        Some((wash, rect))
+    });
+    match ctx.opaque {
+        Some((top, bottom, first, rows)) if fade.alpha == 255 => {
+            let shade = Shade::Rows {
+                top,
+                bottom,
+                first,
+                rows,
+                ink: ctx.fg,
+                alpha: ctx.block_alpha,
+            };
+            block_rows(
+                window,
+                dev,
+                block,
+                (ctx.block_radius, ctx.block_alpha, ctx.clip),
+                shade,
+                wash,
+            );
+        }
+        _ => {
+            fill_shaded(
+                window,
+                dev,
+                block,
+                radius,
+                (Shade::Flat(ctx.fg), fade.of(ctx.block_alpha)),
+                height,
+                ctx.clip,
+            );
+            if let Some((wash, rect)) = wash {
+                window.fill_rounded_hfade(
+                    region(rect),
+                    radius,
+                    wash,
+                    fade.of(scootui::surface::WASH_ALPHA),
+                    scootui::surface::wash_reach(rect.width),
+                );
+            }
+        }
     }
     if ctx.edge > 0
         && let Some(rect) = whole(dev, block, height).and_then(|rect| cut(rect, ctx.clip))
@@ -539,6 +619,89 @@ fn paint_block(
         {
             window.blit_rounded(x, y, glow.bits.side, &glow.bits.pixels, 0, ctx.clip);
         }
+    }
+}
+
+/// An opaque panel's block at rest: its fill and its wash, row by row. On
+/// an opaque panel a straight row (no corner of the fill or the wash on
+/// it) depends only on the block's color there, which the panel's
+/// gradient moves by a level every few dozen rows: a straight row the
+/// same color as the straight row above it is a copy of that row, so only
+/// the rows where the color changes (and the corner rows) are filled and
+/// washed. Byte for byte what the fill and then the wash over the whole
+/// block draw. Allocates nothing.
+fn block_rows(
+    window: &mut Canvas<'_>,
+    dev: Dev,
+    block: Rect,
+    (radius, block_alpha, clip): (u32, u8, Span),
+    shade: Shade,
+    wash: Option<(Color, Rect)>,
+) {
+    let height = window.height();
+    let shape = Shape::of(dev, block, radius);
+    if block.width == 0 || block.height == 0 {
+        return;
+    }
+    // The wash's own straight band, in window rows.
+    let wash_band = wash.map(|(_, rect)| {
+        let r = scootui::region::effective_radius(radius, rect.width, rect.height);
+        let y = i64::from(rect.y);
+        (y + i64::from(r))..(y + i64::from(rect.height) - i64::from(r))
+    });
+    // What a copy carries: the fill's columns, which hold the wash too.
+    let span = match cut(
+        Rect {
+            x: shape.x0,
+            y: 0,
+            width: shape.w,
+            height: 1,
+        },
+        clip,
+    ) {
+        Some(rect) => Span {
+            x: rect.x,
+            width: rect.width,
+        },
+        None => return,
+    };
+    // Every row the fill or the wash touches.
+    let (mut top, mut bottom) = (shape.y0, shape.y0 + shape.h);
+    if let Some((_, rect)) = wash {
+        top = top.min(i64::from(rect.y));
+        bottom = bottom.max(i64::from(rect.y) + i64::from(rect.height));
+    }
+    let (top, bottom) = (top.max(0), bottom.min(i64::from(height)));
+    let mut above: Option<Color> = None;
+    for y in top..bottom {
+        let (color, _) = shade.at(y, 255);
+        let straight = shape.straight(y) && wash_band.as_ref().is_none_or(|band| band.contains(&y));
+        if straight && above == Some(color) {
+            // `y` is a window row, at most the window's height.
+            let row = y as u32;
+            window.copy_row(row - 1, row, span);
+        } else {
+            fill_shaded_rows(
+                window,
+                dev,
+                block,
+                radius,
+                (shade, block_alpha),
+                (height, clip),
+                y..y + 1,
+            );
+            if let Some((wash, rect)) = wash {
+                window.fill_rounded_hfade_rows(
+                    region(rect),
+                    radius,
+                    wash,
+                    scootui::surface::WASH_ALPHA,
+                    scootui::surface::wash_reach(rect.width),
+                    y as u32..y as u32 + 1,
+                );
+            }
+        }
+        above = straight.then_some(color);
     }
 }
 
@@ -1117,16 +1280,69 @@ fn fill_shaded(
     height: u32,
     clip: Span,
 ) {
+    fill_shaded_rows(
+        window,
+        dev,
+        rect,
+        radius,
+        (shade, alpha),
+        (height, clip),
+        i64::MIN..i64::MAX,
+    );
+}
+
+/// A shape in the body's window, in device pixels: its top row (possibly
+/// above the window), height, left column, width and corner radius, as
+/// [`fill_shaded`] fills it.
+#[derive(Debug, Clone, Copy)]
+struct Shape {
+    y0: i64,
+    h: i64,
+    x0: u32,
+    w: u32,
+    r: i64,
+}
+
+impl Shape {
+    fn of(dev: Dev, rect: Rect, radius: u32) -> Self {
+        let y0 = dev.y(i64::from(rect.y));
+        let h = i64::from(dev.thick(rect.height));
+        let w = dev.thick(rect.width);
+        Self {
+            y0,
+            h,
+            x0: dev.x_at(rect.x),
+            w,
+            r: i64::from(radius.min(w / 2).min(u32::try_from(h / 2).unwrap_or(0))),
+        }
+    }
+
+    /// Whether window row `y` is in the straight band (no corner on it).
+    fn straight(self, y: i64) -> bool {
+        y - self.y0 >= self.r && self.y0 + self.h - 1 - y >= self.r
+    }
+}
+
+/// [`fill_shaded`] on the window rows in `only` alone, each drawn exactly
+/// as the whole fill draws it.
+fn fill_shaded_rows(
+    window: &mut Canvas<'_>,
+    dev: Dev,
+    rect: Rect,
+    radius: u32,
+    (shade, alpha): (Shade, u8),
+    (height, clip): (u32, Span),
+    only: std::ops::Range<i64>,
+) {
     if alpha == 0 || rect.width == 0 || rect.height == 0 {
         return;
     }
     // The full shape in device rows, the top possibly above the window.
-    let y0 = dev.y(i64::from(rect.y));
-    let h = i64::from(dev.thick(rect.height));
-    let x0 = dev.x_at(rect.x);
-    let w = dev.thick(rect.width);
-    let r = i64::from(radius.min(w / 2).min(u32::try_from(h / 2).unwrap_or(0)));
-    let (top, bottom) = (y0.max(0), (y0 + h).min(i64::from(height)));
+    let Shape { y0, h, x0, w, r } = Shape::of(dev, rect, radius);
+    let (top, bottom) = (
+        y0.max(0).max(only.start),
+        (y0 + h).min(i64::from(height)).min(only.end),
+    );
     if bottom <= top {
         return;
     }

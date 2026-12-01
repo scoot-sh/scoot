@@ -63,7 +63,7 @@ fn paint_into(panel: &Panel, scale: Scale, scroll: u32, marks: Marks<'_>) -> Vec
             ..Scene::default()
         },
         Dev::new(scale),
-        false,
+        Base::Nothing,
     );
     pixels
 }
@@ -94,7 +94,7 @@ fn paint_scene(
             moon,
             scene,
             Dev::UNIT,
-            false,
+            Base::Nothing,
         );
     });
 }
@@ -489,7 +489,7 @@ fn an_opaque_block_stores_what_the_blend_would_make() {
             &moon,
             &Scene::default(),
             Dev::UNIT,
-            false,
+            Base::Nothing,
         );
         pixels
     };
@@ -503,4 +503,194 @@ fn an_opaque_block_stores_what_the_blend_would_make() {
         .unwrap();
     assert!(worst <= 1, "{worst}");
     assert_ne!(frame(1.0), frame(0.5), "a translucent panel differs");
+}
+
+#[test]
+fn an_opaque_blocks_rows_are_the_fill_then_the_wash_byte_for_byte() {
+    // Row copies must change nothing: every scale, radius, gradient and
+    // scroll, blocks cut by the window's top and bottom included.
+    let (w, h) = (900u32, 700u32);
+    let chrome: Vec<u8> = (0..w * h * 4).map(|i| (i * 31 % 253) as u8).collect();
+    let dark = (
+        Color {
+            r: 70,
+            g: 66,
+            b: 80,
+        },
+        Color {
+            r: 30,
+            g: 28,
+            b: 36,
+        },
+    );
+    let flat = (
+        Color {
+            r: 240,
+            g: 236,
+            b: 228,
+        },
+        Color {
+            r: 240,
+            g: 236,
+            b: 228,
+        },
+    );
+    let wash = Color {
+        r: 220,
+        g: 90,
+        b: 40,
+    };
+    let clip = Span { x: 0, width: w };
+    for scale in [Scale::Integer(1), Scale::Integer(2), Scale::Fractional(150)] {
+        for radius in [0u32, 3, 14] {
+            for (top, bottom) in [dark, flat] {
+                for (dy, rows_from) in [(0i64, 0i64), (-37, -20), (180, 5), (-400, 3)] {
+                    for block in [
+                        Rect {
+                            x: 13,
+                            y: 20,
+                            width: 374,
+                            height: 230,
+                        },
+                        Rect {
+                            x: 13,
+                            y: 0,
+                            width: 374,
+                            height: 9,
+                        },
+                        Rect {
+                            x: 13,
+                            y: 290,
+                            width: 374,
+                            height: 300,
+                        },
+                    ] {
+                        let dev = Dev::new(scale).scrolled(dy, 0);
+                        let shade = Shade::Rows {
+                            top,
+                            bottom,
+                            first: rows_from,
+                            rows: 650,
+                            ink: Color {
+                                r: 255,
+                                g: 255,
+                                b: 255,
+                            },
+                            alpha: 14,
+                        };
+                        let washed = whole(dev, block, h)
+                            .and_then(|rect| cut(rect, clip))
+                            .map(|rect| (wash, rect));
+                        let mut want = chrome.clone();
+                        {
+                            let mut canvas = Canvas::new(&mut want, w, h).unwrap();
+                            fill_shaded(&mut canvas, dev, block, radius, (shade, 14), h, clip);
+                            if let Some((color, rect)) = washed {
+                                canvas.fill_rounded_hfade(
+                                    region(rect),
+                                    radius,
+                                    color,
+                                    scootui::surface::WASH_ALPHA,
+                                    scootui::surface::wash_reach(rect.width),
+                                );
+                            }
+                        }
+                        let mut got = chrome.clone();
+                        {
+                            let mut canvas = Canvas::new(&mut got, w, h).unwrap();
+                            block_rows(&mut canvas, dev, block, (radius, 14, clip), shade, washed);
+                        }
+                        assert!(
+                            got == want,
+                            "{scale:?} radius {radius} dy {dy} {block:?}: rows differ"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_repaint_over_the_kept_blocks_is_the_full_paint() {
+    // The center's hover repaint (the chrome and the blocks at rest kept,
+    // the rows painted over them) must be exactly the full paint, on an
+    // opaque panel and a translucent one, scrolled or not.
+    let config = crate::config::Config::default();
+    let panel = panel(&sample(), 260);
+    assert!(panel.max_scroll() > 0, "the sample scrolls at this height");
+    let focus = panel
+        .rows
+        .get(2)
+        .and_then(|row| row.targets.first())
+        .map(|(target, _)| target.clone());
+    let marks = Marks {
+        focus: focus.as_ref(),
+        hover: Some(&Target::Dnd),
+    };
+    let translucent = Look {
+        opacity: 0.82,
+        ..Look::default()
+    };
+    for look in [Look::default(), translucent] {
+        for scale in [Scale::Integer(1), Scale::Integer(2), Scale::Fractional(150)] {
+            let dev = Dev::new(scale);
+            let (w, h) = scale
+                .buffer(scootui::output::Size {
+                    width: panel.width,
+                    height: panel.height,
+                })
+                .unwrap();
+            let moon = Moon::at(dev.len(crate::center::layout::MOON_PX));
+            for scroll in [0, 17, panel.max_scroll()] {
+                let scene = Scene {
+                    marks,
+                    scroll,
+                    ..Scene::default()
+                };
+                let mut full = vec![0u8; (w * h * 4) as usize];
+                let mut canvas = Canvas::new(&mut full, w, h).unwrap();
+                paint(
+                    &mut canvas,
+                    &mut text(),
+                    &panel,
+                    &config,
+                    &look,
+                    None,
+                    &moon,
+                    &scene,
+                    dev,
+                    Base::Nothing,
+                );
+                let mut kept = vec![0u8; full.len()];
+                let mut canvas = Canvas::new(&mut kept, w, h).unwrap();
+                paint_chrome(&mut canvas, &panel, &config, &look, None, dev);
+                // The marks are not the layer's: built without them.
+                let bare = Scene {
+                    scroll,
+                    ..Scene::default()
+                };
+                paint_blocks(&mut canvas, &panel, &config, &look, &bare, dev);
+                let mut over = kept.clone();
+                let mut canvas = Canvas::new(&mut over, w, h).unwrap();
+                paint(
+                    &mut canvas,
+                    &mut text(),
+                    &panel,
+                    &config,
+                    &look,
+                    None,
+                    &moon,
+                    &scene,
+                    dev,
+                    Base::Blocks,
+                );
+                assert!(
+                    over == full,
+                    "opacity {} {scale:?} scroll {scroll}: the kept repaint differs",
+                    look.opacity
+                );
+            }
+        }
+    }
 }
