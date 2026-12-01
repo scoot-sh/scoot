@@ -172,6 +172,10 @@ pub const HELP: &str = "scootnotify: the notification daemon\n\
     and still-open ones (held, their actions invokable) with `open`.\n\
     `msg center` with no argument (or `status`) prints the panel's state and\n\
     the rectangle of every row and button as JSON, output-global under scoot.\n\
+    `msg center open` and `toggle` open under the bell at `--bell CENTER,WIDTH`\n\
+    (logical pixels: the bell's center from the output's left, the output's\n\
+    width), else at $SCOOTNOTIFY_BELL (the same, set by the bar's bell), else\n\
+    where the bar says its bell is.\n\
     \n\
     Exit statuses: 0 done, 1 failed, 2 misused, 3 the name is already owned.\n\
     The full reference is in the scootnotify section of the docs site.\n";

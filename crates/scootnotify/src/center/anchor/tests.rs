@@ -180,5 +180,19 @@ fn a_clicked_bell_centers_the_panel_with_the_same_arithmetic() {
         "1,4294967296",
     ] {
         assert_eq!(BellAt::parse(bad), None, "{bad:?}");
+        assert_eq!(BellAt::from_env(Some(std::ffi::OsStr::new(bad))), None);
+    }
+    assert_eq!(BELL_ENV, "SCOOTNOTIFY_BELL", "the name the bar sets");
+    assert_eq!(BellAt::from_env(None), None);
+    assert_eq!(
+        BellAt::from_env(Some(std::ffi::OsStr::new("918,1920"))),
+        Some(bell)
+    );
+    {
+        use std::os::unix::ffi::OsStrExt;
+        assert_eq!(
+            BellAt::from_env(Some(std::ffi::OsStr::from_bytes(b"\xff,1"))),
+            None
+        );
     }
 }

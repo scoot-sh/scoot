@@ -35,10 +35,10 @@
 //! The flash timer is a timerfd polled only while a flash is on.
 //!
 //! **Its defaults.** Without bindings, a click runs
-//! `scootnotify msg center toggle --edge EDGE --output NAME --bell
-//! CENTER,WIDTH` (the bar's own edge, the output clicked and where the
-//! bell is on it, so the panel slides out from under this bell), and a
-//! right click `scootnotify msg dnd toggle`. Any binding the
+//! `scootnotify msg center toggle --edge EDGE --output NAME` with
+//! `SCOOTNOTIFY_BELL=CENTER,WIDTH` in its environment (the bar's own edge,
+//! the output clicked and where the bell is on it, so the panel slides out
+//! from under this bell), and a right click `scootnotify msg dnd toggle`. Any binding the
 //! table sets wins, as for every module.
 
 use std::cell::Cell;
@@ -361,7 +361,7 @@ impl Module for Bell {
 
     fn on_input(&self, input: &Input<'_>) -> Option<Action> {
         match input.trigger {
-            Trigger::Click => Some(Action::Exec(center_toggle(self.settings.edge, input.at))),
+            Trigger::Click => Some(center_toggle(self.settings.edge, input.at)),
             Trigger::RightClick => Some(Action::Exec(
                 ["scootnotify", "msg", "dnd", "toggle"]
                     .map(str::to_owned)
@@ -481,10 +481,15 @@ impl Module for Bell {
     }
 }
 
+/// The variable that tells `scootnotify msg center` where the clicked
+/// bell is: `CENTER,WIDTH`, the bell's center from its output's left edge
+/// and the output's width. An environment variable rather than a flag so
+/// a `scootnotify` older than it ignores it instead of refusing the click.
+pub const BELL_ENV: &str = "SCOOTNOTIFY_BELL";
+
 /// `scootnotify msg center toggle` for a click on `at`'s output, from the
-/// bar's `edge`, under the bell where it was clicked (`--bell CENTER,WIDTH`:
-/// the bell's center from the output's left and the output's width).
-fn center_toggle(edge: Edge, at: &ClickCtx<'_>) -> Vec<String> {
+/// bar's `edge`, under the bell where it was clicked ([`BELL_ENV`]).
+fn center_toggle(edge: Edge, at: &ClickCtx<'_>) -> Action {
     let mut argv: Vec<String> = ["scootnotify", "msg", "center", "toggle", "--edge"]
         .map(str::to_owned)
         .to_vec();
@@ -499,9 +504,11 @@ fn center_toggle(edge: Edge, at: &ClickCtx<'_>) -> Vec<String> {
         argv.push(String::from("--output"));
         argv.push(name.to_owned());
     }
-    if let Some(spot) = at.spot {
-        argv.push(String::from("--bell"));
-        argv.push(format!("{},{}", spot.center, spot.output_width));
+    match at.spot {
+        Some(spot) => Action::ExecEnv {
+            argv,
+            env: vec![(BELL_ENV, format!("{},{}", spot.center, spot.output_width))],
+        },
+        None => Action::Exec(argv),
     }
-    argv
 }

@@ -57,6 +57,20 @@ impl BellAt {
     }
 }
 
+/// The variable the bar's bell sets on `msg center toggle`: `CENTER,WIDTH`
+/// as for `--bell`, which wins over it. A variable rather than only the
+/// flag, so a bar newer than this CLI never has its click refused.
+pub const BELL_ENV: &str = "SCOOTNOTIFY_BELL";
+
+impl BellAt {
+    /// [`BELL_ENV`]'s value: `None` when it is unset, not UTF-8 or not
+    /// `CENTER,WIDTH` (a stale or mistyped hint only costs asking the
+    /// bar, so it is never an error).
+    pub fn from_env(value: Option<&std::ffi::OsStr>) -> Option<Self> {
+        Self::parse(value?.to_str()?)
+    }
+}
+
 /// The distance from the panel's side that centers it under the bell a
 /// click reported ([`BellAt`]), or none (an output too narrow to move on).
 pub fn side_margin_at(bell: BellAt, at: &Place<'_>) -> Option<u32> {

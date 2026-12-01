@@ -90,6 +90,7 @@ scootnotify msg clear --app Chat    # one app's
 scootnotify msg clear --all
 scootnotify msg center toggle --edge top --output DP-1
 scootnotify msg center toggle --output DP-1 --bell 1594,1920   # under a bell 1594 px in
+SCOOTNOTIFY_BELL=1594,1920 scootnotify msg center toggle       # the same, as the bar's bell passes it
 scootnotify msg center              # its state and rectangles, as JSON
 scootnotify msg dismiss 3
 scootnotify msg dismiss --all
@@ -178,7 +179,8 @@ printf '{"protocol":3,"type":"list"}\n' | socat - UNIX-CONNECT:"$XDG_RUNTIME_DIR
 A request whose `protocol` is not `3` is refused with a mismatch
 error. Compatibility rides on that number, never on the crate version.
 New optional fields stay inside it: a `center` request's `bell`
-(`[center, width]`, what `msg center --bell` sends) is ignored by a
+(`[center, width]`, what `msg center` sends from `--bell` or
+`SCOOTNOTIFY_BELL`) is ignored by a
 daemon older than it, which opens the panel where it did before.
 
 ## The JSON view

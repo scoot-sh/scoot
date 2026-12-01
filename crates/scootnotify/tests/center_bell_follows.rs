@@ -70,6 +70,23 @@ fn a_bell_the_bars_reload_moved_is_where_the_panel_opens() {
     assert!(notify_msg(&session, &bus, &["center", "close"]).is_some());
     until_closed(&session, &bus);
 
+    // The variable the bell sets wins over asking: here it names the
+    // output's middle, where no bell is, and the panel opens there.
+    let mut open = std::process::Command::new(notify_bin());
+    open.args(["msg", "center", "open", "--output", &name]);
+    env(&mut open, &session, &bus);
+    open.env("SCOOTNOTIFY_BELL", format!("{},{}", ow / 2, ow));
+    assert!(run(open).is_some(), "opened: {}", logs(&session));
+    until_panel(
+        &session,
+        &bus,
+        &mut daemon,
+        "under the variable's bell",
+        |[x, _, w, _]| (x + w / 2 - (ox + ow / 2)).abs() <= 1,
+    );
+    assert!(notify_msg(&session, &bus, &["center", "close"]).is_some());
+    until_closed(&session, &bus);
+
     // A real click on the bell: the bar passes where the bell is.
     std::thread::sleep(Duration::from_millis(400));
     let click = format!(

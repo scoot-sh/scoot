@@ -452,8 +452,8 @@ impl Effects for Launch<'_> {
         Ok(())
     }
 
-    fn exec(&mut self, argv: &[String]) -> Result<(), String> {
-        self.spawner.spawn(argv)
+    fn exec(&mut self, argv: &[String], env: &[(&'static str, String)]) -> Result<(), String> {
+        self.spawner.spawn_with(argv, env)
     }
 
     fn scoot(&mut self, action: ScootAction) -> Result<(), String> {

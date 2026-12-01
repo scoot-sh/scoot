@@ -154,9 +154,20 @@ impl Default for Spawner {
 }
 
 impl Spawner {
-    /// Launches `argv` (the program, then its arguments). `Err` says why
-    /// not, for a line on stderr.
+    /// [`Spawner::spawn_with`] with nothing added to the environment.
+    #[cfg(test)]
     pub fn spawn(&mut self, argv: &[String]) -> Result<(), String> {
+        self.spawn_with(argv, &[])
+    }
+
+    /// Launches `argv` (the program, then its arguments) with `env` added
+    /// to the child's environment (and only the child's). `Err` says why
+    /// not, for a line on stderr.
+    pub fn spawn_with(
+        &mut self,
+        argv: &[String],
+        env: &[(&'static str, String)],
+    ) -> Result<(), String> {
         let Some((program, args)) = argv.split_first() else {
             return Err("an empty command".to_owned());
         };
@@ -171,7 +182,8 @@ impl Spawner {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .process_group(0);
+            .process_group(0)
+            .envs(env.iter().map(|(key, value)| (key, value)));
         let child = crate::thp::spawn(&mut command)
             .map_err(|error| format!("cannot run `{program}`: {error}"))?;
         let pidfd = if self.pidfds {

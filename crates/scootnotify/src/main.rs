@@ -201,6 +201,18 @@ fn center(
     bell: Option<scootnotify::center::anchor::BellAt>,
     json: bool,
 ) -> i32 {
+    // Where the bar's bell was clicked: `--bell`, else the variable the
+    // bell sets (only an open reads it).
+    let opens = matches!(op, Some(CenterOp::Open | CenterOp::Toggle));
+    let bell = bell.or_else(|| {
+        opens
+            .then(|| {
+                scootnotify::center::anchor::BellAt::from_env(
+                    std::env::var_os(scootnotify::center::anchor::BELL_ENV).as_deref(),
+                )
+            })
+            .flatten()
+    });
     let request = Request::Center {
         op,
         edge,

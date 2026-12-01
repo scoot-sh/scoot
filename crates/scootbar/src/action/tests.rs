@@ -47,7 +47,7 @@ struct Counting {
 }
 
 impl Effects for Counting {
-    fn exec(&mut self, argv: &[String]) -> Result<(), String> {
+    fn exec(&mut self, argv: &[String], _: &[(&'static str, String)]) -> Result<(), String> {
         self.execs.push(argv.to_vec());
         if self.fail {
             Err("no such program".into())
@@ -288,7 +288,7 @@ fn the_popup_action_is_the_bars_to_carry_out_not_the_modules() {
 struct NoPopups;
 
 impl Effects for NoPopups {
-    fn exec(&mut self, _: &[String]) -> Result<(), String> {
+    fn exec(&mut self, _: &[String], _: &[(&'static str, String)]) -> Result<(), String> {
         Ok(())
     }
     fn scoot(&mut self, _: ScootAction) -> Result<(), String> {

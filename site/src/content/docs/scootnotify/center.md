@@ -23,8 +23,10 @@ scootnotify daemon, so there is nothing else to install; the bar's
 
   `--output NAME` opens the panel on that output, and `--bell
   CENTER,WIDTH` opens it under a bell whose center is `CENTER` logical
-  pixels from the output's left edge on an output `WIDTH` wide. The bar's
-  bell passes both. A script normally leaves `--bell` out and lets
+  pixels from the output's left edge on an output `WIDTH` wide. Without
+  `--bell`, `open` and `toggle` read the same value from the
+  `SCOOTNOTIFY_BELL` environment variable, which the bar's bell sets on
+  the command it runs. A script normally sets neither and lets
   scootnotify ask the bar.
 
   A scoot keybinding (`~/.config/scoot/config.toml`):
@@ -38,9 +40,11 @@ The panel opens under the bar's bell: centered on the bell, but never
 nearer an output's side than the stack's margin, so a bell near the
 corner opens it in the corner. Where it finds the bell:
 
-- **A click on the bell** passes the bell's place with the command
-  (`--bell`, below), so the panel opens under the bell you clicked.
-- **A keybinding or script** (no `--bell`): scootnotify asks the bar
+- **A click on the bell** passes the bell's place to the command it
+  runs (`SCOOTNOTIFY_BELL`, above), so the panel opens under the bell you
+  clicked.
+- **A keybinding or script** (neither `--bell` nor `SCOOTNOTIFY_BELL`):
+  scootnotify asks the bar
   (scootbar's `layout` request) as the panel opens, and moves the panel
   under the bell when the answer arrives, usually before the first
   frame.

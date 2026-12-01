@@ -143,8 +143,9 @@ fn a_click_opens_the_center_from_this_bars_edge_and_a_right_click_flips_dnd() {
                 .to_vec()
             ))
         );
-        // Where the bell was clicked goes along, so the panel opens
-        // under it on the bar's own word, not a remembered layout.
+        // Where the bell was clicked goes along in the child's environment
+        // (an older scootnotify ignores it there; it would refuse a flag),
+        // so the panel opens under it on the bar's own word.
         let placed = ClickCtx {
             spot: Some(crate::modules::Spot {
                 center: 1594,
@@ -156,9 +157,23 @@ fn a_click_opens_the_center_from_this_bars_edge_and_a_right_click_flips_dnd() {
             trigger: Trigger::Click,
             at: &placed,
         });
-        assert!(
-            matches!(&click, Some(Action::Exec(argv)) if argv.ends_with(&["--bell".to_owned(), "1594,1920".to_owned()])),
-            "{click:?}"
+        assert_eq!(
+            click,
+            Some(Action::ExecEnv {
+                argv: [
+                    "scootnotify",
+                    "msg",
+                    "center",
+                    "toggle",
+                    "--edge",
+                    word,
+                    "--output",
+                    "DP-1"
+                ]
+                .map(String::from)
+                .to_vec(),
+                env: vec![("SCOOTNOTIFY_BELL", "1594,1920".to_owned())],
+            })
         );
         let nameless = ctx(OutputView { name: None });
         let click = harness.input(&Input {
