@@ -113,6 +113,12 @@ export type ParamDef = (
    * A param added after scenes shipped: left out of the scene's hash while
    * it holds its default (spec.ts hashForm), so a spec written before it
    * existed keeps its hash and its wallpaper-<hash>.webp name.
+   *
+   * A late param's default must never change. A spec that leaves it out, or
+   * holds it at the default, hashes the same as one written before the param
+   * existed; with a new default it would render differently under the same
+   * hash, so the bitmap cache and the wallpaper-<hash>.webp name would hand
+   * back the old picture. Add a new late param instead.
    */
   late?: true
 }

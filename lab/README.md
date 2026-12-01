@@ -880,7 +880,7 @@ layer draws dots, byte for byte as before `trails` existed, and `pole` and
   The arcs are cut there exactly, then fade in over the band's first fifth
   and out again toward its bottom, so the top of the screen stays calm and
   the horizon clear.
-- Use fewer stars than for dots: 150 to 250.
+- Use fewer stars than for dots: 120 to 240.
 
 Raster cost: a setup per arc plus its length, measured with
 `scripts/raster-fuzz.cjs` (the `trails_*` cases).
@@ -918,9 +918,7 @@ after the looks' own scenes, `lab.presetScene(name)` returns one, and the
 File tab's **Generate wallpaper** menu offers them. Composing one into a
 look and exporting it is how it reaches scoot, as that look's WebP;
 `node scripts/wallpapers.cjs --scenes DIR` bakes each under afterglow and
-linen. [LOOKS.md](LOOKS.md#the-scene-library) describes the sixteen there today.
-
-linen. [LOOKS.md](LOOKS.md#the-scene-library) describes the ones there today.
+linen. [LOOKS.md](LOOKS.md#the-scene-library) describes each one.
 
 A typical session (WebMCP tool names in brackets):
 

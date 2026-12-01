@@ -350,6 +350,8 @@ describe("the validator and the agent surface", () => {
     const stars = c.primitives.find((p) => p.type === "stars")!
     expect(stars.params.trails).toMatchObject({ kind: "number", min: 0, max: 1, default: 0 })
     expect(stars.params.pole).toMatchObject({ kind: "point" })
+    // The hash rule's marker is not part of the agent surface.
+    for (const p of c.primitives) for (const d of Object.values(p.params)) expect("late" in d, p.type).toBe(false)
     expect((stars.params.pole as { help: string }).help).toContain("ignored at 0")
     const building = c.primitives.find((p) => p.type === "building")!
     expect((building.params.kind as unknown as { options: string[] }).options).toContain("observatory")

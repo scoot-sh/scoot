@@ -705,7 +705,8 @@ export function describeCatalog() {
       subjectWhen: p.subjectWhen ?? null,
       gl: !!p.gl,
       wraps: !!p.wraps,
-      params: Object.fromEntries(Object.entries(p.params).map(([k, d]) => [k, d.kind === "object" ? { kind: d.kind, help: d.help, default: d.default, schema: d.schema() } : { ...d }])),
+      // `late` is the hash's business (hashForm), not an agent's: left out.
+      params: Object.fromEntries(Object.entries(p.params).map(([k, { late: _, ...d }]) => [k, d.kind === "object" ? { kind: d.kind, help: d.help, default: d.default, schema: d.schema() } : d])),
       example: p.example,
     })),
   }
