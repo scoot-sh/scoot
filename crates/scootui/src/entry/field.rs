@@ -406,14 +406,38 @@ impl FieldGeometry {
 /// What the mask shows of an entry, for [`FieldGeometry::keystroke_damage`]:
 /// its character count, the caret's character index and select-all. The
 /// mask's own facts, never the secret's bytes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+///
+/// The count and the caret are private, as the entry's own `char_len`
+/// and `caret_chars` are, and `Debug` prints only select-all and whether
+/// the mask is empty (the one fact [`PasswordEntry::is_empty`] gives), so
+/// logging one never logs the password's length or the caret.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub struct MaskState {
-    pub chars: usize,
-    pub caret: usize,
-    pub selected: bool,
+    chars: usize,
+    caret: usize,
+    selected: bool,
+}
+
+impl core::fmt::Debug for MaskState {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("MaskState")
+            .field("empty", &(self.chars == 0))
+            .field("selected", &self.selected)
+            .finish_non_exhaustive()
+    }
 }
 
 impl MaskState {
+    /// A mask of `chars` characters with the caret at `caret`, for tests.
+    #[cfg(test)]
+    pub(crate) fn new(chars: usize, caret: usize, selected: bool) -> Self {
+        Self {
+            chars,
+            caret: caret.min(chars),
+            selected: selected && chars > 0,
+        }
+    }
+
     /// The mask `entry` shows now.
     pub fn of<S: SecretStore>(entry: &PasswordEntry<S>) -> Self {
         let chars = entry.char_len();

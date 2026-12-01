@@ -610,11 +610,7 @@ fn an_edit_repaints_within_its_damage_at_every_scale() {
 #[test]
 fn a_single_key_damages_only_its_dot_and_the_caret() {
     let g = FieldGeometry::new(1.0, false, false);
-    let state = |chars, caret| MaskState {
-        chars,
-        caret,
-        selected: false,
-    };
+    let state = |chars, caret| MaskState::new(chars, caret, false);
     // Typing at the end: the new dot and the caret, under 30 px.
     let d = g.keystroke_damage(X, Y, state(3, 3), state(4, 4));
     assert!(d.width <= DOT + 12, "{d:?}");
@@ -626,10 +622,7 @@ fn a_single_key_damages_only_its_dot_and_the_caret() {
     // A paste, a selection: the field's interior.
     let interior = g.keystroke_damage(X, Y, state(2, 2), state(8, 8));
     assert_eq!(interior.width, FIELD_WIDTH);
-    let sel = MaskState {
-        selected: true,
-        ..state(5, 5)
-    };
+    let sel = MaskState::new(5, 5, true);
     assert_eq!(
         g.keystroke_damage(X, Y, state(5, 5), sel).width,
         FIELD_WIDTH
@@ -951,4 +944,26 @@ fn paint_timing() {
             eprintln!("scale {scale}: {name}: {per:?} per frame");
         }
     }
+}
+
+#[test]
+fn a_mask_states_debug_says_nothing_of_the_length_or_the_caret() {
+    let mut backing = [0u8; 64];
+    let mut entry = PasswordEntry::new(&mut backing[..]);
+    entry.insert_text("correct horse battery staple");
+    entry.move_left();
+    let debug = format!("{:?}", MaskState::of(&entry));
+    assert!(!debug.chars().any(|c| c.is_ascii_digit()), "{debug}");
+    assert!(
+        debug.contains("empty: false") && debug.contains("selected: false"),
+        "{debug}"
+    );
+    for (chars, caret) in [(7, 3), (123, 45), (9, 9)] {
+        let debug = format!("{:?}", MaskState::new(chars, caret, true));
+        assert!(!debug.chars().any(|c| c.is_ascii_digit()), "{debug}");
+    }
+    assert_eq!(
+        format!("{:?}", MaskState::default()),
+        "MaskState { empty: true, selected: false, .. }"
+    );
 }
