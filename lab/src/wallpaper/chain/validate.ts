@@ -131,6 +131,7 @@ export function validateStyle(raw: unknown, o: StyleOptions): StyleResult {
       return err(`${at}.type`, known.length ? `must be one of ${known.join(", ")}` : `${typeof s.type === "string" ? `"${clip(s.type)}"` : "it"} is not a style stage (none ship yet)`)
     }
     const stage: StyleStage = { type: def.type, mix: SHARED_PARAMS.mix.default, quiet: SHARED_PARAMS.quiet.default }
+    let paramsOk = true
     for (const k of Object.keys(s)) {
       if (k === "type") continue
       if (BAD_KEYS.has(k)) {
@@ -159,11 +160,15 @@ export function validateStyle(raw: unknown, o: StyleOptions): StyleResult {
         continue
       }
       const e = o.check(def2, s[k])
-      if (e) err(`${at}.${clip(k)}`, e)
-      else stage[k] = s[k]
+      if (e) {
+        err(`${at}.${clip(k)}`, e)
+        paramsOk = false
+      } else stage[k] = s[k]
     }
     for (const [k, d] of Object.entries(def.params)) if (!own(stage, k)) stage[k] = d.default
     if (own(s, "layers") && own(s, "exceptLayers")) err(at, "takes layers or exceptLayers, not both")
+    const rule = paramsOk && def.check ? def.check(stage) : null
+    if (rule) err(at, `${def.type}: ${rule}`)
     const done = canonical(def, stage)
     stages.push(done)
     entries.push({ i, def, stage: done })

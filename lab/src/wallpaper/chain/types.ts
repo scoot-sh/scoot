@@ -47,6 +47,13 @@ export interface StageContext {
   y: (v: unknown) => number
 }
 
+/** A constant table: w x h RGBA8 texels, rows top-down (read exactly, never filtered). */
+export interface StageTable {
+  w: number
+  h: number
+  data: Uint8Array
+}
+
 interface StageCommon {
   /** The name a spec uses (`"type": "film"`). */
   type: string
@@ -62,6 +69,21 @@ interface StageCommon {
   params: Record<string, ParamDef>
   /** A good-default stage entry, `type` included, for the catalog. */
   example: Record<string, unknown>
+  /**
+   * A rule across its params, run once each param has passed its own check
+   * and the defaults are filled (`roles` or `ramp`, not both): an error
+   * sentence, or null.
+   */
+  check?: (p: Params) => string | null
+  /**
+   * Constant tables its GLSL reads, by name (declared `uniform sampler2D $name;`
+   * and read with `texelFetch`): fixed data, the same for every params, which
+   * the runner uploads once per renderer. A table too big for a uniform array
+   * goes here (a large `const` array in GLSL is copied per pixel on
+   * SwiftShader: a 2048-entry table made a 1080p pass take 970 ms
+   * instead of 54 to 94).
+   */
+  tables?: Record<string, StageTable>
   /**
    * Whether it reads the scene's structure map (the G-buffer: layer ID,
    * depth, sub-index and coverage per pixel, gbuffer.ts) through the

@@ -21456,7 +21456,504 @@
       "type": "array",
       "maxItems": 6,
       "description": "Optional post-process styles over the whole raster, in order: after the SVG and its WebGL layers, before the grain. A stage is a curated program with typed, ranged params (never GLSL). The validator holds the chain to the class order 1 paint, 2 tone, 3 line, 4 material, 5 lens, 6 print, 7 grain and never reorders it: a stage out of order is refused with the move that fixes it. At most 6 stages, one print stage (class 6), and one stage that adds noise (none when the top-level grain is over 0); at most 12 shader passes after merging (consecutive point-wise stages share a pass, and point-wise stages after a convolution stage join its last pass). Every stage also takes mix (0..1, default 1), quiet (0..1, default 0.6: its screens, hatching, grain or dither turned down inside the bar band, fading out over 24 design px below it), region ({ top, bottom, feather }: where it applies) and layers or exceptLayers (a layer scope: only, or everywhere but, where the named layers are on top, per pixel from the G-buffer). Colors are palette roles and lengths are design px, so a styled scene re-themes and looks the same at every size. A styled scene needs WebGL2 and exists only as a raster: the live SVG never shows the chain.",
-      "items": false
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Snaps each pixel to the nearest of a few palette roles (roles), or to tone steps along a ramp of roles (ramp + steps), in OKLab; with a dither, an ordered pattern between the two nearest (in linear light) keeps each area's average. Without a dither it is a tone stage (flat bands); with one it is the chain's print stage and adds noise (unless spread is 0). Class by its params; point-wise.",
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ],
+            "not": {
+              "required": [
+                "layers",
+                "exceptLayers"
+              ]
+            },
+            "properties": {
+              "type": {
+                "const": "quantize"
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "mix": {
+                "description": "how much of the stage shows over its input (0 leaves the input as it was)",
+                "default": 1,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "quiet": {
+                "description": "how far the stage's high-frequency work (a screen, hatching, grain, a dither) is turned down inside the bar band, so the bar stays calm (1 removes it there)",
+                "default": 0.6,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "region": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Where the stage applies: from top to bottom (positions), with a soft edge. Absent: the whole canvas.",
+                "properties": {
+                  "top": {
+                    "description": "where the region starts: a fraction of the canvas height, an anchor (focus, horizon, bar, open, thirds.tl, thirds.tr, thirds.bl, thirds.br, golden.l, golden.r), { at, d } or { mirror: \"subject\", scale }",
+                    "default": 0,
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -0.5,
+                        "maximum": 1.5
+                      },
+                      {
+                        "enum": [
+                          "focus",
+                          "horizon",
+                          "bar",
+                          "open",
+                          "thirds.tl",
+                          "thirds.tr",
+                          "thirds.bl",
+                          "thirds.br",
+                          "golden.l",
+                          "golden.r"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                        "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "at",
+                          "d"
+                        ],
+                        "properties": {
+                          "at": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "focus",
+                                  "horizon",
+                                  "bar",
+                                  "open",
+                                  "thirds.tl",
+                                  "thirds.tr",
+                                  "thirds.bl",
+                                  "thirds.br",
+                                  "golden.l",
+                                  "golden.r"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                                "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                              }
+                            ]
+                          },
+                          "d": {
+                            "type": "number",
+                            "minimum": -1,
+                            "maximum": 1
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "mirror"
+                        ],
+                        "properties": {
+                          "mirror": {
+                            "const": "subject"
+                          },
+                          "scale": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1,
+                            "default": 1
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "bottom": {
+                    "description": "where the region ends: the same forms as top",
+                    "default": 1,
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -0.5,
+                        "maximum": 1.5
+                      },
+                      {
+                        "enum": [
+                          "focus",
+                          "horizon",
+                          "bar",
+                          "open",
+                          "thirds.tl",
+                          "thirds.tr",
+                          "thirds.bl",
+                          "thirds.br",
+                          "golden.l",
+                          "golden.r"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                        "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "at",
+                          "d"
+                        ],
+                        "properties": {
+                          "at": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "focus",
+                                  "horizon",
+                                  "bar",
+                                  "open",
+                                  "thirds.tl",
+                                  "thirds.tr",
+                                  "thirds.bl",
+                                  "thirds.br",
+                                  "golden.l",
+                                  "golden.r"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                                "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                              }
+                            ]
+                          },
+                          "d": {
+                            "type": "number",
+                            "minimum": -1,
+                            "maximum": 1
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "mirror"
+                        ],
+                        "properties": {
+                          "mirror": {
+                            "const": "subject"
+                          },
+                          "scale": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1,
+                            "default": 1
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "feather": {
+                    "description": "the region's soft edge, design px",
+                    "default": 0,
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 400
+                  }
+                }
+              },
+              "layers": {
+                "description": "Only where these layers are on top. A layer scope, per pixel from the G-buffer: \"solid\" (every layer that writes an ID), \"all\", or a list of layer indices (into layers) and layer types. Only solid layers can be named (see gbuffer.layers); a scope reads the G-buffer, which costs.",
+                "oneOf": [
+                  {
+                    "enum": [
+                      "solid",
+                      "all"
+                    ]
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 24,
+                    "uniqueItems": true,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 254
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              "exceptLayers": {
+                "description": "Everywhere but where these layers are on top. A layer scope, per pixel from the G-buffer: \"solid\" (every layer that writes an ID), \"all\", or a list of layer indices (into layers) and layer types. Only solid layers can be named (see gbuffer.layers); a scope reads the G-buffer, which costs.",
+                "oneOf": [
+                  {
+                    "enum": [
+                      "solid"
+                    ]
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 24,
+                    "uniqueItems": true,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 254
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              "roles": {
+                "description": "the colors to snap to, 2 to 8 roles (nearest in OKLab); give this or ramp",
+                "default": [],
+                "type": "array",
+                "minItems": 0,
+                "maxItems": 8,
+                "items": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "sky-top",
+                        "sky-mid",
+                        "horizon",
+                        "glow",
+                        "sun",
+                        "sun-low",
+                        "haze",
+                        "far",
+                        "mid",
+                        "near",
+                        "ground",
+                        "accent",
+                        "accent-2",
+                        "ink",
+                        "star",
+                        "paper",
+                        "bg",
+                        "fg",
+                        "white",
+                        "black",
+                        "red",
+                        "green",
+                        "yellow",
+                        "blue",
+                        "magenta",
+                        "cyan"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "mix",
+                        "t"
+                      ],
+                      "properties": {
+                        "mix": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": {
+                            "enum": [
+                              "sky-top",
+                              "sky-mid",
+                              "horizon",
+                              "glow",
+                              "sun",
+                              "sun-low",
+                              "haze",
+                              "far",
+                              "mid",
+                              "near",
+                              "ground",
+                              "accent",
+                              "accent-2",
+                              "ink",
+                              "star",
+                              "paper",
+                              "bg",
+                              "fg",
+                              "white",
+                              "black",
+                              "red",
+                              "green",
+                              "yellow",
+                              "blue",
+                              "magenta",
+                              "cyan"
+                            ]
+                          }
+                        },
+                        "t": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "ramp": {
+                "description": "a ramp of 2 to 6 roles, first to last, quantized to steps tones along it by OKLab lightness; give this or roles",
+                "default": [],
+                "type": "array",
+                "minItems": 0,
+                "maxItems": 6,
+                "items": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "sky-top",
+                        "sky-mid",
+                        "horizon",
+                        "glow",
+                        "sun",
+                        "sun-low",
+                        "haze",
+                        "far",
+                        "mid",
+                        "near",
+                        "ground",
+                        "accent",
+                        "accent-2",
+                        "ink",
+                        "star",
+                        "paper",
+                        "bg",
+                        "fg",
+                        "white",
+                        "black",
+                        "red",
+                        "green",
+                        "yellow",
+                        "blue",
+                        "magenta",
+                        "cyan"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "mix",
+                        "t"
+                      ],
+                      "properties": {
+                        "mix": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": {
+                            "enum": [
+                              "sky-top",
+                              "sky-mid",
+                              "horizon",
+                              "glow",
+                              "sun",
+                              "sun-low",
+                              "haze",
+                              "far",
+                              "mid",
+                              "near",
+                              "ground",
+                              "accent",
+                              "accent-2",
+                              "ink",
+                              "star",
+                              "paper",
+                              "bg",
+                              "fg",
+                              "white",
+                              "black",
+                              "red",
+                              "green",
+                              "yellow",
+                              "blue",
+                              "magenta",
+                              "cyan"
+                            ]
+                          }
+                        },
+                        "t": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "steps": {
+                "description": "tones along the ramp, its ends included (ramp only)",
+                "default": 4,
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 16
+              },
+              "dither": {
+                "description": "the ordered dither between the two nearest colors: none (flat bands), bayer4, bayer8, ign (interleaved gradient noise) or blue (64 x 64 void-and-cluster)",
+                "default": "blue",
+                "enum": [
+                  "none",
+                  "bayer4",
+                  "bayer8",
+                  "ign",
+                  "blue"
+                ]
+              },
+              "cell": {
+                "description": "the dither's cell, design px (rounded to whole output px): 1 is fine, 2 to 4 a chunky print",
+                "default": 1,
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 16
+              },
+              "spread": {
+                "description": "how wide the dither is: 1 keeps each area's average color, 0 is the hard split (flat bands)",
+                "default": 1,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          }
+        ]
+      }
     }
   }
 }

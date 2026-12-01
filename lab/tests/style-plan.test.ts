@@ -127,9 +127,9 @@ describe("merging", () => {
 })
 
 describe("the registry", () => {
-  it("ships no stage yet; the fixtures are registered only here", () => {
-    expect(SHIPPED_STAGES).toEqual([])
-    expect(allStages().map((s) => s.type)).toEqual(FIXTURE_STAGES.map((s) => s.type))
+  it("registers the shipped stages, then the fixtures (registered only here)", () => {
+    expect(SHIPPED_STAGES.map((s) => s.type)).toContain("quantize")
+    expect(allStages().map((s) => s.type)).toEqual([...SHIPPED_STAGES, ...FIXTURE_STAGES].map((s) => s.type))
   })
   it("refuses a malformed definition", () => {
     const ok = { ...invert, type: "okay", example: { type: "okay" } }
@@ -146,7 +146,7 @@ describe("the registry", () => {
     const offOk = registerStage({ ...invert, type: "okay", example: { type: "okay" } })
     offOk()
     offOk()
-    expect(allStages().map((s) => s.type)).toEqual(FIXTURE_STAGES.map((s) => s.type))
+    expect(allStages().map((s) => s.type)).toEqual([...SHIPPED_STAGES, ...FIXTURE_STAGES].map((s) => s.type))
   })
   it("refuses a top-level name without the $ prefix, in a point-wise stage or a convolution pass", () => {
     const ok = { ...invert, type: "okay", example: { type: "okay" } }
@@ -271,8 +271,9 @@ describe("schema and catalog", () => {
     const s = sceneJsonSchema() as { properties: { style: { maxItems: number; items: { oneOf: { properties: Record<string, unknown> }[] } } } }
     expect(s.properties.style.maxItems).toBe(6)
     const branches = s.properties.style.items.oneOf
-    expect(branches).toHaveLength(FIXTURE_STAGES.length)
-    expect(Object.keys(branches[0]!.properties)).toEqual(["type", "note", "mix", "quiet", "region", "layers", "exceptLayers", "amount"])
+    expect(branches).toHaveLength(SHIPPED_STAGES.length + FIXTURE_STAGES.length)
+    const invertBranch = branches.find((b) => (b.properties.type as { const: string }).const === "invert")!
+    expect(Object.keys(invertBranch.properties)).toEqual(["type", "note", "mix", "quiet", "region", "layers", "exceptLayers", "amount"])
   })
   it("describes the chain and every stage with its class, params, cost and example", () => {
     const c = describeCatalog().styleChain

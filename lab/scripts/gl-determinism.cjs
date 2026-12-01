@@ -23,9 +23,9 @@
 //           stages, a two-pass box blur, a half-scale round trip, a region,
 //           seeded noise) appended, as `<scene> +chain`, and with a chain
 //           that reads the G-buffer (an outline from it and a layer scope),
-//           as `<scene> +ids`, whose resolved ID raster is hashed too. No
-//           shipped stage exists yet; this proves the runner itself is
-//           deterministic.
+//           as `<scene> +ids`, whose resolved ID raster is hashed too: the
+//           runner itself. A scene's own chain (Stipple dusk's quantize) is
+//           checked without the flag.
 //
 // Scenes default to every library scene (src/scenes/*.scene.json); a name
 // that is a look (../looks/<name>) checks that look's own scene. The browser

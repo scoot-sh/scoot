@@ -3,5 +3,6 @@
 // The order here is the catalog's order.
 
 import type { StageDef } from "../types.ts"
+import { quantize } from "./quantize.ts"
 
-export const SHIPPED_STAGES: readonly StageDef[] = []
+export const SHIPPED_STAGES: readonly StageDef[] = [quantize]
