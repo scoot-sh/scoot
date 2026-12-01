@@ -38,7 +38,8 @@ A Rust renderer for the scene spec, in a crate `scoot-look` can call (or a
   `scoot-look validate`).
 - The shader programs and terrain3d as CPU code: the programs are a curated
   list of small fragment shaders (`lab/src/wallpaper/gl/programs.ts`) and the
-  terrain a heightfield (`terrain.ts`), so each ports as a per-pixel loop
+  terrain a heightfield (`terrain.ts`; dunes, mesas and snowfield in
+  `shapes.ts`), so each ports as a per-pixel loop
   (rayon over rows) and a small triangle rasterizer. Byte parity with
   SwiftShader is not the goal; a tolerance test against the lab's bakes is.
 - The filter layers (duotone, pixelate, outline, `lab/src/wallpaper/filters.ts`)

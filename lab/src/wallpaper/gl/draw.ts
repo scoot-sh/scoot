@@ -35,7 +35,7 @@ export const BITMAP_QUALITY = 0.95
 let renderer: WebGLRenderer | null = null
 let lost = false
 const shaderMaterials = new Map<Program, RawShaderMaterial>()
-// By variant: facets, and whether it is a golden or blue hour's lit shader.
+// By variant: facets, whether it is a golden or blue hour's lit shader, and the shape's coloring.
 const terrainMaterials = new Map<string, RawShaderMaterial>()
 let triangle: BufferGeometry | null = null
 // Programs drawn once already (their pipeline is compiled), by kind and variant.
@@ -189,7 +189,36 @@ float lines(vec2 x, float width) {
 }
 `
 
-const TERRAIN_FRAGMENT = (facets: boolean) => `${facets ? "#define FACETS\n" : ""}${PRELUDE}
+/**
+ * A shape's own coloring, a define on top of the land's ramp (none for
+ * mountains and dunes, whose shaders are the original source): STRATA for
+ * mesas with strata (bands of color up the cliffs), DRIFT for a snowfield.
+ */
+type ShapeVariant = "" | "STRATA" | "DRIFT"
+const shapeVariant = (job: TerrainJob): ShapeVariant =>
+  job.shape?.kind === "mesas" && job.shape.strata > 0 ? "STRATA" : job.shape?.kind === "snowfield" ? "DRIFT" : ""
+
+// After the ramp and the mountains' snow line: n, ht, slope and base are set.
+const SHAPE_GLSL = `#ifdef STRATA
+  // Mesas: bands by height, each its own tone between low and high, the
+  // palest turning toward line; one pixel of blend where bands meet, so
+  // they never alias. Full on the cliffs, a hint on the benches and caps.
+  float sb = ht * uStrata;
+  float i0 = floor(sb);
+  float tone = mix(hash01(ivec2(int(i0), 4111)), hash01(ivec2(int(i0) + 1, 4111)), smoothstep(1.0 - max(fwidth(sb), 1e-4), 1.0, sb - i0));
+  vec3 band = mix(mix(uLow, uHigh, tone), uLine, 0.7 * smoothstep(0.72, 0.9, tone));
+  base = mix(base, band, 0.8 * mix(0.3, 1.0, smoothstep(0.12, 0.4, slope)));
+#endif
+#ifdef DRIFT
+  // Snowfield: snow on every gentle slope, the hollows partway toward low, steep scarps toward high.
+  base = mix(mix(uSnow, uLow, 0.6 * (1.0 - smoothstep(0.0, 0.5, ht))), uHigh, smoothstep(0.35, 0.6, slope));
+#endif
+`
+const defines = (facets: boolean, shape: ShapeVariant) => `${facets ? "#define FACETS\n" : ""}${shape ? `#define ${shape}\n` : ""}`
+/** The shape's lines: none for mountains and dunes, so their shaders are the original source. */
+const shapeGlsl = (shape: ShapeVariant) => (shape ? SHAPE_GLSL : "")
+
+const TERRAIN_FRAGMENT = (facets: boolean, shape: ShapeVariant) => `${defines(facets, shape)}${PRELUDE}
 uniform vec3 uLow;
 uniform vec3 uHigh;
 uniform vec3 uSnow;
@@ -205,7 +234,7 @@ uniform float uLineWidth;
 uniform float uOpacity;
 uniform vec3 uLightDir;
 uniform int uStyle;
-in vec3 vWorld;
+${shape === "STRATA" ? "uniform float uStrata;\n" : ""}in vec3 vWorld;
 in vec3 vNormal;
 in float vDist;
 out vec4 outColor;
@@ -222,7 +251,7 @@ void main() {
   vec3 base = mix(uLow, uHigh, smoothstep(0.0, 1.0, ht));
   float slope = 1.0 - n.y;
   if (uHasSnow > 0.5) base = mix(base, uSnow, smoothstep(0.5, 0.72, ht) * (1.0 - smoothstep(0.3, 0.55, slope)));
-  float diff = max(dot(n, uLightDir), 0.0);
+${shapeGlsl(shape)}  float diff = max(dot(n, uLightDir), 0.0);
   vec3 c = base * mix(vec3(0.42), vec3(0.3) + 0.9 * uLit, diff);
   if (uStyle == 1) {
     // Wireframe: a world-aligned grid, lit like a neon trace over a dim fill.
@@ -266,7 +295,7 @@ void main() {
 }
 `
 
-const TERRAIN_FRAGMENT_LIT = (facets: boolean) => `${facets ? "#define FACETS\n" : ""}${PRELUDE}
+const TERRAIN_FRAGMENT_LIT = (facets: boolean, shape: ShapeVariant) => `${defines(facets, shape)}${PRELUDE}
 uniform vec3 uLow;
 uniform vec3 uHigh;
 uniform vec3 uSnow;
@@ -293,7 +322,7 @@ uniform float uKeyLine;
 uniform float uFogHeight;
 uniform float uFogSun;
 uniform vec3 uCam;
-in vec3 vWorld;
+${shape === "STRATA" ? "uniform float uStrata;\n" : ""}in vec3 vWorld;
 in vec3 vNormal;
 in float vDist;
 in float vShadow;
@@ -324,7 +353,7 @@ void main() {
   vec3 base = mix(uLow, uHigh, smoothstep(0.0, 1.0, ht));
   float slope = 1.0 - n.y;
   if (uHasSnow > 0.5) base = mix(base, uSnow, smoothstep(0.5, 0.72, ht) * (1.0 - smoothstep(0.3, 0.55, slope)));
-  // Key: the baked cast shadow, and below keyLine the sun has set. Each
+${shapeGlsl(shape)}  // Key: the baked cast shadow, and below keyLine the sun has set. Each
   // channel falls off at its own rate, so a shadow's edge runs warm.
   float sh = mix(1.0, clamp(vShadow, 0.0, 1.0), uShadows);
   if (uKeyLine > 0.0) sh *= smoothstep(uKeyLine, min(uKeyLine + 0.1, 1.0), ht);
@@ -368,15 +397,19 @@ void main() {
 const TERRAIN_UNIFORMS = ["uSeed", "uLow", "uHigh", "uSnow", "uHasSnow", "uLine", "uLit", "uFog", "uFogD", "uTop", "uDepth", "uGrid", "uLineWidth", "uOpacity", "uLightDir", "uStyle"]
 const TERRAIN_LIT_UNIFORMS = [...TERRAIN_UNIFORMS.filter((k) => k !== "uLit"), "uKey", "uFill", "uBounce", "uBounceDir", "uSunGlow", "uKeyStrength", "uPenumbra", "uShadows", "uKeyLine", "uFogHeight", "uFogSun", "uCam"]
 
-function terrainMaterial(facets: boolean, lit: boolean): RawShaderMaterial {
-  const variant = `${facets}:${lit}`
+/** A terrain material's variant: facets, the lit hours' shader, and the shape's coloring. */
+const terrainVariant = (job: TerrainJob) => `${job.facets}:${!!job.light}:${shapeVariant(job)}`
+
+function terrainMaterial(facets: boolean, lit: boolean, shape: ShapeVariant): RawShaderMaterial {
+  const variant = `${facets}:${lit}:${shape}`
   let m = terrainMaterials.get(variant)
   if (!m) {
     const uniforms: Record<string, IUniform> = {}
     for (const k of lit ? TERRAIN_LIT_UNIFORMS : TERRAIN_UNIFORMS) uniforms[k] = { value: 0 }
+    if (shape === "STRATA") uniforms.uStrata = { value: 0 }
     m = lit
-      ? new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: TERRAIN_VERTEX_LIT, fragmentShader: TERRAIN_FRAGMENT_LIT(facets), uniforms, depthTest: true, depthWrite: true })
-      : new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: TERRAIN_VERTEX, fragmentShader: TERRAIN_FRAGMENT(facets), uniforms, depthTest: true, depthWrite: true })
+      ? new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: TERRAIN_VERTEX_LIT, fragmentShader: TERRAIN_FRAGMENT_LIT(facets, shape), uniforms, depthTest: true, depthWrite: true })
+      : new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: TERRAIN_VERTEX, fragmentShader: TERRAIN_FRAGMENT(facets, shape), uniforms, depthTest: true, depthWrite: true })
     terrainMaterials.set(variant, m)
   }
   return m
@@ -391,7 +424,8 @@ function drawTerrain(r: WebGLRenderer, job: TerrainJob) {
     geometry.computeVertexNormals()
     const light = job.light
     if (light) geometry.setAttribute("shadow", new BufferAttribute(mesh.shadow ?? new Float32Array(mesh.positions.length / 3).fill(1), 1))
-    const m = terrainMaterial(job.facets, !!light)
+    const shape = shapeVariant(job)
+    const m = terrainMaterial(job.facets, !!light, shape)
     const u = m.uniforms
     const set = (k: string, v: unknown) => (u[k]!.value = v)
     const az = (job.azimuth * Math.PI) / 180
@@ -414,6 +448,7 @@ function drawTerrain(r: WebGLRenderer, job: TerrainJob) {
     set("uOpacity", job.opacity)
     set("uLightDir", new Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).normalize())
     set("uStyle", job.style === "wireframe" ? 1 : job.style === "contour" ? 2 : 0)
+    if (shape === "STRATA" && job.shape?.kind === "mesas") set("uStrata", job.shape.strata)
     if (light) {
       set("uKey", lightHue(light.key))
       set("uFill", lightHue(light.fill))
@@ -472,7 +507,7 @@ export function drawJobSync(job: GlJob): { canvas: HTMLCanvasElement; ms: number
   const max = r.capabilities.maxTextureSize
   if (job.w > max || job.h > max) throw new Error(`${job.w}x${job.h} is larger than this WebGL's ${max} px limit`)
   let compileMs = 0
-  const variant = job.kind === "shader" ? `shader:${job.program}` : `terrain:${job.facets}:${!!job.light}`
+  const variant = job.kind === "shader" ? `shader:${job.program}` : `terrain:${terrainVariant(job)}`
   if (!warmed.has(variant)) {
     const t = performance.now()
     drawAt(r, job.kind === "shader" ? { ...job, w: 4, h: 4 } : { ...job, w: 4, h: 4, detail: 2 })

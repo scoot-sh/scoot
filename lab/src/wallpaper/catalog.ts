@@ -67,6 +67,13 @@ export type ParamDef = (
    * is then only the value one common case gives (the schema omits it).
    */
   absent?: string
+  /**
+   * Set: the value filled in when the spec leaves the param out, from the
+   * params the spec named (validated already), instead of `default`. The
+   * filled value is written into the normalized spec like any default, so
+   * validating it again keeps it. `default` is what most layers get.
+   */
+  defaultFrom?: (named: Params) => unknown
 }
 
 export type Params = Record<string, unknown>

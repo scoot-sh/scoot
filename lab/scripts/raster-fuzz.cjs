@@ -122,6 +122,22 @@
 // terrain_blue_270 0.43, terrain_golden_longsun_far 0.36, day's
 // terrain_steep3_212 0.39 (longsun at detail 300 is now refused, so it
 // is checked at 285: 0.38).
+// terrain3d shapes (2026-12-01, 4 vCPU container, load 2.0-2.7, headless
+// Chromium on SwiftShader; blobs8 585-663 ms raw), COST unchanged: the
+// shapes' meshes build faster than mountains' (Node, median of 25 at
+// detail 240-260: dunes 16 ms, mesas 25, snowfield 11, mountains 25-26),
+// and mesas' cliffs are priced by the steepness term on their caps (amp /
+// (0.6 scale)). GL=shapes N=40 SEED=3: median 0.29, p90 0.44, max 0.49;
+// GL=shapes N=60 SEED=9: median 0.29, p90 0.41, max 0.52 (mesas, amp 33
+// over scale 40 under a low, narrow camera); by shape over both runs, max
+// mesas 0.52, dunes 0.49, snowfield 0.39. Fixed cases (two runs):
+// terrain_dunes_sharp 0.21-0.23, terrain_dunes_low 0.34, terrain_dunes_golden
+// 0.26-0.29, terrain_mesas_cliffs 0.33, terrain_mesas_low 0.21-0.31,
+// terrain_mesas_flat_steep 0.31-0.32, terrain_snow_golden 0.34-0.36,
+// terrain_snow_low 0.30-0.32, scene_dune_sea 0.33-0.36, scene_mesa_dusk
+// 0.44-0.48, scene_snowfield 0.32-0.34, against mountains'
+// terrain_steep3_212 0.39-0.40 and terrain_golden_270 0.45-0.47 in the
+// same runs.
 // What the fit changed, worst offender first: the earlier model costed only
 // blurs (pattern masks, sun bands, mist gradients and glows were free); then
 // aurora rays overlap (costed by their own area, not the curtain's box: 1.42
@@ -154,6 +170,9 @@ const STYLE_TYPES = ["fill", "emblem", "linework", "duotone", "pixelate", "outli
 // GL=light: the same search under golden and blue hours (the shadow bake's
 // march and the lit shader), with the sun anywhere.
 const GL_LIGHT = process.env.GL === "light"
+// GL=shapes: the same search over dunes, mesas and snowfield, each shape
+// param at an extreme or anywhere, under any hour.
+const GL_SHAPES = process.env.GL === "shapes"
 
 const rep = (n, f) => Array.from({ length: n }, (_, i) => f(i))
 const W = { type: "water", y: 0.3, mirror: 1, ripple: 2 }
@@ -230,6 +249,21 @@ const FIXED = {
   terrain_golden_longsun_far: { version: 1, layers: [{ type: "terrain3d", detail: 280, octaves: 4, ridged: 0, amp: 0.5, azimuth: 0, elevation: 45, depth: 200, plains: 0, hour: "golden" }] },
   terrain_golden_steep: { version: 1, layers: [{ type: "terrain3d", octaves: 8, ridged: 1, valley: 0, scale: 8, amp: 20, detail: 190, height: 0.1, fov: 20, depth: 200, horizon: 0.5, plains: 0, hour: "golden", elevation: 2 }] },
   terrain_golden_wire: { version: 1, layers: [{ type: "terrain3d", detail: 250, octaves: 8, ridged: 1, style: "wireframe", grid: 0.2, lineWidth: 4, hour: "golden", fogHeight: 1, fogSun: 1 }] },
+  // terrain3d shapes at the highest detail the budget allows: dunes'
+  // sharpest, shortest crests (steepness by wavelength), mesas' sheer
+  // cliffs and capped plateaus under a low camera, a snowfield under a
+  // long sun; and the three library shape scenes' terrains.
+  terrain_dunes_sharp: { version: 1, layers: [{ type: "terrain3d", shape: "dunes", octaves: 8, wavelength: 2, crest: 1, amp: 3, detail: 285 }] },
+  terrain_dunes_low: { version: 1, layers: [{ type: "terrain3d", shape: "dunes", octaves: 8, wavelength: 4, crest: 1, amp: 4, height: 0.1, fov: 20, depth: 200, horizon: 0.5, plains: 0, valley: 0, detail: 330 }] },
+  terrain_dunes_golden: { version: 1, layers: [{ type: "terrain3d", shape: "dunes", octaves: 8, wavelength: 6, amp: 3, hour: "golden", elevation: 3, azimuth: 90, detail: 280 }] },
+  terrain_mesas_cliffs: { version: 1, layers: [{ type: "terrain3d", shape: "mesas", octaves: 8, ridged: 1, terraces: 12, ledge: 0.05, cap: 0.1, strata: 24, hour: "golden", detail: 240 }] },
+  terrain_mesas_low: { version: 1, layers: [{ type: "terrain3d", shape: "mesas", octaves: 8, ridged: 1, valley: 0, scale: 8, amp: 12, height: 0.1, fov: 20, depth: 200, horizon: 0.5, plains: 0, terraces: 12, ledge: 0.05, cap: 0.2, detail: 210 }] },
+  terrain_mesas_flat_steep: { version: 1, layers: [{ type: "terrain3d", shape: "mesas", octaves: 8, ridged: 1, valley: 0, scale: 2, amp: 2, height: 0.1, depth: 25, fov: 20, horizon: 1.5, plains: 1, terraces: 12, ledge: 0.05, cap: 0.1, strata: 24, detail: 260 }] },
+  terrain_snow_golden: { version: 1, layers: [{ type: "terrain3d", shape: "snowfield", octaves: 8, amp: 4, hour: "golden", elevation: 3, detail: 280 }] },
+  terrain_snow_low: { version: 1, layers: [{ type: "terrain3d", shape: "snowfield", octaves: 8, amp: 8, scale: 8, height: 0.1, fov: 20, depth: 200, horizon: 0.5, plains: 0, valley: 0, hour: "blue", detail: 255 }] },
+  scene_dune_sea: JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../src/scenes/dune-sea.scene.json"), "utf8")),
+  scene_mesa_dusk: JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../src/scenes/mesa-dusk.scene.json"), "utf8")),
+  scene_snowfield: JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../src/scenes/snowfield.scene.json"), "utf8")),
   mesh6_terrain: { version: 1, layers: [{ type: "shader", program: "mesh", octaves: 1 }, { type: "terrain3d", detail: 300, octaves: 5 }] },
   shader2_w2: { version: 1, layers: [{ type: "shader", program: "mesh", octaves: 1 }, { type: "shader", program: "mesh", octaves: 1, opacity: 0.5 }, W, W] },
   // Filter layers (duotone, pixelate, outline: each wraps everything below
@@ -344,7 +378,7 @@ async function pageSetup() {
 }
 
 // Random valid specs, generated in the page from the live catalog.
-async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, light]) {
+async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, light, shapes]) {
   const { S, K, roles } = window.__fuzz
   let a = seed >>> 0
   const rnd = () => {
@@ -402,7 +436,7 @@ async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, li
   const water = () => ({ type: "water", y: pick([0, 0.3, "horizon", 0.9]), mirror: rnd() < 0.85 ? 1 : 0, ripple: pick([2, 2, 9, 40]) })
   const valid = (layers) => S.validateSpec({ version: 1, seed: 1, layers }).spec !== null
   const out = []
-  if (framing || light) {
+  if (framing || light || shapes) {
     const valid1 = (l) => S.validateSpec({ version: 1, seed: 1, layers: [l] }).spec !== null
     while (out.length < n) {
       const l = {
@@ -429,6 +463,18 @@ async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, li
         l.elevation = pick([0, 2, 5, 12, 30, 60, 90])
         if (rnd() < 0.5) l.fogHeight = pick([0, 1])
         if (rnd() < 0.3) l.keyLine = pick([0, 0.95])
+      }
+      if (shapes) {
+        l.shape = pick(["dunes", "mesas", "snowfield"])
+        const prim = K.PRIMITIVE_BY_TYPE.get("terrain3d")
+        const own = { dunes: ["wind", "wavelength", "crest"], mesas: ["terraces", "ledge", "cap", "strata"], snowfield: ["wind"] }[l.shape]
+        for (const k of own) if (rnd() < 0.8) l[k] = value(prim.params[k])
+        const hour = pick(["day", "golden", "blue"])
+        if (hour !== "day") {
+          l.hour = hour
+          l.azimuth = pick([-180, -90, -40, 0, 25, 90, 180])
+          l.elevation = pick([0, 2, 5, 12, 30, 60, 90])
+        }
       }
       while (!valid1(l) && l.detail > 40) l.detail -= 20
       if (!valid1(l)) continue
@@ -559,7 +605,7 @@ async function main() {
     console.log(`  ${name.padEnd(22)} valid    raster ${r.raster}  raw ${Math.round(r.ms)} ms  ratio ${ratio.toFixed(2)}`)
   }
 
-  const specs = await page.evaluate(pageGenerate, [N, SEED, GL_ONLY, GL_FRAMING, STYLE_ONLY, STYLE_TYPES, GL_LIGHT])
+  const specs = await page.evaluate(pageGenerate, [N, SEED, GL_ONLY, GL_FRAMING, STYLE_ONLY, STYLE_TYPES, GL_LIGHT, GL_SHAPES])
   console.log(`\n${specs.length} random valid specs`)
   const samples = []
   for (let i = 0; i < specs.length; i++) {

@@ -1,0 +1,134 @@
+{
+  "version": 1,
+  "name": "Mesa dusk",
+  "description": "Flat-topped mesas in 3D at dusk: banded cliffs step down to a valley that runs to the setting sun, haze pooling on the floor.",
+  "seed": 21,
+  "grain": 0.05,
+  "horizon": 0.64,
+  "layers": [
+    {
+      "type": "sky",
+      "stops": [
+        [
+          0,
+          {
+            "mix": [
+              "blue",
+              "sky-mid"
+            ],
+            "t": 0.55
+          }
+        ],
+        [
+          0.38,
+          {
+            "mix": [
+              "magenta",
+              "horizon"
+            ],
+            "t": 0.6
+          }
+        ],
+        [
+          0.72,
+          "glow"
+        ],
+        [
+          1,
+          {
+            "mix": [
+              "yellow",
+              "glow"
+            ],
+            "t": 0.45
+          }
+        ]
+      ]
+    },
+    {
+      "type": "stars",
+      "count": 90,
+      "top": "bar",
+      "bottom": 0.3,
+      "size": 1.3
+    },
+    {
+      "type": "glow",
+      "x": "focus",
+      "y": "horizon",
+      "rx": 900,
+      "ry": 360,
+      "color": {
+        "mix": [
+          "yellow",
+          "white"
+        ],
+        "t": 0.3
+      },
+      "opacity": 0.45
+    },
+    {
+      "type": "sun",
+      "x": "focus",
+      "y": {
+        "at": "horizon",
+        "d": -0.075
+      },
+      "r": 140,
+      "top": {
+        "mix": [
+          "white",
+          "yellow"
+        ],
+        "t": 0.25
+      },
+      "bottom": {
+        "mix": [
+          "glow",
+          "white"
+        ],
+        "t": 0.3
+      },
+      "halo": 2.2,
+      "haloColor": "white",
+      "haloOpacity": 0.25
+    },
+    {
+      "type": "terrain3d",
+      "style": "solid",
+      "shape": "mesas",
+      "hour": "golden",
+      "amp": 6,
+      "scale": 14,
+      "octaves": 4,
+      "ridged": 0,
+      "terraces": 3,
+      "ledge": 0.25,
+      "cap": 0.3,
+      "strata": 9,
+      "plains": 0.95,
+      "valley": 0.9,
+      "low": {
+        "mix": [
+          "ground",
+          "far"
+        ],
+        "t": 0.3
+      },
+      "high": {
+        "mix": [
+          "far",
+          "accent"
+        ],
+        "t": 0.35
+      },
+      "line": "glow",
+      "fogColor": "glow",
+      "fog": 0.4,
+      "azimuth": 55,
+      "elevation": 9,
+      "detail": 270,
+      "height": 2
+    }
+  ]
+}

@@ -4,10 +4,13 @@
 // the lit shader, as an overflowing height-fog term once drew every land
 // pixel of low land under a high camera, renders black). Each case is drawn
 // under afterglow and linen, on SwiftShader as the bake draws it.
+// Every case runs under every shape (mountains, dunes, mesas, snowfield),
+// and each shape adds its own extremes.
 // Not run in CI (it needs a browser); run it after touching the lit
-// terrain shader (src/wallpaper/gl/draw.ts, fog.ts, light.ts).
+// terrain shader or the shapes (src/wallpaper/gl/draw.ts, fog.ts, light.ts,
+// shapes.ts, terrain.ts).
 //
-//   NODE_PATH=/path/to/node_modules node scripts/terrain-light-check.cjs [--size 960x540]
+//   NODE_PATH=/path/to/node_modules node scripts/terrain-light-check.cjs [--size 960x540] [--shapes dunes,mesas]
 //
 // Prints each case's opaque (land) pixels and the share of them that are
 // near-black (r + g + b under 6), and exits 1 when a case draws no land or
@@ -42,10 +45,31 @@ const CASES = {
   facets_contour: { style: "contour", facets: true, amp: 0.3, height: 6 },
 }
 
+// Each shape's own extremes, on top of CASES.
+const SHAPE_CASES = {
+  mountains: {},
+  dunes: {
+    dunes_low: { amp: 2.5 },
+    dunes_sharp: { amp: 6, wavelength: 2, crest: 1, wind: -180 },
+    dunes_broad: { amp: 3, wavelength: 40, crest: 0, wind: 90 },
+  },
+  mesas: {
+    mesas_steep: { terraces: 12, ledge: 0.05, cap: 0.1, strata: 24 },
+    mesas_one: { terraces: 1, ledge: 1, cap: 1, strata: 0 },
+    mesas_scene: { amp: 5, scale: 10, octaves: 4, ridged: 0, terraces: 3, cap: 0.3, plains: 0.95, valley: 0.9, height: 2 },
+  },
+  snowfield: {
+    snow_low: { amp: 3, snow: "paper", low: "blue" },
+    snow_wind: { amp: 5, wind: -90, snow: "none" },
+  },
+}
+
 async function main() {
   const args = process.argv.slice(2)
   const i = args.indexOf("--size")
   const [w, h] = (i >= 0 ? args[i + 1] : "960x540").split("x").map(Number)
+  const si = args.indexOf("--shapes")
+  const shapes = si >= 0 ? args[si + 1].split(",") : Object.keys(SHAPE_CASES)
   const { parse } = require("smol-toml")
   const { validateSpec } = await import("../src/wallpaper/spec.ts")
   const { renderSpec, defaultGeometry } = await import("../src/wallpaper/render.ts")
@@ -57,10 +81,18 @@ async function main() {
     await page.addScriptTag({ content: await glBundle() })
     for (const look of ["afterglow", "linen"]) {
       const pal = paletteOf(derivePalette, parse(fs.readFileSync(path.join(LOOKS, look, "look.toml"), "utf8")))
+      for (const shape of shapes)
       for (const hour of ["golden", "blue"])
-        for (const [name, params] of Object.entries(CASES)) {
-          const v = validateSpec({ version: 1, seed: 21, layers: [{ type: "terrain3d", hour, detail: 120, ...params }] })
-          if (!v.spec) throw new Error(`${name}: ${v.errors.join("; ")}`)
+        for (const [name, params] of Object.entries({ ...CASES, ...SHAPE_CASES[shape] })) {
+          const v = validateSpec({ version: 1, seed: 21, layers: [{ type: "terrain3d", shape, hour, detail: 120, ...params }] })
+          // A case the raster budget refuses for a shape (dunes price
+          // steepness by wavelength, mesas by their caps) cannot reach the
+          // bake: listed, not drawn. Any other refusal is a failure.
+          if (!v.spec && shape !== "mountains" && v.errors.length === 1 && v.errors[0].includes("too slow to rasterize")) {
+            console.log(`skip  ${look.padEnd(9)} ${shape.padEnd(9)} ${hour.padEnd(6)} ${name.padEnd(15)} refused: raster ${v.raster}`)
+            continue
+          }
+          if (!v.spec) throw new Error(`${shape} ${name}: ${v.errors.join("; ")}`)
           const job = renderSpec(v.spec, pal, defaultGeometry(1920, 1080), { w, h }).gl.jobs[0]
           const r = await page.evaluate((j) => {
             const px = window.scootGl.jobPixels(j)
@@ -76,7 +108,7 @@ async function main() {
           const share = r.land ? r.black / r.land : 0
           const ok = r.land > 0 && share <= MAX_BLACK
           if (!ok) bad++
-          console.log(`${ok ? "ok  " : "FAIL"}  ${look.padEnd(9)} ${hour.padEnd(6)} ${name.padEnd(15)} land ${String(r.land).padStart(7)} px, near-black ${(share * 100).toFixed(1)}%`)
+          console.log(`${ok ? "ok  " : "FAIL"}  ${look.padEnd(9)} ${shape.padEnd(9)} ${hour.padEnd(6)} ${name.padEnd(15)} land ${String(r.land).padStart(7)} px, near-black ${(share * 100).toFixed(1)}%`)
         }
     }
   } finally {

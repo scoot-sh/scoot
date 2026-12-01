@@ -9,6 +9,7 @@
 
 import { sceneHash } from "../grain.ts"
 import type { TerrainLight } from "./light.ts"
+import type { TerrainShape } from "./shapes.ts"
 
 /** The output a job draws at: design space (W x H) mapped onto w x h px. */
 export interface GlFrame {
@@ -79,6 +80,8 @@ export interface TerrainJob extends GlFrame {
   opacity: number
   /** A golden or blue hour's light; absent for day (the original one-light shading). */
   light?: TerrainLight
+  /** Dunes, mesas or snowfield, with their params; absent for mountains (the original land). */
+  shape?: TerrainShape
 }
 
 export type GlJob = ShaderJob | TerrainJob

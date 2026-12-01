@@ -5,6 +5,9 @@
 // far away (about even in screen space). draw.ts hands the arrays to
 // three.js; nothing here touches the DOM.
 //
+// A shape other than mountains (shapes.ts: dunes, mesas, snowfield) swaps
+// the height at each vertex; the grid, plains and valley stay the same.
+//
 // A golden or blue hour also bakes the key light's cast shadow per vertex
 // (horizonShadow): a march over the height grid toward the sun.
 //
@@ -14,6 +17,7 @@
 
 import { rng } from "../svg.ts"
 import type { TerrainJob } from "./jobs.ts"
+import { shapeHeight, type Row } from "./shapes.ts"
 
 /** A seeded 2D gradient noise in about -1..1. */
 export function gradientNoise(seed: number): (x: number, y: number) => number {
@@ -114,6 +118,14 @@ export function terrainMesh(job: TerrainJob): TerrainMesh {
     }
     return s / norm
   }
+  // The mountains' field at (sx, sz), in feature-size units: mesas terrace it.
+  const land = (sx: number, sz: number) => {
+    const base = fbm(sx, sz, noise, false)
+    const sharp = job.ridged > 0 ? fbm(sx * 0.9 + 31.7, sz * 0.9 + 11.3, ridge, true) : 0
+    return base + (sharp - base) * job.ridged
+  }
+  const shaped = job.shape ? shapeHeight(job.shape, job, land, gradientNoise) : null
+  const row: Row = { dist: 0, spacing: 0, rise: 0, carve: 0 }
   const near = NEAR
   const tanHalf = Math.tan(half)
   const positions = new Float32Array((n + 1) * (n + 1) * 3)
@@ -127,15 +139,23 @@ export function terrainMesh(job: TerrainJob): TerrainMesh {
     const vx = valleyNdc * dist * tanHalf
     const vw = 0.22 * dist * tanHalf + job.scale * 0.35
     const rise = 1 - job.plains * (1 - smoothstep(0, job.depth * 0.55, dist))
+    if (shaped) {
+      row.dist = dist
+      // The larger of the step to the next row and to the next column.
+      row.spacing = Math.max(((job.depth - near) * (2 * t + 1 / n)) / n, (2 * halfW) / n)
+      row.rise = rise
+    }
     for (let c = 0; c <= n; c++) {
       const x = -halfW + (2 * halfW * c) / n
-      const sx = x / job.scale
-      const sz = z / job.scale
-      const base = fbm(sx, sz, noise, false)
-      const sharp = job.ridged > 0 ? fbm(sx * 0.9 + 31.7, sz * 0.9 + 11.3, ridge, true) : 0
-      const m = base + (sharp - base) * job.ridged
       const carve = 1 - job.valley * Math.exp(-(((x - vx) / vw) ** 2))
-      const h = job.amp * Math.max(0, m) ** 1.6 * rise * carve
+      let h: number
+      if (shaped) {
+        row.carve = carve
+        h = shaped(x, z, row)
+      } else {
+        // Mountains: the original land, the same arithmetic as before shapes existed.
+        h = job.amp * Math.max(0, land(x / job.scale, z / job.scale)) ** 1.6 * rise * carve
+      }
       positions[k++] = x
       positions[k++] = h
       positions[k++] = z

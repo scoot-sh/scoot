@@ -16,6 +16,7 @@ import type { ColorRef } from "../palette.ts"
 import type { ShaderJob, TerrainJob } from "./jobs.ts"
 import { PROGRAM_EVALS, PROGRAM_HELP, PROGRAMS, type Program } from "./programs.ts"
 import { checkLight, HOUR_LIGHT, HOURS, presetNote, resolveLight, type HourLight } from "./light.ts"
+import { checkShape, resolveShape, SHAPE_AMP, SHAPE_PARAMS, SHAPES, shapeNoiseEvals, shapeNote, type Shape, type ShapeParam } from "./shapes.ts"
 
 const num = (min: number, max: number, d: number, help: string): ParamDef => ({ kind: "number", min, max, default: d, help })
 const int = (min: number, max: number, d: number, help: string): ParamDef => ({ kind: "int", min, max, default: d, help })
@@ -35,7 +36,28 @@ export function shaderEvals(p: Params): number {
  * the default's draw (amp 9, scale 14); one measurement drew 6.5 times.
  */
 export function terrainOverdraw(p: Params): number {
-  return 1 + COST.terrainSteep * Math.max(0, N(p.amp) / N(p.scale) - 0.7)
+  return 1 + COST.terrainSteep * Math.max(0, terrainSteepness(p) - 0.7)
+}
+
+/** A terrain's shape (left out: mountains). */
+export const terrainShape = (p: Params): Shape => (p.shape ?? "mountains") as Shape
+
+/**
+ * How steep a terrain's land stands, as height over feature size: amp /
+ * scale for mountains and snowfield. Mesas' caps stand at amp (a mountain's
+ * peaks reach about 0.6 of it), so their land is amp / scale over 0.6.
+ * Dunes' feature is the wavelength between crests.
+ */
+export function terrainSteepness(p: Params): number {
+  const amp = N(p.amp)
+  switch (terrainShape(p)) {
+    case "dunes":
+      return amp / N(p.wavelength ?? SHAPE_PARAMS.wavelength.default)
+    case "mesas":
+      return amp / N(p.scale) / 0.6
+    default:
+      return amp / N(p.scale)
+  }
 }
 
 /**
@@ -61,6 +83,8 @@ export function terrainShadowed(p: Params): boolean {
 /** A light param left out of the normalized spec: its hour decides it. */
 const lightNum = (k: keyof HourLight, min: number, max: number, help: string): ParamDef => ({ kind: "number", min, max, default: HOUR_LIGHT.golden[k] as number, help, absent: presetNote(k) })
 const lightColor = (k: keyof HourLight, help: string): ParamDef => ({ kind: "color", default: HOUR_LIGHT.golden[k] as ColorRef, help, absent: presetNote(k) })
+/** A shape param left out of the normalized spec: its default applies, and only its shapes take it. */
+const shapeNum = (k: ShapeParam, kind: "number" | "int", min: number, max: number, help: string): ParamDef => ({ kind, min, max, default: SHAPE_PARAMS[k].default, help, absent: shapeNote(k) })
 
 /** Embed a bitmap (or nothing yet) in the layer's place. */
 function embed(e: Env, url: string | null): string {
@@ -127,7 +151,7 @@ export const GL_PRIMITIVES: Primitive[] = [
   },
   {
     type: "terrain3d",
-    help: "A 3D heightfield seen from a low camera (three.js): seeded ridged noise flattened into plains near the camera and carved into a valley toward a point on screen, shaded solid, as a wireframe grid or with contour lines, lit from one side and fading into fog at the horizon. Its sky is transparent, so the layers before it show above the land. Drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 2 GL layers.",
+    help: "A 3D heightfield seen from a low camera (three.js): seeded land (mountains of ridged noise, dunes, mesas or a snowfield) flattened into plains near the camera and carved into a valley toward a point on screen, shaded solid, as a wireframe grid or with contour lines, lit from one side and fading into fog at the horizon. Its sky is transparent, so the layers before it show above the land. Drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 2 GL layers.",
     cost: "expensive",
     gl: true,
     params: {
@@ -136,10 +160,27 @@ export const GL_PRIMITIVES: Primitive[] = [
       fov: num(20, 100, 55, "vertical field of view, degrees"),
       height: num(0.1, 20, 1.6, "camera height above the ground in front of it"),
       depth: num(10, 200, 70, "how far the land reaches"),
-      amp: num(0, 40, 9, "mountain height"),
-      scale: num(2, 80, 14, "feature size (larger: broader mountains)"),
-      octaves: int(1, 8, 5, "detail"),
-      ridged: num(0, 1, 0.6, "0 rolling hills .. 1 sharp ridges"),
+      shape: {
+        kind: "enum",
+        options: SHAPES,
+        default: "mountains",
+        help: "the land. mountains: ridged noise. dunes: crests across the wind with steep slip faces, bent into crescents. mesas: flat caps over terraced cliffs, banded into strata. snowfield: a smooth, wind-smoothed plateau with snow on every gentle slope",
+        absent: "left out: mountains",
+      },
+      amp: {
+        ...num(0, 40, 9, "land height (mesas: the caps' height; dunes: the tallest crest, keep wavelength above about 5 times it). Left out: 9, dunes 1.8, snowfield 3.5"),
+        defaultFrom: (named) => SHAPE_AMP[terrainShape(named)],
+      },
+      scale: num(2, 80, 14, "feature size (larger: broader land; dunes size their crests by wavelength, and scale only widens the valley)"),
+      octaves: int(1, 8, 5, "detail (dunes: ripple octaves)"),
+      ridged: num(0, 1, 0.6, "mountains and mesas: 0 rolling hills .. 1 sharp ridges (unused by dunes and snowfield)"),
+      wind: shapeNum("wind", "number", -180, 180, "dunes and snowfield: the direction the wind blows from, degrees from straight ahead (crests run across it, drifts along it)"),
+      wavelength: shapeNum("wavelength", "number", 2, 40, "dunes: the distance between crests, in world units"),
+      crest: shapeNum("crest", "number", 0, 1, "dunes: how sharp the brink is (0 rounded .. 1 a knife edge over a steep slip face)"),
+      terraces: shapeNum("terraces", "int", 1, 12, "mesas: steps between the plain and the caps"),
+      ledge: shapeNum("ledge", "number", 0.05, 1, "mesas: the share of each step that is cliff (low: sheer cliffs and wide benches)"),
+      cap: shapeNum("cap", "number", 0.1, 1, "mesas: the share of the land's height cut flat into caps (lower: more and broader mesas)"),
+      strata: shapeNum("strata", "int", 0, 24, "mesas: color bands up the cliffs, from low, high and line (0 none)"),
       plains: num(0, 1, 0.6, "how flat the land is near the camera"),
       valley: num(0, 1, 0.6, "depth of a valley running toward valleyAt"),
       valleyAt: { kind: "pos", axis: "x", default: "focus", help: "where the valley runs to" },
@@ -148,7 +189,7 @@ export const GL_PRIMITIVES: Primitive[] = [
       low: { kind: "color", default: "ground", help: "the land's lowest color" },
       high: { kind: "color", default: "far", help: "the land's highest color" },
       snow: { kind: "color", default: "none", optional: true, help: "snow on high, gentle slopes, or none" },
-      line: { kind: "color", default: "accent", help: "wireframe and contour line color" },
+      line: { kind: "color", default: "accent", help: "wireframe and contour line color; mesas: the strata's accent band" },
       lit: { kind: "color", default: "glow", help: "hour day: the light's tint on sunlit slopes (golden and blue use key)" },
       fogColor: { kind: "color", default: "horizon", help: "the fog (match the sky at the horizon)" },
       fog: num(0, 1, 0.55, "fog density toward the horizon"),
@@ -175,11 +216,11 @@ export const GL_PRIMITIVES: Primitive[] = [
       lineWidth: num(0.5, 4, 1.2, "line width, px at 1080p"),
       opacity: num(0, 1, 1, "opacity"),
     },
-    check: checkLight,
+    check: (p) => [checkShape(p), checkLight(p)].filter(Boolean).join("; ") || null,
     elements: () => 2,
-    // The blocking GL draw: the mesh (per vertex, plus its heights per
-    // octave, twice with ridged noise, plus the shadow bake's march when
-    // the hour casts shadows) and the shaded raster (more for a lit hour),
+    // The blocking GL draw: the mesh (per vertex, plus its height's noise
+    // evaluations, shapes.ts: shapeNoiseEvals, plus the shadow bake's march
+    // when the hour casts shadows) and the shaded raster (more for a lit hour),
     // both times the overdraw of steep land (terrainOverdraw) and a
     // wireframe's lines (terrainFraming), then the bitmap's readback and paint.
     raster: (p) =>
@@ -188,7 +229,7 @@ export const GL_PRIMITIVES: Primitive[] = [
         terrainFraming(p) *
         (COST.terrainPixel +
           (terrainLit(p) ? COST.terrainLight : 0) +
-          (N(p.detail) + 1) ** 2 * (COST.terrainVertex + COST.terrainNoise * N(p.octaves) * (N(p.ridged) > 0 ? 2 : 1) + (terrainShadowed(p) ? COST.terrainShadow : 0))),
+          (N(p.detail) + 1) ** 2 * (COST.terrainVertex + COST.terrainNoise * shapeNoiseEvals(terrainShape(p), N(p.octaves), N(p.ridged)) + (terrainShadowed(p) ? COST.terrainShadow : 0))),
     example: { type: "terrain3d", style: "solid", horizon: "horizon", amp: 10, ridged: 0.7, valley: 0.7, snow: "paper", fog: 0.6 },
     render: (p, e) => {
       const fr = e.frame
@@ -226,9 +267,11 @@ export const GL_PRIMITIVES: Primitive[] = [
         lineWidth: N(p.lineWidth) * (fr.w / 1920),
         opacity: N(p.opacity),
       }
-      // Day leaves `light` out: its job (and cache key) is what it always was.
+      // Day leaves `light` out, and mountains `shape`: such a job (and its cache key) is what it always was.
       const light = resolveLight(p, e.color)
       if (light) job.light = light
+      const shape = resolveShape(p)
+      if (shape) job.shape = shape
       return embed(e, e.gl(job))
     },
   },

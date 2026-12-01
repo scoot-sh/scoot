@@ -302,8 +302,8 @@ second or two of CPU on a 4K wallpaper change.
 ## The scene library
 
 Wallpapers that belong to no look, in [`src/scenes/`](src/scenes/): they
-name only roles, so each takes the colors of whatever look composes it. All
-four are built on the WebGL layers and keep the signature: a sun in the
+name only roles, so each takes the colors of whatever look composes it. The
+seven below are built on the WebGL layers and keep the signature: a sun in the
 right third (the default composition), a calm band under the bar. Their sky is the same four stops,
 from roles chosen to land on afterglow's own gradient (the `blue` and
 `magenta` terminal hues mixed toward the sky, `glow`, then `yellow`): under
@@ -316,12 +316,16 @@ coral.
 | **Ember range** | A snow-capped range in 3D (`terrain3d`, solid, `hour: "golden"`): a low sun from the right rakes the slopes and casts long shadows down the valley, fog pooling in it and glowing toward the sun | warm umber slopes over dark shadowed ground, the sky's coral carried into the land | a pale, sunlit snowfield with blue shadows on a pale sky | 8.10 |
 | **Alpenglow** | The same range at blue hour (`hour: "blue"`): the sun has set for all but the snow on the peaks, which keeps a pink rim, violet fog in the valleys, a crescent moon | a violet range under a deep lavender sky | a blue range under a pale blue sky, the peaks pink | 7.99 |
 | **Gridline** | A wireframe valley (`terrain3d`, wireframe) runs flat to a banded sun between ridges: the strip's grid drawn to the horizon | coral lines on a dark floor, the retro grid | ink-blue lines on paper, a blueprint | 8.32 |
+| **Dune sea** | Crescent dunes in 3D (`terrain3d`, `shape: "dunes"`, `hour: "golden"`) under Ember range's sky: a low sun from the right lights each windward face and leaves the slip faces in shadow, the crests bending into crescents toward the horizon | copper dunes under a lavender-to-coral sky, the strongest of the three shapes | pale dunes, white where the sun reaches and blue in shadow | 7.96 |
+| **Mesa dusk** | Flat-topped mesas in 3D (`shape: "mesas"`, golden): three terraces of banded cliffs step down to a valley that runs to the sun, haze on the floor | rust cliffs with darker strata under a lavender-to-coral sky | pale benches in blue shadow, the far rims lit pink | 8.22 |
+| **Snowfield** | A wind-smoothed snowfield in 3D (`shape: "snowfield"`, `hour: "blue"`) under Alpenglow's sky: only the highest drifts keep a pink light, the hollows lie in blue shadow, a crescent moon above | pink drifts over violet snow under a dusky violet sky | pink drifts on pale blue under a pale sky | 7.24 |
 | **Silk** | Streaked silk clouds (`shader`, warp stretched along the horizon) over receding ridges, the sun setting behind the farthest one | coral and lavender silk | blush and mauve silk | 6.45 |
 
 Cost is the raster budget's full-canvas passes (the budget is 8.5). The
 WebP each bakes to at 2560x1440 (`scripts/wallpapers.cjs --scenes`): Ember
-range 278 / 283 KiB, Alpenglow 267 / 187 KiB, Gridline 344 / 319 KiB, Silk 261 / 182 KiB (afterglow /
-linen).
+range 278 / 283 KiB, Alpenglow 267 / 187 KiB, Gridline 344 / 319 KiB, Dune
+sea 274 / 278 KiB, Mesa dusk 275 / 277 KiB, Snowfield 261 / 262 KiB, Silk
+261 / 182 KiB (afterglow / linen).
 
 Candidates rendered and left out: a full-canvas gradient mesh with a ringed
 sun (`mesh`; pleasant but generic next to afterglow's own poster sun), a 3D
@@ -334,6 +338,26 @@ each scene ships as a lab scene, and reaches scoot as the WebP of a look
 that composes it. The lit hours suit two looks' next wallpapers: Alpenglow
 under frostline (a 3D successor to its SVG peak: navy sky, pink peaks) and
 the golden Ember range under hearth (warm umber land under its ember sky).
+
+The terrain shapes (2026-12-01) were judged against the looks they suit,
+and none replaces a look's wallpaper. Hearth was the natural candidate for
+mesas: Mesa dusk was recomposed on hearth's own sky, glow and banded sun
+and compared with its spires. The 3D mesas read softer and muddier at
+desktop size than the crisp silhouettes, and the flat poster with print
+dots is hearth's identity, so hearth keeps it. Dune sea is the strongest
+of the three, a candidate for an afterglow alternate, but it is a lit,
+photographic picture where afterglow's banded sun and flat ridges are a
+graphic one. Snowfield is too empty to replace frostline's peak and cabin;
+it suits a minimal winter alternate. Rejected while tuning: dunes taller
+than their spacing allows (their slip faces stood near vertical and the
+grid striped them; the slip face now keeps sand's angle of repose), mesas
+from sharp ridged noise (jagged spikes in front of the caps) and a
+snowfield whose hollows took `low` outright (the flattened ground near the
+camera turned one flat blue). Mesa dusk's cliffs are kept at least three
+grid steps wide (a narrower one pleats along its rim), which softens them
+at the detail the budget allows; broader features (scale 14) keep its
+buttes clean. Dune sea keeps its wavelength 5 times its height, so its
+tallest crests still have slip faces.
 
 ### Flat, duotone, line-art and pixel-art scenes
 
