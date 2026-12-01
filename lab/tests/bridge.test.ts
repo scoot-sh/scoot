@@ -70,6 +70,8 @@ describe("bridge: rendering", () => {
         expect(r.svg, `${kind} ${JSON.stringify(e)}`).not.toMatch(/NaN|Infinity|undefined/)
         expect(r.subjects).toHaveLength(1)
         expect(Number.isFinite(r.subjects[0]!.y) && Number.isFinite(r.subjects[0]!.half)).toBe(true)
+        // The subject's middle is on the canvas (or at its very bottom edge for a deck pushed under it).
+        expect(r.subjects[0]!.y).toBeLessThanOrEqual(r.comp.H + 60)
       }
   })
 

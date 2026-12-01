@@ -94,7 +94,8 @@ const towerWidth = (h: number) => Math.min(44, Math.max(6, h * 0.055))
 export function bridgeSubject(p: Params, e: Env): { y: number; half: number } {
   const fr = frameOf(p, e)
   const crown = crownY(p, fr)
-  if (p.kind === "viaduct") return { y: fr.deck + N(p.span) * 0.25, half: N(p.span) / 2 }
+  // A viaduct's arches: their crowns, halfway down to the bottom at most.
+  if (p.kind === "viaduct") return { y: fr.deck + Math.min(N(p.span) * 0.25, Math.max(0, e.c.H - fr.deck) / 2), half: N(p.span) / 2 }
   if (p.kind === "arch") return { y: (crown + fr.deck) / 2, half: N(p.span) / 4 }
   return { y: (crown + fr.deck) / 2, half: towerWidth(fr.deck - crown) * 1.5 }
 }
