@@ -323,11 +323,17 @@ describe("determinism and the library", () => {
 describe("the bitmap cache key", () => {
   it("hashes every wallpaper module that decides a scene's pixels (vite.config.ts), these new ones included", () => {
     const config = readFileSync(resolve(__dirname, "../vite.config.ts"), "utf8")
-    // The validator's limits, the cost model and the library list decide no pixel;
-    // nor does the camera solver until a layer calls it (then it joins the list),
-    // nor the bake checks' perceptual comparison.
-    const pixelFree = new Set(["spec.ts", "cost.ts", "library.ts", "solve.ts", "perceptual.ts"])
-    for (const f of readdirSync(resolve(__dirname, "../src/wallpaper")).filter((f) => f.endsWith(".ts") && !pixelFree.has(f)))
-      expect(config, f).toContain(`"wallpaper/${f}"`)
+    // The validator's limits, the cost model, the library list and the page's
+    // bitmap cache decide no pixel; nor does the camera solver until a layer
+    // calls it (then it joins the list), nor the bake checks' perceptual
+    // comparison. Subdirectories (gl/, places/, ...) count too.
+    const pixelFree = new Set(["spec.ts", "cost.ts", "library.ts", "solve.ts", "perceptual.ts", "gl/bitmaps.ts"])
+    const root = resolve(__dirname, "../src/wallpaper")
+    const files = (readdirSync(root, { recursive: true }) as string[]).map((f) => f.split("\\").join("/")).filter((f) => f.endsWith(".ts") && !pixelFree.has(f))
+    expect(files).toContain("places/observatory.ts")
+    // gl/scene3d/ is hashed whole: the config walks that directory.
+    const walked = (f: string) => f.startsWith("gl/scene3d/") && config.includes('"./src/wallpaper/gl/scene3d"')
+    expect(files.some((f) => f.startsWith("gl/scene3d/"))).toBe(true)
+    for (const f of files) if (!walked(f)) expect(config, f).toContain(`"wallpaper/${f}"`)
   })
 })

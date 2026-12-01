@@ -32,6 +32,14 @@ for (const f of [
   "wallpaper/gl/programs.ts",
   "wallpaper/gl/terrain.ts",
   "wallpaper/gl/draw.ts",
+  // The golden and blue hours' height fog (GLSL that draw.ts puts in the terrain shader).
+  "wallpaper/gl/fog.ts",
+  // The hour presets and light params that light.ts turns into each job's light.
+  "wallpaper/gl/light.ts",
+  // The dunes, mesas and snowfield heightfields terrain3d draws.
+  "wallpaper/gl/shapes.ts",
+  "wallpaper/places/observatory.ts",
+  "wallpaper/places/trails.ts",
   "scene/raster.ts",
   // The open anchor follows the default layouts.
   "scene/visibility.ts",
