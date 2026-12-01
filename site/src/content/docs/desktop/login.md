@@ -71,6 +71,33 @@ exactly as nixpkgs ships it.
 > logged in. Then switch back with `Ctrl+Alt+F1` and log in with the
 > new password.
 
+**Software rendering on machines with no GPU.**
+When the greeter starts on a machine with no GPU (no
+`/dev/dri/renderD*`), ReGreet renders in software
+(`GDK_DISABLE=gl,vulkan`). Without this, GTK loads Mesa and renders on
+lavapipe, and the login screen uses about 0.5 GiB of RAM instead of
+about 170 MiB. A machine with a GPU keeps GTK's GPU renderer.
+
+| Option | Type | Default | Reload | Meaning |
+|---|---|---|---|---|
+| `programs.scoot.greeter.softwareRendering` | `"auto"`, `"on"` or `"off"` | `"auto"` | system rebuild, then the next greeter start | `"auto"`: software only with no render node; `"on"`: always; `"off"`: never |
+
+```nix title="configuration.nix"
+programs.scoot.greeter.enable = true;
+programs.scoot.greeter.softwareRendering = "on";
+```
+
+The check runs each time the greeter starts. If the GPU driver loads
+after that (it is not in the initrd), the first greeter renders in
+software; set `"off"` to force GTK's GPU renderer.
+A `GDK_DISABLE` already in the greeter's environment is left as is.
+The option works through greetd's greeter command, so your own
+`services.greetd.settings.default_session.command` replaces it.
+
+> **Symptom:** the login screen uses about 0.5 GiB of RAM on a machine
+> whose render node has only a software driver behind it (some VMs).
+> Set `softwareRendering = "on"`.
+
 ## Without a greeter (TTY autologin)
 
 No login screen: the console logs itself in and the shell profile
