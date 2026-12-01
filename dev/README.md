@@ -88,7 +88,8 @@ Linux-only half in.
 
 Every pull request runs `.github/workflows/ci.yml`. It checks:
 
-- the tests above (`cargo test` and `cargo nextest`), `cargo fmt` and
+- the tests above (`cargo nextest`; `cargo test` runs on main, nightly
+  and dispatch only, see [ci.md](ci.md)), `cargo fmt` and
   `cargo clippy -D warnings`;
 - `scripts/smoke-test.sh` under `--headless`;
 - an `ldd` check that the default build links no GPU stack
