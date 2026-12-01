@@ -226,6 +226,8 @@ describe("tables", () => {
     const ok = { ...invert, type: "tabled", example: { type: "tabled" } }
     expect(() => registerStage({ ...ok, tables: { lut: { w: 2, h: 2, data: new Uint8Array(15) } } })).toThrow(/must be w x h RGBA8 bytes/)
     expect(() => registerStage({ ...ok, tables: { mix: { w: 1, h: 1, data: new Uint8Array(4) } } })).toThrow(/table "mix" is reserved/)
+    // A scoped pass declares `uniform uint sN_scope[8]`; a table of that name would be declared twice and fail to compile.
+    for (const name of ["scope", "seed", "src", "in", "p0", "p12"]) expect(() => registerStage({ ...ok, tables: { [name]: { w: 1, h: 1, data: new Uint8Array(4) } } }), name).toThrow(`table "${name}" is reserved`)
     expect(() => registerStage({ ...ok, tables: { "Bad-Name": { w: 1, h: 1, data: new Uint8Array(4) } } })).toThrow(/must be camelCase/)
     // A uniform named like a table is caught when the stage registers, not first at render time.
     expect(() => registerStage({ ...ok, uniforms: () => ({ lut: 1 }), tables: { lut: { w: 1, h: 1, data: new Uint8Array(4) } } })).toThrow('stage tabled: uniform "lut" is also a table\'s name')

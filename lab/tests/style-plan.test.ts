@@ -127,7 +127,7 @@ describe("merging", () => {
 })
 
 describe("target memory", () => {
-  it("counts the targets live at once, each at its pass's scale, as the runner frees them", () => {
+  it("counts the targets the runner makes, each at its pass's scale, as its pool keeps them per size", () => {
     const px = 1920 * 1080
     // Point-wise stages merge into one pass: one target.
     expect(peakTargetPixels(planChain([st("tint"), st("invert")]), 1920, 1080)).toBe(px)
@@ -135,9 +135,15 @@ describe("target memory", () => {
     expect(peakTargetPixels(planChain([st("boxblur", { radius: 2 })]), 1920, 1080)).toBe(2 * px)
     // After a point-wise pass, the blur's input (read by both passes as s0_in) stays too.
     expect(peakTargetPixels(planChain([st("invert"), st("boxblur", { radius: 2 })]), 1920, 1080)).toBe(3 * px)
-    // A half-scale pass counts a quarter; a later stage reuses what the earlier freed.
+    // A half-scale pass counts a quarter.
     expect(peakTargetPixels(planChain([st("halfsoft"), st("invert")]), 1920, 1080)).toBe(960 * 540 + px)
-    expect(peakTargetPixels(planChain([st("halfsoft"), st("boxblur", { radius: 2 })]), 1920, 1080)).toBe(3 * px)
+    // A freed target serves only a pass of its own size: the half-size one stays pooled while the
+    // blur holds three full-size ones (3.25 frames, though at most three frames are live at once).
+    expect(peakTargetPixels(planChain([st("halfsoft"), st("boxblur", { radius: 2 })]), 1920, 1080)).toBe(960 * 540 + 3 * px)
+    // A full-size target freed by an earlier stage is reused by a later one of the same size.
+    expect(peakTargetPixels(planChain([st("boxblur", { radius: 2 }), st("boxblur", { radius: 2 })]), 1920, 1080)).toBe(3 * px)
+    // An odd size rounds each scaled side up, as the runner sizes its targets.
+    expect(peakTargetPixels(planChain([st("halfsoft"), st("invert")]), 3, 3)).toBe(2 * 2 + 9)
   })
 })
 
@@ -155,6 +161,10 @@ describe("the registry", () => {
     expect(() => registerStage({ ...ok, class: 8 as never })).toThrow(/class must be 1 to 7/)
     expect(() => registerStage({ ...ok, glsl: "vec3 apply(vec3 c) { return c; }" })).toThrow(/must define vec3 \$apply/)
     expect(() => registerStage({ ...ok, example: { type: "other" } })).toThrow(/example must name its type/)
+    // A name the pass declares for every stage (sN_scope, sN_mix, a convolution's sN_src): taken by the stage, it would be declared twice.
+    expect(() => registerStage({ ...ok, glsl: "uniform float $scope;\nvec3 $apply(vec3 c, vec2 p, ivec2 ip, float hf) { return c * $scope; }\n" })).toThrow('stage okay: its GLSL declares "$scope", a name the pass declares for the stage')
+    expect(() => registerStage({ ...ok, glsl: "uniform float $mix;\nvec3 $apply(vec3 c, vec2 p, ivec2 ip, float hf) { return c * $mix; }\n" })).toThrow(/declares "\$mix"/)
+    expect(() => registerStage({ ...ok, uniforms: () => ({ scope: 1 }) })).toThrow('stage okay: uniform "scope" is reserved (a name the pass declares for the stage)')
     expect(allStages().some((s) => s.type === "okay")).toBe(false)
   })
   it("removes only the stage it added", () => {

@@ -1262,7 +1262,10 @@ writes the committed data, and a test regenerates it and compares.
 4. Prefix every top-level name the stage declares with `$`: uniforms,
    helper functions, constants (the runner renames them per pass, so two
    stages, or one stage twice, share a pass without colliding; the
-   registry refuses a bare name). `uniforms(params, ctx)` returns a value for each `$` uniform
+   registry refuses a bare name). The pass declares `$mix`, `$quiet`,
+   `$region`, `$seed`, `$scope`, `$src`, `$in` and `$p0`, `$p1`... for the
+   stage itself, so the registry refuses a `$` name, table or uniform that
+   takes one. `uniforms(params, ctx)` returns a value for each `$` uniform
    by its bare name; scale lengths by `ctx.k` and resolve colors with
    `ctx.color`. `$seed` (uint) is the stage's seed: the spec's seed plus
    7919 times its place in the chain plus one. Use the prelude's `sHash`

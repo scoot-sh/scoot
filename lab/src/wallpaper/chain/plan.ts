@@ -8,9 +8,10 @@
 // convolution passes, plus one when it starts with a point-wise stage.
 //
 // Buffers are numbered: 0 is the chain's input (the raster), every pass
-// writes a new one. The runner allocates a render target per buffer and
-// frees it after its last reader, so memory follows the chain's actual
-// needs (a point-wise chain uses one target).
+// writes a new one. The runner takes a render target per buffer and gives
+// it back to its pool after its last reader, where a later pass of the same
+// size reuses it, so memory follows the chain's actual needs (a point-wise
+// chain uses one target; peakTargetPixels counts them).
 //
 // Pure: the validator plans to count passes and price the chain; the runner
 // plans to draw.
@@ -176,32 +177,45 @@ export function planChain(stages: readonly PlanStage[], k = 1): Plan {
 export const planJob = (job: Pick<StyleJob, "stages">, k: number): Plan => planChain(job.stages.map((s) => ({ type: s.type, params: s.params, scoped: s.scope !== null })), k)
 
 /**
- * The most pixels the plan's targets hold at once at a w x h output, each
- * at its pass's scale, as the runner allocates and frees them (run.ts: a
- * target is taken for each pass's output and given back once its last
- * reader has drawn; the input texture is not counted). A budget input for
- * the bake's --max-mb check (scripts/bake.cjs estimateBytes).
+ * The pixels of every render target the runner makes for the plan at a w x h
+ * output, each at its pass's scale (the input texture is not counted). The
+ * runner (run.ts) takes a target for each pass's output and gives it back
+ * to a pool, by size, once its last reader has drawn; a later pass reuses a
+ * pooled target only of its own size, and the pool keeps every target until
+ * the run ends. So each size holds as many targets as were ever live at that
+ * size at once, and the total is the sum over sizes: [halfsoft, boxblur]
+ * makes a half-size target and three full-size ones (3.25 frames), not the
+ * three frames live at its busiest pass. A budget input for the bake's
+ * --max-mb check (scripts/bake.cjs estimateBytes).
  */
 export function peakTargetPixels(plan: Plan, w: number, h: number): number {
   const lastUse = new Map<number, number>()
   plan.passes.forEach((p, i) => {
     for (const [, b] of p.inputs) lastUse.set(b, i)
   })
-  const px = new Map<number, number>()
-  let live = 0
-  let peak = 0
+  /** Each live buffer's size key. */
+  const sizeOf = new Map<number, string>()
+  /** Per size (as run.ts keys its pool): its pixels, the targets live now and the most ever live. */
+  const sizes = new Map<string, { px: number; live: number; made: number }>()
   plan.passes.forEach((p, i) => {
-    const n = Math.max(1, Math.ceil(w * p.scale)) * Math.max(1, Math.ceil(h * p.scale))
-    px.set(p.out, n)
-    live += n
-    peak = Math.max(peak, live)
+    const tw = Math.max(1, Math.ceil(w * p.scale))
+    const th = Math.max(1, Math.ceil(h * p.scale))
+    const k = `${tw}x${th}`
+    let s = sizes.get(k)
+    if (!s) sizes.set(k, (s = { px: tw * th, live: 0, made: 0 }))
+    s.live++
+    s.made = Math.max(s.made, s.live)
+    sizeOf.set(p.out, k)
     for (const [b, last] of lastUse) {
       if (last !== i || b === 0 || b === plan.out) continue
-      live -= px.get(b) ?? 0
-      px.delete(b)
+      const freed = sizes.get(sizeOf.get(b) ?? "")
+      if (freed) freed.live--
+      sizeOf.delete(b)
     }
   })
-  return peak
+  let total = 0
+  for (const s of sizes.values()) total += s.made * s.px
+  return total
 }
 
 /** A declared tap count, checked: a stage's arithmetic must not make the cost NaN or negative. */
