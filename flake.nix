@@ -131,9 +131,9 @@
           # include_str!/include_bytes! of a root-level file, no
           # .cargo/config or toolchain file, and `license.workspace`
           # is a string, not a file read. scootbg's, scootbar's,
-          # scootlaunch's and scootnotify's fuzz crates are left out: each
-          # is its own workspace (never built here), and its corpus
-          # changing must not rebuild the packages.
+          # scootlaunch's, scootnotify's and scootgreet's fuzz crates are
+          # left out: each is its own workspace (never built here), and its
+          # corpus changing must not rebuild the packages.
           src = pkgs.lib.fileset.toSource {
             root = ./.;
             fileset = pkgs.lib.fileset.unions [
@@ -145,6 +145,7 @@
                   ./crates/scootbar/fuzz
                   ./crates/scootlaunch/fuzz
                   ./crates/scootnotify/fuzz
+                  ./crates/scootgreet/fuzz
                 ]
               ))
             ];

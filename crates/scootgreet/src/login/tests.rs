@@ -104,6 +104,9 @@ impl crate::answers::Source for Blind<'_> {
     fn has_data(&self) -> bool {
         false
     }
+    fn wait_readable(&self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 fn run_with<R: crate::answers::Source>(responses: &[&str], answers: R, max_attempts: u32) -> Run {

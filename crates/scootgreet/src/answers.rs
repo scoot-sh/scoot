@@ -54,6 +54,10 @@ pub trait Source: Read {
     /// True when bytes can be read now without waiting: a file short of its
     /// end, or a pipe or socket with unread bytes (`FIONREAD`).
     fn has_data(&self) -> bool;
+
+    /// Blocks until a read can make progress (bytes, end of input or an
+    /// error), after a read answered `WouldBlock`.
+    fn wait_readable(&self) -> io::Result<()>;
 }
 
 impl Source for File {
@@ -110,6 +114,24 @@ impl Source for File {
             Err(_) => false,
         }
     }
+
+    // A source with `O_NONBLOCK` set (event-loop parents leave inherited
+    // stdio that way, and `--answers-fd` is adopted as is) answers `EAGAIN`
+    // until the writer catches up. Waiting in `poll` reads it as if it
+    // blocked, without clearing the flag: the open file description is
+    // shared with whoever handed it over, and clearing it there would
+    // change their reads too.
+    fn wait_readable(&self) -> io::Result<()> {
+        use rustix::event::{PollFd, PollFlags, poll};
+        let mut fds = [PollFd::new(self, PollFlags::IN)];
+        loop {
+            match poll(&mut fds, None) {
+                Ok(_) => return Ok(()),
+                Err(rustix::io::Errno::INTR) => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
 }
 
 /// Whether `file` can be read without waiting, by `poll` with a zero
@@ -132,6 +154,10 @@ impl<S: Source + ?Sized> Source for &mut S {
     fn has_data(&self) -> bool {
         (**self).has_data()
     }
+
+    fn wait_readable(&self) -> io::Result<()> {
+        (**self).wait_readable()
+    }
 }
 
 impl Source for &[u8] {
@@ -141,6 +167,11 @@ impl Source for &[u8] {
 
     fn has_data(&self) -> bool {
         !self.is_empty()
+    }
+
+    /// A slice never answers `WouldBlock`.
+    fn wait_readable(&self) -> io::Result<()> {
+        Ok(())
     }
 }
 
@@ -237,6 +268,15 @@ impl<R: Source> Answers<R> {
                 }
                 Ok(_) => {}
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                // `O_NONBLOCK` on the source: wait for the writer, as a
+                // blocking read would, rather than abandon an attempt PAM
+                // already counts.
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    match self.source.wait_readable() {
+                        Ok(()) => continue,
+                        Err(error) => break Some(Error::Io(error)),
+                    }
+                }
                 Err(error) => break Some(Error::Io(error)),
             }
             any = true;
