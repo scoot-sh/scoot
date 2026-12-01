@@ -778,8 +778,8 @@ Beside the regular face the cards load the summary's weight
 (`title.weight`, 600 by default) and bold for `<b>` runs, and, at the
 first card with an `<i>` run, the italic (until then nothing holds it).
 The notification center loads the summary's weight and bold (for its
-header and group tiles), never the italic. Each is the family's nearest face, picked the way a browser
-picks one:
+header and group tiles), never the italic. Each is the family's nearest
+face, picked the way a browser picks one:
 
 - **A font collection** (`.ttc`, such as the `Inter.ttc` NixOS's `inter`
   package installs, which `fc-match Inter` answers) gives its own faces of

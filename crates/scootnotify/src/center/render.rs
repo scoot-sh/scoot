@@ -471,10 +471,9 @@ pub fn paint(
         look,
         ctx.em,
         clip,
-        Ink {
-            heavy: scootui::text::Face::BOLD,
-            ..ctx.title_ink
-        },
+        // Bold as the cards' headers: `title.weight` and `title.spacing`
+        // are the summary's, and the layout measured the title so.
+        BODY_INK,
         dev,
     );
     if let Some(count) = &header.count {

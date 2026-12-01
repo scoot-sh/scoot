@@ -496,6 +496,7 @@ pub fn layout(input: &Input<'_>, text: &Text, look: &Look, wall: &Wall) -> Panel
         label_em,
         body_m,
         meta_m,
+        title: (look.title_face(), look.title_tracking()),
     };
     let clock = Clock {
         wall,
@@ -611,6 +612,9 @@ struct Fonts<'a> {
     label_em: f32,
     body_m: Metrics,
     meta_m: Metrics,
+    /// The summary's face and tracking ([`Look::title_face`],
+    /// [`Look::title_tracking`]), as it draws.
+    title: (scootui::text::Face, f32),
 }
 
 /// What the times read from.
@@ -778,7 +782,7 @@ fn entry_row(
     // The summary never runs under the dismiss button, shown or not, so
     // nothing reflows under the pointer.
     let summary_room = w.saturating_sub(ICON_BOX);
-    let summary_text = ellipsize_bold(&entry.summary, f.text, f.em, summary_room);
+    let summary_text = ellipsize_title(&entry.summary, f.text, f.em, f.title, summary_room);
     let summary = card_line(
         &summary_text,
         x,
@@ -966,13 +970,22 @@ fn card_line(text: &str, x: u32, baseline: i64, bold: bool) -> Line {
     line
 }
 
-/// [`ellipsize`] measured in the bold face (the summary draws bold).
-fn ellipsize_bold(full: &str, text: &Text, em: f32, available: u32) -> String {
-    use scootui::text::Face;
-    if text.measure_face(None, full, em, Face::BOLD) <= available {
+/// [`ellipsize`] measured as the summary draws: in `face`, every character
+/// stepped `tracking` extra (the cards' summary measures so too).
+fn ellipsize_title(
+    full: &str,
+    text: &Text,
+    em: f32,
+    (face, tracking): (scootui::text::Face, f32),
+    available: u32,
+) -> String {
+    let width =
+        text.measure_face(None, full, em, face) as f32 + Text::tracking_extra(full, tracking);
+    if width.round() <= available as f32 {
         return full.to_owned();
     }
-    let ellipsis = text.measure_face(None, "…", em, Face::BOLD);
+    // The "…" is stepped too; a negative tracking never widens the room.
+    let ellipsis = text.measure_face(None, "…", em, face) + tracking.max(0.0).ceil() as u32;
     if ellipsis > available {
         return String::new();
     }
@@ -980,7 +993,7 @@ fn ellipsize_bold(full: &str, text: &Text, em: f32, available: u32) -> String {
     let mut pen = 0.0f32;
     let mut len = 0usize;
     for c in full.chars() {
-        pen += text.advance_face(c, em, Face::BOLD);
+        pen += text.advance_face(c, em, face) + tracking;
         if pen.round() > budget as f32 {
             break;
         }

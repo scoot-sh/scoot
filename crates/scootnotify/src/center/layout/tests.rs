@@ -499,14 +499,8 @@ fn hover_hit_testing_tells_go_from_dismiss() {
     assert!(d.y >= row.rect.y && d.y + d.height <= row.rect.y + row.rect.height);
     let (dx, dy) = (i64::from(d.x + d.width / 2), at(d.y + d.height / 2));
     assert_eq!(panel.hit(dx, dy, 0), Some(Target::Dismiss(key)));
-    // The summary never runs under it.
-    let summary_end = e.summary.x
-        + i64::from(text().measure_face(
-            None,
-            &e.summary.runs[0].text,
-            Look::default().font_size_px,
-            scootui::text::Face::BOLD,
-        ));
+    // The summary never runs under it, measured as it draws.
+    let summary_end = drawn_end(&text(), &Look::default(), &e.summary);
     assert!(summary_end <= i64::from(d.x), "{summary_end} past {d:?}");
     // The tile's column beside the entries: nothing.
     let RowKind::Group(group) = &panel.rows[0].kind else {
@@ -610,4 +604,76 @@ fn a_held_height_keeps_the_panel_and_moves_no_row() {
     inp.max_height = free.height + 40;
     let capped = layout(&inp, &text(), &Look::default(), &Wall::utc());
     assert_eq!(capped.height, free.height + 40, "never past the room");
+}
+
+/// Where `line`, one summary run, ends as the center draws it: in the
+/// look's title face, every character stepped its tracking.
+fn drawn_end(text: &Text, look: &Look, line: &Line) -> i64 {
+    let run = &line.runs[0].text;
+    let width = text.measure_face(None, run, look.font_size_px, look.title_face()) as f32
+        + Text::tracking_extra(run, look.title_tracking());
+    line.x + width.round() as i64
+}
+
+/// A family whose 700 and 900 faces are wider than its regular (700 and
+/// 1,000 units against 600), holding `x` and the "…", so a summary
+/// measured in the wrong face ends in the wrong place.
+fn heavy_family() -> Text {
+    let face = |advance| {
+        ab_glyph::FontArc::new(
+            ab_glyph::FontVec::try_from_vec(scootui::testfont::build_symbols_advance(
+                ['x', '…'],
+                advance,
+            ))
+            .expect("a face"),
+        )
+    };
+    text()
+        .with_face(scootui::text::face::BOLD, false, face(700))
+        .with_face(900, false, face(1_000))
+}
+
+/// A long summary is cut to end before the dismiss button in the face and
+/// tracking it draws in: a 900 title in a family with a Black face (wider
+/// than its bold), a 400 one (narrower), and a tracked one.
+#[test]
+fn a_summary_is_cut_in_the_face_it_draws_in() {
+    let text = heavy_family();
+    let long = "x".repeat(80);
+    let history = history(vec![entry("foot", &long, false, &[], true)]);
+    let groups = group(&history);
+    let inp = input(&groups, &[], 0);
+    for (weight, spacing) in [(900, 0), (800, 0), (400, 0), (600, 3), (900, -2)] {
+        let look = Look {
+            title_weight: weight,
+            title_spacing: spacing,
+            ..Look::default()
+        };
+        let panel = layout(&inp, &text, &look, &Wall::utc());
+        let Some(e) = panel.rows.iter().find_map(|row| match &row.kind {
+            RowKind::Entry(e) => Some(e),
+            _ => None,
+        }) else {
+            panic!("an entry row")
+        };
+        let summary = &e.summary.runs[0].text;
+        assert!(summary.ends_with('…'), "{weight}/{spacing}: {summary}");
+        let end = drawn_end(&text, &look, &e.summary);
+        assert!(
+            end <= i64::from(e.dismiss.x),
+            "{weight}/{spacing}: the summary ends at {end}, past {:?}",
+            e.dismiss
+        );
+        // And it is not cut early: one more character would not fit in
+        // the room (to the dismiss button's 4 px overhang), give or take
+        // the rounding and an untracked "…" reservation.
+        let room = (e.dismiss.x - 4) as f32;
+        let one_more =
+            text.advance_face('x', look.font_size_px, look.title_face()) + look.title_tracking();
+        assert!(
+            end as f32 + one_more + 3.0 > room,
+            "{weight}/{spacing}: cut early at {end}, room to {:?}",
+            e.dismiss
+        );
+    }
 }
