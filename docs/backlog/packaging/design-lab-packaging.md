@@ -39,3 +39,12 @@ third-party reference assets (none are in \`lab/\` today, but comparison
 images such as another product's screenshots must never be added to it). Check
 `lab/` for such files before the first deploy and add a build-time check
 that fails if one is bundled.
+
+## Progress
+
+- 2026-12-01: done in PR #1025 (branch `claude/lab-on-site`, head
+  `c8650060`), reviewed clean (four review rounds, verdicts posted on the
+  PR), not merged at the deadline: CI on `c8650060` was still queued.
+  Next: wait for CI to go green (the Docs site job proves the re-pinned lab
+  pnpm hash), rebase if main moved, re-verify, merge. #1025 resolves this
+  entry and files `packaging/local-design-lab`.
