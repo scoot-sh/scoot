@@ -44,7 +44,8 @@
 #
 # PINS: every action by commit SHA (tag in a trailing comment), as in
 # release.yml. release-plz itself is pinned to 0.3.172, the one
-# release-plz.toml was checked against.
+# release-plz.toml was checked against: its version and sha256 live in
+# scripts/install-release-plz (bump both there).
 #
 # THE INSTALL: release-plz/action is not used. Its composite installs
 # cargo-binstall from github.com/cargo-bins/cargo-binstall/releases/latest
@@ -65,7 +66,9 @@
 # tree. The action's cargo-binstall picked gnu (run 46567928059); the
 # taiki-e/install-action that replaced it in #1066 installs musl and has
 # no input to choose, which broke every run on main from 46584396325 on.
-# Reproduce: `release-plz update` in a full clone, once with each binary.
+# A larger stack does not help the musl build (`ulimit -s 65536` and
+# `RUST_MIN_STACK=64MiB` both still fail). Reproduce: `release-plz
+# update` in a full clone, once with each binary.
 #
 # DOCS-ONLY PUSHES: `paths-ignore` skips a push that touches only docs/ or
 # dev/ (backlog claims, mostly). Neither is part of any crate, and

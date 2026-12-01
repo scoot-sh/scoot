@@ -9,7 +9,8 @@
 # edits either in the PR if the proposal is wrong, and merging it is the
 # release. On that merge, release-plz pushes the tag and nothing else.
 #
-# Checked against release-plz 0.3.172 (the version release-plz.yml installs):
+# Checked against release-plz 0.3.172 (the version scripts/install-release-plz
+# pins for release-plz.yml):
 # - A workspace version is native: the next version is the highest next
 #   version among the crates that inherit it, written once to
 #   [workspace.package] (`command/update/updater.rs`).

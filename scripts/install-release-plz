@@ -32,4 +32,9 @@ echo "$sha256  $tmp/release-plz.tar.gz" | sha256sum --check --quiet
 tar -xzf "$tmp/release-plz.tar.gz" -C "$tmp" release-plz
 mkdir -p "$dest"
 install -m 0755 "$tmp/release-plz" "$dest/release-plz"
+# Make it callable from the job's later steps whatever the runner image
+# already has on PATH.
+if [ -n "${GITHUB_PATH:-}" ]; then
+  echo "$dest" >>"$GITHUB_PATH"
+fi
 "$dest/release-plz" --version
