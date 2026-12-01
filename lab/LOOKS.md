@@ -322,6 +322,7 @@ coral.
 | **Snowfield** | A wind-smoothed snowfield in 3D (`shape: "snowfield"`, `hour: "blue"`) under Alpenglow's sky: only the highest drifts keep a pink light, the hollows lie in blue shadow, a crescent moon above | pink drifts over violet snow under a dusky violet sky | pink drifts on pale blue under a pale sky | 7.24 |
 | **Silk** | Streaked silk clouds (`shader`, warp stretched along the horizon) over receding ridges, the sun setting behind the farthest one | coral and lavender silk | blush and mauve silk | 6.45 |
 | **Side B** | A turntable on a wooden desk at dusk (`scene3d`): the record's grooves, track gaps and a warm sheen wedge, the strip glyph on its label, a sleeve leaning back beside the deck and a short stack, lit through a window whose glass shows the scene's own banded sun; the light falls in 4 poster bands, with contact occlusion under every foot and sleeve | a dusky mauve room, a cream deck on warm wood, a pale banded sun in the window | a pale mauve room, an ink-blue deck and sleeve on light tan wood | 6.14 |
+| **Night desk** | A desk at night facing a two-pane window streaked with calm rain (`shader` rain, clipped to the glass) over a row of towers with a few lit windows; a desk lamp (`scene3d`) throws a warm pool in 4 poster bands across a tape deck with lit VU meters, a cassette spilled from its case, headphones whose cable loops toward the deck and a mug with a thin steam wisp: cool window light against the warm lamp | under nocturne an indigo room, the warm pool and meters against a blue city; under hearth all amber | (a night scene: under linen it turns into a pale room, which is not what it is for) | 8.42 |
 
 Cost is the raster budget's full-canvas passes (the budget is 8.5). The
 WebP each bakes to at 2560x1440 (`scripts/wallpapers.cjs --scenes`): Ember
@@ -341,6 +342,26 @@ canvas. It is a convincing lit still (real depth, contact shading, one
 strong light), which Music Desk's isometric clip-art was not, and the
 candidate for an alternate wallpaper (Afterglow or Hearth) if a look wants
 a room instead of a landscape.
+
+Night desk is the second `scene3d` scene and the first with two light
+temperatures: the window's cool fill and ambient (`sky-mid`) against a
+lamp bound to its prop (`light.lamp.on`), which sits at the bulb, points
+along the shade with a 60-degree cone and a warm color (`yellow` mixed
+toward `sun-low`, since a dark look's `glow` can be cool: nocturne's is
+periwinkle). The light is clamped before its poster bands, so the pool
+never burns out. The lamp is the subject in the right third with the
+window behind it; the left two thirds are a dark, plain wall over the
+desk, calm behind windows. The rain is drawn before the scene3d layer,
+so the wall around the opening hides it outside the glass. Its rectangle
+is the glass's box at the default composition, widened to cover the box at
+16:9, 16:10 and 21:9 (16:10 reaches furthest left). Under a left or center composition the camera
+trucks and the glass moves off that box; use the `set:window.tl` and
+`set:window.br` anchors there, which price the rain as full-canvas and
+need a cheaper scene3d layer. It stays a library scene: judged against
+nocturne's, graphite's and hearth's wallpapers it is a convincing still,
+but the room is darker than each look's own sky, so a dark look's windows
+would sit on a darker wallpaper than today (Side B's finding), and it was
+not judged on full-desktop shots.
 
 Candidates rendered and left out: a full-canvas gradient mesh with a ringed
 sun (`mesh`; pleasant but generic next to afterglow's own poster sun), a 3D

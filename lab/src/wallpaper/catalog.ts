@@ -36,6 +36,8 @@ import {
   softShadow,
   spire,
   stars,
+  tower,
+  wisp,
 } from "./prims.ts"
 import { f, linear, pts, rng, type Composition, type Ctx, type Pt } from "./svg.ts"
 import { COST, below, blurBox, box, clamp01, crossings, span } from "./cost.ts"
@@ -117,8 +119,8 @@ export interface Primitive {
   type: string
   help: string
   cost: CpuCost
-  /** Whether the layer is a focal subject (critique checks where it lands). */
-  subject?: boolean
+  /** Whether the layer is a focal subject (critique checks where it lands); a function decides per layer (a skyline's tower is not one). */
+  subject?: boolean | ((p: Params) => boolean)
   /**
    * Whether the layer reports its subject from its render (a scene3d
    * layer's subject prop): the critique checks where it lands, but it is
@@ -221,6 +223,14 @@ function bell(at: number | null, height: number, width: number) {
   return at === null || height === 0 ? undefined : (x: number) => height * Math.exp(-(((x - at) / width) ** 2))
 }
 
+/**
+ * The box every wisp strand stays in, px: a strand starts up to `width`
+ * either side of x, drifts up to 0.6 sway, sways up to `sway`, and is at
+ * most 0.69 width (1.1 width wide, swollen 1.25 times, halved) plus
+ * 0.15 either side of its line; it climbs at most `height`.
+ */
+export const wispBox = (p: Params): [number, number] => [2 * (1.6 * N(p.sway) + 1.7 * N(p.width) + 0.15) + 2, N(p.height)]
+
 /** Markup characters per element for a primitive that names none. */
 export const CHARS_PER_ELEMENT = 130
 
@@ -256,6 +266,36 @@ export const CATALOG: Primitive[] = [
     extent: (p) => [2 * N(p.rx) + 6 * N(p.blur), 2 * N(p.ry) + 6 * N(p.blur)],
     example: { type: "blob", x: 0.2, y: 0.9, rx: 800, ry: 300, color: "accent-2", opacity: 0.35, blur: 200 },
     render: (p, e) => blob(e.c, e.x(p.x), e.y(p.y), N(p.rx), N(p.ry), e.color(p.color), N(p.opacity), N(p.blur)),
+  },
+  {
+    type: "wisp",
+    // Each strand is two 25-point edges of a path: about 3.3k characters at 4 strands, sway 200, height 600 (measured), so 800 per element with headroom.
+    chars: 800,
+    help: "A thin wisp of steam or smoke rising from a point (a mug's steam: aim it at a scene3d prop's anchor, prop:mug.steam): a few tapered, swaying strands fading upward, softly blurred.",
+    cost: "cheap",
+    params: {
+      x: px("x", "focus", "where it rises from"),
+      y: px("y", "horizon", "where it rises from (its foot)"),
+      height: num(10, 600, 90, "how high it climbs, px"),
+      sway: num(0, 200, 14, "how far it sways side to side, px"),
+      width: num(0.5, 30, 4, "each strand's width at its widest, px"),
+      strands: int(1, 4, 2, "how many strands"),
+      color: col("paper", "color"),
+      opacity: num(0, 1, 0.3, "peak opacity"),
+      blur: num(0, 20, 2, "blur std deviation, px (0: crisp)"),
+    },
+    elements: (p) => 1 + N(p.strands),
+    // A gradient fill over its box, and a blur over that box grown by 3 std a side (wispBox: every strand's reach).
+    raster: (p) => {
+      const [w, h] = wispBox(p)
+      return COST.gradient * box(w, h) + (N(p.blur) > 0 ? COST.blur * blurBox(w, h, N(p.blur)) : 0)
+    },
+    extent: (p) => {
+      const [w, h] = wispBox(p)
+      return [w + 6 * N(p.blur), h + 6 * N(p.blur)]
+    },
+    example: { type: "wisp", x: "focus", y: "horizon", height: 90, sway: 14, width: 4, strands: 2, color: "paper", opacity: 0.3, blur: 2 },
+    render: (p, e) => wisp(e.c, { x: e.x(p.x), y: e.y(p.y), height: N(p.height), sway: N(p.sway), width: N(p.width), strands: N(p.strands), color: e.color(p.color), opacity: N(p.opacity), blur: N(p.blur), seed: e.seed + 409 }),
   },
   {
     type: "sun",
@@ -560,13 +600,15 @@ export const CATALOG: Primitive[] = [
   },
   {
     type: "building",
-    help: "A small piece of architecture: a pagoda, a cabin with lit windows, or a white house. A focal subject.",
+    help: "A small piece of architecture: a pagoda, a cabin with lit windows, a white house, or a city tower (a flat-roofed block, a seeded few of its windows lit; a row of them makes a skyline). A focal subject, except a tower (a skyline is background).",
     cost: "free",
-    subject: true,
-    params: { kind: { kind: "enum", options: ["pagoda", "cabin", "house"], default: "cabin", help: "what to build" }, x: px("x", "focus", "where"), ...ON, y: px("y", 0.8, "height when on = y"), size: num(0.3, 4, 1, "scale"), body: col("near", "walls (house: white walls)"), detail: col("accent", "lit windows (cabin), roof (house)"), trim: col("paper", "roof snow (cabin), windows and door (house)", true) },
+    subject: (p) => p.kind !== "tower",
+    params: { kind: { kind: "enum", options: ["pagoda", "cabin", "house", "tower"], default: "cabin", help: "what to build" }, x: px("x", "focus", "where"), ...ON, y: px("y", 0.8, "height when on = y"), size: num(0.3, 4, 1, "scale"), body: col("near", "walls (house: white walls)"), detail: col("accent", "lit windows (cabin, tower), roof (house)"), trim: col("paper", "roof snow (cabin), windows and door (house)", true) },
+    // A tower's windows share one path.
     elements: () => 6,
     // The cabin's window glow is 240 x 120 px at size 1.
-    raster: (p) => COST.gradient * box(240 * N(p.size), 120 * N(p.size)) + 2 * COST.fill * box(200 * N(p.size), 190 * N(p.size)),
+    // A tower is two solid fills (its block, up to 56 x 264 px at size 1 with its mast, and its windows) and no glow.
+    raster: (p) => (p.kind === "tower" ? 2 * COST.fill * box(56 * N(p.size), 264 * N(p.size)) : COST.gradient * box(240 * N(p.size), 120 * N(p.size)) + 2 * COST.fill * box(200 * N(p.size), 190 * N(p.size))),
     extent: (p) => [240 * N(p.size), 1080],
     example: { type: "building", kind: "cabin", x: "focus", on: "land", line: -1, size: 1.2, body: "near", detail: "accent", trim: "paper" },
     render: (p, e) => {
@@ -575,6 +617,7 @@ export const CATALOG: Primitive[] = [
       const s = N(p.size)
       if (p.kind === "pagoda") return pagoda(x, y, 190 * s, e.color(p.body))
       if (p.kind === "house") return house(x, y, s, e.color(p.body), e.color(p.detail), p.trim === "none" ? e.color(p.detail) : e.color(p.trim))
+      if (p.kind === "tower") return tower(x, y, s, e.color(p.body), e.color(p.detail), e.seed + 613)
       return cabin(e.c, x, y, s, e.color(p.body), e.color(p.detail), p.trim === "none" ? undefined : e.color(p.trim))
     },
   },
@@ -795,4 +838,10 @@ function mixHex(a: string, b: string, t: number): string {
 }
 
 export const PRIMITIVE_BY_TYPE: ReadonlyMap<string, Primitive> = new Map(CATALOG.map((p) => [p.type, p]))
+
+/** Whether a layer is a focal subject: its primitive's flag, or its rule for that layer (a tower is not). */
+export function isSubject(prim: Primitive | undefined, layer: Params): boolean {
+  if (!prim) return false
+  return typeof prim.subject === "function" ? prim.subject(layer) : prim.subject === true
+}
 

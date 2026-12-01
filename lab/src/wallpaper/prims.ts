@@ -28,6 +28,46 @@ export function blob(c: Ctx, x: number, y: number, rx: number, ry: number, color
   return `<ellipse cx="${f(x)}" cy="${f(y)}" rx="${f(rx)}" ry="${f(ry)}" fill="${color}" opacity="${opacity}" filter="url(#${blurFilter(c, blur)})"/>`
 }
 
+/**
+ * A thin wisp of steam or smoke rising from (x, y): `strands` tapered
+ * ribbons, each swaying side to side as it climbs `height` px and drifting
+ * a little, faded out toward its top (a gradient over its own box) and
+ * softened by one shared blur.
+ */
+export function wisp(c: Ctx, o: { x: number; y: number; height: number; sway: number; width: number; strands: number; color: string; opacity: number; blur: number; seed: number }): string {
+  const r = rng(o.seed)
+  const grad = linear(c, [
+    [0, o.color, 0],
+    [0.45, o.color, 0.55],
+    [0.85, o.color, 1],
+    [1, o.color, 0.2],
+  ])
+  const steps = 24
+  let d = ""
+  for (let s = 0; s < o.strands; s++) {
+    const phase = r() * Math.PI * 2
+    const turns = 1.1 + r() * 0.8
+    const drift = (r() * 2 - 1) * o.sway * 0.6
+    const h = o.height * (0.7 + 0.3 * r())
+    const x0 = o.x + (r() * 2 - 1) * o.width
+    const w = o.width * (0.6 + 0.5 * r())
+    const left: Pt[] = []
+    const right: Pt[] = []
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps
+      // The sway grows as it climbs; the ribbon swells, then thins to a thread.
+      const cx = x0 + drift * t + o.sway * t * Math.sin(phase + t * turns * Math.PI * 2)
+      const cy = o.y - h * t
+      const half = (w / 2) * (0.35 + 0.9 * Math.sin(Math.PI * Math.min(1, t * 1.4))) * (1 - 0.6 * t) + 0.15
+      left.push([cx - half, cy])
+      right.push([cx + half, cy])
+    }
+    d += `M${pts(left).replace(/ /g, "L")}L${pts(right.reverse()).replace(/ /g, "L")}Z`
+  }
+  const blur = o.blur > 0 ? ` filter="url(#${blurFilter(c, o.blur)})"` : ""
+  return `<path d="${d}" fill="url(#${grad})" opacity="${o.opacity}"${blur}/>`
+}
+
 // --- land ---------------------------------------------------------------------
 
 export interface RidgeOpts {
@@ -503,6 +543,32 @@ export function cabin(c: Ctx, x: number, y: number, s: number, body: string, lit
   if (roof) svg += `<path d="M${f(x - w / 2 - 6 * s)} ${f(y - h + 2 * s)}L${f(x)} ${f(y - h - 32 * s)}L${f(x + w / 2 + 6 * s)} ${f(y - h + 2 * s)}" fill="none" stroke="${roof}" stroke-width="${f(4 * s)}" stroke-linecap="round" stroke-linejoin="round"/>`
   svg += `<rect x="${f(x - w * 0.32)}" y="${f(y - h * 0.68)}" width="${f(w * 0.2)}" height="${f(h * 0.36)}" fill="${lit}"/><rect x="${f(x + w * 0.1)}" y="${f(y - h * 0.68)}" width="${f(w * 0.2)}" height="${f(h * 0.36)}" fill="${lit}"/>`
   return svg
+}
+
+/**
+ * A city block seen from afar: a flat-roofed tower (its height seeded
+ * around 170 px at size 1, with a rooftop box or mast) and a grid of
+ * windows of which a seeded few are lit; the rest stay part of the
+ * silhouette.
+ */
+export function tower(x: number, y: number, s: number, body: string, lit: string, seed: number, share = 0.14): string {
+  const r = rng(seed)
+  const w = 46 * s * (0.8 + 0.4 * r())
+  const h = 170 * s * (0.65 + 0.7 * r())
+  let d = `M${f(x - w / 2)} ${f(y)}V${f(y - h)}H${f(x + w / 2)}V${f(y)}Z`
+  // A rooftop box or a thin mast.
+  if (r() < 0.5) d += `M${f(x - w * 0.18)} ${f(y - h)}v${f(-9 * s)}h${f(w * 0.3)}v${f(9 * s)}Z`
+  else d += `M${f(x + w * 0.2)} ${f(y - h)}v${f(-26 * s)}h${f(1.6 * s)}v${f(26 * s)}Z`
+  let win = ""
+  const cols = Math.max(1, Math.floor(w / (9 * s)))
+  const rows = Math.max(1, Math.floor((h - 10 * s) / (13 * s)))
+  const cw = w / cols
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < cols; i++) {
+      if (r() >= share) continue
+      win += `M${f(x - w / 2 + i * cw + cw * 0.3)} ${f(y - h + 8 * s + j * 13 * s)}h${f(cw * 0.4)}v${f(6 * s)}h${f(-cw * 0.4)}Z`
+    }
+  return `<path d="${d}" fill="${body}"/>${win ? `<path d="${win}" fill="${lit}"/>` : ""}`
 }
 
 /** A white house with a gabled roof and a door: architecture for light scenes. */

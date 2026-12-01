@@ -428,15 +428,32 @@ covers them. scoot never runs them: the lab bakes them into the WebP.
 
 - **`shader`**: a field from a curated program. `warp` (domain-warped
   noise: smoke, silk, marble), `contours` (topographic lines over warped
-  noise) and `mesh` (a gradient mesh: one soft point per color).
-  `colors` is a ramp of 2 to 5 roles; `scale`, `warp`, `octaves`,
-  `angle`, `stretch` and `contrast` shape it, and `top`, `bottom` and
-  `feather` limit it to a soft-edged band. Raw GLSL is not accepted (a
+  noise), `mesh` (a gradient mesh: one soft point per color) and `rain`
+  (rain on glass, below). `colors` is a ramp of 2 to 5 roles; `scale`,
+  `warp`, `octaves`, `angle`, `stretch` and `contrast` shape it, `top`,
+  `bottom` and `feather` limit it to a soft-edged band, and `left` and
+  `right` clip it with hard edges. Raw GLSL is not accepted (a
   `glsl` key is an unknown param): a shader's cost cannot be known before
   it runs, and a runaway loop stalls the GPU process or
   SwiftShader for seconds. A new effect is a new program in
   [`src/wallpaper/gl/programs.ts`](src/wallpaper/gl/programs.ts), costed
   like any primitive.
+- **`rain`** (a `shader` program): seeded still drops on glass, each a
+  small lens with a darker rim (the first color), a tinted body (the
+  second) and a light highlight (the third; `horizon` by default) on the
+  side away from the horizon, since a lens shows the view upside down,
+  plus `streaks` trails (0 to 48, default 30) that wobble and fade upward.
+  It is transparent between them. `density` (0 to 1, default 0.3) is the
+  share of grid cells holding a drop, and `size` (0.4 to 2.5) scales drops
+  and streaks. Clip it to a window's glass with `top`, `bottom`, `left`
+  and `right`. A scene3d window exports its glass's screen box as
+  `set:window.tl` and `set:window.br`, but an anchored edge is priced as
+  the whole axis, so give fractions read from those anchors when the
+  budget is tight (Night desk does). Draw it before the scene3d layer: the
+  wall around the opening then hides everything outside the glass. It costs 0.22 per
+  evaluation per pixel: 1 over the canvas, plus 6, 9 times `density` and
+  0.25 per streak over its rectangle (a full-canvas rain at its maximum
+  costs 7.9).
 - **`terrain3d`**: a heightfield seen from a low camera: seeded land,
   flattened into `plains` near the camera and carved into a
   `valley` that runs toward `valleyAt` (the focus by default). `style` is
@@ -634,7 +651,10 @@ baked contact occlusion. Meters, y up; the wall stands behind, toward -z.
   `"window"` falls back to with no window; `color`,
   `strength`, `softness`), `fill` (the window opening's soft light),
   `ambient` (`sky`, `ground`, `strength`), `lamp` (a point light: `at` in
-  world meters, `color`, `strength`, `reach`; no shadow), `ao`, `bands` (0 smooth, or 3
+  world meters, `color`, `strength`, `reach`, and `cone`, its half-angle
+  in degrees with a soft edge, 0 for every way; no shadow; `on: "<id>"`
+  binds it to a lamp node, which puts it at the bulb pointing along the
+  shade and ignores `at`), `ao`, `bands` (0 smooth, or 3
   to 6 poster steps), `warmth` (shadows lean toward `shade`, lights toward
   `tint`), `outside` (the view's color, which metal and vinyl reflect) and
   `shadow` (how dark the key's shadow is).
@@ -647,10 +667,22 @@ anchors and triangles):
 |---|---|---|---|
 | `turntable` | Plinth on feet, platter, a 12-inch record whose grooves, track gaps and sheen are shaded from its radius, a printed label, a tonearm | `plinth` (wood, matte, metal), `arm` (s, straight), `armOnRecord`, `needle` (0 the outer edge, 1 the inner), `labelArt` (rings, sun, strip, plain), `gaps` (2 to 6) | `spindle`, `needle`, `label` |
 | `records` | Sleeves with procedural cover art (banded sun, stripes, halftone circles, a big shape, a two-tone split; no text) | `mode` (stack, lean, fan, crate), `count` (1 to 24), `art`, `lean`, `spread` | `top` |
+| `lamp` | A desk lamp whose bulb and shade inside glow (emissive): articulated arms and a cone shade, a banker's half-cylinder shade, or a globe | `kind` (desk, banker, globe), `tilt` (0 to 60), `reach` (0 to 1) | `bulb`, `shade` |
+| `cassette` | Compact cassettes whose reels show through the shell's window, tape packs at the `played` fraction, a label band with sleeve art | `mode` (single, stack, spill), `count` (1 to 6), `played` (0 to 1) | `label`, `window` |
+| `tapedeck` | A cassette deck: door, piano keys, two lit VU meters (needles at seeded levels), a power light, knobs | `level` (0 to 1), `finish` (metal, matte) | `vu`, `door` |
+| `headphones` | Over-ear headphones, flat on the desk or hung on a stand, with a cable that loops once and ends in a plug | `pose` (flat, hung), `cableAngle` (-180 to 180), `cableReach` (0.15 to 0.6 m) | `band`, `plug` |
+| `mug` | A mug with real wall thickness, a handle and a drink at a seeded level | `shape` (straight, tapered), `fill` (0 to 1) | `steam`, `rim` |
+
+A prop's `emissive` parts (a lamp's bulb and inside, a deck's meters and
+power light) draw at their color's full strength, unlit, whatever the
+node's `material`. Add a `glow` layer at `prop:lamp.bulb` for the halo and
+a `wisp` at `prop:mug.steam` for steam.
 
 Each node exports its points to every layer of the scene, before or after
 the scene3d layer: `prop:<id>` (its center) and `prop:<id>.<anchor>`, where
-`id` defaults to the kind (`records`, then `records-2`), and `set:window`.
+`id` defaults to the kind (`records`, then `records-2`), and `set:window`
+(the opening's center), `set:window.tl` and `set:window.br` (the top-left
+and bottom-right of the box the opening projects to).
 Use them as any `x` or `y`, alone or as `{ "at": "prop:turntable.needle",
 "d": 0.01 }`. The same projection math runs in the validator and in the
 renderer.
@@ -659,7 +691,8 @@ The validator refuses, with a path and a reason: a prop reaching the top
 7% of the canvas (the bar band) or sitting behind the camera (checked at
 1920x1080), more than 200,000 triangles, more than 60 AO proxies, an AO
 bake over 1,000,000 vertex-proxy pairs, an unknown prop, param or part, a
-duplicate `id`, a window without a wall, and `bands` 1 or 2.
+duplicate `id`, a window without a wall, `bands` 1 or 2, and a
+`light.lamp.on` that names no node that gives light.
 
 A scene3d layer costs 1.4 for its bitmap, 2.2 for its shaded raster, 0.6
 for its shadow pass, 1.5e-5 per triangle and 7e-6 per AO vertex-proxy
@@ -675,6 +708,15 @@ with one sentence saying so, and nothing changes. A GL scene the page would
 paint live (a lab token) shows the look's own image or color instead. A layer
 whose draw fails (a lost context) is refused the same way for the rest of the
 session.
+
+Two small SVG layers go with it. **`wisp`** is a thin wisp of steam or
+smoke rising from `x`, `y`: `strands` (1 to 4) tapered ribbons that sway
+(`sway` px) as they climb `height` px, fade toward the top and blur
+softly (`blur`, 0 for crisp). It costs a gradient over its box plus a blur
+over that box. **`building`** gained `kind: "tower"`: a flat-roofed block
+with a rooftop box or mast and a seeded few lit windows (`detail`); a row
+of them makes a skyline, as in Night desk's window. A tower costs two
+solid fills over its box.
 
 ### Flat, duotone, line-art and pixel-art layers
 
@@ -747,7 +789,7 @@ after the looks' own scenes, `lab.presetScene(name)` returns one, and the
 File tab's **Generate wallpaper** menu offers them. Composing one into a
 look and exporting it is how it reaches scoot, as that look's WebP;
 `node scripts/wallpapers.cjs --scenes DIR` bakes each under afterglow and
-linen. [LOOKS.md](LOOKS.md#the-scene-library) describes the thirteen there today.
+linen. [LOOKS.md](LOOKS.md#the-scene-library) describes the fifteen there today.
 
 A typical session (WebMCP tool names in brackets):
 

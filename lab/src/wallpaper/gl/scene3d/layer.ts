@@ -93,6 +93,8 @@ export const LAMP: Fields = {
   color: { kind: "color", default: "glow", help: "the lamp's light" },
   strength: num(0, 3, 1, "its strength at 30 cm"),
   reach: num(0.1, 5, 1.2, "where its light falls to nothing, meters"),
+  on: { kind: "id", help: "the id of a node that gives light (a lamp): the light sits at its bulb and points along its shade, and `at` is ignored" },
+  cone: num(0, 90, 0, "the light's half-angle around where it points, degrees, with a soft edge (0: every way); a bound lamp's shade points it, otherwise it points straight down"),
 }
 export const LIGHT: Fields = {
   key: { kind: "object", fields: KEY, nullable: false, help: "the one key light (sun through the window), with a shadow" },

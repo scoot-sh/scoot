@@ -228,7 +228,9 @@ describe("the shader programs", () => {
       expect(src, program).toMatch(/precision highp float;/)
       expect(src, program).not.toMatch(/uTime|iTime|random\(/)
       for (const loop of src.match(/for \(int [a-z] = 0; [a-z] < [^;]+;/g) ?? []) expect(loop, program).toMatch(/< \d+;$/)
-      expect(PROGRAM_EVALS[program].perOctave).toBeGreaterThan(0)
+      // Every program costs something per pixel inside what it covers: per octave, or a fixed area (rain's drop cells).
+      const e = PROGRAM_EVALS[program]
+      expect(e.perOctave + (e.area ?? 0), program).toBeGreaterThan(0)
     }
   })
 })

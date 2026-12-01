@@ -119,7 +119,7 @@ function shaderMaterial(program: Program): RawShaderMaterial {
   let m = shaderMaterials.get(program)
   if (!m) {
     const uniforms: Record<string, IUniform> = {}
-    for (const k of ["uSeed", "uRes", "uK", "uW", "uH", "uColors", "uCount", "uScale", "uWarp", "uOctaves", "uRot", "uContrast", "uLines", "uLineWidth", "uTop", "uBottom", "uFeather", "uOpacity"]) uniforms[k] = { value: 0 }
+    for (const k of ["uSeed", "uRes", "uK", "uW", "uH", "uColors", "uCount", "uScale", "uWarp", "uOctaves", "uRot", "uContrast", "uLines", "uLineWidth", "uTop", "uBottom", "uFeather", "uLeft", "uRight", "uHorizon", "uDensity", "uDropSize", "uStreaks", "uOpacity"]) uniforms[k] = { value: 0 }
     m = new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: FULLSCREEN_VERTEX, fragmentShader: fragmentSource(program), uniforms, depthTest: false, depthWrite: false, transparent: false })
     shaderMaterials.set(program, m)
   }
@@ -152,6 +152,12 @@ function drawShader(r: WebGLRenderer, job: ShaderJob) {
   set("uTop", job.top)
   set("uBottom", job.bottom)
   set("uFeather", job.feather)
+  set("uLeft", job.left ?? 0)
+  set("uRight", job.right ?? job.W)
+  set("uHorizon", job.horizon ?? 0)
+  set("uDensity", job.density ?? 0)
+  set("uDropSize", job.size ?? 1)
+  set("uStreaks", job.streaks ?? 0)
   set("uOpacity", job.opacity)
   if (!triangle) {
     triangle = new BufferGeometry()

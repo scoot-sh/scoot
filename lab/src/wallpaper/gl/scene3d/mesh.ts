@@ -22,7 +22,11 @@ export const SURF = {
   sleeve: 4,
   metal: 5,
   gloss: 6,
+  /** A VU meter's face: its scale, red zone and needle at the seed's level (uv 0..1 across a face VU_ASPECT wide for 1 high). */
+  vu: 7,
 } as const
+/** The width of a VU meter's face for a height of 1: the shader draws its scale for this shape. */
+export const VU_ASPECT = 1.6
 export type Surf = (typeof SURF)[keyof typeof SURF]
 
 /** A built mesh in its own frame: meters, y up, origin at the base's center. */

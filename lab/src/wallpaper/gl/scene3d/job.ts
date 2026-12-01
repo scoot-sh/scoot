@@ -29,7 +29,8 @@ export interface Scene3dJob extends GlFrame {
     sky: string
     ground: string
     ambient: number
-    lamp: { at: Vec3; color: string; strength: number; reach: number } | null
+    /** A point light; `dir` is where it points and `cone` the cosine of its half-angle (-1: every way). */
+    lamp: { at: Vec3; dir: Vec3; cone: number; color: string; strength: number; reach: number } | null
     ao: number
     bands: number
     warmth: number

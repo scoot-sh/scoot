@@ -37,6 +37,13 @@ export interface PropDef<L = unknown> {
   parts: readonly PropPart[]
   /** Parts whose second color (a print over a ground: a label's art) is another part's: part name to part name. */
   second?: Readonly<Record<string, string>>
+  /** Parts that give light (a bulb, a shade's lit inside, a meter's face): drawn at their color's full strength, unlit, whatever the node's material. */
+  emissive?: readonly string[]
+  /**
+   * Where a light bound to this prop sits and points (light.lamp.on), in
+   * the prop's frame: the bulb, and a unit direction along its shade.
+   */
+  light?(p: Params, l: L): { at: Vec3; dir: Vec3 }
   /** Named points (beside the prop's own center) a scene exports as prop:<id>.<name>. */
   anchorNames: readonly string[]
   /**

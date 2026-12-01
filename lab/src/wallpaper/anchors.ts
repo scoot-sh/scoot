@@ -117,9 +117,9 @@ export interface MirrorPos {
   scale?: number
 }
 
-/** A point a scene3d layer exports: prop:<id>, prop:<id>.<anchor>, set:window. */
+/** A point a scene3d layer exports: prop:<id>, prop:<id>.<anchor>, set:window, set:window.tl, set:window.br. */
 export type NamedAnchor = `prop:${string}` | `set:${string}`
-export const NAMED = /^(prop:[a-z][a-z0-9-]{0,23}(\.[a-z][a-z0-9-]{0,23})?|set:window)$/
+export const NAMED = /^(prop:[a-z][a-z0-9-]{0,23}(\.[a-z][a-z0-9-]{0,23})?|set:window(\.(tl|br))?)$/
 export const isNamed = (v: unknown): v is NamedAnchor => typeof v === "string" && NAMED.test(v)
 
 /** A position: a fraction of the canvas, an anchor (or an exported point), either plus an offset, or the subject's mirror. */
