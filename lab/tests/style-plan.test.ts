@@ -3,7 +3,7 @@
 // the schema and the catalog. The browser half (the passes drawn on
 // SwiftShader) is scripts/style-check.cjs.
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { PASS_TAPS, planChain, planCost } from "../src/wallpaper/chain/plan"
+import { PASS_TAPS, peakTargetPixels, planChain, planCost } from "../src/wallpaper/chain/plan"
 import { styleRaster } from "../src/wallpaper/chain/validate"
 import { allStages, registerStage } from "../src/wallpaper/chain/registry"
 import { declaredUniforms, globalNames } from "../src/wallpaper/chain/glsl"
@@ -126,10 +126,25 @@ describe("merging", () => {
   })
 })
 
+describe("target memory", () => {
+  it("counts the targets live at once, each at its pass's scale, as the runner frees them", () => {
+    const px = 1920 * 1080
+    // Point-wise stages merge into one pass: one target.
+    expect(peakTargetPixels(planChain([st("tint"), st("invert")]), 1920, 1080)).toBe(px)
+    // A two-pass blur holds its first pass while the second draws.
+    expect(peakTargetPixels(planChain([st("boxblur", { radius: 2 })]), 1920, 1080)).toBe(2 * px)
+    // After a point-wise pass, the blur's input (read by both passes as s0_in) stays too.
+    expect(peakTargetPixels(planChain([st("invert"), st("boxblur", { radius: 2 })]), 1920, 1080)).toBe(3 * px)
+    // A half-scale pass counts a quarter; a later stage reuses what the earlier freed.
+    expect(peakTargetPixels(planChain([st("halfsoft"), st("invert")]), 1920, 1080)).toBe(960 * 540 + px)
+    expect(peakTargetPixels(planChain([st("halfsoft"), st("boxblur", { radius: 2 })]), 1920, 1080)).toBe(3 * px)
+  })
+})
+
 describe("the registry", () => {
-  it("ships no stage yet; the fixtures are registered only here", () => {
-    expect(SHIPPED_STAGES).toEqual([])
-    expect(allStages().map((s) => s.type)).toEqual(FIXTURE_STAGES.map((s) => s.type))
+  it("registers the shipped stages, then the fixtures (registered only here)", () => {
+    expect(SHIPPED_STAGES.map((s) => s.type)).toContain("quantize")
+    expect(allStages().map((s) => s.type)).toEqual([...SHIPPED_STAGES, ...FIXTURE_STAGES].map((s) => s.type))
   })
   it("refuses a malformed definition", () => {
     const ok = { ...invert, type: "okay", example: { type: "okay" } }
@@ -146,7 +161,7 @@ describe("the registry", () => {
     const offOk = registerStage({ ...invert, type: "okay", example: { type: "okay" } })
     offOk()
     offOk()
-    expect(allStages().map((s) => s.type)).toEqual(FIXTURE_STAGES.map((s) => s.type))
+    expect(allStages().map((s) => s.type)).toEqual([...SHIPPED_STAGES, ...FIXTURE_STAGES].map((s) => s.type))
   })
   it("refuses a top-level name without the $ prefix, in a point-wise stage or a convolution pass", () => {
     const ok = { ...invert, type: "okay", example: { type: "okay" } }
@@ -271,8 +286,9 @@ describe("schema and catalog", () => {
     const s = sceneJsonSchema() as { properties: { style: { maxItems: number; items: { oneOf: { properties: Record<string, unknown> }[] } } } }
     expect(s.properties.style.maxItems).toBe(6)
     const branches = s.properties.style.items.oneOf
-    expect(branches).toHaveLength(FIXTURE_STAGES.length)
-    expect(Object.keys(branches[0]!.properties)).toEqual(["type", "note", "mix", "quiet", "region", "layers", "exceptLayers", "amount"])
+    expect(branches).toHaveLength(SHIPPED_STAGES.length + FIXTURE_STAGES.length)
+    const invertBranch = branches.find((b) => (b.properties.type as { const: string }).const === "invert")!
+    expect(Object.keys(invertBranch.properties)).toEqual(["type", "note", "mix", "quiet", "region", "layers", "exceptLayers", "amount"])
   })
   it("describes the chain and every stage with its class, params, cost and example", () => {
     const c = describeCatalog().styleChain

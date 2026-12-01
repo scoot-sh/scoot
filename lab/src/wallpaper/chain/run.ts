@@ -9,7 +9,9 @@
 // everywhere (the upload, every target and the readback agree), so nothing
 // flips. A target goes back to the pool once its last reader has drawn: a
 // point-wise chain holds the input texture and one target; a two-pass
-// convolution stage holds two.
+// convolution stage holds two. A stage's constant tables (types.ts:
+// `tables`, such as quantize's blue-noise map) are uploaded once per
+// renderer and bound by name.
 //
 // The input texture and the targets are kept between runs (at the sizes
 // the last run used; any other size is freed): allocating them per run left
@@ -60,7 +62,8 @@ import { FULLSCREEN_VERTEX } from "../gl/programs.ts"
 import { declaredUniforms } from "./glsl.ts"
 import { resolveIds } from "./gbuffer.ts"
 import { planJob, type Plan } from "./plan.ts"
-import type { StyleJob } from "./types.ts"
+import { stageByType } from "./registry.ts"
+import type { StageTable, StyleJob } from "./types.ts"
 
 /** Compiled passes kept between runs, by fragment source (each a few kB of GLSL). */
 const MATERIALS_MAX = 24
@@ -79,6 +82,24 @@ let input: DataTexture | null = null
 let gInput: DataTexture | null = null
 /** What the input texture holds between runs (so it keeps no caller's pixels alive). */
 const NO_PIXELS = new Uint8Array(4)
+/** Stages' constant tables, uploaded once per renderer (a few kB each). */
+const tables = new Map<StageTable, DataTexture>()
+
+function tableTexture(t: StageTable): DataTexture {
+  const have = tables.get(t)
+  if (have) return have
+  const tex = new DataTexture(t.data, t.w, t.h, RGBAFormat, UnsignedByteType)
+  tex.colorSpace = NoColorSpace
+  tex.minFilter = NearestFilter
+  tex.magFilter = NearestFilter
+  tex.generateMipmaps = false
+  tex.flipY = false
+  tex.premultiplyAlpha = false
+  tex.unpackAlignment = 4
+  tex.needsUpdate = true
+  tables.set(t, tex)
+  return tex
+}
 /** Kept targets and input textures made so far (scripts/style-check.cjs checks the warm-up makes none). */
 let targetsMade = 0
 let inputsMade = 0
@@ -101,6 +122,8 @@ function renderer(): WebGLRenderer {
     linked = new WeakSet()
     triangle?.dispose()
     triangle = null
+    for (const t of tables.values()) t.dispose()
+    tables.clear()
     dropTargets()
     owner = r
   }
@@ -291,6 +314,10 @@ function runPlan(r: WebGLRenderer, plan: Plan, job: StyleJob, pixels: Uint8Array
         if (`${prefix}scope` in u) {
           if (!s.scope || s.scope.length !== 8) throw new Error(`style[${stage}] ${s.type}: its pass is scoped and the job has no scope`)
           set(`${prefix}scope`, s.scope)
+        }
+        for (const [k, t] of Object.entries(stageByType(s.type)?.tables ?? {})) {
+          if (k in s.uniforms) throw new Error(`style[${stage}] ${s.type}: uniform ${k} is also a table's name`)
+          if (`${prefix}${k}` in u) set(`${prefix}${k}`, tableTexture(t))
         }
         // A stage's pass declares the uniforms it uses; another pass of it may use others.
         for (const [k, v] of Object.entries(s.uniforms)) {

@@ -119,6 +119,19 @@
 //     style_invert 0.54, style_merged4 0.60, style_blur16 0.92,
 //     style_blur1x6 0.77, style_halfsoft 0.62; style_blur16x2 and
 //     style_blobs4_blur16 refused. nnls: styleTap 0.059, styleBase 0.
+//   quantize (shipped stage), 2026-12-01, same box under other agents'
+//   browsers (load 3.5 to 6): ONLY=^style_ CHAIN=only N=80 SEED=9 (half the
+//   chains hold a random quantize; blobs8 563-655 ms): median 0.63, p90
+//   0.80, max 1.02 (tint, 2 inverts, halfsoft and a quantize at raster
+//   2.65); fixed 8 dithered roles 0.76 (now quantize:roles8Blue), 2 roles
+//   without a dither 0.66 (roles2None), a 16-step ign ramp 0.69 (ramp16Ign),
+//   bands + boxblur r4 + a dithered ramp 0.77. That run's generator added a
+//   quantize to half the chains by hand; the generator now draws from every
+//   registered stage.
+//   Review round 1 (2026-12-01): the ramp scans its steps for the two
+//   around the pixel's lightness and is repriced to 3 + 5 + 0.6 per step
+//   (+ 4 dithered). ONLY=^quantize: N=0: roles8Blue 0.77, roles2None
+//   0.72, ramp16Ign 0.72 (raster 2.51, 126 ms).
 //   styleBase 0.45 is kept from the measured fixed part, which nnls cannot
 //   separate (every sample has exactly one): an invert at 1920x1080, canvas
 //   read and write included, takes 36 ms in style-check.cjs, about 0.5 of

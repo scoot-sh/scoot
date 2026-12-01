@@ -175,6 +175,35 @@ export function planChain(stages: readonly PlanStage[], k = 1): Plan {
 /** Plan a job as the runner draws it: a stage with a scope is planned scoped (its blend masked), as the validator planned it. */
 export const planJob = (job: Pick<StyleJob, "stages">, k: number): Plan => planChain(job.stages.map((s) => ({ type: s.type, params: s.params, scoped: s.scope !== null })), k)
 
+/**
+ * The most pixels the plan's targets hold at once at a w x h output, each
+ * at its pass's scale, as the runner allocates and frees them (run.ts: a
+ * target is taken for each pass's output and given back once its last
+ * reader has drawn; the input texture is not counted). A budget input for
+ * the bake's --max-mb check (scripts/bake.cjs estimateBytes).
+ */
+export function peakTargetPixels(plan: Plan, w: number, h: number): number {
+  const lastUse = new Map<number, number>()
+  plan.passes.forEach((p, i) => {
+    for (const [, b] of p.inputs) lastUse.set(b, i)
+  })
+  const px = new Map<number, number>()
+  let live = 0
+  let peak = 0
+  plan.passes.forEach((p, i) => {
+    const n = Math.max(1, Math.ceil(w * p.scale)) * Math.max(1, Math.ceil(h * p.scale))
+    px.set(p.out, n)
+    live += n
+    peak = Math.max(peak, live)
+    for (const [b, last] of lastUse) {
+      if (last !== i || b === 0 || b === plan.out) continue
+      live -= px.get(b) ?? 0
+      px.delete(b)
+    }
+  })
+  return peak
+}
+
 /** A declared tap count, checked: a stage's arithmetic must not make the cost NaN or negative. */
 function stageTaps(n: number, i: number): number {
   if (!Number.isFinite(n) || n < 0) throw new Error(`style[${i}]: its taps must be a finite number 0 or more`)

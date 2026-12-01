@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "name": "Stipple dusk",
+  "description": "A dusk range printed in four of the look's colors (its ground, a lavender sky, its glow and its sun) with a blue-noise stipple.",
+  "seed": 14,
+  "grain": 0,
+  "horizon": 0.66,
+  "layers": [
+    {
+      "type": "sky",
+      "stops": [
+        [
+          0,
+          {
+            "mix": [
+              "blue",
+              "sky-mid"
+            ],
+            "t": 0.55
+          }
+        ],
+        [
+          0.38,
+          {
+            "mix": [
+              "magenta",
+              "horizon"
+            ],
+            "t": 0.6
+          }
+        ],
+        [
+          0.72,
+          "glow"
+        ],
+        [
+          1,
+          {
+            "mix": [
+              "yellow",
+              "glow"
+            ],
+            "t": 0.45
+          }
+        ]
+      ]
+    },
+    {
+      "type": "glow",
+      "x": "focus",
+      "y": "horizon",
+      "rx": 900,
+      "ry": 360,
+      "color": {
+        "mix": [
+          "yellow",
+          "white"
+        ],
+        "t": 0.3
+      },
+      "opacity": 0.45
+    },
+    {
+      "type": "sun",
+      "x": "focus",
+      "y": {
+        "at": "horizon",
+        "d": -0.1
+      },
+      "r": 160,
+      "top": {
+        "mix": [
+          "sun",
+          "white"
+        ],
+        "t": 0.2
+      },
+      "bottom": {
+        "mix": [
+          "sun",
+          "white"
+        ],
+        "t": 0.2
+      },
+      "halo": 0
+    },
+    {
+      "type": "ridges",
+      "count": 4,
+      "top": {
+        "at": "horizon",
+        "d": -0.04
+      },
+      "bottom": 0.96,
+      "far": {
+        "mix": [
+          "far",
+          "glow"
+        ],
+        "t": 0.3
+      },
+      "near": "ground",
+      "haze": "glow",
+      "amp": 90,
+      "roughness": 0.4,
+      "mist": 0.45,
+      "peakAt": {
+        "at": "focus",
+        "d": -0.06
+      },
+      "peakHeight": 40
+    }
+  ],
+  "style": [
+    {
+      "type": "quantize",
+      "roles": [
+        "ground",
+        {
+          "mix": [
+            "blue",
+            "sky-mid"
+          ],
+          "t": 0.55
+        },
+        "glow",
+        {
+          "mix": [
+            "sun",
+            "white"
+          ],
+          "t": 0.2
+        }
+      ],
+      "dither": "blue",
+      "cell": 2,
+      "spread": 0.8
+    }
+  ]
+}

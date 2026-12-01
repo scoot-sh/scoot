@@ -517,6 +517,21 @@ the range went to black: dark windows on a dark wallpaper) and a hatched
 range with a ringed sun crossing the ridgelines (the hatching read as
 railway tracks).
 
+### Style-chain scenes
+
+Scenes that end with a [style chain](README.md#the-style-chain).
+
+| Scene | Chain | What | Under afterglow | Under linen | Cost |
+|---|---|---|---|---|---|
+| **Stipple dusk** | `quantize` | A sunset over four misty ridges, then `quantize` to four roles (`ground`, a lavender sky mix, `glow`, a light `sun` mix) with a blue-noise dither at 2 design px cells, spread 0.8 | a lavender and coral stipple print, near-black ridges, a pale sun | a dusty-blue and salmon print, ink-blue ridges, a coral sun | 2.76 |
+
+Its WebP at 2560x1440 is 1206 / 508 KiB (afterglow / linen): a dither
+compresses worse than smooth gradients. The bar band keeps the flat sky
+color (`quiet` 0.6). Left out: three roles only (under afterglow the sky
+went one flat mauve), a fifth `far` role (a brown band took over the
+ridges under afterglow), and `mix(yellow, white)` for the sun (under linen
+it matched the glow and the sun vanished).
+
 ## Type
 
 Shell text has the look's weight: `fonts.ui-weight` (500, medium, in every

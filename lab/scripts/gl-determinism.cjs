@@ -23,9 +23,9 @@
 //           stages, a two-pass box blur, a half-scale round trip, a region,
 //           seeded noise) appended, as `<scene> +chain`, and with a chain
 //           that reads the G-buffer (an outline from it and a layer scope),
-//           as `<scene> +ids`, whose resolved ID raster is hashed too. No
-//           shipped stage exists yet; this proves the runner itself is
-//           deterministic.
+//           as `<scene> +ids`, whose resolved ID raster is hashed too: the
+//           runner itself. A scene's own chain (Stipple dusk's quantize) is
+//           checked without the flag.
 //
 // Scenes default to every library scene (src/scenes/*.scene.json); a name
 // that is a look (../looks/<name>) checks that look's own scene. The browser
@@ -49,7 +49,7 @@
 const crypto = require("node:crypto")
 const fs = require("node:fs")
 const path = require("node:path")
-const { bakeLimits, closeBrowser, drawHashed, estimateBytes, glBundle, open, paletteOf, rasterize, withDeadline } = require("./bake.cjs")
+const { MSAA_SAMPLES, bakeLimits, chainBuffers, closeBrowser, drawHashed, estimateBytes, glBundle, open, paletteOf, rasterize, withDeadline } = require("./bake.cjs")
 
 const FIXTURE_PAGE = path.join(__dirname, "..", "tests", "chain", "fixture-page.ts")
 // The chain --styles appends: every fixture kind, in class order, noise
@@ -132,7 +132,7 @@ async function main() {
     const palette = paletteFor(look)
     const geo = defaultGeometry(1920, 1080)
     const first = renderSpec(spec, palette, geo, { w, h })
-    const mb = estimateBytes(w, h, first.gl.jobs) / 1e6
+    const mb = estimateBytes(w, h, first.gl.jobs, MSAA_SAMPLES, await chainBuffers(first.style, w, h)) / 1e6
     if (mb > maxMb) throw new Error(`${scene} under ${look}: its buffers at ${w}x${h} come to about ${Math.round(mb)} MB, over --max-mb ${maxMb}: refusing to bake`)
     const layers = []
     const bitmaps = new Map()

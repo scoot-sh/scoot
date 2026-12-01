@@ -46,7 +46,9 @@ const bake = require("../scripts/bake.cjs") as {
   MAX_MS: number
   BakeTimeout: new (m: string) => Error
   bakeLimits: (args: string[]) => { maxMs: number; maxMb: number; rest: string[] }
-  estimateBytes: (w: number, h: number, jobs: { w: number; h: number }[], samples?: number) => number
+  estimateBytes: (w: number, h: number, jobs: { w: number; h: number }[], samples?: number, chain?: { targetPixels: number; gbuffer: boolean } | null) => number
+  chainBuffers: (job: unknown, w: number, h: number) => Promise<{ targetPixels: number; gbuffer: boolean } | null>
+  MSAA_SAMPLES: number
   withDeadline: <T>(browser: { close: () => Promise<void> }, label: string, ms: number, fn: () => Promise<T>) => Promise<T>
 }
 const LOOKS = resolve(__dirname, "../../looks")
@@ -204,10 +206,24 @@ describe("the bake's bounds", () => {
     expect(bake.estimateBytes(2560, 1440, [])).toBe(3 * frame)
     expect(bake.estimateBytes(2560, 1440, [{ w: 2560, h: 1440 }])).toBe(3 * frame + 7 * frame)
     expect(bake.estimateBytes(2560, 1440, [{ w: 2560, h: 1440 }], 8)).toBe(3 * frame + 11 * frame)
+    // A style chain: its getImageData copy, its input texture and its targets' peak; the G-buffer four frames more.
+    expect(bake.estimateBytes(2560, 1440, [], 4, { targetPixels: 2560 * 1440, gbuffer: false })).toBe(3 * frame + 3 * frame)
+    expect(bake.estimateBytes(2560, 1440, [], 4, { targetPixels: 2560 * 1440, gbuffer: true })).toBe(3 * frame + 7 * frame)
   })
-  it("pass every valid scene up to 4K under the default budget, and refuse the most a scene can hold at 8K", () => {
+  it("count a chain's targets at their peak, each at its pass's scale", async () => {
+    const job = (stages: unknown[]) => renderSpec(validateSpec(JSON.stringify({ version: 1, grain: 0, layers: [{ type: "sky" }], style: stages })).spec!, derivePalette({ background: "#101418", foreground: "#e8e4dc", accent: "#d08040", polarity: "dark" } as never), defaultGeometry(1920, 1080), { w: 1920, h: 1080 }).style
+    const px = 1920 * 1080
+    expect(await bake.chainBuffers(null, 1920, 1080)).toBeNull()
+    // Point-wise stages merge into one pass: one target.
+    expect(await bake.chainBuffers(job([{ type: "quantize", roles: ["ink", "paper"], dither: "none" }]), 1920, 1080)).toEqual({ targetPixels: px, gbuffer: false })
+    // A scope reads the G-buffer.
+    expect(await bake.chainBuffers(job([{ type: "quantize", roles: ["ink", "paper"], dither: "none", layers: [0] }]), 1920, 1080)).toEqual({ targetPixels: px, gbuffer: true })
+  })
+  it("pass every valid scene up to 4K under the default budget, and refuse the most a scene can hold at 8K", async () => {
     const gl = (w: number, h: number) => Array.from({ length: LIMITS.gl }, () => ({ w, h }))
     expect(bake.estimateBytes(3840, 2160, gl(3840, 2160)) / 1e6).toBeLessThan(bake.MAX_MB)
+    // Plus a scoped point-wise chain (it reads the G-buffer): valid beside three full-size grooves layers.
+    expect(bake.estimateBytes(3840, 2160, gl(3840, 2160), bake.MSAA_SAMPLES, { targetPixels: 3840 * 2160, gbuffer: true }) / 1e6).toBeLessThan(bake.MAX_MB)
     expect(bake.estimateBytes(7680, 4320, gl(7680, 4320)) / 1e6).toBeGreaterThan(bake.MAX_MB)
     // And the shipped ones, as they are.
     const scenes = readdirSync(SCENES).map((f) => join(SCENES, f))
@@ -215,8 +231,8 @@ describe("the bake's bounds", () => {
     const palette = bake.paletteOf(derivePalette, parse(readFileSync(join(LOOKS, "afterglow", "look.toml"), "utf8")))
     for (const f of files)
       for (const [w, h] of [bake.SHIP, [3840, 2160]] as const) {
-        const jobs = renderSpec(validateSpec(readFileSync(f, "utf8")).spec!, palette, defaultGeometry(1920, 1080), { w, h }).gl.jobs
-        expect(bake.estimateBytes(w, h, jobs) / 1e6, `${f} at ${w}x${h}`).toBeLessThan(bake.MAX_MB)
+        const r = renderSpec(validateSpec(readFileSync(f, "utf8")).spec!, palette, defaultGeometry(1920, 1080), { w, h })
+        expect(bake.estimateBytes(w, h, r.gl.jobs, bake.MSAA_SAMPLES, await bake.chainBuffers(r.style, w, h)) / 1e6, `${f} at ${w}x${h}`).toBeLessThan(bake.MAX_MB)
       }
   })
   it("kill the browser and name the job when one passes its wall clock", async () => {
