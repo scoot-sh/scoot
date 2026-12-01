@@ -1464,6 +1464,8 @@ impl State {
     /// cycle opens, so an open cycle finishes under the old values and the
     /// next one uses these.
     fn apply_switcher_reload(&mut self, fresh: &LoadedConfig, report: &mut Report) {
+        // Whatever stopped the UI from running may be fixed by now.
+        self.switcher.ui.reset();
         let live = &mut self.switcher.settings;
         if let Some(name) = &fresh.invalid_switcher_scope {
             report.refused.push(format!(

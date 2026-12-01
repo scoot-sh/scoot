@@ -865,3 +865,222 @@ fn an_ipc_step_on_a_shown_keyboard_cycle_idles_out() {
     assert!(!fixture.state.switcher.cycle.is_open());
     assert_eq!(focused(&fixture), Some(2), "idling out moves nothing");
 }
+
+/// A switcher rebound to a key the cycle does not know by itself steps the
+/// open cycle instead of reopening it: every window is reachable, the cycle
+/// number stays, and Shift turns the bind around.
+#[test]
+fn a_rebound_switcher_key_steps_the_open_cycle() {
+    let mut fixture = fixture();
+    for id in 1..=4 {
+        open(&mut fixture, id);
+    }
+    let alt = Modifiers {
+        alt: true,
+        ..Modifiers::default()
+    };
+    fixture.state.keybindings.insert(
+        alt,
+        keysym_named("grave").expect("grave"),
+        Bound::Shell(ShellAction::Switcher {
+            step: SwitcherStep::Next,
+            window: None,
+        }),
+        BindFlags::default(),
+    );
+    press(&mut fixture, "Alt_L");
+    assert!(press(&mut fixture, "grave"));
+    release(&mut fixture, "grave");
+    let serial = fixture.state.switcher.cycle.serial();
+    let mut seen = vec![selected(&fixture).unwrap()];
+    for _ in 0..3 {
+        tap(&mut fixture, "grave");
+        seen.push(selected(&fixture).unwrap());
+    }
+    assert_eq!(fixture.state.switcher.cycle.serial(), serial, "one cycle");
+    assert_eq!(seen, [3, 2, 1, 4], "every window reachable, wrapping");
+    press(&mut fixture, "Shift_L");
+    tap(&mut fixture, "grave");
+    release(&mut fixture, "Shift_L");
+    assert_eq!(selected(&fixture), Some(1), "Shift reverses the bind");
+    assert!(
+        fixture.state.switcher.cycle.is_open(),
+        "Shift is not the hold"
+    );
+    release(&mut fixture, "Alt_L");
+    assert_eq!(focused(&fixture), Some(1));
+}
+
+/// A user pressing Alt+Tab while an agent's cycle is open takes it over: it
+/// becomes a keyboard cycle and commits when Alt comes up. A bare Tab
+/// steps it and leaves it the agent's.
+#[test]
+fn a_held_key_takes_an_ipc_cycle_over() {
+    let mut fixture = fixture();
+    for id in 1..=3 {
+        open(&mut fixture, id);
+    }
+    switcher(&mut fixture, SwitcherStep::Next, None);
+    tap(&mut fixture, "Tab");
+    assert_eq!(fixture.state.switcher.cycle.origin(), Origin::Ipc);
+    assert_eq!(selected(&fixture), Some(1));
+    press(&mut fixture, "Alt_L");
+    tap(&mut fixture, "Tab");
+    assert!(matches!(
+        fixture.state.switcher.cycle.origin(),
+        Origin::Keyboard { .. }
+    ));
+    assert_eq!(selected(&fixture), Some(3));
+    release(&mut fixture, "Alt_L");
+    assert!(
+        !fixture.state.switcher.cycle.is_open(),
+        "the release commits"
+    );
+    assert_eq!(focused(&fixture), Some(3));
+}
+
+/// A UI that exits right after every start is started at most
+/// `MAX_QUICK_EXITS` times, then not again until a reload resets it.
+#[test]
+fn a_ui_that_keeps_dying_young_stops_being_restarted() {
+    use super::super::ui::{MAX_QUICK_EXITS, RESPAWN_INTERVAL};
+    let mut fixture = fixture();
+    fixture.state.switcher.settings.command = vec!["true".into()];
+    let start = Instant::now();
+    let mut starts = 0;
+    for round in 0..(MAX_QUICK_EXITS + 3) {
+        let now = start + (RESPAWN_INTERVAL + Duration::from_millis(100)) * round;
+        let before = fixture.state.switcher.ui.pid();
+        fixture.state.ensure_switcher_ui(now);
+        if let Some(pid) = fixture.state.switcher.ui.pid()
+            && Some(pid) != before
+        {
+            starts += 1;
+            // Wait for `true` to exit and be reaped.
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while fixture.state.spawned_children.contains(&pid) {
+                assert!(Instant::now() < deadline, "the child never exited");
+                std::thread::sleep(Duration::from_millis(5));
+                fixture.state.reap_children();
+            }
+        }
+    }
+    assert_eq!(starts, MAX_QUICK_EXITS, "started until it gave up");
+    assert!(fixture.state.switcher.ui.gave_up());
+    fixture.state.switcher.ui.reset();
+    fixture
+        .state
+        .ensure_switcher_ui(start + Duration::from_secs(600));
+    assert!(
+        fixture.state.switcher.ui.pid().is_some(),
+        "a reload retries"
+    );
+}
+
+/// The event line serialized from live state says what the owned state
+/// says, and a step carries only the selection.
+#[test]
+fn the_borrowed_event_matches_the_owned_state() {
+    use super::super::Emit;
+    let mut fixture = fixture();
+    for id in 1..=3 {
+        open(&mut fixture, id);
+    }
+    switcher(&mut fixture, SwitcherStep::Next, None);
+    let full = fixture.state.switcher_line(Emit::Full);
+    assert_eq!(
+        decode::<Response>(&full).expect("decodes"),
+        Response::Switcher(fixture.state.switcher_state())
+    );
+    let Response::Switcher(step) =
+        decode::<Response>(&fixture.state.switcher_line(Emit::Step)).expect("decodes")
+    else {
+        panic!("a switcher event");
+    };
+    assert!(step.windows.is_none() && step.output.is_none() && step.output_name.is_none());
+    assert_eq!(step.selected_id, Some(2));
+    switcher(&mut fixture, SwitcherStep::Cancel, None);
+    let Response::Switcher(closed) =
+        decode::<Response>(&fixture.state.switcher_line(Emit::Closed(Some(WindowId(2)))))
+            .expect("decodes")
+    else {
+        panic!("a switcher event");
+    };
+    assert!(!closed.open);
+    assert_eq!(closed.committed, Some(2));
+}
+
+/// With a subscriber -- every default session, where the UI subscribes --
+/// a step, a show and an open allocate nothing once the event buffer is
+/// warm, and a socket that takes the line copies nothing per subscriber.
+#[test]
+fn subscribed_steps_and_opens_allocate_nothing() {
+    let mut fixture = fixture();
+    for id in 1..=8 {
+        open(&mut fixture, id);
+    }
+    let mut events = subscribe(&mut fixture);
+    fixture.state.flush_switcher_baseline();
+    // Warm: one open grows the event buffer to the list's size.
+    switcher(&mut fixture, SwitcherStep::Next, None);
+    switcher(&mut fixture, SwitcherStep::Cancel, None);
+    drain(&mut events);
+    // An open: the list goes out from the warm buffer; what allocates is
+    // the one calloop timer source the open cycle holds (its boxed
+    // dispatcher and slot), nothing per window.
+    let state = &mut fixture.state;
+    let ((), allocations) = scootbg_mem::count_allocations(|| {
+        state.switcher_step(super::super::Direction::Next, Origin::Ipc);
+    });
+    assert!(
+        allocations <= 2,
+        "an open allocates only its timer source, got {allocations}"
+    );
+    let ((), allocations) = scootbg_mem::count_allocations(|| {
+        for _ in 0..50 {
+            state.switcher_step(super::super::Direction::Next, Origin::Ipc);
+        }
+    });
+    assert_eq!(allocations, 0, "subscribed IPC steps");
+    let seen = drain(&mut events);
+    assert_eq!(seen.len(), 51);
+    assert!(seen[0].windows.as_ref().is_some_and(|w| w.len() == 8));
+    let seen = &seen[1..];
+    assert!(seen.iter().all(|state| state.windows.is_none()));
+    fixture.state.switcher_cancel();
+    drain(&mut events);
+    // A keyboard cycle stepped and shown through the real key path. The
+    // seat's own key processing allocates on every press, bound or not
+    // (Smithay's `KeyboardHandle::input`, before scoot's filter runs): the
+    // baseline is an unbound key's press, and a switcher step must cost no
+    // more than it.
+    let plain = code(&mut fixture, "a");
+    fixture.state.key(plain, KeyState::Pressed);
+    fixture.state.key(plain, KeyState::Released);
+    let state = &mut fixture.state;
+    let ((), baseline) = scootbg_mem::count_allocations(|| {
+        for _ in 0..20 {
+            state.key(plain, KeyState::Pressed);
+            state.key(plain, KeyState::Released);
+        }
+    });
+    press(&mut fixture, "Alt_L");
+    tap(&mut fixture, "Tab");
+    let opened_at = Instant::now();
+    drain(&mut events);
+    let tab = code(&mut fixture, "Tab");
+    let state = &mut fixture.state;
+    let ((), allocations) = scootbg_mem::count_allocations(|| {
+        for _ in 0..20 {
+            state.key(tab, KeyState::Pressed);
+            state.key(tab, KeyState::Released);
+        }
+        state.note_switcher_timeout(opened_at + SHOW_DELAY + Duration::from_millis(5));
+    });
+    assert_eq!(
+        allocations, baseline,
+        "a subscribed switcher step and the show add nothing to a plain key press"
+    );
+    assert_eq!(drain(&mut events).len(), 21);
+    release(&mut fixture, "Alt_L");
+}

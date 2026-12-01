@@ -69,12 +69,21 @@ switcher is open leaves the list.
 scope = "workspace"
 ```
 
-If the command is missing or crashes, the switcher still works with the
-keyboard; scoot logs one warning. To rebind the switcher, bind
-`switcher next` and `switcher prev` in `[binds]`; see
-[Keybindings](./keybindings.md#switch-windows). The switcher waits for every
-modifier of its bind except <kbd>Shift</kbd> to come up; a bind with no
-modifier switches at once.
+The switcher works with the keyboard without its UI. If the command cannot
+start (it is not installed), scoot logs one warning. If it crashes, scoot
+starts it again at the next switch, at most every 2 seconds. If it exits
+right after starting three times in a row, scoot logs one warning and stops
+starting it until the next `scoot msg reload`.
+
+To rebind the switcher, bind `switcher next` and `switcher prev` in
+`[binds]`; see [Keybindings](./keybindings.md#switch-windows). While the
+switcher is open, the rebound key steps it too, and <kbd>Shift</kbd> with
+it steps back. The switcher waits for every modifier of its bind except
+<kbd>Shift</kbd> to come up; a bind with no modifier switches at once.
+
+If you press <kbd>Alt</kbd>+<kbd>Tab</kbd> while a program has the switcher
+open over IPC, the switcher becomes yours: letting go of <kbd>Alt</kbd>
+switches.
 
 ## Window rules
 

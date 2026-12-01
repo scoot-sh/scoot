@@ -394,7 +394,7 @@ impl State {
             },
             // Read-only, so never refused while locked: a lock cancels any
             // open switcher, so it answers closed then.
-            Request::Switcher => Response::Switcher(self.switcher_state(true, None)),
+            Request::Switcher => Response::Switcher(self.switcher_state()),
             // Session-level like `outputs`: the live merged keymap plus the
             // config binds that were skipped, read off the running table on
             // every request (see `binds::snapshot`) -- never refused while
@@ -572,7 +572,17 @@ impl State {
                 // focus history, never by the core (see `switcher.rs`). After
                 // the click is spent: both move window focus.
                 if let Some(shell) = action.as_shell() {
-                    if matches!(shell, scoot_ipc::ShellAction::FocusRecent { .. }) {
+                    // Both move window focus (a commit to its selection),
+                    // so both spend the click, as `focus-window-id` does.
+                    // Steps and a cancel move no focus and keep it.
+                    if matches!(
+                        shell,
+                        scoot_ipc::ShellAction::FocusRecent { .. }
+                            | scoot_ipc::ShellAction::Switcher {
+                                step: scoot_ipc::SwitcherStep::Commit,
+                                ..
+                            }
+                    ) {
                         self.clicked_layer = None;
                     }
                     return match self.run_shell(shell, super::switcher::Origin::Ipc) {

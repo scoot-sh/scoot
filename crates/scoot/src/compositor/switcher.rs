@@ -66,6 +66,7 @@ pub(crate) use cycle::{Cycle, Direction, Origin, Removal};
 pub(crate) use mru::Mru;
 pub(crate) use settings::{ResolvedSwitcher, Scope, SwitcherFile, SwitcherSettings};
 pub(crate) use ui::UiProcess;
+pub(crate) use wire::Emit;
 
 use super::State;
 use super::keybindings::Modifiers;
@@ -100,6 +101,8 @@ pub(crate) struct Switcher {
     /// A new `switcher` subscriber is owed the current state: the frame
     /// tick sends it right after the `subscribed` reply.
     pub baseline_pending: bool,
+    /// The event line, encoded in place and reused (see `wire.rs`).
+    line: Vec<u8>,
 }
 
 /// What an open cycle does with one key press.
@@ -173,7 +176,7 @@ impl State {
         self.switcher.mru.remove(id);
         match self.switcher.cycle.remove(id) {
             Removal::Absent => {}
-            Removal::Removed => self.emit_switcher(true, None),
+            Removal::Removed => self.emit_switcher(Emit::Full),
             Removal::Emptied => self.switcher_closed(None),
         }
     }
@@ -243,7 +246,7 @@ impl State {
                 self.switcher.cycle.set_origin(origin);
                 self.arm_switcher_timer(now);
             }
-            self.emit_switcher(false, None);
+            self.emit_switcher(Emit::Step);
         } else if !self.open_cycle(direction, origin, now) {
             return;
         }
@@ -294,7 +297,7 @@ impl State {
         }
         self.arm_switcher_timer(now);
         self.ensure_switcher_ui(now);
-        self.emit_switcher(true, None);
+        self.emit_switcher(Emit::Full);
         true
     }
 
@@ -340,7 +343,7 @@ impl State {
         {
             self.cancel_bind_repeat();
         }
-        self.emit_switcher(false, committed);
+        self.emit_switcher(Emit::Closed(committed));
     }
 
     /// What an open cycle does with a key press: `Some` when the key was
@@ -348,10 +351,26 @@ impl State {
     /// else, `None` when it passes on (a modifier, or any other key, which
     /// cancels the cycle first).
     pub(super) fn switcher_key(&mut self, keysym: Keysym, mods: Modifiers) -> Option<CycleKey> {
-        let key = cycle_key(keysym, mods.shift);
+        let mut key = cycle_key(keysym, mods.shift);
+        // The modifiers a keyboard take-over waits on: the ones held now,
+        // or, for a bound key, the bind's own.
+        let mut hold = hold_of(mods);
+        if key == CycleKey::Other
+            && let Some((bound, bind_mods)) = self.bound_cycle_key(keysym, mods)
+        {
+            key = bound;
+            hold = hold_of(bind_mods);
+        }
         match key {
             CycleKey::Step(direction) => {
-                let origin = self.switcher.cycle.origin();
+                // A key with a modifier held takes an IPC cycle over: it
+                // becomes a keyboard one, committed when that modifier
+                // comes up. A bare key (or Shift alone) steps an IPC cycle
+                // and leaves it the agent's.
+                let origin = match self.switcher.cycle.origin() {
+                    Origin::Ipc if hold != Modifiers::default() => Origin::Keyboard { hold },
+                    origin => origin,
+                };
                 self.switcher_step(direction, origin);
             }
             CycleKey::Commit => {
@@ -365,6 +384,47 @@ impl State {
             }
         }
         Some(key)
+    }
+
+    /// What a key the cycle does not know by itself is bound to, when that
+    /// is a switcher step: `Some((key, the bind's modifiers))`. The exact
+    /// combo first; then, with Shift held, the combo without it, reversed
+    /// -- Shift turns a rebound step around the way it turns Tab around.
+    fn bound_cycle_key(&self, keysym: Keysym, mods: Modifiers) -> Option<(CycleKey, Modifiers)> {
+        let as_key = |action: ShellAction, reverse: bool| match action {
+            ShellAction::Switcher { step, .. } => match (step, reverse) {
+                (SwitcherStep::Next, false) | (SwitcherStep::Prev, true) => {
+                    Some(CycleKey::Step(Direction::Next))
+                }
+                (SwitcherStep::Next, true) | (SwitcherStep::Prev, false) => {
+                    Some(CycleKey::Step(Direction::Prev))
+                }
+                (SwitcherStep::Commit, _) => Some(CycleKey::Commit),
+                (SwitcherStep::Cancel, _) => Some(CycleKey::Cancel),
+            },
+            ShellAction::FocusRecent { .. } => None,
+        };
+        if let Some(key) = self
+            .keybindings
+            .shell_at(keysym, mods)
+            .and_then(|action| as_key(action, false))
+        {
+            return Some((key, mods));
+        }
+        if mods.shift {
+            let unshifted = Modifiers {
+                shift: false,
+                ..mods
+            };
+            if let Some(key) = self
+                .keybindings
+                .shell_at(keysym, unshifted)
+                .and_then(|action| as_key(action, true))
+            {
+                return Some((key, unshifted));
+            }
+        }
+        None
     }
 
     /// After every key event while a keyboard cycle is open: commits once
@@ -450,7 +510,7 @@ impl State {
                 {
                     self.switcher.cycle.set_visible();
                     self.switcher.show_at = None;
-                    self.emit_switcher(false, None);
+                    self.emit_switcher(Emit::Step);
                 }
             }
             Origin::Ipc => {

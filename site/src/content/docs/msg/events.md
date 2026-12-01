@@ -33,7 +33,7 @@ $ scoot msg subscribe switcher
 {"type":"subscribed","events":["switcher"]}
 {"type":"switcher","cycle":0,"open":false,"visible":false}
 {"type":"switcher","cycle":1,"open":true,"visible":false,"output":1,"output_name":"DP-1","selected":1,"selected_id":4,"windows":[{"id":7,"app_id":"foot","title":"zsh","output":1,"workspace":0,"column":1,"columns":2,"floating":false,"fullscreen":false,"ring":"#ff8a65"},{"id":4,"app_id":"firefox","title":"News","output":1,"workspace":0,"column":0,"columns":2,"floating":false,"fullscreen":false,"ring":"#f0846a"}]}
-{"type":"switcher","cycle":1,"open":true,"visible":true,"output":1,"output_name":"DP-1","selected":1,"selected_id":4}
+{"type":"switcher","cycle":1,"open":true,"visible":true,"selected":1,"selected_id":4}
 {"type":"switcher","cycle":1,"open":false,"visible":false,"committed":4}
 $ scoot msg subscribe lock
 {"type":"subscribed","events":["lock"]}
@@ -227,9 +227,9 @@ The same object answers the `switcher` request.
 | `cycle` | A new number each time a switcher opens (`0` before any has). Tell a new switcher from the last by this. |
 | `open` | Whether a switcher is open. |
 | `visible` | Whether its UI should be on screen. A switcher opened by a key shows only after 130 ms, so a quick tap never flashes; one opened over IPC shows at once. |
-| `output`, `output_name` | The output it opened on (the focused output), by id and connector name; absent when closed. |
+| `output`, `output_name` | The output it opened on (the focused output), by id and connector name. Sent with `windows`; absent from a step and when closed. |
 | `selected`, `selected_id` | The selected window's position in `windows` and its id; absent when closed. |
-| `windows` | The windows it cycles through, most recently focused first, at most 64. Sent when the list is new or changed (an open, a window closing, the first state of a subscription); a step that only moves the selection leaves it out, so keep the last list you got. |
+| `windows` | The windows it cycles through, most recently focused first, at most 64. Sent when the list is new or changed (an open, a window closing, the first state of a subscription). A step (the selection moving, or the switcher becoming visible) carries only `cycle`, `open`, `visible`, `selected` and `selected_id`: keep the list and output you last got. |
 | `committed` | On the event that closes a switcher: the window it switched to, or absent for a cancel. |
 
 Each window carries `id`, `app_id`, `title` (cut to 256 bytes), `output`,

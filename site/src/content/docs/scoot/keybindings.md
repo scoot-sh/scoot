@@ -57,9 +57,11 @@ Release the modifier to switch. The keys that work while it is open, and
 the `[switcher]` settings, are on [Windows](./windows.md#window-switcher).
 Two more actions take no key by default: `focus-recent N` switches straight
 to the Nth most recent window (`1` is the previous one), and `switcher
-commit` / `switcher cancel` close an open switcher. `switcher` and
-`focus-recent` binds take no `repeat` or `allow_when_locked` flag and cannot
-be scroll binds.
+commit` / `switcher cancel` close an open switcher. On a `switcher`
+or `focus-recent` bind, `repeat` and `allow_when_locked` are ignored with a
+warning: a switcher step already repeats while its key is held, and neither
+works while the screen is locked. Neither can be a scroll bind: the bind is
+skipped with a reason in `scoot msg binds`.
 
 ## Move windows
 

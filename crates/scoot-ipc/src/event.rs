@@ -427,8 +427,10 @@ pub struct ShortcutEvent {
 ///
 /// `windows` is sent when the list is new or has changed (an open, a
 /// window closing mid-cycle, and the first state a subscription gets);
-/// a step that only moves the selection leaves it `None`, so a client
-/// keeps the list it has. It holds at most 64 windows, most recent first.
+/// a step (the selection moving, the switcher becoming visible) carries
+/// only `cycle`, `open`, `visible`, `selected` and `selected_id`, leaving
+/// `windows`, `output` and `output_name` `None`, so a client keeps what it
+/// has. It holds at most 64 windows, most recent first.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SwitcherState {
     /// Which switcher this is: a fresh number each time one opens, 0

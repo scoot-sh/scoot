@@ -272,13 +272,20 @@ impl State {
         self.emit(EventKind::Look, &line);
     }
 
-    /// The shared tail of all eight emitters: one encoded line to every
+    /// The shared tail of every emitter: one encoded line to every
     /// subscriber of `kind`.
     ///
-    /// `line` is encoded once, outside, and cloned per subscriber -- one
-    /// small allocation each, on a cold path for the output and keyboard
-    /// emitters, at most once per output per tick for the workspace flush.
+    /// `line` is encoded once, outside, and written to each subscriber's
+    /// socket straight from the borrow: a subscriber's queue copies it only
+    /// when its socket is backed up (see `Outbound::send_slice`).
     pub(crate) fn emit(&mut self, kind: EventKind, line: &str) {
+        self.emit_bytes(kind, line.as_bytes());
+    }
+
+    /// [`State::emit`] for raw line bytes. Each subscriber gets the same
+    /// borrowed line: no copy per subscriber unless its socket is backed
+    /// up (see [`Outbound::send_slice`]).
+    pub(crate) fn emit_bytes(&mut self, kind: EventKind, line: &[u8]) {
         if self.subscribers.is_empty() {
             return;
         }
@@ -290,7 +297,7 @@ impl State {
             let Subscriber {
                 stream, outbound, ..
             } = subscriber;
-            match outbound.send(&mut &*stream, line.to_string()) {
+            match outbound.send_slice(&mut &*stream, line) {
                 Err(error) => {
                     tracing::debug!(%error, conn = subscriber.conn, "dropped a subscriber its events could not be written to");
                     shut(subscriber);

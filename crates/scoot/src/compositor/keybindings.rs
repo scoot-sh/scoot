@@ -478,6 +478,17 @@ impl Keybindings {
         self.scrolls != 0
     }
 
+    /// The shell action `keysym` held with exactly `mods` is bound to, if
+    /// it is one: what an open window switcher asks of a key it does not
+    /// know by itself (a rebound `alt+grave`), so the bind steps the cycle
+    /// rather than reopening it. Copied out, so no allocation.
+    pub fn shell_at(&self, keysym: Keysym, mods: Modifiers) -> Option<ShellAction> {
+        match self.find(Trigger::Key(keysym), mods)? {
+            (Bound::Shell(action), _) => Some(*action),
+            _ => None,
+        }
+    }
+
     fn find(&self, trigger: Trigger, mods: Modifiers) -> Option<(&Bound, BindFlags)> {
         self.table
             .iter()
