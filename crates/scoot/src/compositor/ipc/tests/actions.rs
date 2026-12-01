@@ -1579,3 +1579,62 @@ fn switcher_commit_and_focus_recent_spend_the_click_and_steps_do_not() {
     assert!(matches!(response, Response::Ok { .. }), "{response:?}");
     fixture.assert_keyboard_follows_focus("focus-recent 1");
 }
+
+/// The miss half of the switcher pair, `focus-window-id`'s rule: a request
+/// that moves no window focus keeps a clicked taskbar's keyboard. A
+/// `switcher commit` with no switcher open, or naming a window the open one
+/// does not hold, is refused; a `focus-recent` past the end of the history
+/// focuses nothing. None of them spends the click.
+#[test]
+fn refused_switcher_commits_and_focus_recent_past_the_end_keep_the_click() {
+    let mut fixture = Fixture::drive();
+    fixture.state.switcher.settings.command.clear();
+    let focused = fixture.state.focus;
+    let switcher = |step, window| Request::Action(scoot_ipc::Action::Switcher { step, window });
+    let keeps_the_click = |fixture: &Fixture, what: &str| {
+        assert_eq!(fixture.state.focus, focused, "{what} moved window focus");
+        assert!(
+            fixture.state.clicked_layer.is_some(),
+            "{what} spent the taskbar's click"
+        );
+        assert_eq!(
+            fixture.keyboard_surface(),
+            Some(fixture.clicked_surface()),
+            "{what} took the keyboard off the clicked taskbar"
+        );
+    };
+
+    fixture.click_taskbar();
+    let response = fixture
+        .state
+        .handle_request(switcher(scoot_ipc::SwitcherStep::Commit, None));
+    assert!(matches!(response, Response::Error { .. }), "{response:?}");
+    keeps_the_click(&fixture, "a commit with no switcher open");
+
+    // Two windows: rank 2 is past the end.
+    let response = fixture
+        .state
+        .handle_request(Request::Action(scoot_ipc::Action::FocusRecent { n: 2 }));
+    assert!(matches!(response, Response::Ok { .. }), "{response:?}");
+    keeps_the_click(&fixture, "focus-recent past the end");
+
+    let response = fixture
+        .state
+        .handle_request(switcher(scoot_ipc::SwitcherStep::Next, None));
+    assert!(matches!(response, Response::Ok { .. }), "{response:?}");
+    let response = fixture
+        .state
+        .handle_request(switcher(scoot_ipc::SwitcherStep::Commit, Some(999)));
+    assert!(matches!(response, Response::Error { .. }), "{response:?}");
+    assert!(
+        fixture.state.switcher.cycle.is_open(),
+        "a refused commit leaves the cycle open"
+    );
+    keeps_the_click(&fixture, "a commit naming a window not in the cycle");
+    // The same cycle's real commit still spends it.
+    let response = fixture
+        .state
+        .handle_request(switcher(scoot_ipc::SwitcherStep::Commit, None));
+    assert!(matches!(response, Response::Ok { .. }), "{response:?}");
+    fixture.assert_keyboard_follows_focus("switcher commit");
+}

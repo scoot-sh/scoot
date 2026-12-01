@@ -352,6 +352,38 @@ fn escape_cancels_and_the_release_after_does_nothing() {
     assert_eq!(history(&fixture), [3, 2, 1]);
 }
 
+/// `--nested`'s host keyboard leaving mid-cycle (the user Alt+Tabbed in
+/// the host): the cycle is cancelled, not committed by the modifier release
+/// the leave synthesizes, and every held key still comes up.
+#[test]
+fn losing_keyboard_focus_cancels_the_cycle_rather_than_committing_it() {
+    let mut fixture = fixture();
+    for id in 1..=3 {
+        open(&mut fixture, id);
+    }
+    press(&mut fixture, "Alt_L");
+    tap(&mut fixture, "Tab");
+    tap(&mut fixture, "Tab");
+    assert_eq!(selected(&fixture), Some(1));
+    fixture.state.keyboard_focus_lost();
+    assert!(!fixture.state.switcher.cycle.is_open());
+    assert_eq!(focused(&fixture), Some(3), "the leave switched windows");
+    assert_eq!(history(&fixture), [3, 2, 1]);
+    assert!(fixture.state.held_keys.is_empty(), "Alt is still held");
+    let modifiers = fixture
+        .state
+        .seat
+        .get_keyboard()
+        .expect("a keyboard")
+        .modifier_state();
+    assert!(!modifiers.alt, "the seat still believes Alt is down");
+    // With no cycle open, a leave is only the releases.
+    press(&mut fixture, "Alt_L");
+    fixture.state.keyboard_focus_lost();
+    assert!(fixture.state.held_keys.is_empty());
+    assert_eq!(focused(&fixture), Some(3));
+}
+
 #[test]
 fn return_commits_while_the_modifier_is_still_held() {
     let mut fixture = fixture();

@@ -299,10 +299,11 @@ impl Dispatch<HostKeyboard, ()> for State {
         // release), so leaving releases everything scoot believes held and
         // entering presses the modifiers the host says are down. A stuck
         // modifier would otherwise stay held -- with `[floating] modifier =
-        // "alt"`, every click on a floating window a drag.
+        // "alt"`, every click on a floating window a drag. An open window
+        // switcher is cancelled first, so that release does not commit it.
         let event = match event {
             wl_keyboard::Event::Leave { .. } => {
-                state.release_held_keys();
+                state.keyboard_focus_lost();
                 return;
             }
             wl_keyboard::Event::Enter { keys, .. } => {

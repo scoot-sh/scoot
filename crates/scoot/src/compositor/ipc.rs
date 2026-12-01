@@ -559,6 +559,23 @@ impl State {
                 if spends_click {
                     self.clicked_layer = None;
                 }
+                // `focus-recent` and `switcher`: answered from scoot's own
+                // focus history, never by the core (see `switcher.rs`). A
+                // `focus-recent` that names a window and a commit the open
+                // cycle will take move window focus, so they spend the
+                // click, as `focus-window-id` does. Steps and a cancel move
+                // none, and neither does a refused commit (no cycle open, a
+                // window not in it) or a `focus-recent` past the end of the
+                // history: like a `focus-window-id` miss, they keep it.
+                if let Some(shell) = action.as_shell() {
+                    if self.shell_moves_focus(shell) {
+                        self.clicked_layer = None;
+                    }
+                    return match self.run_shell(shell, super::switcher::Origin::Ipc) {
+                        Ok(()) => self.ok(),
+                        Err(message) => Response::error(message),
+                    };
+                }
                 // The already-there fast path `ext_workspace.rs`'s
                 // `commit_workspace_requests` and `wlr_toplevel_activate`
                 // already have: a client repeating a focus action for the
@@ -568,28 +585,6 @@ impl State {
                 // `act`; the click above is spent and the keyboard half
                 // below runs on both halves, so the two agree about the
                 // same gesture. The reply is `ok()` either way.
-                // `focus-recent` and `switcher`: answered from scoot's own
-                // focus history, never by the core (see `switcher.rs`). After
-                // the click is spent: both move window focus.
-                if let Some(shell) = action.as_shell() {
-                    // Both move window focus (a commit to its selection),
-                    // so both spend the click, as `focus-window-id` does.
-                    // Steps and a cancel move no focus and keep it.
-                    if matches!(
-                        shell,
-                        scoot_ipc::ShellAction::FocusRecent { .. }
-                            | scoot_ipc::ShellAction::Switcher {
-                                step: scoot_ipc::SwitcherStep::Commit,
-                                ..
-                            }
-                    ) {
-                        self.clicked_layer = None;
-                    }
-                    return match self.run_shell(shell, super::switcher::Origin::Ipc) {
-                        Ok(()) => self.ok(),
-                        Err(message) => Response::error(message),
-                    };
-                }
                 if self.focus_action_is_noop(&action) {
                     self.refresh_keyboard_focus();
                     return self.ok();

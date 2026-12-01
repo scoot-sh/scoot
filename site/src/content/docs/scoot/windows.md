@@ -49,9 +49,15 @@ While the switcher is open:
 | click a card | Switch to that window. |
 
 Focus does not move until you let go, so the window you are in keeps the
-keyboard. Locking the screen, switching VT, or unplugging the switcher's
-monitor closes it without switching. A window that closes while the
-switcher is open leaves the list.
+keyboard. Locking the screen, switching VT, unplugging the switcher's
+monitor, or moving keyboard focus out of a `--nested` scoot window closes it
+without switching. A window that closes while the switcher is open leaves
+the list.
+
+A virtual keyboard (a VNC server, `wtype`) uses these keys too when
+`[virtual_input] binds = true` (see [Remote desktop](./remote-desktop.md)).
+With it off, virtual keys go to the focused window and leave the switcher
+alone.
 
 > **Symptom:** <kbd>Alt</kbd>+<kbd>Tab</kbd> does nothing under `--nested`.
 > The host desktop usually takes <kbd>Alt</kbd>+<kbd>Tab</kbd> first. Use

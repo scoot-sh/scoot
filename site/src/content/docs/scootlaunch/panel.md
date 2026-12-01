@@ -395,7 +395,9 @@ notifier's), refuses the file like any other typo.
 A value outside its list or range does not refuse the open: the panel
 warns on stderr, `launch.toml: ... refused ...: value ignored`, and that key
 keeps the look's value. `--check` prints the same warning and exits 0. The
-panel reads the file at every open, so an edit shows on the next one.
+panel reads the file at every open, so an edit shows on the next one. The
+window switcher reads it only when it starts (see
+[Switcher mode](./cli.md#switcher-mode)).
 
 With the Nix profile, `programs.scoot.desktop.theme.overrides.effects`
 writes this table (see
