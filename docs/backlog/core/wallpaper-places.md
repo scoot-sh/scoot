@@ -34,7 +34,7 @@ Each has a schema, validator rules, a cost-model entry and agent tools; is deter
   - #1029: lit-window helper plus `skyline` with five invented archetypes; Nocturne ships the harbor city, and the site previews are re-shot. Branch `claude/places-skyline-aen6ju`, head `b4045200`.
   - #1028: `observatory` plus star `trails`. Branch `claude/places-observatory-aen6ju`, head `4e71c8ba`.
 - **Next:** merge whichever of #1029 and #1028 goes green first. The second one then needs a rebase: keep both sides' `__RENDERER__` digest lines and guard entries. After that it needs a delta review and CI.
-- **Bridge (#1037) and rooftop (#1064):** `wallpaper-places-bridge-rooftop`.
+- **Bridge (#1037) and rooftop (#1064):** merged; their nits are in `wallpaper-rooftop-nits`.
 - **Not started:** `town`, `street`, `diorama`, and a bridge in the Nocturne city.
 
 ## Not in this ticket

@@ -1,12 +1,12 @@
 ---
-title: "Verify anti-aliased corners and the corner_profile reload on real --tty hardware"
+title: "Verify anti-aliased corners, the corner_profile reload and the ring glow on real --tty hardware"
 status: "open"
 area: "core"
 priority: "low"
 blocked: null
 ---
 
-# Verify anti-aliased corners and the corner_profile reload on real --tty hardware
+# Verify anti-aliased corners, the corner_profile reload and the ring glow on real --tty hardware
 
 Filed 2026-11-28 from the PR that added anti-aliased window corners and
 `[appearance] corner_profile`. Serves **daily-drive**: the corners must
@@ -50,6 +50,24 @@ corners after each move; then reload `corner_profile` between `"circular"`
 and `"continuous"` and screenshot again. A stale blend on the window that
 lost its ring, or a corner still on the old curve after the reload, is a
 bug: file it with the screenshot.
+
+### The ring glow (#1055)
+
+#1055 (open when this was added: `[appearance] focus_ring_glow`, `shape.ring-glow`, drawn by
+`decorations/glow.rs` under every tiled window) was also built without a
+dev VM. On the same `--tty` runs, with `focus_ring_glow = 0.35` (the
+Afterglow default), also screenshot the glow around the focused window
+after each focus move, after a `focus_ring_app_tint` recolor and after a
+`scoot msg reload` that changes the strength. A glow left on the window
+that lost focus, or one in the old color or strength, is a bug.
+
+While there, measure its cost on damage-tracked output. #1055's review put
+a full redraw at scale 2 about 0.2 ms slower with the glow on: paired
+medians of +113 to +241 µs across runs, one spot-check +204 µs, against a
+0.3 ms gate, and noisy. Headless and nested pay that on every frame; on
+`--tty` the glow should repaint only when damage reaches it. Record the
+per-frame cost at scale 2 on both tiers during focus changes and at idle.
+If it is near the gate, file a perf entry with the numbers.
 
 ## Not in this ticket
 

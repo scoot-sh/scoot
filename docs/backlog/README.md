@@ -284,7 +284,7 @@ falsify. Read `flexwm` there as `scoot`.
 - [Notification center: a keyboard open's layout ask can delay the bar's count after a bar restart](./core/center-layout-ask-blocks-retry.md) — low, filed 2026-12-01: `ask_layout` in flight makes `retry` drop an owed count push
 - [Linen's translucent windows look milky over busy or saturated photos](./resolved/linen-translucent-windows-over-photos-done.md) — RESOLVED 2026-11-30 (item 2w): Linen's terminals are opaque paper (`terminal = 1.0`)
 - [Hold the workspaces' inactive color to a bar on an opaque bar](./core/inactive-workspace-contrast.md) — low, filed 2026-11-30: nocturne's reads 2.79:1 on its opaque bar and no check measures it there
-- [Verify anti-aliased corners and the corner_profile reload on real --tty hardware](./core/aa-corners-tty-hardware.md) — low, filed 2026-11-28: the fringe's focus-move and ring-color damage is pinned at buffer age 1 on pixman only (#1019 added the ring tests); no `--tty` run has confirmed it
+- [Verify anti-aliased corners, the corner_profile reload and the ring glow on real --tty hardware](./core/aa-corners-tty-hardware.md) — low, filed 2026-11-28: the fringe's focus-move and ring-color damage is pinned at buffer age 1 on pixman only (#1019 added the ring tests); no `--tty` run has confirmed it, nor the ring glow (#1055) or its ~0.2 ms scale-2 redraw cost
 - [Lit focus ring (ring glow)](./core/ring-glow.md) — medium, filed 2026-12-01: lab gap `ring-glow`
 - [Agent presence: agent cursor, ring and bar chip](./core/agent-presence.md) — medium, filed 2026-12-01: lab gap `agent-presence`
 - [Wallpaper parallax with the column scroll](./core/wallpaper-parallax.md) — medium, filed 2026-12-01: lab gap `wallpaper-parallax`
@@ -491,7 +491,7 @@ The bar's three children are in [scootbar's backlog](../scootbar/backlog/README.
 - [Vinyl backgrounds](./core/wallpaper-vinyl-backgrounds.md) — medium, filed 2026-12-01: the wallpaper itself as a record (user request)
 - [scene3d follow-ups from review](./core/scene3d-followups.md) — medium, filed 2026-12-01: scatter, glass kinds, rain coverage, budget headroom
 - [Wallpaper places: skyline, town, bridge, rooftop, street, observatory, diorama](./core/wallpaper-places.md) — medium, filed 2026-12-01: no layer draws a city, town, bridge or street, and only one cabin has lit windows
-- [Finish the bridge (#1037) and rooftop (#1064) wallpaper layers: rebase, delta review, merge](./core/wallpaper-places-bridge-rooftop.md) — medium, filed 2026-12-01: both are review-clean and need a rebase onto main, a delta review and green CI
+- [Rooftop and bridge wallpaper layer nits after #1037 and #1064](./core/wallpaper-rooftop-nits.md) — low, filed 2026-12-01: rooftop ignores a stricter keep-clear margin, `towerX` is unused without the tower, the lab chunk is past 900 kB
 - [city3d: a 3D city wallpaper on the scene3d layer](./core/wallpaper-city3d.md) — medium, filed 2026-12-01, unblocked now that scene3d has landed (#1047): the SVG skyline cannot draw a city in perspective
 - [Scene pipeline capabilities: determinism harness, critique loop, camera solver, bake budgets, variants, aspects, CC0 intake](./core/scene-pipeline-capabilities.md) — medium, filed 2026-12-01: GL determinism is not in CI, agents cannot preview or sweep, one scene is one wallpaper
 - [Scene variant sets: light/dark, time of day and season from one scene, with scootbg selection](./core/scene-variants.md) — medium, filed 2026-12-01: design settled (lab spec, look format, scootbg CLOCK_REALTIME timer), no code

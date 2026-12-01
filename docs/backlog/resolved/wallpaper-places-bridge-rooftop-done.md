@@ -1,9 +1,10 @@
 ---
 title: "Finish the bridge (#1037) and rooftop (#1064) wallpaper layers: rebase, delta review, merge"
-status: "open"
-area: "core"
-priority: "medium"
+status: "resolved"
+area: "resolved"
+priority: null
 blocked: null
+resolved: "2026-12-01"
 ---
 
 # Finish the bridge (#1037) and rooftop (#1064) wallpaper layers: rebase, delta review, merge
@@ -31,3 +32,14 @@ Nits to fold in:
 ## Not in this ticket
 
 `town`, `street` and `diorama` (`wallpaper-places`); `city3d` (`wallpaper-city3d`).
+
+## Resolution (2026-12-01)
+
+- `bridge` merged as #1037 (`6424fa43`) and `rooftop` as #1064
+  (`e0224f92`), each after a delta review on the rebased head.
+- The still-open nits (rooftop's keep-clear margin, `SIDE_MIN`, the ladder
+  rail, the shared `places/pen.ts`, `towerX` when the tower is off, the
+  lab README's bar-band claim, the lab chunk-size warning) moved to
+  `wallpaper-rooftop-nits`.
+- A bridge in the Nocturne harbor city stays in `wallpaper-places`
+  ("Not started").
