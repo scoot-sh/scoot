@@ -475,6 +475,15 @@ and let only the filter's ramp name look roles: the library's Duotone
 range and Pixel dusk do. `lab.describeCatalog()` lists a recipe per style
 (`styles`) and the filters' costs (`filters`).
 
+The three filters are separable steps by design: each takes only the
+picture below it and palette roles, never a particular layer type, so they
+map onto a composable post-process style chain (a top-level `style` array,
+in design) as steps, with these layers as presets of it. Two differences to
+carry over: a filter here sits at a place in the stack, so layers after it
+(stars, an accent sun) stay unfiltered, which a chain at the end of the
+scene needs a scope or an "after" list to express; and the outline step's
+params are named `line` and `weight` here.
+
 All six are SVG (filters in sRGB, plain `feColorMatrix`,
 `feComponentTransfer`, `feMorphology`, `feDisplacementMap`, floods and a
 small BMP strip for pixelate's sampling map), so they bake into the WebP
