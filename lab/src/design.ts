@@ -29,6 +29,7 @@ import { exportLook } from "./tokens/toml"
 import { withSubjectPosition } from "./transition/subject"
 import { validateLook } from "./tokens/validate"
 import { svgDataUrl } from "./wallpaper/render.ts"
+import { CATALOG } from "./wallpaper/catalog.ts"
 import { addGrainPixels, GRAIN_SEED, sceneHash } from "./wallpaper/grain.ts"
 import { barBand, CRITIQUE_W, measure, metricIssues, type ImageMetrics } from "./critique/score"
 import { frameOf, stageOf } from "./critique/picture"
@@ -365,6 +366,8 @@ export interface Critique {
 }
 
 const r2 = (n: number) => Number(n.toFixed(2))
+/** The focal-subject primitives, as the critique names them: "sun, crescent, ..., bridge" (the shader is one only with program grooves, named after the list). */
+const SUBJECT_TYPES = CATALOG.filter((p) => p.subject && p.type !== "shader").map((p) => p.type).join(", ")
 const r1 = (n: number) => Number(n.toFixed(1))
 
 /** Machine-readable checks on a slot's look, in the scene as it stands. */
@@ -434,7 +437,7 @@ export async function critique(slot: unknown = "a"): Promise<Critique | Fail> {
     const s = subjectShown(p, coveredBy)
     return { type: p.type, x: p.x, y: p.y, visible: s.visible, shown: s.shown, covered_by: s.covered_by, hidden_in: layouts.filter((l) => !l.subjects[i]!.visible).map((l) => l.name) }
   })
-  if (spec && !subjects.length) issues.push("wallpaper: the scene has no focal subject (sun, crescent, peak, spires, building, or a shader with program grooves: the record sun)")
+  if (spec && !subjects.length) issues.push(`wallpaper: the scene has no focal subject (${SUBJECT_TYPES}, or a shader with program grooves: the record sun)`)
   const checked = spec ? validateSpec(spec) : null
   const side = checked?.spec?.composition ?? "right"
   for (const sub of subjects)

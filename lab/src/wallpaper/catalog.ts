@@ -50,6 +50,7 @@ import { STYLE_PRIMITIVES } from "./styles.ts"
 import type { NamedAnchor, Pos, SUN_ANCHOR } from "./anchors.ts"
 import { SCENE3D_PRIMITIVE } from "./gl/scene3d/prim.ts"
 import { SKYLINE } from "./places/skyline.ts"
+import { BRIDGE } from "./places/bridge.ts"
 
 // --- param kinds ------------------------------------------------------------------
 
@@ -927,6 +928,7 @@ export const CATALOG: Primitive[] = [
     render: (p, e) => `<g filter="url(#${softShadow(e.c, N(p.blur), N(p.dy), e.color(p.color), N(p.opacity))})">${e.previous}</g>`,
   },
   SKYLINE,
+  BRIDGE,
   ...GL_PRIMITIVES,
   ...STYLE_PRIMITIVES,
   ...FILTER_PRIMITIVES,
