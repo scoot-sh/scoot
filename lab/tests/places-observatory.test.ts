@@ -111,10 +111,12 @@ describe("star trails", () => {
   })
   it("keeps origin/main's hashes for the shipped looks that have stars or a building", () => {
     // Recorded from origin/main (286701ec, canonical hashing since #1030) without
-    // trails, pole, tints, slit, slitColor or rim.
+    // trails, pole, tints, slit, slitColor or rim. Nocturne's is its harbor
+    // city's (the hash in looks/nocturne/wallpaper.bake.json), which replaced
+    // the low-poly peaks after these were recorded.
     expect(specHash(readLook("frostline"))).toBe("e759e2f4")
     expect(specHash(readLook("hearth"))).toBe("cd92e50d")
-    expect(specHash(readLook("nocturne"))).toBe("b860045a")
+    expect(specHash(readLook("nocturne"))).toBe("06f13945")
     expect(specHash(presetByName("afterglow")!.look.lab!["wallpaper-scene"])).toBe("d90de9b2")
   })
   it("changes the hash once a late param leaves its default", () => {
