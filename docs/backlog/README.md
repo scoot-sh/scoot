@@ -281,6 +281,7 @@ falsify. Read `flexwm` there as `scoot`.
 - [Hold the workspaces' inactive color to a bar on an opaque bar](./core/inactive-workspace-contrast.md) — low, filed 2026-11-30: nocturne's reads 2.79:1 on its opaque bar and no check measures it there
 - [Verify anti-aliased corners and the corner_profile reload on real --tty hardware](./core/aa-corners-tty-hardware.md) — low, filed 2026-11-28: the fringe's focus-move damage is pinned at buffer age 1 on pixman only; no `--tty` run has confirmed it
 - [Lit focus ring (ring glow)](./core/ring-glow.md) — medium, filed 2026-12-01: lab gap `ring-glow`
+- [city3d: GL city with procedurally lit windows (held for a patent review)](./core/wallpaper-city3d.md) — low, filed 2026-12-01, blocked on the maintainer's review of patent US10380790B2
 - [Agent presence: agent cursor, ring and bar chip](./core/agent-presence.md) — medium, filed 2026-12-01: lab gap `agent-presence`
 - [Wallpaper parallax with the column scroll](./core/wallpaper-parallax.md) — medium, filed 2026-12-01: lab gap `wallpaper-parallax`
 - [Medium and semibold font weights in scootui](./core/font-weights.md) — medium, filed 2026-12-01: lab gap `font-weights`
@@ -470,6 +471,7 @@ The bar's three children are in [scootbar's backlog](../scootbar/backlog/README.
 - [Generative wallpaper styles: flat subject, duotone, line art, pixel art](./core/wallpaper-generative-styles.md) — medium, filed 2026-12-01: the lab draws landscapes, shader and terrain3d layers, none of the four styles from the design push
 - [Wallpaper render style chain: composable post-process styles over any scene](./core/wallpaper-style-chain.md) — medium, filed 2026-12-01: no scene can take a finish (film, paper-cut, riso, outline, halftone, woodblock, tilt-shift, hatching, watercolor)
 - [Wallpaper art components: groove sun, scene3d layer, prop registry and music scenes](./core/wallpaper-art-components.md) — medium, filed 2026-12-01: no layer can draw a lit 3D still; Music Desk lost as isometric clip-art
+- [Wallpaper places: skyline, town, bridge, rooftop, street, observatory, diorama](./core/wallpaper-places.md) — medium, filed 2026-12-01: no layer draws a city, town, bridge or street, and only one cabin has lit windows
 - [Scene pipeline capabilities: determinism harness, critique loop, camera solver, bake budgets, variants, aspects, CC0 intake](./core/scene-pipeline-capabilities.md) — medium, filed 2026-12-01: GL determinism is not in CI, agents cannot preview or sweep, one scene is one wallpaper
 - [Wallpaper and look picker: a scootui popup over a blurred backdrop](./core/wallpaper-look-picker.md) — medium, filed 2026-12-01: the look picker is a plain list and there is no wallpaper picker
 - [App colors: name Flatpak ids in KNOWN_HUES](./core/known-hues-flatpak-ids.md) — low, filed 2026-11-30: com.spotify.Client keys as "Client"; look up the whole id first

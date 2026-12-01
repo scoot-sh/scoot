@@ -1,0 +1,35 @@
+---
+title: "Wallpaper places: skyline, town, bridge, rooftop, street, observatory, diorama"
+status: "open"
+area: "core"
+priority: "medium"
+blocked: null
+---
+
+# Wallpaper places: skyline, town, bridge, rooftop, street, observatory, diorama
+
+Filed 2026-12-01. Serves **daily-drive**: the default is the product, and the wallpaper is most of what a default desktop shows.
+
+## The gap
+
+The lab's only architecture is `building` (`pagoda`, `cabin`, `house`). No layer draws a city, a town, a bridge or a street, and nothing lights windows except Frostline's cabin glow. Research: `dev/design/art-research/research-places.md` on the `research/art-concepts` branch.
+
+## What to do
+
+SVG primitives in `lab/src/wallpaper/`, one PR each, in rank order:
+
+1. A shared lit-window helper (palette-role light colors, per-building density, a `clusters` param for whole lit floors, one path per color), with `skyline`.
+2. `town` (coastal, snow, hill), with a lighthouse beam that `water` reflects.
+3. `bridge` (suspension, arch, viaduct).
+4. `rooftop` (foreground roofs, a water tower, string bulbs).
+5. `street`, whose vending machine sells capsules in the app colors, with no text or signage.
+6. `observatory` on `building`, plus star `trails` on `stars`.
+7. `diorama`, an isometric SVG parts kit.
+
+Each has a schema, validator rules, a cost-model entry and agent tools; is deterministic from a seed; uses palette roles and per-look composition. Ship the strongest as look wallpapers.
+
+## Not in this ticket
+
+- `city3d`, held for a patent review (`wallpaper-city3d`).
+- `trainwindow`: its window frame competes with the real windows on the desktop, so it suits a lock screen at most. Not planned.
+- Any GL layer: 3D needs go to `scene3d` (`wallpaper-art-components`).
