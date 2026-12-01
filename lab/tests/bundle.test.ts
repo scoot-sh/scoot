@@ -12,6 +12,7 @@ import { packageDir } from "../vite-licenses"
 let root: string
 let dist: string
 let looks: string
+let proposals: string
 
 const put = (path: string, data: string | Uint8Array = "x") => {
   mkdirSync(join(path, ".."), { recursive: true })
@@ -22,6 +23,7 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "lab-bundle-"))
   dist = join(root, "dist")
   looks = join(root, "looks")
+  proposals = join(root, "src-looks")
   put(join(looks, "afterglow", "wallpaper.webp"), "afterglow pixels")
   put(join(looks, "afterglow", "look.toml"), "name = 'afterglow'")
   put(join(dist, "index.html"), "<!doctype html>")
@@ -35,7 +37,7 @@ beforeEach(() => {
 
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 
-const check = () => checkBundle(dist, shippedWallpapers(looks))
+const check = () => checkBundle(dist, shippedWallpapers(looks, proposals))
 
 describe("check-bundle: what the published lab may carry", () => {
   it("passes a clean bundle", () => {
@@ -51,7 +53,7 @@ describe("check-bundle: what the published lab may carry", () => {
       has = false
     }
     if (!has) return
-    expect(checkBundle(real, shippedWallpapers(join(__dirname, "..", "..", "looks")))).toEqual([])
+    expect(checkBundle(real, shippedWallpapers(join(__dirname, "..", "..", "looks"), join(__dirname, "..", "src", "looks")))).toEqual([])
   })
 
   it.each([
@@ -77,9 +79,40 @@ describe("check-bundle: what the published lab may carry", () => {
     expect(failures[0]).toContain(reason)
   })
 
-  it("fails an image named like a wallpaper that is no shipped look's", () => {
+  it("fails an image named like a wallpaper that is no look's", () => {
     put(join(dist, "assets", "wallpaper-Zz9.jpg"), "an Unsplash photo")
-    expect(check()).toEqual([expect.stringContaining("no shipped look's wallpaper")])
+    expect(check()).toEqual([expect.stringContaining("no look's wallpaper")])
+  })
+
+  it("passes a lab proposal's own wallpaper (lab/src/looks/<name>/), absent until there is one", () => {
+    put(join(dist, "assets", "wallpaper-Pr0.png"), "a proposal's pixels")
+    expect(check()).toEqual([expect.stringContaining("no look's wallpaper")])
+    put(join(proposals, "dusk", "wallpaper.png"), "a proposal's pixels")
+    expect(check()).toEqual([])
+  })
+
+  it.each([
+    ["png", "data:image/png;base64,iVBORw0KGgo="],
+    ["jpeg", 'url("data:image/jpeg;base64,/9j/4AAQ")'],
+    ["jpg", "data:image/jpg,abc"],
+    ["webp", "data:image/webp;base64,UklGR"],
+    ["gif", "data:image/gif;base64,R0lGOD"],
+    ["avif", "data:image/avif;base64,AAAA"],
+  ])("fails a raster %s inlined into the JS or CSS (an ?inline import)", (_, data) => {
+    put(join(dist, "assets", "index-BuJoaGmp.js"), `const a=\`${data}\``)
+    put(join(dist, "assets", "index-Bnqo_ViP.css"), `.x{background:${data}}`)
+    const failures = check()
+    expect(failures).toHaveLength(2)
+    for (const f of failures) expect(f).toContain("inlines a raster image")
+  })
+
+  it("passes the hand-written inline SVGs, inlined fonts and photo.ts's escaped URL check", () => {
+    put(
+      join(dist, "assets", "index-BuJoaGmp.js"),
+      "const g=`url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg'/>\")`;const r=/^data:image\\/(png|jpeg|gif|webp);/i",
+    )
+    put(join(dist, "assets", "index-Bnqo_ViP.css"), "@font-face{src:url(data:font/woff2;base64,d09GMgAB)}")
+    expect(check()).toEqual([])
   })
 
   it("fails a tree without its page, and a missing tree", () => {

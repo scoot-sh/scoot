@@ -54,8 +54,9 @@ export default defineConfig({
   base: "./",
   server: { fs: { allow } },
   // Only fonts are inlined (as data: URLs, under Vite's 4 KiB default): every
-  // other asset is emitted as a file, so scripts/check-bundle.mjs sees each
-  // image the published bundle carries.
+  // other asset imported as a URL is emitted as a file, which
+  // scripts/check-bundle.mjs checks. An explicit `?inline` import still
+  // inlines; that gate fails a raster data: URL in the JS or CSS.
   build: { target: "es2022", chunkSizeWarningLimit: 900, assetsInlineLimit: (file) => (/\.woff2?$/.test(file) ? undefined : false) },
   test: { include: ["tests/**/*.test.ts"], environment: "node" },
 })

@@ -107,31 +107,38 @@ CASES = {
     "docs/examples/hearth/scoot.toml": {"scoot", "lab"},
     "docs/examples/hearth/bar.toml": {"scoot", "lab"},
     "docs/examples/hearth/foot.ini": {"scoot", "lab"},
-    "docs/examples/hearth/launch.toml": {"lab"},
-    "docs/examples/hearth/notify.toml": {"lab"},
+    "docs/examples/hearth/launch.toml": {"lab", "docs_site"},
+    "docs/examples/hearth/notify.toml": {"lab", "docs_site"},
     # the design lab, and what it reads (presets from looks/, their
     # desktops from docs/examples/*/{scoot.toml,bar.toml,foot.ini,
     # launch.toml,notify.toml})
-    "lab/src/state.ts": {"lab"},
-    "lab/package.json": {"lab", "lab_gl"},
+    # The docs site serves the lab's bundle at /lab/ (nix/design-lab.nix),
+    # so what the bundle is built from runs docs_site too; the lab's tests
+    # and tools are not in it, bar the bundle gate.
+    "lab/src/state.ts": {"lab", "docs_site"},
+    "lab/package.json": {"lab", "lab_gl", "docs_site"},
     "lab/README.md": set(),
-    "looks/hearth/look.toml": {"scoot", "look", "scootbg", "lab"},
+    "lab/tests/bundle.test.ts": {"lab"},
+    "lab/scripts/foo.mjs": {"lab"},
+    "lab/scripts/check-bundle.mjs": {"lab", "docs_site"},
+    "crates/scootbar/default-bar.toml": {"scoot", "scootbar", "lab", "docs_site"},
+    "looks/hearth/look.toml": {"scoot", "look", "scootbg", "lab", "docs_site"},
     # what decides a baked wallpaper's pixels: the lab job and the GL
-    # determinism job (lab-gl)
-    "lab/src/wallpaper/gl/terrain.ts": {"lab", "lab_gl"},
-    "lab/src/wallpaper/prims.ts": {"lab", "lab_gl"},
-    "lab/src/scenes/silk.scene.json": {"lab", "lab_gl"},
-    "lab/src/tokens/color.ts": {"lab", "lab_gl"},
-    "lab/src/tokens/delta-e.ts": {"lab", "lab_gl"},
+    # determinism job (lab-gl); the sources also build the /lab/ bundle
+    "lab/src/wallpaper/gl/terrain.ts": {"lab", "lab_gl", "docs_site"},
+    "lab/src/wallpaper/prims.ts": {"lab", "lab_gl", "docs_site"},
+    "lab/src/scenes/silk.scene.json": {"lab", "lab_gl", "docs_site"},
+    "lab/src/tokens/color.ts": {"lab", "lab_gl", "docs_site"},
+    "lab/src/tokens/delta-e.ts": {"lab", "lab_gl", "docs_site"},
     "lab/scripts/bake.cjs": {"lab", "lab_gl"},
     "lab/scripts/wallpapers.cjs": {"lab", "lab_gl"},
     "lab/scripts/gl-determinism.cjs": {"lab", "lab_gl"},
     "lab/scripts/verify-bakes.cjs": {"lab", "lab_gl"},
     "lab/scripts/manifest.cjs": {"lab", "lab_gl"},
-    "lab/pnpm-lock.yaml": {"lab", "lab_gl"},
-    "looks/hearth/wallpaper.webp": {"scoot", "look", "scootbg", "scootnotify", "lab", "lab_gl"},
-    "looks/hearth/wallpaper.scene.json": {"scoot", "look", "scootbg", "scootnotify", "lab", "lab_gl"},
-    "looks/hearth/wallpaper.bake.json": {"scoot", "look", "scootbg", "scootnotify", "lab", "lab_gl"},
+    "lab/pnpm-lock.yaml": {"lab", "lab_gl", "docs_site"},
+    "looks/hearth/wallpaper.webp": {"scoot", "look", "scootbg", "scootnotify", "lab", "lab_gl", "docs_site"},
+    "looks/hearth/wallpaper.scene.json": {"scoot", "look", "scootbg", "scootnotify", "lab", "lab_gl", "docs_site"},
+    "looks/hearth/wallpaper.bake.json": {"scoot", "look", "scootbg", "scootnotify", "lab", "lab_gl", "docs_site"},
     "flake.lock": {"lab", "lab_gl"},
     "docs/examples/hearth/regreet.css": {"docs_site", "lab"},
     # generated leaves pinned by lab/scripts/look-leaves.py --check
@@ -152,19 +159,37 @@ NOT_RUN = {
     "docs/examples/hearth/README.md": {"scoot", "lab"},
     "docs/examples/hearth/launch.toml": {"scoot"},
     "docs/examples/hearth/helix/config.toml": {"scoot"},
-    # the lab runs its own job only, never the catch-all, and the GL
-    # determinism job only for what decides a wallpaper's pixels
+    # the lab runs its own job and the docs site (which serves its bundle
+    # at /lab/), never the catch-all, and the GL determinism job only for
+    # what decides a wallpaper's pixels
     "lab/src/state.ts": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
                          "scootnotify", "portal", "look", "backlog",
-                         "release_config", "docs_site", "session", "lab_gl"},
+                         "release_config", "session", "lab_gl"},
     "lab/src/wallpaper/gl/terrain.ts": {"scoot", "macos", "scootbg", "scootbar",
                                         "scootlaunch", "scootnotify", "portal", "look",
-                                        "backlog", "release_config", "docs_site", "session"},
-    "lab/scripts/raster-fuzz.cjs": {"lab_gl"},
+                                        "backlog", "release_config", "session"},
+    "lab/scripts/raster-fuzz.cjs": {"lab_gl", "docs_site"},
+    "lab/scripts/bake.cjs": {"docs_site"},
     "lab/README.md": {"lab_gl"},
     "lab/src/wallpaper/README.md": {"lab_gl"},
     "looks/hearth/look.toml": {"lab_gl"},
     "looks/hearth/apps/foot.ini": {"lab_gl"},
+    # the lab's tests and tools are not in the bundle: lab job only
+    "lab/tests/bundle.test.ts": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
+                                 "scootnotify", "portal", "look", "backlog",
+                                 "release_config", "docs_site", "session", "lab_gl"},
+    "lab/scripts/foo.mjs": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
+                            "scootnotify", "portal", "look", "backlog",
+                            "release_config", "docs_site", "session", "lab_gl"},
+    "lab/scripts/check-bundle.mjs": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
+                                     "scootnotify", "portal", "look", "backlog",
+                                     "release_config", "session", "lab_gl"},
+    "crates/scootbar/default-bar.toml": {"macos", "scootbg", "scootlaunch", "scootnotify",
+                                         "portal", "look", "backlog", "release_config",
+                                         "session"},
+    "docs/examples/hearth/notify.toml": {"scoot", "macos", "scootbg", "scootbar",
+                                         "scootlaunch", "scootnotify", "portal", "look",
+                                         "backlog", "release_config", "session"},
 }
 
 

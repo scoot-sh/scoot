@@ -77,14 +77,15 @@ page).
 
 The bundle is public, so two things guard it:
 
-- `scripts/check-bundle.mjs DIST LOOKS_DIR` fails on any file outside an
-  allowlist: the page, `THIRD-PARTY-LICENSES.txt`, JS, CSS, fonts, and
-  images whose bytes equal a shipped `looks/*/wallpaper.*`. A `.md`, a
-  source map, a `reference/` or `research/` directory, an SVG, or a photo
-  that is no shipped wallpaper fails it. The Nix build runs it, and only
-  fonts are inlined as data URLs, so every image is a file it sees.
-  Keep internal notes, reference screenshots and third-party images out of
-  `src/` and out of a `public/` directory.
+- `scripts/check-bundle.mjs DIST LOOKS_DIR...` fails on any file outside
+  an allowlist: the page, `THIRD-PARTY-LICENSES.txt`, JS, CSS, fonts, and
+  images whose bytes equal a `looks/*/wallpaper.*` or a proposal's
+  `src/looks/*/wallpaper.*`. A `.md`, a source map, a `reference/` or
+  `research/` directory, an SVG file, or a photo that is no look's wallpaper
+  fails it, and so does a raster image inlined into the JS or CSS as a
+  data: URL (an `?inline` import). The Nix build and the CI `lab` job run
+  it. Keep internal notes, reference screenshots and third-party images out
+  of `src/` and out of a `public/` directory.
 - `vite-licenses.ts` writes `THIRD-PARTY-LICENSES.txt`: the license text of
   every npm package with a module in the bundle (the minifier drops their
   comments).
@@ -94,7 +95,7 @@ To build and check the bundle by hand:
 ```sh
 cd lab
 pnpm exec vite build
-node scripts/check-bundle.mjs dist ../looks
+node scripts/check-bundle.mjs dist ../looks src/looks
 ```
 
 `tests/bundle.test.ts` pins the gate on planted files. After a change to

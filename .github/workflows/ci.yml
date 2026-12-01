@@ -2002,6 +2002,12 @@ jobs:
         shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}
         run: pnpm --dir lab build
 
+      # The must-not-be-public gate the docs site's Nix build runs on the
+      # same bundle (nix/design-lab.nix): fail here first, with the reason.
+      - name: Bundle gate (lab/scripts/check-bundle.mjs)
+        shell: nix shell --inputs-from . nixpkgs#nodejs_22 --command bash -euo pipefail {0}
+        run: node lab/scripts/check-bundle.mjs lab/dist looks lab/src/looks
+
       - name: Parity with scoot-look validate
         shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}
         env:

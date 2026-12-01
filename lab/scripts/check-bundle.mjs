@@ -8,20 +8,29 @@
 //   index.html, THIRD-PARTY-LICENSES.txt   the page and its notices
 //   assets/*.js, assets/*.css              the code and styles
 //   assets/*.woff, assets/*.woff2          the fontsource fonts (OFL, noticed)
-//   assets/wallpaper-*.{webp,png,jpg,jpeg} a shipped look's wallpaper, and
-//                                          only if its bytes equal a
-//                                          looks/*/wallpaper.* file (NOTICE
-//                                          licenses those under MIT)
+//   assets/wallpaper-*.{webp,png,jpg,jpeg} a look's wallpaper, and only if
+//                                          its bytes equal a wallpaper.* in
+//                                          one of the LOOKS_DIRs: the shipped
+//                                          looks/ (NOTICE licenses those under
+//                                          MIT) and the lab's own proposals,
+//                                          lab/src/looks/ (the project's own
+//                                          work, MIT)
 //
 // and, before the allowlist, names a reason for the usual suspects (a `.md`,
 // a source map, a dotfile, a reference/research/notes/screenshots directory).
-// An imported image cannot slip past as a data: URL: vite.config.ts inlines
-// fonts only, so every other asset is a file this gate sees.
 //
-//     node scripts/check-bundle.mjs DIST LOOKS_DIR
+// vite.config.ts inlines fonts only, so an image imported as a URL is a file
+// this gate sees. An image imported with `?inline` (or read with `?raw` and
+// turned into a data: URL) would still land inside the JS or CSS, so the JS
+// and CSS must not contain a raster data: URL (`data:image/png`, jpeg, webp,
+// gif, avif). The hand-written inline SVGs (grain, icons) are code and pass.
 //
-// Exits 1 with one line per offending file. tests/check-bundle.test.ts pins
-// both directions (a clean tree passes, each kind of planted file fails).
+//     node scripts/check-bundle.mjs DIST LOOKS_DIR...
+//
+// A LOOKS_DIR that does not exist holds no wallpapers (lab/src/looks/ is
+// absent until there is a proposal). Exits 1 with one line per offending
+// file. tests/bundle.test.ts pins both directions (a clean tree passes, each
+// kind of planted file fails).
 
 import { createHash } from "node:crypto"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
@@ -38,6 +47,10 @@ const DENY = [
 const ALLOW = [/^index\.html$/, /^THIRD-PARTY-LICENSES\.txt$/, /^assets\/[A-Za-z0-9_.-]+\.(js|css|woff2?)$/]
 const WALLPAPER = /^assets\/wallpaper-[A-Za-z0-9_-]+\.(webp|png|jpe?g)$/
 const WALLPAPER_SOURCE = /^wallpaper\.(webp|png|jpe?g)$/
+// A raster image inlined as a data: URL. The escaped `data:image\/(png|…)`
+// in photo.ts's URL check is a regex in the code, not an image, and does not
+// match (the slash is escaped).
+const INLINE_RASTER = /data:image\/(png|jpe?g|webp|gif|avif)[;,]/i
 
 const sha256 = (path) => createHash("sha256").update(readFileSync(path)).digest("hex")
 
@@ -48,12 +61,15 @@ function walk(dir) {
   })
 }
 
-/** The sha256 of every looks/<name>/wallpaper.<ext>: the only images the bundle may carry. */
-export function shippedWallpapers(looksDir) {
+/** The sha256 of every <dir>/<name>/wallpaper.<ext> across the look directories: the only images the bundle may carry. */
+export function shippedWallpapers(...looksDirs) {
   const hashes = new Set()
-  for (const look of readdirSync(looksDir, { withFileTypes: true })) {
-    if (!look.isDirectory()) continue
-    for (const f of readdirSync(join(looksDir, look.name))) if (WALLPAPER_SOURCE.test(f)) hashes.add(sha256(join(looksDir, look.name, f)))
+  for (const looksDir of looksDirs) {
+    if (!existsSync(looksDir)) continue
+    for (const look of readdirSync(looksDir, { withFileTypes: true })) {
+      if (!look.isDirectory()) continue
+      for (const f of readdirSync(join(looksDir, look.name))) if (WALLPAPER_SOURCE.test(f)) hashes.add(sha256(join(looksDir, look.name, f)))
+    }
   }
   return hashes
 }
@@ -72,23 +88,28 @@ export function checkBundle(dist, wallpapers) {
       continue
     }
     if (WALLPAPER.test(rel)) {
-      if (!wallpapers.has(sha256(file))) failures.push(`${rel}: an image that is no shipped look's wallpaper (looks/*/wallpaper.*); ship it in looks/ or do not bundle it`)
+      if (!wallpapers.has(sha256(file))) failures.push(`${rel}: an image that is no look's wallpaper (looks/*/wallpaper.*, lab/src/looks/*/wallpaper.*); ship it as one or do not bundle it`)
       continue
     }
     if (!ALLOW.some((re) => re.test(rel))) {
-      failures.push(`${rel}: not an allowed file (the page, its notices, code, styles, fonts, shipped wallpapers)`)
+      failures.push(`${rel}: not an allowed file (the page, its notices, code, styles, fonts, look wallpapers)`)
+      continue
+    }
+    if (/\.(js|css)$/.test(rel)) {
+      const inline = readFileSync(file, "utf8").match(INLINE_RASTER)
+      if (inline) failures.push(`${rel}: inlines a raster image (${inline[0]}); import images as files, not with ?inline`)
     }
   }
   return failures
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const [dist, looks] = process.argv.slice(2)
-  if (!dist || !looks) {
-    console.error("usage: check-bundle.mjs DIST LOOKS_DIR")
+  const [dist, ...looks] = process.argv.slice(2)
+  if (!dist || !looks.length) {
+    console.error("usage: check-bundle.mjs DIST LOOKS_DIR...")
     process.exit(2)
   }
-  const failures = checkBundle(dist, shippedWallpapers(looks))
+  const failures = checkBundle(dist, shippedWallpapers(...looks))
   if (failures.length) {
     console.error(`check-bundle: FAIL (${failures.length})\n${failures.map((f) => `  - ${f}`).join("\n")}`)
     process.exit(1)

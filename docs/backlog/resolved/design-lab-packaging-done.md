@@ -55,9 +55,11 @@ site's sidebar ("Looks > Design lab") and the Theming page.
   and before the gates (so `check-assets` checks its URLs).
 - `lab/scripts/check-bundle.mjs` is the must-not-be-public gate: an
   allowlist (the page, `THIRD-PARTY-LICENSES.txt`, JS, CSS, fonts, and
-  images byte-equal to a shipped `looks/*/wallpaper.*`), with named
-  reasons for `.md`, source maps, dotfiles and reference/research
-  directories. Only fonts are inlined, so every image is a file it sees.
+  images byte-equal to a shipped `looks/*/wallpaper.*` or a lab proposal's
+  `lab/src/looks/*/wallpaper.*`), with named reasons for `.md`, source
+  maps, dotfiles and reference/research directories. Vite inlines only
+  fonts, so an image imported as a URL is a file the gate sees; a raster
+  data: URL in the JS or CSS (an `?inline` import) fails it too.
   `lab/tests/bundle.test.ts` pins it both ways; a planted image failed the
   Nix build.
 - `lab/vite-licenses.ts` writes `THIRD-PARTY-LICENSES.txt` from the module

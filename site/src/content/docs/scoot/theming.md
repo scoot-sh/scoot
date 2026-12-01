@@ -39,7 +39,7 @@ declaration only wins when it changes.
 | [`matte-ink`](https://github.com/scoot-sh/scoot/tree/main/looks/matte-ink) | amber `#e68e0d` on black `#121212`, square corners | an amber halftone sun | ![The matte-ink look: a flush square bar over two black terminal columns, an amber ring, an amber halftone dot field](../../../assets/matte-ink-preview.webp) |
 
 Each look's wallpaper is a WebP at 2560x1440, drawn from the
-`wallpaper.scene.json` beside it by the [design lab](/lab/).
+`wallpaper.scene.json` beside it by the [design lab](https://www.scoot.sh/lab/).
 `fill` mode scales it to the output: on a 4K output it is upscaled 1.5x,
 so fine detail is softer than at 1440p.
 
@@ -403,7 +403,7 @@ at it, or leave the section to find `scootbg` on `PATH`).
 
 ## Make a look
 
-To try colors before writing any file, open the [design lab](/lab/) in a
+To try colors before writing any file, open the [design lab](https://www.scoot.sh/lab/) in a
 browser. It draws the desktop, bar, launcher, notifications and lock
 screen from a look's tokens, checks each color pair's contrast, and
 exports the `look.toml` (with its wallpaper) for the steps below. It runs

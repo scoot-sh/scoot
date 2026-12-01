@@ -1,5 +1,5 @@
 {
-  "$comment": "Photo wallpapers the design lab and scripts/photo-wallpapers.sh test scoot over. Unsplash License (free use, no attribution required); credited here anyway. Test examples only: fetched into a cache at test time, never shipped in looks/, release artifacts or Nix outputs, never a default.",
+  "$comment": "Photo wallpapers the design lab and scripts/photo-wallpapers.sh test scoot over. Unsplash License (free use, no attribution required); credited here anyway. Test examples only, never a default. The photos are fetched into a cache at test time and never shipped in looks/, release artifacts or Nix outputs; the design lab's bundle (served at /lab/ on the docs site) carries this list, so their URLs and credits ship in its JS, and a browser loads a photo from Unsplash only when it is picked.",
   "license": "Unsplash License, https://unsplash.com/license",
   "photos": [
     { "id": "busy", "what": "busy, high detail: Shibuya at night, neon signs", "page": "https://unsplash.com/photos/busy-city-street-at-night-with-bright-neon-signs-wCRIiWd88wY", "photographer": "Janice Kwong", "profile": "https://unsplash.com/@aobbj", "image": "https://images.unsplash.com/photo-1763774814628-d9ddf2b7daa8?fm=jpg&q=80&w=2560", "sha256": "24019760fe4182888abc7cdb6898f68a0e817089fac0c9d0a5c1239aac6d0b84" },
