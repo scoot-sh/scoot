@@ -47,6 +47,12 @@ const ACCESSOR_BYTES_MAX = 64 * 1024 * 1024
 const REFUSED_EXTENSIONS = ["KHR_draco_mesh_compression", "EXT_meshopt_compression", "KHR_meshopt_compression"]
 /** The most triangles the intake collects from a source, over every node that instances a mesh. */
 export const SOURCE_TRIS_MAX = 2_000_000
+/**
+ * The most triangles one edge may share. A real mesh shares an edge between
+ * two faces (a few more where parts touch); a fan of many triangles on one
+ * edge makes meshoptimizer's simplifier superlinear.
+ */
+export const EDGE_SHARE_MAX = 16
 /** Decimation error bounds tried in turn, relative to the mesh's extent. */
 const ERRORS = [0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1]
 
@@ -311,6 +317,15 @@ function collect(doc, { ao, node, sourceTrisMax = SOURCE_TRIS_MAX }) {
   let sourceVerts = 0
   let sourceTris = 0
   const seen = new Set()
+  // Triangles per undirected edge, keyed lo * 2^26 + hi: welded vertices
+  // stay under 3 * SOURCE_TRIS_MAX < 2^26, so the key is an exact integer.
+  const edges = new Map()
+  const edge = (u, v) => {
+    const key = u < v ? u * 67108864 + v : v * 67108864 + u
+    const n = (edges.get(key) ?? 0) + 1
+    if (n > EDGE_SHARE_MAX) throw new Error(`an edge is shared by more than ${EDGE_SHARE_MAX} triangles (a fan or non-manifold mesh); clean it up or pick another part with --node`)
+    edges.set(key, n)
+  }
   const tooMany = () => new Error(`the source has over ${sourceTrisMax} triangles (counting every node that instances a mesh); pick one part with --node`)
   let sawAo = false
   const p = [0, 0, 0]
@@ -363,6 +378,9 @@ function collect(doc, { ao, node, sourceTrisMax = SOURCE_TRIS_MAX }) {
           const key = a < b && a < c ? `${a},${b},${c}` : b < c ? `${b},${c},${a}` : `${c},${a},${b}`
           if (seen.has(key)) continue
           seen.add(key)
+          edge(a, b)
+          edge(b, c)
+          edge(c, a)
           idx.push(a, b, c)
         }
       }

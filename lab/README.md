@@ -1370,6 +1370,11 @@ loader has no normals to read: compute them, or use a flat-shaded material.
 | `--replace` | off | overwrite an existing id |
 
 **Caps:** 200 KiB per asset, 4 MiB for all of them, 5000 triangles each.
+A source may have at most 2,000,000 triangles, counted across every node
+that instances a mesh (use `--node` to take one part of a larger file), and
+no edge may be shared by more than 16 triangles (a fan or badly
+non-manifold mesh, which makes decimation very slow). Exact duplicate
+triangles are dropped.
 
 **What CI checks** (`node scripts/check-assets.mjs`, in the lab job): every
 file in `assets/` is a regular file (not a symlink) and a listed `<id>.glb`,

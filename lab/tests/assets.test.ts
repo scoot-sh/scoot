@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url"
 import { Document, Format, NodeIO } from "@gltf-transform/core"
 import { KHRMeshQuantization } from "@gltf-transform/extensions"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { POLYHAVEN, SOURCE_TRIS_MAX, budget, fetchPolyHaven, intake, processDocument, readFile, type Endpoints } from "../scripts/asset-intake.mjs"
+import { EDGE_SHARE_MAX, POLYHAVEN, SOURCE_TRIS_MAX, budget, fetchPolyHaven, intake, processDocument, readFile, type Endpoints } from "../scripts/asset-intake.mjs"
 import { ALLOWED_LICENSES, ASSET_BYTES_MAX, ENTRY_KEYS, SOURCES, TOTAL_BYTES_MAX, TRIS_MAX, assetRefs, entryErrors, inspectGlb, manifestErrors, type AssetEntry } from "../scripts/assets-rules.mjs"
 import { checkAssets, sceneFiles } from "../scripts/check-assets.mjs"
 import { assetIndex, assetById, assetRefId } from "../src/assets/index.ts"
@@ -512,6 +512,32 @@ describe("security: triangle counts", () => {
     const many = Array.from({ length: 1000 }, () => tri).flat()
     const out = await processDocument(quadDoc([...many, 0, 2, 1, 0, 2, 3]), { tris: 5000 })
     expect(out.tris).toBe(3)
+  })
+
+  it("refuses an edge shared by more than 16 triangles (a fan), and accepts a closed mesh", async () => {
+    expect(EDGE_SHARE_MAX).toBe(16)
+    /** `n` triangles (0, 1, k) fanned around the edge 0-1. */
+    const fan = (n: number) => {
+      const d = new Document()
+      const buf = d.createBuffer()
+      const pos = [0, 0, 0, 1, 0, 0]
+      const ix: number[] = []
+      for (let k = 0; k < n; k++) {
+        const t = (k / n) * 2 * Math.PI
+        pos.push(0.5, Math.cos(t), Math.sin(t))
+        ix.push(0, 1, k + 2)
+      }
+      const prim = d
+        .createPrimitive()
+        .setAttribute("POSITION", d.createAccessor().setType("VEC3").setArray(new Float32Array(pos)).setBuffer(buf))
+        .setIndices(d.createAccessor().setType("SCALAR").setArray(new Uint32Array(ix)).setBuffer(buf))
+      d.getRoot().setDefaultScene(d.createScene().addChild(d.createNode().setMesh(d.createMesh().addPrimitive(prim))))
+      return d
+    }
+    await expect(processDocument(fan(100))).rejects.toThrow(/an edge is shared by more than 16 triangles/)
+    await expect(processDocument(fan(16), { tris: 5000 })).resolves.toMatchObject({ tris: 16 })
+    // the welded icosphere: every edge shared by exactly two triangles
+    await expect(processDocument(await new NodeIO().read(src))).resolves.toMatchObject({ tris: 1500 })
   })
 
   it("refuses a source over the triangle cap, before reading its indices and across instancing nodes", async () => {
