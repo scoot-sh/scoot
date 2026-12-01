@@ -30,7 +30,7 @@ import { validateLook } from "./tokens/validate"
 import { svgDataUrl } from "./wallpaper/render.ts"
 import { addGrainPixels, GRAIN_SEED, sceneHash } from "./wallpaper/grain.ts"
 import { barBand, CRITIQUE_W, measure, metricIssues, type ImageMetrics } from "./critique/score"
-import { frameOf } from "./critique/picture"
+import { frameOf, stageOf } from "./critique/picture"
 import { LIMITS, specFile, specHash, usesGl, validateSpec, type SceneSpec } from "./wallpaper/spec.ts"
 
 type Fail = { ok: false; error: string; errors?: string[] }
@@ -457,7 +457,7 @@ export async function critique(slot: unknown = "a"): Promise<Critique | Fail> {
   const sampled = await sampleWallpaper(rendered ? svgDataUrl(rendered.svg) : t.wallpaperUrl, geo.barBottom)
   const bar = sampled.bar
   if (bar.calm === false) issues.push(`wallpaper: busy under the bar (luminance stdev ${bar.stdev}); keep the top ${geo.barBottom}px plain (sky, no stars or detail)`)
-  const frame = frameOf(t, rendered, checked?.spec ?? null, defaults)
+  const frame = frameOf(t, rendered, checked?.spec ?? null, stageOf(t), defaults)
   const image = sampled.pixels ? measure(sampled.pixels, frame) : null
   if (image) issues.push(...metricIssues(image, frame))
 

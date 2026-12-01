@@ -9,6 +9,7 @@
 import { OUTPUTS, state } from "../state"
 import type { Theme } from "../scene/theme"
 import { geometryOf, isStandIn, renderComplete, wallPaletteOf } from "../scene/wallpaper"
+import type { DesktopGeometry } from "../wallpaper/render"
 import { coverOf, defaultLayouts, subjectShown, type DefaultLayout, type LayoutName } from "../scene/visibility"
 import { defaultDesktop } from "../tokens/desktop"
 import { focusSpan, svgDataUrl, type Rendered } from "../wallpaper/render"
@@ -31,14 +32,36 @@ const fail = (error: string, errors?: string[]): Fail => (errors ? { ok: false, 
 /** Whether this runtime has a canvas to draw on. */
 export const hasCanvas = () => typeof document !== "undefined" && typeof document.createElement === "function" && typeof Image !== "undefined"
 
-/** The bar's exclusive zone the strip lays windows out under, or null without a bar. */
-export function bandBarOf(t: Theme): { edge: "top" | "bottom"; exclusive: number } | null {
-  return state.surfaces.bar ? { edge: t.bar.edge, exclusive: t.bar.height + (t.bar.edge === "top" ? t.bar.margin[0] : t.bar.margin[2]) } : null
+/**
+ * What the stage is at one moment: the output, whether the bar and the
+ * windows show, and the scene geometry that follows. Taken once per preview
+ * or sweep, so a later lab.setOutput or lab.toggleSurface cannot mix two
+ * geometries in one result.
+ */
+export interface Stage {
+  out: { w: number; h: number }
+  bar: boolean
+  windows: boolean
+  geometry: DesktopGeometry
+  /** The bar's exclusive zone the strip lays windows out under, or null without a bar. */
+  bandBar: { edge: "top" | "bottom"; exclusive: number } | null
 }
 
-/** The layouts scoot's default config gives a workspace under this theme's bar. */
-export function layoutsOf(t: Theme): DefaultLayout[] {
-  return defaultLayouts(OUTPUTS[state.output], bandBarOf(t), defaultDesktop().layout)
+export function stageOf(t: Theme): Stage {
+  const o = OUTPUTS[state.output]
+  const bar = state.surfaces.bar
+  return {
+    out: { w: o.w, h: o.h },
+    bar,
+    windows: state.surfaces.windows,
+    geometry: geometryOf(t),
+    bandBar: bar ? { edge: t.bar.edge, exclusive: t.bar.height + (t.bar.edge === "top" ? t.bar.margin[0] : t.bar.margin[2]) } : null,
+  }
+}
+
+/** The layouts scoot's default config gives a workspace under this stage's bar. */
+export function layoutsOf(stage: Stage): DefaultLayout[] {
+  return defaultLayouts(stage.out, stage.bandBar, defaultDesktop().layout)
 }
 
 /** What a picture is: a scene to render, an image, or a flat color. */
@@ -60,14 +83,14 @@ export function sourceOf(t: Theme): Source {
 }
 
 /** The frame a wallpaper is judged against: the output, the bar band, the default layouts, the third, the subjects (output px), the palette roles. */
-export function frameOf(t: Theme, rendered: Rendered | null, spec: SceneSpec | null, layouts: readonly DefaultLayout[] = layoutsOf(t)): Frame {
-  const out = OUTPUTS[state.output]
+export function frameOf(t: Theme, rendered: Rendered | null, spec: SceneSpec | null, stage: Stage = stageOf(t), layouts: readonly DefaultLayout[] = layoutsOf(stage)): Frame {
+  const out = stage.out
   const k = rendered ? out.w / rendered.comp.W : 1
   const palette = rendered?.palette ?? wallPaletteOf(t)
   const composition = spec?.composition ?? "right"
   return {
     out: { w: out.w, h: out.h },
-    barBottom: geometryOf(t).barBottom,
+    barBottom: stage.geometry.barBottom,
     layouts,
     third: focusSpan(out.w, composition),
     composition,
@@ -146,19 +169,21 @@ export interface Shot {
 const toBlob = (c: HTMLCanvasElement) => new Promise<Blob | null>((res) => c.toBlob(res, "image/png"))
 
 /**
- * Draw a picture at w x h (a scene rendered at that size, its GL layers
- * drawn first) and, as asked, read it back at the critique's size and
- * encode it alone and with `windows` and the bar over it. The PNGs carry
- * no grain: at a quarter of the output's size the bake's grain averages
- * out to under half a level.
+ * Draw a picture at w x h (a scene rendered at that size against the
+ * stage's geometry, its GL layers drawn first) and, as asked, read it back
+ * at the critique's size and encode it alone and with `windows` and the bar
+ * over it. The picture has no grain: the scene's SVG is drawn at this size
+ * and the bake's grain is never added (afterglow's 0.1 is triangular noise
+ * of ±10 levels at full size, about 1 level of spread once averaged down to
+ * 480 px).
  */
-export async function shoot(t: Theme, src: Source, w: number, h: number, opts: { pixels: boolean; images: boolean; windows: readonly { x: number; y: number; w: number; h: number }[] }): Promise<Shot | Fail> {
+export async function shoot(t: Theme, src: Source, w: number, h: number, stage: Stage, opts: { pixels: boolean; images: boolean; windows: readonly { x: number; y: number; w: number; h: number }[] }): Promise<Shot | Fail> {
   if (!hasCanvas()) return fail("needs a browser")
   let img: HTMLImageElement | null = null
   let rendered: Rendered | null = null
   try {
     if (src.kind === "scene") {
-      const { r, error } = await renderComplete(t, src.spec, { w, h })
+      const { r, error } = await renderComplete(t, src.spec, { w, h }, stage.geometry)
       if (error) return fail(error)
       if (!r) return fail("the scene spec was refused")
       if (r.errors.length) return fail("the scene failed to render", r.errors)
@@ -175,8 +200,7 @@ export async function shoot(t: Theme, src: Source, w: number, h: number, opts: {
   paint(wall.ctx, src, img, w, h)
   let pixels: ImageData | null = null
   if (opts.pixels) {
-    const out = OUTPUTS[state.output]
-    const mh = Math.max(1, Math.round((CRITIQUE_W * out.h) / out.w))
+    const mh = Math.max(1, Math.round((CRITIQUE_W * stage.out.h) / stage.out.w))
     if (w === CRITIQUE_W && h === mh) pixels = wall.ctx.getImageData(0, 0, w, h)
     else {
       // Another size: the same picture again at the critique's, so the metrics compare.
@@ -193,8 +217,7 @@ export async function shoot(t: Theme, src: Source, w: number, h: number, opts: {
     const desk = canvas("desk", w, h)
     if (!desk) return fail("no 2d context")
     desk.ctx.drawImage(wall.c, 0, 0)
-    const out = OUTPUTS[state.output]
-    drawDesktop(desk.ctx, t, opts.windows, defaultDesktop().layout.gap, out, w / out.w, state.surfaces.bar)
+    drawDesktop(desk.ctx, t, opts.windows, defaultDesktop().layout.gap, stage.out, w / stage.out.w, stage.bar)
     desktop = toBlob(desk.c)
   }
   return { w, h, rendered, pixels, wallpaper, desktop }

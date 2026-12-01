@@ -479,7 +479,7 @@ export const LAB_APPROXIMATIONS = [
   },
   {
     id: "preview-desktop-model",
-    what: "lab.preview and lab.sweep draw the desktop over the wallpaper from the rects and colors the lab models, not by capturing the stage: one of scoot's default layouts (terminal windows with their focus ring, corner radius and translucent background, the last opened one focused), and the bar's fill, radius, margins and shadow. Text is drawn as bars of its color, the bar's modules as a few marks (four workspace pills, a centered title, three status items), and window corners anti-aliased where scoot cuts a 1 px staircase. The picture is the stage's in native mode, drawn at the preview's size without the bake's grain, which averages out below half a level at a quarter of the output's width.",
+    what: "lab.preview and lab.sweep draw the desktop over the wallpaper from the rects and colors the lab models, not by capturing the stage: one of scoot's default layouts (terminal windows with their focus ring, corner radius and translucent background, the last opened one focused), and the bar's fill, radius, margins and shadow. Text is drawn as bars of its color, the bar's modules as a few marks (four workspace pills, a centered title, three status items), and window corners anti-aliased where scoot cuts a 1 px staircase. The picture is the stage's in native mode, its SVG drawn at the preview's size (320 to 640 px wide), and it omits the bake's grain: afterglow's grain 0.1, triangular noise of ±10 levels at full size, would still be about 1 level of spread averaged down to 480 px.",
   },
   {
     id: "wash-gradient",

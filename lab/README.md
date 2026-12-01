@@ -696,9 +696,12 @@ drawn from the look. `width` is
 320 to 640 (default 480); the height follows the output's aspect. The desktop
 is drawn from the rects and colors the lab models, not captured from the
 stage: text shows as bars of its color (`LAB_APPROXIMATIONS`,
-`preview-desktop-model`). The bar and windows follow the stage's surface
-toggles. An image over 1,000,000 base64 characters is refused; ask for a
-smaller width.
+`preview-desktop-model`). The picture has no grain: the scene is drawn at
+the preview's size and the bake's grain is left out. The bar and windows
+follow the stage's surface toggles and output, read once when the call
+starts. A response is kept under 1,000,000 base64 characters: when the two
+images together would pass that, `wallpaper` is null and `dropped` says so
+(at 640 px the shipped looks' two images reach about 810,000).
 
 **Image metrics.** `critique()` measures the wallpaper at 480 px wide,
 before grain, and reports `wallpaper.image` (null without a browser
@@ -734,8 +737,24 @@ each subject's `hidden_in` (the default layouts that hide it), its `issues`,
 and `preview`, a base64 PNG of the desktop (`images: false` leaves the
 previews out). A variant the validator refuses, or one that cannot draw,
 reports `ok: false` with the reason and the sweep goes on. The sweep stops
-starting variants after 20 s and reports the rest as `skipped`; one sweep
-runs at a time. Eight seeds of a look's scene at 480 px take about 0.7 s
+starting variants after 20 s and reports the rest as `skipped`, and a
+variant still drawing when that time runs out is reported as timed out; one
+sweep runs at a time. The output and the surface toggles are read once, when
+the sweep starts.
+
+The whole response is kept under 1,000,000 base64 characters. Previews stay
+in variant order while they fit; the rest are left out, each such variant
+marked `previewDropped: true`, and `previews: { dropped, reason }` lists
+them. Eight previews at 480 px come to about a million characters, so the
+last one or two may drop; sweep those seeds again, or use a smaller width.
+
+A sweep draws each variant at its own width. For a scene with only SVG
+layers its metrics match `critique()`'s exactly; a scene's shader and
+terrain3d layers are drawn at that width rather than the output's, so their
+metrics can differ a little from `critique()`'s. Compare variants with each
+other, and run `critique()` on the one you compose.
+
+Eight seeds of a look's scene at 480 px take about 0.7 s
 with previews (about 0.3 s without) in headless Chromium on a 4 vCPU
 machine.
 

@@ -7,7 +7,7 @@
 // changes the looks.
 
 import type { Slot } from "../edit"
-import { slotOf, target } from "../design"
+import { CHUNK_MAX, slotOf, target } from "../design"
 import { OUTPUTS, state } from "../state"
 import { buildTheme } from "../scene/theme"
 import type { LayoutName } from "../scene/visibility"
@@ -15,7 +15,7 @@ import { refusedMs } from "../scene/raster"
 import { glSupport, NO_WEBGL } from "../wallpaper/gl/bitmaps.ts"
 import { LIMITS, usesGl, validateSpec } from "../wallpaper/spec.ts"
 import { clip } from "../clip"
-import { base64Of, frameOf, hasCanvas, layoutsOf, PREVIEW, shoot, sourceOf, score, type Fail } from "./picture"
+import { base64Of, frameOf, hasCanvas, layoutsOf, PREVIEW, shoot, sourceOf, score, stageOf, type Fail, type Shot } from "./picture"
 import type { ImageMetrics } from "./score"
 
 const fail = (error: string, errors?: string[]): Fail => (errors ? { ok: false, error, errors } : { ok: false, error })
@@ -57,10 +57,14 @@ export interface Preview {
   mime: "image/png"
   /** The whole desktop: the wallpaper, the layout's windows, the bar (base64 PNG). */
   desktop: string
-  /** The wallpaper alone (base64 PNG). */
-  wallpaper: string
+  /** The wallpaper alone (base64 PNG), or null when both images would pass RESPONSE_MAX_CHARS (`dropped` says so). */
+  wallpaper: string | null
   bytes: { desktop: number; wallpaper: number }
+  dropped?: string
 }
+
+/** The most base64 characters one preview or sweep response carries: the lab_wallpaper_file chunk size. */
+export const RESPONSE_MAX_CHARS = CHUNK_MAX
 
 /** The slot's desktop and wallpaper as small PNGs, as the stage shows them in native mode. */
 export async function preview(opts: PreviewOptions = {}): Promise<Preview | Fail> {
@@ -73,15 +77,22 @@ export async function preview(opts: PreviewOptions = {}): Promise<Preview | Fail
   const t = themeOf(s)
   if (!t) return fail("no look B: turn compare on first")
   if (!hasCanvas()) return fail("needs a browser")
+  const stage = stageOf(t)
   const name = (opts.layout as LayoutName | undefined) ?? DEFAULT_LAYOUT
-  const layout = layoutsOf(t).find((l) => l.name === name)!
-  const shot = await shoot(t, sourceOf(t), size.w, size.h, { pixels: false, images: true, windows: state.surfaces.windows ? layout.windows : [] })
+  const layout = layoutsOf(stage).find((l) => l.name === name)!
+  const shot = await shoot(t, sourceOf(t), size.w, size.h, stage, { pixels: false, images: true, windows: stage.windows ? layout.windows : [] })
   if ("ok" in shot) return shot
   const desktop = await base64Of(await shot.desktop, "desktop preview")
   if (!desktop.ok) return desktop
   const wallpaper = await base64Of(await shot.wallpaper, "wallpaper preview")
   if (!wallpaper.ok) return wallpaper
-  return { ok: true, width: size.w, height: size.h, layout: name, mime: "image/png", desktop: desktop.base64, wallpaper: wallpaper.base64, bytes: { desktop: desktop.bytes, wallpaper: wallpaper.bytes } }
+  const r: Preview = { ok: true, width: size.w, height: size.h, layout: name, mime: "image/png", desktop: desktop.base64, wallpaper: wallpaper.base64, bytes: { desktop: desktop.bytes, wallpaper: wallpaper.bytes } }
+  // The desktop is the primary image: the wallpaper goes first when both do not fit.
+  if (desktop.base64.length + wallpaper.base64.length + 512 > RESPONSE_MAX_CHARS) {
+    r.wallpaper = null
+    r.dropped = `the wallpaper image was left out: with it the response would pass ${RESPONSE_MAX_CHARS} characters; ask for a smaller width to get both`
+  }
+  return r
 }
 
 // --- sweep ----------------------------------------------------------------------
@@ -153,7 +164,7 @@ export function sweepVariants(o: SweepOptions): { ok: true; axis: "seeds" | "par
 }
 
 export type SweepVariant =
-  | ({ index: number; ok: true; raster: number; elements: number; ms: number; metrics: ImageMetrics | null; bar: { stdev: number; calm: boolean } | null; subjects: { type: string; x: number; y: number; hidden_in: LayoutName[] }[]; issues: string[]; preview?: string } & Variant["set"])
+  | ({ index: number; ok: true; raster: number; elements: number; ms: number; metrics: ImageMetrics | null; bar: { stdev: number; calm: boolean } | null; subjects: { type: string; x: number; y: number; hidden_in: LayoutName[] }[]; issues: string[]; preview?: string; previewDropped?: true } & Variant["set"])
   | ({ index: number; ok: false; error: string; errors?: string[]; skipped?: true } & Variant["set"])
 
 export interface Sweep {
@@ -170,9 +181,48 @@ export interface Sweep {
   budget: { passes: number; ms: number }
   ms: number
   variants: SweepVariant[]
+  /** Previews left out to keep the response under RESPONSE_MAX_CHARS: the variants' indexes and why. */
+  previews?: { dropped: number[]; reason: string }
 }
 
 let sweeping = false
+
+/**
+ * Keep the response under `max` characters: previews stay in variant order
+ * while they fit beside everything else, and the rest are dropped (each
+ * marked `previewDropped`, listed in `previews.dropped`). Returns the
+ * dropped indexes.
+ */
+export function capPreviews(r: Sweep, max: number = RESPONSE_MAX_CHARS): number[] {
+  const bare = { ...r, variants: r.variants.map((v) => (v.ok ? { ...v, preview: undefined } : v)) }
+  // The rest of the response, room for the drop markers and the note, then each preview with its key.
+  let used = JSON.stringify(bare).length + 512 + 24 * r.variants.length
+  const dropped: number[] = []
+  for (const v of r.variants) {
+    if (!v.ok || v.preview === undefined) continue
+    const add = v.preview.length + 16
+    if (used + add <= max) used += add
+    else {
+      delete v.preview
+      v.previewDropped = true
+      dropped.push(v.index)
+    }
+  }
+  if (dropped.length)
+    r.previews = { dropped, reason: `the preview${dropped.length > 1 ? "s" : ""} of variant${dropped.length > 1 ? "s" : ""} ${dropped.join(", ")} ${dropped.length > 1 ? "were" : "was"} left out to keep the response under ${max} characters; sweep fewer variants, a smaller width, or those seeds or values again` }
+  return dropped
+}
+
+/** A promise that settles with `fallback` after `ms` unless `p` settles first; the timer is cleared either way. */
+function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((res) => {
+    const timer = setTimeout(() => res(fallback), Math.max(0, ms))
+    p.then(
+      (v) => (clearTimeout(timer), res(v)),
+      () => (clearTimeout(timer), res(fallback)),
+    )
+  })
+}
 
 /**
  * Render a spec at each seed (or each value of one parameter) at preview
@@ -200,16 +250,20 @@ export async function sweep(o: SweepOptions = {}): Promise<Sweep | Fail> {
   sweeping = true
   try {
     const images = o.images !== false
-    const layouts = layoutsOf(t)
+    // The stage as it is now, for every variant: a lab.setOutput or
+    // lab.toggleSurface during the sweep changes nothing in it.
+    const stage = stageOf(t)
+    const layouts = layoutsOf(stage)
     const name = (o.layout as LayoutName | undefined) ?? DEFAULT_LAYOUT
-    const windows = state.surfaces.windows ? layouts.find((l) => l.name === name)!.windows : []
+    const windows = stage.windows ? layouts.find((l) => l.name === name)!.windows : []
     const fills = new Set(layouts.filter((l) => l.fills).map((l) => l.name))
     const started = performance.now()
     const variants: SweepVariant[] = []
     for (let index = 0; index < v.variants.length; index++) {
       const { set, spec } = v.variants[index]!
       const refused = (error: string, errors?: string[], skipped?: true): SweepVariant => ({ index, ...set, ok: false, error, ...(errors ? { errors } : {}), ...(skipped ? { skipped } : {}) })
-      if (performance.now() - started > SWEEP_MS) {
+      const left = SWEEP_MS - (performance.now() - started)
+      if (left <= 0) {
         variants.push(refused(`skipped: the sweep passed its ${SWEEP_MS} ms cap`, undefined, true))
         continue
       }
@@ -227,38 +281,41 @@ export async function sweep(o: SweepOptions = {}): Promise<Sweep | Fail> {
         variants.push(refused(`refused this page session: it took ${slow} ms to rasterize at the output's size`))
         continue
       }
+      const valid = checked.spec
       const t0 = performance.now()
-      const shot = await shoot(t, { kind: "scene", spec: checked.spec }, size.w, size.h, { pixels: true, images, windows })
-      if ("ok" in shot) {
-        variants.push(refused(shot.error, shot.errors))
-        continue
-      }
-      const frame = frameOf(t, shot.rendered, checked.spec, layouts)
-      const scored = score(shot.pixels!, frame, fills)
-      let png: string | undefined
-      if (images) {
-        const b = await base64Of(await shot.desktop, "variant preview")
-        if (!b.ok) {
-          variants.push(refused(b.error))
-          continue
+      // Drawing, decoding and encoding race the time the sweep has left, so
+      // a GL draw or an image decode that never settles cannot hold the
+      // sweep (and its one-at-a-time guard) forever.
+      const work = async (): Promise<SweepVariant> => {
+        const shot: Shot | Fail = await shoot(t, { kind: "scene", spec: valid }, size.w, size.h, stage, { pixels: true, images, windows })
+        if ("ok" in shot) return refused(shot.error, shot.errors)
+        const frame = frameOf(t, shot.rendered, valid, stage, layouts)
+        const scored = score(shot.pixels!, frame, fills)
+        let png: string | undefined
+        if (images) {
+          const b = await base64Of(await shot.desktop, "variant preview")
+          if (!b.ok) return refused(b.error)
+          png = b.base64
         }
-        png = b.base64
+        return {
+          index,
+          ...set,
+          ok: true,
+          raster: checked.raster,
+          elements: checked.elements,
+          ms: Math.round(performance.now() - t0),
+          metrics: scored.metrics,
+          bar: scored.bar ? { stdev: scored.bar.stdev, calm: scored.bar.calm } : null,
+          subjects: scored.subjects,
+          issues: scored.issues,
+          ...(png !== undefined ? { preview: png } : {}),
+        }
       }
-      variants.push({
-        index,
-        ...set,
-        ok: true,
-        raster: checked.raster,
-        elements: checked.elements,
-        ms: Math.round(performance.now() - t0),
-        metrics: scored.metrics,
-        bar: scored.bar ? { stdev: scored.bar.stdev, calm: scored.bar.calm } : null,
-        subjects: scored.subjects,
-        issues: scored.issues,
-        ...(png !== undefined ? { preview: png } : {}),
-      })
+      variants.push(await within(work(), left, refused(`timed out: the variant did not finish within the ${SWEEP_MS} ms the sweep has`)))
     }
-    return { ok: true, axis: v.axis, varies: v.describe, width: size.w, height: size.h, layout: name, mime: "image/png", budget: { passes: LIMITS.raster * v.variants.length, ms: SWEEP_MS }, ms: Math.round(performance.now() - started), variants }
+    const r: Sweep = { ok: true, axis: v.axis, varies: v.describe, width: size.w, height: size.h, layout: name, mime: "image/png", budget: { passes: LIMITS.raster * v.variants.length, ms: SWEEP_MS }, ms: Math.round(performance.now() - started), variants }
+    capPreviews(r)
+    return r
   } catch (e) {
     return fail(`sweep: ${clip(String((e as Error)?.message ?? e), 160)}`)
   } finally {
