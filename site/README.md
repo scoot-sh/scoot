@@ -114,6 +114,33 @@ each doc's raw body at a stable `/<slug>.md` URL (`/index.md` for home).
   refusals, after shellcheck when it is on `PATH`. CI runs it with
   shellcheck in the docs-site job.
 
+## Look screenshots
+
+The Theming table (`src/assets/LOOK-preview.webp`, 1280x720), the
+home page's look strip (`public/looks/LOOK-480.webp`, 480x270) and the
+afterglow desktop shot (`src/assets/afterglow-desktop.webp` and its copy
+`docs/assets/afterglow-desktop.webp`, which `README.md` shows; 1920x1080)
+are native captures made by `scripts/look-preview-shot.sh`: headless
+scoot, the look applied, its `docs/examples/LOOK/` desktop, two staged
+foot columns, the example bar and one notification card. When a look's
+wallpaper or the desktop chrome changes, re-shoot all eight and the
+desktop shot so they stay consistent. From a checkout, inside the dev
+shell (it provides foot, busctl and dbus-daemon):
+
+```sh
+devenv shell -- cargo build -p scoot -p scoot-look -p scootbg -p scootbar -p scootnotify
+for look in afterglow linen nocturne hearth sumi frostline graphite matte-ink; do
+  SYMBOLS_FONT=/path/to/SymbolsNerdFont-Regular.ttf devenv shell -- sh scripts/look-preview-shot.sh "$look" /tmp/shots
+done
+```
+
+Encode the previews at WebP q82 and the thumbnails at q80 (the script's
+header has the Pillow lines). Encode the desktop shot from
+`/tmp/shots/afterglow.png` at full size with
+`cwebp -q 90 -m 6 -sns 0 -f 0 -segments 2` (from libwebp), and copy it to
+both paths: Pillow's defaults smear its palette swatches. Check each alt in
+`scoot/theming.md`, `index.md` and `README.md` against the new picture.
+
 ## Nix build
 
 `nix/docs-site.nix`: `fetchPnpmDeps` (hash-pinned `pnpm-lock.yaml`) +

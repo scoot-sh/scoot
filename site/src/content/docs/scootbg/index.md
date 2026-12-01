@@ -1,5 +1,5 @@
 ---
-title: scootbg overview
+title: scootbg wallpaper overview
 description: "The lightest wallpaper daemon for Wayland — color or image on each output, one command to change it."
 ---
 

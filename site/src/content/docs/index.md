@@ -2,11 +2,12 @@
 title: knocks your windows sideways.
 description: "A scrolling-tiling Wayland compositor that runs without a GPU."
 template: splash
+pagefind: false
 hero:
   title: knocks your windows sideways.
   tagline: A scrolling Wayland compositor. Windows tile in sideways-scrolling columns, it runs without a GPU, and agents can drive it over IPC.
   image:
-    html: '<picture class="hero-art"><source type="image/avif" srcset="./hero-cat-960.avif 960w, ./hero-cat-1440.avif 1440w" sizes="(max-width: 1280px) 100vw, 1280px" /><source type="image/webp" srcset="./hero-cat-960.webp 960w, ./hero-cat-1440.webp 1440w" sizes="(max-width: 1280px) 100vw, 1280px" /><img src="./hero-cat-960.jpg" fetchpriority="high" decoding="async" alt="scoot — a grumpy ginger cat swats terminal windows sideways off a black background, under a huge white scoot wordmark" /></picture>'
+    html: '<picture class="hero-art"><source type="image/avif" srcset="./hero-cat-960.avif 960w, ./hero-cat-1440.avif 1440w" sizes="(max-width: 1280px) 100vw, 1280px" /><source type="image/webp" srcset="./hero-cat-960.webp 960w, ./hero-cat-1440.webp 1440w" sizes="(max-width: 1280px) 100vw, 1280px" /><img src="./hero-cat-960.jpg" width="960" height="640" fetchpriority="high" decoding="async" alt="scoot — a grumpy ginger cat swats terminal windows sideways off a black background, under a huge white scoot wordmark" /></picture>'
   actions:
     - text: Try it in Docker
       link: '#try-it-now'
@@ -36,9 +37,9 @@ the bar and the wallpaper together (the default is afterglow):
 <a href="./scoot/theming/"><img src="./looks/afterglow-480.webp" alt="The afterglow look: charcoal cards on a lavender-to-amber gradient with a banded sun" loading="lazy" decoding="async" /><span>afterglow (default)</span></a>
 <a href="./scoot/theming/"><img src="./looks/hearth-480.webp" alt="The hearth look: warm graphite, a clay ring and desert spires against a banded sun" loading="lazy" decoding="async" /><span>hearth</span></a>
 <a href="./scoot/theming/"><img src="./looks/linen-480.webp" alt="The linen look: paper, ink blue and a risograph landscape" loading="lazy" decoding="async" /><span>linen</span></a>
-<a href="./scoot/theming/"><img src="./looks/nocturne-480.webp" alt="The nocturne look: deep indigo, periwinkle and aurora over low-poly peaks" loading="lazy" decoding="async" /><span>nocturne</span></a>
-<a href="./scoot/theming/"><img src="./looks/sumi-480.webp" alt="The sumi look: ink, paper and gold, a red sun over misty ridges" loading="lazy" decoding="async" /><span>sumi</span></a>
-<a href="./scoot/theming/"><img src="./looks/frostline-480.webp" alt="The frostline look: navy and rose-peach, a snow peak at dusk with a lit cabin" loading="lazy" decoding="async" /><span>frostline</span></a>
+<a href="./scoot/theming/"><img src="./looks/nocturne-480.webp" alt="The nocturne look: deep indigo and periwinkle, a crescent moon in aurora right of center over a centered low-poly peak" loading="lazy" decoding="async" /><span>nocturne</span></a>
+<a href="./scoot/theming/"><img src="./looks/sumi-480.webp" alt="The sumi look: ink, paper and gold, a red sun and a pagoda behind the terminals, a pine in the open third" loading="lazy" decoding="async" /><span>sumi</span></a>
+<a href="./scoot/theming/"><img src="./looks/frostline-480.webp" alt="The frostline look: navy and rose-peach, a snow peak and a lit cabin behind the terminals, a crescent moon in the open third" loading="lazy" decoding="async" /><span>frostline</span></a>
 <a href="./scoot/theming/"><img src="./looks/graphite-480.webp" alt="The graphite look: near-black and indigo, a faint bloom over a dot grid" loading="lazy" decoding="async" /><span>graphite</span></a>
 <a href="./scoot/theming/"><img src="./looks/matte-ink-480.webp" alt="The matte-ink look: black and amber, square corners, an amber halftone field" loading="lazy" decoding="async" /><span>matte-ink</span></a>
 </div>

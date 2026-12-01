@@ -1,9 +1,10 @@
 ---
 title: "Re-shoot the site look screenshots after the per-look wallpaper composition"
-status: "open"
-area: "core"
-priority: "medium"
+status: "resolved"
+area: "resolved"
+priority: null
 blocked: null
+resolved: "2026-12-01"
 ---
 
 # Re-shoot the site look screenshots after the per-look wallpaper composition
@@ -41,3 +42,27 @@ file list changes.
 ## Not in this ticket
 
 Changing any look's composition; the lab previews (already posted on #1015).
+
+## Resolution (2026-12-01, PR #1026)
+
+Re-shot all eight looks (sixteen files) with `scripts/look-preview-shot.sh`,
+which records the rig the originals came from (it was never committed;
+`site/README.md` "Look screenshots" points at it): headless scoot at
+1920x1080, `scoot look apply`, `docs/examples/LOOK/` copied where the
+Theming page says, two 1/3 foot columns of staged text, the example bar with
+its symbols fallback font, one scootnotify card, `scoot msg screenshot`,
+then WebP at 1280x720 (q82) and 480x270 (q80). A first afterglow re-shot
+matched the committed one in framing, windows and bar (open-third wallpaper
+patch: mean difference 2.06/255, WebP noise); what differed was the 12 px
+gap from #1016 and the newer card and bar chrome. That chrome drift is why
+the other five (afterglow, linen, hearth, graphite, matte-ink) were re-shot
+too, beyond the ticket's six: the table and the home strip now all show
+current chrome. The alts of frostline, sumi and nocturne in `theming.md` and
+`index.md` describe the new pictures; the other five alts still match theirs.
+The afterglow desktop shot (`site/src/assets/afterglow-desktop.webp` and
+`docs/assets/afterglow-desktop.webp`, 1920x1080, `cwebp -q 90 -m 6 -sns 0 -f 0
+-segments 2` so its swatches do not smear) comes from the same
+afterglow capture; its alts in `index.md` and `README.md` still match.
+NOTICE unchanged (same file list). The rig cleans up on Ctrl-C under dash,
+pins the locale and computes the clock offset in seconds; re-running it
+from the rebased head gave byte-identical PNGs for all eight looks.

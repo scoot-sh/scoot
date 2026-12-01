@@ -1,9 +1,10 @@
 ---
 title: "Site: verify search ranking in a browser; descriptive preview alts"
-status: "open"
-area: "core"
-priority: "low"
+status: "resolved"
+area: "resolved"
+priority: null
 blocked: null
+resolved: "2026-12-01"
 ---
 
 # Site: verify search ranking in a browser; descriptive preview alts
@@ -58,3 +59,25 @@ Re-run `pnpm verify` and Lighthouse after.
 
 New search infrastructure or a new JS dependency — Pagefind ships
 with Starlight; lightweight is a product value.
+
+## Resolution (2026-12-01, PR #1026)
+
+Part 1: the built site driven with Playwright through Starlight's search
+dialog at 1440x900 and on an iPhone 13 profile. Before, `looks` ranked the
+home page first (titled by its tagline, 210 words, so Pagefind's
+short-page bias won) and `wallpaper` put the scootbg overview 7th. Two
+levers: `pagefind: false` on the home page (it duplicates other pages;
+the install page carries the same `docker run` line) and the scootbg
+overview's title naming wallpapers (`scootbg wallpaper overview`). After,
+all ten queries put the expected page first at both widths: install,
+docker → `/start/install/`; config → `/scoot/configure/`; keybindings →
+`/scoot/keybindings/`; looks → `/looks/`; wallpaper → `/scootbg/`;
+notifications → `/desktop/notifications/`; launcher → `/desktop/launcher/`;
+ipc → `/msg/`; nix → `/reference/nix/`.
+
+Part 2's hero check: `width="960" height="640"` added. With the hero image
+held back 1.5 s, phone CLS went 0.2264 → 0 (three runs each) and desktop
+stayed 0.155/0.208 either way (the desktop rule's `width: auto` leaves no box
+before load); final boxes and after-load screenshots are identical.
+Lighthouse 13.6: 100 in every category before and after; `unsized-images`
+0.5 → 1.
