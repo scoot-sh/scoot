@@ -25,20 +25,26 @@
 // Every vertical mark (towers, piers, hangers, posts) is drawn in whole
 // output px (the layer draws in output px inside one scale group): a fine
 // hanger comb at a 4K bake is a row of crisp 2 px lines, not a gray shimmer.
-// Nothing reaches the bar band: tower tops and arch crowns are clamped to
-// BAR_CLEAR below it.
+// Nothing reaches the bar band: tower tops and arch crowns are clamped
+// under it, by the keep-clear rule's default margin (keepclear.ts) or
+// BAR_CLEAR, whichever is more, plus the beacons' reach; so a bridge never
+// trips the rule at its defaults (bridgeBox gives the rule its box).
 
 import type { Env, ParamDef, Params, Primitive } from "../catalog.ts"
 import { COST, blurBox, box, crossings } from "../cost.ts"
-import { f, rng, type Ctx, type Pt } from "../svg.ts"
+import { f, rng, type Composition, type Ctx, type Pt } from "../svg.ts"
 import { catenary, catenaryAt, catenaryPath } from "./catenary.ts"
 
 const num = (min: number, max: number, d: number, help: string): ParamDef => ({ kind: "number", min, max, default: d, help })
 const int = (min: number, max: number, d: number, help: string): ParamDef => ({ kind: "int", min, max, default: d, help })
 const N = (v: unknown) => v as number
 
-/** Design px kept clear under the bar band: no tower top, crown or halo reaches higher. */
+/** Least design px kept clear under the bar band: no tower top, crown or halo reaches higher. */
 export const BAR_CLEAR = 24
+/** keepclear.ts's default margin under the bar, a share of the height (KEEP_CLEAR.margin.default; a test keeps them equal). */
+export const KEEP_MARGIN = 0.03
+/** Design px a beacon dot reaches above its tower top or crown (2 px up, a radius of up to 2 output px at 1080p, rounding). */
+export const BEACON_REACH = 5
 /** Design px the deck and its lamps run past each side of the canvas. */
 const MARGIN = 40
 /** Lowest a suspension tower stands above the deck, design px. */
@@ -75,11 +81,11 @@ interface Frame {
   /** Highest a tower top or crown may reach, design px. */
   top: number
 }
-function frameOf(p: Params, e: Env): Frame {
-  const top = e.c.barBottom + BAR_CLEAR
-  const raw = e.y(p.deck)
+function frameOf(p: Params, comp: Composition, y: (v: unknown) => number): Frame {
+  const top = comp.barBottom + Math.max(BAR_CLEAR, KEEP_MARGIN * comp.H) + BEACON_REACH
+  const raw = y(p.deck)
   // Below the bar band, at most a little past the canvas's bottom.
-  const deck = Math.min(e.c.H + 60, Math.max(top + 12, Number.isFinite(raw) ? raw : e.c.horizon))
+  const deck = Math.min(comp.H + 60, Math.max(top + 12, Number.isFinite(raw) ? raw : comp.horizon))
   return { deck, top }
 }
 /** The highest a bridge's tower or crown reaches for these params, design px. */
@@ -90,14 +96,29 @@ function crownY(p: Params, fr: Frame): number {
 /** A tower's width for its height, design px. */
 const towerWidth = (h: number) => Math.min(44, Math.max(6, h * 0.055))
 
-/** Where the bridge's subject sits (render.ts): the main tower's (crown's) middle, and half its body's width. */
-export function bridgeSubject(p: Params, e: Env): { y: number; half: number } {
-  const fr = frameOf(p, e)
+/**
+ * Where the bridge's subject sits (render.ts, keepclear.ts): the main
+ * tower's (crown's) middle, and half its body's width. `y` resolves a y
+ * position at `comp`.
+ */
+export function bridgeSubject(p: Params, comp: Composition, y: (v: unknown) => number): { y: number; half: number } {
+  const fr = frameOf(p, comp, y)
   const crown = crownY(p, fr)
   // A viaduct's arches: their crowns, halfway down to the bottom at most.
-  if (p.kind === "viaduct") return { y: fr.deck + Math.min(N(p.span) * 0.25, Math.max(0, e.c.H - fr.deck) / 2), half: N(p.span) / 2 }
+  if (p.kind === "viaduct") return { y: fr.deck + Math.min(N(p.span) * 0.25, Math.max(0, comp.H - fr.deck) / 2), half: N(p.span) / 2 }
   if (p.kind === "arch") return { y: (crown + fr.deck) / 2, half: N(p.span) / 4 }
   return { y: (crown + fr.deck) / 2, half: towerWidth(fr.deck - crown) * 1.5 }
+}
+
+/**
+ * The box keepclear.ts checks, design px: the deck runs edge to edge (and
+ * its piers to the bottom); the top is the highest beacon. A tower that is
+ * off the canvas still counts, which only makes the bar check stricter.
+ */
+export function bridgeBox(p: Params, comp: Composition, y: (v: unknown) => number): { x0: number; x1: number; y0: number; y1: number } {
+  const fr = frameOf(p, comp, y)
+  const crown = crownY(p, fr)
+  return { x0: -MARGIN, x1: comp.W + MARGIN, y0: (p.kind === "viaduct" ? fr.deck : crown) - BEACON_REACH, y1: comp.H }
 }
 
 // --- output-px drawing ------------------------------------------------------------
@@ -183,7 +204,7 @@ export const BRIDGE: Primitive = {
     span: num(40, 4000, 760, "suspension: between the two towers; arch: between its springings; viaduct: each arch's width, px. Wider than the canvas runs the far tower off it"),
     towerHeight: num(0, 900, 300, "suspension: the towers above the deck (at least 24); arch: the crown above the deck (0 = a deck arch under the road); viaduct: unused. Clamped so no tower or crown comes within 24 px of the bar band"),
     sag: num(0, 1, 0.85, "suspension only: how far the main cable dips toward the deck at mid-span (0 straight between the tower tops, 1 down to the deck)"),
-    hangers: int(0, 200, 60, "vertical hangers over the main span (suspension; its side spans keep the same spacing) or the arch (hangers above the deck, spandrel posts below); viaduct: unused"),
+    hangers: int(0, 200, 48, "vertical hangers over the main span (suspension; its side spans keep the same spacing) or the arch (hangers above the deck, spandrel posts below); viaduct: unused"),
     color: { kind: "color", default: "near", help: "silhouette: towers, deck, piers, cables and hangers" },
     lamps: { kind: "color", default: "glow", optional: true, help: "deck lamps and tower beacons, or none" },
     lampStep: num(6, 200, 26, "spacing of the deck lamps, px"),
@@ -204,7 +225,7 @@ export const BRIDGE: Primitive = {
     return fill + edges + halo
   },
   extent: () => [1920 + 2 * MARGIN, 1080],
-  example: { type: "bridge", kind: "suspension", x: "focus", deck: { at: "horizon", d: -0.035 }, span: 760, towerHeight: 300, sag: 0.85, hangers: 60, color: "near", lamps: "glow", lampStep: 26, glow: 0.45 },
+  example: { type: "bridge", kind: "suspension", x: "focus", deck: { at: "horizon", d: -0.035 }, span: 760, towerHeight: 300, sag: 0.85, hangers: 48, color: "near", lamps: "glow", lampStep: 26, glow: 0.45 },
   render: (p, e) => renderBridge(p, e),
 }
 
@@ -224,7 +245,7 @@ function renderBridge(p: Params, e: Env): string {
   const H = c.H
   const m = outputMap(c, e.frame)
   const s = m.s
-  const fr = frameOf(p, e)
+  const fr = frameOf(p, c, e.y)
   const deck = fr.deck
   const crown = crownY(p, fr)
   const x = e.x(p.x)

@@ -34,6 +34,9 @@ import { propCounts, propLayout } from "./gl/scene3d/props/index.ts"
 
 export { COST }
 
+/** The focal-subject primitives, as messages name them: "sun, crescent, ... or bridge". */
+const SUBJECT_TYPES = CATALOG.filter((p) => p.subject && p.type !== "shader").map((p) => p.type).join(", ")
+
 /** Own properties only: `params.toString` is not a param. */
 const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k)
 
@@ -486,7 +489,7 @@ export function validateSpec(input: unknown): SpecResult {
   if (mirrors.length) {
     const subject = subjectIndex(layers)
     for (const m of mirrors)
-      if (subject < 0) err(m.path, "mirrors the subject, but the scene has none (sun, crescent, peak, spires, building, emblem, or a shader with program grooves)")
+      if (subject < 0) err(m.path, `mirrors the subject, but the scene has none (${SUBJECT_TYPES}, or a shader with program grooves)`)
       else if (m.layer === subject) err(m.path, "the subject cannot mirror itself (it is the first subject layer)")
   }
   const warnings: string[] = []

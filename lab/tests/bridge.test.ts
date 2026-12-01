@@ -4,7 +4,8 @@
 // and reachable (and refusable) from the agent surface.
 import { beforeAll, describe, expect, it } from "vitest"
 import { CATALOG, PRIMITIVE_BY_TYPE } from "../src/wallpaper/catalog"
-import { BAR_CLEAR, BRIDGE, outputMap } from "../src/wallpaper/places/bridge"
+import { BAR_CLEAR, BRIDGE, KEEP_MARGIN, outputMap } from "../src/wallpaper/places/bridge"
+import { BOXED, KEEP_CLEAR, layerBox } from "../src/wallpaper/keepclear"
 import { derivePalette } from "../src/wallpaper/palette"
 import { composition, defaultGeometry, renderSpec, type DesktopGeometry } from "../src/wallpaper/render"
 import { describeCatalog, sceneJsonSchema, validateSpec } from "../src/wallpaper/spec"
@@ -125,10 +126,11 @@ describe("bridge: rendering", () => {
           const comp = r.comp
           const m = outputMap(makeCtx(comp, 1), { w: geo.w, h: geo.h })
           const ys = paths(body(r.svg)).map((p) => topY(p.d))
-          // Beacons sit 2 px over a crown and are 1.6 px in radius: 4 px of slack under the clearance.
+          // Everything, beacons included, stays under the keep-clear rule's default band (and BAR_CLEAR).
+          const band = comp.barBottom + Math.max(BAR_CLEAR, KEEP_CLEAR.margin.default * comp.H)
           const top = (Math.min(...ys) - m.oy) / m.s
-          expect(top, `${kind} ${JSON.stringify(deck)} bar ${geo.barBottom}`).toBeGreaterThanOrEqual(comp.barBottom + BAR_CLEAR - 4)
-          for (const f of r.svg.matchAll(/<filter id="bh\d+" filterUnits="userSpaceOnUse" x="[^"]*" y="([^"]*)"/g)) expect((Number(f[1]) - m.oy) / m.s).toBeGreaterThanOrEqual(comp.barBottom + BAR_CLEAR - 0.1)
+          expect(top, `${kind} ${JSON.stringify(deck)} bar ${geo.barBottom}`).toBeGreaterThanOrEqual(band)
+          for (const f of r.svg.matchAll(/<filter id="bh\d+" filterUnits="userSpaceOnUse" x="[^"]*" y="([^"]*)"/g)) expect((Number(f[1]) - m.oy) / m.s).toBeGreaterThanOrEqual(band)
         }
   })
 
@@ -208,6 +210,56 @@ describe("bridge: rendering", () => {
     expect([...r.svg.matchAll(/<filter /g)]).toHaveLength(1)
     expect([...r.svg.matchAll(/filter="url\(#bh1\)"/g)]).toHaveLength(2)
     expect(r.svg).toContain("scale(1 -1)")
+  })
+})
+
+describe("bridge: keep-clear rules and composition anchors", () => {
+  it("is boxed for the keep-clear rules, with its clamp at the rule's default margin", () => {
+    expect(BOXED).toContain("bridge")
+    expect(KEEP_MARGIN).toBe(KEEP_CLEAR.margin.default)
+    const comp = composition(defaultGeometry())
+    const l = validateSpec(spec({ towerHeight: 900 })).spec!.layers[0]!
+    const b = layerBox(l, comp)!
+    // The deck runs edge to edge; the box's top is the highest beacon, under the default band.
+    expect(b.x0).toBeLessThan(0)
+    expect(b.x1).toBeGreaterThan(comp.W)
+    expect(b.y0!).toBeGreaterThanOrEqual(comp.barBottom + KEEP_CLEAR.margin.default * comp.H)
+    expect(b.cx).toBeCloseTo(comp.focus.x, 6)
+    // The box agrees with what renders: its top is no lower than the drawn top.
+    const r = render(spec({ towerHeight: 900, sag: 0 }))
+    expect(Math.min(...paths(body(r.svg)).map((p) => topY(p.d)))).toBeGreaterThanOrEqual(b.y0! - 0.5)
+  })
+
+  it("never trips the bar rule at its defaults, every kind and the tallest towers; a wider margin refuses it with the rule's sentence", () => {
+    for (const kind of KINDS)
+      for (const deck of ["bar", 0.2, "horizon"]) {
+        const v = validateSpec(spec({ kind, deck, towerHeight: 900 }))
+        expect(v.errors, `${kind} ${deck}`).toEqual([])
+      }
+    const wide = validateSpec(spec({ towerHeight: 900 }, { keepClear: { bar: true, margin: 0.1 } }))
+    expect(wide.spec).toBeNull()
+    expect(wide.errors.join(" ")).toContain("the bridge layer reaches up to y")
+    expect(validateSpec(spec({ towerHeight: 900 }, { keepClear: { bar: false, margin: 0.1 } })).errors).toEqual([])
+  })
+
+  it("warns when the one-window layout covers its main tower, not at the focus", () => {
+    expect(validateSpec(spec({})).warnings).toEqual([])
+    const w = validateSpec(spec({ x: 0.1 })).warnings.join(" ")
+    expect(w).toContain("the bridge layer at x 192")
+    expect(w).toContain("covered by")
+  })
+
+  it("is the subject a counterweight mirrors, and takes the new anchors", () => {
+    const s = spec({}, {}, [{ type: "crescent", x: { mirror: "subject", scale: 1 }, y: 0.3 }])
+    const v = validateSpec(s)
+    expect(v.errors).toEqual([])
+    const r = render(s)
+    const comp = r.comp
+    expect(r.subjects[0]!.x).toBeCloseTo(comp.focus.x, 6)
+    for (const x of ["open", "golden.r", "thirds.br"]) {
+      const a = render(spec({ x }))
+      expect(Number.isFinite(a.subjects[0]!.x), x).toBe(true)
+    }
   })
 })
 

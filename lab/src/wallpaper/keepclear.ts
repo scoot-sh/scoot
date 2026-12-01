@@ -6,7 +6,7 @@
 // wallpapers bake at in 16:9.
 //
 // Which layers have an estimate (BOXED): the subjects (sun, crescent,
-// emblem, peak, spires, building, skyline, and a shader with program
+// emblem, peak, spires, building, skyline, bridge, and a shader with program
 // grooves, which layerBox boxes by its disc outside this list) and the crisp marks placed by a point
 // (birds, rings, tree). A building or tree standing on land has no height
 // until the land layer under it is drawn (its line is seeded noise), so it
@@ -24,9 +24,10 @@ import { skylineBox, skylineCeiling, skylineSubject } from "./places/skyline.ts"
 import { DEFAULT_LAYOUT, resolvePos } from "./anchors.ts"
 import { coverOf, defaultLayouts, subjectShown, type Cover, type DefaultLayout } from "../scene/visibility.ts"
 import type { Composition } from "./svg.ts"
+import { bridgeBox, bridgeSubject } from "./places/bridge.ts"
 
 /** Layer types the keep-clear rules can place without rendering. */
-export const BOXED = ["sun", "crescent", "emblem", "peak", "spires", "building", "skyline", "birds", "rings", "tree"] as const
+export const BOXED = ["sun", "crescent", "emblem", "peak", "spires", "building", "skyline", "bridge", "birds", "rings", "tree"] as const
 
 /** `keepClear` params: their ranges and defaults. */
 export const KEEP_CLEAR = {
@@ -57,8 +58,13 @@ export interface LayerBox {
 
 const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0)
 
-/** Half the width of a subject's body, design px (halos and glows left out): what the critique samples. */
-export function subjectHalf(layer: Params): number {
+/**
+ * Half the width of a subject's body, design px (halos and glows left out):
+ * what the critique samples. `comp` places a subject whose body depends on
+ * the composition (a bridge's towers are clamped under the bar).
+ */
+export function subjectHalf(layer: Params, comp: Composition): number {
+  if (layer.type === "bridge") return bridgeSubject(layer, comp, (v) => resolvePos(v, "y", comp, null)).half
   // A shader is a subject only as the grooves disc (isSubject), whose r is its radius.
   if (layer.type === "sun" || layer.type === "crescent" || layer.type === "shader") return n(layer.r)
   if (layer.type === "peak") return n(layer.width) / 2
@@ -83,7 +89,7 @@ export type NamedPoints = ReadonlyMap<string, [number, number]>
 export function layerBox(layer: Params, comp: Composition, subject: { x: number; y: number } | null = null, named?: NamedPoints): LayerBox | null {
   const x = (v: unknown) => resolvePos(v, "x", comp, subject, named)
   const y = (v: unknown) => resolvePos(v, "y", comp, subject, named)
-  const box = (cx: number, cy: number, hw: number, up: number, down: number, half = subjectHalf(layer)): LayerBox => ({ x0: cx - hw, x1: cx + hw, y0: cy - up, y1: cy + down, cx, cy, half })
+  const box = (cx: number, cy: number, hw: number, up: number, down: number, half = subjectHalf(layer, comp)): LayerBox => ({ x0: cx - hw, x1: cx + hw, y0: cy - up, y1: cy + down, cx, cy, half })
   switch (layer.type) {
     case "sun":
     case "crescent": {
@@ -106,6 +112,12 @@ export function layerBox(layer: Params, comp: Composition, subject: { x: number;
       const h = n(layer.height)
       return { ...box(x(layer.x), base - h / 2, n(layer.spread) / 2 + 1.75 * n(layer.width), 0, 0), y0: base - h, y1: base }
     }
+    case "bridge": {
+      // Its own position never mirrors (the validator refuses that for a subject).
+      const b = bridgeBox(layer, comp, y)
+      const s = bridgeSubject(layer, comp, y)
+      return { ...b, cx: x(layer.x), cy: s.y, half: s.half }
+    }
     case "building": {
       const cx = x(layer.x)
       const s = n(layer.size)
@@ -113,7 +125,7 @@ export function layerBox(layer: Params, comp: Composition, subject: { x: number;
       // (76 px to its dome's top; its faint beam is soft, not crisp) less.
       if (layer.on === "y") return box(cx, y(layer.y) - 40 * s, 120 * s, 150 * s, 40 * s)
       // On land: no height until the land is drawn; the horizon stands in for the window check.
-      return { x0: cx - 120 * s, x1: cx + 120 * s, y0: null, y1: null, cx, cy: comp.horizon, half: subjectHalf(layer) }
+      return { x0: cx - 120 * s, x1: cx + 120 * s, y0: null, y1: null, cx, cy: comp.horizon, half: subjectHalf(layer, comp) }
     }
     case "skyline": {
       // The full width, from its tallest possible point down to its shore;

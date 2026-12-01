@@ -390,7 +390,7 @@ relative to the first window on a 16:10 laptop and an ultrawide.
 
 **Counterweight.** `{ "mirror": "subject", "scale": 0..1 }` places a layer at
 the scene's subject (its first subject layer: sun, crescent, peak, spires,
-building, emblem, or a shader with program `grooves`) mirrored across the canvas center on that axis. `scale`
+building, emblem, skyline, bridge, or a shader with program `grooves`) mirrored across the canvas center on that axis. `scale`
 (default 1) is the share of the subject's distance from the center, so 0.5
 lands halfway. The subject itself cannot mirror, and a scene without one is
 refused. A counterweight moves with the subject when `composition` changes:
@@ -401,9 +401,9 @@ params at the default 1920x1080 output and checks two things:
 
 - **Bar band (an error).** A crisp layer drawn at opacity 0.5 or more whose
   box reaches above the bar's bottom plus a margin is refused. The boxed
-  layers are `sun`, `crescent`, `emblem`, `peak`, `spires`, `building` and
-  `tree` (on a flat `y`), `birds`, `rings` and a `shader` with program
-  `grooves` (its disc: `r` wide, `r` (1 - `tilt`) tall a side). A building or tree on land is
+  layers are `sun`, `crescent`, `emblem`, `peak`, `spires`, `skyline`,
+  `bridge`, `building` and `tree` (on a flat `y`), `birds`, `rings` and a
+  `shader` with program `grooves` (its disc: `r` wide, `r` (1 - `tilt`) tall a side). A building or tree on land is
   not checked (its height comes from the land drawn under it), and neither
   are land (ridges, lowpoly, dunes, waves, water, forest, cypresses,
   terrain3d), fields (sky, fill, glow, blob, stars, aurora, columns,
@@ -1236,10 +1236,15 @@ a `glow` at the horizon before the ridges it stands on.
   tops. **`glow`** is the opacity of one soft halo over the whole lamp
   line: a single blurred stroke whose filter region is the deck's band, so
   it costs a strip, not the canvas.
-- Towers, crowns and the halo stop 24 px under the bar band whatever
-  `towerHeight` says, and a `deck` inside the bar band is lowered out of it.
-  The beacon dot on a tower top or crown sits a few px above that line (2 px
-  over the top, 1.6 px in radius), still about 20 px clear of the bar.
+- Towers, crowns, beacons and the halo stay out of the keep-clear rule's
+  bar band (the bar plus `keepClear`'s default 0.03 margin, at least 24 px)
+  whatever `towerHeight` says, and a `deck` inside it is lowered out of it,
+  so a bridge passes the bar rule at its defaults. The rule boxes the bridge
+  as its whole width from the highest beacon down, so a larger
+  `keepClear.margin` refuses a bridge that reaches into it. Its main tower
+  (or crown, or the arch at `x` for a viaduct) is the subject the
+  one-window warning checks and a `{ "mirror": "subject" }` counterweight
+  reflects.
 - Hangers, posts, towers and piers are drawn in whole output pixels (the
   layer maps its marks to the bake size), so a comb of hangers stays crisp
   lines at 4K: 1 px wide up to 1440p, 2 px at 4K.

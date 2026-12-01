@@ -486,14 +486,17 @@ railway tracks).
 
 | Scene | What | Under afterglow | Under linen | Cost |
 |---|---|---|---|---|
-| **Harbor bridge** | A suspension bridge (`bridge`) across a bay at dusk in the right third, its deck lamps lit, the sun setting by the main tower behind two low misty ridges, all of it mirrored in still water; afterglow's four-stop sky | a black bridge and a warm lamp line on the coral and lavender sky | an ink-blue bridge on a blush sky | 2.42 |
+| **Harbor bridge** | A suspension bridge (`bridge`) across a bay at dusk in the right third, its deck lamps lit, the sun setting by the main tower behind two low misty ridges, all of it mirrored in still water; afterglow's four-stop sky | a black bridge and a warm lamp line on the coral and lavender sky | an ink-blue bridge on a blush sky | 2.35 |
 
-It bakes to 251 / 231 KiB at 2560x1440 (afterglow / linen). In the default
+It bakes to 238 / 222 KiB at 2560x1440 (afterglow / linen). In the default
 desktop the main tower, the sun and the side span show to the right of the
 windows; the second tower is under them. `lab.critique()` reports the same
 issues as each look's own wallpaper (afterglow's bar-over-wallpaper APCA
 notes improve from Lc 35.6 to 39.8: the bar sits over the darker sky top).
-It ships as a library scene, not a look's wallpaper.
+`lab_sweep` keeps it calm under the windows: 48 hangers hold afterglow's
+busiest layout (two columns) at a Sobel mean of 57 against the advisory 60,
+where 72 measured 65 (the comb and its reflection are the edges there). It
+ships as a library scene, not a look's wallpaper.
 
 ## Notifications
 

@@ -51,7 +51,7 @@
     "keepClear": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Keep-clear rules, checked at validate time at the default 1920x1080 output with the default bar. bar (default true): refuse a crisp layer (sun, crescent, emblem, peak, spires, building, skyline, birds, rings, tree, and a shader with program grooves) drawn at opacity 0.5 or more whose box reaches into the bar band, down to the bar's bottom plus margin (0 to 0.1 of the height, default 0.03). Always on, as a warning: a subject the one-window layout (a 1/2 column at the left edge) mostly covers (a counterweight whose x mirrors the subject excepted). Buildings and trees on land are checked by x only; land, fields, shadowed and filters are not checked.",
+      "description": "Keep-clear rules, checked at validate time at the default 1920x1080 output with the default bar. bar (default true): refuse a crisp layer (sun, crescent, emblem, peak, spires, building, skyline, bridge, birds, rings, tree, and a shader with program grooves) drawn at opacity 0.5 or more whose box reaches into the bar band, down to the bar's bottom plus margin (0 to 0.1 of the height, default 0.03). Always on, as a warning: a subject the one-window layout (a 1/2 column at the left edge) mostly covers (a counterweight whose x mirrors the subject excepted). Buildings and trees on land are checked by x only; land, fields, shadowed and filters are not checked.",
       "properties": {
         "bar": {
           "type": "boolean",
@@ -11173,7 +11173,7 @@
               },
               "hangers": {
                 "description": "vertical hangers over the main span (suspension; its side spans keep the same spacing) or the arch (hangers above the deck, spandrel posts below); viaduct: unused",
-                "default": 60,
+                "default": 48,
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 200
