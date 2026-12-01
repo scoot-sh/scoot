@@ -472,7 +472,6 @@ The bar's three children are in [scootbar's backlog](../scootbar/backlog/README.
 - [Frosted backdrops for cards, center, toasts and pickers](./core/frosted-backdrops.md) — medium, filed 2026-11-29: one shared blur path; preblur on the CPU tier, opaque under reduced transparency
 - [**Generative wallpaper styles: flat subject, duotone, line art, pixel art**](./resolved/wallpaper-generative-styles-done.md) — RESOLVED 2026-12-01 (#1020): lab scene layers fill, emblem, linework and the filters duotone, pixelate, outline, with six library scenes baked to WebP
 - [Wallpaper render style chain: composable post-process styles over any scene](./core/wallpaper-style-chain.md) — medium, filed 2026-12-01: no scene can take a finish (film, paper-cut, riso, outline, halftone, woodblock, tilt-shift, hatching, watercolor)
-- [Wallpaper art components: groove sun, scene3d layer, prop registry and music scenes](./core/wallpaper-art-components.md) — medium, filed 2026-12-01: no layer can draw a lit 3D still; Music Desk lost as isometric clip-art
 - [Flat lay: an orthographic music still life on scene3d](./core/scene3d-flat-lay.md) — medium, filed 2026-12-01: music scene 3, mostly content on scene3d
 - [Morning keys through blinds](./core/scene3d-morning-keys.md) — medium, filed 2026-12-01: keys, plant and blinds props
 - [Practice corner](./core/scene3d-practice-corner.md) — medium, filed 2026-12-01: guitar, speaker and books props

@@ -3,7 +3,7 @@ title: "city3d: a 3D city wallpaper on the scene3d layer"
 status: "open"
 area: "core"
 priority: "medium"
-blocked: "the general scene3d layer (wallpaper-art-components)"
+blocked: null
 ---
 
 # city3d: a 3D city wallpaper on the scene3d layer
@@ -16,7 +16,7 @@ The SVG `skyline` (`wallpaper-places`) draws a city in elevation: flat facades i
 
 ## What to do
 
-Build it on the general `scene3d` GL layer once that lands (`wallpaper-art-components`, the art session). Do not add a GL layer of its own. Until then, the SVG city is the city.
+Build it on the general `scene3d` GL layer (on main since #1047). Do not add a GL layer of its own. Until then, the SVG city is the city.
 
 Design it as scoot's own, from first principles, with code written from scratch. Copy nothing from any city generator. Model no real city and no real landmark: it uses the SVG skyline's invented archetypes and landmark parts.
 
