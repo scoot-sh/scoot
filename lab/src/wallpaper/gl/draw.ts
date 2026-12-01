@@ -560,12 +560,3 @@ export async function drawJob(job: GlJob): Promise<{ url: string; ms: number; co
   const url = await encodeCanvas(canvas)
   return { url, ms, compileMs }
 }
-
-/** Raw RGBA of a job (the determinism check), top row first. */
-export function jobPixels(job: GlJob): Uint8Array {
-  const { canvas } = drawJobSync(job)
-  const gl = getRenderer().getContext()
-  const px = new Uint8Array(canvas.width * canvas.height * 4)
-  gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, px)
-  return px
-}

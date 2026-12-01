@@ -27,18 +27,26 @@
 // in memory), forced onto SwiftShader so the bytes do not depend on a GPU,
 // then embeds each bitmap in the SVG before rasterizing it.
 //
-// Needs `playwright` (or `playwright-core`) resolvable (NODE_PATH works) and
-// Node 22.18+ (type stripping). CHROME names a Chromium binary if
-// Playwright's own is not installed.
+// Every WebP it writes gets a manifest beside it (wallpaper.bake.json, or
+// <scene>-<look>.bake.json under --scenes; scripts/manifest.cjs): the spec
+// hash, each GL layer's raw RGBA hash, the WebP's SHA-256 and size, and the
+// toolchain that made it. scripts/verify-bakes.cjs re-bakes against it. The
+// browser must have WebGL2 on SwiftShader, or nothing is baked.
+//
+// Needs Node 22.18+ (type stripping) and the lab's own playwright-core
+// (`pnpm install`; a `playwright` on NODE_PATH also works). CHROME names the Chromium binary: the
+// pinned one is nixpkgs' (`nix build --inputs-from . nixpkgs#chromium`,
+// the flake's nixpkgs), which CI's GL determinism job bakes with.
 
 const fs = require("node:fs")
 const path = require("node:path")
 
 const LOOKS = path.join(__dirname, "..", "..", "looks")
-const SHIP = [2560, 1440]
-const SIZES = [SHIP, [1920, 1080], [3840, 2160]]
 const SCENES = path.join(__dirname, "..", "src", "scenes")
-const { launch, paletteOf, rasterize, renderWithGl } = require("./bake.cjs")
+const { SHIP, open, paletteOf, rasterize, renderWithGl, sha256 } = require("./bake.cjs")
+const SIZES = [SHIP, [1920, 1080], [3840, 2160]]
+const { buildManifest, writeManifest } = require("./manifest.cjs")
+
 async function main() {
   const args = process.argv.slice(2)
   const writeSvg = args.includes("--svg")
@@ -52,60 +60,70 @@ async function main() {
   const flagValues = new Set(["--sizes", "--scenes", "--looks"].map(valueOf).filter(Boolean))
   const names = args.filter((a) => !a.startsWith("--") && !flagValues.has(a))
   const { parse } = require("smol-toml")
-  const { validateSpec } = await import("../src/wallpaper/spec.ts")
+  const { specHash, validateSpec } = await import("../src/wallpaper/spec.ts")
   const { renderSpec, defaultGeometry } = await import("../src/wallpaper/render.ts")
   const { derivePalette } = await import("../src/wallpaper/palette.ts")
+  const { sceneHash } = await import("../src/wallpaper/grain.ts")
   const { jobKey } = await import("../src/wallpaper/gl/jobs.ts")
-  const browser = await launch()
-  const page = await browser.newPage()
+  // Refuses (before any GL job) a browser without WebGL2 on SwiftShader.
+  const { browser, page, toolchain } = await open()
   const ctx = { page, renderSpec, defaultGeometry, jobKey, glLoaded: false }
   const readLook = (name) => parse(fs.readFileSync(path.join(LOOKS, name, "look.toml"), "utf8"))
+  const manifest = (o) => buildManifest({ ...o, toolchain, webp: { sha256: sha256(o.buf), bytes: o.buf.length } })
 
-  if (scenesDir) {
-    // The library under each look, at the shipped size.
-    fs.mkdirSync(scenesDir, { recursive: true })
-    const all = fs.readdirSync(SCENES).filter((f) => f.endsWith(".scene.json")).map((f) => f.replace(/\.scene\.json$/, ""))
-    for (const scene of names.length ? names : all) {
-      const v = validateSpec(fs.readFileSync(path.join(SCENES, `${scene}.scene.json`), "utf8"))
-      if (!v.spec) throw new Error(`${scene}: ${v.errors.join("; ")}`)
-      for (const name of lookList) {
-        const t0 = Date.now()
-        const [w, h] = SHIP
-        const r = await renderWithGl(ctx, v.spec, paletteOf(derivePalette, readLook(name)), { w, h })
-        if (r.errors.length) throw new Error(`${scene} under ${name}: ${r.errors.join("; ")}`)
-        const buf = await rasterize(page, r.svg, w, h, r.grain)
-        fs.writeFileSync(path.join(scenesDir, `${scene}-${name}.webp`), buf)
-        console.log(`${scene} under ${name}: ${w}x${h} ${(buf.length / 1024).toFixed(0)} KiB (${Date.now() - t0} ms, ${r.gl.jobs.length} GL layer(s))`)
+  try {
+    if (scenesDir) {
+      // The library under each look, at the shipped size.
+      fs.mkdirSync(scenesDir, { recursive: true })
+      const all = fs.readdirSync(SCENES).filter((f) => f.endsWith(".scene.json")).map((f) => f.replace(/\.scene\.json$/, ""))
+      for (const scene of names.length ? names : all) {
+        const v = validateSpec(fs.readFileSync(path.join(SCENES, `${scene}.scene.json`), "utf8"))
+        if (!v.spec) throw new Error(`${scene}: ${v.errors.join("; ")}`)
+        for (const name of lookList) {
+          const t0 = Date.now()
+          const [w, h] = SHIP
+          const palette = paletteOf(derivePalette, readLook(name))
+          const r = await renderWithGl(ctx, v.spec, palette, { w, h })
+          if (r.errors.length) throw new Error(`${scene} under ${name}: ${r.errors.join("; ")}`)
+          const buf = await rasterize(page, r.svg, w, h, r.grain)
+          const bakeMs = Date.now() - t0
+          fs.writeFileSync(path.join(scenesDir, `${scene}-${name}.webp`), buf)
+          const m = manifest({ buf, scene: `lab/src/scenes/${scene}.scene.json`, specHash: specHash(v.spec), look: name, palette: sceneHash(palette), size: [w, h], glLayers: r.glLayers, bakeMs })
+          writeManifest(path.join(scenesDir, `${scene}-${name}.bake.json`), m)
+          console.log(`${scene} under ${name}: ${w}x${h} ${(buf.length / 1024).toFixed(0)} KiB (${bakeMs} ms, ${r.gl.jobs.length} GL layer(s))`)
+        }
       }
+      return
     }
-    await browser.close()
-    return
-  }
 
-  const all = fs.readdirSync(LOOKS).filter((d) => fs.existsSync(path.join(LOOKS, d, "wallpaper.scene.json")))
-  const todo = names.length ? names : all
-  for (const name of todo) {
-    const dir = path.join(LOOKS, name)
-    const v = validateSpec(fs.readFileSync(path.join(dir, "wallpaper.scene.json"), "utf8"))
-    if (!v.spec) throw new Error(`${name}: ${v.errors.join("; ")}`)
-    const palette = paletteOf(derivePalette, readLook(name))
-    const sizes = sizesDir ? SIZES : [SHIP]
-    const report = []
-    for (const [w, h] of sizes) {
-      const t0 = Date.now()
-      const r = await renderWithGl(ctx, v.spec, palette, { w, h })
-      if (r.errors.length) throw new Error(`${name}: ${r.errors.join("; ")}`)
-      const shipped = w === SHIP[0] && h === SHIP[1]
-      if (writeSvg && shipped) fs.writeFileSync(path.join(dir, "wallpaper.svg"), r.svg)
-      const buf = await rasterize(page, r.svg, w, h, r.grain)
-      const out = shipped ? path.join(dir, "wallpaper.webp") : path.join(sizesDir, `${name}-${w}x${h}.webp`)
-      if (!shipped) fs.mkdirSync(sizesDir, { recursive: true })
-      fs.writeFileSync(out, buf)
-      report.push(`${w}x${h} ${(buf.length / 1024).toFixed(0)} KiB (${Date.now() - t0} ms, svg ${(r.svg.length / 1024).toFixed(0)} KiB)`)
+    const all = fs.readdirSync(LOOKS).filter((d) => fs.existsSync(path.join(LOOKS, d, "wallpaper.scene.json")))
+    const todo = names.length ? names : all
+    for (const name of todo) {
+      const dir = path.join(LOOKS, name)
+      const v = validateSpec(fs.readFileSync(path.join(dir, "wallpaper.scene.json"), "utf8"))
+      if (!v.spec) throw new Error(`${name}: ${v.errors.join("; ")}`)
+      const palette = paletteOf(derivePalette, readLook(name))
+      const sizes = sizesDir ? SIZES : [SHIP]
+      const report = []
+      for (const [w, h] of sizes) {
+        const t0 = Date.now()
+        const r = await renderWithGl(ctx, v.spec, palette, { w, h })
+        if (r.errors.length) throw new Error(`${name}: ${r.errors.join("; ")}`)
+        const shipped = w === SHIP[0] && h === SHIP[1]
+        if (writeSvg && shipped) fs.writeFileSync(path.join(dir, "wallpaper.svg"), r.svg)
+        const buf = await rasterize(page, r.svg, w, h, r.grain)
+        const bakeMs = Date.now() - t0
+        const out = shipped ? path.join(dir, "wallpaper.webp") : path.join(sizesDir, `${name}-${w}x${h}.webp`)
+        if (!shipped) fs.mkdirSync(sizesDir, { recursive: true })
+        fs.writeFileSync(out, buf)
+        if (shipped) writeManifest(path.join(dir, "wallpaper.bake.json"), manifest({ buf, scene: `looks/${name}/wallpaper.scene.json`, specHash: specHash(v.spec), look: name, palette: sceneHash(palette), size: [w, h], glLayers: r.glLayers, bakeMs }))
+        report.push(`${w}x${h} ${(buf.length / 1024).toFixed(0)} KiB (${bakeMs} ms, svg ${(r.svg.length / 1024).toFixed(0)} KiB)`)
+      }
+      console.log(`${name}: ${report.join(", ")}`)
     }
-    console.log(`${name}: ${report.join(", ")}`)
+  } finally {
+    await browser.close()
   }
-  await browser.close()
 }
 
 main().catch((e) => {

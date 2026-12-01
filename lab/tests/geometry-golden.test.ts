@@ -1,0 +1,126 @@
+// Golden hashes of the GL layers' JS geometry, exact, with no browser: the
+// terrain mesh (positions, indices, its top), the vertex normals three.js
+// computes from it in the page (draw.ts), and the camera pitch, as raw
+// little-endian Float32/Uint32/Float64 bytes, for a fixed set of jobs and for
+// every terrain3d layer in the scene library and the shipped looks.
+//
+// A mismatch means the geometry changed: a different picture for every scene
+// with that layer. If that is the intent, re-baseline and commit the fixture
+// (and re-bake any shipped wallpaper it moves):
+//
+//   SCOOT_LAB_REBASELINE=1 pnpm --dir lab vitest run tests/geometry-golden.test.ts
+//
+// If it is not, a seed path broke (an unseeded random, a changed noise or
+// grid): find it before re-baselining.
+import { createHash } from "node:crypto"
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { resolve } from "node:path"
+import { parse } from "smol-toml"
+import { BufferAttribute, BufferGeometry } from "three"
+import { describe, expect, it } from "vitest"
+import type { TerrainJob } from "../src/wallpaper/gl/jobs"
+import { halfHfov, pitchFor, terrainMesh } from "../src/wallpaper/gl/terrain"
+import { derivePalette } from "../src/wallpaper/palette"
+import { defaultGeometry, renderSpec } from "../src/wallpaper/render"
+import { validateSpec } from "../src/wallpaper/spec"
+
+const FIXTURE = resolve(__dirname, "fixtures/geometry-golden.json")
+const LOOKS = resolve(__dirname, "../../looks")
+const SCENES = resolve(__dirname, "../src/scenes")
+const REBASELINE = process.env.SCOOT_LAB_REBASELINE === "1"
+
+const sha = (view: ArrayBufferView) => createHash("sha256").update(new Uint8Array(view.buffer, view.byteOffset, view.byteLength)).digest("hex")
+const f64 = (x: number) => Buffer.from(new Float64Array([x]).buffer).toString("hex")
+
+/** Every number the page's terrain draw takes from JS, hashed. */
+function geometryOf(job: TerrainJob) {
+  const m = terrainMesh(job)
+  const g = new BufferGeometry()
+  g.setAttribute("position", new BufferAttribute(m.positions, 3))
+  g.setIndex(new BufferAttribute(m.indices, 1))
+  g.computeVertexNormals()
+  const normals = g.getAttribute("normal").array as Float32Array
+  return {
+    vertices: m.positions.length / 3,
+    positions: sha(m.positions),
+    indices: sha(m.indices),
+    normals: sha(normals),
+    top: f64(m.top),
+    pitch: f64(pitchFor(job.horizon / job.H, job.fov)),
+    halfHfov: f64(halfHfov(job.fov, job.w / job.h)),
+  }
+}
+
+// Fixed jobs, written out in full so a catalog default change does not move them.
+const BASE: TerrainJob = {
+  kind: "terrain3d", W: 1920, H: 1080, w: 1920, h: 1080, seed: 7, style: "solid",
+  horizon: 778, valleyAt: 1600, fov: 55, height: 1.6, depth: 70, amp: 9, scale: 14, octaves: 5, ridged: 0.6,
+  plains: 0.6, valley: 0.6, detail: 96, facets: false, low: "#202020", high: "#808080", snow: null, line: "#ffffff",
+  lit: "#ffffff", fogColor: "#000000", fog: 0.55, azimuth: -40, elevation: 22, grid: 1.4, lineWidth: 1.2, opacity: 1,
+}
+const FIXED: Record<string, Partial<TerrainJob>> = {
+  base: {},
+  "rolling (ridged 0)": { ridged: 0 },
+  "sharp (ridged 1, valley 1)": { ridged: 1, valley: 1 },
+  "no plains, no valley": { plains: 0, valley: 0 },
+  "steep (amp 40, scale 2)": { amp: 40, scale: 2 },
+  "flat (amp 0)": { amp: 0 },
+  "coarse (detail 32, octaves 1)": { detail: 32, octaves: 1 },
+  "fine (detail 400, octaves 8)": { detail: 400, octaves: 8 },
+  "wide and deep (21:9, fov 100, depth 200)": { w: 2520, h: 1080, W: 1920, H: 823, horizon: 600, fov: 100, depth: 200 },
+  "narrow (fov 20, depth 10, valley at the left edge)": { fov: 20, depth: 10, valleyAt: 0 },
+  "largest seed": { seed: 2147483647 },
+}
+
+/** Every terrain3d job a library or look scene draws, at the bake sizes, under afterglow's palette (colors do not reach the geometry). */
+function sceneJobs(): Map<string, TerrainJob> {
+  const look = parse(readFileSync(resolve(LOOKS, "afterglow/look.toml"), "utf8")) as { polarity: string; palette: Record<string, string> }
+  const palette = derivePalette({ background: look.palette.background!, foreground: look.palette.foreground!, accent: look.palette.accent!, polarity: look.polarity as "dark" })
+  const files: [string, string][] = [
+    ...readdirSync(SCENES).filter((f) => f.endsWith(".scene.json")).map((f): [string, string] => [`scene ${f.replace(/\.scene\.json$/, "")}`, resolve(SCENES, f)]),
+    ...readdirSync(LOOKS).map((l): [string, string] => [`look ${l}`, resolve(LOOKS, l, "wallpaper.scene.json")]).filter(([, f]) => existsSync(f)),
+  ]
+  const out = new Map<string, TerrainJob>()
+  for (const [name, file] of files) {
+    const v = validateSpec(readFileSync(file, "utf8"))
+    if (!v.spec) throw new Error(`${name}: ${v.errors.join("; ")}`)
+    for (const [w, h] of [[1920, 1080], [2560, 1440]] as const) {
+      const r = renderSpec(v.spec, palette, defaultGeometry(1920, 1080), { w, h })
+      r.gl.jobs.forEach((j, i) => {
+        if (j.kind === "terrain3d") out.set(`${name} layer-job ${i} ${w}x${h}`, j)
+      })
+    }
+  }
+  return out
+}
+
+describe("GL geometry golden hashes", () => {
+  let memo: Record<string, ReturnType<typeof geometryOf>> | null = null
+  const hashes = () => {
+    if (memo) return memo
+    const jobs = new Map<string, TerrainJob>(Object.entries(FIXED).map(([k, o]) => [`fixed ${k}`, { ...BASE, ...o }]))
+    for (const [k, j] of sceneJobs()) jobs.set(k, j)
+    memo = {}
+    for (const [k, j] of jobs) memo[k] = geometryOf(j)
+    return memo
+  }
+
+  it("cover the library's terrain scenes", () => {
+    expect(Object.keys(hashes()).some((k) => k.startsWith("scene "))).toBe(true)
+  })
+
+  it("match the committed fixture byte for byte", () => {
+    const got = hashes()
+    if (REBASELINE) {
+      writeFileSync(FIXTURE, JSON.stringify(got, null, 2) + "\n")
+      return
+    }
+    const want = existsSync(FIXTURE) ? (JSON.parse(readFileSync(FIXTURE, "utf8")) as Record<string, unknown>) : {}
+    const changed = [...new Set([...Object.keys(want), ...Object.keys(got)])].filter((k) => JSON.stringify(want[k]) !== JSON.stringify(got[k]))
+    const how =
+      "the GL layers' geometry changed (src/wallpaper/gl/terrain.ts, its noise, its seeds, or a scene's terrain3d layer). " +
+      "If that is intended, re-baseline with `SCOOT_LAB_REBASELINE=1 pnpm --dir lab vitest run tests/geometry-golden.test.ts`, commit tests/fixtures/geometry-golden.json, " +
+      "and re-bake any shipped wallpaper it moves (node lab/scripts/wallpapers.cjs); if not, a seed path broke"
+    expect(changed, `${changed.length} geometry hash(es) differ: ${how}`).toEqual([])
+  })
+})

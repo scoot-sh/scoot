@@ -1,11 +1,17 @@
 // Shared by the scripts that bake scenes in headless Chromium
-// (wallpapers.cjs and gl-determinism.cjs): launching the browser
-// the way every baked WebP is made, drawing a scene's WebGL layers in the
-// page, and rasterizing the SVG with its grain.
+// (wallpapers.cjs, gl-determinism.cjs and verify-bakes.cjs): launching the
+// browser the way every baked WebP is made and fingerprinting it, drawing a
+// scene's WebGL layers in the page (hashing each layer's raw RGBA), and
+// rasterizing the SVG with its grain.
 
+const crypto = require("node:crypto")
+const fs = require("node:fs")
 const path = require("node:path")
 
 const QUALITY = 0.9
+/** The size a shipped look's wallpaper.webp is baked at. */
+const SHIP = [2560, 1440]
+const LAB = path.join(__dirname, "..")
 
 // WebGL on SwiftShader whatever the machine has, and the 2D canvas kept on
 // the CPU rasterizer (the SwiftShader switch alone moves it to the GPU path,
@@ -14,13 +20,17 @@ const QUALITY = 0.9
 // instructions on a CPU with other features, so another machine can differ).
 const ARGS = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-accelerated-2d-canvas"]
 
+// The lockfile's playwright-core (a lab devDependency, no browsers of its
+// own: CHROME names one), else a `playwright` on NODE_PATH.
 function playwright() {
   try {
-    return require("playwright")
-  } catch {
     return require("playwright-core")
+  } catch {
+    return require("playwright")
   }
 }
+
+const sha256 = (buf) => crypto.createHash("sha256").update(buf).digest("hex")
 
 /** The GL renderer as one script for the page (window.scootGl), built by vite in memory. */
 async function glBundle() {
@@ -28,7 +38,7 @@ async function glBundle() {
   const out = await build({
     configFile: false,
     logLevel: "silent",
-    build: { write: false, minify: false, lib: { entry: path.join(__dirname, "..", "src", "wallpaper", "gl", "draw.ts"), formats: ["iife"], name: "scootGl", fileName: () => "gl.js" } },
+    build: { write: false, minify: false, lib: { entry: path.join(LAB, "src", "wallpaper", "gl", "draw.ts"), formats: ["iife"], name: "scootGl", fileName: () => "gl.js" } },
   })
   const chunks = (Array.isArray(out) ? out : [out]).flatMap((o) => o.output)
   const code = chunks.find((c) => c.type === "chunk")?.code
@@ -36,25 +46,165 @@ async function glBundle() {
   return code
 }
 
+// --- the toolchain fingerprint ---------------------------------------------------
+
+// The CPU features SwiftShader's JIT (Subzero), Skia's CPU raster and libwebp
+// pick code paths by: the SIMD families on x86 (sse*, ssse3, pni = SSE3,
+// avx*, fma, f16c, bmi*) and on ARM (asimd, sve*). A machine that differs in
+// one of these can draw other bytes; the rest of the flags cannot change a pixel.
+const PIXEL_CPU_FLAGS = /^(sse|ssse3|pni|avx|fma|f16c|bmi|asimd|sve)/
+
+/** This machine's CPU flags: the ones that can change a pixel, listed, and a hash of all of them (null where /proc/cpuinfo is not there). */
+function cpuFlags(cpuinfo) {
+  let text = cpuinfo
+  if (text === undefined) {
+    try {
+      text = fs.readFileSync("/proc/cpuinfo", "utf8")
+    } catch {
+      return null
+    }
+  }
+  const line = text.split("\n").find((l) => /^(flags|Features)\s*:/.test(l))
+  if (!line) return null
+  const all = [...new Set(line.slice(line.indexOf(":") + 1).trim().split(/\s+/).filter(Boolean))].sort()
+  return { relevant: all.filter((f) => PIXEL_CPU_FLAGS.test(f)), all: sha256(all.join(" ")).slice(0, 16) }
+}
+
+/** A hash of the GL renderer's sources (src/wallpaper/gl/), by name and content. */
+function glSourceHash() {
+  const dir = path.join(LAB, "src", "wallpaper", "gl")
+  const h = crypto.createHash("sha256")
+  for (const f of fs.readdirSync(dir).sort()) h.update(`${f}\0`).update(fs.readFileSync(path.join(dir, f))).update("\0")
+  return h.digest("hex").slice(0, 16)
+}
+
+/** The three.js version the GL layers draw with. */
+function threeVersion() {
+  return JSON.parse(fs.readFileSync(path.join(LAB, "node_modules", "three", "package.json"), "utf8")).version
+}
+
+/**
+ * The page's WebGL as the bake sees it. Throws (before any GL job draws)
+ * when it is not WebGL2 on SwiftShader: a browser without it would bake a
+ * scene's GL layers as nothing, or on a GPU, and still write a WebP.
+ */
+async function probeGl(page) {
+  const gl = await page.evaluate(() => {
+    const c = document.createElement("canvas")
+    const ctx = c.getContext("webgl2")
+    if (!ctx) return null
+    const ext = ctx.getExtension("WEBGL_debug_renderer_info")
+    const info = {
+      version: ctx.getParameter(ctx.VERSION),
+      renderer: ext ? ctx.getParameter(ext.UNMASKED_RENDERER_WEBGL) : null,
+      vendor: ext ? ctx.getParameter(ext.UNMASKED_VENDOR_WEBGL) : null,
+      maxSamples: ctx.getParameter(ctx.MAX_SAMPLES),
+    }
+    ctx.getExtension("WEBGL_lose_context")?.loseContext()
+    return info
+  })
+  return assertSwiftShader(gl)
+}
+
+/** `gl` (probeGl's reading of the page), or a throw unless it is WebGL2 on SwiftShader. */
+function assertSwiftShader(gl) {
+  if (!gl) throw new Error("no WebGL2 context in the bake's browser: refusing to bake (GL layers would be left out). Is CHROME a Chromium with SwiftShader?")
+  if (!/^WebGL 2\./.test(gl.version ?? "")) throw new Error(`the bake's context is ${gl.version ?? "of no known version"}, not WebGL 2: refusing to bake`)
+  if (!/SwiftShader/i.test(gl.renderer ?? ""))
+    throw new Error(`the bake's WebGL is not SwiftShader (renderer: ${gl.renderer ?? "hidden"}): refusing to bake on a GPU or an unknown rasterizer (the flags are ${ARGS.join(" ")})`)
+  return gl
+}
+
+/**
+ * Everything outside the scene that decides a bake's bytes: the browser and
+ * machine (chromium .. cpu) and our GL renderer's inputs (three, glSource).
+ * manifest.cjs says which differences matter how.
+ */
+async function toolchain(browser, page) {
+  const gl = await probeGl(page)
+  return {
+    chromium: browser.version(),
+    webgl: gl.version,
+    renderer: gl.renderer,
+    vendor: gl.vendor,
+    maxSamples: gl.maxSamples,
+    args: ARGS,
+    cpu: cpuFlags(),
+    three: threeVersion(),
+    glSource: glSourceHash(),
+  }
+}
+
+/** The browser every bake uses. */
+function launch() {
+  return playwright().chromium.launch({ executablePath: process.env.CHROME || undefined, args: ARGS })
+}
+
+/** Launch the bake's browser and a page, and fingerprint them; throws (and closes the browser) when WebGL2 on SwiftShader is missing. */
+async function open() {
+  const browser = await launch()
+  try {
+    const page = await browser.newPage()
+    return { browser, page, toolchain: await toolchain(browser, page) }
+  } catch (e) {
+    await browser.close()
+    throw e
+  }
+}
+
+// --- drawing ---------------------------------------------------------------------
+
+/**
+ * Draw one GL job in the page: its bitmap's data URL, and a 64-bit hash of
+ * its raw RGBA (two 32-bit FNV-1a passes over the pixel words from different
+ * seeds; crypto.subtle needs a secure context, which about:blank is not).
+ * One draw serves both: the pixels are read back from the canvas the bitmap
+ * is encoded from (its drawing buffer is preserved).
+ */
+function drawHashed(page, job) {
+  return page.evaluate(async (j) => {
+    const { canvas } = window.scootGl.drawJobSync(j)
+    const gl = canvas.getContext("webgl2")
+    const bytes = new Uint8Array(canvas.width * canvas.height * 4)
+    gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, bytes)
+    const px = new Uint32Array(bytes.buffer)
+    let a = 0x811c9dc5
+    let b = 0x01000193
+    for (let i = 0; i < px.length; i++) {
+      a = Math.imul(a ^ px[i], 0x01000193) >>> 0
+      b = Math.imul(b ^ px[i] ^ i, 0x5bd1e995) >>> 0
+    }
+    const url = await window.scootGl.encodeCanvas(canvas)
+    return { rgba: a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0"), url }
+  }, job)
+}
+
 /**
  * Render a validated spec with its GL layers drawn in `page`: every job's
  * bitmap first, then the SVG with them embedded. Throws on any render error
- * or a layer still pending.
+ * or a layer still pending. `r.glLayers` lists each GL job's kind, key, raw
+ * RGBA hash and encoded bitmap's hash, in draw order.
  */
 async function renderWithGl(ctx, spec, palette, size) {
   const { renderSpec, defaultGeometry, jobKey } = ctx
   const geo = defaultGeometry(1920, 1080)
   let r = renderSpec(spec, palette, geo, size)
+  const glLayers = []
   if (r.gl.jobs.length) {
     if (!ctx.glLoaded) {
       await ctx.page.addScriptTag({ content: await glBundle() })
       ctx.glLoaded = true
     }
     const bitmaps = new Map()
-    for (const job of r.gl.jobs) bitmaps.set(jobKey(job), await ctx.page.evaluate(async (j) => (await window.scootGl.drawJob(j)).url, job))
+    for (const job of r.gl.jobs) {
+      const { url, rgba } = await drawHashed(ctx.page, job)
+      bitmaps.set(jobKey(job), url)
+      glLayers.push({ kind: job.kind, key: jobKey(job), rgba, bitmap: sha256(url).slice(0, 16) })
+    }
     r = renderSpec(spec, palette, geo, size, undefined, (job) => bitmaps.get(jobKey(job)) ?? null)
     if (r.gl.pending.length) throw new Error(`GL layers ${r.gl.pending.join(", ")} still pending`)
   }
+  r.glLayers = glLayers
   return r
 }
 
@@ -92,6 +242,31 @@ async function rasterize(page, svg, w, h, grain, quality = QUALITY) {
   return Buffer.from(dataUrl.split(",")[1], "base64")
 }
 
+/** Decode an image file's bytes in the page: its size and RGBA, top row first, unconverted. */
+async function decodeRgba(page, buf, mime = "image/webp") {
+  const r = await page.evaluate(
+    async ({ b64, mime }) => {
+      const bin = atob(b64)
+      const bytes = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+      const bmp = await createImageBitmap(new Blob([bytes], { type: mime }), { colorSpaceConversion: "none", premultiplyAlpha: "none" })
+      const c = document.createElement("canvas")
+      c.width = bmp.width
+      c.height = bmp.height
+      const ctx = c.getContext("2d", { willReadFrequently: true })
+      ctx.drawImage(bmp, 0, 0)
+      bmp.close()
+      const d = ctx.getImageData(0, 0, c.width, c.height).data
+      // Back as base64, in slices (one String.fromCharCode call per 32 KiB).
+      let s = ""
+      for (let i = 0; i < d.length; i += 0x8000) s += String.fromCharCode.apply(null, d.subarray(i, i + 0x8000))
+      return { w: c.width, h: c.height, b64: btoa(s) }
+    },
+    { b64: buf.toString("base64"), mime },
+  )
+  return { w: r.w, h: r.h, rgba: new Uint8Array(Buffer.from(r.b64, "base64")) }
+}
+
 function paletteOf(derivePalette, look) {
   return derivePalette({
     background: look.palette.background,
@@ -102,10 +277,4 @@ function paletteOf(derivePalette, look) {
   })
 }
 
-
-/** The browser every bake uses. */
-function launch() {
-  return playwright().chromium.launch({ executablePath: process.env.CHROME || undefined, args: ARGS })
-}
-
-module.exports = { ARGS, QUALITY, glBundle, launch, paletteOf, playwright, rasterize, renderWithGl }
+module.exports = { ARGS, QUALITY, SHIP, assertSwiftShader, cpuFlags, decodeRgba, drawHashed, glBundle, glSourceHash, launch, open, paletteOf, playwright, probeGl, rasterize, renderWithGl, sha256, threeVersion, toolchain }

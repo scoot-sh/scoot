@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "scene": "looks/sumi/wallpaper.scene.json",
+  "specHash": "d8bfce65",
+  "look": "sumi",
+  "palette": "450db3e0",
+  "size": [
+    2560,
+    1440
+  ],
+  "webp": {
+    "sha256": "eb6a74e695a1b5cf08b6642a91a14f4beab032e6a44d0b6f7fee591432805359",
+    "bytes": 394446
+  },
+  "gl": [],
+  "toolchain": {
+    "chromium": "158.0.8127.88",
+    "webgl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+    "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "vendor": "Google Inc. (Google)",
+    "maxSamples": 4,
+    "args": [
+      "--use-angle=swiftshader",
+      "--enable-unsafe-swiftshader",
+      "--disable-accelerated-2d-canvas"
+    ],
+    "cpu": {
+      "relevant": [
+        "avx",
+        "avx2",
+        "avx512_bf16",
+        "avx512_bitalg",
+        "avx512_fp16",
+        "avx512_vbmi2",
+        "avx512_vnni",
+        "avx512_vpopcntdq",
+        "avx512bw",
+        "avx512cd",
+        "avx512dq",
+        "avx512f",
+        "avx512ifma",
+        "avx512vbmi",
+        "avx512vl",
+        "avx_vnni",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "pni",
+        "sse",
+        "sse2",
+        "sse4_1",
+        "sse4_2",
+        "ssse3"
+      ],
+      "all": "c339bde104692497"
+    },
+    "three": "0.187.0",
+    "glSource": "f52af9b8a9ded291"
+  },
+  "bakeMs": 773
+}

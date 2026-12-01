@@ -22,7 +22,7 @@ import { OUTPUTS, state } from "../state"
 import type { Theme } from "./theme"
 import { derivePalette, type WallPalette } from "../wallpaper/palette.ts"
 import { renderSpec, svgDataUrl, type DesktopGeometry, type Rendered } from "../wallpaper/render.ts"
-import { hashForm, specFile, validateSpec, type SceneSpec } from "../wallpaper/spec.ts"
+import { hashForm, legacySpecFile, specFile, validateSpec, type SceneSpec } from "../wallpaper/spec.ts"
 import { sceneHash } from "../wallpaper/grain.ts"
 import { cachedBitmap, canRaster, rasterBoth, rasterScene } from "./raster"
 import { bitmapError, bitmapFor, ensureBitmaps, glSupport, onBitmaps } from "../wallpaper/gl/bitmaps.ts"
@@ -134,9 +134,13 @@ async function pumpLive() {
   }
 }
 
-/** Whether the look's image is its scene's own file. */
+/** Whether the look's image is its scene's own file (by today's name, or the name a look saved before the hash ignored key order). */
 export function isStandIn(t: Theme, scene: SceneSpec | null): scene is SceneSpec {
-  return !!scene && !t.r.wallpaper.color && t.r.wallpaper.image === specFile(scene)
+  if (!scene || t.r.wallpaper.color) return false
+  const image = t.r.wallpaper.image
+  // Most looks name a file of their own: no need to validate the scene to say no.
+  if (typeof image !== "string" || !/^wallpaper-[0-9a-f]{8}\.webp$/.test(image)) return false
+  return image === specFile(scene) || image === legacySpecFile(scene)
 }
 
 /** A scene's bitmap key: the normalized scene, the palette, the geometry (output size included) and the renderer. */

@@ -5,22 +5,23 @@
 // browser and once more in a fresh one, and compared at three points: each
 // GL layer's raw RGBA (a 64-bit hash), its encoded bitmap (SHA-256), and the
 // final WebP (SHA-256).
-// Not run in CI (it needs a browser); run it after touching
-// src/wallpaper/gl/, src/wallpaper/filters.ts or the scenes, and before
-// re-baking a shipped WebP.
+// CI's GL determinism job (lab-gl) runs it with the pinned Chromium
+// (nixpkgs', from the flake) whenever the wallpaper renderer, the scenes or
+// the bake scripts change; run it yourself after touching src/wallpaper/gl/,
+// src/wallpaper/filters.ts or the scenes, and before re-baking a shipped WebP.
 //
-//   NODE_PATH=/path/to/node_modules node scripts/gl-determinism.cjs [scene ...] [--looks afterglow,linen] [--size 1920x1080]
+//   CHROME=/path/to/chromium node scripts/gl-determinism.cjs [scene ...] [--looks afterglow,linen] [--size 1920x1080]
 //
 // Scenes default to every library scene (src/scenes/*.scene.json); a name
 // that is a look (../looks/<name>) checks that look's own scene. The browser
-// is the bake's (scripts/bake.cjs): WebGL on SwiftShader, the 2D canvas on
-// the CPU. CHROME names a Chromium binary if Playwright's own is not
-// installed. Exits 1 on any difference.
+// is the bake's (scripts/bake.cjs): WebGL on SwiftShader (refused otherwise,
+// before any GL job), the 2D canvas on the CPU. CHROME names a Chromium
+// binary if Playwright's own is not installed. Exits 1 on any difference.
 
 const crypto = require("node:crypto")
 const fs = require("node:fs")
 const path = require("node:path")
-const { glBundle, launch, paletteOf, rasterize } = require("./bake.cjs")
+const { drawHashed, glBundle, open, paletteOf, rasterize } = require("./bake.cjs")
 
 const LOOKS = path.join(__dirname, "..", "..", "looks")
 const SCENES = path.join(__dirname, "..", "src", "scenes")
@@ -64,21 +65,9 @@ async function main() {
         const layers = []
         const bitmaps = new Map()
         for (const job of first.gl.jobs) {
-          const r = await page.evaluate(async (j) => {
-            // Two 32-bit FNV-1a hashes over the RGBA words, from different seeds
-            // (crypto.subtle needs a secure context, which about:blank is not).
-            const px = new Uint32Array(window.scootGl.jobPixels(j).buffer)
-            let a = 0x811c9dc5
-            let b = 0x01000193
-            for (let i = 0; i < px.length; i++) {
-              a = Math.imul(a ^ px[i], 0x01000193) >>> 0
-              b = Math.imul(b ^ px[i] ^ i, 0x5bd1e995) >>> 0
-            }
-            const { url } = await window.scootGl.drawJob(j)
-            return { pixels: a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0"), url }
-          }, job)
+          const r = await drawHashed(page, job)
           bitmaps.set(jobKey(job), r.url)
-          layers.push({ kind: job.kind, pixels: r.pixels, bitmap: sha(r.url) })
+          layers.push({ kind: job.kind, pixels: r.rgba, bitmap: sha(r.url) })
         }
         const r = renderSpec(spec, palette, geo, { w, h }, undefined, (job) => bitmaps.get(jobKey(job)) ?? null)
         if (r.errors.length || r.gl.pending.length) throw new Error(`${scene} under ${look}: ${r.errors.join("; ") || "pending GL layers"}`)
@@ -86,10 +75,12 @@ async function main() {
       }
     return out
   }
+  let fingerprint = null
   const run = async (times) => {
-    const browser = await launch()
+    // Refuses a browser without WebGL2 on SwiftShader before any GL job draws.
+    const { browser, page, toolchain } = await open()
+    fingerprint ??= toolchain
     try {
-      const page = await browser.newPage()
       await page.addScriptTag({ content: bundle })
       const results = []
       for (let i = 0; i < times; i++) results.push(await pass(page))
@@ -98,8 +89,11 @@ async function main() {
       await browser.close()
     }
   }
+  const t0 = Date.now()
   const [a, b] = await run(2)
   const [c] = await run(1)
+  const f = fingerprint
+  console.log(`toolchain: Chromium ${f.chromium}, ${f.renderer}, three ${f.three}, gl ${f.glSource}, CPU ${f.cpu ? f.cpu.relevant.join(" ") : "unknown"}`)
   let bad = 0
   for (const [key, ra] of a) {
     const same = [b.get(key), c.get(key)].every((r) => JSON.stringify(r) === JSON.stringify(ra))
@@ -108,7 +102,7 @@ async function main() {
     console.log(`${same ? "same" : "DIFFERENT"}  ${key} (${w}x${h}): ${gl}; webp ${ra.webp}`)
     if (!same) console.log(`  same browser: ${JSON.stringify(b.get(key))}\n  fresh browser: ${JSON.stringify(c.get(key))}`)
   }
-  console.log(bad ? `\nFAIL: ${bad} of ${a.size} differ` : `\nok: ${a.size} scene/look pairs, byte-identical across 3 renders (2 in one browser, 1 in a fresh one)`)
+  console.log(bad ? `\nFAIL: ${bad} of ${a.size} differ` : `\nok: ${a.size} scene/look pairs, byte-identical across 3 renders (2 in one browser, 1 in a fresh one), ${((Date.now() - t0) / 1000).toFixed(1)} s`)
   process.exit(bad ? 1 : 0)
 }
 

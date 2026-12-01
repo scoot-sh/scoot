@@ -479,8 +479,8 @@ export function aurora(c: Ctx, o: { x0: number; x1: number; y: number; amp: numb
 
 // --- silhouettes ------------------------------------------------------------------
 
-/** A conifer: stacked jagged tiers and a trunk. */
-export function pine(x: number, y: number, h: number, color: string, r: () => number = Math.random): string {
+/** A conifer: stacked jagged tiers and a trunk. `r` is the scene's seeded generator (svg.ts `rng`): required, so a pine can never draw from Math.random. */
+export function pine(x: number, y: number, h: number, color: string, r: () => number): string {
   const tiers = 5 + Math.floor(r() * 3)
   const w = h * (0.32 + r() * 0.08)
   let d = `M${f(x - h * 0.02)} ${f(y)}h${f(h * 0.04)}v${f(-h * 0.12)}h${f(-h * 0.04)}z`

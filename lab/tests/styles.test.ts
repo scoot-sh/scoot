@@ -324,8 +324,9 @@ describe("the bitmap cache key", () => {
   it("hashes every wallpaper module that decides a scene's pixels (vite.config.ts), these new ones included", () => {
     const config = readFileSync(resolve(__dirname, "../vite.config.ts"), "utf8")
     // The validator's limits, the cost model and the library list decide no pixel;
-    // nor does the camera solver until a layer calls it (then it joins the list).
-    const pixelFree = new Set(["spec.ts", "cost.ts", "library.ts", "solve.ts"])
+    // nor does the camera solver until a layer calls it (then it joins the list),
+    // nor the bake checks' perceptual comparison.
+    const pixelFree = new Set(["spec.ts", "cost.ts", "library.ts", "solve.ts", "deltae.ts", "perceptual.ts"])
     for (const f of readdirSync(resolve(__dirname, "../src/wallpaper")).filter((f) => f.endsWith(".ts") && !pixelFree.has(f)))
       expect(config, f).toContain(`"wallpaper/${f}"`)
   })

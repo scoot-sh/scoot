@@ -15,15 +15,22 @@ pnpm dev          # http://localhost:5173
 pnpm test         # vitest: tokens, derivations, contrast, seeds, layout math
 pnpm typecheck
 pnpm build        # static site in dist/
-NODE_PATH=<dir with playwright> node scripts/wallpapers.cjs [name ...] [--sizes DIR]
+export CHROME=$(nix build --inputs-from .. nixpkgs#chromium --no-link --print-out-paths)/bin/chromium
+                  # the bake's pinned Chromium (the flake's nixpkgs); the scripts
+                  # drive it with the locked playwright-core
+node scripts/wallpapers.cjs [name ...] [--sizes DIR]
                   # rasterize ../looks/*/wallpaper.scene.json to wallpaper.webp
-                  # at 2560x1440 (--sizes also writes 1080p and 4K and prints sizes)
-NODE_PATH=<dir with playwright> node scripts/wallpapers.cjs --scenes DIR [scene ...] [--looks afterglow,linen]
+                  # at 2560x1440, with its manifest wallpaper.bake.json
+                  # (--sizes also writes 1080p and 4K and prints sizes)
+node scripts/wallpapers.cjs --scenes DIR [scene ...] [--looks afterglow,linen]
                   # bake the scene library (src/scenes/) under each look to
-                  # DIR/<scene>-<look>.webp at 2560x1440
-NODE_PATH=<dir with playwright> node scripts/gl-determinism.cjs [scene ...]
+                  # DIR/<scene>-<look>.webp (and .bake.json) at 2560x1440
+node scripts/gl-determinism.cjs [scene ...]
                   # render the library scenes three times and fail unless every
                   # GL layer's pixels and every WebP are identical
+node scripts/verify-bakes.cjs [name ...] [--write]
+                  # re-bake the shipped wallpapers and check them against their
+                  # manifests (see "Determinism" below)
 python3 scripts/look-leaves.py [--check] [name ...]
                   # derive each look's apps/ leaves (helix, nvim, btop, starship)
                   # and its docs/examples/ app files (foot, helix, btop, starship,
@@ -604,17 +611,12 @@ three.js loads with the first GL layer (a separate 534 kB chunk, 134 kB
 gzipped), so a session that never draws one never downloads it.
 
 The same scene always bakes to the same bytes in one Chromium build on one
-machine (SwiftShader compiles shaders for the CPU it runs on, so another
-machine or Chromium version can differ in the last bit):
-`scripts/wallpapers.cjs` forces WebGL onto SwiftShader (and keeps the 2D
-canvas on the CPU rasterizer, which leaves every shipped WebP's bytes
-unchanged), the programs take no time or random input, and
-`scripts/gl-determinism.cjs` checks it. `scripts/terrain-light-check.cjs`
-draws the golden and blue hours at their params' extremes under afterglow
-and linen and fails when a case draws no land or near-black land (a NaN in
-the lit shader renders black). In the page on a real GPU a layer
-can differ in the last bit of a float from the bake (`gl-layers-on-a-gpu`
-in [`src/fidelity.ts`](src/fidelity.ts)).
+machine. [Determinism](#determinism) says how that is checked.
+`scripts/terrain-light-check.cjs` draws the golden and blue hours at their
+params' extremes under afterglow and linen and fails when a case draws no
+land or near-black land (a NaN in the lit shader renders black). In the page
+on a real GPU a layer can differ in the last bit of a float from the bake
+(`gl-layers-on-a-gpu` in [`src/fidelity.ts`](src/fidelity.ts)).
 
 #### scene3d: a lit 3D still
 
@@ -942,7 +944,11 @@ layers about 0.9 s, in headless Chromium on a 4 vCPU machine.
 
 ### The wallpaper file
 
-A composed look names its wallpaper `wallpaper-<hash>.webp`. That file is
+A composed look names its wallpaper `wallpaper-<hash>.webp`, where the hash
+is of the normalized scene with its keys sorted, so the order a spec writes
+its keys in never changes the name. A look composed before the keys were
+sorted names the same scene by its older hash; the lab still treats that
+file as the scene's own. That file is
 `lab.wallpaperFile({ type: "webp", width: 1920 })` at the 1920×1080 output:
 the scene rendered with its grain, WebP at quality 0.9 (`exportLook()`'s
 `wallpaperFile` says the same). In the page the call returns `dataUrl`. Over
@@ -955,6 +961,77 @@ look you have not composed it draws the scene once. Other widths (2560 or 3840 f
 draw the scene once more, and a scene whose cost scaled by its pixels
 passes the raster budget is refused: at 3840 a scene may cost at most a
 quarter of the budget. The encode runs off the main thread.
+
+### Determinism
+
+A scene bakes to the same WebP every time, and the checks below catch a
+change to a shipped wallpaper's pixels. They separate "the picture changed"
+from "the browser changed".
+
+- **Nothing in the generator reads a clock or an unseeded random.** Every
+  random draw comes from the scene's seed (`svg.ts` `rng`).
+  [`tests/determinism-lint.test.ts`](tests/determinism-lint.test.ts) fails on
+  `Math.random`, `Date`, `performance.now` or `crypto.getRandomValues` under
+  `src/wallpaper/` or `src/scenes/`. The only exceptions are the timing
+  guards it lists, each with its reason.
+- **The GL layers' geometry is pinned exactly, in `pnpm test`.**
+  [`tests/geometry-golden.test.ts`](tests/geometry-golden.test.ts) hashes the
+  terrain mesh (positions, indices, normals, camera pitch) as raw bytes for a
+  fixed set of jobs and for every terrain3d layer in the library and the
+  looks. A mismatch means the geometry changed. If you meant that, run
+  `SCOOT_LAB_REBASELINE=1 pnpm vitest run tests/geometry-golden.test.ts`,
+  commit `tests/fixtures/geometry-golden.json`, and re-bake any shipped
+  wallpaper it moves.
+- **Each shipped wallpaper has a manifest**,
+  `looks/<name>/wallpaper.bake.json`, written by `wallpapers.cjs`. It records
+  the scene's spec hash, the look's palette hash, the size, each GL layer's
+  raw RGBA hash, the WebP's SHA-256 and byte count, the bake's wall time, and
+  the toolchain: the Chromium version, the WebGL renderer and vendor strings,
+  the bake flags, the CPU feature flags that pick SwiftShader's, Skia's and
+  libwebp's code paths (the full flag list is hashed), the three.js version,
+  and a hash of `src/wallpaper/gl/`. `pnpm test` checks that each manifest
+  names the committed WebP and the current scene and palette.
+- **`scripts/verify-bakes.cjs` re-bakes each shipped wallpaper against its
+  manifest.**
+  - A changed scene or palette fails: the WebP is stale, so re-bake it. For a
+    scene with a GL layer, a changed three.js or `src/wallpaper/gl/` fails
+    the same way.
+  - Under the manifest's own toolchain (same Chromium, renderer, flags and
+    CPU flags), the WebP and every GL layer's RGBA must match byte for byte.
+  - Under another toolchain the bytes may differ, so the re-bake is compared
+    with the committed WebP by eye
+    ([`src/wallpaper/perceptual.ts`](src/wallpaper/perceptual.ts), CIEDE2000):
+    no pixel over 2 ΔE00, at most 0.1% of pixels over 1 ΔE00, and the bar
+    band's luminance mean and stdev within 0.5% (the band is the default
+    bar's height).
+  - `--write` records a manifest for a committed WebP without changing it. If
+    this toolchain reproduces the file, the manifest is a full one.
+    Otherwise it has `toolchain: null` and the perceptual comparison it
+    passed (`adopted`), and is always checked by eye.
+- **The bake refuses to run without WebGL2 on SwiftShader.** The scripts
+  check the renderer string before any GL job, so a missing context fails
+  loudly instead of baking a scene without its GL layers.
+- **`scripts/gl-determinism.cjs`** renders every library scene under
+  afterglow and linen, twice in one browser and once in a fresh one, at
+  1920x1080. Each GL layer's RGBA, its encoded bitmap and the WebP must be
+  identical all three times.
+
+The pinned toolchain is nixpkgs' Chromium at the flake's nixpkgs rev,
+driven by the lab's locked `playwright-core`; `CHROME` names the binary.
+SwiftShader compiles shaders for the CPU it runs on, so a machine with other
+CPU features can bake other bytes. That is why the CPU flags are part of the
+toolchain and why the perceptual check exists.
+
+CI's `lab-gl` job runs `gl-determinism.cjs` and `verify-bakes.cjs` with the
+pinned Chromium. It runs when something that decides a wallpaper's pixels
+changes: `src/wallpaper/`, `src/scenes/`, `src/tokens/color.ts`, the bake
+scripts (`bake`, `wallpapers`, `gl-determinism`, `verify-bakes`,
+`manifest`), `package.json`, `pnpm-lock.yaml`, `looks/*/wallpaper.*` or
+`flake.lock`. It takes about 45 s plus the Chromium download.
+
+To re-bake after an intended change, run `node scripts/wallpapers.cjs
+<name>` with the pinned `CHROME` and commit the WebP and its manifest
+together.
 
 ## Use this look with Nix
 
@@ -1004,7 +1081,8 @@ src/wallpaper/ the wallpaper generator: svg (PRNG, noise, context), prims (drawi
                palette (roles), catalog (primitives), spec (validator, schema), render,
                grain (baked grain, file names), library (the scene library), styles
                (fill, emblem, linework), emblems (the emblem shapes), filters
-               (duotone, pixelate, outline);
+               (duotone, pixelate, outline), deltae and perceptual (CIEDE2000 and the
+               re-bake's perceptual gates);
                gl/: the WebGL layers (prims: shader and terrain3d, jobs, programs: the
                GLSL, terrain: the heightfield, shapes: dunes, mesas and snowfield, light
                and fog: the golden and blue hours, draw: three.js, bitmaps: the page's cache);
@@ -1018,8 +1096,9 @@ src/critique/  the critique loop: metrics and kmeans (the image metrics, pure), 
                (limits, issues), desktop (the preview's windows and bar), picture
                (drawing and reading back in the page), loop (lab.preview, lab.sweep)
 src/look-from-image.ts  lab.lookFromImage: decode, sample, build the look (tokens/from-image.ts: the generator)
-scripts/       wallpapers.cjs (rasterize scene specs), bake.cjs (the bake's browser and
-               GL drawing, shared), gl-determinism.cjs, raster-fuzz.cjs and
+scripts/       wallpapers.cjs (rasterize scene specs), bake.cjs (the bake's browser, its
+               fingerprint and GL drawing, shared), manifest.cjs (bake manifests),
+               verify-bakes.cjs, gl-determinism.cjs, raster-fuzz.cjs and
                raster-timing.cjs (the cost model's measurements), critique-calibrate.cjs
                (the image metrics' limits and timings), look-leaves.py (app
                files from a look's palette), check-nix-export.sh/.nix

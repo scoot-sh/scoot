@@ -15,7 +15,7 @@
 // ceiling.
 
 import { CATALOG, CHARS_PER_ELEMENT, PRIMITIVE_BY_TYPE, type ParamDef, type Params } from "./catalog.ts"
-import { sceneHash } from "./grain.ts"
+import { legacySceneHash, sceneHash } from "./grain.ts"
 import { ROLES, type ColorRef, type Role } from "./palette.ts"
 import { clip } from "../clip.ts"
 import { COST } from "./cost.ts"
@@ -486,7 +486,9 @@ export function hashForm(spec: unknown): unknown {
 /**
  * The hash a scene is known by (its file name, the bitmap cache, refusals):
  * of the normalized spec, so a spec with its defaults left out and the same
- * spec with them filled in are one scene (`composition: "right"` included).
+ * spec with them filled in are one scene (`composition: "right"` included),
+ * and of its canonical JSON, so the order its keys were written in (or the
+ * validator builds them in) never matters.
  */
 export function specHash(spec: unknown): string {
   return sceneHash(hashForm(validateSpec(spec).spec ?? spec))
@@ -494,6 +496,13 @@ export function specHash(spec: unknown): string {
 
 /** The file a scene rasterizes to: wallpaper-<specHash>.webp. */
 export const specFile = (spec: unknown) => `wallpaper-${specHash(spec)}.webp`
+
+/**
+ * The name specFile gave the same scene before its hash ignored key order: a
+ * look saved in the page or exported before then still names it, and is
+ * still that scene's own file (scene/wallpaper.ts isStandIn).
+ */
+export const legacySpecFile = (spec: unknown) => `wallpaper-${legacySceneHash(hashForm(validateSpec(spec).spec ?? spec))}.webp`
 
 // --- JSON Schema ----------------------------------------------------------------------
 
