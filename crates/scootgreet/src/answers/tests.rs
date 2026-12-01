@@ -109,6 +109,11 @@ fn an_interrupted_read_is_retried() {
         data: &'a [u8],
         interrupt: bool,
     }
+    impl Source for Flaky<'_> {
+        fn drained(&self) -> bool {
+            self.data.is_empty()
+        }
+    }
     impl Read for Flaky<'_> {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
             self.interrupt = !self.interrupt;
@@ -123,4 +128,83 @@ fn an_interrupted_read_is_retried() {
         interrupt: false,
     });
     assert_eq!(answers.next_answer().expect("reads"), Some("pw"));
+}
+
+#[test]
+fn a_nul_byte_is_refused_by_line_number_without_echoing() {
+    let mut answers = Answers::new(&b"first\npw\0junk\n"[..]);
+    assert_eq!(answers.next_answer().expect("reads"), Some("first"));
+    let error = answers.next_answer().expect_err("refused");
+    assert!(matches!(error, Error::Nul(2)), "{error:?}");
+    let text = error.to_string();
+    assert_eq!(text, "answer line 2 contains a NUL byte");
+    assert!(answers.raw().is_empty(), "wiped");
+}
+
+#[test]
+fn errors_name_the_line() {
+    let mut long = b"ok\n".to_vec();
+    long.extend(vec![b'x'; MAX_ANSWER + 1]);
+    let mut answers = Answers::new(&long[..]);
+    answers.next_answer().expect("first");
+    assert!(matches!(answers.next_answer(), Err(Error::TooLong(2))));
+    let mut answers = Answers::new(&b"\xff\n"[..]);
+    assert!(matches!(answers.next_answer(), Err(Error::NotUtf8(1))));
+}
+
+#[test]
+fn a_read_error_wipes_the_partial_answer() {
+    struct Breaks<'a>(&'a [u8]);
+    impl Source for Breaks<'_> {
+        fn drained(&self) -> bool {
+            false
+        }
+    }
+    impl Read for Breaks<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if self.0.is_empty() {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
+            self.0.read(&mut buf[..1])
+        }
+    }
+    let mut answers = Answers::new(Breaks(b"partial-secret"));
+    assert!(matches!(answers.next_answer(), Err(Error::Io(_))));
+    assert!(answers.raw().is_empty());
+    assert_eq!(answers.raw().capacity(), MAX_ANSWER + 1, "allocation kept");
+}
+
+#[test]
+fn exhaustion_is_known_at_eof_or_from_the_source() {
+    let mut answers = Answers::new(&b"one\n"[..]);
+    assert!(!answers.exhausted());
+    answers.next_answer().expect("reads");
+    assert!(answers.exhausted(), "the slice is empty after the line");
+    let mut answers = Answers::new(&b"one"[..]);
+    answers.next_answer().expect("reads");
+    assert!(answers.exhausted(), "EOF ended the line");
+}
+
+#[test]
+fn a_file_is_exhausted_at_its_end_and_a_pipe_at_hangup() {
+    use std::io::Write as _;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("answers");
+    std::fs::write(&path, "a\nb\n").expect("write");
+    let mut answers = Answers::new(File::open(&path).expect("opens"));
+    answers.next_answer().expect("a");
+    assert!(!answers.exhausted(), "a line is left");
+    answers.next_answer().expect("b");
+    assert!(answers.exhausted(), "at the end, before any EOF read");
+
+    let (reader, mut writer) = std::io::pipe().expect("pipe");
+    writer.write_all(b"x\n").expect("writes");
+    let mut answers = Answers::new(File::from(std::os::fd::OwnedFd::from(reader)));
+    answers.next_answer().expect("x");
+    assert!(
+        !answers.exhausted(),
+        "the writer is open: unknown, not exhausted"
+    );
+    drop(writer);
+    assert!(answers.exhausted(), "hung up with nothing left");
 }

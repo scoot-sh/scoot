@@ -19,7 +19,8 @@ members = ["."]
 
 # The codec and the answer frame are compiled by `#[path]` from
 # scootgreet's own source, which needs `serde`, `serde_json` and
-# `zeroize`: the same versions the crate locks.
+# `zeroize`, locked at the same versions as the workspace (`Cargo.lock`):
+# keep them equal when either moves.
 [dependencies]
 libfuzzer-sys = "0.4"
 serde = { version = "1", features = ["derive"] }

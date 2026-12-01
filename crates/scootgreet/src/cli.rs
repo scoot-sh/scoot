@@ -1,5 +1,7 @@
 //! The command line: `scootgreet login --user USER [--session NAME]
-//! [--answers-fd N]`, plus `--help` and `--version`.
+//! [--answers-fd N] [--max-attempts N]`, plus `--help` and `--version`.
+//! Arguments arrive as `OsString`s; one that is not UTF-8 is a usage error
+//! (never echoed), not a panic.
 //!
 //! Anything else is a loud error (exit 2). A value flag takes its value
 //! attached (`--user=alice`) or as the next argument (`--user alice`).
@@ -8,6 +10,7 @@
 //! A flag that looks like one (`--password`, `--answer`, …) is refused
 //! with a pointer to stdin.
 
+use std::ffi::OsString;
 use std::fmt;
 
 #[cfg(test)]
@@ -18,24 +21,34 @@ scootgreet: a greeter for greetd
 
 Usage:
   scootgreet login --user USER [--session NAME] [--answers-fd N]
+                   [--max-attempts N]
   scootgreet --help | --version
 
 login   Log USER in through greetd ($GREETD_SOCK), headless. Every PAM
         prompt is answered with the next line of stdin, or of file
         descriptor N with --answers-fd. Answers are never accepted on
-        the command line. Exits 0 once greetd has the session; greetd
-        starts it after this process exits.
+        the command line. After a refusal it waits (1 s, doubling to
+        16 s) and tries again with the next lines, until an attempt
+        succeeds, the answers run out, PAM refuses without asking
+        anything, or N attempts were made.
 
 Options:
-  --user USER       the account to log in (required)
-  --session NAME    the session to start: wayland-sessions/NAME.desktop
-                    under $XDG_DATA_DIRS (default: scoot)
-  --answers-fd N    read answers from file descriptor N, not stdin
-  -h, --help        this text
-  -V, --version     the version
+  --user USER        the account to log in (required)
+  --session NAME     the session to start: wayland-sessions/NAME.desktop
+                     under $XDG_DATA_DIRS (default: scoot)
+  --answers-fd N     read answers from inherited file descriptor N
+                     (a pipe, a socket or a file), not stdin
+  --max-attempts N   at most N login attempts, 1 to 100 (default: 3)
+  -h, --help         this text
+  -V, --version      the version
 
-Exit status: 0 the session is started; 1 the login failed (refused with no
-answers left, or greetd said no); 2 a usage or setup error.
+Exit status:
+  0  greetd accepted the session; it starts when scootgreet exits
+  1  the login failed; nothing was started
+  2  a usage or setup error, or an unusable answer (too long, not
+     UTF-8, a NUL byte)
+  3  the connection broke after the session was requested; greetd may
+     or may not start it
 
 Docs: https://www.scoot.sh/scootgreet/login/
 ";
@@ -52,7 +65,15 @@ pub struct LoginArgs {
     pub user: String,
     pub session: Option<String>,
     pub answers_fd: Option<u32>,
+    pub max_attempts: u32,
 }
+
+/// The default and the bounds of `--max-attempts`. agreety allows 5
+/// failures (`--max-failures`); 3 keeps a scripted login inside a common
+/// `pam_faillock` `deny = 3` budget, so a script cannot lock the account it
+/// logs into.
+pub const DEFAULT_ATTEMPTS: u32 = 3;
+pub const MAX_ATTEMPTS: u32 = 100;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
@@ -68,6 +89,9 @@ pub enum Error {
     MissingValue(&'static str),
     Repeated(&'static str),
     BadFd(String),
+    BadAttempts(String),
+    /// An argument that is not UTF-8. Not echoed.
+    NotUtf8,
     NoUser,
     EmptyUser,
 }
@@ -84,7 +108,8 @@ impl fmt::Display for Error {
             ),
             Self::UnknownFlag(flag) => write!(
                 f,
-                "unknown flag `{flag}`; login takes --user, --session and --answers-fd"
+                "unknown flag `{flag}`; login takes --user, --session, --answers-fd and \
+                 --max-attempts"
             ),
             Self::AnswerOnArgv(flag) => write!(
                 f,
@@ -94,6 +119,11 @@ impl fmt::Display for Error {
             Self::MissingValue(flag) => write!(f, "{flag} needs a value"),
             Self::Repeated(flag) => write!(f, "{flag} given twice"),
             Self::BadFd(value) => write!(f, "--answers-fd `{value}` is not a file descriptor"),
+            Self::BadAttempts(value) => write!(
+                f,
+                "--max-attempts `{value}` is not a number from 1 to {MAX_ATTEMPTS}"
+            ),
+            Self::NotUtf8 => write!(f, "an argument is not valid UTF-8 (not shown)"),
             Self::NoUser => write!(f, "login needs --user USER"),
             Self::EmptyUser => write!(f, "--user is empty"),
         }
@@ -106,6 +136,17 @@ impl fmt::Display for Error {
 const ANSWER_FLAGS: [&str; 6] = [
     "--pass", "--answer", "--secret", "--otp", "--pin", "--token",
 ];
+
+/// Parses the process's argv (`argv[0]` included), refusing an argument
+/// that is not UTF-8.
+pub fn parse_os(argv: Vec<OsString>) -> Result<Command, Error> {
+    let argv: Vec<String> = argv
+        .into_iter()
+        .map(OsString::into_string)
+        .collect::<Result<_, _>>()
+        .map_err(|_| Error::NotUtf8)?;
+    parse(&argv)
+}
 
 /// Parses argv (`argv[0]` included).
 pub fn parse(argv: &[String]) -> Result<Command, Error> {
@@ -122,6 +163,7 @@ pub fn parse(argv: &[String]) -> Result<Command, Error> {
     let mut user = None;
     let mut session = None;
     let mut answers_fd = None;
+    let mut max_attempts = None;
     while let Some(arg) = args.next() {
         let (name, attached) = match arg.split_once('=') {
             Some((name, value)) if name.starts_with("--") => (name, Some(value)),
@@ -145,6 +187,14 @@ pub fn parse(argv: &[String]) -> Result<Command, Error> {
                 let fd = parse_fd(&raw)?;
                 set(&mut answers_fd, fd, "--answers-fd")?;
             }
+            "--max-attempts" => {
+                let raw = value("--max-attempts")?;
+                let n = match raw.parse::<u32>() {
+                    Ok(n) if (1..=MAX_ATTEMPTS).contains(&n) => n,
+                    _ => return Err(Error::BadAttempts(raw)),
+                };
+                set(&mut max_attempts, n, "--max-attempts")?;
+            }
             other if other.starts_with('-') => return Err(flag_error(other)),
             _ => return Err(Error::Positional),
         }
@@ -157,6 +207,7 @@ pub fn parse(argv: &[String]) -> Result<Command, Error> {
         user,
         session,
         answers_fd,
+        max_attempts: max_attempts.unwrap_or(DEFAULT_ATTEMPTS),
     }))
 }
 

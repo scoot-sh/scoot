@@ -80,11 +80,18 @@ struct Run {
 }
 
 fn run_canned(responses: &[&str], answers: &[u8]) -> Run {
-    let mut conversation = Conversation::new(Login {
-        username: "alice".into(),
-        cmd: vec!["/usr/bin/scoot-session".into()],
-        env: vec!["XDG_SESSION_TYPE=wayland".into()],
-    });
+    run_capped(responses, answers, 3)
+}
+
+fn run_capped(responses: &[&str], answers: &[u8], max_attempts: u32) -> Run {
+    let mut conversation = Conversation::new(
+        Login {
+            username: "alice".into(),
+            cmd: vec!["/usr/bin/scoot-session".into()],
+            env: vec!["XDG_SESSION_TYPE=wayland".into()],
+        },
+        max_attempts,
+    );
     let mut client = Client::new(Canned {
         input: Cursor::new(frames(responses)),
         output: Vec::new(),
@@ -100,7 +107,7 @@ fn run_canned(responses: &[&str], answers: &[u8]) -> Run {
         &mut client,
         &mut answers,
         &mut clock,
-        &mut stderr,
+        &mut Say::new(&mut stderr),
     );
     let output = std::mem::take(&mut client_stream(&mut client).output);
     Run {
@@ -172,7 +179,7 @@ fn wrong_then_right_waits_the_retry_delay_on_the_injected_clock() {
     assert_eq!(run.sent[6]["response"], "right");
     assert_eq!(run.slept, [Duration::from_secs(1)]);
     assert!(
-        run.stderr.contains("login incorrect; next attempt in 1 s"),
+        run.stderr.contains("login incorrect; waiting 1 s"),
         "{}",
         run.stderr
     );
@@ -206,7 +213,13 @@ fn an_otp_second_prompt_and_an_info_message() {
 #[test]
 fn running_out_of_answers_cancels_and_fails() {
     let run = run_canned(&[SUCCESS, PASSWORD, SUCCESS], b"");
-    assert_eq!(run.result, Err(Failed { cancelled: true }));
+    assert_eq!(
+        run.result,
+        Err(Failed {
+            cancelled: true,
+            status: FAILED
+        })
+    );
     assert_eq!(
         types(&run.sent),
         ["cancel_session", "create_session", "cancel_session"]
@@ -222,7 +235,13 @@ fn refused_with_no_answers_left_fails_cancelled_and_never_starts() {
         ],
         b"wrong\n",
     );
-    assert_eq!(run.result, Err(Failed { cancelled: true }));
+    assert_eq!(
+        run.result,
+        Err(Failed {
+            cancelled: true,
+            status: FAILED
+        })
+    );
     assert!(!types(&run.sent).contains(&"start_session"));
     assert_eq!(types(&run.sent).last(), Some(&"cancel_session"));
 }
@@ -231,14 +250,26 @@ fn refused_with_no_answers_left_fails_cancelled_and_never_starts() {
 fn a_broken_connection_asks_for_cleanup() {
     // greetd hangs up after the create.
     let run = run_canned(&[SUCCESS], b"pw\n");
-    assert_eq!(run.result, Err(Failed { cancelled: false }));
+    assert_eq!(
+        run.result,
+        Err(Failed {
+            cancelled: false,
+            status: FAILED
+        })
+    );
     assert!(run.stderr.contains("closed the connection"));
 }
 
 #[test]
 fn an_unreadable_answer_cancels_without_echoing_it() {
     let run = run_canned(&[SUCCESS, PASSWORD, SUCCESS], b"s3cret\xff\n");
-    assert_eq!(run.result, Err(Failed { cancelled: true }));
+    assert_eq!(
+        run.result,
+        Err(Failed {
+            cancelled: true,
+            status: SETUP
+        })
+    );
     assert!(!run.stderr.contains("s3cret"));
     assert!(run.stderr.contains("not valid UTF-8"));
 }
@@ -250,4 +281,161 @@ fn clean_drops_controls_and_bounds_length() {
     let shown = clean(&long).to_string();
     assert!(shown.len() <= MAX_MESSAGE + "…".len());
     assert!(shown.ends_with('…'));
+}
+
+/// greetd's answer to a cancel after a refusal (the worker has exited).
+const WORKER_GONE: &str = r#"{"type":"error","error_type":"error","description":"unable to send message: Connection refused (os error 111)"}"#;
+
+fn creates(run: &Run) -> usize {
+    types(&run.sent)
+        .iter()
+        .filter(|t| **t == "create_session")
+        .count()
+}
+
+/// The scootgreet lines after the prompts: what a refusal looks like.
+fn tail_lines(stderr: &str) -> Vec<&str> {
+    stderr.lines().filter(|l| !l.contains("prompt:")).collect()
+}
+
+#[test]
+fn a_refusal_without_a_prompt_waits_then_ends() {
+    // pam_deny, pam_succeed_if requisite, a faillock preauth lockout:
+    // create_session is refused before anything is asked.
+    let run = run_canned(&[SUCCESS, REFUSED, WORKER_GONE], b"never-read\n");
+    assert_eq!(
+        run.result,
+        Err(Failed {
+            cancelled: true,
+            status: FAILED
+        })
+    );
+    assert_eq!(creates(&run), 1, "no second attempt");
+    assert_eq!(
+        run.slept,
+        [Duration::from_secs(1)],
+        "the uniform wait first"
+    );
+    assert_eq!(
+        tail_lines(&run.stderr),
+        [
+            "scootgreet: login incorrect; waiting 1 s",
+            "scootgreet: login failed; no further attempt"
+        ]
+    );
+}
+
+#[test]
+fn the_last_refusal_looks_the_same_whatever_its_cause() {
+    // A wrong answer with no answer left, against a refusal with no
+    // prompt: the same lines after the prompt, the same wait, the same
+    // status. (Whether PAM prompted at all is PAM's to hide.)
+    let prompted = run_canned(&[SUCCESS, PASSWORD, REFUSED, WORKER_GONE], b"wrong\n");
+    let unprompted = run_canned(&[SUCCESS, REFUSED, WORKER_GONE], b"wrong\n");
+    assert_eq!(prompted.result, unprompted.result);
+    assert_eq!(prompted.slept, unprompted.slept);
+    assert_eq!(tail_lines(&prompted.stderr), tail_lines(&unprompted.stderr));
+}
+
+#[test]
+fn no_new_attempt_once_the_answers_are_gone() {
+    // One answer, refused: no second create_session for PAM to count as
+    // a second failure.
+    let run = run_canned(&[SUCCESS, PASSWORD, REFUSED, WORKER_GONE], b"wrong\n");
+    assert_eq!(creates(&run), 1);
+    assert_eq!(run.slept, [Duration::from_secs(1)]);
+    assert!(
+        run.stderr
+            .ends_with("scootgreet: login failed; no further attempt\n")
+    );
+}
+
+#[test]
+fn the_attempt_cap_ends_the_run_after_its_wait() {
+    let one = [SUCCESS, PASSWORD, REFUSED, WORKER_GONE];
+    let script: Vec<&str> = one.iter().chain(&one).chain(&one).copied().collect();
+    let run = run_capped(&script, b"a\nb\nc\nd\ne\n", 2);
+    assert_eq!(creates(&run), 2, "the cap, though answers were left");
+    assert_eq!(
+        run.slept,
+        [Duration::from_secs(1), Duration::from_secs(2)],
+        "the last refusal waits too"
+    );
+    assert!(
+        run.stderr
+            .ends_with("scootgreet: login failed; no further attempt\n")
+    );
+}
+
+#[test]
+fn a_break_after_start_session_is_an_unknown_outcome() {
+    // greetd hangs up after start_session was written.
+    let run = run_canned(&[SUCCESS, PASSWORD, SUCCESS], b"pw\n");
+    assert_eq!(
+        run.result,
+        Err(Failed {
+            cancelled: false,
+            status: UNKNOWN
+        })
+    );
+    assert!(
+        run.stderr
+            .contains("greetd may or may not start the session")
+    );
+    assert!(!run.stderr.contains("Nothing was started"));
+}
+
+#[test]
+fn a_nul_in_an_answer_is_a_setup_error_naming_the_line() {
+    let run = run_canned(&[SUCCESS, PASSWORD, SUCCESS], b"pw\0junk\n");
+    assert_eq!(
+        run.result,
+        Err(Failed {
+            cancelled: true,
+            status: SETUP
+        })
+    );
+    assert!(run.stderr.contains("answer line 1 contains a NUL byte"));
+    assert!(!run.stderr.contains("junk"));
+    assert_eq!(
+        types(&run.sent)
+            .iter()
+            .filter(|t| **t == "post_auth_message_response")
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn each_line_is_one_write() {
+    struct Writes(Vec<Vec<u8>>);
+    impl Write for Writes {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.push(buf.to_vec());
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut out = Writes(Vec::new());
+    let mut say = Say::new(&mut out);
+    say.line(format_args!("secret prompt: {}", clean("Password: ")));
+    say.line(format_args!("info: {}", "x"));
+    assert_eq!(
+        out.0,
+        [
+            b"scootgreet: secret prompt: Password:\n".to_vec(),
+            b"scootgreet: info: x\n".to_vec()
+        ]
+    );
+}
+
+#[test]
+fn clean_drops_bidi_controls() {
+    let text =
+        "a\u{202e}b\u{202a}\u{202b}\u{202c}\u{202d}c\u{2066}\u{2067}\u{2068}\u{2069}d\u{85}\u{9b}e";
+    assert_eq!(clean(text).to_string(), "abcde");
+    // Ordinary right-to-left text is kept.
+    assert_eq!(clean("שלום").to_string(), "שלום");
 }

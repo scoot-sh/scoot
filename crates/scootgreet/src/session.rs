@@ -15,8 +15,9 @@
 //! quoting rules for `Exec` (double quotes, with `\"`, `` \` ``, `\$` and
 //! `\\` escaped inside) are the shell's double-quote rules, so the string
 //! reaches `sh` with its quoting intact. Splitting it into words first
-//! would lose the quotes when greetd joins them again. Field codes (`%f`
-//! and the rest) have no meaning for a session and are refused.
+//! would lose the quotes when greetd joins them again. `%%` is a literal
+//! `%`; field codes (`%f` and the rest) have no meaning for a session and
+//! are refused.
 
 use std::ffi::OsStr;
 use std::fmt;
@@ -196,9 +197,7 @@ pub fn parse(id: &str, bytes: &[u8]) -> Result<(Vec<String>, Vec<String>), &'sta
     if exec.chars().any(char::is_control) {
         return Err("a control character in Exec");
     }
-    if exec.contains('%') {
-        return Err("a field code in Exec; a session takes none");
-    }
+    let exec = literal_percents(&exec)?;
     let names = desktop_names(names)?;
     let desktop = names.first().map_or(id, String::as_str);
     let current = if names.is_empty() {
@@ -212,6 +211,25 @@ pub fn parse(id: &str, bytes: &[u8]) -> Result<(Vec<String>, Vec<String>), &'sta
         format!("XDG_CURRENT_DESKTOP={current}"),
     ];
     Ok((vec![exec], env))
+}
+
+/// `%%` becomes a literal `%` (Desktop Entry Specification, "The Exec
+/// key"); any other `%` is a field code, which has no meaning for a
+/// session, and is refused.
+fn literal_percents(exec: &str) -> Result<String, &'static str> {
+    let mut out = String::with_capacity(exec.len());
+    let mut chars = exec.chars();
+    while let Some(c) = chars.next() {
+        if c != '%' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('%') => out.push('%'),
+            _ => return Err("a field code in Exec; a session takes none"),
+        }
+    }
+    Ok(out)
 }
 
 /// The Desktop Entry string escapes: `\s`, `\n`, `\t`, `\r` and `\\`.

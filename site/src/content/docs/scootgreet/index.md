@@ -18,7 +18,8 @@ is ReGreet; see [The login screen](../desktop/login.md).
   it as greetd's `default_session.command`.
 - Answers password, OTP and any other prompts with the next line of input,
   in order. Answers are never accepted on the command line.
-- Retries after a wrong answer, with a delay that grows with each failure.
+- Retries after a wrong answer with the next lines of input, waiting
+  longer after each refusal, up to three attempts by default.
 - Exits 0 once greetd has accepted the session; greetd starts it as soon as
   scootgreet exits.
 

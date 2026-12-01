@@ -6,6 +6,8 @@
 mod support;
 
 use std::io::Write as _;
+use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -127,10 +129,7 @@ fn a_wrong_answer_then_the_right_one_in_the_same_run() {
     assert_eq!(requests[6]["response"], "right");
     assert!(took >= Duration::from_secs(1), "the retry waited: {took:?}");
     let err = stderr(&output);
-    assert!(
-        err.contains("login incorrect; next attempt in 1 s"),
-        "{err}"
-    );
+    assert!(err.contains("login incorrect; waiting 1 s"), "{err}");
     assert!(!err.contains(AUTH_ERR), "never PAM's return code: {err}");
     assert!(!err.contains("wrong\n") && !err.contains("right"), "{err}");
 }
@@ -427,4 +426,255 @@ fn help_and_version() {
         String::from_utf8_lossy(&output.stdout),
         format!("scootgreet {}\n", env!("CARGO_PKG_VERSION"))
     );
+}
+
+/// `scootgreet login` run through `sh`, so a test can hand it a numbered
+/// descriptor with a redirection: `setup` runs first, then `exec`s it.
+fn via_sh(greetd: &FakeGreetd, data: &Path, setup: &str, extra: &str) -> Command {
+    let mut command = Command::new("/bin/sh");
+    command
+        .arg("-c")
+        .arg(format!(
+            "{setup}; exec \"$0\" login --user alice --session test {extra}"
+        ))
+        .arg(BIN)
+        .env("GREETD_SOCK", greetd.path())
+        .env("XDG_DATA_DIRS", data)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    command
+}
+
+#[test]
+fn pam_refusing_without_a_prompt_ends_the_run() {
+    // `auth requisite pam_deny.so`: the reviewed build looped forever.
+    let greetd = FakeGreetd::start(&[("alice", vec![Pam::Deny])]);
+    let data = sessions();
+    let started = Instant::now();
+    let output = login(&greetd, data.path(), "alice", b"a\nb\nc\n");
+    let took = started.elapsed();
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert_eq!(greetd.creates(), 1);
+    assert!(
+        took >= Duration::from_secs(1),
+        "the uniform wait first: {took:?}"
+    );
+    let err = stderr(&output);
+    assert!(err.ends_with("scootgreet: login incorrect; waiting 1 s\nscootgreet: login failed; no further attempt\n"), "{err}");
+    assert!(!greetd.configuring());
+}
+
+#[test]
+fn the_attempt_cap_is_reached_with_answers_left() {
+    let greetd = FakeGreetd::start(&[("alice", vec![Pam::Secret("Password: ", "right")])]);
+    let data = sessions();
+    let mut child = command(&greetd, data.path(), "alice");
+    child.args(["--max-attempts", "2"]);
+    let mut child = child.spawn().expect("spawns");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(b"w1\nw2\nright\n")
+        .expect("answers");
+    let output = child.wait_with_output().expect("exits");
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert_eq!(
+        greetd.creates(),
+        2,
+        "the cap, though the right answer was next"
+    );
+    assert_eq!(greetd.scheduled(), None);
+}
+
+#[test]
+fn attempts_equal_the_attempts_that_had_answers() {
+    // Three wrong answers in a closed pipe, cap 5: three attempts, never a
+    // fourth that PAM would count as one more failure.
+    let greetd = FakeGreetd::start(&[("alice", vec![Pam::Secret("Password: ", "right")])]);
+    let data = sessions();
+    let mut command = command(&greetd, data.path(), "alice");
+    command.args(["--max-attempts", "5"]);
+    let mut child = command.spawn().expect("spawns");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(b"w1\nw2\nw3\n")
+        .expect("answers");
+    let output = child.wait_with_output().expect("exits");
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert_eq!(greetd.creates(), 3);
+}
+
+#[test]
+fn answers_fd_takes_a_socket() {
+    let greetd = FakeGreetd::start(&[("alice", vec![Pam::Secret("Password: ", "sock-pw")])]);
+    let data = sessions();
+    let (mut ours, theirs) = UnixStream::pair().expect("socketpair");
+    ours.write_all(b"sock-pw\n").expect("writes");
+    ours.shutdown(std::net::Shutdown::Write).expect("shutdown");
+    let output = via_sh(
+        &greetd,
+        data.path(),
+        "exec 3<&0 0</dev/null",
+        "--answers-fd 3",
+    )
+    .stdin(Stdio::from(OwnedFd::from(theirs)))
+    .output()
+    .expect("runs");
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(greetd.scheduled().is_some());
+}
+
+#[test]
+fn answers_fd_takes_a_pipe() {
+    let greetd = FakeGreetd::start(&[("alice", vec![Pam::Secret("Password: ", "pipe-pw")])]);
+    let data = sessions();
+    let (reader, mut writer) = std::io::pipe().expect("pipe");
+    writer.write_all(b"pipe-pw\n").expect("writes");
+    drop(writer);
+    let output = via_sh(
+        &greetd,
+        data.path(),
+        "exec 3<&0 0</dev/null",
+        "--answers-fd 3",
+    )
+    .stdin(Stdio::from(OwnedFd::from(reader)))
+    .output()
+    .expect("runs");
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+}
+
+#[test]
+fn answers_fd_resumes_a_file_at_its_offset() {
+    let greetd = FakeGreetd::start(&[("alice", vec![Pam::Secret("Password: ", "second")])]);
+    let data = sessions();
+    let file = data.path().join("answers");
+    std::fs::write(&file, "first-line-already-read\nsecond\n").expect("write");
+    // The parent reads line 1 from descriptor 3, then hands it over.
+    let setup = format!("exec 3<'{}'; read -r skipped <&3", file.display());
+    let output = via_sh(&greetd, data.path(), &setup, "--answers-fd 3")
+        .stdin(Stdio::null())
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(greetd.requests()[2]["response"], "second");
+}
+
+#[test]
+fn answers_fd_reads_a_file_the_greeter_could_not_open() {
+    // A privileged parent opens a root-only 0600 file and hands the
+    // descriptor to an unprivileged scootgreet: the safest handoff, and
+    // the one a reopen of /proc/self/fd/N refuses with EACCES.
+    let root = std::fs::read_to_string("/proc/self/status").is_ok_and(|s| {
+        s.lines()
+            .any(|l| l.starts_with("Uid:") && l.split_whitespace().nth(1) == Some("0"))
+    });
+    let setpriv = Path::new("/usr/bin/setpriv").exists() || Path::new("/bin/setpriv").exists();
+    if !root || !setpriv {
+        eprintln!("skipped: needs root and setpriv to run scootgreet as another uid");
+        return;
+    }
+    use std::os::unix::fs::PermissionsExt as _;
+    let greetd = FakeGreetd::start(&[("alice", vec![Pam::Secret("Password: ", "root-only")])]);
+    let data = sessions();
+    let open = |p: &Path, mode| {
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).expect("chmod")
+    };
+    open(data.path(), 0o755);
+    open(greetd.path().parent().expect("dir"), 0o755);
+    open(greetd.path(), 0o777);
+    let secret_dir = tempfile::tempdir().expect("tempdir");
+    let file = secret_dir.path().join("answers");
+    std::fs::write(&file, "root-only\n").expect("write");
+    open(&file, 0o600);
+    let drop_to = "setpriv --reuid=65534 --regid=65534 --clear-groups";
+    // The premise: as uid 65534 the file cannot be opened by path.
+    let premise = Command::new("/bin/sh")
+        .arg("-c")
+        .arg(format!("{drop_to} cat '{}'", file.display()))
+        .output()
+        .expect("runs");
+    assert!(
+        !premise.status.success(),
+        "the file must be unreadable as 65534"
+    );
+    let output = Command::new("/bin/sh")
+        .arg("-c")
+        .arg(format!(
+            "exec 3<'{}'; exec {drop_to} \"$0\" login --user alice --session test --answers-fd 3",
+            file.display()
+        ))
+        .arg(BIN)
+        .env("GREETD_SOCK", greetd.path())
+        .env("XDG_DATA_DIRS", data.path())
+        .stdin(Stdio::null())
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(greetd.scheduled().is_some());
+}
+
+#[test]
+fn a_nul_in_an_answer_exits_2_and_never_sends_it() {
+    let greetd = FakeGreetd::start(&[("alice", vec![Pam::Secret("Password: ", "pw")])]);
+    let data = sessions();
+    let output = login(&greetd, data.path(), "alice", b"pw\0junk\n");
+    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+    assert!(stderr(&output).contains("answer line 1 contains a NUL byte"));
+    assert!(
+        !greetd
+            .request_types()
+            .iter()
+            .any(|t| t == "post_auth_message_response")
+    );
+    assert!(!greetd.configuring());
+}
+
+#[test]
+fn a_non_utf8_argument_is_a_usage_error_not_a_panic() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let output = Command::new(BIN)
+        .arg("login")
+        .arg("--user")
+        .arg(std::ffi::OsStr::from_bytes(b"al\xffice"))
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains("not valid UTF-8"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn answers_fd_refuses_the_standard_streams() {
+    let greetd = FakeGreetd::start(&[]);
+    let data = sessions();
+    for fd in ["0", "1", "2"] {
+        let output = Command::new(BIN)
+            .args([
+                "login",
+                "--user",
+                "alice",
+                "--session",
+                "test",
+                "--answers-fd",
+                fd,
+            ])
+            .env("GREETD_SOCK", greetd.path())
+            .env("XDG_DATA_DIRS", data.path())
+            .stdin(Stdio::null())
+            .output()
+            .expect("runs");
+        assert_eq!(output.status.code(), Some(2), "{fd}");
+        assert!(
+            stderr(&output).contains("standard streams"),
+            "{}",
+            stderr(&output)
+        );
+    }
+    assert_eq!(greetd.connections(), 0);
 }

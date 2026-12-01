@@ -126,10 +126,13 @@ pub enum Next<'a> {
     Await,
     /// The login was refused (`auth_error`, for any reason) and the session
     /// has been cancelled. Carries no text, so nothing can tell an unknown
-    /// account from a wrong answer: show fixed wording. No new attempt
-    /// before `locked_until`; [`Conversation::begin`] answers
-    /// [`Next::Wait`] until then.
-    Rejected { locked_until: Instant },
+    /// account from a wrong answer: show fixed wording. Call
+    /// [`Conversation::begin`] next either way: it answers [`Next::Wait`]
+    /// until `locked_until`, then starts the next attempt when `retry` is
+    /// true, or fails with [`Reason::Refused`] when it is false. The wait
+    /// comes first in both cases, so a last refusal takes as long as any
+    /// other.
+    Rejected { locked_until: Instant, retry: bool },
     /// Too soon after a refusal: call [`Conversation::begin`] again at or
     /// after this instant.
     Wait(Instant),
@@ -164,6 +167,11 @@ pub enum Reason<'a> {
     Protocol(&'static str),
     /// The caller had no answer for a prompt.
     Aborted,
+    /// No further attempt: the attempt cap was reached, or PAM refused an
+    /// attempt without asking anything (`pam_deny`, `pam_succeed_if`
+    /// requisite, a `pam_faillock preauth` lockout), which another attempt
+    /// would only repeat.
+    Refused,
     /// The caller called a method in a state that does not take it: a bug
     /// in the driver, reported rather than panicked on.
     Misuse(&'static str),
@@ -216,6 +224,16 @@ pub struct Conversation {
     state: State,
     /// Consecutive `auth_error`s, for the retry delay.
     failures: u32,
+    /// Attempts (`create_session`s) begun so far, and the most allowed.
+    attempts: u32,
+    max_attempts: u32,
+    /// Whether the current attempt has sent an answer to a prompt.
+    answered: bool,
+    /// Set when an attempt was refused before any answer: nothing the
+    /// caller can send will change the next one.
+    unanswerable: bool,
+    /// Set by the caller when its answers have run out.
+    answers_exhausted: bool,
     /// No new attempt before this.
     retry_at: Option<Instant>,
     /// greetd's last error description, kept across the cancel that follows
@@ -224,11 +242,17 @@ pub struct Conversation {
 }
 
 impl Conversation {
-    pub fn new(login: Login) -> Self {
+    /// A conversation allowing at most `max_attempts` attempts (at least 1).
+    pub fn new(login: Login, max_attempts: u32) -> Self {
         Self {
             login,
             state: State::Idle,
             failures: 0,
+            attempts: 0,
+            max_attempts: max_attempts.max(1),
+            answered: false,
+            unanswerable: false,
+            answers_exhausted: false,
             retry_at: None,
             message: String::new(),
         }
@@ -246,6 +270,16 @@ impl Conversation {
         {
             return Next::Wait(at);
         }
+        // After the wait, so the last refusal takes as long as any other.
+        if !self.may_retry() {
+            self.state = State::Failed;
+            return Next::Failed(Failure {
+                reason: Reason::Refused,
+                cancelled: true,
+            });
+        }
+        self.attempts = self.attempts.saturating_add(1);
+        self.answered = false;
         self.state = State::Cancelling(AfterCancel::Create);
         Next::Send(Request::CancelSession)
     }
@@ -255,6 +289,7 @@ impl Conversation {
         if self.state != State::Asking {
             return self.misuse("answer_sent without a prompt");
         }
+        self.answered = true;
         self.state = State::Authenticating;
         Next::Await
     }
@@ -298,6 +333,8 @@ impl Conversation {
                     // The only reset of the rate limit: a login succeeded.
                     self.failures = 0;
                     self.retry_at = None;
+                    self.attempts = 0;
+                    self.unanswerable = false;
                     Next::Started
                 }
                 Response::Error { description, .. } => {
@@ -361,6 +398,9 @@ impl Conversation {
                 ..
             } => {
                 self.failures = self.failures.saturating_add(1);
+                if !self.answered {
+                    self.unanswerable = true;
+                }
                 self.retry_at = Some(now.checked_add(retry_delay(self.failures)).unwrap_or(now));
                 self.state = State::Cancelling(AfterCancel::Reject);
                 Next::Send(Request::CancelSession)
@@ -403,7 +443,10 @@ impl Conversation {
             AfterCancel::Reject => {
                 self.state = State::Idle;
                 match self.retry_at {
-                    Some(locked_until) => Next::Rejected { locked_until },
+                    Some(locked_until) => Next::Rejected {
+                        locked_until,
+                        retry: self.may_retry(),
+                    },
                     None => self.misuse("a refusal with no retry time"),
                 }
             }
@@ -442,6 +485,24 @@ impl Conversation {
             reason: Reason::Misuse(why),
             cancelled: false,
         })
+    }
+
+    /// Whether another attempt may begin after a refusal.
+    fn may_retry(&self) -> bool {
+        !self.unanswerable && !self.answers_exhausted && self.attempts < self.max_attempts
+    }
+
+    /// The caller has no answer left to give: after the current refusal's
+    /// wait, [`Conversation::begin`] fails with [`Reason::Refused`] instead
+    /// of starting an attempt PAM would count as another failure.
+    pub fn out_of_answers(&mut self) {
+        self.answers_exhausted = true;
+    }
+
+    /// Whether `start_session` is in flight: if the connection breaks now,
+    /// greetd may or may not have scheduled the session.
+    pub fn start_pending(&self) -> bool {
+        self.state == State::Starting
     }
 
     /// The instant before which [`Conversation::begin`] will not start a new

@@ -22,20 +22,41 @@ fn the_shipped_scoot_entry_parses() {
 
 #[test]
 fn the_repository_entries_parse() {
-    // The scoot.desktop every package installs.
+    // The scoot.desktop each package installs. A missing file fails: a
+    // move or rename must update this list, never skip it.
     for path in [
         "../../packaging/arch/scoot/scoot.desktop",
-        "../../packaging/arch/scoot-git/scoot.desktop",
+        "../../packaging/deb/scoot.desktop",
+        "../../packaging/rpm/scoot.desktop",
     ] {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
-        let Ok(bytes) = fs::read(&path) else {
-            continue;
-        };
-        let (cmd, _) = parse("scoot", &bytes).expect("parses");
+        let bytes = fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let (cmd, env) = parse("scoot", &bytes).expect("parses");
+        assert_eq!(cmd.len(), 1, "{}", path.display());
         assert!(
             cmd[0].ends_with("scoot-session"),
             "{}: {cmd:?}",
             path.display()
+        );
+        assert_eq!(env[2], "XDG_CURRENT_DESKTOP=scoot", "{}", path.display());
+    }
+}
+
+#[test]
+fn a_doubled_percent_is_a_literal_percent() {
+    let (cmd, _) = parse("x", b"[Desktop Entry]\nExec=run --rate 50%% now\n").expect("parses");
+    assert_eq!(cmd, ["run --rate 50% now"]);
+    let (cmd, _) = parse("x", b"[Desktop Entry]\nExec=a%%%%b\n").expect("parses");
+    assert_eq!(cmd, ["a%%b"]);
+    for bad in [
+        &b"[Desktop Entry]\nExec=run %U\n"[..],
+        b"[Desktop Entry]\nExec=run %\n",
+        b"[Desktop Entry]\nExec=a%%%b\n",
+    ] {
+        assert!(
+            parse("x", bad).is_err(),
+            "{:?}",
+            String::from_utf8_lossy(bad)
         );
     }
 }

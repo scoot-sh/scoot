@@ -39,7 +39,7 @@ logs in again. To log in only once, use a wrapper script that runs
 ## Flags
 
 ```sh
-scootgreet login --user USER [--session NAME] [--answers-fd N]
+scootgreet login --user USER [--session NAME] [--answers-fd N] [--max-attempts N]
 scootgreet --help
 scootgreet --version
 ```
@@ -48,10 +48,11 @@ scootgreet --version
 |---|---|---|---|
 | `--user USER` | string | required | The account to log in. |
 | `--session NAME` | desktop-file id | `scoot` | The session to start: `wayland-sessions/NAME.desktop`, below. |
-| `--answers-fd N` | file descriptor | stdin | Read answers from descriptor N instead of stdin, e.g. `--answers-fd 3 3< answers`. |
+| `--answers-fd N` | file descriptor, 3 or more | stdin | Read answers from inherited descriptor N instead of stdin: a pipe, a socket or a file, e.g. `--answers-fd 3 3< answers`. |
+| `--max-attempts N` | 1 to 100 | `3` | Give up after N refused attempts. |
 
-A value can be attached (`--user=alice`) or follow the flag. Anything else
-is a usage error, exit 2.
+A value can be attached (`--user=alice`) or follow the flag. Anything else,
+including an argument that is not UTF-8, is a usage error, exit 2.
 
 ## Answers
 
@@ -61,10 +62,18 @@ is a usage error, exit 2.
   `error` messages take none; scootgreet prints them and goes on.
 - A line ends at a newline; one `\r` before it is dropped too. The last
   line needs no newline. Spaces are kept.
-- An answer is at most 1024 bytes of UTF-8.
-- Answers come from a pipe or a file. A terminal is refused, because
-  nothing would hide a password as it is typed: log in by hand with
-  `agreety` instead.
+- An answer is at most 1024 bytes of UTF-8, with no NUL byte. An answer
+  that breaks this cancels the login with exit 2 and names the line
+  number, never the answer: greetd would cut an answer at a NUL, so
+  `pw` followed by a NUL and more would be checked as `pw`.
+- Answers come from a pipe, a socket or a file. A terminal is refused,
+  because nothing would hide a password as it is typed: log in by hand
+  with `agreety` instead.
+- `--answers-fd` reads the descriptor it is given, from where it stands:
+  a file the parent has partly read continues at its offset, and a file
+  only root can open works when a privileged parent opens it and passes
+  the descriptor. The descriptor must be open, and 0, 1 and 2 are
+  refused (for stdin, leave out `--answers-fd`).
 - Answers are never taken on the command line, which every local user can
   read in `/proc/PID/cmdline`. A flag like `--password` is refused, and a
   stray word after the flags is refused without being echoed.
@@ -72,17 +81,37 @@ is a usage error, exit 2.
 ## After a wrong answer
 
 When greetd refuses a login, scootgreet prints
-`login incorrect; next attempt in N s`, waits, and starts again with the
-next lines of input. The wait is 1 s after the first refusal, then 2, 4, 8
-and 16 s, and stays at 16 s. It resets only after a successful login.
+`login incorrect; waiting N s` and waits. The wait is 1 s after the first
+refusal, then 2, 4, 8 and 16 s, and stays at 16 s. It resets only after a
+successful login. After the wait, scootgreet starts a new attempt with the
+next lines of input, unless:
 
-The message and the wait are the same for every refusal: a wrong password,
-an unknown user, or a locked account. scootgreet does not print greetd's
-reason or PAM's lockout messages, since they can show whether an account
-exists. PAM's own limits (`pam_faillock`) still apply on top.
+- the input has no answer left (end of a file, or a pipe or socket whose
+  writer has closed with nothing unread);
+- PAM refused the attempt without asking anything, as `pam_deny`, a
+  `requisite` `pam_succeed_if` or `pam_nologin`, or a `pam_faillock`
+  lockout checked before the password does: another attempt would be
+  refused the same way;
+- `--max-attempts` attempts were made.
 
-When the input runs out at a prompt, scootgreet cancels the login and exits
-1.
+Then it prints `login failed; no further attempt` and exits 1. It never
+starts an attempt it has no answer for, so a wrong password costs PAM
+exactly one failure. When the answers come from a pipe whose writer is
+still open, scootgreet cannot tell they have run out; it starts the next
+attempt, and if that prompt finds no answer it cancels and exits 1.
+
+The message and the wait are the same for every refusal, the last one
+included: a wrong password, an unknown user, or a locked account.
+scootgreet does not print greetd's reason, which names PAM's return code
+and can differ between an account that exists and one that does not. Whether
+PAM asks for a password at all before refusing is PAM's choice, and shows
+in the prompt lines.
+
+PAM's lockout messages are not shown either. scootgreet recognizes the
+wording of `pam_faillock` and `pam_tally2` in the C locale (greetd never
+sets a locale, so PAM modules speak English). Another module's lockout
+text, such as `pam_sss` or an LDAP module, would still be shown. PAM's own
+limits (`pam_faillock`) apply on top of scootgreet's wait.
 
 ## Sessions
 
@@ -98,37 +127,57 @@ command = "env XDG_DATA_DIRS=/opt/sessions scootgreet login --user alice --sessi
 user = "greeter"
 ```
 
+On NixOS, session entries are not under `/usr/share`. They are in
+`services.displayManager.sessionData.desktops`, and NixOS puts that
+directory's `share` on the greeter's `XDG_DATA_DIRS` whenever a session
+package is installed, which `programs.scoot.enable` does. So `--session
+scoot` finds the scoot entry with no setting. If your greeter's
+environment lacks it, name the directory in the command:
+
+```nix title="configuration.nix"
+services.greetd.settings.default_session.command =
+  "env XDG_DATA_DIRS=${config.services.displayManager.sessionData.desktops}/share "
+  + "scootgreet login --user alice < /etc/greetd/answers";
+```
+
 scootgreet reads the entry's `Exec`, `DesktopNames` and `Hidden` keys. The
 session starts with `XDG_SESSION_TYPE=wayland`,
 `XDG_SESSION_DESKTOP` (the first of `DesktopNames`, else NAME) and
-`XDG_CURRENT_DESKTOP` (`DesktopNames` joined with `:`, else NAME). An
-entry whose `Exec` uses field codes such as `%f` is refused.
+`XDG_CURRENT_DESKTOP` (`DesktopNames` joined with `:`, else NAME). `%%`
+in `Exec` is a literal `%`; an entry whose `Exec` uses a field code such
+as `%f` is refused.
 
 ## Exit status and output
 
 | Status | Meaning |
 |---|---|
 | 0 | greetd accepted the session; it starts when scootgreet exits. |
-| 1 | The login failed: refused with no answers left, greetd reported an error, or the connection broke. Nothing was started. |
-| 2 | A usage or setup error, before anything was sent to greetd. |
+| 1 | The login failed: refused with no further attempt, the input ran out at a prompt, greetd reported an error, or the connection broke before the session was requested. Nothing was started. |
+| 2 | A usage or setup error, or an unusable answer (too long, not UTF-8, a NUL byte). Nothing was started. |
+| 3 | The connection broke after scootgreet asked greetd to start the session. greetd may or may not start it: check for the session. |
 
-Everything goes to stderr, one line each, prefixed `scootgreet:`: each
-prompt's text (never the answer), PAM's `info` and `error` messages, each
-refusal, and the reason for a failure. Control characters in PAM's text
-are dropped and long messages cut at 512 bytes.
+Everything goes to stderr, one line per write, prefixed `scootgreet:`:
+each prompt's text (never the answer), PAM's `info` and `error` messages,
+each refusal, and the reason for a failure. Control characters and the
+Unicode bidirectional controls (U+202A to U+202E, U+2066 to U+2069) in
+PAM's text are dropped, and long messages are cut at 512 bytes.
 
 ## What it guarantees
 
 - **No session without a full login.** scootgreet asks greetd to start the
   session only after the last prompt is answered correctly. If scootgreet is
-  killed at any point before that, no session starts.
+  killed at any point before that, no session starts. Once it has asked,
+  greetd starts the session when scootgreet exits, even if the connection
+  then breaks (exit 3).
 - **No stale login left behind.** scootgreet cancels before every new
   attempt and after every error, and reconnects to cancel if the connection
   breaks mid-login. greetd 0.10.3 keeps an abandoned login until something
   cancels it, which would otherwise block the next one.
 - **Answers stay out of reach.** Answers live in buffers that are zeroed
-  after each use. The process is non-dumpable, so it leaves no core file and
-  other processes of the same user cannot read its memory.
+  after each use and on every error. The process is non-dumpable, so it
+  leaves no core file and other processes of the same user cannot read its
+  memory; if that cannot be set, scootgreet exits 2 before reading any
+  answer.
 
 ## Troubleshooting
 
@@ -141,20 +190,31 @@ as greetd's `default_session.command`, not from a shell.
 
 No `wayland-sessions/scoot.desktop` in the directories listed. Install
 scoot's package, which ships that entry, or point `XDG_DATA_DIRS` and
-`--session` at the entry you want.
+`--session` at the entry you want. On NixOS, see [Sessions](#sessions).
 
-> **Symptom:** `answers come from a pipe or a file, never a terminal`, exit 2.
+> **Symptom:** `answers come from a pipe, a socket or a file, never a terminal`, exit 2.
 
 stdin is a terminal. Redirect the answers from a file, or log in by hand
 with `agreety`.
+
+> **Symptom:** `--answers-fd 3: Bad file descriptor (os error 9)`, exit 2.
+
+Descriptor 3 is not open in scootgreet. greetd runs the command with
+`sh -c "exec …"`, so open it in the same command: `--answers-fd 3 3< answers`.
 
 > **Symptom:** `no answer left for the prompt`, exit 1.
 
 There were fewer lines than prompts. Count every prompt PAM asks, OTP
 included; the prompt lines in the output show which one had no answer.
 
-> **Symptom:** `login incorrect` repeats until the input runs out.
+> **Symptom:** `login incorrect`, then `login failed; no further attempt`, exit 1.
 
-The answers are wrong, the user does not exist, or the account is locked.
-scootgreet prints the same line for all three on purpose. Check the account
-with `sudo faillock --user alice` and the answers file's line order.
+The answers are wrong, the user does not exist, or the account is locked
+or barred by PAM. scootgreet prints the same lines for all of them on
+purpose. Check the account with `sudo faillock --user alice`, PAM's journal
+lines for greetd, and the answers file's line order.
+
+> **Symptom:** exit 3, `greetd may or may not start the session`.
+
+The connection to greetd broke right after scootgreet asked it to start the
+session. Check whether the session is running before logging in again.

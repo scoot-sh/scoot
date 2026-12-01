@@ -44,6 +44,9 @@ pub enum Pam {
     Info(&'static str),
     /// An `error` message.
     Error(&'static str),
+    /// A refusal with nothing asked (`auth requisite pam_deny.so`, a
+    /// `pam_faillock preauth` lockout): the attempt fails at this step.
+    Deny,
 }
 
 /// What PAM says when an answer is wrong, as greetd words it
@@ -154,6 +157,14 @@ impl FakeGreetd {
 
     pub fn responses(&self) -> Vec<Value> {
         self.lock().responses.clone()
+    }
+
+    /// How many `create_session`s greetd saw: PAM attempts started.
+    pub fn creates(&self) -> usize {
+        self.request_types()
+            .iter()
+            .filter(|t| *t == "create_session")
+            .count()
     }
 
     pub fn request_types(&self) -> Vec<String> {
@@ -274,6 +285,7 @@ fn handle(context: &mut Context, request: &Value) -> Option<Value> {
             let passed = match asked {
                 Pam::Secret(_, want) | Pam::Visible(_, want) => response.as_deref() == Some(want),
                 Pam::Info(_) | Pam::Error(_) => true,
+                Pam::Deny => false,
             };
             if !passed {
                 session.failed = Some(AUTH_ERR.to_owned());
@@ -323,12 +335,17 @@ fn question(context: &mut Context) -> Value {
     }
     match session.steps.pop_front() {
         None => json!({"type": "success"}),
+        Some(Pam::Deny) => {
+            session.failed = Some(AUTH_ERR.to_owned());
+            error("auth_error", AUTH_ERR)
+        }
         Some(step) => {
             let (kind, text) = match &step {
                 Pam::Secret(text, _) => ("secret", *text),
                 Pam::Visible(text, _) => ("visible", *text),
                 Pam::Info(text) => ("info", *text),
                 Pam::Error(text) => ("error", *text),
+                Pam::Deny => unreachable!("handled above"),
             };
             session.asked = Some(step);
             json!({"type": "auth_message", "auth_message_type": kind, "auth_message": text})

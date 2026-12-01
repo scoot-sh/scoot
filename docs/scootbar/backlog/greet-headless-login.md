@@ -41,6 +41,9 @@ On a real greetd 0.10.3 on the dev VM:
 
 Also: a fuzz target on frames, and a test that no answer appears in `/proc/PID/cmdline`.
 
+The dev-VM half moved to [`greet-nixos`](greet-nixos.md)'s acceptance: no VM was reachable when
+this ticket was implemented (PR #1043), which verified on a real greetd 0.10.3 in a container instead.
+
 ## Evidence the review needs
 
 - The standard set re-run by the reviewer: `cargo nextest run -p scootgreet`, clippy, fmt and

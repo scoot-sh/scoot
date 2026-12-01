@@ -36,7 +36,7 @@ enum Step {
     Ask(bool, String),
     Notice(bool, String),
     Await,
-    Rejected(Instant),
+    Rejected(Instant, bool),
     Wait(Instant),
     Started,
     Failed(String, bool),
@@ -51,7 +51,10 @@ fn step(next: Next<'_>) -> Step {
         Next::Ask { echo, prompt } => Step::Ask(echo, prompt.into()),
         Next::Notice { error, text } => Step::Notice(error, text.into()),
         Next::Await => Step::Await,
-        Next::Rejected { locked_until } => Step::Rejected(locked_until),
+        Next::Rejected {
+            locked_until,
+            retry,
+        } => Step::Rejected(locked_until, retry),
         Next::Wait(at) => Step::Wait(at),
         Next::Started => Step::Started,
         Next::Failed(Failure { reason, cancelled }) => {
@@ -63,7 +66,7 @@ fn step(next: Next<'_>) -> Step {
 #[test]
 fn a_password_login_cancels_first_then_creates_answers_and_starts() {
     let now = Instant::now();
-    let mut c = Conversation::new(login());
+    let mut c = Conversation::new(login(), 100);
     assert_eq!(step(c.begin(now)), Step::Cancel);
     assert_eq!(
         step(c.on_response(&success(), now)),
@@ -87,7 +90,7 @@ fn a_password_login_cancels_first_then_creates_answers_and_starts() {
 fn no_prompt_at_all_still_starts() {
     // pam_permit: create_session answers success at once.
     let now = Instant::now();
-    let mut c = Conversation::new(login());
+    let mut c = Conversation::new(login(), 100);
     c.begin(now);
     c.on_response(&success(), now);
     assert_eq!(step(c.on_response(&success(), now)), Step::Start);
@@ -96,7 +99,7 @@ fn no_prompt_at_all_still_starts() {
 #[test]
 fn visible_then_secret_then_otp_with_info_between() {
     let now = Instant::now();
-    let mut c = Conversation::new(login());
+    let mut c = Conversation::new(login(), 100);
     c.begin(now);
     c.on_response(&success(), now);
     assert_eq!(
@@ -130,7 +133,7 @@ fn visible_then_secret_then_otp_with_info_between() {
 #[test]
 fn a_password_change_asks_three_secrets() {
     let now = Instant::now();
-    let mut c = Conversation::new(login());
+    let mut c = Conversation::new(login(), 100);
     c.begin(now);
     c.on_response(&success(), now);
     for text in [
@@ -150,7 +153,7 @@ fn a_password_change_asks_three_secrets() {
 #[test]
 fn an_auth_error_cancels_then_rejects_then_waits_then_cancels_again() {
     let t0 = Instant::now();
-    let mut c = Conversation::new(login());
+    let mut c = Conversation::new(login(), 100);
     c.begin(t0);
     c.on_response(&success(), t0);
     c.on_response(&prompt(MessageKind::Secret, "Password: "), t0);
@@ -162,7 +165,7 @@ fn an_auth_error_cancels_then_rejects_then_waits_then_cancels_again() {
     );
     assert_eq!(
         step(c.on_response(&success(), t0)),
-        Step::Rejected(t0 + RETRY_BASE)
+        Step::Rejected(t0 + RETRY_BASE, true)
     );
     assert_eq!(c.failures(), 1);
     // Too soon: wait, and nothing is sent.
@@ -197,7 +200,7 @@ fn the_retry_delay_doubles_to_its_cap() {
 #[test]
 fn repeated_refusals_wait_longer_each_time_on_an_injected_clock() {
     let mut now = Instant::now();
-    let mut c = Conversation::new(login());
+    let mut c = Conversation::new(login(), 100);
     for failure in 1..=7u32 {
         loop {
             match step(c.begin(now)) {
@@ -213,7 +216,7 @@ fn repeated_refusals_wait_longer_each_time_on_an_injected_clock() {
         let refused_at = now;
         assert!(matches!(
             step(c.on_response(&success(), now)),
-            Step::Rejected(_)
+            Step::Rejected(..)
         ));
         assert_eq!(c.failures(), failure);
         assert_eq!(
@@ -226,7 +229,7 @@ fn repeated_refusals_wait_longer_each_time_on_an_injected_clock() {
 #[test]
 fn a_fatal_error_cancels_then_fails_with_greetds_text() {
     let now = Instant::now();
-    let mut c = Conversation::new(login());
+    let mut c = Conversation::new(login(), 100);
     c.begin(now);
     c.on_response(&success(), now);
     assert_eq!(
@@ -249,7 +252,7 @@ fn a_cancel_answered_with_an_error_still_counts_as_cancelled() {
         "unable to send message: Connection refused (os error 111)",
     );
     let t0 = Instant::now();
-    let mut c = Conversation::new(login());
+    let mut c = Conversation::new(login(), 100);
     c.begin(t0);
     c.on_response(&success(), t0);
     c.on_response(&prompt(MessageKind::Secret, "Password: "), t0);
@@ -263,7 +266,7 @@ fn a_cancel_answered_with_an_error_still_counts_as_cancelled() {
     );
     assert_eq!(
         step(c.on_response(&refused, t0)),
-        Step::Rejected(t0 + RETRY_BASE),
+        Step::Rejected(t0 + RETRY_BASE, true),
         "a refusal, not a failure"
     );
     let t1 = t0 + RETRY_BASE;
@@ -279,7 +282,7 @@ fn a_cancel_greetd_truly_refuses_still_ends_the_login() {
     // If a cancel error ever meant "still configured", the create after it
     // fails, and that error ends the login: no loop.
     let now = Instant::now();
-    let mut c = Conversation::new(login());
+    let mut c = Conversation::new(login(), 100);
     c.begin(now);
     assert_eq!(
         step(c.on_response(&error(ErrorType::Error, "nope"), now)),
@@ -304,7 +307,7 @@ fn a_cancel_greetd_truly_refuses_still_ends_the_login() {
 #[test]
 fn an_unknown_error_type_is_fatal_not_a_retry() {
     let now = Instant::now();
-    let mut c = Conversation::new(login());
+    let mut c = Conversation::new(login(), 100);
     c.begin(now);
     c.on_response(&success(), now);
     assert_eq!(
@@ -321,7 +324,7 @@ fn an_unknown_error_type_is_fatal_not_a_retry() {
 #[test]
 fn an_unknown_prompt_kind_is_cancelled_never_answered() {
     let now = Instant::now();
-    let mut c = Conversation::new(login());
+    let mut c = Conversation::new(login(), 100);
     c.begin(now);
     c.on_response(&success(), now);
     assert_eq!(
@@ -337,7 +340,7 @@ fn an_unknown_prompt_kind_is_cancelled_never_answered() {
 #[test]
 fn a_start_failure_cancels_then_fails() {
     let now = Instant::now();
-    let mut c = Conversation::new(login());
+    let mut c = Conversation::new(login(), 100);
     c.begin(now);
     c.on_response(&success(), now);
     c.on_response(&success(), now);
@@ -354,7 +357,7 @@ fn a_start_failure_cancels_then_fails() {
 #[test]
 fn abort_at_a_prompt_cancels_first() {
     let now = Instant::now();
-    let mut c = Conversation::new(login());
+    let mut c = Conversation::new(login(), 100);
     c.begin(now);
     c.on_response(&success(), now);
     c.on_response(&prompt(MessageKind::Secret, "Password: "), now);
@@ -367,24 +370,24 @@ fn abort_at_a_prompt_cancels_first() {
 
 #[test]
 fn abort_when_idle_needs_no_cancel() {
-    let mut c = Conversation::new(login());
+    let mut c = Conversation::new(login(), 100);
     assert_eq!(step(c.abort()), Step::Failed("Aborted".into(), true));
 }
 
 #[test]
 fn misuse_fails_without_panicking_and_asks_for_cleanup() {
     let now = Instant::now();
-    let mut c = Conversation::new(login());
+    let mut c = Conversation::new(login(), 100);
     assert_eq!(
         step(c.answer_sent()),
         Step::Failed("Misuse(\"answer_sent without a prompt\")".into(), false)
     );
-    let mut c = Conversation::new(login());
+    let mut c = Conversation::new(login(), 100);
     assert!(matches!(step(c.acknowledged()), Step::Failed(_, false)));
-    let mut c = Conversation::new(login());
+    let mut c = Conversation::new(login(), 100);
     c.begin(now);
     assert!(matches!(step(c.begin(now)), Step::Failed(_, false)));
-    let mut c = Conversation::new(login());
+    let mut c = Conversation::new(login(), 100);
     c.begin(now);
     assert!(matches!(step(c.abort()), Step::Failed(_, false)));
 }
@@ -392,7 +395,7 @@ fn misuse_fails_without_panicking_and_asks_for_cleanup() {
 #[test]
 fn a_response_with_nothing_asked_is_a_protocol_failure() {
     let now = Instant::now();
-    let mut c = Conversation::new(login());
+    let mut c = Conversation::new(login(), 100);
     assert_eq!(
         step(c.on_response(&success(), now)),
         Step::Failed(
@@ -401,7 +404,7 @@ fn a_response_with_nothing_asked_is_a_protocol_failure() {
         )
     );
     // Nor while a prompt waits for the caller.
-    let mut c = Conversation::new(login());
+    let mut c = Conversation::new(login(), 100);
     c.begin(now);
     c.on_response(&success(), now);
     c.on_response(&prompt(MessageKind::Secret, "Password: "), now);
@@ -414,7 +417,7 @@ fn a_response_with_nothing_asked_is_a_protocol_failure() {
 #[test]
 fn nothing_follows_started() {
     let now = Instant::now();
-    let mut c = Conversation::new(login());
+    let mut c = Conversation::new(login(), 100);
     c.begin(now);
     c.on_response(&success(), now);
     c.on_response(&success(), now);
@@ -459,7 +462,7 @@ enum Sent {
 /// invariants after every step. Returns whether it reached `Started`.
 fn drive_checked(responses: &[usize], table: &[Response]) -> bool {
     let mut now = Instant::now();
-    let mut c = Conversation::new(login());
+    let mut c = Conversation::new(login(), 100);
     let mut sent: Vec<(Sent, Option<usize>)> = Vec::new();
     let mut next = step(c.begin(now));
     let mut feed = responses.iter();
@@ -485,7 +488,7 @@ fn drive_checked(responses: &[usize], table: &[Response]) -> bool {
             }
             Step::Ask(..) => next = step(c.answer_sent()),
             Step::Notice(..) => next = step(c.acknowledged()),
-            Step::Rejected(_) => next = step(c.begin(now)),
+            Step::Rejected(..) => next = step(c.begin(now)),
             Step::Wait(at) => {
                 now = at;
                 next = step(c.begin(now));
@@ -581,13 +584,13 @@ fn every_refusal_looks_the_same_whatever_pam_said() {
         "pam_authenticate: MAXTRIES",
     ] {
         let t0 = Instant::now();
-        let mut c = Conversation::new(login());
+        let mut c = Conversation::new(login(), 100);
         c.begin(t0);
         c.on_response(&success(), t0);
         c.on_response(&prompt(MessageKind::Secret, "Password: "), t0);
         c.answer_sent();
         c.on_response(&error(ErrorType::AuthError, description), t0);
-        let Next::Rejected { locked_until } = c.on_response(&success(), t0) else {
+        let Next::Rejected { locked_until, .. } = c.on_response(&success(), t0) else {
             panic!("refused");
         };
         seen.push(locked_until - t0);
@@ -598,7 +601,7 @@ fn every_refusal_looks_the_same_whatever_pam_said() {
 #[test]
 fn lockout_wording_is_acknowledged_and_never_surfaced() {
     let now = Instant::now();
-    let mut c = Conversation::new(login());
+    let mut c = Conversation::new(login(), 100);
     c.begin(now);
     c.on_response(&success(), now);
     for text in [
@@ -642,7 +645,7 @@ fn lockout_phrases_match_without_case_and_nothing_else() {
 #[test]
 fn locked_until_is_the_refusal_time_plus_the_delay_and_resets_on_success() {
     let t0 = Instant::now();
-    let mut c = Conversation::new(login());
+    let mut c = Conversation::new(login(), 100);
     assert_eq!(c.locked_until(t0), None);
     c.begin(t0);
     c.on_response(&success(), t0);
@@ -659,4 +662,92 @@ fn locked_until_is_the_refusal_time_plus_the_delay_and_resets_on_success() {
     assert_eq!(step(c.on_response(&success(), t1)), Step::Started);
     assert_eq!(c.failures(), 0, "a successful login resets the count");
     assert_eq!(c.locked_until(t1), None);
+}
+
+fn refuse(c: &mut Conversation, now: Instant, prompted: bool) -> Step {
+    c.on_response(&success(), now);
+    if prompted {
+        c.on_response(&prompt(MessageKind::Secret, "Password: "), now);
+        c.answer_sent();
+    }
+    c.on_response(&error(ErrorType::AuthError, "x"), now);
+    step(c.on_response(&success(), now))
+}
+
+#[test]
+fn a_refusal_without_an_answer_ends_after_the_wait() {
+    let t0 = Instant::now();
+    let mut c = Conversation::new(login(), 3);
+    c.begin(t0);
+    assert_eq!(
+        (refuse(&mut c, t0, false)),
+        Step::Rejected(t0 + RETRY_BASE, false)
+    );
+    assert_eq!(
+        step(c.begin(t0)),
+        Step::Wait(t0 + RETRY_BASE),
+        "the wait first"
+    );
+    assert_eq!(
+        step(c.begin(t0 + RETRY_BASE)),
+        Step::Failed("Refused".into(), true)
+    );
+}
+
+#[test]
+fn the_cap_counts_attempts_and_ends_after_the_wait() {
+    let mut now = Instant::now();
+    let mut c = Conversation::new(login(), 2);
+    assert_eq!(step(c.begin(now)), Step::Cancel);
+    assert_eq!(
+        (refuse(&mut c, now, true)),
+        Step::Rejected(now + RETRY_BASE, true)
+    );
+    now += RETRY_BASE;
+    assert_eq!(step(c.begin(now)), Step::Cancel);
+    assert_eq!(
+        (refuse(&mut c, now, true)),
+        Step::Rejected(now + retry_delay(2), false)
+    );
+    assert!(matches!(step(c.begin(now)), Step::Wait(_)));
+    now += retry_delay(2);
+    assert_eq!(step(c.begin(now)), Step::Failed("Refused".into(), true));
+}
+
+#[test]
+fn out_of_answers_stops_after_the_wait() {
+    let t0 = Instant::now();
+    let mut c = Conversation::new(login(), 3);
+    c.begin(t0);
+    assert_eq!(
+        (refuse(&mut c, t0, true)),
+        Step::Rejected(t0 + RETRY_BASE, true)
+    );
+    c.out_of_answers();
+    assert!(matches!(step(c.begin(t0)), Step::Wait(_)));
+    assert_eq!(
+        step(c.begin(t0 + RETRY_BASE)),
+        Step::Failed("Refused".into(), true)
+    );
+}
+
+#[test]
+fn a_cap_of_zero_still_allows_one_attempt() {
+    let now = Instant::now();
+    let mut c = Conversation::new(login(), 0);
+    assert_eq!(step(c.begin(now)), Step::Cancel);
+}
+
+#[test]
+fn start_pending_is_true_only_while_start_session_is_in_flight() {
+    let now = Instant::now();
+    let mut c = Conversation::new(login(), 3);
+    assert!(!c.start_pending());
+    c.begin(now);
+    c.on_response(&success(), now);
+    assert!(!c.start_pending());
+    c.on_response(&success(), now);
+    assert!(c.start_pending());
+    c.on_response(&success(), now);
+    assert!(!c.start_pending());
 }

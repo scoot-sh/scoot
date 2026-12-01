@@ -452,8 +452,12 @@ If it is ever built, it is opt-in (`programs.scoot.greeter.host = "scoot"`).
     `unsafe fn` (`src/mm/mmap.rs:312` in 1.1.5), so the region is a new type in `scootbg-mem`,
     the family's one audited `unsafe` crate. It sits **behind a `locked` feature that is off by
     default**, so scootbg's release-gated binary never builds it, and the PR that adds it updates
-    the crate's description, which today speaks of wallpaper buffers only. scootgreet keeps
-    `forbid(unsafe_code)`.
+    the crate's description, which today speaks of wallpaper buffers only. scootgreet is
+    `deny(unsafe_code)` with one `#[allow(unsafe_code)]` function, `src/fd.rs`, which adopts the
+    descriptor `--answers-fd` names (`greet-headless-login`, security review): reopening
+    `/proc/self/fd/N`, the safe route, fails on a socket, restarts a file at offset 0, and rechecks
+    permissions as the greeter's uid, so a root-only file a privileged parent opened is refused.
+    No other `unsafe` enters the crate; the locked page stays in `scootbg-mem`.
     **Not `mlockall(MCL_FUTURE)`**, although rustix offers it safely (`mmap.rs:408`): under an
     unprivileged `RLIMIT_MEMLOCK` of 8 MiB, with an 8 MB RSS budget, it would turn ordinary
     allocations into failures, which means an abort at the login screen. (greetd itself
@@ -480,6 +484,16 @@ If it is ever built, it is opt-in (`programs.scoot.greeter.host = "scoot"`).
   %u failed logins.", "(%d minutes left to unlock)") exist only for an account it tracks, so the
   conversation acknowledges them to greetd and never surfaces them (`is_lockout_message`); the
   screen shows its own "locked until T" instead. The lab mock records the same rule.
+- **Attempts end.** An attempt PAM refuses without asking anything (`pam_deny`, a `requisite`
+  `pam_succeed_if` or `pam_nologin`, a `pam_faillock preauth` lockout) is the last one: another
+  would be refused the same way, and the first headless build looped on it forever. A cap
+  (`--max-attempts`, default 3) bounds the rest, and the headless login never starts an attempt
+  it has no answer for (EOF seen, a file at its end, a pipe hung up with nothing unread), so a
+  wrong password costs PAM exactly one failure. Every last refusal still waits out the backoff
+  and prints the same lines, so how a login ended says nothing about the account. Whether PAM
+  prompts before refusing is the PAM stack's to make uniform, not the greeter's.
+- **An answer with a NUL is refused** (exit 2, the line number, never the text): greetd hands
+  answers to PAM as C strings, so `pw` + NUL + anything would be checked as `pw`.
 - The greeter disables input while a request is in flight.
 - Untrusted text: GECOS names, session names and PAM messages are bounded and stripped of control
   characters. No markup is interpreted anywhere.
@@ -628,7 +642,8 @@ So:
 
 ## Architecture and what the shared crate must offer
 
-`crates/scootgreet`, a binary, `#![forbid(unsafe_code)]`, single thread.
+`crates/scootgreet`, a binary, `#![deny(unsafe_code)]` with one allowed function (`src/fd.rs`,
+Security model), single thread.
 
 ```
 src/main.rs, cli.rs, config.rs (+tests; built-in defaults on any error)

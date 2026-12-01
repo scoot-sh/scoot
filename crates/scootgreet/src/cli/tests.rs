@@ -20,7 +20,8 @@ fn login_takes_user_session_and_answers_fd() {
         Ok(Command::Login(LoginArgs {
             user: "alice".into(),
             session: None,
-            answers_fd: None
+            answers_fd: None,
+            max_attempts: DEFAULT_ATTEMPTS
         }))
     );
     assert_eq!(
@@ -28,7 +29,8 @@ fn login_takes_user_session_and_answers_fd() {
         Ok(Command::Login(LoginArgs {
             user: "bob".into(),
             session: Some("gnome".into()),
-            answers_fd: Some(3)
+            answers_fd: Some(3),
+            max_attempts: DEFAULT_ATTEMPTS
         }))
     );
 }
@@ -67,7 +69,8 @@ fn usage_errors() {
         Ok(Command::Login(LoginArgs {
             user: "a".into(),
             session: None,
-            answers_fd: Some(2147483647)
+            answers_fd: Some(2147483647),
+            max_attempts: DEFAULT_ATTEMPTS
         }))
     );
 }

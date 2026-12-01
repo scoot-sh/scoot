@@ -6,9 +6,11 @@
 //! supervisor build on the same client. The design is
 //! `dev/design/scootgreet.md`.
 //!
-//! No `unsafe` here, and nothing links past what `std` links.
+//! One `unsafe` function (`fd::adopt_raw`, which takes ownership of the
+//! descriptor `--answers-fd` names), and nothing links past what `std`
+//! links.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 // greetd, PAM and `PR_SET_DUMPABLE` are Linux's: the macOS CI job leaves
 // this crate out, and this says why if a build there tries.
@@ -17,6 +19,7 @@ compile_error!("scootgreet is Linux-only: it is a greetd greeter");
 
 mod answers;
 mod cli;
+mod fd;
 mod greetd;
 mod login;
 mod session;
@@ -24,12 +27,11 @@ mod session;
 use scoot_rt::print::{print, warn};
 
 fn main() {
-    let argv: Vec<String> = std::env::args().collect();
-    std::process::exit(run(&argv));
+    std::process::exit(run(std::env::args_os().collect()));
 }
 
-fn run(argv: &[String]) -> i32 {
-    match cli::parse(argv) {
+fn run(argv: Vec<std::ffi::OsString>) -> i32 {
+    match cli::parse_os(argv) {
         Ok(cli::Command::Help) => exit_status(print(cli::HELP)),
         Ok(cli::Command::Version) => exit_status(print(concat!(
             "scootgreet ",
