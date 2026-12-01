@@ -83,9 +83,10 @@ describe("grooves params", () => {
   })
   it("are in the JSON Schema, allowed only under program grooves", () => {
     const branch = (sceneJsonSchema() as { properties: { layers: { items: { oneOf: { properties: { type: { const: string } }; allOf?: { if: unknown; else: { properties: Record<string, boolean> } }[] }[] } } } }).properties.layers.items.oneOf.find((b) => b.properties.type.const === "shader")!
-    expect(branch.allOf).toHaveLength(1)
-    expect(branch.allOf![0]!.if).toEqual({ required: ["program"], properties: { program: { enum: ["grooves"] } } })
-    expect(Object.keys(branch.allOf![0]!.else.properties).sort()).toEqual([...GROOVES_KEYS].sort())
+    // One condition per program with params of its own (grooves, sea).
+    const only = branch.allOf!.filter((c) => JSON.stringify(c.if) === JSON.stringify({ required: ["program"], properties: { program: { enum: ["grooves"] } } }))
+    expect(only).toHaveLength(1)
+    expect(Object.keys(only[0]!.else.properties).sort()).toEqual([...GROOVES_KEYS].sort())
   })
   it("are described for an agent: the program's params, its example, the subject condition", () => {
     const c = describeCatalog()

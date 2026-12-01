@@ -757,6 +757,9 @@ up under it on its own (`sunX` and `sunY` default to that layer).
 - **`haze`** (0 to 1, default 0.5): how far toward the horizon the water
   fades into the sky low (tinted with the glint under the sun).
 
+`swell`, `glint`, `shininess` and `haze` belong to `sea` alone: another
+program refuses them.
+
 The path is narrow near the horizon and spreads toward you, as on real
 water: a low sun gives a long column, a high one a pool of sparks near the
 bottom. The detail is fixed in design px, so a 1080p, 2560 and 4K bake

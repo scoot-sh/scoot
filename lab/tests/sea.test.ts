@@ -9,7 +9,7 @@ import { composition, defaultGeometry, renderSpec } from "../src/wallpaper/rende
 import { describeCatalog, LIMITS, rasterCost, specHash, validateSpec } from "../src/wallpaper/spec"
 import { jobKey, type ShaderJob } from "../src/wallpaper/gl/jobs"
 import { HORIZON_MIN, shaderBand, shaderEvals } from "../src/wallpaper/gl/prims"
-import { fragmentSource, PROGRAM_DEFS, PROGRAM_EVALS, PROGRAM_HELP, PROGRAMS } from "../src/wallpaper/gl/programs"
+import { fragmentSource, PROGRAM_DEFS, PROGRAM_EVALS, PROGRAM_HELP, PROGRAM_PARAMS, PROGRAMS } from "../src/wallpaper/gl/programs"
 import { sceneByName } from "../src/wallpaper/library"
 
 const dark = derivePalette({ background: "#141615", foreground: "#f1efea", accent: "#fd8c60", polarity: "dark" })
@@ -76,12 +76,20 @@ describe("validating a sea", () => {
     expect(errorsOf(sea({ swell: "1" }))).toEqual(["layers[0].swell: must be a finite number"])
     for (const ok of [{ swell: 0 }, { swell: 3 }, { glint: 0 }, { shininess: 20 }, { shininess: 3000 }, { haze: 0 }, { haze: 1 }]) expect(errorsOf(sea(ok)), JSON.stringify(ok)).toEqual([])
   })
-  it("fills the defaults and keeps a shader scene's hash when they are left out", () => {
+  it("fills the defaults, only for a sea, and keeps every other shader's hash", () => {
     expect(spec([sea()]).layers[0]).toMatchObject({ swell: 1, glint: 0.7, shininess: 400, haze: 0.5 })
-    // A scene from before these params hashes as it did (gl-enablers.test.ts pins the bare shader).
-    expect(specHash({ version: 1, layers: [{ type: "shader", swell: 1, glint: 0.7, shininess: 400, haze: 0.5 }] })).toBe("030f67a0")
+    // The sea's params exist only under program sea: another program refuses
+    // them and never gets them filled, so its scene keeps its hash
+    // (gl-enablers.test.ts pins the bare shader).
+    expect(spec([{ type: "shader" }]).layers[0]).not.toHaveProperty("swell")
+    // Nor does its job carry them, so its bitmap's key stays as it was.
+    for (const k of ["swell", "glint", "shininess", "haze"]) expect(job([{ type: "shader" }]), k).not.toHaveProperty(k)
+    expect(job([sea()])).toMatchObject({ swell: 1, glint: 0.7, shininess: 400, haze: 0.5 })
+    for (const k of ["swell", "glint", "shininess", "haze"]) expect(errorsOf({ type: "shader", [k]: 0.5 }).join(), k).toMatch(new RegExp(`layers\\[0\\]\\.${k}: .*sea`))
+    // A sea that spells out its defaults is the sea that leaves them out.
+    expect(specHash(minimal([sea({ swell: 1, glint: 0.7, shininess: 400, haze: 0.5 })]))).toBe(specHash(minimal([sea()])))
     for (const change of [{ swell: 0.5 }, { glint: 0 }, { shininess: 900 }, { haze: 0.2 }])
-      expect(specHash({ version: 1, layers: [{ type: "shader", ...change }] }), JSON.stringify(change)).not.toBe("030f67a0")
+      expect(specHash(minimal([sea(change)])), JSON.stringify(change)).not.toBe(specHash(minimal([sea()])))
   })
   it("ties the band bound to the validator's highest horizon", () => {
     expect(HORIZON_MIN).toBe(0.3)
@@ -136,7 +144,9 @@ describe("what a sea costs", () => {
     expect(validateSpec(minimal([{ type: "sky" }, LOW_SUN, worst, { type: "water", mirror: 0.5 }], HORIZON_MIN)).raster).toBeGreaterThan(validateSpec(minimal([{ type: "sky" }, LOW_SUN, worst])).raster)
   })
   it("is listed for agents with its evaluations", () => {
-    expect(describeCatalog().programs.sea).toEqual({ help: PROGRAM_HELP.sea, evals: PROGRAM_EVALS.sea })
+    const listed = describeCatalog().programs.sea as { help: string; evals: object; params: readonly string[]; example: object }
+    expect(listed).toMatchObject({ help: PROGRAM_HELP.sea, evals: PROGRAM_EVALS.sea, params: PROGRAM_PARAMS.sea })
+    expect(validateSpec(minimal([listed.example])).errors).toEqual([])
     const shader = describeCatalog().primitives.find((p) => p.type === "shader")!
     for (const k of ["swell", "glint", "shininess", "haze"]) expect(shader.params[k]?.help, k).toMatch(/^sea: /)
   })
