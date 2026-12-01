@@ -34,6 +34,9 @@
 //! outside the panel: both close it. A leave with the pointer over the panel
 //! (a locker taking the keyboard) keeps it open.
 
+#[cfg(test)]
+mod tests;
+
 use std::os::fd::BorrowedFd;
 use std::time::{Duration, Instant};
 
@@ -312,7 +315,7 @@ impl Surface {
         }
     }
 
-    /// The margins the panel was opened with: top, right, bottom, left.
+    /// The margins the panel is at: top, right, bottom, left.
     pub fn margins(&self) -> [u32; 4] {
         margins(&self.app.spec)
     }
@@ -323,7 +326,30 @@ impl Surface {
         if self.app.spec.pad == pad {
             return;
         }
+        let before = edge_margin(&self.app.spec);
         self.app.spec.pad = pad;
+        self.remargin(before);
+    }
+
+    /// A new configured margin (a reload): the margins follow, applied
+    /// with the next commit. Whether it changed.
+    pub fn set_margin(&mut self, margin: u32) -> bool {
+        if self.app.spec.margin == margin {
+            return false;
+        }
+        let before = edge_margin(&self.app.spec);
+        self.app.spec.margin = margin;
+        self.remargin(before);
+        true
+    }
+
+    /// Sends the spec's margins, and moves the free height the probe found
+    /// by what the edge's margin moved from `before` (the probe measured
+    /// it below that margin), so the panel stays inside the free area
+    /// without probing again.
+    fn remargin(&mut self, before: u32) {
+        let after = edge_margin(&self.app.spec);
+        self.app.available = moved_available(self.app.available, before, after);
         if let Some(live) = self.app.live.as_ref() {
             live.set_margin(margins(&self.app.spec));
         }
@@ -625,6 +651,28 @@ fn margins(spec: &Spec) -> [u32; 4] {
         Side::Left => (0, s.saturating_sub(pad.left)),
     };
     [top, right, bottom, left]
+}
+
+/// The probed free height once the edge's margin moved from `before` to
+/// `after`: 0 (unknown, nothing caps) stays 0, and a known height never
+/// falls to 0, which would read as unknown.
+fn moved_available(available: u32, before: u32, after: u32) -> u32 {
+    if available == 0 {
+        return 0;
+    }
+    available
+        .saturating_add(before)
+        .saturating_sub(after)
+        .max(1)
+}
+
+/// The margin on the panel's edge (the bar's), as sent.
+fn edge_margin(spec: &Spec) -> u32 {
+    let [top, _, bottom, _] = margins(spec);
+    match spec.edge {
+        Edge::Top => top,
+        Edge::Bottom => bottom,
+    }
 }
 
 /// The panel's anchor once sized: its edge and its side.

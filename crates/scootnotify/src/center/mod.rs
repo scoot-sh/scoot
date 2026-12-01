@@ -356,6 +356,10 @@ impl Center {
         self.config = config.clone();
         self.look_revision = self.look_revision.wrapping_add(1);
         if let Some(open) = self.open.as_mut() {
+            // The margin moves the open panel too (the side margin under
+            // the bell follows at the next refresh's `place`).
+            open.spec.margin = config.margin();
+            open.surface.set_margin(open.spec.margin);
             open.built = None;
             open.dirty = true;
             open.motion.clear();
