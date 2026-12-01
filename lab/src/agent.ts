@@ -35,6 +35,8 @@ import { PREVIEW } from "./critique/picture"
 import { clip } from "./clip"
 import { lookFromImage } from "./look-from-image"
 import { clearPhoto, photoFromUrl } from "./photo/photo"
+import { nextLock, type LockOptions } from "./scene/lock/options"
+import { LOCK_STATES, LOCK_VARIANTS } from "./scene/lock/layout"
 
 export const agent = createAgent()
 
@@ -210,6 +212,23 @@ export const lab = {
     if (opts.focus !== undefined) state.center.focus = opts.focus
     if (opts.open !== undefined) state.surfaces.center = !!opts.open
     return { ok: true }
+  },
+  /**
+   * scootlock's lock screen mock: open it (the `lock` surface), pick the
+   * layout variant ("editorial", the default, which falls back to "hero" on a narrow output or a centred subject; "hero"; "card"; "column"), the
+   * field's state (idle, typing, checking, failed, lockout, disabled) and
+   * props (chars, message, caps, layout, lockoutSeconds, checkingMs), and which output
+   * shows ("focused": the one with the field; "other": backdrop, clock and
+   * date). Drawn in aspirational mode; native mode shows the swaylock lock
+   * that ships today. Refused input changes nothing.
+   */
+  setLock(opts: LockOptions) {
+    const r = nextLock(state.lock, opts)
+    if (!r.ok) return r
+    Object.assign(state.lock, r.lock)
+    if (r.open !== undefined) state.surfaces.lock = r.open
+    // The variant drawn (after editorial's fallback) is the lock's data-lock-variant once it renders.
+    return { ok: true, lock: { ...state.lock, open: state.surfaces.lock }, drawn: state.fidelity === "aspirational" ? "scootlock" : "swaylock" }
   },
   /** Fan the deck direction out (as the pointer on it does), or collapse it. */
   setNotifyFan(on: boolean) {
@@ -473,6 +492,29 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   { name: "lab_list_scenes", description: "Every scene to start from: each look's own and the library's, with titles and whether it has a shader or terrain3d layer (gl: needs WebGL2; webgl says whether this page has it).", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.listScenes() },
   { name: "lab_describe_tokens", description: "Every settable token path for lab_set_tokens: look leaves, apps.<app>.<key>, lab.* gap tokens and desktop.* config, each with its type, range or options and fallback; the palette roles and what each falls back to; the fonts the lab bundles.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.describeTokens() },
   { name: "lab_scene", description: "Drive the scene: focus-left, focus-right, or workspace with index (0 hero: terminal, music, browser; 1 files, chat, editor; 2 calm; 3 dense).", inputSchema: { type: "object", properties: { action: { enum: ["focus-left", "focus-right", "workspace"] }, index: { type: "integer" } }, required: ["action"] }, run: (i) => lab.scene(i.action as "workspace", (i.index as number) ?? 0) },
+  {
+    name: "lab_set_lock",
+    description:
+      "The lock screen mock (scootlock): open it and set the variant (editorial, the default, falls back to hero on a narrow output or a centred wallpaper subject; hero; card; column), the password field's state and props, and which output shows (focused: with the field; other: backdrop, clock and date only). Aspirational mode draws scootlock; native mode the swaylock lock that ships today.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        open: { type: "boolean" },
+        variant: { enum: [...LOCK_VARIANTS] },
+        state: { enum: [...LOCK_STATES] },
+        chars: { type: "integer", minimum: 0, maximum: 256, description: "characters typed (mask dots); a state sets a sample count" },
+        message: { type: ["string", "null"], description: "PAM or client text for the status line (untrusted, capped); null: the state's own" },
+        caps: { type: "boolean" },
+        layout: { type: ["string", "null"], description: "the active layout's short name when there is more than one; null otherwise" },
+        lockoutSeconds: { type: "integer", minimum: 1, maximum: 3600 },
+        checkingMs: { type: "integer", minimum: 0, maximum: 60000, description: "how long the check has run: under 300 no spinner, from 10000 'Still checking…'" },
+        output: { enum: ["focused", "other"] },
+        user: { type: "string", description: "the display name" },
+      },
+    },
+    run: (i) => lab.setLock(i as LockOptions),
+  },
   { name: "lab_set_notify_hover", description: "Rest the pointer on notification card INDEX (0 the newest, -1 none).", inputSchema: { type: "object", properties: { index: { type: "integer" } }, required: ["index"] }, run: (i) => lab.setNotifyHover(i.index as number) },
   { name: "lab_set_notify_fan", description: "Fan the notification deck out (true) or collapse it (false).", inputSchema: { type: "object", properties: { on: { type: "boolean" } }, required: ["on"] }, run: (i) => lab.setNotifyFan(i.on as boolean) },
   { name: "lab_set_notifications", description: "How many notification cards show, 1 to 4.", inputSchema: { type: "object", properties: { count: { type: "integer" } }, required: ["count"] }, run: (i) => lab.setNotifications(i.count as number) },

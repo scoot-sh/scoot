@@ -403,6 +403,18 @@ export const GAPS = [
     rendered: true,
   },
   {
+    id: "scootlock",
+    title: "scootlock lock screen",
+    description:
+      "scoot's own ext-session-lock-v1 client (dev/design/scootlock.md, from the brief in dev/research/input-components-2026-12/ux-brief.md), replacing swaylock-effects' ring and banner. Default (editorial): the text column in the third opposite the wallpaper's subject, a capitals date kicker, a 160 px clock, the avatar initial and name, a 360x48 capsule field and a message row on one edge, over the pre-blurred wallpaper under a horizontal scrim (dark 0.55 to 0.25, light 0.30 to 0.10, raised until the column reads at 4.5:1 over the actual pixels) with an accent bloom behind the clock; a centred hero clock on narrow outputs or a centred subject. Other outputs show the backdrop, date and clock only. Nothing from the session is shown. Missing natively: the client itself; a light display weight for the clock (Inter Display Light 300 on dark looks, 400 on light: scootui draws Regular and Bold, so it needs a static file, gap:font-weights; Regular until then) and the 600 weight of the name and kicker (Bold until then); a look key for the text side when the wallpaper is not the look's own scene. Everything else is a scootui primitive that exists: rounded and capsule fills, alpha, hairlines, the lit edge, the soft shadow, tabular and tracked text. Drawn whenever the lock is open in aspirational mode; native mode draws the swaylock-effects lock that ships today.",
+    cost: "cheap",
+    cheaperPath:
+      "Bake once per output at lock: the ≤320 px blurred PNG scootbg writes, scaled bilinearly to the output with the scrim and the bloom folded into the same pass (~6-10 ms at 1080p, once; the scrim solver reads only the small picture's pixels under the text column, a few thousand), into one persistent buffer. After that only damage from that buffer: a key repaints the field (~420x90 px), the clock its rect once a minute, a lockout line once a second while it counts, the spinner a 20x20 px rect at 30 fps only while a check runs past 300 ms and never past 10 s, the failed shake 22 frames of the field. No live blur, no per-frame allocation, no fade in or out, 0 idle wakeups but the minute tick.",
+    tokens: [],
+    surfaces: ["lock"],
+    rendered: true,
+  },
+  {
     id: "hover-transition",
     title: "Hover and press transitions",
     description:
@@ -444,7 +456,7 @@ export const NATIVE_EFFECTS = [
   "Popup entrance slide (12 px), launcher scale 0.96 + fade, card slide/fade/scale/drop",
   "Spring and ease-out curves (one baked spring, bounce blend)",
   "Regular and Bold text, synthetic heavy, title tracking in the notifier",
-  "Pre-blurred lock-screen wallpaper (baked by scootbg/ImageMagick)",
+  "Pre-blurred lock-screen wallpaper, one ≤320 px PNG per output (scootbg lockblur.rs), shown by swaylock-effects with its ring and banner: the lock that ships until scootlock lands (gap:scootlock), drawn in native mode",
   "One color per app (scoot-look app_color.rs, tokens/app-color.ts): notification tile, halo, wash and first button; center group tiles and header wash; launcher letter tiles and the selected row's wash",
   "Shared surface tokens (scootui surface.rs, tokens/surface.ts): 8 px step, 16 px floating pad, 8 px compact pad, radius 8 when the look names none, row radius 8 and inset 6, control radius 7, the 56/255 wash over 58 %",
   "Translucent text surfaces held legible over any wallpaper (scoot-look contrast/wallpaper.rs, tokens/wallpaper-contrast.ts): a translucent bar, terminal or popup measured against the worst wallpaper, foreground 4.5:1 (refusing a shipped look), the quiet inks reported; --from-image raises an opacity only as far as its colors need",
@@ -480,6 +492,14 @@ export const LAB_APPROXIMATIONS = [
   {
     id: "preview-desktop-model",
     what: "lab.preview and lab.sweep draw the desktop over the wallpaper from the rects and colors the lab models, not by capturing the stage: one of scoot's default layouts (terminal windows with their focus ring, corner radius and translucent background, the last opened one focused), and the bar's fill, radius, margins and shadow. Text is drawn as bars of its color, the bar's modules as a few marks (four workspace pills, a centered title, three status items), and window corners anti-aliased where scoot cuts a 1 px staircase. The picture is the stage's in native mode, its SVG drawn at the preview's size (320 to 640 px wide), and it omits the bake's grain: afterglow's grain 0.1, triangular noise of ±10 levels at full size, would still be about 1 level of spread averaged down to 480 px.",
+  },
+  {
+    id: "lock-backdrop",
+    what: "The lock's backdrop is the browser's CSS blur of the full-size wallpaper (sigma 3.1 % of the output width, as scootbg's 320 px picture scaled up); scootlock scales the small picture scootbg wrote. The scrim solver samples a 320 px canvas copy blurred the same way, so its alpha can differ from native by one 0.05 step at most. A photo the page cannot read (cross-origin) keeps the base alpha.",
+  },
+  {
+    id: "lock-type",
+    what: "The lock's clock, kicker and name use Inter 300 and 600 from the bundled web fonts; natively they need static Inter Display Light and SemiBold files (gap:scootlock), and draw in Regular and Bold until then. The colon's raise and spacing are CSS approximations of the hand placement scootlock does without `calt`.",
   },
   {
     id: "wash-gradient",

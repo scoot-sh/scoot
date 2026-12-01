@@ -1,0 +1,257 @@
+<script setup lang="ts">
+// scootlock, scoot's own lock screen (gap:scootlock). The spec is
+// dev/design/scootlock.md; the brief behind it is
+// dev/research/input-components-2026-12/ux-brief.md.
+//
+// One persistent backdrop per output, baked once: scootbg's blurred picture
+// scaled up, the look's background as a scrim (a horizontal gradient in the
+// editorial direction, flat in the others, raised by the solver until the
+// text column reads at 4.5:1 over the actual pixels), and a bloom of the
+// accent behind the clock. Over it: the date, the clock, and on the output
+// with input the avatar, name, field and message row. Every other output
+// shows the date and clock only. Nothing from the session is drawn.
+import { computed, ref, watch } from "vue"
+import { OUTPUTS, state } from "../../state"
+import { rgba } from "../../tokens/color"
+import { FROSTED } from "../../tokens/surface"
+import { LADDER } from "../../tokens/notify"
+import { shadowCss, useTheme } from "../theme"
+import { injectWallpaper } from "../wallpaper"
+import LockField from "./LockField.vue"
+import { cssUrl, sampleRect } from "./sample"
+import {
+  LOCK,
+  clockText,
+  effectiveVariant,
+  initialOf,
+  lockLayout,
+  lockStatus,
+  scrimPair,
+  scrimStops,
+  shownChars,
+  solveScrim,
+  type Composition,
+} from "./layout"
+
+const t = useTheme()
+const paint = injectWallpaper()
+const out = computed(() => OUTPUTS[state.output])
+const p = computed(() => t.value.r.palette)
+const light = computed(() => t.value.r.polarity === "light")
+
+// The subject's third: the scene's composition (absent: right); a photo or
+// a plain picture has none, and the text takes the left.
+const composition = computed<Composition>(() => {
+  if (state.photo) return null
+  const sc = paint.value.scene ?? t.value.look.lab?.["wallpaper-scene"] ?? null
+  return sc ? (sc.composition ?? "right") : null
+})
+const variant = computed(() => effectiveVariant(state.lock.variant, out.value.w, out.value.h, composition.value))
+const time = computed(() => clockText(state.clock ?? new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })))
+const L = computed(() =>
+  lockLayout(variant.value, out.value.w, out.value.h, { output: state.lock.output, composition: composition.value, radius: t.value.r.radius, time: time.value }),
+)
+const date = computed(() =>
+  state.clock ? "Tuesday, December 1" : new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }),
+)
+
+const status = computed(() =>
+  lockStatus({
+    state: state.lock.state,
+    chars: state.lock.chars,
+    message: state.lock.message,
+    caps: state.lock.caps,
+    layout: state.lock.layout,
+    lockoutSeconds: state.lock.lockoutSeconds,
+    checkingMs: state.lock.checkingMs,
+  }),
+)
+const chars = computed(() => shownChars(state.lock.state, state.lock.chars))
+const attempt = ref(0)
+watch(
+  () => state.lock.state,
+  (s) => {
+    if (s === "failed") attempt.value++
+  },
+)
+
+// The backdrop: scootbg's ≤320 px blurred picture, scaled up (lockblur.rs:
+// sigma 3.1 % of the small image's width, about 3.1 % of the output's).
+const blurPx = computed(() => Math.round(out.value.w * 0.031))
+const backdrop = computed(() =>
+  state.photo
+    ? { backgroundImage: `url(${JSON.stringify(state.photo.url)})`, backgroundSize: "cover", backgroundPosition: "center", backgroundColor: t.value.r.wallpaper.fill }
+    : paint.value.style,
+)
+
+// The scrim: the direction's pair, the text side raised by the solver over
+// the picture's pixels under the text column (native: the same pixels).
+const base = computed(() => scrimPair(variant.value, light.value))
+const solved = ref<number | null>(null)
+watch(
+  [() => cssUrl(backdrop.value.backgroundImage), L, base, p],
+  async ([url, lay, [text]], _old, onCleanup) => {
+    let live = true
+    onCleanup(() => (live = false))
+    solved.value = null
+    if (!url) return
+    const samples = await sampleRect(url, out.value.w, out.value.h, lay.column)
+    if (!live || !samples) return
+    solved.value = solveScrim(text, p.value.background, p.value.foreground, samples)
+  },
+  { immediate: true },
+)
+const scrimStyle = computed(() => {
+  const [text, subject] = base.value
+  const hi = Math.max(text, solved.value ?? text)
+  const lo = Math.min(hi, subject + (hi - text))
+  const stops = scrimStops(L.value.side, hi, lo)
+  return { background: `linear-gradient(90deg, ${stops.map((s) => `${rgba(p.value.background, s.a)} ${(s.at * 100).toFixed(1)}%`).join(", ")})` }
+})
+const glowStyle = computed(() => {
+  const g = L.value.glow
+  const a = light.value ? LOCK.glow.alphaLight : LOCK.glow.alphaDark
+  return { background: `radial-gradient(circle ${g.r}px at ${g.x}px ${g.y}px, ${rgba(p.value.accent, a)}, ${rgba(p.value.accent, 0)})` }
+})
+
+const clockWeight = computed(() => (light.value ? LOCK.clock.weightLight : LOCK.clock.weightDark))
+// The colon: foreground at 70 %, raised so its centre sits on the digits' (no calt natively: placed by hand).
+const clockParts = computed(() => {
+  const i = time.value.indexOf(":")
+  return i < 0 ? [time.value, "", ""] : [time.value.slice(0, i), ":", time.value.slice(i + 1)]
+})
+const kickerText = computed(() => date.value.toUpperCase())
+
+const panelStyle = computed(() => {
+  const pn = L.value.panel
+  if (!pn) return null
+  const sh = shadowCss(t.value.r.effects.shadow, p.value.accent)
+  const shadows = [`inset 0 0 0 1px ${rgba(p.value.foreground, LADDER.hairline / 255)}`]
+  if (!light.value) shadows.push(`inset 0 1px 0 0 ${rgba("#ffffff", LADDER.highlight / 255)}`)
+  if (sh !== "none") shadows.push(sh)
+  return {
+    left: pn.x + "px",
+    top: pn.y + "px",
+    width: pn.w + "px",
+    height: pn.h + "px",
+    borderRadius: pn.radius + "px",
+    background: rgba(p.value.surface, FROSTED.tint / 255),
+    boxShadow: shadows.join(", "),
+  }
+})
+const at = (x: number, align: "center" | "left" | "right") =>
+  align === "center" ? { left: x + "px", translate: "-50% 0", textAlign: "center" as const } : align === "left" ? { left: x + "px" } : { right: out.value.w - x + "px", textAlign: "right" as const }
+</script>
+
+<template>
+  <div class="lockscreen" :class="variant" data-surface="lock" :data-lock-variant="variant" :data-lock-state="state.lock.state" :data-lock-output="state.lock.output">
+    <div class="blur" :style="[backdrop, { filter: `blur(${blurPx}px)`, inset: -2 * blurPx + 'px' }]" />
+    <div class="fill" :style="scrimStyle" />
+    <div class="fill" :style="glowStyle" />
+    <div v-if="panelStyle" class="panel" :style="panelStyle" data-lock="panel" />
+    <div
+      class="date"
+      :class="{ kicker: L.date.kicker }"
+      :style="{ ...at(L.date.x, L.date.align), top: L.date.y + 'px', fontSize: L.date.size + 'px', lineHeight: L.date.line + 'px', color: L.date.kicker ? rgba(p.foreground, LOCK.kicker.alpha) : p.foreground }"
+      data-lock="date"
+    >
+      {{ L.date.kicker ? kickerText : date }}
+    </div>
+    <div
+      class="clock"
+      :style="{ ...at(L.clock.x, L.clock.align), top: L.clock.y + 'px', fontSize: L.clock.size + 'px', lineHeight: L.clock.line + 'px', color: p.foreground, fontWeight: clockWeight }"
+      data-lock="clock"
+    >
+      {{ clockParts[0] }}<span class="colon" :style="{ color: rgba(p.foreground, LOCK.clock.colonAlpha) }">{{ clockParts[1] }}</span>{{ clockParts[2] }}
+    </div>
+    <div
+      v-if="L.avatar"
+      class="avatar"
+      :style="{ left: L.avatar.x + 'px', top: L.avatar.y + 'px', width: L.avatar.w + 'px', height: L.avatar.h + 'px', fontSize: L.avatar.letter + 'px', background: p.accent, color: p['accent-fg'], boxShadow: `inset 0 0 0 1px ${rgba(p.foreground, LADDER.hairline / 255)}` }"
+      data-lock="avatar"
+    >
+      {{ initialOf(state.lock.user) }}
+    </div>
+    <div v-if="L.name" class="name" :style="{ ...at(L.name.x, L.name.align), top: L.name.y + 'px', fontSize: L.name.size + 'px', lineHeight: L.name.line + 'px', color: p.foreground }" data-lock="name">
+      {{ state.lock.user }}
+    </div>
+    <LockField
+      v-if="L.field"
+      :x="L.field.x"
+      :y="L.field.y"
+      :w="L.field.w"
+      :h="L.field.h"
+      :status="status"
+      :chars="chars"
+      :palette="p"
+      :light="light"
+      :attempt="attempt"
+      :align="L.variant === 'editorial' ? 'start' : 'center'"
+    />
+    <div
+      v-if="L.message && status.line"
+      class="message"
+      :style="{ left: L.message.x + 'px', top: L.message.y + 'px', width: L.message.w + 'px', lineHeight: L.message.h + 'px', fontSize: L.message.size + 'px', textAlign: L.message.align === 'center' ? 'center' : L.message.align === 'right' ? 'right' : 'left', color: p.foreground, fontWeight: status.line.weight }"
+      data-lock="message"
+    >
+      {{ status.line.text }}
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.lockscreen {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  overflow: hidden;
+  font-family: var(--font-ui);
+}
+.blur,
+.fill {
+  position: absolute;
+  inset: 0;
+}
+.panel {
+  position: absolute;
+  box-sizing: border-box;
+}
+.date {
+  position: absolute;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.date.kicker {
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+.clock {
+  position: absolute;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.colon {
+  position: relative;
+  top: -0.05em;
+  margin: 0 -0.04em;
+}
+.avatar {
+  position: absolute;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 600;
+}
+.name {
+  position: absolute;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.message {
+  position: absolute;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+</style>
