@@ -177,7 +177,7 @@ Shared foundation ([epic](resolved/extract-scootui-done.md)):
 - Review follow-ups (#803, #805): [click-outside](resolved/launch-click-outside-followups-done.md), [panel visuals](resolved/launch-panel-visual-followups-done.md)
 
 [`scootgreet`: the login greeter](scootgreet.md) (epic):
-- [Baseline: measure ReGreet + cage](greet-baseline.md) (medium), then [the prototype: the go/no-go gate against a real greetd](greet-prototype.md) (medium)
+- [Baseline: measure ReGreet + cage](resolved/greet-baseline-done.md) (medium), then [the prototype: the go/no-go gate against a real greetd](resolved/greet-prototype-done.md) (medium)
 - [A headless greetd login for agents](greet-headless-login.md) (candidate early ticket), [the supervisor and the agreety fallback](greet-greetd-client.md)
 - [The screen](greet-ui.md), [users and sessions](greet-users-sessions.md), [power](greet-power.md)
 - [NixOS](greet-nixos.md), [packaging, docs and the ISO](greet-packaging-iso.md), [flip the default](greet-default-flip.md)

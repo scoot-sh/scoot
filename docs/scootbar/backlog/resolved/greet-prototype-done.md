@@ -1,10 +1,11 @@
 ---
 title: "scootgreet go/no-go prototype, out of the workspace: real greetd, the cancel discipline, typing"
-status: "open"
-area: "scootbar"
-priority: "medium"
-blocked: "greet-baseline"
+status: "resolved"
+area: "resolved"
+priority: null
+blocked: null
 milestone: "M7"
+resolved: "2026-12-01"
 ---
 
 # scootgreet prototype: the go/no-go gate

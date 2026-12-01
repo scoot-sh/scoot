@@ -799,8 +799,8 @@ These are also listed in [shell-apps.md](shell-apps.md#decisions-needed) items 2
 | Slug | Serves | Blocked by |
 |---|---|---|
 | [`scootgreet`](../../docs/scootbar/backlog/scootgreet.md) (epic) | daily-drive, computer use (scriptable VM login) | its children |
-| [`greet-baseline`](../../docs/scootbar/backlog/greet-baseline.md): measure ReGreet + cage (RSS, first frame, the marginal closure over the profile); verify cage's GPU-free path and tty2's getty | daily-drive | none: start now |
-| [`greet-prototype`](../../docs/scootbar/backlog/greet-prototype.md): the go/no-go gate, out of the workspace, against a real greetd | daily-drive | `greet-baseline` |
+| [`greet-baseline`](../../docs/scootbar/backlog/resolved/greet-baseline-done.md): measure ReGreet + cage (RSS, first frame, the marginal closure over the profile); verify cage's GPU-free path and tty2's getty | daily-drive | none: start now |
+| [`greet-prototype`](../../docs/scootbar/backlog/resolved/greet-prototype-done.md): the go/no-go gate, out of the workspace, against a real greetd | daily-drive | `greet-baseline` |
 | [`greet-headless-login`](../../docs/scootbar/backlog/greet-headless-login.md): the greetd client, the cancel discipline and `scootgreet login`, with no UI (a candidate early ticket for computer use) | computer use | none |
 | [`greet-greetd-client`](../../docs/scootbar/backlog/greet-greetd-client.md): the supervisor and its wrapper, the fallback, the locked secret path | daily-drive | `greet-headless-login` |
 | [`greet-ui`](../../docs/scootbar/backlog/greet-ui.md): the screen, entry, focus chain, layout and Caps Lock, built-in defaults | daily-drive | `greet-greetd-client`, `scootui-entry-and-list`, `scootui-surfaces-on-demand` |

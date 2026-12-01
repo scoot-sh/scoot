@@ -1,10 +1,11 @@
 ---
 title: "scootgreet baseline: measure ReGreet + cage, and verify cage's GPU-free path and the tty2 escape"
-status: "open"
-area: "scootbar"
-priority: "medium"
+status: "resolved"
+area: "resolved"
+priority: null
 blocked: null
 milestone: "M7"
+resolved: "2026-12-01"
 ---
 
 # scootgreet baseline

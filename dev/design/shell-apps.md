@@ -658,7 +658,7 @@ Ordered by what unblocks what, and by risk. **Nothing is extracted until a gate 
      and [`scootui-text-shaping-spike`](../../docs/scootbar/backlog/resolved/scootui-text-shaping-spike-done.md)
      (NO-GO, measured 2026-10-18),
      which decide the two choices that are expensive to reverse;
-   - [`greet-baseline`](../../docs/scootbar/backlog/greet-baseline.md), measurement only;
+   - [`greet-baseline`](../../docs/scootbar/backlog/resolved/greet-baseline-done.md), measurement only;
    - the core ticket [`layer-shell-default-output`](../../docs/backlog/core/layer-shell-default-output.md),
      which fixes mako and fuzzel today.
 2. **The gates, out of the workspace, on the go-ahead.** Each is a prototype that `#[path]`-includes scootbar's
@@ -666,7 +666,7 @@ Ordered by what unblocks what, and by risk. **Nothing is extracted until a gate 
    refactor:
    - [`notify-prototype`](../../docs/scootbar/backlog/resolved/notify-prototype-done.md) can start at once;
    - [`launch-prototype`](../../docs/scootbar/backlog/resolved/launch-prototype-done.md) (GO, measured 2026-10-18) and
-     [`greet-prototype`](../../docs/scootbar/backlog/greet-prototype.md) follow the keyboard
+     [`greet-prototype`](../../docs/scootbar/backlog/resolved/greet-prototype-done.md) follow the keyboard
      spike.
 
    All three wait on the maintainer's go-ahead.
@@ -771,7 +771,7 @@ Only the items that are the maintainer's call are asked. The rest are recorded a
    **Given 2026-10-17 for `scootlaunch` and `scootnotify`** (the maintainer asked for both, launcher
    first), and **2026-12-01 for `scootgreet`**. The `greet-prototype` gate came back no on its
    written weight criterion, and the maintainer directed the epic be built through
-   `greet-default-flip` regardless ([greet-prototype](../../docs/scootbar/backlog/greet-prototype.md)).
+   `greet-default-flip` regardless ([greet-prototype](../../docs/scootbar/backlog/resolved/greet-prototype-done.md)).
    *Recommend:*
    - start now: the two spikes, `greet-baseline`, and `layer-shell-default-output`. The last is
      unblocked in this PR because it helps mako and fuzzel today;
@@ -810,7 +810,7 @@ Only the items that are the maintainer's call are asked. The rest are recorded a
    `greet-default-flip`, which overrides the rule below for scootgreet. The lock screen's auth
    components are being built in another session (PRs #1040 and #1041), and scootgreet
    composes the same components. The rule and its measured inputs stay as the record of why
-   the written gate said no ([greet-prototype](../../docs/scootbar/backlog/greet-prototype.md)).
+   the written gate said no ([greet-prototype](../../docs/scootbar/backlog/resolved/greet-prototype-done.md)).
    - Measured by `greet-baseline` (2026-12-01): ReGreet adds 624.6 MiB beyond cage at the package
      level, but only **11.3 MiB over the installed desktop profile** (the `regreet` package
      alone), and the whole system shrinks by 30.6 MiB net without it.

@@ -8,7 +8,7 @@ blocked: null
 
 # ReGreet on GPU-less systems: set GDK_DISABLE=gl,vulkan (about 0.5 GiB to 170 MiB RSS)
 
-Filed 2026-12-01 from [greet-baseline](../../scootbar/backlog/greet-baseline.md#results-2026-12-01).
+Filed 2026-12-01 from [greet-baseline](../../scootbar/backlog/resolved/greet-baseline-done.md#results-2026-12-01).
 Serves **daily-drive**: ReGreet stays the default greeter until
 [greet-default-flip](../../scootbar/backlog/greet-default-flip.md), and on a GPU-less machine
 its login screen holds half a GiB of RAM.

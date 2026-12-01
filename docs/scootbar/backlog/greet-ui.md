@@ -33,7 +33,7 @@ round. Serves **daily-drive**.
   and screencopy, so this can run headless.
 - scootgreet's RSS (every greeter-user process) and first frame (greetd start to the first
   frame on the output) under cage, recorded against
-  [greet-baseline](greet-baseline.md#results-2026-12-01)'s ReGreet rows: GPU-less with Mesa
+  [greet-baseline](resolved/greet-baseline-done.md#results-2026-12-01)'s ReGreet rows: GPU-less with Mesa
   installed (regreet 488–537 MiB, first frame 1.09–1.36 s), and without Mesa (99–201 MiB,
   0.32–0.47 s). The case for building scootgreet rests partly on this row (greet-prototype's
   verdict).
