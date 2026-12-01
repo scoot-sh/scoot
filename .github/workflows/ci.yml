@@ -43,6 +43,10 @@ name: CI
 
 on:
   pull_request:
+  # GitHub's merge queue: each queued group (one or more PRs on top of main)
+  # runs this workflow, classified like a PR against the group's base, and
+  # the `ci-ok` job at the bottom is the one required check.
+  merge_group:
   push:
     branches: [main]
     # Docs-only pushes (a merged docs PR, a backlog claim commit under
@@ -89,7 +93,7 @@ permissions:
 # as a red push run on main, after the merge, not on the PR. Fail safe:
 # the script treats an unset variable as "run".
 env:
-  SCOOT_CI_ONE_PROCESS_TESTS: ${{ github.event_name != 'pull_request' }}
+  SCOOT_CI_ONE_PROCESS_TESTS: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
 
 # Superseded PR runs are cancelled: pushing twice to a branch in a minute
 # should not leave two full Smithay builds competing for a runner. Keyed by
@@ -337,7 +341,15 @@ jobs:
         id: classify
         env:
           EVENT: ${{ github.event_name }}
+          # A merge-queue group can hold several PRs, so its head's first
+          # parent is not the base: diff against the group's base instead.
+          MQ_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
+          if [ "$EVENT" = merge_group ] && [ -n "$MQ_BASE" ] && git fetch --no-tags --depth=1 origin "$MQ_BASE"; then
+            base=$MQ_BASE
+          else
+            base=HEAD^1
+          fi
           scoot=true
           macos=true
           scootbg=true
@@ -352,7 +364,7 @@ jobs:
           session=true
           lab=true
           lab_gl=true
-          if [ "$EVENT" = pull_request ] && changed=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$changed" ]; then
+          if { [ "$EVENT" = pull_request ] || [ "$EVENT" = merge_group ]; } && changed=$(git diff --name-only --no-renames "$base" HEAD) && [ -n "$changed" ]; then
             printf 'Changed:\n%s\n' "$changed"
             scoot=false
             macos=false
@@ -2877,3 +2889,49 @@ jobs:
             ~/.cargo/git/db
             target
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
+  # The one required check for the merge queue (and for PRs, if a ruleset
+  # asks). Path filters skip whole jobs, and a skipped job cannot be a
+  # required check, so this job always runs and passes only when no job it
+  # needs failed or was cancelled. Skipped is fine. Add every new job here.
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs:
+      - changes
+      - backlog-tools
+      - release-plz-crates
+      - session-harness
+      - docs-site
+      - nix-check
+      - linux
+      - linux-xwayland
+      - linux-minimal
+      - macos
+      - scootbg
+      - scootbg-integration
+      - look
+      - lab
+      - lab-gl
+      - scootbar-modules
+      - scootbar-lint
+      - scootbar-test
+      - scootbar-fuzz
+      - scootbar-integration
+      - scootlaunch
+      - scootnotify
+      - portal
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for r in $RESULTS; do
+            case "$r" in
+              success|skipped) ;;
+              *) echo "::error title=ci-ok::a required job ended $r"; exit 1 ;;
+            esac
+          done

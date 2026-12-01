@@ -447,7 +447,11 @@ filter to the classify job in `.github/workflows/ci.yml` in the same PR that add
 it, the way scootbg's is, and its jobs run only when its files (or something it
 depends on: `scoot-ipc`, the workspace `Cargo.toml`/`Cargo.lock`, the flake) change.
 No package gets an always-run job. A change to shared code fans out to its
-dependents and nothing more. **Docs-only pushes to main (anything under `docs/` or
+dependents and nothing more. **`ci-ok` is the one required check**: the last job in `ci.yml`,
+it always runs, needs every other job, and fails only when one failed or was
+cancelled (skipped passes). Add every new CI job to its `needs`. The same
+workflow runs on `merge_group` for GitHub's merge queue, classified like a PR
+against the group's base. **Docs-only pushes to main (anything under `docs/` or
 the unpublished `dev/`, which includes the backlog claim files) start no workflow**:
 `ci.yml` and `nix-build.yml` ignore those plus any `*.md`, `release-plz.yml` ignores
 `docs/**` and `dev/**` only (a crate's `README.md` counts toward a release), and
