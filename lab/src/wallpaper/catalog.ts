@@ -119,6 +119,11 @@ export type ParamDef = (
    * existed; with a new default it would render differently under the same
    * hash, so the bitmap cache and the wallpaper-<hash>.webp name would hand
    * back the old picture. Add a new late param instead.
+   *
+   * Never combine it with `defaultFrom` or `absent`: hashForm drops a late
+   * param only when it equals `default`, so a value filled by `defaultFrom`
+   * would stay in the hash, and `default` under `absent` is only one common
+   * case's value, not what a spec that leaves the param out gets.
    */
   late?: true
 }
@@ -697,9 +702,10 @@ export const CATALOG: Primitive[] = [
       body: col("near", "walls (house: white walls; observatory: the drum)"),
       detail: col("accent", "lit windows (cabin, tower), roof (house), the warm light: slit, beam, door lamp and its pool (observatory)"),
       trim: col("paper", "roof snow (cabin), windows and door (house), the dome's lit side (observatory; its shadow side mixes toward body; none: the body color)", true),
-      slit: { ...num(0, 1, BUILDING_SLIT.slit, "observatory only (refused on another kind): how far the dome's slit is open, 0 closed (a seam) to 1 (a fifth of the dome wide)"), late: true },
-      slitColor: { ...col(BUILDING_SLIT.slitColor, "observatory only (refused on another kind): the slit's dark interior and the door"), late: true },
-      rim: { ...col(BUILDING_SLIT.rim, "observatory only (refused on another kind): the sky's light along the dome's upper edge, or none", true), late: true },
+      // Observatory only: refused on another kind, where they would silently do nothing.
+      slit: { ...num(0, 1, BUILDING_SLIT.slit, "how far the dome's slit is open, 0 closed (a seam) to 1 (a fifth of the dome wide)"), only: { param: "kind", is: ["observatory"] }, late: true },
+      slitColor: { ...col(BUILDING_SLIT.slitColor, "the slit's dark interior and the door"), only: { param: "kind", is: ["observatory"] }, late: true },
+      rim: { ...col(BUILDING_SLIT.rim, "the sky's light along the dome's upper edge, or none", true), only: { param: "kind", is: ["observatory"] }, late: true },
     },
     // A tower's windows share one path.
     elements: (p) => (p.kind === "observatory" ? OBSERVATORY_ELEMENTS : 6),
@@ -710,14 +716,6 @@ export const CATALOG: Primitive[] = [
     raster: (p) => (p.kind === "tower" ? 2 * COST.fill * box(56 * N(p.size), 264 * N(p.size)) : COST.gradient * box(240 * N(p.size), 120 * N(p.size)) + 2 * COST.fill * box(200 * N(p.size), 190 * N(p.size))),
     extent: (p) => [240 * N(p.size), 1080],
     example: { type: "building", kind: "cabin", x: "focus", on: "land", line: -1, size: 1.2, body: "near", detail: "accent", trim: "paper" },
-    // slit, slitColor and rim shape only an observatory: set on another kind
-    // they would silently do nothing, so they are refused unless at their
-    // default (a normalized spec carries the default on every kind).
-    check: (p) => {
-      if (p.kind === "observatory") return null
-      const set = (["slit", "slitColor", "rim"] as const).filter((k) => JSON.stringify(p[k]) !== JSON.stringify(BUILDING_SLIT[k]))
-      return set.length ? `${set.length > 1 ? `${set.slice(0, -1).join(", ")} and ${set[set.length - 1]}` : set[0]} ${set.length > 1 ? "shape" : "shapes"} only kind "observatory" (this building is a ${String(p.kind)}): remove ${set.length > 1 ? "them" : "it"}, or set kind to observatory` : null
-    },
     render: (p, e) => {
       const x = e.x(p.x)
       const y = groundAt(p, e, x) + 2

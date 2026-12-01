@@ -463,6 +463,17 @@ describe("anchors", () => {
     expect(errorsOf(minimal([{ type: "glow", x: "set:window" }]))).toContain('"set:window" is not an anchor any scene3d layer exports')
     expect(errorsOf(minimal([{ type: "glow", x: "prop:Bad" }]))).toContain("layers[0].x: must be a number, one of")
   })
+  it("refuse a name no layer exports in either half of a point (stars.pole), and accept an exported one", () => {
+    const stars = (pole: unknown[]) => ({ type: "stars", trails: 0.3, pole })
+    expect(errorsOf(minimal([{ type: "sky" }, stars(["prop:lamp", 0.2])]))).toBe('layers[1].pole: "prop:lamp" is not an anchor any scene3d layer exports')
+    expect(errorsOf(minimal([{ type: "sky" }, stars([0.5, { at: "prop:lamp", d: 0.1 }])]))).toBe('layers[1].pole: "prop:lamp" is not an anchor any scene3d layer exports')
+    // The same name in both halves is reported once; two names, each.
+    expect(validateSpec(minimal([stars(["prop:lamp", "prop:lamp"])])).errors).toHaveLength(1)
+    expect(validateSpec(minimal([stars(["prop:lamp", "set:window"])])).errors).toHaveLength(2)
+    const e = errorsOf(minimal([example(), stars(["prop:lamp", 0.2])]))
+    expect(e).toContain('layers[1].pole: "prop:lamp" is not an anchor any scene3d layer exports (exported: prop:turntable, prop:turntable.spindle')
+    expect(errorsOf(minimal([example(), stars(["prop:turntable", { at: "prop:records", d: -0.1 }])]))).toBe("")
+  })
   it("name a second node of a kind kind-2, or by its id", () => {
     const layer = { ...example(), nodes: [{ kind: "records", at: [0.3, 0, 0] }, { kind: "records", at: [-0.3, 0, 0] }, { kind: "turntable", id: "deck", at: [0, 0, -0.1] }] }
     expect(errorsOf(minimal([layer, { type: "glow", x: "prop:records-2.top", y: "prop:deck.needle" }]))).toBe("")

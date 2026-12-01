@@ -6655,14 +6655,14 @@
                 ]
               },
               "slit": {
-                "description": "observatory only (refused on another kind): how far the dome's slit is open, 0 closed (a seam) to 1 (a fifth of the dome wide)",
+                "description": "how far the dome's slit is open, 0 closed (a seam) to 1 (a fifth of the dome wide) (only when kind is observatory)",
                 "default": 0.7,
                 "type": "number",
                 "minimum": 0,
                 "maximum": 1
               },
               "slitColor": {
-                "description": "observatory only (refused on another kind): the slit's dark interior and the door",
+                "description": "the slit's dark interior and the door (only when kind is observatory)",
                 "default": "ground",
                 "anyOf": [
                   {
@@ -6748,7 +6748,7 @@
                 ]
               },
               "rim": {
-                "description": "observatory only (refused on another kind): the sky's light along the dome's upper edge, or none",
+                "description": "the sky's light along the dome's upper edge, or none (only when kind is observatory)",
                 "default": "horizon",
                 "anyOf": [
                   {
@@ -6836,7 +6836,30 @@
                   }
                 ]
               }
-            }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "required": [
+                    "kind"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "observatory"
+                      ]
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "slit": false,
+                    "slitColor": false,
+                    "rim": false
+                  }
+                }
+              }
+            ]
           },
           {
             "type": "object",
