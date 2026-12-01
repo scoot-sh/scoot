@@ -278,7 +278,7 @@ fn linen_wearing_nocturne_keeps_its_motion_and_takes_the_pictures_subject() {
     assert_eq!(worn.fill, nocturne.fill);
     assert_eq!(worn.mode, nocturne.mode);
     assert_eq!(worn.sha256, nocturne.sha256);
-    assert_eq!(worn.position.as_deref(), Some("0.7,0.3"));
+    assert_eq!(worn.position, nocturne.position);
 }
 
 #[test]
