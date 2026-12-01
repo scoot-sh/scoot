@@ -98,6 +98,12 @@ The option works through greetd's greeter command, so your own
 > whose render node has only a software driver behind it (some VMs).
 > Set `softwareRendering = "on"`.
 
+## A scripted login (agents and VM tests)
+
+To log in through greetd from a script, with no screen, set greetd's
+greeter command to [`scootgreet login`](../scootgreet/login.md). It
+answers each PAM prompt from a file and starts the session.
+
 ## Without a greeter (TTY autologin)
 
 No login screen: the console logs itself in and the shell profile

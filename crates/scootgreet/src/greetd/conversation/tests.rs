@@ -36,7 +36,7 @@ enum Step {
     Ask(bool, String),
     Notice(bool, String),
     Await,
-    Rejected(String),
+    Rejected(Instant),
     Wait(Instant),
     Started,
     Failed(String, bool),
@@ -51,7 +51,7 @@ fn step(next: Next<'_>) -> Step {
         Next::Ask { echo, prompt } => Step::Ask(echo, prompt.into()),
         Next::Notice { error, text } => Step::Notice(error, text.into()),
         Next::Await => Step::Await,
-        Next::Rejected { description } => Step::Rejected(description.into()),
+        Next::Rejected { locked_until } => Step::Rejected(locked_until),
         Next::Wait(at) => Step::Wait(at),
         Next::Started => Step::Started,
         Next::Failed(Failure { reason, cancelled }) => {
@@ -162,7 +162,7 @@ fn an_auth_error_cancels_then_rejects_then_waits_then_cancels_again() {
     );
     assert_eq!(
         step(c.on_response(&success(), t0)),
-        Step::Rejected("Authentication failure".into())
+        Step::Rejected(t0 + RETRY_BASE)
     );
     assert_eq!(c.failures(), 1);
     // Too soon: wait, and nothing is sent.
@@ -263,8 +263,8 @@ fn a_cancel_answered_with_an_error_still_counts_as_cancelled() {
     );
     assert_eq!(
         step(c.on_response(&refused, t0)),
-        Step::Rejected("pam_authenticate: AUTH_ERR".into()),
-        "greetd's own description, not the cancel's"
+        Step::Rejected(t0 + RETRY_BASE),
+        "a refusal, not a failure"
     );
     let t1 = t0 + RETRY_BASE;
     assert_eq!(step(c.begin(t1)), Step::Cancel);
@@ -568,4 +568,95 @@ fn every_response_sequence_keeps_the_invariants() {
     }
     assert!(started > 0, "some sequences log in");
     assert!(started < total, "most do not");
+}
+
+#[test]
+fn every_refusal_looks_the_same_whatever_pam_said() {
+    // greetd's description names PAM's return code, which can differ for
+    // an account that does not exist: the refusal must not carry it.
+    let mut seen = Vec::new();
+    for description in [
+        "pam_authenticate: AUTH_ERR",
+        "pam_authenticate: USER_UNKNOWN",
+        "pam_authenticate: MAXTRIES",
+    ] {
+        let t0 = Instant::now();
+        let mut c = Conversation::new(login());
+        c.begin(t0);
+        c.on_response(&success(), t0);
+        c.on_response(&prompt(MessageKind::Secret, "Password: "), t0);
+        c.answer_sent();
+        c.on_response(&error(ErrorType::AuthError, description), t0);
+        let Next::Rejected { locked_until } = c.on_response(&success(), t0) else {
+            panic!("refused");
+        };
+        seen.push(locked_until - t0);
+    }
+    assert!(seen.iter().all(|d| *d == RETRY_BASE), "{seen:?}");
+}
+
+#[test]
+fn lockout_wording_is_acknowledged_and_never_surfaced() {
+    let now = Instant::now();
+    let mut c = Conversation::new(login());
+    c.begin(now);
+    c.on_response(&success(), now);
+    for text in [
+        "The account is locked due to 3 failed logins.",
+        "(5 minutes left to unlock)",
+        "(1 minute left to unlock)",
+        "Account locked due to 4 failed logins",
+        "Account temporary locked (60 seconds left)",
+    ] {
+        for kind in [MessageKind::Error, MessageKind::Info] {
+            assert_eq!(
+                step(c.on_response(&prompt(kind, text), now)),
+                Step::Ack,
+                "{text}"
+            );
+        }
+    }
+    // Other messages still show.
+    assert_eq!(
+        step(c.on_response(&prompt(MessageKind::Info, "Touch your key"), now)),
+        Step::Notice(false, "Touch your key".into())
+    );
+}
+
+#[test]
+fn lockout_phrases_match_without_case_and_nothing_else() {
+    assert!(is_lockout_message(
+        "THE ACCOUNT IS LOCKED due to 9 failed logins."
+    ));
+    assert!(is_lockout_message("(12 minutes left to unlock)"));
+    for other in [
+        "",
+        "Password: ",
+        "Your password will expire in 3 days",
+        "locked",
+    ] {
+        assert!(!is_lockout_message(other), "{other}");
+    }
+}
+
+#[test]
+fn locked_until_is_the_refusal_time_plus_the_delay_and_resets_on_success() {
+    let t0 = Instant::now();
+    let mut c = Conversation::new(login());
+    assert_eq!(c.locked_until(t0), None);
+    c.begin(t0);
+    c.on_response(&success(), t0);
+    c.on_response(&prompt(MessageKind::Secret, "Password: "), t0);
+    c.answer_sent();
+    c.on_response(&error(ErrorType::AuthError, "x"), t0);
+    c.on_response(&success(), t0);
+    assert_eq!(c.locked_until(t0), Some(t0 + RETRY_BASE));
+    assert_eq!(c.locked_until(t0 + RETRY_BASE), None, "over once reached");
+    let t1 = t0 + RETRY_BASE;
+    c.begin(t1);
+    c.on_response(&success(), t1);
+    c.on_response(&success(), t1);
+    assert_eq!(step(c.on_response(&success(), t1)), Step::Started);
+    assert_eq!(c.failures(), 0, "a successful login resets the count");
+    assert_eq!(c.locked_until(t1), None);
 }

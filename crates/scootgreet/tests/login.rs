@@ -127,7 +127,11 @@ fn a_wrong_answer_then_the_right_one_in_the_same_run() {
     assert_eq!(requests[6]["response"], "right");
     assert!(took >= Duration::from_secs(1), "the retry waited: {took:?}");
     let err = stderr(&output);
-    assert!(err.contains(&format!("login refused: {AUTH_ERR}")), "{err}");
+    assert!(
+        err.contains("login incorrect; next attempt in 1 s"),
+        "{err}"
+    );
+    assert!(!err.contains(AUTH_ERR), "never PAM's return code: {err}");
     assert!(!err.contains("wrong\n") && !err.contains("right"), "{err}");
 }
 

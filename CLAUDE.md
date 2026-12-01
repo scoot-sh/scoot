@@ -416,8 +416,8 @@ backlog changes.
 - **Types**: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`,
   `chore`. A breaking change takes `!` (`feat(scoot)!:`) and/or a
   `BREAKING CHANGE:` footer saying what broke.
-- **Scope is the package name**: `scoot`, `scootctl`, `scootbg`, `scootbar`
-  (later `scootnotify`, `scootlaunch`), or the library it lives in (`scoot-core`,
+- **Scope is the package name**: `scoot`, `scootctl`, `scootbg`, `scootbar`,
+  `scootlaunch`, `scootnotify`, `scootgreet`, or the library it lives in (`scoot-core`,
   `scoot-ipc`, `scootbg-mem`, `scootui`, `scoot-rt`, `scoot-dbus`). A change spanning packages lists them,
   comma-separated, or is split. Non-package work uses `nix`, `ci`, `docs`,
   `backlog`, `deps` or `claude` (`CLAUDE.md` and `.claude/`).

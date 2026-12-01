@@ -137,7 +137,7 @@ jobs:
   #     scootbg's MAX_SIDE against its source; sample.rs, sample/ and cli.rs
   #     also run scoot, where scootctl samples through the built scootbg
   #
-  # scootbg, scootbg-mem, scootbar and scootnotify never run on a Mac:
+  # scootbg, scootbg-mem, scootbar, scootnotify and scootgreet never run on a Mac:
   # the macOS job leaves them out of its `cargo check`, and the Darwin
   # outputs of the flake have none of them, so no change to them alone
   # sets `macos`.
@@ -186,6 +186,13 @@ jobs:
   #                                           it too, as it does to scootbar, and both
   #                                           also fan out to scoot and macos
   #                                           (the compositor and client build on rt).
+  #   crates/scootgreet/                 -> scootgreet=true (scootgreet
+  #                                           job: fmt, clippy, both test
+  #                                           runners, the fuzz targets for
+  #                                           their budget, and the no-libc
+  #                                           plus release-links gates).
+  #                                           crates/scoot-rt/* fans out to
+  #                                           it too. No always-run job.
   #   crates/scootnotify/                -> scootnotify=true (scootnotify
   #                                           job: fmt, clippy, both test
   #                                           runners, the fuzz targets for
@@ -334,6 +341,7 @@ jobs:
       scootbar: ${{ steps.classify.outputs.scootbar }}
       scootlaunch: ${{ steps.classify.outputs.scootlaunch }}
       scootnotify: ${{ steps.classify.outputs.scootnotify }}
+      scootgreet: ${{ steps.classify.outputs.scootgreet }}
       portal: ${{ steps.classify.outputs.portal }}
       look: ${{ steps.classify.outputs.look }}
       backlog: ${{ steps.classify.outputs.backlog }}
@@ -371,6 +379,7 @@ jobs:
           scootbar=true
           scootlaunch=true
           scootnotify=true
+          scootgreet=true
           portal=true
           look=true
           backlog=true
@@ -387,6 +396,7 @@ jobs:
             scootbar=false
             scootlaunch=false
             scootnotify=false
+            scootgreet=false
             portal=false
             look=false
             backlog=false
@@ -518,6 +528,7 @@ jobs:
                   scootbar=true
                   scootlaunch=true
                   scootnotify=true
+                  scootgreet=true
                   portal=true
                   look=true
                   lab=true ;;
@@ -623,6 +634,12 @@ jobs:
                 # which also runs this job. Nothing else fans out to it.
                 crates/scootnotify/*)
                   scootnotify=true ;;
+                # The greetd greeter (crates/scootgreet): its own job below,
+                # gated on this output. It prints through scoot-rt (above);
+                # the workspace manifests catch it through the catch-all,
+                # which also runs this job. Nothing else fans out to it.
+                crates/scootgreet/*)
+                  scootgreet=true ;;
                 # The GlobalShortcuts portal backend
                 # (crates/scoot-globalshortcuts-portal): its own job
                 # below, gated on this output. It serves over scoot-dbus
@@ -663,6 +680,7 @@ jobs:
                   scootbar=true
                   scootlaunch=true
                   scootnotify=true
+                  scootgreet=true
                   portal=true ;;
                 crates/scoot-rt/*)
                   scoot=true
@@ -670,6 +688,7 @@ jobs:
                   scootbar=true
                   scootlaunch=true
                   scootnotify=true
+                  scootgreet=true
                   portal=true ;;
                 # The shared D-Bus client (crates/scoot-dbus): scootbar's
                 # `conn`, `proto` and `link` plus the `mpris` and `bluez`
@@ -760,6 +779,7 @@ jobs:
                   scootbar=true
                   scootlaunch=true
                   scootnotify=true
+                  scootgreet=true
                   portal=true
                   look=true
                   backlog=true
@@ -771,7 +791,7 @@ jobs:
               esac
             done <<<"$changed"
           fi
-          echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify portal=$portal look=$look backlog=$backlog release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl"
+          echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet portal=$portal look=$look backlog=$backlog release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl"
           {
             echo "scoot=$scoot"
             echo "macos=$macos"
@@ -779,6 +799,7 @@ jobs:
             echo "scootbar=$scootbar"
             echo "scootlaunch=$scootlaunch"
             echo "scootnotify=$scootnotify"
+            echo "scootgreet=$scootgreet"
             echo "portal=$portal"
             echo "look=$look"
             echo "backlog=$backlog"
@@ -1645,7 +1666,8 @@ jobs:
       # `--all-targets` so the tests and the CLI's own test targets are
       # type-checked too, not just the library and binary. The wallpaper
       # daemon, the bar, the notification daemon, the launcher and the
-      # shared drawing and D-Bus crates never run on a Mac, and do not
+      # shared drawing and D-Bus crates never run on a Mac (nor does the
+      # greetd greeter, whose `compile_error!` says so), and do not
       # build there (scootbg-mem's, scootui's and scoot-dbus's
       # `compile_error!` say so; scootlaunch speaks layer-shell through
       # scootui, so it is Linux-only the same way), so they are left
@@ -1656,7 +1678,7 @@ jobs:
       # dev/README.md.
       - name: cargo check
         shell: nix develop --command bash -euo pipefail {0}
-        run: cargo check --workspace --exclude scootbar --exclude scootbg --exclude scootbg-mem --exclude scootui --exclude scoot-dbus --exclude scootnotify --exclude scootlaunch --exclude scoot-globalshortcuts-portal --all-targets
+        run: cargo check --workspace --exclude scootbar --exclude scootbg --exclude scootbg-mem --exclude scootui --exclude scoot-dbus --exclude scootnotify --exclude scootlaunch --exclude scootgreet --exclude scoot-globalshortcuts-portal --all-targets
 
       # The client half has to run, not just compile, on a Mac: `scoot msg
       # --help` needs no display and no compositor.
@@ -2681,6 +2703,128 @@ jobs:
       - name: Save the cargo cache
         # Same condition as the Linux job's save; see the comment there.
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'schedule' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
+  # scootgreet, the greeter for greetd (crates/scootgreet/): the frame
+  # codec, the hand-built answer frame, the conversation with its cancel
+  # discipline and rate limit, and the headless `scootgreet login`, whose
+  # integration tests drive the real binary against a fake greetd (no
+  # greetd, no PAM, no root needed). Runs when the crate changes, when
+  # scoot-rt changes (its one workspace dependency), on the catch-all, and
+  # on every push to main; fail open like the other jobs (only an explicit
+  # `false` skips).
+  scootgreet:
+    name: scootgreet (greetd client)
+    needs: changes
+    # Fail open, as above.
+    if: ${{ !cancelled() && needs.changes.outputs.scootgreet != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: DeterminateSystems/nix-installer-action@v23
+
+      # Its own cache, for the reason the scootbg job gives.
+      - name: Restore the cargo cache
+        id: cargo-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: scootgreet-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            scootgreet-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            scootgreet-cargo-
+
+      - name: cargo fmt
+        shell: nix develop --command bash -euo pipefail {0}
+        run: cargo fmt --check -p scootgreet
+
+      # scootgreet is `#![forbid(unsafe_code)]`, which rustc enforces.
+      - name: cargo clippy
+        shell: nix develop --command bash -euo pipefail {0}
+        run: cargo clippy -p scootgreet --all-targets -- -D warnings
+
+      # Both runners, for the reason the Linux job gives.
+      - name: cargo nextest and cargo test
+        shell: nix develop --command bash -euo pipefail {0}
+        run: |
+          cargo nextest run -p scootgreet --no-fail-fast
+          cargo test -p scootgreet
+
+      # No `libc` crate (rustix stays on its `linux_raw` backend), and the
+      # release binary links nothing past what std links: the login screen
+      # must not depend on a library that can be missing.
+      - name: No libc crate, and what the release binary links
+        shell: nix develop --command bash -euo pipefail {0}
+        run: |
+          if cargo tree -p scootgreet -e normal -i libc --prefix none 2>/dev/null | grep -q .; then
+            cargo tree -p scootgreet -e normal -i libc
+            echo "::error title=scootgreet reaches the libc crate::the greeter builds on rustix's linux_raw backend"
+            exit 1
+          fi
+          echo "ok: no libc crate"
+          # Weighed alone, never in a --workspace build (feature unification).
+          RUSTFLAGS="-D warnings" cargo build --release -p scootgreet
+          echo "release binary: $(stat -c %s target/release/scootgreet) bytes (stripped)"
+          ldd target/release/scootgreet
+          extra=$(ldd target/release/scootgreet | awk '{ print $1 }' | grep -vE '^(linux-vdso|libc\.so|libm\.so|libgcc_s\.so|/)' || true)
+          if [ -n "$extra" ]; then
+            echo "::error title=scootgreet links a library beyond std's::$(echo "$extra" | tr '\n' ' ')"
+            exit 1
+          fi
+          echo "ok: links only what std links"
+
+      # The fuzz targets (crates/scootgreet/fuzz, its own workspace, which no
+      # step above compiles) for a fixed budget from a fixed seed, from the
+      # seed corpus and every past finding (`regressions/`). They build the
+      # codec and the answer frame by `#[path]`, so a refactor that breaks
+      # those includes fails here. Stable toolchain, no sanitizer
+      # (`-s none`), as the fuzz README runs it; cargo-fuzz from the pinned
+      # nixpkgs. A finding prints its input in base64.
+      - name: Fuzz targets, a fixed budget
+        shell: nix develop --command bash -euo pipefail {0}
+        run: |
+          fuzz=$(nix build --inputs-from . nixpkgs#cargo-fuzz --no-link --print-out-paths)
+          export PATH="$fuzz/bin:$PATH"
+          scratch="$RUNNER_TEMP/scootgreet-fuzz"
+          mkdir -p "$scratch/frame" "$scratch/answer" "$scratch/artifacts"
+          cd crates/scootgreet
+          cargo fetch --locked --manifest-path fuzz/Cargo.toml
+          run() {
+            local target=$1; shift
+            if ! cargo fuzz run -s none --target-dir "$GITHUB_WORKSPACE/target/scootgreet-fuzz" "$target" \
+                "$scratch/$target" "fuzz/corpus/$target" "fuzz/regressions/$target" -- \
+                -seed=1 -timeout=10 -artifact_prefix="$scratch/artifacts/" "$@"; then
+              for found in "$scratch"/artifacts/*; do
+                [ -f "$found" ] || continue
+                echo "::error title=scootgreet fuzz finding ($target)::$(basename "$found")"
+                echo "$(basename "$found"), base64:"
+                base64 -w0 "$found"; echo
+              done
+              return 1
+            fi
+          }
+          run frame -runs=2000000 -max_len=70000
+          run answer -runs=1000000 -max_len=2048
+
+      - name: Save the cargo cache
+        # Same condition as the Linux job's save; see the comment there.
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@v6
         with:
           path: |

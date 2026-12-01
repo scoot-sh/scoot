@@ -222,17 +222,22 @@ pub fn drive<S: Read + Write, R: Read>(
                 let _ = writeln!(err, "scootgreet: {kind}: {}", clean(text));
                 next = conversation.acknowledged();
             }
-            Next::Rejected { description } => {
-                let _ = writeln!(err, "scootgreet: login refused: {}", clean(description));
-                next = conversation.begin(clock.now());
-            }
-            Next::Wait(at) => {
-                let wait = at.saturating_duration_since(clock.now());
+            Next::Rejected { .. } => {
+                // The same line for every refusal, whatever PAM's reason:
+                // nothing here says whether the account exists.
+                let now = clock.now();
+                let wait = conversation
+                    .locked_until(now)
+                    .map_or(Duration::ZERO, |at| at - now);
                 let _ = writeln!(
                     err,
-                    "scootgreet: waiting {:.1} s before the next attempt",
-                    wait.as_secs_f32()
+                    "scootgreet: login incorrect; next attempt in {} s",
+                    // Rounded up: "0 s" would read as no wait at all.
+                    wait.as_secs() + u64::from(wait.subsec_nanos() > 0)
                 );
+                next = conversation.begin(now);
+            }
+            Next::Wait(at) => {
                 clock.sleep_until(at);
                 next = conversation.begin(clock.now());
             }

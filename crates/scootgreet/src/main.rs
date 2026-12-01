@@ -10,6 +10,11 @@
 
 #![forbid(unsafe_code)]
 
+// greetd, PAM and `PR_SET_DUMPABLE` are Linux's: the macOS CI job leaves
+// this crate out, and this says why if a build there tries.
+#[cfg(not(target_os = "linux"))]
+compile_error!("scootgreet is Linux-only: it is a greetd greeter");
+
 mod answers;
 mod cli;
 mod greetd;

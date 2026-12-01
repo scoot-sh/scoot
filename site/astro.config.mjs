@@ -242,6 +242,13 @@ export default defineConfig({
           ],
         },
         {
+          label: 'scootgreet',
+          items: [
+            { label: 'Overview', slug: 'scootgreet' },
+            { label: 'scootgreet login', slug: 'scootgreet/login' },
+          ],
+        },
+        {
           label: 'Agents & webtop',
           items: [
             { label: 'Agents', slug: 'agents' },
@@ -343,6 +350,12 @@ export default defineConfig({
               paths: ['scootnotify', 'scootnotify/**'],
               description:
                 'The notification daemon: the server, the model, daemon --check.',
+            },
+            {
+              label: 'scootgreet',
+              paths: ['scootgreet', 'scootgreet/**'],
+              description:
+                'The greetd greeter: the headless scootgreet login for agents and VM tests.',
             },
             {
               label: 'Agents & webtop',

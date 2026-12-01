@@ -26,13 +26,24 @@
 //! step leaves no session behind, only a configuring one the next client
 //! cancels.
 //!
-//! **The retry delay.** After each `auth_error` the next [`begin`] waits:
-//! 1 s after the first failure, doubling to a cap of 16 s
-//! ([`retry_delay`]). PAM still owns lockout (`pam_faillock`) and its own
-//! failure delay; this is a floor every client of this machine inherits,
-//! so a script or a UI bug answering in a loop cannot hammer PAM. It is
-//! not a security boundary: any process running as the greeter user can
-//! talk to greetd directly.
+//! **Rate limiting, uniform.** After every `auth_error`, whatever caused it
+//! (a wrong answer, an unknown user, `pam_faillock`), the next [`begin`]
+//! waits: 1 s after the first failure, doubling to a cap of 16 s
+//! ([`retry_delay`]). The count resets only when a login succeeds. Every
+//! client of this machine inherits it; [`Conversation::locked_until`] is the
+//! "locked until T" a screen shows. It sits on top of PAM's own failure
+//! delay and lockout, and it is not a boundary against a hostile process
+//! running as the greeter user, which can talk to greetd directly.
+//!
+//! **Nothing says whether an account exists.** A refusal carries no text:
+//! greetd's description names PAM's return code (`pam_authenticate:
+//! AUTH_ERR`, or `USER_UNKNOWN` from some modules), which can differ
+//! between an account that exists and one that does not. And
+//! `pam_faillock`'s messages ("The account is locked due to 3 failed
+//! logins.", "(5 minutes left to unlock)") are sent only for an account it
+//! tracks, so they are acknowledged to greetd and never surfaced
+//! ([`is_lockout_message`]). A caller shows the same thing for every
+//! refusal: its own fixed wording and the time until the next attempt.
 //!
 //! [`begin`]: Conversation::begin
 
@@ -61,6 +72,32 @@ pub fn retry_delay(failures: u32) -> Duration {
     }
 }
 
+/// Whether a PAM message is lockout wording: `pam_faillock`'s ("The account
+/// is locked due to %u failed logins.", "(%d minutes left to unlock)", "(%d
+/// minute left to unlock)", read from Linux-PAM 1.7.2's module) and the
+/// older `pam_tally2`'s ("Account locked due to %u failed logins",
+/// "Account temporary locked (%ld seconds left)"). Matched without regard
+/// to case, on phrases rather than whole lines, so a module's punctuation or
+/// a count cannot slip one past.
+pub fn is_lockout_message(text: &str) -> bool {
+    const PHRASES: [&str; 5] = [
+        "account is locked",
+        "left to unlock",
+        "account locked due to",
+        "account temporary locked",
+        "account temporarily locked",
+    ];
+    PHRASES
+        .iter()
+        .any(|phrase| contains_ignore_ascii_case(text, phrase))
+}
+
+fn contains_ignore_ascii_case(text: &str, phrase: &str) -> bool {
+    text.as_bytes()
+        .windows(phrase.len())
+        .any(|window| window.eq_ignore_ascii_case(phrase.as_bytes()))
+}
+
 /// Who to log in, and the session to start once authenticated.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Login {
@@ -87,10 +124,12 @@ pub enum Next<'a> {
     Notice { error: bool, text: &'a str },
     /// An answer was sent: read greetd's response.
     Await,
-    /// The credentials were refused (`auth_error`), and the session has
-    /// been cancelled. Call [`Conversation::begin`] to try again; it may
-    /// answer [`Next::Wait`] first.
-    Rejected { description: &'a str },
+    /// The login was refused (`auth_error`, for any reason) and the session
+    /// has been cancelled. Carries no text, so nothing can tell an unknown
+    /// account from a wrong answer: show fixed wording. No new attempt
+    /// before `locked_until`; [`Conversation::begin`] answers
+    /// [`Next::Wait`] until then.
+    Rejected { locked_until: Instant },
     /// Too soon after a refusal: call [`Conversation::begin`] again at or
     /// after this instant.
     Wait(Instant),
@@ -256,6 +295,9 @@ impl Conversation {
             State::Starting => match response {
                 Response::Success => {
                     self.state = State::Started;
+                    // The only reset of the rate limit: a login succeeded.
+                    self.failures = 0;
+                    self.retry_at = None;
                     Next::Started
                 }
                 Response::Error { description, .. } => {
@@ -298,6 +340,11 @@ impl Conversation {
                         prompt: auth_message,
                     }
                 }
+                // Lockout wording exists only for a tracked account: answer
+                // it, never show it.
+                MessageKind::Info | MessageKind::Error if is_lockout_message(auth_message) => {
+                    Next::Send(Request::Acknowledge)
+                }
                 MessageKind::Info | MessageKind::Error => {
                     self.state = State::Noticing;
                     Next::Notice {
@@ -311,11 +358,10 @@ impl Conversation {
             },
             Response::Error {
                 error_type: ErrorType::AuthError,
-                description,
+                ..
             } => {
                 self.failures = self.failures.saturating_add(1);
-                self.retry_at = now.checked_add(retry_delay(self.failures));
-                self.keep(description);
+                self.retry_at = Some(now.checked_add(retry_delay(self.failures)).unwrap_or(now));
                 self.state = State::Cancelling(AfterCancel::Reject);
                 Next::Send(Request::CancelSession)
             }
@@ -356,8 +402,9 @@ impl Conversation {
             }
             AfterCancel::Reject => {
                 self.state = State::Idle;
-                Next::Rejected {
-                    description: &self.message,
+                match self.retry_at {
+                    Some(locked_until) => Next::Rejected { locked_until },
+                    None => self.misuse("a refusal with no retry time"),
                 }
             }
             AfterCancel::Fail(failed) => {
@@ -395,6 +442,12 @@ impl Conversation {
             reason: Reason::Misuse(why),
             cancelled: false,
         })
+    }
+
+    /// The instant before which [`Conversation::begin`] will not start a new
+    /// attempt, while that is still ahead of `now`.
+    pub fn locked_until(&self, now: Instant) -> Option<Instant> {
+        self.retry_at.filter(|at| now < *at)
     }
 
     /// Consecutive `auth_error`s so far.

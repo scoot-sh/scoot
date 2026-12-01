@@ -171,7 +171,15 @@ fn wrong_then_right_waits_the_retry_delay_on_the_injected_clock() {
     assert_eq!(run.sent[2]["response"], "wrong");
     assert_eq!(run.sent[6]["response"], "right");
     assert_eq!(run.slept, [Duration::from_secs(1)]);
-    assert!(run.stderr.contains("login refused: Authentication failure"));
+    assert!(
+        run.stderr.contains("login incorrect; next attempt in 1 s"),
+        "{}",
+        run.stderr
+    );
+    assert!(
+        !run.stderr.contains("Authentication failure"),
+        "never PAM's text"
+    );
     assert!(!run.stderr.contains("wrong\n") && !run.stderr.contains("right"));
 }
 
