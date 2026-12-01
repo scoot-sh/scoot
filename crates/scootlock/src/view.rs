@@ -1,0 +1,840 @@
+//! Painting the two regions into an output's scene buffer, to the visual
+//! spec (`dev/design/scootlock.md`): the clock (kicker or date, and the
+//! time) and the user stack (avatar, name, the password field and the
+//! message row). Pure over pixels (no Wayland), so every state is a unit
+//! test; nothing here allocates (every line is written into a stack
+//! buffer, every shape is a signed-distance blend over its own box).
+//!
+//! Text is optional: with no usable font the screen still draws the
+//! backdrop, the avatar disc, the field, its dots and caret, so a missing
+//! font is never a reason not to lock.
+//!
+//! Where the spec asks for what scootui cannot draw yet, the nearest
+//! thing is drawn and the gap is listed in the lab's fidelity list: the
+//! light clock weight (Regular), 600 (Bold) and 500 (Medium where the
+//! family has it), the spinner (the "Unlocking…" line alone) and the
+//! failure shake (none).
+
+use std::io::Write as _;
+
+use scootui::color::Color;
+use scootui::paint::{Canvas, Span};
+use scootui::text::{Digits, Face, Run, Text};
+
+use crate::auth::policy::{Progress, UiState};
+use crate::bake::over;
+use crate::clock::ClockText;
+use crate::layout::{Align, Card, Layout, Line, Rect};
+use crate::look::Look;
+
+#[cfg(test)]
+mod tests;
+
+/// The field's fill alpha (`FROSTED.tint`), and at rest 40 % of it.
+const FIELD_ALPHA: f32 = 204.0 / 255.0;
+const REST_ALPHA: f32 = FIELD_ALPHA * 0.4;
+/// The hairline and the avatar ring: `foreground` at 26/255.
+const HAIRLINE: f32 = 26.0 / 255.0;
+/// The lit top edge on dark looks: white at 15/255.
+const HIGHLIGHT: f32 = 15.0 / 255.0;
+const WHITE: Color = Color {
+    r: 255,
+    g: 255,
+    b: 255,
+};
+const BLACK: Color = Color { r: 0, g: 0, b: 0 };
+
+/// What the card shows this frame.
+#[derive(Debug, Clone, Copy)]
+pub struct CardContent<'a> {
+    /// The user's display name.
+    pub name: &'a str,
+    /// Characters to draw dots for (typed, or held while checking). Never
+    /// the text.
+    pub typed: usize,
+    pub state: UiState,
+    /// The authenticator's message (PAM's text, sanitized), if any.
+    pub message: Option<&'a str>,
+    pub caps_lock: bool,
+    /// The active layout's short name, when the keymap has several.
+    pub layout: Option<&'a str>,
+}
+
+/// Colors resolved once per bake: the clock's colon and the kicker are
+/// `foreground` at 70 % and 80 % mixed over the backdrop's average under
+/// the clock, so they read as translucent without a per-glyph alpha.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Inks {
+    pub colon: Color,
+    pub kicker: Color,
+    /// The look is dark (lit top edge, shadow color).
+    pub dark: bool,
+}
+
+impl Inks {
+    pub fn new(look: &Look, average: Color, dark: bool) -> Self {
+        Self {
+            colon: over(average, look.foreground, 0.7),
+            kicker: over(average, look.foreground, 0.8),
+            dark,
+        }
+    }
+}
+
+/// Restore `rect` from `under` (the pristine backdrop of `under_rect`)
+/// into `scene` (`width` px wide): what a region repaint starts from.
+pub fn restore(scene: &mut [u8], width: u32, under: &[u8], under_rect: Rect, rect: Rect) {
+    let rect = intersect(rect, under_rect);
+    if rect.is_empty() {
+        return;
+    }
+    let stride = width as usize * 4;
+    let under_stride = under_rect.w as usize * 4;
+    let run = rect.w as usize * 4;
+    for y in rect.y..rect.bottom() {
+        let dst = y as usize * stride + rect.x as usize * 4;
+        let src = (y - under_rect.y) as usize * under_stride + (rect.x - under_rect.x) as usize * 4;
+        if let (Some(d), Some(s)) = (scene.get_mut(dst..dst + run), under.get(src..src + run)) {
+            d.copy_from_slice(s);
+        }
+    }
+}
+
+/// Copy `under_rect` of `scene` into `under`: the pristine backdrop,
+/// taken before anything is painted over it.
+pub fn capture(scene: &[u8], width: u32, under: &mut [u8], under_rect: Rect) {
+    let stride = width as usize * 4;
+    let run = under_rect.w as usize * 4;
+    for row in 0..under_rect.h as usize {
+        let src = (under_rect.y as usize + row) * stride + under_rect.x as usize * 4;
+        let dst = row * run;
+        if let (Some(s), Some(d)) = (scene.get(src..src + run), under.get_mut(dst..dst + run)) {
+            d.copy_from_slice(s);
+        }
+    }
+}
+
+/// The average color of `rect` in a `width`-wide scene (sampled every 8
+/// px): what the translucent inks are mixed over.
+pub fn average(scene: &[u8], width: u32, rect: Rect) -> Option<Color> {
+    let stride = width as usize * 4;
+    let (mut r, mut g, mut b, mut n) = (0u64, 0u64, 0u64, 0u64);
+    let mut y = rect.y;
+    while y < rect.bottom() {
+        let mut x = rect.x;
+        while x < rect.right() {
+            let at = y as usize * stride + x as usize * 4;
+            if let Some(px) = scene.get(at..at + 4) {
+                b += u64::from(px[0]);
+                g += u64::from(px[1]);
+                r += u64::from(px[2]);
+                n += 1;
+            }
+            x = x.saturating_add(8);
+        }
+        y = y.saturating_add(8);
+    }
+    (n > 0).then(|| Color {
+        r: (r / n) as u8,
+        g: (g / n) as u8,
+        b: (b / n) as u8,
+    })
+}
+
+/// The overlap of two boxes (empty when they do not meet).
+pub fn intersect(a: Rect, b: Rect) -> Rect {
+    let x = a.x.max(b.x);
+    let y = a.y.max(b.y);
+    let right = a.right().min(b.right());
+    let bottom = a.bottom().min(b.bottom());
+    if right <= x || bottom <= y {
+        return Rect::default();
+    }
+    Rect {
+        x,
+        y,
+        w: right - x,
+        h: bottom - y,
+    }
+}
+
+fn full(canvas: &Canvas<'_>) -> Span {
+    Span {
+        x: 0,
+        width: canvas.width(),
+    }
+}
+
+/// Where a run `width` px wide starts in `line`.
+fn start_x(line: Line, width: u32) -> u32 {
+    match line.align {
+        Align::Start => line.rect.x,
+        Align::End => line.rect.right().saturating_sub(width),
+        Align::Center => line.rect.x + line.rect.w.saturating_sub(width) / 2,
+    }
+}
+
+fn baseline(text: &Text, line: Line) -> i64 {
+    i64::from(line.rect.y) + text.metrics(line.em).baseline(line.rect.h)
+}
+
+/// Draw `s` in `face` with `tracking` (device px per character) in
+/// `line`, aligned as the line says.
+fn draw_line(
+    canvas: &mut Canvas<'_>,
+    text: &mut Text,
+    line: Line,
+    s: &str,
+    face: Face,
+    tracking: f32,
+    color: Color,
+) {
+    if line.rect.is_empty() || s.is_empty() {
+        return;
+    }
+    let width =
+        text.measure_face(None, s, line.em, face) as f32 + Text::tracking_extra(s, tracking);
+    let x = start_x(line, width.max(0.0).round() as u32);
+    let clip = full(canvas);
+    text.draw_tracked(
+        canvas,
+        None,
+        s,
+        (line.em, face, tracking),
+        i64::from(x),
+        baseline(text, line),
+        color,
+        clip,
+    );
+}
+
+/// Paint the clock: the kicker (capitals, tracked) above the time, or the
+/// date under it; the time in tabular figures with the colon set by hand,
+/// raised and tightened, in its own lighter ink.
+pub fn paint_clock(
+    canvas: &mut Canvas<'_>,
+    text: Option<&mut Text>,
+    look: &Look,
+    layout: &Layout,
+    clock: &ClockText,
+    inks: Inks,
+) {
+    let Some(text) = text else {
+        return;
+    };
+    if layout.kicker {
+        let mut upper = [0u8; 48];
+        let date = ascii_upper(clock.date(), &mut upper);
+        let tracking = layout.date.em * 0.08;
+        draw_line(
+            canvas,
+            text,
+            layout.date,
+            date,
+            Face::Bold,
+            tracking,
+            inks.kicker,
+        );
+    } else {
+        draw_line(
+            canvas,
+            text,
+            layout.date,
+            clock.date(),
+            Face::Medium,
+            0.0,
+            look.foreground,
+        );
+    }
+    paint_time(canvas, text, look, layout.time, clock.time(), inks);
+}
+
+fn paint_time(
+    canvas: &mut Canvas<'_>,
+    text: &mut Text,
+    look: &Look,
+    line: Line,
+    time: &str,
+    inks: Inks,
+) {
+    if line.rect.is_empty() {
+        return;
+    }
+    let Some((hours, minutes)) = time.split_once(':') else {
+        draw_line(
+            canvas,
+            text,
+            line,
+            time,
+            Face::Regular,
+            0.0,
+            look.foreground,
+        );
+        return;
+    };
+    let run = Run::new(line.em).with_digits(Digits::Tabular);
+    let em = line.em;
+    let tight = (em * 0.04).round() as i64;
+    let w_hours = i64::from(text.measure_run(None, hours, run));
+    let w_colon = i64::from(text.measure_run(None, ":", run));
+    let w_minutes = i64::from(text.measure_run(None, minutes, run));
+    let total = (w_hours + w_colon + w_minutes - 2 * tight).max(0) as u32;
+    let x = i64::from(start_x(line, total));
+    let base = baseline(text, line);
+    let clip = full(canvas);
+    text.draw_run(canvas, None, hours, run, x, base, look.foreground, clip);
+    let colon_x = x + w_hours - tight;
+    let raise = (em * 0.05).round() as i64;
+    text.draw_run(
+        canvas,
+        None,
+        ":",
+        run,
+        colon_x,
+        base - raise,
+        inks.colon,
+        clip,
+    );
+    text.draw_run(
+        canvas,
+        None,
+        minutes,
+        run,
+        colon_x + w_colon - tight,
+        base,
+        look.foreground,
+        clip,
+    );
+}
+
+/// `s` in ASCII capitals, in `buf` (cut at a character boundary if it
+/// does not fit).
+fn ascii_upper<'b>(s: &str, buf: &'b mut [u8]) -> &'b str {
+    let mut len = 0;
+    for c in s.chars() {
+        let mut tmp = [0u8; 4];
+        let encoded = c.to_ascii_uppercase().encode_utf8(&mut tmp);
+        let Some(slot) = buf.get_mut(len..len + encoded.len()) else {
+            break;
+        };
+        slot.copy_from_slice(encoded.as_bytes());
+        len += encoded.len();
+    }
+    std::str::from_utf8(buf.get(..len).unwrap_or(&[])).unwrap_or("")
+}
+
+/// The signed distance from `(px, py)` to a horizontal capsule filling
+/// `rect` (radius half its height): negative inside.
+fn capsule_distance(px: f32, py: f32, rect: Rect) -> f32 {
+    let r = rect.h as f32 / 2.0;
+    let left = rect.x as f32 + r;
+    let right = (rect.right() as f32 - r).max(left);
+    let cx = px.clamp(left, right);
+    let cy = rect.y as f32 + r;
+    let (dx, dy) = (px - cx, py - cy);
+    (dx * dx + dy * dy).sqrt() - r
+}
+
+/// Blend over every pixel near the capsule `shape` (within `reach` px of
+/// it), with `alpha_of(distance, y)` deciding each pixel's alpha (0 to 1).
+fn shade(
+    canvas: &mut Canvas<'_>,
+    shape: Rect,
+    reach: u32,
+    color: Color,
+    alpha_of: impl Fn(f32, f32) -> f32,
+) {
+    let bounds = shape.grow(reach).clip(canvas.width(), canvas.height());
+    let clip = full(canvas);
+    for y in bounds.y..bounds.bottom() {
+        let py = y as f32 + 0.5;
+        for x in bounds.x..bounds.right() {
+            let d = capsule_distance(x as f32 + 0.5, py, shape);
+            let a = alpha_of(d, py).clamp(0.0, 1.0);
+            if a > 0.0 {
+                let coverage = (a * 255.0).round() as u8;
+                canvas.blend(i64::from(x), i64::from(y), coverage, color, clip);
+            }
+        }
+    }
+}
+
+/// Inside coverage of a shape at distance `d` (antialiased edge).
+fn inside(d: f32) -> f32 {
+    (0.5 - d).clamp(0.0, 1.0)
+}
+
+/// Coverage of a band from `from` to `to` px outside the shape's edge.
+fn band(d: f32, from: f32, to: f32) -> f32 {
+    (d - from + 0.5).min(to - d + 0.5).clamp(0.0, 1.0)
+}
+
+fn fill_capsule(canvas: &mut Canvas<'_>, rect: Rect, color: Color, alpha: f32) {
+    shade(canvas, rect, 1, color, |d, _| inside(d) * alpha);
+}
+
+/// The surface the field is frosted from: `surface` lifted half a hover
+/// step (10/255) toward `foreground`.
+pub fn field_fill(look: &Look) -> Color {
+    look.surface.mix(look.foreground, 10)
+}
+
+/// Paint the user stack.
+pub fn paint_card(
+    canvas: &mut Canvas<'_>,
+    mut text: Option<&mut Text>,
+    look: &Look,
+    card: &Card,
+    content: &CardContent<'_>,
+    inks: Inks,
+) {
+    paint_avatar(canvas, text.as_deref_mut(), look, card, content.name);
+    if let Some(text) = text.as_deref_mut() {
+        draw_line(
+            canvas,
+            text,
+            card.name,
+            content.name,
+            Face::Bold,
+            0.0,
+            look.foreground,
+        );
+    }
+    paint_field(canvas, text.as_deref_mut(), look, card, content, inks);
+    if let Some(text) = text {
+        let mut buf = [0u8; 200];
+        let (line, face) = message_line(&mut buf, content);
+        draw_line(canvas, text, card.message, line, face, 0.0, look.foreground);
+    }
+}
+
+fn paint_avatar(
+    canvas: &mut Canvas<'_>,
+    text: Option<&mut Text>,
+    look: &Look,
+    card: &Card,
+    name: &str,
+) {
+    let disc = card.avatar;
+    if disc.is_empty() {
+        return;
+    }
+    fill_capsule(canvas, disc, look.accent, 1.0);
+    let px = card.px as f32;
+    shade(canvas, disc, card.px, look.foreground, |d, _| {
+        band(d, 0.0, px) * HAIRLINE
+    });
+    let Some(text) = text else {
+        return;
+    };
+    let mut buf = [0u8; 4];
+    let initial = name
+        .chars()
+        .find(|c| c.is_alphanumeric())
+        .map(|c| &*c.to_uppercase().next().unwrap_or(c).encode_utf8(&mut buf))
+        .unwrap_or("");
+    let line = Line {
+        rect: disc,
+        em: card.initial_em,
+        align: Align::Center,
+    };
+    draw_line(canvas, text, line, initial, Face::Bold, 0.0, look.accent_fg);
+}
+
+/// How the field looks in a state.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct FieldLook {
+    alpha: f32,
+    ring: Option<Color>,
+    /// The halo and glow of an active ring.
+    lit: bool,
+    caret: bool,
+}
+
+fn field_look(look: &Look, state: UiState) -> FieldLook {
+    let rest = FieldLook {
+        alpha: REST_ALPHA,
+        ring: None,
+        lit: false,
+        caret: false,
+    };
+    match state {
+        UiState::Idle => FieldLook {
+            caret: true,
+            ..rest
+        },
+        UiState::Disabled | UiState::Lockout { .. } => rest,
+        UiState::Typing => FieldLook {
+            alpha: FIELD_ALPHA,
+            ring: Some(look.accent),
+            lit: true,
+            caret: true,
+        },
+        UiState::Checking { .. } => FieldLook {
+            alpha: FIELD_ALPHA,
+            ring: Some(look.dim),
+            lit: false,
+            caret: false,
+        },
+        UiState::Failed { .. } => FieldLook {
+            alpha: FIELD_ALPHA,
+            ring: Some(look.urgent),
+            lit: false,
+            caret: true,
+        },
+    }
+}
+
+fn paint_field(
+    canvas: &mut Canvas<'_>,
+    mut text: Option<&mut Text>,
+    look: &Look,
+    card: &Card,
+    content: &CardContent<'_>,
+    inks: Inks,
+) {
+    let field = card.field;
+    if field.is_empty() {
+        return;
+    }
+    let style = field_look(look, content.state);
+    let px = card.px as f32;
+    // Contact shadow: y 2, blur 8, under the fill.
+    let shadow = Rect {
+        y: field.y.saturating_add(2 * card.px),
+        ..field
+    };
+    let (shadow_color, shadow_alpha) = if inks.dark {
+        (BLACK, 0.25)
+    } else {
+        (look.foreground, 0.08)
+    };
+    let blur = 8.0 * px;
+    shade(canvas, shadow, 8 * card.px, shadow_color, |d, _| {
+        let t = (1.0 - (d + blur / 2.0) / blur).clamp(0.0, 1.0);
+        t * t * shadow_alpha * style.alpha / FIELD_ALPHA
+    });
+    if let (Some(ring), true) = (style.ring, style.lit) {
+        // Glow: `accent` at 35 %, 6 px.
+        let reach = 6.0 * px;
+        shade(canvas, field, 7 * card.px, ring, |d, _| {
+            if d <= 2.0 * px {
+                0.0
+            } else {
+                let t = (1.0 - (d - 2.0 * px) / reach).clamp(0.0, 1.0);
+                0.35 * t * t
+            }
+        });
+    }
+    fill_capsule(canvas, field, field_fill(look), style.alpha);
+    // Hairline, then the lit top edge (dark looks).
+    let mid = field.y as f32 + field.h as f32 / 2.0;
+    shade(canvas, field, 1, look.foreground, |d, _| {
+        band(d, -px, 0.0) * HAIRLINE
+    });
+    if inks.dark {
+        shade(canvas, field, 1, WHITE, |d, y| {
+            if y < mid {
+                band(d, -2.0 * px, -px) * HIGHLIGHT
+            } else {
+                0.0
+            }
+        });
+    }
+    if let Some(ring) = style.ring {
+        // The ring sits on the field's edge, 2 px wide, with a 1 px halo
+        // of `background` at 60 % outside it when active.
+        if style.lit {
+            shade(canvas, field, 4 * card.px, look.background, |d, _| {
+                band(d, 2.0 * px, 3.0 * px) * 0.6
+            });
+        }
+        shade(canvas, field, 3 * card.px, ring, |d, _| {
+            band(d, 0.0, 2.0 * px)
+        });
+    }
+    // Content: dots or the placeholder, the caret, the trailing slot.
+    let inner_x = field.x.saturating_add(card.pad);
+    let inner_end = field.right().saturating_sub(card.pad);
+    let trailing_start = paint_trailing(canvas, text.as_deref_mut(), look, card, content);
+    let room_end = trailing_start.min(inner_end);
+    let cy = field.y + field.h / 2;
+    let caret_x = if content.typed > 0 {
+        let fits = (room_end.saturating_sub(inner_x) / card.dot_step.max(1)) as usize;
+        let shown = content.typed.min(fits.max(1));
+        let width = (shown as u32 - 1) * card.dot_step + card.dot;
+        let x0 = match card.field_align {
+            Align::Center => field.x + field.w.saturating_sub(width) / 2,
+            _ => inner_x,
+        };
+        let top = cy.saturating_sub(card.dot / 2);
+        for i in 0..shown {
+            let dot = Rect {
+                x: x0 + i as u32 * card.dot_step,
+                y: top,
+                w: card.dot,
+                h: card.dot,
+            };
+            fill_capsule(canvas, dot, look.foreground, 1.0);
+        }
+        x0 + width + card.caret_gap
+    } else {
+        let placeholder = "Password";
+        let line = Line {
+            rect: Rect {
+                x: inner_x,
+                y: field.y,
+                w: room_end.saturating_sub(inner_x),
+                h: field.h,
+            },
+            em: card.text_em,
+            align: if card.field_align == Align::Center {
+                Align::Center
+            } else {
+                Align::Start
+            },
+        };
+        let mut caret_x = inner_x;
+        let checking = matches!(content.state, UiState::Checking { .. });
+        if let Some(text) = text.as_mut()
+            && !checking
+        {
+            draw_line(
+                canvas,
+                text,
+                line,
+                placeholder,
+                Face::Regular,
+                0.0,
+                look.dim,
+            );
+            if line.align == Align::Center {
+                let w = text.measure(None, placeholder, card.text_em);
+                caret_x = start_x(line, w).saturating_sub(card.caret_gap);
+            }
+        }
+        caret_x
+    };
+    if style.caret {
+        let top = cy.saturating_sub(card.caret_h / 2);
+        canvas.fill_rect(
+            Span {
+                x: caret_x.min(room_end),
+                width: card.caret_w,
+            },
+            top,
+            top + card.caret_h,
+            look.accent,
+        );
+    }
+}
+
+/// The trailing slot, from the field's end: "!" (failed), the Caps Lock
+/// glyph (where the state shows it) and the layout chip. Returns where
+/// the slot starts (what the dots must not run into).
+fn paint_trailing(
+    canvas: &mut Canvas<'_>,
+    mut text: Option<&mut Text>,
+    look: &Look,
+    card: &Card,
+    content: &CardContent<'_>,
+) -> u32 {
+    let field = card.field;
+    let mut end = field.right().saturating_sub(card.pad);
+    let cy = field.y + field.h / 2;
+    let slot = |end: u32, w: u32| Rect {
+        x: end.saturating_sub(w),
+        y: cy.saturating_sub(card.glyph / 2),
+        w,
+        h: card.glyph,
+    };
+    let failed = matches!(content.state, UiState::Failed { .. });
+    let caps = content.caps_lock
+        && matches!(
+            content.state,
+            UiState::Idle | UiState::Typing | UiState::Failed { .. }
+        );
+    if failed {
+        if let Some(text) = text.as_deref_mut() {
+            let line = Line {
+                rect: slot(end, card.glyph),
+                em: card.text_em,
+                align: Align::Center,
+            };
+            draw_line(canvas, text, line, "!", Face::Bold, 0.0, look.urgent);
+        }
+        end = end.saturating_sub(card.glyph + card.glyph_gap);
+    }
+    if caps {
+        caps_glyph(canvas, slot(end, card.glyph), look.foreground);
+        end = end.saturating_sub(card.glyph + card.glyph_gap);
+    }
+    if let (Some(layout), Some(text)) = (content.layout, text) {
+        let mut upper = [0u8; 16];
+        let chip = ascii_upper(layout, &mut upper);
+        let tracking = card.chip_em * 0.06;
+        let w = text.measure_face(None, chip, card.chip_em, Face::Bold) as f32
+            + Text::tracking_extra(chip, tracking);
+        let w = w.max(0.0).round() as u32;
+        let line = Line {
+            rect: slot(end, w),
+            em: card.chip_em,
+            align: Align::End,
+        };
+        draw_line(canvas, text, line, chip, Face::Bold, tracking, look.dim);
+        end = end.saturating_sub(w + card.glyph_gap);
+    }
+    end
+}
+
+/// The Caps Lock mark (⇪) drawn as shapes, so it needs no glyph: an
+/// arrowhead over a stem and a base bar, in `rect`.
+fn caps_glyph(canvas: &mut Canvas<'_>, rect: Rect, color: Color) {
+    if rect.is_empty() {
+        return;
+    }
+    let (w, h) = (rect.w, rect.h);
+    let cx = rect.x + w / 2;
+    let head_h = h * 9 / 16;
+    // The arrowhead: rows widening from the tip.
+    for row in 0..head_h {
+        let half = (row * (w / 2)) / head_h.max(1);
+        canvas.fill_rect(
+            Span {
+                x: cx.saturating_sub(half),
+                width: half * 2 + 1,
+            },
+            rect.y + row,
+            rect.y + row + 1,
+            color,
+        );
+    }
+    let stem_w = (w / 3).max(1);
+    let stem_bottom = rect.y + h * 12 / 16;
+    canvas.fill_rect(
+        Span {
+            x: cx.saturating_sub(stem_w / 2),
+            width: stem_w,
+        },
+        rect.y + head_h,
+        stem_bottom,
+        color,
+    );
+    let bar = (h / 8).max(1);
+    canvas.fill_rect(
+        Span {
+            x: cx.saturating_sub(stem_w / 2),
+            width: stem_w,
+        },
+        rect.bottom().saturating_sub(bar),
+        rect.bottom(),
+        color,
+    );
+}
+
+/// The message row's text and weight for `content` (spec "States"),
+/// written into `buf`.
+pub fn message_line<'b>(buf: &'b mut [u8], content: &CardContent<'_>) -> (&'b str, Face) {
+    let room = buf.len();
+    let mut out = &mut buf[..];
+    let caps = content.caps_lock;
+    let face = match content.state {
+        UiState::Idle => {
+            if caps {
+                let _ = write!(out, "Caps Lock is on");
+                Face::Medium
+            } else {
+                let _ = write!(out, "Type your password to unlock");
+                Face::Regular
+            }
+        }
+        UiState::Typing => {
+            if caps {
+                let _ = write!(out, "Caps Lock is on");
+            }
+            Face::Medium
+        }
+        UiState::Checking { progress } => match (content.message, progress) {
+            // A module's own words while it works ("place your finger").
+            (Some(message), _) => {
+                let _ = write!(out, "{message}");
+                Face::Regular
+            }
+            (None, Progress::Quiet) => {
+                if caps {
+                    let _ = write!(out, "Caps Lock is on");
+                }
+                Face::Medium
+            }
+            (None, Progress::Working) => {
+                let _ = write!(out, "Unlocking…");
+                Face::Regular
+            }
+            (None, Progress::Slow) => {
+                let _ = write!(out, "Still checking…");
+                Face::Regular
+            }
+        },
+        UiState::Failed { .. } => {
+            let _ = write!(
+                out,
+                "{}",
+                content
+                    .message
+                    .unwrap_or("That password didn't work. Try again.")
+            );
+            Face::Medium
+        }
+        UiState::Lockout { seconds, .. } => {
+            match content.message {
+                Some(message) => {
+                    let _ = write!(out, "{message}");
+                }
+                None if seconds >= 60 => {
+                    let minutes = seconds.div_ceil(60);
+                    let unit = if minutes == 1 { "minute" } else { "minutes" };
+                    let _ = write!(out, "Too many attempts. Try again in {minutes} {unit}.");
+                }
+                None => {
+                    let unit = if seconds == 1 { "second" } else { "seconds" };
+                    let _ = write!(out, "Too many attempts. Try again in {seconds} {unit}.");
+                }
+            }
+            Face::Medium
+        }
+        UiState::Disabled => {
+            if let Some(message) = content.message {
+                let _ = write!(out, "{message}");
+            }
+            Face::Regular
+        }
+    };
+    let len = room - out.len();
+    (str_prefix(buf, len), face)
+}
+
+/// The first `len` bytes of `buf` as text, cut back to a character
+/// boundary (a `write!` that ran out of room may stop mid-character).
+fn str_prefix(buf: &[u8], len: usize) -> &str {
+    let bytes = buf.get(..len).unwrap_or(&[]);
+    match std::str::from_utf8(bytes) {
+        Ok(s) => s,
+        Err(error) => std::str::from_utf8(&bytes[..error.valid_up_to()]).unwrap_or(""),
+    }
+}
+
+/// The layout chip's short name: what an `(XX)` in the layout's name
+/// holds when it is short ("English (US)" → "US"), else its first three
+/// letters ("German" → "Ger").
+pub fn short_layout(name: &str) -> &str {
+    if let (Some(open), Some(close)) = (name.rfind('('), name.rfind(')'))
+        && open < close
+    {
+        let inner = name[open + 1..close].trim();
+        if !inner.is_empty() && inner.chars().count() <= 3 {
+            return inner;
+        }
+    }
+    let end = name.char_indices().nth(3).map_or(name.len(), |(at, _)| at);
+    name[..end].trim()
+}

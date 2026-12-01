@@ -1,0 +1,440 @@
+//! Where everything goes on one output: pure geometry over the output's
+//! logical size, its scale and the text side, straight from the visual
+//! spec (`dev/design/scootlock.md`, "Coordinates"). Restyling the screen is
+//! a change here plus its tests, not in the drawing or Wayland code.
+//!
+//! Two layouts. **Editorial** (the default): one text column on the text
+//! side's edge, from the date kicker over a large clock down to the user
+//! row, the field and the message row. **Hero** (the fallback when the
+//! output is narrower than 1.25:1 or the text side is `center`): the
+//! clock and date centered in the upper part, the user stack (avatar,
+//! name, field, message) centered under it.
+//!
+//! Every number is the spec's, in logical pixels, then multiplied by the
+//! scale into device pixels. Every value saturates: a zero-sized or absurd
+//! output gives empty boxes, never a panic or an overflow.
+//!
+//! Two regions change after the first frame and are repainted on their
+//! own: the **clock** (kicker or date plus the time) and, on the output
+//! that holds the keyboard, the **card** (avatar, name, field, message row
+//! and the field's ring glow).
+
+#[cfg(test)]
+mod tests;
+
+/// An axis-aligned box in device pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Rect {
+    pub x: u32,
+    pub y: u32,
+    pub w: u32,
+    pub h: u32,
+}
+
+impl Rect {
+    pub fn right(self) -> u32 {
+        self.x.saturating_add(self.w)
+    }
+
+    pub fn bottom(self) -> u32 {
+        self.y.saturating_add(self.h)
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.w == 0 || self.h == 0
+    }
+
+    /// The smallest box holding both (an empty box adds nothing).
+    pub fn union(self, other: Rect) -> Rect {
+        if self.is_empty() {
+            return other;
+        }
+        if other.is_empty() {
+            return self;
+        }
+        let x = self.x.min(other.x);
+        let y = self.y.min(other.y);
+        let right = self.right().max(other.right());
+        let bottom = self.bottom().max(other.bottom());
+        Rect {
+            x,
+            y,
+            w: right - x,
+            h: bottom - y,
+        }
+    }
+
+    /// This box cut to a `width` x `height` surface.
+    pub fn clip(self, width: u32, height: u32) -> Rect {
+        let x = self.x.min(width);
+        let y = self.y.min(height);
+        Rect {
+            x,
+            y,
+            w: self.right().min(width) - x,
+            h: self.bottom().min(height) - y,
+        }
+    }
+
+    /// This box grown by `by` on every side (saturating at 0).
+    pub fn grow(self, by: u32) -> Rect {
+        Rect {
+            x: self.x.saturating_sub(by),
+            y: self.y.saturating_sub(by),
+            w: self.w.saturating_add(by.saturating_mul(2)),
+            h: self.h.saturating_add(by.saturating_mul(2)),
+        }
+    }
+}
+
+/// Which side the text column sits on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Side {
+    #[default]
+    Left,
+    Right,
+    /// Hero.
+    Center,
+}
+
+/// How a line's text sits in its box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Align {
+    #[default]
+    Start,
+    End,
+    Center,
+}
+
+/// One line of text: its box, its size and its alignment.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Line {
+    pub rect: Rect,
+    pub em: f32,
+    pub align: Align,
+}
+
+/// The user stack on the keyboard's output.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Card {
+    /// Everything below, with the ring's glow and the message's room: the
+    /// region a keystroke repaints.
+    pub rect: Rect,
+    /// The avatar disc's box (a circle).
+    pub avatar: Rect,
+    pub initial_em: f32,
+    pub name: Line,
+    /// The field's capsule.
+    pub field: Rect,
+    /// The field's inner padding, trailing glyph size and gap.
+    pub pad: u32,
+    pub glyph: u32,
+    pub glyph_gap: u32,
+    /// Mask dots: diameter and step; the caret's width, height and gap.
+    pub dot: u32,
+    pub dot_step: u32,
+    pub caret_w: u32,
+    pub caret_h: u32,
+    pub caret_gap: u32,
+    /// The placeholder's text size (16 px) and the layout chip's (11 px).
+    pub text_em: f32,
+    pub chip_em: f32,
+    /// Where the dots and the placeholder sit in the field.
+    pub field_align: Align,
+    pub message: Line,
+    /// One device pixel at this scale, at least 1 (hairlines).
+    pub px: u32,
+}
+
+/// The whole screen.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Layout {
+    pub width: u32,
+    pub height: u32,
+    /// Editorial (`Left`/`Right`) or hero (`Center`).
+    pub side: Side,
+    /// The clock's region (kicker or date, and the time).
+    pub clock: Rect,
+    pub time: Line,
+    /// The date: the small capitals kicker above the time (editorial), or
+    /// the date line under it (hero).
+    pub date: Line,
+    /// Whether `date` is the kicker (capitals, tracked).
+    pub kicker: bool,
+    /// The text's bounding box: what the scrim solver reads under.
+    pub column: Rect,
+    pub card: Option<Card>,
+}
+
+impl Layout {
+    /// Every region that ever changes after the first frame.
+    pub fn dynamic(&self) -> Rect {
+        let card = self.card.map(|c| c.rect).unwrap_or_default();
+        self.clock.union(card)
+    }
+}
+
+/// `value` logical px at `scale`, rounded to device px, saturating.
+fn dev(value: f32, scale: f32) -> u32 {
+    let v = value * scale;
+    if v.is_finite() && v > 0.0 {
+        v.round().min(1_000_000.0) as u32
+    } else {
+        0
+    }
+}
+
+/// The clock's size for an output `h` logical px tall:
+/// `clamp(round(H × 0.15 / 8) × 8, 72, 200)`.
+pub fn clock_px(h: f32) -> f32 {
+    ((h * 0.15 / 8.0).round() * 8.0).clamp(72.0, 200.0)
+}
+
+/// The clock's ink width estimate (0.62 em a digit, 0.32 em the colon),
+/// as the lab uses for the solver column.
+fn clock_ink(clock: f32) -> f32 {
+    clock * (0.62 * 4.0 + 0.32)
+}
+
+/// Whether an output of this logical size takes the editorial layout for
+/// `side`: not for `center`, and not narrower than 1.25:1.
+pub fn editorial(lw: f32, lh: f32, side: Side) -> bool {
+    side != Side::Center && lh > 0.0 && lw / lh >= 1.25
+}
+
+/// Lay out a `width` x `height` buffer at integer `scale`, with the text
+/// on `side`. `with_card`: this output shows the user stack.
+pub fn layout(width: u32, height: u32, scale: u32, side: Side, with_card: bool) -> Layout {
+    let s = scale.clamp(1, 16) as f32;
+    let (lw, lh) = (width as f32 / s, height as f32 / s);
+    let side = if editorial(lw, lh, side) {
+        side
+    } else {
+        Side::Center
+    };
+    let mut out = match side {
+        Side::Center => hero(lw, lh, s, with_card),
+        _ => editorial_layout(lw, lh, s, side, with_card),
+    };
+    out.width = width;
+    out.height = height;
+    out.clock = out.clock.clip(width, height);
+    out.column = out.column.clip(width, height);
+    if let Some(card) = out.card.as_mut() {
+        card.rect = card.rect.clip(width, height);
+    }
+    out
+}
+
+/// The field's size for an output `lh` tall: 360 x 48, or 320 x 44 under
+/// 900 px.
+fn field_size(lh: f32) -> (f32, f32) {
+    if lh < 900.0 {
+        (320.0, 44.0)
+    } else {
+        (360.0, 48.0)
+    }
+}
+
+/// The message row's width: room for a long PAM message, never past the
+/// screen.
+fn message_width(lw: f32, field_w: f32) -> f32 {
+    field_w.max(560.0).min(lw)
+}
+
+fn editorial_layout(lw: f32, lh: f32, s: f32, side: Side, with_card: bool) -> Layout {
+    let clock = clock_px(lh);
+    let x = ((lw * 0.08 / 8.0).round() * 8.0).min(240.0);
+    let kicker_top = (lh * 0.46).round();
+    let clock_top = kicker_top + 16.0 + (clock * 0.12).round();
+    let user_top = clock_top + clock + (clock * 0.4).round();
+    let (field_w, field_h) = field_size(lh);
+    let field_top = user_top + 40.0 + 24.0;
+    let message_top = field_top + field_h + 12.0;
+    let ink = clock_ink(clock);
+    let column_w = field_w.max(ink);
+    let message_w = message_width(lw, field_w);
+    // A box `w` wide starting `x` from the text side's edge.
+    let place = |w: f32| match side {
+        Side::Right => (lw - x - w).max(0.0),
+        _ => x,
+    };
+    let align = if side == Side::Right {
+        Align::End
+    } else {
+        Align::Start
+    };
+    let rect = |left: f32, top: f32, w: f32, h: f32| Rect {
+        x: dev(left, s),
+        y: dev(top, s),
+        w: dev(w, s),
+        h: dev(h, s),
+    };
+    let date = Line {
+        rect: rect(place(column_w), kicker_top, column_w, 16.0),
+        em: 13.0 * s,
+        align,
+    };
+    let time = Line {
+        rect: rect(place(column_w), clock_top, column_w, clock),
+        em: clock * s,
+        align,
+    };
+    let clock_region = date.rect.union(time.rect);
+    let card = with_card.then(|| {
+        let avatar_x = match side {
+            Side::Right => lw - x - 40.0,
+            _ => x,
+        };
+        let name_w = (column_w - 52.0).max(0.0);
+        let name_x = match side {
+            Side::Right => (avatar_x - 12.0 - name_w).max(0.0),
+            _ => x + 52.0,
+        };
+        let field = rect(place(field_w), field_top, field_w, field_h);
+        let message = Line {
+            rect: rect(place(message_w), message_top, message_w, 20.0),
+            em: 14.0 * s,
+            align,
+        };
+        let avatar = rect(avatar_x, user_top, 40.0, 40.0);
+        let name = Line {
+            rect: rect(name_x, user_top + 8.0, name_w, 24.0),
+            em: 20.0 * s,
+            align,
+        };
+        card(avatar, name, field, field_h, message, s, Align::Start, 40.0)
+    });
+    let column_bottom = message_top + 20.0;
+    Layout {
+        width: 0,
+        height: 0,
+        side,
+        clock: clock_region,
+        time,
+        date,
+        kicker: true,
+        column: rect(
+            place(column_w),
+            kicker_top,
+            column_w,
+            column_bottom - kicker_top,
+        ),
+        card,
+    }
+}
+
+fn hero(lw: f32, lh: f32, s: f32, with_card: bool) -> Layout {
+    let clock = clock_px(lh);
+    let clock_top = (lh * 0.26).round();
+    let date_px = (clock * 0.14).round();
+    let date_line = (date_px * 1.3).round();
+    let date_top = clock_top + clock + 8.0;
+    let (field_w, field_h) = field_size(lh);
+    let avatar = if lh < 900.0 { 56.0 } else { 64.0 };
+    let user_top = (lh * 0.6).round();
+    let name_top = user_top + avatar + 12.0;
+    let field_top = name_top + 24.0 + 16.0;
+    let message_top = field_top + field_h + 12.0;
+    let ink = clock_ink(clock);
+    let column_w = field_w.max(ink);
+    let message_w = message_width(lw, field_w);
+    let center = |w: f32| ((lw - w) / 2.0).max(0.0);
+    let rect = |left: f32, top: f32, w: f32, h: f32| Rect {
+        x: dev(left, s),
+        y: dev(top, s),
+        w: dev(w, s),
+        h: dev(h, s),
+    };
+    let time = Line {
+        rect: rect(center(column_w), clock_top, column_w, clock),
+        em: clock * s,
+        align: Align::Center,
+    };
+    let date = Line {
+        rect: rect(center(column_w), date_top, column_w, date_line),
+        em: date_px * s,
+        align: Align::Center,
+    };
+    let card = with_card.then(|| {
+        let field = rect(center(field_w), field_top, field_w, field_h);
+        let message = Line {
+            rect: rect(center(message_w), message_top, message_w, 20.0),
+            em: 14.0 * s,
+            align: Align::Center,
+        };
+        let name = Line {
+            rect: rect(center(message_w), name_top, message_w, 24.0),
+            em: 20.0 * s,
+            align: Align::Center,
+        };
+        let avatar_rect = rect(center(avatar), user_top, avatar, avatar);
+        card(
+            avatar_rect,
+            name,
+            field,
+            field_h,
+            message,
+            s,
+            Align::Center,
+            avatar,
+        )
+    });
+    Layout {
+        width: 0,
+        height: 0,
+        side: Side::Center,
+        clock: time.rect.union(date.rect),
+        time,
+        date,
+        kicker: false,
+        column: rect(
+            center(column_w),
+            clock_top,
+            column_w,
+            message_top + 20.0 - clock_top,
+        ),
+        card,
+    }
+}
+
+/// The card from its placed parts; the shared sizes are the spec's.
+#[allow(clippy::too_many_arguments)]
+fn card(
+    avatar: Rect,
+    name: Line,
+    field: Rect,
+    field_h: f32,
+    message: Line,
+    s: f32,
+    field_align: Align,
+    avatar_px: f32,
+) -> Card {
+    // The ring's halo and glow reach 8 px past the field; the contact
+    // shadow 10 px below it.
+    let glow = dev(10.0, s);
+    let rect = avatar
+        .union(name.rect)
+        .union(field.grow(glow))
+        .union(message.rect);
+    Card {
+        rect,
+        avatar,
+        initial_em: (avatar_px * 0.44).round() * s,
+        name,
+        field,
+        pad: dev(18.0, s),
+        glyph: dev(16.0, s),
+        glyph_gap: dev(8.0, s),
+        dot: dev(8.0, s).max(2),
+        dot_step: dev(14.0, s).max(3),
+        caret_w: dev(2.0, s).max(1),
+        caret_h: dev((field_h * 0.42).round(), s),
+        caret_gap: dev(5.0, s),
+        text_em: 16.0 * s,
+        chip_em: 11.0 * s,
+        field_align,
+        message,
+        px: dev(1.0, s).max(1),
+    }
+}

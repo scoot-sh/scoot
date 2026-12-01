@@ -1146,6 +1146,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "scootlock"
+version = "0.7.24"
+dependencies = [
+ "base64",
+ "png",
+ "rustix 1.1.6",
+ "scoot-look",
+ "scoot-rt",
+ "scoot-version",
+ "scootbg-mem",
+ "scootui",
+ "serde_json",
+ "toml",
+ "wayland-client",
+ "wayland-protocols",
+ "xkbcommon",
+]
+
+[[package]]
 name = "scootnotify"
 version = "0.7.24"
 dependencies = [
