@@ -10,7 +10,7 @@
 # here unchanged (the same release tarball, under the same name).
 
 Name:           scootbg
-Version:        0.7.24
+Version:        0.8.0
 Release:        1%{?dist}
 # No -debuginfo/-debugsource subpackages: see scoot.spec.
 %global         debug_package %{nil}
@@ -54,6 +54,9 @@ cd source
 %license source/LICENSE source/NOTICE source/THIRD-PARTY-LICENSES
 
 %changelog
+* Tue Dec 01 2026 scoot-sh <packages@scoot.sh> - 0.8.0-1
+- Built from the v0.8.0 release tag.
+
 * Sun Nov 08 2026 scoot-sh <packages@scoot.sh> - 0.7.24-1
 - Built from the v0.7.24 release tag.
 
