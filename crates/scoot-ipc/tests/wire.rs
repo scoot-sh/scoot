@@ -476,6 +476,7 @@ fn a_reload_report_round_trips_with_both_lists() {
         shadowed: Vec::new(),
         invalid: Vec::new(),
         scope: None,
+        fade: None,
     };
     assert_eq!(
         json_of(&response),
@@ -516,6 +517,7 @@ fn reworded_reload_refusals_are_payload_not_wire_format() {
         shadowed: Vec::new(),
         invalid: Vec::new(),
         scope: None,
+        fade: None,
     };
     assert_eq!(
         decode::<Response>(&encode(&response).unwrap()).unwrap(),
@@ -1788,6 +1790,7 @@ fn a_reload_report_round_trips_shadowed_and_invalid() {
         ],
         invalid: vec!["appearance.focus_ring_active_color".into()],
         scope: None,
+        fade: None,
     };
     assert_eq!(
         json_of(&response),
@@ -1812,10 +1815,12 @@ fn a_reload_report_round_trips_shadowed_and_invalid() {
             shadowed,
             invalid,
             scope,
+            fade,
         } => {
             assert!(applied.is_empty() && refused.is_empty());
             assert!(shadowed.is_empty() && invalid.is_empty());
             assert!(scope.is_none());
+            assert!(fade.is_none(), "an older reply has no fade");
         }
         other => panic!("expected a reload report, got {other:?}"),
     }
@@ -1856,6 +1861,7 @@ fn a_look_scoped_reload_round_trips_as_its_own_tag() {
         shadowed: Vec::new(),
         invalid: Vec::new(),
         scope: Some(ReloadScope::Look),
+        fade: None,
     };
     assert_eq!(
         json_of(&response),
@@ -2339,4 +2345,49 @@ fn a_window_snapshot_without_recent_still_decodes() {
     let line = r#"{"id":1,"app_id":"foot","title":"zsh","output":1,"rect":{"x":0,"y":0,"width":1,"height":1},"visible":true,"focused":true}"#;
     let snapshot: WindowSnapshot = decode(line).expect("an older snapshot decodes");
     assert_eq!(snapshot.recent, None);
+}
+
+/// The look-change timing rides `Reloaded` as an additive field: present
+/// as `{"duration_ms":N,"easing":"..."}`, absent (not null) without one,
+/// and an easing this build does not know still decodes (it is a name, not
+/// an enum), so a newer compositor's curve never fails the reply.
+#[test]
+fn reloaded_carries_the_fade_additively() {
+    let response = Response::Reloaded {
+        applied: Vec::new(),
+        refused: Vec::new(),
+        shadowed: Vec::new(),
+        invalid: Vec::new(),
+        scope: Some(scoot_ipc::ReloadScope::Look),
+        fade: Some(scoot_ipc::LookFade {
+            duration_ms: 500,
+            easing: "ease-out".to_owned(),
+        }),
+    };
+    let value: serde_json::Value = serde_json::from_str(&encode(&response).unwrap()).unwrap();
+    assert_eq!(
+        value["fade"],
+        serde_json::json!({"duration_ms": 500, "easing": "ease-out"})
+    );
+    assert_eq!(
+        decode::<Response>(&encode(&response).unwrap()).unwrap(),
+        response
+    );
+    let newer: Response = decode(
+        r#"{"type":"reloaded","applied":[],"refused":[],"scope":"look","fade":{"duration_ms":9,"easing":"a-curve-from-later"}}"#,
+    )
+    .expect("an unknown curve decodes");
+    assert!(
+        matches!(newer, Response::Reloaded { fade: Some(ref f), .. } if f.easing == "a-curve-from-later")
+    );
+    let none = Response::Reloaded {
+        applied: Vec::new(),
+        refused: Vec::new(),
+        shadowed: Vec::new(),
+        invalid: Vec::new(),
+        scope: None,
+        fade: None,
+    };
+    let value: serde_json::Value = serde_json::from_str(&encode(&none).unwrap()).unwrap();
+    assert!(value.get("fade").is_none(), "{value}");
 }

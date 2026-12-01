@@ -168,6 +168,10 @@ impl State {
                 shadowed: report.shadowed,
                 invalid: report.invalid,
                 scope: None,
+                // The look's timing rides the look-scoped reply, which
+                // `scoot look apply` hands on to the bars; a wait never
+                // reaches a bar.
+                fade: None,
             };
             return Err(refused(response, outbound, slot));
         };
@@ -182,6 +186,10 @@ impl State {
                 shadowed: report.shadowed,
                 invalid: report.invalid,
                 scope: None,
+                // The look's timing rides the look-scoped reply, which
+                // `scoot look apply` hands on to the bars; a wait never
+                // reaches a bar.
+                fade: None,
             };
             return Err(refused(response, outbound, slot));
         }
@@ -233,6 +241,10 @@ impl State {
                 shadowed: std::mem::take(&mut pending.shadowed),
                 invalid: std::mem::take(&mut pending.invalid),
                 scope: None,
+                // The look's timing rides the look-scoped reply, which
+                // `scoot look apply` hands on to the bars; a wait never
+                // reaches a bar.
+                fade: None,
             };
             self.answer_reload_wait(pending, response);
         }
@@ -300,6 +312,10 @@ impl State {
                 shadowed: std::mem::take(&mut pending.shadowed),
                 invalid: std::mem::take(&mut pending.invalid),
                 scope: None,
+                // The look's timing rides the look-scoped reply, which
+                // `scoot look apply` hands on to the bars; a wait never
+                // reaches a bar.
+                fade: None,
             };
             self.answer_reload_wait(pending, response);
         }

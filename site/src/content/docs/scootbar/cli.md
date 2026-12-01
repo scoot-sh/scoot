@@ -352,6 +352,15 @@ edits. A scoped success answers
 request with an ordinary
 `{"type":"error","message":"unknown request \`reload-look\`"}` and applies
 nothing.
+`reload-look` takes two optional fields, `fade-ms` (whole milliseconds, 0
+to 60000) and `easing` (`linear`, `ease-in`, `ease-out`, `ease-in-out` or
+`smooth`): with them the bar's colors cross-fade to the new look's over
+that time instead of changing at once. `scoot look apply` sends the
+compositor's timing (the look's wallpaper transition) here, so the bar
+fades with the wallpaper. `fade-ms` 0 or absent changes the colors at
+once; an unknown `easing` uses `ease-out`; a `fade-ms` that is not a
+whole number in range is an error. A bar older than these fields ignores
+them and changes at once.
 `hide`, `show` and `toggle` are
 [below](./configure.md#hiding-the-bar). `query`, `layout`, `version`, `reload`, `hide`, `show` and
 `toggle` print the reply; `kill`, `set` and `invoke` print nothing on success,

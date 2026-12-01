@@ -212,7 +212,10 @@
 use scoot_core::{Action, OutputId};
 use scoot_ipc::{ReloadScope, Response};
 
+use scoot_rt::fade::Fade;
+
 use super::State;
+use super::chrome_fade::Chrome;
 use super::config::{self, LoadedConfig};
 use super::look_layer::{self, Fragment, FragmentAbsent, FragmentLoad};
 use super::output_config::EntriesDiff;
@@ -252,6 +255,14 @@ pub(crate) fn look_layer_state() -> LookLayerState {
 
 #[cfg(test)]
 mod tests;
+
+/// A look's change timing as the reload reply carries it.
+fn look_fade(fade: Fade) -> scoot_ipc::LookFade {
+    scoot_ipc::LookFade {
+        duration_ms: fade.duration_ms(),
+        easing: fade.easing.name().to_owned(),
+    }
+}
 
 /// Dotted names for the reply lists. One constant per field rather than
 /// `stringify!`-style derives, so renaming a config key without updating its
@@ -387,7 +398,13 @@ impl State {
                 return Response::error(error.to_string());
             }
         };
-        let report = self.apply_reload(&fresh.loaded);
+        // The look's timing fades the chrome only when the look itself
+        // changed: a plain reload of the same look (an edit to the user's
+        // file) lands at once, as it always did.
+        let fade = (identity != self.look_identity)
+            .then_some(fresh.fade)
+            .flatten();
+        let report = self.apply_reload(&fresh.loaded, fade);
         // Both commits happen after the apply, never before: a reload that
         // fails to load returns above without touching either, so a broken
         // layer or file can never advance the snapshot or the identity past
@@ -415,6 +432,7 @@ impl State {
             shadowed: fresh.shadowed,
             invalid: fresh.invalid,
             scope: None,
+            fade: fade.map(look_fade),
         }
     }
 
@@ -461,7 +479,10 @@ impl State {
                 return Err(error.to_string());
             }
         };
-        let report = self.apply_reload(&fresh.loaded);
+        let fade = (identity != self.look_identity)
+            .then_some(fresh.fade)
+            .flatten();
+        let report = self.apply_reload(&fresh.loaded, fade);
         self.user_snapshot = fresh.user_text;
         if identity != self.look_identity {
             self.look_identity = identity.clone();
@@ -533,7 +554,7 @@ impl State {
                 return Response::error(error.to_string());
             }
         };
-        let report = self.apply_look_reload(&fresh.loaded);
+        let report = self.apply_look_reload(&fresh.loaded, fresh.fade);
         // The identity commits after the apply, never before; the snapshot
         // never moves here -- it advances only on a successful plain load,
         // so a later scoped reload still merges under the file the session
@@ -557,6 +578,7 @@ impl State {
             shadowed: fresh.shadowed,
             invalid: fresh.invalid,
             scope: Some(ReloadScope::Look),
+            fade: fresh.fade.map(look_fade),
         }
     }
 
@@ -578,10 +600,10 @@ impl State {
     /// decided (accepted spawns, refused non-spawns) -- a failed spawn stays
     /// pending and retries, so decided entries never re-report; a *locked*
     /// reload freezes it, deferring the delta to the first unlocked reload.)
-    fn apply_reload(&mut self, fresh: &LoadedConfig) -> Report {
+    fn apply_reload(&mut self, fresh: &LoadedConfig, fade: Option<Fade>) -> Report {
         let mut report = Report::default();
         self.apply_layout_reload(fresh, &mut report);
-        self.apply_appearance_reload(fresh, &mut report);
+        self.apply_appearance_reload(fresh, fade, &mut report);
         self.apply_output_reload(fresh, &mut report);
         self.apply_xwayland_fractional_reload(fresh, &mut report);
         self.apply_device_reload(fresh, &mut report);
@@ -607,9 +629,9 @@ impl State {
     /// derive identically on both sides, and the appliers that would act on
     /// them never run here. A pending autostart entry stays pending for the
     /// next plain reload; pending binds wait there too.
-    fn apply_look_reload(&mut self, fresh: &LoadedConfig) -> Report {
+    fn apply_look_reload(&mut self, fresh: &LoadedConfig, fade: Option<Fade>) -> Report {
         let mut report = Report::default();
-        self.apply_appearance_reload(fresh, &mut report);
+        self.apply_appearance_reload(fresh, fade, &mut report);
         self.apply_wallpaper_reload(fresh, &mut report);
 
         self.finish_reload(&report);
@@ -742,9 +764,23 @@ impl State {
     /// rebuild `Cursor` in place. Compared against the pre-mutation clone,
     /// so every field diffs against the running session even when an
     /// earlier one in this same reload already wrote.
-    fn apply_appearance_reload(&mut self, fresh: &LoadedConfig, report: &mut Report) {
+    ///
+    /// The ring colors and tint diff against what the session runs, which
+    /// mid-fade is the chrome fade's target, not the mix on screen; with a
+    /// `fade` (the look's timing) a change to them cross-fades from what
+    /// is on screen instead of landing at once (see `chrome_fade.rs`).
+    fn apply_appearance_reload(
+        &mut self,
+        fresh: &LoadedConfig,
+        fade: Option<Fade>,
+        report: &mut Report,
+    ) {
         let appearance = &fresh.appearance;
-        let live = self.appearance.clone();
+        let shown = Chrome::of(&self.appearance);
+        let mut live = self.appearance.clone();
+        if let Some(running) = &self.chrome_fade {
+            running.target().write(&mut live);
+        }
         let mut appearance_changed = false;
         if appearance.focus_ring_width != live.focus_ring_width {
             self.appearance.focus_ring_width = appearance.focus_ring_width;
@@ -845,6 +881,13 @@ impl State {
         // load-clamped one both sides agree on. The hide delay's bound --
         // the one-day cap in `Appearance::clamped`, which every load and
         // reload runs through -- likewise already holds on `fresh`.)
+        // The chrome cross-fades to its new colors, or lands at once without
+        // the look's timing; a reload that left them alone leaves a running
+        // fade running. Before the clamp below, which reads the colors it
+        // writes: every mix of two clamped values is in range already.
+        let target = Chrome::of(appearance);
+        let paper = [live.background_color, appearance.background_color];
+        self.retarget_chrome(shown, target, target != Chrome::of(&live), paper, fade);
         if appearance_changed {
             let gap = self.world.config().gap;
             self.appearance = self.appearance.clone().clamped(gap);

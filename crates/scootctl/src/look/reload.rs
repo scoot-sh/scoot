@@ -42,6 +42,12 @@ pub struct Reloaded {
     pub shadowed: Vec<String>,
     /// User-file keys that failed to parse and fell back to the look.
     pub invalid: Vec<String>,
+    /// The look change's timing, when the compositor started a cross-fade
+    /// (see `scoot_ipc::LookFade`): handed on to each bar's `reload-look`
+    /// so the bar fades its palette beside the wallpaper and the window
+    /// chrome. `None` lands the bars at once (an older compositor sends
+    /// none).
+    pub fade: Option<scoot_ipc::LookFade>,
 }
 
 /// Why a scoped reload did not apply.
@@ -185,6 +191,7 @@ impl CompositorReload for IpcCompositor {
                 shadowed,
                 invalid,
                 scope,
+                fade,
             } => {
                 // The receipt must be for the scoped reload that was asked:
                 // a plain receipt answers a different request.
@@ -205,6 +212,7 @@ impl CompositorReload for IpcCompositor {
                     refused,
                     shadowed,
                     invalid,
+                    fade,
                 })
             }
             scoot_ipc::Response::Error { message } => {
@@ -239,7 +247,11 @@ pub trait BarReload {
     /// it), `Err(Unanswered)` sent-but-unanswered (a read error, a timeout,
     /// a close after a successful write: it may hold the new layer, so the
     /// rollback re-runs it, like a positive receipt).
-    fn reload_look(&self) -> Result<bool, ReloadError>;
+    ///
+    /// `fade` is the look change's timing from the compositor's reply:
+    /// the bar cross-fades its palette over it, or lands at once for
+    /// `None`.
+    fn reload_look(&self, fade: Option<&scoot_ipc::LookFade>) -> Result<bool, ReloadError>;
 }
 
 /// A running bar over its control socket.
@@ -259,8 +271,8 @@ impl BarReload for SockBar {
         &self.display
     }
 
-    fn reload_look(&self) -> Result<bool, ReloadError> {
-        bar_reload_outcome(&self.socket)
+    fn reload_look(&self, fade: Option<&scoot_ipc::LookFade>) -> Result<bool, ReloadError> {
+        bar_reload_outcome(&self.socket, fade)
     }
 }
 
@@ -274,8 +286,11 @@ impl BarReload for SockBar {
 /// a close after a successful write is `Unanswered`: sent-but-unanswered,
 /// it may hold the new layer, so the rollback re-runs it like a positive
 /// receipt.
-pub fn bar_reload_outcome(socket: &Path) -> Result<bool, ReloadError> {
-    bar_reload_outcome_with_timeout(socket, TIMEOUT)
+pub fn bar_reload_outcome(
+    socket: &Path,
+    fade: Option<&scoot_ipc::LookFade>,
+) -> Result<bool, ReloadError> {
+    bar_reload_outcome_with_timeout(socket, fade, TIMEOUT)
 }
 
 /// One look-scoped reload with an explicit wait bound (the tests' short
@@ -283,6 +298,7 @@ pub fn bar_reload_outcome(socket: &Path) -> Result<bool, ReloadError> {
 /// sent-but-unanswered, never wedge the swap past the bound).
 pub fn bar_reload_outcome_with_timeout(
     socket: &Path,
+    fade: Option<&scoot_ipc::LookFade>,
     timeout: Duration,
 ) -> Result<bool, ReloadError> {
     let mut stream = match UnixStream::connect(socket) {
@@ -315,9 +331,10 @@ pub fn bar_reload_outcome_with_timeout(
     // The scoped reload as its own verb: an old bar has no such `type` and
     // answers `unknown request`, with nothing applied. Never `reload` with
     // a `scope` field: an old bar ignores the unknown field and runs a
-    // plain reload first.
+    // plain reload first. The fade rides as two more fields, which an
+    // older bar ignores (it lands the look at once, as it always did).
     stream
-        .write_all(b"{\"protocol\":1,\"type\":\"reload-look\"}\n")
+        .write_all(bar_reload_request(fade).as_bytes())
         .map_err(|error| {
             ReloadError::Refused(format!(
                 "cannot ask the bar on {}: {error}",
@@ -382,11 +399,25 @@ pub fn bar_reload_outcome_with_timeout(
     }
 }
 
+/// The `reload-look` request line, with the fade's `fade-ms` and `easing`
+/// when there is one. Built with `serde_json`, so an easing name off the
+/// compositor's reply is escaped, never spliced.
+pub fn bar_reload_request(fade: Option<&scoot_ipc::LookFade>) -> String {
+    let mut request = serde_json::json!({ "protocol": 1, "type": "reload-look" });
+    if let Some(fade) = fade {
+        request["fade-ms"] = fade.duration_ms.into();
+        request["easing"] = fade.easing.as_str().into();
+    }
+    let mut line = request.to_string();
+    line.push('\n');
+    line
+}
+
 /// Sends one look-scoped reload to the bar at `socket`, for the unit tests:
 /// an absent listener reads as a refusal here (production callers use
 /// [`bar_reload_outcome`] directly and skip it with a note instead).
 pub fn send_bar_reload(socket: &Path) -> Result<(), ReloadError> {
-    match bar_reload_outcome(socket)? {
+    match bar_reload_outcome(socket, None)? {
         true => Ok(()),
         false => Err(ReloadError::Refused(format!(
             "nothing listens on {}",

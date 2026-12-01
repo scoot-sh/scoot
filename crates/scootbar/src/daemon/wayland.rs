@@ -143,6 +143,10 @@ pub struct State {
     pub warned: super::input::Throttle,
     /// What subscribers are owed (`events`).
     pub events: super::events::Events,
+    /// The palette's cross-fade to a new look's, while one runs (see
+    /// `fade`): `None` at idle, so the loop pays one `Option` test and
+    /// sleeps with no timeout for it.
+    pub fade: super::fade::Fading,
 }
 
 pub struct Wayland {
@@ -234,6 +238,7 @@ impl Wayland {
             spawner: crate::spawn::Spawner::default(),
             warned: super::input::Throttle::default(),
             events: super::events::Events::default(),
+            fade: super::fade::Fading::default(),
         };
         let registry = list.registry().clone();
         list.contents().with_list(|advertised| {

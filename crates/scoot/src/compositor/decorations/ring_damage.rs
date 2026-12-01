@@ -19,9 +19,11 @@
 //! their existing `MemoryRenderBuffer`s with no reported damage fails the
 //! rounded case; building the square bars with a fixed `CommitCounter`
 //! fails the square case. Skipping the fringe's commit bump does not fail
-//! either: a repainted strip is a new buffer with a new `Id`, and its
-//! geometry covers the corner squares the fringe draws in, so the strip's
-//! damage already repaints them.
+//! either: a repainted strip damages its whole canvas (a new buffer with a
+//! new `Id` for a reshape, or, for a color-only change, its own buffer
+//! recolored in place with the whole canvas reported as damage:
+//! `recolor_strips`), and that canvas covers the corner squares the fringe
+//! draws in, so the strip's damage already repaints them.
 
 use scoot_core::{Arrangement, OutputId, Placement, Rect, WindowId};
 use smithay::backend::allocator::Fourcc;
@@ -39,15 +41,15 @@ use crate::compositor::rounded::mask::CornerProfile;
 use crate::compositor::rounded::{Rounded, clip_rect, physical_radius};
 
 render_elements! {
-    Frame<R> where R: ImportAll + ImportMem;
+    pub(super) Frame<R> where R: ImportAll + ImportMem;
     Solid = SolidColorRenderElement,
     Painted = MemoryRenderBufferRenderElement<R>,
     Window = Rounded<SolidColorRenderElement>,
     Fringe = Fringe<R>,
 }
 
-const W: i32 = 400;
-const H: i32 = 200;
+pub(super) const W: i32 = 400;
+pub(super) const H: i32 = 200;
 const OUTPUT: OutputId = OutputId(1);
 const RING: i32 = 6;
 
@@ -73,7 +75,7 @@ fn windows() -> [Placement; 2] {
     [placement(1, 30), placement(2, 230)]
 }
 
-fn arrangement(focused: Option<u64>) -> Arrangement {
+pub(super) fn arrangement(focused: Option<u64>) -> Arrangement {
     Arrangement {
         placements: windows().to_vec(),
         focused: focused.map(WindowId),
@@ -81,7 +83,7 @@ fn arrangement(focused: Option<u64>) -> Arrangement {
     }
 }
 
-fn appearance(radius: i32) -> Appearance {
+pub(super) fn appearance(radius: i32) -> Appearance {
     Appearance {
         focus_ring_width: RING,
         focus_ring_active_color: Color::new(1.0, 0.0, 0.0, 1.0),
@@ -95,7 +97,7 @@ fn appearance(radius: i32) -> Appearance {
 /// builds them: each window's fringe (when its corners are smooth) above
 /// the window, the windows above the tiled rings. Square (`radius 0`)
 /// sessions take the square ring pass and cut no corners.
-fn gather(
+pub(super) fn gather(
     decorations: &mut Decorations,
     renderer: &mut PixmanRenderer,
     arrangement: &Arrangement,
@@ -181,7 +183,7 @@ fn gather(
 
 /// Renders `elements` at `age` into a fresh (all-zero) buffer and reads it
 /// back: whatever the damage left out stays zero.
-fn render(
+pub(super) fn render(
     tracker: &mut OutputDamageTracker,
     renderer: &mut PixmanRenderer,
     age: usize,

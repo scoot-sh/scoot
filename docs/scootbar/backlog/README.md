@@ -272,6 +272,7 @@ hits the wall:
 - [nix-profile-default-bar](nix-profile-default-bar.md) (medium): the desktop profile's bar.toml shadows the built-in default layout
 - [toasts-from-modules](toasts-from-modules.md) (low): a volume, battery or brightness toast grows out of its bar module
 - [notify-stack-targets-and-touch](notify-stack-targets-and-touch.md) (medium): the cards' hit rectangles over IPC, touch input, slide-to-dismiss
+- [workspaces-colors-crossfade](workspaces-colors-crossfade.md) (low): a look's `workspaces.*-color` changes at once while the rest of the bar fades
 - [**launcher-scaled-composite-cost**](resolved/launcher-scaled-composite-cost-done.md) — RESOLVED 2026-11-01: the scaled path blends rows vertically into a pooled scratch row then horizontally, byte-identical output, 3x entrance 19.8 ms to 13.7 ms median (under 16.6 ms), `bench_effects` now covers 3x
 - [**scootlaunch fit remainder, one rounding rule, and the 3x entrance**](resolved/launch-fit-remainder-and-scale-len-done.md) — RESOLVED 2026-11-01: the fit remainder joins the top and bottom padding, `scale_len` rounds the integer way the buffer does, and the 3x entrance frame is measured over budget with the cheapest fix filed
 - [**scootlaunch --dmenu takes the look's depth and motion**](resolved/dmenu-ignores-depth-and-motion-done.md) — RESOLVED 2026-10-31: the dmenu panel composes on the stage with the look's shadow, fill gradient and entrance, no exit fade and no sliding highlight; a pick prints and exits at once

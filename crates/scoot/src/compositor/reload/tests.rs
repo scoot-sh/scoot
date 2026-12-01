@@ -3959,3 +3959,5 @@ fn a_reload_applies_the_ring_app_tint_to_the_focused_ring() {
     assert_eq!(applied(&back), [field::RING_APP_TINT.to_owned()]);
     assert_eq!(ring(&mut fixture), [0x96, 0x55, 0x2f, 0xff]);
 }
+
+mod chrome_fade;

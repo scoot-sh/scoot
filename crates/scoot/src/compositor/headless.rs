@@ -661,6 +661,10 @@ impl State {
         if count == 0 {
             return;
         }
+        // A look change's chrome cross-fade, stepped once per frame before
+        // any output gathers its rings, so every output draws the same
+        // colors this frame. Idle, one `Option` test (see `chrome_fade.rs`).
+        self.advance_chrome_fade(std::time::Instant::now());
         // The core's arrangement, computed once per frame and shared by
         // every output's element gathering (see `render::draw_frame`): one
         // arrange per tick, not one per output per tick. Sound because the
@@ -1052,6 +1056,16 @@ impl State {
         // one `Option` test.
         if self.gesture_tick() {
             self.needs_render = true;
+        }
+        // The chrome cross-fade drives frames the same way while it runs,
+        // and lands at once under lock, where no ring is drawn.
+        if self.chrome_fade.is_some() {
+            if self.session_lock.is_locked() {
+                self.land_chrome_fade();
+            } else {
+                self.scene_dirty = true;
+                self.needs_render = true;
+            }
         }
         if self.session_lock.is_locked() {
             if !self.slides.is_empty() {

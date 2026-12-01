@@ -34,7 +34,7 @@ function onScrub(v: number) {
 
 <template>
   <div class="stack">
-    <Section title="Wallpaper transition" note="scootbg's transitions, with each look's own (wallpaper.transition, position, glow). The chrome cross-fade is lab-only (gap:chrome-crossfade). Slot A ends on the look it goes to.">
+    <Section title="Wallpaper transition" note="scootbg's transitions, with each look's own (wallpaper.transition, position, glow). The bar and the focus ring cross-fade with it, as scoot and scootbar do. Slot A ends on the look it goes to.">
       <div class="wide kinds">
         <button type="button" class="l-chip" :aria-pressed="kind === null" @click="kind = null">look's own</button>
         <button v-for="k in KINDS" :key="k" type="button" class="l-chip" :aria-pressed="kind === k" @click="kind = k">{{ k }}</button>

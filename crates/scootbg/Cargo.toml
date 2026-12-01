@@ -21,6 +21,11 @@ scoot-ipc.workspace = true
 # `--version` and the IPC `version` reply: the repository version, plus
 # the commit off a release tag (crates/scoot-version/build_label.rs).
 scoot-version.workspace = true
+# The easing curves a transition follows (`scoot_rt::fade`): the one copy
+# the compositor's window chrome and the bar cross-fade along on a look
+# change, so the three cannot drift apart. A leaf crate of `std` and the
+# `rustix` already here.
+scoot-rt.workspace = true
 # The only `unsafe` scootbg has: the large-allocation global allocator,
 # and the wl_shm buffer mapping (§6b, §11).
 scootbg-mem.workspace = true

@@ -2357,8 +2357,10 @@ impl LiveGlObjects {
 #[cfg(test)]
 mod tests;
 
-/// Settles the focused window's app-tinted ring color before a ring pass
-/// (see `Decorations::refresh_focus_tint`): every path that builds rings
+/// Settles the focused window's app-tinted ring color, and whether the
+/// chrome cross-fade is stepping the ring colors, before a ring pass (see
+/// `Decorations::refresh_focus_tint` and `Decorations::set_chrome_fading`):
+/// every path that builds rings
 /// (the frame, the screenshot, the cursor-patch capture) calls this first,
 /// so none draws a tint left from an earlier focus or appearance. Cheap: a
 /// hash and a compare unless the focused app or the appearance changed.
@@ -2373,4 +2375,7 @@ pub(super) fn settle_focus_tint(state: &mut State, arrangement: Option<&Arrangem
     state
         .decorations
         .refresh_focus_tint(&state.appearance, focused);
+    state
+        .decorations
+        .set_chrome_fading(state.chrome_fade.is_some());
 }

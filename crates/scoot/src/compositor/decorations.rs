@@ -114,15 +114,19 @@ use super::output_clip::to_output_local;
 
 mod focus_tint;
 #[cfg(test)]
+mod fringe_fade;
+#[cfg(test)]
+mod recolor_tests;
+#[cfg(test)]
 mod ring_damage;
-use super::rounded::fringe::{FringeCache, FringeIds, FringeImages, FringeKey};
+use super::rounded::fringe::{FringeCache, FringeIds, FringeImages, FringeKey, OwnFringe};
 use super::rounded::mask::{CornerMask, CornerMasks, CornerProfile};
 use super::rounded::{
     RingPaint, clip_rect, element_canvas, paint_backdrop_corners, paint_ring, physical_radius,
     ring_layout,
 };
-pub(crate) use focus_tint::tinted_ring_color;
 use focus_tint::{FocusTint, FocusTintKey, clamp_tint};
+pub(crate) use focus_tint::{tint_toward_app, tinted_ring_color};
 
 /// A straight (non-premultiplied) RGBA color in `0.0..=1.0`, the form a
 /// `"#rrggbb"`/`"#rrggbbaa"` config string parses into. Kept distinct from
@@ -755,6 +759,11 @@ struct PaintedRing {
     /// CSD backdrop (see `push_painted`). Part of the images' freshness check
     /// alongside `fringe.key`.
     fringe_suppressed: bool,
+    /// The window's own fringe images, recolored in place while the chrome
+    /// cross-fades ([`Decorations::chrome_fading`]); `images` points at them
+    /// whenever this is set. Dropped on the first ring pass after the fade,
+    /// which puts the window back on the shared cache.
+    own_fringe: Option<OwnFringe>,
     /// The [`Decorations::epoch`] at which this window's painted ring last
     /// went into a frame. [`Decorations::corners`] arms the smooth cut and
     /// the fringe only for a ring painted in the same pass that is drawing
@@ -838,9 +847,21 @@ pub struct Decorations {
     /// The caller carries it from the ring pass to the window pass
     /// (`render/elements.rs`'s `Rings::epoch`).
     epoch: u64,
+    /// Whether a look change's chrome cross-fade is stepping the ring colors
+    /// this frame (`State::chrome_fade` is running), set before every ring
+    /// pass by `render.rs::settle_focus_tint`. While it is, a fringe color
+    /// change repaints the window's own images in place instead of caching
+    /// a set per intermediate color (see [`FringeCache::recolor`]).
+    chrome_fading: bool,
 }
 
 impl Decorations {
+    /// Records whether the chrome cross-fade is stepping this frame (see
+    /// [`Decorations::chrome_fading`]).
+    pub fn set_chrome_fading(&mut self, fading: bool) {
+        self.chrome_fading = fading;
+    }
+
     /// Settles the focused window's active ring color for this frame:
     /// `focus_ring_active_color` mixed with the app color of `focused`
     /// (its id and app id) by `focus_ring_app_tint`. Called once per frame
@@ -1291,10 +1312,30 @@ impl Decorations {
         let entry = self.painted.entry(id).or_default();
         let masks = &mut self.masks;
         if entry.key != Some(key) {
+            // A color-only change (focus moving, a look's chrome
+            // cross-fade stepping) repaints the strips in their own
+            // buffers: no new pixel buffer, no new texture, the same
+            // element ids. Each strip is damaged whole -- a full-width band
+            // of `radius + ring` rows, reaching into the window's top or
+            // bottom rows behind the corners -- and the side bars are
+            // damaged as themselves. Anything else -- or buffers that no
+            // longer fit -- builds afresh.
+            let recolor = entry.key.is_some_and(|old| {
+                PaintedKey {
+                    color: key.color,
+                    ..old
+                } == key
+            }) && entry.top_at.is_some()
+                && refresh_strip_origins(rect, appearance, thickness, scale, backdrop, entry)
+                && recolor_strips(
+                    rect, appearance, thickness, color, scale, backdrop, entry, masks,
+                );
             entry.key = Some(key);
-            build_strips(
-                rect, appearance, thickness, color, scale, backdrop, entry, masks,
-            );
+            if !recolor {
+                build_strips(
+                    rect, appearance, thickness, color, scale, backdrop, entry, masks,
+                );
+            }
         } else if entry.top_at.is_some()
             && !refresh_strip_origins(rect, appearance, thickness, scale, backdrop, entry)
         {
@@ -1384,13 +1425,29 @@ impl Decorations {
                 // time -- a darker seam along the clip's curve. The smooth
                 // cut stays, so ring and window still tile the corner.
                 let suppressed = backdrop && key.color[3] < u8::MAX;
-                if entry.fringe.key != Some(fringe_key) || entry.fringe_suppressed != suppressed {
+                // A fade steps the color every frame: the window repaints its
+                // own images in place then, and the first pass after it
+                // (whose color may round to the last step's, so the key alone
+                // cannot tell) moves the window back onto the shared cache.
+                let landed = !self.chrome_fading && entry.own_fringe.is_some();
+                if entry.fringe.key != Some(fringe_key)
+                    || entry.fringe_suppressed != suppressed
+                    || landed
+                {
                     entry.images = if suppressed {
                         None
                     } else {
                         let mask = self.masks.get(fringe_key.radius, fringe_key.profile);
-                        self.fringes.get(fringe_key, &mask)
+                        if self.chrome_fading {
+                            self.fringes
+                                .recolor(&mut entry.own_fringe, fringe_key, &mask)
+                        } else {
+                            self.fringes.get(fringe_key, &mask)
+                        }
                     };
+                    if !self.chrome_fading {
+                        entry.own_fringe = None;
+                    }
                     entry.fringe_suppressed = suppressed;
                 }
                 entry.fringe.update(fringe_key);
@@ -1824,6 +1881,93 @@ fn build_strips(
     entry.inner_at = Some(plan.inner);
     entry.outer_at = Some(plan.outer);
     entry.radius_inner = plan.radius_inner;
+}
+
+/// Repaints `entry`'s two strips for a new `color` in their own buffers,
+/// for a key that changed in color alone: the same plan, painted into the
+/// reused scratch, then copied over each buffer's pixels and damaged whole.
+/// No new [`MemoryRenderBuffer`] (so no new texture and no new element
+/// id); `false` -- the caller builds afresh -- when there are no buffers to
+/// reuse or one no longer holds its canvas's pixels.
+#[allow(clippy::too_many_arguments)]
+fn recolor_strips(
+    rect: Rect,
+    appearance: &Appearance,
+    thickness: i32,
+    color: Color,
+    scale: f64,
+    backdrop: bool,
+    entry: &mut PaintedRing,
+    masks: &mut CornerMasks,
+) -> bool {
+    let Some(plan) = plan_strips(rect, appearance, thickness, scale, backdrop) else {
+        return false;
+    };
+    let argb = color.to_argb8888();
+    let backdrop_side = backdrop.then_some(plan.side);
+    let inner_mask = masks.get(plan.radius_inner, appearance.corner_profile);
+    let outer_mask = masks.get(plan.radius_outer, appearance.corner_profile);
+    let PaintedRing {
+        top,
+        bottom,
+        pixels,
+        ..
+    } = entry;
+    let (Some(top), Some(bottom)) = (top.as_mut(), bottom.as_mut()) else {
+        return false;
+    };
+    paint_strip(
+        pixels,
+        plan.top.canvas,
+        RingPaint {
+            canvas: plan.top.canvas,
+            outer: plan.outer,
+            outer_mask: &outer_mask,
+            inner: plan.inner,
+            inner_mask: &inner_mask,
+        },
+        argb,
+        backdrop_side,
+        0,
+    );
+    if !overwrite(top, pixels, plan.top.canvas) {
+        return false;
+    }
+    let first_row = plan.canvas.h - plan.bottom.canvas.h;
+    let shift = |rect: Rectangle<i32, Physical>| {
+        Rectangle::new((rect.loc.x, rect.loc.y - first_row).into(), rect.size)
+    };
+    paint_strip(
+        pixels,
+        plan.bottom.canvas,
+        RingPaint {
+            canvas: plan.bottom.canvas,
+            outer: shift(plan.outer),
+            outer_mask: &outer_mask,
+            inner: shift(plan.inner),
+            inner_mask: &inner_mask,
+        },
+        argb,
+        backdrop_side,
+        plan.bottom_skip,
+    );
+    overwrite(bottom, pixels, plan.bottom.canvas)
+}
+
+/// Copies `pixels` (one strip canvas, `Argb8888`) over `buffer`'s own and
+/// damages it whole; `false` when the buffer's size is not the canvas's.
+fn overwrite(buffer: &mut MemoryRenderBuffer, pixels: &[u8], canvas: Size<i32, Physical>) -> bool {
+    let whole = Rectangle::from_size((canvas.w, canvas.h).into());
+    buffer
+        .render()
+        .draw(|mem| {
+            if mem.len() != pixels.len() {
+                return Err(());
+            }
+            mem.copy_from_slice(pixels);
+            Ok(vec![whole])
+        })
+        .is_ok()
 }
 
 /// Sizes `pixels` for a strip canvas, zeroes it, and paints the shared ring
@@ -3157,9 +3301,26 @@ mod tests {
                     ));
                 }
                 let hit = start.elapsed() / CALLS;
+                // In place: a chrome fade's recolor of the same strips.
+                let start = std::time::Instant::now();
+                for call in 0..CALLS {
+                    let v = (call % 255) as f32 / 255.0;
+                    assert!(recolor_strips(
+                        rect,
+                        &appearance,
+                        appearance.focus_ring_width,
+                        Color::new(v, 0.5, 1.0 - v, 1.0),
+                        scale,
+                        false,
+                        &mut entry,
+                        &mut masks,
+                    ));
+                }
+                let recolor = start.elapsed() / CALLS;
                 println!(
                     "ring repaint {profile:?} at scale {scale}, {}x{} logical: {cold:?} per \
-                     repaint with cold masks, {warm:?} warm, {hit:?} per cache hit",
+                     repaint with cold masks, {warm:?} warm, {recolor:?} per in-place \
+                     recolor, {hit:?} per cache hit",
                     rect.w, rect.h
                 );
             }

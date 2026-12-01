@@ -1,6 +1,6 @@
 [package]
 name = "scoot-rt"
-description = "The leaf scootui, scoot-dbus and the compositor depend on: panic-free printing, the runtime directory, the shared easing curves and the local time zone"
+description = "The leaf scootui, scoot-dbus, scootbg and the compositor depend on: panic-free printing, the runtime directory, the shared easing curves (window slides and a look change's fade) and the local time zone"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

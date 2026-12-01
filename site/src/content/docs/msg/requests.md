@@ -258,6 +258,20 @@ it with an ordinary unknown-request `error` (the client prints the error
 and exits non-zero, the running config untouched), never a silent plain
 reload.
 
+A reload that takes in a look whose `[wallpaper]` animates also carries
+`fade`, the timing the window chrome cross-fades over:
+
+```json
+{"type":"reloaded","applied":["appearance.focus_ring_active_color"],"refused":[],"scope":"look","fade":{"duration_ms":500,"easing":"ease-out"}}
+```
+
+It is present on every look-scoped reload of such a look, and on a plain
+reload only when the look layer itself changed. It is absent when the
+change lands at once (`transition = "none"`, no wallpaper, or no look).
+`easing` is a name (`linear`, `ease-in`, `ease-out`, `ease-in-out`,
+`smooth`); treat an unknown one as `ease-out`. `scoot look apply` passes
+it on to each bar's `reload-look`.
+
 A wallpaper-wait reload (`{"type":"reload_wait_wallpaper"}`, sent as
 `scoot msg reload --wait-wallpaper`) runs the same plain reload but parks
 its `reloaded` reply until the wallpaper run lands instead of answering

@@ -1116,3 +1116,67 @@ fn subscribed_steps_and_opens_allocate_nothing() {
     assert_eq!(drain(&mut events).len(), 21);
     release(&mut fixture, "Alt_L");
 }
+
+/// A look change mid-fade: the cards' `ring` is the look's ring, not the
+/// fade frame `State::appearance` holds for drawing. scootlaunch keeps
+/// what an open sends for the whole cycle and fade frames send nothing,
+/// so a mixed color would stay on its cards after the rings land.
+#[test]
+fn the_switcher_reports_the_looks_ring_not_a_fade_frame() {
+    use super::super::Emit;
+    use crate::compositor::chrome_fade::Chrome;
+    use crate::compositor::decorations::Color;
+
+    let mut fixture = fixture();
+    for id in 1..=3 {
+        open(&mut fixture, id);
+    }
+    let from = Chrome {
+        active: Color::new(0.0, 0.0, 1.0, 1.0),
+        inactive: Color::new(0.2, 0.2, 0.2, 1.0),
+        tint: 0.0,
+    };
+    let to = Chrome {
+        active: Color::new(1.0, 0.0, 0.0, 1.0),
+        inactive: Color::new(0.8, 0.8, 0.8, 1.0),
+        tint: 0.6,
+    };
+    from.write(&mut fixture.state.appearance);
+    let paper = [Color::new(0.1, 0.1, 0.1, 1.0); 2];
+    let fade = scoot_rt::fade::Fade::new(10_000, scoot_rt::fade::Easing::Linear).expect("a fade");
+    fixture
+        .state
+        .retarget_chrome(from, to, true, paper, Some(fade));
+    // A frame partway in: the drawn ring is a mix of the two.
+    fixture
+        .state
+        .advance_chrome_fade(Instant::now() + Duration::from_secs(3));
+    assert!(fixture.state.chrome_fade.is_some(), "still fading");
+    assert_ne!(Chrome::of(&fixture.state.appearance), to);
+    assert_ne!(Chrome::of(&fixture.state.appearance), from);
+
+    switcher(&mut fixture, SwitcherStep::Next, None);
+    let rings = |state: &SwitcherState| -> Vec<(String, String)> {
+        state
+            .windows
+            .as_ref()
+            .expect("an open cycle lists its windows")
+            .iter()
+            .map(|window| (window.app_id.clone(), window.ring.clone()))
+            .collect()
+    };
+    let queried = rings(&fixture.state.switcher_state());
+    let Response::Switcher(event) =
+        decode::<Response>(&fixture.state.switcher_line(Emit::Full)).expect("decodes")
+    else {
+        panic!("a switcher event");
+    };
+    let sent = rings(&event);
+
+    // What the same cards say once the fade has landed on the look.
+    fixture.state.land_chrome_fade();
+    assert_eq!(Chrome::of(&fixture.state.appearance), to);
+    let landed = rings(&fixture.state.switcher_state());
+    assert_eq!(queried, landed, "the `switcher` request mid-fade");
+    assert_eq!(sent, landed, "the switcher event mid-fade");
+}

@@ -2711,9 +2711,13 @@ pub(crate) fn reload_peers(
         rolled_back_to: None,
         rollback_errors: Vec::new(),
     };
+    // The compositor's look-change timing, handed on to every bar so the
+    // bar's palette fades beside the wallpaper and the window chrome.
+    let mut fade = None;
     match compositor.reload_look() {
         Ok(reloaded) => {
             completed_compositor = true;
+            fade = reloaded.fade;
             report.reloaded.push("compositor".to_owned());
             if !reloaded.applied.is_empty() {
                 report.notes.push(format!(
@@ -2770,7 +2774,7 @@ pub(crate) fn reload_peers(
         // unreadable or unexpected reply) never accepted the new layer, so
         // the rollback skips re-running it rather than refusing twice —
         // and nothing is ever retried as a plain reload.
-        match bar.reload_look() {
+        match bar.reload_look(fade.as_ref()) {
             Ok(true) => {
                 completed_bars.push(index);
                 report.reloaded.push(format!("bar {}", bar.display()));
@@ -3523,9 +3527,13 @@ pub fn apply_with_live(
     // the link, so re-running one converges on the restored choice.
     let mut completed_compositor = false;
     let mut completed_bars: Vec<usize> = Vec::new();
+    // The compositor's look-change timing, handed on to every bar so the
+    // bar's palette fades beside the wallpaper and the window chrome.
+    let mut fade = None;
     match compositor.reload_look() {
         Ok(reloaded) => {
             completed_compositor = true;
+            fade = reloaded.fade;
             report.reloaded.push("compositor".to_owned());
             if !reloaded.applied.is_empty() {
                 report.notes.push(format!(
@@ -3612,7 +3620,7 @@ pub fn apply_with_live(
         // unreadable or unexpected reply) never accepted the new layer, so
         // the rollback skips re-running it rather than refusing twice —
         // and nothing is ever retried as a plain reload.
-        match bar.reload_look() {
+        match bar.reload_look(fade.as_ref()) {
             Ok(true) => {
                 completed_bars.push(index);
                 report.reloaded.push(format!("bar {}", bar.display()));
@@ -3861,8 +3869,12 @@ pub(crate) fn rollback(
         return Err(failure);
     }
     failure.rolled_back_to = restored;
+    // The rollback fades back like any look change: the bars take the
+    // compositor's timing for it, as on the way in.
+    let mut fade = None;
     if completed_compositor
         && let Err(error) = compositor.reload_look().and_then(|reloaded| {
+            fade.clone_from(&reloaded.fade);
             if reloaded.refused.is_empty() {
                 Ok(reloaded)
             } else {
@@ -3882,7 +3894,7 @@ pub(crate) fn rollback(
         // `Ok(false)` (absent at rollback) needs nothing: nothing there
         // holds the new layer.
         if let Some(bar) = bars.get(*index)
-            && let Err(error) = bar.reload_look()
+            && let Err(error) = bar.reload_look(fade.as_ref())
         {
             let message = match error {
                 ReloadError::NotRunning(note) => {

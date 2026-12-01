@@ -183,7 +183,8 @@ jobs:
   #                                           their budget, and the no-libc
   #                                           plus release-links gates).
   #                                           crates/scoot-rt/* fans out to
-  #                                           it too, as it does to scootbar, and both
+  #                                           it too, as it does to scootbar and
+  #                                           scootbg (the transition curves), and both
   #                                           also fan out to scoot and macos
   #                                           (the compositor and client build on rt).
   #   crates/scootgreet/                 -> scootgreet=true (scootgreet
@@ -694,11 +695,13 @@ jobs:
                 # The leaf both scootui and scoot-dbus depend on
                 # (crates/scoot-rt): `print` and `runtime_dir`, fanning out
                 # to both sets, today scootbar, scootlaunch, scootnotify
-                # and portal.
+                # and portal, plus scootbg, whose transition curves are
+                # `scoot_rt::fade`'s.
                 crates/scoot-rt/Cargo.toml)
                   scoot=true
                   macos=true
                   scootbar=true
+                  scootbg=true
                   scootlaunch=true
                   scootnotify=true
                   scootgreet=true
@@ -707,6 +710,7 @@ jobs:
                   scoot=true
                   macos=true
                   scootbar=true
+                  scootbg=true
                   scootlaunch=true
                   scootnotify=true
                   scootgreet=true

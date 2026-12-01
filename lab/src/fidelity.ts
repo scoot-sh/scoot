@@ -394,17 +394,6 @@ export const GAPS = [
     rendered: true,
   },
   {
-    id: "chrome-crossfade",
-    title: "Bar and window chrome cross-fade with the wallpaper",
-    description:
-      "A lab-only mock pending native: on look apply, the bar, the focus ring and the notification surfaces move from the old look's colors to the new one's in OKLab over the wallpaper transition (the bar leads a curtain, the ring leads a focus), and text keeps whichever of its two colors reads better on the background mixed so far, so it never fades out mid-way between a dark and a light look. Clients flip once at the midpoint. Today the reload swaps every color at once.",
-    cost: "cheap",
-    cheaperPath: "Each surface re-renders its small area per frame of the transition only (the bar, a ring), then stops: no idle cost.",
-    tokens: [],
-    surfaces: ["bar", "windows", "notifications", "popups", "launcher"],
-    rendered: true,
-  },
-  {
     id: "greeter",
     title: "Login greeter (scootgreet, lab-only)",
     description:
@@ -468,6 +457,22 @@ export const NATIVE_EFFECTS = [
  * differs and why it does not change what the picture shows.
  */
 export const LAB_APPROXIMATIONS = [
+  {
+    id: "chrome-fade-lead",
+    what: "The lab's chrome cross-fade leads some transitions (the bar fades ahead of a curtain); scoot and scootbar fade the ring and the bar over the wallpaper's whole duration and curve, from the moment scoot reloads the look, so natively the chrome can land slightly before a wallpaper that is still decoding.",
+  },
+  {
+    id: "chrome-fade-surfaces",
+    what: "The lab cross-fades the notification surfaces, popups and launcher with the bar; natively the focus ring (active, inactive and app-tinted) and scootbar's bar fade; an open bar popup or tooltip, scootnotify and scootlaunch take the new look at once.",
+  },
+  {
+    id: "chrome-fade-paper-precision",
+    what: "The lab rounds the mixed background to a hex color at each step of a chrome cross-fade before the ink rule measures contrast against it; scoot and scootbar keep it unrounded. The two pick a different end for an ink only where its two ends read exactly as well on that step's background, which no eye sees.",
+  },
+  {
+    id: "chrome-fade-clients",
+    what: "The lab flips client app colors (terminal, editor) once at the transition's midpoint; natively `scoot look apply` signals them at apply time, so they change at the start.",
+  },
   {
     id: "center-leaving-row",
     what: "A dismissed center row fades natively by mixing its inks toward the block's color (no layer to composite) and its block drops the tile's halo while it leaves; the lab fades the row with CSS opacity. Over a washed block the native ink lands a few levels off the lab's mid-flight; at rest the two match.",

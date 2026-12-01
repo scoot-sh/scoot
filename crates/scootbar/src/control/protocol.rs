@@ -39,6 +39,7 @@
 use std::borrow::Cow;
 use std::fmt;
 
+use scoot_rt::fade::{Easing, Fade, MAX_DURATION_MS};
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 
@@ -53,6 +54,7 @@ pub const PROTOCOL_VERSION: u32 = 1;
 /// {"protocol":1,"type":"reload"}
 /// {"protocol":1,"type":"reload","scope":"look"}
 /// {"protocol":1,"type":"reload-look"}
+/// {"protocol":1,"type":"reload-look","fade-ms":500,"easing":"ease-out"}
 /// {"protocol":1,"type":"hide"}
 /// {"protocol":1,"type":"show"}
 /// {"protocol":1,"type":"toggle"}
@@ -95,7 +97,13 @@ pub enum Request<'a> {
     /// pending edits the scope exists to skip, before the client could
     /// refuse. An old bar answers this verb with an ordinary
     /// unknown-request `error`, which refuses the swap with nothing applied.
-    ReloadLook,
+    ///
+    /// `fade` is the look change's timing (`fade-ms`, `easing`: the
+    /// compositor's, from the look's `[wallpaper]` transition), over which
+    /// the bar cross-fades its palette; without one the new look lands at
+    /// once. The two fields are additive: a bar older than them ignores
+    /// them and lands the look at once, as before.
+    ReloadLook { fade: Option<Fade> },
     /// Destroy every bar surface and buffer, releasing the exclusive zone.
     Hide,
     /// Make the bars again.
@@ -169,7 +177,7 @@ impl Request<'_> {
             Self::Invoke { .. } => "invoke",
             Self::Subscribe { .. } => "subscribe",
             Self::Reload { .. } => "reload",
-            Self::ReloadLook => "reload-look",
+            Self::ReloadLook { .. } => "reload-look",
             Self::Hide => "hide",
             Self::Show => "show",
             Self::Toggle => "toggle",
@@ -201,6 +209,10 @@ impl Request<'_> {
             scope: Option<&'r str>,
             #[serde(skip_serializing_if = "Option::is_none")]
             events: Option<Vec<&'static str>>,
+            #[serde(skip_serializing_if = "Option::is_none", rename = "fade-ms")]
+            fade_ms: Option<u32>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            easing: Option<&'static str>,
         }
         let mut line = Line {
             protocol: PROTOCOL_VERSION,
@@ -212,6 +224,8 @@ impl Request<'_> {
             output: None,
             scope: None,
             events: None,
+            fade_ms: None,
+            easing: None,
         };
         match self {
             Self::Set { id, value } => {
@@ -233,13 +247,11 @@ impl Request<'_> {
             Self::Subscribe { events } => {
                 line.events = Some(events.iter().map(|kind| kind.name()).collect());
             }
-            Self::Layout
-            | Self::Hide
-            | Self::Show
-            | Self::Toggle
-            | Self::Kill
-            | Self::Version
-            | Self::ReloadLook => {}
+            Self::Layout | Self::Hide | Self::Show | Self::Toggle | Self::Kill | Self::Version => {}
+            Self::ReloadLook { fade } => {
+                line.fade_ms = fade.map(Fade::duration_ms);
+                line.easing = fade.map(|fade| fade.easing.name());
+            }
             Self::Reload { scope } => {
                 line.scope = scope.map(|scope| scope.name());
             }
@@ -277,6 +289,9 @@ pub enum RequestError {
     UnknownEvent(String),
     /// `reload` names a scope that does not exist.
     UnknownScope(String),
+    /// `reload-look`'s `fade-ms` is not a whole number of milliseconds
+    /// within range.
+    BadFade,
 }
 
 impl fmt::Display for RequestError {
@@ -313,6 +328,10 @@ impl fmt::Display for RequestError {
                 "unknown reload scope `{}` (the scopes are: look)",
                 scope.escape_debug()
             ),
+            Self::BadFade => write!(
+                f,
+                "`fade-ms` takes a whole number of milliseconds, 0 to {MAX_DURATION_MS}"
+            ),
         }
     }
 }
@@ -341,6 +360,30 @@ struct Envelope<'a> {
     #[serde(borrow)]
     scope: Option<Cow<'a, str>>,
     events: Option<Vec<String>>,
+    /// A `reload-look`'s cross-fade length: any JSON value, checked like
+    /// `arg`, so a float or a string is refused by name.
+    #[serde(rename = "fade-ms")]
+    fade_ms: Option<Value>,
+    /// A `reload-look`'s cross-fade curve, by name.
+    #[serde(borrow)]
+    easing: Option<Cow<'a, str>>,
+}
+
+/// A `reload-look`'s fade: `None` without `fade-ms` (or with `0`: the look
+/// lands at once). An easing this build does not know is the default curve
+/// rather than a refusal: a newer compositor may name a newer one, and a
+/// refused reload would roll the whole look change back over a curve.
+fn fade(fade_ms: Option<&Value>, easing: Option<&str>) -> Result<Option<Fade>, RequestError> {
+    let Some(value) = fade_ms.filter(|value| !value.is_null()) else {
+        return Ok(None);
+    };
+    let ms = value
+        .as_u64()
+        .and_then(|ms| u32::try_from(ms).ok())
+        .filter(|&ms| ms <= MAX_DURATION_MS)
+        .ok_or(RequestError::BadFade)?;
+    let easing = easing.and_then(Easing::from_name).unwrap_or_default();
+    Ok(Fade::new(ms, easing))
 }
 
 /// A value that is there, whatever it is, `null` included.
@@ -426,7 +469,9 @@ pub fn parse(line: &[u8]) -> Result<Request<'_>, RequestError> {
         // The look-scoped reload as its own verb (see the variant's docs):
         // an old bar has no such arm and answers `Unknown`, which refuses
         // cleanly with nothing applied.
-        "reload-look" => Ok(Request::ReloadLook),
+        "reload-look" => Ok(Request::ReloadLook {
+            fade: fade(envelope.fade_ms.as_ref(), envelope.easing.as_deref())?,
+        }),
         "hide" => Ok(Request::Hide),
         "show" => Ok(Request::Show),
         "toggle" => Ok(Request::Toggle),

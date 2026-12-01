@@ -4,7 +4,9 @@
 //! One `poll` over the Wayland fd, the control socket's listener and its
 //! clients, and every module's sources (the clock's timerfd), with no
 //! timeout: between events the daemon makes no system call at all. No
-//! async runtime, no frame callbacks (nothing is animated). Each turn
+//! async runtime and no frame callbacks on the bar: a look change's
+//! palette cross-fade (`fade`) steps on a poll timeout while it runs and
+//! leaves none behind. Each turn
 //! dispatches whatever arrived, serves the control clients (`query`,
 //! `reload`, `version`, `kill`, `set`), hands each ready source to its
 //! module, then asks every output what to draw ([`draw`]), then flushes
@@ -38,6 +40,7 @@ mod agent;
 mod binds;
 mod canvas;
 mod events;
+mod fade;
 mod input;
 mod listen;
 #[cfg(feature = "popup")]
@@ -278,6 +281,14 @@ pub fn run(
         // last one; the clock is read only while steps wait.
         let mut now = None;
         wayland.state.pump_scroll(&mut now);
+        // A look change's palette step, if one is due: it marks every bar
+        // for a whole repaint, which the draw below carries out. The
+        // landing step also brings an open popup or tooltip onto the new
+        // look, in case it was drawn at a step's palette mid-fade.
+        if wayland.state.pump_fade(&mut now) {
+            #[cfg(feature = "popup")]
+            wayland.state.restyle_popups(&wayland.qh);
+        }
         // The control clients: drain the listener, then serve each client
         // what the last poll reported. A failed accept rests the listener
         // rather than spins or exits (`listen`).
@@ -345,6 +356,7 @@ pub fn run(
         let timeout = [
             timeout,
             wayland.state.scroll_timeout(&mut now),
+            wayland.state.fade_timeout(&mut now),
             wayland.state.tooltip_wait(&mut now),
             wayland.state.events_timeout(&mut now),
             wayland.state.spawner.poll_timeout(),
@@ -495,10 +507,11 @@ fn draw(state: &mut State, qh: &wayland_client::QueueHandle<State>) {
             .objects
             .scene
             .set_pointer(input::pointer_x(focus, entry));
-        let stale = entry
-            .objects
-            .scene
-            .stale(&content.modules, entry.objects.canvas.shown());
+        let stale = entry.objects.canvas.forced()
+            || entry
+                .objects
+                .scene
+                .stale(&content.modules, entry.objects.canvas.shown());
         match entry.output.plan(&entry.objects.bar, stale) {
             Plan::Nothing => {}
             Plan::Commit => {

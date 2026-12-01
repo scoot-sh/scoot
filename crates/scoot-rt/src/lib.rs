@@ -1,7 +1,9 @@
 //! `scoot-rt`: the leaf `scootui`, `scoot-dbus` and the compositor depend on.
 //!
 //! Panic-free printing, the runtime directory, the easing curves the
-//! compositor's window slides and the shell apps' card motion share, and
+//! compositor's window slides and the shell apps' card motion share, the
+//! timing a look change runs at ([`fade`]: the wallpaper transition's
+//! curve, which the window chrome and the bar cross-fade along), and
 //! the local time zone the bar's clock and the notification cards read
 //! ([`tz`]), with `std` and `rustix` only. Extracted from `scootbar` (`src/print.rs`, `src/control/paths.rs`'s
 //! `runtime_dir`) so the drawing crate and the D-Bus crate share one copy
@@ -14,6 +16,7 @@
 use std::path::PathBuf;
 
 pub mod easing;
+pub mod fade;
 pub mod print;
 pub mod tz;
 

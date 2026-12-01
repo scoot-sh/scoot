@@ -249,13 +249,14 @@ fn reload_look_is_its_own_verb_that_an_old_bar_refuses() {
     // client could refuse. The verb form carries no scope field.
     assert!(matches!(
         protocol::parse(b"{\"protocol\":1,\"type\":\"reload-look\"}"),
-        Ok(Request::ReloadLook)
+        Ok(Request::ReloadLook { fade: None })
     ));
-    let line = Request::ReloadLook.line();
+    let line = Request::ReloadLook { fade: None }.line();
     let wire: serde_json::Value = serde_json::from_str(&line).expect("JSON on the wire");
     assert_eq!(wire["type"], "reload-look");
     assert!(wire.get("scope").is_none(), "no scope field: {wire}");
-    assert_eq!(Request::ReloadLook.name(), "reload-look");
+    assert!(wire.get("fade-ms").is_none(), "no fade field: {wire}");
+    assert_eq!(Request::ReloadLook { fade: None }.name(), "reload-look");
     // And the shape an old bar actually sends for it: its parser has no
     // such arm and answers an ordinary unknown-request error.
     let error = protocol::parse(b"{\"protocol\":1,\"type\":\"reload-look-2\"}")
@@ -759,4 +760,61 @@ fn a_slow_reader_gets_a_fresh_deadline_while_it_moves() {
     let almost = Instant::now() + STALL_DEADLINE - Duration::from_secs(1);
     assert_eq!(server.sweep(almost), 0);
     assert_eq!(server.conns().len(), 1);
+}
+
+#[test]
+fn reload_look_takes_the_fade_and_round_trips_it() {
+    use scoot_rt::fade::{Easing, Fade};
+    fn parse(line: &str) -> Result<Request<'_>, protocol::RequestError> {
+        protocol::parse(line.as_bytes())
+    }
+    let fade = Fade::new(700, Easing::Smooth);
+    assert_eq!(
+        parse(r#"{"protocol":1,"type":"reload-look","fade-ms":700,"easing":"smooth"}"#).ok(),
+        Some(Request::ReloadLook { fade })
+    );
+    let line = Request::ReloadLook { fade }.line();
+    assert_eq!(
+        parse(line.trim_end()).ok(),
+        Some(Request::ReloadLook { fade })
+    );
+    // No easing, or one this build does not know: the default curve, never
+    // a refusal (a newer compositor may name a newer one).
+    for line in [
+        r#"{"protocol":1,"type":"reload-look","fade-ms":500}"#,
+        r#"{"protocol":1,"type":"reload-look","fade-ms":500,"easing":"bouncy"}"#,
+    ] {
+        assert_eq!(
+            parse(line).ok(),
+            Some(Request::ReloadLook {
+                fade: Fade::new(500, Easing::EaseOut)
+            }),
+            "{line}"
+        );
+    }
+    // Zero and null land at once; an easing alone is nothing.
+    for line in [
+        r#"{"protocol":1,"type":"reload-look","fade-ms":0}"#,
+        r#"{"protocol":1,"type":"reload-look","fade-ms":null}"#,
+        r#"{"protocol":1,"type":"reload-look","easing":"smooth"}"#,
+    ] {
+        assert_eq!(
+            parse(line).ok(),
+            Some(Request::ReloadLook { fade: None }),
+            "{line}"
+        );
+    }
+    // Not a whole number of milliseconds in range: refused by name.
+    for bad in [
+        "-1",
+        "1.5",
+        "\"500\"",
+        "60001",
+        "18446744073709551616",
+        "true",
+    ] {
+        let line = format!(r#"{{"protocol":1,"type":"reload-look","fade-ms":{bad}}}"#);
+        let error = parse(&line).expect_err(&line).to_string();
+        assert!(error.contains("fade-ms"), "{line}: {error}");
+    }
 }

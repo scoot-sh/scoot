@@ -413,8 +413,10 @@ JSON](#exit-codes-and-json).
 
 | Change | When it shows |
 |---|---|
-| Compositor ring, background, corners, cursor | Live, on apply |
-| Bar colors, radius, opacity, fonts | Live, on apply |
+| Compositor ring colors | Live, on apply; they cross-fade with the wallpaper (below) |
+| Compositor background, ring width, corners, cursor | Live, on apply |
+| Bar colors | Live, on apply; they cross-fade with the wallpaper (below) |
+| Bar radius, opacity, fonts | Live, on apply |
 | Wallpaper image or color | Live, on apply, through the look's own transition: most shipped looks bloom from their wallpaper's subject, linen and matte-ink drop a curtain, graphite grows (`transition` in the look's `[wallpaper]`; `"none"` swaps at once). See [Transitions](../scootbg/transitions.md). |
 | Dark mode, GTK theme, icons, cursor, app font (`color-scheme`, `gtk-theme`, `icon-theme`, `cursor-theme`, `cursor-size`, `font-name`) | Live, on apply (see below) |
 | GTK `gtk.css` colors | Next launch: GTK 3 text selection plus libadwaita accent and surfaces follow; plain GTK 4 keeps its stock accent; running apps keep their palette |
@@ -1136,6 +1138,30 @@ To turn the transition off, set `transition = "none"` in the
 `[wallpaper]` of a look you author. A `[wallpaper]` section in your own
 `scoot.toml` replaces the look's whole wallpaper, image included, so it
 is not a way to drop only the transition.
+
+### The chrome fades with the wallpaper
+
+On `scoot look apply`, `scoot msg look-apply` and the `scoot look auto`
+day/night switch, the focus ring colors (active, inactive and the app
+tint) and the bar's colors fade from the old look to the new one over the
+new look's wallpaper transition: the same duration and the same curve.
+Any animated kind fades the chrome, `wipe` and `grow` included. The
+colors mix in OKLab. A text or ring color that turns from light to dark
+while the background turns from dark to light (or the reverse) switches
+at the point where it reads best instead of passing through the gray
+where it would vanish.
+
+- A look with `transition = "none"`, or no `[wallpaper]`, changes the
+  chrome at once.
+- The timing comes from the look you apply, even when your own
+  `scoot.toml` replaces its wallpaper.
+- A reload of your own config (`scoot msg reload`) changes colors at once.
+  If it picks up a different look, the focus ring fades but the bar
+  changes at once: only `scoot look apply` hands the fade to the bar.
+- Only colors fade. Ring width, corners, the compositor background, the
+  cursor, bar radius, opacity and fonts, and open bar popups change at
+  once.
+- After the fade nothing keeps running: no timer and no extra frames.
 
 ## Exit codes and JSON
 

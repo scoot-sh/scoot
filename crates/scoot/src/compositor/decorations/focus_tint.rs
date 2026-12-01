@@ -73,14 +73,24 @@ pub fn clamp_tint(tint: f32) -> f32 {
 /// muddying it. Keeps the active color's alpha. `None` for an empty app
 /// id, which has no hue to turn toward.
 pub(crate) fn tinted_ring_color(appearance: &Appearance, app_id: &str) -> Option<Color> {
+    tint_toward_app(
+        appearance.focus_ring_active_color,
+        appearance.focus_ring_app_tint,
+        app_id,
+    )
+}
+
+/// [`tinted_ring_color`] from an active color `base` and a `tint` given
+/// apart from any [`Appearance`]: the switcher's cards name the look's
+/// ring while a fade draws another (`chrome_fade.rs`).
+pub(crate) fn tint_toward_app(base: Color, tint: f32, app_id: &str) -> Option<Color> {
     if app_id.trim().is_empty() {
         return None;
     }
     let byte = |v: f32| (v * 255.0).round().clamp(0.0, 255.0) as u8;
-    let base = appearance.focus_ring_active_color;
     let from = [byte(base.r), byte(base.g), byte(base.b)];
     let hue = f64::from(scoot_look::app_color::app_hue(app_id));
-    let tint = f64::from(appearance.focus_ring_app_tint);
+    let tint = f64::from(tint);
     let [r, g, b] = scoot_look::app_color::rotate_toward_hue(from, hue, tint);
     let channel = |v: u8| f32::from(v) / 255.0;
     Some(Color::new(channel(r), channel(g), channel(b), base.a))

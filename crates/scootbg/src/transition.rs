@@ -488,19 +488,21 @@ pub fn parse_position(text: &str) -> Result<(f64, f64), ParseError> {
 /// monotonic between. `t` outside `[0, 1]` is clamped, so a clock that
 /// overshoots still ends exactly.
 pub fn ease(easing: Easing, t: f64) -> f64 {
-    let t = t.clamp(0.0, 1.0);
-    match easing {
-        Easing::Linear => t,
-        Easing::EaseIn => t * t * t,
-        Easing::EaseOut => 1.0 - (1.0 - t).powi(3),
-        Easing::EaseInOut => {
-            if t < 0.5 {
-                4.0 * t * t * t
-            } else {
-                1.0 - (-2.0 * t + 2.0).powi(3) / 2.0
-            }
+    scoot_rt::fade::ease(easing.shared(), t)
+}
+
+impl Easing {
+    /// The shared curve of the same name (`scoot_rt::fade`): the one the
+    /// compositor's chrome and the bar cross-fade along on a look change.
+    fn shared(self) -> scoot_rt::fade::Easing {
+        use scoot_rt::fade::Easing as Shared;
+        match self {
+            Self::Linear => Shared::Linear,
+            Self::EaseIn => Shared::EaseIn,
+            Self::EaseOut => Shared::EaseOut,
+            Self::EaseInOut => Shared::EaseInOut,
+            Self::Smooth => Shared::Smooth,
         }
-        Easing::Smooth => t * t * (3.0 - 2.0 * t),
     }
 }
 
