@@ -4,14 +4,16 @@
 
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
+import fs, { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
+import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { NodeIO } from "@gltf-transform/core"
+import { Format, NodeIO } from "@gltf-transform/core"
 import { KHRMeshQuantization } from "@gltf-transform/extensions"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { intake, processDocument } from "../scripts/asset-intake.mjs"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
+import { POLYHAVEN, budget, fetchPolyHaven, intake, processDocument, readFile, type Endpoints } from "../scripts/asset-intake.mjs"
 import { ALLOWED_LICENSES, ASSET_BYTES_MAX, ENTRY_KEYS, SOURCES, TOTAL_BYTES_MAX, TRIS_MAX, assetRefs, entryErrors, inspectGlb, manifestErrors, type AssetEntry } from "../scripts/assets-rules.mjs"
 import { checkAssets, sceneFiles } from "../scripts/check-assets.mjs"
 import { assetIndex, assetById, assetRefId } from "../src/assets/index.ts"
@@ -172,7 +174,7 @@ describe("asset intake", () => {
 
   it("refuses a file that is not glTF", async () => {
     const d = scratch()
-    const junk = join(d, "junk.glb")
+    const junk = join(scratch(), "junk.glb")
     writeFileSync(junk, "not a model")
     await expect(intake({ id: "junk", file: junk, assetsDir: d, ...kenney })).rejects.toThrow(/cannot read as glTF/)
     await expect(intake({ id: "junk", file: join(d, "x.zip"), assetsDir: d, ...kenney })).rejects.toThrow()
@@ -340,5 +342,279 @@ describe("assetById", () => {
     const r = assetIndex([entry])("pebble")
     if (!r.ok) throw new Error("unexpected")
     expect(await r.load()).toEqual({ ok: false, error: "asset:pebble: cannot read pebble.glb (not bundled)" })
+  })
+})
+
+describe("security: local files (--file)", () => {
+  /** Write the fixture as a .gltf with external files; `edit` may change its JSON first. */
+  async function gltfDir(edit: (json: Record<string, any>) => void = () => {}, opts: { ao?: boolean } = {}) {
+    const d = scratch()
+    const doc = await new NodeIO().readBinary(await fixtureGlb({ subdiv: 2, ao: opts.ao }))
+    const { json, resources } = await new NodeIO().writeJSON(doc, { format: Format.GLTF, basename: "rock" })
+    for (const [name, bytes] of Object.entries(resources)) writeFileSync(join(d, name), bytes)
+    edit(json as Record<string, any>)
+    const file = join(d, "rock.gltf")
+    writeFileSync(file, JSON.stringify(json))
+    return { d, file }
+  }
+
+  it("reads a plain .gltf with its buffer beside it, without touching dropped textures", async () => {
+    const { d, file } = await gltfDir()
+    for (const f of readdirSync(d)) if (f.endsWith(".png")) unlinkSync(join(d, f))
+    const out = await processDocument(await readFile(file), { tris: 5000 })
+    expect(out.tris).toBe(320)
+  })
+
+  it("reads a base64 data: buffer", async () => {
+    const { file } = await gltfDir((j) => {
+      const bin = readFileSync(join(dirname(file0), j.buffers[0].uri))
+      j.buffers[0].uri = `data:application/octet-stream;base64,${bin.toString("base64")}`
+    })
+    expect((await processDocument(await readFile(file), { tris: 5000 })).tris).toBe(320)
+  })
+  let file0 = ""
+  beforeAll(async () => {
+    file0 = (await gltfDir()).file
+  })
+
+  it("refuses buffer URIs outside the file's directory, other schemes and non-regular files", async () => {
+    const outside = join(scratch(), "secret.bin")
+    writeFileSync(outside, Buffer.alloc(4096))
+    for (const uri of ["../secret.bin", "sub/../../secret.bin", "%2E%2E/secret.bin", outside, "file:///etc/passwd", "http://example.com/x.bin", "\\\\server\\share\\x.bin"]) {
+      const { file } = await gltfDir((j) => (j.buffers[0].uri = uri))
+      await expect(readFile(file), uri).rejects.toThrow(/is not a plain relative path beside the file/)
+    }
+    const { d, file } = await gltfDir((j) => (j.buffers[0].uri = "link.bin"))
+    symlinkSync(outside, join(d, "link.bin"))
+    await expect(readFile(file)).rejects.toThrow(/link.bin is not a regular file/)
+    const { d: d2, file: f2 } = await gltfDir((j) => (j.buffers[0].uri = "sub/rock.bin"))
+    symlinkSync(dirname(outside), join(d2, "sub"))
+    writeFileSync(join(dirname(outside), "rock.bin"), readFileSync(join(d2, "rock.bin")))
+    await expect(readFile(f2)).rejects.toThrow(/leaves the file's directory/)
+  })
+
+  it("caps the bytes read across the file and its buffers", async () => {
+    const { file } = await gltfDir()
+    const size = statSync(file).size
+    await expect(readFile(file, { bytes: budget(size + 100) })).rejects.toThrow(/buffer 0: over the \d+-byte source limit/)
+    await expect(readFile(file, { bytes: budget(size - 1) })).rejects.toThrow(/over the \d+-byte source limit/)
+  })
+
+  it("refuses a sparse or view-less accessor that declares more than the file could hold", async () => {
+    const { file } = await gltfDir((j) => {
+      j.accessors.push({ type: "VEC4", componentType: 5126, count: 50_000_000 })
+    })
+    await expect(readFile(file)).rejects.toThrow(/accessors with no buffer view declare over/)
+    const { file: f2 } = await gltfDir((j) => {
+      j.accessors.push({ type: "VEC3", componentType: 5126, count: 100_000_000, sparse: { count: 1, indices: { bufferView: 0, componentType: 5125 }, values: { bufferView: 0 } } })
+    })
+    await expect(readFile(f2)).rejects.toThrow(/accessors with no buffer view declare over/)
+    const { file: f3 } = await gltfDir((j) => {
+      j.accessors[0].count = 10_000_000
+    })
+    await expect(readFile(f3)).rejects.toThrow(/accessor 0 runs past its buffer view/)
+    const { file: f4 } = await gltfDir((j) => {
+      j.bufferViews[0].byteLength = 1 << 30
+    })
+    await expect(readFile(f4)).rejects.toThrow(/buffer view 0 runs past its buffer/)
+  })
+
+  it("refuses compressed geometry and too many buffers", async () => {
+    const { file } = await gltfDir((j) => (j.extensionsUsed = ["EXT_meshopt_compression"]))
+    await expect(readFile(file)).rejects.toThrow(/EXT_meshopt_compression \(compressed geometry\)/)
+    const { file: f2 } = await gltfDir((j) => (j.extensionsRequired = ["KHR_draco_mesh_compression"]))
+    await expect(readFile(f2)).rejects.toThrow(/KHR_draco_mesh_compression/)
+    const { file: f3 } = await gltfDir((j) => {
+      for (let i = 0; i < 16; i++) j.buffers.push({ ...j.buffers[0] })
+    })
+    await expect(readFile(f3)).rejects.toThrow(/more than 16 buffers/)
+  })
+})
+
+describe("security: fetching (--fetch)", () => {
+  type Route = (req: IncomingMessage, res: ServerResponse) => void
+  const routes = new Map<string, Route>()
+  let server: Server
+  let base = ""
+  let endpoints: Endpoints
+  let aborted = false
+  const md5 = (b: Uint8Array) => createHash("md5").update(b).digest("hex")
+  const send = (body: Uint8Array | string, type = "application/octet-stream"): Route => (_q, r) => {
+    r.writeHead(200, { "content-type": type, "content-length": Buffer.byteLength(body) })
+    r.end(body)
+  }
+  let gltf = new Uint8Array(), bin = new Uint8Array()
+
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      const r = routes.get(req.url ?? "")
+      if (r) r(req, res)
+      else {
+        res.writeHead(404)
+        res.end()
+      }
+    })
+    await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok))
+    const port = (server.address() as AddressInfo).port
+    base = `http://127.0.0.1:${port}`
+    endpoints = { api: base, downloadHosts: [`127.0.0.1:${port}`], protocols: ["http:"] }
+    const doc = await new NodeIO().readBinary(await fixtureGlb({ subdiv: 2 }))
+    const { json, resources } = await new NodeIO().writeJSON(doc, { format: Format.GLTF, basename: "rock" })
+    gltf = new TextEncoder().encode(JSON.stringify(json))
+    bin = resources["rock.bin"]!
+    routes.set("/info/rock_01", send(JSON.stringify({ type: 2, authors: { "Ada Stone": "All" } }), "application/json"))
+    routes.set("/dl/rock.gltf", send(gltf))
+    routes.set("/dl/rock.bin", send(bin))
+    routes.set("/dl/moved.bin", (_q, r) => {
+      r.writeHead(302, { location: "/dl/rock.bin" })
+      r.end()
+    })
+    routes.set("/dl/elsewhere.bin", (_q, r) => {
+      r.writeHead(302, { location: `http://localhost:${port}/dl/rock.bin` })
+      r.end()
+    })
+    routes.set("/dl/endless.gltf", (req, r) => {
+      r.writeHead(200, { "content-type": "application/octet-stream" }) // chunked: no content-length
+      const chunk = Buffer.alloc(16 * 1024, 32)
+      const t = setInterval(() => r.write(chunk), 1)
+      req.on("close", () => {
+        clearInterval(t)
+        aborted = true
+      })
+    })
+  })
+  afterAll(() => {
+    server.closeAllConnections()
+    server.close()
+  })
+
+  /** Serve a files listing whose glTF and buffer entries take `over`. */
+  function listing(over: { gltf?: Record<string, unknown>; bin?: Record<string, unknown> } = {}) {
+    const files = {
+      gltf: {
+        "1k": {
+          gltf: {
+            url: `${base}/dl/rock.gltf`,
+            md5: md5(gltf),
+            include: { "rock.bin": { url: `${base}/dl/rock.bin`, md5: md5(bin), ...over.bin }, "textures/x.jpg": { url: "https://evil.example/x.jpg" } },
+            ...over.gltf,
+          },
+        },
+      },
+    }
+    routes.set("/files/rock_01", send(JSON.stringify(files), "application/json"))
+  }
+
+  it("fetches one model from the allowed hosts and checks md5", async () => {
+    listing()
+    const got = await fetchPolyHaven("rock_01", { endpoints })
+    expect(got.author).toBe("Ada Stone")
+    expect(got.url).toBe("https://polyhaven.com/a/rock_01")
+    expect((await processDocument(got.doc, { tris: 5000 })).tris).toBe(320)
+    const d = scratch()
+    const e = await intake({ id: "ph-rock", source: "polyhaven", fetch: "rock_01", assetsDir: d, retrieved: "2026-12-01", endpoints })
+    expect(e).toMatchObject({ author: "Ada Stone", evidence: "https://polyhaven.com/license" })
+    expect(checkAssets({ assetsDir: d, scenes: [] }).errors).toEqual([])
+  })
+
+  it("follows a redirect on the same host and refuses one to another host", async () => {
+    listing({ bin: { url: `${base}/dl/moved.bin` } })
+    await expect(fetchPolyHaven("rock_01", { endpoints })).resolves.toMatchObject({ author: "Ada Stone" })
+    listing({ bin: { url: `${base}/dl/elsewhere.bin` } })
+    await expect(fetchPolyHaven("rock_01", { endpoints })).rejects.toThrow(/localhost:\d+ is not an allowed host/)
+  })
+
+  it("refuses a download URL off the allow-list, or not https by default", async () => {
+    listing({ gltf: { url: "https://evil.example/rock.gltf" } })
+    await expect(fetchPolyHaven("rock_01", { endpoints })).rejects.toThrow(/evil.example is not an allowed host/)
+    listing({ bin: { url: base.replace("127.0.0.1", "localhost") + "/dl/rock.bin" } })
+    await expect(fetchPolyHaven("rock_01", { endpoints })).rejects.toThrow(/is not an allowed host/)
+    await expect(fetchPolyHaven("rock_01", { endpoints: { ...endpoints, protocols: ["https:"] } })).rejects.toThrow(/is not https:/)
+    expect(POLYHAVEN).toEqual({ api: "https://api.polyhaven.com", downloadHosts: ["dl.polyhaven.org"], protocols: ["https:"] })
+  })
+
+  it("requires the API's md5 and refuses a mismatch", async () => {
+    listing({ bin: { md5: undefined } })
+    await expect(fetchPolyHaven("rock_01", { endpoints })).rejects.toThrow(/gives no md5 for buffer rock.bin/)
+    listing({ gltf: { md5: "0".repeat(32) } })
+    await expect(fetchPolyHaven("rock_01", { endpoints })).rejects.toThrow(/glTF's md5 does not match/)
+  })
+
+  it("stops reading at the byte cap with no content-length, and caps buffers across files", async () => {
+    listing({ gltf: { url: `${base}/dl/endless.gltf` } })
+    await expect(fetchPolyHaven("rock_01", { endpoints, bytes: budget(256 * 1024) })).rejects.toThrow(/over the 262144-byte limit/)
+    await expect.poll(() => aborted).toBe(true)
+    listing()
+    await expect(fetchPolyHaven("rock_01", { endpoints, bytes: budget(gltf.length + 10) })).rejects.toThrow(/buffer rock.bin: .*over the \d+-byte/)
+  })
+})
+
+describe("security: scenes, symlinks and writes", () => {
+  it("walks a scene nested far deeper than the call stack without throwing", () => {
+    let deep: unknown = "asset:deep"
+    for (let i = 0; i < 200_000; i++) deep = i % 2 ? [deep] : { x: deep }
+    expect(assetRefs({ a: deep, b: "asset:top" })).toEqual(["deep", "top"])
+  })
+
+  it("check-assets refuses symlinks and directories in lab/assets/", async () => {
+    const d = scratch()
+    await intake({ id: "rock", file: src, assetsDir: d, ...kenney })
+    const elsewhere = join(scratch(), "x.glb")
+    writeFileSync(elsewhere, readFileSync(join(d, "rock.glb")))
+    symlinkSync(elsewhere, join(d, "boat.glb"))
+    mkdirSync(join(d, "sub"))
+    expect(checkAssets({ assetsDir: d, scenes: [], root: d }).errors).toEqual([
+      "boat.glb: not a regular file (a symlink or directory; lab/assets/ holds plain files only)",
+      "sub: not a regular file (a symlink or directory; lab/assets/ holds plain files only)",
+    ])
+    // a listed asset that is a symlink
+    unlinkSync(join(d, "boat.glb"))
+    rmSync(join(d, "sub"), { recursive: true })
+    renameSync(join(d, "rock.glb"), elsewhere)
+    symlinkSync(elsewhere, join(d, "rock.glb"))
+    expect(checkAssets({ assetsDir: d, scenes: [], root: d }).errors).toEqual(["rock.glb: not a regular file (a symlink or directory; lab/assets/ holds plain files only)"])
+  })
+
+  it("the intake refuses to write through a symlinked glb or manifest", async () => {
+    const d = scratch()
+    const victim = join(scratch(), "victim")
+    writeFileSync(victim, "keep me")
+    symlinkSync(victim, join(d, "rock.glb"))
+    await expect(intake({ id: "rock", file: src, assetsDir: d, ...kenney, replace: true })).rejects.toThrow(/rock.glb is not a regular file/)
+    unlinkSync(join(d, "rock.glb"))
+    writeFileSync(victim, JSON.stringify({ assets: [] }))
+    symlinkSync(victim, join(d, "manifest.json"))
+    await expect(intake({ id: "rock", file: src, assetsDir: d, ...kenney })).rejects.toThrow(/manifest.json is not a regular file/)
+    expect(readFileSync(victim, "utf8")).toBe(JSON.stringify({ assets: [] }))
+  })
+
+  it("refuses to overwrite an unlisted <id>.glb without --replace", async () => {
+    const d = scratch()
+    writeFileSync(join(d, "rock.glb"), "someone's file")
+    await expect(intake({ id: "rock", file: src, assetsDir: d, ...kenney })).rejects.toThrow(/rock.glb exists but is not in the manifest/)
+    expect(readFileSync(join(d, "rock.glb"), "utf8")).toBe("someone's file")
+    await intake({ id: "rock", file: src, assetsDir: d, ...kenney, replace: true })
+    expect(checkAssets({ assetsDir: d, scenes: [] }).errors).toEqual([])
+  })
+
+  it("a failed manifest write leaves the old glb and manifest in step, and no temp files", async () => {
+    const d = scratch()
+    await intake({ id: "rock", file: src, assetsDir: d, ...kenney })
+    const before = { glb: readFileSync(join(d, "rock.glb")), manifest: readFileSync(join(d, "manifest.json"), "utf8") }
+    const real = fs.renameSync
+    const spy = vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      if (String(to).endsWith("manifest.json")) throw new Error("disk full")
+      real(from, to)
+    })
+    try {
+      await expect(intake({ id: "rock", file: src, assetsDir: d, ...kenney, tris: 100, replace: true })).rejects.toThrow(/disk full/)
+      await expect(intake({ id: "pebble", file: src, assetsDir: d, ...kenney })).rejects.toThrow(/disk full/)
+    } finally {
+      spy.mockRestore()
+    }
+    expect(readFileSync(join(d, "rock.glb")).equals(before.glb)).toBe(true)
+    expect(readFileSync(join(d, "manifest.json"), "utf8")).toBe(before.manifest)
+    expect(readdirSync(d).sort()).toEqual(["manifest.json", "rock.glb"])
+    expect(checkAssets({ assetsDir: d, scenes: [] }).errors).toEqual([])
   })
 })

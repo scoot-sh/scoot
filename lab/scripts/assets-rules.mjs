@@ -169,14 +169,23 @@ export function inspectGlb(bytes) {
   return { tris, errors }
 }
 
-/** `asset:<id>` references in a parsed scene, in document order. */
-export function assetRefs(value, out = []) {
-  if (typeof value === "string") {
-    if (value.startsWith("asset:")) out.push(value.slice("asset:".length))
-  } else if (Array.isArray(value)) {
-    for (const v of value) assetRefs(v, out)
-  } else if (isObj(value)) {
-    for (const v of Object.values(value)) assetRefs(v, out)
+/**
+ * `asset:<id>` references in a parsed scene, in document order. Walks with
+ * an explicit stack, so no nesting depth can overflow it. Never throws.
+ */
+export function assetRefs(value) {
+  const out = []
+  const stack = [value]
+  while (stack.length > 0) {
+    const v = stack.pop()
+    if (typeof v === "string") {
+      if (v.startsWith("asset:")) out.push(v.slice("asset:".length))
+    } else if (Array.isArray(v)) {
+      for (let i = v.length - 1; i >= 0; i--) stack.push(v[i])
+    } else if (isObj(v)) {
+      const vals = Object.values(v)
+      for (let i = vals.length - 1; i >= 0; i--) stack.push(vals[i])
+    }
   }
   return out
 }

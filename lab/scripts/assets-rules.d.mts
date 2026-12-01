@@ -29,4 +29,4 @@ export function entryErrors(e: unknown): string[]
 export function manifestErrors(m: unknown): string[]
 export function glbJson(bytes: Uint8Array | ArrayBuffer): Record<string, unknown>
 export function inspectGlb(bytes: Uint8Array | ArrayBuffer): { tris: number; errors: string[] }
-export function assetRefs(value: unknown, out?: string[]): string[]
+export function assetRefs(value: unknown): string[]

@@ -1308,6 +1308,10 @@ from these sources:
 | `ambientcg` (ambientcg.com) | CC0-1.0 | https://docs.ambientcg.com/license/ | download, pass `--file` |
 | `scoot` (original work) | MIT | `LICENSE` | `--file` |
 
+An asset's `url` must be on its source's host: kenney.nl, polyhaven.com or
+ambientcg.com, and for `scoot` a github.com page (the commit, PR or
+repository the mesh was made in).
+
 None of these sources states the license per asset in an API: Kenney and
 ambientCG publish none for models, and Poly Haven's API has no license
 field. All three license every asset as CC0 by site policy, so the manifest
@@ -1329,6 +1333,15 @@ node scripts/asset-intake.mjs --id kenney-rock-03 --source kenney \
 node scripts/asset-intake.mjs --id ph-boulder --source polyhaven --fetch rock_moss_set_01 --node rock_moss_set_01_rock02
 ```
 
+A `.gltf`'s buffers must sit beside it: a relative path to a regular file
+in its directory (no `..`, no absolute path, no symlink, no other URL
+scheme) or a base64 `data:` URI. Compressed geometry (Draco, meshopt) is
+refused: export it uncompressed. One intake reads at most 64 MiB across
+the file and its buffers. `--fetch` downloads only from
+`dl.polyhaven.org` over https, follows redirects only on that host, and
+requires Poly Haven's md5 for each file; the md5 catches a broken
+download, not a bad source.
+
 The intake reads a `.glb` or `.gltf` (unzip a kit first), bakes the node
 transforms, drops materials, textures, normals, UVs and every other
 attribute, welds equal vertices, decimates to the triangle cap with
@@ -1336,7 +1349,11 @@ meshoptimizer, normalizes (longest side 1, centered on x and z, base at
 y 0) and quantizes positions to int16 (`KHR_mesh_quantization`). It writes
 `assets/<id>.glb` and adds the entry to `assets/manifest.json` (sorted by
 id) with the sha256, size, triangle count, retrieval date and the
-transforms it applied. The same input always gives the same bytes. The
+transforms it applied. The same input always gives the same bytes. Both
+files are written to temp files and renamed into place, so a failed write
+leaves the manifest and the files on disk in step. It refuses to write
+through a symlink, and to overwrite a `<id>.glb` the manifest does not
+list unless you pass `--replace`. The
 loader has no normals to read: compute them, or use a flat-shaded material.
 
 | Option | Default | Effect |
@@ -1353,7 +1370,8 @@ loader has no normals to read: compute them, or use a flat-shaded material.
 **Caps:** 200 KiB per asset, 4 MiB for all of them, 5000 triangles each.
 
 **What CI checks** (`node scripts/check-assets.mjs`, in the lab job): every
-file in `assets/` is a listed `<id>.glb` and every entry's file exists; size
+file in `assets/` is a regular file (not a symlink) and a listed `<id>.glb`,
+and every entry's file exists; size
 and sha256 match; the license is on the allow-list and the source grants
 it; the caps hold; each glb has no materials or textures, only triangles,
 and the triangle count the manifest states; and every `asset:<id>` in

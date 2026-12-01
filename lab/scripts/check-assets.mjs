@@ -16,7 +16,7 @@
 // No dependencies beyond node:.
 
 import { createHash } from "node:crypto"
-import { readdirSync, readFileSync, statSync } from "node:fs"
+import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { ID_RE, MANIFEST_FILE, SCHEMA_FILE, assetRefs, inspectGlb, manifestErrors } from "./assets-rules.mjs"
@@ -46,6 +46,15 @@ function safeList(dir) {
   }
 }
 
+/** A regular file, not a symlink or anything else. */
+function isRegular(p) {
+  try {
+    return lstatSync(p).isFile()
+  } catch {
+    return false
+  }
+}
+
 function isFile(p) {
   try {
     return statSync(p).isFile()
@@ -62,6 +71,8 @@ export function checkAssets({ assetsDir = join(LAB, "assets"), scenes = sceneFil
   const errors = []
   const rel = (p) => relative(root, p) || p
   let manifest
+  const mfile = join(assetsDir, MANIFEST_FILE)
+  if (!isRegular(mfile) && safeList(assetsDir).includes(MANIFEST_FILE)) return { errors: [`${rel(mfile)}: not a regular file (a symlink?)`], assets: 0 }
   try {
     manifest = JSON.parse(readFileSync(join(assetsDir, MANIFEST_FILE), "utf8"))
   } catch (err) {
@@ -72,6 +83,10 @@ export function checkAssets({ assetsDir = join(LAB, "assets"), scenes = sceneFil
   const ids = new Set(entries.map((e) => e.id))
 
   for (const f of safeList(assetsDir).sort()) {
+    if (!isRegular(join(assetsDir, f))) {
+      errors.push(`${rel(join(assetsDir, f))}: not a regular file (a symlink or directory; lab/assets/ holds plain files only)`)
+      continue
+    }
     if (f === MANIFEST_FILE || f === SCHEMA_FILE) continue
     const id = f.endsWith(".glb") ? f.slice(0, -4) : null
     if (id === null || !ids.has(id)) errors.push(`${rel(join(assetsDir, f))}: not in the manifest (every file in lab/assets/ is a listed <id>.glb)`)
@@ -80,6 +95,7 @@ export function checkAssets({ assetsDir = join(LAB, "assets"), scenes = sceneFil
   for (const e of entries) {
     const file = join(assetsDir, `${e.id}.glb`)
     let bytes
+    if (!isRegular(file) && safeList(assetsDir).includes(`${e.id}.glb`)) continue // reported above
     try {
       bytes = readFileSync(file)
     } catch {

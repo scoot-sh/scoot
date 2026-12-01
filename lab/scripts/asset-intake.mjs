@@ -5,7 +5,7 @@
 //   node lab/scripts/asset-intake.mjs --id kenney-rock-03 --source kenney \
 //     --file ~/Downloads/nature-kit/Models/GLTF/rock_largeA.glb \
 //     --url https://kenney.nl/assets/nature-kit
-//   node lab/scripts/asset-intake.mjs --id ph-boulder --source polyhaven --fetch rock_moss_set_01 --node rock_moss_set_01_a
+//   node lab/scripts/asset-intake.mjs --id ph-boulder --source polyhaven --fetch rock_moss_set_01 --node rock_moss_set_01_rock02
 //
 // Options: --tris N (triangle cap, default 1500, at most 5000), --ao (keep
 // the occlusion texture as a per-vertex _AO byte; PNG maps only), --node NAME
@@ -20,37 +20,191 @@
 // int16 (KHR_mesh_quantization). The same input always gives the same bytes.
 
 import { createHash } from "node:crypto"
-import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
-import { dirname, extname, join, resolve } from "node:path"
+import fs from "node:fs"
+import { dirname, extname, isAbsolute, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parseArgs } from "node:util"
-import { Document, Logger, NodeIO } from "@gltf-transform/core"
+import { Document, GLB_BUFFER, Logger, NodeIO } from "@gltf-transform/core"
 import { ALL_EXTENSIONS, KHRMeshQuantization } from "@gltf-transform/extensions"
-import { MeshoptDecoder, MeshoptSimplifier } from "meshoptimizer"
-import { ALLOWED_LICENSES, ASSET_BYTES_MAX, ENTRY_KEYS, ID_MAX, ID_RE, MANIFEST_FILE, SOURCES, TRIS_DEFAULT, TRIS_MAX, entryErrors, manifestErrors } from "./assets-rules.mjs"
+import { MeshoptSimplifier } from "meshoptimizer"
+import { ALLOWED_LICENSES, ASSET_BYTES_MAX, ENTRY_KEYS, ID_MAX, ID_RE, MANIFEST_FILE, SOURCES, TRIS_DEFAULT, TRIS_MAX, entryErrors, glbJson, manifestErrors } from "./assets-rules.mjs"
 import { readPng } from "./png.mjs"
 
 const LAB = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const USER_AGENT = "scoot-lab-asset-intake"
-/** The largest file the intake downloads or reads (64 MiB). */
-const SOURCE_BYTES_MAX = 64 * 1024 * 1024
+/** The most source bytes one intake reads or downloads, all files together (64 MiB). */
+export const SOURCE_BYTES_MAX = 64 * 1024 * 1024
+/** The most buffers a source glTF may have. */
+const BUFFERS_MAX = 16
+/** The most bytes accessors with no buffer view (sparse or zero-filled) may declare, together (16 MiB). */
+const SYNTHETIC_BYTES_MAX = 16 * 1024 * 1024
+/** Compressed geometry needs a decoder; the intake reads plain glTF only. */
+const REFUSED_EXTENSIONS = ["KHR_draco_mesh_compression", "EXT_meshopt_compression", "KHR_meshopt_compression"]
 /** Decimation error bounds tried in turn, relative to the mesh's extent. */
 const ERRORS = [0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1]
 
 const quiet = new Logger(Logger.Verbosity.ERROR)
 
-function readerIO() {
-  return new NodeIO().setLogger(quiet).registerExtensions(ALL_EXTENSIONS).registerDependencies({ "meshopt.decoder": MeshoptDecoder })
+/** A byte budget shared by every file one intake reads. */
+export function budget(max = SOURCE_BYTES_MAX) {
+  let left = max
+  return {
+    max,
+    take(n, what) {
+      if (n > left) throw new Error(`${what}: over the ${max}-byte source limit (all files together)`)
+      left -= n
+    },
+  }
 }
 
-/** Read a local .glb or .gltf (with its buffers beside it). */
-export async function readFile(path) {
-  const size = statSync(path).size
-  if (size > SOURCE_BYTES_MAX) throw new Error(`${path}: ${size} bytes is over the ${SOURCE_BYTES_MAX}-byte source limit`)
+const COMPONENT_BYTES = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 }
+const TYPE_SIZE = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 }
+const isIndex = (i, list) => Number.isInteger(i) && i >= 0 && Array.isArray(list) && i < list.length
+const isSize = (n) => Number.isInteger(n) && n >= 0
+
+/**
+ * Check a glTF's JSON against its loaded buffers before glTF-Transform
+ * allocates anything: every buffer view inside its buffer, every accessor
+ * inside its view, and accessors with no view (sparse or zero-filled)
+ * bounded in total. Throws a plain message on the first problem.
+ */
+export function checkLayout(json, resources) {
+  const used = [...(json.extensionsUsed ?? []), ...(json.extensionsRequired ?? [])]
+  for (const x of used) if (REFUSED_EXTENSIONS.includes(x)) throw new Error(`uses ${x} (compressed geometry); export it uncompressed`)
+  const buffers = json.buffers ?? []
+  if (!Array.isArray(buffers) || buffers.length > BUFFERS_MAX) throw new Error(`has more than ${BUFFERS_MAX} buffers`)
+  const sizes = buffers.map((b, i) => {
+    const data = resources[b?.uri ?? GLB_BUFFER]
+    if (!(data instanceof Uint8Array)) throw new Error(`buffer ${i} has no data`)
+    if (!isSize(b.byteLength) || b.byteLength > data.length) throw new Error(`buffer ${i} declares ${b.byteLength} bytes but has ${data.length}`)
+    return data.length
+  })
+  const views = json.bufferViews ?? []
+  const viewLen = views.map((v, i) => {
+    if (!isIndex(v?.buffer, buffers)) throw new Error(`buffer view ${i} names no buffer`)
+    const off = v.byteOffset ?? 0
+    if (!isSize(off) || !isSize(v.byteLength) || off + v.byteLength > sizes[v.buffer]) throw new Error(`buffer view ${i} runs past its buffer`)
+    if (v.byteStride !== undefined && (!Number.isInteger(v.byteStride) || v.byteStride < 4 || v.byteStride > 252)) throw new Error(`buffer view ${i} has a bad byteStride`)
+    return v.byteLength
+  })
+  const fits = (view, off, stride, elem, count, what) => {
+    if (!isIndex(view, views)) throw new Error(`${what} names no buffer view`)
+    if (!isSize(off)) throw new Error(`${what} has a bad byteOffset`)
+    if (count > 0 && off + stride * (count - 1) + elem > viewLen[view]) throw new Error(`${what} runs past its buffer view`)
+  }
+  let synthetic = 0
+  for (const [i, a] of (json.accessors ?? []).entries()) {
+    const cb = COMPONENT_BYTES[a?.componentType]
+    const n = TYPE_SIZE[a?.type]
+    if (!cb || !n || !isSize(a.count)) throw new Error(`accessor ${i} has a bad type, component type or count`)
+    const elem = cb * n
+    if (a.bufferView !== undefined) {
+      const stride = views[a.bufferView]?.byteStride ?? elem
+      fits(a.bufferView, a.byteOffset ?? 0, stride, elem, a.count, `accessor ${i}`)
+    }
+    if (a.bufferView === undefined || a.sparse !== undefined) {
+      synthetic += a.count * elem
+      if (synthetic > SYNTHETIC_BYTES_MAX) throw new Error(`accessors with no buffer view declare over ${SYNTHETIC_BYTES_MAX} bytes`)
+    }
+    if (a.sparse !== undefined) {
+      const sp = a.sparse
+      if (!isSize(sp?.count) || sp.count > a.count) throw new Error(`accessor ${i}'s sparse count is bad`)
+      const ib = COMPONENT_BYTES[sp.indices?.componentType]
+      if (!ib) throw new Error(`accessor ${i}'s sparse indices have a bad component type`)
+      fits(sp.indices.bufferView, sp.indices.byteOffset ?? 0, ib, ib, sp.count, `accessor ${i}'s sparse indices`)
+      fits(sp.values?.bufferView, sp.values?.byteOffset ?? 0, elem, elem, sp.count, `accessor ${i}'s sparse values`)
+    }
+  }
+  for (const [i, img] of (json.images ?? []).entries()) {
+    if (img?.bufferView !== undefined && !isIndex(img.bufferView, views)) throw new Error(`image ${i} names no buffer view`)
+    if (img?.bufferView === undefined && !(resources[img?.uri] instanceof Uint8Array)) throw new Error(`image ${i} has no data`)
+  }
+}
+
+/** Drop what role materials replace, so it is never read (or fetched). */
+function dropLooks(json, keepMaterials) {
+  if (keepMaterials) return
+  for (const k of ["images", "textures", "samplers", "materials"]) delete json[k]
+  for (const mesh of json.meshes ?? []) for (const p of mesh?.primitives ?? []) if (p) delete p.material
+}
+
+/** Check the layout, then build the document from JSON and loaded resources only. */
+async function fromJSON(json, resources) {
+  checkLayout(json, resources)
+  return new NodeIO().setLogger(quiet).registerExtensions(ALL_EXTENSIONS).readJSON({ json, resources })
+}
+
+/**
+ * Load one URI a local glTF names, relative to its directory: a data: URI,
+ * or a plain relative path to a regular file (never absolute, never `..`,
+ * never a symlink, never another scheme).
+ */
+function loadUri(dir, uri, bytes, what) {
+  if (typeof uri !== "string" || uri === "") throw new Error(`${what} has no uri`)
+  if (uri.startsWith("data:")) {
+    const comma = uri.indexOf(",")
+    if (comma < 0 || !uri.slice(0, comma).endsWith(";base64")) throw new Error(`${what}: only base64 data: URIs are read`)
+    bytes.take(Math.ceil(((uri.length - comma - 1) * 3) / 4), what)
+    return new Uint8Array(Buffer.from(uri.slice(comma + 1), "base64"))
+  }
+  let rel
+  try {
+    rel = decodeURIComponent(uri)
+  } catch {
+    throw new Error(`${what}: ${uri} is not a valid URI`)
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(rel) || isAbsolute(rel) || rel.startsWith("\\") || rel.split(/[\\/]/).includes("..") || rel.includes("\0"))
+    throw new Error(`${what}: ${uri} is not a plain relative path beside the file`)
+  const path = join(dir, rel)
+  let st
+  try {
+    st = fs.lstatSync(path)
+  } catch {
+    throw new Error(`${what}: ${uri} is missing`)
+  }
+  if (!st.isFile()) throw new Error(`${what}: ${uri} is not a regular file`)
+  if (!fs.realpathSync(path).startsWith(fs.realpathSync(dir) + sep)) throw new Error(`${what}: ${uri} leaves the file's directory`)
+  bytes.take(st.size, what)
+  return new Uint8Array(fs.readFileSync(path))
+}
+
+/**
+ * Read a local .glb or .gltf. Materials, textures and images are dropped
+ * unless `ao` (then images are loaded too, under the same rules as
+ * buffers); external files must sit beside it (see loadUri).
+ */
+export async function readFile(path, { ao = false, bytes = budget() } = {}) {
   const ext = extname(path).toLowerCase()
   if (ext !== ".glb" && ext !== ".gltf") throw new Error(`${path}: want a .glb or .gltf file (unzip a kit first)`)
+  const st = fs.statSync(path)
+  if (!st.isFile()) throw new Error(`${path}: not a regular file`)
+  bytes.take(st.size, path)
+  const raw = new Uint8Array(fs.readFileSync(path))
+  const resources = {}
+  let json
   try {
-    return await readerIO().read(path)
+    if (ext === ".glb") {
+      json = glbJson(raw)
+      const v = new DataView(raw.buffer, raw.byteOffset, raw.byteLength)
+      const at = 20 + v.getUint32(12, true)
+      if (at + 8 <= raw.length && v.getUint32(at + 4, true) === 0x004e4942) {
+        const len = v.getUint32(at, true)
+        if (at + 8 + len > raw.length) throw new Error("glb BIN chunk runs past the file")
+        resources[GLB_BUFFER] = raw.subarray(at + 8, at + 8 + len)
+      }
+    } else json = JSON.parse(new TextDecoder().decode(raw))
+    if (typeof json !== "object" || json === null || Array.isArray(json)) throw new Error("not a glTF object")
+  } catch (err) {
+    throw new Error(`${path}: cannot read as glTF: ${err instanceof Error ? err.message : err}`)
+  }
+  dropLooks(json, ao)
+  const dir = dirname(path)
+  for (const [i, b] of (Array.isArray(json.buffers) ? json.buffers : []).entries())
+    if (b?.uri !== undefined) resources[b.uri] = loadUri(dir, b.uri, bytes, `${path}: buffer ${i}`)
+  for (const [i, img] of (Array.isArray(json.images) ? json.images : []).entries())
+    if (img?.uri !== undefined) resources[img.uri] = loadUri(dir, img.uri, bytes, `${path}: image ${i}`)
+  try {
+    return await fromJSON(json, resources)
   } catch (err) {
     throw new Error(`${path}: cannot read as glTF: ${err instanceof Error ? err.message : err}`)
   }
@@ -278,19 +432,70 @@ export async function processDocument(doc, { tris = TRIS_DEFAULT, ao = false, no
 
 // --- sources ----------------------------------------------------------------
 
-async function get(url, what) {
-  let res
+/** Where a Poly Haven fetch may go. Tests point it at a local server. */
+export const POLYHAVEN = Object.freeze({ api: "https://api.polyhaven.com", downloadHosts: ["dl.polyhaven.org"], protocols: ["https:"] })
+/** The most bytes an API answer (JSON) may be. */
+const API_BYTES_MAX = 1024 * 1024
+const REDIRECTS_MAX = 3
+
+function allowed(url, hosts, protocols, what) {
+  let u
   try {
-    res = await fetch(url, { headers: { "user-agent": USER_AGENT }, redirect: "follow" })
-  } catch (err) {
-    throw new Error(`${what}: cannot reach ${url} (${err?.cause?.code ?? err?.message ?? err}); download it by hand and pass --file`)
+    u = new URL(url)
+  } catch {
+    throw new Error(`${what}: ${url} is not a URL`)
   }
-  if (!res.ok) throw new Error(`${what}: ${url} answered ${res.status}`)
-  const len = Number(res.headers.get("content-length") ?? 0)
-  if (len > SOURCE_BYTES_MAX) throw new Error(`${what}: ${len} bytes is over the ${SOURCE_BYTES_MAX}-byte source limit`)
-  const bytes = new Uint8Array(await res.arrayBuffer())
-  if (bytes.length > SOURCE_BYTES_MAX) throw new Error(`${what}: over the ${SOURCE_BYTES_MAX}-byte source limit`)
-  return bytes
+  if (!hosts.includes(u.host) && !hosts.includes(u.hostname)) throw new Error(`${what}: ${u.host} is not an allowed host (${hosts.join(", ")})`)
+  if (!protocols.includes(u.protocol)) throw new Error(`${what}: ${url} is not ${protocols.join(" or ")}`)
+  return u
+}
+
+/**
+ * GET a URL on an allowed host, following at most a few redirects and only
+ * to allowed hosts, and stop reading at `limit` bytes whatever the server
+ * says its length is.
+ */
+async function get(url, what, { hosts, protocols, limit, bytes }) {
+  let at = allowed(url, hosts, protocols, what)
+  for (let hop = 0; ; hop++) {
+    let res
+    try {
+      res = await fetch(at, { headers: { "user-agent": USER_AGENT }, redirect: "manual" })
+    } catch (err) {
+      throw new Error(`${what}: cannot reach ${at} (${err?.cause?.code ?? err?.message ?? err}); download it by hand and pass --file`)
+    }
+    if (res.status >= 300 && res.status < 400) {
+      await res.body?.cancel()
+      const loc = res.headers.get("location")
+      if (!loc || hop >= REDIRECTS_MAX) throw new Error(`${what}: ${at} redirects ${loc ? "too often" : "nowhere"}`)
+      at = allowed(new URL(loc, at).href, hosts, protocols, what)
+      continue
+    }
+    if (!res.ok) {
+      await res.body?.cancel()
+      throw new Error(`${what}: ${at} answered ${res.status}`)
+    }
+    const len = Number(res.headers.get("content-length") ?? 0)
+    if (len > limit) {
+      await res.body?.cancel()
+      throw new Error(`${what}: ${len} bytes is over the ${limit}-byte limit`)
+    }
+    const chunks = []
+    let n = 0
+    const reader = res.body.getReader()
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      n += value.length
+      if (n > limit) {
+        await reader.cancel()
+        throw new Error(`${what}: over the ${limit}-byte limit`)
+      }
+      bytes?.take(value.length, what)
+      chunks.push(value)
+    }
+    return new Uint8Array(Buffer.concat(chunks))
+  }
 }
 
 const md5 = (b) => createHash("md5").update(b).digest("hex")
@@ -299,34 +504,59 @@ const md5 = (b) => createHash("md5").update(b).digest("hex")
  * One Poly Haven model by explicit id, through its public API (one asset,
  * named by hand: never a crawl of the catalog). The API states no license
  * field; Poly Haven's assets are CC0 by site policy (the manifest's
- * evidence). Fetches the glTF and its buffers, not the textures, and
- * checks each against the API's md5.
+ * evidence). Fetches the glTF and its buffers, not the textures, only from
+ * Poly Haven's download host, and requires the API's md5 for each file:
+ * that guards against a truncated or corrupted transfer, not against the
+ * API itself, which is trusted only as far as the host allow-list goes.
  */
-export async function fetchPolyHaven(slug) {
-  if (!/^[a-z0-9_]{1,100}$/.test(slug)) throw new Error(`--fetch ${slug}: not a Poly Haven id`)
-  const api = "https://api.polyhaven.com"
-  const info = JSON.parse(new TextDecoder().decode(await get(`${api}/info/${slug}`, "Poly Haven info")))
+export async function fetchPolyHaven(slug, { endpoints = POLYHAVEN, bytes = budget() } = {}) {
+  if (typeof slug !== "string" || !/^[a-z0-9_]{1,100}$/.test(slug)) throw new Error(`--fetch ${slug}: not a Poly Haven id`)
+  const apiHost = new URL(endpoints.api).host
+  const api = { hosts: [apiHost], protocols: endpoints.protocols, limit: API_BYTES_MAX }
+  const dl = { hosts: endpoints.downloadHosts, protocols: endpoints.protocols, limit: bytes.max, bytes }
+  const getJSON = async (path, what) => {
+    try {
+      return JSON.parse(new TextDecoder().decode(await get(`${endpoints.api}${path}`, what, api)))
+    } catch (err) {
+      throw new Error(err instanceof SyntaxError ? `${what}: not JSON` : err instanceof Error ? err.message : String(err))
+    }
+  }
+  const info = await getJSON(`/info/${slug}`, "Poly Haven info")
   if (info?.type !== 2) throw new Error(`--fetch ${slug}: not a Poly Haven model (type ${info?.type})`)
   const authors = info.authors && typeof info.authors === "object" ? Object.keys(info.authors).sort() : []
   if (authors.length === 0) throw new Error(`--fetch ${slug}: the API names no author`)
-  const files = JSON.parse(new TextDecoder().decode(await get(`${api}/files/${slug}`, "Poly Haven files")))
+  const files = await getJSON(`/files/${slug}`, "Poly Haven files")
   const res = files?.gltf?.["1k"]?.gltf ?? Object.values(files?.gltf ?? {})[0]?.gltf
-  if (!res?.url) throw new Error(`--fetch ${slug}: the API lists no glTF file`)
-  const gltfBytes = await get(res.url, "Poly Haven glTF")
-  if (res.md5 && md5(gltfBytes) !== res.md5) throw new Error(`--fetch ${slug}: the glTF's md5 does not match the API`)
-  const json = JSON.parse(new TextDecoder().decode(gltfBytes))
-  // Role materials replace textures: drop them before reading, so they need not be fetched.
-  for (const k of ["images", "textures", "samplers", "materials"]) delete json[k]
-  for (const mesh of json.meshes ?? []) for (const p of mesh.primitives ?? []) delete p.material
-  const resources = {}
-  for (const b of json.buffers ?? []) {
-    const inc = res.include?.[b.uri]
-    if (!inc?.url) throw new Error(`--fetch ${slug}: the API lists no file for buffer ${b.uri}`)
-    const bytes = await get(inc.url, `Poly Haven buffer ${b.uri}`)
-    if (inc.md5 && md5(bytes) !== inc.md5) throw new Error(`--fetch ${slug}: buffer ${b.uri}'s md5 does not match the API`)
-    resources[b.uri] = bytes
+  if (typeof res?.url !== "string") throw new Error(`--fetch ${slug}: the API lists no glTF file`)
+  const checked = async (file, what) => {
+    if (typeof file?.md5 !== "string" || !/^[0-9a-f]{32}$/.test(file.md5)) throw new Error(`--fetch ${slug}: the API gives no md5 for ${what}`)
+    const b = await get(file.url, `Poly Haven ${what}`, dl)
+    if (md5(b) !== file.md5) throw new Error(`--fetch ${slug}: ${what}'s md5 does not match the API (a broken download)`)
+    return b
   }
-  const doc = await readerIO().readJSON({ json, resources })
+  let json
+  try {
+    json = JSON.parse(new TextDecoder().decode(await checked(res, "glTF")))
+  } catch (err) {
+    throw err instanceof SyntaxError ? new Error(`--fetch ${slug}: the glTF is not JSON`) : err
+  }
+  if (typeof json !== "object" || json === null || Array.isArray(json)) throw new Error(`--fetch ${slug}: the glTF is not an object`)
+  // Role materials replace textures: drop them before reading, so they need not be fetched.
+  dropLooks(json, false)
+  const buffers = Array.isArray(json.buffers) ? json.buffers : []
+  if (buffers.length > BUFFERS_MAX) throw new Error(`--fetch ${slug}: more than ${BUFFERS_MAX} buffers`)
+  const resources = {}
+  for (const b of buffers) {
+    const inc = typeof b?.uri === "string" && Object.hasOwn(res.include ?? {}, b.uri) ? res.include[b.uri] : null
+    if (typeof inc?.url !== "string") throw new Error(`--fetch ${slug}: the API lists no file for buffer ${b?.uri}`)
+    resources[b.uri] = await checked(inc, `buffer ${b.uri}`)
+  }
+  let doc
+  try {
+    doc = await fromJSON(json, resources)
+  } catch (err) {
+    throw new Error(`--fetch ${slug}: cannot read the glTF: ${err instanceof Error ? err.message : err}`)
+  }
   return { doc, author: authors.join(", "), url: `https://polyhaven.com/a/${slug}` }
 }
 
@@ -334,13 +564,71 @@ export async function fetchPolyHaven(slug) {
 
 const today = () => new Date().toISOString().slice(0, 10)
 
+/** lstat, or null when nothing is there. */
+function lstatOrNull(p) {
+  try {
+    return fs.lstatSync(p)
+  } catch (err) {
+    if (err?.code === "ENOENT") return null
+    throw err
+  }
+}
+
 function readManifest(dir) {
   const f = join(dir, MANIFEST_FILE)
-  if (!existsSync(f)) return { $schema: "./manifest.schema.json", assets: [] }
-  const m = JSON.parse(readFileSync(f, "utf8"))
+  const st = lstatOrNull(f)
+  if (st === null) return { $schema: "./manifest.schema.json", assets: [] }
+  if (!st.isFile()) throw new Error(`${f} is not a regular file (a symlink?); refusing to write through it`)
+  const m = JSON.parse(fs.readFileSync(f, "utf8"))
   const errs = manifestErrors(m)
   if (errs.length > 0) throw new Error(`${f} is already invalid; fix it first:\n  ${errs.join("\n  ")}`)
   return m
+}
+
+/**
+ * Write the glb and the manifest so that, whatever fails, the manifest on
+ * disk always describes the glb on disk: both go to temp files first, a
+ * replaced glb is kept aside until the manifest is in place, and each
+ * lands with an atomic rename.
+ */
+function commit(assetsDir, id, glb, manifest) {
+  const path = join(assetsDir, `${id}.glb`)
+  const mpath = join(assetsDir, MANIFEST_FILE)
+  const tmp = join(assetsDir, `.${id}.glb.${process.pid}.tmp`)
+  const mtmp = join(assetsDir, `.${MANIFEST_FILE}.${process.pid}.tmp`)
+  const bak = join(assetsDir, `.${id}.glb.${process.pid}.bak`)
+  const clean = () => {
+    fs.rmSync(tmp, { force: true })
+    fs.rmSync(mtmp, { force: true })
+  }
+  try {
+    fs.writeFileSync(tmp, glb, { flag: "wx" })
+    fs.writeFileSync(mtmp, `${JSON.stringify(manifest, null, 2)}\n`, { flag: "wx" })
+  } catch (err) {
+    clean()
+    throw err
+  }
+  const had = lstatOrNull(path) !== null
+  try {
+    if (had) fs.renameSync(path, bak)
+  } catch (err) {
+    clean()
+    throw err
+  }
+  try {
+    fs.renameSync(tmp, path)
+    fs.renameSync(mtmp, mpath)
+  } catch (err) {
+    // Put the old glb back (or remove the new one): the old manifest still describes it.
+    try {
+      if (had) fs.renameSync(bak, path)
+      else fs.rmSync(path, { force: true })
+    } finally {
+      clean()
+    }
+    throw err
+  }
+  if (had) fs.rmSync(bak, { force: true })
 }
 
 /**
@@ -362,15 +650,19 @@ export async function intake(opts) {
   if (slug !== null && ao) throw new Error("--ao needs the occlusion map, which --fetch does not download (Poly Haven's are JPEG; the intake reads PNG only)")
 
   const m = readManifest(assetsDir)
-  if (!replace && m.assets.some((e) => e.id === id)) throw new Error(`${id} is already in the manifest (--replace to overwrite)`)
+  const listed = m.assets.some((e) => e.id === id)
+  if (!replace && listed) throw new Error(`${id} is already in the manifest (--replace to overwrite)`)
+  const target = lstatOrNull(join(assetsDir, `${id}.glb`))
+  if (target !== null && !target.isFile()) throw new Error(`${id}.glb is not a regular file (a symlink?); refusing to write through it`)
+  if (target !== null && !listed && !replace) throw new Error(`${id}.glb exists but is not in the manifest; move it away or pass --replace`)
 
   let doc, author = opts.author ?? src.author, url = opts.url ?? null
   if (slug !== null) {
-    const ph = await fetchPolyHaven(slug)
+    const ph = await fetchPolyHaven(slug, opts.endpoints ? { endpoints: opts.endpoints } : {})
     doc = ph.doc
     author = opts.author ?? ph.author
     url = url ?? ph.url
-  } else doc = await readFile(file)
+  } else doc = await readFile(file, { ao })
   if (!author) throw new Error(`--author is required for ${source}`)
   if (!url) throw new Error(`--url is required for ${source} (the asset's page)`)
 
@@ -397,14 +689,7 @@ export async function intake(opts) {
   const next = { ...m, assets: [...m.assets.filter((e) => e.id !== id), entry].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) }
   const total = manifestErrors(next)
   if (total.length > 0) throw new Error(`refused:\n  ${total.join("\n  ")}`)
-  const path = join(assetsDir, `${id}.glb`)
-  writeFileSync(path, glb)
-  try {
-    writeFileSync(join(assetsDir, MANIFEST_FILE), `${JSON.stringify(next, null, 2)}\n`)
-  } catch (err) {
-    rmSync(path, { force: true })
-    throw err
-  }
+  commit(assetsDir, id, glb, next)
   return entry
 }
 
