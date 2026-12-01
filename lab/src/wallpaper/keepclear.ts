@@ -1,0 +1,208 @@
+// Keep-clear rules, checked when a spec validates (no rendering): a crisp
+// layer must not cross the bar band, and a subject should not sit where
+// scoot's one-window layout covers it. Both work from a geometric estimate
+// of where each layer lands, made from its params and the composition at
+// the default output (1920x1080 with the default bar), the size scoot's
+// wallpapers bake at in 16:9.
+//
+// Which layers have an estimate (BOXED): the subjects (sun, crescent,
+// emblem, peak, spires, building) and the crisp marks placed by a point
+// (birds, rings, tree). A building or tree standing on land has no height
+// until the land layer under it is drawn (its line is seeded noise), so it
+// is boxed only when it stands on a flat `y`; the window check still uses
+// its x. Every other layer is unboxed: land (ridges, lowpoly, dunes,
+// waves, water, forest, cypresses, terrain3d) has its top in seeded noise
+// or a mesh, and fields (sky, fill, glow, blob, stars, aurora, columns,
+// halftone, pattern, texture, shader, linework, shadowed, the filters) are soft,
+// faint or full-canvas by design (stars keep the bar band empty already).
+
+import { PRIMITIVE_BY_TYPE, type Params } from "./catalog.ts"
+import { EMBLEM_BOX, type Emblem } from "./emblems.ts"
+import { DEFAULT_LAYOUT, resolvePos } from "./anchors.ts"
+import { coverOf, defaultLayouts, subjectShown, type Cover, type DefaultLayout } from "../scene/visibility.ts"
+import type { Composition } from "./svg.ts"
+
+/** Layer types the keep-clear rules can place without rendering. */
+export const BOXED = ["sun", "crescent", "emblem", "peak", "spires", "building", "birds", "rings", "tree"] as const
+
+/** `keepClear` params: their ranges and defaults. */
+export const KEEP_CLEAR = {
+  /** Refuse a crisp layer in the bar band. */
+  bar: true,
+  /** Extra band below the bar, a fraction of the canvas height. */
+  margin: { min: 0, max: 0.1, default: 0.03 },
+  /** A layer drawn fainter than this (its `opacity` param) may cross the band. */
+  opacity: 0.5,
+} as const
+
+export interface KeepClear {
+  bar: boolean
+  margin: number
+}
+
+/** Where a layer lands, design px: its box and, for a subject, its body's center and half-width. */
+export interface LayerBox {
+  /** Null when its height is unknown before rendering (a building or tree on land). */
+  y0: number | null
+  y1: number | null
+  x0: number
+  x1: number
+  cx: number
+  cy: number
+  half: number
+}
+
+const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0)
+
+/** Half the width of a subject's body, design px (halos and glows left out): what the critique samples. */
+export function subjectHalf(layer: Params): number {
+  if (layer.type === "sun" || layer.type === "crescent") return n(layer.r)
+  if (layer.type === "peak") return n(layer.width) / 2
+  if (layer.type === "spires") return n(layer.spread) / 2 + n(layer.width) / 2
+  // A cabin, pagoda or house is 60 to 70 px wide at size 1.
+  if (layer.type === "building") return 32 * n(layer.size)
+  // An emblem's body: its half-width (a planet's ring left out).
+  if (layer.type === "emblem") return n(layer.size) * (layer.kind === "planet" ? 1 : (EMBLEM_BOX[layer.kind as Emblem]?.half ?? 1))
+  return 0
+}
+
+/**
+ * A layer's box from its params (null for an unboxed type). `subject` is
+ * the scene's subject point, for a mirrored position.
+ */
+export function layerBox(layer: Params, comp: Composition, subject: { x: number; y: number } | null = null): LayerBox | null {
+  const x = (v: unknown) => resolvePos(v, "x", comp, subject)
+  const y = (v: unknown) => resolvePos(v, "y", comp, subject)
+  const box = (cx: number, cy: number, hw: number, up: number, down: number, half = subjectHalf(layer)): LayerBox => ({ x0: cx - hw, x1: cx + hw, y0: cy - up, y1: cy + down, cx, cy, half })
+  switch (layer.type) {
+    case "sun":
+    case "crescent": {
+      const r = n(layer.r)
+      return box(x(layer.x), y(layer.y), r, r, r)
+    }
+    case "emblem": {
+      const s = n(layer.size)
+      const b = EMBLEM_BOX[layer.kind as Emblem] ?? { half: 1, up: 1, down: 1 }
+      return box(x(layer.x), y(layer.y), s * b.half, s * b.up, s * b.down)
+    }
+    case "peak": {
+      const top = y(layer.top)
+      const base = y(layer.base)
+      return { ...box(x(layer.x), (top + base) / 2, n(layer.width) / 2, 0, 0), y0: Math.min(top, base), y1: Math.max(top, base) }
+    }
+    case "spires": {
+      // A butte is up to 3.5 widths wide; the tallest stands at most `height`.
+      const base = y(layer.base)
+      const h = n(layer.height)
+      return { ...box(x(layer.x), base - h / 2, n(layer.spread) / 2 + 1.75 * n(layer.width), 0, 0), y0: base - h, y1: base }
+    }
+    case "building": {
+      const cx = x(layer.x)
+      const s = n(layer.size)
+      // A pagoda is 190 px tall at size 1, a cabin or house less.
+      if (layer.on === "y") return box(cx, y(layer.y) - 40 * s, 120 * s, 150 * s, 40 * s)
+      // On land: no height until the land is drawn; the horizon stands in for the window check.
+      return { x0: cx - 120 * s, x1: cx + 120 * s, y0: null, y1: null, cx, cy: comp.horizon, half: subjectHalf(layer) }
+    }
+    case "birds": {
+      const s = n(layer.size)
+      const spread = n(layer.spread)
+      return box(x(layer.x), y(layer.y), spread / 2 + s, 0.2 * spread + s, 0.2 * spread + s)
+    }
+    case "rings": {
+      const r = n(layer.r) + Math.max(0, n(layer.count) - 1) * n(layer.step) + n(layer.width) / 2
+      return box(x(layer.x), y(layer.y), r, r, r)
+    }
+    case "tree": {
+      const cx = x(layer.x)
+      const h = n(layer.height)
+      if (layer.on === "y") {
+        const foot = y(layer.y)
+        return { ...box(cx, foot - h / 2, 1.1 * h, 0, 0), y0: foot - h, y1: foot }
+      }
+      return { x0: cx - 1.1 * h, x1: cx + 1.1 * h, y0: null, y1: null, cx, cy: comp.horizon, half: 0 }
+    }
+  }
+  return null
+}
+
+/** Whether a position (or any position in it) mirrors the subject. */
+export const isMirror = (v: unknown): boolean => !!v && typeof v === "object" && (v as { mirror?: unknown }).mirror === "subject"
+
+/** The index of the scene's subject: the first layer whose primitive is a subject, or -1. */
+export function subjectIndex(layers: readonly Params[]): number {
+  return layers.findIndex((l) => typeof l.type === "string" && PRIMITIVE_BY_TYPE.get(l.type)?.subject === true)
+}
+
+/**
+ * Where the scene's subject sits (its body's center, from its params), the
+ * point a mirrored position reflects; null with no subject. A subject's own
+ * position never mirrors (the validator refuses it), so this never recurses.
+ */
+export function subjectPoint(spec: { layers: readonly Params[] }, comp: Composition): { x: number; y: number } | null {
+  const i = subjectIndex(spec.layers)
+  if (i < 0) return null
+  const b = layerBox(spec.layers[i]!, comp, null)
+  return b ? { x: b.cx, y: b.cy } : null
+}
+
+export interface KeepClearResult {
+  errors: { at: string; message: string }[]
+  warnings: { at: string; message: string }[]
+}
+
+const px = (v: number) => Math.round(v)
+
+/** The one-window layout and its cover, for the last output asked (validation always asks the default one). */
+let lastOne: { key: string; one: DefaultLayout | null; cover: Cover | null } | null = null
+function oneWindow(comp: Composition): { one: DefaultLayout | null; cover: Cover | null } {
+  const key = `${comp.W}x${comp.H}:${comp.barBottom}`
+  if (lastOne?.key !== key) {
+    const out = { w: comp.W, h: comp.H }
+    const one = defaultLayouts(out, comp.barBottom > 0 ? { edge: "top", exclusive: comp.barBottom } : null, DEFAULT_LAYOUT).find((l) => l.name === "one-window") ?? null
+    lastOne = { key, one, cover: one ? coverOf(out, comp.barBottom, one.windows) : null }
+  }
+  return lastOne
+}
+
+/**
+ * The keep-clear rules for a normalized spec, at `comp` (the default
+ * output, in design px, where 1 design px is 1 output px):
+ * - an error for each boxed layer drawn at `opacity` KEEP_CLEAR.opacity or
+ *   more whose box reaches into the bar band (to barBottom plus `margin`
+ *   of the height), unless `keepClear.bar` is false;
+ * - a warning for each subject whose body the one-window layout mostly
+ *   covers (the critique's own check: under half its width shows), except
+ *   a counterweight (its x mirrors the subject).
+ */
+export function keepClearRules(layers: readonly Params[], comp: Composition, opts: KeepClear): KeepClearResult {
+  const errors: KeepClearResult["errors"] = []
+  const warnings: KeepClearResult["warnings"] = []
+  const subject = subjectPoint({ layers }, comp)
+  const band = comp.barBottom + opts.margin * comp.H
+  const { one, cover } = oneWindow(comp)
+  layers.forEach((l, i) => {
+    const b = layerBox(l, comp, subject)
+    if (!b) return
+    const faint = typeof l.opacity === "number" && l.opacity < KEEP_CLEAR.opacity
+    if (opts.bar && !faint && b.y0 !== null && b.y1 !== null && b.y0 < band && b.y1 > 0 && b.x1 > 0 && b.x0 < comp.W)
+      errors.push({
+        at: `layers[${i}]`,
+        message: `the ${l.type} layer reaches up to y ${px(b.y0)}, into the bar band (above y ${px(band)}${opts.margin > 0 ? `, the bar plus a ${opts.margin} margin` : ""}): move it down, make it smaller${typeof l.opacity === "number" ? ` or fainter (opacity under ${KEEP_CLEAR.opacity})` : ""}, or set keepClear.bar to false`,
+      })
+    // A counterweight (x mirrors the subject) sits opposite the subject by design: no warning.
+    if (cover && PRIMITIVE_BY_TYPE.get(l.type as string)?.subject && !isMirror(l.x)) {
+      const s = subjectShown({ x: b.cx, y: b.cy, half: b.half }, cover)
+      if (!s.visible && s.covered_by === "window") {
+        // Suggest only spots the window leaves open: focus is one only when the composition's third is.
+        const atFocus = subjectShown({ x: comp.focus.x, y: b.cy, half: b.half }, cover).visible
+        const fix = atFocus ? 'put it at x: "focus" or x: "open"' : 'put it at x: "open", or set composition to "right" and keep x: "focus"'
+        warnings.push({
+          at: `layers[${i}]`,
+          message: `the ${l.type} layer at x ${px(b.cx)} is ${Math.round((1 - s.shown) * 100)}% covered by ${one!.label}, so it shows only on an empty workspace: ${fix}, or keep it if that is the intent`,
+        })
+      }
+    }
+  })
+  return { errors, warnings }
+}

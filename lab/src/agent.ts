@@ -30,6 +30,8 @@ import { SCENES, sceneByName } from "./wallpaper/library.ts"
 import { glSupport, NO_WEBGL } from "./wallpaper/gl/bitmaps.ts"
 import { describeTokens, fontWarning } from "./tokens/describe"
 import { CHUNK_MAX } from "./design"
+import { preview, sweep, SWEEP_MAX, SWEEP_TOP_KEYS, type PreviewOptions, type SweepOptions } from "./critique/loop"
+import { PREVIEW } from "./critique/picture"
 import { clip } from "./clip"
 import { lookFromImage } from "./look-from-image"
 import { clearPhoto, photoFromUrl } from "./photo/photo"
@@ -258,7 +260,7 @@ export const lab = {
   validateWallpaper(spec: unknown) {
     const r = validateSpec(spec)
     if (r.spec && usesGl(r.spec) && glSupport() === false) return { ok: false, errors: [NO_WEBGL], elements: r.elements, raster: r.raster }
-    return r.spec ? { ok: true, spec: r.spec, elements: r.elements, raster: r.raster, gl: usesGl(r.spec) } : { ok: false, errors: r.errors, elements: r.elements, raster: r.raster }
+    return r.spec ? { ok: true, spec: r.spec, elements: r.elements, raster: r.raster, gl: usesGl(r.spec), warnings: r.warnings } : { ok: false, errors: r.errors, elements: r.elements, raster: r.raster }
   },
   /** Validate, render and apply a scene spec as a slot's wallpaper. */
   composeWallpaper(spec: unknown, slot: Slot = "a") {
@@ -271,6 +273,14 @@ export const lab = {
   /** Machine-readable checks: validation, contrast, gap costs, bar calmness, subject placement. */
   critique(slot: Slot = "a") {
     return critique(slot)
+  },
+  /** The whole desktop (wallpaper, a default layout's windows, the bar) and the wallpaper alone, as small base64 PNGs, in native mode. */
+  preview(opts: PreviewOptions = {}) {
+    return preview(opts ?? {})
+  },
+  /** Render a spec at up to 8 seeds, or 8 values of one parameter, and score each variant (never applied). */
+  sweep(opts: SweepOptions) {
+    return sweep(opts ?? {})
   },
   /** The wallpaper as an image: the whole data URL, or with offset/length a base64 chunk. */
   wallpaperFile(opts: { slot?: Slot; type?: "webp" | "png"; width?: number; offset?: number; length?: number } = {}) {
@@ -364,9 +374,9 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   { name: "lab_apply_look", description: "Apply a shipped look by name to slot a (default) or b. Slot a's edits are kept as a draft; fresh: true loads the shipped file instead of its draft.", inputSchema: { type: "object", properties: { name: { type: "string" }, slot: { enum: ["a", "b"] }, fresh: { type: "boolean" } }, required: ["name"] }, run: (i) => lab.applyLook(String(i.name), (i.slot as Slot) ?? "a", { fresh: i.fresh === true }) },
   { name: "lab_revert_look", description: "Drop slot a's edits: back to its shipped look.", inputSchema: { type: "object", properties: {} }, run: () => lab.revertLook() },
   { name: "lab_export_look", description: "Export a slot: look.toml (valid for scoot; lab tokens as trailing comments), the wallpaper scene JSON, and look.nix (a home-manager module for ./scoot-looks/<name>/).", inputSchema: { type: "object", properties: { slot: { enum: ["a", "b"] } } }, readOnly: true, run: (i) => lab.exportLook((i.slot as Slot) ?? "a") },
-  { name: "lab_describe_catalog", description: "The wallpaper scene catalog: every primitive with params (type, range, default, help), CPU cost and an example; palette roles; position anchors; limits; the filter layers (duotone, pixelate, outline: they transform every layer before them) and a recipe per style (styles: flat, duotone, lineart, pixel, each naming a library scene to start from). Read this before composing.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.describeCatalog() },
+  { name: "lab_describe_catalog", description: "The wallpaper scene catalog: every primitive with params (type, range, default, help), CPU cost and an example; palette roles; position anchors; limits; the filter layers (duotone, pixelate, outline: they transform every layer before them) and a recipe per style (styles: flat, duotone, lineart, pixel, each naming a library scene to start from); how terrain3d's hour (day, golden, blue) lights the land. Read this before composing.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.describeCatalog() },
   { name: "lab_wallpaper_schema", description: "The JSON Schema (draft 2020-12) of a wallpaper scene spec.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.wallpaperSchema() },
-  { name: "lab_validate_wallpaper", description: "Check a scene spec without applying it: errors, or the spec with defaults filled.", inputSchema: { type: "object", properties: { spec: { type: "object" } }, required: ["spec"] }, readOnly: true, run: (i) => lab.validateWallpaper(i.spec) },
+  { name: "lab_validate_wallpaper", description: "Check a scene spec without applying it: errors (including the keep-clear rules: a crisp layer in the bar band), or the spec with defaults filled (a terrain3d light param left out stays out: its hour decides it) and warnings (a subject the one-window layout covers).", inputSchema: { type: "object", properties: { spec: { type: "object" } }, required: ["spec"] }, readOnly: true, run: (i) => lab.validateWallpaper(i.spec) },
   { name: "lab_compose_wallpaper", description: "Validate, render and apply a scene spec (JSON: version 1, seed, composition (left, center or right: the third the subject sits in, default right), layers of catalog primitives colored by palette roles) as a slot's wallpaper. Rasterizes it first, timed: a scene that takes over 2 s to draw changes nothing and is refused from then on. Returns errors or where the subjects landed.", inputSchema: { type: "object", properties: { spec: { type: "object" }, slot: { enum: ["a", "b"] } }, required: ["spec"] }, run: (i) => lab.composeWallpaper(i.spec, (i.slot as Slot) ?? "a") },
   {
     name: "lab_generate_look",
@@ -397,7 +407,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
     },
     run: (i) => lab.generateLook(i),
   },
-  { name: "lab_critique", description: "Machine-readable checks on a slot's look: validation; palette contrast (WCAG and APCA); contrast as the scene draws it in both modes (bar over the wallpaper, launcher rows and selected row, popups, notification cards); gap effects and the CPU cost of what the current mode draws; bar-band calmness; whether each focal subject is visible on the workspace as it stands and on the layouts scoot's default config gives (empty, one window, two columns: wallpaper.layouts, and hidden_in per subject). `issues` lists every failure as a sentence.", inputSchema: { type: "object", properties: { slot: { enum: ["a", "b"] } } }, readOnly: true, run: (i) => lab.critique((i.slot as Slot) ?? "a") },
+  { name: "lab_critique", description: "Machine-readable checks on a slot's look: validation; palette contrast (WCAG and APCA); contrast as the scene draws it in both modes (bar over the wallpaper, launcher rows and selected row, popups, notification cards); gap effects and the CPU cost of what the current mode draws; bar-band calmness; whether each focal subject is visible on the workspace as it stands and on the layouts scoot's default config gives (empty, one window, two columns: wallpaper.layouts, and hidden_in per subject); advisory image metrics on the wallpaper at 480 px before grain (wallpaper.image: Sobel busyness under the default windows, the share of salience in the composition's third, each subject's contrast at thumbnail size, banding, CIEDE2000 drift from the palette roles). `issues` lists every failure as a sentence.", inputSchema: { type: "object", properties: { slot: { enum: ["a", "b"] } } }, readOnly: true, run: (i) => lab.critique((i.slot as Slot) ?? "a") },
   {
     name: "lab_wallpaper_file",
     description: `The slot's wallpaper image, as base64 in chunks: call with offset 0, then with offset = next until next is null, and concatenate data. { type: "webp", width: 1920 } at the 1920x1080 output is the file the exported look names (lab_export_look's wallpaperFile); width 2560 or 3840 renders the same scene for larger outputs. length defaults to and is capped at ${CHUNK_MAX} characters.`,
@@ -414,6 +424,50 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
     },
     readOnly: true,
     run: (i) => lab.wallpaperFile({ ...(i as { slot?: Slot; type?: "webp" | "png"; width?: number; length?: number }), offset: (i.offset === undefined ? 0 : i.offset) as number }), // wallpaperFile refuses an offset that is not a whole number
+  },
+  {
+    name: "lab_preview",
+    description: `Look at the slot's desktop as it ships (native mode): a small PNG of the whole desktop (the wallpaper under one of scoot's default layouts, with the terminal windows and the bar drawn from the look) and of the wallpaper alone, each base64 in one piece. The desktop is a model drawn from the lab's rects and colors (text as bars), not a capture of the stage. Judge a look by the desktop image first.`,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        slot: { enum: ["a", "b"] },
+        width: { type: "integer", minimum: PREVIEW.min, maximum: PREVIEW.max, default: PREVIEW.width, description: "pixels; height follows the output's aspect" },
+        layout: { enum: ["empty", "one-window", "two-columns"], default: "one-window", description: "which of scoot's default layouts the desktop shows (two columns fill the output)" },
+      },
+    },
+    readOnly: true,
+    run: (i) => lab.preview(i as PreviewOptions),
+  },
+  {
+    name: "lab_sweep",
+    description: `Render a scene spec at up to ${SWEEP_MAX} seeds, or ${SWEEP_MAX} values of one parameter, with the slot's look at preview size, and score each variant: the image metrics lab_critique reports, the bar band's calm, the default layouts that hide each subject, the validator's raster cost and element count, the issues as sentences, and a desktop preview PNG (base64; images: false leaves them out). Never applies a variant: compose the one you pick with lab_compose_wallpaper. A refused variant is reported and the sweep goes on; it stops starting variants after 20 s. Give seeds or param, not both.`,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        spec: { type: "object", description: "the scene spec to vary (lab_wallpaper_schema)" },
+        seeds: { type: "array", items: { type: "integer", minimum: 0, maximum: 2147483647 }, minItems: 1, maxItems: SWEEP_MAX },
+        param: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            layer: { anyOf: [{ type: "integer", minimum: 0 }, { type: "string" }], description: "a layer index, or a layer type (its first layer); leave out to vary a top-level key" },
+            key: { type: "string", description: `the layer's parameter (lab_describe_catalog), or without layer one of ${SWEEP_TOP_KEYS.join(", ")}` },
+            values: { type: "array", minItems: 1, maxItems: SWEEP_MAX },
+          },
+          required: ["key", "values"],
+        },
+        width: { type: "integer", minimum: PREVIEW.min, maximum: PREVIEW.max, default: PREVIEW.width },
+        images: { type: "boolean", default: true, description: "include each variant's desktop preview PNG" },
+        layout: { enum: ["empty", "one-window", "two-columns"], default: "one-window" },
+        slot: { enum: ["a", "b"] },
+      },
+      required: ["spec"],
+    },
+    readOnly: true,
+    run: (i) => lab.sweep(i as SweepOptions),
   },
   { name: "lab_preset_scene", description: "A wallpaper scene spec to read and remix before lab_compose_wallpaper (defaults filled): a look's own (by look name) or a library scene's (lab_list_scenes).", inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] }, readOnly: true, run: (i) => lab.presetScene(String(i.name)) },
   { name: "lab_list_scenes", description: "Every scene to start from: each look's own and the library's, with titles and whether it has a shader or terrain3d layer (gl: needs WebGL2; webgl says whether this page has it).", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.listScenes() },

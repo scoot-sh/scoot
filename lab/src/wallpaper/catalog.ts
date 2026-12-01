@@ -43,13 +43,14 @@ import type { GlJob } from "./gl/jobs.ts"
 import { GL_PRIMITIVES } from "./gl/prims.ts"
 import { FILTER_PRIMITIVES } from "./filters.ts"
 import { STYLE_PRIMITIVES } from "./styles.ts"
+import type { Pos } from "./anchors.ts"
 
 // --- param kinds ------------------------------------------------------------------
 
-/** A position: a fraction of the canvas, or an anchor from the composition plus an offset. */
-export type Pos = number | "focus" | "horizon" | "bar" | { at: "focus" | "horizon" | "bar"; d: number }
+/** A position: a fraction of the canvas, an anchor (anchors.ts) plus an offset, or the subject's mirror. */
+export type { Pos }
 
-export type ParamDef =
+export type ParamDef = (
   | { kind: "number"; min: number; max: number; default: number; help: string }
   | { kind: "int"; min: number; max: number; default: number; help: string }
   | { kind: "enum"; options: readonly string[]; default: string; help: string }
@@ -58,6 +59,15 @@ export type ParamDef =
   | { kind: "pos"; axis: "x" | "y"; default: Pos; help: string }
   | { kind: "stops"; min: number; max: number; default: [number, ColorRef][]; help: string }
   | { kind: "colors"; min: number; max: number; default: ColorRef[]; help: string }
+) & {
+  /**
+   * Set: the validator leaves the param out of the normalized spec when the
+   * spec does not name it (so a spec that never named it keeps its hash and
+   * its render), and this text says what decides its value then. `default`
+   * is then only the value one common case gives (the schema omits it).
+   */
+  absent?: string
+}
 
 export type Params = Record<string, unknown>
 

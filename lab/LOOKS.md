@@ -60,7 +60,11 @@ columns from the left edge at 1/2 width, so the side decides when the
 subject shows: `right` with one window open, `left` only on an empty
 workspace (the first window covers it), `center` half covered by the first
 window. `lab.critique()` reports each subject against those layouts
-(`wallpaper.layouts`). The shipped looks use all three sides, so the set
+(`wallpaper.layouts`), and `lab.validateWallpaper` warns about a subject
+the one-window layout covers before anything renders. Crisp layers stay out
+of the bar band and 0.03 of the height below it (the validator's
+`keepClear` rule). A counterweight can follow the subject with
+`x: { "mirror": "subject" }`. The shipped looks use all three sides, so the set
 does not read as one picture recolored:
 
 | Look | Side | Why |
@@ -299,7 +303,7 @@ second or two of CPU on a 4K wallpaper change.
 
 Wallpapers that belong to no look, in [`src/scenes/`](src/scenes/): they
 name only roles, so each takes the colors of whatever look composes it. All
-three are built on the WebGL layers and keep the signature: a sun in the
+four are built on the WebGL layers and keep the signature: a sun in the
 right third (the default composition), a calm band under the bar. Their sky is the same four stops,
 from roles chosen to land on afterglow's own gradient (the `blue` and
 `magenta` terminal hues mixed toward the sky, `glow`, then `yellow`): under
@@ -309,13 +313,14 @@ coral.
 
 | Scene | What | Under afterglow | Under linen | Cost |
 |---|---|---|---|---|
-| **Ember range** | A snow-capped range in 3D (`terrain3d`, solid) under a low sun, a valley leading to it, fog rising into the horizon's glow | dark silhouettes against the vivid sky, as the look's dark cards sit on its gradient | an ink-blue range on a pale sky | 6.38 |
+| **Ember range** | A snow-capped range in 3D (`terrain3d`, solid, `hour: "golden"`): a low sun from the right rakes the slopes and casts long shadows down the valley, fog pooling in it and glowing toward the sun | warm umber slopes over dark shadowed ground, the sky's coral carried into the land | a pale, sunlit snowfield with blue shadows on a pale sky | 8.10 |
+| **Alpenglow** | The same range at blue hour (`hour: "blue"`): the sun has set for all but the snow on the peaks, which keeps a pink rim, violet fog in the valleys, a crescent moon | a violet range under a deep lavender sky | a blue range under a pale blue sky, the peaks pink | 7.99 |
 | **Gridline** | A wireframe valley (`terrain3d`, wireframe) runs flat to a banded sun between ridges: the strip's grid drawn to the horizon | coral lines on a dark floor, the retro grid | ink-blue lines on paper, a blueprint | 8.32 |
 | **Silk** | Streaked silk clouds (`shader`, warp stretched along the horizon) over receding ridges, the sun setting behind the farthest one | coral and lavender silk | blush and mauve silk | 6.45 |
 
 Cost is the raster budget's full-canvas passes (the budget is 8.5). The
 WebP each bakes to at 2560x1440 (`scripts/wallpapers.cjs --scenes`): Ember
-range 265 / 277 KiB, Gridline 344 / 319 KiB, Silk 261 / 182 KiB (afterglow /
+range 278 / 283 KiB, Alpenglow 267 / 187 KiB, Gridline 344 / 319 KiB, Silk 261 / 182 KiB (afterglow /
 linen).
 
 Candidates rendered and left out: a full-canvas gradient mesh with a ringed
@@ -326,7 +331,9 @@ windows sat on a dark wallpaper) and water caustics below the horizon (the
 caustic field clipped to a white band; the `caustics` program has since been
 removed for its license). None of the eight looks changes its wallpaper:
 each scene ships as a lab scene, and reaches scoot as the WebP of a look
-that composes it.
+that composes it. The lit hours suit two looks' next wallpapers: Alpenglow
+under frostline (a 3D successor to its SVG peak: navy sky, pink peaks) and
+the golden Ember range under hearth (warm umber land under its ember sky).
 
 ### Flat, duotone, line-art and pixel-art scenes
 

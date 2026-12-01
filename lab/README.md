@@ -130,10 +130,12 @@ in a browser with WebMCP (`document.modelContext`), as tools:
   | `lab.setNotifyFan(on)` | fan the notification deck out (`lab.notify-direction = "deck"`), as the pointer on it does |
   | `lab.setNotifyHover(index)` | rest the pointer on notification card `index` (0 the newest, -1 none): the lift, "Go to …" and the close button |
   | `lab.setCenter({ open?, variant?, dnd?, collapsed?, focus?, empty? })` | the notification center mock: open it, `"sheet"` (native) or `"cards"`, do-not-disturb, collapsed apps, the focused row (an entry key, an app, `"clear"` or null), the empty state |
-  | `lab.describeCatalog()`, `lab.wallpaperSchema()`, `lab.validateWallpaper(spec)` | the wallpaper primitives, the scene spec's JSON Schema, a dry-run check (refused in a browser without WebGL2 when the scene has a shader or terrain3d layer) |
+  | `lab.describeCatalog()`, `lab.wallpaperSchema()`, `lab.validateWallpaper(spec)` | the wallpaper primitives, the scene spec's JSON Schema, a dry-run check: errors (keep-clear included) or the normalized spec with `warnings` (refused in a browser without WebGL2 when the scene has a shader or terrain3d layer) |
   | `lab.listScenes()` | every scene to start from: each look's own and the [scene library](#the-scene-library)'s, with `gl: true` for one that needs WebGL2, and `webgl`: whether this page has it |
   | `lab.presetScene(name)` | a look's own scene spec, or a library scene's, to read and remix |
   | `lab.composeWallpaper(spec, slot?)`, `lab.generateLook(opts)`, `lab.critique(slot?)`, `lab.wallpaperFile(opts?)` | see [Designing with an agent](#designing-with-an-agent) |
+  | `await lab.preview({ slot?, width?, layout? })` | the whole desktop (the wallpaper, a default layout's windows, the bar) and the wallpaper alone as small PNGs, in native mode; see [The critique loop](#the-critique-loop) |
+  | `await lab.sweep({ spec, seeds? \| param?, width?, images?, layout?, slot? })` | render a spec at up to 8 seeds, or 8 values of one parameter, and score each variant without applying any; see [The critique loop](#the-critique-loop) |
   | `lab.setBadges(on)` | hide the gap badges for a clean capture |
   | `lab.setFidelity("native" \| "aspirational")` | the fidelity gate |
   | `lab.setOutput("1920x1080" \| "1280x800")`, `lab.compare(name \| null)`, `lab.setBarLayout("example" \| "all")` | stage |
@@ -277,9 +279,59 @@ the same scene re-themes with any look. `lab.presetScene(name)`
 (`lab_preset_scene`) returns a preset's scene to read and remix;
 `lab.wallpaperSchema()` (`lab_wallpaper_schema`) is the schema and
 `lab.describeCatalog()` (`lab_describe_catalog`) the primitives with their
-params, ranges and costs. Positions are fractions of the canvas or anchors:
-`focus` (the middle of the third the scene's `composition` names),
-`horizon`, and `bar` (the bottom of the bar band, which should stay calm).
+params, ranges and costs. Positions are fractions of the canvas, anchors,
+`{ "at": anchor, "d": -1..1 }` (an anchor plus an offset fraction), or a
+counterweight (below). Each anchor resolves on both axes:
+
+| Anchor | x | y |
+|---|---|---|
+| `focus` | the middle of the third the scene's `composition` names | 120 px below the bar at least, 0.2 of the height above the horizon |
+| `horizon` | the canvas center | the horizon |
+| `bar` | the canvas center | the bottom of the bar band, which should stay calm |
+| `open` | the middle of the widest area scoot's default layouts leave uncovered (right of one window at the default 1/2 width) | the middle of the height below the bar |
+| `thirds.tl`, `thirds.tr`, `thirds.bl`, `thirds.br` | 1/3 or 2/3 across | 1/3 or 2/3 down |
+| `golden.l`, `golden.r` | 0.382 or 0.618 across | 0.382 down |
+
+`open` follows the output's aspect and the bar, so it is the same place
+relative to the first window on a 16:10 laptop and an ultrawide.
+
+**Counterweight.** `{ "mirror": "subject", "scale": 0..1 }` places a layer at
+the scene's subject (its first subject layer: sun, crescent, peak, spires,
+building or emblem) mirrored across the canvas center on that axis. `scale`
+(default 1) is the share of the subject's distance from the center, so 0.5
+lands halfway. The subject itself cannot mirror, and a scene without one is
+refused. A counterweight moves with the subject when `composition` changes:
+`{ "type": "crescent", "x": { "mirror": "subject" }, "y": 0.22 }`.
+
+**Keep-clear rules.** The validator places the layers it can box from their
+params at the default 1920x1080 output and checks two things:
+
+- **Bar band (an error).** A crisp layer drawn at opacity 0.5 or more whose
+  box reaches above the bar's bottom plus a margin is refused. The boxed
+  layers are `sun`, `crescent`, `emblem`, `peak`, `spires`, `building` and
+  `tree` (on a flat `y`), `birds` and `rings`. A building or tree on land is
+  not checked (its height comes from the land drawn under it), and neither
+  are land (ridges, lowpoly, dunes, waves, water, forest, cypresses,
+  terrain3d), fields (sky, fill, glow, blob, stars, aurora, columns,
+  halftone, pattern, texture, shader, linework), `shadowed` and filters.
+- **One window (a warning).** A subject whose body the one-window layout (a
+  1/2 column at the left edge) mostly covers gets a warning in
+  `lab.validateWallpaper`'s `warnings`. It never refuses the spec: a
+  `"left"` composition is covered by design, and a counterweight whose `x`
+  mirrors the subject is not warned about. `lab.critique()` still checks
+  the rendered subjects against every layout.
+
+The top-level `keepClear` field tunes the bar rule. It is optional and left
+out of the spec's hash when absent:
+
+| Key | Type | Default | Range |
+|---|---|---|---|
+| `bar` | boolean | `true` | `false` turns the bar-band error off |
+| `margin` | number | `0.03` | 0 to 0.1 of the canvas height below the bar (0.03 is 32 px at 1080p) |
+
+```json
+{ "version": 1, "keepClear": { "bar": true, "margin": 0.05 }, "layers": [{ "type": "sky" }, { "type": "sun", "x": "open", "y": "thirds.tr" }] }
+```
 
 `composition` is a top-level field: `"right"` (the default), `"left"` or
 `"center"`, the third of the output the focal subject sits in. scoot opens
@@ -347,7 +399,11 @@ rasterizer at 1080p on a 4 vCPU machine:
   and draws instead.
 
 A saved scene that is over the budget when the page loads (saved by an
-older build) is dropped. Building the markup is guarded separately (8 MB or
+older build) is dropped. A spec written before the keep-clear rules
+whose crisp layer reaches into the bar band is now refused wherever a spec
+is checked (a look's `wallpaper.scene.json`, an imported look.toml,
+`lab.setToken`, `lab.composeWallpaper`); add `"keepClear": { "bar": false }`
+to it to load it as it was. Its file name does not change. Building the markup is guarded separately (8 MB or
 2.5 s).
 
 ### WebGL layers: shader and terrain3d
@@ -380,6 +436,56 @@ covers them. scoot never runs them: the lab bakes them into the WebP.
   `lit` and `fogColor` are roles; set `fogColor` to the sky's color at
   the horizon and the far range melts into it.
 
+  `hour` sets the light. `day` (the default) is one light tinted by
+  `lit`, with fog by distance. `golden` lights the land with a warm key
+  from `azimuth` and `elevation` that casts long, soft shadows with warm
+  edges, a cool fill from the sky and a bounce from the side away from
+  the sun, then adds fog that pools in the valleys and glows toward the
+  sun. `blue` keeps the sun only on the peaks, so they catch a pink rim
+  over a land lit by the sky; give it a blue-hour sky (no sun disc) and a
+  violet `fogColor`. Each lit hour presets these params, and naming one
+  overrides it:
+
+  | Param | What it does | golden | blue |
+  |---|---|---|---|
+  | `key` | the sunlight's color (a role or mix: it sets the hue, `keyStrength` the brightness) | `yellow`/`glow` mix | `red`/`magenta` mix |
+  | `fill` | the sky's light from above, on every face (hue only) | `blue`/`sky-mid` mix | `blue`/`sky-mid` mix |
+  | `bounce` | light thrown back from the side away from the sun (hue only) | `glow`/`far` mix | `magenta`/`blue` mix |
+  | `keyStrength` | the sunlight's strength, 0 to 6 | 3.5 | 2.5 |
+  | `shadows` | how dark cast shadows are, 0 to 1 (0 skips the shadow bake) | 1 | 1 |
+  | `penumbra` | how warm shadow edges turn, 0 to 1 | 0.5 | 0.8 |
+  | `keyLine` | the height, as a share of the highest peak, below which the sun has set, 0 to 0.95 | 0 | 0.6 |
+  | `fogHeight` | fog that pools in valleys and thins on peaks, 0 to 1, on top of `fog` | 0.5 | 0.8 |
+  | `fogSun` | how much the fog turns toward `sunGlow` near the sun, 0 to 1 | 0.75 | 0.35 |
+  | `sunGlow` | the color the fog turns toward near the sun | `sun`/`yellow` mix | `magenta`/`horizon` mix |
+
+  `lab.describeCatalog()` lists each preset's exact mix. The light params
+  are refused with `hour` `day`, and `lit` is unused with `golden` or
+  `blue`. A light param left out stays out of the validated spec (the hour
+  decides it). So a scene that never names `hour` validates to the same
+  spec as before hours existed. It keeps the same spec hash, which names
+  its baked file (`wallpaper-<hash>.webp`), and the same GL job, whose key
+  names its cached bitmap, and its terrain draws the same pixels. `lab.describeCatalog().light` explains the
+  hours for an agent.
+
+**The camera solver** ([`src/wallpaper/solve.ts`](src/wallpaper/solve.ts))
+is the closed-form framing a 3D layer uses to land a target on an anchor.
+`solveFrame` takes a target's bounding sphere, a screen point in NDC
+(`screenToNdc` converts design px), a size (0.18 to 0.45 of the output
+height), the pitch (pinned to the horizon with `pitchFor`, so the SVG sky
+and the 3D ground agree), the field of view and a viewing bearing, and
+returns the camera position and yaw. `solveYaw` aims a camera that cannot
+move. Both clamp a request that cannot be met (a non-finite input, a
+target with no size, an anchor outside the frame, a target straight above
+or behind the camera) and return a finite camera with an error sentence.
+`terrain3d` does not use it: its valley is carved toward `valleyAt`
+assuming a level camera, which puts the valley floor 5 to 18 design px off
+`valleyAt` in the middle and far rows (about 45 px at the bottom edge),
+inside a valley about 280 px wide, so the exact placement is not a visible
+change. A 3D layer calls the solver where it builds its GL job (its
+`render` in `gl/prims.ts`), with the anchor's design-px point from
+`resolvePos` in [`src/wallpaper/anchors.ts`](src/wallpaper/anchors.ts).
+
 At most 2 GL layers per scene. Each costs, in the raster budget's
 full-canvas passes: 1.4 for its bitmap (sizing the GL canvas, the readback
 that forces the draw, painting it over the canvas), plus its draw. A shader
@@ -389,7 +495,9 @@ costs 0.22 per noise evaluation per pixel: its program's fixed shading
 covers, so a full-canvas warp at 6 octaves costs 7.5 and leaves room for
 little else. A terrain costs 2 for its raster plus
 3.2e-5 per vertex and 5e-7 per vertex and octave (twice with ridged noise),
-times its overdraw: steep land (`amp` large for its `scale`) stands its
+plus, with `hour` `golden` or `blue`, 0.35 for the lit shading and 2e-5
+per vertex for the shadow bake (unless `shadows` is 0), all times its
+overdraw: steep land (`amp` large for its `scale`) stands its
 triangles up toward the camera, so the draw grows by 0.45 per unit of
 `amp / scale` past 0.7 (the price is deliberately above what was measured:
 at amp 40 over scale 2 it charges about 9.7 times the default's draw,
@@ -398,7 +506,11 @@ where one measurement drew about 6.5 times). A wireframe costs 1.2 times. The fr
 with steep land, a framing that is cheap in one setting (a low horizon, a
 shallow view) cost three times as much in another, so every terrain is
 priced at the costliest framing found. With 8 ridged octaves, `detail` 330
-(109,561 vertices) costs 8.0 and `detail` 400 is over the budget. `lab.describeCatalog()` lists each program's evaluations. The numbers
+(109,561 vertices) costs 8.0 and `detail` 400 is over the budget; a
+golden or blue hour fits about `detail` 270 there. The shadow bake marches
+from each vertex toward the sun over the height grid in at most 32 steps:
+about 0.5 µs a vertex on typical land and 1.5 µs at worst (low land under a
+low sun), which is what the price is set at. `lab.describeCatalog()` lists each program's evaluations. The numbers
 are measured in headless Chromium on SwiftShader, WebGL's software
 renderer, which is how a box with no GPU runs it; on a GPU the same draws
 take a few milliseconds. A program's first draw in a page session also
@@ -417,7 +529,10 @@ machine or Chromium version can differ in the last bit):
 `scripts/wallpapers.cjs` forces WebGL onto SwiftShader (and keeps the 2D
 canvas on the CPU rasterizer, which leaves every shipped WebP's bytes
 unchanged), the programs take no time or random input, and
-`scripts/gl-determinism.cjs` checks it. In the page on a real GPU a layer
+`scripts/gl-determinism.cjs` checks it. `scripts/terrain-light-check.cjs`
+draws the golden and blue hours at their params' extremes under afterglow
+and linen and fails when a case draws no land or near-black land (a NaN in
+the lit shader renders black). In the page on a real GPU a layer
 can differ in the last bit of a float from the bake (`gl-layers-on-a-gpu`
 in [`src/fidelity.ts`](src/fidelity.ts)).
 
@@ -499,7 +614,7 @@ after the looks' own scenes, `lab.presetScene(name)` returns one, and the
 File tab's **Generate wallpaper** menu offers them. Composing one into a
 look and exporting it is how it reaches scoot, as that look's WebP;
 `node scripts/wallpapers.cjs --scenes DIR` bakes each under afterglow and
-linen. [LOOKS.md](LOOKS.md#the-scene-library) describes the nine there today.
+linen. [LOOKS.md](LOOKS.md#the-scene-library) describes the ten there today.
 
 A typical session (WebMCP tool names in brackets):
 
@@ -537,7 +652,8 @@ shows the new look's title.
 `critique()` lists every problem as a sentence in `issues`: invalid tokens,
 WCAG and APCA failures, a busy bar band (luminance spread over 0.05), each
 subject that is covered or off-screen, each subject a default layout hides,
-and expensive gap effects. `wallpaper.layouts` checks the subjects against
+expensive gap effects, and the advisory image metrics (see
+[The critique loop](#the-critique-loop)). `wallpaper.layouts` checks the subjects against
 the layouts scoot's default config gives a workspace (gap 12, new columns at
 1/2 width from the left edge, under the look's bar): `empty`, `one-window`
 and `two-columns`, each with its `visibleShare` and, per subject, `shown`
@@ -552,9 +668,102 @@ notification cards, with per-app colors and surface opacity applied.
 `gaps.costs` counts the CPU cost of what the current mode draws;
 `gaps.setCosts` counts every gap effect the look sets.
 
-To see the result, screenshot the stage (`agent-browser screenshot`, or the
-`.frame` element), or call `lab.wallpaperFile({ type: "png", width: 960 })`
-for the wallpaper alone.
+To see the result, call `lab.preview()` (below), screenshot the stage
+(`agent-browser screenshot`, or the `.frame` element), or call
+`lab.wallpaperFile({ type: "png", width: 960 })` for the wallpaper alone.
+
+### The critique loop
+
+Render, score, adjust: look at the desktop, read the issues, change the
+spec, and search seeds or one parameter instead of shipping the first spec
+that validates.
+
+```js
+const p = await lab.preview()            // [lab_preview] { desktop, wallpaper }: base64 PNGs, 480 px wide
+const c = await lab.critique()           // [lab_critique] c.wallpaper.image: the metrics; c.issues: what to fix
+const s = await lab.sweep({ spec, seeds: [1, 2, 3, 4, 5, 6, 7, 8] })   // [lab_sweep] scores and a preview per seed
+const t = await lab.sweep({ spec, param: { layer: "sun", key: "r", values: [90, 120, 150] } })
+lab.composeWallpaper({ ...spec, seed: 6 })   // apply the one you pick
+```
+
+**`lab.preview({ slot?, width?, layout? })`** returns `desktop` and
+`wallpaper`, each a base64 PNG in one piece (`mime: "image/png"`), plus
+`width`, `height` and `bytes`. Judge the desktop image first: it is the
+wallpaper as the stage shows it in native mode, under one of scoot's default
+layouts (`layout`: `"empty"`, `"one-window"`, the default, or
+`"two-columns"`, which fills the output), with terminal windows and the bar
+drawn from the look. `width` is
+320 to 640 (default 480); the height follows the output's aspect. The desktop
+is drawn from the rects and colors the lab models, not captured from the
+stage: text shows as bars of its color (`LAB_APPROXIMATIONS`,
+`preview-desktop-model`). The picture has no grain: the scene is drawn at
+the preview's size and the bake's grain is left out. The bar and windows
+follow the stage's surface toggles and output, read once when the call
+starts. A response is kept under 1,000,000 base64 characters: when the two
+images together would pass that, `wallpaper` is null and `dropped` says so.
+For the shipped looks the two images come to 280,000 to 505,000 characters
+at 480 px and 554,000 to 952,000 at 640 px (afterglow the largest), so both
+fit today.
+
+**Image metrics.** `critique()` measures the wallpaper at 480 px wide,
+before grain, and reports `wallpaper.image` (null without a browser
+canvas). Each metric is advisory, like the bar band's calm, and raises an
+issue past its limit (`ADVISORY` in `src/critique/score.ts`):
+
+| Metric | What it measures | Issue when |
+|---|---|---|
+| `busy[].sobel` | mean 3x3 Sobel magnitude (8-bit luma levels) under the windows of the `one-window` and `two-columns` layouts | over 60 |
+| `focal.share` | share of a center-surround salience map (CIELAB, two scales, below the bar band) that falls in the `composition` third; a uniform texture scores about 0.33 | under 0.3, with a subject |
+| `thumbnail[].ratio` | each subject's square against the ring around it at 1/8 of the output's scale, as a WCAG ratio | the best subject is under 1.25:1 |
+| `banding.run` | the widest flat band in a smooth gradient (stairs of 1 or 2 levels), in output px, with the scene's `grain` | over 64 px and `grain` under 0.02 |
+| `palette.drift` | share-weighted mean CIEDE2000 from the 5 dominant colors (seeded k-means in CIELAB) to the nearest palette role or mix of two roles (the point on the OKLab segment between them nearest the color, as `{ mix: [a, b], t }` mixes); `palette.clusters` lists each with its `role` or `mix`. The roles are the look's own: a spec's `pin` is judged against the role it replaces, so pinning away from the palette counts as drift | over 6 |
+
+Every shipped look's own scene passes these limits except matte-ink's
+busyness (its halftone field). Of the library scenes under afterglow and
+linen, two cases are flagged: pixel-dusk's dither under afterglow (busy) and
+gridline's sun under linen at thumbnail size (it reads by hue, not
+lightness). Palette drift is at most 2.8 across all of them.
+`lab/scripts/critique-calibrate.cjs` prints the table. The metrics add
+about 15 to 25 ms to a critique.
+
+**`lab.sweep({ spec, seeds?, param?, width?, images?, layout?, slot? })`**
+renders `spec` with the slot's look in native mode once per variant and
+never applies one. Give one axis:
+
+- `seeds`: 1 to 8 seeds;
+- `param: { layer?, key, values }`: 1 to 8 values of one parameter.
+  `layer` is a layer index or a layer type (its first layer); without it,
+  `key` is a top-level key: `seed`, `grain`, `horizon` or `composition`.
+
+Each variant reports what it set (`seed` or `value`), the validator's
+`raster` and `elements`, `ms`, the image `metrics`, the bar band's calm,
+each subject's `hidden_in` (the default layouts that hide it), its `issues`,
+and `preview`, a base64 PNG of the desktop (`images: false` leaves the
+previews out). A variant the validator refuses, or one that cannot draw,
+reports `ok: false` with the reason and the sweep goes on. The sweep stops
+starting variants after 20 s and reports the rest as `skipped`, and a
+variant still drawing when that time runs out is reported as timed out; one
+sweep runs at a time. The output and the surface toggles are read once, when
+the sweep starts.
+
+The whole response is kept under 1,000,000 base64 characters. Previews stay
+in variant order while they fit; the rest are left out, each such variant
+marked `previewDropped: true`, and `previews: { dropped, reason }` lists
+them. How many of eight fit depends on the picture: of the shipped looks'
+own scenes, 4 (linen) to 8 at 480 px and 2 (linen) to 8 at 640 px; a calm
+dark scene such as graphite keeps all eight at either width. To see every
+variant, sweep four at a time, or pass `images: false` and preview the ones
+you pick.
+
+A sweep draws each variant at its own width. For a scene with only SVG
+layers its metrics match `critique()`'s exactly; a scene's shader and
+terrain3d layers are drawn at that width rather than the output's, so their
+metrics can differ a little from `critique()`'s. Compare variants with each
+other, and run `critique()` on the one you compose.
+
+Eight seeds of a look's scene at 480 px take 0.4 to 0.7 s
+with previews (about 0.3 s without), and eight of a scene with two terrain3d
+layers about 0.9 s, in headless Chromium on a 4 vCPU machine.
 
 ### The wallpaper file
 
@@ -610,7 +819,7 @@ same keys); `NIX_EXPORT_CHECK=1 pnpm test` runs it on three looks.
 
 ```
 src/tokens/    schema (leaves, allowlist), grammar, validate, toml, resolve, color
-               (WCAG, APCA, OKLCH), contrast, seeds, desktop, lab-ext, presets,
+               (WCAG, APCA, OKLCH), delta-e (CIELAB, CIEDE2000), contrast, seeds, desktop, lab-ext, presets,
                notify (header-first card), app-color (one color per app, twin
                of scoot-look app_color.rs), surface (the shared surface tokens,
                twin of scootui surface.rs), wallpaper (gradient accents),
@@ -625,10 +834,14 @@ src/wallpaper/ the wallpaper generator: svg (PRNG, noise, context), prims (drawi
                GLSL, terrain: the heightfield, draw: three.js, bitmaps: the page's cache)
 src/scenes/    the scene library: <name>.scene.json
 src/design.ts  compose, generate, critique and export (look.toml, scene, look.nix)
+src/critique/  the critique loop: metrics and kmeans (the image metrics, pure), score
+               (limits, issues), desktop (the preview's windows and bar), picture
+               (drawing and reading back in the page), loop (lab.preview, lab.sweep)
 src/look-from-image.ts  lab.lookFromImage: decode, sample, build the look (tokens/from-image.ts: the generator)
 scripts/       wallpapers.cjs (rasterize scene specs), bake.cjs (the bake's browser and
                GL drawing, shared), gl-determinism.cjs, raster-fuzz.cjs and
-               raster-timing.cjs (the cost model's measurements), look-leaves.py (app
+               raster-timing.cjs (the cost model's measurements), critique-calibrate.cjs
+               (the image metrics' limits and timings), look-leaves.py (app
                files from a look's palette), check-nix-export.sh/.nix
 src/scene/     Desktop, Wallpaper (+ wallpaper.ts), Strip, Window, clients/ (terminal,
                editor, btop, browser, files, music, chat), bar/, Launcher,

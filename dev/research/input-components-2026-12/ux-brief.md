@@ -243,8 +243,11 @@ WCAG 2.3.3: non-essential motion triggered by interaction must be suppressible
   the user looks).
 - Reduced motion: no shake; the ring turns `urgent` and the message appears with a 120 ms
   fade. The failure is never carried by motion alone.
-- No attempt counter by default (blame-adjacent noise). When PAM reports a lockout, its text
-  replaces the generic one (§4).
+- No attempt counter by default (blame-adjacent noise). PAM's lockout text replaces the
+  generic one **only when the account is already known**: on the lock screen, or in the
+  greeter when the user was picked from a configured list. With a typed username, the greeter
+  shows its own uniform text and owns the backoff and countdown, because pam_faillock's
+  "account locked" confirms the account exists (amended 2026-12-01, from the scootgreet review).
 
 ### 1.6 Busy state
 
@@ -590,7 +593,7 @@ time, focus comes from the ring.
 | Entry animation on lock | **None** | Content must be covered on the first frame |
 | Clock seconds | **Never** | Zero idle wakeups |
 | Caret blink | **Never** (solid caret) | Zero idle wakeups |
-| Attempt counter | **Hidden**; PAM lockout text shown when it comes | Counting failures reads as blame and adds noise |
+| Attempt counter | **Hidden**; PAM lockout text shown only when the account is already known (lock screen, picked user) | Counting failures reads as blame and adds noise |
 | Layout direction | **C (editorial, composition-aware)**, B as its fallback | Scoot's own signature at B's cost |
 
 ---
@@ -609,8 +612,8 @@ English v1 (scootgreet.md); PAM's own text arrives localized and is shown verbat
 | Auth failure, greeter after "Other…" (typed username) | `That username and password didn't match. Try again.` |
 | OTP failure | `That code didn't work. Try again.` |
 | Other PAM error with no text | `Couldn't sign in. Try again.` |
-| Lockout (pam_faillock, shown verbatim) | e.g. `Account temporarily locked due to 3 failed logins (10 minutes left to unlock)` ([pam_faillock(8)](https://man7.org/linux/man-pages/man8/pam_faillock.8.html)) |
-| Lockout, when scoot formats it itself | `Too many attempts. Try again in 10 minutes.` |
+| Lockout (pam_faillock, verbatim only when the account is known: lock screen or a picked user) | e.g. `Account temporarily locked due to 3 failed logins (10 minutes left to unlock)` ([pam_faillock(8)](https://man7.org/linux/man-pages/man8/pam_faillock.8.html)) |
+| Lockout, when scoot formats it itself (always for a typed username) | `Too many attempts. Try again in 10 minutes.` |
 | Caps Lock | `Caps Lock is on` |
 | Layout hint (first focus, 4 s) | `Layout: English (US) · Alt+Shift to switch` |
 | Busy, lock (after 300 ms) | `Unlocking…` |

@@ -106,6 +106,22 @@
 //     with no style layer (24 ridges at raster 0.69, 82-92 ms; 8 thin tall
 //     blobs and a mirror, 725-779 ms); both reproduce on main 0f4b0bbd
 //     (1.90, 1.37). Filed as docs/backlog/core/raster-cost-svg-refit.md.
+// terrain3d hours (2026-12-01, 4 vCPU container, load 1.2-2.1, headless
+// Chromium on SwiftShader; blobs8 557-579 ms raw): direct draws at 1080p
+// put the shadow bake at about 0.5 us a vertex (Ember range, 68,121
+// vertices: 129 -> 164 ms) and at worst 1.3-1.5 us (low land under a low
+// sun, every step taken: Node, same march), so COST.terrainShadow is 2e-5
+// passes a vertex; the lit shading alone adds 17-20 ms on gentle land and
+// 36 ms at an overdraw of 1.81 (about 0.29 passes a unit), so
+// COST.terrainLight is 0.35 times the overdraw. GL=light N=40 SEED=3
+// (before terrainLight): ratio median 0.34, max 0.52; fixed lit cases
+// terrain_golden_270 0.44, terrain_blue_270 0.38, terrain_golden_longsun
+// (detail 300) 0.39, terrain_golden_longsun_far 0.42, against day's
+// terrain_steep3_212 0.44 on this box. With COST as now, GL=light N=30
+// SEED=5: median 0.35, p90 0.42, max 0.49; terrain_golden_270 0.42,
+// terrain_blue_270 0.43, terrain_golden_longsun_far 0.36, day's
+// terrain_steep3_212 0.39 (longsun at detail 300 is now refused, so it
+// is checked at 285: 0.38).
 // What the fit changed, worst offender first: the earlier model costed only
 // blurs (pattern masks, sun bands, mist gradients and glows were free); then
 // aurora rays overlap (costed by their own area, not the curtain's box: 1.42
@@ -135,6 +151,9 @@ const GL_FRAMING = process.env.GL === "framing"
 // for calibrating their terms.
 const STYLE_ONLY = process.env.STYLE === "only"
 const STYLE_TYPES = ["fill", "emblem", "linework", "duotone", "pixelate", "outline"]
+// GL=light: the same search under golden and blue hours (the shadow bake's
+// march and the lit shader), with the sun anywhere.
+const GL_LIGHT = process.env.GL === "light"
 
 const rep = (n, f) => Array.from({ length: n }, (_, i) => f(i))
 const W = { type: "water", y: 0.3, mirror: 1, ripple: 2 }
@@ -202,6 +221,15 @@ const FIXED = {
   terrain_steep3_212: { version: 1, layers: [{ type: "terrain3d", octaves: 8, ridged: 1, valley: 0, scale: 8, amp: 20, detail: 212, height: 0.1, fov: 20, depth: 200, horizon: 0.5, plains: 0 }] },
   terrain_steep3_212_hz03: { version: 1, layers: [{ type: "terrain3d", octaves: 8, ridged: 1, valley: 0, scale: 8, amp: 20, detail: 212, height: 0.1, fov: 20, depth: 200, horizon: 0.3, plains: 0 }] },
   terrain_low_hz03_220: { version: 1, layers: [{ type: "terrain3d", detail: 220, octaves: 8, ridged: 1, valley: 0, height: 0.1, depth: 200, fov: 20, horizon: 0.3, plains: 0, scale: 2, amp: 2 }] },
+  // Golden and blue hours: the shadow bake at the highest detail the budget
+  // allows, its longest marches (low land under a low sun, every step
+  // taken) and the lit shader at its fullest (every light term and fog).
+  terrain_golden_270: { version: 1, layers: [{ type: "terrain3d", detail: 270, octaves: 8, ridged: 1, hour: "golden" }] },
+  terrain_blue_270: { version: 1, layers: [{ type: "terrain3d", detail: 270, octaves: 8, ridged: 1, hour: "blue", facets: true }] },
+  terrain_golden_longsun: { version: 1, layers: [{ type: "terrain3d", detail: 285, octaves: 4, ridged: 0, amp: 0.5, azimuth: 90, elevation: 5, hour: "golden" }] },
+  terrain_golden_longsun_far: { version: 1, layers: [{ type: "terrain3d", detail: 280, octaves: 4, ridged: 0, amp: 0.5, azimuth: 0, elevation: 45, depth: 200, plains: 0, hour: "golden" }] },
+  terrain_golden_steep: { version: 1, layers: [{ type: "terrain3d", octaves: 8, ridged: 1, valley: 0, scale: 8, amp: 20, detail: 190, height: 0.1, fov: 20, depth: 200, horizon: 0.5, plains: 0, hour: "golden", elevation: 2 }] },
+  terrain_golden_wire: { version: 1, layers: [{ type: "terrain3d", detail: 250, octaves: 8, ridged: 1, style: "wireframe", grid: 0.2, lineWidth: 4, hour: "golden", fogHeight: 1, fogSun: 1 }] },
   mesh6_terrain: { version: 1, layers: [{ type: "shader", program: "mesh", octaves: 1 }, { type: "terrain3d", detail: 300, octaves: 5 }] },
   shader2_w2: { version: 1, layers: [{ type: "shader", program: "mesh", octaves: 1 }, { type: "shader", program: "mesh", octaves: 1, opacity: 0.5 }, W, W] },
   // Filter layers (duotone, pixelate, outline: each wraps everything below
@@ -316,7 +344,7 @@ async function pageSetup() {
 }
 
 // Random valid specs, generated in the page from the live catalog.
-async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes]) {
+async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, light]) {
   const { S, K, roles } = window.__fuzz
   let a = seed >>> 0
   const rnd = () => {
@@ -374,7 +402,7 @@ async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes]) {
   const water = () => ({ type: "water", y: pick([0, 0.3, "horizon", 0.9]), mirror: rnd() < 0.85 ? 1 : 0, ripple: pick([2, 2, 9, 40]) })
   const valid = (layers) => S.validateSpec({ version: 1, seed: 1, layers }).spec !== null
   const out = []
-  if (framing) {
+  if (framing || light) {
     const valid1 = (l) => S.validateSpec({ version: 1, seed: 1, layers: [l] }).spec !== null
     while (out.length < n) {
       const l = {
@@ -394,6 +422,13 @@ async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes]) {
         scale: pick([2, 2, 4, 8, 14, 40]),
         detail: pick([100, 160, 220, 280, 340]),
         amp: 0,
+      }
+      if (light) {
+        l.hour = pick(["golden", "blue"])
+        l.azimuth = pick([-180, -90, -40, 0, 25, 90, 180])
+        l.elevation = pick([0, 2, 5, 12, 30, 60, 90])
+        if (rnd() < 0.5) l.fogHeight = pick([0, 1])
+        if (rnd() < 0.3) l.keyLine = pick([0, 0.95])
       }
       while (!valid1(l) && l.detail > 40) l.detail -= 20
       if (!valid1(l)) continue
@@ -524,7 +559,7 @@ async function main() {
     console.log(`  ${name.padEnd(22)} valid    raster ${r.raster}  raw ${Math.round(r.ms)} ms  ratio ${ratio.toFixed(2)}`)
   }
 
-  const specs = await page.evaluate(pageGenerate, [N, SEED, GL_ONLY, GL_FRAMING, STYLE_ONLY, STYLE_TYPES])
+  const specs = await page.evaluate(pageGenerate, [N, SEED, GL_ONLY, GL_FRAMING, STYLE_ONLY, STYLE_TYPES, GL_LIGHT])
   console.log(`\n${specs.length} random valid specs`)
   const samples = []
   for (let i = 0; i < specs.length; i++) {

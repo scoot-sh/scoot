@@ -8,6 +8,7 @@
 // Pure and DOM-free: the validator, the renderer and Node import it.
 
 import { sceneHash } from "../grain.ts"
+import type { TerrainLight } from "./light.ts"
 
 /** The output a job draws at: design space (W x H) mapped onto w x h px. */
 export interface GlFrame {
@@ -76,6 +77,8 @@ export interface TerrainJob extends GlFrame {
   /** Output px. */
   lineWidth: number
   opacity: number
+  /** A golden or blue hour's light; absent for day (the original one-light shading). */
+  light?: TerrainLight
 }
 
 export type GlJob = ShaderJob | TerrainJob
