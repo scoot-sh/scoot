@@ -1102,7 +1102,7 @@ time in ID mode into one more RGBA8 image, the size of the output. Per pixel:
 
 Only solid layers write an ID: `sky`, `fill`, `ridges`, `lowpoly`, `peak`,
 `spires`, `dunes`, `forest`, `cypresses`, `tree`, `building`, `skyline`,
-`bridge`, `emblem`, `sun`, `crescent`, `water`, `waves` and `terrain3d`. A `fill`, `waves`,
+`bridge`, `rooftop`, `emblem`, `sun`, `crescent`, `water`, `waves` and `terrain3d`. A `fill`, `waves`,
 `water` or `terrain3d` layer under 0.5 opacity is a tint and writes none. Light and marks
 write
 none (`glow`, `blob`, `stars`, `birds`, `wisp`, `halftone`, `columns`, `aurora`,
@@ -1113,7 +1113,7 @@ ID draw yet and writes none: the pixels it covers keep the IDs of the
 layers under it, so do not scope a stage over a scene3d room. In ID mode a solid layer
 draws flat: its light is off (a sun's halo and print dots, a ridge's mist,
 a spire's rim, a cabin's window glow, a skyline's mist, rim and beacons, a
-bridge's lamps, a water layer's mirror) and every shape stays where the
+bridge's lamps, a rooftop's bulbs, halo and parapet rim, a water layer's mirror) and every shape stays where the
 scene draws it, gradients,
 opacity and filters are gone, and shapes draw without anti-aliasing, so an
 edge pixel holds one ID. The exception is a clip path's edge (an `emblem`'s

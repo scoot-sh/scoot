@@ -464,7 +464,8 @@ function renderRooftop(p: Params, e: Env): string {
       const cy = Math.round(body.y(catenaryAt(cable, bx)) + R)
       dots += `M${cx - R} ${cy}a${R} ${R} 0 1 0 ${2 * R} 0a${R} ${R} 0 1 0 ${-2 * R} 0`
     }
-    if (dots) lights += `<path d="${dots}" fill="${bulb}"/>`
+    // The ID map draws no bulbs (they are light), but keeps the poles and the cable they hang from: `bulbs: "none"` would drop those too.
+    if (dots && !e.id) lights += `<path d="${dots}" fill="${bulb}"/>`
   }
 
   let out = `<path d="${body.d}" fill="${color}"/>`
