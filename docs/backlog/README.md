@@ -468,6 +468,7 @@ The bar's three children are in [scootbar's backlog](../scootbar/backlog/README.
 - [A disconnected client keeps its socket until another client's request](./core/killed-client-socket-lingers.md) — low, filed 2026-11-29: run the backend's cleanup after a flush that killed a client, so it sees the hang-up
 - [Frosted backdrops for cards, center, toasts and pickers](./core/frosted-backdrops.md) — medium, filed 2026-11-29: one shared blur path; preblur on the CPU tier, opaque under reduced transparency
 - [Generative wallpaper styles: flat subject, duotone, line art, pixel art](./core/wallpaper-generative-styles.md) — medium, filed 2026-12-01: the lab draws landscapes, shader and terrain3d layers, none of the four styles from the design push
+- [Wallpaper art components: groove sun, atmosphere, still-life layer and music scenes](./core/wallpaper-art-components.md) — medium, filed 2026-12-01: no layer can draw a lit 3D still; Music Desk lost as isometric clip-art
 - [Wallpaper and look picker: a scootui popup over a blurred backdrop](./core/wallpaper-look-picker.md) — medium, filed 2026-12-01: the look picker is a plain list and there is no wallpaper picker
 - [App colors: name Flatpak ids in KNOWN_HUES](./core/known-hues-flatpak-ids.md) — low, filed 2026-11-30: com.spotify.Client keys as "Client"; look up the whole id first
 - [Restyle the docs site in the shared design language](./core/site-redesign.md) — low, filed 2026-11-29: keep Astro/Starlight, theme it from tokens generated from the looks, serve the lab at /lab
