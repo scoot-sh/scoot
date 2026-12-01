@@ -60,7 +60,8 @@ and IME handling. Nothing here starts until those exist.
 
 The lock half: the lab design merged in #1041 (`dev/design/scootlock.md`,
 editorial with hero fallback); the `scootlock` client (#1049) and the Nix
-daemon choice (#1065) were reviewed clean. Remaining lock work is in
+daemon choice (#1065) were reviewed clean but are held: #1040 changed
+the scootui password API under them (see scootlock-follow-ups). Remaining lock work is in
 [scootlock-follow-ups](scootlock-follow-ups.md) and
 [scootlock-default-locker](scootlock-default-locker.md); the compositor side
 in [lock-action-and-idle-lock](../../backlog/core/lock-action-and-idle-lock.md).

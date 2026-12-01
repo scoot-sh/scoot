@@ -17,6 +17,18 @@ and #1065 (Nix `desktop.idle.lock.daemon = "scootlock"`, branch
 security, review comments on the PRs) and waiting on CI. Check whether they
 merged before starting.
 
+**Held at the 2026-12-01 deadline, do this first.** #1049's CI went green
+(27/27) at `4ce6074e`, but #1040 (`abcb562c`) then changed
+`scootui::entry::PasswordEntry` into an owning, `SecretBuf`-backed type, and
+scootlock no longer compiles against main (37 errors). #1049 was therefore not
+merged. The rebase onto main (CI filters unioned with #1030's `lab_gl`) and
+the start of the adaptation are on branch
+`claude/scoot-lock-screen-client-onx93v-rebase`. Finish adopting `SecretBuf`
+(item 1's buffer swap becomes part of this), re-run `scoot-reviewer` and a
+security review on the diff (secret handling changed), force-push to #1049's
+branch and merge on green CI; then rebase #1065 (drop #1049's commits) and
+merge it.
+
 ## The gap
 
 1. **Shared auth kit.** The scootui input-components work (#1040
