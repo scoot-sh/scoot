@@ -698,7 +698,11 @@
           # pnpm, built offline with hash-pinned dependencies. On every
           # system Node runs on (Linux and Darwin alike): it is a static
           # site, not a compositor binary, so no Linux-only gating applies.
-          docs-site = pkgs.callPackage ./nix/docs-site.nix { };
+          # It serves the design lab (lab/, nix/design-lab.nix, its own
+          # derivation) at /lab/; `.#docs-site.lab` builds the lab alone.
+          docs-site = pkgs.callPackage ./nix/docs-site.nix {
+            design-lab = pkgs.callPackage ./nix/design-lab.nix { };
+          };
         }
         // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           inherit

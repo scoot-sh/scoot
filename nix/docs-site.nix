@@ -19,7 +19,11 @@
 # every fenced nix block, so the flake/module snippets cannot rot at the
 # syntax level; evaluation is pinned in nix/tests.nix, which
 # `nix flake check` runs).
-# `$out` is the static `dist/` tree, ready for GitHub Pages.
+# `$out` is the static `dist/` tree, ready for GitHub Pages, with the design
+# lab's prebuilt bundle (nix/design-lab.nix, `passthru.lab`) at `$out/lab/`.
+# The lab is copied in after `astro build`, so Pagefind never indexes it and
+# llms.txt never lists it, and before the gates, so `check-assets` also
+# resolves every asset the lab's page and stylesheet name.
 #
 # Updating the `pnpmDeps.hash` below after `site/pnpm-lock.yaml` changes: run
 # `scripts/update-pnpm-deps-hash` on Linux (dev/pnpm-deps-hash.md). By hand:
@@ -33,6 +37,7 @@
   pnpmConfigHook,
   fetchPnpmDeps,
   nix,
+  design-lab,
 }:
 
 stdenv.mkDerivation (finalAttrs: {
@@ -74,6 +79,7 @@ stdenv.mkDerivation (finalAttrs: {
     runHook preBuild
 
     pnpm build
+    cp -r --no-preserve=mode ${design-lab} dist/lab
     pnpm check
     pnpm check-md-links
     pnpm test-check-md-links
@@ -93,6 +99,8 @@ stdenv.mkDerivation (finalAttrs: {
 
     runHook postInstall
   '';
+
+  passthru.lab = design-lab;
 
   meta = {
     description = "scoot documentation site (Astro Starlight, with llms.txt)";

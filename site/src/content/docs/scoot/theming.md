@@ -39,7 +39,7 @@ declaration only wins when it changes.
 | [`matte-ink`](https://github.com/scoot-sh/scoot/tree/main/looks/matte-ink) | amber `#e68e0d` on black `#121212`, square corners | an amber halftone sun | ![The matte-ink look: a flush square bar over two black terminal columns, an amber ring, an amber halftone dot field](../../../assets/matte-ink-preview.webp) |
 
 Each look's wallpaper is a WebP at 2560x1440, drawn from the
-`wallpaper.scene.json` beside it by the [design lab](https://github.com/scoot-sh/scoot/tree/main/lab).
+`wallpaper.scene.json` beside it by the [design lab](https://www.scoot.sh/lab/).
 `fill` mode scales it to the output: on a 4K output it is upscaled 1.5x,
 so fine detail is softer than at 1440p.
 
@@ -69,11 +69,16 @@ The side is the `composition` field of the look's `wallpaper.scene.json`:
 ```
 
 The `focus` anchor resolves to the middle of that third. scoot loads only
-the WebP, so a changed scene takes effect once it is baked again, in the
-[design lab](https://github.com/scoot-sh/scoot/tree/main/lab) or from a
-checkout of the repository. The bake needs Node 22.18 or later and a
-Chromium with WebGL on SwiftShader, named by `CHROME`; `pnpm install`
-brings the Playwright driver. The pinned Chromium is the flake's
+the WebP, so a changed scene takes effect once it is baked again. The
+[design lab](https://www.scoot.sh/lab/) draws a changed scene in the
+browser, and its export carries a WebP 1920 pixels wide at the aspect
+of the lab's output (1920x1080, or 1920x1200 at 1280x800), with nothing
+to install.
+
+The 2560x1440 file a shipped look carries is baked from a checkout of the
+repository. That bake needs Node 22.18 or later and a Chromium with WebGL
+on SwiftShader, named by `CHROME`; `pnpm install` brings the Playwright
+driver. The pinned Chromium is the flake's
 (`nix build --inputs-from . nixpkgs#chromium`), and the bake refuses to
 run on a browser without WebGL2 on SwiftShader or a `CHROME` that is not
 an executable. It writes
@@ -397,6 +402,12 @@ wallpaper daemon yourself (and point `settings.wallpaper.command`
 at it, or leave the section to find `scootbg` on `PATH`).
 
 ## Make a look
+
+To try colors before writing any file, open the [design lab](https://www.scoot.sh/lab/) in a
+browser. It draws the desktop, bar, launcher, notifications and lock
+screen from a look's tokens, checks each color pair's contrast, and
+exports the `look.toml` (with its wallpaper) for the steps below. It runs
+in the page; nothing you load or edit is uploaded.
 
 Start from a catalog look, then
 watch the directory while you edit it. No step here needs Nix. See

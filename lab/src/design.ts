@@ -574,8 +574,17 @@ function exportOrder(spec: SceneSpec): SceneSpec {
   return out as unknown as SceneSpec
 }
 
-/** look.toml + scene JSON + look.nix for a look and its desktop config (pure). */
-export function bundleOf(look: Look, desktop: DesktopConfig): LookBundle {
+/** The width of the WebP an export bundles; its height follows the output's aspect. */
+export const EXPORT_WALLPAPER_WIDTH = 1920
+
+/**
+ * look.toml + scene JSON + look.nix for a look and its desktop config (pure).
+ * `output` is the lab's output size: the exported WebP is
+ * EXPORT_WALLPAPER_WIDTH wide at its aspect (1920x1200 at 1280x800).
+ */
+export function bundleOf(look: Look, desktop: DesktopConfig, output: { w: number; h: number } = OUTPUTS["1920x1080"]): LookBundle {
+  const fileW = EXPORT_WALLPAPER_WIDTH
+  const fileH = Math.round((fileW * output.h) / output.w)
   const spec = look.lab?.["wallpaper-scene"] as SceneSpec | undefined
   const labLines = Object.entries(look.lab ?? {})
     .filter(([k]) => k !== "wallpaper-scene")
@@ -594,10 +603,10 @@ export function bundleOf(look: Look, desktop: DesktopConfig): LookBundle {
       spec && look.wallpaper?.image
         ? {
             name: look.wallpaper.image,
-            options: { type: "webp", width: 1920 },
-            width: 1920,
-            height: 1080,
-            how: 'In the page: await lab.wallpaperFile({ type: "webp", width: 1920 }) at the 1920x1080 output (dataUrl). Over WebMCP: lab_wallpaper_file { type: "webp", width: 1920, offset: 0 }, then again with offset = next until next is null; concatenate data and base64-decode. width 2560 or 3840 renders the same scene sharper for larger outputs, unless its raster cost scaled by its pixels passes the budget.',
+            options: { type: "webp", width: fileW },
+            width: fileW,
+            height: fileH,
+            how: `In the page: await lab.wallpaperFile({ type: "webp", width: ${fileW} }) at the ${output.w}x${output.h} output gives ${fileW}x${fileH} (dataUrl). Over WebMCP: lab_wallpaper_file { type: "webp", width: ${fileW}, offset: 0 }, then again with offset = next until next is null; concatenate data and base64-decode. width 2560 or 3840 renders the same scene sharper for larger outputs, unless its raster cost scaled by its pixels passes the budget.`,
           }
         : null,
   }
@@ -609,7 +618,7 @@ export function exportBundle(slot: unknown = "a"): LookBundle | Fail {
   if (!s) return fail('slot must be "a" or "b"')
   const t = target(s)
   if (!t) return fail("no look B: turn compare on first")
-  return bundleOf(t.look, t.desktop)
+  return bundleOf(t.look, t.desktop, OUTPUTS[state.output])
 }
 
 /**

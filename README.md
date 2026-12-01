@@ -90,9 +90,11 @@ scoot --print-default-config --write
 ```
 
 `scoot msg reload` applies a change without a restart. Every option is
-on [Configure](https://www.scoot.sh/scoot/configure/). Five ready-made
-looks (black, light, dark, warm, chill) are on
-[Theming](https://www.scoot.sh/scoot/theming/).
+on [Configure](https://www.scoot.sh/scoot/configure/). Eight ready-made
+looks are on [Theming](https://www.scoot.sh/scoot/theming/). To design
+your own, open the [design lab](https://www.scoot.sh/lab/) in a browser:
+it draws the whole desktop from a look's colors and exports the look
+file.
 
 ## What comes in the box
 

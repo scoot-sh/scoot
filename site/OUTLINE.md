@@ -54,6 +54,7 @@ nest under their app (`/scoot/keybindings/`).
 | `/scoot/keybindings` | Every default binding plus how to rebind — **sample, working now** | `docs/configuration.md` `[binds]`, Moving across outputs, Default keybindings; `nix/modules` live defaults referenced by `docs/nix.md` Reference: live defaults |
 | `/scoot/outputs` | Outputs, focus/output movement, hotplug | `docs/configuration.md` Moving across outputs, `[output]`/`[[outputs]]`; `docs/tty.md` Hotplug |
 | `/scoot/theming` | Looks: pick one of the eight, the retired names, what each file does, what it costs | `looks/*/look.toml`, `docs/examples/<look>/` desktops + `regreet.css`; `docs/nix.md` Stylix; `docs/configuration.md#appearance` cost notes |
+| `/lab/` (not a page) | The design lab, a prebuilt static app (`nix/design-lab.nix`), linked from the Looks sidebar group and Theming; no `.md` twin, not in llms.txt or search | `lab/` |
 | `/scoot/protocols` (reference) | Which Wayland protocols work and what each means for your apps | `docs/protocols.md` per-protocol sections (user half; measurement prose moves to `dev/`) |
 | `/scoot/troubleshooting` | Compositor symptoms ("black screen", "key not working", "no output") | `docs/tty.md` When nothing works, VT switching; `docs/configuration.md` Failure semantics |
 

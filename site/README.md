@@ -149,6 +149,16 @@ build time beyond the deps hash. `site` and `base` both derive from the
 single `DEPLOY_TARGET` value in `astro.config.mjs` (`'www'` today:
 `https://www.scoot.sh/` with base `/`; see "The domain").
 
+The design lab is served at `/lab/`. `nix/design-lab.nix` builds its
+static bundle in a separate derivation (so a docs-only change reuses it),
+and `nix/docs-site.nix` copies it to `dist/lab/` after `astro build` and
+before the gates. Pagefind and llms.txt never see it; `check-assets`
+checks its asset URLs. The sidebar entry ("Looks > Design lab") is a
+`link`, so Starlight prefixes it with `base`. `pnpm verify` builds the site
+without the lab, so `/lab/` is a dead link under `pnpm preview`; use the
+Nix build to see both. The lab's own build and gates are in
+[`lab/README.md`](../lab/README.md#hosted-at-lab).
+
 ## The domain
 
 Live at **https://www.scoot.sh/** (2026-10-05): Cloudflare DNS has
