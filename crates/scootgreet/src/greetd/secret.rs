@@ -2,15 +2,14 @@
 //! `post_auth_message_response` with a `response` string.
 //!
 //! Built by hand, never through `serde_json::to_string`, which would leave
-//! the answer in a growing `String` nobody clears. The buffer is sized
-//! exactly before the first byte is written, so it never reallocates (a
-//! reallocation would leave a copy in freed heap), and it is zeroized on
-//! drop. There is no `Debug` or `Display`: nothing can print it.
-//!
-//! The locked, unswappable page the graphical greeter keeps this in comes
-//! with `greet-greetd-client` (`dev/design/scootgreet.md`, Security model).
+//! the answer in a growing `String` nobody clears. [`write_answer_frame`]
+//! takes the answer as bytes and writes into a slice the caller owns, so
+//! the caller decides where the secret lives: today a zeroize-on-drop
+//! buffer ([`AnswerBuf`]), from `greet-greetd-client` a locked page. It
+//! never allocates and never writes past the slice. There is no `Debug` or
+//! `Display` on anything holding an answer.
 
-use zeroize::Zeroizing;
+use zeroize::{Zeroize as _, Zeroizing};
 
 use super::frame::{self, HEADER, MAX_FRAME};
 
@@ -26,52 +25,84 @@ const SUFFIX: &[u8] = br#""}"#;
 /// (`dev/design/shell-apps.md`, the text-entry widget).
 pub const MAX_ANSWER: usize = 1024;
 
-/// An encoded answer frame, header included. Zeroized on drop.
-pub struct AnswerFrame {
-    bytes: Zeroizing<Vec<u8>>,
+/// The room the longest answer's frame needs: every byte a six-byte
+/// `\u00XX` escape, plus the header and the fixed JSON.
+pub const MAX_ANSWER_FRAME: usize = HEADER + PREFIX.len() + 6 * MAX_ANSWER + SUFFIX.len();
+
+const _: () = assert!(MAX_ANSWER_FRAME - HEADER <= MAX_FRAME);
+
+/// Why an answer frame was not written. Carries no part of the answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameError {
+    /// The answer is longer than [`MAX_ANSWER`].
+    TooLong,
+    /// The answer is not UTF-8 (a JSON string must be).
+    NotUtf8,
+    /// `out` is too short for this answer's frame. Nothing was written.
+    NoRoom,
 }
 
-/// An answer longer than [`MAX_ANSWER`]. Carries no part of it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AnswerTooLong;
+/// Writes the frame for `answer` (header included) into the start of
+/// `out`; the frame's length. Refuses before writing anything when the
+/// answer is too long, not UTF-8, or the frame would not fit.
+pub fn write_answer_frame(answer: &[u8], out: &mut [u8]) -> Result<usize, FrameError> {
+    if answer.len() > MAX_ANSWER {
+        return Err(FrameError::TooLong);
+    }
+    if std::str::from_utf8(answer).is_err() {
+        return Err(FrameError::NotUtf8);
+    }
+    let body = PREFIX.len() + frame::escaped_len(answer) + SUFFIX.len();
+    let total = HEADER + body;
+    if total > out.len() {
+        return Err(FrameError::NoRoom);
+    }
+    let len = u32::try_from(body).map_err(|_| FrameError::TooLong)?;
+    out[..HEADER].copy_from_slice(&len.to_ne_bytes());
+    let mut at = HEADER;
+    out[at..at + PREFIX.len()].copy_from_slice(PREFIX);
+    at += PREFIX.len();
+    at += frame::escape_into_slice(answer, &mut out[at..total - SUFFIX.len()])
+        .ok_or(FrameError::NoRoom)?;
+    out[at..at + SUFFIX.len()].copy_from_slice(SUFFIX);
+    at += SUFFIX.len();
+    debug_assert_eq!(at, total);
+    Ok(total)
+}
 
-impl AnswerFrame {
-    /// Encodes `answer` into a fresh, exactly sized buffer.
-    pub fn build(answer: &str) -> Result<Self, AnswerTooLong> {
-        if answer.len() > MAX_ANSWER {
-            return Err(AnswerTooLong);
+/// A zeroize-on-drop buffer for one answer frame at a time: allocated once
+/// at its full size, never resized, wiped after every write.
+pub struct AnswerBuf {
+    bytes: Zeroizing<Vec<u8>>,
+    len: usize,
+}
+
+impl AnswerBuf {
+    pub fn new() -> Self {
+        Self {
+            bytes: Zeroizing::new(vec![0; MAX_ANSWER_FRAME]),
+            len: 0,
         }
-        // At most 6 bytes per input byte: 6 KiB plus the fixed parts, far
-        // inside the frame cap, so `seal` below cannot refuse it.
-        let total = HEADER + PREFIX.len() + frame::escaped_len(answer) + SUFFIX.len();
-        debug_assert!(total - HEADER <= MAX_FRAME);
-        let mut bytes = Zeroizing::new(Vec::with_capacity(total));
-        bytes.extend_from_slice(&[0; HEADER]);
-        bytes.extend_from_slice(PREFIX);
-        frame::escape_into(answer, &mut bytes);
-        bytes.extend_from_slice(SUFFIX);
-        debug_assert_eq!(bytes.len(), total);
-        debug_assert_eq!(bytes.capacity(), total, "the buffer never grew");
-        frame::seal(&mut bytes).map_err(|frame::TooLarge| AnswerTooLong)?;
-        Ok(Self { bytes })
     }
 
-    /// The frame to write to greetd's socket.
-    pub fn as_bytes(&self) -> &[u8] {
-        &self.bytes
+    /// Encodes `answer`, replacing the previous frame; the frame's bytes.
+    pub fn encode(&mut self, answer: &[u8]) -> Result<&[u8], FrameError> {
+        self.wipe();
+        self.len = write_answer_frame(answer, &mut self.bytes)?;
+        Ok(&self.bytes[..self.len])
     }
 
-    /// Overwrites every byte with zero, in place and through `zeroize`'s
-    /// volatile writes, so the compiler cannot drop the stores. The caller
-    /// does this the moment the frame is written; drop does it again.
+    /// Overwrites the whole buffer with zeros through `zeroize`'s volatile
+    /// writes, so the compiler cannot drop the stores. The caller does this
+    /// the moment the frame is written; drop does it again.
     pub fn wipe(&mut self) {
-        use zeroize::Zeroize as _;
         self.bytes.as_mut_slice().zeroize();
+        self.len = 0;
     }
 
-    /// The allocation's capacity, for the tests that pin "never grew".
+    /// The whole buffer, for the tests that read it back after a wipe.
     #[cfg(test)]
-    fn capacity(&self) -> usize {
-        self.bytes.capacity()
+    fn raw(&self) -> &Vec<u8> {
+        &self.bytes
     }
 }

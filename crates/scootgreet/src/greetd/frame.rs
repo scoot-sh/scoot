@@ -218,18 +218,19 @@ fn string_array_into(items: &[String], out: &mut Vec<u8>) {
     out.push(b']');
 }
 
-/// How many bytes [`escape_into`] writes for `text`, so a caller can size a
-/// buffer exactly before writing (the answer frame must never reallocate).
-pub fn escaped_len(text: &str) -> usize {
-    text.bytes().map(escaped_byte_len).sum()
+/// How many bytes [`escape_into`] or [`escape_into_slice`] write for
+/// `text`, so a caller can check the room before writing anything.
+pub fn escaped_len(text: &[u8]) -> usize {
+    text.iter().copied().map(escaped_byte_len).sum()
 }
+
+const HEX: &[u8; 16] = b"0123456789abcdef";
 
 /// Appends `text` as the inside of a JSON string: `"` and `\` escaped,
 /// every control character below U+0020 escaped, and everything else
 /// (multibyte UTF-8 included) copied as is (RFC 8259 §7). Only ASCII bytes
 /// are ever escaped, so working byte by byte never splits a character.
 pub fn escape_into(text: &str, out: &mut Vec<u8>) {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
     for byte in text.bytes() {
         match short_escape(byte) {
             Some(letter) => out.extend_from_slice(&[b'\\', letter]),
@@ -244,6 +245,34 @@ pub fn escape_into(text: &str, out: &mut Vec<u8>) {
             None => out.push(byte),
         }
     }
+}
+
+/// [`escape_into`] into a fixed slice, for the answer frame: the count
+/// written, or `None` (with nothing written) when `out` is too short. The
+/// caller has checked `text` is UTF-8.
+pub fn escape_into_slice(text: &[u8], out: &mut [u8]) -> Option<usize> {
+    if escaped_len(text) > out.len() {
+        return None;
+    }
+    let mut at = 0;
+    for &byte in text {
+        let n = escaped_byte_len(byte);
+        let slot = out.get_mut(at..at + n)?;
+        match short_escape(byte) {
+            Some(letter) => slot.copy_from_slice(&[b'\\', letter]),
+            None if byte < 0x20 => {
+                slot[0] = b'\\';
+                slot[1] = b'u';
+                slot[2] = b'0';
+                slot[3] = b'0';
+                slot[4] = HEX[usize::from(byte >> 4)];
+                slot[5] = HEX[usize::from(byte & 0xf)];
+            }
+            None => slot[0] = byte,
+        }
+        at += n;
+    }
+    Some(at)
 }
 
 fn escaped_byte_len(byte: u8) -> usize {

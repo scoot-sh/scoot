@@ -10,7 +10,7 @@ use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-use support::fake_greetd::{AUTH_ERR, FakeGreetd, Pam, read_frame, write_frame};
+use support::fake_greetd::{AUTH_ERR, FakeGreetd, Pam, WORKER_GONE, read_frame, write_frame};
 
 const BIN: &str = env!("CARGO_BIN_EXE_scootgreet");
 
@@ -121,6 +121,9 @@ fn a_wrong_answer_then_the_right_one_in_the_same_run() {
     );
     let requests = greetd.requests();
     assert_eq!(requests[2]["response"], "wrong");
+    // The cancel after the refusal met greetd's dead worker and was
+    // answered with an error; the run went on, as it must.
+    assert_eq!(greetd.responses()[3]["description"], WORKER_GONE);
     assert_eq!(requests[6]["response"], "right");
     assert!(took >= Duration::from_secs(1), "the retry waited: {took:?}");
     let err = stderr(&output);

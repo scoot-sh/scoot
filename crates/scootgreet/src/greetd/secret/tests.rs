@@ -1,23 +1,24 @@
 use super::*;
 
-fn decoded(frame: &AnswerFrame) -> serde_json::Value {
-    let bytes = frame.as_bytes();
-    let len = frame::body_len(bytes[..HEADER].try_into().expect("header")).expect("in bounds");
-    assert_eq!(bytes.len(), HEADER + len);
-    serde_json::from_slice(&bytes[HEADER..]).expect("valid JSON")
+fn decoded(frame: &[u8]) -> serde_json::Value {
+    let len = frame::body_len(frame[..HEADER].try_into().expect("header")).expect("in bounds");
+    assert_eq!(frame.len(), HEADER + len);
+    serde_json::from_slice(&frame[HEADER..]).expect("valid JSON")
 }
 
 #[test]
 fn the_frame_is_greetds_post_auth_message_response() {
-    let frame = AnswerFrame::build("hunter2").expect("builds");
+    let mut buf = AnswerBuf::new();
+    let frame = buf.encode(b"hunter2").expect("builds");
     assert_eq!(
-        decoded(&frame),
+        decoded(frame),
         serde_json::json!({"type": "post_auth_message_response", "response": "hunter2"})
     );
 }
 
 #[test]
 fn every_hard_answer_round_trips() {
+    let mut buf = AnswerBuf::new();
     for answer in [
         "",
         "\"",
@@ -29,38 +30,76 @@ fn every_hard_answer_round_trips() {
         "ends with backslash\\",
         " spaces  ",
     ] {
-        let frame = AnswerFrame::build(answer).expect("builds");
-        assert_eq!(decoded(&frame)["response"], answer, "{answer:?}");
+        let frame = buf.encode(answer.as_bytes()).expect("builds");
+        assert_eq!(decoded(frame)["response"], answer, "{answer:?}");
     }
 }
 
 #[test]
-fn the_buffer_is_sized_exactly_and_never_grows() {
-    for answer in ["", "x", "\"\\", "\u{1}\u{1}\u{1}", "ü"] {
-        let frame = AnswerFrame::build(answer).expect("builds");
-        assert_eq!(frame.capacity(), frame.as_bytes().len(), "{answer:?}");
-    }
-    // The worst case: every byte a six-byte escape, at the cap.
+fn the_worst_case_fits_the_fixed_buffer() {
     let worst = "\u{1}".repeat(MAX_ANSWER);
-    let frame = AnswerFrame::build(&worst).expect("builds at the cap");
-    assert_eq!(frame.capacity(), frame.as_bytes().len());
-    assert_eq!(decoded(&frame)["response"], worst.as_str());
+    let mut buf = AnswerBuf::new();
+    let pointer = buf.raw().as_ptr();
+    let frame = buf.encode(worst.as_bytes()).expect("builds at the cap");
+    assert_eq!(frame.len(), MAX_ANSWER_FRAME);
+    assert_eq!(decoded(frame)["response"], worst.as_str());
+    assert_eq!(buf.raw().as_ptr(), pointer, "never reallocated");
+    assert_eq!(buf.raw().len(), MAX_ANSWER_FRAME, "never resized");
 }
 
 #[test]
-fn an_answer_past_the_cap_is_refused() {
-    let at = "x".repeat(MAX_ANSWER);
-    assert!(AnswerFrame::build(&at).is_ok());
-    let over = "x".repeat(MAX_ANSWER + 1);
-    assert!(matches!(AnswerFrame::build(&over), Err(AnswerTooLong)));
+fn refusals_write_nothing() {
+    let mut out = [0xaau8; 64];
+    assert_eq!(
+        write_answer_frame(&[b'x'; MAX_ANSWER + 1], &mut out),
+        Err(FrameError::TooLong)
+    );
+    assert_eq!(
+        write_answer_frame(b"s3cret\xff", &mut out),
+        Err(FrameError::NotUtf8)
+    );
+    // 50 bytes of fixed JSON plus 40 of answer do not fit in 64.
+    assert_eq!(
+        write_answer_frame(&[b'y'; 40], &mut out),
+        Err(FrameError::NoRoom)
+    );
+    assert!(out.iter().all(|&b| b == 0xaa), "the slice is untouched");
+}
+
+#[test]
+fn a_frame_that_exactly_fits_is_written() {
+    let need = HEADER + PREFIX.len() + 2 + SUFFIX.len();
+    let mut out = vec![0u8; need];
+    assert_eq!(write_answer_frame(b"\"", &mut out), Ok(need));
+    assert_eq!(decoded(&out)["response"], "\"");
+    let mut short = vec![0u8; need - 1];
+    assert_eq!(
+        write_answer_frame(b"\"", &mut short),
+        Err(FrameError::NoRoom)
+    );
+}
+
+#[test]
+fn a_caller_slice_can_hold_the_frame_anywhere() {
+    // The next ticket writes into a locked page: any `&mut [u8]` works.
+    let mut page = [0u8; 4096];
+    let len = write_answer_frame(b"pw", &mut page[..]).expect("fits");
+    assert_eq!(decoded(&page[..len])["response"], "pw");
 }
 
 #[test]
 fn wipe_leaves_only_zeros_in_the_buffer() {
-    let mut frame = AnswerFrame::build("correct horse battery staple").expect("builds");
-    let len = frame.as_bytes().len();
-    frame.wipe();
-    let after = frame.as_bytes();
-    assert_eq!(after.len(), len, "the same bytes, read back after the wipe");
-    assert!(after.iter().all(|&byte| byte == 0), "{after:?}");
+    let mut buf = AnswerBuf::new();
+    buf.encode(b"correct horse battery staple").expect("builds");
+    buf.wipe();
+    assert_eq!(buf.raw().len(), MAX_ANSWER_FRAME);
+    assert!(buf.raw().iter().all(|&byte| byte == 0));
+}
+
+#[test]
+fn a_shorter_answer_leaves_nothing_of_a_longer_one() {
+    let mut buf = AnswerBuf::new();
+    buf.encode(b"a-much-longer-first-answer").expect("builds");
+    let len = buf.encode(b"pw").expect("builds").len();
+    assert!(buf.raw()[len..].iter().all(|&byte| byte == 0));
 }

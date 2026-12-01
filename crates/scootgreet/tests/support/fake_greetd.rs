@@ -4,6 +4,10 @@
 //! `session/interface.rs`), not as the man page or `greetd_ipc`'s docs
 //! describe it:
 //!
+//! - after an authentication failure the session worker has exited, so a
+//!   `cancel_session` drops the session (`context.rs:224-230` takes it
+//!   first) and then answers `error`, "unable to send message: Connection
+//!   refused (os error 111)": measured on a real greetd 0.10.3;
 //! - a session under configuration (`configuring`) survives an EOF on the
 //!   connection that created it (`server.rs:73` returns without a cancel);
 //! - after an error, the session's last message is cached and returned to
@@ -46,6 +50,9 @@ pub enum Pam {
 /// (`pam/mod.rs:21-33`, through `error.rs:36-40`).
 pub const AUTH_ERR: &str = "pam_authenticate: AUTH_ERR";
 
+/// What greetd answers a cancel whose session worker has exited.
+pub const WORKER_GONE: &str = "unable to send message: Connection refused (os error 111)";
+
 #[derive(Debug)]
 struct Session {
     user: String,
@@ -70,6 +77,8 @@ struct Context {
     scheduled: Option<Scheduled>,
     /// Every request decoded, in order, across connections.
     requests: Vec<Value>,
+    /// Every response sent, in the same order.
+    responses: Vec<Value>,
     connections: usize,
     /// Answer the next request of this type with a length header over any
     /// sane cap, then stop reading (a hostile or broken server).
@@ -143,6 +152,10 @@ impl FakeGreetd {
         self.lock().requests.clone()
     }
 
+    pub fn responses(&self) -> Vec<Value> {
+        self.lock().responses.clone()
+    }
+
     pub fn request_types(&self) -> Vec<String> {
         self.requests()
             .iter()
@@ -185,7 +198,11 @@ fn serve(context: &Mutex<Context>, mut stream: UnixStream) {
         let response = {
             let mut context = lock();
             context.requests.push(request.clone());
-            handle(&mut context, &request)
+            let response = handle(&mut context, &request);
+            if let Some(response) = &response {
+                context.responses.push(response.clone());
+            }
+            response
         };
         let hostile = {
             let mut context = lock();
@@ -286,10 +303,12 @@ fn handle(context: &mut Context, request: &Value) -> Option<Value> {
             });
             json!({"type": "success"})
         }
-        "cancel_session" => {
-            context.configuring = None;
-            json!({"type": "success"})
-        }
+        "cancel_session" => match context.configuring.take() {
+            // The worker exits after a failure; telling it fails, but the
+            // session is already dropped.
+            Some(session) if session.failed.is_some() => error("error", WORKER_GONE),
+            _ => json!({"type": "success"}),
+        },
         _ => return None,
     })
 }

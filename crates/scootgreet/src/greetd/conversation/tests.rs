@@ -228,20 +228,6 @@ fn a_fatal_error_cancels_then_fails_with_greetds_text() {
     let now = Instant::now();
     let mut c = Conversation::new(login());
     c.begin(now);
-    assert_eq!(
-        step(c.on_response(
-            &error(ErrorType::Error, "a session is already being configured"),
-            now
-        )),
-        Step::Failed(
-            "CancelFailed(\"a session is already being configured\")".into(),
-            false
-        ),
-        "an error in answer to the first cancel means the cancel failed"
-    );
-
-    let mut c = Conversation::new(login());
-    c.begin(now);
     c.on_response(&success(), now);
     assert_eq!(
         step(c.on_response(&error(ErrorType::Error, "user not found"), now)),
@@ -250,6 +236,68 @@ fn a_fatal_error_cancels_then_fails_with_greetds_text() {
     assert_eq!(
         step(c.on_response(&success(), now)),
         Step::Failed("Greetd(\"user not found\")".into(), true)
+    );
+}
+
+/// What a real greetd 0.10.3 does: after an `auth_error` the session
+/// worker has exited, so the cancel that follows comes back as an error,
+/// with the session dropped anyway. The retry goes on.
+#[test]
+fn a_cancel_answered_with_an_error_still_counts_as_cancelled() {
+    let refused = error(
+        ErrorType::Error,
+        "unable to send message: Connection refused (os error 111)",
+    );
+    let t0 = Instant::now();
+    let mut c = Conversation::new(login());
+    c.begin(t0);
+    c.on_response(&success(), t0);
+    c.on_response(&prompt(MessageKind::Secret, "Password: "), t0);
+    c.answer_sent();
+    assert_eq!(
+        step(c.on_response(
+            &error(ErrorType::AuthError, "pam_authenticate: AUTH_ERR"),
+            t0
+        )),
+        Step::Cancel
+    );
+    assert_eq!(
+        step(c.on_response(&refused, t0)),
+        Step::Rejected("pam_authenticate: AUTH_ERR".into()),
+        "greetd's own description, not the cancel's"
+    );
+    let t1 = t0 + RETRY_BASE;
+    assert_eq!(step(c.begin(t1)), Step::Cancel);
+    assert_eq!(
+        step(c.on_response(&refused, t1)),
+        Step::Create("alice".into())
+    );
+}
+
+#[test]
+fn a_cancel_greetd_truly_refuses_still_ends_the_login() {
+    // If a cancel error ever meant "still configured", the create after it
+    // fails, and that error ends the login: no loop.
+    let now = Instant::now();
+    let mut c = Conversation::new(login());
+    c.begin(now);
+    assert_eq!(
+        step(c.on_response(&error(ErrorType::Error, "nope"), now)),
+        Step::Create("alice".into())
+    );
+    assert_eq!(
+        step(c.on_response(
+            &error(ErrorType::Error, "a session is already being configured"),
+            now
+        )),
+        Step::Cancel
+    );
+    assert_eq!(
+        step(c.on_response(&error(ErrorType::Error, "nope"), now)),
+        Step::Failed(
+            "Greetd(\"a session is already being configured\")".into(),
+            true
+        )
     );
 }
 
@@ -463,9 +511,13 @@ fn drive_checked(responses: &[usize], table: &[Response]) -> bool {
 fn check_before_send(what: Sent, sent: &[(Sent, Option<usize>)], table: &[Response]) {
     let last = sent.last().copied();
     match what {
-        // Before every create_session: a cancel that greetd confirmed.
+        // Before every create_session: a cancel greetd answered (an error
+        // counts: greetd 0.10.3 drops the session before reporting it).
         Sent::Create => assert!(
-            matches!(last, Some((Sent::Cancel, Some(i))) if table[i] == Response::Success),
+            matches!(
+                last,
+                Some((Sent::Cancel, Some(i))) if !matches!(table[i], Response::AuthMessage { .. })
+            ),
             "create without a confirmed cancel: {sent:?}"
         ),
         // start_session only after success to create, an answer or an ack.

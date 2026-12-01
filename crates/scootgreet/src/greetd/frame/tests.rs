@@ -80,9 +80,20 @@ fn escaping_round_trips_every_hard_string() {
         escape_into(text, &mut out);
         assert_eq!(
             out.len(),
-            escaped_len(text),
+            escaped_len(text.as_bytes()),
             "{text:?}: the length is exact"
         );
+        let mut fixed = vec![0u8; out.len()];
+        assert_eq!(
+            escape_into_slice(text.as_bytes(), &mut fixed),
+            Some(out.len())
+        );
+        assert_eq!(fixed, out, "{text:?}: both escapers agree");
+        if !out.is_empty() {
+            let mut short = vec![0u8; out.len() - 1];
+            assert_eq!(escape_into_slice(text.as_bytes(), &mut short), None);
+            assert!(short.iter().all(|&b| b == 0), "nothing written");
+        }
         let mut quoted = vec![b'"'];
         quoted.extend_from_slice(&out);
         quoted.push(b'"');

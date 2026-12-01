@@ -13,7 +13,10 @@
 //! `cancel_session` before every `create_session` (which covers the first
 //! one after a connect or a reconnect) and after every `error` response.
 //! Cancelling with nothing pending is a no-op returning `success`
-//! (`context.rs:224-230`).
+//! (`context.rs:224-230`). A cancel answered with an `error` still counts:
+//! greetd drops the session before it reports failing to tell the session's
+//! worker, which after an `auth_error` has already exited (see
+//! `on_cancelled`).
 //!
 //! **The start invariant.** `start_session` is sent from one place only:
 //! the `success` that ends authentication (the answer to `create_session`
@@ -116,8 +119,6 @@ pub enum Reason<'a> {
     Greetd(&'a str),
     /// `start_session` failed. greetd's description.
     StartFailed(&'a str),
-    /// `cancel_session` itself failed. greetd's description.
-    CancelFailed(&'a str),
     /// A response that does not fit the conversation (an unknown message
     /// kind, a prompt after `start_session`, a response with nothing
     /// asked).
@@ -327,14 +328,17 @@ impl Conversation {
 
     fn on_cancelled<'a>(&'a mut self, after: AfterCancel, response: &'a Response) -> Next<'a> {
         match response {
-            Response::Success => {}
-            Response::Error { description, .. } => {
-                self.state = State::Failed;
-                return Next::Failed(Failure {
-                    reason: Reason::CancelFailed(description),
-                    cancelled: false,
-                });
-            }
+            // An error counts as cancelled too. greetd 0.10.3 drops the
+            // configuring session before it tells its worker
+            // (`context.rs:224-230`: `configuring.take()`, then the send),
+            // and after an `auth_error` that worker has already exited, so
+            // the send fails ("unable to send message: Connection refused")
+            // with the session gone either way. Measured on a real greetd
+            // 0.10.3: treating it as fatal ended every wrong-then-right
+            // login. A future greetd that refuses a cancel outright is still
+            // caught: the `create_session` after it fails, and that error
+            // ends the login.
+            Response::Success | Response::Error { .. } => {}
             Response::AuthMessage { .. } => {
                 self.state = State::Failed;
                 return Next::Failed(Failure {

@@ -15,12 +15,12 @@ use std::os::fd::AsFd as _;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use crate::answers::{self, Answers};
+use crate::answers::Answers;
 use crate::cli::LoginArgs;
 use crate::greetd::client::{self, Client};
 use crate::greetd::conversation::{Conversation, Failure, Login, Next, Reason};
 use crate::greetd::frame::Request;
-use crate::greetd::secret::AnswerFrame;
+use crate::greetd::secret::{AnswerBuf, FrameError};
 use crate::session;
 
 #[cfg(test)]
@@ -184,6 +184,8 @@ pub fn drive<S: Read + Write, R: Read>(
     err: &mut impl Write,
 ) -> Result<(), Failed> {
     let mut response;
+    // One frame buffer for the run, wiped after every answer.
+    let mut frame = AnswerBuf::new();
     let mut next = conversation.begin(clock.now());
     loop {
         match next {
@@ -207,7 +209,7 @@ pub fn drive<S: Read + Write, R: Read>(
             Next::Ask { echo, prompt } => {
                 let kind = if echo { "visible" } else { "secret" };
                 let _ = writeln!(err, "scootgreet: {kind} prompt: {}", clean(prompt));
-                match answer(client, answers) {
+                match answer(client, answers, &mut frame) {
                     Ok(()) => next = conversation.answer_sent(),
                     Err(why) => {
                         let _ = writeln!(err, "scootgreet: {why}");
@@ -250,19 +252,22 @@ pub fn drive<S: Read + Write, R: Read>(
 fn answer<S: Read + Write, R: Read>(
     client: &mut Client<S>,
     answers: &mut Answers<R>,
+    frame: &mut AnswerBuf,
 ) -> Result<(), String> {
-    let built = match answers.next_answer() {
-        Ok(Some(answer)) => AnswerFrame::build(answer),
+    let encoded = match answers.next_answer() {
+        Ok(Some(answer)) => frame
+            .encode(answer.as_bytes())
+            .map(|bytes| client.send_raw(bytes)),
         Ok(None) => return Err("no answer left for the prompt".to_owned()),
-        Err(answers::Error::Io(error)) => return Err(format!("reading answers: {error}")),
         Err(error) => return Err(error.to_string()),
     };
     answers.wipe();
-    let mut frame = built.map_err(|_| "an answer is too long".to_owned())?;
-    let sent = client.send_raw(frame.as_bytes());
     frame.wipe();
-    drop(frame);
-    sent.map_err(|error| error.to_string())
+    match encoded {
+        Ok(sent) => sent.map_err(|error| error.to_string()),
+        Err(FrameError::TooLong | FrameError::NoRoom) => Err("an answer is too long".to_owned()),
+        Err(FrameError::NotUtf8) => Err("an answer is not valid UTF-8".to_owned()),
+    }
 }
 
 fn broken(err: &mut impl Write, error: &client::Error) -> Failed {
@@ -279,9 +284,6 @@ fn report(err: &mut impl Write, failure: Failure<'_>) {
                 "scootgreet: greetd could not start the session: {}",
                 clean(text)
             )
-        }
-        Reason::CancelFailed(text) => {
-            writeln!(err, "scootgreet: greetd refused to cancel: {}", clean(text))
         }
         Reason::Protocol(why) => writeln!(err, "scootgreet: greetd protocol error: {why}"),
         Reason::Aborted => writeln!(err, "scootgreet: login abandoned"),
