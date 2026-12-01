@@ -63,7 +63,7 @@ mode = "fill"
 fill = "#16161f"
 transition = "bloom"
 duration-ms = 1200
-position = "0.7,0.3"
+position = "0.7,0.24"
 glow = "#7da6ff"
 
 [night]
