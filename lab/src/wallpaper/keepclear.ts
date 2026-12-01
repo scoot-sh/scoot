@@ -172,7 +172,8 @@ function oneWindow(comp: Composition): { one: DefaultLayout | null; cover: Cover
  *   more whose box reaches into the bar band (to barBottom plus `margin`
  *   of the height), unless `keepClear.bar` is false;
  * - a warning for each subject whose body the one-window layout mostly
- *   covers (the critique's own check: under half its width shows).
+ *   covers (the critique's own check: under half its width shows), except
+ *   a counterweight (its x mirrors the subject).
  */
 export function keepClearRules(layers: readonly Params[], comp: Composition, opts: KeepClear): KeepClearResult {
   const errors: KeepClearResult["errors"] = []
@@ -189,7 +190,8 @@ export function keepClearRules(layers: readonly Params[], comp: Composition, opt
         at: `layers[${i}]`,
         message: `the ${l.type} reaches up to y ${px(b.y0)}, into the bar band (above y ${px(band)}${opts.margin > 0 ? `, the bar plus a ${opts.margin} margin` : ""}): move it down, make it smaller${typeof l.opacity === "number" ? ` or fainter (opacity under ${KEEP_CLEAR.opacity})` : ""}, or set keepClear.bar to false`,
       })
-    if (cover && PRIMITIVE_BY_TYPE.get(l.type as string)?.subject) {
+    // A counterweight (x mirrors the subject) sits opposite the subject by design: no warning.
+    if (cover && PRIMITIVE_BY_TYPE.get(l.type as string)?.subject && !isMirror(l.x)) {
       const s = subjectShown({ x: b.cx, y: b.cy, half: b.half }, cover)
       if (!s.visible && s.covered_by === "window")
         warnings.push({
