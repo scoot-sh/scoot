@@ -26,7 +26,7 @@ every password.
 
 On NixOS:
 
-```nix
+```nix title="configuration.nix"
 security.pam.services.scootlock = { };
 ```
 
@@ -106,8 +106,11 @@ login screen. With no look, the built-in colors are afterglow's.
 
 PAM has no `scootlock` service, or the service does not check passwords
 the way your login does. Add it as in [Set up PAM first](#set-up-pam-first).
-Check what PAM logs with `journalctl -t scootlock` or
-`journalctl _COMM=unix_chkpwd`.
+PAM's own messages are in the journal:
+
+```sh
+journalctl -b --since -10min | grep -i pam
+```
 
 > **Symptom:** "A PAM module asked for something scootlock cannot answer".
 
