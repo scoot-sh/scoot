@@ -205,11 +205,11 @@ async function closeBrowser(browser) {
 const MAX_MS = 60_000
 /**
  * The default buffer budget per job, in MB (10^6 bytes). The largest a valid
- * spec can reach at 4K (two GL layers, the LIMITS.gl cap) is about 564 MB
- * (estimateBytes), so every scene passes at every size up to 4K and an 8K
- * GL bake is refused.
+ * spec can reach at 4K (three full-size GL layers, the LIMITS.gl cap) is
+ * about 796 MB (estimateBytes), so every scene passes at every size up to 4K
+ * and an 8K GL bake is refused.
  */
-const MAX_MB = 768
+const MAX_MB = 1024
 /** The samples of the GL canvas's multisampled buffer (antialias: true; Chromium takes 4). */
 const MSAA_SAMPLES = 4
 
@@ -254,8 +254,8 @@ function bakeLimits(args) {
  * counted per GL job although the page reuses one renderer. So a one-layer
  * scene is estimated low (at 4K about 332 MB against about 465 MB) and a
  * two-layer one about even (the extra color buffer and the missing depth
- * buffer are the same size). MAX_MB leaves headroom over the two-layer 4K
- * worst case either way.
+ * buffer are the same size), and a three-layer one high by one color
+ * buffer. MAX_MB leaves headroom over the three-layer 4K worst case either way.
  */
 function estimateBytes(w, h, glJobs, samples = MSAA_SAMPLES) {
   let bytes = w * h * 4 * 3

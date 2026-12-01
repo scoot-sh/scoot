@@ -47,7 +47,7 @@ import type { GlJob } from "./gl/jobs.ts"
 import { GL_PRIMITIVES } from "./gl/prims.ts"
 import { FILTER_PRIMITIVES } from "./filters.ts"
 import { STYLE_PRIMITIVES } from "./styles.ts"
-import type { NamedAnchor, Pos } from "./anchors.ts"
+import type { NamedAnchor, Pos, SUN_ANCHOR } from "./anchors.ts"
 import { SCENE3D_PRIMITIVE } from "./gl/scene3d/prim.ts"
 import { SKYLINE } from "./places/skyline.ts"
 
@@ -73,12 +73,14 @@ export function holds(when: When, p: Params, defaults?: Record<string, ParamDef>
 }
 
 export type ParamDef = (
-  | { kind: "number"; min: number; max: number; default: number; help: string }
+  /** `steps`: the only values taken (min and max are the first and last). */
+  | { kind: "number"; min: number; max: number; default: number; help: string; steps?: readonly number[] }
   | { kind: "int"; min: number; max: number; default: number; help: string }
   | { kind: "enum"; options: readonly string[]; default: string; help: string }
   | { kind: "bool"; default: boolean; help: string }
   | { kind: "color"; default: ColorRef | "none"; optional?: boolean; help: string }
-  | { kind: "pos"; axis: "x" | "y"; default: Pos; help: string }
+  /** `sun`: the `sun` anchor (anchors.ts SUN_ANCHOR) is allowed too. */
+  | { kind: "pos"; axis: "x" | "y"; default: Pos | typeof SUN_ANCHOR; help: string; sun?: boolean }
   /** A point: [x, y], each a position on its axis. */
   | { kind: "point"; default: [Pos, Pos]; help: string }
   | { kind: "stops"; min: number; max: number; default: [number, ColorRef][]; help: string }

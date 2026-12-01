@@ -76,7 +76,7 @@ function view(p: Params, ctx: LayerContext): { m: SceneModel; v: ReturnType<type
 
 export const SCENE3D_PRIMITIVE: Primitive = {
   type: "scene3d",
-  help: `A lit 3D still in one WebGL bitmap: a camera (perspective or ortho) trucked so the subject prop lands on \`anchor\`, a room (desk, wall, floor, a window whose clear glass shows the layers drawn before this one: the scene's own sky), props from the registry (nodes: kind, at, yaw, params, roles), one key light with a soft shadow, the window's fill, hemisphere ambient, baked contact AO, poster bands and split-tone warmth. Exports its props' screen points as anchors for every layer (x: "prop:turntable.spindle", "set:window"). Caps: ${SCENE3D_LIMITS.nodes} nodes, ${SCENE3D_LIMITS.tris} triangles, ${SCENE3D_LIMITS.proxies} AO proxies; no prop may reach the top ${Math.round(SCENE3D_LIMITS.band * 100)}% (the bar band). At most 2 GL layers.`,
+  help: `A lit 3D still in one WebGL bitmap: a camera (perspective or ortho) trucked so the subject prop lands on \`anchor\`, a room (desk, wall, floor, a window whose clear glass shows the layers drawn before this one: the scene's own sky), props from the registry (nodes: kind, at, yaw, params, roles), one key light with a soft shadow, the window's fill, hemisphere ambient, baked contact AO, poster bands and split-tone warmth. Exports its props' screen points as anchors for every layer (x: "prop:turntable.spindle", "set:window"). Caps: ${SCENE3D_LIMITS.nodes} nodes, ${SCENE3D_LIMITS.tris} triangles, ${SCENE3D_LIMITS.proxies} AO proxies; no prop may reach the top ${Math.round(SCENE3D_LIMITS.band * 100)}% (the bar band). At most 3 GL layers.`,
   cost: "expensive",
   gl: true,
   subjectComputed: true,

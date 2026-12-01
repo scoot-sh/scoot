@@ -14,6 +14,15 @@ export type Anchor = (typeof ANCHORS)[number]
 
 export const isAnchor = (v: unknown): v is Anchor => typeof v === "string" && (ANCHORS as readonly string[]).includes(v)
 
+/**
+ * One more anchor, taken only by params marked `sun` (a shader's sunX and
+ * sunY; spec.ts): the scene's sun. render.ts resolves it (sunLayer) and
+ * passes the point to resolvePos. It is not in ANCHORS, so no other layer
+ * can name it, and a sun layer's own position never resolves through it.
+ */
+export const SUN_ANCHOR = "sun"
+export const SUN_ANCHOR_HELP = "the scene's first sun, crescent or sun emblem layer, at that layer's own position (else where a default sun stands: the focus, 12% of the height above the horizon)"
+
 /** What each anchor is, for the catalog an agent reads. */
 export const ANCHOR_HELP: Record<Anchor, string> = {
   focus: "the middle of the third the scene's composition names (right unless composition says left or center), at least 120 px below the bar",
@@ -132,21 +141,25 @@ export const MIRROR_SCALE = { min: 0, max: 1, default: 1 } as const
  * subject sits at (keepclear.ts subjectPoint), for a mirrored position;
  * without one a mirror resolves to the canvas center. `named` holds the
  * points the scene's scene3d layers export (prop:<id>, set:window), in
- * design px; a name it lacks resolves to the canvas center. Anything
- * malformed (the validator refuses it first) resolves to the canvas center
- * rather than NaN.
+ * design px; a name it lacks resolves to the canvas center. `sun` is the
+ * sun anchor's point (render.ts sunLayer); without one it resolves to the
+ * canvas center. Anything malformed (the validator refuses it first)
+ * resolves to the canvas center rather than NaN.
  */
-export function resolvePos(v: unknown, axis: "x" | "y", comp: Composition, subject: { x: number; y: number } | null = null, named?: ReadonlyMap<string, [number, number]>): number {
+export function resolvePos(v: unknown, axis: "x" | "y", comp: Composition, subject: { x: number; y: number } | null = null, named?: ReadonlyMap<string, [number, number]>, sun: { x: number; y: number } | null = null): number {
   const span = axis === "x" ? comp.W : comp.H
   const exported = (n: NamedAnchor) => named?.get(n)?.[axis === "x" ? 0 : 1] ?? span / 2
   if (typeof v === "number") return Number.isFinite(v) ? v * span : span / 2
   if (isAnchor(v)) return anchorPoint(v, comp)[axis]
   if (isNamed(v)) return exported(v)
+  // The sun anchor (SUN_ANCHOR): without its point (a caller that has none), the canvas center.
+  if (v === SUN_ANCHOR) return sun ? sun[axis] : span / 2
   if (v && typeof v === "object") {
     const o = v as { at?: unknown; d?: unknown; mirror?: unknown; scale?: unknown }
     const d = (typeof o.d === "number" && Number.isFinite(o.d) ? o.d : 0) * span
     if (isAnchor(o.at)) return anchorPoint(o.at, comp)[axis] + d
     if (isNamed(o.at)) return exported(o.at) + d
+    if (o.at === SUN_ANCHOR) return (sun ? sun[axis] : span / 2) + d
     if (o.mirror === "subject") {
       const c = span / 2
       if (!subject) return c

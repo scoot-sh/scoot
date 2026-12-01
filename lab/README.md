@@ -44,7 +44,7 @@ node scripts/verify-bakes.cjs [name ...] [--write]
                   # 60000, at most 2147483647): a job
                   # (one scene at one size) still running after N ms kills the
                   # browser and fails the run, naming the scene; and --max-mb N
-                  # (default 768): a scene whose page buffers at that size are
+                  # (default 1024): a scene whose page buffers at that size are
                   # estimated over N MB is refused before it draws (every valid
                   # scene passes up to 4K). The manifest records the estimate
                   # and the page's JS heap peak under `memory`
@@ -453,7 +453,7 @@ side the first window leaves open still has something to look at.
 ```
 
 Limits keep a spec from stalling the page: at most 24 layers, 12 blurred
-layers, 2 water layers, 2 WebGL layers and 3 filter layers (duotone,
+layers, 2 water layers, 3 WebGL layers and 3 filter layers (duotone,
 pixelate, outline), an estimated 40,000 elements, and a raster cost
 of 8.5 full-canvas filter passes (one Gaussian blur over the whole 1920x1080
 canvas is one pass; eight canvas-sized blurs fit). Every layer costs what it
@@ -685,17 +685,62 @@ change. A 3D layer calls the solver where it builds its GL job (its
 `render` in `gl/prims.ts`), with the anchor's design-px point from
 `resolvePos` in [`src/wallpaper/anchors.ts`](src/wallpaper/anchors.ts).
 
-At most 2 GL layers per scene. Each costs, in the raster budget's
+Every `shader` layer also takes these:
+
+- **`blend`**: `normal` (the default) paints over the layers behind.
+  `add` adds the layer's light to them instead: its dark parts change
+  nothing and its bright parts brighten what is behind (aurora, glints, a
+  glow). An `add` layer over a bright sky clips to white; lower its
+  `opacity`. A `shadowed` layer cannot follow an `add` layer: the shadow
+  takes that layer out of the scene to filter it, so its light would be
+  painted instead of added, and the validator refuses it. A water mirror
+  and the filter layers (duotone, pixelate, outline) take everything below
+  them, so an `add` layer keeps adding there.
+- **`resolution`**: `1` (the default), `0.5` or `0.25`. The layer draws
+  at that share of the output's width and height, and the scene stretches
+  it smoothly over the output. Use it for soft fields such as clouds,
+  mist and smoke: the draw costs resolution squared, so `0.5` costs a
+  quarter. Fine detail and `contours` lines go soft. Positions, `scale`
+  and `feather` keep their meaning, so the field keeps its shape.
+- **`sunX`, `sunY`**: where a program that lights its field takes its
+  light from. The default, `"sun"`, is the scene's first `sun`,
+  `crescent` or `emblem` with `kind: "sun"`, wherever it is in the list,
+  so the light lines up with the disc drawn. With none, it is where a default `sun` would
+  stand: the focus, 12% of the canvas height above the horizon. Any
+  position works, and `{ "at": "sun", "d": 0.05 }` offsets from the sun
+  (only these two params take the `sun` anchor, which sits beside the
+  composition anchors in [`src/wallpaper/anchors.ts`](src/wallpaper/anchors.ts)). None of the current
+  programs reads it yet.
+
+A program writes either opaque color inside its band, as the current
+programs do, or a density: premultiplied color with its own coverage, so its
+thin parts let the layers behind show through (a mist between two
+`ridges` layers). A new program declares which in
+[`src/wallpaper/gl/programs.ts`](src/wallpaper/gl/programs.ts)
+(`vec3 shade(vec2 p)` for color, `vec4 shadeA(vec2 p)` for density). It
+can read the sun and the scene's horizon in design px (`uSun`,
+`uHorizon`), and the prelude's `gnoiseD` and `fbmD`, which return the
+noise's value and its gradient for normals and lighting without a second
+sample, for about the cost of one evaluation.
+`scripts/gl-determinism.cjs` checks both gradients against finite
+differences, and that a density program's pixels stay valid
+premultiplied.
+
+At most 3 GL layers per scene. Each costs, in the raster budget's
 full-canvas passes: 1.4 for its bitmap (sizing the GL canvas, the readback
 that forces the draw, painting it over the canvas), plus its draw. A shader
 costs 0.22 per noise evaluation per pixel: its program's fixed shading
 (warp 9, contours 10, mesh 6 evaluations) over the canvas and its octaves
 (3 evaluations each for warp and contours, 2 for mesh) over the band it
 covers, so a full-canvas warp at 6 octaves costs 7.5 and leaves room for
-little else. `grooves` draws only its disc's box (2`r` by 2`r`(1 - `tilt`),
-cut to the band) and costs 8 evaluations over that box, nothing for
-octaves: a disc at `r` 200 costs 1.54 with its bitmap, the largest (`r`
-600) 2.5. A terrain costs 2 for its raster plus
+little else. At `resolution` 0.5 the draw costs a quarter of that (the
+same warp costs 3.1) and at 0.25 a sixteenth (2.0); the bitmap's 1.4
+stays. `blend: "add"` costs 0.65 more. Three GL layers fit the budget only
+when most of them are small or drawn below full resolution. `grooves`
+draws only its disc's box (2`r` by 2`r`(1 - `tilt`), cut to the band) and
+costs 8 evaluations over that box, nothing for octaves: a disc at `r` 200
+costs 1.54 with its bitmap, the largest (`r` 600) 2.5. A terrain costs 2
+for its raster plus
 3.2e-5 per vertex and 5e-7 per vertex and noise evaluation (mountains
 and mesas: one per octave, twice with ridged noise; dunes: octaves plus 2;
 snowfield: one per octave),
@@ -725,6 +770,11 @@ renderer, which is how a box with no GPU runs it; on a GPU the same draws
 take a few milliseconds. A program's first draw in a page session also
 compiles it (0.1 to 0.4 s on SwiftShader), outside the estimate and the
 ceiling.
+
+A layer drawn below full resolution is dithered at its own resolution,
+and the stretch smooths that dither away. The scene's `grain` then
+dithers the output. Keep `grain` above 0 for a soft gradient drawn at
+`resolution` 0.25, or it can band.
 
 The bitmaps are drawn before the raster and count toward the 2 s ceiling.
 They are kept in memory by job (the layer's resolved params, colors, seed

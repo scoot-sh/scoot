@@ -176,11 +176,11 @@ describe("the disc's scissor box", () => {
 describe("the grooves program", () => {
   const src = fragmentSource("grooves")
   it("reads derivatives (every pixel shaded, the coverage its own) and measures one px by rho's gradient length", () => {
-    expect(src).toMatch(/^#define DERIVATIVES\n#define ALPHA\n/)
+    expect(src).toMatch(/^#define DERIVATIVES\n#define DENSITY\n/)
     expect(src).toContain("length(vec2(dFdx(rho), dFdy(rho)))")
     expect(src).not.toMatch(/fwidth\(rho\)/)
     // Other programs are untouched by the coverage path.
-    expect(fragmentSource("warp")).not.toContain("#define ALPHA")
+    expect(fragmentSource("warp")).not.toContain("#define DENSITY")
   })
   it("fades its grooves to their mean between a 4 and a 2 px pitch", () => {
     expect(src).toContain("1.0 - smoothstep(0.25, 0.5, aa * uGrooves)")

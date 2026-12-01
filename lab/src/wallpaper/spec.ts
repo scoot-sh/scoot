@@ -21,7 +21,7 @@ import { clip } from "../clip.ts"
 import { COST } from "./cost.ts"
 import { PROGRAM_EVALS, PROGRAM_HELP, PROGRAM_PARAMS, PROGRAMS } from "./gl/programs.ts"
 import { TERRAIN_LIGHT_HELP } from "./gl/light.ts"
-import { ANCHOR_HELP, ANCHORS, MIRROR_SCALE, NAMED, isAnchor, isNamed, resolvePos } from "./anchors.ts"
+import { ANCHOR_HELP, ANCHORS, MIRROR_SCALE, NAMED, SUN_ANCHOR, SUN_ANCHOR_HELP, isAnchor, isNamed, resolvePos } from "./anchors.ts"
 import { BOXED, KEEP_CLEAR, isMirror, keepClearRules, subjectIndex, subjectPoint, type KeepClear } from "./keepclear.ts"
 import { composition, defaultGeometry, exportedAnchors } from "./render.ts"
 import { TERRAIN_SHAPE_HELP } from "./gl/shapes.ts"
@@ -47,8 +47,12 @@ export const LIMITS = {
   filtered: 12,
   /** Water layers: each one with a mirror copies every layer before it. */
   water: 2,
-  /** WebGL layers (shader, terrain3d, scene3d): each draws a bitmap the size of the output. */
-  gl: 2,
+  /**
+   * WebGL layers (shader, terrain3d, scene3d): each draws a bitmap up to the
+   * output's size. The raster budget bounds their time; this bounds the
+   * bitmaps held at once (measured in lab/scripts/raster-fuzz.cjs, GL=cap).
+   */
+  gl: 3,
   /** Filter layers (duotone, pixelate, outline): each redraws the whole picture below it through a filter. */
   wraps: 3,
   /** Estimated raster cost, in full-canvas filter passes (see cost.ts): eight full-canvas blurs and the canvas fit. */
@@ -154,18 +158,21 @@ function checkColor(v: unknown, optional: boolean): string | null {
 
 const POS_FORMS = `a fraction, an anchor (${ANCHORS.join(", ")}, or a scene3d layer's prop:<id>, prop:<id>.<anchor>, set:window, set:window.tl, set:window.br), { "at": anchor, "d": -1..1 } or { "mirror": "subject", "scale": ${MIRROR_SCALE.min}..${MIRROR_SCALE.max} }`
 
-function checkPos(v: unknown): string | null {
+/** A param marked `sun` (a shader's sunX, sunY) also takes the scene's sun as an anchor. */
+const anchorOk = (v: unknown, sun: boolean) => isAnchor(v) || (sun && v === SUN_ANCHOR)
+
+function checkPos(v: unknown, sun = false): string | null {
   if (isNum(v)) return v >= -0.5 && v <= 1.5 ? null : "must be -0.5 to 1.5 (fraction of the canvas)"
-  if (typeof v === "string") return isAnchor(v) || isNamed(v) ? null : `must be a number, one of ${ANCHORS.join(", ")}, or a scene3d layer's anchor (prop:<id>, prop:<id>.<anchor>, set:window, set:window.tl, set:window.br)`
+  if (typeof v === "string") return anchorOk(v, sun) || isNamed(v) ? null : `must be a number, one of ${[...ANCHORS, ...(sun ? [SUN_ANCHOR] : [])].join(", ")}, or a scene3d layer's anchor (prop:<id>, prop:<id>.<anchor>, set:window, set:window.tl, set:window.br)`
   if (isPlain(v)) {
     const keys = Object.keys(v)
-    if (keys.length === 2 && (isAnchor(v.at) || isNamed(v.at)) && isNum(v.d) && v.d >= -1 && v.d <= 1) return null
+    if (keys.length === 2 && (anchorOk(v.at, sun) || isNamed(v.at)) && isNum(v.d) && v.d >= -1 && v.d <= 1) return null
     if (v.mirror === "subject" && keys.every((k) => k === "mirror" || k === "scale")) {
       if (v.scale === undefined || (isNum(v.scale) && v.scale >= MIRROR_SCALE.min && v.scale <= MIRROR_SCALE.max)) return null
       return `mirror scale must be ${MIRROR_SCALE.min} to ${MIRROR_SCALE.max}`
     }
   }
-  return `must be ${POS_FORMS}`
+  return `must be ${sun ? POS_FORMS.replace(`${ANCHORS.join(", ")}, or`, `${ANCHORS.join(", ")}, ${SUN_ANCHOR}, or`) : POS_FORMS}`
 }
 
 /** The keep-clear options, filled with their defaults; null with errors reported. */
@@ -198,6 +205,7 @@ function checkParam(def: ParamDef, v: unknown): string | null {
     case "number":
     case "int":
       if (!isNum(v)) return "must be a finite number"
+      if (def.kind === "number" && def.steps) return def.steps.includes(v) ? null : `must be one of ${def.steps.join(", ")}`
       if (v < def.min || v > def.max) return `must be ${def.min} to ${def.max}`
       if (def.kind === "int" && !Number.isInteger(v)) return "must be a whole number"
       return null
@@ -208,7 +216,7 @@ function checkParam(def: ParamDef, v: unknown): string | null {
     case "color":
       return checkColor(v, !!def.optional)
     case "pos":
-      return checkPos(v)
+      return checkPos(v, !!def.sun)
     case "point": {
       if (!Array.isArray(v) || v.length !== 2) return "must be [x, y], each a position"
       const e = checkPos(v[0]) ?? checkPos(v[1])
@@ -364,6 +372,11 @@ export function validateSpec(input: unknown): SpecResult {
       }
       // An object param's default is its own checker's normalized copy (never shared).
       for (const [k, def] of Object.entries(prim.params)) if (!own(out, k) && def.absent === undefined && (!def.only || holds(def.only, out, prim.params))) out[k] = def.kind === "object" ? def.check(def.default, () => {}) : def.defaultFrom ? def.defaultFrom(out) : def.default
+      // A shadow wraps the layer before it alone in a filter group, where an
+      // add layer has nothing to add to: it would paint its light instead.
+      const prevLayer = layers[layers.length - 1]
+      if (prim.type === "shadowed" && prevLayer?.type === "shader" && prevLayer.blend === "add")
+        err(at, 'shadowed cannot follow a shader with blend "add": the shadow isolates that layer, so its light would be painted over the scene instead of added (use blend "normal", or shadow another layer)')
       // Cross-param rules only once every named param is valid on its own.
       const rule = errors.length === before ? prim.check?.(out) : null
       if (rule) err(at, rule)
@@ -391,7 +404,7 @@ export function validateSpec(input: unknown): SpecResult {
   if (filtered > LIMITS.filtered) err("layers", `at most ${LIMITS.filtered} blob, columns, aurora or shadowed layers`)
   if (water > LIMITS.water) err("layers", `at most ${LIMITS.water} water layers (each mirror copies every layer before it)`)
   if (wraps > LIMITS.wraps) err("layers", `at most ${LIMITS.wraps} duotone, pixelate or outline layers (each redraws everything below it through a filter)`)
-  if (gl > LIMITS.gl) err("layers", `at most ${LIMITS.gl} shader, terrain3d or scene3d layers (each draws a WebGL bitmap the size of the output)`)
+  if (gl > LIMITS.gl) err("layers", `at most ${LIMITS.gl} shader, terrain3d or scene3d layers (each draws a WebGL bitmap up to the size of the output)`)
   // Checks across a layer's params (a scene3d layer's caps and framing, at
   // the reference 1920x1080 output), and every exported anchor a position
   // names: it must come from some scene3d layer (before or after it).
@@ -553,12 +566,12 @@ const colorSchema = (optional: boolean) => {
   return { anyOf: alts }
 }
 const namedSchema = { type: "string", pattern: NAMED.source, description: "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)" }
-const posSchema = {
+const posSchema = (sun: boolean) => ({
   anyOf: [
     { type: "number", minimum: -0.5, maximum: 1.5 },
-    { enum: [...ANCHORS] },
+    { enum: sun ? [...ANCHORS, SUN_ANCHOR] : [...ANCHORS] },
     namedSchema,
-    { type: "object", additionalProperties: false, required: ["at", "d"], properties: { at: { anyOf: [{ enum: [...ANCHORS] }, namedSchema] }, d: { type: "number", minimum: -1, maximum: 1 } } },
+    { type: "object", additionalProperties: false, required: ["at", "d"], properties: { at: { anyOf: [{ enum: sun ? [...ANCHORS, SUN_ANCHOR] : [...ANCHORS] }, namedSchema] }, d: { type: "number", minimum: -1, maximum: 1 } } },
     {
       type: "object",
       additionalProperties: false,
@@ -566,7 +579,7 @@ const posSchema = {
       properties: { mirror: { const: "subject" }, scale: { type: "number", minimum: MIRROR_SCALE.min, maximum: MIRROR_SCALE.max, default: MIRROR_SCALE.default } },
     },
   ],
-}
+})
 
 function paramSchema(def: ParamDef): object {
   // A param left out of the normalized spec has no one default: its help says what decides it.
@@ -574,7 +587,7 @@ function paramSchema(def: ParamDef): object {
   const base = def.absent === undefined ? { description: help, default: def.default } : { description: `${help}; ${def.absent}` }
   switch (def.kind) {
     case "number":
-      return { ...base, type: "number", minimum: def.min, maximum: def.max }
+      return def.steps ? { ...base, type: "number", enum: [...def.steps] } : { ...base, type: "number", minimum: def.min, maximum: def.max }
     case "int":
       return { ...base, type: "integer", minimum: def.min, maximum: def.max }
     case "enum":
@@ -584,9 +597,9 @@ function paramSchema(def: ParamDef): object {
     case "color":
       return { ...base, ...colorSchema(!!def.optional) }
     case "pos":
-      return { ...base, ...posSchema }
+      return { ...base, ...posSchema(!!def.sun) }
     case "point":
-      return { ...base, type: "array", prefixItems: [posSchema, posSchema], items: false, minItems: 2, maxItems: 2 }
+      return { ...base, type: "array", prefixItems: [posSchema(false), posSchema(false)], items: false, minItems: 2, maxItems: 2 }
     case "stops":
       return { ...base, type: "array", minItems: def.min, maxItems: def.max, items: { type: "array", prefixItems: [{ type: "number", minimum: 0, maximum: 1 }, colorSchema(false)], minItems: 2, maxItems: 2 } }
     case "colors":
@@ -675,17 +688,17 @@ export function describeCatalog() {
   return {
     version: SPEC_VERSION,
     limits: LIMITS,
-    raster: `Raster cost is budgeted in full-canvas filter passes (at most ${LIMITS.raster}; one Gaussian blur over the whole 1920x1080 canvas is 1). Each paint costs the share of the canvas it covers times: blur ${COST.blur} (its box grown by 3 std deviations a side), drop shadow ${COST.shadow}, noise texture ${COST.noise}, mask ${COST.mask} (by its region: a pattern's fade and a sun's bands mask the whole canvas), offscreen group ${COST.layer}, pattern ${COST.pattern}, gradient ${COST.gradient}, solid fill ${COST.fill}; each element adds ${COST.element.toPrecision(2)} and the canvas ${COST.base}. A WebGL layer costs ${COST.gl} for its bitmap plus its draw: a shader ${COST.shaderEval} per noise evaluation per pixel (its program's fixed shading over the canvas, plus, over the rectangle it covers (top, bottom, left, right; an anchored edge counts as the whole axis), its evaluations per octave times octaves, or rain's drop cells plus its evaluations per streak times streaks), a terrain3d ${COST.terrainPixel} for its raster plus ${COST.terrainVertex.toPrecision(2)} per vertex and ${COST.terrainNoise.toPrecision(2)} per vertex and noise evaluation ((detail + 1)^2 vertices; mountains and mesas take one evaluation per octave, twice with ridged noise, dunes octaves plus 2, snowfield one per octave), plus, when hour is golden or blue, ${COST.terrainLight} for its lit raster and ${COST.terrainShadow.toPrecision(2)} per vertex for the shadow bake (with shadows above 0), all times 1 + ${COST.terrainSteep} per unit of steepness past 0.7 (the overdraw of steep land: amp / scale, amp / (0.6 scale) for mesas, whose caps stand at amp, amp / wavelength for dunes); a wireframe costs 1.2 times. The framing (camera, horizon, depth, fov, plains) is priced at its costliest, whatever it is. Measured worst, on SwiftShader on a quiet machine: about 1.18x the budget's reference, from moderate steepness (amp / scale 2 to 3) at the highest detail the budget allows under a low camera (the fuzz bound is 1.25); the 2 s ceiling is the backstop. A mirroring water layer doubles the whole total before it. lab.validateWallpaper reports a spec's \`raster\`.`,
+    raster: `Raster cost is budgeted in full-canvas filter passes (at most ${LIMITS.raster}; one Gaussian blur over the whole 1920x1080 canvas is 1). Each paint costs the share of the canvas it covers times: blur ${COST.blur} (its box grown by 3 std deviations a side), drop shadow ${COST.shadow}, noise texture ${COST.noise}, mask ${COST.mask} (by its region: a pattern's fade and a sun's bands mask the whole canvas), offscreen group ${COST.layer}, pattern ${COST.pattern}, gradient ${COST.gradient}, solid fill ${COST.fill}; each element adds ${COST.element.toPrecision(2)} and the canvas ${COST.base}. A WebGL layer costs ${COST.gl} for its bitmap plus its draw: a shader ${COST.shaderEval} per noise evaluation per pixel (its program's fixed shading over the canvas, plus, over the rectangle it covers (top, bottom, left, right; an anchored edge counts as the whole axis), its evaluations per octave times octaves, or rain's drop cells plus its evaluations per streak times streaks) times its resolution squared, and ${COST.add} more with blend add, a terrain3d ${COST.terrainPixel} for its raster plus ${COST.terrainVertex.toPrecision(2)} per vertex and ${COST.terrainNoise.toPrecision(2)} per vertex and noise evaluation ((detail + 1)^2 vertices; mountains and mesas take one evaluation per octave, twice with ridged noise, dunes octaves plus 2, snowfield one per octave), plus, when hour is golden or blue, ${COST.terrainLight} for its lit raster and ${COST.terrainShadow.toPrecision(2)} per vertex for the shadow bake (with shadows above 0), all times 1 + ${COST.terrainSteep} per unit of steepness past 0.7 (the overdraw of steep land: amp / scale, amp / (0.6 scale) for mesas, whose caps stand at amp, amp / wavelength for dunes); a wireframe costs 1.2 times. The framing (camera, horizon, depth, fov, plains) is priced at its costliest, whatever it is. Measured worst, on SwiftShader on a quiet machine: about 1.18x the budget's reference, from moderate steepness (amp / scale 2 to 3) at the highest detail the budget allows under a low camera (the fuzz bound is 1.25); the 2 s ceiling is the backstop. A mirroring water layer doubles the whole total before it. lab.validateWallpaper reports a spec's \`raster\`.`,
     scene3d: `A scene3d layer is a lit 3D still in one GL bitmap. camera: perspective { fov, eye, look } or ortho { azimuth, elevation, zoom, look }, in meters (y up; the wall stands behind, toward -z); the camera trucks sideways so the subject node's center lands on \`anchor\` (focus by default) whatever the composition; the room moves with it, so check each composition's framing (lab.validateWallpaper warns when a prop runs off the canvas at 1920x1080 or 1280x800). set: desk, wall, floor, window (clear glass: the layers before the scene3d layer are the view outside, so paint the look's sky and sun first and aim them at "set:window"). nodes: props from \`props\` below, each { kind, at: [x, y above the desk, z], yaw, scale 0.7..1.3, seed, vary 0..1, subject, material (lit, toon, flat, emissive), params, roles: part -> color }. light: key { from: window | angle, color, strength, softness }, fill, ambient { sky, ground, strength }, lamp, ao, bands (0 or 3..6), warmth, shadow. Every node exports anchors for every layer: "prop:<id>" (its center) and "prop:<id>.<anchor>" (id defaults to its kind, then kind-2), plus "set:window" (the opening's center) and "set:window.tl", "set:window.br" (its screen box's corners: clip a rain shader to the glass with them); use them as x or y ({ "at": "prop:turntable.needle", "d": 0.01 } too). Caps: ${SCENE3D_LIMITS.nodes} nodes, ${SCENE3D_LIMITS.tris} triangles, ${SCENE3D_LIMITS.proxies} AO proxies, ${SCENE3D_LIMITS.aoPairs} AO vertex-proxy pairs; no prop may reach the top ${Math.round(SCENE3D_LIMITS.band * 100)}% of the canvas (the bar band) or sit behind the camera (checked at 1920x1080). Cost: ${COST.gl} for its bitmap, ${COST.scene3dPixel} for its raster, ${COST.scene3dShadow} for its shadow pass, ${COST.tri.toPrecision(2)} per triangle and ${COST.aoPair.toPrecision(2)} per AO vertex-proxy pair.`,
     props: describeProps((def) => {
       const p = Object.fromEntries(Object.entries(def.params).map(([k, d]) => [k, d.default]))
       return propCounts(def, p, propLayout(def, p, 1, 0.5)).tris
     }),
-    gl: `shader, terrain3d and scene3d layers are drawn with WebGL2 (three.js) into a bitmap the size of the output, embedded in the scene in their place: layers before them show through their transparent parts (a terrain's sky, a shader's band edges), layers after them paint on top, a water mirror reflects them, and the grain covers them. At most ${LIMITS.gl} per scene. They need WebGL2 in the page (lab.validateWallpaper and lab.composeWallpaper say so when it is missing) and render the same pixels every time in headless Chromium's SwiftShader, where the shipped WebP is baked; scoot itself only loads the WebP. Shader programs are a curated list (no raw GLSL: its cost could not be bounded before it runs).`,
+    gl: `shader, terrain3d and scene3d layers are drawn with WebGL2 (three.js) into a bitmap up to the size of the output, embedded in the scene in their place: layers before them show through their transparent parts (a terrain's sky, a shader's band edges, a density program's thin parts), layers after them paint on top, a water mirror reflects them, and the grain covers them. A shader's blend "add" adds its light to the layers behind instead of painting over them; its resolution 0.5 or 0.25 draws the bitmap at that share of the output size and stretches it smoothly (softer, and the draw costs resolution squared); sunX and sunY ("sun" by default: the scene's first sun, crescent or sun emblem layer, else where a default sun stands) place the light a program is lit from. At most ${LIMITS.gl} per scene. They need WebGL2 in the page (lab.validateWallpaper and lab.composeWallpaper say so when it is missing) and render the same pixels every time in headless Chromium's SwiftShader, where the shipped WebP is baked; scoot itself only loads the WebP. Shader programs are a curated list (no raw GLSL: its cost could not be bounded before it runs).`,
     light: TERRAIN_LIGHT_HELP,
     shapes: TERRAIN_SHAPE_HELP,
     roles: ROLES,
-    positions: `x and y are fractions of the canvas (0..1, -0.5..1.5 allowed), an anchor, { at, d } for an anchor plus an offset fraction (-1..1), or { mirror: "subject", scale } for a counterweight: the scene's subject (its first subject layer) mirrored across the canvas center on that axis, at scale (${MIRROR_SCALE.min}..${MIRROR_SCALE.max}, default ${MIRROR_SCALE.default}) of its distance from the center. An anchor resolves on each axis: ${ANCHORS.map((a) => `${a} (${ANCHOR_HELP[a]})`).join("; ")}. A point (stars.pole) is [x, y], each a position.`,
+    positions: `x and y are fractions of the canvas (0..1, -0.5..1.5 allowed), an anchor, { at, d } for an anchor plus an offset fraction (-1..1), or { mirror: "subject", scale } for a counterweight: the scene's subject (its first subject layer) mirrored across the canvas center on that axis, at scale (${MIRROR_SCALE.min}..${MIRROR_SCALE.max}, default ${MIRROR_SCALE.default}) of its distance from the center. An anchor resolves on each axis: ${ANCHORS.map((a) => `${a} (${ANCHOR_HELP[a]})`).join("; ")}. A point (stars.pole) is [x, y], each a position. A shader's sunX and sunY also take ${SUN_ANCHOR}: ${SUN_ANCHOR_HELP}.`,
     keepClear: KEEP_CLEAR_HELP,
     composition: `Top-level "composition": ${COMPOSITION_HELP}. Put the subject at x: "focus" and lay the other layers out around it (a counterweight at x: { mirror: "subject" } lands on the other side), so changing the side keeps the picture balanced. lab_validate_wallpaper warns when one window covers a subject. lab_critique reports which default layouts hide each subject.`,
     canvas: "Design space is 1920 px wide, height by the output's aspect; px params are in that space and scale with the output.",

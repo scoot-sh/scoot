@@ -377,7 +377,7 @@ describe("scene3d validation", () => {
   it("counts toward the scene's GL layers", () => {
     const s = { type: "scene3d" }
     expect(errorsOf(minimal([s, { type: "shader", program: "mesh", octaves: 1 }]))).toBe("")
-    expect(errorsOf(minimal([s, s, s]))).toContain("at most 2 shader, terrain3d or scene3d layers")
+    expect(errorsOf(minimal([s, s, s, s]))).toContain("at most 3 shader, terrain3d or scene3d layers")
   })
   it("is costed by its triangles and AO bake, within the budget at the registry's worst", () => {
     const one = rasterCost(validateSpec(minimal([example()])).spec!.layers)

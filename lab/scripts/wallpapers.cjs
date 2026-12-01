@@ -21,7 +21,7 @@
 // --max-ms N  kill the browser and fail when one job (a scene at one size)
 //           takes longer than N ms (default 60000).
 // --max-mb N  refuse a scene whose buffers at a size are estimated over N MB
-//           (default 768: every valid scene passes up to 4K).
+//           (default 1024: every valid scene passes up to 4K).
 //
 // --scenes DIR  instead bake every library scene (src/scenes/*.scene.json) under
 //           each look in --looks (default afterglow,linen) to DIR/<scene>-<look>.webp

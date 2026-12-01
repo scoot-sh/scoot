@@ -27,7 +27,9 @@ export type Program = (typeof PROGRAMS)[number]
  * What a pixel costs, in noise evaluations (the cost model's unit,
  * COST.shaderEval): per octave, and a fixed part for the program's own
  * shading (the ramp, the lines' derivatives, the color points). Measured
- * by lab/scripts/raster-fuzz.cjs.
+ * by lab/scripts/raster-fuzz.cjs. A gnoiseD call (value and gradient)
+ * counts as about one evaluation: the same four hashes (its measured cost
+ * next to gnoise varies by run: dev/benches/lab-gl-layers/).
  */
 export const PROGRAM_EVALS: Record<Program, { perOctave: number; fixed: number; area?: number; perDensity?: number; perStreak?: number }> = {
   // One warp pass (two fbm), then the field.
@@ -50,6 +52,34 @@ export const PROGRAM_EVALS: Record<Program, { perOctave: number; fixed: number; 
   // the 35 ms any draw spends whatever it covers). Priced above that.
   grooves: { perOctave: 0, fixed: 8 },
 }
+
+/**
+ * What a program writes. `color`: an opaque color per pixel (`vec3
+ * shade(vec2 p)`), so the layer covers what is behind it inside its band.
+ * `density`: premultiplied color and its own coverage (`vec4 shadeA(vec2 p)`,
+ * rgb never above alpha), so a cloud or a mist lets the layers behind it
+ * show through where it is thin. The band, feather and opacity multiply
+ * either.
+ */
+export type ProgramOutput = "color" | "density"
+
+/** One program: its GLSL body and what it writes. */
+export interface ProgramDef {
+  /** GLSL: `vec3 shade(vec2 p)` for color, `vec4 shadeA(vec2 p)` for density. */
+  body: string
+  output: ProgramOutput
+  /** Whether the body uses fwidth (keeps every pixel running, even outside the band, so derivatives hold). */
+  derivatives?: boolean
+}
+
+/**
+ * How a shader layer's pixels combine with what is behind them: `normal`
+ * paints over (premultiplied source-over); `add` adds its light (aurora,
+ * glints, a glow), so dark parts change nothing and bright parts brighten
+ * what is behind.
+ */
+export const BLENDS = ["normal", "add"] as const
+export type Blend = (typeof BLENDS)[number]
 
 export const PROGRAM_HELP: Record<Program, string> = {
   warp: "domain-warped noise: marbled smoke and silk (scale, warp, octaves, contrast, angle, stretch)",
@@ -108,11 +138,37 @@ float gnoise(vec2 x) {
   float v3 = dot(grad(i + ivec2(1, 1)), f - vec2(1.0, 1.0));
   return 1.2 * mix(mix(v0, v1, u.x), mix(v2, v3, u.x), u.y);
 }
+// gnoise and its gradient: (value, d/dx, d/dy), the value computed as gnoise
+// computes it. The same four hashes, so it costs about one evaluation: use it
+// for normals and lighting instead of sampling the noise again.
+// With n = v0 + u.x (v1 - v0) + u.y (v2 - v0) + u.x u.y k, k = v0 - v1 - v2 + v3,
+// each corner's v = dot(g, f - corner) has gradient g, and the fade's
+// derivative is du = 30 f^2 (f - 1)^2.
+vec3 gnoiseD(vec2 x) {
+  ivec2 i = ivec2(floor(x));
+  vec2 f = fract(x);
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  vec2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+  vec2 g0 = grad(i);
+  vec2 g1 = grad(i + ivec2(1, 0));
+  vec2 g2 = grad(i + ivec2(0, 1));
+  vec2 g3 = grad(i + ivec2(1, 1));
+  float v0 = dot(g0, f);
+  float v1 = dot(g1, f - vec2(1.0, 0.0));
+  float v2 = dot(g2, f - vec2(0.0, 1.0));
+  float v3 = dot(g3, f - vec2(1.0, 1.0));
+  float k = v0 - v1 - v2 + v3;
+  vec2 g = g0 + u.x * (g1 - g0) + u.y * (g2 - g0) + u.x * u.y * (g0 - g1 - g2 + g3) + du * vec2(v1 - v0 + u.y * k, v2 - v0 + u.x * k);
+  return vec3(1.2 * mix(mix(v0, v1, u.x), mix(v2, v3, u.x), u.y), 1.2 * g);
+}
 `
 
 const SHADER_HEAD = `
 uniform vec2 uRes;
 uniform float uK;
+// Bitmap px per design px down the height: the bitmap's width and height
+// are rounded separately, so the axes can differ by a rounding.
+uniform float uKy;
 uniform float uW;
 uniform float uH;
 uniform vec3 uColors[5];
@@ -131,8 +187,11 @@ uniform float uFeather;
 uniform float uLeft;
 uniform float uRight;
 uniform float uOpacity;
-// rain: the composition's horizon (design px), drop density and size, streak count.
+// Design px: the sun the layer is lit from (the scene's sun, crescent or sun emblem
+// layer, else where a default sun stands), and the scene's horizon.
+uniform vec2 uSun;
 uniform float uHorizon;
+// rain: drop density and size, streak count.
 uniform float uDensity;
 uniform float uDropSize;
 uniform int uStreaks;
@@ -148,6 +207,25 @@ float fbm(vec2 p) {
     s += a * gnoise(p);
     n += a;
     p = ROT * p * 2.0 + vec2(13.1, 7.7);
+    a *= 0.5;
+  }
+  return s / n;
+}
+// fbm and its gradient with respect to p: (value, d/dx, d/dy). Octave i
+// samples M_i p + c_i with M_i = (2 ROT)^i, so its gradient is M_i^T times
+// the noise's (a row vector times M_i).
+vec3 fbmD(vec2 p) {
+  vec3 s = vec3(0.0);
+  float a = 0.5;
+  float n = 0.0;
+  mat2 m = mat2(1.0);
+  for (int i = 0; i < 6; i++) {
+    if (i >= uOctaves) break;
+    vec3 d = gnoiseD(p);
+    s += a * vec3(d.x, d.yz * m);
+    n += a;
+    p = ROT * p * 2.0 + vec2(13.1, 7.7);
+    m = ROT * m * 2.0;
     a *= 0.5;
   }
   return s / n;
@@ -406,10 +484,23 @@ vec4 shadeA(vec2 p) {
 }`,
 }
 
+export const PROGRAM_DEFS: Record<Program, ProgramDef> = {
+  warp: { body: BODIES.warp, output: "color" },
+  contours: { body: BODIES.contours, output: "color", derivatives: true },
+  mesh: { body: BODIES.mesh, output: "color" },
+  // Their own coverage: premultiplied, transparent between their marks.
+  rain: { body: BODIES.rain, output: "density" },
+  grooves: { body: BODIES.grooves, output: "density", derivatives: true },
+}
+
+// The output is always premultiplied: the band's alpha times, for a density
+// program, its own. With ADDITIVE the alpha becomes the brightest channel,
+// which keeps the pixel valid premultiplied (rgb <= alpha) through the
+// bitmap, and the embed adds it (mix-blend-mode: plus-lighter): dst + rgb.
 const SHADER_MAIN = `
 void main() {
   // Design px, y down (gl_FragCoord is y up).
-  vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uK;
+  vec2 p = vec2(gl_FragCoord.x / uK, (uRes.y - gl_FragCoord.y) / uKy);
   float top = uFeather > 0.0 ? smoothstep(uTop, uTop + uFeather, p.y) : step(uTop, p.y);
   float bottom = uFeather > 0.0 ? 1.0 - smoothstep(uBottom - uFeather, uBottom, p.y) : step(p.y, uBottom);
   // Left and right clip hard (the feather is the band's top and bottom only).
@@ -417,21 +508,33 @@ void main() {
 #ifndef DERIVATIVES
   if (a <= 0.0) { outColor = vec4(0.0); return; }
 #endif
-#ifdef ALPHA
-  // A program with its own coverage (rain, grooves): premultiplied, transparent between its marks.
+#ifdef DENSITY
   vec4 s = shadeA(p);
-  vec3 cs = s.rgb + s.a * (hash01(ivec2(gl_FragCoord.xy) + ivec2(7919, 104729)) - 0.5) / 255.0;
-  outColor = vec4(clamp(cs, 0.0, s.a) * a, s.a * a);
+  float d = clamp(s.a, 0.0, 1.0);
+  // The dither scaled by the density: a clear pixel stays exactly clear.
+  vec3 c = s.rgb + d * (hash01(ivec2(gl_FragCoord.xy) + ivec2(7919, 104729)) - 0.5) / 255.0;
+  vec4 o = vec4(clamp(c, 0.0, d), d) * a;
 #else
   vec3 c = shade(p);
   // Half a level of ordered noise: no banding survives the 8-bit bitmap.
   c += (hash01(ivec2(gl_FragCoord.xy) + ivec2(7919, 104729)) - 0.5) / 255.0;
-  outColor = vec4(clamp(c, 0.0, 1.0) * a, a);
+  vec4 o = vec4(clamp(c, 0.0, 1.0) * a, a);
 #endif
+#ifdef ADDITIVE
+  o.a = max(max(o.r, o.g), o.b);
+#endif
+  outColor = o;
 }`
 
-/** One program's whole fragment shader (three.js adds the #version line). */
-export function fragmentSource(program: Program): string {
-  const defines = program === "contours" ? "#define DERIVATIVES\n" : program === "rain" ? "#define ALPHA\n" : program === "grooves" ? "#define DERIVATIVES\n#define ALPHA\n" : ""
-  return defines + PRELUDE + SHADER_HEAD + BODIES[program] + SHADER_MAIN
+/** A program's whole fragment shader for a blend (three.js adds the #version line). */
+export function programSource(def: ProgramDef, blend: Blend = "normal"): string {
+  let defines = def.derivatives ? "#define DERIVATIVES\n" : ""
+  if (def.output === "density") defines += "#define DENSITY\n"
+  if (blend === "add") defines += "#define ADDITIVE\n"
+  return defines + PRELUDE + SHADER_HEAD + def.body + SHADER_MAIN
+}
+
+/** One curated program's whole fragment shader. */
+export function fragmentSource(program: Program, blend: Blend = "normal"): string {
+  return programSource(PROGRAM_DEFS[program], blend)
 }

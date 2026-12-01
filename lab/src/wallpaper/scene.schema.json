@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://scoot.sh/schemas/wallpaper-scene-1.json",
   "title": "scoot wallpaper scene",
-  "description": "A procedural wallpaper: layers of primitives whose colors are palette roles, so the scene re-themes with any look. Validators also cap the total at 40000 estimated elements and 8.5 full-canvas filter passes of raster cost (every fill, gradient, pattern, mask and filter costs by the share of the canvas it covers; a mirroring water layer doubles both totals before it), 12 filtered layers, 2 water layers, 2 WebGL layers and 3 filter layers (duotone, pixelate, outline).",
+  "description": "A procedural wallpaper: layers of primitives whose colors are palette roles, so the scene re-themes with any look. Validators also cap the total at 40000 estimated elements and 8.5 full-canvas filter passes of raster cost (every fill, gradient, pattern, mask and filter costs by the share of the canvas it covers; a mirroring water layer doubles both totals before it), 12 filtered layers, 2 water layers, 3 WebGL layers and 3 filter layers (duotone, pixelate, outline).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -10953,7 +10953,7 @@
           },
           {
             "type": "object",
-            "description": "A fragment-shader field over the canvas or a band of it, from a curated program: warp: domain-warped noise: marbled smoke and silk (scale, warp, octaves, contrast, angle, stretch); contours: topographic lines over warped noise: the last color draws the lines (lines, lineWidth, warp, octaves); mesh: a gradient mesh: one soft point of each color, blended and warped (warp, contrast: how crisp the blend is); rain: rain on glass, clipped to a rectangle (top, bottom, left, right: the box of a scene3d window's glass, set:window.tl and set:window.br; fractions are priced by their area, an anchored edge as the whole axis): seeded still drops, each a small lens with a darker rim (the first color), a tinted body (the second) and a light highlight (the third, horizon by default) on the side away from the horizon, as a lens inverts the view, plus `streaks` trails that wobble and fade upward; transparent between them (density, size, streaks); grooves: the groove sun: a vinyl record as the sun or moon disc at x, y (radius r, tilt squashes it into an ellipse), ramping down the colors but the last, which tints the grooves; a label disc, a spindle hole, seeded track gaps and a bow-tie sheen (label, labelR, grooves, tracks, sheen, sheenAngle). A focal subject; bottom: \"horizon\" sets it into the horizon. Colors are a ramp of roles. Seeded and deterministic; drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 2 GL layers. CPU: moderate.",
+            "description": "A fragment-shader field over the canvas or a band of it, from a curated program: warp: domain-warped noise: marbled smoke and silk (scale, warp, octaves, contrast, angle, stretch); contours: topographic lines over warped noise: the last color draws the lines (lines, lineWidth, warp, octaves); mesh: a gradient mesh: one soft point of each color, blended and warped (warp, contrast: how crisp the blend is); rain: rain on glass, clipped to a rectangle (top, bottom, left, right: the box of a scene3d window's glass, set:window.tl and set:window.br; fractions are priced by their area, an anchored edge as the whole axis): seeded still drops, each a small lens with a darker rim (the first color), a tinted body (the second) and a light highlight (the third, horizon by default) on the side away from the horizon, as a lens inverts the view, plus `streaks` trails that wobble and fade upward; transparent between them (density, size, streaks); grooves: the groove sun: a vinyl record as the sun or moon disc at x, y (radius r, tilt squashes it into an ellipse), ramping down the colors but the last, which tints the grooves; a label disc, a spindle hole, seeded track gaps and a bow-tie sheen (label, labelR, grooves, tracks, sheen, sheenAngle). A focal subject; bottom: \"horizon\" sets it into the horizon. Colors are a ramp of roles. Seeded and deterministic; drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 3 GL layers. CPU: moderate.",
             "additionalProperties": false,
             "required": [
               "type"
@@ -11812,6 +11812,200 @@
                 "type": "number",
                 "minimum": -180,
                 "maximum": 180
+              },
+              "blend": {
+                "description": "normal: paint over the layers behind; add: add its light to them (dark parts change nothing, bright parts brighten: aurora, glints, glow)",
+                "default": "normal",
+                "enum": [
+                  "normal",
+                  "add"
+                ]
+              },
+              "resolution": {
+                "description": "draw at this share of the output size (1, 0.5 or 0.25) and stretch it smoothly: softer, and the draw costs resolution squared (for soft fields such as clouds and mist)",
+                "default": 1,
+                "type": "number",
+                "enum": [
+                  1,
+                  0.5,
+                  0.25
+                ]
+              },
+              "sunX": {
+                "description": "where the light comes from, for programs that light their field: sun (the default) is the scene's first sun, crescent or sun emblem layer, else where a default sun stands",
+                "default": "sun",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": -0.5,
+                    "maximum": 1.5
+                  },
+                  {
+                    "enum": [
+                      "focus",
+                      "horizon",
+                      "bar",
+                      "open",
+                      "thirds.tl",
+                      "thirds.tr",
+                      "thirds.bl",
+                      "thirds.br",
+                      "golden.l",
+                      "golden.r",
+                      "sun"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                    "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "at",
+                      "d"
+                    ],
+                    "properties": {
+                      "at": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "focus",
+                              "horizon",
+                              "bar",
+                              "open",
+                              "thirds.tl",
+                              "thirds.tr",
+                              "thirds.bl",
+                              "thirds.br",
+                              "golden.l",
+                              "golden.r",
+                              "sun"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                            "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                          }
+                        ]
+                      },
+                      "d": {
+                        "type": "number",
+                        "minimum": -1,
+                        "maximum": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mirror"
+                    ],
+                    "properties": {
+                      "mirror": {
+                        "const": "subject"
+                      },
+                      "scale": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1,
+                        "default": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "sunY": {
+                "description": "the light's height (sun: as sunX)",
+                "default": "sun",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": -0.5,
+                    "maximum": 1.5
+                  },
+                  {
+                    "enum": [
+                      "focus",
+                      "horizon",
+                      "bar",
+                      "open",
+                      "thirds.tl",
+                      "thirds.tr",
+                      "thirds.bl",
+                      "thirds.br",
+                      "golden.l",
+                      "golden.r",
+                      "sun"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                    "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "at",
+                      "d"
+                    ],
+                    "properties": {
+                      "at": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "focus",
+                              "horizon",
+                              "bar",
+                              "open",
+                              "thirds.tl",
+                              "thirds.tr",
+                              "thirds.bl",
+                              "thirds.br",
+                              "golden.l",
+                              "golden.r",
+                              "sun"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                            "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                          }
+                        ]
+                      },
+                      "d": {
+                        "type": "number",
+                        "minimum": -1,
+                        "maximum": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mirror"
+                    ],
+                    "properties": {
+                      "mirror": {
+                        "const": "subject"
+                      },
+                      "scale": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1,
+                        "default": 1
+                      }
+                    }
+                  }
+                ]
               }
             },
             "allOf": [
@@ -11847,7 +12041,7 @@
           },
           {
             "type": "object",
-            "description": "A 3D heightfield seen from a low camera (three.js): seeded land (mountains of ridged noise, dunes, mesas or a snowfield) flattened into plains near the camera and carved into a valley toward a point on screen, shaded solid, as a wireframe grid or with contour lines, lit from one side and fading into fog at the horizon. Its sky is transparent, so the layers before it show above the land. Drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 2 GL layers. CPU: expensive.",
+            "description": "A 3D heightfield seen from a low camera (three.js): seeded land (mountains of ridged noise, dunes, mesas or a snowfield) flattened into plains near the camera and carved into a valley toward a point on screen, shaded solid, as a wireframe grid or with contour lines, lit from one side and fading into fog at the horizon. Its sky is transparent, so the layers before it show above the land. Drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 3 GL layers. CPU: expensive.",
             "additionalProperties": false,
             "required": [
               "type"
@@ -14708,7 +14902,7 @@
           },
           {
             "type": "object",
-            "description": "A lit 3D still in one WebGL bitmap: a camera (perspective or ortho) trucked so the subject prop lands on `anchor`, a room (desk, wall, floor, a window whose clear glass shows the layers drawn before this one: the scene's own sky), props from the registry (nodes: kind, at, yaw, params, roles), one key light with a soft shadow, the window's fill, hemisphere ambient, baked contact AO, poster bands and split-tone warmth. Exports its props' screen points as anchors for every layer (x: \"prop:turntable.spindle\", \"set:window\"). Caps: 24 nodes, 200000 triangles, 60 AO proxies; no prop may reach the top 7% (the bar band). At most 2 GL layers. CPU: expensive.",
+            "description": "A lit 3D still in one WebGL bitmap: a camera (perspective or ortho) trucked so the subject prop lands on `anchor`, a room (desk, wall, floor, a window whose clear glass shows the layers drawn before this one: the scene's own sky), props from the registry (nodes: kind, at, yaw, params, roles), one key light with a soft shadow, the window's fill, hemisphere ambient, baked contact AO, poster bands and split-tone warmth. Exports its props' screen points as anchors for every layer (x: \"prop:turntable.spindle\", \"set:window\"). Caps: 24 nodes, 200000 triangles, 60 AO proxies; no prop may reach the top 7% (the bar band). At most 3 GL layers. CPU: expensive.",
             "additionalProperties": false,
             "required": [
               "type"

@@ -47,9 +47,10 @@ describe("GL layer params", () => {
     }
   })
   it("cap a scene at LIMITS.gl GL layers", () => {
-    const s = { type: "shader", program: "mesh", octaves: 1 }
-    expect(validateSpec(minimal([s, s])).spec).not.toBeNull()
-    const r = validateSpec(minimal([s, s, s]))
+    const s = { type: "shader", program: "mesh", octaves: 1, resolution: 0.25 }
+    expect(LIMITS.gl).toBe(3)
+    expect(validateSpec(minimal(Array(LIMITS.gl).fill(s))).spec).not.toBeNull()
+    const r = validateSpec(minimal(Array(LIMITS.gl + 1).fill(s)))
     expect(r.spec).toBeNull()
     expect(r.errors.join()).toContain(`at most ${LIMITS.gl} shader, terrain3d or scene3d layers`)
   })

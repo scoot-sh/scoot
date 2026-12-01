@@ -150,7 +150,10 @@ export function renderSpec(
     const named = exportedAnchors(spec, comp, subject0, errors)
     // A subject at an exported anchor sits where the renderer puts it.
     const subject = named.size ? subjectPoint(spec, comp, named) : subject0
-    const pos = (v: unknown, axis: "x" | "y"): number => resolvePos(v, axis, comp, subject, named)
+    // The `sun` anchor (only params marked `sun` take it): the scene's sun layer's own position.
+    const lit = sunLayer(spec.layers)
+    const sun = { x: resolvePos(lit.x, "x", comp, subject, named), y: resolvePos(lit.y, "y", comp, subject, named) }
+    const pos = (v: unknown, axis: "x" | "y"): number => resolvePos(v, axis, comp, subject, named, sun)
     const started = now()
     // Markup so far (layers and defs), kept as a running count so the
     // guard never joins strings to measure them.
@@ -251,6 +254,19 @@ export function renderSpec(
     errors.push(`render: ${(e as Error)?.message ?? String(e)}`)
     return { svg: document({ ...c, defs: [] }, "", w, h), grain: spec.grain, subjects: [], errors, palette, comp, gl: { jobs, pending } }
   }
+}
+
+/**
+ * Where the scene's sun is (the `sun` anchor): its first sun, crescent or
+ * sun emblem layer's x and y (each defaulting as that layer does), so a
+ * shader's light lines up with the disc drawn; with none, where a default
+ * sun layer would stand. The positions it returns never name the `sun`
+ * anchor (those layers do not take it).
+ */
+export function sunLayer(layers: readonly Record<string, unknown>[]): { x: unknown; y: unknown } {
+  const l = layers.find((l) => l.type === "sun" || l.type === "crescent" || (l.type === "emblem" && l.kind === "sun"))
+  const params = PRIMITIVE_BY_TYPE.get(typeof l?.type === "string" ? l.type : "sun")?.params
+  return { x: l?.x ?? params?.x?.default ?? "focus", y: l?.y ?? params?.y?.default ?? "horizon" }
 }
 
 /** A subject's visual center height. */

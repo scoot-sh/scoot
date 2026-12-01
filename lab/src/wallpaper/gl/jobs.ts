@@ -18,7 +18,10 @@ export interface GlFrame {
   /** Design-space size (the SVG's viewBox). */
   W: number
   H: number
-  /** Output size in px. */
+  /**
+   * The bitmap's size in px: the output size, times a shader layer's
+   * `resolution` (the embed stretches it over the whole output).
+   */
   w: number
   h: number
   /** The layer's seed (the spec's seed plus the layer's place). */
@@ -69,13 +72,16 @@ export interface ShaderJob extends GlFrame {
   left?: number
   right?: number
   feather: number
-  /** rain only: the composition's horizon, design px (its highlights lean away from it). */
-  horizon?: number
   /** rain only: drop density, drop and streak size, streak count. */
   density?: number
   size?: number
   streaks?: number
   opacity: number
+  /** How the bitmap combines with the layers behind it (the embed's blend). */
+  blend: "normal" | "add"
+  /** Design px: the sun the field is lit from, and the scene's horizon (rain's highlights lean away from it). */
+  sun: [number, number]
+  horizon: number
 }
 
 export interface TerrainJob extends GlFrame {
