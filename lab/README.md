@@ -1049,7 +1049,8 @@ environment and why the perceptual check exists.
 
 CI's `lab-gl` job runs `gl-determinism.cjs` and `verify-bakes.cjs` with the
 pinned Chromium. It runs when something that decides a wallpaper's pixels
-changes: `src/wallpaper/`, `src/scenes/`, `src/tokens/color.ts`, the bake
+changes: `src/wallpaper/`, `src/scenes/`, `src/tokens/color.ts` and
+`delta-e.ts` (the perceptual check's CIEDE2000), the bake
 scripts (`bake`, `wallpapers`, `gl-determinism`, `verify-bakes`,
 `manifest`), `package.json`, `pnpm-lock.yaml`, `looks/*/wallpaper.*` or
 `flake.lock`. It takes about 45 s plus the Chromium download.
@@ -1106,8 +1107,8 @@ src/wallpaper/ the wallpaper generator: svg (PRNG, noise, context), prims (drawi
                palette (roles), catalog (primitives), spec (validator, schema), render,
                grain (baked grain, file names), library (the scene library), styles
                (fill, emblem, linework), emblems (the emblem shapes), filters
-               (duotone, pixelate, outline), deltae and perceptual (CIEDE2000 and the
-               re-bake's perceptual gates);
+               (duotone, pixelate, outline), perceptual (the re-bake's perceptual gates,
+               on tokens/delta-e's CIEDE2000);
                gl/: the WebGL layers (prims: shader and terrain3d, jobs, programs: the
                GLSL, terrain: the heightfield, shapes: dunes, mesas and snowfield, light
                and fog: the golden and blue hours, draw: three.js, bitmaps: the page's cache);

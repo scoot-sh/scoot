@@ -1,5 +1,6 @@
 // Golden hashes of the GL layers' JS geometry, exact, with no browser: the
-// terrain mesh (positions, indices, its top), the vertex normals three.js
+// terrain mesh (positions, indices, its top, a lit hour's per-vertex
+// shadow), the vertex normals three.js
 // computes from it in the page (draw.ts), and the camera pitch, as raw
 // little-endian Float32/Uint32/Float64 bytes, for a fixed set of jobs and for
 // every terrain3d layer in the scene library and the shipped looks.
@@ -46,6 +47,8 @@ function geometryOf(job: TerrainJob) {
     indices: sha(m.indices),
     normals: sha(normals),
     top: f64(m.top),
+    // A golden or blue hour's baked cast shadow, per vertex (null for day).
+    shadow: m.shadow ? sha(m.shadow) : null,
     pitch: f64(pitchFor(job.horizon / job.H, job.fov)),
     halfHfov: f64(halfHfov(job.fov, job.w / job.h)),
   }

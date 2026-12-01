@@ -9,7 +9,8 @@ import { resolve } from "node:path"
 import { COST } from "../src/wallpaper/cost"
 import { derivePalette } from "../src/wallpaper/palette"
 import { defaultGeometry, renderSpec } from "../src/wallpaper/render"
-import { describeCatalog, rasterCost, sceneJsonSchema, specHash, validateSpec } from "../src/wallpaper/spec"
+import { describeCatalog, legacySpecFile, rasterCost, sceneJsonSchema, specHash, validateSpec } from "../src/wallpaper/spec"
+import { legacySceneHash } from "../src/wallpaper/grain"
 import { jobKey, type TerrainJob } from "../src/wallpaper/gl/jobs"
 import { HOUR_LIGHT, LIGHT_KEYS } from "../src/wallpaper/gl/light"
 import { terrainOverdraw } from "../src/wallpaper/gl/prims"
@@ -83,10 +84,15 @@ describe("terrain3d hours: day is untouched", () => {
     expect(terrainMesh(job).shadow).toBeNull()
   })
   it("names Gridline (a day scene) by the hash and job key it had before hours existed", () => {
-    // Recorded from origin/main 6e17540, before this change.
+    // Recorded from origin/main 6e17540, before this change, as the
+    // order-sensitive hash of then (legacySpecFile, legacySceneHash); the
+    // canonical (key-sorted) hash of today is pinned beside it.
     const text = scene("gridline")
-    expect(specHash(JSON.parse(text))).toBe("53006c61")
-    expect(jobKey(renderSpec(validateSpec(text).spec!, dark, defaultGeometry()).gl.jobs[0]!)).toBe("terrain3d-1920x1080-55d768f5")
+    const job = renderSpec(validateSpec(text).spec!, dark, defaultGeometry()).gl.jobs[0]!
+    expect(legacySpecFile(JSON.parse(text))).toBe("wallpaper-53006c61.webp")
+    expect(legacySceneHash(job)).toBe("55d768f5")
+    expect(specHash(JSON.parse(text))).toBe("9f3d4ca7")
+    expect(jobKey(job)).toBe("terrain3d-1920x1080-ae46534d")
   })
 })
 

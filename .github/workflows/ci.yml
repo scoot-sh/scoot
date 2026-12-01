@@ -243,7 +243,7 @@ jobs:
   #                                           (their desktops), so those set
   #                                           lab=true too. No always-run job.
   #   lab/src/wallpaper/*, lab/src/scenes/*,
-  #   lab/src/tokens/color.ts,
+  #   lab/src/tokens/{color,delta-e}.ts,
   #   lab/scripts/{bake,wallpapers,gl-determinism,
   #   verify-bakes,manifest}.cjs,
   #   lab/package.json, lab/pnpm-lock.yaml,
@@ -409,7 +409,7 @@ jobs:
                 # scene library, the bake scripts and the lab's lockfile
                 # (three.js, the bake's playwright-core). The lab job and the
                 # GL determinism job (lab-gl), which re-bakes them.
-                lab/src/wallpaper/* | lab/src/scenes/* | lab/src/tokens/color.ts | lab/scripts/bake.cjs | lab/scripts/wallpapers.cjs | lab/scripts/gl-determinism.cjs | lab/scripts/verify-bakes.cjs | lab/scripts/manifest.cjs | lab/package.json | lab/pnpm-lock.yaml)
+                lab/src/wallpaper/* | lab/src/scenes/* | lab/src/tokens/color.ts | lab/src/tokens/delta-e.ts | lab/scripts/bake.cjs | lab/scripts/wallpapers.cjs | lab/scripts/gl-determinism.cjs | lab/scripts/verify-bakes.cjs | lab/scripts/manifest.cjs | lab/package.json | lab/pnpm-lock.yaml)
                   lab=true
                   lab_gl=true ;;
                 # The design lab (lab/): its own job, nothing else reads it.

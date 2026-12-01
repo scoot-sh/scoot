@@ -5,7 +5,7 @@
 // pixels past it), in CIEDE2000, plus the bar band's calm, which is what the
 // critique judges a wallpaper by. Pure and DOM-free.
 
-import { ciede2000, rgbToLab } from "./deltae.ts"
+import { ciede2000, rgbToLab } from "../tokens/delta-e.ts"
 
 /** The gates a re-bake must pass to count as the same picture. */
 export const PERCEPTUAL_GATES = {

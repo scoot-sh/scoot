@@ -122,6 +122,7 @@ CASES = {
     "lab/src/wallpaper/prims.ts": {"lab", "lab_gl"},
     "lab/src/scenes/silk.scene.json": {"lab", "lab_gl"},
     "lab/src/tokens/color.ts": {"lab", "lab_gl"},
+    "lab/src/tokens/delta-e.ts": {"lab", "lab_gl"},
     "lab/scripts/bake.cjs": {"lab", "lab_gl"},
     "lab/scripts/wallpapers.cjs": {"lab", "lab_gl"},
     "lab/scripts/gl-determinism.cjs": {"lab", "lab_gl"},

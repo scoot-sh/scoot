@@ -476,7 +476,8 @@ export function hashForm(spec: unknown): unknown {
   if (!spec || typeof spec !== "object" || Array.isArray(spec)) return spec
   const s = spec as SceneSpec
   if (s.composition !== "right" && !own(s, "keepClear")) return spec
-  // A copy with the keys deleted: the rest keep their order, which the hash sees.
+  // A copy with the keys deleted: the rest keep their order, which the legacy
+  // file name (legacySpecFile, order-sensitive) sees; specHash sorts them.
   const rest: Partial<SceneSpec> = { ...s }
   if (rest.composition === "right") delete rest.composition
   delete rest.keepClear

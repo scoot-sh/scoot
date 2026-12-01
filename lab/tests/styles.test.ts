@@ -326,7 +326,7 @@ describe("the bitmap cache key", () => {
     // The validator's limits, the cost model and the library list decide no pixel;
     // nor does the camera solver until a layer calls it (then it joins the list),
     // nor the bake checks' perceptual comparison.
-    const pixelFree = new Set(["spec.ts", "cost.ts", "library.ts", "solve.ts", "deltae.ts", "perceptual.ts"])
+    const pixelFree = new Set(["spec.ts", "cost.ts", "library.ts", "solve.ts", "perceptual.ts"])
     for (const f of readdirSync(resolve(__dirname, "../src/wallpaper")).filter((f) => f.endsWith(".ts") && !pixelFree.has(f)))
       expect(config, f).toContain(`"wallpaper/${f}"`)
   })
