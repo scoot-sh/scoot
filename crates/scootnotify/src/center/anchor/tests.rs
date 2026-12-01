@@ -1,5 +1,6 @@
 //! Opening under the bell: present, absent, on another output, on the
-//! other edge, off its output, near either side of the output.
+//! other edge, off its output, near either side of the output, on a
+//! scaled output with an offset origin.
 
 use super::*;
 
@@ -127,4 +128,26 @@ fn a_bell_on_the_other_edge_or_off_its_output_is_not_used() {
     let mut huge = spot("DP-1", (i32::MIN, i32::MIN), 0);
     huge.size = Some((u32::MAX, u32::MAX));
     let _ = side_margin(&[huge], &place(Some("DP-1")));
+}
+
+#[test]
+fn a_scaled_output_below_another_with_a_bottom_bar_is_measured_in_its_own_logical_pixels() {
+    // 2560x1600 at 1.5 is 1707x1067 logical, stacked under a 1920x1080
+    // output: the bar reports global logical pixels, so the origin comes
+    // off both axes and the scale never enters.
+    let spot = BellSpot {
+        output: Some("eDP-1".to_owned()),
+        origin: (0, 1080),
+        size: Some((1707, 1067)),
+        bar: (12, 1080 + 1067 - 12 - 28, 1683, 28),
+        bell: (1300, 1080 + 1067 - 12 - 28, 36, 28),
+    };
+    let at = Place {
+        edge: Edge::Bottom,
+        ..place(Some("eDP-1"))
+    };
+    let m = side_margin(std::slice::from_ref(&spot), &at).expect("its bell");
+    assert_eq!(1707 - m - 400 / 2, 1300 + 18, "centered under it");
+    // The same bar read as on the top edge is the other edge's: the corner.
+    assert_eq!(side_margin(&[spot], &place(Some("eDP-1"))), None);
 }
