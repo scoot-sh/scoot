@@ -118,11 +118,12 @@ describe("the mesh builder", () => {
 })
 
 describe("the prop registry", () => {
-  it("lists turntable and records, each with parts, anchors and an example that validates", () => {
-    expect(PROPS.map((p) => p.kind)).toEqual(["turntable", "records"])
+  it("lists every prop, each with parts, anchors and an example that validates", () => {
+    expect(PROPS.map((p) => p.kind)).toEqual(["turntable", "records", "lamp", "cassette", "tapedeck", "headphones", "mug"])
     for (const def of PROPS) {
       expect(def.parts.length).toBeGreaterThan(0)
-      const layer = { ...example(), nodes: [{ ...(def.example as object), at: [0, 0, 0] }] }
+      // A camera back far enough for the tallest prop (a lamp stands 40 cm over the desk).
+      const layer = { ...example(), camera: { eye: [0, 1.35, 2.4], look: [0, 0.9, 0] }, nodes: [{ ...(def.example as object), at: [0, 0, 0] }] }
       expect(errorsOf(minimal([layer])), def.kind).toBe("")
     }
   })
@@ -131,6 +132,11 @@ describe("the prop registry", () => {
   const PINNED: Record<string, { verts: number; tris: number; hash: string }> = {
     turntable: { verts: 3857, tris: 4100, hash: "a637f3d3" },
     records: { verts: 120, tris: 60, hash: "3f7b8801" },
+    lamp: { verts: 2029, tris: 2060, hash: "451baa24" },
+    cassette: { verts: 820, tris: 728, hash: "e6cc53f5" },
+    tapedeck: { verts: 892, tris: 672, hash: "7a2aa86e" },
+    headphones: { verts: 2795, tris: 3692, hash: "44b9e0c4" },
+    mug: { verts: 1441, tris: 1676, hash: "625fa8a0" },
   }
   for (const def of PROPS)
     it(`${def.kind}: pinned geometry, exact counts, inside its bounds, seeded`, () => {
@@ -306,7 +312,7 @@ describe("scene3d validation", () => {
   it("refuses bad input with a path and a reason, never throws", () => {
     const base = example()
     const bad: [unknown, string][] = [
-      [{ ...base, nodes: [{ kind: "teapot" }] }, "layers[0].nodes[0].kind: must be one of turntable, records"],
+      [{ ...base, nodes: [{ kind: "teapot" }] }, "layers[0].nodes[0].kind: must be one of turntable, records, lamp, cassette, tapedeck, headphones, mug"],
       [{ ...base, nodes: [{ kind: "turntable", params: { arm: "j" } }] }, "layers[0].nodes[0].params.arm: must be one of s, straight"],
       [{ ...base, nodes: [{ kind: "turntable", params: { gaps: 9 } }] }, "layers[0].nodes[0].params.gaps: must be 2 to 6"],
       [{ ...base, nodes: [{ kind: "turntable", roles: { lid: "accent" } }] }, "layers[0].nodes[0].roles.lid: not a part of turntable"],

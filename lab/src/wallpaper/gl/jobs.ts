@@ -26,7 +26,7 @@ export interface GlFrame {
 
 export interface ShaderJob extends GlFrame {
   kind: "shader"
-  program: "warp" | "contours" | "mesh"
+  program: "warp" | "contours" | "mesh" | "rain"
   /** The ramp, 2 to 5 hex colors. */
   colors: string[]
   scale: number
@@ -42,7 +42,16 @@ export interface ShaderJob extends GlFrame {
   /** Design px, top and bottom of the band the layer covers, and the soft edge. */
   top: number
   bottom: number
+  /** Design px, the hard left and right edges. */
+  left: number
+  right: number
   feather: number
+  /** rain only: the composition's horizon, design px (its highlights lean away from it). */
+  horizon?: number
+  /** rain: drop density, drop and streak size, streak count. */
+  density: number
+  size: number
+  streaks: number
   opacity: number
 }
 

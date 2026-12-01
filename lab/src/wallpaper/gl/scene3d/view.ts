@@ -189,6 +189,22 @@ export function keyDirection(m: SceneModel): Vec3 {
   return [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)]
 }
 
+/**
+ * Where the light bound to node `id` sits and points, in the world (null:
+ * no such node, or one that gives no light).
+ */
+export function boundLight(m: SceneModel, id: string): { at: Vec3; dir: Vec3 } | null {
+  const n = m.nodes.find((x) => x.id === id)
+  if (!n) return null
+  const def = nodeDef(n)
+  if (!def.light) return null
+  const l = def.light(n.params, nodeLayout(n))
+  return { at: toWorld(n, l.at), dir: norm(toWorld({ ...n, at: [0, 0, 0], scale: 1 }, l.dir)) }
+}
+
+/** The ids of a model's nodes that give light. */
+export const lightNodes = (m: SceneModel) => m.nodes.filter((n) => nodeDef(n).light).map((n) => n.id)
+
 // --- the camera ----------------------------------------------------------------------
 
 export interface View {
@@ -311,14 +327,17 @@ export function toScreen(v: View, p: Vec3, W: number, H: number): [number, numbe
 
 // --- what the layer exports and refuses ----------------------------------------------
 
-/** The anchor names a model exports (prop:<id>, prop:<id>.<name>, set:window). */
+/** The window's exported points: its center, and the top-left and bottom-right of the box its opening projects to. */
+export const WINDOW_ANCHORS = ["set:window", "set:window.tl", "set:window.br"] as const
+
+/** The anchor names a model exports (prop:<id>, prop:<id>.<name>, set:window, set:window.tl, set:window.br). */
 export function anchorNames(m: SceneModel): string[] {
   const out: string[] = []
   for (const n of m.nodes) {
     out.push(`prop:${n.id}`)
     for (const a of nodeDef(n).anchorNames) out.push(`prop:${n.id}.${a}`)
   }
-  if (windowCenter(m)) out.push("set:window")
+  if (windowCenter(m)) out.push(...WINDOW_ANCHORS)
   return out
 }
 
@@ -334,7 +353,22 @@ export function projectAnchors(m: SceneModel, v: View, W: number, H: number): Re
     for (const k of nodeDef(n).anchorNames) put(`prop:${n.id}.${k}`, a[k]!)
   }
   const w = windowCenter(m)
-  if (w) put("set:window", w)
+  if (w) {
+    put("set:window", w)
+    // The opening's screen box: what a layer clipped to the glass (rain) spans. A corner behind the camera counts as the center.
+    const win = m.set.window!
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity]
+    for (const dx of [-0.5, 0.5])
+      for (const dy of [-0.5, 0.5]) {
+        const s = toScreen(v, [win.x + dx * win.w, win.y + dy * win.h, w[2]], W, H) ?? out["set:window"]!
+        x0 = Math.min(x0, s[0])
+        y0 = Math.min(y0, s[1])
+        x1 = Math.max(x1, s[0])
+        y1 = Math.max(y1, s[1])
+      }
+    out["set:window.tl"] = [x0, y0]
+    out["set:window.br"] = [x1, y1]
+  }
   return out
 }
 

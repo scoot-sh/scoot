@@ -152,6 +152,20 @@
 // loaded box (1.45-1.61 on unmodified main, above). Before the bake used
 // Math.sqrt for Math.hypot, a below-the-horizon reject and a 4-radius cull,
 // 24 turntables baked AO in 3.2 s; after, 0.59 s.
+// rain (the shader program), recorded 2026-12-01 on one box only: a 4 vCPU
+// container shared with other agents' builds (load 2.4-3.7), headless
+// Chrome 158, WebGL on SwiftShader (Subzero), ONLY='^(rain|warp6$)' N=0.
+// With placeholder evals (area 5, perStreak 0.1), blobs8 1491 and 1252 ms:
+// rain_max 1.89, rain_small48 1.69, rain_default 1.37, rain_band 0.69.
+// Two shader cuts (a trig density field for 18 gnoise calls a pixel,
+// culling streaks on one hash) moved them by 10-15% only (rain_max 1.64,
+// default 1.22), so the price was fit to them: fixed 1, area 6, perDensity
+// 9, perStreak 0.25. Then, blobs8 1858 and 1428 ms: rain_max 0.80 (raster
+// 7.9, 1012 ms), rain_small48 0.73, rain_default 0.76, rain_band 0.52,
+// warp6 0.26; rain_terrain refused (14.51). After widening the streak cull
+// (a 0.4-size head drop's edge), blobs8 1280 and 1215 ms: rain_max 0.83,
+// rain_small48 0.91, rain_default 0.96, rain_band 0.55, warp6 0.31. Not yet
+// covered: a random GL=only sweep with rain drawn, and any other box.
 // What the fit changed, worst offender first: the earlier model costed only
 // blurs (pattern masks, sun bands, mist gradients and glows were free); then
 // aurora rays overlap (costed by their own area, not the curtain's box: 1.42
@@ -293,6 +307,15 @@ const FIXED = {
   scene_dune_sea: JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../src/scenes/dune-sea.scene.json"), "utf8")),
   scene_mesa_dusk: JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../src/scenes/mesa-dusk.scene.json"), "utf8")),
   scene_snowfield: JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../src/scenes/snowfield.scene.json"), "utf8")),
+  // rain: over the whole canvas at its densest and largest with every streak
+  // (its per-pixel work does not depend on density or size: every pixel
+  // tests its 3x3 cells in both layers), at its defaults, in a band, and the
+  // library's Night desk (rain clipped to the window, under a scene3d layer).
+  rain_max: { version: 1, layers: [{ type: "sky" }, { type: "shader", program: "rain", density: 1, size: 2.5, streaks: 48 }] },
+  rain_small48: { version: 1, layers: [{ type: "sky" }, { type: "shader", program: "rain", density: 1, size: 0.4, streaks: 48 }] },
+  rain_default: { version: 1, layers: [{ type: "sky" }, { type: "shader", program: "rain" }] },
+  rain_band: { version: 1, layers: [{ type: "sky" }, { type: "shader", program: "rain", top: 0.2, bottom: 0.6, left: 0.5, right: 0.95, streaks: 48 }] },
+  rain_terrain: { version: 1, layers: [{ type: "terrain3d", detail: 300, octaves: 5 }, { type: "shader", program: "rain", density: 1, streaks: 48 }] },
   mesh6_terrain: { version: 1, layers: [{ type: "shader", program: "mesh", octaves: 1 }, { type: "terrain3d", detail: 300, octaves: 5 }] },
   shader2_w2: { version: 1, layers: [{ type: "shader", program: "mesh", octaves: 1 }, { type: "shader", program: "mesh", octaves: 1, opacity: 0.5 }, W, W] },
   // Filter layers (duotone, pixelate, outline: each wraps everything below

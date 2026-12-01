@@ -80,14 +80,15 @@ export function worldProxies(m: SceneModel): WorldProxy[] {
 /** Build the job's geometry into merged world-space buffers, AO baked. */
 export function buildScene(job: Scene3dJob): SceneBuffers {
   const m = job.model
-  const parts: { mesh: PropMesh; node: ModelNode | null; index: number; colors: Vec3[]; color2: (part: number) => number; grain: number }[] = []
+  const parts: { mesh: PropMesh; node: ModelNode | null; index: number; colors: Vec3[]; color2: (part: number) => number; glows: (part: number) => boolean; grain: number }[] = []
   const sb = new MeshBuilder()
   buildSet(m.set, sb, setFocusX(m))
-  parts.push({ mesh: sb.finish(), node: null, index: -1, colors: job.colors.set.map(rgb), color2: (p) => p, grain: m.set.desk?.grain ?? 0 })
+  parts.push({ mesh: sb.finish(), node: null, index: -1, colors: job.colors.set.map(rgb), color2: (p) => p, glows: () => false, grain: m.set.desk?.grain ?? 0 })
   m.nodes.forEach((n, i) => {
     const def = nodeDef(n)
     const second = def.second ?? {}
     const names = def.parts.map((p) => p.name)
+    const glowing = names.map((name) => def.emissive?.includes(name) ?? false)
     parts.push({
       mesh: buildProp(def, n.params, nodeLayout(n)),
       node: n,
@@ -97,6 +98,7 @@ export function buildScene(job: Scene3dJob): SceneBuffers {
         const s = second[names[p] ?? ""]
         return s === undefined ? p : names.indexOf(s)
       },
+      glows: (p) => glowing[p] ?? false,
       grain: 0.6,
     })
   })
@@ -171,7 +173,7 @@ export function buildScene(job: Scene3dJob): SceneBuffers {
       out.color.set(col, v * 3)
       out.color2.set(col2, v * 3)
       out.info[v * 4] = surf
-      out.info[v * 4 + 1] = mat
+      out.info[v * 4 + 1] = p.glows(part) ? MATERIALS.emissive : mat
       out.info[v * 4 + 2] = mesh.seeds[j]!
       out.info[v * 4 + 3] = p.grain
       owner[v] = p.index

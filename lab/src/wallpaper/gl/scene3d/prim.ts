@@ -12,7 +12,7 @@ import { embed } from "../prims.ts"
 import { sceneCounts } from "./build.ts"
 import type { Scene3dJob } from "./job.ts"
 import { SCENE3D_LIMITS, SCENE3D_PARAMS } from "./layer.ts"
-import { anchorNames, frameErrors, frameWarnings, projectAnchors, sceneModel, solveView, subjectOnScreen, type SceneModel } from "./view.ts"
+import { anchorNames, boundLight, frameErrors, frameWarnings, lightNodes, projectAnchors, sceneModel, solveView, subjectOnScreen, type SceneModel } from "./view.ts"
 import { SET_PARTS } from "./set.ts"
 import { PROP_BY_KIND } from "./props/index.ts"
 
@@ -50,6 +50,22 @@ export function circularAnchor(a: unknown): boolean {
   return o.mirror !== undefined || /^(prop|set):/.test(String(o.at))
 }
 
+const DOWN: [number, number, number] = [0, -1, 0]
+
+/** The lamp's light: at its bound node's bulb, pointing along its shade, or at `at` pointing down. */
+function lampJob(m: SceneModel, lamp: Record<string, unknown>, color: (v: unknown) => string): NonNullable<Scene3dJob["light"]["lamp"]> {
+  const bound = typeof lamp.on === "string" ? boundLight(m, lamp.on) : null
+  const cone = N(lamp.cone)
+  return {
+    at: bound ? bound.at : [...(lamp.at as [number, number, number])],
+    dir: bound ? bound.dir : DOWN,
+    cone: cone > 0 ? Math.cos((cone * Math.PI) / 180) : -1,
+    color: color(lamp.color),
+    strength: N(lamp.strength),
+    reach: N(lamp.reach),
+  }
+}
+
 /** The camera's anchor in NDC (-1 left, 1 right), from the layer's `anchor` param. */
 const anchorNdc = (p: Params, x: (v: unknown) => number, W: number) => (x(p.anchor) / W) * 2 - 1
 
@@ -80,6 +96,11 @@ export const SCENE3D_PRIMITIVE: Primitive = {
     if (c.proxies > SCENE3D_LIMITS.proxies) errors.push(`nodes: too many AO proxies: ${c.proxies}, at most ${SCENE3D_LIMITS.proxies} (fewer props: each declares one or more)`)
     if (aoPairs(c) > SCENE3D_LIMITS.aoPairs) errors.push(`nodes: the AO bake is too large: ${c.verts} vertices x ${c.proxies} proxies, at most ${SCENE3D_LIMITS.aoPairs} pairs (fewer props, or a smaller desk)`)
     if (m.subject < 0 && !m.set.desk && !m.set.wall && !m.set.floor) errors.push("nodes: the scene is empty (no node and no set)")
+    const on = ((p.light as Record<string, unknown>).lamp as Record<string, unknown> | null)?.on
+    if (typeof on === "string" && !boundLight(m, on)) {
+      const lights = lightNodes(m)
+      errors.push(`light.lamp.on: "${on}" is not a node that gives light (${lights.length ? `nodes that do: ${lights.join(", ")}` : "add a lamp node"})`)
+    }
     for (const e of frameErrors(m, v, ctx.comp.W, ctx.comp.H)) errors.push(e)
     return errors
   },
@@ -143,7 +164,7 @@ export const SCENE3D_PRIMITIVE: Primitive = {
         sky: e.color(amb.sky),
         ground: e.color(amb.ground),
         ambient: N(amb.strength),
-        lamp: lamp ? { at: [...(lamp.at as [number, number, number])], color: e.color(lamp.color), strength: N(lamp.strength), reach: N(lamp.reach) } : null,
+        lamp: lamp ? lampJob(m, lamp, e.color) : null,
         ao: N(L.ao),
         bands: N(L.bands),
         warmth: N(L.warmth),

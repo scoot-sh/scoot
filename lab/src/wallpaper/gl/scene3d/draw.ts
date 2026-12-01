@@ -77,6 +77,8 @@ const UNIFORMS = [
   "uGround",
   "uAmbient",
   "uLampPos",
+  "uLampDir",
+  "uLampCone",
   "uLampColor",
   "uLampStrength",
   "uLampReach",
@@ -267,6 +269,8 @@ export function drawScene3d(r: WebGLRenderer, job: Scene3dJob) {
     set("uGround", rgb(l.ground))
     set("uAmbient", l.ambient)
     set("uLampPos", vec3(l.lamp?.at ?? [0, 0, 0]))
+    set("uLampDir", vec3(l.lamp?.dir ?? [0, -1, 0]))
+    set("uLampCone", l.lamp?.cone ?? -1)
     set("uLampColor", rgb(l.lamp?.color ?? "#000000"))
     set("uLampStrength", l.lamp?.strength ?? 0)
     set("uLampReach", l.lamp?.reach ?? 1)

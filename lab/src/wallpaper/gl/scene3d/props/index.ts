@@ -6,11 +6,16 @@
 import type { Params } from "../../../catalog.ts"
 import { rng } from "../../../svg.ts"
 import { MeshBuilder, type PropMesh } from "../mesh.ts"
+import { cassette } from "./cassette.ts"
+import { headphones } from "./headphones.ts"
+import { lamp } from "./lamp.ts"
+import { mug } from "./mug.ts"
 import { records } from "./records.ts"
+import { tapedeck } from "./tapedeck.ts"
 import { turntable } from "./turntable.ts"
 import type { PropDef } from "./types.ts"
 
-export const PROPS: readonly PropDef[] = [turntable as PropDef, records as PropDef]
+export const PROPS: readonly PropDef[] = [turntable, records, lamp, cassette, tapedeck, headphones, mug] as PropDef[]
 export const PROP_BY_KIND: ReadonlyMap<string, PropDef> = new Map(PROPS.map((p) => [p.kind, p]))
 export const PROP_KINDS = PROPS.map((p) => p.kind)
 

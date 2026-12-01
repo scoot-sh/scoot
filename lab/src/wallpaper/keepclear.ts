@@ -16,7 +16,7 @@
 // halftone, pattern, texture, shader, linework, shadowed, the filters) are soft,
 // faint or full-canvas by design (stars keep the bar band empty already).
 
-import { PRIMITIVE_BY_TYPE, type Params } from "./catalog.ts"
+import { isSubject, PRIMITIVE_BY_TYPE, type Params } from "./catalog.ts"
 import { EMBLEM_BOX, type Emblem } from "./emblems.ts"
 import { DEFAULT_LAYOUT, resolvePos } from "./anchors.ts"
 import { coverOf, defaultLayouts, subjectShown, type Cover, type DefaultLayout } from "../scene/visibility.ts"
@@ -135,7 +135,7 @@ export const isMirror = (v: unknown): boolean => !!v && typeof v === "object" &&
 
 /** The index of the scene's subject: the first layer whose primitive is a subject, or -1. */
 export function subjectIndex(layers: readonly Params[]): number {
-  return layers.findIndex((l) => typeof l.type === "string" && PRIMITIVE_BY_TYPE.get(l.type)?.subject === true)
+  return layers.findIndex((l) => typeof l.type === "string" && isSubject(PRIMITIVE_BY_TYPE.get(l.type), l))
 }
 
 /**
@@ -197,7 +197,7 @@ export function keepClearRules(layers: readonly Params[], comp: Composition, opt
         message: `the ${l.type} layer reaches up to y ${px(b.y0)}, into the bar band (above y ${px(band)}${opts.margin > 0 ? `, the bar plus a ${opts.margin} margin` : ""}): move it down, make it smaller${typeof l.opacity === "number" ? ` or fainter (opacity under ${KEEP_CLEAR.opacity})` : ""}, or set keepClear.bar to false`,
       })
     // A counterweight (x mirrors the subject) sits opposite the subject by design: no warning.
-    if (cover && PRIMITIVE_BY_TYPE.get(l.type as string)?.subject && !isMirror(l.x)) {
+    if (cover && isSubject(PRIMITIVE_BY_TYPE.get(l.type as string), l) && !isMirror(l.x)) {
       const s = subjectShown({ x: b.cx, y: b.cy, half: b.half }, cover)
       if (!s.visible && s.covered_by === "window") {
         // Suggest only spots the window leaves open: focus is one only when the composition's third is.

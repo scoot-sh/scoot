@@ -2,7 +2,7 @@
 // Pure: the lab calls it client-side (instant, re-themes live), the Node
 // rasterizer calls it to write the WebP scoot loads.
 
-import { PRIMITIVE_BY_TYPE, type Env, type Params } from "./catalog.ts"
+import { isSubject, PRIMITIVE_BY_TYPE, type Env, type Params } from "./catalog.ts"
 import { openPoint, resolvePos } from "./anchors.ts"
 import { subjectHalf, subjectPoint } from "./keepclear.ts"
 import { resolveColor, type ColorRef, type WallPalette } from "./palette.ts"
@@ -217,7 +217,7 @@ export function renderSpec(
           bodyChars += svg.length
           outputs.push(svg)
         }
-        if (prim.subject) subjects.push({ layer: i, type: layer.type, x: env.x(layer.x ?? "focus"), y: subjectY(layer, env, lines), half: subjectHalf(layer) })
+        if (isSubject(prim, layer)) subjects.push({ layer: i, type: layer.type, x: env.x(layer.x ?? "focus"), y: subjectY(layer, env, lines), half: subjectHalf(layer) })
       } catch (e) {
         errors.push(`layers[${i}] (${layer.type}): ${(e as Error)?.message ?? String(e)}`)
       }

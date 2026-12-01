@@ -22,10 +22,16 @@ const num = (min: number, max: number, d: number, help: string): ParamDef => ({ 
 const int = (min: number, max: number, d: number, help: string): ParamDef => ({ kind: "int", min, max, default: d, help })
 const N = (v: unknown) => v as number
 
-/** Noise evaluations a shader layer's pixel costs (the cost model's unit): the program's fixed shading, and its octaves over the band it covers. */
+/**
+ * Noise evaluations a shader layer's pixel costs (the cost model's unit):
+ * the program's fixed shading over the canvas, then over the rectangle it
+ * covers its octaves (warp, contours, mesh) or its drop cells and streaks
+ * (rain). An anchored edge counts as the whole axis.
+ */
 export function shaderEvals(p: Params): number {
   const e = PROGRAM_EVALS[p.program as Program] ?? PROGRAM_EVALS.warp
-  return e.fixed + e.perOctave * N(p.octaves) * span(p.top, p.bottom)
+  const inside = e.perOctave * N(p.octaves) + (e.area ?? 0) + (e.perDensity ?? 0) * N(p.density) + (e.perStreak ?? 0) * N(p.streaks)
+  return e.fixed + inside * span(p.top, p.bottom) * span(p.left, p.right)
 }
 
 /**
@@ -86,6 +92,19 @@ const lightColor = (k: keyof HourLight, help: string): ParamDef => ({ kind: "col
 /** A shape param left out of the normalized spec: its default applies, and only its shapes take it. */
 const shapeNum = (k: ShapeParam, kind: "number" | "int", min: number, max: number, help: string): ParamDef => ({ kind, min, max, default: SHAPE_PARAMS[k].default, help, absent: shapeNote(k) })
 
+/**
+ * One worked layer per program (lab.describeCatalog lists them). Rain's
+ * edges are fractions around a window's glass: set:window.tl and
+ * set:window.br give the glass's box, but an anchored edge is priced as
+ * the whole axis, which a scene3d layer beside it rarely leaves room for.
+ */
+export const PROGRAM_EXAMPLES: Record<Program, Params> = {
+  warp: { type: "shader", program: "warp", colors: ["sky-top", "sky-mid", "horizon", "glow"], scale: 2.4, warp: 0.9, octaves: 4, bottom: "horizon", feather: 160 },
+  contours: { type: "shader", program: "contours", colors: ["sky-top", "sky-mid", "horizon", "accent"], lines: 18, lineWidth: 1.2, octaves: 4 },
+  mesh: { type: "shader", program: "mesh", colors: ["sky-top", "accent-2", "horizon", "glow"], warp: 0.6, octaves: 3 },
+  rain: { type: "shader", program: "rain", colors: [{ mix: ["sky-top", "ground"], t: 0.5 }, "sky-mid", "horizon"], top: 0.1, bottom: 0.55, left: 0.42, right: 0.88, density: 0.3, size: 1, streaks: 30 },
+}
+
 /** Embed a bitmap (or nothing yet) in the layer's place. */
 export function embed(e: Env, url: string | null): string {
   if (url === null) return ""
@@ -113,8 +132,18 @@ export const GL_PRIMITIVES: Primitive[] = [
       lineWidth: num(0.5, 6, 1.2, "contours: line width, px at 1080p"),
       top: { kind: "pos", axis: "y", default: 0, help: "top of the band it covers" },
       bottom: { kind: "pos", axis: "y", default: 1, help: "bottom of the band" },
+      left: { kind: "pos", axis: "x", default: 0, help: "left edge of what it covers (a hard edge)" },
+      right: { kind: "pos", axis: "x", default: 1, help: "right edge of what it covers (a hard edge)" },
       feather: num(0, 600, 0, "soft edge at the band's top and bottom, px"),
+      density: num(0, 1, 0.3, "rain: how many cells of the glass hold a drop (calm at 0.3)"),
+      size: num(0.4, 2.5, 1, "rain: drop and streak size (1: drops about 7 to 16 px across at 1080p)"),
+      streaks: int(0, 48, 30, "rain: trails running down the glass"),
       opacity: num(0, 1, 1, "opacity"),
+    },
+    check: (p) => {
+      const l = p.left
+      const r = p.right
+      return typeof l === "number" && typeof r === "number" && r <= l ? "right must be right of left" : null
     },
     elements: () => 2,
     // The blocking GL draw (in noise evaluations: the program's fixed
@@ -143,7 +172,14 @@ export const GL_PRIMITIVES: Primitive[] = [
         lineWidth: N(p.lineWidth) * (fr.w / 1920),
         top: e.y(p.top),
         bottom: e.y(p.bottom),
+        left: e.x(p.left),
+        right: e.x(p.right),
         feather: N(p.feather),
+        // Rain alone reads the horizon: the other programs' jobs (and so their bitmaps' keys) stay as they were.
+        ...(p.program === "rain" ? { horizon: e.c.horizon } : {}),
+        density: N(p.density),
+        size: N(p.size),
+        streaks: N(p.streaks),
         opacity: N(p.opacity),
       }
       return embed(e, e.gl(job))

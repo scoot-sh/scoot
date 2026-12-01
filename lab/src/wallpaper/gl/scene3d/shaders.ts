@@ -88,6 +88,8 @@ uniform vec3 uSky;
 uniform vec3 uGround;
 uniform float uAmbient;
 uniform vec3 uLampPos;
+uniform vec3 uLampDir;
+uniform float uLampCone;
 uniform vec3 uLampColor;
 uniform float uLampStrength;
 uniform float uLampReach;
@@ -116,6 +118,8 @@ const int LABEL = 3;
 const int SLEEVE = 4;
 const int METAL = 5;
 const int GLOSS = 6;
+const int VU = 7;
+const float VU_ASPECT = 1.6;
 
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 // A role's color as a light: its hue at full strength.
@@ -260,6 +264,31 @@ vec3 sleeveArt(vec2 uv, int family, int seed) {
   return mix(c, vColor, edge);
 }
 
+// A VU meter's face (uv 0..1, VU_ASPECT wide for 1 high): an arc scale with
+// ticks and a heavier red zone, and the needle at a seeded level, in the
+// print color over the lit face, brightest low in the middle (its lamp).
+// The needle sits at level 0..6 of the scale, seeded a little either way.
+vec3 vuFace(vec2 uv, int level, int seed) {
+  vec2 p = vec2((uv.x - 0.5) * VU_ASPECT, uv.y + 0.32);
+  float r = length(p);
+  float ang = atan(p.x, p.y);
+  float span = 0.78;
+  float inArc = 1.0 - aastep(span, abs(ang));
+  float m = (1.0 - aastep(0.011, abs(r - 0.92))) * inArc;
+  float t = ang / (span / 5.0);
+  float tick = (1.0 - aastep(0.09, abs(fract(t + 0.5) - 0.5))) * aastep(0.92, r) * (1.0 - aastep(1.01, r)) * inArc;
+  float red = aastep(span * 0.45, ang) * (1.0 - aastep(span, ang)) * aastep(0.93, r) * (1.0 - aastep(0.98, r));
+  m = max(m, max(tick, red));
+  float a = mix(-span, span, clamp((float(level) + 0.8 * (hashF(seed, 30) - 0.5)) / 6.0, 0.03, 0.97));
+  vec2 dir = vec2(sin(a), cos(a));
+  float across = abs(p.x * dir.y - p.y * dir.x);
+  float along = dot(p, dir);
+  float needle = (1.0 - aastep(0.009, across)) * aastep(0.36, along) * (1.0 - aastep(1.04, along));
+  m = max(m, needle);
+  vec3 face = vColor * (0.82 + 0.28 * (1.0 - smoothstep(0.0, 0.9, length(vec2((uv.x - 0.5) * VU_ASPECT, uv.y - 0.15)))));
+  return mix(face, vColor2, m);
+}
+
 void main() {
   vec3 n = normalize(vNormal);
   int surf = vInfo.x >> 3;
@@ -272,6 +301,7 @@ void main() {
   else if (surf == LABEL) base = mix(vColor, vColor2, labelPrint(vUv / 0.05, variant, seed));
   else if (surf == SLEEVE) base = sleeveArt(vUv, variant, seed);
   else if (surf == VINYL) base = vColor * 0.55;
+  else if (surf == VU) base = vuFace(vUv, variant, seed);
   float ao = mix(1.0, vAo, uAoStrength);
   vec3 c;
   if (mat == 3) {
@@ -292,7 +322,9 @@ void main() {
       vec3 d = uLampPos - vWorld;
       float dist = length(d);
       float win = clamp(1.0 - pow(dist / uLampReach, 4.0), 0.0, 1.0);
-      soft += uLampColor * uLampStrength * max(dot(n, d / max(dist, 1e-4)), 0.0) * win * win * 0.1 / (dist * dist + 0.01);
+      // A cone's soft edge: full inside, fading over the outer third of its half-angle's cosine range.
+      float spot = uLampCone < -0.5 ? 1.0 : smoothstep(uLampCone, mix(uLampCone, 1.0, 0.3), dot(-d / max(dist, 1e-4), uLampDir));
+      soft += uLampColor * uLampStrength * max(dot(n, d / max(dist, 1e-4)), 0.0) * win * win * spot * 0.1 / (dist * dist + 0.01);
     }
     // Clamp the sum, then the poster steps. The steps come from the light
     // alone: the occlusion darkens the soft terms after, so contact shading
