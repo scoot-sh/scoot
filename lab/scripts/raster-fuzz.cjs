@@ -160,15 +160,17 @@ const GL_FRAMING = process.env.GL === "framing"
 const STYLE_ONLY = process.env.STYLE === "only"
 const STYLE_TYPES = ["fill", "emblem", "linework", "duotone", "pixelate", "outline"]
 // CHAIN=only: random specs that each carry a style chain (src/wallpaper/chain/)
-// of the fixture stages (tests/chain/fixture-stages.ts: point-wise ones at 0
-// to 1 taps, a two-pass box blur up to 67 taps, a half-scale round trip) over
-// a random stack, for calibrating COST.styleBase and COST.styleTap. The
-// fixture stages are registered in the page in every mode (the fixed chain
-// cases below use them); no shipped scene can name them.
-// CHAIN=ids: the same, each chain reading the G-buffer (a stage scoped to
-// layers, or the idedge fixture), for calibrating COST.gbuffer.
+// over a random stack, for calibrating COST.styleBase and COST.styleTap. The
+// chains draw from every registered stage (lab.describeCatalog().styleChain:
+// the shipped stages and the fixture stages, tests/chain/fixture-stages.ts),
+// except one that reads the G-buffer, with params from each stage's ranges.
+// The fixture stages are registered in the page in every mode (the fixed
+// chain cases below use them); no shipped scene can name them. A stage's own
+// `fuzz` chains (StageDef.fuzz) join the fixed cases as `<type>:<name>`.
+const CHAIN_ONLY = process.env.CHAIN === "only" || process.env.CHAIN === "ids"
+// CHAIN=ids: the same, each chain also reading the G-buffer (a stage scoped
+// to layers, or the idedge fixture), for calibrating COST.gbuffer.
 const CHAIN_IDS = process.env.CHAIN === "ids"
-const CHAIN_ONLY = process.env.CHAIN === "only" || CHAIN_IDS
 
 const rep = (n, f) => Array.from({ length: n }, (_, i) => f(i))
 const W = { type: "water", y: 0.3, mirror: 1, ripple: 2 }
@@ -296,7 +298,7 @@ async function pageSetup() {
     import("/src/wallpaper/gl/draw.ts"),
     import("/src/wallpaper/gl/jobs.ts"),
   ])
-  const [Y, F] = await Promise.all([import("/src/wallpaper/chain/run.ts"), import("/tests/chain/fixture-stages.ts")])
+  const [Y, F, Reg] = await Promise.all([import("/src/wallpaper/chain/run.ts"), import("/tests/chain/fixture-stages.ts"), import("/src/wallpaper/chain/registry.ts")])
   F.registerFixtureStages()
   // COST from spec.ts itself: a separate import of cost.ts can be a second
   // module instance under the dev server (after an edit), which the
@@ -357,6 +359,13 @@ async function pageSetup() {
   window.__fuzz = {
     S,
     K,
+    // Every registered stage's own fixed cases, each chain over a plain sky.
+    stageCases: () => {
+      const out = {}
+      for (const d of Reg.allStages())
+        for (const [name, style] of Object.entries(d.fuzz ?? {})) out[`${d.type}:${name}`] = { version: 1, grain: 0, layers: [{ type: "sky" }], style }
+      return out
+    },
     cost: { ...C.COST },
     roles: [...P.ROLES],
     validate: (spec) => {
@@ -470,41 +479,46 @@ async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, ch
     return out
   }
   if (chainOnly) {
-    // A random stack trimmed to leave room, then a random chain of the
-    // fixture stages in class order (one print, one noise, grain 0), its
-    // params mostly at their extremes, trimmed to valid from the end.
-    const stages = ["tint", "invert", "boxblur", "halfsoft", "posterize", "speckle"].map((t) => S.describeCatalog().styleChain.stages.find((s) => s.type === t))
+    // A random stack trimmed to leave room, then a random chain of 1 to 6
+    // registered stages sorted into class order (grain 0), its params
+    // mostly at their extremes. A chain the validator refuses loses the
+    // stage its first error names (a second print or noise stage, one out
+    // of order by its params), else its last, until it validates.
+    const pool = S.describeCatalog().styleChain.stages.filter((s) => !s.gbuffer)
+    if (!pool.length) return out
+    const limit = S.describeCatalog().styleChain.limits.styles
     let guard2 = 0
     while (out.length < n && guard2++ < n * 50) {
       let layers = rep(1 + Math.floor(rnd() * 8), () => layer(pick(types)))
       let tries = 0
       while (layers.length && !valid(layers) && tries++ < 40) layers.splice(Math.floor(rnd() * layers.length), 1)
       if (!layers.length) continue
-      const style = []
-      for (const st of stages) {
-        const k = st.type === "posterize" || st.type === "speckle" ? (rnd() < 0.5 ? 1 : 0) : Math.floor(rnd() * 3)
-        for (let i = 0; i < k; i++) {
-          const entry = { type: st.type }
-          for (const [p, def] of Object.entries(st.params)) entry[p] = value(def)
-          if (rnd() < 0.3) entry.mix = Math.round(rnd() * 100) / 100
-          if (rnd() < 0.2) entry.region = { top: pick([0, "bar", 0.3]), bottom: pick([0.6, 1, "horizon"]), feather: pick([0, 40]) }
-          style.push(entry)
-        }
-      }
-      let chain = style.slice(0, 6)
+      const picked = rep(1 + Math.floor(rnd() * limit), () => pick(pool))
+      // Stable: equal classes keep their random order.
+      picked.sort((x, y) => x.class.n - y.class.n)
+      const style = picked.map((st) => {
+        const entry = { type: st.type }
+        for (const [p, def] of Object.entries(st.params)) entry[p] = value(def)
+        if (rnd() < 0.3) entry.mix = Math.round(rnd() * 100) / 100
+        if (rnd() < 0.2) entry.region = { top: pick([0, "bar", 0.3]), bottom: pick([0.6, 1, "horizon"]), feather: pick([0, 40]) }
+        return entry
+      })
       if (chainIds) {
         // Read the G-buffer: scope one stage, or add an outline from it at its class (3: after tone, before lens).
-        if (chain.length && rnd() < 0.5) {
-          const k = Math.floor(rnd() * chain.length)
-          chain[k] = { ...chain[k], ...(rnd() < 0.5 ? { layers: "solid" } : { exceptLayers: "solid" }) }
+        if (style.length && rnd() < 0.5) {
+          const k = Math.floor(rnd() * style.length)
+          style[k] = { ...style[k], ...(rnd() < 0.5 ? { layers: "solid" } : { exceptLayers: "solid" }) }
         } else {
-          const at = chain.findIndex((st) => !["tint", "invert"].includes(st.type))
-          chain.splice(at < 0 ? chain.length : at, 0, { type: "idedge", width: Math.round(rnd() * 8 * 10) / 10 + 0.5 })
-          chain = chain.slice(0, 6)
+          const at = picked.findIndex((st) => st.class.n > 3)
+          style.splice(at < 0 ? style.length : at, 0, { type: "idedge", width: Math.round(rnd() * 8 * 10) / 10 + 0.5 })
         }
       }
-      let spec = { version: 1, seed: 1 + Math.floor(rnd() * 1000), grain: 0, layers, style: chain }
-      while (spec.style.length && !S.validateSpec(spec).spec) spec = { ...spec, style: spec.style.slice(0, -1) }
+      let spec = { version: 1, seed: 1 + Math.floor(rnd() * 1000), grain: 0, layers, style }
+      for (let v = S.validateSpec(spec); !v.spec && spec.style.length; v = S.validateSpec(spec)) {
+        const at = v.errors.map((e) => /^style\[(\d+)\]/.exec(e)).find(Boolean)
+        const drop = at ? Number(at[1]) : spec.style.length - 1
+        spec = { ...spec, style: spec.style.filter((_, i) => i !== drop) }
+      }
       while (spec.layers.length > 1 && !S.validateSpec(spec).spec) spec = { ...spec, layers: spec.layers.slice(1) }
       if (!spec.style.length || !S.validateSpec(spec).spec) continue
       if (chainIds && !spec.style.some((st) => st.layers || st.exceptLayers || st.type === "idedge")) continue
@@ -605,7 +619,8 @@ async function main() {
   // become fixed cases too, re-scored by the current model.
   // ONLY=regex: run only the fixed cases whose name matches.
   const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null
-  const cases = Object.fromEntries(Object.entries(FIXED).filter(([k]) => !only || only.test(k)))
+  const stageCases = await page.evaluate(() => window.__fuzz.stageCases())
+  const cases = Object.fromEntries(Object.entries({ ...FIXED, ...stageCases }).filter(([k]) => !only || only.test(k)))
   for (const f of (process.env.REPLAY ?? "").split(",").filter(Boolean)) {
     const old = JSON.parse(require("fs").readFileSync(f, "utf8")).samples
     for (const s of [...old].sort((a, b) => b.ratio - a.ratio).slice(0, 15)) cases[`${require("path").basename(f, ".json")}#${s.i}`] = s.spec

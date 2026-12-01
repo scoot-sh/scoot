@@ -52,6 +52,7 @@ export const speckle: PointStage = {
   help: "Fixture: seeded noise, turned down in the bar band.",
   params: { amount: num(0, 0.5, 0.2, "noise amplitude") },
   example: { type: "speckle", amount: 0.2 },
+  fuzz: { max: [{ type: "speckle", amount: 0.5, quiet: 0 }] },
   addsNoise: (p) => (p.amount as number) > 0,
   taps: () => 1,
   uniforms: (p) => ({ amount: p.amount as number }),
@@ -69,6 +70,7 @@ export const posterize: PointStage = {
   help: "Fixture: steps each channel.",
   params: { levels: { kind: "int", min: 2, max: 16, default: 4, help: "steps per channel" } },
   example: { type: "posterize", levels: 4 },
+  fuzz: { afterSpeckle: [{ type: "posterize", levels: 16 }, { type: "speckle", amount: 0.5 }] },
   taps: () => 0,
   uniforms: (p) => ({ levels: p.levels as number }),
   glsl: `
@@ -169,6 +171,24 @@ vec3 $apply(vec3 c, vec2 p, ivec2 ip, float hf) {
   return mix(c, $color, e);
 }
 `,
+}
+
+/**
+ * GLSL that passes the registry but does not compile (it calls a function
+ * nothing defines): the runner must throw, never return what a pass that
+ * drew nothing left behind. Not in FIXTURE_STAGES (raster-fuzz.cjs draws
+ * from every registered stage); scripts/style-check.cjs registers it.
+ */
+export const broken: PointStage = {
+  type: "broken",
+  class: 2,
+  kind: "point",
+  help: "Fixture: does not compile.",
+  params: {},
+  example: { type: "broken" },
+  taps: () => 0,
+  uniforms: () => ({}),
+  glsl: "vec3 $apply(vec3 c, vec2 p, ivec2 ip, float hf) { return $missing(c); }\n",
 }
 
 export const FIXTURE_STAGES: StageDef[] = [invert, tint, speckle, posterize, boxblur, halfsoft, idprobe, idedge]

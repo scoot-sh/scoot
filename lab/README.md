@@ -551,7 +551,9 @@ and nothing changes. The live SVG preview does not show the chain; the
 raster the lab paints and the baked WebP do (`style-chain-bake-only` in
 [`src/fidelity.ts`](src/fidelity.ts)). The chain's time counts toward the
 2 s ceiling, and the bitmap cache key includes the chain. A spec without
-`style`, or with an empty one, keeps its hash, file name and bytes.
+`style`, or with an empty one, keeps its hash, file name and bytes. A stage
+whose shader fails to compile in this browser fails the raster with a
+sentence naming the stage; nothing is painted, cached or baked.
 
 Measured on SwiftShader (4 vCPU, headless Chromium, `scripts/style-check.cjs`),
 the GPU part of a chain alone: one merged point-wise pass 25 to 28 ms at
@@ -632,9 +634,13 @@ without it).
    `passes(params, k)`: each pass a `scale` (1, 0.5 or 0.25; the last at
    1), its `taps`, the earlier passes it `reads`, and GLSL defining
    `vec4 $pass(vec2 p, ivec2 ip, vec2 uv, float hf)` that samples `$src`,
-   `$in` or `$p0`... with `tap()` (exact) or `tapUv()` (bilinear).
-4. Prefix every name the stage declares with `$` (the runner renames them
-   per pass). `uniforms(params, ctx)` returns a value for each `$` uniform
+   `$in` or `$p0`... with `tap()` (exact) or `tapUv()` (bilinear). Taps
+   may grow with `k`; the number of passes must not (the planner refuses a
+   stage whose pass count changes with the output size).
+4. Prefix every top-level name the stage declares with `$`: uniforms,
+   helper functions, constants (the runner renames them per pass, so two
+   stages, or one stage twice, share a pass without colliding; the
+   registry refuses a bare name). `uniforms(params, ctx)` returns a value for each `$` uniform
    by its bare name; scale lengths by `ctx.k` and resolve colors with
    `ctx.color`. `$seed` (uint) is the stage's seed: the spec's seed plus
    7919 times its place in the chain plus one. Use the prelude's `sHash`
@@ -652,12 +658,17 @@ without it).
    scene, never from a stage's output: a stage that moves color (a print's
    misregistration) does not move it.
 6. Declare honest `taps`: they price the stage. Run
-   `CHAIN=only scripts/raster-fuzz.cjs` with chains that use it, and
-   `scripts/gl-determinism.cjs` on a scene that uses it.
+   `CHAIN=only scripts/raster-fuzz.cjs`: its random chains draw from every
+   registered stage with params across their ranges (`CHAIN=ids` for a
+   stage that reads the G-buffer). Add the stage's costliest settings as
+   `fuzz` (named `style` arrays; the fuzz runs each over a plain sky as the
+   fixed case `<type>:<name>`). Run `scripts/gl-determinism.cjs` on a scene
+   that uses it.
 7. Test it in its own file under `tests/` (the fixture stages in
    `tests/chain/fixture-stages.ts` show the shapes), and run
-   `scripts/style-check.cjs`, and `scripts/gbuffer-check.cjs` for a stage
-   that reads the G-buffer.
+   `scripts/style-check.cjs` (it compiles every registered stage twice in
+   one chain), and `scripts/gbuffer-check.cjs` for a stage that reads the
+   G-buffer.
 
 ### The scene library
 
