@@ -106,10 +106,11 @@ function draw(r: Rand, mood: BarMood): { design: BarDesign; rules: string[] } {
     }
     case "calm": {
       left = ["workspaces", "window-title"]
-      // Connected-only modules (bluetooth, media) come and go: they sit at
-      // the right section's inner end, so the steady ones keep the edge.
-      right = ["media", "bluetooth", "network", "volume", "battery", "tray", "notifications", "clock"]
-      rules.push("calm drops the minimap and brightness, and moves the connected-only bluetooth and media to the right section's inner end")
+      // Modules that come and go (media while something plays, bluetooth
+      // while a device is connected, brightness only with a backlight) sit
+      // at the right section's inner end, so the steady ones keep the edge.
+      right = ["media", "bluetooth", "brightness", "network", "volume", "battery", "tray", "notifications", "clock"]
+      rules.push("calm drops the minimap, and moves media, bluetooth and brightness (each shown only some of the time) to the right section's inner end")
       if (r() < 0.35) {
         right = right.filter((m) => m !== "clock")
         center = ["clock"]

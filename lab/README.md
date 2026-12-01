@@ -164,6 +164,8 @@ in a browser with WebMCP (`document.modelContext`), as tools:
   | `lab.composeWallpaper(spec, slot?)`, `lab.generateLook(opts)`, `lab.critique(slot?)`, `lab.wallpaperFile(opts?)` | see [Designing with an agent](#designing-with-an-agent) |
   | `await lab.preview({ slot?, width?, layout? })` | the whole desktop (the wallpaper, a default layout's windows, the bar) and the wallpaper alone as small PNGs, in native mode; see [The critique loop](#the-critique-loop) |
   | `await lab.sweep({ spec, seeds? \| param?, width?, images?, layout?, slot? })` | render a spec at up to 8 seeds, or 8 values of one parameter, and score each variant without applying any; see [The critique loop](#the-critique-loop) |
+  | `lab.barSchema()`, `lab.validateBar(spec)` | the bar design's JSON Schema; a dry-run check: `errors` (each naming its field), coherence `warnings`, or the clean `design` |
+  | `lab.generateBar({ seed, mood?, look? }, slot?)`, `lab.composeBar(spec, slot?)`, `lab.exportBar(slot?)` | a seeded bar design drawn in a slot, a design of your own drawn in a slot, and the slot's composed bar as bar.toml; see [Designing a bar](#designing-a-bar) |
   | `lab.setBadges(on)` | hide the gap badges for a clean capture |
   | `lab.setFidelity("native" \| "aspirational")` | the fidelity gate |
   | `lab.setOutput("1920x1080" \| "1280x800")`, `lab.compare(name \| null)`, `lab.setBarLayout("example" \| "all")` | stage |
@@ -1075,6 +1077,52 @@ To re-bake after an intended change, run `node scripts/wallpapers.cjs
 <name>` with the pinned `CHROME` and commit the WebP and its manifest
 together.
 
+## Designing a bar
+
+A bar design is the bar's structure as data: which modules sit in `left`,
+`center` and `right` (from the twelve the built-in default places), `shape`
+(`span`, `islands`, `island`), `chrome` (`none`, `chips`, `separators`),
+`margin` (`"gap"` or `"flush"`), `radius` (0-14), `padding` (0-24),
+`spacing` (0-16), `opacity` (0.5-1), the `workspaces` pill shape and
+`titleDot` (the title's app-color dot). Every field is a bar.toml key that
+scootbar reads, so the exported file runs as is. `lab.barSchema()` has the
+full schema.
+
+```js
+lab.generateBar({ seed: 1, mood: "calm" })   // [lab_generate_bar] draws it in slot a
+lab.composeBar({ ...design, chrome: "separators" })   // [lab_compose_bar] your own edit
+lab.exportBar()                              // [lab_export_bar] { toml }: ~/.config/scootbar/bar.toml
+```
+
+- **Moods** set the rules a design is drawn in. `calm` drops the minimap,
+  moves the modules that come and go (media, bluetooth, brightness) to the
+  right section's inner end and spaces things out. `dense` keeps every
+  module and separates them with chips or separators. `floating` draws
+  `islands` or one `island` on the gap margin (an island holds only what
+  fits: it drops the minimap, media, brightness and the tray). `flush` is
+  one square bar edge to edge. Without `mood`, the seed picks one.
+- **The best of 24 candidates wins.** Each is scored on the balance between
+  the left and right sections, whether its content fits (one island past
+  55 % of the output scores zero), how visible chips are on the `look`'s
+  palette (the state ladder's hover step against the bar; default look
+  `afterglow`), the measured paint cost and how the end padding sits
+  against the radius. The result's `critique` has each part and `reasons`
+  says why the design is what it is.
+- **The same seed, mood and look give the same bar.**
+- **Coherence rules hold for every design:** `islands` and `island` need
+  `margin = "gap"` (refused otherwise); underlined workspaces never sit in
+  chips (a warning in `validateBar`); chips on a square bar are square.
+- **The cost** of a design (`composeBar`'s `cost`, the critique's `cost`)
+  comes from scootbar's measured paint times
+  (`dev/benches/scootbar/bar-shape-chrome/`): a full repaint and a clock
+  tick at 1x. A shape and chrome pair that was not measured borrows its
+  nearest and says so.
+- **The exported file** is the built-in default bar with the design's keys
+  over it, so the icons and the notifications bell stay the same.
+  `exportBar` refuses once the slot's bar was changed some other way (a
+  look applied, a token set): compose again.
+- **Applying a design shows the slot's own bar** (`setBarLayout("example")`).
+
 ## Use this look with Nix
 
 The File tab's "Download bundle" writes `<name>.zip`, which holds
@@ -1139,6 +1187,8 @@ src/design.ts  compose, generate, critique and export (look.toml, scene, look.ni
 src/critique/  the critique loop: metrics and kmeans (the image metrics, pure), score
                (limits, issues), desktop (the preview's windows and bar), picture
                (drawing and reading back in the page), loop (lab.preview, lab.sweep)
+src/bar/       the bar design: spec (schema, validator, cost, bar.toml), generate
+               (the seeded generator and its critique), apply (the stage, export)
 src/look-from-image.ts  lab.lookFromImage: decode, sample, build the look (tokens/from-image.ts: the generator)
 scripts/       wallpapers.cjs (rasterize scene specs), bake.cjs (the bake's browser, its
                fingerprint and GL drawing, shared), manifest.cjs (bake manifests),

@@ -3,7 +3,7 @@
 # built-in default's (crates/scootbar/default-bar.toml), so the icons match.
 left = [ "workspaces", "window-title" ]
 center = [ "clock" ]
-right = [ "media", "bluetooth", "network", "volume", "battery", "tray", "notifications" ]
+right = [ "media", "bluetooth", "brightness", "network", "volume", "battery", "tray", "notifications" ]
 
 [bar]
 margin = "gap"

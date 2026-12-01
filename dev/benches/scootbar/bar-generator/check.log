@@ -1,0 +1,59 @@
+== lab/tests/fixtures/bar-generator/seed-1-calm-afterglow.toml
+scootbar: media: no session bus (bus No such file or directory (os error 2)); waiting for one
+scootbar: bluetooth: no system bus (bus No such file or directory (os error 2)); waiting for one
+scootbar: note: the brightness module is unavailable, and left out: no backlight under /sys/class/backlight (a desktop or VM has none)
+scootbar: network: no nl80211, WiFi state is unavailable
+scootbar: volume: no sound server at /run/user/0/pulse/native
+scootbar: note: the battery module is unavailable, and left out: no battery under /sys/class/power_supply (a desktop or VM has none)
+scootbar: tray: no session bus (bus No such file or directory (os error 2)); waiting for one
+ok
+exit=0
+== lab/tests/fixtures/bar-generator/seed-2-dense-afterglow.toml
+scootbar: note: the minimap module is unavailable, and left out: needs scoot's control socket: neither SCOOT_SOCKET nor XDG_RUNTIME_DIR is set
+scootbar: network: no nl80211, WiFi state is unavailable
+scootbar: volume: no sound server at /run/user/0/pulse/native
+scootbar: note: the battery module is unavailable, and left out: no battery under /sys/class/power_supply (a desktop or VM has none)
+scootbar: bluetooth: no system bus (bus No such file or directory (os error 2)); waiting for one
+scootbar: media: no session bus (bus No such file or directory (os error 2)); waiting for one
+scootbar: note: the brightness module is unavailable, and left out: no backlight under /sys/class/backlight (a desktop or VM has none)
+scootbar: tray: no session bus (bus No such file or directory (os error 2)); waiting for one
+ok
+exit=0
+== lab/tests/fixtures/bar-generator/seed-3-floating-afterglow.toml
+scootbar: network: no nl80211, WiFi state is unavailable
+scootbar: volume: no sound server at /run/user/0/pulse/native
+scootbar: note: the battery module is unavailable, and left out: no battery under /sys/class/power_supply (a desktop or VM has none)
+scootbar: bluetooth: no system bus (bus No such file or directory (os error 2)); waiting for one
+ok
+exit=0
+== lab/tests/fixtures/bar-generator/seed-4-flush-linen.toml
+scootbar: note: the minimap module is unavailable, and left out: needs scoot's control socket: neither SCOOT_SOCKET nor XDG_RUNTIME_DIR is set
+scootbar: network: no nl80211, WiFi state is unavailable
+scootbar: volume: no sound server at /run/user/0/pulse/native
+scootbar: note: the battery module is unavailable, and left out: no battery under /sys/class/power_supply (a desktop or VM has none)
+scootbar: bluetooth: no system bus (bus No such file or directory (os error 2)); waiting for one
+scootbar: media: no session bus (bus No such file or directory (os error 2)); waiting for one
+scootbar: note: the brightness module is unavailable, and left out: no backlight under /sys/class/backlight (a desktop or VM has none)
+scootbar: tray: no session bus (bus No such file or directory (os error 2)); waiting for one
+ok
+exit=0
+== lab/tests/fixtures/bar-generator/seed-5-floating-linen.toml
+scootbar: network: no nl80211, WiFi state is unavailable
+scootbar: volume: no sound server at /run/user/0/pulse/native
+scootbar: note: the battery module is unavailable, and left out: no battery under /sys/class/power_supply (a desktop or VM has none)
+scootbar: bluetooth: no system bus (bus No such file or directory (os error 2)); waiting for one
+ok
+exit=0
+== lab/tests/fixtures/bar-generator/seed-7-any-afterglow.toml
+scootbar: media: no session bus (bus No such file or directory (os error 2)); waiting for one
+scootbar: bluetooth: no system bus (bus No such file or directory (os error 2)); waiting for one
+scootbar: note: the brightness module is unavailable, and left out: no backlight under /sys/class/backlight (a desktop or VM has none)
+scootbar: network: no nl80211, WiFi state is unavailable
+scootbar: volume: no sound server at /run/user/0/pulse/native
+scootbar: note: the battery module is unavailable, and left out: no battery under /sys/class/power_supply (a desktop or VM has none)
+scootbar: tray: no session bus (bus No such file or directory (os error 2)); waiting for one
+ok
+exit=0
+== /tmp/bad.toml
+scootbar: /tmp/bad.toml: 'bar.shape': apps.scootbar[bar.shape]: must be one of span, islands, island
+exit=1
