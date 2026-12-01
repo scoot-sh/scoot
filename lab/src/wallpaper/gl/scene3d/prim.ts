@@ -42,6 +42,14 @@ export function scene3dCost(p: Params): number {
   return COST.gl + COST.scene3dPixel + COST.scene3dShadow + c.tris * COST.tri + aoPairs(c) * COST.aoPair
 }
 
+/** Whether a scene3d layer's own `anchor` could depend on its own props: an exported point (alone or in { at, d }) or a mirror of the subject. */
+export function circularAnchor(a: unknown): boolean {
+  if (typeof a === "string") return /^(prop|set):/.test(a)
+  if (typeof a !== "object" || a === null) return false
+  const o = a as { at?: unknown; mirror?: unknown }
+  return o.mirror !== undefined || /^(prop|set):/.test(String(o.at))
+}
+
 /** The camera's anchor in NDC (-1 left, 1 right), from the layer's `anchor` param. */
 const anchorNdc = (p: Params, x: (v: unknown) => number, W: number) => (x(p.anchor) / W) * 2 - 1
 
@@ -60,9 +68,11 @@ export const SCENE3D_PRIMITIVE: Primitive = {
   elements: () => 2,
   raster: scene3dCost,
   checkFramed(p, ctx) {
-    // Its own anchor cannot be an exported one (that would depend on itself): refused before anything resolves it.
-    const a = p.anchor
-    if (typeof a === "string" ? /^(prop|set):/.test(a) : typeof a === "object" && a !== null && /^(prop|set):/.test(String((a as { at?: unknown }).at))) return ["anchor: must be a fraction or focus, horizon or bar (a scene3d layer cannot aim at an exported anchor)"]
+    // Its own anchor can be neither an exported point nor a mirror of the
+    // subject: either can depend on where this layer puts its props (a
+    // circle the validator and the renderer would resolve differently).
+    // Refused before anything resolves it.
+    if (circularAnchor(p.anchor)) return ["anchor: must be a fraction, an anchor such as focus, or { at, d } (a scene3d layer cannot aim at an exported anchor or mirror the subject)"]
     const errors: string[] = []
     const { m, v } = view(p, ctx)
     const c = sceneCounts(m)
@@ -74,7 +84,7 @@ export const SCENE3D_PRIMITIVE: Primitive = {
     return errors
   },
   warnFramed(p, ctx) {
-    if (typeof p.anchor === "string" && /^(prop|set):/.test(p.anchor)) return []
+    if (circularAnchor(p.anchor)) return []
     const { m, v } = view(p, ctx)
     return frameWarnings(m, v, ctx.comp.W, ctx.comp.H)
   },

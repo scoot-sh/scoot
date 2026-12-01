@@ -325,7 +325,7 @@ describe("scene3d validation", () => {
       [{ ...base, set: { desk: { __proto__x: 1 } } }, "layers[0].set.desk.__proto__x: unknown key"],
       [{ ...base, nodes: Array.from({ length: 25 }, () => ({ kind: "records" })) }, "layers[0].nodes: at most 24 nodes"],
       [{ ...base, nodes: "turntable" }, "layers[0].nodes: must be an array of nodes"],
-      [{ ...base, anchor: "prop:turntable" }, "layers[0].anchor: must be a fraction or focus, horizon or bar"],
+      [{ ...base, anchor: "prop:turntable" }, "layers[0].anchor: must be a fraction, an anchor such as focus, or { at, d }"],
     ]
     for (const [layer, msg] of bad) {
       let r: ReturnType<typeof validateSpec> | undefined
@@ -524,6 +524,17 @@ describe("keep-clear at exported anchors", () => {
     const sp = subjectPoint(v.spec!, comp, named)!
     expect(sp.x).toBeCloseTo(sun.x, 6)
     expect(Math.abs(sp.x - comp.W / 2)).toBeGreaterThan(50)
+  })
+})
+
+describe("the scene3d layer's own anchor", () => {
+  it("refuses a mirror of the subject (circular: the subject can sit at this layer's prop)", () => {
+    const layers = [{ type: "sky" }, { type: "sun", x: "prop:records", y: 0.3, r: 60 }, { ...example(), anchor: { mirror: "subject" } }]
+    const e = errorsOf(minimal(layers))
+    expect(e).toContain("layers[2].anchor: must be a fraction, an anchor such as focus, or { at, d } (a scene3d layer cannot aim at an exported anchor or mirror the subject)")
+    // Not circular: a plain anchor or an offset from one still validates.
+    expect(errorsOf(minimal([{ type: "sky" }, { type: "sun", x: "prop:records", y: 0.3, r: 60 }, { ...example(), anchor: { at: "focus", d: -0.02 } }]))).toBe("")
+    expect(errorsOf(minimal([{ ...example(), anchor: { at: "set:window", d: 0 } }]))).toContain("layers[0].anchor: must be a fraction")
   })
 })
 
