@@ -110,11 +110,12 @@ describe("star trails", () => {
     }
   })
   it("keeps origin/main's hashes for the shipped looks that have stars or a building", () => {
-    // Recorded from origin/main (4c4bf277) before trails, pole, slit and slitColor existed.
-    expect(specHash(readLook("frostline"))).toBe("3eb7482c")
-    expect(specHash(readLook("hearth"))).toBe("c778ae4f")
-    expect(specHash(readLook("nocturne"))).toBe("6111c830")
-    expect(specHash(presetByName("afterglow")!.look.lab!["wallpaper-scene"])).toBe("6941e240")
+    // Recorded from origin/main (286701ec, canonical hashing since #1030) without
+    // trails, pole, tints, slit, slitColor or rim.
+    expect(specHash(readLook("frostline"))).toBe("e759e2f4")
+    expect(specHash(readLook("hearth"))).toBe("cd92e50d")
+    expect(specHash(readLook("nocturne"))).toBe("b860045a")
+    expect(specHash(presetByName("afterglow")!.look.lab!["wallpaper-scene"])).toBe("d90de9b2")
   })
   it("changes the hash once a late param leaves its default", () => {
     const base = minimal([{ type: "stars" }])
@@ -340,11 +341,11 @@ describe("the validator and the agent surface", () => {
       [{ type: "stars", pole: [0.5] }, "layers[0].pole: must be [x, y], each a position"],
       [{ type: "stars", pole: [0.5, 0.1, 0] }, "layers[0].pole: must be [x, y], each a position"],
       [{ type: "stars", pole: [0.5, 3] }, "layers[0].pole: each of [x, y] must be -0.5 to 1.5"],
-      [{ type: "stars", pole: ["moon", 0.1] }, "layers[0].pole: each of [x, y] must be a number or one of"],
+      [{ type: "stars", pole: ["moon", 0.1] }, "layers[0].pole: each of [x, y] must be a number, one of focus"],
       [{ type: "stars", pole: [{ at: "focus", d: 2 }, 0] }, "layers[0].pole: each of [x, y] must be a fraction"],
       [{ type: "building", kind: "observatory", slit: -0.1 }, "layers[0].slit: must be 0 to 1"],
       [{ type: "building", kind: "observatory", slitColor: "#000000" }, "layers[0].slitColor: must be a role"],
-      [{ type: "building", kind: "dome" }, "layers[0].kind: must be one of pagoda, cabin, house, observatory"],
+      [{ type: "building", kind: "dome" }, "layers[0].kind: must be one of pagoda, cabin, house, tower, observatory"],
     ]
     for (const [l, msg] of bad) {
       const r = validateSpec(minimal([l]))
