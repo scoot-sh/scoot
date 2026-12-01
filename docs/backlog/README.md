@@ -479,6 +479,7 @@ The bar's three children are in [scootbar's backlog](../scootbar/backlog/README.
 - [Wallpaper nature and atmosphere: sea, clouds, terrain light, fog, aurora, deep sky](./core/wallpaper-nature-atmosphere.md) — medium, filed 2026-12-01: no GL layer draws lit water, clouds, mist or hour light; `caustics` removed for its license
 - [Wallpaper and look picker: a scootui popup over a blurred backdrop](./core/wallpaper-look-picker.md) — medium, filed 2026-12-01: the look picker is a plain list and there is no wallpaper picker
 - [Look picker follow-ups: 4K repaint cache, backdrop key, stalls, retired lenders](./core/picker-followups.md) — low, filed 2026-12-01: deferred findings from the review of #1050
+- [Chrome fade and wallpaper transition start on one clock](./core/chrome-wallpaper-fade-sync.md) — low, filed 2026-12-01: the ring and bar start at the reload, the wallpaper after scootbg decodes
 - [App colors: name Flatpak ids in KNOWN_HUES](./core/known-hues-flatpak-ids.md) — low, filed 2026-11-30: com.spotify.Client keys as "Client"; look up the whole id first
 - [Site: bump Starlight to 0.43 so .mdx uses astro's markdown pipeline](./core/site-starlight-mdx-bump.md) — low, filed 2026-12-01: after #1017 the lockfile carries two `markdown-satteri` and `internal-helpers` versions; `.mdx` renders through the older one
 - [Restyle the docs site in the shared design language](./core/site-redesign.md) — low, filed 2026-11-29: keep Astro/Starlight, theme it from tokens generated from the looks, serve the lab at /lab
