@@ -5,10 +5,13 @@
 //
 // The limits are calibrated against the shipped looks' scenes and the scene
 // library under afterglow and linen, measured in headless Chromium
-// (lab/scripts/critique-calibrate.cjs prints the table): every shipped
+// (lab/scripts/critique-calibrate.cjs prints the table). Every shipped
 // look's own scene passes all of them but matte-ink's busyness (its halftone
-// field, 66), and every library scene passes but gridline's sun under linen
-// at thumbnail size (1.08:1: it reads by hue, not lightness).
+// field, 66). Of the 18 library cases (nine scenes, two looks), four are
+// flagged, each for something visible: pixel-dusk's dither under afterglow
+// (busy, 85), flat-planet's and pixel-planet's lavender field under
+// afterglow (drift 16.6, 72% of the picture), and gridline's sun under
+// linen at thumbnail size (1.08:1: it reads by hue, not lightness).
 
 import type { Rect } from "../scene/layout"
 import type { LayoutName } from "../scene/visibility"
@@ -20,7 +23,7 @@ export const CRITIQUE_W = 480
 
 /** The advisory limits. */
 export const ADVISORY = {
-  /** Mean Sobel magnitude (8-bit luma levels) under a default layout's windows, at most (shipped: 1.5 to 66). */
+  /** Mean Sobel magnitude (8-bit luma levels) under a default layout's windows, at most (shipped looks: 1.5 to 66). */
   busy: 60,
   /** Share of the picture's salience in the composition's third, at least (a uniform texture scores 1/3; shipped: 0.35 to 0.73). */
   focal: 0.3,
@@ -30,7 +33,7 @@ export const ADVISORY = {
   band: 64,
   /** Grain from which the bake's dither hides a band (triangular noise of ±grain·100 levels). */
   bandGrain: 0.02,
-  /** Share-weighted mean CIEDE2000 from the dominant colors to the nearest palette role, at most (shipped: 0.8 to 12.7). */
+  /** Share-weighted mean CIEDE2000 from the dominant colors to the nearest palette role, at most (shipped looks 0.8 to 9.9, library up to 16.6). */
   drift: 15,
 } as const
 
