@@ -18,6 +18,23 @@ The lab's scene specs (`lab/src/wallpaper/`) rasterize SVG layers plus the `shad
 
 A top-level `style` array that runs after rasterizing and before grain, as curated fragment programs on the shared three.js renderer. Foundations first (one PR each where practical): the chain runner with the validator's fixed stacking order (errors name the right order), the cost model's `styleTap` and `gbuffer` terms, stage and pass limits, the `LAB_APPROXIMATIONS` entry and a raster-cache key that includes the chain; the structure-map ID pass (G-buffer); `quantize` to palette roles with blue-noise dither. Then styles in rank order, one PR each: film, paper, riso (spectral.js is MIT), outline with toon bands, screen (halftone, Ben-Day), bokashi, tilt-shift, hatch, paint (watercolor). Each has typed, ranged parameters, palette roles and a `quiet` bar-band setting, and is deterministic. Ship the strongest as look wallpapers. Once `wallpaper-generative-styles` lands, express flat, duotone, line art and pixel art as presets of the chain.
 
+## Status (2026-12-01, end of the first session)
+
+Three foundation PRs are open, each independently reviewed clean (verdict comments on the PRs), none merged: every attempt to land #1042 was overtaken by main moving under it while CI queued.
+
+| PR | Branch | Head | State |
+|---|---|---|---|
+| #1042 runner: `style` array, registry, planner (point-wise merging), RGBA8 ping-pong on the shared renderer, class-order validator, `COST.styleTap`/`gbuffer`, `LIMITS.styles`/`stylePasses`, `style-chain-bake-only` fidelity entry, cache keys, compile-failure guard | `claude/style-chain-runner` | `d958f61a` | review clean (4 rounds); lab CI green at `d958f61a`; now conflicts with main in `bake.cjs`, `gl-determinism.cjs`, `wallpapers.cjs`, `scene/wallpaper.ts`, `gl/draw.ts`, `spec.ts` |
+| #1056 G-buffer ID pass, `layers`/`exceptLayers`, `lab.wallpaperIdMap` | `claude/style-chain-gbuffer` | `88b406e1` | review clean (3 rounds); stacked on #1042 (contains `d958f61a`) |
+| #1058 `quantize` (roles/ramp, OKLab, bayer/ign/blue-noise dither), Stipple dusk scene | `claude/style-chain-quantize` | `547c532c` | review clean (3 rounds); stacked on #1042 (contains `d958f61a`) |
+
+## Next
+
+1. Merge `origin/main` into #1042 (a merge, not a rebase, so the stacked branches keep working), re-run typecheck/test/`style-check.cjs`/no-style bake, get the merge re-reviewed, wait for the lab CI job, merge. Then merge main into #1056 and #1058, same cycle. Merge #1042 quickly once green: the lab is a hot spot and main moves under it within the hour.
+2. Styles in rank order, one PR each: film, paper, riso (spectral.js is MIT), outline + toon bands, screen (halftone, Ben-Day), bokashi, tilt-shift, hatch, paint (watercolor). Shared implementer brief and research: see `dev/design/art-research/research-styles.md` on `research/art-concepts`.
+3. Once `wallpaper-generative-styles` (#1020) has landed, express flat as a quantize tone preset, duotone as a riso preset, line art scoped with `layers`, pixel art at the print stage.
+4. Follow-ups from review: `wallpaper-style-chain-scene3d-ids` (must land before the first G-buffer stage ships); in `spec.ts`, a style error currently hides scene3d framing errors (run `validateStyle` after that block); `raster-fuzz.cjs` throws with `N=0`.
+
 ## Not in this ticket
 
 Stained glass (dropped). A native in-process renderer (`native-scene-renderer`): scootbg still loads the baked WebP.
