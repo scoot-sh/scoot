@@ -1,0 +1,10 @@
+//! The greetd client: the frame codec, the answer frame that carries a
+//! secret, the pure conversation with its cancel discipline, and the
+//! blocking socket. Nothing here draws or reads a keyboard; the headless
+//! `scootgreet login` and, later, the graphical greeter both build on it.
+//! The design is `dev/design/scootgreet.md`, "The greetd client".
+
+pub mod client;
+pub mod conversation;
+pub mod frame;
+pub mod secret;

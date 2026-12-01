@@ -67,6 +67,14 @@ On the dev VM, with greetd 0.10.3:
 - cage SIGKILLed, with agreety's prompt readable (the VT is back in text and keyboard mode);
 - a broken look fragment drawing the defaults and still logging in;
 - `Ctrl+Alt+F2` reaching a getty.
+- **`scootgreet login` on the dev VM** (moved here from `greet-headless-login`, whose PR #1043 had no
+  VM reachable and ran a real greetd 0.10.3 in a container with `vt = "none"` instead): on the
+  NixOS dev VM's real greetd and VT, a headless login into the real scoot session through the
+  `scoot.desktop` the module installs, found with no `--session` and no `XDG_DATA_DIRS` override
+  (the pinned nixpkgs puts `sessionData.desktops/share` on the greeter's `XDG_DATA_DIRS` through
+  `pam_env`: `display-managers/default.nix:206-209`, `security/pam.nix:1536-1545`; read from
+  source only so far); a wrong answer and then the right one; an OTP second prompt; the greeter
+  SIGKILLed at its prompt with no session started; and `scoot msg` answering from the session.
 
 ## Evidence the review needs
 

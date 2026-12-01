@@ -1,0 +1,46 @@
+# `cargo fuzz` targets over what scootgreet reads from or builds for
+# greetd: response frames off the socket, and the hand-built answer frame.
+# Test tooling only: never part of the shipped binary, and never a member
+# of the repository's workspace (the `[workspace]` table below makes this
+# its own), so `cargo build --workspace`, nextest, clippy and the flake's
+# builds never compile it. How to run it: README.md here.
+[package]
+name = "scootgreet-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+members = ["."]
+
+# The codec and the answer frame are compiled by `#[path]` from
+# scootgreet's own source, which needs `serde`, `serde_json` and
+# `zeroize`, locked at the same versions as the workspace (`Cargo.lock`):
+# keep them equal when either moves.
+[dependencies]
+libfuzzer-sys = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zeroize = "1"
+
+[[bin]]
+name = "frame"
+path = "fuzz_targets/frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "answer"
+path = "fuzz_targets/answer.rs"
+test = false
+doc = false
+bench = false
+
+# Only symbols, for readable crash stacks.
+[profile.release]
+debug = 1

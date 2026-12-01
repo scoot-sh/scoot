@@ -199,12 +199,16 @@ password frame must be built by hand anyway ([Security](#security-model)).
 - The next `create_session` then fails with "a session is already being configured"
   (`greetd/src/context.rs:185-186`).
 - `cancel` is a no-op returning `Ok` when nothing is being configured (`context.rs:224-230`).
-  When a failed session is being configured, it takes the session out first and then tells its
-  worker to stop. That worker has already exited, so the reply is `error` ("unable to send
-  message: Connection refused"), but the session is cleared all the same (seen against a real
-  greetd 0.10.3 in `greet-prototype`). **A `cancel_session` error is not answered with another
-  cancel**: that would be redundant, since the session is already cleared, and a second cancel
-  finds nothing configuring and returns `Ok` (`context.rs:226`).
+- **A cancel after an `auth_error` answers `error`, and still cancels.** Measured on a real
+  greetd 0.10.3 (`greet-headless-login`): the session worker exits when PAM fails, so the cancel
+  that follows comes back as `error`, "unable to send message: Connection refused (os error 111)".
+  `cancel` has already taken the session out of `configuring` before that send
+  (`context.rs:224-230`), so nothing is left. The client counts any answer to `cancel_session`
+  as done; a client that treats it as fatal ends every wrong-then-right login, which is what
+  the first headless build did until the real greetd showed it. The fake greetd models it.
+  **A `cancel_session` error is not answered with another cancel**: that would be redundant,
+  since the session is already cleared, and a second cancel finds nothing configuring and
+  returns `Ok` (`context.rs:226`).
 - greetd's own agreety sends `CancelSession` after every `Error` (`agreety/src/main.rs:113-117`).
 
 So the client **sends `cancel_session` after every `error` response, and before every
@@ -223,7 +227,7 @@ Idle --(user chosen + Enter)--> cancel_session; create_session{username}
   auth_message info     -> show the text (dim); post_auth_message_response{} at once
   auth_message error    -> show the text (urgent); post_auth_message_response{} at once
   success               -> start_session{cmd, env} -> success -> exit 0
-  error auth_error      -> cancel_session; "Login incorrect" (or its description); clear the entry; back to the password step via cancel_session + create_session
+  error auth_error      -> cancel_session; fixed "Login incorrect" wording, never greetd's description; clear the entry; locked until T (the backoff, Security model); then back to the password step via cancel_session + create_session
   error error           -> cancel_session; show the description; back to Idle
   start_session error   -> cancel_session; show the description; back to Idle (another session can be chosen)
 Escape at any step      -> cancel_session; back to Idle (not while a PAM module blocks: below)
@@ -262,11 +266,15 @@ Escape at any step      -> cancel_session; back to Idle (not while a PAM module 
   4 messages are kept on screen (the newest), each at most 512 bytes and stripped of control
   characters.
 
-**`start_session`.** `cmd` is the chosen session's `Exec`, split by the Desktop Entry
-quoting rules (the parser comes from scootlaunch's index; see [Architecture](#architecture-and-what-the-shared-crate-must-offer)).
-`env` sets `XDG_SESSION_TYPE=wayland`, `XDG_SESSION_DESKTOP` (the first of the entry's
-`DesktopNames`, else the file id) and `XDG_CURRENT_DESKTOP` (`DesktopNames` joined by
-`:`). The scoot session launcher already handles a login that "arrives with `wayland`
+**`start_session`.** `cmd` is the chosen session's `Exec` as **one string**, not split into
+words. greetd joins `cmd` with spaces and runs `exec <joined>` under `/bin/sh -c`
+(`greetd/src/session/worker.rs:228-235,267-272`), and the Desktop Entry quoting rules for `Exec`
+are the shell's double-quote rules, so the whole string reaches `sh` with its quoting intact;
+splitting first would lose the quotes when greetd joins the words again. (An earlier draft said
+"split by the Desktop Entry quoting rules"; `greet-headless-login` corrected it.) Field codes are
+refused. `env` sets `XDG_SESSION_TYPE=wayland`, `XDG_SESSION_DESKTOP` (the first of the entry's
+`DesktopNames`, else the file id) and `XDG_CURRENT_DESKTOP` (`DesktopNames` joined by `:`, else
+the file id). The scoot session launcher already handles a login that "arrives with `wayland`
 already" (`resources/scoot-session:474-475`).
 
 **`scootgreet login` (headless).** For VM tests and agents: `scootgreet login --user U
@@ -444,8 +452,12 @@ If it is ever built, it is opt-in (`programs.scoot.greeter.host = "scoot"`).
     `unsafe fn` (`src/mm/mmap.rs:312` in 1.1.5), so the region is a new type in `scootbg-mem`,
     the family's one audited `unsafe` crate. It sits **behind a `locked` feature that is off by
     default**, so scootbg's release-gated binary never builds it, and the PR that adds it updates
-    the crate's description, which today speaks of wallpaper buffers only. scootgreet keeps
-    `forbid(unsafe_code)`.
+    the crate's description, which today speaks of wallpaper buffers only. scootgreet is
+    `deny(unsafe_code)` with one `#[allow(unsafe_code)]` function, `src/fd.rs`, which adopts the
+    descriptor `--answers-fd` names (`greet-headless-login`, security review): reopening
+    `/proc/self/fd/N`, the safe route, fails on a socket, restarts a file at offset 0, and rechecks
+    permissions as the greeter's uid, so a root-only file a privileged parent opened is refused.
+    No other `unsafe` enters the crate; the locked page stays in `scootbg-mem`.
     **Not `mlockall(MCL_FUTURE)`**, although rustix offers it safely (`mmap.rs:408`): under an
     unprivileged `RLIMIT_MEMLOCK` of 8 MiB, with an 8 MB RSS budget, it would turn ordinary
     allocations into failures, which means an abort at the login screen. (greetd itself
@@ -457,8 +469,32 @@ If it is ever built, it is opt-in (`programs.scoot.greeter.host = "scoot"`).
     `src/process/prctl.rs:140`). It buys two things: no core dump, and no `ptrace` or
     `/proc/PID/mem` access from other processes of the same uid. cage runs as the same `greeter`
     uid, so that matters here.
-- Lockout and rate limits are PAM's job (`pam_faillock`). The greeter only disables input while a
-  request is in flight.
+- **Rate limiting is the greeter's too, and uniform** (superseding "lockout and rate limits are
+  PAM's job", orchestrator decision on the user's requirement, `greet-headless-login`). After
+  every `auth_error`, whatever the cause (a wrong password, an unknown user, `pam_faillock`), the
+  conversation layer (`src/greetd/conversation.rs`) applies one backoff: 1 s after the first
+  failure, doubling to a cap of 16 s, reset only by a successful login. The backoff never
+  depends on whether the account exists. The conversation exposes "locked until T", which the
+  screen shows; `scootgreet login` waits it out before the next `create_session`. PAM's own
+  failure delay and `pam_faillock` still apply on top. It is not a boundary against a hostile
+  process running as the greeter user, which can talk to greetd directly.
+- **Nothing reveals whether an account exists.** A refusal is shown with fixed wording, never
+  greetd's description, which names PAM's return code (`pam_authenticate: AUTH_ERR`, or
+  `USER_UNKNOWN` from some modules). `pam_faillock`'s messages ("The account is locked due to
+  %u failed logins.", "(%d minutes left to unlock)") exist only for an account it tracks, so the
+  conversation acknowledges them to greetd and never surfaces them (`is_lockout_message`); the
+  screen shows its own "locked until T" instead. The lab mock records the same rule.
+- **Attempts end.** An attempt PAM refuses without asking anything (`pam_deny`, a `requisite`
+  `pam_succeed_if` or `pam_nologin`, a `pam_faillock preauth` lockout) is the last one: another
+  would be refused the same way, and the first headless build looped on it forever. A cap
+  (`--max-attempts`, default 3) bounds the rest, and the headless login never starts an attempt
+  it has no answer for (EOF seen, a file at its end, a pipe hung up with nothing unread), so a
+  wrong password costs PAM exactly one failure. Every last refusal still waits out the backoff
+  and prints the same lines, so how a login ended says nothing about the account. Whether PAM
+  prompts before refusing is the PAM stack's to make uniform, not the greeter's.
+- **An answer with a NUL is refused** (exit 2, the line number, never the text): greetd hands
+  answers to PAM as C strings, so `pw` + NUL + anything would be checked as `pw`.
+- The greeter disables input while a request is in flight.
 - Untrusted text: GECOS names, session names and PAM messages are bounded and stripped of control
   characters. No markup is interpreted anywhere.
 - **Nothing runs commands**: no terminal, no run box, no free-form session command, and the
@@ -606,7 +642,8 @@ So:
 
 ## Architecture and what the shared crate must offer
 
-`crates/scootgreet`, a binary, `#![forbid(unsafe_code)]`, single thread.
+`crates/scootgreet`, a binary, `#![deny(unsafe_code)]` with one allowed function (`src/fd.rs`,
+Security model), single thread.
 
 ```
 src/main.rs, cli.rs, config.rs (+tests; built-in defaults on any error)
