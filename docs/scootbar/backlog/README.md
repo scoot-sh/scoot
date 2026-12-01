@@ -179,6 +179,7 @@ Shared foundation ([epic](resolved/extract-scootui-done.md)):
 [`scootgreet`: the login greeter](scootgreet.md) (epic):
 - [Baseline: measure ReGreet + cage](resolved/greet-baseline-done.md) (medium), then [the prototype: the go/no-go gate against a real greetd](resolved/greet-prototype-done.md) (medium)
 - [A headless greetd login for agents](greet-headless-login.md) (candidate early ticket), [the supervisor and the agreety fallback](greet-greetd-client.md)
+- Follow-ups (filed 2026-12-01): [count unsafe with the compiler](greet-unsafe-gate-compiler.md) (low), [greeter lab mock adopts the auth kit](greet-lab-adopt-auth-kit.md) (medium)
 - [The screen](greet-ui.md), [users and sessions](greet-users-sessions.md), [power](greet-power.md)
 - [NixOS](greet-nixos.md), [packaging, docs and the ISO](greet-packaging-iso.md), [flip the default](greet-default-flip.md)
 - [Themed login and lock screens on scootui](scoot-lock-and-greeter.md) (low, filed 2026-11-29): the visual direction and the lock screen, after [scootui input components](scootui-input-components.md)
