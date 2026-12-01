@@ -280,6 +280,10 @@ falsify. Read `flexwm` there as `scoot`.
 - [Linen's translucent windows look milky over busy or saturated photos](./resolved/linen-translucent-windows-over-photos-done.md) — RESOLVED 2026-11-30 (item 2w): Linen's terminals are opaque paper (`terminal = 1.0`)
 - [Hold the workspaces' inactive color to a bar on an opaque bar](./core/inactive-workspace-contrast.md) — low, filed 2026-11-30: nocturne's reads 2.79:1 on its opaque bar and no check measures it there
 - [Verify anti-aliased corners and the corner_profile reload on real --tty hardware](./core/aa-corners-tty-hardware.md) — low, filed 2026-11-28: the fringe's focus-move damage is pinned at buffer age 1 on pixman only; no `--tty` run has confirmed it
+- [Lit focus ring (ring glow)](./core/ring-glow.md) — medium, filed 2026-12-01: lab gap `ring-glow`
+- [Agent presence: agent cursor, ring and bar chip](./core/agent-presence.md) — medium, filed 2026-12-01: lab gap `agent-presence`
+- [Wallpaper parallax with the column scroll](./core/wallpaper-parallax.md) — medium, filed 2026-12-01: lab gap `wallpaper-parallax`
+- [Medium and semibold font weights in scootui](./core/font-weights.md) — medium, filed 2026-12-01: lab gap `font-weights`
 - [Harden look-target reloads and paths: bounded pipes, NFC duplicates, write-site path check](./resolved/look-targets-hardening-done.md) — RESOLVED 2026-11-02: one shared bounded runner (process-group kill, 64 KiB cap per stream) serves the target reloads and `run_with_timeout`; non-ASCII outputs refuse at parse; absolute and `..` outputs refuse at the join; the look-targets page names the case-insensitive duplicate refusal (PR #874).
 - [Ring annulus test gaps: translucent ring, tiny windows, client rounder than the config](./resolved/ring-annulus-test-gaps-done.md) — RESOLVED 2026-11-03: all three cases pinned on pixman and the GPU tier (PR #885)
 - [CSD backdrop is cut off at the ring strip's height](./resolved/csd-backdrop-truncated-by-strip-done.md) — RESOLVED 2026-11-03: a CSD window's strips now hold the whole backdrop square, so a rounder client no longer shows a background sliver (PR #885)
