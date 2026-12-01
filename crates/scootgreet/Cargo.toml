@@ -12,7 +12,7 @@ scoot-rt.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 zeroize = "1"
-rustix = { version = "1", default-features = false, features = ["std", "process", "event"] }
+rustix = { version = "1", default-features = false, features = ["std", "process", "event", "fs"] }
 
 # Scratch dirs in the session and fake-greetd tests: the version scootbar
 # and scootlaunch already carry (same lock entry, MIT OR Apache-2.0).

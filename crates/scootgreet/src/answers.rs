@@ -50,6 +50,10 @@ pub trait Source: Read {
     /// True only when the source is known to be at its end. False when it
     /// cannot tell (a pipe whose writer is still open).
     fn drained(&self) -> bool;
+
+    /// True when bytes can be read now without waiting: a file short of its
+    /// end, or a pipe or socket with unread bytes (`FIONREAD`).
+    fn has_data(&self) -> bool;
 }
 
 impl Source for File {
@@ -86,11 +90,26 @@ impl Source for File {
             Err(_) => false,
         }
     }
+
+    fn has_data(&self) -> bool {
+        match self.metadata() {
+            Ok(meta) if meta.is_file() => {
+                let mut file = self;
+                file.stream_position().is_ok_and(|at| at < meta.len())
+            }
+            Ok(_) => rustix::io::ioctl_fionread(self).is_ok_and(|unread| unread > 0),
+            Err(_) => false,
+        }
+    }
 }
 
 impl<S: Source + ?Sized> Source for &mut S {
     fn drained(&self) -> bool {
         (**self).drained()
+    }
+
+    fn has_data(&self) -> bool {
+        (**self).has_data()
     }
 }
 
@@ -98,6 +117,21 @@ impl Source for &[u8] {
     fn drained(&self) -> bool {
         self.is_empty()
     }
+
+    fn has_data(&self) -> bool {
+        !self.is_empty()
+    }
+}
+
+/// What [`Answers::prefetch`] found.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Prefetch {
+    /// The next answer is read and valid, held for the next prompt.
+    Ready,
+    /// The input has no answer left.
+    Exhausted,
+    /// Nothing to read yet (a pipe whose writer is still open): unknown.
+    Unknown,
 }
 
 /// Reads answers line by line from an unbuffered source.
@@ -110,6 +144,9 @@ pub struct Answers<R> {
     lines: usize,
     /// A read has returned end of input.
     eof: bool,
+    /// `line` holds a validated answer read ahead by `prefetch`, not yet
+    /// handed out.
+    ready: bool,
 }
 
 impl<R: Source> Answers<R> {
@@ -119,18 +156,54 @@ impl<R: Source> Answers<R> {
             line: Zeroizing::new(Vec::with_capacity(MAX_ANSWER + 1)),
             lines: 0,
             eof: false,
+            ready: false,
         }
     }
 
     /// True when no answer is left: end of input already seen, or the
     /// source says so without blocking.
     pub fn exhausted(&self) -> bool {
-        self.eof || self.source.drained()
+        !self.ready && (self.eof || self.source.drained())
+    }
+
+    /// Reads and validates the next answer ahead of the prompt for it, when
+    /// that needs no waiting (the input is a file short of its end, or a
+    /// pipe or socket with bytes unread), so an unusable or missing answer
+    /// is found before an attempt is opened: an attempt abandoned at a
+    /// prompt counts as a PAM failure. With nothing to read yet, it answers
+    /// [`Prefetch::Unknown`] and reads nothing.
+    pub fn prefetch(&mut self) -> Result<Prefetch, Error> {
+        if self.ready {
+            return Ok(Prefetch::Ready);
+        }
+        if self.exhausted() {
+            return Ok(Prefetch::Exhausted);
+        }
+        if !self.source.has_data() {
+            return Ok(Prefetch::Unknown);
+        }
+        match self.read_line()? {
+            true => {
+                self.ready = true;
+                Ok(Prefetch::Ready)
+            }
+            false => Ok(Prefetch::Exhausted),
+        }
     }
 
     /// The next answer, or `None` at the end of the input. The previous
     /// answer is wiped first, and the current one on any error.
     pub fn next_answer(&mut self) -> Result<Option<&str>, Error> {
+        if !std::mem::take(&mut self.ready) && !self.read_line()? {
+            return Ok(None);
+        }
+        std::str::from_utf8(&self.line)
+            .map(Some)
+            .map_err(|_| Error::NotUtf8(self.lines))
+    }
+
+    /// Reads one line into `line` and validates it; false at end of input.
+    fn read_line(&mut self) -> Result<bool, Error> {
         self.wipe();
         let mut byte = [0u8; 1];
         let mut any = false;
@@ -160,7 +233,7 @@ impl<R: Source> Answers<R> {
             return Err(error);
         }
         if !any {
-            return Ok(None);
+            return Ok(false);
         }
         self.lines = number;
         if self.line.last() == Some(&b'\r') {
@@ -175,13 +248,12 @@ impl<R: Source> Answers<R> {
             self.wipe();
             return Err(Error::NotUtf8(number));
         }
-        std::str::from_utf8(&self.line)
-            .map(Some)
-            .map_err(|_| Error::NotUtf8(number))
+        Ok(true)
     }
 
     /// Zeroes the current answer in place and empties the buffer.
     pub fn wipe(&mut self) {
+        self.ready = false;
         self.zero_contents();
         // `Vec::zeroize` zeroes the spare capacity too, then clears; the
         // allocation is kept.

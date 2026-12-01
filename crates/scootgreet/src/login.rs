@@ -17,7 +17,7 @@ use std::os::fd::AsFd as _;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use crate::answers::{self, Answers, Source};
+use crate::answers::{self, Answers, Prefetch, Source};
 use crate::cli::LoginArgs;
 use crate::fd;
 use crate::greetd::client::{self, Client};
@@ -186,6 +186,28 @@ fn open_answers(fd: Option<u32>) -> Result<File, String> {
             fd::Error::NotOpen(error) => format!("--answers-fd {n}: {error}"),
         })?,
     };
+    // Something that can hold answers at all: not an `O_PATH` handle, not
+    // write-only, not a directory. Each would only fail at the first
+    // prompt, after an attempt PAM counts was opened.
+    let unusable = match rustix::fs::fcntl_getfl(&file) {
+        Ok(flags) if flags.contains(rustix::fs::OFlags::PATH) => Some("an O_PATH descriptor"),
+        Ok(flags) if flags & rustix::fs::OFlags::RWMODE == rustix::fs::OFlags::WRONLY => {
+            Some("open for writing only")
+        }
+        Ok(_) => None,
+        Err(_) => Some("not a readable descriptor"),
+    }
+    .or_else(|| {
+        file.metadata()
+            .is_ok_and(|m| m.is_dir())
+            .then_some("a directory")
+    });
+    if let Some(why) = unusable {
+        let name = fd.map_or_else(|| "stdin".to_owned(), |n| format!("--answers-fd {n}"));
+        return Err(format!(
+            "{name} is {why}; answers come from a pipe, a socket or a file"
+        ));
+    }
     if file.is_terminal() {
         return Err(
             "answers come from a pipe, a socket or a file, never a terminal \
@@ -253,9 +275,34 @@ pub fn drive<S: Read + Write, R: Source, W: Write>(
     let mut response;
     // One frame buffer for the run, wiped after every answer.
     let mut frame = AnswerBuf::new();
-    // Set when an answer could not be used: the abort that follows exits
+    // Set when an answer could not be used: the failure that follows exits
     // with SETUP rather than FAILED.
     let mut unusable = false;
+    // Before the first attempt: an input with no answer, or an unusable
+    // first answer, ends the run before greetd opens a PAM attempt (one
+    // abandoned at its prompt counts as a failure).
+    match answers.prefetch() {
+        Ok(Prefetch::Exhausted) => {
+            say.line(format_args!(
+                "no answers on input; nothing was sent to greetd"
+            ));
+            return Err(Failed {
+                cancelled: true,
+                status: SETUP,
+            });
+        }
+        Ok(Prefetch::Ready | Prefetch::Unknown) => {}
+        Err(error) => {
+            say.line(format_args!(
+                "{}; nothing was sent to greetd",
+                unusable_text(&error)
+            ));
+            return Err(Failed {
+                cancelled: true,
+                status: SETUP,
+            });
+        }
+    }
     let mut next = conversation.begin(clock.now());
     loop {
         match next {
@@ -301,10 +348,19 @@ pub fn drive<S: Read + Write, R: Source, W: Write>(
                 next = conversation.acknowledged();
             }
             Next::Rejected { retry, .. } => {
-                // No new attempt once the answers are gone: PAM would count
-                // the abandoned attempt as one more failure.
-                if retry && answers.exhausted() {
-                    conversation.out_of_answers();
+                // No new attempt once the answers are gone or the next one
+                // is unusable: PAM would count the abandoned attempt as one
+                // more failure.
+                if retry {
+                    match answers.prefetch() {
+                        Ok(Prefetch::Exhausted) => conversation.out_of_answers(),
+                        Ok(Prefetch::Ready | Prefetch::Unknown) => {}
+                        Err(error) => {
+                            say.line(format_args!("{}", unusable_text(&error)));
+                            unusable = true;
+                            conversation.out_of_answers();
+                        }
+                    }
                 }
                 // The same line and the same wait for every refusal, the
                 // last one included: nothing here says whether the account
@@ -328,11 +384,12 @@ pub fn drive<S: Read + Write, R: Source, W: Write>(
             Next::Started => return Ok(()),
             Next::Failed(failure) => {
                 report(say, failure);
-                let status = if unusable && failure.reason == Reason::Aborted {
-                    SETUP
-                } else {
-                    FAILED
-                };
+                let status =
+                    if unusable && matches!(failure.reason, Reason::Aborted | Reason::Refused) {
+                        SETUP
+                    } else {
+                        FAILED
+                    };
                 return Err(Failed {
                     cancelled: failure.cancelled,
                     status,
@@ -354,10 +411,7 @@ fn answer<S: Read + Write, R: Source>(
             .encode(answer.as_bytes())
             .map(|bytes| client.send_raw(bytes)),
         Ok(None) => return Err(NoAnswer::Exhausted),
-        Err(answers::Error::Io(error)) => {
-            return Err(NoAnswer::Unusable(format!("reading answers: {error}")));
-        }
-        Err(error) => return Err(NoAnswer::Unusable(error.to_string())),
+        Err(error) => return Err(NoAnswer::Unusable(unusable_text(&error))),
     };
     answers.wipe();
     frame.wipe();
@@ -369,6 +423,13 @@ fn answer<S: Read + Write, R: Source>(
         Err(FrameError::NotUtf8) => Err(NoAnswer::Unusable(
             "an answer is not valid UTF-8".to_owned(),
         )),
+    }
+}
+
+fn unusable_text(error: &answers::Error) -> String {
+    match error {
+        answers::Error::Io(error) => format!("reading answers: {error}"),
+        other => other.to_string(),
     }
 }
 
@@ -424,10 +485,12 @@ fn cleanup(sock: &Path) {
     }
 }
 
-/// greetd and PAM text for a terminal: control characters (C0, DEL, C1)
-/// and the bidirectional embedding, override and isolate controls
-/// (U+202A–U+202E, U+2066–U+2069) dropped, so no escape sequence reaches
-/// the terminal and no text reorders what follows it; cut at
+/// greetd and PAM text for a terminal: control characters (C0, DEL, C1),
+/// the bidirectional controls (U+202A–U+202E, U+2066–U+2069, LRM, RLM,
+/// ALM), the line and paragraph separators (U+2028, U+2029) and the
+/// zero-width characters (U+200B–U+200D, U+2060, U+FEFF) dropped, so no
+/// escape sequence reaches the terminal, no text reorders or hides what
+/// follows it, and nothing breaks the one-line output; cut at
 /// [`MAX_MESSAGE`] bytes on a character boundary.
 pub fn clean(text: &str) -> Clean<'_> {
     Clean(text)
@@ -437,7 +500,18 @@ pub struct Clean<'a>(&'a str);
 
 /// The characters [`clean`] drops.
 fn dropped(c: char) -> bool {
-    c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    c.is_control()
+        || matches!(
+            c,
+            // Embedding, override and isolate controls.
+            '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+            // Directional marks: LRM, RLM, ALM.
+            | '\u{200e}' | '\u{200f}' | '\u{061c}'
+            // Line and paragraph separators.
+            | '\u{2028}' | '\u{2029}'
+            // Zero-width space, non-joiner, joiner; word joiner; BOM.
+            | '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}'
+        )
 }
 
 impl fmt::Display for Clean<'_> {

@@ -113,6 +113,9 @@ fn an_interrupted_read_is_retried() {
         fn drained(&self) -> bool {
             self.data.is_empty()
         }
+        fn has_data(&self) -> bool {
+            !self.data.is_empty()
+        }
     }
     impl Read for Flaky<'_> {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
@@ -157,6 +160,9 @@ fn a_read_error_wipes_the_partial_answer() {
     struct Breaks<'a>(&'a [u8]);
     impl Source for Breaks<'_> {
         fn drained(&self) -> bool {
+            false
+        }
+        fn has_data(&self) -> bool {
             false
         }
     }
@@ -232,4 +238,33 @@ fn a_socket_is_exhausted_once_its_peer_closes_or_shuts_down() {
     ours.shutdown(std::net::Shutdown::Write).expect("shutdown");
     assert!(answers.exhausted(), "shut down with nothing unread");
     drop(ours);
+}
+
+#[test]
+fn prefetch_validates_ahead_and_hands_the_answer_out_once() {
+    let mut answers = Answers::new(&b"first\nsecond\n"[..]);
+    assert_eq!(answers.prefetch().expect("reads"), Prefetch::Ready);
+    assert_eq!(answers.prefetch().expect("idempotent"), Prefetch::Ready);
+    assert!(!answers.exhausted(), "a held answer is not exhausted");
+    assert_eq!(answers.next_answer().expect("reads"), Some("first"));
+    assert_eq!(answers.next_answer().expect("reads"), Some("second"));
+    assert_eq!(answers.prefetch().expect("reads"), Prefetch::Exhausted);
+}
+
+#[test]
+fn prefetch_finds_an_unusable_answer_before_any_prompt() {
+    let mut answers = Answers::new(&b"pw\0junk\n"[..]);
+    assert!(matches!(answers.prefetch(), Err(Error::Nul(1))));
+    assert!(answers.raw().is_empty(), "wiped");
+    let mut answers = Answers::new(&b""[..]);
+    assert_eq!(answers.prefetch().expect("empty"), Prefetch::Exhausted);
+}
+
+#[test]
+fn prefetch_never_waits_on_an_open_empty_pipe() {
+    let (reader, writer) = std::io::pipe().expect("pipe");
+    let mut answers = Answers::new(File::from(std::os::fd::OwnedFd::from(reader)));
+    assert_eq!(answers.prefetch().expect("no wait"), Prefetch::Unknown);
+    drop(writer);
+    assert_eq!(answers.prefetch().expect("hung up"), Prefetch::Exhausted);
 }

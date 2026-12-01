@@ -43,6 +43,10 @@ class Gate(unittest.TestCase):
             p = d / "src/session.rs"
             p.write_text("#![allow(unsafe_code)]\n" + p.read_text())
 
+        def inner_cfg(d):
+            p = d / "src/answers.rs"
+            p.write_text("#![cfg_attr(all(), allow(unsafe_code))]\n" + p.read_text())
+
         def manifest(d):
             p = d / "Cargo.toml"
             p.write_text(p.read_text().replace('unsafe_code = "deny"', 'unsafe_code = "warn"'))
@@ -51,6 +55,8 @@ class Gate(unittest.TestCase):
             ("allow with another lint", combined),
             ("expect", self.append("src/cli.rs", "\n#[expect(unsafe_code)]\nfn x() {}\n")),
             ("warn", self.append("src/cli.rs", "\n#[warn(unsafe_code)]\nfn x() {}\n")),
+            ("cfg_attr allow", self.append("src/cli.rs", "\n#[cfg_attr(test, allow(unsafe_code))]\nfn x() {}\n")),
+            ("cfg_attr inner allow", inner_cfg),
             ("inner allow", inner),
             ("a third unsafe block", self.append("src/fd.rs", "\nfn y() { unsafe {} }\n")),
             ("an unsafe fn", self.append("src/session.rs", "\nunsafe fn z() {}\n")),

@@ -84,6 +84,29 @@ fn run_canned(responses: &[&str], answers: &[u8]) -> Run {
 }
 
 fn run_capped(responses: &[&str], answers: &[u8], max_attempts: u32) -> Run {
+    run_with(responses, answers, max_attempts)
+}
+
+/// Answers from a source that cannot tell ahead whether it has data (a
+/// pipe whose writer is still open): no prefetch, the reads decide.
+struct Blind<'a>(&'a [u8]);
+
+impl Read for Blind<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.read(buf)
+    }
+}
+
+impl crate::answers::Source for Blind<'_> {
+    fn drained(&self) -> bool {
+        false
+    }
+    fn has_data(&self) -> bool {
+        false
+    }
+}
+
+fn run_with<R: crate::answers::Source>(responses: &[&str], answers: R, max_attempts: u32) -> Run {
     let mut conversation = Conversation::new(
         Login {
             username: "alice".into(),
@@ -211,8 +234,44 @@ fn an_otp_second_prompt_and_an_info_message() {
 }
 
 #[test]
-fn running_out_of_answers_cancels_and_fails() {
-    let run = run_canned(&[SUCCESS, PASSWORD, SUCCESS], b"");
+fn an_empty_input_ends_before_greetd_is_asked_anything() {
+    let run = run_canned(&[], b"");
+    assert_eq!(
+        run.result,
+        Err(Failed {
+            cancelled: true,
+            status: SETUP
+        })
+    );
+    assert!(run.sent.is_empty(), "no request at all");
+    assert!(
+        run.stderr
+            .contains("no answers on input; nothing was sent to greetd")
+    );
+}
+
+#[test]
+fn an_unusable_first_answer_ends_before_greetd_is_asked_anything() {
+    let run = run_canned(&[], b"pw\0junk\n");
+    assert_eq!(
+        run.result,
+        Err(Failed {
+            cancelled: true,
+            status: SETUP
+        })
+    );
+    assert!(run.sent.is_empty());
+    assert!(
+        run.stderr
+            .contains("answer line 1 contains a NUL byte; nothing was sent")
+    );
+}
+
+#[test]
+fn running_out_of_answers_at_a_prompt_cancels_and_fails() {
+    // A source that could not say ahead (an open pipe): the prompt finds
+    // no answer, and the attempt is abandoned.
+    let run = run_with(&[SUCCESS, PASSWORD, SUCCESS], Blind(b""), 3);
     assert_eq!(
         run.result,
         Err(Failed {
@@ -225,6 +284,32 @@ fn running_out_of_answers_cancels_and_fails() {
         ["cancel_session", "create_session", "cancel_session"]
     );
     assert!(run.stderr.contains("no answer left"));
+}
+
+#[test]
+fn an_unusable_answer_found_ahead_of_a_retry_ends_after_the_wait() {
+    let run = run_canned(&[SUCCESS, PASSWORD, REFUSED, WORKER_GONE], b"wrong\n\xff\n");
+    assert_eq!(
+        run.result,
+        Err(Failed {
+            cancelled: true,
+            status: SETUP
+        })
+    );
+    assert_eq!(creates(&run), 1, "no attempt opened for the unusable line");
+    assert_eq!(
+        run.slept,
+        [Duration::from_secs(1)],
+        "the uniform wait first"
+    );
+    assert!(run.stderr.contains("answer line 2 is not valid UTF-8"));
+}
+
+#[test]
+fn clean_drops_marks_separators_and_zero_width_characters() {
+    let text =
+        "a\u{200e}\u{200f}\u{61c}b\u{2028}\u{2029}c\u{200b}\u{200c}\u{200d}\u{2060}\u{feff}d";
+    assert_eq!(clean(text).to_string(), "abcd");
 }
 
 #[test]

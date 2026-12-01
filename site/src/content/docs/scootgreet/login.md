@@ -72,8 +72,10 @@ including an argument that is not UTF-8, is a usage error, exit 2.
 - `--answers-fd` reads the descriptor it is given, from where it stands:
   a file the parent has partly read continues at its offset, and a file
   only root can open works when a privileged parent opens it and passes
-  the descriptor. The descriptor must be open, and 0, 1 and 2 are
-  refused (for stdin, leave out `--answers-fd`).
+  the descriptor. The descriptor must be open and readable: 0, 1 and 2
+  (for stdin, leave out `--answers-fd`), an `O_PATH` descriptor, a
+  write-only one and a directory are refused with exit 2, before greetd
+  is contacted.
 - Answers are never taken on the command line, which every local user can
   read in `/proc/PID/cmdline`. A flag like `--password` is refused, and a
   stray word after the flags is refused without being echoed.
@@ -94,11 +96,24 @@ next lines of input, unless:
   refused the same way;
 - `--max-attempts` attempts were made.
 
-Then it prints `login failed; no further attempt` and exits 1. It never
-starts an attempt it has no answer for, so a wrong password costs PAM
-exactly one failure. When the answers come from a pipe whose writer is
-still open, scootgreet cannot tell they have run out; it starts the next
-attempt, and if that prompt finds no answer it cancels and exits 1.
+Then it prints `login failed; no further attempt` and exits 1 (2 when the
+next answer was unusable).
+
+**An attempt abandoned at a prompt counts as a PAM failure**, to
+`pam_faillock` like a wrong password. So before each attempt scootgreet
+reads the next answer ahead and checks it, whenever that needs no waiting:
+from a file, or from a pipe or socket that already holds unread bytes. An
+input with no answer, or an unusable first answer (too long, not UTF-8, a
+NUL byte), ends the run with exit 2 before greetd is asked to open an
+attempt. Two cases still cost one abandoned attempt:
+
+- a writer that keeps a pipe or socket open with nothing in it, then
+  closes it: scootgreet cannot tell the answers ran out, opens the attempt,
+  finds no answer at the prompt, and cancels (exit 1);
+- an answer after the first in one attempt (an OTP after the password)
+  that turns out unusable at its prompt.
+
+Write all answers before scootgreet starts, or from a file, to avoid both.
 
 The message and the wait are the same for every refusal, the last one
 included: a wrong password, an unknown user, or a locked account.
@@ -161,14 +176,17 @@ as `%f` is refused.
 |---|---|
 | 0 | greetd accepted the session; it starts when scootgreet exits. |
 | 1 | The login failed: refused with no further attempt, the input ran out at a prompt, greetd reported an error, or the connection broke before the session was requested. Nothing was started. |
-| 2 | A usage or setup error, or an unusable answer (too long, not UTF-8, a NUL byte). Nothing was started. |
+| 2 | A usage or setup error, an answer source with no answer or one scootgreet cannot read, or an unusable answer (too long, not UTF-8, a NUL byte). Nothing was started. |
 | 3 | The connection broke after scootgreet asked greetd to start the session. greetd may or may not start it: check for the session. |
 
 Everything goes to stderr, one line per write, prefixed `scootgreet:`:
 each prompt's text (never the answer), PAM's `info` and `error` messages,
-each refusal, and the reason for a failure. Control characters and the
-Unicode bidirectional controls (U+202A to U+202E, U+2066 to U+2069) in
-PAM's text are dropped, and long messages are cut at 512 bytes.
+each refusal, and the reason for a failure. In PAM's text, control
+characters, the Unicode bidirectional controls and marks (U+202A to U+202E,
+U+2066 to U+2069, U+200E, U+200F, U+061C), the line and paragraph
+separators (U+2028, U+2029) and the zero-width characters (U+200B to
+U+200D, U+2060, U+FEFF) are dropped, and long messages are cut at 512
+bytes.
 
 ## What it guarantees
 

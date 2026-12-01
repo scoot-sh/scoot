@@ -364,12 +364,20 @@ fn setup_errors_exit_2_before_greetd_is_touched() {
     assert_eq!(output.status.code(), Some(2));
     assert!(stderr(&output).contains("GREETD_SOCK is not set"));
 
-    let output = login(&greetd, data.path(), "alice", b"");
-    assert_eq!(
-        output.status.code(),
-        Some(1),
-        "an empty input is a failed login"
-    );
+    // An empty input (a file, so the check is not a race with a writer):
+    // exit 2, and greetd is never asked to open an attempt.
+    let output = via_sh(
+        &greetd,
+        data.path(),
+        ": >\"$TMPDIR/empty\"",
+        "< \"$TMPDIR/empty\"",
+    )
+    .env("TMPDIR", data.path())
+    .stdin(Stdio::null())
+    .output()
+    .expect("runs");
+    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+    assert_eq!(greetd.creates(), 0);
 
     let output = Command::new(BIN)
         .args(["login", "--user", "alice", "--session", "nope"])
@@ -620,16 +628,91 @@ fn answers_fd_reads_a_file_the_greeter_could_not_open() {
 fn a_nul_in_an_answer_exits_2_and_never_sends_it() {
     let greetd = FakeGreetd::start(&[("alice", vec![Pam::Secret("Password: ", "pw")])]);
     let data = sessions();
-    let output = login(&greetd, data.path(), "alice", b"pw\0junk\n");
+    let file = data.path().join("answers");
+    std::fs::write(&file, b"pw\0junk\n").expect("write");
+    let output = via_sh(
+        &greetd,
+        data.path(),
+        ":",
+        &format!("< '{}'", file.display()),
+    )
+    .stdin(Stdio::null())
+    .output()
+    .expect("runs");
     assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
     assert!(stderr(&output).contains("answer line 1 contains a NUL byte"));
-    assert!(
-        !greetd
-            .request_types()
-            .iter()
-            .any(|t| t == "post_auth_message_response")
+    assert_eq!(greetd.creates(), 0, "found before any attempt was opened");
+}
+
+#[test]
+fn no_attempt_is_opened_without_a_usable_answer_source() {
+    let greetd = FakeGreetd::start(&[("alice", vec![Pam::Secret("Password: ", "pw")])]);
+    let data = sessions();
+    let d = data.path().display().to_string();
+    std::fs::write(data.path().join("empty"), b"").expect("write");
+    std::fs::write(data.path().join("one"), b"only-line\n").expect("write");
+    let cases: [(&str, String, String); 5] = [
+        (
+            "an empty file",
+            ":".into(),
+            format!("--answers-fd 3 3<'{d}/empty'"),
+        ),
+        (
+            "a file already at its end",
+            format!("exec 3<'{d}/one'; cat <&3 >/dev/null"),
+            "--answers-fd 3".into(),
+        ),
+        ("a directory", ":".into(), format!("--answers-fd 3 3<'{d}'")),
+        (
+            "a write-only descriptor",
+            ":".into(),
+            format!("--answers-fd 3 3>'{d}/wo'"),
+        ),
+        ("an empty stdin file", ":".into(), format!("< '{d}/empty'")),
+    ];
+    for (name, setup, extra) in cases {
+        let output = via_sh(&greetd, data.path(), &setup, &extra)
+            .stdin(Stdio::null())
+            .output()
+            .expect("runs");
+        assert_eq!(output.status.code(), Some(2), "{name}: {}", stderr(&output));
+        assert_eq!(greetd.creates(), 0, "{name}: no create_session");
+    }
+
+    // A closed, empty pipe.
+    let (reader, writer) = std::io::pipe().expect("pipe");
+    drop(writer);
+    let output = command(&greetd, data.path(), "alice")
+        .stdin(Stdio::from(OwnedFd::from(reader)))
+        .output()
+        .expect("runs");
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "closed pipe: {}",
+        stderr(&output)
     );
-    assert!(!greetd.configuring());
+    assert_eq!(greetd.creates(), 0, "closed pipe: no create_session");
+
+    // An O_PATH descriptor (python opens it; sh cannot).
+    let output = Command::new("python3")
+        .arg("-I")
+        .arg("-c")
+        .arg(
+            "import os, sys; fd = os.open(sys.argv[2], os.O_PATH); os.dup2(fd, 3); os.set_inheritable(3, True); \
+             os.execv(sys.argv[1], ['scootgreet', 'login', '--user', 'alice', '--session', \
+             'test', '--answers-fd', '3'])",
+        )
+        .arg(BIN)
+        .arg(data.path().join("one"))
+        .env("GREETD_SOCK", greetd.path())
+        .env("XDG_DATA_DIRS", data.path())
+        .stdin(Stdio::null())
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(2), "O_PATH: {}", stderr(&output));
+    assert!(stderr(&output).contains("O_PATH"), "{}", stderr(&output));
+    assert_eq!(greetd.creates(), 0, "O_PATH: no create_session");
 }
 
 #[test]

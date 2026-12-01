@@ -45,8 +45,8 @@ Options:
 Exit status:
   0  greetd accepted the session; it starts when scootgreet exits
   1  the login failed; nothing was started
-  2  a usage or setup error, or an unusable answer (too long, not
-     UTF-8, a NUL byte)
+  2  a usage or setup error, no answer on input, or an unusable
+     answer (too long, not UTF-8, a NUL byte)
   3  the connection broke after the session was requested; greetd may
      or may not start it
 

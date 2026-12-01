@@ -5,10 +5,10 @@ The crate is `deny(unsafe_code)`; `fd::adopt_raw` is the single allowed
 function, with exactly two `unsafe { … }` blocks (the borrow for
 `fcntl(F_GETFD)` and `OwnedFd::from_raw_fd`). This fails on:
 
-  - any `allow`, `expect` or `warn` attribute naming `unsafe_code`, other
-    than the one `#[allow(unsafe_code)]` in src/fd.rs (so
-    `#[allow(unsafe_code, dead_code)]` or `#[expect(unsafe_code)]` cannot
-    slip a second one in);
+  - any `allow`, `expect` or `warn` naming `unsafe_code`, other than the
+    one `#[allow(unsafe_code)]` in src/fd.rs (so
+    `#[allow(unsafe_code, dead_code)]`, `#[expect(unsafe_code)]` or
+    `#[cfg_attr(test, allow(unsafe_code))]` cannot slip a second one in);
   - any inner attribute naming `unsafe_code` other than main.rs's
     `#![deny(unsafe_code)]` (an inner `#![allow(unsafe_code)]` would lift
     the deny for a whole module);
@@ -25,7 +25,8 @@ import sys
 from pathlib import Path
 
 crate = Path(sys.argv[1] if len(sys.argv) > 1 else "crates/scootgreet")
-LEVER = re.compile(r"#!?\[\s*(allow|expect|warn)\s*\([^)]*\bunsafe_code\b")
+# Anywhere on a line, so `#[cfg_attr(test, allow(unsafe_code))]` counts too.
+LEVER = re.compile(r"\b(allow|expect|warn)\s*\([^)]*\bunsafe_code\b")
 INNER = re.compile(r"#!\[[^\]]*\bunsafe_code\b")
 UNSAFE = re.compile(r"\bunsafe\s*(\{|fn\b|impl\b|trait\b|extern\b)")
 
