@@ -282,7 +282,7 @@ fn linen_wearing_nocturne_keeps_its_motion_and_takes_the_pictures_subject() {
 }
 
 #[test]
-fn afterglow_wearing_linen_keeps_its_bloom_and_glow_from_the_center() {
+fn afterglow_wearing_linen_keeps_its_bloom_and_glow_and_takes_no_position() {
     let afterglow = shipped_wallpaper("afterglow");
     let linen = shipped_wallpaper("linen");
     let worn = shipped_worn("afterglow", "linen");
@@ -292,8 +292,8 @@ fn afterglow_wearing_linen_keeps_its_bloom_and_glow_from_the_center() {
     assert_eq!(worn.glow.as_deref(), Some("#fd8c60"));
     assert_eq!(worn.image, linen.image);
     assert_eq!(worn.fill, linen.fill);
-    // Linen names no subject, so afterglow's bloom opens from the center
-    // rather than from afterglow's own sun.
+    // Linen names no subject, so afterglow's bloom opens from linen's
+    // brightest region (scootbg's default) rather than from afterglow's sun.
     assert_eq!(worn.position, None);
 }
 
