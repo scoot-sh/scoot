@@ -1462,6 +1462,31 @@ in
           screen.
         '';
       };
+
+      # GTK's renderer on the login screen. "auto" (the default) checks
+      # for a DRM render node each time the greeter starts and, with
+      # none, sets `GDK_DISABLE=gl,vulkan` for ReGreet: greetd installs
+      # Mesa, so on a GPU-less box GTK otherwise loads Mesa and LLVM and
+      # renders on lavapipe (about 0.5 GiB RSS against about 170 MiB).
+      # See `nix/regreet-launcher.nix`.
+      softwareRendering = lib.mkOption {
+        type = lib.types.enum [
+          "auto"
+          "on"
+          "off"
+        ];
+        default = "auto";
+        example = "on";
+        description = ''
+          Whether ReGreet renders in software (`GDK_DISABLE=gl,vulkan`).
+          `"auto"`: only when the machine has no GPU (no
+          `/dev/dri/renderD*` when the greeter starts). `"on"`: always.
+          `"off"`: never (nixpkgs' own greeter command). A `GDK_DISABLE`
+          already in the greeter's environment is left alone. Has no
+          effect if `services.greetd.settings.default_session.command`
+          is set directly.
+        '';
+      };
     };
   };
 
@@ -2962,6 +2987,23 @@ in
           path = toString cfg.greeter.background;
         };
       };
+
+      # nixpkgs' own command with ReGreet behind the launcher (see
+      # `greeter.softwareRendering`). Same shape and inputs as nixpkgs'
+      # (`dbus-run-session cage <cageArgs> -- regreet`, the configured
+      # package and `cageArgs`), so only the last word changes. nixpkgs
+      # sets it at `mkDefault`; 900 beats that and still loses to a
+      # plain user assignment. "off" leaves nixpkgs' command alone.
+      services.greetd.settings.default_session.command =
+        lib.mkIf (cfg.greeter.softwareRendering != "off")
+          (
+            lib.mkOverride 900 "${pkgs.dbus}/bin/dbus-run-session ${lib.getExe pkgs.cage} ${lib.escapeShellArgs config.services.displayManager.regreet.cageArgs} -- ${
+              pkgs.callPackage ../regreet-launcher.nix {
+                regreet = config.services.displayManager.regreet.package;
+                inherit (cfg.greeter) softwareRendering;
+              }
+            }"
+          );
 
       # The greeter's processes end with its session: when the greeter
       # session stops, logind kills whatever is left in its scope. Today

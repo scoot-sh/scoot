@@ -42,6 +42,10 @@
 #   (so a switch reloads, never restarts, the running logind), leaves
 #   the backdrop alone by default and renders a set one as ReGreet's
 #   `background.path`; off changes nothing (no logind change either);
+#   cage execs ReGreet through the launcher (`softwareRendering`
+#   "auto"/"on"; "off" and a user's own greetd command leave it out),
+#   and the launcher sets `GDK_DISABLE=gl,vulkan` only with no render
+#   node (or "on"), never over a set value (run against fake trees);
 #   GDM/SDDM, an explicitly
 #   disabled session entry, a missing `enable`, and a Stylix-owned
 #   backdrop are each refused at eval, naming the conflict;
@@ -2023,6 +2027,68 @@ let
       modulesPath = "${pkgs.path}/nixos/modules";
     };
   };
+  # The ReGreet launcher (`greeter.softwareRendering`, ticket
+  # `regreet-gdk-disable`). A stub `regreet` that prints what it got, so
+  # the launcher is cheap to build and its runs below show the
+  # environment ReGreet itself would see. `version` because nixpkgs'
+  # regreet module reads the package's version.
+  stubRegreet =
+    pkgs.writeShellScriptBin "regreet" ''
+      echo "GDK_DISABLE=''${GDK_DISABLE-<unset>} args=$*"
+    ''
+    // {
+      version = "0.5.0";
+    };
+  launcherOf =
+    args:
+    testPkgs.callPackage ./regreet-launcher.nix (
+      {
+        regreet = stubRegreet;
+      }
+      // args
+    );
+  # The greeter command's last word: what cage execs.
+  greeterExecOf =
+    eval:
+    lib.last (
+      lib.splitString " " (
+        builtins.unsafeDiscardStringContext eval.config.services.greetd.settings.default_session.command
+      )
+    );
+  # ...and everything before it.
+  greeterPrefixOf =
+    eval:
+    lib.init (
+      lib.splitString " " (
+        builtins.unsafeDiscardStringContext eval.config.services.greetd.settings.default_session.command
+      )
+    );
+  greeterStub = greeterUser // {
+    services.displayManager.regreet.package = stubRegreet;
+  };
+  osGreeterSwAuto = evalNixosRegreet {
+    enable = true;
+    package = fakePkg;
+    greeter.enable = true;
+  } greeterStub;
+  osGreeterSwOn = evalNixosRegreet {
+    enable = true;
+    package = fakePkg;
+    greeter.enable = true;
+    greeter.softwareRendering = "on";
+  } greeterStub;
+  osGreeterSwOff = evalNixosRegreet {
+    enable = true;
+    package = fakePkg;
+    greeter.enable = true;
+    greeter.softwareRendering = "off";
+  } greeterStub;
+  # ...the user's own greetd command wins over the launcher's.
+  osGreeterSwCommand = evalNixosRegreet {
+    enable = true;
+    package = fakePkg;
+    greeter.enable = true;
+  } (greeterStub // { services.greetd.settings.default_session.command = "my-greeter"; });
   # ...with the user's own `cageArgs`: kept verbatim (a plain assignment
   # beats the one-screen `mkDefault` below, which in turn beats nixpkgs'
   # option default).
@@ -8143,6 +8209,43 @@ let
           "-m"
           "last"
         ];
+      true
+    )
+    # The greeter command runs ReGreet through the launcher
+    # (`greeter.softwareRendering`, default "auto"): nixpkgs' shape
+    # (dbus-run-session, cage, the one-screen `cageArgs`) with the
+    # launcher as the program cage execs. Its content is checked, and
+    # run against fake `/dev/dri` trees, in 24d below.
+    (
+      assert osGreeterSwAuto.config.programs.scoot.greeter.softwareRendering == "auto";
+      assert greeterExecOf osGreeterSwAuto == "${launcherOf { }}";
+      assert lib.hasInfix "/bin/dbus-run-session "
+        osGreeterSwAuto.config.services.greetd.settings.default_session.command;
+      assert lib.hasInfix "/bin/cage -s -d -m last -- "
+        osGreeterSwAuto.config.services.greetd.settings.default_session.command;
+      true
+    )
+    # ..."on" runs the always-software launcher...
+    (
+      assert greeterExecOf osGreeterSwOn == "${launcherOf { softwareRendering = "on"; }}";
+      true
+    )
+    # ..."off" leaves nixpkgs' own command: cage execs `regreet` itself.
+    (
+      assert greeterExecOf osGreeterSwOff == lib.getExe stubRegreet;
+      true
+    )
+    # ...and everything before the last word is nixpkgs' own command,
+    # byte for byte: the launcher's `mkOverride 900` copy of nixpkgs'
+    # shape cannot silently drop a later nixpkgs change to it.
+    (
+      assert greeterPrefixOf osGreeterSwAuto == greeterPrefixOf osGreeterSwOff;
+      assert greeterPrefixOf osGreeterSwOn == greeterPrefixOf osGreeterSwOff;
+      true
+    )
+    # ...and a user's own greetd command wins outright.
+    (
+      assert osGreeterSwCommand.config.services.greetd.settings.default_session.command == "my-greeter";
       true
     )
     # ...while a user's own `cageArgs` wins over it (a plain assignment
@@ -20943,6 +21046,44 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
         osThemeGreeterMoon.config.services.displayManager.regreet.settings
     }
     echo "ok: the greeter backdrop is a PNG, and ReGreet's settings name it"
+
+    # 24d. The ReGreet launcher (`greeter.softwareRendering`): the
+    #      module's own "auto" launcher checks `/dev/dri/renderD*` and
+    #      never overrides a set `GDK_DISABLE`; run against fake trees
+    #      (a relative `dri`), "auto" exports `GDK_DISABLE=gl,vulkan`
+    #      only with no render node, "on" always, a user's own value
+    #      (even empty) stands, and arguments pass through.
+    grep -F -q 'for node in /dev/dri/renderD*; do' ${launcherOf { }}
+    grep -F -q 'export GDK_DISABLE=gl,vulkan' ${launcherOf { }}
+    grep -F -q 'if [ -z "''${GDK_DISABLE+set}" ]; then' ${launcherOf { }}
+    grep -F -q 'exec ${lib.getExe stubRegreet} "$@"' ${launcherOf { }}
+    expect() {
+      if [ "$1" != "$2" ]; then echo "regreet launcher (24d): got '$1', want '$2'" >&2; exit 1; fi
+    }
+    auto=${launcherOf { driDir = "dri"; }}
+    on=${
+      launcherOf {
+        driDir = "dri";
+        softwareRendering = "on";
+      }
+    }
+    work=$(mktemp -d); cd "$work"
+    # No dri directory at all (a container, a VM with no display device).
+    expect "$(env -u GDK_DISABLE $auto)" "GDK_DISABLE=gl,vulkan args="
+    # A dri directory with only a card node (simpledrm, vkms): no GPU.
+    mkdir dri; touch dri/card0
+    expect "$(env -u GDK_DISABLE $auto --x 'a b')" "GDK_DISABLE=gl,vulkan args=--x a b"
+    # A render node: GTK keeps its GPU renderer.
+    touch dri/renderD128
+    expect "$(env -u GDK_DISABLE $auto)" "GDK_DISABLE=<unset> args="
+    expect "$(env -u GDK_DISABLE $on)" "GDK_DISABLE=gl,vulkan args="
+    # A user's own GDK_DISABLE stands, even empty, in both modes.
+    rm dri/renderD128
+    expect "$(GDK_DISABLE=vulkan $auto)" "GDK_DISABLE=vulkan args="
+    expect "$(GDK_DISABLE= $auto)" "GDK_DISABLE= args="
+    expect "$(GDK_DISABLE=vulkan $on)" "GDK_DISABLE=vulkan args="
+    cd /; rm -rf "$work"
+    echo "ok: the ReGreet launcher sets GDK_DISABLE=gl,vulkan only with no render node (or \"on\"), never over a set value"
   ''}
 
   touch $out
