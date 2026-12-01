@@ -12,6 +12,16 @@ import { parse } from "smol-toml"
 import { GAP } from "./surface"
 import type { LeafKind } from "./schema"
 
+/** scootbar's `bar.shape` values (scoot-look BAR_SHAPES). */
+export const BAR_SHAPES = ["span", "islands", "island"] as const
+export type BarShape = (typeof BAR_SHAPES)[number]
+/** scootbar's `bar.chrome` values (scoot-look BAR_CHROMES). */
+export const BAR_CHROMES = ["none", "chips", "separators"] as const
+export type BarChrome = (typeof BAR_CHROMES)[number]
+/** scootbar's `workspaces.pill-shape` values (scoot-look PILL_SHAPES). */
+export const PILL_SHAPES = ["square", "rect", "pill", "circle", "underline"] as const
+export type PillShape = (typeof PILL_SHAPES)[number]
+
 export interface DesktopConfig {
   layout: {
     gap: number
@@ -37,9 +47,13 @@ export interface DesktopConfig {
     padding?: number
     spacing?: number
     separator?: number
+    /** `bar.shape`: one fill, a capsule per section, or one centered capsule. */
+    shape?: BarShape
+    /** `bar.chrome`: nothing, a chip under each module, or hairline separators. */
+    chrome?: BarChrome
     colors?: Partial<Record<"background" | "foreground" | "accent" | "hover" | "dim" | "urgent", string>>
     ws: {
-      pillShape?: "square" | "rect" | "pill" | "circle"
+      pillShape?: PillShape
       pillInset?: number
       itemGap?: number
       margin?: number
@@ -127,6 +141,9 @@ export function parseMargin(v: unknown): [number, number, number, number] {
 type T = Record<string, unknown>
 const tab = (v: unknown): T => (v && typeof v === "object" && !Array.isArray(v) ? (v as T) : {})
 const n = (v: unknown) => (typeof v === "number" ? v : undefined)
+/** `v` when it is one of `names`, else unset (scootbar refuses the file; the lab draws its default). */
+const oneOf = <K extends string>(v: unknown, names: readonly K[]): K | undefined =>
+  typeof v === "string" && (names as readonly string[]).includes(v) ? (v as K) : undefined
 /** An integer config value inside scoot's accepted range, else undefined (scoot refuses the file). */
 const clampInt = (v: unknown, lo: number, hi: number) =>
   typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi ? v : undefined
@@ -181,8 +198,10 @@ export function desktopFromExamples(files: { scoot?: string; bar?: string; foot?
     d.bar.padding = n(bar.padding)
     d.bar.spacing = n(bar.spacing)
     d.bar.separator = n(bar.separator)
+    d.bar.shape = oneOf(bar.shape, BAR_SHAPES)
+    d.bar.chrome = oneOf(bar.chrome, BAR_CHROMES)
     d.bar.ws = {
-      pillShape: ws["pill-shape"] as DesktopConfig["bar"]["ws"]["pillShape"],
+      pillShape: oneOf(ws["pill-shape"], PILL_SHAPES),
       pillInset: n(ws["pill-inset"]),
       itemGap: n(ws["item-gap"]),
       margin: n(ws.margin),
@@ -245,9 +264,11 @@ export const DESKTOP_LEAVES: Readonly<Record<string, DesktopLeaf>> = {
   "bar.padding": { kind: int(0, 1024), optional: true },
   "bar.spacing": { kind: int(0, 1024), optional: true },
   "bar.separator": { kind: int(0, 1024), optional: true },
+  "bar.shape": { kind: { type: "enum", options: BAR_SHAPES }, optional: true },
+  "bar.chrome": { kind: { type: "enum", options: BAR_CHROMES }, optional: true },
   "bar.titleMaxWidth": { kind: int(0, 4096) },
   "bar.networkText": { kind: { type: "bool" } },
-  "bar.ws.pillShape": { kind: { type: "enum", options: ["square", "rect", "pill", "circle"] }, optional: true },
+  "bar.ws.pillShape": { kind: { type: "enum", options: PILL_SHAPES }, optional: true },
   "bar.ws.pillInset": { kind: int(0, 1024), optional: true },
   "bar.ws.itemGap": { kind: int(0, 1024), optional: true },
   "bar.ws.margin": { kind: int(0, 1024), optional: true },

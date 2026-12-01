@@ -26,6 +26,8 @@ use std::fmt;
 use crate::paint::Span;
 
 #[cfg(test)]
+mod island_tests;
+#[cfg(test)]
 mod tests;
 
 /// Default padding on each side of a module, in logical pixels: one
@@ -258,13 +260,38 @@ pub fn arrange(
     bar: u32,
     spans: &mut [Span],
 ) {
+    arrange_padded(sections, widths, margins, spacing, edge, 0, bar, spans);
+}
+
+/// [`arrange`], with every section that shows something padded by `pad`
+/// at both of its ends (`bar.shape = "islands"`: each section is its own
+/// capsule, and `pad` keeps its modules off the capsule's corners). The
+/// padding is part of the section: the left section's capsule starts at the
+/// bar's clear end, the right one's ends at the other, and the center one
+/// is centered whole. Returns each section's extent (`[left, center,
+/// right]`, padding included, clipped like the spans), 0 wide for a
+/// section that shows nothing. With `pad = 0` the spans are exactly
+/// [`arrange`]'s.
+#[allow(clippy::too_many_arguments)]
+pub fn arrange_padded(
+    sections: &[Section],
+    widths: &[u32],
+    margins: &[u32],
+    spacing: u32,
+    edge: u32,
+    pad: u32,
+    bar: u32,
+    spans: &mut [Span],
+) -> [Span; 3] {
     // The room between the clear ends; every position below is relative
     // to its start, and `edge` is added back at the end.
     let edge = edge.min(bar / 2);
     let bar = i64::from(bar - 2 * edge);
     let spacing = i64::from(spacing);
+    let pad = i64::from(pad);
     let margin = |index: usize| i64::from(margins.get(index).copied().unwrap_or(0));
-    // Each section's total width, margins and spacing included.
+    // Each section's total width, margins, spacing and end padding
+    // included; 0 for a section that shows nothing.
     let total = |wanted: Section| -> i64 {
         let mut sum = 0i64;
         let mut count = 0i64;
@@ -276,7 +303,11 @@ pub fn arrange(
                 count += 1;
             }
         }
-        sum.saturating_add(spacing.saturating_mul((count - 1).max(0)))
+        if count == 0 {
+            return 0;
+        }
+        sum.saturating_add(spacing.saturating_mul(count - 1))
+            .saturating_add(pad.saturating_mul(2))
     };
     let left = total(Section::Left);
     let center = total(Section::Center);
@@ -291,9 +322,9 @@ pub fn arrange(
         Section::Right => (right_start, right_start, bar),
     };
     let mut pens = [
-        bounds(Section::Left).0,
-        bounds(Section::Center).0,
-        bounds(Section::Right).0,
+        bounds(Section::Left).0 + pad,
+        bounds(Section::Center).0 + pad,
+        bounds(Section::Right).0 + pad,
     ];
     for (index, ((section, width), span)) in sections
         .iter()
@@ -320,6 +351,118 @@ pub fn arrange(
             x: clamp_u32(x, 0, i64::from(u32::MAX - edge)) + edge,
             width: clamp_u32(end - x, 0, i64::from(u32::MAX)),
         };
+    }
+    let extent = |(start, lo, hi): (i64, i64, i64), total: i64| {
+        if total == 0 {
+            return Span::default();
+        }
+        let x = start.clamp(lo, hi.max(lo));
+        let end = start.saturating_add(total).clamp(x, hi.max(x));
+        Span {
+            x: clamp_u32(x, 0, i64::from(u32::MAX - edge)) + edge,
+            width: clamp_u32(end - x, 0, i64::from(u32::MAX)),
+        }
+    };
+    [
+        extent(bounds(Section::Left), left),
+        extent(bounds(Section::Center), center),
+        extent(bounds(Section::Right), right),
+    ]
+}
+
+/// Lays out every module in one capsule (`bar.shape = "island"`): the
+/// sections run left, center, right in that order, `section_gap` apart
+/// (only between sections that show something), inside `pad` at both
+/// ends, the whole centered on a bar `bar` wide. "Center" means the
+/// middle of the run, not the middle of the bar: the capsule is centered,
+/// and the center section sits between the other two. A run wider than the
+/// bar starts at its left end and is cut at its right one, every span
+/// clipped to the bar. Returns the capsule's extent, 0 wide when nothing
+/// shows. The slices are as [`arrange`]'s.
+#[allow(clippy::too_many_arguments)]
+pub fn arrange_island(
+    sections: &[Section],
+    widths: &[u32],
+    margins: &[u32],
+    spacing: u32,
+    pad: u32,
+    section_gap: u32,
+    bar: u32,
+    spans: &mut [Span],
+) -> Span {
+    let margin = |index: usize| i64::from(margins.get(index).copied().unwrap_or(0));
+    let (spacing, pad, section_gap) = (i64::from(spacing), i64::from(pad), i64::from(section_gap));
+    // One pass to size the run, a second to place it: no allocation.
+    let mut total = 0i64;
+    let mut previous: Option<Section> = None;
+    for (index, (section, width)) in sections.iter().zip(widths).enumerate() {
+        if *width == 0 {
+            continue;
+        }
+        if let Some(was) = previous {
+            let gap = if was == *section {
+                spacing
+            } else {
+                section_gap
+            };
+            total = total.saturating_add(gap);
+        }
+        total = total
+            .saturating_add(i64::from(*width))
+            .saturating_add(margin(index).saturating_mul(2));
+        previous = Some(*section);
+    }
+    let bar = i64::from(bar);
+    if previous.is_none() {
+        for span in spans.iter_mut() {
+            *span = Span {
+                x: clamp_u32(bar / 2, 0, bar),
+                width: 0,
+            };
+        }
+        return Span::default();
+    }
+    total = total.saturating_add(pad.saturating_mul(2));
+    let start = ((bar - total) / 2).max(0);
+    let mut pen = start + pad;
+    let mut previous: Option<Section> = None;
+    for (index, ((section, width), span)) in sections
+        .iter()
+        .zip(widths)
+        .zip(spans.iter_mut())
+        .enumerate()
+    {
+        if *width == 0 {
+            *span = Span {
+                x: clamp_u32(pen, 0, bar),
+                width: 0,
+            };
+            continue;
+        }
+        if let Some(was) = previous {
+            let gap = if was == *section {
+                spacing
+            } else {
+                section_gap
+            };
+            pen = pen.saturating_add(gap);
+        }
+        let margin = margin(index);
+        let x = pen.saturating_add(margin);
+        let end = x.saturating_add(i64::from(*width));
+        pen = end.saturating_add(margin);
+        let x = x.clamp(0, bar);
+        let end = end.clamp(x, bar);
+        *span = Span {
+            x: clamp_u32(x, 0, bar),
+            width: clamp_u32(end - x, 0, bar),
+        };
+        previous = Some(*section);
+    }
+    let end = start.saturating_add(total).min(bar);
+    Span {
+        x: clamp_u32(start, 0, bar),
+        width: clamp_u32(end - start, 0, bar),
     }
 }
 

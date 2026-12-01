@@ -1795,6 +1795,8 @@ impl Given {
             motion: defaults.motion,
             motion_ms: defaults.motion_ms,
             motion_bounce: defaults.motion_bounce,
+            shape: defaults.shape,
+            chrome: defaults.chrome,
             #[cfg(feature = "popup")]
             popup_radius: defaults.popup_radius,
             #[cfg(feature = "popup")]

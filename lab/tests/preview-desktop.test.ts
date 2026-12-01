@@ -79,4 +79,21 @@ describe("the preview's desktop", () => {
     drawDesktop(p, t, [{ x: 0, y: 0, w: 0, h: 0 }], 12, out, 0.25, true)
     for (const r of p.ops.filter((o) => o.op === "rect")) for (const v of r.args.slice(2)) expect(v).toBeGreaterThanOrEqual(0)
   })
+
+  it("draws the bar's shape and chrome: a capsule per section, one capsule, chips", () => {
+    const fills = (shape: string, chrome = "none") => {
+      state.look.apps.scootbar = { ...state.look.apps.scootbar, "bar.shape": shape, "bar.chrome": chrome }
+      const t = buildTheme(state.look, state.desktop, state.basePreset, "native")
+      const p = recorder()
+      drawDesktop(p, t, [], 12, out, 0.25, true)
+      const bar = rgba(t.bar.colors.background, t.bar.opacity)
+      const chip = rgba(t.bar.colors.foreground, 20 / 255)
+      return { bar: p.ops.filter((o) => o.op === "fill" && o.fill === bar).length, chips: p.ops.filter((o) => o.op === "fill" && o.fill === chip).length }
+    }
+    expect(fills("span").bar).toBe(1)
+    expect(fills("islands").bar).toBe(3)
+    expect(fills("island").bar).toBe(1)
+    expect(fills("span").chips).toBe(0)
+    expect(fills("islands", "chips").chips).toBe(8)
+  })
 })

@@ -130,7 +130,7 @@ describe("toml", () => {
 
   it("round-trips through export, lab tokens included as comments", () => {
     const { look } = importLook(MINIMAL)
-    look!.lab = { hairline: 0.08, "ring-gradient": ["#33ccff", "#00ff99"], "workspace-style": "underline" }
+    look!.lab = { hairline: 0.08, "ring-gradient": ["#33ccff", "#00ff99"], "ring-glow": 0.3 }
     look!.apps.scootbar = { "bar.padding": 10, "workspaces.disc": true }
     const text = exportLook(look!)
     expect(text).toContain('# lab.hairline = 0.08')
@@ -163,7 +163,7 @@ describe("toml", () => {
 
 describe("lab extensions", () => {
   it("maps each set token to its gap id", () => {
-    expect(activeGaps({ hairline: 0.08, glass: "none", "bar-shape": "island" }).sort()).toEqual(["bar-island", "hairline"])
+    expect(activeGaps({ hairline: 0.08, glass: "none", "bar-edge": "left" }).sort()).toEqual(["bar-vertical", "hairline"])
     expect(activeGaps({ hairline: 0 })).toEqual([])
   })
   it("validates lab token ranges", () => {

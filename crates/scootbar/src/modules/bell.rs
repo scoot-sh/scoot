@@ -222,6 +222,12 @@ fn badge_text(count: u64, buf: &mut [u8; 4]) -> &str {
 /// The badge's geometry for an icon of `side` device pixels at `x` and
 /// vertical `top`: its height, and the room it takes past the icon's
 /// right edge.
+/// The cutout rows read back before the bell is drawn: a badge is 0.7 of
+/// the icon's side and its ring an eighth more, and an icon past
+/// `icon::MAX_SIDE` (512) is not drawn, so every cutout (at most 448 rows)
+/// fits. 2 KiB on the stack, read only while a count shows.
+const GROUND_ROWS: usize = 512;
+
 fn badge_height(side: u32) -> u32 {
     (side * 7 / 10).max(9)
 }
@@ -393,8 +399,8 @@ impl Module for Bell {
             theme.class(ctx.view.class())
         };
         let x = i64::from(ctx.span.x) + i64::from(ctx.padding);
-        ctx.text.draw_art(ctx.canvas, art, ctx.em, x, ink, ctx.span);
         if self.state.count == 0 {
+            ctx.text.draw_art(ctx.canvas, art, ctx.em, x, ink, ctx.span);
             return true;
         }
         let side = crate::text::Text::art_side(ctx.em);
@@ -407,6 +413,26 @@ impl Module for Bell {
         let icon_top = (i64::from(ctx.canvas.height()) - i64::from(side)) / 2;
         let left = (x + i64::from(badge_left(side))).max(0);
         let top = (icon_top - i64::from(height) / 3).max(0);
+        // The cutout: a ring around the pill, so the badge reads apart from
+        // the bell under it, in whatever is under the module there (the
+        // bar's fill at its opacity, a chip, a gradient's rows): each row
+        // read at the cutout's middle before the bell is drawn over it.
+        let ring = (height / 8).max(1);
+        let cut = Span {
+            x: (left as u32).saturating_sub(ring),
+            width: width + 2 * ring,
+        };
+        let (y0, y1) = (
+            (top as u32).saturating_sub(ring),
+            top as u32 + height + ring,
+        );
+        let middle = cut.x.saturating_add(cut.width / 2);
+        let fallback = theme.background.argb8888(u8::MAX).to_le_bytes();
+        let mut ground = [fallback; GROUND_ROWS];
+        for (row, sample) in (y0..y1).zip(ground.iter_mut()) {
+            *sample = ctx.canvas.pixel(middle, row).unwrap_or(fallback);
+        }
+        ctx.text.draw_art(ctx.canvas, art, ctx.em, x, ink, ctx.span);
         let fill = if self.state.dnd {
             theme.dim
         } else if self.state.critical {
@@ -423,19 +449,13 @@ impl Module for Bell {
         } else {
             theme.background
         };
-        // The cutout: a ring of the bar's background around the pill, so
-        // the badge reads apart from the bell under it.
-        let ring = (height / 8).max(1);
-        let cut = Span {
-            x: (left as u32).saturating_sub(ring),
-            width: width + 2 * ring,
-        };
-        let (y0, y1) = (
-            (top as u32).saturating_sub(ring),
-            top as u32 + height + ring,
-        );
         ctx.canvas
-            .fill_pill(cut, y0, y1, (height + 2 * ring) / 2, theme.background);
+            .fill_pill_from(cut, y0, y1, (height + 2 * ring) / 2, |row| {
+                // Rows past the samples (a badge taller than any bar
+                // draws one) take the last sample.
+                let index = (row.saturating_sub(y0) as usize).min(GROUND_ROWS - 1);
+                ground[index]
+            });
         let pill = Span {
             x: left as u32,
             width,

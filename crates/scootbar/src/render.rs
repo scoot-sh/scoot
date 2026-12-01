@@ -37,8 +37,11 @@ use scootui::effects::{FillStyle, ShadowStyle};
 use scootui::motion::Timing;
 use scootui::paint::{Pad, Shadow, ShadowSpec};
 
+pub mod shape;
 #[cfg(test)]
 mod tests;
+
+pub use shape::{BarShape, Chrome};
 
 /// A revision no module has: what a scene or record starts at.
 const NEVER: u64 = u64::MAX;
@@ -72,15 +75,25 @@ pub struct Style {
     /// The popup entrance timing (`bar.motion` + duration + bounce):
     /// [`Timing::NONE`] (the default) opens instantly, exactly as before.
     pub timing: Timing,
+    /// The bar's outline (`bar.shape`): one fill, a capsule per section, or
+    /// one capsule. [`BarShape::Span`] (the default) paints as before.
+    pub shape: BarShape,
+    /// What each module carries around it (`bar.chrome`). [`Chrome::None`]
+    /// (the default) paints as before.
+    pub chrome: Chrome,
 }
 
 impl Style {
     /// Whether the buffer needs an alpha channel: a translucent
-    /// background, rounded corners, or a shadow (which bleeds past the
-    /// bar's own rect). Otherwise the bar is `XRGB8888`, as it was before
-    /// any of these existed.
+    /// background, rounded corners, a shadow (which bleeds past the bar's
+    /// own rect), or capsules (transparent between and around them).
+    /// Otherwise the bar is `XRGB8888`, as it was before any of these
+    /// existed.
     pub fn translucent(&self) -> bool {
-        self.opacity < u8::MAX || self.radius > 0 || self.shadow != ShadowStyle::None
+        self.opacity < u8::MAX
+            || self.radius > 0
+            || self.shadow != ShadowStyle::None
+            || self.shape != BarShape::Span
     }
 
     /// How far in from each edge the surface is opaque, in logical pixels,
@@ -91,7 +104,11 @@ impl Style {
     /// a device pixel past it. A shadowed bar is never opaque: its shadow
     /// reaches past the bar's own rect.
     pub fn opaque_inset(&self) -> Option<u32> {
-        if self.shadow != ShadowStyle::None || self.opacity != u8::MAX {
+        // Capsules leave the surface transparent between and around them.
+        if self.shadow != ShadowStyle::None
+            || self.opacity != u8::MAX
+            || self.shape != BarShape::Span
+        {
             return None;
         }
         Some(match self.radius {
@@ -354,10 +371,12 @@ pub fn members(layout: &layout::Layout, placed: &[Placed]) -> Vec<Member> {
 }
 
 /// What a scene's [`Shadow`](scootui::paint::Shadow) tables were prepared
-/// for: the style, scale, bar size, corner radius and edge. The style is
-/// part of the key (`Soft` and `Glow` pad the same but paint different
-/// offset/blur), not just whether a spec exists.
-type ShadowCacheKey = (ShadowStyle, Scale, (u32, u32), u32, Edge, Pad);
+/// for: the style, scale, the effective corner radius of each shape it
+/// shadows (the bar, or each capsule; 0 for none), the edge and the grown
+/// room. The tables depend on the radii, never on the shapes' widths. The
+/// style is part of the key (`Soft` and `Glow` pad the same but paint
+/// different offset/blur), not just whether a spec exists.
+type ShadowCacheKey = (ShadowStyle, Scale, [u32; 3], Edge, Pad);
 
 /// One output's modules as last measured and laid out. Everything here is
 /// indexed by member (its place on this output), not by started module.
@@ -390,9 +409,10 @@ pub struct Scene {
     hover: Option<usize>,
     sections: Vec<Section>,
     layout: u64,
-    /// The scale, bar width and em everything was measured at: a changed
-    /// `font-size` re-measures like a new scale or width does.
-    measured: Option<(Scale, u32, u32)>,
+    /// The scale, bar width, em and padding everything was measured at: a
+    /// changed `font-size` or `padding` re-measures like a new scale or
+    /// width does.
+    measured: Option<(Scale, u32, u32, u32)>,
     /// The corners' coverage, rebuilt only when their radius changes.
     corners: Corners,
     /// The device shadow room the spans were last arranged with: a margin
@@ -414,6 +434,17 @@ pub struct Scene {
     shadow: Option<Shadow>,
     /// What `shadow` was prepared for: style, scale, bar size and corner radius.
     shadow_for: Option<ShadowCacheKey>,
+    /// Each section's capsule under `bar.shape = "islands"` (`[left,
+    /// center, right]`), or the one capsule at `[0]` under `"island"`:
+    /// surface x, the bar's own rows; 0 wide where nothing shows, and all
+    /// three 0 wide for a `span` bar.
+    islands: [Span; 3],
+    /// What the spans were last arranged for besides the widths, the bar
+    /// and the room: the shape, the chrome, the spacing laid out and the
+    /// ends' corner clearance (device pixels). Any of them moves the
+    /// arrangement even when no width moved, so a reused scene never keeps
+    /// spans laid out for another style.
+    arranged: Option<(BarShape, Chrome, u32, u32)>,
 }
 
 impl Scene {
@@ -480,6 +511,8 @@ impl Scene {
             margin: Margin::default(),
             shadow: None,
             shadow_for: None,
+            islands: [Span::default(); 3],
+            arranged: None,
         }
     }
 
@@ -562,35 +595,31 @@ impl Scene {
         if radius != self.corners.radius() {
             self.corners = Corners::new(radius);
         }
-        // The shadow tables, rebuilt when the style, scale, bar size,
-        // radius, edge or grown room changes and cached otherwise: no
-        // per-frame allocation once warm. `shadow = "none"` builds nothing.
-        // The key holds the style itself (`Soft` and `Glow` pad the same but
-        // paint different offset/blur), not just whether a spec exists, and
-        // the grown room (a margin reload that changes the side pads must
-        // not keep tables keyed without them).
-        let shadow_key = style.shadow_spec(edge).map(|_| {
-            (
-                style.shadow,
+        // The bar's shadow tables, before the layout: a `span` bar's one
+        // shape is the bar itself. The capsules' are prepared after the
+        // layout below, which sizes them.
+        if style.shape == BarShape::Span {
+            self.prepare_shadow(
+                style,
                 scale,
-                (bar_size.width, bar_size.height),
-                radius,
-                edge,
                 room,
-            )
-        });
-        if shadow_key != self.shadow_for {
-            self.shadow_for = shadow_key;
-            self.shadow = style.shadow_spec(edge).map(|logical| {
-                let dev = dev_shadow(logical, scale);
-                let mut shadow = Shadow::new(dev);
-                shadow.prepare(radius, [(bar_size.width, bar_size.height)]);
-                shadow
-            });
+                radius,
+                [
+                    bar_size,
+                    Size {
+                        width: 0,
+                        height: 0,
+                    },
+                    Size {
+                        width: 0,
+                        height: 0,
+                    },
+                ],
+            );
         }
         let width = bar_size.width;
-        let all = self.measured != Some((scale, width, style.font_size));
-        self.measured = Some((scale, width, style.font_size));
+        let all = self.measured != Some((scale, width, style.font_size, style.padding));
+        self.measured = Some((scale, width, style.font_size, style.padding));
         let em = em(style.font_size, scale);
         let padding = device(style.padding, scale).saturating_mul(2);
         let entries = self
@@ -660,35 +689,88 @@ impl Scene {
         // The layout is recomputed only when a width, the bar, or the grown
         // room changed (a margin reload moves the bar's origin inside a new
         // surface even when every module measures the same).
-        if !resized && room == self.room && !self.spans.is_empty() {
-            return;
-        }
+        let spacing = device(
+            shape::spacing(style.spacing, style.separator, style.chrome),
+            scale,
+        );
         // Clear the corners: the first module's padding starts at the
         // radius (its pill, which reaches half a padding out, stays past
         // it), so nothing is drawn in a corner square.
         let clear = radius.saturating_sub(padding / 4);
+        let arranged = Some((style.shape, style.chrome, spacing, clear));
+        if !resized && room == self.room && arranged == self.arranged && !self.spans.is_empty() {
+            // The layout stands, but the capsules' shadow tables still
+            // follow the style (a soft-to-glow or radius change on a reused
+            // scene): checking the key builds nothing when it holds.
+            if style.shape != BarShape::Span {
+                let islands = self.islands.map(|island| Size {
+                    width: island.width,
+                    height: bar_size.height,
+                });
+                self.prepare_shadow(style, scale, room, radius, islands);
+            }
+            return;
+        }
+        self.arranged = arranged;
         for (device_margin, &margin) in self.margins_device.iter_mut().zip(&self.margins) {
             *device_margin = device(margin, scale);
         }
-        layout::arrange(
-            &self.sections,
-            &self.widths,
-            &self.margins_device,
-            device(style.spacing, scale),
-            clear,
-            width,
-            &mut self.next,
-        );
+        // A `span` bar clears its two ends; capsules start at the bar's
+        // ends and pad their own (each capsule has its own corners).
+        let mut islands = [Span::default(); 3];
+        match style.shape {
+            BarShape::Span => layout::arrange(
+                &self.sections,
+                &self.widths,
+                &self.margins_device,
+                spacing,
+                clear,
+                width,
+                &mut self.next,
+            ),
+            BarShape::Islands => {
+                islands = layout::arrange_padded(
+                    &self.sections,
+                    &self.widths,
+                    &self.margins_device,
+                    spacing,
+                    0,
+                    clear,
+                    width,
+                    &mut self.next,
+                );
+            }
+            BarShape::Island => {
+                islands[0] = layout::arrange_island(
+                    &self.sections,
+                    &self.widths,
+                    &self.margins_device,
+                    spacing,
+                    clear,
+                    device(shape::SECTION_GAP, scale),
+                    width,
+                    &mut self.next,
+                );
+            }
+        }
         // Spans are arranged bar-local; the surface reads them offset by the
         // bar's origin, so paint, damage and hit-testing all stay in surface
         // coordinates. With no margin the origin is 0 and this is a no-op.
         if room.left > 0 {
-            for span in &mut self.next {
+            for span in self.next.iter_mut().chain(&mut islands) {
                 span.x = span.x.saturating_add(room.left);
             }
         }
         self.room = room;
-        if self.next != self.spans {
+        if style.shape != BarShape::Span {
+            let size = |island: Span| Size {
+                width: island.width,
+                height: bar_size.height,
+            };
+            self.prepare_shadow(style, scale, room, radius, islands.map(size));
+        }
+        if self.next != self.spans || islands != self.islands {
+            self.islands = islands;
             std::mem::swap(&mut self.next, &mut self.spans);
             self.layout = self.layout.wrapping_add(1);
             // What is under the pointer moved with the layout.
@@ -700,6 +782,86 @@ impl Scene {
     /// test routes a pointer press by it.
     pub fn spans(&self) -> &[Span] {
         &self.spans
+    }
+
+    /// The capsules as last laid out (see [`Scene::islands`]): surface x,
+    /// device pixels; 0 wide where none is drawn. All 0 wide for a `span`
+    /// bar. The input region follows them.
+    pub fn islands(&self) -> &[Span; 3] {
+        &self.islands
+    }
+
+    /// The capsule `span` lies in, if any.
+    fn island_of(&self, span: Span) -> Option<Span> {
+        self.islands
+            .iter()
+            .copied()
+            .find(|island| island.width > 0 && span.x >= island.x && span.end() <= island.end())
+    }
+
+    /// Whether a capsule bar's changed modules can be repainted as slices
+    /// of their capsules (see [`paint`]): no state-ladder edges (a slice
+    /// would erase the hairline and the lit row), and every changed module
+    /// inside a capsule. A slice clears its columns and paints the shadows,
+    /// the capsule's fill (gradient included) and the module there, exactly
+    /// as the whole paint does, corners and narrow capsules included.
+    fn slices_hold(&self, style: &Style, record: &Record) -> bool {
+        style.theme.state.is_none()
+            && (0..self.views.len()).all(|index| {
+                let span = self.spans[index];
+                !record.differs(self, index) || span.width == 0 || self.island_of(span).is_some()
+            })
+    }
+
+    /// Prepares the shadow tables for `shapes` (each 0 wide for none),
+    /// each rounded by `radius` cut back to what it holds, when that set
+    /// of radii, the style, scale, edge or grown room changed: no
+    /// allocation once warm (a capsule growing with its content keeps its
+    /// radius, so its tables). `shadow = "none"` builds nothing.
+    fn prepare_shadow(
+        &mut self,
+        style: &Style,
+        scale: Scale,
+        room: Pad,
+        radius: u32,
+        shapes: [Size; 3],
+    ) {
+        let edge = self.edge;
+        // The distinct radii, sorted, zeros (no shape) first: which capsule
+        // has which radius, and which shows nothing, builds no table.
+        let mut radii = shapes.map(|shape| {
+            if shape.width == 0 || shape.height == 0 {
+                0
+            } else {
+                scootui::region::effective_radius(radius, shape.width, shape.height)
+            }
+        });
+        radii.sort_unstable();
+        if radii[1] == radii[2] {
+            radii[2] = 0;
+        }
+        if radii[0] == radii[1] {
+            radii[1] = 0;
+        }
+        radii.sort_unstable();
+        let key = style
+            .shadow_spec(edge)
+            .map(|_| (style.shadow, scale, radii, edge, room));
+        if key == self.shadow_for {
+            return;
+        }
+        self.shadow_for = key;
+        self.shadow = style.shadow_spec(edge).map(|logical| {
+            let mut shadow = Shadow::new(dev_shadow(logical, scale));
+            shadow.prepare(
+                radius,
+                shapes
+                    .into_iter()
+                    .filter(|shape| shape.width > 0 && shape.height > 0)
+                    .map(|shape| (shape.width, shape.height)),
+            );
+            shadow
+        });
     }
 
     /// Each module's view as last asked.
@@ -785,14 +947,6 @@ pub fn paint(
     output: &OutputView<'_>,
 ) {
     let edge = scene.edge;
-    // A gradient bar repaints whole on any module change: a partial span's
-    // rounded slice would need outer-only corners, so the whole fill goes
-    // instead (still no allocation, just more pixels on clock ticks).
-    let any_differs = (0..scene.views.len()).any(|i| record.differs(scene, i));
-    let mut whole = record.at != Some((frame, scene.layout));
-    if style.fill != FillStyle::Solid && !whole && any_differs {
-        whole = true;
-    }
     // The bar's own rect inside the surface (device pixels): the shadow
     // owns the room where the margin holds it (the window-facing strip
     // always, the sides and the anchored edge where there is a margin), the
@@ -816,31 +970,62 @@ pub fn paint(
     let radius = device(style.radius, frame.scale)
         .min(bar_rect.width / 2)
         .min(bar_rect.height / 2);
+    let capsules = style.shape != BarShape::Span;
+    // A gradient `span` bar repaints whole on any module change: a partial
+    // span's rounded slice would need outer-only corners, so the whole fill
+    // goes instead (still no allocation, just more pixels on clock ticks).
+    // A capsule's slice redraws its columns exactly (see below), so only
+    // what a slice cannot redraw takes the whole paint there: the state
+    // ladder's edges, or a module outside every capsule.
+    let any_differs = (0..scene.views.len()).any(|i| record.differs(scene, i));
+    let mut whole = record.at != Some((frame, scene.layout));
+    let slices = if capsules {
+        scene.slices_hold(style, record)
+    } else {
+        style.fill == FillStyle::Solid
+    };
+    if !whole && any_differs && !slices {
+        whole = true;
+    }
     let (top_fill, bottom_fill) = style.fill_stops();
     if whole {
-        // A shadowed or rounded bar needs an alpha channel: clear to
-        // transparent first, so the corners and the shadow's falloff blend
-        // correctly. A square opaque bar overwrites every pixel below.
+        // A shadowed, rounded or capsule bar needs an alpha channel: clear
+        // to transparent first, so the corners and the shadow's falloff
+        // blend correctly. A square opaque bar overwrites every pixel below.
         if style.shadow != ShadowStyle::None || style.translucent() {
             canvas.clear();
         }
-        if let Some(shadow) = scene.shadow.as_ref() {
-            let tint = match style.shadow {
-                ShadowStyle::Glow => style.theme.accent,
-                _ => scootui::color::Color { r: 0, g: 0, b: 0 },
-            };
-            shadow.paint(canvas, bar_rect, radius, tint);
+        let tint = shape::shadow_tint(style.shadow, &style.theme);
+        if capsules {
+            // Every shadow first, then every fill: a capsule's shadow never
+            // falls over its neighbour's fill.
+            let rects = scene.islands.map(|island| island_rect(island, bar_rect));
+            if let Some(shadow) = scene.shadow.as_ref() {
+                for rect in rects.iter().filter(|rect| rect.width > 0) {
+                    shadow.paint(canvas, *rect, radius, tint);
+                }
+            }
+            for rect in rects.iter().filter(|rect| rect.width > 0) {
+                canvas.fill_rounded_gradient(*rect, radius, top_fill, bottom_fill, style.opacity);
+                shape::paint_ladder_edges(
+                    canvas,
+                    &style.theme,
+                    *rect,
+                    radius,
+                    device(1, frame.scale),
+                );
+            }
+        } else {
+            if let Some(shadow) = scene.shadow.as_ref() {
+                shadow.paint(canvas, bar_rect, radius, tint);
+            }
+            // The bar's own fill over its rect: solid or gradient, opaque or
+            // translucent. `fill_rounded_gradient` with equal stops is the
+            // solid path and writes the bytes the plain fill always wrote.
+            canvas.fill_rounded_gradient(bar_rect, radius, top_fill, bottom_fill, style.opacity);
         }
-        // The bar's own fill over its rect: solid or gradient, opaque or
-        // translucent. `fill_rounded_gradient` with equal stops is the
-        // solid path and writes the bytes the plain fill always wrote.
-        canvas.fill_rounded_gradient(bar_rect, radius, top_fill, bottom_fill, style.opacity);
-    }
-    if whole {
-        {
-            let mut bar_view = canvas.window(bar_y, bar_h);
-            separators(&mut bar_view, scene, style, frame.scale);
-        }
+        let mut bar_view = canvas.window(bar_y, bar_h);
+        separators(&mut bar_view, scene, style, frame.scale);
     }
     let Some(text) = text else {
         // No font: no module has any width, so nothing but the background.
@@ -851,28 +1036,89 @@ pub fn paint(
     let padding = device(style.padding, frame.scale);
     // Text centers in the bar, not the whole surface: a shadowed bar's
     // shadow never moves its modules. `baseline()` returns the row within
-    // a `bar_h`-tall surface, so add the bar's offset for the full canvas;
-    // module draws go into the bar view (whose y=0 is the bar's top), so
-    // they use the bar-local baseline.
-    let baseline_full = text.metrics(em).baseline(bar_h) + bar_y as i64;
-    let baseline_bar = baseline_full - bar_y as i64;
+    // a `bar_h`-tall surface; module draws go into the bar view (whose
+    // y=0 is the bar's top), so they use that bar-local baseline.
+    let metrics = text.metrics(em);
+    let baseline_bar = metrics.baseline(bar_h);
+    // The chips' rows and corners, and their tints at rest and under the
+    // pointer: one computation a paint, nothing per module.
+    let chips = (style.chrome == Chrome::Chips).then(|| {
+        let line = (metrics.ascent - metrics.descent).ceil().max(0.0) as u32;
+        let rows = shape::chip_rows(bar_h, line, frame.scale);
+        let ladder = shape::ladder(&style.theme);
+        let corner = scootui::surface::inner_radius(radius, rows.0);
+        (rows, corner, ladder.hover, ladder.selected)
+    });
     for (index, view) in scene.views.iter().enumerate() {
         let span = scene.spans[index];
         if !whole && !record.differs(scene, index) {
             continue;
         }
         if !whole {
-            // Solid-only partial: the module's own background slice of the
-            // bar, rounded like the whole bar, never touching the shadow.
-            // Gradient bars never reach here (they force `whole` above).
-            let mut bar_view = canvas.window(bar_y, bar_h);
-            bar_view.fill_shaped(span, style.theme.background, style.opacity, &scene.corners);
+            if capsules {
+                // The capsule's slice, as the whole paint makes those
+                // pixels: cleared, every capsule's shadow, then the
+                // capsule's fill, all cut to the module's columns in the
+                // bar's rows (the shadow outside them is untouched by any
+                // module). Corner pixels blend over their shadow again.
+                if let Some(island) = scene.island_of(span) {
+                    let clip = scootui::region::Rect {
+                        x: span.x,
+                        y: bar_y,
+                        width: span.width,
+                        height: bar_h,
+                    };
+                    canvas.window(bar_y, bar_h).fill_shaped(
+                        span,
+                        style.theme.background,
+                        0,
+                        &Corners::NONE,
+                    );
+                    if let Some(shadow) = scene.shadow.as_ref() {
+                        let tint = shape::shadow_tint(style.shadow, &style.theme);
+                        for other in scene.islands.iter().filter(|other| other.width > 0) {
+                            shadow.paint_within(
+                                canvas,
+                                island_rect(*other, bar_rect),
+                                radius,
+                                tint,
+                                clip,
+                            );
+                        }
+                    }
+                    canvas.fill_rounded_gradient_within(
+                        island_rect(island, bar_rect),
+                        radius,
+                        top_fill,
+                        bottom_fill,
+                        style.opacity,
+                        span,
+                    );
+                }
+            } else {
+                // Solid-only partial: the module's own background slice of
+                // the bar, rounded like the whole bar, never touching the
+                // shadow. Gradient bars never reach here (they force
+                // `whole` above).
+                let mut bar_view = canvas.window(bar_y, bar_h);
+                bar_view.fill_shaped(span, style.theme.background, style.opacity, &scene.corners);
+            }
         }
         if span.width == 0 {
             continue;
         }
         // Modules draw into the bar's own rect only, never the shadow.
         let mut bar_view = canvas.window(bar_y, bar_h);
+        let hovered = scene.hover == Some(index);
+        if let Some((rows, corner, rest, lit)) = chips {
+            shape::paint_chip(
+                &mut bar_view,
+                span,
+                rows,
+                corner,
+                if hovered { lit } else { rest },
+            );
+        }
         // The modules with their own look draw themselves (the
         // workspaces pill, a window title longer than its span); the rest
         // draw as plain text.
@@ -887,13 +1133,13 @@ pub fn paint(
                 em,
                 baseline: baseline_bar,
                 padding,
-                hovered: scene.hover == Some(index),
+                hovered,
                 scale: frame.scale,
                 theme: &style.theme,
             });
         }
         if !custom {
-            let color = if scene.hover == Some(index) {
+            let color = if hovered {
                 style.theme.hover
             } else {
                 style.theme.class(view.class())
@@ -915,8 +1161,17 @@ pub fn paint(
             );
         }
     }
-    let _ = baseline_full;
     record.set(scene, frame);
+}
+
+/// A capsule's rect: its columns, the bar's own rows. 0 wide for none.
+fn island_rect(island: Span, bar: scootui::region::Rect) -> scootui::region::Rect {
+    scootui::region::Rect {
+        x: island.x,
+        y: bar.y,
+        width: island.width,
+        height: bar.height,
+    }
 }
 
 /// What a path or image icon takes before the text: its square, and the
@@ -948,20 +1203,28 @@ fn run(view: &View, em: f32) -> Run {
     Run::new(em).with_digits(view.digits())
 }
 
-/// The lines between neighbouring modules in a section, in the theme's
-/// `dim` token: one centered in each gap that asks for one (every gap in a
-/// section whose list has no `"|"` mark; only the marked gaps in one with
-/// any), `style.separator` wide (cut back to the gap, so a line never
-/// touches a module's span, which the module's own repaint would overwrite),
-/// from a quarter of the bar's height down to three quarters. A mark beside
-/// a module that shows nothing still counts: the line goes between the
-/// modules around it that do. Painted only with the whole bar: no module's
-/// repaint reaches a gap.
+/// The lines between neighbouring modules in a section: `dim` and
+/// `style.separator` wide, or with `chrome = "separators"` the state
+/// ladder's hairline, at least 1 px (see [`shape::separator_line`]). One
+/// is centered in each gap that asks for one (every gap in a section whose
+/// list has no `"|"` mark; only the marked gaps in one with any), and in
+/// one `island` with `chrome = "separators"` also between the sections,
+/// which sit side by side there;
+/// cut back to the gap, so a line never touches a module's span, which the
+/// module's own repaint would overwrite; from a quarter of the bar's height
+/// down to three quarters. A mark beside a module that shows nothing still
+/// counts: the line goes between the modules around it that do. Painted
+/// only with the whole bar: no module's repaint reaches a gap.
 fn separators(canvas: &mut Canvas<'_>, scene: &Scene, style: &Style, scale: Scale) {
-    let width = device(style.separator, scale);
+    let (line, tint) = shape::separator_line(style.separator, style.chrome, &style.theme);
+    let width = device(line, scale);
     if width == 0 {
         return;
     }
+    // Between two sections only in one island, and only for the chrome's
+    // hairlines: `bar.separator`'s own lines keep their rule (never between
+    // sections), and the sections' 12 px gap groups them without a line.
+    let one_island = style.shape == BarShape::Island && style.chrome == Chrome::Separators;
     let height = canvas.height();
     let (top, bottom) = (height / 4, height - height / 4);
     let mut previous: Option<(Section, u32)> = None;
@@ -979,10 +1242,11 @@ fn separators(canvas: &mut Canvas<'_>, scene: &Scene, style: &Style, scale: Scal
         marked |= before;
         if let Some((was, end)) = previous {
             let gap = span.x.saturating_sub(end);
-            if was == section && gap > 0 && marked {
+            let wanted = if was == section { marked } else { one_island };
+            if gap > 0 && wanted {
                 let line = width.min(gap);
                 let x = end + (gap - line) / 2;
-                canvas.fill_rect(Span { x, width: line }, top, bottom, style.theme.dim);
+                shape::paint_line(canvas, Span { x, width: line }, top, bottom, tint);
             }
         }
         previous = Some((section, span.end()));

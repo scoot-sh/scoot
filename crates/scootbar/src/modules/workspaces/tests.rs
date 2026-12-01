@@ -1714,6 +1714,8 @@ fn disc_style() -> Style {
         shadow: scootui::effects::ShadowStyle::None,
         fill: scootui::effects::FillStyle::Solid,
         timing: scootui::motion::Timing::NONE,
+        shape: crate::render::BarShape::Span,
+        chrome: crate::render::Chrome::None,
     }
 }
 
@@ -1807,4 +1809,70 @@ fn snapshot_a_disc_at_1_5x() {
         "the grown disc of workspaces-disc-1x at scale 1.5",
         &crate::snapshots::Image::from_xrgb(&pixels, w, h, true),
     );
+}
+
+#[test]
+fn snapshot_an_underline_at_1x() {
+    crate::snapshots::check(
+        "workspaces-underline-1x",
+        "the active workspace (2 of 1 2 3) underlined, inset 3, inactive numbers dim, on a 120x24 bar at scale 1",
+        &shapes_scene(
+            shape(Shape::Underline, 3),
+            &[1, 2, 3],
+            1,
+            Scale::Integer(1),
+            BAR_SIZE,
+            Look {
+                inactive_color: Some(gray(0x80)),
+                ..Look::plain()
+            },
+        ),
+    );
+}
+
+/// The underline: accent rows along the pill's bottom under the active
+/// number only, as thick as `UNDERLINE` at the scale; the active number
+/// in the text color, the others in `inactive-color`; no fill anywhere
+/// else.
+#[test]
+fn an_underline_marks_the_active_number_only() {
+    for (scale, thick) in [(Scale::Integer(1), 2), (Scale::Integer(2), 4)] {
+        let image = shapes_scene(
+            shape(Shape::Underline, 3),
+            &[1, 2, 3],
+            1,
+            scale,
+            BAR_SIZE,
+            Look {
+                inactive_color: Some(gray(0x80)),
+                ..Look::plain()
+            },
+        );
+        let (w, h) = (image.width as usize, image.height as usize);
+        let at = |x: usize, y: usize| image.samples[y * w + x];
+        let accent_rows: Vec<usize> = (0..h)
+            .filter(|&y| (0..w).any(|x| at(x, y) == 0xc0))
+            .collect();
+        assert_eq!(accent_rows.len(), thick, "{scale:?}: {accent_rows:?}");
+        let inset = 3 * scale.integer() as usize;
+        assert_eq!(*accent_rows.last().unwrap(), h - inset - 1, "{scale:?}");
+        let columns: Vec<usize> = (0..w).filter(|&x| at(x, accent_rows[0]) == 0xc0).collect();
+        // One run, in the middle third (the second of three numbers).
+        assert_eq!(columns.last().unwrap() - columns[0] + 1, columns.len());
+        assert!(
+            columns[0] > w / 4 && *columns.last().unwrap() < 3 * w / 4,
+            "{columns:?}"
+        );
+        // The active number is in the text color, and only there.
+        let white: Vec<usize> = (0..w)
+            .filter(|&x| (0..h).any(|y| at(x, y) == 0xff))
+            .collect();
+        assert!(!white.is_empty());
+        assert!(
+            white.iter().all(|x| (columns[0].saturating_sub(4 * inset)
+                ..=columns.last().unwrap() + 4 * inset)
+                .contains(x)),
+            "{scale:?}"
+        );
+    }
 }

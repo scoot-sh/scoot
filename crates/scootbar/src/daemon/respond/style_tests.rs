@@ -275,3 +275,12 @@ fn a_look_module_key_swap_takes_the_full_path() {
     assert!(!style_only(&old, &new), "a module's own color is not style");
     assert!(!takes_fast_path(&old, &new, false));
 }
+
+#[test]
+fn the_bar_shape_and_chrome_are_style_only() {
+    let (old, new) = changed(|config| {
+        config.shape = crate::render::BarShape::Island;
+        config.chrome = crate::render::Chrome::Chips;
+    });
+    assert!(style_only(&old, &new));
+}

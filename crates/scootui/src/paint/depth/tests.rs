@@ -410,3 +410,87 @@ fn a_contact_layer_reaching_further_widens_the_room() {
     assert_eq!(pad.bottom, 50);
     assert_eq!(pad.top, Shadow::new(SOFT).pad().top);
 }
+
+/// A clipped paint gives every pixel in the clip what the whole paint
+/// gives it, and touches nothing else: a slice repainted over a cleared
+/// slice is the whole paint there. Unclipped it is `paint`.
+#[test]
+fn a_clipped_paint_is_the_whole_paint_inside_the_clip_only() {
+    let (w, h) = (90u32, 50u32);
+    let card = Rect {
+        x: 20,
+        y: 10,
+        width: 50,
+        height: 24,
+    };
+    let mut shadow = Shadow::new(SOFT);
+    shadow.prepare(10, [(card.width, card.height)]);
+    let black = Color { r: 0, g: 0, b: 0 };
+    let mut whole = vec![0u8; (w * h * 4) as usize];
+    shadow.paint(&mut Canvas::new(&mut whole, w, h).unwrap(), card, 10, black);
+    for clip in [
+        Rect {
+            x: 15,
+            y: 10,
+            width: 12,
+            height: 24,
+        },
+        Rect {
+            x: 60,
+            y: 0,
+            width: 40,
+            height: 50,
+        },
+        Rect {
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 50,
+        },
+        Rect {
+            x: 200,
+            y: 200,
+            width: 5,
+            height: 5,
+        },
+    ] {
+        let mut part = vec![0u8; (w * h * 4) as usize];
+        shadow.paint_within(
+            &mut Canvas::new(&mut part, w, h).unwrap(),
+            card,
+            10,
+            black,
+            clip,
+        );
+        for y in 0..h {
+            for x in 0..w {
+                let inside = x >= clip.x
+                    && x < clip.x + clip.width
+                    && y >= clip.y
+                    && y < clip.y + clip.height;
+                let at = ((y * w + x) * 4) as usize;
+                let want: &[u8] = if inside {
+                    &whole[at..at + 4]
+                } else {
+                    &[0, 0, 0, 0]
+                };
+                assert_eq!(&part[at..at + 4], want, "({x}, {y}) in {clip:?}");
+            }
+        }
+    }
+    let mut all = vec![0u8; (w * h * 4) as usize];
+    let full = Rect {
+        x: 0,
+        y: 0,
+        width: w,
+        height: h,
+    };
+    shadow.paint_within(
+        &mut Canvas::new(&mut all, w, h).unwrap(),
+        card,
+        10,
+        black,
+        full,
+    );
+    assert_eq!(all, whole);
+}

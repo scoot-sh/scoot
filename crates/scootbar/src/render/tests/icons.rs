@@ -65,6 +65,8 @@ fn style() -> Style {
         shadow: scootui::effects::ShadowStyle::None,
         fill: scootui::effects::FillStyle::Solid,
         timing: scootui::motion::Timing::NONE,
+        shape: crate::render::BarShape::Span,
+        chrome: crate::render::Chrome::None,
     }
 }
 

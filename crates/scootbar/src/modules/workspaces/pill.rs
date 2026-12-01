@@ -22,6 +22,11 @@
 //!   corners are `pill-radius` (a small radius reads best); with `disc`
 //!   the module's span grows to the tile, as for a circle.
 //!
+//! - **`underline`**: no fill. The active number is drawn in the module's
+//!   text color over a 2 px accent bar ([`UNDERLINE`]) along the pill's
+//!   bottom row, as wide as the number plus a quarter of the module
+//!   padding on each side; the other numbers keep `inactive-color`.
+//!
 //! Vertically the pill is the bar's height less `pill-inset` at the top
 //! and bottom, the inset cut back so the pill stays as tall as the text's
 //! line: the number is drawn in the background color over the fill, and a
@@ -41,7 +46,11 @@ pub enum Shape {
     Pill,
     Circle,
     Square,
+    Underline,
 }
+
+/// The underline's thickness, in logical pixels.
+pub const UNDERLINE: u32 = 2;
 
 impl Shape {
     pub fn parse(text: &str) -> Option<Self> {
@@ -50,6 +59,7 @@ impl Shape {
             "pill" => Some(Self::Pill),
             "circle" => Some(Self::Circle),
             "square" => Some(Self::Square),
+            "underline" => Some(Self::Underline),
             _ => None,
         }
     }
@@ -96,7 +106,15 @@ impl Pill {
         match self.shape {
             Shape::Rect | Shape::Square => device(self.radius, scale),
             Shape::Pill | Shape::Circle => u32::MAX,
+            Shape::Underline => 0,
         }
+    }
+
+    /// The underline's rows `(top, bottom)` along the bottom of the pill's
+    /// `rows`: [`UNDERLINE`] thick, cut back to the rows it has.
+    pub fn underline_rows(rows: (u32, u32), scale: Scale) -> (u32, u32) {
+        let thick = device(UNDERLINE, scale).min(rows.1.saturating_sub(rows.0));
+        (rows.1 - thick, rows.1)
     }
 
     /// The pill's horizontal extent `(lo, hi)`, from the item's padded

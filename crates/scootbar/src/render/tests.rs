@@ -22,6 +22,8 @@ use crate::theme::Theme;
 mod bench;
 mod hover;
 mod icons;
+mod shape;
+mod shape_bench;
 mod spacing;
 mod tabular;
 
@@ -110,6 +112,8 @@ impl Bar {
                 shadow: scootui::effects::ShadowStyle::None,
                 fill: scootui::effects::FillStyle::Solid,
                 timing: scootui::motion::Timing::NONE,
+                shape: crate::render::BarShape::Span,
+                chrome: crate::render::Chrome::None,
             },
         }
     }
@@ -843,6 +847,8 @@ fn a_soft_to_glow_switch_rebuilds_the_shadow_tables() {
         shadow,
         fill: FillStyle::Solid,
         timing: scootui::motion::Timing::NONE,
+        shape: crate::render::BarShape::Span,
+        chrome: crate::render::Chrome::None,
     };
     // Both styles pad a 20-pixel bar to a 36-pixel surface at 1x, so the
     // surface height (and the daemon's recreate check) cannot tell them

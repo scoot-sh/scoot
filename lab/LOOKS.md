@@ -156,7 +156,8 @@ recognize, and what they would gain.
 
 Warm graphite (`#1c1b1a`, text `#ece8e1`), one clay accent (`#d97a54`) for
 the focus ring and the active workspace, Inter in the shell, a capsule bar
-of islands. Wallpaper: desert spires against a banded ember sun, the first
+(islands proposed: `bar.shape` is native now, and the generated bar design
+picks the shipped shape). Wallpaper: desert spires against a banded ember sun, the first
 stars, dunes with print dots. Native: the one 12 px gap, 2 px clay ring and 1 px
 inactive rings, foot at 0.9 alpha.
 
@@ -473,6 +474,10 @@ draws each field state and the clock-only view of other outputs.
 
 ## Honest gaps to the bar
 
+- No shipped look sets `bar.shape` or `bar.chrome` yet: every look keeps
+  the full-width bar. Capsules and chips are native now (scootbar
+  `render/shape.rs`); the generated bar design (`bar-design-generator`)
+  picks per look.
 - Window glass in the lab blurs the sharp wallpaper live; it ignores the
   parallax offset, so a scrolled strip would show the glass slightly off.
   scootbg's baked product would carry the same offset as the wallpaper.

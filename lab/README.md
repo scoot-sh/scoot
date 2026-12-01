@@ -98,7 +98,18 @@ place the lab draws a native effect a little differently. The shared
 tokens are pinned against their Rust sources: `tests/signature.test.ts`
 reads `crates/scoot-look/src/app_color.rs` (the app color) and the
 notifier's layout, `tests/surface.test.ts` reads
-`crates/scootui/src/surface.rs`.
+`crates/scootui/src/surface.rs`, and `tests/bar-shape.test.ts` reads
+`crates/scootbar/src/render/shape.rs` (the bar's shape and chrome numbers)
+and the allowlist's `BAR_SHAPES`, `BAR_CHROMES` and `PILL_SHAPES`.
+
+The bar mock draws scootbar's `bar.shape` (`span`, `islands`, `island`),
+`bar.chrome` (`none`, `chips`, `separators`) and the workspaces
+`pill-shape = "underline"` from the same keys the bar reads: a look's
+`[apps.scootbar]` or the desktop's bar.toml (`desktop.bar.shape`,
+`desktop.bar.chrome`, `desktop.bar.ws.pillShape`). The old lab tokens
+`lab.bar-shape` and `lab.workspace-style` are read from an old file's
+comments as those keys (the look's own key wins) and are no longer lab
+tokens.
 
 Lab tokens never break a look: export writes them as trailing
 `# lab.<key> = <json>` comments, which scoot ignores and import reads back.
@@ -1106,6 +1117,8 @@ src/tokens/    schema (leaves, allowlist), grammar, validate, toml, resolve, col
                notify (header-first card), app-color (one color per app, twin
                of scoot-look app_color.rs), surface (the shared surface tokens,
                twin of scootui surface.rs), wallpaper (gradient accents),
+               (scene/bar/shape.ts: the bar's shape and chrome, twin of
+               scootbar render/shape.rs)
                describe (lab.describeTokens, bundled fonts)
 src/looks/     proposals not yet shipped (none today): look.toml, desktop config, scene, wallpaper
 src/wallpaper/ the wallpaper generator: svg (PRNG, noise, context), prims (drawing),

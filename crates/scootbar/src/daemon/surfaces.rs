@@ -115,10 +115,10 @@ pub struct LayerObjects {
     pub(super) buffer_scale: u32,
     pub(super) destination: Option<Size>,
     pub(super) opaque: Option<(Size, Option<u32>)>,
-    /// The input region (surface size, bar offset and size, and effective
-    /// corner radius): the bar's own rounded rect, never its shadow (see
-    /// `crate::region`); `None` while never set.
-    pub(super) input: Option<(Size, u32, u32, u32, u32, u32)>,
+    /// The input region last sent: the bar's own rounded rect, or its
+    /// capsules, never its shadow (see `canvas::InputShape`); `None` while
+    /// never set.
+    pub(super) input: Option<super::canvas::InputShape>,
     /// The geometry this surface was made with: the requested height, the
     /// sent margins (the bar's margins less the grown shadow room) and the
     /// sent zone, so a reload that changes any of them remakes it; `None`

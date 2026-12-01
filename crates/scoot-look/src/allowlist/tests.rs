@@ -621,3 +621,25 @@ fn a_font_file_value_is_an_absolute_path_string() {
     assert!(check_font_file(&toml::Value::Integer(1)).is_some());
     assert!(check_font_file(&toml::Value::Array(Vec::new())).is_some());
 }
+
+#[test]
+fn a_look_sets_the_bar_shape_and_chrome_from_closed_sets() {
+    let text = |s: &str| toml::Value::String(s.to_owned());
+    for (key, names) in [("bar.shape", BAR_SHAPES), ("bar.chrome", BAR_CHROMES)] {
+        assert!(allows("scootbar", key), "{key}");
+        for name in names {
+            assert!(
+                check_app_value("scootbar", key, &text(name)).is_none(),
+                "{key} = {name}"
+            );
+        }
+        assert!(check_app_value("scootbar", key, &text("rainbow")).is_some());
+        assert!(check_app_value("scootbar", key, &toml::Value::Integer(1)).is_some());
+        // Only the bar reads them.
+        assert!(!allows("scootnotify", key));
+    }
+    assert_eq!(BAR_SHAPES, ["span", "islands", "island"]);
+    assert_eq!(BAR_CHROMES, ["none", "chips", "separators"]);
+    // The workspace underline is one more pill shape.
+    assert!(check_app_value("scootbar", "workspaces.pill-shape", &text("underline")).is_none());
+}

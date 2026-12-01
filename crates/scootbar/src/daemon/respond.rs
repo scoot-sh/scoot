@@ -261,6 +261,11 @@ fn style_only(old: &Config, new: &Config) -> bool {
     probe.motion = old.motion;
     probe.motion_ms = old.motion_ms;
     probe.motion_bounce = old.motion_bounce;
+    // The outline and the chrome are style: capsules keep the surface,
+    // its margins and its zone, so only the paint and the input region
+    // move.
+    probe.shape = old.shape;
+    probe.chrome = old.chrome;
     probe.layout.padding = old.layout.padding;
     probe.layout.spacing = old.layout.spacing;
     probe.layout.separator = old.layout.separator;

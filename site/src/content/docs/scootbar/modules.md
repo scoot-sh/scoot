@@ -139,8 +139,8 @@ the numbers):
 
 | Key | Values | Meaning |
 | --- | --- | --- |
-| `pill-shape` | `"square"` (default), `"rect"`, `"pill"`, `"circle"` | `square`: at least as wide as tall, centered on the number, corners per `pill-radius` — a single digit sits in a square tile at any `padding`. `rect`: the item's extent, corners per `pill-radius`. `pill`: the same extent with ends as round as fit (half circles). `circle`: at least as wide as tall, centered on the number. |
-| `pill-radius` | 0 to 1024 (default 3) | a `rect`'s or `square`'s corner radius, cut back to half its shorter side. Refused with `pill` or `circle`, which are already as round as they fit. |
+| `pill-shape` | `"square"` (default), `"rect"`, `"pill"`, `"circle"`, `"underline"` | `square`: at least as wide as tall, centered on the number, corners per `pill-radius` — a single digit sits in a square tile at any `padding`. `rect`: the item's extent, corners per `pill-radius`. `pill`: the same extent with ends as round as fit (half circles). `circle`: at least as wide as tall, centered on the number. `underline`: no fill; the active number in the text color over a 2 px bar in `active-color` (else `accent`) along the bottom of the pill's rows, as wide as the number plus a quarter of `padding` on each side. |
+| `pill-radius` | 0 to 1024 (default 3) | a `rect`'s or `square`'s corner radius, cut back to half its shorter side. Refused with `pill` or `circle`, which are already as round as they fit, and with `underline`, which has no corners. |
 | `pill-inset` | 0 to 1024 (default 6) | the gap from the bar's top and bottom edges, so the pill is shorter than the bar. Cut back so the pill is never shorter than the text's line: the number is drawn in the bar's color over the fill, and a shorter pill would clip it away. |
 | `item-gap` | 1 to 8 (default 3) | the spaces between two numbers: one space is about a third of the font size, so 3 (the default) is a roomy row and 1 the old tight one. The active pill reaches half of `[bar] padding` past its number, so the gap needs to be wider than that for the pill to stay clear of the next number: Afterglow, Hearth and Linen (padding 14) set 4. The pill and the click target of each number follow; a click in the gap hits nothing. The module's text is cut at 256 bytes, so a bigger gap shows fewer workspaces: at the default 3, workspaces 1 to 53 fit; at 8 spaces about 26 numbered up to 99 (28 single-digit ones), the rest cut off the end. |
 | `display` | `"numbers"` (default), `"dots"` | `dots`: a dot per workspace in place of the numbers — the active one filled like the pill, the rest dim (or the state colors above). Clicks land by the dots' places, exactly as by the numbers'. A `query` still reports the numbers. |
@@ -153,6 +153,14 @@ the numbers):
 [workspaces]
 pill-shape = "pill"
 pill-inset = 4
+```
+
+```toml
+# The active number underlined instead of filled; the others dimmed
+[workspaces]
+pill-shape = "underline"
+pill-inset = 5         # lifts the underline 5 off the bar's bottom edge
+inactive-color = "#8e918d"
 ```
 
 ```toml
@@ -195,6 +203,11 @@ disc = true            # grow the span to the tile, so it stays square
   wider number widens it into a wider tile, never clipped, stopping
   short of the neighbours the same way. With `disc` (the default) the
   span grows to the tile, so a single digit is square at any `padding`.
+- **Where the underline sits**: on the last two rows of the pill's rows
+  (the bar's height less `pill-inset` at the top and bottom, cut back to
+  the text's line), so `pill-inset` moves it up or down. Under the pointer
+  it takes the `hover` color, as the pill would. `disc` is refused with
+  it (there is no shape to grow).
 - **Clicks follow the pill**: a press on the drawn pill of the active
   number does nothing (it is already shown), never a neighbour's switch,
   even where a grown circle or tile overlaps the neighbour's own click area; a press

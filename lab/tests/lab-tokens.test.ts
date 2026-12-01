@@ -11,10 +11,9 @@ describe("value-dependent gaps", () => {
     expect(activeGaps({ glass: "none" })).toEqual([])
   })
 
-  it("bar-shape picks bar-island or bar-islands", () => {
-    expect(activeGaps({ "bar-shape": "island" })).toEqual(["bar-island"])
-    expect(activeGaps({ "bar-shape": "islands" })).toEqual(["bar-islands"])
-    expect(activeGaps({ "bar-shape": "span" })).toEqual([])
+  it("bar-shape and workspace-style are native now: no gap, no leaf", () => {
+    expect(activeGaps({ ["bar-shape" as never]: "islands" })).toEqual([])
+    expect(validateLab({ ["workspace-style" as never]: "underline" })).not.toEqual([])
   })
 
   it("corners and concentric switch on their gaps", () => {
@@ -38,7 +37,7 @@ describe("value-dependent gaps", () => {
   })
 
   it("validates the new enum values and refuses unknown ones", () => {
-    expect(validateLab({ glass: "baked", "bar-shape": "islands", corners: "continuous", concentric: true })).toEqual([])
+    expect(validateLab({ glass: "baked", corners: "continuous", concentric: true })).toEqual([])
     expect(validateLab({ corners: "squircle" as never })).toEqual(["lab.corners: must be one of circular, continuous"])
   })
 })

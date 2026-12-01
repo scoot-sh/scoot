@@ -151,6 +151,8 @@ value gets only a length check.
 | `bar.opacity`, shell `opacity` | number, 0 to 1 |
 | `bar.shadow` | `none`, `soft`, `deep` or `glow` |
 | `bar.fill` | `solid` or `gradient` |
+| `bar.shape` | `span`, `islands` or `island` |
+| `bar.chrome` | `none`, `chips` or `separators` |
 | `bar.motion` | `none`, `ease-out` or `spring` |
 | `bar.motion-duration-ms` | whole number, 0 to 1000 |
 | `bar.motion-bounce` | number, 0 to 1 |
@@ -158,6 +160,7 @@ value gets only a length check.
 | `bar.padding`, `bar.spacing`, `bar.separator` | whole number, 0 to 1024 |
 | `workspaces.item-gap` | whole number, 0 to 1024 |
 | `workspaces.display` | `numbers` or `dots` |
+| `workspaces.pill-shape` | `rect`, `pill`, `circle`, `square` or `underline` |
 | `window-title.icon` | glyph string (see Values) |
 | shell `radius` | whole number, 0 to 64 |
 | `scootnotify`, `scootlaunch` `shadow` | `none`, `soft`, `deep` or `glow` |

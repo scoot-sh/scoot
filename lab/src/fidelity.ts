@@ -85,18 +85,6 @@ export const GAPS = [
     rendered: true,
   },
   {
-    id: "bar-islands",
-    title: "Split bar (islands)",
-    description:
-      "The bar's left, center and right sections as separate floating capsules with wallpaper between them. One layer surface that is transparent between the capsules.",
-    cost: "cheap",
-    cheaperPath:
-      "One surface, ARGB, an opaque region per capsule so the compositor blits those and blends only the gaps' fully transparent pixels; or three layer surfaces, each opaque.",
-    tokens: ["lab.bar-shape"],
-    surfaces: ["bar"],
-    rendered: true,
-  },
-  {
     id: "notify-header-card",
     title: "Notification card extras",
     description:
@@ -310,16 +298,6 @@ export const GAPS = [
     rendered: true,
   },
   {
-    id: "bar-island",
-    title: "Island bar",
-    description:
-      "A bar as wide as its content, centred, instead of spanning the output. The layer surface is anchored to both sides.",
-    cost: "free",
-    tokens: ["lab.bar-shape"],
-    surfaces: ["bar"],
-    rendered: true,
-  },
-  {
     id: "bar-vertical",
     title: "Vertical rail",
     description: "A bar on the left or right edge. scootbar anchors top or bottom only.",
@@ -327,16 +305,6 @@ export const GAPS = [
     tokens: ["lab.bar-edge"],
     surfaces: ["bar"],
     rendered: false,
-  },
-  {
-    id: "workspace-underline",
-    title: "Underline workspace indicator",
-    description:
-      "The active workspace as fg text with a 2 px accent underline. scootbar draws a pill, circle, square or dots.",
-    cost: "free",
-    tokens: ["lab.workspace-style"],
-    surfaces: ["bar"],
-    rendered: true,
   },
   {
     id: "grain",
@@ -451,7 +419,9 @@ export const NATIVE_EFFECTS = [
   "Rounded window corners as a 1 px staircase",
   "Vertical 2-stop gradient fill (effects.fill = gradient, ±26/20 shift)",
   "Shadow presets soft / deep / glow per surface (no window shadows)",
-  "Workspace pill / circle / square / dots",
+  "Workspace pill / circle / square / dots / underline (workspaces.pill-shape = \"underline\": the active number in the text color over a 2 px accent bar along the pill's bottom row, as wide as the number plus a quarter of the padding each side)",
+  "Bar shapes (bar.shape, scootbar render/shape.rs): span (one fill), islands (a capsule per section that shows something, transparent between them, each with the bar's fill, radius, shadow and, with a look's [state], hairline and lit top edge; clicks between them fall through) and island (one capsule as wide as the content, centered; sections in order, 12 px apart)",
+  "Module chrome (bar.chrome): chips (a capsule under each module in the state ladder's hover step, selected under the pointer, 4 px in from the bar's top and bottom, corners concentric with the bar's, at least 4 px apart) and separators (the separator line in the ladder's hairline, 1 px unless bar.separator is wider; in one island also between sections)",
   "Column minimap (scootbar `minimap`): blocks at their columns' widths, focused in the accent, the viewport outlined",
   "Popup entrance slide (12 px), launcher scale 0.96 + fade, card slide/fade/scale/drop",
   "Spring and ease-out curves (one baked spring, bounce blend)",
@@ -499,7 +469,19 @@ export const LAB_APPROXIMATIONS = [
   },
   {
     id: "preview-desktop-model",
-    what: "lab.preview and lab.sweep draw the desktop over the wallpaper from the rects and colors the lab models, not by capturing the stage: one of scoot's default layouts (terminal windows with their focus ring, corner radius and translucent background, the last opened one focused), and the bar's fill, radius, margins and shadow. Text is drawn as bars of its color, the bar's modules as a few marks (four workspace pills, a centered title, three status items), and window corners anti-aliased where scoot cuts a 1 px staircase. The picture is the stage's in native mode, its SVG drawn at the preview's size (320 to 640 px wide), and it omits the bake's grain: afterglow's grain 0.1, triangular noise of ±10 levels at full size, would still be about 1 level of spread averaged down to 480 px.",
+    what: "lab.preview and lab.sweep draw the desktop over the wallpaper from the rects and colors the lab models, not by capturing the stage: one of scoot's default layouts (terminal windows with their focus ring, corner radius and translucent background, the last opened one focused), and the bar's fill, radius, margins and shadow, its shape (one fill, a capsule per section, one centered capsule) and chrome (chips, separators). Text is drawn as bars of its color, the bar's modules as a few marks (four workspace pills, a centered title, three status items), and window corners anti-aliased where scoot cuts a 1 px staircase. The picture is the stage's in native mode, its SVG drawn at the preview's size (320 to 640 px wide), and it omits the bake's grain: afterglow's grain 0.1, triangular noise of ±10 levels at full size, would still be about 1 level of spread averaged down to 480 px.",
+  },
+  {
+    id: "bar-capsule-ladder",
+    what: "A capsule bar's hairline and lit top edge (bar.shape islands or island, a look with [state]) are drawn by the lab's own hairline and top-highlight effects (lab.hairline, lab.highlight), not from the look's [state] ladder, as for the bar's popups: the lab does not read [state] yet. Native draws them only from [state], 1 device pixel wide, the lit row faded across the corners.",
+  },
+  {
+    id: "bell-badge-cutout",
+    what: "The bell badge's cutout is a CSS mask on the icon: an ellipse through the outside of a max(1, height/8) ring around the badge pill, so the bar's fill or a chip shows through it as natively (scootbar fills the ring's pill from the pixels under the badge). For one digit the badge is round and the hole is the native ring; for two digits the ellipse runs a little thinner than the native pill's ring at the badge's flat sides.",
+  },
+  {
+    id: "bar-shape-text-metrics",
+    what: "Capsule and chip widths follow the browser's text metrics; scootbar measures with ab_glyph at whole device pixels, so a capsule or a chip can be a pixel or two wider or narrower, and one island's centering can sit a pixel off. Insets, gaps, radii and colors match.",
   },
   {
     id: "lock-backdrop",
