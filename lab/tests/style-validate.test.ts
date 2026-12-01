@@ -62,7 +62,7 @@ describe("a stage's params", () => {
     expect(styled([{ type: "invert", region: { top: { at: "thirds.tl", d: 0.05 }, bottom: "golden.r" } }]).errors).toEqual([])
     expect(styled([{ type: "invert", region: { top: "middle" } }]).errors[0]).toMatch(/^style\[0\]\.region\.top: must be a number, one of focus, horizon, bar, open,/)
     // A mirrored edge needs a subject, as a layer's counterweight does.
-    expect(styled([{ type: "invert", region: { top: { mirror: "subject" } } }]).errors).toEqual(["style[0].region.top: mirrors the subject, but the scene has none (sun, crescent, peak, spires, building, emblem, or a shader with program grooves)"])
+    expect(styled([{ type: "invert", region: { top: { mirror: "subject" } } }]).errors).toEqual(["style[0].region.top: mirrors the subject, but the scene has none (sun, crescent, peak, spires, building, skyline, bridge, emblem, or a shader with program grooves)"])
     expect(styled([{ type: "invert", region: { bottom: { mirror: "subject", scale: 0.5 } } }], { layers: [{ type: "sky" }, { type: "sun", x: "focus", y: 0.3 }] }).errors).toEqual([])
     expect(styled([{ type: "invert", region: { left: 0 } }]).errors).toEqual(["style[0].region.left: unknown key (allowed: top, bottom, feather)"])
     expect(styled([{ type: "invert", region: { feather: 500 } }]).errors).toEqual(["style[0].region.feather: must be 0 to 400"])
