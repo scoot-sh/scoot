@@ -21,3 +21,13 @@ Mock several layouts in the lab (gallery grid, filmstrip, orbit, something new),
 ## Not in this ticket
 
 The transitions themselves (another session owns them).
+
+## Status (2026-12-01, 05:25 UTC)
+
+- **Done:** PR #1050 (branch `feat/wallpaper-look-picker`). The picker is a columns layout, chosen over grid, filmstrip and orbit with screenshots in the PR. It runs as `scootlaunch --looks` from `scoot look pick` and Super+Shift+P, and adds `scoot look apply --wallpaper` and `--no-leaves`. Lab and native match.
+- **Review:** independent review round 1 found 3 blockers; all were fixed. The re-review at `46fd756a` said merge, and the review comment is posted on the PR.
+- **After the review:** main was merged into the branch as `c2ec1212`. That commit contains only text conflict resolutions in `lab/README.md`, `lab/src/scene/Desktop.vue` and `lab/src/state.ts`; the orchestrator checked it and the local checks pass.
+- **Not merged:** CI on `c2ec1212` stayed queued past the 05:45 deadline (52+ runs queued repo-wide).
+- **Next:** merge #1050 once CI is green on its head. If main moves again, merge main in, re-run the checks and wait for green. Then resolve this entry, release its claim and remove `/tmp/wt-picker`.
+- **Follow-ups:** [picker-followups](./picker-followups.md).
+
