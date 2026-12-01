@@ -19,7 +19,7 @@
 use std::ffi::OsString;
 use std::os::fd::{AsFd, OwnedFd};
 
-use scootui::entry::PasswordEntry;
+use scootui::entry::{PasswordEntry, SecretStore};
 use scootui::keyboard::{KeyOutput, KeyState, KeyboardSeat, MIN_TEXT_BYTES, read_keymap_bytes};
 use wayland_client::WEnum;
 use wayland_client::protocol::wl_keyboard;
@@ -159,10 +159,10 @@ impl Input {
     /// Feed one `wl_keyboard` event. `entry` is edited only when
     /// `accepts_typing`; Enter and Escape are reported either way (the
     /// caller decides what they may do now).
-    pub fn on_event(
+    pub fn on_event<S: SecretStore>(
         &mut self,
         event: wl_keyboard::Event,
-        entry: &mut PasswordEntry<'_>,
+        entry: &mut PasswordEntry<S>,
         accepts_typing: bool,
     ) -> KeyAction {
         use wl_keyboard::Event as Kb;
@@ -236,7 +236,11 @@ impl Input {
     }
 
     /// The repeat timer fired: repeat the held key (Backspace held).
-    pub fn on_repeat(&mut self, entry: &mut PasswordEntry<'_>, accepts_typing: bool) -> KeyAction {
+    pub fn on_repeat<S: SecretStore>(
+        &mut self,
+        entry: &mut PasswordEntry<S>,
+        accepts_typing: bool,
+    ) -> KeyAction {
         let action = match self.seat.tick(&mut self.text) {
             Some((_, out)) => self.apply(out, entry, accepts_typing),
             None => KeyAction::Ignored,
@@ -255,10 +259,10 @@ impl Input {
         KeyAction::Indicators
     }
 
-    fn apply(
+    fn apply<S: SecretStore>(
         &mut self,
         out: KeyOutput,
-        entry: &mut PasswordEntry<'_>,
+        entry: &mut PasswordEntry<S>,
         accepts_typing: bool,
     ) -> KeyAction {
         let text = self
@@ -287,14 +291,18 @@ fn key_state(raw: u32) -> Option<KeyState> {
 }
 
 /// The key table, pure over a decoded key (the unit tests drive it).
-pub fn apply_key(
+pub fn apply_key<S: SecretStore>(
     keysym: u32,
     repeat: bool,
     ctrl: bool,
     text: &str,
-    entry: &mut PasswordEntry<'_>,
+    entry: &mut PasswordEntry<S>,
     accepts_typing: bool,
 ) -> KeyAction {
+    // The entry itself drops edits while a check runs (or the policy is
+    // disabled), not only this table: a lockout still accepts typing, so
+    // a half-typed password survives it and only Enter waits.
+    entry.set_disabled(!accepts_typing);
     match keysym {
         // A held Enter or Escape does not repeat its action.
         KEY_RETURN | KEY_KP_ENTER if !repeat => return KeyAction::Submit,

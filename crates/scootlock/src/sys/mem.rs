@@ -1,7 +1,7 @@
 //! The secret's memory: a page of its own, kept out of swap and core
 //! dumps, zeroed on every clear and on drop.
 //!
-//! The password never lives on the heap. Each [`SecretBuf`] is an
+//! The auth thread's copy never lives on the heap. Each [`SecretBuf`] is an
 //! anonymous private mapping of whole pages, so no allocator ever hands
 //! its bytes to anyone else and no `realloc` ever leaves a copy behind:
 //!
@@ -24,9 +24,10 @@
 //! memory with `unsafe`, the loop is four lines, and a new crate would
 //! need its own license and advisory review for those four lines.
 //!
-//! The coordinator's plan is to move this to a shared locked buffer in
-//! `scootbg-mem`/`scootui` once that lands; [`SecretBuf`] is the whole
-//! surface (one type, a handful of methods), so the swap is local.
+//! The password field itself lives in scootui's `SecretBuf::locked`
+//! (the same protections, through `scootbg-mem`'s `LockedRegion`); this
+//! module holds the auth thread's copy, which crosses threads behind a
+//! mutex and must refuse to start without memory.
 
 #![allow(unsafe_code)]
 
@@ -142,18 +143,6 @@ impl SecretBuf {
     /// Zero every byte.
     pub fn wipe(&mut self) {
         wipe(self.as_mut_slice());
-    }
-
-    /// The buffer for the life of the process: what the password entry
-    /// borrows (it zeroes the slice on every clear and on its own drop).
-    /// The pages stay locked and undumpable; they are never unmapped, so
-    /// the `'static` borrow is sound.
-    pub fn leak(self) -> &'static mut [u8] {
-        let this = std::mem::ManuallyDrop::new(self);
-        // SAFETY: the mapping is never unmapped (`Drop` cannot run on a
-        // `ManuallyDrop`), and this is the only reference ever made to
-        // it from here on.
-        unsafe { std::slice::from_raw_parts_mut(this.ptr.as_ptr(), this.len) }
     }
 }
 

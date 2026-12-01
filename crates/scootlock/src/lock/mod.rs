@@ -40,7 +40,7 @@ use std::time::Instant;
 
 use rustix::event::{PollFd, PollFlags};
 use scoot_rt::print::warn;
-use scootui::entry::PasswordEntry;
+use scootui::entry::{PasswordEntry, PastePolicy, SecretBuf};
 use wayland_client::globals::registry_queue_init;
 use wayland_client::{Connection, EventQueue};
 
@@ -49,7 +49,6 @@ use crate::auth::policy::Policy;
 use crate::auth::worker::{MAX_SECRET_BYTES, Worker};
 use crate::clock::{self, ClockText};
 use crate::input::{self, Input};
-use crate::sys::mem::SecretBuf;
 use crate::sys::passwd;
 use crate::{backdrop, look};
 use app::{App, Phase, Ui};
@@ -80,16 +79,18 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
             return exit::ERROR;
         }
     };
-    let field = match SecretBuf::new(MAX_SECRET_BYTES) {
-        Ok(field) => field,
-        Err(error) => {
-            warn(format_args!(
-                "scootlock: no memory for the password field: {error}"
-            ));
-            return exit::ERROR;
-        }
-    };
-    if !field.mlocked() {
+    // The field's own locked, never-dumped, wiped-on-fork pages (scootui's
+    // `SecretBuf::locked`); a refused protection is warned about, not fatal.
+    let field = SecretBuf::locked(MAX_SECRET_BYTES);
+    let protection = field.protection();
+    if !protection.dont_dump || !protection.wipe_on_fork {
+        warn(format_args!(
+            "scootlock: the password field's pages lack MADV_DONTDUMP or MADV_WIPEONFORK \
+             (storage {:?}); PR_SET_DUMPABLE still keeps it out of core dumps",
+            protection.storage
+        ));
+    }
+    if !protection.locked {
         warn(format_args!(
             "scootlock: cannot lock the password field into memory (RLIMIT_MEMLOCK); \
              it may be swapped out"
@@ -142,7 +143,7 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
         phase: Phase::Requested,
         outputs: Vec::new(),
         focus: None,
-        entry: PasswordEntry::new(field.leak()),
+        entry: PasswordEntry::with_paste(field, PastePolicy::Refuse),
         submitted_chars: 0,
         notes: crate::auth::AttemptNotes::default(),
         last_key: None,

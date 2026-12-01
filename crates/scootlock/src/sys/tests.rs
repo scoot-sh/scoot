@@ -33,16 +33,6 @@ fn wipe_zeroes_every_byte() {
 }
 
 #[test]
-fn a_leaked_buffer_is_the_same_memory_and_wipes() {
-    let buf = SecretBuf::new(16).unwrap();
-    let slice = buf.leak();
-    assert_eq!(slice.len(), 16);
-    slice[0] = 1;
-    wipe(slice);
-    assert!(slice.iter().all(|&b| b == 0));
-}
-
-#[test]
 fn the_debug_form_never_prints_the_bytes() {
     let mut buf = SecretBuf::new(8).unwrap();
     buf.as_mut_slice().copy_from_slice(b"hunter22");

@@ -84,7 +84,7 @@ pub struct App {
     pub outputs: Vec<Output>,
     /// The output whose lock surface has the keyboard.
     pub focus: Option<u32>,
-    pub entry: PasswordEntry<'static>,
+    pub entry: PasswordEntry,
     /// How many characters were in the field at the last Enter: the dots
     /// a running check shows (the field itself is wiped at once).
     pub submitted_chars: usize,
@@ -286,7 +286,7 @@ impl App {
             return;
         }
         let result = self.worker.submit(self.entry.secret_bytes());
-        self.submitted_chars = self.entry.char_len();
+        self.submitted_chars = typed_chars(&self.entry);
         self.entry.clear();
         match result {
             Ok(()) => {
@@ -394,7 +394,7 @@ impl App {
         let typed = if matches!(state, UiState::Checking { .. }) {
             self.submitted_chars
         } else {
-            self.entry.char_len()
+            typed_chars(&self.entry)
         };
         let caps_lock = self.input.caps_lock();
         let Ui {
@@ -462,4 +462,15 @@ fn picture_for(dir: Option<&std::path::Path>, name: Option<&str>) -> Option<back
             None
         }
     }
+}
+
+/// Characters typed, for the dots: the UTF-8 lead bytes in the field (the
+/// entry only ever holds whole characters). No allocation, and nothing
+/// leaves this process but the count the dots already show.
+fn typed_chars(entry: &PasswordEntry) -> usize {
+    entry
+        .secret_bytes()
+        .iter()
+        .filter(|&&b| b & 0xC0 != 0x80)
+        .count()
 }
