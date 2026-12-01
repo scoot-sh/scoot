@@ -21,6 +21,9 @@ import { clip } from "../clip.ts"
 import { COST } from "./cost.ts"
 import { PROGRAM_EVALS, PROGRAM_HELP, PROGRAMS } from "./gl/programs.ts"
 import { TERRAIN_LIGHT_HELP } from "./gl/light.ts"
+import { ANCHOR_HELP, ANCHORS, MIRROR_SCALE, isAnchor } from "./anchors.ts"
+import { BOXED, KEEP_CLEAR, isMirror, keepClearRules, subjectIndex, type KeepClear } from "./keepclear.ts"
+import { composition, defaultGeometry } from "./render.ts"
 
 export { COST }
 
@@ -93,6 +96,12 @@ export interface SceneSpec {
    * set it keeps its hash and its file name).
    */
   composition?: SceneComposition
+  /**
+   * The keep-clear rules (keepclear.ts): `bar` refuses a crisp layer in the
+   * bar band (plus `margin` of the height). Absent means the defaults (bar
+   * on, no margin), kept absent so a spec that never set it keeps its hash.
+   */
+  keepClear?: KeepClear
   /** Roles pinned to a hex color: they stop following the look. */
   pin: Partial<Record<Role, string>>
   layers: Layer[]
@@ -104,9 +113,10 @@ export const COMPOSITIONS: readonly SceneComposition[] = ["left", "center", "rig
 const COMPOSITION_HELP =
   'which third of the output the focal subject sits in, where the focus anchor resolves: "right" (the default; the side scoot\'s first columns leave open), "left" (shows on an empty workspace, covered once the first window opens) or "center" (shows on an empty workspace; the first window covers about half of it)'
 
-const TOP_KEYS = ["version", "name", "description", "seed", "grain", "horizon", "composition", "pin", "layers"]
+const KEEP_CLEAR_HELP = `Keep-clear rules, checked at validate time at the default 1920x1080 output with the default bar. bar (default ${KEEP_CLEAR.bar}): refuse a crisp layer (${BOXED.join(", ")}) drawn at opacity ${KEEP_CLEAR.opacity} or more whose box reaches into the bar band, down to the bar's bottom plus margin (${KEEP_CLEAR.margin.min} to ${KEEP_CLEAR.margin.max} of the height, default ${KEEP_CLEAR.margin.default}). Always on, as a warning: a subject the one-window layout (a 1/2 column at the left edge) mostly covers. Buildings and trees on land are checked by x only; land, fields and filters are not checked.`
+
+const TOP_KEYS = ["version", "name", "description", "seed", "grain", "horizon", "composition", "keepClear", "pin", "layers"]
 const BAD_KEYS = new Set(["__proto__", "constructor", "prototype"])
-const ANCHORS = ["focus", "horizon", "bar"]
 const HEX = /^#[0-9a-fA-F]{6}$/
 const FILTERED = new Set(["blob", "columns", "aurora", "shadowed"])
 
@@ -135,14 +145,45 @@ function checkColor(v: unknown, optional: boolean): string | null {
   return `must be a role (${ROLES.join(", ")})${optional ? ' or "none"' : ""}`
 }
 
+const POS_FORMS = `a fraction, an anchor (${ANCHORS.join(", ")}), { "at": anchor, "d": -1..1 } or { "mirror": "subject", "scale": ${MIRROR_SCALE.min}..${MIRROR_SCALE.max} }`
+
 function checkPos(v: unknown): string | null {
   if (isNum(v)) return v >= -0.5 && v <= 1.5 ? null : "must be -0.5 to 1.5 (fraction of the canvas)"
-  if (typeof v === "string") return ANCHORS.includes(v) ? null : `must be a number or one of ${ANCHORS.join(", ")}`
+  if (typeof v === "string") return isAnchor(v) ? null : `must be a number or one of ${ANCHORS.join(", ")}`
   if (isPlain(v)) {
     const keys = Object.keys(v)
-    if (keys.length === 2 && ANCHORS.includes(v.at as string) && isNum(v.d) && v.d >= -1 && v.d <= 1) return null
+    if (keys.length === 2 && isAnchor(v.at) && isNum(v.d) && v.d >= -1 && v.d <= 1) return null
+    if (v.mirror === "subject" && keys.every((k) => k === "mirror" || k === "scale")) {
+      if (v.scale === undefined || (isNum(v.scale) && v.scale >= MIRROR_SCALE.min && v.scale <= MIRROR_SCALE.max)) return null
+      return `mirror scale must be ${MIRROR_SCALE.min} to ${MIRROR_SCALE.max}`
+    }
   }
-  return 'must be a fraction, an anchor (focus, horizon, bar) or { "at": anchor, "d": -1..1 }'
+  return `must be ${POS_FORMS}`
+}
+
+/** The keep-clear options, filled with their defaults; null with errors reported. */
+function checkKeepClear(v: unknown, err: (path: string, m: string) => void): KeepClear | null {
+  if (!isPlain(v)) {
+    err("keepClear", '{ "bar": true|false, "margin": 0..0.1 }')
+    return null
+  }
+  let ok = true
+  for (const k of Object.keys(v))
+    if (k !== "bar" && k !== "margin") {
+      err(`keepClear.${clip(k)}`, BAD_KEYS.has(k) ? "refused key" : "unknown key (allowed: bar, margin)")
+      ok = false
+    }
+  const bar = v.bar ?? KEEP_CLEAR.bar
+  if (typeof bar !== "boolean") {
+    err("keepClear.bar", "must be true or false")
+    ok = false
+  }
+  const margin = v.margin ?? KEEP_CLEAR.margin.default
+  if (!isNum(margin) || margin < KEEP_CLEAR.margin.min || margin > KEEP_CLEAR.margin.max) {
+    err("keepClear.margin", `must be ${KEEP_CLEAR.margin.min} to ${KEEP_CLEAR.margin.max} (a fraction of the canvas height)`)
+    ok = false
+  }
+  return ok ? { bar: bar as boolean, margin: margin as number } : null
 }
 
 function checkParam(def: ParamDef, v: unknown): string | null {
@@ -192,6 +233,11 @@ export interface SpecResult {
   elements: number
   /** Estimated raster cost in full-canvas filter passes, an upper bound (the budget is LIMITS.raster). */
   raster: number
+  /**
+   * `path: message` advice that does not refuse the spec: a subject the
+   * one-window layout covers (keepclear.ts). Empty when the spec is refused.
+   */
+  warnings: string[]
 }
 
 /**
@@ -205,14 +251,14 @@ export function validateSpec(input: unknown): SpecResult {
   }
   let raw = input
   if (typeof input === "string") {
-    if (input.length > LIMITS.textChars) return { spec: null, errors: [`spec: longer than ${LIMITS.textChars} characters`], raster: 0, elements: 0 }
+    if (input.length > LIMITS.textChars) return { spec: null, errors: [`spec: longer than ${LIMITS.textChars} characters`], raster: 0, elements: 0, warnings: [] }
     try {
       raw = JSON.parse(input)
     } catch (e) {
-      return { spec: null, errors: [`spec: not JSON (${clip((e as Error).message, 120)})`], raster: 0, elements: 0 }
+      return { spec: null, errors: [`spec: not JSON (${clip((e as Error).message, 120)})`], raster: 0, elements: 0, warnings: [] }
     }
   }
-  if (!isPlain(raw)) return { spec: null, errors: ["spec: must be an object"], raster: 0, elements: 0 }
+  if (!isPlain(raw)) return { spec: null, errors: ["spec: must be an object"], raster: 0, elements: 0, warnings: [] }
   for (const k of Object.keys(raw)) {
     if (BAD_KEYS.has(k)) err(k, "refused key")
     else if (!TOP_KEYS.includes(k)) err(clip(k), `unknown key (allowed: ${TOP_KEYS.join(", ")})`)
@@ -224,9 +270,10 @@ export function validateSpec(input: unknown): SpecResult {
   if (!isNum(grain) || grain < 0 || grain > 0.2) err("grain", "must be 0 to 0.2")
   const horizon = raw.horizon ?? 0.72
   if (!isNum(horizon) || horizon < 0.3 || horizon > 0.95) err("horizon", "must be 0.3 to 0.95")
-  const composition = raw.composition
-  if (composition !== undefined && !COMPOSITIONS.includes(composition as SceneComposition))
-    err("composition", `must be "left", "center" or "right" (${typeof composition === "string" ? `got "${clip(composition)}"` : `got ${composition === null ? "null" : typeof composition}`}; absent means "right")`)
+  const composition_ = raw.composition
+  if (composition_ !== undefined && !COMPOSITIONS.includes(composition_ as SceneComposition))
+    err("composition", `must be "left", "center" or "right" (${typeof composition_ === "string" ? `got "${clip(composition_)}"` : `got ${composition_ === null ? "null" : typeof composition_}`}; absent means "right")`)
+  const keepClear = raw.keepClear === undefined ? undefined : checkKeepClear(raw.keepClear, err)
   for (const k of ["name", "description"] as const)
     if (raw[k] !== undefined && (typeof raw[k] !== "string" || (raw[k] as string).length > 200)) err(k, "must be text up to 200 characters")
   const pin: Partial<Record<Role, string>> = {}
@@ -248,6 +295,8 @@ export function validateSpec(input: unknown): SpecResult {
   let water = 0
   let gl = 0
   let wraps = 0
+  /** Positions that mirror the subject: checked once every layer is known. */
+  const mirrors: { layer: number; path: string }[] = []
   if (!Array.isArray(raw.layers) || raw.layers.length === 0) err("layers", "must be a non-empty array")
   else if (raw.layers.length > LIMITS.layers) err("layers", `at most ${LIMITS.layers} layers`)
   else
@@ -276,7 +325,11 @@ export function validateSpec(input: unknown): SpecResult {
         }
         const e = checkParam(def, l[k])
         if (e) err(`${at}.${clip(k)}`, e)
-        else out[k] = l[k]
+        else {
+          out[k] = l[k]
+          // A default is never a mirror: only a param the spec sets can be.
+          if (def.kind === "pos" && isMirror(l[k])) mirrors.push({ layer: layers.length, path: `${at}.${k}` })
+        }
       }
       for (const [k, def] of Object.entries(prim.params)) if (!own(out, k) && def.absent === undefined) out[k] = def.default
       // Cross-param rules only once every named param is valid on its own.
@@ -313,12 +366,28 @@ export function validateSpec(input: unknown): SpecResult {
       "layers",
       `too slow to rasterize: about ${raster.toFixed(1)} full-canvas filter passes, the budget is ${LIMITS.raster} (fewer or smaller layers: blur, shadow and texture filters cost most, then masks such as a pattern's fade or a sun's bands, then gradients and patterns over the whole canvas; or put water before them: a mirror doubles everything above it)`,
     )
-  if (errors.length) return { spec: null, errors, elements: Math.round(elements), raster }
+  // A counterweight mirrors the subject: there must be one, and it cannot mirror itself.
+  if (mirrors.length) {
+    const subject = subjectIndex(layers)
+    for (const m of mirrors)
+      if (subject < 0) err(m.path, "mirrors the subject, but the scene has none (sun, crescent, peak, spires, building or emblem)")
+      else if (m.layer === subject) err(m.path, "the subject cannot mirror itself (it is the first subject layer)")
+  }
+  const warnings: string[] = []
+  if (!errors.length) {
+    // At the default output: the size scoot's wallpapers bake at.
+    const comp = composition(defaultGeometry(), horizon as number, (composition_ as SceneComposition | undefined) ?? "right")
+    const kc = keepClearRules(layers, comp, keepClear ?? { bar: KEEP_CLEAR.bar, margin: KEEP_CLEAR.margin.default })
+    for (const e of kc.errors) err(e.at, e.message)
+    for (const w of kc.warnings) warnings.push(`${w.at}: ${w.message}`)
+  }
+  if (errors.length) return { spec: null, errors, elements: Math.round(elements), raster, warnings: [] }
   const spec: SceneSpec = { version: 1, seed: seed as number, grain: grain as number, horizon: horizon as number, pin, layers }
-  if (composition !== undefined) spec.composition = composition as SceneComposition
+  if (composition_ !== undefined) spec.composition = composition_ as SceneComposition
+  if (keepClear) spec.keepClear = keepClear
   if (typeof raw.name === "string") spec.name = raw.name
   if (typeof raw.description === "string") spec.description = raw.description
-  return { spec, errors: [], elements: Math.round(elements), raster }
+  return { spec, errors: [], elements: Math.round(elements), raster, warnings }
 }
 
 /** Whether a (normalized) scene has a WebGL layer (shader, terrain3d): it needs WebGL2 to draw. */
@@ -364,8 +433,14 @@ const colorSchema = (optional: boolean) => {
 const posSchema = {
   anyOf: [
     { type: "number", minimum: -0.5, maximum: 1.5 },
-    { enum: ANCHORS },
-    { type: "object", additionalProperties: false, required: ["at", "d"], properties: { at: { enum: ANCHORS }, d: { type: "number", minimum: -1, maximum: 1 } } },
+    { enum: [...ANCHORS] },
+    { type: "object", additionalProperties: false, required: ["at", "d"], properties: { at: { enum: [...ANCHORS] }, d: { type: "number", minimum: -1, maximum: 1 } } },
+    {
+      type: "object",
+      additionalProperties: false,
+      required: ["mirror"],
+      properties: { mirror: { const: "subject" }, scale: { type: "number", minimum: MIRROR_SCALE.min, maximum: MIRROR_SCALE.max, default: MIRROR_SCALE.default } },
+    },
   ],
 }
 
@@ -410,6 +485,15 @@ export function sceneJsonSchema(): object {
       grain: { type: "number", minimum: 0, maximum: 0.2, default: 0.04 },
       horizon: { type: "number", minimum: 0.3, maximum: 0.95, default: 0.72 },
       composition: { enum: [...COMPOSITIONS], default: "right", description: `${COMPOSITION_HELP[0]!.toUpperCase()}${COMPOSITION_HELP.slice(1)}.` },
+      keepClear: {
+        type: "object",
+        additionalProperties: false,
+        description: KEEP_CLEAR_HELP,
+        properties: {
+          bar: { type: "boolean", default: KEEP_CLEAR.bar },
+          margin: { type: "number", minimum: KEEP_CLEAR.margin.min, maximum: KEEP_CLEAR.margin.max, default: KEEP_CLEAR.margin.default, description: "extra band below the bar, a fraction of the canvas height" },
+        },
+      },
       pin: { type: "object", additionalProperties: false, properties: Object.fromEntries(ROLES.map((r) => [r, { type: "string", pattern: "^#[0-9a-fA-F]{6}$" }])) },
       layers: {
         type: "array",
@@ -438,8 +522,9 @@ export function describeCatalog() {
     gl: `shader and terrain3d layers are drawn with WebGL2 (three.js) into a bitmap the size of the output, embedded in the scene in their place: layers before them show through their transparent parts (a terrain's sky, a shader's band edges), layers after them paint on top, a water mirror reflects them, and the grain covers them. At most ${LIMITS.gl} per scene. They need WebGL2 in the page (lab.validateWallpaper and lab.composeWallpaper say so when it is missing) and render the same pixels every time in headless Chromium's SwiftShader, where the shipped WebP is baked; scoot itself only loads the WebP. Shader programs are a curated list (no raw GLSL: its cost could not be bounded before it runs).`,
     light: TERRAIN_LIGHT_HELP,
     roles: ROLES,
-    positions: 'x and y are fractions of the canvas (0..1, -0.5..1.5 allowed), or an anchor: focus (the middle of the third the scene\'s composition names: the right third unless "composition" says "left" or "center"), horizon, bar (bottom of the bar band), or { at, d } for an anchor plus an offset fraction.',
-    composition: `Top-level "composition": ${COMPOSITION_HELP}. Put the subject at x: "focus" and lay the other layers out around it (mirror counterweights to the other side), so changing the side keeps the picture balanced. lab_critique reports which default layouts hide each subject.`,
+    positions: `x and y are fractions of the canvas (0..1, -0.5..1.5 allowed), an anchor, { at, d } for an anchor plus an offset fraction (-1..1), or { mirror: "subject", scale } for a counterweight: the scene's subject (its first subject layer) mirrored across the canvas center on that axis, at scale (${MIRROR_SCALE.min}..${MIRROR_SCALE.max}, default ${MIRROR_SCALE.default}) of its distance from the center. An anchor resolves on each axis: ${ANCHORS.map((a) => `${a} (${ANCHOR_HELP[a]})`).join("; ")}.`,
+    keepClear: KEEP_CLEAR_HELP,
+    composition: `Top-level "composition": ${COMPOSITION_HELP}. Put the subject at x: "focus" and lay the other layers out around it (a counterweight at x: { mirror: "subject" } lands on the other side), so changing the side keeps the picture balanced. lab_validate_wallpaper warns when one window covers a subject. lab_critique reports which default layouts hide each subject.`,
     canvas: "Design space is 1920 px wide, height by the output's aspect; px params are in that space and scale with the output.",
     colors: 'A color is a role name, or { "mix": [role, role], "t": 0..1 }. Roles derive from the look, so the scene re-themes; `pin` fixes a role to a hex.',
     programs: Object.fromEntries(PROGRAMS.map((p) => [p, { help: PROGRAM_HELP[p], evals: PROGRAM_EVALS[p] }])),

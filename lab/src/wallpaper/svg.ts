@@ -67,6 +67,8 @@ export interface Composition {
   focus: { x: number; y: number }
   /** Where land meets sky. */
   horizon: number
+  /** The `open` anchor: the center of the widest area scoot's default layouts leave uncovered (anchors.ts openPoint). */
+  free: { x: number; y: number }
 }
 
 /** The drawing context: size, composition, seeded randomness and a defs list with unique ids. */

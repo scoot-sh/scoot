@@ -20,6 +20,9 @@ for (const f of [
   "wallpaper/catalog.ts",
   "wallpaper/svg.ts",
   "wallpaper/render.ts",
+  "wallpaper/anchors.ts",
+  "wallpaper/keepclear.ts",
+  "wallpaper/solve.ts",
   "wallpaper/styles.ts",
   "wallpaper/emblems.ts",
   "wallpaper/filters.ts",
@@ -31,6 +34,9 @@ for (const f of [
   "wallpaper/gl/terrain.ts",
   "wallpaper/gl/draw.ts",
   "scene/raster.ts",
+  // The open anchor follows the default layouts.
+  "scene/visibility.ts",
+  "scene/layout.ts",
   "tokens/color.ts",
 ])
   renderer.update(readFileSync(fileURLToPath(new URL(`./src/${f}`, import.meta.url))))

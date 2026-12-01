@@ -130,7 +130,7 @@ in a browser with WebMCP (`document.modelContext`), as tools:
   | `lab.setNotifyFan(on)` | fan the notification deck out (`lab.notify-direction = "deck"`), as the pointer on it does |
   | `lab.setNotifyHover(index)` | rest the pointer on notification card `index` (0 the newest, -1 none): the lift, "Go to …" and the close button |
   | `lab.setCenter({ open?, variant?, dnd?, collapsed?, focus?, empty? })` | the notification center mock: open it, `"sheet"` (native) or `"cards"`, do-not-disturb, collapsed apps, the focused row (an entry key, an app, `"clear"` or null), the empty state |
-  | `lab.describeCatalog()`, `lab.wallpaperSchema()`, `lab.validateWallpaper(spec)` | the wallpaper primitives, the scene spec's JSON Schema, a dry-run check (refused in a browser without WebGL2 when the scene has a shader or terrain3d layer) |
+  | `lab.describeCatalog()`, `lab.wallpaperSchema()`, `lab.validateWallpaper(spec)` | the wallpaper primitives, the scene spec's JSON Schema, a dry-run check: errors (keep-clear included) or the normalized spec with `warnings` (refused in a browser without WebGL2 when the scene has a shader or terrain3d layer) |
   | `lab.listScenes()` | every scene to start from: each look's own and the [scene library](#the-scene-library)'s, with `gl: true` for one that needs WebGL2, and `webgl`: whether this page has it |
   | `lab.presetScene(name)` | a look's own scene spec, or a library scene's, to read and remix |
   | `lab.composeWallpaper(spec, slot?)`, `lab.generateLook(opts)`, `lab.critique(slot?)`, `lab.wallpaperFile(opts?)` | see [Designing with an agent](#designing-with-an-agent) |
@@ -277,9 +277,58 @@ the same scene re-themes with any look. `lab.presetScene(name)`
 (`lab_preset_scene`) returns a preset's scene to read and remix;
 `lab.wallpaperSchema()` (`lab_wallpaper_schema`) is the schema and
 `lab.describeCatalog()` (`lab_describe_catalog`) the primitives with their
-params, ranges and costs. Positions are fractions of the canvas or anchors:
-`focus` (the middle of the third the scene's `composition` names),
-`horizon`, and `bar` (the bottom of the bar band, which should stay calm).
+params, ranges and costs. Positions are fractions of the canvas, anchors,
+`{ "at": anchor, "d": -1..1 }` (an anchor plus an offset fraction), or a
+counterweight (below). Each anchor resolves on both axes:
+
+| Anchor | x | y |
+|---|---|---|
+| `focus` | the middle of the third the scene's `composition` names | 120 px below the bar at least, 0.2 of the height above the horizon |
+| `horizon` | the canvas center | the horizon |
+| `bar` | the canvas center | the bottom of the bar band, which should stay calm |
+| `open` | the middle of the widest area scoot's default layouts leave uncovered (right of one window at the default 1/2 width) | the middle of the height below the bar |
+| `thirds.tl`, `thirds.tr`, `thirds.bl`, `thirds.br` | 1/3 or 2/3 across | 1/3 or 2/3 down |
+| `golden.l`, `golden.r` | 0.382 or 0.618 across | 0.382 down |
+
+`open` follows the output's aspect and the bar, so it is the same place
+relative to the first window on a 16:10 laptop and an ultrawide.
+
+**Counterweight.** `{ "mirror": "subject", "scale": 0..1 }` places a layer at
+the scene's subject (its first subject layer: sun, crescent, peak, spires,
+building or emblem) mirrored across the canvas center on that axis. `scale`
+(default 1) is the share of the subject's distance from the center, so 0.5
+lands halfway. The subject itself cannot mirror, and a scene without one is
+refused. A counterweight moves with the subject when `composition` changes:
+`{ "type": "crescent", "x": { "mirror": "subject" }, "y": 0.22 }`.
+
+**Keep-clear rules.** The validator places the layers it can box from their
+params at the default 1920x1080 output and checks two things:
+
+- **Bar band (an error).** A crisp layer drawn at opacity 0.5 or more whose
+  box reaches above the bar's bottom plus a margin is refused. The boxed
+  layers are `sun`, `crescent`, `emblem`, `peak`, `spires`, `building` and
+  `tree` (on a flat `y`), `birds` and `rings`. A building or tree on land is
+  not checked (its height comes from the land drawn under it), and neither
+  are land (ridges, lowpoly, dunes, waves, water, forest, cypresses,
+  terrain3d), fields (sky, fill, glow, blob, stars, aurora, columns,
+  halftone, pattern, texture, shader, linework) and filters.
+- **One window (a warning).** A subject whose body the one-window layout (a
+  1/2 column at the left edge) mostly covers gets a warning in
+  `lab.validateWallpaper`'s `warnings`. It never refuses the spec: a
+  `"left"` composition is covered by design. `lab.critique()` still checks
+  the rendered subjects against every layout.
+
+The top-level `keepClear` field tunes the bar rule. It is optional and left
+out of the spec's hash when absent:
+
+| Key | Type | Default | Range |
+|---|---|---|---|
+| `bar` | boolean | `true` | `false` turns the bar-band error off |
+| `margin` | number | `0.03` | 0 to 0.1 of the canvas height below the bar (0.03 is 32 px at 1080p) |
+
+```json
+{ "version": 1, "keepClear": { "bar": true, "margin": 0.05 }, "layers": [{ "type": "sky" }, { "type": "sun", "x": "open", "y": "thirds.tr" }] }
+```
 
 `composition` is a top-level field: `"right"` (the default), `"left"` or
 `"center"`, the third of the output the focal subject sits in. scoot opens
@@ -411,6 +460,24 @@ covers them. scoot never runs them: the lab bakes them into the WebP.
   its baked file (`wallpaper-<hash>.webp`), and the same GL job, whose key
   names its cached bitmap, and its terrain draws the same pixels. `lab.describeCatalog().light` explains the
   hours for an agent.
+
+**The camera solver** ([`src/wallpaper/solve.ts`](src/wallpaper/solve.ts))
+is the closed-form framing a 3D layer uses to land a target on an anchor.
+`solveFrame` takes a target's bounding sphere, a screen point in NDC
+(`screenToNdc` converts design px), a size (0.18 to 0.45 of the output
+height), the pitch (pinned to the horizon with `pitchFor`, so the SVG sky
+and the 3D ground agree), the field of view and a viewing bearing, and
+returns the camera position and yaw. `solveYaw` aims a camera that cannot
+move. Both clamp a request that cannot be met (a non-finite input, a
+target with no size, an anchor outside the frame, a target straight above
+or behind the camera) and return a finite camera with an error sentence.
+`terrain3d` does not use it: its valley is carved toward `valleyAt`
+assuming a level camera, which puts the valley floor 5 to 18 design px off
+`valleyAt` in the middle and far rows (about 45 px at the bottom edge),
+inside a valley about 280 px wide, so the exact placement is not a visible
+change. A 3D layer calls the solver where it builds its GL job (its
+`render` in `gl/prims.ts`), with the anchor's design-px point from
+`resolvePos` in [`src/wallpaper/anchors.ts`](src/wallpaper/anchors.ts).
 
 At most 2 GL layers per scene. Each costs, in the raster budget's
 full-canvas passes: 1.4 for its bitmap (sizing the GL canvas, the readback
