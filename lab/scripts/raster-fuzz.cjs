@@ -10,7 +10,8 @@
 // Playwright's own is not installed. N (default 300) is how many random valid
 // specs to measure, SEED (default 1) seeds the generator, OUT names a JSON
 // file for the raw samples (with each one's cost-term features, for fitting),
-// REPLAY names earlier OUT files whose worst samples to re-check.
+// REPLAY names earlier OUT files whose worst samples to re-check, ONLY a
+// regex limiting the fixed cases run (N=0 runs no random samples).
 //
 // It generates random VALID specs across every primitive and param: random
 // layer stacks, single-primitive stacks at extreme params (every number at
@@ -188,6 +189,16 @@
 // a mean. The 20 highest ratios (CONFIRM) are re-measured between two fresh
 // references, against load spikes (an earlier run read one sample at 174 ms,
 // then 55).
+// Star trails (stars.trails, 2026-12-01; 8 vCPU box, load under 2, headless
+// Chromium, blobs8 574-628 ms): with strokes up to 2.5 px wide, 600 long
+// arcs measured 251 ms (1.08-1.19 against the first model), while the same
+// arcs under 1 px drew in 70-90 ms: Chromium draws a stroke of at most a
+// device pixel as a hairline. Trails are now capped under 1 px and priced
+// as a setup plus a share per px of arc length. Fixed cases trails_far
+// 0.52, trails_ring 0.34, trails_x3 0.70, trails_w 0.57, trails_thin 0.70,
+// observatory24 0.13; 16 single-layer probes (size 0.4-4, trails 0.1-1,
+// pole off and on the canvas, a short band, 300 stars) 0.36-0.81.
+// N=80 SEED=21: median 0.21, p90 0.51, max 1.10 (24 dunes, 37 ms raw).
 
 const URL_ = process.argv[2] ?? "http://localhost:5423/"
 const N = Number(process.env.N ?? 300)
@@ -374,6 +385,18 @@ const FIXED = {
   scene3d_crate24x24: { version: 1, layers: [{ type: "scene3d", ...S3D_WIDE, nodes: rep(24, (i) => ({ kind: "records", id: `r${i}`, params: { mode: "crate", count: 24 }, at: [-1.4 + (i % 8) * 0.38, 0, -0.8 + Math.floor(i / 8) * 0.4] })) }] },
   scene3d_bigdesk: { version: 1, layers: [{ type: "scene3d", ...S3D_WIDE, set: { ...S3D_WIDE.set, desk: { w: 5, d: 2, z: -0.4, y: 0.75 } }, nodes: rep(6, (i) => ({ kind: "turntable", id: `t${i}`, at: [-1.3 + i * 0.5, 0, -0.3] })), light: { bands: 6, key: { softness: 1 } } }] },
   scene3d_blobs: { version: 1, layers: [{ type: "scene3d", ...S3D_ROOM, nodes: [{ kind: "turntable" }, { kind: "records", at: [-0.5, 0, 0], params: { mode: "crate", count: 24 } }] }, blob(0.2), blob(0.7), blob(0.5)] },
+  // Star trails at their longest and widest, the pole off the canvas (long,
+  // nearly straight arcs over the whole sky), on it (rings), and stacked to
+  // the budget; then the same under a mirror.
+  trails_far: { version: 1, layers: [{ type: "stars", count: 600, trails: 1, size: 4, top: 0, bottom: 1, calm: false, pole: [-0.5, -0.5] }] },
+  trails_ring: { version: 1, layers: [{ type: "stars", count: 600, trails: 1, size: 4, top: 0, bottom: 1, calm: false, pole: [0.5, 0.5] }] },
+  trails_x3: { version: 1, layers: rep(3, (i) => ({ type: "stars", count: 600, trails: 1, size: 4, top: 0, bottom: 1, calm: false, pole: [i / 2, -0.2] })) },
+  trails_w: { version: 1, layers: [{ type: "stars", count: 600, trails: 1, size: 4, top: 0, bottom: 1, calm: false, pole: [0.5, -0.3] }, W] },
+  trails_thin: { version: 1, layers: rep(3, () => ({ type: "stars", count: 600, trails: 0.3, size: 0.4, top: 0, bottom: 1, calm: false })) },
+  // Observatories at the largest size, as many as the layer cap allows.
+  observatory24: { version: 1, layers: rep(24, (i) => ({ type: "building", kind: "observatory", x: i / 24, on: "y", y: 0.9, size: 4, slit: 1 })) },
+  // The library scene itself.
+  observatory_scene: JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../src/scenes/observatory.scene.json"), "utf8")),
 }
 
 // --- in the page --------------------------------------------------------------------
@@ -487,6 +510,8 @@ async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, li
         return rnd() < 0.5
       case "color":
         return def.optional && rnd() < 0.3 ? "none" : pick(roles)
+      case "point":
+        return [value({ kind: "pos" }, e), value({ kind: "pos" }, e)]
       case "pos": {
         const r = rnd()
         if (r < 0.2) return pick(["focus", "horizon", "bar"])
@@ -727,6 +752,12 @@ async function main() {
     console.log(`  ${name.padEnd(22)} valid    raster ${r.raster}  raw ${Math.round(r.ms)} ms  ratio ${ratio.toFixed(2)}`)
   }
 
+  if (N === 0) {
+    const over = fixed.filter((f) => !f.refused && f.ratio > RATIO_MAX)
+    console.log(over.length ? `\nFAIL: ${over.length} fixed cases over the bound` : "\nok: every fixed case within the bound or refused")
+    await browser.close()
+    process.exit(over.length ? 1 : 0)
+  }
   const specs = await page.evaluate(pageGenerate, [N, SEED, GL_ONLY, GL_FRAMING, STYLE_ONLY, STYLE_TYPES, GL_LIGHT, GL_SHAPES, GL_SCENE3D])
   console.log(`\n${specs.length} random valid specs`)
   const samples = []

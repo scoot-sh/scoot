@@ -858,6 +858,34 @@ small BMP strip for pixelate's sampling map), so they bake into the WebP
 like every other layer and need no WebGL. `scripts/gl-determinism.cjs`
 checks every library scene, these included, bakes to the same bytes.
 
+### Star trails and the observatory
+
+`stars` takes `trails` (0 to 1, default 0): each star becomes an arc around
+`pole`, all sweeping the same angle, up to a quarter turn at 1. That is a
+long exposure: short arcs near the pole, long ones far from it. At 0 the
+layer draws dots, byte for byte as before `trails` existed, and `pole` is
+ignored. `pole` is `[x, y]`, two positions; the default,
+`[{ "at": "focus", "d": -0.06 }, -0.32]`, sits above the canvas over the
+subject, so the arcs bow over it. Trails stay inside the stars' band and
+below the bar band when `calm` is on (the arcs are cut there exactly, then
+faded in over 70 px, so no ruled line shows under the bar), fade toward the
+band's bottom, and draw as two paths (bright and faint) at under 1 px, so
+600 trails are two elements. Raster cost: a setup per arc plus its length,
+measured with `scripts/raster-fuzz.cjs` (the `trails_*` cases).
+
+`building` takes `kind: "observatory"`: a dome (`trim`, shaded toward its
+left) on a drum (`body`), its slit open by `slit` (0 closed, a seam; 1 a
+fifth of the dome wide) showing `slitColor` with a faint glow of `detail`
+low inside, and a door with a lamp in `detail`. It stands on `on`/`line`
+like the cabin. `slit` and `slitColor` shape only the observatory: on any
+other kind, a value other than their defaults is refused with the reason.
+
+```json
+{ "type": "stars", "count": 300, "trails": 0.32, "size": 1.2 },
+{ "type": "ridges", "count": 4, "peakAt": "focus", "peakHeight": 210 },
+{ "type": "building", "kind": "observatory", "x": "focus", "on": "land", "line": 0, "size": 1.4, "slit": 0.7 }
+```
+
 ### The scene library
 
 Wallpapers that belong to no look live in
@@ -868,6 +896,8 @@ File tab's **Generate wallpaper** menu offers them. Composing one into a
 look and exporting it is how it reaches scoot, as that look's WebP;
 `node scripts/wallpapers.cjs --scenes DIR` bakes each under afterglow and
 linen. [LOOKS.md](LOOKS.md#the-scene-library) describes the sixteen there today.
+
+linen. [LOOKS.md](LOOKS.md#the-scene-library) describes the ones there today.
 
 A typical session (WebMCP tool names in brackets):
 
@@ -1238,6 +1268,7 @@ src/wallpaper/ the wallpaper generator: svg (PRNG, noise, context), prims (drawi
                (fill, emblem, linework), emblems (the emblem shapes), filters
                (duotone, pixelate, outline), perceptual (the re-bake's perceptual gates,
                on tokens/delta-e's CIEDE2000);
+               places/: buildings and sky effects in their own modules (observatory, trails);
                gl/: the WebGL layers (prims: shader and terrain3d, jobs, programs: the
                GLSL, terrain: the heightfield, shapes: dunes, mesas and snowfield, light
                and fog: the golden and blue hours, draw: three.js, bitmaps: the page's cache);

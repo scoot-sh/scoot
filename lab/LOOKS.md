@@ -325,13 +325,14 @@ coral.
 | **Side B** | A turntable on a wooden desk at dusk (`scene3d`): the record's grooves, track gaps and a warm sheen wedge, the strip glyph on its label, a sleeve leaning back beside the deck and a short stack, lit through a window whose glass shows the scene's own banded sun; the light falls in 4 poster bands, with contact occlusion under every foot and sleeve | a dusky mauve room, a cream deck on warm wood, a pale banded sun in the window | a pale mauve room, an ink-blue deck and sleeve on light tan wood | 6.14 |
 | **Night desk** | A desk at night facing a two-pane window streaked with calm rain (`shader` rain, clipped to the glass) over a row of towers with a few lit windows; a desk lamp (`scene3d`) throws a warm pool in 4 poster bands across a tape deck with lit VU meters, a cassette spilled from its case, headphones whose cable loops toward the deck and a mug with a thin steam wisp: cool window light against the warm lamp | under nocturne an indigo room, the warm pool and meters against a blue city; under hearth all amber | (a night scene: under linen it turns into a pale room, which is not what it is for) | 8.42 |
 | **Side A** | The groove sun (`shader`, grooves): a record, tilted a little, setting into the swells, its grooves catching a bow-tie of light, a label in `accent-2` | a peach record with a lavender label in the coral dusk | a terracotta record with a plum label in the blush dusk | 2.01 |
+| **Observatory** | A white dome with its slit open (`building`, observatory) on the highest ridge, under star trails (`stars`, `trails` 0.32) bowing around the pole above it; SVG only | white trails on the look's dark night sky, a warm slit and door lamp | ink trails on a paper sky, like a plate exposure | 1.41 |
 
 Cost is the raster budget's full-canvas passes (the budget is 8.5). The
 WebP each bakes to at 2560x1440 (`scripts/wallpapers.cjs --scenes`): Ember
 range 278 / 283 KiB, Alpenglow 267 / 187 KiB, Gridline 344 / 319 KiB, Dune
 sea 274 / 278 KiB, Mesa dusk 275 / 277 KiB, Snowfield 261 / 262 KiB, Silk
 261 / 182 KiB, Side A 376 / 370 KiB (afterglow / linen), Side B 420 / 428 KiB (416 KiB
-under hearth).
+under hearth); Observatory 329 / 351 KiB (and 324 KiB under Nocturne, 337 KiB under Frostline).
 
 Side B is the first `scene3d` scene: a record player on a desk, framed so
 the deck fills the subject third and reads at thumbnail size, with the
@@ -372,6 +373,12 @@ first and a sun second: its grooves and label pull the eye inward and darken
 the disc, where the banded poster sun is the brightest thing on the desktop
 and carries the whole picture at thumbnail size. Side A is the calmer
 picture and the music-inspired one; it ships as a library scene.
+
+Observatory was also tried under Nocturne and Frostline, the looks whose
+night skies suit it. On the full default desktop it holds the open third
+well, but it is not clearly stronger than either look's own wallpaper
+(Nocturne's aurora and lake, Frostline's lit cabin), so it ships as a
+library scene and no look changes.
 
 Candidates rendered and left out: a full-canvas gradient mesh with a ringed
 sun (`mesh`; pleasant but generic next to afterglow's own poster sun), a 3D

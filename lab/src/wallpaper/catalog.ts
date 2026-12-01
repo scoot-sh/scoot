@@ -40,6 +40,8 @@ import {
   wisp,
 } from "./prims.ts"
 import { f, linear, pts, rng, type Composition, type Ctx, type Pt } from "./svg.ts"
+import { observatory } from "./places/observatory.ts"
+import { MAX_SWEEP, starTrails, trailWidths } from "./places/trails.ts"
 import { COST, below, blurBox, box, clamp01, crossings, span } from "./cost.ts"
 import type { GlJob } from "./gl/jobs.ts"
 import { GL_PRIMITIVES } from "./gl/prims.ts"
@@ -76,6 +78,8 @@ export type ParamDef = (
   | { kind: "bool"; default: boolean; help: string }
   | { kind: "color"; default: ColorRef | "none"; optional?: boolean; help: string }
   | { kind: "pos"; axis: "x" | "y"; default: Pos; help: string }
+  /** A point: [x, y], each a position on its axis. */
+  | { kind: "point"; default: [Pos, Pos]; help: string }
   | { kind: "stops"; min: number; max: number; default: [number, ColorRef][]; help: string }
   | { kind: "colors"; min: number; max: number; default: ColorRef[]; help: string }
   /**
@@ -105,6 +109,12 @@ export type ParamDef = (
    * holds, so a layer that never uses it normalizes (and hashes) as before.
    */
   only?: When
+  /**
+   * A param added after scenes shipped: left out of the scene's hash while
+   * it holds its default (spec.ts hashForm), so a spec written before it
+   * existed keeps its hash and its wallpaper-<hash>.webp name.
+   */
+  late?: true
 }
 
 export type Params = Record<string, unknown>
@@ -222,6 +232,9 @@ const landShare = (base: unknown, amp: number) => (typeof base === "number" ? cl
  */
 const dots = (cells: number, r: number) => COST.element * 0.4 * cells + COST.edge * crossings(cells, r)
 
+/** The observatory's own params' defaults (building refuses anything else on another kind). */
+const BUILDING_SLIT = { slit: 0.6, slitColor: "ground" } as const
+
 /** A layer that places things on land: a flat height, or the nth line of the last land layer. */
 const ON: Record<string, ParamDef> = {
   on: {
@@ -258,6 +271,25 @@ function bell(at: number | null, height: number, width: number) {
  * 0.15 either side of its line; it climbs at most `height`.
  */
 export const wispBox = (p: Params): [number, number] => [2 * (1.6 * N(p.sway) + 1.7 * N(p.width) + 0.15) + 2, N(p.height)]
+
+/**
+ * A trails layer's raster bound. Each star's arc is no longer than the sweep
+ * times the farthest a canvas point can be from a pole (a pole can sit a
+ * canvas beyond any edge: hypot(2W, 2H)), nor than the perimeter of the
+ * band's box (a convex arc inside a convex box is shorter than its outline).
+ * Trails are at most 1 px wide, drawn as antialiased hairlines: measured
+ * (raster-fuzz.cjs, the trails cases), an arc costs a setup and a share per
+ * px of its length, priced here in edge crossings (TRAIL_SETUP and
+ * TRAIL_PX), plus the shared gradient over the strokes' coverage.
+ */
+const TRAIL_SETUP = 550
+const TRAIL_PX = 0.45
+function trailCost(p: Params): number {
+  const bandH = span(p.top, p.bottom) * 1080
+  const length = Math.min(N(p.trails) * MAX_SWEEP * Math.hypot(2 * 1920, 2 * 1080), 2 * (1920 + bandH))
+  const width = trailWidths(N(p.size))[0]
+  return COST.gradient * clamp01((N(p.count) * length * width) / (1920 * 1080)) + COST.edge * N(p.count) * (TRAIL_SETUP + TRAIL_PX * length)
+}
 
 /** Markup characters per element for a primitive that names none. */
 export const CHARS_PER_ELEMENT = 130
@@ -387,13 +419,29 @@ export const CATALOG: Primitive[] = [
   },
   {
     type: "stars",
-    help: "Stars, denser toward the top of their band, never inside the bar band.",
+    help: "Stars, denser toward the top of their band, never inside the bar band. With trails, a long exposure: every star an arc around the pole, all through the same angle.",
     cost: "cheap",
-    params: { count: int(0, 600, 160, "how many"), top: px("y", "bar", "top of the band"), bottom: px("y", 0.6, "bottom of the band"), color: col("star", "color"), size: num(0.4, 4, 1.6, "largest radius, px"), calm: { kind: "bool", default: true, help: "keep the bar band empty" } },
+    params: {
+      count: int(0, 600, 160, "how many"),
+      top: px("y", "bar", "top of the band"),
+      bottom: px("y", 0.6, "bottom of the band"),
+      color: col("star", "color"),
+      size: num(0.4, 4, 1.6, "largest radius, px (with trails: sets the trails' stroke width)"),
+      calm: { kind: "bool", default: true, help: "keep the bar band empty" },
+      trails: { ...num(0, 1, 0, "star trails: the arc each star sweeps around the pole, 0..1 of a quarter turn (0 = dots). Every star sweeps the same angle, so trails are short near the pole and long far from it; they stay inside the band (below the bar when calm) and fade toward its bottom"), late: true },
+      pole: { kind: "point", default: [{ at: "focus", d: -0.06 }, -0.32], help: "[x, y]: the point the sky turns around, used only when trails > 0 (ignored at 0). The default is above the canvas, just left of the focus, so the arcs bow over the subject; off the canvas gives long gentle arcs, on it full rings near the pole", late: true },
+    },
+    // With trails it is two paths, but their markup grows by star: the
+    // estimate stays one element per star so the markup bound holds.
     elements: (p) => N(p.count) * 1.1,
-    raster: (p) => COST.edge * crossings(N(p.count), 6),
+    raster: (p) => (N(p.trails) > 0 ? trailCost(p) : COST.edge * crossings(N(p.count), 6)),
     example: { type: "stars", count: 180, top: "bar", bottom: 0.55, color: "star", size: 1.6 },
-    render: (p, e) => stars(e.c, { count: N(p.count), y0: e.y(p.top), y1: e.y(p.bottom), color: e.color(p.color), maxR: N(p.size), seed: e.seed + 11, calm: B(p.calm) ? e.c.barBottom + 6 : undefined }),
+    render: (p, e) => {
+      const field = { count: N(p.count), y0: e.y(p.top), y1: e.y(p.bottom), color: e.color(p.color), maxR: N(p.size), seed: e.seed + 11, calm: B(p.calm) ? e.c.barBottom + 6 : undefined }
+      if (!(N(p.trails) > 0)) return stars(e.c, field)
+      const [px, py] = p.pole as [unknown, unknown]
+      return starTrails(e.c, { ...field, trails: N(p.trails), pole: [e.x(px), e.y(py)] })
+    },
   },
   {
     type: "ridges",
@@ -628,17 +676,37 @@ export const CATALOG: Primitive[] = [
   },
   {
     type: "building",
-    help: "A small piece of architecture: a pagoda, a cabin with lit windows, a white house, or a city tower (a flat-roofed block, a seeded few of its windows lit; a row of them makes a skyline). A focal subject, except a tower (a skyline is background).",
+    help: "A small piece of architecture: a pagoda, a cabin with lit windows, a white house, a city tower (a flat-roofed block, a seeded few of its windows lit; a row of them makes a skyline), or an observatory (a white dome with its slit open and a warm light inside, and a door lamp; put it on the highest ridge under star trails). A focal subject, except a tower (a skyline is background).",
     cost: "free",
     subject: (p) => p.kind !== "tower",
-    params: { kind: { kind: "enum", options: ["pagoda", "cabin", "house", "tower"], default: "cabin", help: "what to build" }, x: px("x", "focus", "where"), ...ON, y: px("y", 0.8, "height when on = y"), size: num(0.3, 4, 1, "scale"), body: col("near", "walls (house: white walls)"), detail: col("accent", "lit windows (cabin, tower), roof (house)"), trim: col("paper", "roof snow (cabin), windows and door (house)", true) },
+    params: {
+      kind: { kind: "enum", options: ["pagoda", "cabin", "house", "tower", "observatory"], default: "cabin", help: "what to build" },
+      x: px("x", "focus", "where"),
+      ...ON,
+      y: px("y", 0.8, "height when on = y"),
+      size: num(0.3, 4, 1, "scale"),
+      body: col("near", "walls (house: white walls; observatory: the drum)"),
+      detail: col("accent", "lit windows (cabin, tower), roof (house), the light in the slit and the door lamp (observatory)"),
+      trim: col("paper", "roof snow (cabin), windows and door (house), the dome (observatory; none: the body color)", true),
+      slit: { ...num(0, 1, BUILDING_SLIT.slit, "observatory only (refused on another kind): how far the dome's slit is open, 0 closed (a seam) to 1 (a fifth of the dome wide)"), late: true },
+      slitColor: { ...col(BUILDING_SLIT.slitColor, "observatory only (refused on another kind): the slit's dark interior and the door"), late: true },
+    },
     // A tower's windows share one path.
     elements: () => 6,
-    // The cabin's window glow is 240 x 120 px at size 1.
+    // The cabin's window glow is 240 x 120 px at size 1 (the observatory's
+    // lamp glow and slit light are smaller, its fills inside the same box).
     // A tower is two solid fills (its block, up to 56 x 264 px at size 1 with its mast, and its windows) and no glow.
     raster: (p) => (p.kind === "tower" ? 2 * COST.fill * box(56 * N(p.size), 264 * N(p.size)) : COST.gradient * box(240 * N(p.size), 120 * N(p.size)) + 2 * COST.fill * box(200 * N(p.size), 190 * N(p.size))),
     extent: (p) => [240 * N(p.size), 1080],
     example: { type: "building", kind: "cabin", x: "focus", on: "land", line: -1, size: 1.2, body: "near", detail: "accent", trim: "paper" },
+    // slit and slitColor shape only an observatory: set on another kind they
+    // would silently do nothing, so they are refused unless at their default
+    // (a normalized spec carries the default on every kind).
+    check: (p) => {
+      if (p.kind === "observatory") return null
+      const set = (["slit", "slitColor"] as const).filter((k) => JSON.stringify(p[k]) !== JSON.stringify(BUILDING_SLIT[k]))
+      return set.length ? `${set.join(" and ")} ${set.length > 1 ? "shape" : "shapes"} only kind "observatory" (this building is a ${String(p.kind)}): remove ${set.length > 1 ? "them" : "it"}, or set kind to observatory` : null
+    },
     render: (p, e) => {
       const x = e.x(p.x)
       const y = groundAt(p, e, x) + 2
@@ -646,6 +714,7 @@ export const CATALOG: Primitive[] = [
       if (p.kind === "pagoda") return pagoda(x, y, 190 * s, e.color(p.body))
       if (p.kind === "house") return house(x, y, s, e.color(p.body), e.color(p.detail), p.trim === "none" ? e.color(p.detail) : e.color(p.trim))
       if (p.kind === "tower") return tower(x, y, s, e.color(p.body), e.color(p.detail), e.seed + 613)
+      if (p.kind === "observatory") return observatory(e.c, x, y, s, N(p.slit), { body: e.color(p.body), dome: e.color(p.trim === "none" ? p.body : p.trim), slit: e.color(p.slitColor), light: e.color(p.detail) })
       return cabin(e.c, x, y, s, e.color(p.body), e.color(p.detail), p.trim === "none" ? undefined : e.color(p.trim))
     },
   },

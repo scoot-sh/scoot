@@ -335,9 +335,25 @@ export function crescent(c: Ctx, x: number, y: number, r: number, color: string,
 }
 
 /** Stars, denser and brighter toward the top of their region, never in `calm` (the bar band). */
-export function stars(c: Ctx, o: { count: number; y0: number; y1: number; color: string; maxR?: number; seed: number; calm?: number; x0?: number; x1?: number }): string {
+export interface StarField {
+  count: number
+  y0: number
+  y1: number
+  maxR?: number
+  seed: number
+  calm?: number
+  x0?: number
+  x1?: number
+}
+
+/**
+ * Visit the seeded star field: each star's position, depth in its band (`t`,
+ * 0 at the top, denser there), whether it is one of the few big ones, and its
+ * radius. Stars above `calm` are skipped. Dots (`stars`) and trails
+ * (places/trails.ts) both walk this, so turning trails on keeps the field.
+ */
+export function eachStar(c: Ctx, o: StarField, visit: (x: number, y: number, t: number, big: boolean, rad: number) => void): void {
   const r = rng(o.seed)
-  let svg = ""
   const x0 = o.x0 ?? 0
   const x1 = o.x1 ?? c.W
   for (let i = 0; i < o.count; i++) {
@@ -347,9 +363,16 @@ export function stars(c: Ctx, o: { count: number; y0: number; y1: number; color:
     const x = x0 + (x1 - x0) * r()
     const big = r() > 0.94
     const rad = (big ? 1.6 : 0.6 + r() * 0.8) * ((o.maxR ?? 1.6) / 1.6)
+    visit(x, y, t, big, rad)
+  }
+}
+
+export function stars(c: Ctx, o: StarField & { color: string }): string {
+  let svg = ""
+  eachStar(c, o, (x, y, t, big, rad) => {
     svg += `<circle cx="${f(x)}" cy="${f(y)}" r="${f(rad)}" fill="${o.color}" opacity="${f((1 - t) * 0.6 + 0.2)}"/>`
     if (big) svg += `<path d="M${f(x - 6)} ${f(y)}H${f(x + 6)}M${f(x)} ${f(y - 6)}V${f(y + 6)}" stroke="${o.color}" stroke-width="0.6" opacity="0.5"/>`
-  }
+  })
   return svg
 }
 

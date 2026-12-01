@@ -2178,7 +2178,7 @@
           },
           {
             "type": "object",
-            "description": "Stars, denser toward the top of their band, never inside the bar band. CPU: cheap.",
+            "description": "Stars, denser toward the top of their band, never inside the bar band. With trails, a long exposure: every star an arc around the pole, all through the same angle. CPU: cheap.",
             "additionalProperties": false,
             "required": [
               "type"
@@ -2457,7 +2457,7 @@
                 ]
               },
               "size": {
-                "description": "largest radius, px",
+                "description": "largest radius, px (with trails: sets the trails' stroke width)",
                 "default": 1.6,
                 "type": "number",
                 "minimum": 0.4,
@@ -2467,6 +2467,197 @@
                 "description": "keep the bar band empty",
                 "default": true,
                 "type": "boolean"
+              },
+              "trails": {
+                "description": "star trails: the arc each star sweeps around the pole, 0..1 of a quarter turn (0 = dots). Every star sweeps the same angle, so trails are short near the pole and long far from it; they stay inside the band (below the bar when calm) and fade toward its bottom",
+                "default": 0,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "pole": {
+                "description": "[x, y]: the point the sky turns around, used only when trails > 0 (ignored at 0). The default is above the canvas, just left of the focus, so the arcs bow over the subject; off the canvas gives long gentle arcs, on it full rings near the pole",
+                "default": [
+                  {
+                    "at": "focus",
+                    "d": -0.06
+                  },
+                  -0.32
+                ],
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -0.5,
+                        "maximum": 1.5
+                      },
+                      {
+                        "enum": [
+                          "focus",
+                          "horizon",
+                          "bar",
+                          "open",
+                          "thirds.tl",
+                          "thirds.tr",
+                          "thirds.bl",
+                          "thirds.br",
+                          "golden.l",
+                          "golden.r"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                        "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "at",
+                          "d"
+                        ],
+                        "properties": {
+                          "at": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "focus",
+                                  "horizon",
+                                  "bar",
+                                  "open",
+                                  "thirds.tl",
+                                  "thirds.tr",
+                                  "thirds.bl",
+                                  "thirds.br",
+                                  "golden.l",
+                                  "golden.r"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                                "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                              }
+                            ]
+                          },
+                          "d": {
+                            "type": "number",
+                            "minimum": -1,
+                            "maximum": 1
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "mirror"
+                        ],
+                        "properties": {
+                          "mirror": {
+                            "const": "subject"
+                          },
+                          "scale": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1,
+                            "default": 1
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -0.5,
+                        "maximum": 1.5
+                      },
+                      {
+                        "enum": [
+                          "focus",
+                          "horizon",
+                          "bar",
+                          "open",
+                          "thirds.tl",
+                          "thirds.tr",
+                          "thirds.bl",
+                          "thirds.br",
+                          "golden.l",
+                          "golden.r"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                        "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "at",
+                          "d"
+                        ],
+                        "properties": {
+                          "at": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "focus",
+                                  "horizon",
+                                  "bar",
+                                  "open",
+                                  "thirds.tl",
+                                  "thirds.tr",
+                                  "thirds.bl",
+                                  "thirds.br",
+                                  "golden.l",
+                                  "golden.r"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                                "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                              }
+                            ]
+                          },
+                          "d": {
+                            "type": "number",
+                            "minimum": -1,
+                            "maximum": 1
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "mirror"
+                        ],
+                        "properties": {
+                          "mirror": {
+                            "const": "subject"
+                          },
+                          "scale": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1,
+                            "default": 1
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
               }
             }
           },
@@ -5886,7 +6077,7 @@
           },
           {
             "type": "object",
-            "description": "A small piece of architecture: a pagoda, a cabin with lit windows, a white house, or a city tower (a flat-roofed block, a seeded few of its windows lit; a row of them makes a skyline). A focal subject, except a tower (a skyline is background). CPU: free.",
+            "description": "A small piece of architecture: a pagoda, a cabin with lit windows, a white house, a city tower (a flat-roofed block, a seeded few of its windows lit; a row of them makes a skyline), or an observatory (a white dome with its slit open and a warm light inside, and a door lamp; put it on the highest ridge under star trails). A focal subject, except a tower (a skyline is background). CPU: free.",
             "additionalProperties": false,
             "required": [
               "type"
@@ -5906,7 +6097,8 @@
                   "pagoda",
                   "cabin",
                   "house",
-                  "tower"
+                  "tower",
+                  "observatory"
                 ]
               },
               "x": {
@@ -6104,7 +6296,7 @@
                 "maximum": 4
               },
               "body": {
-                "description": "walls (house: white walls)",
+                "description": "walls (house: white walls; observatory: the drum)",
                 "default": "near",
                 "anyOf": [
                   {
@@ -6190,7 +6382,7 @@
                 ]
               },
               "detail": {
-                "description": "lit windows (cabin, tower), roof (house)",
+                "description": "lit windows (cabin, tower), roof (house), the light in the slit and the door lamp (observatory)",
                 "default": "accent",
                 "anyOf": [
                   {
@@ -6276,7 +6468,7 @@
                 ]
               },
               "trim": {
-                "description": "roof snow (cabin), windows and door (house)",
+                "description": "roof snow (cabin), windows and door (house), the dome (observatory; none: the body color)",
                 "default": "paper",
                 "anyOf": [
                   {
@@ -6361,6 +6553,99 @@
                   },
                   {
                     "const": "none"
+                  }
+                ]
+              },
+              "slit": {
+                "description": "observatory only (refused on another kind): how far the dome's slit is open, 0 closed (a seam) to 1 (a fifth of the dome wide)",
+                "default": 0.6,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "slitColor": {
+                "description": "observatory only (refused on another kind): the slit's dark interior and the door",
+                "default": "ground",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mix",
+                      "t"
+                    ],
+                    "properties": {
+                      "mix": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "enum": [
+                            "sky-top",
+                            "sky-mid",
+                            "horizon",
+                            "glow",
+                            "sun",
+                            "sun-low",
+                            "haze",
+                            "far",
+                            "mid",
+                            "near",
+                            "ground",
+                            "accent",
+                            "accent-2",
+                            "ink",
+                            "star",
+                            "paper",
+                            "bg",
+                            "fg",
+                            "white",
+                            "black",
+                            "red",
+                            "green",
+                            "yellow",
+                            "blue",
+                            "magenta",
+                            "cyan"
+                          ]
+                        }
+                      },
+                      "t": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
                   }
                 ]
               }
