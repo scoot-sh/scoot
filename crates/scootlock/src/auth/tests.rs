@@ -420,3 +420,78 @@ fn over_random_event_sequences_the_policy_keeps_its_invariants() {
         }
     }
 }
+
+// --- the attempt's notes against its rejection ------------------------------
+
+fn note(text: &str) -> Note {
+    Note {
+        kind: NoteKind::Error,
+        text: text.to_owned(),
+    }
+}
+
+#[test]
+fn a_modules_note_survives_the_rejection_that_follows_it() {
+    let mut notes = AttemptNotes::default();
+    notes.push(note("The account is locked due to 3 failed logins."));
+    notes.push(note("(10 minutes left to unlock)"));
+    let wrong = Rejection {
+        wrong_password: true,
+        message: String::new(),
+    };
+    assert_eq!(
+        notes.message_for(&wrong).as_deref(),
+        Some("The account is locked due to 3 failed logins. (10 minutes left to unlock)")
+    );
+    // The "cannot answer" note beats pam_strerror's "Conversation error".
+    let mut notes = AttemptNotes::default();
+    notes.push(Note::from_pam(crate::sys::pam::NoteKind::Unanswerable, b""));
+    let conv = rejection_for(
+        crate::sys::pam::Step::Authenticate,
+        19,
+        "Conversation error",
+    );
+    assert!(notes.message_for(&conv).unwrap().contains("cannot answer"));
+    // Only the last two are kept; a new attempt starts empty.
+    let mut notes = AttemptNotes::default();
+    for text in ["one", "two", "three"] {
+        notes.push(note(text));
+    }
+    assert_eq!(notes.joined().as_deref(), Some("two three"));
+    notes.clear();
+    assert_eq!(notes.message_for(&wrong), None);
+    assert_eq!(
+        notes.message_for(&conv).as_deref(),
+        Some("Conversation error")
+    );
+}
+
+#[test]
+fn arabic_letter_mark_and_word_joiners_are_stripped() {
+    assert_eq!(sanitize("a\u{061c}b\u{2060}c".as_bytes()), "a b c");
+}
+
+#[test]
+fn dropping_the_worker_mid_check_does_not_wait_for_the_check() {
+    let mut worker = Worker::spawn(Blocking).unwrap();
+    worker.submit(b"pw").unwrap();
+    // Let the thread take the secret's lock inside the check.
+    std::thread::sleep(Duration::from_millis(100));
+    let start = Instant::now();
+    drop(worker);
+    assert!(
+        start.elapsed() < Duration::from_secs(1),
+        "drop blocked on the check"
+    );
+}
+
+#[test]
+fn hardening_makes_the_process_undumpable_with_no_core() {
+    crate::harden();
+    assert_eq!(
+        rustix::process::dumpable_behavior().unwrap(),
+        rustix::process::DumpableBehavior::NotDumpable
+    );
+    let core = rustix::process::getrlimit(rustix::process::Resource::Core);
+    assert_eq!(core.current, Some(0));
+}

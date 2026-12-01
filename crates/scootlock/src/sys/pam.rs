@@ -61,6 +61,7 @@ pub const MAX_NOTE_BYTES: usize = 512;
 pub const PAM_MAX_NUM_MSG: c_int = 32;
 
 pub const PAM_SUCCESS: c_int = 0;
+pub const PAM_SYSTEM_ERR: c_int = 4;
 pub const PAM_BUF_ERR: c_int = 5;
 pub const PAM_AUTH_ERR: c_int = 7;
 pub const PAM_NEW_AUTHTOK_REQD: c_int = 12;
@@ -112,18 +113,38 @@ unsafe extern "C" {
         conv: *const PamConv,
         pamh: *mut *mut PamHandle,
     ) -> c_int;
-    fn pam_start_confdir(
-        service: *const c_char,
-        user: *const c_char,
-        conv: *const PamConv,
-        confdir: *const c_char,
-        pamh: *mut *mut PamHandle,
-    ) -> c_int;
     fn pam_authenticate(pamh: *mut PamHandle, flags: c_int) -> c_int;
     fn pam_acct_mgmt(pamh: *mut PamHandle, flags: c_int) -> c_int;
     fn pam_setcred(pamh: *mut PamHandle, flags: c_int) -> c_int;
     fn pam_end(pamh: *mut PamHandle, status: c_int) -> c_int;
     fn pam_strerror(pamh: *mut PamHandle, errnum: c_int) -> *const c_char;
+}
+
+type StartConfdirFn = unsafe extern "C" fn(
+    service: *const c_char,
+    user: *const c_char,
+    conv: *const PamConv,
+    confdir: *const c_char,
+    pamh: *mut *mut PamHandle,
+) -> c_int;
+
+unsafe extern "C" {
+    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+}
+
+/// `pam_start_confdir` (Linux-PAM 1.4 and later), looked up at run time
+/// so the binary still loads against an older libpam: only the tests use
+/// it, and the shipped path calls `pam_start`.
+fn start_confdir() -> Option<StartConfdirFn> {
+    // RTLD_DEFAULT is the null handle on glibc and musl.
+    // SAFETY: a lookup of a NUL-terminated name in the loaded objects.
+    let symbol = unsafe { dlsym(ptr::null_mut(), c"pam_start_confdir".as_ptr()) };
+    if symbol.is_null() {
+        return None;
+    }
+    // SAFETY: the symbol is libpam's `pam_start_confdir`, whose C
+    // signature is exactly `StartConfdirFn`.
+    Some(unsafe { std::mem::transmute::<*mut c_void, StartConfdirFn>(symbol) })
 }
 
 unsafe extern "C" {
@@ -199,13 +220,17 @@ pub fn check(
     // `conv_state` (behind `appdata_ptr`) outlives every PAM call below.
     let started = unsafe {
         match confdir {
-            Some(dir) => pam_start_confdir(
-                service.as_ptr(),
-                user.as_ptr(),
-                &conv,
-                dir.as_ptr(),
-                &mut pamh,
-            ),
+            Some(dir) => match start_confdir() {
+                Some(start) => start(
+                    service.as_ptr(),
+                    user.as_ptr(),
+                    &conv,
+                    dir.as_ptr(),
+                    &mut pamh,
+                ),
+                // An older libpam: no such call, so no such check.
+                None => PAM_SYSTEM_ERR,
+            },
             None => pam_start(service.as_ptr(), user.as_ptr(), &conv, &mut pamh),
         }
     };

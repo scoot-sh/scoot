@@ -225,7 +225,11 @@ impl Drop for Worker {
         // check still in flight finishes on its own (it is never joined
         // here: PAM may be asleep, and exit must not wait on it).
         self.requests = None;
-        if let Ok(mut buf) = self.secret.lock() {
+        // Never block here: a check in flight holds the lock for as long
+        // as PAM takes (forever, for a hung module), and exit must not
+        // wait on it with the connection open. The worker wipes its copy
+        // as soon as its check returns; the pages die with the process.
+        if let Ok(mut buf) = self.secret.try_lock() {
             buf.wipe();
         }
     }

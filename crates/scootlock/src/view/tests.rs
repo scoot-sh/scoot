@@ -333,3 +333,136 @@ fn a_keystroke_repaint_allocates_nothing_after_warm_up() {
     });
     assert_eq!(count, 0, "a keystroke frame allocated");
 }
+
+// --- text fitting -------------------------------------------------------------
+
+const LONG_NOTE: &str = "The account is locked due to 3 failed logins. (10 minutes left to unlock) \
+     and then a great deal more text that a chatty PAM module might add, \
+     Supercalifragilisticexpialidociousandthensomeuntilitcannotfit";
+const LONG_NAME: &str = "Maximiliana Wilhelmina Theodora von Hohenzollern-Sigmaringen der Dritte";
+
+fn card_scene(
+    message: Option<&str>,
+    name: &'static str,
+    text: &mut Text,
+) -> (Vec<u8>, layout::Card) {
+    let look = Look::default();
+    let (w, h) = (1920u32, 1080u32);
+    let card = layout::layout(w, h, 1, Side::Left, true).card.unwrap();
+    let mut scene = vec![0u8; (w * h * 4) as usize];
+    let mut canvas = Canvas::new(&mut scene, w, h).unwrap();
+    let c = CardContent {
+        name,
+        message,
+        ..content(UiState::Failed { failures: 1 })
+    };
+    paint_card(
+        &mut canvas,
+        Some(text),
+        &look,
+        &card,
+        &c,
+        Inks::new(&look, look.background, true),
+    );
+    (scene, card)
+}
+
+/// Every pixel painted outside `rect`.
+fn outside(scene: &[u8], rect: Rect) -> usize {
+    let mut count = 0;
+    for y in 0..1080u32 {
+        for x in 0..1920u32 {
+            let inside = x >= rect.x && x < rect.right() && y >= rect.y && y < rect.bottom();
+            let at = ((y * 1920 + x) * 4) as usize;
+            if !inside && scene[at..at + 3] != [0, 0, 0] {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+#[test]
+fn a_long_note_and_a_long_name_stay_inside_the_card() {
+    let path = std::path::Path::new("/usr/share/fonts/opentype/inter/Inter-Regular.otf");
+    let mut text = if path.is_file() {
+        scootui::font::text(Some(path), &[]).unwrap()
+    } else {
+        test_text()
+    };
+    let (scene, card) = card_scene(Some(LONG_NOTE), LONG_NAME, &mut text);
+    assert_eq!(outside(&scene, card.rect), 0, "pixels outside the card");
+    // The message stays in its two lines, the name in its one.
+    let below = Rect {
+        y: card.message.rect.bottom(),
+        h: card
+            .rect
+            .bottom()
+            .saturating_sub(card.message.rect.bottom()),
+        ..card.rect
+    };
+    let painted_below = (below.y..below.bottom())
+        .flat_map(|y| (below.x..below.right()).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let at = ((y * 1920 + x) * 4) as usize;
+            scene[at..at + 3] != [0, 0, 0]
+        })
+        .count();
+    assert_eq!(painted_below, 0, "the message ran past its second line");
+}
+
+#[test]
+fn a_shorter_message_after_a_long_one_leaves_nothing_behind() {
+    let mut text = test_text();
+    let (w, h) = (1920u32, 1080u32);
+    let look = Look::default();
+    let card = layout::layout(w, h, 1, Side::Left, true).card.unwrap();
+    let inks = Inks::new(&look, look.background, true);
+    let paint = |scene: &mut Vec<u8>, message: &str, text: &mut Text| {
+        let mut canvas = Canvas::new(scene, w, h).unwrap();
+        let c = CardContent {
+            message: Some(message),
+            ..content(UiState::Failed { failures: 1 })
+        };
+        paint_card(&mut canvas, Some(text), &look, &card, &c, inks);
+    };
+    // The repaint path: restore the card's region from the pristine
+    // strip, paint again.
+    let blank = vec![0u8; (w * h * 4) as usize];
+    let mut under = vec![0u8; (card.rect.w * card.rect.h * 4) as usize];
+    capture(&blank, w, &mut under, card.rect);
+    let mut scene = blank.clone();
+    paint(&mut scene, LONG_NOTE, &mut text);
+    restore(&mut scene, w, &under, card.rect, card.rect);
+    paint(&mut scene, "Short.", &mut text);
+    let mut fresh = blank;
+    paint(&mut fresh, "Short.", &mut text);
+    assert!(scene == fresh, "the long message left pixels behind");
+}
+
+#[test]
+fn wrapping_breaks_at_spaces_then_inside_long_words() {
+    let text = test_text();
+    let em = 14.0;
+    let room = text.advance(' ', em) * 10.0;
+    assert_eq!(wrap_point(&text, "short", em, Face::Regular, room), None);
+    let (end, next) = wrap_point(&text, "aaaa bbbb cccc", em, Face::Regular, room).unwrap();
+    assert_eq!((end, next), (9, 10));
+    let (end, next) = wrap_point(&text, &"x".repeat(40), em, Face::Regular, room).unwrap();
+    assert_eq!(end, next);
+    assert!(end > 0 && end < 40);
+    // A combining mark stays with its base.
+    let accented = "e\u{0301}".repeat(30);
+    let (end, _) = wrap_point(&text, &accented, em, Face::Regular, room).unwrap();
+    assert!(accented.is_char_boundary(end));
+    assert_ne!(accented[end..].chars().next(), Some('\u{0301}'));
+}
+
+#[test]
+fn initials_take_two_words() {
+    let mut buf = [0u8; 8];
+    assert_eq!(initials("ada lovelace byron", &mut buf), "AL");
+    assert_eq!(initials("root", &mut buf), "R");
+    assert_eq!(initials("", &mut buf), "");
+    assert_eq!(initials("élan ünder", &mut buf), "ÉÜ");
+}

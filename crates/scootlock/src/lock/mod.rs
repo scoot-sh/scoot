@@ -53,7 +53,7 @@ use crate::sys::mem::SecretBuf;
 use crate::sys::passwd;
 use crate::{backdrop, look};
 use app::{App, Phase, Ui};
-use timer::Timer;
+use timer::{ClockTimer, Timer};
 
 /// What the command line chose.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -65,6 +65,10 @@ pub struct Options {
 /// Lock, authenticate through `make_auth(login)`, unlock. Returns the
 /// process's exit code ([`exit`]).
 pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) -> A) -> i32 {
+    // 0. No core dump and no ptrace from other same-uid processes, before
+    // anything reads a key: libpam's PAM_AUTHTOK copy, the conversation's
+    // malloc'd reply and the Wayland receive buffer are ordinary heap.
+    harden();
     // 1. What unlocking needs, before anything is locked.
     let uid = rustix::process::getuid().as_raw();
     let account = match passwd::lookup(uid) {
@@ -140,6 +144,8 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
         focus: None,
         entry: PasswordEntry::new(field.leak()),
         submitted_chars: 0,
+        notes: crate::auth::AttemptNotes::default(),
+        last_key: None,
         input: Input::new(input::session_locale()),
         policy: Policy::new(),
         worker,
@@ -196,7 +202,37 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
             return exit::ERROR;
         }
     };
-    drive(&conn, &mut queue, &mut app, timer)
+    let clock_timer = match ClockTimer::new() {
+        Ok(timer) => timer,
+        Err(error) => {
+            warn(format_args!("scootlock: no clock timer: {error}"));
+            return exit::ERROR;
+        }
+    };
+    drive(&conn, &mut queue, &mut app, timer, clock_timer)
+}
+
+/// Make the process undumpable (`PR_SET_DUMPABLE` 0: no core file, no
+/// `ptrace` attach or `/proc/PID/mem` read by other same-uid processes)
+/// and its core limit 0. Failures are said once and tolerated: they
+/// weaken hygiene, never the lock.
+pub fn harden() {
+    if let Err(error) =
+        rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)
+    {
+        warn(format_args!(
+            "scootlock: cannot make the process undumpable: {error}"
+        ));
+    }
+    let none = rustix::process::Rlimit {
+        current: Some(0),
+        maximum: Some(0),
+    };
+    if let Err(error) = rustix::process::setrlimit(rustix::process::Resource::Core, none) {
+        warn(format_args!(
+            "scootlock: cannot turn core dumps off: {error}"
+        ));
+    }
 }
 
 /// The look, the font, the zone and the backdrop directory.
@@ -256,7 +292,13 @@ fn wall_now() -> (i64, u64) {
 }
 
 /// The poll loop (see the module docs).
-fn drive(conn: &Connection, queue: &mut EventQueue<App>, app: &mut App, mut timer: Timer) -> i32 {
+fn drive(
+    conn: &Connection,
+    queue: &mut EventQueue<App>,
+    app: &mut App,
+    mut timer: Timer,
+    mut clock_timer: ClockTimer,
+) -> i32 {
     loop {
         if queue.dispatch_pending(app).is_err() {
             return gone(app);
@@ -270,9 +312,9 @@ fn drive(conn: &Connection, queue: &mut EventQueue<App>, app: &mut App, mut time
             return gone(app);
         }
         let now = Instant::now();
-        let (_, now_ms) = wall_now();
-        let clock_due = now.checked_add(clock::until_next_minute(now_ms));
-        let deadline = match (clock_due, app.policy.next_deadline(now)) {
+        let (now_s, _) = wall_now();
+        clock_timer.arm(clock::next_minute(now_s));
+        let deadline = match (app.policy.next_deadline(now), app.idle_clear_deadline()) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
         };
@@ -280,7 +322,7 @@ fn drive(conn: &Connection, queue: &mut EventQueue<App>, app: &mut App, mut time
         let Some(guard) = queue.prepare_read() else {
             continue;
         };
-        let (wayland_ready, worker_ready, timer_ready, repeat_ready) = {
+        let (wayland_ready, worker_ready, timer_ready, clock_ready, repeat_ready) = {
             let wayland = guard.connection_fd();
             let worker = app.worker.wake_fd();
             let repeat = app.input.repeat_fd();
@@ -300,6 +342,7 @@ fn drive(conn: &Connection, queue: &mut EventQueue<App>, app: &mut App, mut time
                 PollFd::new(&wayland, wayland_flags),
                 PollFd::new(&worker, PollFlags::IN),
                 PollFd::new(&timer, PollFlags::IN),
+                PollFd::new(&clock_timer, PollFlags::IN),
                 PollFd::new(&repeat_fd, repeat_flags),
             ];
             match rustix::event::poll(&mut fds, None) {
@@ -314,7 +357,8 @@ fn drive(conn: &Connection, queue: &mut EventQueue<App>, app: &mut App, mut time
                 fds[0].revents(),
                 !fds[1].revents().is_empty(),
                 !fds[2].revents().is_empty(),
-                repeat.is_some() && !fds[3].revents().is_empty(),
+                !fds[3].revents().is_empty(),
+                repeat.is_some() && !fds[4].revents().is_empty(),
             )
         };
         if scootui::wayland::connection_gone(&guard, wayland_ready) {
@@ -330,7 +374,12 @@ fn drive(conn: &Connection, queue: &mut EventQueue<App>, app: &mut App, mut time
             timer.drain();
             let now = Instant::now();
             app.policy.tick(now);
+            app.clear_if_idle(now);
             app.dirty_card();
+        }
+        if clock_ready {
+            // An expiry or a clock jump (ECANCELED): recompute either way.
+            clock_timer.drain();
             let (now_s, _) = wall_now();
             if app.ui.clock.update(now_s, &app.ui.tz) {
                 app.dirty_clock();
@@ -345,9 +394,9 @@ fn drive(conn: &Connection, queue: &mut EventQueue<App>, app: &mut App, mut time
 /// The compositor connection failed. Nothing to unlock with: exit
 /// non-zero (the compositor, if it lives, keeps the session locked).
 fn gone(app: &mut App) -> i32 {
-    if app.phase == Phase::Done && app.exit == Some(exit::UNLOCKED) {
-        return exit::UNLOCKED;
-    }
+    // Never 0 from here, even after `unlock_and_destroy` was queued: only
+    // `finish`'s flush and roundtrip prove the compositor took it.
+    let _ = app;
     warn(format_args!("scootlock: lost the compositor connection"));
     exit::ERROR
 }

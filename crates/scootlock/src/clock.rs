@@ -8,7 +8,6 @@
 //! the date is `Weekday, Month D`, without the year.
 
 use std::io::Write as _;
-use std::time::Duration;
 
 use scoot_rt::tz::tzif::{Tz, civil_from_days, weekday};
 
@@ -153,10 +152,9 @@ impl ClockText {
     }
 }
 
-/// How long from Unix time `now_ms` (milliseconds) to the next minute
-/// boundary, at least one millisecond. Offsets are whole minutes in every
-/// zone in use, so a UTC minute boundary is a local one.
-pub fn until_next_minute(now_ms: u64) -> Duration {
-    let into = now_ms % 60_000;
-    Duration::from_millis((60_000 - into).max(1))
+/// The Unix second of the next minute boundary after `now` (seconds):
+/// what the clock's realtime timer is armed for. Offsets are whole
+/// minutes in every zone in use, so a UTC boundary is a local one.
+pub fn next_minute(now: i64) -> i64 {
+    now.div_euclid(60).saturating_add(1).saturating_mul(60)
 }

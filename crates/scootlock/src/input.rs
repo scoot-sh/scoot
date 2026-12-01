@@ -145,7 +145,7 @@ impl Input {
             .take(MAX_LAYOUTS)
             .map(|name| {
                 name.chars()
-                    .filter(|c| !c.is_control())
+                    .filter(|c| !c.is_control() && !crate::auth::note::is_format_control(*c))
                     .take(MAX_LAYOUT_NAME)
                     .collect()
             })

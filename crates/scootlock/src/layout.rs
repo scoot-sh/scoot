@@ -236,11 +236,10 @@ fn field_size(lh: f32) -> (f32, f32) {
     }
 }
 
-/// The message row's width: room for a long PAM message, never past the
-/// screen.
-fn message_width(lw: f32, field_w: f32) -> f32 {
-    field_w.max(560.0).min(lw)
-}
+/// The message row: two lines of 20 px (the text wraps to two, then
+/// ends in an ellipsis), so a long PAM message never leaves its box.
+pub const MESSAGE_LINE: f32 = 20.0;
+const MESSAGE_ROWS: f32 = 2.0;
 
 fn editorial_layout(lw: f32, lh: f32, s: f32, side: Side, with_card: bool) -> Layout {
     let clock = clock_px(lh);
@@ -253,7 +252,8 @@ fn editorial_layout(lw: f32, lh: f32, s: f32, side: Side, with_card: bool) -> La
     let message_top = field_top + field_h + 12.0;
     let ink = clock_ink(clock);
     let column_w = field_w.max(ink);
-    let message_w = message_width(lw, field_w);
+    // The message row is the column's width (448 at 1920 x 1080).
+    let message_w = column_w;
     // A box `w` wide starting `x` from the text side's edge.
     let place = |w: f32| match side {
         Side::Right => (lw - x - w).max(0.0),
@@ -293,7 +293,12 @@ fn editorial_layout(lw: f32, lh: f32, s: f32, side: Side, with_card: bool) -> La
         };
         let field = rect(place(field_w), field_top, field_w, field_h);
         let message = Line {
-            rect: rect(place(message_w), message_top, message_w, 20.0),
+            rect: rect(
+                place(message_w),
+                message_top,
+                message_w,
+                MESSAGE_LINE * MESSAGE_ROWS,
+            ),
             em: 14.0 * s,
             align,
         };
@@ -338,7 +343,7 @@ fn hero(lw: f32, lh: f32, s: f32, with_card: bool) -> Layout {
     let message_top = field_top + field_h + 12.0;
     let ink = clock_ink(clock);
     let column_w = field_w.max(ink);
-    let message_w = message_width(lw, field_w);
+    let message_w = column_w;
     let center = |w: f32| ((lw - w) / 2.0).max(0.0);
     let rect = |left: f32, top: f32, w: f32, h: f32| Rect {
         x: dev(left, s),
@@ -359,7 +364,12 @@ fn hero(lw: f32, lh: f32, s: f32, with_card: bool) -> Layout {
     let card = with_card.then(|| {
         let field = rect(center(field_w), field_top, field_w, field_h);
         let message = Line {
-            rect: rect(center(message_w), message_top, message_w, 20.0),
+            rect: rect(
+                center(message_w),
+                message_top,
+                message_w,
+                MESSAGE_LINE * MESSAGE_ROWS,
+            ),
             em: 14.0 * s,
             align: Align::Center,
         };
@@ -413,7 +423,9 @@ fn card(
     // The ring's halo and glow reach 8 px past the field; the contact
     // shadow 10 px below it.
     let glow = dev(10.0, s);
+    // The avatar's hairline ring sits just outside its disc.
     let rect = avatar
+        .grow(dev(2.0, s))
         .union(name.rect)
         .union(field.grow(glow))
         .union(message.rect);

@@ -80,3 +80,62 @@ impl AsFd for Timer {
         self.fd.as_fd()
     }
 }
+
+/// The clock's timer: `CLOCK_REALTIME`, armed for an absolute minute
+/// boundary with `TFD_TIMER_CANCEL_ON_SET`, so a resume from suspend, an
+/// NTP step or a manual clock change wakes it at once (the read fails
+/// with `ECANCELED`) instead of leaving the clock wrong until a relative
+/// timer runs out. Every wake, cancelled or not, recomputes the text and
+/// re-arms.
+#[derive(Debug)]
+pub struct ClockTimer {
+    fd: OwnedFd,
+    /// The Unix second it is armed for.
+    armed: Option<i64>,
+}
+
+impl ClockTimer {
+    pub fn new() -> io::Result<Self> {
+        let fd = timerfd_create(
+            TimerfdClockId::Realtime,
+            TimerfdFlags::CLOEXEC | TimerfdFlags::NONBLOCK,
+        )?;
+        Ok(Self { fd, armed: None })
+    }
+
+    /// Fire at Unix second `at` (a minute boundary). A no-op when already
+    /// armed for it.
+    pub fn arm(&mut self, at: i64) {
+        if self.armed == Some(at) {
+            return;
+        }
+        let spec = Itimerspec {
+            it_interval: Timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            },
+            it_value: Timespec {
+                tv_sec: at.max(1),
+                tv_nsec: 0,
+            },
+        };
+        let flags = TimerfdTimerFlags::ABSTIME | TimerfdTimerFlags::CANCEL_ON_SET;
+        if timerfd_settime(&self.fd, flags, &spec).is_ok() {
+            self.armed = Some(at);
+        }
+    }
+
+    /// Read the wake off (an expiry, or `ECANCELED` after a clock jump):
+    /// either way the caller recomputes and re-arms.
+    pub fn drain(&mut self) {
+        let mut count = [0u8; 8];
+        let _ = rustix::io::read(&self.fd, &mut count);
+        self.armed = None;
+    }
+}
+
+impl AsFd for ClockTimer {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.fd.as_fd()
+    }
+}

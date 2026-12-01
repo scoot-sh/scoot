@@ -389,3 +389,24 @@ fn the_binary_calls_the_pam_entry_only() {
         "main.rs must call scootlock::run"
     );
 }
+
+/// A password typed and walked away from is wiped after 10 s without a
+/// key: Enter then checks nothing, and the session stays locked.
+#[test]
+fn a_half_typed_password_is_wiped_after_ten_idle_seconds() {
+    let Some(session) = session("idleclear", 1) else {
+        return;
+    };
+    let mut child = Reaper(locker(&session, "password:right"));
+    wait("locked", || locked(&session));
+    wait_drawn(&session, 1);
+    type_text(&session, "right");
+    std::thread::sleep(Duration::from_millis(10_800));
+    key(&session, "Return");
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(locked(&session), "a wiped field unlocked");
+    assert!(child.0.try_wait().unwrap().is_none());
+    type_text(&session, "right");
+    key(&session, "Return");
+    assert_eq!(wait_exit(&mut child.0).code(), Some(0));
+}
