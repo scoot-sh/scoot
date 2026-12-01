@@ -44,7 +44,7 @@ node scripts/verify-bakes.cjs [name ...] [--write]
                   # 60000, at most 2147483647): a job
                   # (one scene at one size) still running after N ms kills the
                   # browser and fails the run, naming the scene; and --max-mb N
-                  # (default 768): a scene whose page buffers at that size are
+                  # (default 1024): a scene whose page buffers at that size are
                   # estimated over N MB is refused before it draws (every valid
                   # scene passes up to 4K). The manifest records the estimate
                   # and the page's JS heap peak under `memory`
