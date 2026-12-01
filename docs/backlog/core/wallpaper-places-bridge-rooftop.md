@@ -24,7 +24,8 @@ Neither merged before the 2026-12-01 05:45 UTC deadline. Main moved underneath t
 3. Then try a bridge in the Nocturne harbor city (once `skyline` is on main). Ship it only if the full default desktop is stronger.
 
 Nits to fold in:
-- Bridge: the `towerHeight` help understates the clamp (`max(24, 0.03·H) + 5`); `keepclear.ts` `subjectHalf` resolves a mirrored `deck` with a null subject; the lab main chunk is past `chunkSizeWarningLimit` (900 kB).
+- Bridge: the lab main chunk is past `chunkSizeWarningLimit` (900 kB).
+- Bridge, done on #1037: the `towerHeight` help states the real clamp (`max(24, 0.03·H) + 5`); `subjectHalf` resolves `deck` with the renderer's own y resolver (subject mirror and named anchors), so the rendered and keep-clear half-widths agree; `sag` (suspension only), `towerHeight` and `hangers` (suspension and arch) are refused elsewhere through `only`; `SUBJECT_TYPES` lives once, in `catalog.ts`.
 - Rooftop: it ignores a stricter `keepClear.margin`, and its keep-clear test proves nothing for an unboxed layer. `SIDE_MIN` is 0.07W, not 0.08W, at reach below 0.16. The ladder rail can stand alone when u < 0.44. It imports helpers from `bridge.ts`; move them to a shared `places/pen.ts`, and drop `KEEP_MARGIN` in favor of the keep-clear default.
 
 ## Not in this ticket

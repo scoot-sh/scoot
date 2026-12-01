@@ -4,8 +4,10 @@
 // and reachable (and refusable) from the agent surface.
 import { beforeAll, describe, expect, it } from "vitest"
 import { CATALOG, PRIMITIVE_BY_TYPE } from "../src/wallpaper/catalog"
+import { COST } from "../src/wallpaper/cost"
 import { BAR_CLEAR, BRIDGE, KEEP_MARGIN, outputMap } from "../src/wallpaper/places/bridge"
-import { BOXED, KEEP_CLEAR, layerBox } from "../src/wallpaper/keepclear"
+import { BOXED, KEEP_CLEAR, layerBox, subjectHalf, subjectPoint } from "../src/wallpaper/keepclear"
+import { resolvePos } from "../src/wallpaper/anchors"
 import { derivePalette } from "../src/wallpaper/palette"
 import { composition, defaultGeometry, renderSpec, type DesktopGeometry } from "../src/wallpaper/render"
 import { describeCatalog, sceneJsonSchema, validateSpec } from "../src/wallpaper/spec"
@@ -16,6 +18,8 @@ const dark = derivePalette({ background: "#1c1b1a", foreground: "#ece8e1", accen
 const light = derivePalette({ background: "#f7f2ea", foreground: "#1d2433", accent: "#2f5596", polarity: "light" })
 const KINDS = ["suspension", "arch", "viaduct"] as const
 const spec = (bridge: Record<string, unknown>, extra: Record<string, unknown> = {}, more: unknown[] = []) => ({ version: 1, seed: 3, ...extra, layers: [{ type: "bridge", ...bridge }, ...more] })
+/** `p` without the params `kind` refuses (`sag` off a suspension bridge, `towerHeight` and `hangers` off a viaduct). */
+const forKind = (kind: string, p: Record<string, unknown>) => Object.fromEntries(Object.entries(p).filter(([k]) => BRIDGE.params[k]?.only?.is.includes(kind) ?? true))
 
 function render(s: unknown, size?: { w: number; h: number }, geo: DesktopGeometry = defaultGeometry(), palette = dark) {
   const v = validateSpec(s)
@@ -50,6 +54,10 @@ describe("bridge: the catalog entry", () => {
     expect(d.params.hangers).toMatchObject({ kind: "int", min: 0, max: 200 })
     expect(d.params.sag).toMatchObject({ min: 0, max: 1 })
     expect(d.params.towerHeight!.help).toContain("bar band")
+    // Kind-specific params say which kinds take them.
+    expect(d.params.sag).toMatchObject({ only: { param: "kind", is: ["suspension"] } })
+    expect(d.params.towerHeight).toMatchObject({ only: { param: "kind", is: ["suspension", "arch"] } })
+    expect(d.params.hangers).toMatchObject({ only: { param: "kind", is: ["suspension", "arch"] } })
     // The example is a valid spec that renders.
     render({ version: 1, layers: [d.example] })
   })
@@ -62,12 +70,45 @@ describe("bridge: the catalog entry", () => {
   })
 })
 
+describe("bridge: kind-specific params", () => {
+  it("refuses sag off a suspension bridge, and towerHeight and hangers on a viaduct, naming the kinds", () => {
+    const errs = (b: Record<string, unknown>) => {
+      const v = validateSpec(spec(b))
+      expect(v.spec, JSON.stringify(b)).toBeNull()
+      return v.errors.join(" ")
+    }
+    expect(errs({ kind: "arch", sag: 0.5 })).toContain("layers[0].sag: only for kind suspension (this layer's kind is \"arch\")")
+    expect(errs({ kind: "viaduct", sag: 0.5 })).toContain("layers[0].sag: only for kind suspension")
+    expect(errs({ kind: "viaduct", hangers: 10 })).toContain("layers[0].hangers: only for kind suspension or arch (this layer's kind is \"viaduct\")")
+    expect(errs({ kind: "viaduct", towerHeight: 100 })).toContain("layers[0].towerHeight: only for kind suspension or arch")
+    // Absent, kind is suspension: it takes all three.
+    expect(validateSpec(spec({ sag: 0.5, towerHeight: 100, hangers: 10 })).errors).toEqual([])
+    expect(validateSpec(spec({ kind: "arch", towerHeight: 100, hangers: 10 })).errors).toEqual([])
+  })
+
+  it("normalizes each kind with only its own params, and a defaults-only viaduct costs a finite amount", () => {
+    const layer = (kind: string) => validateSpec(spec({ kind })).spec!.layers[0]!
+    expect(layer("suspension")).toMatchObject({ sag: 0.85, towerHeight: 300, hangers: 48 })
+    expect(Object.keys(layer("arch"))).not.toContain("sag")
+    expect(layer("arch")).toMatchObject({ towerHeight: 300, hangers: 48 })
+    const via = validateSpec(spec({ kind: "viaduct" }))
+    expect(via.errors).toEqual([])
+    for (const k of ["sag", "towerHeight", "hangers"]) expect(Object.keys(via.spec!.layers[0]!), k).not.toContain(k)
+    expect(Number.isFinite(via.raster) && via.raster > 0).toBe(true)
+    expect(Number.isFinite(via.elements) && via.elements > 0).toBe(true)
+    const cost = BRIDGE.raster(via.spec!.layers[0]!)
+    expect(Number.isFinite(cost) && cost > 0).toBe(true)
+    // Its wall runs to the bottom: costed at least as a full-height fill.
+    expect(cost).toBeGreaterThanOrEqual(COST.fill * 2)
+  })
+})
+
 describe("bridge: rendering", () => {
   it("draws every kind, at every param's extremes, without an error or a non-number", () => {
     const extremes = [{}, { span: 40 }, { span: 4000 }, { hangers: 0 }, { hangers: 200 }, { sag: 0 }, { sag: 1 }, { lamps: "none" }, { glow: 0 }, { lampStep: 6 }, { towerHeight: 0 }, { towerHeight: 900 }, { deck: "horizon" }, { deck: 0.97 }, { deck: "bar" }, { deck: -0.5 }, { deck: 1.5 }, { x: -0.5 }, { x: 1.5 }]
     for (const kind of KINDS)
       for (const e of extremes) {
-        const r = render(spec({ kind, ...e }))
+        const r = render(spec({ kind, ...forKind(kind, e) }))
         expect(r.svg, `${kind} ${JSON.stringify(e)}`).not.toMatch(/NaN|Infinity|undefined/)
         expect(r.subjects).toHaveLength(1)
         expect(Number.isFinite(r.subjects[0]!.y) && Number.isFinite(r.subjects[0]!.half)).toBe(true)
@@ -122,7 +163,7 @@ describe("bridge: rendering", () => {
     for (const geo of [defaultGeometry(), defaultGeometry(1280, 800), { w: 1920, h: 1080, barBottom: 200 }])
       for (const kind of KINDS)
         for (const deck of ["bar", 0.2, { at: "horizon", d: -0.035 }, 0.97]) {
-          const r = render(spec({ kind, deck, towerHeight: 900, sag: 0 }), undefined, geo)
+          const r = render(spec({ kind, deck, ...forKind(kind, { towerHeight: 900, sag: 0 }) }), undefined, geo)
           const comp = r.comp
           const m = outputMap(makeCtx(comp, 1), { w: geo.w, h: geo.h })
           const ys = paths(body(r.svg)).map((p) => topY(p.d))
@@ -233,7 +274,7 @@ describe("bridge: keep-clear rules and composition anchors", () => {
   it("never trips the bar rule at its defaults, every kind and the tallest towers; a wider margin refuses it with the rule's sentence", () => {
     for (const kind of KINDS)
       for (const deck of ["bar", 0.2, "horizon"]) {
-        const v = validateSpec(spec({ kind, deck, towerHeight: 900 }))
+        const v = validateSpec(spec({ kind, deck, ...forKind(kind, { towerHeight: 900 }) }))
         expect(v.errors, `${kind} ${deck}`).toEqual([])
       }
     const wide = validateSpec(spec({ towerHeight: 900 }, { keepClear: { bar: true, margin: 0.1 } }))
@@ -247,6 +288,24 @@ describe("bridge: keep-clear rules and composition anchors", () => {
     const w = validateSpec(spec({ x: 0.1 })).warnings.join(" ")
     expect(w).toContain("the bridge layer at x 192")
     expect(w).toContain("covered by")
+  })
+
+  it("reports the half-width the renderer draws, as the keep-clear box does, for a deck at the subject's mirror", () => {
+    // The sun is the subject; the bridge's deck mirrors its height, and its
+    // tallest towers are clamped under the bar, so the deck moves its half-width.
+    const s = { version: 1, seed: 3, layers: [{ type: "sun", r: 40, y: 0.3 }, { type: "bridge", towerHeight: 900, deck: { mirror: "subject", scale: 1 } }] }
+    const v = validateSpec(s)
+    expect(v.errors).toEqual([])
+    const r = render(s)
+    const comp = r.comp
+    const box = layerBox(v.spec!.layers[1]!, comp, subjectPoint(v.spec!, comp))!
+    expect(r.subjects).toHaveLength(2)
+    expect(r.subjects[1]!.half).toBeCloseTo(box.half, 9)
+    expect(r.subjects[1]!.y).toBeCloseTo(box.cy, 9)
+    // Resolved without the subject (the canvas center), the deck would give another width.
+    const centered = layerBox(v.spec!.layers[1]!, comp, null)!
+    expect(Math.abs(centered.half - box.half)).toBeGreaterThan(1)
+    expect(subjectHalf(v.spec!.layers[1]!, comp, (y) => resolvePos(y, "y", comp, subjectPoint(v.spec!, comp)))).toBeCloseTo(box.half, 9)
   })
 
   it("is the subject a counterweight mirrors, and takes the new anchors", () => {
@@ -280,7 +339,7 @@ describe("bridge: cost and markup estimates", () => {
     for (const kind of KINDS)
       for (const v of variants)
         for (const size of [undefined, { w: 3840, h: 2160 }]) {
-          const r = render(spec({ kind, ...v }), size)
+          const r = render(spec({ kind, ...forKind(kind, v) }), size)
           expect(r.svg.length - 2000, `${kind} ${JSON.stringify(v)}`).toBeLessThanOrEqual(r.v.elements * BRIDGE.chars!)
         }
   })

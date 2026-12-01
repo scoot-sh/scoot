@@ -540,7 +540,8 @@ const FIXED = {
   bridge_arch: { version: 1, layers: [{ type: "bridge", kind: "arch", span: 1800, towerHeight: 900, hangers: 200, lampStep: 6, glow: 1, x: 0.5 }] },
   bridge_viaduct: { version: 1, layers: [{ type: "bridge", kind: "viaduct", span: 40, deck: 0.3, lampStep: 6, glow: 1 }] },
   bridge_max_w2: { version: 1, layers: [{ type: "bridge", span: 1200, towerHeight: 900, hangers: 200, lampStep: 6, glow: 1 }, W, W] },
-  bridge4_w: { version: 1, layers: [...rep(4, (i) => ({ type: "bridge", kind: ["suspension", "arch", "viaduct", "suspension"][i], deck: 0.3 + i * 0.15, span: 900, towerHeight: 900, hangers: 200, lampStep: 6, glow: 1 })), W] },
+  // A viaduct takes no towerHeight or hangers (refused: it draws neither).
+  bridge4_w: { version: 1, layers: [...rep(4, (i) => ({ type: "bridge", kind: ["suspension", "arch", "viaduct", "suspension"][i], deck: 0.3 + i * 0.15, span: 900, ...(i === 2 ? {} : { towerHeight: 900, hangers: 200 }), lampStep: 6, glow: 1 })), W] },
   bridge_harbor: {
     version: 1,
     horizon: 0.7,

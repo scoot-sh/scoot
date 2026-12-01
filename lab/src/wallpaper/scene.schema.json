@@ -11158,21 +11158,21 @@
                 "maximum": 4000
               },
               "towerHeight": {
-                "description": "suspension: the towers above the deck (at least 24); arch: the crown above the deck (0 = a deck arch under the road); viaduct: unused. Clamped so no tower or crown comes within 24 px of the bar band",
+                "description": "suspension: the towers above the deck (at least 24); arch: the crown above the deck (0 = a deck arch under the road). Clamped so no tower top or crown rises above the bar band's bottom plus max(24, 0.03 of the height) plus 5 px (only when kind is suspension or arch)",
                 "default": 300,
                 "type": "number",
                 "minimum": 0,
                 "maximum": 900
               },
               "sag": {
-                "description": "suspension only: how far the main cable dips toward the deck at mid-span (0 straight between the tower tops, 1 down to the deck)",
+                "description": "how far the main cable dips toward the deck at mid-span: 0 straight between the tower tops, 1 down to the deck (only when kind is suspension)",
                 "default": 0.85,
                 "type": "number",
                 "minimum": 0,
                 "maximum": 1
               },
               "hangers": {
-                "description": "vertical hangers over the main span (suspension; its side spans keep the same spacing) or the arch (hangers above the deck, spandrel posts below); viaduct: unused",
+                "description": "vertical hangers over a suspension bridge's main span (its side spans keep the same spacing), or over the arch: hangers above the deck, spandrel posts below (only when kind is suspension or arch)",
                 "default": 48,
                 "type": "integer",
                 "minimum": 0,
@@ -11367,7 +11367,43 @@
                 "minimum": 0,
                 "maximum": 1
               }
-            }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "suspension",
+                        "arch"
+                      ]
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "towerHeight": false,
+                    "hangers": false
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "suspension"
+                      ]
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "sag": false
+                  }
+                }
+              }
+            ]
           },
           {
             "type": "object",

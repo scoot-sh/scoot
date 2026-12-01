@@ -230,7 +230,7 @@ export function renderSpec(
           bodyChars += svg.length
           outputs.push(svg)
         }
-        if (isSubject(prim, layer)) subjects.push({ layer: i, type: layer.type, x: env.x(layer.x ?? "focus"), y: subjectY(layer, env, lines), half: subjectHalf(layer, comp) })
+        if (isSubject(prim, layer)) subjects.push({ layer: i, type: layer.type, x: env.x(layer.x ?? "focus"), y: subjectY(layer, env, lines), half: subjectHalf(layer, comp, env.y) })
       } catch (e) {
         errors.push(`layers[${i}] (${layer.type}): ${(e as Error)?.message ?? String(e)}`)
       }

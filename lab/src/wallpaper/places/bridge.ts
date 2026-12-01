@@ -30,7 +30,7 @@
 // BAR_CLEAR, whichever is more, plus the beacons' reach; so a bridge never
 // trips the rule at its defaults (bridgeBox gives the rule its box).
 
-import type { Env, ParamDef, Params, Primitive } from "../catalog.ts"
+import type { Env, ParamDef, Params, Primitive, When } from "../catalog.ts"
 import { COST, blurBox, box, crossings } from "../cost.ts"
 import { f, rng, type Composition, type Ctx, type Pt } from "../svg.ts"
 import { catenary, catenaryAt, catenaryPath } from "./catenary.ts"
@@ -191,6 +191,9 @@ class Pen {
 
 // --- the primitive ----------------------------------------------------------------
 
+/** The kinds with towers or a crown, and hangers: a viaduct has neither. */
+const SPANNED: When = { param: "kind", is: ["suspension", "arch"] }
+
 export const BRIDGE: Primitive = {
   type: "bridge",
   chars: 600,
@@ -202,9 +205,10 @@ export const BRIDGE: Primitive = {
     x: { kind: "pos", axis: "x", default: "focus", help: "suspension: the main tower (the second stands `span` away, toward the wider side of the canvas); arch: the crown; viaduct: the middle of one arch" },
     deck: { kind: "pos", axis: "y", default: { at: "horizon", d: -0.035 }, help: "the road deck's height (its ends; the deck rises a little over a suspension or arch span). The default stands it just above the horizon, on a water line there; never inside the bar band" },
     span: num(40, 4000, 760, "suspension: between the two towers; arch: between its springings; viaduct: each arch's width, px. Wider than the canvas runs the far tower off it"),
-    towerHeight: num(0, 900, 300, "suspension: the towers above the deck (at least 24); arch: the crown above the deck (0 = a deck arch under the road); viaduct: unused. Clamped so no tower or crown comes within 24 px of the bar band"),
-    sag: num(0, 1, 0.85, "suspension only: how far the main cable dips toward the deck at mid-span (0 straight between the tower tops, 1 down to the deck)"),
-    hangers: int(0, 200, 48, "vertical hangers over the main span (suspension; its side spans keep the same spacing) or the arch (hangers above the deck, spandrel posts below); viaduct: unused"),
+    // Refused on a kind that does not draw them, where they would silently do nothing.
+    towerHeight: { ...num(0, 900, 300, "suspension: the towers above the deck (at least 24); arch: the crown above the deck (0 = a deck arch under the road). Clamped so no tower top or crown rises above the bar band's bottom plus max(24, 0.03 of the height) plus 5 px"), only: SPANNED },
+    sag: { ...num(0, 1, 0.85, "how far the main cable dips toward the deck at mid-span: 0 straight between the tower tops, 1 down to the deck"), only: { param: "kind", is: ["suspension"] } },
+    hangers: { ...int(0, 200, 48, "vertical hangers over a suspension bridge's main span (its side spans keep the same spacing), or over the arch: hangers above the deck, spandrel posts below"), only: SPANNED },
     color: { kind: "color", default: "near", help: "silhouette: towers, deck, piers, cables and hangers" },
     lamps: { kind: "color", default: "glow", optional: true, help: "deck lamps and tower beacons, or none" },
     lampStep: num(6, 200, 26, "spacing of the deck lamps, px"),
@@ -215,7 +219,8 @@ export const BRIDGE: Primitive = {
   elements: (p) => 24 + 0.1 * (hangerCount(p) + lampCount(p) + pierCount(p)),
   raster: (p) => {
     const span = N(p.span)
-    const tall = Math.min(1080, N(p.towerHeight) + MAX_CAMBER + 40)
+    // A viaduct has no towerHeight (only: SPANNED): its wall reaches the bottom.
+    const tall = p.kind === "viaduct" ? 1080 : Math.min(1080, N(p.towerHeight) + MAX_CAMBER + 40)
     // The silhouette (deck band, towers, piers and the viaduct's wall down
     // to the bottom: costed as the whole width over the full height), the
     // hangers and the cables, the lamps, and the halo's blur over its band.

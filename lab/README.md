@@ -1225,7 +1225,9 @@ a `glow` at the horizon before the ridges it stands on.
   arch `span` wide, its crown `towerHeight` above the deck, with hangers
   where the rib is above the road and spandrel posts where it is below;
   `towerHeight: 0` is a deck arch) or `viaduct` (a flat deck on a wall of
-  round arches, each `span` wide, one centered on `x`).
+  round arches, each `span` wide, one centered on `x`). `sag` is refused
+  on any kind but `suspension`, and `towerHeight` and `hangers` on a
+  `viaduct`, where they would draw nothing.
 - The deck runs edge to edge at `deck` (default just above the horizon) and
   rises a little over a suspension or arch span. Piers, tower feet and the
   viaduct's wall run to the bottom, so put `water` after the bridge: it

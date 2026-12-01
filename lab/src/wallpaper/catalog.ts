@@ -951,6 +951,13 @@ function mixHex(a: string, b: string, t: number): string {
 
 export const PRIMITIVE_BY_TYPE: ReadonlyMap<string, Primitive> = new Map(CATALOG.map((p) => [p.type, p]))
 
+/**
+ * The focal-subject primitives, as messages name them: "sun, crescent, ...,
+ * bridge". The shader is one only with program grooves, so each message
+ * names it after the list.
+ */
+export const SUBJECT_TYPES = CATALOG.filter((p) => p.subject && p.type !== "shader").map((p) => p.type).join(", ")
+
 /** Whether a layer is a focal subject: its primitive's flag, or its rule for that layer (a tower is not). */
 export function isSubject(prim: Primitive | undefined, layer: Params): boolean {
   if (!prim) return false

@@ -14,7 +14,7 @@
 // raster itself (scene/raster.ts) and refuses a scene that passes a hard
 // ceiling.
 
-import { CATALOG, CHARS_PER_ELEMENT, holds, PRIMITIVE_BY_TYPE, type ParamDef, type Params } from "./catalog.ts"
+import { CATALOG, CHARS_PER_ELEMENT, holds, PRIMITIVE_BY_TYPE, SUBJECT_TYPES, type ParamDef, type Params } from "./catalog.ts"
 import { legacySceneHash, sceneHash } from "./grain.ts"
 import { ROLES, type ColorRef, type Role } from "./palette.ts"
 import { clip } from "../clip.ts"
@@ -33,9 +33,6 @@ import { describeProps, SCENE3D_LIMITS } from "./gl/scene3d/layer.ts"
 import { propCounts, propLayout } from "./gl/scene3d/props/index.ts"
 
 export { COST }
-
-/** The focal-subject primitives, as messages name them: "sun, crescent, ... or bridge". */
-const SUBJECT_TYPES = CATALOG.filter((p) => p.subject && p.type !== "shader").map((p) => p.type).join(", ")
 
 /** Own properties only: `params.toString` is not a param. */
 const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k)

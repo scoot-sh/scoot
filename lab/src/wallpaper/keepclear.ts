@@ -61,10 +61,12 @@ const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0)
 /**
  * Half the width of a subject's body, design px (halos and glows left out):
  * what the critique samples. `comp` places a subject whose body depends on
- * the composition (a bridge's towers are clamped under the bar).
+ * the composition (a bridge's towers are clamped under the bar), and `y`
+ * resolves a y position there as the renderer does (a mirror, a named
+ * anchor), so the half-width matches the body it draws.
  */
-export function subjectHalf(layer: Params, comp: Composition): number {
-  if (layer.type === "bridge") return bridgeSubject(layer, comp, (v) => resolvePos(v, "y", comp, null)).half
+export function subjectHalf(layer: Params, comp: Composition, y: (v: unknown) => number): number {
+  if (layer.type === "bridge") return bridgeSubject(layer, comp, y).half
   // A shader is a subject only as the grooves disc (isSubject), whose r is its radius.
   if (layer.type === "sun" || layer.type === "crescent" || layer.type === "shader") return n(layer.r)
   if (layer.type === "peak") return n(layer.width) / 2
@@ -89,7 +91,7 @@ export type NamedPoints = ReadonlyMap<string, [number, number]>
 export function layerBox(layer: Params, comp: Composition, subject: { x: number; y: number } | null = null, named?: NamedPoints): LayerBox | null {
   const x = (v: unknown) => resolvePos(v, "x", comp, subject, named)
   const y = (v: unknown) => resolvePos(v, "y", comp, subject, named)
-  const box = (cx: number, cy: number, hw: number, up: number, down: number, half = subjectHalf(layer, comp)): LayerBox => ({ x0: cx - hw, x1: cx + hw, y0: cy - up, y1: cy + down, cx, cy, half })
+  const box = (cx: number, cy: number, hw: number, up: number, down: number, half = subjectHalf(layer, comp, y)): LayerBox => ({ x0: cx - hw, x1: cx + hw, y0: cy - up, y1: cy + down, cx, cy, half })
   switch (layer.type) {
     case "sun":
     case "crescent": {
@@ -125,7 +127,7 @@ export function layerBox(layer: Params, comp: Composition, subject: { x: number;
       // (76 px to its dome's top; its faint beam is soft, not crisp) less.
       if (layer.on === "y") return box(cx, y(layer.y) - 40 * s, 120 * s, 150 * s, 40 * s)
       // On land: no height until the land is drawn; the horizon stands in for the window check.
-      return { x0: cx - 120 * s, x1: cx + 120 * s, y0: null, y1: null, cx, cy: comp.horizon, half: subjectHalf(layer, comp) }
+      return { x0: cx - 120 * s, x1: cx + 120 * s, y0: null, y1: null, cx, cy: comp.horizon, half: subjectHalf(layer, comp, y) }
     }
     case "skyline": {
       // The full width, from its tallest possible point down to its shore;
