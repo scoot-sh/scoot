@@ -1,0 +1,430 @@
+//! The locker's state and everything that changes it: the lock's phase,
+//! the outputs and their surfaces, the field, the attempt policy and the
+//! worker's results. The Wayland `Dispatch` impls (`dispatch.rs`) and the
+//! poll loop (`mod.rs`) call in here; nothing here blocks.
+
+use std::path::PathBuf;
+use std::time::Instant;
+
+use scoot_rt::tz::tzif::Tz;
+use scootui::entry::PasswordEntry;
+use scootui::text::Text;
+use wayland_client::protocol::wl_compositor::WlCompositor;
+use wayland_client::protocol::wl_keyboard::WlKeyboard;
+use wayland_client::protocol::wl_output::WlOutput;
+use wayland_client::protocol::wl_seat::WlSeat;
+use wayland_client::protocol::wl_shm::WlShm;
+use wayland_client::protocol::wl_surface::WlSurface;
+use wayland_client::{Proxy, QueueHandle};
+use wayland_protocols::ext::session_lock::v1::client::ext_session_lock_manager_v1::ExtSessionLockManagerV1;
+use wayland_protocols::ext::session_lock::v1::client::ext_session_lock_v1::ExtSessionLockV1;
+
+use super::output::{FrameInputs, LockSurface, Output};
+use crate::auth::policy::{Policy, UiState};
+use crate::auth::worker::{Event, Gone, SubmitError, Worker};
+use crate::auth::{Authenticated, Note};
+use crate::backdrop;
+use crate::clock::ClockText;
+use crate::input::{Input, KeyAction};
+use crate::layout::Side;
+use crate::look::Look;
+use crate::view::CardContent;
+
+/// Exit codes.
+pub mod exit {
+    /// Unlocked after a successful authentication.
+    pub const UNLOCKED: i32 = 0;
+    /// Could not lock, or had to stop while locked (the session stays
+    /// locked then: the compositor shows its abandoned-lock screen and
+    /// accepts a new locker).
+    pub const ERROR: i32 = 1;
+    /// Bad command line.
+    pub const USAGE: i32 = 2;
+    /// The compositor refused the lock: another locker holds it.
+    pub const REFUSED: i32 = 3;
+}
+
+/// Where the lock stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    /// Asked for, not yet confirmed.
+    Requested,
+    /// `locked` arrived: every output is blanked by the compositor.
+    Locked,
+    /// Unlocked by us, or ended: nothing more to do.
+    Done,
+}
+
+/// What the screen draws from (look, font, clock, the user's name, the
+/// status message).
+pub struct Ui {
+    pub look: Look,
+    pub text: Option<Text>,
+    pub clock: ClockText,
+    pub tz: Tz,
+    pub name: String,
+    pub message: Option<String>,
+    /// scootbg's lockscreen directory, when there is a runtime dir.
+    pub backdrops: Option<PathBuf>,
+}
+
+/// The whole locker.
+pub struct App {
+    pub qh: QueueHandle<App>,
+    pub compositor: Option<WlCompositor>,
+    pub shm: Option<WlShm>,
+    pub manager: Option<ExtSessionLockManagerV1>,
+    pub seat: Option<WlSeat>,
+    pub keyboard: Option<WlKeyboard>,
+    pub lock: Option<ExtSessionLock>,
+    pub phase: Phase,
+    pub outputs: Vec<Output>,
+    /// The output whose lock surface has the keyboard.
+    pub focus: Option<u32>,
+    pub entry: PasswordEntry<'static>,
+    /// How many characters were in the field at the last Enter: the dots
+    /// a running check shows (the field itself is wiped at once).
+    pub submitted_chars: usize,
+    pub input: Input,
+    pub policy: Policy,
+    pub worker: Worker,
+    pub ui: Ui,
+    /// Set when the loop should stop, with the process's exit code.
+    pub exit: Option<i32>,
+}
+
+/// The lock object, plus whether it has been destroyed.
+pub struct ExtSessionLock {
+    pub proxy: ExtSessionLockV1,
+}
+
+impl App {
+    /// A fresh output: tracked, and covered at once if the lock exists.
+    pub fn add_output(&mut self, global: u32, wl_output: WlOutput) {
+        let mut output = Output {
+            global,
+            wl_output,
+            name: None,
+            scale: 1,
+            lock: None,
+        };
+        self.cover(&mut output);
+        self.outputs.push(output);
+    }
+
+    /// Give `output` its lock surface, if the lock exists and it has none.
+    fn cover(&self, output: &mut Output) {
+        if output.lock.is_some() || self.phase == Phase::Done {
+            return;
+        }
+        let (Some(lock), Some(compositor)) = (self.lock.as_ref(), self.compositor.as_ref()) else {
+            return;
+        };
+        let surface = compositor.create_surface(&self.qh, output.global);
+        let role =
+            lock.proxy
+                .get_lock_surface(&surface, &output.wl_output, &self.qh, output.global);
+        output.lock = Some(LockSurface::new(surface, role));
+    }
+
+    /// Cover every output that has no lock surface yet (after the lock
+    /// request goes out).
+    pub fn cover_all(&mut self) {
+        let mut outputs = std::mem::take(&mut self.outputs);
+        for output in &mut outputs {
+            self.cover(output);
+        }
+        self.outputs = outputs;
+    }
+
+    /// The output's global went away: its surface goes with it.
+    pub fn remove_output(&mut self, global: u32) {
+        let Some(at) = self.outputs.iter().position(|o| o.global == global) else {
+            return;
+        };
+        let output = self.outputs.swap_remove(at);
+        if let Some(lock) = output.lock {
+            lock.destroy();
+        }
+        if output.wl_output.version() >= 3 {
+            output.wl_output.release();
+        }
+        if self.focus == Some(global) {
+            self.focus = None;
+        }
+        // The card may move to another output now.
+        self.dirty_card();
+    }
+
+    pub fn output_mut(&mut self, global: u32) -> Option<&mut Output> {
+        self.outputs.iter_mut().find(|o| o.global == global)
+    }
+
+    /// The output that shows the card: the keyboard's, else the first
+    /// one with a configured lock surface.
+    pub fn card_output(&self) -> Option<u32> {
+        self.focus
+            .filter(|g| self.outputs.iter().any(|o| o.global == *g))
+            .or_else(|| {
+                self.outputs
+                    .iter()
+                    .find(|o| o.lock.as_ref().is_some_and(LockSurface::is_configured))
+                    .map(|o| o.global)
+            })
+    }
+
+    /// The card's content changed: repaint it wherever it is.
+    pub fn dirty_card(&mut self) {
+        for output in &mut self.outputs {
+            if let Some(lock) = output.lock.as_mut() {
+                lock.repaint.card = true;
+            }
+        }
+    }
+
+    /// The clock's minute changed.
+    pub fn dirty_clock(&mut self) {
+        for output in &mut self.outputs {
+            if let Some(lock) = output.lock.as_mut() {
+                lock.repaint.clock = true;
+            }
+        }
+    }
+
+    /// Keyboard focus entered `surface`.
+    pub fn focus_surface(&mut self, surface: &WlSurface) {
+        let global = self
+            .outputs
+            .iter()
+            .find(|o| o.lock.as_ref().is_some_and(|l| &l.surface == surface))
+            .map(|o| o.global);
+        if global.is_some() && global != self.focus {
+            self.focus = global;
+            self.dirty_card();
+        }
+    }
+
+    /// The compositor confirmed the lock.
+    pub fn locked(&mut self) {
+        if self.phase == Phase::Requested {
+            self.phase = Phase::Locked;
+            self.policy.locked();
+            self.dirty_card();
+        }
+    }
+
+    /// `finished`: the compositor refused the lock (before `locked`) or
+    /// ended it (after). Never an unlock by us: nothing is unlocked here.
+    pub fn finished(&mut self) {
+        let code = match self.phase {
+            Phase::Requested => {
+                scoot_rt::print::warn(format_args!(
+                    "scootlock: the compositor refused the lock (another locker holds it)"
+                ));
+                exit::REFUSED
+            }
+            Phase::Locked => {
+                scoot_rt::print::warn(format_args!("scootlock: the compositor ended the lock"));
+                exit::ERROR
+            }
+            Phase::Done => return,
+        };
+        self.phase = Phase::Done;
+        if let Some(lock) = self.lock.take() {
+            lock.proxy.destroy();
+        }
+        self.exit = Some(code);
+    }
+
+    /// One keyboard event.
+    pub fn key_event(&mut self, event: wayland_client::protocol::wl_keyboard::Event) {
+        let accepts = self.policy.accepts_typing();
+        let action = self.input.on_event(event, &mut self.entry, accepts);
+        self.key_action(action);
+    }
+
+    /// The repeat timer fired.
+    pub fn key_repeat(&mut self) {
+        let accepts = self.policy.accepts_typing();
+        let action = self.input.on_repeat(&mut self.entry, accepts);
+        self.key_action(action);
+    }
+
+    fn key_action(&mut self, action: KeyAction) {
+        match action {
+            KeyAction::Submit => self.submit(Instant::now()),
+            KeyAction::Cancel | KeyAction::Edited => {
+                // The first key after a failure returns to typing; a
+                // lockout's message stays until it ends.
+                if !matches!(
+                    self.policy.ui_state(Instant::now(), true),
+                    UiState::Lockout { .. }
+                ) {
+                    self.ui.message = None;
+                }
+                self.dirty_card();
+            }
+            KeyAction::Indicators => self.dirty_card(),
+            KeyAction::Ignored => {}
+        }
+    }
+
+    /// Enter: hand the field to the worker, if the policy allows a check
+    /// now. The field is wiped whatever happens.
+    fn submit(&mut self, now: Instant) {
+        if self.phase != Phase::Locked || !self.policy.may_submit(now, self.entry.is_empty()) {
+            return;
+        }
+        let result = self.worker.submit(self.entry.secret_bytes());
+        self.submitted_chars = self.entry.char_len();
+        self.entry.clear();
+        match result {
+            Ok(()) => {
+                self.policy.submitted(now);
+                self.ui.message = None;
+            }
+            Err(SubmitError::Busy | SubmitError::TooLong) => {}
+            Err(SubmitError::Gone) => self.worker_gone(),
+        }
+        self.dirty_card();
+    }
+
+    /// The worker's eventfd is readable.
+    pub fn worker_ready(&mut self) {
+        let mut done = None;
+        let mut notes: Option<Note> = None;
+        let polled = self.worker.poll(|event| match event {
+            Event::Note(note) => notes = Some(note),
+            Event::Done(result) => done = Some(result),
+        });
+        if let Some(note) = notes {
+            self.ui.message = Some(note.text);
+            self.dirty_card();
+        }
+        if let Some(result) = done {
+            match result {
+                Ok(proof) => self.unlock(proof),
+                Err(rejection) => {
+                    self.policy
+                        .rejected(Instant::now(), rejection.wrong_password);
+                    self.ui.message = (!rejection.message.is_empty()).then_some(rejection.message);
+                    self.dirty_card();
+                }
+            }
+        }
+        if polled == Err(Gone) && self.exit.is_none() {
+            self.worker_gone();
+        }
+    }
+
+    /// The worker can never answer again: stop, leaving the session
+    /// locked for a new locker to take over.
+    fn worker_gone(&mut self) {
+        scoot_rt::print::warn(format_args!(
+            "scootlock: the authentication thread is gone; exiting with the session still \
+             locked (run a locker again to unlock)"
+        ));
+        self.exit = Some(exit::ERROR);
+    }
+
+    /// End the lock. The only call to `unlock_and_destroy` in scootlock,
+    /// and it takes the proof only a successful check produces.
+    fn unlock(&mut self, proof: Authenticated) {
+        // `unlock_and_destroy` before `locked` is a protocol error, and
+        // no check can start before `locked` (`submit`): this cannot be
+        // reached otherwise, and refusing here keeps the session locked.
+        if self.phase != Phase::Locked {
+            return;
+        }
+        let Some(lock) = self.lock.take() else {
+            return;
+        };
+        // The proof is spent here: taking it by value is the point.
+        let _spent: Authenticated = proof;
+        lock.proxy.unlock_and_destroy();
+        self.phase = Phase::Done;
+        self.exit = Some(exit::UNLOCKED);
+    }
+
+    /// Draw whatever each output is owed.
+    pub fn present_all(&mut self) {
+        let Some(shm) = self.shm.clone() else {
+            return;
+        };
+        let card_global = self.card_output();
+        let now = Instant::now();
+        let state = self.policy.ui_state(now, self.entry.is_empty());
+        // While a check runs the field is already wiped; its dots stay
+        // as they were at Enter.
+        let typed = if matches!(state, UiState::Checking { .. }) {
+            self.submitted_chars
+        } else {
+            self.entry.char_len()
+        };
+        let caps_lock = self.input.caps_lock();
+        let Ui {
+            look,
+            text,
+            clock,
+            name,
+            message,
+            backdrops,
+            ..
+        } = &mut self.ui;
+        let layout = self.input.layout_name().map(crate::view::short_layout);
+        for output in &mut self.outputs {
+            let Some(lock) = output.lock.as_mut() else {
+                continue;
+            };
+            // The backdrop picture is read only for a rebuild, and dropped
+            // after it.
+            let picture = if lock.needs_rebuild(output.scale) {
+                picture_for(backdrops.as_deref(), output.name.as_deref())
+            } else {
+                None
+            };
+            let card = (card_global == Some(output.global)).then_some(CardContent {
+                name,
+                typed,
+                state,
+                message: message.as_deref(),
+                caps_lock,
+                layout,
+            });
+            let mut inputs = FrameInputs {
+                look,
+                side: Side::Left,
+                text: text.as_mut(),
+                picture: picture.as_ref(),
+                clock,
+                card,
+            };
+            lock.present(output.scale, &mut inputs, &shm, &self.qh, output.global);
+        }
+    }
+}
+
+/// The backdrop picture scootbg made for the output named `name`, if
+/// there is one that passes every check.
+fn picture_for(dir: Option<&std::path::Path>, name: Option<&str>) -> Option<backdrop::Picture> {
+    let (dir, name) = (dir?, name?);
+    let entries = match backdrop::read_index(dir) {
+        Ok(entries) => entries,
+        Err(error) => {
+            scoot_rt::print::warn(format_args!(
+                "scootlock: the backdrop index: {error}; using the look's color"
+            ));
+            return None;
+        }
+    };
+    let entry = entries.into_iter().find(|e| e.output == name)?;
+    match backdrop::load_picture(&entry.file) {
+        Ok(picture) => Some(picture),
+        Err(error) => {
+            scoot_rt::print::warn(format_args!(
+                "scootlock: the backdrop for {name}: {error}; using the look's color"
+            ));
+            None
+        }
+    }
+}
