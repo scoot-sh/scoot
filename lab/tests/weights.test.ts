@@ -73,6 +73,14 @@ describe("font weights", () => {
     expect(own.look!.fonts["ui-weight"]).toBe(500)
   })
 
+  it("the window switcher draws at the launcher's weight, natively and here", () => {
+    const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8")
+    // scootlaunch --switcher loads its faces at the look's font-weight, as the panel does.
+    expect(read("../../crates/scootlaunch/src/switcher.rs")).toMatch(/body: look\.font_weight,/)
+    expect(read("../../crates/scootlaunch/src/panel.rs")).toMatch(/body: look\.font_weight,/)
+    expect(read("../src/scene/Switcher.vue")).toMatch(/fontWeight: String\(l\.fontWeight\)/)
+  })
+
   it("refuses a weight out of range or fractional", () => {
     for (const bad of ["ui-weight = 50", "ui-weight = 950", "ui-weight = 500.5"]) {
       const { look, errors } = importLook(minimal.replace("size = 10", `size = 10\n${bad}`))

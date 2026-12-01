@@ -72,6 +72,9 @@ const panel = computed(() => {
     borderRadius: `${l.radius}px`,
     fontFamily: `${l.font === t.value.r.fonts.ui ? "var(--font-ui)" : `"${l.font}", var(--font-ui)`}`,
     fontSize: `${l.fontSize}px`,
+    // scootlaunch's `font-weight` (fonts.ui-weight), as on the launcher
+    // panel: the title, the workspace number and the tile letter draw at it.
+    fontWeight: String(l.fontWeight),
     color: l.colors.foreground,
     ...surfaceStyle(t.value, {
       fill: l.colors.surface,
