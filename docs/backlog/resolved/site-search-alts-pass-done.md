@@ -60,7 +60,7 @@ Re-run `pnpm verify` and Lighthouse after.
 New search infrastructure or a new JS dependency — Pagefind ships
 with Starlight; lightweight is a product value.
 
-## Resolution (2026-12-01)
+## Resolution (2026-12-01, PR #1026)
 
 Part 1: the built site driven with Playwright through Starlight's search
 dialog at 1440x900 and on an iPhone 13 profile. Before, `looks` ranked the

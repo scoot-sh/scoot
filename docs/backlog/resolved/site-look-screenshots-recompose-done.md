@@ -43,7 +43,7 @@ file list changes.
 
 Changing any look's composition; the lab previews (already posted on #1015).
 
-## Resolution (2026-12-01)
+## Resolution (2026-12-01, PR #1026)
 
 Re-shot the six files with `scripts/look-preview-shot.sh`, which records the
 rig the originals came from (it was never committed): headless scoot at
