@@ -9,7 +9,8 @@ blocked: null
 # Lab: export re-raster at 1280x800, wallpaperBytes slot, bundle-gate edge cases
 
 Filed 2026-12-01 from the reviews of PR #1025 (the lab at `/lab/`, which
-adds the export width and `lab/scripts/check-bundle.mjs`). Serves
+adds the export width and `lab/scripts/check-bundle.mjs`; items 1 and 3
+apply once it merges). Serves
 **daily-drive**: the hosted lab is where people design looks, and its export
 should not refuse a scene or ship the wrong wallpaper.
 
