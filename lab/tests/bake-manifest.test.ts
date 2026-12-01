@@ -18,6 +18,7 @@ import { sceneHash } from "../src/wallpaper/grain"
 import { derivePalette } from "../src/wallpaper/palette"
 import { defaultGeometry, renderSpec } from "../src/wallpaper/render"
 import { LIMITS, validateSpec } from "../src/wallpaper/spec"
+import { registerFixtureStages } from "./chain/fixture-stages"
 
 type Json = Record<string, unknown>
 const require = createRequire(import.meta.url)
@@ -167,6 +168,23 @@ describe("the source fingerprint's code hashes", () => {
     expect(fromRoot).toMatch(/^[0-9a-f]{16}$/)
     expect(at(resolve(__dirname, ".."))).toBe(fromRoot)
     expect(at(resolve(__dirname, "../scripts"))).toBe(fromRoot)
+  }, 60_000)
+  it("fingerprint a styled scene's chain: its job in the SVG hash, and the page bundle that runs it", async () => {
+    const off = registerFixtureStages()
+    try {
+      const palette = bake.paletteOf(derivePalette, parse(readFileSync(join(LOOKS, "afterglow", "look.toml"), "utf8")))
+      const scene = { version: 1, seed: 5, grain: 0, layers: [{ type: "sky" }] }
+      const source = (style?: unknown[]) => bake.sourceOf({ renderSpec, defaultGeometry, jobKey }, validateSpec(style ? { ...scene, style } : scene).spec!, palette, { w: 1920, h: 1080 })
+      const plain = await source()
+      const styled = await source([{ type: "invert" }])
+      expect(plain.gl).toBeNull()
+      expect(styled.gl).toMatch(/^[0-9a-f]{16}$/)
+      expect(styled.svg).not.toBe(plain.svg)
+      expect((await source([{ type: "invert", amount: 0.5 }])).svg).not.toBe(styled.svg)
+      expect(await source([])).toEqual(plain)
+    } finally {
+      off()
+    }
   }, 60_000)
 })
 

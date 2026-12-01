@@ -62,7 +62,7 @@ describe("a stage's params", () => {
     expect(styled([{ type: "invert", region: { top: { at: "thirds.tl", d: 0.05 }, bottom: "golden.r" } }]).errors).toEqual([])
     expect(styled([{ type: "invert", region: { top: "middle" } }]).errors[0]).toMatch(/^style\[0\]\.region\.top: must be a number, one of focus, horizon, bar, open,/)
     // A mirrored edge needs a subject, as a layer's counterweight does.
-    expect(styled([{ type: "invert", region: { top: { mirror: "subject" } } }]).errors).toEqual(["style[0].region.top: mirrors the subject, but the scene has none (sun, crescent, peak, spires, building or emblem)"])
+    expect(styled([{ type: "invert", region: { top: { mirror: "subject" } } }]).errors).toEqual(["style[0].region.top: mirrors the subject, but the scene has none (sun, crescent, peak, spires, building, emblem, or a shader with program grooves)"])
     expect(styled([{ type: "invert", region: { bottom: { mirror: "subject", scale: 0.5 } } }], { layers: [{ type: "sky" }, { type: "sun", x: "focus", y: 0.3 }] }).errors).toEqual([])
     expect(styled([{ type: "invert", region: { left: 0 } }]).errors).toEqual(["style[0].region.left: unknown key (allowed: top, bottom, feather)"])
     expect(styled([{ type: "invert", region: { feather: 500 } }]).errors).toEqual(["style[0].region.feather: must be 0 to 400"])
@@ -210,31 +210,38 @@ describe("hashes", () => {
     expect(styled([]).spec).not.toHaveProperty("style")
     expect(specHash({ ...base, style: [] })).toBe(specHash(base))
   })
-  it("keeps every shipped look's and library scene's hash (as on main without the chain; ember-range and alpenglow as #1031 left them; side-b and the terrain shapes as #1047 and #1054 added them)", () => {
+  it("keeps every shipped look's and library scene's hash (main's values, computed without the chain)", () => {
     const main: Record<string, string> = {
-      "looks/afterglow": "6941e240",
-      "looks/frostline": "3eb7482c",
-      "looks/graphite": "0679eace",
-      "looks/hearth": "c778ae4f",
-      "looks/linen": "733f280b",
-      "looks/matte-ink": "aa4b445a",
-      "looks/nocturne": "6111c830",
-      "looks/sumi": "5f0b9907",
-      "lab/src/scenes/ember-range": "09d95afc",
-      "lab/src/scenes/alpenglow": "b4d0ab9b",
-      "lab/src/scenes/gridline": "53006c61",
-      "lab/src/scenes/silk": "528d7842",
-      "lab/src/scenes/duotone-range": "bc18d376",
-      "lab/src/scenes/engraving": "7fb6845b",
-      "lab/src/scenes/flat-planet": "aa1cbcc9",
-      "lab/src/scenes/ink-range": "123bafa5",
-      "lab/src/scenes/pixel-dusk": "1a760c6f",
-      "lab/src/scenes/pixel-planet": "55491ce2",
-      // #1047 and #1054 (main's values).
-      "lab/src/scenes/side-b": "80699f5f",
-      "lab/src/scenes/dune-sea": "8e87a2ec",
-      "lab/src/scenes/mesa-dusk": "db6e36d7",
-      "lab/src/scenes/snowfield": "7f897d9d",
+      "looks/afterglow": "d90de9b2",
+      "looks/frostline": "e759e2f4",
+      "looks/graphite": "b9569ba0",
+      "looks/hearth": "cd92e50d",
+      "looks/linen": "8de1f559",
+      "looks/matte-ink": "f80c93f8",
+      "looks/nocturne": "06f13945",
+      "looks/sumi": "d8bfce65",
+      "lab/src/scenes/alpenglow": "a35713f1",
+      "lab/src/scenes/city-alpine": "087838fd",
+      "lab/src/scenes/city-desert": "122a56df",
+      "lab/src/scenes/city-rain": "0df9994a",
+      "lab/src/scenes/city-riverside": "86263daa",
+      "lab/src/scenes/dune-sea": "4d749592",
+      "lab/src/scenes/duotone-range": "8a952522",
+      "lab/src/scenes/ember-range": "c072e4dc",
+      "lab/src/scenes/engraving": "791c6bed",
+      "lab/src/scenes/flat-planet": "8e88e30f",
+      "lab/src/scenes/gridline": "9f3d4ca7",
+      "lab/src/scenes/harbor": "fa9c28f8",
+      "lab/src/scenes/ink-range": "726eb0f1",
+      "lab/src/scenes/mesa-dusk": "6566e915",
+      "lab/src/scenes/night-desk": "b271f619",
+      "lab/src/scenes/observatory": "55e433a7",
+      "lab/src/scenes/pixel-dusk": "dc66d3ff",
+      "lab/src/scenes/pixel-planet": "0d5426bc",
+      "lab/src/scenes/side-a": "84bdcdd0",
+      "lab/src/scenes/side-b": "12c3f1c3",
+      "lab/src/scenes/silk": "cfc6caf0",
+      "lab/src/scenes/snowfield": "e7826b95",
     }
     for (const [at, hash] of Object.entries(main)) {
       const file = at.startsWith("looks/") ? resolve(__dirname, "../..", at, "wallpaper.scene.json") : resolve(__dirname, "../..", `${at}.scene.json`)

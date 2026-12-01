@@ -100,11 +100,12 @@ function codeHash(text) {
 }
 
 /**
- * A hash of the GL renderer as the page runs it: the vite bundle of
- * src/wallpaper/gl/draw.ts with everything it imports (inside gl/ or not)
- * and three.js inlined, as code (codeHash: comments, the bundler's path
- * annotations and whitespace left out). A GL layer's pixels can change only
- * if this does (or the environment does).
+ * A hash of the GL renderer and the style chain's runner as the page runs
+ * them: the vite bundle of src/wallpaper/chain/page.ts (gl/draw.ts and
+ * chain/run.ts) with everything they import and three.js inlined, as code
+ * (codeHash: comments, the bundler's path annotations and whitespace left
+ * out). A GL layer's or a chain's pixels can change only if this does (or
+ * the environment does).
  */
 async function glSourceHash() {
   return codeHash(await glBundle())
@@ -476,7 +477,11 @@ function svgHash(ctx, spec, palette, size) {
   const { renderSpec, defaultGeometry, jobKey } = ctx
   const r = renderSpec(spec, palette, defaultGeometry(1920, 1080), size, undefined, (job) => `gl:${jobKey(job)}`)
   if (r.errors.length) throw new Error(`the scene failed to render: ${r.errors.join("; ")}`)
-  return { hash: sha256(`${r.grain}\n${r.svg}`).slice(0, 16), gl: r.gl.jobs.length > 0 }
+  // A styled scene's chain job (its stages, params, uniforms) joins the hash,
+  // and its runner (inside the page bundle) is fingerprinted with `gl`; a
+  // scene without a chain hashes as before.
+  const chain = r.style ? `\n${JSON.stringify(r.style)}` : ""
+  return { hash: sha256(`${r.grain}\n${r.svg}${chain}`).slice(0, 16), gl: r.gl.jobs.length > 0 || r.style != null }
 }
 
 /** A hash of the page code that turns the SVG into the WebP (rasterize and its grain loop, as code: codeHash) and the quality. */
@@ -486,8 +491,8 @@ function rasterHash(source = rasterize.toString()) {
 
 /**
  * The source fingerprint of a bake: what our code made of the scene. `gl`
- * and `three` are set only for a scene with a GL layer (they cannot change
- * another scene's pixels).
+ * and `three` are set only for a scene with a GL layer or a style chain (they
+ * cannot change another scene's pixels).
  */
 async function sourceOf(ctx, spec, palette, size) {
   const svg = svgHash(ctx, spec, palette, size)

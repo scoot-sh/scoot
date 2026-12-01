@@ -5,9 +5,10 @@
 //
 // A bake's bytes depend on two things, recorded and judged separately:
 // - the source: the scene, the look's palette, the size, and what our code
-//   makes of them: a hash of the SVG the generator writes (with its grain),
-//   of the page code that rasterizes it, and for a scene with a GL layer, of
-//   the GL renderer bundle the page runs (three.js inside); code hashed as
+//   makes of them: a hash of the SVG the generator writes (with its grain and
+//   any style chain's job), of the page code that rasterizes it, and for a
+//   scene with a GL layer or a style chain, of the page bundle that draws
+//   them (three.js inside); code hashed as
 //   parsed and printed without comments (bake.cjs codeHash). All of it is
 //   computed without a browser, so it is the same on every machine: a
 //   difference is a new picture, and the shipped file is stale whatever it

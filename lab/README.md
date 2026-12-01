@@ -1419,11 +1419,13 @@ or CPU changed the bytes" (judged by eye).
   `looks/<name>/wallpaper.bake.json`, written by `wallpapers.cjs`. It holds:
   - the source: the scene's spec hash, the look's palette hash, the size, and
     hashes of what our code makes of them: the SVG the generator writes for
-    the scene (with its grain; a GL layer stands in as its job), the page
-    code that rasterizes it (`bake.cjs` `rasterize` and its grain loop) and
-    the WebP quality, and for a scene with a GL layer, the GL renderer
-    bundle the page runs (`src/wallpaper/gl/draw.ts` with everything it
-    imports and three.js, built by vite) and the three.js version. Code is
+    the scene (with its grain and its style chain's job; a GL layer stands
+    in as its job), the page code that rasterizes it (`bake.cjs`
+    `rasterize` and its grain loop) and the WebP quality, and for a scene
+    with a GL layer or a style chain, the page bundle that draws them
+    (`src/wallpaper/chain/page.ts`: the GL renderer and the chain's runner
+    with everything they import and three.js, built by vite) and the
+    three.js version. Code is
     hashed as parsed and printed back without comments, so a comment,
     reformatting or the directory the script runs from never changes it;
   - the bytes: the WebP's SHA-256 and byte count and each GL layer's raw
