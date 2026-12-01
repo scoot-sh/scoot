@@ -53,8 +53,10 @@ interface Group {
 
 // Sample history: what scripts/default-desktop-shot.sh CENTER=rich puts in
 // the native center (three cards put away, then two more from foot and a
-// critical one from Power), so the two can be compared side by side.
+// critical one from Power, the newest, so its group leads), so the two can
+// be compared side by side.
 const SAMPLE: Group[] = [
+  { app: "Power", entries: [{ key: 7, summary: "Battery low", body: "6% left. Plug in within 10 minutes.", time: "now", critical: true }] },
   {
     app: "foot",
     entries: [
@@ -63,7 +65,6 @@ const SAMPLE: Group[] = [
       { key: 3, summary: "Compiling scoot", body: "212 of 336 crates", time: "now", progress: 63 },
     ],
   },
-  { app: "Power", entries: [{ key: 7, summary: "Battery low", body: "6% left. Plug in within 10 minutes.", time: "now", critical: true }] },
   { app: "claude", entries: [{ key: 2, summary: "Waiting for your review", body: "3 files changed in crates/scootui", time: "now" }] },
   { app: "Firefox", entries: [{ key: 1, summary: "Download complete", body: "scoot-default-desktop.png, 2.4 MB", time: "now" }] },
 ]
