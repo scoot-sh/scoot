@@ -10,7 +10,7 @@ import { isSubject, PRIMITIVE_BY_TYPE } from "../src/wallpaper/catalog"
 import { CANVAS, COST } from "../src/wallpaper/cost"
 import { derivePalette } from "../src/wallpaper/palette"
 import { defaultGeometry, renderSpec } from "../src/wallpaper/render"
-import { describeCatalog, rasterCost, sceneJsonSchema, specHash, validateSpec } from "../src/wallpaper/spec"
+import { describeCatalog, legacySpecFile, rasterCost, sceneJsonSchema, specHash, validateSpec } from "../src/wallpaper/spec"
 import { discRect, jobKey, type ShaderJob } from "../src/wallpaper/gl/jobs"
 import { discShare, GROOVES_EXAMPLE } from "../src/wallpaper/gl/prims"
 import { fragmentSource, PROGRAM_EVALS, PROGRAM_PARAMS, PROGRAMS } from "../src/wallpaper/gl/programs"
@@ -65,9 +65,12 @@ describe("grooves params", () => {
     for (const k of GROOVES_KEYS) expect(Object.hasOwn(warp, k), k).toBe(false)
     const grooves = spec([{ type: "shader", program: "grooves" }]).layers[0]!
     for (const k of GROOVES_KEYS) expect(grooves[k], k).toEqual(shader.params[k]!.default)
-    // Pinned: a warp layer's spec hash from before grooves existed (lab/src/scenes/silk.scene.json).
+    // Pinned: a warp layer's spec hash as on main (lab/src/scenes/silk.scene.json).
     expect(SCENES.find((s) => s.name === "silk")).toBeDefined()
-    expect(specHash(SCENES.find((s) => s.name === "silk")!.scene)).toBe("528d7842")
+    const silk = SCENES.find((s) => s.name === "silk")!.scene
+    expect(specHash(silk)).toBe("cfc6caf0")
+    // And under the hash scheme before #1030, the file name it always had.
+    expect(legacySpecFile(silk)).toBe("wallpaper-528d7842.webp")
   })
   it("quote a bad program clipped, however long", () => {
     const r = validateSpec(minimal([{ type: "shader", program: "x".repeat(5000), r: 200 }]))
