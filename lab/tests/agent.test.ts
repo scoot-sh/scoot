@@ -208,3 +208,74 @@ describe("agent bridge: tokens, scenes and the wallpaper file", () => {
     expect(b.wallpaperFile.options).toEqual({ type: "webp", width: 1920 })
   })
 })
+
+describe("agent bridge: the critique loop", () => {
+  const spec = { version: 1, seed: 3, layers: [{ type: "sky" }, { type: "sun", x: "focus" }, { type: "ridges" }] }
+  it("critique reports image metrics only where a browser can draw them", async () => {
+    const r = await lab.critique()
+    expect(r.ok).toBe(true)
+    if (r.ok) expect(r.wallpaper.image).toBeNull()
+  })
+  it("preview refuses bad arguments, and needs a browser past them", async () => {
+    for (const o of [{ width: 100 }, { width: 700 }, { width: 480.5 }, { width: "480" }, { layout: "three" }, { slot: "c" }, [] as never, "x" as never])
+      expect((await lab.preview(o as never)).ok, JSON.stringify(o)).toBe(false)
+    expect(await lab.preview()).toEqual({ ok: false, error: "needs a browser" })
+    expect(await lab.preview({ width: 320, layout: "empty" })).toEqual({ ok: false, error: "needs a browser" })
+    const tool = tools.get("lab_preview")!
+    expect(await tool.execute({ width: 640 })).toEqual({ ok: false, error: "needs a browser" })
+  })
+  it("sweep refuses bad arguments before it draws anything", async () => {
+    const bad: unknown[] = [
+      {},
+      { spec },
+      { spec: "json", seeds: [1] },
+      { spec, seeds: [1], param: { key: "grain", values: [0] } },
+      { spec, seeds: [] },
+      { spec, seeds: [1, 2, 3, 4, 5, 6, 7, 8, 9] },
+      { spec, seeds: [1.5] },
+      { spec, seeds: [-1] },
+      { spec, seeds: [2 ** 31] },
+      { spec, param: { key: "layers", values: [1] } },
+      { spec, param: { key: "grain", values: [] } },
+      { spec, param: { key: "grain", values: Array(9).fill(0) } },
+      { spec, param: { layer: 9, key: "r", values: [100] } },
+      { spec, param: { layer: "volcano", key: "r", values: [100] } },
+      { spec, param: { layer: 1, key: "__proto__", values: [{}] } },
+      { spec, param: { layer: 1, key: "type", values: ["sky"] } },
+      { spec, param: { layer: true, key: "r", values: [1] } },
+      { spec, seeds: [1], width: 1000 },
+      { spec, seeds: [1], images: "no" },
+      { spec, seeds: [1], layout: "grid" },
+      { spec, seeds: [1], slot: "c" },
+    ]
+    for (const o of bad) expect((await lab.sweep(o as never)).ok, JSON.stringify(o)).toBe(false)
+    // Valid arguments get as far as the canvas.
+    expect(await lab.sweep({ spec, seeds: [1, 2] })).toEqual({ ok: false, error: "needs a browser" })
+    expect(await tools.get("lab_sweep")!.execute({ spec, param: { layer: "sun", key: "r", values: [80, 120] } })).toEqual({ ok: false, error: "needs a browser" })
+  })
+  it("sweep's variants set exactly one thing and leave the spec alone", async () => {
+    const { sweepVariants } = await import("../src/critique/loop")
+    const frozen = JSON.stringify(spec)
+    const seeds = sweepVariants({ spec, seeds: [4, 5] })
+    if (!seeds.ok) throw new Error(seeds.error)
+    expect(seeds.variants.map((v) => (v.spec as { seed: number }).seed)).toEqual([4, 5])
+    expect(seeds.variants.map((v) => v.set)).toEqual([{ seed: 4 }, { seed: 5 }])
+    const byType = sweepVariants({ spec, param: { layer: "sun", key: "r", values: [80, 120] } })
+    if (!byType.ok) throw new Error(byType.error)
+    expect(byType.describe).toBe("layers[1] (sun).r")
+    expect(byType.variants.map((v) => (v.spec as typeof spec).layers[1])).toEqual([
+      { type: "sun", x: "focus", r: 80 },
+      { type: "sun", x: "focus", r: 120 },
+    ])
+    const top = sweepVariants({ spec, param: { key: "composition", values: ["left", "center", "right"] } })
+    if (!top.ok) throw new Error(top.error)
+    expect(top.variants.map((v) => (v.spec as { composition: string }).composition)).toEqual(["left", "center", "right"])
+    // A value the validator will refuse is still a variant: the sweep reports it per variant.
+    const odd = sweepVariants({ spec, param: { layer: 1, key: "r", values: [-5] } })
+    expect(odd.ok).toBe(true)
+    expect(JSON.stringify(spec)).toBe(frozen)
+  })
+  it("both tools are registered with their schemas", () => {
+    for (const name of ["lab_preview", "lab_sweep"]) expect(tools.has(name), name).toBe(true)
+  })
+})
