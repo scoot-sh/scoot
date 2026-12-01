@@ -71,8 +71,8 @@ describe("every primitive is classified", () => {
       Object.keys(ID_RULES)
         .filter((t) => idKind({ ...Object.fromEntries(Object.entries(PRIMITIVE_BY_TYPE.get(t)!.params).map(([p, d]) => [p, d.default])), type: t }) === k)
         .sort()
-    expect(kinds("solid")).toEqual(["building", "crescent", "cypresses", "dunes", "emblem", "fill", "forest", "lowpoly", "peak", "ridges", "sky", "spires", "sun", "terrain3d", "tree", "water", "waves"])
-    expect(kinds("atmosphere")).toEqual(["aurora", "birds", "blob", "columns", "glow", "halftone", "linework", "pattern", "rings", "scene3d", "shader", "shadowed", "stars", "texture"])
+    expect(kinds("solid")).toEqual(["bridge", "building", "crescent", "cypresses", "dunes", "emblem", "fill", "forest", "lowpoly", "peak", "ridges", "sky", "skyline", "spires", "sun", "terrain3d", "tree", "water", "waves"])
+    expect(kinds("atmosphere")).toEqual(["aurora", "birds", "blob", "columns", "glow", "halftone", "linework", "pattern", "rings", "scene3d", "shader", "shadowed", "stars", "texture", "wisp"])
     expect(kinds("filter")).toEqual(["duotone", "outline", "pixelate"])
   })
   it("calls a fill, a wave band, water or terrain3d under half opacity a tint", () => {

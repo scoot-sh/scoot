@@ -112,9 +112,10 @@ async function main() {
       if (rendered.gl.jobs.length) {
         const bitmaps = new Map()
         for (const job of rendered.gl.jobs) {
-          const d = G.drawJobSync(job)
+          // drawJob: a G-buffer's terrain ID job draws apart, losslessly.
+          const d = await G.drawJob(job)
           glMs += d.ms
-          bitmaps.set(J.jobKey(job), await G.encodeCanvas(d.canvas))
+          bitmaps.set(J.jobKey(job), d.url)
         }
         rendered = R.renderSpec(v.spec, pal, geo, undefined, undefined, (job) => bitmaps.get(J.jobKey(job)) ?? null)
       }

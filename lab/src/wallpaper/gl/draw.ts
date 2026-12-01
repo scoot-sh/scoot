@@ -710,7 +710,7 @@ export function drawIdJobSync(job: TerrainJob): { pixels: Uint8Array<ArrayBuffer
 }
 
 /** RGBA pixels (top row first) as a lossless PNG data URL: an ID bitmap must keep every value. */
-function encodePng(pixels: Uint8Array<ArrayBuffer>, w: number, h: number): Promise<string> {
+export function encodePng(pixels: Uint8Array<ArrayBuffer>, w: number, h: number): Promise<string> {
   const c = document.createElement("canvas")
   c.width = w
   c.height = h
