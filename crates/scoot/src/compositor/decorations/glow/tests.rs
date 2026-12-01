@@ -18,6 +18,15 @@ fn key(radius: i32, scale: f64) -> GlowKey {
     }
 }
 
+/// The trimmed reach of an opaque ring color's glow at `strength`.
+fn trimmed(strength: f32, scale: f64) -> i32 {
+    GlowKey {
+        strength_bits: strength.to_bits(),
+        ..key(0, scale)
+    }
+    .reach()
+}
+
 /// The alpha bytes of a painted corner tile, row-major.
 fn corner_alpha(key: GlowKey, flip_x: bool, flip_y: bool) -> Vec<u8> {
     let side = (key.reach() + key.radius) as usize;
@@ -71,17 +80,21 @@ fn the_falloff_never_rises_outward() {
 }
 
 #[test]
-fn an_edge_strip_falls_off_to_nothing_at_its_outer_end() {
+fn an_edge_strip_stops_at_its_last_visible_pixel() {
     for scale in [1.0, 1.25, 2.0, 3.0] {
         let key = key(16, scale);
         let inward = edge_alpha(key, false);
         assert_eq!(inward.len() as i32, key.reach());
         assert!(inward[0] > 0, "lit next to the window at scale {scale}");
-        assert_eq!(
-            *inward.last().unwrap(),
-            0,
-            "dark at the reach, scale {scale}"
+        assert!(key.reach() <= full_reach(scale));
+        assert!(
+            *inward.last().unwrap() > 0,
+            "last pixel visible, scale {scale}"
         );
+        // One pixel further would be fully transparent: nothing is cut.
+        let (spread, blur) = (GLOW_SPREAD * scale, GLOW_BLUR * scale);
+        let next = 255.0 * GLOW_PEAK * falloff(f64::from(key.reach()) + 0.5, spread, blur);
+        assert_eq!(next.round(), 0.0, "scale {scale}");
         assert!(
             inward.windows(2).all(|pair| pair[0] >= pair[1]),
             "monotonic at scale {scale}: {inward:?}"
@@ -138,9 +151,8 @@ fn the_corners_mirror_each_other_and_meet_the_edges() {
         if radius > 0 {
             assert_eq!(top_left[(side - 1) * side + side - 1], 0);
         }
-        // Dark at the tile's outer corner and outer edges.
+        // Dark at the tile's outer corner, diagonally past the reach.
         assert_eq!(top_left[0], 0);
-        assert!(top_left[..side].iter().all(|&a| a == 0), "top row lit");
     }
 }
 
@@ -312,7 +324,7 @@ fn the_focused_window_glows_on_eight_tiles_around_its_rect() {
     );
     assert_eq!(result, Some((WindowId(2), false)));
     assert_eq!(tiles.len(), 8);
-    let reach = reach(1.0);
+    let reach = trimmed(0.35, 1.0);
     // Top-left corner tile at the focused window's corner, grown outward.
     assert_eq!(tiles[0].loc, (340 - reach, 20 - reach).into());
     // Bounding box of all tiles is the window grown by the reach.
@@ -336,7 +348,8 @@ fn a_square_session_glows_too() {
         1.0,
     );
     assert_eq!(tiles.len(), 8);
-    assert_eq!(tiles[0].size, (reach(1.0), reach(1.0)).into());
+    let reach = trimmed(0.35, 1.0);
+    assert_eq!(tiles[0].size, (reach, reach).into());
 }
 
 #[test]
@@ -424,8 +437,8 @@ fn a_move_reuses_the_tiles_and_a_reload_or_scale_change_repaints_them() {
     // A scale change does too, and its tiles reach twice as far.
     let (tiles, _) = frame(&mut decorations, &two_windows(Some(2)), &on, 2.0);
     assert_eq!(decorations.glow_cached(), 3);
-    assert_eq!(tiles[4].size.h, reach(2.0));
-    assert_eq!(reach(2.0), 2 * reach(1.0));
+    assert_eq!(tiles[4].size.h, trimmed(0.35, 2.0));
+    assert!(trimmed(0.35, 2.0) > trimmed(0.35, 1.0));
     // Turning it off frees every set.
     frame(
         &mut decorations,
@@ -457,4 +470,34 @@ fn a_corner_past_the_cap_draws_no_glow() {
     assert!(tiles.is_empty());
     assert_eq!(result, None);
     assert_eq!(decorations.glow_cached(), 0);
+}
+
+#[test]
+fn the_reach_is_trimmed_to_what_shows() {
+    // The shipped strength at scale 1: 12 of the 13 pixels carry alpha.
+    assert_eq!(full_reach(1.0), 13);
+    assert_eq!(trimmed(0.35, 1.0), 12);
+    assert!(trimmed(1.0, 1.0) >= trimmed(0.35, 1.0));
+    assert!(trimmed(0.05, 1.0) < trimmed(0.35, 1.0));
+    assert!(trimmed(1.0, 1.0) <= full_reach(1.0));
+    // A translucent ring color glows less far.
+    let faint = GlowKey {
+        color: [20, 20, 20, 40],
+        strength_bits: 0.35f32.to_bits(),
+        ..key(0, 1.0)
+    };
+    assert!(faint.reach() < trimmed(0.35, 1.0));
+}
+
+#[test]
+fn a_glow_too_faint_to_show_draws_nothing() {
+    let mut decorations = Decorations::default();
+    let (tiles, result) = frame(
+        &mut decorations,
+        &two_windows(Some(1)),
+        &glowing(12, 0.0005),
+        1.0,
+    );
+    assert!(tiles.is_empty());
+    assert_eq!(result, None);
 }

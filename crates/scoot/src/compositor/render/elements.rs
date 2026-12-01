@@ -37,7 +37,7 @@ use crate::compositor::animation::{
     Fade, Slide, ViewportSlide, fade_alpha, viewport_delta, visual_delta,
 };
 use crate::compositor::cursor::CursorElement;
-use crate::compositor::decorations::{Appearance, Decorations, GlowTile, RingElement};
+use crate::compositor::decorations::{Appearance, Decorations, GLOW_TILES, GlowTile, RingElement};
 use crate::compositor::drawn::{clamp_to_slot, drawn_rect};
 use crate::compositor::layer_shell;
 use crate::compositor::output_clip::to_output_local;
@@ -619,6 +619,13 @@ where
         Some(drawn(placement))
     };
     let mut rings = Rings::none();
+    // Room for the glow in whichever list it joins (see `push_glow`), so
+    // pushing it never reallocates the frame's ring list.
+    let glow_room = if appearance.focus_ring_glow > 0.0 {
+        GLOW_TILES
+    } else {
+        0
+    };
     // The floating pass only when something floats: the common frame pays
     // one flag read per placement for it, not a second ring walk.
     let floats = arrangement.is_some_and(|arranged| arranged.placements.iter().any(|p| p.floating));
@@ -626,8 +633,20 @@ where
         (Some(arranged), Some(output)) if appearance.corner_radius > 0 => {
             // Read after the strip pass below has bumped it (the floating
             // pass shares the same epoch).
-            rings.tiled = decorations
-                .elements_rounded(
+            let strip = decorations.elements_rounded(
+                arranged,
+                appearance,
+                output,
+                frame.bounds(),
+                frame.scale,
+                drawn,
+                renderer,
+                backdrop,
+            );
+            rings.tiled = frame_list(strip, map_ring, glow_room);
+            rings.epoch = Some(decorations.epoch());
+            if floats {
+                let floating = decorations.floating_elements_rounded(
                     arranged,
                     appearance,
                     output,
@@ -635,59 +654,35 @@ where
                     frame.scale,
                     drawn,
                     renderer,
+                    &mut rings.spans,
                     backdrop,
-                )
-                .into_iter()
-                .map(map_ring)
-                .collect();
-            rings.epoch = Some(decorations.epoch());
-            if floats {
-                rings.floating = decorations
-                    .floating_elements_rounded(
-                        arranged,
-                        appearance,
-                        output,
-                        frame.bounds(),
-                        frame.scale,
-                        drawn,
-                        renderer,
-                        &mut rings.spans,
-                        backdrop,
-                    )
-                    .into_iter()
-                    .map(map_ring)
-                    .collect();
+                );
+                rings.floating = frame_list(floating, map_ring, glow_room);
             }
         }
         (Some(arranged), Some(output)) => {
-            rings.tiled = decorations
-                .elements(
+            let strip = decorations.elements(
+                arranged,
+                appearance,
+                output,
+                frame.bounds(),
+                frame.scale,
+                drawn,
+                backdrop,
+            );
+            rings.tiled = frame_list(strip, Elements::Decoration, glow_room);
+            if floats {
+                let floating = decorations.floating_elements(
                     arranged,
                     appearance,
                     output,
                     frame.bounds(),
                     frame.scale,
                     drawn,
+                    &mut rings.spans,
                     backdrop,
-                )
-                .into_iter()
-                .map(Elements::Decoration)
-                .collect();
-            if floats {
-                rings.floating = decorations
-                    .floating_elements(
-                        arranged,
-                        appearance,
-                        output,
-                        frame.bounds(),
-                        frame.scale,
-                        drawn,
-                        &mut rings.spans,
-                        backdrop,
-                    )
-                    .into_iter()
-                    .map(Elements::Decoration)
-                    .collect();
+                );
+                rings.floating = frame_list(floating, Elements::Decoration, glow_room);
             }
         }
         _ => {}
@@ -705,6 +700,22 @@ where
         );
     }
     rings
+}
+
+/// `ring` mapped into frame elements, with room for `extra` more (the glow)
+/// so pushing those never reallocates: one allocation, as a plain `collect`
+/// makes, rather than one plus a regrow.
+fn frame_list<R, T>(
+    ring: Vec<T>,
+    map: impl FnMut(T) -> Elements<R>,
+    extra: usize,
+) -> Vec<Elements<R>>
+where
+    R: Renderer + ImportAll + ImportMem,
+{
+    let mut list = Vec::with_capacity(ring.len() + extra);
+    list.extend(ring.into_iter().map(map));
+    list
 }
 
 /// The focused window's glow into this frame's rings (see

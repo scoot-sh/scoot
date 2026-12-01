@@ -130,7 +130,7 @@ use super::rounded::{
 };
 use focus_tint::{FocusTint, FocusTintKey, clamp_tint};
 pub(crate) use focus_tint::{tint_toward_app, tinted_ring_color};
-pub use glow::GlowTile;
+pub use glow::{GLOW_TILES, GlowTile};
 use glow::{Glow, clamp_glow};
 
 /// A straight (non-premultiplied) RGBA color in `0.0..=1.0`, the form a

@@ -103,3 +103,124 @@ fn ring_glow_cost() {
         );
     }
 }
+
+/// What compositing the glow's edge strips costs on pixman, stretched (a
+/// one-texel image over the whole side, bilinear) against a 1:1 blit of an
+/// image as long as the side, on a 1920x1080 framebuffer: four strips the
+/// size of a half-width 1080p window's sides, full damage, at reach 13 and
+/// 26 (scale 1 and 2). Prototype measurement for choosing the strip shape.
+#[test]
+#[ignore = "prints per-frame render timings for a human; asserts nothing"]
+fn glow_strip_composite_cost() {
+    use smithay::backend::allocator::Fourcc;
+    use smithay::backend::renderer::damage::OutputDamageTracker;
+    use smithay::backend::renderer::element::Id;
+    use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
+    use smithay::backend::renderer::pixman::PixmanRenderer;
+    use smithay::backend::renderer::utils::CommitCounter;
+    use smithay::backend::renderer::{Bind, Offscreen};
+    use smithay::utils::{Rectangle, Transform};
+    use std::time::Instant;
+
+    use crate::compositor::decorations::GlowTile;
+
+    let mut renderer = PixmanRenderer::new().expect("a cpu renderer");
+    let mut image = renderer
+        .create_buffer(Fourcc::Argb8888, (1920, 1080).into())
+        .expect("an image");
+    for reach in [13, 26] {
+        let (w, h) = (940 * reach / 13, 1030 * reach / 13);
+        let (w, h) = (w.min(1800), h.min(1000));
+        let rects = [
+            Rectangle::new((60, 40).into(), (w, reach).into()),
+            Rectangle::new((60, 40 + reach + h).into(), (w, reach).into()),
+            Rectangle::new((40, 60).into(), (reach, h).into()),
+            Rectangle::new((40 + reach + w, 60).into(), (reach, h).into()),
+        ];
+        let pixel = [40u8, 30, 90, 120];
+        let make = |size: (i32, i32)| {
+            let bytes: Vec<u8> = pixel
+                .iter()
+                .copied()
+                .cycle()
+                .take((size.0 * size.1 * 4) as usize)
+                .collect();
+            MemoryRenderBuffer::from_slice(
+                &bytes,
+                Fourcc::Argb8888,
+                size,
+                1,
+                Transform::Normal,
+                None,
+            )
+        };
+        let short: Vec<_> = rects
+            .iter()
+            .map(|r| {
+                if r.size.h == reach {
+                    make((1, reach))
+                } else {
+                    make((reach, 1))
+                }
+            })
+            .collect();
+        let long: Vec<_> = rects.iter().map(|r| make((r.size.w, r.size.h))).collect();
+        let ids: Vec<Id> = (0..4).map(|_| Id::new()).collect();
+        let none: Vec<MemoryRenderBuffer> = Vec::new();
+        for (label, images, stretched) in [
+            ("clear only", &none, false),
+            ("stretched", &short, true),
+            ("1:1 long", &long, false),
+            ("clear only", &none, false),
+            ("stretched", &short, true),
+            ("1:1 long", &long, false),
+        ] {
+            let mut best = Duration::MAX;
+            for _ in 0..9 {
+                let mut tracker = OutputDamageTracker::new((1920, 1080), 1.0, Transform::Normal);
+                let started = Instant::now();
+                for _ in 0..200 {
+                    let elements: Vec<GlowTile<PixmanRenderer>> = rects
+                        .iter()
+                        .zip(images.iter())
+                        .zip(&ids)
+                        .map(|((rect, image), id)| {
+                            let texels = if stretched {
+                                if rect.size.h == reach {
+                                    (1, reach)
+                                } else {
+                                    (reach, 1)
+                                }
+                            } else {
+                                (rect.size.w, rect.size.h)
+                            };
+                            GlowTile::new(
+                                &mut renderer,
+                                image,
+                                texels,
+                                *rect,
+                                id.clone(),
+                                CommitCounter::default(),
+                            )
+                            .expect("an import")
+                        })
+                        .collect();
+                    let mut framebuffer = renderer.bind(&mut image).expect("a framebuffer");
+                    tracker
+                        .render_output(
+                            &mut renderer,
+                            &mut framebuffer,
+                            0,
+                            &elements,
+                            [0.0, 0.0, 0.0, 1.0],
+                        )
+                        .expect("a frame");
+                }
+                best = best.min(started.elapsed() / 200);
+            }
+            println!(
+                "glow strips, reach {reach}, {label}: BEST {best:?} per frame (incl. a 1080p clear)"
+            );
+        }
+    }
+}

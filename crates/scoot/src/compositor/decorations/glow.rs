@@ -85,6 +85,10 @@ pub const GLOW_PEAK: f64 = 0.55;
 /// its ring with no glow rather than a multi-megabyte tile.
 pub const MAX_GLOW_RADIUS: i32 = MAX_FRINGE_RADIUS;
 
+/// How many tiles one glow is: four corners and four edges. A frame's ring
+/// list leaves room for them (`render/elements.rs`).
+pub const GLOW_TILES: usize = 8;
+
 /// How many tile sets the cache keeps. With `focus_ring_app_tint` every
 /// app's focused ring has its own color, so focus moving back and forth
 /// between a few apps should not repaint on every move; past this the
@@ -142,15 +146,30 @@ impl GlowKey {
     }
 
     /// How far the bloom reaches past the window's edge, in physical
-    /// pixels: `spread + blur`, rounded up.
+    /// pixels: `spread + blur` rounded up ([`full_reach`]), trimmed to the
+    /// last pixel whose alpha does not round to zero at this strength and
+    /// color. The falloff never rises outward, and a premultiplied pixel's
+    /// alpha is its largest channel, so every pixel past the trimmed reach
+    /// (corners included: a corner pixel is at least as far from the shape
+    /// as its distance along either axis) would be fully transparent: the
+    /// tiles carry none of them, and compositing skips them. At the shipped
+    /// 0.35 that is 12 of the 13 pixels at scale 1. 0 means nothing would
+    /// show at all.
     pub fn reach(self) -> i32 {
-        reach(self.scale())
+        let scale = self.scale();
+        let full = full_reach(scale);
+        let (spread, blur) = (GLOW_SPREAD * scale, GLOW_BLUR * scale);
+        let peak = f64::from(self.color[3]) * GLOW_PEAK * self.strength();
+        (0..full)
+            .find(|&step| (peak * falloff(f64::from(step) + 0.5, spread, blur)).round() <= 0.0)
+            .unwrap_or(full)
     }
 }
 
-/// [`GlowKey::reach`] for `scale`. The scale is the output's, which
-/// `output_scale.rs` bounds, so this is a small positive number.
-fn reach(scale: f64) -> i32 {
+/// How far the bloom could reach at `scale`, before trimming: `spread +
+/// blur`, rounded up. The scale is the output's, which `output_scale.rs`
+/// bounds, so this is a small positive number.
+pub fn full_reach(scale: f64) -> i32 {
     ((GLOW_SPREAD + GLOW_BLUR) * scale).ceil() as i32
 }
 
@@ -282,7 +301,7 @@ pub fn tile_rects(
     clip: Rectangle<i32, Physical>,
     radius: i32,
     reach: i32,
-) -> [Option<Rectangle<i32, Physical>>; 8] {
+) -> [Option<Rectangle<i32, Physical>>; GLOW_TILES] {
     let (x, y, w, h) = (clip.loc.x, clip.loc.y, clip.size.w, clip.size.h);
     let side = reach.saturating_add(radius);
     let left = x.saturating_sub(reach);
@@ -315,7 +334,7 @@ pub struct Glow {
     /// The paint scratch, reused across misses.
     pixels: Vec<u8>,
     tick: u64,
-    ids: [Id; 8],
+    ids: [Id; GLOW_TILES],
     commit: CommitCounter,
     /// The key the tiles last went into a frame with: a different one bumps
     /// `commit`, since the images under the same `Id`s changed.
@@ -443,6 +462,10 @@ impl Glow {
             strength_bits: strength.to_bits(),
         };
         let images = self.images(key);
+        if images.reach <= 0 {
+            // A strength so faint that no pixel survives rounding.
+            return None;
+        }
         if self.shown != Some(key) {
             self.shown = Some(key);
             self.commit.increment();
