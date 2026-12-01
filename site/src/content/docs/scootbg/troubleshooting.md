@@ -47,10 +47,12 @@ description: "Wallpaper symptoms and their fixes — images, links, outputs, res
   and the table you mean carries them; an older scootbg refuses the
   section outright. See [Transitions](./transitions.md).
 - *`set` refuses the transition.* A value outside the lists in
-  [Transitions](./transitions.md) (durations are digits in milliseconds,
-  angles plain numbers, positions two fractions with a comma), a
-  transition flag without `--transition`, or any of them on a `clear`:
-  exit 2, nothing changed.
+  [Transitions](./transitions.md) (durations and feathers are digits,
+  angles plain numbers, positions two fractions with a comma, a glow
+  `#rrggbb`), a transition flag without `--transition`, or any of them
+  on a `clear`: exit 2, nothing changed.
+- *A wipe or grow has a soft edge.* That is the default; `--feather 0`
+  gives the hard edge. See [Transitions](./transitions.md).
 
 - *Out of memory: `scootbg` exits with `memory allocation of ... bytes
   failed`, or a draw fails with `Cannot allocate memory`.* The daemon

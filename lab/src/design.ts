@@ -26,6 +26,7 @@ import { generateFromSeeds, seedTemplate } from "./tokens/seeds"
 import type { Look } from "./tokens/schema"
 import { defaultDesktop, type DesktopConfig } from "./tokens/desktop"
 import { exportLook } from "./tokens/toml"
+import { withSubjectPosition } from "./transition/subject"
 import { validateLook } from "./tokens/validate"
 import { svgDataUrl } from "./wallpaper/render.ts"
 import { addGrainPixels, GRAIN_SEED, sceneHash } from "./wallpaper/grain.ts"
@@ -586,7 +587,9 @@ export function bundleOf(look: Look, desktop: DesktopConfig): LookBundle {
     ok: true,
     name: look.name,
     dir,
-    toml: exportLook(look),
+    // A bloom or grow opens from the scene's subject (`position`), which
+    // scootbg cannot see in the pixels.
+    toml: exportLook(withSubjectPosition(look)),
     scene: spec ? JSON.stringify(exportOrder(spec), null, 2) + "\n" : null,
     nix: lookNix(look, desktop, { dir, labLines }),
     wallpaper: look.wallpaper?.image ?? null,

@@ -53,11 +53,13 @@ is downloaded once and cached by scootbg. `sha256` pins the download's bytes.
 | `fill` | string (`"#rrggbb"`) | live | With an `image` only: the color around a `fit` or `center` image. |
 | `filter` | string | live | With an `image` only: `lanczos3`, `catmull-rom`, `bilinear` or `nearest`. |
 | `sha256` | string (64 hex digits) | live (re-downloads) | With a URL `image` only: the download's expected SHA-256. Anything else fails instead of showing. Refused beside a path. |
-| `transition` | string | live (re-applied) | How the next change arrives: `none` (at once), `fade`, `wipe` or `grow`. See [Transitions](./transitions.md). |
+| `transition` | string | live (re-applied) | How the next change arrives: `none` (at once), `fade`, `wipe`, `grow`, `bloom`, `curtain`, `dawn` or `dusk`. See [Transitions](./transitions.md). |
 | `duration-ms` | string (digits) | live (re-applied) | With a `transition` only: milliseconds, `0`–`60000` (default `500`). |
 | `easing` | string | live (re-applied) | With a `transition` only: `linear`, `ease-in`, `ease-out` (default), `ease-in-out` or `smooth`. |
-| `angle` | string (number) | live (re-applied) | A wipe's direction in degrees: `0` from the left, `90` from the top, `180` from the right, `270` from the bottom. |
-| `position` | string (`X,Y`) | live (re-applied) | Where a grow starts, as fractions (`0.5,0.5` is the center). |
+| `angle` | string (number) | live (re-applied) | A wipe's or curtain's direction in degrees: `0` from the left, `90` from the top, `180` from the right, `270` from the bottom (default `0` for a wipe, `90` for a curtain). |
+| `position` | string (`X,Y`) | live (re-applied) | Where a grow or bloom starts, as fractions (`0.5,0.5`, the center, by default; a bloom without one opens from the picture's brightest region). |
+| `feather` | string (digits) | live (re-applied) | A wipe's or grow's soft edge in pixels, `0`–`8192` (default 3 % of the output's shorter side; `0` is a hard edge). |
+| `glow` | string (`"#rrggbb"`) | live (re-applied) | A color lit in the soft front of a bloom, curtain, dawn, dusk, or feathered wipe or grow (default none). |
 | `output."NAME"` | table | live | The same keys for one output, by connector name (as `scootbg query` lists them). Each output table stands alone: an output's `image` does not take the top level's `mode`. An empty table is nothing on that output. |
 | `workspace."NAME"` | table | live | The same keys while workspace `NAME` is active, on every output (the name is what the compositor announces: `"1"`, `"2"`, ... on scoot). Each workspace table stands alone: it takes no other table's `mode` or `transition`. An empty table takes that mapping back off. Absent tables leave live mappings alone. |
 | `output."NAME".workspace."WS"` | table | live | The same keys while workspace `WS` is active on output `NAME` alone. Within one section, where both it and `workspace."WS"` name one output, this table wins for that output (it applies after the global one). Against `set --workspace` the newest change wins. |
@@ -65,7 +67,8 @@ is downloaded once and cached by scootbg. `sha256` pins the download's bytes.
 
 Limits: at most 256 outputs, 64 workspace mappings in a section, and
 63 KiB of JSON per section; transition keys (`duration-ms`, `easing`,
-`angle`, `position`) without a `transition` are refused.
+`angle`, `position`, `feather`, `glow`) without a `transition` are
+refused.
 
 **Whichever you changed last wins.** Edit `[wallpaper]` (and start or
 reload scoot): the config's wallpaper shows, workspace mappings included.

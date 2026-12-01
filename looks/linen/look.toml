@@ -64,7 +64,8 @@ size = 24
 image = "wallpaper.webp"
 mode = "fill"
 fill = "#f7f2ea"
-transition = "fade"
+transition = "curtain"
+duration-ms = 700
 
 [night]
 temperature = 4200

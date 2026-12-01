@@ -13,10 +13,12 @@
 //!   start two `apply-config`s that race, and the older section could land
 //!   last. A section submitted while a run is in flight waits, and only the
 //!   newest waits: a third submission replaces the second.
-//! - **Bounded.** A run is waited on for [`PATIENCE`] at most. An
-//!   `apply-config` bounds itself (5 s to find a daemon, 30 s for its
-//!   reply), except `{}` with no daemon, which writes the state file holding
-//!   the display's lock and can sit in `fsync` on a hung disk for as long as
+//! - **Bounded.** A run is waited on for [`PATIENCE`] plus its section's
+//!   longest transition at most ([`Submission::transition`]). An
+//!   `apply-config` bounds itself (5 s to find a daemon, then 30 s for its
+//!   reply plus that transition, whose last frame the reply waits for),
+//!   except `{}` with no daemon, which writes the state file holding the
+//!   display's lock and can sit in `fsync` on a hung disk for as long as
 //!   the kernel does (see the ticket's F4). Past the bound the run is
 //!   *abandoned*: still reaped and its exit still logged when it comes, but
 //!   no longer blocking the next section.
@@ -34,14 +36,17 @@
 //!   is cheap, and it only happens after a run was abandoned.
 //! - **At most [`MAX_ABANDONED`] abandoned runs.** Each is a live process;
 //!   a scootbg that hung every time would otherwise add one every
-//!   [`PATIENCE`]. At the cap nothing new starts until one exits.
+//!   [`PATIENCE`] (and transition). At the cap nothing new starts until one
+//!   exits.
 
 use std::ffi::OsString;
 use std::time::{Duration, Instant};
 
-/// How long a run is waited on before it is abandoned: `apply-config`'s own
-/// bounds (5 s to reach a daemon, then 30 s for the reply) plus margin, so
-/// a run that is merely slow is never abandoned.
+/// How long a run is waited on before it is abandoned, past its section's
+/// longest transition: `apply-config`'s own bounds (5 s to reach a daemon,
+/// then 30 s for the reply, plus that transition) and 5 s of margin, so a
+/// run that is merely slow, or animating for up to scootbg's 60 s, is never
+/// abandoned.
 pub const PATIENCE: Duration = Duration::from_secs(40);
 
 /// The most abandoned runs kept (and so the most `apply-config` processes
@@ -55,6 +60,9 @@ pub struct Submission {
     pub seq: u64,
     pub command: OsString,
     pub json: String,
+    /// The section's longest transition (`Section::transition`): how much
+    /// longer than [`PATIENCE`] its run is waited on.
+    pub transition: Duration,
 }
 
 /// A running (or abandoned) `apply-config`.
@@ -63,6 +71,8 @@ struct Run {
     pid: u32,
     seq: u64,
     started: Instant,
+    /// How long it is waited on: the queue's patience plus its transition.
+    patience: Duration,
     /// What ran, for the log line at its end.
     command: OsString,
 }
@@ -142,7 +152,7 @@ pub struct Queue {
     abandoned: Vec<Run>,
     next_seq: u64,
     /// [`PATIENCE`], except in tests of the glue's timer, which cannot wait
-    /// 40 s.
+    /// 40 s. A run's own bound adds its transition.
     patience: Duration,
 }
 
@@ -162,12 +172,13 @@ impl Default for Queue {
 impl Queue {
     /// Queues a section as the newest, replacing any not yet started. A
     /// trigger in itself: whatever was held is superseded.
-    pub fn submit(&mut self, command: OsString, json: String) {
+    pub fn submit(&mut self, command: OsString, json: String, transition: Duration) {
         self.next_seq += 1;
         self.newest = Some(Submission {
             seq: self.next_seq,
             command,
             json,
+            transition,
         });
         self.want = Want::Now;
     }
@@ -201,6 +212,7 @@ impl Queue {
             pid,
             seq: newest.seq,
             started: now,
+            patience: self.patience.saturating_add(newest.transition),
             command: newest.command.clone(),
         });
         self.want = Want::Idle;
@@ -214,20 +226,29 @@ impl Queue {
 
     /// When the running one is to be abandoned, if one runs.
     pub fn deadline(&self) -> Option<Instant> {
-        self.running.as_ref().map(|run| run.started + self.patience)
+        self.running.as_ref().map(|run| run.started + run.patience)
     }
 
     /// Abandons the running one if its deadline has passed at `now`,
-    /// returning its pid (for the log). It stays tracked, to be reaped.
-    pub fn expire(&mut self, now: Instant) -> Option<u32> {
+    /// returning its pid and how long it was waited on (for the log). It
+    /// stays tracked, to be reaped.
+    pub fn expire(&mut self, now: Instant) -> Option<(u32, Duration)> {
         let run = self.running.as_ref()?;
-        if now < run.started + self.patience {
+        if now < run.started + run.patience {
             return None;
         }
         let run = self.running.take()?;
-        let pid = run.pid;
+        let expired = (run.pid, run.patience);
         self.abandoned.push(run);
-        Some(pid)
+        Some(expired)
+    }
+
+    /// The newest submission's transition (zero without one): what a
+    /// deferred wallpaper-wait adds to its own bound.
+    pub fn newest_transition(&self) -> Duration {
+        self.newest
+            .as_ref()
+            .map_or(Duration::ZERO, |newest| newest.transition)
     }
 
     /// Whether any pid is tracked (the reaper's fast path).

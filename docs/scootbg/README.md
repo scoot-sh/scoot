@@ -58,10 +58,11 @@ compositor with `wlr-layer-shell-v1` (sway, niri, Hyprland, river, labwc).
 - **Scriptable.** A small CLI over a control socket with JSON replies, like
   `scoot msg`, so an agent or a script can set, query and clear wallpapers.
 
-Transitions (fade, wipe with an angle, grow from a point, and `none`,
-with a duration and an easing curve) work: `scootbg set ... --transition
-fade`, the five `[wallpaper]` keys, and the control protocol's transition
-fields ([below](#the-control-protocol),
+Transitions (bloom, curtain, dawn and dusk along a field made from the
+new picture; fade, a feathered wipe with an angle, a feathered grow from
+a point, and `none`, with a duration, an easing curve and an optional
+glow) work: `scootbg set ... --transition bloom`, the seven `[wallpaper]`
+keys, and the control protocol's transition fields ([below](#the-control-protocol),
 [Transitions](https://www.scoot.sh/scootbg/transitions/)). Frame-by-frame
 playback of animated images (GIF, APNG, animated WebP — currently shown
 as first-frame stills) is the next milestone, not v1. They are
@@ -222,15 +223,18 @@ shows it again when it starts.
 chose it over TOML, 180 KB lighter):
 
 ```text
-scootbg-state 3
+scootbg-state 4
 profile default
 fingerprint 9c1e…
 all color #1e1e2e
 output DP-1 image /home/me/My%20Pictures/hills.jpg fill #000000 lanczos3
 output HDMI-A-1 clear
 workspace 2 color #101014 transition fade 500 ease-out 0 0.5,0.5
+workspace 3 color #1b1b22 transition bloom 1100 ease-in-out 0 - - #fd8c60
 workspace-output DP-1 2 image /home/me/two.jpg fill #000000 lanczos3
 ```
+
+(Version 4 because of the bloom line; without it this file is version 3.)
 
 - The first line is `scootbg-state` and the version. Each other line is a
   key and its fields, single spaces between. `all` and `output NAME` take
@@ -242,7 +246,9 @@ workspace-output DP-1 2 image /home/me/two.jpg fill #000000 lanczos3
   every output, `workspace-output OUTPUT WS` the one for that workspace
   on that output alone, each the same choice grammar with the transition
   it arrives through after it (`transition KIND DURATION_MS EASING ANGLE
-  X,Y`, omitted for an instant one). `profile` names the profile the file belongs to (the
+  X,Y [FEATHER GLOW]`, omitted for an instant one; `X,Y` is `-` for a
+  bloom that finds its own origin, and `FEATHER GLOW`, each `-` when not
+  given, follows only when either is). `profile` names the profile the file belongs to (the
   file name is the authority; a mismatch is a warning). `fingerprint` is the
   fingerprint of the last `[wallpaper]` section `apply-config` applied for
   this profile ([below](#apply-config-scoots-wallpaper-section)): only
@@ -251,6 +257,12 @@ workspace-output DP-1 2 image /home/me/two.jpg fill #000000 lanczos3
   reads (its `image` lines have no trailer). Version 3 adds the
   `workspace` lines; a version-2 reader restores nothing from (and never
   writes over) a version-3 file, so it can never write the mappings away.
+  Version 4 adds the `bloom`, `curtain`, `dawn` and `dusk` kinds, the `-`
+  position and `FEATHER GLOW` to the transition trailer. It is written only
+  when a line uses one of those; otherwise the file is written as version
+  3, so a downgraded scootbg still restores it (drawing a wipe or grow
+  with the hard edge that build has). A version-3 reader restores nothing
+  from a version-4 file and never writes over it.
 - **Fields are escaped:** `%`, space and every ASCII control byte (newline
   and tab included) are written `%XX`, so any path or connector name
   round-trips exactly, `#` and spaces included. Other bytes, UTF-8
@@ -298,7 +310,7 @@ scootbg apply-config --profile scoot '{}'     # the section is gone: clear
 | `image` | an absolute path (scoot resolves `~/` and relative paths against its config file first), or an `http(s)` URL (downloaded once and cached: [from a link](https://www.scoot.sh/scootbg/from-url/)) |
 | `color` | `#rrggbb`; `image` or `color`, never both; neither is nothing (the compositor's own background) |
 | `mode`, `fill`, `filter` | with an `image` only, as `scootbg set` takes them: `fill`/`fit`/`stretch`/`center`/`tile`, `#rrggbb`, `lanczos3`/`catmull-rom`/`bilinear`/`nearest` |
-| `transition`, `duration-ms`, `easing`, `angle`, `position` | how the next change arrives, as `scootbg set` takes them: `none`/`fade`/`wipe`/`grow`, milliseconds as digits, an easing curve, a wipe's degrees, a grow's `X,Y`; without a `transition` refused, with an explicit `none` ignored |
+| `transition`, `duration-ms`, `easing`, `angle`, `position`, `feather`, `glow` | how the next change arrives, as `scootbg set` takes them: `none`/`fade`/`wipe`/`grow`/`bloom`/`curtain`/`dawn`/`dusk`, milliseconds as digits, an easing curve, a wipe's or curtain's degrees, a grow's or bloom's `X,Y`, a wipe's or grow's soft edge in pixels as digits, a `#rrggbb` glow; without a `transition` refused, with an explicit `none` ignored |
 | `sha256` | with a URL `image` only: 64 hex digits pinning the download's bytes |
 | `output` | per-output tables by connector name, each with the keys above plus an optional `workspace` object, and nothing else; an empty table is nothing on that output |
 | `workspace` | per-workspace tables by workspace name (as `scootbg set --workspace` takes it), for every output, each with the keys above and nothing else; an empty table takes that mapping back off, as `clear --workspace` does |
@@ -550,15 +562,21 @@ anything wrong                                                -> {"type":"error"
   `nearest`) may be left out, for `fill`, `#000000` and `lanczos3`, and
   are refused with a `color`.
 - `set` may also carry a transition: `transition` (`none`, `fade`,
-  `wipe`, `grow`), and for any kind but `none`, `duration-ms`
-  (milliseconds as digits, at most 60000), `easing` (`linear`, `ease-in`,
-  `ease-out`, `ease-in-out`, `smooth`), `angle` (a wipe's degrees) and
-  `position` (a grow's `X,Y`), each a string, each defaulted when absent
-  (`none`, 500 ms, `ease-out`, 0 degrees, the center). Parameters without
-  a `transition` are refused; with an explicit `none` they are ignored; a
-  `set` with no transition carries no transition fields, so a daemon that
-  predates transitions reads it unchanged, and one with a transition
-  reads it as an instant `set`. A `clear` with any of them is refused. The
+  `wipe`, `grow`, `bloom`, `curtain`, `dawn`, `dusk`), and for any kind
+  but `none`, `duration-ms` (milliseconds as digits, at most 60000),
+  `easing` (`linear`, `ease-in`, `ease-out`, `ease-in-out`, `smooth`),
+  `angle` (a wipe's or curtain's degrees), `position` (a grow's or
+  bloom's `X,Y`), `feather` (a wipe's or grow's soft edge in pixels as
+  digits, at most 8192) and `glow` (`#rrggbb`), each a string, each
+  defaulted when absent (`none`, 500 ms, `ease-out`, 0 degrees or a
+  curtain's 90, the center or a bloom's brightest region, 3 % of the
+  shorter side, no glow). Parameters without a `transition` are refused;
+  with an explicit `none` they are ignored; a `set` with no transition
+  carries no transition fields, so a daemon that predates transitions
+  reads it unchanged, and one with a transition reads it as an instant
+  `set`. A client sends `position`, `feather` and `glow` only when given,
+  so a daemon that predates `feather` draws a hard wipe or grow; one that
+  predates a kind refuses it (`unknown transition`). A `clear` with any of them is refused. The
   reply waits for the last frame; a newer request mid-transition starts
   from what is on screen. While one runs, that output's `query` entry
   reports it (`"transition":"fade"`, else `null`).
@@ -597,8 +615,8 @@ anything wrong                                                -> {"type":"error"
   `{"image":"/abs/path","mode":"fill","fill":"#rrggbb","filter":"lanczos3"}`,
   or `null`. Every key of an entry is always present; keys may be added
   within protocol 1, none removed or changed. `query`'s `transition` is
-  the animation running on the output now (`"fade"`, `"wipe"` or `"grow"`,
-  else `null`).
+  the animation running on the output now (the kind's name, such as
+  `"fade"` or `"bloom"`, else `null`).
 - A choice for every output is kept for outputs plugged in later; a choice
   for one output is kept by its name, across unplugging it, and across a
   daemon restart ([Restore](#restore)).
@@ -659,6 +677,7 @@ Against the competitors: [below](#against-the-other-daemons).
 | Stripped binary with transitions | 1,643,424 B (+131,072 B over the 1,512,352 B build before them; `.text` +51,172 B), same three libraries: reported plainly for the maintainer under the resource ratchet, waived nothing |
 | `set` of a 6000×4000 JPEG onto a 3840×2160 output, request to reply, ×3 | 397.0–433.6 ms, 390–420 ms of CPU (PNG 408.1–417.6 ms; WebP 1,218.0–1,289.4 ms); peak RSS 120.5–120.6 MB with the previous wallpaper still mapped (88.0 MB for a first set; PNG 120.4–120.6 MB; WebP 142.0–142.1 MB) |
 | A transition frame, blending only (`transition::bench`, medians of 30 frames ×3 runs, release, Asahi M2) | 1920×1080: fade 5.4, wipe 3.0, grow 2.4 ms; 3840×2160: fade 21.6, wipe 12.1, grow 10.0 ms. 1080p holds 60 fps; 4K degrades to fewer steps (about 20 fps for a fade, 30 for a wipe or grow), never stalling the compositor |
+| A field transition frame (`transition::bench` `field_frames`, medians of 30 frames ×3 runs, release, a 4-core x86 container under another agent's builds, into afterglow's own wallpaper, two buffers in rotation as the daemon draws) | 1920×1080: bloom 2.08, curtain 1.38, dawn 3.08, dusk 3.01, feathered wipe 0.78, feathered grow 0.84 ms, against a fade's 4.48 and a hard wipe's 6.39 in the same runs; 3840×2160: bloom 7.99, curtain 5.92, dawn 11.78, dusk 11.87, wipe 2.99, grow 2.80 ms, against a fade's 18.18. The field, once per change on the loop: 0.7–1.7 ms at 1080p, 3.0–7.6 ms at 4K; the light, once per decoded image on the worker: about 2 ms at 1080p, 8.5 ms at 4K. A frame drawn from nothing (a fresh buffer, a restart) costs about a fade |
 | Idle after transitions, one 3840×2160 color, 30 s windows, release | 0 context switches; RSS 3,920 kB, PSS 3,032 kB, 1 thread, 8 fds — against 3,680 / 2,792 kB for instant sets on the same build and 3,472 / 2,632 kB on the build before transitions (+208 kB of resident code, +240 kB more once the transition paths have run; no output-sized buffer retained) |
 | After it, idle 30 s | 1 thread, heap 372–568 kB, one 32.4 MB buffer; 0 context switches, 0 CPU |
 | A few hundred bytes claiming 16384×16384 (PNG, JPEG, WebP) | refused in under 1 ms; peak RSS within 72 kB of before |

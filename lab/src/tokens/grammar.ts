@@ -20,6 +20,26 @@ export function isHexColor(s: unknown): s is string {
   return typeof s === "string" && /^#[0-9A-Fa-f]{6}$/.test(s)
 }
 
+/** Two fractions as "X,Y", each a finite number from 0 to 1, no spaces (grammar.rs is_fraction_pair). */
+export function isFractionPair(s: unknown): s is string {
+  if (typeof s !== "string" || /\s/.test(s)) return false
+  const parts = s.split(",")
+  if (parts.length < 2) return false
+  const [x, ...rest] = parts
+  const y = rest.join(",")
+  const fraction = (p: string) => p !== "" && /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(p) && Number(p) >= 0 && Number(p) <= 1
+  return fraction(x!) && fraction(y)
+}
+
+/**
+ * Decimal digits as a string, 0 to max, any number of them (leading zeros
+ * included), judged by the value alone: grammar.rs is_digits_in and
+ * scootbg's transition::parse_digits_in hold the same rule.
+ */
+export function isDigitsIn(s: unknown, max: number): s is string {
+  return typeof s === "string" && /^[0-9]+$/.test(s) && Number(s) <= max
+}
+
 export function isCursorAccent(s: unknown): boolean {
   return s === "none" || isHexColor(s)
 }

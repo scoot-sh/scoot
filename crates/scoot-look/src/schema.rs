@@ -22,8 +22,8 @@ use crate::allowlist;
 
 use crate::grammar::{
     GrammarError, MAX_FILE_BYTES, check_display_text, check_relative_path, check_wallpaper_url,
-    is_cursor_accent, is_hex_color, is_identifier, is_image_file_name, is_name, is_nix_attr_path,
-    is_permitted_look_file, is_sha256_hex,
+    is_cursor_accent, is_fraction_pair, is_hex_color, is_identifier, is_image_file_name, is_name,
+    is_nix_attr_path, is_permitted_look_file, is_sha256_hex,
 };
 
 /// The only schema version this crate reads.
@@ -277,7 +277,30 @@ pub struct Wallpaper {
     pub sha256: Option<String>,
     #[serde(default)]
     pub transition: Option<WallpaperTransition>,
+    /// How long the transition takes, in milliseconds (scootbg's
+    /// `duration-ms`, at most [`MAX_TRANSITION_MS`]).
+    #[serde(default, rename = "duration-ms")]
+    pub duration_ms: Option<u32>,
+    /// Where a bloom or grow opens, as `X,Y` fractions of the width and
+    /// height: for a look's own wallpaper, its subject (the sun, the
+    /// crescent, the peak), which scootbg cannot see in the pixels.
+    #[serde(default)]
+    pub position: Option<String>,
+    /// A wipe's or grow's soft edge in pixels (0 is a hard edge, at most
+    /// [`MAX_FEATHER_PX`]).
+    #[serde(default)]
+    pub feather: Option<u32>,
+    /// The color glowing in the transition's soft front: the look's
+    /// accent, by convention.
+    #[serde(default)]
+    pub glow: Option<String>,
 }
+
+/// The longest wallpaper transition a look may ask for, scootbg's cap.
+pub const MAX_TRANSITION_MS: u32 = 60_000;
+
+/// The widest wipe or grow feather a look may ask for, scootbg's cap.
+pub const MAX_FEATHER_PX: u32 = 8192;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -308,15 +331,28 @@ pub enum WallpaperTransition {
     Fade,
     Wipe,
     Grow,
+    Bloom,
+    Curtain,
+    Dawn,
+    Dusk,
 }
 
 impl WallpaperTransition {
+    /// Every name, as scootbg takes them.
+    pub const NAMES: &[&str] = &[
+        "none", "fade", "wipe", "grow", "bloom", "curtain", "dawn", "dusk",
+    ];
+
     pub fn as_str(self) -> &'static str {
         match self {
             WallpaperTransition::None => "none",
             WallpaperTransition::Fade => "fade",
             WallpaperTransition::Wipe => "wipe",
             WallpaperTransition::Grow => "grow",
+            WallpaperTransition::Bloom => "bloom",
+            WallpaperTransition::Curtain => "curtain",
+            WallpaperTransition::Dawn => "dawn",
+            WallpaperTransition::Dusk => "dusk",
         }
     }
 }
@@ -719,6 +755,58 @@ fn validate_wallpaper(wallpaper: &Wallpaper, errors: &mut Vec<GrammarError>) {
     {
         errors.push(GrammarError::new(
             "wallpaper.fill",
+            "must be exactly #rrggbb",
+        ));
+    }
+    validate_wallpaper_transition(wallpaper, errors);
+}
+
+/// The transition's tunables: in range, well formed, and only beside a
+/// transition that animates (scootbg refuses them without one).
+fn validate_wallpaper_transition(wallpaper: &Wallpaper, errors: &mut Vec<GrammarError>) {
+    let animates = !matches!(wallpaper.transition, None | Some(WallpaperTransition::None));
+    for (key, given) in [
+        ("wallpaper.duration-ms", wallpaper.duration_ms.is_some()),
+        ("wallpaper.position", wallpaper.position.is_some()),
+        ("wallpaper.feather", wallpaper.feather.is_some()),
+        ("wallpaper.glow", wallpaper.glow.is_some()),
+    ] {
+        if given && !animates {
+            errors.push(GrammarError::new(
+                key,
+                "applies to a wallpaper transition: set `transition` to one that animates",
+            ));
+        }
+    }
+    if let Some(ms) = wallpaper.duration_ms
+        && ms > MAX_TRANSITION_MS
+    {
+        errors.push(GrammarError::new(
+            "wallpaper.duration-ms",
+            format!("must be at most {MAX_TRANSITION_MS} milliseconds"),
+        ));
+    }
+    if let Some(px) = wallpaper.feather
+        && px > MAX_FEATHER_PX
+    {
+        errors.push(GrammarError::new(
+            "wallpaper.feather",
+            format!("must be at most {MAX_FEATHER_PX} pixels"),
+        ));
+    }
+    if let Some(position) = &wallpaper.position
+        && !is_fraction_pair(position)
+    {
+        errors.push(GrammarError::new(
+            "wallpaper.position",
+            "must be two fractions of the width and height as `X,Y`, each 0 to 1",
+        ));
+    }
+    if let Some(glow) = &wallpaper.glow
+        && !is_hex_color(glow)
+    {
+        errors.push(GrammarError::new(
+            "wallpaper.glow",
             "must be exactly #rrggbb",
         ));
     }

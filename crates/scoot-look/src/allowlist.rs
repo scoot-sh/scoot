@@ -18,8 +18,10 @@
 //! bar's surface.
 
 use crate::grammar::{
-    GrammarError, check_glyph, check_relative_path, is_hex_color, is_identifier, is_image_file_name,
+    GrammarError, check_glyph, check_relative_path, is_digits_in, is_fraction_pair, is_hex_color,
+    is_identifier, is_image_file_name,
 };
+use crate::schema::{MAX_FEATHER_PX, MAX_TRANSITION_MS, WallpaperTransition};
 
 /// Dotted keys a look may set in scoot's fragment.
 pub const SCOOT_ALLOWLIST: &[&str] = &[
@@ -38,6 +40,10 @@ pub const SCOOT_ALLOWLIST: &[&str] = &[
     "wallpaper.mode",
     "wallpaper.fill",
     "wallpaper.transition",
+    "wallpaper.duration-ms",
+    "wallpaper.position",
+    "wallpaper.feather",
+    "wallpaper.glow",
 ];
 
 /// Dotted keys a look may set in scootbar's fragment: the six color roles,
@@ -340,7 +346,8 @@ pub fn is_wallpaper_override_key(key: &str) -> bool {
     /// Wallpaper leaves a look override may set per output or workspace:
     /// `color`, `mode`, `fill` and `transition`. `sha256` pins cannot be
     /// expressed per override, so URL wallpapers are refused there;
-    /// `filter` and the transition tunables stay render-time only.
+    /// `filter` and the transition tunables (`duration-ms`, `position`,
+    /// `feather`, `glow`) are the top-level table's only.
     const LEAVES: &[&str] = &["color", "mode", "fill", "transition"];
     if let Some(rest) = key.strip_prefix("wallpaper.workspace.") {
         // No second `.workspace.` layer here: the output branch below
@@ -433,6 +440,11 @@ pub enum ValueKind {
     ImagePath,
     /// At most two identifiers (the bar's `MAX_FALLBACKS`).
     FontList,
+    /// Decimal digits as a string, `0..=max`: scoot's `[wallpaper]`
+    /// takes its transition numbers as strings.
+    Digits { max: u64 },
+    /// Two fractions as an `X,Y` string: a transition's `position`.
+    FractionPair,
     /// A TOML boolean. `workspaces.disc`, the notifier's
     /// `card.app-accent` and the launcher's `app-accent` take one today; the kind
     /// exists so adding one cannot fall back to an unchecked scalar.
@@ -460,13 +472,21 @@ pub fn value_kind(app: &str, key: &str) -> Option<ValueKind> {
             "wallpaper.mode" => Some(ValueKind::Enum(&[
                 "fill", "fit", "stretch", "center", "tile",
             ])),
-            "wallpaper.transition" => Some(ValueKind::Enum(&["none", "fade", "wipe", "grow"])),
+            "wallpaper.transition" => Some(ValueKind::Enum(WallpaperTransition::NAMES)),
+            "wallpaper.duration-ms" => Some(ValueKind::Digits {
+                max: u64::from(MAX_TRANSITION_MS),
+            }),
+            "wallpaper.feather" => Some(ValueKind::Digits {
+                max: u64::from(MAX_FEATHER_PX),
+            }),
+            "wallpaper.position" => Some(ValueKind::FractionPair),
+            "wallpaper.glow" => Some(ValueKind::Color),
             _ if is_wallpaper_override_key(key) => match key.rsplit('.').next() {
                 Some("color") | Some("fill") => Some(ValueKind::Color),
                 Some("mode") => Some(ValueKind::Enum(&[
                     "fill", "fit", "stretch", "center", "tile",
                 ])),
-                Some("transition") => Some(ValueKind::Enum(&["none", "fade", "wipe", "grow"])),
+                Some("transition") => Some(ValueKind::Enum(WallpaperTransition::NAMES)),
                 _ => None,
             },
             _ => None,
@@ -629,6 +649,11 @@ pub fn check_app_value(app: &str, key: &str, value: &toml::Value) -> Option<Gram
             })?
         }
         (ValueKind::Glyph, toml::Value::String(s)) => check_glyph(&field, s),
+        (ValueKind::Digits { max }, toml::Value::String(s)) => (!is_digits_in(s, 0, max))
+            .then(|| refused(format!("must be a whole number from 0 to {max}, as a string")))?,
+        (ValueKind::FractionPair, toml::Value::String(s)) => (!is_fraction_pair(s)).then(|| {
+            refused("must be two fractions of the width and height as `X,Y`, each 0 to 1".to_string())
+        })?,
         (ValueKind::ImagePath, toml::Value::String(s)) => {
             if s.contains("://") {
                 return refused(
@@ -679,6 +704,8 @@ pub fn check_app_value(app: &str, key: &str, value: &toml::Value) -> Option<Gram
             ValueKind::ImagePath => "must be a relative image path string".to_string(),
             ValueKind::FontList => "must be an array of up to 2 identifier strings".to_string(),
             ValueKind::Bool => "must be a boolean".to_string(),
+            ValueKind::Digits { max } => format!("must be a whole number from 0 to {max}, as a string"),
+            ValueKind::FractionPair => "must be an `X,Y` string of two fractions".to_string(),
         }),
     }
 }

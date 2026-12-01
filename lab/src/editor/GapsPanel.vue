@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // Proposed tokens, grouped by the gap effect each one switches on, with its
-// CPU cost. In "scoot-native only" mode none of them draw.
+// CPU cost. In "scoot-native only" mode none of them draw. The wallpaper
+// transitions (scootbg's own, plus gap:chrome-crossfade) are driven, not
+// switched on by a token, so their player sits first.
 import { computed } from "vue"
 import { setToken, getToken } from "../edit"
 import { GAP_LIST as GAPS, NATIVE_EFFECTS } from "../fidelity"
@@ -8,6 +10,7 @@ import { drawnGaps, lookGaps, state } from "../state"
 import { GAP_SAMPLE, LAB_LEAVES, leafTouches } from "../tokens/lab-ext"
 import { labFieldKind } from "./fields"
 import TokenField from "./TokenField.vue"
+import TransitionPanel from "./TransitionPanel.vue"
 
 const drawn = computed(() => drawnGaps(state.look))
 const COST: Record<string, string> = { free: "free", cheap: "cheap", moderate: "moderate", expensive: "expensive" }
@@ -25,6 +28,7 @@ const COST: Record<string, string> = { free: "free", cheap: "cheap", moderate: "
       </div>
       <p class="mode">Now: <b>{{ state.fidelity === "native" ? "scoot-native only" : "aspirational" }}</b> · {{ lookGaps.length }} set · {{ drawn.length }} drawn</p>
     </div>
+    <TransitionPanel />
     <article v-for="g in GAPS" :key="g.id" class="gap" :data-on="(lookGaps as string[]).includes(g.id) || undefined">
       <header>
         <code>gap:{{ g.id }}</code>

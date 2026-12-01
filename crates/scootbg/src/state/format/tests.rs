@@ -252,7 +252,7 @@ fn a_raw_non_utf8_path_is_skipped_with_a_warning() {
 }
 
 #[test]
-fn headers_other_than_versions_1_to_3_restore_nothing() {
+fn headers_other_than_versions_1_to_4_restore_nothing() {
     for header in [
         "",
         "scootbg-state",
@@ -286,17 +286,18 @@ fn headers_other_than_versions_1_to_3_restore_nothing() {
 /// daemon never writes over it.
 #[test]
 fn a_newer_version_is_neither_read_nor_to_be_written() {
-    let parsed = decode(b"scootbg-state 4\nall color #ffffff\nsomething new\n");
+    let parsed = decode(b"scootbg-state 5\nall color #ffffff\nsomething new\n");
     assert!(parsed.newer);
     assert_eq!(parsed.record, Record::default());
     assert_eq!(parsed.warnings.len(), 1);
     assert!(
-        parsed.warnings[0].contains("version 4"),
+        parsed.warnings[0].contains("version 5"),
         "{:?}",
         parsed.warnings
     );
-    // Version 3 reads (its workspace lines below).
+    // Versions 3 and 4 read (their workspace lines below).
     assert!(!decode(b"scootbg-state 3\nall color #ffffff\n").newer);
+    assert!(!decode(b"scootbg-state 4\nall color #ffffff\n").newer);
 }
 
 #[test]
@@ -619,7 +620,9 @@ fn workspace_lines_round_trip() {
         duration_ms: 800,
         easing: Easing::EaseOut,
         angle_deg: 0.0,
-        pos: (0.5, 0.5),
+        pos: Some((0.5, 0.5)),
+        feather: None,
+        glow: None,
     };
     let lines = [
         super::WorkspaceLine {
@@ -642,6 +645,8 @@ fn workspace_lines_round_trip() {
         },
     ];
     let written = text(None, None, &[], &lines);
+    // Nothing here needs version 4: a version-3 scootbg restores it.
+    assert!(written.starts_with("scootbg-state 3\n"), "{written}");
     assert!(
         written.contains("workspace 2 color #101014 transition fade 800 ease-out 0 0.5,0.5\n"),
         "{written}"
@@ -672,6 +677,68 @@ fn workspace_lines_round_trip() {
     assert_eq!(record.workspaces[2].2, Pick::Clear);
 }
 
+/// Version 4's trailer round-trips: a bloom finding its own origin (`-`),
+/// a glow, a feather, and a version-3 trailer still reads.
+#[test]
+fn version_4_trailers_round_trip() {
+    use crate::transition::{Easing, Kind, Spec};
+    let bloom = Spec {
+        kind: Kind::Bloom,
+        duration_ms: 1100,
+        easing: Easing::EaseInOut,
+        angle_deg: 0.0,
+        pos: None,
+        feather: None,
+        glow: Some(Color {
+            r: 0xfd,
+            g: 0x8c,
+            b: 0x60,
+        }),
+    };
+    let grow = Spec {
+        kind: Kind::Grow,
+        duration_ms: 700,
+        easing: Easing::EaseInOut,
+        angle_deg: 0.0,
+        pos: Some((0.25, 0.75)),
+        feather: Some(48),
+        glow: None,
+    };
+    let lines = [
+        super::WorkspaceLine {
+            output: None,
+            workspace: "2",
+            choice: &color(0x10, 0x10, 0x14),
+            transition: bloom,
+        },
+        super::WorkspaceLine {
+            output: None,
+            workspace: "3",
+            choice: &color(0x10, 0x10, 0x14),
+            transition: grow,
+        },
+    ];
+    let written = text(None, None, &[], &lines);
+    assert!(written.starts_with("scootbg-state 4\n"), "{written}");
+    assert!(
+        written.contains("transition bloom 1100 ease-in-out 0 - - #fd8c60\n"),
+        "{written}"
+    );
+    assert!(
+        written.contains("transition grow 700 ease-in-out 0 0.25,0.75 48 -\n"),
+        "{written}"
+    );
+    let record = clean(written.as_bytes());
+    assert_eq!(record.workspaces[0].3, bloom);
+    assert_eq!(record.workspaces[1].3, grow);
+    // Version 3's five-field trailer still reads.
+    let record = clean(
+        b"scootbg-state 3\nworkspace 2 color #101014 transition wipe 500 ease-out 90 0.5,0.5\n",
+    );
+    assert_eq!(record.workspaces[0].3.kind, Kind::Wipe);
+    assert_eq!(record.workspaces[0].3.feather, None);
+}
+
 /// Bad workspace lines are skipped, one warning each.
 #[test]
 fn bad_workspace_lines_are_skipped() {
@@ -688,6 +755,13 @@ fn bad_workspace_lines_are_skipped() {
         "workspace 2 color #101014 transition fade",
         "workspace 2 color #101014 transition spin 500 ease-out 0 0.5,0.5",
         "workspace 2 color #101014 transition none 500 ease-out 0 0.5,0.5",
+        // Only a bloom finds its own origin.
+        "workspace 2 color #101014 transition grow 500 ease-out 0 -",
+        // The feather and glow come as a pair, each well formed.
+        "workspace 2 color #101014 transition wipe 500 ease-out 0 0.5,0.5 12",
+        "workspace 2 color #101014 transition wipe 500 ease-out 0 0.5,0.5 wide -",
+        "workspace 2 color #101014 transition wipe 500 ease-out 0 0.5,0.5 - red",
+        "workspace 2 color #101014 transition wipe 500 ease-out 0 0.5,0.5 - - extra",
     ] {
         let parsed = decode(format!("scootbg-state 3\n{line}\n").as_bytes());
         assert!(parsed.record.workspaces.is_empty(), "{line}");
@@ -748,4 +822,143 @@ fn the_writer_keeps_the_newest_workspaces() {
         record.workspaces.last().unwrap().1,
         format!("ws-{}", super::MAX_WORKSPACES + 2)
     );
+}
+
+/// The version written is the oldest that holds every line: 3 unless a
+/// workspace line uses one of version 4's additions, each of which alone
+/// makes it 4. A version-3 file is also exactly what a version-3 reader
+/// takes: five-field trailers of the kinds it knows, a position on each.
+#[test]
+fn version_3_is_written_unless_a_line_needs_4() {
+    use crate::transition::{Easing, Kind, Spec};
+    let base = |kind: Kind| Spec {
+        kind,
+        duration_ms: 700,
+        easing: Easing::Smooth,
+        angle_deg: 90.0,
+        pos: Some((0.25, 0.75)),
+        feather: None,
+        glow: None,
+    };
+    let glow = Color {
+        r: 0xfd,
+        g: 0x8c,
+        b: 0x60,
+    };
+    let choice = color(1, 2, 3);
+    let file = |specs: &[Spec]| {
+        let names: Vec<String> = (0..specs.len()).map(|i| format!("ws-{i}")).collect();
+        let lines: Vec<super::WorkspaceLine<'_>> = specs
+            .iter()
+            .zip(&names)
+            .map(|(spec, name)| super::WorkspaceLine {
+                output: None,
+                workspace: name,
+                choice: &choice,
+                transition: *spec,
+            })
+            .collect();
+        text(Some("f00d"), Some(&choice), &[("DP-1", None)], &lines)
+    };
+    let v3 = [
+        Spec::none(),
+        base(Kind::Fade),
+        base(Kind::Wipe),
+        base(Kind::Grow),
+        // A zero duration is instant: no trailer at all.
+        Spec {
+            duration_ms: 0,
+            ..base(Kind::Bloom)
+        },
+    ];
+    let written = file(&v3);
+    assert!(written.starts_with("scootbg-state 3\n"), "{written}");
+    for line in written.lines().filter(|line| line.contains(" transition ")) {
+        let (_, trailer) = line.split_once(" transition ").unwrap();
+        let fields: Vec<&str> = trailer.split(' ').collect();
+        assert_eq!(fields.len(), 5, "{line}");
+        assert!(["fade", "wipe", "grow"].contains(&fields[0]), "{line}");
+        assert_ne!(fields[4], "-", "{line}");
+    }
+    // This build reads its own version-3 file back as it was written.
+    let record = clean(written.as_bytes());
+    let specs: Vec<Spec> = record.workspaces.iter().map(|w| w.3).collect();
+    assert_eq!(specs[1..4], v3[1..4]);
+    assert_eq!(specs[0], Spec::none());
+    assert_eq!(specs[4], Spec::none());
+
+    let mut v4 = vec![
+        base(Kind::Bloom),
+        base(Kind::Curtain),
+        base(Kind::Dawn),
+        base(Kind::Dusk),
+        Spec {
+            pos: None,
+            ..base(Kind::Bloom)
+        },
+        Spec {
+            feather: Some(0),
+            ..base(Kind::Wipe)
+        },
+        Spec {
+            feather: Some(48),
+            ..base(Kind::Grow)
+        },
+        Spec {
+            glow: Some(glow),
+            ..base(Kind::Fade)
+        },
+    ];
+    for spec in &v4 {
+        let written = file(&[base(Kind::Fade), *spec]);
+        assert!(
+            written.starts_with("scootbg-state 4\n"),
+            "{spec:?}: {written}"
+        );
+        let record = clean(written.as_bytes());
+        assert_eq!(record.workspaces[1].3, *spec);
+    }
+    // All of them at once, and beside the version-3 ones.
+    v4.extend(v3);
+    assert!(file(&v4).starts_with("scootbg-state 4\n"));
+}
+
+/// Only the lines written count: a version-4 mapping the writer had to
+/// leave out (past the limit) does not make the file version 4.
+#[test]
+fn a_left_out_line_does_not_raise_the_version() {
+    use crate::transition::{Kind, Spec};
+    let choice = color(1, 2, 3);
+    let names: Vec<String> = (0..=super::MAX_WORKSPACES)
+        .map(|i| format!("ws-{i}"))
+        .collect();
+    let lines: Vec<super::WorkspaceLine<'_>> = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| super::WorkspaceLine {
+            output: None,
+            workspace: name,
+            choice: &choice,
+            // The oldest, the one left out, is a bloom.
+            transition: if i == 0 {
+                Spec {
+                    kind: Kind::Bloom,
+                    ..Spec::default()
+                }
+            } else {
+                Spec::none()
+            },
+        })
+        .collect();
+    let mut out = String::new();
+    let left = encode(&mut out, "default", None, None, &[], &lines);
+    assert_eq!(left.workspaces, 1);
+    assert!(out.starts_with("scootbg-state 3\n"), "{out:.60}");
+    // Appended to what the caller already has: the header patched is this
+    // file's, not the start of the buffer.
+    let mut out = String::from("before\n");
+    encode(&mut out, "default", None, None, &[], &lines[1..]);
+    encode(&mut out, "default", None, None, &[], &lines[..1]);
+    assert!(out.starts_with("before\nscootbg-state 3\n"), "{out:.60}");
+    assert_eq!(out.matches("scootbg-state 4\n").count(), 1, "{out}");
 }

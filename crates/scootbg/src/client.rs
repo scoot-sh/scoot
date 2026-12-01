@@ -10,7 +10,8 @@ use crate::paths::{self, PathError};
 use crate::protocol::Request;
 
 /// How long to wait on a daemon that accepted the connection but does not
-/// answer, before giving up rather than hanging a script.
+/// answer, before giving up rather than hanging a script. A `set` with a
+/// transition waits its duration more ([`reply_wait`]).
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The longest reply read. Replies are small; this only bounds a daemon
@@ -29,10 +30,11 @@ pub enum Error {
         socket: PathBuf,
         error: io::Error,
     },
-    /// The daemon accepted the request and did not answer within
-    /// [`TIMEOUT`]. What it was asked to do may still happen.
+    /// The daemon accepted the request and did not answer within `wait`
+    /// ([`reply_wait`]). What it was asked to do may still happen.
     TimedOut {
         socket: PathBuf,
+        wait: Duration,
     },
     /// The daemon closed the connection without a reply.
     NoReply,
@@ -52,11 +54,11 @@ impl fmt::Display for Error {
                 socket.display()
             ),
             Self::Io { socket, error } => write!(f, "{}: {error}", socket.display()),
-            Self::TimedOut { socket } => write!(
+            Self::TimedOut { socket, wait } => write!(
                 f,
                 "{}: the daemon did not answer within {} s (the change may still happen)",
                 socket.display(),
-                TIMEOUT.as_secs()
+                wait.as_secs()
             ),
             Self::NoReply => write!(f, "the daemon closed the connection without replying"),
             Self::BadReply(why) => write!(f, "unreadable reply from the daemon: {why}"),
@@ -73,7 +75,8 @@ impl std::error::Error for Error {}
 /// its socket and releasing its lock.
 pub fn send(request: &Request<'_>) -> Result<String, Error> {
     let paths = paths::from_env().map_err(Error::Paths)?;
-    let io_error = |error| io_failure(error, paths.socket.clone());
+    let wait = reply_wait(request);
+    let io_error = |error| io_failure(error, paths.socket.clone(), wait);
     let mut stream = match UnixStream::connect(&paths.socket) {
         Ok(stream) => stream,
         Err(error)
@@ -96,21 +99,36 @@ pub fn send(request: &Request<'_>) -> Result<String, Error> {
         Err(Error::NoReply) if *request == Request::Kill && !paths.socket.exists() => {
             Ok(String::new())
         }
-        Err(Error::Io { error, .. }) => Err(io_failure(error, paths.socket)),
+        Err(Error::Io { error, .. }) => Err(io_failure(error, paths.socket, wait)),
         other => other,
     }
+}
+
+/// How long `request`'s reply may take: [`TIMEOUT`], plus the duration of
+/// a `set`'s transition, whose reply waits for its last frame (up to
+/// `transition::MAX_DURATION_MS`, past the plain timeout).
+fn reply_wait(request: &Request<'_>) -> Duration {
+    let animating = match request {
+        Request::Set { transition, .. } | Request::SetWorkspace { transition, .. }
+            if !transition.is_instant() =>
+        {
+            u64::from(transition.duration_ms)
+        }
+        _ => 0,
+    };
+    TIMEOUT + Duration::from_millis(animating)
 }
 
 /// An I/O failure on the socket at `socket`. A read or write that outlasts
 /// its timeout comes back from the kernel as `EAGAIN` and would print as
 /// "Resource temporarily unavailable (os error 11)", which says nothing
 /// about a daemon that took the request and never answered.
-fn io_failure(error: io::Error, socket: PathBuf) -> Error {
+fn io_failure(error: io::Error, socket: PathBuf, wait: Duration) -> Error {
     if matches!(
         error.kind(),
         io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
     ) {
-        Error::TimedOut { socket }
+        Error::TimedOut { socket, wait }
     } else {
         Error::Io { socket, error }
     }
@@ -134,7 +152,9 @@ fn exchange(stream: &mut UnixStream, request: &Request<'_>) -> Result<String, Er
             }
         }
     };
-    stream.set_read_timeout(Some(TIMEOUT)).map_err(io_error)?;
+    stream
+        .set_read_timeout(Some(reply_wait(request)))
+        .map_err(io_error)?;
     stream.set_write_timeout(Some(TIMEOUT)).map_err(io_error)?;
     stream
         .write_all(request.line().as_bytes())
@@ -184,7 +204,8 @@ mod tests {
         let error = (&client).read(&mut [0u8; 1]).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
 
-        let said = io_failure(error, PathBuf::from("/run/scootbg-wayland-0.sock")).to_string();
+        let said =
+            io_failure(error, PathBuf::from("/run/scootbg-wayland-0.sock"), TIMEOUT).to_string();
         assert_eq!(
             said,
             "/run/scootbg-wayland-0.sock: the daemon did not answer within 30 s \
@@ -196,7 +217,36 @@ mod tests {
     #[test]
     fn other_io_failures_keep_the_system_message() {
         let error = io::Error::from_raw_os_error(13);
-        let said = io_failure(error, PathBuf::from("/s")).to_string();
+        let said = io_failure(error, PathBuf::from("/s"), TIMEOUT).to_string();
         assert!(said.starts_with("/s: Permission denied"), "{said}");
+    }
+
+    /// A `set` with a transition waits its duration past the plain
+    /// timeout: its reply comes after the last frame, and a transition may
+    /// run 60 s, past the 30 s a silent daemon gets.
+    #[test]
+    fn a_transition_extends_the_reply_wait() {
+        use crate::color::Color;
+        use crate::protocol::Show;
+        use crate::transition::{Kind, MAX_DURATION_MS, Spec};
+        let set = |transition: Spec| Request::Set {
+            show: Show::Color(Color::parse("#101014").unwrap()),
+            output: None,
+            transition,
+        };
+        assert_eq!(reply_wait(&set(Spec::none())), TIMEOUT);
+        let long = Spec {
+            kind: Kind::Bloom,
+            duration_ms: MAX_DURATION_MS,
+            ..Spec::default()
+        };
+        assert_eq!(reply_wait(&set(long)), Duration::from_secs(90));
+        // A zero duration lands at once: no extra wait.
+        let instant = Spec {
+            duration_ms: 0,
+            ..long
+        };
+        assert_eq!(reply_wait(&set(instant)), TIMEOUT);
+        assert_eq!(reply_wait(&Request::Query), TIMEOUT);
     }
 }

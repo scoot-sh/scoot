@@ -3,8 +3,8 @@
 // minimap (scootbar's `minimap` module), so both read one source.
 
 import { computed, type ComputedRef } from "vue"
-import { OUTPUTS, state, workspace } from "../state"
-import { columnWidth, usableArea, type Rect } from "./layout"
+import { OUTPUTS, state, workspace, type WindowModel, type WorkspaceModel } from "../state"
+import { columnOffsets, columnWidth, distribute, usableArea, type Rect } from "./layout"
 import type { Theme } from "./theme"
 
 export function useStrip(t: ComputedRef<Theme>) {
@@ -22,4 +22,37 @@ export function useStrip(t: ComputedRef<Theme>) {
     return workspace.value.columns.map((c) => columnWidth(area.value.w, gap, props[c.width % props.length] ?? 0.5))
   })
   return { area, widths }
+}
+
+export interface PlacedWindow {
+  key: string
+  rect: Rect
+  model: WindowModel
+  focused: boolean
+}
+
+/**
+ * Every window of a workspace placed in the usable area: columns at their
+ * widths with `gap` between, scrolled by the view, stacked windows split
+ * evenly. Shared by the Strip and by transitions that start from the
+ * focused window.
+ */
+export function placeWindows(ws: WorkspaceModel, area: Rect, widths: number[], gap: number): PlacedWindow[] {
+  const offs = columnOffsets(widths, gap)
+  const out: PlacedWindow[] = []
+  ws.columns.forEach((col, ci) => {
+    const hs = distribute(area.h, col.windows.length, gap)
+    let y = area.y
+    col.windows.forEach((w, wi) => {
+      const h = hs[wi] ?? 1
+      out.push({
+        key: w.id,
+        rect: { x: area.x + (offs[ci] ?? 0) - ws.view, y, w: widths[ci] ?? 1, h },
+        model: w,
+        focused: ci === ws.focused && wi === col.focused,
+      })
+      y += h + gap
+    })
+  })
+  return out
 }

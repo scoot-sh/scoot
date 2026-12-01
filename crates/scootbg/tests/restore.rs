@@ -415,7 +415,7 @@ fn an_unusable_state_file_never_stops_the_daemon() {
     };
     let file = state_file(&session, "default");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    let newer = "scootbg-state 4\nall color #ff0000\n";
+    let newer = "scootbg-state 5\nall color #ff0000\n";
     std::fs::write(&file, newer).unwrap();
     let mut daemon = session.daemon();
     let names = configured_names(&session, 1);
@@ -427,7 +427,7 @@ fn an_unusable_state_file_never_stops_the_daemon() {
     );
     ok(&session, &["set", BLUE]);
     let stderr = stop(&session, &mut daemon);
-    assert!(stderr.contains("version 4"), "{stderr}");
+    assert!(stderr.contains("version 5"), "{stderr}");
     assert!(
         stderr.contains("remove or rename") && stderr.contains("to save again"),
         "how to recover: {stderr}"

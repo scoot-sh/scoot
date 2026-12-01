@@ -2,15 +2,18 @@
 //! (dependencies-done.md §5 chose it over `toml`, 180 KB lighter).
 //!
 //! ```text
-//! scootbg-state 3
+//! scootbg-state 4
 //! profile default
 //! fingerprint 9c1e...
 //! all color #1e1e2e
 //! output DP-1 image /home/me/My%20Pictures/hills.jpg fill #000000 lanczos3
 //! output HDMI-A-1 clear
 //! workspace 2 color #101014 transition fade 500 ease-out 0 0.5,0.5
+//! workspace 3 color #1b1b22 transition bloom 1100 ease-in-out 0 - - #fd8c60
 //! workspace-output DP-1 2 image /home/me/two.jpg fill #000000 lanczos3
 //! ```
+//!
+//! (Version 4 for the bloom line; without it the file is version 3.)
 //!
 //! - **The first line** is `scootbg-state N`, `N` the format's version.
 //!   A file whose first line is anything else is not restored from (and is
@@ -33,8 +36,10 @@
 //!   wallpaper for workspace `WS` on every output, `workspace-output
 //!   OUTPUT WS` the one for that workspace on that output alone; each the
 //!   same choice grammar, with the transition it arrives through after
-//!   that (`transition KIND DURATION_MS EASING ANGLE X,Y`, omitted for an
-//!   instant one).
+//!   that (`transition KIND DURATION_MS EASING ANGLE X,Y [FEATHER GLOW]`,
+//!   omitted for an instant one; `X,Y` is `-` for a bloom that finds its
+//!   own origin, and `FEATHER GLOW`, each `-` when not given, follows only
+//!   when either is).
 //! - **Fields are escaped**: `%`, space and every ASCII control byte
 //!   (newline and tab included) are written `%XX`, uppercase hex, so a
 //!   field never holds a separator and a path round-trips exactly. Any
@@ -58,6 +63,17 @@
 //! restores nothing (a newer version throughout), so it can never write
 //! the mappings away.
 //!
+//! **Version 4** adds the `bloom`, `curtain`, `dawn` and `dusk` kinds, the
+//! `-` position and the `FEATHER GLOW` pair to the transition trailer. A
+//! version-3 scootbg would skip such a line and write the mapping away, so
+//! it restores nothing from a version-4 file, as for any newer version.
+//! **So version 4 is written only when a line needs it** ([`needs_v4`]):
+//! a file whose transitions are all `fade`, `wipe` and `grow` with a
+//! position and no feather or glow is written as version 3, and a
+//! downgraded scootbg still restores it. (A version-3 reader draws such a
+//! wipe or grow with a hard edge where this one draws the default soft
+//! one: the same change, as that build draws it.)
+//!
 //! **Within one version**, a key may be added only if a reader that skips
 //! it (with its warning) loses nothing it needs; anything else bumps the
 //! version. `profile` and `fingerprint` are both read and kept from this
@@ -76,8 +92,15 @@ use crate::wallpaper::Wallpaper;
 #[cfg(test)]
 mod tests;
 
-/// The format this build reads and writes.
-pub const VERSION: u32 = 3;
+/// The latest format this build reads, and writes when a line needs it.
+pub const VERSION: u32 = 4;
+
+/// The format written when no line needs [`VERSION`]'s additions
+/// ([`needs_v4`]), so an older scootbg can still restore the file.
+pub const WRITTEN_BASE: u32 = 3;
+
+// The header is patched in place from one to the other: both one digit.
+const _: () = assert!(WRITTEN_BASE < 10 && VERSION < 10 && WRITTEN_BASE < VERSION);
 
 /// The earliest format still read: version 1's `image` lines carry no
 /// trailer, and read as file choices; version 2's file has no workspace
@@ -176,8 +199,10 @@ pub fn encode(
     workspaces: &[WorkspaceLine],
 ) -> Left {
     let start = out.len();
-    // Writing into a `String` cannot fail.
-    let _ = writeln!(out, "{MAGIC} {VERSION}");
+    // Writing into a `String` cannot fail. The version is the oldest that
+    // holds every line written, set once the workspace lines are known.
+    let version_at = start + MAGIC.len() + 1;
+    let _ = writeln!(out, "{MAGIC} {WRITTEN_BASE}");
     out.push_str("profile ");
     escape(out, profile);
     out.push('\n');
@@ -229,6 +254,7 @@ pub fn encode(
     }
     left.named = named.len() - kept;
     let mut kept_workspaces = 0;
+    let mut v4 = false;
     lines.clear();
     for line in workspaces.iter().rev() {
         if lines.len() == MAX_WORKSPACES {
@@ -243,12 +269,33 @@ pub fn encode(
         budget -= text.len();
         lines.push(text);
         kept_workspaces += 1;
+        v4 |= needs_v4(&line.transition);
     }
     for line in lines.iter().rev() {
         out.push_str(line);
     }
     left.workspaces = workspaces.len() - kept_workspaces;
+    if v4 {
+        // One ASCII digit for another (the assertion by `WRITTEN_BASE`).
+        out.replace_range(version_at..version_at + 1, &VERSION.to_string());
+    }
     left
+}
+
+/// Whether a workspace line with transition `spec` needs version 4: a kind
+/// version 3 does not know, a bloom finding its own origin (`-`), or a
+/// feather or glow. Only those, so every other file stays readable by a
+/// version-3 scootbg (see the module doc).
+fn needs_v4(spec: &Spec) -> bool {
+    if spec.is_instant() {
+        // No trailer is written at all.
+        return false;
+    }
+    let new_kind = match spec.kind {
+        Kind::None | Kind::Fade | Kind::Wipe | Kind::Grow => false,
+        Kind::Bloom | Kind::Curtain | Kind::Dawn | Kind::Dusk => true,
+    };
+    new_kind || spec.pos.is_none() || spec.feather.is_some() || spec.glow.is_some()
 }
 
 /// One workspace mapping as the file writes it.
@@ -280,17 +327,36 @@ fn workspace_line(out: &mut String, line: &WorkspaceLine<'_>) {
         }
     }
     pick(out, line.choice);
-    if !line.transition.is_instant() {
+    let spec = &line.transition;
+    if !spec.is_instant() {
         let _ = write!(
             out,
-            " transition {} {} {} {} {},{}",
-            line.transition.kind.name(),
-            line.transition.duration_ms,
-            line.transition.easing.name(),
-            line.transition.angle_deg,
-            line.transition.pos.0,
-            line.transition.pos.1,
+            " transition {} {} {} {} ",
+            spec.kind.name(),
+            spec.duration_ms,
+            spec.easing.name(),
+            spec.angle_deg,
         );
+        match spec.pos {
+            Some((x, y)) => {
+                let _ = write!(out, "{x},{y}");
+            }
+            None => out.push('-'),
+        }
+        if spec.feather.is_some() || spec.glow.is_some() {
+            match spec.feather {
+                Some(px) => {
+                    let _ = write!(out, " {px}");
+                }
+                None => out.push_str(" -"),
+            }
+            match spec.glow {
+                Some(color) => {
+                    let _ = write!(out, " {color}");
+                }
+                None => out.push_str(" -"),
+            }
+        }
     }
 }
 
@@ -502,7 +568,7 @@ impl std::fmt::Display for Skip {
             Self::Transition => write!(
                 f,
                 "the `transition` trailer is not `transition KIND DURATION_MS EASING ANGLE \
-                 X,Y` (as `scootbg set --transition` takes them)"
+                 X,Y [FEATHER GLOW]` (as `scootbg set --transition` takes them)"
             ),
             Self::TooManyWorkspaces => write!(
                 f,
@@ -634,45 +700,69 @@ fn workspace_name(field: &[u8]) -> Result<String, Skip> {
 }
 
 /// A workspace line's choice and transition: the choice grammar, then an
-/// optional `transition KIND DURATION_MS EASING ANGLE X,Y` trailer
-/// (absent: at once).
+/// optional `transition KIND DURATION_MS EASING ANGLE X,Y [FEATHER GLOW]`
+/// trailer (absent: at once).
 fn workspace_pick(fields: &[&[u8]]) -> Result<(Pick, Spec), Skip> {
-    // Split off the trailer: `transition` with five fields after it.
+    // Split off the trailer: `transition` with five or seven fields after
+    // it.
     let (choice, trailer) = match fields.iter().position(|field| *field == b"transition") {
         Some(index) => (&fields[..index], &fields[index + 1..]),
         None => (fields, &[][..]),
     };
     let pick = pick_of(choice)?;
-    let spec = match trailer {
-        [] => Spec::none(),
+    let (trailer, extra) = match trailer {
+        [kind, duration, easing, angle, position, feather, glow] => (
+            [*kind, *duration, *easing, *angle, *position],
+            Some((*feather, *glow)),
+        ),
         [kind, duration, easing, angle, position] => {
-            // Borrowed text, strictly: a nested function, so the
-            // borrower's lifetime is the caller's, not a closure's.
-            fn field_str<'f>(field: &'f [u8], what: &'static str) -> Result<&'f str, Skip> {
-                std::str::from_utf8(field).map_err(|_| Skip::Field(what, FieldError::NotUtf8))
-            }
-            let kind =
-                Kind::parse(field_str(kind, "transition kind")?).map_err(|_| Skip::Transition)?;
-            if kind == Kind::None {
-                return Err(Skip::Transition);
-            }
-            let duration = crate::transition::parse_duration_ms(field_str(duration, "duration")?)
-                .map_err(|_| Skip::Transition)?;
-            let easing =
-                Easing::parse(field_str(easing, "easing")?).map_err(|_| Skip::Transition)?;
-            let angle = crate::transition::parse_angle_deg(field_str(angle, "angle")?)
-                .map_err(|_| Skip::Transition)?;
-            let pos = crate::transition::parse_position(field_str(position, "position")?)
-                .map_err(|_| Skip::Transition)?;
-            Spec {
-                kind,
-                duration_ms: duration,
-                easing,
-                angle_deg: angle,
-                pos,
-            }
+            ([*kind, *duration, *easing, *angle, *position], None)
         }
+        [] => return Ok((pick, Spec::none())),
         _ => return Err(Skip::Transition),
+    };
+    let [kind, duration, easing, angle, position] = trailer;
+    // Borrowed text, strictly: a nested function, so the
+    // borrower's lifetime is the caller's, not a closure's.
+    fn field_str<'f>(field: &'f [u8], what: &'static str) -> Result<&'f str, Skip> {
+        std::str::from_utf8(field).map_err(|_| Skip::Field(what, FieldError::NotUtf8))
+    }
+    let kind = Kind::parse(field_str(kind, "transition kind")?).map_err(|_| Skip::Transition)?;
+    if kind == Kind::None {
+        return Err(Skip::Transition);
+    }
+    let duration = crate::transition::parse_duration_ms(field_str(duration, "duration")?)
+        .map_err(|_| Skip::Transition)?;
+    let easing = Easing::parse(field_str(easing, "easing")?).map_err(|_| Skip::Transition)?;
+    let angle = crate::transition::parse_angle_deg(field_str(angle, "angle")?)
+        .map_err(|_| Skip::Transition)?;
+    let pos = match field_str(position, "position")? {
+        "-" if kind == Kind::Bloom => None,
+        text => Some(crate::transition::parse_position(text).map_err(|_| Skip::Transition)?),
+    };
+    let (feather, glow) = match extra {
+        None => (None, None),
+        Some((feather, glow)) => (
+            match field_str(feather, "feather")? {
+                "-" => None,
+                text => {
+                    Some(crate::transition::parse_feather_px(text).map_err(|_| Skip::Transition)?)
+                }
+            },
+            match field_str(glow, "glow")? {
+                "-" => None,
+                text => Some(crate::transition::parse_glow(text).map_err(|_| Skip::Transition)?),
+            },
+        ),
+    };
+    let spec = Spec {
+        kind,
+        duration_ms: duration,
+        easing,
+        angle_deg: angle,
+        pos,
+        feather,
+        glow,
     };
     Ok((pick, spec))
 }

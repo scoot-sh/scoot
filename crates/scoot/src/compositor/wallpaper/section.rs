@@ -35,8 +35,9 @@
 //!
 //! scoot checks what it owns: the keys (`image`, `color`, `mode`, `fill`,
 //! `filter`, `sha256`, `transition`, `duration-ms`, `easing`, `angle`,
-//! `position`, `output`, `workspace` and `command`; each output table the
-//! first eleven plus `workspace`, each workspace table the eleven), that
+//! `position`, `feather`, `glow`, `output`, `workspace` and `command`; each
+//! output table the first thirteen plus `workspace`, each workspace table
+//! the thirteen), that
 //! each value is a string (the output and workspace lists tables of
 //! tables), and the paths it resolves: an `image` with a `scheme://` is a
 //! link and passes through untouched. It does not check the values' meaning
@@ -57,6 +58,7 @@ use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 
 use serde::Serialize;
 use serde::de::{
@@ -102,9 +104,10 @@ pub struct Table {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
     /// How the next change through the table arrives (`none`, `fade`,
-    /// `wipe` or `grow`): passed through untouched; scootbg validates it
-    /// strictly and refuses the section with exit status 2 when it is not
-    /// one (see that side's `section`).
+    /// `wipe`, `grow`, `bloom`, `curtain`, `dawn` or `dusk`): passed
+    /// through untouched; scootbg validates it strictly and refuses the
+    /// section with exit status 2 when it is not one (see that side's
+    /// `section`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transition: Option<String>,
     /// How long the transition takes, in milliseconds as digits.
@@ -113,12 +116,18 @@ pub struct Table {
     /// How the transition moves through the time.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub easing: Option<String>,
-    /// A wipe's direction in degrees as a number.
+    /// A wipe's or curtain's direction in degrees as a number.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub angle: Option<String>,
-    /// Where a grow starts, as `X,Y` fractions.
+    /// Where a grow or bloom starts, as `X,Y` fractions.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub position: Option<String>,
+    /// A wipe's or grow's soft edge, in pixels as digits.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub feather: Option<String>,
+    /// The color glowing in a soft transition front, `#rrggbb`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub glow: Option<String>,
 }
 
 /// One `[wallpaper.output."NAME"]` table as the file has it: the
@@ -173,6 +182,48 @@ pub struct Section {
     /// to absolute paths (URLs passed through untouched), `command` left
     /// out.
     pub json: String,
+    /// The longest transition any of its tables animates through
+    /// ([`longest_transition`]): `apply-config`'s reply waits for the last
+    /// frame, so a run may take this much longer than a plain change, and
+    /// the bounds that give up on a hung run grow by it.
+    pub transition: Duration,
+}
+
+/// The duration scootbg gives a transition that names none, in
+/// milliseconds (its `transition::DEFAULT_DURATION_MS`).
+pub const DEFAULT_TRANSITION_MS: u32 = 500;
+
+/// The longest transition scootbg takes, in milliseconds (its
+/// `transition::MAX_DURATION_MS`, and the look grammar's cap).
+pub const MAX_TRANSITION_MS: u32 = scoot_look::schema::MAX_TRANSITION_MS;
+
+/// How long one table's change animates, as scootbg will read it: nothing
+/// without a `transition` or with `none`, else its `duration-ms`, or
+/// [`DEFAULT_TRANSITION_MS`] without one. scoot does not validate the
+/// values (scootbg does, see the module doc), so a `duration-ms` that is
+/// not digits within [`MAX_TRANSITION_MS`] counts as that cap: scootbg
+/// refuses such a section at once, and an over-long bound costs nothing
+/// then, while a short one would give up on a healthy run.
+fn transition_ms(table: &Table) -> u32 {
+    match table.transition.as_deref() {
+        None | Some("none") => 0,
+        Some(_) => match table.duration_ms.as_deref() {
+            None => DEFAULT_TRANSITION_MS,
+            Some(text) => Some(text)
+                .filter(|text| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()))
+                .and_then(|text| text.parse::<u64>().ok())
+                .and_then(|ms| u32::try_from(ms).ok())
+                .map_or(MAX_TRANSITION_MS, |ms| ms.min(MAX_TRANSITION_MS)),
+        },
+    }
+}
+
+/// The longest transition among `tables` (zero when none animates). Each
+/// table stands alone in scootbg, so no table lends another its
+/// `transition` or `duration-ms`.
+pub fn longest_transition<'a>(tables: impl IntoIterator<Item = &'a Table>) -> Duration {
+    let ms = tables.into_iter().map(transition_ms).max().unwrap_or(0);
+    Duration::from_millis(u64::from(ms))
 }
 
 impl WallpaperSetting {
@@ -202,6 +253,15 @@ impl WallpaperConfig {
         let command = match self.command {
             None => OsString::from(DEFAULT_COMMAND),
             Some(command) => paths.command(&command)?,
+        };
+        let transition = {
+            let mut tables: Vec<&Table> = vec![&self.top];
+            for output in self.outputs.iter().flat_map(BTreeMap::values) {
+                tables.push(&output.table);
+                tables.extend(output.workspaces.iter().flat_map(BTreeMap::values));
+            }
+            tables.extend(self.workspaces.iter().flat_map(BTreeMap::values));
+            longest_transition(tables)
         };
         let top = paths.table(self.top, "wallpaper")?;
         let output = match self.outputs {
@@ -256,6 +316,8 @@ impl WallpaperConfig {
             easing: top.easing.as_deref(),
             angle: top.angle.as_deref(),
             position: top.position.as_deref(),
+            feather: top.feather.as_deref(),
+            glow: top.glow.as_deref(),
             output: output.as_ref(),
             workspace: workspace.as_ref(),
         })
@@ -266,7 +328,11 @@ impl WallpaperConfig {
                 json.len()
             ));
         }
-        Ok(Section { command, json })
+        Ok(Section {
+            command,
+            json,
+            transition,
+        })
     }
 }
 
@@ -306,6 +372,10 @@ struct Json<'a> {
     angle: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     position: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    feather: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    glow: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     output: Option<&'a BTreeMap<String, OutputJson>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -479,7 +549,7 @@ impl<'de> Visitor<'de> for SectionVisitor {
                         config.problems.push(format!(
                             "unknown key `wallpaper.{}` (expected image, color, mode, fill, \
                              filter, sha256, transition, duration-ms, easing, angle, position, \
-                             output, workspace or command)",
+                             feather, glow, output, workspace or command)",
                             quoted(&key)
                         ));
                     }
@@ -524,7 +594,7 @@ fn not_a_table(what: &str) -> WallpaperConfig {
     }
 }
 
-/// Reads `key` into `table` if it is one of the five table keys, returning
+/// Reads `key` into `table` if it is one of the table keys, returning
 /// whether it was. `at` is the table's dotted path, for messages.
 fn read_table_key<'de, A: MapAccess<'de>>(
     map: &mut A,
@@ -545,6 +615,8 @@ fn read_table_key<'de, A: MapAccess<'de>>(
         "easing" => &mut table.easing,
         "angle" => &mut table.angle,
         "position" => &mut table.position,
+        "feather" => &mut table.feather,
+        "glow" => &mut table.glow,
         _ => return Ok(false),
     };
     let value = map.next_value::<Text>()?;
@@ -764,8 +836,8 @@ impl<'de> Visitor<'de> for OutputSeed<'_> {
                 map.next_value_seed(Drain::TOP)?;
                 self.problems.push(format!(
                     "unknown key `{}.{}` (an output's table takes image, color, mode, fill, \
-                     filter, sha256, transition, duration-ms, easing, angle, position and \
-                     workspace)",
+                     filter, sha256, transition, duration-ms, easing, angle, position, \
+                     feather, glow and workspace)",
                     self.at,
                     quoted(&key)
                 ));
@@ -948,7 +1020,8 @@ impl<'de> Visitor<'de> for WorkspaceSeed<'_> {
                 map.next_value_seed(Drain::TOP)?;
                 self.problems.push(format!(
                     "unknown key `{}.{}` (a workspace's table takes image, color, mode, fill, \
-                     filter, sha256, transition, duration-ms, easing, angle and position)",
+                     filter, sha256, transition, duration-ms, easing, angle, position, \
+                     feather and glow)",
                     self.at,
                     quoted(&key)
                 ));

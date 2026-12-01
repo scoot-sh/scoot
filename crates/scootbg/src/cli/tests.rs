@@ -926,7 +926,9 @@ fn set_takes_a_transition() {
             duration_ms: 800,
             easing: Easing::Linear,
             angle_deg: 0.0,
-            pos: (0.5, 0.5),
+            pos: Some((0.5, 0.5)),
+            feather: None,
+            glow: None,
         })
     );
     assert_eq!(
@@ -942,7 +944,9 @@ fn set_takes_a_transition() {
             duration_ms: 0,
             easing: Easing::EaseOut,
             angle_deg: 90.0,
-            pos: (0.5, 0.5),
+            pos: Some((0.5, 0.5)),
+            feather: None,
+            glow: None,
         })
     );
     assert_eq!(
@@ -961,7 +965,9 @@ fn set_takes_a_transition() {
             duration_ms: 500,
             easing: Easing::Smooth,
             angle_deg: 0.0,
-            pos: (0.0, 0.0),
+            pos: Some((0.0, 0.0)),
+            feather: None,
+            glow: None,
         })
     );
     // Angles normalize; flags take `=` too, in any order.
@@ -980,7 +986,9 @@ fn set_takes_a_transition() {
             duration_ms: 250,
             easing: Easing::EaseOut,
             angle_deg: 270.0,
-            pos: (0.5, 0.5),
+            pos: Some((0.5, 0.5)),
+            feather: None,
+            glow: None,
         })
     );
 }

@@ -47,9 +47,8 @@ state, and nothing is restored or saved), and `scootbg daemon` shows it again wh
   and a `set` or `clear` then updates it as usual, keeping the rest.
 - **A state file it cannot use never stops the daemon.** A malformed line
   (or one whose path is not UTF-8) is skipped with a warning and the rest
-  is used; a file that is not one (no `scootbg-state N` first line
-  (versions 1–3), over
-  256 KiB) restores nothing and is replaced at the next save; a newer
+  is used; a file that is not one (no `scootbg-state N` first line,
+  versions 1–4, or over 256 KiB) restores nothing and is replaced at the next save; a newer
   scootbg's format (a later version) restores nothing and is never
   written over; an unreadable one restores nothing, and nothing is saved
   over it. In those two cases **saving is off until the daemon
@@ -57,6 +56,11 @@ state, and nothing is restored or saved), and `scootbg daemon` shows it again wh
   file to remove or fix to save again, and `scootbg query` reports
   `"saving":false`. The format is a documented, versioned line format
   ([README.md](https://github.com/scoot-sh/scoot/tree/main/docs/scootbg/README.md#restore)).
+- **A downgrade keeps what the older scootbg can read.** The file is
+  written as version 3 unless a workspace mapping's transition is a
+  bloom, curtain, dawn or dusk, or has a feather or glow; only then is it
+  version 4, which a scootbg older than those transitions does not
+  restore from (and leaves as it is).
 - **A restored image is decoded once**, when its outputs are configured:
   about 450 ms to a 6000×4000 JPEG on screen on a 4K output, the same as a
   `set` on a running daemon. An image `set` sent the moment the

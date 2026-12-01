@@ -258,6 +258,21 @@ pub fn render_scoot(look: &ResolvedLook, inputs: &RenderInputs) -> Result<String
             "transition".to_string(),
             toml_str(wallpaper.transition.map(|t| t.as_str()).unwrap_or("none")),
         );
+        // The tunables, as scoot's `[wallpaper]` takes them (strings);
+        // validation refused them beside a transition that does not
+        // animate, so they never reach scootbg as orphans.
+        if let Some(ms) = wallpaper.duration_ms {
+            table.insert("duration-ms".to_string(), toml_str(&ms.to_string()));
+        }
+        if let Some(position) = &wallpaper.position {
+            table.insert("position".to_string(), toml_str(position));
+        }
+        if let Some(px) = wallpaper.feather {
+            table.insert("feather".to_string(), toml_str(&px.to_string()));
+        }
+        if let Some(glow) = &wallpaper.glow {
+            table.insert("glow".to_string(), toml_str(glow));
+        }
     }
     for (section, keys) in override_sections("scoot", &look.apps)? {
         sections.entry(section).or_default().extend(keys);

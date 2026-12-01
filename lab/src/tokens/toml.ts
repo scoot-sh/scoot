@@ -45,7 +45,7 @@ const TABLES: Record<string, Record<string, FieldType>> = {
   shape: { radius: "int", "ring-width": "int", "ring-inactive-width": "int", "ring-tint": "number" },
   effects: { shadow: "string", fill: "string", motion: "string", "motion-duration-ms": "int", "motion-bounce": "number" },
   cursor: { theme: "string", size: "int", accent: "string", body: "string" },
-  wallpaper: { image: "string", color: "string", mode: "string", fill: "string", sha256: "string", transition: "string" },
+  wallpaper: { image: "string", color: "string", mode: "string", fill: "string", sha256: "string", transition: "string", "duration-ms": "int", position: "string", feather: "int", glow: "string" },
   icons: { theme: "string" },
   night: { temperature: "int" },
 }

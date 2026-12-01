@@ -1,0 +1,119 @@
+// The bar and window chrome cross-fading with the wallpaper: two looks'
+// colors interpolated in OKLab over the transition's eased progress, each
+// surface on its own lead window. Pure (no DOM).
+//
+// A naive OKLab mix fails between looks of opposite polarity: paper and ink
+// pass through the same mid-grey together and text vanishes mid-way (afterglow
+// to linen at k = 0.5 is about 1:1). So a color that moves against the
+// background (an ink: its OKLab L flips by more than INK_FLIP the other way)
+// is not mixed: each frame it is whichever of its two values reads better on
+// the background mixed so far. Inks flip when the paper is near mid-grey,
+// where either one still holds about 3.5-4.6:1, never less.
+//
+// Only colors (and the [opacity] numbers) move. Everything else (fonts,
+// radii, widths, the wallpaper itself) is the incoming look's from the
+// first frame, as a `look apply` reload sets it at once natively.
+
+import { contrastRatio, hexToOklab, isHex, mixOklab } from "../tokens/color"
+import { resolveLook } from "../tokens/resolve"
+import { PALETTE_ROLES, type Look } from "../tokens/schema"
+import { windowed, type Kind } from "./field"
+
+/** Subtrees taken whole from the incoming look, never mixed. */
+const WHOLE = new Set(["wallpaper-scene"])
+
+/** How far (in OKLab L) a color must move against the background to count as an ink. */
+export const INK_FLIP = 0.3
+
+interface Paper {
+  /** The background mixed so far. */
+  now: string
+  /** OKLab L change of the background, from to to. */
+  dL: number
+}
+
+/** Whether a color moving from `a` to `b` is an ink against a background moving by `paper.dL`. */
+export function isInk(a: string, b: string, paper: Paper): boolean {
+  const dL = hexToOklab(b).L - hexToOklab(a).L
+  return Math.abs(dL) > INK_FLIP && Math.abs(paper.dL) > INK_FLIP && Math.sign(dL) !== Math.sign(paper.dL)
+}
+
+function mixColor(a: string, b: string, k: number, paper: Paper): string {
+  if (k <= 0) return a
+  if (k >= 1) return b
+  if (isInk(a, b, paper)) return contrastRatio(b, paper.now) >= contrastRatio(a, paper.now) ? b : a
+  return mixOklab(a, b, k)
+}
+
+function mixValue(from: unknown, to: unknown, k: number, path: string[], paper: Paper): unknown {
+  if (isHex(to)) return isHex(from) ? mixColor(from, to, k, paper) : to
+  if (typeof to === "number") {
+    return path[0] === "opacity" && typeof from === "number" ? from + (to - from) * k : to
+  }
+  if (Array.isArray(to)) return to.map((v, i) => mixValue(Array.isArray(from) ? from[i] : undefined, v, k, [...path, String(i)], paper))
+  if (to && typeof to === "object") {
+    const out: Record<string, unknown> = {}
+    const f = from && typeof from === "object" && !Array.isArray(from) ? (from as Record<string, unknown>) : {}
+    for (const [key, v] of Object.entries(to)) out[key] = WHOLE.has(key) ? v : mixValue(Object.prototype.hasOwnProperty.call(f, key) ? f[key] : undefined, v, k, [...path, key], paper)
+    return out
+  }
+  return to
+}
+
+/**
+ * `to` with every color OKLab-mixed `k` of the way from `from`'s color at
+ * the same path (a color `from` lacks is `to`'s at once; an ink is
+ * whichever of its two values reads better on the mixed background), and the
+ * opacities lerped. k = 0 gives `from`'s colors, k = 1 is `to` exactly.
+ */
+export function mixLook(from: Look, to: Look, k: number): Look {
+  if (k >= 1) return to
+  const a = withFullPalette(from)
+  const b = withFullPalette(to)
+  const bgA = a.palette.background!
+  const bgB = b.palette.background!
+  const kk = Math.max(0, k)
+  const paper = { now: kk <= 0 ? bgA : mixOklab(bgA, bgB, kk), dL: hexToOklab(bgB).L - hexToOklab(bgA).L }
+  return mixValue(a, b, kk, [], paper) as Look
+}
+
+/**
+ * The look with every palette role spelled out as it resolves, so a role one
+ * look derives and the other names mixes between the two colors actually
+ * shown, never jumping at either end.
+ */
+function withFullPalette(look: Look): Look {
+  const p = resolveLook(look).palette
+  const palette: Look["palette"] = {}
+  for (const role of PALETTE_ROLES) palette[role] = p[role]
+  return { ...look, palette }
+}
+
+/** Where each chrome surface sits in its cross-fade at eased progress t. */
+export interface ChromeProgress {
+  bar: number
+  /** Window chrome and everything not named here (notifications, launcher). */
+  rest: number
+  /** The focus ring (active and inactive). */
+  ring: number
+  /**
+   * Whether the clients (window content) show the incoming look yet. They
+   * restyle on their own when `look apply` signals them; the proposal is to
+   * send those signals at the transition's midpoint, so they flip once,
+   * where the wallpaper is half turned.
+   */
+  clients: boolean
+}
+
+/**
+ * Lead windows per kind: the bar leads a curtain (it fades first, then the
+ * wallpaper drops from under it); everything else follows t.
+ */
+export function chromeProgress(kind: Kind, t: number): ChromeProgress {
+  switch (kind) {
+    case "curtain":
+      return { bar: windowed(t, 0, 0.35), rest: t, ring: t, clients: t >= 0.5 }
+    default:
+      return { bar: t, rest: t, ring: t, clients: t >= 0.5 }
+  }
+}

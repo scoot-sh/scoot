@@ -394,6 +394,28 @@ export const GAPS = [
     rendered: true,
   },
   {
+    id: "transition-from-pointer",
+    title: "Grow and bloom from the pointer",
+    description:
+      "A lab-only mock (lab.transition with an origin in px): a grow or bloom that opens where the pointer rests, so a look picked from the bar's menu opens from the menu. scootbg's grow and bloom take a fixed `position` (fractions of the output); it does not know where the pointer is, so scoot would have to resolve `position = \"pointer\"` when it hands the change over.",
+    cost: "cheap",
+    cheaperPath: "scoot reads its own pointer once per change and sends it as the position: no per-frame cost.",
+    tokens: [],
+    surfaces: ["wallpaper"],
+    rendered: true,
+  },
+  {
+    id: "chrome-crossfade",
+    title: "Bar and window chrome cross-fade with the wallpaper",
+    description:
+      "A lab-only mock pending native: on look apply, the bar, the focus ring and the notification surfaces move from the old look's colors to the new one's in OKLab over the wallpaper transition (the bar leads a curtain, the ring leads a focus), and text keeps whichever of its two colors reads better on the background mixed so far, so it never fades out mid-way between a dark and a light look. Clients flip once at the midpoint. Today the reload swaps every color at once.",
+    cost: "cheap",
+    cheaperPath: "Each surface re-renders its small area per frame of the transition only (the bar, a ring), then stops: no idle cost.",
+    tokens: [],
+    surfaces: ["bar", "windows", "notifications", "popups", "launcher"],
+    rendered: true,
+  },
+  {
     id: "greeter",
     title: "Login greeter (scootgreet, lab-only)",
     description:
@@ -444,6 +466,7 @@ export const NATIVE_EFFECTS = [
   "Shared surface tokens (scootui surface.rs, tokens/surface.ts): 8 px step, 16 px floating pad, 8 px compact pad, radius 8 when the look names none, row radius 8 and inset 6, control radius 7, the 56/255 wash over 58 %",
   "Translucent text surfaces held legible over any wallpaper (scoot-look contrast/wallpaper.rs, tokens/wallpaper-contrast.ts): a translucent bar, terminal or popup measured against the worst wallpaper, foreground 4.5:1 (refusing a shipped look), the quiet inks reported; --from-image raises an opacity only as far as its colors need",
   "A photo in place of the look's wallpaper (scootbg set PHOTO --mode fill; the lab's Photo control and lab.setPhoto)",
+  "Wallpaper transitions along an arrival field (scootbg transition/field.rs, transition/field.ts): bloom from the look's subject (`position`) or the picture's brightest region, its front following the light; curtain from an edge; dawn and dusk led by the picture's light; feathered wipe and grow; a glow of the look's accent in the soft front. One field per change from the picture's light (one byte per 8 px cell, made on scootbg's worker), then per frame only the tiles the front crossed",
 ] as const
 
 /**
@@ -531,5 +554,17 @@ export const LAB_APPROXIMATIONS = [
   {
     id: "wash-gradient",
     what: "Washes are a CSS linear-gradient to transparent at 58 %; scootui's fill_rounded_hfade steps the same line in whole pixels and rounds each blend, so a channel can differ by 1.",
+  },
+  {
+    id: "transition-fixed-point",
+    what: "A wallpaper transition blends in floats here; scootbg holds the arrival field in 1/65535ths and the smoothstep in a 256-entry table, and lerps whole bytes. A channel can differ by 1 in the soft front; the field, the feather and the glow are the same math (src/transition/field.ts against crates/scootbg/src/transition/field.rs).",
+  },
+  {
+    id: "transition-hard-edge",
+    what: "A wipe or grow with feather 0 is a 1/65535 feather on the cell field here; scootbg's hard wipe and grow test each pixel's exact projection or distance. The edge can sit a pixel apart.",
+  },
+  {
+    id: "transition-half-size-play",
+    what: "A playing transition is blended at half size and scaled up (a frozen frame, lab.transition with t, is full size); scootbg draws every frame at the output's size.",
   },
 ] as const

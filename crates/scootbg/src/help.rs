@@ -35,7 +35,7 @@ pub const COMMANDS: &[CommandDoc] = &[
     },
     CommandDoc {
         name: "set",
-        usage: "set COLOR|PATH|URL|DIR [--output NAME] [--workspace NAME] [--mode MODE] [--fill COLOR] [--filter FILTER] [--no-animate] [--sha256 HEX] [--every DURATION] [--shuffle] [--transition KIND] [--duration-ms MS] [--easing EASING] [--angle DEGREES] [--position X,Y]",
+        usage: "set COLOR|PATH|URL|DIR [--output NAME] [--workspace NAME] [--mode MODE] [--fill COLOR] [--filter FILTER] [--no-animate] [--sha256 HEX] [--every DURATION] [--shuffle] [--transition KIND] [--duration-ms MS] [--easing EASING] [--angle DEGREES] [--position X,Y] [--feather PX] [--glow COLOR]",
         description: "show a color, an image or a rotating directory on every output, or on one",
     },
     CommandDoc {
@@ -134,7 +134,12 @@ pub fn json_value() -> Value {
                 "filter",
                 &["lanczos3", "catmull-rom", "bilinear", "nearest"],
             ),
-            values_entry("transition", &["none", "fade", "wipe", "grow"]),
+            values_entry(
+                "transition",
+                &[
+                    "none", "fade", "wipe", "grow", "bloom", "curtain", "dawn", "dusk",
+                ],
+            ),
             values_entry(
                 "easing",
                 &["linear", "ease-in", "ease-out", "ease-in-out", "smooth"],

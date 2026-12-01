@@ -484,7 +484,9 @@ fn a_requested_transition_is_consumed_once_at_its_generation() {
         duration_ms: 300,
         easing: crate::transition::Easing::Linear,
         angle_deg: 0.0,
-        pos: (0.5, 0.5),
+        pos: Some((0.5, 0.5)),
+        feather: None,
+        glow: None,
     };
     // Before any request the stamp is 0: a request at generation 1 waits
     // for its stamp, surviving takes until then.

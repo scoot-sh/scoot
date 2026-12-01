@@ -76,6 +76,7 @@ use crate::density::Scale;
 use crate::outputs::{OutputId, Size};
 use crate::paint::{self, Drawn, Path, Pick, SLOTS, pick};
 use crate::share::{Shared, Slot};
+use crate::transition::field::Light;
 use crate::wallpaper::Wallpaper;
 
 /// Why a draw failed. Reported on stderr, and the waiting reply says so.
@@ -142,6 +143,11 @@ pub struct Memory {
     /// kept as long as the pixels are so a workspace switch re-points the
     /// lock screen without computing anything.
     lock: Option<Box<[u8]>>,
+    /// These pixels' light at transition-field resolution, when the worker
+    /// made it (`crate::transition::field::Light`): one byte per 8×8
+    /// cell, kept with the pixels so a transition into them computes its
+    /// field without reading them.
+    light: Option<Light>,
 }
 
 impl Drop for Memory {
@@ -166,6 +172,11 @@ impl Memory {
     pub(crate) fn lock_png(&self) -> Option<&[u8]> {
         self.lock.as_deref()
     }
+
+    /// These pixels' light, if the worker made it.
+    pub(crate) fn light(&self) -> Option<&Light> {
+        self.light.as_ref()
+    }
 }
 
 /// Pixels to show, shared by every output of one size showing one image
@@ -181,16 +192,17 @@ pub(crate) fn pixels(
     shm: ShmBuffer,
     content: Content,
 ) -> Result<Pixels, ShmError> {
-    pixels_with_lock(globals, qh, shm, content, None)
+    pixels_with_lock(globals, qh, shm, content, None, None)
 }
 
-/// [`pixels`], carrying the lock screen's picture of them.
+/// [`pixels`], carrying the lock screen's picture of them and their light.
 pub(crate) fn pixels_with_lock(
     globals: &Globals,
     qh: &QueueHandle<State>,
     mut shm: ShmBuffer,
     content: Content,
     lock: Option<Box<[u8]>>,
+    light: Option<Light>,
 ) -> Result<Pixels, ShmError> {
     let geometry = shm.geometry();
     // Positive `i32`s (`Geometry` validated them): lossless.
@@ -212,6 +224,7 @@ pub(crate) fn pixels_with_lock(
         dims,
         content,
         lock,
+        light,
     }))
 }
 

@@ -28,7 +28,10 @@ export const SHADOW_STYLES = ["none", "soft", "deep", "glow"] as const
 export const FILL_STYLES = ["solid", "gradient"] as const
 export const MOTION_CURVES = ["none", "ease-out", "spring"] as const
 export const WALLPAPER_MODES = ["fill", "fit", "stretch", "center", "tile"] as const
-export const WALLPAPER_TRANSITIONS = ["none", "fade", "wipe", "grow"] as const
+export const WALLPAPER_TRANSITIONS = ["none", "fade", "wipe", "grow", "bloom", "curtain", "dawn", "dusk"] as const
+/** scootbg's caps on a transition's duration and a wipe's or grow's feather. */
+export const TRANSITION_MAX_MS = 60_000
+export const FEATHER_MAX_PX = 8192
 export const MOTION_DURATION_MAX_MS = 1000
 
 export type Shadow = (typeof SHADOW_STYLES)[number]
@@ -77,6 +80,14 @@ export interface Look {
     fill?: string
     sha256?: string
     transition?: WallpaperTransition
+    /** Milliseconds, 0 to TRANSITION_MAX_MS. */
+    "duration-ms"?: number
+    /** Where a bloom or grow opens, "X,Y" fractions: the scene's subject for a look's own wallpaper. */
+    position?: string
+    /** A wipe's or grow's soft edge in px. */
+    feather?: number
+    /** The color glowing in the soft front: the look's accent, by convention. */
+    glow?: string
   }
   icons?: { theme: string }
   night?: { temperature: number }
@@ -102,6 +113,10 @@ export type LeafKind =
   /** A module glyph (grammar.rs check_glyph). */
   | { type: "glyph" }
   | { type: "bool" }
+  /** Two fractions as an "X,Y" string (grammar.rs is_fraction_pair). */
+  | { type: "fraction-pair" }
+  /** Decimal digits as a string, 0 to max (allowlist.rs ValueKind::Digits). */
+  | { type: "digits"; max: number }
 
 export interface Leaf {
   /** Dotted TOML path, e.g. `palette.accent-fg`. */
@@ -173,6 +188,10 @@ export const LEAVES: Leaf[] = [
   { path: "wallpaper.mode", group: "wallpaper", kind: { type: "enum", options: WALLPAPER_MODES }, fallback: "fill" },
   { path: "wallpaper.fill", group: "wallpaper", kind: { type: "color" }, fallback: "background" },
   { path: "wallpaper.transition", group: "wallpaper", kind: { type: "enum", options: WALLPAPER_TRANSITIONS }, fallback: "none" },
+  { path: "wallpaper.duration-ms", group: "wallpaper", kind: { type: "int", min: 0, max: TRANSITION_MAX_MS }, fallback: "500", help: "needs a transition that animates" },
+  { path: "wallpaper.position", group: "wallpaper", kind: { type: "fraction-pair" }, help: "X,Y fractions where a bloom or grow opens: the scene's subject" },
+  { path: "wallpaper.feather", group: "wallpaper", kind: { type: "int", min: 0, max: FEATHER_MAX_PX }, help: "a wipe's or grow's soft edge in px; 0 is hard" },
+  { path: "wallpaper.glow", group: "wallpaper", kind: { type: "color" }, help: "glows in the soft front: the accent" },
 
   { path: "icons.theme", group: "icons", kind: { type: "ident" }, fallback: "Adwaita" },
   { path: "night.temperature", group: "night", kind: { type: "int", min: 1000, max: 10000 } },
@@ -217,6 +236,10 @@ export const APP_ALLOWLIST: Record<string, Record<string, LeafKind>> = {
     "wallpaper.mode": { type: "enum", options: WALLPAPER_MODES },
     "wallpaper.fill": COLOR,
     "wallpaper.transition": { type: "enum", options: WALLPAPER_TRANSITIONS },
+    "wallpaper.duration-ms": { type: "digits", max: TRANSITION_MAX_MS },
+    "wallpaper.position": { type: "fraction-pair" },
+    "wallpaper.feather": { type: "digits", max: FEATHER_MAX_PX },
+    "wallpaper.glow": COLOR,
   },
   scootbar: {
     "colors.background": COLOR,

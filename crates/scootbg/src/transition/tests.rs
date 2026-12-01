@@ -11,7 +11,9 @@ fn spec(kind: Kind) -> Spec {
         duration_ms: 500,
         easing: Easing::Linear,
         angle_deg: 0.0,
-        pos: (0.5, 0.5),
+        pos: Some((0.5, 0.5)),
+        feather: None,
+        glow: None,
     }
 }
 
@@ -57,6 +59,8 @@ fn durations() {
     assert_eq!(parse_duration_ms("0"), Ok(0));
     assert_eq!(parse_duration_ms("500"), Ok(500));
     assert_eq!(parse_duration_ms("60000"), Ok(60_000));
+    // Judged by the value alone, as scoot-look and the lab judge a look's.
+    assert_eq!(parse_duration_ms("0000000000000000000000700"), Ok(700));
     for bad in [
         "",
         " 500",
@@ -303,7 +307,7 @@ fn grow_endpoints() {
         let old = Sweep::new(
             &Spec {
                 kind: Kind::Grow,
-                pos,
+                pos: Some(pos),
                 ..spec(Kind::Grow)
             },
             0.0,
@@ -312,7 +316,7 @@ fn grow_endpoints() {
         let new = Sweep::new(
             &Spec {
                 kind: Kind::Grow,
-                pos,
+                pos: Some(pos),
                 ..spec(Kind::Grow)
             },
             1.0,
@@ -341,7 +345,9 @@ fn grow_from_corner() {
     let sweep = Sweep::new(
         &Spec {
             kind: Kind::Grow,
-            pos: (0.0, 0.0),
+            pos: Some((0.0, 0.0)),
+            feather: None,
+            glow: None,
             ..spec(Kind::Grow)
         },
         0.25,
@@ -462,7 +468,7 @@ fn damage_covers_every_changed_pixel() {
         let base = Spec {
             kind,
             angle_deg: angle,
-            pos,
+            pos: Some(pos),
             ..spec(kind)
         };
         for (prev, now) in [(0.0, 0.4), (0.4, 0.75), (0.75, 1.0), (0.9, 0.1)] {
@@ -534,37 +540,86 @@ fn assemble_rules() {
     let spell = str::to_owned;
     // Nothing: none.
     assert_eq!(
-        assemble(None, None, None, None, None, spell),
+        assemble(None, None, None, None, None, None, None, spell),
         Ok(Spec::none())
     );
     // An explicit `none` ignores the rest.
     assert_eq!(
-        assemble(Some(Kind::None), Some("5"), None, None, None, spell),
+        assemble(
+            Some(Kind::None),
+            Some("5"),
+            None,
+            None,
+            None,
+            None,
+            None,
+            spell
+        ),
         Ok(Spec::none())
     );
     // Parameters without a kind are refused, naming the parameter.
     assert_eq!(
-        assemble(None, Some("5"), None, None, None, spell),
+        assemble(None, Some("5"), None, None, None, None, None, spell),
         Err(ParseError::Orphan("duration-ms".to_owned()))
     );
     assert_eq!(
-        assemble(None, None, None, None, Some("0,0"), spell),
+        assemble(None, None, None, None, Some("0,0"), None, None, spell),
         Err(ParseError::Orphan("position".to_owned()))
     );
     // A kind fills the defaults.
     assert_eq!(
-        assemble(Some(Kind::Fade), None, None, None, None, spell),
+        assemble(Some(Kind::Fade), None, None, None, None, None, None, spell),
         Ok(Spec {
             kind: Kind::Fade,
             duration_ms: DEFAULT_DURATION_MS,
             easing: Easing::EaseOut,
             angle_deg: 0.0,
-            pos: (0.5, 0.5),
+            pos: Some((0.5, 0.5)),
+            feather: None,
+            glow: None,
         })
     );
     // Failures report the value.
     assert_eq!(
-        assemble(Some(Kind::Fade), Some("-1"), None, None, None, spell),
+        assemble(
+            Some(Kind::Fade),
+            Some("-1"),
+            None,
+            None,
+            None,
+            None,
+            None,
+            spell
+        ),
         Err(ParseError::BadDuration("-1".to_owned()))
     );
+}
+
+/// Feathers take the one digits rule `duration-ms` does (and scoot-look's
+/// `is_digits_in`, and the lab's `isDigitsIn`): any number of digits,
+/// judged by the value, `0` to `MAX_FEATHER_PX`.
+#[test]
+fn feathers() {
+    assert_eq!(parse_feather_px("0"), Ok(0));
+    assert_eq!(parse_feather_px("48"), Ok(48));
+    assert_eq!(parse_feather_px("000048"), Ok(48));
+    assert_eq!(parse_feather_px("8192"), Ok(MAX_FEATHER_PX));
+    assert_eq!(parse_feather_px("0000000000000000000000008192"), Ok(8192));
+    for bad in [
+        "",
+        " 48",
+        "+48",
+        "-1",
+        "4.5",
+        "8193",
+        "00008193",
+        "99999999999999999999999",
+        "wide",
+    ] {
+        assert_eq!(
+            parse_feather_px(bad),
+            Err(ParseError::BadFeather(bad.to_owned())),
+            "{bad:?}"
+        );
+    }
 }
