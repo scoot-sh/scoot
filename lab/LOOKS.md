@@ -257,8 +257,9 @@ Every lab wallpaper is a scene spec rendered by the generator in
 [`src/wallpaper/`](src/wallpaper/): layered primitives (ridgelines with
 atmospheric perspective, sun and moon with halos and bands, faceted peaks,
 rock spires, forests, gnarled pines, buildings, aurora, water reflections,
-halftone, patterns, noise textures, light columns, and two WebGL layers: a
-fragment shader from a curated list of programs and a 3D terrain), colored
+halftone, patterns, noise textures, light columns, and three WebGL layers: a
+fragment shader from a curated list of programs, a 3D terrain, and a lit 3D
+still of props in a room), colored
 by palette roles derived from the look, composed against the bar and column
 geometry. The
 same spec re-themes with any look, including one the three-seed generator
@@ -303,7 +304,7 @@ second or two of CPU on a 4K wallpaper change.
 
 Wallpapers that belong to no look, in [`src/scenes/`](src/scenes/): they
 name only roles, so each takes the colors of whatever look composes it. The
-seven below are built on the WebGL layers and keep the signature: a sun in the
+eight below are built on the WebGL layers and keep the signature: a subject in the
 right third (the default composition), a calm band under the bar. Their sky is the same four stops,
 from roles chosen to land on afterglow's own gradient (the `blue` and
 `magenta` terminal hues mixed toward the sky, `glow`, then `yellow`): under
@@ -320,12 +321,26 @@ coral.
 | **Mesa dusk** | Flat-topped mesas in 3D (`shape: "mesas"`, golden): three terraces of banded cliffs step down to a valley that runs to the sun, haze on the floor | rust cliffs with darker strata under a lavender-to-coral sky | pale benches in blue shadow, the far rims lit pink | 8.22 |
 | **Snowfield** | A wind-smoothed snowfield in 3D (`shape: "snowfield"`, `hour: "blue"`) under Alpenglow's sky: only the highest drifts keep a pink light, the hollows lie in blue shadow, a crescent moon above | pink drifts over violet snow under a dusky violet sky | pink drifts on pale blue under a pale sky | 7.24 |
 | **Silk** | Streaked silk clouds (`shader`, warp stretched along the horizon) over receding ridges, the sun setting behind the farthest one | coral and lavender silk | blush and mauve silk | 6.45 |
+| **Side B** | A turntable on a wooden desk at dusk (`scene3d`): the record's grooves, track gaps and a warm sheen wedge, the strip glyph on its label, a sleeve leaning on the plinth and a short stack, lit through a window whose glass shows the scene's own banded sun; the light falls in 4 poster bands, with contact occlusion under every foot and sleeve | a dusky mauve room, a cream deck on warm wood, the coral sun in the window | a pale mauve room, an ink-blue deck and sleeve on light wood | 6.14 |
 
 Cost is the raster budget's full-canvas passes (the budget is 8.5). The
 WebP each bakes to at 2560x1440 (`scripts/wallpapers.cjs --scenes`): Ember
 range 278 / 283 KiB, Alpenglow 267 / 187 KiB, Gridline 344 / 319 KiB, Dune
 sea 274 / 278 KiB, Mesa dusk 275 / 277 KiB, Snowfield 261 / 262 KiB, Silk
-261 / 182 KiB (afterglow / linen).
+261 / 182 KiB (afterglow / linen), Side B 420 / 428 KiB (416 KiB under hearth).
+
+Side B is the first `scene3d` scene: a record player on a desk, framed so
+the deck fills the subject third and reads at thumbnail size, with the
+window's light falling across the wood in long bars. It stays a library
+scene. Judged at thumbnail and full size against each look's wallpaper by
+the bar above, it does not clearly beat any of them: the left two thirds,
+where the first windows open, are the room's wall and desk, darker than a
+look's sky, so a dark look's windows sit on a darker wallpaper than today,
+and the sky, each look's strongest color, is the window's share of the
+canvas. It is a convincing lit still (real depth, contact shading, one
+strong light), which Music Desk's isometric clip-art was not, and the
+candidate for an alternate wallpaper (Afterglow or Hearth) if a look wants
+a room instead of a landscape.
 
 Candidates rendered and left out: a full-canvas gradient mesh with a ringed
 sun (`mesh`; pleasant but generic next to afterglow's own poster sun), a 3D

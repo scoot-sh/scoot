@@ -37,18 +37,19 @@ import {
   spire,
   stars,
 } from "./prims.ts"
-import { f, linear, pts, rng, type Ctx, type Pt } from "./svg.ts"
+import { f, linear, pts, rng, type Composition, type Ctx, type Pt } from "./svg.ts"
 import { COST, below, blurBox, box, clamp01, crossings, span } from "./cost.ts"
 import type { GlJob } from "./gl/jobs.ts"
 import { GL_PRIMITIVES } from "./gl/prims.ts"
 import { FILTER_PRIMITIVES } from "./filters.ts"
 import { STYLE_PRIMITIVES } from "./styles.ts"
-import type { Pos } from "./anchors.ts"
+import type { NamedAnchor, Pos } from "./anchors.ts"
+import { SCENE3D_PRIMITIVE } from "./gl/scene3d/prim.ts"
 
 // --- param kinds ------------------------------------------------------------------
 
-/** A position: a fraction of the canvas, an anchor (anchors.ts) plus an offset, or the subject's mirror. */
-export type { Pos }
+/** A position: a fraction of the canvas, an anchor (anchors.ts, including a point a scene3d layer exports) plus an offset, or the subject's mirror. */
+export type { NamedAnchor, Pos }
 
 export type ParamDef = (
   | { kind: "number"; min: number; max: number; default: number; help: string }
@@ -59,6 +60,12 @@ export type ParamDef = (
   | { kind: "pos"; axis: "x" | "y"; default: Pos; help: string }
   | { kind: "stops"; min: number; max: number; default: [number, ColorRef][]; help: string }
   | { kind: "colors"; min: number; max: number; default: ColorRef[]; help: string }
+  /**
+   * A nested structure (a scene3d layer's camera, set, light, nodes): its
+   * own checker normalizes it (defaults filled; errors as `.path: message`,
+   * never a throw) and its schema comes from the same table.
+   */
+  | { kind: "object"; default: unknown; help: string; check: (v: unknown, err: (path: string, message: string) => void) => unknown; schema: () => object }
 ) & {
   /**
    * Set: the validator leaves the param out of the normalized spec when the
@@ -77,6 +84,15 @@ export type ParamDef = (
 }
 
 export type Params = Record<string, unknown>
+
+/** What a layer's cross-param check and its exported anchors are resolved against. */
+export interface LayerContext {
+  comp: Composition
+  /** The layer's seed (the spec's seed plus its place). */
+  seed: number
+  /** Resolve an x position (no exported anchors). */
+  x: (v: unknown) => number
+}
 
 /** What a layer renderer gets besides its params. */
 export interface Env {
@@ -135,7 +151,18 @@ export interface Primitive {
    */
   chars?: number
   example: Params
-  render: (p: Params, e: Env) => string | { svg: string; lines?: Pt[][] }
+  /**
+   * Checks that need the scene's composition, once every layer is
+   * normalized (a scene3d layer's caps and framing): `param: message`
+   * errors, the layer's path prepended.
+   */
+  checkFramed?: (p: Params, ctx: LayerContext) => string[]
+  /** Named points the layer exports to every layer of the scene, in design px. */
+  anchors?: (p: Params, ctx: LayerContext) => Record<string, [number, number]>
+  /** The names anchors() exports (the validator's reference check; no projection). */
+  anchorNames?: (p: Params) => string[]
+  /** `subject`: where a layer whose subject is computed (a scene3d prop) landed, design px. */
+  render: (p: Params, e: Env) => string | { svg: string; lines?: Pt[][]; subject?: { x: number; y: number; half: number } }
 }
 
 const num = (min: number, max: number, d: number, help: string): ParamDef => ({ kind: "number", min, max, default: d, help })
@@ -742,6 +769,7 @@ export const CATALOG: Primitive[] = [
   ...GL_PRIMITIVES,
   ...STYLE_PRIMITIVES,
   ...FILTER_PRIMITIVES,
+  SCENE3D_PRIMITIVE,
 ]
 
 /** Mix between two color refs at t. */

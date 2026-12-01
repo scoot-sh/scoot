@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import { fileURLToPath, URL } from "node:url"
 import vue from "@vitejs/plugin-vue"
 import { defineConfig } from "vitest/config"
@@ -37,9 +37,14 @@ for (const f of [
   "scene/visibility.ts",
   "scene/layout.ts",
   "tokens/color.ts",
+  // The scene3d layer: its geometry, props, lighting and shaders, every file.
+  ...(readdirSync(fileURLToPath(new URL("./src/wallpaper/gl/scene3d", import.meta.url)), { recursive: true }) as string[])
+    .filter((f) => f.endsWith(".ts"))
+    .sort()
+    .map((f) => `wallpaper/gl/scene3d/${f}`),
 ])
   renderer.update(readFileSync(fileURLToPath(new URL(`./src/${f}`, import.meta.url))))
-// three.js draws the shader and terrain3d layers: a new version can change their pixels.
+// three.js draws the shader, terrain3d and scene3d layers: a new version can change their pixels.
 renderer.update(JSON.parse(readFileSync(fileURLToPath(new URL("./node_modules/three/package.json", import.meta.url)), "utf8")).version)
 
 export default defineConfig({

@@ -87,7 +87,7 @@ const lightColor = (k: keyof HourLight, help: string): ParamDef => ({ kind: "col
 const shapeNum = (k: ShapeParam, kind: "number" | "int", min: number, max: number, help: string): ParamDef => ({ kind, min, max, default: SHAPE_PARAMS[k].default, help, absent: shapeNote(k) })
 
 /** Embed a bitmap (or nothing yet) in the layer's place. */
-function embed(e: Env, url: string | null): string {
+export function embed(e: Env, url: string | null): string {
   if (url === null) return ""
   const id = e.c.uid("gl")
   e.c.defs.push(`<image id="${id}" href="${url}" x="0" y="0" width="${e.c.W}" height="${f(e.c.H)}" preserveAspectRatio="none"/>`)

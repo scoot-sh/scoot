@@ -1,0 +1,144 @@
+// The scene3d layer as a catalog primitive: one WebGL bitmap holding a
+// lit 3D still (a camera, a room, props from the registry, one key light
+// with a shadow, baked AO). It resolves its params to a job (job.ts),
+// exports its props' projected anchors to every layer of the scene
+// (prop:<id>, prop:<id>.<anchor>, set:window), reports its subject's place
+// for the critique, and checks what spans its params: triangle, proxy and
+// AO-bake caps, and a framing that keeps props out of the bar band.
+
+import type { Env, LayerContext, Params, Primitive } from "../../catalog.ts"
+import { COST } from "../../cost.ts"
+import { embed } from "../prims.ts"
+import { sceneCounts } from "./build.ts"
+import type { Scene3dJob } from "./job.ts"
+import { SCENE3D_LIMITS, SCENE3D_PARAMS } from "./layer.ts"
+import { anchorNames, frameErrors, projectAnchors, sceneModel, solveView, subjectOnScreen, type SceneModel } from "./view.ts"
+import { SET_PARTS } from "./set.ts"
+import { PROP_BY_KIND } from "./props/index.ts"
+
+const N = (v: unknown) => v as number
+
+/** The JS AO bake's work: every vertex against every proxy (an upper bound: far proxies are skipped). */
+export function aoPairs(c: { verts: number; proxies: number }) {
+  return c.verts * c.proxies
+}
+
+/**
+ * A scene3d layer's raster cost (cost.ts): its bitmap, the shaded raster
+ * over the canvas, the shadow pass, its triangles and the AO bake. Params
+ * not yet normalized take their defaults; ones that do not check cost
+ * Infinity (the validator refuses them anyway).
+ */
+export function scene3dCost(p: Params): number {
+  const q: Params = { ...p }
+  for (const [k, def] of Object.entries(SCENE3D_PARAMS)) {
+    if (def.kind !== "object") continue
+    let ok = true
+    const v = def.check(q[k] === undefined ? def.default : q[k], () => (ok = false))
+    if (!ok) return Infinity
+    q[k] = v
+  }
+  const c = sceneCounts(sceneModel(q, 0))
+  return COST.gl + COST.scene3dPixel + COST.scene3dShadow + c.tris * COST.tri + aoPairs(c) * COST.aoPair
+}
+
+/** The camera's anchor in NDC (-1 left, 1 right), from the layer's `anchor` param. */
+const anchorNdc = (p: Params, x: (v: unknown) => number, W: number) => (x(p.anchor) / W) * 2 - 1
+
+function view(p: Params, ctx: LayerContext): { m: SceneModel; v: ReturnType<typeof solveView> } {
+  const m = sceneModel(p, ctx.seed)
+  return { m, v: solveView(m, ctx.comp.W / ctx.comp.H, anchorNdc(p, ctx.x, ctx.comp.W)) }
+}
+
+export const SCENE3D_PRIMITIVE: Primitive = {
+  type: "scene3d",
+  help: `A lit 3D still in one WebGL bitmap: a camera (perspective or ortho) trucked so the subject prop lands on \`anchor\`, a room (desk, wall, floor, a window whose clear glass shows the layers before this one: the look's own sky), props from the registry (nodes: kind, at, yaw, params, roles), one key light with a soft shadow, the window's fill, hemisphere ambient, baked contact AO, poster bands and split-tone warmth. Exports its props' screen points as anchors for every layer (x: "prop:turntable.spindle", "set:window"). Caps: ${SCENE3D_LIMITS.nodes} nodes, ${SCENE3D_LIMITS.tris} triangles, ${SCENE3D_LIMITS.proxies} AO proxies; no prop may reach the top ${SCENE3D_LIMITS.band * 100}% (the bar band). At most 2 GL layers.`,
+  cost: "expensive",
+  gl: true,
+  params: SCENE3D_PARAMS,
+  elements: () => 2,
+  raster: scene3dCost,
+  checkFramed(p, ctx) {
+    // Its own anchor cannot be an exported one (that would depend on itself): refused before anything resolves it.
+    const a = p.anchor
+    if (typeof a === "string" ? /^(prop|set):/.test(a) : typeof a === "object" && a !== null && /^(prop|set):/.test(String((a as { at?: unknown }).at))) return ["anchor: must be a fraction or focus, horizon or bar (a scene3d layer cannot aim at an exported anchor)"]
+    const errors: string[] = []
+    const { m, v } = view(p, ctx)
+    const c = sceneCounts(m)
+    if (c.tris > SCENE3D_LIMITS.tris) errors.push(`nodes: too many triangles: ${c.tris}, at most ${SCENE3D_LIMITS.tris} (fewer or simpler props)`)
+    if (c.proxies > SCENE3D_LIMITS.proxies) errors.push(`nodes: too many AO proxies: ${c.proxies}, at most ${SCENE3D_LIMITS.proxies} (fewer props; a fan of records adds one per sleeve)`)
+    if (aoPairs(c) > SCENE3D_LIMITS.aoPairs) errors.push(`nodes: the AO bake is too large: ${c.verts} vertices x ${c.proxies} proxies, at most ${SCENE3D_LIMITS.aoPairs} pairs (fewer props, or a smaller desk)`)
+    if (m.subject < 0 && !m.set.desk && !m.set.wall && !m.set.floor) errors.push("nodes: the scene is empty (no node and no set)")
+    for (const e of frameErrors(m, v, ctx.comp.W, ctx.comp.H)) errors.push(e)
+    return errors
+  },
+  anchors(p, ctx) {
+    const { m, v } = view(p, ctx)
+    return projectAnchors(m, v, ctx.comp.W, ctx.comp.H)
+  },
+  anchorNames: (p) => anchorNames(sceneModel(p, 0)),
+  example: {
+    type: "scene3d",
+    set: { desk: { w: 1.6, d: 0.7, y: 0.75 }, wall: { z: -0.45 }, window: { x: 0.1, y: 1.4, w: 1, h: 0.9 } },
+    nodes: [
+      { kind: "turntable", at: [0, 0, 0], yaw: -12, params: { labelArt: "strip" } },
+      { kind: "records", at: [0.4, 0, 0.12], yaw: 15, params: { mode: "stack", count: 4 } },
+    ],
+    light: { bands: 4 },
+  },
+  render(p, e: Env) {
+    const fr = e.frame
+    const ctx: LayerContext = { comp: e.c, seed: e.seed, x: e.x }
+    const { m, v } = view(p, ctx)
+    const L = p.light as Record<string, unknown>
+    const key = L.key as Record<string, unknown>
+    const amb = L.ambient as Record<string, unknown>
+    const lamp = L.lamp as Record<string, unknown> | null
+    const set = p.set as Record<string, Record<string, unknown> | null>
+    const none = "#000000"
+    const setColors = SET_PARTS.map((part) => {
+      if (part === "deskTop") return set.desk ? e.color(set.desk.top) : none
+      if (part === "deskEdge") return set.desk ? e.color(set.desk.edge) : none
+      if (part === "wall") return set.wall ? e.color(set.wall.color) : none
+      if (part === "floor") return set.floor ? e.color(set.floor.color) : none
+      return set.window ? e.color(set.window.frame) : none
+    })
+    const nodes = (p.nodes as Record<string, unknown>[]).map((n) => {
+      const def = PROP_BY_KIND.get(n.kind as string)!
+      const roles = n.roles as Record<string, unknown>
+      return def.parts.map((part) => e.color(roles[part.name] ?? part.role))
+    })
+    const job: Scene3dJob = {
+      kind: "scene3d",
+      W: e.c.W,
+      H: e.c.H,
+      w: fr.w,
+      h: fr.h,
+      seed: e.seed,
+      model: m,
+      anchorX: e.x(p.anchor),
+      colors: { set: setColors, nodes, art: (p.art as unknown[]).map(e.color) },
+      light: {
+        key: e.color(key.color),
+        strength: N(key.strength),
+        softness: N(key.softness),
+        shadow: N(L.shadow),
+        fill: N(L.fill),
+        sky: e.color(amb.sky),
+        ground: e.color(amb.ground),
+        ambient: N(amb.strength),
+        lamp: lamp ? { at: [...(lamp.at as [number, number, number])], color: e.color(lamp.color), strength: N(lamp.strength), reach: N(lamp.reach) } : null,
+        ao: N(L.ao),
+        bands: N(L.bands),
+        warmth: N(L.warmth),
+        shade: e.color(L.shade),
+        tint: e.color(L.tint),
+        env: [set.desk ? e.color(set.desk.top) : e.color("ground"), set.wall ? e.color(set.wall.color) : e.color("sky-mid"), e.color(L.outside)],
+      },
+      opacity: N(p.opacity),
+    }
+    const svg = embed(e, e.gl(job))
+    const s = subjectOnScreen(m, v, e.c.W, e.c.H)
+    return s ? { svg, subject: s } : svg
+  },
+}

@@ -59,7 +59,7 @@ describe("scene spec validator", () => {
       [minimal([{ type: "sun", r: Infinity }]), "layers[0].r: must be a finite number"],
       [minimal([{ type: "sun", top: "#ff0000" }]), "layers[0].top: must be a role"],
       [minimal([{ type: "sun", top: { mix: ["sun", "nope"], t: 0.5 } }]), "layers[0].top: must be a role or"],
-      [minimal([{ type: "sun", x: "left" }]), "layers[0].x: must be a number or one of"],
+      [minimal([{ type: "sun", x: "left" }]), "layers[0].x: must be a number, one of"],
       [minimal([{ type: "sun", x: { at: "focus", d: 9 } }]), "layers[0].x: must be a fraction"],
       [minimal([{ type: "sun", wobble: 1 }]), "layers[0].wobble: unknown param for sun"],
       [minimal([{ type: "sky", stops: [[0.5, "sky-top"], [0.2, "horizon"]] }]), "stop offsets must not decrease"],
@@ -368,7 +368,8 @@ describe("JSON Schema and catalog", () => {
     for (const b of branches)
       for (const [k, p] of Object.entries(b.properties)) {
         if (k === "type" || k === "note") continue
-        const bounded = p.minimum !== undefined || p.enum !== undefined || p.anyOf !== undefined || (p as { type?: string }).type === "boolean" || (p as { maxItems?: number }).maxItems !== undefined
+        // A nested object is bounded when it allows no other keys (its own fields are bounded in turn).
+        const bounded = p.minimum !== undefined || p.enum !== undefined || p.anyOf !== undefined || (p as { type?: string }).type === "boolean" || (p as { maxItems?: number }).maxItems !== undefined || (p as { additionalProperties?: boolean }).additionalProperties === false
         expect(bounded, k).toBe(true)
       }
   })

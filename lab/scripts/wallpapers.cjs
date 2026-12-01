@@ -22,7 +22,7 @@
 //           each look in --looks (default afterglow,linen) to DIR/<scene>-<look>.webp
 //           at the shipped size; nothing under ../looks changes.
 //
-// A scene with a shader or terrain3d layer draws those layers with WebGL2 in
+// A scene with a shader, terrain3d or scene3d layer draws those layers with WebGL2 in
 // the same page (the GL renderer, src/wallpaper/gl/draw.ts, bundled by vite
 // in memory), forced onto SwiftShader so the bytes do not depend on a GPU,
 // then embeds each bitmap in the SVG before rasterizing it.
