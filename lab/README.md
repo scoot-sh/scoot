@@ -219,7 +219,7 @@ in a browser with WebMCP (`document.modelContext`), as tools:
   | `lab.setGreeter({ open?, variant?, scenario?, users?, user?, caps?, sessionOpen?, session?, confirm?, lockoutSeconds?, pam? })` | the login greeter mock (lab-only): `variant` `"editorial"` (default), `"hero"`, `"card"` or `"column"`; `scenario`, a preset over the field's canonical states (shared with the lock screen): idle, typing, checking, failed, lockout, or info, otp or expired; `users` `"typed"` (default, no list) or `"list"`; `confirm` `"restart"`, `"poweroff"` or null; `lockoutSeconds` (0: the lockout is over); `pam`, PAM messages for the info scenario, bounded as native bounds them (the newest 4, 512 bytes each, control characters stripped). A bad key changes nothing. Returns the settings under the same keys and what they show (`view`) |
   | `lab.describeGreeter()` | the greeter's directions, scenarios, field states, options and bounds; `current` (setGreeter's keys, so it round-trips) and what it shows |
   | `lab.setLock({ open?, variant?, state?, chars?, message?, caps?, layout?, lockoutSeconds?, checkingMs?, output?, user? })` | the lock screen mock (`gap:scootlock`, spec `dev/design/scootlock.md`): `"editorial"` (default; falls back to `"hero"` on an output narrower than 1.25:1 or a centred wallpaper subject), `"hero"`, `"card"`, `"column"`; the field's state (`idle`, `typing`, `checking`, `failed`, `lockout`, `disabled`, each with sample dots and its own text), caps lock, the layout name (null for one layout), a PAM message, how long a check has run (the spinner from 300 ms), `"focused"` or `"other"` output; refused input changes nothing |
-  | `lab.describeCatalog()`, `lab.wallpaperSchema()`, `lab.validateWallpaper(spec)` | the wallpaper primitives, the scene spec's JSON Schema, a dry-run check: errors (keep-clear included) or the normalized spec with `warnings` (refused in a browser without WebGL2 when the scene has a shader or terrain3d layer) |
+  | `lab.describeCatalog()`, `lab.wallpaperSchema()`, `lab.validateWallpaper(spec)` | the wallpaper primitives and style stages (`styleChain`), the scene spec's JSON Schema, a dry-run check: errors (keep-clear included) or the normalized spec with `warnings` (refused in a browser without WebGL2 when the scene has a shader or terrain3d layer or a `style` chain) |
   | `lab.listScenes()` | every scene to start from: each look's own and the [scene library](#the-scene-library)'s, with `gl: true` for one that needs WebGL2, and `webgl`: whether this page has it |
   | `lab.presetScene(name)` | a look's own scene spec, or a library scene's, to read and remix |
   | `lab.composeWallpaper(spec, slot?)`, `lab.generateLook(opts)`, `lab.critique(slot?)`, `lab.wallpaperFile(opts?)` | see [Designing with an agent](#designing-with-an-agent) |
@@ -942,8 +942,8 @@ range and Pixel dusk do. `lab.describeCatalog()` lists a recipe per style
 
 The three filters are separable steps by design: each takes only the
 picture below it and palette roles, never a particular layer type, so they
-map onto a composable post-process style chain (a top-level `style` array,
-in design) as steps, with these layers as presets of it. Two differences to
+map onto the post-process [style chain](#the-style-chain) (the top-level
+`style` array) as steps, with these layers as presets of it. Two differences to
 carry over: a filter here sits at a place in the stack, so layers after it
 (stars, an accent sun) stay unfiltered, which a chain at the end of the
 scene needs a scope or an "after" list to express; and the outline step's
@@ -954,6 +954,120 @@ All six are SVG (filters in sRGB, plain `feColorMatrix`,
 small BMP strip for pixelate's sampling map), so they bake into the WebP
 like every other layer and need no WebGL. `scripts/gl-determinism.cjs`
 checks every library scene, these included, bakes to the same bytes.
+
+### The style chain
+
+A scene can end with a top-level `style` array: post-process stages that
+run over the whole raster after the SVG and its WebGL layers are drawn,
+and before the grain. Each stage is a curated GLSL program with typed,
+ranged params; a spec never carries GLSL, and an unknown stage or param is
+refused. The runner is in place; no stage ships yet. Stages follow in
+separate changes, and `lab.describeCatalog().styleChain` lists the ones
+there are, each with its class, params, ranges, cost and an example.
+
+```json
+{ "version": 1, "seed": 5, "grain": 0, "layers": [{ "type": "sky" }], "style": [{ "type": "<stage>", "mix": 0.8 }] }
+```
+
+Every stage also takes:
+
+| Param | Type, range | Default | Does |
+|---|---|---|---|
+| `mix` | number, 0..1 | 1 | how much of the stage shows over its input; 0 leaves the input unchanged |
+| `quiet` | number, 0..1 | 0.6 | how far the stage's high-frequency work (a screen, hatching, grain, a dither) is turned down inside the bar band, so the bar stays calm; it fades out over 24 design px below the band |
+| `region` | `{ top, bottom, feather }` | whole canvas | where the stage applies: `top` and `bottom` are positions on the y axis, in any form a layer's position takes (a fraction, an anchor such as `bar`, `horizon`, `focus`, `open` or `thirds.bl`, `{ at, d }`, or `{ mirror: "subject" }`, which needs a subject layer; default 0 and 1), `feather` a soft edge in design px (0..400, default 0). `top` must land above `bottom`: two fractions out of order are refused by the validator, and anchors that land out of order in the scene's composition (`{ "top": "horizon", "bottom": "bar" }`) fail the render with a sentence |
+| `note` | text, up to 200 characters | none | a comment; it changes the scene's hash like any key |
+
+Colors are palette roles and lengths are design px, as in layers, so a
+styled scene re-themes with any look and a 2560- and a 3840-wide bake are
+the same picture.
+
+The validator enforces these rules and never reorders a chain:
+
+- **Class order.** Each stage has a class: 1 paint, 2 tone, 3 line,
+  4 material, 5 lens, 6 print, 7 grain. Stages must appear in that order
+  (equal classes in any order). A stage out of order is refused with the
+  fix, for example ``style[2]: `outline` (line) comes after style[1] `film`
+  (lens): the order is paint, tone, line, material, lens, print, grain;
+  move `outline` before `film` ``.
+- **One print stage** (class 6): two screens moiré.
+- **One noise source.** At most one stage that adds noise (film grain, a
+  dither), and none while the spec's top-level `grain` is over 0. `grain`
+  defaults to 0.04, so a chain with a noise stage sets `"grain": 0`.
+- **Size.** At most 6 stages and 12 shader passes. Consecutive point-wise
+  stages share one pass, and point-wise stages right after a convolution
+  stage join its last pass, so passes are usually fewer than stages.
+- **Cost.** The chain counts toward the 8.5-pass raster budget: 0.45 for
+  reading the raster and writing it back, plus 0.07 per texture tap per
+  pixel over the canvas (each pass adds 2 taps for its draw; a pass at half
+  scale costs a quarter). `lab.validateWallpaper` reports the total in
+  `raster`, and an over-budget error says how much of it is the chain. A
+  kernel in design px takes more taps at a larger output, so a 3840-wide
+  export of a chain with a wide kernel can be refused where the 1920-wide
+  one is not.
+
+A styled scene needs WebGL2: it runs on the same three.js renderer as the
+WebGL layers. Without WebGL2, `lab.validateWallpaper`,
+`lab.composeWallpaper` and `lab.generateLook` refuse it with one sentence
+and nothing changes. The live SVG preview does not show the chain; the
+raster the lab paints and the baked WebP do (`style-chain-bake-only` in
+[`src/fidelity.ts`](src/fidelity.ts)). The chain's time counts toward the
+2 s ceiling, and the bitmap cache key includes the chain. A spec without
+`style`, or with an empty one, keeps its hash, file name and bytes. A stage
+whose shader fails to compile in this browser fails the raster with a
+sentence naming the stage; nothing is painted, cached or baked.
+
+Measured on SwiftShader (4 vCPU, headless Chromium, `scripts/style-check.cjs`),
+the GPU part of a chain alone: one merged point-wise pass 25 to 28 ms at
+1920x1080 and 95 to 113 ms at 3840x2160; a two-pass 7-tap box blur 94 ms
+and 601 ms. Reading the canvas and writing it back adds about 10 ms at
+1080p and 30 ms at 4K. At 4K one run raises the browser's peak memory by
+196 MB (one point-wise pass) to 261 MB (four stages, three passes), against
+33 MB for reading the canvas and writing it back alone; ten runs in a row
+add 65 MB more in each case, less than the 95 MB the canvas round trip
+alone adds over ten runs, so targets are reused rather than leaked.
+
+#### Adding a style stage
+
+1. Write `src/wallpaper/chain/stages/<type>.ts` exporting a `StageDef`
+   (`src/wallpaper/chain/types.ts`), and add it to `SHIPPED_STAGES` in
+   `src/wallpaper/chain/stages/index.ts`. The registry checks the
+   definition at startup.
+2. Declare `type` (camelCase), `class` (1 to 7, or a function of the
+   params when a param moves it), `help`, `params` (the same `ParamDef`
+   kinds as a layer's; colors are roles), `example`, and `addsNoise` if
+   it adds grain or a dither. Do not declare `mix`, `quiet`, `region`,
+   `layers` or `exceptLayers`: the runner owns them.
+3. A **point-wise** stage (`kind: "point"`) gives `taps(params, k)` and
+   GLSL that defines `vec3 $apply(vec3 c, vec2 p, ivec2 ip, float hf)`:
+   `c` is the color so far (sRGB 0..1), `p` the pixel in design px, `ip`
+   the output pixel, `hf` the quiet weight. Multiply every high-frequency
+   term by `hf`. A **convolution** stage (`kind: "convolution"`) gives
+   `passes(params, k)`: each pass a `scale` (1, 0.5 or 0.25; the last at
+   1), its `taps`, the earlier passes it `reads`, and GLSL defining
+   `vec4 $pass(vec2 p, ivec2 ip, vec2 uv, float hf)` that samples `$src`,
+   `$in` or `$p0`... with `tap()` (exact) or `tapUv()` (bilinear). Taps
+   may grow with `k`; the number of passes must not (the planner refuses a
+   stage whose pass count changes with the output size).
+4. Prefix every top-level name the stage declares with `$`: uniforms,
+   helper functions, constants (the runner renames them per pass, so two
+   stages, or one stage twice, share a pass without colliding; the
+   registry refuses a bare name). `uniforms(params, ctx)` returns a value for each `$` uniform
+   by its bare name; scale lengths by `ctx.k` and resolve colors with
+   `ctx.color`. `$seed` (uint) is the stage's seed: the spec's seed plus
+   7919 times its place in the chain plus one. Use the prelude's `sHash`
+   for noise, integer pixel coordinates, constant loop bounds, and no
+   clock.
+5. Declare honest `taps`: they price the stage. Run
+   `CHAIN=only scripts/raster-fuzz.cjs`: its random chains draw from every
+   registered stage with params across their ranges. Add the stage's
+   costliest settings as `fuzz` (named `style` arrays; the fuzz runs each
+   over a plain sky as the fixed case `<type>:<name>`). Run
+   `scripts/gl-determinism.cjs` on a scene that uses it.
+6. Test it in its own file under `tests/` (the fixture stages in
+   `tests/chain/fixture-stages.ts` show the shapes), and run
+   `scripts/style-check.cjs` (it compiles every registered stage twice in
+   one chain).
 
 ### Places: skyline and lit windows
 

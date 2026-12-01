@@ -8,6 +8,7 @@
 
 import { OUTPUTS, state } from "../state"
 import type { Theme } from "../scene/theme"
+import type { StyleJob } from "../wallpaper/chain/types.ts"
 import { geometryOf, isStandIn, renderComplete, wallPaletteOf } from "../scene/wallpaper"
 import type { DesktopGeometry } from "../wallpaper/render"
 import { coverOf, defaultLayouts, subjectShown, type DefaultLayout, type LayoutName } from "../scene/visibility"
@@ -183,6 +184,7 @@ export async function shoot(t: Theme, src: Source, w: number, h: number, stage: 
   if (!hasCanvas()) return fail("needs a browser")
   let img: HTMLImageElement | null = null
   let rendered: Rendered | null = null
+  let styler: ((c: HTMLCanvasElement, job: StyleJob) => unknown) | null = null
   try {
     if (src.kind === "scene") {
       const { r, error } = await renderComplete(t, src.spec, { w, h }, stage.geometry)
@@ -192,6 +194,8 @@ export async function shoot(t: Theme, src: Source, w: number, h: number, stage: 
       if (r.gl.pending.length) return fail("a GL layer has no bitmap; try again")
       rendered = r
       img = await decode(svgDataUrl(r.svg))
+      // The style chain runs over the drawn picture, as the bake does (raster.ts).
+      if (r.style) styler = (await import("../wallpaper/chain/run.ts")).styleCanvas
     } else if (src.kind === "image") img = await decode(src.url)
   } catch (e) {
     return fail(`the picture failed to load: ${String((e as Error)?.message ?? e).slice(0, 120)}`)
@@ -200,6 +204,13 @@ export async function shoot(t: Theme, src: Source, w: number, h: number, stage: 
   const wall = canvas("wall", w, h)
   if (!wall) return fail("no 2d context")
   paint(wall.ctx, src, img, w, h)
+  const style = rendered?.style ?? null
+  if (style && styler)
+    try {
+      styler(wall.c, style)
+    } catch (e) {
+      return fail(`the style chain failed: ${String((e as Error)?.message ?? e).slice(0, 160)}`)
+    }
   let pixels: ImageData | null = null
   if (opts.pixels) {
     const mh = Math.max(1, Math.round((CRITIQUE_W * stage.out.h) / stage.out.w))
@@ -208,7 +219,9 @@ export async function shoot(t: Theme, src: Source, w: number, h: number, stage: 
       // Another size: the same picture again at the critique's, so the metrics compare.
       const m = canvas("metrics", CRITIQUE_W, mh)
       if (!m) return fail("no 2d context")
-      paint(m.ctx, src, img, CRITIQUE_W, mh)
+      // A styled picture is scaled from the drawn one: its chain ran at w x h.
+      if (style) m.ctx.drawImage(wall.c, 0, 0, CRITIQUE_W, mh)
+      else paint(m.ctx, src, img, CRITIQUE_W, mh)
       pixels = m.ctx.getImageData(0, 0, CRITIQUE_W, mh)
     }
   }

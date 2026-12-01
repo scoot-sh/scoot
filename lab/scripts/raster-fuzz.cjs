@@ -107,6 +107,22 @@
 //     with no style layer (24 ridges at raster 0.69, 82-92 ms; 8 thin tall
 //     blobs and a mirror, 725-779 ms); both reproduce on main 0f4b0bbd
 //     (1.90, 1.37). Filed as docs/backlog/core/raster-cost-svg-refit.md.
+// The style chain (src/wallpaper/chain/), recorded 2026-12-01 (4 vCPU box,
+// headless Chromium, WebGL on SwiftShader, idle but for this script), with
+// the fixture stages:
+//   styleTap 0.06: CHAIN=only N=80 SEED=3 (blobs8 547-689 ms): random
+//     median 0.72, p90 0.91, max 1.10; fixed style_blur16 1.29 (509 ms at
+//     5.05; a two-pass 33-tap blur measured 308 ms in another idle run), the
+//     rest 0.67-0.89. nnls: styleTap 0.058, styleBase 0.
+//   styleTap 0.07 (shipped): CHAIN=only N=80 SEED=5: median 0.58, p90 0.85,
+//     max 1.00 (an outline plus five stages at raster 8.48); fixed
+//     style_invert 0.54, style_merged4 0.60, style_blur16 0.92,
+//     style_blur1x6 0.77, style_halfsoft 0.62; style_blur16x2 and
+//     style_blobs4_blur16 refused. nnls: styleTap 0.059, styleBase 0.
+//   styleBase 0.45 is kept from the measured fixed part, which nnls cannot
+//   separate (every sample has exactly one): an invert at 1920x1080, canvas
+//   read and write included, takes 36 ms in style-check.cjs, about 0.5 of
+//   blobs8's ms per pass, against a priced 0.45 + 3 taps x 0.07 = 0.66.
 // terrain3d hours (2026-12-01, 4 vCPU container, load 1.2-2.1, headless
 // Chromium on SwiftShader; blobs8 557-579 ms raw): direct draws at 1080p
 // put the shadow bake at about 0.5 us a vertex (Ember range, 68,121
@@ -254,6 +270,15 @@ const GL_FRAMING = process.env.GL === "framing"
 // for calibrating their terms.
 const STYLE_ONLY = process.env.STYLE === "only"
 const STYLE_TYPES = ["fill", "emblem", "linework", "duotone", "pixelate", "outline"]
+// CHAIN=only: random specs that each carry a style chain (src/wallpaper/chain/)
+// over a random stack, for calibrating COST.styleBase and COST.styleTap. The
+// chains draw from every registered stage (lab.describeCatalog().styleChain:
+// the shipped stages and the fixture stages, tests/chain/fixture-stages.ts),
+// except one that reads the G-buffer, with params from each stage's ranges.
+// The fixture stages are registered in the page in every mode (the fixed
+// chain cases below use them); no shipped scene can name them. A stage's own
+// `fuzz` chains (StageDef.fuzz) join the fixed cases as `<type>:<name>`.
+const CHAIN_ONLY = process.env.CHAIN === "only"
 // GL=light: the same search under golden and blue hours (the shadow bake's
 // march and the lit shader), with the sun anywhere.
 const GL_LIGHT = process.env.GL === "light"
@@ -421,6 +446,16 @@ const FIXED = {
   linework_nognd: { version: 1, layers: [{ type: "ridges", count: 8, amp: 500, top: 0.1, bottom: 1 }, ...rep(6, () => ({ type: "linework", ground: "none", hatch: 12, spacing: 3, width: 8 }))] },
   emblem8: { version: 1, layers: rep(8, (i) => ({ type: "emblem", kind: ["planet", "sun", "peak", "arch", "wave", "tree", "sprout", "planet"][i], x: i / 8, y: 0.5, size: 600, shadow: "black", dx: 120, dy: 120 })) },
   terrain_blobs: { version: 1, layers: [{ type: "terrain3d", detail: 120, octaves: 3, ridged: 0 }, blob(0.2), blob(0.7), blob(0.5), W] },
+  // Style chains (fixture stages) over a plain sky: the fixed part, merged
+  // point-wise stages, convolution taps at their largest, a half-scale pass,
+  // and a chain at the budget over blobs.
+  style_invert: { version: 1, grain: 0, layers: [{ type: "sky" }], style: [{ type: "invert" }] },
+  style_merged4: { version: 1, grain: 0, layers: [{ type: "sky" }], style: [{ type: "tint" }, { type: "invert", mix: 0.5 }, { type: "posterize" }, { type: "speckle" }] },
+  style_blur16: { version: 1, grain: 0, layers: [{ type: "sky" }], style: [{ type: "boxblur", radius: 16 }] },
+  style_blur16x2: { version: 1, grain: 0, layers: [{ type: "sky" }], style: [{ type: "boxblur", radius: 16 }, { type: "boxblur", radius: 16 }] },
+  style_blur1x6: { version: 1, grain: 0, layers: [{ type: "sky" }], style: rep(6, () => ({ type: "boxblur", radius: 1 })) },
+  style_halfsoft: { version: 1, grain: 0, layers: [{ type: "sky" }], style: [{ type: "halfsoft" }] },
+  style_blobs4_blur16: { version: 1, grain: 0, layers: rep(4, (i) => blob(i / 4)), style: [{ type: "boxblur", radius: 16 }, { type: "speckle" }] },
   // scene3d: the library's Side B, and the registry at its heaviest (most
   // triangles, the densest AO clusters a valid spec allows), alone and
   // under the rest of the budget.
@@ -559,6 +594,8 @@ async function pageSetup() {
     import("/src/wallpaper/gl/jobs.ts"),
     import("/src/wallpaper/gl/scene3d/props/index.ts"),
   ])
+  const [Y, F, Reg] = await Promise.all([import("/src/wallpaper/chain/run.ts"), import("/tests/chain/fixture-stages.ts"), import("/src/wallpaper/chain/registry.ts")])
+  F.registerFixtureStages()
   // COST from spec.ts itself: a separate import of cost.ts can be a second
   // module instance under the dev server (after an edit), which the
   // validator would not read.
@@ -571,7 +608,8 @@ async function pageSetup() {
   const ctx = canvas.getContext("2d", { willReadFrequently: false })
   // One raster of a validated spec at `seed`: its GL layers' draws (timed,
   // each after its program compiled once), then decode, then time drawImage
-  // plus a one-pixel readback (which forces the draw).
+  // plus a one-pixel readback (which forces the draw), then its style chain
+  // (timed as the page times it, a pass's first compile left out).
   const once = async (spec, seed, size, hash) => {
     const full = { ...spec, seed }
     const w = size?.w ?? 1920
@@ -598,7 +636,8 @@ async function pageSetup() {
     const t = performance.now()
     ctx.drawImage(img, 0, 0)
     ctx.getImageData(0, 0, 1, 1)
-    const ms = glMs + performance.now() - t
+    const svgMs = performance.now() - t
+    const ms = glMs + svgMs + (r.style ? Y.styleCanvas(canvas, r.style).ms : 0)
     if (!hash) return ms
     const px = new Uint32Array(ctx.getImageData(0, 0, w, h).data.buffer)
     let a = 0x811c9dc5
@@ -606,14 +645,16 @@ async function pageSetup() {
     return { ms, hash: a.toString(16) }
   }
   // The cost-term features: the score with one COST coefficient at 1, the rest 0.
+  // The style terms come from the validator (rasterCost prices layers only).
   const keys = Object.keys(C.COST)
-  const features = (layers) => {
+  const STYLE_KEYS = ["styleBase", "styleTap", "gbuffer"]
+  const features = (spec) => {
     const saved = { ...C.COST }
     const out = {}
     try {
       for (const k of keys) {
         for (const j of keys) C.COST[j] = j === k ? 1 : 0
-        out[k] = S.rasterCost(layers)
+        out[k] = STYLE_KEYS.includes(k) ? (spec.style ? S.validateSpec(spec).raster : 0) : S.rasterCost(spec.layers)
       }
     } finally {
       Object.assign(C.COST, saved)
@@ -623,6 +664,13 @@ async function pageSetup() {
   window.__fuzz = {
     S,
     K,
+    // Every registered stage's own fixed cases, each chain over a plain sky.
+    stageCases: () => {
+      const out = {}
+      for (const d of Reg.allStages())
+        for (const [name, style] of Object.entries(d.fuzz ?? {})) out[`${d.type}:${name}`] = { version: 1, grain: 0, layers: [{ type: "sky" }], style }
+      return out
+    },
     cost: { ...C.COST },
     roles: [...P.ROLES],
     props: Object.fromEntries(PR.PROPS.map((p) => [p.kind, p.params])),
@@ -648,13 +696,13 @@ async function pageSetup() {
       const ms = []
       for (let k = 0; k < runs; k++) ms.push(await once(full, (spec.seed ?? 1) + 11 + k))
       ms.sort((a, b) => a - b)
-      return { ok: !!v.spec, raster: v.raster, ms: ms[Math.floor(ms.length / 2)], all: ms.map(Math.round), features: features(full.layers) }
+      return { ok: !!v.spec, raster: v.raster, ms: ms[Math.floor(ms.length / 2)], all: ms.map(Math.round), features: features(full) }
     },
   }
 }
 
 // Random valid specs, generated in the page from the live catalog.
-async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, light, shapes, scene3d, only]) {
+async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, light, shapes, scene3d, only, chainOnly]) {
   const { S, K, roles } = window.__fuzz
   let a = seed >>> 0
   const rnd = () => {
@@ -770,6 +818,43 @@ async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, li
       }
       l.amp = Math.floor(rnd() * lo * 100) / 100
       out.push({ version: 1, seed: 1 + Math.floor(rnd() * 1000), layers: [l] })
+    }
+    return out
+  }
+  if (chainOnly) {
+    // A random stack trimmed to leave room, then a random chain of 1 to 6
+    // registered stages sorted into class order (grain 0), its params
+    // mostly at their extremes. A chain the validator refuses loses the
+    // stage its first error names (a second print or noise stage, one out
+    // of order by its params), else its last, until it validates.
+    const pool = S.describeCatalog().styleChain.stages.filter((s) => !s.gbuffer)
+    if (!pool.length) return out
+    const limit = S.describeCatalog().styleChain.limits.styles
+    let guard2 = 0
+    while (out.length < n && guard2++ < n * 50) {
+      let layers = rep(1 + Math.floor(rnd() * 8), () => layer(pick(types)))
+      let tries = 0
+      while (layers.length && !valid(layers) && tries++ < 40) layers.splice(Math.floor(rnd() * layers.length), 1)
+      if (!layers.length) continue
+      const picked = rep(1 + Math.floor(rnd() * limit), () => pick(pool))
+      // Stable: equal classes keep their random order.
+      picked.sort((x, y) => x.class.n - y.class.n)
+      const style = picked.map((st) => {
+        const entry = { type: st.type }
+        for (const [p, def] of Object.entries(st.params)) entry[p] = value(def)
+        if (rnd() < 0.3) entry.mix = Math.round(rnd() * 100) / 100
+        if (rnd() < 0.2) entry.region = { top: pick([0, "bar", 0.3]), bottom: pick([0.6, 1, "horizon"]), feather: pick([0, 40]) }
+        return entry
+      })
+      let spec = { version: 1, seed: 1 + Math.floor(rnd() * 1000), grain: 0, layers, style }
+      for (let v = S.validateSpec(spec); !v.spec && spec.style.length; v = S.validateSpec(spec)) {
+        const at = v.errors.map((e) => /^style\[(\d+)\]/.exec(e)).find(Boolean)
+        const drop = at ? Number(at[1]) : spec.style.length - 1
+        spec = { ...spec, style: spec.style.filter((_, i) => i !== drop) }
+      }
+      while (spec.layers.length > 1 && !S.validateSpec(spec).spec) spec = { ...spec, layers: spec.layers.slice(1) }
+      if (!spec.style.length || !S.validateSpec(spec).spec) continue
+      out.push(spec)
     }
     return out
   }
@@ -909,7 +994,8 @@ async function main() {
   // become fixed cases too, re-scored by the current model.
   // ONLY=regex: run only the fixed cases whose name matches.
   const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null
-  const cases = Object.fromEntries(Object.entries(FIXED).filter(([k]) => !only || only.test(k)))
+  const stageCases = await page.evaluate(() => window.__fuzz.stageCases())
+  const cases = Object.fromEntries(Object.entries({ ...FIXED, ...stageCases }).filter(([k]) => !only || only.test(k)))
   for (const f of (process.env.REPLAY ?? "").split(",").filter(Boolean)) {
     const old = JSON.parse(require("fs").readFileSync(f, "utf8")).samples
     for (const s of [...old].sort((a, b) => b.ratio - a.ratio).slice(0, 15)) cases[`${require("path").basename(f, ".json")}#${s.i}`] = s.spec
@@ -936,7 +1022,7 @@ async function main() {
     await browser.close()
     process.exit(over.length ? 1 : 0)
   }
-  const specs = await page.evaluate(pageGenerate, [N, SEED, GL_ONLY, GL_FRAMING, STYLE_ONLY, STYLE_TYPES, GL_LIGHT, GL_SHAPES, GL_SCENE3D, TYPES])
+  const specs = await page.evaluate(pageGenerate, [N, SEED, GL_ONLY, GL_FRAMING, STYLE_ONLY, STYLE_TYPES, GL_LIGHT, GL_SHAPES, GL_SCENE3D, TYPES, CHAIN_ONLY])
   console.log(`\n${specs.length} random valid specs`)
   const samples = []
   for (let i = 0; i < specs.length; i++) {
@@ -973,6 +1059,7 @@ async function main() {
   for (const s of sorted.slice(0, 10)) {
     const types = {}
     for (const l of s.spec.layers) types[l.type] = (types[l.type] ?? 0) + 1
+    for (const st of s.spec.style ?? []) types[`style:${st.type}`] = (types[`style:${st.type}`] ?? 0) + 1
     console.log(`  #${s.i} ratio ${s.ratio.toFixed(2)}${s.first !== undefined ? ` (first ${s.first.toFixed(2)})` : ""} raw ${Math.round(s.ms)} ms raster ${s.raster} ${JSON.stringify(types)}`)
   }
   // The per-term share of the model's score among the samples, and a

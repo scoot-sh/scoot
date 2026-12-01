@@ -1,0 +1,7 @@
+// The shipped style stages, one file each in this directory. A new stage
+// adds its file and one line here (see lab/README.md, "Adding a style stage").
+// The order here is the catalog's order.
+
+import type { StageDef } from "../types.ts"
+
+export const SHIPPED_STAGES: readonly StageDef[] = []
