@@ -678,3 +678,39 @@ fn answers_fd_refuses_the_standard_streams() {
     }
     assert_eq!(greetd.connections(), 0);
 }
+
+#[test]
+fn one_wrong_answer_over_a_closed_socket_is_one_attempt() {
+    // The socket's peer closes after the answer: poll reports IN|HUP, and
+    // only the unread count shows nothing is left. No second attempt.
+    for close in ["drop", "shutdown"] {
+        let greetd = FakeGreetd::start(&[("alice", vec![Pam::Secret("Password: ", "right")])]);
+        let data = sessions();
+        let (mut ours, theirs) = UnixStream::pair().expect("socketpair");
+        ours.write_all(b"wrong\n").expect("writes");
+        let mut kept = None;
+        if close == "drop" {
+            drop(ours);
+        } else {
+            ours.shutdown(std::net::Shutdown::Write).expect("shutdown");
+            kept = Some(ours);
+        }
+        let output = via_sh(
+            &greetd,
+            data.path(),
+            "exec 3<&0 0</dev/null",
+            "--answers-fd 3 --max-attempts 5",
+        )
+        .stdin(Stdio::from(OwnedFd::from(theirs)))
+        .output()
+        .expect("runs");
+        drop(kept);
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{close}: {}",
+            stderr(&output)
+        );
+        assert_eq!(greetd.creates(), 1, "{close}: exactly one PAM attempt");
+    }
+}

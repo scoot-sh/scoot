@@ -60,11 +60,16 @@ impl Source for File {
                 let mut file = self;
                 file.stream_position().is_ok_and(|at| at >= meta.len())
             }
-            // A pipe or a socket: hung up with nothing left to read. A zero
-            // timeout, so this never waits for a writer.
+            // A pipe or a socket: hung up (`POLLHUP`, or `POLLRDHUP` when a
+            // socket's peer shut down only its write side) with nothing left
+            // to read. `poll` alone cannot tell: a closed socket reports
+            // `POLLIN` too, since end of file is readable. So the count of
+            // unread bytes decides (`FIONREAD`, which copies no data, so no
+            // answer byte lands outside the zeroized buffer). A zero
+            // timeout: this never waits for a writer.
             Ok(_) => {
                 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-                let mut fds = [PollFd::new(self, PollFlags::IN)];
+                let mut fds = [PollFd::new(self, PollFlags::IN | PollFlags::RDHUP)];
                 let zero = Timespec {
                     tv_sec: 0,
                     tv_nsec: 0,
@@ -72,7 +77,8 @@ impl Source for File {
                 match poll(&mut fds, Some(&zero)) {
                     Ok(_) => {
                         let got = fds[0].revents();
-                        got.contains(PollFlags::HUP) && !got.contains(PollFlags::IN)
+                        got.intersects(PollFlags::HUP | PollFlags::RDHUP)
+                            && rustix::io::ioctl_fionread(self).is_ok_and(|unread| unread == 0)
                     }
                     Err(_) => false,
                 }

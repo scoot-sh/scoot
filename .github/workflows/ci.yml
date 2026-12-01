@@ -638,7 +638,8 @@ jobs:
                 # gated on this output. It prints through scoot-rt (above);
                 # the workspace manifests catch it through the catch-all,
                 # which also runs this job. Nothing else fans out to it.
-                crates/scootgreet/*)
+                # Its unsafe gate and the gate's mutation tests run in that job.
+                crates/scootgreet/* | scripts/check-scootgreet-unsafe | scripts/test_check_scootgreet_unsafe.py)
                   scootgreet=true ;;
                 # The GlobalShortcuts portal backend
                 # (crates/scoot-globalshortcuts-portal): its own job
@@ -2760,19 +2761,14 @@ jobs:
 
       # scootgreet is `deny(unsafe_code)` with one allowed function, the
       # adoption of `--answers-fd`'s descriptor in src/fd.rs (rustc enforces
-      # the deny). This holds it at one: a second `allow` is a reviewed
-      # change to this gate, never a quiet addition.
+      # the deny). scripts/check-scootgreet-unsafe holds it at one (any
+      # allow/expect/warn of the lint, any inner attribute, the count of
+      # unsafe blocks); its mutation tests run first. A second `unsafe` is a
+      # reviewed change to the script, never a quiet addition.
       - name: One unsafe function, in src/fd.rs
         run: |
-          found=$(grep -rn 'allow(unsafe_code)' crates/scootgreet/src crates/scootgreet/tests || true)
-          echo "$found"
-          if [ "$(printf '%s\n' "$found" | grep -c .)" -ne 1 ] || ! printf '%s' "$found" | grep -q '^crates/scootgreet/src/fd.rs:'; then
-            echo "::error title=scootgreet unsafe allowances::exactly one #[allow(unsafe_code)], in src/fd.rs, is allowed"
-            exit 1
-          fi
-          grep -q 'unsafe_code = "deny"' crates/scootgreet/Cargo.toml
-          grep -q '#!\[deny(unsafe_code)\]' crates/scootgreet/src/main.rs
-          echo "ok: one unsafe function, in src/fd.rs"
+          python3 scripts/test_check_scootgreet_unsafe.py
+          scripts/check-scootgreet-unsafe
 
       # Both runners, for the reason the Linux job gives.
       - name: cargo nextest and cargo test

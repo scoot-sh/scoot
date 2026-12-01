@@ -208,3 +208,28 @@ fn a_file_is_exhausted_at_its_end_and_a_pipe_at_hangup() {
     drop(writer);
     assert!(answers.exhausted(), "hung up with nothing left");
 }
+
+#[test]
+fn a_socket_is_exhausted_once_its_peer_closes_or_shuts_down() {
+    use std::io::Write as _;
+    use std::os::unix::net::UnixStream;
+    // Fully closed: poll says IN|HUP (end of file is readable).
+    let (mut ours, theirs) = UnixStream::pair().expect("socketpair");
+    ours.write_all(b"x\ny\n").expect("writes");
+    let mut answers = Answers::new(File::from(std::os::fd::OwnedFd::from(theirs)));
+    answers.next_answer().expect("x");
+    drop(ours);
+    assert!(!answers.exhausted(), "a line is still unread");
+    answers.next_answer().expect("y");
+    assert!(answers.exhausted(), "closed with nothing unread");
+
+    // Write side shut, the peer still open: poll says IN|RDHUP.
+    let (mut ours, theirs) = UnixStream::pair().expect("socketpair");
+    ours.write_all(b"x\n").expect("writes");
+    let mut answers = Answers::new(File::from(std::os::fd::OwnedFd::from(theirs)));
+    answers.next_answer().expect("x");
+    assert!(!answers.exhausted(), "the writer is open: unknown");
+    ours.shutdown(std::net::Shutdown::Write).expect("shutdown");
+    assert!(answers.exhausted(), "shut down with nothing unread");
+    drop(ours);
+}

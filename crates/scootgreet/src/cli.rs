@@ -68,10 +68,10 @@ pub struct LoginArgs {
     pub max_attempts: u32,
 }
 
-/// The default and the bounds of `--max-attempts`. agreety allows 5
-/// failures (`--max-failures`); 3 keeps a scripted login inside a common
-/// `pam_faillock` `deny = 3` budget, so a script cannot lock the account it
-/// logs into.
+/// The default and the bounds of `--max-attempts`. Every refused attempt
+/// is one `pam_faillock` failure, so with `deny = N` a run of N wrong
+/// attempts locks the account: 3 against a common `deny = 3` does. The
+/// site tells scripts to pass a value below the system's `deny`.
 pub const DEFAULT_ATTEMPTS: u32 = 3;
 pub const MAX_ATTEMPTS: u32 = 100;
 

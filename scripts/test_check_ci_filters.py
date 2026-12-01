@@ -85,6 +85,7 @@ CASES = {
     "crates/scootnotify/src/main.rs": {"scootnotify"},
     "crates/scootgreet/src/main.rs": {"scootgreet"},
     "crates/scootgreet/fuzz/fuzz_targets/frame.rs": {"scootgreet"},
+    "scripts/check-scootgreet-unsafe": {"scootgreet"},
     "crates/scoot-globalshortcuts-portal/src/main.rs": {"portal"},
     "crates/scootbar/Cargo.toml": {"scoot", "scootbar"},
     "crates/scootui/Cargo.toml": {"scoot", "scootbar", "scootlaunch", "scootnotify"},

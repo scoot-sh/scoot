@@ -113,6 +113,12 @@ sets a locale, so PAM modules speak English). Another module's lockout
 text, such as `pam_sss` or an LDAP module, would still be shown. PAM's own
 limits (`pam_faillock`) apply on top of scootgreet's wait.
 
+**Mind `pam_faillock`'s `deny`.** Every refused attempt is one failure to
+`pam_faillock`, so with `deny = N` one run of `--max-attempts N` (or more)
+with wrong answers locks the account. With the default of 3 and a common
+`deny = 3`, that is one run. Scripts should pass `--max-attempts` below the
+system's `deny`, usually `--max-attempts 1`.
+
 ## Sessions
 
 `--session NAME` starts the session described by
@@ -130,9 +136,11 @@ user = "greeter"
 On NixOS, session entries are not under `/usr/share`. They are in
 `services.displayManager.sessionData.desktops`, and NixOS puts that
 directory's `share` on the greeter's `XDG_DATA_DIRS` whenever a session
-package is installed, which `programs.scoot.enable` does. So `--session
-scoot` finds the scoot entry with no setting. If your greeter's
-environment lacks it, name the directory in the command:
+package is installed. scoot's entry is installed by
+`programs.scoot.session.enable` (default off), which
+`programs.scoot.desktop.enable` and `programs.scoot.greeter.enable` turn
+on. With it on, `--session scoot` finds the entry with no setting. If your
+greeter's environment lacks it, name the directory in the command:
 
 ```nix title="configuration.nix"
 services.greetd.settings.default_session.command =
@@ -166,9 +174,9 @@ PAM's text are dropped, and long messages are cut at 512 bytes.
 
 - **No session without a full login.** scootgreet asks greetd to start the
   session only after the last prompt is answered correctly. If scootgreet is
-  killed at any point before that, no session starts. Once it has asked,
-  greetd starts the session when scootgreet exits, even if the connection
-  then breaks (exit 3).
+  killed at any point before that, no session starts. If the connection
+  breaks after it has asked, greetd may or may not start the session
+  (exit 3).
 - **No stale login left behind.** scootgreet cancels before every new
   attempt and after every error, and reconnects to cancel if the connection
   breaks mid-login. greetd 0.10.3 keeps an abandoned login until something
@@ -190,7 +198,9 @@ as greetd's `default_session.command`, not from a shell.
 
 No `wayland-sessions/scoot.desktop` in the directories listed. Install
 scoot's package, which ships that entry, or point `XDG_DATA_DIRS` and
-`--session` at the entry you want. On NixOS, see [Sessions](#sessions).
+`--session` at the entry you want. On NixOS, set
+`programs.scoot.session.enable = true` (or `programs.scoot.desktop.enable`)
+so the entry is installed; see [Sessions](#sessions).
 
 > **Symptom:** `answers come from a pipe, a socket or a file, never a terminal`, exit 2.
 

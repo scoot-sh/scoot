@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Hold scootgreet to its one unsafe function (crates/scootgreet/src/fd.rs).
+
+The crate is `deny(unsafe_code)`; `fd::adopt_raw` is the single allowed
+function, with exactly two `unsafe { … }` blocks (the borrow for
+`fcntl(F_GETFD)` and `OwnedFd::from_raw_fd`). This fails on:
+
+  - any `allow`, `expect` or `warn` attribute naming `unsafe_code`, other
+    than the one `#[allow(unsafe_code)]` in src/fd.rs (so
+    `#[allow(unsafe_code, dead_code)]` or `#[expect(unsafe_code)]` cannot
+    slip a second one in);
+  - any inner attribute naming `unsafe_code` other than main.rs's
+    `#![deny(unsafe_code)]` (an inner `#![allow(unsafe_code)]` would lift
+    the deny for a whole module);
+  - a count of `unsafe` blocks, functions, impls or traits other than two
+    blocks, both in src/fd.rs;
+  - the manifest's `unsafe_code = "deny"` or main.rs's deny going missing.
+
+A new `unsafe` is a reviewed change to this script, never a quiet addition.
+
+Usage: scripts/check-scootgreet-unsafe [crate-dir]   (default crates/scootgreet)
+"""
+import re
+import sys
+from pathlib import Path
+
+crate = Path(sys.argv[1] if len(sys.argv) > 1 else "crates/scootgreet")
+LEVER = re.compile(r"#!?\[\s*(allow|expect|warn)\s*\([^)]*\bunsafe_code\b")
+INNER = re.compile(r"#!\[[^\]]*\bunsafe_code\b")
+UNSAFE = re.compile(r"\bunsafe\s*(\{|fn\b|impl\b|trait\b|extern\b)")
+
+errors = []
+levers, inners, unsafes = [], [], []
+for path in sorted(crate.rglob("*.rs")):
+    if "target" in path.parts:
+        continue
+    rel = path.relative_to(crate).as_posix()
+    for number, line in enumerate(path.read_text().splitlines(), 1):
+        code = line.split("//", 1)[0]
+        where = f"{rel}:{number}: {line.strip()}"
+        if LEVER.search(code):
+            levers.append((rel, code.strip(), where))
+        if INNER.search(code):
+            inners.append((rel, code.strip(), where))
+        for _ in UNSAFE.finditer(code):
+            unsafes.append((rel, where))
+
+if [(r, c) for r, c, _ in levers] != [("src/fd.rs", "#[allow(unsafe_code)]")]:
+    errors.append("expected exactly one `#[allow(unsafe_code)]`, in src/fd.rs; found:\n  "
+                  + "\n  ".join(w for _, _, w in levers) if levers else
+                  "the `#[allow(unsafe_code)]` in src/fd.rs is missing")
+bad_inner = [w for r, c, w in inners if (r, c) != ("src/main.rs", "#![deny(unsafe_code)]")]
+if bad_inner:
+    errors.append("inner attributes naming unsafe_code:\n  " + "\n  ".join(bad_inner))
+if not any((r, c) == ("src/main.rs", "#![deny(unsafe_code)]") for r, c, _ in inners):
+    errors.append("src/main.rs lost `#![deny(unsafe_code)]`")
+if [r for r, _ in unsafes] != ["src/fd.rs", "src/fd.rs"]:
+    errors.append("expected two `unsafe` blocks, both in src/fd.rs; found:\n  "
+                  + "\n  ".join(w for _, w in unsafes))
+manifest = (crate / "Cargo.toml").read_text()
+if not re.search(r'(?m)^unsafe_code\s*=\s*"deny"\s*$', manifest):
+    errors.append('Cargo.toml lost `unsafe_code = "deny"`')
+
+if errors:
+    for e in errors:
+        print(f"::error title=scootgreet unsafe::{e}")
+    sys.exit(1)
+print("ok: one unsafe function (two blocks), in src/fd.rs")
