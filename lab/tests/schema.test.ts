@@ -130,7 +130,7 @@ describe("toml", () => {
 
   it("round-trips through export, lab tokens included as comments", () => {
     const { look } = importLook(MINIMAL)
-    look!.lab = { hairline: 0.08, "ring-gradient": ["#33ccff", "#00ff99"], "ring-glow": 0.3 }
+    look!.lab = { hairline: 0.08, "ring-gradient": ["#33ccff", "#00ff99"], parallax: 0.15 }
     look!.apps.scootbar = { "bar.padding": 10, "workspaces.disc": true }
     const text = exportLook(look!)
     expect(text).toContain('# lab.hairline = 0.08')
