@@ -258,6 +258,7 @@ hits the wall:
 - [microphone-in-use](microphone-in-use.md) (medium): a microphone module that shows only while a source records, for the default's status group
 - [bar-sections-islands](bar-sections-islands.md) (low): each section its own capsule on a transparent bar
 - [bar-design-generator](bar-design-generator.md) (medium): generate the bar's layout, shape and module chrome (lab + native, agent tool)
+- [lab-bar-badge-and-preview-fidelity](lab-bar-badge-and-preview-fidelity.md) (low): lab bell badge at native's 75 %, preview bar nits
 - [nix-profile-default-bar](nix-profile-default-bar.md) (medium): the desktop profile's bar.toml shadows the built-in default layout
 - [toasts-from-modules](toasts-from-modules.md) (low): a volume, battery or brightness toast grows out of its bar module
 - [notify-stack-targets-and-touch](notify-stack-targets-and-touch.md) (medium): the cards' hit rectangles over IPC, touch input, slide-to-dismiss
