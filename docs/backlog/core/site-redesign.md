@@ -43,7 +43,7 @@ the native apps, so site == lab == native.
   states how much time it adds).
 - **CI filters:** `ci.yml` already has separate `docs-site` and `lab`
   path filters. The deploy workflow (`docs-site-deploy.yml`) runs only on
-  `site/**`, `docs/**` and its Nix file today, so it must also run on
+  `site/**`, its Nix file and itself today, so it must also run on
   `lab/**`.
 - **Hosting:** one domain and one deploy job, no CORS or second DNS record.
 - **Shared tokens:** one generated file, checked in CI the way

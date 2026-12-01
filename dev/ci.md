@@ -1,7 +1,11 @@
 # CI shape (why the splits exist)
 
 `ci.yml` gates every PR by path (`changes` job); a docs-only push runs
-nothing. The heavy jobs overlap instead of queueing behind one another:
+nothing. The main-only workflows skip docs-only pushes too:
+`release-plz.yml` ignores `docs/**` and `dev/**` (not `**.md`, since a
+crate's README is a crate file to release-plz), and
+`docs-site-deploy.yml` runs only on `site/**`, its Nix file and itself,
+because the site builds from `site/` alone. The heavy jobs overlap instead of queueing behind one another:
 
 - `linux` (default features: build, clippy, nextest, `cargo test` off
   PRs, smoke)
