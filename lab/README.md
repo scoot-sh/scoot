@@ -115,7 +115,8 @@ pin in `nix/design-lab.nix`.
 
 - **The desktop** at a virtual 1920×1080 or 1280×800 output: scootbg
   wallpaper modes, scrolling columns with the compositor's gaps, focus rings
-  (outside the window, clamped to gap/2) and staircase corners, scootbar
+  (outside the window, clamped to gap/2) with the focused ring's glow
+  (`shape.ring-glow`) and staircase corners, scootbar
   with every module kind and its popups, scootlaunch, the Alt+Tab window
   switcher held open (`lab.toggleSurface("switcher", true)`; `scootlaunch
   --switcher`, geometry from `scootlaunch/src/switcher/model.rs`), a scootnotify stack and

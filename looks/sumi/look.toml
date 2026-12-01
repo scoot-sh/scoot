@@ -41,6 +41,7 @@ terminal-size = 10
 radius = 6
 ring-width = 2
 ring-inactive-width = 1
+ring-glow = 0.3
 
 [effects]
 shadow = "soft"
@@ -85,7 +86,6 @@ radius = 6
 # lab.tracking = 0.01
 # lab.notify-card = "header"
 # lab.parallax = 0.15
-# lab.ring-glow = 0.3
 # lab.notify-origin = true
 # lab.agent-color = "#7fb4ca"
 # lab.launcher-style = "spotlight"

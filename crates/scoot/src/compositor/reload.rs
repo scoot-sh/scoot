@@ -276,6 +276,7 @@ mod field {
     pub const RING_ACTIVE: &str = "appearance.focus_ring_active_color";
     pub const RING_INACTIVE: &str = "appearance.focus_ring_inactive_color";
     pub const RING_APP_TINT: &str = "appearance.focus_ring_app_tint";
+    pub const RING_GLOW: &str = "appearance.focus_ring_glow";
     pub const BACKGROUND: &str = "appearance.background_color";
     pub const CORNER_RADIUS: &str = "appearance.corner_radius";
     pub const CORNER_PROFILE: &str = "appearance.corner_profile";
@@ -667,6 +668,7 @@ impl State {
                 || name == field::RING_ACTIVE
                 || name == field::RING_INACTIVE
                 || name == field::RING_APP_TINT
+                || name == field::RING_GLOW
                 || name == field::BACKGROUND
                 || name == field::CORNER_RADIUS
                 || name == field::CORNER_PROFILE
@@ -809,6 +811,13 @@ impl State {
         if appearance.focus_ring_app_tint != live.focus_ring_app_tint {
             self.appearance.focus_ring_app_tint = appearance.focus_ring_app_tint;
             report.applied.push(field::RING_APP_TINT.to_owned());
+            appearance_changed = true;
+        }
+        // Rebuilds only the glow's tables: `Decorations` keys them on the
+        // strength, so the next frame repaints them (or drops them at 0).
+        if appearance.focus_ring_glow != live.focus_ring_glow {
+            self.appearance.focus_ring_glow = appearance.focus_ring_glow;
+            report.applied.push(field::RING_GLOW.to_owned());
             appearance_changed = true;
         }
         if appearance.background_color != live.background_color {

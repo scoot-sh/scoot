@@ -174,6 +174,8 @@ struct AppearanceConfig {
     focus_ring_inactive_color: Option<String>,
     /// `0.0` to `1.0`; clamped (with a warning) in `Appearance::clamped`.
     focus_ring_app_tint: Option<f32>,
+    /// `0.0` to `1.0`; clamped (with a warning) in `Appearance::clamped`.
+    focus_ring_glow: Option<f32>,
     background_color: Option<String>,
     corner_radius: Option<i32>,
     /// A raw string, parsed in `into_appearance` like the colors, so a typo
@@ -247,6 +249,7 @@ impl AppearanceConfig {
             focus_ring_app_tint: self
                 .focus_ring_app_tint
                 .unwrap_or(defaults.focus_ring_app_tint),
+            focus_ring_glow: self.focus_ring_glow.unwrap_or(defaults.focus_ring_glow),
             background_color: color(
                 self.background_color,
                 "background_color",
@@ -1377,6 +1380,15 @@ fn validate_layer(layer: &LayerFile) -> Result<(), String> {
         {
             return Err(error.to_string());
         }
+        if let Some(glow) = appearance.focus_ring_glow
+            && let Some(error) = scoot_look::check_app_value(
+                "scoot",
+                "appearance.focus_ring_glow",
+                &toml::Value::Float(f64::from(glow)),
+            )
+        {
+            return Err(error.to_string());
+        }
         check_layer_int("appearance.cursor_size", appearance.cursor_size)?;
         check_layer_str(
             "appearance.focus_ring_active_color",
@@ -1611,6 +1623,12 @@ fn merge_layer(mut user: FileConfig, layer: &LayerFile) -> (FileConfig, Vec<Stri
             &mut user_appearance.focus_ring_app_tint,
             layer_appearance.focus_ring_app_tint,
             "appearance.focus_ring_app_tint",
+            &mut shadowed,
+        );
+        merge_appearance_key(
+            &mut user_appearance.focus_ring_glow,
+            layer_appearance.focus_ring_glow,
+            "appearance.focus_ring_glow",
             &mut shadowed,
         );
         merge_appearance_key(
@@ -1943,6 +1961,15 @@ pub fn default_config_toml() -> String {
     out.push_str(&format!(
         "# focus_ring_app_tint = {:?}\n",
         appearance.focus_ring_app_tint
+    ));
+    out.push_str(
+        "# A soft glow of the ring color around the focused window, in the gaps\n\
+         # around it: 0.0 is none, 1.0 the strongest. Drawn only where the focused\n\
+         # window has a ring.\n",
+    );
+    out.push_str(&format!(
+        "# focus_ring_glow = {:?}\n",
+        appearance.focus_ring_glow
     ));
     out.push_str(&format!(
         "# background_color = \"{}\"\n",
@@ -3189,6 +3216,7 @@ fn fold_letter(key: &str, shift_held: bool) -> (Cow<'_, str>, bool) {
 #[cfg(test)]
 mod tests {
     mod gestures;
+    mod ring_glow;
     mod ring_tint;
     mod scroll;
 
@@ -5715,6 +5743,7 @@ mod tests {
             "focus_ring_active_color",
             "focus_ring_inactive_color",
             "focus_ring_app_tint",
+            "focus_ring_glow",
             "background_color",
             "corner_radius",
             "corner_profile",

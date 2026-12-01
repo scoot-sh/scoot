@@ -110,8 +110,13 @@ logo. Each is cheap because it touches few pixels, or none per frame.
   in the accent.
 - **Parallax strip** (`gap:wallpaper-parallax`, cheap). The wallpaper moves
   at 0.15× the column scroll.
-- **Lit ring** (`gap:ring-glow`, cheap). The focus ring plus a 1 px inner
-  line and a soft bloom of the ring color.
+- **Lit ring** (native: `shape.ring-glow`, scoot's `focus_ring_glow`). A
+  soft bloom of the focused ring's color around its window: the window's
+  rounded rect grown 1 px and blurred 12 px, at 0.55 × the strength, drawn
+  under every window so it lights the gaps and never a neighbor. Every
+  shipped look but Matte Ink sets it: 0.35 in Afterglow, Linen, Hearth and
+  Frostline, 0.3 in Graphite, Nocturne and Sumi. The lab's earlier 1 px
+  inner line is dropped: it painted over the client's own edge pixels.
 - **Window glass** (`gap:window-glass`, cheap). Translucent terminals and
   app panels show the pre-blurred wallpaper. Exact for tiled windows, which
   never overlap; the blur is baked once per wallpaper set. Natively the same

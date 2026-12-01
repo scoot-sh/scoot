@@ -133,17 +133,6 @@ export const GAPS = [
     rendered: true,
   },
   {
-    id: "ring-glow",
-    title: "Lit focus ring (scoot signature)",
-    description:
-      "The focus ring plus a 1 px inner line of the ring color at low alpha, so the focused window reads as lit from its edge rather than outlined. Rings are one solid strip today.",
-    cost: "cheap",
-    cheaperPath: "One more 1 px strip per side in the ring's existing buffers, blended once on focus change.",
-    tokens: ["lab.ring-glow"],
-    surfaces: ["windows"],
-    rendered: true,
-  },
-  {
     id: "notify-origin",
     title: "Source-aware notifications (scoot signature)",
     description:
@@ -557,6 +546,7 @@ export const NATIVE_EFFECTS = [
   "Rounded rects with anti-aliased corners (bar, popups, launcher, cards)",
   "Focus ring outside the window, solid, snaps on focus change; the focused ring's OKLCH hue turns shape.ring-tint of the way toward its window's app hue at the accent's lightness and chroma (decorations.rs tinted_ring_color, scoot-look rotate_toward_hue; tests/fixtures/ring-tint-sweep.json pins the two byte for byte)",
   "One gap (scootui surface.rs GAP, scoot [layout] gap): between windows, around them, under the bar, the bar's inset (bar.margin = \"gap\") and the notification stack's (an unset margin_px), so cards line up with the windows' top and right edges",
+  "Lit focus ring (shape.ring-glow, focus_ring_glow): a soft bloom of the focused ring's color around its window, the rounded rect grown 1 px and blurred 12 px at 0.55 x the strength, under every window so it shows only in the gaps (decorations/glow.rs: nine tiles built once per corner, color, strength and scale)",
   "Rounded window corners as a 1 px staircase",
   "Vertical 2-stop gradient fill (effects.fill = gradient, ±26/20 shift)",
   "Shadow presets soft / deep / glow per surface (no window shadows)",
@@ -714,6 +704,10 @@ export const LAB_APPROXIMATIONS = [
   {
     id: "auth-backdrop-blur",
     what: "The auth kit's backdrop is the look's wallpaper under a CSS blur (28 px over a box 60 px past each edge); natively it is scootbg's blurred copy (at most 320 px on its long side) upscaled once with bilinear and Repeat::Pad. Both are soft enough that no text sits on detail; the scrim solver samples the lab's own blur, so its alpha can differ from the native bake's by a step.",
+  },
+  {
+    id: "ring-glow-falloff",
+    what: "The focused ring's glow is a CSS box-shadow blur (a Gaussian, sigma 6 px); scoot draws the smoothstep fit scootui's shadows use for the same blur, and measures a corner's distance to a circular arc. The two differ by at most 0.03 of the bloom's coverage, so at the shipped strength (0.35) by at most 2 levels of 255, largest at its faint outer end, where the CSS blur also runs a few pixels past scoot's 13 px.",
   },
   {
     id: "wash-gradient",

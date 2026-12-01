@@ -40,6 +40,7 @@ ui-weight = 500
 radius = 10
 ring-width = 2
 ring-inactive-width = 1
+ring-glow = 0.3
 
 [effects]
 shadow = "soft"
@@ -85,6 +86,5 @@ radius = 8
 # lab.tabular-nums = true
 # lab.launcher-hints = true
 # lab.notify-card = "header"
-# lab.ring-glow = 0.3
 # lab.notify-origin = true
 # lab.agent-color = "#2fd4a3"

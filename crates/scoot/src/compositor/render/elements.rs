@@ -37,7 +37,7 @@ use crate::compositor::animation::{
     Fade, Slide, ViewportSlide, fade_alpha, viewport_delta, visual_delta,
 };
 use crate::compositor::cursor::CursorElement;
-use crate::compositor::decorations::{Appearance, Decorations, RingElement};
+use crate::compositor::decorations::{Appearance, Decorations, GlowTile, RingElement};
 use crate::compositor::drawn::{clamp_to_slot, drawn_rect};
 use crate::compositor::layer_shell;
 use crate::compositor::output_clip::to_output_local;
@@ -70,12 +70,15 @@ render_elements! {
     PaintedRing = MemoryRenderBufferRenderElement<R>,
     RoundedSurface = Rounded<WaylandSurfaceRenderElement<R>>,
     Fringe = Fringe<R>,
+    Glow = GlowTile<R>,
 }
 
 /// A frame's focus rings, split by where they are drawn (see
 /// [`ring_elements`]).
 pub(super) struct Rings<R: Renderer> {
     /// The strip's rings: under every window, in the gap the layout leaves.
+    /// The focused window's glow (`decorations/glow.rs`) closes the list
+    /// when that window is tiled, so it is drawn under every ring too.
     tiled: Vec<Elements<R>>,
     /// The floating windows' rings, top of the floating stack first. Each
     /// is drawn directly under its own window and over everything below it
@@ -83,7 +86,8 @@ pub(super) struct Rings<R: Renderer> {
     /// would otherwise be hidden under the very windows it is drawn over.
     floating: Vec<Elements<R>>,
     /// Which window each run of `floating` belongs to, and how long the run
-    /// is, in the same top-first order. Empty (and unallocated) with no
+    /// is, in the same top-first order. A focused floating window's run
+    /// ends with its glow, under its ring. Empty (and unallocated) with no
     /// floating window on screen.
     spans: Vec<(WindowId, usize)>,
     /// The `Decorations` ring pass these rings came from: the window pass
@@ -637,24 +641,23 @@ where
                 .map(map_ring)
                 .collect();
             rings.epoch = Some(decorations.epoch());
-            if !floats {
-                return rings;
+            if floats {
+                rings.floating = decorations
+                    .floating_elements_rounded(
+                        arranged,
+                        appearance,
+                        output,
+                        frame.bounds(),
+                        frame.scale,
+                        drawn,
+                        renderer,
+                        &mut rings.spans,
+                        backdrop,
+                    )
+                    .into_iter()
+                    .map(map_ring)
+                    .collect();
             }
-            rings.floating = decorations
-                .floating_elements_rounded(
-                    arranged,
-                    appearance,
-                    output,
-                    frame.bounds(),
-                    frame.scale,
-                    drawn,
-                    renderer,
-                    &mut rings.spans,
-                    backdrop,
-                )
-                .into_iter()
-                .map(map_ring)
-                .collect();
         }
         (Some(arranged), Some(output)) => {
             rings.tiled = decorations
@@ -670,27 +673,84 @@ where
                 .into_iter()
                 .map(Elements::Decoration)
                 .collect();
-            if !floats {
-                return rings;
+            if floats {
+                rings.floating = decorations
+                    .floating_elements(
+                        arranged,
+                        appearance,
+                        output,
+                        frame.bounds(),
+                        frame.scale,
+                        drawn,
+                        &mut rings.spans,
+                        backdrop,
+                    )
+                    .into_iter()
+                    .map(Elements::Decoration)
+                    .collect();
             }
-            rings.floating = decorations
-                .floating_elements(
-                    arranged,
-                    appearance,
-                    output,
-                    frame.bounds(),
-                    frame.scale,
-                    drawn,
-                    &mut rings.spans,
-                    backdrop,
-                )
-                .into_iter()
-                .map(Elements::Decoration)
-                .collect();
         }
         _ => {}
     }
+    if let (Some(arranged), Some(output)) = (arrangement, frame.output) {
+        push_glow(
+            &mut rings,
+            decorations,
+            arranged,
+            appearance,
+            output,
+            frame,
+            &drawn,
+            renderer,
+        );
+    }
     rings
+}
+
+/// The focused window's glow into this frame's rings (see
+/// `decorations/glow.rs`): at the end of the strip's rings, under all of
+/// them, for a tiled window; at the end of its own run in `floating`, under
+/// its own ring, for a floating one. A floating window whose run is missing
+/// (it has none only when it is not ringed, which the glow's own gate
+/// already excludes) drops the tiles rather than misplace them.
+#[allow(clippy::too_many_arguments)]
+fn push_glow<R>(
+    rings: &mut Rings<R>,
+    decorations: &mut Decorations,
+    arranged: &Arrangement,
+    appearance: &Appearance,
+    output: OutputId,
+    frame: &FrameContext,
+    drawn: &impl Fn(&Placement) -> Rect,
+    renderer: &mut R,
+) where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Texture + Send + Clone + 'static,
+{
+    let start = rings.tiled.len();
+    let glowed = decorations.glow_elements(
+        arranged,
+        appearance,
+        output,
+        frame.bounds(),
+        frame.scale,
+        drawn,
+        renderer,
+        |tile| rings.tiled.push(Elements::Glow(tile)),
+    );
+    let Some((id, true)) = glowed else {
+        return;
+    };
+    let mut at = 0;
+    let Some(span) = rings.spans.iter_mut().find_map(|(window, len)| {
+        at += *len;
+        (*window == id).then_some(len)
+    }) else {
+        rings.tiled.truncate(start);
+        return;
+    };
+    *span += rings.tiled.len() - start;
+    rings.floating.splice(at..at, rings.tiled.drain(start..));
 }
 
 /// The floating windows' rings on their way into [`window_elements`], which

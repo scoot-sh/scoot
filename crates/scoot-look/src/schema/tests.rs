@@ -102,6 +102,21 @@ fn ring_tint_is_a_fraction() {
 }
 
 #[test]
+fn ring_glow_is_a_fraction() {
+    let with = |glow: &str| MINIMAL.replacen("[shape]", &format!("[shape]\nring-glow = {glow}"), 1);
+    for ok in ["0.0", "0.35", "1.0"] {
+        assert!(parse_look_toml(with(ok).as_bytes()).is_ok(), "{ok}");
+    }
+    for bad in ["1.5", "-0.1", "nan", "inf"] {
+        let err = parse_look_toml(with(bad).as_bytes()).expect_err(bad);
+        assert!(
+            err.iter().any(|e| e.field == "shape.ring-glow"),
+            "{bad}: {err:?}"
+        );
+    }
+}
+
+#[test]
 fn bad_colors_refused() {
     let text = MINIMAL.replacen("#2B3648", "blue", 1);
     let err = parse_look_toml(text.as_bytes()).expect_err("named color parses");

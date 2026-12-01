@@ -113,6 +113,9 @@ use smithay::utils::{Logical, Physical, Point, Rectangle, Size, Transform};
 use super::output_clip::to_output_local;
 
 mod focus_tint;
+mod glow;
+#[cfg(test)]
+mod glow_damage;
 #[cfg(test)]
 mod fringe_fade;
 #[cfg(test)]
@@ -127,6 +130,8 @@ use super::rounded::{
 };
 use focus_tint::{FocusTint, FocusTintKey, clamp_tint};
 pub(crate) use focus_tint::{tint_toward_app, tinted_ring_color};
+pub use glow::GlowTile;
+use glow::{Glow, clamp_glow};
 
 /// A straight (non-premultiplied) RGBA color in `0.0..=1.0`, the form a
 /// `"#rrggbb"`/`"#rrggbbaa"` config string parses into. Kept distinct from
@@ -263,6 +268,12 @@ pub struct Appearance {
     /// finite and in range once [`Appearance::clamped`] has run. Read only
     /// through [`Decorations::refresh_focus_tint`].
     pub focus_ring_app_tint: f32,
+    /// `[appearance] focus_ring_glow`: how strong the soft bloom of the ring
+    /// color around the focused window is, `0.0` (the default: none, and no
+    /// element or table at all) to `1.0`. Drawn only around a focused window
+    /// that has a ring (see `glow.rs`). Always finite and in range once
+    /// [`Appearance::clamped`] has run.
+    pub focus_ring_glow: f32,
     pub background_color: Color,
     /// Window corner radius in logical pixels (`[appearance] corner_radius`,
     /// default 0 = square). Rounds the window content (see `rounded.rs`) and
@@ -333,6 +344,8 @@ impl Default for Appearance {
             // The plain active color: a tint is a look's (or the user's)
             // choice.
             focus_ring_app_tint: 0.0,
+            // No glow: like the tint, a look's (or the user's) choice.
+            focus_ring_glow: 0.0,
             background_color: Color::new(0.08, 0.08, 0.1, 1.0),
             // Square until configured: any non-zero radius opts the session
             // into the rounded window + ring path (see `rounded.rs`); the
@@ -510,6 +523,15 @@ impl Appearance {
                 "focus_ring_app_tint is outside 0.0 to 1.0; clamping"
             );
             self.focus_ring_app_tint = tint;
+        }
+        let glow = clamp_glow(self.focus_ring_glow);
+        if glow != self.focus_ring_glow {
+            tracing::warn!(
+                configured = self.focus_ring_glow,
+                resolved = glow,
+                "focus_ring_glow is outside 0.0 to 1.0; clamping"
+            );
+            self.focus_ring_glow = glow;
         }
         let cursor_size = Self::clamp_cursor_size(self.cursor_size);
         if cursor_size != self.cursor_size {
@@ -853,6 +875,9 @@ pub struct Decorations {
     /// change repaints the window's own images in place instead of caching
     /// a set per intermediate color (see [`FringeCache::recolor`]).
     chrome_fading: bool,
+    /// The focused ring's glow: its shared tiles and their element
+    /// identity (see `glow.rs`).
+    glow: Glow,
 }
 
 impl Decorations {
@@ -948,6 +973,48 @@ impl Decorations {
     /// The current ring pass (see [`Decorations::epoch`]).
     pub fn epoch(&self) -> u64 {
         self.epoch
+    }
+
+    /// This frame's glow around the focused window on `output`, each tile
+    /// handed to `push` (see `glow.rs`): nothing when `focus_ring_glow` is
+    /// 0, no window is focused, or the focused window has no ring on this
+    /// output. Returns the glowing window and whether it floats, so the
+    /// caller can put a floating window's glow under its own ring rather
+    /// than under the strip. The same rect (`drawn`) and color as the ring.
+    #[allow(clippy::too_many_arguments)]
+    pub fn glow_elements<R>(
+        &mut self,
+        arrangement: &Arrangement,
+        appearance: &Appearance,
+        output: OutputId,
+        bounds: Rect,
+        scale: f64,
+        drawn: impl Fn(&Placement) -> Rect,
+        renderer: &mut R,
+        push: impl FnMut(GlowTile<R>),
+    ) -> Option<(WindowId, bool)>
+    where
+        R: Renderer + ImportMem,
+        R::TextureId: Send + Clone + 'static,
+    {
+        let tinted = arrangement.focused.and_then(|id| self.focus_color(id));
+        self.glow.elements(
+            arrangement,
+            appearance,
+            output,
+            bounds,
+            scale,
+            drawn,
+            tinted,
+            renderer,
+            push,
+        )
+    }
+
+    /// How many glow tile sets are cached. Test-only.
+    #[cfg(test)]
+    pub fn glow_cached(&self) -> usize {
+        self.glow.cached()
     }
 
     /// Builds this frame's focus-ring render elements from the current
