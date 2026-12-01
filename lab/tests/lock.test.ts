@@ -24,7 +24,7 @@ import {
   worstRatio,
   type LockInput,
 } from "../src/scene/lock/layout"
-import { SAMPLE_CHARS, nextLock, type LockModel } from "../src/scene/lock/options"
+import { SAMPLE_CHARS, SAMPLE_CHECKING_MS, nextLock, type LockModel } from "../src/scene/lock/options"
 
 const base: LockInput = { state: "idle", chars: 0, caps: false, layout: null, lockoutSeconds: 30 }
 
@@ -246,6 +246,8 @@ describe("lab.setLock", () => {
     const r = nextLock({ ...cur, message: "old" }, { state: "typing", caps: true, layout: "de", open: true })
     expect(r).toMatchObject({ ok: true, open: true, lock: { state: "typing", chars: SAMPLE_CHARS.typing, message: null, caps: true, layout: "de" } })
     expect(nextLock(cur, { state: "checking", chars: 3 })).toMatchObject({ ok: true, lock: { chars: 3 } })
+    expect(nextLock({ ...cur, checkingMs: 100 }, { state: "checking" })).toMatchObject({ ok: true, lock: { checkingMs: SAMPLE_CHECKING_MS } })
+    expect(nextLock(cur, { state: "checking", checkingMs: 100 })).toMatchObject({ ok: true, lock: { checkingMs: 100 } })
   })
 
   it("refuses bad input and changes nothing", () => {

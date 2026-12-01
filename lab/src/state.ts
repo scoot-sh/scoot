@@ -170,7 +170,7 @@ export const state = reactive({
     layout: null as string | null,
     lockoutSeconds: 30,
     /** How long the current check has run, ms (checking: the spinner shows from 300). */
-    checkingMs: 1200,
+    checkingMs: 1200 as number,
     output: "focused" as LockOutput,
     /** The display name: the one thing on the lock the session supplies. */
     user: "Alex Rivera",

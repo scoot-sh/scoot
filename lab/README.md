@@ -50,7 +50,11 @@ is the authority.
   with every module kind and its popups, scootlaunch, a scootnotify stack and
   its notification center (`lab.setCenter({ open, variant, dnd, collapsed,
   focus, empty })`; the bell is placed on the example bar while it is on), the
-  wob OSD and the swaylock-effects lock screen. Geometry follows the Rust
+  wob OSD and scootlock's lock screen (`lab.setLock({ open, variant, state,
+  chars, message, caps, layout, lockoutSeconds, checkingMs, output, user })`:
+  the editorial default, with its hero fallback, and the card and column
+  variants; each field state; other outputs; aspirational mode only, native
+  mode shows the swaylock-effects lock that ships). Geometry follows the Rust
   sources (`scoot-core` layout math, `scootlaunch/src/layout.rs`,
   `scootnotify/src/view/layout.rs`, `scootui/src/popup/layout.rs`).
 - **The editor**: every look leaf with scoot's names, types, ranges and
@@ -64,7 +68,8 @@ is the authority.
 - **Keyboard** (Alt stands in for Super): Alt+h/l focus column, Alt+j/k focus
   window, Alt+Shift+h/l move column, Alt+1–9 workspace, Alt+r cycle width,
   Alt+Return terminal, Alt+q close, Alt+d launcher, Alt+Shift+t next look,
-  Alt+Esc lock, Esc closes the launcher, popup or lock.
+  Alt+Esc lock (scootlock's mock; set its state with `lab.setLock`), Esc
+  closes the launcher, popup or lock.
 
 ## The fidelity gate
 
@@ -130,6 +135,7 @@ in a browser with WebMCP (`document.modelContext`), as tools:
   | `lab.setNotifyFan(on)` | fan the notification deck out (`lab.notify-direction = "deck"`), as the pointer on it does |
   | `lab.setNotifyHover(index)` | rest the pointer on notification card `index` (0 the newest, -1 none): the lift, "Go to …" and the close button |
   | `lab.setCenter({ open?, variant?, dnd?, collapsed?, focus?, empty? })` | the notification center mock: open it, `"sheet"` (native) or `"cards"`, do-not-disturb, collapsed apps, the focused row (an entry key, an app, `"clear"` or null), the empty state |
+  | `lab.setLock({ open?, variant?, state?, chars?, message?, caps?, layout?, lockoutSeconds?, checkingMs?, output?, user? })` | the lock screen mock (`gap:scootlock`, spec `dev/design/scootlock.md`): `"editorial"` (default; falls back to `"hero"` on an output narrower than 1.25:1 or a centred wallpaper subject), `"hero"`, `"card"`, `"column"`; the field's state (`idle`, `typing`, `checking`, `failed`, `lockout`, `disabled`, each with sample dots and its own text), caps lock, the layout name (null for one layout), a PAM message, how long a check has run (the spinner from 300 ms), `"focused"` or `"other"` output; refused input changes nothing |
   | `lab.describeCatalog()`, `lab.wallpaperSchema()`, `lab.validateWallpaper(spec)` | the wallpaper primitives, the scene spec's JSON Schema, a dry-run check: errors (keep-clear included) or the normalized spec with `warnings` (refused in a browser without WebGL2 when the scene has a shader or terrain3d layer) |
   | `lab.listScenes()` | every scene to start from: each look's own and the [scene library](#the-scene-library)'s, with `gl: true` for one that needs WebGL2, and `webgl`: whether this page has it |
   | `lab.presetScene(name)` | a look's own scene spec, or a library scene's, to read and remix |

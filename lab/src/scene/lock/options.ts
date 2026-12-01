@@ -33,6 +33,9 @@ export interface LockModel {
 /** Characters a state shows when the call names a state but no count: a few dots while typing, more once submitted. */
 export const SAMPLE_CHARS: Record<LockState, number> = { idle: 0, typing: 7, checking: 11, failed: 0, lockout: 0, disabled: 0 }
 
+/** How long a check has run when the call names a state but no time: past the spinner's 300 ms delay. */
+export const SAMPLE_CHECKING_MS = 1200
+
 const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k)
 
 /** The model after `opts`, or the reason it is refused. */
@@ -65,6 +68,7 @@ export function nextLock(cur: LockModel, opts: unknown): { ok: true; lock: LockM
     // A new state starts from its own text and sample dots unless the call says otherwise.
     lock.message = null
     lock.chars = SAMPLE_CHARS[lock.state]
+    lock.checkingMs = SAMPLE_CHECKING_MS
   }
   if (has(o, "chars")) lock.chars = o.chars as number
   if (has(o, "message")) lock.message = o.message as string | null
