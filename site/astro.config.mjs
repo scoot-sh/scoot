@@ -250,6 +250,10 @@ export default defineConfig({
           ],
         },
         {
+          label: 'scootlock',
+          items: [{ label: 'Overview', slug: 'scootlock' }],
+        },
+        {
           label: 'Agents & webtop',
           items: [
             { label: 'Agents', slug: 'agents' },
@@ -357,6 +361,12 @@ export default defineConfig({
               paths: ['scootgreet', 'scootgreet/**'],
               description:
                 'The greetd greeter: the headless scootgreet login for agents and VM tests.',
+            },
+            {
+              label: 'scootlock',
+              paths: ['scootlock', 'scootlock/**'],
+              description:
+                'The screen locker: ext-session-lock-v1, PAM setup, exit status.',
             },
             {
               label: 'Agents & webtop',

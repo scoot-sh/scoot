@@ -1,0 +1,126 @@
+---
+title: scootlock
+description: "The screen locker: locks every output and unlocks after PAM accepts your password."
+---
+
+scootlock locks the session and keeps it locked until you type your
+password. It locks every output at once through the `ext-session-lock-v1`
+protocol, so the compositor itself hides your windows and routes input
+only to the lock screen. The lock screen shows the time, your name and a
+password field over a blurred copy of your wallpaper, in the colors of
+your look.
+
+```sh
+scootlock               # lock now; returns after you unlock
+```
+
+> Binding scootlock to a key, `scoot msg lock` and locking when idle come
+> in a later release. Until then, bind `scootlock` with a `spawn` bind or
+> start it from your idle daemon.
+
+## Set up PAM first
+
+scootlock checks your password through PAM, service `scootlock`. Without
+that service PAM uses its `other` service, which on most systems refuses
+every password.
+
+On NixOS:
+
+```nix
+security.pam.services.scootlock = { };
+```
+
+Elsewhere, create `/etc/pam.d/scootlock` with your system's usual login
+stack, for example:
+
+```text
+auth    include  login
+account include  login
+```
+
+Your distribution's swaylock or hyprlock file is a good model; copy it and
+keep the name `scootlock`.
+
+## Use it
+
+- Type your password and press Enter. Escape or Ctrl+U clears the field.
+- Every keyboard layout works, including dead keys and Compose. The field
+  shows Caps Lock, and the active layout when you have more than one.
+- The field is on the output under the pointer. Other outputs show the
+  time only.
+- After three wrong passwords in a row, Enter is ignored for 2 seconds,
+  then 4, 8 and so on up to 30 seconds. You can keep typing meanwhile.
+  This count belongs to the running scootlock: restarting it starts over.
+  PAM's `pam_faillock`, if your system uses it, is the limit that counts
+  across restarts and services.
+- An input method never sees the password: scootlock does not use one.
+
+## Options
+
+| Option | What it does |
+|---|---|
+| `--font PATH` | Draw text with this font file instead of the look's |
+| `--help` | Print help |
+| `--version` | Print the version |
+
+There is no option or environment variable that changes how the password
+is checked.
+
+## Exit status
+
+| Status | Meaning |
+|---|---|
+| 0 | Unlocked: PAM accepted the password |
+| 1 | Could not lock, or had to stop while locked. If it stopped while locked, the session stays locked |
+| 2 | Bad command line |
+| 3 | Another locker already holds the lock |
+
+## If scootlock crashes
+
+The session stays locked. scoot paints the screen red so you can tell a
+crashed locker from a lock screen. Switch to a text console
+(Ctrl+Alt+F2), log in, and run scootlock again on the same display:
+
+```sh
+WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/$(id -u) scootlock
+```
+
+The new scootlock takes over the lock. Switch back (usually Ctrl+Alt+F1 or
+F7) and unlock.
+
+## The backdrop
+
+When scootbg runs, scootlock shows scootbg's blurred picture of each
+output's wallpaper. Otherwise it shows the look's background color. It
+never takes a screenshot, so nothing from your windows appears on the
+lock screen.
+
+The colors and the font come from your look's login-screen fragment
+(`~/.local/state/scoot/look/greet.toml`), so the lock screen matches the
+login screen. With no look, the built-in colors are afterglow's.
+
+## Troubleshooting
+
+> **Symptom:** the right password is refused ("That password didn't work",
+> or "Permission denied").
+
+PAM has no `scootlock` service, or the service does not check passwords
+the way your login does. Add it as in [Set up PAM first](#set-up-pam-first).
+Check what PAM logs with `journalctl -t scootlock` or
+`journalctl _COMM=unix_chkpwd`.
+
+> **Symptom:** "A PAM module asked for something scootlock cannot answer".
+
+A module in the `scootlock` service shows a visible prompt (a one-time
+code, a user name). scootlock answers only hidden password prompts. Remove
+that module from `/etc/pam.d/scootlock`.
+
+> **Symptom:** scootlock exits with status 3 at once.
+
+Another locker (swaylock, a second scootlock) holds the lock. Unlock that
+one first.
+
+> **Symptom:** "the compositor does not offer ext-session-lock-v1".
+
+The compositor does not support the lock protocol. scoot, sway, Hyprland
+and niri do.

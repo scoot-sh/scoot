@@ -37,7 +37,7 @@ assert M, "classify case block not found"
 CASE_BODY = M.group(1)
 
 JOBS = ["scoot", "macos", "scootbg", "scootbar", "scootlaunch",
-        "scootnotify", "scootgreet", "portal", "look", "backlog", "release_config",
+        "scootnotify", "scootgreet", "scootlock", "portal", "look", "backlog", "release_config",
         "docs_site", "session", "lab", "lab_gl"]
 
 
@@ -49,7 +49,7 @@ def classify(paths):
     )
     for p in paths:
         script += f'path={p!r}\n' + CASE_BODY + "\n"
-    script += 'echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet portal=$portal look=$look backlog=$backlog release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl"\n'
+    script += 'echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet scootlock=$scootlock portal=$portal look=$look backlog=$backlog release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl"\n'
     out = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     last = [l for l in out.stdout.splitlines() if "=" in l][-1]
@@ -69,7 +69,7 @@ CASES = {
     "crates/scoot-rt/src/lib.rs": {"scoot", "macos", "scootbar", "scootlaunch", "scootnotify",
                                    "scootgreet", "portal"},
     "crates/scoot-dbus/src/conn.rs": {"scoot", "scootbar", "scootlaunch", "scootnotify", "portal"},
-    "crates/scootui/src/canvas.rs": {"scoot", "scootbar", "scootlaunch", "scootnotify"},
+    "crates/scootui/src/canvas.rs": {"scoot", "scootbar", "scootlaunch", "scootnotify", "scootlock"},
     "crates/scootbg-mem/src/lib.rs": {"scoot", "scootbg", "scootbar", "scootlaunch", "scootnotify", "portal"},
     # leaf apps (plus the integration jobs that run on either side).
     # scootbar fans out to scoot too: the look-golden suite runs the real
@@ -86,6 +86,7 @@ CASES = {
     "crates/scootgreet/src/main.rs": {"scootgreet"},
     "crates/scootgreet/fuzz/fuzz_targets/frame.rs": {"scootgreet"},
     "scripts/check-scootgreet-unsafe": {"scootgreet"},
+    "crates/scootlock/src/main.rs": {"scootlock"},
     "crates/scoot-globalshortcuts-portal/src/main.rs": {"portal"},
     "crates/scootbar/Cargo.toml": {"scoot", "scootbar"},
     "crates/scootui/Cargo.toml": {"scoot", "scootbar", "scootlaunch", "scootnotify"},

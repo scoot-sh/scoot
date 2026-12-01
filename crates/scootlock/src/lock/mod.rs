@@ -105,6 +105,13 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
         }
     };
 
+    if !worker.secret_mlocked() {
+        warn(format_args!(
+            "scootlock: cannot lock the auth thread's password copy into memory \
+             (RLIMIT_MEMLOCK); it may be swapped out"
+        ));
+    }
+
     // 2. The compositor, and the lock, first.
     let conn = match Connection::connect_to_env() {
         Ok(conn) => conn,
