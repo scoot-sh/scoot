@@ -483,7 +483,8 @@ The bar's three children are in [scootbar's backlog](../scootbar/backlog/README.
 - [Vinyl backgrounds](./core/wallpaper-vinyl-backgrounds.md) — medium, filed 2026-12-01: the wallpaper itself as a record (user request)
 - [scene3d follow-ups from review](./core/scene3d-followups.md) — medium, filed 2026-12-01: scatter, glass kinds, rain coverage, budget headroom
 - [Wallpaper places: skyline, town, bridge, rooftop, street, observatory, diorama](./core/wallpaper-places.md) — medium, filed 2026-12-01: no layer draws a city, town, bridge or street, and only one cabin has lit windows
-- [city3d: a 3D city wallpaper on the scene3d layer](./core/wallpaper-city3d.md) — medium, filed 2026-12-01, blocked on the scene3d layer: the SVG skyline cannot draw a city in perspective
+- [Finish the bridge (#1037) and rooftop (#1064) wallpaper layers: rebase, delta review, merge](./core/wallpaper-places-bridge-rooftop.md) — medium, filed 2026-12-01: both are review-clean and need a rebase onto main, a delta review and green CI
+- [city3d: a 3D city wallpaper on the scene3d layer](./core/wallpaper-city3d.md) — medium, filed 2026-12-01, unblocked now that scene3d has landed (#1047): the SVG skyline cannot draw a city in perspective
 - [Scene pipeline capabilities: determinism harness, critique loop, camera solver, bake budgets, variants, aspects, CC0 intake](./core/scene-pipeline-capabilities.md) — medium, filed 2026-12-01: GL determinism is not in CI, agents cannot preview or sweep, one scene is one wallpaper
 - [Scene variant sets: light/dark, time of day and season from one scene, with scootbg selection](./core/scene-variants.md) — medium, filed 2026-12-01: design settled (lab spec, look format, scootbg CLOCK_REALTIME timer), no code
 - [Per-output aspect matrix: bake 16:9, 16:10, 21:9 and 9:16 per scene, scootbg picks the nearest](./core/scene-aspect-matrix.md) — medium, filed 2026-12-01: non-16:9 outputs show a cover-crop

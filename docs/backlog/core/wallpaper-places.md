@@ -28,6 +28,15 @@ SVG primitives in `lab/src/wallpaper/`, one PR each, in rank order:
 
 Each has a schema, validator rules, a cost-model entry and agent tools; is deterministic from a seed; uses palette roles and per-look composition. Ship the strongest as look wallpapers.
 
+## Status (2026-12-01, at the deadline)
+
+- **Open, review-clean, waiting on CI** (verdicts posted on each PR):
+  - #1029: lit-window helper plus `skyline` with five invented archetypes; Nocturne ships the harbor city, and the site previews are re-shot. Branch `claude/places-skyline-aen6ju`, head `b4045200`.
+  - #1028: `observatory` plus star `trails`. Branch `claude/places-observatory-aen6ju`, head `4e71c8ba`.
+- **Next:** merge whichever of #1029 and #1028 goes green first. The second one then needs a rebase: keep both sides' `__RENDERER__` digest lines and guard entries. After that it needs a delta review and CI.
+- **Bridge (#1037) and rooftop (#1064):** `wallpaper-places-bridge-rooftop`.
+- **Not started:** `town`, `street`, `diorama`, and a bridge in the Nocturne city.
+
 ## Not in this ticket
 
 - `city3d`, the 3D city on the scene3d layer (`wallpaper-city3d`).
