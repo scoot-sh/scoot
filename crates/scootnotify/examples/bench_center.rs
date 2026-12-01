@@ -8,11 +8,13 @@
 //!
 //! Prints one line per row: the history size, the scale, and the median
 //! (and the 95th percentile) of the layout, a full repaint (the chrome
-//! painted too), the center's repaint (the kept chrome copied in, then the
-//! rows), a scrolled one, a dismissal (the layout without one entry,
+//! painted too), the center's repaint at rest (the kept blocks layer
+//! copied in, then the rows), a scrolled one, a dismissal (the layout without one entry,
 //! then the center's repaint of it) and one frame of the dismissal's
-//! motion (the row sliding out, the rows under it closing the gap), in
-//! microseconds. Dev tooling only: never part of the shipped
+//! motion (the row sliding out, the rows under it closing the gap) and
+//! the building of the kept blocks layer a hover repaints over, in
+//! microseconds. The repaint copies that layer in; a scroll and a
+//! dismissal's frames copy the chrome and paint the blocks themselves. Dev tooling only: never part of the shipped
 //! binary. Release builds only: a debug build says nothing about a repaint.
 
 use std::time::{Duration, Instant};
@@ -25,7 +27,9 @@ use scootnotify::center::layout::RowKey;
 use scootnotify::center::layout::{Input, MOON_PX, layout};
 use scootnotify::center::motion::Motion;
 use scootnotify::center::nav::Target;
-use scootnotify::center::render::{Marks, Moon, Moving, Scene, paint, paint_chrome};
+use scootnotify::center::render::{
+    Base, Marks, Moon, Moving, Scene, paint, paint_blocks, paint_chrome,
+};
 use scootnotify::config::Config;
 use scootnotify::look::Look;
 use scootnotify::model::dnd::{Dnd, Source, Status};
@@ -105,7 +109,7 @@ fn main() {
     let config = Config::default();
     let wall = Wall::utc();
     println!(
-        "entries scale layout_us(p50/p95) full_repaint_us(p50/p95) repaint_us(p50/p95) scrolled_us(p50/p95) dismiss_us(p50/p95) motion_frame_us(p50/p95) height"
+        "entries scale layout_us(p50/p95) full_repaint_us(p50/p95) repaint_us(p50/p95) scrolled_us(p50/p95) dismiss_us(p50/p95) motion_frame_us(p50/p95) rebase_us(p50/p95) height"
     );
     for count in [5usize, 64, 256] {
         let history = history(count);
@@ -187,12 +191,33 @@ fn main() {
                 let mut canvas = Canvas::new(&mut chrome, dims.0, dims.1).expect("a canvas");
                 paint_chrome(&mut canvas, &panel, &config, &look, None, Dev::new(scale));
             }
-            // `based`: the center's repaint (the kept chrome copied in,
-            // then the rows); otherwise a full repaint, chrome included.
-            let mut run = |scroll: u32, based: bool| {
+            // The blocks the center keeps at a scroll (chrome and blocks at
+            // rest), built on the second frame there: its cost is `rebase`.
+            let mut blocks = vec![0u8; pixels.len()];
+            let rebase = |blocks: &mut Vec<u8>| {
                 let start = Instant::now();
-                if based {
-                    pixels.copy_from_slice(&chrome);
+                blocks.copy_from_slice(&chrome);
+                let mut canvas = Canvas::new(blocks, dims.0, dims.1).expect("a canvas");
+                paint_blocks(
+                    &mut canvas,
+                    &panel,
+                    &config,
+                    &look,
+                    &Scene::default(),
+                    Dev::new(scale),
+                );
+                start.elapsed()
+            };
+            let rebases: Vec<Duration> = (0..200).map(|_| rebase(&mut blocks)).collect();
+            // `base`: what the center copies in first (the kept blocks for
+            // a hover at rest, the kept chrome for a scroll), or nothing
+            // (a full repaint, chrome included).
+            let mut run = |scroll: u32, base: Base| {
+                let start = Instant::now();
+                match base {
+                    Base::Blocks => pixels.copy_from_slice(&blocks),
+                    Base::Chrome => pixels.copy_from_slice(&chrome),
+                    Base::Nothing => {}
                 }
                 let mut canvas = Canvas::new(&mut pixels, dims.0, dims.1).expect("a canvas");
                 paint(
@@ -209,15 +234,17 @@ fn main() {
                         ..Scene::default()
                     },
                     Dev::new(scale),
-                    based,
+                    base,
                 );
                 start.elapsed()
             };
-            run(0, false);
-            let full: Vec<Duration> = (0..200).map(|_| run(0, false)).collect();
-            let still: Vec<Duration> = (0..200).map(|_| run(0, true)).collect();
+            run(0, Base::Nothing);
+            let full: Vec<Duration> = (0..200).map(|_| run(0, Base::Nothing)).collect();
+            let still: Vec<Duration> = (0..200).map(|_| run(0, Base::Blocks)).collect();
             let max = panel.max_scroll().max(1);
-            let scrolled: Vec<Duration> = (0..200).map(|i| run((i * 37) % max, true)).collect();
+            let scrolled: Vec<Duration> = (0..200)
+                .map(|i| run((i * 37) % max, Base::Chrome))
+                .collect();
             let dismissed: Vec<Duration> = (0..200)
                 .map(|_| {
                     let start = Instant::now();
@@ -234,7 +261,7 @@ fn main() {
                         &moon,
                         &Scene::default(),
                         Dev::new(scale),
-                        true,
+                        Base::Chrome,
                     );
                     start.elapsed()
                 })
@@ -263,7 +290,7 @@ fn main() {
                             ..Scene::default()
                         },
                         Dev::new(scale),
-                        true,
+                        Base::Chrome,
                     );
                     begin.elapsed()
                 })
@@ -274,8 +301,9 @@ fn main() {
             let (f50, f95) = percentiles(full);
             let (r50, r95) = percentiles(still);
             let (s50, s95) = percentiles(scrolled);
+            let (b50, b95) = percentiles(rebases);
             println!(
-                "{count} {scale:?} {l50:.1}/{l95:.1} {f50:.1}/{f95:.1} {r50:.1}/{r95:.1} {s50:.1}/{s95:.1} {d50:.1}/{d95:.1} {m50:.1}/{m95:.1} {}",
+                "{count} {scale:?} {l50:.1}/{l95:.1} {f50:.1}/{f95:.1} {r50:.1}/{r95:.1} {s50:.1}/{s95:.1} {d50:.1}/{d95:.1} {m50:.1}/{m95:.1} {b50:.1}/{b95:.1} {}",
                 panel.height
             );
         }

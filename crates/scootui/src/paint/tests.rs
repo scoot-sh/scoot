@@ -460,3 +460,40 @@ fn restore_clips_a_square_fill_to_the_rounded_frame() {
     assert_eq!(c.alpha_at(x, y), coverage);
     assert_ne!(c.at(x, y), [0xe0, 0x70, 0x20], "the hover is clipped");
 }
+
+#[test]
+fn a_row_copy_moves_its_span_alone_and_clips_at_the_canvas() {
+    let mut pixels: Vec<u8> = (0..6 * 3 * 4).map(|i| i as u8).collect();
+    let before = pixels.clone();
+    let mut c = canvas(&mut pixels, 6, 3);
+    c.copy_row(0, 2, Span { x: 1, width: 3 });
+    // Out of range, empty or the same row: nothing.
+    c.copy_row(3, 0, Span { x: 0, width: 6 });
+    c.copy_row(0, 9, Span { x: 0, width: 6 });
+    c.copy_row(1, 1, Span { x: 0, width: 6 });
+    c.copy_row(0, 1, Span { x: 6, width: 4 });
+    c.copy_row(
+        0,
+        1,
+        Span {
+            x: 5,
+            width: u32::MAX,
+        },
+    );
+    let px = |p: &[u8], x: usize, y: usize| p[(y * 6 + x) * 4..(y * 6 + x) * 4 + 4].to_vec();
+    for x in 0..6 {
+        let want_row2 = if (1..4).contains(&x) {
+            px(&before, x, 0)
+        } else {
+            px(&before, x, 2)
+        };
+        assert_eq!(px(&pixels, x, 2), want_row2, "row 2, x {x}");
+        let want_row1 = if x == 5 {
+            px(&before, 5, 0)
+        } else {
+            px(&before, x, 1)
+        };
+        assert_eq!(px(&pixels, x, 1), want_row1, "row 1, x {x}");
+        assert_eq!(px(&pixels, x, 0), px(&before, x, 0));
+    }
+}

@@ -46,7 +46,7 @@ use scootui::text::Text;
 use self::layout::{Input as LayoutInput, Panel, RowKey, RowKind};
 use self::motion::Motion;
 use self::nav::{Command, Nav, Target};
-use self::render::{Glow, Marks, Moon, Moving, Scene};
+use self::render::{Base, Glow, Marks, Moon, Moving, Scene};
 use self::surface::{Input, Spec, Surface};
 use self::view::{CenterView, TargetView};
 use crate::config::{Config, Edge, Side};
@@ -173,6 +173,18 @@ struct Open {
     /// stays in the allocator's arena, resident).
     chrome: Option<scootbg_mem::ShmBuffer>,
     chrome_key: Option<ChromeKey>,
+    /// The chrome with the groups' blocks at rest painted over it
+    /// ([`render::paint_blocks`]), kept the same way: a hover or a focus
+    /// repaint is a copy of it plus the rows. Its key is the chrome's, the
+    /// layout's generation and the scroll; it is built on the second frame
+    /// at a scroll, so a frame that scrolls paints its blocks over the
+    /// chrome instead of paying for a layer the next scroll throws away.
+    blocks: Option<scootbg_mem::ShmBuffer>,
+    blocks_key: Option<(ChromeKey, u64, u32)>,
+    /// Bumped with every new layout (the blocks' key).
+    panel_gen: u64,
+    /// The scroll the last frame was drawn at.
+    drawn_scroll: Option<u32>,
     /// The entrance's start, from the first frame; none once settled.
     entrance: Option<Instant>,
     /// A frame is out and not yet shown.
@@ -306,6 +318,10 @@ impl Center {
             moon_scale: None,
             chrome: None,
             chrome_key: None,
+            blocks: None,
+            blocks_key: None,
+            panel_gen: 0,
+            drawn_scroll: None,
             entrance: None,
             frame_pending: false,
             pointer: None,
@@ -716,6 +732,7 @@ impl Center {
             height: panel.height,
         });
         open.panel = Some(panel);
+        open.panel_gen = open.panel_gen.wrapping_add(1);
         open.built = Some(Built {
             hold: open.hold,
             ..built
@@ -772,9 +789,12 @@ impl Center {
         if open.glow_scale != Some(scale) {
             open.glow_scale = Some(scale);
             open.glows.clear();
+            open.glows_due = true;
         }
         let light = look.surface.luminance() >= crate::view::layout::EDGE_LIGHT_MAX_LUMINANCE;
-        for row in &panel.rows {
+        let rows = if open.glows_due { &panel.rows[..] } else { &[] };
+        open.glows_due = false;
+        for row in rows {
             if let RowKind::Group(group) = &row.kind
                 && !open
                     .glows
@@ -843,7 +863,7 @@ impl Center {
                 }
             }
         }
-        let side = match self.config.center.side {
+        let side = match open.spec.side {
             Side::Right => 1.0,
             Side::Left => -1.0,
         };
@@ -869,8 +889,50 @@ impl Center {
             let bottom = dev.y_at(panel.body.y.saturating_add(panel.body.height));
             (top, bottom.saturating_sub(top))
         });
+        // The blocks at rest, kept at this scroll from its second frame.
+        let mut kind = Base::Chrome;
+        if scene.moving.is_none()
+            && let (Some(chrome_key), Some(chrome)) = (open.chrome_key, open.chrome.as_ref())
+        {
+            let want = (chrome_key, open.panel_gen, open.scroll);
+            if open.blocks_key == Some(want) {
+                kind = Base::Blocks;
+            } else if open.drawn_scroll == Some(open.scroll) {
+                let dims = chrome_key.0;
+                if open.blocks_key.is_none_or(|key| key.0.0 != dims) {
+                    open.blocks =
+                        scootbg_mem::ShmBuffer::with_name(dims.0, dims.1, c"scootnotify-blocks")
+                            .ok()
+                            .map(|mut buffer| {
+                                buffer.close_fd();
+                                buffer
+                            });
+                }
+                open.blocks_key = None;
+                if let Some(buffer) = open.blocks.as_mut()
+                    && buffer.pixels().len() == chrome.pixels().len()
+                {
+                    buffer.pixels_mut().copy_from_slice(chrome.pixels());
+                    if let Some(mut canvas) =
+                        scootui::paint::Canvas::new(buffer.pixels_mut(), dims.0, dims.1)
+                    {
+                        render::paint_blocks(&mut canvas, panel, config, look, &scene, dev);
+                        open.blocks_key = Some(want);
+                        kind = Base::Blocks;
+                    }
+                }
+                if open.blocks_key.is_none() {
+                    open.blocks = None;
+                }
+            }
+        }
+        open.drawn_scroll = Some(open.scroll);
         let (text, shadow, moon) = (&mut open.text, open.shadow.as_ref(), &open.moon);
-        let base = open.chrome.as_ref().map(scootbg_mem::ShmBuffer::pixels);
+        let base = match kind {
+            Base::Blocks => open.blocks.as_ref(),
+            _ => open.chrome.as_ref(),
+        }
+        .map(scootbg_mem::ShmBuffer::pixels);
         let drew = open
             .surface
             .draw((offset, alpha), base, damage, |canvas, scale, based| {
@@ -884,7 +946,7 @@ impl Center {
                     moon,
                     &scene,
                     Dev::new(scale),
-                    based,
+                    if based { kind } else { Base::Nothing },
                 );
             });
         if drew {
