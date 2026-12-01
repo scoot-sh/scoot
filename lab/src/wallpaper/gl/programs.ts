@@ -29,9 +29,12 @@ export type Program = (typeof PROGRAMS)[number]
  * shading (the ramp, the lines' derivatives, the color points). Measured
  * by lab/scripts/raster-fuzz.cjs. A gnoiseD call (value and gradient)
  * counts as about one evaluation: the same four hashes (its measured cost
- * next to gnoise varies by run: dev/benches/lab-gl-layers/).
+ * next to gnoise varies by run: dev/benches/lab-gl-layers/). `banded`: the
+ * fixed part runs only inside the band too, so it is charged over the band
+ * (a program that runs every pixel, or may fill the canvas, is charged its
+ * fixed part over the whole canvas).
  */
-export const PROGRAM_EVALS: Record<Program, { perOctave: number; fixed: number; area?: number; perDensity?: number; perStreak?: number }> = {
+export const PROGRAM_EVALS: Record<Program, { perOctave: number; fixed: number; area?: number; perDensity?: number; perStreak?: number; banded?: true }> = {
   // One warp pass (two fbm), then the field.
   warp: { perOctave: 3, fixed: 9 },
   // One warp pass (two fbm), then the field and its derivatives.
@@ -52,8 +55,9 @@ export const PROGRAM_EVALS: Record<Program, { perOctave: number; fixed: number; 
   // the 35 ms any draw spends whatever it covers). Priced above that.
   grooves: { perOctave: 0, fixed: 8 },
   // One gnoiseD per wave octave (skipped once the octave is finer than a
-  // pixel), then the ray, the Fresnel, the sky, the sun and a sparkle hash.
-  sea: { perOctave: 1.5, fixed: 6 },
+  // pixel), then the ray, the Fresnel, the sky, the sun's lobe, a sparkle
+  // hash and the haze; nothing above the horizon or outside the band.
+  sea: { perOctave: 3, fixed: 8, banded: true },
 }
 
 /**
@@ -557,7 +561,8 @@ vec3 shade(vec2 p) {
   // looking down and the sky at grazing angles, so the horizon glows. The
   // slopes left out turn some facets toward the eye (a fifth of a deviation
   // more head on), so the smooth far water keeps some of the waves' depth.
-  float fres = 0.02 + 0.98 * pow(1.0 - clamp(dot(-ray, n) + 0.2 * sqrt(vz), 0.0, 1.0), 5.0);
+  float fres = 1.0 - clamp(dot(-ray, n) + 0.2 * sqrt(vz), 0.0, 1.0);
+  fres = 0.02 + 0.98 * fres * fres * fres * fres * fres;
   // The reflected sky: where that direction stands on the canvas above the
   // horizon, low to high, so the reflection matches the sky drawn above.
   float up = max(r.y, 0.0) / max(r.z, 0.05) * F / max(uHorizon, 1.0);
@@ -565,22 +570,26 @@ vec3 shade(vec2 p) {
   vec3 c = mix(uColors[0], sky, fres);
 
   // The sun's (or moon's) path: a lobe around its reflection, Gaussian in
-  // elevation and azimuth, 1 / shininess wide (squared, rad) where the waves
-  // are resolved. The slopes of the octaves left out widen it: a slope
-  // toward the eye tilts the reflection up and down by twice its angle, a
-  // slope across it sideways by twice its angle times the sine of the view's
-  // grazing angle, so far off the path narrows to a column under the sun.
-  // Normalized: the light spreads, its total stays.
+  // elevation and azimuth (the reflection's offset from the sun along the
+  // sky's up and sideways at the sun: no trig), 1 / shininess wide (squared,
+  // rad) where the waves are resolved. The slopes of the octaves left out
+  // widen it: a slope toward the eye tilts the reflection up and down by
+  // twice its angle, a slope across it sideways by twice its angle times the
+  // sine of the view's grazing angle, so far off the path narrows to a
+  // column under the sun. Normalized: the light spreads, its total stays.
   vec3 sun = normalize(vec3(uSun.x - cx, uHorizon - uSun.y, F));
+  vec3 side = normalize(vec3(sun.z, 0.0, -sun.x));
+  vec3 off = r - sun;
+  float dEl = dot(off, cross(side, sun));
+  float dAz = dot(off, side);
   float v0 = 1.0 / uShininess;
-  float graze = d / length(vec2(d, F));
+  float graze = -ray.y;
   float vEl = v0 + 4.0 * vz;
   float vAz = v0 + 4.0 * vx * graze * graze;
-  float dEl = asin(clamp(r.y, -1.0, 1.0)) - asin(sun.y);
-  float dAz = atan(r.x, r.z) - atan(sun.x, sun.z);
-  // exp under a floor: no denormals (which SwiftShader handles slowly).
   float spread = sqrt(v0 * v0 / (vEl * vAz));
-  float spec = exp(max(-0.5 * (dEl * dEl / vEl + dAz * dAz / vAz), -40.0)) * spread;
+  // exp under a floor: no denormals (which SwiftShader handles slowly); a
+  // reflection facing away from the sun gets none.
+  float spec = dot(r, sun) > 0.0 ? exp(max(-0.5 * (dEl * dEl / vEl + dAz * dAz / vAz), -40.0)) * spread : 0.0;
   // Glitter: the light of the octaves left out gathers into sparks, one
   // facet in a few cells of the water (the same mean light, so the path
   // keeps its brightness). Cells shrink toward the horizon: broad flashes
@@ -598,7 +607,12 @@ vec3 shade(vec2 p) {
   // Haze: distance toward the horizon fades the water into the sky low,
   // warmed toward the glint under the sun.
   float fog = 1.0 - exp(-uHaze * 0.08 * db / d);
-  float under = pow(max(dot(normalize(ray.xz), normalize(sun.xz)), 0.0), 24.0);
+  float under = max(dot(normalize(ray.xz), normalize(sun.xz)), 0.0);
+  // To the 24th: three squarings, then cubed.
+  under *= under;
+  under *= under;
+  under *= under;
+  under *= under * under;
   return mix(c, mix(uColors[1], uColors[3], 0.45 * under * uGlint), fog);
 }`,
 }

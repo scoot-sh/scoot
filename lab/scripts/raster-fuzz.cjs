@@ -554,6 +554,14 @@ const FIXED = {
       { type: "water", y: "horizon", mirror: 0.5, ripple: 7 },
     ],
   },
+  // The sea at its most expensive: the highest horizon (the widest band),
+  // six octaves none of which is fine enough to skip (scale 0.2), the
+  // tightest lobe; then the widest, steepest waves, the add blend, and under
+  // a mirror.
+  sea6: { version: 1, horizon: 0.3, layers: [{ type: "sun" }, { type: "shader", program: "sea", octaves: 6, scale: 0.2, shininess: 3000 }] },
+  sea6_steep: { version: 1, horizon: 0.3, layers: [{ type: "sun" }, { type: "shader", program: "sea", octaves: 6, scale: 12, swell: 3, stretch: 0.25, angle: 45 }] },
+  sea6_add: { version: 1, horizon: 0.3, layers: [{ type: "sky" }, { type: "shader", program: "sea", octaves: 6, scale: 0.2, blend: "add" }] },
+  sea2_w: { version: 1, horizon: 0.3, layers: [{ type: "shader", program: "sea", octaves: 2, scale: 0.2 }, W] },
 }
 
 // GL=cap: two GL layers against three (validated one layer at a time).

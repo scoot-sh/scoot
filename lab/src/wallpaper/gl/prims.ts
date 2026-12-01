@@ -38,17 +38,20 @@ export function shaderBand(p: Params): number {
 }
 
 /**
- * Noise evaluations a shader layer's pixel costs (the cost model's unit):
- * the program's fixed shading over the canvas, then over the rectangle it
- * covers its octaves (warp, contours, mesh) or its drop cells and streaks
- * (rain). An anchored edge counts as the whole axis. grooves is scissored
- * to its disc's box, so it costs its shading over that box's share only.
+ * Noise evaluations a shader layer costs per pixel of the canvas (the cost
+ * model's unit): the program's fixed shading over the canvas (over the
+ * rectangle it covers for a banded program, which returns at once outside
+ * it), then over that rectangle its octaves (warp, contours, mesh, sea) or
+ * its drop cells and streaks (rain). An anchored edge counts as the whole
+ * axis. grooves is scissored to its disc's box, so it costs its shading
+ * over that box's share only.
  */
 export function shaderEvals(p: Params): number {
   const e = PROGRAM_EVALS[p.program as Program] ?? PROGRAM_EVALS.warp
   if (p.program === "grooves") return e.fixed * discShare(p)
   const inside = e.perOctave * N(p.octaves) + (e.area ?? 0) + (e.perDensity ?? 0) * N(p.density ?? RAIN.density) + (e.perStreak ?? 0) * N(p.streaks ?? RAIN.streaks)
-  return e.fixed + inside * shaderBand(p) * span(p.left ?? 0, p.right ?? 1)
+  const covered = shaderBand(p) * span(p.left ?? 0, p.right ?? 1)
+  return e.fixed * (e.banded ? covered : 1) + inside * covered
 }
 
 /** The share of the output size a shader layer draws at (its `resolution`, 1 when unset). */

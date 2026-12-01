@@ -322,7 +322,7 @@ second or two of CPU on a 4K wallpaper change.
 
 Wallpapers that belong to no look, in [`src/scenes/`](src/scenes/): they
 name only roles, so each takes the colors of whatever look composes it. The
-ten WebGL scenes (all but Observatory, the five cities and Harbor bridge) are built on the WebGL layers and keep the signature: a subject in the
+eleven WebGL scenes (all but Observatory, the five cities and Harbor bridge) are built on the WebGL layers and keep the signature: a subject in the
 right third (the default composition), a calm band under the bar. Their sky is the same four stops,
 from roles chosen to land on afterglow's own gradient (the `blue` and
 `magenta` terminal hues mixed toward the sky, `glow`, then `yellow`): under
@@ -349,12 +349,13 @@ coral.
 | **Riverside** | An old riverside town at dusk (`riverside`): stone rows with gables, domes and spires, a domed hall with a lantern, the river mirroring it | dark rows on the coral sky | blue-gray rows on blush | 2.04 |
 | **Alpine town** | A small town at night under a faceted mountain (`alpine`): steep gables, a slender tower with a pyramid roof, snow in front, the moon | dark gables under a gray range | pale town under a pale range | 0.52 |
 | **Harbor bridge** | A suspension bridge (`bridge`) across a bay at dusk in the right third, its deck lamps lit, the sun setting by the main tower behind two low misty ridges, all of it mirrored in still water; afterglow's four-stop sky | a black bridge and a warm lamp line on the coral and lavender sky | an ink-blue bridge on a blush sky | 2.35 |
+| **Glitter sea** | A low sun over an open sea in perspective (`shader`, `sea`), its light broken into a path of glitter under it, the far water fading into the horizon's glow | a coral path on lavender water | a peach path on pale blue water under a red sun | 5.32 |
 
 Cost is the raster budget's full-canvas passes (the budget is 8.5). The
 WebP each bakes to at 2560x1440 (`scripts/wallpapers.cjs --scenes`): Ember
 range 278 / 283 KiB, Alpenglow 267 / 187 KiB, Gridline 344 / 319 KiB, Dune
 sea 274 / 278 KiB, Mesa dusk 275 / 277 KiB, Snowfield 261 / 262 KiB, Silk
-261 / 182 KiB, Side A 376 / 370 KiB (afterglow / linen), Side B 420 / 428 KiB (416 KiB
+261 / 182 KiB, Glitter sea 226 / 174 KiB, Side A 376 / 370 KiB (afterglow / linen), Side B 420 / 428 KiB (416 KiB
 under hearth); Observatory 257 / 252 KiB (and 248 KiB under Nocturne, 267 KiB under Frostline). Harbor 273 / 247 KiB, Rain city 394 / 302, Desert city 153 / 152, Riverside 216 / 209, Alpine town 160 / 138, Harbor bridge 238 / 222.
 
 Side B is the first `scene3d` scene: a record player on a desk, framed so
