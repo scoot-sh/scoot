@@ -83,7 +83,7 @@
         }
       ],
       "scale": 6,
-      "octaves": 5,
+      "octaves": 4,
       "stretch": 2.5,
       "note": "the sea from the horizon down, lit from the sun layer (sunX and sunY default to it)"
     }

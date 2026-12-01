@@ -349,13 +349,13 @@ coral.
 | **Riverside** | An old riverside town at dusk (`riverside`): stone rows with gables, domes and spires, a domed hall with a lantern, the river mirroring it | dark rows on the coral sky | blue-gray rows on blush | 2.04 |
 | **Alpine town** | A small town at night under a faceted mountain (`alpine`): steep gables, a slender tower with a pyramid roof, snow in front, the moon | dark gables under a gray range | pale town under a pale range | 0.52 |
 | **Harbor bridge** | A suspension bridge (`bridge`) across a bay at dusk in the right third, its deck lamps lit, the sun setting by the main tower behind two low misty ridges, all of it mirrored in still water; afterglow's four-stop sky | a black bridge and a warm lamp line on the coral and lavender sky | an ink-blue bridge on a blush sky | 2.35 |
-| **Glitter sea** | A low sun over an open sea in perspective (`shader`, `sea`), its light broken into a path of glitter under it, the far water fading into the horizon's glow | a coral path on lavender water | a peach path on pale blue water under a red sun | 5.32 |
+| **Glitter sea** | A low sun over an open sea in perspective (`shader`, `sea`), its light broken into a path of glitter under it, the far water fading into the horizon's glow | a coral path on lavender water | a peach path on pale blue water under a red sun | 4.86 |
 
 Cost is the raster budget's full-canvas passes (the budget is 8.5). The
 WebP each bakes to at 2560x1440 (`scripts/wallpapers.cjs --scenes`): Ember
 range 278 / 283 KiB, Alpenglow 267 / 187 KiB, Gridline 344 / 319 KiB, Dune
 sea 274 / 278 KiB, Mesa dusk 275 / 277 KiB, Snowfield 261 / 262 KiB, Silk
-261 / 182 KiB, Glitter sea 226 / 174 KiB, Side A 376 / 370 KiB (afterglow / linen), Side B 420 / 428 KiB (416 KiB
+261 / 182 KiB, Glitter sea 216 / 173 KiB, Side A 376 / 370 KiB (afterglow / linen), Side B 420 / 428 KiB (416 KiB
 under hearth); Observatory 257 / 252 KiB (and 248 KiB under Nocturne, 267 KiB under Frostline). Harbor 273 / 247 KiB, Rain city 394 / 302, Desert city 153 / 152, Riverside 216 / 209, Alpine town 160 / 138, Harbor bridge 238 / 222.
 
 Side B is the first `scene3d` scene: a record player on a desk, framed so
@@ -457,6 +457,20 @@ grid steps wide (a narrower one pleats along its rim), which softens them
 at the detail the budget allows; broader features (scale 14) keep its
 buttes clean. Dune sea keeps its wavelength 5 times its height, so its
 tallest crests still have slip faces.
+
+The glitter sea was also tried in two looks' own scenes, and neither
+switched. In afterglow it replaced the sine swells under the banded sun (a
+coral path on lavender water, `sea` at 4 octaves): the strongest
+afterglow render so far, but its scene costs 7.93 against the 4.25 a
+shipped look may spend (half the budget, so a remix has room; the layers
+besides the swells already cost 3.45, and a GL layer adds at least 1.4),
+and a GL layer in the default look's scene would make `lab.generateLook`,
+which starts from it, refuse in a page without WebGL2. In nocturne a moon
+path replaced the mirrored lake under the peaks: the moon had to drop
+toward the horizon to cast a path (at its own height the path falls below
+the screen), which pulls it off the centered composition, and the mirror of
+the peaks is the look's own. A look can still compose Glitter sea, or a sea
+of its own, as its wallpaper.
 
 ### Flat, duotone, line-art and pixel-art scenes
 

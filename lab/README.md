@@ -731,7 +731,7 @@ up under it on its own (`sunX` and `sunY` default to that layer).
 ```json
 { "type": "shader", "program": "sea",
   "colors": [{ "mix": ["blue", "bg"], "t": 0.55 }, "glow", { "mix": ["magenta", "horizon"], "t": 0.6 }, { "mix": ["sun", "white"], "t": 0.3 }],
-  "scale": 6, "octaves": 5, "stretch": 2.5 }
+  "scale": 6, "octaves": 4, "stretch": 2.5 }
 ```
 
 - **`colors`**: exactly 4 roles, in this order: the deep water (what you
