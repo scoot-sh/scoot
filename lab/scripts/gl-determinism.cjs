@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Check that scenes bake to the same bytes every time, those with WebGL
-// layers (shader, terrain3d) or filter layers (duotone, pixelate, outline)
+// layers (shader, terrain3d, scene3d) or filter layers (duotone, pixelate, outline)
 // above all: each scene under each look is rendered twice in one
 // browser and once more in a fresh one, and compared at three points: each
 // GL layer's raw RGBA (a 64-bit hash), its encoded bitmap (SHA-256), and the

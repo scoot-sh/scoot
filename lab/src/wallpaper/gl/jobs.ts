@@ -1,4 +1,4 @@
-// What a WebGL layer (shader, terrain3d) asks the GL renderer to draw: a
+// What a WebGL layer (shader, terrain3d, scene3d) asks the GL renderer to draw: a
 // plain-JSON job with every position resolved to design px and every color
 // resolved to hex, so the same job draws the same pixels wherever it runs
 // (the lab page, or the page scripts/wallpapers.cjs bakes in). The renderer
@@ -10,6 +10,7 @@
 import { sceneHash } from "../grain.ts"
 import type { TerrainLight } from "./light.ts"
 import type { TerrainShape } from "./shapes.ts"
+import type { Scene3dJob } from "./scene3d/job.ts"
 
 /** The output a job draws at: design space (W x H) mapped onto w x h px. */
 export interface GlFrame {
@@ -84,7 +85,8 @@ export interface TerrainJob extends GlFrame {
   shape?: TerrainShape
 }
 
-export type GlJob = ShaderJob | TerrainJob
+export type GlJob = ShaderJob | TerrainJob | Scene3dJob
+export type { Scene3dJob }
 
 /**
  * The key a job's bitmap is kept by in memory (one page session, one bake).

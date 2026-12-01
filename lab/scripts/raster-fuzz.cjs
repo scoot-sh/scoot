@@ -18,7 +18,7 @@
 // two mirroring water layers spliced in late (where they double the most).
 // For each it times one raster of the scene's SVG at 1920x1080 (drawImage
 // plus a one-pixel readback to force it; median of 3 seeds) and compares it
-// with the validator's score. A scene with WebGL layers (shader, terrain3d)
+// with the validator's score. A scene with WebGL layers (shader, terrain3d, scene3d)
 // also times each layer's blocking GL draw (src/wallpaper/gl/draw.ts:
 // drawJobSync, after the program's one-time compile) and adds it, then
 // rasterizes the SVG with the bitmaps embedded, as the page does. The
@@ -138,6 +138,20 @@
 // 0.44-0.48, scene_snowfield 0.32-0.34, against mountains'
 // terrain_steep3_212 0.39-0.40 and terrain_golden_270 0.45-0.47 in the
 // same runs.
+// scene3d, recorded 2026-12-01 (4 vCPU box, load 1.4-2.7, headless Chrome
+// 158, WebGL on SwiftShader; blobs8 1165-1446 ms raw). GL=scene3d N=60
+// SEED=3 with tri 1e-5 and aoPair 5.5e-6: median 0.59, p90 0.78, max 1.17
+// (15 props packed on a 2 x 0.5 m desk: 567k AO pairs; the JS AO bake
+// measured 220-400 ns a pair, densest clusters slowest), so the prices
+// rose to tri 1.5e-5 and aoPair 7e-6 (the NNLS cross-check fit tri
+// 1.49e-5). GL=scene3d N=80 SEED=9 with REPLAY of that run: median 0.52,
+// p90 0.70, max 1.01; fixed cases scene3d_side_b 0.71, scene3d_tt8_tight
+// 0.58, scene3d_fan24x12 0.63, scene3d_bigdesk 0.55, scene3d_blobs 0.85;
+// scene3d_tt12, scene3d_tt24 and scene3d_crate24x24 refused (11.4-25.6).
+// The run's FAIL is textures8 (1.47), the SVG fit's known worst case on a
+// loaded box (1.45-1.61 on unmodified main, above). Before the bake used
+// Math.sqrt for Math.hypot, a below-the-horizon reject and a 4-radius cull,
+// 24 turntables baked AO in 3.2 s; after, 0.59 s.
 // What the fit changed, worst offender first: the earlier model costed only
 // blurs (pattern masks, sun bands, mist gradients and glows were free); then
 // aurora rays overlap (costed by their own area, not the curtain's box: 1.42
@@ -173,8 +187,23 @@ const GL_LIGHT = process.env.GL === "light"
 // GL=shapes: the same search over dunes, mesas and snowfield, each shape
 // param at an extreme or anywhere, under any hour.
 const GL_SHAPES = process.env.GL === "shapes"
+// GL=scene3d: random valid scene3d graphs (a set, a camera framing the
+// desk, up to 24 props at random params, any light), each alone or under a
+// few SVG layers, for calibrating the scene3d terms (COST.scene3dPixel,
+// scene3dShadow, tri, aoPair).
+const GL_SCENE3D = process.env.GL === "scene3d"
 
 const rep = (n, f) => Array.from({ length: n }, (_, i) => f(i))
+// scene3d rooms the fixed cases share: a desk under a window, a near
+// camera (Side B's), and a wide one that frames a long desk.
+const S3D_ROOM = {
+  camera: { kind: "perspective", fov: 32, eye: [0.6, 1.3, 1.6], look: [-0.3, 1, -0.7] },
+  set: { desk: { x: -0.3, z: -0.5, w: 3, d: 1 }, wall: { z: -1 }, floor: {}, window: { x: -0.45, y: 1.18, w: 1.05, h: 0.72, mullions: [2, 0] } },
+}
+const S3D_WIDE = {
+  camera: { kind: "perspective", fov: 40, eye: [0, 2.2, 3.4], look: [0, 0.7, -0.3] },
+  set: { desk: { w: 4, d: 1.6, z: -0.3 }, wall: { z: -1.4 }, floor: {}, window: { w: 2.4, h: 1.1, y: 1.6, mullions: [3, 1] } },
+}
 const W = { type: "water", y: 0.3, mirror: 1, ripple: 2 }
 const blob = (x) => ({ type: "blob", x, y: 0.5, rx: 2400, ry: 2400, blur: 300 })
 const REFERENCE = { version: 1, layers: rep(8, (i) => blob(i / 8)) }
@@ -294,18 +323,30 @@ const FIXED = {
   linework_nognd: { version: 1, layers: [{ type: "ridges", count: 8, amp: 500, top: 0.1, bottom: 1 }, ...rep(6, () => ({ type: "linework", ground: "none", hatch: 12, spacing: 3, width: 8 }))] },
   emblem8: { version: 1, layers: rep(8, (i) => ({ type: "emblem", kind: ["planet", "sun", "peak", "arch", "wave", "tree", "sprout", "planet"][i], x: i / 8, y: 0.5, size: 600, shadow: "black", dx: 120, dy: 120 })) },
   terrain_blobs: { version: 1, layers: [{ type: "terrain3d", detail: 120, octaves: 3, ridged: 0 }, blob(0.2), blob(0.7), blob(0.5), W] },
+  // scene3d: the library's Side B, and the registry at its heaviest (most
+  // triangles, the densest AO clusters a valid spec allows), alone and
+  // under the rest of the budget.
+  scene3d_side_b: { version: 1, layers: [{ type: "sky" }, { type: "sun" }, { type: "scene3d", ...S3D_ROOM, nodes: [{ kind: "turntable", params: { labelArt: "strip" } }, { kind: "records", at: [-0.3, 0, 0.05], yaw: -110, params: { mode: "lean", count: 1 } }, { kind: "records", at: [-0.7, 0, -0.1], params: { mode: "stack", count: 4 } }], light: { bands: 4 } }] },
+  scene3d_tt8_tight: { version: 1, layers: [{ type: "scene3d", ...S3D_WIDE, nodes: rep(8, (i) => ({ kind: "turntable", id: `t${i}`, at: [-0.9 + (i % 4) * 0.5, 0, -0.5 + Math.floor(i / 4) * 0.38] })) }] },
+  scene3d_tt12: { version: 1, layers: [{ type: "scene3d", ...S3D_WIDE, nodes: rep(12, (i) => ({ kind: "turntable", id: `t${i}`, at: [-1.3 + (i % 6) * 0.52, 0, -0.5 + Math.floor(i / 6) * 0.38] })) }] },
+  scene3d_tt24: { version: 1, layers: [{ type: "scene3d", ...S3D_WIDE, nodes: rep(24, (i) => ({ kind: "turntable", id: `t${i}`, at: [-1.4 + (i % 8) * 0.35, 0, -0.8 + Math.floor(i / 8) * 0.3] })) }] },
+  scene3d_fan24x12: { version: 1, layers: [{ type: "scene3d", ...S3D_WIDE, nodes: rep(12, (i) => ({ kind: "records", id: `r${i}`, params: { mode: "fan", count: 24, spread: 1 }, at: [-1.3 + (i % 6) * 0.5, 0, -0.5 + Math.floor(i / 6) * 0.45] })) }] },
+  scene3d_crate24x24: { version: 1, layers: [{ type: "scene3d", ...S3D_WIDE, nodes: rep(24, (i) => ({ kind: "records", id: `r${i}`, params: { mode: "crate", count: 24 }, at: [-1.4 + (i % 8) * 0.38, 0, -0.8 + Math.floor(i / 8) * 0.4] })) }] },
+  scene3d_bigdesk: { version: 1, layers: [{ type: "scene3d", ...S3D_WIDE, set: { ...S3D_WIDE.set, desk: { w: 5, d: 2, z: -0.4, y: 0.75 } }, nodes: rep(6, (i) => ({ kind: "turntable", id: `t${i}`, at: [-1.3 + i * 0.5, 0, -0.3] })), light: { bands: 6, key: { softness: 1 } } }] },
+  scene3d_blobs: { version: 1, layers: [{ type: "scene3d", ...S3D_ROOM, nodes: [{ kind: "turntable" }, { kind: "records", at: [-0.5, 0, 0], params: { mode: "crate", count: 24 } }] }, blob(0.2), blob(0.7), blob(0.5)] },
 }
 
 // --- in the page --------------------------------------------------------------------
 
 async function pageSetup() {
-  const [S, K, R, P, G, J] = await Promise.all([
+  const [S, K, R, P, G, J, PR] = await Promise.all([
     import("/src/wallpaper/spec.ts"),
     import("/src/wallpaper/catalog.ts"),
     import("/src/wallpaper/render.ts"),
     import("/src/wallpaper/palette.ts"),
     import("/src/wallpaper/gl/draw.ts"),
     import("/src/wallpaper/gl/jobs.ts"),
+    import("/src/wallpaper/gl/scene3d/props/index.ts"),
   ])
   // COST from spec.ts itself: a separate import of cost.ts can be a second
   // module instance under the dev server (after an edit), which the
@@ -362,6 +403,7 @@ async function pageSetup() {
     K,
     cost: { ...C.COST },
     roles: [...P.ROLES],
+    props: Object.fromEntries(PR.PROPS.map((p) => [p.kind, p.params])),
     validate: (spec) => {
       const v = S.validateSpec(spec)
       return { ok: !!v.spec, raster: v.raster, errors: v.errors.slice(0, 3), spec: v.spec }
@@ -378,7 +420,7 @@ async function pageSetup() {
 }
 
 // Random valid specs, generated in the page from the live catalog.
-async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, light, shapes]) {
+async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, light, shapes, scene3d]) {
   const { S, K, roles } = window.__fuzz
   let a = seed >>> 0
   const rnd = () => {
@@ -428,7 +470,8 @@ async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, li
   const layer = (type, extreme) => {
     const prim = K.PRIMITIVE_BY_TYPE.get(type)
     const out = { type }
-    for (const [k, def] of Object.entries(prim.params)) if (rnd() < 0.9) out[k] = value(def, extreme)
+    // An object param (scene3d's camera, set, light, nodes) keeps its default here: GL=scene3d generates those.
+    for (const [k, def] of Object.entries(prim.params)) if (def.kind !== "object" && rnd() < 0.9) out[k] = value(def, extreme)
     return out
   }
   const types = K.CATALOG.map((p) => p.type).filter((t) => t !== "water")
@@ -488,6 +531,43 @@ async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, li
       }
       l.amp = Math.floor(rnd() * lo * 100) / 100
       out.push({ version: 1, seed: 1 + Math.floor(rnd() * 1000), layers: [l] })
+    }
+    return out
+  }
+  if (scene3d) {
+    const P = window.__fuzz.props
+    let guard3 = 0
+    const propParams = (kind) => {
+      const out = {}
+      for (const [k, d] of Object.entries(P[kind])) if (rnd() < 0.8) out[k] = value(d, rnd() < 0.7)
+      return out
+    }
+    while (out.length < n && guard3++ < n * 50) {
+      const deskW = pick([1.2, 2, 3, 4, 5])
+      const deskD = pick([0.5, 0.8, 1.2, 2])
+      const wallZ = -deskD - pick([0, 0.1, 0.5])
+      const set = { desk: { w: deskW, d: deskD, z: -deskD / 2, y: pick([0.6, 0.75, 0.9]), grain: rnd() }, wall: rnd() < 0.85 ? { z: wallZ } : null, floor: rnd() < 0.5 ? {} : null }
+      if (set.wall && rnd() < 0.8) set.window = { x: (rnd() - 0.5) * deskW * 0.6, y: 1.1 + rnd() * 0.6, w: 0.5 + rnd() * 2, h: 0.4 + rnd() * 0.9, mullions: [Math.floor(rnd() * 7), Math.floor(rnd() * 7)], depth: 0.02 + rnd() * 0.38 }
+      const far = 1.4 + rnd() * 2.6
+      const camera =
+        rnd() < 0.8
+          ? { kind: "perspective", fov: pick([20, 32, 45, 60, 90]), eye: [(rnd() - 0.5) * 2, set.desk.y + 0.3 + rnd() * 1.4, far], look: [(rnd() - 0.5) * 0.6, set.desk.y + rnd() * 0.3, -deskD / 2] }
+          : { kind: "ortho", azimuth: (rnd() - 0.5) * 120, elevation: pick([20, 35, 60, 90]), zoom: pick([0.3, 0.6, 1, 2]), look: [0, set.desk.y, -deskD / 2] }
+      const count = pick([1, 2, 3, 6, 12, 24])
+      const nodes = rep(count, (i) => {
+        const kind = pick(Object.keys(P))
+        return { kind, id: `n${i}`, at: [(rnd() - 0.5) * deskW * 0.9, 0, -rnd() * deskD], yaw: (rnd() - 0.5) * 360, scale: pick([0.7, 1, 1.3]), vary: rnd(), material: pick(["lit", "lit", "toon", "flat", "emissive"]), params: propParams(kind) }
+      })
+      const light = { key: { softness: rnd(), strength: 0.5 + rnd() }, bands: pick([0, 0, 3, 4, 6]), warmth: rnd(), ao: rnd(), fill: rnd() * 2 }
+      if (rnd() < 0.3) light.lamp = { at: [(rnd() - 0.5) * 2, set.desk.y + 0.4, -0.2], reach: 0.3 + rnd() * 2 }
+      let s3 = { type: "scene3d", camera, set, nodes, light }
+      // Drop nodes until it validates (the bar band, the caps), from a random place.
+      const under = rnd() < 0.5 ? [] : rep(1 + Math.floor(rnd() * 4), () => layer(pick(types.filter((t) => !glTypes.includes(t))), false))
+      const ok = (l) => valid([...under, l])
+      let tries = 0
+      while (!ok(s3) && s3.nodes.length && tries++ < 40) s3 = { ...s3, nodes: s3.nodes.filter((_, i) => i !== Math.floor(rnd() * s3.nodes.length)) }
+      if (!ok(s3)) continue
+      out.push({ version: 1, seed: 1 + Math.floor(rnd() * 1000), layers: [...under, s3] })
     }
     return out
   }
@@ -605,7 +685,7 @@ async function main() {
     console.log(`  ${name.padEnd(22)} valid    raster ${r.raster}  raw ${Math.round(r.ms)} ms  ratio ${ratio.toFixed(2)}`)
   }
 
-  const specs = await page.evaluate(pageGenerate, [N, SEED, GL_ONLY, GL_FRAMING, STYLE_ONLY, STYLE_TYPES, GL_LIGHT, GL_SHAPES])
+  const specs = await page.evaluate(pageGenerate, [N, SEED, GL_ONLY, GL_FRAMING, STYLE_ONLY, STYLE_TYPES, GL_LIGHT, GL_SHAPES, GL_SCENE3D])
   console.log(`\n${specs.length} random valid specs`)
   const samples = []
   for (let i = 0; i < specs.length; i++) {

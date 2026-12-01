@@ -25,7 +25,7 @@ afterEach(() => setGlDrawer(null))
 describe("GL layer params", () => {
   it("are catalog primitives marked gl, with examples that validate", () => {
     const gl = CATALOG.filter((p) => p.gl).map((p) => p.type)
-    expect(gl).toEqual(["shader", "terrain3d"])
+    expect(gl).toEqual(["shader", "terrain3d", "scene3d"])
     for (const t of gl) expect(validateSpec(minimal([PRIMITIVE_BY_TYPE.get(t)!.example])).errors, t).toEqual([])
     expect(describeCatalog().primitives.filter((p) => p.gl).map((p) => p.type)).toEqual(gl)
   })
@@ -51,7 +51,7 @@ describe("GL layer params", () => {
     expect(validateSpec(minimal([s, s])).spec).not.toBeNull()
     const r = validateSpec(minimal([s, s, s]))
     expect(r.spec).toBeNull()
-    expect(r.errors.join()).toContain(`at most ${LIMITS.gl} shader or terrain3d layers`)
+    expect(r.errors.join()).toContain(`at most ${LIMITS.gl} shader, terrain3d or scene3d layers`)
   })
   it("usesGl tells a GL scene from an SVG one", () => {
     expect(usesGl(spec([{ type: "sky" }]))).toBe(false)

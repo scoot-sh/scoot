@@ -16,7 +16,7 @@ export interface LibraryScene {
   title: string
   description: string
   scene: SceneSpec
-  /** Whether it has a shader or terrain3d layer (needs WebGL2 to draw). */
+  /** Whether it has a shader, terrain3d or scene3d layer (needs WebGL2 to draw). */
   gl: boolean
 }
 

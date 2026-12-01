@@ -74,6 +74,14 @@ export const COST = {
   outlineWeight: 0.4,
   /** One stroke along a line across the canvas (a linework line or hatch), per px of its width: stroking a long polyline is costlier than its coverage. */
   stroke: 0.0016,
+  /** A scene3d layer's shaded raster over the whole canvas (key light, shadow taps, window fill, surfaces). */
+  scene3dPixel: 2.2,
+  /** A scene3d layer's shadow pass: a 2048 depth map from the key light, fixed. */
+  scene3dShadow: 0.6,
+  /** One scene3d triangle: building it in JS, uploading it, drawing it in both passes. */
+  tri: 1.5e-5,
+  /** One vertex against one AO proxy in the JS AO bake, priced at the densest cluster measured (far proxies are skipped, so most scenes bake faster). */
+  aoPair: 7e-6,
 }
 
 /** The reference canvas the shares are of. */

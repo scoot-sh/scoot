@@ -117,25 +117,36 @@ export interface MirrorPos {
   scale?: number
 }
 
-/** A position: a fraction of the canvas, an anchor, an anchor plus an offset, or the subject's mirror. */
-export type Pos = number | Anchor | { at: Anchor; d: number } | MirrorPos
+/** A point a scene3d layer exports: prop:<id>, prop:<id>.<anchor>, set:window. */
+export type NamedAnchor = `prop:${string}` | `set:${string}`
+export const NAMED = /^(prop:[a-z][a-z0-9-]{0,23}(\.[a-z][a-z0-9-]{0,23})?|set:window)$/
+export const isNamed = (v: unknown): v is NamedAnchor => typeof v === "string" && NAMED.test(v)
+
+/** A position: a fraction of the canvas, an anchor (or an exported point), either plus an offset, or the subject's mirror. */
+export type Pos = number | Anchor | NamedAnchor | { at: Anchor | NamedAnchor; d: number } | MirrorPos
 
 export const MIRROR_SCALE = { min: 0, max: 1, default: 1 } as const
 
 /**
  * A position on one axis, in design px. `subject` is the point the scene's
  * subject sits at (keepclear.ts subjectPoint), for a mirrored position;
- * without one a mirror resolves to the canvas center. Anything malformed
- * (the validator refuses it first) resolves to the canvas center rather
- * than NaN.
+ * without one a mirror resolves to the canvas center. `named` holds the
+ * points the scene's scene3d layers export (prop:<id>, set:window), in
+ * design px; a name it lacks resolves to the canvas center. Anything
+ * malformed (the validator refuses it first) resolves to the canvas center
+ * rather than NaN.
  */
-export function resolvePos(v: unknown, axis: "x" | "y", comp: Composition, subject: { x: number; y: number } | null = null): number {
+export function resolvePos(v: unknown, axis: "x" | "y", comp: Composition, subject: { x: number; y: number } | null = null, named?: ReadonlyMap<string, [number, number]>): number {
   const span = axis === "x" ? comp.W : comp.H
+  const exported = (n: NamedAnchor) => named?.get(n)?.[axis === "x" ? 0 : 1] ?? span / 2
   if (typeof v === "number") return Number.isFinite(v) ? v * span : span / 2
   if (isAnchor(v)) return anchorPoint(v, comp)[axis]
+  if (isNamed(v)) return exported(v)
   if (v && typeof v === "object") {
     const o = v as { at?: unknown; d?: unknown; mirror?: unknown; scale?: unknown }
-    if (isAnchor(o.at)) return anchorPoint(o.at, comp)[axis] + (typeof o.d === "number" && Number.isFinite(o.d) ? o.d : 0) * span
+    const d = (typeof o.d === "number" && Number.isFinite(o.d) ? o.d : 0) * span
+    if (isAnchor(o.at)) return anchorPoint(o.at, comp)[axis] + d
+    if (isNamed(o.at)) return exported(o.at) + d
     if (o.mirror === "subject") {
       const c = span / 2
       if (!subject) return c

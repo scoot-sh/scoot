@@ -279,7 +279,7 @@ run's scoot config, to compare a gap with the default.
 
 A wallpaper is a scene spec: plain JSON, layers of primitives (sky, ridges,
 sun, spires, forest, aurora, halftone, water, a fragment shader, 3D
-terrain, ...) whose colors are palette
+terrain, a lit 3D still with props, ...) whose colors are palette
 roles (`horizon`, `near`, `accent`, `green`, ...) rather than hex values, so
 the same scene re-themes with any look. `lab.presetScene(name)`
 (`lab_preset_scene`) returns a preset's scene to read and remix;
@@ -297,6 +297,7 @@ counterweight (below). Each anchor resolves on both axes:
 | `open` | the middle of the widest area scoot's default layouts leave uncovered (right of one window at the default 1/2 width) | the middle of the height below the bar |
 | `thirds.tl`, `thirds.tr`, `thirds.bl`, `thirds.br` | 1/3 or 2/3 across | 1/3 or 2/3 down |
 | `golden.l`, `golden.r` | 0.382 or 0.618 across | 0.382 down |
+| `prop:<id>`, `prop:<id>.<anchor>`, `set:window` | where a `scene3d` layer's prop or window lands on screen ([scene3d](#scene3d-a-lit-3d-still)) | the same |
 
 `open` follows the output's aspect and the bar, so it is the same place
 relative to the first window on a 16:10 laptop and an ultrawide.
@@ -376,7 +377,11 @@ rasterizer at 1080p on a 4 vCPU machine:
   bound: moderate steepness (`amp / scale` 2 to 3) at the highest
   `detail` the budget allows, under a low camera (amp 20 over scale 8,
   detail 212, height 0.1, fov 20, depth 200 measured 1.00 to 1.18x over 7
-  runs). Shader layers at their most expensive measured 0.66 to 0.92x. A
+  runs). Shader layers at their most expensive measured 0.66 to 0.92x.
+  scene3d layers (80 random valid scene graphs at a load of 1.4 to 2.7 on
+  a 4 vCPU box, with the worst 15 of an earlier run replayed) measured at
+  most 1.01x (median 0.52); the heaviest valid ones (8 turntables packed
+  tight, 12 fans of 24 sleeves, Side B under three blobs) 0.55 to 0.85x. A
   joint random search over the terrain's framing (camera height, depth,
   fov, horizon, plains, style, scale) checks this; the 2 s ceiling below is
   the backstop. SwiftShader spreads a draw over
@@ -412,9 +417,9 @@ is checked (a look's `wallpaper.scene.json`, an imported look.toml,
 to it to load it as it was. Its file name does not change. Building the markup is guarded separately (8 MB or
 2.5 s).
 
-### WebGL layers: shader and terrain3d
+### WebGL layers: shader, terrain3d and scene3d
 
-Two layer types are drawn with WebGL2 (three.js) instead of SVG, into a
+Three layer types are drawn with WebGL2 (three.js) instead of SVG, into a
 bitmap the size of the output that the scene embeds in the layer's place.
 They compose like any layer: the layers before them show through their
 transparent parts (a terrain's sky, a shader band's soft edges), the
@@ -441,6 +446,7 @@ covers them. scoot never runs them: the lab bakes them into the WebP.
   anchored there lines up with the land. `low`, `high`, `snow`, `line`,
   `lit` and `fogColor` are roles; set `fogColor` to the sky's color at
   the horizon and the far range melts into it.
+- **`scene3d`**: a lit 3D still (below).
 
   `hour` sets the light. `day` (the default) is one light tinted by
   `lit`, with fog by distance. `golden` lights the land with a warm key
@@ -592,6 +598,76 @@ and linen and fails when a case draws no land or near-black land (a NaN in
 the lit shader renders black). In the page on a real GPU a layer
 can differ in the last bit of a float from the bake (`gl-layers-on-a-gpu`
 in [`src/fidelity.ts`](src/fidelity.ts)).
+
+#### scene3d: a lit 3D still
+
+One GL bitmap holding a whole room: a camera, a set, props from a registry,
+one key light with a soft shadow, the window's fill, hemisphere ambient and
+baked contact occlusion. Meters, y up; the wall stands behind, toward -z.
+
+- **`camera`**: `{ "kind": "perspective", fov, eye, look }` or
+  `{ "kind": "ortho", azimuth, elevation, zoom, look }` (elevation 90 is a
+  flat lay; the frame is 1.5 / zoom meters tall). The camera then trucks
+  sideways so the subject's center lands on **`anchor`** (`focus` by
+  default) in every composition. The rest of the room moves with it, so
+  a prop can run off a side in another composition or on a 16:10 screen:
+  `lab.validateWallpaper` warns when one leaves the canvas at 1920x1080 or
+  1280x800.
+- **`set`**: `desk` (`x`, `z`, `w`, `d`, `y`, `thick`, `top`, `edge`,
+  `grain`, `legs`), `wall` (`z`, `color`), `floor` (`color`) and `window`
+  (`x`, `y`, `w`, `h`, `mullions: [vertical, horizontal]`, `frame`, `sill`,
+  `depth`, `glass`). A listed piece is built and an omitted one is absent;
+  omit `set` for a desk and a wall. The window needs a wall. Its `glass` is
+  `clear`: nothing is drawn there, so the layers before the scene3d layer
+  are the view outside. Paint the look's sky and sun first and aim them at
+  `"set:window"`.
+- **`nodes`** (at most 24): `{ kind, at: [x, y, z], yaw, scale, seed,
+  vary, subject, material, params, roles, id }`. `at`'s y is the height
+  above the desk's top (the floor with no desk). `subject: true` names
+  the node the camera aims at (default: the first). `material` is `lit`,
+  `toon` (lit in 3 steps), `flat` (its colors, occlusion only) or
+  `emissive` (its colors at full strength). `roles` maps the prop's parts
+  to colors. `vary` (0 to 1) is how far the seeded proportions stray.
+- **`light`**: `key` (`from: "window"`: from the center of the pane
+  nearest the opening's center toward the subject, so a mullion never
+  shades it; or `"angle"` with `azimuth` and `elevation`, which is also what
+  `"window"` falls back to with no window; `color`,
+  `strength`, `softness`), `fill` (the window opening's soft light),
+  `ambient` (`sky`, `ground`, `strength`), `lamp` (a point light: `at` in
+  world meters, `color`, `strength`, `reach`; no shadow), `ao`, `bands` (0 smooth, or 3
+  to 6 poster steps), `warmth` (shadows lean toward `shade`, lights toward
+  `tint`), `outside` (the view's color, which metal and vinyl reflect) and
+  `shadow` (how dark the key's shadow is).
+- **`art`**: five roles the record sleeves' cover art draws from.
+
+The props (`lab.describeCatalog().props` lists each one's params, parts,
+anchors and triangles):
+
+| Prop | What | Params | Anchors |
+|---|---|---|---|
+| `turntable` | Plinth on feet, platter, a 12-inch record whose grooves, track gaps and sheen are shaded from its radius, a printed label, a tonearm | `plinth` (wood, matte, metal), `arm` (s, straight), `armOnRecord`, `needle` (0 the outer edge, 1 the inner), `labelArt` (rings, sun, strip, plain), `gaps` (2 to 6) | `spindle`, `needle`, `label` |
+| `records` | Sleeves with procedural cover art (banded sun, stripes, halftone circles, a big shape, a two-tone split; no text) | `mode` (stack, lean, fan, crate), `count` (1 to 24), `art`, `lean`, `spread` | `top` |
+
+Each node exports its points to every layer of the scene, before or after
+the scene3d layer: `prop:<id>` (its center) and `prop:<id>.<anchor>`, where
+`id` defaults to the kind (`records`, then `records-2`), and `set:window`.
+Use them as any `x` or `y`, alone or as `{ "at": "prop:turntable.needle",
+"d": 0.01 }`. The same projection math runs in the validator and in the
+renderer.
+
+The validator refuses, with a path and a reason: a prop reaching the top
+7% of the canvas (the bar band) or sitting behind the camera (checked at
+1920x1080), more than 200,000 triangles, more than 60 AO proxies, an AO
+bake over 1,000,000 vertex-proxy pairs, an unknown prop, param or part, a
+duplicate `id`, a window without a wall, and `bands` 1 or 2.
+
+A scene3d layer costs 1.4 for its bitmap, 2.2 for its shaded raster, 0.6
+for its shadow pass, 1.5e-5 per triangle and 7e-6 per AO vertex-proxy
+pair (the occlusion is baked in JS before the draw, and counts toward the
+2 s ceiling). Side B costs 6.14. The props are original procedural
+geometry (no models, textures or fonts); a new prop is one file in
+[`src/wallpaper/gl/scene3d/props/`](src/wallpaper/gl/scene3d/props/) with
+a test pinning its triangle count and geometry hash.
 
 In a browser without WebGL2 (or with it turned off), `lab.validateWallpaper`,
 `lab.composeWallpaper` and `lab.generateLook` refuse a scene with a GL layer
@@ -889,7 +965,11 @@ src/wallpaper/ the wallpaper generator: svg (PRNG, noise, context), prims (drawi
                (duotone, pixelate, outline);
                gl/: the WebGL layers (prims: shader and terrain3d, jobs, programs: the
                GLSL, terrain: the heightfield, shapes: dunes, mesas and snowfield, light
-               and fog: the golden and blue hours, draw: three.js, bitmaps: the page's cache)
+               and fog: the golden and blue hours, draw: three.js, bitmaps: the page's cache);
+               gl/scene3d/: the scene3d layer (layer and fields: params and checks,
+               view: model, camera, anchors, mesh: the geometry builder, set: the room,
+               props/: the prop registry, ao: the AO bake, build: the merged buffers,
+               shaders and draw: the passes, prim: the catalog entry)
 src/scenes/    the scene library: <name>.scene.json
 src/design.ts  compose, generate, critique and export (look.toml, scene, look.nix)
 src/critique/  the critique loop: metrics and kmeans (the image metrics, pure), score

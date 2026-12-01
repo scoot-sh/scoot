@@ -1,4 +1,4 @@
-// The WebGL renderer behind the shader and terrain3d layers: three.js with
+// The WebGL renderer behind the shader, terrain3d and scene3d layers: three.js with
 // raw GLSL ES 3.00 materials (three manages the context, programs, buffers
 // and the camera; every pixel's math is ours, in programs.ts and below).
 // One renderer and one canvas serve every job, so a scene never holds more
@@ -28,6 +28,7 @@ import { FULLSCREEN_VERTEX, PRELUDE, fragmentSource, type Program } from "./prog
 import { pitchFor, terrainMesh } from "./terrain.ts"
 import { HEIGHT_FOG_GLSL } from "./fog.ts"
 import type { GlJob, ShaderJob, TerrainJob } from "./jobs.ts"
+import { dropScene3d, drawScene3d } from "./scene3d/draw.ts"
 
 /** The encoding of a job's bitmap: lossy WebP at this quality, alpha kept (lossless). */
 export const BITMAP_QUALITY = 0.95
@@ -47,6 +48,7 @@ function dropRenderer() {
   shaderMaterials.clear()
   terrainMaterials.clear()
   warmed.clear()
+  dropScene3d()
   triangle?.dispose()
   triangle = null
   try {
@@ -66,7 +68,7 @@ function getRenderer(): WebGLRenderer {
   canvas.width = 1
   canvas.height = 1
   const probe = canvas.getContext("webgl2", { alpha: true, antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: true, powerPreference: "low-power" })
-  if (!probe) throw new Error("this browser has no WebGL2 (shader and terrain3d layers need it)")
+  if (!probe) throw new Error("this browser has no WebGL2 (shader, terrain3d and scene3d layers need it)")
   canvas.addEventListener("webglcontextlost", (e) => {
     e.preventDefault()
     lost = true
@@ -489,11 +491,20 @@ function drawAt(r: WebGLRenderer, job: GlJob) {
   if (c.width !== job.w || c.height !== job.h) r.setSize(job.w, job.h, false)
   r.clear()
   if (job.kind === "shader") drawShader(r, job)
-  else drawTerrain(r, job)
+  else if (job.kind === "terrain3d") drawTerrain(r, job)
+  else drawScene3d(r, job)
   const gl = r.getContext()
   // A one-pixel readback forces the draw, so the timing covers it.
   gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
   if (lost || gl.isContextLost()) throw new Error("the WebGL context was lost while drawing")
+}
+
+/** A tiny job that compiles the same programs as `job` (a scene3d one: a bare desk, which still runs the shadow pass). */
+function warmup(job: GlJob): GlJob {
+  if (job.kind === "shader") return { ...job, w: 4, h: 4 }
+  if (job.kind === "terrain3d") return { ...job, w: 4, h: 4, detail: 2 }
+  const desk = { x: 0, z: 0, w: 0.4, d: 0.3, y: 0.75, thick: 0.03, grain: 0, legs: false }
+  return { ...job, w: 4, h: 4, anchorX: null, model: { ...job.model, nodes: [], subject: -1, set: { desk, wall: null, floor: false, window: null }, key: { from: "angle", azimuth: 0, elevation: 45 } }, colors: { ...job.colors, nodes: [] } }
 }
 
 /**
@@ -507,10 +518,10 @@ export function drawJobSync(job: GlJob): { canvas: HTMLCanvasElement; ms: number
   const max = r.capabilities.maxTextureSize
   if (job.w > max || job.h > max) throw new Error(`${job.w}x${job.h} is larger than this WebGL's ${max} px limit`)
   let compileMs = 0
-  const variant = job.kind === "shader" ? `shader:${job.program}` : `terrain:${terrainVariant(job)}`
+  const variant = job.kind === "shader" ? `shader:${job.program}` : job.kind === "terrain3d" ? `terrain:${terrainVariant(job)}` : "scene3d"
   if (!warmed.has(variant)) {
     const t = performance.now()
-    drawAt(r, job.kind === "shader" ? { ...job, w: 4, h: 4 } : { ...job, w: 4, h: 4, detail: 2 })
+    drawAt(r, warmup(job))
     compileMs = performance.now() - t
     warmed.add(variant)
   }
