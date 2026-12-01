@@ -66,17 +66,41 @@ on:
   # workflow on the PR branch instead (workflow_dispatch always starts a
   # run). A dispatch is classified like a push: everything runs.
   workflow_dispatch:
+  # Nightly, on main (GitHub runs a schedule only from the default
+  # branch), classified like a push: everything runs, including the
+  # one-process `cargo test` pass below. A change filter has nothing to
+  # compare against here, and the pass is the point: a shared-process
+  # failure can be intermittent, so a quiet day's re-run of the same tree
+  # is another sample, not a no-op.
+  schedule:
+    - cron: '23 4 * * *'
 
 permissions:
   contents: read
+
+# The one-process `cargo test` pass (scripts/ci-cargo-test and the
+# `linux` job's `cargo test` step) runs on every event except
+# `pull_request`. nextest still runs on every PR; this pass repeats the
+# same suites in one process, which catches a test that breaks when it
+# shares a process with its neighbours (CLAUDE.md, "Verification and
+# evidence"). Measured on runs 46428968397, 46510554541 and 46517117096,
+# it was 3.7-7.5 min of each of the three Linux compositor jobs, the
+# PR's critical path. The trade-off: a shared-process failure now shows
+# as a red push run on main, after the merge, not on the PR. Fail safe:
+# the script treats an unset variable as "run".
+env:
+  SCOOT_CI_ONE_PROCESS_TESTS: ${{ github.event_name != 'pull_request' }}
 
 # Superseded PR runs are cancelled: pushing twice to a branch in a minute
 # should not leave two full Smithay builds competing for a runner. Keyed by
 # workflow as well as ref, so a second workflow added later cannot cancel
 # this one's runs. Never on main: a push there is the merge itself, and
-# cancelling it would leave the branch without a full check.
+# cancelling it would leave the branch without a full check. The nightly
+# run gets its own group: in main's, a queued schedule run would replace
+# a push run still waiting for its turn (a group holds one pending run),
+# and that commit would never get its own check.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -269,7 +293,8 @@ jobs:
   # workflow that never starts leaves the check waiting forever. Every
   # output starts `true` and is only lowered by a successful diff, and the
   # jobs skip only on an explicit `false`, so a failed classification runs
-  # everything. Pushes to main always run everything.
+  # everything. Pushes to main, the nightly schedule and dispatches always
+  # run everything.
   changes:
     name: Changed paths
     runs-on: ubuntu-latest
@@ -1014,8 +1039,11 @@ jobs:
       # one process, so it catches exactly that, and cannot catch what nextest
       # catches. Since 2026-09-19 `cargo test` is no longer a required local
       # step (`CLAUDE.md`, "Verification and evidence"), which makes this the
-      # only place that coverage is still taken.
+      # only place that coverage is still taken. Not on pull requests (see
+      # SCOOT_CI_ONE_PROCESS_TESTS at the top); the other jobs take the
+      # same pass through scripts/ci-cargo-test.
       - name: cargo test (one process -- the coverage nextest cannot give)
+        if: env.SCOOT_CI_ONE_PROCESS_TESTS != 'false'
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           export LD_LIBRARY_PATH="$CI_EGL_LIBRARY_PATH"
@@ -1093,7 +1121,7 @@ jobs:
       # in the log. Same run condition as the save: this must also run when
       # the tests fail, or a red main would save unpruned.
       - name: Measure and prune the cargo cache before saving
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'schedule' }}
         run: |
           du -sh target ~/.cargo/registry ~/.cargo/git 2>/dev/null || true
           rm -rf target/debug/incremental target/release/incremental
@@ -1106,8 +1134,11 @@ jobs:
         # runs of one PR already put this repo at 10.07 GB against GitHub's
         # 10 GB LRU budget, all of it scoped to refs/pull/N/merge where no
         # other branch can read it. Saving only on main keeps one shared,
-        # restorable entry; PR runs restore from it and save nothing.
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        # restorable entry; PR runs restore from it and save nothing. Not on
+        # the nightly either: it tests the tree the last push already saved,
+        # and every key carries the run id, so a save there would only add a
+        # duplicate multi-GB entry. Its restores keep the entries in use.
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'schedule' }}
         uses: actions/cache/save@v6
         with:
           path: |
@@ -1241,7 +1272,7 @@ jobs:
           # has built it (a cache miss on `flake.lock` surfaced that).
           cargo build -p scootbar -p scootbg
           cargo nextest run -p scoot --features xwayland --no-fail-fast
-          cargo test -p scoot --features xwayland
+          scripts/ci-cargo-test -p scoot --features xwayland
           # The binary for the smoke run below. Only the `scoot` crate itself
           # compiles here: the tests above built every dependency with the
           # same features and profile.
@@ -1431,7 +1462,7 @@ jobs:
           # old binary refuses, red after. Remove it so the scenes skip.
           rm -f target/debug/scootbar target/debug/scootbar.d
           cargo nextest run -p scoot --no-default-features --no-fail-fast
-          cargo test -p scoot --no-default-features
+          scripts/ci-cargo-test -p scoot --no-default-features
 
       # The minimal product's end-to-end run: the whole script against the
       # kept-aside `--no-default-features` binary, proving the binary starts
@@ -1541,7 +1572,7 @@ jobs:
       - name: Save the cargo cache
         # Same condition as the Linux job's save -- see the comment there for
         # why it is not `always()` and not every PR run.
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'schedule' }}
         uses: actions/cache/save@v6
         with:
           path: |
@@ -1603,18 +1634,19 @@ jobs:
       # other step compiles it, and it builds the image modules by
       # `#[path]`: a refactor there can break it silently. Compiled only,
       # not fuzzed (its README runs that, for minutes, by hand); its corpus
-      # and past crashes are replayed on stable by `cargo test` above.
+      # and past crashes are replayed on stable by the test step below.
       - name: cargo check of the fuzz crate
         shell: nix develop --command bash -euo pipefail {0}
         run: cargo check --manifest-path crates/scootbg/fuzz/Cargo.toml --target-dir target/scootbg-fuzz --locked
 
       # Both runners, for the reason the Linux job gives: nextest isolates
-      # each test in its own process, `cargo test` shares one.
+      # each test in its own process, `cargo test` shares one (main and
+      # nightly only, see SCOOT_CI_ONE_PROCESS_TESTS).
       - name: cargo nextest and cargo test
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           cargo nextest run -p scootbg -p scootbg-mem --no-fail-fast
-          cargo test -p scootbg -p scootbg-mem
+          scripts/ci-cargo-test -p scootbg -p scootbg-mem
 
       # scootbg's rule is no C beyond what std links: no `libc` crate in its
       # normal dependency tree (rustix on its `linux_raw` backend), and no
@@ -1646,7 +1678,7 @@ jobs:
 
       - name: Save the cargo cache
         # Same condition as the Linux job's save; see the comment there.
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'schedule' }}
         uses: actions/cache/save@v6
         with:
           path: |
@@ -1733,7 +1765,7 @@ jobs:
           SCOOTBG_REQUIRE_SWAY: "1"
         run: |
           cargo nextest run -p scootbg --test daemon --test outputs --test hotplug --test color --test image --test scale --test share --test restore --test config --test scoot_config --test draw_failed --no-fail-fast
-          cargo test -p scootbg --test daemon --test outputs --test hotplug --test color --test image --test scale --test share --test restore --test config --test scoot_config --test draw_failed
+          scripts/ci-cargo-test -p scootbg --test daemon --test outputs --test hotplug --test color --test image --test scale --test share --test restore --test config --test scoot_config --test draw_failed
 
   # scoot-look, the look format (crates/scoot-look): parse, validate and
   # render `look.toml` with no Wayland, no fontconfig, no image decoder and
@@ -1777,15 +1809,16 @@ jobs:
         run: cargo clippy -p scoot-look --all-targets -- -D warnings
 
       # Both runners, for the reason the Linux job gives: nextest isolates
-      # each test in its own process, `cargo test` shares one.
+      # each test in its own process, `cargo test` shares one (main and
+      # nightly only, see SCOOT_CI_ONE_PROCESS_TESTS).
       - name: cargo nextest and cargo test
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           cargo nextest run -p scoot-look --no-fail-fast
-          cargo test -p scoot-look
+          scripts/ci-cargo-test -p scoot-look
 
       - name: Save the cargo cache
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'schedule' }}
         uses: actions/cache/save@v6
         with:
           path: |
@@ -2077,7 +2110,7 @@ jobs:
           test -x "$dbus/bin/dbus-daemon"
           export PATH="$dbus/bin:$PATH"
           cargo nextest run -p scootbar --no-fail-fast
-          cargo test -p scootbar
+          scripts/ci-cargo-test -p scootbar
           echo "--- every module"
           cargo nextest run -p scootbar --bin scootbar --all-features --no-fail-fast
           echo "--- no module"
@@ -2095,7 +2128,7 @@ jobs:
           # above). The seat keyboard's headless test needs its harness
           # too, so that pair runs as one leg.
           cargo nextest run -p scootui -p scoot-rt --no-fail-fast
-          cargo test -p scootui -p scoot-rt
+          scripts/ci-cargo-test -p scootui -p scoot-rt
           cargo nextest run -p scootui --no-default-features --no-fail-fast
           for feature in widgets entry icons png tray wayland control surfaces keyboard test-support; do
             echo "--- scootui $feature alone"
@@ -2104,11 +2137,11 @@ jobs:
           echo "--- scootui keyboard and its headless harness"
           cargo nextest run -p scootui --no-default-features --features keyboard,test-support --no-fail-fast
           cargo nextest run -p scoot-dbus --no-fail-fast
-          cargo test -p scoot-dbus
+          scripts/ci-cargo-test -p scoot-dbus
 
       - name: Save the cargo cache
         # Same condition as the Linux job's save; see the comment there.
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'schedule' }}
         uses: actions/cache/save@v6
         with:
           path: |
@@ -2266,7 +2299,7 @@ jobs:
           SCOOTBAR_REQUIRE_SWAY: "1"
         run: |
           cargo nextest run -p scootbar --test bar --test hotplug --test compositor_gone --test clock --test icons --test popup --test tooltip --test visibility --test workspaces --test look_picker --no-fail-fast
-          cargo test -p scootbar --test bar --test hotplug --test compositor_gone --test clock --test icons --test popup --test tooltip --test visibility --test workspaces --test look_picker
+          scripts/ci-cargo-test -p scootbar --test bar --test hotplug --test compositor_gone --test clock --test icons --test popup --test tooltip --test visibility --test workspaces --test look_picker
           # The PNG icon's end-to-end test is compiled only with its
           # feature, which the default build leaves out.
           cargo nextest run -p scootbar --features icon-image --test icons --no-fail-fast
@@ -2284,11 +2317,11 @@ jobs:
         run: |
           TESTS="--test bar --test hotplug --test compositor_gone --test clock --test icons --test popup --test tooltip --test visibility --test workspaces --test look_picker"
           cargo nextest run -p scootbar --no-default-features $TESTS --no-fail-fast
-          cargo test -p scootbar --no-default-features $TESTS
+          scripts/ci-cargo-test -p scootbar --no-default-features $TESTS
           cargo nextest run -p scootbar --no-default-features --features clock $TESTS --no-fail-fast
-          cargo test -p scootbar --no-default-features --features clock $TESTS
+          scripts/ci-cargo-test -p scootbar --no-default-features --features clock $TESTS
           cargo nextest run -p scootbar --no-default-features --features workspaces $TESTS --no-fail-fast
-          cargo test -p scootbar --no-default-features --features workspaces $TESTS
+          scripts/ci-cargo-test -p scootbar --no-default-features --features workspaces $TESTS
 
       # The on-demand surfaces' own tests: the layer lifecycle over a
       # thousand create/destroy cycles and the full-screen toplevel, each
@@ -2302,7 +2335,7 @@ jobs:
           SCOOTBAR_REQUIRE_SWAY: "1"
         run: |
           cargo nextest run -p scootui --features surfaces,test-support --test surfaces --no-fail-fast
-          cargo test -p scootui --features surfaces,test-support --test surfaces
+          scripts/ci-cargo-test -p scootui --features surfaces,test-support --test surfaces
 
   # scootlaunch's desktop entry index (crates/scootlaunch/): the parser,
   # the Exec expander, ids and precedence, locale order, show/hide, the
@@ -2368,7 +2401,8 @@ jobs:
           echo "SCOOTBAR_TEST_SWAY=$sway/bin/sway" >>"$GITHUB_ENV"
 
       # Both runners, for the reason the Linux job gives: nextest isolates
-      # each test in its own process, `cargo test` shares one. The panel
+      # each test in its own process, `cargo test` shares one (main and
+      # nightly only, see SCOOT_CI_ONE_PROCESS_TESTS). The panel
       # integration tests drive the real binary under a headless scoot
       # they start themselves, so this job builds it first; and
       # `SCOOTLAUNCH_REQUIRE_SCOOT` and `SCOOTLAUNCH_REQUIRE_SWAY` turn
@@ -2382,7 +2416,7 @@ jobs:
         run: |
           cargo build -p scoot -p scootlaunch
           cargo nextest run -p scootlaunch --no-fail-fast
-          cargo test -p scootlaunch
+          scripts/ci-cargo-test -p scootlaunch
 
       # No `libc` crate past the `xkbcommon` bindings' own FFI (rustix
       # stays on its `linux_raw` backend): `libc` may only enter through
@@ -2468,7 +2502,7 @@ jobs:
 
       - name: Save the cargo cache
         # Same condition as the Linux job's save; see the comment there.
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'schedule' }}
         uses: actions/cache/save@v6
         with:
           path: |
@@ -2527,7 +2561,8 @@ jobs:
         run: cargo clippy -p scootnotify --all-targets -- -D warnings
 
       # Both runners, for the reason the Linux job gives: nextest isolates
-      # each test in its own process, `cargo test` shares one. The popup
+      # each test in its own process, `cargo test` shares one (main and
+      # nightly only, see SCOOT_CI_ONE_PROCESS_TESTS). The popup
       # integration tests drive the real binary under headless compositors
       # they start themselves, so this job builds scoot first; and the
       # REQUIRE variables turn their skips into failures, so this job
@@ -2560,7 +2595,7 @@ jobs:
           # compositor.
           cargo build -p scoot -p scootnotify -p scootbar
           cargo nextest run -p scootnotify --no-fail-fast
-          cargo test -p scootnotify
+          scripts/ci-cargo-test -p scootnotify
 
       # No C beyond what std links, as for scootbg: no `libc` crate in the
       # normal dependency tree (rustix on its `linux_raw` backend), and no
@@ -2628,7 +2663,7 @@ jobs:
 
       - name: Save the cargo cache
         # Same condition as the Linux job's save; see the comment there.
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'schedule' }}
         uses: actions/cache/save@v6
         with:
           path: |
@@ -2687,7 +2722,8 @@ jobs:
         run: cargo clippy -p scoot-globalshortcuts-portal --all-targets -- -D warnings
 
       # Both runners, for the reason the Linux job gives: nextest isolates
-      # each test in its own process, `cargo test` shares one. The bus
+      # each test in its own process, `cargo test` shares one (main and
+      # nightly only, see SCOOT_CI_ONE_PROCESS_TESTS). The bus
       # integration test starts a private `dbus-daemon` and drives the
       # real backend binary; without one it would skip quietly.
       - name: cargo nextest and cargo test
@@ -2702,7 +2738,7 @@ jobs:
           test -x "$dbus/bin/dbus-daemon"
           export PATH="$dbus/bin:$PATH"
           cargo nextest run -p scoot-globalshortcuts-portal --no-fail-fast
-          cargo test -p scoot-globalshortcuts-portal
+          scripts/ci-cargo-test -p scoot-globalshortcuts-portal
 
       # No C beyond what std links, as for scootnotify: no `libc` crate in the
       # normal dependency tree (rustix on its `linux_raw` backend), and no
@@ -2730,7 +2766,7 @@ jobs:
 
       - name: Save the cargo cache
         # Same condition as the Linux job's save; see the comment there.
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'schedule' }}
         uses: actions/cache/save@v6
         with:
           path: |

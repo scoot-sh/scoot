@@ -252,10 +252,13 @@ without one; `SCOOTBG_REQUIRE_SCOOT=1` makes that a failure), `cargo clippy
 **nextest is the runner to lean on** (user, 2026-09-19). It is the stricter
 of the two and it guards the more important property — see below. `cargo
 test -p scoot` is no longer a required per-change step; it stays the
-fallback for a machine without nextest, and it is what CI runs
+fallback for a machine without nextest, and CI still runs it
 (`.github/workflows/ci.yml`, which says in as many words that it is not a
 duplicate of the nextest step) so the coverage nextest structurally cannot
-provide is not simply dropped.
+provide is not simply dropped. CI runs nextest on every PR, and `cargo
+test` only on pushes to main, a nightly schedule and manual dispatches
+(`scripts/ci-cargo-test`): it was 3.7-7.5 min of each Linux compositor
+job, the PR's critical path.
 
 Why nextest is the one to keep: it runs each test in its own process, which
 is how a test that only passed because it shared
@@ -284,8 +287,12 @@ usually a *test-quality* bug.
 **What leaning on nextest gives up, and how you would notice.** With every
 test in its own process, a test that breaks when it shares one is invisible
 locally. The tell is `cargo test` failing while `nextest` passes — which is
-what CI should run `cargo test` for, and why a contributor reporting
-exactly that shape is reporting a real bug rather than a flake. The standing deeper fix
+what CI runs `cargo test` for, and why a contributor reporting
+exactly that shape is reporting a real bug rather than a flake. Since CI
+takes that pass only after merge, the tell shows up as a red main or
+nightly run on a commit whose PR was green: fix it as a bug in what
+landed, not as a flake (a local `cargo test` on the PR branch reproduces
+it before merge, when a change touches shared process state). The standing deeper fix
 is to remove the root cause: tests that compare serials relatively instead
 of asserting absolute values would not care which runner ran them, and then
 one runner would genuinely suffice.

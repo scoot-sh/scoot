@@ -3,7 +3,8 @@
 `ci.yml` gates every PR by path (`changes` job); a docs-only push runs
 nothing. The heavy jobs overlap instead of queueing behind one another:
 
-- `linux` (default features: build, clippy, nextest, `cargo test`, smoke)
+- `linux` (default features: build, clippy, nextest, `cargo test` off
+  PRs, smoke)
   is the compositor gate. It does no nix evaluation of its own.
 - `nix-check` evaluates the flake once (`nix fmt`, `nix flake check`,
   `nix flake show --all-systems`) in parallel with `linux`. It replaced
@@ -38,6 +39,18 @@ nothing. The heavy jobs overlap instead of queueing behind one another:
   dependent fails the run, so the filters cannot rot silently. Fail open
   (unknown path runs everything, including `portal`) stays.
 
+PRs run nextest only. The one-process `cargo test` pass
+(`scripts/ci-cargo-test`, gated by `SCOOT_CI_ONE_PROCESS_TESTS`) runs on
+pushes to main, a nightly schedule (04:23 UTC, everything, on main) and
+manual dispatches. It was 3.7-7.5 min of each of `linux`,
+`linux-xwayland` and `linux-minimal` (runs 46428968397, 46510554541,
+46517117096), the PR critical path. The cost: a test that only breaks
+when it shares a process now fails on main after the merge, not on the
+PR.
+
 `concurrency.cancel-in-progress` applies to PR pushes only, never main.
-Cache saves happen on main only; PR runs restore and save nothing.
+The nightly run has its own concurrency group, so it cannot displace a
+push run waiting in main's.
+Cache saves happen on pushes to main and dispatches on main only; PR
+runs and the nightly restore and save nothing.
 `nix-build.yml` still owns the release builds, not per-PR CI.
