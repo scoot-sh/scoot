@@ -28,7 +28,8 @@ the headless backend (raw output in PR #1044):
 | same, `GDK_DISABLE=gl,vulkan`, 3 runs | 164–178 MiB | 0.37–0.45 s |
 | no Mesa at all (cairo), 6 runs | 99–201 MiB | 0.32–0.47 s |
 
-`GSK_RENDERER=cairo` does not help: the cost is GDK loading Mesa and LLVM, not the renderer.
+`GSK_RENDERER=cairo` barely helps: RSS 414–489 MiB against 488–537, though the first frame
+roughly halves. Most of the cost is GDK loading Mesa and LLVM, not the renderer.
 `GDK_DISABLE=gl,vulkan` keeps GDK off Mesa entirely.
 
 ## What to do
@@ -39,8 +40,9 @@ NixOS module (the greetd command, or a wrapper around `regreet`). Pin:
 - how "no GPU" is decided. A build-time option, defaulting off and documented, is the simple
   shape. A runtime check (no render node under `/dev/dri`) in a wrapper script is the automatic
   one. Either way, a machine with a GPU must keep GTK's GPU renderer;
-- that the variable reaches `regreet` and not only `cage` (cage needs no change: it already
-  picks pixman with no GPU);
+- that the variable reaches `regreet` and not only `cage`. cage picks pixman with no GPU on the
+  headless backend (measured); whether its DRM backend does the same on a GPU-less VM is
+  unverified, and is checked on the dev VM here;
 - a NixOS module test asserting the environment, and RSS re-measured on the dev VM with no GPU.
 
 ## Not in this ticket

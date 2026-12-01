@@ -202,8 +202,9 @@ password frame must be built by hand anyway ([Security](#security-model)).
   When a failed session is being configured, it takes the session out first and then tells its
   worker to stop. That worker has already exited, so the reply is `error` ("unable to send
   message: Connection refused"), but the session is cleared all the same (seen against a real
-  greetd 0.10.3 in `greet-prototype`). **A `cancel_session` error is never answered with
-  another cancel**, or the client loops.
+  greetd 0.10.3 in `greet-prototype`). **A `cancel_session` error is not answered with another
+  cancel**: that would be redundant, since the session is already cleared, and a second cancel
+  finds nothing configuring and returns `Ok` (`context.rs:226`).
 - greetd's own agreety sends `CancelSession` after every `Error` (`agreety/src/main.rs:113-117`).
 
 So the client **sends `cancel_session` after every `error` response, and before every
@@ -799,9 +800,9 @@ These are also listed in [shell-apps.md](shell-apps.md#decisions-needed) items 2
 |---|---|---|
 | [`scootgreet`](../../docs/scootbar/backlog/scootgreet.md) (epic) | daily-drive, computer use (scriptable VM login) | its children |
 | [`greet-baseline`](../../docs/scootbar/backlog/greet-baseline.md): measure ReGreet + cage (RSS, first frame, the marginal closure over the profile); verify cage's GPU-free path and tty2's getty | daily-drive | none: start now |
-| [`greet-prototype`](../../docs/scootbar/backlog/greet-prototype.md): the go/no-go gate, out of the workspace, against a real greetd | daily-drive | `greet-baseline`, `scootui-keyboard-spike`, the go-ahead |
-| [`greet-headless-login`](../../docs/scootbar/backlog/greet-headless-login.md): the greetd client, the cancel discipline and `scootgreet login`, with no UI (a candidate early ticket for computer use) | computer use | the go-ahead |
-| [`greet-greetd-client`](../../docs/scootbar/backlog/greet-greetd-client.md): the supervisor and its wrapper, the fallback, the locked secret path | daily-drive | `greet-headless-login`, the GO verdict in `greet-prototype`, `scootui-extract-draw` |
+| [`greet-prototype`](../../docs/scootbar/backlog/greet-prototype.md): the go/no-go gate, out of the workspace, against a real greetd | daily-drive | `greet-baseline` |
+| [`greet-headless-login`](../../docs/scootbar/backlog/greet-headless-login.md): the greetd client, the cancel discipline and `scootgreet login`, with no UI (a candidate early ticket for computer use) | computer use | none |
+| [`greet-greetd-client`](../../docs/scootbar/backlog/greet-greetd-client.md): the supervisor and its wrapper, the fallback, the locked secret path | daily-drive | `greet-headless-login` |
 | [`greet-ui`](../../docs/scootbar/backlog/greet-ui.md): the screen, entry, focus chain, layout and Caps Lock, built-in defaults | daily-drive | `greet-greetd-client`, `scootui-entry-and-list`, `scootui-surfaces-on-demand` |
 | [`greet-users-sessions`](../../docs/scootbar/backlog/greet-users-sessions.md): `/etc/passwd`, avatars, sessions through a new `scoot-xdg` crate, remembered state | daily-drive | `greet-ui`, `launch-desktop-index` |
 | [`greet-power`](../../docs/scootbar/backlog/greet-power.md): logind power with `Can*` gating | daily-drive | `greet-ui`, `scoot-dbus-extract` |

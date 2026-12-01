@@ -805,8 +805,12 @@ Only the items that are the maintainer's call are asked. The rest are recorded a
    The repo's own call sites are pinned to the supported set, and the opt-in period is when a
    user's personal scripts surface. The alternative is warn-and-ignore for flags that take no
    value.
-9. **(d) scootlock or scootgreet first** (they share the widget set). *Recommend:* decide on
-   `greet-baseline`'s number, not now.
+9. **(d) scootlock or scootgreet first** (they share the widget set). **Settled 2026-12-01:
+   both, in parallel.** The maintainer directed that scootgreet be built through
+   `greet-default-flip`, which overrides the rule below for scootgreet. The lock screen's auth
+   components are being built in another session (PRs #1040 and #1041), and scootgreet
+   composes the same components. The rule and its measured inputs stay as the record of why
+   the written gate said no ([greet-prototype](../../docs/scootbar/backlog/greet-prototype.md)).
    - Measured by `greet-baseline` (2026-12-01): ReGreet adds 624.6 MiB beyond cage at the package
      level, but only **11.3 MiB over the installed desktop profile** (the `regreet` package
      alone), and the whole system shrinks by 30.6 MiB net without it.
@@ -814,7 +818,8 @@ Only the items that are the maintainer's call are asked. The rest are recorded a
      day.
    - The rule: **scootgreet first** if its marginal saving over the installed profile is at least
      about 300 MiB, or if the scoot-iso image is still over its size cap. That is the
-     `greet-prototype` go condition. **Otherwise scootlock first**, or neither.
+     `greet-prototype` go condition. **Otherwise scootlock first**, or neither. (Overridden
+     for scootgreet by the 2026-12-01 direction above.)
    - The computer-use half of the greeter, a headless login, does not wait on either: it is
      [`greet-headless-login`](../../docs/scootbar/backlog/greet-headless-login.md), a candidate
      early ticket.

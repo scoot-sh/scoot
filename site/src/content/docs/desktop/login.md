@@ -62,6 +62,15 @@ greeter's list instead of merging with it, so keep `"greeter"` in
 your list to keep the fix. With the greeter off, logind is left
 exactly as nixpkgs ships it.
 
+> **Symptom:** the login screen shows "You are required to change
+> your password immediately" and then refuses the right password.
+>
+> The password has expired, and greetd cannot change one, whichever
+> greeter runs. Switch to another console with `Ctrl+Alt+F2`, log in
+> there (the console asks for the new password), or run `passwd` once
+> logged in. Then switch back with `Ctrl+Alt+F1` and log in with the
+> new password.
+
 ## Without a greeter (TTY autologin)
 
 No login screen: the console logs itself in and the shell profile

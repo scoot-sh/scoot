@@ -72,8 +72,9 @@ Part (a) in detail:
   at most 38 MiB against 582 MB over would not bring it under. scoot-iso is a private repository
   that this run could not read, so this rests on the in-repo record.
 
-By [shell-apps.md Decisions needed 9](../../../dev/design/shell-apps.md#decisions-needed), that
-makes it scootlock first, or neither. `greet-headless-login` does not depend on this verdict.
+On its own, part (a) would make it scootlock first, or neither, by the rule in
+[shell-apps.md Decisions needed 9](../../../dev/design/shell-apps.md#decisions-needed). That is
+part (a)'s result only: the maintainer's direction in part (b) overrides it, and both proceed. `greet-headless-login` does not depend on this verdict.
 
 ### Rows, against a real greetd 0.10.3
 
@@ -101,7 +102,9 @@ design's `scootgreet-greeter` and `scootgreet-fallback` scripts. Transcripts are
 `Context::cancel` takes the `configuring` session first and then tells its worker to stop
 (`context.rs:224-230`). After a failure the worker has already exited, so the reply is `error`
 ("unable to send message: Connection refused"). The next `cancel_session` or `create_session`
-works. A client must not answer a `cancel_session` error with another cancel, or it loops.
+works. Answering a `cancel_session` error with another cancel is redundant: the session is
+already cleared, so the second cancel finds nothing configuring and returns `Ok`
+(`context.rs:226`).
 
 ## Resolving this gate
 
