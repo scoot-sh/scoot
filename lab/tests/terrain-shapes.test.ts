@@ -12,7 +12,8 @@ import { resolve } from "node:path"
 import { COST } from "../src/wallpaper/cost"
 import { derivePalette } from "../src/wallpaper/palette"
 import { defaultGeometry, renderSpec } from "../src/wallpaper/render"
-import { describeCatalog, rasterCost, sceneJsonSchema, specHash, validateSpec } from "../src/wallpaper/spec"
+import { describeCatalog, legacySpecFile, rasterCost, sceneJsonSchema, validateSpec } from "../src/wallpaper/spec"
+import { legacySceneHash } from "../src/wallpaper/grain"
 import { jobKey, type TerrainJob } from "../src/wallpaper/gl/jobs"
 import { terrainOverdraw, terrainSteepness } from "../src/wallpaper/gl/prims"
 import { duneProfile, REPOSE, SHAPE_KEYS, SHAPE_PARAMS, SHAPES, shapeHeight, shapeNoiseEvals, slipShare, smoothMin, terrace } from "../src/wallpaper/gl/shapes"
@@ -39,8 +40,10 @@ describe("terrain3d shapes: mountains are untouched", () => {
     for (const [name, hash, key, positions, shadow] of pins) {
       const job = sceneJob(name)
       const m = terrainMesh(job)
-      expect(specHash(JSON.parse(scene(name))), name).toBe(hash)
-      expect(jobKey(job), name).toBe(key)
+      // Pinned as the order-sensitive hashes of then (spec.ts legacySpecFile,
+      // grain.ts legacySceneHash); specHash and jobKey sort keys now.
+      expect(legacySpecFile(JSON.parse(scene(name))), name).toBe(`wallpaper-${hash}.webp`)
+      expect(`${job.kind}-${job.w}x${job.h}-${legacySceneHash(job)}`, name).toBe(key)
       expect(sha(m.positions), name).toBe(positions)
       expect(m.shadow ? sha(m.shadow) : null, name).toBe(shadow)
     }

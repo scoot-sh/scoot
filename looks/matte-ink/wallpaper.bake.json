@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "scene": "looks/matte-ink/wallpaper.scene.json",
+  "specHash": "f80c93f8",
+  "look": "matte-ink",
+  "palette": "c07b68d5",
+  "size": [
+    2560,
+    1440
+  ],
+  "source": {
+    "svg": "b3bcd083c76d47a9",
+    "raster": "bb789faab296bae7",
+    "gl": null,
+    "three": null
+  },
+  "webp": {
+    "sha256": "705ea86075ac1426084a513e5f5876840f8a0f6720dd3c500f74c67852cad741",
+    "bytes": 304730
+  },
+  "gl": [],
+  "toolchain": {
+    "chromium": "158.0.8127.88",
+    "webgl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+    "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "vendor": "Google Inc. (Google)",
+    "maxSamples": 4,
+    "args": [
+      "--use-angle=swiftshader",
+      "--enable-unsafe-swiftshader",
+      "--disable-accelerated-2d-canvas"
+    ],
+    "cpu": {
+      "relevant": [
+        "avx",
+        "avx2",
+        "avx512_bf16",
+        "avx512_bitalg",
+        "avx512_fp16",
+        "avx512_vbmi2",
+        "avx512_vnni",
+        "avx512_vpopcntdq",
+        "avx512bw",
+        "avx512cd",
+        "avx512dq",
+        "avx512f",
+        "avx512ifma",
+        "avx512vbmi",
+        "avx512vl",
+        "avx_vnni",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "pni",
+        "sse",
+        "sse2",
+        "sse4_1",
+        "sse4_2",
+        "ssse3"
+      ],
+      "all": "c339bde104692497"
+    }
+  },
+  "bakeMs": 449
+}

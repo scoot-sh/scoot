@@ -38,18 +38,18 @@ CASE_BODY = M.group(1)
 
 JOBS = ["scoot", "macos", "scootbg", "scootbar", "scootlaunch",
         "scootnotify", "portal", "look", "backlog", "release_config",
-        "docs_site", "session", "lab"]
+        "docs_site", "session", "lab", "lab_gl"]
 
 
 def classify(paths):
     script = (
         "scoot=false; macos=false; scootbg=false; scootbar=false; "
         "scootlaunch=false; scootnotify=false; portal=false; look=false; "
-        "backlog=false; release_config=false; docs_site=false; session=false; lab=false;\n"
+        "backlog=false; release_config=false; docs_site=false; session=false; lab=false; lab_gl=false;\n"
     )
     for p in paths:
         script += f'path={p!r}\n' + CASE_BODY + "\n"
-    script += 'echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify portal=$portal look=$look backlog=$backlog release_config=$release_config docs_site=$docs_site session=$session lab=$lab"\n'
+    script += 'echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify portal=$portal look=$look backlog=$backlog release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl"\n'
     out = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     last = [l for l in out.stdout.splitlines() if "=" in l][-1]
@@ -113,9 +113,26 @@ CASES = {
     # desktops from docs/examples/*/{scoot.toml,bar.toml,foot.ini,
     # launch.toml,notify.toml})
     "lab/src/state.ts": {"lab"},
-    "lab/package.json": {"lab"},
+    "lab/package.json": {"lab", "lab_gl"},
     "lab/README.md": set(),
     "looks/hearth/look.toml": {"scoot", "look", "scootbg", "lab"},
+    # what decides a baked wallpaper's pixels: the lab job and the GL
+    # determinism job (lab-gl)
+    "lab/src/wallpaper/gl/terrain.ts": {"lab", "lab_gl"},
+    "lab/src/wallpaper/prims.ts": {"lab", "lab_gl"},
+    "lab/src/scenes/silk.scene.json": {"lab", "lab_gl"},
+    "lab/src/tokens/color.ts": {"lab", "lab_gl"},
+    "lab/src/tokens/delta-e.ts": {"lab", "lab_gl"},
+    "lab/scripts/bake.cjs": {"lab", "lab_gl"},
+    "lab/scripts/wallpapers.cjs": {"lab", "lab_gl"},
+    "lab/scripts/gl-determinism.cjs": {"lab", "lab_gl"},
+    "lab/scripts/verify-bakes.cjs": {"lab", "lab_gl"},
+    "lab/scripts/manifest.cjs": {"lab", "lab_gl"},
+    "lab/pnpm-lock.yaml": {"lab", "lab_gl"},
+    "looks/hearth/wallpaper.webp": {"scoot", "look", "scootbg", "scootnotify", "lab", "lab_gl"},
+    "looks/hearth/wallpaper.scene.json": {"scoot", "look", "scootbg", "scootnotify", "lab", "lab_gl"},
+    "looks/hearth/wallpaper.bake.json": {"scoot", "look", "scootbg", "scootnotify", "lab", "lab_gl"},
+    "flake.lock": {"lab", "lab_gl"},
     "docs/examples/hearth/regreet.css": {"docs_site", "lab"},
     # generated leaves pinned by lab/scripts/look-leaves.py --check
     "docs/examples/hearth/helix/config.toml": {"lab"},
@@ -135,10 +152,19 @@ NOT_RUN = {
     "docs/examples/hearth/README.md": {"scoot", "lab"},
     "docs/examples/hearth/launch.toml": {"scoot"},
     "docs/examples/hearth/helix/config.toml": {"scoot"},
-    # the lab runs its own job only, never the catch-all
+    # the lab runs its own job only, never the catch-all, and the GL
+    # determinism job only for what decides a wallpaper's pixels
     "lab/src/state.ts": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
                          "scootnotify", "portal", "look", "backlog",
-                         "release_config", "docs_site", "session"},
+                         "release_config", "docs_site", "session", "lab_gl"},
+    "lab/src/wallpaper/gl/terrain.ts": {"scoot", "macos", "scootbg", "scootbar",
+                                        "scootlaunch", "scootnotify", "portal", "look",
+                                        "backlog", "release_config", "docs_site", "session"},
+    "lab/scripts/raster-fuzz.cjs": {"lab_gl"},
+    "lab/README.md": {"lab_gl"},
+    "lab/src/wallpaper/README.md": {"lab_gl"},
+    "looks/hearth/look.toml": {"lab_gl"},
+    "looks/hearth/apps/foot.ini": {"lab_gl"},
 }
 
 

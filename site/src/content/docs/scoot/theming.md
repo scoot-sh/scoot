@@ -71,15 +71,20 @@ The side is the `composition` field of the look's `wallpaper.scene.json`:
 The `focus` anchor resolves to the middle of that third. scoot loads only
 the WebP, so a changed scene takes effect once it is baked again, in the
 [design lab](https://github.com/scoot-sh/scoot/tree/main/lab) or from a
-checkout of the repository. The bake needs Node 22.18 or later and
-Playwright (`playwright` or `playwright-core`) where `NODE_PATH` finds it;
-set `CHROME` to a Chromium binary when Playwright's own browser is not
-installed. It writes `looks/NAME/wallpaper.webp` at 2560x1440:
+checkout of the repository. The bake needs Node 22.18 or later and a
+Chromium with WebGL on SwiftShader, named by `CHROME`; `pnpm install`
+brings the Playwright driver. The pinned Chromium is the flake's
+(`nix build --inputs-from . nixpkgs#chromium`), and the bake refuses to
+run on a browser without WebGL2 on SwiftShader or a `CHROME` that is not
+an executable. It writes
+`looks/NAME/wallpaper.webp` at 2560x1440 and its bake manifest,
+`wallpaper.bake.json`, beside it; commit both:
 
 ```sh
 cd lab
 pnpm install
-NODE_PATH=/path/to/node_modules CHROME=/path/to/chromium node scripts/wallpapers.cjs NAME
+chromium=$(nix build --inputs-from .. nixpkgs#chromium --no-link --print-out-paths) &&
+  CHROME=$chromium/bin/chromium node scripts/wallpapers.cjs NAME
 ```
 
 The [lab README](https://github.com/scoot-sh/scoot/tree/main/lab#scoot-design-lab)

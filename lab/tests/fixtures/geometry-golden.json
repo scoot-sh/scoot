@@ -1,0 +1,276 @@
+{
+  "fixed base": {
+    "vertices": 9409,
+    "positions": "742e8eb8c84c7a8343f6e821f477d74ac5b7c2e7e968bbf9c17a06bc3c4bcc59",
+    "indices": "05fa40e1e72c21ca46054c5ed23b985ce2f868d379fc9bc0d10b5fe8dc9d69eb",
+    "normals": "8f741c07f4a57b9820ade3fbd6b3c30be0260b6a2b2e23d2193e9c70792c0606",
+    "top": "000000c064141940",
+    "shadow": null,
+    "pitch": "3d89a8f339decc3f",
+    "halfHfov": "4467f1bbf8e4e73f"
+  },
+  "fixed rolling (ridged 0)": {
+    "vertices": 9409,
+    "positions": "f4c461760ba340564db211f8259d55d36439f70d1824f35c40c34489121f6a21",
+    "indices": "05fa40e1e72c21ca46054c5ed23b985ce2f868d379fc9bc0d10b5fe8dc9d69eb",
+    "normals": "12f3a673e05354c43f9864389d3ed52e398d9f12c6d63a6c1be8c7c4613fd74d",
+    "top": "00000080aaac1640",
+    "shadow": null,
+    "pitch": "3d89a8f339decc3f",
+    "halfHfov": "4467f1bbf8e4e73f"
+  },
+  "fixed sharp (ridged 1, valley 1)": {
+    "vertices": 9409,
+    "positions": "b95ca4b2b2c8378215de2d10d897e3a9bbc1f977016c7d91d2828d1fd0b60be7",
+    "indices": "05fa40e1e72c21ca46054c5ed23b985ce2f868d379fc9bc0d10b5fe8dc9d69eb",
+    "normals": "202151b64727443209001841a010f842d321afec3de16ce17905143d3f067599",
+    "top": "00000040764b2040",
+    "shadow": null,
+    "pitch": "3d89a8f339decc3f",
+    "halfHfov": "4467f1bbf8e4e73f"
+  },
+  "fixed no plains, no valley": {
+    "vertices": 9409,
+    "positions": "bad111fb0091ca137543a4e985c7974e4b39f2540613bbe1a8c6e815c426b9be",
+    "indices": "05fa40e1e72c21ca46054c5ed23b985ce2f868d379fc9bc0d10b5fe8dc9d69eb",
+    "normals": "34932e18a5beabbe0cd7b7daa5bb21efcfe58affeb26112432bfda63e54ff1b0",
+    "top": "00000020084b1a40",
+    "shadow": null,
+    "pitch": "3d89a8f339decc3f",
+    "halfHfov": "4467f1bbf8e4e73f"
+  },
+  "fixed steep (amp 40, scale 2)": {
+    "vertices": 9409,
+    "positions": "1ee3f805e48e324b78f61c020b5e696b8f44a387ceb003ab203f08f493a55465",
+    "indices": "05fa40e1e72c21ca46054c5ed23b985ce2f868d379fc9bc0d10b5fe8dc9d69eb",
+    "normals": "0c49ef5ab5895a6aa0c5e9f9f365c66e9176d01e146214959d1ff4599bb7348d",
+    "top": "000000e059553b40",
+    "shadow": null,
+    "pitch": "3d89a8f339decc3f",
+    "halfHfov": "4467f1bbf8e4e73f"
+  },
+  "fixed flat (amp 0)": {
+    "vertices": 9409,
+    "positions": "76133205edfc6e6dbf28a99e2117edc3c622c95d3300948b22335980d8ccbeb8",
+    "indices": "05fa40e1e72c21ca46054c5ed23b985ce2f868d379fc9bc0d10b5fe8dc9d69eb",
+    "normals": "9a0ac3c5063f157f4a6aaef6e3001278003d1e40e9695d4bae5c51f751fdd796",
+    "top": "0000000000000000",
+    "shadow": null,
+    "pitch": "3d89a8f339decc3f",
+    "halfHfov": "4467f1bbf8e4e73f"
+  },
+  "fixed coarse (detail 32, octaves 1)": {
+    "vertices": 1089,
+    "positions": "b20c5e6430a3b9f18596ac85c301dc2a4ca43a3c3dd1a9e929fa0f0a1e960474",
+    "indices": "a4f73311dd1b6109e07ca253c677fdeda07da744de8c183bcec208d8622515c7",
+    "normals": "85571edc3f7ba273024045735ab3e26bfca1d3f8ea0cd2a3000c0e549d78d9e2",
+    "top": "00000000eca01f40",
+    "shadow": null,
+    "pitch": "3d89a8f339decc3f",
+    "halfHfov": "4467f1bbf8e4e73f"
+  },
+  "fixed fine (detail 400, octaves 8)": {
+    "vertices": 160801,
+    "positions": "e7bbd89d3dd47c16d0bc6ef1103b3bd184ee40be81e9489b0038321c58e80fea",
+    "indices": "fc587f1fd71e3e46f6a652e2b6438b17c8e67fdfad760da54c24b7ed16b419ed",
+    "normals": "5d7bf257f2f5fa74bfeb3e78f545e6670636baac50f88bc9b16b41b52cc27db3",
+    "top": "0000006038211a40",
+    "shadow": null,
+    "pitch": "3d89a8f339decc3f",
+    "halfHfov": "4467f1bbf8e4e73f"
+  },
+  "fixed wide and deep (21:9, fov 100, depth 200)": {
+    "vertices": 9409,
+    "positions": "9b14812d82d676b75df85539a72d4aa84f90bf8b5ee94c1e8b85959e97fde997",
+    "indices": "05fa40e1e72c21ca46054c5ed23b985ce2f868d379fc9bc0d10b5fe8dc9d69eb",
+    "normals": "4679edba016b5c767001e7f8d3741e1e6abf6db6706deac00155b970125b5f30",
+    "top": "00000000e99a1840",
+    "shadow": null,
+    "pitch": "bfdd9d1e28fbdf3f",
+    "halfHfov": "ae4c7b47fc9bf33f"
+  },
+  "fixed narrow (fov 20, depth 10, valley at the left edge)": {
+    "vertices": 9409,
+    "positions": "48e3fd89f99133eeda75a6b19b8ed7f8ae75f483e20a25489c0e60c168383dc5",
+    "indices": "05fa40e1e72c21ca46054c5ed23b985ce2f868d379fc9bc0d10b5fe8dc9d69eb",
+    "normals": "f0142205af773bcd5b791e9debb6ea73ace4006c009cf033dff5c1361dde9689",
+    "top": "000000e0c4651340",
+    "shadow": null,
+    "pitch": "8759744ee1dab33f",
+    "halfHfov": "37db586bf170d33f"
+  },
+  "fixed largest seed": {
+    "vertices": 9409,
+    "positions": "74ee265dc559ce870b58a66a8fb115a0ae9ecb13ce3aa49098e234715c075530",
+    "indices": "05fa40e1e72c21ca46054c5ed23b985ce2f868d379fc9bc0d10b5fe8dc9d69eb",
+    "normals": "1c150c779a69721e8d38d177ddd3f39c5d164ebd88d69bd3b048fa90b170dc92",
+    "top": "000000e065641940",
+    "shadow": null,
+    "pitch": "3d89a8f339decc3f",
+    "halfHfov": "4467f1bbf8e4e73f"
+  },
+  "scene alpenglow layer-job 0 1920x1080": {
+    "vertices": 68121,
+    "positions": "1e8cff54c465447c28e8dec01a812243045b02f1cb825b579bb31a3c2a68aab4",
+    "indices": "ff14619487be251d4d057a0d5b56d81a58709126f7a4b7c399764f69518f05fe",
+    "normals": "06f1a4fcfa018005f79835bc1772694f8c7d521eb970969b760ae764e5805a02",
+    "top": "000000c0f3342240",
+    "shadow": "0f603d3d1e01ff2e52f1b598afe9b46b918c5374381f52a5999a2d5263c3868d",
+    "pitch": "a5e902dad286c23f",
+    "halfHfov": "4467f1bbf8e4e73f"
+  },
+  "scene alpenglow layer-job 0 2560x1440": {
+    "vertices": 68121,
+    "positions": "1e8cff54c465447c28e8dec01a812243045b02f1cb825b579bb31a3c2a68aab4",
+    "indices": "ff14619487be251d4d057a0d5b56d81a58709126f7a4b7c399764f69518f05fe",
+    "normals": "06f1a4fcfa018005f79835bc1772694f8c7d521eb970969b760ae764e5805a02",
+    "top": "000000c0f3342240",
+    "shadow": "0f603d3d1e01ff2e52f1b598afe9b46b918c5374381f52a5999a2d5263c3868d",
+    "pitch": "a5e902dad286c23f",
+    "halfHfov": "4467f1bbf8e4e73f"
+  },
+  "scene dune-sea layer-job 0 1920x1080": {
+    "vertices": 68121,
+    "positions": "320e217fac2a5f54f0d83e4d1f4cac0015ddf07e4dfb249bd201d27b61ec6712",
+    "indices": "ff14619487be251d4d057a0d5b56d81a58709126f7a4b7c399764f69518f05fe",
+    "normals": "ea14f130d879442a1a456ce03544c8e2e963b50f23fe694c2dfed0cc162c89a9",
+    "top": "00000080ccafff3f",
+    "shadow": "f0b84898ce37b309742b71afec6ca634963c3aec4d677a922a268d03105ac9a2",
+    "pitch": "a5e902dad286c23f",
+    "halfHfov": "4467f1bbf8e4e73f"
+  },
+  "scene dune-sea layer-job 0 2560x1440": {
+    "vertices": 68121,
+    "positions": "320e217fac2a5f54f0d83e4d1f4cac0015ddf07e4dfb249bd201d27b61ec6712",
+    "indices": "ff14619487be251d4d057a0d5b56d81a58709126f7a4b7c399764f69518f05fe",
+    "normals": "ea14f130d879442a1a456ce03544c8e2e963b50f23fe694c2dfed0cc162c89a9",
+    "top": "00000080ccafff3f",
+    "shadow": "f0b84898ce37b309742b71afec6ca634963c3aec4d677a922a268d03105ac9a2",
+    "pitch": "a5e902dad286c23f",
+    "halfHfov": "4467f1bbf8e4e73f"
+  },
+  "scene ember-range layer-job 0 1920x1080": {
+    "vertices": 68121,
+    "positions": "18bca51809ecfce9c11f14efe8c2a7f6f0916eeab475613174f68f7d1752532f",
+    "indices": "ff14619487be251d4d057a0d5b56d81a58709126f7a4b7c399764f69518f05fe",
+    "normals": "944f9f90116c528336744b5f0a8cfa9c2fe4f28637176e9b6cd871b11b7ee624",
+    "top": "00000080c5522240",
+    "shadow": "b985563ed8d4971b2c3b0135d3961df35ba6dfd53314f21d5b0b3123d5752b24",
+    "pitch": "a5e902dad286c23f",
+    "halfHfov": "4467f1bbf8e4e73f"
+  },
+  "scene ember-range layer-job 0 2560x1440": {
+    "vertices": 68121,
+    "positions": "18bca51809ecfce9c11f14efe8c2a7f6f0916eeab475613174f68f7d1752532f",
+    "indices": "ff14619487be251d4d057a0d5b56d81a58709126f7a4b7c399764f69518f05fe",
+    "normals": "944f9f90116c528336744b5f0a8cfa9c2fe4f28637176e9b6cd871b11b7ee624",
+    "top": "00000080c5522240",
+    "shadow": "b985563ed8d4971b2c3b0135d3961df35ba6dfd53314f21d5b0b3123d5752b24",
+    "pitch": "a5e902dad286c23f",
+    "halfHfov": "4467f1bbf8e4e73f"
+  },
+  "scene gridline layer-job 0 1920x1080": {
+    "vertices": 58081,
+    "positions": "d48077a27da1f6f72346575b7485ec1775e70cea0149106a16b93aa82794f33b",
+    "indices": "22a4d72a34bb3db285bfd300f76aa74f1f50df9c160fcd916d29fee25d1c5b54",
+    "normals": "7982926dcdd674d8a917cb1ad0542e3bbaa981b1c040ea235f1fc9d29305766b",
+    "top": "0000000038022740",
+    "shadow": null,
+    "pitch": "fd06b99aae8eba3f",
+    "halfHfov": "4467f1bbf8e4e73f"
+  },
+  "scene gridline layer-job 0 2560x1440": {
+    "vertices": 58081,
+    "positions": "d48077a27da1f6f72346575b7485ec1775e70cea0149106a16b93aa82794f33b",
+    "indices": "22a4d72a34bb3db285bfd300f76aa74f1f50df9c160fcd916d29fee25d1c5b54",
+    "normals": "7982926dcdd674d8a917cb1ad0542e3bbaa981b1c040ea235f1fc9d29305766b",
+    "top": "0000000038022740",
+    "shadow": null,
+    "pitch": "fd06b99aae8eba3f",
+    "halfHfov": "4467f1bbf8e4e73f"
+  },
+  "scene mesa-dusk layer-job 0 1920x1080": {
+    "vertices": 73441,
+    "positions": "11b6319ca001bdc8354328ce416a293f5e5740a619513a82e7d8f1772559669e",
+    "indices": "b89bd45a7250dc9f0de36cba1b79ca9cd3ccababc7b58f5da09dd510f04a5008",
+    "normals": "d25722516bf136d8c3244e7c6137c786aa9b0d5a0e00f1efd870a4950a4319a2",
+    "top": "0000000000001840",
+    "shadow": "507f49b1dc82f413eafc91aa761b82668e901c57216eb02d9f4f696e2347296a",
+    "pitch": "a5e902dad286c23f",
+    "halfHfov": "4467f1bbf8e4e73f"
+  },
+  "scene mesa-dusk layer-job 0 2560x1440": {
+    "vertices": 73441,
+    "positions": "11b6319ca001bdc8354328ce416a293f5e5740a619513a82e7d8f1772559669e",
+    "indices": "b89bd45a7250dc9f0de36cba1b79ca9cd3ccababc7b58f5da09dd510f04a5008",
+    "normals": "d25722516bf136d8c3244e7c6137c786aa9b0d5a0e00f1efd870a4950a4319a2",
+    "top": "0000000000001840",
+    "shadow": "507f49b1dc82f413eafc91aa761b82668e901c57216eb02d9f4f696e2347296a",
+    "pitch": "a5e902dad286c23f",
+    "halfHfov": "4467f1bbf8e4e73f"
+  },
+  "scene night-desk layer-job 1 1920x1080": {
+    "vertices": 19136,
+    "position": "2dccfd37c608065294576622633cb972f83fe66c5025dbe9d7430fa89cb57399",
+    "normal": "a9d02f57522dbf76049e4ef3a1a8b25b61bdfb16bbadf62d025919810f492164",
+    "uv": "97a6d21d88610154078411a8e5496be48ffe5dc948a1612f6d9654adfbc5d989",
+    "color": "c0b2399ba0afcfb2c79742a40e496cf0080e5ad879c0884b7345a879542edfa8",
+    "color2": "25bde6ddef8ded5dfc5e1ebc3292ef9b2e4fdcd249310283ca4a9613614d4f10",
+    "info": "cabbf99e756158614357cc14415e571d18c775c25588aabd6b28d98a6ce95635",
+    "ao": "8c8b94681663d714921ee24a2deb38fe0c5127e44e55dfcb5856f39a6245cb15",
+    "index": "10e27b4d3c18073365aa392b94370ca2432a9d80571d900933f3bd643e30d380"
+  },
+  "scene night-desk layer-job 1 2560x1440": {
+    "vertices": 19136,
+    "position": "2dccfd37c608065294576622633cb972f83fe66c5025dbe9d7430fa89cb57399",
+    "normal": "a9d02f57522dbf76049e4ef3a1a8b25b61bdfb16bbadf62d025919810f492164",
+    "uv": "97a6d21d88610154078411a8e5496be48ffe5dc948a1612f6d9654adfbc5d989",
+    "color": "c0b2399ba0afcfb2c79742a40e496cf0080e5ad879c0884b7345a879542edfa8",
+    "color2": "25bde6ddef8ded5dfc5e1ebc3292ef9b2e4fdcd249310283ca4a9613614d4f10",
+    "info": "cabbf99e756158614357cc14415e571d18c775c25588aabd6b28d98a6ce95635",
+    "ao": "8c8b94681663d714921ee24a2deb38fe0c5127e44e55dfcb5856f39a6245cb15",
+    "index": "10e27b4d3c18073365aa392b94370ca2432a9d80571d900933f3bd643e30d380"
+  },
+  "scene side-b layer-job 0 1920x1080": {
+    "vertices": 20574,
+    "position": "739a9c2be8371fad19ddadfde917b05aaa751e49ec72f6e5aee0ce6da4185353",
+    "normal": "c26dcf6c1f631e0ec94a5223501e91450e1e623daa7fcac39c5d25bc0c299b48",
+    "uv": "1c8cc4e99a394c480b4d6996cef2b274e9172fb2d5d00726c1cdcf89edf0b214",
+    "color": "4c166be310f93f007c92b672b535c2ddad63b6e880267fa0acc20bb1977d5ba2",
+    "color2": "605653af0986be3e128f687eda00ee7e4d7dbb534fca2081962b3a70377b0774",
+    "info": "4cbe73cdacdcdea14e0a52040a9ddc090ad8c8d22f418484d4a95adc8ee6d8c5",
+    "ao": "33ac056c4c9fc6a1284e9c917d1bc652632fc0c6bf0ec13065e4370f23d44986",
+    "index": "4d329b7b90c3477c6a9112912dd1488ca39cd5d99d72e8c66354880cd5e96e58"
+  },
+  "scene side-b layer-job 0 2560x1440": {
+    "vertices": 20574,
+    "position": "739a9c2be8371fad19ddadfde917b05aaa751e49ec72f6e5aee0ce6da4185353",
+    "normal": "c26dcf6c1f631e0ec94a5223501e91450e1e623daa7fcac39c5d25bc0c299b48",
+    "uv": "1c8cc4e99a394c480b4d6996cef2b274e9172fb2d5d00726c1cdcf89edf0b214",
+    "color": "4c166be310f93f007c92b672b535c2ddad63b6e880267fa0acc20bb1977d5ba2",
+    "color2": "605653af0986be3e128f687eda00ee7e4d7dbb534fca2081962b3a70377b0774",
+    "info": "4cbe73cdacdcdea14e0a52040a9ddc090ad8c8d22f418484d4a95adc8ee6d8c5",
+    "ao": "33ac056c4c9fc6a1284e9c917d1bc652632fc0c6bf0ec13065e4370f23d44986",
+    "index": "4d329b7b90c3477c6a9112912dd1488ca39cd5d99d72e8c66354880cd5e96e58"
+  },
+  "scene snowfield layer-job 0 1920x1080": {
+    "vertices": 58081,
+    "positions": "6de91df31f573dbf2bc8dd20c97e37c62df610cc1670822910f6d7371d2da399",
+    "indices": "22a4d72a34bb3db285bfd300f76aa74f1f50df9c160fcd916d29fee25d1c5b54",
+    "normals": "b97111fb47cd5146b52df20f0fc8a9728ddb48509e8956b5547e4fccee9dc406",
+    "top": "000000a0dc091140",
+    "shadow": "3bc0015bdebd6ed8db2f9f19191708fe8d46b76aa635d1e0c9a6c8c28e52f480",
+    "pitch": "a5e902dad286c23f",
+    "halfHfov": "4467f1bbf8e4e73f"
+  },
+  "scene snowfield layer-job 0 2560x1440": {
+    "vertices": 58081,
+    "positions": "6de91df31f573dbf2bc8dd20c97e37c62df610cc1670822910f6d7371d2da399",
+    "indices": "22a4d72a34bb3db285bfd300f76aa74f1f50df9c160fcd916d29fee25d1c5b54",
+    "normals": "b97111fb47cd5146b52df20f0fc8a9728ddb48509e8956b5547e4fccee9dc406",
+    "top": "000000a0dc091140",
+    "shadow": "3bc0015bdebd6ed8db2f9f19191708fe8d46b76aa635d1e0c9a6c8c28e52f480",
+    "pitch": "a5e902dad286c23f",
+    "halfHfov": "4467f1bbf8e4e73f"
+  }
+}

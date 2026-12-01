@@ -242,6 +242,19 @@ jobs:
   #                                           launch.toml,notify.toml}
   #                                           (their desktops), so those set
   #                                           lab=true too. No always-run job.
+  #   lab/src/wallpaper/*, lab/src/scenes/*,
+  #   lab/src/tokens/{color,delta-e}.ts,
+  #   lab/scripts/{bake,wallpapers,gl-determinism,
+  #   verify-bakes,manifest}.cjs,
+  #   lab/package.json, lab/pnpm-lock.yaml,
+  #   looks/*/wallpaper.*                    -> lab_gl=true as well (lab-gl job:
+  #                                           gl-determinism.cjs and
+  #                                           verify-bakes.cjs under the
+  #                                           flake's pinned Chromium): what
+  #                                           decides a baked wallpaper's
+  #                                           pixels. flake.lock (the
+  #                                           Chromium pin) reaches the
+  #                                           catch-all, which runs it too.
   #   packaging/rpm/*                        -> nothing here: the Fedora and
   #                                           openSUSE container workflow
   #                                           (rpm.yml) owns those files,
@@ -313,6 +326,7 @@ jobs:
       docs-site: ${{ steps.classify.outputs.docs_site }}
       session: ${{ steps.classify.outputs.session }}
       lab: ${{ steps.classify.outputs.lab }}
+      lab-gl: ${{ steps.classify.outputs.lab_gl }}
     steps:
       # Depth 2: a pull_request run checks out the merge commit, whose first
       # parent is the base branch tip, so `HEAD^1..HEAD` is exactly the PR.
@@ -337,6 +351,7 @@ jobs:
           docs_site=true
           session=true
           lab=true
+          lab_gl=true
           if [ "$EVENT" = pull_request ] && changed=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$changed" ]; then
             printf 'Changed:\n%s\n' "$changed"
             scoot=false
@@ -352,6 +367,7 @@ jobs:
             docs_site=false
             session=false
             lab=false
+            lab_gl=false
             while IFS= read -r path; do
               case "$path" in
                 # Before `*.md`: the site's own pages are Markdown, and a
@@ -389,6 +405,13 @@ jobs:
                 lab/tests/fixtures/ring-tint-sweep.json)
                   look=true
                   lab=true ;;
+                # What decides a baked wallpaper's pixels: the renderer, the
+                # scene library, the bake scripts and the lab's lockfile
+                # (three.js, the bake's playwright-core). The lab job and the
+                # GL determinism job (lab-gl), which re-bakes them.
+                lab/src/wallpaper/* | lab/src/scenes/* | lab/src/tokens/color.ts | lab/src/tokens/delta-e.ts | lab/scripts/bake.cjs | lab/scripts/wallpapers.cjs | lab/scripts/gl-determinism.cjs | lab/scripts/verify-bakes.cjs | lab/scripts/manifest.cjs | lab/package.json | lab/pnpm-lock.yaml)
+                  lab=true
+                  lab_gl=true ;;
                 # The design lab (lab/): its own job, nothing else reads it.
                 lab/*)
                   lab=true ;;
@@ -639,6 +662,16 @@ jobs:
                 # scootnotify's accent test reads every look's palette
                 # (look/style/tests.rs: each app's tile reads in every
                 # shipped look).
+                # A shipped wallpaper, its scene or its bake manifest: all of
+                # the above, and the GL determinism job (lab-gl), which
+                # re-bakes it against the manifest.
+                looks/*/wallpaper.*)
+                  scoot=true
+                  look=true
+                  scootbg=true
+                  scootnotify=true
+                  lab=true
+                  lab_gl=true ;;
                 looks/*)
                   scoot=true
                   look=true
@@ -668,11 +701,12 @@ jobs:
                   release_config=true
                   docs_site=true
                   session=true
-                  lab=true ;;
+                  lab=true
+                  lab_gl=true ;;
               esac
             done <<<"$changed"
           fi
-          echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify portal=$portal look=$look backlog=$backlog release_config=$release_config docs_site=$docs_site session=$session lab=$lab"
+          echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify portal=$portal look=$look backlog=$backlog release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl"
           {
             echo "scoot=$scoot"
             echo "macos=$macos"
@@ -687,6 +721,7 @@ jobs:
             echo "docs_site=$docs_site"
             echo "session=$session"
             echo "lab=$lab"
+            echo "lab_gl=$lab_gl"
           } >>"$GITHUB_OUTPUT"
 
       - name: The classify filter's own tests (no silent rot)
@@ -1906,6 +1941,63 @@ jobs:
         env:
           SCOOT_LOOK_BIN: ${{ github.workspace }}/target/debug/scoot-look
         run: pnpm --dir lab parity
+
+  # The GL determinism job: the baked wallpapers' pixels under the bake's
+  # pinned toolchain (nixpkgs' Chromium from flake.lock, the lab's locked
+  # playwright-core and three.js; no `playwright install`). Two checks:
+  # lab/scripts/gl-determinism.cjs renders every library scene with a GL
+  # layer under two looks twice in one browser and once in a fresh one and
+  # needs the same bytes each time; lab/scripts/verify-bakes.cjs re-bakes
+  # every shipped look's wallpaper and holds it to its manifest
+  # (looks/<name>/wallpaper.bake.json): exact bytes under the manifest's
+  # toolchain, the perceptual gates under another (a runner's CPU usually
+  # differs from the machine that baked). Its own job rather than a step in
+  # `lab`: it needs no cargo build, so it runs beside that job instead of
+  # after it, and only when something that decides a wallpaper's pixels
+  # changes (lab_gl), not on every lab edit.
+  lab-gl:
+    name: Design lab GL determinism (lab/)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.lab-gl != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: DeterminateSystems/nix-installer-action@v23
+
+      - name: The pinned Chromium (the flake's nixpkgs)
+        id: chromium
+        run: |
+          out=$(nix build --inputs-from . nixpkgs#chromium --no-link --print-out-paths)
+          test -x "$out/bin/chromium"
+          echo "chrome=$out/bin/chromium" >>"$GITHUB_OUTPUT"
+
+      # The CPU decides which code paths SwiftShader, Skia and libwebp take,
+      # so it decides whether verify-bakes.cjs can hold this runner to exact
+      # bytes: say which one this run got.
+      - name: The runner's CPU
+        run: |
+          grep -m1 '^model name' /proc/cpuinfo
+          grep -m1 '^flags' /proc/cpuinfo
+          nproc
+
+      - name: pnpm install
+        shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}
+        run: pnpm --dir lab install --frozen-lockfile
+
+      - name: GL layers bake the same bytes every time
+        shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}
+        env:
+          CHROME: ${{ steps.chromium.outputs.chrome }}
+        run: node lab/scripts/gl-determinism.cjs
+
+      - name: Shipped wallpapers match their bake manifests
+        shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}
+        env:
+          CHROME: ${{ steps.chromium.outputs.chrome }}
+        run: node lab/scripts/verify-bakes.cjs
 
   # scootbar, the status bar (crates/scootbar): split into four parallel jobs
   # on the same `scootbar` gate, the same pattern #745 used for the

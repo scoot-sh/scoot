@@ -1,13 +1,14 @@
 // The wallpaper generator: the scene spec's schema and validator (hostile
 // input refused fast, never a throw), palette roles, the renderer, and a
 // round trip spec → render → look.toml export → import.
-import { readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import { CATALOG, CHARS_PER_ELEMENT } from "../src/wallpaper/catalog"
 import { derivePalette, ROLES } from "../src/wallpaper/palette"
 import { composition, defaultGeometry, focusSpan, RENDER_LIMITS, renderSpec } from "../src/wallpaper/render"
-import { describeCatalog, LIMITS, rasterCost, sceneJsonSchema, specFile, specHash, validateSpec } from "../src/wallpaper/spec"
+import { describeCatalog, legacySpecFile, LIMITS, rasterCost, sceneJsonSchema, specFile, specHash, validateSpec } from "../src/wallpaper/spec"
+import { canonicalJson } from "../src/wallpaper/grain"
 import { COST } from "../src/wallpaper/cost"
 import { bundleOf } from "../src/design"
 import { presetByName, PRESETS } from "../src/tokens/presets"
@@ -469,17 +470,60 @@ describe("renderer", () => {
     expect(specHash({ ...old, composition: "right" })).toBe(specHash(old))
     expect(specFile({ ...old, composition: "center" })).not.toBe(specFile(old))
   })
-  it("keeps afterglow's wallpaper file name from before composition existed, with or without an explicit right", () => {
+  it("names afterglow's wallpaper file the same with or without an explicit right, and still knows its name from before key order was canonical", () => {
     const shipped = JSON.parse(readFileSync(resolve(__dirname, "../../looks/afterglow/wallpaper.scene.json"), "utf8")) as Record<string, unknown>
     expect(shipped.composition).toBe("right")
     const bare = { ...shipped }
     delete bare.composition
-    // origin/main's name for this scene (before the field existed).
-    expect(specFile(bare)).toBe("wallpaper-6941e240.webp")
-    expect(specFile(shipped)).toBe("wallpaper-6941e240.webp")
-    expect(specHash(presetByName("afterglow")!.look.lab!["wallpaper-scene"])).toBe("6941e240")
+    expect(specFile(bare)).toBe("wallpaper-d90de9b2.webp")
+    expect(specFile(shipped)).toBe("wallpaper-d90de9b2.webp")
+    expect(specHash(presetByName("afterglow")!.look.lab!["wallpaper-scene"])).toBe("d90de9b2")
+    // The name a look saved before the hash ignored key order (origin/main's
+    // name since before composition existed): still this scene's own file.
+    expect(legacySpecFile(bare)).toBe("wallpaper-6941e240.webp")
+    expect(legacySpecFile(shipped)).toBe("wallpaper-6941e240.webp")
     // The normalized spec keeps the explicit field for export.
     expect(validateSpec(shipped).spec!.composition).toBe("right")
+  })
+  it("takes a look naming its scene's file by today's name or the name saved before key order was canonical as that scene's stand-in, and nothing else", async () => {
+    const { isStandIn } = await import("../src/scene/wallpaper")
+    const scene = validateSpec(JSON.parse(readFileSync(resolve(__dirname, "../../looks/afterglow/wallpaper.scene.json"), "utf8"))).spec!
+    const theme = (image: string | null, color: string | null = null) => ({ r: { wallpaper: { image, color } } }) as unknown as Parameters<typeof isStandIn>[0]
+    expect(isStandIn(theme("wallpaper-d90de9b2.webp"), scene)).toBe(true)
+    expect(isStandIn(theme("wallpaper-6941e240.webp"), scene)).toBe(true)
+    expect(isStandIn(theme("wallpaper-00000000.webp"), scene)).toBe(false)
+    expect(isStandIn(theme("wallpaper.webp"), scene)).toBe(false)
+    expect(isStandIn(theme(null), scene)).toBe(false)
+    expect(isStandIn(theme("wallpaper-d90de9b2.webp", "#000000"), scene)).toBe(false)
+    expect(isStandIn(theme("wallpaper-d90de9b2.webp"), null)).toBe(false)
+  })
+  it("hashes a scene the same whatever order its keys are written in, at every depth", () => {
+    const reverse = (v: unknown): unknown =>
+      Array.isArray(v) ? v.map(reverse) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, reverse(x)])) : v
+    const files = [
+      ...readdirSync(resolve(__dirname, "../../looks")).map((l) => resolve(__dirname, "../../looks", l, "wallpaper.scene.json")),
+      ...readdirSync(resolve(__dirname, "../src/scenes")).map((f) => resolve(__dirname, "../src/scenes", f)),
+    ].filter((f) => existsSync(f))
+    expect(files.length).toBeGreaterThan(8)
+    for (const f of files) {
+      const raw = JSON.parse(readFileSync(f, "utf8")) as Record<string, unknown>
+      const flipped = reverse(raw)
+      expect(JSON.stringify(flipped), f).not.toBe(JSON.stringify(raw))
+      expect(specHash(flipped), f).toBe(specHash(raw))
+      expect(specFile(flipped), f).toBe(specFile(raw))
+    }
+    // Pins and layer params written in another order: one scene.
+    const a = { version: 1, seed: 4, pin: { glow: "#ff8800", haze: "#112233" }, layers: [{ type: "sun", x: 0.7, r: 90 }] }
+    const b = { layers: [{ r: 90, x: 0.7, type: "sun" }], pin: { haze: "#112233", glow: "#ff8800" }, seed: 4, version: 1 }
+    expect(specHash(b)).toBe(specHash(a))
+    // Array order still counts: it is the layers' z-order.
+    expect(specHash({ ...a, layers: [{ type: "sky" }, { type: "sun" }] })).not.toBe(specHash({ ...a, layers: [{ type: "sun" }, { type: "sky" }] }))
+  })
+  it("canonicalJson sorts keys at every depth and otherwise writes what JSON.stringify writes", () => {
+    expect(canonicalJson({ b: 1, a: [{ d: 2, c: null }, undefined, Infinity], e: undefined, f: () => 0 })).toBe('{"a":[{"c":null,"d":2},null,null],"b":1}')
+    for (const v of [null, 0, -0, 1.5e-7, "x\n\"y", true, [], {}, [1, "2", [3]], { k: "ü" }]) expect(JSON.parse(canonicalJson(v))).toEqual(JSON.parse(JSON.stringify(v)))
+    expect(canonicalJson(undefined)).toBe("null")
+    expect(canonicalJson({ toJSON: () => ({ z: 1, y: 2 }) })).toBe('{"y":2,"z":1}')
   })
   it("re-themes: the same spec under two palettes differs only in color", () => {
     const spec = validateSpec(presetByName("hearth")!.look.lab!["wallpaper-scene"]).spec!

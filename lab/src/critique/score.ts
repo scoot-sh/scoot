@@ -13,6 +13,7 @@
 // reads by hue, not lightness). Palette drift, scored against roles and
 // role mixes, is at most 2.8 across all 26 cases.
 
+import { bandStats } from "../wallpaper/perceptual"
 import type { Rect } from "../scene/layout"
 import type { LayoutName } from "../scene/visibility"
 import { dominantColors, paletteDrift, type Drift } from "./kmeans"
@@ -80,25 +81,11 @@ export interface ImageMetrics {
  * mean color over the top `rows` rows. Calm under 0.05.
  */
 export function barBand(px: Pixels, rows: number): { stdev: number; calm: boolean; mean: string } | null {
-  const n = Math.min(px.h, Math.max(1, Math.round(rows))) * px.w
-  if (!readable(px) || !(n > 0)) return null
-  const d = px.data
-  let sum = 0
-  let sq = 0
-  let red = 0
-  let green = 0
-  let blue = 0
-  for (let i = 0; i < n * 4; i += 4) {
-    const l = (0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!) / 255
-    sum += l
-    sq += l * l
-    red += d[i]!
-    green += d[i + 1]!
-    blue += d[i + 2]!
-  }
-  const mean = sum / n
-  const stdev = Math.sqrt(Math.max(0, sq / n - mean * mean))
-  const hex = `#${[red, green, blue].map((v) => Math.round(v / n).toString(16).padStart(2, "0")).join("")}`
+  const n = Math.min(px.h, Math.max(1, Math.round(rows)))
+  if (!readable(px) || !(n * px.w > 0)) return null
+  // The same band math the bake's perceptual check gates on (wallpaper/perceptual.ts).
+  const { stdev, r, g, b } = bandStats(px.data, px.w, n)
+  const hex = `#${[r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`
   return { stdev: Number(stdev.toFixed(4)), calm: stdev < 0.05, mean: hex }
 }
 

@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "scene": "looks/frostline/wallpaper.scene.json",
+  "specHash": "e759e2f4",
+  "look": "frostline",
+  "palette": "283575cb",
+  "size": [
+    2560,
+    1440
+  ],
+  "source": {
+    "svg": "b3bfa30efc4db39e",
+    "raster": "bb789faab296bae7",
+    "gl": null,
+    "three": null
+  },
+  "webp": {
+    "sha256": "154f1ce3aac29d3546b1060f7118742c0770eaf161df658746970762b3612c1a",
+    "bytes": 293762
+  },
+  "gl": [],
+  "toolchain": null,
+  "bakeMs": null,
+  "adopted": {
+    "chromium": "158.0.8127.88",
+    "maxDeltaE": 1.0668,
+    "differing": 40,
+    "overOneShare": 0.000001,
+    "barMeanDelta": 0,
+    "barStdevDelta": 0
+  }
+}
