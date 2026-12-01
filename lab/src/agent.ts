@@ -258,7 +258,7 @@ export const lab = {
   validateWallpaper(spec: unknown) {
     const r = validateSpec(spec)
     if (r.spec && usesGl(r.spec) && glSupport() === false) return { ok: false, errors: [NO_WEBGL], elements: r.elements, raster: r.raster }
-    return r.spec ? { ok: true, spec: r.spec, elements: r.elements, raster: r.raster, gl: usesGl(r.spec) } : { ok: false, errors: r.errors, elements: r.elements, raster: r.raster }
+    return r.spec ? { ok: true, spec: r.spec, elements: r.elements, raster: r.raster, gl: usesGl(r.spec), warnings: r.warnings } : { ok: false, errors: r.errors, elements: r.elements, raster: r.raster }
   },
   /** Validate, render and apply a scene spec as a slot's wallpaper. */
   composeWallpaper(spec: unknown, slot: Slot = "a") {
@@ -366,7 +366,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   { name: "lab_export_look", description: "Export a slot: look.toml (valid for scoot; lab tokens as trailing comments), the wallpaper scene JSON, and look.nix (a home-manager module for ./scoot-looks/<name>/).", inputSchema: { type: "object", properties: { slot: { enum: ["a", "b"] } } }, readOnly: true, run: (i) => lab.exportLook((i.slot as Slot) ?? "a") },
   { name: "lab_describe_catalog", description: "The wallpaper scene catalog: every primitive with params (type, range, default, help), CPU cost and an example; palette roles; position anchors; limits; the filter layers (duotone, pixelate, outline: they transform every layer before them) and a recipe per style (styles: flat, duotone, lineart, pixel, each naming a library scene to start from). Read this before composing.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.describeCatalog() },
   { name: "lab_wallpaper_schema", description: "The JSON Schema (draft 2020-12) of a wallpaper scene spec.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.wallpaperSchema() },
-  { name: "lab_validate_wallpaper", description: "Check a scene spec without applying it: errors, or the spec with defaults filled.", inputSchema: { type: "object", properties: { spec: { type: "object" } }, required: ["spec"] }, readOnly: true, run: (i) => lab.validateWallpaper(i.spec) },
+  { name: "lab_validate_wallpaper", description: "Check a scene spec without applying it: errors (including the keep-clear rules: a crisp layer in the bar band), or the spec with defaults filled and warnings (a subject the one-window layout covers).", inputSchema: { type: "object", properties: { spec: { type: "object" } }, required: ["spec"] }, readOnly: true, run: (i) => lab.validateWallpaper(i.spec) },
   { name: "lab_compose_wallpaper", description: "Validate, render and apply a scene spec (JSON: version 1, seed, composition (left, center or right: the third the subject sits in, default right), layers of catalog primitives colored by palette roles) as a slot's wallpaper. Rasterizes it first, timed: a scene that takes over 2 s to draw changes nothing and is refused from then on. Returns errors or where the subjects landed.", inputSchema: { type: "object", properties: { spec: { type: "object" }, slot: { enum: ["a", "b"] } }, required: ["spec"] }, run: (i) => lab.composeWallpaper(i.spec, (i.slot as Slot) ?? "a") },
   {
     name: "lab_generate_look",

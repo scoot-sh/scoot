@@ -60,7 +60,11 @@ columns from the left edge at 1/2 width, so the side decides when the
 subject shows: `right` with one window open, `left` only on an empty
 workspace (the first window covers it), `center` half covered by the first
 window. `lab.critique()` reports each subject against those layouts
-(`wallpaper.layouts`). The shipped looks use all three sides, so the set
+(`wallpaper.layouts`), and `lab.validateWallpaper` warns about a subject
+the one-window layout covers before anything renders. Crisp layers stay out
+of the bar band and 0.03 of the height below it (the validator's
+`keepClear` rule). A counterweight can follow the subject with
+`x: { "mirror": "subject" }`. The shipped looks use all three sides, so the set
 does not read as one picture recolored:
 
 | Look | Side | Why |
