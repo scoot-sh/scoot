@@ -1,0 +1,451 @@
+{
+  "afterglow-own": {
+    "ok": true,
+    "spec": "(normalized spec omitted)",
+    "elements": 3132,
+    "raster": 3.48,
+    "gl": false,
+    "warnings": []
+  },
+  "afterglow-recomposed-validate": {
+    "ok": true,
+    "spec": "(normalized spec omitted)",
+    "elements": 3134,
+    "raster": 3.48,
+    "gl": false,
+    "warnings": []
+  },
+  "afterglow-recomposed-compose": {
+    "ok": true,
+    "file": "wallpaper-5e70b469.webp",
+    "elements": 3134,
+    "raster": 3.48,
+    "layers": 8,
+    "subjects": [
+      {
+        "type": "sun",
+        "x": 1437,
+        "y": 360
+      },
+      {
+        "type": "crescent",
+        "x": 578,
+        "y": 413
+      }
+    ]
+  },
+  "afterglow-recomposed-spec": {
+    "version": 1,
+    "seed": 5,
+    "grain": 0.1,
+    "horizon": 0.7,
+    "pin": {
+      "sky-top": "#cbb4fd",
+      "sky-mid": "#d6aef0",
+      "horizon": "#fd8c5f",
+      "glow": "#ef9a56",
+      "haze": "#d9ae5a"
+    },
+    "layers": [
+      {
+        "type": "sky",
+        "stops": [
+          [
+            0,
+            "sky-top"
+          ],
+          [
+            0.18,
+            "sky-mid"
+          ],
+          [
+            0.47,
+            "horizon"
+          ],
+          [
+            0.72,
+            "glow"
+          ],
+          [
+            1,
+            "haze"
+          ]
+        ]
+      },
+      {
+        "type": "blob",
+        "x": 0.15,
+        "y": 0.12,
+        "rx": 760,
+        "ry": 260,
+        "color": "sky-top",
+        "opacity": 0.5,
+        "blur": 220
+      },
+      {
+        "type": "blob",
+        "x": 0.85,
+        "y": 0.5,
+        "rx": 700,
+        "ry": 260,
+        "color": "horizon",
+        "opacity": 0.35,
+        "blur": 220
+      },
+      {
+        "type": "rings",
+        "x": "open",
+        "y": "thirds.tr",
+        "r": 228,
+        "step": 34,
+        "count": 7,
+        "width": 1.6,
+        "color": "white",
+        "opacity": 0.4
+      },
+      {
+        "type": "sun",
+        "x": "open",
+        "y": "thirds.tr",
+        "r": 195,
+        "top": {
+          "mix": [
+            "white",
+            "sky-top"
+          ],
+          "t": 0.15
+        },
+        "bottom": {
+          "mix": [
+            "glow",
+            "white"
+          ],
+          "t": 0.35
+        },
+        "halo": 2.2,
+        "haloColor": "white",
+        "haloOpacity": 0.28,
+        "bands": 5,
+        "halftone": "none"
+      },
+      {
+        "type": "waves",
+        "top": 0.66,
+        "bottom": 0.95,
+        "count": 4,
+        "amp": 34,
+        "length": 1100,
+        "from": {
+          "mix": [
+            "horizon",
+            "accent-2"
+          ],
+          "t": 0.55
+        },
+        "to": {
+          "mix": [
+            "bg",
+            "accent-2"
+          ],
+          "t": 0.25
+        },
+        "opacity": 0.96
+      },
+      {
+        "type": "halftone",
+        "x": 0.05,
+        "y": 0.05,
+        "reach": 900,
+        "step": 20,
+        "dot": 4.5,
+        "color": "white",
+        "opacity": 0.22,
+        "note": "print dots in the top-left corner, under the windows",
+        "invert": false,
+        "below": 0,
+        "above": 1
+      },
+      {
+        "type": "crescent",
+        "x": {
+          "mirror": "subject",
+          "scale": 0.8
+        },
+        "y": "golden.l",
+        "r": 34,
+        "color": "paper",
+        "phase": 0.3,
+        "glow": "none",
+        "note": "counterweight"
+      }
+    ],
+    "composition": "right",
+    "name": "Afterglow: a poster sun over layered swells",
+    "description": "The look's one gradient, a banded sun ringed with ripples, and sine swells darkening toward the bottom, in print grain."
+  },
+  "afterglow-bad-validate": {
+    "ok": false,
+    "errors": [
+      "layers[4]: the sun reaches up to y -87, into the bar band (above y 84, the bar plus a 0.03 margin): move it down, make it smaller, or set keepClear.bar to false"
+    ],
+    "elements": 3132,
+    "raster": 3.48
+  },
+  "afterglow-bad-compose": {
+    "ok": false,
+    "error": "the scene spec was refused",
+    "errors": [
+      "layers[4]: the sun reaches up to y -87, into the bar band (above y 84, the bar plus a 0.03 margin): move it down, make it smaller, or set keepClear.bar to false"
+    ]
+  },
+  "afterglow-bad-with-bar-false-compose": {
+    "ok": true,
+    "file": "wallpaper-456cd41f.webp",
+    "elements": 3132,
+    "raster": 3.48,
+    "layers": 7,
+    "subjects": [
+      {
+        "type": "sun",
+        "x": 1601,
+        "y": 108
+      }
+    ]
+  },
+  "linen-own": {
+    "ok": true,
+    "spec": "(normalized spec omitted)",
+    "elements": 435,
+    "raster": 3.08,
+    "gl": false,
+    "warnings": []
+  },
+  "linen-recomposed-validate": {
+    "ok": true,
+    "spec": "(normalized spec omitted)",
+    "elements": 437,
+    "raster": 3.08,
+    "gl": false,
+    "warnings": []
+  },
+  "linen-recomposed-compose": {
+    "ok": true,
+    "file": "wallpaper-0c957110.webp",
+    "elements": 437,
+    "raster": 3.08,
+    "layers": 11,
+    "subjects": [
+      {
+        "type": "sun",
+        "x": 1437,
+        "y": 360
+      },
+      {
+        "type": "building",
+        "x": 1370,
+        "y": 997
+      },
+      {
+        "type": "crescent",
+        "x": 578,
+        "y": 413
+      }
+    ]
+  },
+  "linen-recomposed-spec": {
+    "version": 1,
+    "seed": 23,
+    "grain": 0.035,
+    "horizon": 0.66,
+    "pin": {},
+    "layers": [
+      {
+        "type": "sky",
+        "stops": [
+          [
+            0,
+            "sky-top"
+          ],
+          [
+            0.5,
+            "sky-mid"
+          ],
+          [
+            0.68,
+            "horizon"
+          ],
+          [
+            1,
+            "horizon"
+          ]
+        ]
+      },
+      {
+        "type": "glow",
+        "x": "open",
+        "y": "thirds.tr",
+        "rx": 820,
+        "ry": 520,
+        "color": "glow",
+        "opacity": 0.35
+      },
+      {
+        "type": "rings",
+        "x": "open",
+        "y": "thirds.tr",
+        "r": 210,
+        "step": 26,
+        "count": 5,
+        "width": 1.2,
+        "color": "sun",
+        "opacity": 0.35
+      },
+      {
+        "type": "sun",
+        "x": "open",
+        "y": "thirds.tr",
+        "r": 165,
+        "top": "sun",
+        "bottom": "sun-low",
+        "halo": 0,
+        "halftone": "paper",
+        "haloColor": "glow",
+        "haloOpacity": 0.45,
+        "bands": 0
+      },
+      {
+        "type": "birds",
+        "x": {
+          "at": "open",
+          "d": -0.1
+        },
+        "y": 0.26,
+        "count": 4,
+        "size": 14,
+        "spread": 200,
+        "color": "ink"
+      },
+      {
+        "type": "ridges",
+        "count": 5,
+        "top": {
+          "at": "horizon",
+          "d": -0.03
+        },
+        "bottom": 0.935,
+        "far": "far",
+        "near": "ground",
+        "haze": "paper",
+        "amp": 85,
+        "roughness": 0.22,
+        "mist": 0.36,
+        "peakAt": {
+          "at": "open",
+          "d": -0.04
+        },
+        "peakHeight": 50
+      },
+      {
+        "type": "building",
+        "kind": "house",
+        "x": {
+          "at": "open",
+          "d": -0.035
+        },
+        "on": "land",
+        "line": 1,
+        "size": 1.3,
+        "body": "paper",
+        "detail": "sun-low",
+        "trim": "ink",
+        "y": 0.8
+      },
+      {
+        "type": "cypresses",
+        "x": {
+          "at": "open",
+          "d": -0.075
+        },
+        "count": 4,
+        "spread": 110,
+        "on": "land",
+        "line": 1,
+        "height": 120,
+        "color": "ground",
+        "y": 0.7
+      },
+      {
+        "type": "pattern",
+        "kind": "hatch",
+        "step": 7,
+        "size": 1,
+        "angle": 70,
+        "color": "paper",
+        "opacity": 0.22,
+        "below": {
+          "at": "horizon",
+          "d": 0.12
+        },
+        "fade": "up"
+      },
+      {
+        "type": "texture",
+        "scale": 0.7,
+        "stretch": 1,
+        "color": "ink",
+        "opacity": 0.05,
+        "below": 0
+      },
+      {
+        "type": "crescent",
+        "x": {
+          "mirror": "subject",
+          "scale": 0.8
+        },
+        "y": "golden.l",
+        "r": 34,
+        "color": "paper",
+        "phase": 0.3,
+        "glow": "none",
+        "note": "counterweight"
+      }
+    ],
+    "composition": "right",
+    "name": "Linen: risograph hills at morning",
+    "description": "Rolling hills printed in ink blue on warm paper, a coral sun with print dots, a white house and cypresses on the ridge."
+  },
+  "linen-bad-validate": {
+    "ok": false,
+    "errors": [
+      "layers[3]: the sun reaches up to y -57, into the bar band (above y 84, the bar plus a 0.03 margin): move it down, make it smaller, or set keepClear.bar to false"
+    ],
+    "elements": 435,
+    "raster": 3.08
+  },
+  "linen-bad-compose": {
+    "ok": false,
+    "error": "the scene spec was refused",
+    "errors": [
+      "layers[3]: the sun reaches up to y -57, into the bar band (above y 84, the bar plus a 0.03 margin): move it down, make it smaller, or set keepClear.bar to false"
+    ]
+  },
+  "linen-bad-with-bar-false-compose": {
+    "ok": true,
+    "file": "wallpaper-4291cbe6.webp",
+    "elements": 435,
+    "raster": 3.08,
+    "layers": 10,
+    "subjects": [
+      {
+        "type": "sun",
+        "x": 1601,
+        "y": 108
+      },
+      {
+        "type": "building",
+        "x": 1533,
+        "y": 970
+      }
+    ]
+  }
+}
