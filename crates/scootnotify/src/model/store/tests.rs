@@ -745,3 +745,18 @@ fn an_update_from_elsewhere_keeps_the_first_senders_origin() {
     // A card that is gone: nothing to record, no panic.
     store.add_origin(9999, vec![1]);
 }
+
+#[test]
+fn live_ids_come_in_arrival_order_whatever_the_map_holds() {
+    let mut store = store();
+    let mut ids = Vec::new();
+    for at in 0..6u64 {
+        // Wall-clock times out of order: arrival order is what counts.
+        let incoming = incoming(&format!(":1.{at}"), &format!("app{at}"));
+        let (Arrival::Shown { id, .. }, _) = store.notify(incoming, now(), 1_000 - at % 3) else {
+            panic!("a fresh card shows");
+        };
+        ids.push(id);
+    }
+    assert_eq!(store.live_ids(), ids);
+}

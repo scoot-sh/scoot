@@ -403,9 +403,14 @@ impl Store {
         }
     }
 
-    /// Live ids, for the no-reuse-across-restart test and the flood row.
+    /// Live ids in the order the cards were stored (`seq`, the eviction's
+    /// order): `dismiss --all` closes them in this order, so the history
+    /// keeps their arrival order rather than the map's.
     pub fn live_ids(&self) -> Vec<u32> {
-        self.live.keys().copied().collect()
+        let mut live: Vec<(u64, u32)> =
+            self.live.iter().map(|(id, card)| (card.seq, *id)).collect();
+        live.sort_unstable();
+        live.into_iter().map(|(_, id)| id).collect()
     }
 
     /// Replaces the running config (`msg reload`): timeouts, caps and
