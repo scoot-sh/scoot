@@ -774,9 +774,10 @@ Steps 3 and 4 are the fallbacks for a `notify.toml` with no `font-file`
 (one you wrote by hand, or a look applied by an older `scoot`), and for a
 `font-file` that cannot be used; the log says which.
 
-Beside the regular face the daemon loads three more: the summary's weight
-(`title.weight`, 600 by default), bold for `<b>` runs, and italic for
-`<i>` runs. Each is the family's nearest face, picked the way a browser
+Beside the regular face the cards load the summary's weight
+(`title.weight`, 600 by default) and bold for `<b>` runs, and, at the
+first card with an `<i>` run, the italic (until then nothing holds it).
+The notification center loads only bold. Each is the family's nearest face, picked the way a browser
 picks one:
 
 - **A font collection** (`.ttc`, such as the `Inter.ttc` NixOS's `inter`
@@ -812,8 +813,9 @@ italic draws an italic run as the upright face slanted, as a browser
 does.
 
 The files are read at start and when a `msg reload --look` changes the
-family or the file, never when a card draws. A `--font` file keeps its font through a
-look reload.
+family, the file or `title.weight` (the italic at the first `<i>` card),
+never when a card draws. A `--font` file keeps its font through a look
+reload; a new `title.weight` loads its face beside it.
 
 > **Symptom:** the cards ignore the look's font.
 > The daemon logs `the look's font ... has no .ttf or .otf file in the font
@@ -844,10 +846,11 @@ The look renders them into `notify.toml` as a `[title]` table with
 - **What it draws:** the family's face nearest that weight (see
   [Fonts](#fonts)): a variable font at the exact weight, else the static
   file the browser's rule picks (550 draws `SemiBold`, 650 draws `Bold`).
-- **Without a face that heavy:** from 501 up, a summary drawn in a lighter
-  face is struck again 1 px to the right: twice with only the regular
-  face (three times from 701), and once more over the bold face for 701
-  to 900. A face as heavy as asked is never struck again.
+- **Strikes:** the summary is drawn once in a face at least as heavy as
+  `title.weight`. In a lighter face that is still heavier than regular (a
+  900 title with only a Bold file) it is drawn once for 501 to 700 and
+  twice, 1 px apart, for 701 to 900. With only the regular face it is drawn
+  once up to 500, twice for 501 to 700 and three times for 701 to 900.
 - **Reload:** `scootnotify msg reload --look`.
 
 `title.spacing` adds that many logical pixels after every character of the

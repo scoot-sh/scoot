@@ -1155,8 +1155,10 @@ fn build_text(given: Option<&std::path::Path>, look: &Look) -> Result<Text, Stri
         file: look.font_file.as_deref(),
         family: &look.font_family,
         fallbacks: &[],
-        weights: &[look.title_weight, scootui::text::face::BOLD],
-        italic: true,
+        // The center draws its summaries and group names bold whatever the
+        // card title's weight, and its bodies as plain text: one face.
+        weights: &[scootui::text::face::BOLD],
+        italic: false,
         ..scootui::font::Spec::default()
     };
     let (text, note) = scootui::font::text_with(&spec)

@@ -94,6 +94,9 @@ const style = computed(() => {
     maxWidth: `${40 * em.value + 2 * pad.value + 2}px`,
     height: `${height.value}px`,
     fontSize: `${em.value}px`,
+    // Popups, menus and tooltips draw with the bar's own text (scootbar's
+    // one Text), so at its weight (`bar.font-weight`, fonts.ui-weight).
+    fontWeight: String(b.fontWeight),
     color: b.colors.foreground,
     borderRadius: `${tooltip.value ? Math.min(b.popupRadius, 6) : b.popupRadius}px`,
     padding: `${pad.value / 2}px 0`,

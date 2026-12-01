@@ -201,13 +201,23 @@ fn build_from(glyphs: Vec<(Option<char>, Vec<Rect>)>, units_per_em: u16, advance
 }
 
 /// [`build_symbols_advance`] as a variable font: an `fvar` table with one
-/// `wght` axis from `min` to `max`, default 400, and nothing that varies
-/// (no `gvar`, no `HVAR`), so every instance draws and measures as the
-/// default. Enough for a test of which weights are instanced.
+/// `wght` axis from `min` to `max`, default 400 (or `max` when 400 is past
+/// it, `min` when under it), and nothing that varies (no `gvar`, no
+/// `HVAR`), so every instance draws and measures as the default. Enough
+/// for a test of which weights are instanced.
 pub fn build_variable(
     chars: impl IntoIterator<Item = char>,
     advance: u16,
     (min, max): (u16, u16),
+) -> Vec<u8> {
+    build_variable_at(chars, advance, (min, 400u16.clamp(min, max), max))
+}
+
+/// [`build_variable`] with the axis's default at `default`.
+pub fn build_variable_at(
+    chars: impl IntoIterator<Item = char>,
+    advance: u16,
+    (min, default, max): (u16, u16, u16),
 ) -> Vec<u8> {
     let mut glyphs = vec![(None, vec![NOTDEF])];
     glyphs.extend(chars.into_iter().map(|c| (Some(c), vec![BAR])));
@@ -216,7 +226,7 @@ pub fn build_variable(
         u16be(&mut fvar, v); // version, axes offset, reserved, axes, sizes
     }
     fvar.extend_from_slice(b"wght");
-    for v in [min, 400, max] {
+    for v in [min, default, max] {
         u32be(&mut fvar, u32::from(v) << 16); // 16.16 fixed
     }
     u16be(&mut fvar, 0); // flags

@@ -135,7 +135,8 @@ font-weight = 500   # 100 to 900; default 400
 ```
 
 - **Type:** a whole number from 100 to 900. **Default:** 400. A look sets
-  it from its `fonts.ui-weight` (the shipped looks use 500).
+  it from its `fonts.ui-weight`: 500 in Afterglow (the default), Linen,
+  Frostline, Hearth and Graphite; unset (400) in Matte Ink, Nocturne and Sumi.
 - **Reload:** `scootbar msg reload` applies it live, as style: no module
   restarts.
 - **Which face draws it:** the nearest face of the font's family, picked
@@ -153,9 +154,11 @@ font-weight = 500   # 100 to 900; default 400
   variable font and as a collection (`Inter.ttc`, which `fc-match Inter`
   answers). The bar takes the Medium face out of the collection, or sets
   the variable font to the weight.
-- **Memory:** a face read into the bar's memory costs its file's size
-  again (about 620 KB for an Inter static file, 880 KB for each instance
-  of the variable font in a writable directory). A collection is never
+- **Memory:** the bar keeps only the faces it draws. With the whole bar at
+  one weight, that face replaces the regular one, so `font-weight = 500`
+  costs no more than 400. A face beside the regular one read into memory
+  costs its file's size (about 620 KB for an Inter static file, 880 KB for
+  each instance of the variable font in a writable directory). A collection is never
   read twice: outside a read-only store it gives no other weights. On a
   read-only store, such as `/nix/store`, a face shares the mapped file and
   costs almost nothing.

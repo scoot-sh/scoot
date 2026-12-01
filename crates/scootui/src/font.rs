@@ -105,6 +105,14 @@ pub struct Font {
     pub wght: Option<Axis>,
 }
 
+impl Font {
+    /// The weight this font draws when loaded by [`load`]: regular, or for
+    /// a variable font whose axis does not reach 400, the nearest it does.
+    pub fn regular_weight(&self) -> u16 {
+        self.wght.map_or(REGULAR, |axis| axis.clamp(REGULAR))
+    }
+}
+
 /// A variable font's `wght` axis: the weights it can be instanced at.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Axis {
@@ -221,11 +229,13 @@ impl std::error::Error for Error {}
 /// cannot is a loud refusal, like the primary, not a silent gap in the
 /// glyphs. At most [`MAX_FALLBACKS`] are taken (the config refuses more).
 pub fn text(given: Option<&Path>, fallbacks: &[PathBuf]) -> Result<Text, Error> {
-    text_of(find(given)?, fallbacks)
+    let primary = find(given)?;
+    let weight = primary.regular_weight();
+    text_of(primary.face, weight, fallbacks)
 }
 
-/// `primary` with `fallbacks` behind it.
-fn text_of(primary: Font, fallbacks: &[PathBuf]) -> Result<Text, Error> {
+/// `primary`, counted as `weight`, with `fallbacks` behind it.
+fn text_of(primary: FontArc, weight: u16, fallbacks: &[PathBuf]) -> Result<Text, Error> {
     let fallbacks = fallbacks
         .iter()
         .take(MAX_FALLBACKS)
@@ -238,7 +248,7 @@ fn text_of(primary: Font, fallbacks: &[PathBuf]) -> Result<Text, Error> {
                 })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(Text::with_fallbacks(primary.face, fallbacks))
+    Ok(Text::with_fallbacks(primary, fallbacks).with_primary_weight(weight))
 }
 
 /// What an app asks of [`text_with`].
@@ -361,11 +371,26 @@ fn build(
             other => other,
         })?,
     };
-    let italic = spec.italic.then_some(crate::text::face::clamp(spec.body));
-    let loaded = faces::load(&primary, bold_path.as_deref(), &wanted, italic);
-    let mut text = text_of(primary, spec.fallbacks)?.with_body_weight(spec.body);
+    let regular = primary.regular_weight();
+    let mut loaded = faces::load(&primary, regular, bold_path.as_deref(), &wanted);
+    // The italic loads at the first italic run (`Text::load_italic`), so an
+    // app that never draws one never holds it.
+    let italic = spec
+        .italic
+        .then(|| faces::italic_loader(&primary, crate::text::face::clamp(spec.body)));
+    // A regular face no wanted weight draws (the bar at 500 has only its
+    // Medium) is not kept: the face at the body weight becomes the primary
+    // and the regular file's memory is released.
+    let (face, weight) = match faces::promote(&mut loaded, regular, &wanted, spec.body) {
+        Some(body) => (body.font, body.weight),
+        None => (primary.face, regular),
+    };
+    let mut text = text_of(face, weight, spec.fallbacks)?.with_body_weight(spec.body);
     for face in loaded {
         text = text.with_face(face.weight, face.italic, face.font);
+    }
+    if let Some(load) = italic {
+        text = text.with_lazy_italic(load);
     }
     let note = (!notes.is_empty()).then(|| {
         let tail = if default_used {
@@ -448,7 +473,10 @@ fn bytes_if(path: &Path, read: bool) -> Result<Option<Bytes>, FileError> {
 
 /// Loads the font at `path`, mapped or read (see the module docs).
 pub fn load(path: &Path) -> Result<Font, FileError> {
-    font_of(path, bytes_of(path)?, None)
+    // A variable font draws its regular instance as the primary, whatever
+    // its axis's default (a light-default font would otherwise draw light
+    // text as "regular").
+    font_of(path, bytes_of(path)?, Some(REGULAR))
 }
 
 /// [`load`], with a variable font's `wght` axis set to `at` (clamped to

@@ -215,3 +215,34 @@ fn a_slanted_glyph_too_big_to_cache_draws_without_a_panic() {
     assert_eq!(text.cached().0, 0, "too big to cache, drawn straight");
     assert!(buf.iter().any(|&b| b != 0));
 }
+
+#[test]
+fn a_weighted_primary_is_picked_at_its_own_weight() {
+    // The bar at 500: its Medium is the primary, a Bold beside it.
+    let text = Text::new(face(700))
+        .with_primary_weight(500)
+        .with_face(700, false, face(900))
+        .with_body_weight(500);
+    assert_eq!(text.primary_weight(), 500);
+    assert_eq!(text.drawn_weight(Face::BODY), 500);
+    assert_eq!(text.measure(None, "3", 50.0), 35);
+    // 400 is nearest the Medium primary, 650 the Bold.
+    assert_eq!(text.drawn_weight(Face::weight(400)), 500);
+    assert_eq!(text.measure_face(None, "3", 50.0, Face::weight(650)), 45);
+}
+
+#[test]
+fn a_lazy_italic_loads_once_and_replaces_the_slant() {
+    let mut text = text().with_lazy_italic(|| Some((400, face(800))));
+    let italic = Face::BODY.with_italic(true);
+    assert!(text.italic_pending());
+    assert_eq!(text.measure_face(None, "3", 50.0, italic), 30);
+    assert!(text.load_italic());
+    assert!(!text.italic_pending());
+    assert_eq!(text.measure_face(None, "3", 50.0, italic), 40);
+    assert!(!text.load_italic());
+    // A family with no italic: nothing added, never tried again.
+    let mut none = super::tests::text().with_lazy_italic(|| None);
+    assert!(!none.load_italic());
+    assert!(!none.italic_pending());
+}

@@ -122,6 +122,9 @@ struct Styled {
     font: FontArc,
 }
 
+/// The italic face's loader ([`Text::with_lazy_italic`]).
+struct LazyItalic(Box<dyn FnOnce() -> Option<(u16, FontArc)> + Send>);
+
 /// Where a [`Face`] lands: the font index it draws from first (0, the
 /// primary, or a face's) and whether it is slanted synthetically.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,6 +200,13 @@ pub struct Text {
     faces: Vec<Styled>,
     /// The weight [`Face::BODY`] asks for.
     body: u16,
+    /// The primary's own weight: regular, unless the caller made a weighted
+    /// face the primary because regular is never drawn
+    /// ([`Text::with_primary_weight`]).
+    primary_weight: u16,
+    /// Loads the family's italic face, once, at the first italic run that
+    /// asks ([`Text::load_italic`]); until then an italic run is slanted.
+    lazy_italic: Option<LazyItalic>,
     /// The widest digit of each face (the primary, then each of `faces`),
     /// found when the chain is set: what a [`Digits::Tabular`] run advances
     /// its digits by.
@@ -244,6 +254,8 @@ impl Text {
             fallbacks,
             faces: Vec::new(),
             body: face::REGULAR,
+            primary_weight: face::REGULAR,
+            lazy_italic: None,
             widest: [None; 1 + MAX_FACES],
             entries: Vec::new(),
             arena: Vec::new(),
@@ -259,6 +271,12 @@ impl Text {
     /// and slant; past [`MAX_FACES`] faces it is not added. A face at
     /// regular weight, upright, is never picked over the primary.
     pub fn with_face(mut self, weight: u16, italic: bool, font: FontArc) -> Self {
+        self.add_face(weight, italic, font);
+        self
+    }
+
+    /// [`Text::with_face`] in place.
+    fn add_face(&mut self, weight: u16, italic: bool, font: FontArc) {
         let weight = face::clamp(weight);
         let styled = Styled {
             weight,
@@ -271,12 +289,14 @@ impl Text {
                 if let Some(slot) = self.faces.get_mut(at) {
                     *slot = styled;
                 }
+                // The old face's glyphs are keyed by the same index.
+                self.entries.clear();
+                self.arena.clear();
             }
             None if self.faces.len() < MAX_FACES => self.faces.push(styled),
-            None => return self,
+            None => return,
         }
         self.refresh_widest();
-        self
     }
 
     /// This text with `bold` as the bold face (700) of its family.
@@ -295,6 +315,53 @@ impl Text {
     /// The weight [`Face::BODY`] asks for.
     pub fn body_weight(&self) -> u16 {
         self.body
+    }
+
+    /// This text with its primary counted as `weight` (clamped to 1 to
+    /// 1000) when a face is picked: for a primary that is not the family's
+    /// regular face (a variable font whose axis stops above 400, or a
+    /// weighted face made the primary because regular is never drawn).
+    pub fn with_primary_weight(mut self, weight: u16) -> Self {
+        self.primary_weight = face::clamp(weight);
+        self
+    }
+
+    /// The weight the primary is counted as: regular unless set.
+    pub fn primary_weight(&self) -> u16 {
+        self.primary_weight
+    }
+
+    /// This text with `load` as the way to its family's italic face, run
+    /// at most once, by [`Text::load_italic`]: so an app that may draw
+    /// italic holds no italic face until it does.
+    pub fn with_lazy_italic(
+        mut self,
+        load: impl FnOnce() -> Option<(u16, FontArc)> + Send + 'static,
+    ) -> Self {
+        self.lazy_italic = Some(LazyItalic(Box::new(load)));
+        self
+    }
+
+    /// Whether an italic face is still to be loaded by [`Text::load_italic`].
+    pub fn italic_pending(&self) -> bool {
+        self.lazy_italic.is_some()
+    }
+
+    /// Loads the italic face [`Text::with_lazy_italic`] named, if it has
+    /// not been: reads a file, so call it when content changes (an italic
+    /// run arrives), never per frame. Whether a face was added; with none
+    /// (the family has no italic), italic runs stay slanted and nothing is
+    /// tried again.
+    pub fn load_italic(&mut self) -> bool {
+        let Some(LazyItalic(load)) = self.lazy_italic.take() else {
+            return false;
+        };
+        let Some((weight, font)) = load() else {
+            return false;
+        };
+        let before = self.faces.len();
+        self.add_face(weight, true, font);
+        self.faces.len() > before
     }
 
     /// The weights and slants of the faces beside the primary, in the order
@@ -339,7 +406,7 @@ impl Text {
         pick.font
             .checked_sub(FACE0)
             .and_then(|i| self.faces.get(i))
-            .map_or(face::REGULAR, |f| f.weight)
+            .map_or(self.primary_weight, |f| f.weight)
     }
 
     /// The face `face` draws in first: the nearest weight among the faces
@@ -359,7 +426,8 @@ impl Text {
             }
         }
         let upright = self.faces.iter().enumerate().filter(|(_, f)| !f.italic);
-        let weights = std::iter::once(face::REGULAR).chain(upright.clone().map(|(_, f)| f.weight));
+        let weights =
+            std::iter::once(self.primary_weight).chain(upright.clone().map(|(_, f)| f.weight));
         let font = match face::nearest(want, weights) {
             Some(i) if i > 0 => upright
                 .clone()

@@ -493,7 +493,8 @@ hierarchy holds; `<b>` draws the Bold face and `<i>` the Italic one (a
 family with no italic is slanted, as a browser slants it). The center draws
 its summaries bold. The lab loads Inter's static 400 to 700, so a weight
 between them draws the face that rule picks (LAB_APPROXIMATIONS
-`weight-between-faces`); the shipped looks use only 500 and 600.
+`weight-between-faces`); the shipped looks use only 500 and 600 (Matte
+Ink, Nocturne and Sumi leave `fonts.ui-weight` unset, so 400).
 
 ## Notifications
 

@@ -165,3 +165,13 @@ fn the_check_spots_a_seed() {
 fn the_committed_corpus_replays_on_stable() {
     crate::replay_corpus("markup", true, fuzz_check);
 }
+
+#[test]
+fn an_italic_run_is_found_and_img_or_text_is_not() {
+    assert!(super::has_italic("a <i>b</i>"));
+    assert!(super::has_italic("<b><i>both</i></b>"));
+    assert!(!super::has_italic("plain"));
+    assert!(!super::has_italic("<img src=\"x\" alt=\"y\"/>"));
+    assert!(!super::has_italic("&lt;i&gt; is text"));
+    assert!(!super::has_italic("<i>"), "an unclosed tag is plain text");
+}

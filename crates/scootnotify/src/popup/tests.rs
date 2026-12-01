@@ -774,3 +774,27 @@ fn a_press_during_a_token_wait_is_served_in_the_same_turn() {
         ]
     );
 }
+
+/// A `title.weight` change builds the text again (its face is loaded with
+/// it), with or without `--font`; a family change does only without one.
+#[test]
+fn a_title_weight_change_rebuilds_the_text() {
+    use super::rebuilds_text;
+    let old = Look::default();
+    let mut lighter = old.clone();
+    lighter.title_weight = 500;
+    let mut heavier = old.clone();
+    heavier.title_weight = 800;
+    let mut family = old.clone();
+    family.font_family = "Inter".to_owned();
+    for font_given in [false, true] {
+        assert!(rebuilds_text(&old, &lighter, font_given));
+        assert!(rebuilds_text(&old, &heavier, font_given));
+        assert!(!rebuilds_text(&old, &old, font_given));
+    }
+    assert!(rebuilds_text(&old, &family, false));
+    assert!(
+        !rebuilds_text(&old, &family, true),
+        "--font wins over the look"
+    );
+}
