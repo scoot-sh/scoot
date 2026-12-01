@@ -50,7 +50,7 @@ describe("grooves params", () => {
       [{ sheenAngle: 181 }, "layers[0].sheenAngle: must be -180 to 180"],
       [{ sheen: Number.NaN }, "layers[0].sheen: must be a finite number"],
       [{ label: "#ff0000" }, "layers[0].label: must be a role"],
-      [{ x: "middle" }, "layers[0].x: must be a number or one of focus, horizon, bar"],
+      [{ x: "middle" }, "layers[0].x: must be a number, one of focus, horizon, bar"],
       [{ y: { at: "horizon", d: 2 } }, "layers[0].y: must be a fraction"],
       [{ clip: "horizon" }, "layers[0].clip: unknown param for shader"],
     ]
