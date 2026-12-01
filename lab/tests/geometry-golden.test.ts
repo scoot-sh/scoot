@@ -3,7 +3,8 @@
 // shadow), the vertex normals three.js
 // computes from it in the page (draw.ts), and the camera pitch, as raw
 // little-endian Float32/Uint32/Float64 bytes, for a fixed set of jobs and for
-// every terrain3d layer in the scene library and the shipped looks.
+// every terrain3d layer in the scene library and the shipped looks; and every
+// buffer a scene3d layer's job builds (scene3d/build.ts, AO included).
 //
 // A mismatch means the geometry changed: a different picture for every scene
 // with that layer. If that is the intent, re-baseline and commit the fixture
@@ -21,6 +22,8 @@ import { BufferAttribute, BufferGeometry } from "three"
 import { describe, expect, it } from "vitest"
 import type { TerrainJob } from "../src/wallpaper/gl/jobs"
 import { halfHfov, pitchFor, terrainMesh } from "../src/wallpaper/gl/terrain"
+import { buildScene } from "../src/wallpaper/gl/scene3d/build"
+import type { Scene3dJob } from "../src/wallpaper/gl/scene3d/job"
 import { derivePalette } from "../src/wallpaper/palette"
 import { defaultGeometry, renderSpec } from "../src/wallpaper/render"
 import { validateSpec } from "../src/wallpaper/spec"
@@ -75,22 +78,38 @@ const FIXED: Record<string, Partial<TerrainJob>> = {
   "largest seed": { seed: 2147483647 },
 }
 
+/** Every buffer a scene3d job hands the page (built in JS, baked AO included), hashed. */
+function sceneGeometryOf(job: Scene3dJob) {
+  const b = buildScene(job)
+  return {
+    vertices: b.position.length / 3,
+    position: sha(b.position),
+    normal: sha(b.normal),
+    uv: sha(b.uv),
+    color: sha(b.color),
+    color2: sha(b.color2),
+    info: sha(b.info),
+    ao: sha(b.ao),
+    index: sha(b.index),
+  }
+}
+
 /** Every terrain3d job a library or look scene draws, at the bake sizes, under afterglow's palette (colors do not reach the geometry). */
-function sceneJobs(): Map<string, TerrainJob> {
+function sceneJobs(): Map<string, TerrainJob | Scene3dJob> {
   const look = parse(readFileSync(resolve(LOOKS, "afterglow/look.toml"), "utf8")) as { polarity: string; palette: Record<string, string> }
   const palette = derivePalette({ background: look.palette.background!, foreground: look.palette.foreground!, accent: look.palette.accent!, polarity: look.polarity as "dark" })
   const files: [string, string][] = [
     ...readdirSync(SCENES).filter((f) => f.endsWith(".scene.json")).map((f): [string, string] => [`scene ${f.replace(/\.scene\.json$/, "")}`, resolve(SCENES, f)]),
     ...readdirSync(LOOKS).map((l): [string, string] => [`look ${l}`, resolve(LOOKS, l, "wallpaper.scene.json")]).filter(([, f]) => existsSync(f)),
   ]
-  const out = new Map<string, TerrainJob>()
+  const out = new Map<string, TerrainJob | Scene3dJob>()
   for (const [name, file] of files) {
     const v = validateSpec(readFileSync(file, "utf8"))
     if (!v.spec) throw new Error(`${name}: ${v.errors.join("; ")}`)
     for (const [w, h] of [[1920, 1080], [2560, 1440]] as const) {
       const r = renderSpec(v.spec, palette, defaultGeometry(1920, 1080), { w, h })
       r.gl.jobs.forEach((j, i) => {
-        if (j.kind === "terrain3d") out.set(`${name} layer-job ${i} ${w}x${h}`, j)
+        if (j.kind === "terrain3d" || j.kind === "scene3d") out.set(`${name} layer-job ${i} ${w}x${h}`, j as TerrainJob | Scene3dJob)
       })
     }
   }
@@ -98,13 +117,13 @@ function sceneJobs(): Map<string, TerrainJob> {
 }
 
 describe("GL geometry golden hashes", () => {
-  let memo: Record<string, ReturnType<typeof geometryOf>> | null = null
+  let memo: Record<string, ReturnType<typeof geometryOf> | ReturnType<typeof sceneGeometryOf>> | null = null
   const hashes = () => {
     if (memo) return memo
-    const jobs = new Map<string, TerrainJob>(Object.entries(FIXED).map(([k, o]) => [`fixed ${k}`, { ...BASE, ...o }]))
+    const jobs = new Map<string, TerrainJob | Scene3dJob>(Object.entries(FIXED).map(([k, o]) => [`fixed ${k}`, { ...BASE, ...o }]))
     for (const [k, j] of sceneJobs()) jobs.set(k, j)
     memo = {}
-    for (const [k, j] of jobs) memo[k] = geometryOf(j)
+    for (const [k, j] of jobs) memo[k] = j.kind === "scene3d" ? sceneGeometryOf(j) : geometryOf(j)
     return memo
   }
 

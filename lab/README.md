@@ -984,7 +984,8 @@ or CPU changed the bytes" (judged by eye).
   [`tests/geometry-golden.test.ts`](tests/geometry-golden.test.ts) hashes the
   terrain mesh (positions, indices, normals, camera pitch) as raw bytes for a
   fixed set of jobs and for every terrain3d layer in the library and the
-  looks. It reports changed, new and removed jobs separately. Changed means
+  looks, and every buffer a scene3d layer builds in JS (positions, normals,
+  uvs, colors, baked AO, indices). It reports changed, new and removed jobs separately. Changed means
   the geometry moved; if you meant that, or for a new or removed scene, run
   `SCOOT_LAB_REBASELINE=1 pnpm vitest run tests/geometry-golden.test.ts`,
   commit `tests/fixtures/geometry-golden.json`, and re-bake any shipped
