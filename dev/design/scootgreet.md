@@ -431,8 +431,11 @@ If it is ever built, it is opt-in (`programs.scoot.greeter.host = "scoot"`).
     an API that returns a `String` (the `xkbcommon` crate's `key_get_utf8` does), which would
     leave copies of typed characters in freed heap. The keyboard spike records which call each
     candidate offers.
-  - **Locked memory.** Both buffers live in one small locked region (two pages): mapped,
-    `mlock`ed, `MADV_DONTDUMP`, and zeroed and unlocked on drop. In rustix 1.1, `mlock` is an
+  - **Locked memory.** Each buffer is a `scootui::entry::SecretBuf::locked` (feature
+    `locked-secret`), one small `scootbg_mem::LockedRegion` apiece (one page each, so two in
+    all): mapped, `mlock`ed, `MADV_DONTDUMP`, and zeroed (volatile stores), unlocked and
+    unmapped on drop. If `mlock` is refused (a low `RLIMIT_MEMLOCK`), the buffer still works
+    and `is_locked()` is false: the greeter logs one warning, naming no secret, and goes on. In rustix 1.1, `mlock` is an
     `unsafe fn` (`src/mm/mmap.rs:312` in 1.1.5), so the region is a new type in `scootbg-mem`,
     the family's one audited `unsafe` crate. It sits **behind a `locked` feature that is off by
     default**, so scootbg's release-gated binary never builds it, and the PR that adds it updates
@@ -615,7 +618,8 @@ src/state.rs  the remembered user and session
 - `scootui`: `widgets`, `icons` + `png`, `wayland` (with an `xdg_toplevel` fullscreen surface
   beside the layer surfaces), `keyboard`.
 - `scoot-dbus`, `scootbg-mem`, the wayland crates, `rustix`, `serde_json` (responses only),
-  `toml`, `zeroize`.
+  `toml`. No `zeroize`: `scootui`'s `SecretBuf` wipes with `scootbg_mem::wipe`, the same
+  volatile loop.
 - `zune-jpeg` for JPEG wallpapers: Stylix's `image` is often a JPEG, and scootbg already
   uses this crate (`crates/scootbg/Cargo.toml`).
 
@@ -627,8 +631,11 @@ when scootgreet becomes its second consumer. That is the same two-consumer rule 
 **What the shared crate must offer.** This app is where the input-heavy widget set first
 matters, more than the launcher:
 
-- the text entry with a **password mode** (masked, zeroized, no copy, no IME), a byte cap,
-  and caret editing ([shell-apps.md](shell-apps.md#keyboard-and-text-entry));
+- the text entry with a **password mode** (masked, zeroized, no copy, no IME, no undo, paste
+  only by the caller's policy, Enter and Escape reported as submit and cancel, a disabled
+  state for a request in flight), a byte cap, and caret editing
+  ([shell-apps.md](shell-apps.md#keyboard-and-text-entry)): `scootui::entry::PasswordEntry`
+  over a `SecretBuf`;
 - **a focus chain** across several focusable widgets (Tab and Shift+Tab), with a visible focus
   ring. The bar's popup has a single list;
 - **an inline selector** (user, session) drawn in the same surface, with no `xdg_popup` needed;

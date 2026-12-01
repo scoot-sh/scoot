@@ -29,7 +29,7 @@ mod tests;
 
 use std::time::{Duration, Instant};
 
-use scootui::entry::{Entry, KEY_TAB, List, PasswordEntry};
+use scootui::entry::{Entry, KEY_TAB, List, PasswordEntry, SecretBuf};
 
 use crate::rank::{self, Ranker, Row, frecency::Frecency};
 
@@ -132,17 +132,12 @@ pub enum Print {
     Text(String),
 }
 
-/// The query entry, plain or masked. The masked entry borrows a
-/// caller-owned buffer that is wiped on drop: the buffer is leaked on
-/// purpose ([`DmenuUi::open_secret`]), so the borrow is `'static` and
-/// the state machine holds no lifetime the Wayland state would have
-/// to carry (its handles require `'static`). One 1 KiB box per open;
-/// the process opens once and exits, and the drop wipes the bytes
-/// first. A self-referential struct (or a new crate for one) would buy
-/// nothing here.
+/// The query entry, plain or masked. The masked entry owns its
+/// [`SecretBuf`] (heap, sized once, wiped on clear and on drop), so the
+/// state machine carries no lifetime and nothing is leaked.
 enum EntryKind {
     Plain(Entry),
-    Secret(PasswordEntry<'static>),
+    Secret(PasswordEntry),
 }
 
 impl EntryKind {
@@ -173,9 +168,9 @@ impl EntryKind {
 /// keystroke allocates nothing.
 ///
 /// In password mode the entry is a masked widget over a
-/// caller-owned buffer (an [`Entry`] sized once to [`SECRET_CAP`] in
-/// plain mode, so it never reallocates and leaves no copy in freed
-/// heap): it draws `*` per character, refuses copy, paste and IME,
+/// [`SecretBuf`] sized once to [`SECRET_CAP`], so it never reallocates
+/// and leaves no copy in freed heap: it draws `*` per character,
+/// refuses copy, paste and IME,
 /// never logs the secret (its `Debug` is redacted), and is wiped on
 /// drop, so an early return or an unwinding panic leaves no secret
 /// behind. There is no `Debug` on this type either. Password mode is
@@ -215,12 +210,10 @@ impl DmenuUi {
     /// draws `*` per character (never the secret) and is wiped on
     /// drop. The panel is list-less, as `--prompt-only` (Enter prints
     /// the secret): a list that filtered or highlighted on the secret
-    /// would leak it through which rows match. The widget borrows a
-    /// caller-owned 1 KiB buffer, leaked for the session (see
-    /// [`EntryKind`]): one box per open, wiped before the process exits.
+    /// would leak it through which rows match. Paste stays refused (the
+    /// default policy), as before.
     pub fn open_secret(lines: Vec<String>, visible: usize, only_match: bool) -> Self {
-        let buf: &'static mut [u8; SECRET_CAP] = Box::leak(Box::new([0u8; SECRET_CAP]));
-        let secret = PasswordEntry::new(&mut buf[..]);
+        let secret = PasswordEntry::new(SecretBuf::new(SECRET_CAP));
         Self::with_entry(EntryKind::Secret(secret), lines, visible, only_match, true)
     }
 
@@ -290,7 +283,7 @@ impl DmenuUi {
 
     /// The masked entry, for the draw's [`paint_password`](scootui::entry::paint_password).
     /// `None` unless `--password` masked it.
-    pub fn secret_entry(&self) -> Option<&PasswordEntry<'static>> {
+    pub fn secret_entry(&self) -> Option<&PasswordEntry> {
         match &self.entry {
             EntryKind::Plain(_) => None,
             EntryKind::Secret(secret) => Some(secret),

@@ -16,12 +16,13 @@ use core::cell::Cell;
 
 use ab_glyph::{FontArc, FontVec};
 
-use super::line::{Entry, InsertOutcome, PasswordEntry};
+use super::line::{Entry, InsertOutcome};
 use super::list::{List, Selector};
 use super::paint::{
     Geometry, paint_entry, paint_list, paint_list_over, paint_list_over_ink, paint_password,
     paint_selector,
 };
+use super::password::PasswordEntry;
 use crate::color::Color;
 use crate::paint::{Canvas, Span};
 use crate::testfont;
@@ -226,7 +227,7 @@ fn golden_password_masked() {
     let mut canvas = washed_canvas(&mut pixels, WIDTH, ROW_H + 16);
     let mut text = text();
     let mut backing = [0u8; 64];
-    let mut entry = PasswordEntry::new(&mut backing);
+    let mut entry = PasswordEntry::new(&mut backing[..]);
     assert_eq!(entry.insert_text("hunter2"), InsertOutcome::Inserted);
     let geo = entry_geo();
     paint_password(&mut canvas, &mut text, &theme, &entry, &geo, true);

@@ -17,10 +17,28 @@
 //!
 //! `scootgreet` needs a password entry plus user and session selectors
 //! across one focus chain: [`PasswordEntry`] (masked, into a
-//! caller-supplied never-resized buffer, refusing copy, paste and IME),
-//! two [`Selector`]s, and [`FocusChain`] (Tab/Shift+Tab with an accent
-//! focus ring). A future `scootlock` needs exactly the entry, focus and
-//! lock-key pieces, so this set is built once for both.
+//! never-resized [`SecretBuf`], refusing copy, IME and undo, pasting only
+//! under [`PastePolicy::Allow`], with [`PasswordEntry::key`] turning
+//! Enter and Escape into [`KeyOutcome::Submit`] and
+//! [`KeyOutcome::Cancel`]), two [`Selector`]s, and [`FocusChain`]
+//! (Tab/Shift+Tab with an accent focus ring). A future `scootlock` needs
+//! exactly the entry, focus and lock-key pieces, so this set is built once
+//! for both. A visible (echoed) PAM prompt uses the plain [`Entry`].
+//!
+//! ## The secret's path
+//!
+//! A [`SecretBuf`] holds the typed password (and, in the greeter, a second
+//! one holds the auth frame built from it). It is fixed-capacity, wiped
+//! with volatile stores on clear and on drop, has no `Clone`, `Display` or
+//! `Serialize`, and its and the entry's `Debug` print neither the bytes
+//! nor the length. With the `locked-secret` feature,
+//! [`SecretBuf::locked`] keeps it in `mlock`ed, `MADV_DONTDUMP` pages
+//! (`scootbg_mem::LockedRegion`), degrading to unlocked pages, never to a
+//! failure, when the kernel refuses the lock. Nothing public says more
+//! about the secret than the mask does: the byte length and byte caret are
+//! crate-private, and [`PasswordEntry::is_empty`] is the one fact a caller
+//! may log. `dev/design/scootgreet.md` ("The secret's path") has the rest
+//! of the design.
 //!
 //! Picking a row yields an [`Activate`] carrying an **owned** id: the
 //! popup's [`Activate`](crate::popup::Activate) keeps its `&'static str`
@@ -33,7 +51,7 @@
 //!
 //! Nothing here allocates on the content path after warm-up: the entry
 //! owns one buffer sized once to its cap (the password entry owns none
-//! at all, writing into the caller's slice), and the list owns row
+//! of its own, writing into its fixed [`SecretStore`]), and the list owns row
 //! indices and one reused highlight scratch, never row text. The unit
 //! tests pin this with `scootbg_mem::count_allocations` (the crate's lib
 //! test target installs the counting allocator): zero per keystroke and
@@ -41,7 +59,8 @@
 //!
 //! ## No `unsafe`
 //!
-//! This module is safe Rust throughout: no `unwrap`, no `expect`, no
+//! This module is safe Rust throughout (the volatile wipe and the locked
+//! region are `scootbg-mem`'s audited `unsafe`): no `unwrap`, no `expect`, no
 //! `panic!`, no indexing past what a length check allowed. Every fallible
 //! operation reports through `Option` or a small outcome enum.
 
@@ -49,9 +68,13 @@ mod focus;
 mod line;
 mod list;
 mod paint;
+mod password;
+mod secret;
 
 #[cfg(test)]
 mod goldens;
+#[cfg(test)]
+mod password_tests;
 #[cfg(test)]
 mod round_tests;
 #[cfg(test)]
@@ -59,12 +82,14 @@ mod tests;
 
 pub use focus::FocusChain;
 pub use line::{
-    Entry, InsertOutcome, KEY_BACKSPACE, KEY_DELETE, KEY_DOWN, KEY_END, KEY_HOME, KEY_LEFT,
-    KEY_PAGE_DOWN, KEY_PAGE_UP, KEY_RIGHT, KEY_TAB, KEY_UP, MASK_CHAR, MAX_ENTRY_BYTES,
-    PasswordEntry,
+    Entry, InsertOutcome, KEY_BACKSPACE, KEY_DELETE, KEY_DOWN, KEY_END, KEY_ESCAPE, KEY_HOME,
+    KEY_KP_ENTER, KEY_LEFT, KEY_PAGE_DOWN, KEY_PAGE_UP, KEY_RETURN, KEY_RIGHT, KEY_TAB, KEY_UP,
+    MASK_CHAR, MAX_ENTRY_BYTES,
 };
 pub use list::{Activate, Highlight, List, MAX_HIGHLIGHT_ROWS, MAX_SPANS_PER_ROW, Selector};
 pub use paint::{
     Geometry, paint_entry, paint_list, paint_list_over, paint_list_over_ink, paint_password,
     paint_selector,
 };
+pub use password::{KeyOutcome, PasswordEntry, PasteError, PastePolicy};
+pub use secret::{MAX_SECRET_BYTES, SecretBuf, SecretStore};

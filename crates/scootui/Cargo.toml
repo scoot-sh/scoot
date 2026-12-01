@@ -19,8 +19,14 @@ icons = []
 # session selectors). Pure state machines plus paint into the caller's
 # canvas: no Wayland, no I/O, no new dependency. Implied by no other
 # feature, so scootbar (which never enables it) links and draws exactly
-# what it did before.
-entry = []
+# what it did before. `scootbg-mem/wipe` is the volatile zeroing the
+# password entry and its `SecretBuf` clear with (no new package).
+entry = ["scootbg-mem/wipe"]
+# `SecretBuf::locked`: the password's bytes in `mlock`ed, never-dumped
+# pages (`scootbg_mem::LockedRegion`), for scootgreet and a lock screen.
+# Off unless an app asks, so the launcher's `--password` and every other
+# app build no mlock code.
+locked-secret = ["entry", "scootbg-mem/locked"]
 # PNG image icons, decoded once and cached.
 png = ["dep:png", "icons"]
 # Tray pixmaps, scaled through the shared resampler.

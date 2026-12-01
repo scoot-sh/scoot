@@ -1,7 +1,7 @@
 //! One line of text: a byte cap the caller sets, a UTF-8 aware caret,
-//! word moves, BackSpace/Delete, Ctrl+W/U/A, paste (non-password only),
-//! and a password mode that is masked, writes into a buffer the caller
-//! supplies and never resizes, and refuses copy, paste and IME.
+//! word moves, BackSpace/Delete, Ctrl+W/U/A and paste. The masked
+//! password entry is [`super::password`]; the caret and word helpers
+//! here are shared with it.
 
 /// The most bytes an [`Entry`] ever holds: the launcher passes 512, a
 /// password 1 KiB. A larger cap is clamped here, so a mistaken caller
@@ -27,6 +27,9 @@ pub const KEY_PAGE_DOWN: u32 = 0xff56;
 pub const KEY_END: u32 = 0xff57;
 pub const KEY_HOME: u32 = 0xff50;
 pub const KEY_DELETE: u32 = 0xffff;
+pub const KEY_RETURN: u32 = 0xff0d;
+pub const KEY_KP_ENTER: u32 = 0xff8d;
+pub const KEY_ESCAPE: u32 = 0xff1b;
 
 /// What an insertion did. Insertions never split a character: text past
 /// the cap (or past the caller's slice, for a password) is cut at the
@@ -139,8 +142,8 @@ impl Entry {
         }
     }
 
-    /// Paste `s` (the launcher only: there is no paste method on
-    /// [`PasswordEntry` at all, so a password paste cannot compile).
+    /// Paste `s`. (A [`PasswordEntry`](super::PasswordEntry) pastes only
+    /// when its caller chose [`PastePolicy::Allow`](super::PastePolicy).)
     pub fn paste(&mut self, s: &str) -> InsertOutcome {
         self.insert_text(s)
     }
@@ -351,370 +354,9 @@ impl Entry {
     }
 }
 
-/// The password entry: the same caret and edit keys over a buffer the
-/// caller supplies, which is never resized (it is a slice: growing it
-/// cannot compile), masked at draw time, with no copy, no paste and no
-/// IME.
-///
-/// The buffer the greeter passes lives in a locked, zeroized page (see
-/// the greeter design); the launcher's `--password` prompt passes a
-/// `zeroize`-on-drop buffer. Either way this widget leaves no copy of
-/// the secret in freed heap: it owns no heap at all.
-///
-/// [`PasswordEntry::clear`] and `Drop` zero the whole slice, so a test
-/// reading the caller's buffer after clear finds zeros.
-pub struct PasswordEntry<'a> {
-    buf: &'a mut [u8],
-    len: usize,
-    caret: usize,
-    selected_all: bool,
-}
-
-// A derived `Debug` would print the caller's whole slice, secret included,
-// into any log or panic message that formats the widget.
-impl core::fmt::Debug for PasswordEntry<'_> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("PasswordEntry")
-            .field("buf", &"<redacted>")
-            .field("len", &self.len)
-            .field("caret", &self.caret)
-            .field("selected_all", &self.selected_all)
-            .finish()
-    }
-}
-
-/// Zero `bytes` and tell the optimizer the zeros are read, so the stores
-/// survive a release build (the caller keeps the slice, so they are
-/// observable anyway; this is the cheap safe belt).
-fn wipe(bytes: &mut [u8]) {
-    bytes.fill(0);
-    core::hint::black_box(&*bytes);
-}
-
-impl<'a> PasswordEntry<'a> {
-    /// Empty, writing into `buf` (at most `buf.len()` bytes) and never
-    /// beyond it. A zero-length slice is a valid, always-full entry.
-    pub fn new(buf: &'a mut [u8]) -> Self {
-        Self {
-            buf,
-            len: 0,
-            caret: 0,
-            selected_all: false,
-        }
-    }
-
-    /// The secret. The caller builds the auth frame from these bytes
-    /// and clears right after; nothing here copies them elsewhere.
-    pub fn secret_bytes(&self) -> &[u8] {
-        self.buf.get(..self.len).unwrap_or(&[])
-    }
-
-    /// The whole caller slice, used and unused: the seam a test reads
-    /// to prove zeroization (after [`PasswordEntry::clear`], after
-    /// deletes, after drop of a scoped entry). It is the caller's own
-    /// memory, borrowed back for the look.
-    pub fn backing_bytes(&self) -> &[u8] {
-        self.buf
-    }
-
-    /// The secret as text (valid UTF-8 by the same construction rule as
-    /// [`Entry`]). For drawing nothing (the paint masks) and for
-    /// measuring caret motion only: never log or display this.
-    fn secret(&self) -> &str {
-        str::from_utf8(self.secret_bytes()).unwrap_or("")
-    }
-
-    /// Characters (not bytes) held: what the mask draws.
-    pub fn char_len(&self) -> usize {
-        self.secret().chars().count()
-    }
-
-    /// Bytes held.
-    pub fn len(&self) -> usize {
-        self.len
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-
-    /// The cap: the slice's length, fixed for life.
-    pub fn cap(&self) -> usize {
-        self.buf.len()
-    }
-
-    /// The caret as a byte index, always a character boundary.
-    pub fn caret(&self) -> usize {
-        self.caret
-    }
-
-    /// Characters before the caret: what the paint walks to place the
-    /// caret bar over masked text.
-    pub(crate) fn caret_chars(&self) -> usize {
-        self.secret()
-            .get(..self.caret.min(self.len))
-            .unwrap_or("")
-            .chars()
-            .count()
-    }
-
-    pub fn selected_all(&self) -> bool {
-        self.selected_all
-    }
-
-    /// Insert `s` at the caret, replacing the selection first, cut at
-    /// the last boundary that fits the slice. Nothing past the slice
-    /// ever exists, so nothing is left in freed heap by growing.
-    pub fn insert_text(&mut self, s: &str) -> InsertOutcome {
-        if s.is_empty() {
-            return InsertOutcome::Full;
-        }
-        if self.selected_all {
-            self.zero_used();
-            self.selected_all = false;
-        }
-        let room = self.buf.len().saturating_sub(self.len);
-        let mut take = room.min(s.len());
-        while take > 0 && !s.is_char_boundary(take) {
-            take -= 1;
-        }
-        if take == 0 {
-            return InsertOutcome::Full;
-        }
-        let bytes = &s.as_bytes()[..take];
-        // Shift the tail right inside the slice, then copy in: no heap
-        // anywhere, only the caller's bytes moving inside themselves.
-        // (`caret` is at most `len`, and `len + take` fits the slice by
-        // the `room` cut above, so the window exists.)
-        let tail = self.len.saturating_sub(self.caret);
-        let rest = self.buf.split_at_mut(self.caret).1;
-        if let Some(slot) = rest.get_mut(..tail + take) {
-            slot.copy_within(..tail, take);
-            slot[..take].copy_from_slice(bytes);
-        } else {
-            return InsertOutcome::Full;
-        }
-        self.len += take;
-        self.caret += take;
-        if take < s.len() {
-            InsertOutcome::Partial
-        } else {
-            InsertOutcome::Inserted
-        }
-    }
-
-    /// Refused, always: a password is never copied anywhere.
-    pub fn copy_text(&self) -> Option<&str> {
-        None
-    }
-
-    /// Refused, always: an IME candidate popup would show the secret.
-    pub fn accepts_ime(&self) -> bool {
-        false
-    }
-
-    /// The same key table as [`Entry::apply_key`], minus text landing
-    /// control characters; printable text inserts.
-    pub fn apply_key(&mut self, keysym: u32, ctrl: bool, text: &str) -> bool {
-        if ctrl {
-            match keysym {
-                KEY_LEFT => {
-                    self.move_word_left();
-                    return true;
-                }
-                KEY_RIGHT => {
-                    self.move_word_right();
-                    return true;
-                }
-                _ => {}
-            }
-            let lower = ascii_lower(keysym);
-            if lower == u32::from(b'w') || keysym == 0x17 {
-                self.delete_word_back();
-                return true;
-            }
-            if lower == u32::from(b'u') || keysym == 0x15 {
-                self.delete_to_start();
-                return true;
-            }
-            if lower == u32::from(b'a') || keysym == 0x01 {
-                self.select_all();
-                return true;
-            }
-            return false;
-        }
-        match keysym {
-            KEY_BACKSPACE => {
-                self.backspace();
-                true
-            }
-            KEY_DELETE => {
-                self.delete();
-                true
-            }
-            KEY_LEFT => {
-                self.move_left();
-                true
-            }
-            KEY_RIGHT => {
-                self.move_right();
-                true
-            }
-            KEY_HOME => {
-                self.move_home();
-                true
-            }
-            KEY_END => {
-                self.move_end();
-                true
-            }
-            _ => {
-                if text.is_empty() {
-                    false
-                } else {
-                    let printable: &str = text.trim_matches(|c: char| c.is_control());
-                    if printable.is_empty() {
-                        false
-                    } else {
-                        self.insert_text(printable);
-                        true
-                    }
-                }
-            }
-        }
-    }
-
-    pub fn move_left(&mut self) {
-        self.selected_all = false;
-        self.caret = prev_boundary(self.secret(), self.caret);
-    }
-
-    pub fn move_right(&mut self) {
-        self.selected_all = false;
-        self.caret = next_boundary(self.secret(), self.caret);
-    }
-
-    pub fn move_home(&mut self) {
-        self.selected_all = false;
-        self.caret = 0;
-    }
-
-    pub fn move_end(&mut self) {
-        self.selected_all = false;
-        self.caret = self.len;
-    }
-
-    pub fn move_word_left(&mut self) {
-        self.selected_all = false;
-        self.caret = word_left(self.secret(), self.caret);
-    }
-
-    pub fn move_word_right(&mut self) {
-        self.selected_all = false;
-        self.caret = word_right(self.secret(), self.caret);
-    }
-
-    pub fn backspace(&mut self) {
-        if self.clear_selected() {
-            return;
-        }
-        let prev = prev_boundary(self.secret(), self.caret);
-        if prev < self.caret {
-            self.remove_range(prev..self.caret);
-            self.caret = prev;
-        }
-    }
-
-    pub fn delete(&mut self) {
-        if self.clear_selected() {
-            return;
-        }
-        let next = next_boundary(self.secret(), self.caret);
-        if next > self.caret {
-            self.remove_range(self.caret..next);
-        }
-    }
-
-    pub fn delete_word_back(&mut self) {
-        if self.clear_selected() {
-            return;
-        }
-        let start = rubout_left(self.secret(), self.caret);
-        if start < self.caret {
-            self.remove_range(start..self.caret);
-            self.caret = start;
-        }
-    }
-
-    pub fn delete_to_start(&mut self) {
-        if self.clear_selected() {
-            return;
-        }
-        if self.caret > 0 {
-            self.remove_range(0..self.caret);
-            self.caret = 0;
-        }
-    }
-
-    pub fn select_all(&mut self) {
-        self.selected_all = self.len > 0;
-    }
-
-    /// Zero the whole slice and empty the entry: a test reading the
-    /// caller's buffer after this finds zeros.
-    pub fn clear(&mut self) {
-        wipe(self.buf);
-        self.len = 0;
-        self.caret = 0;
-        self.selected_all = false;
-    }
-
-    fn clear_selected(&mut self) -> bool {
-        if self.selected_all {
-            self.zero_used();
-            self.selected_all = false;
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Remove `range` (a char-aligned span inside the secret), shifting
-    /// the tail left and zeroing the freed tail: no trace of the
-    /// deleted bytes stays past `len`.
-    fn remove_range(&mut self, range: core::ops::Range<usize>) {
-        let end = range.end.min(self.len);
-        let start = range.start.min(end);
-        let tail = self.len.saturating_sub(end);
-        self.buf.copy_within(end..end + tail, start);
-        self.len = start + tail;
-        if let Some(freed) = self.buf.get_mut(self.len..end + tail) {
-            wipe(freed);
-        }
-    }
-
-    /// Zero the used prefix (selection replaced, whole line killed):
-    /// the bytes stop existing here, not at the next clear.
-    fn zero_used(&mut self) {
-        if let Some(used) = self.buf.get_mut(..self.len) {
-            wipe(used);
-        }
-        self.len = 0;
-        self.caret = 0;
-    }
-}
-
-impl Drop for PasswordEntry<'_> {
-    /// Zero the whole slice: dropping without clearing (panic unwinding
-    /// past the login screen, an early return) leaves nothing either.
-    fn drop(&mut self) {
-        wipe(self.buf);
-    }
-}
-
 /// ASCII case-fold for keysym letters: Ctrl+W and Ctrl+w are the same
 /// key. Non-ASCII keysyms pass through unchanged.
-fn ascii_lower(keysym: u32) -> u32 {
+pub(super) fn ascii_lower(keysym: u32) -> u32 {
     if (u32::from(b'A')..=u32::from(b'Z')).contains(&keysym) {
         keysym + (u32::from(b'a') - u32::from(b'A'))
     } else {
@@ -723,7 +365,7 @@ fn ascii_lower(keysym: u32) -> u32 {
 }
 
 /// The largest character boundary at or before `i`.
-fn prev_boundary(s: &str, i: usize) -> usize {
+pub(super) fn prev_boundary(s: &str, i: usize) -> usize {
     let mut prev = 0;
     for (index, _) in s.char_indices() {
         if index >= i {
@@ -736,7 +378,7 @@ fn prev_boundary(s: &str, i: usize) -> usize {
 }
 
 /// The smallest character boundary at or after `i`.
-fn next_boundary(s: &str, i: usize) -> usize {
+pub(super) fn next_boundary(s: &str, i: usize) -> usize {
     for (index, _) in s.char_indices() {
         if index > i {
             return index;
@@ -750,7 +392,7 @@ fn is_word_char(c: char) -> bool {
 }
 
 /// One word left: over non-word characters, then over the word.
-fn word_left(s: &str, caret: usize) -> usize {
+pub(super) fn word_left(s: &str, caret: usize) -> usize {
     let bytes = s.as_bytes();
     let mut i = caret.min(bytes.len());
     while i > 0 {
@@ -780,7 +422,7 @@ fn word_left(s: &str, caret: usize) -> usize {
 
 /// One word right: over the word under the caret, then over non-word
 /// characters.
-fn word_right(s: &str, caret: usize) -> usize {
+pub(super) fn word_right(s: &str, caret: usize) -> usize {
     let bytes = s.as_bytes();
     let mut i = caret.min(bytes.len());
     while i < bytes.len() {
@@ -810,7 +452,7 @@ fn word_right(s: &str, caret: usize) -> usize {
 
 /// Ctrl+W: back over non-whitespace, then over whitespace (readline's
 /// `unix-word-rubout`: whitespace-delimited, so `foo/bar` kills whole).
-fn rubout_left(s: &str, caret: usize) -> usize {
+pub(super) fn rubout_left(s: &str, caret: usize) -> usize {
     let bytes = s.as_bytes();
     let mut i = caret.min(bytes.len());
     while i > 0 {

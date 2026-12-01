@@ -78,7 +78,7 @@ rustc through kache, a compiler cache shared by every worktree on the box:
 | `crates/scoot` | the CLI and the Smithay-based compositor |
 | `crates/scoot-version` | the version label `scoot`, `scootbg` and `scootbar` print (`0.7.24+5.g5c340a4`) |
 | `crates/scootbg` | the wallpaper daemon |
-| `crates/scootbg-mem` | the only `unsafe` code scootbg has (scootbar's `wl_shm` buffers too) |
+| `crates/scootbg-mem` | the only `unsafe` code scootbg has (scootbar's `wl_shm` buffers too), plus, behind off-by-default features, the secret wipe and the locked secret region scootui's password entry uses |
 | `crates/scootbar` | the status bar ([docs/scootbar/](../docs/scootbar/README.md)) |
 
 [`vm/README.md`](../vm/README.md) sets up a Mac-native NixOS VM to run the

@@ -4,7 +4,7 @@
 use scootbg_mem::count_allocations;
 
 use super::focus::FocusChain;
-use super::line::{Entry, InsertOutcome, MAX_ENTRY_BYTES, PasswordEntry};
+use super::line::{Entry, InsertOutcome, MAX_ENTRY_BYTES};
 use super::list::{Activate, List, MAX_HIGHLIGHT_ROWS, MAX_SPANS_PER_ROW, Selector};
 
 fn typed(cap: usize, s: &str) -> Entry {
@@ -265,136 +265,6 @@ fn keystrokes_allocate_nothing_after_warm_up() {
         total
     });
     assert_eq!(allocs, 0, "a warmed-up keystroke must not allocate");
-}
-
-#[test]
-fn password_writes_into_the_caller_slice_and_never_past_it() {
-    let mut backing = [0u8; 16];
-    let mut password = PasswordEntry::new(&mut backing);
-    assert_eq!(password.cap(), 16);
-    assert_eq!(password.insert_text("s3cret"), InsertOutcome::Inserted);
-    assert_eq!(password.len(), 6);
-    assert_eq!(password.secret_bytes(), b"s3cret");
-    assert_eq!(password.char_len(), 6);
-    // Past the slice: a prefix lands, cut whole.
-    let big: String = "y".repeat(100);
-    assert_eq!(password.insert_text(&big), InsertOutcome::Partial);
-    assert_eq!(password.len(), 16);
-    assert_eq!(password.insert_text("z"), InsertOutcome::Full);
-    // The slice itself was never resized: its length is the caller's.
-    assert_eq!(password.cap(), 16);
-    // Caret edits inside the slice.
-    password.move_home();
-    password.move_right();
-    password.backspace();
-    assert_eq!(password.secret_bytes(), &b"3cretyyyyyyyyyy"[..]);
-}
-
-#[test]
-fn password_clears_to_zeros_and_drops_to_zeros() {
-    let mut backing = [0xA5u8; 64];
-    {
-        let mut password = PasswordEntry::new(&mut backing);
-        assert_eq!(
-            password.insert_text("hunter2 hunter2"),
-            InsertOutcome::Inserted
-        );
-        password.move_word_left();
-        password.backspace();
-        password.clear();
-        // The whole slice reads zeros after clear, not just the used
-        // prefix: no length oracle in the freed tail.
-        assert!(password.backing_bytes().iter().all(|b| *b == 0));
-        assert_eq!(password.insert_text("again"), InsertOutcome::Inserted);
-    }
-    // Dropped without clearing (an early return past the login
-    // screen): the slice still reads zeros.
-    assert!(backing.iter().all(|b| *b == 0));
-}
-
-#[test]
-fn password_deletes_zero_what_they_free() {
-    let mut backing = [0u8; 32];
-    let mut password = PasswordEntry::new(&mut backing);
-    assert_eq!(password.insert_text("abcdefgh"), InsertOutcome::Inserted);
-    password.move_home();
-    password.move_right();
-    password.move_right();
-    password.delete();
-    assert_eq!(password.secret_bytes(), b"abdefgh");
-    // The freed tail byte is zeroed, not left holding 'h'.
-    assert_eq!(password.backing_bytes()[7], 0);
-    // Replacing the selection zeroes the old secret at once.
-    password.select_all();
-    assert_eq!(password.insert_text("xy"), InsertOutcome::Inserted);
-    assert_eq!(password.secret_bytes(), b"xy");
-    assert!(password.backing_bytes()[2..].iter().all(|b| *b == 0));
-}
-
-#[test]
-fn password_refuses_copy_paste_and_ime() {
-    let mut backing = [0u8; 32];
-    let mut password = PasswordEntry::new(&mut backing);
-    assert_eq!(password.insert_text("secret"), InsertOutcome::Inserted);
-    password.select_all();
-    // Even selected, nothing copies out.
-    assert_eq!(password.copy_text(), None);
-    assert!(!password.accepts_ime());
-    // And there is no `paste` method on the type at all: a password
-    // paste cannot compile. (This test pins the refusals that exist
-    // at runtime; the missing method is structural.)
-}
-
-#[test]
-fn password_debug_does_not_print_the_secret() {
-    let mut backing = [0u8; 32];
-    let mut password = PasswordEntry::new(&mut backing);
-    assert_eq!(password.insert_text("hunter2"), InsertOutcome::Inserted);
-    let shown = format!("{password:?}");
-    assert!(!shown.contains("hunter2"), "{shown}");
-    // The derived impl printed the bytes as decimals: 104, 117, 110...
-    assert!(!shown.contains("104"), "{shown}");
-    assert!(shown.contains("<redacted>"), "{shown}");
-}
-
-#[test]
-fn password_edits_multibyte_and_keys_like_the_entry() {
-    let mut backing = [0u8; 64];
-    let mut password = PasswordEntry::new(&mut backing);
-    assert_eq!(
-        password.insert_text("caf\u{e9} ok"),
-        InsertOutcome::Inserted
-    );
-    password.move_home();
-    password.move_word_right();
-    assert_eq!(password.caret(), 6);
-    password.delete_word_back();
-    assert_eq!(password.secret_bytes(), "caf\u{e9}ok".as_bytes());
-    assert!(password.apply_key(u32::from(b'a'), true, ""));
-    assert!(password.selected_all());
-    // A zero-length slice is valid and always full.
-    let mut empty: [u8; 0] = [];
-    let mut password = PasswordEntry::new(&mut empty);
-    assert_eq!(password.insert_text("x"), InsertOutcome::Full);
-}
-
-#[test]
-fn password_keystrokes_allocate_nothing() {
-    let mut backing = [0u8; 256];
-    let mut password = PasswordEntry::new(&mut backing);
-    assert_eq!(password.insert_text("warm"), InsertOutcome::Inserted);
-    password.clear();
-    let (_, allocs) = count_allocations(|| {
-        for word in ["one", "two", "three"] {
-            password.insert_text(word);
-            password.move_word_left();
-            password.backspace();
-            password.delete_to_start();
-            password.select_all();
-            password.clear();
-        }
-    });
-    assert_eq!(allocs, 0, "the password path owns no heap at all");
 }
 
 #[test]
