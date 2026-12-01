@@ -58,8 +58,8 @@ const SAMPLE: Group[] = [
   {
     app: "foot",
     entries: [
-      { key: 6, summary: "Tests passed", body: "333 tests run: 333 passed, 0 skipped", time: "now" },
-      { key: 5, summary: "cargo clippy", body: "No warnings in 14 crates", time: "now" },
+      { key: 6, summary: "cargo clippy", body: "No warnings in 14 crates", time: "now" },
+      { key: 5, summary: "Tests passed", body: "333 tests run: 333 passed, 0 skipped", time: "now" },
       { key: 3, summary: "Compiling scoot", body: "212 of 336 crates", time: "now", progress: 63 },
     ],
   },

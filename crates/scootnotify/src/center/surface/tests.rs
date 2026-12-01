@@ -1,4 +1,4 @@
-use super::{Spec, edge_margin, margins, moved_available};
+use super::{Spec, edge_margin, margins, moved_available, probe_answer};
 use crate::config::{Edge, Side};
 use scootui::paint::Pad;
 
@@ -46,4 +46,28 @@ fn the_edge_margin_is_the_bars_edges_with_the_shadow_room_out() {
     assert_eq!(edge_margin(&bottom), 2);
     let deep = spec(Edge::Bottom, Side::Left, 4, pad);
     assert_eq!(edge_margin(&deep), 0, "room past the margin is no margin");
+}
+
+#[test]
+fn a_reload_while_the_probe_is_out_moves_what_it_answers() {
+    let pad = Pad {
+        top: 8,
+        right: 12,
+        bottom: 16,
+        left: 12,
+    };
+    let mut spec = spec(Edge::Top, Side::Right, 12, pad);
+    // The probe goes out 4 px down (12, less the shadow's 8 above it).
+    let probed = edge_margin(&spec);
+    assert_eq!(probed, 4);
+    // Unmoved, the answer is the free height as measured.
+    assert_eq!(probe_answer(800, probed, &spec), 800);
+    // A reload to 40 lands before the answer: 28 px fewer below it.
+    spec.margin = 40;
+    assert_eq!(probe_answer(800, probed, &spec), 772);
+    // And one to 0 that the shadow room already covered: 4 px more.
+    spec.margin = 0;
+    assert_eq!(probe_answer(800, probed, &spec), 804);
+    // A compositor answering 0 (no cap) is still no cap.
+    assert_eq!(probe_answer(0, probed, &spec), 0);
 }

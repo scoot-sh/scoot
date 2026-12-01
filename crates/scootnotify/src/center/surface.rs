@@ -670,6 +670,13 @@ fn moved_available(available: u32, before: u32, after: u32) -> u32 {
         .max(1)
 }
 
+/// The free height a probe's configure (`height` tall) leaves the panel:
+/// the probe was committed `probed_edge` from the bar's edge, and a
+/// reload while it was out may have moved that margin since.
+fn probe_answer(height: u32, probed_edge: u32, spec: &Spec) -> u32 {
+    moved_available(height, probed_edge, edge_margin(spec))
+}
+
 /// The margin on the panel's edge (the bar's), as sent.
 fn edge_margin(spec: &Spec) -> u32 {
     let [top, _, bottom, _] = margins(spec);
@@ -1029,8 +1036,7 @@ impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ()> for App {
                     Phase::Probing => {
                         // A reload while the probe was out moved the
                         // margin past what it measured below.
-                        app.available =
-                            moved_available(size.height, app.probed_edge, edge_margin(&app.spec));
+                        app.available = probe_answer(size.height, app.probed_edge, &app.spec);
                         // The size the surface stands at: a later ask that
                         // lands on it exactly (content as tall as the free
                         // area) earns no new configure, and draws at once.
