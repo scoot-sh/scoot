@@ -154,6 +154,12 @@ the switch started on, in the launcher's look (fonts, colors, radius,
 shadow, icon theme and app colors). It takes no keyboard: scoot handles the
 keys. A click on a card switches to that window.
 
+Unlike the panel, the switcher reads the look and its font once, when it
+starts. A look change (a new look, an edit to `launch.toml`, or a font,
+weight or color in the config) shows after it restarts: run
+`pkill -f 'scootlaunch --switcher'`, and scoot starts it again at the next
+<kbd>Alt</kbd>+<kbd>Tab</kbd>.
+
 It takes `--font`, `--config` and `--lenient` like the panel. One runs per
 Wayland display: a second exits 0 at once. It exits 0 when scoot goes away,
 and 1 when it cannot start (no scoot socket, no Wayland display, no

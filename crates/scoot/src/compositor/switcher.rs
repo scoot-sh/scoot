@@ -224,6 +224,24 @@ impl State {
         }
     }
 
+    /// Whether running `action` will move window focus: what decides if an
+    /// IPC request spends a clicked layer surface's keyboard focus (see
+    /// `ipc.rs`). Answered before running it, since that run ends in the
+    /// focus refresh the click would otherwise survive.
+    pub(super) fn shell_moves_focus(&self, action: ShellAction) -> bool {
+        match action {
+            ShellAction::FocusRecent { n } => self.switcher.mru.get(n).is_some(),
+            ShellAction::Switcher {
+                step: SwitcherStep::Commit,
+                window,
+            } => {
+                let cycle = &self.switcher.cycle;
+                cycle.is_open() && window.is_none_or(|id| cycle.windows().contains(&WindowId(id)))
+            }
+            ShellAction::Switcher { .. } => false,
+        }
+    }
+
     /// Opens a cycle or moves its selection. A keyboard cycle whose bind
     /// holds no modifier (a bare key) commits at once: there is nothing to
     /// release.

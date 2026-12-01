@@ -2717,3 +2717,4 @@ fn virtual_bind_with_repeat_flag_fires_once_and_arms_nothing() {
 }
 
 mod scroll_binds;
+mod switcher;

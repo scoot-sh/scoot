@@ -3,7 +3,10 @@
 //!
 //! The subscription is read non-blocking from the loop's poll: whatever
 //! complete lines have arrived are folded in, and a partial one waits in
-//! the line buffer for the rest. A clean end of stream is scoot going away,
+//! the line buffer for the rest. The buffer holds bytes, decoded only once
+//! the line is whole: a read can stop inside a multi-byte character (a
+//! long title split across two socket reads), and `read_line` would drop
+//! that read's bytes rather than keep half a character. A clean end of stream is scoot going away,
 //! which ends the UI.
 
 use std::io::{self, BufRead, BufReader, Write};
@@ -36,7 +39,7 @@ pub enum Read {
 /// The subscribed connection.
 pub struct Feed {
     reader: BufReader<UnixStream>,
-    line: String,
+    line: Vec<u8>,
 }
 
 impl Feed {
@@ -68,9 +71,25 @@ impl Feed {
             }
         }
         reader.get_ref().set_read_timeout(None)?;
+        Self::from_reader(reader)
+    }
+
+    /// The feed over an already subscribed connection, switched to
+    /// non-blocking. Whatever `reader` has buffered past the reply stays
+    /// in it and is read first.
+    fn from_reader(reader: BufReader<UnixStream>) -> io::Result<Self> {
         reader.get_ref().set_nonblocking(true)?;
-        line.clear();
-        Ok(Self { reader, line })
+        Ok(Self {
+            reader,
+            line: Vec::new(),
+        })
+    }
+
+    /// The feed over `stream`, as if subscribed: for the tests, which play
+    /// scoot's half of the socket themselves.
+    #[cfg(test)]
+    pub(super) fn over(stream: UnixStream) -> io::Result<Self> {
+        Self::from_reader(BufReader::new(stream))
     }
 
     /// The socket, for the poll set.
@@ -80,15 +99,19 @@ impl Feed {
 
     /// Reads the next complete line, if one is in.
     pub fn next(&mut self) -> io::Result<Read> {
-        match self.reader.read_line(&mut self.line) {
+        match self.reader.read_until(b'\n', &mut self.line) {
             Ok(0) => Ok(Read::Closed),
-            Ok(_) if !self.line.ends_with('\n') => Ok(Read::Pending),
+            Ok(_) if self.line.last() != Some(&b'\n') => Ok(Read::Pending),
             Ok(_) => {
-                let read = parse(&self.line);
+                // A line that is not UTF-8 decodes as nothing: skipped,
+                // like any other line that does not parse.
+                let read = std::str::from_utf8(&self.line).map_or(Read::Other, parse);
                 self.line.clear();
                 Ok(read)
             }
-            // A partial line stays in `line` for the rest.
+            // A partial line stays in `line` for the rest: `read_until`
+            // keeps every byte it took before the error, whole characters
+            // or not.
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(Read::Pending),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => Ok(Read::Pending),
             Err(error) => Err(error),

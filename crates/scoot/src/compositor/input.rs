@@ -996,6 +996,17 @@ impl State {
         }
     }
 
+    /// The seat's keyboard lost focus without its releases (`--nested`'s
+    /// host keyboard `leave`): an open window switcher is cancelled, then
+    /// every held key released. Cancelled first, because the releases go
+    /// through [`State::key`], and the switcher's modifier coming up there
+    /// would commit it: a switch the user never confirmed. A VT switch
+    /// cancels for the same reason (`tty/mod.rs`).
+    pub(super) fn keyboard_focus_lost(&mut self) {
+        self.switcher_cancel();
+        self.release_held_keys();
+    }
+
     /// Presses the modifiers among `evdev` (a `wl_keyboard.enter`'s key
     /// array) that this seat does not believe held, so a modifier held as
     /// focus arrives counts. Modifiers only: pressing an ordinary held key

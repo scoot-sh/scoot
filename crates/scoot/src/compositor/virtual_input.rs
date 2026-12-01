@@ -1077,7 +1077,9 @@ fn virtual_key(state: &mut State, resource: &ZwpVirtualKeyboardV1, key: u32, key
 /// (`raw_syms().first()`, the unshifted symbol -- the same projection
 /// `input::key` matches on) with the seat modifiers Smithay derived for
 /// this key, so a remote layout that moved the key still names the seat's
-/// bind. A match runs through `act_bind` and intercepts; anything else --
+/// bind. An open window switcher sees the press first (`switcher_key`, the
+/// physical path's rule), and a key it takes is intercepted the same way.
+/// A match runs through `act_bind` and intercepts; anything else --
 /// flag off, no match, or locked -- forwards. (The locked forward is
 /// belt-and-braces: `virtual_key` drops presses while locked before this
 /// filter is ever built, and teardown only ever synthesizes releases.)
@@ -1127,6 +1129,20 @@ fn virtual_filter(
         return FilterResult::Forward;
     };
     let mods = super::keybindings::Modifiers::from(mods);
+    // An open window switcher takes its keys first, as on the physical path
+    // (`input::key`): Tab, the arrows, Return and Escape, and whatever is
+    // bound to a switcher step, swallowed press and release; any other key
+    // cancels it and carries on below. One `bool` read while no cycle is
+    // open. No repeat, as for a virtual bind: a held virtual Tab steps once.
+    // And not while locked, like every bind below (a lock already cancels
+    // any cycle, so this is the same belt-and-braces as there).
+    if data.switcher.cycle.is_open()
+        && !data.session_lock.is_locked()
+        && data.switcher_key(keysym, mods).is_some()
+    {
+        data.virtual_suppressed.insert(seat_code, None);
+        return FilterResult::Intercept(());
+    }
     let Some((bound, flags)) = data.keybindings.match_key(keysym, mods) else {
         // Portal global shortcuts, stage 1: after compositor binds miss,
         // before forwarding -- the same ordering as the physical path

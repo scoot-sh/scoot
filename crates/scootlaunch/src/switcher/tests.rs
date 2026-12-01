@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use scoot_ipc::{Response, SwitcherState, SwitcherWindow, encode};
 use scootui::color::Color;
 
-use super::feed::{Read, parse};
+use super::feed::{Feed, Read, parse};
 use super::model::{
     CARD_H, CARD_W, Change, GAP, MAX_BARS, MAX_CARDS, Model, PAD, bars, card_origin, fit,
     panel_size, slot_at,
@@ -239,6 +239,52 @@ fn the_feed_reads_switcher_lines_and_skips_the_rest() {
     let other = encode(&Response::Locked { locked: false }).unwrap();
     assert_eq!(parse(&other), Read::Other);
     assert_eq!(parse("not json"), Read::Other);
+}
+
+/// A line longer than the reader's buffer, split by the socket inside a
+/// multi-byte character, arrives whole: the half read before the split
+/// waits as bytes for the rest instead of being dropped.
+#[test]
+fn a_line_split_inside_a_character_arrives_whole() {
+    use std::io::Write;
+    use std::os::unix::net::UnixStream;
+
+    let title = "é—".repeat(2000);
+    let mut state = opened(7, &[2, 1], 1);
+    state
+        .windows
+        .as_mut()
+        .expect("an opened state lists windows")[0]
+        .title = title.clone();
+    // `encode` ends the line.
+    let line = encode(&Response::Switcher(state)).unwrap().into_bytes();
+    assert!(line.len() > 8 * 1024, "past the reader's buffer");
+    // Inside a character, past the buffer: one byte into a two-byte `é`.
+    let split = (8 * 1024..line.len())
+        .find(|&at| std::str::from_utf8(&line[..at]).is_err())
+        .expect("a split point inside a character");
+    let (mut scoot, ours) = UnixStream::pair().expect("a socket pair");
+    let mut feed = Feed::over(ours).expect("a feed");
+    assert_eq!(feed.next().unwrap(), Read::Pending, "nothing sent yet");
+    scoot.write_all(&line[..split]).unwrap();
+    // Drained to `WouldBlock`, however many reads the half takes.
+    for _ in 0..4 {
+        assert_eq!(feed.next().unwrap(), Read::Pending);
+    }
+    scoot.write_all(&line[split..]).unwrap();
+    match feed.next().unwrap() {
+        Read::State(state) => {
+            assert_eq!(state.cycle, 7);
+            let windows = state.windows.expect("the list");
+            assert_eq!(windows[0].title, title, "no byte of the title is lost");
+        }
+        other => panic!("a switcher state, got {other:?}"),
+    }
+    // The next line starts clean, and a line that is not UTF-8 is skipped.
+    scoot.write_all(b"\xff\xfe\n").unwrap();
+    assert_eq!(feed.next().unwrap(), Read::Other);
+    drop(scoot);
+    assert_eq!(feed.next().unwrap(), Read::Closed);
 }
 
 #[test]
