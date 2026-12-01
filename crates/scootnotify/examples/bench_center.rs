@@ -28,7 +28,7 @@ use scootnotify::center::layout::{Input, MOON_PX, layout};
 use scootnotify::center::motion::Motion;
 use scootnotify::center::nav::Target;
 use scootnotify::center::render::{
-    Base, Marks, Moon, Moving, Scene, paint, paint_blocks, paint_chrome,
+    Base, Marks, Moon, Moving, Scene, cut_rows, paint, paint_blocks, paint_body_band, paint_chrome,
 };
 use scootnotify::config::Config;
 use scootnotify::look::Look;
@@ -216,7 +216,7 @@ fn main() {
                 let start = Instant::now();
                 match base {
                     Base::Blocks => pixels.copy_from_slice(&blocks),
-                    Base::Chrome => pixels.copy_from_slice(&chrome),
+                    Base::Chrome | Base::Body => pixels.copy_from_slice(&chrome),
                     Base::Nothing => {}
                 }
                 let mut canvas = Canvas::new(&mut pixels, dims.0, dims.1).expect("a canvas");
@@ -241,9 +241,55 @@ fn main() {
             run(0, Base::Nothing);
             let full: Vec<Duration> = (0..200).map(|_| run(0, Base::Nothing)).collect();
             let still: Vec<Duration> = (0..200).map(|_| run(0, Base::Blocks)).collect();
+            // A scroll: the body layer (painted once per band, see
+            // `center::body`) spliced over the chrome, then the cut blocks,
+            // the halos and the rows. The layer's own paint is in the
+            // frames that move its band, as in the center.
             let max = panel.max_scroll().max(1);
+            let mut body = scootnotify::center::body::Body::<u8>::default();
+            let flat = scootnotify::center::body::flat(&look);
             let scrolled: Vec<Duration> = (0..200)
-                .map(|i| run((i * 37) % max, Base::Chrome))
+                .map(|i| {
+                    let scroll = ((i * 37) % max).min(panel.max_scroll());
+                    let start = Instant::now();
+                    let ready = body.prepare(
+                        0,
+                        &chrome,
+                        dims,
+                        scale,
+                        &panel,
+                        flat,
+                        scroll,
+                        |canvas, band| {
+                            paint_body_band(canvas, &panel, &config, &look, Dev::new(scale), band);
+                        },
+                    );
+                    let holes = cut_rows(&panel, scroll, Dev::new(scale));
+                    let base = if ready && body.splice(scroll, &chrome, &mut pixels, &holes) {
+                        Base::Body
+                    } else {
+                        pixels.copy_from_slice(&chrome);
+                        Base::Chrome
+                    };
+                    let mut canvas = Canvas::new(&mut pixels, dims.0, dims.1).expect("a canvas");
+                    paint(
+                        &mut canvas,
+                        &mut text,
+                        &panel,
+                        &config,
+                        &look,
+                        None,
+                        &moon,
+                        &Scene {
+                            marks,
+                            scroll,
+                            ..Scene::default()
+                        },
+                        Dev::new(scale),
+                        base,
+                    );
+                    start.elapsed()
+                })
                 .collect();
             let dismissed: Vec<Duration> = (0..200)
                 .map(|_| {

@@ -23,6 +23,7 @@
 //! on the store (so the bus signals go out exactly as for `msg`).
 
 pub mod anchor;
+pub mod body;
 pub mod groups;
 pub mod layout;
 pub mod motion;
@@ -199,6 +200,9 @@ struct Open {
     /// chrome instead of paying for a layer the next scroll throws away.
     blocks: Option<scootbg_mem::ShmBuffer>,
     blocks_key: Option<(ChromeKey, u64, u32)>,
+    /// The blocks for a band of the body's content, which a frame at
+    /// another scroll splices its rows from ([`body`]).
+    body: body::Body<(ChromeKey, u64)>,
     /// Bumped with every new layout (the blocks' key).
     panel_gen: u64,
     /// The wall-clock ms the panel was last laid out at: every label was
@@ -357,6 +361,7 @@ impl Center {
             chrome_key: None,
             blocks: None,
             blocks_key: None,
+            body: body::Body::default(),
             panel_gen: 0,
             laid_out_ms: 0,
             drawn_scroll: None,
@@ -941,8 +946,25 @@ impl Center {
             let bottom = dev.y_at(panel.body.y.saturating_add(panel.body.height));
             (top, bottom.saturating_sub(top))
         });
+        // The body layer (the blocks for a band of the content, see
+        // [`body`]): a scroll splices its rows in instead of painting the
+        // blocks again. Not while rows move, nor where it is not exact.
+        let spliced = scene.moving.is_none()
+            && match (open.chrome_key, open.chrome.as_ref()) {
+                (Some(chrome_key), Some(chrome)) => open.body.prepare(
+                    (chrome_key, open.panel_gen),
+                    chrome.pixels(),
+                    chrome_key.0,
+                    scale,
+                    panel,
+                    body::flat(look),
+                    open.scroll,
+                    |canvas, band| render::paint_body_band(canvas, panel, config, look, dev, band),
+                ),
+                _ => false,
+            };
         // The blocks at rest, kept at this scroll from its second frame.
-        let mut kind = Base::Chrome;
+        let mut kind = if spliced { Base::Body } else { Base::Chrome };
         if scene.moving.is_none()
             && let (Some(chrome_key), Some(chrome)) = (open.chrome_key, open.chrome.as_ref())
         {
@@ -964,11 +986,28 @@ impl Center {
                 if let Some(buffer) = open.blocks.as_mut()
                     && buffer.pixels().len() == chrome.pixels().len()
                 {
-                    buffer.pixels_mut().copy_from_slice(chrome.pixels());
+                    // From the body layer where it is ready (a copy and the
+                    // halos), else the blocks painted over the chrome.
+                    let from_body = spliced
+                        && open.body.splice(
+                            open.scroll,
+                            chrome.pixels(),
+                            buffer.pixels_mut(),
+                            &render::cut_rows(panel, open.scroll, dev),
+                        );
+                    // A spliced base still lacks the cut blocks (see
+                    // `render::cut_rows`): painted with the halos.
+                    if !from_body {
+                        buffer.pixels_mut().copy_from_slice(chrome.pixels());
+                    }
                     if let Some(mut canvas) =
                         scootui::paint::Canvas::new(buffer.pixels_mut(), dims.0, dims.1)
                     {
-                        render::paint_blocks(&mut canvas, panel, config, look, &scene, dev);
+                        if from_body {
+                            render::paint_halos(&mut canvas, panel, config, look, &scene, dev);
+                        } else {
+                            render::paint_blocks(&mut canvas, panel, config, look, &scene, dev);
+                        }
                         open.blocks_key = Some(want);
                         kind = Base::Blocks;
                     }
@@ -980,11 +1019,30 @@ impl Center {
         }
         open.drawn_scroll = Some(open.scroll);
         let (text, shadow, moon) = (&mut open.text, open.shadow.as_ref(), &open.moon);
-        let base = match kind {
-            Base::Blocks => open.blocks.as_ref(),
-            _ => open.chrome.as_ref(),
-        }
-        .map(scootbg_mem::ShmBuffer::pixels);
+        let (blocks, chrome, body, scroll) = (
+            open.blocks.as_ref(),
+            open.chrome.as_ref(),
+            &open.body,
+            open.scroll,
+        );
+        let holes = render::cut_rows(panel, scroll, dev);
+        let base = |to: &mut [u8]| {
+            let kept = match kind {
+                Base::Blocks => blocks,
+                Base::Body => {
+                    return chrome
+                        .is_some_and(|chrome| body.splice(scroll, chrome.pixels(), to, &holes));
+                }
+                _ => chrome,
+            };
+            match kept.map(scootbg_mem::ShmBuffer::pixels) {
+                Some(kept) if kept.len() == to.len() => {
+                    to.copy_from_slice(kept);
+                    true
+                }
+                _ => false,
+            }
+        };
         let drew = open
             .surface
             .draw((offset, alpha), base, damage, |canvas, scale, based| {

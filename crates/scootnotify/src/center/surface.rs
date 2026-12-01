@@ -431,7 +431,7 @@ impl Surface {
     pub fn draw(
         &mut self,
         entrance: (i32, u8),
-        base: Option<&[u8]>,
+        base: impl FnOnce(&mut [u8]) -> bool,
         damage: Option<(u32, u32)>,
         paint: impl FnOnce(&mut Canvas<'_>, Scale, bool),
     ) -> bool {
@@ -466,15 +466,10 @@ impl Surface {
                 return false;
             }
         };
-        // A kept base frame of this exact size is copied under the paint
-        // (the chrome, see `render::paint_chrome`); the paint is told so.
-        let based = match base {
-            Some(base) if base.len() == slot.pixels_mut().len() => {
-                slot.pixels_mut().copy_from_slice(base);
-                true
-            }
-            _ => false,
-        };
+        // A kept base frame of this exact size goes under the paint (the
+        // chrome, see `render::paint_chrome`, or the kept layers made from
+        // it), when `base` writes one; the paint is told whether it did.
+        let based = base(slot.pixels_mut());
         {
             let Some(mut canvas) = Canvas::new(slot.pixels_mut(), dims.0, dims.1) else {
                 return false;

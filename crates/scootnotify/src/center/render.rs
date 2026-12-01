@@ -292,6 +292,108 @@ pub fn paint_blocks(
     }
 }
 
+/// The body window's device rows (first, end) of the blocks the window
+/// cuts at `scene`'s scroll: at most the one across its top and the one
+/// across its bottom. A cut block is drawn without its wash and lit edge
+/// (they draw relative to the whole block), which the body layer's whole
+/// blocks are not, so a frame spliced from the layer takes these rows from
+/// the chrome and paints these blocks itself ([`Base::Body`]).
+pub fn cut_rows(panel: &Panel, scroll: u32, dev: Dev) -> [Option<(u32, u32)>; 2] {
+    let top = dev.y_at(panel.body.y);
+    let height = dev
+        .y_at(panel.body.y.saturating_add(panel.body.height))
+        .saturating_sub(top);
+    let at = dev.scrolled(i64::from(panel.body.y) - i64::from(scroll), i64::from(top));
+    let mut cut = [None; 2];
+    let mut found = 0;
+    for row in &panel.rows {
+        if let RowKind::Group(group) = &row.kind
+            && let Some(rect) = clipped(at, group.block, height)
+            && whole(at, group.block, height).is_none()
+            && let Some(slot) = cut.get_mut(found)
+        {
+            *slot = Some((rect.y, rect.y + rect.height));
+            found += 1;
+        }
+    }
+    cut
+}
+
+/// Paints the tile halos of the groups on screen at `scene`'s scroll, and
+/// the blocks the window cuts ([`cut_rows`]), into `canvas`, which holds
+/// the body layer spliced over the chrome ([`super::body::Body::splice`]):
+/// with it, what [`paint_blocks`] makes. Allocates nothing.
+pub fn paint_halos(
+    canvas: &mut Canvas<'_>,
+    panel: &Panel,
+    config: &Config,
+    look: &Look,
+    scene: &Scene<'_>,
+    dev: Dev,
+) {
+    let ctx = context(canvas.width(), panel, config, look, scene, dev);
+    let top = dev.y_at(panel.body.y);
+    let bottom = dev.y_at(panel.body.y.saturating_add(panel.body.height));
+    let mut window = canvas.window(top, bottom.saturating_sub(top));
+    let at = dev.scrolled(
+        i64::from(panel.body.y) - i64::from(scene.scroll),
+        i64::from(top),
+    );
+    let height = window.height();
+    let still = Fade {
+        alpha: 255,
+        under: ctx.block,
+    };
+    for row in &panel.rows {
+        if let RowKind::Group(group) = &row.kind {
+            let y0 = i64::from(group.block.y) - i64::from(scene.scroll);
+            let y1 = y0 + i64::from(group.block.height);
+            if y1 > 0 && y0 < i64::from(panel.body.height) {
+                if whole(at, group.block, height).is_none() {
+                    paint_block_fill(&mut window, &ctx, group, group.block, at, still);
+                }
+                paint_halo(&mut window, &ctx, group, at);
+            }
+        }
+    }
+}
+
+/// Paints the groups' blocks without their halos (fill, wash, lit edge)
+/// into `canvas`, the body layer ([`super::body`]): its rows are the
+/// body's content from logical row `band_top`, each device row of it
+/// already holding the chrome under the body. Scale `dev` is an integer
+/// scale (the layer is copied a whole number of device rows per logical
+/// row). Allocates nothing.
+pub fn paint_body_band(
+    canvas: &mut Canvas<'_>,
+    panel: &Panel,
+    config: &Config,
+    look: &Look,
+    dev: Dev,
+    band_top: u32,
+) {
+    let scene = Scene::default();
+    let ctx = context(canvas.width(), panel, config, look, &scene, dev);
+    let rows = canvas.height();
+    let at = dev.scrolled(
+        i64::from(panel.body.y) - i64::from(band_top),
+        i64::from(dev.y_at(panel.body.y)),
+    );
+    let still = Fade {
+        alpha: 255,
+        under: ctx.block,
+    };
+    for row in &panel.rows {
+        if let RowKind::Group(group) = &row.kind {
+            let y0 = at.y(i64::from(group.block.y));
+            let y1 = at.y(i64::from(group.block.y) + i64::from(group.block.height));
+            if y1 > 0 && y0 < i64::from(rows) {
+                paint_block_fill(canvas, &ctx, group, group.block, at, still);
+            }
+        }
+    }
+}
+
 /// What the canvas already holds when [`paint`] starts, copied from the
 /// center's kept layers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -300,6 +402,11 @@ pub enum Base {
     Nothing,
     /// The chrome ([`paint_chrome`]): the blocks are painted.
     Chrome,
+    /// The chrome with the body layer's blocks at the scene's scroll
+    /// spliced in ([`paint_body_band`]), but for the rows of the blocks the
+    /// window cuts ([`cut_rows`]): those blocks, the halos, the rows and
+    /// the marks are painted. Only for a scene with no rows in motion.
+    Body,
     /// The chrome and the blocks at rest at the scene's scroll
     /// ([`paint_blocks`]): only the rows and the marks are painted. Only
     /// for a scene with no rows in motion (moving blocks are not the kept
@@ -329,7 +436,8 @@ pub fn paint(
     if base == Base::Nothing {
         paint_chrome(canvas, panel, config, look, shadow, dev);
     }
-    let blocks_done = base == Base::Blocks && scene.moving.is_none();
+    let blocks_done = matches!(base, Base::Blocks | Base::Body) && scene.moving.is_none();
+    let halos_due = base == Base::Body && scene.moving.is_none();
     let marks = scene.marks;
     let scroll = scene.scroll;
     let clip = Span {
@@ -444,7 +552,23 @@ pub fn paint(
         under: ctx.block,
     };
     // The blocks first (unless the base holds them at rest), every
-    // head's then every entry's over them.
+    // head's then every entry's over them. The body layer holds the
+    // blocks without their halos: those go on here.
+    if halos_due {
+        let height = window.height();
+        for row in &panel.rows {
+            if let RowKind::Group(group) = &row.kind
+                && shows(group.block, 0)
+            {
+                // The blocks the window cuts are not the layer's whole
+                // ones (see `cut_rows`): painted here, as at rest.
+                if whole(scrolled(0), group.block, height).is_none() {
+                    paint_block_fill(&mut window, &ctx, group, group.block, scrolled(0), still);
+                }
+                paint_halo(&mut window, &ctx, group, scrolled(0));
+            }
+        }
+    }
     for (index, row) in panel.rows.iter().enumerate() {
         if blocks_done {
             break;
@@ -551,6 +675,21 @@ fn paint_block(
     dev: Dev,
     fade: Fade,
 ) {
+    paint_block_fill(window, ctx, group, block, dev, fade);
+    if fade.alpha == 255 {
+        paint_halo(window, ctx, group, dev);
+    }
+}
+
+/// [`paint_block`] without the halo: what the body layer keeps.
+fn paint_block_fill(
+    window: &mut Canvas<'_>,
+    ctx: &Ctx<'_>,
+    group: &GroupRow,
+    block: Rect,
+    dev: Dev,
+    fade: Fade,
+) {
     let height = window.height();
     let radius = ctx.block_radius;
     let wash = group.wash.and_then(|wash| {
@@ -602,11 +741,16 @@ fn paint_block(
     {
         window.edge_light(region(rect), radius, WHITE, fade.of(ctx.edge));
     }
-    if fade.alpha == 255
-        && let Some(glow) = ctx
-            .glows
-            .iter()
-            .find(|glow| glow.color == group.accent.fill)
+}
+
+/// One group's tile halo, whole or not at all: a halo cut by the window's
+/// edge would show a hard line.
+fn paint_halo(window: &mut Canvas<'_>, ctx: &Ctx<'_>, group: &GroupRow, dev: Dev) {
+    let height = window.height();
+    if let Some(glow) = ctx
+        .glows
+        .iter()
+        .find(|glow| glow.color == group.accent.fill)
     {
         let tile = dev.rect(group.tile);
         let reach = dev.len(TILE_GLOW_BLUR);
