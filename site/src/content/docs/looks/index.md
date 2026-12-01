@@ -404,7 +404,7 @@ scoot look apply hearth --wallpaper own    # back to hearth's own
 
 | Value | Wears | Default |
 |---|---|---|
-| `LOOK` | that catalog look's wallpaper: its image, color, mode and fill (the applied look's own transition wins; a look that sets none takes the lender's) | no flag: what the recorded look wears |
+| `LOOK` | that catalog look's wallpaper: its image, color, mode, fill and transition `position` (where a bloom or grow opens: the picture's subject). The applied look keeps its own `transition`, `duration-ms`, `feather` and `glow`; one it leaves unset stays unset, and a look whose transition does not animate takes no `position` either | no flag: what the recorded look wears |
 | `own` (or the look's own name) | the applied look's own wallpaper | |
 
 The choice is recorded with the look (`wallpaper` in `look.json`,

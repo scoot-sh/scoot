@@ -441,10 +441,11 @@ COMMANDS:
                 rolling back on a refusal. NAME is required, except for
                 bare `apply --keep`, which keeps the previewed look.
                 --wallpaper LOOK wears that catalog look's wallpaper
-                instead of NAME's own (`own` goes back to its own; NAME
-                keeps its own transition); the choice is recorded with
-                NAME, so applying NAME again keeps it and any other look
-                starts on its own
+                instead of NAME's own (`own` goes back to its own): the
+                lender's picture and transition position, with NAME's own
+                transition, duration, feather and glow; the choice is
+                recorded with NAME, so applying NAME again keeps it and any
+                other look starts on its own
                 --no-toolkit skips the toolkit step (dconf keys and
                 toolkit files, including the color-scheme write) for this
                 apply (the first apply with no record adopts each key

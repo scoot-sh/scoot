@@ -209,7 +209,7 @@ pub enum Error {
     NeedsCommand(String),
     /// A value flag (`--query`, `--run-id`, `--action`, `--font`,
     /// `--config`, `--prompt`, `--prompt-only`, `--placeholder`,
-    /// `--layer`, a color) with no value after it.
+    /// `--layer`, `--looks-msg`, a color) with no value after it.
     NeedsValue(String),
     /// Two commands together (any two of `--list`, `--query`,
     /// `--run-id`, `--check`, `--dmenu`, `--run`, `--windows`,
@@ -245,7 +245,7 @@ impl fmt::Display for Error {
             Error::ConflictingCommands => {
                 write!(
                     f,
-                    "cannot combine --list, --query, --run-id, --check, --dmenu, --run, --windows or --prompt with --prompt-only: {USAGE}"
+                    "cannot combine --list, --query, --run-id, --check, --dmenu, --run, --windows, --switcher, --looks or --looks-msg, or --prompt with --prompt-only: {USAGE}"
                 )
             }
             Error::InvalidValue {

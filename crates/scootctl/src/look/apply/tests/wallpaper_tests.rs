@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use super::super::{WallpaperChoice, wallpaper_to_wear};
+use super::super::{WallpaperChoice, wallpaper_to_wear, wear_motion};
 use super::{
     FakeChecks, FakeCompositor, FakeDconf, Fixture, ScriptedLeaves, fixture, options, record_of,
     write_look,
@@ -85,6 +85,14 @@ fn apply(
 
 /// The `[wallpaper]` color the compositor fragment carries.
 fn worn_color(state: &Path) -> String {
+    worn_key(state, "color")
+        .expect("a wallpaper color")
+        .to_ascii_lowercase()
+}
+
+/// A key of the `[wallpaper]` section the compositor fragment carries,
+/// unquoted (`None`: the section does not set it).
+fn worn_key(state: &Path, key: &str) -> Option<String> {
     let record = record_of(state);
     let scoot = std::fs::read_to_string(Path::new(&record.rendered).join("scoot.toml"))
         .expect("scoot.toml");
@@ -92,12 +100,35 @@ fn worn_color(state: &Path) -> String {
         .split("[wallpaper]")
         .nth(1)
         .expect("a wallpaper section");
+    let section = section.split("\n[").next().unwrap_or("");
+    let prefix = format!("{key} = ");
     section
         .lines()
-        .find_map(|line| line.trim().strip_prefix("color = "))
-        .expect("a wallpaper color")
-        .trim_matches('"')
-        .to_ascii_lowercase()
+        .find_map(|line| line.trim().strip_prefix(prefix.as_str()))
+        .map(|value| value.trim_matches('"').to_owned())
+}
+
+/// A shipped look's own resolved `[wallpaper]`.
+fn shipped_wallpaper(name: &str) -> scoot_look::schema::Wallpaper {
+    let path = format!(
+        "{}/../../looks/{name}/look.toml",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let text = std::fs::read(&path).expect("the shipped look");
+    let raw = scoot_look::parse_look_toml(&text).expect("parses");
+    let map = std::collections::BTreeMap::from([(name.to_owned(), (raw, Origin::User))]);
+    scoot_look::resolve(&map, name)
+        .expect("resolves")
+        .wallpaper
+        .expect("a shipped look has a wallpaper")
+}
+
+/// `wearer` wearing `lender`'s shipped wallpaper.
+fn shipped_worn(wearer: &str, lender: &str) -> scoot_look::schema::Wallpaper {
+    let own = shipped_wallpaper(wearer);
+    let mut unit = shipped_wallpaper(lender);
+    wear_motion(&mut unit, Some(&own));
+    unit
 }
 
 #[test]
@@ -224,4 +255,145 @@ fn the_choice_to_wear_follows_the_recorded_look_only() {
     let mut own = record.clone();
     own.wallpaper = Some("look-a".to_owned());
     assert_eq!(wallpaper_to_wear("look-a", &keep, Some(&own)), None);
+}
+
+#[test]
+fn linen_wearing_nocturne_keeps_its_motion_and_takes_the_pictures_subject() {
+    let linen = shipped_wallpaper("linen");
+    let nocturne = shipped_wallpaper("nocturne");
+    // The premise: the two differ in every field the split decides.
+    assert_ne!(linen.transition, nocturne.transition);
+    assert_ne!(linen.duration_ms, nocturne.duration_ms);
+    assert_ne!(linen.glow, nocturne.glow);
+    assert!(nocturne.position.is_some() && linen.position.is_none());
+    let worn = shipped_worn("linen", "nocturne");
+    // Linen's motion: its curtain at its own 700 ms, with no glow, not
+    // nocturne's 1200 ms blue bloom.
+    assert_eq!(worn.transition, linen.transition);
+    assert_eq!(worn.duration_ms, Some(700));
+    assert_eq!(worn.feather, linen.feather);
+    assert_eq!(worn.glow, None);
+    // Nocturne's picture, and where its subject sits.
+    assert_eq!(worn.image, nocturne.image);
+    assert_eq!(worn.fill, nocturne.fill);
+    assert_eq!(worn.mode, nocturne.mode);
+    assert_eq!(worn.sha256, nocturne.sha256);
+    assert_eq!(worn.position.as_deref(), Some("0.7,0.3"));
+}
+
+#[test]
+fn afterglow_wearing_linen_keeps_its_bloom_and_glow_from_the_center() {
+    let afterglow = shipped_wallpaper("afterglow");
+    let linen = shipped_wallpaper("linen");
+    let worn = shipped_worn("afterglow", "linen");
+    assert_eq!(worn.transition, afterglow.transition);
+    assert_eq!(worn.duration_ms, Some(1100));
+    assert_eq!(worn.feather, afterglow.feather);
+    assert_eq!(worn.glow.as_deref(), Some("#fd8c60"));
+    assert_eq!(worn.image, linen.image);
+    assert_eq!(worn.fill, linen.fill);
+    // Linen names no subject, so afterglow's bloom opens from the center
+    // rather than from afterglow's own sun.
+    assert_eq!(worn.position, None);
+}
+
+#[test]
+fn a_wearer_that_does_not_animate_takes_no_tunable_from_the_lender() {
+    let nocturne = shipped_wallpaper("nocturne");
+    let still = |transition| {
+        let mut own = shipped_wallpaper("linen");
+        own.transition = transition;
+        own.duration_ms = None;
+        own
+    };
+    for own in [
+        None,
+        Some(still(None)),
+        Some(still(Some(scoot_look::schema::WallpaperTransition::None))),
+    ] {
+        let mut unit = nocturne.clone();
+        wear_motion(&mut unit, own.as_ref());
+        assert!(
+            matches!(
+                unit.transition,
+                None | Some(scoot_look::schema::WallpaperTransition::None)
+            ),
+            "{own:?}"
+        );
+        // scootbg refuses a tunable beside no transition.
+        assert_eq!(unit.duration_ms, None, "{own:?}");
+        assert_eq!(unit.position, None, "{own:?}");
+        assert_eq!(unit.feather, None, "{own:?}");
+        assert_eq!(unit.glow, None, "{own:?}");
+        assert_eq!(unit.image, nocturne.image, "{own:?}");
+    }
+}
+
+#[test]
+fn the_rendered_fragment_splits_motion_and_subject_both_ways() {
+    let fixture = wardrobe("motion");
+    let sources = fixture._root.join("looks");
+    let set = |name: &str, table: &str| {
+        let path = sources.join(name).join("look.toml");
+        let text = std::fs::read_to_string(&path).expect("a look.toml");
+        std::fs::write(&path, text.replace("mode = \"fill\"\n", table)).expect("rewritten");
+    };
+    // look-a: a curtain, no subject, no glow. look-c: a feathered bloom
+    // from its subject with a glow.
+    set(
+        "look-a",
+        "mode = \"fill\"\ntransition = \"curtain\"\nduration-ms = 700\n",
+    );
+    set(
+        "look-c",
+        "mode = \"fill\"\ntransition = \"bloom\"\nduration-ms = 1200\n\
+         position = \"0.7,0.3\"\nfeather = 40\nglow = \"#7da6ff\"\n",
+    );
+    let mut fixture = fixture;
+    fixture.catalog = discover_ordered(&[(sources, Origin::User)]);
+    assert_eq!(
+        fixture.catalog.entries.len(),
+        4,
+        "{:?}",
+        fixture.catalog.notes
+    );
+    let key = |key: &str| worn_key(&fixture.state, key);
+
+    apply(
+        &fixture,
+        "look-a",
+        WallpaperChoice::Look("look-c".to_owned()),
+    )
+    .expect("look-a wearing look-c's");
+    assert_eq!(worn_color(&fixture.state), "#112233");
+    assert_eq!(key("transition").as_deref(), Some("curtain"));
+    assert_eq!(key("duration-ms").as_deref(), Some("700"));
+    assert_eq!(key("feather"), None);
+    assert_eq!(key("glow"), None);
+    assert_eq!(key("position").as_deref(), Some("0.7,0.3"));
+
+    apply(
+        &fixture,
+        "look-c",
+        WallpaperChoice::Look("look-a".to_owned()),
+    )
+    .expect("look-c wearing look-a's");
+    assert_eq!(worn_color(&fixture.state), "#2b3648");
+    assert_eq!(key("transition").as_deref(), Some("bloom"));
+    assert_eq!(key("duration-ms").as_deref(), Some("1200"));
+    assert_eq!(key("feather").as_deref(), Some("40"));
+    assert_eq!(key("glow").as_deref(), Some("#7da6ff"));
+    assert_eq!(key("position"), None);
+
+    // A wearer with no transition at all carries none of look-c's tunables.
+    apply(
+        &fixture,
+        "look-b",
+        WallpaperChoice::Look("look-c".to_owned()),
+    )
+    .expect("look-b wearing look-c's");
+    assert_eq!(key("transition").as_deref(), Some("none"));
+    for tunable in ["duration-ms", "position", "feather", "glow"] {
+        assert_eq!(key(tunable), None, "{tunable}");
+    }
 }

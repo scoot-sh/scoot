@@ -1759,10 +1759,10 @@ pub(crate) fn wallpaper_to_wear(
     }
 }
 
-/// Puts `from`'s wallpaper on `merged`: its image, color, mode, fill and
-/// pin replace the look's own, the look keeps its own transition (its
-/// motion is part of the look, the picture is what changes), and the image
-/// resolves and is checked exactly as for `from` itself. The render inputs
+/// Puts `from`'s wallpaper on `merged`: its image, color, mode, fill, pin
+/// and transition `position` replace the look's own, the look keeps its own
+/// motion ([`wear_motion`]), and the image resolves and is checked exactly
+/// as for `from` itself. The render inputs
 /// carry `from` and a hash of its sources, so the cache never hands this
 /// render out for the look's own. Refuses a look not in the catalog and a
 /// look with no wallpaper at all.
@@ -1795,11 +1795,7 @@ pub(crate) fn wear_wallpaper(
         return Err(format!("--wallpaper: `{from}`'s wallpaper did not resolve"));
     }
     inputs.details.extend(validation.notes);
-    unit.transition = merged
-        .wallpaper
-        .as_ref()
-        .and_then(|own| own.transition)
-        .or(unit.transition);
+    wear_motion(&mut unit, merged.wallpaper.as_ref());
     merged.wallpaper = Some(unit);
     let mut bytes = Vec::new();
     for link in &chain {
@@ -1812,6 +1808,30 @@ pub(crate) fn wear_wallpaper(
     inputs.inputs.wallpaper_from = Some(format!("{from}:{}", source_hash(&bytes)));
     inputs.details.push(format!("wallpaper worn from `{from}`"));
     Ok(())
+}
+
+/// Splits a borrowed wallpaper `unit` between lender and wearer. The
+/// picture is the lender's, so `position` (where a bloom or grow opens:
+/// the picture's subject) stays the lender's. The motion is the wearer's:
+/// `transition`, `duration-ms`, `feather` and `glow` (the look's accent, by
+/// convention) come from `own`, the wearer's `[wallpaper]`, and a field the
+/// wearer leaves unset stays unset rather than falling back to the
+/// lender's. A wearer whose transition does not animate drops the lender's
+/// `position` too: scootbg refuses a tunable beside no transition.
+pub(crate) fn wear_motion(
+    unit: &mut scoot_look::schema::Wallpaper,
+    own: Option<&scoot_look::schema::Wallpaper>,
+) {
+    unit.transition = own.and_then(|own| own.transition);
+    unit.duration_ms = own.and_then(|own| own.duration_ms);
+    unit.feather = own.and_then(|own| own.feather);
+    unit.glow = own.and_then(|own| own.glow.clone());
+    if matches!(
+        unit.transition,
+        None | Some(scoot_look::schema::WallpaperTransition::None)
+    ) {
+        unit.position = None;
+    }
 }
 
 /// The `[fonts.files]` entry for `key` from the chain's last look that

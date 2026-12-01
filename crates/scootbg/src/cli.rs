@@ -669,7 +669,8 @@ pub enum Error {
         argument: String,
         error: ColorError,
     },
-    /// `--mode` or `--filter` with a value it does not take.
+    /// A value flag (`set`'s `--mode`, `--filter` and transition flags,
+    /// `sample-image`'s `--max`) with a value it does not take.
     BadValue {
         flag: &'static str,
         value: String,
@@ -782,9 +783,12 @@ impl fmt::Display for Error {
                 } else {
                     "two fractions of the width and height as `X,Y`"
                 };
+                // `--max` is `sample-image`'s alone; every other value
+                // flag is `set`'s (`clear` returns before any is parsed).
+                let command = if *flag == MAX { "sample-image" } else { "set" };
                 write!(
                     f,
-                    "`{flag}` takes {takes}, not `{value}` (try `scootbg set --help`)"
+                    "`{flag}` takes {takes}, not `{value}` (try `scootbg {command} --help`)"
                 )
             }
             Self::TransitionOnly(flag) => write!(

@@ -654,6 +654,10 @@ export const LAB_APPROXIMATIONS = [
     what: "With the built-in default bar (lab.setBarLayout(\"default\")) the lab draws every module of crates/scootbar/default-bar.toml with sample data: four workspaces, a sample window title, Wi-Fi, volume, battery, a playing track, brightness, three tray items. scootbar drops a module whose source is absent and shows the session's own values, so a headless native shot (PROFILE=laptop) has no volume, media, Bluetooth or tray, a wired network icon and its own title and clock. Layout, spacing, colors and opacity match.",
   },
   {
+    id: "picker-instant-preview",
+    what: "The lab's look and wallpaper picker (src/scene/picker/control.ts) switches the previewed look and wallpaper at once: a new look or picture ends any lab transition. Natively each preview is a look apply, so scootbg plays the applied look's own wallpaper transition, at its own duration, feather and glow; a borrowed wallpaper's bloom or grow opens from the lending look's position (its picture's subject), the center when the lender names none. At rest the two match.",
+  },
+  {
     id: "photo-resample",
     what: "A dropped-in photo is scaled by the browser (CSS background-size: cover, the browser's own filter); scootbg fills the output with lanczos3. Edges and fine detail can differ by a few levels, never the colors a surface's text is measured over by more than that. The window glass mock keeps showing the look's own wallpaper under a photo.",
   },

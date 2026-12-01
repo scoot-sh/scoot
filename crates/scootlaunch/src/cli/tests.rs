@@ -679,3 +679,53 @@ fn looks_and_looks_msg_are_commands() {
         assert!(parse_args(&argv(&line)).is_ok(), "{line:?}");
     }
 }
+
+#[test]
+fn the_unknown_flag_hint_names_every_flag_the_parser_takes() {
+    let text = parse_args(&argv(&["scootlaunch", "--frobnicate"]))
+        .unwrap_err()
+        .to_string();
+    let listed: Vec<&str> = text
+        .split_once("supported flags are ")
+        .expect("the flag list")
+        .1
+        .split_whitespace()
+        .collect();
+    // The first spelling of each match arm in the parser (an alias after
+    // `|`, like `--list-executables-in-path`, is dmenu compatibility and
+    // stays unlisted).
+    let source = include_str!("../cli.rs");
+    let mut taken = 0;
+    for line in source.lines() {
+        let line = line.trim_start();
+        let Some(rest) = line.strip_prefix("\"--") else {
+            continue;
+        };
+        let Some((flag, tail)) = rest.split_once('"') else {
+            continue;
+        };
+        if !tail.contains("=>") {
+            continue;
+        }
+        let flag = format!("--{flag}");
+        assert!(
+            listed.contains(&flag.as_str()),
+            "{flag} missing from: {text}"
+        );
+        taken += 1;
+    }
+    assert!(taken >= 30, "the parser's arms were found ({taken})");
+    for flag in ["--switcher", "--looks", "--looks-msg"] {
+        assert!(listed.contains(&flag), "{flag}: {text}");
+    }
+}
+
+#[test]
+fn the_usage_names_the_looks_commands() {
+    let text = parse_args(&argv(&["scootlaunch", "stray"]))
+        .unwrap_err()
+        .to_string();
+    assert!(text.contains("scootlaunch --switcher,"), "{text}");
+    assert!(text.contains("scootlaunch --looks or"), "{text}");
+    assert!(text.contains("scootlaunch --looks-msg REQUEST"), "{text}");
+}

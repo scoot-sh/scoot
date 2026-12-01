@@ -1405,6 +1405,21 @@ fn sample_image_takes_a_max_edge_of_1_to_1024() {
     assert!(args(&["sample-image", "wall.jpg", "--max=0"]).is_err());
     // `check-image` takes no `--max`: a second path.
     assert!(args(&["check-image", "wall.jpg", "--max", "512"]).is_err());
+    // A bad `--max` points at sample-image's help, not set's.
+    for argv in [
+        &["sample-image", "wall.jpg", "--max", "0"][..],
+        &["sample-image", "wall.jpg", "--max=2000"][..],
+    ] {
+        let message = args(argv).expect_err("refused").to_string();
+        assert!(
+            message.contains("(try `scootbg sample-image --help`)"),
+            "{message}"
+        );
+    }
+    let message = args(&["set", "wall.jpg", "--mode", "x"])
+        .expect_err("refused")
+        .to_string();
+    assert!(message.contains("(try `scootbg set --help`)"), "{message}");
 }
 
 #[test]
