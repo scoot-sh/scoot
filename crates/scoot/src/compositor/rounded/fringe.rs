@@ -177,10 +177,12 @@ impl FringeCache {
         if key.radius <= 0 || key.radius > MAX_FRINGE_RADIUS {
             return None;
         }
+        // The window's own curve, never a ring's offset outer edge: the
+        // fringe blends the window clip's partly covered pixels.
         debug_assert_eq!(
-            (mask.radius(), mask.profile()),
-            (key.radius, key.profile),
-            "a fringe must be painted from its own mask"
+            (mask.radius(), mask.profile(), mask.offset_by()),
+            (key.radius, key.profile, 0),
+            "a fringe must be painted from its own (unoffset) mask"
         );
         self.tick = self.tick.wrapping_add(1);
         let tick = self.tick;

@@ -50,10 +50,13 @@
 //! edges (at the continuous exponent, `sqrt(2) * 2^(-1/n)` times `t`). So a
 //! continuous offset mask measures each pixel's exact Euclidean distance to
 //! the window's curve (a bisection along the curve for the foot of the
-//! normal, see [`CornerMask::offset_distance`]) and subtracts `t`. That
-//! costs a few microseconds a pixel, paid only while the tables are built:
-//! every mask stores the partly covered pixels' coverage, so painting reads
-//! bytes and never evaluates the curve.
+//! normal, see [`CornerMask::offset_distance`]) and subtracts `t`. The
+//! tables are built row by row from the row above
+//! ([`CornerMask::build_offset_tables`]), so the solve runs only where it
+//! decides a cut or a stored coverage: about as many solves as the corner
+//! has partly covered pixels, within a small factor of a plain mask's
+//! build. Every mask stores the partly covered pixels' coverage, so
+//! painting reads bytes and never evaluates the curve.
 
 use std::f64::consts::FRAC_1_SQRT_2;
 use std::sync::Arc;
@@ -189,6 +192,10 @@ impl CornerMask {
             partial: Box::default(),
             partial_start: Box::default(),
         };
+        if offset > 0 {
+            mask.build_offset_tables();
+            return mask;
+        }
         let radius = extent;
         // The searches read only the radius, offset, profile and exponent,
         // never the tables being filled.
@@ -351,16 +358,28 @@ impl CornerMask {
 
     /// The exact Euclidean distance from `(u, v)` (pixels from the curve's
     /// center, both positive) to the profile's own curve -- the one this
-    /// offset mask is pushed out from, `radius - offset` pixels from the
-    /// center along each axis -- or 0 inside it.
+    /// offset mask is pushed out from, `E = radius - offset` pixels from
+    /// the center along each axis -- or 0 inside it.
     ///
-    /// The curve is `(E cos^(2/n) t, E sin^(2/n) t)` for `t` in
-    /// `0..=pi/2`. From a point outside a convex curve, the foot of the
-    /// normal is unique, and `(S(t) - P) . T(t)` (with the tangent
-    /// direction `T = (-sin^a t, cos^a t)`, `a = 2 - 2/n`) runs from `-v`
-    /// at `t = 0` to `u` at `t = pi/2`, crossing zero once, there: a
-    /// bisection finds it. 32 halvings put `t` within `4e-10` of it, far
-    /// below what a coverage byte resolves.
+    /// The curve is symmetric about the diagonal and so is the distance, so
+    /// take `u >= v`: the foot of the normal then lies on the half of the
+    /// curve below the diagonal, `(x(y), y)` for `y` in `0..=y_d` with
+    /// `x(y) = (E^n - y^n)^(1/n)` and `y_d = E 2^(-1/n)`. Along it,
+    /// `(S - P) . (x'(y), 1)` runs from `-v` at `y = 0` to `u - v >= 0` at
+    /// the diagonal and crosses zero once, at the foot (the outward normals
+    /// of a convex curve never cross), so a bisection on `y` finds it.
+    ///
+    /// The iteration count is derived, not guessed. `|S'(y)| <= sqrt(2)` on
+    /// this half, so after the halvings leave a bracket `w` wide in `y`, its
+    /// midpoint is at most `w / sqrt(2)` of arc from the foot, and the
+    /// distance there is off by at most `arc^2 (1 / (2d) + k / 2)` (second
+    /// order: the first-order term vanishes at the foot; `k` is the
+    /// curvature, at most `(n - 1) 2^(1/n) / (sqrt(2) E)`, about `2 / E`, at
+    /// the diagonal). Every distance the tables compare lies within half a
+    /// pixel of the offset (at least 1), so `d >= 0.5`. With `w <= 1/64` px
+    /// and `E >= 1` that is under `4e-4` px, a fifth of a coverage step
+    /// (`1/510`). So `ceil(log2(64 y_d))` halvings: 10 at `E = 15`, 16 at
+    /// `E = 1000`.
     fn offset_distance(&self, u: f64, v: f64) -> f64 {
         let e = f64::from(self.radius - self.offset);
         if e <= 0.0 {
@@ -371,25 +390,93 @@ impl CornerMask {
         if (u / e).powf(n) + (v / e).powf(n) <= 1.0 {
             return 0.0;
         }
-        let (power, a) = (2.0 / n, 2.0 - 2.0 / n);
-        let point = |t: f64| {
-            let (s, c) = t.sin_cos();
-            let (s, c) = (s.max(0.0), c.max(0.0));
-            (e * c.powf(power), e * s.powf(power), s, c)
-        };
-        let (mut lo, mut hi) = (0.0_f64, std::f64::consts::FRAC_PI_2);
-        for _ in 0..32 {
-            let mid = 0.5 * (lo + hi);
-            let (sx, sy, s, c) = point(mid);
-            let along = -(sx - u) * s.powf(a) + (sy - v) * c.powf(a);
-            if along < 0.0 {
-                lo = mid;
+        let (u, v) = if u >= v { (u, v) } else { (v, u) };
+        let e_n = e.powf(n);
+        let diagonal = e * 2f64.powf(-1.0 / n);
+        let x_at = |y: f64| (e_n - y.powf(n)).max(0.0).powf(1.0 / n);
+        let halvings = (64.0 * diagonal).log2().ceil().clamp(1.0, 60.0) as u32;
+        let (mut lo, mut hi) = (0.0_f64, diagonal);
+        for _ in 0..halvings {
+            let y = 0.5 * (lo + hi);
+            let y_n = y.powf(n);
+            let x_n = (e_n - y_n).max(f64::MIN_POSITIVE);
+            let x = x_n.powf(1.0 / n);
+            // x'(y) = -(y / x)^(n - 1) = -(y^n / x^n) (x / y); x > 0 below
+            // the diagonal and y > 0 past the first halving's midpoint.
+            let slope = -(y_n / x_n) * (x / y);
+            if (x - u) * slope + (y - v) < 0.0 {
+                lo = y;
             } else {
-                hi = mid;
+                hi = y;
             }
         }
-        let (sx, sy, _, _) = point(0.5 * (lo + hi));
-        (u - sx).hypot(v - sy)
+        let y = 0.5 * (lo + hi);
+        (u - x_at(y)).hypot(v - y)
+    }
+
+    /// The signed distance of corner pixel `(x, y)`'s center past this
+    /// offset mask's curve (positive outside), and its coverage byte: the
+    /// one evaluation every table of an offset mask is read from.
+    fn offset_sample(&self, x: i32, y: i32) -> (f64, u8) {
+        let (u, v) = self.centered(x, y);
+        let distance = self.offset_distance(u, v) - f64::from(self.offset);
+        let coverage = ((0.5 - distance).clamp(0.0, 1.0) * 255.0).round() as u8;
+        (distance, coverage)
+    }
+
+    /// The tables of an offset mask, row by row, with the exact distance
+    /// evaluated only where it decides something.
+    ///
+    /// Coverage never falls moving inward along a row, nor moving inward
+    /// from row to row (the offset shape is convex and symmetric, so a
+    /// pixel nearer the center is no further outside it), so row `r`'s
+    /// smooth cut is at most row `r - 1`'s: a search galloping down from
+    /// it finds the new cut in about `2 log2(step)` samples, and the steps
+    /// sum to `radius` over the rows. From the smooth cut, one walk inward
+    /// through the partly covered pixels yields the staircase cut, the
+    /// full cut and the stored coverage together, sampling each pixel once.
+    /// That is `O(radius)` distance solves where the plain build's binary
+    /// searches take `O(radius log radius)` estimates, and the tables are
+    /// the ones those searches would find (a test holds them equal).
+    fn build_offset_tables(&mut self) {
+        let radius = self.radius;
+        let rows = radius as usize;
+        let (mut staircase, mut smooth, mut full) = (
+            Vec::with_capacity(rows),
+            Vec::with_capacity(rows),
+            Vec::with_capacity(rows),
+        );
+        let mut partial = Vec::new();
+        let mut partial_start = Vec::with_capacity(rows);
+        // Row -1's cut: the whole row, every pixel cut.
+        let mut above = radius;
+        for row in 0..radius {
+            let covered = |x: i32| x >= radius || self.offset_sample(x, row).1 > 0;
+            let cut = gallop_down(above, covered);
+            above = cut;
+            partial_start.push(u32::try_from(partial.len()).unwrap_or(u32::MAX));
+            let mut stair = None;
+            let mut x = cut;
+            while x < radius {
+                let (distance, coverage) = self.offset_sample(x, row);
+                if stair.is_none() && distance < 0.0 {
+                    stair = Some(x);
+                }
+                if coverage == 255 {
+                    break;
+                }
+                partial.push(coverage);
+                x += 1;
+            }
+            smooth.push(cut);
+            staircase.push(stair.unwrap_or(x));
+            full.push(x);
+        }
+        self.staircase = staircase.into_boxed_slice();
+        self.smooth = smooth.into_boxed_slice();
+        self.full = full.into_boxed_slice();
+        self.partial = partial.into_boxed_slice();
+        self.partial_start = partial_start.into_boxed_slice();
     }
 
     /// The curve estimate itself (see the module doc), unclamped by the
@@ -419,6 +506,37 @@ impl CornerMask {
             }
         }
     }
+}
+
+/// The first `x` in `0..=hi` for which `inside` holds, given that it holds
+/// at `hi` and is monotone (false, then true): steps down from `hi` by
+/// doubling strides until it finds a pixel outside, then bisects the last
+/// stride. `O(log(hi - answer))` calls, so a cut that barely moved from
+/// the row above costs two.
+fn gallop_down(hi: i32, inside: impl Fn(i32) -> bool) -> i32 {
+    let (mut hi, mut stride) = (hi.max(0), 1);
+    let mut lo = loop {
+        let probe = hi - stride;
+        if probe < 0 {
+            break 0;
+        }
+        if !inside(probe) {
+            break probe + 1;
+        }
+        hi = probe;
+        stride *= 2;
+    };
+    // The answer is in `lo..=hi`: `inside(hi)` holds, and everything below
+    // `lo` is outside (or `lo` is 0).
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if inside(mid) {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    lo
 }
 
 /// How many masks the cache keeps. A session uses one radius per scale and
