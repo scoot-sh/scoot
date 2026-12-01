@@ -42,6 +42,32 @@ fn every_state_key_reads_as_written() {
     );
 }
 
+/// Every name in `scoot-look`'s one list reads into its own step, in the
+/// list's order: the bar's field names cannot drift from what `scoot-look`
+/// renders.
+#[test]
+#[cfg(feature = "popup")]
+fn each_shared_state_key_reads_into_its_own_step() {
+    for (index, key) in scoot_look::ladder::BAR_KEYS.into_iter().enumerate() {
+        let config = read(&format!(
+            "[colors]\nforeground = \"#e0e0e0\"\n{key} = \"#0a0b0c\"\n"
+        ))
+        .unwrap_or_else(|e| panic!("{key}: {e}"));
+        let state = config.theme.state.expect("a ladder");
+        let steps = [
+            state.hover,
+            state.pressed,
+            state.selected,
+            state.hairline,
+            state.highlight,
+        ];
+        let written = Tint::opaque(color("#0a0b0c"));
+        for (at, step) in steps.into_iter().enumerate() {
+            assert_eq!(step == written, at == index, "{key}: step {at}");
+        }
+    }
+}
+
 #[test]
 #[cfg(feature = "popup")]
 fn one_state_key_fills_the_rest_from_the_ladder_of_this_foreground() {
@@ -62,13 +88,7 @@ fn one_state_key_fills_the_rest_from_the_ladder_of_this_foreground() {
 #[test]
 #[cfg(feature = "popup")]
 fn a_bad_state_color_is_refused_by_its_key() {
-    for key in [
-        "state-hover",
-        "state-pressed",
-        "state-selected",
-        "hairline",
-        "highlight",
-    ] {
+    for key in scoot_look::ladder::BAR_KEYS {
         for bad in ["grey", "#0101010", "#01010101ff", "#01010g"] {
             let error = read(&format!("[colors]\n{key} = \"{bad}\"\n")).unwrap_err();
             assert!(
@@ -82,13 +102,7 @@ fn a_bad_state_color_is_refused_by_its_key() {
 #[test]
 #[cfg(not(feature = "popup"))]
 fn without_popups_the_state_keys_do_not_parse() {
-    for key in [
-        "state-hover",
-        "state-pressed",
-        "state-selected",
-        "hairline",
-        "highlight",
-    ] {
+    for key in scoot_look::ladder::BAR_KEYS {
         assert!(
             read(&format!("[colors]\n{key} = \"#010101\"\n")).is_err(),
             "{key}"

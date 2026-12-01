@@ -478,6 +478,14 @@ export const LAB_APPROXIMATIONS = [
     what: "A dropped-in photo is scaled by the browser (CSS background-size: cover, the browser's own filter); scootbg fills the output with lanczos3. Edges and fine detail can differ by a few levels, never the colors a surface's text is measured over by more than that. The window glass mock keeps showing the look's own wallpaper under a photo.",
   },
   {
+    id: "continuous-ring-offset",
+    what: "Around a continuous (squircle) corner the lab's ring is the browser's box-shadow spread around corner-shape: squircle, which scales the curve: measured in headless Chromium, a 12 px ring is about 14 px thick across the corner's diagonal. scoot paints the true offset of the window's curve, one thickness all the way round (rounded/mask.rs). At the 1 to 3 px rings the looks use, the difference is about half a pixel at most.",
+  },
+  {
+    id: "workspace-pill-advance",
+    what: "The workspaces row is each number at 1ch (the font's 0 advance, which tabular digits share), item-gap that many spaces of the bar font, and the active pill the number's advance plus [bar] padding, as scootbar measures them (workspaces/mod.rs pill_geometry). scootbar walks each glyph's own advance, so a font without tabular digits can place a number a pixel apart from the lab.",
+  },
+  {
     id: "wash-gradient",
     what: "Washes are a CSS linear-gradient to transparent at 58 %; scootui's fill_rounded_hfade steps the same line in whole pixels and rounds each blend, so a channel can differ by 1.",
   },

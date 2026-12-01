@@ -16,6 +16,12 @@
 //! A flag between `%` and the letter changes a number's padding, as in
 //! GNU `date`: `-` none (`%-I` is `3`, not `03`), `_` spaces, `0` zeros.
 //!
+//! `%k`, `%l` and `%e` pad with a space by default (` 9`), which keeps a
+//! column aligned mid-string. At the very start of the label that space is
+//! only a blank before the text, so a space-padded specifier that opens the
+//! format drops its pad there (`%l:%M` is `9:05`, as `%-l:%M`); anywhere
+//! else it keeps it. An explicit `_` flag keeps its spaces everywhere.
+//!
 //! Names are English, as in the C locale: there is no locale lookup. An
 //! unknown specifier, a `%` at the end, a control character (a newline or
 //! a tab: the bar is one line), an empty format or one longer than
@@ -343,14 +349,17 @@ impl Format {
     /// Writes `civil` in this format to `out`. Stops at the first error
     /// `out` returns (a full buffer), which is not an error here.
     pub fn render(&self, civil: &Civil, out: &mut impl Write) {
-        for item in &self.items {
+        for (index, item) in self.items.iter().enumerate() {
             let written = match *item {
                 Item::Literal { start, end } => out.write_str(
                     self.text
                         .get(usize::from(start)..usize::from(end))
                         .unwrap_or(""),
                 ),
-                Item::Field(field, pad) => write_field(civil, field, pad, out),
+                // Every item writes at least one character, so the first
+                // item is the label's left edge: a default space pad there
+                // would be a leading blank (see the module doc).
+                Item::Field(field, pad) => write_field(civil, field, pad, index == 0, out),
             };
             if written.is_err() {
                 return;
@@ -359,7 +368,15 @@ impl Format {
     }
 }
 
-fn write_field(civil: &Civil, field: Field, pad: Pad, out: &mut impl Write) -> fmt::Result {
+/// Writes one field. `leading`: the field opens the label, so a default
+/// space pad is dropped (an explicit `_` is kept).
+fn write_field(
+    civil: &Civil,
+    field: Field,
+    pad: Pad,
+    leading: bool,
+    out: &mut impl Write,
+) -> fmt::Result {
     use Field as F;
     let hour12 = match civil.hour % 12 {
         0 => 12,
@@ -394,6 +411,7 @@ fn write_field(civil: &Civil, field: Field, pad: Pad, out: &mut impl Write) -> f
         F::ZoneOffset => return write_offset(civil.local.offset, out),
     };
     let pad = match pad {
+        Pad::Default if leading && default == Pad::Space => Pad::None,
         Pad::Default => default,
         other => other,
     };

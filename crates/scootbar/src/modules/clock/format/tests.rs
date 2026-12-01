@@ -54,7 +54,8 @@ fn twenty_four_hours_is_one_format_away() {
     assert_eq!(show("%R", &at), "15:07");
     let early = civil((2026, 9, 29), (3, 7, 9), local(0, "UTC"));
     assert_eq!(show("%H:%M", &early), "03:07");
-    assert_eq!(show("%k:%M", &early), " 3:07");
+    // A space pad that opens the label is dropped (see the module doc).
+    assert_eq!(show("%k:%M", &early), "3:07");
     assert_eq!(show("%-H:%M", &early), "3:07");
     assert_eq!(show("%T", &early), "03:07:09");
 }
@@ -67,7 +68,7 @@ fn every_specifier() {
         ("%H", "15"),
         ("%I", "03"),
         ("%k", "15"),
-        ("%l", " 3"),
+        ("%l", "3"),
         ("%M", "07"),
         ("%S", "09"),
         ("%p", "PM"),
@@ -106,7 +107,7 @@ fn padding_flags() {
         ("%d", "05"),
         ("%-d", "5"),
         ("%_d", " 5"),
-        ("%e", " 5"),
+        ("%e", "5"),
         ("%-e", "5"),
         ("%0e", "05"),
         ("%j", "005"),
@@ -121,6 +122,32 @@ fn padding_flags() {
     ] {
         assert_eq!(show(format, &at), expected, "{format}");
     }
+}
+
+/// `%k`, `%l` and `%e` pad with a space only where the pad keeps a column
+/// aligned: mid-label. Opening the label, the pad would be a blank before
+/// the text, so it is dropped; an explicit `_` and a literal space the
+/// format starts with are the author's and stay.
+#[test]
+fn a_space_pad_opening_the_label_is_dropped_and_kept_elsewhere() {
+    let at = civil((2026, 1, 5), (7, 3, 4), local(0, "UTC"));
+    for (format, expected) in [
+        ("%l:%M %P", "7:03 am"),
+        ("%k:%M", "7:03"),
+        ("%e %b", "5 Jan"),
+        ("%a %e %b", "Mon  5 Jan"),
+        ("%b %e, %l:%M", "Jan  5,  7:03"),
+        ("%_H:%M", " 7:03"),
+        (" %l:%M", "  7:03"),
+        ("%l", "7"),
+    ] {
+        assert_eq!(show(format, &at), expected, "{format}");
+    }
+    // Two digits fill the pad: nothing to drop, nothing changes.
+    let late = civil((2026, 1, 15), (22, 3, 4), local(0, "UTC"));
+    assert_eq!(show("%k:%M", &late), "22:03");
+    assert_eq!(show("%l:%M", &late), "10:03");
+    assert_eq!(show("%e %b", &late), "15 Jan");
 }
 
 #[test]

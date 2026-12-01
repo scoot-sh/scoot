@@ -1457,7 +1457,9 @@ fn assert_corners_match_model(
     let (ring_loc, _, canvas) = ring_layout(drawn, thickness, scale);
     let origin: Point<i32, Physical> = ring_loc.to_i32_round();
     let outer_rect = Rectangle::<i32, Physical>::new(origin, canvas);
-    let outer = CornerMask::new(radius + thickness_phys, profile);
+    // The ring's outer edge is the window's curve offset by the thickness
+    // (the plain larger curve for a circle; see `mask.rs`'s offset section).
+    let outer = CornerMask::offset(radius, thickness_phys, profile);
     assert!(
         outer.radius() * 2 <= canvas.h.min(canvas.w),
         "{what}: the test needs a ring whose outer corners do not meet"

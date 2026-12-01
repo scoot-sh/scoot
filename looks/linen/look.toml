@@ -73,6 +73,7 @@ temperature = 4200
 "bar.padding" = 14
 "bar.spacing" = 2
 "workspaces.pill-shape" = "pill"
+"workspaces.item-gap" = 4
 "workspaces.inactive-color" = "#8f887f"
 "bar.shadow" = "soft"
 

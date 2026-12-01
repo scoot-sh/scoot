@@ -13,6 +13,7 @@
 // binary over the same pixels in CI. Change both sides together.
 
 import { contrastRatio, mix } from "./color"
+import { LADDER } from "./notify"
 
 // --- oklab ---------------------------------------------------------------
 
@@ -306,10 +307,8 @@ export const NEAR_L = 0.25
 export const FALLBACK_CHROMA = 0.14
 export const URGENT_HUES = [25, 5, 45, 350]
 export const URGENT_SEPARATION = 30
-/** The `[state]` ladder's default alphas as mix bytes (round(alpha × 255)): hover 0.08, pressed 0.22, selected 0.18. */
-const HOVER = Math.round(0.08 * 255)
-const PRESSED = Math.round(0.22 * 255)
-const SELECTED = Math.round(0.18 * 255)
+/** The `[state]` ladder's default steps as mix bytes (round(alpha × 255)), from the one table. */
+const { hover: HOVER, pressed: PRESSED, selected: SELECTED } = LADDER
 
 export type AccentSource = { cluster: number } | { hue: number } | "foreground"
 

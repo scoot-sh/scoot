@@ -2292,12 +2292,16 @@ impl File {
         foreground: Color,
     ) -> Result<Option<crate::theme::StateColors>, Error> {
         let colors = &self.colors;
+        // The keys' names come from `scoot-look`'s one list, in its order;
+        // the fields above are named to match (`state_tests.rs` parses
+        // every name in the list).
+        let [hover, pressed, selected, hairline, highlight] = scoot_look::allowlist::BAR_STATE_KEYS;
         let set = [
-            ("colors.state-hover", colors.state_hover.as_ref()),
-            ("colors.state-pressed", colors.state_pressed.as_ref()),
-            ("colors.state-selected", colors.state_selected.as_ref()),
-            ("colors.hairline", colors.hairline.as_ref()),
-            ("colors.highlight", colors.highlight.as_ref()),
+            (hover, colors.state_hover.as_ref()),
+            (pressed, colors.state_pressed.as_ref()),
+            (selected, colors.state_selected.as_ref()),
+            (hairline, colors.hairline.as_ref()),
+            (highlight, colors.highlight.as_ref()),
         ];
         let [hover, pressed, selected, hairline, highlight] =
             set.map(|(key, text)| tint_opt(path, key, text));

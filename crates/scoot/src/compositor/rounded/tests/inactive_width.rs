@@ -22,15 +22,17 @@ const INACTIVE: i32 = 2;
 const RADIUS: i32 = 10;
 
 fn fixture(radius: i32, active: i32, inactive: Option<i32>) -> Fixture {
-    let mut fixture = Harness::headless(
-        Appearance {
-            corner_radius: radius,
-            focus_ring_width: active,
-            focus_ring_inactive_width: inactive,
-            ..Appearance::default()
-        },
-        CANVAS,
-    );
+    fixture_with(Appearance {
+        corner_radius: radius,
+        focus_ring_width: active,
+        focus_ring_inactive_width: inactive,
+        ..Appearance::default()
+    })
+}
+
+/// Two mapped windows side by side under `appearance`, the right one focused.
+fn fixture_with(appearance: Appearance) -> Fixture {
+    let mut fixture = Harness::headless(appearance, CANVAS);
     fixture.spawn(run_client);
     fixture.run(Step::Window { color: WINDOW_BGRA });
     fixture.run(Step::Window { color: WINDOW_BGRA });
@@ -314,5 +316,79 @@ fn only_a_ringed_window_gets_smooth_corners_and_focus_moves_them() {
             }
         }
         focus_left(&mut fixture);
+    }
+}
+
+/// A ring whose color is fully transparent is no ring: the frame is
+/// byte-identical to the same state with that ring's width at 0 -- no ring
+/// pixels, the CSD-free staircase corner instead of the smooth cut and
+/// fringe a painted ring arms, and nothing left behind by a focus move --
+/// for the inactive color, the active color and both, square and rounded,
+/// in both profiles.
+#[test]
+fn a_fully_transparent_ring_draws_exactly_what_no_ring_does() {
+    let clear = crate::compositor::decorations::Color::new(0.25, 0.5, 1.0, 0.0);
+    for (radius, profile) in [
+        (0, CornerProfile::Circular),
+        (RADIUS, CornerProfile::Circular),
+        (RADIUS, CornerProfile::Continuous),
+    ] {
+        let base = Appearance {
+            corner_radius: radius,
+            corner_profile: profile,
+            focus_ring_width: ACTIVE,
+            focus_ring_inactive_width: Some(INACTIVE),
+            ..Appearance::default()
+        };
+        let cases = [
+            (
+                "inactive",
+                Appearance {
+                    focus_ring_inactive_color: clear,
+                    ..base.clone()
+                },
+                Appearance {
+                    focus_ring_inactive_width: Some(0),
+                    ..base.clone()
+                },
+            ),
+            (
+                "active",
+                Appearance {
+                    focus_ring_active_color: clear,
+                    ..base.clone()
+                },
+                Appearance {
+                    focus_ring_width: 0,
+                    ..base.clone()
+                },
+            ),
+            (
+                "both",
+                Appearance {
+                    focus_ring_active_color: clear,
+                    focus_ring_inactive_color: clear,
+                    ..base.clone()
+                },
+                Appearance {
+                    focus_ring_width: 0,
+                    focus_ring_inactive_width: Some(0),
+                    ..base.clone()
+                },
+            ),
+        ];
+        for (what, transparent, ringless) in cases {
+            let mut transparent = fixture_with(transparent);
+            let mut ringless = fixture_with(ringless);
+            for round in 0..2 {
+                assert!(
+                    transparent.render() == ringless.render(),
+                    "radius {radius} {profile:?}, {what} color clear, round {round}: \
+                     the frame differs from the ringless one"
+                );
+                focus_left(&mut transparent);
+                focus_left(&mut ringless);
+            }
+        }
     }
 }

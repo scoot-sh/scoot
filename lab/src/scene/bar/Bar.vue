@@ -272,6 +272,12 @@ const entrance = computed(() => {
   const b = t.value.bar
   return b.motion === "none" ? null : { duration: b.motionMs, easing: cssEasing(b.motion === "spring" ? "spring" : "ease-out", b.bounce) }
 })
+// `workspaces.item-gap` spaces, clamped as scootbar clamps it (1 to
+// MAX_ITEM_GAP, workspaces/mod.rs init).
+const wsGap = computed(() => {
+  const n = Math.round(t.value.bar.ws.itemGap)
+  return " ".repeat(Number.isFinite(n) ? Math.min(8, Math.max(1, n)) : 3)
+})
 const pillBg = (active: boolean) => (active ? t.value.bar.ws.activeColor : "transparent")
 defineExpose({ rgba })
 </script>
@@ -289,11 +295,13 @@ defineExpose({ rgba })
             :ref="(el) => setRef(m.id, el)"
             class="module ws"
             :class="[wsPill.shape, { dots: t.bar.ws.display === 'dots', underline }]"
-            :style="{ margin: `0 ${t.bar.ws.margin}px`, '--item-gap': `${t.bar.ws.itemGap}ch`, '--pill': `${wsPill.inner}px` }"
+            :style="{ margin: `0 ${t.bar.ws.margin}px`, '--pill': `${wsPill.inner}px` }"
           >
+            <template v-for="(w, wi) in wsItems" :key="w.n">
+            <!-- item-gap is that many spaces of the bar font, as natively
+                 (scootbar writes them into the module's text). -->
+            <span v-if="wi > 0" class="ws-gap" aria-hidden="true">{{ wsGap }}</span>
             <button
-              v-for="w in wsItems"
-              :key="w.n"
               type="button"
               class="ws-item"
               :class="{ active: w.active, disc: wsPill.disc }"
@@ -310,6 +318,7 @@ defineExpose({ rgba })
               <span v-else class="num" :style="{ color: underline ? (w.active ? t.bar.colors.foreground : t.bar.ws.inactiveColor) : w.active ? t.bar.colors.background : t.bar.ws.inactiveColor }">{{ w.n }}</span>
               <span v-if="underline && w.active" class="uline" />
             </button>
+            </template>
           </div>
           <!-- column minimap -->
           <div v-else-if="m.kind === 'minimap'" :ref="(el) => setRef(m.id, el)" class="module minimap" :aria-label="m.label">
@@ -468,8 +477,8 @@ defineExpose({ rgba })
   height: 100%;
   width: 1ch;
 }
-.ws-item + .ws-item {
-  margin-left: var(--item-gap);
+.ws-gap {
+  white-space: pre;
 }
 /* The module also carries the shape name as a class (pill, circle, ...), so
    the inner shape is .ws-pill: a bare .pill matched the module itself and
@@ -480,7 +489,9 @@ defineExpose({ rgba })
   top: 50%;
   translate: -50% -50%;
   height: var(--pill);
-  width: calc(1ch + 0.9em);
+  /* The number's advance plus the module padding, half each side: the
+     pill scootbar draws (workspaces/mod.rs pill_geometry). */
+  width: calc(1ch + var(--pad));
 }
 .circle .ws-pill,
 .square .ws-item.disc .ws-pill {

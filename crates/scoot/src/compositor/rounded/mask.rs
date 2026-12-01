@@ -38,6 +38,22 @@
 //! circle. For the continuous profile the distance is the superellipse's
 //! implicit function over its gradient, the standard first-order estimate;
 //! at exponent 2 it reduces to the circle's exactly.
+//!
+//! # Offset curves: the ring's outer edge
+//!
+//! A ring of thickness `t` must be `t` thick everywhere, so its outer edge
+//! is the window curve pushed out by `t` along its normal: the true offset
+//! curve ([`CornerMask::offset`]). For a circle that is just the circle
+//! `t` larger, and the offset mask is the plain mask at `radius + t`. A
+//! superellipse's offset is not a superellipse: the same curve scaled to
+//! `radius + t` runs about 14 % thicker across the diagonal than along the
+//! edges (at the continuous exponent, `sqrt(2) * 2^(-1/n)` times `t`). So a
+//! continuous offset mask measures each pixel's exact Euclidean distance to
+//! the window's curve (a bisection along the curve for the foot of the
+//! normal, see [`CornerMask::offset_distance`]) and subtracts `t`. That
+//! costs a few microseconds a pixel, paid only while the tables are built:
+//! every mask stores the partly covered pixels' coverage, so painting reads
+//! bytes and never evaluates the curve.
 
 use std::f64::consts::FRAC_1_SQRT_2;
 use std::sync::Arc;
@@ -119,12 +135,21 @@ impl CornerProfile {
 #[derive(Debug)]
 pub struct CornerMask {
     radius: i32,
+    /// How far this curve is pushed out from the profile's own curve (see
+    /// [`CornerMask::offset`]): 0 for a window's corner, the ring thickness
+    /// for a ring's outer edge. Always 0 for the circular profile, whose
+    /// offset is a plain larger circle.
+    offset: i32,
     profile: CornerProfile,
     /// The superellipse exponent (2 for a circle), resolved once.
     exponent: f64,
     staircase: Box<[i32]>,
     smooth: Box<[i32]>,
     full: Box<[i32]>,
+    /// The coverage of every partly covered pixel, row by row: row `r`'s
+    /// pixels `smooth(r)..full(r)` start at `partial_start[r]`.
+    partial: Box<[u8]>,
+    partial_start: Box<[u32]>,
 }
 
 impl CornerMask {
@@ -133,21 +158,40 @@ impl CornerMask {
     /// evaluations (a binary search per row per cut), so even an absurd
     /// radius builds without a hitch.
     pub fn new(radius: i32, profile: CornerProfile) -> Self {
-        let radius = radius.max(0);
+        Self::offset(radius, 0, profile)
+    }
+
+    /// The tables for the curve `by` pixels outside a `radius` corner in
+    /// `profile`, measured along the curve's normal: a ring's outer edge
+    /// around a window whose corner is `radius` (see the module doc's
+    /// offset section). The mask's own [`Self::radius`] is `radius + by`,
+    /// the square the offset curve lives in. A circle's offset is the
+    /// circle `by` larger, so the circular profile builds exactly
+    /// `new(radius + by, Circular)`. Non-positive inputs count as 0.
+    pub fn offset(radius: i32, by: i32, profile: CornerProfile) -> Self {
+        let (radius, by) = (radius.max(0), by.max(0));
+        let (extent, offset) = match profile {
+            CornerProfile::Circular => (radius.saturating_add(by), 0),
+            CornerProfile::Continuous => (radius.saturating_add(by), by),
+        };
         let exponent = match profile {
             CornerProfile::Circular => 2.0,
             CornerProfile::Continuous => continuous_exponent(),
         };
         let mut mask = Self {
-            radius,
+            radius: extent,
+            offset,
             profile,
             exponent,
             staircase: Box::default(),
             smooth: Box::default(),
             full: Box::default(),
+            partial: Box::default(),
+            partial_start: Box::default(),
         };
-        // The searches read only the radius, profile and exponent, never the
-        // tables being filled.
+        let radius = extent;
+        // The searches read only the radius, offset, profile and exponent,
+        // never the tables being filled.
         let staircase = (0..radius)
             .map(|row| mask.first(|x| mask.center_inside(x, row)))
             .collect();
@@ -160,6 +204,17 @@ impl CornerMask {
         mask.staircase = staircase;
         mask.smooth = smooth;
         mask.full = full;
+        let mut partial = Vec::new();
+        let mut partial_start = Vec::with_capacity(radius as usize);
+        for row in 0..radius {
+            // At most `radius` per row and `radius` rows: an absurd radius
+            // is clamped to half the window long before this could pass
+            // `u32` (and `effective_radius` bounds it by the output).
+            partial_start.push(u32::try_from(partial.len()).unwrap_or(u32::MAX));
+            partial.extend((mask.smooth(row)..mask.full(row)).map(|x| mask.raw_coverage(x, row)));
+        }
+        mask.partial = partial.into_boxed_slice();
+        mask.partial_start = partial_start.into_boxed_slice();
         mask
     }
 
@@ -170,6 +225,12 @@ impl CornerMask {
 
     pub fn profile(&self) -> CornerProfile {
         self.profile
+    }
+
+    /// How far this curve lies outside the profile's own (see
+    /// [`Self::offset`]); 0 for every circular mask.
+    pub fn offset_by(&self) -> i32 {
+        self.offset
     }
 
     /// Pixels the pixel-center rule cuts from corner row `row`; 0 outside
@@ -209,12 +270,21 @@ impl CornerMask {
         if x < 0 || y < 0 || x >= self.radius || y >= self.radius {
             return 255;
         }
-        if x < self.smooth(y) {
+        let smooth = self.smooth(y);
+        if x < smooth {
             0
         } else if x >= self.full(y) {
             255
         } else {
-            self.raw_coverage(x, y)
+            // `y` is in `0..radius` and `x` in `smooth..full` here, so both
+            // lookups are in range by construction; the fallback is the
+            // curve itself, never a panic.
+            usize::try_from(y)
+                .ok()
+                .and_then(|row| self.partial_start.get(row))
+                .and_then(|&start| self.partial.get(start as usize + (x - smooth) as usize))
+                .copied()
+                .unwrap_or_else(|| self.raw_coverage(x, y))
         }
     }
 
@@ -246,6 +316,10 @@ impl CornerMask {
 
     /// Whether corner pixel `(x, y)`'s center lies inside the curve.
     fn center_inside(&self, x: i32, y: i32) -> bool {
+        if self.offset > 0 {
+            let (u, v) = self.centered(x, y);
+            return self.offset_distance(u, v) < f64::from(self.offset);
+        }
         match self.profile {
             // The closed form the window clip has always used, so a circular
             // staircase is exactly what it was before profiles existed.
@@ -268,12 +342,74 @@ impl CornerMask {
         )
     }
 
+    /// Corner pixel `(x, y)`'s center relative to the curve's center, in
+    /// pixels: both positive for any pixel in the corner square.
+    fn centered(&self, x: i32, y: i32) -> (f64, f64) {
+        let r = f64::from(self.radius);
+        (r - (f64::from(x) + 0.5), r - (f64::from(y) + 0.5))
+    }
+
+    /// The exact Euclidean distance from `(u, v)` (pixels from the curve's
+    /// center, both positive) to the profile's own curve -- the one this
+    /// offset mask is pushed out from, `radius - offset` pixels from the
+    /// center along each axis -- or 0 inside it.
+    ///
+    /// The curve is `(E cos^(2/n) t, E sin^(2/n) t)` for `t` in
+    /// `0..=pi/2`. From a point outside a convex curve, the foot of the
+    /// normal is unique, and `(S(t) - P) . T(t)` (with the tangent
+    /// direction `T = (-sin^a t, cos^a t)`, `a = 2 - 2/n`) runs from `-v`
+    /// at `t = 0` to `u` at `t = pi/2`, crossing zero once, there: a
+    /// bisection finds it. 32 halvings put `t` within `4e-10` of it, far
+    /// below what a coverage byte resolves.
+    fn offset_distance(&self, u: f64, v: f64) -> f64 {
+        let e = f64::from(self.radius - self.offset);
+        if e <= 0.0 {
+            // A square corner's offset is the circle around its point.
+            return u.hypot(v);
+        }
+        let n = self.exponent;
+        if (u / e).powf(n) + (v / e).powf(n) <= 1.0 {
+            return 0.0;
+        }
+        let (power, a) = (2.0 / n, 2.0 - 2.0 / n);
+        let point = |t: f64| {
+            let (s, c) = t.sin_cos();
+            let (s, c) = (s.max(0.0), c.max(0.0));
+            (e * c.powf(power), e * s.powf(power), s, c)
+        };
+        let (mut lo, mut hi) = (0.0_f64, std::f64::consts::FRAC_PI_2);
+        for _ in 0..32 {
+            let mid = 0.5 * (lo + hi);
+            let (sx, sy, s, c) = point(mid);
+            let along = -(sx - u) * s.powf(a) + (sy - v) * c.powf(a);
+            if along < 0.0 {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let (sx, sy, _, _) = point(0.5 * (lo + hi));
+        (u - sx).hypot(v - sy)
+    }
+
     /// The curve estimate itself (see the module doc), unclamped by the
     /// cut tables.
     fn raw_coverage(&self, x: i32, y: i32) -> u8 {
         let r = f64::from(self.radius);
         let (p, q) = self.normalized(x, y);
-        let distance = match self.profile {
+        let distance = if self.offset > 0 {
+            let (u, v) = self.centered(x, y);
+            self.offset_distance(u, v) - f64::from(self.offset)
+        } else {
+            self.curve_distance(r, p, q)
+        };
+        ((0.5 - distance).clamp(0.0, 1.0) * 255.0).round() as u8
+    }
+
+    /// The profile's own signed-distance estimate (see the module doc) for
+    /// the normalized center `(p, q)` of a mask `r` pixels on a side.
+    fn curve_distance(&self, r: f64, p: f64, q: f64) -> f64 {
+        match self.profile {
             CornerProfile::Circular => r * (p.hypot(q) - 1.0),
             CornerProfile::Continuous => {
                 let n = self.exponent;
@@ -281,8 +417,7 @@ impl CornerMask {
                 let gradient = p.powf(n - 1.0).hypot(q.powf(n - 1.0)) / rho.powf(n - 1.0);
                 r * (rho - 1.0) / gradient
             }
-        };
-        ((0.5 - distance).clamp(0.0, 1.0) * 255.0).round() as u8
+        }
     }
 }
 
@@ -306,18 +441,27 @@ pub struct CornerMasks {
 impl CornerMasks {
     /// The mask for `radius` in `profile`, built on first use.
     pub fn get(&mut self, radius: i32, profile: CornerProfile) -> Arc<CornerMask> {
+        self.get_offset(radius, 0, profile)
+    }
+
+    /// The mask for the curve `by` pixels outside a `radius` corner in
+    /// `profile` (see [`CornerMask::offset`]), built on first use. A
+    /// circular offset shares the plain mask at `radius + by`.
+    pub fn get_offset(&mut self, radius: i32, by: i32, profile: CornerProfile) -> Arc<CornerMask> {
         self.tick = self.tick.wrapping_add(1);
         let tick = self.tick;
-        let radius = radius.max(0);
-        if let Some((mask, used)) = self
-            .entries
-            .iter_mut()
-            .find(|(mask, _)| mask.radius == radius && mask.profile == profile)
-        {
+        let (radius, by) = (radius.max(0), by.max(0));
+        let (extent, offset) = match profile {
+            CornerProfile::Circular => (radius.saturating_add(by), 0),
+            CornerProfile::Continuous => (radius.saturating_add(by), by),
+        };
+        if let Some((mask, used)) = self.entries.iter_mut().find(|(mask, _)| {
+            mask.radius == extent && mask.offset == offset && mask.profile == profile
+        }) {
             *used = tick;
             return Arc::clone(mask);
         }
-        let mask = Arc::new(CornerMask::new(radius, profile));
+        let mask = Arc::new(CornerMask::offset(radius, by, profile));
         if self.entries.len() >= MASK_CACHE_ENTRIES
             && let Some(oldest) = self
                 .entries

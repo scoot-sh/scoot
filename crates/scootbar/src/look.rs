@@ -691,16 +691,11 @@ fn merge(
     Ok((merged, staged_keys, notes))
 }
 
-/// The `[colors]` keys of the state ladder: tints the bar blends over
-/// its popups, so a user's own `background` needs nothing re-derived;
-/// each key merges like any other, the user's winning.
-const STATE_KEYS: [&str; 5] = [
-    "state-hover",
-    "state-pressed",
-    "state-selected",
-    "hairline",
-    "highlight",
-];
+/// The `[colors]` keys of the state ladder (`scoot-look`'s one list):
+/// tints the bar blends over its popups, so a user's own `background`
+/// needs nothing re-derived; each key merges like any other, the user's
+/// winning.
+const STATE_KEYS: [&str; 5] = scoot_look::ladder::BAR_KEYS;
 
 /// Whether the staged layer keys contributed a font the user file lacks:
 /// only then can the font load be the layer's to answer for.
