@@ -119,6 +119,12 @@ export interface Primitive {
   cost: CpuCost
   /** Whether the layer is a focal subject (critique checks where it lands). */
   subject?: boolean
+  /**
+   * Whether the layer reports its subject from its render (a scene3d
+   * layer's subject prop): the critique checks where it lands, but it is
+   * not the subject a counterweight mirrors or keep-clear boxes.
+   */
+  subjectComputed?: boolean
   /** Whether the layer is drawn with WebGL (shader, terrain3d): baked into the WebP, needs WebGL2 in the page. */
   gl?: boolean
   /**

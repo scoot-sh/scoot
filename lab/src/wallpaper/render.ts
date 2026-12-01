@@ -2,7 +2,7 @@
 // Pure: the lab calls it client-side (instant, re-themes live), the Node
 // rasterizer calls it to write the WebP scoot loads.
 
-import { PRIMITIVE_BY_TYPE, type Env } from "./catalog.ts"
+import { PRIMITIVE_BY_TYPE, type Env, type Params } from "./catalog.ts"
 import { openPoint, resolvePos } from "./anchors.ts"
 import { subjectHalf, subjectPoint } from "./keepclear.ts"
 import { resolveColor, type ColorRef, type WallPalette } from "./palette.ts"
@@ -57,6 +57,27 @@ export function composition(g: DesktopGeometry, horizon = 0.72, side: SceneCompo
     horizon: hz,
     free: { x: free.x * k, y: free.y * k },
   }
+}
+
+/**
+ * The points a scene's scene3d layers export (prop:<id>, set:window), in
+ * design px at `comp`: what the renderer resolves positions with and what
+ * the validator's keep-clear rules box layers with (the same numbers).
+ * `subject` resolves a mirrored scene3d anchor; a layer whose anchors fail
+ * adds to `errors` (never throws).
+ */
+export function exportedAnchors(spec: { seed: number; layers: readonly Params[] }, comp: Composition, subject: { x: number; y: number } | null, errors?: string[]): Map<string, [number, number]> {
+  const named = new Map<string, [number, number]>()
+  spec.layers.forEach((layer, i) => {
+    const prim = PRIMITIVE_BY_TYPE.get(layer.type as string)
+    if (!prim?.anchors) return
+    try {
+      for (const [k, v] of Object.entries(prim.anchors(layer, { comp, seed: spec.seed + i * 7919, x: (v) => resolvePos(v, "x", comp, subject) }))) named.set(k, v)
+    } catch (e) {
+      errors?.push(`layers[${i}] (${layer.type}): its anchors: ${(e as Error)?.message ?? String(e)}`)
+    }
+  })
+  return named
 }
 
 /**
@@ -121,18 +142,12 @@ export function renderSpec(
   try {
     const color = (v: unknown) => resolveColor(palette, v as ColorRef)
     // Where the scene's subject sits, for a mirrored (counterweight) position.
-    const subject = subjectPoint(spec, comp)
+    // (first without the exported anchors, which a scene3d layer computes from its own params)
+    const subject0 = subjectPoint(spec, comp)
     // The points scene3d layers export, first: any layer may name one, before or after the layer that exports it.
-    const named = new Map<string, [number, number]>()
-    spec.layers.forEach((layer, i) => {
-      const prim = PRIMITIVE_BY_TYPE.get(layer.type)
-      if (!prim?.anchors) return
-      try {
-        for (const [k, v] of Object.entries(prim.anchors(layer, { comp, seed: spec.seed + i * 7919, x: (v) => resolvePos(v, "x", comp, subject) }))) named.set(k, v)
-      } catch (e) {
-        errors.push(`layers[${i}] (${layer.type}): its anchors: ${(e as Error)?.message ?? String(e)}`)
-      }
-    })
+    const named = exportedAnchors(spec, comp, subject0, errors)
+    // A subject at an exported anchor sits where the renderer puts it.
+    const subject = named.size ? subjectPoint(spec, comp, named) : subject0
     const pos = (v: unknown, axis: "x" | "y"): number => resolvePos(v, axis, comp, subject, named)
     const started = now()
     // Markup so far (layers and defs), kept as a running count so the

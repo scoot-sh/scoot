@@ -66,13 +66,17 @@ export function subjectHalf(layer: Params): number {
   return 0
 }
 
+/** Points the scene's scene3d layers export (prop:<id>, set:window), design px. */
+export type NamedPoints = ReadonlyMap<string, [number, number]>
+
 /**
  * A layer's box from its params (null for an unboxed type). `subject` is
- * the scene's subject point, for a mirrored position.
+ * the scene's subject point, for a mirrored position; `named` the scene's
+ * exported anchors, for a position at one.
  */
-export function layerBox(layer: Params, comp: Composition, subject: { x: number; y: number } | null = null): LayerBox | null {
-  const x = (v: unknown) => resolvePos(v, "x", comp, subject)
-  const y = (v: unknown) => resolvePos(v, "y", comp, subject)
+export function layerBox(layer: Params, comp: Composition, subject: { x: number; y: number } | null = null, named?: NamedPoints): LayerBox | null {
+  const x = (v: unknown) => resolvePos(v, "x", comp, subject, named)
+  const y = (v: unknown) => resolvePos(v, "y", comp, subject, named)
   const box = (cx: number, cy: number, hw: number, up: number, down: number, half = subjectHalf(layer)): LayerBox => ({ x0: cx - hw, x1: cx + hw, y0: cy - up, y1: cy + down, cx, cy, half })
   switch (layer.type) {
     case "sun":
@@ -139,10 +143,10 @@ export function subjectIndex(layers: readonly Params[]): number {
  * point a mirrored position reflects; null with no subject. A subject's own
  * position never mirrors (the validator refuses it), so this never recurses.
  */
-export function subjectPoint(spec: { layers: readonly Params[] }, comp: Composition): { x: number; y: number } | null {
+export function subjectPoint(spec: { layers: readonly Params[] }, comp: Composition, named?: NamedPoints): { x: number; y: number } | null {
   const i = subjectIndex(spec.layers)
   if (i < 0) return null
-  const b = layerBox(spec.layers[i]!, comp, null)
+  const b = layerBox(spec.layers[i]!, comp, null, named)
   return b ? { x: b.cx, y: b.cy } : null
 }
 
@@ -168,6 +172,8 @@ function oneWindow(comp: Composition): { one: DefaultLayout | null; cover: Cover
 /**
  * The keep-clear rules for a normalized spec, at `comp` (the default
  * output, in design px, where 1 design px is 1 output px):
+ * `named` holds the scene3d layers' exported anchors (positions at one land
+ * where the renderer puts them).
  * - an error for each boxed layer drawn at `opacity` KEEP_CLEAR.opacity or
  *   more whose box reaches into the bar band (to barBottom plus `margin`
  *   of the height), unless `keepClear.bar` is false;
@@ -175,14 +181,14 @@ function oneWindow(comp: Composition): { one: DefaultLayout | null; cover: Cover
  *   covers (the critique's own check: under half its width shows), except
  *   a counterweight (its x mirrors the subject).
  */
-export function keepClearRules(layers: readonly Params[], comp: Composition, opts: KeepClear): KeepClearResult {
+export function keepClearRules(layers: readonly Params[], comp: Composition, opts: KeepClear, named?: NamedPoints): KeepClearResult {
   const errors: KeepClearResult["errors"] = []
   const warnings: KeepClearResult["warnings"] = []
-  const subject = subjectPoint({ layers }, comp)
+  const subject = subjectPoint({ layers }, comp, named)
   const band = comp.barBottom + opts.margin * comp.H
   const { one, cover } = oneWindow(comp)
   layers.forEach((l, i) => {
-    const b = layerBox(l, comp, subject)
+    const b = layerBox(l, comp, subject, named)
     if (!b) return
     const faint = typeof l.opacity === "number" && l.opacity < KEEP_CLEAR.opacity
     if (opts.bar && !faint && b.y0 !== null && b.y1 !== null && b.y0 < band && b.y1 > 0 && b.x1 > 0 && b.x0 < comp.W)

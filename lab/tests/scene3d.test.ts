@@ -8,7 +8,8 @@
 import { describe, expect, it } from "vitest"
 import { PRIMITIVE_BY_TYPE } from "../src/wallpaper/catalog"
 import { derivePalette } from "../src/wallpaper/palette"
-import { composition, defaultGeometry, renderSpec } from "../src/wallpaper/render"
+import { composition, defaultGeometry, exportedAnchors, renderSpec } from "../src/wallpaper/render"
+import { subjectPoint } from "../src/wallpaper/keepclear"
 import { describeCatalog, LIMITS, rasterCost, sceneJsonSchema, validateSpec } from "../src/wallpaper/spec"
 import { rng } from "../src/wallpaper/svg"
 import { jobKey, type Scene3dJob } from "../src/wallpaper/gl/jobs"
@@ -436,8 +437,9 @@ describe("anchors", () => {
         example(),
         { type: "glow", x: "prop:turntable.spindle", y: "prop:turntable" },
         { type: "glow", x: "prop:records.top", y: { at: "prop:records", d: -0.01 } },
-      ]),
+      ], { keepClear: { bar: false } }),
     )
+    // (the example's window is high: its default-size sun reaches the bar band, which keep-clear now sees)
     expect(spec.errors).toEqual([])
     const r = renderSpec(spec.spec!, dark, geo)
     expect(r.errors).toEqual([])
@@ -494,6 +496,34 @@ describe("review fixes", () => {
     expect(v.warnings.join("\n")).toContain("layers[0].nodes[1] (far): runs off the right edge")
     const side = SCENES.find((s) => s.name === "side-b")!
     expect(validateSpec(side.scene).warnings).toEqual([])
+  })
+})
+
+describe("keep-clear at exported anchors", () => {
+  const side = () => structuredClone(SCENES.find((s) => s.name === "side-b")!.scene) as unknown as { layers: Record<string, unknown>[] }
+  it("boxes a layer at set:window where it renders: Side B's sun pushed into the bar band is refused", () => {
+    const s = side()
+    s.layers[1] = { ...s.layers[1], y: { at: "set:window", d: -0.22 } }
+    const v = validateSpec(s)
+    expect(v.spec).toBeNull()
+    expect(v.errors.join("\n")).toContain("layers[1]: the sun layer reaches up to y")
+    // Where it would have rendered: its top above the bar band.
+    expect(errorsOf(side())).toBe("")
+  })
+  it("mirrors a counterweight around a subject placed at a prop anchor", () => {
+    const layers = [{ type: "sky" }, { type: "sun", x: "prop:records", y: 0.3, r: 60 }, { type: "crescent", x: { mirror: "subject" }, y: 0.3, r: 40 }, example()]
+    const v = validateSpec(minimal(layers))
+    expect(v.errors).toEqual([])
+    const r = renderSpec(v.spec!, dark, defaultGeometry(1920, 1080))
+    expect(r.errors).toEqual([])
+    const comp = r.comp
+    const named = exportedAnchors(v.spec!, comp, null)
+    const sun = r.subjects.find((x) => x.type === "sun")!
+    expect(sun.x).toBeCloseTo(named.get("prop:records")![0], 6)
+    // The validator's subject point is the rendered one, not the canvas center.
+    const sp = subjectPoint(v.spec!, comp, named)!
+    expect(sp.x).toBeCloseTo(sun.x, 6)
+    expect(Math.abs(sp.x - comp.W / 2)).toBeGreaterThan(50)
   })
 })
 

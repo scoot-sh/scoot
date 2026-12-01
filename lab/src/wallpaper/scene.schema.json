@@ -12500,7 +12500,7 @@
           },
           {
             "type": "object",
-            "description": "A lit 3D still in one WebGL bitmap: a camera (perspective or ortho) trucked so the subject prop lands on `anchor`, a room (desk, wall, floor, a window whose clear glass shows the layers drawn before this one: the scene's own sky), props from the registry (nodes: kind, at, yaw, params, roles), one key light with a soft shadow, the window's fill, hemisphere ambient, baked contact AO, poster bands and split-tone warmth. Exports its props' screen points as anchors for every layer (x: \"prop:turntable.spindle\", \"set:window\"). Caps: 24 nodes, 200000 triangles, 60 AO proxies; no prop may reach the top 7.000000000000001% (the bar band). At most 2 GL layers. CPU: expensive.",
+            "description": "A lit 3D still in one WebGL bitmap: a camera (perspective or ortho) trucked so the subject prop lands on `anchor`, a room (desk, wall, floor, a window whose clear glass shows the layers drawn before this one: the scene's own sky), props from the registry (nodes: kind, at, yaw, params, roles), one key light with a soft shadow, the window's fill, hemisphere ambient, baked contact AO, poster bands and split-tone warmth. Exports its props' screen points as anchors for every layer (x: \"prop:turntable.spindle\", \"set:window\"). Caps: 24 nodes, 200000 triangles, 60 AO proxies; no prop may reach the top 7% (the bar band). At most 2 GL layers. CPU: expensive.",
             "additionalProperties": false,
             "required": [
               "type"
