@@ -159,6 +159,7 @@ export function renderIdMap(layers: readonly Params[], seed: number, env: IdMapE
           previous: "",
           seed: seed + i * 7919,
           frame: { w, h },
+          id: true,
           gl: (job: GlJob) => {
             if (job.kind !== "terrain3d") return null
             const url = env.gl({ ...job, id: { r, g0: depthByte(step[0]), g1: depthByte(step[1]) } } satisfies TerrainJob, i)

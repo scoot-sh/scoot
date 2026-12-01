@@ -25,7 +25,12 @@ export interface IdRule {
   /** Its kind, or a function of its params (a fill under half opacity is a tint, not matter). */
   kind: IdKind | ((p: Params) => IdKind)
   sub?: IdSub
-  /** Params set in ID mode to switch off its light (halos, mist, rims, ripples); none of them changes its shapes. */
+  /**
+   * Params set in ID mode to switch off its light (halos, mist, rims,
+   * ripples); none of them may change its shapes (a test checks). Light whose
+   * param also places shapes (a skyline's beacons keep room above the tips)
+   * stays on here, and the primitive leaves it out under Env.id.
+   */
   params?: Params
   /** The far plane: depth 0 wherever it sits in the stack (the sky). */
   far?: boolean
@@ -57,7 +62,7 @@ export const ID_RULES: Readonly<Record<string, IdRule>> = {
   cypresses: { kind: "solid", sub: "each", why: "each tree" },
   tree: { kind: "solid", sub: "one", why: "one silhouette" },
   building: { kind: "solid", sub: "each", why: "walls, roof and each window (a cabin's window glow is light)" },
-  skyline: { kind: "solid", sub: "each", params: { mist: 0, rim: "none", beacons: "none" }, why: "each tower, roof shape and window path (the mist, the landmark's rim and the beacons are light)" },
+  skyline: { kind: "solid", sub: "each", params: { mist: 0, rim: "none" }, why: "each tower, roof shape and window path (the mist, the landmark's rim and the beacons are light)" },
   bridge: { kind: "solid", sub: "each", params: { lamps: "none" }, why: "towers, deck, cables, hangers and piers (the lamps, beacons and their halo are light)" },
   birds: ATMOSPHERE("brush marks"),
   wisp: ATMOSPHERE("steam or smoke: translucent, blurred strands"),

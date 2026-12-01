@@ -35,6 +35,7 @@ import { barBand, CRITIQUE_W, measure, metricIssues, type ImageMetrics } from ".
 import { frameOf, stageOf } from "./critique/picture"
 import { LIMITS, specFile, specHash, usesGl, validateSpec, type SceneSpec } from "./wallpaper/spec.ts"
 import { styleRaster } from "./wallpaper/chain/validate.ts"
+import { idView } from "./wallpaper/chain/gbuffer.ts"
 
 type Fail = { ok: false; error: string; errors?: string[] }
 const fail = (error: string, errors?: string[]): Fail => (errors ? { ok: false, error, errors } : { ok: false, error })
@@ -811,7 +812,7 @@ export async function wallpaperIdMap(opts: IdMapOptions = {}) {
   if (r.errors.length) return fail("the scene failed to render", r.errors)
   if (r.gl.pending.length) return fail("needs a browser")
   const ids = r.ids
-  const [run, gb] = await Promise.all([import("./wallpaper/chain/run.ts"), import("./wallpaper/chain/gbuffer.ts")])
+  const run = await import("./wallpaper/chain/run.ts")
   const job = { w, h, W: r.comp.W, H: r.comp.H, bar: r.comp.barBottom, stages: [], gbuffer: ids }
   let px: Uint8Array
   try {
@@ -826,7 +827,7 @@ export async function wallpaperIdMap(opts: IdMapOptions = {}) {
   c.height = h
   const ctx = c.getContext("2d")
   if (!ctx) return fail("no 2d context")
-  const view = opts.view === "raw" ? new Uint8ClampedArray(px.buffer, px.byteOffset, px.byteLength) : gb.idView(px, w, h)
+  const view = opts.view === "raw" ? new Uint8ClampedArray(px.buffer, px.byteOffset, px.byteLength) : idView(px, w, h)
   ctx.putImageData(new ImageData(new Uint8ClampedArray(view), w, h), 0, 0)
   const dataUrl = c.toDataURL("image/png")
   c.width = c.height = 0

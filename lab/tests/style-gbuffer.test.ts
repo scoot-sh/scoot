@@ -20,6 +20,7 @@ import { COST, LIMITS, rasterCost, specHash, validateSpec, type SceneSpec } from
 import { defaultGeometry, renderSpec } from "../src/wallpaper/render"
 import { derivePalette } from "../src/wallpaper/palette"
 import type { IdEntry } from "../src/wallpaper/chain/types"
+import type { Params } from "../src/wallpaper/catalog"
 import { registerFixtureStages } from "./chain/fixture-stages"
 
 let off: () => void
@@ -190,6 +191,58 @@ describe("the scene in ID mode", () => {
     const g = render(spec).style!.gbuffer!
     expect(g.svg).not.toContain("scale(1 -1)")
     expect(g.svg).toMatch(/<rect x="0" y="756" width="1920" height="324" fill="#03ff00"\/>/)
+  })
+  // The light an ID rule switches off never moves a shape: each shape the ID render draws, the scene's own
+  // render draws at the same place. Each solid type at its defaults, with its light on, and where it can at a
+  // config that reaches the ceiling under the bar (where a beacon's halo room once moved a skyline's masts and
+  // landmark). Water draws its own surface rect and terrain3d a GL bitmap: both are covered above.
+  const LIT: Record<string, Params[]> = {
+    sun: [{ halo: 6, halftone: "ink", bands: 4 }, { y: 0.05, r: 600, halo: 6, bands: 6 }],
+    ridges: [{ count: 8, mist: 1, peakHeight: 600 }],
+    lowpoly: [{ edge: "accent", edgeOpacity: 1, peakHeight: 600 }],
+    spires: [{ rim: "glow", height: 900, count: 7 }],
+    tree: [{ height: 1200 }],
+    cypresses: [{ height: 500, count: 9 }],
+    building: ["pagoda", "cabin", "house", "tower", "observatory"].map((kind) => ({ kind, size: 4 })),
+    emblem: ["sun", "planet", "peak", "arch", "wave", "tree", "sprout"].map((kind) => ({ kind, size: 600, shadow: "ink" })),
+    skyline: [
+      { archetype: "harbor", rim: "glow", beacons: "red", mist: 0.5 },
+      { archetype: "harbor", height: 900, landmarkHeight: 900, rim: "glow", beacons: "red", mist: 0.5 },
+      ...["harbor", "rain", "desert", "riverside", "alpine"].map((archetype) => ({ archetype, height: 900, landmarkHeight: 1000, rim: "glow", beacons: "red", roof: 1 })),
+    ],
+    bridge: [{ kind: "suspension", towerHeight: 900, lamps: "glow", glow: 1 }, { kind: "arch", towerHeight: 900 }, { kind: "viaduct" }],
+    waves: [{ count: 6 }],
+  }
+  const SHAPE_TAG = /<(rect|circle|ellipse|polygon|polyline|path|line)\b([^>]*?)\/?>/g
+  const GEOMETRY = /\s(d|points|x|y|width|height|cx|cy|r|rx|ry|x1|y1|x2|y2|transform)="([^"]*)"/g
+  /** Each shape's tag and geometry (no paint, no opacity), as a set. */
+  const shapes = (svg: string) => new Set([...svg.matchAll(SHAPE_TAG)].map((m) => [m[1], ...[...m[2]!.matchAll(GEOMETRY)].map((g) => `${g[1]}=${g[2]}`)].join(" ")))
+  const drawnThrough = Object.keys(ID_RULES).filter((t) => t !== "water" && t !== "terrain3d" && idKind({ type: t }) === "solid")
+  it("checks every solid type the ID render draws through its primitive", () => {
+    expect(drawnThrough).toEqual(["sky", "sun", "crescent", "ridges", "lowpoly", "peak", "spires", "dunes", "forest", "cypresses", "tree", "building", "skyline", "bridge", "waves", "fill", "emblem"])
+    for (const t of Object.keys(LIT)) expect(drawnThrough).toContain(t)
+  })
+  for (const type of drawnThrough) {
+    it(`draws a ${type}'s shapes where the scene draws them: switching its light off moves none`, () => {
+      for (const extra of [{}, ...(LIT[type] ?? [])]) {
+        // keepClear off: a sun or spires this big reaches into the bar band (the skyline and the bridge clamp themselves).
+        const spec = probed({ version: 1, seed: 5, keepClear: { bar: false }, layers: [{ type: "sky" }, { type, ...extra }] })
+        const r = render(spec, { w: 1920, h: 1080 })
+        expect(r.errors).toEqual([])
+        const color = shapes(r.svg)
+        const id = shapes(r.style!.gbuffer!.svg)
+        expect(id.size, `${type} ${JSON.stringify(extra)}`).toBeGreaterThan(type === "sky" || type === "fill" ? 0 : 1)
+        expect([...id].filter((s) => !color.has(s)), `${type} ${JSON.stringify(extra)}`).toEqual([])
+      }
+    })
+  }
+  it("draws no skyline beacon in ID mode, keeping the room it takes above the tips", () => {
+    const spec = probed({ version: 1, seed: 5, layers: [{ type: "sky" }, { type: "skyline", archetype: "harbor", height: 900, landmarkHeight: 900, beacons: "red" }] })
+    const r = render(spec, { w: 1920, h: 1080 })
+    // A halo is a circle of two arcs; the scene draws them, the ID map does not.
+    const halo = /a[\d.]+ [\d.]+ 0 1 0 /
+    expect(r.svg).toMatch(halo)
+    expect(r.style!.gbuffer!.svg).not.toMatch(halo)
   })
   it("leaves the IDs under a filter layer, a shadow and an atmosphere layer as they are", () => {
     const base = [{ type: "sky" }, { type: "ridges", count: 2 }]

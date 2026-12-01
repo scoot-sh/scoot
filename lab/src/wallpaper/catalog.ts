@@ -160,6 +160,12 @@ export interface Env {
   frame: { w: number; h: number }
   /** A GL layer's bitmap for its job, or null while it has none (the layer then draws nothing and is reported pending). */
   gl: (job: GlJob) => string | null
+  /**
+   * Set while the scene's ID map draws the layer (chain/idmap.ts): it leaves
+   * out light whose param also places its shapes, which an ID rule's params
+   * cannot switch off without moving them (a skyline's beacons).
+   */
+  id?: boolean
 }
 
 export interface Primitive {
