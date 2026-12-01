@@ -209,6 +209,11 @@ function checkParam(def: ParamDef, v: unknown): string | null {
       return checkColor(v, !!def.optional)
     case "pos":
       return checkPos(v)
+    case "point": {
+      if (!Array.isArray(v) || v.length !== 2) return "must be [x, y], each a position"
+      const e = checkPos(v[0]) ?? checkPos(v[1])
+      return e ? `each of [x, y] ${e}` : null
+    }
     case "stops": {
       if (!Array.isArray(v) || v.length < def.min || v.length > def.max) return `must be ${def.min} to ${def.max} [offset, color] stops`
       let last = -1
@@ -354,7 +359,7 @@ export function validateSpec(input: unknown): SpecResult {
         else {
           out[k] = l[k]
           // A default is never a mirror: only a param the spec sets can be.
-          if (def.kind === "pos" && isMirror(l[k])) mirrors.push({ layer: layers.length, path: `${at}.${k}` })
+          if ((def.kind === "pos" && isMirror(l[k])) || (def.kind === "point" && (l[k] as unknown[]).some(isMirror))) mirrors.push({ layer: layers.length, path: `${at}.${k}` })
         }
       }
       // An object param's default is its own checker's normalized copy (never shared).
@@ -472,20 +477,40 @@ export function usesGl(spec: SceneSpec): boolean {
 /**
  * A normalized spec as it is hashed: `composition: "right"` is the default,
  * so it is left out here (the spec itself keeps it, so a shipped file can
- * say so explicitly), and `keepClear` decides only whether a spec
- * validates, never a pixel, so it is always left out. Anything that is not
- * a normalized spec passes through.
+ * say so explicitly), `keepClear` decides only whether a spec validates,
+ * never a pixel, so it is always left out, and so is every late param
+ * (ParamDef.late) at its default. Anything that is not a normalized spec
+ * passes through.
  */
 export function hashForm(spec: unknown): unknown {
   if (!spec || typeof spec !== "object" || Array.isArray(spec)) return spec
   const s = spec as SceneSpec
-  if (s.composition !== "right" && !own(s, "keepClear")) return spec
+  const layers = Array.isArray(s.layers) ? s.layers.map(lateDefaultsOut) : undefined
+  const late = layers !== undefined && layers.some((l, i) => l !== s.layers[i])
+  if (s.composition !== "right" && !own(s, "keepClear") && !late) return spec
   // A copy with the keys deleted: the rest keep their order, which the legacy
   // file name (legacySpecFile, order-sensitive) sees; specHash sorts them.
   const rest: Partial<SceneSpec> = { ...s }
   if (rest.composition === "right") delete rest.composition
   delete rest.keepClear
+  if (late) rest.layers = layers
   return rest
+}
+
+/**
+ * A layer without the params added after scenes shipped (ParamDef.late)
+ * that hold their default, so adding one keeps every older scene's hash.
+ */
+function lateDefaultsOut(l: Layer): Layer {
+  const prim = l && typeof l.type === "string" ? PRIMITIVE_BY_TYPE.get(l.type) : undefined
+  if (!prim) return l
+  let out: Layer | undefined
+  for (const [k, def] of Object.entries(prim.params))
+    if (def.late && own(l, k) && JSON.stringify(l[k]) === JSON.stringify(def.default)) {
+      out ??= { ...l }
+      delete out[k]
+    }
+  return out ?? l
 }
 
 /**
@@ -552,6 +577,8 @@ function paramSchema(def: ParamDef): object {
       return { ...base, ...colorSchema(!!def.optional) }
     case "pos":
       return { ...base, ...posSchema }
+    case "point":
+      return { ...base, type: "array", prefixItems: [posSchema, posSchema], items: false, minItems: 2, maxItems: 2 }
     case "stops":
       return { ...base, type: "array", minItems: def.min, maxItems: def.max, items: { type: "array", prefixItems: [{ type: "number", minimum: 0, maximum: 1 }, colorSchema(false)], minItems: 2, maxItems: 2 } }
     case "colors":
@@ -650,7 +677,7 @@ export function describeCatalog() {
     light: TERRAIN_LIGHT_HELP,
     shapes: TERRAIN_SHAPE_HELP,
     roles: ROLES,
-    positions: `x and y are fractions of the canvas (0..1, -0.5..1.5 allowed), an anchor, { at, d } for an anchor plus an offset fraction (-1..1), or { mirror: "subject", scale } for a counterweight: the scene's subject (its first subject layer) mirrored across the canvas center on that axis, at scale (${MIRROR_SCALE.min}..${MIRROR_SCALE.max}, default ${MIRROR_SCALE.default}) of its distance from the center. An anchor resolves on each axis: ${ANCHORS.map((a) => `${a} (${ANCHOR_HELP[a]})`).join("; ")}.`,
+    positions: `x and y are fractions of the canvas (0..1, -0.5..1.5 allowed), an anchor, { at, d } for an anchor plus an offset fraction (-1..1), or { mirror: "subject", scale } for a counterweight: the scene's subject (its first subject layer) mirrored across the canvas center on that axis, at scale (${MIRROR_SCALE.min}..${MIRROR_SCALE.max}, default ${MIRROR_SCALE.default}) of its distance from the center. An anchor resolves on each axis: ${ANCHORS.map((a) => `${a} (${ANCHOR_HELP[a]})`).join("; ")}. A point (stars.pole) is [x, y], each a position.`,
     keepClear: KEEP_CLEAR_HELP,
     composition: `Top-level "composition": ${COMPOSITION_HELP}. Put the subject at x: "focus" and lay the other layers out around it (a counterweight at x: { mirror: "subject" } lands on the other side), so changing the side keeps the picture balanced. lab_validate_wallpaper warns when one window covers a subject. lab_critique reports which default layouts hide each subject.`,
     canvas: "Design space is 1920 px wide, height by the output's aspect; px params are in that space and scale with the output.",
@@ -678,7 +705,8 @@ export function describeCatalog() {
       subjectWhen: p.subjectWhen ?? null,
       gl: !!p.gl,
       wraps: !!p.wraps,
-      params: Object.fromEntries(Object.entries(p.params).map(([k, d]) => [k, d.kind === "object" ? { kind: d.kind, help: d.help, default: d.default, schema: d.schema() } : { ...d }])),
+      // `late` is the hash's business (hashForm), not an agent's: left out.
+      params: Object.fromEntries(Object.entries(p.params).map(([k, { late: _, ...d }]) => [k, d.kind === "object" ? { kind: d.kind, help: d.help, default: d.default, schema: d.schema() } : d])),
       example: p.example,
     })),
   }
