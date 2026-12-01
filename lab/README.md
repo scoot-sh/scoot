@@ -1351,7 +1351,9 @@ y 0) and quantizes positions to int16 (`KHR_mesh_quantization`). It writes
 id) with the sha256, size, triangle count, retrieval date and the
 transforms it applied. The same input always gives the same bytes. Both
 files are written to temp files and renamed into place, so a failed write
-leaves the manifest and the files on disk in step. It refuses to write
+leaves the manifest and the files on disk in step. If restoring the old
+file fails as well, the error names where it is
+(`assets/.<id>.glb.<pid>.bak`) so you can move it back by hand. It refuses to write
 through a symlink, and to overwrite a `<id>.glb` the manifest does not
 list unless you pass `--replace`. The
 loader has no normals to read: compute them, or use a flat-shaded material.

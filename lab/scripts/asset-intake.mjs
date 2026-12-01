@@ -36,8 +36,13 @@ const USER_AGENT = "scoot-lab-asset-intake"
 export const SOURCE_BYTES_MAX = 64 * 1024 * 1024
 /** The most buffers a source glTF may have. */
 const BUFFERS_MAX = 16
-/** The most bytes accessors with no buffer view (sparse or zero-filled) may declare, together (16 MiB). */
-const SYNTHETIC_BYTES_MAX = 16 * 1024 * 1024
+/**
+ * The most bytes all accessors together may declare (64 MiB): glTF-Transform
+ * copies each accessor into its own array, so accessors sharing one buffer
+ * view, or view-less and sparse ones, cost memory the file size does not
+ * show.
+ */
+const ACCESSOR_BYTES_MAX = 64 * 1024 * 1024
 /** Compressed geometry needs a decoder; the intake reads plain glTF only. */
 const REFUSED_EXTENSIONS = ["KHR_draco_mesh_compression", "EXT_meshopt_compression", "KHR_meshopt_compression"]
 /** Decimation error bounds tried in turn, relative to the mesh's extent. */
@@ -65,57 +70,73 @@ const isSize = (n) => Number.isInteger(n) && n >= 0
 /**
  * Check a glTF's JSON against its loaded buffers before glTF-Transform
  * allocates anything: every buffer view inside its buffer, every accessor
- * inside its view, and accessors with no view (sparse or zero-filled)
- * bounded in total. Throws a plain message on the first problem.
+ * inside its view with a stride no smaller than its element, sparse
+ * indices inside their accessor, and all accessors together bounded by
+ * ACCESSOR_BYTES_MAX. Throws a plain message on the first problem.
  */
 export function checkLayout(json, resources) {
-  const used = [...(json.extensionsUsed ?? []), ...(json.extensionsRequired ?? [])]
-  for (const x of used) if (REFUSED_EXTENSIONS.includes(x)) throw new Error(`uses ${x} (compressed geometry); export it uncompressed`)
+  for (const k of ["extensionsUsed", "extensionsRequired"])
+    if (json[k] !== undefined && (!Array.isArray(json[k]) || !json[k].every((x) => typeof x === "string"))) throw new Error(`${k} is not a list of names`)
+  for (const x of [...(json.extensionsUsed ?? []), ...(json.extensionsRequired ?? [])])
+    if (REFUSED_EXTENSIONS.includes(x)) throw new Error(`uses ${x} (compressed geometry); export it uncompressed`)
   const buffers = json.buffers ?? []
   if (!Array.isArray(buffers) || buffers.length > BUFFERS_MAX) throw new Error(`has more than ${BUFFERS_MAX} buffers`)
-  const sizes = buffers.map((b, i) => {
-    const data = resources[b?.uri ?? GLB_BUFFER]
-    if (!(data instanceof Uint8Array)) throw new Error(`buffer ${i} has no data`)
-    if (!isSize(b.byteLength) || b.byteLength > data.length) throw new Error(`buffer ${i} declares ${b.byteLength} bytes but has ${data.length}`)
-    return data.length
+  const data = buffers.map((b, i) => {
+    const d = resources[b?.uri ?? GLB_BUFFER]
+    if (!(d instanceof Uint8Array)) throw new Error(`buffer ${i} has no data`)
+    if (!isSize(b.byteLength) || b.byteLength > d.length) throw new Error(`buffer ${i} declares ${b.byteLength} bytes but has ${d.length}`)
+    return d
   })
   const views = json.bufferViews ?? []
-  const viewLen = views.map((v, i) => {
+  if (!Array.isArray(views)) throw new Error("bufferViews is not a list")
+  for (const [i, v] of views.entries()) {
     if (!isIndex(v?.buffer, buffers)) throw new Error(`buffer view ${i} names no buffer`)
     const off = v.byteOffset ?? 0
-    if (!isSize(off) || !isSize(v.byteLength) || off + v.byteLength > sizes[v.buffer]) throw new Error(`buffer view ${i} runs past its buffer`)
-    if (v.byteStride !== undefined && (!Number.isInteger(v.byteStride) || v.byteStride < 4 || v.byteStride > 252)) throw new Error(`buffer view ${i} has a bad byteStride`)
-    return v.byteLength
-  })
+    if (!isSize(off) || !isSize(v.byteLength) || off + v.byteLength > data[v.buffer].length) throw new Error(`buffer view ${i} runs past its buffer`)
+    if (v.byteStride !== undefined && (!Number.isInteger(v.byteStride) || v.byteStride < 4 || v.byteStride > 252 || v.byteStride % 4 !== 0))
+      throw new Error(`buffer view ${i} has a bad byteStride`)
+    const ext = v.extensions
+    if (ext && typeof ext === "object") for (const x of REFUSED_EXTENSIONS) if (Object.hasOwn(ext, x)) throw new Error(`buffer view ${i} uses ${x} (compressed geometry); export it uncompressed`)
+  }
   const fits = (view, off, stride, elem, count, what) => {
     if (!isIndex(view, views)) throw new Error(`${what} names no buffer view`)
     if (!isSize(off)) throw new Error(`${what} has a bad byteOffset`)
-    if (count > 0 && off + stride * (count - 1) + elem > viewLen[view]) throw new Error(`${what} runs past its buffer view`)
+    if (stride < elem) throw new Error(`${what}: its buffer view's byteStride ${stride} is smaller than its ${elem}-byte element`)
+    if (count > 0 && off + stride * (count - 1) + elem > views[view].byteLength) throw new Error(`${what} runs past its buffer view`)
   }
-  let synthetic = 0
-  for (const [i, a] of (json.accessors ?? []).entries()) {
+  const accessors = json.accessors ?? []
+  if (!Array.isArray(accessors)) throw new Error("accessors is not a list")
+  let declared = 0
+  const declare = (n, what) => {
+    declared += n
+    if (declared > ACCESSOR_BYTES_MAX) throw new Error(`${what}: accessors declare over ${ACCESSOR_BYTES_MAX} bytes together`)
+  }
+  for (const [i, a] of accessors.entries()) {
     const cb = COMPONENT_BYTES[a?.componentType]
     const n = TYPE_SIZE[a?.type]
     if (!cb || !n || !isSize(a.count)) throw new Error(`accessor ${i} has a bad type, component type or count`)
     const elem = cb * n
-    if (a.bufferView !== undefined) {
-      const stride = views[a.bufferView]?.byteStride ?? elem
-      fits(a.bufferView, a.byteOffset ?? 0, stride, elem, a.count, `accessor ${i}`)
-    }
-    if (a.bufferView === undefined || a.sparse !== undefined) {
-      synthetic += a.count * elem
-      if (synthetic > SYNTHETIC_BYTES_MAX) throw new Error(`accessors with no buffer view declare over ${SYNTHETIC_BYTES_MAX} bytes`)
-    }
+    declare(a.count * elem, `accessor ${i}`)
+    if (a.bufferView !== undefined) fits(a.bufferView, a.byteOffset ?? 0, views[a.bufferView]?.byteStride ?? elem, elem, a.count, `accessor ${i}`)
     if (a.sparse !== undefined) {
       const sp = a.sparse
       if (!isSize(sp?.count) || sp.count > a.count) throw new Error(`accessor ${i}'s sparse count is bad`)
-      const ib = COMPONENT_BYTES[sp.indices?.componentType]
-      if (!ib) throw new Error(`accessor ${i}'s sparse indices have a bad component type`)
+      const ct = sp.indices?.componentType
+      if (ct !== 5121 && ct !== 5123 && ct !== 5125) throw new Error(`accessor ${i}'s sparse indices have a bad component type`)
+      const ib = COMPONENT_BYTES[ct]
+      declare(sp.count * (ib + elem), `accessor ${i}'s sparse values`)
       fits(sp.indices.bufferView, sp.indices.byteOffset ?? 0, ib, ib, sp.count, `accessor ${i}'s sparse indices`)
       fits(sp.values?.bufferView, sp.values?.byteOffset ?? 0, elem, elem, sp.count, `accessor ${i}'s sparse values`)
+      const v = views[sp.indices.bufferView]
+      const buf = data[v.buffer]
+      const dv = new DataView(buf.buffer, buf.byteOffset + (v.byteOffset ?? 0) + (sp.indices.byteOffset ?? 0), sp.count * ib)
+      for (let k = 0; k < sp.count; k++) {
+        const ix = ib === 1 ? dv.getUint8(k) : ib === 2 ? dv.getUint16(k * 2, true) : dv.getUint32(k * 4, true)
+        if (ix >= a.count) throw new Error(`accessor ${i}'s sparse index ${ix} is past its ${a.count} elements`)
+      }
     }
   }
-  for (const [i, img] of (json.images ?? []).entries()) {
+  for (const [i, img] of (Array.isArray(json.images) ? json.images : []).entries()) {
     if (img?.bufferView !== undefined && !isIndex(img.bufferView, views)) throw new Error(`image ${i} names no buffer view`)
     if (img?.bufferView === undefined && !(resources[img?.uri] instanceof Uint8Array)) throw new Error(`image ${i} has no data`)
   }
@@ -623,9 +644,16 @@ function commit(assetsDir, id, glb, manifest) {
     try {
       if (had) fs.renameSync(bak, path)
       else fs.rmSync(path, { force: true })
-    } finally {
+    } catch (undo) {
       clean()
+      const why = (e) => (e instanceof Error ? e.message : String(e))
+      throw new Error(
+        had
+          ? `writing the manifest failed (${why(err)}), and so did putting the old glb back (${why(undo)}): the old ${id}.glb is at ${bak}; move it to ${path} by hand`
+          : `writing the manifest failed (${why(err)}), and so did removing the new ${path} (${why(undo)}); delete it by hand`,
+      )
     }
+    clean()
     throw err
   }
   if (had) fs.rmSync(bak, { force: true })

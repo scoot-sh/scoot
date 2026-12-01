@@ -404,19 +404,68 @@ describe("security: local files (--file)", () => {
     const { file } = await gltfDir((j) => {
       j.accessors.push({ type: "VEC4", componentType: 5126, count: 50_000_000 })
     })
-    await expect(readFile(file)).rejects.toThrow(/accessors with no buffer view declare over/)
+    await expect(readFile(file)).rejects.toThrow(/accessors declare over \d+ bytes together/)
     const { file: f2 } = await gltfDir((j) => {
       j.accessors.push({ type: "VEC3", componentType: 5126, count: 100_000_000, sparse: { count: 1, indices: { bufferView: 0, componentType: 5125 }, values: { bufferView: 0 } } })
     })
-    await expect(readFile(f2)).rejects.toThrow(/accessors with no buffer view declare over/)
+    await expect(readFile(f2)).rejects.toThrow(/accessors declare over \d+ bytes together/)
     const { file: f3 } = await gltfDir((j) => {
-      j.accessors[0].count = 10_000_000
+      j.accessors[0].count = 100_000
     })
     await expect(readFile(f3)).rejects.toThrow(/accessor 0 runs past its buffer view/)
     const { file: f4 } = await gltfDir((j) => {
       j.bufferViews[0].byteLength = 1 << 30
     })
     await expect(readFile(f4)).rejects.toThrow(/buffer view 0 runs past its buffer/)
+  })
+
+  /** Add an external buffer file of `bytes` and a view over it; returns the view's index. */
+  function addView(d: string, j: Record<string, any>, name: string, bytes: Uint8Array, view: Record<string, unknown> = {}) {
+    writeFileSync(join(d, name), bytes)
+    j.buffers.push({ uri: name, byteLength: bytes.length })
+    j.bufferViews.push({ buffer: j.buffers.length - 1, byteLength: bytes.length, ...view })
+    return j.bufferViews.length - 1
+  }
+
+  it("bounds accessors that share one buffer view (glTF-Transform copies each)", async () => {
+    const { d, file } = await gltfDir()
+    const j = JSON.parse(readFileSync(file, "utf8"))
+    const big = 3 * 1024 * 1024
+    const v = addView(d, j, "big.bin", new Uint8Array(big))
+    for (let i = 0; i < 30; i++) j.accessors.push({ bufferView: v, type: "SCALAR", componentType: 5126, count: big / 4 })
+    writeFileSync(file, JSON.stringify(j))
+    await expect(readFile(file)).rejects.toThrow(/accessor \d+: accessors declare over 67108864 bytes together/)
+  })
+
+  it("refuses a byteStride smaller than the accessor's element", async () => {
+    const { d, file } = await gltfDir()
+    const j = JSON.parse(readFileSync(file, "utf8"))
+    const v = addView(d, j, "narrow.bin", new Uint8Array(4096), { byteStride: 4 })
+    j.accessors.push({ bufferView: v, type: "MAT4", componentType: 5126, count: 1000 })
+    writeFileSync(file, JSON.stringify(j))
+    await expect(readFile(file)).rejects.toThrow(/byteStride 4 is smaller than its 64-byte element/)
+    const { file: f2 } = await gltfDir((jj) => (jj.bufferViews[0].byteStride = 6))
+    await expect(readFile(f2)).rejects.toThrow(/buffer view 0 has a bad byteStride/)
+  })
+
+  it("refuses sparse indices past the accessor's end", async () => {
+    const { d, file } = await gltfDir()
+    const j = JSON.parse(readFileSync(file, "utf8"))
+    const ix = new Uint8Array(new Uint16Array([9999, 0]).buffer)
+    const iv = addView(d, j, "sparse-ix.bin", ix)
+    const vv = addView(d, j, "sparse-val.bin", new Uint8Array(4))
+    j.accessors.push({ type: "SCALAR", componentType: 5126, count: 10, sparse: { count: 1, indices: { bufferView: iv, componentType: 5123 }, values: { bufferView: vv } } })
+    writeFileSync(file, JSON.stringify(j))
+    await expect(readFile(file)).rejects.toThrow(/sparse index 9999 is past its 10 elements/)
+  })
+
+  it("refuses malformed extension lists and a meshopt buffer view not listed in extensionsUsed", async () => {
+    const { file } = await gltfDir((j) => (j.extensionsUsed = "EXT_meshopt_compression"))
+    await expect(readFile(file)).rejects.toThrow(/extensionsUsed is not a list of names/)
+    const { file: f2 } = await gltfDir((j) => (j.extensionsRequired = { a: 1 }))
+    await expect(readFile(f2)).rejects.toThrow(/extensionsRequired is not a list of names/)
+    const { file: f3 } = await gltfDir((j) => (j.bufferViews[0].extensions = { EXT_meshopt_compression: { buffer: 0, byteLength: 4, byteStride: 4, count: 1, mode: "ATTRIBUTES" } }))
+    await expect(readFile(f3)).rejects.toThrow(/buffer view 0 uses EXT_meshopt_compression/)
   })
 
   it("refuses compressed geometry and too many buffers", async () => {
@@ -595,6 +644,28 @@ describe("security: scenes, symlinks and writes", () => {
     expect(readFileSync(join(d, "rock.glb"), "utf8")).toBe("someone's file")
     await intake({ id: "rock", file: src, assetsDir: d, ...kenney, replace: true })
     expect(checkAssets({ assetsDir: d, scenes: [] }).errors).toEqual([])
+  })
+
+  it("when the restore fails too, the error says where the old glb is", async () => {
+    const d = scratch()
+    await intake({ id: "rock", file: src, assetsDir: d, ...kenney })
+    const before = readFileSync(join(d, "rock.glb"))
+    const real = fs.renameSync
+    const spy = vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      if (String(to).endsWith("manifest.json")) throw new Error("disk full")
+      if (String(from).endsWith(".bak")) throw new Error("still full")
+      real(from, to)
+    })
+    let msg = ""
+    try {
+      await intake({ id: "rock", file: src, assetsDir: d, ...kenney, tris: 100, replace: true }).catch((e: Error) => (msg = e.message))
+    } finally {
+      spy.mockRestore()
+    }
+    expect(msg).toMatch(/writing the manifest failed \(disk full\), and so did putting the old glb back \(still full\): the old rock.glb is at .*\.rock\.glb\.\d+\.bak; move it to .*rock\.glb by hand/)
+    const bak = readdirSync(d).find((f) => f.endsWith(".bak"))!
+    expect(readFileSync(join(d, bak)).equals(before)).toBe(true)
+    expect(readdirSync(d).filter((f) => f.endsWith(".tmp"))).toEqual([])
   })
 
   it("a failed manifest write leaves the old glb and manifest in step, and no temp files", async () => {
