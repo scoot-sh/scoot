@@ -25,6 +25,8 @@ const geo = defaultGeometry()
 const job = (layers: unknown[], horizon?: number, size?: { w: number; h: number }) =>
   renderSpec(spec(layers, horizon), dark, geo, size).gl.jobs.find((j) => j.kind === "shader") as ShaderJob
 const errorsOf = (layer: object) => validateSpec(minimal([layer])).errors
+// A sun low enough to keep clear of the bar under the highest horizon.
+const LOW_SUN = { type: "sun", r: 60, y: { at: "horizon", d: -0.05 } }
 
 describe("the sea program", () => {
   it("is a curated color program with help and measured evaluations", () => {
@@ -130,8 +132,8 @@ describe("what a sea costs", () => {
   })
   it("at its most expensive stands alone with a sky and a sun, and doubles under a mirror", () => {
     const worst = sea({ octaves: 6, scale: 0.2, shininess: 3000 })
-    expect(validateSpec(minimal([{ type: "sky" }, { type: "sun" }, worst], HORIZON_MIN)).errors).toEqual([])
-    expect(validateSpec(minimal([{ type: "sky" }, { type: "sun" }, worst, { type: "water", mirror: 0.5 }], HORIZON_MIN)).raster).toBeGreaterThan(validateSpec(minimal([{ type: "sky" }, { type: "sun" }, worst])).raster)
+    expect(validateSpec(minimal([{ type: "sky" }, LOW_SUN, worst], HORIZON_MIN)).errors).toEqual([])
+    expect(validateSpec(minimal([{ type: "sky" }, LOW_SUN, worst, { type: "water", mirror: 0.5 }], HORIZON_MIN)).raster).toBeGreaterThan(validateSpec(minimal([{ type: "sky" }, LOW_SUN, worst])).raster)
   })
   it("is listed for agents with its evaluations", () => {
     expect(describeCatalog().programs.sea).toEqual({ help: PROGRAM_HELP.sea, evals: PROGRAM_EVALS.sea })
