@@ -57,3 +57,12 @@ the native apps, so site == lab == native.
 - The token file is generated, and CI fails when it is stale.
 - Snippet gates, link checks and llms.txt bundles stay green.
 - A lab-only change is deployed (the deploy workflow runs on `lab/**`).
+
+## Progress
+
+- 2026-12-01: not started. The `/lab` half landed separately (PR #1025,
+  `design-lab-packaging`), so this entry now owns only the restyle and
+  the shared token file. No branch exists for it. Start by reading how the
+  lab exports tokens (`lab/src/tokens/`) and how `lab/scripts/look-leaves.py
+  --check` gates the app color files; the site's current overrides are in
+  `site/src/styles/custom.css`.
