@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "Rooftop dusk",
+  "description": "Dusk from a city roof: the sun going down behind layered hills, a wooden water tower and a string of warm bulbs on the parapet in the foreground.",
+  "seed": 17,
+  "grain": 0.04,
+  "horizon": 0.66,
+  "layers": [
+    { "type": "sky", "stops": [[0, { "mix": ["blue", "sky-mid"], "t": 0.55 }], [0.45, { "mix": ["magenta", "horizon"], "t": 0.6 }], [0.75, "glow"], [1, { "mix": ["yellow", "glow"], "t": 0.45 }]] },
+    { "type": "stars", "count": 50, "top": "bar", "bottom": 0.28, "size": 1.2 },
+    { "type": "glow", "x": "focus", "y": "horizon", "rx": 900, "ry": 340, "color": { "mix": ["yellow", "white"], "t": 0.3 }, "opacity": 0.4 },
+    { "type": "sun", "x": "focus", "y": { "at": "horizon", "d": -0.08 }, "r": 110, "top": { "mix": ["white", "yellow"], "t": 0.25 }, "bottom": { "mix": ["glow", "white"], "t": 0.3 }, "halo": 2, "haloColor": "white", "haloOpacity": 0.2 },
+    { "type": "ridges", "count": 3, "top": { "at": "horizon", "d": -0.06 }, "bottom": { "at": "horizon", "d": 0.12 }, "amp": 80, "roughness": 0.35, "mist": 0.5, "far": { "mix": ["far", "glow"], "t": 0.35 }, "near": "mid" },
+    { "type": "rooftop", "edge": "auto", "top": 0.82, "reach": 0.5, "props": 0.55, "watertower": true, "towerX": 0.14, "color": "near", "rim": { "mix": ["glow", "near"], "t": 0.55 }, "bulbs": { "mix": ["yellow", "white"], "t": 0.35 }, "glow": 0.55 }
+  ]
+}

@@ -15,7 +15,8 @@
 // waves, water, forest, cypresses, terrain3d) has its top in seeded noise
 // or a mesh, and fields (sky, fill, glow, blob, stars, aurora, columns,
 // halftone, pattern, texture, shader, linework, shadowed, the filters) are soft,
-// faint or full-canvas by design (stars, and their trails, keep the bar band empty already).
+// faint or full-canvas by design (stars, and their trails, keep the bar band empty already), and
+// `rooftop` scales its props so nothing it draws can reach the band.
 
 import { isSubject, PRIMITIVE_BY_TYPE, type Params } from "./catalog.ts"
 import { EMBLEM_BOX, type Emblem } from "./emblems.ts"

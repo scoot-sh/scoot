@@ -150,7 +150,7 @@ export function outputGroup(m: OutputMap, body: string): string {
 const f6 = (n: number) => Number(n.toFixed(6))
 
 /** Collects subpaths in output px: whole-px rects and polygons, and one-decimal curves. */
-class Pen {
+export class Pen {
   d = ""
   readonly m: OutputMap
   // A plain field, not a parameter property: the Node bake strips types and cannot run those.

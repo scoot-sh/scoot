@@ -51,6 +51,7 @@ import type { NamedAnchor, Pos, SUN_ANCHOR } from "./anchors.ts"
 import { SCENE3D_PRIMITIVE } from "./gl/scene3d/prim.ts"
 import { SKYLINE } from "./places/skyline.ts"
 import { BRIDGE } from "./places/bridge.ts"
+import { ROOFTOP } from "./places/rooftop.ts"
 
 // --- param kinds ------------------------------------------------------------------
 
@@ -935,6 +936,7 @@ export const CATALOG: Primitive[] = [
   },
   SKYLINE,
   BRIDGE,
+  ROOFTOP,
   ...GL_PRIMITIVES,
   ...STYLE_PRIMITIVES,
   ...FILTER_PRIMITIVES,
