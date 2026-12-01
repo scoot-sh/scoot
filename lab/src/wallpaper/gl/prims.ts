@@ -16,7 +16,7 @@ import type { ColorRef } from "../palette.ts"
 import type { ShaderJob, TerrainJob } from "./jobs.ts"
 import { PROGRAM_EVALS, PROGRAM_HELP, PROGRAMS, type Program } from "./programs.ts"
 import { checkLight, HOUR_LIGHT, HOURS, presetNote, resolveLight, type HourLight } from "./light.ts"
-import { checkShape, resolveShape, SHAPE_PARAMS, SHAPES, shapeNoiseEvals, shapeNote, type Shape, type ShapeParam } from "./shapes.ts"
+import { checkShape, resolveShape, SHAPE_AMP, SHAPE_PARAMS, SHAPES, shapeNoiseEvals, shapeNote, type Shape, type ShapeParam } from "./shapes.ts"
 
 const num = (min: number, max: number, d: number, help: string): ParamDef => ({ kind: "number", min, max, default: d, help })
 const int = (min: number, max: number, d: number, help: string): ParamDef => ({ kind: "int", min, max, default: d, help })
@@ -167,7 +167,10 @@ export const GL_PRIMITIVES: Primitive[] = [
         help: "the land. mountains: ridged noise. dunes: crests across the wind with steep slip faces, bent into crescents. mesas: flat caps over terraced cliffs, banded into strata. snowfield: a smooth, wind-smoothed plateau with snow on every gentle slope",
         absent: "left out: mountains",
       },
-      amp: num(0, 40, 9, "land height (mesas: the caps' height; dunes and snowfield suit 2 to 5)"),
+      amp: {
+        ...num(0, 40, 9, "land height (mesas: the caps' height; dunes: the tallest crest, keep wavelength above about 5 times it). Left out: 9, dunes 1.8, snowfield 3.5"),
+        defaultFrom: (named) => SHAPE_AMP[terrainShape(named)],
+      },
       scale: num(2, 80, 14, "feature size (larger: broader land; dunes size their crests by wavelength, and scale only widens the valley)"),
       octaves: int(1, 8, 5, "detail (dunes: ripple octaves)"),
       ridged: num(0, 1, 0.6, "mountains and mesas: 0 rolling hills .. 1 sharp ridges (unused by dunes and snowfield)"),

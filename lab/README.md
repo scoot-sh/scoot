@@ -476,9 +476,9 @@ covers them. scoot never runs them: the lab bakes them into the WebP.
   - `dunes`: crests across the wind, each a long windward rise and a
     slip face at sand's angle of repose, bent into crescents where they
     run low, with ripples (`octaves` of them) on top. `amp` is the
-    tallest crest: 2 to 5 suits the default camera. A dune too tall for
-    its `wavelength` cannot keep its slip face at the angle of repose and
-    turns symmetric, so keep `wavelength` above about 3 times `amp`.
+    tallest crest (left out: 1.8). A dune too tall for its `wavelength`
+    cannot keep its slip face at the angle of repose and turns symmetric,
+    so keep `wavelength` above about 5 times `amp`.
   - `mesas`: the mountains' land cut flat into caps and stepped into
     terraces with cliffs between them; the cliffs are banded into strata
     colors drawn from `low`, `high` and `line`. `amp` is the height of
@@ -488,7 +488,8 @@ covers them. scoot never runs them: the lab bakes them into the WebP.
     flattened into a plateau. Snow (`snow`, or `high` when `snow` is
     `none`) lies on every gentle slope, the hollows turn partway toward
     `low` (a blue role reads as blue shadow) and steep scarps toward
-    `high`. `amp` 2 to 5 keeps it calm; it pairs with `hour` `blue`.
+    `high`. `amp` (left out: 3.5) 2 to 5 keeps it calm; it pairs with
+    `hour` `blue`.
 
   | Param | Shapes | What it does | Left out |
   |---|---|---|---|
@@ -500,7 +501,9 @@ covers them. scoot never runs them: the lab bakes them into the WebP.
   | `cap` | mesas | the share of the land's height cut flat into caps, 0.1 to 1 (lower: more and broader mesas) | 0.45 |
   | `strata` | mesas | color bands up the cliffs, 0 to 24 (0: none) | 9 |
 
-  A shape param is refused for a shape that does not use it. Like the
+  Left out, `amp` is 9 for mountains and mesas, 1.8 for dunes and 3.5
+  for a snowfield, filled into the validated spec. A shape param is
+  refused for a shape that does not use it. Like the
   light params, one left out stays out of the validated spec, and a layer
   that never names `shape` validates, hashes and draws exactly as it did
   before shapes existed. The grid cannot hold detail finer than its own

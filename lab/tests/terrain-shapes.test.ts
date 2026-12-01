@@ -117,6 +117,22 @@ describe("terrain3d shapes: validation", () => {
     expect(jobOf({ shape: "dunes" }).shape).toEqual({ kind: "dunes", wind: 20, wavelength: 9, crest: 0.7 })
     expect(jobOf({ shape: "snowfield", wind: 5 }).shape).toEqual({ kind: "snowfield", wind: 5 })
   })
+  it("fills amp per shape when the spec leaves it out, into the normalized spec, and keeps a named one", () => {
+    const amp = (l: object) => layer(l).spec!.layers[0]!.amp
+    expect(amp({})).toBe(9)
+    expect(amp({ shape: "mountains" })).toBe(9)
+    expect(amp({ shape: "mesas" })).toBe(9)
+    expect(amp({ shape: "dunes" })).toBe(1.8)
+    expect(amp({ shape: "snowfield" })).toBe(3.5)
+    expect(amp({ shape: "dunes", amp: 4 })).toBe(4)
+    for (const shape of SHAPES) {
+      const once = layer({ shape }).spec!
+      expect(validateSpec(once).spec, shape).toEqual(once)
+    }
+    // The default dune keeps its slip face at the angle of repose: its share stays under the symmetric 0.5.
+    expect(slipShare(1.8, SHAPE_PARAMS.wavelength.default, SHAPE_PARAMS.crest.default)).toBeLessThan(0.5)
+    expect(slipShare(1.8 * 1.25, SHAPE_PARAMS.wavelength.default, SHAPE_PARAMS.crest.default)).toBe(0.5)
+  })
   it("documents the shapes for an agent and in the schema", () => {
     expect(describeCatalog().shapes).toContain('"mesas"')
     const t = (sceneJsonSchema() as { properties: { layers: { items: { oneOf: { properties: Record<string, { default?: unknown; description: string; enum?: string[] }> }[] } } } }).properties.layers.items.oneOf.find((p) => (p.properties.type as unknown as { const: string }).const === "terrain3d")!
@@ -236,7 +252,8 @@ describe("terrain3d shapes: the mesh", () => {
     // A land of known height: (m^1.6 / cap) runs 0..1 along x.
     const land = (sx: number) => (Math.min(Math.max(sx / 10, 0), 1) * 0.5) ** (1 / 1.6)
     const h = shapeHeight(shape, { seed: 1, amp, scale, octaves: 1 }, (sx) => land(sx), gradientNoise)
-    const tread = scale / shape.terraces
+    // h climbs 1 / (scale cap) a unit: a step spans scale cap / k.
+    const tread = (scale * shape.cap) / shape.terraces
     for (let i = 1; i < 100; i++) {
       const x = (i / 100) * 10 * scale * 0.98
       const plain = Math.min(land(x / scale) ** 1.6 / shape.cap, 1)
@@ -296,4 +313,4 @@ describe("terrain3d shapes: cost", () => {
 })
 
 // The library shape scenes' meshes (positions' SHA-256 prefix), as this change draws them.
-const SCENE_PINS: Record<string, string> = { "dune-sea": "c18db5c4c3838890", "mesa-dusk": "851586a07b958378", snowfield: "6de91df31f573dbf" }
+const SCENE_PINS: Record<string, string> = { "dune-sea": "320e217fac2a5f54", "mesa-dusk": "11b6319ca001bdc8", snowfield: "6de91df31f573dbf" }

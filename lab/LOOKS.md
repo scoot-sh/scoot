@@ -317,7 +317,7 @@ coral.
 | **Alpenglow** | The same range at blue hour (`hour: "blue"`): the sun has set for all but the snow on the peaks, which keeps a pink rim, violet fog in the valleys, a crescent moon | a violet range under a deep lavender sky | a blue range under a pale blue sky, the peaks pink | 7.99 |
 | **Gridline** | A wireframe valley (`terrain3d`, wireframe) runs flat to a banded sun between ridges: the strip's grid drawn to the horizon | coral lines on a dark floor, the retro grid | ink-blue lines on paper, a blueprint | 8.32 |
 | **Dune sea** | Crescent dunes in 3D (`terrain3d`, `shape: "dunes"`, `hour: "golden"`) under Ember range's sky: a low sun from the right lights each windward face and leaves the slip faces in shadow, the crests bending into crescents toward the horizon | copper dunes under a lavender-to-coral sky, the strongest of the three shapes | pale dunes, white where the sun reaches and blue in shadow | 7.96 |
-| **Mesa dusk** | Flat-topped mesas in 3D (`shape: "mesas"`, golden): three terraces of banded cliffs step down to a valley that runs to the sun, haze on the floor | rust cliffs with darker strata under a lavender-to-coral sky | pale benches in blue shadow, the far rims lit pink | 7.68 |
+| **Mesa dusk** | Flat-topped mesas in 3D (`shape: "mesas"`, golden): three terraces of banded cliffs step down to a valley that runs to the sun, haze on the floor | rust cliffs with darker strata under a lavender-to-coral sky | pale benches in blue shadow, the far rims lit pink | 8.22 |
 | **Snowfield** | A wind-smoothed snowfield in 3D (`shape: "snowfield"`, `hour: "blue"`) under Alpenglow's sky: only the highest drifts keep a pink light, the hollows lie in blue shadow, a crescent moon above | pink drifts over violet snow under a dusky violet sky | pink drifts on pale blue under a pale sky | 7.24 |
 | **Silk** | Streaked silk clouds (`shader`, warp stretched along the horizon) over receding ridges, the sun setting behind the farthest one | coral and lavender silk | blush and mauve silk | 6.45 |
 
@@ -353,7 +353,11 @@ than their spacing allows (their slip faces stood near vertical and the
 grid striped them; the slip face now keeps sand's angle of repose), mesas
 from sharp ridged noise (jagged spikes in front of the caps) and a
 snowfield whose hollows took `low` outright (the flattened ground near the
-camera turned one flat blue).
+camera turned one flat blue). Mesa dusk's cliffs are kept at least three
+grid steps wide (a narrower one pleats along its rim), which softens them
+at the detail the budget allows; broader features (scale 14) keep its
+buttes clean. Dune sea keeps its wavelength 5 times its height, so its
+tallest crests still have slip faces.
 
 ### Flat, duotone, line-art and pixel-art scenes
 

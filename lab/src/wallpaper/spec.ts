@@ -333,7 +333,7 @@ export function validateSpec(input: unknown): SpecResult {
           if (def.kind === "pos" && isMirror(l[k])) mirrors.push({ layer: layers.length, path: `${at}.${k}` })
         }
       }
-      for (const [k, def] of Object.entries(prim.params)) if (!own(out, k) && def.absent === undefined) out[k] = def.default
+      for (const [k, def] of Object.entries(prim.params)) if (!own(out, k) && def.absent === undefined) out[k] = def.defaultFrom ? def.defaultFrom(out) : def.default
       // Cross-param rules only once every named param is valid on its own.
       const rule = errors.length === before ? prim.check?.(out) : null
       if (rule) err(at, rule)

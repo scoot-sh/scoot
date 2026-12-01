@@ -98,8 +98,8 @@
       "style": "solid",
       "shape": "mesas",
       "hour": "golden",
-      "amp": 5,
-      "scale": 10,
+      "amp": 6,
+      "scale": 14,
       "octaves": 4,
       "ridged": 0,
       "terraces": 3,
@@ -127,7 +127,7 @@
       "fog": 0.4,
       "azimuth": 55,
       "elevation": 9,
-      "detail": 240,
+      "detail": 270,
       "height": 2
     }
   ]

@@ -85,9 +85,10 @@ async function main() {
       for (const hour of ["golden", "blue"])
         for (const [name, params] of Object.entries({ ...CASES, ...SHAPE_CASES[shape] })) {
           const v = validateSpec({ version: 1, seed: 21, layers: [{ type: "terrain3d", shape, hour, detail: 120, ...params }] })
-          // A case the budget refuses for a shape (dunes price steepness by
-          // wavelength, mesas by their caps) cannot reach the bake: listed, not drawn.
-          if (!v.spec && shape !== "mountains") {
+          // A case the raster budget refuses for a shape (dunes price
+          // steepness by wavelength, mesas by their caps) cannot reach the
+          // bake: listed, not drawn. Any other refusal is a failure.
+          if (!v.spec && shape !== "mountains" && v.errors.length === 1 && v.errors[0].includes("too slow to rasterize")) {
             console.log(`skip  ${look.padEnd(9)} ${shape.padEnd(9)} ${hour.padEnd(6)} ${name.padEnd(15)} refused: raster ${v.raster}`)
             continue
           }

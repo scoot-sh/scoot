@@ -9036,7 +9036,7 @@
                 ]
               },
               "amp": {
-                "description": "land height (mesas: the caps' height; dunes and snowfield suit 2 to 5)",
+                "description": "land height (mesas: the caps' height; dunes: the tallest crest, keep wavelength above about 5 times it). Left out: 9, dunes 1.8, snowfield 3.5",
                 "default": 9,
                 "type": "number",
                 "minimum": 0,

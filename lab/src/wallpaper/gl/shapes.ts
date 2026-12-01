@@ -30,6 +30,14 @@ export const SHAPE_PARAMS = {
 } as const satisfies Record<string, { shapes: readonly Exclude<Shape, "mountains">[]; default: number }>
 
 export type ShapeParam = keyof typeof SHAPE_PARAMS
+
+/**
+ * amp when a spec leaves it out, by shape: 9 for mountains and mesas (as
+ * before shapes existed), lower for dunes (1.8: the default wavelength, 9,
+ * is 5 times it, so the slip face keeps the angle of repose; see slipShare)
+ * and a snowfield (3.5: calm drifts).
+ */
+export const SHAPE_AMP: Record<Shape, number> = { mountains: 9, dunes: 1.8, mesas: 9, snowfield: 3.5 }
 export const SHAPE_KEYS = Object.keys(SHAPE_PARAMS) as ShapeParam[]
 
 /** A shape param's help suffix: which shapes use it, and its value when left out. */
@@ -80,7 +88,7 @@ export function resolveShape(p: Record<string, unknown>): TerrainShape | undefin
 
 /** How the shapes work, for an agent (lab.describeCatalog().shapes). */
 export const TERRAIN_SHAPE_HELP =
-  'terrain3d "shape" picks the land. "mountains" (the default) is ridged noise; ridged shapes it. "dunes": crests across the wind (wind: the direction it blows from, degrees from straight ahead, like azimuth), wavelength world units apart, each a long windward rise and a steep slip face (crest: how sharp the brink is), bent into crescents where they run low, with ripples (octaves); amp is the tallest crest (2 to 4 suits a camera at height 1.6). "mesas": the mountains\' land cut flat above cap (a share of its height: lower gives more and broader caps) and stepped into terraces with cliffs (ledge: the share of each step that is cliff), amp the height of the caps; the cliffs are banded into strata colors from low, high and line. "snowfield": smooth, low-gain land stretched along the wind and flattened into a plateau, snow (snow, or high when snow is none) on every gentle slope, the hollows tinted toward low (a blue role: pairs with hour "blue"), steep scarps toward high; amp 2 to 5 keeps it calm. Each shape param is refused for a shape that does not use it. Every shape takes plains, valley, the hours, shadows and fog.'
+  'terrain3d "shape" picks the land. "mountains" (the default) is ridged noise; ridged shapes it. "dunes": crests across the wind (wind: the direction it blows from, degrees from straight ahead, like azimuth), wavelength world units apart, each a long windward rise and a steep slip face (crest: how sharp the brink is), bent into crescents where they run low, with ripples (octaves); amp is the tallest crest (left out: 1.8); keep wavelength above about 5 times amp or the slip face cannot keep the angle of repose and the dune turns symmetric. "mesas": the mountains\' land cut flat above cap (a share of its height: lower gives more and broader caps) and stepped into terraces with cliffs (ledge: the share of each step that is cliff), amp the height of the caps; the cliffs are banded into strata colors from low, high and line. "snowfield": smooth, low-gain land stretched along the wind and flattened into a plateau, snow (snow, or high when snow is none) on every gentle slope, the hollows tinted toward low (a blue role: pairs with hour "blue"), steep scarps toward high; amp (left out: 3.5) 2 to 5 keeps it calm. Each shape param is refused for a shape that does not use it. Every shape takes plains, valley, the hours, shadows and fog.'
 
 // --- the height functions ------------------------------------------------------------
 
@@ -240,8 +248,9 @@ export function shapeHeight(
         const h = smoothMin((Math.max(0, m) ** 1.6 * row.rise * row.carve) / cap, 1, Math.min(0.3, (3 * row.spacing) / (scale * cap)))
         // A cliff narrower than three grid steps pleats along its rim: widen
         // it there. Terraces fade into the plain land where a whole step is
-        // too narrow for the grid (no stair noise far away).
-        const tread = scale / k
+        // too narrow for the grid (no stair noise far away). h climbs about
+        // 1 / (scale cap) a unit, so a step (1 / k of it) spans scale cap / k.
+        const tread = (scale * cap) / k
         const cliff = Math.min(1, Math.max(ledge, (3 * row.spacing) / tread))
         const t = held(row.spacing, tread)
         return amp * (h + (terrace(h, k, cliff) - h) * t)
