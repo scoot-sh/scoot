@@ -97,8 +97,9 @@ async function main() {
       // The metric pass alone, on the pixels the critique reads.
       const t = (await import("/src/design.ts")).target("a")
       const th = (await import("/src/scene/theme.ts")).buildTheme(t.look, t.desktop, t.basePreset, "native")
-      const shot = await P.shoot(th, { kind: "scene", spec: t.look.lab["wallpaper-scene"] }, 480, 270, { pixels: true, images: false, windows: [] })
-      const frame = P.frameOf(th, shot.rendered, t.look.lab["wallpaper-scene"])
+      const stage = P.stageOf(th)
+      const shot = await P.shoot(th, { kind: "scene", spec: t.look.lab["wallpaper-scene"] }, 480, 270, stage, { pixels: true, images: false, windows: [] })
+      const frame = P.frameOf(th, shot.rendered, t.look.lab["wallpaper-scene"], stage)
       const px = { data: shot.pixels.data, w: shot.pixels.width, h: shot.pixels.height }
       S.measure(px, frame)
       const m = []

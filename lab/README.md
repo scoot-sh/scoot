@@ -716,10 +716,12 @@ issue past its limit (`ADVISORY` in `src/critique/score.ts`):
 | `banding.run` | the widest flat band in a smooth gradient (stairs of 1 or 2 levels), in output px, with the scene's `grain` | over 64 px and `grain` under 0.02 |
 | `palette.drift` | share-weighted mean CIEDE2000 from the 5 dominant colors (seeded k-means in CIELAB) to the nearest palette role; `palette.clusters` lists each | over 15 |
 
-The limits sit above every shipped look's own scene except matte-ink's
-busyness (its halftone field) and every library scene except gridline's sun
-under linen at thumbnail size (it reads by hue, not lightness);
-`lab/scripts/critique-calibrate.cjs` prints the table. The metrics add
+Every shipped look's own scene passes these limits except matte-ink's
+busyness (its halftone field). Of the library scenes under afterglow and
+linen, four cases are flagged: pixel-dusk's dither under afterglow (busy),
+flat-planet's and pixel-planet's lavender field under afterglow (drift), and
+gridline's sun under linen at thumbnail size (it reads by hue, not
+lightness). `lab/scripts/critique-calibrate.cjs` prints the table. The metrics add
 about 15 to 25 ms to a critique.
 
 **`lab.sweep({ spec, seeds?, param?, width?, images?, layout?, slot? })`**
@@ -754,9 +756,9 @@ terrain3d layers are drawn at that width rather than the output's, so their
 metrics can differ a little from `critique()`'s. Compare variants with each
 other, and run `critique()` on the one you compose.
 
-Eight seeds of a look's scene at 480 px take about 0.7 s
-with previews (about 0.3 s without) in headless Chromium on a 4 vCPU
-machine.
+Eight seeds of a look's scene at 480 px take 0.4 to 0.7 s
+with previews (about 0.3 s without), and eight of a scene with two terrain3d
+layers about 0.9 s, in headless Chromium on a 4 vCPU machine.
 
 ### The wallpaper file
 
