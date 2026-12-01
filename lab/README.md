@@ -354,12 +354,12 @@ covers them. scoot never runs them: the lab bakes them into the WebP.
 
 - **`shader`**: a field from a curated program. `warp` (domain-warped
   noise: smoke, silk, marble), `contours` (topographic lines over warped
-  noise), `caustics` (light on a pool floor) and `mesh` (a gradient mesh:
-  one soft point per color). `colors` is a ramp of 2 to 5 roles; `scale`,
-  `warp`, `octaves`, `angle`, `stretch` and `contrast` shape it, and
-  `top`, `bottom` and `feather` limit it to a soft-edged band. Raw GLSL is
-  not accepted (a `glsl` key is an unknown param): a shader's cost cannot
-  be known before it runs, and a runaway loop stalls the GPU process or
+  noise) and `mesh` (a gradient mesh: one soft point per color).
+  `colors` is a ramp of 2 to 5 roles; `scale`, `warp`, `octaves`,
+  `angle`, `stretch` and `contrast` shape it, and `top`, `bottom` and
+  `feather` limit it to a soft-edged band. Raw GLSL is not accepted (a
+  `glsl` key is an unknown param): a shader's cost cannot be known before
+  it runs, and a runaway loop stalls the GPU process or
   SwiftShader for seconds. A new effect is a new program in
   [`src/wallpaper/gl/programs.ts`](src/wallpaper/gl/programs.ts), costed
   like any primitive.
@@ -377,10 +377,10 @@ At most 2 GL layers per scene. Each costs, in the raster budget's
 full-canvas passes: 1.4 for its bitmap (sizing the GL canvas, the readback
 that forces the draw, painting it over the canvas), plus its draw. A shader
 costs 0.22 per noise evaluation per pixel: its program's fixed shading
-(warp 9, contours 10, caustics 11, mesh 6 evaluations) over the canvas and
-its octaves (3 evaluations each for warp and contours, 2 for caustics and
-mesh) over the band it covers, so a full-canvas warp at 6 octaves costs
-7.5 and leaves room for little else. A terrain costs 2 for its raster plus
+(warp 9, contours 10, mesh 6 evaluations) over the canvas and its octaves
+(3 evaluations each for warp and contours, 2 for mesh) over the band it
+covers, so a full-canvas warp at 6 octaves costs 7.5 and leaves room for
+little else. A terrain costs 2 for its raster plus
 3.2e-5 per vertex and 5e-7 per vertex and octave (twice with ridged noise),
 times its overdraw: steep land (`amp` large for its `scale`) stands its
 triangles up toward the camera, so the draw grows by 0.45 per unit of

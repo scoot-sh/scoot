@@ -15,23 +15,25 @@
 // WebP is always baked in SwiftShader.
 //
 // Pure: the strings are data. draw.ts compiles them.
+//
+// License: every program is written here from first principles. Shadertoy
+// code (CC BY-NC-SA 3.0 unless it says otherwise) and unlicensed article
+// code may be read for technique, never copied.
 
-export const PROGRAMS = ["warp", "contours", "caustics", "mesh"] as const
+export const PROGRAMS = ["warp", "contours", "mesh"] as const
 export type Program = (typeof PROGRAMS)[number]
 
 /**
  * What a pixel costs, in noise evaluations (the cost model's unit,
  * COST.shaderEval): per octave, and a fixed part for the program's own
- * shading (the ramp, the lines' derivatives, the caustic iterations, the
- * color points). Measured by lab/scripts/raster-fuzz.cjs.
+ * shading (the ramp, the lines' derivatives, the color points). Measured
+ * by lab/scripts/raster-fuzz.cjs.
  */
 export const PROGRAM_EVALS: Record<Program, { perOctave: number; fixed: number }> = {
   // One warp pass (two fbm), then the field.
   warp: { perOctave: 3, fixed: 9 },
   // One warp pass (two fbm), then the field and its derivatives.
   contours: { perOctave: 3, fixed: 10 },
-  // A two-fbm warp, then five trig iterations.
-  caustics: { perOctave: 2, fixed: 11 },
   // A two-fbm warp, then up to five weighted color points.
   mesh: { perOctave: 2, fixed: 6 },
 }
@@ -39,7 +41,6 @@ export const PROGRAM_EVALS: Record<Program, { perOctave: number; fixed: number }
 export const PROGRAM_HELP: Record<Program, string> = {
   warp: "domain-warped noise: marbled smoke and silk (scale, warp, octaves, contrast, angle, stretch)",
   contours: "topographic lines over warped noise: the last color draws the lines (lines, lineWidth, warp, octaves)",
-  caustics: "light caustics on a pool floor (scale, warp, contrast)",
   mesh: "a gradient mesh: one soft point of each color, blended and warped (warp, contrast: how crisp the blend is)",
 }
 
@@ -157,24 +158,6 @@ vec3 shade(vec2 p) {
   float d = abs(fract(x - 0.5) - 0.5) / max(fwidth(x), 1e-5);
   float line = 1.0 - smoothstep(uLineWidth * 0.5 - 0.5, uLineWidth * 0.5 + 0.5, d);
   return mix(rampN(t, uCount - 1), uColors[uCount - 1], line);
-}`,
-  caustics: `
-vec3 shade(vec2 p) {
-  vec2 q = field(p) * 6.2831853;
-  q += uWarp * 2.0 * vec2(fbm(q * 0.25), fbm(q * 0.25 + vec2(5.1, 3.3)));
-  float ph = float(pcg(uSeed) & 1023u) * 0.0613;
-  vec2 i = q;
-  float c = 1.0;
-  float inten = 0.005;
-  for (int n = 0; n < 5; n++) {
-    float t = ph * (1.0 - 3.5 / float(n + 1));
-    i = q + vec2(cos(t - i.x) + sin(t + i.y), sin(t - i.y) + cos(t + i.x));
-    c += 1.0 / length(vec2(q.x / (sin(i.x + t) / inten), q.y / (cos(i.y + t) / inten)));
-  }
-  c /= 5.0;
-  c = 1.17 - pow(c, 1.4);
-  float v = clamp(pow(abs(c), 8.0) * uContrast, 0.0, 1.0);
-  return ramp(v);
 }`,
   mesh: `
 vec3 shade(vec2 p) {

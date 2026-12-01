@@ -23,7 +23,7 @@ export interface GlFrame {
 
 export interface ShaderJob extends GlFrame {
   kind: "shader"
-  program: "warp" | "contours" | "caustics" | "mesh"
+  program: "warp" | "contours" | "mesh"
   /** The ramp, 2 to 5 hex colors. */
   colors: string[]
   scale: number

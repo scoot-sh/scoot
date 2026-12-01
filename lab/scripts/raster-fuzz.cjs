@@ -47,6 +47,9 @@
 //     glow22+2 water 14.7, mix22+2 water 94.6, ridges+7 shadows 18.1);
 //     valid: pattern24 without fade 0.55-0.57, textures8 0.80,
 //     textures3+water+texture 0.62-0.67.
+// The runs below predate the removal of the caustics program (2026-12-01,
+// for its license): its fixed case is gone, and their random samples could
+// still draw it.
 // WebGL layers, recorded 2026-11-30 (8 vCPU box shared with cargo builds,
 // headless Chrome 151, WebGL on SwiftShader; blobs8 542-750 ms raw):
 //   GL=only N=80 SEED=7: ratio median 0.37, p90 0.66, max 1.06 (#6, 16 skies
@@ -54,9 +57,9 @@
 //     0.82 (warp), 0.74 (terrain3d + 23 buildings).
 //   N=200 SEED=11 (every primitive): GL samples at most 1.17 (terrain3d,
 //     aurora, 2 skies).
-//   GL fixed cases: warp6 0.79-0.84, contours6 0.78-0.81, caustics6
-//     0.59-0.84, mesh6 0.86-0.99, terrain400_8 0.71-0.94, terrain400_wire
-//     0.73-0.87, mesh6_terrain 0.67-0.71; terrain400_low (amp 40) is refused
+//   GL fixed cases: warp6 0.79-0.84, contours6 0.78-0.81, mesh6 0.86-0.99,
+//     terrain400_8 0.71-0.94, terrain400_wire 0.73-0.87, mesh6_terrain
+//     0.67-0.71; terrain400_low (amp 40) is refused
 //     since the overdraw term (amp 40 over scale 2 measured 1968 ms at
 //     detail 400 against 311 ms at the default amp and scale).
 //   On this box the SVG fit's own worst cases run over the bound with or
@@ -70,7 +73,7 @@
 // the terrain cost gained a framing factor (plains, fov, depth, camera
 // height, a numeric horizon, wireframe) and a higher raster and vertex
 // price. GL=only N=10 at a load under 2.5 (blobs8 534-617 ms): warp6 0.87,
-// contours6 0.77, caustics6 0.70, mesh6 0.79, terrain400_8 0.71,
+// contours6 0.77, mesh6 0.79, terrain400_8 0.71,
 // terrain_far_300 0.96, terrain_far_wire_300 0.81, terrain_far_100 0.90;
 // the costliest framings at detail 400 are refused. GL=only N=80 at a load
 // of 5-10 (blobs8 819-943 ms): GL cases up to 1.38, one random sample 1.69:
@@ -151,7 +154,6 @@ const FIXED = {
   // WebGL layers at their most expensive params, alone, paired, and under the rest of the budget.
   warp6: { version: 1, layers: [{ type: "shader", program: "warp", octaves: 6 }] },
   contours6: { version: 1, layers: [{ type: "shader", program: "contours", octaves: 6, lines: 80, lineWidth: 6 }] },
-  caustics6: { version: 1, layers: [{ type: "shader", program: "caustics", octaves: 6, scale: 12 }] },
   mesh6: { version: 1, layers: [{ type: "shader", program: "mesh", octaves: 6, colors: ["bg", "accent", "glow", "paper", "sky-top"] }] },
   terrain400_8: { version: 1, layers: [{ type: "terrain3d", detail: 400, octaves: 8, ridged: 1, facets: true }] },
   terrain400_wire: { version: 1, layers: [{ type: "terrain3d", detail: 400, octaves: 8, ridged: 1, style: "wireframe", grid: 0.2, lineWidth: 4 }] },

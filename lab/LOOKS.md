@@ -323,9 +323,10 @@ sun (`mesh`; pleasant but generic next to afterglow's own poster sun), a 3D
 valley in contour lines (the lines read as noise at desktop size), a sky of
 the look's raw derived roles (near black under afterglow, so the dark
 windows sat on a dark wallpaper) and water caustics below the horizon (the
-caustic field clipped to a white band). None of the eight looks changes its
-wallpaper: each scene ships as a lab scene, and reaches scoot as the WebP of
-a look that composes it.
+caustic field clipped to a white band; the `caustics` program has since been
+removed for its license). None of the eight looks changes its wallpaper:
+each scene ships as a lab scene, and reaches scoot as the WebP of a look
+that composes it.
 
 ## Notifications
 

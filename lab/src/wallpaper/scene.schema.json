@@ -6957,7 +6957,7 @@
           },
           {
             "type": "object",
-            "description": "A fragment-shader field over the canvas or a band of it, from a curated program: warp: domain-warped noise: marbled smoke and silk (scale, warp, octaves, contrast, angle, stretch); contours: topographic lines over warped noise: the last color draws the lines (lines, lineWidth, warp, octaves); caustics: light caustics on a pool floor (scale, warp, contrast); mesh: a gradient mesh: one soft point of each color, blended and warped (warp, contrast: how crisp the blend is). Colors are a ramp of roles. Seeded and deterministic; drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 2 GL layers. CPU: moderate.",
+            "description": "A fragment-shader field over the canvas or a band of it, from a curated program: warp: domain-warped noise: marbled smoke and silk (scale, warp, octaves, contrast, angle, stretch); contours: topographic lines over warped noise: the last color draws the lines (lines, lineWidth, warp, octaves); mesh: a gradient mesh: one soft point of each color, blended and warped (warp, contrast: how crisp the blend is). Colors are a ramp of roles. Seeded and deterministic; drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 2 GL layers. CPU: moderate.",
             "additionalProperties": false,
             "required": [
               "type"
@@ -6976,7 +6976,6 @@
                 "enum": [
                   "warp",
                   "contours",
-                  "caustics",
                   "mesh"
                 ]
               },
