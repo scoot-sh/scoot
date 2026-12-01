@@ -482,6 +482,19 @@ the range went to black: dark windows on a dark wallpaper) and a hatched
 range with a ringed sun crossing the ridgelines (the hatching read as
 railway tracks).
 
+### Places
+
+| Scene | What | Under afterglow | Under linen | Cost |
+|---|---|---|---|---|
+| **Harbor bridge** | A suspension bridge (`bridge`) across a bay at dusk in the right third, its deck lamps lit, the sun setting by the main tower behind two low misty ridges, all of it mirrored in still water; afterglow's four-stop sky | a black bridge and a warm lamp line on the coral and lavender sky | an ink-blue bridge on a blush sky | 2.42 |
+
+It bakes to 251 / 231 KiB at 2560x1440 (afterglow / linen). In the default
+desktop the main tower, the sun and the side span show to the right of the
+windows; the second tower is under them. `lab.critique()` reports the same
+issues as each look's own wallpaper (afterglow's bar-over-wallpaper APCA
+notes improve from Lc 35.6 to 39.8: the bar sits over the darker sky top).
+It ships as a library scene, not a look's wallpaper.
+
 ## Notifications
 
 Every look draws scootnotify's Wash card (spec `NATIVE_CARD` in

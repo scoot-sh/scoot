@@ -364,8 +364,8 @@ run's scoot config, to compare a gap with the default.
 ## Designing with an agent
 
 A wallpaper is a scene spec: plain JSON, layers of primitives (sky, ridges,
-sun, spires, forest, a lit city skyline, aurora, halftone, water, a fragment shader, 3D
-terrain, a lit 3D still with props, ...) whose colors are palette
+sun, spires, forest, a lit city skyline, a bridge, aurora, halftone, water, a
+fragment shader, 3D terrain, a lit 3D still with props, ...) whose colors are palette
 roles (`horizon`, `near`, `accent`, `green`, ...) rather than hex values, so
 the same scene re-themes with any look. `lab.presetScene(name)`
 (`lab_preset_scene`) returns a preset's scene to read and remix;
@@ -494,7 +494,11 @@ rasterizer at 1080p on a 4 vCPU machine:
   (`STYLE=only`, two runs) measured at most 1.04x (a 12 px outline), and
   their costliest fixed cases (a 4 px pixelate with a full blur and dither,
   a 12 px outline, three filters stacked, hatched linework at 8 px) 0.15 to
-  0.89x.
+  0.89x. `bridge` was fitted the same way (`TYPES=bridge`, and with sky,
+  stars, glow, sun and ridges): its costliest fixed cases (the densest
+  comb and lamp line, each kind, two mirrors, four bridges stacked) and
+  random stacks holding it measured at most 0.63x; it is priced high on
+  purpose (every hanger charged at the tallest tower).
 - **A hard ceiling backs it.** `lab.composeWallpaper` rasterizes the scene
   before applying it and times the draw. A draw over 2 s changes nothing
   and returns an error with the time it took; until the page reloads,
@@ -1210,6 +1214,38 @@ a `glow` at the horizon before the ridges it stands on.
 { "type": "building", "kind": "observatory", "x": "focus", "on": "land", "line": 0, "size": 1.35, "slit": 0.8 }
 ```
 
+### Places: `bridge`
+
+`bridge` is a long bridge seen side-on, a focal subject, in SVG:
+
+- **`kind`**: `suspension` (two towers `span` apart: the main one at `x`,
+  the second toward the wider side of the canvas; a main cable hanging as a
+  catenary between their tops, `sag` 0 to 1 of the way to the deck; side
+  cables down to anchorages; `hangers` as a comb), `arch` (one elliptical
+  arch `span` wide, its crown `towerHeight` above the deck, with hangers
+  where the rib is above the road and spandrel posts where it is below;
+  `towerHeight: 0` is a deck arch) or `viaduct` (a flat deck on a wall of
+  round arches, each `span` wide, one centered on `x`).
+- The deck runs edge to edge at `deck` (default just above the horizon) and
+  rises a little over a suspension or arch span. Piers, tower feet and the
+  viaduct's wall run to the bottom, so put `water` after the bridge: it
+  covers what is under its waterline and mirrors the towers, cables and
+  lamps.
+- **`lamps`**: a role (default `glow`) or `none`: a dotted lamp line along
+  the deck (`lampStep` px apart, a seeded few dark) and beacons on the tower
+  tops. **`glow`** is the opacity of one soft halo over the whole lamp
+  line: a single blurred stroke whose filter region is the deck's band, so
+  it costs a strip, not the canvas.
+- Towers and crowns stop 24 px under the bar band whatever `towerHeight`
+  says, and a `deck` inside the bar band is lowered out of it.
+- Hangers, posts, towers and piers are drawn in whole output pixels (the
+  layer maps its marks to the bake size), so a comb of hangers stays crisp
+  lines at 4K: 1 px wide up to 1440p, 2 px at 4K.
+
+The cable curve is a shared helper (`src/wallpaper/places/catenary.ts`:
+`catenary(from, to, sag, segments)`), for later primitives that hang a line
+between two supports (string bulbs, tram wires).
+
 ### The scene library
 
 Wallpapers that belong to no look live in
@@ -1594,7 +1630,8 @@ src/wallpaper/ the wallpaper generator: svg (PRNG, noise, context), prims (drawi
                (duotone, pixelate, outline), perceptual (the re-bake's perceptual gates,
                on tokens/delta-e's CIEDE2000);
                places/: buildings, sky effects and architecture in their own modules
-               (observatory, trails; lights: the seeded lit-window helper, skyline);
+               (observatory, trails; lights: the seeded lit-window helper, skyline;
+               bridge, catenary: a hanging cable);
                gl/: the WebGL layers (prims: shader and terrain3d, jobs, programs: the
                GLSL, terrain: the heightfield, shapes: dunes, mesas and snowfield, light
                and fog: the golden and blue hours, draw: three.js, bitmaps: the page's cache);

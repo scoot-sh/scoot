@@ -226,6 +226,14 @@
 //     layer's peak resident memory over the whole browser was at most about
 //     150 MiB at 4K and 40 MiB at 1080p. LIMITS.gl went from 2 to 3
 //     (dev/benches/lab-gl-layers/).
+// bridge (2026-12-01, 4 vCPU container, load 1.0-3.3, blobs8 564-827 ms
+// raw): ONLY='^bridge|^blobs8' TYPES=bridge N=40 SEED=8, two runs: random
+// max 0.23-0.28 (median 0.13); bridge_max 0.10-0.11, bridge_tight
+// 0.08-0.11, bridge_arch 0.13-0.15, bridge_viaduct 0.19-0.21,
+// bridge_max_w2 0.22-0.26, bridge4_w 0.16-0.17, bridge_harbor 0.28-0.42.
+// TYPES=bridge,sky,stars,glow,sun,ridges N=40 SEED=3, two runs: samples with
+// a bridge at most 0.54-0.63. Priced well above its time: every hanger is
+// charged at the tallest tower, the whole silhouette at the full canvas.
 // What the fit changed, worst offender first: the earlier model costed only
 // blurs (pattern masks, sun bands, mist gradients and glows were free); then
 // aurora rays overlap (costed by their own area, not the curtain's box: 1.42

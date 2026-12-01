@@ -48,7 +48,7 @@ describe("bridge: the catalog entry", () => {
     expect(d.params.kind).toMatchObject({ kind: "enum", options: [...KINDS] })
     expect(d.params.hangers).toMatchObject({ kind: "int", min: 0, max: 200 })
     expect(d.params.sag).toMatchObject({ min: 0, max: 1 })
-    expect(d.params.towerHeight.help).toContain("bar band")
+    expect(d.params.towerHeight!.help).toContain("bar band")
     // The example is a valid spec that renders.
     render({ version: 1, layers: [d.example] })
   })
