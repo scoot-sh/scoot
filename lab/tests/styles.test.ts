@@ -6,6 +6,8 @@
 // resolution, the BMP strips, composition, and determinism. Drawing itself
 // needs a browser: scripts/raster-fuzz.cjs (STYLE=only) and
 // scripts/gl-determinism.cjs cover it.
+import { readdirSync, readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import { CATALOG, PRIMITIVE_BY_TYPE, type Env } from "../src/wallpaper/catalog"
 import { COST } from "../src/wallpaper/cost"
@@ -299,5 +301,15 @@ describe("determinism and the library", () => {
             expect(sub.x, `${s.name} ${side} ${sub.type}`).toBeLessThan(span.x1 + 1)
           }
         }
+  })
+})
+
+describe("the bitmap cache key", () => {
+  it("hashes every wallpaper module that decides a scene's pixels (vite.config.ts), these new ones included", () => {
+    const config = readFileSync(resolve(__dirname, "../vite.config.ts"), "utf8")
+    // The validator's limits, the cost model and the library list decide no pixel.
+    const pixelFree = new Set(["spec.ts", "cost.ts", "library.ts"])
+    for (const f of readdirSync(resolve(__dirname, "../src/wallpaper")).filter((f) => f.endsWith(".ts") && !pixelFree.has(f)))
+      expect(config, f).toContain(`"wallpaper/${f}"`)
   })
 })
