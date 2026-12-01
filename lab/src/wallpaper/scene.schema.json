@@ -8911,7 +8911,7 @@
           },
           {
             "type": "object",
-            "description": "A 3D heightfield seen from a low camera (three.js): seeded ridged noise flattened into plains near the camera and carved into a valley toward a point on screen, shaded solid, as a wireframe grid or with contour lines, lit from one side and fading into fog at the horizon. Its sky is transparent, so the layers before it show above the land. Drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 2 GL layers. CPU: expensive.",
+            "description": "A 3D heightfield seen from a low camera (three.js): seeded land (mountains of ridged noise, dunes, mesas or a snowfield) flattened into plains near the camera and carved into a valley toward a point on screen, shaded solid, as a wireframe grid or with contour lines, lit from one side and fading into fog at the horizon. Its sky is transparent, so the layers before it show above the land. Drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 2 GL layers. CPU: expensive.",
             "additionalProperties": false,
             "required": [
               "type"
@@ -9026,33 +9026,84 @@
                 "minimum": 10,
                 "maximum": 200
               },
+              "shape": {
+                "description": "the land. mountains: ridged noise. dunes: crests across the wind with steep slip faces, bent into crescents. mesas: flat caps over terraced cliffs, banded into strata. snowfield: a smooth, wind-smoothed plateau with snow on every gentle slope; left out: mountains",
+                "enum": [
+                  "mountains",
+                  "dunes",
+                  "mesas",
+                  "snowfield"
+                ]
+              },
               "amp": {
-                "description": "mountain height",
+                "description": "land height (mesas: the caps' height; dunes and snowfield suit 2 to 5)",
                 "default": 9,
                 "type": "number",
                 "minimum": 0,
                 "maximum": 40
               },
               "scale": {
-                "description": "feature size (larger: broader mountains)",
+                "description": "feature size (larger: broader land; dunes size their crests by wavelength, and scale only widens the valley)",
                 "default": 14,
                 "type": "number",
                 "minimum": 2,
                 "maximum": 80
               },
               "octaves": {
-                "description": "detail",
+                "description": "detail (dunes: ripple octaves)",
                 "default": 5,
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 8
               },
               "ridged": {
-                "description": "0 rolling hills .. 1 sharp ridges",
+                "description": "mountains and mesas: 0 rolling hills .. 1 sharp ridges (unused by dunes and snowfield)",
                 "default": 0.6,
                 "type": "number",
                 "minimum": 0,
                 "maximum": 1
+              },
+              "wind": {
+                "description": "dunes and snowfield: the direction the wind blows from, degrees from straight ahead (crests run across it, drifts along it); dunes and snowfield only; left out: 20",
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              },
+              "wavelength": {
+                "description": "dunes: the distance between crests, in world units; dunes only; left out: 9",
+                "type": "number",
+                "minimum": 2,
+                "maximum": 40
+              },
+              "crest": {
+                "description": "dunes: how sharp the brink is (0 rounded .. 1 a knife edge over a steep slip face); dunes only; left out: 0.7",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "terraces": {
+                "description": "mesas: steps between the plain and the caps; mesas only; left out: 5",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              },
+              "ledge": {
+                "description": "mesas: the share of each step that is cliff (low: sheer cliffs and wide benches); mesas only; left out: 0.3",
+                "type": "number",
+                "minimum": 0.05,
+                "maximum": 1
+              },
+              "cap": {
+                "description": "mesas: the share of the land's height cut flat into caps (lower: more and broader mesas); mesas only; left out: 0.45",
+                "type": "number",
+                "minimum": 0.1,
+                "maximum": 1
+              },
+              "strata": {
+                "description": "mesas: color bands up the cliffs, from low, high and line (0 none); mesas only; left out: 9",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 24
               },
               "plains": {
                 "description": "how flat the land is near the camera",
@@ -9414,7 +9465,7 @@
                 ]
               },
               "line": {
-                "description": "wireframe and contour line color",
+                "description": "wireframe and contour line color; mesas: the strata's accent band",
                 "default": "accent",
                 "anyOf": [
                   {
