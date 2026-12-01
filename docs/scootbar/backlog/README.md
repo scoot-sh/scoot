@@ -256,6 +256,7 @@ hits the wall:
 - [activities-module](activities-module.md) (low): in-progress work as an app-colored ring in the bar's center slot, a card only on completion
 - [microphone-in-use](microphone-in-use.md) (medium): a microphone module that shows only while a source records, for the default's status group
 - [bar-sections-islands](bar-sections-islands.md) (low): each section its own capsule on a transparent bar
+- [bar-design-generator](bar-design-generator.md) (medium): generate the bar's layout, shape and module chrome (lab + native, agent tool)
 - [nix-profile-default-bar](nix-profile-default-bar.md) (medium): the desktop profile's bar.toml shadows the built-in default layout
 - [toasts-from-modules](toasts-from-modules.md) (low): a volume, battery or brightness toast grows out of its bar module
 - [notify-stack-targets-and-touch](notify-stack-targets-and-touch.md) (medium): the cards' hit rectangles over IPC, touch input, slide-to-dismiss
