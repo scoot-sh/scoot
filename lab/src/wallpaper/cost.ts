@@ -58,6 +58,18 @@ export const COST = {
   terrainNoise: 5e-7,
   /** A terrain's overdraw per unit of steepness (amp / scale) past 0.7: its draw multiplies by 1 + this times that. */
   terrainSteep: 0.45,
+  /** A duotone filter's per-pixel chain (luma, ramp, optional mix) over the canvas. */
+  duotone: 0.5,
+  /** A pixelate filter's chain over the canvas: dither tile, edge padding, sampling map, displacement, quantizing. */
+  pixelate: 2.2,
+  /** A pixelate filter's smoothing blur over the canvas (its std is up to half a cell). */
+  pixelateSmooth: 1.8,
+  /** An outline filter's fixed chain over the canvas (gradient, threshold, masks, merge). */
+  outline: 2,
+  /** An outline's two morphology passes over the canvas, per design px of line weight. */
+  outlineWeight: 0.4,
+  /** One stroke along a line across the canvas (a linework line or hatch), per px of its width: stroking a long polyline is costlier than its coverage. */
+  stroke: 0.0016,
 }
 
 /** The reference canvas the shares are of. */

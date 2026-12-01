@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "name": "Engraving",
+  "description": "Six ridgelines hatched like an engraving on a flat ground, a small sun in the look's accent above them.",
+  "seed": 33,
+  "grain": 0.03,
+  "horizon": 0.62,
+  "layers": [
+    {
+      "type": "ridges",
+      "count": 6,
+      "top": {
+        "at": "horizon",
+        "d": -0.02
+      },
+      "bottom": 1.0,
+      "amp": 130,
+      "roughness": 0.5,
+      "mist": 0,
+      "peakAt": "focus",
+      "peakHeight": 180
+    },
+    {
+      "type": "linework",
+      "color": "ink",
+      "ground": {
+        "mix": [
+          "bg",
+          "accent"
+        ],
+        "t": 0.06
+      },
+      "width": 1.6,
+      "hatch": 6,
+      "spacing": 5,
+      "opacity": 0.8
+    },
+    {
+      "type": "emblem",
+      "kind": "sun",
+      "x": "focus",
+      "y": 0.22,
+      "size": 60,
+      "body": "accent",
+      "detail": "none",
+      "highlight": "none"
+    }
+  ]
+}

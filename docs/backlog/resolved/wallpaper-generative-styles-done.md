@@ -1,9 +1,10 @@
 ---
 title: "Generative wallpaper styles: flat subject, duotone, line art, pixel art"
-status: "open"
-area: "core"
-priority: "medium"
+status: "resolved"
+area: "resolved"
+priority: null
 blocked: null
+resolved: "2026-12-01"
 ---
 
 # Generative wallpaper styles: flat subject, duotone, line art, pixel art
@@ -21,3 +22,17 @@ New declarative scene layer types and styles next to `shader` and `terrain3d`: e
 ## Not in this ticket
 
 Wallpaper transitions (another session owns them). A native renderer (`native-scene-renderer`).
+
+## Resolution
+
+Landed in #1020 (lab only; scoot loads the baked WebP). New layer types
+`fill`, `emblem` and `linework` (`lab/src/wallpaper/styles.ts`,
+`emblems.ts`) and the filter layers `duotone`, `pixelate` and `outline`
+(`filters.ts`), which transform every layer before them in z-order. Each
+has a catalog entry, JSON Schema, validator rules (at most 3 filters, a
+luma range check) and cost terms measured with `raster-fuzz.cjs`
+(`STYLE=only`, N=80 and N=120: max 0.90 and 1.04 against a 1.25 bound).
+Six library scenes: Flat planet, Pixel planet, Duotone range, Ink range,
+Engraving and Pixel dusk; `gl-determinism.cjs` reports every library scene
+byte-identical across 3 renders. `describeCatalog()` gives agents a recipe
+per style. Evidence and screenshots are in the PR.

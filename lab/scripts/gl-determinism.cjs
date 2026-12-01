@@ -1,11 +1,13 @@
 #!/usr/bin/env node
-// Check that scenes with WebGL layers (shader, terrain3d) bake to the same
-// bytes every time: each scene under each look is rendered twice in one
+// Check that scenes bake to the same bytes every time, those with WebGL
+// layers (shader, terrain3d) or filter layers (duotone, pixelate, outline)
+// above all: each scene under each look is rendered twice in one
 // browser and once more in a fresh one, and compared at three points: each
 // GL layer's raw RGBA (a 64-bit hash), its encoded bitmap (SHA-256), and the
 // final WebP (SHA-256).
 // Not run in CI (it needs a browser); run it after touching
-// src/wallpaper/gl/ or the scenes, and before re-baking a shipped WebP.
+// src/wallpaper/gl/, src/wallpaper/filters.ts or the scenes, and before
+// re-baking a shipped WebP.
 //
 //   NODE_PATH=/path/to/node_modules node scripts/gl-determinism.cjs [scene ...] [--looks afterglow,linen] [--size 1920x1080]
 //

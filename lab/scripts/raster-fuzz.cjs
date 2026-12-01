@@ -88,6 +88,24 @@
 // contour, facets). GL=framing N=80 SEED=4 with REPLAY of the first search,
 // load 1.56-2.31, blobs8 509-544 ms: max 0.85 (first 0.90); fixed GL cases
 // 0.56-0.95; the reviews' framings at detail 400 refused (12.7-21.2).
+// Style and filter layers, recorded 2026-12-01 (4 vCPU box, headless
+// Chromium 158, load 1.0-2.6, blobs8 502-580 ms raw), at 4954341e:
+//   STYLE=only N=80 SEED=21: median 0.26, p90 0.69, max 0.90 (outline +
+//     23 stars). STYLE=only N=120 SEED=41 with REPLAY of that run: median
+//     0.27, p90 0.82, max 1.04 (one 12 px outline); replayed 0.84-0.96.
+//   Fixed cases: duotone4 0.58, duotone3 0.66, pixelate4 0.70, pixelate96
+//     0.87, pixelate4_nosmooth 0.74, pixelate4_color 0.41, outline12 0.83,
+//     outline2 0.69, pixelate_blobs 0.89, wraps3 0.81, linework3_hatch12
+//     0.60, linework5_hatch12_w5 0.83, linework_w05 0.27, linework_w8_h0
+//     0.50, emblem24 0.17, emblem8 0.15, fill24 0.41; pixelate3,
+//     outline3_12, wraps3_w2, pixelate_w, outline_terrain,
+//     linework_hatch12 and linework_nognd refused. Before the linework
+//     stroke term, six hatched layers at width 8 measured 1.96-2.45 (a long
+//     wide polyline stroke costs far more than its coverage).
+//   N=200 SEED=31 (every primitive): max 2.00 and 1.36, both SVG-only specs
+//     with no style layer (24 ridges at raster 0.69, 82-92 ms; 8 thin tall
+//     blobs and a mirror, 725-779 ms); both reproduce on main 0f4b0bbd
+//     (1.90, 1.37). Filed as docs/backlog/core/raster-cost-svg-refit.md.
 // What the fit changed, worst offender first: the earlier model costed only
 // blurs (pattern masks, sun bands, mist gradients and glows were free); then
 // aurora rays overlap (costed by their own area, not the curtain's box: 1.42
@@ -112,6 +130,11 @@ const GL_ONLY = process.env.GL === "only"
 // each at a random detail and an amp drawn uniformly up to the largest the
 // budget accepts there.
 const GL_FRAMING = process.env.GL === "framing"
+// STYLE=only: random specs that each hold one or two of the flat, line-art
+// and filter layers (fill, emblem, linework, duotone, pixelate, outline),
+// for calibrating their terms.
+const STYLE_ONLY = process.env.STYLE === "only"
+const STYLE_TYPES = ["fill", "emblem", "linework", "duotone", "pixelate", "outline"]
 
 const rep = (n, f) => Array.from({ length: n }, (_, i) => f(i))
 const W = { type: "water", y: 0.3, mirror: 1, ripple: 2 }
@@ -181,6 +204,33 @@ const FIXED = {
   terrain_low_hz03_220: { version: 1, layers: [{ type: "terrain3d", detail: 220, octaves: 8, ridged: 1, valley: 0, height: 0.1, depth: 200, fov: 20, horizon: 0.3, plains: 0, scale: 2, amp: 2 }] },
   mesh6_terrain: { version: 1, layers: [{ type: "shader", program: "mesh", octaves: 1 }, { type: "terrain3d", detail: 300, octaves: 5 }] },
   shader2_w2: { version: 1, layers: [{ type: "shader", program: "mesh", octaves: 1 }, { type: "shader", program: "mesh", octaves: 1, opacity: 0.5 }, W, W] },
+  // Filter layers (duotone, pixelate, outline: each wraps everything below
+  // it) at their costliest params, alone, stacked to the limit, over the
+  // rest of the budget and under mirrors; and the flat and line-art layers.
+  duotone4: { version: 1, layers: [{ type: "sky" }, { type: "duotone", colors: ["ground", "mid", "glow", "sun"], amount: 0.5 }] },
+  duotone3: { version: 1, layers: [{ type: "sky" }, ...rep(3, () => ({ type: "duotone", colors: ["ground", "mid", "glow", "sun"], amount: 0.5 }))] },
+  pixelate4: { version: 1, layers: [{ type: "sky" }, { type: "pixelate", cell: 4, smooth: 1, dither: 1, colors: ["ground", "near", "mid", "far", "haze", "horizon", "glow", "sun"] }] },
+  pixelate96: { version: 1, layers: [{ type: "sky" }, { type: "pixelate", cell: 96, smooth: 1, dither: 1 }] },
+  pixelate4_nosmooth: { version: 1, layers: [{ type: "sky" }, { type: "pixelate", cell: 4, smooth: 0, dither: 1 }] },
+  pixelate4_color: { version: 1, layers: [{ type: "sky" }, { type: "pixelate", cell: 4, smooth: 1, mode: "color" }] },
+  pixelate3: { version: 1, layers: [{ type: "sky" }, ...rep(3, (i) => ({ type: "pixelate", cell: [4, 23, 96][i], smooth: 1, dither: 1 }))] },
+  outline12: { version: 1, layers: [{ type: "sky" }, { type: "ridges", count: 8 }, { type: "outline", weight: 12, threshold: 0.01 }] },
+  outline2: { version: 1, layers: [{ type: "sky" }, { type: "ridges", count: 8 }, { type: "outline", weight: 2, ground: "none" }] },
+  outline3_12: { version: 1, layers: [{ type: "sky" }, ...rep(3, () => ({ type: "outline", weight: 12, threshold: 0.01 }))] },
+  wraps3_w2: { version: 1, layers: [{ type: "sky" }, { type: "pixelate", cell: 4, smooth: 1, dither: 1 }, W, { type: "outline", weight: 12 }, { type: "duotone", amount: 0.5 }, W] },
+  pixelate_blobs: { version: 1, layers: [blob(0.2), blob(0.8), { type: "pixelate", cell: 4, smooth: 1, dither: 1 }, blob(0.4)] },
+  wraps3: { version: 1, layers: [{ type: "sky" }, { type: "duotone", amount: 0.5 }, { type: "pixelate", cell: 4, smooth: 0, dither: 1 }, { type: "outline", weight: 2 }] },
+  pixelate_w: { version: 1, layers: [{ type: "sky" }, { type: "ridges", count: 8 }, { type: "pixelate", cell: 4, smooth: 1, dither: 1 }, W] },
+  linework3_hatch12: { version: 1, layers: [{ type: "ridges", count: 8, amp: 500, top: 0.1, bottom: 1 }, ...rep(3, () => ({ type: "linework", ground: "bg", hatch: 12, spacing: 3, width: 8 }))] },
+  linework5_hatch12_w5: { version: 1, layers: [{ type: "ridges", count: 8, amp: 500, top: 0.1, bottom: 1 }, ...rep(5, () => ({ type: "linework", ground: "none", hatch: 12, spacing: 3, width: 5 }))] },
+  outline_terrain: { version: 1, layers: [{ type: "sky" }, { type: "terrain3d", detail: 220, octaves: 5 }, { type: "outline", weight: 12, threshold: 0.01 }] },
+  emblem24: { version: 1, layers: rep(24, (i) => ({ type: "emblem", kind: ["planet", "sun", "peak", "arch", "wave", "tree", "sprout"][i % 7], x: (i % 6) / 6, y: 0.5, size: 600, shadow: "black", dx: 120, dy: 120 })) },
+  fill24: { version: 1, layers: rep(24, () => ({ type: "fill", opacity: 0.5 })) },
+  linework_hatch12: { version: 1, layers: [{ type: "ridges", count: 8, amp: 500, top: 0.1, bottom: 1 }, ...rep(6, () => ({ type: "linework", ground: "bg", hatch: 12, spacing: 3, width: 8 }))] },
+  linework_w05: { version: 1, layers: [{ type: "ridges", count: 8, amp: 500, top: 0.1, bottom: 1 }, ...rep(6, () => ({ type: "linework", ground: "bg", hatch: 12, spacing: 3, width: 0.5 }))] },
+  linework_w8_h0: { version: 1, layers: [{ type: "ridges", count: 8, amp: 500, top: 0.1, bottom: 1 }, ...rep(6, () => ({ type: "linework", ground: "bg", hatch: 0, width: 8 }))] },
+  linework_nognd: { version: 1, layers: [{ type: "ridges", count: 8, amp: 500, top: 0.1, bottom: 1 }, ...rep(6, () => ({ type: "linework", ground: "none", hatch: 12, spacing: 3, width: 8 }))] },
+  emblem8: { version: 1, layers: rep(8, (i) => ({ type: "emblem", kind: ["planet", "sun", "peak", "arch", "wave", "tree", "sprout", "planet"][i], x: i / 8, y: 0.5, size: 600, shadow: "black", dx: 120, dy: 120 })) },
   terrain_blobs: { version: 1, layers: [{ type: "terrain3d", detail: 120, octaves: 3, ridged: 0 }, blob(0.2), blob(0.7), blob(0.5), W] },
 }
 
@@ -266,7 +316,7 @@ async function pageSetup() {
 }
 
 // Random valid specs, generated in the page from the live catalog.
-async function pageGenerate([n, seed, glOnly, framing]) {
+async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes]) {
   const { S, K, roles } = window.__fuzz
   let a = seed >>> 0
   const rnd = () => {
@@ -378,6 +428,15 @@ async function pageGenerate([n, seed, glOnly, framing]) {
       layers = layers.filter((l) => !glTypes.includes(l.type)).slice(0, Math.floor(rnd() * 8))
       for (let g = rnd() < 0.5 ? 1 : 2; g > 0; g--) layers.splice(Math.floor(rnd() * (layers.length + 1)), 0, layer(pick(glTypes), rnd() < 0.7))
     }
+    // STYLE=only: one or two style layers anywhere in the stack (a linework after a land layer).
+    if (styleOnly) {
+      layers = layers.filter((l) => !styleTypes.includes(l.type)).slice(0, Math.floor(rnd() * 10))
+      for (let g = rnd() < 0.5 ? 1 : 2; g > 0; g--) {
+        const t = pick(styleTypes)
+        if (t === "linework") layers.splice(0, 0, layer("ridges", rnd() < 0.7))
+        layers.splice(t === "linework" ? 1 + Math.floor(rnd() * layers.length) : Math.floor(rnd() * (layers.length + 1)), 0, layer(t, rnd() < 0.7))
+      }
+    }
     // Splice in mirrors late, where they double the most.
     const mirrors = rnd() < 0.5 ? (rnd() < 0.5 ? 1 : 2) : 0
     for (let m = 0; m < mirrors; m++) layers.splice(Math.max(0, layers.length - Math.floor(rnd() * 3)), 0, water())
@@ -442,7 +501,9 @@ async function main() {
   const fixed = []
   // REPLAY=a.json,b.json (earlier OUT files): their 15 highest-ratio samples
   // become fixed cases too, re-scored by the current model.
-  const cases = { ...FIXED }
+  // ONLY=regex: run only the fixed cases whose name matches.
+  const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null
+  const cases = Object.fromEntries(Object.entries(FIXED).filter(([k]) => !only || only.test(k)))
   for (const f of (process.env.REPLAY ?? "").split(",").filter(Boolean)) {
     const old = JSON.parse(require("fs").readFileSync(f, "utf8")).samples
     for (const s of [...old].sort((a, b) => b.ratio - a.ratio).slice(0, 15)) cases[`${require("path").basename(f, ".json")}#${s.i}`] = s.spec
@@ -463,7 +524,7 @@ async function main() {
     console.log(`  ${name.padEnd(22)} valid    raster ${r.raster}  raw ${Math.round(r.ms)} ms  ratio ${ratio.toFixed(2)}`)
   }
 
-  const specs = await page.evaluate(pageGenerate, [N, SEED, GL_ONLY, GL_FRAMING])
+  const specs = await page.evaluate(pageGenerate, [N, SEED, GL_ONLY, GL_FRAMING, STYLE_ONLY, STYLE_TYPES])
   console.log(`\n${specs.length} random valid specs`)
   const samples = []
   for (let i = 0; i < specs.length; i++) {

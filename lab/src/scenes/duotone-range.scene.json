@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "name": "Duotone range",
+  "description": "A misty range and a setting sun drawn in grays, then duotoned with the look's darkest ground and its glow.",
+  "seed": 12,
+  "grain": 0.05,
+  "horizon": 0.68,
+  "layers": [
+    {
+      "type": "sky",
+      "stops": [
+        [
+          0,
+          {
+            "mix": [
+              "black",
+              "white"
+            ],
+            "t": 0.12
+          }
+        ],
+        [
+          0.65,
+          {
+            "mix": [
+              "black",
+              "white"
+            ],
+            "t": 0.55
+          }
+        ],
+        [
+          1,
+          {
+            "mix": [
+              "black",
+              "white"
+            ],
+            "t": 0.75
+          }
+        ]
+      ]
+    },
+    {
+      "type": "glow",
+      "x": "focus",
+      "y": "horizon",
+      "rx": 900,
+      "ry": 460,
+      "color": "white",
+      "opacity": 0.35
+    },
+    {
+      "type": "sun",
+      "x": "focus",
+      "y": {
+        "at": "horizon",
+        "d": -0.11
+      },
+      "r": 125,
+      "halo": 0,
+      "top": "white",
+      "bottom": {
+        "mix": [
+          "black",
+          "white"
+        ],
+        "t": 0.92
+      }
+    },
+    {
+      "type": "ridges",
+      "count": 4,
+      "top": {
+        "at": "horizon",
+        "d": -0.04
+      },
+      "bottom": 0.98,
+      "amp": 110,
+      "roughness": 0.45,
+      "mist": 0.35,
+      "far": {
+        "mix": [
+          "black",
+          "white"
+        ],
+        "t": 0.5
+      },
+      "near": {
+        "mix": [
+          "black",
+          "white"
+        ],
+        "t": 0.04
+      },
+      "haze": {
+        "mix": [
+          "black",
+          "white"
+        ],
+        "t": 0.7
+      }
+    },
+    {
+      "type": "texture",
+      "scale": 0.35,
+      "stretch": 3,
+      "color": "white",
+      "opacity": 0.1
+    },
+    {
+      "type": "duotone",
+      "colors": [
+        "ground",
+        "glow"
+      ]
+    }
+  ]
+}
