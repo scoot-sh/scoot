@@ -49,7 +49,14 @@ export function handleKey(e: KeyboardEvent): boolean {
     return true
   }
   if (e.key === "Escape") {
-    if (state.surfaces.launcher) state.surfaces.launcher = false
+    // The greeter covers everything else, so it takes Escape first, one level
+    // at a time (ux-brief §1.7, §1.11): the power confirm, then the session
+    // popup, then the greeter itself.
+    if (state.surfaces.greeter) {
+      if (state.greet.confirm) state.greet.confirm = null
+      else if (state.greet.sessionOpen) state.greet.sessionOpen = false
+      else state.surfaces.greeter = false
+    } else if (state.surfaces.launcher) state.surfaces.launcher = false
     else if (state.surfaces.popup) state.surfaces.popup = false
     else if (state.surfaces.lock) state.surfaces.lock = false
     else return false

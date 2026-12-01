@@ -13,6 +13,7 @@ import { checkKind } from "./tokens/validate"
 import { hasOwn } from "./tokens/grammar"
 import type { Look } from "./tokens/schema"
 import { exportLook, importLook } from "./tokens/toml"
+import { defaultGreet } from "./greet"
 import type { LockOutput, LockState, LockVariant } from "./scene/lock/layout"
 
 export type FidelityMode = "native" | "aspirational"
@@ -37,7 +38,7 @@ export interface WorkspaceModel {
   view: number
 }
 
-export const SURFACES = ["wallpaper", "windows", "bar", "popup", "launcher", "notifications", "center", "osd", "lock", "agent"] as const
+export const SURFACES = ["wallpaper", "windows", "bar", "popup", "launcher", "notifications", "center", "osd", "lock", "greeter", "agent"] as const
 export type SurfaceKey = (typeof SURFACES)[number]
 
 export const OUTPUTS = {
@@ -127,6 +128,8 @@ export const state = reactive({
     center: false,
     osd: false,
     lock: false,
+    /** scootgreet's login screen (lab-only): it replaces the whole desktop, as the greeter runs before any session. */
+    greeter: false,
     /** An AI agent driving the desktop (gap:agent-presence). */
     agent: false,
   } as Record<SurfaceKey, boolean>,
@@ -152,6 +155,8 @@ export const state = reactive({
     /** Place the bell on the example bar when it has none. */
     bell: true,
   },
+  /** The login greeter mock (src/greet.ts): direction, conversation step, user list or typed name, Caps Lock, pickers. */
+  greet: defaultGreet(),
   /**
    * scootlock's lock screen mock (scene/lock/): the layout variant, the
    * field's state and props (the scootui auth field's), and which output is

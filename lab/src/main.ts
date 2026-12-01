@@ -5,6 +5,7 @@ import "@fontsource/fira-code/700.css"
 // Faces the lab-only looks name (all OFL): Inter for UI, JetBrains Mono and
 // IBM Plex Mono for terminals, IBM Plex Sans, Fraunces for display clocks.
 // Latin subsets only, to keep the bundle small.
+// 300: the greeter's and the lock's clocks on dark looks (ux-brief §1.2; Inter Display is not bundled).
 import "@fontsource/inter/latin-300.css"
 import "@fontsource/inter/latin-400.css"
 import "@fontsource/inter/latin-500.css"
