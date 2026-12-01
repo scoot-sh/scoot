@@ -57,15 +57,17 @@ If you set `desktop.idle.lock.package` yourself, it must match
 config stops reading it there and locks with what it parsed, which can
 be a flat color with no message.
 
-Unlock checks your password through PAM, as `swaylock` (scootlock uses
-its own `scootlock` service; see [Use scootlock](#use-scootlock)). On
-NixOS the scoot module names that service itself, so unlocking works with no
-extra setup. On any other Linux, home-manager cannot provide it, so set
-up `/etc/pam.d/swaylock` wherever PAM is configured, or no password
-will ever unlock.
+Unlock checks your password through PAM: both swaylock daemons use the
+`swaylock` service, scootlock uses `scootlock`. On NixOS the scoot module
+declares both services, so unlocking works with no extra setup whichever
+locker you pick. On any other Linux, home-manager cannot provide them, so
+set up `/etc/pam.d/swaylock` (or `/etc/pam.d/scootlock`) wherever PAM is
+configured, or no password will ever unlock. Without the scoot NixOS
+module on NixOS:
 
 ```nix title="configuration.nix"
 security.pam.services.swaylock = {};
+security.pam.services.scootlock = {};
 ```
 
 Every value is an option, applied on rebuild/switch (the units restart
@@ -101,10 +103,12 @@ programs.scoot.desktop = {
 
 ## Use scootlock
 
-To lock with [scootlock](../scootlock/index.md) instead of swaylock, set the daemon
-on both sides, so the NixOS module adds scootlock's PAM service:
+To lock with [scootlock](../scootlock/index.md) instead of swaylock, set
+the daemon in your home configuration, which runs the locker. Set it in
+`configuration.nix` too to install scootlock system-wide instead of
+swaylock-effects.
 
-```nix title="configuration.nix and home.nix"
+```nix title="home.nix"
 programs.scoot.desktop.idle.lock.daemon = "scootlock";
 ```
 
@@ -115,9 +119,15 @@ is written: scootlock takes its colors and font from the look, and
 Without the scoot NixOS module, provide the `scootlock` PAM service
 yourself ([Set up PAM first](../scootlock/index.md#set-up-pam-first)).
 
-Before sleep, swayidle waits until the compositor reports the session
-locked, for up to about 5 seconds. scootlock has no ready signal of its
-own, so the wait asks scoot (`scoot msg locked`) instead.
+scootlock has no ready signal of its own, so the lock paths wait until
+scoot reports the session locked (`scoot msg locked`). That answer comes
+when scoot accepts the lock, about what `swaylock -f` waits for, except
+the first locked frame may still be on its way to the screen (up to a
+second). The wait gives up after about 5 seconds on the lock path and
+about 30 seconds before sleep. Before sleep, logind also stops waiting
+after its `InhibitDelayMaxSec` (5 seconds by default): if scootlock has
+not locked by then, **the machine sleeps unlocked**, and the lock comes
+up after resume if scootlock is still starting.
 
 Troubleshooting, by symptom:
 
@@ -127,8 +137,8 @@ Troubleshooting, by symptom:
 > daemons, `scootlock` for scootlock), so PAM falls back to `other`,
 > which denies everything. On NixOS set
 > `security.pam.services.swaylock = {};` or
-> `security.pam.services.scootlock = {};` (automatic with the scoot
-> NixOS module when its `idle.lock.daemon` matches); on any other Linux
+> `security.pam.services.scootlock = {};` (both automatic with the scoot
+> NixOS module); on any other Linux
 > provide `/etc/pam.d/swaylock` or `/etc/pam.d/scootlock` wherever PAM
 > is configured. A running swaylock keeps failing: it reads PAM once at
 > launch. Kill it (`pkill -x swaylock`); the session stays locked behind

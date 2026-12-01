@@ -15,11 +15,11 @@ scootlock               # lock now; returns after you unlock
 ```
 
 With the scoot Nix desktop profile, make scootlock the locker for idle,
-sleep, lid close and `Super+Escape`, and add its PAM service, with one line
-(on both the NixOS and the home-manager side; see
-[Idle and lock](../desktop/idle-lock.md#use-scootlock)):
+sleep, lid close and `Super+Escape` with one line in your home
+configuration (the scoot NixOS module already declares its PAM service;
+see [Idle and lock](../desktop/idle-lock.md#use-scootlock)):
 
-```nix title="configuration.nix and home.nix"
+```nix title="home.nix"
 programs.scoot.desktop.idle.lock.daemon = "scootlock";
 ```
 

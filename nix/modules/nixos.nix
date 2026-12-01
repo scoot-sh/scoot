@@ -2659,31 +2659,18 @@ in
         lib.mkDefault "lock"
       );
     })
-    # The locker's PAM service (password auth for the locker): without
-    # it neither locker can validate, loud here instead of a locker
-    # that never unlocks. Both daemons validate through the same
-    # `swaylock` service name (the fork keeps upstream's). Declared
-    # whenever scoot itself is on and the locker could be a
-    # swaylock-family one: the home-manager side can enable the lock
-    # on its own (NixOS-level `desktop.idle.*` off, home `idle.lock`
-    # on), so a gate on the NixOS-level idle switches would miss a
-    # home-enabled lock and leave a locker that never unlocks.
-    # `mkDefault`, so a user's own service still wins.
-    (lib.mkIf
-      (
-        cfg.enable
-        && (
-          cfg.desktop.idle.lock.daemon == "swaylock" || cfg.desktop.idle.lock.daemon == "swaylock-effects"
-        )
-      )
-      {
-        security.pam.services.swaylock = lib.mkDefault { };
-      }
-    )
-    # scootlock's own PAM service (it checks passwords through
-    # `scootlock`, never `swaylock`), under the same gate: scoot on and
-    # the daemon set to it, whatever the NixOS-level idle switches say.
-    (lib.mkIf (cfg.enable && cfg.desktop.idle.lock.daemon == "scootlock") {
+    # The lockers' PAM services (password auth for the locker):
+    # without one the locker cannot validate, loud here instead of a
+    # locker that never unlocks. Both swaylock daemons validate through
+    # `swaylock` (the fork keeps upstream's name); scootlock through
+    # `scootlock`. Both are declared whenever scoot itself is on,
+    # whatever the system-side daemon or idle switches say: the
+    # home-manager side can enable the lock on its own and picks the
+    # locker that actually runs, so a gate on the system-side choice
+    # would leave the other locker with no service and no password
+    # would open it. `mkDefault`, so a user's own service still wins.
+    (lib.mkIf cfg.enable {
+      security.pam.services.swaylock = lib.mkDefault { };
       security.pam.services.scootlock = lib.mkDefault { };
     })
     # Refusals that must fire whatever else is on (kept outside

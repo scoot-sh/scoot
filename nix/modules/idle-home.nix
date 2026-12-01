@@ -264,19 +264,30 @@ let
   # step while locked, and a before-sleep that never returns, so
   # logind sleeps on its inhibit timeout, not on the lock). So it runs
   # in the background, and this waits on the compositor instead: the
-  # side-effect-free `locked` query answers true once a lock is held
-  # (scootlock's, or another locker's). Bounded at about 5 s (100
-  # polls 50 ms apart, plus each query), then it returns anyway (the
-  # lock may still come up; a hung locker must not wedge swayidle). It also returns as soon as scootlock exits (it
-  # could not lock, or another locker holds the lock). A failing query
-  # (IPC down) falls through to the bound. Until scootlock gets a real
-  # ready signal (a notify fd, or a fork once locked), this polling is
-  # the readiness check.
+  # side-effect-free `locked` query answers true once the compositor
+  # has ACCEPTED a lock (scootlock's, or another locker's) -- the
+  # session lock's owner is set at accept, and the blanked frame that
+  # confirms it can still be in flight for up to `LOCK_VBLANK_TIMEOUT`
+  # (1 s, crates/scoot/src/compositor/session_lock.rs). About
+  # equivalent to swaylock's `-f`, then, except a frame may still be in
+  # flight; a real ready signal from scootlock (a notify fd, or a fork
+  # once its frames are shown) is a follow-up.
+  #
+  # The wait is bounded, so a hung locker never wedges swayidle: about
+  # 5 s for the `lock` event, about 30 s with `--before-sleep` (at
+  # least logind's default `InhibitDelayMaxSec` of 5 s, which caps the
+  # sleep delay anyway: past it the machine sleeps whether or not the
+  # lock is up). At the bound it logs and exits 1 -- the lock was not
+  # confirmed. It returns earlier, with scootlock's own status, when
+  # scootlock exits (it could not lock: 1; another locker holds the
+  # lock: 3). A failing query (IPC down) counts as not locked.
   scootlockScript = ''
+    limit=100
+    if [ "''${1-}" = --before-sleep ]; then limit=600; fi
     ${lib.getExe idle.lock.package} &
     pid=$!
     tries=0
-    while [ "$tries" -lt 100 ]; do
+    while [ "$tries" -lt "$limit" ]; do
       if ! kill -0 "$pid" 2>/dev/null; then
         wait "$pid"
         exit $?
@@ -289,8 +300,8 @@ let
       ${lib.getExe' pkgs.coreutils "sleep"} 0.05
       tries=$((tries + 1))
     done
-    echo "scoot-locker: scootlock is not locked after 5 s, not waiting longer" >&2
-    exit 0
+    echo "scoot-locker: scootlock is not locked after $((limit / 20)) s, not waiting longer" >&2
+    exit 1
   '';
 
   swaylockScript = ''
@@ -369,7 +380,9 @@ let
       # `lock.command`), so `-w` waits for the lock before logind
       # sleeps: `loginctl` returns once it signals, which would release
       # the sleep inhibitor before the locker is up.
-      ++ lib.optional idle.lock.enable "before-sleep '${clipWipe}${lockerCmd}'"
+      # (scootlock's locker takes `--before-sleep` for its longer
+      # bound; the swaylock one has none to take.)
+      ++ lib.optional idle.lock.enable "before-sleep '${clipWipe}${lockerCmd}${lib.optionalString scootlockDaemon " --before-sleep"}'"
       # Every path -- timeout, lid, manual `lock.command`, before-sleep
       # -- lands here through logind's Lock, which the locker's `lock` event listens on.
       ++ lib.optional idle.lock.enable "lock '${clipWipe}${lockerCmd}'"
@@ -656,15 +669,12 @@ in
           pamServices =
             if osCfg == null then null else lib.attrByPath [ "security" "pam" "services" ] null osCfg;
           pamPresent = pamServices != null && pamServices ? ${service};
-          # The scoot NixOS module declares the service of the daemon
-          # set on the system side, so a home-only `scootlock` beside
-          # the system's default daemon gets `swaylock`'s, not its own.
           # swaylock opens its PAM handle once at launch; scootlock
           # runs a whole PAM transaction per attempt, so a running
           # scootlock picks the service up at the next password.
           fix =
             if scootlockDaemon then
-              ''set programs.scoot.desktop.idle.lock.daemon = "scootlock"; on the system side too (the scoot NixOS module then adds the service), or `security.pam.services.scootlock = {};`. A running scootlock reads the service at its next password attempt.''
+              "set `security.pam.services.scootlock = {};` on the system side (automatic with the scoot NixOS module). A running scootlock reads the service at its next password attempt."
             else
               "set `security.pam.services.swaylock = {};` on the system side (automatic with the scoot NixOS module), then restart any running locker: it reads PAM once at launch, so a service added later does not unlock a running lock.";
         in

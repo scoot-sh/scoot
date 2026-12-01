@@ -80,12 +80,14 @@
 # - scootlock as the locker (`desktop.idle.lock.daemon = "scootlock"`,
 #   opt-in): the overlay and the flake wrappers make the flake's own
 #   build the locker's package on both sides; no swaylock config; the
-#   NixOS side declares the `scootlock` PAM service (not `swaylock`'s),
-#   and the home side warns through `osConfig` when it is missing;
+#   NixOS side declares both the `scootlock` and `swaylock` PAM
+#   services whenever scoot is on, and the home side warns through
+#   `osConfig` when the chosen locker's is missing;
 #   swaylock `lock.settings` beside it warn; and the locker script,
-#   run for real against stand-ins, returns once the compositor reports
-#   the lock held (never waiting for the unlock), passes scootlock's
-#   exit 3 through, and gives up after its 5 s bound.
+#   run for real against stand-ins, returns 0 quickly and quietly once
+#   the compositor reports the lock held (never waiting for the
+#   unlock), passes scootlock's exit 3 through, and exits nonzero at
+#   its 5 s bound.
 # - scootnotify (docs/scootbar/backlog/notify-nix.md): the overlay
 #   provides `pkgs.scootnotify` on Linux, the flake's own build; on
 #   Darwin neither the overlay nor `packages` has one; the module
@@ -6025,8 +6027,8 @@ let
     package = fakePkg;
   };
   osPamOff = evalNixos { enable = false; };
-  # scootlock as the locker on the system side: its own PAM service
-  # (`scootlock`) only while it is chosen, and none with scoot off.
+  # scootlock as the locker on the system side: both PAM services
+  # stay declared, and none with scoot off.
   osIdleScootlock = evalNixos {
     enable = true;
     package = fakePkg;
@@ -6035,9 +6037,10 @@ let
     desktop.idle.lock.daemon = "scootlock";
   };
   # The home side's PAM warning for scootlock, seen through an
-  # `osConfig` (a home configuration inside NixOS): the system has only
-  # the swaylock service (its daemon left at the default), so the
-  # warning names `scootlock`; with the service it is quiet.
+  # `osConfig` (a home configuration inside NixOS): a system with only
+  # the swaylock service (no scoot NixOS module, or the user's own PAM
+  # setup) gets a warning naming `scootlock`; with the service it is
+  # quiet.
   hmScootlockOsNoPam =
     evalHomeModules [ { _module.args.osConfig.security.pam.services.swaylock = { }; } ]
       {
@@ -10011,10 +10014,9 @@ let
       assert !(lib.any (w: lib.hasInfix "security.pam.services" w) hmScootlockOsPam.config.warnings);
       true
     )
-    # ...and on the system side its own PAM service in place of the
-    # swaylock one (each service follows the daemon chosen), its
-    # package installed, nothing with scoot off. The default daemon
-    # adds no `scootlock` service.
+    # ...and on the system side both PAM services, whatever the
+    # system-side daemon (the home side picks the locker that runs),
+    # its package installed, neither with scoot off.
     (
       assert allAssertionsHold osIdleScootlock.config;
       true
@@ -10024,7 +10026,7 @@ let
       true
     )
     (
-      assert !(osIdleScootlock.config.security.pam.services ? swaylock);
+      assert osIdleScootlock.config.security.pam.services ? swaylock;
       true
     )
     (
@@ -10040,7 +10042,15 @@ let
       true
     )
     (
-      assert !(osIdle.config.security.pam.services ? scootlock);
+      assert osIdle.config.security.pam.services ? scootlock;
+      true
+    )
+    (
+      assert osPamHomeLock.config.security.pam.services ? scootlock;
+      true
+    )
+    (
+      assert !(osPamOff.config.security.pam.services ? scootlock);
       true
     )
     # Home-manager: the whole policy on (units, files, tools beside
@@ -18768,32 +18778,46 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     echo "ok: swayidle config carries the idle timeouts, the sleep lock and the lock event"
 
     # 11a. scootlock as the locker: swayidle's lock and before-sleep
-    #      lines run the same locker script, which runs scootlock with
-    #      no swaylock flags and waits on the `locked` query. Run for
-    #      real against stand-ins: it returns 0 once the lock is held
-    #      while scootlock keeps running (swayidle `-w` is not held
-    #      until the unlock), passes scootlock's own status through when
-    #      it exits first (3: another locker), and gives up after its
-    #      bound when nothing ever locks.
+    #      lines run the same locker script (before-sleep with
+    #      `--before-sleep`, its longer bound), which runs scootlock
+    #      with no swaylock flags and waits on the `locked` query. Run
+    #      for real against stand-ins: it returns 0 once the lock is
+    #      held while scootlock keeps running (swayidle `-w` is not
+    #      held until the unlock) -- well under the bound and saying
+    #      nothing, so a probe that never matches fails here instead of
+    #      passing on the bound -- passes scootlock's own status through
+    #      when it exits first (3: another locker), and exits nonzero,
+    #      logging, at its bound when nothing ever locks.
     grep -F "lock '${leanClip}/bin/cliphist wipe; ${idleScootlockLocker}'" ${idleScootlockConf}
-    grep -F "before-sleep '${leanClip}/bin/cliphist wipe; ${idleScootlockLocker}'" ${idleScootlockConf}
+    grep -F "before-sleep '${leanClip}/bin/cliphist wipe; ${idleScootlockLocker} --before-sleep'" ${idleScootlockConf}
     grep -F -q '${fakeLockScoot}/bin/scootlock &' ${idleScootlockLocker}
     grep -F -q '${fakePkg}/bin/scoot msg locked' ${idleScootlockLocker}
     if grep -E -q 'swaylock| -f | -C ' ${idleScootlockLocker}; then echo "the scootlock locker carries swaylock flags" >&2; exit 1; fi
     (
       export LOCK_T="$(mktemp -d)"
-      LOCK_T_MODE=ok ${idleScootlockRunLocker}
-      [ -e "$LOCK_T/locked" ] || { echo "the scootlock locker returned before the lock was held (11a)" >&2; exit 1; }
-      kill -0 "$(cat "$LOCK_T/pid")" || { echo "scootlock did not outlive the locker script (11a)" >&2; exit 1; }
-      kill "$(cat "$LOCK_T/pid")"
+      for arg in "" --before-sleep; do
+        rm -f "$LOCK_T/locked"
+        t0=$(date +%s%N)
+        LOCK_T_MODE=ok ${idleScootlockRunLocker} $arg 2>"$LOCK_T/okerr"
+        t1=$(date +%s%N)
+        ms=$(( (t1 - t0) / 1000000 ))
+        [ "$ms" -lt 2000 ] || { echo "the held lock took $ms ms ($arg) (11a)" >&2; exit 1; }
+        [ ! -s "$LOCK_T/okerr" ] || { echo "the held lock logged ($arg): $(cat "$LOCK_T/okerr") (11a)" >&2; exit 1; }
+        [ -e "$LOCK_T/locked" ] || { echo "the scootlock locker returned before the lock was held ($arg) (11a)" >&2; exit 1; }
+        kill -0 "$(cat "$LOCK_T/pid")" || { echo "scootlock did not outlive the locker script ($arg) (11a)" >&2; exit 1; }
+        kill "$(cat "$LOCK_T/pid")"
+      done
       rm -f "$LOCK_T/locked"
       status=0
       LOCK_T_MODE=busy ${idleScootlockRunLocker} || status=$?
       [ "$status" = 3 ] || { echo "the scootlock locker hid scootlock's exit 3 (got $status) (11a)" >&2; exit 1; }
       start=$(date +%s)
-      LOCK_T_MODE=hang ${idleScootlockRunLocker} 2>"$LOCK_T/err"
+      status=0
+      LOCK_T_MODE=hang ${idleScootlockRunLocker} 2>"$LOCK_T/err" || status=$?
       end=$(date +%s)
+      [ "$status" != 0 ] || { echo "the bound returned 0 (11a)" >&2; exit 1; }
       grep -q "not locked after 5 s" "$LOCK_T/err" || { echo "no give-up message (11a): $(cat "$LOCK_T/err")" >&2; exit 1; }
+      [ $((end - start)) -ge 4 ] || { echo "the bound came early: $((end - start)) s (11a)" >&2; exit 1; }
       [ $((end - start)) -le 20 ] || { echo "the bound did not hold: $((end - start)) s (11a)" >&2; exit 1; }
       kill "$(cat "$LOCK_T/pid")"
     )
