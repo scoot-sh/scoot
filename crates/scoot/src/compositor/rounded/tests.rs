@@ -48,6 +48,7 @@ mod annulus;
 mod committed;
 mod csd;
 mod damage;
+mod glow;
 mod inactive_width;
 mod margin;
 

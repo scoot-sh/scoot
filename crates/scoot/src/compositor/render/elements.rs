@@ -1164,3 +1164,6 @@ fn layer_elements<R>(
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
