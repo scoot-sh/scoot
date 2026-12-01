@@ -42,6 +42,13 @@ From `dev/design/art-research/research-nature.md` on `research/art-concepts`, on
 - Dune sea's wavelength of 5× amp sits exactly at the symmetric limit for crest 0.85 (`slipShare`): raise wavelength to about 11.5 or more.
 - No test pins the height-fog formula against an independent numeric integral; add 2–3 points.
 - The `warp` program uses two arbitrary offsets from IQ's warp article. They are not a license concern, but swapping in scoot-chosen offsets would remove the last fingerprint; that change needs a re-bake of silk.
+- From #1034's merge-train re-review (merged as `dfb15ece`), nits:
+  - Every shader job now carries `sun` and `horizon` (`lab/src/wallpaper/gl/prims.ts`, lines 293-294), and so does its bitmap key, even for programs that read neither. Moving the sun in the live lab redraws warp and contours bitmaps for nothing (a **daily-drive** cost in the lab, not in scoot). Add them only for programs that read them, the way rain's params are added (line 290), and pin that a warp job's key ignores the sun.
+  - `discRect` (`lab/src/wallpaper/gl/jobs.ts`, lines 144-157) scales y by the x factor (`k = job.w / job.W`), while the shader uses `uKy = job.h / job.H` (`gl/draw.ts`, line 179). Harmless at 16:9, where the two agree; at another aspect the grooves scissor can clip the disc or over-draw. Use a separate y factor and test at 16:10 or 21:9.
+  - The `MAX_MB` comment in `lab/scripts/bake.cjs` (lines 214-219) says "an 8K GL bake is refused". An 8K scene whose shader layers run at `resolution` 0.5 or 0.25 passes, correctly. Say that only a full-resolution 8K GL bake is refused.
+- From #1051's merge-train re-review (the sea; queued, reviewed head `d9001037`), nits:
+  - `lab/src/wallpaper/gl/draw.ts` lines 217-220 on that head fall back to `job.glint ?? 0` and `job.haze ?? 0`, but the schema defaults are 0.7 and 0.5. No current path reaches the fallback (the sea's jobs always carry both). Use the defaults, or drop the fallback where the type guarantees the field.
+  - No test asserts the schema's `only: {program: sea}` condition on `swell`, `glint`, `shininess` and `haze` directly (that the four are accepted for sea and absent from every other program's jobs). Add one beside `sea.test.ts`.
 
 ## Not in this ticket
 

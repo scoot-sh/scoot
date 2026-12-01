@@ -12,8 +12,8 @@ section of `dev/handoff/2026-11-29-design-push.md`.
   already has lit windows (a 240x120 px glow gradient); nothing else does.
 - Layers are SVG strings built from `rng(seed)` in JS, costed by
   `cost.ts` (elements at 1/30000 of a blur pass each, edges by scanline
-  crossings, gradients at 0.14 per canvas). Two GL layers per scene at most
-  (`shader`, `terrain3d`), on three.js 0.187 with `RawShaderMaterial` and
+  crossings, gradients at 0.14 per canvas). Three GL layers per scene at most
+  (`LIMITS.gl`, two before #1034; `shader`, `terrain3d`), on three.js 0.187 with `RawShaderMaterial` and
   GLSL ES 3.00, one shared renderer, no clock and no `Math.random`.
 - Ground-following works through `on: land` and `line` (stand on the nth
   ridgeline of an earlier `ridges`/`lowpoly`/`dunes`), and `water` mirrors
@@ -317,7 +317,7 @@ estimate from `blocks` and `towerMax`, fitted by `raster-fuzz.cjs` like
 terrain. Interior mapping roughly doubles per-pixel shading on the facades it
 covers; keep it to a near-distance cutoff. Determinism: integer hashes only,
 no `sin` hash; instance data built in JS from `rng(seed)`; fixed MSAA
-(already the renderer's rule). Uses one of the two GL slots.
+(already the renderer's rule). Uses one of the three GL slots.
 
 **Sources.** https://threejs.org/docs/pages/InstancedMesh.html,
 https://app.unpkg.com/three@0.186.1/files/examples/jsm/generators/city/SkyscraperGenerator.js,
