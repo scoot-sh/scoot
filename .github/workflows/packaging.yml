@@ -20,18 +20,12 @@
 name: packaging (vendor + licenses + advisories)
 
 on:
+  # No workflow-level path filter on pull_request or merge_group: a
+  # workflow that never starts leaves a required check (`packaging-ok`)
+  # waiting forever. The `changes` job below applies the same path list
+  # per job instead, and keep it in step with the push filter.
   pull_request:
-    paths:
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'crates/**/Cargo.toml'
-      - 'crates/*/fuzz/Cargo.lock'
-      - 'deny.toml'
-      - 'scripts/vendor-release.sh'
-      - 'nix/dev-shell.nix'
-      - 'flake.lock'
-      - 'flake.nix'
-      - '.github/workflows/packaging.yml'
+  merge_group:
   push:
     branches: [main]
     paths:
@@ -61,6 +55,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Whether this change touches dependency policy at all. Fail-open: the
+  # output starts `true` and only a successful diff lowers it, so a failed
+  # classification runs every gate. Push, schedule and dispatch always run.
+  changes:
+    name: Dependency paths changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      deps: ${{ steps.classify.outputs.deps }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: Classify the change
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+          MQ_BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          deps=true
+          base=
+          if [ "$EVENT" = pull_request ]; then
+            base=HEAD^1
+          elif [ "$EVENT" = merge_group ] && [ -n "$MQ_BASE" ] && git fetch --no-tags --depth=1 origin "$MQ_BASE"; then
+            base=$MQ_BASE
+          fi
+          if [ -n "$base" ] && changed=$(git diff --name-only --no-renames "$base" HEAD) && [ -n "$changed" ]; then
+            deps=false
+            while IFS= read -r path; do
+              case "$path" in
+                Cargo.toml|Cargo.lock|crates/*Cargo.toml|crates/*/fuzz/Cargo.lock|deny.toml|scripts/vendor-release.sh|nix/dev-shell.nix|flake.lock|flake.nix|.github/workflows/packaging.yml)
+                  deps=true ;;
+              esac
+            done <<<"$changed"
+          fi
+          echo "deps=$deps" | tee -a "$GITHUB_OUTPUT"
+
   # The release tarball path, proven the way a distro builder uses it:
   # scripts/vendor-release.sh stages `git archive HEAD` plus `cargo
   # vendor` (both scoot-sh git forks included) and, with
@@ -69,6 +100,8 @@ jobs:
   # run. The same script is what the release job will call later.
   vendor:
     name: Vendored tree builds offline
+    needs: changes
+    if: needs.changes.outputs.deps != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -109,6 +142,8 @@ jobs:
   # to deny.toml, not a quiet pass.
   licenses:
     name: License allow-list (cargo-deny)
+    needs: changes
+    if: needs.changes.outputs.deps != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -130,6 +165,8 @@ jobs:
   # rather than being re-resolved and scanned as something else.
   advisories:
     name: RustSec advisories (cargo-deny)
+    needs: changes
+    if: needs.changes.outputs.deps != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -147,3 +184,31 @@ jobs:
             echo "::endgroup::"
           done
           exit "$failed"
+
+  # The required check for dependency policy (the merge queue's ruleset
+  # requires it next to ci.yml's `ci-ok`). It always runs and passes only
+  # when the vendor and license gates passed or were skipped as unrelated.
+  # `advisories` is left out on purpose: a new RustSec advisory appears
+  # without any repo change and must not freeze every merge; it stays a
+  # visible red on PRs and on the weekly schedule.
+  packaging-ok:
+    name: packaging-ok
+    if: always()
+    needs:
+      - changes
+      - vendor
+      - licenses
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: The dependency gates passed or were skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for r in $RESULTS; do
+            case "$r" in
+              success|skipped) ;;
+              *) echo "::error title=packaging-ok::a dependency gate ended $r"; exit 1 ;;
+            esac
+          done

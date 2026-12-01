@@ -451,7 +451,9 @@ dependents and nothing more. **`ci-ok` is the one required check**: the last job
 it always runs, needs every other job, and fails only when one failed or was
 cancelled (skipped passes). Add every new CI job to its `needs`. The same
 workflow runs on `merge_group` for GitHub's merge queue, classified like a PR
-against the group's base. **Docs-only pushes to main (anything under `docs/` or
+against the group's base. `packaging.yml`'s **`packaging-ok`** is the second required check
+(vendored offline build and license allow-list; RustSec advisories stay
+visible but do not gate, since they move without any repo change). **Docs-only pushes to main (anything under `docs/` or
 the unpublished `dev/`, which includes the backlog claim files) start no workflow**:
 `ci.yml` and `nix-build.yml` ignore those plus any `*.md`, `release-plz.yml` ignores
 `docs/**` and `dev/**` only (a crate's `README.md` counts toward a release), and
