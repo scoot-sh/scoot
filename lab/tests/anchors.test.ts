@@ -195,6 +195,9 @@ describe("keep-clear rules", () => {
     expect(left.warnings.join(" ")).toMatch(/layers\[0\]: the sun at x 320 is 100% covered by one window/)
     expect(validateSpec(minimal([{ type: "sun", x: "focus", y: 0.4, r: 80 }])).warnings).toEqual([])
     expect(validateSpec(minimal([{ type: "sun", x: "open", y: 0.4, r: 80 }], { composition: "left" })).warnings).toEqual([])
+    // A counterweight opposite the subject is placed there on purpose.
+    expect(validateSpec(minimal([{ type: "sun", y: 0.4, r: 80 }, { type: "crescent", x: { mirror: "subject" }, y: 0.3 }])).warnings).toEqual([])
+    expect(validateSpec(minimal([{ type: "sun", y: 0.4, r: 80 }, { type: "crescent", x: 0.2, y: 0.3 }])).warnings.join(" ")).toMatch(/crescent/)
     // Only subjects warn: birds under the window are set dressing.
     expect(validateSpec(minimal([{ type: "sun", y: 0.4, r: 80 }, { type: "birds", x: 0.1, y: 0.3 }])).warnings).toEqual([])
   })

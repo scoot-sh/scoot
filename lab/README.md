@@ -315,7 +315,8 @@ params at the default 1920x1080 output and checks two things:
 - **One window (a warning).** A subject whose body the one-window layout (a
   1/2 column at the left edge) mostly covers gets a warning in
   `lab.validateWallpaper`'s `warnings`. It never refuses the spec: a
-  `"left"` composition is covered by design. `lab.critique()` still checks
+  `"left"` composition is covered by design, and a counterweight whose `x`
+  mirrors the subject is not warned about. `lab.critique()` still checks
   the rendered subjects against every layout.
 
 The top-level `keepClear` field tunes the bar rule. It is optional and left
