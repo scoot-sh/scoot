@@ -26,11 +26,12 @@ import {
   WebGLRenderer,
   type IUniform,
 } from "three"
+import { clip } from "../../clip.ts"
 import { FULLSCREEN_VERTEX, PRELUDE, PROGRAM_DEFS, programSource, type ProgramDef } from "./programs.ts"
 import { pitchFor, terrainMesh } from "./terrain.ts"
 import { HEIGHT_FOG_GLSL } from "./fog.ts"
 import { discRect, type GlJob, type ShaderJob, type TerrainJob } from "./jobs.ts"
-import { dropScene3d, drawScene3d } from "./scene3d/draw.ts"
+import { dropScene3d, drawScene3d, scene3dMaterials } from "./scene3d/draw.ts"
 
 /** The encoding of a job's bitmap: lossy WebP at this quality, alpha kept (lossless). */
 export const BITMAP_QUALITY = 0.95
@@ -62,8 +63,8 @@ function dropRenderer() {
   renderer = null
 }
 
-/** The shared renderer, made on first use; throws a sentence when the browser has no WebGL2. */
-function getRenderer(): WebGLRenderer {
+/** The shared renderer (the GL layers' and the style chain's, chain/run.ts), made on first use; throws a sentence when the browser has no WebGL2. */
+export function getRenderer(): WebGLRenderer {
   if (renderer && !lost) return renderer
   dropRenderer()
   lost = false
@@ -71,7 +72,7 @@ function getRenderer(): WebGLRenderer {
   canvas.width = 1
   canvas.height = 1
   const probe = canvas.getContext("webgl2", { alpha: true, antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: true, powerPreference: "low-power" })
-  if (!probe) throw new Error("this browser has no WebGL2 (shader, terrain3d and scene3d layers need it)")
+  if (!probe) throw new Error("this browser has no WebGL2 (shader, terrain3d and scene3d layers and style chains need it)")
   canvas.addEventListener("webglcontextlost", (e) => {
     e.preventDefault()
     lost = true
@@ -97,6 +98,31 @@ export function glAvailable(): boolean {
   } catch {
     return false
   }
+}
+
+/** What three keeps for a material once drawn: its program, and the compiler's logs when checkShaderErrors is on (the default). */
+interface DrawnProgram {
+  program?: WebGLProgram
+  diagnostics?: { programLog?: string; vertexShader?: { log?: string }; fragmentShader?: { log?: string } }
+}
+
+/**
+ * Why a material's program failed to compile or link (the log's first error
+ * line), or null when it linked. Call it after the material's first draw:
+ * three compiles a program there, and a program that fails draws nothing
+ * without throwing. Throws when the context was lost.
+ */
+export function programError(r: WebGLRenderer, m: RawShaderMaterial): string | null {
+  const gl = r.getContext()
+  if (gl.isContextLost()) throw new Error("the WebGL context was lost while compiling")
+  const drawn = (r.properties.get(m) as { currentProgram?: DrawnProgram } | undefined)?.currentProgram
+  if (!drawn?.program) return "it was not compiled"
+  if (gl.getProgramParameter(drawn.program, gl.LINK_STATUS) === true) return null
+  const d = drawn.diagnostics
+  const log = [d?.fragmentShader?.log, d?.vertexShader?.log, d?.programLog].find((l) => !!l) ?? ""
+  const lines = log.split("\n").map((l) => l.trim())
+  const line = lines.find((l) => /error/i.test(l)) ?? lines.find((l) => l) ?? "no log"
+  return clip(line, 160)
 }
 
 const rgb = (hex: string): [number, number, number] => {
@@ -572,6 +598,33 @@ export function drawJobSync(job: GlJob, fixture?: ProgramDef): { canvas: HTMLCan
   if (!warmed.has(variant)) {
     const t = performance.now()
     drawAt(r, warmup(job), source)
+    // A program that failed to compile draws nothing and throws nothing: drop it (the next draw retries) and say so.
+    // Each cache's own key: shaderMaterials by source, terrainMaterials by terrainVariant, scene3d's pair as one.
+    if (job.kind === "shader") {
+      const m = shaderMaterials.get(source)
+      const why = m ? programError(r, m) : null
+      if (why) {
+        m!.dispose()
+        shaderMaterials.delete(source)
+        throw new Error(`the ${job.program} shader program did not compile: ${why}`)
+      }
+    } else if (job.kind === "terrain3d") {
+      const key = terrainVariant(job)
+      const m = terrainMaterials.get(key)
+      const why = m ? programError(r, m) : null
+      if (why) {
+        m!.dispose()
+        terrainMaterials.delete(key)
+        throw new Error(`the terrain3d program did not compile: ${why}`)
+      }
+    } else {
+      let why: string | null = null
+      for (const m of scene3dMaterials()) why ??= programError(r, m)
+      if (why) {
+        dropScene3d()
+        throw new Error(`the scene3d program did not compile: ${why}`)
+      }
+    }
     compileMs = performance.now() - t
     warmed.add(variant)
   }

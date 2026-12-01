@@ -51,6 +51,11 @@ export function dropScene3d() {
   shadowTarget = null
 }
 
+/** The pass's materials built so far (for the compile check after a warm-up draw). */
+export function scene3dMaterials(): RawShaderMaterial[] {
+  return [colorMaterial, depthMaterial].filter((m): m is RawShaderMaterial => m !== null)
+}
+
 const UNIFORMS = [
   "uSeed",
   "uView",

@@ -1,10 +1,10 @@
 // Shared by the scripts that bake scenes in headless Chromium
-// (wallpapers.cjs, gl-determinism.cjs and verify-bakes.cjs): launching the
-// browser the way every baked WebP is made and fingerprinting it, drawing a
-// scene's WebGL layers in the page (hashing each layer's raw RGBA),
-// rasterizing the SVG with its grain, and bounding each job: a wall clock
-// (--max-ms) that kills the browser, and a buffer budget (--max-mb) checked
-// before anything draws.
+// (wallpapers.cjs, gl-determinism.cjs, verify-bakes.cjs and style-check.cjs):
+// launching the browser the way every baked WebP is made and fingerprinting
+// it, drawing a scene's WebGL layers in the page (hashing each layer's raw
+// RGBA), rasterizing the SVG, then its style chain, then its grain, and
+// bounding each job: a wall clock (--max-ms) that kills the browser, and a
+// buffer budget (--max-mb) checked before anything draws.
 
 const crypto = require("node:crypto")
 const fs = require("node:fs")
@@ -34,20 +34,27 @@ function playwright() {
 
 const sha256 = (buf) => crypto.createHash("sha256").update(buf).digest("hex")
 
-let bundled = null
+/** The bundle's default entry: the GL layers' renderer and the style chain's runner. */
+const PAGE_ENTRY = path.join(LAB, "src", "wallpaper", "chain", "page.ts")
 
-/** The GL renderer as one script for the page (window.scootGl), built by vite in memory once per run. */
-function glBundle() {
-  bundled ??= buildGlBundle()
-  return bundled
+const bundled = new Map()
+
+/**
+ * The GL renderer and the style runner as one script for the page
+ * (window.scootGl), built by vite in memory once per entry per run. `entry`
+ * swaps the entry (the style checks bundle their fixture stages with it).
+ */
+function glBundle(entry = PAGE_ENTRY) {
+  if (!bundled.has(entry)) bundled.set(entry, buildGlBundle(entry))
+  return bundled.get(entry)
 }
 
-async function buildGlBundle() {
+async function buildGlBundle(entry) {
   const { build } = await import("vite")
   const out = await build({
     configFile: false,
     logLevel: "silent",
-    build: { write: false, minify: false, lib: { entry: path.join(LAB, "src", "wallpaper", "gl", "draw.ts"), formats: ["iife"], name: "scootGl", fileName: () => "gl.js" } },
+    build: { write: false, minify: false, lib: { entry, formats: ["iife"], name: "scootGl", fileName: () => "gl.js" } },
   })
   const chunks = (Array.isArray(out) ? out : [out]).flatMap((o) => o.output)
   const code = chunks.find((c) => c.type === "chunk")?.code
@@ -93,11 +100,12 @@ function codeHash(text) {
 }
 
 /**
- * A hash of the GL renderer as the page runs it: the vite bundle of
- * src/wallpaper/gl/draw.ts with everything it imports (inside gl/ or not)
- * and three.js inlined, as code (codeHash: comments, the bundler's path
- * annotations and whitespace left out). A GL layer's pixels can change only
- * if this does (or the environment does).
+ * A hash of the GL renderer and the style chain's runner as the page runs
+ * them: the vite bundle of src/wallpaper/chain/page.ts (gl/draw.ts and
+ * chain/run.ts) with everything they import and three.js inlined, as code
+ * (codeHash: comments, the bundler's path annotations and whitespace left
+ * out). A GL layer's or a chain's pixels can change only if this does (or
+ * the environment does).
  */
 async function glSourceHash() {
   return codeHash(await glBundle())
@@ -346,11 +354,11 @@ async function renderWithGl(ctx, spec, palette, size) {
   if (estimateMb > maxMb)
     throw new Error(`its buffers at ${size.w}x${size.h} come to about ${Math.round(estimateMb)} MB (${r.gl.jobs.length} GL layer(s)), over --max-mb ${maxMb}: refusing to bake`)
   const glLayers = []
+  if ((r.gl.jobs.length || r.style) && !ctx.glLoaded) {
+    await ctx.page.addScriptTag({ content: await glBundle() })
+    ctx.glLoaded = true
+  }
   if (r.gl.jobs.length) {
-    if (!ctx.glLoaded) {
-      await ctx.page.addScriptTag({ content: await glBundle() })
-      ctx.glLoaded = true
-    }
     const bitmaps = new Map()
     for (const job of r.gl.jobs) {
       const { url, rgba } = await drawHashed(ctx.page, job)
@@ -384,7 +392,7 @@ async function bakeJob(ctx, label, spec, palette, size) {
     }
     if (r.errors.length) throw new Error(`${label}: ${r.errors.join("; ")}`)
     const drawn = await heapMb(ctx)
-    const buf = await rasterize(ctx.page, r.svg, size.w, size.h, r.grain)
+    const buf = await rasterize(ctx.page, r.svg, size.w, size.h, r.grain, undefined, r.style)
     const rastered = await heapMb(ctx)
     const peaks = [drawn, rastered].filter((v) => v !== null)
     const memory = { estimateMb: Math.round(r.estimateMb), jsHeapPeakMb: peaks.length ? Number(Math.max(...peaks).toFixed(1)) : null }
@@ -392,10 +400,14 @@ async function bakeJob(ctx, label, spec, palette, size) {
   })
 }
 
-/** Rasterize an SVG in the page at w x h with the grain baked in: the WebP bytes. */
-async function rasterize(page, svg, w, h, grain, quality = QUALITY) {
+/**
+ * Rasterize an SVG in the page at w x h, run its style chain (a render's
+ * `style`, or null; it needs the bundle in the page, which renderWithGl
+ * loads), and bake the grain in: the WebP bytes.
+ */
+async function rasterize(page, svg, w, h, grain, quality = QUALITY, style = null) {
   const dataUrl = await page.evaluate(
-    async ({ text, w, h, q, amp }) => {
+    async ({ text, w, h, q, amp, style }) => {
       const img = new Image()
       img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(text)
       await img.decode()
@@ -404,6 +416,7 @@ async function rasterize(page, svg, w, h, grain, quality = QUALITY) {
       c.height = h
       const ctx = c.getContext("2d")
       ctx.drawImage(img, 0, 0, w, h)
+      if (style) window.scootGl.styleCanvas(c, style)
       // The grain loop of src/wallpaper/grain.ts (addGrainPixels), inlined
       // because it runs inside the page; keep the two identical.
       if (amp > 0) {
@@ -421,7 +434,7 @@ async function rasterize(page, svg, w, h, grain, quality = QUALITY) {
       }
       return c.toDataURL("image/webp", q)
     },
-    { text: svg, w, h, q: quality, amp: grain * 100 },
+    { text: svg, w, h, q: quality, amp: grain * 100, style },
   )
   return Buffer.from(dataUrl.split(",")[1], "base64")
 }
@@ -464,7 +477,11 @@ function svgHash(ctx, spec, palette, size) {
   const { renderSpec, defaultGeometry, jobKey } = ctx
   const r = renderSpec(spec, palette, defaultGeometry(1920, 1080), size, undefined, (job) => `gl:${jobKey(job)}`)
   if (r.errors.length) throw new Error(`the scene failed to render: ${r.errors.join("; ")}`)
-  return { hash: sha256(`${r.grain}\n${r.svg}`).slice(0, 16), gl: r.gl.jobs.length > 0 }
+  // A styled scene's chain job (its stages, params, uniforms) joins the hash,
+  // and its runner (inside the page bundle) is fingerprinted with `gl`; a
+  // scene without a chain hashes as before.
+  const chain = r.style ? `\n${JSON.stringify(r.style)}` : ""
+  return { hash: sha256(`${r.grain}\n${r.svg}${chain}`).slice(0, 16), gl: r.gl.jobs.length > 0 || r.style != null }
 }
 
 /** A hash of the page code that turns the SVG into the WebP (rasterize and its grain loop, as code: codeHash) and the quality. */
@@ -474,8 +491,8 @@ function rasterHash(source = rasterize.toString()) {
 
 /**
  * The source fingerprint of a bake: what our code made of the scene. `gl`
- * and `three` are set only for a scene with a GL layer (they cannot change
- * another scene's pixels).
+ * and `three` are set only for a scene with a GL layer or a style chain (they
+ * cannot change another scene's pixels).
  */
 async function sourceOf(ctx, spec, palette, size) {
   const svg = svgHash(ctx, spec, palette, size)

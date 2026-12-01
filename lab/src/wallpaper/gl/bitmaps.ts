@@ -17,7 +17,7 @@ import { jobKey, type GlJob, type GlSource } from "./jobs.ts"
 export type GlDrawer = (job: GlJob) => Promise<{ url: string; ms: number }>
 
 /** The sentence a scene gets when the browser has no WebGL2. */
-export const NO_WEBGL = "this scene has a shader, terrain3d or scene3d layer, which needs WebGL2, and this browser has none (or it is turned off); the shipped wallpapers are WebP files and still show"
+export const NO_WEBGL = "this scene has a shader, terrain3d or scene3d layer or a style chain, which needs WebGL2, and this browser has none (or it is turned off); the shipped wallpapers are WebP files and still show"
 
 const BITMAPS_MAX = 12
 /**

@@ -9,6 +9,8 @@ import { resolveColor, type ColorRef, type WallPalette } from "./palette.ts"
 import type { SceneComposition, SceneSpec } from "./spec.ts"
 import { document, makeCtx, type Composition, type Pt } from "./svg.ts"
 import type { GlJob, GlSource } from "./gl/jobs.ts"
+import { styleJob } from "./chain/job.ts"
+import type { StyleJob } from "./chain/types.ts"
 import { OBSERVATORY_SCALE } from "./places/observatory.ts"
 import { skylineSubject } from "./places/skyline.ts"
 
@@ -111,6 +113,11 @@ export interface Rendered {
    * exist. Never an error; a scene with pending layers is not final.
    */
   gl: { jobs: GlJob[]; pending: number[] }
+  /**
+   * The style chain to run over the raster before the grain (chain/run.ts),
+   * or null for none. The SVG never includes it.
+   */
+  style: StyleJob | null
 }
 
 /**
@@ -248,11 +255,18 @@ export function renderSpec(
         break
       }
     }
-    return { svg: document(c, outputs.join(""), w, h), grain: spec.grain, subjects, errors, palette, comp, gl: { jobs, pending } }
+    let style: StyleJob | null = null
+    if (spec.style?.length)
+      try {
+        style = styleJob(spec.style, { color, x: (v) => pos(v, "x"), y: (v) => pos(v, "y"), W: comp.W, H: comp.H, bar: comp.barBottom, w, h, seed: spec.seed })
+      } catch (e) {
+        errors.push(`style: ${(e as Error)?.message ?? String(e)}`)
+      }
+    return { svg: document(c, outputs.join(""), w, h), grain: spec.grain, subjects, errors, palette, comp, gl: { jobs, pending }, style }
   } catch (e) {
     // Out of memory joining, or anything else: an empty picture and the reason.
     errors.push(`render: ${(e as Error)?.message ?? String(e)}`)
-    return { svg: document({ ...c, defs: [] }, "", w, h), grain: spec.grain, subjects: [], errors, palette, comp, gl: { jobs, pending } }
+    return { svg: document({ ...c, defs: [] }, "", w, h), grain: spec.grain, subjects: [], errors, palette, comp, gl: { jobs, pending }, style: null }
   }
 }
 

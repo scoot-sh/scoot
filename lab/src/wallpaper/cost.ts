@@ -84,6 +84,19 @@ export const COST = {
   outlineWeight: 0.4,
   /** One stroke along a line across the canvas (a linework line or hatch), per px of its width: stroking a long polyline is costlier than its coverage. */
   stroke: 0.0016,
+  /**
+   * A style chain's fixed part (chain/plan.ts): reading the canvas,
+   * uploading it, reading the result back and writing the canvas.
+   */
+  styleBase: 0.45,
+  /**
+   * One texture tap (or its ALU equivalent) per pixel over the whole canvas,
+   * in a style pass; each pass also counts PASS_TAPS (2) for its draw and
+   * its writes.
+   */
+  styleTap: 0.07,
+  /** The G-buffer: the scene drawn again in ID mode. Provisional until the G-buffer lands and is measured. */
+  gbuffer: 0.5,
   /** A scene3d layer's shaded raster over the whole canvas (key light, shadow taps, window fill, surfaces). */
   scene3dPixel: 2.2,
   /** A scene3d layer's shadow pass: a 2048 depth map from the key light, fixed. */

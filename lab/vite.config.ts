@@ -55,6 +55,11 @@ for (const f of [
     .filter((f) => f.endsWith(".ts"))
     .sort()
     .map((f) => `wallpaper/gl/scene3d/${f}`),
+  // The style chain: its runner, planner and every stage's GLSL.
+  ...readdirSync(fileURLToPath(new URL("./src/wallpaper/chain", import.meta.url)), { recursive: true, encoding: "utf8" })
+    .filter((f) => f.endsWith(".ts"))
+    .sort()
+    .map((f) => `wallpaper/chain/${f}`),
 ])
   renderer.update(readFileSync(fileURLToPath(new URL(`./src/${f}`, import.meta.url))))
 // three.js draws the shader, terrain3d and scene3d layers: a new version can change their pixels.
