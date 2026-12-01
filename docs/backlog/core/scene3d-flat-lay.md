@@ -16,7 +16,7 @@ Scene 3 of `dev/design/art-research/research-music-lofi.md`: a straight-down ort
 
 ## What to do
 
-- The `scene3d` layer (#1047) already has `camera.kind: "ortho"`, and the `records` fan mode, `cassette`, `headphones` and `mug` props (#1062). What remains is mostly content: a `flat-lay.scene.json` with no window set, a table filling the frame, high shadow softness, and `bands 3`.
+- The `scene3d` layer (#1047, merged) already has `camera.kind: "ortho"`, and the `records` fan mode, `cassette`, `headphones` and `mug` props (#1062, merged). What remains is mostly content: a `flat-lay.scene.json` with no window set, a table filling the frame, high shadow softness, and `bands 3`.
 - Keep the top edge plain table for the bar band.
 - Check it under linen, matte ink and graphite; it is a candidate for Linen.
 - Contact AO and long shadows are what keep it from reading as clip-art.

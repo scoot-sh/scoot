@@ -8,7 +8,7 @@ blocked: null
 
 # scene3d follow-ups from review: scatter, glass kinds, rain coverage, budget headroom
 
-Filed 2026-12-01. Serves **daily-drive**. Collected from the reviews of #1047 and #1062.
+Filed 2026-12-01. Serves **daily-drive**. Collected from the reviews of #1047 and #1062 (both merged).
 
 ## The gap
 

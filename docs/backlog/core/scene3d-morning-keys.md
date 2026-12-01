@@ -21,4 +21,4 @@ Scene 4 of `research-music-lofi.md`: a low view along a synth or piano keyboard,
 - `set.window.blinds {slats, tilt}`, drawn through the shadow pass.
 - The scene, with the shadow map fitted to the keyboard's bounds.
 - Candidate looks: Sumi, Frostline, Linen.
-- The scene3d layer is #1047 (`claude/art-scene3d`).
+- The scene3d layer is on main (#1047).
