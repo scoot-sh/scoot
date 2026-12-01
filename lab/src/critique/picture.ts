@@ -82,11 +82,13 @@ export function sourceOf(t: Theme): Source {
   return { kind: "color", color: wp.color ?? t.comp.background }
 }
 
-/** The frame a wallpaper is judged against: the output, the bar band, the default layouts, the third, the subjects (output px), the palette roles. */
+/** The frame a wallpaper is judged against: the output, the bar band, the default layouts, the third, the subjects (output px), the look's palette roles (unpinned). */
 export function frameOf(t: Theme, rendered: Rendered | null, spec: SceneSpec | null, stage: Stage = stageOf(t), layouts: readonly DefaultLayout[] = layoutsOf(stage)): Frame {
   const out = stage.out
   const k = rendered ? out.w / rendered.comp.W : 1
-  const palette = rendered?.palette ?? wallPaletteOf(t)
+  // The look's own roles, without the spec's pins: a pinned role is a color
+  // the look did not choose, so it counts as drift.
+  const palette = wallPaletteOf(t)
   const composition = spec?.composition ?? "right"
   return {
     out: { w: out.w, h: out.h },
