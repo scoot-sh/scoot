@@ -29,3 +29,14 @@ draws scootbg's buffer fixed. Gap `wallpaper-parallax` in
 ## Not in this ticket
 
 Per-workspace wallpapers, wallpaper transitions.
+
+## Status (2026-12-01)
+
+Not started: dropped from the 2026-12-01 polish push by its 05:45 UTC
+deadline. No branch. Open design question to settle first: the lab pans by
+`view × factor` over a picture widened by `overflow × factor`, which
+changes width with every column opened; natively that means re-rendering
+scootbg's buffer on column changes. A fixed headroom (scootbg renders the
+wallpaper `1 + m` wide once, the compositor maps the strip's scroll
+fraction onto it by an integer offset) costs nothing per column change;
+pick one, then make the lab match. Color wallpapers need no headroom.

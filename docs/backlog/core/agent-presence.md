@@ -31,3 +31,14 @@ Gap `agent-presence` in `lab/src/fidelity.ts`.
 ## Not in this ticket
 
 Permission prompts or gating of agent input.
+
+## Status (2026-12-01)
+
+Not started: dropped from the 2026-12-01 polish push by its 05:45 UTC
+deadline, since it spans scoot (agent cursor and ring elements), scoot-ipc
+(presence and status requests), scootctl and scootbar (the chip) and could
+not be reviewed and merged in time. No branch. Next: design the IPC shape
+first (who is an agent: a `scoot msg agent begin/status/end` session vs.
+any input-injecting connection), then the compositor elements reusing the
+ring strips and, once it lands, the ring-glow tables (`ring-glow`), then
+the bar chip.
