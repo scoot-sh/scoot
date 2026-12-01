@@ -1,6 +1,6 @@
 [package]
 name = "scootbg-mem"
-description = "The only unsafe code in scootbg and scootbar: an allocator, wl_shm buffers and a read-only file mapping"
+description = "The audited unsafe code of the scoot shell apps: an allocator, wl_shm buffers, a read-only file mapping and (behind features) a volatile wipe and a locked, never-dumped region for secrets"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,6 +16,23 @@ publish = false
 # docs/scootbg/backlog/resolved/dependencies-done.md (§6b, §9, §11).
 [dependencies]
 rustix = { version = "1", default-features = false, features = ["std", "mm", "fs"] }
+
+# Both off by default, so scootbg's and scootbar's release binaries build
+# exactly what they did before: neither links code it does not use.
+[features]
+# `wipe`: zero a byte slice with volatile stores the optimizer cannot drop
+# (what a secret's buffer is cleared with). scootui's `entry` enables it.
+wipe = []
+# `locked`: `LockedRegion`, a small anonymous mapping that is `mlock`ed and
+# `MADV_DONTDUMP`, wiped and unmapped on drop, for a password and the
+# frame built from it (scootgreet, a lock screen). `param` for the page
+# size, which is 16 KiB on Asahi.
+locked = ["wipe", "rustix/param"]
+
+[dev-dependencies]
+# `locked`'s degrade test drops `CAP_IPC_LOCK` and lowers
+# `RLIMIT_MEMLOCK` to 0 in a child process. Test-only.
+rustix = { version = "1", default-features = false, features = ["process", "thread"] }
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

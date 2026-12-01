@@ -51,6 +51,10 @@ and IME handling. Nothing here starts until those exist.
 - Security review before it becomes a default: no secrets in logs, input
   never reaches another client, and every failure fails closed (a crash
   leaves the session locked).
+- Both apps set `PR_SET_DUMPABLE` to 0 at start (rustix's safe
+  `set_dumpable_behavior`), as scootlaunch's `--password` does: release
+  builds abort on a panic without wiping the entry, so this is what keeps a
+  crash from leaving the password in a core dump or readable by the same uid.
 
 ## Progress (2026-12-01, scootlock session)
 

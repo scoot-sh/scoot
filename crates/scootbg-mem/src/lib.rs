@@ -13,6 +13,13 @@
 //! - [`file`]: a file mapped read-only for the process's life, only where
 //!   it is a root-owned, unwritable file on a read-only mount (scootbar's font;
 //!   scootbg does not use it).
+//! - `wipe` (feature `wipe`): zeroing a secret's bytes with volatile
+//!   stores the optimizer cannot remove;
+//! - `locked` (feature `locked`): [`LockedRegion`](locked::LockedRegion),
+//!   a small mapping that is `mlock`ed and `MADV_DONTDUMP`, wiped and
+//!   unmapped on drop, for a password and the frame built from it
+//!   (scootgreet, a lock screen). Both features are off by default, so
+//!   scootbg and scootbar do not build them.
 //! - [`count`]: a counting global allocator for tests that pin an
 //!   allocation-free path (scootbar's warm tick), forwarding everything to
 //!   the system allocator, and able to refuse blocks past a size, for tests
@@ -40,10 +47,18 @@ compile_error!(
 pub mod alloc;
 pub mod count;
 pub mod file;
+#[cfg(feature = "locked")]
+pub mod locked;
 pub mod shm;
+#[cfg(feature = "wipe")]
+pub mod wipe;
 pub mod zeroed;
 
 pub use alloc::LargeAlloc;
 pub use count::{CountingAlloc, count_allocations, refuse_from};
+#[cfg(feature = "locked")]
+pub use locked::{LockedRegion, Protection};
 pub use shm::{ShmBuffer, ShmError};
+#[cfg(feature = "wipe")]
+pub use wipe::wipe;
 pub use zeroed::zeroed_bytes;

@@ -15,8 +15,10 @@
 //!   [`Theme::match_on_selection`] (legible `hover` when it contrasts
 //!   with the fill, else the inverted chip, else black or white).
 
-use super::line::{Entry, MASK_CHAR, PasswordEntry};
+use super::line::{Entry, MASK_CHAR};
 use super::list::{List, Selector};
+use super::password::PasswordEntry;
+use super::secret::SecretStore;
 use crate::color::Color;
 use crate::paint::{Canvas, Span};
 use crate::region::Rect;
@@ -146,11 +148,11 @@ pub fn paint_entry(
 /// per character (never the text), the caret when focused, and the
 /// focus ring when focused. The mask is drawn character by character
 /// from a one-byte literal, so no mask-sized string is ever built.
-pub fn paint_password(
+pub fn paint_password<S: SecretStore>(
     canvas: &mut Canvas<'_>,
     text: &mut Text,
     theme: &Theme,
-    entry: &PasswordEntry<'_>,
+    entry: &PasswordEntry<S>,
     geo: &Geometry,
     focused: bool,
 ) {

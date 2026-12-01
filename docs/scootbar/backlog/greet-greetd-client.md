@@ -38,10 +38,11 @@ supervisor that keeps a graphical greeter from stranding a login, and the secret
 - **A hung cage is not caught.** The heartbeat proves scootgreet alive, not cage drawing; this is
   documented as accepted.
 - **The secret path**:
-  - a locked, zeroized two-page region: a new type in `scootbg-mem`, behind a `locked` feature
-    off by default so scootbg's release-gated binary never builds it, with the crate's
-    description updated (rustix's `mlock` is `unsafe`, `src/mm/mmap.rs:312` in 1.1.5; never
-    `mlockall`);
+  - two locked, zeroized regions, one per buffer (the entry's and the frame's): adopt
+    scootui's `SecretBuf::locked` (feature `locked-secret`, #1040), which is a
+    `scootbg_mem::LockedRegion` behind the off-by-default `locked` feature (`mlock`,
+    `MADV_DONTDUMP`, `MADV_WIPEONFORK`, never `mlockall`), and log
+    `SecretBuf::protection()` once when it is not complete;
   - a hand-built `post_auth_message_response` frame;
   - `set_dumpable_behavior` (safe, `prctl.rs:140`).
 

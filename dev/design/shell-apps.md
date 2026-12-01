@@ -171,8 +171,9 @@ own layer surface), the pointer bindings and actions.
 
 `scootbg-mem` stays the one crate with `unsafe` code. `scootui-surfaces-on-demand` adds
 the memfd name parameter that extract-scootui asks for (today every buffer is named
-`scootbg-wallpaper`, `crates/scootbg-mem/src/shm.rs:173`), and scootgreet adds a locked,
-zeroized page type there ([scootgreet.md](scootgreet.md#security-model)).
+`scootbg-wallpaper`, `crates/scootbg-mem/src/shm.rs:173`). The locked, zeroized page type
+scootgreet needs is there, `LockedRegion` behind the off-by-default `locked` feature, with the
+volatile `wipe` behind `wipe` ([scootgreet.md](scootgreet.md#security-model)).
 
 ### `scoot-rt` (library, `crates/scoot-rt`): the leaf both depend on
 
@@ -317,13 +318,32 @@ scootgreet:
   and selection limited to select-all plus delete.
 - Editing keys: Left/Right, Home/End, Ctrl+Left/Right word moves, BackSpace, Delete,
   Ctrl+W, Ctrl+U, Ctrl+A select-all. Clipboard paste (`wl_data_device`) in the
-  launcher only. It is never offered on a password field, which also refuses copy.
+  launcher, and on a password field only when its caller builds it with
+  `PastePolicy::Allow` (a lock screen, for a password manager); the default refuses. A
+  password paste is validated as UTF-8, keeps its first line only (a password manager may
+  paste the password, a newline, then notes; the newline never submits; LF, CR, CRLF, NEL,
+  U+2028 and U+2029 all end the line), is stripped of
+  other control characters and is cut at capacity. A password field always refuses copy, and
+  has no undo. It has no word moves either: Ctrl+Left and Ctrl+Right go to the start and the
+  end, and Ctrl+W deletes to the start, as GTK's and Qt's password fields do, since stopping
+  at spaces would show where the words are.
+- **A crash with a secret held**: release builds use `panic = "abort"`, so no drop runs and
+  the entry is not wiped. Every app that holds a secret therefore must set
+  `PR_SET_DUMPABLE` to 0 at start, with rustix's safe `set_dumpable_behavior`
+  (scootlaunch's `--password` does; scootgreet and the lock screen must): no core dump,
+  and no `ptrace` or `/proc/PID/mem` read by another process of the same uid. The kernel
+  zeroes the freed pages before reuse.
 - **Password mode**: draws a fixed glyph per character (or a fixed-width
   dot row that does not leak length, as an option), and keeps the buffer in a
   fixed allocation that is never resized, so no copy of the secret is left in freed heap.
-  The caller supplies that buffer: scootgreet's lives in a locked, zeroized page from
-  `scootbg-mem` ([scootgreet.md](scootgreet.md#security-model)), and scootlaunch's `--password`
-  prompt uses a `zeroize`-on-drop buffer (`zeroize` 1.9, Apache-2.0 OR MIT).
+  That buffer is a `scootui::entry::SecretBuf`, wiped with volatile stores
+  (`scootbg_mem::wipe`, not the `zeroize` crate: the same loop, in the crate already audited
+  for `unsafe`) on clear and on drop. scootgreet's is `SecretBuf::locked` (feature
+  `locked-secret`), in a locked, never-dumped page from `scootbg-mem`
+  ([scootgreet.md](scootgreet.md#security-model)); scootlaunch's `--password` prompt uses
+  the heap `SecretBuf::new`, and on Enter writes the bytes straight from the entry to
+  stdout's fd (no `String`, no `Stdout` buffer) and clears it. The fixed-width dot row is
+  not built yet.
 - Key repeat: a `timerfd` armed on press of a repeatable key and disarmed on release
   or focus loss. Rate and delay come from `repeat_info`; a rate of 0 means no repeat.
   At idle it costs zero wakeups (no timer exists).

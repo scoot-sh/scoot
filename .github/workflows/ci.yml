@@ -1628,7 +1628,12 @@ jobs:
       # scootbg itself is `#![forbid(unsafe_code)]`, which rustc enforces.
       - name: cargo clippy
         shell: nix develop --command bash -euo pipefail {0}
-        run: cargo clippy -p scootbg -p scootbg-mem --all-targets -- -D warnings
+        run: |
+          cargo clippy -p scootbg -p scootbg-mem --all-targets -- -D warnings
+          # The off-by-default secret features (scootui's password entry
+          # turns them on; scootbg never does), each with its own unsafe.
+          cargo clippy -p scootbg-mem --all-targets --features wipe -- -D warnings
+          cargo clippy -p scootbg-mem --all-targets --features locked -- -D warnings
 
       # The fuzz crate (crates/scootbg/fuzz) is its own workspace, so no
       # other step compiles it, and it builds the image modules by
@@ -1647,6 +1652,11 @@ jobs:
         run: |
           cargo nextest run -p scootbg -p scootbg-mem --no-fail-fast
           scripts/ci-cargo-test -p scootbg -p scootbg-mem
+          # The locked region against the runner's real kernel: mlock,
+          # MADV_DONTDUMP in smaps, and the degrade path in a child that
+          # may lock nothing.
+          cargo nextest run -p scootbg-mem --features locked --no-fail-fast
+          scripts/ci-cargo-test -p scootbg-mem --features locked
 
       # scootbg's rule is no C beyond what std links: no `libc` crate in its
       # normal dependency tree (rustix on its `linux_raw` backend), and no
@@ -2012,7 +2022,7 @@ jobs:
           # features, so one build covers it.
           cargo clippy -p scootui -p scoot-rt --all-targets -- -D warnings
           cargo clippy -p scootui --no-default-features --all-targets -- -D warnings
-          for feature in widgets entry icons png tray wayland control surfaces keyboard test-support; do
+          for feature in widgets entry locked-secret icons png tray wayland control surfaces keyboard test-support; do
             echo "--- scootui $feature alone"
             cargo clippy -p scootui --no-default-features --features "$feature" --all-targets -- -D warnings
           done
@@ -2130,7 +2140,7 @@ jobs:
           cargo nextest run -p scootui -p scoot-rt --no-fail-fast
           scripts/ci-cargo-test -p scootui -p scoot-rt
           cargo nextest run -p scootui --no-default-features --no-fail-fast
-          for feature in widgets entry icons png tray wayland control surfaces keyboard test-support; do
+          for feature in widgets entry locked-secret icons png tray wayland control surfaces keyboard test-support; do
             echo "--- scootui $feature alone"
             cargo nextest run -p scootui --no-default-features --features "$feature" --no-fail-fast
           done

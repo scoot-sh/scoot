@@ -40,6 +40,16 @@ All in the shared surface language (#1011, #1012, #1016), accessible
 (contrast, visible focus, reduced motion), no hot-path allocation, zero idle
 cost. Every PR touching secret handling gets a dedicated security review.
 
+## Progress
+
+- Group 1's secure core is in #1040: `scootbg-mem`'s `wipe` and `locked`
+  features (`LockedRegion`: `mlock`, `MADV_DONTDUMP`, `MADV_WIPEONFORK`,
+  degrading rather than failing), scootui's `SecretBuf` (and
+  `locked-secret`) with its protection report, and `PasswordEntry` over it
+  (paste by policy keeping the first line, no undo, no word moves, no length
+  beyond the dots, Submit/Cancel and a disabled state). The Caps Lock and
+  layout indicators come with the visual PR.
+
 ## Not in this ticket
 
 The lock and greeter apps themselves (their own tickets), greetd and PAM,
