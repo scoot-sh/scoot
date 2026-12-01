@@ -17,6 +17,68 @@ release, entries were dated.
 
 ## Unreleased
 
+## [0.8.0](https://github.com/scoot-sh/scoot/compare/v0.7.24...v0.8.0) - 2026-12-01
+
+### deps
+
+- fixed: bump rustix to 1.1.6 and xattr to 1.7.0 (RUSTSEC-2026-0486) ([#999](https://github.com/scoot-sh/scoot/pull/999))
+
+### scoot
+
+- added: anti-aliased window corners and ring arcs, corner_profile ([#998](https://github.com/scoot-sh/scoot/pull/998))
+
+### scoot,scootbar,scootnotify,scootui,scoot-ipc,scoot-look,lab,looks
+
+- added: windows on the shared surface language, one gap ([#1016](https://github.com/scoot-sh/scoot/pull/1016))
+
+### scoot-look,scootctl,lab,looks
+
+- added: photo wallpaper test set, measured contrast, --from-image fixes ([#1014](https://github.com/scoot-sh/scoot/pull/1014))
+
+### scoot-look,scootctl,scoot,scootlaunch,scootnotify,scootui,lab,nix
+
+- added: [**breaking**] ship the eight lab looks, retire the old five, make afterglow the default and the dark --from-image base ([#1001](https://github.com/scoot-sh/scoot/pull/1001))
+
+### scoot-look,scootctl,scootbg,lab
+
+- added: scoot look new --from-image builds a look from a wallpaper ([#1000](https://github.com/scoot-sh/scoot/pull/1000))
+
+### scoot-look,scootui,scootbar,scootnotify
+
+- added: state ladder, alpha hairlines and a lit top edge ([#996](https://github.com/scoot-sh/scoot/pull/996))
+
+### scoot-look,scootui,scootnotify,scootlaunch,scootbar,scoot,lab
+
+- added: one app color and one surface language ([#1011](https://github.com/scoot-sh/scoot/pull/1011))
+
+### scootbar,scoot-ipc,scoot,scoot-core,lab
+
+- added: column minimap module ([#1002](https://github.com/scoot-sh/scoot/pull/1002))
+
+### scootbar,scootnotify,scoot,scoot-ipc,scootctl,scoot-look,scootui,lab
+
+- added: unify the bar and notifications ([#1012](https://github.com/scoot-sh/scoot/pull/1012))
+
+### scootctl,scoot,scoot-core,ci,deps
+
+- fixed: dash-safe look-install watchdog, plus test and tooling follow-ups ([#1019](https://github.com/scoot-sh/scoot/pull/1019))
+
+### scootnotify,scoot-rt,scootbar,lab
+
+- added: header-first notification card ([#1006](https://github.com/scoot-sh/scoot/pull/1006))
+
+### scootnotify,scootbar,scootctl,scoot,lab
+
+- added: [**breaking**] notification center ([#1007](https://github.com/scoot-sh/scoot/pull/1007))
+
+### scootnotify,scootui,scoot,scoot-ipc,lab
+
+- added: notification thesis and the Wash card ([#1010](https://github.com/scoot-sh/scoot/pull/1010))
+
+### scootui,scootbar
+
+- added: tabular digits for the bar's numeric modules ([#995](https://github.com/scoot-sh/scoot/pull/995))
+
 ## [0.7.24](https://github.com/scoot-sh/scoot/compare/v0.7.23...v0.7.24) - 2026-11-08
 
 ### scootui,scootlaunch
