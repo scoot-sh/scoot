@@ -167,6 +167,34 @@ pub struct Layout {
 }
 
 impl Layout {
+    /// Widen the clock's box to `ink` device px, the time's measured width
+    /// in the face actually loaded (the layout's own estimate is the lab's
+    /// 0.62 em a digit, which a wider `--font` exceeds), growing away from
+    /// the text side's edge and staying on screen. The clock region and
+    /// the solver column follow, so the repaint restores everything the
+    /// time can draw.
+    pub fn fit_clock(&mut self, ink: u32) {
+        let time = &mut self.time.rect;
+        if ink <= time.w {
+            return;
+        }
+        let grow = ink - time.w;
+        match self.time.align {
+            Align::Start => time.w = ink,
+            Align::End => {
+                time.x = time.x.saturating_sub(grow);
+                time.w = ink;
+            }
+            Align::Center => {
+                time.x = time.x.saturating_sub(grow / 2);
+                time.w = ink;
+            }
+        }
+        *time = time.clip(self.width, self.height);
+        self.clock = self.clock.union(*time).clip(self.width, self.height);
+        self.column = self.column.union(*time).clip(self.width, self.height);
+    }
+
     /// Every region that ever changes after the first frame.
     pub fn dynamic(&self) -> Rect {
         let card = self.card.map(|c| c.rect).unwrap_or_default();

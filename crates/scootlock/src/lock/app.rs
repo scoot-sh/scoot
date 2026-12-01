@@ -305,7 +305,8 @@ impl App {
         if self.entry.is_empty() {
             return None;
         }
-        self.last_key.and_then(|at| at.checked_add(IDLE_CLEAR))
+        self.last_key
+            .and_then(|at| self.policy.idle_clear_at(at, IDLE_CLEAR))
     }
 
     /// Wipe a half-typed password left [`IDLE_CLEAR`] without a key: a

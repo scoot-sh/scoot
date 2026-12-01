@@ -228,6 +228,13 @@ impl LockSurface {
         // pristine strip covers where a card *could* go: the card can move
         // to this output later without a rebuild.
         self.layout = layout::layout(width, height, scale, inputs.side, true);
+        // The clock's box from the loaded face's own width (tabular
+        // digits: every time is as wide as this one).
+        if let Some(text) = inputs.text.as_deref() {
+            let run = scootui::text::Run::new(self.layout.time.em)
+                .with_digits(scootui::text::Digits::Tabular);
+            self.layout.fit_clock(text.measure_run(None, "00:00", run));
+        }
         let look = inputs.look;
         let dark = bake::is_dark(look.background);
         let scrim = bake::solve(

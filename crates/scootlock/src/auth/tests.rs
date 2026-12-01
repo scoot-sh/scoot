@@ -495,3 +495,27 @@ fn hardening_makes_the_process_undumpable_with_no_core() {
     let core = rustix::process::getrlimit(rustix::process::Resource::Core);
     assert_eq!(core.current, Some(0));
 }
+
+#[test]
+fn the_idle_clear_waits_out_a_lockout_and_counts_from_its_end() {
+    let idle = Duration::from_secs(10);
+    let mut policy = Policy::new();
+    policy.locked();
+    let t0 = Instant::now();
+    assert_eq!(policy.idle_clear_at(t0, idle), Some(t0 + idle));
+    // Into a long lockout (the seventh wrong password: 30 s).
+    for _ in 0..FREE_ATTEMPTS + 4 {
+        policy.submitted(t0);
+        policy.rejected(t0, true);
+    }
+    let until = t0 + MAX_BACKOFF;
+    // Typing early in the lockout is not wiped before it ends...
+    let typed = t0 + Duration::from_secs(1);
+    let due = policy.idle_clear_at(typed, idle).unwrap();
+    assert!(due >= until + idle, "wiped inside the lockout");
+    assert!(!policy.may_submit(until - Duration::from_millis(1), false));
+    assert!(policy.may_submit(until, false));
+    // ...and a key after it counts from that key.
+    let later = until + Duration::from_secs(5);
+    assert_eq!(policy.idle_clear_at(later, idle), Some(later + idle));
+}
