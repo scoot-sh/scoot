@@ -58,11 +58,8 @@ What the sources agree on, and what to take:
   differs between GPU drivers and float precisions, so the integer form is
   the safer bet for a SwiftShader bake that must match on another box.
 
-Licensing note: the three sources above are write-ups, not code we copy. A
-patent exists titled "System and methods for generating procedural window
-lighting effects" (US10380790B2, also EP3238179) that cites Pixel City as
-prior art. I did not read its claims; flag it to the maintainer before
-shipping the shader version rather than assume either way.
+Licensing note: the three sources above are write-ups, not code we copy.
+The GL `city3d` idea is held by maintainer decision; build the SVG ideas.
 
 ## The proposals, ranked by impact over effort
 
