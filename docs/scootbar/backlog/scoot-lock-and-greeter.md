@@ -51,3 +51,13 @@ and IME handling. Nothing here starts until those exist.
 - Security review before it becomes a default: no secrets in logs, input
   never reaches another client, and every failure fails closed (a crash
   leaves the session locked).
+
+## Progress (2026-12-01, scootlock session)
+
+The lock half: the lab design merged in #1041 (`dev/design/scootlock.md`,
+editorial with hero fallback); the `scootlock` client (#1049) and the Nix
+daemon choice (#1065) were reviewed clean. Remaining lock work is in
+[scootlock-follow-ups](scootlock-follow-ups.md) and
+[scootlock-default-locker](scootlock-default-locker.md); the compositor side
+in [lock-action-and-idle-lock](../../backlog/core/lock-action-and-idle-lock.md).
+The greeter half stays with [scootgreet](scootgreet.md).

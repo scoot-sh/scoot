@@ -453,6 +453,7 @@ The bar's three children are in [scootbar's backlog](../scootbar/backlog/README.
 
 ### Core / config / rendering
 - [Alt/Super+Tab window switcher](./core/window-switcher.md) — medium, filed 2026-11-28: no recency-ordered switcher exists; focus moves only along the strip
+- [A lock action, scoot msg lock, and idle-lock in scoot's config](./core/lock-action-and-idle-lock.md) — medium, filed 2026-12-01: scoot can query a lock but not start one; no bind, no IPC request, no idle timeout
 - [A core action that scrolls the view to a column](./core/scroll-view-to-column.md) — medium, filed 2026-10-31 (touchpad swipes, #820): a swipe follows the fingers then eases back when the target column is already fully visible; only the focus ring moves
 - [Slide animation follow-up: open/close fade](./resolved/animation-open-close-fade-done.md) — RESOLVED 2026-10-26: tiled windows fade in on open and out on close behind the same gate (fade-only, no scale; closes retain last buffers bounded at 8 × one duration)
 - [Slide animation follow-up: workspace-switch slide](./resolved/animation-workspace-switch-slide-done.md) — RESOLVED 2026-10-26: workspace switches slide the incoming strip as one viewport offset (no new option; per-output, lock/reload snap, empty snaps)

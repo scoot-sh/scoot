@@ -183,6 +183,8 @@ Shared foundation ([epic](resolved/extract-scootui-done.md)):
 - [The screen](greet-ui.md), [users and sessions](greet-users-sessions.md), [power](greet-power.md)
 - [NixOS](greet-nixos.md), [packaging, docs and the ISO](greet-packaging-iso.md), [flip the default](greet-default-flip.md)
 - [Themed login and lock screens on scootui](scoot-lock-and-greeter.md) (low, filed 2026-11-29): the visual direction and the lock screen, after [scootui input components](scootui-input-components.md)
+- [scootlock follow-ups: shared auth kit, ready signal, spec gaps](scootlock-follow-ups.md) (medium, filed 2026-12-01): adopt #1040/#1048, a ready signal for before-sleep, the remaining spec gaps
+- [Make scootlock the desktop profile's default locker](scootlock-default-locker.md) (medium, filed 2026-12-01): after the ready signal and a live-session test
 - [scootui input components](scootui-input-components.md) (medium, filed 2026-12-01): password field, indicators, buttons, focus, pickers, clock, error/busy and power confirm
 - Only if cage fails the GPU-free check: [spike: scoot as the host](greet-scoot-kiosk-spike.md), then the [core ticket](../../backlog/core/scoot-greeter-mode.md)
 
