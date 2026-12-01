@@ -138,6 +138,7 @@ full per-feature cycle.
 
 - [Transitions between wallpapers](resolved/transitions-done.md) — RESOLVED 2026-10-07: fade/wipe/grow/none + duration/easing, CPU into wl_shm, frame callbacks + presentation + timer pacing, damage-limited, mid-transition restart, 8 ms budget with degrade, zero idle cost (PR #501)
 - [Animated wallpapers: GIF, APNG, animated WebP](animated-images.md)
+- [Wallpaper transitions: signature per look, feathered wipe/grow, grow from pointer, chrome cross-fade](wallpaper-transitions.md)
 
 ## Milestone 3: extras
 
