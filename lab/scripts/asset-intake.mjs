@@ -45,6 +45,8 @@ const BUFFERS_MAX = 16
 const ACCESSOR_BYTES_MAX = 64 * 1024 * 1024
 /** Compressed geometry needs a decoder; the intake reads plain glTF only. */
 const REFUSED_EXTENSIONS = ["KHR_draco_mesh_compression", "EXT_meshopt_compression", "KHR_meshopt_compression"]
+/** The most triangles the intake collects from a source, over every node that instances a mesh. */
+export const SOURCE_TRIS_MAX = 2_000_000
 /** Decimation error bounds tried in turn, relative to the mesh's extent. */
 const ERRORS = [0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1]
 
@@ -121,6 +123,9 @@ export function checkLayout(json, resources) {
     if (a.sparse !== undefined) {
       const sp = a.sparse
       if (!isSize(sp?.count) || sp.count > a.count) throw new Error(`accessor ${i}'s sparse count is bad`)
+      // glTF-Transform reads sparse indices and values with the accessor's byteOffset when they omit their own.
+      if ((a.byteOffset ?? 0) !== 0 && (sp.indices?.byteOffset === undefined || sp.values?.byteOffset === undefined))
+        throw new Error(`accessor ${i} sets a byteOffset but its sparse indices or values do not; give them their own`)
       const ct = sp.indices?.componentType
       if (ct !== 5121 && ct !== 5123 && ct !== 5125) throw new Error(`accessor ${i}'s sparse indices have a bad component type`)
       const ib = COMPONENT_BYTES[ct]
@@ -285,7 +290,7 @@ function sampleAo(prim, count, pngs) {
  * when asked), welded on exact position (and AO) equality, with
  * degenerate triangles dropped.
  */
-function collect(doc, { ao, node }) {
+function collect(doc, { ao, node, sourceTrisMax = SOURCE_TRIS_MAX }) {
   const root = doc.getRoot()
   const scene = root.getDefaultScene() ?? root.listScenes()[0]
   if (!scene) throw new Error("the file has no scene")
@@ -304,6 +309,9 @@ function collect(doc, { ao, node }) {
   const idx = []
   const pngs = new Map()
   let sourceVerts = 0
+  let sourceTris = 0
+  const seen = new Set()
+  const tooMany = () => new Error(`the source has over ${sourceTrisMax} triangles (counting every node that instances a mesh); pick one part with --node`)
   let sawAo = false
   const p = [0, 0, 0]
   for (const r of roots) {
@@ -316,7 +324,12 @@ function collect(doc, { ao, node }) {
         const acc = prim.getAttribute("POSITION")
         if (!acc) continue
         const count = acc.getCount()
+        const ix = prim.getIndices()
+        const n = ix ? ix.getCount() : count
+        if (sourceTris + (prim.getMode() === 4 ? Math.floor(n / 3) : Math.max(0, n - 2)) > sourceTrisMax) throw tooMany()
         const tri = triangles(prim, count)
+        sourceTris += tri.length / 3
+        if (sourceTris > sourceTrisMax) throw tooMany()
         sourceVerts += count
         const aoBytes = ao ? sampleAo(prim, count, pngs) : null
         if (aoBytes) sawAo = true
@@ -345,7 +358,12 @@ function collect(doc, { ao, node }) {
           let b = vertex(tri[t + 1])
           let c = vertex(tri[t + 2])
           if (det < 0) [b, c] = [c, b]
-          if (a !== b && b !== c && a !== c) idx.push(a, b, c)
+          if (a === b || b === c || a === c) continue
+          // Drop exact duplicates: rotate the smallest index first, keeping the winding.
+          const key = a < b && a < c ? `${a},${b},${c}` : b < c ? `${b},${c},${a}` : `${c},${a},${b}`
+          if (seen.has(key)) continue
+          seen.add(key)
+          idx.push(a, b, c)
         }
       }
     })
@@ -394,9 +412,9 @@ async function decimate(pos, occ, idx, cap, ao) {
  * Turn a glTF document into the lab's asset shape. Returns the glb bytes,
  * its triangle count and the transforms applied, in order.
  */
-export async function processDocument(doc, { tris = TRIS_DEFAULT, ao = false, node = null } = {}) {
+export async function processDocument(doc, { tris = TRIS_DEFAULT, ao = false, node = null, sourceTrisMax = SOURCE_TRIS_MAX } = {}) {
   if (!Number.isInteger(tris) || tris < 1 || tris > TRIS_MAX) throw new Error(`--tris must be an integer in 1..${TRIS_MAX}`)
-  const { pos: world, occ, idx, sourceVerts } = collect(doc, { ao, node })
+  const { pos: world, occ, idx, sourceVerts } = collect(doc, { ao, node, sourceTrisMax })
   const transforms = [node === null ? "bake node transforms" : `take node ${node}; bake node transforms`, "strip materials, textures, normals, UVs and other attributes"]
   if (ao) transforms.push("keep occlusion map as per-vertex _AO (u8)")
   transforms.push(`weld vertices (${sourceVerts} -> ${world.length / 3})`)

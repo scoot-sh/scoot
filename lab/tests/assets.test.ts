@@ -10,10 +10,10 @@ import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { Format, NodeIO } from "@gltf-transform/core"
+import { Document, Format, NodeIO } from "@gltf-transform/core"
 import { KHRMeshQuantization } from "@gltf-transform/extensions"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { POLYHAVEN, budget, fetchPolyHaven, intake, processDocument, readFile, type Endpoints } from "../scripts/asset-intake.mjs"
+import { POLYHAVEN, SOURCE_TRIS_MAX, budget, fetchPolyHaven, intake, processDocument, readFile, type Endpoints } from "../scripts/asset-intake.mjs"
 import { ALLOWED_LICENSES, ASSET_BYTES_MAX, ENTRY_KEYS, SOURCES, TOTAL_BYTES_MAX, TRIS_MAX, assetRefs, entryErrors, inspectGlb, manifestErrors, type AssetEntry } from "../scripts/assets-rules.mjs"
 import { checkAssets, sceneFiles } from "../scripts/check-assets.mjs"
 import { assetIndex, assetById, assetRefId } from "../src/assets/index.ts"
@@ -448,6 +448,17 @@ describe("security: local files (--file)", () => {
     await expect(readFile(f2)).rejects.toThrow(/buffer view 0 has a bad byteStride/)
   })
 
+  it("refuses sparse indices or values that would inherit the accessor's byteOffset", async () => {
+    const { d, file } = await gltfDir()
+    const j = JSON.parse(readFileSync(file, "utf8"))
+    const iv = addView(d, j, "sparse-ix.bin", new Uint8Array(new Uint16Array([1, 0]).buffer))
+    const vv = addView(d, j, "sparse-val.bin", new Uint8Array(64))
+    const base = addView(d, j, "base.bin", new Uint8Array(64))
+    j.accessors.push({ bufferView: base, byteOffset: 8, type: "SCALAR", componentType: 5126, count: 10, sparse: { count: 1, indices: { bufferView: iv, componentType: 5123 }, values: { bufferView: vv, byteOffset: 0 } } })
+    writeFileSync(file, JSON.stringify(j))
+    await expect(readFile(file)).rejects.toThrow(/sets a byteOffset but its sparse indices or values do not/)
+  })
+
   it("refuses sparse indices past the accessor's end", async () => {
     const { d, file } = await gltfDir()
     const j = JSON.parse(readFileSync(file, "utf8"))
@@ -477,6 +488,39 @@ describe("security: local files (--file)", () => {
       for (let i = 0; i < 16; i++) j.buffers.push({ ...j.buffers[0] })
     })
     await expect(readFile(f3)).rejects.toThrow(/more than 16 buffers/)
+  })
+})
+
+describe("security: triangle counts", () => {
+  /** One mesh of `indices` over a 4-vertex quad, instanced by `nodes` nodes. */
+  function quadDoc(indices: number[], nodes = 1) {
+    const d = new Document()
+    const buf = d.createBuffer()
+    const prim = d
+      .createPrimitive()
+      .setAttribute("POSITION", d.createAccessor().setType("VEC3").setArray(new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 1])).setBuffer(buf))
+      .setIndices(d.createAccessor().setType("SCALAR").setArray(new Uint32Array(indices)).setBuffer(buf))
+    const mesh = d.createMesh().addPrimitive(prim)
+    const scene = d.createScene()
+    for (let i = 0; i < nodes; i++) scene.addChild(d.createNode(`n${i}`).setMesh(mesh))
+    d.getRoot().setDefaultScene(scene)
+    return d
+  }
+
+  it("drops exact duplicate triangles, rotations included, and keeps the opposite winding", async () => {
+    const tri = [0, 1, 2, 1, 2, 0, 2, 0, 1]
+    const many = Array.from({ length: 1000 }, () => tri).flat()
+    const out = await processDocument(quadDoc([...many, 0, 2, 1, 0, 2, 3]), { tris: 5000 })
+    expect(out.tris).toBe(3)
+  })
+
+  it("refuses a source over the triangle cap, before reading its indices and across instancing nodes", async () => {
+    expect(SOURCE_TRIS_MAX).toBe(2_000_000)
+    const dup = Array.from({ length: 3001 }, () => [0, 1, 2]).flat()
+    await expect(processDocument(quadDoc(dup), { sourceTrisMax: 3000 })).rejects.toThrow(/the source has over 3000 triangles/)
+    const hundred = Array.from({ length: 100 }, (_, i) => (i % 2 ? [0, 1, 2] : [0, 2, 3])).flat()
+    await expect(processDocument(quadDoc(hundred, 40), { sourceTrisMax: 3000 })).rejects.toThrow(/the source has over 3000 triangles \(counting every node that instances a mesh\)/)
+    await expect(processDocument(quadDoc(hundred, 30), { sourceTrisMax: 3000 })).resolves.toMatchObject({ tris: 2 })
   })
 })
 

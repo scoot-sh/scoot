@@ -1,7 +1,8 @@
 // Types for asset-intake.mjs (imported by tests/assets.test.ts).
 import type { Document } from "@gltf-transform/core"
 import type { AssetEntry } from "./assets-rules.mjs"
-export type ProcessOptions = { tris?: number; ao?: boolean; node?: string | null }
+export type ProcessOptions = { tris?: number; ao?: boolean; node?: string | null; sourceTrisMax?: number }
+export const SOURCE_TRIS_MAX: number
 export type Budget = { max: number; take(n: number, what: string): void }
 export type Endpoints = { api: string; downloadHosts: readonly string[]; protocols: readonly string[] }
 export const SOURCE_BYTES_MAX: number
