@@ -491,7 +491,7 @@ alike: Inter's Medium file, or a variable Inter instanced at 500. The
 notification card keeps a regular body under its 600 summary, so the
 hierarchy holds; `<b>` draws the Bold face and `<i>` the Italic one (a
 family with no italic is slanted, as a browser slants it). The center draws
-its summaries bold. The lab loads Inter's static 400 to 700, so a weight
+its summaries at the same `title.weight`, its header and tiles bold. The lab loads Inter's static 400 to 700, so a weight
 between them draws the face that rule picks (LAB_APPROXIMATIONS
 `weight-between-faces`); the shipped looks use only 500 and 600 (Matte
 Ink, Nocturne and Sumi leave `fonts.ui-weight` unset, so 400).
