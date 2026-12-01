@@ -16,7 +16,7 @@ const ROOTS = ["src/wallpaper", "src/scenes", "src/tokens/color.ts"]
 
 /** Uses that only time or stop a draw, by file and name, with the exact count and why. */
 const ALLOWED: { file: string; name: string; count: number; reason: string }[] = [
-  { file: "src/wallpaper/gl/draw.ts", name: "performance.now", count: 4, reason: "times the blocking GL draw and the first compile for the raster ceiling; the result is a duration, never an input to the job" },
+  { file: "src/wallpaper/gl/draw.ts", name: "performance.now", count: 8, reason: "times the blocking GL draws (a color job, and a G-buffer ID job) and their first compiles for the raster ceiling; the result is a duration, never an input to the job" },
   { file: "src/wallpaper/chain/run.ts", name: "performance.now", count: 8, reason: "times the style chain (its first compile, its passes, the canvas read and write) for the raster ceiling and style-check.cjs; the result is a duration, never an input to the chain" },
   { file: "src/wallpaper/render.ts", name: "performance.now", count: 1, reason: "RENDER_LIMITS.ms: the renderer's time guard stops a runaway render with an error, it never changes what a finished render draws" },
   { file: "src/wallpaper/render.ts", name: "Date", count: 1, reason: "the same time guard's fallback clock where `performance` is missing" },

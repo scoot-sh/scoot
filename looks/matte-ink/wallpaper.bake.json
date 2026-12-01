@@ -10,7 +10,7 @@
   ],
   "source": {
     "svg": "b3bcd083c76d47a9",
-    "raster": "8aa8ae9f53051e03",
+    "raster": "379771a769c046de",
     "gl": null,
     "three": null
   },
@@ -62,9 +62,9 @@
       "all": "9b76e86f2a3773b5"
     }
   },
-  "bakeMs": 430,
+  "bakeMs": 469,
   "memory": {
     "estimateMb": 44,
-    "jsHeapPeakMb": 2.9
+    "jsHeapPeakMb": 2.1
   }
 }

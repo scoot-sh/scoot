@@ -123,6 +123,17 @@
 //   separate (every sample has exactly one): an invert at 1920x1080, canvas
 //   read and write included, takes 36 ms in style-check.cjs, about 0.5 of
 //   blobs8's ms per pass, against a priced 0.45 + 3 taps x 0.07 = 0.66.
+// The G-buffer (COST.gbuffer), recorded 2026-12-01 (4 vCPU box shared with
+// other agents' browsers, load 2.7 to 4.8; blobs8 549-692 ms raw):
+//   CHAIN=ids N=60 SEED=7 at gbuffer 0.5: median 0.76, p90 1.15, max 1.28
+//     (#3 rings, spires and idedge + halfsoft at raster 2.66, 243 ms) and
+//     1.27 (#15, raster 2.41): cheap scenes, where the fixed part dominates.
+//     Fixed: style_invert 0.57, gbuf_sky 0.62 (75 ms against 40 ms without
+//     the G-buffer), gbuf_forest8 0.65, gbuf_ridges_water 0.65, gbuf_peaks12
+//     0.23; gbuf_terrain and gbuf_terrain_steep refused. Shipped 0.8.
+//   Review re-run at gbuffer 0.8 (CHAIN=ids N=30, load 2.5 to 4): median
+//     0.63, p90 1.10, max 1.12; two samples first measured 1.33 and 1.37,
+//     then 1.12 and 1.10 re-measured under the same load.
 // terrain3d hours (2026-12-01, 4 vCPU container, load 1.2-2.1, headless
 // Chromium on SwiftShader; blobs8 557-579 ms raw): direct draws at 1080p
 // put the shadow bake at about 0.5 us a vertex (Ember range, 68,121
@@ -300,7 +311,10 @@ const STYLE_TYPES = ["fill", "emblem", "linework", "duotone", "pixelate", "outli
 // The fixture stages are registered in the page in every mode (the fixed
 // chain cases below use them); no shipped scene can name them. A stage's own
 // `fuzz` chains (StageDef.fuzz) join the fixed cases as `<type>:<name>`.
-const CHAIN_ONLY = process.env.CHAIN === "only"
+const CHAIN_ONLY = process.env.CHAIN === "only" || process.env.CHAIN === "ids"
+// CHAIN=ids: the same, each chain also reading the G-buffer (a stage scoped
+// to layers, or the idedge fixture), for calibrating COST.gbuffer.
+const CHAIN_IDS = process.env.CHAIN === "ids"
 // GL=light: the same search under golden and blue hours (the shadow bake's
 // march and the lit shader), with the sun anywhere.
 const GL_LIGHT = process.env.GL === "light"
@@ -478,6 +492,13 @@ const FIXED = {
   style_blur1x6: { version: 1, grain: 0, layers: [{ type: "sky" }], style: rep(6, () => ({ type: "boxblur", radius: 1 })) },
   style_halfsoft: { version: 1, grain: 0, layers: [{ type: "sky" }], style: [{ type: "halfsoft" }] },
   style_blobs4_blur16: { version: 1, grain: 0, layers: rep(4, (i) => blob(i / 4)), style: [{ type: "boxblur", radius: 16 }, { type: "speckle" }] },
+  // The G-buffer (COST.gbuffer): a scope over a bare sky, dense solid layers drawn twice, a terrain's ID draw.
+  gbuf_sky: { version: 1, grain: 0, layers: [{ type: "sky" }], style: [{ type: "invert", layers: "solid" }] },
+  gbuf_forest8: { version: 1, grain: 0, layers: [{ type: "sky" }, ...rep(8, (i) => ({ type: "forest", on: "y", y: 0.5 + i * 0.06, min: 6, max: 40, density: 3 }))], style: [{ type: "idedge" }] },
+  gbuf_ridges_water: { version: 1, grain: 0, layers: [{ type: "sky" }, { type: "sun", halo: 4, bands: 8 }, { type: "ridges", count: 8, mist: 1 }, { type: "water", mirror: 1 }, { type: "ridges", count: 8, top: 0.8 }], style: [{ type: "idedge" }] },
+  gbuf_peaks12: { version: 1, grain: 0, layers: [{ type: "sky" }, ...rep(12, (i) => ({ type: "peak", x: i / 12, width: 2400 }))], style: [{ type: "invert", exceptLayers: "solid" }] },
+  gbuf_terrain: { version: 1, grain: 0, layers: [{ type: "sky" }, { type: "terrain3d" }], style: [{ type: "idedge" }] },
+  gbuf_terrain_steep: { version: 1, grain: 0, layers: [{ type: "sky" }, { type: "terrain3d", detail: 300, amp: 20, scale: 10 }], style: [{ type: "idprobe" }] },
   // scene3d: the library's Side B, and the registry at its heaviest (most
   // triangles, the densest AO clusters a valid spec allows), alone and
   // under the rest of the budget.
@@ -670,9 +691,10 @@ async function pageSetup() {
     if (r.gl.jobs.length) {
       const bitmaps = new Map()
       for (const job of r.gl.jobs) {
-        const d = G.drawJobSync(job)
+        // A G-buffer's terrain ID bitmap (a chain that reads the G-buffer) draws apart, losslessly.
+        const d = await G.drawJob(job)
         glMs += d.ms
-        bitmaps.set(J.jobKey(job), await G.encodeCanvas(d.canvas))
+        bitmaps.set(J.jobKey(job), d.url)
       }
       r = R.renderSpec(full, pal, geo, size, undefined, (job) => bitmaps.get(J.jobKey(job)) ?? null)
     }
@@ -688,7 +710,8 @@ async function pageSetup() {
     ctx.drawImage(img, 0, 0)
     ctx.getImageData(0, 0, 1, 1)
     const svgMs = performance.now() - t
-    const ms = glMs + svgMs + (r.style ? Y.styleCanvas(canvas, r.style).ms : 0)
+    // The G-buffer's ID image decodes off the clock (as the page decodes it); its draw is timed in styleCanvas.
+    const ms = glMs + svgMs + (r.style ? Y.styleCanvas(canvas, r.style, await Y.idImage(r.style)).ms : 0)
     if (!hash) return ms
     const px = new Uint32Array(ctx.getImageData(0, 0, w, h).data.buffer)
     let a = 0x811c9dc5
@@ -753,7 +776,7 @@ async function pageSetup() {
 }
 
 // Random valid specs, generated in the page from the live catalog.
-async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, light, shapes, scene3d, only, chainOnly]) {
+async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, light, shapes, scene3d, only, chainOnly, chainIds]) {
   const { S, K, roles } = window.__fuzz
   let a = seed >>> 0
   const rnd = () => {
@@ -897,6 +920,16 @@ async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, li
         if (rnd() < 0.2) entry.region = { top: pick([0, "bar", 0.3]), bottom: pick([0.6, 1, "horizon"]), feather: pick([0, 40]) }
         return entry
       })
+      if (chainIds) {
+        // Read the G-buffer: scope one stage, or add an outline from it at its class (3: after tone, before lens).
+        if (style.length && rnd() < 0.5) {
+          const k = Math.floor(rnd() * style.length)
+          style[k] = { ...style[k], ...(rnd() < 0.5 ? { layers: "solid" } : { exceptLayers: "solid" }) }
+        } else {
+          const at = picked.findIndex((st) => st.class.n > 3)
+          style.splice(at < 0 ? style.length : at, 0, { type: "idedge", width: Math.round(rnd() * 8 * 10) / 10 + 0.5 })
+        }
+      }
       let spec = { version: 1, seed: 1 + Math.floor(rnd() * 1000), grain: 0, layers, style }
       for (let v = S.validateSpec(spec); !v.spec && spec.style.length; v = S.validateSpec(spec)) {
         const at = v.errors.map((e) => /^style\[(\d+)\]/.exec(e)).find(Boolean)
@@ -905,6 +938,7 @@ async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, li
       }
       while (spec.layers.length > 1 && !S.validateSpec(spec).spec) spec = { ...spec, layers: spec.layers.slice(1) }
       if (!spec.style.length || !S.validateSpec(spec).spec) continue
+      if (chainIds && !spec.style.some((st) => st.layers || st.exceptLayers || st.type === "idedge")) continue
       out.push(spec)
     }
     return out
@@ -1073,7 +1107,7 @@ async function main() {
     await browser.close()
     process.exit(over.length ? 1 : 0)
   }
-  const specs = await page.evaluate(pageGenerate, [N, SEED, GL_ONLY, GL_FRAMING, STYLE_ONLY, STYLE_TYPES, GL_LIGHT, GL_SHAPES, GL_SCENE3D, TYPES, CHAIN_ONLY])
+  const specs = await page.evaluate(pageGenerate, [N, SEED, GL_ONLY, GL_FRAMING, STYLE_ONLY, STYLE_TYPES, GL_LIGHT, GL_SHAPES, GL_SCENE3D, TYPES, CHAIN_ONLY, CHAIN_IDS])
   console.log(`\n${specs.length} random valid specs`)
   const samples = []
   for (let i = 0; i < specs.length; i++) {

@@ -33,7 +33,7 @@ beforeAll(async () => {
 })
 afterAll(() => off())
 
-const job: StyleJob = { w: 4, h: 2, W: 1920, H: 960, bar: 0, stages: [] }
+const job: StyleJob = { w: 4, h: 2, W: 1920, H: 960, bar: 0, stages: [], gbuffer: null }
 const styledScene = { version: 1, seed: 3, grain: 0, layers: [{ type: "sky" }, { type: "sun" }], style: [{ type: "invert", amount: 0.5 }] }
 const snapshot = () => JSON.stringify({ look: st.state.look, desktop: st.state.desktop })
 

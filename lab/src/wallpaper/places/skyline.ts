@@ -413,7 +413,8 @@ export function renderSkyline(raw: Params, e: Env): string {
       dim: sprinkle ? null : { color: lightColors[0]!, opacity: 0.05 + 0.06 * u },
       rows: { base: basePx, pitch: g.pitch * s, h: g.h * s },
     }).svg
-    if (beacon && beacons.length) {
+    // The ID map draws no beacons (they are light), but keeps the room they take above the tips.
+    if (beacon && beacons.length && !e.id) {
       const hr = haloR
       const core = Math.max(2, px(1.6))
       let halo = ""

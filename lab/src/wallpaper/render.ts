@@ -9,8 +9,10 @@ import { resolveColor, type ColorRef, type WallPalette } from "./palette.ts"
 import type { SceneComposition, SceneSpec } from "./spec.ts"
 import { document, makeCtx, type Composition, type Pt } from "./svg.ts"
 import type { GlJob, GlSource } from "./gl/jobs.ts"
-import { styleJob } from "./chain/job.ts"
-import type { StyleJob } from "./chain/types.ts"
+import { chainReadsGbuffer, styleJob } from "./chain/job.ts"
+import { renderIdMap } from "./chain/idmap.ts"
+import { idKind } from "./chain/idrules.ts"
+import type { GbufferJob, StyleJob } from "./chain/types.ts"
 import { OBSERVATORY_SCALE } from "./places/observatory.ts"
 import { skylineSubject } from "./places/skyline.ts"
 import { bridgeSubject } from "./places/bridge.ts"
@@ -119,6 +121,12 @@ export interface Rendered {
    * or null for none. The SVG never includes it.
    */
   style: StyleJob | null
+  /**
+   * The scene in ID mode (its G-buffer's SVG and ID table,
+   * chain/idmap.ts): when the style chain reads it, or when asked
+   * (`opts.idMap`, the ID-map debug view); else null.
+   */
+  ids: GbufferJob | null
 }
 
 /**
@@ -136,6 +144,7 @@ export function renderSpec(
   size?: { w: number; h: number },
   limits: { chars: number; ms: number } = RENDER_LIMITS,
   gl?: GlSource,
+  opts: { idMap?: boolean } = {},
 ): Rendered {
   const palette: WallPalette = { ...base, ...spec.pin }
   const comp = composition(geometry, spec.horizon, spec.composition)
@@ -162,6 +171,19 @@ export function renderSpec(
     const lit = sunLayer(spec.layers)
     const sun = { x: resolvePos(lit.x, "x", comp, subject, named), y: resolvePos(lit.y, "y", comp, subject, named) }
     const pos = (v: unknown, axis: "x" | "y"): number => resolvePos(v, axis, comp, subject, named, sun)
+    // A GL layer's bitmap for its job (its color one, or its ID one), counting the job and whether it is pending.
+    const glFor = (job: GlJob, i: number): string | null => {
+      jobs.push(job)
+      let url: string | null = null
+      try {
+        url = gl?.(job) ?? null
+      } catch {
+        url = null
+      }
+      if (url === null) pending.push(i)
+      else bitmapChars += url.length
+      return url
+    }
     const started = now()
     // Markup so far (layers and defs), kept as a running count so the
     // guard never joins strings to measure them.
@@ -191,18 +213,7 @@ export function renderSpec(
         previous: outputs[outputs.length - 1] ?? "",
         seed: spec.seed + i * 7919,
         frame: { w, h },
-        gl: (job) => {
-          jobs.push(job)
-          let url: string | null = null
-          try {
-            url = gl?.(job) ?? null
-          } catch {
-            url = null
-          }
-          if (url === null) pending.push(i)
-          else bitmapChars += url.length
-          return url
-        },
+        gl: (job) => glFor(job, i),
       }
       const defsBefore = c.defs.length
       const prev = outputs[outputs.length - 1]
@@ -256,18 +267,31 @@ export function renderSpec(
         break
       }
     }
+    const x = (v: unknown) => pos(v, "x")
+    const y = (v: unknown) => pos(v, "y")
+    // The scene again in ID mode, for a chain that reads its structure (or the ID-map view).
+    let ids: GbufferJob | null = null
+    if (opts.idMap || (spec.style && chainReadsGbuffer(spec.style)))
+      try {
+        const made = renderIdMap(spec.layers, spec.seed, { comp, x, y, w, h, gl: glFor, chars: limits.chars })
+        for (const e of made.errors) errors.push(`ID map: ${e}`)
+        ids = made.gbuffer
+      } catch (e) {
+        errors.push(`ID map: ${(e as Error)?.message ?? String(e)}`)
+      }
     let style: StyleJob | null = null
     if (spec.style?.length)
       try {
-        style = styleJob(spec.style, { color, x: (v) => pos(v, "x"), y: (v) => pos(v, "y"), W: comp.W, H: comp.H, bar: comp.barBottom, w, h, seed: spec.seed })
+        const layers = spec.layers.map((l) => ({ type: l.type, solid: idKind(l) === "solid" }))
+        style = styleJob(spec.style, { color, x, y, W: comp.W, H: comp.H, bar: comp.barBottom, w, h, seed: spec.seed, layers, gbuffer: ids })
       } catch (e) {
         errors.push(`style: ${(e as Error)?.message ?? String(e)}`)
       }
-    return { svg: document(c, outputs.join(""), w, h), grain: spec.grain, subjects, errors, palette, comp, gl: { jobs, pending }, style }
+    return { svg: document(c, outputs.join(""), w, h), grain: spec.grain, subjects, errors, palette, comp, gl: { jobs, pending }, style, ids }
   } catch (e) {
     // Out of memory joining, or anything else: an empty picture and the reason.
     errors.push(`render: ${(e as Error)?.message ?? String(e)}`)
-    return { svg: document({ ...c, defs: [] }, "", w, h), grain: spec.grain, subjects: [], errors, palette, comp, gl: { jobs, pending }, style: null }
+    return { svg: document({ ...c, defs: [] }, "", w, h), grain: spec.grain, subjects: [], errors, palette, comp, gl: { jobs, pending }, style: null, ids: null }
   }
 }
 

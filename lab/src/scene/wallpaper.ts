@@ -57,10 +57,10 @@ export function geometryOf(t: Theme): DesktopGeometry {
  * stage's now; a caller that must not see the stage change mid-way (a
  * sweep) passes the one it took at its start.
  */
-export function renderFor(t: Theme, spec: unknown, size?: { w: number; h: number }, geometry: DesktopGeometry = geometryOf(t)) {
+export function renderFor(t: Theme, spec: unknown, size?: { w: number; h: number }, geometry: DesktopGeometry = geometryOf(t), opts?: { idMap?: boolean }) {
   const v = validateSpec(spec)
   if (!v.spec) return null
-  return renderSpec(v.spec, wallPaletteOf(t), geometry, size, undefined, bitmapFor)
+  return renderSpec(v.spec, wallPaletteOf(t), geometry, size, undefined, bitmapFor, opts)
 }
 
 /**
@@ -69,12 +69,18 @@ export function renderFor(t: Theme, spec: unknown, size?: { w: number; h: number
  * bitmap cannot be drawn (no WebGL2, a lost context). Without a browser
  * there is nothing to draw, and the render keeps its pending layers.
  */
-export async function renderComplete(t: Theme, spec: unknown, size?: { w: number; h: number }, geometry: DesktopGeometry = geometryOf(t)): Promise<{ r: Rendered | null; glMs: number; error?: string }> {
-  let r = renderFor(t, spec, size, geometry)
+export async function renderComplete(
+  t: Theme,
+  spec: unknown,
+  size?: { w: number; h: number },
+  geometry: DesktopGeometry = geometryOf(t),
+  opts?: { idMap?: boolean },
+): Promise<{ r: Rendered | null; glMs: number; error?: string }> {
+  let r = renderFor(t, spec, size, geometry, opts)
   if (!r || !r.gl.pending.length || glSupport() === undefined) return { r, glMs: 0 }
   const e = await ensureBitmaps(r.gl.jobs)
   if (!e.ok) return { r, glMs: e.ms, error: e.error }
-  r = renderFor(t, spec, size, geometry)
+  r = renderFor(t, spec, size, geometry, opts)
   if (r?.gl.pending.length) return { r, glMs: e.ms, error: "a GL layer's bitmap was dropped before it was used; try again" }
   return { r, glMs: e.ms }
 }

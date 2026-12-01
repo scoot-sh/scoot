@@ -126,6 +126,12 @@ export interface TerrainJob extends GlFrame {
   light?: TerrainLight
   /** Dunes, mesas or snowfield, with their params; absent for mountains (the original land). */
   shape?: TerrainShape
+  /**
+   * Draw the G-buffer's ID bitmap instead of the land (chain/idmap.ts): R
+   * the layer's ID, G its view depth from g1 (near) to g0 (far), B 0, A
+   * 255 where land is, with no anti-aliasing, encoded losslessly.
+   */
+  id?: { r: number; g0: number; g1: number }
 }
 
 export type GlJob = ShaderJob | TerrainJob | Scene3dJob

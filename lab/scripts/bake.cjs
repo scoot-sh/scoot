@@ -319,23 +319,33 @@ async function heapMb(ctx) {
  * its raw RGBA (two 32-bit FNV-1a passes over the pixel words from different
  * seeds; crypto.subtle needs a secure context, which about:blank is not).
  * One draw serves both: the pixels are read back from the canvas the bitmap
- * is encoded from (its drawing buffer is preserved).
+ * is encoded from (its drawing buffer is preserved). A terrain's G-buffer ID
+ * job (a chain that reads the G-buffer) draws apart, without multisampling,
+ * and encodes losslessly, as drawJob does.
  */
 function drawHashed(page, job) {
   return page.evaluate(async (j) => {
+    const hash = (bytes) => {
+      const px = new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >> 2)
+      let a = 0x811c9dc5
+      let b = 0x01000193
+      for (let i = 0; i < px.length; i++) {
+        a = Math.imul(a ^ px[i], 0x01000193) >>> 0
+        b = Math.imul(b ^ px[i] ^ i, 0x5bd1e995) >>> 0
+      }
+      return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0")
+    }
+    if (j.kind === "terrain3d" && j.id) {
+      const { pixels } = window.scootGl.drawIdJobSync(j)
+      return { rgba: hash(pixels), url: await window.scootGl.encodePng(pixels, j.w, j.h) }
+    }
     const { canvas } = window.scootGl.drawJobSync(j)
     const gl = canvas.getContext("webgl2")
     const bytes = new Uint8Array(canvas.width * canvas.height * 4)
     gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, bytes)
-    const px = new Uint32Array(bytes.buffer)
-    let a = 0x811c9dc5
-    let b = 0x01000193
-    for (let i = 0; i < px.length; i++) {
-      a = Math.imul(a ^ px[i], 0x01000193) >>> 0
-      b = Math.imul(b ^ px[i] ^ i, 0x5bd1e995) >>> 0
-    }
+    const rgba = hash(bytes)
     const url = await window.scootGl.encodeCanvas(canvas)
-    return { rgba: a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0"), url }
+    return { rgba, url }
   }, job)
 }
 
@@ -416,7 +426,7 @@ async function rasterize(page, svg, w, h, grain, quality = QUALITY, style = null
       c.height = h
       const ctx = c.getContext("2d")
       ctx.drawImage(img, 0, 0, w, h)
-      if (style) window.scootGl.styleCanvas(c, style)
+      if (style) window.scootGl.styleCanvas(c, style, await window.scootGl.idImage(style))
       // The grain loop of src/wallpaper/grain.ts (addGrainPixels), inlined
       // because it runs inside the page; keep the two identical.
       if (amp > 0) {
