@@ -5,10 +5,13 @@
 # https://www.scoot.sh/ with `DEPLOY_TARGET = 'www'`
 # in site/astro.config.mjs). The `scoot.sh` move is a one-line change to
 # that same value plus the DNS/API steps in site/README.md ("Moving to
-# scoot.sh"). Not a docs move: `docs/**` is in `push.paths` so the deploy
-# tracks the sources the site will be built from once pages move there.
-# `dev/**` is deliberately absent: the contributor tree is never deployed,
-# so a dev-only push deploys nothing.
+# scoot.sh").
+#
+# `push.paths` names the site's sources: nix/docs-site.nix builds from
+# `../site` alone (`builtins.path`), so docs/ is not listed and a push
+# touching only docs/ (backlog claims, mostly) or dev/ deploys nothing; it
+# would rebuild an identical site. Add a path here in the same change that
+# makes the build read it.
 name: Docs site deploy
 
 on:
@@ -16,7 +19,6 @@ on:
     branches: [main]
     paths:
       - 'site/**'
-      - 'docs/**'
       - 'nix/docs-site.nix'
       - '.github/workflows/docs-site-deploy.yml'
   workflow_dispatch:
