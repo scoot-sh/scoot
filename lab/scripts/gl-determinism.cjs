@@ -21,8 +21,11 @@
 // --styles  also checks each scene with a style chain of the test-only
 //           fixture stages (tests/chain/fixture-stages.ts: merged point-wise
 //           stages, a two-pass box blur, a half-scale round trip, a region,
-//           seeded noise) appended, as `<scene> +chain`. No shipped stage
-//           exists yet; this proves the runner itself is deterministic.
+//           seeded noise) appended, as `<scene> +chain`, and with a chain
+//           that reads the G-buffer (an outline from it and a layer scope),
+//           as `<scene> +ids`, whose resolved ID raster is hashed too. No
+//           shipped stage exists yet; this proves the runner itself is
+//           deterministic.
 //
 // Scenes default to every library scene (src/scenes/*.scene.json); a name
 // that is a look (../looks/<name>) checks that look's own scene. The browser
@@ -61,6 +64,13 @@ const CHAIN = [
   { type: "speckle", amount: 0.06 },
 ]
 const CHAIN_CHEAP = CHAIN.filter((s) => s.type !== "boxblur" && s.type !== "halfsoft")
+// The chain --styles also appends as `<scene> +ids`: stages that read the
+// G-buffer (an outline from it, a scope), so the ID raster (terrain3d's ID
+// bitmap included) is hashed too.
+const CHAIN_IDS = [
+  { type: "tint", color: "accent", strength: 0.3, exceptLayers: "solid" },
+  { type: "idedge", width: 1.5 },
+]
 
 const LOOKS = path.join(__dirname, "..", "..", "looks")
 const SCENES = path.join(__dirname, "..", "src", "scenes")
@@ -87,14 +97,20 @@ async function main() {
   if (styles) (await import("../tests/chain/fixture-stages.ts")).registerFixtureStages()
   const bundle = await glBundle(styles ? FIXTURE_PAGE : undefined)
   const SUFFIX = " +chain"
+  const IDS = " +ids"
   const specOf = (name) => {
-    const base = name.endsWith(SUFFIX) ? name.slice(0, -SUFFIX.length) : name
+    const suffix = name.endsWith(SUFFIX) ? SUFFIX : name.endsWith(IDS) ? IDS : ""
+    const base = name.slice(0, name.length - suffix.length)
     const file = library.includes(base) ? path.join(SCENES, `${base}.scene.json`) : path.join(LOOKS, base, "wallpaper.scene.json")
     const raw = JSON.parse(fs.readFileSync(file, "utf8"))
     let v = validateSpec(raw)
-    if (v.spec && base !== name) {
+    if (v.spec && suffix === SUFFIX) {
       v = validateSpec({ ...raw, grain: 0, style: CHAIN })
       if (!v.spec) v = validateSpec({ ...raw, grain: 0, style: CHAIN_CHEAP })
+      if (!v.spec) return null
+    }
+    if (v.spec && suffix === IDS) {
+      v = validateSpec({ ...raw, grain: 0, style: CHAIN_IDS })
       if (!v.spec) return null
     }
     if (!v.spec) throw new Error(`${name}: ${v.errors.join("; ")}`)
@@ -105,10 +121,12 @@ async function main() {
       // A scene already at the raster budget has no room for a chain.
       if (specOf(s + SUFFIX)) scenes.push(s + SUFFIX)
       else console.log(`skipped  ${s}${SUFFIX}: the scene leaves no room in the raster budget for even the point-wise chain`)
+      if (specOf(s + IDS)) scenes.push(s + IDS)
+      else console.log(`skipped  ${s}${IDS}: the scene leaves no room in the raster budget for the G-buffer`)
     }
   const paletteFor = (look) => paletteOf(derivePalette, parse(fs.readFileSync(path.join(LOOKS, look, "look.toml"), "utf8")))
 
-  // One render of a scene under a look in `page`, bounded (bake.cjs): its GL layers' hashes and its WebP's.
+  // One render of a scene under a look in `page`, bounded (bake.cjs): its GL layers' hashes, its G-buffer's and its WebP's.
   const renderOne = async (page, scene, look) => {
     const spec = specOf(scene)
     const palette = paletteFor(look)
@@ -121,12 +139,29 @@ async function main() {
     for (const job of first.gl.jobs) {
       const r = await drawHashed(page, job)
       bitmaps.set(jobKey(job), r.url)
-      layers.push({ kind: job.kind, pixels: r.rgba, bitmap: sha(r.url) })
+      layers.push({ kind: job.id ? `${job.kind} ID` : job.kind, pixels: r.rgba, bitmap: sha(r.url) })
     }
     const r = renderSpec(spec, palette, geo, { w, h }, undefined, (job) => bitmaps.get(jobKey(job)) ?? null)
     if (r.errors.length || r.gl.pending.length) throw new Error(`${scene} under ${look}: ${r.errors.join("; ") || "pending GL layers"}`)
     const chain = r.style ? r.style.stages.map((s) => s.type).join(",") : null
-    return { layers, chain, webp: sha(await rasterize(page, r.svg, w, h, r.grain, undefined, r.style)) }
+    // The G-buffer as the chain reads it: the ID-mode SVG drawn and resolved.
+    const ids = r.style?.gbuffer
+      ? await page.evaluate(
+          async ({ job, w, h }) => {
+            const px = window.scootGl.idPixels(await window.scootGl.idImage(job), w, h, job)
+            const u = new Uint32Array(px.buffer, px.byteOffset, px.byteLength >> 2)
+            let a = 0x811c9dc5
+            let b = 0x01000193
+            for (let i = 0; i < u.length; i++) {
+              a = Math.imul(a ^ u[i], 0x01000193) >>> 0
+              b = Math.imul(b ^ u[i] ^ i, 0x5bd1e995) >>> 0
+            }
+            return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0")
+          },
+          { job: r.style, w, h },
+        )
+      : null
+    return { layers, chain, ids, webp: sha(await rasterize(page, r.svg, w, h, r.grain, undefined, r.style)) }
   }
   // One pass: every scene under every look, in one browser.
   const pass = async (browser, page) => {
@@ -159,7 +194,7 @@ async function main() {
   for (const [key, ra] of a) {
     const same = [b.get(key), c.get(key)].every((r) => JSON.stringify(r) === JSON.stringify(ra))
     if (!same) bad++
-    const gl = (ra.layers.map((l) => `${l.kind} rgba ${l.pixels} bitmap ${l.bitmap}`).join(", ") || "no GL layers") + (ra.chain ? `; chain ${ra.chain}` : "")
+    const gl = (ra.layers.map((l) => `${l.kind} rgba ${l.pixels} bitmap ${l.bitmap}`).join(", ") || "no GL layers") + (ra.chain ? `; chain ${ra.chain}` : "") + (ra.ids ? `; ids ${ra.ids}` : "")
     console.log(`${same ? "same" : "DIFFERENT"}  ${key} (${w}x${h}): ${gl}; webp ${ra.webp}`)
     if (!same) console.log(`  same browser: ${JSON.stringify(b.get(key))}\n  fresh browser: ${JSON.stringify(c.get(key))}`)
   }

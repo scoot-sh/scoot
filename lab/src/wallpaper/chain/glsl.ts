@@ -55,6 +55,51 @@ float sQuietW(vec2 p, float quiet) {
 }
 `
 
+/**
+ * Added to a pass that reads the G-buffer (a stage that declares
+ * `gbuffer`, or one scoped to layers). The G-buffer is the scene's
+ * structure map at the output's full resolution (gbuffer.ts), sampled
+ * exactly (nearest); what a stage's GLSL may use from it:
+ *
+ * - `gTexel(ip)`: the raw texel at a full-resolution pixel, clamped to the edge;
+ * - `gId(ip)`: the layer's ID (its index in the spec + 1; 0 where no solid
+ *   layer is), decoded by rounding R;
+ * - `gDepth(ip)`: pseudo-depth, 0 far .. 1 near (G);
+ * - `gSub(ip)`: the sub-index inside the layer (a ridge band, a tree), B;
+ * - `gCover(ip)`: coverage, 0 or 1 (A);
+ * - `gKey(ip)`: ID and sub-index in one int (ID * 256 + sub);
+ * - `gEdge(ip, r)`: 1 where any of the 8 pixels `r` px away holds another
+ *   layer or sub-index, else 0; `gLayerEdge(ip, r)`: another layer only;
+ * - `gAt(uv)`: the full-resolution pixel under a pass's `uv` (a pass at
+ *   half or quarter scale reads the G-buffer through it).
+ */
+export const GBUFFER_PRELUDE = `
+uniform highp sampler2D uG;
+vec4 gTexel(ivec2 ip) { return texelFetch(uG, clamp(ip, ivec2(0), textureSize(uG, 0) - 1), 0); }
+int gId(ivec2 ip) { return int(gTexel(ip).r * 255.0 + 0.5); }
+float gDepth(ivec2 ip) { return gTexel(ip).g; }
+int gSub(ivec2 ip) { return int(gTexel(ip).b * 255.0 + 0.5); }
+float gCover(ivec2 ip) { return gTexel(ip).a; }
+int gKey(ivec2 ip) { vec4 t = gTexel(ip); return int(t.r * 255.0 + 0.5) * 256 + int(t.b * 255.0 + 0.5); }
+ivec2 gAt(vec2 uv) { return ivec2(uv * vec2(textureSize(uG, 0))); }
+const ivec2 G_DIRS[8] = ivec2[8](ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1), ivec2(-1, -1), ivec2(1, -1), ivec2(-1, 1), ivec2(1, 1));
+float gEdge(ivec2 ip, int r) {
+  int k = gKey(ip);
+  for (int i = 0; i < 8; i++) if (gKey(ip + G_DIRS[i] * r) != k) return 1.0;
+  return 0.0;
+}
+float gLayerEdge(ivec2 ip, int r) {
+  int k = gId(ip);
+  for (int i = 0; i < 8; i++) if (gId(ip + G_DIRS[i] * r) != k) return 1.0;
+  return 0.0;
+}
+// A stage's layer scope: 1 where the pixel's ID is in the mask (bit id of 256), else 0.
+float sScopeW(ivec2 ip, uint m[8]) {
+  int id = gId(ip);
+  return float((m[id >> 5] >> uint(id & 31)) & 1u);
+}
+`
+
 /** The uniforms the runner declares for each stage in a pass (prefixed). */
 export const slotUniforms = (prefix: string) => `uniform float ${prefix}mix;\nuniform float ${prefix}quiet;\nuniform vec4 ${prefix}region;\nuniform uint ${prefix}seed;\n`
 

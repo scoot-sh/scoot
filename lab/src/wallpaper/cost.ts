@@ -95,8 +95,15 @@ export const COST = {
    * its writes.
    */
   styleTap: 0.07,
-  /** The G-buffer: the scene drawn again in ID mode. Provisional until the G-buffer lands and is measured. */
-  gbuffer: 0.5,
+  /**
+   * The G-buffer's fixed part (chain/idmap.ts, run.ts): drawing the ID-mode
+   * SVG, reading it back, resolving it and uploading it, and the passes'
+   * reads of it. The solid layers it draws are priced on top by the layer
+   * model (spec.ts idRasterCost). Calibrated 2026-12-01 with raster-fuzz.cjs
+   * CHAIN=ids (see its header): 0.5 left two cheap scenes at ratio 1.27 and
+   * 1.28 over the 1.25 bound; 0.8 brings them to about 1.15.
+   */
+  gbuffer: 0.8,
   /** A scene3d layer's shaded raster over the whole canvas (key light, shadow taps, window fill, surfaces). */
   scene3dPixel: 2.2,
   /** A scene3d layer's shadow pass: a 2048 depth map from the key light, fixed. */

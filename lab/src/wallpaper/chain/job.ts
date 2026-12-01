@@ -7,7 +7,8 @@
 
 import { planStage } from "./validate.ts"
 import { stageByType } from "./registry.ts"
-import type { StageContext, StyleJob, StyleStage } from "./types.ts"
+import { scopeMask, type ScopeLayer } from "./gbuffer.ts"
+import type { GbufferJob, StageContext, StyleJob, StyleStage } from "./types.ts"
 
 /** What a stage's seed is offset by, per place in the chain (the layers' own step). */
 export const STAGE_SEED_STEP = 7919
@@ -27,6 +28,15 @@ export interface JobEnv {
   w: number
   h: number
   seed: number
+  /** The spec's layers as scoping sees them (type, and whether it writes an ID). */
+  layers: readonly ScopeLayer[]
+  /** The scene in ID mode, when the chain reads the G-buffer (chainReadsGbuffer). */
+  gbuffer: GbufferJob | null
+}
+
+/** Whether a chain reads the G-buffer: a stage that declares it, or one scoped to layers. */
+export function chainReadsGbuffer(stages: readonly StyleStage[]): boolean {
+  return stages.some((s) => s.layers !== undefined || s.exceptLayers !== undefined || stageByType(s.type)?.gbuffer === true)
 }
 
 const rgb = (hex: string): [number, number, number] => {
@@ -45,6 +55,7 @@ export const stageSeed = (seed: number, index: number) => (seed + STAGE_SEED_STE
  * move with the composition). The renderer reports either as a render error.
  */
 export function styleJob(stages: readonly StyleStage[], env: JobEnv): StyleJob {
+  if (chainReadsGbuffer(stages) && !env.gbuffer) throw new Error("the chain reads the G-buffer, and the scene has no ID map")
   const ctx: StageContext = { k: env.w / env.W, W: env.W, H: env.H, w: env.w, h: env.h, color: (v) => rgb(env.color(v)), x: env.x, y: env.y }
   return {
     w: env.w,
@@ -70,8 +81,10 @@ export function styleJob(stages: readonly StyleStage[], env: JobEnv): StyleJob {
         mix: s.mix,
         quiet: s.quiet,
         region,
+        scope: scopeMask(s, env.layers),
         uniforms: def.uniforms(params, ctx),
       }
     }),
+    gbuffer: chainReadsGbuffer(stages) ? env.gbuffer : null,
   }
 }

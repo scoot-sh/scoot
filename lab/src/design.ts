@@ -770,6 +770,80 @@ export async function wallpaperFile(opts: WallpaperOptions = {}): Promise<Wallpa
   return { ok: true as const, name, type, mime: f.mime, encoding: "base64" as const, width: w, height: h, bytes: Math.floor((f.base64.length * 3) / 4) - (f.base64.endsWith("==") ? 2 : f.base64.endsWith("=") ? 1 : 0), total: f.base64.length, offset, length: data.length, next, data }
 }
 
+// --- the ID map ----------------------------------------------------------------------
+
+export interface IdMapOptions {
+  /** A scene spec to map; default: the slot's own scene. */
+  spec?: unknown
+  slot?: unknown
+  /** Pixels; height follows the output's aspect. Default 960, at most 1920. */
+  width?: unknown
+  /** color: the false-color view (a hue per layer, lighter nearer, edges dark); raw: the G-buffer's own bytes (R ID, G depth, B sub-index, A coverage). */
+  view?: unknown
+}
+
+/**
+ * The scene's G-buffer, the structure map a style chain reads
+ * (chain/gbuffer.ts), as a PNG, and every ID in it with the share of the
+ * canvas it covers: for designing a styled scene (which layers a `layers`
+ * scope can name, where edges fall). Works for any scene, styled or not;
+ * drawing it changes nothing.
+ */
+export async function wallpaperIdMap(opts: IdMapOptions = {}) {
+  const s = slotOf(opts.slot)
+  if (!s) return fail('slot must be "a" or "b"')
+  const t = themeOf(s)
+  if (!t) return fail("no look B: turn compare on first")
+  if (opts.width !== undefined && !(typeof opts.width === "number" && Number.isInteger(opts.width) && opts.width >= 64 && opts.width <= 1920)) return fail("width must be a whole number 64 to 1920")
+  if (opts.view !== undefined && opts.view !== "color" && opts.view !== "raw") return fail('view must be "color" or "raw"')
+  const spec = opts.spec ?? t.look.lab?.["wallpaper-scene"]
+  if (spec === undefined) return fail("the look has no wallpaper scene: pass a spec")
+  const v = validateSpec(spec)
+  if (!v.spec) return fail("the scene spec was refused", v.errors)
+  if (typeof document === "undefined" || typeof Image === "undefined") return fail("needs a browser")
+  if (usesGl(v.spec) && glSupport() === false) return fail(NO_WEBGL)
+  const out = OUTPUTS[state.output]
+  const w = (opts.width as number | undefined) ?? 960
+  const h = Math.max(1, Math.round((w * out.h) / out.w))
+  const { r, error } = await renderComplete(t, v.spec, { w, h }, undefined, { idMap: true })
+  if (error) return fail(error)
+  if (!r?.ids) return fail("render failed")
+  if (r.errors.length) return fail("the scene failed to render", r.errors)
+  if (r.gl.pending.length) return fail("needs a browser")
+  const ids = r.ids
+  const [run, gb] = await Promise.all([import("./wallpaper/chain/run.ts"), import("./wallpaper/chain/gbuffer.ts")])
+  const job = { w, h, W: r.comp.W, H: r.comp.H, bar: r.comp.barBottom, stages: [], gbuffer: ids }
+  let px: Uint8Array
+  try {
+    px = run.idPixels(await loadImage(svgDataUrl(ids.svg)), w, h, job)
+  } catch (e) {
+    return fail(`the ID map could not be drawn: ${clip(String((e as Error)?.message ?? e), 160)}`)
+  }
+  const counts = new Map<number, number>()
+  for (let i = 0; i < px.length; i += 4) if (px[i + 3]) counts.set(px[i]!, (counts.get(px[i]!) ?? 0) + 1)
+  const c = document.createElement("canvas")
+  c.width = w
+  c.height = h
+  const ctx = c.getContext("2d")
+  if (!ctx) return fail("no 2d context")
+  const view = opts.view === "raw" ? new Uint8ClampedArray(px.buffer, px.byteOffset, px.byteLength) : gb.idView(px, w, h)
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(view), w, h), 0, 0)
+  const dataUrl = c.toDataURL("image/png")
+  c.width = c.height = 0
+  const share = (n: number) => Math.round((n / (w * h)) * 1000) / 1000
+  const covered = [...counts.values()].reduce((a, b) => a + b, 0)
+  return {
+    ok: true as const,
+    width: w,
+    height: h,
+    view: (opts.view as string | undefined) ?? "color",
+    dataUrl,
+    ids: ids.ids.map((e) => ({ ...e, share: share(counts.get(e.r) ?? 0) })),
+    uncovered: share(w * h - covered),
+    channels: "R = layer index + 1 (0 none), G = depth 0 far .. 255 near, B = sub-index in the layer, A = coverage",
+  }
+}
+
 /**
  * Make the wallpaper file without blocking the page for long. The scene's
  * WebP at the output size is the bitmap the page already baked (or cached):
@@ -806,7 +880,7 @@ async function makeFile(t: Theme, spec: SceneSpec | undefined, w: number, h: num
         const run = await import("./wallpaper/chain/run.ts").catch(() => null)
         if (!run) return fail("the style chain could not load")
         try {
-          run.styleCanvas(c, style)
+          run.styleCanvas(c, style, await run.idImage(style))
         } catch (e) {
           return fail(`the style chain failed: ${clip(String((e as Error)?.message ?? e), 160)}`)
         }

@@ -12,9 +12,9 @@ import { SHIPPED_STAGES } from "./stages/index.ts"
 import { CLASS_NAMES, type StageClass, type StageDef } from "./types.ts"
 
 /** Keys of a stage entry that are not its own params. */
-export const SHARED_KEYS = ["type", "note", "mix", "quiet", "region"] as const
-/** Reserved for the G-buffer's scoping params; no stage may declare them. */
-const RESERVED = new Set<string>([...SHARED_KEYS, "layers", "exceptLayers", "seed", "__proto__", "constructor", "prototype"])
+export const SHARED_KEYS = ["type", "note", "mix", "quiet", "region", "layers", "exceptLayers"] as const
+/** Names no stage may declare as its own param. */
+const RESERVED = new Set<string>([...SHARED_KEYS, "seed", "__proto__", "constructor", "prototype"])
 const NAME = /^[a-z][a-zA-Z0-9]{0,23}$/
 
 const stages = new Map<string, StageDef>()

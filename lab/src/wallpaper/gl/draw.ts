@@ -16,15 +16,21 @@ import {
   GLSL3,
   Matrix2,
   Mesh,
+  NearestFilter,
+  NoColorSpace,
   OrthographicCamera,
   PerspectiveCamera,
   RawShaderMaterial,
+  RGBAFormat,
   Scene,
+  UnsignedByteType,
   Vector2,
   Vector3,
   Vector4,
   WebGLRenderer,
+  WebGLRenderTarget,
   type IUniform,
+  type ShaderMaterial,
 } from "three"
 import { clip } from "../../clip.ts"
 import { FULLSCREEN_VERTEX, PRELUDE, PROGRAM_DEFS, programSource, type ProgramDef } from "./programs.ts"
@@ -42,6 +48,7 @@ let lost = false
 const shaderMaterials = new Map<string, RawShaderMaterial>()
 // By variant: facets, whether it is a golden or blue hour's lit shader, and the shape's coloring.
 const terrainMaterials = new Map<string, RawShaderMaterial>()
+let idMaterial: RawShaderMaterial | null = null
 let triangle: BufferGeometry | null = null
 // Programs drawn once already (their pipeline is compiled), by kind and variant.
 const warmed = new Set<string>()
@@ -51,6 +58,8 @@ function dropRenderer() {
   for (const m of terrainMaterials.values()) m.dispose()
   shaderMaterials.clear()
   terrainMaterials.clear()
+  idMaterial?.dispose()
+  idMaterial = null
   warmed.clear()
   dropScene3d()
   triangle?.dispose()
@@ -487,12 +496,83 @@ function terrainMaterial(facets: boolean, lit: boolean, shape: ShapeVariant): Ra
   return m
 }
 
-function drawTerrain(r: WebGLRenderer, job: TerrainJob) {
+// The G-buffer's terrain (chain/idmap.ts): the layer's ID, and its true
+// view depth (linear: the distance along the view axis) mapped from g1 at
+// the camera to g0 at the far end, inside the layer's depth step. Land
+// counts where its color draw is over half opaque (its alpha fades out from
+// 0.88 to 1 of the depth, so up to 0.94).
+const TERRAIN_ID_FRAGMENT = `
+precision highp float;
+uniform float uR;
+uniform float uG0;
+uniform float uG1;
+uniform float uDepth;
+in float vDist;
+out vec4 outColor;
+void main() {
+  if (vDist > 0.94 * uDepth) discard;
+  float d = clamp(vDist / uDepth, 0.0, 1.0);
+  outColor = vec4(uR / 255.0, floor(mix(uG1, uG0, d) + 0.5) / 255.0, 0.0, 1.0);
+}
+`
+
+function terrainIdMaterial(): RawShaderMaterial {
+  if (!idMaterial) {
+    const uniforms: Record<string, IUniform> = {}
+    for (const k of ["uR", "uG0", "uG1", "uDepth"]) uniforms[k] = { value: 0 }
+    idMaterial = new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: TERRAIN_VERTEX, fragmentShader: TERRAIN_ID_FRAGMENT, uniforms, depthTest: true, depthWrite: true })
+  }
+  return idMaterial
+}
+
+/** The meshes of the last terrains drawn (a scene holds at most 2 GL layers), by what shapes them. */
+const MESHES_MAX = 2
+const meshes = new Map<string, ReturnType<typeof terrainMesh>>()
+
+/**
+ * A job's mesh: the one kept from an earlier draw with the same shape (a
+ * terrain's G-buffer ID job follows its color job and shares its land),
+ * else built and kept (unless `keep` is false: a warm-up draw must not evict
+ * a scene's mesh). Only the fields terrainMesh reads key it.
+ */
+function meshFor(job: TerrainJob, keep: boolean) {
+  // A golden or blue hour's baked shadow (terrain.ts horizonShadow) also reads the sun's direction, and a
+  // shape (dunes, mesas, snowfield) reshapes the land.
+  const shadowed = !!job.light && job.light.shadows > 0
+  const key = JSON.stringify([job.seed, job.w, job.h, job.W, job.fov, job.depth, job.amp, job.scale, job.octaves, job.ridged, job.plains, job.valley, job.valleyAt, job.detail, shadowed ? [job.azimuth, job.elevation] : null, job.shape ?? null])
+  const have = meshes.get(key)
+  if (have) {
+    meshes.delete(key)
+    meshes.set(key, have)
+    return have
+  }
   const mesh = terrainMesh(job)
+  if (!keep) return mesh
+  while (meshes.size >= MESHES_MAX) meshes.delete(meshes.keys().next().value as string)
+  meshes.set(key, mesh)
+  return mesh
+}
+
+/** Draw a terrain job: its land in color (the canvas), or, for an ID job, its IDs (into the bound render target). */
+function drawTerrain(r: WebGLRenderer, job: TerrainJob, keep = true) {
+  const mesh = meshFor(job, keep)
   const geometry = new BufferGeometry()
   try {
     geometry.setAttribute("position", new BufferAttribute(mesh.positions, 3))
     geometry.setIndex(new BufferAttribute(mesh.indices, 1))
+    const scene = new Scene()
+    if (job.id) {
+      const m = terrainIdMaterial()
+      m.uniforms.uR!.value = job.id.r
+      m.uniforms.uG0!.value = job.id.g0
+      m.uniforms.uG1!.value = job.id.g1
+      m.uniforms.uDepth!.value = job.depth
+      const object = new Mesh(geometry, m as ShaderMaterial)
+      object.frustumCulled = false
+      scene.add(object)
+      r.render(scene, terrainCamera(job, mesh))
+      return
+    }
     geometry.computeVertexNormals()
     const light = job.light
     if (light) geometry.setAttribute("shadow", new BufferAttribute(mesh.shadow ?? new Float32Array(mesh.positions.length / 3).fill(1), 1))
@@ -536,16 +616,8 @@ function drawTerrain(r: WebGLRenderer, job: TerrainJob) {
       set("uFogHeight", light.fogHeight)
       set("uFogSun", light.fogSun)
     }
-    const aspect = job.w / job.h
-    const camera = new PerspectiveCamera(job.fov, aspect, 0.05, job.depth * 1.2)
-    // Never inside a hill: stand the camera on the ground in front of it.
-    let ground = 0
-    const n = job.detail
-    for (let row = 0; row <= Math.min(2, n); row++) ground = Math.max(ground, mesh.positions[(row * (n + 1) + (n >> 1)) * 3 + 1]!)
-    camera.position.set(0, job.height + ground, 0)
-    camera.rotation.set(pitchFor(job.horizon / job.H, job.fov), 0, 0, "YXZ")
+    const camera = terrainCamera(job, mesh)
     if (light) set("uCam", camera.position.clone())
-    const scene = new Scene()
     const object = new Mesh(geometry, m)
     object.frustumCulled = false
     scene.add(object)
@@ -555,13 +627,25 @@ function drawTerrain(r: WebGLRenderer, job: TerrainJob) {
   }
 }
 
-function drawAt(r: WebGLRenderer, job: GlJob, source: string) {
+/** The terrain's camera: low over the ground in front of it, pitched to put the horizon where the job says. */
+function terrainCamera(job: TerrainJob, mesh: { positions: Float32Array }): PerspectiveCamera {
+  const camera = new PerspectiveCamera(job.fov, job.w / job.h, 0.05, job.depth * 1.2)
+  // Never inside a hill: stand the camera on the ground in front of it.
+  let ground = 0
+  const n = job.detail
+  for (let row = 0; row <= Math.min(2, n); row++) ground = Math.max(ground, mesh.positions[(row * (n + 1) + (n >> 1)) * 3 + 1]!)
+  camera.position.set(0, job.height + ground, 0)
+  camera.rotation.set(pitchFor(job.horizon / job.H, job.fov), 0, 0, "YXZ")
+  return camera
+}
+
+function drawAt(r: WebGLRenderer, job: GlJob, source: string, keep = true) {
   // Resizing reallocates the drawing buffer (and its multisampled copy): only when the size changes.
   const c = r.domElement
   if (c.width !== job.w || c.height !== job.h) r.setSize(job.w, job.h, false)
   r.clear()
   if (job.kind === "shader") drawShader(r, job, source)
-  else if (job.kind === "terrain3d") drawTerrain(r, job)
+  else if (job.kind === "terrain3d") drawTerrain(r, job, keep)
   else drawScene3d(r, job)
   const gl = r.getContext()
   // A one-pixel readback forces the draw, so the timing covers it.
@@ -583,6 +667,69 @@ function warmup(job: GlJob): GlJob {
 }
 
 /**
+ * Draw an ID job (a terrain3d's G-buffer bitmap) into a render target of
+ * its own: no multisampling, so an edge pixel is one ID, never a blend.
+ * Returns its pixels top row first (A 255 where land is, 0 elsewhere),
+ * timed like drawJobSync.
+ */
+export function drawIdJobSync(job: TerrainJob): { pixels: Uint8Array<ArrayBuffer>; ms: number; compileMs: number } {
+  const r = getRenderer()
+  const max = r.capabilities.maxTextureSize
+  if (job.w > max || job.h > max) throw new Error(`${job.w}x${job.h} is larger than this WebGL's ${max} px limit`)
+  const draw = (j: TerrainJob, keep: boolean) => {
+    const target = new WebGLRenderTarget(j.w, j.h, { type: UnsignedByteType, format: RGBAFormat, colorSpace: NoColorSpace, depthBuffer: true, stencilBuffer: false, samples: 0, generateMipmaps: false, minFilter: NearestFilter, magFilter: NearestFilter })
+    const before = r.getRenderTarget()
+    try {
+      r.setRenderTarget(target)
+      r.clear()
+      drawTerrain(r, j, keep)
+      const raw = new Uint8Array(j.w * j.h * 4)
+      r.readRenderTargetPixels(target, 0, 0, j.w, j.h, raw)
+      if (lost || r.getContext().isContextLost()) throw new Error("the WebGL context was lost while drawing")
+      // GL rows run bottom-up: flip to the top-down order of every other bitmap.
+      const rows = new Uint8Array(raw.length)
+      const stride = j.w * 4
+      for (let y = 0; y < j.h; y++) rows.set(raw.subarray((j.h - 1 - y) * stride, (j.h - y) * stride), y * stride)
+      return rows
+    } finally {
+      r.setRenderTarget(before)
+      target.dispose()
+    }
+  }
+  let compileMs = 0
+  if (!warmed.has("terrain:id")) {
+    const t = performance.now()
+    // Its own tiny mesh, not kept: caching it would evict a scene terrain's mesh (MESHES_MAX is 2).
+    draw({ ...job, w: 4, h: 4, detail: 2 }, false)
+    compileMs = performance.now() - t
+    warmed.add("terrain:id")
+  }
+  const t0 = performance.now()
+  const pixels = draw(job, true)
+  return { pixels, ms: performance.now() - t0, compileMs }
+}
+
+/** RGBA pixels (top row first) as a lossless PNG data URL: an ID bitmap must keep every value. */
+function encodePng(pixels: Uint8Array<ArrayBuffer>, w: number, h: number): Promise<string> {
+  const c = document.createElement("canvas")
+  c.width = w
+  c.height = h
+  const ctx = c.getContext("2d")
+  if (!ctx) return Promise.reject(new Error("no 2d context for the ID bitmap"))
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.byteLength), w, h), 0, 0)
+  return new Promise((resolve, reject) => {
+    c.toBlob((blob) => {
+      c.width = c.height = 0
+      if (!blob) return reject(new Error("the ID bitmap could not be encoded"))
+      const fr = new FileReader()
+      fr.onload = () => (typeof fr.result === "string" ? resolve(fr.result) : reject(new Error("the ID bitmap could not be read")))
+      fr.onerror = () => reject(new Error("the ID bitmap could not be read"))
+      fr.readAsDataURL(blob)
+    }, "image/png")
+  })
+}
+
+/**
  * Draw a job on the shared canvas at its bitmap size, timed: the part that
  * blocks the page. A program's first use in a session compiles it on a tiny
  * draw first (`compileMs`), a fixed cost outside the scene's estimate.
@@ -592,12 +739,13 @@ export function drawJobSync(job: GlJob, fixture?: ProgramDef): { canvas: HTMLCan
   const r = getRenderer()
   const max = r.capabilities.maxTextureSize
   if (job.w > max || job.h > max) throw new Error(`${job.w}x${job.h} is larger than this WebGL's ${max} px limit`)
+  if (job.kind === "terrain3d" && job.id) throw new Error("an ID job draws with drawIdJobSync")
   let compileMs = 0
   const source = job.kind === "shader" ? shaderSource(job, fixture) : ""
   const variant = job.kind === "shader" ? `shader:${source}` : job.kind === "terrain3d" ? `terrain:${terrainVariant(job)}` : "scene3d"
   if (!warmed.has(variant)) {
     const t = performance.now()
-    drawAt(r, warmup(job), source)
+    drawAt(r, warmup(job), source, false)
     // A program that failed to compile draws nothing and throws nothing: drop it (the next draw retries) and say so.
     // Each cache's own key: shaderMaterials by source, terrainMaterials by terrainVariant, scene3d's pair as one.
     if (job.kind === "shader") {
@@ -652,6 +800,10 @@ export function encodeCanvas(canvas: HTMLCanvasElement): Promise<string> {
 
 /** Draw a job and encode it: its data URL, and how long the draw (and a first compile) blocked the page. */
 export async function drawJob(job: GlJob, fixture?: ProgramDef): Promise<{ url: string; ms: number; compileMs: number }> {
+  if (job.kind === "terrain3d" && job.id) {
+    const { pixels, ms, compileMs } = drawIdJobSync(job)
+    return { url: await encodePng(pixels, job.w, job.h), ms, compileMs }
+  }
   const { canvas, ms, compileMs } = drawJobSync(job, fixture)
   // toBlob snapshots the canvas when called, so the next job may draw at once.
   const url = await encodeCanvas(canvas)
@@ -660,6 +812,7 @@ export async function drawJob(job: GlJob, fixture?: ProgramDef): Promise<{ url: 
 
 /** Raw RGBA of a job (the determinism check), top row first. */
 export function jobPixels(job: GlJob, fixture?: ProgramDef): Uint8Array {
+  if (job.kind === "terrain3d" && job.id) return drawIdJobSync(job).pixels
   const { canvas } = drawJobSync(job, fixture)
   const gl = getRenderer().getContext()
   const px = new Uint8Array(canvas.width * canvas.height * 4)

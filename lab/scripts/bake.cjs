@@ -416,7 +416,7 @@ async function rasterize(page, svg, w, h, grain, quality = QUALITY, style = null
       c.height = h
       const ctx = c.getContext("2d")
       ctx.drawImage(img, 0, 0, w, h)
-      if (style) window.scootGl.styleCanvas(c, style)
+      if (style) window.scootGl.styleCanvas(c, style, await window.scootGl.idImage(style))
       // The grain loop of src/wallpaper/grain.ts (addGrainPixels), inlined
       // because it runs inside the page; keep the two identical.
       if (amp > 0) {

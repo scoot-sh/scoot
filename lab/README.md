@@ -228,6 +228,7 @@ in a browser with WebMCP (`document.modelContext`), as tools:
   | `lab.presetScene(name)` | a look's own scene spec, or a library scene's, to read and remix |
   | `lab.composeWallpaper(spec, slot?)`, `lab.generateLook(opts)`, `lab.critique(slot?)`, `lab.wallpaperFile(opts?)` | see [Designing with an agent](#designing-with-an-agent) |
   | `await lab.transition({ kind?, from, to, t?, play?, durationMs?, feather?, origin?, angle?, glow?, photo? })`, `lab.seekTransition(t)` | play a wallpaper transition on slot A as scootbg draws it (`src/transition/field.ts`, twin `crates/scootbg/src/transition/field.rs`): `fade`, `wipe`, `grow` (both feathered, `feather` px, 0 hard), `bloom` (from the look's subject `position`, else the picture's brightest region, its front following the light), `dawn`/`dusk` (led by the incoming picture's light) or `curtain` (from an edge, the top by default); without `kind`, the incoming look's own, with its duration, position and glow. The bar and window chrome cross-fade in OKLab (lab-only, `gap:chrome-crossfade`). `t` (eased progress) freezes a frame; without it, it plays. Slot A ends on `to`; `photo` brings your own incoming picture; `null` ends a frozen one. Also in the Gaps tab |
+  | `await lab.wallpaperIdMap({ spec?, slot?, width?, view? })` | a scene's [G-buffer](#the-g-buffer) as a PNG (`view: "color"`, the default, or `"raw"`), with every ID, its layer, type, sub-index count, depth span and share of the canvas; WebMCP `lab_wallpaper_id_map` |
   | `await lab.preview({ slot?, width?, layout? })` | the whole desktop (the wallpaper, a default layout's windows, the bar) and the wallpaper alone as small PNGs, in native mode; see [The critique loop](#the-critique-loop) |
   | `await lab.sweep({ spec, seeds? \| param?, width?, images?, layout?, slot? })` | render a spec at up to 8 seeds, or 8 values of one parameter, and score each variant without applying any; see [The critique loop](#the-critique-loop) |
   | `lab.barSchema()`, `lab.validateBar(spec)` | the bar design's JSON Schema; a dry-run check: `errors` (each naming its field), coherence `warnings`, or the clean `design` |
@@ -984,6 +985,8 @@ Every stage also takes:
 | `mix` | number, 0..1 | 1 | how much of the stage shows over its input; 0 leaves the input unchanged |
 | `quiet` | number, 0..1 | 0.6 | how far the stage's high-frequency work (a screen, hatching, grain, a dither) is turned down inside the bar band, so the bar stays calm; it fades out over 24 design px below the band |
 | `region` | `{ top, bottom, feather }` | whole canvas | where the stage applies: `top` and `bottom` are positions on the y axis, in any form a layer's position takes (a fraction, an anchor such as `bar`, `horizon`, `focus`, `open` or `thirds.bl`, `{ at, d }`, or `{ mirror: "subject" }`, which needs a subject layer; default 0 and 1), `feather` a soft edge in design px (0..400, default 0). `top` must land above `bottom`: two fractions out of order are refused by the validator, and anchors that land out of order in the scene's composition (`{ "top": "horizon", "bottom": "bar" }`) fail the render with a sentence |
+| `layers` | `"solid"`, `"all"`, or a list of layer indices and layer types | everywhere | only where these layers are on top, per pixel from the [G-buffer](#the-g-buffer): `["sun"]`, `[2, "ridges"]`, `"solid"` (every layer that has an ID). `"all"` is the same as leaving it out |
+| `exceptLayers` | `"solid"` or a list, as `layers` | none | everywhere except where these layers are on top: `exceptLayers: ["sun"]` keeps the sun clean. A stage takes `layers` or `exceptLayers`, not both |
 | `note` | text, up to 200 characters | none | a comment; it changes the scene's hash like any key |
 
 Colors are palette roles and lengths are design px, as in layers, so a
@@ -1035,6 +1038,65 @@ and 601 ms. Reading the canvas and writing it back adds about 10 ms at
 add 65 MB more in each case, less than the 95 MB the canvas round trip
 alone adds over ten runs, so targets are reused rather than leaked.
 
+#### The G-buffer
+
+A stage that needs the scene's structure (an outline along layer edges, a
+paper shadow under each layer) reads the G-buffer: the scene drawn a second
+time in ID mode into one more RGBA8 image, the size of the output. Per pixel:
+
+| Channel | Holds |
+|---|---|
+| R | the layer's index in `layers` + 1; 0 where no solid layer is |
+| G | depth, 0 far to 255 near: the sky is 0; the other solid layers share 1 to 255, each later one a step nearer; a `ridges` or `waves` layer takes one step per band; `terrain3d` writes its true view depth inside its step |
+| B | the sub-index inside the layer: a ridge or wave band, a tree of a forest, a spire, a facet, a building's walls, roof and each window |
+| A | coverage: 255 where a solid layer is, 0 where none is |
+
+Only solid layers write an ID: `sky`, `fill`, `ridges`, `lowpoly`, `peak`,
+`spires`, `dunes`, `forest`, `cypresses`, `tree`, `building`, `emblem`,
+`sun`, `crescent`, `water`, `waves` and `terrain3d`. A `fill`, `waves`,
+`water` or `terrain3d` layer under 0.5 opacity is a tint and writes none. Light and marks
+write
+none (`glow`, `blob`, `stars`, `birds`, `halftone`, `columns`, `aurora`,
+`rings`, `pattern`, `texture`, `shader`, `shadowed`, `linework`), so a faint
+pattern never claims the canvas, and the filters (`duotone`, `pixelate`,
+`outline`) leave the IDs below them as they are. A `scene3d` layer has no
+ID draw yet and writes none: the pixels it covers keep the IDs of the
+layers under it, so do not scope a stage over a scene3d room. In ID mode a solid layer
+draws flat: its light is off (a sun's halo and print dots, a ridge's mist,
+a spire's rim, a cabin's window glow, a water layer's mirror), gradients,
+opacity and filters are gone, and shapes draw without anti-aliasing, so an
+edge pixel holds one ID. The exception is a clip path's edge (an `emblem`'s
+highlight, a planet's disc), which Chromium anti-aliases anyway, blending
+the two IDs. Before a stage reads the G-buffer, each blended pixel there is
+replaced with the ID of its nearer neighbor, including a blend whose bytes
+happen to equal another layer's ID; the layer is marked `clipped` in the ID
+list. `lab.describeCatalog().styleChain.gbuffer` lists every layer type's
+class.
+
+`layers` and `exceptLayers` scope any stage by it, and
+`lab.wallpaperIdMap()` (`lab_wallpaper_id_map`) draws it for any scene, as a
+false-color view (a hue per layer, lighter nearer, a dark line at every
+edge) or as the raw bytes, with every ID and the share of the canvas it
+covers. Look at it before scoping a stage.
+
+A chain that reads the G-buffer costs more: 0.8 passes plus
+the scene's solid layers priced again by the layer model, without their
+light or mirror; a `terrain3d` reuses its mesh and adds a flat `COST.gl`
+(1.4) for its ID bitmap. A scene with heavy solid layers can have no room
+for one.
+
+Measured on SwiftShader (4 vCPU shared with other browsers, load 3 to 5,
+`scripts/gbuffer-check.cjs`): the G-buffer adds 32 to 78 ms to a chain at
+1920x1080 (about 40 ms for most scenes; drawing, reading and resolving the ID
+raster is 22 to 52 ms of it) and 133 to 282 ms at 3840x2160. A `terrain3d`'s
+ID draw takes 30 to 57 ms with its mesh kept. At 4K it raises the browser's
+peak memory by about 100 MB (295 MB against 195 MB for the same chain
+without it).
+
+> **Symptom:** `style[0].layers[0]: layers[1] is a glow, which writes no ID`.
+> A scope names only solid layers. Name the layer under the glow, or use
+> `exceptLayers` to leave the solid layers around it out.
+
 #### Adding a style stage
 
 1. Write `src/wallpaper/chain/stages/<type>.ts` exporting a `StageDef`
@@ -1066,16 +1128,29 @@ alone adds over ten runs, so targets are reused rather than leaked.
    7919 times its place in the chain plus one. Use the prelude's `sHash`
    for noise, integer pixel coordinates, constant loop bounds, and no
    clock.
-5. Declare honest `taps`: they price the stage. Run
+5. A stage that reads the [G-buffer](#the-g-buffer) declares `gbuffer:
+   true`, and its GLSL gets these from the prelude, each at a
+   full-resolution pixel (a pass at another scale converts its `uv` with
+   `gAt(uv)`): `gId(ip)` (the ID, R decoded by rounding), `gDepth(ip)`
+   (0 far to 1 near), `gSub(ip)`, `gCover(ip)`, `gKey(ip)` (ID and
+   sub-index in one int), `gEdge(ip, r)` (1 where a pixel `r` px away in
+   any of 8 directions holds another layer or sub-index) and
+   `gLayerEdge(ip, r)` (another layer only), and `gTexel(ip)` for the raw
+   texel. A G-buffer read counts as a tap. The G-buffer comes from the
+   scene, never from a stage's output: a stage that moves color (a print's
+   misregistration) does not move it.
+6. Declare honest `taps`: they price the stage. Run
    `CHAIN=only scripts/raster-fuzz.cjs`: its random chains draw from every
-   registered stage with params across their ranges. Add the stage's
-   costliest settings as `fuzz` (named `style` arrays; the fuzz runs each
-   over a plain sky as the fixed case `<type>:<name>`). Run
-   `scripts/gl-determinism.cjs` on a scene that uses it.
-6. Test it in its own file under `tests/` (the fixture stages in
+   registered stage with params across their ranges (`CHAIN=ids` for a
+   stage that reads the G-buffer). Add the stage's costliest settings as
+   `fuzz` (named `style` arrays; the fuzz runs each over a plain sky as the
+   fixed case `<type>:<name>`). Run `scripts/gl-determinism.cjs` on a scene
+   that uses it.
+7. Test it in its own file under `tests/` (the fixture stages in
    `tests/chain/fixture-stages.ts` show the shapes), and run
    `scripts/style-check.cjs` (it compiles every registered stage twice in
-   one chain).
+   one chain), and `scripts/gbuffer-check.cjs` for a stage that reads the
+   G-buffer.
 
 ### Places: skyline and lit windows
 

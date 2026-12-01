@@ -272,7 +272,7 @@ describe("schema and catalog", () => {
     expect(s.properties.style.maxItems).toBe(6)
     const branches = s.properties.style.items.oneOf
     expect(branches).toHaveLength(FIXTURE_STAGES.length)
-    expect(Object.keys(branches[0]!.properties)).toEqual(["type", "note", "mix", "quiet", "region", "amount"])
+    expect(Object.keys(branches[0]!.properties)).toEqual(["type", "note", "mix", "quiet", "region", "layers", "exceptLayers", "amount"])
   })
   it("describes the chain and every stage with its class, params, cost and example", () => {
     const c = describeCatalog().styleChain
