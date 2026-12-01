@@ -1,6 +1,56 @@
-//! The same cases as the design lab's `lab/tests/auth-text.test.ts`.
+//! The shared cases (`lab/tests/fixtures/bound-text.json`, read by the
+//! design lab's `lab/tests/auth-text.test.ts` too), then the Rust-only ones.
 
 use super::*;
+
+#[test]
+fn the_shared_fixture_holds() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../lab/tests/fixtures/bound-text.json");
+    let text = std::fs::read_to_string(&path).expect("the shared fixture");
+    let fixture: serde_json::Value = serde_json::from_str(&text).expect("valid JSON");
+    let cases = fixture["cases"].as_array().expect("cases");
+    assert!(cases.len() >= 15);
+    for case in cases {
+        let name = case["name"].as_str().expect("name");
+        let b = &case["bound"];
+        let bound = Bound {
+            max_bytes: b["max_bytes"].as_u64().expect("max_bytes") as usize,
+            max_chars: b["max_chars"].as_u64().map(|n| n as usize),
+            max_lines: b["max_lines"].as_u64().expect("max_lines") as usize,
+            ellipsis: b["ellipsis"].as_bool().expect("ellipsis"),
+        };
+        let out = bound_text(case["input"].as_str().expect("input"), &bound);
+        assert_eq!(out, case["expected"].as_str().expect("expected"), "{name}");
+        assert!(out.len() <= bound.max_bytes, "{name}");
+    }
+}
+
+#[test]
+fn max_chars_zero_is_empty_with_or_without_the_ellipsis() {
+    for ellipsis in [true, false] {
+        let b = Bound {
+            max_bytes: 64,
+            max_chars: Some(0),
+            max_lines: 1,
+            ellipsis,
+        };
+        assert_eq!(bound_text("abc", &b), "");
+    }
+}
+
+#[test]
+fn multi_line_without_the_ellipsis_keeps_whole_lines() {
+    let b = Bound {
+        max_bytes: 64,
+        max_chars: None,
+        max_lines: 2,
+        ellipsis: false,
+    };
+    assert_eq!(bound_text("a\nb\nc", &b), "a\nb");
+    let tight = Bound { max_bytes: 3, ..b };
+    assert_eq!(bound_text("ab\ncd", &tight), "ab");
+}
 
 fn bytes_bound(max_bytes: usize) -> Bound {
     Bound {

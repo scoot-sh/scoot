@@ -24,14 +24,14 @@ import { FROSTED, RADIUS, ROW_INSET, ROW_RADIUS } from "../../tokens/surface"
 import AuthGlyph from "./AuthGlyph.vue"
 import Avatar from "./Avatar.vue"
 import FocusRing from "./FocusRing.vue"
-import { boundText, BOUNDS } from "./text"
+import { boundText, BOUNDS, stripInvisible } from "./text"
 import { useAuthTheme } from "./theme"
-import type { AuthUser } from "./types"
+import { OTHER_USER, type AuthUser } from "./types"
 
 const props = withDefaults(
   defineProps<{
     users: AuthUser[]
-    /** The chosen login name; "" is "Other…". */
+    /** The chosen login name (raw: the identity, never the bounded display text); OTHER_USER is "Other…". */
     selected: string | null
     mode?: "typed" | "menu" | "avatars"
     typed?: string
@@ -49,15 +49,18 @@ const a = useAuthTheme()
 const root = ref<HTMLElement | null>(null)
 defineExpose({ focus: () => root.value?.querySelector<HTMLElement>("[data-chain]")?.focus({ focusVisible: true } as FocusOptions) })
 
-const OTHER = ""
+const OTHER = OTHER_USER
 const entries = computed(() => {
   const names = props.users.map((u) => boundText(u.name, BOUNDS.name))
-  const dupes = new Set(names.filter((n, i) => n && names.indexOf(n) !== i))
+  // Two names that look alike (invisibles stripped, case folded) both show their login.
+  const folded = names.map((n) => stripInvisible(n).trim().toLocaleLowerCase())
+  const dupes = new Set(folded.filter((n, i) => n && folded.indexOf(n) !== i))
   const rows = props.users.map((u, i) => ({
-    key: boundText(u.user, BOUNDS.name),
+    // The identity is the raw login; bounded text is for display only.
+    key: u.user,
     user: u as AuthUser | null,
     title: names[i] || boundText(u.user, BOUNDS.name),
-    sub: !names[i] || dupes.has(names[i]!) ? boundText(u.user, BOUNDS.name) : "",
+    sub: !names[i] || dupes.has(folded[i]!) ? boundText(u.user, BOUNDS.name) : "",
   }))
   return [...rows, { key: OTHER, user: null as AuthUser | null, title: "Other…", sub: "" }]
 })
@@ -69,6 +72,8 @@ watch(
   (o) => o && (cursor.value = index.value),
 )
 const focusVisible = ref(false)
+let ids = 0
+const listId = `users-${++ids}-${Math.random().toString(36).slice(2, 8)}`
 const onFocus = (e: FocusEvent) => (focusVisible.value = (e.target as HTMLElement).matches?.(":focus-visible") ?? false)
 
 function typeAhead(ch: string, from: number): number | null {
@@ -190,7 +195,7 @@ const inputStyle = computed(() => {
 </script>
 
 <template>
-  <div ref="root" class="picker" :class="`picker-${mode}`">
+  <div ref="root" class="picker" :class="[`picker-${mode}`, { reduced: a.reduced }]">
     <template v-if="mode === 'typed'">
       <input
         class="name-input"
@@ -216,8 +221,11 @@ const inputStyle = computed(() => {
         type="button"
         class="who"
         :style="{ gap: `${a.px(12)}px`, padding: `${a.px(4)}px ${a.px(12)}px ${a.px(4)}px ${a.px(4)}px`, margin: `-${a.px(4)}px` }"
+        role="combobox"
         aria-haspopup="listbox"
         :aria-expanded="open"
+        :aria-controls="listId"
+        :aria-activedescendant="open ? `${listId}-${cursor}` : undefined"
         :aria-label="`User ${chosen.title}`"
         data-chain
         @click="emit('update:open', !open)"
@@ -228,13 +236,13 @@ const inputStyle = computed(() => {
         <Avatar v-if="chosen.user" :user="chosen.user" :size="AVATAR_SMALL" />
         <span v-else class="plus" :style="{ width: `${a.px(AVATAR_SMALL)}px`, height: `${a.px(AVATAR_SMALL)}px`, color: a.fg, boxShadow: `inset 0 0 0 1px ${a.hairline}`, background: a.controlFill }"><AuthGlyph name="plus" :size="a.px(18)" /></span>
         <span class="name" :style="{ fontSize: `${a.px(20)}px`, color: a.fg }" data-ink :data-ink-color="a.fg">{{ chosen.title }}</span>
-        <span class="chev" :style="{ color: a.fg, transform: open ? 'rotate(180deg)' : 'none' }"><AuthGlyph name="chevron" :size="a.px(16)" :stroke="1.7" /></span>
+        <span class="chev" :style="{ color: a.fg, transform: open && !a.reduced ? 'rotate(180deg)' : 'none' }"><AuthGlyph name="chevron" :size="a.px(16)" :stroke="1.7" /></span>
         <FocusRing :visible="forceFocus || focusVisible" gap="transparent" :radius="`${a.px(AVATAR_SMALL + 8) / 2}px`" />
       </button>
       <Transition name="pop" :duration="a.ms(160)">
         <div v-if="open" class="pop" :style="[popStyle, { top: `calc(100% + ${a.px(12)}px)`, '--rise': `${a.px(4)}px`, '--dur': `${a.ms(160)}ms`, '--ease': a.ease }]">
-          <div ref="listEl" class="list" :style="{ height: `${viewH}px`, ...maskStyle }" role="listbox" aria-label="Users" @scroll="scrollTop = ($event.target as HTMLElement).scrollTop">
-            <div v-for="(e, i) in entries" :key="e.key || '(other)'" class="row" :style="rowStyle(i)" role="option" :aria-selected="i === index" @pointerenter="cursor = i" @click="pick(i)">
+          <div :id="listId" ref="listEl" class="list" :style="{ height: `${viewH}px`, ...maskStyle }" role="listbox" aria-label="Users" @scroll="scrollTop = ($event.target as HTMLElement).scrollTop">
+            <div v-for="(e, i) in entries" :id="`${listId}-${i}`" :key="e.key" class="row" :style="rowStyle(i)" role="option" :aria-selected="i === index" @pointerenter="cursor = i" @click="pick(i)">
               <Avatar v-if="e.user" :user="e.user" :size="32" />
               <span v-else class="plus" :style="{ width: `${a.px(32)}px`, height: `${a.px(32)}px`, color: a.fg, boxShadow: `inset 0 0 0 1px ${a.hairline}` }"><AuthGlyph name="plus" :size="a.px(16)" /></span>
               <span class="names">
@@ -254,7 +262,7 @@ const inputStyle = computed(() => {
         role="listbox"
         aria-label="Users"
         aria-orientation="horizontal"
-        :aria-activedescendant="`face-${index}`"
+        :aria-activedescendant="`${listId}-${index}`"
         tabindex="0"
         data-chain
         :style="{ gap: `${a.px(14)}px`, height: `${a.px(BIG)}px` }"
@@ -264,8 +272,8 @@ const inputStyle = computed(() => {
       >
         <span
           v-for="(e, i) in entries"
-          :id="`face-${i}`"
-          :key="e.key || '(other)'"
+          :id="`${listId}-${i}`"
+          :key="e.key"
           class="face"
           role="option"
           :aria-selected="i === index"
@@ -277,6 +285,8 @@ const inputStyle = computed(() => {
           <Avatar v-if="e.user" :user="e.user" :size="i === index ? BIG : AVATAR_SMALL" />
           <span v-else class="plus" :style="{ width: `${a.px(i === index ? BIG : AVATAR_SMALL)}px`, height: `${a.px(i === index ? BIG : AVATAR_SMALL)}px`, color: a.fg, boxShadow: `inset 0 0 0 1px ${a.hairline}`, background: a.controlFill }"><AuthGlyph name="plus" :size="a.px(18)" /></span>
         </span>
+        <!-- Keyboard focus: the shared ring around the whole row, besides the chosen face's accent ring. -->
+        <FocusRing :visible="forceFocus || focusVisible" gap="transparent" :radius="`${a.px(BIG + 12) / 2}px`" class="row-ring" :style="{ inset: `-${a.px(6)}px` }" />
       </div>
       <span class="name chosen-name" :style="{ fontSize: `${a.px(20)}px`, color: a.fg, marginTop: `${a.px(14)}px` }" data-ink :data-ink-color="a.fg">{{ chosen.title }}</span>
     </template>
@@ -362,6 +372,7 @@ const inputStyle = computed(() => {
   white-space: nowrap;
 }
 .faces {
+  position: relative;
   display: flex;
   align-items: center;
   outline: none;
@@ -386,5 +397,12 @@ const inputStyle = computed(() => {
 }
 .pop-leave-to {
   opacity: 0;
+}
+/* Reduced motion: no chevron turn, no rise; the list only fades. */
+.reduced .chev {
+  transition: none;
+}
+.reduced .pop-enter-from {
+  translate: 0 0;
 }
 </style>

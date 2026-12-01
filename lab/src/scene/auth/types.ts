@@ -15,3 +15,6 @@ export interface AuthUser {
 }
 
 export type PowerAction = "suspend" | "restart" | "shutdown"
+
+/** The "Other…" choice in a user picker: never a login name (a login cannot hold NUL). */
+export const OTHER_USER = `${String.fromCharCode(0)}other`

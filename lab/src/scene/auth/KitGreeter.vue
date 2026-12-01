@@ -24,8 +24,8 @@ import { authKit } from "./kit"
 import { sampleUsers, SESSIONS, textSide } from "./screen"
 import { useAuthTheme } from "./theme"
 import { useBackdrop } from "./useBackdrop"
-import { BOUNDS } from "./text"
-import type { PowerAction } from "./types"
+import { boundText, BOUNDS } from "./text"
+import { OTHER_USER, type PowerAction } from "./types"
 
 const t = useTheme()
 const a = useAuthTheme()
@@ -104,7 +104,9 @@ const now = computed(() => (authKit.time ? new Date(authKit.time) : null))
 // "username and password", and a lockout shows scoot's uniform line, never
 // PAM's text (which would confirm the account exists). A picked user's
 // lockout may show PAM's text verbatim.
-const typedName = computed(() => users.value.length > 1 && (authKit.picker === "typed" || selected.value === ""))
+// How the account was chosen, never how many there are: a typed name (no
+// list, or Other…) is not known to exist, a picked one is.
+const typedName = computed(() => authKit.picker === "typed" || selected.value === OTHER_USER)
 const failText = computed(() => {
   if (authKit.state === "failed" && typedName.value) return "That username and password didn't match. Try again."
   if (authKit.state === "lockout" && typedName.value) return null
@@ -115,6 +117,20 @@ const armed = computed({
   get: () => (authKit.armed === "none" ? null : authKit.armed),
   set: (v: "restart" | "shutdown" | null) => (authKit.armed = v ?? "none"),
 })
+// One popup at a time: opening the user menu or the session list closes
+// the other and disarms the power confirm; arming the confirm closes both.
+watch(
+  () => authKit.userMenuOpen,
+  (o) => o && ((authKit.sessionOpen = false), (authKit.armed = "none")),
+)
+watch(
+  () => authKit.sessionOpen,
+  (o) => o && ((authKit.userMenuOpen = false), (authKit.armed = "none")),
+)
+watch(
+  () => authKit.armed,
+  (v) => v !== "none" && ((authKit.userMenuOpen = false), (authKit.sessionOpen = false)),
+)
 const lastAction = ref<string | null>(null)
 function onPower(k: PowerAction) {
   lastAction.value = k === "suspend" ? "Suspending… (the demo does nothing)" : k === "restart" ? "Restarting… (the demo does nothing)" : "Shutting down… (the demo does nothing)"
@@ -139,9 +155,9 @@ defineExpose({ measure })
     <div ref="colEl" class="col" :style="{ ...anchor, bottom: `${G.bottom}px` }">
       <Clock :size="G.clock" :layout="side === 'center' ? 'above' : 'kicker'" :align="align" :hour12="authKit.hour12" :now="now" @box="(b) => (clockBox = b)" />
       <div class="users" :style="{ marginTop: `${a.px(small ? 44 : 64)}px` }">
-        <div v-if="users.length === 1" class="who" :style="{ gap: `${a.px(12)}px` }">
+        <div v-if="users.length === 1 && authKit.picker !== 'typed'" class="who" :style="{ gap: `${a.px(12)}px` }">
           <Avatar :user="users[0]!" :size="40" />
-          <span class="name" :style="{ fontSize: `${a.px(20)}px`, color: a.fg }" data-ink :data-ink-color="a.fg">{{ users[0]!.name }}</span>
+          <span class="name" :style="{ fontSize: `${a.px(20)}px`, color: a.fg }" data-ink :data-ink-color="a.fg">{{ boundText(users[0]!.name || users[0]!.user, BOUNDS.name) }}</span>
         </div>
         <UserPicker
           v-else

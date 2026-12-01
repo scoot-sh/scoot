@@ -192,3 +192,18 @@ describe("avatar colors", () => {
       }
   })
 })
+
+describe("the auth kit in the fidelity gate", () => {
+  it("draws every auth-* gap while its surface shows, none in native mode", async () => {
+    const { drawnGaps, state, AUTH_GAPS } = await import("../src/state")
+    const before = state.surfaces.authkit
+    state.surfaces.authkit = true
+    const drawn = drawnGaps(state.look, "aspirational")
+    for (const id of ["auth-backdrop", "auth-access-settings", "auth-password-field"]) expect(drawn).toContain(id)
+    expect(AUTH_GAPS.length).toBeGreaterThanOrEqual(14)
+    expect(drawnGaps(state.look, "native")).toEqual([])
+    state.surfaces.authkit = false
+    expect(drawnGaps(state.look, "aspirational").some((id) => id.startsWith("auth-"))).toBe(false)
+    state.surfaces.authkit = before
+  })
+})

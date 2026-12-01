@@ -13,8 +13,8 @@
 //
 // `force` pins a state for the component sheet; without it the button is
 // live (pointer and keyboard).
-import { computed, ref } from "vue"
-import { BUTTON_HEIGHT } from "../../tokens/auth"
+import { computed, onBeforeUnmount, ref, watch } from "vue"
+import { BUSY_STOP_MS, BUTTON_HEIGHT } from "../../tokens/auth"
 import { mix, rgba } from "../../tokens/color"
 import { LADDER } from "../../tokens/notify"
 import { PAD } from "../../tokens/surface"
@@ -44,6 +44,20 @@ const focusVisible = ref(false)
 
 const isDisabled = computed(() => props.force === "disabled" || (props.force === undefined && props.disabled))
 const isBusy = computed(() => props.force === "busy" || (props.force === undefined && props.busy))
+// Like the field's: the spinner turns at most BUSY_STOP_MS, then holds still.
+const stalled = ref(false)
+let stallTimer: ReturnType<typeof setTimeout> | null = null
+watch(
+  isBusy,
+  (on) => {
+    if (stallTimer) clearTimeout(stallTimer)
+    stallTimer = null
+    stalled.value = false
+    if (on) stallTimer = setTimeout(() => (stalled.value = true), BUSY_STOP_MS)
+  },
+  { immediate: true },
+)
+onBeforeUnmount(() => stallTimer && clearTimeout(stallTimer))
 const showHover = computed(() => props.force === "hover" || (props.force === undefined && hovered.value && !isDisabled.value))
 const showPressed = computed(() => props.force === "pressed" || (props.force === undefined && pressed.value && !isDisabled.value))
 const showFocus = computed(() => props.force === "focus" || (props.force === undefined && focusVisible.value))
@@ -110,7 +124,7 @@ function activate() {
     @click="activate"
   >
     <span class="label" :style="{ visibility: isBusy ? 'hidden' : undefined }" data-ink :data-ink-color="colors.ink" :data-ink-fill="colors.solid" :data-ink-fill-alpha="a.controlAlpha" :data-ink-exempt="isDisabled || undefined">{{ label }}</span>
-    <span v-if="isBusy" class="busy"><Spinner :size="a.px(16)" :spinning="!a.reduced" /></span>
+    <span v-if="isBusy" class="busy"><Spinner :size="a.px(16)" :spinning="!a.reduced && !stalled" /></span>
     <FocusRing :visible="showFocus" :gap="colors.gapFill" :radius="`${a.px(BUTTON_HEIGHT) / 2}px`" />
   </button>
 </template>

@@ -251,9 +251,13 @@ jobs:
   #                                           presets), docs/examples/*/
   #                                           {scoot.toml,bar.toml,foot.ini,
   #                                           launch.toml,notify.toml}
-  #                                           (their desktops) and
-  #                                           crates/scootbar/default-bar.toml,
-  #                                           so those set lab=true too.
+  #                                           (their desktops),
+  #                                           crates/scootbar/default-bar.toml
+  #                                           and the scootui files its twins
+  #                                           pin (src/surface.rs,
+  #                                           src/surface/*,
+  #                                           src/bound_text.rs), so those
+  #                                           set lab=true too.
   #                                           The docs site serves the lab's
   #                                           bundle at /lab/
   #                                           (nix/design-lab.nix), so
@@ -452,6 +456,14 @@ jobs:
                 # design lab's signature test both read: a change runs both.
                 lab/tests/fixtures/ring-tint-sweep.json)
                   look=true
+                  lab=true ;;
+                # The sanitizer cases both scootui's bound_text tests and the
+                # lab's auth-text test read: a change runs both sides.
+                lab/tests/fixtures/bound-text.json)
+                  scoot=true
+                  scootbar=true
+                  scootlaunch=true
+                  scootnotify=true
                   lab=true ;;
                 # What decides a baked wallpaper's pixels: the renderer, the
                 # scene library and the lab's lockfile (three.js, the bake's
@@ -2007,6 +2019,9 @@ jobs:
   # and on every push to main; fail open like the other jobs.
   lab:
     name: Design lab (lab/)
+    # Runs for lab/ and for what its tests read outside it: scoot-look (the
+    # parity binary), looks/, docs/examples/*, and scootui's surface tokens
+    # and bound_text (the auth kit's twins, lab/tests/auth*.test.ts).
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.lab != 'false' }}
     runs-on: ubuntu-latest

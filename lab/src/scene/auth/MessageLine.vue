@@ -79,11 +79,16 @@ const dur = computed(() => ({ enter: a.value.ms(MESSAGE_IN_MS), leave: a.value.m
 </template>
 
 <style scoped>
+/* Up to two lines (the lock's bound keeps a line break, so pam_faillock's
+   wait time shows); past that, an ellipsis. */
 .msg {
   margin: 0;
-  white-space: nowrap;
+  white-space: pre-line;
   overflow: hidden;
-  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   max-width: 100%;
   letter-spacing: -0.003em;
 }

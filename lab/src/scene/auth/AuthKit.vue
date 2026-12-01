@@ -27,13 +27,30 @@ watch(
 
 <template>
   <div class="authkit" data-surface="authkit" :style="{ fontFamily: 'var(--font-ui)' }">
-    <KitSheet v-if="authKit.view === 'sheet'" ref="view" />
+    <!-- Native mode draws what ships: none of the kit does yet. -->
+    <div v-if="state.fidelity === 'native'" class="native-note" :style="{ color: a.fg, background: a.bg }">
+      <p>The auth kit is lab-only: scoot draws none of it yet (gap:auth-*).</p>
+      <p>Turn off "scoot-native only" to see it.</p>
+    </div>
+    <KitSheet v-else-if="authKit.view === 'sheet'" ref="view" />
     <KitLock v-else-if="authKit.view === 'lock'" ref="view" />
     <KitGreeter v-else ref="view" />
   </div>
 </template>
 
 <style scoped>
+.native-note {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  font-size: 18px;
+  gap: 4px;
+}
+.native-note p {
+  margin: 0;
+}
 .authkit {
   position: absolute;
   inset: 0;

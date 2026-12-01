@@ -111,6 +111,8 @@ serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 
 [dev-dependencies]
+# bound_text's tests read the fixture the design lab's twin reads.
+serde_json.workspace = true
 # The pin that `surface::GAP` is scoot-core's default layout gap: one pure
 # crate (no Wayland, no I/O), test-only, never in a shipped binary.
 scoot-core.workspace = true

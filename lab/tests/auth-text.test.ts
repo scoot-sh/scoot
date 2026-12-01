@@ -1,59 +1,40 @@
 // boundText, the one sanitizer for untrusted text on the lock screen and
-// the greeter (src/scene/auth/text.ts). crates/scootui/src/bound_text/
-// tests.rs pins the same cases. Hostile characters are built from code
-// points so this file holds none of them literally.
+// the greeter (src/scene/auth/text.ts). The cases live in
+// tests/fixtures/bound-text.json, which crates/scootui/src/bound_text/
+// tests.rs reads too, so the twins cannot drift. Hostile characters are
+// built from code points so this file holds none of them literally.
+import { readFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
-import { boundText, BOUNDS, promptLabel } from "../src/scene/auth/text"
+import { boundText, BOUNDS, GREET_MAX_MESSAGES, headBytes, promptLabel, stripInvisible, type Bound } from "../src/scene/auth/text"
 
 const c = (...cps: number[]) => String.fromCodePoint(...cps)
-const RLO = c(0x202e)
-const PDF = c(0x202c)
-const LRI = c(0x2066)
-const PDI = c(0x2069)
-const LS = c(0x2028)
 const bytes = (s: string) => new TextEncoder().encode(s).length
+const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8")
 
-describe("boundText", () => {
-  it("folds controls, bidi controls and whitespace into one plain line", () => {
-    expect(boundText("Account temporarily locked\n\tdue to 3 failed logins", BOUNDS.greeterMessage)).toBe("Account temporarily locked due to 3 failed logins")
-    expect(boundText(`a${RLO}evil${PDF} b${c(7)}`, BOUNDS.name)).toBe("a evil b")
-    expect(boundText(`${LRI}x${PDI}${c(0x1b)}[31m`, BOUNDS.name)).toBe("x [31m")
-    expect(boundText(`${c(0x85)}${c(0x9b)}ok${c(0x7f)}`, BOUNDS.name)).toBe("ok")
-    expect(boundText(`one${LS}two`, BOUNDS.name)).toBe("one two")
-    expect(boundText("   ", BOUNDS.name)).toBe("")
-  })
+interface Case {
+  name: string
+  input: string
+  bound: { max_bytes: number; max_chars: number | null; max_lines: number; ellipsis: boolean }
+  expected: string
+}
+const fixture = JSON.parse(read("./fixtures/bound-text.json")) as { cases: Case[] }
+const toBound = (b: Case["bound"]): Bound => ({ maxBytes: b.max_bytes, ...(b.max_chars === null ? {} : { maxChars: b.max_chars }), maxLines: b.max_lines, ellipsis: b.ellipsis })
 
+describe("boundText (the shared fixture)", () => {
+  it("has the cases both twins pin", () => expect(fixture.cases.length).toBeGreaterThanOrEqual(15))
+  for (const k of fixture.cases)
+    it(k.name, () => {
+      const out = boundText(k.input, toBound(k.bound))
+      expect(out).toBe(k.expected)
+      expect(bytes(out)).toBeLessThanOrEqual(k.bound.max_bytes)
+    })
+})
+
+describe("boundText (the JS-only cases)", () => {
   it("is empty for anything but a string", () => {
     for (const v of [null, undefined, 42, {}, ["x"]]) expect(boundText(v, BOUNDS.name)).toBe("")
-  })
-
-  it("cuts at a character boundary within the bytes, the ellipsis included", () => {
-    expect(boundText("x".repeat(128), BOUNDS.name)).toBe("x".repeat(128))
-    const cut = boundText("x".repeat(129), BOUNDS.name)
-    expect(bytes(cut)).toBeLessThanOrEqual(128)
-    expect(cut).toBe("x".repeat(125) + "…")
-    // Four-byte characters are never split.
-    const emoji = boundText(c(0x1f600).repeat(100), BOUNDS.name)
-    expect(bytes(emoji)).toBeLessThanOrEqual(128)
-    expect([...emoji].every((ch) => ch === c(0x1f600) || ch === "…")).toBe(true)
-    // A trailing space before the cut does not survive it.
-    expect(boundText("ab cdef", { maxBytes: 6 })).toBe("ab…")
-    // Too small for the ellipsis: nothing.
-    expect(boundText("abcdef", { maxBytes: 2 })).toBe("")
-    expect(boundText("abcdef", { maxBytes: 2, ellipsis: false })).toBe("ab")
     expect(boundText("abc", { maxBytes: Number.NaN })).toBe("")
-  })
-
-  it("caps characters as well as bytes (the lock's one 120-char line)", () => {
-    const long = boundText("é".repeat(300), BOUNDS.lockMessage)
-    expect([...long].length).toBe(120)
-    expect(long.endsWith("…")).toBe(true)
-    expect(bytes(long)).toBeLessThanOrEqual(BOUNDS.lockMessage.maxBytes)
-  })
-
-  it("keeps up to maxLines lines, each cleaned, marking dropped ones", () => {
-    expect(boundText("a\n\n b \r\nc", { maxBytes: 64, maxLines: 4 })).toBe("a\nb\nc")
-    expect(boundText("a\nb\nc", { maxBytes: 64, maxLines: 2 })).toBe("a\nb…")
   })
 
   it("replaces a lone surrogate, keeps a pair", () => {
@@ -62,8 +43,18 @@ describe("boundText", () => {
     expect(boundText(c(0x1f600), BOUNDS.name)).toBe(c(0x1f600))
   })
 
+  it("measures the head in UTF-8 bytes and never splits a pair", () => {
+    expect(headBytes("abc", 2)).toEqual({ head: "ab", cut: true })
+    expect(headBytes("abc", 3)).toEqual({ head: "abc", cut: false })
+    expect(headBytes(c(0x1f600, 0x1f600), 6)).toEqual({ head: c(0x1f600), cut: true })
+    expect(headBytes(`${String.fromCharCode(0xd800)}x`, 3)).toEqual({ head: String.fromCharCode(0xd800), cut: true })
+    expect(headBytes("é".repeat(3), 5)).toEqual({ head: "éé", cut: true })
+  })
+
   it("does bounded work on a huge string", () => {
     const huge = "x".repeat(50_000_000)
+    // Flatten the rope outside the timer: V8 builds repeat() lazily.
+    expect(huge.indexOf("y")).toBe(-1)
     const t0 = performance.now()
     const out = boundText(huge, BOUNDS.greeterMessage)
     expect(performance.now() - t0).toBeLessThan(50)
@@ -71,21 +62,23 @@ describe("boundText", () => {
     expect(out.endsWith("…")).toBe(true)
   })
 
+  it("strips invisibles for comparing names, keeping ZWJ", () => {
+    expect(stripInvisible(`Sam${c(0x200b)} Okafor`)).toBe("Sam Okafor")
+    expect(stripInvisible(c(0x1f468, 0x200d, 0x1f469))).toBe(c(0x1f468, 0x200d, 0x1f469))
+  })
+
   it("turns PAM's prompt into a placeholder", () => {
     expect(promptLabel("Password: ")).toBe("Password")
     expect(promptLabel("Verification code:")).toBe("Verification code")
-    expect(promptLabel(`New${RLO} password: `)).toBe("New password")
+    expect(promptLabel(`New${c(0x202e)} password: `)).toBe("New password")
     expect(promptLabel("")).toBe("")
     expect(promptLabel(null)).toBe("")
   })
 })
 
 describe("boundText's limits (twin of crates/scootui/src/bound_text.rs)", () => {
-  it("keeps bound_text.rs's bounds", async () => {
-    const { readFileSync } = await import("node:fs")
-    const { fileURLToPath } = await import("node:url")
-    const { GREET_MAX_MESSAGES } = await import("../src/scene/auth/text")
-    const rust = readFileSync(fileURLToPath(new URL("../../crates/scootui/src/bound_text.rs", import.meta.url)), "utf8")
+  it("keeps bound_text.rs's bounds", () => {
+    const rust = read("../../crates/scootui/src/bound_text.rs")
     const bound = (name: string) => {
       const m = new RegExp(`pub const ${name}: Bound = Bound \\{\\s*max_bytes: (\\d+),\\s*max_chars: (None|Some\\((\\d+)\\)),\\s*max_lines: (\\d+),`).exec(rust)
       if (!m) throw new Error(`no ${name} in bound_text.rs`)
@@ -94,6 +87,7 @@ describe("boundText's limits (twin of crates/scootui/src/bound_text.rs)", () => 
     expect(BOUNDS.greeterMessage).toEqual(bound("GREETER_MESSAGE"))
     expect(BOUNDS.name).toEqual(bound("NAME"))
     expect(BOUNDS.lockMessage).toEqual(bound("LOCK_MESSAGE"))
+    expect(BOUNDS.prompt).toEqual(bound("PROMPT"))
     expect(GREET_MAX_MESSAGES).toBe(Number(/pub const GREET_MAX_MESSAGES: usize = (\d+);/.exec(rust)?.[1]))
   })
 })

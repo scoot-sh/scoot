@@ -131,8 +131,9 @@ const capsule = ref<HTMLElement | null>(null)
 const shaker = ref<HTMLElement | null>(null)
 defineExpose({ focus: () => capsule.value?.focus() })
 
-const n = computed(() => (Number.isFinite(props.chars) ? Math.max(0, Math.floor(props.chars)) : 0))
 const quiet = computed(() => props.state === "lockout" || props.state === "disabled")
+// A locked-out or disabled field holds nothing: no dots, whatever `chars` says.
+const n = computed(() => (quiet.value || !Number.isFinite(props.chars) ? 0 : Math.max(0, Math.floor(props.chars))))
 const active = computed(() => !quiet.value && (props.state !== "idle" || n.value > 0))
 const interactive = computed(() => !quiet.value)
 const selected = ref(false)

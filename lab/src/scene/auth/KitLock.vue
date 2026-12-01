@@ -18,6 +18,7 @@ import { authKit } from "./kit"
 import { LOCK_USER, textSide } from "./screen"
 import { useAuthTheme } from "./theme"
 import { useBackdrop } from "./useBackdrop"
+import { boundText, BOUNDS } from "./text"
 
 const t = useTheme()
 const a = useAuthTheme()
@@ -104,7 +105,7 @@ defineExpose({ measure })
     <div class="col" :style="{ ...anchor, top: `${G.whoTop}px`, gap: `${a.px(side === 'center' ? 16 : 20)}px` }">
       <div class="who" :class="{ stacked: side === 'center', rev: side === 'right' }" :style="{ gap: `${a.px(side === 'center' ? 10 : 12)}px` }">
         <Avatar :user="LOCK_USER" :size="side === 'center' ? 64 : 40" />
-        <span class="name" :style="{ fontSize: `${a.px(20)}px`, color: a.fg }" data-ink :data-ink-color="a.fg">{{ LOCK_USER.name }}</span>
+        <span class="name" :style="{ fontSize: `${a.px(20)}px`, color: a.fg }" data-ink :data-ink-color="a.fg">{{ boundText(LOCK_USER.name || LOCK_USER.user, BOUNDS.name) }}</span>
       </div>
       <PasswordField
         :state="authKit.state"

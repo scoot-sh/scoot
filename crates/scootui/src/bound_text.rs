@@ -6,6 +6,8 @@
 //! - C0 controls, DEL, C1 controls and the bidi embeddings, overrides and
 //!   isolates (U+202A..=U+202E, U+2066..=U+2069) become spaces, so a
 //!   message cannot reorder what is around it or move the cursor;
+//! - invisible format characters (U+200B, U+200E, U+200F, U+061C, U+2060
+//!   and the tag block U+E0000..=U+E007F) are removed; U+200D (ZWJ) stays;
 //! - whitespace runs fold to one space and the ends are trimmed; with
 //!   [`Bound::max_lines`] above one, line breaks are kept between at most
 //!   that many non-empty lines;
@@ -16,8 +18,9 @@
 //! The work is bounded however large the input: only its first
 //! `budget · 8 + 64` bytes are read (the budget is `max_bytes`, or
 //! `max_chars · 4` when smaller). The design lab's twin is
-//! `lab/src/scene/auth/text.ts` (`boundText`), whose tests pin the same
-//! cases; a `&str` cannot hold the lone surrogates the twin also replaces.
+//! `lab/src/scene/auth/text.ts` (`boundText`); both suites read the cases
+//! in `lab/tests/fixtures/bound-text.json`. A `&str` cannot hold the lone
+//! surrogates the twin also replaces.
 
 #[cfg(test)]
 mod tests;
@@ -49,10 +52,18 @@ pub const NAME: Bound = Bound {
     max_lines: 1,
     ellipsis: true,
 };
-/// The lock screen's message line: one line of 120 characters.
+/// The lock screen's message row: two lines and 120 characters, so
+/// pam_faillock's lockout text keeps its wait time.
 pub const LOCK_MESSAGE: Bound = Bound {
     max_bytes: 480,
     max_chars: Some(120),
+    max_lines: 2,
+    ellipsis: true,
+};
+/// PAM's prompt, as the field's placeholder or its label.
+pub const PROMPT: Bound = Bound {
+    max_bytes: 192,
+    max_chars: Some(48),
     max_lines: 1,
     ellipsis: true,
 };
@@ -60,6 +71,16 @@ pub const LOCK_MESSAGE: Bound = Bound {
 pub const GREET_MAX_MESSAGES: usize = 4;
 
 const ELLIPSIS: char = '…';
+
+/// Invisible format characters that can hide or reorder text: removed.
+/// ZWSP, LRM, RLM, ALM, the word joiner and the tag block; never ZWJ
+/// (U+200D), which emoji sequences and Indic scripts need.
+fn invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{61c}' | '\u{2060}' | '\u{e0000}'..='\u{e007f}'
+    )
+}
 
 fn stripped(c: char) -> bool {
     c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
@@ -84,6 +105,9 @@ fn clean_into(line: &str, out: &mut String) -> bool {
     let mut any = false;
     let mut gap = false;
     for c in line.chars() {
+        if invisible(c) {
+            continue;
+        }
         let c = if stripped(c) { ' ' } else { c };
         if space(c) {
             gap = any;
@@ -160,9 +184,10 @@ pub fn bound_text_into(text: &str, bound: &Bound, out: &mut String) {
         cut = i + c.len_utf8();
     }
     out.truncate(cut);
+    // A cut never ends on a space or a line break.
+    let trimmed = out.trim_end().len();
+    out.truncate(trimmed);
     if bound.ellipsis {
-        let trimmed = out.trim_end().len();
-        out.truncate(trimmed);
         out.push(ELLIPSIS);
     }
 }

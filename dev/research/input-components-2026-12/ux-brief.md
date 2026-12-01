@@ -248,6 +248,13 @@ WCAG 2.3.3: non-essential motion triggered by interaction must be suppressible
   greeter when the user was picked from a configured list. With a typed username, the greeter
   shows its own uniform text and owns the backoff and countdown, because pam_faillock's
   "account locked" confirms the account exists (amended 2026-12-01, from the scootgreet review).
+- For a typed name, the lockout countdown comes **only** from the greeter's uniform backoff,
+  which applies after every `auth_error` whatever its cause (a wrong password, an unknown
+  user, a locked account alike). It never comes from detecting PAM's lockout text:
+  pam_faillock tallies only existing accounts, so a countdown that appeared only for them
+  would confirm the account exists. Whether a name was typed or picked is decided by how the
+  user chose it (no list, or Other…, is typed), never by the size of the list (amended
+  2026-12-01, PR #1048 review).
 
 ### 1.6 Busy state
 

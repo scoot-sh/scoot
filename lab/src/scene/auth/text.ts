@@ -14,8 +14,8 @@
 //   `maxChars` characters, the ellipsis "…" (3 bytes, 1 char) included.
 //
 // The work is bounded however large the input: only its first
-// `(maxBytes or maxChars·4) · 8` UTF-16 units are read (whitespace folding
-// can shrink a run, so a little more than the budget is taken).
+// `budget · 8 + 64` UTF-8 bytes are read (budget: maxBytes, or maxChars·4
+// when smaller), counted as the Rust twin counts them.
 
 export interface Bound {
   /** UTF-8 bytes, the ellipsis included. */
@@ -34,21 +34,48 @@ export const BOUNDS = {
   greeterMessage: { maxBytes: 512, maxLines: 1 },
   /** A name: GECOS, login, session. */
   name: { maxBytes: 128, maxLines: 1 },
-  /** The lock screen's message line. */
-  lockMessage: { maxBytes: 480, maxChars: 120, maxLines: 1 },
+  /** The lock screen's message row: two lines, so pam_faillock's lockout text keeps its wait time. */
+  lockMessage: { maxBytes: 480, maxChars: 120, maxLines: 2 },
+  /** PAM's prompt, as the field's placeholder or label. */
+  prompt: { maxBytes: 192, maxChars: 48, maxLines: 1 },
 } as const satisfies Record<string, Bound>
 /** The greeter shows the newest this many PAM messages. */
 export const GREET_MAX_MESSAGES = 4
 
 const ELLIPSIS = "…"
-// C0, DEL and C1 controls, and the bidi embeddings, overrides and isolates.
+// C0, DEL and C1 controls, and the bidi embeddings, overrides and isolates: a space.
 // eslint-disable-next-line no-control-regex
 const CONTROLS = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu
+// Invisible format characters that can hide or reorder text: gone. ZWSP,
+// LRM, RLM, ALM, the word joiner and the tag block. Never ZWJ (U+200D),
+// which emoji sequences and Indic scripts need.
+const INVISIBLE = /[\u200b\u200e\u200f\u061c\u2060\u{e0000}-\u{e007f}]/gu
 const LONE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g
 const BREAKS = /\r\n|[\n\r\u2028\u2029\u0085\u000b\u000c]/
 
 function utf8Len(cp: number): number {
   return cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4
+}
+
+/** Text with its invisible format characters removed (for comparing names). */
+export const stripInvisible = (s: string) => s.replace(INVISIBLE, "")
+
+/**
+ * The longest prefix of `text` within `limit` UTF-8 bytes, cut at a code
+ * point (a surrogate pair is never split; a lone surrogate counts as the
+ * U+FFFD it becomes, 3 bytes). Reads only the prefix: O(limit).
+ */
+export function headBytes(text: string, limit: number): { head: string; cut: boolean } {
+  let bytes = 0
+  let i = 0
+  while (i < text.length) {
+    const cp = text.codePointAt(i)!
+    const n = cp >= 0xd800 && cp <= 0xdfff ? 3 : utf8Len(cp)
+    if (bytes + n > limit) break
+    bytes += n
+    i += cp > 0xffff ? 2 : 1
+  }
+  return { head: i < text.length ? text.slice(0, i) : text, cut: i < text.length }
 }
 
 /** Untrusted text bounded for drawing (see the module comment). Anything but a string is "". */
@@ -59,12 +86,13 @@ export function boundText(text: unknown, b: Bound): string {
   const maxLines = Math.max(1, Math.floor(b.maxLines ?? 1) || 1)
   const mark = b.ellipsis !== false
   const budget = Math.min(maxBytes, maxChars === Infinity ? maxBytes : maxChars * 4)
-  // Bounded work: never read more than a generous multiple of the budget.
-  const head = text.length > budget * 8 + 64 ? text.slice(0, budget * 8 + 64) : text
-  const safe = head.replace(LONE, "�")
+  // Bounded work: never read more than a generous multiple of the budget,
+  // in UTF-8 bytes as the Rust twin counts it.
+  const { head, cut } = headBytes(text, budget * 8 + 64)
+  const safe = head.replace(INVISIBLE, "").replace(LONE, "�")
   const clean = (s: string) => s.replace(CONTROLS, " ").replace(/\s+/gu, " ").trim()
   let lines: string[]
-  let dropped = head.length < text.length
+  let dropped = cut
   if (maxLines === 1) lines = [clean(safe)]
   else {
     // Breaks are controls too: split on them first, then clean each line.
@@ -94,8 +122,9 @@ export function boundText(text: unknown, b: Bound): string {
     bytes += n
     chars++
   }
-  return mark ? out.trimEnd() + ELLIPSIS : out
+  // A cut never ends on a space or a line break.
+  return mark ? out.trimEnd() + ELLIPSIS : out.trimEnd()
 }
 
 /** PAM's prompt as a placeholder: "Password: " → "Password" (brief §4). */
-export const promptLabel = (prompt: unknown) => boundText(prompt, { maxBytes: 192, maxChars: 48 }).replace(/[\s:]+$/u, "")
+export const promptLabel = (prompt: unknown) => boundText(prompt, BOUNDS.prompt).replace(/[\s:]+$/u, "")
