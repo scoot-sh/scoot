@@ -1,0 +1,10 @@
+../dev/benches/scootbar/bar-generator/screenshots/lab-seed-1-calm-afterglow.png {"shape":"span","chrome":"none","margin":"gap","radius":13,"ws":"circle","score":0.872}
+../dev/benches/scootbar/bar-generator/screenshots/lab-seed-1-calm-linen.png {"shape":"span","chrome":"none","margin":"gap","radius":13,"ws":"circle","score":0.872}
+../dev/benches/scootbar/bar-generator/screenshots/lab-seed-2-dense-afterglow.png {"shape":"span","chrome":"separators","margin":"flush","radius":0,"ws":"underline","score":0.903}
+../dev/benches/scootbar/bar-generator/screenshots/lab-seed-2-dense-linen.png {"shape":"span","chrome":"separators","margin":"flush","radius":0,"ws":"underline","score":0.903}
+../dev/benches/scootbar/bar-generator/screenshots/lab-seed-3-floating-afterglow.png {"shape":"island","chrome":"chips","margin":"gap","radius":10,"ws":"rect","score":0.967}
+../dev/benches/scootbar/bar-generator/screenshots/lab-seed-3-floating-linen.png {"shape":"island","chrome":"chips","margin":"gap","radius":10,"ws":"rect","score":0.967}
+../dev/benches/scootbar/bar-generator/screenshots/lab-seed-4-flush-afterglow.png {"shape":"span","chrome":"none","margin":"flush","radius":0,"ws":"square","score":0.884}
+../dev/benches/scootbar/bar-generator/screenshots/lab-seed-4-flush-linen.png {"shape":"span","chrome":"none","margin":"flush","radius":0,"ws":"square","score":0.884}
+../dev/benches/scootbar/bar-generator/screenshots/lab-seed-5-floating-afterglow.png {"shape":"island","chrome":"none","margin":"gap","radius":10,"ws":"circle","score":0.971}
+../dev/benches/scootbar/bar-generator/screenshots/lab-seed-5-floating-linen.png {"shape":"island","chrome":"none","margin":"gap","radius":10,"ws":"circle","score":0.971}

@@ -38,6 +38,9 @@ import { clearPhoto, photoFromUrl } from "./photo/photo"
 import { applyGreetOptions, describeGreeter, greetOptionsOf, greetView, type GreetOptions } from "./greet"
 import { LAYOUT_PATTERN, MESSAGE_LIMIT, USER_LIMIT, nextLock, type LockOptions } from "./scene/lock/options"
 import { LOCK_STATES, LOCK_VARIANTS } from "./scene/lock/layout"
+import { BAR_TOML_PATH, barJsonSchema, validateBar } from "./bar/spec"
+import { BAR_MOODS } from "./bar/generate"
+import { composeBar, exportBar, generateAndCompose } from "./bar/apply"
 
 export const agent = createAgent()
 
@@ -324,6 +327,27 @@ export const lab = {
   wallpaperFile(opts: { slot?: Slot; type?: "webp" | "png"; width?: number; offset?: number; length?: number } = {}) {
     return wallpaperFile(opts ?? {})
   },
+  // --- bar design -----------------------------------------------------------
+  /** The JSON Schema of a bar design (modules per section, shape, chrome, spacing: bar.toml keys). */
+  barSchema() {
+    return barJsonSchema()
+  },
+  /** Check a bar design without applying it: errors and warnings, or the clean design. */
+  validateBar(spec: unknown) {
+    return validateBar(spec)
+  },
+  /** Generate a bar design from a seed (mood calm, dense, floating or flush; look: the preset whose palette judges chips) and draw it in a slot. */
+  generateBar(opts: unknown, slot: Slot = "a") {
+    return generateAndCompose(opts, slot)
+  },
+  /** Validate a bar design and draw it in a slot. */
+  composeBar(spec: unknown, slot: Slot = "a") {
+    return composeBar(spec, slot)
+  },
+  /** The slot's composed bar as bar.toml text, for ~/.config/scoot/bar.toml ($XDG_CONFIG_HOME/scoot/bar.toml). */
+  exportBar(slot: Slot = "a") {
+    return exportBar(slot)
+  },
   /** Every gap effect: id, description, CPU cost. */
   gaps() {
     return GAPS
@@ -585,6 +609,29 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   { name: "lab_generate_from_seeds", description: "Repaint a look from three seeds (base, accent hex; contrast 30-100) in OKLCH, keeping fonts, shape and wallpaper.", inputSchema: { type: "object", properties: { base: { type: "string" }, accent: { type: "string" }, contrast: { type: "number" }, slot: { enum: ["a", "b"] } }, required: ["base", "accent"] }, run: (i) => lab.generateFromSeeds({ base: String(i.base), accent: String(i.accent), contrast: Number(i.contrast ?? 60) }, (i.slot as Slot) ?? "a") },
   { name: "lab_toggle_surface", description: `Show or hide a surface: ${SURFACES.join(", ")}.`, inputSchema: { type: "object", properties: { name: { enum: [...SURFACES] }, on: { type: "boolean" } }, required: ["name"] }, run: (i) => lab.toggleSurface(i.name as SurfaceKey, i.on as boolean | undefined) },
   { name: "lab_set_fidelity", description: "native = only what scoot draws today; aspirational = also draw (badged) gap effects.", inputSchema: { type: "object", properties: { mode: { enum: ["native", "aspirational"] } }, required: ["mode"] }, run: (i) => lab.setFidelity(i.mode as "native" | "aspirational") },
+  { name: "lab_bar_schema", description: "The JSON Schema of a bar design: modules per section (left, center, right, from the default bar's twelve), shape (span, islands, island), chrome (none, chips, separators), margin (gap or flush), radius, padding, spacing, opacity, the workspaces pill shape and the title's app dot. Every field is a bar.toml key native scootbar reads.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.barSchema() },
+  { name: "lab_validate_bar", description: "Check a bar design without applying it: errors (each naming its field) and coherence warnings, or the clean design.", inputSchema: { type: "object", properties: { spec: { type: "object" } }, required: ["spec"] }, readOnly: true, run: (i) => lab.validateBar(i.spec) },
+  {
+    name: "lab_generate_bar",
+    description: "Generate a coherent bar design from a seed and draw it in a slot: the best-scored of 24 candidates drawn in the mood's rules (calm, dense, floating, flush), scored on section balance, what one island can hold, the chips' contrast on the look's palette and the measured paint cost. Returns the design, its bar.toml, the critique and the reasons. The same seed, mood and look give the same bar.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        seed: { type: "integer", minimum: 0, maximum: 4294967295 },
+        mood: { enum: [...BAR_MOODS], description: "default: drawn from the seed" },
+        look: { enum: PRESETS.map((p) => p.name), description: "the palette chips are judged on; default afterglow" },
+        slot: { enum: ["a", "b"] },
+      },
+      required: ["seed"],
+    },
+    run: (i) => {
+      const { slot, ...opts } = i
+      return lab.generateBar(opts, (slot as Slot) ?? "a")
+    },
+  },
+  { name: "lab_compose_bar", description: "Validate a bar design (lab_bar_schema) and draw it in a slot's bar. Returns errors, or the design, warnings, its measured paint cost and its bar.toml.", inputSchema: { type: "object", properties: { spec: { type: "object" }, slot: { enum: ["a", "b"] } }, required: ["spec"] }, run: (i) => lab.composeBar(i.spec, (i.slot as Slot) ?? "a") },
+  { name: "lab_export_bar", description: `The slot's composed bar as bar.toml text (the built-in default's module tables with the design's keys over them), for ${BAR_TOML_PATH}.`, inputSchema: { type: "object", properties: { slot: { enum: ["a", "b"] } } }, readOnly: true, run: (i) => lab.exportBar((i.slot as Slot) ?? "a") },
   { name: "lab_gaps", description: "Every gap effect id with its description and CPU cost.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.gaps() },
 ]
 /** The scene schema without its document-level $schema and $id, to nest in a tool's input schema. */

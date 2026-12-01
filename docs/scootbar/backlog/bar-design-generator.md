@@ -24,15 +24,27 @@ chrome (no per-module capsule, separator or hairline exists natively).
 
 ## What to do
 
-1. Native shape and chrome primitives in scootbar, mocked in the lab:
-   `[bar] shape` (full width, islands per section, one centered island)
-   and module chrome (per-module chips, separators), in the shared surface
-   language of #1011, #1012 and #1016. Absorbs `bar-sections-islands`.
-2. A declarative bar-design spec (layout + shape + chrome), with a schema,
-   validator and cost entries like the wallpaper scene spec, a seeded
-   generator in the lab (`lab.generateBar`, `lab.composeBar`, WebMCP
-   tools) and its Rust port that writes `bar.toml`, with parity fixtures.
-3. Pick the strongest generated default and record why.
+1. **Done (#1039):** native shape and chrome primitives in scootbar,
+   mocked in the lab: `[bar] shape` (`span`, `islands`, `island`),
+   `[bar] chrome` (`none`, `chips`, `separators`) and the workspaces
+   `pill-shape = "underline"`. Absorbed `bar-sections-islands`.
+2. **Done in the lab (`feat/lab-bar-generator`):** a declarative bar-design
+   spec (`lab/src/bar/spec.ts`: modules per section, shape, chrome, margin,
+   radius, padding, spacing, opacity, workspace pill, title dot), its JSON
+   Schema, a validator with reasons, per-design cost from #1039's measured
+   numbers, and a seeded generator (`lab/src/bar/generate.ts`: moods calm,
+   dense, floating, flush; best of 24 candidates by a scored critique).
+   Agent bridge: `lab.barSchema`, `lab.validateBar`, `lab.generateBar`,
+   `lab.composeBar`, `lab.exportBar` and their `lab_*` WebMCP tools.
+   Goldens in `lab/tests/fixtures/bar-generator/` pass
+   `scootbar daemon --check`. It emits only keys scootbar already reads,
+   so no Rust change was needed.
+3. **Next:** the Rust port of the generator (same PRNG, rules and
+   critique) behind a `scootbar design` CLI that writes `bar.toml`, with
+   the lab's goldens as parity fixtures.
+4. **Next:** pick the strongest generated default and record why. The
+   generator PR proposes one (see its description); changing
+   `crates/scootbar/default-bar.toml` is a separate, reviewed change.
 
 ## Not in this ticket
 

@@ -277,6 +277,8 @@ export interface BarLook {
   right: string[]
   titleMaxWidth: number
   bluetoothConnectedOnly: boolean
+  /** window-title `app-dot`. */
+  titleDot: boolean
 }
 
 /**
@@ -347,6 +349,7 @@ export function barLook(look: Look, r: ResolvedLook, desktop: DesktopConfig): Ba
     right: u.right,
     titleMaxWidth: u.titleMaxWidth,
     bluetoothConnectedOnly: u.bluetoothConnectedOnly,
+    titleDot: u.titleDot !== false,
   }
 }
 
