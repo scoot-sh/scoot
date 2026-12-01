@@ -61,17 +61,19 @@ function utf8Len(cp: number): number {
 export const stripInvisible = (s: string) => s.replace(INVISIBLE, "")
 
 // For comparison only: every default-ignorable code point (ZWJ, ZWNJ, the
-// soft hyphen, CGJ, variation selectors, U+2061..., the tag block) and the
-// Hangul fillers, which draw nothing but are not default-ignorable.
-const IGNORABLE = /[\p{Default_Ignorable_Code_Point}\u3164\u115f\u1160\uffa0]/gu
+// soft hyphen, CGJ, variation selectors, U+2061..., the tag block) is
+// removed; the Hangul fillers and the Braille blank, which draw a blank
+// the width of a letter, read as spaces (they are mapped first: the
+// fillers are default-ignorable too).
+const BLANKS = /[\u3164\u115f\u1160\uffa0\u2800]/gu
+const IGNORABLE = /\p{Default_Ignorable_Code_Point}/gu
 
 /**
- * A name folded for comparing two of them (the duplicate check): ignorables
- * and Hangul fillers removed, the Braille blank (U+2800) read as a space,
- * whitespace folded, case folded. Never for
- * display: a shown name keeps its ZWJ.
+ * A name folded for comparing two of them (the duplicate check): blanks
+ * read as spaces, ignorables removed, whitespace folded, case folded.
+ * Never for display: a shown name keeps its ZWJ.
  */
-export const nameKey = (s: string) => s.replace(IGNORABLE, "").replace(/\u2800/gu, " ").replace(/\s+/gu, " ").trim().toLocaleLowerCase()
+export const nameKey = (s: string) => s.replace(BLANKS, " ").replace(IGNORABLE, "").replace(/\s+/gu, " ").trim().toLocaleLowerCase()
 
 /**
  * The longest prefix of `text` within `limit` UTF-8 bytes, cut at a code

@@ -98,6 +98,8 @@ describe("nameKey (the duplicate-name fold)", () => {
     const hidden = [0x200d, 0x200c, 0x00ad, 0x034f, 0xfe0f, 0x2061, 0x3164, 0x115f, 0x1160, 0xffa0, 0x200b, 0x2060, 0xe0041]
     for (const cp of hidden) expect(nameKey(`Sam${c(cp)} Okafor`), `U+${cp.toString(16)}`).toBe(nameKey("sam okafor"))
     expect(nameKey(`  SAM   OKAFOR `)).toBe("sam okafor")
+    // A Hangul filler reads as a space, as a real one would.
+    for (const cp of [0x3164, 0x115f, 0x1160, 0xffa0]) expect(nameKey(`Sam${c(cp)}Okafor`), `U+${cp.toString(16)}`).toBe(nameKey("Sam Okafor"))
     // The Braille blank draws nothing and reads as a space.
     expect(nameKey(`Sam${c(0x2800)}Okafor`)).toBe("sam okafor")
     expect(nameKey(`Sam${c(0x2800, 0x20)}Okafor`)).toBe("sam okafor")
