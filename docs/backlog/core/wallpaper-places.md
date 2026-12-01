@@ -18,7 +18,7 @@ The lab's only architecture is `building` (`pagoda`, `cabin`, `house`). No layer
 
 SVG primitives in `lab/src/wallpaper/`, one PR each, in rank order:
 
-1. A shared lit-window helper (palette-role light colors, per-building density, a `clusters` param for whole lit floors, one path per color), with `skyline`. The city is the headline: `skyline` ships as a look wallpaper, a full city (depth bands, a landmark tower at the subject third, rooftops, water reflections), and gains bridges and rooftops as items 3 and 4 land.
+1. A shared lit-window helper (palette-role light colors, per-building density, a `clusters` param for whole lit floors, one path per color), with `skyline`. The city is the headline: `skyline` ships as a look wallpaper, a full city (depth bands, a landmark tower at the subject third, rooftops, water reflections), and gains bridges and rooftops as items 3 and 4 land. An `archetype` param picks one of scoot's own invented cities (`harbor`, `rain` megacity, `desert`, old `riverside`, `alpine` town), each with a landmark tower designed for scoot from generic parametric parts. No real city or real landmark silhouette.
 2. `town` (coastal, snow, hill), with a lighthouse beam that `water` reflects.
 3. `bridge` (suspension, arch, viaduct).
 4. `rooftop` (foreground roofs, a water tower, string bulbs).

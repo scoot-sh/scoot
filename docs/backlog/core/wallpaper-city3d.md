@@ -18,7 +18,7 @@ The SVG `skyline` (`wallpaper-places`) draws a city in elevation: flat facades i
 
 Build it on the general `scene3d` GL layer once that lands (`wallpaper-art-components`, the art session). Do not add a GL layer of its own. Until then, the SVG city is the city.
 
-Design it as scoot's own, from first principles, with code written from scratch. Copy nothing from any city generator.
+Design it as scoot's own, from first principles, with code written from scratch. Copy nothing from any city generator. Model no real city and no real landmark: it uses the SVG skyline's invented archetypes and landmark parts.
 
 - **Lots and massing.** A seeded block grid with streets. Towers get taller toward a center that `x` places (the composition's subject third), with one landmark tower there. Each tower is a stack of 1 to 4 tiers, each narrower than the one below, drawn as instanced boxes through scene3d's props.
 - **Windows.** Computed per facade from integer hashes of (seed, building, floor, column), with no float sine hash. They follow the same rules as the SVG skyline's lit-window helper: per-building light color from palette roles, per-building density, a `clusters` param for whole lit floors, and unlit windows that keep a trace of light.
