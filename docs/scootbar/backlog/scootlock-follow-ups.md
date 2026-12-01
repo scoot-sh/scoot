@@ -23,7 +23,14 @@ merged before starting.
 scootlock no longer compiles against main (37 errors). #1049 was therefore not
 merged. The rebase onto main (CI filters unioned with #1030's `lab_gl`) and
 the start of the adaptation are on branch
-`claude/scoot-lock-screen-client-onx93v-rebase`. Finish adopting `SecretBuf`
+`claude/scoot-lock-screen-client-onx93v-rebase`. At `e6ca61ab` it compiles against
+#1040 (the field is `PasswordEntry` over `SecretBuf::locked`, paste refused,
+`set_disabled` while checking) and `nextest -p scootlock` passes 116/116;
+it has had **no review yet**. Open decisions there: (a) `SecretBuf::locked`
+falls back to the heap with only a warning, where scootlock used to refuse to
+start without its locked page — decide whether to refuse (one check in
+`lock/mod.rs`; a security reviewer should weigh in); (b) the auth worker's copy
+still lives in scootlock's own `sys/mem.rs` page, not a `SecretBuf`. Finish adopting `SecretBuf`
 (item 1's buffer swap becomes part of this), re-run `scoot-reviewer` and a
 security review on the diff (secret handling changed), force-push to #1049's
 branch and merge on green CI; then rebase #1065 (drop #1049's commits) and
