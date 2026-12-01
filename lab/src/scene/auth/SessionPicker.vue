@@ -9,7 +9,7 @@
 // upward when `up`. Up/Down cycles without opening while the chip has
 // focus; in the popup they move, Enter picks, Escape closes.
 import { computed, nextTick, ref, watch } from "vue"
-import { CHIP_HEIGHT, POPUP_MS, POPUP_RISE } from "../../tokens/auth"
+import { CHIP_HEIGHT, ICON_BUTTON, POPUP_MS, POPUP_RISE } from "../../tokens/auth"
 import { mix, rgba } from "../../tokens/color"
 import { LADDER } from "../../tokens/notify"
 import { PAD_COMPACT, ROW_INSET, ROW_RADIUS, RADIUS } from "../../tokens/surface"
@@ -28,8 +28,12 @@ const props = withDefaults(
     /** Pin the chip's keyboard focus ring for the component sheet. */
     forceFocus?: boolean
     searched?: string
+    /** "chip": the brief's 28 px quiet chip; "control": a 40 px frosted capsule, at home beside the icon buttons. */
+    size?: "chip" | "control"
+    /** Which edge the popup lines up with. */
+    align?: "left" | "right"
   }>(),
-  { open: false, up: false, forceFocus: false, searched: "/usr/share/wayland-sessions, /usr/share/xsessions" },
+  { open: false, up: false, forceFocus: false, searched: "/usr/share/wayland-sessions, /usr/share/xsessions", size: "chip", align: "left" },
 )
 const emit = defineEmits<{ "update:current": [i: number]; "update:open": [open: boolean] }>()
 const a = useAuthTheme()
@@ -80,16 +84,17 @@ function pick(i: number) {
 
 const chipStyle = computed(() => {
   const A = a.value
-  const h = A.px(CHIP_HEIGHT)
+  const control = props.size === "control"
+  const h = A.px(control ? ICON_BUTTON : CHIP_HEIGHT)
   return {
     height: `${h}px`,
-    padding: `0 ${A.px(10)}px 0 ${A.px(12)}px`,
+    padding: control ? `0 ${A.px(14)}px 0 ${A.px(18)}px` : `0 ${A.px(10)}px 0 ${A.px(12)}px`,
     borderRadius: `${h / 2}px`,
-    fontSize: `${A.px(13)}px`,
-    gap: `${A.px(4)}px`,
-    color: names.value.length === 0 ? A.fg : A.dim,
-    background: rgba(A.controlSolid, A.hc ? 0.94 : 0.6),
-    boxShadow: `inset 0 0 0 1px ${A.hairline}`,
+    fontSize: `${A.px(control ? 14 : 13)}px`,
+    gap: `${A.px(control ? 6 : 4)}px`,
+    color: names.value.length === 0 || control ? A.fg : A.dim,
+    background: control ? A.controlFill : rgba(A.controlSolid, A.hc ? 0.94 : 0.6),
+    boxShadow: [`inset 0 0 0 1px ${A.hairline}`, control ? A.highlight : null, control ? A.contact : null].filter(Boolean).join(", "),
   }
 })
 const popupStyle = computed(() => {
@@ -97,6 +102,7 @@ const popupStyle = computed(() => {
   const pad = A.px(PAD_COMPACT)
   return {
     [props.up ? "bottom" : "top"]: `calc(100% + ${A.px(8)}px)`,
+    [props.align === "right" ? "right" : "left"]: "0",
     padding: `${pad}px`,
     borderRadius: `${A.px(RADIUS) + pad / 2}px`,
     background: rgba(A.controlSolid, A.hc ? 0.98 : 0.94),
@@ -142,7 +148,7 @@ const rowStyle = (i: number) => {
     >
       <span>{{ names.length === 0 ? "No sessions installed" : names[cur] }}</span>
       <AuthGlyph v-if="names.length > 1" name="chevron" :size="a.px(14)" :stroke="1.6" />
-      <FocusRing :visible="forceFocus || focusVisible" :gap="a.controlSolid" :radius="`${a.px(CHIP_HEIGHT) / 2}px`" />
+      <FocusRing :visible="forceFocus || focusVisible" :gap="a.controlSolid" :radius="`${a.px(size === 'control' ? ICON_BUTTON : CHIP_HEIGHT) / 2}px`" />
     </button>
     <Transition name="pop" :duration="a.ms(POPUP_MS)">
       <div v-if="open && names.length > 1" class="popup" :style="popupStyle" role="listbox" :aria-label="'Sessions'">
@@ -187,7 +193,6 @@ const rowStyle = (i: number) => {
 }
 .popup {
   position: absolute;
-  left: 0;
   min-width: 100%;
   width: max-content;
   display: flex;

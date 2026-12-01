@@ -1,9 +1,13 @@
 <script setup lang="ts">
-// A text button (the confirm rows): 36 px tall, radius CONTROL_RADIUS,
-// 16 px of pad, label weight 500. `primary` fills with `accent`, `quiet`
-// with the frosted surface and a hairline, `danger` with `urgent` and the
-// ink that reads 4.5:1 on it. States follow the ladder: hover and pressed
-// lay the button's own ink over its fill at the hover and pressed steps;
+// A text button: a 40 px capsule (the field's height family, the shape
+// language's "inputs and status are capsules"), 16 px of pad, label weight
+// 500 in `foreground`. Fills come from the desktop's own buttons (the
+// notification card's): `primary` is the accent washed over the surface
+// at the ladder's pressed step, not a solid accent block; `danger` the
+// same with `urgent`; `quiet` the frosted surface with a hairline; `bare`
+// (inside a capsule group, the armed confirm) nothing until hovered. All
+// sit at the frosted tint over the backdrop. States follow the ladder:
+// hover and pressed lay `foreground` over the fill at those steps;
 // focus shows the shared ring after keyboard navigation only; disabled
 // drops to 45 %; busy keeps the label's width and shows the spinner.
 //
@@ -16,12 +20,12 @@ import { LADDER } from "../../tokens/notify"
 import { PAD } from "../../tokens/surface"
 import FocusRing from "./FocusRing.vue"
 import Spinner from "./Spinner.vue"
-import { controlRadius, useAuthTheme } from "./theme"
+import { useAuthTheme } from "./theme"
 import type { ButtonState } from "./types"
 
 const props = withDefaults(
   defineProps<{
-    kind?: "primary" | "quiet" | "danger"
+    kind?: "primary" | "quiet" | "danger" | "bare"
     label: string
     force?: ButtonState
     disabled?: boolean
@@ -46,26 +50,28 @@ const showFocus = computed(() => props.force === "focus" || (props.force === und
 
 const colors = computed(() => {
   const A = a.value
-  const solid = (fill: string, ink: string, opaque = true) => {
-    const step = showPressed.value ? LADDER.pressed : showHover.value ? LADDER.hover : 0
-    const base = mix(fill, ink, step)
-    return { fill: opaque ? base : rgba(base, A.hc ? 0.94 : 0.8), gapFill: base, ink }
-  }
-  if (props.kind === "primary") return solid(A.accent, A.accentFg)
-  if (props.kind === "danger") return solid(A.urgent, A.urgentInk)
-  return solid(A.controlSolid, A.fg, false)
+  const step = showPressed.value ? LADDER.pressed : showHover.value ? LADDER.hover : 0
+  const tinted = (role: string) => mix(A.controlSolid, role, LADDER.pressed)
+  const base = props.kind === "primary" ? tinted(A.accent) : props.kind === "danger" ? tinted(A.urgent) : A.controlSolid
+  const solid = mix(base, A.fg, step)
+  // A bare button shows nothing at rest: it sits on its group's capsule.
+  const fill = props.kind === "bare" && step === 0 ? "transparent" : rgba(solid, A.controlAlpha)
+  return { fill, gapFill: solid, ink: A.fg, solid }
 })
 
 const style = computed(() => {
   const A = a.value
   const shadows: string[] = []
-  if (props.kind === "quiet") shadows.push(`inset 0 0 0 1px ${A.hairline}`)
-  if (A.highlight) shadows.push(A.highlight)
-  if (!isDisabled.value) shadows.push(A.contact)
+  if (props.kind !== "bare") {
+    shadows.push(`inset 0 0 0 1px ${A.hairline}`)
+    if (A.highlight) shadows.push(A.highlight)
+    if (!isDisabled.value) shadows.push(A.contact)
+  }
+  const h = A.px(BUTTON_HEIGHT)
   return {
-    height: `${A.px(BUTTON_HEIGHT)}px`,
-    padding: `0 ${A.px(PAD)}px`,
-    borderRadius: `${controlRadius(A)}px`,
+    height: `${h}px`,
+    padding: `0 ${A.px(PAD + 2)}px`,
+    borderRadius: `${h / 2}px`,
     fontSize: `${A.px(14)}px`,
     background: colors.value.fill,
     color: colors.value.ink,
@@ -103,9 +109,9 @@ function activate() {
     @blur="focusVisible = false"
     @click="activate"
   >
-    <span class="label" :style="{ visibility: isBusy ? 'hidden' : undefined }">{{ label }}</span>
+    <span class="label" :style="{ visibility: isBusy ? 'hidden' : undefined }" data-ink :data-ink-color="colors.ink" :data-ink-fill="colors.solid" :data-ink-fill-alpha="a.controlAlpha" :data-ink-exempt="isDisabled || undefined">{{ label }}</span>
     <span v-if="isBusy" class="busy"><Spinner :size="a.px(16)" :spinning="!a.reduced" /></span>
-    <FocusRing :visible="showFocus" :gap="colors.gapFill" :radius="controlRadius(a)" />
+    <FocusRing :visible="showFocus" :gap="colors.gapFill" :radius="`${a.px(BUTTON_HEIGHT) / 2}px`" />
   </button>
 </template>
 

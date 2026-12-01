@@ -61,7 +61,8 @@ const chainKit = reactive<AuthKitState>({
   lockoutSeconds: 30,
   focused: false,
   users: "few",
-  userList: true,
+  picker: "menu",
+  userMenuOpen: false,
   sessions: 3,
   sessionOpen: false,
   armed: "none",
@@ -79,7 +80,7 @@ const chainArmed = computed({
   get: () => (chainKit.armed === "none" ? null : chainKit.armed),
   set: (v: "restart" | "shutdown" | null) => (chainKit.armed = v ?? "none"),
 })
-const label = computed(() => ({ color: a.value.fg, opacity: a.value.hc ? 1 : 0.86 }))
+const label = computed(() => ({ color: a.value.fg, opacity: a.value.hc ? 1 : 0.9 }))
 const head = computed(() => ({ color: a.value.fg }))
 const lowest = computed(() => [...authReport.inks].sort((x, y) => x.ratio / x.need - y.ratio / y.need).slice(0, 4))
 const failing = computed(() => authReport.inks.filter((i) => i.ratio < i.need).length)
@@ -206,10 +207,10 @@ const failing = computed(() => authReport.inks.filter((i) => i.ratio < i.need).l
         <h2 :style="head" data-ink :data-ink-color="a.fg">User picker</h2>
         <span class="lbl" :style="label" data-ink :data-ink-color="a.fg" :data-ink-alpha="label.opacity">default · a typed name, nobody listed</span>
         <UserPicker :users="[]" :selected="null" mode="typed" typed="" />
-        <span class="lbl" :style="label" data-ink :data-ink-color="a.fg" :data-ink-alpha="label.opacity">opt-in list · a few users</span>
-        <UserPicker :users="few" selected="alex" mode="list" />
-        <span class="lbl" :style="label" data-ink :data-ink-color="a.fg" :data-ink-alpha="label.opacity">many users · scrolls past five · focused</span>
-        <UserPicker :users="many" selected="sam2" mode="list" :rows="4" :force-focus="true" />
+        <span class="lbl" :style="label" data-ink :data-ink-color="a.fg" :data-ink-alpha="label.opacity">opt-in list · avatar row (five or fewer) · focused</span>
+        <UserPicker :users="many.slice(0, 4)" selected="ada" mode="avatars" :force-focus="true" />
+        <span class="lbl" :style="label" data-ink :data-ink-color="a.fg" :data-ink-alpha="label.opacity">opt-in list · the chosen row opens a frosted list · scrolls past five</span>
+        <div class="menu-demo"><UserPicker :users="many" selected="sam2" mode="menu" :open="true" :rows="4" /></div>
       </section>
 
       <section class="c c5">
@@ -338,9 +339,11 @@ h2:not(:first-child) {
 .c3 .lbl {
   margin-top: 4px;
 }
-.c3 :deep(.panel),
-.c3 :deep(.typed) {
-  margin-bottom: 14px;
+.c4 :deep(.picker) {
+  margin-bottom: 18px;
+}
+.menu-demo {
+  height: 300px;
 }
 .clocks {
   display: flex;

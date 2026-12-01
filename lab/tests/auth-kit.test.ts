@@ -37,6 +37,8 @@ describe("setAuthKit", () => {
       { caps: "yes" },
       { nope: true },
       { view: "lock", state: "nah" },
+      { picker: "list" },
+      { userMenuOpen: "yes" },
     ])
       expect(setAuthKit(bad).ok, JSON.stringify(bad)).toBe(false)
     expect({ ...authKit }).toEqual(snap)
@@ -172,5 +174,21 @@ describe("lockoutText", () => {
     expect(lockoutText(1)).toBe("Too many attempts. Try again in 1 second.")
     expect(lockoutText(0)).toBe("You can try again now.")
     expect(lockoutText(Number.NaN)).toBe("You can try again now.")
+  })
+})
+
+describe("avatar colors", () => {
+  it("never land in the yellow-olive band and always read 4.5:1 on both default looks", async () => {
+    const { avatarColor, AVATAR_HUES } = await import("../src/scene/auth/avatar-color")
+    for (const h of AVATAR_HUES) expect(h < 65 || h > 135, `hue ${h}`).toBe(true)
+    const names = ["alex", "ada", "grace", "kenji", "noor", "sam", "sam2", "lin", "tomas", "", "  ", "é", "x".repeat(300)]
+    for (const [dark, bg, fg] of [
+      [true, "#141615", "#f1efea"],
+      [false, "#f7f2ea", "#1d2433"],
+    ] as const)
+      for (const n of names) {
+        const c = avatarColor(n, dark, bg, fg)
+        expect(contrastRatio(c.ink, c.fill), `${n} on ${bg}`).toBeGreaterThanOrEqual(4.5)
+      }
   })
 })

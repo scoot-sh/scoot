@@ -2,7 +2,8 @@
 // The big clock and its date (brief §1.2). Inter Display Light on dark
 // looks, a step heavier (400) on light ones where dark ink thins on paper;
 // tracking −0.02 em; tabular digits, so it never jitters. The colon is
-// `foreground` at 70 %, raised to the digits' middle. 24 h shows "14:07";
+// `foreground` at 70 %: two dots about the stroke's width, centered on the
+// cap height. 24 h shows "14:07";
 // 12 h shows "2:07" with no AM/PM in the hero (the date anchors the day).
 // Minutes only: one wakeup a minute, never seconds.
 //
@@ -11,12 +12,12 @@
 // solved scrim; the caps and tracking already set it apart). `above` and `below` (centered): the date over or under it at
 // 14 % of the clock, weight 500. `inline` (outputs under 720 px): one line, "14:07 · Tue 1 Dec".
 //
-// The lab draws Inter Light (Inter Display is not bundled; its tighter
-// display spacing is approximated by −0.03 em) and raises the colon with
-// Inter's `case` feature; natively the colon is placed by hand
-// (gap:auth-clock).
+// The colon is two dots drawn by hand, as scootui will (no `case` or
+// `calt` there): about the stroke's width, centered on the cap height. The
+// lab draws Inter Light (Inter Display is not bundled; its tighter display
+// spacing is approximated by −0.03 em) (gap:auth-clock).
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
-import { datePx, KICKER } from "../../tokens/auth"
+import { COLON_DOT_LIGHT_PERMILLE, COLON_DOT_REGULAR_PERMILLE, COLON_GAP_PERMILLE, datePx, KICKER } from "../../tokens/auth"
 import { useAuthTheme } from "./theme"
 
 const props = withDefaults(
@@ -73,6 +74,12 @@ const clockStyle = computed(() => ({
   fontFamily: a.value.display,
   color: a.value.fg,
 }))
+// The colon by hand, as scootui will draw it: two dots about the stroke's
+// width, centered on the digits' cap height (Inter's 0.727 em), at 70 %.
+const colonStyle = computed(() => {
+  const dot = Math.max(2, Math.round((px.value * (a.value.dark ? COLON_DOT_LIGHT_PERMILLE : COLON_DOT_REGULAR_PERMILLE)) / 1000))
+  return { "--dot": `${dot}px`, "--gap": `${Math.round((px.value * COLON_GAP_PERMILLE) / 1000)}px` }
+})
 const kickerStyle = computed(() => ({
   fontSize: `${a.value.px(KICKER)}px`,
   color: a.value.fg,
@@ -100,7 +107,7 @@ onBeforeUnmount(() => ro?.disconnect())
     <div v-if="layout === 'above'" class="date" :style="dateStyle" data-ink :data-ink-color="a.fg">{{ date }}</div>
     <div v-if="layout === 'kicker'" class="kicker" :style="kickerStyle" data-ink :data-ink-color="a.fg" >{{ date }}</div>
     <div ref="time" class="time" :style="clockStyle" data-ink :data-ink-color="a.fg" data-ink-large>
-      <span>{{ parts.hh }}</span><span class="colon">:</span><span>{{ parts.mm }}</span>
+      <span>{{ parts.hh }}</span><span class="colon" :style="colonStyle" aria-hidden="true"><span class="dots"><i /><i /></span></span><span>{{ parts.mm }}</span>
       <template v-if="layout === 'inline'"><span class="sep" :style="{ fontSize: '0.36em' }">&nbsp;·&nbsp;</span><span class="inline-date" :style="{ fontSize: '0.36em' }">{{ date }}</span></template>
     </div>
     <div v-if="layout === 'below'" class="date" :style="dateStyle" data-ink :data-ink-color="a.fg">{{ date }}</div>
@@ -136,13 +143,31 @@ onBeforeUnmount(() => ro?.disconnect())
   /* The glyphs' left bearing at display size: pull the 1 or 2 onto the column. */
   margin-left: -0.045em;
 }
+/* An inline-block with no in-flow content sits its bottom on the
+   baseline: 0.727 em tall, it spans the digits' cap height, and the dots
+   center on it. */
 .colon {
+  display: inline-block;
+  position: relative;
+  height: 0.727em;
+  width: 0.26em;
+  vertical-align: baseline;
   opacity: 0.7;
-  /* The light weight's dots on every look: at display size a regular
-     colon's dots outweigh the digits' strokes. */
-  font-weight: 300;
-  font-feature-settings: "tnum" 1, "case" 1;
-  margin: 0 0.01em;
+}
+.dots {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: var(--gap);
+}
+.colon i {
+  width: var(--dot);
+  height: var(--dot);
+  border-radius: 50%;
+  background: currentColor;
 }
 .sep,
 .inline-date {

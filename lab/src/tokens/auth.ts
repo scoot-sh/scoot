@@ -26,7 +26,7 @@ export const REVEAL_LIFT = 4
 
 export const ICON_BUTTON = 40
 export const ICON_GLYPH = 20
-export const BUTTON_HEIGHT = 36
+export const BUTTON_HEIGHT = 40
 export const CHIP_HEIGHT = 28
 
 export const AVATAR = 64
@@ -82,6 +82,10 @@ export const CLOCK_MIN = 72
 export const CLOCK_MAX = 200
 export const DATE_PCT = 14
 export const KICKER = 13
+/** The colon's dots across, thousandths of the clock's size: light and regular clocks; the gap between them. */
+export const COLON_DOT_LIGHT_PERMILLE = 80
+export const COLON_DOT_REGULAR_PERMILLE = 96
+export const COLON_GAP_PERMILLE = 250
 
 const onStep = (raw: number) => Math.floor((raw + STEP / 2) / STEP) * STEP
 
@@ -105,9 +109,9 @@ export const SCRIM_STEP = 13
 export const SCRIM_CAP = 204
 export const SCRIM_HIGH_CONTRAST = 217
 
-export const GLOW_DARK = 26
-export const GLOW_LIGHT = 15
-export const GLOW_RADIUS_PCT = 90
+export const GLOW_DARK = 51
+export const GLOW_LIGHT = 28
+export const GLOW_RADIUS_PCT = 130
 
 export const COLUMN_X_PCT = 8
 export const COLUMN_X_MAX = 240

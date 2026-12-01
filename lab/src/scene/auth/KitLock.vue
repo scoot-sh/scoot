@@ -6,7 +6,7 @@
 // preview: the real lock scene is Lock.vue's.
 import { computed, onBeforeUnmount, ref } from "vue"
 import { OUTPUTS, state } from "../../state"
-import { clockPx, columnX, compact as isCompact, FIELD_HEIGHT, FIELD_HEIGHT_COMPACT, FIELD_WIDTH, FIELD_WIDTH_COMPACT } from "../../tokens/auth"
+import { clockPx, columnX, GLOW_RADIUS_PCT, compact as isCompact, FIELD_HEIGHT, FIELD_HEIGHT_COMPACT, FIELD_WIDTH, FIELD_WIDTH_COMPACT } from "../../tokens/auth"
 import { useTheme } from "../theme"
 import AuthBackdrop from "./AuthBackdrop.vue"
 import Avatar from "./Avatar.vue"
@@ -53,7 +53,7 @@ const anchor = computed(() => {
 })
 const align = computed(() => (side.value === "left" ? "left" : side.value === "right" ? "right" : "center"))
 
-// The glow sits behind the clock, 40 % down it, 0.9 × its width.
+// The glow sits behind the clock, 40 % down it, 1.3 × its width.
 const clockBox = ref({ w: 0, h: 0 })
 const glow = computed(() => {
   const g = G.value
@@ -62,7 +62,7 @@ const glow = computed(() => {
   const kicker = side.value === "center" ? 0 : a.value.px(18)
   const top = g.dateTop + kicker + (side.value === "center" ? a.value.px(36) : 0)
   const cx = side.value === "left" ? g.x + w / 2 : side.value === "right" ? out.value.w - g.x - w / 2 : out.value.w / 2
-  return { x: cx, y: top + h * 0.4, r: w * 0.9 }
+  return { x: cx, y: top + h * 0.4, r: (w * GLOW_RADIUS_PCT) / 100 }
 })
 
 const root = ref<HTMLElement | null>(null)

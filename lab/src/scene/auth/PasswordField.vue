@@ -3,9 +3,11 @@
 // compact output) with its message row under it.
 //
 // - Rest (`idle`): present but quiet, the fill at 40 % of its alpha, no
-//   ring, the placeholder in `dim`, the caret at its start when focused.
+//   ring, a hairline, the placeholder in `foreground` at 75 %, the caret
+//   at its start when focused.
 // - The first key (`typing`): the key lands before any motion; the fill
-//   rises to full, the ring and its bloom draw and the field lifts 4 px,
+//   rises to full, the crisp focus ring takes the hairline's place and the
+//   field lifts 4 px,
 //   200 ms on the look's curve. Back to rest: 150 ms ease-out, no lift.
 // - The mask is filled circles, 8 px on a 14 px step, left-aligned after
 //   the field's lead (so a new dot damages its own 8x8 and nothing moves);
@@ -235,8 +237,11 @@ const capsuleStyle = computed(() => {
   const g = G.value
   const lifted = active.value && !A.reduced
   // A hidden ring keeps its layers, transparent, so the reveal fades it in.
-  const ring = A.ring(ringTone.value, A.fieldFill, props.state !== "checking", ringOn.value)
-  const shadows = [...ring, `inset 0 0 0 1px ${A.hairline}`]
+  // At rest a quiet frosted capsule with a hairline; focused, the brief's
+  // crisp ring (2 px at a 2 px offset, the 1 px background halo) takes the
+  // hairline's place, so the edge never reads double. No bloom.
+  const ring = A.ring(ringTone.value, A.fieldFill, false, ringOn.value)
+  const shadows = [...ring, `inset 0 0 0 1px ${ringOn.value ? "transparent" : A.hairline}`]
   if (A.highlight) shadows.push(A.highlight)
   shadows.push(active.value ? A.contact : "0 2px 8px transparent")
   const enter = active.value
@@ -267,10 +272,10 @@ const label = computed(() => {
 /** The echoed text: one plain line, the newest end kept in view. */
 const echoed = computed(() => (props.echo ? boundText(props.text, { maxBytes: 256 }) : ""))
 const contentOpacity = computed(() => (props.state === "disabled" ? 0.55 : 1))
-// The placeholder is `foreground` at 70 %, not `dim`: the field is
+// The placeholder is `foreground` at 75 %, not `dim`: the field is
 // translucent, and `dim` measured 2.9:1 on a resting field and 4.1:1 on a
 // full one over afterglow's bright sky. High contrast: full `foreground`.
-const placeholderAlpha = computed(() => (a.value.hc ? 1 : 0.7))
+const placeholderAlpha = computed(() => (a.value.hc ? 1 : 0.75))
 
 // --- the trailing slot: busy > failed > lockout > caps (the chip sits before it) ---
 const slot = computed<"spinner" | "alert" | "lock" | "caps" | null>(() => {

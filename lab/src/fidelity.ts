@@ -455,7 +455,8 @@ export const GAPS = [
   {
     id: "auth-button",
     title: "Auth: text buttons",
-    description: "36 px buttons at radius 7: primary (accent), quiet (frosted surface and hairline), danger (urgent with the ink that reads 4.5:1), with hover, pressed, focus, disabled and busy states on the state ladder. scootui has no button widget.",
+    description:
+      "40 px capsules (the field's height family): primary is the accent washed over the frosted surface at the ladder's pressed step, danger the same with urgent, quiet the frosted surface with a hairline, bare (inside a capsule group such as the armed confirm) nothing until hovered; labels in foreground; hover, pressed, focus, disabled and busy on the state ladder. The fills match the notification card's buttons. scootui has no button widget.",
     cost: "free",
     tokens: [],
     surfaces: ["lock", "greeter"],
@@ -474,7 +475,7 @@ export const GAPS = [
     id: "auth-focus-ring",
     title: "Auth: two-tone focus ring",
     description:
-      "2 px of accent at a 2 px offset with the control's fill in the gap, a 1 px background halo at 60 % so it holds 3:1 over any wallpaper, and on the field a 6 px bloom at 35 %; 3 px under high contrast. scootui's entry draws a 2 px accent stroke on the control's own rect, no offset or halo.",
+      "2 px of accent at a 2 px offset with the control's fill in the gap, a 1 px background halo at 60 % so it holds 3:1 over any wallpaper; 3 px under high contrast. On the field it replaces the resting hairline, so the edge never reads double. scootui's entry draws a 2 px accent stroke on the control's own rect, no offset or halo.",
     cost: "cheap",
     cheaperPath: "Concentric rounded strokes drawn once per focus change; the bloom is a small cached blur.",
     tokens: [],
@@ -484,7 +485,8 @@ export const GAPS = [
   {
     id: "auth-avatar",
     title: "Auth: avatars",
-    description: "A circle-cropped picture, else an initials tile in the user's own app_color (one user, one color), 64 and 40 px. Not drawn natively.",
+    description:
+      "A circle-cropped picture, else an initials tile in the user's own color: the app_color hash over ten curated OKLCH hues (none in the yellow-olive band, which reads as mustard on both default looks), its lightness searched so the look's background reads 4.5:1 on it; 64, 56 and 40 px. Not drawn natively.",
     cost: "free",
     cheaperPath: "The picture is scaled and masked once at load; the tile is one fill and two cached glyphs.",
     tokens: [],
@@ -494,7 +496,8 @@ export const GAPS = [
   {
     id: "auth-user-picker",
     title: "Auth: user picker",
-    description: "A typed name by default; an opt-in list of 56 px rows with the chosen row's selected fill and the user's hue wash, five rows then a scroll with 24 px fade masks, Other… last, Up/Down and type-ahead. Not drawn natively.",
+    description:
+      "A typed name by default. A configured list as the lock's own row (avatar and name with a quiet chevron) that opens a frosted list of the others on Down, Enter or a click: rows on the neutral selected fill, five then a scroll with 24 px fade masks, type-ahead, Other… last. An avatar row (the chosen face at 56 px, ringed) is the alternative for five or fewer. Not drawn natively.",
     cost: "cheap",
     tokens: [],
     surfaces: ["greeter"],
@@ -503,7 +506,8 @@ export const GAPS = [
   {
     id: "auth-session-picker",
     title: "Auth: session picker",
-    description: "A quiet 28 px chip under the field, only for more than one session (none: \"No sessions installed\"), opening a bar-popup-style list in 160 ms with a 4 px rise; Up/Down cycles while it is closed. Not drawn natively.",
+    description:
+      "The installed session as a 40 px frosted capsule in the greeter's corner group beside the power buttons (or the brief's 28 px chip), shown only for more than one session (none: \"No sessions installed\"), opening a bar-popup-style list upward in 160 ms with a 4 px rise; Up/Down cycles while it is closed. Not drawn natively.",
     cost: "free",
     tokens: [],
     surfaces: ["greeter"],
@@ -513,7 +517,7 @@ export const GAPS = [
     id: "auth-clock",
     title: "Auth: big clock and date",
     description:
-      "A minute-tick clock at 15 % of the output's height (72 to 200 px) in Inter Display, light on dark looks and regular on light ones, tabular, the colon at 70 % raised to the digits' middle, with the date as an editorial kicker. Natively it needs a static Inter Display file (ab_glyph does not instance the opsz axis) and the colon placed by hand (no calt or case); the lab draws Inter Light with tighter tracking and Inter's case feature.",
+      "A minute-tick clock at 15 % of the output's height (72 to 200 px) in Inter Display, light on dark looks and regular on light ones, tabular, with the colon drawn as two dots about the stroke's width (8 % of the size light, 9.6 % regular) centered on the cap height at 70 %, and the date as an editorial kicker. Natively it needs a static Inter Display file (ab_glyph does not instance the opsz axis) and draws the colon's dots by hand as the lab does; the lab draws Inter Light with tighter tracking.",
     cost: "free",
     cheaperPath: "Digits and colon rasterized once per size into an atlas; a tick blits the clock's rect once a minute.",
     tokens: [],
@@ -542,7 +546,7 @@ export const GAPS = [
     id: "auth-backdrop",
     title: "Auth: scrim and glow baked into the backdrop",
     description:
-      "Over scootbg's blurred picture: a background scrim strongest behind the text column (dark 55 % to 25 %, light 30 % to 10 %) whose text-side alpha a solver raises in 13/255 steps until foreground reads 4.5:1 at the worst sample (cap 80 %), and an accent bloom behind the clock (10 % dark, 6 % light). High contrast: a flat 85 % scrim, no glow. The blurred picture is native; the scrim, its solver and the glow are not.",
+      "Over scootbg's blurred picture: a background scrim strongest behind the text column (dark 55 % to 25 %, light 30 % to 10 %) whose text-side alpha a solver raises in 13/255 steps until foreground reads 4.5:1 at the worst sample (cap 80 %), and an accent bloom behind the clock (20 % dark, 11 % light, 1.3 times the clock's width, a soft shoulder then a long tail). High contrast: a flat 85 % scrim, no glow. The blurred picture is native; the scrim, its solver and the glow are not.",
     cost: "cheap",
     cheaperPath: "One pass over the persistent backdrop buffer at bake time (per wallpaper and output), nothing per frame.",
     tokens: [],

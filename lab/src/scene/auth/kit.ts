@@ -13,6 +13,8 @@ export type KitView = (typeof VIEWS)[number]
 export const USER_SETS = ["one", "few", "many"] as const
 export type UserSet = (typeof USER_SETS)[number]
 export const ARMED = ["none", "restart", "shutdown"] as const
+export const PICKERS = ["typed", "menu", "avatars"] as const
+export type Picker = (typeof PICKERS)[number]
 export type Armed = (typeof ARMED)[number]
 
 export interface AuthKitState {
@@ -29,8 +31,10 @@ export interface AuthKitState {
   focused: boolean
   /** The greeter's users: one (no list), a few (a list), many (a scrolled list). */
   users: UserSet
-  /** The greeter's user picker: a typed name (the default) or the configured list. */
-  userList: boolean
+  /** The greeter's user picker: a typed name (the default), or a configured list as a menu or an avatar row. */
+  picker: Picker
+  /** The menu picker's list is open. */
+  userMenuOpen: boolean
   /** Installed sessions (the chip shows only above one; zero says so). */
   sessions: number
   sessionOpen: boolean
@@ -54,7 +58,8 @@ export const authKit = reactive<AuthKitState>({
   lockoutSeconds: 600,
   focused: true,
   users: "few",
-  userList: true,
+  picker: "menu",
+  userMenuOpen: false,
   sessions: 3,
   sessionOpen: false,
   armed: "none",
@@ -97,12 +102,13 @@ export function setAuthKit(opts: unknown): { ok: true; state: AuthKitState } | {
     oneOf("state", FIELD_STATES),
     oneOf("users", USER_SETS),
     oneOf("armed", ARMED),
+    oneOf("picker", PICKERS),
     int("chars", 0, 4096),
     int("lockoutSeconds", 0, 86_400),
     int("sessions", 0, 12),
     bool("caps"),
     bool("focused"),
-    bool("userList"),
+    bool("userMenuOpen"),
     bool("sessionOpen"),
     bool("hour12"),
     bool("highContrast"),

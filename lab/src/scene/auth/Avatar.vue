@@ -2,12 +2,12 @@
 // A user's avatar: a circle, 64 px for the chosen user and 40 in a list.
 // Their picture (AccountsService's icon, scaled once and cropped to the
 // circle), else an initials tile in the user's own color: "one app, one
-// color" becomes "one user, one color" (app_color over the login name),
-// the first grapheme of the full name (first and last for "First Last"),
-// Inter 600 at 40 % of the diameter, in the ink app_color found for it.
+// color" becomes "one user, one color" (./avatar-color.ts: the app_color
+// hash over a curated hue set, no mustard or olive), the first grapheme of the full name (first and last for "First Last"),
+// Inter 600 at 40 % of the diameter, in the look's own ink at 4.5:1.
 // A picture that fails to load falls back to the tile.
 import { computed, ref, watch } from "vue"
-import { appColor } from "../../tokens/app-color"
+import { avatarColor } from "./avatar-color"
 import { AVATAR, INITIALS_PCT } from "../../tokens/auth"
 import { boundText, BOUNDS } from "./text"
 import { useAuthTheme } from "./theme"
@@ -34,7 +34,7 @@ const initials = computed(() => {
   const last = words.length > 1 ? graphemes(words[words.length - 1]!)[0] : undefined
   return ((first ?? "?") + (last ?? "")).toLocaleUpperCase()
 })
-const color = computed(() => appColor(props.user.user || props.user.name || "?", a.value.surface, a.value.fg) ?? { fill: a.value.selected, ink: a.value.fg })
+const color = computed(() => avatarColor(props.user.user || props.user.name || "?", a.value.dark, a.value.bg, a.value.fg))
 const d = computed(() => a.value.px(props.size))
 const style = computed(() => ({
   width: `${d.value}px`,
@@ -42,7 +42,8 @@ const style = computed(() => ({
   background: color.value.fill,
   color: color.value.ink,
   fontSize: `${Math.round((d.value * INITIALS_PCT) / 100)}px`,
-  boxShadow: `inset 0 0 0 1px ${a.value.hairline}, ${a.value.contact}`,
+  boxShadow: a.value.contact,
+  "--hairline": a.value.hairline,
 }))
 const showPicture = computed(() => !!props.user.picture && !failed.value)
 </script>
@@ -65,6 +66,15 @@ const showPicture = computed(() => !!props.user.picture && !failed.value)
   font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1;
+}
+/* The hairline over the picture too. */
+.avatar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  pointer-events: none;
 }
 img {
   width: 100%;

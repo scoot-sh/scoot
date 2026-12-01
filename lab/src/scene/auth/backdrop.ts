@@ -67,10 +67,30 @@ export interface Glow {
 /** The glow's alpha (0..1) for a polarity. */
 export const glowAlpha = (dark: boolean) => (dark ? GLOW_DARK : GLOW_LIGHT) / 255
 
+/** The glow's share of its alpha at `t` (0 center, 1 edge): a soft shoulder, then a long tail. */
+export const GLOW_STOPS: [number, number][] = [
+  [0, 1],
+  [0.35, 0.7],
+  [0.7, 0.22],
+  [1, 0],
+]
+export function glowFalloff(t: number): number {
+  if (t <= 0) return 1
+  if (t >= 1) return 0
+  for (let i = 1; i < GLOW_STOPS.length; i++) {
+    const [t1, a1] = GLOW_STOPS[i]!
+    const [t0, a0] = GLOW_STOPS[i - 1]!
+    if (t <= t1) return a0 + ((a1 - a0) * (t - t0)) / (t1 - t0)
+  }
+  return 0
+}
+
 /** The glow as a CSS background. */
 export function glowCss(accent: string, glow: Glow, dark: boolean): string {
   const { r, g, b } = parseHex(accent)
-  return `radial-gradient(circle ${Math.round(glow.r)}px at ${Math.round(glow.x)}px ${Math.round(glow.y)}px, rgb(${r} ${g} ${b} / ${glowAlpha(dark).toFixed(3)}), rgb(${r} ${g} ${b} / 0))`
+  const a = glowAlpha(dark)
+  const stops = GLOW_STOPS.map(([t, k]) => `rgb(${r} ${g} ${b} / ${(a * k).toFixed(3)}) ${Math.round(t * 100)}%`).join(", ")
+  return `radial-gradient(circle ${Math.round(glow.r)}px at ${Math.round(glow.x)}px ${Math.round(glow.y)}px, ${stops})`
 }
 
 /** `top` at `alpha` over `under` (straight alpha, unrounded). */
@@ -107,7 +127,7 @@ export function backdropAt(c: Composite, ox: number, oy: number): [number, numbe
   px = over(rgb(c.bg), scrimAt(ox / c.w, c.side, c.scrim, c.highContrast), px)
   if (c.glow && c.accent && !c.highContrast) {
     const d = Math.hypot(ox - c.glow.x, oy - c.glow.y)
-    if (d < c.glow.r) px = over(rgb(c.accent), glowAlpha(c.dark) * (1 - d / c.glow.r), px)
+    if (d < c.glow.r) px = over(rgb(c.accent), glowAlpha(c.dark) * glowFalloff(d / c.glow.r), px)
   }
   return px
 }

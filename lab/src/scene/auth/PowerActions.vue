@@ -10,9 +10,8 @@
 // with "Not available on this system" as its tooltip. The component only
 // emits the action: the app performs it.
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue"
-import { CONFIRM_FADE_MS, CONFIRM_GUARD_MS, CONFIRM_REVERT_MS } from "../../tokens/auth"
+import { BUTTON_HEIGHT, CONFIRM_FADE_MS, CONFIRM_GUARD_MS, CONFIRM_REVERT_MS } from "../../tokens/auth"
 import { boundText, BOUNDS } from "./text"
-import { RADIUS } from "../../tokens/surface"
 import Button from "./Button.vue"
 import IconButton from "./IconButton.vue"
 import { useAuthTheme } from "./theme"
@@ -85,11 +84,13 @@ function onKey(e: KeyboardEvent) {
 
 const confirmStyle = computed(() => {
   const A = a.value
-  const pad = A.px(6)
+  // One calm capsule: the question, a bare Cancel and the tinted action,
+  // concentric inside it.
+  const pad = A.px(4)
   return {
-    padding: `${pad}px ${pad}px ${pad}px ${A.px(16)}px`,
-    gap: `${A.px(8)}px`,
-    borderRadius: `${A.px(RADIUS) + pad}px`,
+    padding: `${pad}px ${pad}px ${pad}px ${A.px(18)}px`,
+    gap: `${A.px(4)}px`,
+    borderRadius: `${(A.px(BUTTON_HEIGHT) + 2 * pad) / 2}px`,
     background: A.controlFill,
     color: A.fg,
     boxShadow: [`inset 0 0 0 1px ${A.hairline}`, A.highlight, A.contact].filter(Boolean).join(", "),
@@ -103,6 +104,7 @@ const refusedText = computed(() => boundText(props.refused, BOUNDS.greeterMessag
   <div class="power" :style="{ '--fade': `${a.ms(CONFIRM_FADE_MS)}ms` }" @keydown="onKey" @pointerdown="armed && armRevert()">
     <Transition name="swap" mode="out-in">
       <div v-if="!armed" key="row" class="row" :style="{ gap: `${a.px(12)}px` }" role="group" aria-label="Power">
+        <slot name="lead" />
         <IconButton
           v-for="k in ORDER"
           :key="k"
@@ -114,8 +116,8 @@ const refusedText = computed(() => boundText(props.refused, BOUNDS.greeterMessag
         />
       </div>
       <div v-else key="confirm" class="confirm" :style="confirmStyle" role="alertdialog" :aria-label="`${LABEL[armed]} now?`">
-        <span class="q" :style="{ fontSize: `${a.px(14)}px`, marginRight: `${a.px(8)}px` }">{{ LABEL[armed] }} now?</span>
-        <Button ref="cancel" kind="quiet" label="Cancel" :force="forceFocus === 'cancel' ? 'focus' : undefined" @activate="emit('update:armed', null)" />
+        <span class="q" :style="{ fontSize: `${a.px(14)}px`, marginRight: `${a.px(10)}px` }" data-ink :data-ink-color="a.fg" :data-ink-fill="a.controlSolid" :data-ink-fill-alpha="a.controlAlpha">{{ LABEL[armed] }} now?</span>
+        <Button ref="cancel" kind="bare" label="Cancel" :force="forceFocus === 'cancel' ? 'focus' : undefined" @activate="emit('update:armed', null)" />
         <Button kind="danger" :label="LABEL[armed]" @activate="confirm" />
       </div>
     </Transition>

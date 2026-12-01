@@ -59,8 +59,9 @@ pub const REVEAL_LIFT: u32 = 4;
 pub const ICON_BUTTON: u32 = 40;
 /// The glyph inside an icon button.
 pub const ICON_GLYPH: u32 = 20;
-/// A text button's height (the confirm rows).
-pub const BUTTON_HEIGHT: u32 = 36;
+/// A text button's height (the confirm rows): a capsule in the field's
+/// height family.
+pub const BUTTON_HEIGHT: u32 = 40;
 /// A chip's height (the session chip under the field).
 pub const CHIP_HEIGHT: u32 = 28;
 
@@ -207,6 +208,15 @@ pub const CLOCK_MAX: u32 = 200;
 pub const DATE_PCT: u32 = 14;
 /// The kicker (the date in small caps above the clock, editorial).
 pub const KICKER: u32 = 13;
+/// The clock's colon is two dots drawn by hand (no `case` or `calt` in
+/// scootui), each this many thousandths of the clock's size across on a
+/// light (300) clock, about its stroke ...
+pub const COLON_DOT_LIGHT_PERMILLE: u32 = 80;
+/// ... and on a regular (400) clock.
+pub const COLON_DOT_REGULAR_PERMILLE: u32 = 96;
+/// The space between the two dots, in thousandths of the clock's size;
+/// the pair is centered on the digits' cap height.
+pub const COLON_GAP_PERMILLE: u32 = 250;
 
 /// The clock's size, in pixels, for an output `output_height` logical
 /// pixels tall: 15 % of it (12 % below 720) on the spacing step, within
@@ -264,12 +274,12 @@ pub const SCRIM_CAP: u8 = 204;
 /// High contrast drops the gradient for a flat scrim at this alpha.
 pub const SCRIM_HIGH_CONTRAST: u8 = 217;
 
-/// The accent's bloom behind the clock on a dark look (10 %).
-pub const GLOW_DARK: u8 = 26;
-/// The accent's bloom behind the clock on a light look (6 %).
-pub const GLOW_LIGHT: u8 = 15;
+/// The accent's bloom behind the clock on a dark look (20 %).
+pub const GLOW_DARK: u8 = 51;
+/// The accent's bloom behind the clock on a light look (11 %).
+pub const GLOW_LIGHT: u8 = 28;
 /// The bloom's radius, in percent of the clock's width.
-pub const GLOW_RADIUS_PCT: u32 = 90;
+pub const GLOW_RADIUS_PCT: u32 = 130;
 
 /// The editorial text column's left (or right) edge, in percent of the
 /// output's width ...
