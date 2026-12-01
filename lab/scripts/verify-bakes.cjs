@@ -34,7 +34,7 @@
 
 const fs = require("node:fs")
 const path = require("node:path")
-const { BakeTimeout, SHIP, bakeJob, bakeLimits, closeBrowser, decodeRgba, open, paletteOf, sha256, sourceOf } = require("./bake.cjs")
+const { BakeTimeout, SHIP, bakeJob, bakeLimits, closeBrowser, decodeRgba, open, paletteOf, sha256, sourceOf, withDeadline } = require("./bake.cjs")
 const { buildManifest, bytesDiff, environmentDiff, readManifest, sourceDiff, writeManifest } = require("./manifest.cjs")
 
 const LOOKS = path.join(__dirname, "..", "..", "looks")
@@ -96,8 +96,8 @@ async function main() {
       const now = { specHash: specHash(v.spec), palette: sceneHash(palette), size: [w, h], source }
       const record = { scene: `looks/${name}/wallpaper.scene.json`, specHash: now.specHash, look: name, palette: now.palette, size: [w, h], source, glLayers: r.glLayers }
       const perceptual = async () => {
-        const a = await decodeRgba(page, shipped)
-        const b = await decodeRgba(page, buf)
+        // The decodes run in the page too: bounded like the bake.
+        const [a, b] = await withDeadline(browser, `${name} (decoding for the perceptual check)`, maxMs, async () => [await decodeRgba(page, shipped), await decodeRgba(page, buf)])
         if (a.w !== w || a.h !== h) return { pass: false, failures: [`the shipped WebP is ${a.w}x${a.h}, not ${w}x${h}`] }
         return comparePerceptual(a.rgba, b.rgba, w, h, defaultGeometry(w, h).barBottom)
       }

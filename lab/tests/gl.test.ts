@@ -307,6 +307,18 @@ describe("the page's bitmaps", () => {
     await old
     expect(bitmapFor(job)).toBe(`new:${job.seed}`)
   })
+  it("keep a failure from a replaced drawer out of the new one's memory", async () => {
+    let reject: (e: Error) => void = () => {}
+    setGlDrawer(() => new Promise((_, rej) => (reject = rej)))
+    const old = ensureBitmaps([job])
+    setGlDrawer(async (j) => ({ url: `new:${j.seed}`, ms: 3 }))
+    // The old draw fails after the swap: nothing is remembered against the new drawer.
+    reject(new Error("context lost"))
+    expect((await old).ok).toBe(false)
+    expect(bitmapError(job)).toBeUndefined()
+    expect(await ensureBitmaps([job])).toEqual({ ok: true, ms: 3 })
+    expect(bitmapFor(job)).toBe(`new:${job.seed}`)
+  })
   it("say so without a browser at all", async () => {
     expect(glSupport()).toBeUndefined()
     expect(await ensureBitmaps([job])).toEqual({ ok: false, ms: 0, error: "needs a browser" })

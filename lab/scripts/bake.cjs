@@ -213,30 +213,45 @@ const MAX_MB = 768
 /** The samples of the GL canvas's multisampled buffer (antialias: true; Chromium takes 4). */
 const MSAA_SAMPLES = 4
 
-/** --max-ms and --max-mb from `args` (defaults MAX_MS, MAX_MB), and the args without them. Throws on a value that is not a positive number. */
+/** The longest timer setTimeout keeps (2^31 - 1 ms); a longer one fires at once. */
+const TIMER_MAX_MS = 2 ** 31 - 1
+
+/**
+ * --max-ms and --max-mb from `args` (`--max-ms N` or `--max-ms=N`; defaults
+ * MAX_MS, MAX_MB), and the args without them. Throws on a value that is not
+ * a positive number, a --max-ms past TIMER_MAX_MS, and any other --max-* flag.
+ */
 function bakeLimits(args) {
   const rest = []
   const out = { maxMs: MAX_MS, maxMb: MAX_MB }
   for (let i = 0; i < args.length; i++) {
-    const key = args[i] === "--max-ms" ? "maxMs" : args[i] === "--max-mb" ? "maxMb" : null
-    if (!key) {
+    if (!args[i].startsWith("--max-")) {
       rest.push(args[i])
       continue
     }
-    const v = Number(args[++i])
-    if (!Number.isFinite(v) || v <= 0) throw new Error(`${args[i - 1]} takes a positive number, not ${args[i] ?? "nothing"}`)
+    const eq = args[i].indexOf("=")
+    const flag = eq < 0 ? args[i] : args[i].slice(0, eq)
+    const key = flag === "--max-ms" ? "maxMs" : flag === "--max-mb" ? "maxMb" : null
+    if (!key) throw new Error(`${flag}: not a bake flag (--max-ms, --max-mb)`)
+    const raw = eq < 0 ? args[++i] : args[i].slice(eq + 1)
+    const v = raw === undefined || raw === "" ? NaN : Number(raw)
+    if (!Number.isFinite(v) || v <= 0) throw new Error(`${flag} takes a positive number, not ${raw || "nothing"}`)
+    if (key === "maxMs" && v > TIMER_MAX_MS) throw new Error(`${flag} takes at most ${TIMER_MAX_MS} (about 24.8 days), not ${raw}`)
     out[key] = v
   }
   return { ...out, rest }
 }
 
 /**
- * The bytes of the page's buffers a job holds at once, an estimate made
- * before anything draws: at the output size, the decoded SVG image, the 2D
+ * A budget proxy for the page buffers a job holds at once, made before
+ * anything draws, not a measurement: at the output size, the decoded SVG image, the 2D
  * canvas and the grain's getImageData copy; for each GL job at its size, the
  * multisampled buffer, the resolved (preserved) drawing buffer, the hash's
  * readPixels copy and its bitmap decoded into the SVG. Strings (the SVG, the
- * WebP data URLs) are left out: they are a fraction of a frame.
+ * WebP data URLs) are left out: they are a fraction of a frame. Also left
+ * out: the GL depth buffer. And the MSAA buffer is counted per GL job
+ * although the page reuses one renderer, so a two-layer scene is
+ * over-counted by one multisampled buffer: the proxy errs high.
  */
 function estimateBytes(w, h, glJobs, samples = MSAA_SAMPLES) {
   let bytes = w * h * 4 * 3

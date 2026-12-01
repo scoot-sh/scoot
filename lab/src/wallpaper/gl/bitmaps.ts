@@ -165,10 +165,13 @@ export async function ensureBitmaps(jobs: readonly GlJob[]): Promise<Ensured> {
     if (bitmaps.has(jobKey(job))) continue
     const known = failed.get(jobKey(job))
     if (known) return { ok: false, ms, error: known }
+    const gen = generation
     try {
       ms += await drawOne(job)
     } catch (e) {
       const why = `the GL layer failed to draw: ${String((e as Error)?.message ?? e).slice(0, 160)}`
+      // A failure from a chain setGlDrawer has replaced is not the new drawer's to remember.
+      if (gen !== generation) return { ok: false, ms, error: why }
       failed.set(jobKey(job), why)
       notify()
       return { ok: false, ms, error: why }

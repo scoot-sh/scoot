@@ -174,7 +174,12 @@ describe("the bake's bounds", () => {
   it("read --max-ms and --max-mb, leaving the other args, and refuse a value that is not a positive number", () => {
     expect(bake.bakeLimits(["afterglow", "--svg"])).toEqual({ maxMs: bake.MAX_MS, maxMb: bake.MAX_MB, rest: ["afterglow", "--svg"] })
     expect(bake.bakeLimits(["--max-ms", "500", "linen", "--max-mb", "64"])).toEqual({ maxMs: 500, maxMb: 64, rest: ["linen"] })
-    for (const bad of [["--max-ms"], ["--max-ms", "0"], ["--max-mb", "-1"], ["--max-mb", "lots"], ["--max-ms", "Infinity"]]) expect(() => bake.bakeLimits(bad), bad.join(" ")).toThrow(/positive number/)
+    expect(bake.bakeLimits(["--max-ms=500", "linen", "--max-mb=64"])).toEqual({ maxMs: 500, maxMb: 64, rest: ["linen"] })
+    for (const bad of [["--max-ms"], ["--max-ms", "0"], ["--max-mb", "-1"], ["--max-mb", "lots"], ["--max-ms", "Infinity"], ["--max-ms="], ["--max-mb=x"]]) expect(() => bake.bakeLimits(bad), bad.join(" ")).toThrow(/positive number/)
+    // setTimeout fires at once past 2^31 - 1 ms: refused, not a kill in 1 ms.
+    expect(bake.bakeLimits(["--max-ms", String(2 ** 31 - 1)]).maxMs).toBe(2 ** 31 - 1)
+    expect(() => bake.bakeLimits(["--max-ms", String(2 ** 31)])).toThrow(/at most 2147483647/)
+    expect(() => bake.bakeLimits(["--max-gb", "1"])).toThrow(/not a bake flag/)
   })
   it("estimate a job's buffers: three frames, and per GL layer its MSAA samples plus three", () => {
     const frame = 2560 * 1440 * 4

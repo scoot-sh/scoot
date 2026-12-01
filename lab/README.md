@@ -35,7 +35,8 @@ node scripts/gl-determinism.cjs [scene ...]
 node scripts/verify-bakes.cjs [name ...] [--write]
                   # re-bake the shipped wallpapers and check them against their
                   # manifests (see "Determinism" below)
-                  # all three bake scripts take --max-ms N (default 60000): a job
+                  # all three bake scripts take --max-ms N (or --max-ms=N; default
+                  # 60000, at most 2147483647): a job
                   # (one scene at one size) still running after N ms kills the
                   # browser and fails the run, naming the scene; and --max-mb N
                   # (default 768): a scene whose page buffers at that size are
