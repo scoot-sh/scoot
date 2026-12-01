@@ -3,7 +3,7 @@ title: "scootui input components for the lock screen and greeter"
 status: "open"
 area: "scootbar"
 priority: "medium"
-blocked: null
+blocked: "scootui-auth-kit-land, scootui-auth-native-field, scootui-auth-buttons-focus, scootui-auth-clock-message, scootui-auth-pickers, scootui-auth-power, scootui-auth-backdrop"
 ---
 
 # scootui input components for the lock screen and greeter
@@ -48,7 +48,20 @@ cost. Every PR touching secret handling gets a dedicated security review.
   `locked-secret`) with its protection report, and `PasswordEntry` over it
   (paste by policy keeping the first line, no undo, no word moves, no length
   beyond the dots, Submit/Cancel and a disabled state). The Caps Lock and
-  layout indicators come with the visual PR.
+  layout indicators come with the visual PR. **Merged** (`abcb562c`).
+- Design: UX brief `dev/research/input-components-2026-12/ux-brief.md`
+  (direction C, editorial), on main.
+- Lab auth kit: #1048, reviewed clean, CI green, not merged because of
+  rebase conflicts with #1038 and #1039; see
+  [scootui-auth-kit-land](scootui-auth-kit-land.md).
+- Native password field with the Caps Lock and layout indicators: #1061,
+  reviewed clean, stacked on #1048; see
+  [scootui-auth-native-field](scootui-auth-native-field.md).
+- The remaining groups are filed:
+  [buttons and focus](scootui-auth-buttons-focus.md),
+  [clock, message, busy and shake](scootui-auth-clock-message.md),
+  [pickers](scootui-auth-pickers.md), [power](scootui-auth-power.md),
+  [backdrop and display face](scootui-auth-backdrop.md).
 
 ## Not in this ticket
 

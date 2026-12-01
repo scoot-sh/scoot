@@ -186,6 +186,7 @@ Shared foundation ([epic](resolved/extract-scootui-done.md)):
 - [scootlock follow-ups: shared auth kit, ready signal, spec gaps](scootlock-follow-ups.md) (medium, filed 2026-12-01): adopt #1040/#1048, a ready signal for before-sleep, the remaining spec gaps
 - [Make scootlock the desktop profile's default locker](scootlock-default-locker.md) (medium, filed 2026-12-01): after the ready signal and a live-session test
 - [scootui input components](scootui-input-components.md) (medium, filed 2026-12-01): password field, indicators, buttons, focus, pickers, clock, error/busy and power confirm
+  - Follow-ups (filed 2026-12-01): [land the lab auth kit, #1048](scootui-auth-kit-land.md), [land the native field, #1061](scootui-auth-native-field.md), [buttons and focus](scootui-auth-buttons-focus.md), [clock, message, busy and shake](scootui-auth-clock-message.md), [avatar, user and session pickers](scootui-auth-pickers.md), [power confirm](scootui-auth-power.md), [baked backdrop and display face](scootui-auth-backdrop.md)
 - Only if cage fails the GPU-free check: [spike: scoot as the host](greet-scoot-kiosk-spike.md), then the [core ticket](../../backlog/core/scoot-greeter-mode.md)
 
 ### Live looks (filed 2026-10-12)
