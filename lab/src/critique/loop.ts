@@ -80,12 +80,23 @@ export async function preview(opts: PreviewOptions = {}): Promise<Preview | Fail
   const stage = stageOf(t)
   const name = (opts.layout as LayoutName | undefined) ?? DEFAULT_LAYOUT
   const layout = layoutsOf(stage).find((l) => l.name === name)!
-  const shot = await shoot(t, sourceOf(t), size.w, size.h, stage, { pixels: false, images: true, windows: stage.windows ? layout.windows : [] })
-  if ("ok" in shot) return shot
-  const desktop = await base64Of(await shot.desktop, "desktop preview")
-  if (!desktop.ok) return desktop
-  const wallpaper = await base64Of(await shot.wallpaper, "wallpaper preview")
-  if (!wallpaper.ok) return wallpaper
+  // Drawing, decoding and encoding race SWEEP_MS, as a sweep variant does:
+  // a GL draw or image decode that never settles still returns.
+  const images = await within(
+    (async () => {
+      const shot = await shoot(t, sourceOf(t), size.w, size.h, stage, { pixels: false, images: true, windows: stage.windows ? layout.windows : [] })
+      if ("ok" in shot) return shot
+      const desktop = await base64Of(await shot.desktop, "desktop preview")
+      if (!desktop.ok) return desktop
+      const wallpaper = await base64Of(await shot.wallpaper, "wallpaper preview")
+      if (!wallpaper.ok) return wallpaper
+      return { desktop, wallpaper }
+    })(),
+    SWEEP_MS,
+    fail(`timed out: the preview did not finish within ${SWEEP_MS} ms`),
+  )
+  if ("ok" in images) return images
+  const { desktop, wallpaper } = images
   const r: Preview = { ok: true, width: size.w, height: size.h, layout: name, mime: "image/png", desktop: desktop.base64, wallpaper: wallpaper.base64, bytes: { desktop: desktop.bytes, wallpaper: wallpaper.bytes } }
   // The desktop is the primary image: the wallpaper goes first when both do not fit.
   if (desktop.base64.length + wallpaper.base64.length + 512 > RESPONSE_MAX_CHARS) {
