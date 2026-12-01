@@ -108,15 +108,20 @@ reads the next answer ahead and checks it, whenever that needs no waiting:
 from a file, or from a pipe or socket that already holds unread bytes. An
 input with no answer, or an unusable first answer (too long, not UTF-8, a
 NUL byte), ends the run with exit 2 before greetd is asked to open an
-attempt. Two cases still cost one abandoned attempt:
+attempt. These cases still cost one abandoned attempt:
 
 - a writer that keeps a pipe or socket open with nothing in it, then
   closes it: scootgreet cannot tell the answers ran out, opens the attempt,
   finds no answer at the prompt, and cancels (exit 1);
 - an answer after the first in one attempt (an OTP after the password)
-  that turns out unusable at its prompt.
+  that turns out unusable at its prompt;
+- the input failing to read once the attempt is open, such as a socket
+  reset by its peer.
 
-Write all answers before scootgreet starts, or from a file, to avoid both.
+Write all answers before scootgreet starts, or from a file, to avoid the
+first two. An answer that arrives late is not one of them: scootgreet waits
+at the prompt for the next line, also on a pipe or socket the parent left
+non-blocking (`O_NONBLOCK`), and leaves that flag as it found it.
 
 The message and the wait are the same for every refusal, the last one
 included: a wrong password, an unknown user, or a locked account.
@@ -203,10 +208,11 @@ bytes.
   breaks mid-login. greetd 0.10.3 keeps an abandoned login until something
   cancels it, which would otherwise block the next one.
 - **Answers stay out of reach.** Answers live in buffers that are zeroed
-  after each use and on every error. The process is non-dumpable, so it
-  leaves no core file and other processes of the same user cannot read its
-  memory; if that cannot be set, scootgreet exits 2 before reading any
-  answer.
+  after each use and on every error it returns. A panic in a release build
+  aborts the process without zeroing them. The process is non-dumpable, so
+  it leaves no core file and other processes of the same user cannot read
+  its memory, after a panic or at any other time. If that cannot be set,
+  scootgreet exits 2 before reading any answer.
 
 ## Troubleshooting
 

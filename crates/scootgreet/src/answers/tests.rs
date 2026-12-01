@@ -116,6 +116,9 @@ fn an_interrupted_read_is_retried() {
         fn has_data(&self) -> bool {
             !self.data.is_empty()
         }
+        fn wait_readable(&self) -> io::Result<()> {
+            Ok(())
+        }
     }
     impl Read for Flaky<'_> {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
@@ -164,6 +167,9 @@ fn a_read_error_wipes_the_partial_answer() {
         }
         fn has_data(&self) -> bool {
             false
+        }
+        fn wait_readable(&self) -> io::Result<()> {
+            Ok(())
         }
     }
     impl Read for Breaks<'_> {
@@ -267,6 +273,76 @@ fn prefetch_never_waits_on_an_open_empty_pipe() {
     assert_eq!(answers.prefetch().expect("no wait"), Prefetch::Unknown);
     drop(writer);
     assert_eq!(answers.prefetch().expect("hung up"), Prefetch::Exhausted);
+}
+
+/// A pipe whose read end has `O_NONBLOCK` set, as an event-loop parent
+/// leaves inherited stdio.
+fn nonblocking_pipe() -> (File, std::io::PipeWriter) {
+    use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
+    let (reader, writer) = std::io::pipe().expect("pipe");
+    let reader = File::from(std::os::fd::OwnedFd::from(reader));
+    let flags = fcntl_getfl(&reader).expect("getfl");
+    fcntl_setfl(&reader, flags | OFlags::NONBLOCK).expect("setfl");
+    (reader, writer)
+}
+
+#[test]
+fn a_nonblocking_pipe_waits_for_an_answer_written_later() {
+    use std::io::Write as _;
+    let (mut reader, mut writer) = nonblocking_pipe();
+    let late = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        writer.write_all(b"right\n").expect("writes");
+        writer
+    });
+    let mut answers = Answers::new(&mut reader);
+    assert_eq!(answers.prefetch().expect("no wait"), Prefetch::Unknown);
+    assert_eq!(answers.next_answer().expect("waits"), Some("right"));
+    let writer = late.join().expect("writer thread");
+    // Split across writes: the line is completed, not cut at `EAGAIN`.
+    let late = std::thread::spawn(move || {
+        let mut writer = writer;
+        writer.write_all(b"sec").expect("writes");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        writer.write_all(b"ond\n").expect("writes");
+        // Dropped: end of input.
+    });
+    assert_eq!(answers.next_answer().expect("waits"), Some("second"));
+    late.join().expect("writer thread");
+    assert_eq!(answers.next_answer().expect("eof"), None);
+    drop(answers);
+    let flags = rustix::fs::fcntl_getfl(&reader).expect("getfl");
+    assert!(
+        flags.contains(rustix::fs::OFlags::NONBLOCK),
+        "the shared description's flag is left alone"
+    );
+}
+
+#[test]
+fn a_failed_wait_wipes_the_partial_answer() {
+    struct Stalls<'a>(&'a [u8]);
+    impl Source for Stalls<'_> {
+        fn drained(&self) -> bool {
+            false
+        }
+        fn has_data(&self) -> bool {
+            false
+        }
+        fn wait_readable(&self) -> io::Result<()> {
+            Err(io::ErrorKind::BrokenPipe.into())
+        }
+    }
+    impl Read for Stalls<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if self.0.is_empty() {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            self.0.read(&mut buf[..1])
+        }
+    }
+    let mut answers = Answers::new(Stalls(b"partial-secret"));
+    assert!(matches!(answers.next_answer(), Err(Error::Io(_))));
+    assert!(answers.raw().is_empty());
 }
 
 #[test]

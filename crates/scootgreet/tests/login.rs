@@ -135,6 +135,38 @@ fn a_wrong_answer_then_the_right_one_in_the_same_run() {
 }
 
 #[test]
+fn a_nonblocking_stdin_waits_for_a_late_answer() {
+    // An event-loop parent leaves the pipe it hands over `O_NONBLOCK`; the
+    // answer arrives a second after the attempt was opened. A read giving up
+    // at `EAGAIN` would abandon that attempt, a PAM failure.
+    use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
+    let greetd = FakeGreetd::start(&[("alice", vec![Pam::Secret("Password: ", "right")])]);
+    let data = sessions();
+    let (reader, mut writer) = std::io::pipe().expect("pipe");
+    let flags = fcntl_getfl(&reader).expect("getfl");
+    fcntl_setfl(&reader, flags | OFlags::NONBLOCK).expect("setfl");
+    let child = command(&greetd, data.path(), "alice")
+        .stdin(Stdio::from(OwnedFd::from(reader)))
+        .spawn()
+        .expect("spawns");
+    std::thread::sleep(Duration::from_secs(1));
+    writer.write_all(b"right\n").expect("answer written");
+    drop(writer);
+    let output = child.wait_with_output().expect("exits");
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        greetd.request_types(),
+        [
+            "cancel_session",
+            "create_session",
+            "post_auth_message_response",
+            "start_session"
+        ]
+    );
+    assert_eq!(greetd.creates(), 1, "one attempt, not abandoned");
+}
+
+#[test]
 fn an_otp_second_prompt_after_an_info_message() {
     let greetd = FakeGreetd::start(&[(
         "alice",
@@ -400,6 +432,9 @@ fn setup_errors_exit_2_before_greetd_is_touched() {
     assert_eq!(output.status.code(), Some(2));
     assert!(!stderr(&output).contains("hunter2"));
 
+    // The empty-input run connected (and left at once); the fake counts
+    // that on its own thread, which may not have run yet.
+    greetd.wait_for("the empty-input run's connection", |g| g.connections() == 1);
     let before = greetd.connections();
     let output = Command::new(BIN)
         .args([
