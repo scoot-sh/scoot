@@ -571,8 +571,9 @@ where
     // translucent window's middle blends with what is behind it.
     let backdrop = |placement: &Placement| -> Option<Rect> {
         // Only "is there any ring": `Decorations` re-gates per window on
-        // that window's own width (active or inactive).
-        if appearance.max_ring_width() <= 0 {
+        // that window's own painted width (active or inactive; 0 for a
+        // fully transparent ring color).
+        if appearance.max_painted_ring_width() <= 0 {
             return None;
         }
         let window = windows.get(&placement.id)?;

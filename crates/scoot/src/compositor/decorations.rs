@@ -401,10 +401,12 @@ impl Appearance {
         size.clamp(Self::MIN_CURSOR_SIZE, Self::MAX_CURSOR_SIZE)
     }
 
-    /// The ring thickness for a window in the given focus state: the one
-    /// rule every per-window ring site shares (the bar rects, the painted
-    /// arcs and their outer radius, the gates), as [`ring_color`] is for the
-    /// color. Unset `focus_ring_inactive_width` means the active width.
+    /// The configured ring thickness for a window in the given focus
+    /// state: unset `focus_ring_inactive_width` means the active width.
+    /// What a window paints is [`Self::painted_ring_width`] -- this, unless
+    /// the state's color is fully transparent -- which every per-window ring
+    /// site reads (the bar rects, the painted arcs and their outer radius,
+    /// the gates), as they read [`ring_color`] for the color.
     pub fn ring_width(&self, focused: bool) -> i32 {
         if focused {
             self.focus_ring_width
@@ -414,10 +416,37 @@ impl Appearance {
         }
     }
 
-    /// The wider of the two ring thicknesses: what a site that has no window
-    /// to ask about (only "is there any ring at all") must test against.
-    pub fn max_ring_width(&self) -> i32 {
-        self.focus_ring_width.max(self.ring_width(false))
+    /// The ring a window in the given focus state actually paints: its
+    /// [`Self::ring_width`], or 0 when that state's ring color is fully
+    /// transparent (its alpha byte is 0, so not one pixel of it would
+    /// show). Every site that asks whether a window has a ring -- the bar
+    /// rects, the painted strips, the CSD backdrop, the smooth corner cut
+    /// and fringe that follow from a painted ring -- reads this, so an
+    /// invisible ring costs nothing and cuts the corner exactly as no ring
+    /// does. The focused window's app tint keeps the active color's alpha
+    /// (`focus_tint.rs`), so the plain active color decides for it too.
+    ///
+    /// [`Self::ring_width`] stays the configured value (what `config.rs`
+    /// prints as the default and reload compares).
+    pub fn painted_ring_width(&self, focused: bool) -> i32 {
+        let color = if focused {
+            self.focus_ring_active_color
+        } else {
+            self.focus_ring_inactive_color
+        };
+        if color.to_argb8888()[3] == 0 {
+            0
+        } else {
+            self.ring_width(focused)
+        }
+    }
+
+    /// The wider of the two painted ring thicknesses: what a site that has
+    /// no window to ask about (only "is there any ring at all") must test
+    /// against.
+    pub fn max_painted_ring_width(&self) -> i32 {
+        self.painted_ring_width(true)
+            .max(self.painted_ring_width(false))
     }
 
     /// The load-time clamp every config-derived [`Appearance`] goes through:
@@ -1448,11 +1477,12 @@ fn ring_color(
     }
 }
 
-/// The window's ring thickness, chosen by the same focus test as
+/// The window's painted ring thickness, chosen by the same focus test as
 /// [`ring_color`]: every per-window use of the width goes through this, so
-/// the two can never disagree about which state a window is in.
+/// the two can never disagree about which state a window is in. 0 for a
+/// ring whose color is fully transparent ([`Appearance::painted_ring_width`]).
 fn ring_width(arrangement: &Arrangement, id: WindowId, appearance: &Appearance) -> i32 {
-    appearance.ring_width(arrangement.focused == Some(id))
+    appearance.painted_ring_width(arrangement.focused == Some(id))
 }
 
 /// Everything about one window's painted ring that follows from geometry
@@ -1727,7 +1757,16 @@ fn build_strips(
     let argb = color.to_argb8888();
     let backdrop_side = backdrop.then_some(plan.side);
     let inner_mask = masks.get(plan.radius_inner, appearance.corner_profile);
-    let outer_mask = masks.get(plan.radius_outer, appearance.corner_profile);
+    // The outer edge is the window's curve pushed out by the ring's
+    // thickness along its normal, so the ring is one thickness all the way
+    // round (see `rounded/mask.rs`'s offset section): for a circle that is
+    // the circle of radius `radius_outer`; for the continuous curve it is
+    // not the same curve scaled up.
+    let outer_mask = masks.get_offset(
+        plan.radius_inner,
+        plan.radius_outer - plan.radius_inner,
+        appearance.corner_profile,
+    );
     paint_strip(
         &mut entry.pixels,
         plan.top.canvas,
@@ -2136,7 +2175,7 @@ mod tests {
         assert_eq!(appearance.focus_ring_inactive_width, None);
         assert_eq!(appearance.ring_width(true), 4);
         assert_eq!(appearance.ring_width(false), 4);
-        assert_eq!(appearance.max_ring_width(), 4);
+        assert_eq!(appearance.max_painted_ring_width(), 4);
     }
 
     #[test]
@@ -2148,12 +2187,12 @@ mod tests {
         };
         assert_eq!(appearance.ring_width(true), 4);
         assert_eq!(appearance.ring_width(false), 1);
-        assert_eq!(appearance.max_ring_width(), 4);
+        assert_eq!(appearance.max_painted_ring_width(), 4);
         let thicker = Appearance {
             focus_ring_inactive_width: Some(6),
             ..appearance
         };
-        assert_eq!(thicker.max_ring_width(), 6);
+        assert_eq!(thicker.max_painted_ring_width(), 6);
     }
 
     #[test]
@@ -2256,6 +2295,59 @@ mod tests {
                 .iter()
                 .all(|element| element.geometry(1.0.into()).loc.x > 350)
         );
+    }
+
+    /// A ring color whose alpha byte is 0 paints nothing, so it counts as
+    /// no ring: no bars and no CSD backdrop for the window it surrounds,
+    /// while [`Appearance::ring_width`] (the configured value) is unchanged.
+    #[test]
+    fn a_fully_transparent_ring_color_builds_no_bars_and_no_backdrop() {
+        let appearance = Appearance {
+            focus_ring_inactive_color: Color::new(1.0, 1.0, 1.0, 0.0),
+            ..Appearance::default()
+        };
+        assert_eq!(appearance.ring_width(false), 3, "the configured width");
+        assert_eq!(appearance.painted_ring_width(false), 0);
+        assert_eq!(appearance.painted_ring_width(true), 3);
+        assert_eq!(appearance.max_painted_ring_width(), 3);
+        let a = placement(1, Rect::new(100, 100, 200, 150));
+        let b = placement(2, Rect::new(400, 100, 200, 150));
+        let mut decorations = Decorations::default();
+        let elements = decorations.elements(
+            &arrangement(vec![a, b], 2),
+            &appearance,
+            OutputId(1),
+            SCREEN,
+            1.0,
+            slot,
+            |placement| Some(placement.rect),
+        );
+        assert_eq!(
+            elements.len(),
+            8,
+            "four bars plus four backdrop corners, the focused window only"
+        );
+        assert!(
+            elements
+                .iter()
+                .all(|element| element.geometry(1.0.into()).loc.x > 350)
+        );
+    }
+
+    /// The alpha byte decides, as it does for every painted pixel: an alpha
+    /// that rounds to byte 0 is transparent, the smallest that rounds to 1
+    /// is a ring. Both colors clear is no ring at all.
+    #[test]
+    fn the_painted_width_follows_the_alpha_byte() {
+        let with = |a: f32| Appearance {
+            focus_ring_active_color: Color::new(1.0, 0.0, 0.0, a),
+            focus_ring_inactive_color: Color::new(0.0, 0.0, 1.0, a),
+            ..Appearance::default()
+        };
+        assert_eq!(with(0.0).max_painted_ring_width(), 0);
+        assert_eq!(with(0.4 / 255.0).max_painted_ring_width(), 0);
+        assert_eq!(with(0.6 / 255.0).max_painted_ring_width(), 3);
+        assert_eq!(with(1.0).max_painted_ring_width(), 3);
     }
 
     /// A backdrop is gated on its window's own ring width: an unfocused CSD
@@ -3006,47 +3098,70 @@ mod tests {
     #[ignore = "prints repaint timings for a human; asserts nothing"]
     fn ring_repaint_cost() {
         const CALLS: u32 = 2000;
-        let appearance = Appearance {
-            focus_ring_width: 4,
-            corner_radius: 10,
-            ..Appearance::default()
-        };
-        for (scale, rect) in [
-            (1.5, Rect::new(12, 12, 966, 1083)),
-            (1.0, Rect::new(12, 12, 1458, 1636)),
-        ] {
-            let mut entry = painted_entry(rect, &appearance, scale);
-            let start = std::time::Instant::now();
-            for _ in 0..CALLS {
-                build_strips(
-                    rect,
-                    &appearance,
-                    appearance.focus_ring_width,
-                    appearance.focus_ring_active_color,
-                    scale,
-                    false,
-                    &mut entry,
-                    &mut CornerMasks::default(),
+        for profile in [CornerProfile::Circular, CornerProfile::Continuous] {
+            let appearance = Appearance {
+                focus_ring_width: 4,
+                corner_radius: 10,
+                corner_profile: profile,
+                ..Appearance::default()
+            };
+            for (scale, rect) in [
+                (1.5, Rect::new(12, 12, 966, 1083)),
+                (1.0, Rect::new(12, 12, 1458, 1636)),
+            ] {
+                let mut entry = painted_entry(rect, &appearance, scale);
+                // Cold: a fresh mask cache per repaint, so every call also
+                // builds both corner masks (a radius, thickness or profile
+                // change).
+                let start = std::time::Instant::now();
+                for _ in 0..CALLS {
+                    build_strips(
+                        rect,
+                        &appearance,
+                        appearance.focus_ring_width,
+                        appearance.focus_ring_active_color,
+                        scale,
+                        false,
+                        &mut entry,
+                        &mut CornerMasks::default(),
+                    );
+                }
+                let cold = start.elapsed() / CALLS;
+                // Warm: the session's shared cache, as a resize or a color
+                // change repaints.
+                let mut masks = CornerMasks::default();
+                let start = std::time::Instant::now();
+                for _ in 0..CALLS {
+                    build_strips(
+                        rect,
+                        &appearance,
+                        appearance.focus_ring_width,
+                        appearance.focus_ring_active_color,
+                        scale,
+                        false,
+                        &mut entry,
+                        &mut masks,
+                    );
+                }
+                let warm = start.elapsed() / CALLS;
+                let start = std::time::Instant::now();
+                for _ in 0..CALLS {
+                    assert!(refresh_strip_origins(
+                        rect,
+                        &appearance,
+                        appearance.focus_ring_width,
+                        scale,
+                        false,
+                        &mut entry
+                    ));
+                }
+                let hit = start.elapsed() / CALLS;
+                println!(
+                    "ring repaint {profile:?} at scale {scale}, {}x{} logical: {cold:?} per \
+                     repaint with cold masks, {warm:?} warm, {hit:?} per cache hit",
+                    rect.w, rect.h
                 );
             }
-            let repaint = start.elapsed() / CALLS;
-            let start = std::time::Instant::now();
-            for _ in 0..CALLS {
-                assert!(refresh_strip_origins(
-                    rect,
-                    &appearance,
-                    appearance.focus_ring_width,
-                    scale,
-                    false,
-                    &mut entry
-                ));
-            }
-            let hit = start.elapsed() / CALLS;
-            println!(
-                "ring repaint at scale {scale}, {}x{} logical: {repaint:?} per repaint vs \
-                 {hit:?} per cache hit",
-                rect.w, rect.h
-            );
         }
     }
 

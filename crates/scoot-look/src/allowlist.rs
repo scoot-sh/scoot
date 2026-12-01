@@ -59,8 +59,10 @@ pub const SCOOT_ALLOWLIST: &[&str] = &[
 /// An override would bypass `[state]` and the contrast pairs measured on
 /// it, so the parse refuses one and points at `[state]` instead. The bar's
 /// look layer accepts them as the renderer's own keys (as it does
-/// `bar.font`); a user's own `bar.toml` sets them freely.
-pub const BAR_STATE_KEYS: &[&str] = &[
+/// `bar.font`); a user's own `bar.toml` sets them freely. The keys are
+/// `ladder::BAR_KEYS` under `colors.`, in its order (a test holds the two
+/// equal).
+pub const BAR_STATE_KEYS: [&str; 5] = [
     "colors.state-hover",
     "colors.state-pressed",
     "colors.state-selected",

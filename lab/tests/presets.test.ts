@@ -39,7 +39,7 @@ describe("shipped looks as presets", () => {
     expect(c).toMatchObject({ activeColor: "#d97a54", inactiveColor: "#302e2b", cornerRadius: 14, ringWidth: 2 })
     const bar = barLook(p.look, r, p.desktop)
     expect(bar).toMatchObject({ height: 36, margin: [12, 12, 12, 12], radius: 18, opacity: 1, padding: 14, spacing: 2, shadow: "soft" })
-    expect(bar.ws).toMatchObject({ pillShape: "pill", pillInset: 8, itemGap: 2, inactiveColor: "#7d776f" })
+    expect(bar.ws).toMatchObject({ pillShape: "pill", pillInset: 8, itemGap: 4, inactiveColor: "#7d776f" })
     expect(p.desktop.layout.gap).toBe(12)
     expect(p.desktop.terminalAlpha).toBe(0.9)
     expect(bar.right).toEqual(["network", "volume", "battery", "clock"])

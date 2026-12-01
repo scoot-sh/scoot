@@ -133,7 +133,12 @@ export const NATIVE_CENTER = {
   slide: 12,
 } as const
 
-/** The state ladder's default steps out of 255 (scootui theme.rs StateColors). */
+/**
+ * The state ladder's default steps out of 255, keyed by the `[state]`
+ * table's names (scoot-look ladder.rs STATE_KEYS and DEFAULT_*; scootui
+ * theme.rs StateColors). tests/ladder.test.ts reads ladder.rs and holds the
+ * keys, their order and the bytes equal.
+ */
 export const LADDER = { hover: 20, pressed: 56, selected: 46, hairline: 26, highlight: 15 } as const
 
 // The app color moved to ./app-color (the twin of scoot-look's

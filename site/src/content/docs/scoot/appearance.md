@@ -12,12 +12,12 @@ Everything here re-applies live with `scoot msg reload`.
 |---|---|---|---|
 | `focus_ring_width` | integer (pixels) | `3` | Ring thickness around the focused window, drawn around what the window actually draws (a window smaller than its slot is ringed where its content ends). Clamped to at most half of `gap`. |
 | `focus_ring_inactive_width` | integer (pixels) | unset (same as `focus_ring_width`) | Ring thickness around every window that is not focused. `0` draws no ring at all on unfocused windows. |
-| `focus_ring_active_color` | `"#rrggbb"` / `"#rrggbbaa"` | `#6ba6fa` (accent blue) | Ring color around the focused window. |
-| `focus_ring_inactive_color` | `"#rrggbb"` / `"#rrggbbaa"` | `#595961` (muted gray) | Ring color around every other window. |
+| `focus_ring_active_color` | `"#rrggbb"` / `"#rrggbbaa"` | `#6ba6fa` (accent blue) | Ring color around the focused window. A fully transparent color (alpha `00`) counts as no ring, exactly as width `0`: nothing is drawn and the corners keep 1px steps (see [smooth corners](#smooth-corners)). |
+| `focus_ring_inactive_color` | `"#rrggbb"` / `"#rrggbbaa"` | `#595961` (muted gray) | Ring color around every other window. Alpha `00` counts as no ring, as above. |
 | `focus_ring_app_tint` | float, `0.0` to `1.0` | `0.0` | How far the focused window's ring turns toward its app's hue (the hue that app's notification cards, launcher tile and bar title dot carry). The ring keeps `focus_ring_active_color`'s lightness and chroma and rotates only its hue, along the shorter way round, so it never turns gray or loses contrast. `0.0` is the plain `focus_ring_active_color`, `1.0` the app's hue. Out of range clamps (NaN is `0.0`). Re-applied live by `scoot msg reload` and a look swap. Costs nothing per frame: the color is worked out again only when focus moves to another app or the appearance changes. Afterglow sets `0.25` and Linen `0.35` (look key `shape.ring-tint`). |
 | `background_color` | `"#rrggbb"` / `"#rrggbbaa"` | `#141419` (near-black) | Cleared behind all window content (the frame clear color). Shows wherever [wallpaper](../scootbg/index.md) shows nothing. |
 | `corner_radius` | integer (pixels) | `0` (square) | Window corner radius in logical pixels. Rounds window content and ring together; clamped per window to half its smaller dimension. Corners with a ring around them are anti-aliased; a window with no ring keeps 1px steps (see [smooth corners](#smooth-corners)). Also clips each window to its window geometry, so a client's own frame or shadow drawn outside it does not show (see [client frames outside the window](#client-frames-outside-the-window)). Costs a little per frame when non-zero. Popups stay square and are never clipped. |
-| `corner_profile` | `"circular"` / `"continuous"` | `"circular"` | The curve rounded corners follow. `"continuous"` is a superellipse that flows into the straight edge with no visible seam, the corner shape macOS and iOS draw. It reads as the same size as a circular corner of the same `corner_radius`, but the bend starts about 1.5 times further from the corner. No effect while `corner_radius` is `0`. Any other value logs a warning and uses `"circular"`. Not settable by a look. |
+| `corner_profile` | `"circular"` / `"continuous"` | `"circular"` | The curve rounded corners follow. `"continuous"` is a superellipse that flows into the straight edge with no visible seam, the corner shape macOS and iOS draw. It reads as the same size as a circular corner of the same `corner_radius`, but the bend starts about 1.5 times further from the corner. The ring follows the same curve and keeps one thickness all the way round it. No effect while `corner_radius` is `0`. Any other value logs a warning and uses `"circular"`. Not settable by a look. |
 | `cursor_size` | integer (pixels) | `16` | The **logical** size of the built-in pointer cursor, both dimensions (clamped `4..=256`; drawn only under `--tty`). The bitmap is rasterised at `round(cursor_size × output scale)` physical pixels (16 at 1x, 24 at 1.5x, 32 at 2x), so the on-screen size stays the same and a high-DPI output uses native art 1:1 instead of a stretched bitmap. A real cursor theme likewise contributes the image nearest the physical size; `XCURSOR_SIZE` exports the logical size. Where no theme is installed, scoot draws Mocu itself (see [the built-in cursors](#the-built-in-cursors) below). |
 | `cursor_color` | `"#rrggbb"` / `"#rrggbbaa"` | `#fcfcfc` (Mocu white) | Fill color of the built-in cursors. The outline follows Mocu's pairing: `#222222` around a light fill, `#f9f9f9` around a dark one, both at the fill's own alpha. So the default is Mocu's white theme and `"#111111"` is its black theme. A translucent fill composites, and the outline and shadow follow its alpha. No effect inside a real theme's artwork. |
 | `cursor_theme` | string | unset | Which installed xcursor theme named cursor shapes are drawn from. Unset follows `$XCURSOR_THEME`, then `default`. A name matching nothing installed is not an error: named shapes come from scoot's own drawn set. |
@@ -63,13 +63,15 @@ frame.
 
 A window with no ring around it has nothing known to blend toward, so its
 corners keep 1px steps. That is every window when `focus_ring_width = 0`,
-and every unfocused window when `focus_ring_inactive_width = 0`.
+and every unfocused window when `focus_ring_inactive_width = 0`. A ring
+color with alpha `00` counts as no ring too.
 
 > **Symptom:** rounded corners look stepped on unfocused windows only.
-> **Fix:** `focus_ring_inactive_width` is `0`. Set it to `1` or more to
-> get smooth corners there too. Over a plain background with no wallpaper,
-> a `focus_ring_inactive_color` equal to `background_color` keeps that ring
-> invisible.
+> **Fix:** `focus_ring_inactive_width` is `0`, or `focus_ring_inactive_color`
+> has alpha `00`. Set the width to `1` or more and give the ring a visible
+> color to get smooth corners there too. Over a plain background with no
+> wallpaper, a `focus_ring_inactive_color` equal to `background_color`
+> keeps that ring invisible and the corners smooth.
 
 Two cases are close but not exact, both under a pixel wide: a ring thinner
 than about 1.5 physical pixels shows a little ring color past its own outer

@@ -135,8 +135,9 @@ const MAX_WORKSPACES: usize = 32;
 /// single-digit workspaces (about 26 numbered up to 99).
 pub const MAX_ITEM_GAP: u32 = 8;
 /// The spaces `item-gap` takes between two numbers when the config names
-/// none: three spaces, the published looks' roomy row, even with the
-/// default tile ([`pill`]).
+/// none: three spaces, a roomy row even with the default tile ([`pill`]).
+/// The active pill reaches half the module padding past its number, so a
+/// look with a wide padding sets more (Afterglow, Hearth and Linen: 4).
 pub const DEFAULT_ITEM_GAP: u32 = 3;
 /// Output names kept at most, in bytes: `wl_output` names are short
 /// (`DP-1`, `HEADLESS-1`); longer ones are cut.

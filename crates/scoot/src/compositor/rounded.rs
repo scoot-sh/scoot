@@ -38,8 +38,9 @@
 //!   drawn under the window -- so the edge comes out anti-aliased, on pixman
 //!   and GLES alike. The ring's own outer edge is painted with coverage
 //!   alpha into its strip buffers, which already carry alpha.
-//! - **A window with no ring** (`focus_ring_width = 0`, or an unfocused
-//!   window under `focus_ring_inactive_width = 0`) keeps the pixel-center
+//! - **A window with no ring** (`focus_ring_width = 0`, an unfocused
+//!   window under `focus_ring_inactive_width = 0`, or a ring color whose
+//!   alpha is 0: see `Appearance::painted_ring_width`) keeps the pixel-center
 //!   staircase: what lies outside its corner (wallpaper, another window) is
 //!   unknown, so there is nothing to blend toward. At the radii people
 //!   configure (8-16px) that still reads as rounded at a glance.

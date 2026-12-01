@@ -342,3 +342,320 @@ fn the_cache_is_bounded_and_keeps_what_is_in_use() {
     }
     assert_eq!(cache.len(), MASK_CACHE_ENTRIES);
 }
+
+// -- offset curves (a ring's outer edge) -------------------------------------
+
+/// The distance from `(u, v)` (pixels from the curve's center) to the
+/// superellipse quarter of extent `e`, by brute force over a dense sampling
+/// of the curve: the oracle `offset_distance`'s bisection is checked
+/// against, sharing none of its algebra.
+fn brute_distance(u: f64, v: f64, e: f64, n: f64) -> f64 {
+    const SAMPLES: u32 = 40_000;
+    (0..=SAMPLES)
+        .map(|i| {
+            let t = f64::from(i) / f64::from(SAMPLES) * FRAC_PI_2;
+            let (x, y) = (e * t.cos().powf(2.0 / n), e * t.sin().powf(2.0 / n));
+            (u - x).hypot(v - y)
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+use std::f64::consts::{FRAC_PI_2, SQRT_2};
+
+/// Swept over a grid of the corner square, and densely along the band the
+/// tables read (half a pixel either side of the offset), at radii up to
+/// 400.
+#[test]
+fn the_offset_distance_is_the_true_distance_to_the_curve() {
+    for (radius, by) in [(3, 1), (10, 2), (24, 3), (37, 8), (49, 12), (400, 16)] {
+        let mask = CornerMask::offset(radius, by, CornerProfile::Continuous);
+        let (e, n) = (f64::from(radius), continuous_exponent());
+        let side = f64::from(mask.radius());
+        // Along the band: points at distance `by +- 0.5` from the curve,
+        // reached along the normal from a sweep of curve points.
+        for i in 0..=100 {
+            let t = f64::from(i) / 100.0 * FRAC_PI_2;
+            let (c, s) = (t.cos(), t.sin());
+            let (x, y) = (e * c.powf(2.0 / n), e * s.powf(2.0 / n));
+            let (gx, gy) = (x.max(1e-12).powf(n - 1.0), y.max(1e-12).powf(n - 1.0));
+            let norm = gx.hypot(gy);
+            for d in [f64::from(by) - 0.5, f64::from(by), f64::from(by) + 0.5] {
+                let (u, v) = (x + d * gx / norm, y + d * gy / norm);
+                let got = mask.offset_distance(u, v);
+                let want = brute_distance(u, v, e, n);
+                assert!(
+                    (got - want).abs() < 1e-3,
+                    "r{radius}+{by} band at ({u:.2}, {v:.2}): bisection {got:.5}, brute force {want:.5}"
+                );
+            }
+        }
+        let mut checked = 0;
+        for i in 0..=20 {
+            for j in 0..=20 {
+                let (u, v) = (side * f64::from(i) / 20.0, side * f64::from(j) / 20.0);
+                if (u / e).powf(n) + (v / e).powf(n) <= 1.0 {
+                    assert_eq!(mask.offset_distance(u, v), 0.0, "inside ({u}, {v})");
+                    continue;
+                }
+                let got = mask.offset_distance(u, v);
+                let want = brute_distance(u, v, e, n);
+                // The solve is sized for the distances the tables compare,
+                // at least half a pixel (see `offset_distance`): there it is
+                // within 1e-3 px. Nearer the curve the error bound is first
+                // order, the bracket's arc (under 0.012 px).
+                let tolerance = if want >= 0.5 { 1e-3 } else { 0.012 };
+                assert!(
+                    (got - want).abs() < tolerance,
+                    "r{radius}+{by} at ({u:.2}, {v:.2}): bisection {got:.5}, brute force {want:.5}"
+                );
+                checked += 1;
+            }
+        }
+        assert!(
+            checked > 50,
+            "r{radius}+{by}: only {checked} points outside"
+        );
+    }
+}
+
+/// Where a corner's curve crosses the diagonal, in pixels from the curve's
+/// center along each axis, found from `outside(u)` (true past the curve)
+/// by bisection.
+fn diagonal_crossing(side: f64, outside: impl Fn(f64) -> bool) -> f64 {
+    let (mut lo, mut hi) = (0.0, side);
+    for _ in 0..60 {
+        let mid = 0.5 * (lo + hi);
+        if outside(mid) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    0.5 * (lo + hi)
+}
+
+/// The #998 follow-up: a continuous ring is as thick across the corner's
+/// diagonal as along its straight edges. The ring's thickness there is the
+/// distance between where the window's curve and the ring's outer curve
+/// cross the diagonal (times `sqrt(2)`: the crossings are measured along
+/// one axis). Tolerance: 1 % of the thickness, and never more than 0.02 px.
+/// The curve scaled to `radius + by`, what the ring drew before, is
+/// asserted to be the ~14 % bulge this replaced.
+#[test]
+fn a_continuous_ring_is_as_thick_across_the_diagonal_as_along_the_edge() {
+    let n = continuous_exponent();
+    for radius in [2, 4, 12, 24, 37, 49, 92] {
+        for by in [1, 2, 3, 4, 6, 8, 12] {
+            let mask = CornerMask::offset(radius, by, CornerProfile::Continuous);
+            let side = f64::from(mask.radius());
+            let inner = diagonal_crossing(side, |u| 2.0 * (u / f64::from(radius)).powf(n) > 1.0);
+            let outer = diagonal_crossing(side, |u| mask.offset_distance(u, u) > f64::from(by));
+            let thickness = (outer - inner) * SQRT_2;
+            let tolerance = (0.01 * f64::from(by)).min(0.02);
+            assert!(
+                (thickness - f64::from(by)).abs() <= tolerance,
+                "r{radius} t{by}: {thickness:.4} px across the diagonal"
+            );
+            let scaled = diagonal_crossing(side, |u| 2.0 * (u / side).powf(n) > 1.0);
+            let bulge = (scaled - inner) * SQRT_2 / f64::from(by);
+            assert!(
+                bulge > 1.12,
+                "r{radius} t{by}: the scaled curve was {bulge:.3}x as thick"
+            );
+        }
+    }
+}
+
+/// The same property on the bytes the ring paints: across the diagonal,
+/// the outer edge's coverage puts the edge where the true offset does.
+/// Pixels on and beside the diagonal step 0.7 px of distance apart, so one
+/// of them is partly covered, and its coverage (`0.5 - distance`) places
+/// the edge. One coverage byte resolves `1/255` px and the off-diagonal
+/// pixel sits 0.7 px off the axis of symmetry, so 0.05 px is loose.
+#[test]
+fn the_painted_outer_edge_sits_on_the_offset_curve_across_the_diagonal() {
+    let n = continuous_exponent();
+    for radius in [12, 24, 37] {
+        for by in [2, 3, 8] {
+            let mask = CornerMask::offset(radius, by, CornerProfile::Continuous);
+            let side = f64::from(mask.radius());
+            // Normal coordinate: distance from the curve's center along the
+            // diagonal.
+            let edge = (0..mask.radius())
+                .flat_map(|k| [(k, k), (k + 1, k)])
+                .find_map(|(x, y)| {
+                    let coverage = mask.coverage(x, y);
+                    (coverage > 0 && coverage < 255).then(|| {
+                        let (u, v) = (side - f64::from(x) - 0.5, side - f64::from(y) - 0.5);
+                        (u + v) / SQRT_2 - (0.5 - f64::from(coverage) / 255.0)
+                    })
+                })
+                .expect("the diagonal crosses the outer edge");
+            let inner = f64::from(radius) * 2f64.powf(-1.0 / n) * SQRT_2;
+            let thickness = edge - inner;
+            assert!(
+                (thickness - f64::from(by)).abs() < 0.05,
+                "r{radius} t{by}: painted {thickness:.3} px across the diagonal"
+            );
+        }
+    }
+}
+
+/// A circle's offset is the larger circle: the circular profile's offset
+/// mask is the plain mask, table for table, so circular rings paint
+/// exactly what they always did.
+#[test]
+fn a_circular_offset_is_the_plain_larger_circle() {
+    for radius in 0..=32 {
+        for by in 0..=8 {
+            let offset = CornerMask::offset(radius, by, CornerProfile::Circular);
+            let plain = CornerMask::new(radius + by, CornerProfile::Circular);
+            assert_eq!(offset.radius(), plain.radius());
+            assert_eq!(offset.offset_by(), 0);
+            for row in 0..plain.radius() {
+                assert_eq!(offset.smooth(row), plain.smooth(row));
+                assert_eq!(offset.staircase(row), plain.staircase(row));
+                assert_eq!(offset.full(row), plain.full(row));
+                for x in 0..plain.radius() {
+                    assert_eq!(offset.coverage(x, row), plain.coverage(x, row));
+                }
+            }
+        }
+    }
+}
+
+/// Offset masks keep every invariant the plain ones do: coverage never
+/// falls moving inward (the binary searches rely on it), the cuts nest, and
+/// the stored partial coverage is the curve's own.
+#[test]
+fn offset_masks_keep_the_table_invariants() {
+    for radius in [0, 1, 2, 5, 12, 24, 37] {
+        for by in [1, 2, 3, 8] {
+            let mask = CornerMask::offset(radius, by, CornerProfile::Continuous);
+            assert_eq!(mask.radius(), radius + by);
+            for row in 0..mask.radius() {
+                let (smooth, staircase, full) =
+                    (mask.smooth(row), mask.staircase(row), mask.full(row));
+                assert!(
+                    smooth <= staircase && staircase <= full && full <= mask.radius(),
+                    "r{radius}+{by} row {row}: {smooth} {staircase} {full}"
+                );
+                let mut last = 0;
+                for x in 0..mask.radius() {
+                    let raw = mask.raw_coverage(x, row);
+                    assert!(raw >= last, "r{radius}+{by} ({x}, {row}) falls");
+                    last = raw;
+                    if x >= smooth && x < full {
+                        assert_eq!(mask.coverage(x, row), raw, "r{radius}+{by} ({x}, {row})");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A square corner (radius 0) offset by `by` is the circle of radius `by`
+/// around its point: the Minkowski sum of a corner and a disc.
+#[test]
+fn a_square_corners_offset_is_a_circle() {
+    for by in 1..=12 {
+        let offset = CornerMask::offset(0, by, CornerProfile::Continuous);
+        let circle = CornerMask::new(by, CornerProfile::Circular);
+        for row in 0..by {
+            assert_eq!(
+                offset.staircase(row),
+                circle.staircase(row),
+                "t{by} row {row}"
+            );
+            for x in 0..by {
+                let (a, b) = (offset.coverage(x, row), circle.coverage(x, row));
+                assert!(a.abs_diff(b) <= 1, "t{by} ({x}, {row}): {a} vs {b}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_cache_keys_offset_masks_apart_and_shares_circular_ones() {
+    let mut cache = CornerMasks::default();
+    let plain = cache.get(27, CornerProfile::Continuous);
+    let offset = cache.get_offset(24, 3, CornerProfile::Continuous);
+    assert!(
+        !Arc::ptr_eq(&plain, &offset),
+        "same extent, different curve"
+    );
+    assert_eq!((offset.radius(), offset.offset_by()), (27, 3));
+    let again = cache.get_offset(24, 3, CornerProfile::Continuous);
+    assert!(Arc::ptr_eq(&offset, &again));
+    let circle = cache.get(27, CornerProfile::Circular);
+    let circle_offset = cache.get_offset(24, 3, CornerProfile::Circular);
+    assert!(Arc::ptr_eq(&circle, &circle_offset));
+    // A zero offset is the plain mask.
+    assert!(Arc::ptr_eq(
+        &plain,
+        &cache.get_offset(27, 0, CornerProfile::Continuous)
+    ));
+    assert_eq!(cache.len(), 3);
+}
+
+/// The row-by-row offset build finds exactly the tables the plain build's
+/// per-row binary searches would: the same cuts from the same predicates,
+/// for every radius and thickness swept.
+#[test]
+fn the_offset_build_matches_the_binary_searches() {
+    for radius in [0, 1, 2, 3, 7, 15, 24, 37, 64, 120] {
+        for by in [1, 2, 3, 5, 8, 12, 24] {
+            let mask = CornerMask::offset(radius, by, CornerProfile::Continuous);
+            for row in 0..mask.radius() {
+                let what = format!("r{radius}+{by} row {row}");
+                assert_eq!(
+                    mask.smooth(row),
+                    mask.first(|x| mask.raw_coverage(x, row) > 0),
+                    "{what}: smooth"
+                );
+                assert_eq!(
+                    mask.staircase(row),
+                    mask.first(|x| mask.center_inside(x, row)),
+                    "{what}: staircase"
+                );
+                assert_eq!(
+                    mask.full(row),
+                    mask.first(|x| mask.raw_coverage(x, row) == 255),
+                    "{what}: full"
+                );
+            }
+        }
+    }
+}
+
+/// An offset mask costs a small constant factor of a plain mask with the
+/// same extent, not the 20-30x a solve per binary-search probe cost: built
+/// row by row, it solves about once per partly covered pixel. Timed as the
+/// best of several builds so a busy machine does not flake it; the bound
+/// (10x) leaves room over the ~2-3x measured in release, and a debug build
+/// slows both sides alike.
+#[test]
+fn an_offset_mask_builds_within_a_small_factor_of_a_plain_one() {
+    let best = |build: &dyn Fn()| {
+        (0..5)
+            .map(|_| {
+                let started = std::time::Instant::now();
+                build();
+                started.elapsed()
+            })
+            .min()
+            .expect("five runs")
+    };
+    for (radius, by) in [(50, 6), (200, 12)] {
+        let offset = best(&|| {
+            std::hint::black_box(CornerMask::offset(radius, by, CornerProfile::Continuous));
+        });
+        let plain = best(&|| {
+            std::hint::black_box(CornerMask::new(radius + by, CornerProfile::Continuous));
+        });
+        assert!(
+            offset < plain * 10,
+            "r{radius}+{by}: offset {offset:?} against plain {plain:?}"
+        );
+    }
+}

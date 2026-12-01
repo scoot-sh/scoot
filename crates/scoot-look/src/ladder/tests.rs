@@ -46,13 +46,39 @@ fn bar_colors(look: &ResolvedLook, inputs: &RenderInputs) -> toml::Table {
     }
 }
 
-const STATE_KEYS: [&str; 5] = [
-    "state-hover",
-    "state-pressed",
-    "state-selected",
-    "hairline",
-    "highlight",
-];
+/// One source: the allowlist's dotted state keys are the bar keys under
+/// `colors.`, in the same order.
+#[test]
+fn the_allowlists_state_keys_are_the_bar_keys_dotted() {
+    let dotted: Vec<String> = BAR_KEYS.iter().map(|key| format!("colors.{key}")).collect();
+    assert_eq!(crate::allowlist::BAR_STATE_KEYS, dotted.as_slice());
+}
+
+/// The `[state]` table parses exactly the documented keys: each one in
+/// [`STATE_KEYS`] is accepted, and nothing else is.
+#[test]
+fn the_state_table_takes_exactly_the_state_keys() {
+    for key in STATE_KEYS {
+        let text = format!("{key} = {{ alpha = 0.5 }}\n");
+        let state: RawState = toml::from_str(&text).unwrap_or_else(|e| panic!("{key}: {e}"));
+        assert_eq!(
+            state
+                .steps()
+                .iter()
+                .filter(|(_, step)| step.is_some())
+                .count(),
+            1,
+            "{key}"
+        );
+        assert!(
+            state
+                .steps()
+                .iter()
+                .any(|(name, step)| *name == key && step.is_some())
+        );
+    }
+    assert!(toml::from_str::<RawState>("focus = { alpha = 0.5 }\n").is_err());
+}
 
 #[test]
 fn mixing_matches_the_painters_formula() {
@@ -217,7 +243,7 @@ fn a_gradient_fill_or_another_background_changes_no_tint() {
         &look_with("[state]\n\n[apps.scootbar]\n\"colors.background\" = \"#000000\"\n"),
         &popup_inputs(),
     );
-    for key in STATE_KEYS {
+    for key in BAR_KEYS {
         assert_eq!(solid[key], gradient[key], "{key}");
         assert_eq!(solid[key], moved[key], "{key}");
     }
@@ -233,7 +259,7 @@ fn without_popups_or_without_state_the_bar_fragment_has_no_ladder() {
         (&plain, RenderInputs::default()),
     ] {
         let colors = bar_colors(look, &inputs);
-        for key in STATE_KEYS {
+        for key in BAR_KEYS {
             assert!(!colors.contains_key(key), "{key} rendered");
         }
     }
@@ -256,7 +282,7 @@ fn without_popups_or_without_state_the_bar_fragment_has_no_ladder() {
     assert_eq!(extra.len(), 5, "only the five keys are added: {extra:?}");
     let kept: Vec<&str> = with
         .lines()
-        .filter(|l| !STATE_KEYS.iter().any(|k| l.starts_with(&format!("{k} ="))))
+        .filter(|l| !BAR_KEYS.iter().any(|k| l.starts_with(&format!("{k} ="))))
         .collect();
     assert_eq!(kept, without.lines().collect::<Vec<_>>());
 }
@@ -392,7 +418,7 @@ fn a_state_tint_is_never_an_app_override() {
     }
     // The fragment still carries them when `[state]` renders them.
     let colors = bar_colors(&look_with("[state]\n"), &popup_inputs());
-    for key in STATE_KEYS {
+    for key in BAR_KEYS {
         assert!(colors.contains_key(key), "{key}");
     }
 }

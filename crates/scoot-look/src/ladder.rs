@@ -27,6 +27,23 @@ pub const DEFAULT_SELECTED: f64 = 0.18;
 pub const DEFAULT_HAIRLINE: f64 = 0.10;
 pub const DEFAULT_HIGHLIGHT: f64 = 0.06;
 
+/// The `[state]` table's keys, in the order they are documented and
+/// rendered: the one list every consumer reads (the lab's ladder in
+/// `lab/src/tokens/notify.ts` is checked against it by a lab test).
+pub const STATE_KEYS: [&str; 5] = ["hover", "pressed", "selected", "hairline", "highlight"];
+
+/// The `bar.toml` `[colors]` key each step renders to, in [`STATE_KEYS`]
+/// order. scootbar reads its fragment's state keys through this list, and
+/// `allowlist::BAR_STATE_KEYS` is the same keys dotted (a test holds the
+/// two equal).
+pub const BAR_KEYS: [&str; 5] = [
+    "state-hover",
+    "state-pressed",
+    "state-selected",
+    "hairline",
+    "highlight",
+];
+
 /// The color a ladder step tints toward.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -90,12 +107,13 @@ pub struct RawState {
 impl RawState {
     /// The keys by name, in the order they are documented and rendered.
     fn steps(&self) -> [(&'static str, Option<RawStep>); 5] {
+        let [hover, pressed, selected, hairline, highlight] = STATE_KEYS;
         [
-            ("hover", self.hover),
-            ("pressed", self.pressed),
-            ("selected", self.selected),
-            ("hairline", self.hairline),
-            ("highlight", self.highlight),
+            (hover, self.hover),
+            (pressed, self.pressed),
+            (selected, self.selected),
+            (hairline, self.hairline),
+            (highlight, self.highlight),
         ]
     }
 
@@ -189,12 +207,13 @@ impl State {
     /// The five tints by their `bar.toml` `[colors]` key, in that file's
     /// order of documentation. `None` as [`Step::tint`].
     pub fn tints(&self, palette: &Palette) -> Option<[(&'static str, String); 5]> {
+        let [hover, pressed, selected, hairline, highlight] = BAR_KEYS;
         Some([
-            ("state-hover", self.hover.tint(palette)?),
-            ("state-pressed", self.pressed.tint(palette)?),
-            ("state-selected", self.selected.tint(palette)?),
-            ("hairline", self.hairline.tint(palette)?),
-            ("highlight", self.highlight.tint(palette)?),
+            (hover, self.hover.tint(palette)?),
+            (pressed, self.pressed.tint(palette)?),
+            (selected, self.selected.tint(palette)?),
+            (hairline, self.hairline.tint(palette)?),
+            (highlight, self.highlight.tint(palette)?),
         ])
     }
 }

@@ -17,7 +17,6 @@ radius = 18
 [workspaces]
 pill-shape = "pill"
 pill-inset = 8
-item-gap = 2
 
 [clock]
 format = "%-I:%M %P"

@@ -63,6 +63,10 @@ subset. The default, `%-I:%M %P`, is a 12-hour clock with no leading zero:
 - **Padding flags**, as GNU `date`: between the `%` and the letter, `-`
   drops a number's padding (`%-d` is `5`), `_` pads it with spaces and `0`
   with zeros (`%_H` is ` 7`).
+- **A space pad never opens the label.** `%k`, `%l` and `%e` keep their
+  space mid-format, where it lines up a column (`%a %e %b` is `Mon  5 Jan`),
+  but drop it when they come first: `%l:%M` shows `9:05`, not ` 9:05`. To
+  keep a leading space, write `%_l`.
 - **English names, no locale lookup**: day and month names and `AM`/`PM`
   are the C locale's, whatever `LANG` says.
 - **Everything else in the format is shown as it is**, any Unicode
@@ -138,7 +142,7 @@ the numbers):
 | `pill-shape` | `"square"` (default), `"rect"`, `"pill"`, `"circle"` | `square`: at least as wide as tall, centered on the number, corners per `pill-radius` — a single digit sits in a square tile at any `padding`. `rect`: the item's extent, corners per `pill-radius`. `pill`: the same extent with ends as round as fit (half circles). `circle`: at least as wide as tall, centered on the number. |
 | `pill-radius` | 0 to 1024 (default 3) | a `rect`'s or `square`'s corner radius, cut back to half its shorter side. Refused with `pill` or `circle`, which are already as round as they fit. |
 | `pill-inset` | 0 to 1024 (default 6) | the gap from the bar's top and bottom edges, so the pill is shorter than the bar. Cut back so the pill is never shorter than the text's line: the number is drawn in the bar's color over the fill, and a shorter pill would clip it away. |
-| `item-gap` | 1 to 8 (default 3) | the spaces between two numbers: one space is about a third of the font size, so 3 (the default, as in the published looks) is a roomy row and 1 the old tight one. The pill and the click target of each number follow; a click in the gap hits nothing. The module's text is cut at 256 bytes, so a bigger gap shows fewer workspaces: at the default 3, workspaces 1 to 53 fit; at 8 spaces about 26 numbered up to 99 (28 single-digit ones), the rest cut off the end. |
+| `item-gap` | 1 to 8 (default 3) | the spaces between two numbers: one space is about a third of the font size, so 3 (the default) is a roomy row and 1 the old tight one. The active pill reaches half of `[bar] padding` past its number, so the gap needs to be wider than that for the pill to stay clear of the next number: Afterglow, Hearth and Linen (padding 14) set 4. The pill and the click target of each number follow; a click in the gap hits nothing. The module's text is cut at 256 bytes, so a bigger gap shows fewer workspaces: at the default 3, workspaces 1 to 53 fit; at 8 spaces about 26 numbered up to 99 (28 single-digit ones), the rest cut off the end. |
 | `display` | `"numbers"` (default), `"dots"` | `dots`: a dot per workspace in place of the numbers — the active one filled like the pill, the rest dim (or the state colors above). Clicks land by the dots' places, exactly as by the numbers'. A `query` still reports the numbers. |
 | `disc` | on by default | with a `circle` or `square` pill: grow the module's own span to the shape's side, so a single digit is a disc or tile at any `padding`. Set explicitly, it is refused with any other shape and with dots. |
 | `active-color` | a color, unset by default | the active pill's fill instead of `accent`. The pointer's `hover` still wins while it is over the module. |
