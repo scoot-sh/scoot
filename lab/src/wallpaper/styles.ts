@@ -81,7 +81,7 @@ export const STYLE_PRIMITIVES: Primitive[] = [
       const y = e.y(p.y)
       const s = N(p.size)
       const sh = opt(e, p.shadow)
-      const shadow = sh ? `<g transform="translate(${f(N(p.dx))} ${f(N(p.dy))})">${emblem(e.c, kind, x, y, s, { body: sh, detail: sh, highlight: null })}</g>` : ""
+      const shadow = sh ? `<g transform="translate(${f(N(p.dx))} ${f(N(p.dy))})">${emblem(e.c, kind, x, y, s, { body: sh, detail: p.detail === "none" ? null : sh, highlight: null })}</g>` : ""
       return shadow + emblem(e.c, kind, x, y, s, { body: e.color(p.body), detail: opt(e, p.detail), highlight: opt(e, p.highlight) })
     },
   },

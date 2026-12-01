@@ -17,7 +17,7 @@ import { describeCatalog, LIMITS, rasterCost, sceneJsonSchema, validateSpec } fr
 import { bmpStrip, MAX_DEVICE_CELL, pixelGrid, rampOf } from "../src/wallpaper/filters"
 import { EMBLEMS } from "../src/wallpaper/emblems"
 import { hexToOklab } from "../src/tokens/color"
-import { SCENES } from "../src/wallpaper/library"
+import { SCENES, sceneByName } from "../src/wallpaper/library"
 
 const dark = derivePalette({ background: "#1c1b1a", foreground: "#ece8e1", accent: "#d97a54", polarity: "dark" })
 const light = derivePalette({ background: "#f7f2ea", foreground: "#1d2433", accent: "#2f5596", polarity: "light", terminal: ["#3b3833", "#c4462f", "#4f7a3a", "#a26f17", "#2f62a8", "#8e4d93", "#2b7a75"] })
@@ -43,6 +43,12 @@ describe("the style layer types", () => {
       expect(d.primitives.find((p) => p.type === t)?.wraps, t).toBe(FILTERS.includes(t))
     }
     expect(Object.keys(d.styles)).toEqual(["flat", "duotone", "lineart", "pixel"])
+    // Every library scene a recipe names exists, so lab.presetScene finds it.
+    for (const [style, text] of Object.entries(d.styles)) {
+      const m = text.match(/Library: ([^.]+)\.$/)
+      expect(m, style).not.toBeNull()
+      for (const name of m![1]!.split(",").map((x) => x.trim())) expect(sceneByName(name), `${style}: ${name}`).toBeDefined()
+    }
   })
   it("cost something, by their own terms", () => {
     const own = (layers: unknown[]) => rasterCost(spec(layers).layers)
@@ -218,6 +224,16 @@ describe("emblem and fill", () => {
       expect(sub.x, side).toBeLessThan(span.x1)
       expect(sub.half).toBe(200)
     }
+  })
+  it("leave the detail out of the shadow when the emblem has none", () => {
+    const shadowOf = (detail: string) => {
+      const svg = renderSpec(spec([{ type: "emblem", kind: "sun", detail, highlight: "none", shadow: "black" }]), dark, defaultGeometry()).svg
+      const g = svg.slice(svg.indexOf("<g transform="), svg.indexOf("</g>") + 4)
+      return g
+    }
+    // The sun's detail is its ring: a stroke in the shadow color only when there is a detail.
+    expect(shadowOf("ground")).toContain('stroke="#000000"')
+    expect(shadowOf("none")).not.toContain("stroke=")
   })
   it("draw every kind, with and without the optional colors", () => {
     for (const kind of EMBLEMS)

@@ -468,7 +468,8 @@ it draw on top unchanged. At most 3 per scene; they nest.
 A ramp (duotone, pixelate) is ordered dark to light by each look's own
 lightness when it renders, so a scene keeps its tones when a look flips
 polarity (`invert` turns it over). `low` and `high` pick the luma range the
-ramp spans. To make a duotone or pixel scene look the same under every
+ramp spans; the validator refuses a `high` less than 0.05 above `low` (the
+JSON Schema cannot say this). To make a duotone or pixel scene look the same under every
 look, draw its picture in grays (`{ "mix": ["black", "white"], "t": ... }`)
 and let only the filter's ramp name look roles: the library's Duotone
 range and Pixel dusk do. `lab.describeCatalog()` lists a recipe per style

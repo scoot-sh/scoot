@@ -467,7 +467,7 @@ export const LAB_APPROXIMATIONS = [
   },
   {
     id: "filter-layers-in-the-browser",
-    what: "The duotone, pixelate and outline layers are SVG filters, run by the browser that rasterizes the scene. The shipped WebP is baked in headless Chromium (scripts/wallpapers.cjs); another browser showing the live lab (Firefox, Safari) can place an outline's anti-aliased edge or a pixel cell's sample a pixel apart. The lab page sizes pixel cells to the stage's output, the bake to 2560x1440, so the same spec has the same cells in design px at every size.",
+    what: "The duotone, pixelate and outline layers are SVG filters, run by the browser that rasterizes the scene. The shipped WebP is baked in headless Chromium (scripts/wallpapers.cjs); another browser showing the live lab (Firefox, Safari) can place an outline's anti-aliased edge or a pixel cell's sample a pixel apart. The lab page sizes pixel cells to the stage's output, the bake to 2560x1440, so the same spec has about the same cells in design px at every size (each cell rounded to whole output pixels, at least 2, which a small preview can make larger than the spec asks).",
   },
   {
     id: "default-bar-sample-data",

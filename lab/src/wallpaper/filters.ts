@@ -28,7 +28,7 @@ const LUMA = [0.2126, 0.7152, 0.0722] as const
 /** The params that shape a ramp's input: which luma range spans the ramp, and its direction. */
 const RANGE: Record<string, ParamDef> = {
   low: num(0, 0.95, 0, "luma (0 black .. 1 white) that maps to the ramp's first color; darker clamps"),
-  high: num(0.05, 1, 1, "luma that maps to the ramp's last color; lighter clamps. Must be above low"),
+  high: num(0.05, 1, 1, "luma that maps to the ramp's last color; lighter clamps. The validator refuses a high less than 0.05 above low"),
   invert: { kind: "bool", default: false, help: "turn the ramp over: dark parts take the lightest color" },
 }
 

@@ -8980,7 +8980,7 @@
                 "maximum": 0.95
               },
               "high": {
-                "description": "luma that maps to the ramp's last color; lighter clamps. Must be above low",
+                "description": "luma that maps to the ramp's last color; lighter clamps. The validator refuses a high less than 0.05 above low",
                 "default": 1,
                 "type": "number",
                 "minimum": 0.05,
@@ -9137,7 +9137,7 @@
                 "maximum": 0.95
               },
               "high": {
-                "description": "luma that maps to the ramp's last color; lighter clamps. Must be above low",
+                "description": "luma that maps to the ramp's last color; lighter clamps. The validator refuses a high less than 0.05 above low",
                 "default": 1,
                 "type": "number",
                 "minimum": 0.05,
