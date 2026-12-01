@@ -35,6 +35,13 @@ node scripts/gl-determinism.cjs [scene ...]
 node scripts/verify-bakes.cjs [name ...] [--write]
                   # re-bake the shipped wallpapers and check them against their
                   # manifests (see "Determinism" below)
+                  # all three bake scripts take --max-ms N (default 60000): a job
+                  # (one scene at one size) still running after N ms kills the
+                  # browser and fails the run, naming the scene; and --max-mb N
+                  # (default 768): a scene whose page buffers at that size are
+                  # estimated over N MB is refused before it draws (every valid
+                  # scene passes up to 4K). The manifest records the estimate
+                  # and the page's JS heap peak under `memory`
 NODE_PATH=<dir with playwright> node scripts/grooves-alias.cjs [N] [--seed S]
                   # draw random grooves layers at 720p to 4K and fail unless
                   # every size matches 4K on a 320x180 grid (no moire)
@@ -1069,7 +1076,11 @@ or CPU changed the bytes" (judged by eye).
     vendor strings, MAX_SAMPLES, the bake flags, and the CPU feature flags
     that pick SwiftShader's, Skia's and libwebp's code paths (the full flag
     list is hashed);
-  - the bake's wall time.
+  - the bake's wall time and `memory`: `estimateMb`, the page buffers the
+    bake estimated before drawing (the `--max-mb` check), and
+    `jsHeapPeakMb`, the page's JS heap after the GL draws and after the
+    raster, whichever is larger. These are measurements: a re-bake that
+    changes only them leaves the manifest alone, and nothing checks them.
 
 What each check guarantees:
 

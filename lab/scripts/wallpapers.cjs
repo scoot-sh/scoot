@@ -18,6 +18,11 @@
 //
 // --sizes   also render 1080p and 4K WebPs into DIR and print every size.
 //
+// --max-ms N  kill the browser and fail when one job (a scene at one size)
+//           takes longer than N ms (default 60000).
+// --max-mb N  refuse a scene whose buffers at a size are estimated over N MB
+//           (default 768: every valid scene passes up to 4K).
+//
 // --scenes DIR  instead bake every library scene (src/scenes/*.scene.json) under
 //           each look in --looks (default afterglow,linen) to DIR/<scene>-<look>.webp
 //           at the shipped size; nothing under ../looks changes.
@@ -43,12 +48,12 @@ const path = require("node:path")
 
 const LOOKS = path.join(__dirname, "..", "..", "looks")
 const SCENES = path.join(__dirname, "..", "src", "scenes")
-const { SHIP, open, paletteOf, rasterize, renderWithGl, sha256, sourceOf } = require("./bake.cjs")
+const { SHIP, bakeJob, bakeLimits, closeBrowser, open, paletteOf, sha256, sourceOf } = require("./bake.cjs")
 const SIZES = [SHIP, [1920, 1080], [3840, 2160]]
 const { buildManifest, writeManifest } = require("./manifest.cjs")
 
 async function main() {
-  const args = process.argv.slice(2)
+  const { maxMs, maxMb, rest: args } = bakeLimits(process.argv.slice(2))
   const writeSvg = args.includes("--svg")
   const valueOf = (flag) => {
     const i = args.indexOf(flag)
@@ -67,7 +72,7 @@ async function main() {
   const { jobKey } = await import("../src/wallpaper/gl/jobs.ts")
   // Refuses (before any GL job) a browser without WebGL2 on SwiftShader.
   const { browser, page, toolchain } = await open()
-  const ctx = { page, renderSpec, defaultGeometry, jobKey, glLoaded: false }
+  const ctx = { browser, page, renderSpec, defaultGeometry, jobKey, glLoaded: false, maxMs, maxMb }
   const readLook = (name) => parse(fs.readFileSync(path.join(LOOKS, name, "look.toml"), "utf8"))
   const manifest = (o) => buildManifest({ ...o, toolchain, webp: { sha256: sha256(o.buf), bytes: o.buf.length } })
 
@@ -83,13 +88,11 @@ async function main() {
           const t0 = Date.now()
           const [w, h] = SHIP
           const palette = paletteOf(derivePalette, readLook(name))
-          const r = await renderWithGl(ctx, v.spec, palette, { w, h })
-          if (r.errors.length) throw new Error(`${scene} under ${name}: ${r.errors.join("; ")}`)
-          const buf = await rasterize(page, r.svg, w, h, r.grain)
+          const { r, buf, memory } = await bakeJob(ctx, `${scene} under ${name} at ${w}x${h}`, v.spec, palette, { w, h })
           const bakeMs = Date.now() - t0
           fs.writeFileSync(path.join(scenesDir, `${scene}-${name}.webp`), buf)
           const source = await sourceOf(ctx, v.spec, palette, { w, h })
-          const m = manifest({ buf, scene: `lab/src/scenes/${scene}.scene.json`, specHash: specHash(v.spec), look: name, palette: sceneHash(palette), size: [w, h], source, glLayers: r.glLayers, bakeMs })
+          const m = manifest({ buf, scene: `lab/src/scenes/${scene}.scene.json`, specHash: specHash(v.spec), look: name, palette: sceneHash(palette), size: [w, h], source, glLayers: r.glLayers, bakeMs, memory })
           writeManifest(path.join(scenesDir, `${scene}-${name}.bake.json`), m)
           console.log(`${scene} under ${name}: ${w}x${h} ${(buf.length / 1024).toFixed(0)} KiB (${bakeMs} ms, ${r.gl.jobs.length} GL layer(s))`)
         }
@@ -108,25 +111,23 @@ async function main() {
       const report = []
       for (const [w, h] of sizes) {
         const t0 = Date.now()
-        const r = await renderWithGl(ctx, v.spec, palette, { w, h })
-        if (r.errors.length) throw new Error(`${name}: ${r.errors.join("; ")}`)
+        const { r, buf, memory } = await bakeJob(ctx, `${name} at ${w}x${h}`, v.spec, palette, { w, h })
         const shipped = w === SHIP[0] && h === SHIP[1]
         if (writeSvg && shipped) fs.writeFileSync(path.join(dir, "wallpaper.svg"), r.svg)
-        const buf = await rasterize(page, r.svg, w, h, r.grain)
         const bakeMs = Date.now() - t0
         const out = shipped ? path.join(dir, "wallpaper.webp") : path.join(sizesDir, `${name}-${w}x${h}.webp`)
         if (!shipped) fs.mkdirSync(sizesDir, { recursive: true })
         fs.writeFileSync(out, buf)
         if (shipped) {
           const source = await sourceOf(ctx, v.spec, palette, { w, h })
-          writeManifest(path.join(dir, "wallpaper.bake.json"), manifest({ buf, scene: `looks/${name}/wallpaper.scene.json`, specHash: specHash(v.spec), look: name, palette: sceneHash(palette), size: [w, h], source, glLayers: r.glLayers, bakeMs }))
+          writeManifest(path.join(dir, "wallpaper.bake.json"), manifest({ buf, scene: `looks/${name}/wallpaper.scene.json`, specHash: specHash(v.spec), look: name, palette: sceneHash(palette), size: [w, h], source, glLayers: r.glLayers, bakeMs, memory }))
         }
-        report.push(`${w}x${h} ${(buf.length / 1024).toFixed(0)} KiB (${bakeMs} ms, svg ${(r.svg.length / 1024).toFixed(0)} KiB)`)
+        report.push(`${w}x${h} ${(buf.length / 1024).toFixed(0)} KiB (${bakeMs} ms, svg ${(r.svg.length / 1024).toFixed(0)} KiB, buffers ~${memory.estimateMb} MB, JS heap ${memory.jsHeapPeakMb ?? "?"} MB)`)
       }
       console.log(`${name}: ${report.join(", ")}`)
     }
   } finally {
-    await browser.close()
+    await closeBrowser(browser)
   }
 }
 

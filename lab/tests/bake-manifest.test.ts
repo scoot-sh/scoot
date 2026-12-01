@@ -17,7 +17,7 @@ import { jobKey } from "../src/wallpaper/gl/jobs"
 import { sceneHash } from "../src/wallpaper/grain"
 import { derivePalette } from "../src/wallpaper/palette"
 import { defaultGeometry, renderSpec } from "../src/wallpaper/render"
-import { validateSpec } from "../src/wallpaper/spec"
+import { LIMITS, validateSpec } from "../src/wallpaper/spec"
 
 type Json = Record<string, unknown>
 const require = createRequire(import.meta.url)
@@ -41,8 +41,15 @@ const bake = require("../scripts/bake.cjs") as {
   codeHash: (text: string) => string
   rasterHash: (source?: string) => string
   rasterize: (...a: unknown[]) => unknown
+  MAX_MB: number
+  MAX_MS: number
+  BakeTimeout: new (m: string) => Error
+  bakeLimits: (args: string[]) => { maxMs: number; maxMb: number; rest: string[] }
+  estimateBytes: (w: number, h: number, jobs: { w: number; h: number }[], samples?: number) => number
+  withDeadline: <T>(browser: { close: () => Promise<void> }, label: string, ms: number, fn: () => Promise<T>) => Promise<T>
 }
 const LOOKS = resolve(__dirname, "../../looks")
+const SCENES = resolve(__dirname, "../src/scenes")
 
 const toolchain = {
   chromium: "158.0.8127.88",
@@ -104,6 +111,12 @@ describe("the bake manifest", () => {
       expect(statSync(file).mtimeMs).toBe(before)
       expect(manifest.writeManifest(file, record({ specHash: "99999999" }))).toBe(true)
       expect(manifest.readManifest(join(dir, "missing.json"))).toBe(null)
+      // Memory is a measurement too: a manifest from before it is not rewritten for it, nor for a new peak.
+      expect(manifest.writeManifest(file, record({ specHash: "99999999", memory: { estimateMb: 44, jsHeapPeakMb: 3.1 } }))).toBe(false)
+      expect(JSON.parse(readFileSync(file, "utf8")).memory).toBeUndefined()
+      expect(manifest.writeManifest(file, record({ memory: { estimateMb: 44, jsHeapPeakMb: 3.1 } }))).toBe(true)
+      expect(manifest.writeManifest(file, record({ memory: { estimateMb: 44, jsHeapPeakMb: 9.9 } }))).toBe(false)
+      expect(JSON.parse(readFileSync(file, "utf8")).memory).toEqual({ estimateMb: 44, jsHeapPeakMb: 3.1 })
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -155,6 +168,47 @@ describe("the source fingerprint's code hashes", () => {
     expect(at(resolve(__dirname, ".."))).toBe(fromRoot)
     expect(at(resolve(__dirname, "../scripts"))).toBe(fromRoot)
   }, 60_000)
+})
+
+describe("the bake's bounds", () => {
+  it("read --max-ms and --max-mb, leaving the other args, and refuse a value that is not a positive number", () => {
+    expect(bake.bakeLimits(["afterglow", "--svg"])).toEqual({ maxMs: bake.MAX_MS, maxMb: bake.MAX_MB, rest: ["afterglow", "--svg"] })
+    expect(bake.bakeLimits(["--max-ms", "500", "linen", "--max-mb", "64"])).toEqual({ maxMs: 500, maxMb: 64, rest: ["linen"] })
+    for (const bad of [["--max-ms"], ["--max-ms", "0"], ["--max-mb", "-1"], ["--max-mb", "lots"], ["--max-ms", "Infinity"]]) expect(() => bake.bakeLimits(bad), bad.join(" ")).toThrow(/positive number/)
+  })
+  it("estimate a job's buffers: three frames, and per GL layer its MSAA samples plus three", () => {
+    const frame = 2560 * 1440 * 4
+    expect(bake.estimateBytes(2560, 1440, [])).toBe(3 * frame)
+    expect(bake.estimateBytes(2560, 1440, [{ w: 2560, h: 1440 }])).toBe(3 * frame + 7 * frame)
+    expect(bake.estimateBytes(2560, 1440, [{ w: 2560, h: 1440 }], 8)).toBe(3 * frame + 11 * frame)
+  })
+  it("pass every valid scene up to 4K under the default budget, and refuse the most a scene can hold at 8K", () => {
+    const gl = (w: number, h: number) => Array.from({ length: LIMITS.gl }, () => ({ w, h }))
+    expect(bake.estimateBytes(3840, 2160, gl(3840, 2160)) / 1e6).toBeLessThan(bake.MAX_MB)
+    expect(bake.estimateBytes(7680, 4320, gl(7680, 4320)) / 1e6).toBeGreaterThan(bake.MAX_MB)
+    // And the shipped ones, as they are.
+    const scenes = readdirSync(SCENES).map((f) => join(SCENES, f))
+    const files = [...readdirSync(LOOKS).map((l) => join(LOOKS, l, "wallpaper.scene.json")).filter(existsSync), ...scenes.filter((f) => f.endsWith(".scene.json"))]
+    const palette = bake.paletteOf(derivePalette, parse(readFileSync(join(LOOKS, "afterglow", "look.toml"), "utf8")))
+    for (const f of files)
+      for (const [w, h] of [bake.SHIP, [3840, 2160]] as const) {
+        const jobs = renderSpec(validateSpec(readFileSync(f, "utf8")).spec!, palette, defaultGeometry(1920, 1080), { w, h }).gl.jobs
+        expect(bake.estimateBytes(w, h, jobs) / 1e6, `${f} at ${w}x${h}`).toBeLessThan(bake.MAX_MB)
+      }
+  })
+  it("kill the browser and name the job when one passes its wall clock", async () => {
+    let closed = 0
+    const browser = { close: async () => void closed++ }
+    const stuck = bake.withDeadline(browser, "slow under linen at 2560x1440", 20, () => new Promise(() => {}))
+    await expect(stuck).rejects.toThrow(/^slow under linen at 2560x1440: the bake passed --max-ms 20 ms; killed the browser$/)
+    await expect(stuck).rejects.toBeInstanceOf(bake.BakeTimeout)
+    expect(closed).toBe(1)
+    // In time: its result, and the browser stays.
+    expect(await bake.withDeadline(browser, "quick", 1000, async () => 7)).toBe(7)
+    // Its own failure is its own, not a kill.
+    await expect(bake.withDeadline(browser, "broken", 1000, async () => Promise.reject(new Error("no")))).rejects.toThrow(/^no$/)
+    expect(closed).toBe(1)
+  })
 })
 
 describe("the shipped looks' manifests", () => {

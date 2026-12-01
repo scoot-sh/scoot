@@ -27,17 +27,20 @@
 //          A file that fails the perceptual gates is refused: re-bake it
 //          (wallpapers.cjs). Never changes a WebP.
 //
+// --max-ms N, --max-mb N  bound each look's re-bake as wallpapers.cjs does
+//          (a job past N ms kills the browser and ends the run).
+//
 // Exits 1 on any failure, listing each.
 
 const fs = require("node:fs")
 const path = require("node:path")
-const { SHIP, decodeRgba, open, paletteOf, rasterize, renderWithGl, sha256, sourceOf } = require("./bake.cjs")
+const { BakeTimeout, SHIP, bakeJob, bakeLimits, closeBrowser, decodeRgba, open, paletteOf, sha256, sourceOf } = require("./bake.cjs")
 const { buildManifest, bytesDiff, environmentDiff, readManifest, sourceDiff, writeManifest } = require("./manifest.cjs")
 
 const LOOKS = path.join(__dirname, "..", "..", "looks")
 
 async function main() {
-  const args = process.argv.slice(2)
+  const { maxMs, maxMb, rest: args } = bakeLimits(process.argv.slice(2))
   const write = args.includes("--write")
   const names = args.filter((a) => !a.startsWith("--"))
   const { parse } = require("smol-toml")
@@ -54,7 +57,7 @@ async function main() {
 
   const { browser, page, toolchain } = await open()
   console.log(`toolchain: Chromium ${toolchain.chromium}, ${toolchain.renderer}, CPU ${toolchain.cpu ? toolchain.cpu.relevant.join(" ") : "unknown"} (all flags ${toolchain.cpu ? toolchain.cpu.all : "unknown"})`)
-  const ctx = { page, renderSpec, defaultGeometry, jobKey, glLoaded: false }
+  const ctx = { browser, page, renderSpec, defaultGeometry, jobKey, glLoaded: false, maxMs, maxMb }
   const failures = []
   const fail = (name, why) => {
     failures.push(`${name}: ${why}`)
@@ -77,12 +80,16 @@ async function main() {
       const [w, h] = SHIP
 
       const t0 = Date.now()
-      const r = await renderWithGl(ctx, v.spec, palette, { w, h })
-      if (r.errors.length) {
-        fail(name, `the scene failed to render: ${r.errors.join("; ")}`)
+      let job
+      try {
+        job = await bakeJob(ctx, name, v.spec, palette, { w, h })
+      } catch (e) {
+        // A kill took the browser with it: nothing more can be checked.
+        if (e instanceof BakeTimeout) throw e
+        fail(name, `the scene failed to bake: ${e.message.replace(`${name}: `, "")}`)
         continue
       }
-      const buf = await rasterize(page, r.svg, w, h, r.grain)
+      const { r, buf, memory } = job
       const bakeMs = Date.now() - t0
       const webp = { sha256: sha256(buf), bytes: buf.length }
       const source = await sourceOf(ctx, v.spec, palette, { w, h })
@@ -99,7 +106,7 @@ async function main() {
 
       if (write) {
         if (webp.sha256 === shippedWebp.sha256) {
-          const wrote = writeManifest(file, buildManifest({ ...record, webp, toolchain, bakeMs }))
+          const wrote = writeManifest(file, buildManifest({ ...record, webp, toolchain, bakeMs, memory }))
           console.log(`${wrote ? "wrote" : "same "} ${name}: this toolchain reproduces the shipped WebP byte for byte (${bakeMs} ms)`)
           continue
         }
@@ -166,7 +173,7 @@ async function main() {
       else console.log(`same  ${name}: ${other}, perceptually equal: ${summary(p)} (${bakeMs} ms)`)
     }
   } finally {
-    await browser.close()
+    await closeBrowser(browser)
   }
   console.log(failures.length ? `\nFAIL: ${failures.length} of ${todo.length}` : `\nok: ${todo.length} shipped wallpapers ${write ? "recorded" : "verified"}`)
   process.exit(failures.length ? 1 : 0)
