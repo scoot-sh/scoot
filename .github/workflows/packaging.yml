@@ -23,7 +23,8 @@ on:
   # No workflow-level path filter on pull_request or merge_group: a
   # workflow that never starts leaves a required check (`packaging-ok`)
   # waiting forever. The `changes` job below applies the same path list
-  # per job instead, and keep it in step with the push filter.
+  # per job instead; keep it in step with the push filter (it may match
+  # more, never less).
   pull_request:
   merge_group:
   push:
@@ -101,7 +102,7 @@ jobs:
   vendor:
     name: Vendored tree builds offline
     needs: changes
-    if: needs.changes.outputs.deps != 'false'
+    if: ${{ !cancelled() && needs.changes.outputs.deps != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -143,7 +144,7 @@ jobs:
   licenses:
     name: License allow-list (cargo-deny)
     needs: changes
-    if: needs.changes.outputs.deps != 'false'
+    if: ${{ !cancelled() && needs.changes.outputs.deps != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -166,7 +167,7 @@ jobs:
   advisories:
     name: RustSec advisories (cargo-deny)
     needs: changes
-    if: needs.changes.outputs.deps != 'false'
+    if: ${{ !cancelled() && needs.changes.outputs.deps != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
