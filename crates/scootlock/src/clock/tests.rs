@@ -55,8 +55,29 @@ fn extreme_times_do_not_panic() {
 }
 
 #[test]
-fn the_next_minute_is_never_zero() {
-    assert_eq!(until_next_minute(0), Duration::from_secs(60));
-    assert_eq!(until_next_minute(59_999), Duration::from_millis(1));
-    assert_eq!(until_next_minute(60_500), Duration::from_millis(59_500));
+fn the_timer_is_armed_for_the_next_minute_boundary() {
+    assert_eq!(next_minute(0), 60);
+    assert_eq!(next_minute(59), 60);
+    assert_eq!(next_minute(60), 120);
+    assert_eq!(next_minute(-1), 0);
+    assert_eq!(next_minute(i64::MAX), i64::MAX);
+}
+
+/// A resume or an NTP step moves the wall clock by more than a minute,
+/// either way: the next update (the cancelled timer's wake) shows the new
+/// time at once.
+#[test]
+fn a_clock_jump_is_shown_at_the_next_update() {
+    let mut clock = ClockText::default();
+    let t = 1_796_134_050; // 14:07:30
+    clock.update(t, &Tz::utc());
+    assert_eq!(clock.time(), "14:07");
+    assert!(
+        clock.update(t + 3 * 3600 + 20 * 60, &Tz::utc()),
+        "a forward jump"
+    );
+    assert_eq!(clock.time(), "17:27");
+    assert!(clock.update(t - 2 * 86_400, &Tz::utc()), "a backward jump");
+    assert_eq!(clock.time(), "14:07");
+    assert_eq!(clock.date(), "Sunday, November 29");
 }

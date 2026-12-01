@@ -38,6 +38,8 @@ pub mod view;
 
 mod lock;
 
+pub use lock::harden;
+
 pub use lock::{Options, exit};
 
 use auth::Pam;

@@ -46,8 +46,12 @@ keep the name `scootlock`.
 - Type your password and press Enter. Escape or Ctrl+U clears the field.
 - Every keyboard layout works, including dead keys and Compose. The field
   shows Caps Lock, and the active layout when you have more than one.
-- The field is on the output under the pointer. Other outputs show the
-  time only.
+- The field is on the output with keyboard focus (on scoot, the output
+  under the pointer). Other outputs show the date and time.
+- A half-typed password is cleared after 10 seconds without a key.
+- Messages from PAM (for example pam_faillock's "The account is locked
+  due to 3 failed logins") stay on screen after the attempt fails, wrapped
+  to two lines.
 - After three wrong passwords in a row, Enter is ignored for 2 seconds,
   then 4, 8 and so on up to 30 seconds. You can keep typing meanwhile.
   This count belongs to the running scootlock: restarting it starts over.
@@ -87,6 +91,16 @@ WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/$(id -u) scootlock
 
 The new scootlock takes over the lock. Switch back (usually Ctrl+Alt+F1 or
 F7) and unlock.
+
+## Limits
+
+- The text column is always on the left (centered on narrow outputs).
+  Choosing the side per look is not available yet.
+- There is no option to choose which output shows the field.
+- Each output keeps a full-size copy of its screen plus two buffers in
+  memory (about 24 MB per 1920x1080 output).
+- scootlock needs Linux-PAM; it runs against any version with
+  `pam_start`.
 
 ## The backdrop
 

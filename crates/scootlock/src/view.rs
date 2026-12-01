@@ -178,8 +178,55 @@ fn baseline(text: &Text, line: Line) -> i64 {
     i64::from(line.rect.y) + text.metrics(line.em).baseline(line.rect.h)
 }
 
+/// Draw `s` with its pen at `x` on the absolute `baseline`, clipped to
+/// `rect` on both axes: the canvas is narrowed to `rect`'s rows and the
+/// glyphs to its columns, so no glyph (a descender, an overlong line)
+/// ever lands outside the box the repaint restores.
+#[allow(clippy::too_many_arguments)]
+fn draw_clipped(
+    canvas: &mut Canvas<'_>,
+    text: &mut Text,
+    rect: Rect,
+    s: &str,
+    (run, tracking): (Run, f32),
+    x: i64,
+    baseline: i64,
+    color: Color,
+) {
+    if rect.is_empty() || s.is_empty() {
+        return;
+    }
+    let clip = Span {
+        x: rect.x,
+        width: rect.w,
+    };
+    let mut window = canvas.window(rect.y, rect.h);
+    let baseline = baseline - i64::from(rect.y);
+    if tracking == 0.0 {
+        text.draw_run(&mut window, None, s, run, x, baseline, color, clip);
+    } else {
+        text.draw_tracked(
+            &mut window,
+            None,
+            s,
+            (run.em, run.face, tracking),
+            x,
+            baseline,
+            color,
+            clip,
+        );
+    }
+}
+
+/// The width `s` takes in `face` at `em` with `tracking`.
+fn width_of(text: &Text, s: &str, em: f32, face: Face, tracking: f32) -> u32 {
+    let w = text.measure_face(None, s, em, face) as f32 + Text::tracking_extra(s, tracking);
+    w.max(0.0).round() as u32
+}
+
 /// Draw `s` in `face` with `tracking` (device px per character) in
-/// `line`, aligned as the line says.
+/// `line`, aligned as the line says, on one line: cut with an ellipsis
+/// when it does not fit, and clipped to the line's box either way.
 fn draw_line(
     canvas: &mut Canvas<'_>,
     text: &mut Text,
@@ -192,20 +239,150 @@ fn draw_line(
     if line.rect.is_empty() || s.is_empty() {
         return;
     }
-    let width =
-        text.measure_face(None, s, line.em, face) as f32 + Text::tracking_extra(s, tracking);
-    let x = start_x(line, width.max(0.0).round() as u32);
-    let clip = full(canvas);
-    text.draw_tracked(
+    let full_w = width_of(text, s, line.em, face, tracking);
+    let (shown, ellipsis) = if full_w <= line.rect.w {
+        (s, false)
+    } else {
+        let room = line.rect.w as f32 - text.advance_face(ELLIPSIS, line.em, face) - tracking;
+        (
+            &s[..fit_prefix(text, s, line.em, face, tracking, room)],
+            true,
+        )
+    };
+    let shown_w = width_of(text, shown, line.em, face, tracking);
+    let dots_w = if ellipsis {
+        width_of(text, "…", line.em, face, tracking)
+    } else {
+        0
+    };
+    let x = start_x(line, shown_w + dots_w);
+    let base = baseline(text, line);
+    let run = Run::new(line.em).with_face(face);
+    draw_clipped(
         canvas,
-        None,
-        s,
-        (line.em, face, tracking),
+        text,
+        line.rect,
+        shown,
+        (run, tracking),
         i64::from(x),
-        baseline(text, line),
+        base,
         color,
-        clip,
     );
+    if ellipsis {
+        draw_clipped(
+            canvas,
+            text,
+            line.rect,
+            "…",
+            (run, tracking),
+            i64::from(x + shown_w),
+            base,
+            color,
+        );
+    }
+}
+
+const ELLIPSIS: char = '…';
+
+/// A combining mark: never separated from the character before it (the
+/// grapheme rule this text needs, without a Unicode segmentation table:
+/// the combining blocks).
+fn is_combining(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0300}'..='\u{036f}'
+            | '\u{1ab0}'..='\u{1aff}'
+            | '\u{1dc0}'..='\u{1dff}'
+            | '\u{200d}'
+            | '\u{20d0}'..='\u{20ff}'
+            | '\u{fe00}'..='\u{fe0f}'
+            | '\u{fe20}'..='\u{fe2f}'
+    )
+}
+
+/// The byte length of the longest prefix of `s` that fits `room` px, cut
+/// between characters and never before a combining mark.
+fn fit_prefix(text: &Text, s: &str, em: f32, face: Face, tracking: f32, room: f32) -> usize {
+    let mut width = 0.0;
+    let mut cut = 0;
+    for (at, c) in s.char_indices() {
+        if !is_combining(c) {
+            cut = at;
+        }
+        width += text.advance_face(c, em, face) + tracking;
+        if width > room {
+            return cut;
+        }
+    }
+    s.len()
+}
+
+/// Where `s` breaks into two lines of `room` px: the first line's end,
+/// and where the second starts. At the last space that fits; a word
+/// longer than the line breaks between characters. `None`: it fits on
+/// one line.
+pub fn wrap_point(text: &Text, s: &str, em: f32, face: Face, room: f32) -> Option<(usize, usize)> {
+    let mut width = 0.0;
+    let mut char_cut = 0;
+    let mut space: Option<usize> = None;
+    for (at, c) in s.char_indices() {
+        if !is_combining(c) {
+            char_cut = at;
+        }
+        if c == ' ' && at > 0 {
+            space = Some(at);
+        }
+        width += text.advance_face(c, em, face);
+        if width > room {
+            return Some(match space {
+                Some(at) => (at, at + 1),
+                // At least one character on the first line.
+                None if char_cut == 0 => {
+                    let next = s.chars().next().map_or(s.len(), char::len_utf8);
+                    (next, next)
+                }
+                None => (char_cut, char_cut),
+            });
+        }
+    }
+    None
+}
+
+/// Draw `s` wrapped into the two lines of `rect` (each `line_h` tall),
+/// the second ending in an ellipsis when the rest does not fit.
+fn draw_wrapped(
+    canvas: &mut Canvas<'_>,
+    text: &mut Text,
+    message: Line,
+    s: &str,
+    face: Face,
+    color: Color,
+) {
+    let rect = message.rect;
+    if rect.is_empty() || s.is_empty() {
+        return;
+    }
+    let half = rect.h / 2;
+    let first = Line {
+        rect: Rect { h: half, ..rect },
+        ..message
+    };
+    let second = Line {
+        rect: Rect {
+            y: rect.y + half,
+            h: rect.h - half,
+            ..rect
+        },
+        ..message
+    };
+    match wrap_point(text, s, message.em, face, rect.w as f32) {
+        None => draw_line(canvas, text, first, s, face, 0.0, color),
+        Some((end, next)) => {
+            draw_line(canvas, text, first, &s[..end], face, 0.0, color);
+            let rest = s[next.min(s.len())..].trim_start();
+            draw_line(canvas, text, second, rest, face, 0.0, color);
+        }
+    }
 }
 
 /// Paint the clock: the kicker (capitals, tracked) above the time, or the
@@ -281,29 +458,29 @@ fn paint_time(
     let total = (w_hours + w_colon + w_minutes - 2 * tight).max(0) as u32;
     let x = i64::from(start_x(line, total));
     let base = baseline(text, line);
-    let clip = full(canvas);
-    text.draw_run(canvas, None, hours, run, x, base, look.foreground, clip);
+    let r = line.rect;
+    draw_clipped(canvas, text, r, hours, (run, 0.0), x, base, look.foreground);
     let colon_x = x + w_hours - tight;
     let raise = (em * 0.05).round() as i64;
-    text.draw_run(
+    draw_clipped(
         canvas,
-        None,
+        text,
+        r,
         ":",
-        run,
+        (run, 0.0),
         colon_x,
         base - raise,
         inks.colon,
-        clip,
     );
-    text.draw_run(
+    draw_clipped(
         canvas,
-        None,
+        text,
+        r,
         minutes,
-        run,
+        (run, 0.0),
         colon_x + w_colon - tight,
         base,
         look.foreground,
-        clip,
     );
 }
 
@@ -451,7 +628,7 @@ pub fn paint_card(
     if let Some(text) = text {
         let mut buf = [0u8; 200];
         let (line, face) = message_line(&mut buf, content);
-        draw_line(canvas, text, card.message, line, face, 0.0, look.foreground);
+        draw_wrapped(canvas, text, card.message, line, face, look.foreground);
     }
 }
 
@@ -474,18 +651,43 @@ fn paint_avatar(
     let Some(text) = text else {
         return;
     };
-    let mut buf = [0u8; 4];
-    let initial = name
-        .chars()
-        .find(|c| c.is_alphanumeric())
-        .map(|c| &*c.to_uppercase().next().unwrap_or(c).encode_utf8(&mut buf))
-        .unwrap_or("");
+    // Up to two initials: the first letter of the first two words.
+    let mut buf = [0u8; 8];
+    let initials = initials(name, &mut buf);
     let line = Line {
         rect: disc,
         em: card.initial_em,
         align: Align::Center,
     };
-    draw_line(canvas, text, line, initial, Face::Bold, 0.0, look.accent_fg);
+    draw_line(
+        canvas,
+        text,
+        line,
+        initials,
+        Face::Bold,
+        0.0,
+        look.accent_fg,
+    );
+}
+
+/// The first letter (uppercased) of each of the first two words of
+/// `name`, written into `buf`.
+pub fn initials<'b>(name: &str, buf: &'b mut [u8; 8]) -> &'b str {
+    let mut len = 0;
+    for word in name.split_whitespace().take(2) {
+        let Some(c) = word.chars().find(|c| c.is_alphanumeric()) else {
+            continue;
+        };
+        let upper = c.to_uppercase().next().unwrap_or(c);
+        let mut tmp = [0u8; 4];
+        let encoded = upper.encode_utf8(&mut tmp);
+        let Some(slot) = buf.get_mut(len..len + encoded.len()) else {
+            break;
+        };
+        slot.copy_from_slice(encoded.as_bytes());
+        len += encoded.len();
+    }
+    std::str::from_utf8(buf.get(..len).unwrap_or(&[])).unwrap_or("")
 }
 
 /// How the field looks in a state.

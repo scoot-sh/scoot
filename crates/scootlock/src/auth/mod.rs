@@ -29,7 +29,7 @@ mod tests;
 
 use std::ffi::{CStr, CString};
 
-pub use note::{Note, NoteKind};
+pub use note::{AttemptNotes, Note, NoteKind};
 
 use crate::sys::pam;
 

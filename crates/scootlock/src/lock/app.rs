@@ -22,7 +22,7 @@ use wayland_protocols::ext::session_lock::v1::client::ext_session_lock_v1::ExtSe
 use super::output::{FrameInputs, LockSurface, Output};
 use crate::auth::policy::{Policy, UiState};
 use crate::auth::worker::{Event, Gone, SubmitError, Worker};
-use crate::auth::{Authenticated, Note};
+use crate::auth::{AttemptNotes, Authenticated};
 use crate::backdrop;
 use crate::clock::ClockText;
 use crate::input::{Input, KeyAction};
@@ -43,6 +43,9 @@ pub mod exit {
     /// The compositor refused the lock: another locker holds it.
     pub const REFUSED: i32 = 3;
 }
+
+/// How long a half-typed password stays in the field with no key.
+pub const IDLE_CLEAR: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Where the lock stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +88,11 @@ pub struct App {
     /// How many characters were in the field at the last Enter: the dots
     /// a running check shows (the field itself is wiped at once).
     pub submitted_chars: usize,
+    /// The running (or last) attempt's PAM messages.
+    pub notes: AttemptNotes,
+    /// When the field was last edited: a half-typed password is wiped
+    /// after [`IDLE_CLEAR`] with no key.
+    pub last_key: Option<Instant>,
     pub input: Input,
     pub policy: Policy,
     pub worker: Worker,
@@ -254,11 +262,13 @@ impl App {
         match action {
             KeyAction::Submit => self.submit(Instant::now()),
             KeyAction::Cancel | KeyAction::Edited => {
+                self.last_key = Some(Instant::now());
                 // The first key after a failure returns to typing; a
-                // lockout's message stays until it ends.
+                // lockout's message stays until it ends, and a running
+                // check's (a module speaking) until the check ends.
                 if !matches!(
                     self.policy.ui_state(Instant::now(), true),
-                    UiState::Lockout { .. }
+                    UiState::Lockout { .. } | UiState::Checking { .. }
                 ) {
                     self.ui.message = None;
                 }
@@ -282,6 +292,7 @@ impl App {
             Ok(()) => {
                 self.policy.submitted(now);
                 self.ui.message = None;
+                self.notes.clear();
             }
             Err(SubmitError::Busy | SubmitError::TooLong) => {}
             Err(SubmitError::Gone) => self.worker_gone(),
@@ -289,16 +300,39 @@ impl App {
         self.dirty_card();
     }
 
+    /// When a half-typed password is due to be wiped, if one is.
+    pub fn idle_clear_deadline(&self) -> Option<Instant> {
+        if self.entry.is_empty() {
+            return None;
+        }
+        self.last_key.and_then(|at| at.checked_add(IDLE_CLEAR))
+    }
+
+    /// Wipe a half-typed password left [`IDLE_CLEAR`] without a key: a
+    /// password typed into the lock and walked away from does not sit in
+    /// memory (or count dots on screen) indefinitely.
+    pub fn clear_if_idle(&mut self, now: Instant) {
+        if self.idle_clear_deadline().is_some_and(|due| now >= due) {
+            self.entry.clear();
+            self.last_key = None;
+            self.dirty_card();
+        }
+    }
+
     /// The worker's eventfd is readable.
     pub fn worker_ready(&mut self) {
         let mut done = None;
-        let mut notes: Option<Note> = None;
+        let mut noted = false;
+        let notes = &mut self.notes;
         let polled = self.worker.poll(|event| match event {
-            Event::Note(note) => notes = Some(note),
+            Event::Note(note) => {
+                notes.push(note);
+                noted = true;
+            }
             Event::Done(result) => done = Some(result),
         });
-        if let Some(note) = notes {
-            self.ui.message = Some(note.text);
+        if noted {
+            self.ui.message = self.notes.joined();
             self.dirty_card();
         }
         if let Some(result) = done {
@@ -307,7 +341,7 @@ impl App {
                 Err(rejection) => {
                     self.policy
                         .rejected(Instant::now(), rejection.wrong_password);
-                    self.ui.message = (!rejection.message.is_empty()).then_some(rejection.message);
+                    self.ui.message = self.notes.message_for(&rejection);
                     self.dirty_card();
                 }
             }

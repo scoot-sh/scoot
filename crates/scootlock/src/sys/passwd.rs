@@ -102,7 +102,7 @@ pub fn full_name(gecos: &[u8]) -> Option<String> {
     let clean: String = text
         .trim()
         .chars()
-        .filter(|c| !c.is_control())
+        .filter(|c| !c.is_control() && !crate::auth::note::is_format_control(*c))
         .take(64)
         .collect();
     (!clean.is_empty()).then_some(clean)
