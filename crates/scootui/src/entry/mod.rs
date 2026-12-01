@@ -25,6 +25,13 @@
 //! exactly the entry, focus and lock-key pieces, so this set is built once
 //! for both. A visible (echoed) PAM prompt uses the plain [`Entry`].
 //!
+//! Both draw the password entry with [`FieldPainter`]: the lab auth
+//! kit's capsule field (in the `surface::auth` tokens) through a
+//! [`PasswordFieldState`], with the Caps Lock mark, the layout chip, the
+//! spinner and the failure [`shake_offset`] as functions of the caller's
+//! clock, and [`FieldGeometry`]'s damage rects per keystroke and per state
+//! change. [`paint_password`] stays the launcher's plain one-line mask.
+//!
 //! ## The secret's path
 //!
 //! A [`SecretBuf`] holds the typed password (and, in the greeter, a second
@@ -64,6 +71,8 @@
 //! `panic!`, no indexing past what a length check allowed. Every fallible
 //! operation reports through `Option` or a small outcome enum.
 
+mod field;
+mod field_glyph;
 mod focus;
 mod line;
 mod list;
@@ -71,6 +80,8 @@ mod paint;
 mod password;
 mod secret;
 
+#[cfg(test)]
+mod field_tests;
 #[cfg(test)]
 mod goldens;
 #[cfg(test)]
@@ -80,6 +91,10 @@ mod round_tests;
 #[cfg(test)]
 mod tests;
 
+pub use field::{
+    FieldGeometry, FieldPainter, FieldStyle, FieldView, PasswordFieldState, shake_offset,
+    spinner_turn,
+};
 pub use focus::FocusChain;
 pub use line::{
     Entry, InsertOutcome, KEY_BACKSPACE, KEY_DELETE, KEY_DOWN, KEY_END, KEY_ESCAPE, KEY_HOME,
