@@ -1390,8 +1390,9 @@ bulbs and later by tram wires.
 `rooftop` is a foreground framing layer in SVG: the viewer stands on a roof.
 Put it last (before any filter).
 
-- **`edge`**: `auto` (default: the edge beyond the focus, the side scoot's
-  default window layouts leave open; `both` for a centered composition),
+- **`edge`**: `auto` (default: the edge beyond the focus, `both` for a
+  centered composition; with the default `right` composition that is the
+  side scoot's default window layouts leave open),
   `left`, `right` or `both` (two roofs with an opening under the focus).
   **`reach`** (0.15 to 1, default 0.5) is how much of the width the roof
   covers. **`top`** is the roofline (default 0.8, the bottom fifth); it is

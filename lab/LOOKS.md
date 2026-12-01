@@ -350,7 +350,7 @@ coral.
 | **Alpine town** | A small town at night under a faceted mountain (`alpine`): steep gables, a slender tower with a pyramid roof, snow in front, the moon | dark gables under a gray range | pale town under a pale range | 0.52 |
 | **Harbor bridge** | A suspension bridge (`bridge`) across a bay at dusk in the right third, its deck lamps lit, the sun setting by the main tower behind two low misty ridges, all of it mirrored in still water; afterglow's four-stop sky | a black bridge and a warm lamp line on the coral and lavender sky | an ink-blue bridge on a blush sky | 2.35 |
 | **Glitter sea** | A low sun over an open sea in perspective (`shader`, `sea`), its light broken into a path of glitter under it, the far water fading into the horizon's glow | a coral path on lavender water | a peach path on pale blue water under a red sun | 4.86 |
-| **Rooftop dusk** | A city roof in the foreground (`rooftop`) at the edge beyond the focus: a wooden water tower, vents, an AC box, a potted tree and a string of warm bulbs between two poles, a thin lit rim on the parapet; the sun going down behind three misty ridges; afterglow's four-stop sky | a black roof and a warm bulb string against the coral sky | an ink-blue roof on a blush sky, the bulbs faint | 0.83 |
+| **Rooftop dusk** | A city roof in the foreground (`rooftop`) at the edge beyond the focus: a wooden water tower, a vent stack, two AC boxes and a string of warm bulbs between two poles, a thin lit rim on the parapet; the sun going down behind three misty ridges; afterglow's four-stop sky | a black roof and a warm bulb string against the coral sky | an ink-blue roof on a blush sky, the bulbs faint | 0.83 |
 
 Cost is the raster budget's full-canvas passes (the budget is 8.5). The
 WebP each bakes to at 2560x1440 (`scripts/wallpapers.cjs --scenes`): Ember
@@ -429,11 +429,11 @@ reflection are the edges there). It ships as a library scene, not a look's
 wallpaper.
 
 Rooftop dusk is SVG only: a roof in the foreground (`rooftop`) at the edge
-beyond the focus. In the default desktop the roof, the tower and the bulbs
-show to the right of the windows, under the sun; `lab.critique()` reports
-the same issues as each look's own wallpaper, and its Sobel mean under the
-windows stays at 6 to 22 (advisory limit 60) across `props`, `top` and
-seeds. It ships as a library scene, not a look's wallpaper.
+beyond the focus. In the default desktop the roof, the water tower and the
+bulbs show to the right of the windows, under the sun. `lab.critique()`
+reports the same issues as each look's own wallpaper, and `lab_sweep` keeps
+its Sobel mean under the windows at 6 to 22 (advisory 60) across `props`,
+`top` and seeds. It ships as a library scene, not a look's wallpaper.
 
 Candidates rendered and left out: a full-canvas gradient mesh with a ringed
 sun (`mesh`; pleasant but generic next to afterglow's own poster sun), a 3D

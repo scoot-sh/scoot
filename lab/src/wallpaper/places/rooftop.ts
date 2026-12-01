@@ -1,7 +1,7 @@
 // `rooftop`: a foreground framing layer. The viewer stands on a roof: the
 // bottom of the canvas is a near silhouette of parapets along a roofline,
-// running in from one edge (auto: the edge beyond the focus, which scoot's
-// default layouts leave open) or both, leaving an opening under the focus,
+// running in from one edge (auto: the edge beyond the focus) or both,
+// leaving an opening under the focus,
 // with props standing on it: a wooden water tower on a steel stand (barrel,
 // conical cap, ladder), vent stacks, AC boxes and potted trees, and a string
 // of small warm bulbs sagging between two poles (catenary.ts).
@@ -108,8 +108,9 @@ export interface Plan {
 
 /**
  * The side `auto` resolves to: the edge beyond the focus (both for a
- * centered focus), the side scoot's default layouts leave open, so the roof
- * frames the subject the way a pine at the edge does.
+ * centered focus), so the roof frames the subject the way a pine at the
+ * edge does. Under the default right composition that is also the side
+ * scoot's default layouts leave open.
  */
 export function edgeOf(p: Params, comp: Composition): Edge {
   if (p.edge === "left" || p.edge === "right" || p.edge === "both") return p.edge
@@ -262,7 +263,7 @@ export const ROOFTOP: Primitive = {
   help: "A foreground of rooftops: the viewer stands on a roof. A near silhouette of parapets along the bottom of the canvas from one edge (or both), with a wooden water tower on a steel stand, vent stacks, AC boxes, potted trees and a string of warm bulbs sagging between two poles. Frames a scene; put it last (before any filter).",
   cost: "free",
   params: {
-    edge: { kind: "enum", options: ["auto", "left", "right", "both"], default: "auto", help: "which side the roof runs in from: auto = the edge beyond the focus, the side the default window layouts leave open (both for a centered composition); both leaves an opening under the focus" },
+    edge: { kind: "enum", options: ["auto", "left", "right", "both"], default: "auto", help: "which side the roof runs in from: auto = the edge beyond the focus (both for a centered composition); with the default right composition that is the side scoot's default window layouts leave open; both leaves an opening under the focus" },
     top: { kind: "pos", axis: "y", default: 0.8, help: "the roofline's height; kept in the lower 45% of the canvas, so the default 0.8 leaves the bottom fifth to the roof" },
     reach: num(0.15, 1, 0.5, "how much of the width the roof covers (both: the two roofs together; 1 runs edge to edge)"),
     props: num(0, 1, 0.5, "how many vents, AC boxes and potted trees stand on the roof (0 = a bare parapet)"),

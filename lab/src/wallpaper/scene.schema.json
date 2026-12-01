@@ -11421,7 +11421,7 @@
                 "maxLength": 200
               },
               "edge": {
-                "description": "which side the roof runs in from: auto = the edge beyond the focus, the side the default window layouts leave open (both for a centered composition); both leaves an opening under the focus",
+                "description": "which side the roof runs in from: auto = the edge beyond the focus (both for a centered composition); with the default right composition that is the side scoot's default window layouts leave open; both leaves an opening under the focus",
                 "default": "auto",
                 "enum": [
                   "auto",
