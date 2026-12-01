@@ -472,8 +472,9 @@ What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
   name, pam_faillock's own "account locked" wording would confirm the account,
   so the greeter's text shows in its place. Once the time is up the line goes
   and the field is live again: never "Try again in 0 seconds". (This replaces
-  `dev/design/scootgreet.md`'s "lockout is PAM's job"; the scootgreet crate
-  PR updates that doc.)
+  `dev/design/scootgreet.md`'s "Lockout and rate limits are PAM's job", which
+  the scootgreet crate PR updates, and, for a typed name, the input-components
+  UX brief's verbatim pam_faillock lockout text in §1.5 and §4.)
 - **Untrusted text.** PAM messages, GECOS names and session names are
   stripped of control characters (C0, DEL, C1, and the bidi embedding,
   override and isolate controls) and cut at a character boundary with "…":
