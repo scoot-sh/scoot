@@ -478,6 +478,10 @@ export const LAB_APPROXIMATIONS = [
     what: "A dropped-in photo is scaled by the browser (CSS background-size: cover, the browser's own filter); scootbg fills the output with lanczos3. Edges and fine detail can differ by a few levels, never the colors a surface's text is measured over by more than that. The window glass mock keeps showing the look's own wallpaper under a photo.",
   },
   {
+    id: "preview-desktop-model",
+    what: "lab.preview and lab.sweep draw the desktop over the wallpaper from the rects and colors the lab models, not by capturing the stage: one of scoot's default layouts (terminal windows with their focus ring, corner radius and translucent background, the last opened one focused), and the bar's fill, radius, margins and shadow. Text is drawn as bars of its color, the bar's modules as a few marks (four workspace pills, a centered title, three status items), and window corners anti-aliased where scoot cuts a 1 px staircase. The picture is the stage's in native mode, its SVG drawn at the preview's size (320 to 640 px wide), and it omits the bake's grain: afterglow's grain 0.1, triangular noise of ±10 levels at full size, would still be about 1 level of spread averaged down to 480 px.",
+  },
+  {
     id: "wash-gradient",
     what: "Washes are a CSS linear-gradient to transparent at 58 %; scootui's fill_rounded_hfade steps the same line in whole pixels and rounds each blend, so a channel can differ by 1.",
   },

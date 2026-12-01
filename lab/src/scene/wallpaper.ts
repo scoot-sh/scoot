@@ -52,12 +52,14 @@ export function geometryOf(t: Theme): DesktopGeometry {
 /**
  * Render a spec for a theme, with the GL bitmaps the page has; null when the
  * spec does not validate. A GL layer without its bitmap yet is left out and
- * listed in `gl.pending` (see renderComplete).
+ * listed in `gl.pending` (see renderComplete). `geometry` defaults to the
+ * stage's now; a caller that must not see the stage change mid-way (a
+ * sweep) passes the one it took at its start.
  */
-export function renderFor(t: Theme, spec: unknown, size?: { w: number; h: number }) {
+export function renderFor(t: Theme, spec: unknown, size?: { w: number; h: number }, geometry: DesktopGeometry = geometryOf(t)) {
   const v = validateSpec(spec)
   if (!v.spec) return null
-  return renderSpec(v.spec, wallPaletteOf(t), geometryOf(t), size, undefined, bitmapFor)
+  return renderSpec(v.spec, wallPaletteOf(t), geometry, size, undefined, bitmapFor)
 }
 
 /**
@@ -66,12 +68,12 @@ export function renderFor(t: Theme, spec: unknown, size?: { w: number; h: number
  * bitmap cannot be drawn (no WebGL2, a lost context). Without a browser
  * there is nothing to draw, and the render keeps its pending layers.
  */
-export async function renderComplete(t: Theme, spec: unknown, size?: { w: number; h: number }): Promise<{ r: Rendered | null; glMs: number; error?: string }> {
-  let r = renderFor(t, spec, size)
+export async function renderComplete(t: Theme, spec: unknown, size?: { w: number; h: number }, geometry: DesktopGeometry = geometryOf(t)): Promise<{ r: Rendered | null; glMs: number; error?: string }> {
+  let r = renderFor(t, spec, size, geometry)
   if (!r || !r.gl.pending.length || glSupport() === undefined) return { r, glMs: 0 }
   const e = await ensureBitmaps(r.gl.jobs)
   if (!e.ok) return { r, glMs: e.ms, error: e.error }
-  r = renderFor(t, spec, size)
+  r = renderFor(t, spec, size, geometry)
   if (r?.gl.pending.length) return { r, glMs: e.ms, error: "a GL layer's bitmap was dropped before it was used; try again" }
   return { r, glMs: e.ms }
 }

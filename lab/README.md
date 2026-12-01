@@ -134,6 +134,8 @@ in a browser with WebMCP (`document.modelContext`), as tools:
   | `lab.listScenes()` | every scene to start from: each look's own and the [scene library](#the-scene-library)'s, with `gl: true` for one that needs WebGL2, and `webgl`: whether this page has it |
   | `lab.presetScene(name)` | a look's own scene spec, or a library scene's, to read and remix |
   | `lab.composeWallpaper(spec, slot?)`, `lab.generateLook(opts)`, `lab.critique(slot?)`, `lab.wallpaperFile(opts?)` | see [Designing with an agent](#designing-with-an-agent) |
+  | `await lab.preview({ slot?, width?, layout? })` | the whole desktop (the wallpaper, a default layout's windows, the bar) and the wallpaper alone as small PNGs, in native mode; see [The critique loop](#the-critique-loop) |
+  | `await lab.sweep({ spec, seeds? \| param?, width?, images?, layout?, slot? })` | render a spec at up to 8 seeds, or 8 values of one parameter, and score each variant without applying any; see [The critique loop](#the-critique-loop) |
   | `lab.setBadges(on)` | hide the gap badges for a clean capture |
   | `lab.setFidelity("native" \| "aspirational")` | the fidelity gate |
   | `lab.setOutput("1920x1080" \| "1280x800")`, `lab.compare(name \| null)`, `lab.setBarLayout("example" \| "all")` | stage |
@@ -650,7 +652,8 @@ shows the new look's title.
 `critique()` lists every problem as a sentence in `issues`: invalid tokens,
 WCAG and APCA failures, a busy bar band (luminance spread over 0.05), each
 subject that is covered or off-screen, each subject a default layout hides,
-and expensive gap effects. `wallpaper.layouts` checks the subjects against
+expensive gap effects, and the advisory image metrics (see
+[The critique loop](#the-critique-loop)). `wallpaper.layouts` checks the subjects against
 the layouts scoot's default config gives a workspace (gap 12, new columns at
 1/2 width from the left edge, under the look's bar): `empty`, `one-window`
 and `two-columns`, each with its `visibleShare` and, per subject, `shown`
@@ -665,9 +668,102 @@ notification cards, with per-app colors and surface opacity applied.
 `gaps.costs` counts the CPU cost of what the current mode draws;
 `gaps.setCosts` counts every gap effect the look sets.
 
-To see the result, screenshot the stage (`agent-browser screenshot`, or the
-`.frame` element), or call `lab.wallpaperFile({ type: "png", width: 960 })`
-for the wallpaper alone.
+To see the result, call `lab.preview()` (below), screenshot the stage
+(`agent-browser screenshot`, or the `.frame` element), or call
+`lab.wallpaperFile({ type: "png", width: 960 })` for the wallpaper alone.
+
+### The critique loop
+
+Render, score, adjust: look at the desktop, read the issues, change the
+spec, and search seeds or one parameter instead of shipping the first spec
+that validates.
+
+```js
+const p = await lab.preview()            // [lab_preview] { desktop, wallpaper }: base64 PNGs, 480 px wide
+const c = await lab.critique()           // [lab_critique] c.wallpaper.image: the metrics; c.issues: what to fix
+const s = await lab.sweep({ spec, seeds: [1, 2, 3, 4, 5, 6, 7, 8] })   // [lab_sweep] scores and a preview per seed
+const t = await lab.sweep({ spec, param: { layer: "sun", key: "r", values: [90, 120, 150] } })
+lab.composeWallpaper({ ...spec, seed: 6 })   // apply the one you pick
+```
+
+**`lab.preview({ slot?, width?, layout? })`** returns `desktop` and
+`wallpaper`, each a base64 PNG in one piece (`mime: "image/png"`), plus
+`width`, `height` and `bytes`. Judge the desktop image first: it is the
+wallpaper as the stage shows it in native mode, under one of scoot's default
+layouts (`layout`: `"empty"`, `"one-window"`, the default, or
+`"two-columns"`, which fills the output), with terminal windows and the bar
+drawn from the look. `width` is
+320 to 640 (default 480); the height follows the output's aspect. The desktop
+is drawn from the rects and colors the lab models, not captured from the
+stage: text shows as bars of its color (`LAB_APPROXIMATIONS`,
+`preview-desktop-model`). The picture has no grain: the scene is drawn at
+the preview's size and the bake's grain is left out. The bar and windows
+follow the stage's surface toggles and output, read once when the call
+starts. A response is kept under 1,000,000 base64 characters: when the two
+images together would pass that, `wallpaper` is null and `dropped` says so.
+For the shipped looks the two images come to 280,000 to 505,000 characters
+at 480 px and 554,000 to 952,000 at 640 px (afterglow the largest), so both
+fit today.
+
+**Image metrics.** `critique()` measures the wallpaper at 480 px wide,
+before grain, and reports `wallpaper.image` (null without a browser
+canvas). Each metric is advisory, like the bar band's calm, and raises an
+issue past its limit (`ADVISORY` in `src/critique/score.ts`):
+
+| Metric | What it measures | Issue when |
+|---|---|---|
+| `busy[].sobel` | mean 3x3 Sobel magnitude (8-bit luma levels) under the windows of the `one-window` and `two-columns` layouts | over 60 |
+| `focal.share` | share of a center-surround salience map (CIELAB, two scales, below the bar band) that falls in the `composition` third; a uniform texture scores about 0.33 | under 0.3, with a subject |
+| `thumbnail[].ratio` | each subject's square against the ring around it at 1/8 of the output's scale, as a WCAG ratio | the best subject is under 1.25:1 |
+| `banding.run` | the widest flat band in a smooth gradient (stairs of 1 or 2 levels), in output px, with the scene's `grain` | over 64 px and `grain` under 0.02 |
+| `palette.drift` | share-weighted mean CIEDE2000 from the 5 dominant colors (seeded k-means in CIELAB) to the nearest palette role or mix of two roles (the point on the OKLab segment between them nearest the color, as `{ mix: [a, b], t }` mixes); `palette.clusters` lists each with its `role` or `mix`. The roles are the look's own: a spec's `pin` is judged against the role it replaces, so pinning away from the palette counts as drift | over 6 |
+
+Every shipped look's own scene passes these limits except matte-ink's
+busyness (its halftone field). Of the library scenes under afterglow and
+linen, two cases are flagged: pixel-dusk's dither under afterglow (busy) and
+gridline's sun under linen at thumbnail size (it reads by hue, not
+lightness). Palette drift is at most 2.8 across all of them.
+`lab/scripts/critique-calibrate.cjs` prints the table. The metrics add
+about 15 to 25 ms to a critique.
+
+**`lab.sweep({ spec, seeds?, param?, width?, images?, layout?, slot? })`**
+renders `spec` with the slot's look in native mode once per variant and
+never applies one. Give one axis:
+
+- `seeds`: 1 to 8 seeds;
+- `param: { layer?, key, values }`: 1 to 8 values of one parameter.
+  `layer` is a layer index or a layer type (its first layer); without it,
+  `key` is a top-level key: `seed`, `grain`, `horizon` or `composition`.
+
+Each variant reports what it set (`seed` or `value`), the validator's
+`raster` and `elements`, `ms`, the image `metrics`, the bar band's calm,
+each subject's `hidden_in` (the default layouts that hide it), its `issues`,
+and `preview`, a base64 PNG of the desktop (`images: false` leaves the
+previews out). A variant the validator refuses, or one that cannot draw,
+reports `ok: false` with the reason and the sweep goes on. The sweep stops
+starting variants after 20 s and reports the rest as `skipped`, and a
+variant still drawing when that time runs out is reported as timed out; one
+sweep runs at a time. The output and the surface toggles are read once, when
+the sweep starts.
+
+The whole response is kept under 1,000,000 base64 characters. Previews stay
+in variant order while they fit; the rest are left out, each such variant
+marked `previewDropped: true`, and `previews: { dropped, reason }` lists
+them. How many of eight fit depends on the picture: of the shipped looks'
+own scenes, 4 (linen) to 8 at 480 px and 2 (linen) to 8 at 640 px; a calm
+dark scene such as graphite keeps all eight at either width. To see every
+variant, sweep four at a time, or pass `images: false` and preview the ones
+you pick.
+
+A sweep draws each variant at its own width. For a scene with only SVG
+layers its metrics match `critique()`'s exactly; a scene's shader and
+terrain3d layers are drawn at that width rather than the output's, so their
+metrics can differ a little from `critique()`'s. Compare variants with each
+other, and run `critique()` on the one you compose.
+
+Eight seeds of a look's scene at 480 px take 0.4 to 0.7 s
+with previews (about 0.3 s without), and eight of a scene with two terrain3d
+layers about 0.9 s, in headless Chromium on a 4 vCPU machine.
 
 ### The wallpaper file
 
@@ -723,7 +819,7 @@ same keys); `NIX_EXPORT_CHECK=1 pnpm test` runs it on three looks.
 
 ```
 src/tokens/    schema (leaves, allowlist), grammar, validate, toml, resolve, color
-               (WCAG, APCA, OKLCH), contrast, seeds, desktop, lab-ext, presets,
+               (WCAG, APCA, OKLCH), delta-e (CIELAB, CIEDE2000), contrast, seeds, desktop, lab-ext, presets,
                notify (header-first card), app-color (one color per app, twin
                of scoot-look app_color.rs), surface (the shared surface tokens,
                twin of scootui surface.rs), wallpaper (gradient accents),
@@ -738,10 +834,14 @@ src/wallpaper/ the wallpaper generator: svg (PRNG, noise, context), prims (drawi
                GLSL, terrain: the heightfield, draw: three.js, bitmaps: the page's cache)
 src/scenes/    the scene library: <name>.scene.json
 src/design.ts  compose, generate, critique and export (look.toml, scene, look.nix)
+src/critique/  the critique loop: metrics and kmeans (the image metrics, pure), score
+               (limits, issues), desktop (the preview's windows and bar), picture
+               (drawing and reading back in the page), loop (lab.preview, lab.sweep)
 src/look-from-image.ts  lab.lookFromImage: decode, sample, build the look (tokens/from-image.ts: the generator)
 scripts/       wallpapers.cjs (rasterize scene specs), bake.cjs (the bake's browser and
                GL drawing, shared), gl-determinism.cjs, raster-fuzz.cjs and
-               raster-timing.cjs (the cost model's measurements), look-leaves.py (app
+               raster-timing.cjs (the cost model's measurements), critique-calibrate.cjs
+               (the image metrics' limits and timings), look-leaves.py (app
                files from a look's palette), check-nix-export.sh/.nix
 src/scene/     Desktop, Wallpaper (+ wallpaper.ts), Strip, Window, clients/ (terminal,
                editor, btop, browser, files, music, chat), bar/, Launcher,
