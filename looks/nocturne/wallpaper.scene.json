@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "name": "Nocturne: aurora over faceted peaks",
-  "description": "Aurora curtains of light over a crisp low-poly range, a moon, and a still lake mirroring all of it.",
+  "name": "Nocturne: a harbor city under the aurora",
+  "description": "A city at night on the harbor: a landmark tower lit in whole floors, four bands of towers into the haze, aurora curtains and a moon, the lit windows broken into streaks on the water.",
   "seed": 61,
   "grain": 0.035,
   "horizon": 0.7,
-  "composition": "center",
+  "composition": "right",
   "layers": [
     {
       "type": "sky",
@@ -41,7 +41,7 @@
       "type": "aurora",
       "from": -0.04,
       "to": 1.04,
-      "y": 0.52,
+      "y": 0.5,
       "wave": 110,
       "height": 400,
       "foot": {
@@ -52,16 +52,16 @@
         "t": 0.4
       },
       "crown": "magenta",
-      "opacity": 0.75,
+      "opacity": 0.7,
       "rays": 200
     },
     {
       "type": "crescent",
       "x": {
         "at": "focus",
-        "d": 0.2
+        "d": -0.13
       },
-      "y": 0.3,
+      "y": 0.24,
       "r": 40,
       "color": {
         "mix": [
@@ -74,72 +74,48 @@
       "glow": "blue"
     },
     {
-      "type": "lowpoly",
-      "base": {
-        "at": "horizon",
-        "d": -0.06
-      },
-      "amp": 120,
-      "step": 150,
-      "light": {
-        "mix": [
-          "sky-mid",
-          "blue"
-        ],
-        "t": 0.45
-      },
-      "dark": {
-        "mix": [
-          "sky-mid",
-          "blue"
-        ],
-        "t": 0.2
-      },
-      "floor": {
-        "mix": [
-          "sky-mid",
-          "blue"
-        ],
-        "t": 0.2
-      },
-      "edge": "cyan",
-      "edgeOpacity": 0.45,
-      "peakAt": {
-        "at": "focus",
-        "d": -0.2
-      },
-      "peakHeight": 140
-    },
-    {
-      "type": "lowpoly",
+      "type": "skyline",
+      "archetype": "harbor",
+      "x": "focus",
       "base": "horizon",
-      "amp": 150,
-      "step": 110,
-      "light": {
+      "bands": 4,
+      "count": 36,
+      "height": 320,
+      "far": {
         "mix": [
-          "bg",
-          "magenta"
+          "sky-mid",
+          "blue"
         ],
-        "t": 0.32
+        "t": 0.4
       },
-      "dark": {
+      "mid": {
         "mix": [
           "bg",
           "blue"
         ],
-        "t": 0.12
+        "t": 0.2
       },
-      "floor": {
+      "near": {
         "mix": [
           "bg",
-          "blue"
+          "black"
         ],
-        "t": 0.12
+        "t": 0.3
       },
-      "edge": "magenta",
-      "edgeOpacity": 0.8,
-      "peakAt": "focus",
-      "peakHeight": 260
+      "haze": {
+        "mix": [
+          "sky-mid",
+          "accent-2"
+        ],
+        "t": 0.35
+      },
+      "rim": "cyan",
+      "lights": [
+        "yellow",
+        "cyan",
+        "paper"
+      ],
+      "note": "the landmark at the focus, in the third the first windows leave open"
     },
     {
       "type": "water",
@@ -151,9 +127,9 @@
         ],
         "t": 0.3
       },
-      "opacity": 0.95,
-      "mirror": 0.5,
-      "ripple": 7
+      "opacity": 0.92,
+      "mirror": 0.7,
+      "ripple": 5
     }
   ]
 }

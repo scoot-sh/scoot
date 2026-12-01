@@ -400,15 +400,9 @@ describe("renderer", () => {
       const r = renderSpec(spec, pal, defaultGeometry())
       expect(r.errors, p.name).toEqual([])
       expect(r.svg.startsWith("<svg")).toBe(true)
-      // Each flagship has a subject in the third its composition names.
-      // Nocturne's only subject layer is its moon, set at focus + 0.2 on
-      // purpose so the first windows leave it showing; its centered element
-      // is the main lowpoly peak (peakAt: focus), which is not a subject
-      // primitive. So for nocturne: the moon is anchored on focus, right of it.
-      if (p.name === "nocturne") {
-        const moon = r.subjects.find((s) => s.type === "crescent")!
-        expect(moon.x - r.comp.focus.x).toBeCloseTo(0.2 * r.comp.W, 5)
-      } else if (!["matte-ink", "graphite"].includes(p.name)) expect(r.subjects.some((s) => s.x >= r.comp.open.x0 && s.x <= r.comp.open.x1), p.name).toBe(true)
+      // Each flagship has a subject in the third its composition names
+      // (Nocturne's is its skyline's landmark tower).
+      if (!["matte-ink", "graphite"].includes(p.name)) expect(r.subjects.some((s) => s.x >= r.comp.open.x0 && s.x <= r.comp.open.x1), p.name).toBe(true)
     }
   })
   it("composes the shipped flagships on more than one side", () => {
@@ -548,7 +542,8 @@ describe("round trip", () => {
     const back = importLook(text)
     expect(back.errors).toEqual([])
     expect(back.look!.lab!["wallpaper-scene"]).toEqual(spec)
-    expect(back.look!.lab!["wallpaper-scene"]!.composition).toBe("center")
+    // Nocturne's file names its composition explicitly (the default, "right").
+    expect(back.look!.lab!["wallpaper-scene"]!.composition).toBe("right")
     const b = bundleOf(back.look!, p.desktop)
     // composition sits after horizon, before pin and layers, as in the shipped files.
     const keys = Object.keys(JSON.parse(b.scene!) as object)

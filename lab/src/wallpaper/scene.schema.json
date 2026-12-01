@@ -51,7 +51,7 @@
     "keepClear": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Keep-clear rules, checked at validate time at the default 1920x1080 output with the default bar. bar (default true): refuse a crisp layer (sun, crescent, emblem, peak, spires, building, birds, rings, tree, and a shader with program grooves) drawn at opacity 0.5 or more whose box reaches into the bar band, down to the bar's bottom plus margin (0 to 0.1 of the height, default 0.03). Always on, as a warning: a subject the one-window layout (a 1/2 column at the left edge) mostly covers (a counterweight whose x mirrors the subject excepted). Buildings and trees on land are checked by x only; land, fields, shadowed and filters are not checked.",
+      "description": "Keep-clear rules, checked at validate time at the default 1920x1080 output with the default bar. bar (default true): refuse a crisp layer (sun, crescent, emblem, peak, spires, building, skyline, birds, rings, tree, and a shader with program grooves) drawn at opacity 0.5 or more whose box reaches into the bar band, down to the bar's bottom plus margin (0 to 0.1 of the height, default 0.03). Always on, as a warning: a subject the one-window layout (a 1/2 column at the left edge) mostly covers (a counterweight whose x mirrors the subject excepted). Buildings and trees on land are checked by x only; land, fields, shadowed and filters are not checked.",
       "properties": {
         "bar": {
           "type": "boolean",
@@ -10083,6 +10083,871 @@
                 "type": "number",
                 "minimum": 0,
                 "maximum": 1
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A city of scoot's own in depth bands: lit windows in runs, roof shapes, and the archetype's landmark tower at x. A focal subject. `archetype` (harbor, rain, desert, riverside, alpine) fills every param you leave out; a param you set wins. Stays out of the bar band; put water after it at its base for the reflection. CPU: cheap.",
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "skyline"
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "archetype": {
+                "description": "which invented city: harbor (a dense core on a bay: set-back towers, water towers and masts on the roofs); rain (a rain megacity: tall slabs in many layers, mist between them, masts everywhere); desert (a low, warm city on the sand: flat roofs and small domes under one needle tower); riverside (an old riverside: low stone rows, domes and spires, a domed landmark with a lantern); alpine (a small alpine town: steep gables and a slender bell tower, for a scene with mountains behind). It sets every param marked \"left out: the archetype's value\" that you leave out; a param you set wins",
+                "default": "harbor",
+                "enum": [
+                  "harbor",
+                  "rain",
+                  "desert",
+                  "riverside",
+                  "alpine"
+                ]
+              },
+              "x": {
+                "description": "the landmark, and the downtown the tall towers gather around",
+                "default": "focus",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": -0.5,
+                    "maximum": 1.5
+                  },
+                  {
+                    "enum": [
+                      "focus",
+                      "horizon",
+                      "bar",
+                      "open",
+                      "thirds.tl",
+                      "thirds.tr",
+                      "thirds.bl",
+                      "thirds.br",
+                      "golden.l",
+                      "golden.r"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                    "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "at",
+                      "d"
+                    ],
+                    "properties": {
+                      "at": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "focus",
+                              "horizon",
+                              "bar",
+                              "open",
+                              "thirds.tl",
+                              "thirds.tr",
+                              "thirds.bl",
+                              "thirds.br",
+                              "golden.l",
+                              "golden.r"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                            "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                          }
+                        ]
+                      },
+                      "d": {
+                        "type": "number",
+                        "minimum": -1,
+                        "maximum": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mirror"
+                    ],
+                    "properties": {
+                      "mirror": {
+                        "const": "subject"
+                      },
+                      "scale": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1,
+                        "default": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "base": {
+                "description": "the shore the city stands on: put water (y at the same height mirrors it) or ground below it in a later layer; a later layer can share this height",
+                "default": "horizon",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": -0.5,
+                    "maximum": 1.5
+                  },
+                  {
+                    "enum": [
+                      "focus",
+                      "horizon",
+                      "bar",
+                      "open",
+                      "thirds.tl",
+                      "thirds.tr",
+                      "thirds.bl",
+                      "thirds.br",
+                      "golden.l",
+                      "golden.r"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                    "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "at",
+                      "d"
+                    ],
+                    "properties": {
+                      "at": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "focus",
+                              "horizon",
+                              "bar",
+                              "open",
+                              "thirds.tl",
+                              "thirds.tr",
+                              "thirds.bl",
+                              "thirds.br",
+                              "golden.l",
+                              "golden.r"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                            "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                          }
+                        ]
+                      },
+                      "d": {
+                        "type": "number",
+                        "minimum": -1,
+                        "maximum": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mirror"
+                    ],
+                    "properties": {
+                      "mirror": {
+                        "const": "subject"
+                      },
+                      "scale": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1,
+                        "default": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "bands": {
+                "description": "depth bands, far to near (3 or 4: the farthest is a hazy silhouette with a sprinkle of lights); left out: the archetype's value",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              },
+              "count": {
+                "description": "towers per band; left out: the archetype's value",
+                "type": "integer",
+                "minimum": 8,
+                "maximum": 120
+              },
+              "height": {
+                "description": "tallest tower of the downtown band, px (the nearest is 0.62 of it, farther bands step down); left out: the archetype's value",
+                "type": "number",
+                "minimum": 40,
+                "maximum": 900
+              },
+              "landmark": {
+                "description": "the archetype's own landmark tower at x: seeded tiers, crown, lantern, needle or pod, a stronger lit run",
+                "default": true,
+                "type": "boolean"
+              },
+              "landmarkHeight": {
+                "description": "the landmark to its tip, px; left out: the archetype's value",
+                "type": "number",
+                "minimum": 40,
+                "maximum": 1000
+              },
+              "windows": {
+                "description": "how many windows are lit (0.5: 10 to 50% per building; 0: none); left out: the archetype's value",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "clusters": {
+                "description": "0 lit windows scattered .. 1 whole floors lit together; left out: the archetype's value",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "lights": {
+                "description": "window light colors; each building takes one (paper stays light under light looks, where star is ink); left out: the archetype's value",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 3,
+                "items": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "sky-top",
+                        "sky-mid",
+                        "horizon",
+                        "glow",
+                        "sun",
+                        "sun-low",
+                        "haze",
+                        "far",
+                        "mid",
+                        "near",
+                        "ground",
+                        "accent",
+                        "accent-2",
+                        "ink",
+                        "star",
+                        "paper",
+                        "bg",
+                        "fg",
+                        "white",
+                        "black",
+                        "red",
+                        "green",
+                        "yellow",
+                        "blue",
+                        "magenta",
+                        "cyan"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "mix",
+                        "t"
+                      ],
+                      "properties": {
+                        "mix": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": {
+                            "enum": [
+                              "sky-top",
+                              "sky-mid",
+                              "horizon",
+                              "glow",
+                              "sun",
+                              "sun-low",
+                              "haze",
+                              "far",
+                              "mid",
+                              "near",
+                              "ground",
+                              "accent",
+                              "accent-2",
+                              "ink",
+                              "star",
+                              "paper",
+                              "bg",
+                              "fg",
+                              "white",
+                              "black",
+                              "red",
+                              "green",
+                              "yellow",
+                              "blue",
+                              "magenta",
+                              "cyan"
+                            ]
+                          }
+                        },
+                        "t": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "far": {
+                "description": "farthest band",
+                "default": "far",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mix",
+                      "t"
+                    ],
+                    "properties": {
+                      "mix": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "enum": [
+                            "sky-top",
+                            "sky-mid",
+                            "horizon",
+                            "glow",
+                            "sun",
+                            "sun-low",
+                            "haze",
+                            "far",
+                            "mid",
+                            "near",
+                            "ground",
+                            "accent",
+                            "accent-2",
+                            "ink",
+                            "star",
+                            "paper",
+                            "bg",
+                            "fg",
+                            "white",
+                            "black",
+                            "red",
+                            "green",
+                            "yellow",
+                            "blue",
+                            "magenta",
+                            "cyan"
+                          ]
+                        }
+                      },
+                      "t": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "mid": {
+                "description": "middle bands",
+                "default": "mid",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mix",
+                      "t"
+                    ],
+                    "properties": {
+                      "mix": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "enum": [
+                            "sky-top",
+                            "sky-mid",
+                            "horizon",
+                            "glow",
+                            "sun",
+                            "sun-low",
+                            "haze",
+                            "far",
+                            "mid",
+                            "near",
+                            "ground",
+                            "accent",
+                            "accent-2",
+                            "ink",
+                            "star",
+                            "paper",
+                            "bg",
+                            "fg",
+                            "white",
+                            "black",
+                            "red",
+                            "green",
+                            "yellow",
+                            "blue",
+                            "magenta",
+                            "cyan"
+                          ]
+                        }
+                      },
+                      "t": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "near": {
+                "description": "nearest band, a silhouette",
+                "default": "near",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mix",
+                      "t"
+                    ],
+                    "properties": {
+                      "mix": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "enum": [
+                            "sky-top",
+                            "sky-mid",
+                            "horizon",
+                            "glow",
+                            "sun",
+                            "sun-low",
+                            "haze",
+                            "far",
+                            "mid",
+                            "near",
+                            "ground",
+                            "accent",
+                            "accent-2",
+                            "ink",
+                            "star",
+                            "paper",
+                            "bg",
+                            "fg",
+                            "white",
+                            "black",
+                            "red",
+                            "green",
+                            "yellow",
+                            "blue",
+                            "magenta",
+                            "cyan"
+                          ]
+                        }
+                      },
+                      "t": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "haze": {
+                "description": "the air the far bands fade into",
+                "default": "haze",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mix",
+                      "t"
+                    ],
+                    "properties": {
+                      "mix": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "enum": [
+                            "sky-top",
+                            "sky-mid",
+                            "horizon",
+                            "glow",
+                            "sun",
+                            "sun-low",
+                            "haze",
+                            "far",
+                            "mid",
+                            "near",
+                            "ground",
+                            "accent",
+                            "accent-2",
+                            "ink",
+                            "star",
+                            "paper",
+                            "bg",
+                            "fg",
+                            "white",
+                            "black",
+                            "red",
+                            "green",
+                            "yellow",
+                            "blue",
+                            "magenta",
+                            "cyan"
+                          ]
+                        }
+                      },
+                      "t": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "mist": {
+                "description": "far bands mixed toward haze, and mist at their feet; left out: the archetype's value",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "rim": {
+                "description": "rim of light on the landmark's side facing the focus, or none",
+                "default": "glow",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mix",
+                      "t"
+                    ],
+                    "properties": {
+                      "mix": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "enum": [
+                            "sky-top",
+                            "sky-mid",
+                            "horizon",
+                            "glow",
+                            "sun",
+                            "sun-low",
+                            "haze",
+                            "far",
+                            "mid",
+                            "near",
+                            "ground",
+                            "accent",
+                            "accent-2",
+                            "ink",
+                            "star",
+                            "paper",
+                            "bg",
+                            "fg",
+                            "white",
+                            "black",
+                            "red",
+                            "green",
+                            "yellow",
+                            "blue",
+                            "magenta",
+                            "cyan"
+                          ]
+                        }
+                      },
+                      "t": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  },
+                  {
+                    "const": "none"
+                  }
+                ]
+              },
+              "roof": {
+                "description": "share of towers with a roof shape: the archetype's water towers, masts, AC boxes, stepped crowns, domes, spires or gables; left out: the archetype's value",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "beacons": {
+                "description": "beacon lights on masts and the landmark's tip, or none",
+                "default": "red",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mix",
+                      "t"
+                    ],
+                    "properties": {
+                      "mix": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "enum": [
+                            "sky-top",
+                            "sky-mid",
+                            "horizon",
+                            "glow",
+                            "sun",
+                            "sun-low",
+                            "haze",
+                            "far",
+                            "mid",
+                            "near",
+                            "ground",
+                            "accent",
+                            "accent-2",
+                            "ink",
+                            "star",
+                            "paper",
+                            "bg",
+                            "fg",
+                            "white",
+                            "black",
+                            "red",
+                            "green",
+                            "yellow",
+                            "blue",
+                            "magenta",
+                            "cyan"
+                          ]
+                        }
+                      },
+                      "t": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  },
+                  {
+                    "const": "none"
+                  }
+                ]
               }
             }
           },

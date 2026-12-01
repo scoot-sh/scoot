@@ -1,7 +1,7 @@
 {
   "version": 1,
   "scene": "looks/nocturne/wallpaper.scene.json",
-  "specHash": "b860045a",
+  "specHash": "06f13945",
   "look": "nocturne",
   "palette": "f8f5f3ec",
   "size": [
@@ -9,14 +9,14 @@
     1440
   ],
   "source": {
-    "svg": "724a7dd6e8d87626",
+    "svg": "ff9a01f6890c72b5",
     "raster": "bb789faab296bae7",
     "gl": null,
     "three": null
   },
   "webp": {
-    "sha256": "0ab22137719d4f438d3f353e23d1d5aab0c4846cba2aea38f0080d126d8e1491",
-    "bytes": 160024
+    "sha256": "70491ccd67a9eeadabc93495a3db29f37b813a360dd36f168eda09df2051af38",
+    "bytes": 251972
   },
   "gl": [],
   "toolchain": {
@@ -62,5 +62,5 @@
       "all": "c339bde104692497"
     }
   },
-  "bakeMs": 516
+  "bakeMs": 721
 }

@@ -362,7 +362,7 @@ run's scoot config, to compare a gap with the default.
 ## Designing with an agent
 
 A wallpaper is a scene spec: plain JSON, layers of primitives (sky, ridges,
-sun, spires, forest, aurora, halftone, water, a fragment shader, 3D
+sun, spires, forest, a lit city skyline, aurora, halftone, water, a fragment shader, 3D
 terrain, a lit 3D still with props, ...) whose colors are palette
 roles (`horizon`, `near`, `accent`, `green`, ...) rather than hex values, so
 the same scene re-themes with any look. `lab.presetScene(name)`
@@ -903,6 +903,96 @@ small BMP strip for pixelate's sampling map), so they bake into the WebP
 like every other layer and need no WebGL. `scripts/gl-determinism.cjs`
 checks every library scene, these included, bakes to the same bytes.
 
+### Places: skyline and lit windows
+
+`skyline` draws a city across the lower part of the canvas, standing on
+`base`, the shore (the horizon by default). Put a `water` layer after it at
+the same height for the reflection (the water's ripples break every lit
+window into streaks), or `dunes` for ground. Nocturne's wallpaper is one.
+It is a focal subject: the landmark tower stands at `x` (the focus by
+default) and the critique checks that tower.
+
+**`archetype` picks one of five invented cities**, none of them a real
+place, and none of their towers modeled on a real building:
+
+| Archetype | The city | Its landmark |
+|---|---|---|
+| `harbor` (default) | a dense core on a bay: set-back towers, water towers, masts | a tower with setbacks from one side and a slanted or flat top |
+| `rain` | a rain megacity: tall slabs in 4 bands, heavy mist between them, masts everywhere, cyan and magenta light | a tall slab, a slanted top or a lantern, a needle |
+| `desert` | low and warm: flat roofs and small domes, 2 bands | a needle tower with a wide lit deck |
+| `riverside` | an old riverside: low stone rows, gables, domes and spires | a domed hall on a drum, with a lantern |
+| `alpine` | a small town: steep gables (put mountains behind it) | a slender tower with a steep pyramid roof |
+
+The archetype sets the city's build: its height distribution, setbacks,
+roof shapes, window grid and its landmark recipe. The landmark is built
+from generic parts (tiers, a crown, a lantern, a needle, a deck), and the
+seed picks among them, so each seed gives a different tower. The archetype
+also fills `bands`, `count`, `height`, `landmarkHeight`, `windows`,
+`clusters`, `mist`, `roof` and `lights` when the layer leaves them out
+(`lab.describeCatalog()` marks them "left out: the archetype's value"). **A
+param you set always wins**: `{ "archetype": "rain", "bands": 2 }` is a
+two-band rain city. The validator leaves those params out of the
+normalized spec instead of filling a default.
+
+- **Depth bands** (`bands`, 1 to 4) are drawn far to near, colored from
+  `far` through `mid` to `near` and mixed toward `haze` by `mist`, with a
+  haze gradient at the foot of every band except the nearest. The band
+  behind the nearest is downtown: the tallest towers, gathered around `x`.
+  The nearest band is a lower waterfront. With 3 or 4 bands the farthest
+  band is a hazy silhouette with only a sprinkle of lights.
+- **Towers** (`count` per band, 8 to 120) never overlap within a band. Each
+  is a stack of set-back tiers drawn as one polygon. `roof` sets the share
+  of towers with a roof shape from the archetype's set: water towers on
+  stilts, antenna masts with a `beacons` light, AC boxes, stepped crowns,
+  domes, spires and gables.
+- **The landmark** (`landmark`, `landmarkHeight` to its tip) is the
+  archetype's own tower, with a beacon on its tip. Its windows are lit in
+  whole floors, a stronger run than its neighbors. Its `rim` of light falls
+  on the side facing the focus, or on both sides when it stands at the
+  focus.
+- **Windows**: each building takes one color from `lights` (1 to 3 roles;
+  the default is `glow`, `sun` and `paper`, because `star` is ink under a
+  light look) and a lit share hashed from the building: 10 to 50% at
+  `windows` 0.5, double that at 1, none at 0. `clusters` sets how lit
+  windows group: 0 scatters them, 1 lights whole floors together. Unlit
+  windows keep a trace of light, never pure black.
+- **Nothing reaches into the bar band.** Towers, roof shapes, the landmark,
+  the beacons' halos and the mist stop 0.03 of the height under it (at
+  least 24 px), the validator's default `keepClear` margin, so a skyline is
+  never refused by default; under a wider `keepClear.margin` a tall one is,
+  with the reason.
+  The keep-clear rules box it (the full width, from its tallest possible
+  point to its shore) and warn when the one-window layout covers its
+  landmark.
+
+Every window and tower edge is snapped to a whole pixel of the output, so
+thousands of 2 to 9 px windows stay crisp at 2560x1440 and 4K instead of
+shimmering into gray. Because of that snapping its markup depends on the
+output size (other SVG layers render the same body at any size). The same
+spec renders the same bytes at a given size, and another `seed` builds
+another city.
+
+It is cheap: all the lit windows of one color are one path filled by one
+gradient, so a band is at most 8 elements however many windows it has (9
+in the landmark's band, with its rim). The raster estimate charges every
+tower as if it stood at its tallest, so it sits well above the measured
+time. A harbor skyline with the archetype's
+values is priced at 0.54 of the 8.5 budget (rain 1.47, desert 0.15,
+riverside 0.22, alpine 0.10), and the largest (4 bands, 120 towers per band,
+900 px) at 2.65, where it measured 17 ms. Over 60 random skyline-only specs
+and every archetype at its largest, the measured time was at most 0.21x the
+estimate's rate (`TYPES=skyline ONLY=^skyline node scripts/raster-fuzz.cjs`).
+
+The lit windows come from a helper, not a layer:
+[`src/wallpaper/places/lights.ts`](src/wallpaper/places/lights.ts)
+(`litWindows`). Give it facades (a rect and a window width, in output
+pixels) on one floor grid, the resolved light colors, the density and
+`clusters`. It returns one path per color, one shared gradient per color
+and one path of unlit windows. Every decision is an integer hash of (seed,
+building, floor, column), so the result does not depend on the order the
+buildings are drawn in. Later "places" primitives (towns, rooftops,
+streets, bridges) reuse it, and a 3D city follows the same rules.
+
 ### Star trails and the observatory
 
 `stars` takes `trails` (0 to 1, default 0): each star becomes an arc around
@@ -1335,7 +1425,8 @@ src/wallpaper/ the wallpaper generator: svg (PRNG, noise, context), prims (drawi
                (fill, emblem, linework), emblems (the emblem shapes), filters
                (duotone, pixelate, outline), perceptual (the re-bake's perceptual gates,
                on tokens/delta-e's CIEDE2000);
-               places/: buildings and sky effects in their own modules (observatory, trails);
+               places/: buildings, sky effects and architecture in their own modules
+               (observatory, trails; lights: the seeded lit-window helper, skyline);
                gl/: the WebGL layers (prims: shader and terrain3d, jobs, programs: the
                GLSL, terrain: the heightfield, shapes: dunes, mesas and snowfield, light
                and fog: the golden and blue hours, draw: three.js, bitmaps: the page's cache);

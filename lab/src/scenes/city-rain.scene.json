@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "name": "Rain city",
+  "description": "A rain megacity at night: tall slabs in four layers, mist between them, masts with beacons, cyan and magenta windows doubled in the water.",
+  "seed": 14,
+  "grain": 0.04,
+  "horizon": 0.78,
+  "layers": [
+    {
+      "type": "sky",
+      "stops": [
+        [
+          0,
+          "sky-top"
+        ],
+        [
+          0.55,
+          {
+            "mix": [
+              "sky-mid",
+              "magenta"
+            ],
+            "t": 0.25
+          }
+        ],
+        [
+          1,
+          {
+            "mix": [
+              "sky-mid",
+              "cyan"
+            ],
+            "t": 0.3
+          }
+        ]
+      ]
+    },
+    {
+      "type": "glow",
+      "x": "focus",
+      "y": "horizon",
+      "rx": 1300,
+      "ry": 500,
+      "color": "magenta",
+      "opacity": 0.25
+    },
+    {
+      "type": "skyline",
+      "archetype": "rain",
+      "far": {
+        "mix": [
+          "sky-mid",
+          "blue"
+        ],
+        "t": 0.35
+      },
+      "mid": {
+        "mix": [
+          "bg",
+          "blue"
+        ],
+        "t": 0.25
+      },
+      "near": {
+        "mix": [
+          "bg",
+          "black"
+        ],
+        "t": 0.35
+      },
+      "haze": {
+        "mix": [
+          "sky-mid",
+          "magenta"
+        ],
+        "t": 0.3
+      },
+      "rim": "cyan",
+      "beacons": "red"
+    },
+    {
+      "type": "water",
+      "y": "horizon",
+      "color": {
+        "mix": [
+          "ground",
+          "sky-mid"
+        ],
+        "t": 0.3
+      },
+      "mirror": 0.65,
+      "ripple": 5
+    }
+  ]
+}

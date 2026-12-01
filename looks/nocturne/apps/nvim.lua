@@ -1,4 +1,4 @@
--- The "nocturne" Neovim colorscheme: Indigo night, periwinkle rings, aurora columns over faceted peaks. The look's own
+-- The "nocturne" Neovim colorscheme: Indigo night, periwinkle rings, a lit harbor city under aurora columns. The look's own
 -- palette, matching its apps/helix.toml (same hues, same roles). MIT.
 -- The look's apps/nvim.lua static leaf.
 

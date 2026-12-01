@@ -178,6 +178,18 @@
 // 0.79 (the blobs' cost), against warp6 0.32, contours6 0.34, mesh6 0.43
 // in the same run. Only textures8 (1.49, SVG only) is over the bound, as
 // recorded above; textures3_w_t read 1.05.
+// skyline (2026-12-01, 4 vCPU container, blobs8 586-741 ms raw, load
+// 1.0-2.0, measured with a FIXED=<regex> filter, now ONLY): ONLY=^skyline
+// TYPES=skyline N=40 SEED=8: random max 0.13
+// (median 0.07); skyline_max 0.11 (21 ms), skyline_b4c8 0.12,
+// skyline_max_w 0.14-0.15, skyline3 0.09-0.10, skyline_harbor 0.29-0.33,
+// skyline_max_w2 refused (11.86). Priced well above its time: every tower
+// is charged at its tallest. N=60 SEED=3 over skyline, sky, stars, glow and
+// sun: skyline samples at most 0.55.
+// With the archetypes (blobs8 587-620 ms raw): ONLY=^skyline TYPES=skyline
+// N=60 SEED=12: median 0.06, p90 0.15, max 0.18; skyline_rain_max 0.12,
+// _desert_max 0.14, _riverside_max 0.10, _alpine_max 0.11, _rain_w 0.21,
+// skyline_harbor 0.21, skyline_max 0.09.
 // What the fit changed, worst offender first: the earlier model costed only
 // blurs (pattern masks, sun bands, mist gradients and glows were free); then
 // aurora rays overlap (costed by their own area, not the curtain's box: 1.42
@@ -233,6 +245,9 @@ const GL_SHAPES = process.env.GL === "shapes"
 // few SVG layers, for calibrating the scene3d terms (COST.scene3dPixel,
 // scene3dShadow, tri, aoPair).
 const GL_SCENE3D = process.env.GL === "scene3d"
+// TYPES=skyline,sky: random stacks draw only these primitives (water is
+// spliced in as always), for calibrating one primitive's terms.
+const TYPES = (process.env.TYPES ?? "").split(",").filter(Boolean)
 
 const rep = (n, f) => Array.from({ length: n }, (_, i) => f(i))
 // scene3d rooms the fixed cases share: a desk under a window, a near
@@ -402,6 +417,27 @@ const FIXED = {
   observatory24: { version: 1, layers: rep(24, (i) => ({ type: "building", kind: "observatory", x: i / 24, on: "y", y: 0.9, size: 4, slit: 1 })) },
   // The library scene itself.
   observatory_scene: JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../src/scenes/observatory.scene.json"), "utf8")),
+  // skyline (places/skyline.ts): the most windows, the most towers, the
+  // tallest land, alone, mirrored, stacked to the budget, and the harbor scene.
+  skyline_max: { version: 1, layers: [{ type: "skyline", bands: 4, count: 120, height: 900, landmarkHeight: 1000, windows: 1, clusters: 0, roof: 1, mist: 1 }] },
+  skyline_b4c8: { version: 1, layers: [{ type: "skyline", bands: 4, count: 8, height: 900, landmarkHeight: 1000, windows: 1, clusters: 0, roof: 1, mist: 1 }] },
+  skyline_max_w: { version: 1, layers: [{ type: "skyline", bands: 4, count: 120, height: 900, landmarkHeight: 1000, windows: 1, clusters: 0, roof: 1, mist: 1 }, W] },
+  skyline_max_w2: { version: 1, layers: [{ type: "skyline", bands: 4, count: 120, height: 900, landmarkHeight: 1000, windows: 1, clusters: 0, roof: 1, mist: 1 }, W, W] },
+  skyline3: { version: 1, layers: rep(3, (i) => ({ type: "skyline", bands: 4, count: 120, height: 900, landmarkHeight: 1000, windows: 1, clusters: 0, roof: 1, mist: 1, base: 0.6 + i * 0.2 })) },
+  ...Object.fromEntries(["rain", "desert", "riverside", "alpine"].map((a) => [`skyline_${a}_max`, { version: 1, layers: [{ type: "skyline", archetype: a, bands: 4, count: 120, height: 900, landmarkHeight: 1000, windows: 1, clusters: 0, roof: 1, mist: 1 }] }])),
+  skyline_rain_w: { version: 1, layers: [{ type: "skyline", archetype: "rain", windows: 1, clusters: 0, roof: 1 }, W] },
+  skyline_harbor: {
+    version: 1,
+    horizon: 0.7,
+    layers: [
+      { type: "sky" },
+      { type: "stars", count: 90, top: "bar", bottom: 0.3 },
+      { type: "glow", x: "focus", y: "horizon", rx: 1000, ry: 380, opacity: 0.4 },
+      { type: "sun", x: { at: "focus", d: 0.07 }, y: { at: "horizon", d: -0.11 }, r: 130, halo: 2.2 },
+      { type: "skyline", bands: 3, count: 34, height: 340, landmarkHeight: 500 },
+      { type: "water", y: "horizon", mirror: 0.5, ripple: 7 },
+    ],
+  },
 }
 
 // --- in the page --------------------------------------------------------------------
@@ -488,7 +524,7 @@ async function pageSetup() {
 }
 
 // Random valid specs, generated in the page from the live catalog.
-async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, light, shapes, scene3d]) {
+async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, light, shapes, scene3d, only]) {
   const { S, K, roles } = window.__fuzz
   let a = seed >>> 0
   const rnd = () => {
@@ -546,7 +582,7 @@ async function pageGenerate([n, seed, glOnly, framing, styleOnly, styleTypes, li
     for (const [k, def] of Object.entries(prim.params)) if (def.only && !(typeof out[def.only.param] === "string" ? def.only.is.includes(out[def.only.param]) : def.only.is.includes(prim.params[def.only.param].default))) delete out[k]
     return out
   }
-  const types = K.CATALOG.map((p) => p.type).filter((t) => t !== "water")
+  const types = K.CATALOG.map((p) => p.type).filter((t) => t !== "water" && (!only.length || only.includes(t)))
   const glTypes = K.CATALOG.filter((p) => p.gl).map((p) => p.type)
   const water = () => ({ type: "water", y: pick([0, 0.3, "horizon", 0.9]), mirror: rnd() < 0.85 ? 1 : 0, ripple: pick([2, 2, 9, 40]) })
   const valid = (layers) => S.validateSpec({ version: 1, seed: 1, layers }).spec !== null
@@ -763,7 +799,7 @@ async function main() {
     await browser.close()
     process.exit(over.length ? 1 : 0)
   }
-  const specs = await page.evaluate(pageGenerate, [N, SEED, GL_ONLY, GL_FRAMING, STYLE_ONLY, STYLE_TYPES, GL_LIGHT, GL_SHAPES, GL_SCENE3D])
+  const specs = await page.evaluate(pageGenerate, [N, SEED, GL_ONLY, GL_FRAMING, STYLE_ONLY, STYLE_TYPES, GL_LIGHT, GL_SHAPES, GL_SCENE3D, TYPES])
   console.log(`\n${specs.length} random valid specs`)
   const samples = []
   for (let i = 0; i < specs.length; i++) {

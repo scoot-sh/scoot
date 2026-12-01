@@ -64,7 +64,7 @@ window. `lab.critique()` reports each subject against those layouts
 the one-window layout covers before anything renders. Crisp layers stay out
 of the bar band and 0.03 of the height below it (the validator's
 `keepClear` rule). A counterweight can follow the subject with
-`x: { "mirror": "subject" }`. The shipped looks use all three sides, so the set
+`x: { "mirror": "subject" }`. The shipped looks use both outer sides, so the set
 does not read as one picture recolored:
 
 | Look | Side | Why |
@@ -75,7 +75,7 @@ does not read as one picture recolored:
 | Hearth | right | The spires and banded sun need the side the first columns leave open: on the left they only show through the window gaps, and the scene has no right-side counterweight (a moon, a tree) to carry the open half. |
 | Frostline | left | The snow peak and the lit cabin on the left, mirrored, with the moon moved to the upper right (x 0.78) as a counterweight: one window open still shows the moon over the pines. |
 | Sumi | left | The sun and pagoda on the left; the gnarled pine stays at the right edge as the counterweight, so the scene frames both sides. |
-| Nocturne | center | Aurora across the whole width, the main peak in the middle and the moon well right of center (focus + 0.2, x 0.7) so it clears both the first 1/2 window and the lab's two 1/3 columns. A lake mirror reads best symmetric, and the aurora still carries the open side. |
+| Nocturne | right | The landmark tower at the focus, where the first windows leave the wallpaper open, the moon beside it (focus - 0.13). The city and the aurora run the whole width, so the covered side still has towers and curtains behind the windows. |
 | Graphite | none | No focal subject: an indigo bloom over a dot grid. |
 
 ## The scoot signature
@@ -204,9 +204,13 @@ the ridge, birds. Pairs with Hearth for a day/night switch.
 The r/unixporn tiled look: deep indigo (`#16161f`), periwinkle accent
 (`#7da6ff`) and a Tokyo Night-derived terminal palette, crisp 2 px rings on
 every window, the one 12 px gap, a floating mono bar, terminals at 0.86 alpha.
-Wallpaper: green-to-magenta aurora curtains (columns of light again) over a
-crisp low-poly range with lit crest lines, a crescent moon, and a lake
-mirroring all of it. Aspirational adds a periwinkle-to-violet gradient ring
+Wallpaper: an invented harbor city at night (`skyline`, archetype
+`harbor`, 4 bands, the farthest a hazy sprinkle of lights) under
+green-to-magenta aurora curtains (columns of light again). Its landmark
+tower stands in the right third, set back from one side under a slanted top,
+lit in whole floors with a cyan rim. A crescent moon sits beside it, and the
+water breaks every lit window into streaks. The `rain` archetype was tried
+here too; its dense layers buried the aurora and the moon. Aspirational adds a periwinkle-to-violet gradient ring
 and window glass.
 
 - Mac: recognizes little (on purpose); it is the look for people who rice.
@@ -270,7 +274,7 @@ under the bar and the windows.
 Every lab wallpaper is a scene spec rendered by the generator in
 [`src/wallpaper/`](src/wallpaper/): layered primitives (ridgelines with
 atmospheric perspective, sun and moon with halos and bands, faceted peaks,
-rock spires, forests, gnarled pines, buildings, aurora, water reflections,
+rock spires, forests, gnarled pines, buildings, a city skyline with lit windows, aurora, water reflections,
 halftone, patterns, noise textures, light columns, and three WebGL layers: a
 fragment shader from a curated list of programs (the groove sun among them), a 3D terrain, and a lit 3D
 still of props in a room), colored
@@ -289,7 +293,7 @@ grain):
 |---|---|---|---|---|
 | Hearth | 90 KiB | 172 KiB | 277 KiB | 590 KiB |
 | Linen | 52 KiB | 163 KiB | 252 KiB | 521 KiB |
-| Nocturne | 84 KiB | 99 KiB | 152 KiB | 297 KiB |
+| Nocturne | 237 KiB | 174 KiB | 246 KiB | 423 KiB |
 | Afterglow | 71 KiB | 409 KiB | 721 KiB | 1599 KiB |
 | Sumi | 50 KiB | 220 KiB | 382 KiB | 843 KiB |
 | Frostline | 190 KiB | 180 KiB | 290 KiB | 576 KiB |
@@ -318,7 +322,7 @@ second or two of CPU on a 4K wallpaper change.
 
 Wallpapers that belong to no look, in [`src/scenes/`](src/scenes/): they
 name only roles, so each takes the colors of whatever look composes it. The
-ten below are built on the WebGL layers and keep the signature: a subject in the
+ten WebGL scenes (all but Observatory and the five cities) are built on the WebGL layers and keep the signature: a subject in the
 right third (the default composition), a calm band under the bar. Their sky is the same four stops,
 from roles chosen to land on afterglow's own gradient (the `blue` and
 `magenta` terminal hues mixed toward the sky, `glow`, then `yellow`): under
@@ -339,13 +343,18 @@ coral.
 | **Night desk** | A desk at night facing a two-pane window streaked with calm rain (`shader` rain, clipped to the glass) over a row of towers with a few lit windows; a desk lamp (`scene3d`) throws a warm pool in 4 poster bands across a tape deck with lit VU meters, a cassette spilled from its case, headphones whose cable loops toward the deck and a mug with a thin steam wisp: cool window light against the warm lamp | under nocturne an indigo room, the warm pool and meters against a blue city; under hearth all amber | (a night scene: under linen it turns into a pale room, which is not what it is for) | 8.42 |
 | **Side A** | The groove sun (`shader`, grooves): a record, tilted a little, setting into the swells, its grooves catching a bow-tie of light, a label in `accent-2` | a peach record with a lavender label in the coral dusk | a terracotta record with a plum label in the blush dusk | 2.01 |
 | **Observatory** | A white dome with its slit open and a warm beam rising (`building`, observatory) on the highest ridge, star trails (`stars`, `trails` 0.42) circling a pole in the open third above it, dusk glowing behind the range; SVG only | warm-tinted trails over a lavender-to-coral horizon, the range in mauve | ink trails on a paper sky, like a plate exposure | 1.41 |
+| **Harbor** | A city at dusk across the harbor (`skyline`, archetype `harbor`): lit windows in runs, water towers and masts, the landmark against the low sun, all of it mirrored in the water | dark plum towers with amber and coral windows on the lavender-to-coral sky | blue-gray towers on a blush sky, the reflection in pale violet | 2.74 |
+| **Rain city** | A rain megacity at night (`rain`): tall slabs in four layers, mist between them, masts with beacons, the landmark slab | near-black slabs with cyan and magenta windows | pale slabs in a soft haze | 4.59 |
+| **Desert city** | A low, warm city at dusk (`desert`): flat roofs and small domes, a needle tower with a lit deck beside a banded sun, dunes in front | ember dusk, black dunes | peach dusk, blue dunes | 1.16 |
+| **Riverside** | An old riverside town at dusk (`riverside`): stone rows with gables, domes and spires, a domed hall with a lantern, the river mirroring it | dark rows on the coral sky | blue-gray rows on blush | 2.04 |
+| **Alpine town** | A small town at night under a faceted mountain (`alpine`): steep gables, a slender tower with a pyramid roof, snow in front, the moon | dark gables under a gray range | pale town under a pale range | 0.52 |
 
 Cost is the raster budget's full-canvas passes (the budget is 8.5). The
 WebP each bakes to at 2560x1440 (`scripts/wallpapers.cjs --scenes`): Ember
 range 278 / 283 KiB, Alpenglow 267 / 187 KiB, Gridline 344 / 319 KiB, Dune
 sea 274 / 278 KiB, Mesa dusk 275 / 277 KiB, Snowfield 261 / 262 KiB, Silk
 261 / 182 KiB, Side A 376 / 370 KiB (afterglow / linen), Side B 420 / 428 KiB (416 KiB
-under hearth); Observatory 257 / 252 KiB (and 248 KiB under Nocturne, 267 KiB under Frostline).
+under hearth); Observatory 257 / 252 KiB (and 248 KiB under Nocturne, 267 KiB under Frostline). Harbor 273 / 247 KiB, Rain city 394 / 302, Desert city 153 / 152, Riverside 216 / 209, Alpine town 160 / 138.
 
 Side B is the first `scene3d` scene: a record player on a desk, framed so
 the deck fills the subject third and reads at thumbnail size, with the
@@ -393,15 +402,25 @@ well, but it is not clearly stronger than either look's own wallpaper
 (Nocturne's aurora and lake, Frostline's lit cabin), so it ships as a
 library scene and no look changes.
 
+The city scenes are SVG only (no WebGL), one per skyline archetype: five
+cities of scoot's own, none a real place, none of their towers modeled on a
+real building. Harbor and Riverside use the WebGL scenes' sky roles, so
+under afterglow they sit on the look's own gradient. Each keeps its
+landmark in the right third, the side the first windows leave open; on the
+default desktop it shows beside the browser. Harbor's night twin is
+Nocturne's own wallpaper (above), which replaced Nocturne's low-poly peaks:
+on the full default desktop the lit city under the aurora carries the open
+third far better than the peaks did, where only the aurora showed beside
+the windows.
+
 Candidates rendered and left out: a full-canvas gradient mesh with a ringed
 sun (`mesh`; pleasant but generic next to afterglow's own poster sun), a 3D
 valley in contour lines (the lines read as noise at desktop size), a sky of
 the look's raw derived roles (near black under afterglow, so the dark
 windows sat on a dark wallpaper) and water caustics below the horizon (the
 caustic field clipped to a white band; the `caustics` program has since been
-removed for its license). None of the eight looks changes its wallpaper:
-each scene ships as a lab scene, and reaches scoot as the WebP of a look
-that composes it. The lit hours suit two looks' next wallpapers: Alpenglow
+removed for its license). A library scene reaches scoot as the WebP of a
+look that composes it. The lit hours suit two looks' next wallpapers: Alpenglow
 under frostline (a 3D successor to its SVG peak: navy sky, pink peaks) and
 the golden Ember range under hearth (warm umber land under its ember sky).
 

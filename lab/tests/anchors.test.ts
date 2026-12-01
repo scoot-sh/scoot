@@ -184,11 +184,14 @@ describe("keep-clear rules", () => {
       birds: { y: 0.03 },
       rings: { y: 0.1, opacity: 1 },
       tree: { on: "y", y: 0.9, height: 1100 },
+      // A skyline clamps itself under the default margin: only a wider one refuses it.
+      skyline: { height: 900, landmarkHeight: 1000 },
     }
     expect(Object.keys(high).sort()).toEqual([...BOXED].sort())
     for (const [type, p] of Object.entries(high)) {
       expect(CATALOG.some((c) => c.type === type)).toBe(true)
-      expect(validateSpec(minimal([{ type, ...p }])).errors.join(" "), type).toMatch(new RegExp(`the ${type} layer reaches up`))
+      const spec = { ...minimal([{ type, ...p }]), ...(type === "skyline" ? { keepClear: { bar: true, margin: 0.1 } } : {}) }
+      expect(validateSpec(spec).errors.join(" "), type).toMatch(new RegExp(`the ${type} layer reaches up`))
     }
     // On land: no height before rendering, so never refused.
     expect(validateSpec(minimal([{ type: "ridges" }, { type: "building", on: "land", size: 4 }])).errors).toEqual([])
