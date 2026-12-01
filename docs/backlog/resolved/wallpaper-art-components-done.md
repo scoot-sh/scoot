@@ -1,9 +1,10 @@
 ---
 title: "Wallpaper art components: groove sun, scene3d layer, prop registry and music scenes"
-status: "open"
-area: "core"
-priority: "medium"
+status: "resolved"
+area: "resolved"
+priority: null
 blocked: null
+resolved: "2026-12-01"
 ---
 
 # Wallpaper art components: groove sun, scene3d layer, prop registry and music scenes
