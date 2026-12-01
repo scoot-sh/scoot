@@ -190,3 +190,87 @@ fn bells_are_taken_once_per_generation() {
     center.set_bells((&[], 2));
     assert!(center.bells.is_empty());
 }
+
+#[test]
+fn entries_a_few_seconds_apart_relabel_together_once_a_minute_at_most() {
+    use crate::center::groups::group;
+    use crate::center::layout::{Input, layout};
+    use crate::center::test_support::{entry, history, text};
+    use crate::config::TimeStyle;
+    use crate::model::dnd::{Dnd, Source, Status};
+    use crate::view::clock::Wall;
+
+    const MIN: u64 = 60_000;
+    let t0 = 10 * 3_600_000;
+    // Four entries 30 s apart, then one 20 s after: under the cards' 5 s
+    // snap they would wake the panel several times a minute.
+    let at = |ms: u64| {
+        let mut e = entry("foot", "build", false, &[], true);
+        e.created_ms = ms;
+        e
+    };
+    let history = history(vec![
+        at(t0),
+        at(t0 + 30_000),
+        at(t0 + 60_000),
+        at(t0 + 90_000),
+        at(t0 + 110_000),
+    ]);
+    let groups = group(&history);
+    let lay = |now_ms: u64| {
+        layout(
+            &Input {
+                groups: &groups,
+                collapsed: &[],
+                fresh: &[],
+                dnd: Status {
+                    dnd: Dnd::Off,
+                    source: Source::Default,
+                    until: None,
+                },
+                schedule: None,
+                width: 400,
+                border: 1,
+                radius: 12,
+                max_height: 4000,
+                min_height: 0,
+                pad: scootui::paint::Pad::ZERO,
+                now_ms,
+                time_style: TimeStyle::Relative,
+            },
+            &text(),
+            &Look::default(),
+            &Wall::utc(),
+        )
+    };
+    // Opened as the last arrives; each wake lays out again, as the
+    // daemon's timer does.
+    let mut now = t0 + 110_000;
+    let mut wakes = Vec::new();
+    while now < t0 + 20 * MIN {
+        let panel = lay(now);
+        let Some(due) = super::relabel_due(panel.relabel_ms, now) else {
+            break;
+        };
+        let first = panel.relabel_ms.expect("a turnover");
+        assert!(due >= first, "never before a label turns");
+        assert!(
+            due - first < MIN,
+            "a label lags its turnover by under a minute"
+        );
+        wakes.push(due);
+        now = due + 100;
+    }
+    assert!(wakes.len() >= 10, "the labels keep turning: {wakes:?}");
+    for pair in wakes.windows(2) {
+        assert!(
+            pair[1] - pair[0] >= MIN,
+            "two wakes inside a minute: {wakes:?}"
+        );
+    }
+    assert_eq!(
+        super::relabel_due(None, now),
+        None,
+        "nothing turns: no wake"
+    );
+}

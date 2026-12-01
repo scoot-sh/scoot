@@ -166,6 +166,9 @@ struct App {
     spec: Spec,
     /// The free area's height the probe found (0: unknown, nothing caps).
     available: u32,
+    /// The edge's margin the probe's commit carried: the probe's answer
+    /// is measured below it, whatever the margin became since.
+    probed_edge: u32,
     /// The size last asked of the compositor.
     asked: Option<Size>,
     /// The size the compositor configured.
@@ -219,6 +222,7 @@ impl Surface {
             phase: Phase::Probing,
             spec,
             available: 0,
+            probed_edge: 0,
             asked: None,
             configured: None,
             preferred: Preferred::default(),
@@ -721,6 +725,7 @@ impl App {
         let live = LayerLive::create(&globals, output.as_ref(), &spec, qh, ())
             .map_err(|error| format!("notification center: cannot create the panel: {error:?}"))?;
         self.live = Some(live);
+        self.probed_edge = edge_margin(&self.spec);
         Ok(())
     }
 
@@ -1022,7 +1027,10 @@ impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ()> for App {
                 };
                 match app.phase {
                     Phase::Probing => {
-                        app.available = size.height;
+                        // A reload while the probe was out moved the
+                        // margin past what it measured below.
+                        app.available =
+                            moved_available(size.height, app.probed_edge, edge_margin(&app.spec));
                         // The size the surface stands at: a later ask that
                         // lands on it exactly (content as tall as the free
                         // area) earns no new configure, and draws at once.
