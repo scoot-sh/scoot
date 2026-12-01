@@ -407,3 +407,30 @@ fn the_worst_module_entry_is_far_inside_the_reply_bound() {
         "{one} bytes an entry"
     );
 }
+
+#[test]
+fn a_spot_is_the_modules_center_from_its_outputs_left_edge() {
+    let module = |x: i32, width: u32| Rect {
+        x,
+        y: 6,
+        width,
+        height: 28,
+    };
+    // On the second output (its left at 1920), a 36 px bell at 3400.
+    assert_eq!(
+        spot(module(3400, 36), 1920, 1600),
+        Some(crate::modules::Spot {
+            center: 1498,
+            output_width: 1600
+        })
+    );
+    // A negative origin (an output left of the primary).
+    assert_eq!(
+        spot(module(-200, 40), -1280, 1280).map(|spot| spot.center),
+        Some(1100)
+    );
+    // Off its output: none, never a wrapped number.
+    assert_eq!(spot(module(100, 36), 1920, 1600), None);
+    assert_eq!(spot(module(3600, 36), 1920, 1600), None);
+    assert_eq!(spot(module(i32::MIN, u32::MAX), i32::MAX, u32::MAX), None);
+}

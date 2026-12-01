@@ -2,6 +2,7 @@
 //! the owed watch, and the once-per-run guidance.
 
 use std::io::{BufRead, BufReader, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixListener;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -934,4 +935,132 @@ fn a_placed_push_asks_where_the_bell_is_on_the_same_connection() {
     assert_eq!(bells.len(), 1);
     assert_eq!(bells[0].bell, (3400, 6, 36, 28));
     assert!(!feed.owed(), "placed, nothing owed");
+}
+
+/// A fake bar that answers each of `replies` on its own connection, in
+/// order, reading one line first; returns the lines it read.
+fn answer_each(
+    listener: UnixListener,
+    replies: &'static [&'static str],
+) -> std::thread::JoinHandle<Vec<String>> {
+    std::thread::spawn(move || {
+        let mut lines = Vec::new();
+        for reply in replies {
+            let (stream, _) = listener.accept().expect("the feed dials");
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+            let mut reader = BufReader::new(&stream);
+            let mut line = String::new();
+            reader.read_line(&mut line).expect("a request");
+            lines.push(line);
+            (&stream).write_all(reply.as_bytes()).unwrap();
+            (&stream).write_all(b"\n").unwrap();
+        }
+        lines
+    })
+}
+
+#[test]
+fn asking_alone_reads_the_layout_and_a_gone_bar_forgets_the_bells() {
+    let (_dir, socket) = scratch_socket("ask");
+    let listener = UnixListener::bind(&socket).expect("the fake bar binds");
+    // The second answer is a bar that shows no bell (its module removed).
+    const NO_BELL: &str = r#"{"type":"layout","outputs":[{"output":"DP-1","origin":{"x":0,"y":0},"bar":{"x":8,"y":6,"width":1584,"height":28},"modules":[]}]}"#;
+    let thread = answer_each(listener, &[LAYOUT_REPLY, LAYOUT_REPLY, NO_BELL]);
+    let store = store();
+    let mut feed = Feed::for_test(socket.clone(), "", "");
+    feed.baseline(&store);
+    feed.ask_layout();
+    assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
+    let (bells, generation) = feed.bells();
+    assert_eq!(
+        (bells.len(), generation),
+        (1, 1),
+        "the bell, from the answer"
+    );
+    // The same answer again moves nothing.
+    feed.ask_layout();
+    assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
+    assert_eq!(
+        feed.bells().1,
+        1,
+        "an unchanged answer keeps the generation"
+    );
+    // A bar that shows no bell: none.
+    feed.ask_layout();
+    assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
+    assert_eq!((feed.bells().0.len(), feed.bells().1), (0, 2));
+    let lines = thread.join().unwrap();
+    assert!(
+        lines
+            .iter()
+            .all(|line| line.trim_end() == r#"{"protocol":1,"type":"layout"}"#),
+        "only layout requests, never a push: {lines:?}"
+    );
+    assert!(!feed.owed(), "asking owes nothing");
+    assert!(feed.poll_fd().is_none(), "and arms no watch");
+}
+
+#[test]
+fn no_bar_to_ask_or_to_push_to_forgets_where_the_bell_was() {
+    let (_dir, socket) = scratch_socket("forget");
+    let listener = UnixListener::bind(&socket).expect("the fake bar binds");
+    let thread = answer_each(listener, &[LAYOUT_REPLY]);
+    let mut store = store();
+    let mut feed = Feed::for_test(socket.clone(), "", "");
+    feed.baseline(&store);
+    feed.ask_layout();
+    drive(&mut feed, &store, Duration::from_secs(5));
+    thread.join().unwrap();
+    assert_eq!(feed.bells().0.len(), 1);
+    // The bar is gone (its socket with it): asking finds no one.
+    std::fs::remove_file(&socket).unwrap();
+    feed.ask_layout();
+    assert!(feed.pending_poll().is_none(), "nothing to wait for");
+    assert_eq!((feed.bells().0.len(), feed.bells().1), (0, 2));
+    assert!(!feed.owed(), "asking owes nothing");
+
+    // Bells again, then a push the bar refuses as unplaced (its bell
+    // module removed by a reload): forgotten.
+    let listener = UnixListener::bind(&socket).expect("the fake bar binds again");
+    let thread = answer_each(
+        listener,
+        &[
+            LAYOUT_REPLY,
+            r#"{"type":"error","message":"`notifications` is not placed in this bar (it shows: clock)"}"#,
+        ],
+    );
+    feed.ask_layout();
+    drive(&mut feed, &store, Duration::from_secs(5));
+    assert_eq!((feed.bells().0.len(), feed.bells().1), (1, 3));
+    shown(&mut store, ":1.1", "a");
+    feed.sync(&store);
+    drive(&mut feed, &store, Duration::from_secs(5));
+    thread.join().unwrap();
+    assert_eq!((feed.bells().0.len(), feed.bells().1), (0, 4));
+
+    // And a push with no bar at all (killed, its socket left behind):
+    // nothing to forget twice, the generation holds.
+    shown(&mut store, ":1.1", "b");
+    feed.sync(&store);
+    drive(&mut feed, &store, Duration::from_secs(5));
+    assert_eq!(feed.bells().1, 4, "already forgotten: no new generation");
+}
+
+#[test]
+fn asking_while_a_push_is_in_flight_waits_for_the_push_s_own_read() {
+    let (_dir, socket) = scratch_socket("inflight");
+    let _bar = FakeBar::serve_silent(socket.clone(), 1);
+    let mut store = store();
+    let mut feed = Feed::for_test(socket, "", "");
+    feed.baseline(&store);
+    shown(&mut store, ":1.1", "a");
+    feed.sync(&store);
+    let before = feed.pending_poll().map(|(fd, _)| fd.as_raw_fd());
+    assert!(before.is_some(), "the push is in flight");
+    feed.ask_layout();
+    assert_eq!(
+        feed.pending_poll().map(|(fd, _)| fd.as_raw_fd()),
+        before,
+        "the push is left alone"
+    );
 }

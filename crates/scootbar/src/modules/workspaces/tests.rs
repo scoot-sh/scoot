@@ -272,6 +272,7 @@ fn a_removed_workspace_is_not_redrawn_nor_clicked_before_its_done() {
         span_width: 400,
         height: 60,
         scale: Scale::Integer(1),
+        spot: None,
     };
     // The pill is still drawn, so a press on it means `activate 1`; the
     // guard in `invoke` (staged no longer holds it) is what keeps the
@@ -411,6 +412,7 @@ fn a_click_without_a_manager_sends_nothing() {
             span_width: 400,
             height: 60,
             scale: Scale::Integer(1),
+            spot: None,
         };
         assert_eq!(click(&harness, &ctx), means, "x {x}");
     }
@@ -444,6 +446,7 @@ fn only_a_click_means_anything_by_default() {
         span_width: 400,
         height: 60,
         scale: Scale::Integer(1),
+        spot: None,
     };
     for trigger in Trigger::ALL {
         let means = harness.input(&Input { trigger, at: &ctx });
@@ -774,6 +777,7 @@ fn dots_show_a_cell_each_and_clicks_land_by_them() {
             span_width: 400,
             height: 60,
             scale: Scale::Integer(1),
+            spot: None,
         };
         assert_eq!(
             click(&harness, &ctx),
@@ -792,6 +796,7 @@ fn dots_show_a_cell_each_and_clicks_land_by_them() {
         span_width: 400,
         height: 60,
         scale: Scale::Integer(1),
+        spot: None,
     };
     assert_eq!(
         click(&harness, &ctx),
@@ -811,6 +816,7 @@ fn dots_show_a_cell_each_and_clicks_land_by_them() {
         span_width: 400,
         height: 60,
         scale: Scale::Integer(1),
+        spot: None,
     };
     assert_eq!(click(&harness, &ctx), None, "a click in a gap");
 }
@@ -864,6 +870,7 @@ fn dots_with_a_circle_hit_by_the_dots_not_the_grown_pill() {
         span_width: 400,
         height: 100,
         scale: Scale::Integer(1),
+        spot: None,
     };
     assert_eq!(click(&harness, &ctx), Some(activate(2)));
 }
@@ -1528,6 +1535,7 @@ fn a_click_on_the_second_of_two_equal_numbers_means_the_second() {
         span_width: 400,
         height: 60,
         scale: Scale::Integer(1),
+        spot: None,
     };
     assert_eq!(click(&harness, &ctx), Some(activate(3)));
     // Clicking the first of the pair is the active one: nothing.

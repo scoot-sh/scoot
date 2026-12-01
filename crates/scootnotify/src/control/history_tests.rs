@@ -5,7 +5,7 @@
 
 use std::borrow::Cow;
 
-use super::protocol::{CenterOp, ClearWhat, Request, parse};
+use super::protocol::{BellAt, CenterOp, ClearWhat, Request, parse};
 use super::tests::Harness;
 use crate::config::Edge;
 use crate::model::dnd::Dnd;
@@ -58,11 +58,13 @@ fn the_new_verbs_parse_and_round_trip() {
             op: Some(CenterOp::Toggle),
             edge: Some(Edge::Bottom),
             output: Some(Cow::Borrowed("DP-1")),
+            bell: BellAt::new(1594, 1920),
         },
         Request::Center {
             op: None,
             edge: None,
             output: None,
+            bell: None,
         },
     ];
     for request in cases {
@@ -94,6 +96,26 @@ fn the_new_verbs_refuse_by_name() {
         (
             r#"{"protocol":3,"type":"center","edge":"left"}"#,
             "unknown center edge",
+        ),
+        (
+            r#"{"protocol":3,"type":"center","bell":[1921,1920]}"#,
+            "`bell` takes",
+        ),
+        (
+            r#"{"protocol":3,"type":"center","bell":[5,0]}"#,
+            "`bell` takes",
+        ),
+        (
+            r#"{"protocol":3,"type":"center","bell":[1,2,3]}"#,
+            "`bell` takes",
+        ),
+        (
+            r#"{"protocol":3,"type":"center","bell":[-1,20]}"#,
+            "`bell` takes",
+        ),
+        (
+            r#"{"protocol":3,"type":"center","bell":"5,20"}"#,
+            "`bell` takes",
         ),
         (
             r#"{"protocol":3,"type":"subscribe","events":["centre"]}"#,
@@ -238,6 +260,7 @@ fn center_on_a_headless_daemon_is_refused_by_name() {
             op: Some(CenterOp::Open),
             edge: None,
             output: None,
+            bell: None,
         }
         .line(),
     );

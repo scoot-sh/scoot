@@ -269,7 +269,7 @@ pub struct Feed {
     retry_after: Duration,
     retry_cap: u32,
     /// Where the bar's bell is, per output, as of the last `layout`
-    /// reply that named one.
+    /// reply; emptied when the bar is gone or shows no bell.
     bells: Vec<BellSpot>,
     /// Bumped whenever `bells` changes, so the popup re-reads it only
     /// then.
@@ -738,16 +738,21 @@ impl Feed {
             .map(|pending| (pending.loud, pending.race, pending.layout))
             .unwrap_or((false, false, false));
         if layout {
-            // The layout behind a placed push: silent whatever ends it,
-            // and the push stays placed.
+            // A layout read (behind a placed push, or asked alone): silent
+            // whatever ends it, and a push it follows stays placed. Only a
+            // layout reply says where the bell is; anything else (the bar
+            // went away or cannot say) forgets the old answer.
             self.pending = None;
-            if let Outcome::Layout(Some(bells)) = outcome
-                && bells != self.bells
-            {
-                self.bells = bells;
-                self.bells_gen = self.bells_gen.wrapping_add(1);
+            match outcome {
+                Outcome::Layout(Some(bells)) => self.set_bells(bells),
+                _ => self.forget_bells(),
             }
             return None;
+        }
+        if !matches!(outcome, Outcome::Sent) {
+            // The bar is gone, quiet, or shows no bell module: whatever it
+            // said before no longer holds.
+            self.forget_bells();
         }
         match outcome {
             Outcome::Sent => {
@@ -838,6 +843,60 @@ impl Feed {
                     format!("scootnotify: cannot reach the bar ({detail}); retrying while owed")
                 })
             }
+        }
+    }
+
+    /// Asks the bar where its bell is now (the `layout` request alone),
+    /// without blocking: the reply lands through the same poll as a push.
+    /// A push in flight asks for it anyway once placed, so this waits for
+    /// that instead. No bar to dial: the bells are forgotten. Owes
+    /// nothing and schedules no re-dial: best effort, silent.
+    pub fn ask_layout(&mut self) {
+        if self.pending.is_some() {
+            return;
+        }
+        let Some(socket) = self.socket_path() else {
+            self.forget_bells();
+            return;
+        };
+        let (stream, phase) = match dial(&socket) {
+            Dial::Connected(stream) => (stream, Phase::Write),
+            Dial::Connecting(stream) => (stream, Phase::Connect),
+            Dial::Absent(_) | Dial::Stale => {
+                self.forget_bells();
+                return;
+            }
+        };
+        self.pending = Some(Pending {
+            stream,
+            line: LAYOUT_LINE.to_vec(),
+            written: 0,
+            phase,
+            read: Vec::new(),
+            deadline: Instant::now() + self.push_deadline,
+            loud: false,
+            race: false,
+            layout: true,
+        });
+        // A healthy bar takes the line at once; the reply is polled for.
+        let _ = self.drive();
+    }
+
+    /// Takes a `layout` reply's bells, bumping the generation on a change.
+    fn set_bells(&mut self, bells: Vec<BellSpot>) {
+        if bells != self.bells {
+            self.bells = bells;
+            self.bells_gen = self.bells_gen.wrapping_add(1);
+        }
+    }
+
+    /// Forgets where the bell was (the bar is gone or cannot say): an open
+    /// panel goes back to its corner rather than under a bell that may
+    /// have moved or gone.
+    fn forget_bells(&mut self) {
+        if !self.bells.is_empty() {
+            self.bells.clear();
+            self.bells_gen = self.bells_gen.wrapping_add(1);
         }
     }
 

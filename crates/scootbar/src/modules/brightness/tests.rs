@@ -425,6 +425,7 @@ fn click_and_scroll_have_defaults() {
         span_width: 400,
         height: 60,
         scale: Scale::Integer(1),
+        spot: None,
     };
     use crate::action::Trigger;
     let input = |trigger| harness.input(&Input { trigger, at: &ctx });

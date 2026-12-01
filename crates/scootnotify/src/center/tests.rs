@@ -36,12 +36,12 @@ fn closed_it_holds_no_fd_and_reports_closed() {
 fn a_toggle_right_behind_a_dismissal_stays_closed() {
     let mut center = center();
     center.dismissed_at = Some(std::time::Instant::now());
-    assert_eq!(center.toggle(None, None), Ok(false));
+    assert_eq!(center.toggle(None, None, None), Ok(false));
     assert!(center.dismissed_at.is_none(), "the grace is spent once");
     center.dismissed_at = Some(std::time::Instant::now() - TOGGLE_GRACE * 2);
     // Past the grace a toggle opens: without a compositor that is an error,
     // which is the point (it tried).
-    assert!(center.toggle(None, None).is_err());
+    assert!(center.toggle(None, None, None).is_err());
 }
 
 #[test]

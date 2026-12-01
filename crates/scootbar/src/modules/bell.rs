@@ -461,7 +461,8 @@ impl Module for Bell {
 }
 
 /// `scootnotify msg center toggle` for a click on `at`'s output, from the
-/// bar's `edge`.
+/// bar's `edge`, under the bell where it was clicked (`--bell CENTER,WIDTH`:
+/// the bell's center from the output's left and the output's width).
 fn center_toggle(edge: Edge, at: &ClickCtx<'_>) -> Vec<String> {
     let mut argv: Vec<String> = ["scootnotify", "msg", "center", "toggle", "--edge"]
         .map(str::to_owned)
@@ -476,6 +477,10 @@ fn center_toggle(edge: Edge, at: &ClickCtx<'_>) -> Vec<String> {
     if let Some(name) = at.output.name {
         argv.push(String::from("--output"));
         argv.push(name.to_owned());
+    }
+    if let Some(spot) = at.spot {
+        argv.push(String::from("--bell"));
+        argv.push(format!("{},{}", spot.center, spot.output_width));
     }
     argv
 }
