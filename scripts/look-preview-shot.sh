@@ -15,7 +15,7 @@
 #   site/public/looks/LOOK-480.webp     480x270
 # for example with Pillow:
 #   python3 -c 'import sys; from PIL import Image as I; im=I.open(sys.argv[1]).convert("RGB")
-#   im.resize((1280,720),I.LANCZOS).save(sys.argv[2],quality=80,method=6)
+#   im.resize((1280,720),I.LANCZOS).save(sys.argv[2],quality=82,method=6)
 #   im.resize((480,270),I.LANCZOS).save(sys.argv[3],quality=80,method=6)' OUT/LOOK.png PREVIEW THUMB
 #
 # Environment:

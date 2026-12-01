@@ -114,6 +114,26 @@ each doc's raw body at a stable `/<slug>.md` URL (`/index.md` for home).
   refusals, after shellcheck when it is on `PATH`. CI runs it with
   shellcheck in the docs-site job.
 
+## Look screenshots
+
+The Theming table (`src/assets/LOOK-preview.webp`, 1280x720) and the
+home page's look strip (`public/looks/LOOK-480.webp`, 480x270) are native
+captures made by `scripts/look-preview-shot.sh`: headless scoot, the look
+applied, its `docs/examples/LOOK/` desktop, two staged foot columns, the
+example bar and one notification card. When a look's wallpaper or the
+desktop chrome changes, re-shoot all eight so the table stays consistent:
+
+```sh
+cargo build -p scoot -p scoot-look -p scootbg -p scootbar -p scootnotify
+for look in afterglow linen nocturne hearth sumi frostline graphite matte-ink; do
+  SYMBOLS_FONT=/path/to/SymbolsNerdFont-Regular.ttf sh scripts/look-preview-shot.sh "$look" /tmp/shots
+done
+```
+
+The script's header has the WebP step (q82 for the previews, q80 for the
+thumbnails) and its options. Check each alt in `scoot/theming.md` and
+`index.md` against the new picture.
+
 ## Nix build
 
 `nix/docs-site.nix`: `fetchPnpmDeps` (hash-pinned `pnpm-lock.yaml`) +

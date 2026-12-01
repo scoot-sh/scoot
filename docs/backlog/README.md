@@ -441,7 +441,7 @@ The bar's three children are in [scootbar's backlog](../scootbar/backlog/README.
 - [`look auto --follow-portal`: follow the desktop light/dark setting](./resolved/look-auto-follow-portal-done.md) (low) — RESOLVED 2026-11-07: a path unit on the dconf database, polarity-compared so one external flip is one swap
 - [Later: accept context-bearing path strings in `programs.scoot.looks`](./resolved/look-packs-context-strings-done.md) (low) — RESOLVED 2026-11-07
 - [`scoot-look validate` passes a look whose wallpaper image is missing](./core/look-validate-missing-wallpaper.md) (low, filed 2026-11-28)
-- [Re-shoot the site look screenshots after the per-look wallpaper composition](./resolved/site-look-screenshots-recompose-done.md) — RESOLVED 2026-12-01 (PR #1026): the six re-shot with `scripts/look-preview-shot.sh`, alts rewritten; the other five still show pre-#1016 chrome
+- [Re-shoot the site look screenshots after the per-look wallpaper composition](./resolved/site-look-screenshots-recompose-done.md) — RESOLVED 2026-12-01 (PR #1026): all eight looks re-shot with `scripts/look-preview-shot.sh` on current chrome; three alts rewritten
 
 ### Found reviewing the shell-app extractions (2026-10-18)
 
