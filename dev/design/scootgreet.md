@@ -62,16 +62,21 @@ leaves the machine without a way to log in.
 - *Weight.* ReGreet 0.5.0 pulls in GTK4, GStreamer (base and good), pango,
   librsvg, AccountsService and glib (nixpkgs' `regreet` build inputs), runs under
   `dbus-run-session`, and needs `accounts-daemon` enabled
-  (nixpkgs `regreet.nix` L158-159). Measured by the #579 review at the pinned nixpkgs
-  (`8ce4ef6c`, aarch64-linux, `nix path-info -S` against cache.nixos.org):
-  ReGreet alone is 956.7 MiB of closure, and ReGreet with cage is 1,018.5 MiB (307 paths).
-  **cage stays the host**, so what scootgreet can remove is only what ReGreet adds beyond
-  cage: **638.4 MiB (166 paths; cage itself is 380.2 MiB)**, re-measured in the #579
-  re-review. That is the ceiling: it is the package union, it leaves out greetd, dbus and
-  accounts-daemon, and it is not yet net of the GTK and GStreamer libraries an installed
-  desktop profile already carries. The real saving is that marginal number, which may be much
-  smaller. ReGreet's RSS and first frame are still unmeasured too; `greet-baseline` measures
-  all three. scootgreet needs no session bus, no
+  (nixpkgs `regreet.nix` L165 at `78cc855f`). At the package level, ReGreet adds 624.6 MiB
+  (163 paths, x86_64) beyond cage at nixpkgs `78cc855f`; the #579 review measured 638.4 MiB on
+  aarch64 at `8ce4ef6c`. **That ceiling does not survive the installed profile.**
+  `greet-baseline` measured the marginal closure over scoot's desktop profile at **11.3 MiB**
+  (the `regreet` package alone: GTK4, GStreamer and the rest are already there), and the whole
+  system shrinks by **30.6 MiB net** without ReGreet. The 1.7 GiB that `greeter.enable` adds
+  comes from greetd, which turns on `services.displayManager.enable` and with it nixpkgs'
+  `graphical-desktop` defaults (speech synthesis, Mesa, LLVM, fonts), so any greetd greeter
+  carries it. **So weight is not a case for scootgreet**: `greet-prototype` is a no on its written
+  criteria, and a go by the maintainer's direction of 2026-12-01 on RSS, the look, localization
+  and headless login.
+  ReGreet's RSS is a stronger case: 99–201 MiB with GTK on cairo, and 488–537 MiB when Mesa is
+  loadable, as it is on a GPU-less NixOS box (GTK picks Vulkan on lavapipe;
+  `GDK_DISABLE=gl,vulkan` brings it to 164–178 MiB). The ticket's go condition does not count
+  RSS. scootgreet needs no session bus, no
   GTK and no media stack. That alone removes the class of leak
   `greeter-session-leak-done.md` fixed (`dbus-run-session` and ReGreet's AT-SPI
   `dbus-daemon` surviving every greeter session: 85 closing sessions and 137 greeter
@@ -108,8 +113,9 @@ extraction is spent on a no. It must show:
 - against a **real greetd** on the dev VM, two cases: a wrong password and then the right
   one in the same greeter; and the greeter SIGKILLed with a secret prompt pending, which
   must land on a working agreety login ([The greetd client](#the-greetd-client));
-- the full PAM matrix: password, wrong password, an expired-password change, an OTP second
-  prompt (`pam_oath` or a test module), and an info-only message;
+- the full PAM matrix: password, wrong password, an expired password (which greetd 0.10.3
+  cannot change: [The greetd client](#the-greetd-client)), an OTP second prompt (`pam_oath` or
+  a test module), and an info-only message;
 - every layout the keyboard spike passes, typed into the password field, Compose included;
 - RSS and first frame against `greet-baseline`'s ReGreet numbers;
 - **a weight case that is still real**: either the marginal closure over the *installed
@@ -149,7 +155,13 @@ From `nix/modules/nixos.nix` and the pinned nixpkgs' `greetd.nix` and `regreet.n
 - The design comment says the greeter stays outside scoot: "hosting a pre-login greeter in
   the compositor would need a locked-down scoot profile (no binds, no IPC socket), which
   is out of scope" (`nixos.nix:2335-2338`). This plan keeps cage as the host. A scoot host
-  is considered **only if cage fails the GPU-free check** in `greet-baseline`.
+  is considered **only if cage fails the GPU-free check** in `greet-baseline`. With no
+  `/dev/dri`, cage 0.3.1 (wlroots 0.20.2) on the headless backend picks the pixman renderer
+  with no setting; the DRM backend on a GPU-less VM is not yet checked.
+- greetd sets `services.displayManager.enable` (nixpkgs `greetd.nix:117`), which turns on
+  `services.graphical-desktop` and its defaults: `hardware.graphics`, speech synthesis, the
+  default fonts and PipeWire (`graphical-desktop.nix:48-59`). On scoot's desktop profile that
+  is 1.7 GiB of closure, and it comes with greetd, whichever greeter runs.
 
 ## The greetd client
 
@@ -187,6 +199,12 @@ password frame must be built by hand anyway ([Security](#security-model)).
 - The next `create_session` then fails with "a session is already being configured"
   (`greetd/src/context.rs:185-186`).
 - `cancel` is a no-op returning `Ok` when nothing is being configured (`context.rs:224-230`).
+  When a failed session is being configured, it takes the session out first and then tells its
+  worker to stop. That worker has already exited, so the reply is `error` ("unable to send
+  message: Connection refused"), but the session is cleared all the same (seen against a real
+  greetd 0.10.3 in `greet-prototype`). **A `cancel_session` error is not answered with another
+  cancel**: that would be redundant, since the session is already cleared, and a second cancel
+  finds nothing configuring and returns `Ok` (`context.rs:226`).
 - greetd's own agreety sends `CancelSession` after every `Error` (`agreety/src/main.rs:113-117`).
 
 So the client **sends `cancel_session` after every `error` response, and before every
@@ -212,8 +230,13 @@ Escape at any step      -> cancel_session; back to Idle (not while a PAM module 
 (re)connect             -> cancel_session first, always
 ```
 
-- Messages are never assumed in number or order, so OTP and password-change ("current, new,
-  retype") flows work.
+- Messages are never assumed in number or order, so OTP flows work, and so does any
+  password-change prompt an *auth* module asks for itself.
+- **An expired password cannot be changed through greetd 0.10.3.** It calls `pam_acct_mgmt`
+  (`session/worker.rs:132`) and never `pam_chauthtok`, so an expired password (`chage -d 0`)
+  ends in PAM's "You are required to change your password immediately" message and an
+  `auth_error` "pam_acct_mgmt: NEW_AUTHTOK_REQD". agreety and ReGreet fail the same way. The
+  screen shows both messages, and the docs point at a getty (`Ctrl+Alt+F2`) to change it.
 - **A fingerprint prompt cannot be cancelled from the greeter.** `pam_fprintd` sends an info
   message, then blocks the PAM stack until a finger or its own timeout. greetd's
   `get_question` holds the context's write lock across that wait (`context.rs:233-236`,
@@ -332,9 +355,10 @@ shows as a small indicator.
 `high-contrast` option that forces black and white tokens, no animation, and every action
 reachable without a pointer. No screen reader (above).
 
-**Strings** are English in v1, which is a stated regression risk: whether ReGreet localizes its
-labels is not verified. A message catalog (gettext-free, a TOML table per locale chosen by
-`LANG`) is a follow-up. PAM's own messages arrive already localized by PAM.
+**Strings** are English in v1. That is no regression: ReGreet 0.5.0's labels are English
+literals too (`src/gui/templates.rs:75,83,141,148,215,220`), and only its clock is
+locale-formatted. A message catalog (gettext-free, a TOML table per locale chosen by `LANG`)
+is a follow-up. PAM's own messages arrive already localized by PAM.
 
 **The screen never blanks.** cage has no output-power support, so a login screen left alone
 stays lit. This is stated in the docs. A blanking timer through scoot's output power is
@@ -681,9 +705,13 @@ swap never touches the login screen.
 `scoot-sh/scoot-iso` (a separate repo; HEAD `75994a8`, `nix/live.nix:342-352`) uses greetd's
 `initial_session` for live-media autologin with `agreety` as the `default_session`, and
 `programs.scoot.greeter.enable` with ReGreet and the `moonrise` look for the installed
-target (`nix/target-machine.nix:202-252`; not re-read for this doc). The ISO is 2.83 GiB, over GitHub's 2 GB asset cap
-(`docs/backlog/core/iso-slim-under-2gb.md:15-19`). Whether the ReGreet stack is on the ISO
-image itself (rather than fetched at install) is **not verified**. `greet-packaging-iso`
+target (`nix/target-machine.nix:202-252`; not re-read for this doc). Since scoot-iso#21 the
+default online ISO is 2,729,345,024 bytes (x86_64), over GitHub's 2 GiB asset cap, and its CI
+asserts that the installed target's closure, ReGreet included, is not on it. The offline ISO
+carries that closure and is built locally, with no cap
+([online-iso-default](../../docs/backlog/resolved/online-iso-default-done.md),
+[iso-distribution](../../docs/backlog/core/iso-distribution.md)). So switching the target's
+greeter does not change the online ISO's size. `greet-packaging-iso`
 measures the ISO and target closure delta of switching the target to scootgreet, and
 moves `scripts/qemu-test.sh` from coordinate clicks to typing into the focused
 field. The live session keeps `agreety` and autologin unchanged.
@@ -772,9 +800,9 @@ These are also listed in [shell-apps.md](shell-apps.md#decisions-needed) items 2
 |---|---|---|
 | [`scootgreet`](../../docs/scootbar/backlog/scootgreet.md) (epic) | daily-drive, computer use (scriptable VM login) | its children |
 | [`greet-baseline`](../../docs/scootbar/backlog/greet-baseline.md): measure ReGreet + cage (RSS, first frame, the marginal closure over the profile); verify cage's GPU-free path and tty2's getty | daily-drive | none: start now |
-| [`greet-prototype`](../../docs/scootbar/backlog/greet-prototype.md): the go/no-go gate, out of the workspace, against a real greetd | daily-drive | `greet-baseline`, `scootui-keyboard-spike`, the go-ahead |
-| [`greet-headless-login`](../../docs/scootbar/backlog/greet-headless-login.md): the greetd client, the cancel discipline and `scootgreet login`, with no UI (a candidate early ticket for computer use) | computer use | the go-ahead |
-| [`greet-greetd-client`](../../docs/scootbar/backlog/greet-greetd-client.md): the supervisor and its wrapper, the fallback, the locked secret path | daily-drive | `greet-headless-login`, the GO verdict in `greet-prototype`, `scootui-extract-draw` |
+| [`greet-prototype`](../../docs/scootbar/backlog/greet-prototype.md): the go/no-go gate, out of the workspace, against a real greetd | daily-drive | `greet-baseline` |
+| [`greet-headless-login`](../../docs/scootbar/backlog/greet-headless-login.md): the greetd client, the cancel discipline and `scootgreet login`, with no UI (a candidate early ticket for computer use) | computer use | none |
+| [`greet-greetd-client`](../../docs/scootbar/backlog/greet-greetd-client.md): the supervisor and its wrapper, the fallback, the locked secret path | daily-drive | `greet-headless-login` |
 | [`greet-ui`](../../docs/scootbar/backlog/greet-ui.md): the screen, entry, focus chain, layout and Caps Lock, built-in defaults | daily-drive | `greet-greetd-client`, `scootui-entry-and-list`, `scootui-surfaces-on-demand` |
 | [`greet-users-sessions`](../../docs/scootbar/backlog/greet-users-sessions.md): `/etc/passwd`, avatars, sessions through a new `scoot-xdg` crate, remembered state | daily-drive | `greet-ui`, `launch-desktop-index` |
 | [`greet-power`](../../docs/scootbar/backlog/greet-power.md): logind power with `Can*` gating | daily-drive | `greet-ui`, `scoot-dbus-extract` |

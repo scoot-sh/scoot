@@ -11,8 +11,11 @@ milestone: "M7"
 
 Filed 2026-10-12 at the user's request ("And scootgreeter or scootgreet"). Serves
 **daily-drive** and **computer use**. The login screen would draw the session's look without
-ReGreet's stack. The most that saves is 638.4 MiB, ReGreet's paths beyond cage (cage stays the
-host), before subtracting what the desktop profile already carries. A VM test or agent could also
+ReGreet's stack. That saves 11.3 MiB over the installed desktop profile (30.6 MiB net for the
+whole system; [greet-baseline](greet-baseline.md#results-2026-12-01)), well under the gate's
+300 MiB, so on its written criteria [greet-prototype](greet-prototype.md) is a no. The
+maintainer directed on 2026-12-01 that the epic be built through `greet-default-flip`, so the
+gate resolves as go on RSS, the look, localization and headless login. A VM test or agent could also
 drive the login with one command, and that part does not need the screen
 ([greet-headless-login](greet-headless-login.md)).
 

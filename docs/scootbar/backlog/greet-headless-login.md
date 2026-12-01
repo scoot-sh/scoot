@@ -3,7 +3,7 @@ title: "A headless greetd login for agents and VM tests (`scootgreet login`), no
 status: "open"
 area: "scootbar"
 priority: "low"
-blocked: "maintainer go-ahead on the shell-apps design (dev/design/shell-apps.md, Decisions needed 1)"
+blocked: null
 milestone: "M7"
 ---
 
