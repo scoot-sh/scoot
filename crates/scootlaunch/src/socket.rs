@@ -97,6 +97,29 @@ pub fn socket_path(
     Ok(PathBuf::from(runtime).join(file_name(display)?))
 }
 
+/// The look picker's socket for `display`: `scootlaunch-looks-<display>.sock`
+/// beside the panel's, under the same rules.
+pub fn looks_socket_path(
+    runtime: Option<&std::ffi::OsStr>,
+    display: Option<&std::ffi::OsStr>,
+) -> Result<PathBuf, String> {
+    let panel = socket_path(runtime, display)?;
+    let name = panel
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_prefix("scootlaunch-"))
+        .ok_or_else(|| "no socket name".to_owned())?;
+    Ok(panel.with_file_name(format!("scootlaunch-looks-{name}")))
+}
+
+/// [`looks_socket_path`] over the live environment.
+pub fn live_looks_socket_path() -> Result<PathBuf, String> {
+    looks_socket_path(
+        std::env::var_os("XDG_RUNTIME_DIR").as_deref(),
+        std::env::var_os("WAYLAND_DISPLAY").as_deref(),
+    )
+}
+
 /// [`socket_path`] over the live environment, for the panel's open path.
 pub fn live_socket_path() -> Result<PathBuf, String> {
     socket_path(
@@ -460,6 +483,20 @@ pub struct Claim {
 }
 
 impl Claim {
+    /// The next pending same-uid peer, if any: never blocks (the listener
+    /// is nonblocking). Peers of another uid are dropped unread.
+    pub fn accept(&self) -> Option<UnixStream> {
+        loop {
+            let stream = match self.listener.accept() {
+                Ok((stream, _)) => stream,
+                Err(_) => return None,
+            };
+            if same_uid(&stream) {
+                return Some(stream);
+            }
+        }
+    }
+
     /// Drains pending connections: `true` when a same-uid peer said
     /// `close`. Never blocks (the listener is nonblocking; each peer gets
     /// a bounded read). Peers of another uid are ignored, as is garbage.

@@ -333,6 +333,19 @@ impl Default for Keybindings {
                     "next".into(),
                 ])),
             ),
+            // Choose the look and its wallpaper: scootlaunch's look picker
+            // (fuzzel's dmenu where scootlaunch is not installed), the
+            // focus previewed live, Escape putting back what was there.
+            // Never while locked (the default flags), like the cycle bind.
+            (
+                SUPER_SHIFT,
+                Keysym::p,
+                Bound::Action(Action::Spawn(vec![
+                    "scoot".into(),
+                    "look".into(),
+                    "pick".into(),
+                ])),
+            ),
             // Deliberately not Super+Shift+q: that's one slipped Shift away
             // from Super+q (close-focused), and a slip shouldn't be able to
             // end the whole session.
@@ -993,6 +1006,27 @@ mod tests {
                 BindFlags::default(),
             ))
         );
+    }
+
+    #[test]
+    fn super_shift_p_opens_the_look_picker_and_stays_locked_out() {
+        // `scoot look pick`: scootlaunch's picker, or fuzzel's dmenu
+        // without it. Default flags, as the cycle bind: a preview repaints
+        // pixels the lock screen owns.
+        let table = Keybindings::default();
+        assert_eq!(
+            table.match_key(Keysym::p, SUPER_SHIFT),
+            Some((
+                Bound::Action(Action::Spawn(vec![
+                    "scoot".into(),
+                    "look".into(),
+                    "pick".into()
+                ])),
+                BindFlags::default(),
+            ))
+        );
+        // Super+p alone stays free (the desktop profile's power-profile bind).
+        assert_eq!(matched(&table, Keysym::p, SUPER), None);
     }
 
     #[test]

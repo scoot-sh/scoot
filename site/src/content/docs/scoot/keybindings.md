@@ -98,8 +98,9 @@ skipped with a reason in `scoot msg binds`.
 | Keys | Does | Action |
 |---|---|---|
 | <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>t</kbd> | Next look (wraps through the catalog) | `spawn scoot look next` |
+| <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>p</kbd> | Choose a look and its wallpaper in the [look picker](../scootlaunch/looks.md) | `spawn scoot look pick` |
 
-The bind does nothing while the session is locked. The desktop visibly
+Both binds do nothing while the session is locked. The desktop visibly
 changes on each step; `scoot look current` names the active look. See
 [Looks](../looks/index.md#cycle-and-preview) for `prev`, `random` and
 timed previews.

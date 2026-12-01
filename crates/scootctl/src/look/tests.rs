@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use scoot_look::Origin;
 
-use super::{Command, ImageBase, NewSource, parse_look};
+use super::{Command, ImageBase, Look, NewSource, parse_look};
 use crate::cli::Error;
 use scoot_look::schema::Polarity;
 
@@ -38,10 +38,12 @@ fn verbs_parse_bare() {
             trust: false,
             no_helix: false,
             no_btop: false,
+            no_leaves: false,
             from_compositor: false,
             for_secs: None,
             keep: false,
             only_if_generation: None,
+            wallpaper: None,
         })
     );
     assert_eq!(
@@ -52,10 +54,12 @@ fn verbs_parse_bare() {
             trust: false,
             no_helix: false,
             no_btop: false,
+            no_leaves: false,
             from_compositor: true,
             for_secs: None,
             keep: false,
             only_if_generation: None,
+            wallpaper: None,
         })
     );
     assert_eq!(command(&["toolkit"]), Ok(Command::Toolkit { action: None }));
@@ -148,10 +152,12 @@ fn json_state_and_socket_ride_anywhere() {
             trust: false,
             no_helix: false,
             no_btop: false,
+            no_leaves: false,
             from_compositor: false,
             for_secs: None,
             keep: false,
             only_if_generation: None,
+            wallpaper: None,
         }
     );
 }
@@ -193,10 +199,12 @@ fn apply_for_and_keep_parse() {
             trust: false,
             no_helix: false,
             no_btop: false,
+            no_leaves: false,
             from_compositor: false,
             for_secs: Some(20),
             keep: false,
             only_if_generation: None,
+            wallpaper: None,
         })
     );
     assert_eq!(
@@ -207,10 +215,12 @@ fn apply_for_and_keep_parse() {
             trust: false,
             no_helix: false,
             no_btop: false,
+            no_leaves: false,
             from_compositor: false,
             for_secs: Some(20),
             keep: false,
             only_if_generation: None,
+            wallpaper: None,
         })
     );
     assert_eq!(
@@ -221,10 +231,12 @@ fn apply_for_and_keep_parse() {
             trust: false,
             no_helix: false,
             no_btop: false,
+            no_leaves: false,
             from_compositor: false,
             for_secs: None,
             keep: true,
             only_if_generation: None,
+            wallpaper: None,
         })
     );
     assert_eq!(
@@ -235,10 +247,12 @@ fn apply_for_and_keep_parse() {
             trust: false,
             no_helix: false,
             no_btop: false,
+            no_leaves: false,
             from_compositor: false,
             for_secs: None,
             keep: true,
             only_if_generation: None,
+            wallpaper: None,
         })
     );
     // A preview that is kept needs no timer.
@@ -276,10 +290,12 @@ fn apply_only_if_generation_parses() {
             trust: false,
             no_helix: false,
             no_btop: false,
+            no_leaves: false,
             from_compositor: false,
             for_secs: None,
             keep: false,
             only_if_generation: Some(7),
+            wallpaper: None,
         })
     );
     assert_eq!(
@@ -290,10 +306,12 @@ fn apply_only_if_generation_parses() {
             trust: false,
             no_helix: false,
             no_btop: false,
+            no_leaves: false,
             from_compositor: false,
             for_secs: None,
             keep: false,
             only_if_generation: Some(7),
+            wallpaper: None,
         })
     );
     assert_eq!(
@@ -421,10 +439,12 @@ fn apply_trust_and_editor_opt_outs_parse() {
             trust: true,
             no_helix: false,
             no_btop: false,
+            no_leaves: false,
             from_compositor: false,
             for_secs: None,
             keep: false,
             only_if_generation: None,
+            wallpaper: None,
         })
     );
     assert_eq!(
@@ -435,10 +455,12 @@ fn apply_trust_and_editor_opt_outs_parse() {
             trust: false,
             no_helix: true,
             no_btop: true,
+            no_leaves: false,
             from_compositor: false,
             for_secs: None,
             keep: false,
             only_if_generation: None,
+            wallpaper: None,
         })
     );
     assert_eq!(
@@ -1015,4 +1037,30 @@ fn auto_parses_as_a_verb_and_the_fire_verb_is_hidden() {
     assert!(!super::COMMANDS.contains(&"_auto-fire"));
     assert!(super::COMMANDS.contains(&"auto"));
     assert!(super::usage().contains("look auto "));
+}
+
+#[test]
+fn apply_takes_a_wallpaper_look_or_own() {
+    let parsed = |words: &[&str]| parse_look(words.iter().map(|w| (*w).to_owned()));
+    for (words, want) in [
+        (&["apply", "linen", "--wallpaper", "sumi"][..], Some("sumi")),
+        (&["apply", "--wallpaper=own", "linen"][..], Some("own")),
+        (&["apply", "linen"][..], None),
+    ] {
+        match parsed(words) {
+            Ok(Look {
+                command: Command::Apply { wallpaper, .. },
+                ..
+            }) => assert_eq!(wallpaper.as_deref(), want, "{words:?}"),
+            other => panic!("{words:?}: {other:?}"),
+        }
+    }
+    for words in [
+        &["apply", "linen", "--wallpaper"][..],
+        &["apply", "linen", "--wallpaper="][..],
+        &["apply", "linen", "--wallpaper", "Not A Name"][..],
+        &["apply", "--keep", "--wallpaper", "sumi"][..],
+    ] {
+        assert!(parsed(words).is_err(), "{words:?} refuses");
+    }
 }

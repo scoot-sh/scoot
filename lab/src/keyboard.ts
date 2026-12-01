@@ -6,8 +6,11 @@
 // Mod+q close, Mod+Shift+t next look (edits are kept per look), Mod+Escape
 // lock (the desktop profile's bind), Mod+d launcher (the desktop profile's
 // bind, site/src/content/docs/desktop/keys.md). Escape closes the launcher,
-// popup and lock.
+// popup and lock. Mod+Shift+p opens the look picker (scene/picker/,
+// scoot's default bind for `scoot look pick`), which takes the keys while
+// it is open.
 import { onBeforeUnmount, onMounted } from "vue"
+import { openPicker, pickerKey } from "./scene/picker/control"
 import {
   applyPreset,
   closeWindow,
@@ -35,6 +38,7 @@ export const KEYMAP: [string, string][] = [
   ["⌘ q", "close"],
   ["⌘ d", "launcher"],
   ["⌘ ⇧ t", "next look"],
+  ["⌘ ⇧ p", "look picker"],
   ["⌘ Esc", "lock"],
 ]
 
@@ -44,6 +48,7 @@ function inField(e: KeyboardEvent) {
 }
 
 export function handleKey(e: KeyboardEvent): boolean {
+  if (!inField(e) && pickerKey(e)) return true
   if (e.key === "Escape" && e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
     state.surfaces.lock = !state.surfaces.lock
     return true
@@ -76,6 +81,7 @@ export function handleKey(e: KeyboardEvent): boolean {
   else if (k === "Enter") openTerminal()
   else if (k === "KeyQ") closeWindow()
   else if (k === "KeyD") state.surfaces.launcher = !state.surfaces.launcher
+  else if (k === "KeyP" && shift) openPicker()
   else if (k === "KeyT" && shift) {
     // applyPreset keeps the current look's edits as a draft and restores them on the way back.
     if (!PRESETS.length) return true

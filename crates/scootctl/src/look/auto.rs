@@ -946,6 +946,8 @@ fn run_fire(look: &Look, schedule: &Schedule) -> Result<(), String> {
     super::run_apply(
         look,
         Some(target),
+        None,
+        false,
         false,
         false,
         false,
@@ -973,6 +975,8 @@ fn run_fire_sun(look: &Look, sun: &Sun) -> Result<(), String> {
         Some(target) => super::run_apply(
             look,
             Some(target),
+            None,
+            false,
             false,
             false,
             false,
@@ -1056,6 +1060,8 @@ impl portal::Session for RealSession<'_> {
         super::run_apply(
             self.look,
             Some(look),
+            None,
+            false,
             false,
             false,
             false,

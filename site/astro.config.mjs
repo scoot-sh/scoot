@@ -227,6 +227,7 @@ export default defineConfig({
           items: [
             { label: 'Overview', slug: 'scootlaunch' },
             { label: 'The panel', slug: 'scootlaunch/panel' },
+            { label: 'The look picker', slug: 'scootlaunch/looks' },
             { label: 'CLI reference', slug: 'scootlaunch/cli' },
             { label: 'Troubleshooting', slug: 'scootlaunch/troubleshooting' },
           ],

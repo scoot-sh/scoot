@@ -80,7 +80,7 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         },
-        cli::Command::SampleImage(path) => match sample::sample(&path) {
+        cli::Command::SampleImage { path, max } => match sample::sample(&path, max) {
             Ok(ppm) => print::print_bytes(&ppm),
             Err(error) => {
                 warn(format_args!("scootbg: {error}"));

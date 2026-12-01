@@ -135,9 +135,11 @@ fn apply_options() -> ApplyOptions {
         trust: false,
         no_helix: false,
         no_btop: false,
+        no_leaves: false,
         from_compositor: false,
         preview: false,
         only_if_generation: None,
+        wallpaper: Default::default(),
         nix_claims: Vec::new(),
         stylix_targets: Vec::new(),
     }

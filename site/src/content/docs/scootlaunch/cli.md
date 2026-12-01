@@ -1,6 +1,6 @@
 ---
 title: scootlaunch CLI reference
-description: "Every scootlaunch command and flag that ships today: the panel, --list, --query, --run-id, --dmenu, --run, --windows, --switcher, --all, --lenient, --json, --check, and the agent JSON schema."
+description: "Every scootlaunch command and flag that ships today: the panel, --list, --query, --run-id, --dmenu, --run, --windows, --switcher, --looks, --looks-msg, --all, --lenient, --json, --check, and the agent JSON schema."
 ---
 
 Every `scootlaunch` command and flag that ships today, and how it
@@ -28,6 +28,8 @@ scootlaunch --dmenu [flags]                # lines on stdin, the pick on stdout
 scootlaunch --run                          # the panel over executables on $PATH
 scootlaunch --windows                      # the panel over open windows; Enter activates
 scootlaunch --switcher                     # scoot's Alt+Tab switcher UI (scoot starts it)
+scootlaunch --looks                        # the look and wallpaper picker
+scootlaunch --looks-msg REQUEST            # one request to the open picker, JSON reply
 scootlaunch --help                         # print help
 scootlaunch --version                      # print the version
 ```
@@ -36,7 +38,9 @@ scootlaunch --version                      # print the version
 also shapes the panel's index and `--run-id`). `--action` needs
 `--run-id`. `--font` is a panel option; `--config` belongs to the
 panel and `--check`. `--list`, `--query`, `--run-id`, `--check`,
-`--dmenu`, `--run`, `--windows` and `--switcher` cannot combine. `--check` refuses a bad config
+`--dmenu`, `--run`, `--windows`, `--switcher`, `--looks` and
+`--looks-msg` cannot combine. `--looks` takes `--font` and `--config`;
+`--looks-msg` takes neither. `--check` refuses a bad config
 file with exit 1, except a bad value in `[effects]`: that prints on
 stderr and exits 0, as the panel ignores it. TEXT is the next
 argument after `--query`, whatever it holds. Anything else is a loud
@@ -290,6 +294,12 @@ prefix never launches.
 The `Exec` target vanished between the index and the launch, or the
 activation was refused and no `Exec` fallback exists. The object's
 `error` names the step; the index note on stderr names the file.
+
+## Look picker
+
+`--looks` opens the look and wallpaper picker and `--looks-msg REQUEST`
+drives the open one. Both are covered on [The look picker](./looks.md):
+the keys, what a preview writes, and every request and reply.
 
 ## Troubleshooting
 

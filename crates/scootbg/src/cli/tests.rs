@@ -1375,10 +1375,46 @@ fn no_animate_with_workspace_stills_the_mapped_image() {
 }
 
 #[test]
+fn sample_image_takes_a_max_edge_of_1_to_1024() {
+    assert_eq!(
+        args(&["sample-image", "wall.jpg", "--max", "512"]),
+        Ok(Command::SampleImage {
+            path: PathBuf::from("wall.jpg"),
+            max: 512,
+        })
+    );
+    assert_eq!(
+        args(&["sample-image", "--max", "1024", "wall.jpg"]),
+        Ok(Command::SampleImage {
+            path: PathBuf::from("wall.jpg"),
+            max: 1024,
+        })
+    );
+    for bad in ["0", "1025", "-1", "big", ""] {
+        assert!(
+            args(&["sample-image", "wall.jpg", "--max", bad]).is_err(),
+            "--max {bad} refuses"
+        );
+    }
+    assert!(args(&["sample-image", "wall.jpg", "--max"]).is_err());
+    assert!(matches!(
+        args(&["sample-image", "wall.jpg", "--max=300"]),
+        Ok(Command::SampleImage { max: 300, .. })
+    ));
+    assert!(args(&["sample-image", "wall.jpg", "--max="]).is_err());
+    assert!(args(&["sample-image", "wall.jpg", "--max=0"]).is_err());
+    // `check-image` takes no `--max`: a second path.
+    assert!(args(&["check-image", "wall.jpg", "--max", "512"]).is_err());
+}
+
+#[test]
 fn sample_image_takes_one_path() {
     assert_eq!(
         args(&["sample-image", "wall.jpg"]),
-        Ok(Command::SampleImage(PathBuf::from("wall.jpg")))
+        Ok(Command::SampleImage {
+            path: PathBuf::from("wall.jpg"),
+            max: crate::sample::MAX_SIDE,
+        })
     );
     assert_eq!(
         args(&["sample-image"]),
@@ -1407,7 +1443,10 @@ fn an_image_path_is_kept_exactly_whatever_its_encoding() {
     for (word, want) in [
         (
             "sample-image",
-            Command::SampleImage(PathBuf::from(raw.clone())),
+            Command::SampleImage {
+                path: PathBuf::from(raw.clone()),
+                max: crate::sample::MAX_SIDE,
+            },
         ),
         (
             "check-image",

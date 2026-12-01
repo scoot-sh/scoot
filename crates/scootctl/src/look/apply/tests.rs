@@ -136,9 +136,11 @@ fn options() -> ApplyOptions {
         trust: false,
         no_helix: false,
         no_btop: false,
+        no_leaves: false,
         from_compositor: false,
         preview: false,
         only_if_generation: None,
+        wallpaper: Default::default(),
         nix_claims: Vec::new(),
         stylix_targets: Vec::new(),
     }
@@ -6388,3 +6390,5 @@ fn a_washed_out_translucent_bar_refuses_a_shipped_look_and_warns_every_other() {
         }
     }
 }
+
+mod wallpaper_tests;

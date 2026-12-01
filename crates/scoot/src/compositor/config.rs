@@ -5766,9 +5766,9 @@ mod tests {
             );
             binds += 1;
         }
-        // "All 50 of them" (see site/src/content/docs/scoot/keybindings.md): a dropped default
+        // "All 51 of them" (see site/src/content/docs/scoot/keybindings.md): a dropped default
         // bind must fail loudly here, not just shrink the file.
-        assert_eq!(binds, 50, "a default bind was added or lost");
+        assert_eq!(binds, 51, "a default bind was added or lost");
     }
 
     /// Commented scalar values are pinned to their live defaults, not just

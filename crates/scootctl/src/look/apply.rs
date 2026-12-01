@@ -77,6 +77,9 @@ pub struct ApplyOptions {
     pub no_helix: bool,
     /// Skip the btop signal (`--no-btop`): the leaf still renders.
     pub no_btop: bool,
+    /// Skip the daemon leaves' reloads and the user targets' reload
+    /// commands (`--no-leaves`): a live preview's apply.
+    pub no_leaves: bool,
     /// This apply was spawned by the compositor for an IPC `look_apply`
     /// (`--from-compositor`): recorded as the choice's provenance, so
     /// `current` tells a local swap from a remote one. Changes nothing
@@ -100,6 +103,8 @@ pub struct ApplyOptions {
     /// `look-stylix-targets` file beside the declared default): the
     /// reply names those instead of pretending the look reached them.
     pub stylix_targets: Vec<String>,
+    /// `--wallpaper LOOK|own`: which look's wallpaper to wear.
+    pub wallpaper: WallpaperChoice,
 }
 
 /// What one `apply` did.
@@ -127,6 +132,8 @@ pub struct ApplyReport {
     /// The pending preview this swap armed (`apply --for`), if any: what
     /// the detached reverter restores, and the generation it reverts from.
     pub preview: Option<Preview>,
+    /// The look whose wallpaper the applied look wears (`None`: its own).
+    pub wallpaper: Option<String>,
 }
 
 /// Why an `apply` did not swap: the refusal, and what the rollback did.
@@ -1620,9 +1627,60 @@ pub(crate) fn check_inputs(
     // matched it by name: foot looks the family up itself, so neither a
     // fallback nor a look's own `[fonts.files]` file counts.
     let mono_installed = mono_by_name;
-    // Wallpaper: an image resolves inside the look directory that names
-    // it (the unit is inherited whole, so that directory is the chain's
-    // last entry with a `[wallpaper]` table); a color needs no path.
+    let wallpaper_abs = resolve_wallpaper(chain, checks, validation, &mut details);
+    if !validation.errors.is_empty() {
+        return Err(validation
+            .errors
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "invalid look".to_owned()));
+    }
+    // Foot's fragment shape follows the installed foot: the themed
+    // fragment (`initial-color-theme`, `[colors-dark]`/`[colors-light]`)
+    // needs foot 1.26+, so an older foot renders the legacy `[colors]`
+    // fragment instead, with a note naming the key and the floor — the
+    // same "notes, never errors" rule absent apps get. An unparseable
+    // version renders modern: the `--check-config` refusal downgrades
+    // instead of the version string refusing the look.
+    let mut foot_legacy = false;
+    if let Some(version) = checks.foot_version()
+        && foot_needs_legacy(Some(&version))
+    {
+        foot_legacy = true;
+        validation.notes.push(format!(
+            "foot {version} predates the themed fragment (needs 1.26 for initial-color-theme and [colors-dark]/[colors-light]): rendered the legacy [colors] fragment"
+        ));
+    }
+    // The bar's UI font and the wallpaper feed the cache key through
+    // their resolved paths and mtimes (see `cache_key`), so a font
+    // package update re-renders instead of leaving the bar pointing at a
+    // vanished file.
+    Ok(Inputs {
+        inputs: RenderInputs {
+            wallpaper_from: None,
+            wallpaper_abs,
+            ui_font_file,
+            bar_popup: true,
+            bar_drop_sections: Vec::new(),
+            omit_cursor: false,
+            foot_legacy,
+            mono_installed,
+        },
+        details,
+    })
+}
+
+/// The wallpaper image of `chain` resolved to an absolute path: inside the
+/// look directory that names it (the unit is inherited whole, so that
+/// directory is the chain's last entry with a `[wallpaper]` table), or a
+/// URL wallpaper from the download cache. `None` for a color wallpaper or
+/// none at all; a refusal lands in `validation.errors`.
+fn resolve_wallpaper(
+    chain: &[ChainEntry],
+    checks: &dyn Checks,
+    validation: &mut Validation,
+    details: &mut Vec<String>,
+) -> Option<String> {
     let mut wallpaper_abs: Option<String> = None;
     if let Some((dir, image, sha256)) = wallpaper_image(chain) {
         if image.starts_with("https://") {
@@ -1666,45 +1724,94 @@ pub(crate) fn check_inputs(
             }
         }
     }
-    if !validation.errors.is_empty() {
-        return Err(validation
-            .errors
-            .first()
-            .cloned()
-            .unwrap_or_else(|| "invalid look".to_owned()));
+    wallpaper_abs
+}
+
+/// What `apply --wallpaper` asked for.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum WallpaperChoice {
+    /// No flag: re-applying the recorded look keeps the wallpaper it
+    /// wears; any other look starts on its own.
+    #[default]
+    Keep,
+    /// `--wallpaper own`: the look's own wallpaper.
+    Own,
+    /// `--wallpaper LOOK`: that catalog look's wallpaper.
+    Look(String),
+}
+
+/// The look whose wallpaper a swap to `name` wears (`None`: its own): an
+/// explicit choice, else the record's when `name` is the recorded look.
+/// Naming the look itself is its own.
+pub(crate) fn wallpaper_to_wear(
+    name: &str,
+    choice: &WallpaperChoice,
+    previous: Option<&Record>,
+) -> Option<String> {
+    match choice {
+        WallpaperChoice::Own => None,
+        WallpaperChoice::Look(from) if from == name => None,
+        WallpaperChoice::Look(from) => Some(from.clone()),
+        WallpaperChoice::Keep => previous
+            .filter(|record| record.name == name)
+            .and_then(|record| record.wallpaper.clone())
+            .filter(|from| from != name),
     }
-    // Foot's fragment shape follows the installed foot: the themed
-    // fragment (`initial-color-theme`, `[colors-dark]`/`[colors-light]`)
-    // needs foot 1.26+, so an older foot renders the legacy `[colors]`
-    // fragment instead, with a note naming the key and the floor — the
-    // same "notes, never errors" rule absent apps get. An unparseable
-    // version renders modern: the `--check-config` refusal downgrades
-    // instead of the version string refusing the look.
-    let mut foot_legacy = false;
-    if let Some(version) = checks.foot_version()
-        && foot_needs_legacy(Some(&version))
-    {
-        foot_legacy = true;
-        validation.notes.push(format!(
-            "foot {version} predates the themed fragment (needs 1.26 for initial-color-theme and [colors-dark]/[colors-light]): rendered the legacy [colors] fragment"
-        ));
+}
+
+/// Puts `from`'s wallpaper on `merged`: its image, color, mode, fill and
+/// pin replace the look's own, the look keeps its own transition (its
+/// motion is part of the look, the picture is what changes), and the image
+/// resolves and is checked exactly as for `from` itself. The render inputs
+/// carry `from` and a hash of its sources, so the cache never hands this
+/// render out for the look's own. Refuses a look not in the catalog and a
+/// look with no wallpaper at all.
+pub(crate) fn wear_wallpaper(
+    catalog: &Catalog,
+    from: &str,
+    merged: &mut scoot_look::ResolvedLook,
+    inputs: &mut Inputs,
+    checks: &dyn Checks,
+) -> Result<(), String> {
+    if !is_name(from) {
+        return Err(format!("`{from}` is not a look name ([a-z0-9-]{{1,32}})"));
     }
-    // The bar's UI font and the wallpaper feed the cache key through
-    // their resolved paths and mtimes (see `cache_key`), so a font
-    // package update re-renders instead of leaving the bar pointing at a
-    // vanished file.
-    Ok(Inputs {
-        inputs: RenderInputs {
-            wallpaper_abs,
-            ui_font_file,
-            bar_popup: true,
-            bar_drop_sections: Vec::new(),
-            omit_cursor: false,
-            foot_legacy,
-            mono_installed,
-        },
-        details,
-    })
+    let from = catalog.migrate(from).unwrap_or(from);
+    if catalog.find(from).is_none() {
+        return Err(format!("--wallpaper: {}", unknown_look(from, catalog)));
+    }
+    let chain = collect_chain(catalog, from).map_err(|error| format!("--wallpaper: {error}"))?;
+    let worn = scoot_look::resolve(&catalog.sources(), from)
+        .map_err(|error| format!("--wallpaper: cannot resolve `{from}`: {error}"))?;
+    let Some(mut unit) = worn.wallpaper else {
+        return Err(format!("--wallpaper: `{from}` has no wallpaper to wear"));
+    };
+    let mut validation = Validation::default();
+    let abs = resolve_wallpaper(&chain, checks, &mut validation, &mut inputs.details);
+    if let Some(error) = validation.errors.first() {
+        return Err(format!("--wallpaper `{from}`: {error}"));
+    }
+    if unit.image.is_some() && abs.is_none() && validation.notes.is_empty() {
+        return Err(format!("--wallpaper: `{from}`'s wallpaper did not resolve"));
+    }
+    inputs.details.extend(validation.notes);
+    unit.transition = merged
+        .wallpaper
+        .as_ref()
+        .and_then(|own| own.transition)
+        .or(unit.transition);
+    merged.wallpaper = Some(unit);
+    let mut bytes = Vec::new();
+    for link in &chain {
+        bytes.extend_from_slice(link.entry.name.as_bytes());
+        bytes.push(0);
+        bytes.extend_from_slice(&link.bytes);
+        bytes.push(0);
+    }
+    inputs.inputs.wallpaper_abs = abs;
+    inputs.inputs.wallpaper_from = Some(format!("{from}:{}", source_hash(&bytes)));
+    inputs.details.push(format!("wallpaper worn from `{from}`"));
+    Ok(())
 }
 
 /// The `[fonts.files]` entry for `key` from the chain's last look that
@@ -2035,6 +2142,14 @@ fn cache_key(
         inputs.ui_font_file.as_deref().unwrap_or(""),
     ] {
         buffer.extend_from_slice(value.as_bytes());
+        buffer.push(0);
+    }
+    // A worn wallpaper keys apart from the look's own render. Only when
+    // set: an own-wallpaper render keys exactly as before, so no cached
+    // render goes stale with this.
+    if let Some(from) = &inputs.wallpaper_from {
+        buffer.extend_from_slice(b"wallpaper-from\0");
+        buffer.extend_from_slice(from.as_bytes());
         buffer.push(0);
     }
     buffer.push(if inputs.bar_popup { 1 } else { 0 });
@@ -2841,6 +2956,9 @@ pub(crate) struct SwapRequest {
     pub no_helix: bool,
     /// Skip the btop signal (`--no-btop`).
     pub no_btop: bool,
+    /// Skip the daemon leaves' reloads and the user targets' reload
+    /// commands (`--no-leaves`): a live preview's apply.
+    pub no_leaves: bool,
     /// dconf key paths home-manager owns: left alone however they read.
     pub nix_claims: Vec<String>,
     /// Apps whose Stylix target owns its path: the reply names those
@@ -2850,6 +2968,9 @@ pub(crate) struct SwapRequest {
     /// opt-outs, honored by `sync`; `apply` never skips: a manual
     /// choice themes everything until the next managed sync).
     pub target_skips: TargetSkips,
+    /// The look whose wallpaper the swapped-in look wears (`None`: its
+    /// own), recorded as [`Record::wallpaper`].
+    pub wallpaper: Option<String>,
 }
 
 /// Records, repoints and reloads one swap: the design's section 4.5 steps
@@ -2906,6 +3027,7 @@ pub(crate) fn complete_swap(
             .as_ref()
             .map(|record| record.dconf_adopted.clone())
             .unwrap_or_default(),
+        wallpaper: swap.wallpaper.clone(),
     };
     match &swap.target {
         SwapTarget::Point(_) => {
@@ -2990,7 +3112,7 @@ pub(crate) fn complete_swap(
             // step: each app's own reload signal for the swapped look.
             // A private state runs none of them (they would reach the
             // user's real session, not the test's).
-            if let Some(merged) = merged {
+            if let Some(merged) = merged.filter(|_| !swap.no_leaves) {
                 let leaf_report = super::leaves::apply_leaves(state_dir, merged, leaves);
                 report.reloaded.extend(leaf_report.reloaded);
                 report.notes.extend(leaf_report.notes);
@@ -3017,7 +3139,7 @@ pub(crate) fn complete_swap(
             // through a shell. A missing app is a note, and a failing
             // reload never undoes the swap (the render already refused
             // before anything was recorded, like a refused reload does).
-            if merged.is_some() {
+            if merged.is_some() && !swap.no_leaves {
                 run_configured_target_reloads(config, report);
             }
             // Shadowed keys: the compositor's reply when it reloaded; else
@@ -3077,6 +3199,7 @@ pub(crate) fn complete_swap(
     keep.extend(live.iter().cloned());
     prune_cache(cache, &keep, &mut report.notes);
     report.name = swap.name.clone();
+    report.wallpaper = swap.wallpaper.clone();
     report.rendered = match &swap.target {
         SwapTarget::Point(_) => failed.rendered.clone(),
         SwapTarget::Remove => String::new(),
@@ -3341,7 +3464,7 @@ pub fn apply_with_live(
         .ok_or_else(|| refuse(unknown_look(name, catalog)))?;
     let chain = collect_chain(catalog, name).map_err(refuse)?;
     report.notes.extend(retired_base_notes(&chain, catalog));
-    let merged = resolve(&catalog.sources(), name)
+    let mut merged = resolve(&catalog.sources(), name)
         .map_err(|error| refuse(format!("cannot resolve `{name}`: {error}")))?;
     let contrast = check_contrast(&merged, entry.origin);
     let mut contrast_errors = Vec::new();
@@ -3384,6 +3507,12 @@ pub fn apply_with_live(
             return Err(refuse(format!("cannot apply `{name}`: {detail}")));
         }
     };
+    let mut inputs = inputs;
+    let wears = wallpaper_to_wear(name, &options.wallpaper, previous.as_ref());
+    if let Some(from) = &wears {
+        wear_wallpaper(catalog, from, &mut merged, &mut inputs, checks)
+            .map_err(|error| refuse(format!("cannot apply `{name}`: {error}")))?;
+    }
     report.notes.extend(validation.notes);
     let mut render_inputs = inputs.inputs;
     let details = inputs.details;
@@ -3504,6 +3633,7 @@ pub fn apply_with_live(
             .as_ref()
             .map(|record| record.dconf_adopted.clone())
             .unwrap_or_default(),
+        wallpaper: wears.clone(),
     };
     write_record(state_dir, &record)
         .map_err(|error| refuse(format!("cannot record the choice: {error}")))?;
@@ -3711,9 +3841,13 @@ pub fn apply_with_live(
     // A missing binary or a daemon that is not running is a note, and a
     // private state runs none of them (they would reach the user's real
     // session, not the test's).
-    let leaf_report = super::leaves::apply_leaves(state_dir, &merged, leaves);
-    report.reloaded.extend(leaf_report.reloaded);
-    report.notes.extend(leaf_report.notes);
+    // A live preview (`--no-leaves`) skips them, and the targets' reloads
+    // below: the picker's Enter runs the full apply.
+    if !options.no_leaves {
+        let leaf_report = super::leaves::apply_leaves(state_dir, &merged, leaves);
+        report.reloaded.extend(leaf_report.reloaded);
+        report.notes.extend(leaf_report.notes);
+    }
     // The terminal leaves are best-effort too: `SIGUSR1` to the user's
     // own `hx` and `SIGUSR2` to their `btop` (each opt-out, so an editor
     // mid-flow can sit a swap out), the starship next-prompt note and
@@ -3735,7 +3869,9 @@ pub fn apply_with_live(
     // A missing app is a note, and a failing reload never undoes the
     // swap (the render already refused before anything was recorded,
     // like a refused reload does).
-    run_configured_target_reloads(config, &mut report);
+    if !options.no_leaves {
+        run_configured_target_reloads(config, &mut report);
+    }
     // Shadowed keys: the compositor's reply when it reloaded; else the
     // files, read directly.
     report.notes.extend(foot_notes(&merged, state_dir, config));
@@ -3764,6 +3900,7 @@ pub fn apply_with_live(
     if options.preview {
         let planned = Preview {
             revert_to: previous.as_ref().map(|prior| prior.name.clone()),
+            revert_wallpaper: previous.as_ref().and_then(|prior| prior.wallpaper.clone()),
             from_generation: generation,
         };
         if let Err(error) = write_preview(state_dir, &planned) {
@@ -3795,6 +3932,7 @@ pub fn apply_with_live(
         clear_preview(state_dir);
     }
     report.name = name.to_owned();
+    report.wallpaper = wears;
     report.rendered = record.rendered.clone();
     report.generation = generation;
     Ok(report)
@@ -3828,6 +3966,7 @@ pub(crate) fn rollback(
                 dconf_wrote: previous.dconf_wrote.clone(),
                 dconf_orig: previous.dconf_orig.clone(),
                 dconf_adopted: previous.dconf_adopted.clone(),
+                wallpaper: previous.wallpaper.clone(),
             };
             if let Err(error) = write_record(state_dir, &restored) {
                 failure

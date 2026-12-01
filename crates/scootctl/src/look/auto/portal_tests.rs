@@ -559,6 +559,7 @@ impl<'a> World<'a> {
             dconf_wrote: BTreeMap::new(),
             dconf_orig: BTreeMap::new(),
             dconf_adopted: BTreeMap::new(),
+            wallpaper: None,
         });
         record.name = name.to_owned();
         record.generation += 1;

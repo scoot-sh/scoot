@@ -596,6 +596,7 @@ export const NATIVE_EFFECTS = [
   "A photo in place of the look's wallpaper (scootbg set PHOTO --mode fill; the lab's Photo control and lab.setPhoto)",
   "Wallpaper transitions along an arrival field (scootbg transition/field.rs, transition/field.ts): bloom from the look's subject (`position`) or the picture's brightest region, its front following the light; curtain from an edge; dawn and dusk led by the picture's light; feathered wipe and grow; a glow of the look's accent in the soft front. One field per change from the picture's light (one byte per 8 px cell, made on scootbg's worker), then per frame only the tiles the front crossed",
   "The window switcher (scoot's Alt+Tab, drawn by scootlaunch --switcher; tokens/switcher.ts twins switcher/model.rs and paint.rs): the launcher's panel chrome centered on the output, 136 px cards most recent first with the previous window selected, the app's letter tile, the title cut with an ellipsis, the workspace number and one bar per column with the window's own lit in its app color; the selected card lifted 20/255 toward the ink, washed in its app's color and ringed 2 px in the window's own focus-ring color",
+  "The look and wallpaper picker (scootlaunch --looks, src/scene/picker/): columns at geometry.rs's sizes, the launcher's surface tinted to inks.rs's legible opacity over the blurred lock picture, mini desktops in each look's palette, a 150 ms debounced live preview, Esc restoring look and wallpaper",
 ] as const
 
 /**
@@ -735,5 +736,17 @@ export const LAB_APPROXIMATIONS = [
   {
     id: "transition-half-size-play",
     what: "A playing transition is blended at half size and scaled up (a frozen frame, lab.transition with t, is full size); scootbg draws every frame at the output's size.",
+  },
+  {
+    id: "picker-backdrop",
+    what: "The picker's backdrop is the wallpaper under a CSS blur; scootlaunch upscales scootbg's pre-blurred lock picture (a blur made once per wallpaper change, by a different kernel) and draws the plain surface fill, opaque, until that picture exists. Where it exists, both sit under the same tint, which the 4.5:1 rule sizes against the worst pixel of the sharp wallpaper, so the text holds either way; the blur's grain differs.",
+  },
+  {
+    id: "picker-thumbnails",
+    what: "A picker thumbnail's wallpaper is the browser's CSS cover scale of the full image; scootlaunch crops and scales a scootbg sample-image (at most 1024 px on a side) bilinearly. Fine detail and edges can differ by a few levels; the mini desktop over it is drawn with the same rectangles and colors.",
+  },
+  {
+    id: "picker-text-wrap",
+    what: "A picker description wraps by the browser's text measure; scootlaunch measures with scootui's rasterizer, whose Inter advances run slightly wider, so a line can break one word earlier and a second line end in an ellipsis where the lab's fits (afterglow's at 1920 px). Both cap the description at two lines and use the same font, size and inks.",
   },
 ] as const

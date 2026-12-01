@@ -33,6 +33,12 @@ pub const BAR_RADIUS_LIMIT: i64 = 14;
 /// network to find them.
 #[derive(Debug, Clone, Default)]
 pub struct RenderInputs {
+    /// The look whose `[wallpaper]` unit this render wears instead of its
+    /// own (`apply --wallpaper LOOK`), with a hash of that look's sources
+    /// (`NAME:HASH`): the tool swaps the unit into the resolved look
+    /// before rendering, and the cache key carries this so the two
+    /// renders of one look never share a directory. `None`: its own.
+    pub wallpaper_from: Option<String>,
     /// Absolute path of the wallpaper image. Required when the look names an
     /// image wallpaper; unused for a color wallpaper.
     pub wallpaper_abs: Option<String>,

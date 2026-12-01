@@ -29,6 +29,8 @@ fn list_alone_parses() {
             run: false,
             windows: false,
             switcher: false,
+            looks: false,
+            looks_msg: None,
             prompt: None,
             prompt_only: None,
             password: false,
@@ -641,4 +643,39 @@ fn switcher_is_a_command_of_its_own() {
     let args = parse_args(&argv(&["scootlaunch", "--switcher", "--font", "/x.ttf"]))
         .expect("a panel option");
     assert_eq!(args.font.as_deref(), Some("/x.ttf"));
+}
+
+#[test]
+fn looks_and_looks_msg_are_commands() {
+    let args = parse_args(&argv(&["scootlaunch", "--looks"])).unwrap();
+    assert!(args.looks);
+    let args = parse_args(&argv(&["scootlaunch", "--looks-msg", "focus linen"])).unwrap();
+    assert_eq!(args.looks_msg.as_deref(), Some("focus linen"));
+    let args = parse_args(&argv(&["scootlaunch", "--looks-msg=state"])).unwrap();
+    assert_eq!(args.looks_msg.as_deref(), Some("state"));
+    for bad in [
+        &["scootlaunch", "--looks", "--list"][..],
+        &["scootlaunch", "--looks", "--looks-msg", "state"][..],
+        &["scootlaunch", "--looks-msg"][..],
+        &["scootlaunch", "--looks=1"][..],
+        &["scootlaunch", "--looks", "--background-color", "000000ff"][..],
+        &["scootlaunch", "--looks-msg", "state", "--font", "x.ttf"][..],
+    ] {
+        assert!(parse_args(&argv(bad)).is_err(), "{bad:?}");
+    }
+    // The picker takes the panel's font and config.
+    assert!(parse_args(&argv(&["scootlaunch", "--looks", "--font", "x.ttf"])).is_ok());
+    // The picker and the switcher are two commands; the picker's
+    // `--looks-msg` exclusions leave the switcher's panel options alone.
+    for pair in [["--looks", "--switcher"], ["--looks-msg=state", "--switcher"]] {
+        assert_eq!(
+            parse_args(&argv(&["scootlaunch", pair[0], pair[1]])),
+            Err(Error::ConflictingCommands)
+        );
+    }
+    for option in [&["--font", "x.ttf"][..], &["--config", "c.toml"][..], &["--lenient"][..]] {
+        let mut line = vec!["scootlaunch", "--switcher"];
+        line.extend_from_slice(option);
+        assert!(parse_args(&argv(&line)).is_ok(), "{line:?}");
+    }
 }

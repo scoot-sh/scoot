@@ -96,6 +96,7 @@ fn record(toolkit: Option<bool>, wrote: &[(&str, &str)], orig: &[(&str, &str)]) 
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect(),
         dconf_adopted: BTreeMap::new(),
+        wallpaper: None,
     }
 }
 

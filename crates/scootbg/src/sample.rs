@@ -24,6 +24,10 @@ mod tests;
 /// milliseconds whatever the source.
 pub const MAX_SIDE: u32 = 256;
 
+/// The largest `--max` accepted: a thumbnail of a 4K output's picker
+/// column, with room, and still a bounded write (3 MiB at 1024 × 1024).
+pub const MAX_MAX_SIDE: u32 = 1024;
+
 /// The size an image of `width` × `height` is sampled at: unchanged when
 /// its long edge fits `max`, else scaled so the long edge is `max` and the
 /// short one keeps the aspect (rounded, at least 1).
@@ -102,10 +106,11 @@ pub fn ppm(width: u32, height: u32, rgb: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The pixel map `sample-image` prints for the image at `path`.
-pub fn sample(path: &Path) -> Result<Vec<u8>, String> {
+/// The pixel map `sample-image` prints for the image at `path`, at most
+/// `max` pixels on its long edge.
+pub fn sample(path: &Path, max: u32) -> Result<Vec<u8>, String> {
     let (_, decoded) = checked_decode(path)?;
-    let (width, height, rgb) = downsample(&decoded, MAX_SIDE);
+    let (width, height, rgb) = downsample(&decoded, max.clamp(1, MAX_MAX_SIDE));
     if width == 0 || height == 0 {
         return Err(format!("{}: the image has no pixels", path.display()));
     }

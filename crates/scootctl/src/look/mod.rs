@@ -97,15 +97,19 @@ pub enum Command {
         trust: bool,
         no_helix: bool,
         no_btop: bool,
+        no_leaves: bool,
         from_compositor: bool,
         for_secs: Option<u64>,
         keep: bool,
         only_if_generation: Option<u64>,
+        /// `--wallpaper LOOK|own`: wear that look's wallpaper (`own`: the
+        /// look's own); absent keeps what the recorded look wears.
+        wallpaper: Option<String>,
     },
     /// The next, previous or a random catalog look, in search order.
     Cycle { step: CycleStep },
-    /// Choose a look through fuzzel's dmenu and apply it: the keyboard
-    /// picker until scootlaunch lands. A cancel applies nothing.
+    /// Choose a look in scootlaunch's picker (fuzzel's dmenu without
+    /// scootlaunch) and apply it. A cancel applies nothing.
     Pick,
     /// The detached `--for` reverter (hidden: spawned by `apply --for`,
     /// never typed). Sleeps out the delay, then reverts only while the
@@ -210,7 +214,7 @@ pub const LOOK_USAGE: &str = "\
     look show NAME [--json]
     look validate DIR|NAME [--origin shipped|declared|user|installed] [--trust] [--json]
     look build DIR|NAME --out DIR [--origin shipped|declared|user|installed] [--trust] [--json]
-    look apply [NAME] [--for SECONDS] [--keep] [--no-toolkit] [--trust] [--no-helix] [--no-btop] [--from-compositor] [--only-if-generation N] [--json]
+    look apply [NAME] [--wallpaper LOOK|own] [--for SECONDS] [--keep] [--no-toolkit] [--trust] [--no-helix] [--no-btop] [--no-leaves] [--from-compositor] [--only-if-generation N] [--json]
     look next|prev|random [--json]
     look pick [--json]
     look sync [--no-toolkit] [--json]
@@ -436,6 +440,11 @@ COMMANDS:
                 best-effort; starship follows on the next prompt),
                 rolling back on a refusal. NAME is required, except for
                 bare `apply --keep`, which keeps the previewed look.
+                --wallpaper LOOK wears that catalog look's wallpaper
+                instead of NAME's own (`own` goes back to its own; NAME
+                keeps its own transition); the choice is recorded with
+                NAME, so applying NAME again keeps it and any other look
+                starts on its own
                 --no-toolkit skips the toolkit step (dconf keys and
                 toolkit files, including the color-scheme write) for this
                 apply (the first apply with no record adopts each key
@@ -443,6 +452,10 @@ COMMANDS:
                 Helix, btop, starship and Neovim leaves (printing them first)
                 instead of dropping them; --no-helix and --no-btop skip
                 that app's signal for this apply (the leaf still renders);
+                --no-leaves skips the daemons' reloads (mako, scootnotify,
+                fcitx5, the OSD and night-light units) and the look
+                targets' reload commands, as a live preview does (the
+                files still render);
                 --from-compositor marks the choice as compositor-driven
                 (internal: the compositor's own IPC child passes it;
                 `current` shows it); --for SECONDS previews the look and
@@ -459,10 +472,12 @@ COMMANDS:
     next        the next catalog look after the active one, wrapping
     prev        the previous catalog look before the active one, wrapping
     random      a random catalog look other than the active one
-    pick        choose a look through fuzzel's dmenu and apply it (until
-                scootlaunch lands): needs a live Wayland display and
-                `fuzzel` on PATH (a stale display with no socket refuses
-                like none at all); a cancel applies nothing
+    pick        choose a look and its wallpaper in scootlaunch's look
+                picker (live preview, Enter keeps, Esc restores), or,
+                without scootlaunch on PATH, through
+                fuzzel's dmenu: needs a live Wayland display (a stale
+                display with no socket refuses like none at all); a cancel
+                applies nothing
     sync        the home-manager rule: start on the declared default with
                 no state, switch when it changed, fall back when the live
                 choice left the catalog, else keep the live choice and
@@ -781,13 +796,30 @@ fn parse_apply(positionals: &[String]) -> Result<Command, Error> {
     let mut trust = false;
     let mut no_helix = false;
     let mut no_btop = false;
+    let mut no_leaves = false;
     let mut from_compositor = false;
     let mut for_secs: Option<u64> = None;
     let mut keep = false;
     let mut only_if_generation: Option<u64> = None;
+    let mut wallpaper: Option<String> = None;
     let mut words = positionals.iter().peekable();
     while let Some(word) = words.next() {
-        if word == "--no-toolkit" {
+        if word == "--wallpaper" || word.starts_with("--wallpaper=") {
+            let value = match word.strip_prefix("--wallpaper=") {
+                Some(value) => value.to_owned(),
+                None => words
+                    .next()
+                    .ok_or(Error::Missing("a look name or `own` after --wallpaper"))?
+                    .clone(),
+            };
+            if value.is_empty() {
+                return Err(Error::Missing("a look name or `own` after --wallpaper"));
+            }
+            if value != "own" {
+                check_name(&value)?;
+            }
+            wallpaper = Some(value);
+        } else if word == "--no-toolkit" {
             no_toolkit = true;
         } else if word == "--trust" {
             trust = true;
@@ -795,6 +827,8 @@ fn parse_apply(positionals: &[String]) -> Result<Command, Error> {
             no_helix = true;
         } else if word == "--no-btop" {
             no_btop = true;
+        } else if word == "--no-leaves" {
+            no_leaves = true;
         } else if word == "--from-compositor" {
             from_compositor = true;
         } else if word == "--keep" {
@@ -837,6 +871,12 @@ fn parse_apply(positionals: &[String]) -> Result<Command, Error> {
         });
     }
     let Some(name) = name else {
+        if keep && wallpaper.is_some() {
+            return Err(Error::Invalid {
+                what: "--wallpaper with a bare --keep",
+                value: "name the look to wear it with".to_owned(),
+            });
+        }
         if keep {
             return Ok(Command::Apply {
                 name: None,
@@ -844,10 +884,12 @@ fn parse_apply(positionals: &[String]) -> Result<Command, Error> {
                 trust,
                 no_helix,
                 no_btop,
+                no_leaves,
                 from_compositor,
                 for_secs: None,
                 keep: true,
                 only_if_generation,
+                wallpaper: None,
             });
         }
         return Err(Error::Missing("a look name"));
@@ -859,10 +901,12 @@ fn parse_apply(positionals: &[String]) -> Result<Command, Error> {
         trust,
         no_helix,
         no_btop,
+        no_leaves,
         from_compositor,
         for_secs,
         keep,
         only_if_generation,
+        wallpaper,
     })
 }
 
@@ -1365,17 +1409,21 @@ pub fn run(look: &Look) -> Result<(), String> {
             trust,
             no_helix,
             no_btop,
+            no_leaves,
             from_compositor,
             for_secs,
             keep,
             only_if_generation,
+            wallpaper,
         } => run_apply(
             look,
             name.as_deref(),
+            wallpaper.as_deref(),
             *no_toolkit,
             *trust,
             *no_helix,
             *no_btop,
+            *no_leaves,
             *from_compositor,
             *for_secs,
             *keep,
@@ -1584,6 +1632,7 @@ fn run_current(look: &Look) -> Result<(), String> {
                     "generation": record.generation,
                     "chosen_by": record.chosen_by,
                     "toolkit": record.toolkit.unwrap_or(true),
+                    "wallpaper": record.wallpaper,
                 })),
                 "link": link_target,
                 "consistent": consistent,
@@ -1601,6 +1650,10 @@ fn run_current(look: &Look) -> Result<(), String> {
                     record.name, record.generation
                 ))
                 .map_err(|error| error.to_string())?;
+                if let Some(from) = &record.wallpaper {
+                    output::print_line(&format!("wallpaper: {from}'s"))
+                        .map_err(|error| error.to_string())?;
+                }
                 output::print_line(&format!("rendered: {}", record.rendered))
                     .map_err(|error| error.to_string())?;
             }
@@ -1941,10 +1994,12 @@ fn run_build(
 fn run_apply(
     look: &Look,
     name: Option<&str>,
+    wallpaper: Option<&str>,
     no_toolkit: bool,
     trust: bool,
     no_helix: bool,
     no_btop: bool,
+    no_leaves: bool,
     from_compositor: bool,
     for_secs: Option<u64>,
     keep: bool,
@@ -1964,9 +2019,15 @@ fn run_apply(
         trust,
         no_helix,
         no_btop,
+        no_leaves,
         from_compositor,
         preview: for_secs.is_some(),
         only_if_generation,
+        wallpaper: match wallpaper {
+            None => apply::WallpaperChoice::Keep,
+            Some("own") => apply::WallpaperChoice::Own,
+            Some(from) => apply::WallpaperChoice::Look(from.to_owned()),
+        },
         nix_claims: sync::read_nix_claims(),
         stylix_targets: sync::read_stylix_targets(),
     };
@@ -2020,9 +2081,11 @@ fn run_cycle(look: &Look, step: CycleStep) -> Result<(), String> {
         trust: false,
         no_helix: false,
         no_btop: false,
+        no_leaves: false,
         from_compositor: false,
         preview: false,
         only_if_generation: None,
+        wallpaper: Default::default(),
         nix_claims: sync::read_nix_claims(),
         stylix_targets: sync::read_stylix_targets(),
     };
@@ -2164,6 +2227,12 @@ fn print_cycle_report(
 /// live socket, a missing or broken fuzzel, and the apply's own refusal
 /// all fail loudly.
 fn run_pick(look: &Look) -> Result<(), String> {
+    // scootlaunch's look picker first: it previews live and applies the
+    // choice itself (it runs `scoot look apply`). Fuzzel is the fallback
+    // where scootlaunch is not installed.
+    if let Some(launcher) = pick::find_on_path(pick::SCOOTLAUNCH) {
+        return run_pick_scootlaunch(look, &launcher);
+    }
     // Fuzzel is Wayland-only: without a live display it cannot choose, and
     // its empty failure looks exactly like a cancel — refuse loudly instead
     // of exiting success having applied nothing. The probe dials the socket
@@ -2204,13 +2273,83 @@ fn run_pick(look: &Look) -> Result<(), String> {
         trust: false,
         no_helix: false,
         no_btop: false,
+        no_leaves: false,
         from_compositor: false,
         preview: false,
         only_if_generation: None,
+        wallpaper: Default::default(),
         nix_claims: sync::read_nix_claims(),
         stylix_targets: sync::read_stylix_targets(),
     };
     apply_and_print(look, &choice, &options, None).map(|_| ())
+}
+
+/// `look pick` through `scootlaunch --looks`: waits for the picker and
+/// relays its outcome (its one JSON line: the kept look and wallpaper, or
+/// a cancel). The state dir and socket this command was given reach the
+/// picker's own `scoot look apply` runs through the environment.
+fn run_pick_scootlaunch(look: &Look, launcher: &std::path::Path) -> Result<(), String> {
+    let mut command = std::process::Command::new(launcher);
+    command.arg("--looks");
+    if let Some(state) = &look.state {
+        command.env("SCOOT_LOOK_STATE", state);
+    }
+    if let Some(socket) = &look.socket {
+        command.env("SCOOT_SOCKET", socket);
+    }
+    let output = command
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::inherit())
+        .output()
+        .map_err(|error| format!("cannot run {}: {error}", launcher.display()))?;
+    let outcome = pick::picker_outcome(&output.stdout);
+    match (output.status.code(), &outcome) {
+        (Some(0), Some(pick::Outcome::Kept { .. } | pick::Outcome::Toggled))
+        | (Some(1), Some(pick::Outcome::Cancelled)) => {}
+        (Some(code), _) => {
+            return Err(format!(
+                "the look picker ({}) failed (exit {code})",
+                launcher.display()
+            ));
+        }
+        (None, _) => {
+            return Err(format!(
+                "the look picker ({}) was killed by a signal",
+                launcher.display()
+            ));
+        }
+    }
+    let reply = match outcome {
+        Some(pick::Outcome::Kept {
+            look: name,
+            wallpaper,
+        }) => {
+            if !look.json {
+                output::print_line(&format!("applied: {name}"))
+                    .map_err(|error| error.to_string())?;
+                if let Some(from) = &wallpaper {
+                    output::print_line(&format!("wallpaper: {from}'s"))
+                        .map_err(|error| error.to_string())?;
+                }
+                return Ok(());
+            }
+            serde_json::json!({ "applied": name, "wallpaper": wallpaper })
+        }
+        Some(pick::Outcome::Toggled) => {
+            if !look.json {
+                return Ok(());
+            }
+            serde_json::json!({ "applied": serde_json::Value::Null, "toggled": true })
+        }
+        _ => {
+            if !look.json {
+                return Ok(());
+            }
+            serde_json::json!({ "applied": serde_json::Value::Null, "cancelled": true })
+        }
+    };
+    output::print_line(&serde_json::to_string_pretty(&reply).unwrap_or_default())
+        .map_err(|error| error.to_string())
 }
 
 /// Keeps a timed preview: forgets the pending revert, staying on the
@@ -2383,6 +2522,7 @@ fn apply_and_print(
             let preview_json = report.preview.as_ref().map(|preview| {
                 serde_json::json!({
                     "revert_to": preview.revert_to,
+                    "revert_wallpaper": preview.revert_wallpaper,
                     "from_generation": preview.from_generation,
                 })
             });
@@ -2390,6 +2530,7 @@ fn apply_and_print(
                 output::print_line(
                     &serde_json::to_string_pretty(&serde_json::json!({
                         "applied": report.name,
+                        "wallpaper": report.wallpaper,
                         "rendered": report.rendered,
                         "generation": report.generation,
                         "reloaded": report.reloaded,
@@ -2405,6 +2546,10 @@ fn apply_and_print(
             } else {
                 output::print_line(&format!("applied: {}", report.name))
                     .map_err(|error| error.to_string())?;
+                if let Some(from) = &report.wallpaper {
+                    output::print_line(&format!("wallpaper: {from}'s"))
+                        .map_err(|error| error.to_string())?;
+                }
                 if let (Some(preview), Some(secs)) = (&report.preview, for_secs) {
                     let back = preview.revert_to.as_deref().unwrap_or("(no look)");
                     output::print_line(&format!(

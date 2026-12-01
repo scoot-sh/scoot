@@ -56,6 +56,11 @@
 #              bar.toml in the scratch config, so no longer zero-config):
 #              the notification center opens under it rather than in its
 #              corner
+#   PICKER     `1` also opens the look picker (`scootlaunch --looks`) over
+#              the desktop after the center: LOOK-picker.png (open on the
+#              applied look), LOOK-picker-moved.png (two looks right and
+#              one wallpaper down, previewed live), LOOK-picker-state.json
+#              (its `state` reply), then Escape puts the look back
 #   MEASURE    `1` also writes what lab/scripts/photo-contrast.mjs reads
 #              to measure text contrast on the composited pixels: each
 #              surface shot over exactly what lies under it
@@ -175,6 +180,12 @@ i=0; until scoot msg outputs >/dev/null 2>&1; do i=$((i + 1)); [ $i -lt 150 ] ||
 WAYLAND_DISPLAY=$(grep -o 'wayland-[0-9]*' "$RT/scoot.log" | head -1)
 [ -n "$WAYLAND_DISPLAY" ] || { echo "default-desktop-shot: no Wayland socket in the log"; exit 1; }
 export WAYLAND_DISPLAY
+# A headless session seeds a private look state and hands it to its own
+# children: everything started from here on uses it too, so a look the
+# picker previews reaches the compositor, the bar and the wallpaper alike.
+if [ -d "$RT/scoot-look-$WAYLAND_DISPLAY" ]; then
+  export SCOOT_LOOK_STATE=$RT/scoot-look-$WAYLAND_DISPLAY
+fi
 MEASURE=${MEASURE:-}
 shot() { # name
   scoot msg screenshot --no-cursor --out "$OUT/$LOOK-$1.png" >/dev/null
@@ -329,5 +340,31 @@ if [ -n "$MEASURE" ]; then
     printf ',"cards":'; cat "$geo/cards.json"; printf ',"center":'; cat "$geo/center.json"
     printf ',"resolved":'; cat "$geo/look.json"; printf '}\n'
   } >"$OUT/$LOOK-m-geometry.json"
+fi
+if [ "${PICKER:-}" = 1 ]; then
+  scootnotify msg center close >/dev/null 2>&1 || true
+  sleep 0.5
+  scootlaunch --looks >"$RT/picker-out.log" 2>"$RT/picker.log" & PICKER_PID=$!; PIDS="$PIDS $PICKER_PID"
+  i=0; until scootlaunch --looks-msg state 2>/dev/null | grep -q '"shown":true'; do
+    i=$((i + 1)); [ $i -lt 100 ] || { cat "$RT/picker.log"; exit 1; }; sleep 0.1
+  done
+  sleep 1.5
+  scoot msg pointer move "$((W - 4))" "$((H - 4))" >/dev/null 2>&1 || true
+  scoot msg screenshot --out "$OUT/$LOOK-picker.png"
+  scootlaunch --looks-msg state >"$OUT/$LOOK-picker-state.json"
+  scootlaunch --looks-msg 'move right' >/dev/null
+  scootlaunch --looks-msg 'move right' >/dev/null
+  scootlaunch --looks-msg 'move down' >/dev/null
+  # The preview settles, applies, and scootbg draws the new wallpaper.
+  i=0; until scootlaunch --looks-msg state 2>/dev/null | grep -q '"previewing":false'; do
+    i=$((i + 1)); [ $i -lt 200 ] || break; sleep 0.1
+  done
+  sleep 2.5
+  scoot msg screenshot --out "$OUT/$LOOK-picker-moved.png"
+  scootlaunch --looks-msg state >"$OUT/$LOOK-picker-moved-state.json" || true
+  scootbg query >"$OUT/$LOOK-picker-moved-bg.json" 2>&1 || true
+  scootlaunch --looks-msg cancel >/dev/null || true
+  wait "$PICKER_PID" 2>/dev/null || true
+  ls -l "$OUT/$LOOK-picker.png" "$OUT/$LOOK-picker-moved.png"
 fi
 ls -l "$OUT/$LOOK-desktop.png" "$OUT/$LOOK-switcher.png" "$OUT/$LOOK-center.png"

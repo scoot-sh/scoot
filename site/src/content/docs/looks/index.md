@@ -33,7 +33,8 @@ scoot look apply hearth             # render, validate, swap, reload
 scoot look next                       # step through the catalog (wraps)
 scoot look prev                       # step back through the catalog
 scoot look random                     # a look other than the active one
-scoot look pick                       # choose a look in fuzzel, apply it
+scoot look pick                       # choose a look and wallpaper in the picker
+scoot look apply hearth --wallpaper sumi   # hearth, wearing sumi's wallpaper
 scoot look apply hearth --for 20    # preview 20 seconds, then revert
 scoot look current                    # the active look and shadowed keys
 scoot look wiring                     # the one-time setup still missing
@@ -53,7 +54,8 @@ scoot look auto --light linen --dark hearth --follow-portal            # follow 
 `next` and `prev` step through the catalog in `list` order, wrapping at
 either end. `random` picks a random look other than the active one, and
 stays when the catalog holds one look. `Super+Shift+T` steps to the next
-look; it does nothing while the session is locked. Each step applies
+look and `Super+Shift+P` opens the [look picker](../scootlaunch/looks.md);
+neither does anything while the session is locked. Each step applies
 through the same transaction as `apply`, with the same reloads and
 rollback. Two quick presses can land on the same look: each press picks
 its target before the swap takes its lock. A look that refuses to apply
@@ -365,25 +367,59 @@ reload --look` does the same by hand). Apps that are not running are
 skipped, never an error. With nothing
 running, only the link moves, and the next session starts on the new look. A shipped look names its Nerd families (`DroidSansM Nerd Font Propo`, `FiraCode Nerd Font`) plus DejaVu Sans. A named family that is not installed does not refuse the swap: the apply falls back through the look's other families, then fontconfig's generic sans-serif/monospace answer, with a note naming the substitution. It refuses only when no usable font file exists at all. `validate` falls back the same way, with the same note. On Nix the profile installs all three families and points fontconfig at them, so the fallback rarely fires there.
 
-Two pickers drive the same command. The bar's `looks` module shows the
-active look's name and opens the catalog as a popup — one row per look,
-the active one marked with `●`, a long catalog paged — where a row click
-runs `apply` for that look ([modules](../scootbar/modules.md#looks)). From the
-keyboard, `scoot look pick` chooses a look through fuzzel and applies it:
+Two pickers drive the same command. From the keyboard, `scoot look pick`
+(`Super+Shift+P`) opens [scootlaunch's look picker](../scootlaunch/looks.md):
+a column per look, its wallpapers under it, the focus previewed live on
+the desktop, Enter to keep and Escape to put back what was there. Without
+scootlaunch on PATH, `pick` chooses through fuzzel instead. The bar's
+`looks` module shows the active look's name and opens the catalog as a
+popup, one row per look, where a row click runs `apply` for that look
+([modules](../scootbar/modules.md#looks)).
 
 ```sh
-scoot look pick                 # choose a look in fuzzel, apply it
+scoot look pick                 # choose in the look picker (fuzzel without scootlaunch)
 scoot look list --names         # names in catalog order, for scripting
 ```
 
-`pick` uses fuzzel, not the [scootlaunch panel](../scootlaunch/panel.md):
-the look picker has not moved to the panel yet. `pick` needs a live Wayland display plus `scoot` and `fuzzel` on PATH;
-`list` needs only `scoot`. No Nix, no running session either way. A
-cancel applies nothing and prints nothing (`{"applied": null,
-"cancelled": true}` under `--json`). A missing or stale display (an
-ssh session, a restarted compositor: no socket, or a plain file where
-the socket was) or a missing or broken fuzzel fails loudly instead of
-applying.
+`pick` needs a live Wayland display plus `scoot`, and `scootlaunch` or
+`fuzzel`, on PATH; `list` needs only `scoot`. No Nix either way. A cancel
+puts back the look and wallpaper you had and prints nothing
+(`{"applied": null, "cancelled": true}` under `--json`); a kept choice
+prints `applied: NAME` (`{"applied": NAME, "wallpaper": LOOK|null}`). A
+missing or stale display (an ssh session, a restarted compositor: no
+socket, or a plain file where the socket was) or a missing or broken
+picker fails loudly instead of applying.
+
+### Another look's wallpaper
+
+A look comes with its own wallpaper. `--wallpaper LOOK` wears another
+catalog look's wallpaper instead, keeping everything else of yours:
+
+```sh
+scoot look apply hearth --wallpaper sumi   # hearth's colors, sumi's picture
+scoot look apply hearth                    # still sumi's: kept with hearth
+scoot look apply linen                     # linen starts on its own
+scoot look apply hearth --wallpaper own    # back to hearth's own
+```
+
+| Value | Wears | Default |
+|---|---|---|
+| `LOOK` | that catalog look's wallpaper: its image, color, mode and fill (the applied look's own transition wins; a look that sets none takes the lender's) | no flag: what the recorded look wears |
+| `own` (or the look's own name) | the applied look's own wallpaper | |
+
+The choice is recorded with the look (`wallpaper` in `look.json`,
+`scoot look current` shows it): applying the same look again, `sync`, a
+`--for` revert and a restart keep it, and any other look starts on its
+own wallpaper. Any look in the catalog can lend its wallpaper, including
+one made with `--from-image`. A name that is not in the catalog, or a look
+with no wallpaper at all, refuses the apply before anything is touched.
+If the lending look later leaves the catalog, `sync` falls back to the
+applied look's own wallpaper with a note. Takes effect at once, like any
+apply; under `--json` the reply carries `"wallpaper"`.
+
+> **Symptom:** `cannot apply hearth: --wallpaper: no look named ...`.
+> The name is not in the catalog your shell sees: `scoot look list`
+> shows the names.
 
 A swap reports three lists: what reloaded, what was skipped, and every
 shadowed key (a key in your own files that overrides a look token). A
@@ -632,7 +668,10 @@ New editors follow the look once each file is wired (one-time setup):
 wiring on every swap that carries the leaves.
 
 - `scoot look apply --no-helix` and `--no-btop` skip that app's
-  signal for one apply (the leaf still renders).
+  signal for one apply (the leaf still renders). `--no-leaves` skips
+  every daemon reload (mako, scootnotify, fcitx5, the OSD and night-light
+  units) and your look targets' reload commands for one apply, as the
+  look picker's live preview does; the files still render.
 - Installed looks (someone else's) drop these leaves: their formats
   are never generated, so a hostile file could carry anything
   (starship custom commands run a shell, Lua runs in the editor).
@@ -1178,12 +1217,12 @@ stderr. The shapes:
 | Command | `--json` document |
 |---|---|
 | `list` | `{"looks": [{`name`, `title`, `polarity`, `origin`, `source`}], "shadowed": [{`name`, `source`}], "notes": [...]}` (`--names`: a bare array of names) |
-| `current` | `{"active": {`name`, `rendered`, `generation`, `chosen_by`, `toolkit`} or null, "link": ..., "consistent": ..., "shadowed": [...], "notes": [...]}` |
+| `current` | `{"active": {`name`, `rendered`, `generation`, `chosen_by`, `toolkit`, `wallpaper`} or null, "link": ..., "consistent": ..., "shadowed": [...], "notes": [...]}` |
 | `show` | the merged tokens (`palette`, `terminal`, `fonts`, `opacity`, `shape`, `cursor`, `wallpaper`, `icons`, `night`, `extends`) plus `contrast`, `warnings` and `refusals` |
 | `validate` | `{"target": ..., "valid": ..., "errors": [...], "warnings": [...], "notes": [...]}` |
 | `build` | `{"source": ..., "name": ..., "out": ..., "warnings": [...], "notes": [...]}` |
-| `apply`, `next`, `prev`, `random`, `sync` | `{"applied": ..., "rendered": ..., "generation": ..., "reloaded": [...], "skipped": [...], "shadowed": [...], "invalid": [...], "preview": {`revert_to`, `from_generation`} or null, "notes": [...]}` (a refusal prints `{"target", "applied": false, "error", "rolled_back_to", "rollback_errors"}` instead; `sync` adds `"target"` and `"removed"`) |
-| `pick` | the apply document above, or `{"applied": null, "cancelled": true}` on Esc |
+| `apply`, `next`, `prev`, `random`, `sync` | `{"applied": ..., "wallpaper": LOOK or null, "rendered": ..., "generation": ..., "reloaded": [...], "skipped": [...], "shadowed": [...], "invalid": [...], "preview": {`revert_to`, `revert_wallpaper`, `from_generation`} or null, "notes": [...]}` (a refusal prints `{"target", "applied": false, "error", "rolled_back_to", "rollback_errors"}` instead; `sync` adds `"target"` and `"removed"`) |
+| `pick` | through the look picker: `{"applied": NAME, "wallpaper": LOOK or null}`, or `{"applied": null, "cancelled": true}` on Esc; through fuzzel: the apply document above, or the same cancel |
 | `toolkit` | `{"toolkit": ..., "color_scheme": ..., "keys": {...}}` |
 | `new` | `{"created": ..., "name": ..., "extends": ..., "valid": ..., "errors": [...], "warnings": [...], "notes": [...]}` |
 | `watch` | one document per save: `{"applied": ..., "generation": ..., "rendered": ..., "reloaded": [...], "skipped": [...], "shadowed": [...], "invalid": [...], "notes": [...]}` (a refused save prints `{"applied": null, "error": ...}`) |
