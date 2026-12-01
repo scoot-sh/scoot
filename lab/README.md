@@ -334,7 +334,7 @@ relative to the first window on a 16:10 laptop and an ultrawide.
 
 **Counterweight.** `{ "mirror": "subject", "scale": 0..1 }` places a layer at
 the scene's subject (its first subject layer: sun, crescent, peak, spires,
-building or emblem) mirrored across the canvas center on that axis. `scale`
+building, emblem, or a shader with program `grooves`) mirrored across the canvas center on that axis. `scale`
 (default 1) is the share of the subject's distance from the center, so 0.5
 lands halfway. The subject itself cannot mirror, and a scene without one is
 refused. A counterweight moves with the subject when `composition` changes:
@@ -346,11 +346,13 @@ params at the default 1920x1080 output and checks two things:
 - **Bar band (an error).** A crisp layer drawn at opacity 0.5 or more whose
   box reaches above the bar's bottom plus a margin is refused. The boxed
   layers are `sun`, `crescent`, `emblem`, `peak`, `spires`, `building` and
-  `tree` (on a flat `y`), `birds` and `rings`. A building or tree on land is
+  `tree` (on a flat `y`), `birds`, `rings` and a `shader` with program
+  `grooves` (its disc: `r` wide, `r` (1 - `tilt`) tall a side). A building or tree on land is
   not checked (its height comes from the land drawn under it), and neither
   are land (ridges, lowpoly, dunes, waves, water, forest, cypresses,
   terrain3d), fields (sky, fill, glow, blob, stars, aurora, columns,
-  halftone, pattern, texture, shader, linework), `shadowed` and filters.
+  halftone, pattern, texture, any other shader, linework), `shadowed` and
+  filters.
 - **One window (a warning).** A subject whose body the one-window layout (a
   1/2 column at the left edge) mostly covers gets a warning in
   `lab.validateWallpaper`'s `warnings`. It never refuses the spec: a
@@ -375,9 +377,8 @@ for one that is always a focal subject (`sun`, `crescent`, `peak`,
 `spires`, `building`, `emblem`). `subjectWhen` is `null`, or
 `{ "param", "is" }` for a primitive that is a subject only when that param
 is one of `is`: a `shader` is a subject with `program: "grooves"` (the
-record sun) and not otherwise. A grooves disc is not a counterweight's
-subject (the validator does not box a shader), so a scene whose only
-subject is a grooves disc cannot mirror. A param with `only: { "param",
+record sun) and not otherwise; the keep-clear rules and counterweights treat
+it as a subject like a sun. A param with `only: { "param",
 "is" }` exists under the same kind of condition (the grooves params), and
 `programs` lists each shader program's params and, for `grooves`, an
 example.

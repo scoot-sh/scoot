@@ -328,11 +328,11 @@ const FIXED = {
   rain_band: { version: 1, layers: [{ type: "sky" }, { type: "shader", program: "rain", top: 0.2, bottom: 0.6, left: 0.5, right: 0.95, streaks: 48 }] },
   rain_terrain: { version: 1, layers: [{ type: "terrain3d", detail: 300, octaves: 5 }, { type: "shader", program: "rain", density: 1, streaks: 48 }] },
   // The groove sun at its largest and finest (scissored to the disc's box), two of them, and one under blobs.
-  grooves600: { version: 1, layers: [{ type: "shader", program: "grooves", r: 600, tilt: 0, grooves: 160, tracks: 6, labelR: 0.5, sheen: 1 }] },
-  grooves600_x2: { version: 1, layers: [{ type: "shader", program: "grooves", r: 600, tilt: 0, grooves: 160, tracks: 6, sheen: 1 }, { type: "shader", program: "grooves", x: 0.3, r: 600, tilt: 0, grooves: 8, tracks: 0, sheen: 0 }] },
-  grooves300: { version: 1, layers: [{ type: "shader", program: "grooves", r: 300, tilt: 0.1, grooves: 60, tracks: 4 }] },
-  grooves120: { version: 1, layers: [{ type: "shader", program: "grooves", r: 120, tilt: 0.6, grooves: 160, tracks: 6 }] },
-  grooves600_blobs: { version: 1, layers: [{ type: "shader", program: "grooves", r: 600, tilt: 0, grooves: 160, tracks: 6 }, blob(0.2), blob(0.5), blob(0.8), blob(0.4), blob(0.6)] },
+  grooves600: { version: 1, keepClear: { bar: false }, layers: [{ type: "shader", program: "grooves", r: 600, tilt: 0, grooves: 160, tracks: 6, labelR: 0.5, sheen: 1 }] },
+  grooves600_x2: { version: 1, keepClear: { bar: false }, layers: [{ type: "shader", program: "grooves", r: 600, tilt: 0, grooves: 160, tracks: 6, sheen: 1 }, { type: "shader", program: "grooves", x: 0.3, r: 600, tilt: 0, grooves: 8, tracks: 0, sheen: 0 }] },
+  grooves300: { version: 1, keepClear: { bar: false }, layers: [{ type: "shader", program: "grooves", r: 300, tilt: 0.1, grooves: 60, tracks: 4 }] },
+  grooves120: { version: 1, keepClear: { bar: false }, layers: [{ type: "shader", program: "grooves", r: 120, tilt: 0.6, grooves: 160, tracks: 6 }] },
+  grooves600_blobs: { version: 1, keepClear: { bar: false }, layers: [{ type: "shader", program: "grooves", r: 600, tilt: 0, grooves: 160, tracks: 6 }, blob(0.2), blob(0.5), blob(0.8), blob(0.4), blob(0.6)] },
   mesh6_terrain: { version: 1, layers: [{ type: "shader", program: "mesh", octaves: 1 }, { type: "terrain3d", detail: 300, octaves: 5 }] },
   shader2_w2: { version: 1, layers: [{ type: "shader", program: "mesh", octaves: 1 }, { type: "shader", program: "mesh", octaves: 1, opacity: 0.5 }, W, W] },
   // Filter layers (duotone, pixelate, outline: each wraps everything below

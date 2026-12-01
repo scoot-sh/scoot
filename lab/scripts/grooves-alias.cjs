@@ -116,7 +116,8 @@ async function main() {
   let bad = 0
   for (const c of cases) {
     const layer = { type: "shader", program: "grooves", x: 0.5, y: 0.5, colors: ["sun", "sun-low", "bg"], ...c }
-    const v = validateSpec({ version: 1, seed: 7, layers: [layer] })
+    // A probe, not a scene: a large centered disc may reach the bar band.
+    const v = validateSpec({ version: 1, seed: 7, keepClear: { bar: false }, layers: [layer] })
     if (!v.spec) throw new Error(`${JSON.stringify(c)}: ${v.errors.join("; ")}`)
     const grids = []
     for (const [w, h] of SIZES) {
