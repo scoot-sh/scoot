@@ -30,3 +30,34 @@ Filed 2026-11-29 (user-approved). Serves **daily-drive** polish.
 - A reduced-transparency setting falls back to opaque. No such setting
   exists yet; add it with this work, alongside
   [reduced-motion](./reduced-motion.md).
+
+## Status (2026-12-01)
+
+**PR A, #1063** (branch `feat/frosted-backdrops`): the shared path and
+scootnotify. scootbg publishes a small copy of each output's wallpaper
+(`$XDG_RUNTIME_DIR/scootbg-NAME.backdrop/`), `scootui::backdrop` +
+`scootui::frost` read, watch (inotify) and blur it once per change,
+`[effects] backdrop / backdrop-tint / backdrop-blur` per look,
+`[accessibility] reduce-transparency` (IPC `accessibility` event,
+protocol 16); cards, deck, pill and center frosted; lab and docs.
+
+**Next (PR B):**
+
+- Frost scootlaunch's panel and scootbar's popups with `Frost::fill`, and
+  extend reduce-transparency to them (docs currently scope it to
+  scootnotify).
+- Review leftovers from #1063:
+  - the center's group-count `header_ink` (`center/layout.rs`) still judges
+    dim on the unfrosted surface; make it frost-aware like `Inks::of`
+    (analytic 3.9–4.4:1 on linen with a dark app color);
+  - `lab/scripts/photo-contrast.mjs` applies the settled dim to the
+    unfrosted launcher; scope it to cards and center;
+  - the lab picks the card body ink once (foot's wash), native per card:
+    decide per card in `NotifyStack.vue` or list it in
+    `LAB_APPROXIMATIONS`;
+  - the center declares its opaque region on `base.is_some()`; gate it on
+    the base actually painted (`Surface::draw`);
+  - the inotify watch on `$XDG_RUNTIME_DIR` wakes on unrelated entries;
+    watch the parent only while the backdrop dir is absent;
+  - the compositor `translucent_strip_blend_cost` before/after was never
+    measured.

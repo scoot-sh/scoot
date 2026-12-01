@@ -40,3 +40,9 @@ token once the blur path exists) and collapses back into the module.
 ## Not in this ticket
 
 Toasts for apps without a bar module.
+
+## Status (2026-12-01)
+
+Not started; follows [compositor-toasts](../../backlog/core/compositor-toasts.md),
+which provides the toast surface this entry gives an origin to. The frosted
+backdrop token it names is real since PR #1063 (`scootui::frost`).

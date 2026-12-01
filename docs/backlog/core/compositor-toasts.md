@@ -36,3 +36,18 @@ server would fill the notification center with noise.
   event).
 - Usual bar: 0 idle wakeups, no per-frame allocation, reduced motion
   respected, lab and native land together.
+
+## Status (2026-12-01)
+
+Not started: the session that claimed it spent its window on
+`frosted-backdrops` (PR #1063). Design decided, ready to implement:
+
+- scoot emits a `toast` IPC event kind (additive protocol bump) for its own
+  actions: screenshot copied, config or layout saved, reload with errors,
+  clipboard copied, look changed. Per-event enable/disable, position and
+  duration live in scoot's config; workspace switches are off by default.
+- scootnotify subscribes and presents toasts with its card presentation
+  only (deck, pause on hover, the frosted fill via `scootui::frost`), never
+  its semantics: no history, no center, no DND gate, no focus.
+- Styled kin to the card but distinct (no app tile; a source glyph and the
+  shorter single-line layout), lab mocks and fidelity in the same PR.
