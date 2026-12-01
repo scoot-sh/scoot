@@ -24,14 +24,15 @@ The nightly saves no caches.
 Measured in runs 46428968397, 46510554541 and 46517117096 (`gh api
 …/runs/{id}/jobs` step timings):
 
-- Six jobs per full run each restore the ~7 GB `linux-cargo-` cache, about
-  2.5 min each.
+- Five jobs per full run each restore the ~7 GB `linux-cargo-` cache, about
+  2.5 min each: `linux`, `linux-xwayland`, `linux-minimal`,
+  `scootbg-integration` and `scootbar-integration` (run 46517117096).
 - The scootbar-test module matrix runs one module after another in a single
   step.
 - The nightly runs even when main's HEAD already has a green push run with
   the `cargo test` pass.
-- Runner queueing dominates on busy days: on 2026-12-01 PR runs waited 30+
-  min for runners. Fewer, larger jobs may beat many small ones.
+- Runner queueing adds 10+ min on busy days (run 46510554541, macOS;
+  run 46423590347, scootnotify). Fewer, larger jobs may beat many small ones.
 
 ## What to do
 
@@ -44,7 +45,8 @@ Measured in runs 46428968397, 46510554541 and 46517117096 (`gh api
    uploading the artifact, test jobs downloading it) against the cost of the
    7 GB restores.
 
-Keep CLAUDE.md's description of what CI runs accurate in the same PR.
+Keep the descriptions of what CI runs in CLAUDE.md, `dev/ci.md` and
+`dev/README.md` accurate in the same PR.
 
 ## Not in this ticket
 
