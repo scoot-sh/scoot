@@ -205,7 +205,7 @@ export function rooftopPlan(p: Params, comp: Composition, y: (v: unknown) => num
 
   // The bulb poles: two on one roof, the cable not across the tower.
   let poles: [Pole, Pole] | null = null
-  if (p.bulbs !== "none" && u > 0.05) {
+  if (p.bulbs !== "none" && u > 0.05 && segments.length) {
     const L0 = (0.2 + 0.12 * r()) * W
     for (let L = L0; L >= 120 && !poles; L *= 0.8)
       for (let k = 0; k < 12 && !poles; k++) {
@@ -231,7 +231,7 @@ export function rooftopPlan(p: Params, comp: Composition, y: (v: unknown) => num
   const props: Prop[] = []
   const length = segments.reduce((t, s) => t + Math.max(0, Math.min(W, s.x1) - Math.max(0, s.x0)), 0)
   const want = Math.round(Math.min(1, Math.max(0, N(p.props))) * (length / PROP_STEP))
-  for (let i = 0, tries = 0; props.length < want && tries < want * 8; tries++, i++) {
+  for (let tries = 0; props.length < want && tries < want * 8; tries++) {
     const t = r()
     const kind: Prop["kind"] = t < 0.4 ? "vent" : t < 0.75 ? "ac" : "tree"
     const a = r()
