@@ -3141,6 +3141,7 @@ jobs:
       - scootbar-integration
       - scootlaunch
       - scootnotify
+      - scootgreet
       - portal
     runs-on: ubuntu-latest
     timeout-minutes: 5
