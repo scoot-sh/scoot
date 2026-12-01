@@ -392,19 +392,25 @@ covers them. scoot never runs them: the lab bakes them into the WebP.
 
   | Param | What it does | golden | blue |
   |---|---|---|---|
-  | `key`, `fill`, `bounce` | the sunlight, the sky's light from above, the light thrown back from the side away from the sun (roles: each sets the light's hue, not its brightness) | yellow/glow | red/magenta |
+  | `key` | the sunlight's color (a role or mix: it sets the hue, `keyStrength` the brightness) | `yellow`/`glow` mix | `red`/`magenta` mix |
+  | `fill` | the sky's light from above, on every face (hue only) | `blue`/`sky-mid` mix | `blue`/`sky-mid` mix |
+  | `bounce` | light thrown back from the side away from the sun (hue only) | `glow`/`far` mix | `magenta`/`blue` mix |
   | `keyStrength` | the sunlight's strength, 0 to 6 | 3.5 | 2.5 |
   | `shadows` | how dark cast shadows are, 0 to 1 (0 skips the shadow bake) | 1 | 1 |
   | `penumbra` | how warm shadow edges turn, 0 to 1 | 0.5 | 0.8 |
   | `keyLine` | the height, as a share of the highest peak, below which the sun has set, 0 to 0.95 | 0 | 0.6 |
   | `fogHeight` | fog that pools in valleys and thins on peaks, 0 to 1, on top of `fog` | 0.5 | 0.8 |
-  | `fogSun`, `sunGlow` | how much the fog turns toward `sunGlow` near the sun | 0.75 | 0.35 |
+  | `fogSun` | how much the fog turns toward `sunGlow` near the sun, 0 to 1 | 0.75 | 0.35 |
+  | `sunGlow` | the color the fog turns toward near the sun | `sun`/`yellow` mix | `magenta`/`horizon` mix |
 
-  The light params are refused with `hour` `day`, and `lit` is unused
-  with `golden` or `blue`. A light param left out stays out of the
-  validated spec (the hour decides it), so a scene that never names
-  `hour` keeps its file name and draws the same pixels as before hours
-  existed. `lab.describeCatalog().light` says the same for an agent.
+  `lab.describeCatalog()` lists each preset's exact mix. The light params
+  are refused with `hour` `day`, and `lit` is unused with `golden` or
+  `blue`. A light param left out stays out of the validated spec (the hour
+  decides it). So a scene that never names `hour` validates to the same
+  spec as before hours existed. It keeps the same spec hash, which names
+  its baked file (`wallpaper-<hash>.webp`), and the same GL job, whose key
+  names its cached bitmap, and its terrain draws the same pixels. `lab.describeCatalog().light` explains the
+  hours for an agent.
 
 At most 2 GL layers per scene. Each costs, in the raster budget's
 full-canvas passes: 1.4 for its bitmap (sizing the GL canvas, the readback
@@ -449,7 +455,10 @@ machine or Chromium version can differ in the last bit):
 `scripts/wallpapers.cjs` forces WebGL onto SwiftShader (and keeps the 2D
 canvas on the CPU rasterizer, which leaves every shipped WebP's bytes
 unchanged), the programs take no time or random input, and
-`scripts/gl-determinism.cjs` checks it. In the page on a real GPU a layer
+`scripts/gl-determinism.cjs` checks it. `scripts/terrain-light-check.cjs`
+draws the golden and blue hours at their params' extremes under afterglow
+and linen and fails when a case draws no land or near-black land (a NaN in
+the lit shader renders black). In the page on a real GPU a layer
 can differ in the last bit of a float from the bake (`gl-layers-on-a-gpu`
 in [`src/fidelity.ts`](src/fidelity.ts)).
 

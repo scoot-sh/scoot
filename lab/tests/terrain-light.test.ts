@@ -14,6 +14,7 @@ import { jobKey, type TerrainJob } from "../src/wallpaper/gl/jobs"
 import { HOUR_LIGHT, LIGHT_KEYS } from "../src/wallpaper/gl/light"
 import { terrainOverdraw } from "../src/wallpaper/gl/prims"
 import { halfHfov, horizonShadow, SHADOW_STEPS, terrainMesh } from "../src/wallpaper/gl/terrain"
+import { HEIGHT_FOG_GLSL, heightFog } from "../src/wallpaper/gl/fog"
 
 const dark = derivePalette({ background: "#141615", foreground: "#f1efea", accent: "#fd8c60", polarity: "dark" })
 const minimal = (layers: unknown[]) => ({ version: 1, seed: 1, layers })
@@ -184,7 +185,7 @@ describe("terrain3d hours: the shadow bake", () => {
     // The bake never moves the land: positions are day's.
     expect(Buffer.from(a.positions.buffer).equals(Buffer.from(terrainMesh(jobOf({ detail: 120 })).positions.buffer))).toBe(true)
   })
-  it("gives exactly what marching every step gives (its early exits change nothing)", () => {
+  it("gives what marching every step gives, bit for bit on these cases (its early exits change nothing but the last bit of a double, at most)", () => {
     const cases = [
       { azimuth: 55, elevation: 8 },
       { azimuth: -130, elevation: 2, amp: 20, scale: 6 },
@@ -222,5 +223,66 @@ describe("terrain3d hours: the shadow bake", () => {
     // Past 3 / tan(10 deg) = 17 units (plus the soft edge), the ray clears it.
     expect(at(-40)).toBe(1)
     expect(at(6)).toBe(1)
+  })
+})
+
+describe("terrain3d hours: the height fog", () => {
+  // The camera as draw.ts places it: `height` above the highest ground of
+  // the grid's first three rows, mid-column.
+  const cameraY = (job: TerrainJob, positions: Float32Array) => {
+    const n = job.detail
+    let ground = 0
+    for (let row = 0; row <= Math.min(2, n); row++) ground = Math.max(ground, positions[(row * (n + 1) + (n >> 1)) * 3 + 1]!)
+    return job.height + ground
+  }
+  // Every vertex of the job's mesh, seen from the camera, as the shader integrates it.
+  const optical = (job: TerrainJob, fog: typeof heightFog) => {
+    const { positions, top } = terrainMesh({ ...job, light: undefined })
+    const camY = cameraY(job, positions)
+    const b = Math.fround(4 / Math.max(Math.max(top, 1e-3), 1e-3))
+    const out: number[] = []
+    for (let v = 0; v < positions.length / 3; v++) {
+      const [x, y, z] = [positions[v * 3]!, positions[v * 3 + 1]!, positions[v * 3 + 2]!]
+      const t = Math.max(Math.hypot(x, y - camY, z), 1e-4)
+      out.push(fog(camY, (y - camY) / t, Math.min(0.12 * job.depth, t), t, y, b))
+    }
+    return out
+  }
+  // The form the review caught: e^(-b cam.y) times (e^(-k t0) - e^(-k t)) / k, in float32.
+  const split: typeof heightFog = (camY, rdY, t0, t, _y1, b) => {
+    const f = Math.fround
+    const k = f(b * rdY)
+    const seg = Math.abs(k) > 1e-5 ? f(f(f(Math.exp(f(-k * t0))) - f(Math.exp(f(-k * t)))) / k) : f(t - t0)
+    return f(f(Math.exp(f(-b * camY))) * seg)
+  }
+  const extremes = [
+    { amp: 0 },
+    { amp: 0.05 },
+    { amp: 0.3, height: 6 },
+    { amp: 1, height: 20, horizon: 0.2 },
+    { amp: 40, scale: 80, height: 0.1 },
+    { amp: 0.05, height: 20, depth: 200, fov: 20 },
+    { amp: 9, height: 0.1, depth: 10, fov: 100, horizon: 1.5 },
+  ]
+  it("is finite and never negative for every vertex over the params' extremes (golden and blue alike: the hour does not enter it)", () => {
+    for (const e of extremes) {
+      const fogs = optical(jobOf({ hour: "golden", detail: 32, ...e }), heightFog)
+      expect(fogs.every((x) => Number.isFinite(x) && x >= 0), JSON.stringify(e)).toBe(true)
+    }
+  })
+  it("matches the closed form's value where the split form did not overflow", () => {
+    const job = jobOf({ hour: "golden", detail: 32 })
+    const a = optical(job, heightFog)
+    const b = optical(job, split)
+    for (let i = 0; i < a.length; i++) expect(a[i]!).toBeCloseTo(b[i]!, 3)
+  })
+  it("is the overflow the split form hit on low land under a high camera (the case that drew the land black)", () => {
+    const bad = optical(jobOf({ hour: "golden", detail: 32, amp: 1, height: 20, horizon: 0.2 }), split)
+    expect(bad.some((x) => !Number.isFinite(x))).toBe(true)
+  })
+  it("only ever takes e^ of minus b times a height, so no exponential can pass 1", () => {
+    const exps = HEIGHT_FOG_GLSL.match(/exp\([^;]*?\)\)?/g) ?? []
+    expect(exps.length).toBe(2)
+    for (const e of exps) expect(e).toMatch(/^exp\(-b \* (h0|max\(y1, 0\.0\))\)$/)
   })
 })

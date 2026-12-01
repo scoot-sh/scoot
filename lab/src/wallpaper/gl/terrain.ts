@@ -75,7 +75,7 @@ export interface TerrainMesh {
   /** x, y (height), z per vertex; the camera sits at (0, height, 0) looking down -z. */
   positions: Float32Array
   indices: Uint32Array
-  /** The highest height, for the color ramp. */
+  /** The highest height as stored (float32), for the color ramp and the shadow march's bound. */
   top: number
   /** Per vertex, how much of the key light reaches it (0 shadowed .. 1 lit); null for day, or with shadows 0. */
   shadow: Float32Array | null
@@ -139,7 +139,8 @@ export function terrainMesh(job: TerrainJob): TerrainMesh {
       positions[k++] = x
       positions[k++] = h
       positions[k++] = z
-      if (h > top) top = h
+      // The stored (float32) height: the one the shadow march samples.
+      if (positions[k - 2]! > top) top = positions[k - 2]!
     }
   }
   const indices = new Uint32Array(n * n * 6)
@@ -173,8 +174,9 @@ const SHADOW_SOFT = 8
  * of their index (fine near the vertex, where the self-shadow edge is) and
  * reach as far as the highest peak could cast a shadow, at most the land's
  * depth. A ray stops early once it leaves the grid, or once even the
- * highest peak could not bring it closer to the land than it has been
- * (the result is the same as marching on).
+ * highest peak could not bring it closer to the land than it has been.
+ * That second exit gives what marching on would, up to a double's last-bit
+ * rounding in the bilinear blend (tests compare the two bit for bit).
  *
  * The sun's direction is the layer's own azimuth and elevation (the same
  * light the shader uses): a shared sun placement would set those two.

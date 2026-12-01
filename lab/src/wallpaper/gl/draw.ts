@@ -26,6 +26,7 @@ import {
 } from "three"
 import { FULLSCREEN_VERTEX, PRELUDE, fragmentSource, type Program } from "./programs.ts"
 import { pitchFor, terrainMesh } from "./terrain.ts"
+import { HEIGHT_FOG_GLSL } from "./fog.ts"
 import type { GlJob, ShaderJob, TerrainJob } from "./jobs.ts"
 
 /** The encoding of a job's bitmap: lossy WebP at this quality, alpha kept (lossless). */
@@ -305,9 +306,11 @@ const float BOUNCE = 0.15;
 // Height fog starts this far out, as a share of the land's depth.
 const float FOG_START = 0.12;
 
+${HEIGHT_FOG_GLSL}
 vec3 toSrgb(vec3 c) {
   c = clamp(c, 0.0, 1.0);
-  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+  // pow's base floored above 0: pow(0, y) is left to the implementation, and mix would carry a NaN.
+  return mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-7)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
 }
 
 void main() {
@@ -325,7 +328,7 @@ void main() {
   // channel falls off at its own rate, so a shadow's edge runs warm.
   float sh = mix(1.0, clamp(vShadow, 0.0, 1.0), uShadows);
   if (uKeyLine > 0.0) sh *= smoothstep(uKeyLine, min(uKeyLine + 0.1, 1.0), ht);
-  vec3 tint = pow(vec3(sh), vec3(1.0, 1.0 + 0.4 * uPenumbra, 1.0 + uPenumbra));
+  vec3 tint = pow(vec3(max(sh, 1e-7)), vec3(1.0, 1.0 + 0.4 * uPenumbra, 1.0 + uPenumbra));
   float diff = max(dot(n, uLightDir), 0.0);
   vec3 light = uKey * (uKeyStrength * diff) * tint;
   light += uFill * (FILL * (0.55 + 0.45 * n.y));
@@ -339,23 +342,21 @@ void main() {
     c = mix(c, uLine, l * 0.9);
   }
   // Fog: by distance toward the horizon (day's), plus fog whose density
-  // falls with height (e^(-b y)), integrated in closed form along the ray
-  // from FOG_START of the land's depth out to the point: it pools in the
+  // falls with height (e^(-b y), fog.ts), integrated along the ray from
+  // FOG_START of the land's depth out to the point: it pools in the
   // valleys and thins on the peaks, and the land nearest the camera, which
   // stands in it, stays clear.
   vec3 ray = vWorld - uCam;
   float t = max(length(ray), 1e-4);
   vec3 rd = ray / t;
-  float depth = pow(vDist / uDepth * uFogD * 2.6, 2.0);
+  float near = vDist / uDepth * uFogD * 2.6;
+  float depth = near * near;
   float b = 4.0 / max(uTop, 1e-3);
   float t0 = min(FOG_START * uDepth, t);
-  float k = b * rd.y;
-  // The integral of e^(-b (cam.y + rd.y s)) ds from t0 to t; its limit when the ray is level.
-  float seg = abs(k) > 1e-5 ? (exp(-k * t0) - exp(-k * t)) / k : t - t0;
-  depth += uFogHeight * 3.0 / uDepth * exp(-b * uCam.y) * seg;
+  depth += uFogHeight * 3.0 / uDepth * heightFog(uCam.y, rd.y, t0, t, vWorld.y, b);
   float f = 1.0 - exp(-depth);
   // Toward the sun the fog scatters its light: it turns to sunGlow there.
-  float sun = pow(max(dot(rd, uLightDir), 0.0), 8.0);
+  float sun = pow(max(dot(rd, uLightDir), 1e-7), 8.0);
   c = mix(c, mix(uFog, uSunGlow, uFogSun * sun), f);
   c = toSrgb(c);
   float a = uOpacity * (1.0 - smoothstep(0.88 * uDepth, uDepth, vDist));
