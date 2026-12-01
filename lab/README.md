@@ -603,7 +603,7 @@ issue past its limit (`ADVISORY` in `src/critique/score.ts`):
 | `focal.share` | share of a center-surround salience map (CIELAB, two scales, below the bar band) that falls in the `composition` third; a uniform texture scores about 0.33 | under 0.3, with a subject |
 | `thumbnail[].ratio` | each subject's square against the ring around it at 1/8 of the output's scale, as a WCAG ratio | the best subject is under 1.25:1 |
 | `banding.run` | the widest flat band in a smooth gradient (stairs of 1 or 2 levels), in output px, with the scene's `grain` | over 64 px and `grain` under 0.02 |
-| `palette.drift` | share-weighted mean CIEDE2000 from the 5 dominant colors (seeded k-means in CIELAB) to the nearest palette role or mix of two roles (the point on the OKLab segment between them nearest the color, as `{ mix: [a, b], t }` mixes); `palette.clusters` lists each with its `role` or `mix` | over 6 |
+| `palette.drift` | share-weighted mean CIEDE2000 from the 5 dominant colors (seeded k-means in CIELAB) to the nearest palette role or mix of two roles (the point on the OKLab segment between them nearest the color, as `{ mix: [a, b], t }` mixes); `palette.clusters` lists each with its `role` or `mix`. The roles are the look's own: a spec's `pin` is judged against the role it replaces, so pinning away from the palette counts as drift | over 6 |
 
 Every shipped look's own scene passes these limits except matte-ink's
 busyness (its halftone field). Of the library scenes under afterglow and
