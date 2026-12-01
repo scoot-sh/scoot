@@ -209,10 +209,12 @@ bytes.
   cancels it, which would otherwise block the next one.
 - **Answers stay out of reach.** Answers live in buffers that are zeroed
   after each use and on every error it returns. A panic in a release build
-  aborts the process without zeroing them. The process is non-dumpable, so
-  it leaves no core file and other processes of the same user cannot read
-  its memory, after a panic or at any other time. If that cannot be set,
-  scootgreet exits 2 before reading any answer.
+  aborts the process without zeroing them, and two settings keep them from
+  leaving the process then or at any other time. It is non-dumpable, so other processes of the same user cannot
+  `ptrace` it or read its memory. Its core file size limit is 0, so a crash
+  writes no core file, including through systemd-coredump on distributions
+  that set `fs.suid_dumpable=2`. If either cannot be set, scootgreet exits 2
+  before reading any answer.
 
 ## Troubleshooting
 

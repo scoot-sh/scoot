@@ -318,6 +318,45 @@ fn no_answer_appears_in_proc_cmdline() {
 }
 
 #[test]
+fn a_process_holding_an_answer_has_a_core_size_limit_of_zero() {
+    let greetd = FakeGreetd::start(&[(
+        "alice",
+        vec![
+            Pam::Secret("Password: ", "s3cret-pw"),
+            Pam::Visible("OTP: ", "424242"),
+        ],
+    )]);
+    let data = sessions();
+    let mut child = command(&greetd, data.path(), "alice")
+        .spawn()
+        .expect("spawns");
+    let mut stdin = child.stdin.take().expect("stdin");
+    stdin.write_all(b"s3cret-pw\n").expect("first answer");
+    greetd.wait_for("the OTP prompt", |g| {
+        g.request_types()
+            .iter()
+            .filter(|t| *t == "post_auth_message_response")
+            .count()
+            == 1
+    });
+    // `limits` is world-readable even for a non-dumpable process.
+    let limits = std::fs::read_to_string(format!("/proc/{}/limits", child.id())).expect("limits");
+    stdin.write_all(b"424242\n").expect("second answer");
+    drop(stdin);
+    let output = child.wait_with_output().expect("exits");
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+
+    let core = limits
+        .lines()
+        .find(|l| l.starts_with("Max core file size"))
+        .expect("a core line");
+    let values: Vec<&str> = core["Max core file size".len()..]
+        .split_whitespace()
+        .collect();
+    assert_eq!(values.get(..2), Some(&["0", "0"][..]), "{core}");
+}
+
+#[test]
 fn a_stale_session_from_a_dead_greeter_is_cancelled_first() {
     let greetd = FakeGreetd::start(&[("alice", vec![Pam::Secret("Password: ", "pw")])]);
     let data = sessions();

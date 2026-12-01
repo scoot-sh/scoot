@@ -3,7 +3,8 @@
 //!
 //! The order of a run: take the answer source (an inherited descriptor is
 //! adopted before this process opens any of its own), refuse a core dump
-//! and `ptrace` (the process holds answers), find the session, connect,
+//! (non-dumpable and a core size limit of 0) and `ptrace` (the process
+//! holds answers), find the session, connect,
 //! then drive the conversation until greetd has the session or the login
 //! has failed. A failure that leaves greetd's state unknown (the connection
 //! broke, a frame was refused) reconnects once and cancels, so this never
@@ -96,14 +97,31 @@ pub fn run(args: &LoginArgs, env: &Env, err: &mut impl Write) -> i32 {
             return SETUP;
         }
     };
-    // No core file with an answer in it, and no `ptrace` or
-    // `/proc/PID/mem` from other processes of the greeter's uid. Without
-    // it, no answer is read.
+    // No copy of an answer outside this process, even after a panic
+    // (`panic = "abort"` skips zeroing). Non-dumpable: no `ptrace` or
+    // `/proc/PID/mem` from other processes of the greeter's uid. Core size
+    // limit 0, soft and hard: no core file either, which non-dumpable
+    // alone does not give where `fs.suid_dumpable` is 2 (systemd sets it,
+    // and systemd-coredump then stores root-only cores; it honors
+    // `RLIMIT_CORE`, as the kernel does for a file `core_pattern`). If
+    // either cannot be set, no answer is read.
     if let Err(error) =
         rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)
     {
         say.line(format_args!(
             "could not mark the process non-dumpable ({error}); refusing to read answers"
+        ));
+        return SETUP;
+    }
+    if let Err(error) = rustix::process::setrlimit(
+        rustix::process::Resource::Core,
+        rustix::process::Rlimit {
+            current: Some(0),
+            maximum: Some(0),
+        },
+    ) {
+        say.line(format_args!(
+            "could not set the core size limit to 0 ({error}); refusing to read answers"
         ));
         return SETUP;
     }
