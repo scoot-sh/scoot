@@ -66,8 +66,8 @@ export function moduleView(id: string, bar: BarLook, s: Sample, networkText: boo
     case "window-title": {
       if (!s.title) return null
       const glyph = icon("window-title.icon") ?? (all ? DEFAULT_GLYPHS.title : null)
-      // scootbar's app dot: before the title, in the app's color, where no icon is set.
-      const dot = !glyph && s.app ? appColor(s.app, bar.colors.background, bar.colors.foreground)?.fill : undefined
+      // scootbar's app dot: before the title, in the app's color, where no icon is set (`app-dot = false` drops it).
+      const dot = bar.titleDot && !glyph && s.app ? appColor(s.app, bar.colors.background, bar.colors.foreground)?.fill : undefined
       return { id, kind: "std", icon: glyph, dot, text: s.title, cls: "normal", binding: false, maxWidth: bar.titleMaxWidth, label: "Window title" }
     }
     case "clock":

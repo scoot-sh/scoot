@@ -66,6 +66,8 @@ export interface DesktopConfig {
     networkText: boolean
     /** bluetooth `connected-only`: shown only while a device is connected. */
     bluetoothConnectedOnly: boolean
+    /** window-title `app-dot`: unset is on, as scootbar's default. */
+    titleDot?: boolean
     /** scootbar's built-in default (no bar.toml): a look's keys win over it. */
     builtIn?: boolean
     left: string[]
@@ -211,6 +213,7 @@ export function desktopFromExamples(files: { scoot?: string; bar?: string; foot?
     d.bar.titleMaxWidth = n(tab(b["window-title"])["max-width"]) ?? d.bar.titleMaxWidth
     d.bar.networkText = tab(b.network)["show-text"] !== false
     d.bar.bluetoothConnectedOnly = tab(b.bluetooth)["connected-only"] === true
+    if (tab(b["window-title"])["app-dot"] === false) d.bar.titleDot = false
     // Module glyphs: every `icon*` key of every module table, flattened as
     // "<module>.<key>" (exec.load.icon, network.icon-wifi, ...).
     const walk = (t: T, prefix: string) => {

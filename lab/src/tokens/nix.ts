@@ -100,7 +100,7 @@ export function barSettings(d: DesktopConfig): Record<string, unknown> {
   })
   const out: Record<string, unknown> = { left: b.left, center: b.center, right: b.right, bar }
   if (Object.keys(workspaces).length) out.workspaces = workspaces
-  out["window-title"] = { "max-width": b.titleMaxWidth }
+  out["window-title"] = b.titleDot === false ? { "max-width": b.titleMaxWidth, "app-dot": false } : { "max-width": b.titleMaxWidth }
   const network: Record<string, unknown> = { "show-text": b.networkText }
   out.network = network
   // Module glyphs, flattened by the lab as "<module>.<key>" ("a|b" for lists).
