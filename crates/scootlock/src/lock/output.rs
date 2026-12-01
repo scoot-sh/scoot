@@ -93,6 +93,11 @@ pub struct LockSurface {
     frame_damage: Rect,
     /// A frame callback is outstanding: do not commit again until done.
     pub frame_pending: bool,
+    /// The buffer size and scale a rebuild could not get memory for: not
+    /// retried (nor its picture re-read) until the configure or the scale
+    /// changes. The compositor's own opaque lock backdrop covers the
+    /// output meanwhile.
+    refused: Option<(u32, u32, u32)>,
     pub repaint: Repaint,
 }
 
@@ -139,6 +144,7 @@ impl LockSurface {
             missed: [(0, Rect::default()); 2],
             frame_damage: Rect::default(),
             frame_pending: false,
+            refused: None,
             repaint: Repaint::default(),
         }
     }
@@ -266,6 +272,7 @@ impl LockSurface {
         view::capture(&self.scene, width, &mut self.under.pixels, under_rect);
         self.dims = (width, height);
         self.scale = scale;
+        self.refused = None;
         self.card_shown = false;
         self.missed = [(0, Rect::default()); 2];
         self.repaint = Repaint {
@@ -295,6 +302,9 @@ impl LockSurface {
         };
         let scale = self.scale_for(output_scale);
         let wanted = (lw.saturating_mul(scale), lh.saturating_mul(scale));
+        if self.refused == Some((wanted.0, wanted.1, scale)) {
+            return false;
+        }
         wanted != self.dims || scale != self.scale || self.scene.is_empty()
     }
 
@@ -303,6 +313,22 @@ impl LockSurface {
     fn update_scene(&mut self, output_scale: i32, inputs: &mut FrameInputs<'_>) -> bool {
         let scale = self.scale_for(output_scale);
         if self.needs_rebuild(output_scale) && !self.rebuild(scale, inputs) {
+            if let Some((lw, lh)) = self.configured {
+                self.refused = Some((lw.saturating_mul(scale), lh.saturating_mul(scale), scale));
+                scoot_rt::print::warn(format_args!(
+                    "scootlock: no memory for a {}x{} lock surface; the compositor's own \
+                     lock backdrop covers that output",
+                    lw.saturating_mul(scale),
+                    lh.saturating_mul(scale)
+                ));
+            }
+            return false;
+        }
+        // Refused at this size: never paint the old scene into a buffer
+        // the new configure would not accept.
+        if let Some((lw, lh)) = self.configured
+            && self.refused == Some((lw.saturating_mul(scale), lh.saturating_mul(scale), scale))
+        {
             return false;
         }
         let (width, height) = self.dims;

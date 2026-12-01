@@ -145,30 +145,30 @@ pub fn apply_scrim(
         return;
     }
     let stride = width as usize * 4;
-    // One alpha per column, as 0..=256 weights, computed once per call
-    // into a fixed table per column chunk (no allocation: recomputed per
-    // pixel column from the closed form, which is cheap next to the
-    // blend).
-    let weight = |x: u32| -> u32 {
-        let fraction = (x as f32 + 0.5) / width as f32;
-        let from_text = match side {
-            Side::Right => 1.0 - fraction,
-            _ => fraction,
-        };
-        let alpha = match side {
-            Side::Center => scrim.text,
-            _ => alpha_at(from_text, scrim),
-        };
-        (alpha.clamp(0.0, 1.0) * 256.0).round() as u32
-    };
+    // One weight per column (0..=256), computed once per bake: the
+    // gradient is horizontal, so every row reuses the table. A bake-time
+    // allocation (one weight a column), never a frame-time one.
+    let weights: Vec<u32> = (0..width)
+        .map(|x| {
+            let fraction = (x as f32 + 0.5) / width as f32;
+            let from_text = match side {
+                Side::Right => 1.0 - fraction,
+                _ => fraction,
+            };
+            let alpha = match side {
+                Side::Center => scrim.text,
+                _ => alpha_at(from_text, scrim),
+            };
+            (alpha.clamp(0.0, 1.0) * 256.0).round() as u32
+        })
+        .collect();
     let (br, bg, bb) = (
         u32::from(background.r),
         u32::from(background.g),
         u32::from(background.b),
     );
     for row in scene.chunks_exact_mut(stride).take(height as usize) {
-        for (x, px) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            let w = weight(x as u32);
+        for (px, &w) in row.as_chunks_mut::<4>().0.iter_mut().zip(&weights) {
             let keep = 256 - w;
             px[0] = ((u32::from(px[0]) * keep + bb * w) >> 8) as u8;
             px[1] = ((u32::from(px[1]) * keep + bg * w) >> 8) as u8;

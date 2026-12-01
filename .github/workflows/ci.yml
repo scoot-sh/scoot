@@ -319,6 +319,7 @@ jobs:
       scootbar: ${{ steps.classify.outputs.scootbar }}
       scootlaunch: ${{ steps.classify.outputs.scootlaunch }}
       scootnotify: ${{ steps.classify.outputs.scootnotify }}
+      scootlock: ${{ steps.classify.outputs.scootlock }}
       portal: ${{ steps.classify.outputs.portal }}
       look: ${{ steps.classify.outputs.look }}
       backlog: ${{ steps.classify.outputs.backlog }}
@@ -344,6 +345,7 @@ jobs:
           scootbar=true
           scootlaunch=true
           scootnotify=true
+          scootlock=true
           portal=true
           look=true
           backlog=true
@@ -360,6 +362,7 @@ jobs:
             scootbar=false
             scootlaunch=false
             scootnotify=false
+            scootlock=false
             portal=false
             look=false
             backlog=false
@@ -468,6 +471,7 @@ jobs:
                   scootbar=true
                   scootlaunch=true
                   scootnotify=true
+                  scootlock=true
                   portal=true
                   look=true
                   lab=true ;;
@@ -484,6 +488,7 @@ jobs:
                   scootbar=true
                   scootlaunch=true
                   scootnotify=true
+                  scootlock=true
                   portal=true ;;
                 # The typo guesser and docs URL behind every binary's
                 # `--help` live here: scoot and scootctl use them directly,
@@ -504,7 +509,8 @@ jobs:
                   scoot=true
                   macos=true
                   scootbg=true
-                  scootbar=true ;;
+                  scootbar=true
+                  scootlock=true ;;
                 # flake.nix takes the package description from this
                 # manifest, which the `nix-check` job's `nix flake check` reads.
                 crates/scootbg/Cargo.toml)
@@ -530,6 +536,7 @@ jobs:
                   scootbar=true
                   scootlaunch=true
                   scootnotify=true
+                  scootlock=true
                   portal=true ;;
                 # Its manifest is read at eval time by flake.nix (the
                 # package description), as scootbg's. Any bar file fans
@@ -564,6 +571,14 @@ jobs:
                 # which also runs this job. Nothing else fans out to it.
                 crates/scootnotify/*)
                   scootnotify=true ;;
+                # The screen locker (crates/scootlock): its own job below,
+                # gated on this output. It draws through scootui, reads the
+                # look through scoot-look and prints its version through
+                # scoot-version (those arms fan out here); the workspace
+                # manifests catch it through the catch-all. Nothing else
+                # fans out from it.
+                crates/scootlock/*)
+                  scootlock=true ;;
                 # The GlobalShortcuts portal backend
                 # (crates/scoot-globalshortcuts-portal): its own job
                 # below, gated on this output. It serves over scoot-dbus
@@ -588,12 +603,14 @@ jobs:
                   scoot=true
                   scootbar=true
                   scootlaunch=true
-                  scootnotify=true ;;
+                  scootnotify=true
+                  scootlock=true ;;
                 crates/scootui/*)
                   scoot=true
                   scootbar=true
                   scootlaunch=true
-                  scootnotify=true ;;
+                  scootnotify=true
+                  scootlock=true ;;
                 # The leaf both scootui and scoot-dbus depend on
                 # (crates/scoot-rt): `print` and `runtime_dir`, fanning out
                 # to both sets, today scootbar, scootlaunch, scootnotify
@@ -604,6 +621,7 @@ jobs:
                   scootbar=true
                   scootlaunch=true
                   scootnotify=true
+                  scootlock=true
                   portal=true ;;
                 crates/scoot-rt/*)
                   scoot=true
@@ -611,6 +629,7 @@ jobs:
                   scootbar=true
                   scootlaunch=true
                   scootnotify=true
+                  scootlock=true
                   portal=true ;;
                 # The shared D-Bus client (crates/scoot-dbus): scootbar's
                 # `conn`, `proto` and `link` plus the `mpris` and `bluez`
@@ -648,7 +667,8 @@ jobs:
                   macos=true
                   scootbar=true
                   scootlaunch=true
-                  scootnotify=true ;;
+                  scootnotify=true
+                  scootlock=true ;;
                 # The shipped looks (looks/): the scoot-look test over the
                 # directory validates and renders every look there, which
                 # is the gate behind the theming page's "a check renders
@@ -695,6 +715,7 @@ jobs:
                   scootbar=true
                   scootlaunch=true
                   scootnotify=true
+                  scootlock=true
                   portal=true
                   look=true
                   backlog=true
@@ -706,7 +727,7 @@ jobs:
               esac
             done <<<"$changed"
           fi
-          echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify portal=$portal look=$look backlog=$backlog release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl"
+          echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootlock=$scootlock portal=$portal look=$look backlog=$backlog release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl"
           {
             echo "scoot=$scoot"
             echo "macos=$macos"
@@ -714,6 +735,7 @@ jobs:
             echo "scootbar=$scootbar"
             echo "scootlaunch=$scootlaunch"
             echo "scootnotify=$scootnotify"
+            echo "scootlock=$scootlock"
             echo "portal=$portal"
             echo "look=$look"
             echo "backlog=$backlog"
@@ -1586,7 +1608,7 @@ jobs:
       # dev/README.md.
       - name: cargo check
         shell: nix develop --command bash -euo pipefail {0}
-        run: cargo check --workspace --exclude scootbar --exclude scootbg --exclude scootbg-mem --exclude scootui --exclude scoot-dbus --exclude scootnotify --exclude scootlaunch --exclude scoot-globalshortcuts-portal --all-targets
+        run: cargo check --workspace --exclude scootbar --exclude scootbg --exclude scootbg-mem --exclude scootui --exclude scoot-dbus --exclude scootnotify --exclude scootlock --exclude scootlaunch --exclude scoot-globalshortcuts-portal --all-targets
 
       # The client half has to run, not just compile, on a Mac: `scoot msg
       # --help` needs no display and no compositor.
@@ -2766,6 +2788,105 @@ jobs:
       - name: Save the cargo cache
         # Same condition as the Linux job's save; see the comment there.
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'schedule' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
+  # The screen locker (crates/scootlock/): the PAM conversation and
+  # transaction (real Linux-PAM through `pam_start_confdir`, with
+  # pam_permit/pam_deny/pam_exec service files), the attempt policy, the
+  # secret pages, the layout and paint, and the headless-scoot integration
+  # tests (every output locked, SIGKILL mid-check and SIGTERM leave the
+  # session locked, a second locker is refused, backoff, a real PAM
+  # unlock). Runs when the crate or one it draws or reads through changes,
+  # on the catch-all, and on every push to main; fail open like the other
+  # jobs (only an explicit `false` skips).
+  scootlock:
+    name: scootlock (screen locker)
+    needs: changes
+    # Fail open, as above.
+    if: ${{ !cancelled() && needs.changes.outputs.scootlock != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: DeterminateSystems/nix-installer-action@v23
+
+      # Its own cache, for the reason the scootbg job gives.
+      - name: Restore the cargo cache
+        id: cargo-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: scootlock-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            scootlock-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            scootlock-cargo-
+
+      - name: cargo fmt
+        shell: nix develop --command bash -euo pipefail {0}
+        run: cargo fmt --check -p scootlock
+
+      - name: cargo clippy
+        shell: nix develop --command bash -euo pipefail {0}
+        run: cargo clippy -p scootlock --all-targets -- -D warnings
+
+      # Both runners, for the reason the Linux job gives. The integration
+      # tests drive the locker under a headless scoot they start, so scoot
+      # is built first; the REQUIRE variables turn every skip (no scoot,
+      # no PAM modules beside libpam) into a failure.
+      - name: cargo nextest and cargo test
+        shell: nix develop --command bash -euo pipefail {0}
+        env:
+          SCOOTLOCK_REQUIRE_SCOOT: "1"
+          SCOOTLOCK_REQUIRE_PAM: "1"
+        run: |
+          cargo build -p scoot -p scootlock
+          cargo nextest run -p scootlock --no-fail-fast
+          cargo test -p scootlock
+
+      # Only PAM can unlock the shipped binary: `main` calls `run` (PAM)
+      # and never `run_with`, the tests' entry. A grep, because the
+      # property is about the source, and a rename must not slip past it.
+      - name: The binary authenticates through PAM only
+        run: |
+          if grep -n 'run_with' crates/scootlock/src/main.rs; then
+            echo "::error title=scootlock main calls run_with::the binary must call scootlock::run (PAM) only"
+            exit 1
+          fi
+          grep -q 'scootlock::run(' crates/scootlock/src/main.rs
+          echo "ok: main runs the PAM authenticator only"
+
+      # What the release binary links: std's set plus libxkbcommon and
+      # libpam, nothing else.
+      - name: What the release binary links
+        shell: nix develop --command bash -euo pipefail {0}
+        run: |
+          RUSTFLAGS="-D warnings" cargo build --release -p scootlock
+          echo "release binary: $(stat -c %s target/release/scootlock) bytes (stripped)"
+          ldd target/release/scootlock
+          extra=$(ldd target/release/scootlock | awk '{ print $1 }' | grep -vE '^(linux-vdso|libc\.so|libm\.so|libgcc_s\.so|libxkbcommon\.so|libpam\.so|libaudit\.so|libcap-ng\.so|/)' || true)
+          if [ -n "$extra" ]; then
+            echo "::error title=scootlock links an unexpected library::$(echo "$extra" | tr '\n' ' ')"
+            exit 1
+          fi
+          echo "ok: links std's set plus libxkbcommon and libpam"
+
+      - name: Save the cargo cache
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@v6
         with:
           path: |

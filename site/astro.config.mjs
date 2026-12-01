@@ -234,6 +234,10 @@ export default defineConfig({
           ],
         },
         {
+          label: 'scootlock',
+          items: [{ label: 'Overview', slug: 'scootlock' }],
+        },
+        {
           label: 'Agents & webtop',
           items: [
             { label: 'Agents', slug: 'agents' },
@@ -335,6 +339,12 @@ export default defineConfig({
               paths: ['scootnotify', 'scootnotify/**'],
               description:
                 'The notification daemon: the server, the model, daemon --check.',
+            },
+            {
+              label: 'scootlock',
+              paths: ['scootlock', 'scootlock/**'],
+              description:
+                'The screen locker: ext-session-lock-v1, PAM setup, exit status.',
             },
             {
               label: 'Agents & webtop',

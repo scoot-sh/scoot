@@ -70,6 +70,8 @@
         (builtins.fromTOML (builtins.readFile ./crates/scootlaunch/Cargo.toml)).package.description;
       scootnotifyDescription =
         (builtins.fromTOML (builtins.readFile ./crates/scootnotify/Cargo.toml)).package.description;
+      scootlockDescription =
+        (builtins.fromTOML (builtins.readFile ./crates/scootlock/Cargo.toml)).package.description;
       portalDescription =
         (builtins.fromTOML (builtins.readFile ./crates/scoot-globalshortcuts-portal/Cargo.toml))
         .package.description;
@@ -660,6 +662,24 @@
             description = scootnotifyDescription;
           };
 
+          # The screen locker (Linux only, one binary, libxkbcommon and
+          # libpam past std's), in its own file as the other shell apps
+          # (see nix/scootlock.nix). Shares the base dependency artifact
+          # (see `mkDeps`).
+          scootlock = pkgs.callPackage ./nix/scootlock.nix {
+            inherit version;
+            inherit craneLib;
+            inherit (craneCommon)
+              src
+              cargoLock
+              outputHashes
+              strictDeps
+              doCheck
+              ;
+            cargoArtifacts = depsBase;
+            description = scootlockDescription;
+          };
+
           # The GlobalShortcuts portal backend, the same shape as the
           # notification daemon (Linux only, one binary, nothing linked
           # beyond what std links), in its own file so that its Cargo
@@ -706,6 +726,7 @@
             scootbar
             scootlaunch
             scootnotify
+            scootlock
             scoot-globalshortcuts-portal
             ;
           # The desktop profile's default cursor theme (Mocu white plus
@@ -862,6 +883,7 @@
           "scootbar"
           "scootlaunch"
           "scootnotify"
+          "scootlock"
           "scoot-globalshortcuts-portal"
         ]) built;
 

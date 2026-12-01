@@ -37,19 +37,19 @@ assert M, "classify case block not found"
 CASE_BODY = M.group(1)
 
 JOBS = ["scoot", "macos", "scootbg", "scootbar", "scootlaunch",
-        "scootnotify", "portal", "look", "backlog", "release_config",
+        "scootnotify", "scootlock", "portal", "look", "backlog", "release_config",
         "docs_site", "session", "lab", "lab_gl"]
 
 
 def classify(paths):
     script = (
         "scoot=false; macos=false; scootbg=false; scootbar=false; "
-        "scootlaunch=false; scootnotify=false; portal=false; look=false; "
+        "scootlaunch=false; scootnotify=false; scootlock=false; portal=false; look=false; "
         "backlog=false; release_config=false; docs_site=false; session=false; lab=false; lab_gl=false;\n"
     )
     for p in paths:
         script += f'path={p!r}\n' + CASE_BODY + "\n"
-    script += 'echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify portal=$portal look=$look backlog=$backlog release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl"\n'
+    script += 'echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootlock=$scootlock portal=$portal look=$look backlog=$backlog release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl"\n'
     out = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     last = [l for l in out.stdout.splitlines() if "=" in l][-1]
@@ -68,7 +68,7 @@ CASES = {
     "crates/scoot-look/src/schema.rs": {"scoot", "macos", "scootbar", "scootlaunch", "scootnotify", "look", "lab"},
     "crates/scoot-rt/src/lib.rs": {"scoot", "macos", "scootbar", "scootlaunch", "scootnotify", "portal"},
     "crates/scoot-dbus/src/conn.rs": {"scoot", "scootbar", "scootlaunch", "scootnotify", "portal"},
-    "crates/scootui/src/canvas.rs": {"scoot", "scootbar", "scootlaunch", "scootnotify"},
+    "crates/scootui/src/canvas.rs": {"scoot", "scootbar", "scootlaunch", "scootnotify", "scootlock"},
     "crates/scootbg-mem/src/lib.rs": {"scoot", "scootbg", "scootbar", "scootlaunch", "scootnotify", "portal"},
     # leaf apps (plus the integration jobs that run on either side).
     # scootbar fans out to scoot too: the look-golden suite runs the real
@@ -82,6 +82,7 @@ CASES = {
     "crates/scootbar/src/main.rs": {"scoot", "scootbar"},
     "crates/scootlaunch/src/main.rs": {"scootlaunch"},
     "crates/scootnotify/src/main.rs": {"scootnotify"},
+    "crates/scootlock/src/main.rs": {"scootlock"},
     "crates/scoot-globalshortcuts-portal/src/main.rs": {"portal"},
     "crates/scootbar/Cargo.toml": {"scoot", "scootbar"},
     "crates/scootui/Cargo.toml": {"scoot", "scootbar", "scootlaunch", "scootnotify"},

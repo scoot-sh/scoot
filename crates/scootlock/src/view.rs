@@ -335,12 +335,36 @@ fn capsule_distance(px: f32, py: f32, rect: Rect) -> f32 {
     (dx * dx + dy * dy).sqrt() - r
 }
 
-/// Blend over every pixel near the capsule `shape` (within `reach` px of
-/// it), with `alpha_of(distance, y)` deciding each pixel's alpha (0 to 1).
+/// The pixel columns of row `py` whose centers lie strictly closer than
+/// `inner` to the capsule `shape`'s edge (inside it for a negative
+/// `inner`): `None` when the row has none. Closed form, no per-pixel
+/// distance.
+fn inner_span(shape: Rect, py: f32, inner: f32) -> Option<(u32, u32)> {
+    let r = shape.h as f32 / 2.0;
+    let k = r + inner;
+    let dy = (py - (shape.y as f32 + r)).abs();
+    if k <= 0.0 || dy >= k {
+        return None;
+    }
+    let half = (k * k - dy * dy).sqrt();
+    let left = shape.x as f32 + r;
+    let right = (shape.right() as f32 - r).max(left);
+    // Pixel x has its center at x + 0.5.
+    let x0 = (left - half - 0.5).floor() as i64 + 1;
+    let x1 = (right + half - 0.5).ceil() as i64;
+    (x1 > x0).then(|| (x0.max(0) as u32, x1.max(0) as u32))
+}
+
+/// Blend over every pixel near the capsule `shape` (within `reach` px
+/// outside it, and no closer than `inner` to its edge: rows skip that
+/// span in closed form, so an edge-only pass costs its perimeter, not its
+/// area), with `alpha_of(distance, y)` deciding each pixel's alpha (0 to
+/// 1).
 fn shade(
     canvas: &mut Canvas<'_>,
     shape: Rect,
     reach: u32,
+    inner: f32,
     color: Color,
     alpha_of: impl Fn(f32, f32) -> f32,
 ) {
@@ -348,13 +372,23 @@ fn shade(
     let clip = full(canvas);
     for y in bounds.y..bounds.bottom() {
         let py = y as f32 + 0.5;
-        for x in bounds.x..bounds.right() {
+        let skip = inner_span(shape, py, inner);
+        let mut x = bounds.x;
+        while x < bounds.right() {
+            if let Some((s0, s1)) = skip
+                && x >= s0
+                && x < s1
+            {
+                x = s1;
+                continue;
+            }
             let d = capsule_distance(x as f32 + 0.5, py, shape);
             let a = alpha_of(d, py).clamp(0.0, 1.0);
             if a > 0.0 {
                 let coverage = (a * 255.0).round() as u8;
                 canvas.blend(i64::from(x), i64::from(y), coverage, color, clip);
             }
+            x += 1;
         }
     }
 }
@@ -369,8 +403,21 @@ fn band(d: f32, from: f32, to: f32) -> f32 {
     (d - from + 0.5).min(to - d + 0.5).clamp(0.0, 1.0)
 }
 
+/// Fill the capsule `rect` with `color` at `alpha`: the antialiased rim
+/// per pixel, the interior as constant-coverage runs.
 fn fill_capsule(canvas: &mut Canvas<'_>, rect: Rect, color: Color, alpha: f32) {
-    shade(canvas, rect, 1, color, |d, _| inside(d) * alpha);
+    const RIM: f32 = -1.0;
+    shade(canvas, rect, 1, RIM, color, |d, _| inside(d) * alpha);
+    let coverage = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let clip = full(canvas);
+    let rows = rect.clip(canvas.width(), canvas.height());
+    for y in rows.y..rows.bottom() {
+        if let Some((x0, x1)) = inner_span(rect, y as f32 + 0.5, RIM) {
+            for x in x0..x1.min(canvas.width()) {
+                canvas.blend(i64::from(x), i64::from(y), coverage, color, clip);
+            }
+        }
+    }
 }
 
 /// The surface the field is frosted from: `surface` lifted half a hover
@@ -421,7 +468,7 @@ fn paint_avatar(
     }
     fill_capsule(canvas, disc, look.accent, 1.0);
     let px = card.px as f32;
-    shade(canvas, disc, card.px, look.foreground, |d, _| {
+    shade(canvas, disc, card.px, -1.0, look.foreground, |d, _| {
         band(d, 0.0, px) * HAIRLINE
     });
     let Some(text) = text else {
@@ -510,14 +557,21 @@ fn paint_field(
         (look.foreground, 0.08)
     };
     let blur = 8.0 * px;
-    shade(canvas, shadow, 8 * card.px, shadow_color, |d, _| {
-        let t = (1.0 - (d + blur / 2.0) / blur).clamp(0.0, 1.0);
-        t * t * shadow_alpha * style.alpha / FIELD_ALPHA
-    });
+    shade(
+        canvas,
+        shadow,
+        8 * card.px,
+        -blur / 2.0,
+        shadow_color,
+        |d, _| {
+            let t = (1.0 - (d + blur / 2.0) / blur).clamp(0.0, 1.0);
+            t * t * shadow_alpha * style.alpha / FIELD_ALPHA
+        },
+    );
     if let (Some(ring), true) = (style.ring, style.lit) {
         // Glow: `accent` at 35 %, 6 px.
         let reach = 6.0 * px;
-        shade(canvas, field, 7 * card.px, ring, |d, _| {
+        shade(canvas, field, 7 * card.px, 2.0 * px - 1.0, ring, |d, _| {
             if d <= 2.0 * px {
                 0.0
             } else {
@@ -529,11 +583,11 @@ fn paint_field(
     fill_capsule(canvas, field, field_fill(look), style.alpha);
     // Hairline, then the lit top edge (dark looks).
     let mid = field.y as f32 + field.h as f32 / 2.0;
-    shade(canvas, field, 1, look.foreground, |d, _| {
+    shade(canvas, field, 1, -px - 1.0, look.foreground, |d, _| {
         band(d, -px, 0.0) * HAIRLINE
     });
     if inks.dark {
-        shade(canvas, field, 1, WHITE, |d, y| {
+        shade(canvas, field, 1, -2.0 * px - 1.0, WHITE, |d, y| {
             if y < mid {
                 band(d, -2.0 * px, -px) * HIGHLIGHT
             } else {
@@ -545,11 +599,16 @@ fn paint_field(
         // The ring sits on the field's edge, 2 px wide, with a 1 px halo
         // of `background` at 60 % outside it when active.
         if style.lit {
-            shade(canvas, field, 4 * card.px, look.background, |d, _| {
-                band(d, 2.0 * px, 3.0 * px) * 0.6
-            });
+            shade(
+                canvas,
+                field,
+                4 * card.px,
+                2.0 * px - 1.0,
+                look.background,
+                |d, _| band(d, 2.0 * px, 3.0 * px) * 0.6,
+            );
         }
-        shade(canvas, field, 3 * card.px, ring, |d, _| {
+        shade(canvas, field, 3 * card.px, -1.0, ring, |d, _| {
             band(d, 0.0, 2.0 * px)
         });
     }
