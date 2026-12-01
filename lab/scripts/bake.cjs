@@ -32,8 +32,15 @@ function playwright() {
 
 const sha256 = (buf) => crypto.createHash("sha256").update(buf).digest("hex")
 
-/** The GL renderer as one script for the page (window.scootGl), built by vite in memory. */
-async function glBundle() {
+let bundled = null
+
+/** The GL renderer as one script for the page (window.scootGl), built by vite in memory once per run. */
+function glBundle() {
+  bundled ??= buildGlBundle()
+  return bundled
+}
+
+async function buildGlBundle() {
   const { build } = await import("vite")
   const out = await build({
     configFile: false,
@@ -70,15 +77,17 @@ function cpuFlags(cpuinfo) {
   return { relevant: all.filter((f) => PIXEL_CPU_FLAGS.test(f)), all: sha256(all.join(" ")).slice(0, 16) }
 }
 
-/** A hash of the GL renderer's sources (src/wallpaper/gl/), by name and content. */
-function glSourceHash() {
-  const dir = path.join(LAB, "src", "wallpaper", "gl")
-  const h = crypto.createHash("sha256")
-  for (const f of fs.readdirSync(dir).sort()) h.update(`${f}\0`).update(fs.readFileSync(path.join(dir, f))).update("\0")
-  return h.digest("hex").slice(0, 16)
+/**
+ * A hash of the GL renderer exactly as the page runs it: the vite bundle of
+ * src/wallpaper/gl/draw.ts with everything it imports (inside gl/ or not)
+ * and three.js inlined, comments stripped. A GL layer's pixels can change
+ * only if this does (or the environment does).
+ */
+async function glSourceHash() {
+  return sha256(await glBundle()).slice(0, 16)
 }
 
-/** The three.js version the GL layers draw with. */
+/** The three.js version the GL layers draw with (also inside glSourceHash; recorded to say why it moved). */
 function threeVersion() {
   return JSON.parse(fs.readFileSync(path.join(LAB, "node_modules", "three", "package.json"), "utf8")).version
 }
@@ -116,9 +125,10 @@ function assertSwiftShader(gl) {
 }
 
 /**
- * Everything outside the scene that decides a bake's bytes: the browser and
- * machine (chromium .. cpu) and our GL renderer's inputs (three, glSource).
- * manifest.cjs says which differences matter how.
+ * The environment a bake ran in: the browser build, its WebGL, the bake
+ * flags and the CPU features that pick code paths. Two bakes of one source
+ * in one environment give the same bytes; manifest.cjs says how a
+ * difference here is judged.
  */
 async function toolchain(browser, page) {
   const gl = await probeGl(page)
@@ -130,8 +140,6 @@ async function toolchain(browser, page) {
     maxSamples: gl.maxSamples,
     args: ARGS,
     cpu: cpuFlags(),
-    three: threeVersion(),
-    glSource: glSourceHash(),
   }
 }
 
@@ -142,6 +150,14 @@ function launch() {
 
 /** Launch the bake's browser and a page, and fingerprint them; throws (and closes the browser) when WebGL2 on SwiftShader is missing. */
 async function open() {
+  const chrome = process.env.CHROME
+  if (chrome) {
+    try {
+      fs.accessSync(chrome, fs.constants.X_OK)
+    } catch {
+      throw new Error(`CHROME=${chrome} is not an executable file (did \`nix build\` fail?)`)
+    }
+  }
   const browser = await launch()
   try {
     const page = await browser.newPage()
@@ -267,6 +283,37 @@ async function decodeRgba(page, buf, mime = "image/webp") {
   return { w: r.w, h: r.h, rgba: new Uint8Array(Buffer.from(r.b64, "base64")) }
 }
 
+// --- the source fingerprint --------------------------------------------------------
+
+/**
+ * A hash of what the bake rasterizes, computed in Node with no browser: the
+ * scene's SVG at `size` (every GL layer stood in for by its job's key, so
+ * the hash holds the job but not the browser's bitmap) and its grain. Any
+ * change to the generator that changes a shipped picture changes this; an
+ * edit that does not (a comment, a refactor) leaves it alone.
+ */
+function svgHash(ctx, spec, palette, size) {
+  const { renderSpec, defaultGeometry, jobKey } = ctx
+  const r = renderSpec(spec, palette, defaultGeometry(1920, 1080), size, undefined, (job) => `gl:${jobKey(job)}`)
+  if (r.errors.length) throw new Error(`the scene failed to render: ${r.errors.join("; ")}`)
+  return { hash: sha256(`${r.grain}\n${r.svg}`).slice(0, 16), gl: r.gl.jobs.length > 0 }
+}
+
+/** A hash of the page code that turns the SVG into the WebP (rasterize, its grain loop, the quality). */
+function rasterHash() {
+  return sha256(`${QUALITY}\n${rasterize.toString()}`).slice(0, 16)
+}
+
+/**
+ * The source fingerprint of a bake: what our code made of the scene. `gl`
+ * and `three` are set only for a scene with a GL layer (they cannot change
+ * another scene's pixels).
+ */
+async function sourceOf(ctx, spec, palette, size) {
+  const svg = svgHash(ctx, spec, palette, size)
+  return { svg: svg.hash, raster: rasterHash(), gl: svg.gl ? await glSourceHash() : null, three: svg.gl ? threeVersion() : null }
+}
+
 function paletteOf(derivePalette, look) {
   return derivePalette({
     background: look.palette.background,
@@ -277,4 +324,4 @@ function paletteOf(derivePalette, look) {
   })
 }
 
-module.exports = { ARGS, QUALITY, SHIP, assertSwiftShader, cpuFlags, decodeRgba, drawHashed, glBundle, glSourceHash, launch, open, paletteOf, playwright, probeGl, rasterize, renderWithGl, sha256, threeVersion, toolchain }
+module.exports = { ARGS, QUALITY, SHIP, assertSwiftShader, cpuFlags, decodeRgba, drawHashed, glBundle, glSourceHash, launch, open, paletteOf, playwright, probeGl, rasterHash, rasterize, renderWithGl, sha256, sourceOf, svgHash, threeVersion, toolchain }

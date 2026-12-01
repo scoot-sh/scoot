@@ -16,8 +16,8 @@
 // Run by CI's GL determinism job with the pinned Chromium; run it after
 // touching src/wallpaper/ or a look's scene or palette.
 //
-//   CHROME=$(nix build --inputs-from . nixpkgs#chromium --no-link --print-out-paths)/bin/chromium \
-//     node lab/scripts/verify-bakes.cjs [look ...] [--write]
+//   chromium=$(nix build --inputs-from . nixpkgs#chromium --no-link --print-out-paths) &&
+//     CHROME=$chromium/bin/chromium node lab/scripts/verify-bakes.cjs [look ...] [--write]
 //
 // --write  record a manifest for each committed WebP instead of checking it:
 //          a full one where this toolchain reproduces the file byte for
@@ -31,7 +31,7 @@
 
 const fs = require("node:fs")
 const path = require("node:path")
-const { SHIP, decodeRgba, open, paletteOf, rasterize, renderWithGl, sha256 } = require("./bake.cjs")
+const { SHIP, decodeRgba, open, paletteOf, rasterize, renderWithGl, sha256, sourceOf } = require("./bake.cjs")
 const { buildManifest, bytesDiff, environmentDiff, readManifest, sourceDiff, writeManifest } = require("./manifest.cjs")
 
 const LOOKS = path.join(__dirname, "..", "..", "looks")
@@ -53,7 +53,7 @@ async function main() {
   const todo = names.length ? names : all
 
   const { browser, page, toolchain } = await open()
-  console.log(`toolchain: Chromium ${toolchain.chromium}, ${toolchain.renderer}, three ${toolchain.three}, gl ${toolchain.glSource}, CPU ${toolchain.cpu ? toolchain.cpu.relevant.join(" ") : "unknown"}`)
+  console.log(`toolchain: Chromium ${toolchain.chromium}, ${toolchain.renderer}, CPU ${toolchain.cpu ? toolchain.cpu.relevant.join(" ") : "unknown"} (all flags ${toolchain.cpu ? toolchain.cpu.all : "unknown"})`)
   const ctx = { page, renderSpec, defaultGeometry, jobKey, glLoaded: false }
   const failures = []
   const fail = (name, why) => {
@@ -85,8 +85,9 @@ async function main() {
       const buf = await rasterize(page, r.svg, w, h, r.grain)
       const bakeMs = Date.now() - t0
       const webp = { sha256: sha256(buf), bytes: buf.length }
-      const now = { specHash: specHash(v.spec), palette: sceneHash(palette), size: [w, h], glLayers: r.glLayers, toolchain }
-      const record = { scene: `looks/${name}/wallpaper.scene.json`, specHash: now.specHash, look: name, palette: now.palette, size: [w, h], glLayers: r.glLayers }
+      const source = await sourceOf(ctx, v.spec, palette, { w, h })
+      const now = { specHash: specHash(v.spec), palette: sceneHash(palette), size: [w, h], source }
+      const record = { scene: `looks/${name}/wallpaper.scene.json`, specHash: now.specHash, look: name, palette: now.palette, size: [w, h], source, glLayers: r.glLayers }
       const perceptual = async () => {
         const a = await decodeRgba(page, shipped)
         const b = await decodeRgba(page, buf)
@@ -102,8 +103,16 @@ async function main() {
           console.log(`${wrote ? "wrote" : "same "} ${name}: this toolchain reproduces the shipped WebP byte for byte (${bakeMs} ms)`)
           continue
         }
-        if (manifest && manifest.webp && manifest.webp.sha256 === shippedWebp.sha256 && !sourceDiff(manifest, now).length) {
+        const recorded = manifest && manifest.webp && manifest.webp.sha256 === shippedWebp.sha256
+        if (recorded && !sourceDiff(manifest, now).length) {
           console.log(`kept  ${name}: the manifest still describes the shipped WebP (another toolchain made it)`)
+          continue
+        }
+        // Adopting here would let a changed picture through on a machine that
+        // cannot tell: only a file with no manifest, or one whose source the
+        // manifest still describes, is adopted.
+        if (recorded && sourceDiff(manifest, now).length) {
+          fail(name, `the source changed since the bake (${sourceDiff(manifest, now).join("; ")}) and this toolchain does not reproduce the shipped WebP, so nothing here can tell whether the picture moved: re-bake it (node lab/scripts/wallpapers.cjs ${name})`)
           continue
         }
         const p = await perceptual()
@@ -127,7 +136,10 @@ async function main() {
       }
       const stale = sourceDiff(manifest, now)
       if (stale.length) {
-        fail(name, `the shipped WebP is stale: ${stale.join("; ")}. Re-bake it (node lab/scripts/wallpapers.cjs ${name}) and commit the WebP and its manifest`)
+        fail(
+          name,
+          `the shipped WebP is stale: ${stale.join("; ")}. Re-bake it (node lab/scripts/wallpapers.cjs ${name}) and commit the WebP and its manifest; if the pixels did not move, verify-bakes.cjs --write on a machine that reproduces the WebP byte for byte records the new source`,
+        )
         continue
       }
       if (manifest.webp.sha256 !== shippedWebp.sha256 || manifest.webp.bytes !== shippedWebp.bytes) {
@@ -141,7 +153,10 @@ async function main() {
         else console.log(`exact ${name}: byte-identical WebP${r.glLayers.length ? " and GL layers" : ""} (${bakeMs} ms)`)
         continue
       }
-      const other = `another toolchain (${env.join(", ")})`
+      const cpuWas = (manifest.toolchain && manifest.toolchain.cpu && manifest.toolchain.cpu.relevant) || []
+      const cpuIs = (toolchain.cpu && toolchain.cpu.relevant) || []
+      const cpuDiff = [...cpuWas.filter((f) => !cpuIs.includes(f)).map((f) => `-${f}`), ...cpuIs.filter((f) => !cpuWas.includes(f)).map((f) => `+${f}`)]
+      const other = `another toolchain (${env.join(", ")}${manifest.toolchain && cpuDiff.length ? `: CPU ${cpuDiff.join(" ")}` : ""})`
       if (webp.sha256 === shippedWebp.sha256) {
         console.log(`same  ${name}: ${other}, yet byte-identical (${bakeMs} ms)`)
         continue

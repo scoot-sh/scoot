@@ -15,9 +15,13 @@ pnpm dev          # http://localhost:5173
 pnpm test         # vitest: tokens, derivations, contrast, seeds, layout math
 pnpm typecheck
 pnpm build        # static site in dist/
-export CHROME=$(nix build --inputs-from .. nixpkgs#chromium --no-link --print-out-paths)/bin/chromium
+chromium=$(nix build --inputs-from .. nixpkgs#chromium --no-link --print-out-paths) &&
+  export CHROME=$chromium/bin/chromium
                   # the bake's pinned Chromium (the flake's nixpkgs); the scripts
-                  # drive it with the locked playwright-core
+                  # drive it with the locked playwright-core and refuse a CHROME
+                  # that is not an executable. In a git worktree, where nix may not
+                  # read the flake, build chromium from the nixpkgs rev in
+                  # flake.lock instead
 node scripts/wallpapers.cjs [name ...] [--sizes DIR]
                   # rasterize ../looks/*/wallpaper.scene.json to wallpaper.webp
                   # at 2560x1440, with its manifest wallpaper.bake.json
@@ -964,53 +968,74 @@ quarter of the budget. The encode runs off the main thread.
 
 ### Determinism
 
-A scene bakes to the same WebP every time, and the checks below catch a
-change to a shipped wallpaper's pixels. They separate "the picture changed"
-from "the browser changed".
+A scene bakes to the same WebP every time. The checks below tell "our code
+changed the picture" (always a failure until you re-bake) from "the browser
+or CPU changed the bytes" (judged by eye).
 
 - **Nothing in the generator reads a clock or an unseeded random.** Every
   random draw comes from the scene's seed (`svg.ts` `rng`).
-  [`tests/determinism-lint.test.ts`](tests/determinism-lint.test.ts) fails on
-  `Math.random`, `Date`, `performance.now` or `crypto.getRandomValues` under
-  `src/wallpaper/` or `src/scenes/`. The only exceptions are the timing
-  guards it lists, each with its reason.
+  [`tests/determinism-lint.test.ts`](tests/determinism-lint.test.ts) parses
+  `src/wallpaper/`, `src/scenes/` and `src/tokens/color.ts` and fails on any
+  read of `Math.random`, `Date`, `performance.now`,
+  `crypto.getRandomValues` or `crypto.randomUUID`, however it is spelled
+  (`Math["random"]`, `performance?.now`, destructuring, an alias of `Math`).
+  The only exceptions are the timing guards it lists, each with its reason.
 - **The GL layers' geometry is pinned exactly, in `pnpm test`.**
   [`tests/geometry-golden.test.ts`](tests/geometry-golden.test.ts) hashes the
   terrain mesh (positions, indices, normals, camera pitch) as raw bytes for a
   fixed set of jobs and for every terrain3d layer in the library and the
-  looks. A mismatch means the geometry changed. If you meant that, run
+  looks. It reports changed, new and removed jobs separately. Changed means
+  the geometry moved; if you meant that, or for a new or removed scene, run
   `SCOOT_LAB_REBASELINE=1 pnpm vitest run tests/geometry-golden.test.ts`,
   commit `tests/fixtures/geometry-golden.json`, and re-bake any shipped
   wallpaper it moves.
 - **Each shipped wallpaper has a manifest**,
-  `looks/<name>/wallpaper.bake.json`, written by `wallpapers.cjs`. It records
-  the scene's spec hash, the look's palette hash, the size, each GL layer's
-  raw RGBA hash, the WebP's SHA-256 and byte count, the bake's wall time, and
-  the toolchain: the Chromium version, the WebGL renderer and vendor strings,
-  the bake flags, the CPU feature flags that pick SwiftShader's, Skia's and
-  libwebp's code paths (the full flag list is hashed), the three.js version,
-  and a hash of `src/wallpaper/gl/`. `pnpm test` checks that each manifest
-  names the committed WebP and the current scene and palette.
-- **`scripts/verify-bakes.cjs` re-bakes each shipped wallpaper against its
-  manifest.**
-  - A changed scene or palette fails: the WebP is stale, so re-bake it. For a
-    scene with a GL layer, a changed three.js or `src/wallpaper/gl/` fails
-    the same way.
-  - Under the manifest's own toolchain (same Chromium, renderer, flags and
-    CPU flags), the WebP and every GL layer's RGBA must match byte for byte.
-  - Under another toolchain the bytes may differ, so the re-bake is compared
-    with the committed WebP by eye
-    ([`src/wallpaper/perceptual.ts`](src/wallpaper/perceptual.ts), CIEDE2000):
-    no pixel over 2 ΔE00, at most 0.1% of pixels over 1 ΔE00, and the bar
-    band's luminance mean and stdev within 0.5% (the band is the default
-    bar's height).
-  - `--write` records a manifest for a committed WebP without changing it. If
-    this toolchain reproduces the file, the manifest is a full one.
-    Otherwise it has `toolchain: null` and the perceptual comparison it
-    passed (`adopted`), and is always checked by eye.
-- **The bake refuses to run without WebGL2 on SwiftShader.** The scripts
-  check the renderer string before any GL job, so a missing context fails
-  loudly instead of baking a scene without its GL layers.
+  `looks/<name>/wallpaper.bake.json`, written by `wallpapers.cjs`. It holds:
+  - the source: the scene's spec hash, the look's palette hash, the size, and
+    hashes of what our code makes of them: the SVG the generator writes for
+    the scene (with its grain; a GL layer stands in as its job), the page
+    code that rasterizes it, and for a scene with a GL layer, the GL renderer
+    bundle the page runs (`src/wallpaper/gl/draw.ts` with everything it
+    imports and three.js, built by vite) and the three.js version;
+  - the bytes: the WebP's SHA-256 and byte count and each GL layer's raw
+    RGBA hash;
+  - the environment: the Chromium version, the WebGL version, renderer and
+    vendor strings, MAX_SAMPLES, the bake flags, and the CPU feature flags
+    that pick SwiftShader's, Skia's and libwebp's code paths (the full flag
+    list is hashed);
+  - the bake's wall time.
+
+What each check guarantees:
+
+- **On any machine, with no browser** (`pnpm test`, and first in
+  `verify-bakes.cjs`): the manifest names the committed WebP, and its source
+  matches the tree. Any change to the generator, the palette derivation, the
+  color math or the bake's raster code that changes the SVG or the raster
+  step for a shipped scene fails here, however small its effect on the
+  pixels. An edit that leaves the SVG the same (a comment, a refactor)
+  passes. A failure means re-bake; if the pixels did not move,
+  `verify-bakes.cjs --write` on a machine that reproduces the WebP byte for
+  byte records the new source.
+- **In the manifest's own environment** (same Chromium, WebGL, flags and CPU
+  flags): `verify-bakes.cjs` re-bakes, and the WebP and every GL layer's
+  RGBA must match byte for byte.
+- **In another environment**: the bytes may differ without anyone changing
+  the picture, so the re-bake is compared with the committed WebP by eye
+  ([`src/wallpaper/perceptual.ts`](src/wallpaper/perceptual.ts), CIEDE2000):
+  no pixel over 2 ΔE00, at most 0.1% of pixels over 1 ΔE00, and the bar
+  band's luminance mean and stdev within 0.5% (the band is the default bar's
+  height). This tier only covers browser and CPU drift: a Chromium update
+  that moves pixels by less than the gates passes here.
+- **`verify-bakes.cjs --write`** records a manifest for a committed WebP
+  without changing it. If this environment reproduces the file, the
+  manifest is a full one. Otherwise, for a file with no manifest yet, it
+  has `toolchain: null` and the perceptual comparison it passed (`adopted`),
+  and it is always checked by eye; its source is still recorded and still
+  checked. It refuses to adopt over a manifest whose source has changed.
+- **The bake refuses to run without WebGL2 on SwiftShader**, or with a
+  `CHROME` that is not an executable. The scripts check the renderer string
+  before any GL job, so a missing context fails loudly instead of baking a
+  scene without its GL layers.
 - **`scripts/gl-determinism.cjs`** renders every library scene under
   afterglow and linen, twice in one browser and once in a fresh one, at
   1920x1080. Each GL layer's RGBA, its encoded bitmap and the WebP must be
@@ -1020,7 +1045,7 @@ The pinned toolchain is nixpkgs' Chromium at the flake's nixpkgs rev,
 driven by the lab's locked `playwright-core`; `CHROME` names the binary.
 SwiftShader compiles shaders for the CPU it runs on, so a machine with other
 CPU features can bake other bytes. That is why the CPU flags are part of the
-toolchain and why the perceptual check exists.
+environment and why the perceptual check exists.
 
 CI's `lab-gl` job runs `gl-determinism.cjs` and `verify-bakes.cjs` with the
 pinned Chromium. It runs when something that decides a wallpaper's pixels

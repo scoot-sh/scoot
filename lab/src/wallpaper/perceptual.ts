@@ -5,7 +5,7 @@
 // pixels past it), in CIEDE2000, plus the bar band's calm, which is what the
 // critique judges a wallpaper by. Pure and DOM-free.
 
-import { deltaE2000, srgbToLab } from "./deltae.ts"
+import { ciede2000, rgbToLab } from "./deltae.ts"
 
 /** The gates a re-bake must pass to count as the same picture. */
 export const PERCEPTUAL_GATES = {
@@ -80,6 +80,8 @@ export function comparePerceptual(a: ArrayLike<number>, b: ArrayLike<number>, w:
     out.failures.push(`the images are not both ${w}x${h} (${a.length / 4} and ${b.length / 4} px)`)
     return out
   }
+  // One scratch buffer for both pixels' Lab: nothing allocated per pixel.
+  const lab = new Float64Array(6)
   for (let i = 0; i < a.length; i += 4) {
     const r1 = a[i]!
     const g1 = a[i + 1]!
@@ -90,7 +92,9 @@ export function comparePerceptual(a: ArrayLike<number>, b: ArrayLike<number>, w:
     // Most pixels of two renders of one scene are equal: no Lab for those.
     if (r1 === r2 && g1 === g2 && b1 === b2) continue
     out.differing++
-    const e = deltaE2000(srgbToLab(r1, g1, b1), srgbToLab(r2, g2, b2))
+    rgbToLab(r1, g1, b1, lab, 0)
+    rgbToLab(r2, g2, b2, lab, 3)
+    const e = ciede2000(lab[0]!, lab[1]!, lab[2]!, lab[3]!, lab[4]!, lab[5]!)
     if (e > out.maxDeltaE) out.maxDeltaE = e
     if (e > 1) out.overOne++
   }

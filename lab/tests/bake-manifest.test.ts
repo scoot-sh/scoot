@@ -2,15 +2,21 @@
 // (scripts/bake.cjs) that need no browser: which toolchain difference sends
 // a re-bake to the perceptual gates, which makes the shipped file stale, the
 // CPU flags that count, the WebGL2-on-SwiftShader guard, and that every
-// shipped look's manifest is there and well formed.
+// shipped look's manifest is there and still describes the scene, palette and
+// what the generator draws from them (the source fingerprint, computed here
+// without a browser: any change to the generator that moves a shipped
+// picture fails this until the wallpaper is re-baked).
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { parse } from "smol-toml"
 import { describe, expect, it } from "vitest"
+import { jobKey } from "../src/wallpaper/gl/jobs"
 import { sceneHash } from "../src/wallpaper/grain"
 import { derivePalette } from "../src/wallpaper/palette"
+import { defaultGeometry, renderSpec } from "../src/wallpaper/render"
+import { validateSpec } from "../src/wallpaper/spec"
 
 type Json = Record<string, unknown>
 const require = createRequire(import.meta.url)
@@ -30,6 +36,7 @@ const bake = require("../scripts/bake.cjs") as {
   cpuFlags: (cpuinfo?: string) => { relevant: string[]; all: string } | null
   assertSwiftShader: <T>(gl: T) => T
   paletteOf: (derive: typeof derivePalette, look: unknown) => ReturnType<typeof derivePalette>
+  sourceOf: (ctx: Json, spec: unknown, palette: unknown, size: { w: number; h: number }) => Promise<Json>
 }
 const LOOKS = resolve(__dirname, "../../looks")
 
@@ -41,36 +48,37 @@ const toolchain = {
   maxSamples: 4,
   args: [...bake.ARGS],
   cpu: { relevant: ["avx", "avx2", "sse2"], all: "0123456789abcdef" },
-  three: "0.187.0",
-  glSource: "5638c6173dae838d",
 }
+const source = { svg: "1111111111111111", raster: "2222222222222222", gl: null as string | null, three: null as string | null }
 const record = (o: Record<string, unknown> = {}) =>
-  manifest.buildManifest({ scene: "looks/x/wallpaper.scene.json", specHash: "aaaaaaaa", look: "x", palette: "bbbbbbbb", size: [2560, 1440], webp: { sha256: "c".repeat(64), bytes: 10 }, glLayers: [], toolchain, bakeMs: 900, ...o })
-const now = (o: Record<string, unknown> = {}) => ({ specHash: "aaaaaaaa", palette: "bbbbbbbb", size: [2560, 1440], glLayers: [] as { kind: string; rgba: string }[], toolchain, ...o })
+  manifest.buildManifest({ scene: "looks/x/wallpaper.scene.json", specHash: "aaaaaaaa", look: "x", palette: "bbbbbbbb", size: [2560, 1440], source, webp: { sha256: "c".repeat(64), bytes: 10 }, glLayers: [], toolchain, bakeMs: 900, ...o })
+const now = (o: Record<string, unknown> = {}) => ({ specHash: "aaaaaaaa", palette: "bbbbbbbb", size: [2560, 1440], source, ...o })
 
 describe("the bake manifest", () => {
   it("sends only environment differences to the perceptual gates", () => {
     expect(manifest.environmentDiff(toolchain, toolchain)).toEqual([])
-    // Our sources and the unlisted CPU flags are not the environment.
-    expect(manifest.environmentDiff(toolchain, { ...toolchain, three: "0.188.0", glSource: "x", cpu: { ...toolchain.cpu, all: "other" } })).toEqual([])
+    // The unlisted CPU flags are not the environment.
+    expect(manifest.environmentDiff(toolchain, { ...toolchain, cpu: { ...toolchain.cpu, all: "other" } })).toEqual([])
     expect(manifest.environmentDiff(toolchain, { ...toolchain, chromium: "159.0.0.1" })).toEqual(["chromium differs"])
     expect(manifest.environmentDiff(toolchain, { ...toolchain, cpu: { relevant: ["sse2"], all: "x" } })).toEqual(["cpu.relevant differs"])
     expect(manifest.environmentDiff(toolchain, { ...toolchain, cpu: null })).toEqual(["cpu.relevant differs"])
     expect(manifest.environmentDiff(null, toolchain)).toEqual(["none recorded"])
   })
-  it("calls the shipped file stale when the scene, palette or size moved, or three.js or the GL renderer under a GL layer", () => {
+  it("calls the shipped file stale when the scene, palette, size or anything our code makes of them moved, adopted or not", () => {
     expect(manifest.sourceDiff(record(), now())).toEqual([])
     expect(manifest.sourceDiff(record(), now({ specHash: "dddddddd" }))[0]).toMatch(/the scene changed/)
     expect(manifest.sourceDiff(record(), now({ palette: "eeeeeeee" }))[0]).toMatch(/palette changed/)
     expect(manifest.sourceDiff(record(), now({ size: [1920, 1080] }))[0]).toMatch(/size changed/)
-    const moved = { ...toolchain, three: "0.188.0", glSource: "ffffffffffffffff" }
-    // Without a GL layer, neither can change a pixel.
-    expect(manifest.sourceDiff(record(), now({ toolchain: moved }))).toEqual([])
-    const gl = [{ kind: "terrain3d", rgba: "1".repeat(16) }]
-    expect(manifest.sourceDiff(record({ glLayers: gl }), now({ toolchain: moved, glLayers: gl }))).toEqual([
-      "three.js changed (0.187.0 → 0.188.0)",
-      "src/wallpaper/gl/ changed (5638c6173dae838d → ffffffffffffffff)",
+    expect(manifest.sourceDiff(record(), now({ source: { ...source, svg: "3333333333333333" } }))[0]).toMatch(/draws this scene differently/)
+    expect(manifest.sourceDiff(record(), now({ source: { ...source, raster: "3333333333333333" } }))[0]).toMatch(/rasterize or grain code changed/)
+    const gl = { ...source, gl: "4444444444444444", three: "0.187.0" }
+    expect(manifest.sourceDiff(record({ source: gl }), now({ source: { ...gl, gl: "5555555555555555", three: "0.188.0" } }))).toEqual([
+      "the GL renderer bundle changed (4444444444444444 → 5555555555555555; three.js 0.187.0 → 0.188.0)",
     ])
+    // A manifest no toolchain reproduces still goes stale on a source change.
+    expect(manifest.sourceDiff(record({ source: gl, toolchain: null }), now({ source: { ...gl, gl: "5555555555555555" } }))).toHaveLength(1)
+    // One written before the source was recorded is stale.
+    expect(manifest.sourceDiff({ ...record(), source: undefined }, now()).length).toBeGreaterThan(0)
     expect(manifest.sourceDiff({ ...record(), version: 2 }, now())[0]).toMatch(/manifest version 2/)
   })
   it("compares a re-bake's bytes: the WebP and each GL layer's RGBA in order", () => {
@@ -137,6 +145,9 @@ describe("the shipped looks' manifests", () => {
       expect(m.specHash, `${l}: the scene changed since its bake: re-bake with wallpapers.cjs`).toBe(specHash(JSON.parse(readFileSync(join(LOOKS, l, "wallpaper.scene.json"), "utf8"))))
       const palette = bake.paletteOf(derivePalette, parse(readFileSync(join(LOOKS, l, "look.toml"), "utf8")))
       expect(m.palette, `${l}: the look's palette changed since its bake: re-bake with wallpapers.cjs`).toBe(sceneHash(palette))
+      const spec = validateSpec(readFileSync(join(LOOKS, l, "wallpaper.scene.json"), "utf8")).spec!
+      const src = await bake.sourceOf({ renderSpec, defaultGeometry, jobKey }, spec, palette, { w: bake.SHIP[0], h: bake.SHIP[1] })
+      expect(m.source, `${l}: the generator draws this look's wallpaper differently since its bake (or the bake's raster or GL code changed): re-bake with wallpapers.cjs`).toEqual(src)
       // Either a toolchain that reproduces the file, or the perceptual comparison it was adopted on.
       expect(m.toolchain !== null || (m.adopted && m.adopted.maxDeltaE <= 2), l).toBe(true)
     }

@@ -8,6 +8,12 @@
     2560,
     1440
   ],
+  "source": {
+    "svg": "b3bcd083c76d47a9",
+    "raster": "a94e60038905ee58",
+    "gl": null,
+    "three": null
+  },
   "webp": {
     "sha256": "705ea86075ac1426084a513e5f5876840f8a0f6720dd3c500f74c67852cad741",
     "bytes": 304730
@@ -54,9 +60,7 @@
         "ssse3"
       ],
       "all": "c339bde104692497"
-    },
-    "three": "0.187.0",
-    "glSource": "f52af9b8a9ded291"
+    }
   },
-  "bakeMs": 592
+  "bakeMs": 558
 }

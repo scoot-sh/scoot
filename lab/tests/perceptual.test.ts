@@ -1,7 +1,15 @@
 // CIEDE2000 against the published test data, sRGB to CIELAB against known
 // values, and the perceptual gates a cross-toolchain re-bake must pass.
 import { describe, expect, it } from "vitest"
-import { deltaE2000, srgbToLab, type Lab } from "../src/wallpaper/deltae"
+import { ciede2000, rgbToLab } from "../src/wallpaper/deltae"
+
+type Lab = [number, number, number]
+const deltaE2000 = (p: Lab, q: Lab) => ciede2000(p[0], p[1], p[2], q[0], q[1], q[2])
+const srgbToLab = (r: number, g: number, b: number): Lab => {
+  const out: Lab = [0, 0, 0]
+  rgbToLab(r, g, b, out)
+  return out
+}
 import { bandStats, comparePerceptual, PERCEPTUAL_GATES } from "../src/wallpaper/perceptual"
 
 // Sharma, Wu and Dalal (2005), Table 1: the 34 pairs and their ΔE00 to four decimals.

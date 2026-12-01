@@ -43,7 +43,7 @@ const path = require("node:path")
 
 const LOOKS = path.join(__dirname, "..", "..", "looks")
 const SCENES = path.join(__dirname, "..", "src", "scenes")
-const { SHIP, open, paletteOf, rasterize, renderWithGl, sha256 } = require("./bake.cjs")
+const { SHIP, open, paletteOf, rasterize, renderWithGl, sha256, sourceOf } = require("./bake.cjs")
 const SIZES = [SHIP, [1920, 1080], [3840, 2160]]
 const { buildManifest, writeManifest } = require("./manifest.cjs")
 
@@ -88,7 +88,8 @@ async function main() {
           const buf = await rasterize(page, r.svg, w, h, r.grain)
           const bakeMs = Date.now() - t0
           fs.writeFileSync(path.join(scenesDir, `${scene}-${name}.webp`), buf)
-          const m = manifest({ buf, scene: `lab/src/scenes/${scene}.scene.json`, specHash: specHash(v.spec), look: name, palette: sceneHash(palette), size: [w, h], glLayers: r.glLayers, bakeMs })
+          const source = await sourceOf(ctx, v.spec, palette, { w, h })
+          const m = manifest({ buf, scene: `lab/src/scenes/${scene}.scene.json`, specHash: specHash(v.spec), look: name, palette: sceneHash(palette), size: [w, h], source, glLayers: r.glLayers, bakeMs })
           writeManifest(path.join(scenesDir, `${scene}-${name}.bake.json`), m)
           console.log(`${scene} under ${name}: ${w}x${h} ${(buf.length / 1024).toFixed(0)} KiB (${bakeMs} ms, ${r.gl.jobs.length} GL layer(s))`)
         }
@@ -116,7 +117,10 @@ async function main() {
         const out = shipped ? path.join(dir, "wallpaper.webp") : path.join(sizesDir, `${name}-${w}x${h}.webp`)
         if (!shipped) fs.mkdirSync(sizesDir, { recursive: true })
         fs.writeFileSync(out, buf)
-        if (shipped) writeManifest(path.join(dir, "wallpaper.bake.json"), manifest({ buf, scene: `looks/${name}/wallpaper.scene.json`, specHash: specHash(v.spec), look: name, palette: sceneHash(palette), size: [w, h], glLayers: r.glLayers, bakeMs }))
+        if (shipped) {
+          const source = await sourceOf(ctx, v.spec, palette, { w, h })
+          writeManifest(path.join(dir, "wallpaper.bake.json"), manifest({ buf, scene: `looks/${name}/wallpaper.scene.json`, specHash: specHash(v.spec), look: name, palette: sceneHash(palette), size: [w, h], source, glLayers: r.glLayers, bakeMs }))
+        }
         report.push(`${w}x${h} ${(buf.length / 1024).toFixed(0)} KiB (${bakeMs} ms, svg ${(r.svg.length / 1024).toFixed(0)} KiB)`)
       }
       console.log(`${name}: ${report.join(", ")}`)

@@ -116,11 +116,18 @@ describe("GL geometry golden hashes", () => {
       return
     }
     const want = existsSync(FIXTURE) ? (JSON.parse(readFileSync(FIXTURE, "utf8")) as Record<string, unknown>) : {}
-    const changed = [...new Set([...Object.keys(want), ...Object.keys(got)])].filter((k) => JSON.stringify(want[k]) !== JSON.stringify(got[k]))
-    const how =
-      "the GL layers' geometry changed (src/wallpaper/gl/terrain.ts, its noise, its seeds, or a scene's terrain3d layer). " +
-      "If that is intended, re-baseline with `SCOOT_LAB_REBASELINE=1 pnpm --dir lab vitest run tests/geometry-golden.test.ts`, commit tests/fixtures/geometry-golden.json, " +
-      "and re-bake any shipped wallpaper it moves (node lab/scripts/wallpapers.cjs); if not, a seed path broke"
-    expect(changed, `${changed.length} geometry hash(es) differ: ${how}`).toEqual([])
+    const added = Object.keys(got).filter((k) => !Object.hasOwn(want, k))
+    const removed = Object.keys(want).filter((k) => !Object.hasOwn(got, k))
+    const changed = Object.keys(got).filter((k) => Object.hasOwn(want, k) && JSON.stringify(want[k]) !== JSON.stringify(got[k]))
+    const rebaseline = "`SCOOT_LAB_REBASELINE=1 pnpm --dir lab vitest run tests/geometry-golden.test.ts` and commit tests/fixtures/geometry-golden.json"
+    const problems: string[] = []
+    if (changed.length)
+      problems.push(
+        `geometry changed for ${changed.join(", ")}: the GL layers' geometry moved (src/wallpaper/gl/terrain.ts, its noise or its seeds, or that scene's terrain3d layer). ` +
+          `If that is intended, re-baseline with ${rebaseline}, and re-bake any shipped wallpaper it moves (node lab/scripts/wallpapers.cjs); if not, a seed path broke`,
+      )
+    if (added.length) problems.push(`new terrain job(s) ${added.join(", ")} (a new scene or layer, no geometry changed): re-baseline with ${rebaseline}`)
+    if (removed.length) problems.push(`terrain job(s) gone: ${removed.join(", ")} (a scene or layer removed): re-baseline with ${rebaseline}`)
+    expect(problems).toEqual([])
   })
 })

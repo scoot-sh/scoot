@@ -5,8 +5,6 @@
 // Test Data, and Mathematical Observations", Color Research & Application
 // 30(1), 2005), with kL = kC = kH = 1. Pure and DOM-free.
 
-export type Lab = readonly [number, number, number]
-
 // sRGB channel byte to linear light, once per byte value.
 const LINEAR = new Float64Array(256)
 for (let i = 0; i < 256; i++) {
@@ -21,27 +19,24 @@ const EPS = 216 / 24389
 const KAPPA = 24389 / 27
 const fLab = (t: number) => (t > EPS ? Math.cbrt(t) : (KAPPA * t + 16) / 116)
 
-/** CIELAB (D65) of an sRGB color given as bytes. */
-export function srgbToLab(r: number, g: number, b: number): Lab {
+/** CIELAB (D65) of an sRGB byte triple, written to `out` at `o` (L, a, b): no allocation. */
+export function rgbToLab(r: number, g: number, b: number, out: Float64Array | number[], o = 0): void {
   const R = LINEAR[r & 255]!
   const G = LINEAR[g & 255]!
   const B = LINEAR[b & 255]!
-  const x = (0.4124564 * R + 0.3575761 * G + 0.1804375 * B) / XN
-  const y = 0.2126729 * R + 0.7151522 * G + 0.072175 * B
-  const z = (0.0193339 * R + 0.119192 * G + 0.9503041 * B) / ZN
-  const fx = fLab(x)
-  const fy = fLab(y)
-  const fz = fLab(z)
-  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)]
+  const fx = fLab((0.4124564 * R + 0.3575761 * G + 0.1804375 * B) / XN)
+  const fy = fLab(0.2126729 * R + 0.7151522 * G + 0.072175 * B)
+  const fz = fLab((0.0193339 * R + 0.119192 * G + 0.9503041 * B) / ZN)
+  out[o] = 116 * fy - 16
+  out[o + 1] = 500 * (fx - fy)
+  out[o + 2] = 200 * (fy - fz)
 }
 
 const DEG = Math.PI / 180
 const POW25_7 = 25 ** 7
 
-/** CIEDE2000 between two CIELAB colors. */
-export function deltaE2000(lab1: Lab, lab2: Lab): number {
-  const [L1, a1, b1] = lab1
-  const [L2, a2, b2] = lab2
+/** CIEDE2000 between two CIELAB colors, given as scalars (no allocation). */
+export function ciede2000(L1: number, a1: number, b1: number, L2: number, a2: number, b2: number): number {
   const C1 = Math.hypot(a1, b1)
   const C2 = Math.hypot(a2, b2)
   const Cbar7 = ((C1 + C2) / 2) ** 7

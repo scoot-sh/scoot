@@ -1969,7 +1969,19 @@ jobs:
 
       - name: The pinned Chromium (the flake's nixpkgs)
         id: chromium
-        run: echo "chrome=$(nix build --inputs-from . nixpkgs#chromium --no-link --print-out-paths)/bin/chromium" >>"$GITHUB_OUTPUT"
+        run: |
+          out=$(nix build --inputs-from . nixpkgs#chromium --no-link --print-out-paths)
+          test -x "$out/bin/chromium"
+          echo "chrome=$out/bin/chromium" >>"$GITHUB_OUTPUT"
+
+      # The CPU decides which code paths SwiftShader, Skia and libwebp take,
+      # so it decides whether verify-bakes.cjs can hold this runner to exact
+      # bytes: say which one this run got.
+      - name: The runner's CPU
+        run: |
+          grep -m1 '^model name' /proc/cpuinfo
+          grep -m1 '^flags' /proc/cpuinfo
+          nproc
 
       - name: pnpm install
         shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}

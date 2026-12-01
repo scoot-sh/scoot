@@ -3,15 +3,19 @@
 // <scene>-<look>.bake.json beside a library bake) by wallpapers.cjs and
 // checked by verify-bakes.cjs. Plain data; no browser.
 //
-// What a re-bake is held to depends on which part of the toolchain moved:
+// A bake's bytes depend on two things, recorded and judged separately:
+// - the source: the scene, the look's palette, the size, and what our code
+//   makes of them: a hash of the SVG the generator writes (with its grain),
+//   of the page code that rasterizes it, and for a scene with a GL layer, of
+//   the GL renderer bundle the page runs (three.js inside). All of it is
+//   computed without a browser, so it is the same on every machine: a
+//   difference is a new picture, and the shipped file is stale whatever it
+//   looks like. Re-bake it.
 // - the environment (Chromium build, WebGL renderer, bake flags, the CPU
 //   features that pick SwiftShader's, Skia's and libwebp's code paths): the
 //   same environment must give the same bytes; another one is compared by
 //   eye (src/wallpaper/perceptual.ts), since its bytes may differ without
-//   anyone changing the picture;
-// - the source (the scene, the look's palette, and, for a scene with a GL
-//   layer, three.js and src/wallpaper/gl/): a change there is a new picture,
-//   so the shipped file is stale whatever it looks like: re-bake it.
+//   anyone changing the picture.
 
 const fs = require("node:fs")
 
@@ -24,11 +28,12 @@ const at = (o, dotted) => dotted.split(".").reduce((v, k) => (v == null ? v : v[
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
 /**
- * A manifest for a bake. `toolchain` is null for a WebP no recorded toolchain
- * reproduces (a file baked before manifests, adopted by verify-bakes.cjs
- * --write against its perceptual gates: `adopted` holds that comparison).
+ * A manifest for a bake. `toolchain` is null for a WebP no recorded
+ * environment reproduces (a file baked before manifests, adopted by
+ * verify-bakes.cjs --write against its perceptual gates: `adopted` holds
+ * that comparison); its `source` is still recorded and still checked.
  */
-function buildManifest({ scene, specHash, look, palette, size, webp, glLayers, toolchain, bakeMs, adopted }) {
+function buildManifest({ scene, specHash, look, palette, size, source, webp, glLayers, toolchain, bakeMs, adopted }) {
   const m = {
     version: MANIFEST_VERSION,
     scene,
@@ -36,6 +41,7 @@ function buildManifest({ scene, specHash, look, palette, size, webp, glLayers, t
     look,
     palette,
     size,
+    source,
     webp,
     gl: glLayers.map(({ kind, key, rgba }) => ({ kind, key, rgba })),
     toolchain,
@@ -58,11 +64,11 @@ function sourceDiff(manifest, now) {
   if (manifest.specHash !== now.specHash) stale.push(`the scene changed (spec hash ${manifest.specHash} → ${now.specHash})`)
   if (manifest.palette !== now.palette) stale.push(`the look's palette changed (${manifest.palette} → ${now.palette})`)
   if (!same(manifest.size, now.size)) stale.push(`the size changed (${manifest.size} → ${now.size})`)
-  // three.js and the GL renderer draw only GL layers: a scene without one does not depend on them.
-  if (now.glLayers.length && manifest.toolchain) {
-    if (manifest.toolchain.three !== now.toolchain.three) stale.push(`three.js changed (${manifest.toolchain.three} → ${now.toolchain.three})`)
-    if (manifest.toolchain.glSource !== now.toolchain.glSource) stale.push(`src/wallpaper/gl/ changed (${manifest.toolchain.glSource} → ${now.toolchain.glSource})`)
-  }
+  const was = manifest.source ?? {}
+  const is = now.source
+  if (was.svg !== is.svg) stale.push(`the generator draws this scene differently (SVG ${was.svg} → ${is.svg})`)
+  if (was.raster !== is.raster) stale.push(`the bake's rasterize or grain code changed (${was.raster} → ${is.raster})`)
+  if (was.gl !== is.gl) stale.push(`the GL renderer bundle changed (${was.gl} → ${is.gl}${was.three !== is.three ? `; three.js ${was.three} → ${is.three}` : ""})`)
   return stale
 }
 

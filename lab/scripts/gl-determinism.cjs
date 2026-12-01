@@ -93,7 +93,7 @@ async function main() {
   const [a, b] = await run(2)
   const [c] = await run(1)
   const f = fingerprint
-  console.log(`toolchain: Chromium ${f.chromium}, ${f.renderer}, three ${f.three}, gl ${f.glSource}, CPU ${f.cpu ? f.cpu.relevant.join(" ") : "unknown"}`)
+  console.log(`toolchain: Chromium ${f.chromium}, ${f.renderer}, CPU ${f.cpu ? f.cpu.relevant.join(" ") : "unknown"} (all flags ${f.cpu ? f.cpu.all : "unknown"})`)
   let bad = 0
   for (const [key, ra] of a) {
     const same = [b.get(key), c.get(key)].every((r) => JSON.stringify(r) === JSON.stringify(ra))
