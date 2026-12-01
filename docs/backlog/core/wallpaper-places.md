@@ -30,6 +30,6 @@ Each has a schema, validator rules, a cost-model entry and agent tools; is deter
 
 ## Not in this ticket
 
-- `city3d`, held for a patent review (`wallpaper-city3d`).
+- `city3d`, held by maintainer decision (`wallpaper-city3d`).
 - `trainwindow`: its window frame competes with the real windows on the desktop, so it suits a lock screen at most. Not planned.
 - Any GL layer: 3D needs go to `scene3d` (`wallpaper-art-components`).

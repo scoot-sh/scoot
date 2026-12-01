@@ -281,7 +281,7 @@ falsify. Read `flexwm` there as `scoot`.
 - [Hold the workspaces' inactive color to a bar on an opaque bar](./core/inactive-workspace-contrast.md) — low, filed 2026-11-30: nocturne's reads 2.79:1 on its opaque bar and no check measures it there
 - [Verify anti-aliased corners and the corner_profile reload on real --tty hardware](./core/aa-corners-tty-hardware.md) — low, filed 2026-11-28: the fringe's focus-move damage is pinned at buffer age 1 on pixman only; no `--tty` run has confirmed it
 - [Lit focus ring (ring glow)](./core/ring-glow.md) — medium, filed 2026-12-01: lab gap `ring-glow`
-- [city3d: GL city with procedurally lit windows (held for a patent review)](./core/wallpaper-city3d.md) — low, filed 2026-12-01, blocked on the maintainer's review of patent US10380790B2
+- [city3d: GL city with lit windows (held)](./core/wallpaper-city3d.md) — low, filed 2026-12-01: held by maintainer decision
 - [Agent presence: agent cursor, ring and bar chip](./core/agent-presence.md) — medium, filed 2026-12-01: lab gap `agent-presence`
 - [Wallpaper parallax with the column scroll](./core/wallpaper-parallax.md) — medium, filed 2026-12-01: lab gap `wallpaper-parallax`
 - [Medium and semibold font weights in scootui](./core/font-weights.md) — medium, filed 2026-12-01: lab gap `font-weights`
