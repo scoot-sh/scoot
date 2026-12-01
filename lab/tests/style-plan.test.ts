@@ -3,7 +3,7 @@
 // the schema and the catalog. The browser half (the passes drawn on
 // SwiftShader) is scripts/style-check.cjs.
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { PASS_TAPS, planChain, planCost } from "../src/wallpaper/chain/plan"
+import { PASS_TAPS, peakTargetPixels, planChain, planCost } from "../src/wallpaper/chain/plan"
 import { styleRaster } from "../src/wallpaper/chain/validate"
 import { allStages, registerStage } from "../src/wallpaper/chain/registry"
 import { declaredUniforms, globalNames } from "../src/wallpaper/chain/glsl"
@@ -123,6 +123,21 @@ describe("merging", () => {
         offBad()
       }
     }
+  })
+})
+
+describe("target memory", () => {
+  it("counts the targets live at once, each at its pass's scale, as the runner frees them", () => {
+    const px = 1920 * 1080
+    // Point-wise stages merge into one pass: one target.
+    expect(peakTargetPixels(planChain([st("tint"), st("invert")]), 1920, 1080)).toBe(px)
+    // A two-pass blur holds its first pass while the second draws.
+    expect(peakTargetPixels(planChain([st("boxblur", { radius: 2 })]), 1920, 1080)).toBe(2 * px)
+    // After a point-wise pass, the blur's input (read by both passes as s0_in) stays too.
+    expect(peakTargetPixels(planChain([st("invert"), st("boxblur", { radius: 2 })]), 1920, 1080)).toBe(3 * px)
+    // A half-scale pass counts a quarter; a later stage reuses what the earlier freed.
+    expect(peakTargetPixels(planChain([st("halfsoft"), st("invert")]), 1920, 1080)).toBe(960 * 540 + px)
+    expect(peakTargetPixels(planChain([st("halfsoft"), st("boxblur", { radius: 2 })]), 1920, 1080)).toBe(3 * px)
   })
 })
 

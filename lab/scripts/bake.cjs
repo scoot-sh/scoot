@@ -9,6 +9,7 @@
 const crypto = require("node:crypto")
 const fs = require("node:fs")
 const path = require("node:path")
+const { pathToFileURL } = require("node:url")
 
 const QUALITY = 0.9
 /** The size a shipped look's wallpaper.webp is baked at. */
@@ -213,11 +214,12 @@ async function closeBrowser(browser) {
 const MAX_MS = 60_000
 /**
  * The default buffer budget per job, in MB (10^6 bytes). The largest a valid
- * spec can reach at 4K (three full-size GL layers, the LIMITS.gl cap) is
- * about 796 MB (estimateBytes), so every scene passes at every size up to 4K
- * and an 8K GL bake is refused.
+ * spec can reach at 4K (three full-size GL layers, the LIMITS.gl cap, about
+ * 796 MB, plus a point-wise style chain that reads the G-buffer, about
+ * 232 MB more: 1028 MB by estimateBytes) is under it, so every scene passes
+ * at every size up to 4K and an 8K GL bake is refused.
  */
-const MAX_MB = 1024
+const MAX_MB = 1280
 /** The samples of the GL canvas's multisampled buffer (antialias: true; Chromium takes 4). */
 const MSAA_SAMPLES = 4
 
@@ -264,11 +266,26 @@ function bakeLimits(args) {
  * two-layer one about even (the extra color buffer and the missing depth
  * buffer are the same size), and a three-layer one high by one color
  * buffer. MAX_MB leaves headroom over the three-layer 4K worst case either way.
+ *
+ * `chain` (chainBuffers, or null for a scene without a style chain) adds
+ * what the chain holds while it runs: its getImageData copy, its input
+ * texture and its targets at their peak (`targetPixels`); and, when it
+ * reads the G-buffer, the decoded ID image, the canvas it is drawn into,
+ * that canvas's getImageData copy and the G-buffer texture.
  */
-function estimateBytes(w, h, glJobs, samples = MSAA_SAMPLES) {
+function estimateBytes(w, h, glJobs, samples = MSAA_SAMPLES, chain = null) {
   let bytes = w * h * 4 * 3
   for (const j of glJobs) bytes += j.w * j.h * 4 * (samples + 3)
+  if (chain) bytes += (w * h * (2 + (chain.gbuffer ? 4 : 0)) + chain.targetPixels) * 4
   return bytes
+}
+
+/** What a render's style job (`r.style`, or null) holds at w x h, for estimateBytes: its targets' peak pixels and whether it reads the G-buffer. */
+async function chainBuffers(job, w, h) {
+  if (!job) return null
+  const { planJob, peakTargetPixels } = await import(pathToFileURL(path.join(LAB, "src", "wallpaper", "chain", "plan.ts")).href)
+  const plan = planJob(job, w / job.W)
+  return { targetPixels: peakTargetPixels(plan, w, h), gbuffer: plan.gbuffer }
 }
 
 /** A job that passed its wall clock: the browser was killed. */
@@ -359,10 +376,10 @@ async function renderWithGl(ctx, spec, palette, size) {
   const { renderSpec, defaultGeometry, jobKey } = ctx
   const geo = defaultGeometry(1920, 1080)
   let r = renderSpec(spec, palette, geo, size)
-  const estimateMb = estimateBytes(size.w, size.h, r.gl.jobs) / 1e6
+  const estimateMb = estimateBytes(size.w, size.h, r.gl.jobs, MSAA_SAMPLES, await chainBuffers(r.style, size.w, size.h)) / 1e6
   const maxMb = ctx.maxMb ?? MAX_MB
   if (estimateMb > maxMb)
-    throw new Error(`its buffers at ${size.w}x${size.h} come to about ${Math.round(estimateMb)} MB (${r.gl.jobs.length} GL layer(s)), over --max-mb ${maxMb}: refusing to bake`)
+    throw new Error(`its buffers at ${size.w}x${size.h} come to about ${Math.round(estimateMb)} MB (${r.gl.jobs.length} GL layer(s)${r.style ? ", a style chain" : ""}), over --max-mb ${maxMb}: refusing to bake`)
   const glLayers = []
   if ((r.gl.jobs.length || r.style) && !ctx.glLoaded) {
     await ctx.page.addScriptTag({ content: await glBundle() })
@@ -530,6 +547,7 @@ module.exports = {
   assertSwiftShader,
   bakeJob,
   bakeLimits,
+  chainBuffers,
   closeBrowser,
   codeHash,
   cpuFlags,
