@@ -858,6 +858,7 @@ impl LoadedConfig {
         vt: bool,
         layer: Option<&LayerFile>,
     ) -> LayeredLoaded {
+        let fade = layer.and_then(LayerFile::fade);
         let (file, shadowed) = match layer {
             Some(layer) => merge_layer(file, layer),
             None => (file, Vec::new()),
@@ -966,6 +967,7 @@ impl LoadedConfig {
             // `reload_from_with_layer`), which know whether these bytes are
             // the file's -- never here, which only sees the parsed form.
             user_text: None,
+            fade,
         }
     }
 }
@@ -984,6 +986,13 @@ pub struct LayeredLoaded {
     pub shadowed: Vec<String>,
     pub invalid: Vec<String>,
     pub user_text: Option<String>,
+    /// The look layer's own `[wallpaper]` transition timing: how long a
+    /// change to this look takes and on which curve, which the window
+    /// chrome cross-fades along (`chrome_fade.rs`). Read from the layer,
+    /// never the merged section: it is the look's timing even where the
+    /// user's own `[wallpaper]` shadows the look's wallpaper. `None` with
+    /// no layer, no wallpaper in it, or a transition that lands at once.
+    pub fade: Option<scoot_rt::fade::Fade>,
 }
 
 /// The user file when there is none: what a look-only install merges its
@@ -1073,6 +1082,7 @@ pub fn reload_from_with_layer(
                 shadowed: layered.shadowed,
                 invalid: layered.invalid,
                 user_text: None,
+                fade: layered.fade,
             });
         }
         Err(source) => return Err(fail(source.to_string())),
@@ -1085,6 +1095,7 @@ pub fn reload_from_with_layer(
                 shadowed: layered.shadowed,
                 invalid: layered.invalid,
                 user_text: Some(text),
+                fade: layered.fade,
             }
         })
         .map_err(|source| fail(source.to_string()))
@@ -1123,6 +1134,7 @@ pub fn reload_scoped_from_snapshot(
         // Never committed: the snapshot advances only on a successful
         // plain load (see `reload.rs`).
         user_text: None,
+        fade: layered.fade,
     })
 }
 
@@ -1285,6 +1297,20 @@ pub struct LayeredStartup {
 pub struct LayerFile {
     appearance: Option<AppearanceConfig>,
     wallpaper: Option<WallpaperConfig>,
+}
+
+impl LayerFile {
+    /// The look's change timing: its top-level `[wallpaper]` transition
+    /// keys (see [`scoot_rt::fade::Fade::from_wallpaper`]), `None` without
+    /// a wallpaper or for one that lands at once.
+    fn fade(&self) -> Option<scoot_rt::fade::Fade> {
+        let top = &self.wallpaper.as_ref()?.top;
+        scoot_rt::fade::Fade::from_wallpaper(
+            top.transition.as_deref(),
+            top.duration_ms.as_deref(),
+            top.easing.as_deref(),
+        )
+    }
 }
 
 /// Parses a look fragment and strictly validates it: only `appearance` and

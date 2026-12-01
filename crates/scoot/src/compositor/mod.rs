@@ -11,6 +11,7 @@ mod bind_budget;
 mod bind_repeat;
 mod binds;
 mod child_reaper;
+mod chrome_fade;
 mod client_buffer;
 mod client_fds;
 pub(crate) mod config;

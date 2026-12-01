@@ -556,3 +556,89 @@ fn warm_frames_allocate_nothing_once_tables_are_cached() {
         assert!(rig.scene.shadow.is_none(), "none builds no tables");
     }
 }
+
+/// What one step of a look change's palette fade costs the bar: the theme
+/// mixed for the step ([`scootui::theme_fade::ThemeFade::at`]) and the
+/// whole-bar repaint it owes (a reset record, as `Canvas::repaint` leaves
+/// it), against the one whole repaint a snapped look change paid before.
+/// A 500 ms fade is about 31 steps at the bar's 16 ms cadence, so the fade
+/// costs about that many repaints once per look change, and nothing after.
+///
+/// ```sh
+/// taskset -c 2 cargo test -p scootbar --release --bin scootbar -- --ignored --nocapture fade_step
+/// ```
+#[test]
+#[ignore = "a measurement: run it with --ignored only"]
+fn fade_step_cost() {
+    use scoot_rt::fade::{Easing, Fade};
+    use scootui::color::Color;
+    use scootui::theme_fade::ThemeFade;
+
+    let iters = 300usize;
+    let linen = Theme {
+        background: Color {
+            r: 0xf7,
+            g: 0xf2,
+            b: 0xea,
+        },
+        foreground: Color {
+            r: 0x1d,
+            g: 0x24,
+            b: 0x33,
+        },
+        ..Theme::default()
+    };
+    println!("scenario scale surface-px median-us p5-us");
+    for scale in [Scale::Integer(1), Scale::Integer(2)] {
+        let mut rig = Rig::new(scale, 255);
+        let (dw, dh) = rig.device;
+        let tag = if dw == WIDTH { "1x" } else { "2x" };
+        let mut pixels = vec![0xaa; dw as usize * dh as usize * 4];
+        let start = Instant::now();
+        let fade = ThemeFade::new(
+            Theme::default(),
+            linen,
+            Fade::new(60_000, Easing::EaseOut).expect("a fade"),
+            start,
+        )
+        .expect("a fade");
+        for _ in 0..5 {
+            let mut record = Record::new(rig.placed.len());
+            rig.paint(&mut pixels, &mut record);
+        }
+        let mut snap = Vec::with_capacity(iters);
+        let mut step = Vec::with_capacity(iters);
+        let mut mix = Vec::with_capacity(iters);
+        for index in 0..iters {
+            let mut record = Record::new(rig.placed.len());
+            let started = Instant::now();
+            rig.paint(&mut pixels, &mut record);
+            snap.push(started.elapsed());
+
+            let now = start + Duration::from_millis(index as u64 * 16);
+            let mut record = Record::new(rig.placed.len());
+            let started = Instant::now();
+            let (theme, _) = fade.at(now);
+            rig.style.theme = theme;
+            rig.paint(&mut pixels, &mut record);
+            step.push(started.elapsed());
+
+            let started = Instant::now();
+            std::hint::black_box(fade.at(now));
+            mix.push(started.elapsed());
+        }
+        let px = u64::from(dw) * u64::from(dh);
+        for (label, samples) in [
+            ("snap-repaint", &mut snap),
+            ("fade-step", &mut step),
+            ("theme-mix-only", &mut mix),
+        ] {
+            let (m, p) = median_and_p5(samples);
+            println!(
+                "{label} {tag} {px} {:.1} {:.1}",
+                m.as_secs_f64() * 1e6,
+                p.as_secs_f64() * 1e6
+            );
+        }
+    }
+}

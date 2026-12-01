@@ -156,6 +156,7 @@ impl FakeCompositor {
             refused: Vec::new(),
             shadowed: Vec::new(),
             invalid: Vec::new(),
+            fade: None,
         })])
     }
 
@@ -204,7 +205,7 @@ impl BarReload for FakeBar {
         &self.display
     }
 
-    fn reload_look(&self) -> Result<bool, ReloadError> {
+    fn reload_look(&self, _fade: Option<&scoot_ipc::LookFade>) -> Result<bool, ReloadError> {
         self.calls.set(self.calls.get() + 1);
         self.script
             .borrow_mut()

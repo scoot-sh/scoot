@@ -233,7 +233,9 @@ fn run_msg(msg: cli::Msg) -> ExitCode {
         // The scoped reload as its own verb: an old daemon answers the
         // unknown verb with an error, never a plain reload of the pending
         // edits (see [`control::protocol::Request::ReloadLook`]).
-        cli::Msg::Reload { look: true } => send(&control::protocol::Request::ReloadLook, true),
+        cli::Msg::Reload { look: true } => {
+            send(&control::protocol::Request::ReloadLook { fade: None }, true)
+        }
         cli::Msg::Hide => send(&control::protocol::Request::Hide, true),
         cli::Msg::Show => send(&control::protocol::Request::Show, true),
         cli::Msg::Toggle => send(&control::protocol::Request::Toggle, true),

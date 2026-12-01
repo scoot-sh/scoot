@@ -180,6 +180,12 @@ pub struct State {
     /// Empty whenever the option is off, locked, or idle, so every hot path
     /// branches once on `is_empty` and otherwise runs the old code.
     pub fades: Vec<super::animation::Fade>,
+    /// The window chrome's cross-fade to a new look's ring colors, while
+    /// one runs (see `chrome_fade.rs`): `None` at idle, so the frame path
+    /// pays one `Option` test. While it is `Some`, the ring color and tint
+    /// fields of [`State::appearance`] hold what is drawn, and the session's
+    /// own values are the fade's target.
+    pub(crate) chrome_fade: Option<super::chrome_fade::ChromeFade>,
     /// Every window id the last `apply()` arranged (visible or not): what an
     /// open fade is diffed against. A genuinely new window fades in; a
     /// window scrolling back into view (visible false->true after a sibling
@@ -583,7 +589,10 @@ pub struct State {
     /// background, `handlers.rs`'s `XdgDecorationHandler` for
     /// `prefer_no_csd`, `Cursor` (rebuilt in place) for the cursor fields --
     /// and written only by a config reload (see `reload.rs`), which is what
-    /// keeps a second reload diffing against the first one's results.
+    /// keeps a second reload diffing against the first one's results --
+    /// and, while a look change's chrome cross-fade runs, by its frames: the
+    /// ring color and tint fields then hold what is drawn, and the reload
+    /// diffs against the fade's target instead (see `chrome_fade.rs`).
     pub appearance: Appearance,
     /// The active look layer's identity (the rendered look's name and hash
     /// from its `render.json`), or `None` when no look layer is in force. A
@@ -1479,6 +1488,7 @@ impl State {
             slides: Vec::new(),
             viewport_slides: Vec::new(),
             fades: Vec::new(),
+            chrome_fade: None,
             fade_known: HashSet::new(),
             last_workspace_active: Vec::new(),
             world: World::new(config),

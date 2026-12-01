@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Proposed tokens, grouped by the gap effect each one switches on, with its
 // CPU cost. In "scoot-native only" mode none of them draw. The wallpaper
-// transitions (scootbg's own, plus gap:chrome-crossfade) are driven, not
+// transitions (scootbg's own, with the chrome cross-fade) are driven, not
 // switched on by a token, so their player sits first.
 import { computed } from "vue"
 import { setToken, getToken } from "../edit"

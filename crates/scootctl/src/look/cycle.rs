@@ -505,15 +505,17 @@ pub fn unapply(
     std::fs::remove_file(state_dir.join(state::RECORD_FILE)).ok();
     std::fs::remove_file(state_dir.join(state::LINK_NAME)).ok();
     let mut refusals = Vec::new();
+    let mut fade = None;
     match compositor.reload_look() {
-        Ok(_) | Err(super::reload::ReloadError::NotRunning(_)) => {}
+        Ok(reloaded) => fade = reloaded.fade,
+        Err(super::reload::ReloadError::NotRunning(_)) => {}
         Err(super::reload::ReloadError::Refused(message))
         | Err(super::reload::ReloadError::Unanswered(message)) => {
             refusals.push(format!("compositor: {message}"));
         }
     }
     for bar in bars {
-        match bar.reload_look() {
+        match bar.reload_look(fade.as_ref()) {
             Ok(_) | Err(super::reload::ReloadError::NotRunning(_)) => {}
             Err(super::reload::ReloadError::Refused(message))
             | Err(super::reload::ReloadError::Unanswered(message)) => {

@@ -994,3 +994,92 @@ fn translucent_strip_blend_cost() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// Chrome cross-fade: what a frame costs while a look change fades the rings
+// ---------------------------------------------------------------------------
+
+/// Frames per timed run in [`chrome_fade_frame_cost`]: a 500 ms fade at
+/// 60 Hz is 30 of them.
+const FADE_FRAMES: u32 = 30;
+
+/// What one frame costs while the window chrome cross-fades, against a
+/// steady frame and against recoloring every ring every frame by writing
+/// `State::appearance` directly (the per-frame work a fade has to pay at
+/// minimum: what a ring color change cost before the in-place recolor).
+/// Rounded rings (radius 12, the shipped looks' shape) at 1, 10 and 50
+/// windows, so the painted path, the one a recolor repaints, is measured.
+///
+/// ```text
+/// cargo test --release -p scoot --bin scoot chrome_fade_frame_cost -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "prints per-frame render timings for a human; asserts nothing"]
+fn chrome_fade_frame_cost() {
+    use crate::compositor::chrome_fade::{Chrome, ChromeFade};
+    use crate::compositor::decorations::Color;
+
+    let renderer = test_renderer();
+    for windows in [1u64, 10, 50] {
+        let mut fixture = scene(windows);
+        fixture.state.appearance.corner_radius = 12;
+        render_frames(&mut fixture, WARMUP);
+        let mut steady = Vec::new();
+        let mut recolor = Vec::new();
+        let mut fading = Vec::new();
+        for _ in 0..RUNS {
+            steady.push(render_frames(&mut fixture, FADE_FRAMES) / FADE_FRAMES);
+
+            let started = Instant::now();
+            for frame in 0..FADE_FRAMES {
+                let v = frame as f32 / FADE_FRAMES as f32;
+                fixture.state.appearance.focus_ring_active_color = Color::new(v, 0.4, 1.0 - v, 1.0);
+                fixture.state.appearance.focus_ring_inactive_color = Color::new(0.3, v, 0.3, 1.0);
+                fixture.state.request_render();
+                fixture.state.render();
+            }
+            recolor.push(started.elapsed() / FADE_FRAMES);
+
+            // Each frame at its own point of a 500 ms fade, as a 60 Hz
+            // fade lands one: a fresh `ChromeFade` started that far back
+            // (its four OKLab conversions are inside the timing).
+            let from = Chrome::of(&fixture.state.appearance);
+            let to = Chrome {
+                active: Color::new(0.2, 0.33, 0.6, 1.0),
+                inactive: Color::new(0.11, 0.14, 0.2, 1.0),
+                tint: 0.0,
+            };
+            let paper = [
+                Color::new(0.08, 0.09, 0.08, 1.0),
+                Color::new(0.97, 0.95, 0.92, 1.0),
+            ];
+            let fade =
+                scoot_rt::fade::Fade::new(500, scoot_rt::fade::Easing::Linear).expect("a fade");
+            let started = Instant::now();
+            for frame in 0..FADE_FRAMES {
+                let back = Duration::from_millis(u64::from(frame) * 500 / u64::from(FADE_FRAMES));
+                fixture.state.chrome_fade =
+                    ChromeFade::new(from, to, paper, fade, Instant::now() - back);
+                fixture.state.request_render();
+                fixture.state.render();
+            }
+            fading.push(started.elapsed() / FADE_FRAMES);
+            fixture.state.chrome_fade = None;
+        }
+        for samples in [&mut steady, &mut recolor, &mut fading] {
+            samples.sort();
+        }
+        let median = |v: &[Duration]| v[v.len() / 2];
+        println!(
+            "chrome fade [{renderer}], {windows} windows, radius 12: steady min/median {:?}/{:?}, \
+             ring recolor every frame {:?}/{:?}, fade frame {:?}/{:?} per frame \
+             ({FADE_FRAMES} frames x {RUNS} runs, {CANVAS}x{CANVAS})",
+            steady[0],
+            median(&steady),
+            recolor[0],
+            median(&recolor),
+            fading[0],
+            median(&fading),
+        );
+    }
+}

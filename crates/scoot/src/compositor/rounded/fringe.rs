@@ -21,6 +21,15 @@
 //! fringe changes image (a focus change recolors it, a resize can re-radius
 //! it).
 //!
+//! A look change's chrome cross-fade is the exception to the sharing: it
+//! moves the ring color every frame, and a cached set per step would be
+//! four new buffers and textures per color per frame, evicting the colors
+//! that outlive the fade. While it runs, each window repaints its own set
+//! in place ([`FringeCache::recolor`], [`OwnFringe`]): built once, then
+//! repainted and damaged whole each step, so its textures are updated, not
+//! created. The first pass after the fade drops the set and puts the window
+//! back on the cache at the landed color.
+//!
 //! # What it assumes, and where that stops holding
 //!
 //! The blend toward the ring color is right wherever the ring really is the
@@ -190,20 +199,7 @@ impl FringeCache {
             *used = tick;
             return Some(Arc::clone(images));
         }
-        let side = key.radius as usize;
-        self.pixels.resize(side * side * 4, 0);
-        let images: [MemoryRenderBuffer; 4] = Corner::ALL.map(|corner| {
-            paint_fringe(&mut self.pixels, mask, key.color, corner);
-            MemoryRenderBuffer::from_slice(
-                &self.pixels,
-                Fourcc::Argb8888,
-                (key.radius, key.radius),
-                1,
-                Transform::Normal,
-                None,
-            )
-        });
-        let images = Arc::new(images);
+        let images = Arc::new(self.paint(key, mask));
         if self.entries.len() >= FRINGE_CACHE_ENTRIES
             && let Some(oldest) = self
                 .entries
@@ -218,11 +214,97 @@ impl FringeCache {
         Some(images)
     }
 
+    /// `own`'s images repainted for `key` in place, for a window whose ring
+    /// color is stepping through a chrome cross-fade: every frame of a fade
+    /// is a new color, which [`FringeCache::get`] would paint into four new
+    /// buffers (and four new textures) and cache, flushing the colors that
+    /// outlive the fade. Here the window's own set is painted over and
+    /// damaged whole, so its textures are updated, not created, and the
+    /// cache is not touched. The first call (or a radius change) builds the
+    /// set. `None` for a radius outside `1..=MAX_FRINGE_RADIUS`.
+    pub fn recolor(
+        &mut self,
+        own: &mut Option<OwnFringe>,
+        key: FringeKey,
+        mask: &CornerMask,
+    ) -> Option<FringeImages> {
+        if key.radius <= 0 || key.radius > MAX_FRINGE_RADIUS {
+            return None;
+        }
+        debug_assert_eq!(
+            (mask.radius(), mask.profile()),
+            (key.radius, key.profile),
+            "a fringe must be painted from its own mask"
+        );
+        if let Some(set) = own.as_ref().filter(|set| set.radius == key.radius) {
+            let side = key.radius as usize;
+            self.pixels.resize(side * side * 4, 0);
+            let whole = Rectangle::<i32, BufferSpace>::from_size((key.radius, key.radius).into());
+            let pixels = &mut self.pixels;
+            let painted = Corner::ALL
+                .iter()
+                .zip(set.images.iter())
+                .all(|(&corner, image)| {
+                    paint_fringe(pixels, mask, key.color, corner);
+                    // A clone shares the image's pixels and textures (two
+                    // refcount bumps); `render` only wants it mutable.
+                    let mut image = image.clone();
+                    image
+                        .render()
+                        .draw(|mem| {
+                            if mem.len() != pixels.len() {
+                                return Err(());
+                            }
+                            mem.copy_from_slice(pixels);
+                            Ok(vec![whole])
+                        })
+                        .is_ok()
+                });
+            if painted {
+                return Some(Arc::clone(&set.images));
+            }
+        }
+        let images = Arc::new(self.paint(key, mask));
+        *own = Some(OwnFringe {
+            radius: key.radius,
+            images: Arc::clone(&images),
+        });
+        Some(images)
+    }
+
+    /// A fresh set of four images for `key`, painted through the scratch.
+    fn paint(&mut self, key: FringeKey, mask: &CornerMask) -> [MemoryRenderBuffer; 4] {
+        let side = key.radius as usize;
+        self.pixels.resize(side * side * 4, 0);
+        Corner::ALL.map(|corner| {
+            paint_fringe(&mut self.pixels, mask, key.color, corner);
+            MemoryRenderBuffer::from_slice(
+                &self.pixels,
+                Fourcc::Argb8888,
+                (key.radius, key.radius),
+                1,
+                Transform::Normal,
+                None,
+            )
+        })
+    }
+
     /// How many image sets are cached. Test-only.
     #[cfg(test)]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
+}
+
+/// One window's own fringe images while the chrome cross-fades (see
+/// [`FringeCache::recolor`]): kept out of the shared cache, repainted in
+/// place each step, and dropped once the fade lands and the window is back
+/// on the cache.
+#[derive(Debug)]
+pub struct OwnFringe {
+    /// The corner extent the images were built at, in physical pixels.
+    radius: i32,
+    images: FringeImages,
 }
 
 /// One window's fringe identity, kept for as long as the window keeps a

@@ -315,6 +315,7 @@ fn a_reload_reports_exactly_the_runtime_scales_it_moved() {
             shadowed: vec![],
             invalid: vec![],
             scope: None,
+            fade: None,
         }
     );
 }

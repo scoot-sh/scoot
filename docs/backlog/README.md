@@ -500,6 +500,8 @@ The bar's three children are in [scootbar's backlog](../scootbar/backlog/README.
 - [Asset intake: decimate in a worker thread with a wall-clock kill](./core/asset-intake-worker-timeout.md) — low, filed 2026-12-01: a high-valence vertex still makes decimation slow (100k tris: 18.9 s)
 - [Wallpaper nature and atmosphere: sea, clouds, terrain light, fog, aurora, deep sky](./core/wallpaper-nature-atmosphere.md) — medium, filed 2026-12-01: no GL layer draws lit water, clouds, mist or hour light; `caustics` removed for its license
 - [Wallpaper and look picker: a scootui popup over a blurred backdrop](./core/wallpaper-look-picker.md) — medium, filed 2026-12-01: the look picker is a plain list and there is no wallpaper picker
+- [Look apply: restyle client apps at the transition's midpoint](./core/look-apply-client-restyle-midpoint.md) — low, filed 2026-12-01: the chrome and bar fade with the wallpaper, but terminals, toolkits, helix and btop flip at the start
+- [scootnotify and scootlaunch cross-fade with the wallpaper on a look change](./core/shell-apps-look-crossfade.md) — low, filed 2026-12-01: the fade is shared scootui code, but nothing carries the timing to those apps
 - [Look picker follow-ups: 4K repaint cache, backdrop key, stalls, retired lenders](./core/picker-followups.md) — low, filed 2026-12-01: deferred findings from the review of #1050
 - [Chrome fade and wallpaper transition start on one clock](./core/chrome-wallpaper-fade-sync.md) — low, filed 2026-12-01: the ring and bar start at the reload, the wallpaper after scootbg decodes
 - [App colors: name Flatpak ids in KNOWN_HUES](./core/known-hues-flatpak-ids.md) — low, filed 2026-11-30: com.spotify.Client keys as "Client"; look up the whole id first

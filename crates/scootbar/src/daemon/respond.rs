@@ -19,7 +19,9 @@
 //! started before the running ones are swapped out.
 
 use std::path::PathBuf;
+use std::time::Instant;
 
+use scoot_rt::fade::Fade;
 use wayland_client::{Connection, QueueHandle};
 
 use super::Content;
@@ -176,7 +178,7 @@ impl Handler for Responder<'_> {
                     Ok(()) => write_reply(out, &Reply::Ok { scope: None }),
                     Err(message) => write_reply(out, &Reply::Error { message: &message }),
                 },
-                Some(ReloadScope::Look) => match self.reload_scoped() {
+                Some(ReloadScope::Look) => match self.reload_scoped(None) {
                     Ok(()) => write_reply(
                         out,
                         &Reply::Ok {
@@ -189,7 +191,7 @@ impl Handler for Responder<'_> {
             // The same scoped reload under its own verb (see
             // [`Request::ReloadLook`]): kept beside the `scope` form so a
             // client speaking either is answered the same way.
-            Request::ReloadLook => match self.reload_scoped() {
+            Request::ReloadLook { fade } => match self.reload_scoped(fade) {
                 Ok(()) => write_reply(
                     out,
                     &Reply::Ok {
@@ -288,7 +290,11 @@ impl Responder<'_> {
     /// them, with the daemon flags overlaid as at start-up. `Err` is the
     /// reply, and the running bar stands exactly as it was: the look
     /// snapshot moves only after the apply succeeds.
+    ///
+    /// The new colors land at once, and a running look fade stops: the
+    /// file holds the colors that apply now.
     fn reload(&mut self) -> Result<(), String> {
+        let shown = self.state.content.style.theme;
         let features = crate::look::Features::compiled();
         let state = crate::look::state_dir();
         let pending = crate::look::reload_user(
@@ -308,6 +314,7 @@ impl Responder<'_> {
         // the applied one when scoot does not answer.
         crate::follow_gap(&mut config, self.last.followed_gap());
         self.apply(config)?;
+        self.state.retheme(shown, None, Instant::now());
         // Committed only once the reload is known good: a refused reload
         // (a flag clash above, a font that vanished in `stage`) leaves
         // the snapshot holding the last applied file.
@@ -322,7 +329,12 @@ impl Responder<'_> {
     /// reload. The user file is never re-read, so pending edits wait for
     /// a plain reload. `Err` is the reply, and the running bar stands
     /// exactly as it was: `active` is set only after the apply succeeds.
-    fn reload_scoped(&mut self) -> Result<(), String> {
+    ///
+    /// With `fade` (the look change's timing, from `scoot look apply`) the
+    /// palette cross-fades from what shows to the new look's (see
+    /// `fade.rs`); without one it lands at once.
+    fn reload_scoped(&mut self, fade: Option<Fade>) -> Result<(), String> {
+        let shown = self.state.content.style.theme;
         let features = crate::look::Features::compiled();
         let state = crate::look::state_dir();
         let pending = crate::look::reload_look(
@@ -337,6 +349,7 @@ impl Responder<'_> {
             .map_err(|error| error.to_string())?;
         crate::follow_gap(&mut config, self.last.followed_gap());
         self.apply(config)?;
+        self.state.retheme(shown, fade, Instant::now());
         *self.look = pending.look;
         for note in pending.notes {
             warn(format_args!("scootbar: note: {note}"));

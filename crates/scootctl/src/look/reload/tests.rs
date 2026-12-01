@@ -223,7 +223,7 @@ fn a_bar_hung_peer_is_sent_but_unanswered_within_the_bound() {
         std::thread::sleep(Duration::from_secs(30));
     });
     let start = Instant::now();
-    let error = bar_reload_outcome_with_timeout(&socket, Duration::from_millis(300))
+    let error = bar_reload_outcome_with_timeout(&socket, None, Duration::from_millis(300))
         .expect_err("a hung bar is unanswered");
     assert!(
         matches!(error, ReloadError::Unanswered(_)),
@@ -249,7 +249,7 @@ fn a_missing_socket_is_a_reachable_refusal() {
         "unexpected refusal: {error:?}"
     );
     // The production outcome skips an absent listener with a note instead.
-    assert!(!super::bar_reload_outcome(&missing).expect("absent is not a refusal"));
+    assert!(!super::bar_reload_outcome(&missing, None).expect("absent is not a refusal"));
 }
 
 /// The compositor wire below needs the same socket-timeout syscalls as the
@@ -408,4 +408,25 @@ fn a_hung_peer_is_sent_but_unanswered_within_the_bound() {
     // Detached, not joined: the peer sleeps past the test (joining would
     // wait out its 30 s sleep for no reason).
     drop(peer);
+}
+
+/// The bar's request carries the fade as two additive fields, escaped
+/// through `serde_json` (the easing name comes off the compositor's
+/// reply), and is the bare verb without one.
+#[test]
+fn the_bar_request_carries_the_fade_or_nothing() {
+    assert_eq!(
+        super::bar_reload_request(None),
+        "{\"protocol\":1,\"type\":\"reload-look\"}\n"
+    );
+    let fade = scoot_ipc::LookFade {
+        duration_ms: 500,
+        easing: "ease\"out".to_owned(),
+    };
+    let line = super::bar_reload_request(Some(&fade));
+    assert!(line.ends_with('\n') && line.matches('\n').count() == 1);
+    let value: serde_json::Value = serde_json::from_str(line.trim_end()).expect("JSON");
+    assert_eq!(value["type"], "reload-look");
+    assert_eq!(value["fade-ms"], 500);
+    assert_eq!(value["easing"], "ease\"out");
 }

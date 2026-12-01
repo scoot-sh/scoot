@@ -66,6 +66,9 @@
 //! notification tile and wash, its launcher tile and selected row): one
 //! stable hue per app name, searched per look to a lightness that reads.
 //!
+//! [`mix`] mixes two colors in OKLab: each step of the cross-fade the
+//! window chrome and the bar run beside the wallpaper on a look change.
+//!
 //! [`retired`] maps the names of looks retired from the shipped catalog to
 //! the shipped looks that replaced them.
 //!
@@ -86,6 +89,7 @@ pub mod import;
 pub mod ladder;
 pub mod leaf_path;
 pub mod leaves;
+pub mod mix;
 pub mod render;
 pub mod resolve;
 pub mod resolved;

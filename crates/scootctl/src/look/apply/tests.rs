@@ -157,6 +157,7 @@ impl FakeCompositor {
             refused: Vec::new(),
             shadowed: shadowed.iter().map(|s| (*s).to_owned()).collect(),
             invalid: Vec::new(),
+            fade: None,
         })])
     }
 
@@ -188,6 +189,8 @@ struct FakeBar {
     display: String,
     script: RefCell<VecDeque<Result<bool, ReloadError>>>,
     calls: Cell<usize>,
+    /// The fade each reload carried, in order.
+    fades: RefCell<Vec<Option<scoot_ipc::LookFade>>>,
 }
 
 impl FakeBar {
@@ -196,6 +199,7 @@ impl FakeBar {
             display: display.to_owned(),
             script: RefCell::new(script.into()),
             calls: Cell::new(0),
+            fades: RefCell::new(Vec::new()),
         }
     }
 }
@@ -205,8 +209,9 @@ impl BarReload for FakeBar {
         &self.display
     }
 
-    fn reload_look(&self) -> Result<bool, ReloadError> {
+    fn reload_look(&self, fade: Option<&scoot_ipc::LookFade>) -> Result<bool, ReloadError> {
         self.calls.set(self.calls.get() + 1);
+        self.fades.borrow_mut().push(fade.cloned());
         self.script
             .borrow_mut()
             .pop_front()
@@ -1163,6 +1168,7 @@ fn a_compositor_refusal_rolls_back_to_the_previous_look() {
             refused: vec!["appearance.background_color (no live output)".to_owned()],
             shadowed: Vec::new(),
             invalid: Vec::new(),
+            fade: None,
         }),
         Ok(Reloaded::default()),
     ]);
@@ -1450,6 +1456,7 @@ fn a_partially_applied_compositor_is_re_run_on_rollback() {
             refused: vec!["output:scale".to_owned()],
             shadowed: Vec::new(),
             invalid: Vec::new(),
+            fade: None,
         }),
         Ok(Reloaded::default()),
     ]);
@@ -1537,6 +1544,50 @@ fn a_sent_but_unanswered_compositor_is_re_run_on_rollback() {
         "the swap and its rollback both reload"
     );
     assert_eq!(record_of(&fixture.state).name, "look-a");
+}
+
+/// The compositor's look-change timing goes on to every bar, so the
+/// bar's palette fades beside the wallpaper and the chrome; an older
+/// compositor's reply (no fade) lands the bars at once.
+#[test]
+fn the_compositors_fade_is_handed_to_every_bar() {
+    let fade = scoot_ipc::LookFade {
+        duration_ms: 700,
+        easing: "smooth".to_owned(),
+    };
+    for given in [Some(fade), None] {
+        let fixture = fixture("fade-bars");
+        let fonts = fixture._root.join("fonts");
+        std::fs::create_dir_all(&fonts).expect("a fonts dir");
+        let checks = FakeChecks::with_fonts(&fonts);
+        let mut compositor = FakeCompositor::with_script(vec![Ok(Reloaded {
+            fade: given.clone(),
+            ..Reloaded::default()
+        })]);
+        let (a, b) = (
+            FakeBar::with_script("wayland-1", vec![Ok(true)]),
+            FakeBar::with_script("wayland-2", vec![Ok(true)]),
+        );
+        let bars: Vec<&dyn BarReload> = vec![&a, &b];
+        apply_with_live(
+            "look-a",
+            &options(),
+            &fixture.catalog,
+            &fixture.cache,
+            &fixture.state,
+            Some(&fixture.config),
+            &mut compositor,
+            &bars,
+            &checks,
+            &FakeDconf::absent(),
+            &ScriptedLeaves::failing(),
+            &[],
+        )
+        .expect("the swap applies");
+        for bar in [&a, &b] {
+            assert_eq!(*bar.fades.borrow(), vec![given.clone()], "{}", bar.display);
+        }
+    }
 }
 
 #[test]

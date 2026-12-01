@@ -595,6 +595,24 @@ fn assemble_rules() {
     );
 }
 
+/// Each curve is the shared one of the same name, so the wallpaper and
+/// the chrome and bar cross-fading beside it (`scoot_rt::fade`) follow one
+/// curve: a renamed or added curve on either side fails here.
+#[test]
+fn every_easing_is_the_shared_curve_of_its_name() {
+    assert_eq!(Easing::ALL.len(), scoot_rt::fade::Easing::ALL.len());
+    for easing in Easing::ALL {
+        let shared = scoot_rt::fade::Easing::from_name(easing.name())
+            .expect("every wallpaper curve is a shared one");
+        for step in 0..=20 {
+            let t = f64::from(step) / 20.0;
+            assert_eq!(ease(easing, t), scoot_rt::fade::ease(shared, t));
+        }
+    }
+    assert_eq!(DEFAULT_DURATION_MS, scoot_rt::fade::DEFAULT_DURATION_MS);
+    assert_eq!(MAX_DURATION_MS, scoot_rt::fade::MAX_DURATION_MS);
+}
+
 /// Feathers take the one digits rule `duration-ms` does (and scoot-look's
 /// `is_digits_in`, and the lab's `isDigitsIn`): any number of digits,
 /// judged by the value, `0` to `MAX_FEATHER_PX`.

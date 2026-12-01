@@ -200,6 +200,10 @@ pub struct Canvas {
     modules: usize,
     /// The input region's rectangles, reused change to change.
     input_rects: Vec<region::Rect>,
+    /// A whole repaint is owed whatever the modules say: the palette moved
+    /// under them (a look change's cross-fade step, [`Canvas::repaint`]).
+    /// Cleared by the draw that commits it.
+    forced: bool,
 }
 
 impl Canvas {
@@ -211,7 +215,27 @@ impl Canvas {
             damage: Vec::with_capacity(modules),
             modules,
             input_rects: Vec::new(),
+            forced: false,
         }
+    }
+
+    /// Owes a whole repaint at the next draw, in place: every buffer's
+    /// record and what the surface shows are forgotten, so the paint and
+    /// the damage cover the whole bar, while the buffers themselves stay.
+    /// What a palette step needs (the colors moved, nothing else did).
+    /// Allocates nothing.
+    pub fn repaint(&mut self) {
+        self.shown.reset();
+        for slot in self.slots.iter_mut().flatten() {
+            slot.record.reset();
+        }
+        self.forced = true;
+    }
+
+    /// Whether a whole repaint is owed ([`Canvas::repaint`]): the draw is
+    /// stale even with no module changed (or none placed at all).
+    pub fn forced(&self) -> bool {
+        self.forced
     }
 
     /// What the surface shows.
@@ -403,6 +427,7 @@ impl Canvas {
         }
         surface.commit();
         slot.state.held = true;
+        self.forced = false;
         self.current = Some(dims);
         // Free buffers of another size are memory the bar will not use.
         for entry in &mut self.slots {

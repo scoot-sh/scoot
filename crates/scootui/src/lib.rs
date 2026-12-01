@@ -68,6 +68,7 @@ pub mod region;
 pub mod surface;
 pub mod text;
 pub mod theme;
+pub mod theme_fade;
 
 #[cfg(feature = "wayland")]
 pub mod wayland;

@@ -452,6 +452,17 @@ pub enum Response {
     /// that constant's doc): an older client that somehow received one would
     /// fail to decode it. In practice only a client new enough to send
     /// `Reload` or `ReloadLook` ever receives one.
+    ///
+    /// `fade` is the timing the look change runs at (see [`LookFade`]):
+    /// present when the reload took in a look whose `[wallpaper]` animates
+    /// (`"look"` scope always; a plain reload only when the look layer
+    /// itself changed), absent when the change lands at once. The
+    /// compositor cross-fades its window chrome over it, and `scoot look
+    /// apply` hands it on to each bar's `reload-look`, so the bar fades its
+    /// palette beside the wallpaper. Added with a default like `scope`, so
+    /// no `PROTOCOL_VERSION` move: an older client ignores it, and an older
+    /// server's reply decodes with it absent (the bar then snaps, as it
+    /// always did).
     Reloaded {
         applied: Vec<String>,
         refused: Vec<String>,
@@ -461,6 +472,8 @@ pub enum Response {
         invalid: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         scope: Option<crate::request::ReloadScope>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fade: Option<LookFade>,
     },
     /// What a `Subscribe` request answers on success: the event kinds this
     /// connection is now dedicated to, echoed back. Afterwards the
@@ -713,4 +726,19 @@ mod base64_bytes {
         let encoded = String::deserialize(deserializer)?;
         STANDARD.decode(encoded).map_err(serde::de::Error::custom)
     }
+}
+
+/// The timing of a look change, as [`Response::Reloaded`] carries it: how
+/// long the cross-fade takes and which curve it follows -- the look's
+/// `[wallpaper]` transition, which the compositor's window chrome and the
+/// bar fade along so the desktop changes as one.
+///
+/// `easing` is a name (`linear`, `ease-in`, `ease-out`, `ease-in-out`,
+/// `smooth`), never an enum on the wire: a reader that does not know a
+/// newer curve falls back to `ease-out` instead of failing the whole
+/// reply's decode. `duration_ms` is `1` to `60000`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LookFade {
+    pub duration_ms: u32,
+    pub easing: String,
 }

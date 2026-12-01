@@ -31,8 +31,8 @@ pub use help::{DOCS_URL, docs_tail, suggest};
 pub use key::{KeyCombo, Modifier, ParseKeyComboError};
 pub use request::{OutputTarget, PointerButton, ReloadScope, Request, SCREENSHOT_CURSOR_DEFAULT};
 pub use response::{
-    BindRow, LookEntry, OutputSnapshot, Rect, Response, Screenshot, ShortcutInfo, SkippedBind,
-    WindowSnapshot,
+    BindRow, LookEntry, LookFade, OutputSnapshot, Rect, Response, Screenshot, ShortcutInfo,
+    SkippedBind, WindowSnapshot,
 };
 pub use socket::{SOCKET_ENV, socket_path};
 
