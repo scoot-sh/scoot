@@ -67,10 +67,11 @@ const IGNORABLE = /[\p{Default_Ignorable_Code_Point}\u3164\u115f\u1160\uffa0]/gu
 
 /**
  * A name folded for comparing two of them (the duplicate check): ignorables
- * and Hangul fillers removed, whitespace folded, case folded. Never for
+ * and Hangul fillers removed, the Braille blank (U+2800) read as a space,
+ * whitespace folded, case folded. Never for
  * display: a shown name keeps its ZWJ.
  */
-export const nameKey = (s: string) => s.replace(IGNORABLE, "").replace(/\s+/gu, " ").trim().toLocaleLowerCase()
+export const nameKey = (s: string) => s.replace(IGNORABLE, "").replace(/\u2800/gu, " ").replace(/\s+/gu, " ").trim().toLocaleLowerCase()
 
 /**
  * The longest prefix of `text` within `limit` UTF-8 bytes, cut at a code

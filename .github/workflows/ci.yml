@@ -460,10 +460,7 @@ jobs:
                 # The sanitizer cases both scootui's bound_text tests and the
                 # lab's auth-text test read: a change runs both sides.
                 lab/tests/fixtures/bound-text.json)
-                  scoot=true
                   scootbar=true
-                  scootlaunch=true
-                  scootnotify=true
                   lab=true ;;
                 # What decides a baked wallpaper's pixels: the renderer, the
                 # scene library and the lab's lockfile (three.js, the bake's

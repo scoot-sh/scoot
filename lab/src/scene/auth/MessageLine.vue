@@ -4,7 +4,8 @@
 // the backdrop the text is always `foreground` (`urgent` and `accent`
 // fail on a scrimmed wallpaper); errors and warnings take weight 500, a
 // hint is lighter and at 86 %. The text is untrusted (PAM's): bounded by
-// ./text.ts boundText, one line of 120 characters on the lock by default.
+// ./text.ts boundText, two lines of 120 characters on the lock by default
+// (so pam_faillock's wait time shows), clamped at two lines when drawn.
 //
 // The countdown wakes once a minute while a minute or more is left and
 // once a second only in the last minute, then says the wait is over.
@@ -18,7 +19,7 @@ const props = defineProps<{
   text?: string | null
   /** Lockout: seconds left (counts down live). */
   seconds?: number
-  /** How the untrusted text is bounded (./text.ts): the lock's one 120-char line by default, BOUNDS.greeterMessage on the greeter. */
+  /** How the untrusted text is bounded (./text.ts): the lock's two lines of 120 characters by default, BOUNDS.greeterMessage on the greeter. */
   bound?: Bound
 }>()
 const emit = defineEmits<{ expired: [] }>()

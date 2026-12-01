@@ -527,7 +527,7 @@ export const GAPS = [
   {
     id: "auth-message-line",
     title: "Auth: message line",
-    description: "Untrusted text in foreground under the field: info, error, warning, a quieter hint, and a lockout countdown that wakes once a minute until its last minute (PAM's lockout text only for a known account; a typed username gets scoot's uniform line). The sanitizer is native (scootui bound_text, twin of the lab's boundText: controls and bidi controls dropped, whitespace folded, cut at a character boundary: the lock's one 120-char line, greeter messages 512 bytes, names 128); the line itself is not drawn natively.",
+    description: "Untrusted text in foreground under the field: info, error, warning, a quieter hint, and a lockout countdown that wakes once a minute until its last minute (PAM's lockout text only for a known account; a typed username gets scoot's uniform line). Up to two lines on the lock screen, so pam_faillock's wait time shows. The sanitizer is native (scootui bound_text, twin of the lab's boundText: controls and bidi controls become spaces, invisible format characters (ZWSP, LRM, RLM, ALM, the word joiner, the tag block) are removed while ZWJ stays, whitespace folds, and the cut lands on a character boundary: the lock's two lines of 120 characters, greeter messages 512 bytes, names 128, prompts 48 characters); the line itself is not drawn natively.",
     cost: "free",
     tokens: [],
     surfaces: ["lock", "greeter"],

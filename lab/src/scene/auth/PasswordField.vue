@@ -90,7 +90,7 @@ const props = withDefaults(
     compact?: boolean
     /** Pin the busy phase for the component sheet; unset, it follows the timers. */
     busy?: "waiting" | "spinning" | "stalled"
-    /** How the message row bounds untrusted text: the lock's one 120-char line by default, BOUNDS.greeterMessage on the greeter. */
+    /** How the message row bounds untrusted text: the lock's two lines of 120 characters by default, BOUNDS.greeterMessage on the greeter. */
     messageBound?: Bound
     /** Pin a moment of the failure shake (0 to 1) for the component sheet. */
     shakeAt?: number
