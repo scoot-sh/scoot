@@ -72,6 +72,18 @@ function wrapArg(expr: string): string {
 
 const defined = <T extends Record<string, unknown>>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T
 
+/**
+ * The module-table keys the lab models (desktopFromExamples reads them into
+ * the desktop config; barSettings writes them back), besides every `icon*`
+ * key, which the lab keeps flattened in `bar.icons`.
+ */
+const MODELLED: Readonly<Record<string, readonly string[]>> = {
+  workspaces: ["pill-shape", "pill-inset", "item-gap", "margin", "disc", "display"],
+  "window-title": ["max-width", "app-dot"],
+  network: ["show-text"],
+  bluetooth: ["connected-only"],
+}
+
 /** bar.toml as the lab's desktop config holds it (the keys scootbar reads). */
 export function barSettings(d: DesktopConfig): Record<string, unknown> {
   const b = d.bar
@@ -104,6 +116,17 @@ export function barSettings(d: DesktopConfig): Record<string, unknown> {
   // the keys the lab models over them.
   const isTable = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v)
   if (isTable(b.tables)) for (const [k, v] of Object.entries(b.tables)) if (isTable(v) && !(k in out)) out[k] = JSON.parse(JSON.stringify(v)) as unknown // a reactive proxy (the stage's desktop) cannot be structuredClone'd
+  // Every key the lab models is dropped from that snapshot first, so a value
+  // the lab has since cleared is not written back at its old value: the
+  // lab's own values (only the defined ones) are the whole truth for them.
+  for (const [name, keys] of Object.entries(MODELLED)) if (isTable(out[name])) for (const k of keys) delete (out[name] as Record<string, unknown>)[k]
+  const dropIcons = (t: Record<string, unknown>) => {
+    for (const [k, v] of Object.entries(t)) {
+      if (k.startsWith("icon")) delete t[k]
+      else if (isTable(v)) dropIcons(v)
+    }
+  }
+  for (const [k, v] of Object.entries(out)) if (k !== "bar" && isTable(v)) dropIcons(v)
   const over = (name: string, keys: Record<string, unknown>) => {
     out[name] = { ...(isTable(out[name]) ? out[name] : {}), ...keys }
   }

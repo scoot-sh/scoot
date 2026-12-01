@@ -215,6 +215,25 @@ describe("bar.toml path, look.nix and the title dot", () => {
     }
   })
 
+  it("writes no cleared value back from the bar.toml's tables", () => {
+    const hearth = PRESETS.find((p) => p.name === "hearth")!
+    expect((barSettings(hearth.desktop).workspaces as Record<string, unknown>)["pill-shape"]).toBe("pill")
+    const d = structuredClone(hearth.desktop)
+    d.bar.ws = {}
+    d.bar.titleDot = undefined
+    d.bar.bluetoothConnectedOnly = false
+    d.bar.icons = {}
+    const s = barSettings(d) as Record<string, Record<string, unknown>>
+    for (const k of ["pill-shape", "pill-inset", "item-gap", "margin", "disc", "display"]) expect(s.workspaces?.[k], k).toBeUndefined()
+    expect(s["window-title"]).not.toHaveProperty("app-dot")
+    expect(s.bluetooth ?? {}).not.toHaveProperty("connected-only")
+    expect(JSON.stringify(s)).not.toMatch(/"icon/)
+    // The tables themselves stay: a bell table defines its module.
+    const g = goldenDesktop("seed-1-calm-afterglow.toml")
+    g.bar.icons = {}
+    expect((barSettings(g) as Record<string, unknown>).bell).toEqual({ notifications: {} })
+  })
+
   it.skipIf(!process.env.SCOOTBAR)("look.nix's bar settings, written as TOML, pass scootbar daemon --check", () => {
     const dir = mkdtempSync(join(tmpdir(), "bar-nix-"))
     for (const name of ["seed-1-calm-afterglow.toml", "seed-3-floating-afterglow.toml", "seed-4-flush-linen.toml"]) {
