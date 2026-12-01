@@ -686,7 +686,7 @@ export const LAB_APPROXIMATIONS = [
   },
   {
     id: "greeter-clock-face",
-    what: "The greeter clock draws Inter at 300 (dark looks) or 400 (light) from the bundled Inter files; the brief's face is Inter Display (opsz), not bundled. Native scootui draws any weight (text/face.rs) by CSS's nearest-face rule, so 300 draws as 300 only where the family has a Light face, and as Regular otherwise. The colon is raised and pulled in by CSS; natively it is placed by hand per glyph.",
+    what: "The greeter clock draws Inter at 300 (dark looks) or 400 (light) from the bundled Inter files; the brief's face is Inter Display (opsz), not bundled. Native scootui draws any weight (text/face.rs) by CSS's nearest-face rule, so 300 draws as 300 only where the family has a Light face; otherwise the nearest lighter face if there is one, else Regular. The colon is raised and pulled in by CSS; natively it is placed by hand per glyph.",
   },
   {
     id: "greeter-scrim-solver",

@@ -286,7 +286,7 @@ function bakeLimits(args) {
  * image already decoded, plus that image's frame) against 133. Repeated
  * runs in one page grow past it until the garbage collector catches up (ten
  * 4K runs: +264 MB plain, +457 MB with the G-buffer). Not counted either:
- * the targets an earlier job left in the runner's pool at another size,
+ * the targets an earlier job left in the runner's pool beyond what this job reuses (at another size, or extra at the same size),
  * freed when this job's run ends; that job passed this budget at its own
  * size, and its targets are at most this term's at that size.
  */

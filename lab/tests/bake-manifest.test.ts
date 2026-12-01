@@ -231,7 +231,7 @@ describe("the bake's bounds", () => {
     // Plus a scoped chain (it reads the G-buffer; every shipped stage is point-wise, so one pass, one target): valid beside three full-size grooves layers.
     expect(bake.estimateBytes(3840, 2160, gl(3840, 2160), bake.MSAA_SAMPLES, { targetPixels: 3840 * 2160, gbuffer: true }) / 1e6).toBeLessThan(bake.MAX_MB)
     // That chain is the most a valid one holds: every shipped stage is point-wise (one pass, one target), and quantize, the
-    // only one, may appear once (a second print stage is refused). A convolution stage shipping changes this.
+    // only one; point-wise stages (quantize included, which may repeat as a tone stage) merge into one pass with one target. A convolution stage shipping changes this.
     expect(SHIPPED_STAGES.every((d) => d.kind === "point")).toBe(true)
     const longest = SHIPPED_STAGES.map((d) => ({ ...d.example, layers: [0] }))
     const styled = validateSpec(JSON.stringify({ version: 1, grain: 0, layers: [{ type: "sky" }], style: longest }))
