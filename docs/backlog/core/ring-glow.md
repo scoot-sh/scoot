@@ -32,3 +32,16 @@ Gap `ring-glow` in `lab/src/fidelity.ts`; queue item 7 of
 ## Not in this ticket
 
 Window shadows (`window-shadows`), gradient rings.
+
+## Status (2026-12-01, 05:30 UTC)
+
+Implemented and reviewed, not merged: PR #1055, branch `claude/ring-glow`,
+head `90817df` (rebased on main at 03:55 UTC). The independent review
+(`scoot-reviewer`, two rounds) came back clean, and its verdict is posted on
+the PR. Every local check passed on the rebased head. Its CI was cancelled to
+give #1045 a place in a 51-run queue, so it has had no green CI run yet.
+Next: rebase onto main (after #1045, expect a conflict in
+`lab/src/fidelity.ts` and the look files), re-run the checks, wait for CI,
+merge. The entry is resolved inside the PR's own diff. Follow-ups noted in
+the review: a `--tty` hardware run, and the scale-2 cost (about 0.2 ms per
+full redraw).
