@@ -290,7 +290,10 @@ export const lab = {
    */
   setAuthKit(opts: Record<string, unknown>) {
     const r = setAuthKit(opts)
-    if (r.ok) state.surfaces.authkit = true
+    if (!r.ok) return r
+    // The greeter replaces the whole desktop and would hide the kit: close it.
+    state.surfaces.greeter = false
+    state.surfaces.authkit = true
     return r
   },
   /** What the auth kit measured: the solved scrim and each text's contrast against the pixels behind it. */

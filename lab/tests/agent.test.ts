@@ -54,6 +54,27 @@ describe("agent bridge", () => {
     lab.toggleSurface("authkit", false)
   })
 
+  it("setAuthKit closes an open greeter, which would hide the kit, so its gaps are really drawn", async () => {
+    const { AUTH_GAPS, drawnGaps } = await import("../src/state")
+    const fidelity = state.fidelity
+    state.fidelity = "aspirational"
+    const authDrawn = () => drawnGaps(state.look).filter((id) => AUTH_GAPS.includes(id))
+    expect(lab.setGreeter({ open: true }).ok).toBe(true)
+    // A refused call changes nothing, the greeter included.
+    expect(lab.setAuthKit({ view: "nope" }).ok).toBe(false)
+    expect(state.surfaces.greeter).toBe(true)
+    expect(lab.setAuthKit({ view: "lock" }).ok).toBe(true)
+    expect(state.surfaces.greeter).toBe(false)
+    expect(state.surfaces.authkit).toBe(true)
+    expect(authDrawn()).toContain("auth-password-field")
+    // Reopened over the kit, the greeter hides it: no auth-* gap claims to be drawn.
+    lab.setGreeter({ open: true })
+    expect(authDrawn()).toEqual([])
+    lab.setGreeter({ open: false })
+    lab.toggleSurface("authkit", false)
+    state.fidelity = fidelity
+  })
+
   it("setBadges, setOutput and toggleSurface refuse bad arguments", () => {
     expect(lab.setBadges("false" as unknown as boolean).ok).toBe(false)
     expect(lab.setBadges(false)).toEqual({ ok: true })

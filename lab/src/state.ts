@@ -220,8 +220,9 @@ export function drawnGaps(look: Look, mode: FidelityMode = state.fidelity): GapI
   const ids = activeGaps(look.lab)
   // The lock is scootlock's design until the crate lands: open, it is a gap.
   if (state.surfaces.lock) ids.push("scootlock")
-  // The auth kit is lab-only as a whole: every auth-* gap draws while it shows.
-  if (state.surfaces.authkit) ids.push(...AUTH_GAPS)
+  // The auth kit is lab-only as a whole: every auth-* gap draws while it
+  // shows. The greeter replaces the whole desktop, so while it is open the kit is hidden.
+  if (state.surfaces.authkit && !state.surfaces.greeter) ids.push(...AUTH_GAPS)
   return ids.filter((id) => GAP_BY_ID.get(id)?.rendered)
 }
 

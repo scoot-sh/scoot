@@ -18,7 +18,9 @@ The greeter mock (`lab/src/greet.ts`, `lab/src/scene/greet/`, from #1038) predat
 and differs from it:
 
 - the clock glow is 26/15 (out of 255, dark/light); the kit settled 51/28, because 26 was
-  invisible over afterglow;
+  invisible over afterglow; its bloom radius is 0.9 × the clock's width, the kit's 1.3 ×;
+- the text buttons (the confirm rows) are 36 px tall (`lab/src/tokens/greet.ts`); the kit's
+  `BUTTON_HEIGHT` is 40 px, in the field's height family;
 - the date kicker is dimmed; the kit draws it in full foreground;
 - at 0 s the lockout line disappears; the kit reads "You can try again now.";
 - the greeter keeps its own `boundText` copy; the kit has one shared sanitizer,

@@ -2,7 +2,8 @@
 // PAM's prompts and messages, GECOS names, session names. The twin of
 // crates/scootui/src/bound_text.rs (tests/auth-text.test.ts and its Rust
 // tests pin the same cases). Semantics match the greeter mock's first
-// boundText (#1038), which this replaces:
+// boundText (#1038), which this will replace
+// (docs/scootbar/backlog/greet-lab-adopt-auth-kit.md):
 //
 // - C0 controls, DEL, C1 controls and the bidi embeddings, overrides and
 //   isolates (U+202A-202E, U+2066-2069) become spaces, so a message cannot
