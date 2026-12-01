@@ -58,3 +58,5 @@ Window shadows (`window-shadows`), gradient rings.
   named in `LAB_APPROXIMATIONS` (`ring-glow-falloff`).
 - Evidence (tables, gates, pixman pixels of the stretched strips, damage at
   buffer age 1, golden screenshots, benchmarks) is in the PR.
+- Follow-ups from the review: no `--tty` hardware run has confirmed it yet,
+  and a full redraw at scale 2 costs about 0.2 ms more.
