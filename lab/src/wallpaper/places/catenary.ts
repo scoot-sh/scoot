@@ -13,6 +13,13 @@
 
 import { f, type Pt } from "../svg.ts"
 
+/**
+ * The flattest cable the solver tries, as `a` per px of span: a sag below
+ * about span·1.25e-7 (its sag) is drawn as the parabola, the catenary's
+ * limit, instead.
+ */
+const FLATTEST = 1e6
+
 /** Largest number of segments a catenary is sampled into. */
 export const MAX_SEGMENTS = 512
 
@@ -22,7 +29,7 @@ function shapeFor(span: number, sag: number, rise: number): number {
   // cable), so bisect a on a log scale between a very deep and a very flat
   // curve. 80 halvings of the exponent range are far past float precision.
   let lo = Math.log(span * 1e-4)
-  let hi = Math.log(span * 1e6)
+  let hi = Math.log(span * FLATTEST)
   for (let i = 0; i < 80; i++) {
     const mid = (lo + hi) / 2
     // A curve too deep for floats (cosh overflowing to NaN) counts as too deep.
@@ -65,7 +72,8 @@ function sagOf(span: number, rise: number, a: number): number {
  * px of dip below their chord at mid-span, as `segments` + 1 points from
  * `from` to `to` inclusive. The first and last points are exactly the
  * anchors. A sag of 0 (or less), anchors at the same x, or a non-finite
- * input give the straight chord; `segments` is clamped to 1..MAX_SEGMENTS.
+ * input give the straight chord; a sag under about span·1.25e-7 gives the
+ * parabola with that sag (indistinguishable from the catenary there); `segments` is clamped to 1..MAX_SEGMENTS.
  */
 export function catenary(from: Pt, to: Pt, sag: number, segments = 32): Pt[] {
   const n = Math.max(1, Math.min(MAX_SEGMENTS, Math.round(Number.isFinite(segments) ? segments : 1)))
@@ -87,6 +95,18 @@ export function catenary(from: Pt, to: Pt, sag: number, segments = 32): Pt[] {
   const L = Math.abs(span)
   const dir = Math.sign(span)
   const rise = y0 - y1 // the far anchor's height over the near one (SVG y is down)
+  // Flatter than the solver's flattest cable (a = span·1e6, a sag of about
+  // span·1.25e-7): take the catenary's limit there, the parabola, which hangs
+  // exactly `sag` below the chord at mid-span.
+  if (sag <= sagOf(L, rise, L * FLATTEST)) {
+    for (let i = 0; i <= n; i++) {
+      const t = i / n
+      out[i] = [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t + 4 * sag * t * (1 - t)]
+    }
+    out[0] = [x0, y0]
+    out[n] = [x1, y1]
+    return out
+  }
   const a = shapeFor(L, sag, rise)
   const xv = vertexOffset(L, rise, a)
   const base = lift(-L / 2 - xv, a) // the near anchor's height above the lowest point

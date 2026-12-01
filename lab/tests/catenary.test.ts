@@ -84,6 +84,21 @@ describe("catenary", () => {
     expect(bad[0]).toEqual([0, 0])
   })
 
+  it("hangs a sag below the solver's flattest cable (span·1.25e-7) as the parabola, still exactly `sag` deep", () => {
+    for (const sag of [1e-6, 1e-9, 1e-12]) {
+      const a: Pt = [0, 0]
+      const b: Pt = [1000, -300]
+      const p = catenary(a, b, sag, 64)
+      expect(dip(p, a, b)).toBeCloseTo(sag, 12)
+      expect(p[0]).toEqual(a)
+      expect(p[64]).toEqual(b)
+      // Never straight: the dip is there, however small.
+      expect(dip(p, a, b)).toBeGreaterThan(0)
+    }
+    // Just above the floor, the solved catenary meets the same depth.
+    expect(dip(catenary([0, 0], [1000, 0], 2e-4, 64), [0, 0], [1000, 0])).toBeCloseTo(2e-4, 9)
+  })
+
   it("clamps the segment count to 1..MAX_SEGMENTS", () => {
     expect(catenary([0, 0], [10, 0], 2, 0)).toHaveLength(2)
     expect(catenary([0, 0], [10, 0], 2, -3)).toHaveLength(2)

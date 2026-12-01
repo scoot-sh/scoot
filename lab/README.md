@@ -1236,8 +1236,10 @@ a `glow` at the horizon before the ridges it stands on.
   tops. **`glow`** is the opacity of one soft halo over the whole lamp
   line: a single blurred stroke whose filter region is the deck's band, so
   it costs a strip, not the canvas.
-- Towers and crowns stop 24 px under the bar band whatever `towerHeight`
-  says, and a `deck` inside the bar band is lowered out of it.
+- Towers, crowns and the halo stop 24 px under the bar band whatever
+  `towerHeight` says, and a `deck` inside the bar band is lowered out of it.
+  The beacon dot on a tower top or crown sits a few px above that line (2 px
+  over the top, 1.6 px in radius), still about 20 px clear of the bar.
 - Hangers, posts, towers and piers are drawn in whole output pixels (the
   layer maps its marks to the bake size), so a comb of hangers stays crisp
   lines at 4K: 1 px wide up to 1440p, 2 px at 4K.
