@@ -380,6 +380,38 @@ covers them. scoot never runs them: the lab bakes them into the WebP.
   `lit` and `fogColor` are roles; set `fogColor` to the sky's color at
   the horizon and the far range melts into it.
 
+  `hour` sets the light. `day` (the default) is one light tinted by
+  `lit`, with fog by distance. `golden` lights the land with a warm key
+  from `azimuth` and `elevation` that casts long, soft shadows with warm
+  edges, a cool fill from the sky and a bounce from the side away from
+  the sun, then adds fog that pools in the valleys and glows toward the
+  sun. `blue` keeps the sun only on the peaks, so they catch a pink rim
+  over a land lit by the sky; give it a blue-hour sky (no sun disc) and a
+  violet `fogColor`. Each lit hour presets these params, and naming one
+  overrides it:
+
+  | Param | What it does | golden | blue |
+  |---|---|---|---|
+  | `key` | the sunlight's color (a role or mix: it sets the hue, `keyStrength` the brightness) | `yellow`/`glow` mix | `red`/`magenta` mix |
+  | `fill` | the sky's light from above, on every face (hue only) | `blue`/`sky-mid` mix | `blue`/`sky-mid` mix |
+  | `bounce` | light thrown back from the side away from the sun (hue only) | `glow`/`far` mix | `magenta`/`blue` mix |
+  | `keyStrength` | the sunlight's strength, 0 to 6 | 3.5 | 2.5 |
+  | `shadows` | how dark cast shadows are, 0 to 1 (0 skips the shadow bake) | 1 | 1 |
+  | `penumbra` | how warm shadow edges turn, 0 to 1 | 0.5 | 0.8 |
+  | `keyLine` | the height, as a share of the highest peak, below which the sun has set, 0 to 0.95 | 0 | 0.6 |
+  | `fogHeight` | fog that pools in valleys and thins on peaks, 0 to 1, on top of `fog` | 0.5 | 0.8 |
+  | `fogSun` | how much the fog turns toward `sunGlow` near the sun, 0 to 1 | 0.75 | 0.35 |
+  | `sunGlow` | the color the fog turns toward near the sun | `sun`/`yellow` mix | `magenta`/`horizon` mix |
+
+  `lab.describeCatalog()` lists each preset's exact mix. The light params
+  are refused with `hour` `day`, and `lit` is unused with `golden` or
+  `blue`. A light param left out stays out of the validated spec (the hour
+  decides it). So a scene that never names `hour` validates to the same
+  spec as before hours existed. It keeps the same spec hash, which names
+  its baked file (`wallpaper-<hash>.webp`), and the same GL job, whose key
+  names its cached bitmap, and its terrain draws the same pixels. `lab.describeCatalog().light` explains the
+  hours for an agent.
+
 At most 2 GL layers per scene. Each costs, in the raster budget's
 full-canvas passes: 1.4 for its bitmap (sizing the GL canvas, the readback
 that forces the draw, painting it over the canvas), plus its draw. A shader
@@ -389,7 +421,9 @@ costs 0.22 per noise evaluation per pixel: its program's fixed shading
 covers, so a full-canvas warp at 6 octaves costs 7.5 and leaves room for
 little else. A terrain costs 2 for its raster plus
 3.2e-5 per vertex and 5e-7 per vertex and octave (twice with ridged noise),
-times its overdraw: steep land (`amp` large for its `scale`) stands its
+plus, with `hour` `golden` or `blue`, 0.35 for the lit shading and 2e-5
+per vertex for the shadow bake (unless `shadows` is 0), all times its
+overdraw: steep land (`amp` large for its `scale`) stands its
 triangles up toward the camera, so the draw grows by 0.45 per unit of
 `amp / scale` past 0.7 (the price is deliberately above what was measured:
 at amp 40 over scale 2 it charges about 9.7 times the default's draw,
@@ -398,7 +432,11 @@ where one measurement drew about 6.5 times). A wireframe costs 1.2 times. The fr
 with steep land, a framing that is cheap in one setting (a low horizon, a
 shallow view) cost three times as much in another, so every terrain is
 priced at the costliest framing found. With 8 ridged octaves, `detail` 330
-(109,561 vertices) costs 8.0 and `detail` 400 is over the budget. `lab.describeCatalog()` lists each program's evaluations. The numbers
+(109,561 vertices) costs 8.0 and `detail` 400 is over the budget; a
+golden or blue hour fits about `detail` 270 there. The shadow bake marches
+from each vertex toward the sun over the height grid in at most 32 steps:
+about 0.5 µs a vertex on typical land and 1.5 µs at worst (low land under a
+low sun), which is what the price is set at. `lab.describeCatalog()` lists each program's evaluations. The numbers
 are measured in headless Chromium on SwiftShader, WebGL's software
 renderer, which is how a box with no GPU runs it; on a GPU the same draws
 take a few milliseconds. A program's first draw in a page session also
@@ -417,7 +455,10 @@ machine or Chromium version can differ in the last bit):
 `scripts/wallpapers.cjs` forces WebGL onto SwiftShader (and keeps the 2D
 canvas on the CPU rasterizer, which leaves every shipped WebP's bytes
 unchanged), the programs take no time or random input, and
-`scripts/gl-determinism.cjs` checks it. In the page on a real GPU a layer
+`scripts/gl-determinism.cjs` checks it. `scripts/terrain-light-check.cjs`
+draws the golden and blue hours at their params' extremes under afterglow
+and linen and fails when a case draws no land or near-black land (a NaN in
+the lit shader renders black). In the page on a real GPU a layer
 can differ in the last bit of a float from the bake (`gl-layers-on-a-gpu`
 in [`src/fidelity.ts`](src/fidelity.ts)).
 
@@ -499,7 +540,7 @@ after the looks' own scenes, `lab.presetScene(name)` returns one, and the
 File tab's **Generate wallpaper** menu offers them. Composing one into a
 look and exporting it is how it reaches scoot, as that look's WebP;
 `node scripts/wallpapers.cjs --scenes DIR` bakes each under afterglow and
-linen. [LOOKS.md](LOOKS.md#the-scene-library) describes the nine there today.
+linen. [LOOKS.md](LOOKS.md#the-scene-library) describes the ten there today.
 
 A typical session (WebMCP tool names in brackets):
 

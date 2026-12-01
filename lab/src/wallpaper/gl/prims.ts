@@ -12,8 +12,10 @@
 import type { Env, ParamDef, Params, Primitive } from "../catalog.ts"
 import { COST, span } from "../cost.ts"
 import { f } from "../svg.ts"
+import type { ColorRef } from "../palette.ts"
 import type { ShaderJob, TerrainJob } from "./jobs.ts"
 import { PROGRAM_EVALS, PROGRAM_HELP, PROGRAMS, type Program } from "./programs.ts"
+import { checkLight, HOUR_LIGHT, HOURS, presetNote, resolveLight, type HourLight } from "./light.ts"
 
 const num = (min: number, max: number, d: number, help: string): ParamDef => ({ kind: "number", min, max, default: d, help })
 const int = (min: number, max: number, d: number, help: string): ParamDef => ({ kind: "int", min, max, default: d, help })
@@ -46,6 +48,19 @@ export function terrainOverdraw(p: Params): number {
 export function terrainFraming(p: Params): number {
   return p.style === "wireframe" ? 1.2 : 1
 }
+
+/** Whether a terrain is lit by a golden or blue hour (the lit shader), rather than day's. */
+export const terrainLit = (p: Params): boolean => (p.hour ?? "day") !== "day"
+
+/** Whether a terrain bakes its key light's shadow: a lit hour, with shadows above 0. */
+export function terrainShadowed(p: Params): boolean {
+  if (!terrainLit(p)) return false
+  return N(p.shadows ?? HOUR_LIGHT[p.hour as "golden" | "blue"].shadows) > 0
+}
+
+/** A light param left out of the normalized spec: its hour decides it. */
+const lightNum = (k: keyof HourLight, min: number, max: number, help: string): ParamDef => ({ kind: "number", min, max, default: HOUR_LIGHT.golden[k] as number, help, absent: presetNote(k) })
+const lightColor = (k: keyof HourLight, help: string): ParamDef => ({ kind: "color", default: HOUR_LIGHT.golden[k] as ColorRef, help, absent: presetNote(k) })
 
 /** Embed a bitmap (or nothing yet) in the layer's place. */
 function embed(e: Env, url: string | null): string {
@@ -134,21 +149,46 @@ export const GL_PRIMITIVES: Primitive[] = [
       high: { kind: "color", default: "far", help: "the land's highest color" },
       snow: { kind: "color", default: "none", optional: true, help: "snow on high, gentle slopes, or none" },
       line: { kind: "color", default: "accent", help: "wireframe and contour line color" },
-      lit: { kind: "color", default: "glow", help: "the light's tint on sunlit slopes" },
+      lit: { kind: "color", default: "glow", help: "hour day: the light's tint on sunlit slopes (golden and blue use key)" },
       fogColor: { kind: "color", default: "horizon", help: "the fog (match the sky at the horizon)" },
       fog: num(0, 1, 0.55, "fog density toward the horizon"),
       azimuth: num(-180, 180, -40, "light direction from straight ahead, degrees (0: backlit)"),
-      elevation: num(0, 90, 22, "light height, degrees"),
+      elevation: num(0, 90, 22, "light height, degrees (golden and blue: the angle shadows fall at)"),
+      hour: {
+        kind: "enum",
+        options: HOURS,
+        default: "day",
+        help: "the light. day: one light tinted by lit, fog by distance. golden: a warm key with long soft shadows, sky fill, valley bounce, fog pooling in valleys and glowing toward the sun. blue: the sun has set for all but the peaks, which keep a pink rim (pair it with a blue-hour sky and a violet fogColor). golden and blue set every light param below; name one to change it",
+        absent: "left out: day",
+      },
+      key: lightColor("key", "golden and blue: the sunlight's color"),
+      fill: lightColor("fill", "golden and blue: the sky's light from above, on every face"),
+      bounce: lightColor("bounce", "golden and blue: light thrown back from the side away from the sun"),
+      sunGlow: lightColor("sunGlow", "golden and blue: the color the fog turns toward the sun"),
+      keyStrength: lightNum("keyStrength", 0, 6, "golden and blue: the sunlight's strength"),
+      penumbra: lightNum("penumbra", 0, 1, "golden and blue: how warm shadow edges turn (0 gray)"),
+      shadows: lightNum("shadows", 0, 1, "golden and blue: how dark the cast shadows are (0 none: no shadow bake, see the cost line)"),
+      keyLine: lightNum("keyLine", 0, 0.95, "golden and blue: the height, as a fraction of the highest peak, below which the sun has set"),
+      fogHeight: lightNum("fogHeight", 0, 1, "golden and blue: fog that pools in valleys and thins on peaks, on top of fog"),
+      fogSun: lightNum("fogSun", 0, 1, "golden and blue: how much the fog brightens toward the sun, into sunGlow"),
       grid: num(0.2, 10, 1.4, "wireframe spacing, or the contour interval in height units"),
       lineWidth: num(0.5, 4, 1.2, "line width, px at 1080p"),
       opacity: num(0, 1, 1, "opacity"),
     },
+    check: checkLight,
     elements: () => 2,
     // The blocking GL draw: the mesh (per vertex, plus its heights per
-    // octave, twice with ridged noise) and the shaded raster, both times
-    // the overdraw of steep land (terrainOverdraw) and a wireframe's lines
-    // (terrainFraming), then the bitmap's readback and paint.
-    raster: (p) => COST.gl + terrainOverdraw(p) * terrainFraming(p) * (COST.terrainPixel + (N(p.detail) + 1) ** 2 * (COST.terrainVertex + COST.terrainNoise * N(p.octaves) * (N(p.ridged) > 0 ? 2 : 1))),
+    // octave, twice with ridged noise, plus the shadow bake's march when
+    // the hour casts shadows) and the shaded raster (more for a lit hour),
+    // both times the overdraw of steep land (terrainOverdraw) and a
+    // wireframe's lines (terrainFraming), then the bitmap's readback and paint.
+    raster: (p) =>
+      COST.gl +
+      terrainOverdraw(p) *
+        terrainFraming(p) *
+        (COST.terrainPixel +
+          (terrainLit(p) ? COST.terrainLight : 0) +
+          (N(p.detail) + 1) ** 2 * (COST.terrainVertex + COST.terrainNoise * N(p.octaves) * (N(p.ridged) > 0 ? 2 : 1) + (terrainShadowed(p) ? COST.terrainShadow : 0))),
     example: { type: "terrain3d", style: "solid", horizon: "horizon", amp: 10, ridged: 0.7, valley: 0.7, snow: "paper", fog: 0.6 },
     render: (p, e) => {
       const fr = e.frame
@@ -186,6 +226,9 @@ export const GL_PRIMITIVES: Primitive[] = [
         lineWidth: N(p.lineWidth) * (fr.w / 1920),
         opacity: N(p.opacity),
       }
+      // Day leaves `light` out: its job (and cache key) is what it always was.
+      const light = resolveLight(p, e.color)
+      if (light) job.light = light
       return embed(e, e.gl(job))
     },
   },

@@ -20,6 +20,7 @@ import { ROLES, type ColorRef, type Role } from "./palette.ts"
 import { clip } from "../clip.ts"
 import { COST } from "./cost.ts"
 import { PROGRAM_EVALS, PROGRAM_HELP, PROGRAMS } from "./gl/programs.ts"
+import { TERRAIN_LIGHT_HELP } from "./gl/light.ts"
 
 export { COST }
 
@@ -256,6 +257,7 @@ export function validateSpec(input: unknown): SpecResult {
       const prim = typeof l.type === "string" ? PRIMITIVE_BY_TYPE.get(l.type) : undefined
       if (!prim) return err(`${at}.type`, `must be one of ${CATALOG.map((p) => p.type).join(", ")}`)
       const out: Layer = { type: prim.type }
+      const before = errors.length
       for (const k of Object.keys(l)) {
         if (k === "type") continue
         if (BAD_KEYS.has(k)) {
@@ -276,8 +278,9 @@ export function validateSpec(input: unknown): SpecResult {
         if (e) err(`${at}.${clip(k)}`, e)
         else out[k] = l[k]
       }
-      for (const [k, def] of Object.entries(prim.params)) if (!own(out, k)) out[k] = def.default
-      const rule = prim.check?.(out)
+      for (const [k, def] of Object.entries(prim.params)) if (!own(out, k) && def.absent === undefined) out[k] = def.default
+      // Cross-param rules only once every named param is valid on its own.
+      const rule = errors.length === before ? prim.check?.(out) : null
       if (rule) err(at, rule)
       const guess = prim.elements(out)
       const est = Number.isFinite(guess) && guess >= 0 ? guess : LIMITS.elements + 1
@@ -367,7 +370,8 @@ const posSchema = {
 }
 
 function paramSchema(def: ParamDef): object {
-  const base = { description: def.help, default: def.default }
+  // A param left out of the normalized spec has no one default: its help says what decides it.
+  const base = def.absent === undefined ? { description: def.help, default: def.default } : { description: `${def.help}; ${def.absent}` }
   switch (def.kind) {
     case "number":
       return { ...base, type: "number", minimum: def.min, maximum: def.max }
@@ -430,8 +434,9 @@ export function describeCatalog() {
   return {
     version: SPEC_VERSION,
     limits: LIMITS,
-    raster: `Raster cost is budgeted in full-canvas filter passes (at most ${LIMITS.raster}; one Gaussian blur over the whole 1920x1080 canvas is 1). Each paint costs the share of the canvas it covers times: blur ${COST.blur} (its box grown by 3 std deviations a side), drop shadow ${COST.shadow}, noise texture ${COST.noise}, mask ${COST.mask} (by its region: a pattern's fade and a sun's bands mask the whole canvas), offscreen group ${COST.layer}, pattern ${COST.pattern}, gradient ${COST.gradient}, solid fill ${COST.fill}; each element adds ${COST.element.toPrecision(2)} and the canvas ${COST.base}. A WebGL layer costs ${COST.gl} for its bitmap plus its draw: a shader ${COST.shaderEval} per noise evaluation per pixel (its program's fixed shading over the canvas, plus its evaluations per octave times octaves over the band it covers), a terrain3d ${COST.terrainPixel} for its raster plus ${COST.terrainVertex.toPrecision(2)} per vertex and ${COST.terrainNoise.toPrecision(2)} per vertex and octave ((detail + 1)^2 vertices; the octaves count twice with ridged noise), all times 1 + ${COST.terrainSteep} per unit of steepness (amp / scale) past 0.7 (the overdraw of steep land); a wireframe costs 1.2 times. The framing (camera, horizon, depth, fov, plains) is priced at its costliest, whatever it is. Measured worst, on SwiftShader on a quiet machine: about 1.18x the budget's reference, from moderate steepness (amp / scale 2 to 3) at the highest detail the budget allows under a low camera (the fuzz bound is 1.25); the 2 s ceiling is the backstop. A mirroring water layer doubles the whole total before it. lab.validateWallpaper reports a spec's \`raster\`.`,
+    raster: `Raster cost is budgeted in full-canvas filter passes (at most ${LIMITS.raster}; one Gaussian blur over the whole 1920x1080 canvas is 1). Each paint costs the share of the canvas it covers times: blur ${COST.blur} (its box grown by 3 std deviations a side), drop shadow ${COST.shadow}, noise texture ${COST.noise}, mask ${COST.mask} (by its region: a pattern's fade and a sun's bands mask the whole canvas), offscreen group ${COST.layer}, pattern ${COST.pattern}, gradient ${COST.gradient}, solid fill ${COST.fill}; each element adds ${COST.element.toPrecision(2)} and the canvas ${COST.base}. A WebGL layer costs ${COST.gl} for its bitmap plus its draw: a shader ${COST.shaderEval} per noise evaluation per pixel (its program's fixed shading over the canvas, plus its evaluations per octave times octaves over the band it covers), a terrain3d ${COST.terrainPixel} for its raster plus ${COST.terrainVertex.toPrecision(2)} per vertex and ${COST.terrainNoise.toPrecision(2)} per vertex and octave ((detail + 1)^2 vertices; the octaves count twice with ridged noise), plus, when hour is golden or blue, ${COST.terrainLight} for its lit raster and ${COST.terrainShadow.toPrecision(2)} per vertex for the shadow bake (with shadows above 0), all times 1 + ${COST.terrainSteep} per unit of steepness (amp / scale) past 0.7 (the overdraw of steep land); a wireframe costs 1.2 times. The framing (camera, horizon, depth, fov, plains) is priced at its costliest, whatever it is. Measured worst, on SwiftShader on a quiet machine: about 1.18x the budget's reference, from moderate steepness (amp / scale 2 to 3) at the highest detail the budget allows under a low camera (the fuzz bound is 1.25); the 2 s ceiling is the backstop. A mirroring water layer doubles the whole total before it. lab.validateWallpaper reports a spec's \`raster\`.`,
     gl: `shader and terrain3d layers are drawn with WebGL2 (three.js) into a bitmap the size of the output, embedded in the scene in their place: layers before them show through their transparent parts (a terrain's sky, a shader's band edges), layers after them paint on top, a water mirror reflects them, and the grain covers them. At most ${LIMITS.gl} per scene. They need WebGL2 in the page (lab.validateWallpaper and lab.composeWallpaper say so when it is missing) and render the same pixels every time in headless Chromium's SwiftShader, where the shipped WebP is baked; scoot itself only loads the WebP. Shader programs are a curated list (no raw GLSL: its cost could not be bounded before it runs).`,
+    light: TERRAIN_LIGHT_HELP,
     roles: ROLES,
     positions: 'x and y are fractions of the canvas (0..1, -0.5..1.5 allowed), or an anchor: focus (the middle of the third the scene\'s composition names: the right third unless "composition" says "left" or "center"), horizon, bar (bottom of the bar band), or { at, d } for an anchor plus an offset fraction.',
     composition: `Top-level "composition": ${COMPOSITION_HELP}. Put the subject at x: "focus" and lay the other layers out around it (mirror counterweights to the other side), so changing the side keeps the picture balanced. lab_critique reports which default layouts hide each subject.`,

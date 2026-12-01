@@ -56,6 +56,10 @@ export const COST = {
   terrainVertex: 3.2e-5,
   /** One terrain vertex's height at one octave (doubled with ridged noise). */
   terrainNoise: 5e-7,
+  /** A golden or blue hour's lit shading over the whole canvas, beyond day's (three lights, linear light, height fog). */
+  terrainLight: 0.35,
+  /** One terrain vertex's shadow bake (golden and blue hours with shadows): its march toward the sun, at its longest. */
+  terrainShadow: 2e-5,
   /** A terrain's overdraw per unit of steepness (amp / scale) past 0.7: its draw multiplies by 1 + this times that. */
   terrainSteep: 0.45,
   /** A duotone filter's per-pixel chain (luma, ramp, optional mix) over the canvas. */

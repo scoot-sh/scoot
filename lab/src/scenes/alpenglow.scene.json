@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "name": "Alpenglow",
+  "description": "A snow-capped range after sunset: only the peaks still catch the light, violet fog fills the valleys under a crescent moon.",
+  "seed": 21,
+  "grain": 0.05,
+  "horizon": 0.64,
+  "layers": [
+    {
+      "type": "sky",
+      "stops": [
+        [
+          0,
+          {
+            "mix": [
+              "sky-top",
+              "blue"
+            ],
+            "t": 0.3
+          }
+        ],
+        [
+          0.42,
+          {
+            "mix": [
+              "blue",
+              "sky-mid"
+            ],
+            "t": 0.45
+          }
+        ],
+        [
+          0.66,
+          {
+            "mix": [
+              "magenta",
+              "blue"
+            ],
+            "t": 0.45
+          }
+        ],
+        [
+          1,
+          {
+            "mix": [
+              "magenta",
+              "glow"
+            ],
+            "t": 0.4
+          }
+        ]
+      ]
+    },
+    {
+      "type": "stars",
+      "count": 140,
+      "top": "bar",
+      "bottom": 0.45,
+      "size": 1.4
+    },
+    {
+      "type": "crescent",
+      "x": "focus",
+      "y": 0.3,
+      "r": 38,
+      "color": "paper",
+      "phase": 0.3,
+      "glow": "star"
+    },
+    {
+      "type": "terrain3d",
+      "style": "solid",
+      "hour": "blue",
+      "amp": 11,
+      "scale": 16,
+      "ridged": 0.75,
+      "plains": 0.55,
+      "valley": 0.75,
+      "snow": "paper",
+      "low": {
+        "mix": [
+          "ground",
+          "far"
+        ],
+        "t": 0.2
+      },
+      "high": {
+        "mix": [
+          "far",
+          "accent-2"
+        ],
+        "t": 0.25
+      },
+      "fogColor": {
+        "mix": [
+          "magenta",
+          "blue"
+        ],
+        "t": 0.45
+      },
+      "fog": 0.35,
+      "azimuth": 55,
+      "elevation": 6,
+      "detail": 260
+    }
+  ]
+}
