@@ -3960,5 +3960,90 @@ fn a_reload_applies_the_ring_app_tint_to_the_focused_ring() {
     assert_eq!(ring(&mut fixture), [0x96, 0x55, 0x2f, 0xff]);
 }
 
+/// The ring glow applies on a plain reload (and so on a look swap):
+/// reported under its own name, and the gap just past the focused ring
+/// turns from the background toward the ring color on the next frame, and
+/// back on a reload to 0.
+#[test]
+fn a_reload_applies_the_ring_glow_around_the_focused_ring() {
+    const BASE: &str = "[layout]\ngap = 20\n[appearance]\nfocus_ring_width = 4\n\
+        focus_ring_active_color = \"#2f5596\"\nbackground_color = \"#f7f2ea\"\n";
+    let mut fixture = Fixture::with_config(BASE);
+    let first = fixture.reload();
+    assert!(refused(&first).is_empty(), "{first:?}");
+    assert_eq!(fixture.state.appearance.focus_ring_glow, 0.0);
+    fixture.state.world.handle_event(Event::WindowOpened {
+        id: WindowId(1),
+        info: WindowInfo {
+            app_id: "firefox".into(),
+            ..WindowInfo::default()
+        },
+        output: None,
+        focus: true,
+    });
+    fixture.state.apply();
+    let rect = fixture
+        .state
+        .world
+        .arrange()
+        .get(WindowId(1))
+        .expect("the opened window is placed")
+        .rect;
+    // Two pixels past the 4 px ring, left of the window, halfway down.
+    let (x, y) = (rect.x - 4 - 2, rect.y + rect.h / 2);
+    let gap = |fixture: &mut Fixture| {
+        fixture.state.request_render();
+        fixture.state.render();
+        let id = fixture.state.outputs.primary_id().expect("an output");
+        let pixels = fixture
+            .state
+            .backends
+            .get_mut(&id)
+            .expect("a backend")
+            .capture(<[u8]>::to_vec)
+            .expect("a framebuffer readback");
+        crate::compositor::test_support::pixel(&pixels, CANVAS, x, y)
+    };
+    let background = gap(&mut fixture);
+    // BGRA, give or take the renderer's rounding of the clear color.
+    assert!(
+        background
+            .iter()
+            .zip([0xea, 0xf2, 0xf7, 0xff])
+            .all(|(got, want)| got.abs_diff(want) <= 1),
+        "no glow: the plain background, {background:?}"
+    );
+
+    fixture.rewrite(&format!("{BASE}focus_ring_glow = 0.5\n"));
+    fixture.state.needs_render = false;
+    let response = fixture.reload();
+    assert_eq!(
+        applied(&response),
+        [field::RING_GLOW.to_owned()],
+        "the glow applies under its own name: {response:?}"
+    );
+    assert_eq!(fixture.state.appearance.focus_ring_glow, 0.5);
+    assert!(
+        fixture.state.needs_render,
+        "a glow change requests a render"
+    );
+    let lit = gap(&mut fixture);
+    // The ring color is darker and bluer than the background on every
+    // channel but blue: the glow pulls red and green down.
+    assert!(
+        lit[1] < background[1] && lit[2] < background[2],
+        "the gap past the ring is tinted toward the ring: {lit:?} over {background:?}"
+    );
+
+    // A second identical reload is silent; a reload without it restores.
+    let silent = fixture.reload();
+    assert!(applied(&silent).is_empty(), "{silent:?}");
+    fixture.rewrite(BASE);
+    let back = fixture.reload();
+    assert_eq!(applied(&back), [field::RING_GLOW.to_owned()]);
+    assert_eq!(fixture.state.appearance.focus_ring_glow, 0.0);
+    assert_eq!(gap(&mut fixture), background);
+}
+
 mod accessibility;
 mod chrome_fade;
