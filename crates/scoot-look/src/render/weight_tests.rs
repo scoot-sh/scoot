@@ -23,6 +23,7 @@ fn look_with_fonts(extra: &str) -> Result<ResolvedLook, String> {
 fn inputs() -> RenderInputs {
     RenderInputs {
         wallpaper_abs: Some("/cache/wallpaper.png".to_string()),
+        wallpaper_from: None,
         ui_font_file: None,
         bar_popup: true,
         bar_drop_sections: Vec::new(),
