@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "name": "Ink range",
+  "description": "Line art: the outlines of a sky, a sun and five ridges on a flat ground, with the sun filled in the look's accent.",
+  "seed": 21,
+  "grain": 0.03,
+  "horizon": 0.7,
+  "layers": [
+    {
+      "type": "sky"
+    },
+    {
+      "type": "sun",
+      "x": "focus",
+      "y": {
+        "at": "horizon",
+        "d": -0.2
+      },
+      "r": 90,
+      "halo": 0
+    },
+    {
+      "type": "ridges",
+      "count": 5,
+      "top": {
+        "at": "horizon",
+        "d": -0.06
+      },
+      "bottom": 1.02,
+      "amp": 120,
+      "roughness": 0.5,
+      "mist": 0,
+      "peakAt": "focus",
+      "peakHeight": 60
+    },
+    {
+      "type": "outline",
+      "line": "ink",
+      "ground": {
+        "mix": [
+          "bg",
+          "accent"
+        ],
+        "t": 0.06
+      },
+      "weight": 2.5,
+      "threshold": 0.03,
+      "opacity": 0.9
+    },
+    {
+      "type": "emblem",
+      "kind": "sun",
+      "x": "focus",
+      "y": {
+        "at": "horizon",
+        "d": -0.2
+      },
+      "size": 72,
+      "body": "accent",
+      "detail": "none",
+      "highlight": "none"
+    }
+  ]
+}

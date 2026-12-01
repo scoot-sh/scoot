@@ -32,7 +32,7 @@ describe("GL layer params", () => {
   it("refuse raw GLSL, unknown programs and hex colors with the reason", () => {
     const bad: [unknown, string][] = [
       [{ type: "shader", glsl: "void main(){}" }, "layers[0].glsl: unknown param for shader"],
-      [{ type: "shader", program: "plasma" }, "layers[0].program: must be one of warp, contours, caustics, mesh"],
+      [{ type: "shader", program: "plasma" }, "layers[0].program: must be one of warp, contours, mesh"],
       [{ type: "shader", colors: ["#ff0000", "accent"] }, "layers[0].colors: must be a role"],
       [{ type: "shader", colors: ["accent"] }, "layers[0].colors: must be 2 to 5 colors"],
       [{ type: "shader", octaves: 7 }, "layers[0].octaves: must be 1 to 6"],

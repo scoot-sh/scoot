@@ -23,7 +23,7 @@ neighbour's ink, with no clearance. With a small `item-gap` and a large
 `padding`, the natural extent alone can pass the neighbour's ink, for
 every shape.
 
-#1021 fixed the case a shipped look hit (afterglow, hearth and linen's
+#1021 fixes the case a shipped look hits (afterglow, hearth and linen's
 `pill` shape at padding 14) by setting `workspaces.item-gap = 4` in those
 looks, not by changing the geometry. Its report says no shipped look hits
 the circle or square case. `square` is the module's default shape, so a
