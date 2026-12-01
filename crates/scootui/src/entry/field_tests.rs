@@ -7,7 +7,7 @@ use ab_glyph::{FontArc, FontVec};
 use scootbg_mem::count_allocations;
 
 use super::field::{
-    FieldGeometry, FieldPainter, FieldStyle, FieldView, PasswordFieldState, chip_label,
+    FieldGeometry, FieldPainter, FieldStyle, FieldView, MaskState, PasswordFieldState, chip_label,
     shake_offset, spinner_turn,
 };
 use super::password::PasswordEntry;
@@ -356,10 +356,13 @@ fn an_overflowing_mask_keeps_the_newest_and_fades_the_oldest() {
     // The newest dot ends at the dots' right edge.
     let last = X + g.right - DOT;
     assert_eq!(at(&px, last + DOT / 2, cy), rgb(s.foreground));
-    // The leading dot is faded: well short of full ink.
-    let first = X + g.right - DOT - (g.fit + 1) * DOT_STEP;
-    let lead = toward(at(&px, first + DOT / 2, cy), BACKDROP, s.foreground);
-    assert!(lead < 0.6, "{lead}");
+    // 22 dots shown (one more would start left of the field): the first
+    // at 12 sits before the lead and is gone; the second, at 26, is
+    // part-way through the 24 px fade; the fourth, at 54, is whole.
+    let ink = |x: u32| toward(at(&px, X + x + DOT / 2, cy), BACKDROP, s.foreground);
+    assert!(ink(12) < 0.3, "{}", ink(12));
+    assert!(ink(26) > 0.2 && ink(26) < 0.8, "{}", ink(26));
+    assert_eq!(at(&px, X + 54 + DOT / 2, cy), rgb(s.foreground));
 }
 
 #[test]
@@ -381,6 +384,23 @@ fn caps_lock_draws_its_mark_in_the_slot_only_while_focused() {
         height: 3,
     };
     assert!(strongest(&px, tip, base, s.foreground) > 0.5);
+    // Checking keeps ⇪ until the spinner takes the slot (as the lab and
+    // reduced motion do).
+    v.state = PasswordFieldState::Checking;
+    let waiting = render(s, 2, &v);
+    assert!(strongest(&waiting, slot, base, s.foreground) > 0.8);
+    v.elapsed_ms = BUSY_DELAY_MS;
+    let spinning = render(s, 2, &v);
+    assert!(strongest(&spinning, slot, base, s.accent) > 0.9);
+    v.reduced_motion = true;
+    let reduced = render(s, 2, &v);
+    let still = Rect {
+        y: slot.y + 4,
+        ..slot
+    };
+    assert!(strongest(&reduced, still, base, s.foreground) > 0.8);
+    v = view(PasswordFieldState::Typing);
+    v.caps_lock = true;
     // Unfocused: no mark.
     v.focused = false;
     let px = render(s, 2, &v);
@@ -461,33 +481,199 @@ fn assert_covered(a: &[u8], b: &[u8], damage: Rect, what: &str) {
     assert!(any, "{what}: nothing changed");
 }
 
-#[test]
-fn a_keystroke_repaints_only_its_dot_and_the_caret() {
-    let s = afterglow();
-    let g = FieldGeometry::new(1.0, false, false);
-    let mut v = view(PasswordFieldState::Typing);
-    for (before, after, reduced) in [
-        (3, 4, false),
-        (4, 3, false),
-        (1, 2, false),
-        (20, 21, false),
-        (0, 1, false),
-        (21, 22, false),
-        (1, 0, false),
-        (3, 4, true),
-        (0, 1, true),
-    ] {
-        // Under reduced motion the field does not lift.
-        v.reduced_motion = reduced;
-        let a = render(s, before, &v);
-        let b = render(s, after, &v);
-        let damage = g.keystroke_damage(X, Y, before, after);
-        assert_covered(&a, &b, damage, &format!("{before} → {after}"));
-        if before.min(after) > 0 && before.max(after) <= 21 {
-            assert!(damage.width <= DOT + 10, "{damage:?}");
+/// Paints `view` over `entry` at `scale` into a fresh backdrop-washed
+/// canvas of `W x H` scaled, the field at `(X, Y)` scaled.
+fn render_at(
+    style: FieldStyle,
+    scale: f32,
+    entry: &PasswordEntry<&mut [u8]>,
+    view: &FieldView<'_>,
+) -> (Vec<u8>, u32, u32) {
+    let painter = FieldPainter::new(style, scale);
+    let (w, h) = ((W as f32 * scale) as u32, (H as f32 * scale) as u32);
+    let mut pixels = vec![0u8; (w * h * 4) as usize];
+    {
+        let mut canvas = Canvas::new(&mut pixels, w, h).unwrap();
+        canvas.fill_rect(Span { x: 0, width: w }, 0, h, BACKDROP);
+        let (x, y) = ((X as f32 * scale) as u32, (Y as f32 * scale) as u32);
+        painter.paint(&mut canvas, &mut text(), entry, view, x, y);
+    }
+    (pixels, w, h)
+}
+
+/// Every pixel that differs between two `w`-wide renders lies inside
+/// `damage`; returns how many differ.
+fn outside(a: &[u8], b: &[u8], w: u32, damage: Rect) -> (usize, usize) {
+    let (mut changed, mut out) = (0, 0);
+    for (i, (pa, pb)) in a.chunks(4).zip(b.chunks(4)).enumerate() {
+        if pa != pb {
+            changed += 1;
+            let (x, y) = (i as u32 % w, i as u32 / w);
+            let inside = x >= damage.x
+                && x < damage.x + damage.width
+                && y >= damage.y
+                && y < damage.y + damage.height;
+            out += usize::from(!inside);
         }
     }
-    assert_eq!(g.keystroke_damage(X, Y, 5, 5).width, 0);
+    (changed, out)
+}
+
+type Edit = fn(&mut PasswordEntry<&mut [u8]>);
+
+/// `(name, setup, select, edit)`: the entry is `setup` typed (then
+/// selected whole when `select`), then `edit` applied.
+const EDITS: &[(&str, &str, bool, Edit)] = &[
+    ("type", "abc", false, |e| {
+        e.insert_text("d");
+    }),
+    ("erase", "abcd", false, |e| e.backspace()),
+    ("type at the fit", "aaaaaaaaaaaaaaaaaaaa", false, |e| {
+        e.insert_text("b");
+    }),
+    ("first key", "", false, |e| {
+        e.insert_text("a");
+    }),
+    ("last erase", "a", false, |e| e.backspace()),
+    ("scroll", "aaaaaaaaaaaaaaaaaaaaa", false, |e| {
+        e.insert_text("b");
+    }),
+    ("left", "abcde", false, |e| e.move_left()),
+    ("home", "abcde", false, |e| e.move_home()),
+    ("type after home", "abcde", false, |e| {
+        e.move_home();
+        e.insert_text("z");
+    }),
+    ("type mid-text", "abcde", false, |e| {
+        e.move_left();
+        e.move_left();
+        e.insert_text("z");
+    }),
+    ("erase mid-text", "abcde", false, |e| {
+        e.move_left();
+        e.backspace();
+    }),
+    ("paste 2 to 8", "ab", false, |e| {
+        e.insert_text("cdefgh");
+    }),
+    ("ctrl+u mid-text", "abcdefg", false, |e| {
+        e.move_left();
+        e.move_left();
+        e.delete_to_start();
+    }),
+    ("select-all", "abcde", false, |e| e.select_all()),
+    ("select-all and type 5 to 1", "abcde", true, |e| {
+        e.insert_text("z");
+    }),
+    ("select-all and type 1 to 1", "a", true, |e| {
+        e.insert_text("z");
+    }),
+    ("select-all and erase", "abc", true, |e| e.backspace()),
+];
+
+#[test]
+fn an_edit_repaints_within_its_damage_at_every_scale() {
+    let s = afterglow();
+    for scale in [1.0f32, 1.25, 1.5, 2.0, 2.25, 3.0] {
+        let g = FieldGeometry::new(scale, false, false);
+        for reduced in [false, true] {
+            let mut v = view(PasswordFieldState::Typing);
+            v.reduced_motion = reduced;
+            for (name, setup, select, edit) in EDITS {
+                let mut backing_a = [0u8; 256];
+                let mut a = PasswordEntry::new(&mut backing_a[..]);
+                a.insert_text(setup);
+                let mut backing_b = [0u8; 256];
+                let mut b = PasswordEntry::new(&mut backing_b[..]);
+                b.insert_text(setup);
+                if *select {
+                    a.select_all();
+                    b.select_all();
+                }
+                edit(&mut b);
+                let (before, after) = (MaskState::of(&a), MaskState::of(&b));
+                let (pa, w, _) = render_at(s, scale, &a, &v);
+                let (pb, _, _) = render_at(s, scale, &b, &v);
+                let (x, y) = ((X as f32 * scale) as u32, (Y as f32 * scale) as u32);
+                let damage = g.keystroke_damage(x, y, before, after);
+                let (changed, out) = outside(&pa, &pb, w, damage);
+                assert!(changed > 0, "{name} at {scale}: nothing changed");
+                assert_eq!(
+                    out, 0,
+                    "{name} at {scale}x (reduced {reduced}): {out} of {changed} changed px outside {damage:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_single_key_damages_only_its_dot_and_the_caret() {
+    let g = FieldGeometry::new(1.0, false, false);
+    let state = |chars, caret| MaskState {
+        chars,
+        caret,
+        selected: false,
+    };
+    // Typing at the end: the new dot and the caret, under 30 px.
+    let d = g.keystroke_damage(X, Y, state(3, 3), state(4, 4));
+    assert!(d.width <= DOT + 12, "{d:?}");
+    // The caret moving one step: its two places.
+    let d = g.keystroke_damage(X, Y, state(5, 5), state(5, 4));
+    assert!(d.width <= DOT_STEP + 8, "{d:?}");
+    // Nothing changed: nothing to repaint.
+    assert_eq!(g.keystroke_damage(X, Y, state(5, 5), state(5, 5)).width, 0);
+    // A paste, a selection: the field's interior.
+    let interior = g.keystroke_damage(X, Y, state(2, 2), state(8, 8));
+    assert_eq!(interior.width, FIELD_WIDTH);
+    let sel = MaskState {
+        selected: true,
+        ..state(5, 5)
+    };
+    assert_eq!(
+        g.keystroke_damage(X, Y, state(5, 5), sel).width,
+        FIELD_WIDTH
+    );
+}
+
+#[test]
+fn the_caret_sits_where_the_entrys_caret_is() {
+    let s = afterglow();
+    let v = view(PasswordFieldState::Typing);
+    let cy = LIFTED_CY;
+    let mut backing = [0u8; 64];
+    let mut entry = PasswordEntry::new(&mut backing[..]);
+    entry.insert_text("abcde");
+    entry.move_left();
+    entry.move_left();
+    // Three characters before the caret: centered in the 6 px gap between
+    // the third and fourth dots (dot 3 ends at 20 + 2 * 14 + 8 = 56, dot
+    // 4 starts at 62), so columns 58 and 59.
+    let (px, _, _) = render_at(s, 1.0, &entry, &v);
+    let w = W;
+    let at_w = |x: u32| {
+        let i = ((cy * w + X + x) * 4) as usize;
+        color_of([px[i + 2], px[i + 1], px[i]])
+    };
+    assert!(near(rgb(at_w(58)), s.accent, 4), "{:?}", at_w(58));
+    assert!(near(rgb(at_w(59)), s.accent, 4), "{:?}", at_w(59));
+    // Not at the end, where it sits with the caret there.
+    let end = 20 + 4 * DOT_STEP + DOT + 5;
+    assert!(!near(rgb(at_w(end)), s.accent, 40), "{:?}", at_w(end));
+    // Home: 5 px before the first dot.
+    entry.move_home();
+    let (px, _, _) = render_at(s, 1.0, &entry, &v);
+    let i = ((cy * w + X + 15) * 4) as usize;
+    assert!(near([px[i + 2], px[i + 1], px[i]], s.accent, 4));
+    // Overflowed, a caret among the scrolled-off characters clamps to
+    // where it sits in an empty field, at the lead.
+    let mut backing = [0u8; 64];
+    let mut long = PasswordEntry::new(&mut backing[..]);
+    long.insert_text("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    long.move_home();
+    let (px, _, _) = render_at(s, 1.0, &long, &v);
+    let i = ((cy * w + X + 15) * 4) as usize;
+    assert!(near([px[i + 2], px[i + 1], px[i]], s.accent, 4));
 }
 
 #[test]

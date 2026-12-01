@@ -92,8 +92,8 @@ mod round_tests;
 mod tests;
 
 pub use field::{
-    FieldGeometry, FieldPainter, FieldStyle, FieldView, PasswordFieldState, shake_offset,
-    spinner_turn,
+    FieldGeometry, FieldPainter, FieldStyle, FieldView, MaskState, PasswordFieldState,
+    shake_offset, spinner_turn,
 };
 pub use focus::FocusChain;
 pub use line::{

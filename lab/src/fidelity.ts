@@ -414,10 +414,10 @@ export const GAPS = [
     id: "auth-password-field",
     title: "Auth: secure password field",
     description:
-      "scootui's FieldPainter draws the capsule, the rest and active fills, the hairline, the crisp ring (accent, urgent on a failure, dim while checking) with its halo, the contact shadow, circle dots with the overflow fade, the solid caret, the spinner (stepped at 30 fps, static past 10 s), the shake, the lock, failure and ⇪ glyphs and the layout chip, all on the caller's clock. Still lab-only: the tweens between states (the 200 ms reveal and 150 ms return, the 90 ms dot scale-in, ⇪'s 120 ms fade-out; native switches at once), the chip's 600 weight (native uses the regular face), the echoed visible prompt, the prompt label above the field, and the row under it (\"Caps Lock is on\" and the 4 s first-focus layout hint).",
+      "scootui's FieldPainter draws the capsule, the rest and active fills, the hairline, the crisp ring (accent, urgent on a failure, dim while checking) with its halo, the contact shadow, circle dots with the overflow fade, the solid caret at the entry's caret, the spinner (stepped at 30 fps, static past 10 s), the shake, the lock, failure and ⇪ glyphs and the layout chip, all on the caller's clock. Still lab-only: the tweens between states (the 200 ms reveal and 150 ms return, the 90 ms dot scale-in, ⇪'s 120 ms fade-out; native switches at once), the chip's 600 weight (native uses the regular face), the echoed visible prompt, the prompt label above the field, and the row under it (\"Caps Lock is on\" and the 4 s first-focus layout hint).",
     cost: "cheap",
     cheaperPath:
-      "Damage is the field and its shadow (FieldGeometry::state_damage) for a state frame, the dot and caret (keystroke_damage) per key, 20x20 per spinner frame at 30 fps for at most 10 s; nothing while idle (no caret blink).",
+      "Damage is the field's interior per key (FieldGeometry::keystroke_damage: the end dot and the caret's two places for one key, the interior for a paste, Ctrl+U or a selection), and the field with its ring, shadow, lift and shake (state_damage) per state change. Every spinner frame repaints that whole field, ~0.23 ms at 1x and ~0.8 ms at 2x, at 30 fps for at most 10 s; nothing while idle (no caret blink).",
     tokens: [],
     surfaces: ["lock", "greeter"],
     rendered: true,

@@ -279,7 +279,11 @@ impl FieldGeometry {
         if chars <= fit {
             return (chars as u32, self.lead, false);
         }
-        let shown = self.fit + 2;
+        // The newest `fit + 2`, the oldest fading out at the lead; never
+        // one starting left of the field (it would sit wholly in the
+        // fade's transparent part, and `x0` stays unsigned).
+        let room = self.right.saturating_sub(self.dot) / self.step.max(1) + 1;
+        let shown = (self.fit + 2).min(room);
         let x0 = self
             .right
             .saturating_sub(self.dot)
@@ -287,13 +291,28 @@ impl FieldGeometry {
         (shown, x0, true)
     }
 
-    /// The caret's x from the field's left edge, after `chars` dots.
-    fn caret_x(&self, chars: usize) -> u32 {
+    /// The caret's x from the field's left edge, `caret` characters into
+    /// `chars`: 5 px after the last dot at the end (the lab's), centered
+    /// in the gap between two dots mid-text, 5 px before the first at the
+    /// start. Past the fit the caret is clamped to the dots shown, and
+    /// never left of where it sits in an empty field.
+    fn caret_x(&self, chars: usize, caret: usize) -> u32 {
         let (shown, x0, _) = self.dots(chars);
         if shown == 0 {
             return self.lead.saturating_sub(self.px(5));
         }
-        x0 + (shown - 1) * self.step + self.dot + self.px(5)
+        let first = chars.saturating_sub(shown as usize);
+        // At most `shown`, so the narrowing cannot truncate.
+        let at = caret.saturating_sub(first).min(shown as usize) as u32;
+        let x = if at == shown {
+            x0 + (shown - 1) * self.step + self.dot + self.px(5)
+        } else if at == 0 {
+            x0.saturating_sub(self.px(5))
+        } else {
+            let gap = self.step.saturating_sub(self.dot);
+            (x0 + at * self.step).saturating_sub((gap + self.px(CARET)) / 2)
+        };
+        x.max(self.lead.saturating_sub(self.px(5)))
     }
 
     /// How far past the field's box anything it draws reaches, per side
@@ -326,30 +345,51 @@ impl FieldGeometry {
         }
     }
 
-    /// What one keystroke repaints, from `before` to `after` characters,
-    /// for a field (active, lifted or not, and unshaken: typing clears a
-    /// failure, which is a state change) whose resting top-left is `(x, y)`: the dot added
-    /// or removed and the caret's old and new places. The first key, the
-    /// last erase and a mask that scrolls repaint the field's interior.
-    pub fn keystroke_damage(&self, x: u32, y: u32, before: usize, after: usize) -> Rect {
-        let lifted = y.saturating_sub(self.px(REVEAL_LIFT));
-        let fit = self.fit as usize;
+    /// What one edit repaints, from `before` to `after`, for a field
+    /// (active, lifted or not, and unshaken: typing clears a failure,
+    /// which is a state change) whose resting top-left is `(x, y)`.
+    ///
+    /// One character typed or erased, or the caret moved, with no
+    /// selection either side, repaints the dot at the mask's end (the dots
+    /// are identical, so an edit anywhere adds or drops the last one) and
+    /// the caret's old and new places. Anything else (a paste, Ctrl+U, a
+    /// select-all or the edit replacing it, the first key, the last erase,
+    /// a mask that scrolls) repaints the field's interior.
+    pub fn keystroke_damage(&self, x: u32, y: u32, before: MaskState, after: MaskState) -> Rect {
         if before == after {
             return NO_DAMAGE;
         }
-        if before == 0 || after == 0 || before.max(after) > fit {
-            return Rect {
-                x,
-                y: lifted,
-                width: self.width,
-                height: self.height + self.px(REVEAL_LIFT),
-            };
+        let lift = self.px(REVEAL_LIFT);
+        let lifted = y.saturating_sub(lift);
+        let interior = Rect {
+            x,
+            y: lifted,
+            width: self.width,
+            height: self.height + lift,
+        };
+        let (b, a) = (before.chars, after.chars);
+        if before.selected
+            || after.selected
+            || b.abs_diff(a) > 1
+            || b == 0
+            || a == 0
+            || b.max(a) > self.fit as usize
+        {
+            return interior;
         }
-        // Both within the fit: the dots before the changed one stay put.
-        let changed = before.min(after) as u32;
-        let dot_x = self.lead + changed * self.step;
-        let from = dot_x.saturating_sub(self.px(1).max(1));
-        let to = dot_x + self.dot + self.px(5) + self.px(CARET);
+        let (old, new) = (self.caret_x(b, before.caret), self.caret_x(a, after.caret));
+        let caret = self.px(CARET);
+        let mut from = old.min(new);
+        let mut to = old.max(new) + caret;
+        if b != a {
+            // At most the fit, so the narrowing cannot truncate.
+            let dot_x = self.lead + b.min(a) as u32 * self.step;
+            from = from.min(dot_x);
+            to = to.max(dot_x + self.dot);
+        }
+        // A pixel of slack each side for the caret's and the dot's edges.
+        let from = from.saturating_sub(1);
+        let to = to + 1;
         let cy = self.height / 2;
         let half = (self.caret_h.max(self.dot)).div_ceil(2) + 1;
         Rect {
@@ -358,7 +398,29 @@ impl FieldGeometry {
             width: to - from,
             // Down to the unlifted field too: under reduced motion it
             // does not lift.
-            height: half * 2 + self.px(REVEAL_LIFT),
+            height: half * 2 + lift,
+        }
+    }
+}
+
+/// What the mask shows of an entry, for [`FieldGeometry::keystroke_damage`]:
+/// its character count, the caret's character index and select-all. The
+/// mask's own facts, never the secret's bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct MaskState {
+    pub chars: usize,
+    pub caret: usize,
+    pub selected: bool,
+}
+
+impl MaskState {
+    /// The mask `entry` shows now.
+    pub fn of<S: SecretStore>(entry: &PasswordEntry<S>) -> Self {
+        let chars = entry.char_len();
+        Self {
+            chars,
+            caret: entry.caret_chars().min(chars),
+            selected: entry.selected_all() && chars > 0,
         }
     }
 }
@@ -430,8 +492,8 @@ impl FieldPainter {
         {
             return;
         }
-        let chars = entry.char_len();
-        let selected = entry.selected_all() && chars > 0;
+        let mask = MaskState::of(entry);
+        let (chars, selected) = (mask.chars, mask.selected);
         let quiet = view.state.quiet();
         let active = !quiet && (view.state != PasswordFieldState::Idle || chars > 0);
         let ring_on = active
@@ -564,7 +626,7 @@ impl FieldPainter {
         let caret =
             view.focused && !quiet && view.state != PasswordFieldState::Checking && !selected;
         if caret {
-            let cx = fx + g.caret_x(chars);
+            let cx = fx + g.caret_x(chars, mask.caret);
             let top = (cy - i64::from(g.caret_h / 2)).max(0) as u32;
             canvas.fill_rounded_gradient(
                 Rect {
@@ -584,23 +646,24 @@ impl FieldPainter {
         let mut slot_right = fx + g.width - g.trail;
         let glyph_top = cy - i64::from(g.slot / 2);
         let glyph = |at: u32| i64::from(at.saturating_sub(g.slot));
+        // The spinner, once its delay is over; until then (and under
+        // reduced motion) the slot falls through to ⇪, as the lab's does.
+        let spinner = match view.state {
+            PasswordFieldState::Checking if !view.reduced_motion => spinner_turn(view.elapsed_ms),
+            _ => None,
+        };
         let mut drew = true;
         match view.state {
-            PasswordFieldState::Checking if !view.reduced_motion => {
-                match spinner_turn(view.elapsed_ms) {
-                    Some(turn) => draw_arc(
-                        canvas,
-                        glyph(slot_right),
-                        glyph_top,
-                        g.slot,
-                        g.px(SPINNER_STROKE),
-                        SPINNER_ARC_DEG,
-                        turn,
-                        s.accent,
-                    ),
-                    None => drew = false,
-                }
-            }
+            _ if spinner.is_some() => draw_arc(
+                canvas,
+                glyph(slot_right),
+                glyph_top,
+                g.slot,
+                g.px(SPINNER_STROKE),
+                SPINNER_ARC_DEG,
+                spinner.unwrap_or(0.0),
+                s.accent,
+            ),
             PasswordFieldState::Failed => draw_glyph(
                 canvas,
                 Glyph::Alert,
