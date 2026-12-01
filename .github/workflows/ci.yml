@@ -345,10 +345,14 @@ jobs:
           # parent is not the base: diff against the group's base instead.
           MQ_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
-          if [ "$EVENT" = merge_group ] && [ -n "$MQ_BASE" ] && git fetch --no-tags --depth=1 origin "$MQ_BASE"; then
-            base=$MQ_BASE
-          else
+          # An empty base skips the diff, so everything runs: a failed fetch in
+          # the queue must never fall back to HEAD^1, which there is only the
+          # group's last PR and would skip the jobs an earlier PR needs.
+          base=
+          if [ "$EVENT" = pull_request ]; then
             base=HEAD^1
+          elif [ "$EVENT" = merge_group ] && [ -n "$MQ_BASE" ] && git fetch --no-tags --depth=1 origin "$MQ_BASE"; then
+            base=$MQ_BASE
           fi
           scoot=true
           macos=true
@@ -364,7 +368,7 @@ jobs:
           session=true
           lab=true
           lab_gl=true
-          if { [ "$EVENT" = pull_request ] || [ "$EVENT" = merge_group ]; } && changed=$(git diff --name-only --no-renames "$base" HEAD) && [ -n "$changed" ]; then
+          if [ -n "$base" ] && changed=$(git diff --name-only --no-renames "$base" HEAD) && [ -n "$changed" ]; then
             printf 'Changed:\n%s\n' "$changed"
             scoot=false
             macos=false
@@ -2891,9 +2895,11 @@ jobs:
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
   # The one required check for the merge queue (and for PRs, if a ruleset
-  # asks). Path filters skip whole jobs, and a skipped job cannot be a
-  # required check, so this job always runs and passes only when no job it
-  # needs failed or was cancelled. Skipped is fine. Add every new job here.
+  # asks). Requiring each job by name is brittle (two dozen names to keep in
+  # step), so this always-run job stands in for them all: it passes only when
+  # no job it needs failed or was cancelled. Skipped is fine. `always()`, not
+  # `!cancelled()`: a skipped ci-ok would count as passing. Add every new job
+  # to its `needs`.
   ci-ok:
     name: ci-ok
     if: always()
