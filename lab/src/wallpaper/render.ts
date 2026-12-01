@@ -2,12 +2,13 @@
 // Pure: the lab calls it client-side (instant, re-themes live), the Node
 // rasterizer calls it to write the WebP scoot loads.
 
-import { PRIMITIVE_BY_TYPE, type Env, type Pos } from "./catalog.ts"
+import { PRIMITIVE_BY_TYPE, type Env } from "./catalog.ts"
+import { openPoint, resolvePos } from "./anchors.ts"
+import { subjectHalf, subjectPoint } from "./keepclear.ts"
 import { resolveColor, type ColorRef, type WallPalette } from "./palette.ts"
 import type { SceneComposition, SceneSpec } from "./spec.ts"
 import { document, makeCtx, type Composition, type Pt } from "./svg.ts"
 import type { GlJob, GlSource } from "./gl/jobs.ts"
-import { EMBLEM_BOX, type Emblem } from "./emblems.ts"
 
 /** Design-space width; height follows the output's aspect. */
 export const DESIGN_W = 1920
@@ -46,6 +47,7 @@ export function composition(g: DesktopGeometry, horizon = 0.72, side: SceneCompo
   const x0 = span.x0 * k
   const x1 = Math.max(x0 + 1, span.x1 * k)
   const hz = H * horizon
+  const free = openPoint(g)
   return {
     W: DESIGN_W,
     H,
@@ -53,6 +55,7 @@ export function composition(g: DesktopGeometry, horizon = 0.72, side: SceneCompo
     open: { x0, x1 },
     focus: { x: (x0 + x1) / 2, y: Math.max(barBottom + 120, hz - H * 0.2) },
     horizon: hz,
+    free: { x: free.x * k, y: free.y * k },
   }
 }
 
@@ -117,14 +120,9 @@ export function renderSpec(
   let bitmapChars = 0
   try {
     const color = (v: unknown) => resolveColor(palette, v as ColorRef)
-    const pos = (v: unknown, axis: "x" | "y"): number => {
-      const anchor = (a: string) => (a === "focus" ? (axis === "x" ? comp.focus.x : comp.focus.y) : a === "horizon" ? (axis === "x" ? comp.W / 2 : comp.horizon) : axis === "x" ? comp.W / 2 : comp.barBottom)
-      const span = axis === "x" ? comp.W : comp.H
-      const p = v as Pos
-      if (typeof p === "number") return p * span
-      if (typeof p === "string") return anchor(p)
-      return anchor(p.at) + p.d * span
-    }
+    // Where the scene's subject sits, for a mirrored (counterweight) position.
+    const subject = subjectPoint(spec, comp)
+    const pos = (v: unknown, axis: "x" | "y"): number => resolvePos(v, axis, comp, subject)
     const started = now()
     // Markup so far (layers and defs), kept as a running count so the
     // guard never joins strings to measure them.
@@ -237,19 +235,6 @@ function subjectY(layer: Record<string, unknown>, e: Env, lines: Pt[][]): number
     return e.y(layer.y)
   }
   return e.y(layer.y)
-}
-
-/** Half the width of a subject's body, design px (halos and glows left out). */
-function subjectHalf(layer: Record<string, unknown>): number {
-  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0)
-  if (layer.type === "sun" || layer.type === "crescent") return n(layer.r)
-  if (layer.type === "peak") return n(layer.width) / 2
-  if (layer.type === "spires") return n(layer.spread) / 2 + n(layer.width) / 2
-  // A cabin, pagoda or house is 60 to 70 px wide at size 1.
-  if (layer.type === "building") return 32 * n(layer.size)
-  // An emblem's body: its half-width (a planet's ring left out).
-  if (layer.type === "emblem") return n(layer.size) * (layer.kind === "planet" ? 1 : (EMBLEM_BOX[layer.kind as Emblem]?.half ?? 1))
-  return 0
 }
 
 /** An SVG string as a data URL (for <img> and CSS backgrounds). */

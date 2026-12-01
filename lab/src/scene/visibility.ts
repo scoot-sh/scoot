@@ -4,7 +4,7 @@
 // columns), so a critique can say which of them hide a scene's subject.
 // Pure: the critique (design.ts) feeds it the theme's bar and the strip.
 
-import { columnOffsets, columnWidth, distribute, usableArea, type Rect } from "./layout"
+import { columnOffsets, columnWidth, distribute, usableArea, type Rect } from "./layout.ts"
 
 /** What covers an output point: "off-screen", "bar", "window", ..., or null when the wallpaper shows. */
 export type Cover = (x: number, y: number) => string | null
