@@ -18,7 +18,7 @@ The lab's only architecture is `building` (`pagoda`, `cabin`, `house`). No layer
 
 SVG primitives in `lab/src/wallpaper/`, one PR each, in rank order:
 
-1. A shared lit-window helper (palette-role light colors, per-building density, a `clusters` param for whole lit floors, one path per color), with `skyline`.
+1. A shared lit-window helper (palette-role light colors, per-building density, a `clusters` param for whole lit floors, one path per color), with `skyline`. The city is the headline: `skyline` ships as a look wallpaper, a full city (depth bands, a landmark tower at the subject third, rooftops, water reflections), and gains bridges and rooftops as items 3 and 4 land.
 2. `town` (coastal, snow, hill), with a lighthouse beam that `water` reflects.
 3. `bridge` (suspension, arch, viaduct).
 4. `rooftop` (foreground roofs, a water tower, string bulbs).
@@ -30,6 +30,6 @@ Each has a schema, validator rules, a cost-model entry and agent tools; is deter
 
 ## Not in this ticket
 
-- `city3d`, held by maintainer decision (`wallpaper-city3d`).
+- `city3d`, the 3D city on the scene3d layer (`wallpaper-city3d`).
 - `trainwindow`: its window frame competes with the real windows on the desktop, so it suits a lock screen at most. Not planned.
 - Any GL layer: 3D needs go to `scene3d` (`wallpaper-art-components`).
