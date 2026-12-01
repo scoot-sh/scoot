@@ -120,11 +120,11 @@ jobs:
       # release-plz/action configures it.
       - name: Configure git user from the token
         if: steps.gate.outputs.run == 'true'
-        uses: release-plz/git-config@59144859caf016f8b817a2ac9b051578729173c4
+        uses: release-plz/git-config@59144859caf016f8b817a2ac9b051578729173c4 # v0.1.2, the pin release-plz/action v0.5.142 uses
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # Outputs as release-plz/action set them: `releases` (JSON array) and
+      # Outputs as release-plz/action set them (less its unused `prs`): `releases` (JSON array) and
       # `releases_created`.
       - name: release-plz release
         id: release-plz
@@ -210,11 +210,11 @@ jobs:
       # release-plz/action configures it.
       - name: Configure git user from the token
         if: steps.gate.outputs.run == 'true'
-        uses: release-plz/git-config@59144859caf016f8b817a2ac9b051578729173c4
+        uses: release-plz/git-config@59144859caf016f8b817a2ac9b051578729173c4 # v0.1.2, the pin release-plz/action v0.5.142 uses
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # Outputs as release-plz/action set them: `pr` (the first PR's JSON,
+      # Outputs as release-plz/action set them (less its unused `prs`): `pr` (the first PR's JSON,
       # `{}` when none) and `prs_created`.
       - name: release-plz release-pr
         id: release-plz
