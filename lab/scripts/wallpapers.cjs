@@ -19,9 +19,10 @@
 // --sizes   also render 1080p and 4K WebPs into DIR and print every size.
 //
 // --max-ms N  kill the browser and fail when one job (a scene at one size)
-//           takes longer than N ms (default 60000).
+//           takes longer than N ms (default: bake.cjs MAX_MS).
 // --max-mb N  refuse a scene whose buffers at a size are estimated over N MB
-//           (default 1024: every valid scene passes up to 4K).
+//           (default: bake.cjs MAX_MB, which every valid scene passes up to
+//           4K). Any other --max-* flag is refused with both defaults.
 //
 // --scenes DIR  instead bake every library scene (src/scenes/*.scene.json) under
 //           each look in --looks (default afterglow,linen) to DIR/<scene>-<look>.webp

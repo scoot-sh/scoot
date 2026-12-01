@@ -19,6 +19,7 @@ import { derivePalette } from "../src/wallpaper/palette"
 import { defaultGeometry, renderSpec } from "../src/wallpaper/render"
 import { LIMITS, validateSpec } from "../src/wallpaper/spec"
 import { registerFixtureStages } from "./chain/fixture-stages"
+import { SHIPPED_STAGES } from "../src/wallpaper/chain/stages/index"
 
 type Json = Record<string, unknown>
 const require = createRequire(import.meta.url)
@@ -199,16 +200,21 @@ describe("the bake's bounds", () => {
     // setTimeout fires at once past 2^31 - 1 ms: refused, not a kill in 1 ms.
     expect(bake.bakeLimits(["--max-ms", String(2 ** 31 - 1)]).maxMs).toBe(2 ** 31 - 1)
     expect(() => bake.bakeLimits(["--max-ms", String(2 ** 31)])).toThrow(/at most 2147483647/)
-    expect(() => bake.bakeLimits(["--max-gb", "1"])).toThrow(/not a bake flag/)
+    // The refusal prints the defaults from the constants, so no usage text can drift from them.
+    expect(() => bake.bakeLimits(["--max-gb", "1"])).toThrow(`--max-gb: not a bake flag (--max-ms N, default ${bake.MAX_MS}; --max-mb N, default ${bake.MAX_MB})`)
   })
   it("estimate a job's buffers: three frames, and per GL layer its MSAA samples plus three", () => {
     const frame = 2560 * 1440 * 4
     expect(bake.estimateBytes(2560, 1440, [])).toBe(3 * frame)
     expect(bake.estimateBytes(2560, 1440, [{ w: 2560, h: 1440 }])).toBe(3 * frame + 7 * frame)
     expect(bake.estimateBytes(2560, 1440, [{ w: 2560, h: 1440 }], 8)).toBe(3 * frame + 11 * frame)
-    // A style chain: its getImageData copy, its input texture and its targets' peak; the G-buffer four frames more.
-    expect(bake.estimateBytes(2560, 1440, [], 4, { targetPixels: 2560 * 1440, gbuffer: false })).toBe(3 * frame + 3 * frame)
-    expect(bake.estimateBytes(2560, 1440, [], 4, { targetPixels: 2560 * 1440, gbuffer: true })).toBe(3 * frame + 7 * frame)
+    // A style chain: four frames (its getImageData copy, its input texture, the upload's and the readback's) and its targets; the G-buffer four frames more.
+    expect(bake.estimateBytes(2560, 1440, [], 4, { targetPixels: 2560 * 1440, gbuffer: false })).toBe(3 * frame + 5 * frame)
+    expect(bake.estimateBytes(2560, 1440, [], 4, { targetPixels: 2560 * 1440, gbuffer: true })).toBe(3 * frame + 9 * frame)
+    // Calibrated against the browser's resident memory at 4K (bake.cjs): a one-target chain measured 176 MB, a scoped one about 315.
+    const mb = (gbuffer: boolean) => (bake.estimateBytes(3840, 2160, [], 4, { targetPixels: 3840 * 2160, gbuffer }) - bake.estimateBytes(3840, 2160, [])) / 1e6
+    expect(mb(false)).toBeGreaterThan(176 * 0.9)
+    expect(mb(true)).toBeGreaterThan(315 * 0.9)
   })
   it("count a chain's targets at their peak, each at its pass's scale", async () => {
     const job = (stages: unknown[]) => renderSpec(validateSpec(JSON.stringify({ version: 1, grain: 0, layers: [{ type: "sky" }], style: stages })).spec!, derivePalette({ background: "#101418", foreground: "#e8e4dc", accent: "#d08040", polarity: "dark" } as never), defaultGeometry(1920, 1080), { w: 1920, h: 1080 }).style
@@ -222,8 +228,17 @@ describe("the bake's bounds", () => {
   it("pass every valid scene up to 4K under the default budget, and refuse the most a scene can hold at 8K", async () => {
     const gl = (w: number, h: number) => Array.from({ length: LIMITS.gl }, () => ({ w, h }))
     expect(bake.estimateBytes(3840, 2160, gl(3840, 2160)) / 1e6).toBeLessThan(bake.MAX_MB)
-    // Plus a scoped point-wise chain (it reads the G-buffer): valid beside three full-size grooves layers.
+    // Plus a scoped chain (it reads the G-buffer; every shipped stage is point-wise, so one pass, one target): valid beside three full-size grooves layers.
     expect(bake.estimateBytes(3840, 2160, gl(3840, 2160), bake.MSAA_SAMPLES, { targetPixels: 3840 * 2160, gbuffer: true }) / 1e6).toBeLessThan(bake.MAX_MB)
+    // That chain is the most a valid one holds: every shipped stage is point-wise (one pass, one target), and quantize, the
+    // only one, may appear once (a second print stage is refused). A convolution stage shipping changes this.
+    expect(SHIPPED_STAGES.every((d) => d.kind === "point")).toBe(true)
+    const longest = SHIPPED_STAGES.map((d) => ({ ...d.example, layers: [0] }))
+    const styled = validateSpec(JSON.stringify({ version: 1, grain: 0, layers: [{ type: "sky" }], style: longest }))
+    expect(styled.errors).toEqual([])
+    const palette0 = derivePalette({ background: "#101418", foreground: "#e8e4dc", accent: "#d08040", polarity: "dark" } as never)
+    const job = renderSpec(styled.spec!, palette0, defaultGeometry(1920, 1080), { w: 3840, h: 2160 }).style
+    expect(await bake.chainBuffers(job, 3840, 2160)).toEqual({ targetPixels: 3840 * 2160, gbuffer: true })
     expect(bake.estimateBytes(7680, 4320, gl(7680, 4320)) / 1e6).toBeGreaterThan(bake.MAX_MB)
     // And the shipped ones, as they are.
     const scenes = readdirSync(SCENES).map((f) => join(SCENES, f))

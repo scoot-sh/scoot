@@ -215,13 +215,18 @@ const MAX_MS = 60_000
 /**
  * The default buffer budget per job, in MB (10^6 bytes). The largest a valid
  * spec can reach at 4K (three full-size GL layers, the LIMITS.gl cap, about
- * 796 MB, plus a point-wise style chain that reads the G-buffer, about
- * 232 MB more: 1028 MB by estimateBytes) is under it, so every scene passes
- * at every size up to 4K and an 8K GL bake is refused.
+ * 796 MB, plus a style chain that reads the G-buffer, about 299 MB more:
+ * 1095 MB by estimateBytes; every shipped stage is point-wise, so a chain
+ * draws one pass into one target) is under it, so every scene passes at
+ * every size up to 4K and an 8K GL bake is refused.
  */
 const MAX_MB = 1280
 /** The samples of the GL canvas's multisampled buffer (antialias: true; Chromium takes 4). */
 const MSAA_SAMPLES = 4
+/** The output-size frames a style chain holds besides its targets (estimateBytes). */
+const CHAIN_FRAMES = 4
+/** The output-size frames reading the G-buffer adds (estimateBytes). */
+const GBUFFER_FRAMES = 4
 
 /** The longest timer setTimeout keeps (2^31 - 1 ms); a longer one fires at once. */
 const TIMER_MAX_MS = 2 ** 31 - 1
@@ -242,7 +247,7 @@ function bakeLimits(args) {
     const eq = args[i].indexOf("=")
     const flag = eq < 0 ? args[i] : args[i].slice(0, eq)
     const key = flag === "--max-ms" ? "maxMs" : flag === "--max-mb" ? "maxMb" : null
-    if (!key) throw new Error(`${flag}: not a bake flag (--max-ms, --max-mb)`)
+    if (!key) throw new Error(`${flag}: not a bake flag (--max-ms N, default ${MAX_MS}; --max-mb N, default ${MAX_MB})`)
     const raw = eq < 0 ? args[++i] : args[i].slice(eq + 1)
     const v = raw === undefined || raw === "" ? NaN : Number(raw)
     if (!Number.isFinite(v) || v <= 0) throw new Error(`${flag} takes a positive number, not ${raw || "nothing"}`)
@@ -268,17 +273,30 @@ function bakeLimits(args) {
  * buffer. MAX_MB leaves headroom over the three-layer 4K worst case either way.
  *
  * `chain` (chainBuffers, or null for a scene without a style chain) adds
- * what the chain holds while it runs: its getImageData copy, its input
- * texture and its targets at their peak (`targetPixels`); and, when it
- * reads the G-buffer, the decoded ID image, the canvas it is drawn into,
- * that canvas's getImageData copy and the G-buffer texture.
+ * what the chain holds while it runs: CHAIN_FRAMES output-size frames (its
+ * getImageData copy, its input texture, and two more the browser holds for
+ * the upload and the readback), every target the runner makes
+ * (`targetPixels`); and, when it reads the G-buffer, GBUFFER_FRAMES more
+ * (the decoded ID image, the canvas it is drawn into, that canvas's
+ * getImageData copy and the G-buffer texture). This term errs low, by a
+ * third to half a frame on one run: measured at 4K (scripts/style-check.cjs
+ * and gbuffer-check.cjs, the browser's resident memory over one run) a
+ * one-target chain adds 176 MB against 166 estimated, each further target
+ * 32 MB against 33, and the G-buffer about 138 MB (105 measured with the ID
+ * image already decoded, plus that image's frame) against 133. Repeated
+ * runs in one page grow past it until the garbage collector catches up (ten
+ * 4K runs: +264 MB plain, +457 MB with the G-buffer). Not counted either:
+ * the targets an earlier job left in the runner's pool at another size,
+ * freed when this job's run ends; that job passed this budget at its own
+ * size, and its targets are at most this term's at that size.
  */
 function estimateBytes(w, h, glJobs, samples = MSAA_SAMPLES, chain = null) {
   let bytes = w * h * 4 * 3
   for (const j of glJobs) bytes += j.w * j.h * 4 * (samples + 3)
-  if (chain) bytes += (w * h * (2 + (chain.gbuffer ? 4 : 0)) + chain.targetPixels) * 4
+  if (chain) bytes += (w * h * (CHAIN_FRAMES + (chain.gbuffer ? GBUFFER_FRAMES : 0)) + chain.targetPixels) * 4
   return bytes
 }
+
 
 /** What a render's style job (`r.style`, or null) holds at w x h, for estimateBytes: its targets' peak pixels and whether it reads the G-buffer. */
 async function chainBuffers(job, w, h) {

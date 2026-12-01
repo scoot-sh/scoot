@@ -40,7 +40,8 @@ export function styleSchema(paramSchema: (def: ParamDef) => object): object {
     type: "array",
     maxItems: STYLE_LIMITS.styles,
     description: SUMMARY,
-    // No stage ships yet: an empty chain is all that validates.
+    // One branch per registered stage (quantize ships, so there is always one;
+    // an empty oneOf is not valid JSON Schema, hence `false`: only [] validates).
     items: stages.length
       ? {
           oneOf: stages.map((s) => ({

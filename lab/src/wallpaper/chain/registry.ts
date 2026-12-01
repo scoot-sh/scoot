@@ -15,6 +15,15 @@ import { CLASS_NAMES, type StageClass, type StageContext, type StageDef } from "
 export const SHARED_KEYS = ["type", "note", "mix", "quiet", "region", "layers", "exceptLayers"] as const
 /** Names no stage may declare as its own param. */
 const RESERVED = new Set<string>([...SHARED_KEYS, "seed", "__proto__", "constructor", "prototype"])
+/**
+ * The names (after the stage's prefix) a pass declares for the stage itself
+ * (plan.ts: slotUniforms' mix, quiet, region and seed, a scoped stage's
+ * scope; a convolution pass's samplers src, in and p0, p1, ...). A stage's
+ * own `$` name, table or uniform taking one would be declared twice in the
+ * pass and fail to compile, so the registry refuses it.
+ */
+const PASS_NAMES = new Set<string>(["mix", "quiet", "region", "seed", "scope", "src", "in"])
+const passName = (n: string) => PASS_NAMES.has(n) || /^p[0-9]+$/.test(n)
 const NAME = /^[a-z][a-zA-Z0-9]{0,23}$/
 
 const stages = new Map<string, StageDef>()
@@ -43,8 +52,10 @@ export const className = (c: StageClass) => CLASS_NAMES[c - 1]!
  * point-wise stage whose GLSL does not define `$apply`, GLSL (a
  * convolution stage's at its defaults) declaring a top-level name without
  * the `$` prefix (two stages in one pass, or one stage twice, would
- * collide), a table that is misnamed or not w x h RGBA8 bytes, or a uniform
- * (from the stage's example) named like one of its tables.
+ * collide), a table that is misnamed or not w x h RGBA8 bytes, a uniform
+ * (from the stage's example) named like one of its tables, or a `$` name,
+ * table or uniform named like one the pass declares for the stage (`scope`,
+ * `src`, `p0`: PASS_NAMES).
  */
 export function registerStage(def: StageDef): () => void {
   if (!NAME.test(def.type)) throw new Error(`stage type "${def.type}" must be camelCase, 1 to 24 characters`)
@@ -57,7 +68,7 @@ export function registerStage(def: StageDef): () => void {
   if (def.kind === "point" && !/\bvec3\s+\$apply\s*\(/.test(def.glsl)) throw new Error(`stage ${def.type}: its GLSL must define vec3 $apply(vec3 c, vec2 p, ivec2 ip, float hf)`)
   for (const [k, t] of Object.entries(def.tables ?? {})) {
     if (!NAME.test(k)) throw new Error(`stage ${def.type}: table "${k}" must be camelCase`)
-    if (RESERVED.has(k)) throw new Error(`stage ${def.type}: table "${k}" is reserved (a shared uniform's name)`)
+    if (RESERVED.has(k) || passName(k)) throw new Error(`stage ${def.type}: table "${k}" is reserved (a name the pass declares for the stage)`)
     if (!(Number.isInteger(t.w) && Number.isInteger(t.h) && t.w > 0 && t.h > 0 && t.data.length === t.w * t.h * 4)) throw new Error(`stage ${def.type}: table "${k}" must be w x h RGBA8 bytes`)
   }
   if (def.example.type !== def.type) throw new Error(`stage ${def.type}: its example must name its type`)
@@ -65,10 +76,13 @@ export function registerStage(def: StageDef): () => void {
   const exampleParams: Params = { ...Object.fromEntries(Object.entries(def.params).map(([k, d]) => [k, d.default])), ...def.example }
   const exampleUniforms = def.uniforms(exampleParams, PROBE)
   for (const k of Object.keys(def.tables ?? {})) if (k in exampleUniforms) throw new Error(`stage ${def.type}: uniform "${k}" is also a table's name`)
+  for (const k of Object.keys(exampleUniforms)) if (passName(k)) throw new Error(`stage ${def.type}: uniform "${k}" is reserved (a name the pass declares for the stage)`)
   const sources = def.kind === "point" ? [def.glsl] : def.passes(Object.fromEntries(Object.entries(def.params).map(([k, d]) => [k, d.default])), 1).map((p) => p.glsl)
   for (const src of sources) {
     const bare = globalNames(src).find((n) => !n.startsWith("$"))
     if (bare !== undefined) throw new Error(`stage ${def.type}: its GLSL declares "${bare}" without the $ prefix (two of it in one pass would collide)`)
+    const taken = globalNames(src).find((n) => passName(n.slice(1)))
+    if (taken !== undefined) throw new Error(`stage ${def.type}: its GLSL declares "${taken}", a name the pass declares for the stage`)
   }
   stages.set(def.type, def)
   return () => {
