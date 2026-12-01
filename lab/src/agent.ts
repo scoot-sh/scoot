@@ -37,7 +37,7 @@ import { lookFromImage } from "./look-from-image"
 import { clearPhoto, photoFromUrl } from "./photo/photo"
 import { LAYOUT_PATTERN, MESSAGE_LIMIT, USER_LIMIT, nextLock, type LockOptions } from "./scene/lock/options"
 import { LOCK_STATES, LOCK_VARIANTS } from "./scene/lock/layout"
-import { barJsonSchema, validateBar } from "./bar/spec"
+import { BAR_TOML_PATH, barJsonSchema, validateBar } from "./bar/spec"
 import { BAR_MOODS } from "./bar/generate"
 import { composeBar, exportBar, generateAndCompose } from "./bar/apply"
 
@@ -326,7 +326,7 @@ export const lab = {
   composeBar(spec: unknown, slot: Slot = "a") {
     return composeBar(spec, slot)
   },
-  /** The slot's composed bar as bar.toml text (for ~/.config/scootbar/bar.toml). */
+  /** The slot's composed bar as bar.toml text, for ~/.config/scoot/bar.toml ($XDG_CONFIG_HOME/scoot/bar.toml). */
   exportBar(slot: Slot = "a") {
     return exportBar(slot)
   },
@@ -588,7 +588,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
     },
   },
   { name: "lab_compose_bar", description: "Validate a bar design (lab_bar_schema) and draw it in a slot's bar. Returns errors, or the design, warnings, its measured paint cost and its bar.toml.", inputSchema: { type: "object", properties: { spec: { type: "object" }, slot: { enum: ["a", "b"] } }, required: ["spec"] }, run: (i) => lab.composeBar(i.spec, (i.slot as Slot) ?? "a") },
-  { name: "lab_export_bar", description: "The slot's composed bar as bar.toml text (the built-in default's module tables with the design's keys over them), for ~/.config/scootbar/bar.toml.", inputSchema: { type: "object", properties: { slot: { enum: ["a", "b"] } } }, readOnly: true, run: (i) => lab.exportBar((i.slot as Slot) ?? "a") },
+  { name: "lab_export_bar", description: `The slot's composed bar as bar.toml text (the built-in default's module tables with the design's keys over them), for ${BAR_TOML_PATH}.`, inputSchema: { type: "object", properties: { slot: { enum: ["a", "b"] } } }, readOnly: true, run: (i) => lab.exportBar((i.slot as Slot) ?? "a") },
   { name: "lab_gaps", description: "Every gap effect id with its description and CPU cost.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.gaps() },
 ]
 /** The scene schema without its document-level $schema and $id, to nest in a tool's input schema. */

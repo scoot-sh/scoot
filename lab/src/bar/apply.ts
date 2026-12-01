@@ -29,9 +29,13 @@ export function composeBar(spec: unknown, slot: Slot = "a") {
   const bar = desktopFromExamples({ bar: toml }).bar
   desktop.bar = bar
   // The stage draws the slot's own bar.toml only in the "example" layout.
-  state.barLayout = "example"
+  // The layout is shared by both slots, so only slot a switches it: slot b
+  // must not change what slot a draws.
+  const warnings = [...v.warnings]
+  if (slot === "a") state.barLayout = "example"
+  else if (state.barLayout !== "example") warnings.push(`the stage shows the "${state.barLayout}" bar layout, not slot b's bar: lab.setBarLayout("example") to see it`)
   composed[slot] = { design: v.design, bar: JSON.stringify(bar) }
-  return { ok: true as const, design: v.design, warnings: v.warnings, cost: barCost(v.design), toml }
+  return { ok: true as const, design: v.design, warnings, cost: barCost(v.design), toml }
 }
 
 /** Generate a design and draw it in a slot's bar. */
@@ -41,7 +45,7 @@ export function generateAndCompose(opts: unknown, slot: Slot = "a") {
   if (!g.ok) return g
   const c = composeBar(g.design, slot)
   if (!c.ok) return c
-  return g
+  return { ...g, warnings: c.warnings }
 }
 
 /** The slot's composed design as bar.toml; refused when the bar was changed since. */

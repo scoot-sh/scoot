@@ -68,6 +68,12 @@ export interface DesktopConfig {
     bluetoothConnectedOnly: boolean
     /** window-title `app-dot`: unset is on, as scootbar's default. */
     titleDot?: boolean
+    /**
+     * Every module table of the bar.toml as written (`[network]`,
+     * `[bell.notifications]`, `[media] max-width`, ...), so look.nix carries
+     * the keys the lab does not model; the modelled keys are written over them.
+     */
+    tables?: Record<string, unknown>
     /** scootbar's built-in default (no bar.toml): a look's keys win over it. */
     builtIn?: boolean
     left: string[]
@@ -214,6 +220,9 @@ export function desktopFromExamples(files: { scoot?: string; bar?: string; foot?
     d.bar.networkText = tab(b.network)["show-text"] !== false
     d.bar.bluetoothConnectedOnly = tab(b.bluetooth)["connected-only"] === true
     if (tab(b["window-title"])["app-dot"] === false) d.bar.titleDot = false
+    const tables: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(b)) if (!["bar", "colors", "look"].includes(k) && v && typeof v === "object" && !Array.isArray(v)) tables[k] = structuredClone(v)
+    if (Object.keys(tables).length) d.bar.tables = tables
     // Module glyphs: every `icon*` key of every module table, flattened as
     // "<module>.<key>" (exec.load.icon, network.icon-wifi, ...).
     const walk = (t: T, prefix: string) => {

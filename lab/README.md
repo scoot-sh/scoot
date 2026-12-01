@@ -1091,7 +1091,7 @@ full schema.
 ```js
 lab.generateBar({ seed: 1, mood: "calm" })   // [lab_generate_bar] draws it in slot a
 lab.composeBar({ ...design, chrome: "separators" })   // [lab_compose_bar] your own edit
-lab.exportBar()                              // [lab_export_bar] { toml }: ~/.config/scootbar/bar.toml
+lab.exportBar()                              // [lab_export_bar] { toml }: ~/.config/scoot/bar.toml ($XDG_CONFIG_HOME/scoot/bar.toml)
 ```
 
 - **Moods** set the rules a design is drawn in. `calm` drops the minimap,
@@ -1121,7 +1121,7 @@ lab.exportBar()                              // [lab_export_bar] { toml }: ~/.co
   over it, so the icons and the notifications bell stay the same.
   `exportBar` refuses once the slot's bar was changed some other way (a
   look applied, a token set): compose again.
-- **Applying a design shows the slot's own bar** (`setBarLayout("example")`).
+- **Applying a design to slot a shows the slot's own bar** (`setBarLayout("example")`). The layout is shared by both slots, so composing into slot b leaves it alone and warns when slot b's bar is not what the stage shows.
 
 ## Use this look with Nix
 

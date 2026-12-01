@@ -5,15 +5,21 @@
 // `scootbar daemon --check --config FILE` on every golden.
 
 import { spawnSync } from "node:child_process"
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { parse } from "smol-toml"
+import { parse, stringify } from "smol-toml"
 import { beforeAll, describe, expect, it } from "vitest"
 import { BAR_MOODS, critiqueBar, generateBar, rng } from "../src/bar/generate"
-import { BAR_MODULES, barCost, barJsonSchema, barToml, validateBar, type BarDesign } from "../src/bar/spec"
+import { BAR_MODULES, BAR_TOML_PATH, barCost, barJsonSchema, barToml, validateBar, type BarDesign } from "../src/bar/spec"
 import { DEFAULT_BAR_SOURCE } from "../src/tokens/default-bar"
 import { desktopFromExamples } from "../src/tokens/desktop"
 import { state } from "../src/state"
+import { barSettings, lookNix } from "../src/tokens/nix"
+import { barLook, resolveLook } from "../src/tokens/resolve"
+import { PRESETS } from "../src/tokens/presets"
+import { moduleView, type Sample } from "../src/scene/bar/modules"
 
 const GOLDEN = fileURLToPath(new URL("./fixtures/bar-generator/", import.meta.url))
 /** The goldens: seed, mood, look. */
@@ -160,6 +166,66 @@ describe("bar generator", () => {
   })
 })
 
+const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8")
+const goldenDesktop = (name: string) => desktopFromExamples({ bar: readFileSync(`${GOLDEN}${name}`, "utf8") })
+
+describe("bar.toml path, look.nix and the title dot", () => {
+  it("names the file scootbar reads", () => {
+    // crates/scootbar/src/config.rs default_path: $XDG_CONFIG_HOME/scoot/bar.toml.
+    expect(read("../../crates/scootbar/src/config.rs")).toContain('Some(base.join("scoot").join("bar.toml"))')
+    expect(BAR_TOML_PATH).toBe("~/.config/scoot/bar.toml ($XDG_CONFIG_HOME/scoot/bar.toml)")
+    for (const f of ["../src/agent.ts", "../src/bar/apply.ts", "../src/bar/spec.ts", "../README.md"]) expect(read(f), f).not.toMatch(/config\/scootbar/)
+  })
+
+  it("keeps the default's [bar] keys and overrides only the design's", () => {
+    const def = (parse(DEFAULT_BAR_SOURCE) as Record<string, Record<string, unknown>>).bar!
+    const gap = (parse(barToml(base)) as Record<string, Record<string, unknown>>).bar!
+    for (const k of Object.keys(def)) expect(gap, k).toHaveProperty(k)
+    const flush = (parse(barToml({ ...base, margin: "flush", radius: 0 })) as Record<string, Record<string, unknown>>).bar!
+    expect(flush.margin).toBeUndefined()
+    expect(flush.radius).toBe(0)
+  })
+
+  it("never throws on hostile module entries", () => {
+    const cyclic: unknown[] = []
+    cyclic.push(cyclic)
+    for (const m of [10n, cyclic, Symbol("x"), { toJSON: () => { throw new Error("no") } }, "x".repeat(10_000)])
+      expect(validateBar({ ...base, left: [m] }).ok).toBe(false)
+  })
+
+  it("draws no title dot with app-dot = false, and look.nix says so", () => {
+    const look = PRESETS.find((p) => p.name === "afterglow")!.look
+    const r = resolveLook(look)
+    const sample: Sample = { title: "t", app: "foot", clock: "9:06", look: "afterglow", volume: 49, showAll: false, unread: 0, dnd: false }
+    const off = desktopFromExamples({ bar: barToml({ ...base, titleDot: false }) })
+    const on = desktopFromExamples({ bar: barToml(base) })
+    expect(moduleView("window-title", barLook(look, r, off), sample, false)?.dot).toBeUndefined()
+    expect(moduleView("window-title", barLook(look, r, on), sample, false)?.dot).toMatch(/^#/)
+    expect((barSettings(off)["window-title"] as Record<string, unknown>)["app-dot"]).toBe(false)
+    expect(lookNix(look, off)).toMatch(/\bapp-dot = (lib\.mkDefault )?false;/)
+  })
+
+  it("carries every module table of a generated bar into look.nix's settings", () => {
+    for (const name of ["seed-1-calm-afterglow.toml", "seed-3-floating-afterglow.toml", "seed-4-flush-linen.toml"]) {
+      const s = barSettings(goldenDesktop(name)) as Record<string, Record<string, unknown>>
+      expect(s.bell, name).toEqual({ notifications: {} })
+      expect(s.media!["max-width"], name).toBe(240)
+      expect(s.bluetooth!["connected-only"], name).toBe(true)
+      expect(s.bluetooth!["show-text"], name).toBe(false)
+    }
+  })
+
+  it.skipIf(!process.env.SCOOTBAR)("look.nix's bar settings, written as TOML, pass scootbar daemon --check", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bar-nix-"))
+    for (const name of ["seed-1-calm-afterglow.toml", "seed-3-floating-afterglow.toml", "seed-4-flush-linen.toml"]) {
+      const file = join(dir, name)
+      writeFileSync(file, stringify(barSettings(goldenDesktop(name))))
+      const r = spawnSync(process.env.SCOOTBAR!, ["daemon", "--check", "--config", file], { encoding: "utf8", timeout: 30_000 })
+      expect(r.status, `${name}: ${r.stdout}${r.stderr}`).toBe(0)
+    }
+  })
+})
+
 describe("bar agent tools", () => {
   let lab: typeof import("../src/agent").lab
   const tools = new Map<string, { execute: (i: Record<string, unknown>) => unknown }>()
@@ -189,6 +255,21 @@ describe("bar agent tools", () => {
     expect(lab.exportBar().ok).toBe(false)
     expect(lab.composeBar(base).ok).toBe(true)
     expect(lab.exportBar()).toMatchObject({ ok: true, design: base })
+  })
+
+  it("composing into slot b leaves slot a's bar and the shared layout alone", () => {
+    expect(lab.compare("linen").ok).toBe(true)
+    state.barLayout = "default"
+    const a = JSON.stringify(state.desktop.bar)
+    const r = lab.composeBar({ ...base, shape: "islands" }, "b") as { ok: boolean; warnings: string[] }
+    expect(r.ok).toBe(true)
+    expect(r.warnings.some((w) => w.includes("setBarLayout"))).toBe(true)
+    expect(state.barLayout).toBe("default")
+    expect(JSON.stringify(state.desktop.bar)).toBe(a)
+    expect(state.compare!.desktop.bar.shape).toBe("islands")
+    expect(lab.exportBar("b")).toMatchObject({ ok: true })
+    lab.compare(null)
+    expect(lab.composeBar(base, "b").ok).toBe(false)
   })
 
   it("returns { ok: false, error } on bad input, through the tools too", () => {

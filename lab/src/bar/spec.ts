@@ -91,6 +91,11 @@ export interface BarValidation {
   design?: BarDesign
 }
 
+/** A value for an error message: a quoted, clipped string, or its type (never throws, unlike JSON.stringify on a BigInt or a cycle). */
+function describe(v: unknown): string {
+  return typeof v === "string" ? JSON.stringify(v.slice(0, 40)) : v === null ? "null" : Array.isArray(v) ? "a list" : typeof v
+}
+
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
 
 /** Check a design; `design` is set (a clean copy) only when there are no errors. */
@@ -110,7 +115,7 @@ export function validateBar(spec: unknown): BarValidation {
       continue
     }
     for (const m of list) {
-      if (typeof m !== "string" || !(BAR_MODULES as readonly string[]).includes(m)) errors.push(`${s}: ${JSON.stringify(m)?.slice(0, 40)} is not a module (${BAR_MODULES.join(", ")})`)
+      if (typeof m !== "string" || !(BAR_MODULES as readonly string[]).includes(m)) errors.push(`${s}: ${describe(m)} is not a module (${BAR_MODULES.join(", ")})`)
       else if (seen.has(m)) errors.push(`${s}: ${m} is already placed`)
       else {
         seen.add(m)
@@ -203,6 +208,12 @@ export function barCost(d: Pick<BarDesign, "shape" | "chrome">): BarCost {
   return { fullUs: c.full, tickUs: c.tick, basis, note }
 }
 
+/**
+ * Where scootbar reads its file (crates/scootbar/src/config.rs
+ * `default_path`): `$XDG_CONFIG_HOME/scoot/bar.toml`, `~/.config` when unset.
+ */
+export const BAR_TOML_PATH = "~/.config/scoot/bar.toml ($XDG_CONFIG_HOME/scoot/bar.toml)"
+
 const HEADER = `# A generated bar (scoot design lab: lab.generateBar / lab.composeBar).
 # The structure below is the design; the module tables are scootbar's
 # built-in default's (crates/scootbar/default-bar.toml), so the icons match.
@@ -211,8 +222,10 @@ const HEADER = `# A generated bar (scoot design lab: lab.generateBar / lab.compo
 /** The design as bar.toml: the built-in default with the design's keys over it. */
 export function barToml(d: BarDesign): string {
   const base = parse(DEFAULT_BAR_SOURCE) as Record<string, unknown>
-  const bar: Record<string, unknown> = {}
+  // The default's [bar] keys stay; the design's own keys go over them.
+  const bar: Record<string, unknown> = { ...(base.bar as Record<string, unknown> | undefined) }
   if (d.margin === "gap") bar.margin = "gap"
+  else delete bar.margin
   Object.assign(bar, { radius: d.radius, opacity: d.opacity, padding: d.padding, spacing: d.spacing, shape: d.shape, chrome: d.chrome })
   const out: Record<string, unknown> = { left: [...d.left], center: [...d.center], right: [...d.right], bar }
   for (const [k, v] of Object.entries(base)) {

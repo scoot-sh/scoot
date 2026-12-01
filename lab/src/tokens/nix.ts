@@ -99,10 +99,18 @@ export function barSettings(d: DesktopConfig): Record<string, unknown> {
     display: b.ws.display,
   })
   const out: Record<string, unknown> = { left: b.left, center: b.center, right: b.right, bar }
-  if (Object.keys(workspaces).length) out.workspaces = workspaces
-  out["window-title"] = b.titleDot === false ? { "max-width": b.titleMaxWidth, "app-dot": false } : { "max-width": b.titleMaxWidth }
-  const network: Record<string, unknown> = { "show-text": b.networkText }
-  out.network = network
+  // The bar.toml's own module tables first (a bell or exec module's table
+  // defines the module: dropping it leaves a name scootbar refuses), then
+  // the keys the lab models over them.
+  const isTable = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v)
+  if (isTable(b.tables)) for (const [k, v] of Object.entries(b.tables)) if (isTable(v) && !(k in out)) out[k] = JSON.parse(JSON.stringify(v)) as unknown // a reactive proxy (the stage's desktop) cannot be structuredClone'd
+  const over = (name: string, keys: Record<string, unknown>) => {
+    out[name] = { ...(isTable(out[name]) ? out[name] : {}), ...keys }
+  }
+  if (Object.keys(workspaces).length) over("workspaces", workspaces)
+  over("window-title", b.titleDot === false ? { "max-width": b.titleMaxWidth, "app-dot": false } : { "max-width": b.titleMaxWidth })
+  over("network", { "show-text": b.networkText })
+  if (b.bluetoothConnectedOnly) over("bluetooth", { "connected-only": true })
   // Module glyphs, flattened by the lab as "<module>.<key>" ("a|b" for lists).
   for (const [path, glyph] of Object.entries(b.icons)) {
     const parts = path.split(".")
