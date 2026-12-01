@@ -399,7 +399,8 @@ picture and the music-inspired one; it ships as a library scene.
 Observatory was also tried under Nocturne and Frostline, the looks whose
 night skies suit it. On the full default desktop it holds the open third
 well, but it is not clearly stronger than either look's own wallpaper
-(Nocturne's aurora and lake, Frostline's lit cabin), so it ships as a
+(Nocturne's aurora and lake, since replaced by the harbor city, and
+Frostline's lit cabin), so it ships as a
 library scene and no look changes.
 
 The city scenes are SVG only (no WebGL), one per skyline archetype: five
@@ -537,8 +538,8 @@ form. A scrim of `background` is baked over the sharp wallpaper, strongest
 behind the text (0.55 dark, 0.30 light) and lightest over the subject (0.25,
 0.10), with one faint `accent` bloom behind the clock, so the subject stays
 vivid and no panel is drawn. Power sits in the subject's corner, 24 px in,
-far from the field. A centered composition (Nocturne) and an output narrower
-than 1.25:1 fall back to the hero direction.
+far from the field. A centered composition (no shipped look has one) and an output
+narrower than 1.25:1 fall back to the hero direction.
 
 Why it wins over the alternates, judged on the full screen in Afterglow and
 Linen: it is the one layout no reference uses (macOS, GNOME, Windows and
@@ -635,9 +636,9 @@ Every look draws scootlock's editorial lock (spec `dev/design/scootlock.md`,
 mock `src/scene/lock/`; `gap:scootlock` until the crate lands, so native
 mode still shows swaylock-effects). The text column takes the third
 opposite the scene's `composition`, the same side table as above: left for
-Afterglow, Linen, Hearth, Matte Ink and Graphite, right for Frostline and
-Sumi; Nocturne's centred subject (or an output narrower than 1.25:1) falls
-back to a centred hero clock. Down that one edge: the date in spaced
+Afterglow, Linen, Hearth, Matte Ink, Nocturne and Graphite, right for
+Frostline and Sumi; a centred subject (no shipped look has one) or an output
+narrower than 1.25:1 falls back to a centred hero clock. Down that one edge: the date in spaced
 capitals, the clock at 15 % of the output height (light weight on dark
 looks, regular on light ones), the user's initials tile in their own color
 beside the name, the 360x48 capsule field and a two-line message row. The

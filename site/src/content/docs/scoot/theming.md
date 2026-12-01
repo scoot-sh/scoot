@@ -51,9 +51,9 @@ left edge, so the side decides when you see the subject:
 
 | Side | Empty workspace | One window open (default 1/2 column) | Looks |
 |---|---|---|---|
-| right | shows | shows | afterglow, linen, hearth, matte-ink |
+| right | shows | shows | afterglow, linen, hearth, matte-ink, nocturne |
 | left | shows | covered; the right half shows the rest of the scene | frostline, sumi |
-| center | shows | covers about half of a subject at the center | nocturne (its moon sits right of center, so it stays clear) |
+| center | shows | covers about half of a subject at the center | none of the shipped looks |
 
 Two default columns fill the output, so no side shows then. graphite has
 no focal subject.

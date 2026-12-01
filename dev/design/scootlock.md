@@ -146,7 +146,7 @@ scootlock decides the text side once at lock time, per output, in this order:
    composition, a plain color): text on the left.
 
 For the shipped looks: afterglow, linen, hearth, matte-ink and graphite on the left;
-frostline and sumi on the right; nocturne hero.
+frostline and sumi on the right; nocturne (composed right since #1029) on the left.
 
 ## Where the picture comes from
 
