@@ -69,16 +69,23 @@ pub const MAX_REQUEST_LINE: usize = 64 * 1024;
 /// ```
 ///
 /// A `set` may carry a transition (`crate::transition`): `transition`
-/// (one of `none`, `fade`, `wipe`, `grow`), and, for any kind but `none`,
-/// `duration-ms` (milliseconds as digits), `easing` (`linear`, `ease-in`,
-/// `ease-out`, `ease-in-out`, `smooth`), `angle` (a wipe's degrees) and
-/// `position` (a grow's `X,Y`). Each is a string, parsed strictly; anything
-/// absent is the default (`none`, 500 ms, `ease-out`, 0 degrees, the
-/// center). Parameters without a `transition` are refused; with an explicit
-/// `none` they are ignored. A `set` with no transition carries no
-/// transition fields, so an older daemon that predates transitions reads it
-/// unchanged, and one with a transition reads it as an instant `set`: it
-/// shows the same wallpaper, without the animation.
+/// (one of `none`, `fade`, `wipe`, `grow`, `bloom`, `curtain`, `dawn`,
+/// `dusk`), and, for any kind but `none`, `duration-ms` (milliseconds as
+/// digits), `easing` (`linear`, `ease-in`, `ease-out`, `ease-in-out`,
+/// `smooth`), `angle` (a wipe's or curtain's degrees), `position` (a
+/// grow's or bloom's `X,Y`), `feather` (a wipe's or grow's soft edge in
+/// pixels) and `glow` (`#rrggbb`, glowing in a soft front). Each is a
+/// string, parsed strictly; anything absent is the default (`none`, 500 ms,
+/// `ease-out`, 0 degrees or a curtain's 90, the center or a bloom's
+/// brightest region, 3 % of the shorter side, no glow). Parameters without
+/// a `transition` are refused; with an explicit `none` they are ignored. A
+/// `set` with no transition carries no transition fields, so an older
+/// daemon that predates transitions reads it unchanged, and one with a
+/// transition reads it as an instant `set`: it shows the same wallpaper,
+/// without the animation. `position` is sent only when given (a bloom's
+/// absent one means its own), and `feather` and `glow` only when given, so
+/// a daemon that predates them reads a wipe or a grow as a hard one; one
+/// that predates the newer kinds refuses them (`unknown transition`).
 /// A `clear` with any of them is refused: clearing shows the compositor's
 /// own background at once, which there is nothing to blend from or to.
 ///
@@ -268,6 +275,10 @@ impl Request<'_> {
             #[serde(skip_serializing_if = "Option::is_none")]
             position: Option<String>,
             #[serde(skip_serializing_if = "Option::is_none")]
+            feather: Option<String>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            glow: Option<String>,
+            #[serde(skip_serializing_if = "Option::is_none")]
             animate: Option<&'static str>,
         }
         let mut line = Line {
@@ -289,6 +300,8 @@ impl Request<'_> {
             easing: None,
             angle: None,
             position: None,
+            feather: None,
+            glow: None,
             animate: None,
         };
         // One `set`'s transition fields, shared by `set` and
@@ -302,7 +315,9 @@ impl Request<'_> {
                 line.duration_ms = Some(transition.duration_ms.to_string());
                 line.easing = Some(transition.easing.name());
                 line.angle = Some(transition.angle_deg.to_string());
-                line.position = Some(format!("{},{}", transition.pos.0, transition.pos.1));
+                line.position = transition.pos.map(|(x, y)| format!("{x},{y}"));
+                line.feather = transition.feather.map(|px| px.to_string());
+                line.glow = transition.glow.map(|color| color.to_string());
             }
         }
         match self {
@@ -642,6 +657,10 @@ struct Envelope<'a> {
     #[serde(borrow)]
     position: Option<Cow<'a, str>>,
     #[serde(borrow)]
+    feather: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    glow: Option<Cow<'a, str>>,
+    #[serde(borrow)]
     animate: Option<Cow<'a, str>>,
 }
 
@@ -693,6 +712,8 @@ pub fn parse(line: &[u8]) -> Result<Request<'_>, RequestError> {
                 envelope.easing,
                 envelope.angle,
                 envelope.position,
+                envelope.feather,
+                envelope.glow,
             )?;
             Ok(Request::Set {
                 show,
@@ -706,6 +727,8 @@ pub fn parse(line: &[u8]) -> Result<Request<'_>, RequestError> {
                 || envelope.easing.is_some()
                 || envelope.angle.is_some()
                 || envelope.position.is_some()
+                || envelope.feather.is_some()
+                || envelope.glow.is_some()
             {
                 return Err(RequestError::TransitionWithClear);
             }
@@ -744,6 +767,8 @@ pub fn parse(line: &[u8]) -> Result<Request<'_>, RequestError> {
                 envelope.easing,
                 envelope.angle,
                 envelope.position,
+                envelope.feather,
+                envelope.glow,
             )?;
             Ok(Request::SetWorkspace {
                 show,
@@ -758,6 +783,8 @@ pub fn parse(line: &[u8]) -> Result<Request<'_>, RequestError> {
                 || envelope.easing.is_some()
                 || envelope.angle.is_some()
                 || envelope.position.is_some()
+                || envelope.feather.is_some()
+                || envelope.glow.is_some()
             {
                 return Err(RequestError::TransitionWithClear);
             }
@@ -957,6 +984,8 @@ fn transition(
     easing: Option<Cow<'_, str>>,
     angle: Option<Cow<'_, str>>,
     position: Option<Cow<'_, str>>,
+    feather: Option<Cow<'_, str>>,
+    glow: Option<Cow<'_, str>>,
 ) -> Result<Spec, RequestError> {
     let kind = kind
         .map(|name| Kind::parse(&name))
@@ -968,6 +997,8 @@ fn transition(
         easing.as_deref(),
         angle.as_deref(),
         position.as_deref(),
+        feather.as_deref(),
+        glow.as_deref(),
         str::to_owned,
     )
     .map_err(RequestError::BadTransition)

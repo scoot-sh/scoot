@@ -51,6 +51,34 @@ pub fn is_hex_color(s: &str) -> bool {
     b.len() == 7 && b[0] == b'#' && b[1..].iter().all(|c| c.is_ascii_hexdigit())
 }
 
+/// Two fractions as `X,Y`, each a finite number from 0 to 1, no spaces:
+/// scootbg's transition `position`.
+pub fn is_fraction_pair(s: &str) -> bool {
+    if s.contains(char::is_whitespace) {
+        return false;
+    }
+    let Some((x, y)) = s.split_once(',') else {
+        return false;
+    };
+    let fraction = |part: &str| {
+        part.parse::<f64>()
+            .is_ok_and(|value| value.is_finite() && (0.0..=1.0).contains(&value))
+    };
+    fraction(x) && fraction(y)
+}
+
+/// Decimal digits only, as a string, within `min..=max`: scootbg's
+/// transition `duration-ms` and `feather`, which scoot's `[wallpaper]`
+/// passes through as strings. The rule is scootbg's own
+/// (`transition::parse_digits_in`) and the lab's (`isDigitsIn`): any
+/// number of digits, leading zeros included, judged by the value alone.
+pub fn is_digits_in(s: &str, min: u64, max: u64) -> bool {
+    !s.is_empty()
+        && s.bytes().all(|b| b.is_ascii_digit())
+        && s.parse::<u64>()
+            .is_ok_and(|value| (min..=max).contains(&value))
+}
+
 /// A state-ladder tint: `#rrggbb`, or `#rrggbbaa` with the alpha last.
 pub fn is_hex_tint(s: &str) -> bool {
     let b = s.as_bytes();

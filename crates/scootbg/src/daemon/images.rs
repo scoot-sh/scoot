@@ -443,11 +443,20 @@ fn offer(
                 && choices.workspace_image_for(entry.output.info().name.as_deref(), image.serial)
         };
         let shared = match result {
-            Ok(Drawn { buffer, lock })
-                if outputs.iter().any(|entry| takes(entry) || keeps(entry)) =>
-            {
-                canvas::pixels_with_lock(globals, qh, buffer, Content::Image(image.serial), lock)
-                    .map_err(|error| error.to_string())
+            Ok(Drawn {
+                buffer,
+                lock,
+                light,
+            }) if outputs.iter().any(|entry| takes(entry) || keeps(entry)) => {
+                canvas::pixels_with_lock(
+                    globals,
+                    qh,
+                    buffer,
+                    Content::Image(image.serial),
+                    lock,
+                    light,
+                )
+                .map_err(|error| error.to_string())
             }
             Ok(_) => continue,
             Err(message) => Err(message),

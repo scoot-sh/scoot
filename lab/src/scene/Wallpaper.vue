@@ -9,6 +9,12 @@ import { state, workspace } from "../state"
 import { useStrip } from "./strip"
 import { useTheme } from "./theme"
 import { injectWallpaper } from "./wallpaper"
+import { tx } from "../transition/player"
+import TransitionCanvas from "../transition/TransitionCanvas.vue"
+
+const props = defineProps<{ side?: "a" | "b" }>()
+// A transition (lab.transition) runs on slot A only.
+const transitioning = computed(() => tx.active && props.side !== "b")
 
 const t = useTheme()
 
@@ -42,8 +48,9 @@ const grain = computed(() => (state.photo ? 0 : paint.value.grain))
 
 <template>
   <div class="wallpaper" data-surface="wallpaper">
-    <div class="pan" :style="[style, pan ?? {}]" />
-    <div v-if="grain" class="grain" :style="{ opacity: grain * 4, backgroundImage: GRAIN }" />
+    <TransitionCanvas v-if="transitioning" />
+    <div v-else class="pan" :style="[style, pan ?? {}]" />
+    <div v-if="grain && !transitioning" class="grain" :style="{ opacity: grain * 4, backgroundImage: GRAIN }" />
   </div>
 </template>
 

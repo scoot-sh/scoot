@@ -161,6 +161,165 @@ fn each_kind_lands_on_its_target() {
     }
 }
 
+/// The field kinds land on their target too, with their parameters, from
+/// a color and into an image, and a hard wipe and a feathered, glowing
+/// grow.
+#[test]
+fn the_field_kinds_land_on_their_target() {
+    let image = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/quadrants.jpg");
+    for (kind, extra) in [
+        ("bloom", &[][..]),
+        ("bloom", &["--position", "0.2,0.8", "--glow", "#fd8c60"][..]),
+        ("curtain", &[][..]),
+        ("curtain", &["--angle", "270"][..]),
+        ("dawn", &[][..]),
+        ("dusk", &["--glow", "#7da6ff"][..]),
+        ("wipe", &["--feather", "0"][..]),
+        ("grow", &["--feather", "40", "--glow", "#ffffff"][..]),
+    ] {
+        let Some(session) = Session::start(&format!("trans-field-{kind}")) else {
+            return;
+        };
+        let mut daemon = session.daemon();
+        configured(&session, 2);
+        ok(&session, &["set", RED]);
+        let mut args = vec!["set", BLUE, "--transition", kind, "--duration-ms", "300"];
+        args.extend(extra);
+        ok(&session, &args);
+        for (name, shown, transition) in shows(&session) {
+            assert_eq!(shown, color(BLUE), "{kind} {extra:?} on {name}");
+            assert_eq!(transition, Value::Null, "{kind} {extra:?} on {name}");
+        }
+        // Into an image, whose light the field reads.
+        let mut args = vec!["set", image, "--transition", kind, "--duration-ms", "300"];
+        args.extend(extra);
+        ok(&session, &args);
+        session.query_until("an image", |o| {
+            o.iter()
+                .all(|o| o["shows"]["image"].is_string() && o["transition"].is_null())
+        });
+        stop(&session, &mut daemon);
+    }
+}
+
+/// A wipe is soft by default: mid-flight it shows blended pixels between
+/// the endpoints. With `--feather 0` it is the hard edge it always was:
+/// only the two endpoints, never a blend.
+#[test]
+fn a_wipe_is_soft_by_default_and_hard_with_feather_0() {
+    let Some(session) = Session::start("trans-feather") else {
+        return;
+    };
+    let mut daemon = session.daemon();
+    configured(&session, 2);
+    ok(&session, &["set", RED]);
+    let (id, _) = &scoot_ids(&session)[0];
+    let id = *id;
+    let red = rgb(RED);
+    let blue = rgb(BLUE);
+    let mut soft = session
+        .scootbg()
+        .args(["set", BLUE, "--transition", "wipe", "--duration-ms", "4000"])
+        .spawn()
+        .unwrap();
+    session.query_until("wiping", |o| o.iter().all(|o| o["transition"] == "wipe"));
+    wait_shot(&session, id, "a soft wipe", |shot| {
+        let colors = shot.colors();
+        colors.contains(&red)
+            && colors.contains(&blue)
+            && colors.iter().any(|c| *c != red && *c != blue)
+    });
+    assert!(soft.wait().unwrap().success());
+    ok(&session, &["set", RED]);
+    let mut hard = session
+        .scootbg()
+        .args([
+            "set",
+            BLUE,
+            "--transition",
+            "wipe",
+            "--feather",
+            "0",
+            "--duration-ms",
+            "4000",
+        ])
+        .spawn()
+        .unwrap();
+    session.query_until("wiping hard", |o| {
+        o.iter().all(|o| o["transition"] == "wipe")
+    });
+    let shot = wait_shot(&session, id, "a hard wipe", |shot| {
+        let colors = shot.colors();
+        colors.contains(&red) && colors.contains(&blue)
+    });
+    assert!(
+        shot.colors().iter().all(|c| *c == red || *c == blue),
+        "a hard edge blends nothing: {:?}",
+        shot.samples()
+    );
+    assert!(hard.wait().unwrap().success());
+    wait_still(&session, "settled");
+    stop(&session, &mut daemon);
+}
+
+/// A bloom mid-flight: `query` reports it, the screen holds both endpoints
+/// and the soft front between them, and a newer request mid-bloom starts
+/// from what is on screen and lands on its own target.
+#[test]
+fn a_bloom_is_visible_mid_flight_and_restarts() {
+    let Some(session) = Session::start("trans-mid-bloom") else {
+        return;
+    };
+    let mut daemon = session.daemon();
+    configured(&session, 2);
+    ok(&session, &["set", RED]);
+    let (id, _) = &scoot_ids(&session)[0];
+    let id = *id;
+    let mut blooming = session
+        .scootbg()
+        .args([
+            "set",
+            BLUE,
+            "--transition",
+            "bloom",
+            "--position",
+            "0.3,0.3",
+            "--glow",
+            "#ffffff",
+            "--duration-ms",
+            "5000",
+        ])
+        .spawn()
+        .unwrap();
+    session.query_until("blooming", |o| o.iter().all(|o| o["transition"] == "bloom"));
+    let red = rgb(RED);
+    let blue = rgb(BLUE);
+    wait_shot(&session, id, "a bloom", |shot| {
+        let colors = shot.colors();
+        colors.contains(&red)
+            && colors.contains(&blue)
+            && colors.iter().any(|c| *c != red && *c != blue)
+    });
+    // Restarted mid-flight into a curtain: it runs from what is on screen.
+    ok(
+        &session,
+        &[
+            "set",
+            GREEN,
+            "--transition",
+            "curtain",
+            "--duration-ms",
+            "300",
+        ],
+    );
+    assert!(blooming.wait().unwrap().success());
+    for (name, shown, transition) in shows(&session) {
+        assert_eq!(shown, color(GREEN), "{name}");
+        assert_eq!(transition, Value::Null, "{name}");
+    }
+    stop(&session, &mut daemon);
+}
+
 /// Mid-flight, `query` reports the running kind, and the pixels are
 /// between the endpoints: blended for a fade.
 #[test]
@@ -371,6 +530,11 @@ fn bad_transitions_change_nothing() {
         ],
         vec!["set", BLUE, "--duration-ms", "300"],
         vec!["clear", "--transition", "fade"],
+        vec!["set", BLUE, "--transition", "wipe", "--feather", "-1"],
+        vec!["set", BLUE, "--transition", "wipe", "--feather", "9000"],
+        vec!["set", BLUE, "--transition", "bloom", "--glow", "orange"],
+        vec!["set", BLUE, "--glow", "#ffffff"],
+        vec!["set", BLUE, "--transition", "focus"],
     ] {
         let out = session.run(&args);
         assert_eq!(out.status.code(), Some(2), "{args:?}");

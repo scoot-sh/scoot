@@ -53,8 +53,13 @@ impl Driver {
     }
 
     fn submit(&mut self, json: &str) -> Option<u32> {
+        self.submit_animating(json, Duration::ZERO)
+    }
+
+    /// Submits a section whose longest transition is `transition`.
+    fn submit_animating(&mut self, json: &str, transition: Duration) -> Option<u32> {
         self.queue
-            .submit(OsString::from("scootbg"), json.to_owned());
+            .submit(OsString::from("scootbg"), json.to_owned(), transition);
         self.drive()
     }
 
@@ -185,7 +190,7 @@ fn a_spawn_that_fails_is_held_for_the_next_trigger() {
     let mut driver = Driver::new();
     driver
         .queue
-        .submit(OsString::from("scootbg"), "A".to_owned());
+        .submit(OsString::from("scootbg"), "A".to_owned(), Duration::ZERO);
     assert!(driver.queue.next().is_some());
     driver.queue.spawn_failed();
     assert!(driver.queue.next().is_none());
@@ -203,9 +208,13 @@ fn a_run_is_abandoned_after_the_bound() {
     assert_eq!(driver.queue.deadline(), Some(driver.now + PATIENCE));
     driver.submit("B");
     driver.advance(PATIENCE - Duration::from_millis(1));
-    assert_eq!(driver.queue.expire(driver.now), None, "not yet");
+    assert_eq!(
+        driver.queue.expire(driver.now).map(|(pid, _)| pid),
+        None,
+        "not yet"
+    );
     driver.advance(Duration::from_millis(1));
-    assert_eq!(driver.queue.expire(driver.now), Some(a));
+    assert_eq!(driver.queue.expire(driver.now).map(|(pid, _)| pid), Some(a));
     assert_eq!(driver.queue.abandoned_count(), 1);
     let b = driver.drive().expect("B starts once A is abandoned");
     assert_eq!(driver.queue.running_pid(), Some(b));
@@ -222,7 +231,7 @@ fn abandoning_the_only_run_starts_nothing() {
     let mut driver = Driver::new();
     let a = driver.submit("A").unwrap();
     driver.advance(PATIENCE);
-    assert_eq!(driver.queue.expire(driver.now), Some(a));
+    assert_eq!(driver.queue.expire(driver.now).map(|(pid, _)| pid), Some(a));
     assert!(driver.drive().is_none());
     assert_eq!(driver.queue.deadline(), None);
 }
@@ -235,7 +244,10 @@ fn the_hung_clear_then_a_failed_reload_then_the_retry() {
     let mut driver = Driver::new();
     let clear = driver.submit("{}").unwrap();
     driver.advance(PATIENCE);
-    assert_eq!(driver.queue.expire(driver.now), Some(clear));
+    assert_eq!(
+        driver.queue.expire(driver.now).map(|(pid, _)| pid),
+        Some(clear)
+    );
     let b = driver.submit("B").expect("B runs once {} is abandoned");
     assert_eq!(driver.exit(b, EXIT_1), None, "B failed: held, no loop");
     assert_eq!(driver.queue.want(), Want::Held);
@@ -254,7 +266,7 @@ fn a_late_older_run_is_followed_by_the_newest() {
     let mut driver = Driver::new();
     let a = driver.submit("A").unwrap();
     driver.advance(PATIENCE);
-    driver.queue.expire(driver.now);
+    driver.queue.expire(driver.now).map(|(pid, _)| pid);
     let b = driver.submit("B").unwrap();
     assert_eq!(driver.exit(b, EXIT_0), None, "B applied");
     let again = driver.exit(a, EXIT_0).expect("A ended late: B again");
@@ -268,7 +280,7 @@ fn a_late_older_run_that_failed_is_followed_by_the_newest_too() {
     let mut driver = Driver::new();
     let a = driver.submit("A").unwrap();
     driver.advance(PATIENCE);
-    driver.queue.expire(driver.now);
+    driver.queue.expire(driver.now).map(|(pid, _)| pid);
     let b = driver.submit("B").unwrap();
     driver.exit(b, EXIT_0);
     assert!(driver.exit(a, EXIT_1).is_some());
@@ -281,7 +293,7 @@ fn a_late_success_of_the_newest_is_enough() {
     let mut driver = Driver::new();
     let a = driver.submit("A").unwrap();
     driver.advance(PATIENCE);
-    driver.queue.expire(driver.now);
+    driver.queue.expire(driver.now).map(|(pid, _)| pid);
     assert_eq!(driver.queue.want(), Want::Idle);
     assert_eq!(
         driver.exit(a, EXIT_0),
@@ -299,7 +311,7 @@ fn a_late_failure_of_the_newest_is_held() {
     let mut driver = Driver::new();
     let a = driver.submit("A").unwrap();
     driver.advance(PATIENCE);
-    driver.queue.expire(driver.now);
+    driver.queue.expire(driver.now).map(|(pid, _)| pid);
     assert_eq!(driver.exit(a, EXIT_1), None);
     assert_eq!(driver.queue.want(), Want::Held);
     driver.queue.trigger();
@@ -317,7 +329,10 @@ fn abandoned_runs_are_capped() {
             .submit(&format!("S{round}"))
             .expect("under the cap, each section runs");
         driver.advance(PATIENCE);
-        assert_eq!(driver.queue.expire(driver.now), Some(pid));
+        assert_eq!(
+            driver.queue.expire(driver.now).map(|(pid, _)| pid),
+            Some(pid)
+        );
         hung.push(pid);
     }
     assert_eq!(driver.queue.abandoned_count(), MAX_ABANDONED);
@@ -348,4 +363,27 @@ fn reaping_reports_each_end_once() {
         driver.exits.contains_key(&9999),
         "an untracked pid is not waited on"
     );
+}
+
+/// A section that animates is waited on for its longest transition past
+/// `PATIENCE`: a run animating for 45 s is not abandoned at 40 s (which
+/// would count it toward `MAX_ABANDONED`), and the next run's bound is its
+/// own section's, not the previous one's.
+#[test]
+fn a_transition_extends_the_bound_by_its_duration() {
+    let mut driver = Driver::new();
+    let long = Duration::from_secs(45);
+    let a = driver.submit_animating("A", long).unwrap();
+    assert_eq!(driver.queue.deadline(), Some(driver.now + PATIENCE + long));
+    driver.advance(PATIENCE + long - Duration::from_millis(1));
+    assert_eq!(driver.queue.expire(driver.now), None, "still animating");
+    assert_eq!(driver.queue.abandoned_count(), 0);
+    driver.advance(Duration::from_millis(1));
+    assert_eq!(driver.queue.expire(driver.now), Some((a, PATIENCE + long)));
+    assert_eq!(driver.queue.abandoned_count(), 1);
+    // The next section has no transition: its own, shorter bound.
+    let b = driver.submit("B").expect("B starts once A is abandoned");
+    assert_eq!(driver.queue.deadline(), Some(driver.now + PATIENCE));
+    driver.exit(b, EXIT_0);
+    driver.exit(a, EXIT_0);
 }

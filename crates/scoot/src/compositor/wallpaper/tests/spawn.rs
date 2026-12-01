@@ -67,6 +67,7 @@ exit "$(cat "$d/status" 2>/dev/null || echo 0)"
         Section {
             command: self.path().into_os_string(),
             json: json.to_owned(),
+            transition: std::time::Duration::ZERO,
         }
     }
 
@@ -292,6 +293,7 @@ fn a_missing_binary_is_a_warning_and_retried_on_a_reload() {
     let missing = Section {
         command: "/nonexistent/scoot-test/scootbg".into(),
         json: "{}".to_owned(),
+        transition: std::time::Duration::ZERO,
     };
     let (_, logs) = capture_logs(|| {
         fixture.state.start_wallpaper(

@@ -21,7 +21,17 @@
 //! - [`Kind::Grow`]: a disc of the new wallpaper grows from `pos` (fractions
 //!   of the width and height; the center by default) until it covers the
 //!   output.
+//! - [`Kind::Bloom`], [`Kind::Curtain`], [`Kind::Dawn`], [`Kind::Dusk`]:
+//!   the new wallpaper arrives along a field made once per change from
+//!   the incoming picture ([`field`]): from its brightest region or a
+//!   `position` (bloom), from an edge (curtain), led by its light (dawn,
+//!   dusk), with a soft front and an optional `glow` in it.
 //! - [`Kind::None`]: no animation; the change lands at once.
+//!
+//! A wipe and a grow have a soft edge `feather` pixels wide (3 % of the
+//! output's shorter side by default), drawn through the same field; a
+//! `feather` of 0 keeps today's hard edge, its per-pixel test and its
+//! damage exactly.
 //!
 //! At `t = 0` every pixel is old, at `t = 1` every pixel is new, exactly:
 //! the edge and the radius are inset by one pixel past each end so no
@@ -31,10 +41,11 @@
 //!
 //! [`damage`] returns the smallest axis-aligned cover of what changed
 //! between two eased progresses, so a commit damages only that: the whole
-//! buffer for a fade (every pixel moves), the sweeping band for a wipe
-//! (tight for axis-aligned angles, its bounding box otherwise), the disc's
-//! bounding box for a grow. No heap is allocated for any of it: at most
-//! four rects on the stack.
+//! buffer for a fade (every pixel moves), the sweeping band for a hard
+//! wipe (tight for axis-aligned angles, its bounding box otherwise), the
+//! disc's bounding box for a hard grow. A field kind damages the tiles its
+//! front crossed ([`field::Field::damage`]). No heap is allocated for any
+//! of it: at most [`MAX_RECTS`] rects on the stack.
 //!
 //! ## Memory bound
 //!
@@ -50,12 +61,21 @@
 //! is shown the normal way), never wedged and never worse than the OOM
 //! abort `scaler-oom-abort.md` knows.
 //!
+//! A field kind adds its field per transitioning output, freed with it:
+//! see [`field`]'s memory bound (196,680 B at 1920×1080, 1,536 B more
+//! with a glow).
+//!
 //! ## No per-frame allocation
 //!
 //! [`Sweep::new`] precomputes one frame's geometry on the stack;
 //! [`blend_row`] writes one row from shared slices into a reused buffer.
-//! A solid-color endpoint fills one reused scanline per transition, not per
-//! frame.
+//! A field kind draws from its field's scratch, allocated once per change
+//! ([`field::Field::render`]). A solid-color endpoint fills one reused
+//! scanline per transition, not per frame.
+
+use crate::color::{Color, ColorError};
+
+pub mod field;
 
 #[cfg(test)]
 mod tests;
@@ -87,6 +107,11 @@ pub const DEFAULT_DURATION_MS: u32 = 500;
 /// reasonable change, against the zero-idle rule.
 pub const MAX_DURATION_MS: u32 = 60_000;
 
+/// The longest wipe and grow `feather`, in pixels: wider than any output's
+/// shorter side, and past it the field's own cap ([`field::MAX_FEATHER`])
+/// applies anyway.
+pub const MAX_FEATHER_PX: u32 = 8192;
+
 /// What a transition looks like.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Kind {
@@ -99,11 +124,30 @@ pub enum Kind {
     Wipe,
     /// A disc of the new wallpaper grows from a point.
     Grow,
+    /// The new wallpaper opens from its brightest region (or `position`),
+    /// its front following the picture's light.
+    Bloom,
+    /// The new wallpaper drops in from an edge (`angle`; the top by
+    /// default) on a soft, picture-textured front.
+    Curtain,
+    /// The new wallpaper's highlights and top turn first.
+    Dawn,
+    /// The new wallpaper's shadows and bottom turn first.
+    Dusk,
 }
 
 impl Kind {
     /// Every kind, for parsing and for help text.
-    pub const ALL: [Self; 4] = [Self::None, Self::Fade, Self::Wipe, Self::Grow];
+    pub const ALL: [Self; 8] = [
+        Self::None,
+        Self::Fade,
+        Self::Wipe,
+        Self::Grow,
+        Self::Bloom,
+        Self::Curtain,
+        Self::Dawn,
+        Self::Dusk,
+    ];
 
     /// The name a request uses.
     pub fn name(self) -> &'static str {
@@ -112,6 +156,19 @@ impl Kind {
             Self::Fade => "fade",
             Self::Wipe => "wipe",
             Self::Grow => "grow",
+            Self::Bloom => "bloom",
+            Self::Curtain => "curtain",
+            Self::Dawn => "dawn",
+            Self::Dusk => "dusk",
+        }
+    }
+
+    /// The angle a request without one gets: a curtain drops from the
+    /// top, a wipe comes in from the left.
+    pub fn default_angle(self) -> f64 {
+        match self {
+            Self::Curtain => 90.0,
+            _ => 0.0,
         }
     }
 
@@ -184,6 +241,8 @@ pub enum ParseError {
     BadDuration(String),
     BadAngle(String),
     BadPosition(String),
+    BadFeather(String),
+    BadGlow(String, ColorError),
     /// A transition parameter without `transition`: the parameter's name
     /// as the surface spells it (`--duration-ms` on the command line,
     /// `duration-ms` in a section).
@@ -193,9 +252,10 @@ pub enum ParseError {
 impl std::fmt::Display for ParseError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::UnknownKind(text) => {
-                write!(f, "unknown transition {text:?}: none, fade, wipe or grow")
-            }
+            Self::UnknownKind(text) => write!(
+                f,
+                "unknown transition {text:?}: none, fade, wipe, grow, bloom, curtain, dawn or dusk"
+            ),
             Self::UnknownEasing(text) => write!(
                 f,
                 "unknown easing {text:?}: linear, ease-in, ease-out, ease-in-out or smooth"
@@ -214,6 +274,12 @@ impl std::fmt::Display for ParseError {
                 "bad position {text:?}: two fractions of the width and height as `X,Y`, each \
                  0 to 1 (`0.5,0.5` is the center)"
             ),
+            Self::BadFeather(text) => write!(
+                f,
+                "bad feather {text:?}: the soft edge's width in pixels as digits, 0 to \
+                 {MAX_FEATHER_PX} (0 is a hard edge)"
+            ),
+            Self::BadGlow(text, error) => write!(f, "bad glow {text:?}: {error}"),
             Self::Orphan(name) => write!(f, "`{name}` applies to a transition, and there is none"),
         }
     }
@@ -227,11 +293,22 @@ pub struct Spec {
     pub kind: Kind,
     pub duration_ms: u32,
     pub easing: Easing,
-    /// Wipe direction in degrees, normalized to `[0, 360)`.
+    /// Wipe and curtain direction in degrees, normalized to `[0, 360)`.
     pub angle_deg: f64,
-    /// Grow center as fractions of the width and height.
-    pub pos: (f64, f64),
+    /// Grow and bloom center as fractions of the width and height. Always
+    /// set but for a bloom without one, which opens from the incoming
+    /// picture's brightest region.
+    pub pos: Option<(f64, f64)>,
+    /// Wipe and grow soft-edge width in output pixels; `None` is the
+    /// default (3 % of the shorter side), `Some(0)` a hard edge.
+    pub feather: Option<u32>,
+    /// The color that glows in a soft front (bloom, curtain, dawn, dusk, a
+    /// feathered wipe or grow); `None` for none.
+    pub glow: Option<Color>,
 }
+
+/// The grow (and bloom) center a request without a position gets.
+pub const CENTER: (f64, f64) = (0.5, 0.5);
 
 impl Default for Spec {
     /// No animation: what an omitted transition means everywhere.
@@ -241,7 +318,9 @@ impl Default for Spec {
             duration_ms: DEFAULT_DURATION_MS,
             easing: Easing::EaseOut,
             angle_deg: 0.0,
-            pos: (0.5, 0.5),
+            pos: Some(CENTER),
+            feather: None,
+            glow: None,
         }
     }
 }
@@ -263,13 +342,19 @@ impl Spec {
 /// the rest raw. Without a kind, any other parameter is refused (it would
 /// otherwise be silently not applied); with an explicit `none`, the rest
 /// are ignored, as on the wire. `spell` names the offending parameter as
-/// the surface spells it, for the refusal.
+/// the surface spells it, for the refusal. A parameter a kind does not
+/// read (an `angle` on a fade, a `feather` on a bloom) is accepted and
+/// ignored, as it always was. An absent position is the center for every
+/// kind but bloom, which then finds its own.
+#[allow(clippy::too_many_arguments)]
 pub fn assemble(
     kind: Option<Kind>,
     duration_ms: Option<&str>,
     easing: Option<&str>,
     angle: Option<&str>,
     position: Option<&str>,
+    feather: Option<&str>,
+    glow: Option<&str>,
     spell: impl Fn(&str) -> String,
 ) -> Result<Spec, ParseError> {
     let kind = match kind {
@@ -279,6 +364,8 @@ pub fn assemble(
                 ("easing", easing),
                 ("angle", angle),
                 ("position", position),
+                ("feather", feather),
+                ("glow", glow),
             ] {
                 if given.is_some() {
                     return Err(ParseError::Orphan(spell(key)));
@@ -300,27 +387,49 @@ pub fn assemble(
             Some(text) => Easing::parse(text)?,
         },
         angle_deg: match angle {
-            None => 0.0,
+            None => kind.default_angle(),
             Some(text) => parse_angle_deg(text)?,
         },
         pos: match position {
-            None => (0.5, 0.5),
-            Some(text) => parse_position(text)?,
+            None if kind == Kind::Bloom => None,
+            None => Some(CENTER),
+            Some(text) => Some(parse_position(text)?),
         },
+        feather: feather.map(parse_feather_px).transpose()?,
+        glow: glow.map(parse_glow).transpose()?,
     })
+}
+
+/// Parses a soft-edge width in pixels: digits only, `0` to
+/// [`MAX_FEATHER_PX`].
+pub fn parse_feather_px(text: &str) -> Result<u32, ParseError> {
+    parse_digits_in(text, MAX_FEATHER_PX).ok_or_else(|| ParseError::BadFeather(text.to_owned()))
+}
+
+/// Decimal digits only, `0` to `max`: any number of them, leading zeros
+/// included, judged by the value alone. One rule for every digits field,
+/// the one `scoot-look`'s `is_digits_in` and the lab's `isDigitsIn` hold
+/// a look's strings to, so a look either side accepts, scootbg does too.
+fn parse_digits_in(text: &str, max: u32) -> Option<u32> {
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    // Past `u64` is past any `max`: `parse` refuses it.
+    text.parse::<u64>()
+        .ok()
+        .filter(|&value| value <= u64::from(max))
+        .and_then(|value| u32::try_from(value).ok())
+}
+
+/// Parses a glow color: `#rrggbb`.
+pub fn parse_glow(text: &str) -> Result<Color, ParseError> {
+    Color::parse(text).map_err(|error| ParseError::BadGlow(text.to_owned(), error))
 }
 
 /// Parses a duration in milliseconds: digits only, `0` to
 /// [`MAX_DURATION_MS`].
 pub fn parse_duration_ms(text: &str) -> Result<u32, ParseError> {
-    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(ParseError::BadDuration(text.to_owned()));
-    }
-    text.parse::<u64>()
-        .ok()
-        .and_then(|value| u32::try_from(value).ok())
-        .filter(|&value| value <= MAX_DURATION_MS)
-        .ok_or_else(|| ParseError::BadDuration(text.to_owned()))
+    parse_digits_in(text, MAX_DURATION_MS).ok_or_else(|| ParseError::BadDuration(text.to_owned()))
 }
 
 /// Parses a wipe angle in degrees: any finite number, normalized to
@@ -458,11 +567,15 @@ impl Rect {
     }
 }
 
-/// What changed between two frames: at most four rectangles on the stack,
-/// never a heap allocation.
+/// The most rectangles one frame's damage holds: a field kind's front as
+/// row strips; the other kinds use one.
+pub const MAX_RECTS: usize = 16;
+
+/// What changed between two frames: at most [`MAX_RECTS`] rectangles on
+/// the stack, never a heap allocation.
 #[derive(Debug, Clone, Copy)]
 pub struct Damage {
-    pub rects: [Rect; 4],
+    pub rects: [Rect; MAX_RECTS],
     pub n: u8,
 }
 
@@ -475,7 +588,7 @@ impl Damage {
                 y: 0,
                 w: 0,
                 h: 0,
-            }; 4],
+            }; MAX_RECTS],
             n: 0,
         }
     }
@@ -531,7 +644,7 @@ impl Sweep {
         let eased = eased.clamp(0.0, 1.0);
         let (dx, dy) = direction(spec.angle_deg);
         let (_, _, min, span) = wipe_range(dx, dy, dims);
-        let (cx, cy, maxr) = grow_range(spec.pos, dims);
+        let (cx, cy, maxr) = grow_range(spec.pos.unwrap_or(CENTER), dims);
         // Inset one pixel past each end so `t = 0` is all old and
         // `t = 1` all new, exactly.
         let radius = eased * (maxr + 2.0) - 1.0;
@@ -550,13 +663,14 @@ impl Sweep {
     }
 
     /// The new wallpaper's weight at pixel `(x, y)`: `0` is old, `1` new.
-    /// A fade is uniform; a wipe and a grow are hard edges (no antialias:
-    /// the damage stays exactly computable, and the blend copies whole
-    /// pixels instead of lerping).
+    /// A fade is uniform; a hard wipe and grow are hard edges (no
+    /// antialias: the damage stays exactly computable, and the blend copies
+    /// whole pixels instead of lerping). The field kinds are drawn by
+    /// [`field::Field`], never here: they read as all new.
     #[inline]
     pub fn weight(&self, x: u32, y: u32) -> f64 {
         match self.kind {
-            Kind::None => 1.0,
+            Kind::None | Kind::Bloom | Kind::Curtain | Kind::Dawn | Kind::Dusk => 1.0,
             Kind::Fade => self.eased,
             Kind::Wipe => {
                 if f64::from(x).mul_add(self.dx, f64::from(y) * self.dy) <= self.edge {
@@ -655,7 +769,8 @@ pub fn blend_row(sweep: &Sweep, y: u32, old: &[u8], new: &[u8], out: &mut [u8]) 
 /// disc's bounding box for a grow, nothing when they are equal. `angle_deg`
 /// and `pos` are the spec's (already validated). Always a superset of the
 /// changed pixels: over-covering by a pixel is correct, under-covering is
-/// not.
+/// not. The field kinds' damage is [`field::Field::damage`]'s; here they
+/// cover the whole buffer.
 pub fn damage(
     kind: Kind,
     prev: f64,
@@ -675,7 +790,7 @@ pub fn damage(
     }
     match kind {
         Kind::None => Damage::none(),
-        Kind::Fade => Damage::whole(dims),
+        Kind::Fade | Kind::Bloom | Kind::Curtain | Kind::Dawn | Kind::Dusk => Damage::whole(dims),
         Kind::Wipe => wipe_damage(lo, hi, dims, angle_deg),
         Kind::Grow => grow_damage(hi, dims, pos),
     }

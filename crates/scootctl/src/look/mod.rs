@@ -1701,6 +1701,8 @@ fn run_show(look: &Look, name: &str) -> Result<(), String> {
                     "image": wallpaper.image, "color": wallpaper.color,
                     "mode": wallpaper.mode.map(|mode| mode.as_str()),
                     "fill": wallpaper.fill, "transition": wallpaper.transition.map(|transition| transition.as_str()),
+                    "duration-ms": wallpaper.duration_ms, "position": wallpaper.position,
+                    "feather": wallpaper.feather, "glow": wallpaper.glow,
                 })),
                 "icons": merged.icons_theme,
                 "night": merged.night_temperature,

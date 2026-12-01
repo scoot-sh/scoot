@@ -30,6 +30,7 @@ scootbg set ~/wallpapers --every 30m --shuffle
 scootbg set '#101014' --transition fade --duration-ms 800
 scootbg set city.png --transition wipe --angle 90
 scootbg set grid.png --transition grow --position 0,0 --output DP-1
+scootbg set dune.jpg --transition bloom --duration-ms 1100 --glow '#fd8c60'
 scootbg set ~/Pictures/focus.jpg --workspace 2  # one workspace, while it is active
 scootbg clear                         # back to the compositor's own background
 scootbg clear --output DP-2           # ... on one output
@@ -76,9 +77,10 @@ is drawn when it is; one scootbg has given up on
 (`gave-up` in `query`, said on stderr) is left out and shows nothing, and
 `set` still exits 0. They print nothing on
 success. **A transition flag without `--transition` is refused** (exit
-2), as is a `--transition` outside `none`/`fade`/`wipe`/`grow`, a
+2), as is a `--transition` outside `none`/`fade`/`wipe`/`grow`/`bloom`/`curtain`/`dawn`/`dusk`, a
 `--duration-ms` past `60000`, a non-number `--angle`, a `--position`
-outside `X,Y` fractions — and a `clear` with any of them. How a change
+outside `X,Y` fractions, a `--feather` that is not `0`–`8192` pixels, a
+`--glow` that is not `#rrggbb` — and a `clear` with any of them. How a change
 animates is [Transitions](./transitions.md). **An image that cannot be shown** (no such file, not a regular
 file, not a PNG/JPEG/GIF/WebP, too large, truncated or corrupt — or, for a
 link, no `curl`, no network, an HTTP error, an error page, a file past
@@ -226,7 +228,8 @@ silently ignored.
   for `apply-config` an error.
 - It returns once every output shows it, as `set` does, and prints nothing
   on success. Exit status: 0 applied or unchanged, and shown; 1 no daemon
-  could be started or reached (5 s), no reply (30 s), the daemon closed
+  could be started or reached (5 s), no reply (30 s, plus the section's
+  longest transition, whose last frame the reply waits for), the daemon closed
   the connection before answering (`scootbg kill`, a crash), another
   protocol, a daemon too old for `apply-config`, an image in the section
   that is not a file (the rest is applied; reported by every
@@ -322,8 +325,8 @@ daemon's stderr gives, such as `"no such file"`, `"shared memory:
 Cannot allocate memory (os error 12)"`, or `"out of memory: cannot
 allocate ... bytes for scaling"`), and is `null` otherwise; it is
 for a person or an agent to read, and its wording may change. `transition`
-is the animation running on the output now (`"fade"`, `"wipe"` or
-`"grow"`, else `null`; `none` lands at once and is never reported). While a
+is the animation running on the output now (its kind, such as `"fade"`
+or `"bloom"`, else `null`; `none` lands at once and is never reported). While a
 slideshow runs (`scootbg set DIR --every`, below), a `rotation` object
 follows `profile`: `{"directory":"/home/me/wallpapers","every_secs":1800,
 "shuffle":false,"files":12}` — what it cycles, every how many seconds, in

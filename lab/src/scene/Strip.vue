@@ -6,8 +6,8 @@
 // [animation] on, columns slide on the compositor's own curve.
 import { computed, watch } from "vue"
 import { state, workspace } from "../state"
-import { columnOffsets, distribute, scrollIntoView, type Rect } from "./layout"
-import { useStrip } from "./strip"
+import { scrollIntoView } from "./layout"
+import { placeWindows, useStrip } from "./strip"
 import { cssEasing } from "./motion"
 import { useTheme } from "./theme"
 import Window from "./Window.vue"
@@ -27,27 +27,7 @@ watch(
   { immediate: true },
 )
 
-const windows = computed(() => {
-  const gap = t.value.desktop.layout.gap
-  const offs = columnOffsets(widths.value, gap)
-  const ws = workspace.value
-  const out: { key: string; rect: Rect; model: (typeof ws.columns)[number]["windows"][number]; focused: boolean }[] = []
-  ws.columns.forEach((col, ci) => {
-    const hs = distribute(area.value.h, col.windows.length, gap)
-    let y = area.value.y
-    col.windows.forEach((w, wi) => {
-      const h = hs[wi] ?? 1
-      out.push({
-        key: w.id,
-        rect: { x: area.value.x + (offs[ci] ?? 0) - ws.view, y, w: widths.value[ci] ?? 1, h },
-        model: w,
-        focused: ci === ws.focused && wi === col.focused,
-      })
-      y += h + gap
-    })
-  })
-  return out
-})
+const windows = computed(() => placeWindows(workspace.value, area.value, widths.value, t.value.desktop.layout.gap))
 
 // The window an agent acts on (gap:agent-presence): the first window of the
 // first column that is not focused, so focus and agent are told apart.

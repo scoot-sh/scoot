@@ -201,3 +201,25 @@ fn every_string_token_refuses_injection_characters() {
         }
     }
 }
+
+/// The digits rule scootbg's `transition::parse_digits_in` and the lab's
+/// `isDigitsIn` hold too: any number of digits, judged by the value alone.
+#[test]
+fn digits_are_judged_by_their_value() {
+    assert!(is_digits_in("0", 0, 8192));
+    assert!(is_digits_in("8192", 0, 8192));
+    assert!(is_digits_in("000048", 0, 8192));
+    assert!(is_digits_in("0000000000000000000000700", 0, 60_000));
+    for bad in [
+        "",
+        "8193",
+        "00008193",
+        "-1",
+        "+1",
+        "4.5",
+        " 1",
+        "99999999999999999999999",
+    ] {
+        assert!(!is_digits_in(bad, 0, 8192), "{bad:?}");
+    }
+}

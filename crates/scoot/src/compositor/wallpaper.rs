@@ -27,8 +27,8 @@
 //!
 //! See [`queue`]: runs never overlap (two would race, and the older section
 //! could land last), only the newest waiting section runs next, a run is
-//! waited on for 40 s at most, and a failed run's section stays queued and
-//! is retried on the next trigger.
+//! waited on for 40 s plus its section's longest transition at most, and a
+//! failed run's section stays queued and is retried on the next trigger.
 //!
 //! # The profile
 //!
@@ -47,7 +47,7 @@ mod section;
 mod tests;
 
 use std::ffi::OsStr;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -120,6 +120,12 @@ impl Wallpaper {
     /// its run by (pids can be reused, seqs cannot).
     pub fn newest_seq(&self) -> Option<u64> {
         self.queue.newest_seq()
+    }
+
+    /// The newest submission's longest transition: how much longer than
+    /// its plain bound a deferred wait waits for its run.
+    pub fn newest_transition(&self) -> Duration {
+        self.queue.newest_transition()
     }
 
     /// The queue, for the glue's tests.
@@ -207,6 +213,7 @@ impl State {
                 self.submit_wallpaper(Section {
                     command: live.command,
                     json: "{}".to_owned(),
+                    transition: Duration::ZERO,
                 });
                 Reloaded::Applied {
                     values: true,
@@ -230,7 +237,9 @@ impl State {
     }
 
     fn submit_wallpaper(&mut self, section: Section) {
-        self.wallpaper.queue.submit(section.command, section.json);
+        self.wallpaper
+            .queue
+            .submit(section.command, section.json, section.transition);
         self.drive_wallpaper();
     }
 
@@ -321,10 +330,10 @@ impl State {
     /// passed (else re-arms: a timer is never early by design, but this does
     /// not depend on it), then starts whatever is next.
     fn expire_wallpaper(&mut self) {
-        if let Some(pid) = self.wallpaper.queue.expire(Instant::now()) {
+        if let Some((pid, waited)) = self.wallpaper.queue.expire(Instant::now()) {
             tracing::warn!(
                 pid,
-                timeout_s = queue::PATIENCE.as_secs(),
+                timeout_s = waited.as_secs(),
                 "scootbg apply-config has not finished; no longer waiting on it (it keeps \
                  running, and its exit is logged when it comes). A hung disk under the state \
                  file is the usual cause"

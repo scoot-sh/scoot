@@ -74,8 +74,16 @@ mod tests;
 pub const START_WAIT: Duration = Duration::from_secs(5);
 
 /// How long to wait for a reply once connected: the client's usual bound
-/// (`client`), since the reply waits for an image to decode.
+/// (`client`), since the reply waits for an image to decode. A section
+/// whose change animates waits its longest transition more
+/// ([`reply_wait`]).
 pub const REPLY_WAIT: Duration = Duration::from_secs(30);
+
+/// How long the exchange for `section` may take: [`REPLY_WAIT`], plus its
+/// longest transition, whose last frame the reply waits for.
+fn reply_wait(section: &Section) -> Duration {
+    REPLY_WAIT + Duration::from_millis(u64::from(section.longest_transition_ms()))
+}
 
 /// Between tries while a daemon starts: it binds its socket about a
 /// millisecond after it is spawned (measured: 5 ms here cost 3 ms of every
@@ -350,12 +358,12 @@ fn exchange(mut stream: UnixStream, profile: &Profile, section: &Section) -> Res
         | io::ErrorKind::UnexpectedEof => Failure::Gone,
         io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => Failure::Said(format!(
             "the daemon did not answer within {} s (the change may still happen)",
-            REPLY_WAIT.as_secs()
+            reply_wait(section).as_secs()
         )),
         _ => Failure::Said(format!("talking to the daemon: {error}")),
     };
     // One bound for the whole exchange, both replies included.
-    let deadline = Instant::now() + REPLY_WAIT;
+    let deadline = Instant::now() + reply_wait(section);
     let left = || {
         // Never zero, which would mean no timeout at all.
         Some(

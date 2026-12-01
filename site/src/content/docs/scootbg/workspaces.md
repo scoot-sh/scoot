@@ -108,9 +108,10 @@ ignored (the base shows there) rather than guessed.
 ## Saved and restored
 
 Every `set --workspace` and `clear --workspace` is saved in the
-profile's state file like any choice (version 3: an older scootbg reads
-nothing from such a file, and never writes it away), and restored at
-the next start — transition included.
+profile's state file like any choice (version 3, or 4 when a mapping's
+transition is a bloom, curtain, dawn or dusk or has a feather or glow:
+an older scootbg reads nothing from a version it does not know, and never
+writes it away), and restored at the next start — transition included.
 
 Scoot's `[wallpaper]` section manages the same mappings: `[wallpaper.workspace."2"]`
 for every output, `[wallpaper.output."DP-1".workspace."2"]` for one output

@@ -28,6 +28,18 @@
 //! ends the transition at once, showing the final wallpaper the normal
 //! way.
 //!
+//! ## Field kinds
+//!
+//! Bloom, curtain, dawn, dusk and a feathered wipe or grow compute their
+//! arrival field once when they start (or restart), from the target's
+//! light (`crate::transition::field::Light`, made on the worker with its
+//! pixels; a solid color reads as flat), and free it when they finish.
+//! Each frame buffer remembers the front it was last drawn at, so a frame
+//! redraws only the tiles whose class changed since that buffer's last
+//! frame, and damages only the tiles that changed since the frame on
+//! screen. A buffer allocated or a restart forgets it, and the next frame
+//! into that buffer draws every tile.
+//!
 //! ## Pacing
 //!
 //! The eased progress comes from the clock, so a slow frame drops frames
@@ -41,8 +53,9 @@
 //! ## No per-frame allocation
 //!
 //! Endpoints are shared references (colors fill one reused scanline per
-//! transition, not per frame); the sweep is stack geometry; damage is at
-//! most four stack rects. The frame callback and feedback objects are the
+//! transition, not per frame); the sweep is stack geometry; a field draws
+//! from its own scratch, allocated once per (re)start; damage is at most
+//! `transition::MAX_RECTS` stack rects. The frame callback and feedback objects are the
 //! only per-frame protocol objects, freed at once.
 
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
@@ -69,6 +82,7 @@ use crate::jobs::{Jobs, Target};
 use crate::outputs::{Entry, OutputId};
 use crate::paint::{self, Drawn, Plan};
 use crate::print::warn;
+use crate::transition::field::{Field, Src};
 use crate::transition::{self, Spec};
 use crate::wallpaper::Wallpaper;
 
@@ -113,6 +127,14 @@ struct Active {
     frames: [Option<canvas::ShmSlot>; 2],
     /// The frame on screen, for release matching and restart snapshots.
     current: Option<usize>,
+    /// The arrival field of a field kind (`None` for a fade or a hard wipe
+    /// or grow), made once per (re)start, freed with the transition.
+    field: Option<Field>,
+    /// The field's front each frame buffer was last drawn at (`None`: its
+    /// content is unknown to the field), and the front of the frame on
+    /// screen, for damage.
+    written: [Option<i32>; 2],
+    last_front: i32,
     /// What is on screen at a restart, copied once from the last frame.
     /// `None` until the first restart needs it.
     snap: Option<Pixels>,
@@ -321,6 +343,7 @@ fn start(
             }
         },
     };
+    let field = field_for(&spec, dims, &to);
     let frame = match frame_buffer(globals, qh, entry.output.id(), dims) {
         Ok(frame) => frame,
         Err(error) => {
@@ -349,6 +372,8 @@ fn start(
         Endpoint::Pixels(_) => Vec::new(),
     };
     let step = transition::step_for_elapsed(spec.duration_ms, 0);
+    let last_eased = transition::progress(&spec, 0);
+    let last_front = field.as_ref().map_or(0, |field| field.front(last_eased));
     transitions.active.push((
         entry.output.id(),
         Active {
@@ -359,10 +384,13 @@ fn start(
             dims,
             started: now,
             last_step: step,
-            last_eased: transition::progress(&spec, 0),
+            last_eased,
             committed: false,
             frames: [Some(frame), None],
             current: None,
+            field,
+            written: [None, None],
+            last_front,
             snap: None,
             from_row,
             to_row,
@@ -503,6 +531,12 @@ fn retarget(
         row
     };
     let active = &mut transitions.active[position].1;
+    // The old field goes before the new one is made: at most one per
+    // output at any time.
+    active.field = None;
+    active.field = field_for(&retargeted.spec, dims, &retargeted.to);
+    active.written = [None, None];
+    active.last_front = 0;
     active.to = retargeted.to;
     active.target = retargeted.target;
     active.spec = retargeted.spec;
@@ -522,6 +556,17 @@ fn retarget(
     entry.output.set_running(Some(retargeted.spec.kind));
     transitions.arm_timer();
     true
+}
+
+/// The arrival field for `spec` into `to` on `dims`, for a field kind:
+/// from the target's light when its pixels carry one (a solid color, or
+/// pixels without one, read as flat).
+fn field_for(spec: &Spec, dims: (u32, u32), to: &Endpoint) -> Option<Field> {
+    let light = match to {
+        Endpoint::Pixels(pixels) => pixels.memory().light(),
+        Endpoint::Solid(_) => None,
+    };
+    Field::build(spec, dims, light)
 }
 
 /// A fresh snapshot buffer at `dims`, holding a copy of `frame_bytes`:
@@ -656,7 +701,9 @@ fn alloc_frame(
         .position(|slot| slot.is_none())?;
     match frame_buffer(globals, qh, entry.output.id(), dims) {
         Ok(slot) => {
-            transitions.active[position].1.frames[empty] = Some(slot);
+            let active = &mut transitions.active[position].1;
+            active.frames[empty] = Some(slot);
+            active.written[empty] = None;
             Some(empty)
         }
         Err(error) => {
@@ -702,44 +749,73 @@ fn render_frame(
         },
     };
     let started = Instant::now();
-    let sweep = transition::Sweep::new(&spec, eased, dims);
     let row_len = dims.0 as usize * 4;
-    // Borrowed once per side: the borrow checker cannot see through the
-    // tuple, so the rows come out of a helper scope each row.
-    {
-        let active = &mut transitions.active[position].1;
-        let Some(slot) = active.frames[index].as_mut() else {
-            active.last_step = step;
-            return false;
-        };
-        let Some(memory) = slot.memory_mut() else {
-            active.last_step = step;
+    // Split borrows of the one transition: the frame written, the field's
+    // scratch, and the endpoints read.
+    let (damage, front) = {
+        let Active {
+            from,
+            to,
+            from_row,
+            to_row,
+            frames,
+            field,
+            written,
+            last_front,
+            last_eased,
+            last_step,
+            ..
+        } = &mut transitions.active[position].1;
+        let last_front = *last_front;
+        let Some(memory) = frames[index].as_mut().and_then(|slot| slot.memory_mut()) else {
+            *last_step = step;
             return false;
         };
         let out = memory.bytes_mut();
-        for y in 0..dims.1 {
-            let o = y as usize * row_len;
-            let from = endpoint_row(&active.from, &active.from_row, y, row_len);
-            let to = endpoint_row(&active.to, &active.to_row, y, row_len);
-            transition::blend_row(&sweep, y, from, to, &mut out[o..o + row_len]);
+        match field {
+            Some(field) => {
+                let front = field.front(eased);
+                field.render(
+                    front,
+                    written[index],
+                    endpoint_src(from, from_row),
+                    endpoint_src(to, to_row),
+                    out,
+                );
+                written[index] = Some(front);
+                (field.damage(last_front, front), Some(front))
+            }
+            None => {
+                let sweep = transition::Sweep::new(&spec, eased, dims);
+                for y in 0..dims.1 {
+                    let o = y as usize * row_len;
+                    let from = endpoint_row(from, from_row, y, row_len);
+                    let to = endpoint_row(to, to_row, y, row_len);
+                    transition::blend_row(&sweep, y, from, to, &mut out[o..o + row_len]);
+                }
+                let damage = transition::damage(
+                    spec.kind,
+                    *last_eased,
+                    eased,
+                    dims,
+                    spec.angle_deg,
+                    spec.pos.unwrap_or(transition::CENTER),
+                );
+                (damage, None)
+            }
         }
-    }
+    };
     let measured_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
     let skip = transition::skip_for(measured_ms);
-    let damage = transition::damage(
-        spec.kind,
-        transitions.active[position].1.last_eased,
-        eased,
-        dims,
-        spec.angle_deg,
-        spec.pos,
-    );
     if damage.is_empty() {
         // Identical to what is on screen: no commit, no callback. The
         // clock advances anyway; the timer drives the next frame.
         let active = &mut transitions.active[position].1;
         active.last_step = step + skip;
         active.last_eased = eased;
+        if let Some(front) = front {
+            active.last_front = front;
+        }
         return false;
     }
     let seq = transitions.next_seq;
@@ -813,8 +889,20 @@ fn render_frame(
     active.await_since = now;
     active.last_step = step + skip;
     active.last_eased = eased;
+    if let Some(front) = front {
+        active.last_front = front;
+    }
     active.committed = true;
     true
+}
+
+/// An endpoint as a field draws from it: the solid scanline, or the shared
+/// pixels.
+fn endpoint_src<'a>(endpoint: &'a Endpoint, solid: &'a [u8]) -> Src<'a> {
+    match endpoint {
+        Endpoint::Solid(_) => Src::Row(solid),
+        Endpoint::Pixels(pixels) => Src::Full(pixels.memory().bytes()),
+    }
 }
 
 /// One row of an endpoint: the solid scanline (one row, reused for every

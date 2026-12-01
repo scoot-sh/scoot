@@ -14,6 +14,8 @@ import {
   hasControl,
   hasOwn,
   isCursorAccent,
+  isDigitsIn,
+  isFractionPair,
   isHexColor,
   isIdentifier,
   isImageFileName,
@@ -73,6 +75,10 @@ export function checkKind(kind: LeafKind, value: unknown): string | null {
       return isCursorAccent(value) ? null : 'must be exactly #rrggbb or "none"'
     case "bool":
       return typeof value === "boolean" ? null : "must be true or false"
+    case "fraction-pair":
+      return isFractionPair(value) ? null : "must be two fractions of the width and height as `X,Y`, each 0 to 1"
+    case "digits":
+      return isDigitsIn(value, kind.max) ? null : `must be a whole number from 0 to ${kind.max}, as a string`
     case "glyph":
       return typeof value === "string" ? checkGlyph(value) : "must be a glyph string"
     case "image-path": {
@@ -177,6 +183,11 @@ export function validateGrammar(look: Look): LookError[] {
       out.push({ path: "wallpaper.sha256", message: "a URL wallpaper requires a sha256 pin of exactly 64 hex digits" })
     if (wp.image !== undefined && wp.sha256 !== undefined && !url)
       out.push({ path: "wallpaper.sha256", message: "sha256 pins only accompany URL wallpapers" })
+    // schema.rs validate_wallpaper_transition: the tunables need a transition that animates.
+    const animates = wp.transition !== undefined && wp.transition !== "none"
+    for (const key of ["duration-ms", "position", "feather", "glow"] as const)
+      if (wp[key] !== undefined && !animates)
+        out.push({ path: `wallpaper.${key}`, message: "applies to a wallpaper transition: set `transition` to one that animates" })
   }
 
   for (const [slot, path] of Object.entries(look.fonts.files ?? {})) {

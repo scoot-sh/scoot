@@ -175,7 +175,7 @@ USAGE:
                     [--fill '#rrggbb'] [--filter FILTER] [--transition KIND ...]
 
     KIND ... is [--duration-ms MS] [--easing EASING] [--angle DEGREES]
-               [--position X,Y]
+               [--position X,Y] [--feather PX] [--glow '#rrggbb']
 
 An argument starting with '#' is a color: '#' and six hex digits, either
 case, such as '#1e1e2e'; quote it, since the shell reads '#' as a comment.
@@ -245,20 +245,36 @@ PNG's eXIf chunk).
                      when set (needs --every)
     --transition KIND
                      how the new wallpaper arrives: none (the default: it
-                     lands at once), fade, wipe or grow. With a kind, the
-                     change animates from what is on screen now; a newer
-                     `set` mid-transition starts from the frame showing
-                     then, never queued behind it
+                     lands at once), fade, wipe, grow, or one that reads
+                     the new picture: bloom (opens from its brightest
+                     region, the front following its light), curtain
+                     (drops in from an edge, the top by default), dawn
+                     (its highlights and top first) or dusk (its shadows
+                     and bottom first). With a kind, the change animates
+                     from what is on screen now; a newer `set`
+                     mid-transition starts from the frame showing then,
+                     never queued behind it
     --duration-ms MS how long the transition takes, in milliseconds
                      (default 500; 0 lands at once; at most 60000)
     --easing EASING  how it moves through the time: linear, ease-in,
                      ease-out (the default), ease-in-out or smooth
-    --angle DEGREES  a wipe's direction in degrees, clockwise from the
-                     positive x-axis: 0 (the default) wipes in from the
-                     left edge, 90 from the top, 180 from the right, 270
-                     from the bottom
-    --position X,Y   where a grow starts, as fractions of the width and
-                     height (default 0.5,0.5, the center)
+    --angle DEGREES  a wipe's or curtain's direction in degrees, clockwise
+                     from the positive x-axis: 0 comes in from the left
+                     edge (a wipe's default), 90 from the top (a curtain's
+                     default), 180 from the right, 270 from the bottom
+    --position X,Y   where a grow or bloom starts, as fractions of the
+                     width and height (a grow's default 0.5,0.5, the
+                     center; a bloom without one opens from the new
+                     picture's brightest region, else the center)
+    --feather PX     a wipe's or grow's soft edge, in pixels (default 3%
+                     of the output's shorter side; 0 is a hard edge;
+                     at most 8192, and drawn no wider than 35% of the
+                     sweep: a wipe's distance across the output, a
+                     grow's from its position to the farthest corner);
+                     the other kinds have their own
+    --glow '#rrggbb' a color that glows in the soft front of a bloom,
+                     curtain, dawn, dusk or feathered wipe or grow, such
+                     as the new look's accent (default none)
 
 Without --output, every output shows it, including outputs plugged in
 later, and any choice made for a single output is replaced. With --output
@@ -328,6 +344,8 @@ EXAMPLES:
     scootbg set ~/wallpapers --every 30m --shuffle
     scootbg set '#101014' --transition fade --duration-ms 800
     scootbg set ~/wallpapers/city.png --transition wipe --angle 90
+    scootbg set ~/wallpapers/dune.jpg --transition bloom --duration-ms 1000 \\
+        --glow '#fd8c60'
 
 SEE ALSO:
     `scootbg help set` prints this page; `scootbg --help --json` is the
@@ -740,13 +758,17 @@ impl fmt::Display for Error {
                 } else if *flag == FILTER {
                     "lanczos3, catmull-rom, bilinear or nearest"
                 } else if *flag == TRANSITION {
-                    "none, fade, wipe or grow"
+                    "none, fade, wipe, grow, bloom, curtain, dawn or dusk"
                 } else if *flag == DURATION_MS {
                     "milliseconds as digits, 0 to 60000"
                 } else if *flag == EASING {
                     "linear, ease-in, ease-out, ease-in-out or smooth"
                 } else if *flag == ANGLE {
                     "degrees as a number"
+                } else if *flag == FEATHER {
+                    "pixels as digits, 0 to 8192 (0 is a hard edge)"
+                } else if *flag == GLOW {
+                    "a color, '#rrggbb'"
                 } else {
                     "two fractions of the width and height as `X,Y`"
                 };
@@ -1232,6 +1254,8 @@ const DURATION_MS: &str = "--duration-ms";
 const EASING: &str = "--easing";
 const ANGLE: &str = "--angle";
 const POSITION: &str = "--position";
+const FEATHER: &str = "--feather";
+const GLOW: &str = "--glow";
 const NO_ANIMATE: &str = "--no-animate";
 
 /// `set COLOR|PATH|URL|DIR [--output NAME] [--mode M] [--fill C] [--filter F]
@@ -1258,6 +1282,8 @@ fn change<I: Iterator<Item = Result<String, String>>>(
             EASING,
             ANGLE,
             POSITION,
+            FEATHER,
+            GLOW,
             NO_ANIMATE,
         ]
     } else {
@@ -1279,7 +1305,7 @@ fn change<I: Iterator<Item = Result<String, String>>>(
     let mut target: Option<String> = None;
     // Indexed as `flags`; the last, `--no-animate`, is a boolean handled
     // above and never lands here (its slot stays `None`).
-    let mut values: [Option<String>; 13] = Default::default();
+    let mut values: [Option<String>; 15] = Default::default();
     // `--shuffle` takes no value, so it is kept out of `flags` (whose
     // machinery reads one) and handled here, bare only.
     let mut shuffle = false;
@@ -1362,6 +1388,8 @@ fn change<I: Iterator<Item = Result<String, String>>>(
         easing,
         angle,
         position,
+        feather,
+        glow,
         no_animate_value,
     ] = values;
     // `--no-animate` never lands in `values` (handled above as a boolean);
@@ -1380,7 +1408,15 @@ fn change<I: Iterator<Item = Result<String, String>>>(
     if shuffle && every.is_none() {
         return Err(Error::ShuffleNeedsEvery);
     }
-    let transition = parse_transition(transition, duration_ms, easing, angle, position)?;
+    let transition = parse_transition(TransitionFlags {
+        transition,
+        duration_ms,
+        easing,
+        angle,
+        position,
+        feather,
+        glow,
+    })?;
     if argument.starts_with('#') {
         for (flag, given) in [
             (MODE, &mode),
@@ -1534,17 +1570,31 @@ fn check_workspace(value: String) -> Result<String, Error> {
     Ok(value)
 }
 
-/// The five transition flags as one [`Spec`](crate::transition::Spec):
-/// parsed strictly and together (`crate::transition::assemble`), so a
-/// stray `--duration-ms` teaches rather than being ignored.
-fn parse_transition(
+/// The transition flags as given.
+struct TransitionFlags {
     transition: Option<String>,
     duration_ms: Option<String>,
     easing: Option<String>,
     angle: Option<String>,
     position: Option<String>,
-) -> Result<crate::transition::Spec, Error> {
+    feather: Option<String>,
+    glow: Option<String>,
+}
+
+/// The seven transition flags as one [`Spec`](crate::transition::Spec):
+/// parsed strictly and together (`crate::transition::assemble`), so a
+/// stray `--duration-ms` teaches rather than being ignored.
+fn parse_transition(flags: TransitionFlags) -> Result<crate::transition::Spec, Error> {
     use crate::transition::{self, Kind};
+    let TransitionFlags {
+        transition,
+        duration_ms,
+        easing,
+        angle,
+        position,
+        feather,
+        glow,
+    } = flags;
     let kind = transition
         .map(|value| {
             Kind::parse(&value).map_err(|_| Error::BadValue {
@@ -1559,6 +1609,8 @@ fn parse_transition(
         easing.as_deref(),
         angle.as_deref(),
         position.as_deref(),
+        feather.as_deref(),
+        glow.as_deref(),
         |key| format!("--{key}"),
     )
     .map_err(|error| {
@@ -1569,6 +1621,8 @@ fn parse_transition(
                     "--duration-ms" => DURATION_MS,
                     "--easing" => EASING,
                     "--angle" => ANGLE,
+                    "--feather" => FEATHER,
+                    "--glow" => GLOW,
                     _ => POSITION,
                 };
                 Error::TransitionOnly(flag)
@@ -1590,6 +1644,11 @@ fn parse_transition(
                 flag: POSITION,
                 value,
             },
+            ParseError::BadFeather(value) => Error::BadValue {
+                flag: FEATHER,
+                value,
+            },
+            ParseError::BadGlow(value, _) => Error::BadValue { flag: GLOW, value },
         }
     })
 }

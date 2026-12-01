@@ -535,7 +535,9 @@ fn transition_keys_parse_stand_alone_and_order_canonically() {
             duration_ms: 800,
             easing: Easing::EaseOut,
             angle_deg: 0.0,
-            pos: (0.5, 0.5),
+            pos: Some((0.5, 0.5)),
+            feather: None,
+            glow: None,
         }
     );
     assert_eq!(
@@ -545,7 +547,9 @@ fn transition_keys_parse_stand_alone_and_order_canonically() {
             duration_ms: 500,
             easing: Easing::EaseOut,
             angle_deg: 90.0,
-            pos: (0.5, 0.5),
+            pos: Some((0.5, 0.5)),
+            feather: None,
+            glow: None,
         }
     );
     // Each table stands alone for its own keys, but an output with no
@@ -557,7 +561,9 @@ fn transition_keys_parse_stand_alone_and_order_canonically() {
             duration_ms: 800,
             easing: Easing::EaseOut,
             angle_deg: 0.0,
-            pos: (0.5, 0.5),
+            pos: Some((0.5, 0.5)),
+            feather: None,
+            glow: None,
         }
     );
     // Canonical order is byte order, with the new keys among the old.
@@ -675,7 +681,9 @@ fn workspace_tables_carry_transitions_stand_alone() {
             duration_ms: 500,
             easing: Easing::EaseOut,
             angle_deg: 90.0,
-            pos: (0.5, 0.5),
+            pos: Some((0.5, 0.5)),
+            feather: None,
+            glow: None,
         }
     );
     assert_eq!(record.workspaces[1].3, Spec::none(), "no key: nothing");
@@ -771,4 +779,80 @@ fn workspace_tables_are_refused_strictly() {
     json.push_str("}}}}");
     let message = refused(&json);
     assert!(message.contains("workspace"), "{message}");
+}
+
+/// `feather` and `glow` parse beside a transition at every level, sit in
+/// canonical byte order, and are refused malformed or without a
+/// transition; a bloom without a position finds its own.
+#[test]
+fn feather_and_glow_are_transition_keys() {
+    use crate::color::Color;
+    use crate::transition::Kind;
+    let section = parse(
+        r##"{"image":"/a.png","transition":"bloom","glow":"#fd8c60",
+            "workspace":{"2":{"color":"#101014","transition":"grow","feather":"48"}}}"##,
+    )
+    .unwrap();
+    let top = section.transition(None);
+    assert_eq!(top.kind, Kind::Bloom);
+    assert_eq!(top.pos, None, "a bloom finds its own origin");
+    assert_eq!(
+        top.glow,
+        Some(Color {
+            r: 0xfd,
+            g: 0x8c,
+            b: 0x60
+        })
+    );
+    assert_eq!(
+        section.canonical(),
+        r##"{"glow":"#fd8c60","image":"/a.png","transition":"bloom","workspace":{"2":{"color":"#101014","feather":"48","transition":"grow"}}}"##
+    );
+    for (json, needle) in [
+        (
+            r##"{"color":"#101014","feather":"4"}"##,
+            "`feather` applies to a transition",
+        ),
+        (
+            r##"{"color":"#101014","glow":"#ffffff"}"##,
+            "`glow` applies to a transition",
+        ),
+        (
+            r##"{"color":"#101014","transition":"wipe","feather":"-1"}"##,
+            "bad feather",
+        ),
+        (
+            r##"{"color":"#101014","transition":"wipe","feather":"9000"}"##,
+            "bad feather",
+        ),
+        (
+            r##"{"color":"#101014","transition":"bloom","glow":"orange"}"##,
+            "glow",
+        ),
+        (
+            r##"{"color":"#101014","transition":"focus"}"##,
+            "unknown transition",
+        ),
+    ] {
+        let error = parse(json).unwrap_err().to_string();
+        assert!(error.contains(needle), "{json}: {error}");
+    }
+}
+
+/// The reply to a section waits for its longest transition: every table
+/// counts, a `none` or zero duration does not.
+#[test]
+fn the_longest_transition_is_every_tables() {
+    let none = parse(r##"{"color":"#101014"}"##).unwrap();
+    assert_eq!(none.longest_transition_ms(), 0);
+    let zero = parse(r##"{"color":"#101014","transition":"fade","duration-ms":"0"}"##).unwrap();
+    assert_eq!(zero.longest_transition_ms(), 0);
+    let mixed = parse(
+        r##"{"color":"#101014","transition":"fade","duration-ms":"800",
+            "output":{"DP-1":{"color":"#000000","transition":"bloom","duration-ms":"45000",
+                "workspace":{"3":{"color":"#202020","transition":"wipe","duration-ms":"50000"}}}},
+            "workspace":{"2":{"color":"#101014","transition":"curtain","duration-ms":"1200"}}}"##,
+    )
+    .unwrap();
+    assert_eq!(mixed.longest_transition_ms(), 50_000);
 }

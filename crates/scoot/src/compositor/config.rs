@@ -1432,21 +1432,21 @@ fn validate_layer_wallpaper_table(
     check_layer_str(&format!("{prefix}.mode"), table.mode.as_deref())?;
     check_layer_str(&format!("{prefix}.fill"), table.fill.as_deref())?;
     check_layer_str(&format!("{prefix}.transition"), table.transition.as_deref())?;
-    for key in [
-        "filter",
-        "sha256",
-        "duration_ms",
-        "easing",
-        "angle",
-        "position",
-    ] {
+    // A look's transition tunables (the top level only: a per-output or
+    // per-workspace key is not in the allowlist, which refuses it here).
+    check_layer_str(
+        &format!("{prefix}.duration-ms"),
+        table.duration_ms.as_deref(),
+    )?;
+    check_layer_str(&format!("{prefix}.position"), table.position.as_deref())?;
+    check_layer_str(&format!("{prefix}.feather"), table.feather.as_deref())?;
+    check_layer_str(&format!("{prefix}.glow"), table.glow.as_deref())?;
+    for key in ["filter", "sha256", "easing", "angle"] {
         let present = match key {
             "filter" => table.filter.is_some(),
             "sha256" => table.sha256.is_some(),
-            "duration_ms" => table.duration_ms.is_some(),
             "easing" => table.easing.is_some(),
-            "angle" => table.angle.is_some(),
-            _ => table.position.is_some(),
+            _ => table.angle.is_some(),
         };
         if present {
             return Err(format!(
@@ -1653,6 +1653,8 @@ fn wallpaper_table_has_keys(table: &WallpaperTable) -> bool {
         || table.easing.is_some()
         || table.angle.is_some()
         || table.position.is_some()
+        || table.feather.is_some()
+        || table.glow.is_some()
 }
 /// A reload that could not load or validate the file. The running config is
 /// untouched; the message is what the `reload` reply (and the log) carries.

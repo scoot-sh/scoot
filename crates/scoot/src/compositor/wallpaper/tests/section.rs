@@ -737,6 +737,38 @@ position = "0,0"
         }),
         "transition keys pass through like the wallpaper keys"
     );
+    // The soft-front keys pass through the same way, at every level.
+    let got = json(
+        r##"
+[wallpaper]
+image = "/srv/dune.png"
+transition = "bloom"
+position = "0.7,0.3"
+glow = "#fd8c60"
+
+[wallpaper.workspace."2"]
+color = "#101014"
+transition = "grow"
+feather = "48"
+"##,
+    );
+    assert_eq!(
+        got,
+        json!({
+            "image": "/srv/dune.png",
+            "transition": "bloom",
+            "position": "0.7,0.3",
+            "glow": "#fd8c60",
+            "workspace": {
+                "2": {"color": "#101014", "transition": "grow", "feather": "48"}
+            }
+        })
+    );
+    let got = problem("[wallpaper]\nfeather = 12\n");
+    assert!(
+        got.contains("`wallpaper.feather` must be a string, not a number"),
+        "{got}"
+    );
     // A non-string transition value is refused by name, like any other.
     let got = problem("[wallpaper]\ntransition = 3\n");
     assert!(
@@ -800,4 +832,69 @@ fn workspace_keys_are_refused_by_name() {
     );
     let got = problem("[wallpaper.output.\"DP-1\".workspace.\"2\"]\nimage = 3\n");
     assert!(got.contains("must be a string"), "{got}");
+}
+
+/// The longest transition any table animates through, as scootbg will
+/// read it: what the queue and a reload-wait add to their bounds. Each
+/// table alone; `none` and no `transition` animate nothing; no
+/// `duration-ms` is scootbg's default; one scootbg will refuse counts as
+/// the cap (an over-long bound on a run that fails at once costs nothing).
+#[test]
+fn the_longest_transition_is_every_tables_longest() {
+    use std::time::Duration;
+
+    use crate::compositor::wallpaper::section::{DEFAULT_TRANSITION_MS, MAX_TRANSITION_MS};
+    let ms = |toml: &str| section(toml).transition;
+    let millis = |ms: u32| Duration::from_millis(u64::from(ms));
+    assert_eq!(ms("[wallpaper]\ncolor = \"#101014\"\n"), Duration::ZERO);
+    assert_eq!(
+        ms("[wallpaper]\ncolor = \"#101014\"\ntransition = \"none\"\nduration-ms = \"9000\"\n"),
+        Duration::ZERO
+    );
+    assert_eq!(
+        ms("[wallpaper]\ncolor = \"#101014\"\ntransition = \"fade\"\n"),
+        millis(DEFAULT_TRANSITION_MS)
+    );
+    // A workspace table of an output's, the deepest, counts too; and a
+    // `duration-ms` beside no `transition` lends nothing to another table.
+    assert_eq!(
+        ms(r##"
+[wallpaper]
+color = "#101014"
+transition = "bloom"
+duration-ms = "1100"
+
+[wallpaper.output."DP-1"]
+color = "#101014"
+duration-ms = "59000"
+
+[wallpaper.output."DP-1".workspace."2"]
+color = "#101014"
+transition = "dusk"
+duration-ms = "45000"
+
+[wallpaper.workspace."3"]
+color = "#101014"
+transition = "wipe"
+duration-ms = "000700"
+"##),
+        Duration::from_secs(45)
+    );
+    for bad in ["60001", "half", "", "99999999999999999999999", "-1"] {
+        assert_eq!(
+            ms(&format!(
+                "[wallpaper]\ncolor = \"#101014\"\ntransition = \"wipe\"\nduration-ms = \"{bad}\"\n"
+            )),
+            millis(MAX_TRANSITION_MS),
+            "{bad:?}"
+        );
+    }
+    assert_eq!(
+        MAX_TRANSITION_MS, 60_000,
+        "scootbg's transition::MAX_DURATION_MS"
+    );
+    assert_eq!(
+        DEFAULT_TRANSITION_MS, 500,
+        "scootbg's transition::DEFAULT_DURATION_MS"
+    );
 }

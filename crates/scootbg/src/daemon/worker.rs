@@ -36,6 +36,7 @@ use crate::image::render::render_each;
 use crate::jobs::Target;
 use crate::lockblur::blurred_png;
 use crate::print::warn;
+use crate::transition::field::Light;
 use crate::wallpaper::Image;
 
 #[cfg(test)]
@@ -45,13 +46,17 @@ mod tests;
 /// its buffer, shared by all of them, or why not (for stderr).
 pub type Rendered = ((u32, u32), Result<Drawn, String>);
 
-/// One drawn size: the buffer, and the lock screen's blurred picture of it
-/// (`crate::lockblur`) when that could be made. A picture that could not
-/// leaves the wallpaper unaffected: the lock screen shows its own
-/// background on that output instead.
+/// One drawn size: the buffer, the lock screen's blurred picture of it
+/// (`crate::lockblur`) when that could be made, and its light at
+/// transition-field resolution (`crate::transition::field::Light`), so a
+/// transition into it never reads the full buffer on the loop. A picture
+/// that could not be made leaves the wallpaper unaffected: the lock screen
+/// shows its own background on that output instead, and a transition
+/// reads the picture as flat.
 pub struct Drawn {
     pub buffer: ShmBuffer,
     pub lock: Option<Box<[u8]>>,
+    pub light: Option<Light>,
 }
 
 /// A finished job: every target drawn (or not), or the image unusable.
@@ -307,7 +312,12 @@ pub fn work(image: &Image, targets: &[Target]) -> Done {
         let drawn = drawn
             .map(|buffer| {
                 let lock = lock_picture(&buffer, dims);
-                Drawn { buffer, lock }
+                let light = light(&buffer, dims);
+                Drawn {
+                    buffer,
+                    lock,
+                    light,
+                }
             })
             .map_err(|error| error.to_string());
         out.push((dims, drawn));
@@ -332,6 +342,13 @@ fn lock_picture(buffer: &ShmBuffer, dims: (u32, u32)) -> Option<Box<[u8]>> {
             None
         }
     }
+}
+
+/// A drawn buffer's light for transitions: one byte per field cell
+/// (32,400 B at 1080p), on this thread and once per size.
+fn light(buffer: &ShmBuffer, dims: (u32, u32)) -> Option<Light> {
+    let stride = usize::try_from(buffer.geometry().stride).ok()?;
+    Light::of_xrgb(buffer.pixels(), dims, stride)
 }
 
 /// The still an animation shows: its first, composited frame. The full

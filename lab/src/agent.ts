@@ -35,6 +35,7 @@ import { PREVIEW } from "./critique/picture"
 import { clip } from "./clip"
 import { lookFromImage } from "./look-from-image"
 import { clearPhoto, photoFromUrl } from "./photo/photo"
+import { endTransition, seek, startTransition, tx, type TransitionOpts } from "./transition/player"
 import { applyGreetOptions, describeGreeter, greetOptionsOf, greetView, type GreetOptions } from "./greet"
 import { LAYOUT_PATTERN, MESSAGE_LIMIT, USER_LIMIT, nextLock, type LockOptions } from "./scene/lock/options"
 import { LOCK_STATES, LOCK_VARIANTS } from "./scene/lock/layout"
@@ -348,6 +349,31 @@ export const lab = {
   exportBar(slot: Slot = "a") {
     return exportBar(slot)
   },
+  /**
+   * Play a wallpaper transition from look `from` to look `to` on slot A,
+   * as scootbg draws it (its field math, crates/scootbg/src/transition/
+   * field.rs; the chrome cross-fade is still lab-only, gap:chrome-crossfade):
+   * kind fade, wipe, grow, bloom, dawn, dusk or curtain, by default the
+   * incoming look's own with its duration, position and glow. `t` (eased
+   * progress, 0..1) freezes a frame for a screenshot; without it, or with
+   * play: true, it plays over durationMs. Slot A ends on `to`. `photo` brings
+   * your own incoming picture (a photo-set id or link). null ends a frozen
+   * transition.
+   */
+  transition(opts: TransitionOpts | null) {
+    if (opts === null) {
+      endTransition()
+      return Promise.resolve({ ok: true })
+    }
+    return startTransition(opts)
+  },
+  /** Move a frozen transition to eased progress t. */
+  seekTransition(t: number) {
+    if (!tx.active) return { ok: false, error: "no transition is running" }
+    if (typeof t !== "number" || !Number.isFinite(t) || t < 0 || t > 1) return { ok: false, error: "t must be a number from 0 to 1" }
+    seek(t)
+    return { ok: true, t: tx.t, frameMs: tx.frameMs, band: tx.band }
+  },
   /** Every gap effect: id, description, CPU cost. */
   gaps() {
     return GAPS
@@ -632,6 +658,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   },
   { name: "lab_compose_bar", description: "Validate a bar design (lab_bar_schema) and draw it in a slot's bar. Returns errors, or the design, warnings, its measured paint cost and its bar.toml.", inputSchema: { type: "object", properties: { spec: { type: "object" }, slot: { enum: ["a", "b"] } }, required: ["spec"] }, run: (i) => lab.composeBar(i.spec, (i.slot as Slot) ?? "a") },
   { name: "lab_export_bar", description: `The slot's composed bar as bar.toml text (the built-in default's module tables with the design's keys over them), for ${BAR_TOML_PATH}.`, inputSchema: { type: "object", properties: { slot: { enum: ["a", "b"] } } }, readOnly: true, run: (i) => lab.exportBar((i.slot as Slot) ?? "a") },
+  { name: "lab_transition", description: "Play a wallpaper transition on slot A from look `from` to look `to`, as scootbg draws it: kind fade, wipe, grow, bloom (from the look's subject position, else the picture's brightest region, its front following the light), dawn/dusk (led by the incoming picture's light), curtain (from an edge, the top by default); absent, the incoming look's own. t (eased progress 0..1) freezes a frame; omit it to play. Options: durationMs, feather (wipe/grow soft edge in px, 0 hard), origin {x,y} px (grow, bloom), angle (wipe, curtain), glow (#rrggbb or null; absent, the look's own), photo (photo-set id or link). Bar and window chrome cross-fade in OKLab (lab-only).", inputSchema: { type: "object", properties: { kind: { enum: ["fade", "wipe", "grow", "bloom", "dawn", "dusk", "curtain"] }, from: { type: "string" }, to: { type: "string" }, t: { type: "number", minimum: 0, maximum: 1 }, play: { type: "boolean" }, durationMs: { type: "number" }, feather: { type: "number" }, origin: { type: "object", properties: { x: { type: "number" }, y: { type: "number" } } }, angle: { type: "number" }, glow: { type: ["string", "null"] }, photo: { type: "string" } }, required: ["from", "to"] }, run: (i) => lab.transition(i as unknown as TransitionOpts) },
   { name: "lab_gaps", description: "Every gap effect id with its description and CPU cost.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.gaps() },
 ]
 /** The scene schema without its document-level $schema and $id, to nest in a tool's input schema. */

@@ -88,6 +88,19 @@ logo. Each is cheap because it touches few pixels, or none per frame.
   `composition` names, and the bar band stays plain sky. The looks do not
   all use the same side (see [Composition](#composition)). The generator
   knows the bar geometry and resolves `focus` to the chosen third.
+- **A change that opens from the subject** (native: scootbg's `bloom`).
+  A look change arrives from the new wallpaper's subject, the look's
+  `[wallpaper] position` (the lab's export writes it from the scene, and
+  a test pins each look's to its scene), and spreads outward with its
+  front pulled ahead where the picture is bright, so it follows the
+  picture's own light; the look's accent glows in the soft front
+  (`glow`). Afterglow, Hearth, Frostline, Nocturne and Sumi bloom (1.0 to
+  1.2 s); the editorial looks, Linen and Matte Ink, drop a calm curtain
+  from the top (0.7 s); Graphite grows from the center with a soft edge.
+  Dawn and dusk (led by the picture's light) are kept for a change of
+  light, the day/night switch. About a fade's cost per frame or less,
+  nothing at idle (`src/transition/field.ts`, twin
+  `crates/scootbg/src/transition/field.rs`).
 - **Columns of light.** The strip's own proportions in the art: Hearth's
   rock spires, Nocturne's aurora curtains (vertical rays), the `columns`
   primitive.

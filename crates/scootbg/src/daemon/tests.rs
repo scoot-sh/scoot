@@ -872,7 +872,9 @@ fn a_set_hands_its_transition_over_and_answers_later() {
         duration_ms: 800,
         easing: Easing::Linear,
         angle_deg: 0.0,
-        pos: (0.5, 0.5),
+        pos: Some((0.5, 0.5)),
+        feather: None,
+        glow: None,
     };
     let line = Request::Set {
         show: Show::Color(Color::parse("#c03020").unwrap()),

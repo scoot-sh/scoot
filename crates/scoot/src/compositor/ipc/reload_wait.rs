@@ -51,14 +51,27 @@ use crate::compositor::State;
 mod tests;
 
 /// How long a parked wallpaper-wait waits for the `apply-config` run
-/// before answering anyway.
+/// before answering anyway, past the section's longest transition
+/// ([`reload_wait_bound`]).
 ///
-/// scootbg bounds itself (5 s to reach a daemon, 30 s for its reply), so a
-/// healthy run lands well inside this; past it the reply reports the
+/// A healthy run without a transition lands in milliseconds (longer only
+/// to decode or download a large image); one with a transition lands when
+/// its last frame does, which is why that is added. scootbg's own worst case is
+/// longer (5 s to reach a daemon, then 30 s for its reply, plus the
+/// transition), so a stuck run may outlast this: then the reply reports the
 /// wallpaper as handed over but unwaited-on, and the run's exit is still
-/// logged when it comes. Matches the old blocking flag's bound, minus the
-/// blocking: the loop stays live the whole wait.
+/// logged when it comes. That only answers early; the queue's own bound
+/// (`queue::PATIENCE`, plus the same transition) is what abandons a run.
+/// Matches the old blocking flag's bound, minus the blocking: the loop
+/// stays live the whole wait.
 pub(super) const RELOAD_WAIT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// A park's bound: [`RELOAD_WAIT_TIMEOUT`] plus `transition`, the longest
+/// transition of the section it waits on, so a 45 s transition is not
+/// reported as timed out while it is still animating.
+pub(super) fn reload_wait_bound(transition: Duration) -> Duration {
+    RELOAD_WAIT_TIMEOUT.saturating_add(transition)
+}
 
 /// How long a parked reply is pushed at a client that stopped reading
 /// before it is dropped. Reload replies are a few hundred bytes -- a peer
@@ -80,8 +93,13 @@ pub(crate) struct PendingReloadWait {
     refused: Vec<String>,
     shadowed: Vec<String>,
     invalid: Vec<String>,
-    /// When the park started. Bounds the wait (see [`RELOAD_WAIT_TIMEOUT`]).
+    /// When the park started. Bounds the wait, with `bound`.
     started: Instant,
+    /// How long it waits ([`reload_wait_bound`]): set at park time from the
+    /// newest submission's transition. A wait superseded by a section with
+    /// a longer one may answer handed-over before that run lands; only the
+    /// reply is early, never the run.
+    bound: Duration,
     /// Whether the run's exit has been turned into a queued reply.
     /// `false` until the reap or the timeout; afterwards the entry only
     /// drains.
@@ -168,8 +186,10 @@ impl State {
             return Err(refused(response, outbound, slot));
         }
         let now = Instant::now();
+        let bound = reload_wait_bound(self.wallpaper.newest_transition());
         self.pending_reload_wait.push(PendingReloadWait {
             waited_seq,
+            bound,
             applied: report.applied,
             refused: report.refused,
             shadowed: report.shadowed,
@@ -255,7 +275,7 @@ impl State {
         let mut waiting: Vec<PendingReloadWait> =
             Vec::with_capacity(self.pending_reload_wait.len());
         for mut pending in self.pending_reload_wait.drain(..) {
-            if !pending.finished && now.duration_since(pending.started) >= RELOAD_WAIT_TIMEOUT {
+            if !pending.finished && now.duration_since(pending.started) >= pending.bound {
                 pending.refused.push(
                     "wallpaper (timed out waiting for the wallpaper run; handed over, \
                      exit unwaited-on)"
@@ -263,7 +283,7 @@ impl State {
                 );
                 tracing::warn!(
                     waited_seq = pending.waited_seq,
-                    timeout_s = RELOAD_WAIT_TIMEOUT.as_secs(),
+                    timeout_s = pending.bound.as_secs(),
                     "a reload --wait-wallpaper has not finished; answering handed-over \
                      (the run keeps going, and its exit is logged when it comes)"
                 );

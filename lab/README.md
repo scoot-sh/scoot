@@ -34,6 +34,9 @@ node scripts/wallpapers.cjs --scenes DIR [scene ...] [--looks afterglow,linen]
 node scripts/gl-determinism.cjs [scene ...]
                   # render the library scenes three times and fail unless every
                   # GL layer's pixels and every WebP are identical
+NODE_PATH=<dir with playwright> node scripts/transition-strips.cjs OUT_DIR [URL] [--photos DIR]
+                  # filmstrips of the wallpaper transitions (lab.transition) against
+                  # a running dev server: full-size frames and a 2x2 sheet each
 node scripts/verify-bakes.cjs [name ...] [--write]
                   # re-bake the shipped wallpapers and check them against their
                   # manifests (see "Determinism" below)
@@ -218,6 +221,7 @@ in a browser with WebMCP (`document.modelContext`), as tools:
   | `lab.listScenes()` | every scene to start from: each look's own and the [scene library](#the-scene-library)'s, with `gl: true` for one that needs WebGL2, and `webgl`: whether this page has it |
   | `lab.presetScene(name)` | a look's own scene spec, or a library scene's, to read and remix |
   | `lab.composeWallpaper(spec, slot?)`, `lab.generateLook(opts)`, `lab.critique(slot?)`, `lab.wallpaperFile(opts?)` | see [Designing with an agent](#designing-with-an-agent) |
+  | `await lab.transition({ kind?, from, to, t?, play?, durationMs?, feather?, origin?, angle?, glow?, photo? })`, `lab.seekTransition(t)` | play a wallpaper transition on slot A as scootbg draws it (`src/transition/field.ts`, twin `crates/scootbg/src/transition/field.rs`): `fade`, `wipe`, `grow` (both feathered, `feather` px, 0 hard), `bloom` (from the look's subject `position`, else the picture's brightest region, its front following the light), `dawn`/`dusk` (led by the incoming picture's light) or `curtain` (from an edge, the top by default); without `kind`, the incoming look's own, with its duration, position and glow. The bar and window chrome cross-fade in OKLab (lab-only, `gap:chrome-crossfade`). `t` (eased progress) freezes a frame; without it, it plays. Slot A ends on `to`; `photo` brings your own incoming picture; `null` ends a frozen one. Also in the Gaps tab |
   | `await lab.preview({ slot?, width?, layout? })` | the whole desktop (the wallpaper, a default layout's windows, the bar) and the wallpaper alone as small PNGs, in native mode; see [The critique loop](#the-critique-loop) |
   | `await lab.sweep({ spec, seeds? \| param?, width?, images?, layout?, slot? })` | render a spec at up to 8 seeds, or 8 values of one parameter, and score each variant without applying any; see [The critique loop](#the-critique-loop) |
   | `lab.barSchema()`, `lab.validateBar(spec)` | the bar design's JSON Schema; a dry-run check: `errors` (each naming its field), coherence `warnings`, or the clean `design` |

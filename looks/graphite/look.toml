@@ -51,7 +51,8 @@ size = 24
 image = "wallpaper.webp"
 mode = "fill"
 fill = "#0f1011"
-transition = "fade"
+transition = "grow"
+duration-ms = 700
 
 [night]
 temperature = 3400

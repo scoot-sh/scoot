@@ -17,12 +17,21 @@ import Lock from "./Lock.vue"
 import Greeter from "./greet/Greeter.vue"
 import Badges from "./Badges.vue"
 import { provideWallpaper } from "./wallpaper"
+import ThemeScope from "./ThemeScope.vue"
+import { transitionThemes } from "../transition/player"
 
 const props = defineProps<{ side: "a" | "b"; label?: string }>()
 const themeOrNull = themeFor(props.side)
-const theme = computed(() => themeOrNull.value as Theme)
+const base = computed(() => themeOrNull.value as Theme)
+// While lab.transition runs, slot A's chrome is the incoming look with its
+// colors mixed from the outgoing one; the wallpaper paint stays the incoming
+// look's own (the transition canvas covers it).
+const mixed = props.side === "a" ? transitionThemes(themeOrNull) : computed(() => null)
+const theme = computed(() => mixed.value?.rest ?? base.value)
+const barTheme = computed(() => mixed.value?.bar ?? theme.value)
+const stripTheme = computed(() => mixed.value?.strip ?? theme.value)
 provideTheme(theme)
-const paint = provideWallpaper(theme)
+const paint = provideWallpaper(base)
 
 const out = computed(() => OUTPUTS[state.output])
 const box = ref<HTMLElement | null>(null)
@@ -59,13 +68,13 @@ defineExpose({ scale, paint })
       <div class="output" :style="outStyle" :data-output="state.output" data-agent-hidden>
         <!-- The greeter runs before any session: the wallpaper and the login screen, nothing else. -->
         <template v-if="state.surfaces.greeter">
-          <Wallpaper />
+          <Wallpaper :side="side" />
           <Greeter />
         </template>
         <template v-else>
-          <Wallpaper v-if="state.surfaces.wallpaper" />
-          <Strip v-if="state.surfaces.windows" />
-          <Bar v-if="state.surfaces.bar" />
+          <Wallpaper v-if="state.surfaces.wallpaper" :side="side" />
+          <ThemeScope v-if="state.surfaces.windows" :theme="stripTheme"><Strip /></ThemeScope>
+          <ThemeScope v-if="state.surfaces.bar" :theme="barTheme"><Bar /></ThemeScope>
           <NotifyStack v-if="state.surfaces.notifications" />
           <NotifyCenter v-if="state.surfaces.center" />
           <Launcher v-if="state.surfaces.launcher" />

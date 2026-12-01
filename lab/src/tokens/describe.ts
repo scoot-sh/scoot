@@ -61,6 +61,10 @@ function kindOf(k: LeafKind): Record<string, unknown> {
       return { type: "glyph", note: "one Nerd Font glyph or short text" }
     case "bool":
       return { type: "bool" }
+    case "fraction-pair":
+      return { type: "fraction-pair", note: "\"X,Y\": two fractions of the width and height, 0 to 1" }
+    case "digits":
+      return { type: "digits", max: k.max, note: "a whole number as a string" }
   }
 }
 

@@ -393,3 +393,43 @@ fn a_hung_run_times_out_handed_over_but_unwaited_on() {
         h.state.wallpaper.is_idle() && h.state.pending_reload_wait.is_empty()
     });
 }
+
+/// A section that animates is waited on for its transition past the 30 s:
+/// a 45 s bloom still animating at 31 s is not reported as timed out, and
+/// one past 30 + 45 s is.
+#[test]
+fn a_transition_extends_the_wait_by_its_duration() {
+    use std::time::Duration as StdDuration;
+
+    let stub = Stub::new();
+    stub.hold();
+    let mut harness = Harness::new();
+    let command = stub.path().to_str().unwrap().to_owned();
+    let _dir = harness.install_config(&format!(
+        "[wallpaper]\ncommand = \"{command}\"\ncolor = \"#000001\"\n\
+         transition = \"bloom\"\nduration-ms = \"45000\"\n"
+    ));
+    let mut waiter = harness.connect();
+    waiter.send(&Request::ReloadWaitWallpaper);
+    waiter.expect_silence(&mut harness);
+    assert_eq!(harness.state.pending_reload_wait.len(), 1);
+    harness
+        .state
+        .age_reload_waits_for_test(StdDuration::from_secs(74));
+    waiter.expect_silence(&mut harness);
+    assert_eq!(
+        harness.state.pending_reload_wait.len(),
+        1,
+        "still animating: not timed out"
+    );
+    harness
+        .state
+        .age_reload_waits_for_test(StdDuration::from_secs(2));
+    let (_, refused) = reloaded(waiter.expect_reply(&mut harness));
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].contains("timed out"), "{refused:?}");
+    stub.release();
+    harness.pump_until("the run reaps", |h| {
+        h.state.wallpaper.is_idle() && h.state.pending_reload_wait.is_empty()
+    });
+}

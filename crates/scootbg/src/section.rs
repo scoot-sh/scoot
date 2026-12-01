@@ -14,16 +14,17 @@
 //! `fill` and `filter` for an image only, as `scootbg set` takes them, and
 //! `sha256` (64 hex digits, pinning a download's bytes) for a URL image
 //! only. Neither is nothing: the compositor's own background. `transition`
-//! (`none`, `fade`, `wipe` or `grow`), with `duration-ms` (milliseconds as
-//! digits), `easing`, `angle` and `position` for any kind but `none`, says
-//! how the next change through the table arrives, as `scootbg set` takes
-//! them; without a `transition` the rest are refused, with an explicit
-//! `none` they are ignored. `output` is
-//! an object of per-output tables, by connector name, each the same eleven
+//! (`none`, `fade`, `wipe`, `grow`, `bloom`, `curtain`, `dawn` or `dusk`),
+//! with `duration-ms` (milliseconds as digits), `easing`, `angle`,
+//! `position`, `feather` and `glow` for any kind but `none`, says how the
+//! next change through the table arrives, as `scootbg set` takes them;
+//! without a `transition` the rest are refused, with an explicit `none`
+//! they are ignored. `output` is
+//! an object of per-output tables, by connector name, each the same thirteen
 //! keys and nothing else, plus an optional `workspace` object of
 //! per-workspace tables for that output; an empty one means nothing on that
 //! output. `workspace` is an object of per-workspace tables by workspace
-//! name, for every output, each the same eleven keys and nothing else.
+//! name, for every output, each the same thirteen keys and nothing else.
 //! **Each table stands alone**, as a `scootbg set` does: an output's image
 //! does not take the top level's `mode`, a workspace's image does not take
 //! its output's or the top level's, and no table's change takes another's
@@ -183,9 +184,13 @@ struct Raw {
     #[serde(default, deserialize_with = "present")]
     easing: Option<String>,
     #[serde(default, deserialize_with = "present")]
+    feather: Option<String>,
+    #[serde(default, deserialize_with = "present")]
     fill: Option<String>,
     #[serde(default, deserialize_with = "present")]
     filter: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    glow: Option<String>,
     #[serde(default, deserialize_with = "present")]
     image: Option<String>,
     #[serde(default, deserialize_with = "present")]
@@ -213,9 +218,13 @@ struct RawSection {
     #[serde(default, deserialize_with = "present")]
     easing: Option<String>,
     #[serde(default, deserialize_with = "present")]
+    feather: Option<String>,
+    #[serde(default, deserialize_with = "present")]
     fill: Option<String>,
     #[serde(default, deserialize_with = "present")]
     filter: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    glow: Option<String>,
     #[serde(default, deserialize_with = "present")]
     image: Option<String>,
     #[serde(default, deserialize_with = "present")]
@@ -250,9 +259,13 @@ struct RawOutput {
     #[serde(default, deserialize_with = "present")]
     easing: Option<String>,
     #[serde(default, deserialize_with = "present")]
+    feather: Option<String>,
+    #[serde(default, deserialize_with = "present")]
     fill: Option<String>,
     #[serde(default, deserialize_with = "present")]
     filter: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    glow: Option<String>,
     #[serde(default, deserialize_with = "present")]
     image: Option<String>,
     #[serde(default, deserialize_with = "present")]
@@ -345,7 +358,7 @@ fn workspaces<'de, D: Deserializer<'de>>(
 }
 
 /// `output`: an object of per-output tables, by connector name, kept sorted
-/// by name as read. Each output table is [`RawOutput`]: the eleven keys plus
+/// by name as read. Each output table is [`RawOutput`]: the thirteen keys plus
 /// an optional nested `workspace` object. A name given twice, an empty name,
 /// or more than [`MAX_OUTPUTS`] names is refused, as for [`workspaces`].
 fn outputs<'de, D: Deserializer<'de>>(
@@ -416,8 +429,10 @@ pub enum SectionError {
     TransitionAngle(At, String),
     /// A `position` that is not two fractions as `X,Y`.
     TransitionPosition(At, String),
-    /// A transition parameter (`duration-ms`, `easing`, `angle` or
-    /// `position`) without a `transition`.
+    /// A `feather` that is not pixels as digits.
+    TransitionFeather(At, String),
+    /// A transition parameter (`duration-ms`, `easing`, `angle`,
+    /// `position`, `feather` or `glow`) without a `transition`.
     TransitionOnly(At, String),
     /// A `sha256` with a file: it pins a download. (With a color it is
     /// the generic image-only refusal, like `mode`.)
@@ -519,7 +534,8 @@ impl fmt::Display for SectionError {
             ),
             Self::TransitionKind(at, text) => write!(
                 f,
-                "{at}: unknown transition {text:?}: none, fade, wipe or grow"
+                "{at}: unknown transition {text:?}: none, fade, wipe, grow, bloom, curtain, \
+                 dawn or dusk"
             ),
             Self::TransitionEasing(at, text) => write!(
                 f,
@@ -536,6 +552,11 @@ impl fmt::Display for SectionError {
             Self::TransitionPosition(at, text) => write!(
                 f,
                 "{at}: bad position {text:?}: two fractions of the width and height as `X,Y`"
+            ),
+            Self::TransitionFeather(at, text) => write!(
+                f,
+                "{at}: bad feather {text:?}: pixels as digits, 0 to {} (0 is a hard edge)",
+                transition::MAX_FEATHER_PX
             ),
             Self::TransitionOnly(at, key) => write!(
                 f,
@@ -593,8 +614,10 @@ impl Section {
             color: raw.color,
             duration_ms: raw.duration_ms,
             easing: raw.easing,
+            feather: raw.feather,
             fill: raw.fill,
             filter: raw.filter,
+            glow: raw.glow,
             image: raw.image,
             mode: raw.mode,
             position: raw.position,
@@ -615,8 +638,10 @@ impl Section {
                             color: table.color,
                             duration_ms: table.duration_ms,
                             easing: table.easing,
+                            feather: table.feather,
                             fill: table.fill,
                             filter: table.filter,
+                            glow: table.glow,
                             image: table.image,
                             mode: table.mode,
                             position: table.position,
@@ -756,6 +781,24 @@ impl Section {
                 .map(|(_, table)| table.base.transition)
                 .unwrap_or(self.all.transition),
         }
+    }
+
+    /// The longest transition any of its tables animates through, in
+    /// milliseconds (0 when none animates): how much longer than a plain
+    /// change its reply may take, since the reply waits for the last frame.
+    pub fn longest_transition_ms(&self) -> u32 {
+        let mut tables: Vec<&Table> = vec![&self.all];
+        for (_, output) in self.outputs.iter().flatten() {
+            tables.push(&output.base);
+            tables.extend(output.workspaces.iter().flatten().map(|(_, table)| table));
+        }
+        tables.extend(self.workspaces.iter().flatten().map(|(_, table)| table));
+        tables
+            .into_iter()
+            .filter(|table| !table.transition.is_instant())
+            .map(|table| table.transition.duration_ms)
+            .max()
+            .unwrap_or(0)
     }
 
     /// What it chooses, as the state file would record it: the choice for
@@ -898,8 +941,10 @@ impl Raw {
             ("color", &self.color),
             ("duration-ms", &self.duration_ms),
             ("easing", &self.easing),
+            ("feather", &self.feather),
             ("fill", &self.fill),
             ("filter", &self.filter),
+            ("glow", &self.glow),
             ("image", &self.image),
             ("mode", &self.mode),
             ("position", &self.position),
@@ -914,8 +959,9 @@ impl Raw {
     }
 }
 
-/// `transition`, `duration-ms`, `easing`, `angle` and `position` as a
-/// [`Spec`]: what the next change through the table arrives with.
+/// `transition`, `duration-ms`, `easing`, `angle`, `position`, `feather`
+/// and `glow` as a [`Spec`]: what the next change through the table
+/// arrives with.
 fn parse_transition(raw: &Raw, at: &At) -> Result<Spec, SectionError> {
     use crate::transition::ParseError;
     let kind = match &raw.transition {
@@ -931,6 +977,8 @@ fn parse_transition(raw: &Raw, at: &At) -> Result<Spec, SectionError> {
         raw.easing.as_deref(),
         raw.angle.as_deref(),
         raw.position.as_deref(),
+        raw.feather.as_deref(),
+        raw.glow.as_deref(),
         str::to_owned,
     )
     .map_err(|error| match error {
@@ -940,6 +988,13 @@ fn parse_transition(raw: &Raw, at: &At) -> Result<Spec, SectionError> {
         ParseError::BadDuration(text) => SectionError::TransitionDuration(at.clone(), text),
         ParseError::BadAngle(text) => SectionError::TransitionAngle(at.clone(), text),
         ParseError::BadPosition(text) => SectionError::TransitionPosition(at.clone(), text),
+        ParseError::BadFeather(text) => SectionError::TransitionFeather(at.clone(), text),
+        ParseError::BadGlow(text, error) => SectionError::Color {
+            at: at.clone(),
+            key: "glow",
+            text,
+            error,
+        },
     })
 }
 
