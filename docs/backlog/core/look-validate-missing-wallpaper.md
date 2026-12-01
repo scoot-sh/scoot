@@ -17,11 +17,11 @@ pass and then show no wallpaper once installed.
 `scoot-look validate DIR` checks the manifest's grammar, the apps allowlist,
 contrast and the static leaves, but never that a relative
 `[wallpaper] image` names a file that exists in `DIR`
-(`crates/scoot-look/src/main.rs`, `validate_dir`). Measured with a freshly
-built binary on 2026-11-28: a copy of `looks/ginger-night/look.toml` (which
-names `image = "wallpaper.png"`) in a directory without `wallpaper.png`
-prints `valid:` and exits 0, with `--origin shipped` and with the default
-`user` origin alike.
+(`crates/scoot-look/src/main.rs`, `validate_dir`). Measured again with a
+binary built from main on 2026-12-01: a copy of `looks/afterglow/look.toml`
+(which names `image = "wallpaper.webp"`) alone in a directory named
+`afterglow` prints `valid:` and exits 0, with `--origin shipped` and with
+the default `user` origin alike.
 
 `build` does not catch it either: it takes the image's absolute path from
 the caller (`--wallpaper-abs`, `render.rs` writes it into the rendered
