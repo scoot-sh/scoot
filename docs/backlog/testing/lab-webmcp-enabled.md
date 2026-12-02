@@ -21,7 +21,8 @@ them:
   `registerTools` and the lab's own `lab_*` tools through
   `document.modelContext?.registerTool(...)`, and swallows any error
   (`.catch(() => {})`). When the API is missing, or has a different name or
-  shape, every tool silently goes unregistered.
+  shape, every `lab_*` tool silently goes unregistered (how ui-sdk's
+  `registerTools` fails is unchecked).
 - Every test stubs `document.modelContext` with the shape `agent.ts`
   expects (`lab/tests/agent.test.ts:14` and others). The tests check the
   lab against its own assumption, not against a browser.

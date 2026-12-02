@@ -14,8 +14,8 @@ able to make a new background in the lab without writing a scene spec.
 
 ## The gap
 
-The lab can already generate wallpapers, but only through the agent API or
-a hidden control:
+The lab can already generate wallpapers, but mostly through the agent API;
+the one control in the page only reseeds:
 
 - `lab/src/editor/FilePanel.vue` ("Generate wallpaper", in the File tab)
   only reseeds an existing scene: pick a look's scene or a library scene,
