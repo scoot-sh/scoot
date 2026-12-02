@@ -23,7 +23,7 @@ import {
   type Grid,
   type Kind,
 } from "../src/transition/field"
-import { chromeProgress, isInk, mixLook } from "../src/transition/chrome"
+import { chromeProgress, isInk, mixLook, mixRing } from "../src/transition/chrome"
 import { checkOpts, defaultFeatherPx, positionPx } from "../src/transition/player"
 import { subjectPosition, withSubjectPosition } from "../src/transition/subject"
 import { PRESETS, presetByName } from "../src/tokens/presets"
@@ -388,6 +388,17 @@ describe("chrome cross-fade", () => {
     // The ring width is not faded: the incoming look's from the first frame.
     const wide = { ...plain, shape: { ...plain.shape, "ring-width": 9 } }
     expect(mixLook(glowing, wide, 0.5).shape["ring-width"]).toBe(9)
+  })
+  it("the strip's ring mixes its colors, app tint and glow at the ring's progress", () => {
+    const a = { activeColor: "#ff0000", inactiveColor: "#000000", ringTint: 0, ringGlow: 0.35 }
+    const b = { activeColor: "#0000ff", inactiveColor: "#ffffff", ringTint: 0.5, ringGlow: 0 }
+    expect(mixRing(a, b, 0).ringTint).toBe(0)
+    expect(mixRing(a, b, 0).ringGlow).toBeCloseTo(0.35, 9)
+    expect(mixRing(a, b, 0.5).ringGlow).toBeCloseTo(0.175, 9)
+    expect(mixRing(a, b, 0.5).ringTint).toBeCloseTo(0.25, 9)
+    expect(mixRing(a, b, 1).ringGlow).toBe(0)
+    expect(mixRing(a, b, 1).ringTint).toBe(0.5)
+    expect(mixRing(a, b, 2).ringGlow).toBe(0)
   })
   it("the bar leads a curtain, the clients flip once at the midpoint", () => {
     expect(chromeProgress("curtain", 0.35).bar).toBe(1)

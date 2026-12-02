@@ -98,6 +98,27 @@ function withFullPalette(look: Look): Look {
 }
 
 /** Where each chrome surface sits in its cross-fade at eased progress t. */
+/** The ring fields the strip draws while a transition runs: the two ring
+ * colors, the app tint and the glow, each mixed from the outgoing look's
+ * at the ring's own progress, as scoot fades focus_ring_* and
+ * focus_ring_glow (chrome_fade.rs). */
+export interface RingMix {
+  activeColor: string
+  inactiveColor: string
+  ringTint: number
+  ringGlow: number
+}
+
+export function mixRing(from: RingMix, to: RingMix, k: number): RingMix {
+  const t = Math.min(1, Math.max(0, k))
+  return {
+    activeColor: mixOklab(from.activeColor, to.activeColor, t),
+    inactiveColor: mixOklab(from.inactiveColor, to.inactiveColor, t),
+    ringTint: from.ringTint + (to.ringTint - from.ringTint) * t,
+    ringGlow: from.ringGlow + (to.ringGlow - from.ringGlow) * t,
+  }
+}
+
 export interface ChromeProgress {
   bar: number
   /** Window chrome and everything not named here (notifications, launcher). */
