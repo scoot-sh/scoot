@@ -355,6 +355,9 @@ impl FieldGeometry {
     /// the caret's old and new places. Anything else (a paste, Ctrl+U, a
     /// select-all or the edit replacing it, the first key, the last erase,
     /// a mask that scrolls) repaints the field's interior.
+    ///
+    /// The rectangle's position encodes the password's length (within the
+    /// fit) and the caret: never log or send it.
     pub fn keystroke_damage(&self, x: u32, y: u32, before: MaskState, after: MaskState) -> Rect {
         if before == after {
             return NO_DAMAGE;
