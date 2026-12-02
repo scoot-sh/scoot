@@ -52,6 +52,9 @@ shadow = "none"
 motion = "spring"
 motion-duration-ms = 220
 motion-bounce = 0.1
+backdrop = "frosted"
+backdrop-tint = 0.86
+backdrop-blur = 24
 
 [cursor]
 theme = "Mocu"

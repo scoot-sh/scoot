@@ -24,8 +24,9 @@ pub use action::{Action, Horizontal, ShellAction, SwitcherStep, Vertical};
 pub use client::Client;
 pub use codec::{decode, encode, encode_into, read_message, read_message_buffered, write_message};
 pub use event::{
-    ColumnInfo, ColumnsSnapshot, EventKind, KeyboardLayout, OutputAdded, OutputChanged,
-    OutputRemoved, OutputRestored, ShortcutEvent, SwitcherState, SwitcherWindow, WorkspaceSnapshot,
+    Accessibility, ColumnInfo, ColumnsSnapshot, EventKind, KeyboardLayout, OutputAdded,
+    OutputChanged, OutputRemoved, OutputRestored, ShortcutEvent, SwitcherState, SwitcherWindow,
+    WorkspaceSnapshot,
 };
 pub use help::{DOCS_URL, docs_tail, suggest};
 pub use key::{KeyCombo, Modifier, ParseKeyComboError};
@@ -131,4 +132,10 @@ pub use socket::{SOCKET_ENV, socket_path};
 /// new enough to ask or subscribe ever receives one. The new `focus_recent`
 /// and `switcher` action tags and the `recent` field on `windows` are
 /// additive and moved nothing.
-pub const PROTOCOL_VERSION: u32 = 16;
+///
+/// And again 16 → 17 for frosted backdrops (2026-12): the new
+/// `accessibility` event kind and its one reply tag,
+/// `Response::Accessibility`, under the same rule -- only a subscriber to
+/// that kind ever receives one. An older server meets the new kind with an
+/// ordinary `Error`, which a shell app reads as "the setting is off".
+pub const PROTOCOL_VERSION: u32 = 17;

@@ -35,6 +35,7 @@ const DESKTOP: { path: string; label: string; kind: FieldKind }[] = [
   { path: "desktop.animation.enabled", label: "animation.enabled", kind: { type: "bool" } },
   { path: "desktop.animation.easing", label: "animation.easing", kind: { type: "enum", options: ["ease-out", "linear", "spring"] } },
   { path: "desktop.animation.durationMs", label: "animation.duration_ms", kind: num(0, 500) },
+  { path: "desktop.accessibility.reduceTransparency", label: "accessibility.reduce-transparency", kind: { type: "bool" } },
   { path: "desktop.launcher.rows", label: "launch rows", kind: num(1, 64) },
   { path: "desktop.launcher.widthEm", label: "launch width_em", kind: num(10, 200) },
   { path: "desktop.notify.widthPx", label: "notify width_px", kind: num(10, 1024) },

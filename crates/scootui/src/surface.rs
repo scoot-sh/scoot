@@ -25,10 +25,11 @@
 //!   ([`WASH_ALPHA`], fading to nothing [`WASH_REACH_PCT`] across, with
 //!   [`wash_at`] for the strength at a point): a notification card, a
 //!   center group, the launcher's selected row.
-//! - **The frosted backdrop** ([`FROSTED`]): a token only. Nothing in
-//!   scoot blurs yet; the numbers are fixed here so the blur path
-//!   (`docs/backlog/core/frosted-backdrops.md`) and the design lab's
-//!   glass mock agree when it lands.
+//! - **The frosted backdrop** ([`FROSTED`]): the blur and tint a surface
+//!   frosts with when the look turns `backdrop = "frosted"` on without
+//!   numbers of its own. The blur path is [`crate::frost`] (behind the
+//!   `frost` feature): scootbg's small copy of the wallpaper, blurred once
+//!   per change, under the surface's fill at the tint.
 //!
 //! - **The lock screen and the greeter** ([`auth`]): the password field,
 //!   buttons, focus ring, avatars, clock and power row on top of this
@@ -104,7 +105,7 @@ pub fn lift(fill: Color, ink: Color, state: &StateColors) -> Color {
     fill.mix(ink, state.hover.alpha / 2)
 }
 
-/// A frosted backdrop: what is behind a surface, blurred, under the
+/// A frosted backdrop: the wallpaper behind a surface, blurred, under the
 /// surface's fill at `tint`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Backdrop {
@@ -114,8 +115,9 @@ pub struct Backdrop {
     pub tint: u8,
 }
 
-/// The frosted backdrop every floating surface will share once the blur
-/// path exists: a 30 px blur under the fill at 80 %. A token only today.
+/// The frosted backdrop's default: a 30 px blur (the Gaussian's deviation,
+/// in logical pixels) under the fill at 80 %, what `backdrop-blur` and
+/// `backdrop-tint` take when a look leaves them unset.
 pub const FROSTED: Backdrop = Backdrop {
     blur: 30,
     tint: 204,

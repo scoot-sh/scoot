@@ -266,6 +266,7 @@ fn main() {
                     &icons,
                     shadow.as_ref(),
                     scootnotify::view::dev::Dev::UNIT,
+                    &mut scootnotify::view::under::Flat::default().under(),
                 );
             };
             for _ in 0..20 {
@@ -391,6 +392,7 @@ fn thesis_rows(
                     icons,
                     None,
                     scootnotify::view::dev::Dev::UNIT,
+                    &mut scootnotify::view::under::Flat::default().under(),
                 );
             };
             for _ in 0..20 {

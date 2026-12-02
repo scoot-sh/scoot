@@ -40,14 +40,14 @@ export type Surface =
 export const GAPS = [
   {
     id: "backdrop-blur",
-    title: "Frosted glass",
+    title: "Frosted glass (live, and on the bar and launcher)",
     description:
-      "Blur what is behind the bar, launcher and cards. No blur exists anywhere in scootui or the compositor; translucency is flat alpha.",
+      "Blur what is live behind the bar, the launcher and the bar's popups. Native frosting is the notification cards and center over the baked, blurred wallpaper (effects.backdrop = \"frosted\"); nothing blurs live content. The launcher's panel and the bar's popups are still flat alpha; the look picker (scootlaunch --looks) is already frosted, from scootbg's blurred lock picture rather than the new scootbg-NAME.backdrop copy.",
     cost: "expensive",
     cheaperPath:
-      "Bake a blurred wallpaper once per wallpaper change (4x downsample, 3 box passes) and hand the bar its region: exact for a layer-shell bar, which only ever covers wallpaper.",
+      "The launcher and the bar's popups adopt scootui::frost as the cards did (the same baked wallpaper, a few lines each); live blur of windows stays out on the CPU tier.",
     tokens: ["lab.glass", "lab.glass-blur"],
-    surfaces: ["bar", "launcher", "notifications", "popups"],
+    surfaces: ["bar", "launcher", "popups"],
     rendered: true,
   },
   {
@@ -587,6 +587,7 @@ export const NATIVE_EFFECTS = [
   "Spring and ease-out curves (one baked spring, bounce blend)",
   "Text weights 100-900 in the family's nearest face by CSS's matching rule (scootui text/face.rs): a variable font instanced at the weight, else the Medium/SemiBold/Bold file beside the regular one; the bar's and launcher's text at fonts.ui-weight, the notification summary at title.weight (600), bold runs bold. A real italic face for <i>, else the upright face slanted 14° as a browser synthesizes it. Title tracking in the notifier",
   "Pre-blurred lock-screen wallpaper, one ≤320 px PNG per output (scootbg lockblur.rs), shown by swaylock-effects with its ring and banner: the lock that ships until scootlock lands (gap:scootlock), drawn in native mode",
+  "Frosted notification cards, deck sheets, pill and center (effects.backdrop = \"frosted\", backdrop-tint, backdrop-blur): scootbg's small copy of the wallpaper, blurred once per change by scootnotify (scootui::frost), under the fill at the tint; the wallpaper, never the windows. Off under [accessibility] reduce-transparency (desktop.accessibility.reduceTransparency), which makes the cards, pill and center opaque; the look picker (scootlaunch --looks) does not follow it yet and stays frosted",
   "One color per app (scoot-look app_color.rs, tokens/app-color.ts): notification tile, halo, wash and first button; the center's group tile, halo and block wash; launcher letter tiles and the selected row's wash",
   "Notification center groups as Wash blocks on the one gap (center/layout.rs, NotifyCenter.vue): the panel's fill lifted half a hover step, the app's wash, a lit top edge on dark looks, the card's glowing tile, no hairlines; under the pointer \"Go to app →\" and a dismiss button; a critical row on the urgent tint with its \"!\" badge; a progress bar",
   "The notification center opens centered under the bar's bell on its output, held the stack's margin from the output's sides; without a bell, in its configured corner (center/anchor.rs, tokens/notify.ts centerSideMargin)",
@@ -656,6 +657,14 @@ export const LAB_APPROXIMATIONS = [
   {
     id: "picker-instant-preview",
     what: "The lab's look and wallpaper picker (src/scene/picker/control.ts) switches the previewed look and wallpaper at once: a new look or picture ends any lab transition. Natively each preview is a look apply, so scootbg plays the applied look's own wallpaper transition, at its own duration, feather and glow; a borrowed wallpaper's bloom or grow opens from the lending look's position (its picture's subject); with none, a bloom opens from the picture's brightest region and a grow from the center. At rest the two match.",
+  },
+  {
+    id: "frost-blur",
+    what: "The lab frosts with CSS blur(σ) over the full-resolution wallpaper; scootui area-averages scootbg's copy to at most 480 px wide and approximates the same Gaussian with three box passes, then samples it bilinearly. The two agree to a few levels on any wallpaper; the native picture is a touch softer at small blurs.",
+  },
+  {
+    id: "frost-in-motion",
+    what: "Natively a card in motion and the center during its entrance carry the backdrop of their rest place (painted once into the moving layer, so a frame costs no resampling), so it slides with them by the travel (12 px for the center). The lab paints the backdrop at the rest place too, the same way; the CSS entrance transform moves it identically.",
   },
   {
     id: "photo-resample",

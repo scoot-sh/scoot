@@ -161,6 +161,8 @@ export function lookNix(look: Look, d: DesktopConfig, opts: NixExportOptions = {
   const settings = {
     layout: { gap: d.layout.gap, column_widths: d.layout.columnWidths, default_column_width: d.layout.defaultColumn },
     animation: { enabled: d.animation.enabled, duration_ms: d.animation.durationMs, easing: d.animation.easing },
+    // Only when set: the default is scoot's own.
+    ...(d.accessibility.reduceTransparency ? { accessibility: { "reduce-transparency": true } } : {}),
   }
   const lines: string[] = [
     `# scoot look "${look.name}"${look.title ? ` (${look.title})` : ""}, exported by the scoot design lab.`,

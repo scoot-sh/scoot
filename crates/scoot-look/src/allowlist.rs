@@ -164,6 +164,14 @@ pub const FILL_STYLES: &[&str] = &["solid", "gradient"];
 /// override): the curve the shell apps' motion follows.
 pub const MOTION_CURVES: &[&str] = &["none", "ease-out", "spring"];
 
+/// The `backdrop` values (`[effects] backdrop`): what a floating surface
+/// shows behind its fill. `frosted` is scootbg's blurred wallpaper.
+pub const BACKDROP_STYLES: &[&str] = &["none", "frosted"];
+
+/// The largest `backdrop-blur`, in logical pixels: past it the blur is a
+/// flat color on any wallpaper.
+pub const BACKDROP_BLUR_MAX: i64 = 64;
+
 /// The `card.enter` and `card.exit` values: how a notification card
 /// arrives and leaves.
 pub const CARD_MOTIONS: &[&str] = &["slide", "fade", "scale", "drop"];
@@ -212,6 +220,9 @@ pub const NOTIFY_DEPTH_KEYS: &[&str] = &[
     "motion",
     "motion-duration-ms",
     "motion-bounce",
+    "backdrop",
+    "backdrop-tint",
+    "backdrop-blur",
     "card.enter",
     "card.exit",
     "card.mark",
@@ -261,7 +272,18 @@ pub const EFFECTS_TABLE_KEYS: &[&str] = &[
     "motion",
     "motion-duration-ms",
     "motion-bounce",
+    "backdrop",
+    "backdrop-tint",
+    "backdrop-blur",
 ];
+
+/// The frosted-backdrop keys (`backdrop`, `backdrop-tint`,
+/// `backdrop-blur`), and the apps that read them: the floating surfaces
+/// that paint scootbg's blurred wallpaper under their fill. An app joins
+/// here as it learns to paint one.
+pub fn reads_backdrop(app: &str) -> bool {
+    app == "scootnotify"
+}
 
 /// The dotted look key a user-file table entry stands for: `[effects] k`
 /// is `k`, `[card] k` is `card.k` and `[title] k` is `title.k`. `None`
@@ -586,6 +608,12 @@ pub fn value_kind(app: &str, key: &str) -> Option<ValueKind> {
                 max: MOTION_DURATION_MAX_MS,
             }),
             "motion-bounce" if reads_depth(app) => Some(ValueKind::Unit),
+            "backdrop" if reads_backdrop(app) => Some(ValueKind::Enum(BACKDROP_STYLES)),
+            "backdrop-tint" if reads_backdrop(app) => Some(ValueKind::Opacity),
+            "backdrop-blur" if reads_backdrop(app) => Some(ValueKind::IntRange {
+                min: 0,
+                max: BACKDROP_BLUR_MAX,
+            }),
             "card.enter" | "card.exit" if app == "scootnotify" => {
                 Some(ValueKind::Enum(CARD_MOTIONS))
             }

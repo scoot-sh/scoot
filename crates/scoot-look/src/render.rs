@@ -13,8 +13,8 @@
 use std::collections::BTreeMap;
 
 use crate::allowlist::{
-    FILL_STYLES, FONT_FILE_KEY, MOTION_CURVES, MOTION_DURATION_MAX_MS, SHADOW_STYLES,
-    check_app_value,
+    BACKDROP_BLUR_MAX, BACKDROP_STYLES, FILL_STYLES, FONT_FILE_KEY, MOTION_CURVES,
+    MOTION_DURATION_MAX_MS, SHADOW_STYLES, check_app_value,
 };
 use crate::grammar::{GrammarError, is_hex_color};
 use crate::resolved::{ResolvedLook, pt_to_px};
@@ -615,6 +615,37 @@ fn render_shell_fragment(
                 ));
             }
             top.insert("motion-bounce".to_string(), format!("{bounce:?}"));
+        }
+    }
+    // The frosted backdrop, only for an app that paints one and only when
+    // the look sets it, checked here too for a hand-built `ResolvedLook`.
+    if crate::allowlist::reads_backdrop(app) {
+        if let Some(backdrop) = &look.effects.backdrop {
+            if !BACKDROP_STYLES.contains(&backdrop.as_str()) {
+                return Err(GrammarError::new(
+                    "effects.backdrop",
+                    format!("must be one of {}", BACKDROP_STYLES.join(", ")),
+                ));
+            }
+            top.insert("backdrop".to_string(), toml_str(backdrop));
+        }
+        if let Some(tint) = look.effects.backdrop_tint {
+            if !(0.0..=1.0).contains(&tint) {
+                return Err(GrammarError::new(
+                    "effects.backdrop-tint",
+                    "must be a number from 0 to 1",
+                ));
+            }
+            top.insert("backdrop-tint".to_string(), format!("{tint:?}"));
+        }
+        if let Some(blur) = look.effects.backdrop_blur {
+            if !(0..=BACKDROP_BLUR_MAX).contains(&blur) {
+                return Err(GrammarError::new(
+                    "effects.backdrop-blur",
+                    format!("must be a whole number from 0 to {BACKDROP_BLUR_MAX}"),
+                ));
+            }
+            top.insert("backdrop-blur".to_string(), blur.to_string());
         }
     }
     let mut colors: BTreeMap<String, String> = BTreeMap::new();

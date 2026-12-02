@@ -416,6 +416,99 @@ impl Canvas<'_> {
         }
     }
 
+    /// Lays row `y` of an opaque picture over the rounded rectangle `rect`
+    /// (clipped to the canvas, corners of `radius` cut back to what the
+    /// rectangle holds): `row` holds the rectangle's pixels of that row,
+    /// `B, G, R, 255`, one per column from `rect.x`. Inside the shape the
+    /// pixel replaces what is there (an opaque source over anything is
+    /// itself, so the straight run is one copy); on the corners' edge it is
+    /// scaled by the shape's coverage and composited source-over, so the
+    /// edge is anti-aliased against a shadow or a transparent surround.
+    /// `y` outside the rectangle or the canvas, or `row` shorter than the
+    /// rectangle's visible part, draws nothing. Premultiplied `ARGB8888`
+    /// only. Allocates nothing: the frosted backdrop's paint
+    /// (`crate::backdrop`).
+    pub fn lay_row_rounded(&mut self, rect: Rect, radius: u32, y: u32, row: &[u8]) {
+        if rect.width == 0
+            || rect.height == 0
+            || y < rect.y
+            || y - rect.y >= rect.height
+            || y >= self.height()
+        {
+            return;
+        }
+        let x_end = rect.x.saturating_add(rect.width).min(self.width());
+        if rect.x >= x_end || row.len() < (x_end - rect.x) as usize * 4 {
+            return;
+        }
+        let radius = effective_radius(radius, rect.width, rect.height);
+        let from_top = y - rect.y;
+        let in_band = radius > 0 && (from_top < radius || from_top >= rect.height - radius);
+        if !in_band {
+            self.copy_run(rect.x, rect.x, x_end, y, row);
+            return;
+        }
+        // A corner row is five stretches: clear, the anti-aliased few,
+        // whole (one copy from the left corner through the right), the
+        // anti-aliased few, clear. Coverage only grows inward, so the
+        // boundaries are found by search, as the gradient fill finds them.
+        let covered = |x: u32| rounded_coverage(x, y, rect, radius);
+        let left_end = rect.x.saturating_add(radius).min(x_end);
+        let seen = first_where(rect.x, left_end, |x| covered(x) > 0);
+        let whole = first_where(seen, left_end, |x| covered(x) == 255);
+        let right_start = rect
+            .x
+            .saturating_add(rect.width)
+            .saturating_sub(radius)
+            .clamp(left_end, x_end);
+        let whole_end = first_where(right_start, x_end, |x| covered(x) < 255);
+        let gone = first_where(whole_end, x_end, |x| covered(x) == 0);
+        for x in (seen..whole).chain(whole_end..gone) {
+            self.lay_covered(rect.x, x, y, covered(x), row);
+        }
+        self.copy_run(rect.x, whole, whole_end, y, row);
+    }
+
+    /// Copies `row`'s pixels for columns `from..to` (the row starting at
+    /// column `origin`) into row `y`. Clipped by the caller.
+    fn copy_run(&mut self, origin: u32, from: u32, to: u32, y: u32, row: &[u8]) {
+        if from >= to {
+            return;
+        }
+        let width = self.width() as usize;
+        let at = (y as usize * width + from as usize) * 4;
+        let len = (to - from) as usize * 4;
+        let source = (from - origin) as usize * 4;
+        if let (Some(dest), Some(src)) = (
+            self.pixels.get_mut(at..at + len),
+            row.get(source..source + len),
+        ) {
+            dest.copy_from_slice(src);
+        }
+    }
+
+    /// Composites `row`'s pixel for column `x` (the row starting at column
+    /// `origin`) at `coverage` over row `y`.
+    fn lay_covered(&mut self, origin: u32, x: u32, y: u32, coverage: u8, row: &[u8]) {
+        if coverage == 0 {
+            return;
+        }
+        let at = (x - origin) as usize * 4;
+        let Some(source) = row.get(at..at + 4) else {
+            return;
+        };
+        let pixel = super::scaled([source[0], source[1], source[2], 255], coverage);
+        self.blend_premultiplied(
+            i64::from(x),
+            i64::from(y),
+            pixel,
+            Span {
+                x: 0,
+                width: u32::MAX,
+            },
+        );
+    }
+
     /// A one-pixel lit edge along the top of the rounded rectangle `rect`
     /// (clipped to the canvas, corners of `radius` cut back to what the
     /// rectangle holds): its first row, `color` at `alpha` blended over

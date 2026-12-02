@@ -45,8 +45,15 @@ let
   # (`theme.overrides.effects`), written into the file's `[effects]`
   # table, which wins per key over the look. The notifier's card and title
   # tables are not the launcher's: the launcher refuses a file that
-  # carries them.
-  effectsOverride = ((desktopProfile.theme or { }).overrides or { }).effects or { };
+  # carries them. Nor are the frosted backdrop's keys yet: the launcher
+  # does not paint one, and would refuse them too.
+  effectsOverride =
+    builtins.removeAttrs (((desktopProfile.theme or { }).overrides or { }).effects or { })
+      [
+        "backdrop"
+        "backdrop-tint"
+        "backdrop-blur"
+      ];
 in
 {
   options.programs.scootlaunch = {

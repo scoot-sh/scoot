@@ -36,6 +36,7 @@
 //! signals would need `unsafe` rustix APIs that are hidden and unstable, as
 //! rustix has no `signalfd`; see crate-and-daemon-done.md.)
 
+mod backdrop;
 mod canvas;
 mod change;
 mod config;
@@ -160,7 +161,8 @@ fn serve(options: DaemonOptions, start: Option<&Start>) -> Result<(), Error> {
     let images = Images::new().map_err(Error::Worker)?;
     let (saved, record) = restore::load(options.profile);
     let (mut wayland, missing) = Wayland::connect(images, saved).map_err(Error::Wayland)?;
-    wayland.state.lockscreen = crate::lockscreen::Lockscreen::open(&paths.lockscreen);
+    wayland.state.lockscreen = crate::lockscreen::PictureDir::lock(&paths.lockscreen);
+    wayland.state.backdrops = crate::lockscreen::PictureDir::backdrop(&paths.backdrop);
     match start {
         None => restore::apply(&mut wayland.state, record, options.restore),
         Some(start) => config::start(&mut wayland.state, record, start),
@@ -190,6 +192,7 @@ fn serve(options: DaemonOptions, start: Option<&Start>) -> Result<(), Error> {
     let result = daemon.run(&claim);
     // The pictures are of a wallpaper that is going away.
     daemon.wayland.state.lockscreen.close();
+    daemon.wayland.state.backdrops.close();
     // Before the socket goes: a `kill` client, answered once it does, then
     // finds the last change on disk.
     let state = &daemon.wayland.state;
@@ -267,6 +270,8 @@ impl Daemon {
             // The lock screen's pictures, brought in line with what the
             // outputs now show: comparisons only unless something changed.
             lockscreen::sync(&mut self.wayland.state);
+            // The frosted backdrops, the same way.
+            backdrop::sync(&mut self.wayland.state);
             // Transitions whose frame is due: the timer woke the loop for
             // them, or a turn passed. Cheap when idle (no outputs
             // transition: nothing renders).

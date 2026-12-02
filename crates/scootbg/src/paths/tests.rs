@@ -66,6 +66,10 @@ fn the_lockers_display_name_is_this_one() {
         paths.lockscreen,
         PathBuf::from("/run/user/1000/scootbg-wayland-1.lockscreen")
     );
+    assert_eq!(
+        paths.backdrop,
+        PathBuf::from("/run/user/1000/scootbg-wayland-1.backdrop")
+    );
 }
 
 #[test]

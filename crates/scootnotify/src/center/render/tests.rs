@@ -664,7 +664,15 @@ fn a_repaint_over_the_kept_blocks_is_the_full_paint() {
                 );
                 let mut kept = vec![0u8; full.len()];
                 let mut canvas = Canvas::new(&mut kept, w, h).unwrap();
-                paint_chrome(&mut canvas, &panel, &config, &look, None, dev);
+                paint_chrome(
+                    &mut canvas,
+                    &panel,
+                    &config,
+                    &look,
+                    None,
+                    dev,
+                    &mut crate::view::under::Flat::default().under(),
+                );
                 // The marks are not the layer's: built without them.
                 let bare = Scene {
                     scroll,

@@ -1694,3 +1694,38 @@ fn foot_default_names_monospace_for_a_family_foot_cannot_use() {
         assert!(default.contains("pad=12x12"));
     }
 }
+
+#[test]
+fn the_frosted_backdrop_reaches_the_notifier_alone() {
+    let look = with_effects(
+        "[effects]\nbackdrop = \"frosted\"\nbackdrop-tint = 0.82\nbackdrop-blur = 28\n",
+    );
+    let notify: toml::Table =
+        toml::from_str(&render_notify(&look, &RenderInputs::default()).expect("renders"))
+            .expect("TOML");
+    assert_eq!(notify["backdrop"].as_str(), Some("frosted"));
+    assert_eq!(notify["backdrop-tint"].as_float(), Some(0.82));
+    assert_eq!(notify["backdrop-blur"].as_integer(), Some(28));
+    // The launcher and the greeter do not paint one (yet): no key, so
+    // neither reports an unknown one.
+    let launch = render_launch(&look, &RenderInputs::default()).expect("renders");
+    assert!(!launch.contains("backdrop"), "{launch}");
+    assert!(!render_greet(&look).expect("renders").contains("backdrop"));
+    // A look that does not set it renders none.
+    let plain = render_notify(&moonrise(), &RenderInputs::default()).expect("renders");
+    assert!(!plain.contains("backdrop"), "{plain}");
+}
+
+#[test]
+fn a_hand_built_look_with_a_bad_backdrop_is_refused_not_rendered() {
+    let mut look = moonrise();
+    look.effects.backdrop = Some("glass\"\n[autostart]".to_string());
+    assert!(render_notify(&look, &RenderInputs::default()).is_err());
+    look.effects.backdrop = None;
+    look.effects.backdrop_tint = Some(f64::NAN);
+    assert!(render_notify(&look, &RenderInputs::default()).is_err());
+    look.effects.backdrop_tint = None;
+    look.effects.backdrop_blur = Some(65);
+    assert!(render_notify(&look, &RenderInputs::default()).is_err());
+    assert!(render_launch(&look, &RenderInputs::default()).is_ok());
+}

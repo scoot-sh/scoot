@@ -581,6 +581,7 @@ jobs:
                 # to find a notification's source window, and scootlaunch's
                 # --switcher follows the switcher event over it.
                 crates/scoot-ipc/*)
+                  scootlaunch=true
                   scoot=true
                   macos=true
                   scootbg=true
@@ -616,6 +617,7 @@ jobs:
                   scootbg=true
                   look=true ;;
                 crates/scootbg-mem/*)
+                  macos=true
                   scoot=true
                   scootbg=true
                   scootbar=true
@@ -692,6 +694,7 @@ jobs:
                 # so a drawing change moves the look-golden pixels the
                 # scoot jobs compare.
                 crates/scootui/Cargo.toml)
+                  scootbg=true
                   scoot=true
                   scootbar=true
                   scootlaunch=true
@@ -700,12 +703,14 @@ jobs:
                 # surface.test.ts, auth.test.ts, auth-text.test.ts): a
                 # change runs the lab too, besides every scootui consumer.
                 crates/scootui/src/surface.rs | crates/scootui/src/surface/* | crates/scootui/src/bound_text.rs)
+                  scootbg=true
                   scoot=true
                   scootbar=true
                   scootlaunch=true
                   scootnotify=true
                   lab=true ;;
                 crates/scootui/*)
+                  scootbg=true
                   scoot=true
                   scootbar=true
                   scootlaunch=true
@@ -716,6 +721,7 @@ jobs:
                 # and portal, plus scootbg, whose transition curves are
                 # `scoot_rt::fade`'s.
                 crates/scoot-rt/Cargo.toml)
+                  scootbg=true
                   scoot=true
                   macos=true
                   scootbar=true
@@ -725,6 +731,7 @@ jobs:
                   scootgreet=true
                   portal=true ;;
                 crates/scoot-rt/*)
+                  scootbg=true
                   scoot=true
                   macos=true
                   scootbar=true
@@ -740,12 +747,14 @@ jobs:
                 # dev/design/shell-apps.md). Its manifest also runs the
                 # Linux job, as scootbar's does.
                 crates/scoot-dbus/Cargo.toml)
+                  macos=true
                   scoot=true
                   scootbar=true
                   scootnotify=true
                   scootlaunch=true
                   portal=true ;;
                 crates/scoot-dbus/*)
+                  macos=true
                   scoot=true
                   scootbar=true
                   scootnotify=true
@@ -763,6 +772,7 @@ jobs:
                 # workspace manifests catch it through the catch-all,
                 # which also sets look=true.
                 crates/scoot-look/*)
+                  scootbg=true
                   look=true
                   lab=true
                   scoot=true
@@ -2266,7 +2276,7 @@ jobs:
           # features, so one build covers it.
           cargo clippy -p scootui -p scoot-rt --all-targets -- -D warnings
           cargo clippy -p scootui --no-default-features --all-targets -- -D warnings
-          for feature in widgets entry locked-secret icons png tray wayland control surfaces keyboard test-support; do
+          for feature in widgets entry locked-secret icons png tray wayland control surfaces keyboard test-support frost; do
             echo "--- scootui $feature alone"
             cargo clippy -p scootui --no-default-features --features "$feature" --all-targets -- -D warnings
           done
@@ -2384,7 +2394,7 @@ jobs:
           cargo nextest run -p scootui -p scoot-rt --no-fail-fast
           scripts/ci-cargo-test -p scootui -p scoot-rt
           cargo nextest run -p scootui --no-default-features --no-fail-fast
-          for feature in widgets entry locked-secret icons png tray wayland control surfaces keyboard test-support; do
+          for feature in widgets entry locked-secret icons png tray wayland control surfaces keyboard test-support frost; do
             echo "--- scootui $feature alone"
             cargo nextest run -p scootui --no-default-features --features "$feature" --no-fail-fast
           done

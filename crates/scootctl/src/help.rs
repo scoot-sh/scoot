@@ -158,7 +158,7 @@ pub const REQUESTS: &[RequestDoc] = &[
     RequestDoc {
         verb: "subscribe",
         syntax: "subscribe [EVENT...]",
-        description: "stream events (output, keyboard, workspace, lock, look, global-shortcut, columns, switcher)",
+        description: "stream events of the named kinds (listed in `scoot msg --help`)",
         example: "scoot msg subscribe workspace",
         reply: "`{\"type\":\"subscribed\",...}`, then one event per line, e.g. `{\"type\":\"output_added\",...}`",
     },

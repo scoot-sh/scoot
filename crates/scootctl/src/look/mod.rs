@@ -1749,7 +1749,7 @@ fn run_show(look: &Look, name: &str) -> Result<(), String> {
                 },
                 "opacity": {"bar": merged.opacity.bar, "popups": merged.opacity.popups, "terminal": merged.opacity.terminal},
                 "shape": {"radius": merged.shape.radius, "ring-width": merged.shape.ring_width, "ring-inactive-width": merged.shape.ring_inactive_width},
-                "effects": {"shadow": merged.effects.shadow, "fill": merged.effects.fill, "motion": merged.effects.motion, "motion-duration-ms": merged.effects.motion_duration_ms, "motion-bounce": merged.effects.motion_bounce},
+                "effects": {"shadow": merged.effects.shadow, "fill": merged.effects.fill, "motion": merged.effects.motion, "motion-duration-ms": merged.effects.motion_duration_ms, "motion-bounce": merged.effects.motion_bounce, "backdrop": merged.effects.backdrop, "backdrop-tint": merged.effects.backdrop_tint, "backdrop-blur": merged.effects.backdrop_blur},
                 "cursor": {"theme": merged.cursor.theme, "size": merged.cursor.size, "accent": merged.cursor.accent},
                 "wallpaper": merged.wallpaper.as_ref().map(|wallpaper| serde_json::json!({
                     "image": wallpaper.image, "color": wallpaper.color,
@@ -1834,6 +1834,23 @@ fn run_show(look: &Look, name: &str) -> Result<(), String> {
                     .effects
                     .motion_bounce
                     .map_or_else(|| "-".to_string(), |bounce| format!("{bounce}"))
+            ))?;
+        }
+        if merged.effects.backdrop.is_some()
+            || merged.effects.backdrop_tint.is_some()
+            || merged.effects.backdrop_blur.is_some()
+        {
+            print(&format!(
+                "backdrop: {} tint {} blur {}",
+                merged.effects.backdrop.as_deref().unwrap_or("-"),
+                merged
+                    .effects
+                    .backdrop_tint
+                    .map_or_else(|| "-".to_string(), |tint| format!("{tint}")),
+                merged
+                    .effects
+                    .backdrop_blur
+                    .map_or_else(|| "-".to_string(), |blur| blur.to_string())
             ))?;
         }
         print(&format!(

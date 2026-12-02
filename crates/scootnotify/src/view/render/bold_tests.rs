@@ -49,6 +49,7 @@ fn paint_with(text: &mut Text, stack: &layout::Stack, look: &Look) -> Vec<u8> {
         &HashMap::new(),
         None,
         Dev::UNIT,
+        &mut crate::view::under::Flat::default().under(),
     );
     pixels
 }

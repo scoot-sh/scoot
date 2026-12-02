@@ -44,6 +44,7 @@ const CONFIG_SECTIONS: &[&str] = &[
     "[layout]",
     "[appearance]",
     "[animation]",
+    "[accessibility]",
     "[scroll]",
     "[gestures]",
     "[output]",

@@ -509,8 +509,40 @@ fn the_shared_radius_bound_is_unchanged_for_every_app() {
 fn user_tables_map_to_the_dotted_look_keys() {
     for key in EFFECTS_TABLE_KEYS {
         assert_eq!(user_effect_key("scootnotify", "effects", key), Some(*key));
-        assert_eq!(user_effect_key("scootlaunch", "effects", key), Some(*key));
+        // The launcher reads every effect but the frosted backdrop's,
+        // which it has not learned to paint.
+        let launch = (!key.starts_with("backdrop")).then_some(*key);
+        assert_eq!(user_effect_key("scootlaunch", "effects", key), launch);
     }
+    // The frosted backdrop's keys: the notifier's alone, each with its
+    // kind.
+    for key in ["backdrop", "backdrop-tint", "backdrop-blur"] {
+        assert!(reads_backdrop("scootnotify"));
+        assert!(allows("scootnotify", key), "{key}");
+        assert!(!allows("scootlaunch", key), "{key}");
+        assert!(!allows("scootbar", key), "{key}");
+    }
+    assert!(
+        check_app_value(
+            "scootnotify",
+            "backdrop",
+            &toml::Value::String("frosted".into())
+        )
+        .is_none()
+    );
+    assert!(
+        check_app_value(
+            "scootnotify",
+            "backdrop",
+            &toml::Value::String("glass".into())
+        )
+        .is_some()
+    );
+    assert!(check_app_value("scootnotify", "backdrop-tint", &toml::Value::Float(0.8)).is_none());
+    assert!(check_app_value("scootnotify", "backdrop-tint", &toml::Value::Float(1.2)).is_some());
+    assert!(check_app_value("scootnotify", "backdrop-blur", &toml::Value::Integer(30)).is_none());
+    assert!(check_app_value("scootnotify", "backdrop-blur", &toml::Value::Integer(65)).is_some());
+    assert!(check_app_value("scootnotify", "backdrop-blur", &toml::Value::Integer(-1)).is_some());
     assert_eq!(
         user_effect_key("scootnotify", "card", "mark"),
         Some("card.mark")

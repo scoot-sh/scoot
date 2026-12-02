@@ -71,6 +71,7 @@ use scootbg_mem::{ShmBuffer, ShmError};
 
 use super::surfaces::LayerObjects;
 use super::wayland::{Globals, State};
+use crate::backdrop::Small;
 use crate::color::Color;
 use crate::density::Scale;
 use crate::outputs::{OutputId, Size};
@@ -148,6 +149,10 @@ pub struct Memory {
     /// cell, kept with the pixels so a transition into them computes its
     /// field without reading them.
     light: Option<Light>,
+    /// The frosted backdrop's small copy of these pixels
+    /// (`crate::backdrop`), kept beside the lock picture for the same
+    /// reason: a workspace switch re-points it without computing anything.
+    backdrop: Option<Small>,
 }
 
 impl Drop for Memory {
@@ -177,6 +182,11 @@ impl Memory {
     pub(crate) fn light(&self) -> Option<&Light> {
         self.light.as_ref()
     }
+
+    /// The frosted backdrop's copy of these pixels, if there is one.
+    pub(crate) fn backdrop(&self) -> Option<&Small> {
+        self.backdrop.as_ref()
+    }
 }
 
 /// Pixels to show, shared by every output of one size showing one image
@@ -192,10 +202,11 @@ pub(crate) fn pixels(
     shm: ShmBuffer,
     content: Content,
 ) -> Result<Pixels, ShmError> {
-    pixels_with_lock(globals, qh, shm, content, None, None)
+    pixels_with_lock(globals, qh, shm, content, None, None, None)
 }
 
-/// [`pixels`], carrying the lock screen's picture of them and their light.
+/// [`pixels`], carrying the lock screen's picture of them, their light
+/// and the frosted backdrop's copy.
 pub(crate) fn pixels_with_lock(
     globals: &Globals,
     qh: &QueueHandle<State>,
@@ -203,6 +214,7 @@ pub(crate) fn pixels_with_lock(
     content: Content,
     lock: Option<Box<[u8]>>,
     light: Option<Light>,
+    backdrop: Option<Small>,
 ) -> Result<Pixels, ShmError> {
     let geometry = shm.geometry();
     // Positive `i32`s (`Geometry` validated them): lossless.
@@ -225,6 +237,7 @@ pub(crate) fn pixels_with_lock(
         content,
         lock,
         light,
+        backdrop,
     }))
 }
 

@@ -502,8 +502,8 @@ fn a_reload_report_round_trips_with_both_lists() {
 #[test]
 fn reworded_reload_refusals_are_payload_not_wire_format() {
     assert_eq!(
-        PROTOCOL_VERSION, 16,
-        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16)"
+        PROTOCOL_VERSION, 17,
+        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17)"
     );
     let response = Response::Reloaded {
         applied: vec!["autostart.commands".into()],
@@ -1323,8 +1323,8 @@ fn an_output_changed_event_round_trips_with_the_new_mode() {
 #[test]
 fn an_output_added_event_round_trips_and_moved_the_protocol() {
     assert_eq!(
-        PROTOCOL_VERSION, 16,
-        "the output-added event moved the protocol 9 → 10 (and the look-layer event 10 → 11, the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15)"
+        PROTOCOL_VERSION, 17,
+        "the output-added event moved the protocol 9 → 10 (and the look-layer event 10 → 11, the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17)"
     );
     let response = Response::OutputAdded(OutputAdded {
         output: 3,
@@ -1462,8 +1462,8 @@ fn a_locked_query_round_trips_with_the_live_state() {
 #[test]
 fn a_binds_query_round_trips_rows_and_skipped() {
     assert_eq!(
-        PROTOCOL_VERSION, 16,
-        "the binds reply moved the protocol 8 → 9 (and the output-added event 9 → 10, the look-layer event 10 → 11, the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15)"
+        PROTOCOL_VERSION, 17,
+        "the binds reply moved the protocol 8 → 9 (and the output-added event 9 → 10, the look-layer event 10 → 11, the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17)"
     );
     let request = Request::Binds;
     assert_eq!(json_of(&request), json!({ "type": "binds" }));
@@ -1596,8 +1596,8 @@ fn a_lock_changed_event_round_trips_for_both_transitions() {
 #[test]
 fn a_look_changed_event_round_trips_and_moved_the_protocol() {
     assert_eq!(
-        PROTOCOL_VERSION, 16,
-        "the look-layer event moved the protocol 10 → 11 (and the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15)"
+        PROTOCOL_VERSION, 17,
+        "the look-layer event moved the protocol 10 → 11 (and the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17)"
     );
     let request = Request::Subscribe {
         events: vec![EventKind::Look],
@@ -1640,8 +1640,8 @@ fn a_look_changed_event_round_trips_and_moved_the_protocol() {
 #[test]
 fn a_look_apply_round_trips_and_moved_the_protocol() {
     assert_eq!(
-        PROTOCOL_VERSION, 16,
-        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16)"
+        PROTOCOL_VERSION, 17,
+        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17)"
     );
     let request = Request::LookApply {
         name: "moonrise".into(),
@@ -1701,8 +1701,8 @@ fn a_look_apply_round_trips_and_moved_the_protocol() {
 #[test]
 fn a_looks_query_round_trips_catalog_active_and_state_dir() {
     assert_eq!(
-        PROTOCOL_VERSION, 16,
-        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16)"
+        PROTOCOL_VERSION, 17,
+        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17)"
     );
     let request = Request::Looks;
     assert_eq!(json_of(&request), json!({ "type": "looks" }));
@@ -1953,7 +1953,7 @@ fn a_wallpaper_wait_reload_round_trips_as_its_own_tag() {
 #[test]
 fn a_wallpaper_wait_reload_against_an_older_server_is_an_error_never_immediate() {
     assert_eq!(
-        PROTOCOL_VERSION, 16,
+        PROTOCOL_VERSION, 17,
         "the wallpaper-wait reload is additive: the request half is a new tag, \
          the reply half the existing Reloaded, so the protocol does not move"
     );
@@ -1996,8 +1996,8 @@ fn a_wallpaper_wait_reload_against_an_older_server_is_an_error_never_immediate()
 #[test]
 fn global_shortcut_requests_and_events_round_trip_and_moved_the_protocol() {
     assert_eq!(
-        PROTOCOL_VERSION, 16,
-        "the global shortcuts moved the protocol 12 → 13 (and the strip event 13 → 14, the columns' app_id 14 → 15)"
+        PROTOCOL_VERSION, 17,
+        "the global shortcuts moved the protocol 12 → 13 (and the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17)"
     );
     let register = Request::ShortcutRegister {
         app_id: "org.obs-studio".into(),
@@ -2140,8 +2140,8 @@ fn global_shortcut_requests_and_events_round_trip_and_moved_the_protocol() {
 #[test]
 fn a_columns_subscribe_and_snapshot_round_trip() {
     assert_eq!(
-        PROTOCOL_VERSION, 16,
-        "the strip event moved the protocol 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16"
+        PROTOCOL_VERSION, 17,
+        "the strip event moved the protocol 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17"
     );
     let request = Request::Subscribe {
         events: vec![EventKind::Columns],
@@ -2225,8 +2225,8 @@ fn a_column_without_an_app_id_decodes_empty() {
 #[test]
 fn the_switcher_actions_request_and_event_round_trip() {
     assert_eq!(
-        PROTOCOL_VERSION, 16,
-        "the switcher moved the protocol 15 → 16"
+        PROTOCOL_VERSION, 17,
+        "the switcher moved the protocol 15 → 16, the accessibility event 16 → 17"
     );
     let recent = Request::Action(Action::FocusRecent { n: 1 });
     assert_eq!(
@@ -2390,4 +2390,41 @@ fn reloaded_carries_the_fade_additively() {
     };
     let value: serde_json::Value = serde_json::from_str(&encode(&none).unwrap()).unwrap();
     assert!(value.get("fade").is_none(), "{value}");
+}
+
+/// The accessibility subscription names its kind `accessibility`, and its
+/// event is the whole settings snapshot. A new reply tag, so it moved the
+/// protocol 16 → 17. A field the event grows later (reduced motion) is
+/// defaulted, so today's event decodes from an older scoot's bare one.
+#[test]
+fn an_accessibility_subscribe_and_snapshot_round_trip() {
+    assert_eq!(
+        PROTOCOL_VERSION, 17,
+        "the accessibility event moved it 16 → 17"
+    );
+    let request = Request::Subscribe {
+        events: vec![EventKind::Accessibility],
+    };
+    assert_eq!(
+        json_of(&request),
+        json!({ "type": "subscribe", "events": ["accessibility"] })
+    );
+    for reduce in [true, false] {
+        let response = Response::Accessibility(scoot_ipc::Accessibility {
+            reduce_transparency: reduce,
+        });
+        assert_eq!(
+            json_of(&response),
+            json!({ "type": "accessibility", "reduce_transparency": reduce })
+        );
+        assert_eq!(
+            decode::<Response>(&encode(&response).unwrap()).unwrap(),
+            response
+        );
+    }
+    let Ok(Response::Accessibility(bare)) = decode::<Response>(r#"{"type":"accessibility"}"#)
+    else {
+        panic!("a bare accessibility event decodes");
+    };
+    assert!(!bare.reduce_transparency);
 }

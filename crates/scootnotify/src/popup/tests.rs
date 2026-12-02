@@ -196,6 +196,7 @@ fn hit_tests_buttons_before_bodies() {
                 &Look::default(),
                 Urgency::Normal,
                 Look::default().fill_stops(),
+                Look::default().fill_stops(),
                 (None, 0),
             ),
             fill: Look::default().fill_stops(),

@@ -62,7 +62,7 @@ pub const REQUESTS_HELP: &str = "\
     subscribe [EVENT...]          stream events until killed (default: output;
                                     known events: output, keyboard, workspace,
                                     lock, look, global-shortcut, columns,
-                                    switcher)
+                                    switcher, accessibility)
     look-apply NAME                   swap the active look and wait for the
                                     swap to land (answered when the swap's
                                     child exits: `look_applied`, or `error`)
@@ -400,6 +400,7 @@ fn message(mut args: impl Iterator<Item = String>) -> Result<Msg, Error> {
                     "global-shortcut" | "global_shortcut" => events.push(EventKind::GlobalShortcut),
                     "columns" => events.push(EventKind::Columns),
                     "switcher" => events.push(EventKind::Switcher),
+                    "accessibility" => events.push(EventKind::Accessibility),
                     other => {
                         return Err(
                             match scoot_ipc::suggest(
@@ -413,6 +414,7 @@ fn message(mut args: impl Iterator<Item = String>) -> Result<Msg, Error> {
                                     "global-shortcut",
                                     "columns",
                                     "switcher",
+                                    "accessibility",
                                 ],
                             ) {
                                 Some(suggestion) => Error::Hinted {
@@ -422,7 +424,7 @@ fn message(mut args: impl Iterator<Item = String>) -> Result<Msg, Error> {
                                     topic: "help subscribe",
                                 },
                                 None => Error::Unknown(format!(
-                                    "event {other} (known events: output, keyboard, workspace, lock, look, global-shortcut, columns, switcher)"
+                                    "event {other} (known events: output, keyboard, workspace, lock, look, global-shortcut, columns, switcher, accessibility)"
                                 )),
                             },
                         );
@@ -1274,6 +1276,16 @@ mod tests {
             Ok(Msg {
                 request: Request::Subscribe {
                     events: vec![EventKind::Columns]
+                },
+                out: None,
+                json: false,
+            })
+        );
+        assert_eq!(
+            parse_msg_args(&["subscribe", "accessibility"]),
+            Ok(Msg {
+                request: Request::Subscribe {
+                    events: vec![EventKind::Accessibility]
                 },
                 out: None,
                 json: false,

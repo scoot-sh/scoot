@@ -485,6 +485,7 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
     state.startup_virtual_input = loaded.virtual_input;
     state.virtual_input_binds = loaded.virtual_input_binds;
     state.animation = loaded.animation;
+    state.accessibility = loaded.accessibility;
     state.scroll_binds.step = loaded.scroll_step;
     state.switcher.settings = loaded.switcher.clone();
     state.gestures.config = loaded.gestures;

@@ -447,6 +447,7 @@ fn offer(
                 buffer,
                 lock,
                 light,
+                backdrop,
             }) if outputs.iter().any(|entry| takes(entry) || keeps(entry)) => {
                 canvas::pixels_with_lock(
                     globals,
@@ -455,6 +456,7 @@ fn offer(
                     Content::Image(image.serial),
                     lock,
                     light,
+                    backdrop,
                 )
                 .map_err(|error| error.to_string())
             }

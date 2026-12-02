@@ -464,7 +464,7 @@ fn the_wash_and_the_lit_edge_keep_the_text_legible_in_every_shipped_look() {
             let wash = card_wash(&look, accent);
             // Where the text column begins, the strongest wash under any text.
             let alpha = wash_at(PAD + TILE_PX + TILE_GAP, 400);
-            let inks = Inks::of(&look, Urgency::Normal, fill, (wash, alpha));
+            let inks = Inks::of(&look, Urgency::Normal, fill, fill, (wash, alpha));
             for (stop, color) in ["top", "bottom", "washed text edge"]
                 .into_iter()
                 .zip(fill_extremes(fill, wash, alpha))
@@ -617,4 +617,40 @@ fn the_center_switch_knob_reads_in_every_shipped_look() {
         checked += 1;
     }
     assert!(checked >= 8, "{checked}");
+}
+
+#[test]
+fn a_frosted_card_s_dim_body_reads_on_the_washed_and_lifted_worst_fill() {
+    use crate::bus::hints::Urgency;
+    use crate::view::layout::{Inks, fill_extremes};
+    // Linen's palette, frosted as shipped: the body is `dim` only where it
+    // reads 4.5:1 over every frosted fill the text can sit on (plain,
+    // washed at the text column, lifted); else the foreground.
+    let (mut look, notes) = parse(
+        "backdrop = \"frosted\"\nbackdrop-tint = 0.86\n[colors]\nforeground = \"#1d2433\"\n\
+         dim = \"#676b73\"\nsurface = \"#fffdf8\"\nbackground = \"#f7f2ea\"\n",
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+    look.settle_frost();
+    let ladder = look.ladder();
+    let fill = look.fill_stops();
+    let lifted = (
+        scootui::surface::lift(fill.0, look.theme.foreground, &ladder),
+        scootui::surface::lift(fill.1, look.theme.foreground, &ladder),
+    );
+    for wash in [None, Some(Color::parse("#c0392b").unwrap())] {
+        for alpha in [0_u8, 40, 56] {
+            let inks = Inks::of(&look, Urgency::Normal, fill, lifted, (wash, alpha));
+            for (top, bottom) in [fill, lifted] {
+                let frosted = (look.frost_worst(top), look.frost_worst(bottom));
+                for on in fill_extremes(frosted, wash, alpha) {
+                    assert!(
+                        inks.body.contrast_ratio(on) >= 4.5,
+                        "{wash:?} {alpha}: {} on {on}",
+                        inks.body
+                    );
+                }
+            }
+        }
+    }
 }

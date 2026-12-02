@@ -1,14 +1,15 @@
 ---
 title: Events
-description: "Subscribe to output, keyboard, workspace, lock, look, global-shortcut, columns and switcher events over IPC."
+description: "Subscribe to output, keyboard, workspace, lock, look, global-shortcut, columns, switcher and accessibility events over IPC."
 ---
 
-Subscribe instead of polling: dedicate a connection to the event stream for outputs, layouts, workspaces, the session lock, the active look, portal global shortcuts, each output's columns and the window switcher.
+Subscribe instead of polling: dedicate a connection to the event stream for outputs, layouts, workspaces, the session lock, the active look, portal global shortcuts, each output's columns, the window switcher and the accessibility settings.
 
 ## Events
 
 `subscribe` names the event kinds it wants (`output`, `keyboard`,
-`workspace`, `lock`, `look`, `global-shortcut`, `columns`, `switcher`;
+`workspace`, `lock`, `look`, `global-shortcut`, `columns`, `switcher`,
+`accessibility`;
 `scoot msg subscribe` with no names sends `output`; an empty
 `events` list on the raw socket is refused); the reply echoes the subscription,
 and afterwards that connection carries events until the session ends:
@@ -35,6 +36,9 @@ $ scoot msg subscribe switcher
 {"type":"switcher","cycle":1,"open":true,"visible":false,"output":1,"output_name":"DP-1","selected":1,"selected_id":4,"windows":[{"id":7,"app_id":"foot","title":"zsh","output":1,"workspace":0,"column":1,"columns":2,"floating":false,"fullscreen":false,"ring":"#ff8a65"},{"id":4,"app_id":"firefox","title":"News","output":1,"workspace":0,"column":0,"columns":2,"floating":false,"fullscreen":false,"ring":"#f0846a"}]}
 {"type":"switcher","cycle":1,"open":true,"visible":true,"selected":1,"selected_id":4}
 {"type":"switcher","cycle":1,"open":false,"visible":false,"committed":4}
+$ scoot msg subscribe accessibility
+{"type":"subscribed","events":["accessibility"]}
+{"type":"accessibility","reduce_transparency":false}
 $ scoot msg subscribe lock
 {"type":"subscribed","events":["lock"]}
 {"type":"lock_changed","locked":true}
@@ -195,6 +199,23 @@ query. Subscribers already listening receive that round too: a snapshot
 equal to the one they hold. A removed output sends nothing here (its
 `output_removed` says so).
 
+<a id="accessibility"></a>
+**`accessibility`** — the session's [`[accessibility]`](../scoot/configure.md#accessibility)
+settings, as one snapshot. Like `columns`, **a subscription starts with
+the current snapshot**, sent on the next tick after the `subscribed`
+reply; after that one comes only when a reload changes a value. The shell
+apps (scootnotify today) subscribe to it to turn their frosted and
+translucent surfaces opaque the moment the setting turns on.
+
+| Field | Meaning |
+| --- | --- |
+| `reduce_transparency` | `[accessibility] reduce-transparency`: frosted and translucent floating surfaces draw opaque. |
+
+New in IPC protocol 17. A field added later (reduced motion is planned)
+arrives as a new key; a client reading an older scoot's event treats a
+missing key as `false`. An older scoot answers the subscription with an
+error, which an app reads as "off".
+
 **`lock_changed`** — the session locked or unlocked: the same `locked`
 flag the `locked` query answers with,
 naming the state it moved to. No standard Wayland protocol
@@ -261,5 +282,6 @@ Protocol versions, by the version that introduced each part:
 - **14**: the `columns` tag on the new `columns` kind.
 - **15**: each column's `app_id`. A client built against 14 ignores it; one built against 15 reads an older server's columns with it empty.
 - **16**: the window switcher. The `switcher` reply, answering the new `switcher` request and sent on the new `switcher` kind. The `focus_recent` and `switcher` action tags and the `recent` field on `windows` are additive.
+- **17**: the `accessibility` tag on the new `accessibility` kind.
 
 A client that never sends `subscribe` (or `keyboard`, or `locked`) never receives any of them. An unknown event kind in a `subscribe` is answered with an ordinary `error` like any unknown request tag, so an older server meets a newer subscriber with an error, not a kill.

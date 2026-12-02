@@ -146,8 +146,23 @@ logo. Each is cheap because it touches few pixels, or none per frame.
   `src/tokens/surface.ts`): an 8 px step, 16 px pad on cards and the
   center, 8 px on bar popups and dmenu, radius 8 when the look names none,
   rows at radius 8 inset 6, buttons at radius 7, the 22% app wash fading
-  out 58% across, and a frosted-backdrop token (30 px blur, fill at 80%)
-  the blur path will read.
+  out 58% across, and the frosted backdrop's default (`FROSTED`: 30 px
+  blur, fill at 80%).
+- **Frosted cards and center** (native). Six looks set `[effects]
+  backdrop = "frosted"`: the notification cards, their deck, the pill and
+  the center show the blurred wallpaper under their fill at
+  `backdrop-tint` (Afterglow 0.82, Frostline 0.74, Linen, Hearth, Nocturne
+  and Sumi 0.86), blurred by `backdrop-blur` (24 to 30 px). It is the
+  wallpaper, baked once per change by scootbg, never the windows behind
+  the card. Graphite and Matte Ink stay flat and opaque (`backdrop =
+  "none"`): their whole point is the quiet, matte surface. Text is held at
+  4.5:1 over the worst wallpaper: the quiet ink is settled against the
+  frosted fill over white (dark looks) or black (light ones), plain and
+  hovered, and a card's body falls back to the foreground where the wash
+  or the lift would take `dim` under; measured over the photo set, every
+  card and center ink reads 4.5:1 or more at its worst pixel (record in
+  `dev/benches/frosted-backdrops/`). `[accessibility] reduce-transparency`
+  in scoot's config makes every one opaque.
 - **One shape language.** Status and inputs are capsules (bar, launcher
   field, notification pill, agent chip); content is a rounded rectangle with
   concentric nested radii (`gap:concentric-radii`, free).
@@ -235,6 +250,7 @@ darkening toward the bottom. The accent (`#fd8c60`) is computed from it.
 Dark cards float on it on the one 12 px gap, the focused ring turns its
 hue a quarter of the way toward its app's; the bar is a full-width capsule at
 0.8 opacity natively, baked glass (`gap:wallpaper-preblur`) in aspirational.
+Notification cards and the center are frosted (tint 0.82, 30 px blur).
 
 - Mac: recognizes a vivid wallpaper behind calm dark windows. Gains an
   accent that follows the wallpaper, columns, minimap.
@@ -262,8 +278,9 @@ and stars, two rows of pines, and one cabin with its windows lit. Natively
 foot is opaque (the look sets no `terminal` opacity, so 1.0) and the bar
 is at 0.68, the least that keeps its
 text and inactive workspaces legible over any wallpaper (it was 0.55,
-which a bright photo washed out to 3.5:1); aspirational adds baked glass
-under the bar and the windows.
+which a bright photo washed out to 3.5:1). The cards and the center are
+frosted natively, the most of any look (tint 0.74, 28 px blur);
+aspirational adds baked glass under the bar and the windows.
 
 - Mac: recognizes the airy, glassy feel of a modern desktop. Gains it
   without a GPU, plus columns and minimap.

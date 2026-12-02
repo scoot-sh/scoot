@@ -21,7 +21,9 @@
 //! socket's server half: line framing, socket paths, the claim and the
 //! connection bounds, with the socket name a parameter of the app's),
 //! `keyboard` (the seat keyboard: keymap, modifiers, repeat, keysyms and
-//! UTF-8 into a caller-supplied buffer) and `test-support` (the
+//! UTF-8 into a caller-supplied buffer), `frost` (the frosted backdrop
+//! scootbg publishes, read, blurred and painted under a surface's fill,
+//! and scoot's reduced-transparency setting) and `test-support` (the
 //! headless-compositor harness the apps' integration tests share). The
 //! default is `widgets` and `icons`; the smallest build has none of them
 //! and draws nothing but plain canvas and text.
@@ -53,6 +55,8 @@ compile_error!(
 );
 
 pub mod app_color;
+#[cfg(feature = "frost")]
+pub mod backdrop;
 pub mod bar;
 pub mod bound_text;
 pub mod class;
@@ -79,6 +83,9 @@ pub mod surfaces;
 
 #[cfg(feature = "control")]
 pub mod control;
+
+#[cfg(feature = "frost")]
+pub mod frost;
 
 #[cfg(feature = "keyboard")]
 pub mod keyboard;

@@ -2000,6 +2000,7 @@ fn frame_tick(_now: std::time::Instant, _metadata: &mut (), state: &mut State) -
     state.flush_workspace_events();
     state.flush_column_events();
     state.flush_switcher_baseline();
+    state.flush_accessibility_events();
     state.settle_subscribers();
     if state.needs_render
         || !state.pending_idle.is_empty()
@@ -2007,6 +2008,7 @@ fn frame_tick(_now: std::time::Instant, _metadata: &mut (), state: &mut State) -
         || state.subscribers_draining()
         || state.workspace_events_pending()
         || state.column_events_pending()
+        || state.accessibility_events_pending()
         || look_settling
         || reload_wait_settling
     {

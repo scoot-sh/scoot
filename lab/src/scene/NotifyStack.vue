@@ -14,13 +14,18 @@
 // (native); "tether" adds a column map under each card (gap:notify-tether,
 // not native). Native but not mocked here: the exit motions (a dismissed
 // card slides to the edge, an expired one glides up toward the bar).
-import { computed } from "vue"
+import { computed, ref } from "vue"
 import { OUTPUTS, state } from "../state"
 import { contrastRatio, luminance, mix, rgba } from "../tokens/color"
 import { cardAccent, NATIVE_CARD as C, nativeColors, primaryFill } from "../tokens/notify"
 import { cssEasing } from "./motion"
 import NotifyCardBody from "./NotifyCardBody.vue"
 import { cornerShape, surfaceStyle, useTheme } from "./theme"
+import { fillOf, frostLayerStyle, useOffsets } from "./frost"
+import { frostWorstFill } from "../tokens/resolve"
+/** The wash's strength where card text begins (scootnotify wash_at at the text column, about 40/255). */
+const WASH_AT_TEXT = 40
+import { injectWallpaper } from "./wallpaper"
 
 const t = useTheme()
 
@@ -104,7 +109,20 @@ const times = computed(() => {
 })
 const lineH = computed(() => Math.ceil(n.value.fontSize * 1.18 + 4))
 const meta = computed(() => n.value.fontSize * C.metaScale)
-const col = computed(() => nativeColors(n.value.colors.surface, n.value.colors.foreground, n.value.colors.dim))
+const col = computed(() => {
+  const nn = n.value
+  const c = nativeColors(nn.colors.surface, nn.colors.foreground, nn.colors.dim)
+  // Frosted (scootnotify Inks::of): the body is dim only where it reads
+  // 4.5:1 on the card's fill, plain and lifted, at the tint over the worst
+  // wallpaper, washed at the text column; else the foreground.
+  if (nn.frost && c.body === nn.colors.dim) {
+    const tint = Math.round(nn.frost.tint * 255)
+    const fills = [nn.colors.surface, mix(nn.colors.surface, nn.colors.foreground, 10)].map((f) => frostWorstFill(f, nn.colors.foreground, tint))
+    const washed = fills.map((f) => mix(f, accent({ app: "foot" } as Card).fill, WASH_AT_TEXT))
+    if (![...fills, ...washed].every((f) => contrastRatio(nn.colors.dim, f) >= 4.5)) c.body = nn.colors.foreground
+  }
+  return c
+})
 const R = computed(() => (n.value.shape === "pill" ? 36 : n.value.radius))
 const inner = (r: number) => `${Math.min(r, R.value)}px`
 const light = computed(() => luminance(n.value.colors.surface) > 0.2)
@@ -155,6 +173,23 @@ const stackStyle = computed(() => {
   }
 })
 
+// The frosted backdrop (native: scootui::frost through view/under.rs): each
+// card's blurred wallpaper sits where the card sits on the output, under
+// the fill at the tint.
+const paint = injectWallpaper()
+const fill = computed(() => fillOf(t.value, n.value.frost, n.value.opacity))
+const cardEls = ref(new Map<string | number, HTMLElement>())
+const offsets = useOffsets(cardEls)
+const frostStyle = (key: string | number) => {
+  const f = fill.value.frost
+  const at = offsets[key]
+  return f && at ? frostLayerStyle(paint.value, f, at) : null
+}
+const keep = (key: string | number) => (el: unknown) => {
+  if (el instanceof HTMLElement) cardEls.value.set(key, el)
+  else cardEls.value.delete(key)
+}
+
 /** The pointer is on this card (the lab's stand-in: state.notifyHover). */
 const hoveredId = computed(() => (state.notifyHover >= 0 ? (shown.value[state.notifyHover]?.id ?? null) : null))
 
@@ -174,7 +209,7 @@ function cardStyle(c: Card, i: number) {
     ...surfaceStyle(t.value, {
       fill: nn.colors.surface,
       stops: nn.fillStops,
-      opacity: nn.opacity,
+      opacity: fill.value.alpha,
       shadow: nn.shadow,
       glowTint: ring,
       border: { width: C.ring, color: ring, keep: true },
@@ -188,9 +223,15 @@ function cardStyle(c: Card, i: number) {
   const lifted = hoveredId.value === c.id
   const lift = (x: string) => (lifted ? mix(x, nn.colors.foreground, 10) : x)
   const [topStop, bottomStop] = nn.fillStops
-  const fill = `linear-gradient(${rgba(lift(topStop), nn.opacity)}, ${rgba(lift(bottomStop), nn.opacity)})`
+  const alpha = fill.value.alpha
+  const surface = `linear-gradient(${rgba(lift(topStop), alpha)}, ${rgba(lift(bottomStop), alpha)})`
   const wash = nn.appAccent ? `linear-gradient(90deg, ${rgba(a.fill, C.wash / 255)}, transparent ${C.washReach}%), ` : ""
-  s.background = wash + fill
+  s.background = wash + surface
+  // Frosted: the fill goes over the backdrop, inside the card's frost layer.
+  if (fill.value.frost && offsets[c.id]) {
+    s["--frost-fill"] = s.background
+    s.background = "transparent"
+  }
   // Contact plus ambient shadow, and the lit top edge on dark looks.
   const extra = []
   if (!light.value) extra.push(`inset 0 1px 0 0 ${rgba("#ffffff", 22 / 255)}`)
@@ -232,31 +273,66 @@ const deckStyle = computed(() => ({
   gap: `${C.gap}px`,
   paddingBottom: deck.value && !fanned.value ? `${Math.min(2, decked.value.length - 1) * 9}px` : "0",
 }))
-const pillStyle = computed(() => ({
-  ...surfaceStyle(t.value, { fill: n.value.colors.surface, stops: n.value.fillStops, opacity: n.value.opacity, shadow: "none", glowTint: col.value.hairline, border: { width: C.ring, color: col.value.hairline, keep: true }, surface: "notifications", capsule: true }),
-  height: `${C.pill.height}px`,
-  padding: `0 ${C.pill.padX}px`,
-  borderRadius: `${C.pill.height / 2}px`,
-}))
+const pillStyle = computed(() => {
+  const s: Record<string, string> = {
+    ...surfaceStyle(t.value, { fill: n.value.colors.surface, stops: n.value.fillStops, opacity: fill.value.alpha, shadow: "none", glowTint: col.value.hairline, border: { width: C.ring, color: col.value.hairline, keep: true }, surface: "notifications", capsule: true }),
+    height: `${C.pill.height}px`,
+    padding: `0 ${C.pill.padX}px`,
+    borderRadius: `${C.pill.height / 2}px`,
+  }
+  if (fill.value.frost && offsets.pill && s.background) {
+    s["--frost-fill"] = s.background
+    s.background = "transparent"
+  }
+  return s
+})
 defineExpose({ OUTPUTS })
 </script>
 
 <template>
   <div class="stack" :style="stackStyle" data-surface="notifications">
-    <article v-for="(c, i) in broken" :key="c.id" class="card" :class="[c.urgency, `mark-${n.mark}`]" :style="cardStyle(c, i)">
+    <article v-for="(c, i) in broken" :key="c.id" :ref="keep(c.id)" class="card" :class="[c.urgency, `mark-${n.mark}`]" :style="cardStyle(c, i)">
+      <div v-if="frostStyle(c.id)" class="frost" aria-hidden="true"><div :style="frostStyle(c.id)!" /><i /></div>
       <NotifyCardBody :c="c" :time="times[c.id] ?? ''" :emoji="emoji" :thumb="thumb" :track="track" :accent-color="n.colors.accent" :mark="n.mark" :hovered="hoveredId === c.id" />
     </article>
     <div class="deck" :class="{ collapsed: !fanned }" :style="deckStyle" @mouseenter="state.notifyFan = true" @mouseleave="state.notifyFan = false">
-      <article v-for="(c, i) in decked" :key="c.id" class="card" :class="[c.urgency, `mark-${n.mark}`]" :style="cardStyle(c, i)">
+      <article v-for="(c, i) in decked" :key="c.id" :ref="keep(c.id)" class="card" :class="[c.urgency, `mark-${n.mark}`]" :style="cardStyle(c, i)">
+        <div v-if="frostStyle(c.id)" class="frost" aria-hidden="true"><div :style="frostStyle(c.id)!" /><i /></div>
         <NotifyCardBody :c="c" :time="times[c.id] ?? ''" :emoji="emoji" :thumb="thumb" :track="track" :accent-color="n.colors.accent" :mark="n.mark" :hovered="hoveredId === c.id" :hide="deck && !fanned && i > 0" />
         <div v-if="tether && c.column" class="tether" aria-hidden="true"><i v-for="k in 5" :key="k" :class="{ on: k === c.column }" /><em>Go to column {{ c.column }} →</em></div>
       </article>
     </div>
-    <div v-if="shown.length + hidden >= 2" class="pill" :style="pillStyle"><span v-if="hidden || (deck && !fanned && decked.length > 1)" class="more">{{ hidden + (deck && !fanned ? Math.max(0, decked.length - 1) : 0) }} more</span><span v-if="hidden || (deck && !fanned && decked.length > 1)" class="more">·</span><span class="clear">Clear all</span></div>
+    <div v-if="shown.length + hidden >= 2" :ref="keep('pill')" class="pill" :style="pillStyle"><div v-if="frostStyle('pill')" class="frost" aria-hidden="true"><div :style="frostStyle('pill')!" /><i /></div><span v-if="hidden || (deck && !fanned && decked.length > 1)" class="more">{{ hidden + (deck && !fanned ? Math.max(0, decked.length - 1) : 0) }} more</span><span v-if="hidden || (deck && !fanned && decked.length > 1)" class="more">·</span><span class="clear">Clear all</span></div>
   </div>
 </template>
 
 <style scoped>
+/* The frosted backdrop: under everything the card draws, clipped to its shape. */
+.frost {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  z-index: -1;
+  pointer-events: none;
+}
+.frost > div {
+  position: absolute;
+}
+/* The fill at the tint, over the backdrop. */
+.frost > i {
+  position: absolute;
+  inset: 0;
+  background: var(--frost-fill);
+}
+.card,
+.pill {
+  isolation: isolate;
+}
+.pill {
+  position: relative;
+  overflow: hidden;
+}
 .stack {
   position: absolute;
   z-index: 35;

@@ -39,7 +39,7 @@ scootnotify. scootbg publishes a small copy of each output's wallpaper
 `scootui::frost` read, watch (inotify) and blur it once per change,
 `[effects] backdrop / backdrop-tint / backdrop-blur` per look,
 `[accessibility] reduce-transparency` (IPC `accessibility` event,
-protocol 16); cards, deck, pill and center frosted; lab and docs.
+protocol 17); cards, deck, pill and center frosted; lab and docs.
 
 **PR A state at handoff (05:35 UTC):** independent review clean at
 `56a7903` (verdict comment on #1063); head `0494f8a` adds only a CI
@@ -61,9 +61,17 @@ once CI at its head is green (rebase on main first if it has moved).
   - the lab picks the card body ink once (foot's wash), native per card:
     decide per card in `NotifyStack.vue` or list it in
     `LAB_APPROXIMATIONS`;
-  - the center declares its opaque region on `base.is_some()`; gate it on
-    the base actually painted (`Surface::draw`);
   - the inotify watch on `$XDG_RUNTIME_DIR` wakes on unrelated entries;
     watch the parent only while the backdrop dir is absent;
   - the compositor `translucent_strip_blend_cost` before/after was never
-    measured.
+    measured;
+  - add a frosted row to `bench_center`;
+  - cache the opaque `wl_region` by rectangle in `center/surface.rs` and
+    `popup.rs` instead of rebuilding it every frame.
+- Move the look picker (scootlaunch `--looks`, #1050) onto
+  `scootui::frost`, and make reduce-transparency cover it. It frosts from
+  scootbg's blurred lock picture today and ignores the setting.
+- Hold `daemon::backdrop::sync` for an output until its wallpaper
+  transition ends, so the frost does not switch to the new picture at the
+  start of a transition.
+- Fade scootnotify during the #1053 look-apply cross-fade.

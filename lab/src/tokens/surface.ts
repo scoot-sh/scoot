@@ -41,5 +41,5 @@ export const innerRadiusOf = (outer: number, inset: number) => Math.max(0, outer
 /** A surface under the pointer: half the ladder's hover step of `ink` over `fill` (surface.rs lift). */
 export const lift = (fill: string, ink: string, hover = 20) => mix255(fill, ink, Math.floor(hover / 2))
 
-/** The frosted backdrop every floating surface will share: blur px, and the fill's alpha over it out of 255. A token only: nothing blurs yet. */
+/** The frosted backdrop's default when a look turns it on without numbers (scootui surface.rs FROSTED): blur px (the Gaussian's deviation), and the fill's alpha over it out of 255. */
 export const FROSTED = { blur: 30, tint: 204 } as const

@@ -29,6 +29,8 @@ export interface DesktopConfig {
     defaultColumn: number
   }
   animation: { enabled: boolean; durationMs: number; easing: "ease-out" | "linear" | "spring" }
+  /** scoot's `[accessibility]`: `reduce-transparency` makes every frosted or translucent floating surface opaque. */
+  accessibility: { reduceTransparency: boolean }
   /** foot.ini `alpha` (the user's terminal file wins over opacity.terminal). */
   terminalAlpha: number | null
   terminalPad: [number, number]
@@ -93,6 +95,7 @@ export function defaultDesktop(): DesktopConfig {
   return {
     layout: { gap: GAP, columnWidths: [1 / 3, 1 / 2, 2 / 3], defaultColumn: 1 },
     animation: { enabled: false, durationMs: 150, easing: "ease-out" },
+    accessibility: { reduceTransparency: false },
     terminalAlpha: null,
     terminalPad: [2, 2],
     terminalFontPt: null,
@@ -186,6 +189,8 @@ export function desktopFromExamples(files: { scoot?: string; bar?: string; foot?
     if (typeof anim.enabled === "boolean") d.animation.enabled = anim.enabled
     d.animation.durationMs = n(anim.duration_ms) ?? d.animation.durationMs
     if (typeof anim.easing === "string") d.animation.easing = anim.easing as DesktopConfig["animation"]["easing"]
+    const a11y = tab(s.accessibility)
+    if (typeof a11y["reduce-transparency"] === "boolean") d.accessibility.reduceTransparency = a11y["reduce-transparency"]
   }
   if (files.bar) {
     const b = parse(files.bar) as T
@@ -268,6 +273,7 @@ export const DESKTOP_LEAVES: Readonly<Record<string, DesktopLeaf>> = {
   "animation.enabled": { kind: { type: "bool" } },
   "animation.durationMs": { kind: int(0, 1000) },
   "animation.easing": { kind: { type: "enum", options: ["ease-out", "linear", "spring"] } },
+  "accessibility.reduceTransparency": { kind: { type: "bool" } },
   terminalAlpha: { kind: float(0, 1), optional: true },
   terminalFontPt: { kind: float(4, 192), optional: true },
   "bar.edge": { kind: { type: "enum", options: ["top", "bottom"] } },

@@ -307,6 +307,7 @@ mod field {
     pub const ANIMATION_ENABLED: &str = "animation.enabled";
     pub const ANIMATION_DURATION: &str = "animation.duration_ms";
     pub const ANIMATION_EASING: &str = "animation.easing";
+    pub const REDUCE_TRANSPARENCY: &str = "accessibility.reduce-transparency";
     pub const SCROLL_STEP: &str = "scroll.step";
     pub const SWITCHER_SCOPE: &str = "switcher.scope";
     pub const SWITCHER_COMMAND: &str = "switcher.command";
@@ -611,6 +612,7 @@ impl State {
         self.apply_floating_reload(fresh, &mut report);
         self.apply_binds_reload(fresh, &mut report);
         self.apply_animation_reload(fresh, &mut report);
+        self.apply_accessibility_reload(fresh, &mut report);
         self.apply_scroll_reload(fresh, &mut report);
         self.apply_switcher_reload(fresh, &mut report);
         self.apply_gestures_reload(fresh, &mut report);
@@ -1491,6 +1493,17 @@ impl State {
         self.global_shortcuts.apply_config();
         self.emit_shortcuts_changed();
         report.applied.push(field::GLOBAL_SHORTCUTS.to_owned());
+    }
+
+    /// `[accessibility]`: swaps the live settings; a change goes to the
+    /// `accessibility` subscribers at the next tick.
+    fn apply_accessibility_reload(&mut self, fresh: &LoadedConfig, report: &mut Report) {
+        let before = self.accessibility;
+        if self.set_accessibility(fresh.accessibility)
+            && before.reduce_transparency != fresh.accessibility.reduce_transparency
+        {
+            report.applied.push(field::REDUCE_TRANSPARENCY.to_owned());
+        }
     }
 
     /// `[scroll]`: swaps the live step. A half-counted step is forgotten, so

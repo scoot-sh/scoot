@@ -57,6 +57,13 @@
 //! `weight` (100 to 900) and `spacing` (-2 to 8 px per character) for the
 //! summary line. See [`style`].
 //!
+//! The frosted backdrop is the fifth group, off by default: `backdrop`
+//! (`none` or `frosted`), `backdrop-tint` (the fill's alpha over the blur,
+//! 0 to 1) and `backdrop-blur` (0 to 64 logical pixels). Frosted, the
+//! cards and the center paint scootbg's blurred wallpaper under their fill
+//! (`scootui::frost`); `opacity` then no longer applies, since the fill
+//! over the backdrop is opaque.
+//!
 //! The user's own `[effects]`, `[card]` and `[title]` tables in
 //! `notify.toml` win per key over all of this ([`user`]).
 //!
@@ -203,6 +210,10 @@ pub struct Look {
     /// Extra pixels after each summary character (`title.spacing`, -2 to
     /// 8).
     pub title_spacing: i32,
+    /// The frosted backdrop under the cards and the center (`backdrop`,
+    /// `backdrop-tint`, `backdrop-blur`): off unless the look or the
+    /// user's `[effects]` turns it on.
+    pub frost: scootui::frost::Settings,
 }
 
 impl Look {
@@ -274,6 +285,67 @@ impl Look {
         }
     }
 
+    /// Keeps the quiet ink legible over any wallpaper once the cards are
+    /// frosted: the fill is then the surface at `backdrop-tint` over the
+    /// blurred wallpaper, which on a dark look can be as light as the
+    /// surface over white (and on a light look as dark as it over black).
+    /// When `dim` falls under 4.5:1 against that worst fill, it moves
+    /// toward the foreground, by the least that reaches 4.5:1, so the
+    /// hierarchy keeps as much of its step as legibility allows. Unfrosted,
+    /// nothing changes. Runs once per resolution of the look
+    /// ([`user::apply_user`]), never at paint.
+    pub fn settle_frost(&mut self) {
+        if !self.frost.frosted {
+            return;
+        }
+        // The fills dim text sits on: the surface and the ladder's hover
+        // step over it (a hovered pill or center row), each frosted over
+        // the worst wallpaper.
+        let ladder = self.ladder();
+        let fg = self.theme.foreground;
+        let worst = [
+            self.surface,
+            self.surface.mix(ladder.hover.color, ladder.hover.alpha),
+        ]
+        .map(|fill| self.frost_worst(fill));
+        let reads = |ink: Color| {
+            worst
+                .iter()
+                .all(|on| ink.contrast_ratio(*on) >= style::ACCENT_CONTRAST)
+        };
+        let dim = self.theme.dim;
+        if reads(dim) {
+            return;
+        }
+        self.theme.dim = (1..=u8::MAX)
+            .map(|toward| dim.mix(fg, toward))
+            .find(|ink| reads(*ink))
+            .unwrap_or(fg);
+    }
+
+    /// The frosted fill over the wallpaper that reads worst under the
+    /// look's text: white under a dark look, black under a light one.
+    pub fn frost_worst_fill(&self) -> Color {
+        self.frost_worst(self.surface)
+    }
+
+    /// `fill` frosted over the wallpaper that reads worst under the look's
+    /// text: `fill` at the tint over white (a dark look) or black (a light
+    /// one). A card's own fill, washed or lifted, goes through this.
+    pub fn frost_worst(&self, fill: Color) -> Color {
+        let dark = self.surface.luminance() < self.theme.foreground.luminance();
+        let extreme = if dark {
+            Color {
+                r: 255,
+                g: 255,
+                b: 255,
+            }
+        } else {
+            Color { r: 0, g: 0, b: 0 }
+        };
+        extreme.mix(fill, self.frost.tint)
+    }
+
     /// The card fill's top and bottom colors ([`FillStyle::stops`] over
     /// `surface`): the light is at the top whatever the look's polarity,
     /// and the shift is small enough that the text keeps its contrast
@@ -305,6 +377,7 @@ impl Default for Look {
             app_accent: true,
             title_weight: style::DEFAULT_TITLE_WEIGHT,
             title_spacing: 0,
+            frost: scootui::frost::Settings::OFF,
         }
     }
 }
@@ -509,6 +582,9 @@ enum Slot<'a> {
     Flag(&'a mut bool),
     TitleWeight(&'a mut u16),
     TitleSpacing(&'a mut i32),
+    Backdrop(&'a mut bool),
+    BackdropTint(&'a mut u8),
+    BackdropBlur(&'a mut u32),
     /// An allowlisted key the cards draw nothing with (`accent-fg`):
     /// validated above, then dropped.
     Ignore,
@@ -618,6 +694,32 @@ impl Slot<'_> {
                     "`{dotted}` is not a spacing in pixels: value ignored"
                 )),
             },
+            Slot::Backdrop(slot) => match value.as_str() {
+                Some("frosted") => *slot = true,
+                Some("none") => *slot = false,
+                _ => notes.push(format!(
+                    "`{dotted}` is not a backdrop (none or frosted): value ignored"
+                )),
+            },
+            Slot::BackdropTint(slot) => {
+                let tint = value
+                    .as_float()
+                    .or_else(|| value.as_integer().map(|int| int as f64));
+                match tint {
+                    // The grammar bounds it; the clamp keeps a caller that
+                    // skipped it from wrapping the alpha.
+                    Some(tint) if tint.is_finite() => {
+                        *slot = (tint.clamp(0.0, 1.0) * 255.0).round() as u8;
+                    }
+                    _ => notes.push(format!("`{dotted}` is not a tint (0 to 1): value ignored")),
+                }
+            }
+            Slot::BackdropBlur(slot) => match value.as_integer() {
+                Some(blur) => {
+                    *slot = blur.clamp(0, scoot_look::allowlist::BACKDROP_BLUR_MAX) as u32;
+                }
+                None => notes.push(format!("`{dotted}` is not a blur in pixels: value ignored")),
+            },
             Slot::IconTheme(slot) => match value.as_str() {
                 Some(theme) if is_icon_theme(theme) => *slot = theme.to_owned(),
                 _ => notes.push(format!("`{dotted}` is not an icon theme: value ignored")),
@@ -658,6 +760,9 @@ fn look_dotless<'a>(look: &'a mut Look, key: &str) -> Option<Slot<'a>> {
         "motion" => Some(Slot::Motion(&mut look.motion.curve)),
         "motion-duration-ms" => Some(Slot::MotionMs(&mut look.motion.duration_ms)),
         "motion-bounce" => Some(Slot::MotionBounce(&mut look.motion.bounce)),
+        "backdrop" => Some(Slot::Backdrop(&mut look.frost.frosted)),
+        "backdrop-tint" => Some(Slot::BackdropTint(&mut look.frost.tint)),
+        "backdrop-blur" => Some(Slot::BackdropBlur(&mut look.frost.blur)),
         _ => None,
     }
 }

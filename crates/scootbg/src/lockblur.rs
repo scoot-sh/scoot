@@ -78,19 +78,27 @@ impl fmt::Display for BlurError {
 /// aspect (so `fill` crops nothing), the longer side at most
 /// [`LONG_SIDE`], neither side under 1.
 pub fn small_dims(width: u32, height: u32) -> Option<(u32, u32)> {
+    small_dims_within(width, height, LONG_SIDE)
+}
+
+/// [`small_dims`] with the longer side at most `long_side` (at least 1):
+/// the frosted backdrop's is larger than the lock picture's
+/// (`crate::backdrop::LONG_SIDE`).
+pub fn small_dims_within(width: u32, height: u32, long_side: u32) -> Option<(u32, u32)> {
     if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
         return None;
     }
+    let long_side = long_side.max(1);
     let long = width.max(height);
-    if long <= LONG_SIDE {
+    if long <= long_side {
         return Some((width, height));
     }
     let scale = |side: u32| {
         let scaled =
-            (u64::from(side) * u64::from(LONG_SIDE) + u64::from(long) / 2) / u64::from(long);
+            (u64::from(side) * u64::from(long_side) + u64::from(long) / 2) / u64::from(long);
         u32::try_from(scaled)
-            .unwrap_or(LONG_SIDE)
-            .clamp(1, LONG_SIDE)
+            .unwrap_or(long_side)
+            .clamp(1, long_side)
     };
     Some((scale(width), scale(height)))
 }
@@ -140,8 +148,9 @@ const SAMPLE_ROWS: usize = 4;
 
 /// Area-averages `xrgb` down to `small`, as tightly packed RGB: every
 /// pixel of a box across, and a spread of at most [`SAMPLE_ROWS`] rows down
-/// it (all of them while the box is that short).
-fn average(
+/// it (all of them while the box is that short). `small` must be at most
+/// the size on each axis, as [`small_dims_within`] makes it.
+pub(crate) fn average(
     xrgb: &[u8],
     (width, height): (u32, u32),
     stride: usize,

@@ -85,7 +85,7 @@ color = "#2B3648"
 | `fonts.nix` | Nixpkgs attribute paths: `ui`, `sans` or `mono` to one to eight `Name.segment` paths. Resolved only with `lib.attrByPath` against `pkgs`. Nix-only; a non-Nix box resolves families with `fc-match`. |
 | `opacity` | `bar`, `popups`, `terminal`: 0.0 to 1.0, each default 1.0. |
 | `shape` | `radius`: 0 to 64, default 0. `ring-width`: 0 to 64, required. `ring-inactive-width`: default = `ring-width`. `ring-tint`: 0.0 to 1.0, how far the focused ring's hue turns toward its window's app hue, lightness and chroma kept (scoot's `focus_ring_app_tint`); unset renders no key. No `gap` in v1: gap is layout, not presentation (scoot's `[layout] gap`, which the bar and the notification stack follow). |
-| `effects` | Depth and motion tokens, all optional and unset by default. `shadow`: `none`, `soft`, `deep` or `glow`. `fill`: `solid` or `gradient`. `motion`: `none`, `ease-out` or `spring`. `motion-duration-ms`: 0 to 1000. `motion-bounce`: 0.0 to 1.0. `scootnotify`, `scootlaunch` and `scootbar` read them. A look that sets none renders exactly the fragments it did before. See [notification depth](../scootnotify/configure.md#depth) and [motion](../scootnotify/configure.md#motion), the [launcher's](../scootlaunch/panel.md#depth-and-motion), and the [bar's](../scootbar/configure.md#shape-opacity-and-depth). To set them for every look without editing one, use the `[effects]`, `[card]` and `[title]` tables of `notify.toml` and `launch.toml` ([notifier](../scootnotify/configure.md#effects-over-any-look), [launcher](../scootlaunch/panel.md#effects-over-any-look)), and the `[effects]` table of `bar.toml` (the [bar's own](../scootbar/configure.md#effects-over-any-look)). |
+| `effects` | Depth and motion tokens, all optional and unset by default. `shadow`: `none`, `soft`, `deep` or `glow`. `fill`: `solid` or `gradient`. `motion`: `none`, `ease-out` or `spring`. `motion-duration-ms`: 0 to 1000. `motion-bounce`: 0.0 to 1.0. `scootnotify`, `scootlaunch` and `scootbar` read them. `backdrop`: `none` or `frosted`; `backdrop-tint`: 0.0 to 1.0; `backdrop-blur`: 0 to 64: the frosted backdrop, which `scootnotify` alone reads ([Frosted backdrop](../scootnotify/configure.md#frosted-backdrop)). A look that sets none renders exactly the fragments it did before. See [notification depth](../scootnotify/configure.md#depth) and [motion](../scootnotify/configure.md#motion), the [launcher's](../scootlaunch/panel.md#depth-and-motion), and the [bar's](../scootbar/configure.md#shape-opacity-and-depth). To set them for every look without editing one, use the `[effects]`, `[card]` and `[title]` tables of `notify.toml` and `launch.toml` ([notifier](../scootnotify/configure.md#effects-over-any-look), [launcher](../scootlaunch/panel.md#effects-over-any-look)), and the `[effects]` table of `bar.toml` (the [bar's own](../scootbar/configure.md#effects-over-any-look)). |
 | `state` | The state ladder, optional: popup row fills, the frame's hairline and a lit top edge, each a color role at an alpha. Absent: nothing changes. See [State ladder](#state-ladder). |
 | `cursor` | `theme`: name, required. `size`: 4 to 256, default 24. `accent`: `#rrggbb` or `"none"`, default = `focus`. `body`: optional `#rrggbb`; a look leaves it alone unless set. |
 | `wallpaper` | One unit, never merged per key: `image` or `color`, never both. `image` is a path inside the look dir, or `https://` plus a required 64-hex `sha256`. `mode`: `fill`, `fit`, `stretch`, `center` or `tile` (image only; a color wallpaper carries no `mode` or `fill`). `fill`: default = `background`. `transition`: `none`, `fade`, `wipe`, `grow`, `bloom`, `curtain`, `dawn` or `dusk` (default `none`; see [Transitions](../scootbg/transitions.md)). With a `transition` that animates only: `duration-ms`, 0 to 60000 (default 500); `position`, `"X,Y"` fractions where a bloom or grow opens, for a look's own wallpaper its subject (the lab's export writes it from the scene); `feather`, a wipe's or grow's soft edge in pixels, 0 to 8192 (default 3 % of the shorter side; 0 is hard); `glow`, `#rrggbb` lit in the soft front, by convention the accent. The shipped looks bloom (afterglow, hearth, frostline, nocturne, sumi), drop a curtain (linen, matte-ink) or grow (graphite). |
@@ -130,7 +130,8 @@ color roles plus face, size, opacity and radius. `scootnotify`,
 and `motion-bounce` (`scootbar` as `bar.motion`, `bar.motion-duration-ms`
 and `bar.motion-bounce`). `scootnotify` alone
 takes `card.enter`, `card.exit`, `card.mark`, `card.shape`,
-`card.app-accent`, `title.weight` and `title.spacing`, and `scootlaunch`
+`card.app-accent`, `title.weight`, `title.spacing`, `backdrop`,
+`backdrop-tint` and `backdrop-blur`, and `scootlaunch`
 alone takes `app-accent`; the others refuse what they do not read, since they would report an unknown key on every
 load.
 
@@ -179,6 +180,9 @@ value gets only a length check.
 | `scootlaunch` `app-accent` | `true` (default) or `false` |
 | `scootnotify` `title.weight` | whole number, 100 to 900 |
 | `scootnotify` `title.spacing` | whole number, -2 to 8 |
+| `scootnotify` `backdrop` | `none` or `frosted` |
+| `scootnotify` `backdrop-tint` | number, 0 to 1 |
+| `scootnotify` `backdrop-blur` | whole number, 0 to 64 |
 
 A URL wallpaper cannot be overridden per app: its `sha256` pin has
 no place in an override, so per-app `image` values refuse URLs.

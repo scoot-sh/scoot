@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::event::{
-    ColumnsSnapshot, EventKind, KeyboardLayout, OutputAdded, OutputChanged, OutputRemoved,
-    OutputRestored, SwitcherState, WorkspaceSnapshot,
+    Accessibility, ColumnsSnapshot, EventKind, KeyboardLayout, OutputAdded, OutputChanged,
+    OutputRemoved, OutputRestored, SwitcherState, WorkspaceSnapshot,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -555,6 +555,15 @@ pub enum Response {
     /// A new variant, so this moves `PROTOCOL_VERSION` 15 → 16 (see that
     /// constant's doc).
     Switcher(SwitcherState),
+    /// The session's accessibility settings; see [`Accessibility`]. Sent
+    /// only to connections subscribed to
+    /// [`EventKind::Accessibility`](crate::EventKind::Accessibility): once
+    /// right after the `subscribed` reply, then on each change.
+    ///
+    /// A new variant, so this moves `PROTOCOL_VERSION` 16 → 17 (see that
+    /// constant's doc): an older client handed one would fail its decode,
+    /// which can only happen to a client new enough to have subscribed.
+    Accessibility(Accessibility),
     /// The answer to [`Request::Locked`](crate::Request::Locked): whether
     /// the session is locked, read live off the compositor's lock state on
     /// every request -- there is no scoot-side copy to go stale.

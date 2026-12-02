@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 mod apply;
+mod backdrop;
 mod check;
 mod choices;
 mod cli;

@@ -125,7 +125,7 @@ impl State {
     pub fn subscribe(&mut self, conn: u64, stream: UnixStream, events: Vec<EventKind>) -> Response {
         if events.is_empty() {
             return Response::error(
-                "subscribe names no event kinds; name at least one (\"output\", \"keyboard\", \"workspace\", \"lock\", \"look\", \"global-shortcut\", \"columns\", \"switcher\"), \
+                "subscribe names no event kinds; name at least one (\"output\", \"keyboard\", \"workspace\", \"lock\", \"look\", \"global-shortcut\", \"columns\", \"switcher\", \"accessibility\"), \
                  or open a connection for requests instead",
             );
         }
@@ -171,6 +171,11 @@ impl State {
         if events.contains(&EventKind::Switcher) {
             self.switcher.baseline_pending = true;
             self.ensure_ticking();
+        }
+        // So does an accessibility subscription: its one snapshot, owed to
+        // the tick (see `accessibility.rs`).
+        if events.contains(&EventKind::Accessibility) {
+            self.baseline_accessibility();
         }
         Response::Subscribed { events }
     }
