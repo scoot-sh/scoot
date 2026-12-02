@@ -100,6 +100,13 @@ F7) and unlock.
 - Each output keeps a full-size copy of its screen plus two buffers in
   memory (about 24 MB per 1920x1080 output).
 - scootlock needs glibc 2.34 or later and Linux-PAM 1.0 or later.
+- An account with an empty password cannot unlock: scootlock refuses an
+  empty field and asks PAM to refuse an empty password. Set a password
+  before using scootlock as the idle locker.
+- If a PAM module hangs (a network module with no timeout), the screen
+  stays on "Still checking…" and Escape cannot cancel it. Recover from
+  another console: kill scootlock and start a new one, as in
+  [If scootlock crashes](#if-scootlock-crashes).
 
 ## The backdrop
 

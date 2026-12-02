@@ -30,13 +30,13 @@ use crate::look::Look;
 #[cfg(test)]
 mod tests;
 
-/// The field's fill alpha (`FROSTED.tint`), and at rest 40 % of it.
 /// Medium: the date, the message row's warnings and Caps Lock. The font
 /// loads a face for it ([`crate::lock`]); a family without one draws the
 /// nearest.
 pub(crate) const MEDIUM: u16 = 500;
 const MEDIUM_FACE: Face = Face::weight(MEDIUM);
 
+/// The field's fill alpha (`FROSTED.tint`), and at rest 40 % of it.
 const FIELD_ALPHA: f32 = 204.0 / 255.0;
 const REST_ALPHA: f32 = FIELD_ALPHA * 0.4;
 /// The hairline and the avatar ring: `foreground` at 26/255.
