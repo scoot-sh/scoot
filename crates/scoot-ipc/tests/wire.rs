@@ -1324,7 +1324,7 @@ fn an_output_changed_event_round_trips_with_the_new_mode() {
 fn an_output_added_event_round_trips_and_moved_the_protocol() {
     assert_eq!(
         PROTOCOL_VERSION, 17,
-        "the output-added event moved the protocol 9 → 10 (and the look-layer event 10 → 11, the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the accessibility event 16 → 17)"
+        "the output-added event moved the protocol 9 → 10 (and the look-layer event 10 → 11, the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17)"
     );
     let response = Response::OutputAdded(OutputAdded {
         output: 3,
@@ -1463,7 +1463,7 @@ fn a_locked_query_round_trips_with_the_live_state() {
 fn a_binds_query_round_trips_rows_and_skipped() {
     assert_eq!(
         PROTOCOL_VERSION, 17,
-        "the binds reply moved the protocol 8 → 9 (and the output-added event 9 → 10, the look-layer event 10 → 11, the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the accessibility event 16 → 17)"
+        "the binds reply moved the protocol 8 → 9 (and the output-added event 9 → 10, the look-layer event 10 → 11, the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17)"
     );
     let request = Request::Binds;
     assert_eq!(json_of(&request), json!({ "type": "binds" }));
@@ -1597,7 +1597,7 @@ fn a_lock_changed_event_round_trips_for_both_transitions() {
 fn a_look_changed_event_round_trips_and_moved_the_protocol() {
     assert_eq!(
         PROTOCOL_VERSION, 17,
-        "the look-layer event moved the protocol 10 → 11 (and the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the accessibility event 16 → 17)"
+        "the look-layer event moved the protocol 10 → 11 (and the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17)"
     );
     let request = Request::Subscribe {
         events: vec![EventKind::Look],
@@ -1997,7 +1997,7 @@ fn a_wallpaper_wait_reload_against_an_older_server_is_an_error_never_immediate()
 fn global_shortcut_requests_and_events_round_trip_and_moved_the_protocol() {
     assert_eq!(
         PROTOCOL_VERSION, 17,
-        "the global shortcuts moved the protocol 12 → 13 (and the strip event 13 → 14, the columns' app_id 14 → 15, the accessibility event 16 → 17)"
+        "the global shortcuts moved the protocol 12 → 13 (and the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17)"
     );
     let register = Request::ShortcutRegister {
         app_id: "org.obs-studio".into(),
