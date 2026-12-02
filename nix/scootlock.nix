@@ -13,9 +13,9 @@
 #
 # PAM needs a service: `security.pam.services.scootlock = { };` on NixOS,
 # `/etc/pam.d/scootlock` elsewhere. Without one PAM falls back to its
-# `other` service, which usually refuses every password. A NixOS module
-# switch that adds the service comes with the follow-up that wires the
-# locker into the desktop.
+# `other` service, which usually refuses every password. The scoot NixOS
+# module declares the service whenever it is enabled (nix/modules/nixos.nix);
+# `desktop.idle.lock.daemon = "scootlock"` makes this package the locker.
 {
   lib,
   pkgs,

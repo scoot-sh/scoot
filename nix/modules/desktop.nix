@@ -327,11 +327,11 @@ in
         };
       };
 
-      # The locker. `command` is the stable lock action the future
+      # The locker. `command` is the stable lock action the
       # `desktop-keys` child binds (the `Super+Escape` class) without
       # renaming anything here; `daemon` names the locker behind it, so
-      # a future scootlock widens that enum without changing the option
-      # or the binds (the native-replacement contract).
+      # a native locker (scootlock) widens that enum without changing
+      # the option or the binds (the native-replacement contract).
       lock = {
         enable = lib.mkOption {
           type = lib.types.bool;
@@ -352,6 +352,7 @@ in
           type = lib.types.enum [
             "swaylock"
             "swaylock-effects"
+            "scootlock"
           ];
           default = "swaylock-effects";
           description = ''
@@ -362,9 +363,10 @@ in
             every output; `swaylock` is one line back (the same blurred
             screen, but its own hidden-until-you-type indicator and no
             message -- see
-            site/src/content/docs/desktop/idle-lock.md).
-            A future scootlock widens this enum, the option and the
-            binds staying as they are.
+            site/src/content/docs/desktop/idle-lock.md). `scootlock`
+            is scoot's own lock screen: it reads the look itself (no
+            swaylock config is generated) and checks the password
+            through the `scootlock` PAM service.
           '';
         };
 

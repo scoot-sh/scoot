@@ -248,7 +248,63 @@ let
   # Quoted so every pair stays two words whatever an output is called.
   liveArgs = lib.optionalString liveBlur ''"''${lock_images[@]}"'';
 
-  lockerScript = pkgs.writeShellScriptBin "scoot-locker" ''
+  # scootlock: scoot's own lock screen. It reads the look itself, so
+  # nothing above (config, merge, live pictures) applies to it.
+  scootlockDaemon = idle.lock.daemon == "scootlock";
+
+  # The compositor client for the lock probe below: absolute when scoot
+  # itself is known, bare otherwise (as the clipboard guard does).
+  scootBin = if cfg.package != null then lib.getExe' cfg.package "scoot" else "scoot";
+
+  # scootlock locks in the foreground and exits 0 only after the
+  # unlock: it has no `-f` (swaylock forks once the lock is up) and no
+  # ready signal of its own. swayidle runs with `-w`, which blocks its
+  # whole loop on each command until it exits, so a foreground
+  # scootlock would hold swayidle until the unlock (no screens-off
+  # step while locked, and a before-sleep that never returns, so
+  # logind sleeps on its inhibit timeout, not on the lock). So it runs
+  # in the background, and this waits on the compositor instead: the
+  # side-effect-free `locked` query answers true once the compositor
+  # has ACCEPTED a lock (scootlock's, or another locker's) -- the
+  # session lock's owner is set at accept, and the blanked frame that
+  # confirms it can still be in flight for up to `LOCK_VBLANK_TIMEOUT`
+  # (1 s, crates/scoot/src/compositor/session_lock.rs). About
+  # equivalent to swaylock's `-f`, then, except a frame may still be in
+  # flight; a real ready signal from scootlock (a notify fd, or a fork
+  # once its frames are shown) is a follow-up.
+  #
+  # The wait is bounded, so a hung locker never wedges swayidle: about
+  # 5 s for the `lock` event, about 30 s with `--before-sleep` (at
+  # least logind's default `InhibitDelayMaxSec` of 5 s, which caps the
+  # sleep delay anyway: past it the machine sleeps whether or not the
+  # lock is up). At the bound it logs and exits 1 -- the lock was not
+  # confirmed. It returns earlier, with scootlock's own status, when
+  # scootlock exits (it could not lock: 1; another locker holds the
+  # lock: 3). A failing query (IPC down) counts as not locked.
+  scootlockScript = ''
+    limit=100
+    if [ "''${1-}" = --before-sleep ]; then limit=600; fi
+    ${lib.getExe idle.lock.package} &
+    pid=$!
+    tries=0
+    while [ "$tries" -lt "$limit" ]; do
+      if ! kill -0 "$pid" 2>/dev/null; then
+        wait "$pid"
+        exit $?
+      fi
+      if probe="$(${scootBin} msg locked 2>/dev/null)"; then
+        case "$probe" in
+          *'"locked":true'*|*'"locked": true'*) exit 0 ;;
+        esac
+      fi
+      ${lib.getExe' pkgs.coreutils "sleep"} 0.05
+      tries=$((tries + 1))
+    done
+    echo "scoot-locker: scootlock is not locked after $((limit / 20)) s, not waiting longer" >&2
+    exit 1
+  '';
+
+  swaylockScript = ''
     ${lookLeafLib}
     ${lib.optionalString liveBlur lockImagesLib}
     ${lib.optionalString liveBlur "scoot_lockscreen_images"}
@@ -262,6 +318,10 @@ let
     fi
     exec ${lib.getExe idle.lock.package} -f -C ${swaylockConfig} ${liveArgs}
   '';
+
+  lockerScript = pkgs.writeShellScriptBin "scoot-locker" (
+    if scootlockDaemon then scootlockScript else swaylockScript
+  );
 
   lockerCmd = "${lockerScript}/bin/scoot-locker";
 
@@ -320,7 +380,9 @@ let
       # `lock.command`), so `-w` waits for the lock before logind
       # sleeps: `loginctl` returns once it signals, which would release
       # the sleep inhibitor before the locker is up.
-      ++ lib.optional idle.lock.enable "before-sleep '${clipWipe}${lockerCmd}'"
+      # (scootlock's locker takes `--before-sleep` for its longer
+      # bound; the swaylock one has none to take.)
+      ++ lib.optional idle.lock.enable "before-sleep '${clipWipe}${lockerCmd}${lib.optionalString scootlockDaemon " --before-sleep"}'"
       # Every path -- timeout, lid, manual `lock.command`, before-sleep
       # -- lands here through logind's Lock, which the locker's `lock` event listens on.
       ++ lib.optional idle.lock.enable "lock '${clipWipe}${lockerCmd}'"
@@ -388,12 +450,14 @@ in
             (
               if idle.lock.daemon == "swaylock-effects" then
                 pkgs.swaylock-effects or null
+              else if idle.lock.daemon == "scootlock" then
+                pkgs.scootlock or null
               else
                 pkgs.swaylock or null
             )
           else
             null;
-        defaultText = lib.literalExpression "if pkgs.stdenv.hostPlatform.isLinux then (the package speaking idle.lock.daemon: pkgs.swaylock-effects or null by default, pkgs.swaylock or null beside daemon = \"swaylock\") else null";
+        defaultText = lib.literalExpression "if pkgs.stdenv.hostPlatform.isLinux then (the package speaking idle.lock.daemon: pkgs.swaylock-effects or null by default, pkgs.swaylock or null beside daemon = \"swaylock\", pkgs.scootlock or null beside daemon = \"scootlock\" -- the flake's own build through its wrapper or overlay) else null";
         description = ''
           The locker package behind `daemon` (must speak its flags:
           the default follows the daemon, so the two never disagree).
@@ -569,24 +633,33 @@ in
         }
       ];
 
-      xdg.configFile."swaylock/config".source = swaylockConfig;
+      # swaylock's config, for the swaylock family only: scootlock
+      # reads the look itself and has no config file to write.
+      xdg.configFile."swaylock/config" = lib.mkIf (!scootlockDaemon) {
+        source = swaylockConfig;
+      };
+
+      # `lock.settings` are swaylock keys: scootlock reads none of
+      # them, so say so rather than drop them silently.
+      warnings = lib.optional (scootlockDaemon && idle.lock.settings != { }) ''
+        programs.scoot.desktop.idle.lock.settings is set, but daemon "scootlock" reads no swaylock settings: they are ignored. scootlock takes its colors and font from the look.
+      '';
     })
 
     # The locker's PAM service, seen from the NixOS side when this
-    # home configuration runs inside NixOS (invisible standalone):
-    # a swaylock-family lock with no
-    # `swaylock` service rejects every password (PAM falls back to
-    # `other`, which denies everything). A warning, not an assertion:
-    # the system side may simply not have switched yet, and failing
-    # the home switch would strand a working session over a service
-    # the next system switch provides. Linux-only, and only while the
-    # lock itself is on with a swaylock-family daemon, so a standalone
-    # setup (no `osConfig`), a non-Linux box, or any other locker
-    # stays quiet.
+    # home configuration runs inside NixOS (invisible standalone): a
+    # lock with no service of its name (`swaylock` for both swaylock
+    # daemons, `scootlock` for scootlock) rejects every password (PAM
+    # falls back to `other`, which denies everything). A warning, not
+    # an assertion: the system side may simply not have switched yet,
+    # and failing the home switch would strand a working session over
+    # a service the next system switch provides. Linux-only, and only
+    # while the lock itself is on, so a standalone setup (no
+    # `osConfig`) or a non-Linux box stays quiet.
     (lib.mkIf (idle.enable && idle.lock.enable) {
       warnings =
         let
-          swaylockFamily = idle.lock.daemon == "swaylock" || idle.lock.daemon == "swaylock-effects";
+          service = if scootlockDaemon then "scootlock" else "swaylock";
           # The system side, if visible: `null` standalone (and in the
           # hermetic checks). `pamServices` is null there too -- and on
           # any `osConfig` without the NixOS PAM tree (standalone
@@ -595,13 +668,19 @@ in
           osCfg = args.osConfig or (config._module.args.osConfig or null);
           pamServices =
             if osCfg == null then null else lib.attrByPath [ "security" "pam" "services" ] null osCfg;
-          pamPresent = pamServices != null && pamServices ? swaylock;
+          pamPresent = pamServices != null && pamServices ? ${service};
+          # swaylock opens its PAM handle once at launch; scootlock
+          # runs a whole PAM transaction per attempt, so a running
+          # scootlock picks the service up at the next password.
+          fix =
+            if scootlockDaemon then
+              "set `security.pam.services.scootlock = {};` on the system side (automatic with the scoot NixOS module). A running scootlock reads the service at its next password attempt."
+            else
+              "set `security.pam.services.swaylock = {};` on the system side (automatic with the scoot NixOS module), then restart any running locker: it reads PAM once at launch, so a service added later does not unlock a running lock.";
         in
-        lib.optional
-          (swaylockFamily && pkgs.stdenv.hostPlatform.isLinux && pamServices != null && !pamPresent)
-          ''
-            programs.scoot.desktop.idle.lock.enable is set with daemon "${idle.lock.daemon}", but the NixOS system has no `security.pam.services.swaylock`: no password will ever unlock (PAM falls back to `other`, which denies everything). Set `security.pam.services.swaylock = {};` on the system side (automatic with the scoot NixOS module), then restart any running locker: it reads PAM once at launch, so a service added later does not unlock a running lock.
-          '';
+        lib.optional (pkgs.stdenv.hostPlatform.isLinux && pamServices != null && !pamPresent) ''
+          programs.scoot.desktop.idle.lock.enable is set with daemon "${idle.lock.daemon}", but the NixOS system has no `security.pam.services.${service}`: no password will ever unlock (PAM falls back to `other`, which denies everything). Fix: ${fix}
+        '';
     })
 
     # The lock action's shape, wherever it renders (the swayidle

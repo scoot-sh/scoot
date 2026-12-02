@@ -57,14 +57,17 @@ If you set `desktop.idle.lock.package` yourself, it must match
 config stops reading it there and locks with what it parsed, which can
 be a flat color with no message.
 
-Unlock checks your password through PAM, as `swaylock`. On NixOS the
-scoot module names that service itself, so unlocking works with no
-extra setup. On any other Linux, home-manager cannot provide it, so set
-up `/etc/pam.d/swaylock` wherever PAM is configured, or no password
-will ever unlock.
+Unlock checks your password through PAM: both swaylock daemons use the
+`swaylock` service, scootlock uses `scootlock`. On NixOS the scoot module
+declares both services, so unlocking works with no extra setup whichever
+locker you pick. On any other Linux, home-manager cannot provide them, so
+set up `/etc/pam.d/swaylock` (or `/etc/pam.d/scootlock`) wherever PAM is
+configured, or no password will ever unlock. Without the scoot NixOS
+module on NixOS:
 
 ```nix title="configuration.nix"
 security.pam.services.swaylock = {};
+security.pam.services.scootlock = {};
 ```
 
 Every value is an option, applied on rebuild/switch (the units restart
@@ -80,8 +83,8 @@ into the new config; no re-login):
 | `desktop.idle.mediaInhibit.enable` | bool | `true` with the profile | hold idle while audio plays (needs PipeWire or PulseAudio running) |
 | `desktop.idle.lock.enable` | bool | `true` with the profile | lock through the locker below |
 | `desktop.idle.lock.command` | string | `loginctl lock-session` (system path on NixOS) | the stable lock action: what the timeout runs, and what the keymap's `Super+Escape` bind runs (lid-close and manual locks share this path through logind) |
-| `desktop.idle.lock.daemon` | enum (`"swaylock-effects"`, `"swaylock"`) | `"swaylock-effects"` | the locker behind the action: the effects fork (blurred screen, always-visible indicator, unlock message; a future scootlock widens this without renaming anything), or stock swaylock one line back (the same blurred screen, hidden-until-you-type indicator, no message) |
-| `desktop.idle.lock.settings` | attrset of string | `{ }` | extra locker lines over the themed ones (a value here wins per key) |
+| `desktop.idle.lock.daemon` | enum (`"swaylock-effects"`, `"swaylock"`, `"scootlock"`) | `"swaylock-effects"` | the locker behind the action: the effects fork (blurred screen, always-visible indicator, unlock message), stock swaylock one line back (the same blurred screen, hidden-until-you-type indicator, no message), or [scootlock](../scootlock/index.md), scoot's own lock screen (time, name and password field over the blurred wallpaper, in the look's colors; see [Use scootlock](#use-scootlock)) |
+| `desktop.idle.lock.settings` | attrset of string | `{ }` | extra swaylock lines over the themed ones (a value here wins per key); scootlock reads none of them and a warning says so |
 | `desktop.theme.targets.lock.enable` | bool | `true` | theme the locker from the look; `false` keeps swaylock's own style while the rest follows the look |
 
 ```nix title="configuration.nix and home.nix"
@@ -98,19 +101,50 @@ programs.scoot.desktop = {
 };
 ```
 
+## Use scootlock
+
+To lock with [scootlock](../scootlock/index.md) instead of swaylock, set
+the daemon in your home configuration, which runs the locker. Set it in
+`configuration.nix` too to install scootlock system-wide instead of
+swaylock-effects.
+
+```nix title="home.nix"
+programs.scoot.desktop.idle.lock.daemon = "scootlock";
+```
+
+The flake installs its own scootlock build. The timeout, sleep, lid and
+`Super+Escape` paths all run it, the same as swaylock. No swaylock config
+is written: scootlock takes its colors and font from the look, and
+`lock.settings` and `theme.targets.lock.enable` do not apply to it.
+Without the scoot NixOS module, provide the `scootlock` PAM service
+yourself ([Set up PAM first](../scootlock/index.md#set-up-pam-first)).
+
+scootlock has no ready signal of its own, so the lock paths wait until
+scoot reports the session locked (`scoot msg locked`). That answer comes
+when scoot accepts the lock, about what `swaylock -f` waits for, except
+the first locked frame may still be on its way to the screen (up to a
+second). The wait gives up after about 5 seconds on the lock path and
+about 30 seconds before sleep. Before sleep, logind also stops waiting
+after its `InhibitDelayMaxSec` (5 seconds by default): if scootlock has
+not locked by then, **the machine sleeps unlocked**, and the lock comes
+up after resume if scootlock is still starting.
+
 Troubleshooting, by symptom:
 
 > **Symptom:** Lock screen rejects the right password.
 >
-> No `swaylock` PAM service exists, so PAM falls back to `other`,
+> The locker's PAM service is missing (`swaylock` for both swaylock
+> daemons, `scootlock` for scootlock), so PAM falls back to `other`,
 > which denies everything. On NixOS set
-> `security.pam.services.swaylock = {};` (automatic with the scoot
-> NixOS module); on any other Linux provide `/etc/pam.d/swaylock`
-> wherever PAM is configured. A locker already running keeps failing:
-> it reads PAM once at launch. Kill it (`pkill -x swaylock`); the
-> session stays locked behind a red screen, and the next lock starts a
-> new locker that reads the new service. Check Caps Lock second; the
-> indicator shows its state while you type.
+> `security.pam.services.swaylock = {};` or
+> `security.pam.services.scootlock = {};` (both automatic with the scoot
+> NixOS module); on any other Linux
+> provide `/etc/pam.d/swaylock` or `/etc/pam.d/scootlock` wherever PAM
+> is configured. A running swaylock keeps failing: it reads PAM once at
+> launch. Kill it (`pkill -x swaylock`); the session stays locked behind
+> a red screen, and the next lock starts a new locker that reads the new
+> service. A running scootlock reads the service at the next attempt.
+> Check Caps Lock second; the indicator shows its state while you type.
 
 - *Screens never dim or power off.* Check the unit is running:
   `systemctl --user status scoot-idle`, and that it started with the
@@ -122,8 +156,8 @@ Troubleshooting, by symptom:
   anywhere else (over ssh, from a timer with no session).
 - *The timeout passes and the session never locks.* The locker is
   probably exiting immediately: run `swaylock -f -C
-  ~/.config/swaylock/config` by hand. If it drops straight back to the
-  prompt, its error names the cause.
+  ~/.config/swaylock/config` (or `scootlock`) by hand. If it drops
+  straight back to the prompt, its error names the cause.
 - *`loginctl lock-session` does nothing visible.* Something must listen
   for logind's Lock (the policy's `lock` event), so `scoot-idle` is
   not running or `lock.enable` is off.
