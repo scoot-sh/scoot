@@ -258,11 +258,13 @@ a regular file.
 
 ## `sample-image`
 
-**`scootbg sample-image PATH`** prints an image's pixels at a bounded
-size: what `scoot look new --from-image` reads to build a look from a
-wallpaper. The file is checked exactly as `check-image` checks it (byte
+**`scootbg sample-image PATH [--max N]`** prints an image's pixels at a
+bounded size: what `scoot look new --from-image` reads to build a look
+from a wallpaper, and what scootlaunch's look picker reads for its
+miniatures. The file is checked exactly as `check-image` checks it (byte
 cap, pixel cap, full decode), then area-averaged in its displayed
-orientation (EXIF applied) to at most 256 pixels on its long edge.
+orientation (EXIF applied) to at most 256 pixels on its long edge, or `N`
+with `--max N` or `--max=N` (1 to 1024; anything else exits 2).
 Transparency is flattened over black. The output on stdout is a binary
 pixel map: `P6`, the width and height, `255`, then three bytes a pixel.
 An image already that small is written pixel for pixel. Whatever
@@ -271,6 +273,7 @@ An image already that small is written pixel for pixel. Whatever
 
 ```sh
 scootbg sample-image ~/Pictures/hills.jpg > hills.ppm
+scootbg sample-image ~/Pictures/hills.jpg --max 512 > hills-512.ppm
 ```
 
 

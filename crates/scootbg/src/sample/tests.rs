@@ -112,14 +112,14 @@ fn sample_reads_a_png_and_orients_a_jpeg() {
         None,
     );
     let (_dir, path) = scratch("three.png", &png);
-    let out = sample(&path).expect("a PNG samples");
+    let out = sample(&path, MAX_SIDE).expect("a PNG samples");
     assert_eq!(out, ppm(3, 1, &[255, 0, 0, 0, 255, 0, 0, 0, 255]));
 
     // The quadrants JPEG (32x16), rotated 90° CW: displayed 16x32, the
     // bottom-left quadrant (blue) now top-left.
     let jpeg = samples::jpeg_with_orientation(samples::QUADRANTS_JPEG, 6);
     let (_dir, path) = scratch("quadrants.jpg", &jpeg);
-    let out = sample(&path).expect("a JPEG samples");
+    let out = sample(&path, MAX_SIDE).expect("a JPEG samples");
     assert!(out.starts_with(b"P6\n16 32\n255\n"));
     let pixels = &out[b"P6\n16 32\n255\n".len()..];
     let top_left = &pixels[(16 * 4 + 4) * 3..(16 * 4 + 4) * 3 + 3];
@@ -132,11 +132,46 @@ fn sample_reads_a_png_and_orients_a_jpeg() {
 #[test]
 fn sample_refuses_what_check_image_refuses() {
     let (_dir, path) = scratch("not-an-image.png", b"hello");
-    let error = sample(&path).expect_err("text is no image");
+    let error = sample(&path, MAX_SIDE).expect_err("text is no image");
     assert!(error.contains("not an image"), "{error}");
     let missing = std::env::temp_dir().join("scootbg-sample-no-such-file.png");
-    assert!(sample(&missing).is_err());
+    assert!(sample(&missing, MAX_SIDE).is_err());
     let dir = tempfile::tempdir().expect("a scratch dir");
-    let error = sample(dir.path()).expect_err("a directory is no image");
+    let error = sample(dir.path(), MAX_SIDE).expect_err("a directory is no image");
     assert!(error.contains("not a regular file"), "{error}");
+}
+
+#[test]
+fn max_bounds_the_long_edge() {
+    let png = samples::png(
+        8,
+        4,
+        png::ColorType::Rgb,
+        png::BitDepth::Eight,
+        &[128; 8 * 4 * 3],
+        None,
+    );
+    let (_dir, path) = scratch("eight.png", &png);
+    assert!(
+        sample(&path, 2)
+            .expect("samples")
+            .starts_with(b"P6\n2 1\n255\n")
+    );
+    assert!(
+        sample(&path, 4)
+            .expect("samples")
+            .starts_with(b"P6\n4 2\n255\n")
+    );
+    // Larger than the image: pixel for pixel.
+    assert!(
+        sample(&path, 1024)
+            .expect("samples")
+            .starts_with(b"P6\n8 4\n255\n")
+    );
+    // Past the bound: held to it, never an unbounded buffer.
+    assert!(
+        sample(&path, u32::MAX)
+            .expect("samples")
+            .starts_with(b"P6\n8 4\n255\n")
+    );
 }

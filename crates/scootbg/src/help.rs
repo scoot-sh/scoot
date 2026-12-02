@@ -70,8 +70,8 @@ pub const COMMANDS: &[CommandDoc] = &[
     },
     CommandDoc {
         name: "sample-image",
-        usage: "sample-image PATH",
-        description: "print an image's pixels, at most 256 px a side, as a binary pixel map",
+        usage: "sample-image PATH [--max N]",
+        description: "print an image's pixels, at most N px a side (default 256, 1 to 1024), as a binary pixel map",
     },
 ];
 

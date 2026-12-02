@@ -281,9 +281,13 @@ pub fn apply_watched_dir(
         no_toolkit: options.no_toolkit,
         no_helix: false,
         no_btop: false,
+        no_leaves: false,
         nix_claims: options.nix_claims.clone(),
         stylix_targets: options.stylix_targets.clone(),
         target_skips: TargetSkips::default(),
+        // A watched source wears its own wallpaper: it is a work in
+        // progress, not a catalog look a choice could be bound to.
+        wallpaper: None,
     };
     complete_swap(
         &mut report,

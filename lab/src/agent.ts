@@ -44,6 +44,8 @@ import { BAR_MOODS } from "./bar/generate"
 import { composeBar, exportBar, generateAndCompose } from "./bar/apply"
 import { setAuthKit } from "./scene/auth/kit"
 import { authReport } from "./scene/auth/useBackdrop"
+import { cancelPicker, focusLook, focusWallpaper, keepPicker, movePicker, openPicker, setQuery } from "./scene/picker/control"
+import { allLooks, clampIndex, filtered, wallpapersFor } from "./scene/picker/model"
 
 export const agent = createAgent()
 
@@ -267,6 +269,87 @@ export const lab = {
     // The variant drawn (after editorial's fallback) is the lock's data-lock-variant once it renders.
     const drawn = !state.surfaces.lock ? null : state.fidelity === "aspirational" ? "scootlock" : "swaylock"
     return { ok: true, lock: { ...state.lock, open: state.surfaces.lock }, drawn }
+  },
+  /**
+   * The look picker (scootlaunch --looks): open or close it (false cancels
+   * back to what it opened on), filter it, focus a look (a name or an index
+   * into the filtered list) and a wallpaper (a look name whose wallpaper to
+   * wear, `own`, or an index: 0 is the look's own).
+   */
+  setPicker(opts: { open?: boolean; query?: string; focus?: string | number; wallpaper?: string | number }) {
+    if (typeof opts !== "object" || opts === null) return { ok: false, error: "takes an object" }
+    if (opts.query !== undefined && (typeof opts.query !== "string" || [...opts.query].length > 64)) return { ok: false, error: "query: a string of at most 64 characters" }
+    if (opts.open === false) {
+      cancelPicker()
+      return { ok: true }
+    }
+    if (opts.open && !state.surfaces.picker) openPicker()
+    if (!state.surfaces.picker) return { ok: false, error: "the picker is closed: pass open: true" }
+    if (opts.query !== undefined) setQuery(opts.query)
+    if (opts.focus !== undefined) {
+      const list = filtered(state.picker.query)
+      const i = typeof opts.focus === "number" ? opts.focus : list.findIndex((l) => l.name === opts.focus)
+      if (!Number.isInteger(i) || i < 0 || i >= list.length) return { ok: false, error: `focus: a look shown (${list.map((l) => l.name).join(", ") || "none match"}) or an index below ${list.length}` }
+      focusLook(i)
+    }
+    if (opts.wallpaper !== undefined) {
+      const list = filtered(state.picker.query)
+      const look = list[clampIndex(state.picker.focus, list.length)]
+      if (!look) return { ok: false, error: "no look is focused" }
+      const walls = wallpapersFor(look)
+      const i = opts.wallpaper === "own" ? 0 : typeof opts.wallpaper === "number" ? opts.wallpaper : walls.findIndex((w) => w.from === opts.wallpaper)
+      if (!Number.isInteger(i) || i < 0 || i >= walls.length) return { ok: false, error: `wallpaper: own, a look name (${walls.map((w) => w.from).join(", ")}) or an index below ${walls.length}` }
+      focusWallpaper(i)
+    }
+    return { ok: true }
+  },
+  /** A key in the open picker: what `scootlaunch --looks-msg` sends (move left|right|up|down, keep, cancel). */
+  pickerAction(action: "left" | "right" | "up" | "down" | "keep" | "cancel") {
+    if (!state.surfaces.picker) return { ok: false, error: "the picker is closed" }
+    const moves: Record<string, [number, number]> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }
+    if (action in moves) movePicker(...moves[action]!)
+    else if (action === "keep") keepPicker()
+    else if (action === "cancel") cancelPicker()
+    else return { ok: false, error: "action: left, right, up, down, keep or cancel" }
+    return { ok: true }
+  },
+  /**
+   * The picker as an agent reads it, the shape of `scootlaunch --looks-msg
+   * state` (ipc.rs View): the state, and every shown look and the focused
+   * look's wallpapers with their rectangles ([x, y, width, height], logical
+   * px on the output here; native ones are surface-relative) and whether
+   * each is in view.
+   */
+  picker() {
+    const open = state.surfaces.picker
+    const list = filtered(state.picker.query)
+    const focus = list.length ? clampIndex(state.picker.focus, list.length) : null
+    const look = focus === null ? null : list[focus]!
+    const walls = look ? wallpapersFor(look) : []
+    const root = document.querySelector('.stage-box[data-side="a"] .output') as HTMLElement | null
+    const rect = (sel: string) => {
+      const el = root?.querySelector(sel) as HTMLElement | null
+      if (!root || !el) return { rect: [0, 0, 0, 0], visible: false }
+      const o = root.getBoundingClientRect()
+      const k = o.width / OUTPUTS[state.output].w
+      const r = el.getBoundingClientRect()
+      const clip = (el.parentElement?.closest(".strip") as HTMLElement | null)?.getBoundingClientRect() ?? o
+      const x0 = Math.max(r.left, clip.left), x1 = Math.min(r.right, clip.right)
+      const visible = x1 > x0 && r.bottom > clip.top && r.top < clip.bottom
+      return { rect: visible ? [x0 - o.left, r.top - o.top, x1 - x0, r.height].map((v) => Math.round(v / k)) : [0, 0, 0, 0], visible }
+    }
+    const orig = state.picker.original
+    return {
+      ok: true,
+      open,
+      query: state.picker.query,
+      live: true,
+      focus: look ? { look: look.name, wallpaper: state.picker.wallpaper > 0 ? (walls[state.picker.wallpaper]?.from ?? null) : null } : null,
+      original: { look: orig?.look ?? null },
+      looks: list.map((l, i) => ({ name: l.name, title: l.title, dark: l.polarity === "dark", focused: i === focus, current: orig?.look === l.name, ...(open ? rect(`[data-picker-look="${l.name}"]`) : { rect: [0, 0, 0, 0], visible: false }) })),
+      total: allLooks().length,
+      wallpapers: walls.map((w, i) => ({ from: w.from, own: i === 0, focused: i === state.picker.wallpaper, ...(open ? rect(`[data-picker-wallpaper="${w.from}"]`) : { rect: [0, 0, 0, 0], visible: false }) })),
+    }
   },
   /** Fan the deck direction out (as the pointer on it does), or collapse it. */
   setNotifyFan(on: boolean) {
@@ -671,6 +754,9 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
     },
     run: (i) => lab.setLock(i as LockOptions),
   },
+  { name: "lab_set_picker", description: "The look picker (scootlaunch --looks): open (true/false: false cancels back to the look it opened on), query (type-to-filter), focus (a look name or index), wallpaper (own, a look name whose wallpaper to wear, or an index: 0 is the look's own).", inputSchema: { type: "object", additionalProperties: false, properties: { open: { type: "boolean" }, query: { type: "string", maxLength: 64 }, focus: { type: ["string", "integer"] }, wallpaper: { type: ["string", "integer"] } } }, run: (i) => lab.setPicker(i as Parameters<typeof lab.setPicker>[0]) },
+  { name: "lab_picker_action", description: "A key in the open picker: left, right, up, down, keep (Enter) or cancel (Esc).", inputSchema: { type: "object", properties: { action: { enum: ["left", "right", "up", "down", "keep", "cancel"] } }, required: ["action"] }, run: (i) => lab.pickerAction(i.action as "keep") },
+  { name: "lab_picker", description: "The picker's state as data, the shape of scootlaunch --looks-msg state: open, query, the focused look and wallpaper, the look it opened on, and every look and the focused look's wallpapers with its rect ([x, y, w, h], logical px on the output) and whether it is in view.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.picker() },
   { name: "lab_set_notify_hover", description: "Rest the pointer on notification card INDEX (0 the newest, -1 none).", inputSchema: { type: "object", properties: { index: { type: "integer" } }, required: ["index"] }, run: (i) => lab.setNotifyHover(i.index as number) },
   { name: "lab_set_notify_fan", description: "Fan the notification deck out (true) or collapse it (false).", inputSchema: { type: "object", properties: { on: { type: "boolean" } }, required: ["on"] }, run: (i) => lab.setNotifyFan(i.on as boolean) },
   { name: "lab_set_auth_kit", description: "The auth kit showcase (lock screen and greeter components): view sheet | lock | greeter, and the state to drive them into: state (idle, typing, checking, failed, lockout, disabled), chars, caps, layout (\"EN\" or null), message, lockoutSeconds, focused, users (one, few, many), picker (typed, menu, avatars), userMenuOpen, sessions, sessionOpen, armed (none, restart, shutdown), hour12, highContrast, textScale (1-2), time.", inputSchema: { type: "object", properties: { view: { enum: ["sheet", "lock", "greeter"] }, state: { enum: ["idle", "typing", "checking", "failed", "lockout", "disabled"] }, chars: { type: "integer" }, caps: { type: "boolean" }, layout: { type: ["string", "null"] }, message: { type: ["string", "null"] }, lockoutSeconds: { type: "integer" }, focused: { type: "boolean" }, users: { enum: ["one", "few", "many"] }, picker: { enum: ["typed", "menu", "avatars"] }, userMenuOpen: { type: "boolean" }, sessions: { type: "integer" }, sessionOpen: { type: "boolean" }, armed: { enum: ["none", "restart", "shutdown"] }, hour12: { type: "boolean" }, highContrast: { type: "boolean" }, textScale: { type: "number" }, time: { type: ["string", "null"] } } }, run: (i) => lab.setAuthKit(i) },

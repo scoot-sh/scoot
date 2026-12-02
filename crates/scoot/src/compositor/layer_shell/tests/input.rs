@@ -792,6 +792,67 @@ fn a_keybinding_still_fires_while_a_layer_surface_holds_the_keyboard() {
     );
 }
 
+/// Alt+Tab while an exclusive overlay (the look picker, `scootlaunch
+/// --looks`) holds the keyboard: the switcher still runs and moves window
+/// focus, and committing it does not take the keyboard off the picker,
+/// which by protocol keeps it until it unmaps. When the picker goes, the
+/// keyboard lands on the window the switcher chose.
+#[test]
+fn alt_tab_under_an_exclusive_surface_leaves_it_the_keyboard() {
+    let mut fixture = Fixture::new();
+    // No switcher UI process in a test.
+    fixture.state.switcher.settings.command.clear();
+    fixture.run(Step::MapWindow);
+    fixture.run(Step::MapWindow);
+    assert_eq!(fixture.keyboard().focused, Some(Focused::Window(1)));
+    fixture.run(Step::CreateLayer(LayerSpec::launcher(60)));
+    fixture.run(Step::MapLayer {
+        index: 0,
+        color: BAR_BGRA,
+    });
+    assert_eq!(fixture.keyboard().focused, Some(Focused::Layer(0)));
+    let before = fixture.state.focus;
+    assert!(before.is_some(), "the second window holds window focus");
+
+    // Alt down, Tab tapped, Alt up: open on the previous window, commit.
+    fixture
+        .state
+        .press(&scoot_ipc::KeyCombo {
+            key: "Tab".into(),
+            modifiers: vec![scoot_ipc::Modifier::Alt],
+        })
+        .expect("a pressable combo");
+    fixture.settle();
+
+    assert!(
+        !fixture.state.switcher.cycle.is_open(),
+        "releasing Alt commits the switcher"
+    );
+    let chosen = fixture.state.focus;
+    assert!(
+        chosen.is_some() && chosen != before,
+        "Alt+Tab moves window focus to the previous window"
+    );
+    assert_eq!(
+        fixture.keyboard().focused,
+        Some(Focused::Layer(0)),
+        "the exclusive surface keeps the keyboard through the switch"
+    );
+
+    // Typing still reaches the picker.
+    let typed = fixture.keyboard().keys;
+    fixture.state.type_text("a").expect("a typed character");
+    fixture.settle();
+    assert_eq!(fixture.keyboard().keys, typed + 2);
+
+    fixture.run(Step::UnmapLayer { index: 0 });
+    assert_eq!(
+        fixture.keyboard().focused,
+        Some(Focused::Window(0)),
+        "once the picker unmaps, the keyboard lands on the chosen window"
+    );
+}
+
 /// No windows at all: the surface takes the keyboard, and when it goes the
 /// keyboard goes nowhere rather than to a window that doesn't exist.
 #[test]

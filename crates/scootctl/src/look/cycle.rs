@@ -154,6 +154,9 @@ pub struct Preview {
     /// The look to restore, or `None` when the previewing apply was the
     /// first choice (reverting clears the layer).
     pub revert_to: Option<String>,
+    /// The look whose wallpaper `revert_to` wore (`None`: its own), so the
+    /// revert puts back the wallpaper as well as the look.
+    pub revert_wallpaper: Option<String>,
     /// The generation the previewing apply wrote.
     pub from_generation: u64,
 }
@@ -167,14 +170,19 @@ pub enum PreviewRead {
 }
 
 /// The preview file's JSON shape: `{"revert-to": NAME|null,
-/// "from-generation": N}`.
+/// "from-generation": N}`, plus `"revert-wallpaper": NAME` when the look
+/// to restore wore another look's wallpaper.
 fn preview_json(preview: &Preview) -> String {
     let revert_to = match &preview.revert_to {
         Some(name) => format!("\"{name}\""),
         None => "null".to_owned(),
     };
+    let wallpaper = match &preview.revert_wallpaper {
+        Some(name) => format!(",\"revert-wallpaper\":\"{name}\""),
+        None => String::new(),
+    };
     format!(
-        "{{\"revert-to\":{revert_to},\"from-generation\":{}}}",
+        "{{\"revert-to\":{revert_to}{wallpaper},\"from-generation\":{}}}",
         preview.from_generation
     )
 }
@@ -183,12 +191,15 @@ fn preview_json(preview: &Preview) -> String {
 /// the caller's lock. `revert_to` is a catalog name validated by the
 /// grammar before it is stored, never a path.
 pub fn write_preview(dir: &Path, preview: &Preview) -> Result<(), String> {
-    if let Some(name) = &preview.revert_to
-        && !is_name(name)
+    for name in [&preview.revert_to, &preview.revert_wallpaper]
+        .into_iter()
+        .flatten()
     {
-        return Err(format!(
-            "refusing to record a preview of `{name}`: not a look name"
-        ));
+        if !is_name(name) {
+            return Err(format!(
+                "refusing to record a preview of `{name}`: not a look name"
+            ));
+        }
     }
     state::write_atomic(dir, PREVIEW_FILE, preview_json(preview).as_bytes())
 }
@@ -233,8 +244,18 @@ fn parse_preview(text: &str) -> Result<Preview, String> {
             ));
         }
     };
+    let revert_wallpaper = match value.get("revert-wallpaper") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(serde_json::Value::String(name)) if is_name(name) => Some(name.clone()),
+        Some(_) => {
+            return Err(format!(
+                "{PREVIEW_FILE}: `revert-wallpaper` must be a look name or null"
+            ));
+        }
+    };
     Ok(Preview {
         revert_to,
+        revert_wallpaper,
         from_generation,
     })
 }
@@ -349,12 +370,20 @@ pub fn revert_if_current(
                 trust: false,
                 no_helix: false,
                 no_btop: false,
+                no_leaves: false,
                 from_compositor: false,
                 preview: false,
                 // Atomic with the revert itself: a newer apply between
                 // the pre-check above and this swap refuses here instead
                 // of undoing that newer choice.
                 only_if_generation: Some(from_generation),
+                // The wallpaper the restored look wore, exactly: a
+                // preview of the same look with another wallpaper must
+                // not keep the previewed one.
+                wallpaper: match &preview.revert_wallpaper {
+                    Some(from) => super::apply::WallpaperChoice::Look(from.clone()),
+                    None => super::apply::WallpaperChoice::Own,
+                },
                 nix_claims: read_nix_claims(),
                 stylix_targets: read_stylix_targets(),
             };

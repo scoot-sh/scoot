@@ -157,7 +157,10 @@ pin in `nix/design-lab.nix`.
 - **Keyboard** (Alt stands in for Super): Alt+h/l focus column, Alt+j/k focus
   window, Alt+Shift+h/l move column, Alt+1–9 workspace, Alt+r cycle width,
   Alt+Return terminal, Alt+q close, Alt+d launcher, Alt+Shift+t next look,
-  Alt+Esc lock (scootlock's mock; set its state with `lab.setLock`). Esc backs
+  Alt+Esc lock (scootlock's mock; set its state with `lab.setLock`),
+  Alt+Shift+p look picker (left/right or Ctrl+h/l change look,
+  up/down, Ctrl+j/k or Tab/Shift+Tab change its wallpaper, typing filters,
+  Enter keeps, Esc clears the filter and then reverts). Esc backs
   out of the greeter first (its power confirm, its session popup, then the
   greeter), else closes the launcher, popup or lock.
 
@@ -245,6 +248,7 @@ in a browser with WebMCP (`document.modelContext`), as tools:
   | `lab.setGreeter({ open?, variant?, scenario?, users?, user?, caps?, sessionOpen?, session?, confirm?, lockoutSeconds?, pam? })` | the login greeter mock (lab-only): `variant` `"editorial"` (default), `"hero"`, `"card"` or `"column"`; `scenario`, a preset over the field's canonical states (shared with the lock screen): idle, typing, checking, failed, lockout, or info, otp or expired; `users` `"typed"` (default, no list) or `"list"`; `confirm` `"restart"`, `"poweroff"` or null; `lockoutSeconds` (0: the lockout is over); `pam`, PAM messages for the info scenario, bounded as native bounds them (the newest 4, 512 bytes each, control characters stripped). A bad key changes nothing. Returns the settings under the same keys and what they show (`view`) |
   | `lab.describeGreeter()` | the greeter's directions, scenarios, field states, options and bounds; `current` (setGreeter's keys, so it round-trips) and what it shows |
   | `lab.setLock({ open?, variant?, state?, chars?, message?, caps?, layout?, lockoutSeconds?, checkingMs?, output?, user? })` | the lock screen mock (`gap:scootlock`, spec `dev/design/scootlock.md`): `"editorial"` (default; falls back to `"hero"` on an output narrower than 1.25:1 or a centred wallpaper subject), `"hero"`, `"card"`, `"column"`; the field's state (`idle`, `typing`, `checking`, `failed`, `lockout`, `disabled`, each with sample dots and its own text), caps lock, the layout name (null for one layout), a PAM message, how long a check has run (the spinner from 300 ms), `"focused"` or `"other"` output; refused input changes nothing |
+  | `lab.setPicker({ open?, query?, focus?, wallpaper? })`, `lab.pickerAction(action)`, `lab.picker()` | the wallpaper and look picker, the twin of `scootlaunch --looks` (`crates/scootlaunch/src/looks/`, run by `scoot look pick` and Super+Shift+p): one column per look, its wallpaper rows under it, the pane as tall as one column. Open it, filter it, focus a look and a wallpaper (`own` or a look's name); press a key (`left`, `right`, `up`, `down`, `keep`, `cancel`); read its state with every column's and row's rect. The focused look and wallpaper preview live on the desktop, and `cancel` puts back the look and wallpaper it opened on. `geometry.ts` and `inks.ts` are ports of `geometry.rs` and `inks.rs`, pinned by `tests/picker.test.ts`. Screenshots and measured contrast: `scripts/picker-shots.mjs` |
   | `lab.describeCatalog()`, `lab.wallpaperSchema()`, `lab.validateWallpaper(spec)` | the wallpaper primitives and style stages (`styleChain`), the scene spec's JSON Schema, a dry-run check: errors (keep-clear included) or the normalized spec with `warnings` (refused in a browser without WebGL2 when the scene has a shader or terrain3d layer or a `style` chain) |
   | `lab.listScenes()` | every scene to start from: each look's own and the [scene library](#the-scene-library)'s, with `gl: true` for one that needs WebGL2, and `webgl`: whether this page has it |
   | `lab.presetScene(name)` | a look's own scene spec, or a library scene's, to read and remix |

@@ -57,6 +57,13 @@ pub struct Args {
     /// `switcher` event, until scoot goes away. Takes no keyboard: scoot
     /// handles the keys. What scoot starts by default.
     pub switcher: bool,
+    /// `--looks`: the look and wallpaper picker. Enter keeps the focused
+    /// look and wallpaper (exit 0), Escape puts back what it opened on
+    /// (exit 1).
+    pub looks: bool,
+    /// `--looks-msg REQUEST`: one request to the open picker, its reply
+    /// on stdout.
+    pub looks_msg: Option<String>,
     /// `--prompt TEXT`: the prompt drawn before the entry (`> ` when
     /// neither `--prompt` nor `--prompt-only` names one). Dmenu only.
     pub prompt: Option<String>,
@@ -131,6 +138,8 @@ usage: scootlaunch [--font PATH] [--config PATH] [--lenient]
        scootlaunch --run
        scootlaunch --windows
        scootlaunch --switcher
+       scootlaunch --looks
+       scootlaunch --looks-msg REQUEST
 
   (no command) open the panel: the overlay exclusive-keyboard launcher,
     launching the chosen entry (exit 0), or nothing on dismiss (exit 1)
@@ -161,6 +170,12 @@ usage: scootlaunch [--font PATH] [--config PATH] [--lenient]
                          chosen one (needs wlr-foreign-toplevel-management)
   --switcher           draw scoot's Alt+Tab window switcher; scoot starts this
                          itself on the first Alt+Tab (one instance per display)
+  --looks              the look and wallpaper picker: a column per look,
+                         its wallpapers under it, the focus previewed live;
+                         Enter keeps it (exit 0), Escape restores (exit 1)
+  --looks-msg REQUEST  one request to the open picker (state, focus NAME,
+                         wallpaper NAME|own, query TEXT, move DIR, keep,
+                         cancel, watch); its JSON reply on stdout
   --layer overlay      accepted; the panel is always overlay
   --background-color, --text-color, --border-color, --selection-color,
     --selection-text-color, --match-color, --prompt-color (rrggbbaa):
@@ -194,10 +209,11 @@ pub enum Error {
     NeedsCommand(String),
     /// A value flag (`--query`, `--run-id`, `--action`, `--font`,
     /// `--config`, `--prompt`, `--prompt-only`, `--placeholder`,
-    /// `--layer`, a color) with no value after it.
+    /// `--layer`, `--looks-msg`, a color) with no value after it.
     NeedsValue(String),
     /// Two commands together (any two of `--list`, `--query`,
-    /// `--run-id`, `--check`, `--dmenu`, `--run`, `--windows`), or `--prompt` with
+    /// `--run-id`, `--check`, `--dmenu`, `--run`, `--windows`,
+    /// `--switcher`, `--looks`, `--looks-msg`), or `--prompt` with
     /// `--prompt-only`: two commands, not modifiers.
     ConflictingCommands,
     /// A value flag with a value outside its grammar: `--layer`
@@ -210,14 +226,14 @@ pub enum Error {
     },
 }
 
-const USAGE: &str = "usage is scootlaunch [--font PATH] [--config PATH] [--lenient], scootlaunch --list [--all] [--lenient] [--json], scootlaunch --query TEXT [--all] [--lenient] [--json], scootlaunch --run-id ID [--action A] [--lenient], scootlaunch --check [--config PATH], scootlaunch --dmenu [flags], scootlaunch --run, scootlaunch --windows or scootlaunch --switcher";
+const USAGE: &str = "usage is scootlaunch [--font PATH] [--config PATH] [--lenient], scootlaunch --list [--all] [--lenient] [--json], scootlaunch --query TEXT [--all] [--lenient] [--json], scootlaunch --run-id ID [--action A] [--lenient], scootlaunch --check [--config PATH], scootlaunch --dmenu [flags], scootlaunch --run, scootlaunch --windows, scootlaunch --switcher, scootlaunch --looks or scootlaunch --looks-msg REQUEST";
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::UnknownFlag(flag) => write!(
                 f,
-                "unknown flag {flag}: supported flags are --list --query --run-id --action --all --lenient --json --font --config --check --dmenu --run --windows --switcher --prompt --prompt-only --password --no-run-if-empty --only-match --index --placeholder --layer --background-color --text-color --border-color --selection-color --selection-text-color --match-color --prompt-color --help --version"
+                "unknown flag {flag}: supported flags are --list --query --run-id --action --all --lenient --json --font --config --check --dmenu --run --windows --switcher --looks --looks-msg --prompt --prompt-only --password --no-run-if-empty --only-match --index --placeholder --layer --background-color --text-color --border-color --selection-color --selection-text-color --match-color --prompt-color --help --version"
             ),
             Error::UnexpectedArg(arg) => write!(f, "unexpected argument {arg}: {USAGE}"),
             Error::NeedsCommand(flag) => {
@@ -229,7 +245,7 @@ impl fmt::Display for Error {
             Error::ConflictingCommands => {
                 write!(
                     f,
-                    "cannot combine --list, --query, --run-id, --check, --dmenu, --run, --windows or --prompt with --prompt-only: {USAGE}"
+                    "cannot combine --list, --query, --run-id, --check, --dmenu, --run, --windows, --switcher, --looks or --looks-msg, or --prompt with --prompt-only: {USAGE}"
                 )
             }
             Error::InvalidValue {
@@ -270,6 +286,8 @@ pub fn parse_args(argv: &[String]) -> Result<Args, Error> {
         run: false,
         windows: false,
         switcher: false,
+        looks: false,
+        looks_msg: None,
         prompt: None,
         prompt_only: None,
         password: false,
@@ -375,6 +393,13 @@ pub fn parse_args(argv: &[String]) -> Result<Args, Error> {
             "--switcher" => {
                 no_attached(&argv[index], attached)?;
                 args.switcher = true;
+            }
+            "--looks" => {
+                no_attached(&argv[index], attached)?;
+                args.looks = true;
+            }
+            "--looks-msg" => {
+                args.looks_msg = Some(take_value(argv, &mut index, attached, "--looks-msg")?);
             }
             "--prompt" => {
                 args.prompt = Some(take_value(argv, &mut index, attached, "--prompt")?);
@@ -494,6 +519,12 @@ pub fn parse_args(argv: &[String]) -> Result<Args, Error> {
     if args.switcher {
         commands += 1;
     }
+    if args.looks {
+        commands += 1;
+    }
+    if args.looks_msg.is_some() {
+        commands += 1;
+    }
     if commands > 1 {
         return Err(Error::ConflictingCommands);
     }
@@ -508,13 +539,19 @@ pub fn parse_args(argv: &[String]) -> Result<Args, Error> {
     }
     // `--font` is a panel option: it shapes nothing headless.
     if args.font.is_some()
-        && (args.list || args.query.is_some() || args.run_id.is_some() || args.check)
+        && (args.list
+            || args.query.is_some()
+            || args.run_id.is_some()
+            || args.check
+            || args.looks_msg.is_some())
     {
         return Err(Error::NeedsCommand("--font".to_string()));
     }
     // `--config` names the panel's file: the panel modes and `--check`
     // take it, the headless commands do not.
-    if args.config.is_some() && (args.list || args.query.is_some() || args.run_id.is_some()) {
+    if args.config.is_some()
+        && (args.list || args.query.is_some() || args.run_id.is_some() || args.looks_msg.is_some())
+    {
         return Err(Error::NeedsCommand("--config".to_string()));
     }
     for flag in ["--all", "--json"] {
@@ -544,7 +581,12 @@ pub fn parse_args(argv: &[String]) -> Result<Args, Error> {
     // `--run` and `--dmenu` take them, the headless commands and
     // `--check` do not.
     if (!args.colors.is_empty() || args.layer.is_some())
-        && (args.list || args.query.is_some() || args.run_id.is_some() || args.check)
+        && (args.list
+            || args.query.is_some()
+            || args.run_id.is_some()
+            || args.check
+            || args.looks
+            || args.looks_msg.is_some())
     {
         return Err(Error::NeedsCommand("--background-color".to_string()));
     }
@@ -577,6 +619,8 @@ fn empty_args() -> Args {
         run: false,
         windows: false,
         switcher: false,
+        looks: false,
+        looks_msg: None,
         prompt: None,
         prompt_only: None,
         password: false,

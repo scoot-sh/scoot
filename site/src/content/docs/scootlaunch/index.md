@@ -16,6 +16,7 @@ scootlaunch                                # open the panel
 printf 'a\nb\n' | scootlaunch --dmenu      # pick a line, print it
 scootlaunch --run                          # the panel over $PATH executables
 scootlaunch --windows                      # the panel over open windows
+scootlaunch --looks                        # choose a look and its wallpaper
 ```
 
 One binary, holding nothing when closed. It reads the
@@ -47,6 +48,10 @@ and caches the result under `$XDG_CACHE_HOME/scootlaunch/index-v1`.
   panel](./panel.md). Picking launches the entry and exits 0 (a dmenu
   pick prints instead of launching; see the [CLI
   reference](./cli.md)).
+
+- Chooses the desktop's look and its wallpaper (`--looks`, what
+  `scoot look pick` and `Super+Shift+P` open): a column per look, the
+  focus previewed live on the desktop. See [The look picker](./looks.md).
 
 Every flag is in the [CLI reference](./cli.md). An app missing from
 the list is diagnosed there too.

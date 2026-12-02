@@ -38,7 +38,7 @@ export interface WorkspaceModel {
   view: number
 }
 
-export const SURFACES = ["wallpaper", "windows", "bar", "popup", "launcher", "switcher", "notifications", "center", "osd", "lock", "greeter", "agent", "authkit"] as const
+export const SURFACES = ["wallpaper", "windows", "bar", "popup", "launcher", "switcher", "notifications", "center", "picker", "osd", "lock", "greeter", "agent", "authkit"] as const
 export type SurfaceKey = (typeof SURFACES)[number]
 
 export const OUTPUTS = {
@@ -128,6 +128,8 @@ export const state = reactive({
     notifications: false,
     /** scootnotify's notification center, opened from the bar's bell. */
     center: false,
+    /** The look picker (scene/picker/, scootlaunch --looks). */
+    picker: false,
     osd: false,
     lock: false,
     /** scootgreet's login screen (lab-only): it replaces the whole desktop, as the greeter runs before any session. */
@@ -189,6 +191,18 @@ export const state = reactive({
     output: "focused" as LockOutput,
     /** The display name: the one thing on the lock the session supplies. */
     user: "Alex Rivera",
+  },
+  /**
+   * The look picker (scene/picker/, the twin of scootlaunch --looks): the
+   * filter, the focused look (index into the filtered list) and wallpaper
+   * (index into wallpapersFor: 0 is the look's own), and the look and
+   * wallpaper it opened on (Esc goes back to them).
+   */
+  picker: {
+    query: "",
+    focus: 0,
+    wallpaper: 0,
+    original: null as null | { look: string; photo: null | { url: string; name: string } },
   },
   /** A fixed clock for reproducible screenshots; null = live. */
   clock: "9:06 pm" as string | null,

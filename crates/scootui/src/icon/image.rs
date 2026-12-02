@@ -224,6 +224,20 @@ impl Image {
         self.id
     }
 
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    /// The pixels: premultiplied `b, g, r, a`, rows packed, `width ×
+    /// height × 4` bytes.
+    pub fn pixels(&self) -> &[u8] {
+        &self.pixels
+    }
+
     /// The image fitted into `out`, `side × side` premultiplied pixels
     /// (see the module docs). `out` shorter than that is left untouched. `false` when the allocator refused the working buffer.
     pub fn scale_into(&self, side: u32, out: &mut [u8]) -> bool {

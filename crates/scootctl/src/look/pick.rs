@@ -1,16 +1,83 @@
-//! `scoot look pick`: the keyboard picker until scootlaunch lands.
+//! `scoot look pick`: scootlaunch's look picker, else fuzzel's dmenu.
 //!
-//! The catalog names go to fuzzel's dmenu on stdin, one per line; the
-//! choice comes back on stdout and applies through the same transaction a
-//! named apply uses. A cancel (no choice) applies nothing and succeeds, so
-//! a keybinding can offer a pick without branching. A missing or broken
-//! fuzzel fails loudly, never silently: there is no second implementation
-//! and no Nix anywhere on this path, only `scoot` and `fuzzel` on PATH.
+//! With `scootlaunch` on PATH the pick is `scootlaunch --looks`: it
+//! previews the focused look live, applies the kept one itself and prints
+//! one JSON line saying what it kept ([`picker_outcome`]).
+//!
+//! Without it, the catalog names go to fuzzel's dmenu on stdin, one per
+//! line; the choice comes back on stdout and applies through the same
+//! transaction a named apply uses. A cancel (no choice) applies nothing
+//! and succeeds, so a keybinding can offer a pick without branching. A
+//! missing or broken fuzzel fails loudly, never silently: there is no Nix
+//! anywhere on this path, only `scoot` and `fuzzel` on PATH.
 
 use std::io::{Read as _, Write as _};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+
+/// The look picker on PATH (`scootlaunch --looks`).
+pub const SCOOTLAUNCH: &str = "scootlaunch";
+
+/// The first executable regular file named `name` in `$PATH`.
+pub fn find_on_path(name: &str) -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(name))
+        .find(|candidate| {
+            std::fs::metadata(candidate)
+                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+        })
+}
+
+/// What the picker said it did, from its stdout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    /// Enter: this look, wearing this look's wallpaper (`None`: its own).
+    Kept {
+        look: String,
+        wallpaper: Option<String>,
+    },
+    /// Escape (or a dismiss): the look it opened on is back.
+    Cancelled,
+    /// This run found a picker open and closed it (the bind pressed
+    /// again); that picker reports its own outcome.
+    Toggled,
+}
+
+/// Parses the picker's one stdout line: `{"kept":{"look":NAME,
+/// "wallpaper":NAME|null}}`, `{"cancelled":true}` or `{"toggled":true}`
+/// (this run closed a picker already open). Anything else (no
+/// line, garbage, a name outside the grammar) is `None`.
+pub fn picker_outcome(stdout: &[u8]) -> Option<Outcome> {
+    let text = std::str::from_utf8(stdout).ok()?;
+    let line = text.lines().find(|line| !line.trim().is_empty())?;
+    let value: serde_json::Value = serde_json::from_str(line).ok()?;
+    if value.get("cancelled").and_then(serde_json::Value::as_bool) == Some(true) {
+        return Some(Outcome::Cancelled);
+    }
+    if value.get("toggled").and_then(serde_json::Value::as_bool) == Some(true) {
+        return Some(Outcome::Toggled);
+    }
+    let kept = value.get("kept")?;
+    let look = kept.get("look")?.as_str()?;
+    if !scoot_look::grammar::is_name(look) {
+        return None;
+    }
+    let wallpaper = match kept.get("wallpaper") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(serde_json::Value::String(name)) if scoot_look::grammar::is_name(name) => {
+            Some(name.clone())
+        }
+        Some(_) => return None,
+    };
+    Some(Outcome::Kept {
+        look: look.to_owned(),
+        wallpaper,
+    })
+}
 
 /// The menu on PATH, and its dmenu contract: lines on stdin, the pick on
 /// stdout.
@@ -130,7 +197,46 @@ fn menu_outcome(success: bool, output: &str) -> Result<Option<String>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{menu_outcome, socket_live};
+    use super::{Outcome, menu_outcome, picker_outcome, socket_live};
+
+    #[test]
+    fn the_picker_says_what_it_kept_or_that_it_cancelled() {
+        assert_eq!(
+            picker_outcome(br#"{"kept":{"look":"linen","wallpaper":"sumi"}}"#),
+            Some(Outcome::Kept {
+                look: "linen".to_owned(),
+                wallpaper: Some("sumi".to_owned())
+            })
+        );
+        assert_eq!(
+            picker_outcome(b"{\"kept\":{\"look\":\"linen\",\"wallpaper\":null}}\n"),
+            Some(Outcome::Kept {
+                look: "linen".to_owned(),
+                wallpaper: None
+            })
+        );
+        assert_eq!(
+            picker_outcome(br#"{"cancelled":true}"#),
+            Some(Outcome::Cancelled)
+        );
+        assert_eq!(
+            picker_outcome(b"{\"toggled\":true}\n"),
+            Some(Outcome::Toggled),
+            "a second `scoot look pick` closed the open picker"
+        );
+    }
+
+    #[test]
+    fn a_picker_line_outside_the_grammar_is_no_outcome() {
+        assert_eq!(picker_outcome(b""), None);
+        assert_eq!(picker_outcome(b"linen\n"), None);
+        assert_eq!(picker_outcome(br#"{"kept":{"look":"../x"}}"#), None);
+        assert_eq!(
+            picker_outcome(br#"{"kept":{"look":"linen","wallpaper":"A B"}}"#),
+            None
+        );
+        assert_eq!(picker_outcome(&[0xff, 0xfe]), None);
+    }
 
     /// A scratch dir, removed on drop.
     fn scratch(tag: &str) -> tempfile::TempDir {

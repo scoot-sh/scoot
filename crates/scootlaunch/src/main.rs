@@ -30,6 +30,7 @@ mod icons;
 mod index;
 mod layout;
 mod look;
+mod looks;
 mod motion;
 mod panel;
 mod rank;
@@ -90,6 +91,13 @@ fn run(argv: &[String]) -> i32 {
         cmd_run_id(&args)
     } else if args.check {
         cmd_check(args.config.as_deref())
+    } else if let Some(request) = &args.looks_msg {
+        looks::msg(request)
+    } else if args.looks {
+        looks::open(looks::Options {
+            font: args.font.map(PathBuf::from),
+            config: args.config.map(PathBuf::from),
+        })
     } else if args.dmenu {
         cmd_dmenu(&args)
     } else if args.run {

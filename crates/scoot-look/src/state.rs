@@ -225,6 +225,12 @@ pub struct Record {
     /// (it may write over it) so the setting follows a look of the other
     /// polarity. Back-compatible: absent means none.
     pub dconf_adopted: BTreeMap<String, String>,
+    /// The look whose wallpaper the active look wears instead of its own
+    /// (`apply NAME --wallpaper LOOK`); `None` is its own. Bound to the
+    /// recorded `name`: a later apply of the same look keeps it, any
+    /// other look starts on its own wallpaper. Back-compatible: absent
+    /// means its own.
+    pub wallpaper: Option<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -247,6 +253,8 @@ struct RawRecord {
     dconf_orig: Option<BTreeMap<String, String>>,
     #[serde(default, rename = "dconf-adopted")]
     dconf_adopted: Option<BTreeMap<String, String>>,
+    #[serde(default)]
+    wallpaper: Option<String>,
     // Legacy single-key fields (before the toolkit step owned six keys):
     // folded into the maps on read, never written back.
     #[serde(default, rename = "color-scheme")]
@@ -349,6 +357,13 @@ fn validate_record(raw: RawRecord) -> Result<Record, String> {
             "{RECORD_FILE}: `declared-default` must match [a-z0-9-]{{1,32}}, not `{declared}`"
         ));
     }
+    if let Some(wallpaper) = &raw.wallpaper
+        && !is_name(wallpaper)
+    {
+        return Err(format!(
+            "{RECORD_FILE}: `wallpaper` must match [a-z0-9-]{{1,32}}, not `{wallpaper}`"
+        ));
+    }
     if let Some(scheme) = &raw.color_scheme
         && check_display_text("color-scheme", scheme, 64).is_some()
     {
@@ -407,6 +422,7 @@ fn validate_record(raw: RawRecord) -> Result<Record, String> {
         dconf_wrote,
         dconf_orig,
         dconf_adopted,
+        wallpaper: raw.wallpaper,
     })
 }
 
@@ -447,6 +463,12 @@ pub fn record_json(record: &Record) -> String {
     }
     if let Some(toolkit) = record.toolkit {
         out.insert("toolkit".to_owned(), serde_json::Value::Bool(toolkit));
+    }
+    if let Some(wallpaper) = &record.wallpaper {
+        out.insert(
+            "wallpaper".to_owned(),
+            serde_json::Value::String(wallpaper.clone()),
+        );
     }
     if !record.dconf_wrote.is_empty() {
         out.insert(

@@ -123,9 +123,11 @@ fn options() -> ApplyOptions {
         trust: false,
         no_helix: false,
         no_btop: false,
+        no_leaves: false,
         from_compositor: false,
         preview: false,
         only_if_generation: None,
+        wallpaper: Default::default(),
         nix_claims: Vec::new(),
         stylix_targets: Vec::new(),
     }
@@ -539,12 +541,14 @@ fn preview_file_round_trips() {
     assert_eq!(read_preview(&state), PreviewRead::Missing);
     let preview = Preview {
         revert_to: Some("look-a".to_owned()),
+        revert_wallpaper: None,
         from_generation: 7,
     };
     write_preview(&state, &preview).expect("a preview write");
     assert_eq!(read_preview(&state), PreviewRead::Present(preview));
     let none = Preview {
         revert_to: None,
+        revert_wallpaper: None,
         from_generation: 1,
     };
     write_preview(&state, &none).expect("a preview write");
@@ -565,8 +569,30 @@ fn preview_file_round_trips() {
     std::fs::write(state.join("look-preview.json"), br#"{"revert-to":null}"#)
         .expect("a missing generation");
     assert!(matches!(read_preview(&state), PreviewRead::Corrupt(_)));
+    // The wallpaper the restored look wore rides along, and an old file
+    // without it reads as its own.
+    let worn = Preview {
+        revert_to: Some("look-a".to_owned()),
+        revert_wallpaper: Some("look-b".to_owned()),
+        from_generation: 9,
+    };
+    write_preview(&state, &worn).expect("a preview write");
+    assert_eq!(read_preview(&state), PreviewRead::Present(worn));
+    std::fs::write(
+        state.join("look-preview.json"),
+        br#"{"revert-to":"look-a","revert-wallpaper":"NOT A NAME","from-generation":2}"#,
+    )
+    .expect("a bad wallpaper name");
+    assert!(matches!(read_preview(&state), PreviewRead::Corrupt(_)));
+    let bad_wallpaper = Preview {
+        revert_to: Some("look-a".to_owned()),
+        revert_wallpaper: Some("../evil".to_owned()),
+        from_generation: 2,
+    };
+    assert!(write_preview(&state, &bad_wallpaper).is_err());
     let bad = Preview {
         revert_to: Some("../evil".to_owned()),
+        revert_wallpaper: None,
         from_generation: 2,
     };
     assert!(write_preview(&state, &bad).is_err());
@@ -584,6 +610,7 @@ fn a_preview_reverts_through_the_transaction() {
         read_preview(&fixture.state),
         PreviewRead::Present(Preview {
             revert_to: Some("look-a".to_owned()),
+            revert_wallpaper: None,
             from_generation: 2,
         })
     );
@@ -658,6 +685,7 @@ fn a_moved_generation_supersedes_a_live_preview_file() {
         &fixture.state,
         &Preview {
             revert_to: Some("look-b".to_owned()),
+            revert_wallpaper: None,
             from_generation: 999,
         },
     )
@@ -692,6 +720,7 @@ fn a_newer_preview_owns_its_file() {
     apply(&fixture, "look-a", false);
     let newer = Preview {
         revert_to: Some("look-a".to_owned()),
+        revert_wallpaper: None,
         from_generation: 2,
     };
     apply(&fixture, "look-b", true);

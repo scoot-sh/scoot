@@ -535,12 +535,14 @@ pub const SAMPLE_IMAGE_HELP: &str = "\
 scootbg sample-image -- print an image's pixels at a bounded size
 
 USAGE:
-    scootbg sample-image PATH
+    scootbg sample-image PATH [--max N]
 
-What `scoot look new --from-image` runs to read a wallpaper's colors. The
-file is checked exactly as `check-image` checks it (byte cap, pixel cap,
-full decode), then area-averaged in its displayed orientation (EXIF
-applied) to at most 256 pixels on its long edge, and written to stdout as
+What `scoot look new --from-image` runs to read a wallpaper's colors, and
+scootlaunch's look picker to draw its thumbnails. The file is checked
+exactly as `check-image` checks it (byte cap, pixel cap, full decode),
+then area-averaged in its displayed orientation (EXIF applied) to at most
+256 pixels on its long edge (`--max N`: N, 1 to 1024), and written to
+stdout as
 a binary pixel map: `P6`, the width and height, `255`, then three bytes a
 pixel. An image already that small is written pixel for pixel.
 Transparency is flattened over black. Refuses with exit 1 whatever
@@ -603,7 +605,13 @@ pub enum Command {
     /// `check-image` (`crate::check`): validate a file, show nothing.
     CheckImage(PathBuf),
     /// `sample-image` (`crate::sample`): print an image's pixels, small.
-    SampleImage(PathBuf),
+    SampleImage {
+        path: PathBuf,
+        /// `--max N`: the longest edge written (1 to
+        /// [`crate::sample::MAX_MAX_SIDE`]); [`crate::sample::MAX_SIDE`]
+        /// without it.
+        max: u32,
+    },
 }
 
 /// `scootbg apply-config`'s arguments.
@@ -661,7 +669,8 @@ pub enum Error {
         argument: String,
         error: ColorError,
     },
-    /// `--mode` or `--filter` with a value it does not take.
+    /// A value flag (`set`'s `--mode`, `--filter` and transition flags,
+    /// `sample-image`'s `--max`) with a value it does not take.
     BadValue {
         flag: &'static str,
         value: String,
@@ -769,12 +778,17 @@ impl fmt::Display for Error {
                     "pixels as digits, 0 to 8192 (0 is a hard edge)"
                 } else if *flag == GLOW {
                     "a color, '#rrggbb'"
+                } else if *flag == MAX {
+                    "a whole number of pixels, 1 to 1024"
                 } else {
                     "two fractions of the width and height as `X,Y`"
                 };
+                // `--max` is `sample-image`'s alone; every other value
+                // flag is `set`'s (`clear` returns before any is parsed).
+                let command = if *flag == MAX { "sample-image" } else { "set" };
                 write!(
                     f,
-                    "`{flag}` takes {takes}, not `{value}` (try `scootbg set --help`)"
+                    "`{flag}` takes {takes}, not `{value}` (try `scootbg {command} --help`)"
                 )
             }
             Self::TransitionOnly(flag) => write!(
@@ -999,7 +1013,7 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, Error
         Command::Help(_) => "help",
         Command::ApplyConfig(_) => "apply-config",
         Command::CheckImage(_) => "check-image",
-        Command::SampleImage(_) => "sample-image",
+        Command::SampleImage { .. } => "sample-image",
     };
     match args.next() {
         None => Ok(command),
@@ -1211,21 +1225,46 @@ fn utf8(arg: OsString) -> Result<String, String> {
         .map_err(|raw| raw.to_string_lossy().into_owned())
 }
 
-/// `check-image PATH` or `sample-image PATH`; `--help` alone asks for
-/// help. The path may be any encoding: it is kept exactly as given, and
-/// the command reports what is wrong with it.
+/// `check-image PATH` or `sample-image PATH [--max N]`; `--help` alone
+/// asks for help. The path may be any encoding: it is kept exactly as
+/// given, and the command reports what is wrong with it.
 fn image_path<I: Iterator<Item = OsString>>(
     command: &'static str,
     topic: Topic,
     mut args: I,
 ) -> Result<Command, Error> {
     let mut path: Option<OsString> = None;
+    let mut max = crate::sample::MAX_SIDE;
     let mut first = true;
     while let Some(arg) = args.next() {
         if first && arg.to_str().is_some_and(is_help) {
             return help_or_json(command, topic, args.map(utf8));
         }
         first = false;
+        let attached = arg
+            .to_str()
+            .and_then(|a| a.strip_prefix("--max="))
+            .map(str::to_owned);
+        if topic == Topic::SampleImage && (arg.to_str() == Some(MAX) || attached.is_some()) {
+            let text = match attached {
+                Some(text) => text,
+                None => args
+                    .next()
+                    .ok_or(Error::MissingValue { command, flag: MAX })?
+                    .to_string_lossy()
+                    .into_owned(),
+            };
+            max = match text.parse::<u32>() {
+                Ok(n) if (1..=crate::sample::MAX_MAX_SIDE).contains(&n) => n,
+                _ => {
+                    return Err(Error::BadValue {
+                        flag: MAX,
+                        value: text,
+                    });
+                }
+            };
+            continue;
+        }
         if path.is_some() {
             return Err(Error::Unexpected {
                 command,
@@ -1236,11 +1275,12 @@ fn image_path<I: Iterator<Item = OsString>>(
     }
     let path = PathBuf::from(path.ok_or(Error::MissingPath(command))?);
     Ok(match topic {
-        Topic::SampleImage => Command::SampleImage(path),
+        Topic::SampleImage => Command::SampleImage { path, max },
         _ => Command::CheckImage(path),
     })
 }
 
+const MAX: &str = "--max";
 const OUTPUT: &str = "--output";
 const WORKSPACE: &str = "--workspace";
 const MODE: &str = "--mode";

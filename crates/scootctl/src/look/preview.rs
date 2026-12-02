@@ -188,6 +188,7 @@ pub fn capture(
         dconf_wrote: Default::default(),
         dconf_orig: Default::default(),
         dconf_adopted: Default::default(),
+        wallpaper: None,
     };
     write_record(&user_state, &record).map_err(|error| {
         format!(

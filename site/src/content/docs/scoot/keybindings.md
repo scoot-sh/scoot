@@ -29,6 +29,7 @@ The whole map on one card:
 | <kbd>Super</kbd>+<kbd>Return</kbd> / <kbd>q</kbd> / <kbd>Shift</kbd>+<kbd>e</kbd> | terminal / close window / quit |
 | <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>/</kbd> | show the live keymap (this page, in a terminal) |
 | <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>t</kbd> | next look (wraps; nothing while locked) |
+| <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>p</kbd> | pick a look or wallpaper |
 | <kbd>Alt</kbd>+<kbd>Tab</kbd> or <kbd>Super</kbd>+<kbd>Tab</kbd> (+<kbd>Shift</kbd>) | window switcher: back to recent windows |
 
 ## Move around
@@ -98,8 +99,9 @@ skipped with a reason in `scoot msg binds`.
 | Keys | Does | Action |
 |---|---|---|
 | <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>t</kbd> | Next look (wraps through the catalog) | `spawn scoot look next` |
+| <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>p</kbd> | Choose a look and its wallpaper in the [look picker](../scootlaunch/looks.md) | `spawn scoot look pick` |
 
-The bind does nothing while the session is locked. The desktop visibly
+Both binds do nothing while the session is locked. The desktop visibly
 changes on each step; `scoot look current` names the active look. See
 [Looks](../looks/index.md#cycle-and-preview) for `prev`, `random` and
 timed previews.

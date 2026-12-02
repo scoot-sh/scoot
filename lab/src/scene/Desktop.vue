@@ -15,6 +15,7 @@ import Switcher from "./Switcher.vue"
 import NotifyStack from "./NotifyStack.vue"
 import NotifyCenter from "./NotifyCenter.vue"
 import Osd from "./Osd.vue"
+import Picker from "./picker/Picker.vue"
 import Lock from "./Lock.vue"
 import Greeter from "./greet/Greeter.vue"
 import AuthKit from "./auth/AuthKit.vue"
@@ -82,6 +83,7 @@ defineExpose({ scale, paint })
           <NotifyCenter v-if="state.surfaces.center" />
           <Launcher v-if="state.surfaces.launcher" />
           <Switcher v-if="state.surfaces.switcher" />
+          <Picker v-if="state.surfaces.picker" />
           <Osd v-if="state.surfaces.osd" />
           <Lock v-if="state.surfaces.lock" />
           <AuthKit v-if="state.surfaces.authkit" />

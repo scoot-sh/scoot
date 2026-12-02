@@ -46,7 +46,7 @@ use scoot_look::state::{RecordRead, acquire_lock, ensure_link, read_capped_follo
 use super::apply::{
     ApplyFailure, ApplyReport, Availability, Checks, RenderSource, SwapRequest, SwapTarget,
     Validation, absolutize, check_inputs, collect_chain, complete_swap, render_for_swap,
-    unknown_look,
+    unknown_look, wear_wallpaper,
 };
 use super::reload::{BarReload, CompositorReload};
 use super::toolkit::Dconf;
@@ -476,6 +476,7 @@ pub fn sync_with(
                     record.name
                 ));
                 report.name = record.name.clone();
+                report.wallpaper = record.wallpaper.clone();
                 report.rendered = record.rendered.clone();
                 report.generation = record.generation;
                 return Ok(report);
@@ -589,9 +590,11 @@ pub fn sync_with(
                     no_toolkit: options.no_toolkit,
                     no_helix: false,
                     no_btop: false,
+                    no_leaves: false,
                     nix_claims,
                     stylix_targets: stylix_targets.clone(),
                     target_skips,
+                    wallpaper: None,
                 };
                 complete_swap(
                     &mut report,
@@ -638,7 +641,7 @@ pub fn sync_with(
         }
     })?;
     let chain = collect_chain(catalog, &name).map_err(refuse)?;
-    let merged = scoot_look::resolve(&catalog.sources(), &name)
+    let mut merged = scoot_look::resolve(&catalog.sources(), &name)
         .map_err(|error| refuse(format!("cannot resolve `{name}`: {error}")))?;
     let contrast = scoot_look::check_contrast(&merged, entry.origin);
     let mut contrast_errors = Vec::new();
@@ -690,6 +693,22 @@ pub fn sync_with(
         }
     };
     let mut inputs = inputs;
+    // Re-resolving the live choice keeps the wallpaper it wears; a look
+    // that went away (or no longer has one) drops back to the look's own
+    // with a note: a sync at login never fails over a wallpaper.
+    let mut wears = previous
+        .as_ref()
+        .filter(|record| record.name == name)
+        .and_then(|record| record.wallpaper.clone())
+        .filter(|from| from != &name);
+    if let Some(from) = wears.clone()
+        && let Err(error) = wear_wallpaper(catalog, &from, &mut merged, &mut inputs, checks)
+    {
+        report
+            .notes
+            .push(format!("{error}: `{name}` wears its own wallpaper again"));
+        wears = None;
+    }
     // The cursor target is off: the fragment carries no cursor keys, so
     // the look layer leaves the compositor's own cursor alone. The flag
     // rides the cache key, so the skipped render never collides with
@@ -728,7 +747,8 @@ pub fn sync_with(
             "user targets configured: rendering fresh instead of the catalog render".to_owned(),
         );
     }
-    let (prerendered, fallback_note) = if target_skips.any() || has_user_targets {
+    let (prerendered, fallback_note) = if target_skips.any() || has_user_targets || wears.is_some()
+    {
         (None, None)
     } else {
         prerendered_for(&name, &hash, roots)
@@ -772,6 +792,7 @@ pub fn sync_with(
             .notes
             .push(format!("`{name}` is already active: no reload"));
         report.name = name.clone();
+        report.wallpaper = wears.clone();
         report.rendered = previous.rendered.clone();
         report.generation = previous.generation;
         return Ok(report);
@@ -784,9 +805,11 @@ pub fn sync_with(
         no_toolkit: options.no_toolkit,
         no_helix: false,
         no_btop: false,
+        no_leaves: false,
         nix_claims,
         stylix_targets,
         target_skips,
+        wallpaper: wears,
     };
     complete_swap(
         &mut report,

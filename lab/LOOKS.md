@@ -743,6 +743,23 @@ a 2 px ring in the exact color the window's focus ring takes when it lands
 shows nothing: the strip appears only after 130 ms. Not mocked: the lab
 orders cards from the scene rather than real recency (`LAB_APPROXIMATIONS`).
 
+## The look picker
+
+`scoot look pick` (Super+Shift+p) opens `scootlaunch --looks`, mocked in
+`src/scene/picker/` (Alt+Shift+p in the lab). One column per look, in
+catalog order: a mini desktop drawn in that look's palette over its wallpaper,
+its name and two lines of description, then the wallpapers it can wear
+(its own first, then every other installed look's). The pane is as tall
+as one column, so no band sits empty under the others; the strip scrolls
+to keep the focused column centered once the looks outgrow the output.
+The pane is the launcher's surface over scootbg's blurred lock picture,
+tinted to the opacity that holds the foreground at 4.5:1 over the worst
+wallpaper pixel, its plain text at the launcher's `fonts.ui-weight` and its
+labels bold; the quiet ink steps toward the foreground until it reads
+too (`inks.ts`, the twin of `crates/scootlaunch/src/looks/inks.rs`). The
+focused look previews live after 150 ms; Enter keeps it, Esc restores the
+look and wallpaper it opened on.
+
 ## Honest gaps to the bar
 
 - No shipped look sets `bar.shape` or `bar.chrome` yet: every look keeps

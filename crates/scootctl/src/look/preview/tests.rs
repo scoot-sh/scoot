@@ -107,6 +107,7 @@ fn no_target_means_the_active_look() {
             dconf_wrote: Default::default(),
             dconf_orig: Default::default(),
             dconf_adopted: Default::default(),
+            wallpaper: None,
         },
     )
     .expect("a record");

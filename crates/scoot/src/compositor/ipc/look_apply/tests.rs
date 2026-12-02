@@ -304,6 +304,7 @@ fn recorded_state(generation: u64) -> tempfile::TempDir {
             dconf_wrote: Default::default(),
             dconf_orig: Default::default(),
             dconf_adopted: Default::default(),
+            wallpaper: None,
         },
     )
     .expect("a record");

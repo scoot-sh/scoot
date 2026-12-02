@@ -17,6 +17,7 @@ fn moonrise() -> ResolvedLook {
 
 fn inputs() -> RenderInputs {
     RenderInputs {
+        wallpaper_from: None,
         wallpaper_abs: Some("/cache/wallpaper.png".to_string()),
         ui_font_file: None,
         bar_popup: true,
