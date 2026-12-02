@@ -285,7 +285,7 @@ falsify. Read `flexwm` there as `scoot`.
 - [Linen's translucent windows look milky over busy or saturated photos](./resolved/linen-translucent-windows-over-photos-done.md) — RESOLVED 2026-11-30 (item 2w): Linen's terminals are opaque paper (`terminal = 1.0`)
 - [Hold the workspaces' inactive color to a bar on an opaque bar](./core/inactive-workspace-contrast.md) — low, filed 2026-11-30: nocturne's reads 2.79:1 on its opaque bar and no check measures it there
 - [Verify anti-aliased corners, the corner_profile reload and the ring glow on real --tty hardware](./core/aa-corners-tty-hardware.md) — low, filed 2026-11-28: the fringe's focus-move and ring-color damage is pinned at buffer age 1 on pixman only (#1019 added the ring tests); no `--tty` run has confirmed it, nor the ring glow (#1055) or its ~0.2 ms scale-2 redraw cost
-- [Lit focus ring (ring glow)](./core/ring-glow.md) — medium, filed 2026-12-01: lab gap `ring-glow`
+- [Lit focus ring (ring glow)](./resolved/ring-glow-done.md) — RESOLVED 2026-12-01: `[appearance] focus_ring_glow` / look `shape.ring-glow`, a nine-tile bloom under the windows, on in every shipped look but Matte Ink; lab gap `ring-glow` closed
 - [Agent presence: agent cursor, ring and bar chip](./core/agent-presence.md) — medium, filed 2026-12-01: lab gap `agent-presence`
 - [Wallpaper parallax with the column scroll](./core/wallpaper-parallax.md) — medium, filed 2026-12-01: lab gap `wallpaper-parallax`
 - [Medium and semibold font weights in scootui](./resolved/font-weights-done.md) — RESOLVED 2026-12-01: weights 100 to 900 in the family's nearest face (variable instance, `.ttc` face, or static sibling), italic, `fonts.ui-weight` (500 in the shipped looks) on the bar and launcher; lab gap closed

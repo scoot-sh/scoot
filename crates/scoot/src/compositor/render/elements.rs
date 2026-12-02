@@ -37,7 +37,7 @@ use crate::compositor::animation::{
     Fade, Slide, ViewportSlide, fade_alpha, viewport_delta, visual_delta,
 };
 use crate::compositor::cursor::CursorElement;
-use crate::compositor::decorations::{Appearance, Decorations, RingElement};
+use crate::compositor::decorations::{Appearance, Decorations, GLOW_TILES, GlowTile, RingElement};
 use crate::compositor::drawn::{clamp_to_slot, drawn_rect};
 use crate::compositor::layer_shell;
 use crate::compositor::output_clip::to_output_local;
@@ -70,12 +70,15 @@ render_elements! {
     PaintedRing = MemoryRenderBufferRenderElement<R>,
     RoundedSurface = Rounded<WaylandSurfaceRenderElement<R>>,
     Fringe = Fringe<R>,
+    Glow = GlowTile<R>,
 }
 
 /// A frame's focus rings, split by where they are drawn (see
 /// [`ring_elements`]).
 pub(super) struct Rings<R: Renderer> {
     /// The strip's rings: under every window, in the gap the layout leaves.
+    /// The focused window's glow (`decorations/glow.rs`) closes the list
+    /// when that window is tiled, so it is drawn under every ring too.
     tiled: Vec<Elements<R>>,
     /// The floating windows' rings, top of the floating stack first. Each
     /// is drawn directly under its own window and over everything below it
@@ -83,7 +86,8 @@ pub(super) struct Rings<R: Renderer> {
     /// would otherwise be hidden under the very windows it is drawn over.
     floating: Vec<Elements<R>>,
     /// Which window each run of `floating` belongs to, and how long the run
-    /// is, in the same top-first order. Empty (and unallocated) with no
+    /// is, in the same top-first order. A focused floating window's run
+    /// ends with its glow, under its ring. Empty (and unallocated) with no
     /// floating window on screen.
     spans: Vec<(WindowId, usize)>,
     /// The `Decorations` ring pass these rings came from: the window pass
@@ -615,6 +619,13 @@ where
         Some(drawn(placement))
     };
     let mut rings = Rings::none();
+    // Room for the glow in whichever list it joins (see `push_glow`), so
+    // pushing it never reallocates the frame's ring list.
+    let glow_room = if appearance.focus_ring_glow > 0.0 {
+        GLOW_TILES
+    } else {
+        0
+    };
     // The floating pass only when something floats: the common frame pays
     // one flag read per placement for it, not a second ring walk.
     let floats = arrangement.is_some_and(|arranged| arranged.placements.iter().any(|p| p.floating));
@@ -622,26 +633,20 @@ where
         (Some(arranged), Some(output)) if appearance.corner_radius > 0 => {
             // Read after the strip pass below has bumped it (the floating
             // pass shares the same epoch).
-            rings.tiled = decorations
-                .elements_rounded(
-                    arranged,
-                    appearance,
-                    output,
-                    frame.bounds(),
-                    frame.scale,
-                    drawn,
-                    renderer,
-                    backdrop,
-                )
-                .into_iter()
-                .map(map_ring)
-                .collect();
+            let strip = decorations.elements_rounded(
+                arranged,
+                appearance,
+                output,
+                frame.bounds(),
+                frame.scale,
+                drawn,
+                renderer,
+                backdrop,
+            );
+            rings.tiled = frame_list(strip, map_ring, glow_room);
             rings.epoch = Some(decorations.epoch());
-            if !floats {
-                return rings;
-            }
-            rings.floating = decorations
-                .floating_elements_rounded(
+            if floats {
+                let floating = decorations.floating_elements_rounded(
                     arranged,
                     appearance,
                     output,
@@ -651,30 +656,23 @@ where
                     renderer,
                     &mut rings.spans,
                     backdrop,
-                )
-                .into_iter()
-                .map(map_ring)
-                .collect();
+                );
+                rings.floating = frame_list(floating, map_ring, glow_room);
+            }
         }
         (Some(arranged), Some(output)) => {
-            rings.tiled = decorations
-                .elements(
-                    arranged,
-                    appearance,
-                    output,
-                    frame.bounds(),
-                    frame.scale,
-                    drawn,
-                    backdrop,
-                )
-                .into_iter()
-                .map(Elements::Decoration)
-                .collect();
-            if !floats {
-                return rings;
-            }
-            rings.floating = decorations
-                .floating_elements(
+            let strip = decorations.elements(
+                arranged,
+                appearance,
+                output,
+                frame.bounds(),
+                frame.scale,
+                drawn,
+                backdrop,
+            );
+            rings.tiled = frame_list(strip, Elements::Decoration, glow_room);
+            if floats {
+                let floating = decorations.floating_elements(
                     arranged,
                     appearance,
                     output,
@@ -683,14 +681,87 @@ where
                     drawn,
                     &mut rings.spans,
                     backdrop,
-                )
-                .into_iter()
-                .map(Elements::Decoration)
-                .collect();
+                );
+                rings.floating = frame_list(floating, Elements::Decoration, glow_room);
+            }
         }
         _ => {}
     }
+    if let (Some(arranged), Some(output)) = (arrangement, frame.output) {
+        push_glow(
+            &mut rings,
+            decorations,
+            arranged,
+            appearance,
+            output,
+            frame,
+            &drawn,
+            renderer,
+        );
+    }
     rings
+}
+
+/// `ring` mapped into frame elements, with room for `extra` more (the glow)
+/// so pushing those never reallocates: one allocation, as a plain `collect`
+/// makes, rather than one plus a regrow.
+fn frame_list<R, T>(
+    ring: Vec<T>,
+    map: impl FnMut(T) -> Elements<R>,
+    extra: usize,
+) -> Vec<Elements<R>>
+where
+    R: Renderer + ImportAll + ImportMem,
+{
+    let mut list = Vec::with_capacity(ring.len() + extra);
+    list.extend(ring.into_iter().map(map));
+    list
+}
+
+/// The focused window's glow into this frame's rings (see
+/// `decorations/glow.rs`): at the end of the strip's rings, under all of
+/// them, for a tiled window; at the end of its own run in `floating`, under
+/// its own ring, for a floating one. A floating window whose run is missing
+/// (it has none only when it is not ringed, which the glow's own gate
+/// already excludes) drops the tiles rather than misplace them.
+#[allow(clippy::too_many_arguments)]
+fn push_glow<R>(
+    rings: &mut Rings<R>,
+    decorations: &mut Decorations,
+    arranged: &Arrangement,
+    appearance: &Appearance,
+    output: OutputId,
+    frame: &FrameContext,
+    drawn: &impl Fn(&Placement) -> Rect,
+    renderer: &mut R,
+) where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Texture + Send + Clone + 'static,
+{
+    let start = rings.tiled.len();
+    let glowed = decorations.glow_elements(
+        arranged,
+        appearance,
+        output,
+        frame.bounds(),
+        frame.scale,
+        drawn,
+        renderer,
+        |tile| rings.tiled.push(Elements::Glow(tile)),
+    );
+    let Some((id, true)) = glowed else {
+        return;
+    };
+    let mut at = 0;
+    let Some(span) = rings.spans.iter_mut().find_map(|(window, len)| {
+        at += *len;
+        (*window == id).then_some(len)
+    }) else {
+        rings.tiled.truncate(start);
+        return;
+    };
+    *span += rings.tiled.len() - start;
+    rings.floating.splice(at..at, rings.tiled.drain(start..));
 }
 
 /// The floating windows' rings on their way into [`window_elements`], which
@@ -1104,3 +1175,6 @@ fn layer_elements<R>(
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

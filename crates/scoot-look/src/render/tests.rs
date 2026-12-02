@@ -52,6 +52,32 @@ fn scoot_fragment() {
 }
 
 #[test]
+fn a_ring_glow_renders_only_when_the_look_sets_one() {
+    let frag = render_scoot(&moonrise(), &inputs()).expect("renders");
+    assert!(
+        !frag.contains("focus_ring_glow"),
+        "no glow, no key:\n{frag}"
+    );
+    let mut look = moonrise();
+    look.shape.ring_glow = Some(0.35);
+    let frag = render_scoot(&look, &inputs()).expect("renders");
+    let parsed: toml::Value = toml::from_str(&frag).expect("fragment is TOML");
+    assert_eq!(
+        parsed["appearance"]["focus_ring_glow"].as_float(),
+        Some(0.35)
+    );
+    assert!(
+        crate::check_app_value(
+            "scoot",
+            "appearance.focus_ring_glow",
+            &parsed["appearance"]["focus_ring_glow"]
+        )
+        .is_none(),
+        "the rendered key passes the allowlist it is checked against"
+    );
+}
+
+#[test]
 fn a_ring_tint_renders_only_when_the_look_sets_one() {
     let frag = render_scoot(&moonrise(), &inputs()).expect("renders");
     assert!(

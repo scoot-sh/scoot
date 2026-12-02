@@ -100,9 +100,9 @@ describe("column minimap", () => {
 
 describe("signature tokens", () => {
   it("switch on their gaps", () => {
-    const ids = activeGaps({ parallax: 0.15, "ring-glow": 0.3, "notify-origin": true, "agent-color": "#7aa7ff", "launcher-style": "spotlight", "notify-card": "header", "color-emoji": true })
+    const ids = activeGaps({ parallax: 0.15, "notify-origin": true, "agent-color": "#7aa7ff", "launcher-style": "spotlight", "notify-card": "header", "color-emoji": true })
     expect(ids.sort()).toEqual(
-      ["agent-presence", "color-emoji", "notify-header-card", "notify-origin", "ring-glow", "spotlight-launcher", "wallpaper-parallax"].sort(),
+      ["agent-presence", "color-emoji", "notify-header-card", "notify-origin", "spotlight-launcher", "wallpaper-parallax"].sort(),
     )
     expect(activeGaps({ "launcher-style": "native", "notify-card": "native", parallax: 0 })).toEqual([])
   })

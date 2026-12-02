@@ -1400,6 +1400,90 @@ fn look_apply_linen_tints_the_focused_ring_with_its_app_color() {
     );
 }
 
+/// `look-apply afterglow` lights the gap around the focused window
+/// (`shape.ring-glow`, `appearance.focus_ring_glow`): along the window's
+/// right edge, halfway down, each pixel past the ring is the background
+/// blended toward the focused ring's color by the glow's falloff (the
+/// window's rect grown 1 px and blurred 12 px, at 0.55 x the strength;
+/// `decorations/glow.rs`), and past its 13 px reach it is the background
+/// again. Font-independent (no glyph near it), so it pins the glow on any
+/// box, where the golden pins the whole scene.
+#[test]
+fn look_apply_afterglow_lights_the_gap_around_the_focused_window() {
+    let Some(bar_bin) = bar_or_skip() else {
+        return;
+    };
+    let manifest = shipped_looks_dir().join("afterglow").join("look.toml");
+    let look: toml::Table = std::fs::read_to_string(&manifest)
+        .expect("afterglow's manifest")
+        .parse()
+        .expect("afterglow's manifest is TOML");
+    let hex = |key: &str| -> [u8; 3] {
+        let text = look["palette"][key].as_str().expect("a palette color");
+        let byte = |i: usize| u8::from_str_radix(&text[i..i + 2], 16).expect("hex");
+        [byte(1), byte(3), byte(5)]
+    };
+    let background = hex("background");
+    let focus = hex("focus");
+    let shape = &look["shape"];
+    let glow = shape["ring-glow"]
+        .as_float()
+        .expect("afterglow sets a ring glow");
+    assert!(glow > 0.0, "afterglow ships a visible glow");
+    let ring_width = u32::try_from(shape["ring-width"].as_integer().expect("a ring width"))
+        .expect("a small ring width");
+    let ring = match shape.get("ring-tint").and_then(toml::Value::as_float) {
+        Some(tint) if tint > 0.0 => scoot_look::app_color::rotate_toward_hue(
+            focus,
+            f64::from(scoot_look::app_color::app_hue("scoot-golden")),
+            tint,
+        ),
+        _ => focus,
+    };
+
+    let image =
+        render_look("glow", "afterglow", &shipped_looks_dir(), &bar_bin).expect("a screenshot");
+    let y = image.height / 2;
+    let at = |x: u32| {
+        let i = ((y * image.width + x) * 4) as usize;
+        [image.rgba[i], image.rgba[i + 1], image.rgba[i + 2]]
+    };
+    let right = (0..image.width)
+        .rev()
+        .find(|&x| at(x) == [0xFF, 0x00, 0xFF])
+        .expect("the magenta window is on screen")
+        + 1;
+    assert!(
+        right + 20 < image.width,
+        "room for the glow right of the window"
+    );
+    let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= TOLERANCE);
+    for step in ring_width..13 {
+        // The glow's share at this pixel's center (smoothstep across 24 px
+        // centered 1 px out), then source-over on the background.
+        let distance = f64::from(step) + 0.5;
+        let x = ((distance - 1.0 + 12.0) / 24.0).clamp(0.0, 1.0);
+        let alpha = 0.55 * glow * (1.0 - x * x * (3.0 - 2.0 * x));
+        let want: [u8; 3] = std::array::from_fn(|c| {
+            (f64::from(ring[c]) * alpha + f64::from(background[c]) * (1.0 - alpha)).round() as u8
+        });
+        let got = at(right + step);
+        assert!(
+            near(got, want),
+            "{step} px right of the window: {got:?}, want the glow {want:?} (ring {ring:?} over {background:?})"
+        );
+    }
+    assert!(
+        !near(at(right + ring_width), background),
+        "the pixel past the ring is the plain background: no glow"
+    );
+    assert!(
+        near(at(right + 20), background),
+        "20 px out is past the glow's reach: {:?}",
+        at(right + 20)
+    );
+}
+
 /// Copies `source` (a look dir) to `target`, file by file, so the broken
 /// look keeps the image wallpaper and every other token of its parent.
 fn copy_dir(source: &Path, target: &Path) {

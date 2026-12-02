@@ -13,11 +13,11 @@ import { computed, reactive, watch, type ComputedRef } from "vue"
 import { applyPreset, OUTPUTS, state } from "../state"
 import { presetByName } from "../tokens/presets"
 import type { Look } from "../tokens/schema"
-import { parseHex, mixOklab } from "../tokens/color"
+import { parseHex } from "../tokens/color"
 import { buildTheme, type Theme } from "../scene/theme"
 import { clearPhoto, photoFromUrl } from "../photo/photo"
 import { arrivalField, blendFrame, ease, FEATHER, featherOf, GLOW_STRENGTH, isKind, KINDS, lumaGrid, type Easing, type Field, type FieldInputs, type Kind, type Pt } from "./field"
-import { chromeProgress, mixLook } from "./chrome"
+import { chromeProgress, mixLook, mixRing } from "./chrome"
 
 /** scootbg's defaults for a transition without parameters: 500 ms, ease-out. */
 export const DEFAULT_DURATION_MS = 500
@@ -313,10 +313,7 @@ export function transitionThemes(base: ComputedRef<Theme | null>): ComputedRef<{
     const rest = themed(p.rest)
     const bar = p.bar === p.rest ? rest : themed(p.bar)
     const clients = p.clients ? b : from
-    const ring = {
-      activeColor: mixOklab(from.comp.activeColor, b.comp.activeColor, p.ring),
-      inactiveColor: mixOklab(from.comp.inactiveColor, b.comp.inactiveColor, p.ring),
-    }
+    const ring = mixRing(from.comp, b.comp, p.ring)
     return { rest, bar, strip: { ...clients, comp: { ...b.comp, ...ring } } }
   })
 }

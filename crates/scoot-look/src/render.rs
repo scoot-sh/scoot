@@ -220,6 +220,9 @@ pub fn render_scoot(look: &ResolvedLook, inputs: &RenderInputs) -> Result<String
     if let Some(tint) = look.shape.ring_tint {
         appearance.insert("focus_ring_app_tint".to_string(), format!("{tint:?}"));
     }
+    if let Some(glow) = look.shape.ring_glow {
+        appearance.insert("focus_ring_glow".to_string(), format!("{glow:?}"));
+    }
     // An opted-out cursor (`RenderInputs::omit_cursor`) leaves no cursor
     // keys at all: the layer then carries no cursor and whatever the
     // compositor already has (its own config, its built-in fallback)

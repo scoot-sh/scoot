@@ -229,6 +229,10 @@ pub struct RawShape {
     /// plain focus color).
     #[serde(default, rename = "ring-tint")]
     pub ring_tint: Option<f64>,
+    /// The focused ring's glow, `0.0` (none) to `1.0`: a soft bloom of the
+    /// ring color around the focused window. Unset renders no key (no glow).
+    #[serde(default, rename = "ring-glow")]
+    pub ring_glow: Option<f64>,
 }
 
 /// The depth and motion tokens (`[effects]`): the shell apps' shadow, card
@@ -650,6 +654,11 @@ fn validate_shape(shape: &RawShape, errors: &mut Vec<GrammarError>) {
         && !(0.0..=1.0).contains(&tint)
     {
         errors.push(GrammarError::new("shape.ring-tint", "must be 0.0 to 1.0"));
+    }
+    if let Some(glow) = shape.ring_glow
+        && !(0.0..=1.0).contains(&glow)
+    {
+        errors.push(GrammarError::new("shape.ring-glow", "must be 0.0 to 1.0"));
     }
 }
 

@@ -32,6 +32,7 @@ pub const SCOOT_ALLOWLIST: &[&str] = &[
     "appearance.background_color",
     "appearance.corner_radius",
     "appearance.focus_ring_app_tint",
+    "appearance.focus_ring_glow",
     "appearance.cursor_size",
     "appearance.cursor_color",
     "appearance.cursor_theme",
@@ -499,7 +500,9 @@ pub fn value_kind(app: &str, key: &str) -> Option<ValueKind> {
             | "appearance.background_color"
             | "appearance.cursor_color" => Some(ValueKind::Color),
             "appearance.corner_radius" => Some(ValueKind::IntRange { min: 0, max: 64 }),
-            "appearance.focus_ring_app_tint" => Some(ValueKind::Unit),
+            "appearance.focus_ring_app_tint" | "appearance.focus_ring_glow" => {
+                Some(ValueKind::Unit)
+            }
             "appearance.cursor_size" => Some(ValueKind::IntRange { min: 4, max: 256 }),
             "appearance.cursor_theme" => Some(ValueKind::Identifier),
             "wallpaper.image" => Some(ValueKind::ImagePath),

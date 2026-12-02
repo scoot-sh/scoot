@@ -46,6 +46,7 @@ terminal = 0.86
 radius = 10
 ring-width = 2
 ring-inactive-width = 2
+ring-glow = 0.3
 
 [effects]
 shadow = "none"
@@ -99,7 +100,6 @@ radius = 12
 # lab.glass-blur = 24
 # lab.hairline = 0.06
 # lab.parallax = 0.15
-# lab.ring-glow = 0.3
 # lab.notify-card = "header"
 # lab.notify-origin = true
 # lab.launcher-hints = true

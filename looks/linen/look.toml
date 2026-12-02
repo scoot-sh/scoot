@@ -50,6 +50,7 @@ radius = 14
 ring-width = 2
 ring-inactive-width = 1
 ring-tint = 0.35
+ring-glow = 0.35
 
 [effects]
 shadow = "soft"
@@ -111,7 +112,6 @@ radius = 20
 # lab.window-shadow = "soft"
 # lab.transitions = true
 # lab.parallax = 0.15
-# lab.ring-glow = 0.35
 # lab.notify-card = "header"
 # lab.notify-origin = true
 # lab.color-emoji = true

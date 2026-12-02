@@ -57,8 +57,6 @@ export interface LabExt {
   "color-emoji"?: boolean
   /** Wallpaper scroll factor relative to the strip, 0..0.5. */
   parallax?: number
-  /** Inner-glow alpha of the focus ring, 0..0.6. */
-  "ring-glow"?: number
   /** Strip glyph in notification headers pointing at the sender's column. */
   "notify-origin"?: boolean
   /** The agent's cursor, ring and bar chip color. */
@@ -117,7 +115,6 @@ export const LAB_LEAVES: LabLeaf[] = [
   { key: "notify-direction", gap: "notify-tether", kind: "enum", options: ["wash", "deck", "tether"], help: "wash list (native), deck (native stack = \"deck\"), tether (column map, gap)" },
   { key: "color-emoji", gap: "color-emoji", kind: "bool", help: "color emoji in notification text" },
   { key: "parallax", gap: "wallpaper-parallax", kind: "float", min: 0, max: 0.5, step: 0.01, help: "wallpaper scroll / strip scroll" },
-  { key: "ring-glow", gap: "ring-glow", kind: "alpha", min: 0, max: 0.6, step: 0.02, help: "inner line of the focus ring" },
   { key: "notify-origin", gap: "notify-origin", kind: "bool", help: "column glyph in notification headers" },
   { key: "agent-color", gap: "agent-presence", kind: "color", help: "agent cursor, ring and chip" },
   { key: "launcher-style", gap: "spotlight-launcher", kind: "enum", options: ["native", "spotlight"], help: "spotlight = upper third, large field" },
@@ -134,9 +131,10 @@ export const LAB_LEAF_BY_KEY: ReadonlyMap<string, LabLeaf> = new Map(LAB_LEAVES.
  * module, placed in the look's bar.toml; `app-accents` is the shared app
  * color (scoot-look app_color.rs), on by default in the launcher
  * (`app-accent`) and the notifier (`card.app-accent`); `ui-weight` is the
- * look's `fonts.ui-weight` (import moves an old value there, toml.ts).
+ * look's `fonts.ui-weight` (import moves an old value there, toml.ts);
+ * `ring-glow` is `shape.ring-glow`, scoot's `focus_ring_glow`.
  */
-export const RETIRED_LAB_KEYS: ReadonlySet<string> = new Set(["minimap", "app-accents", "ui-weight"])
+export const RETIRED_LAB_KEYS: ReadonlySet<string> = new Set(["minimap", "app-accents", "ui-weight", "ring-glow"])
 
 /**
  * Lab tokens scoot now reads natively under a look key of its own: an old

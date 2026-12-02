@@ -68,6 +68,7 @@ use crate::compositor::test_support::{Harness, test_renderer};
 mod apply;
 mod columns;
 mod focus;
+mod glow;
 mod keys;
 mod outputs;
 mod pointer;
@@ -1008,7 +1009,10 @@ const FADE_FRAMES: u32 = 30;
 /// `State::appearance` directly (the per-frame work a fade has to pay at
 /// minimum: what a ring color change cost before the in-place recolor).
 /// Rounded rings (radius 12, the shipped looks' shape) at 1, 10 and 50
-/// windows, so the painted path, the one a recolor repaints, is measured.
+/// windows, so the painted path, the one a recolor repaints, is measured;
+/// each glow off and at 0.35 (the shipped looks' `focus_ring_glow`), where
+/// every fade frame also repaints the glow's eight tiles (in its scratch
+/// set; the direct-write recolor paints and caches a set per frame).
 ///
 /// ```text
 /// cargo test --release -p scoot --bin scoot chrome_fade_frame_cost -- --ignored --nocapture
@@ -1020,9 +1024,13 @@ fn chrome_fade_frame_cost() {
     use crate::compositor::decorations::Color;
 
     let renderer = test_renderer();
-    for windows in [1u64, 10, 50] {
+    for (windows, glow) in [1u64, 10, 50]
+        .into_iter()
+        .flat_map(|windows| [(windows, 0.0f32), (windows, 0.35)])
+    {
         let mut fixture = scene(windows);
         fixture.state.appearance.corner_radius = 12;
+        fixture.state.appearance.focus_ring_glow = glow;
         render_frames(&mut fixture, WARMUP);
         let mut steady = Vec::new();
         let mut recolor = Vec::new();
@@ -1048,6 +1056,7 @@ fn chrome_fade_frame_cost() {
                 active: Color::new(0.2, 0.33, 0.6, 1.0),
                 inactive: Color::new(0.11, 0.14, 0.2, 1.0),
                 tint: 0.0,
+                glow,
             };
             let paper = [
                 Color::new(0.08, 0.09, 0.08, 1.0),
@@ -1071,7 +1080,7 @@ fn chrome_fade_frame_cost() {
         }
         let median = |v: &[Duration]| v[v.len() / 2];
         println!(
-            "chrome fade [{renderer}], {windows} windows, radius 12: steady min/median {:?}/{:?}, \
+            "chrome fade [{renderer}], {windows} windows, radius 12, glow {glow}: steady min/median {:?}/{:?}, \
              ring recolor every frame {:?}/{:?}, fade frame {:?}/{:?} per frame \
              ({FADE_FRAMES} frames x {RUNS} runs, {CANVAS}x{CANVAS})",
             steady[0],

@@ -195,6 +195,19 @@ impl<S, A> Harness<S, A> {
         Self::build(appearance, Some(canvas), scale, test_renderer())
     }
 
+    /// The same on a `width` x `height` framebuffer (not square) at
+    /// `scale`: for a measurement that wants a real display's shape, 1080p.
+    pub(crate) fn headless_sized(
+        appearance: Appearance,
+        width: i32,
+        height: i32,
+        scale: f64,
+    ) -> Self {
+        let mut harness = Self::build(appearance, None, scale, test_renderer());
+        headless::init(&mut harness.state, width, height).expect("a headless backend");
+        harness
+    }
+
     fn build(
         appearance: Appearance,
         canvas: Option<i32>,

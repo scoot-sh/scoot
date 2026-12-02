@@ -6,7 +6,9 @@
 // [animation] on, columns slide on the compositor's own curve.
 import { computed, watch } from "vue"
 import { state, workspace } from "../state"
-import { scrollIntoView } from "./layout"
+import { clampRadius, clampRing, scrollIntoView } from "./layout"
+import { rgba } from "../tokens/color"
+import { tintedRing } from "../tokens/app-color"
 import { placeWindows, useStrip } from "./strip"
 import { cssEasing } from "./motion"
 import { useTheme } from "./theme"
@@ -33,6 +35,33 @@ const windows = computed(() => placeWindows(workspace.value, area.value, widths.
 // first column that is not focused, so focus and agent are told apart.
 const agentTarget = computed(() => windows.value.find((w) => !w.focused)?.key ?? null)
 
+// The focused ring's glow (shape.ring-glow, appearance.focus_ring_glow;
+// native: decorations/glow.rs): the window's rounded rect grown 1 px and
+// blurred 12 px in the focused ring's color at 0.55 x the strength, under
+// every window (drawn first) so it shows in the gaps and never over a
+// neighbor. An outer box-shadow paints nothing inside its own box, as the
+// compositor cuts the glow to the window. Keyed by window, so it snaps to
+// the newly focused window as the ring does rather than sliding there.
+const glow = computed(() => {
+  const th = t.value
+  const c = th.comp
+  const f = windows.value.find((w) => w.focused)
+  if (!f || c.ringGlow <= 0 || clampRing(c.ringWidth, th.desktop.layout.gap) <= 0) return null
+  const color = tintedRing(c.activeColor, f.model.app, c.ringTint)
+  return {
+    key: `glow-${f.key}`,
+    style: {
+      left: `${f.rect.x}px`,
+      top: `${f.rect.y}px`,
+      width: `${f.rect.w}px`,
+      height: `${f.rect.h}px`,
+      borderRadius: `${clampRadius(c.cornerRadius, f.rect.w, f.rect.h)}px`,
+      boxShadow: `0 0 12px 1px ${rgba(color, c.ringGlow * 0.55)}`,
+      transition: anim.value,
+    },
+  }
+})
+
 const anim = computed(() => {
   const a = t.value.desktop.animation
   if (!a.enabled || a.durationMs === 0) return "none"
@@ -43,6 +72,7 @@ const anim = computed(() => {
 
 <template>
   <div class="strip" data-surface="windows" :key="state.activeWorkspace">
+    <div v-if="glow" :key="glow.key" class="ring-glow" :style="glow.style" />
     <Window v-for="w in windows" :key="w.key" :rect="w.rect" :model="w.model" :focused="w.focused" :agent="state.surfaces.agent && w.key === agentTarget" :transition="anim" />
   </div>
 </template>
@@ -51,5 +81,9 @@ const anim = computed(() => {
 .strip {
   position: absolute;
   inset: 0;
+}
+.ring-glow {
+  position: absolute;
+  pointer-events: none;
 }
 </style>

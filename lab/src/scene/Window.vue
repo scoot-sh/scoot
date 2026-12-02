@@ -43,8 +43,8 @@ const frame = computed(() => {
   const shadows: string[] = []
   const gradient = props.focused && th.fx("gradient-ring") && th.lab["ring-gradient"]
   if (ring.value.width > 0 && !gradient) shadows.push(`0 0 0 ${ring.value.width}px ${ring.value.color}`)
-  // gap:ring-glow: a soft bloom of the ring color around the focused window.
-  if (glow.value) shadows.push(`0 0 12px 1px ${rgba(ring.value.color, glow.value * 0.55)}`)
+  // The focused ring's glow (focus_ring_glow) is drawn by Strip.vue, under
+  // every window, as the compositor draws it.
   // gap:agent-presence: the window an agent acts on wears the agent color.
   if (agentColor.value) shadows.push(`0 0 0 2px ${agentColor.value}`, `0 0 16px 2px ${rgba(agentColor.value, 0.35)}`)
   const ws = th.fx("window-shadow") ? th.lab["window-shadow"] : undefined
@@ -62,10 +62,6 @@ const frame = computed(() => {
   }
 })
 
-const glow = computed(() => {
-  const th = t.value
-  return props.focused && th.fx("ring-glow") && ring.value.width > 0 ? (th.lab["ring-glow"] ?? 0) : 0
-})
 const agentColor = computed(() => {
   const th = t.value
   return props.agent && th.fx("agent-presence") ? (th.lab["agent-color"] ?? null) : null
@@ -159,7 +155,6 @@ const client = computed(() => {
       <div v-if="glass" class="glass" :style="glass" />
       <component :is="client" :kind="model.kind" :focused="focused" :w="rect.w" :h="rect.h" :title="model.title" />
       <div v-if="dim" class="dim" :style="{ background: `rgb(0 0 0 / ${dim})` }" />
-      <div v-if="glow" class="glow" :style="{ boxShadow: `inset 0 0 0 1px ${rgba(ring.color, glow)}`, borderRadius: 'inherit' }" />
     </div>
     <template v-if="agentColor">
       <div class="agent-tag" :style="{ background: agentColor, color: '#fff' }">Agent</div>
@@ -189,11 +184,6 @@ const client = computed(() => {
 }
 .glass {
   position: absolute;
-  pointer-events: none;
-}
-.glow {
-  position: absolute;
-  inset: 0;
   pointer-events: none;
 }
 .agent-tag {

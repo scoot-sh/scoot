@@ -449,7 +449,7 @@ JSON](#exit-codes-and-json).
 
 | Change | When it shows |
 |---|---|
-| Compositor ring colors | Live, on apply; they cross-fade with the wallpaper (below) |
+| Compositor ring colors and glow | Live, on apply; they cross-fade with the wallpaper (below) |
 | Compositor background, ring width, corners, cursor | Live, on apply |
 | Bar colors | Live, on apply; they cross-fade with the wallpaper (below) |
 | Bar radius, opacity, fonts | Live, on apply |
@@ -1182,7 +1182,8 @@ is not a way to drop only the transition.
 
 On `scoot look apply`, `scoot msg look-apply` and the `scoot look auto`
 day/night switch, the focus ring colors (active, inactive and the app
-tint) and the bar's colors fade from the old look to the new one over the
+tint), the focused ring's glow and the bar's colors fade from the old look
+to the new one over the
 new look's wallpaper transition: the same duration and the same curve.
 Any animated kind fades the chrome, `wipe` and `grow` included. The
 colors mix in OKLab. A text or ring color that turns from light to dark
@@ -1197,7 +1198,8 @@ where it would vanish.
 - A reload of your own config (`scoot msg reload`) changes colors at once.
   If it picks up a different look, the focus ring fades but the bar
   changes at once: only `scoot look apply` hands the fade to the bar.
-- Only colors fade. Ring width, corners, the compositor background, the
+- Only colors and the glow's strength fade: a look without a glow fades
+  it out, one with a glow fades it in. Ring width, corners, the compositor background, the
   cursor, bar radius, opacity and fonts, and open bar popups change at
   once.
 - After the fade nothing keeps running: no timer and no extra frames.
