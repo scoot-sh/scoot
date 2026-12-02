@@ -31,7 +31,12 @@ rec {
 
   # The compositor's C dependencies exist only on Linux; the core, the IPC
   # crate and the `scoot msg` client build anywhere.
-  compositorDeps = lib.optionals isLinux (import ../vm/compositor-deps.nix pkgs);
+  # Plus libpam for scootlock's password check (`-lpam` at link time, its
+  # modules for the PAM tests): not in vm/compositor-deps.nix, which is the
+  # compositor's own list and the VM's closure.
+  compositorDeps = lib.optionals isLinux (
+    import ../vm/compositor-deps.nix pkgs ++ [ pkgs.linux-pam ]
+  );
 
   # What scripts/smoke-test.sh drives: `foot` as the client (without it the
   # script cannot run at all), `jq` for IPC replies, ImageMagick to sample

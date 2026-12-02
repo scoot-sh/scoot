@@ -1,0 +1,421 @@
+//! The locker: connect, lock first, then everything slow, then one poll
+//! loop until the password is accepted.
+//!
+//! ## Order matters
+//!
+//! The account is looked up and the auth thread started before anything
+//! touches the compositor: without them the lock could never be undone, so
+//! failing there refuses to lock rather than stranding the session. Then
+//! the lock request goes out (with a lock surface per known output) and is
+//! flushed **before** the look, the font or any picture is read: the
+//! screen is covered by the compositor's own opaque lock backdrop from that
+//! moment, whatever the rest costs.
+//!
+//! ## The loop
+//!
+//! One `poll` over the Wayland socket, the auth thread's eventfd, the
+//! timerfd and (only while a key is held) the key-repeat timerfd, with no
+//! timeout. The timerfd is armed for the earliest of the next minute (the
+//! clock) and the policy's own deadline (the progress line, the lockout
+//! countdown), and re-armed only when that changes. At idle, with no key
+//! held and no check running, the locker wakes once a minute.
+//!
+//! ## Exiting
+//!
+//! Only `App::unlock` sets exit 0, after `unlock_and_destroy`. Every other
+//! way out (the compositor gone, the auth thread gone, the lock refused or
+//! ended) exits non-zero without unlocking: the compositor keeps the
+//! session locked (scoot paints it red and accepts a new locker).
+
+mod app;
+mod dispatch;
+mod output;
+mod timer;
+
+pub use app::exit;
+
+use std::ffi::CString;
+use std::path::PathBuf;
+use std::time::Instant;
+
+use rustix::event::{PollFd, PollFlags};
+use scoot_rt::print::warn;
+use scootui::entry::PasswordEntry;
+use wayland_client::globals::registry_queue_init;
+use wayland_client::{Connection, EventQueue};
+
+use crate::auth::Authenticator;
+use crate::auth::policy::Policy;
+use crate::auth::worker::{MAX_SECRET_BYTES, Worker};
+use crate::clock::{self, ClockText};
+use crate::input::{self, Input};
+use crate::sys::mem::SecretBuf;
+use crate::sys::passwd;
+use crate::{backdrop, look};
+use app::{App, Phase, Ui};
+use timer::{ClockTimer, Timer};
+
+/// What the command line chose.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Options {
+    /// `--font PATH`: the text's font file, over the look's.
+    pub font: Option<PathBuf>,
+}
+
+/// Lock, authenticate through `make_auth(login)`, unlock. Returns the
+/// process's exit code ([`exit`]).
+pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) -> A) -> i32 {
+    // 0. No core dump and no ptrace from other same-uid processes, before
+    // anything reads a key: libpam's PAM_AUTHTOK copy, the conversation's
+    // malloc'd reply and the Wayland receive buffer are ordinary heap.
+    harden();
+    // 1. What unlocking needs, before anything is locked.
+    let uid = rustix::process::getuid().as_raw();
+    let account = match passwd::lookup(uid) {
+        Ok(account) => account,
+        Err(error) => {
+            warn(format_args!(
+                "scootlock: {error}; not locking (the password could not be checked)"
+            ));
+            return exit::ERROR;
+        }
+    };
+    let field = match SecretBuf::new(MAX_SECRET_BYTES) {
+        Ok(field) => field,
+        Err(error) => {
+            warn(format_args!(
+                "scootlock: no memory for the password field: {error}"
+            ));
+            return exit::ERROR;
+        }
+    };
+    if !field.mlocked() {
+        warn(format_args!(
+            "scootlock: cannot lock the password field into memory (RLIMIT_MEMLOCK); \
+             it may be swapped out"
+        ));
+    }
+    let name = account
+        .gecos
+        .clone()
+        .unwrap_or_else(|| account.login.to_string_lossy().into_owned());
+    let worker = match Worker::spawn(make_auth(account.login.clone())) {
+        Ok(worker) => worker,
+        Err(error) => {
+            warn(format_args!(
+                "scootlock: cannot start the auth thread: {error}"
+            ));
+            return exit::ERROR;
+        }
+    };
+
+    if !worker.secret_mlocked() {
+        warn(format_args!(
+            "scootlock: cannot lock the auth thread's password copy into memory \
+             (RLIMIT_MEMLOCK); it may be swapped out"
+        ));
+    }
+
+    // 2. The compositor, and the lock, first.
+    let conn = match Connection::connect_to_env() {
+        Ok(conn) => conn,
+        Err(error) => {
+            warn(format_args!("scootlock: no Wayland compositor: {error}"));
+            return exit::ERROR;
+        }
+    };
+    let (globals, mut queue) = match registry_queue_init::<App>(&conn) {
+        Ok(pair) => pair,
+        Err(error) => {
+            warn(format_args!("scootlock: the compositor's globals: {error}"));
+            return exit::ERROR;
+        }
+    };
+    let mut app = App {
+        qh: queue.handle(),
+        compositor: None,
+        shm: None,
+        manager: None,
+        seat: None,
+        keyboard: None,
+        lock: None,
+        phase: Phase::Requested,
+        outputs: Vec::new(),
+        focus: None,
+        entry: PasswordEntry::new(field.leak()),
+        submitted_chars: 0,
+        notes: crate::auth::AttemptNotes::default(),
+        last_key: None,
+        input: Input::new(input::session_locale()),
+        policy: Policy::new(),
+        worker,
+        ui: Ui {
+            look: look::Look::default(),
+            text: None,
+            clock: ClockText::default(),
+            tz: scoot_rt::tz::tzif::Tz::utc(),
+            name,
+            message: None,
+            backdrops: None,
+        },
+        exit: None,
+    };
+    globals.contents().with_list(|list| {
+        for global in list {
+            dispatch::bind_global(
+                &mut app,
+                globals.registry(),
+                global.name,
+                &global.interface,
+                global.version,
+            );
+        }
+    });
+    let Some(manager) = app.manager.clone() else {
+        warn(format_args!(
+            "scootlock: the compositor does not offer ext-session-lock-v1; not locking"
+        ));
+        return exit::ERROR;
+    };
+    if app.compositor.is_none() || app.shm.is_none() {
+        warn(format_args!(
+            "scootlock: the compositor offers no wl_compositor or wl_shm; not locking"
+        ));
+        return exit::ERROR;
+    }
+    app.lock = Some(app::ExtSessionLock {
+        proxy: manager.lock(&app.qh, ()),
+    });
+    app.cover_all();
+    if let Err(error) = conn.flush() {
+        warn(format_args!("scootlock: the lock request: {error}"));
+        return exit::ERROR;
+    }
+
+    // 3. Everything slow, behind the compositor's blank.
+    load_ui(&mut app, options);
+    let timer = match Timer::new() {
+        Ok(timer) => timer,
+        Err(error) => {
+            // Locked already: stopping now leaves the session locked.
+            warn(format_args!("scootlock: no timer: {error}"));
+            return exit::ERROR;
+        }
+    };
+    let clock_timer = match ClockTimer::new() {
+        Ok(timer) => timer,
+        Err(error) => {
+            warn(format_args!("scootlock: no clock timer: {error}"));
+            return exit::ERROR;
+        }
+    };
+    drive(&conn, &mut queue, &mut app, timer, clock_timer)
+}
+
+/// Make the process undumpable (`PR_SET_DUMPABLE` 0: no core file, no
+/// `ptrace` attach or `/proc/PID/mem` read by other same-uid processes)
+/// and its core limit 0. Failures are said once and tolerated: they
+/// weaken hygiene, never the lock.
+pub fn harden() {
+    if let Err(error) =
+        rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)
+    {
+        warn(format_args!(
+            "scootlock: cannot make the process undumpable: {error}"
+        ));
+    }
+    let none = rustix::process::Rlimit {
+        current: Some(0),
+        maximum: Some(0),
+    };
+    if let Err(error) = rustix::process::setrlimit(rustix::process::Resource::Core, none) {
+        warn(format_args!(
+            "scootlock: cannot turn core dumps off: {error}"
+        ));
+    }
+}
+
+/// The look, the font, the zone and the backdrop directory.
+fn load_ui(app: &mut App, options: &Options) {
+    let (look, notes) = look::load(None);
+    for note in notes {
+        warn(format_args!("scootlock: look: {note}"));
+    }
+    let spec = scootui::font::Spec {
+        given: options.font.as_deref(),
+        file: look.font_file.as_deref(),
+        family: &look.font_family,
+        fallbacks: &[],
+        // The weights the card draws besides the body's regular: medium
+        // (500) and bold (700).
+        weights: &[crate::view::MEDIUM, scootui::text::face::BOLD],
+        ..scootui::font::Spec::default()
+    };
+    app.ui.text = match scootui::font::text_with(&spec) {
+        Ok((text, note)) => {
+            if let Some(note) = note {
+                warn(format_args!("scootlock: font: {note}"));
+            }
+            Some(text)
+        }
+        Err(error) => {
+            warn(format_args!(
+                "scootlock: no font ({error}); the lock screen draws without text"
+            ));
+            None
+        }
+    };
+    app.ui.look = look;
+    let zone = scoot_rt::tz::zone::load(&scoot_rt::tz::zone::Spec::from_env());
+    app.ui.tz = zone.tz;
+    app.ui.backdrops = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .and_then(|dir| {
+            backdrop::lockscreen_dir(&dir, std::env::var_os("WAYLAND_DISPLAY").as_deref())
+        });
+    app.ui.clock.set_cycle(clock::HourCycle::from_env());
+    let (now_s, _) = wall_now();
+    let tz = &app.ui.tz;
+    app.ui.clock.update(now_s, tz);
+}
+
+/// The wall clock: Unix seconds and milliseconds.
+fn wall_now() -> (i64, u64) {
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    (
+        i64::try_from(since.as_secs()).unwrap_or(i64::MAX),
+        u64::try_from(since.as_millis()).unwrap_or(u64::MAX),
+    )
+}
+
+/// The poll loop (see the module docs).
+fn drive(
+    conn: &Connection,
+    queue: &mut EventQueue<App>,
+    app: &mut App,
+    mut timer: Timer,
+    mut clock_timer: ClockTimer,
+) -> i32 {
+    loop {
+        if queue.dispatch_pending(app).is_err() {
+            return gone(app);
+        }
+        if let Some(code) = app.exit {
+            return finish(conn, queue, app, code);
+        }
+        app.present_all();
+        let mut wants_write = false;
+        if scootui::wayland::flush(conn, &mut wants_write).is_err() {
+            return gone(app);
+        }
+        let now = Instant::now();
+        let (now_s, _) = wall_now();
+        clock_timer.arm(clock::next_minute(now_s));
+        let deadline = match (app.policy.next_deadline(now), app.idle_clear_deadline()) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        timer.arm(deadline, now);
+        let Some(guard) = queue.prepare_read() else {
+            continue;
+        };
+        let (wayland_ready, worker_ready, timer_ready, clock_ready, repeat_ready) = {
+            let wayland = guard.connection_fd();
+            let worker = app.worker.wake_fd();
+            let repeat = app.input.repeat_fd();
+            let mut wayland_flags = PollFlags::IN;
+            if wants_write {
+                wayland_flags |= PollFlags::OUT;
+            }
+            // With no key held the fourth slot is a placeholder asking for
+            // nothing: the array stays fixed-size (no allocation).
+            let repeat_flags = if repeat.is_some() {
+                PollFlags::IN
+            } else {
+                PollFlags::empty()
+            };
+            let repeat_fd = repeat.unwrap_or(wayland);
+            let mut fds = [
+                PollFd::new(&wayland, wayland_flags),
+                PollFd::new(&worker, PollFlags::IN),
+                PollFd::new(&timer, PollFlags::IN),
+                PollFd::new(&clock_timer, PollFlags::IN),
+                PollFd::new(&repeat_fd, repeat_flags),
+            ];
+            match rustix::event::poll(&mut fds, None) {
+                Ok(_) => {}
+                Err(rustix::io::Errno::INTR) => {}
+                Err(error) => {
+                    warn(format_args!("scootlock: poll: {error}"));
+                    return gone(app);
+                }
+            }
+            (
+                fds[0].revents(),
+                !fds[1].revents().is_empty(),
+                !fds[2].revents().is_empty(),
+                !fds[3].revents().is_empty(),
+                repeat.is_some() && !fds[4].revents().is_empty(),
+            )
+        };
+        if scootui::wayland::connection_gone(&guard, wayland_ready) {
+            return gone(app);
+        }
+        if scootui::wayland::read_after_poll(guard, wayland_ready).is_err() {
+            return gone(app);
+        }
+        if worker_ready {
+            app.worker_ready();
+        }
+        if timer_ready {
+            timer.drain();
+            let now = Instant::now();
+            app.policy.tick(now);
+            app.clear_if_idle(now);
+            app.dirty_card();
+        }
+        if clock_ready {
+            // An expiry or a clock jump (ECANCELED): recompute either way.
+            clock_timer.drain();
+            let (now_s, _) = wall_now();
+            if app.ui.clock.update(now_s, &app.ui.tz) {
+                app.dirty_clock();
+            }
+        }
+        if repeat_ready {
+            app.key_repeat();
+        }
+    }
+}
+
+/// The compositor connection failed. Nothing to unlock with: exit
+/// non-zero (the compositor, if it lives, keeps the session locked).
+fn gone(app: &mut App) -> i32 {
+    // Never 0 from here, even after `unlock_and_destroy` was queued: only
+    // `finish`'s flush and roundtrip prove the compositor took it.
+    let _ = app;
+    warn(format_args!("scootlock: lost the compositor connection"));
+    exit::ERROR
+}
+
+/// Leave: make sure an unlock reached the compositor before the process
+/// (and its connection) goes.
+fn finish(conn: &Connection, queue: &mut EventQueue<App>, app: &mut App, code: i32) -> i32 {
+    if code == exit::UNLOCKED {
+        // A roundtrip: the compositor has processed `unlock_and_destroy`
+        // when it answers. If it cannot answer, the session may still be
+        // locked, which is the safe side; say so.
+        if conn.flush().is_err() || queue.roundtrip(app).is_err() {
+            warn(format_args!(
+                "scootlock: could not confirm the unlock with the compositor"
+            ));
+            return exit::ERROR;
+        }
+    } else {
+        let _ = conn.flush();
+    }
+    code
+}

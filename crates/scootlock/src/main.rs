@@ -1,0 +1,28 @@
+//! `scootlock`: the command line over the library. The authenticator is
+//! always PAM ([`scootlock::run`]); nothing here can choose another.
+
+#![forbid(unsafe_code)]
+
+use scoot_rt::print::{print, warn};
+use scootlock::cli::{self, Command};
+use scootlock::{Options, exit};
+
+fn main() {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    let code = match cli::parse(&argv) {
+        Ok(Command::Help) => match print(cli::HELP) {
+            Ok(()) => 0,
+            Err(_) => exit::ERROR,
+        },
+        Ok(Command::Version) => match print(&format!("scootlock {}\n", scoot_version::VERSION)) {
+            Ok(()) => 0,
+            Err(_) => exit::ERROR,
+        },
+        Ok(Command::Lock { font }) => scootlock::run(&Options { font }),
+        Err(error) => {
+            warn(format_args!("scootlock: {error}"));
+            exit::USAGE
+        }
+    };
+    std::process::exit(code);
+}

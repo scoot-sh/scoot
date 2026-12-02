@@ -1,0 +1,64 @@
+[package]
+name = "scootlock"
+description = "Screen locker for Wayland compositors: an ext-session-lock-v1 client that covers every output, checks the password through PAM and fails closed"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# Linux only, like scootbar, scootnotify, scootlaunch and scootui: it speaks
+# Wayland and PAM, and never runs on a Mac (the macOS CI job leaves it out
+# with the other Linux-only crates).
+#
+# Two C libraries past std's: libxkbcommon (the seat keyboard, through
+# scootui, as scootlaunch links it) and libpam (the password check, through
+# the hand-written bindings in `src/sys/pam.rs`; see that module for why no
+# PAM crate). Both are in the Nix package's `buildInputs`.
+
+[dependencies]
+# Panic-free printing behind the binary's own name.
+scoot-rt.workspace = true
+# The version label `--version` prints.
+scoot-version.workspace = true
+# The look layer's allowlist, value grammar and state-dir rule.
+scoot-look.workspace = true
+# The password entry (masked, into a caller-supplied never-resized buffer,
+# no copy, no paste, no IME), the canvas and text, the buffer pool and the
+# seat keyboard (keymap, modifiers, Caps Lock, repeat, Compose). No `icons`,
+# no `widgets`, no `control`: a locker draws text and shapes only.
+scootui = { path = "../scootui", default-features = false, features = ["entry", "surfaces", "keyboard"] }
+# The keyboard's layout names, for the layout line (the seat in scootui
+# compiles its own copy of the keymap and does not expose them): the same
+# version scootui links, so no new package enters the tree.
+xkbcommon = { version = "0.9", default-features = false }
+# The backdrop picture scootbg writes: the same version scootui decodes
+# icons with (same lock entry), so no new package enters the tree.
+png = "0.18"
+# Fallible zeroed allocations for the scene buffers and the decoded
+# picture (a huge output must be an error, not an abort): already in the
+# tree under scootui.
+scootbg-mem.workspace = true
+# The look fragment: the same version every app pins.
+toml = "1"
+# Raw syscalls (poll, timerfd, eventfd, the locked secret page), no `libc`
+# crate: the same `rustix` the Wayland crates pull in.
+rustix = { version = "1", default-features = false, features = ["std", "event", "fs", "mm", "param", "process", "time"] }
+# The lock's Wayland objects: plain crates on the pure-Rust backend, as the
+# other apps bind them, so nothing links libwayland. `staging` carries
+# `ext-session-lock-v1`.
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+
+[dev-dependencies]
+# The headless-compositor harness the integration tests drive the locker
+# through: the same crate, with test support on. Never in the shipped binary.
+scootui = { path = "../scootui", features = ["entry", "surfaces", "keyboard", "test-support"] }
+serde_json.workspace = true
+base64.workspace = true
+
+[lints.rust]
+# The only `unsafe` is in `src/sys/`: the PAM bindings, `getpwuid_r` and
+# the locked secret page. Each of those modules carries its own scoped
+# `allow` with the invariants; everything else is safe Rust.
+unsafe_code = "deny"
