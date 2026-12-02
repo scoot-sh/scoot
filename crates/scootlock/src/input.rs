@@ -162,7 +162,7 @@ impl Input {
     pub fn on_event(
         &mut self,
         event: wl_keyboard::Event,
-        entry: &mut PasswordEntry<'_>,
+        entry: &mut PasswordEntry<&mut [u8]>,
         accepts_typing: bool,
     ) -> KeyAction {
         use wl_keyboard::Event as Kb;
@@ -236,7 +236,11 @@ impl Input {
     }
 
     /// The repeat timer fired: repeat the held key (Backspace held).
-    pub fn on_repeat(&mut self, entry: &mut PasswordEntry<'_>, accepts_typing: bool) -> KeyAction {
+    pub fn on_repeat(
+        &mut self,
+        entry: &mut PasswordEntry<&mut [u8]>,
+        accepts_typing: bool,
+    ) -> KeyAction {
         let action = match self.seat.tick(&mut self.text) {
             Some((_, out)) => self.apply(out, entry, accepts_typing),
             None => KeyAction::Ignored,
@@ -258,7 +262,7 @@ impl Input {
     fn apply(
         &mut self,
         out: KeyOutput,
-        entry: &mut PasswordEntry<'_>,
+        entry: &mut PasswordEntry<&mut [u8]>,
         accepts_typing: bool,
     ) -> KeyAction {
         let text = self
@@ -292,7 +296,7 @@ pub fn apply_key(
     repeat: bool,
     ctrl: bool,
     text: &str,
-    entry: &mut PasswordEntry<'_>,
+    entry: &mut PasswordEntry<&mut [u8]>,
     accepts_typing: bool,
 ) -> KeyAction {
     match keysym {

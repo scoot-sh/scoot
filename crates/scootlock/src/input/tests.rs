@@ -13,25 +13,32 @@ const BACKSPACE: u32 = 0xff08;
 #[test]
 fn enter_submits_and_escape_clears() {
     let mut buf = [0u8; 32];
-    let mut entry = PasswordEntry::new(&mut buf);
+    let mut entry = PasswordEntry::new(&mut buf[..]);
     entry.insert_text("abc");
     assert_eq!(
         apply_key(RETURN, false, false, "\r", &mut entry, true),
         KeyAction::Submit
     );
-    assert_eq!(entry.len(), 3, "Enter itself does not touch the field");
+    assert_eq!(
+        entry.secret_bytes(),
+        b"abc",
+        "Enter itself does not touch the field"
+    );
     assert_eq!(
         apply_key(ESCAPE, false, false, "", &mut entry, true),
         KeyAction::Cancel
     );
     assert!(entry.is_empty());
-    assert!(entry.backing_bytes().iter().all(|&b| b == 0));
+    // Forgotten, not dropped: the entry's own drop would wipe the buffer
+    // and hide whether clearing did.
+    std::mem::forget(entry);
+    assert!(buf.iter().all(|&b| b == 0));
 }
 
 #[test]
 fn ctrl_u_clears_and_wipes() {
     let mut buf = [0u8; 32];
-    let mut entry = PasswordEntry::new(&mut buf);
+    let mut entry = PasswordEntry::new(&mut buf[..]);
     entry.insert_text("secret");
     entry.move_left();
     assert_eq!(
@@ -39,13 +46,16 @@ fn ctrl_u_clears_and_wipes() {
         KeyAction::Cancel
     );
     assert!(entry.is_empty());
-    assert!(entry.backing_bytes().iter().all(|&b| b == 0));
+    // Forgotten, not dropped: the entry's own drop would wipe the buffer
+    // and hide whether clearing did.
+    std::mem::forget(entry);
+    assert!(buf.iter().all(|&b| b == 0));
 }
 
 #[test]
 fn typing_edits_and_control_keys_do_not_type() {
     let mut buf = [0u8; 32];
-    let mut entry = PasswordEntry::new(&mut buf);
+    let mut entry = PasswordEntry::new(&mut buf[..]);
     assert_eq!(
         apply_key(u32::from(b'a'), false, false, "a", &mut entry, true),
         KeyAction::Edited
@@ -80,7 +90,7 @@ fn typing_edits_and_control_keys_do_not_type() {
 #[test]
 fn nothing_types_while_typing_is_refused_but_enter_still_reports() {
     let mut buf = [0u8; 32];
-    let mut entry = PasswordEntry::new(&mut buf);
+    let mut entry = PasswordEntry::new(&mut buf[..]);
     assert_eq!(
         apply_key(u32::from(b'a'), false, false, "a", &mut entry, false),
         KeyAction::Ignored
@@ -95,7 +105,7 @@ fn nothing_types_while_typing_is_refused_but_enter_still_reports() {
 #[test]
 fn a_held_enter_or_escape_does_not_repeat() {
     let mut buf = [0u8; 8];
-    let mut entry = PasswordEntry::new(&mut buf);
+    let mut entry = PasswordEntry::new(&mut buf[..]);
     assert_eq!(
         apply_key(RETURN, true, false, "\r", &mut entry, true),
         KeyAction::Ignored
@@ -145,7 +155,7 @@ fn key(code: u32, pressed: bool) -> Event {
 fn a_real_keymap_types_shows_its_layouts_and_wipes_the_key_buffer() {
     let mut input = Input::new("C".into());
     let mut buf = [0u8; 64];
-    let mut entry = PasswordEntry::new(&mut buf);
+    let mut entry = PasswordEntry::new(&mut buf[..]);
     let text = us_de();
     let size = text.len() as u32 + 1;
     input.on_event(
@@ -159,7 +169,7 @@ fn a_real_keymap_types_shows_its_layouts_and_wipes_the_key_buffer() {
     );
     assert_eq!(input.layout_name(), Some("English (US)"));
     // Focus, then `a` (evdev 30).
-    let surface_less_enter = |input: &mut Input, entry: &mut PasswordEntry<'_>| {
+    let surface_less_enter = |input: &mut Input, entry: &mut PasswordEntry<&mut [u8]>| {
         input.seat.enter();
         let _ = entry;
     };
@@ -228,7 +238,7 @@ fn a_real_keymap_types_shows_its_layouts_and_wipes_the_key_buffer() {
 fn a_single_layout_shows_no_chip() {
     let mut input = Input::new("C".into());
     let mut buf = [0u8; 8];
-    let mut entry = PasswordEntry::new(&mut buf);
+    let mut entry = PasswordEntry::new(&mut buf[..]);
     let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
     let keymap =
         xkb::Keymap::new_from_names(&context, "evdev", "pc105", "us", "", None, 0).unwrap();
@@ -249,7 +259,7 @@ fn a_single_layout_shows_no_chip() {
 fn a_garbage_keymap_keeps_the_seat_usable() {
     let mut input = Input::new("C".into());
     let mut buf = [0u8; 8];
-    let mut entry = PasswordEntry::new(&mut buf);
+    let mut entry = PasswordEntry::new(&mut buf[..]);
     input.on_event(
         Event::Keymap {
             format: WEnum::Value(KeymapFormat::XkbV1),

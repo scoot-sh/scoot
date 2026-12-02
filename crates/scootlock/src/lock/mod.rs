@@ -246,10 +246,10 @@ fn load_ui(app: &mut App, options: &Options) {
         file: look.font_file.as_deref(),
         family: &look.font_family,
         fallbacks: &[],
-        // 600 draws Bold and 500 Medium until the static weights ship
-        // (the spec's `gap:font-weights`).
-        bold: true,
-        medium: true,
+        // The weights the card draws besides the body's regular: medium
+        // (500) and bold (700).
+        weights: &[crate::view::MEDIUM, scootui::text::face::BOLD],
+        ..scootui::font::Spec::default()
     };
     app.ui.text = match scootui::font::text_with(&spec) {
         Ok((text, note)) => {

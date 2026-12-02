@@ -41,7 +41,7 @@ fn every_state_says_the_specs_line() {
         caps_lock: true,
         ..content(UiState::Idle)
     };
-    assert_eq!(message(&caps), ("Caps Lock is on".into(), Face::Medium));
+    assert_eq!(message(&caps), ("Caps Lock is on".into(), MEDIUM_FACE));
     assert_eq!(message(&content(UiState::Typing)).0, "");
     assert_eq!(
         message(&CardContent {
@@ -445,15 +445,15 @@ fn wrapping_breaks_at_spaces_then_inside_long_words() {
     let text = test_text();
     let em = 14.0;
     let room = text.advance(' ', em) * 10.0;
-    assert_eq!(wrap_point(&text, "short", em, Face::Regular, room), None);
-    let (end, next) = wrap_point(&text, "aaaa bbbb cccc", em, Face::Regular, room).unwrap();
+    assert_eq!(wrap_point(&text, "short", em, Face::BODY, room), None);
+    let (end, next) = wrap_point(&text, "aaaa bbbb cccc", em, Face::BODY, room).unwrap();
     assert_eq!((end, next), (9, 10));
-    let (end, next) = wrap_point(&text, &"x".repeat(40), em, Face::Regular, room).unwrap();
+    let (end, next) = wrap_point(&text, &"x".repeat(40), em, Face::BODY, room).unwrap();
     assert_eq!(end, next);
     assert!(end > 0 && end < 40);
     // A combining mark stays with its base.
     let accented = "e\u{0301}".repeat(30);
-    let (end, _) = wrap_point(&text, &accented, em, Face::Regular, room).unwrap();
+    let (end, _) = wrap_point(&text, &accented, em, Face::BODY, room).unwrap();
     assert!(accented.is_char_boundary(end));
     assert_ne!(accented[end..].chars().next(), Some('\u{0301}'));
 }

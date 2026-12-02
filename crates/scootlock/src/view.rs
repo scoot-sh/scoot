@@ -31,6 +31,12 @@ use crate::look::Look;
 mod tests;
 
 /// The field's fill alpha (`FROSTED.tint`), and at rest 40 % of it.
+/// Medium: the date, the message row's warnings and Caps Lock. The font
+/// loads a face for it ([`crate::lock`]); a family without one draws the
+/// nearest.
+pub(crate) const MEDIUM: u16 = 500;
+const MEDIUM_FACE: Face = Face::weight(MEDIUM);
+
 const FIELD_ALPHA: f32 = 204.0 / 255.0;
 const REST_ALPHA: f32 = FIELD_ALPHA * 0.4;
 /// The hairline and the avatar ring: `foreground` at 26/255.
@@ -408,7 +414,7 @@ pub fn paint_clock(
             text,
             layout.date,
             date,
-            Face::Bold,
+            Face::BOLD,
             tracking,
             inks.kicker,
         );
@@ -418,7 +424,7 @@ pub fn paint_clock(
             text,
             layout.date,
             clock.date(),
-            Face::Medium,
+            MEDIUM_FACE,
             0.0,
             look.foreground,
         );
@@ -438,15 +444,7 @@ fn paint_time(
         return;
     }
     let Some((hours, minutes)) = time.split_once(':') else {
-        draw_line(
-            canvas,
-            text,
-            line,
-            time,
-            Face::Regular,
-            0.0,
-            look.foreground,
-        );
+        draw_line(canvas, text, line, time, Face::BODY, 0.0, look.foreground);
         return;
     };
     let run = Run::new(line.em).with_digits(Digits::Tabular);
@@ -619,7 +617,7 @@ pub fn paint_card(
             text,
             card.name,
             content.name,
-            Face::Bold,
+            Face::BOLD,
             0.0,
             look.foreground,
         );
@@ -664,7 +662,7 @@ fn paint_avatar(
         text,
         line,
         initials,
-        Face::Bold,
+        Face::BOLD,
         0.0,
         look.accent_fg,
     );
@@ -860,15 +858,7 @@ fn paint_field(
         if let Some(text) = text.as_mut()
             && !checking
         {
-            draw_line(
-                canvas,
-                text,
-                line,
-                placeholder,
-                Face::Regular,
-                0.0,
-                look.dim,
-            );
+            draw_line(canvas, text, line, placeholder, Face::BODY, 0.0, look.dim);
             if line.align == Align::Center {
                 let w = text.measure(None, placeholder, card.text_em);
                 caret_x = start_x(line, w).saturating_sub(card.caret_gap);
@@ -922,7 +912,7 @@ fn paint_trailing(
                 em: card.text_em,
                 align: Align::Center,
             };
-            draw_line(canvas, text, line, "!", Face::Bold, 0.0, look.urgent);
+            draw_line(canvas, text, line, "!", Face::BOLD, 0.0, look.urgent);
         }
         end = end.saturating_sub(card.glyph + card.glyph_gap);
     }
@@ -934,7 +924,7 @@ fn paint_trailing(
         let mut upper = [0u8; 16];
         let chip = ascii_upper(layout, &mut upper);
         let tracking = card.chip_em * 0.06;
-        let w = text.measure_face(None, chip, card.chip_em, Face::Bold) as f32
+        let w = text.measure_face(None, chip, card.chip_em, Face::BOLD) as f32
             + Text::tracking_extra(chip, tracking);
         let w = w.max(0.0).round() as u32;
         let line = Line {
@@ -942,7 +932,7 @@ fn paint_trailing(
             em: card.chip_em,
             align: Align::End,
         };
-        draw_line(canvas, text, line, chip, Face::Bold, tracking, look.dim);
+        draw_line(canvas, text, line, chip, Face::BOLD, tracking, look.dim);
         end = end.saturating_sub(w + card.glyph_gap);
     }
     end
@@ -1003,37 +993,37 @@ pub fn message_line<'b>(buf: &'b mut [u8], content: &CardContent<'_>) -> (&'b st
         UiState::Idle => {
             if caps {
                 let _ = write!(out, "Caps Lock is on");
-                Face::Medium
+                MEDIUM_FACE
             } else {
                 let _ = write!(out, "Type your password to unlock");
-                Face::Regular
+                Face::BODY
             }
         }
         UiState::Typing => {
             if caps {
                 let _ = write!(out, "Caps Lock is on");
             }
-            Face::Medium
+            MEDIUM_FACE
         }
         UiState::Checking { progress } => match (content.message, progress) {
             // A module's own words while it works ("place your finger").
             (Some(message), _) => {
                 let _ = write!(out, "{message}");
-                Face::Regular
+                Face::BODY
             }
             (None, Progress::Quiet) => {
                 if caps {
                     let _ = write!(out, "Caps Lock is on");
                 }
-                Face::Medium
+                MEDIUM_FACE
             }
             (None, Progress::Working) => {
                 let _ = write!(out, "Unlocking…");
-                Face::Regular
+                Face::BODY
             }
             (None, Progress::Slow) => {
                 let _ = write!(out, "Still checking…");
-                Face::Regular
+                Face::BODY
             }
         },
         UiState::Failed { .. } => {
@@ -1044,7 +1034,7 @@ pub fn message_line<'b>(buf: &'b mut [u8], content: &CardContent<'_>) -> (&'b st
                     .message
                     .unwrap_or("That password didn't work. Try again.")
             );
-            Face::Medium
+            MEDIUM_FACE
         }
         UiState::Lockout { seconds, .. } => {
             match content.message {
@@ -1061,13 +1051,13 @@ pub fn message_line<'b>(buf: &'b mut [u8], content: &CardContent<'_>) -> (&'b st
                     let _ = write!(out, "Too many attempts. Try again in {seconds} {unit}.");
                 }
             }
-            Face::Medium
+            MEDIUM_FACE
         }
         UiState::Disabled => {
             if let Some(message) = content.message {
                 let _ = write!(out, "{message}");
             }
-            Face::Regular
+            Face::BODY
         }
     };
     let len = room - out.len();
