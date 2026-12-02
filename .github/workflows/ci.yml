@@ -584,7 +584,8 @@ jobs:
                 # and since help-followups so do scootbar and scootbg.
                 # scootnotify reads scoot's window list through its types
                 # to find a notification's source window, and scootlaunch's
-                # --switcher follows the switcher event over it.
+                # --switcher follows the switcher event over it. scootlock
+                # builds it through scootui.
                 crates/scoot-ipc/*)
                   scootlaunch=true
                   scoot=true
@@ -593,6 +594,7 @@ jobs:
                   scootbar=true
                   scootlaunch=true
                   scootnotify=true
+                  scootlock=true
                   portal=true ;;
                 # The version label scoot, scootbg and scootbar print (and
                 # their tests pin): those three jobs, and macos, where
