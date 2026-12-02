@@ -769,8 +769,8 @@ impl State {
     /// so every field diffs against the running session even when an
     /// earlier one in this same reload already wrote.
     ///
-    /// The ring colors and tint diff against what the session runs, which
-    /// mid-fade is the chrome fade's target, not the mix on screen; with a
+    /// The ring colors, tint and glow diff against what the session runs,
+    /// which mid-fade is the chrome fade's target, not the mix on screen; with a
     /// `fade` (the look's timing) a change to them cross-fades from what
     /// is on screen instead of landing at once (see `chrome_fade.rs`).
     fn apply_appearance_reload(

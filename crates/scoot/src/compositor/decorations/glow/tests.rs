@@ -1,6 +1,8 @@
 //! The glow's tables, gates and placement (`decorations/glow.rs`).
 
 use scoot_core::{Arrangement, OutputId, Placement, Rect, WindowId};
+use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
+use smithay::backend::renderer::element::{Element, Id, Kind};
 use smithay::backend::renderer::pixman::PixmanRenderer;
 use smithay::utils::{Physical, Rectangle};
 
@@ -31,7 +33,7 @@ fn trimmed(strength: f32, scale: f64) -> i32 {
 fn corner_alpha(key: GlowKey, flip_x: bool, flip_y: bool) -> Vec<u8> {
     let side = (key.reach() + key.radius) as usize;
     let mut pixels = vec![0; side * side * 4];
-    paint_corner(&mut pixels, key, GLOW_PEAK, flip_x, flip_y);
+    paint_corner(&mut pixels, key, key.reach(), GLOW_PEAK, flip_x, flip_y);
     pixels
         .as_chunks::<4>()
         .0
@@ -42,7 +44,7 @@ fn corner_alpha(key: GlowKey, flip_x: bool, flip_y: bool) -> Vec<u8> {
 
 fn edge_alpha(key: GlowKey, outward_first: bool) -> Vec<u8> {
     let mut pixels = vec![0; key.reach() as usize * 4];
-    paint_edge(&mut pixels, key, GLOW_PEAK, outward_first);
+    paint_edge(&mut pixels, key, key.reach(), GLOW_PEAK, outward_first);
     pixels
         .as_chunks::<4>()
         .0
@@ -500,4 +502,197 @@ fn a_glow_too_faint_to_show_draws_nothing() {
     );
     assert!(tiles.is_empty());
     assert_eq!(result, None);
+}
+
+// ---------------------------------------------------------------------------
+// Through a chrome cross-fade: one scratch set, repainted in place
+// ---------------------------------------------------------------------------
+
+/// Step `step` of a 30-step fade from a white ring at 0.35 to an orange one
+/// at 0.6: every step a new key.
+fn fade_step(step: u32) -> Appearance {
+    let v = step as f32 / 30.0;
+    Appearance {
+        focus_ring_active_color: Color::new(1.0, 1.0 - v * 0.5, 1.0 - v, 1.0),
+        ..glowing(12, 0.35 + 0.25 * v)
+    }
+}
+
+/// One frame's glow on a renderer that outlives it, as the real loop's
+/// does (a fresh renderer would import every texture anew): the tiles are
+/// pushed into `tiles` and dropped with it, as a frame's element list is.
+fn frame_on(
+    decorations: &mut Decorations,
+    renderer: &mut PixmanRenderer,
+    tiles: &mut Vec<GlowTile<PixmanRenderer>>,
+    appearance: &Appearance,
+) -> Glowed {
+    tiles.clear();
+    decorations.glow_elements(
+        &two_windows(Some(1)),
+        appearance,
+        OUTPUT,
+        Rect::new(0, 0, 800, 600),
+        1.0,
+        |p| p.rect,
+        renderer,
+        |tile| tiles.push(tile),
+    )
+}
+
+/// The buffer ids behind the scratch set's eight images.
+fn scratch_ids(decorations: &Decorations, renderer: &mut PixmanRenderer) -> Vec<Id> {
+    let scratch = decorations.glow.scratch.as_ref().expect("a scratch set");
+    scratch
+        .corners
+        .iter()
+        .chain(scratch.edges.iter())
+        .map(|image| {
+            MemoryRenderBufferRenderElement::from_buffer(
+                renderer,
+                (0.0, 0.0),
+                image,
+                None,
+                None,
+                None,
+                Kind::Unspecified,
+            )
+            .expect("pixman imports memory")
+            .id()
+            .clone()
+        })
+        .collect()
+}
+
+/// A fade's steps never touch the cache: the sets cached before it (the
+/// colors focus moves between) are all still there after it, and every
+/// step is painted over one scratch set's own buffers. The first frame
+/// after it is back on the cache, at the landed key, and drops the scratch.
+///
+/// Before the scratch (every step through `Glow::images`), the 30 steps
+/// filled the cache to its bound and evicted all three warm sets.
+#[test]
+fn a_fade_repaints_one_scratch_set_and_leaves_the_cache_alone() {
+    let mut decorations = Decorations::default();
+    let mut renderer = PixmanRenderer::new().expect("a cpu renderer");
+    let mut tiles = Vec::new();
+    let warm: Vec<Appearance> = [0.2, 0.5, 0.8]
+        .into_iter()
+        .map(|g| Appearance {
+            focus_ring_active_color: Color::new(g, 0.3, 0.3, 1.0),
+            ..glowing(12, 0.35)
+        })
+        .collect();
+    for appearance in &warm {
+        frame_on(&mut decorations, &mut renderer, &mut tiles, appearance);
+    }
+    assert_eq!(decorations.glow_cached(), 3);
+
+    decorations.set_chrome_fading(true);
+    frame_on(&mut decorations, &mut renderer, &mut tiles, &fade_step(1));
+    let ids = scratch_ids(&decorations, &mut renderer);
+    for step in 2..30 {
+        let commit = decorations.glow.commit;
+        let glowed = frame_on(
+            &mut decorations,
+            &mut renderer,
+            &mut tiles,
+            &fade_step(step),
+        );
+        assert_eq!(glowed, Some((WindowId(1), false)), "step {step}");
+        assert_eq!(tiles.len(), GLOW_TILES, "step {step}");
+        assert_ne!(decorations.glow.commit, commit, "step {step} is new image");
+        assert_eq!(decorations.glow_cached(), 3, "step {step} cached nothing");
+        assert_eq!(
+            scratch_ids(&decorations, &mut renderer),
+            ids,
+            "step {step} repainted the same buffers"
+        );
+        // The untrimmed reach, whatever the step's trim.
+        assert_eq!(tiles[4].geometry.size.h, full_reach(1.0));
+    }
+    // A cached key mid-fade is drawn from the cache, not repainted.
+    let commit = decorations.glow.commit;
+    frame_on(&mut decorations, &mut renderer, &mut tiles, &warm[1]);
+    assert_ne!(decorations.glow.commit, commit, "the source changed");
+    assert_eq!(tiles[4].geometry.size.h, trimmed(0.35, 1.0));
+    for appearance in &warm {
+        let key = GlowKey {
+            radius: 12,
+            scale_bits: 1.0f64.to_bits(),
+            color: appearance.focus_ring_active_color.to_argb8888(),
+            strength_bits: 0.35f32.to_bits(),
+        };
+        assert!(
+            decorations.glow.cached_images(key).is_some(),
+            "{key:?} survived the fade"
+        );
+    }
+
+    decorations.set_chrome_fading(false);
+    frame_on(&mut decorations, &mut renderer, &mut tiles, &fade_step(30));
+    assert_eq!(decorations.glow_cached(), 4, "the landed key is cached");
+    assert!(!decorations.glow.has_scratch(), "the scratch is dropped");
+}
+
+/// A fade step allocates a bounded handful of small blocks, the same count
+/// every step: two one-rect damage lists per tile, which the pinned
+/// smithay's `RenderContext::draw` requires (the closure returns a `Vec`,
+/// and `DamageBag::add` collects it into another, a `FIXME` there), and
+/// nothing else. No pixel buffer, no texture, no `Arc`, no
+/// cache entry, which a step painted through the cache allocates.
+#[test]
+fn a_fade_step_allocates_only_the_damage_lists() {
+    let mut decorations = Decorations::default();
+    let mut renderer = PixmanRenderer::new().expect("a cpu renderer");
+    let mut tiles = Vec::with_capacity(GLOW_TILES);
+    let steady = glowing(12, 0.35);
+    frame_on(&mut decorations, &mut renderer, &mut tiles, &steady);
+    let (_, hit) = scootbg_mem::count_allocations(|| {
+        frame_on(&mut decorations, &mut renderer, &mut tiles, &steady)
+    });
+    let (_, miss) = scootbg_mem::count_allocations(|| {
+        frame_on(&mut decorations, &mut renderer, &mut tiles, &fade_step(3))
+    });
+
+    decorations.set_chrome_fading(true);
+    // The first step builds the scratch; the rest repaint it. Smithay's
+    // per-buffer damage history (a bounded `VecDeque`) grows to its limit
+    // over the first few repaints, once; count after it has.
+    for step in 4..12 {
+        frame_on(
+            &mut decorations,
+            &mut renderer,
+            &mut tiles,
+            &fade_step(step),
+        );
+    }
+    let steps: Vec<usize> = (12..30)
+        .map(|step| {
+            scootbg_mem::count_allocations(|| {
+                frame_on(
+                    &mut decorations,
+                    &mut renderer,
+                    &mut tiles,
+                    &fade_step(step),
+                )
+            })
+            .1
+        })
+        .collect();
+    println!("glow allocations: cache hit {hit}, cache miss {miss}, fade steps {steps:?}");
+    assert!(
+        steps.iter().all(|&count| count == steps[0]),
+        "every step allocates the same: {steps:?}"
+    );
+    assert!(
+        steps[0] <= hit + 2 * GLOW_TILES,
+        "a step adds at most two damage lists per tile to a cache hit's \
+         {hit}: {steps:?}"
+    );
+    assert!(
+        steps[0] < miss,
+        "a step allocates less than painting a set: {} vs {miss}",
+        steps[0]
+    );
 }

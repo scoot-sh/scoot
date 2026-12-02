@@ -3,18 +3,20 @@
 //! A look change (`scoot look apply`, the day/night switch, a plain reload
 //! that finds a new look layer) moves the wallpaper through its transition
 //! while the ring colors would otherwise snap. Instead, the colors the ring
-//! draws -- `focus_ring_active_color`, `focus_ring_inactive_color` and the
-//! app tint turning the active one (`focus_ring_app_tint`) -- move from
-//! what the screen shows to the new look's over the look's own
+//! draws -- `focus_ring_active_color`, `focus_ring_inactive_color`, the
+//! app tint turning the active one (`focus_ring_app_tint`) and the focused
+//! ring's glow (`focus_ring_glow`) -- move from what the screen shows to
+//! the new look's over the look's own
 //! `[wallpaper]` transition timing ([`scoot_rt::fade::Fade`]: its duration
 //! and its curve, which scootbg runs the wallpaper on), the colors mixed in
-//! OKLab ([`scoot_look::mix`]). Every ring follows -- the app-tinted one,
-//! the CSD corner backdrops, a window that gains or loses focus mid-fade --
+//! OKLab ([`scoot_look::mix`]), the tint and the glow's strength
+//! linearly. Every ring follows -- the app-tinted one, the CSD corner
+//! backdrops, the glow, a window that gains or loses focus mid-fade --
 //! because each reads the same live [`Appearance`] it always did.
 //!
 //! # What `State::appearance` means while a fade runs
 //!
-//! Those three fields of `State::appearance` hold what is *drawn*: every
+//! Those four fields of `State::appearance` hold what is *drawn*: every
 //! frame of a fade writes the mix into them before the ring pass, so the
 //! readers that draw (the ring pass, screenshots, the cursor capture)
 //! change nothing. What the session *runs* -- the look's values -- is the
@@ -35,13 +37,13 @@
 //! design lab's rule) takes whichever end reads better on the background
 //! mixed so far instead of the mix.
 //!
-//! Only the ring fades. `background_color` is the clear color under the
-//! wallpaper layer, which covers it whenever a look has a wallpaper to
-//! transition (and a look without one has no timing, so nothing fades);
-//! fading it would repaint every output in full each frame for pixels no
-//! one sees. It lands at once, as before. The cursor's bitmap rebuild runs
-//! on a worker (`reload.rs`), far too slow to step per frame; it lands at
-//! once too.
+//! Only the ring and its glow fade. `background_color` is the clear color
+//! under the wallpaper layer, which covers it whenever a look has a
+//! wallpaper to transition (and a look without one has no timing, so
+//! nothing fades); fading it would repaint every output in full each frame
+//! for pixels no one sees. It lands at once, as before. The cursor's bitmap
+//! rebuild runs on a worker (`reload.rs`), far too slow to step per frame;
+//! it lands at once too.
 //!
 //! # Cost
 //!
@@ -52,10 +54,14 @@
 //! in place where the ring is painted (`decorations.rs`): the same buffers
 //! and textures, repainted, with each window's corner fringe repainted in
 //! its own images rather than cached per step (`rounded/fringe.rs`'s
-//! `FringeCache::recolor`). The damage is each ring's straight side bars
-//! plus its two painted strips, and a strip spans the window's full width
-//! and `radius + ring` rows, so it reaches into the window's top and bottom
-//! rows behind the corners; nothing else on screen is damaged. While locked no ring is drawn, so a fade lands at
+//! `FringeCache::recolor`), and the glow's eight tiles repainted in one
+//! scratch set rather than cached per step (`decorations/glow.rs`). The
+//! damage is each ring's straight side bars plus its two painted strips,
+//! and a strip spans the window's full width and `radius + ring` rows, so
+//! it reaches into the window's top and bottom rows behind the corners;
+//! with a glow, also the focused window's glow tiles, at their full reach.
+//! Nothing else on screen is damaged. While locked no ring is drawn, so a
+//! fade lands at
 //! once; while a `--tty` session is switched away no frame runs, and the
 //! first frame back lands it (the clock is past its end).
 
@@ -76,23 +82,28 @@ pub(crate) struct Chrome {
     pub(crate) active: Color,
     pub(crate) inactive: Color,
     pub(crate) tint: f32,
+    /// `focus_ring_glow`, already clamped (every mix of two clamped values
+    /// stays in range).
+    pub(crate) glow: f32,
 }
 
 impl Chrome {
-    /// The three fields as `appearance` has them.
+    /// The four fields as `appearance` has them.
     pub(crate) fn of(appearance: &Appearance) -> Self {
         Self {
             active: appearance.focus_ring_active_color,
             inactive: appearance.focus_ring_inactive_color,
             tint: appearance.focus_ring_app_tint,
+            glow: appearance.focus_ring_glow,
         }
     }
 
-    /// Writes the three fields into `appearance`.
+    /// Writes the four fields into `appearance`.
     pub(crate) fn write(self, appearance: &mut Appearance) {
         appearance.focus_ring_active_color = self.active;
         appearance.focus_ring_inactive_color = self.inactive;
         appearance.focus_ring_app_tint = self.tint;
+        appearance.focus_ring_glow = self.glow;
     }
 }
 
@@ -157,7 +168,7 @@ impl ChromeFade {
             return (self.to, true);
         }
         let t = self.fade.progress(elapsed);
-        let tint = self.from.tint + (self.to.tint - self.from.tint) * t as f32;
+        let lerp = |from: f32, to: f32| (from + (to - from) * t as f32).clamp(0.0, 1.0);
         let [r, g, b, _] = mix(&self.paper[0], &self.paper[1], t);
         let paper = [r, g, b];
         let chrome = Chrome {
@@ -175,7 +186,8 @@ impl ChromeFade {
                 self.ink[1],
                 paper,
             )),
-            tint: tint.clamp(0.0, 1.0),
+            tint: lerp(self.from.tint, self.to.tint),
+            glow: lerp(self.from.glow, self.to.glow),
         };
         (chrome, false)
     }

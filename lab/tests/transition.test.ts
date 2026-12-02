@@ -376,6 +376,19 @@ describe("chrome cross-fade", () => {
     expect(isInk(a.background, b.background, { now: mid.background, dL: 0.7 })).toBe(false)
     expect(isInk(a.accent, b.accent, { now: mid.background, dL: 0.7 })).toBe(false)
   })
+  it("fades the ring glow with the ring, in and out, as scoot fades focus_ring_glow", () => {
+    const glowing = { ...afterglow, shape: { ...afterglow.shape, "ring-glow": 0.4 } }
+    const { "ring-glow": _, ...plainShape } = afterglow.shape
+    const plain = { ...afterglow, shape: plainShape }
+    const glow = (look: Look) => resolveLook(look).ringGlow
+    expect(glow(mixLook(glowing, plain, 0))).toBeCloseTo(0.4, 9)
+    expect(glow(mixLook(glowing, plain, 0.25))).toBeCloseTo(0.3, 9)
+    expect(glow(mixLook(plain, glowing, 0.5))).toBeCloseTo(0.2, 9)
+    expect(glow(mixLook(glowing, plain, 1))).toBe(0)
+    // The ring width is not faded: the incoming look's from the first frame.
+    const wide = { ...plain, shape: { ...plain.shape, "ring-width": 9 } }
+    expect(mixLook(glowing, wide, 0.5).shape["ring-width"]).toBe(9)
+  })
   it("the bar leads a curtain, the clients flip once at the midpoint", () => {
     expect(chromeProgress("curtain", 0.35).bar).toBe(1)
     expect(chromeProgress("curtain", 0.35).rest).toBe(0.35)

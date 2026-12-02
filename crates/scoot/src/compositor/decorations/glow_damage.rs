@@ -30,15 +30,15 @@ use super::{Appearance, Color, Decorations, RingElement};
 use crate::compositor::rounded::{Rounded, clip_rect, physical_radius};
 
 render_elements! {
-    Frame<R> where R: ImportAll + ImportMem;
+    pub(super) Frame<R> where R: ImportAll + ImportMem;
     Solid = SolidColorRenderElement,
     Painted = MemoryRenderBufferRenderElement<R>,
     Window = Rounded<SolidColorRenderElement>,
     Glow = GlowTile<R>,
 }
 
-const W: i32 = 400;
-const H: i32 = 240;
+pub(super) const W: i32 = 400;
+pub(super) const H: i32 = 240;
 const OUTPUT: OutputId = OutputId(1);
 const RING: i32 = 2;
 
@@ -56,7 +56,7 @@ fn placement(id: u64, x: i32, y: i32) -> Placement {
     }
 }
 
-fn arrangement(focused: Option<u64>, second_x: i32) -> Arrangement {
+pub(super) fn arrangement(focused: Option<u64>, second_x: i32) -> Arrangement {
     Arrangement {
         placements: vec![placement(1, 30, 50), placement(2, second_x, 50)],
         focused: focused.map(WindowId),
@@ -64,7 +64,7 @@ fn arrangement(focused: Option<u64>, second_x: i32) -> Arrangement {
     }
 }
 
-fn appearance(glow: f32, active: Color) -> Appearance {
+pub(super) fn appearance(glow: f32, active: Color) -> Appearance {
     Appearance {
         focus_ring_width: RING,
         focus_ring_inactive_width: Some(0),
@@ -76,7 +76,7 @@ fn appearance(glow: f32, active: Color) -> Appearance {
 }
 
 /// One frame, front to back: the windows, their rings, then the glow.
-fn gather(
+pub(super) fn gather(
     decorations: &mut Decorations,
     renderer: &mut PixmanRenderer,
     arrangement: &Arrangement,
@@ -132,7 +132,7 @@ fn gather(
     out
 }
 
-fn render(
+pub(super) fn render(
     tracker: &mut OutputDamageTracker,
     renderer: &mut PixmanRenderer,
     age: usize,
@@ -161,21 +161,21 @@ fn render(
         .to_vec()
 }
 
-fn at(pixels: &[u8], x: i32, y: i32) -> [u8; 4] {
+pub(super) fn at(pixels: &[u8], x: i32, y: i32) -> [u8; 4] {
     let index = ((y * W + x) * 4) as usize;
     pixels[index..index + 4]
         .try_into()
         .expect("four bytes per pixel")
 }
 
-fn window_buffers() -> [SolidColorBuffer; 2] {
+pub(super) fn window_buffers() -> [SolidColorBuffer; 2] {
     [
         SolidColorBuffer::new((140, 140), [0.0, 0.0, 1.0, 1.0]),
         SolidColorBuffer::new((140, 140), [1.0, 1.0, 1.0, 1.0]),
     ]
 }
 
-const WHITE: Color = Color::new(1.0, 1.0, 1.0, 1.0);
+pub(super) const WHITE: Color = Color::new(1.0, 1.0, 1.0, 1.0);
 
 #[test]
 fn the_stretched_strips_draw_the_falloff_along_their_whole_length() {

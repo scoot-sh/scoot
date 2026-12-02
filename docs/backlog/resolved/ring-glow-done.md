@@ -56,6 +56,11 @@ Window shadows (`window-shadows`), gradient rings.
 - The lab draws it natively (`Strip.vue`, under every window); the gap is
   closed in `lab/src/fidelity.ts`, with the remaining falloff difference
   named in `LAB_APPROXIMATIONS` (`ring-glow-falloff`).
+- A look change's chrome cross-fade (#1053) fades the glow's strength
+  with the ring colors (`focus_ring_glow` is one of the faded fields), and
+  every fade step the tile cache lacks is repainted in place into one
+  scratch set at the untrimmed reach, so a fade neither fills nor evicts
+  the cache nor imports new textures each frame.
 - Evidence (tables, gates, pixman pixels of the stretched strips, damage at
   buffer age 1, golden screenshots, benchmarks) is in the PR.
 - Follow-ups from the review: no `--tty` hardware run has confirmed it yet,

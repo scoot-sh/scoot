@@ -29,6 +29,21 @@
 //! reload, a scale change, focus moving to a window whose ring color or
 //! corner differs) into a small cache of shared `MemoryRenderBuffer`s.
 //!
+//! # Through a chrome cross-fade
+//!
+//! A look change's cross-fade (`chrome_fade.rs`) steps the ring color and
+//! the strength every frame, so every frame is a new key. Caching each step
+//! would paint eight new buffers, import eight new textures and evict the
+//! sets that outlive the fade, every frame. Instead, while the fade runs a
+//! key the cache does not already hold is painted into one scratch set,
+//! over the same buffers in place (their textures are updated, not
+//! created), and the cache is neither searched-and-filled nor evicted. The
+//! scratch is sized by the radius and scale alone: its tiles carry the
+//! untrimmed reach ([`full_reach`]), so a strength or color step never
+//! resizes them (the pixels past the trimmed reach are transparent, so it
+//! draws the same image). The first frame after the fade is back on the
+//! cache, at the landed key, and the scratch is dropped.
+//!
 //! # Where it sits
 //!
 //! Under every tiled window and ring and over the bottom and background
@@ -192,8 +207,16 @@ pub struct GlowImages {
 /// premultiplied `Argb8888`), mirrored by `flip_x`/`flip_y` for the other
 /// corners. `color` is the ring's premultiplied pixel; `alpha` the peak
 /// times the strength.
-pub fn paint_corner(pixels: &mut [u8], key: GlowKey, alpha: f64, flip_x: bool, flip_y: bool) {
-    let reach = key.reach();
+/// `reach` is the tile's reach: [`GlowKey::reach`], or more (the pixels past
+/// it are transparent).
+pub fn paint_corner(
+    pixels: &mut [u8],
+    key: GlowKey,
+    reach: i32,
+    alpha: f64,
+    flip_x: bool,
+    flip_y: bool,
+) {
     let radius = key.radius;
     let side = reach + radius;
     debug_assert_eq!(pixels.len(), side as usize * side as usize * 4);
@@ -229,9 +252,8 @@ pub fn paint_corner(pixels: &mut [u8], key: GlowKey, alpha: f64, flip_x: bool, f
 
 /// Paints one edge strip into `pixels` (`reach × 4` bytes): entry `i` is the
 /// pixel `i` steps from the strip's outer end when `outward_first`, else
-/// from the window's edge.
-pub fn paint_edge(pixels: &mut [u8], key: GlowKey, alpha: f64, outward_first: bool) {
-    let reach = key.reach();
+/// from the window's edge. `reach` as for [`paint_corner`].
+pub fn paint_edge(pixels: &mut [u8], key: GlowKey, reach: i32, alpha: f64, outward_first: bool) {
     debug_assert_eq!(pixels.len(), reach as usize * 4);
     let scale = key.scale();
     let (spread, blur) = (GLOW_SPREAD * scale, GLOW_BLUR * scale);
@@ -252,31 +274,37 @@ fn shade(color: [u8; 4], share: f64) -> [u8; 4] {
     color.map(|channel| (f64::from(channel) * share).round().clamp(0.0, 255.0) as u8)
 }
 
+/// The corner tiles' mirroring, in [`GlowImages::corners`] order.
+const CORNER_FLIPS: [(bool, bool); 4] =
+    [(false, false), (true, false), (false, true), (true, true)];
+/// Whether each edge strip runs outward first, in [`GlowImages::edges`]
+/// order (top and left run from their outer end to the window).
+const EDGE_OUTWARD: [bool; 4] = [true, false, true, false];
+
+/// Edge strip `index`'s size in texels: top and bottom one pixel wide and
+/// `reach` tall, left and right the other way round.
+fn edge_size(index: usize, reach: i32) -> (i32, i32) {
+    if index < 2 { (1, reach) } else { (reach, 1) }
+}
+
 impl GlowImages {
-    /// Paints every tile for `key` through the reused `pixels` scratch.
-    fn paint(key: GlowKey, pixels: &mut Vec<u8>) -> Self {
-        let reach = key.reach();
+    /// Paints every tile for `key` at `reach` through the reused `pixels`
+    /// scratch.
+    fn paint(key: GlowKey, reach: i32, pixels: &mut Vec<u8>) -> Self {
         let side = reach + key.radius;
         let alpha = GLOW_PEAK * key.strength();
         let corner_len = side as usize * side as usize * 4;
-        let corners =
-            [(false, false), (true, false), (false, true), (true, true)].map(|(flip_x, flip_y)| {
-                pixels.clear();
-                pixels.resize(corner_len, 0);
-                paint_corner(pixels, key, alpha, flip_x, flip_y);
-                buffer(pixels, (side, side))
-            });
-        let edges = [
-            (true, (1, reach)),
-            (false, (1, reach)),
-            (true, (reach, 1)),
-            (false, (reach, 1)),
-        ]
-        .map(|(outward_first, size)| {
+        let corners = CORNER_FLIPS.map(|(flip_x, flip_y)| {
+            pixels.clear();
+            pixels.resize(corner_len, 0);
+            paint_corner(pixels, key, reach, alpha, flip_x, flip_y);
+            buffer(pixels, (side, side))
+        });
+        let edges = std::array::from_fn(|index| {
             pixels.clear();
             pixels.resize(reach as usize * 4, 0);
-            paint_edge(pixels, key, alpha, outward_first);
-            buffer(pixels, size)
+            paint_edge(pixels, key, reach, alpha, EDGE_OUTWARD[index]);
+            buffer(pixels, edge_size(index, reach))
         });
         Self {
             key,
@@ -285,6 +313,59 @@ impl GlowImages {
             corners,
             edges,
         }
+    }
+
+    /// Repaints these tiles for `key` in place, at the reach and side they
+    /// were built at: each buffer's pixels painted over and damaged whole,
+    /// so its texture is updated rather than imported anew. `key` must have
+    /// the radius and scale they were built for (the sizes depend on
+    /// nothing else). False, with the tiles part-painted, if a buffer is not
+    /// the size it was built at (it cannot be: nothing else resizes them).
+    fn repaint(&mut self, key: GlowKey) -> bool {
+        debug_assert_eq!(
+            (key.radius, key.scale_bits),
+            (self.key.radius, self.key.scale_bits)
+        );
+        let (reach, side) = (self.reach, self.side);
+        let alpha = GLOW_PEAK * key.strength();
+        let corner = Rectangle::<i32, BufferSpace>::from_size((side, side).into());
+        let corners = self
+            .corners
+            .iter_mut()
+            .zip(CORNER_FLIPS)
+            .all(|(image, (flip_x, flip_y))| {
+                image
+                    .render()
+                    .draw(|mem| {
+                        if mem.len() != side as usize * side as usize * 4 {
+                            return Err(());
+                        }
+                        paint_corner(mem, key, reach, alpha, flip_x, flip_y);
+                        Ok(vec![corner])
+                    })
+                    .is_ok()
+            });
+        let edges = corners
+            && self.edges.iter_mut().zip(EDGE_OUTWARD).enumerate().all(
+                |(index, (image, outward_first))| {
+                    let whole =
+                        Rectangle::<i32, BufferSpace>::from_size(edge_size(index, reach).into());
+                    image
+                        .render()
+                        .draw(|mem| {
+                            if mem.len() != reach as usize * 4 {
+                                return Err(());
+                            }
+                            paint_edge(mem, key, reach, alpha, outward_first);
+                            Ok(vec![whole])
+                        })
+                        .is_ok()
+                },
+            );
+        if edges {
+            self.key = key;
+        }
+        edges
     }
 }
 
@@ -336,9 +417,17 @@ pub struct Glow {
     tick: u64,
     ids: [Id; GLOW_TILES],
     commit: CommitCounter,
-    /// The key the tiles last went into a frame with: a different one bumps
-    /// `commit`, since the images under the same `Id`s changed.
-    shown: Option<GlowKey>,
+    /// The key the tiles last went into a frame with, and whether from
+    /// `scratch`: a different one bumps `commit`, since the images under the
+    /// same `Id`s changed.
+    shown: Option<(GlowKey, bool)>,
+    /// Whether a chrome cross-fade is stepping the ring colors and the
+    /// strength this frame (`Decorations::set_chrome_fading`).
+    pub(super) fading: bool,
+    /// The one tile set a fade repaints in place for keys the cache does
+    /// not hold, painted at the untrimmed reach (see the module doc). `None`
+    /// outside a fade.
+    scratch: Option<GlowImages>,
 }
 
 impl Default for Glow {
@@ -350,6 +439,8 @@ impl Default for Glow {
             ids: std::array::from_fn(|_| Id::new()),
             commit: CommitCounter::default(),
             shown: None,
+            fading: false,
+            scratch: None,
         }
     }
 }
@@ -363,7 +454,7 @@ impl Glow {
             *used = tick;
             return Arc::clone(images);
         }
-        let images = Arc::new(GlowImages::paint(key, &mut self.pixels));
+        let images = Arc::new(GlowImages::paint(key, key.reach(), &mut self.pixels));
         if self.cache.len() >= GLOW_CACHE_ENTRIES
             && let Some(oldest) = self
                 .cache
@@ -378,13 +469,30 @@ impl Glow {
         images
     }
 
-    /// Drops every cached tile set: the glow is off, so nothing should hold
-    /// its memory.
+    /// The cached tiles for `key`, if any: a fade's lookup, which never
+    /// paints into the cache.
+    fn cached_images(&mut self, key: GlowKey) -> Option<Arc<GlowImages>> {
+        self.tick = self.tick.wrapping_add(1);
+        let tick = self.tick;
+        let (images, used) = self.cache.iter_mut().find(|(i, _)| i.key == key)?;
+        *used = tick;
+        Some(Arc::clone(images))
+    }
+
+    /// Drops every cached tile set and the fade's scratch: the glow is off,
+    /// so nothing should hold its memory.
     fn clear(&mut self) {
+        self.scratch = None;
         if !self.cache.is_empty() {
             self.cache.clear();
             self.pixels = Vec::new();
         }
+    }
+
+    /// Whether a fade's scratch set is held. Test-only.
+    #[cfg(test)]
+    pub fn has_scratch(&self) -> bool {
+        self.scratch.is_some()
     }
 
     /// How many tile sets are cached. Test-only.
@@ -403,7 +511,10 @@ impl Glow {
     /// `drawn` is the same rect the ring surrounds; `tinted` the focused
     /// ring's app-tinted color when one is settled. Allocates only when
     /// the key changed and the tiles are not cached; otherwise eight
-    /// element constructions over shared buffers.
+    /// element constructions over shared buffers. While a fade runs, a key
+    /// the cache lacks repaints the scratch set in place instead (eight
+    /// one-rect damage lists, smithay's `RenderContext::draw` contract; no
+    /// pixel buffer, texture or cache entry).
     #[allow(clippy::too_many_arguments)]
     pub fn elements<R>(
         &mut self,
@@ -425,6 +536,10 @@ impl Glow {
         if strength <= 0.0 {
             self.clear();
             return None;
+        }
+        if !self.fading {
+            // The first frame after a fade: its scratch is done with.
+            self.scratch = None;
         }
         let focused = arrangement.focused?;
         let placement = arrangement
@@ -461,23 +576,32 @@ impl Glow {
             color,
             strength_bits: strength.to_bits(),
         };
-        let images = self.images(key);
+        let cached = if self.fading {
+            self.cached_images(key)
+        } else {
+            Some(self.images(key))
+        };
+        let images: &GlowImages = match &cached {
+            Some(images) => images,
+            // A fade step the cache lacks (`key.reach()` is the trim the
+            // cache's tiles are cut to; the scratch carries the full reach).
+            None if key.reach() > 0 => scratch_images(&mut self.scratch, &mut self.pixels, key),
+            None => return None,
+        };
         if images.reach <= 0 {
             // A strength so faint that no pixel survives rounding.
             return None;
         }
-        if self.shown != Some(key) {
-            self.shown = Some(key);
+        let shown = Some((key, cached.is_none()));
+        if self.shown != shown {
+            self.shown = shown;
             self.commit.increment();
         }
         let rects = tile_rects(clip, radius, images.reach);
         let sources = images.corners.iter().chain(images.edges.iter());
-        let texels = [(images.side, images.side); 4].into_iter().chain([
-            (1, images.reach),
-            (1, images.reach),
-            (images.reach, 1),
-            (images.reach, 1),
-        ]);
+        let texels = [(images.side, images.side); 4]
+            .into_iter()
+            .chain((0..4).map(|index| edge_size(index, images.reach)));
         for (((rect, image), texels), id) in
             rects.into_iter().zip(sources).zip(texels).zip(&self.ids)
         {
@@ -493,6 +617,28 @@ impl Glow {
         }
         Some((focused, placement.floating))
     }
+}
+
+/// The fade's scratch tiles showing `key`: repainted in place when they
+/// were built for its radius and scale, else (the fade's first miss, or the
+/// focused window's corner or output scale changed mid-fade) built anew at
+/// the untrimmed reach.
+fn scratch_images<'a>(
+    scratch: &'a mut Option<GlowImages>,
+    pixels: &mut Vec<u8>,
+    key: GlowKey,
+) -> &'a GlowImages {
+    let fits = scratch.as_ref().is_some_and(|images| {
+        (images.key.radius, images.key.scale_bits) == (key.radius, key.scale_bits)
+    });
+    let current = fits
+        && scratch
+            .as_mut()
+            .is_some_and(|images| images.key == key || images.repaint(key));
+    if !current {
+        *scratch = None;
+    }
+    scratch.get_or_insert_with(|| GlowImages::paint(key, full_reach(key.scale()), pixels))
 }
 
 /// One glow tile: a shared image drawn over an exact physical rect under

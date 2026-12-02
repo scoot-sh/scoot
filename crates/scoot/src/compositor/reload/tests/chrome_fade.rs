@@ -263,3 +263,49 @@ fn a_locked_session_lands_the_fade_at_once() {
         hex("#3D579A")
     );
 }
+
+/// Swapping from a look with a glow to one without fades the glow out with
+/// the ring instead of cutting it off at the first frame: mid-fade the
+/// drawn strength is between the two, the session already runs 0, and a
+/// second identical reload re-reports nothing.
+#[test]
+fn a_look_swap_fades_the_glow_out_with_the_ring() {
+    let mut fixture = Fixture::with_config("");
+    let glowing = format!("{LOOK_FOCUS_A}focus_ring_glow = 0.35\n");
+    reload_scoped_with_look(&mut fixture, &fading(&glowing, "fade"), "a", "a");
+    fixture
+        .state
+        .advance_chrome_fade(Instant::now() + Duration::from_secs(5));
+    assert_eq!(fixture.state.appearance.focus_ring_glow, 0.35);
+
+    let response = reload_scoped_with_look(&mut fixture, &fading(LOOK_FOCUS_B, "fade"), "b", "b");
+    assert!(
+        applied(&response).contains(&field::RING_GLOW.to_owned()),
+        "{response:?}"
+    );
+    assert!(fade_of(&response).is_some());
+    assert_eq!(
+        fixture.state.appearance.focus_ring_glow, 0.35,
+        "the first frame starts from the glow on screen"
+    );
+    assert_eq!(running(&fixture).glow, 0.0, "the session runs the new look");
+
+    let start = Instant::now();
+    fixture
+        .state
+        .advance_chrome_fade(start + Duration::from_millis(150));
+    let mid = fixture.state.appearance.focus_ring_glow;
+    assert!(mid > 0.0 && mid < 0.35, "mid-fade glow {mid}");
+
+    let again = reload_scoped_with_look(&mut fixture, &fading(LOOK_FOCUS_B, "fade"), "b", "b");
+    assert!(
+        !applied(&again).contains(&field::RING_GLOW.to_owned()),
+        "a reload mid-fade diffs the glow against the target: {again:?}"
+    );
+
+    fixture
+        .state
+        .advance_chrome_fade(start + Duration::from_secs(5));
+    assert!(fixture.state.chrome_fade.is_none());
+    assert_eq!(fixture.state.appearance.focus_ring_glow, 0.0);
+}

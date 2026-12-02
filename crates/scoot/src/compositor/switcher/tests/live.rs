@@ -1135,11 +1135,13 @@ fn the_switcher_reports_the_looks_ring_not_a_fade_frame() {
         active: Color::new(0.0, 0.0, 1.0, 1.0),
         inactive: Color::new(0.2, 0.2, 0.2, 1.0),
         tint: 0.0,
+        glow: 0.0,
     };
     let to = Chrome {
         active: Color::new(1.0, 0.0, 0.0, 1.0),
         inactive: Color::new(0.8, 0.8, 0.8, 1.0),
         tint: 0.6,
+        glow: 0.0,
     };
     from.write(&mut fixture.state.appearance);
     let paper = [Color::new(0.1, 0.1, 0.1, 1.0); 2];

@@ -10,9 +10,11 @@
 // the background mixed so far. Inks flip when the paper is near mid-grey,
 // where either one still holds about 3.5-4.6:1, never less.
 //
-// Only colors (and the [opacity] numbers) move. Everything else (fonts,
-// radii, widths, the wallpaper itself) is the incoming look's from the
-// first frame, as a `look apply` reload sets it at once natively.
+// Only colors, the [opacity] numbers and the focused ring's glow strength
+// (shape.ring-glow, absent is 0: scoot fades focus_ring_glow with the ring
+// colors) move. Everything else (fonts, radii, widths, the wallpaper itself)
+// is the incoming look's from the first frame, as a `look apply` reload sets
+// it at once natively.
 
 import { contrastRatio, hexToOklab, isHex, mixOklab } from "../tokens/color"
 import { resolveLook } from "../tokens/resolve"
@@ -21,6 +23,11 @@ import { windowed, type Kind } from "./field"
 
 /** Subtrees taken whole from the incoming look, never mixed. */
 const WHOLE = new Set(["wallpaper-scene"])
+
+/** Whether the number at `path` fades (lerps) rather than taking the incoming look's at once. */
+function lerped(path: string[]): boolean {
+  return path[0] === "opacity" || (path[0] === "shape" && path[1] === "ring-glow")
+}
 
 /** How far (in OKLab L) a color must move against the background to count as an ink. */
 export const INK_FLIP = 0.3
@@ -48,7 +55,7 @@ function mixColor(a: string, b: string, k: number, paper: Paper): string {
 function mixValue(from: unknown, to: unknown, k: number, path: string[], paper: Paper): unknown {
   if (isHex(to)) return isHex(from) ? mixColor(from, to, k, paper) : to
   if (typeof to === "number") {
-    return path[0] === "opacity" && typeof from === "number" ? from + (to - from) * k : to
+    return lerped(path) && typeof from === "number" ? from + (to - from) * k : to
   }
   if (Array.isArray(to)) return to.map((v, i) => mixValue(Array.isArray(from) ? from[i] : undefined, v, k, [...path, String(i)], paper))
   if (to && typeof to === "object") {
@@ -80,13 +87,14 @@ export function mixLook(from: Look, to: Look, k: number): Look {
 /**
  * The look with every palette role spelled out as it resolves, so a role one
  * look derives and the other names mixes between the two colors actually
- * shown, never jumping at either end.
+ * shown, never jumping at either end; likewise the ring glow (absent is 0),
+ * so a look without one fades it in or out rather than cutting it.
  */
 function withFullPalette(look: Look): Look {
   const p = resolveLook(look).palette
   const palette: Look["palette"] = {}
   for (const role of PALETTE_ROLES) palette[role] = p[role]
-  return { ...look, palette }
+  return { ...look, palette, shape: { ...look.shape, "ring-glow": look.shape["ring-glow"] ?? 0 } }
 }
 
 /** Where each chrome surface sits in its cross-fade at eased progress t. */

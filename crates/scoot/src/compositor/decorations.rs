@@ -113,11 +113,13 @@ use smithay::utils::{Logical, Physical, Point, Rectangle, Size, Transform};
 use super::output_clip::to_output_local;
 
 mod focus_tint;
+#[cfg(test)]
+mod fringe_fade;
 mod glow;
 #[cfg(test)]
 mod glow_damage;
 #[cfg(test)]
-mod fringe_fade;
+mod glow_fade;
 #[cfg(test)]
 mod recolor_tests;
 #[cfg(test)]
@@ -873,7 +875,8 @@ pub struct Decorations {
     /// this frame (`State::chrome_fade` is running), set before every ring
     /// pass by `render.rs::settle_focus_tint`. While it is, a fringe color
     /// change repaints the window's own images in place instead of caching
-    /// a set per intermediate color (see [`FringeCache::recolor`]).
+    /// a set per intermediate color (see [`FringeCache::recolor`]), and the
+    /// glow repaints its scratch tiles likewise (`glow.rs`).
     chrome_fading: bool,
     /// The focused ring's glow: its shared tiles and their element
     /// identity (see `glow.rs`).
@@ -885,6 +888,7 @@ impl Decorations {
     /// [`Decorations::chrome_fading`]).
     pub fn set_chrome_fading(&mut self, fading: bool) {
         self.chrome_fading = fading;
+        self.glow.fading = fading;
     }
 
     /// Settles the focused window's active ring color for this frame:

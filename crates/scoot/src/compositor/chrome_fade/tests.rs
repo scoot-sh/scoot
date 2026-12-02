@@ -11,6 +11,7 @@ fn chrome(active: [f32; 3], inactive: [f32; 3], tint: f32) -> Chrome {
         active: Color::new(r, g, b, 1.0),
         inactive: Color::new(ir, ig, ib, 1.0),
         tint,
+        glow: 0.0,
     }
 }
 
@@ -137,11 +138,13 @@ fn a_ring_moving_against_the_background_never_fades_into_it() {
         active: hex("#fd8c60"),
         inactive: hex("#f1efea"),
         tint: 0.0,
+        glow: 0.0,
     };
     let linen = Chrome {
         active: hex("#2f5596"),
         inactive: hex("#1d2433"),
         tint: 0.0,
+        glow: 0.0,
     };
     for (from, to, paper) in [
         (afterglow, linen, [dark_bg, light_bg]),
@@ -161,4 +164,56 @@ fn a_ring_moving_against_the_background_never_fades_into_it() {
         }
         assert!(worst >= 3.0, "worst {worst:.2}:1");
     }
+}
+
+/// The glow's strength steps with the rest of the chrome: a look going
+/// from a glowing ring to none fades the glow out over the same curve
+/// rather than cutting it off while the ring fades, and lands on exactly 0.
+#[test]
+fn the_glow_fades_with_the_ring_and_lands_on_its_target() {
+    let colors = chrome([0.9, 0.5, 0.2], [0.3, 0.3, 0.3], 0.0);
+    let from = Chrome {
+        glow: 0.35,
+        ..colors
+    };
+    let to = Chrome {
+        glow: 0.0,
+        ..colors
+    };
+    let start = Instant::now();
+    let running = ChromeFade::new(from, to, PAPER, fade(400, Easing::Linear), start)
+        .expect("a glow change alone is a fade");
+    let (mid, landed) = running.at(start + Duration::from_millis(100));
+    assert!(!landed);
+    assert!((mid.glow - 0.35 * 0.75).abs() < 1e-6, "{}", mid.glow);
+    assert!(mid.glow > to.glow && mid.glow < from.glow);
+    // The colors held still (give or take the OKLab round trip).
+    for (got, want) in [
+        (mid.active.r, colors.active.r),
+        (mid.active.g, colors.active.g),
+        (mid.active.b, colors.active.b),
+    ] {
+        assert!((got - want).abs() < 1e-4, "{:?}", mid.active);
+    }
+    let (last, landed) = running.at(start + Duration::from_millis(400));
+    assert!(landed);
+    assert_eq!(last.glow.to_bits(), 0.0f32.to_bits());
+}
+
+/// The glow is one of the fields the chrome reads and writes, so a reload
+/// diffs it against the fade's target and a fade frame writes it to the
+/// appearance the ring pass draws from.
+#[test]
+fn the_glow_rides_in_and_out_of_the_appearance() {
+    let mut appearance = Appearance {
+        focus_ring_glow: 0.35,
+        ..Appearance::default()
+    };
+    assert_eq!(Chrome::of(&appearance).glow, 0.35);
+    Chrome {
+        glow: 0.6,
+        ..Chrome::of(&appearance)
+    }
+    .write(&mut appearance);
+    assert_eq!(appearance.focus_ring_glow, 0.6);
 }
