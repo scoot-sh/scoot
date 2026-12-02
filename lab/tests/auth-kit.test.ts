@@ -161,7 +161,9 @@ describe("the stand-in PAM", () => {
 describe("the auth kit's fidelity entries", () => {
   it("lists one gap per component, each on the lock or greeter", () => {
     const ids = GAPS.map((g) => g.id as string).filter((id) => id.startsWith("auth-"))
-    for (const want of ["auth-password-field", "auth-caps-indicator", "auth-layout-chip", "auth-button", "auth-icon-button", "auth-focus-ring", "auth-avatar", "auth-user-picker", "auth-session-picker", "auth-clock", "auth-message-line", "auth-power-actions"])
+    // The Caps Lock mark and the layout chip are drawn natively (scootui's FieldPainter).
+    for (const gone of ["auth-caps-indicator", "auth-layout-chip"]) expect(ids).not.toContain(gone)
+    for (const want of ["auth-password-field", "auth-button", "auth-icon-button", "auth-focus-ring", "auth-avatar", "auth-user-picker", "auth-session-picker", "auth-clock", "auth-message-line", "auth-power-actions"])
       expect(ids).toContain(want)
   })
 })
@@ -200,7 +202,7 @@ describe("the auth kit in the fidelity gate", () => {
     state.surfaces.authkit = true
     const drawn = drawnGaps(state.look, "aspirational")
     for (const id of ["auth-backdrop", "auth-access-settings", "auth-password-field"]) expect(drawn).toContain(id)
-    expect(AUTH_GAPS.length).toBeGreaterThanOrEqual(14)
+    expect(AUTH_GAPS.length).toBeGreaterThanOrEqual(12)
     expect(drawnGaps(state.look, "native")).toEqual([])
     state.surfaces.authkit = false
     expect(drawnGaps(state.look, "aspirational").some((id) => id.startsWith("auth-"))).toBe(false)

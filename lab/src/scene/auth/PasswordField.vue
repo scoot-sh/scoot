@@ -63,6 +63,8 @@ const props = withDefaults(
     state: FieldState
     /** How many mask dots: the secret's length, never its content. */
     chars: number
+    /** The caret's index in characters (Left, Home): `chars` (the end) when unset. */
+    caret?: number
     /**
      * A PAM `visible` prompt (an OTP, a username): plain text, no mask.
      * `text` is what was typed (not secret then); `chars` still counts it.
@@ -216,13 +218,29 @@ const dots = computed(() => {
   const g = G.value
   const count = n.value
   if (count <= g.fit) return { first: 0, shown: count, x0: g.lead, overflow: false }
-  const shown = g.fit + 2
+  // Never one starting left of the field: it would sit wholly in the fade's transparent part (scootui's FieldGeometry::dots).
+  const shown = Math.min(g.fit + 2, Math.floor((g.right - g.dot) / g.step) + 1)
   return { first: count - shown, shown, x0: g.right - g.dot - (shown - 1) * g.step, overflow: true }
 })
+/**
+ * The caret at the entry's caret (scootui's FieldGeometry::caret_x): 5 px
+ * after the last dot at the end, centered in the gap between two dots
+ * mid-text, 5 px before the first at the start; clamped to the dots shown
+ * and never left of where it sits in an empty field.
+ */
 const caretX = computed(() => {
   const g = G.value
-  if (n.value === 0) return g.lead - a.value.px(5)
-  return dots.value.x0 + (dots.value.shown - 1) * g.step + g.dot + a.value.px(5)
+  const A = a.value
+  const home = g.lead - A.px(5)
+  const d = dots.value
+  if (d.shown === 0) return home
+  const caret = props.caret === undefined || !Number.isFinite(props.caret) ? n.value : Math.floor(props.caret)
+  const at = Math.min(d.shown, Math.max(0, caret - d.first))
+  let x: number
+  if (at === d.shown) x = d.x0 + (d.shown - 1) * g.step + g.dot + A.px(5)
+  else if (at === 0) x = d.x0 - A.px(5)
+  else x = d.x0 + at * g.step - Math.floor((g.step - g.dot + A.px(CARET)) / 2)
+  return Math.max(x, home)
 })
 
 // --- colors -----------------------------------------------------------------------
