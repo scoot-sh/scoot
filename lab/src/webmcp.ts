@@ -8,7 +8,8 @@
 // on a refusal (a duplicate or invalid name, the `tools` permissions policy,
 // a document that is not fully active). Aborting `signal` unregisters the
 // tool. `document.modelContext` exists only in a secure context in a browser
-// with WebMCP on: the origin trial (Chrome 149-162), or a flag locally.
+// with WebMCP on: the origin trial (Chrome 149-162; the lab reports "on"
+// from 150), or a flag locally.
 // Chrome 149 had only `navigator.modelContext`, which reads as absent here;
 // Chrome 150 added `document.modelContext`, and until 151 its registerTool
 // returned nothing, which reads as taken.
@@ -31,9 +32,11 @@ export interface ModelContext {
 }
 
 /**
- * "pending" until every registration settles; then "on" (the browser took
- * every tool), "absent" (no `document.modelContext`), or "refused: <reason>"
- * (at least one registration rejected: the first error and how many).
+ * "pending" until every registration settles (at most REGISTER_TIMEOUT_MS);
+ * then "on" (the browser took every tool), "absent" (no
+ * `document.modelContext`), or "refused: <reason>" (at least one
+ * registration rejected: the first error, clipped to REASON_MAX, and how
+ * many; or "refused: timeout ..." when the browser did not answer in time).
  */
 export type WebMcpStatus = "pending" | "on" | "absent" | `refused: ${string}`
 
@@ -58,14 +61,30 @@ function describeError(e: unknown): string {
 
 const isAbort = (e: unknown, signal: AbortSignal) => signal.aborted && (e === signal.reason || (e as { name?: unknown } | null)?.name === "AbortError")
 
+/** How long the browser has to answer every registration before the status reads "refused: timeout". */
+export const REGISTER_TIMEOUT_MS = 10_000
+
+/** The longest one refusal's reason gets, in the status and the warning: the status rides in every lab_snapshot, and the error text is the browser's (or a page's). */
+export const REASON_MAX = 200
+
+const clip = (text: string) => (text.length > REASON_MAX ? `${text.slice(0, REASON_MAX - 1)}…` : text)
+
 /**
  * Register every tool with `context` (pass `document.modelContext`), each
  * unregistered when `signal` aborts, and settle the status. Resolves with
- * it once every registration has settled; never rejects or throws, so a
- * browser that refuses cannot break the page. Warns once when the status
- * is not "on". A rejection caused by `signal` aborting is not a refusal.
+ * it once every registration has settled, or after `timeoutMs` with
+ * "refused: timeout" (a registration that settles later still updates the
+ * status, without a second warning); never rejects or throws, so a browser
+ * that refuses cannot break the page. Warns once when the status is not
+ * "on". A rejection caused by `signal` aborting is not a refusal.
  */
-export async function registerWebMcp(context: ModelContext | null | undefined, tools: readonly WebMcpTool[], signal: AbortSignal, secure = true): Promise<WebMcpStatus> {
+export async function registerWebMcp(
+  context: ModelContext | null | undefined,
+  tools: readonly WebMcpTool[],
+  signal: AbortSignal,
+  secure = true,
+  timeoutMs = REGISTER_TIMEOUT_MS,
+): Promise<WebMcpStatus> {
   if (!context || typeof context.registerTool !== "function") {
     status = "absent"
     console.warn(`lab: WebMCP is off: ${absentReason(secure)}. The lab's tools are not registered; window.lab still works.`)
@@ -81,13 +100,30 @@ export async function registerWebMcp(context: ModelContext | null | undefined, t
       return Promise.reject(e)
     }
   }
-  const results = await Promise.allSettled(tools.map(attempt))
+  const settled = Promise.allSettled(tools.map(attempt))
+  // The final status once every registration has answered.
+  const settle = (results: PromiseSettledResult<void>[]) => {
+    const refused: string[] = []
+    results.forEach((r, i) => {
+      if (r.status === "rejected" && !isAbort(r.reason, signal)) refused.push(clip(`${tools[i]!.name}: ${describeError(r.reason)}`))
+    })
+    status = refused.length ? `refused: ${refused[0]}${refused.length > 1 ? ` (and ${refused.length - 1} more of ${tools.length})` : ""}` : "on"
+    return refused
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<"timeout">((resolve) => (timer = setTimeout(() => resolve("timeout"), timeoutMs)))
+  const first = await Promise.race([settled, timeout])
+  clearTimeout(timer)
   if (signal.aborted) return status
-  const refused: string[] = []
-  results.forEach((r, i) => {
-    if (r.status === "rejected" && !isAbort(r.reason, signal)) refused.push(`${tools[i]!.name}: ${describeError(r.reason)}`)
-  })
-  status = refused.length ? `refused: ${refused[0]}${refused.length > 1 ? ` (and ${refused.length - 1} more of ${tools.length})` : ""}` : "on"
+  if (first === "timeout") {
+    status = `refused: timeout (the browser did not answer every registration in ${Math.round(timeoutMs / 1000)} s)`
+    console.warn(`lab: WebMCP ${status}; the lab's tools may be missing.`)
+    void settled.then((results) => {
+      if (!signal.aborted) settle(results)
+    })
+    return status
+  }
+  const refused = settle(first)
   if (refused.length) console.warn(`lab: WebMCP refused ${refused.length} of ${tools.length} tools: ${refused.join("; ")}`)
   return status
 }

@@ -31,8 +31,9 @@ minting one needs a Google account, so on www.scoot.sh/lab/
 2. Set the WebMCP entry's `token` and `expires` in `lab/origin-trial.mjs`
    (lab/README.md, "The origin trial token"). The bundle gate fails if
    `expires` is not the token's own expiry.
-3. After the deploy, open www.scoot.sh/lab/ in a stable Chrome 149-162
-   without the flag and check that `lab.snapshot().webmcp` is `"on"`.
+3. After the deploy, open www.scoot.sh/lab/ in a stable Chrome 150-162
+   (the trial spans 149-162, but Chrome 149 has only
+   `navigator.modelContext`, which the lab reads as absent) without the flag and check that `lab.snapshot().webmcp` is `"on"`.
 4. Renew it before it expires (check-bundle warns 30 days ahead). When the
    trial ends (2027-03-30), drop the entry and follow whatever Chrome ships.
 

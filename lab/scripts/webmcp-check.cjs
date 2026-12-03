@@ -79,6 +79,9 @@ async function withWebMcp(browser, url) {
   const r = await page.evaluate(async () => {
     const mc = document.modelContext
     if (!mc) return { missing: true }
+    // A refusal fails here with its reason, before executeTool is handed a tool that is not there.
+    const status = window.lab.snapshot().webmcp
+    if (status !== "on") return { status }
     const tools = await mc.getTools()
     const byName = new Map(tools.map((t) => [t.name, t]))
     const call = async (name, input) => JSON.parse(await mc.executeTool(byName.get(name), input))
@@ -104,6 +107,7 @@ async function withWebMcp(browser, url) {
   })
   await page.close()
   check(!r.missing, "document.modelContext is missing with --enable-features=WebMCP")
+  check(r.status === "on", 'lab.snapshot().webmcp is "on" before any tool is called', r.status)
   check(errors.length === 0, "page errors", errors)
   check(r.status === "on", 'lab.snapshot().webmcp is "on"', r.status)
   check(warnings.length === 0, "no WebMCP warning when it is on", warnings)

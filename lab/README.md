@@ -301,9 +301,12 @@ point (Chrome 150 and later; Chrome 152 removed `navigator.modelContext`).
 ### Check that it worked
 
 - `lab.snapshot().webmcp` (also in `lab_snapshot`): `"on"` when the browser
-  took every tool, `"absent"` when the browser has no WebMCP,
-  `"refused: <tool>: <error>"` when it rejected a registration, and
-  `"pending"` for the moment until the browser answers.
+  took every tool, `"absent"` when the browser has no WebMCP (or only
+  Chrome 149's `navigator.modelContext`), `"refused: <tool>: <error>"`
+  when it rejected a registration, and `"pending"` until the browser
+  answers. The browser has 10 seconds to answer every registration; after
+  that the status is `"refused: timeout (...)"`, and it still changes if
+  the browser answers later.
 - When it is not `"on"`, the page logs one console warning that says why.
 - In the page: `(await document.modelContext.getTools()).length` is 47.
 - With agent-browser: `agent-browser open <lab url>` names some of the
@@ -335,8 +338,9 @@ holds every record under 32 KiB.
 ### The origin trial token
 
 To turn WebMCP on for every visitor to www.scoot.sh/lab/, the page needs a
-token from Chrome's WebMCP origin trial (Chrome 149 to 162; the trial ends
-2027-03-30). Getting one needs a Google account, so a person does it:
+token from Chrome's WebMCP origin trial. The trial spans Chrome 149 to 162
+and ends 2027-03-30; the lab reports `"on"` from Chrome 150, the first
+with `document.modelContext`. Getting one needs a Google account, so a person does it:
 
 1. Register `https://www.scoot.sh` at
    <https://developer.chrome.com/origintrials/#/view_trial/4163014905550602241>.

@@ -32,7 +32,8 @@
 /** @type {OriginTrial[]} */
 export const ORIGIN_TRIALS = [
   // Chrome 149-162 (chromestatus.com/feature/5117755740913664; trial id
-  // 4163014905550602241). No token yet: see the header.
+  // 4163014905550602241); the lab reports "on" from 150 (src/webmcp.ts).
+  // No token yet: see the header.
   { feature: "WebMCP", origin: "https://www.scoot.sh", token: null, expires: null, trialEnds: "2027-03-30" },
 ]
 

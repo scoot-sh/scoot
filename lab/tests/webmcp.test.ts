@@ -3,7 +3,7 @@
 // abort) ends in the status lab.snapshot() reports and at most one warning.
 // What a real browser does with the tools is lab/scripts/webmcp-check.cjs.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { registerWebMcp, webmcpStatus, type ModelContext, type WebMcpTool } from "../src/webmcp"
+import { REASON_MAX, REGISTER_TIMEOUT_MS, registerWebMcp, webmcpStatus, type ModelContext, type WebMcpTool } from "../src/webmcp"
 // Vue reads `document` when it loads: load it (through the lab state) before
 // the fake `document` below exists, as tests/agent.test.ts does.
 import "../src/state"
@@ -101,6 +101,43 @@ describe("registerWebMcp", () => {
     const ac = new AbortController()
     const mc: ModelContext = { registerTool: (_t, o) => new Promise<void>((_, reject) => o?.signal?.addEventListener("abort", () => reject(o.signal!.reason))) }
     const p = registerWebMcp(mc, TOOLS, ac.signal)
+    ac.abort()
+    await p
+    expect(warn).not.toHaveBeenCalled()
+    expect(webmcpStatus()).not.toMatch(/^refused/)
+  })
+
+  it("clips each refusal's reason, in the status and the warning", async () => {
+    const huge = Object.assign(new Error("x".repeat(5000)), { name: "InvalidStateError" })
+    const s = await registerWebMcp(context({ a: huge, b: huge }), TOOLS, new AbortController().signal)
+    // "refused: " + one clipped reason + " (and 1 more of 3)"
+    expect(s.length).toBeLessThanOrEqual("refused: ".length + REASON_MAX + " (and 1 more of 3)".length)
+    expect(s).toMatch(/^refused: a: InvalidStateError: x+… \(and 1 more of 3\)$/)
+    const warning = String(warn.mock.calls[0]![0])
+    expect(warning.length).toBeLessThan(2 * REASON_MAX + 100)
+    expect(warning.match(/…/g)).toHaveLength(2)
+  })
+
+  it(`ends a registration the browser never answers in "refused: timeout" (${REGISTER_TIMEOUT_MS / 1000} s by default), with one warning`, async () => {
+    const mc: ModelContext = { registerTool: () => new Promise<void>(() => {}) }
+    expect(await registerWebMcp(mc, TOOLS, new AbortController().signal, true, 20)).toMatch(/^refused: timeout /)
+    expect(webmcpStatus()).toMatch(/^refused: timeout /)
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(REGISTER_TIMEOUT_MS).toBe(10_000)
+  })
+
+  it("lets a registration that answers after the timeout update the status, without a second warning", async () => {
+    let answer!: () => void
+    const late = new Promise<void>((r) => (answer = r))
+    expect(await registerWebMcp({ registerTool: () => late }, [tool("a")], new AbortController().signal, true, 20)).toMatch(/^refused: timeout/)
+    answer()
+    await vi.waitFor(() => expect(webmcpStatus()).toBe("on"))
+    expect(warn).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not call a timeout after an abort a refusal", async () => {
+    const ac = new AbortController()
+    const p = registerWebMcp({ registerTool: () => new Promise<void>(() => {}) }, TOOLS, ac.signal, true, 20)
     ac.abort()
     await p
     expect(warn).not.toHaveBeenCalled()
