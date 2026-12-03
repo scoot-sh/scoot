@@ -2140,6 +2140,12 @@ jobs:
           CHROME: ${{ steps.chromium.outputs.chrome }}
         run: node lab/scripts/webmcp-check.cjs lab/dist
 
+      - name: Seeds and Generate (lab/scripts/generate-check.cjs)
+        shell: nix shell --inputs-from . nixpkgs#nodejs_22 --command bash -euo pipefail {0}
+        env:
+          CHROME: ${{ steps.chromium.outputs.chrome }}
+        run: node lab/scripts/generate-check.cjs lab/dist
+
       - name: Parity with scoot-look validate
         shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}
         env:

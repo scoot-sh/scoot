@@ -1,3 +1,52 @@
+<script lang="ts">
+// The panel's choices and results live at module scope, not in the
+// component: the editor mounts only the active tab, and the documented flow
+// (Keep, then the Look tab to name the look, then back to export) must find
+// the variants still there. Nothing renders while the tab is hidden.
+import { ref as moduleRef } from "vue"
+import type { Slot as ModuleSlot } from "../edit"
+import { state as moduleState } from "../state"
+import type { GenStyle as ModuleStyle, Seeds as ModuleSeeds } from "../generate"
+
+interface Tile {
+  index: number
+  /** What it sets, as text: "seed 12" or "radius 120". */
+  label: string
+  ok: boolean
+  spec: unknown
+  preview: string | null
+  dropped: string | null
+  issues: string[]
+  raster: number | null
+  calm: boolean | null
+  hidden: string[]
+  twin: string | null
+  error: string
+}
+
+const slot = moduleRef<ModuleSlot>("a")
+const from = moduleRef("")
+const style = moduleRef<ModuleStyle>("own")
+const shape = moduleRef<string>("own")
+const hour = moduleRef<string>("own")
+const paletteFrom = moduleRef<"look" | "seeds">("look")
+const seedBase = moduleRef(moduleState.look.palette.background ?? "#161616")
+const seedAccent = moduleRef(moduleState.look.palette.accent ?? "#d97757")
+const seedContrast = moduleRef<number | null>(60)
+const axis = moduleRef<"seeds" | "param">("seeds")
+const seed = moduleRef<number | null>(1)
+const count = moduleRef<"4" | "8">("4")
+const paramId = moduleRef("composition")
+const valuesText = moduleRef("")
+/** The variants of the last sweep, and the slot and palette it drew them for: Keep keeps into that slot. */
+const tiles = moduleRef<Tile[]>([])
+const swept = moduleRef<{ slot: ModuleSlot; palette: ModuleSeeds | null } | null>(null)
+const busy = moduleRef(false)
+const note = moduleRef("")
+const kept = moduleRef("")
+const exportNote = moduleRef("")
+</script>
+
 <script setup lang="ts">
 // Generate: make a new wallpaper without writing a scene spec. Pick a scene
 // to start from, a style, the terrain's shape and hour, the palette and the
@@ -7,7 +56,7 @@
 // lab.sweep, lab.generateFromSeeds, lab.composeWallpaper, lab.exportLook,
 // lab.wallpaperFile), and every control is a ui-sdk component with a name,
 // so agent.act reaches each one.
-import { computed, ref, watch } from "vue"
+import { computed, watch } from "vue"
 import { Button } from "@ui-sdk/vue/button"
 import { Input } from "@ui-sdk/vue/input"
 import { NumberInput, NumberInputControl, NumberInputDecrement, NumberInputGroup, NumberInputIncrement } from "@ui-sdk/vue/number-input"
@@ -15,14 +64,13 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/vue/select"
 import { lab } from "../agent"
 import { state } from "../state"
-import type { Slot } from "../edit"
 import { isHex } from "../tokens/color"
 import { sweepVariants, SWEEP_MAX, type SweepVariant } from "../critique/loop"
 import { LIMITS } from "../wallpaper/spec.ts"
 import { glSupport } from "../wallpaper/gl/bitmaps.ts"
 import { HOURS } from "../wallpaper/gl/light.ts"
 import { SHAPES } from "../wallpaper/gl/shapes.ts"
-import { keepVariant, paramChoices, pinsFit, parseValues, SEED_MAX, seedRun, shuffleSeeds, shippedTwin, spreadValues, startScenes, STYLES, styleRecipe, type GenStyle, type Seeds } from "../generate"
+import { keepVariant, paramChoices, pinsFit, parseValues, SEED_MAX, seedRun, shuffleSeeds, shippedTwin, spreadValues, startScenes, STYLES, styleRecipe, type Seeds } from "../generate"
 import { downloadBundle, downloadWallpaper } from "./download"
 import Section from "./Section.vue"
 
@@ -30,27 +78,21 @@ import Section from "./Section.vue"
 const CHUNK = 4
 const OWN = "own"
 
-const slot = ref<Slot>("a")
 watch(slot, (s) => {
   // Slot B is the compare look: turn compare on with the current look, as the Seeds tab does.
   if (s === "b" && !state.compare) lab.compare(state.basePreset)
 })
 const scenes = computed(() => startScenes(slot.value))
 const noGl = computed(() => glSupport() === false)
-const from = ref(scenes.value[0]?.value ?? "")
-watch(scenes, (list) => {
-  if (!list.some((s) => s.value === from.value)) from.value = list[0]?.value ?? ""
-})
+watch(
+  scenes,
+  (list) => {
+    if (!list.some((s) => s.value === from.value)) from.value = list[0]?.value ?? ""
+  },
+  { immediate: true },
+)
 const start = computed(() => scenes.value.find((s) => s.value === from.value))
-const style = ref<GenStyle>("own")
 const recipe = computed(() => styleRecipe(style.value))
-const shape = ref<string>(OWN)
-const hour = ref<string>(OWN)
-
-const paletteFrom = ref<"look" | "seeds">("look")
-const seedBase = ref(state.look.palette.background ?? "#161616")
-const seedAccent = ref(state.look.palette.accent ?? "#d97757")
-const seedContrast = ref<number | null>(60)
 const palette = computed<Seeds | null>(() => (paletteFrom.value === "seeds" ? { base: seedBase.value, accent: seedAccent.value, contrast: seedContrast.value ?? 60 } : null))
 const paletteError = computed(() => {
   if (!palette.value) return ""
@@ -60,9 +102,6 @@ const paletteError = computed(() => {
   return c >= 30 && c <= 100 ? "" : "contrast must be 30 to 100"
 })
 
-const axis = ref<"seeds" | "param">("seeds")
-const seed = ref<number | null>(1)
-const count = ref<"4" | "8">("4")
 
 /** The spec as the options stand, seed left as the scene has it: what the parameter menu lists. */
 const generated = computed(() =>
@@ -80,36 +119,15 @@ const generated = computed(() =>
     : null,
 )
 const choices = computed(() => (generated.value?.ok ? paramChoices(generated.value.spec) : []))
-const paramId = ref("composition")
 const choice = computed(() => choices.value.find((c) => c.id === paramId.value) ?? choices.value[0])
-const valuesText = ref("")
 watch(
   [choice, count],
   ([c, n]) => {
     if (c) valuesText.value = spreadValues(c, Number(n)).join(", ")
   },
-  { immediate: true },
+  // On a remount the values typed before stay.
+  { immediate: !valuesText.value },
 )
-
-interface Tile {
-  index: number
-  /** What it sets, as text: "seed 12" or "radius 120". */
-  label: string
-  ok: boolean
-  spec: unknown
-  preview: string | null
-  dropped: string | null
-  issues: string[]
-  raster: number | null
-  calm: boolean | null
-  hidden: string[]
-  twin: string | null
-  error: string
-}
-const tiles = ref<Tile[]>([])
-const busy = ref(false)
-const note = ref("")
-const kept = ref("")
 
 function tileOf(v: SweepVariant, i: number, spec: unknown, what: string, dropped: string | null): Tile {
   const label = "seed" in v ? `seed ${v.seed}` : `${what} ${JSON.stringify(v.value)}`
@@ -150,21 +168,25 @@ async function generate(seeds?: number[]) {
     values = parsed
     what = param.param.key
   }
+  // The slot and palette are fixed for the whole sweep (the slot control is disabled while it runs).
+  const at = slot.value
+  const pal = palette.value
   busy.value = true
   tiles.value = []
+  swept.value = { slot: at, palette: pal }
   try {
-    for (let at = 0; at < values.length; at += CHUNK) {
-      const part = values.slice(at, at + CHUNK)
+    for (let first = 0; first < values.length; first += CHUNK) {
+      const part = values.slice(first, first + CHUNK)
       const opts = param ? { spec: g.spec, param: { ...param.param, values: part } } : { spec: g.spec, seeds: part }
       // The same specs lab.sweep draws, so Keep composes exactly the variant shown.
       const planned = sweepVariants(opts)
-      const r = await lab.sweep({ ...opts, slot: slot.value, ...(palette.value ? { palette: palette.value } : {}) })
+      const r = await lab.sweep({ ...opts, slot: at, ...(pal ? { palette: pal } : {}) })
       if (!r.ok || !planned.ok) {
         note.value = !r.ok ? r.error : (planned as { error: string }).error
         break
       }
       const dropped = r.previews?.reason ?? null
-      r.variants.forEach((v, i) => tiles.value.push(tileOf(v, at + i, planned.variants[i]!.spec, what, dropped)))
+      r.variants.forEach((v, i) => tiles.value.push(tileOf(v, first + i, planned.variants[i]!.spec, what, dropped)))
     }
   } finally {
     busy.value = false
@@ -183,12 +205,13 @@ function shuffle() {
 
 async function keep(t: Tile) {
   kept.value = ""
-  if (paletteError.value) return void (kept.value = `Not kept: palette ${paletteError.value}`)
-  const r = await keepVariant(t.spec, slot.value, palette.value)
-  kept.value = r.ok ? `Kept ${t.label} as ${slot.value.toUpperCase()}'s wallpaper (${r.file}). Export it below.` : `Not kept: ${r.errors?.length ? `${r.error}: ${r.errors.join("; ")}` : r.error}`
+  // Into the slot the variants were drawn for, with the palette they were drawn in.
+  const s = swept.value
+  if (!s) return
+  const r = await keepVariant(t.spec, s.slot, s.palette)
+  kept.value = r.ok ? `Kept ${t.label} as ${s.slot.toUpperCase()}'s wallpaper (${r.file}). Export it below.` : `Not kept: ${r.errors?.length ? `${r.error}: ${r.errors.join("; ")}` : r.error}`
 }
 
-const exportNote = ref("")
 async function saveBundle() {
   exportNote.value = (await downloadBundle(slot.value)) || `Saved ${target()}.zip`
 }
@@ -265,7 +288,7 @@ const fmt = (n: number) => (Math.round(n * 10) / 10).toString()
 
     <Section title="Palette" note="The slot's look, or the look repainted from three seeds (as the Seeds tab does). Seeds apply to the slot only when you keep a variant.">
       <div class="wide row">
-        <SegmentedControl v-model="slot" aria-label="Generate slot" class="seg">
+        <SegmentedControl v-model="slot" aria-label="Generate slot" class="seg" :disabled="busy">
           <SegmentedControlIndicator class="seg-ind" />
           <SegmentedControlItem value="a" class="l-chip" aria-label="Generate in slot A">Slot A</SegmentedControlItem>
           <SegmentedControlItem value="b" class="l-chip" aria-label="Generate in slot B">Slot B</SegmentedControlItem>
@@ -349,6 +372,7 @@ const fmt = (n: number) => (Math.round(n * 10) / 10).toString()
       <p v-if="note" class="bad wide" role="status">{{ note }}</p>
     </Section>
 
+    <p v-if="tiles.length && swept" class="dim">Drawn for slot {{ swept.slot.toUpperCase() }}{{ swept.palette ? ", with the seeds" : ", with its look's palette" }}: Keep keeps into that slot.</p>
     <section v-if="tiles.length" class="grid" aria-label="Generated variants">
       <article v-for="t in tiles" :key="t.index" class="tile" :class="{ refused: !t.ok }">
         <img v-if="t.preview" :src="t.preview" :alt="`Variant ${t.index + 1}, ${t.label}: the default desktop`" />
