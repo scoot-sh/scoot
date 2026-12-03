@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { RASTER_CEILING_MS, resetRefusals, setBitmapStore, setRasterBackend, type BitmapStore } from "../src/scene/raster"
 import { NO_WEBGL, setGlDrawer } from "../src/wallpaper/gl/bitmaps"
 import { LIGHT_KEYS } from "../src/wallpaper/gl/light"
-import type { SceneSpec } from "../src/wallpaper/spec"
+import { specFile, validateSpec, type SceneSpec } from "../src/wallpaper/spec"
 
 const saved = new Map<string, string>()
 ;(globalThis as { localStorage?: unknown }).localStorage = {
@@ -312,11 +312,60 @@ describe("a seeded look carries none of its base look's colors", () => {
     expect(look.wallpaper?.fill).toBe(look.palette.background)
     expect(look.wallpaper?.glow).toBe(look.palette.accent)
   })
-  it("for every shipped look: the exported look.toml and a generated scene name no hex of the base's", () => {
-    for (const base of presets.PRESETS.filter((p) => p.origin === "shipped")) {
+  const shipped = () => presets.PRESETS.filter((p) => p.origin === "shipped")
+  const pinsOf = (spec: SceneSpec | undefined) => Object.values(spec?.pin ?? {}).map((h) => String(h).toLowerCase())
+  it("for every shipped look: seeded and exported with no Keep, the bundle ships the scene redrawn, not the base's file", async () => {
+    expect(shipped().length).toBeGreaterThan(0)
+    for (const base of shipped()) {
       st.applyPreset(base.name, "a", { fresh: true })
-      const theirs = new Set([...hexes(base.source), ...Object.values(base.look.lab?.["wallpaper-scene"]?.pin ?? {}).map((h) => String(h).toLowerCase())])
-      expect(lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a", contrast: 65 }).ok).toBe(true)
+      const scene = base.look.lab?.["wallpaper-scene"] as SceneSpec | undefined
+      expect(scene, `${base.name} ships a scene`).toBeDefined()
+      const before = d.exportBundle("a") as { ok: true; wallpaper: string }
+      // The base names its shipped file, which the stage shows as it is.
+      expect(before.wallpaper, base.name).toBe(base.look.wallpaper?.image)
+      const r = await lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a", contrast: 65 })
+      expect(r.ok, JSON.stringify(r)).toBe(true)
+      expect((r as { wallpaper: { ok: boolean } }).wallpaper.ok, base.name).toBe(true)
+      await nextTick()
+      const b = d.exportBundle("a") as { ok: true; toml: string; scene: string; wallpaper: string; wallpaperFile: unknown }
+      // Rendered from the slot's scene in the seeded palette, under its own name, never the base's baked file.
+      expect(b.wallpaper, base.name).not.toBe(before.wallpaper)
+      expect(b.wallpaper, base.name).toBe(specFile(g.unpin(validateSpec(scene).spec!)))
+      expect(b.wallpaperFile, base.name).not.toBeNull()
+      const exported = JSON.parse(b.scene) as SceneSpec
+      expect(Object.keys(exported.pin ?? {}), base.name).toEqual([])
+      const theirs = new Set([...hexes(base.source), ...pinsOf(scene)])
+      expect([...hexes(b.toml), ...hexes(b.scene)].filter((h) => theirs.has(h)), base.name).toEqual([])
+    }
+  })
+  it("an image wallpaper (a photo) is kept, and the result says so", async () => {
+    st.state.look.lab = { ...st.state.look.lab, "wallpaper-scene": undefined }
+    st.state.look.wallpaper = { ...st.state.look.wallpaper, image: "beach.jpg" }
+    const r = await lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a" })
+    expect(r.ok).toBe(true)
+    expect(r).toMatchObject({ wallpaper: null })
+    expect((r as { wallpaperNote: string }).wallpaperNote).toMatch(/beach\.jpg is an image, not a scene, so it is kept/)
+    expect(st.state.look.wallpaper?.image).toBe("beach.jpg")
+    expect(st.state.look.palette.background).toBe("#1b2a2f")
+  })
+  it("a redraw that is refused keeps the old picture, repaints the colors, and gives the reason", async () => {
+    setGlDrawer(async () => ({ url: "data:,", ms: 0 }), true)
+    const gl = g.startScenes("a").find((s) => s.gl && s.origin === "library")!
+    const spec = ok(g.generateScene({ from: gl.value })).spec
+    setGlDrawer(async () => ({ url: "data:,", ms: 0 }), false)
+    st.state.look.lab = { ...st.state.look.lab, "wallpaper-scene": spec }
+    const image = st.state.look.wallpaper?.image
+    const r = await lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a" })
+    expect(r.ok).toBe(true)
+    expect((r as { wallpaperNote: string }).wallpaperNote).toBe(`the wallpaper keeps its old picture: ${NO_WEBGL}`)
+    expect(st.state.look.wallpaper?.image).toBe(image)
+    expect(st.state.look.palette.background).toBe("#1b2a2f")
+  })
+  it("for every shipped look: the exported look.toml and a generated scene name no hex of the base's", async () => {
+    for (const base of shipped()) {
+      st.applyPreset(base.name, "a", { fresh: true })
+      const theirs = new Set([...hexes(base.source), ...pinsOf(base.look.lab?.["wallpaper-scene"] as SceneSpec | undefined)])
+      expect((await lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a", contrast: 65 })).ok).toBe(true)
       const from = base.look.lab?.["wallpaper-scene"] ? "current" : "flat-planet"
       // The Generate tab's choice on a repainted look: its pins do not fit, so they drop.
       expect(g.pinsFit(from, "a"), base.name).toBe(false)
@@ -337,13 +386,13 @@ describe("pinned roles", () => {
     expect(ok(g.generateScene({ from: "afterglow", pins: "drop" })).spec.pin).toEqual({})
     expect(g.generateScene({ from: "afterglow", pins: "maybe" }).ok).toBe(false)
   })
-  it("pins fit only the palette they were chosen for", () => {
+  it("pins fit only the palette they were chosen for", async () => {
     expect(g.pinsFit("current", "a")).toBe(true)
     expect(g.pinsFit("afterglow", "a")).toBe(true)
     expect(g.pinsFit("linen", "a")).toBe(false)
     expect(g.pinsFit("pixel-dusk", "a")).toBe(false)
     expect(g.pinsFit("current", "b")).toBe(false)
-    lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a" })
+    await lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a" })
     expect(g.pinsFit("current", "a")).toBe(false)
   })
 })

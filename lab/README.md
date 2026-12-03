@@ -240,7 +240,7 @@ in a browser with WebMCP (`document.modelContext`), as tools (see
   | `lab.importLook(toml, slot?)` | look.toml in; returns `errors` (refused) and `warnings` |
   | `lab.describeTokens()` | every settable path (look leaves, `apps.<app>.<key>`, `lab.*`, `desktop.*`) with its type, range or options and fallback; the palette roles and what each falls back to; the bundled fonts |
   | `lab.setToken(path, value, slot?)`, `lab.setTokens({...})` | `palette.accent`, `apps.scootbar.bar.padding`, `lab.hairline`, `desktop.layout.gap`; `null` unsets; refused values return the reason; a font the lab does not bundle is set but returns a warning (scoot uses it if fontconfig finds it, the lab draws a fallback) |
-  | `lab.generateFromSeeds({ base, accent, contrast }, slot?)` | repaint from three seeds, keeping fonts, shape and wallpaper (its fill and glow, the cursor accent and the lab's color tokens take the new colors) |
+  | `await lab.generateFromSeeds({ base, accent, contrast }, slot?)` | repaint from three seeds, keeping fonts, shape and effects (the wallpaper's fill and glow, the cursor accent and the lab's color tokens take the new colors); a scene wallpaper is drawn again in the new colors without its pins (`wallpaper`: the compose result), an image wallpaper is kept, and a refused redraw keeps the old picture (`wallpaperNote` says which) |
   | `await lab.lookFromImage({ file \| dataUrl, polarity?, name?, base?, slot? })` | a whole look from an image, as `scoot look new NAME --from-image PATH` makes it (see [Looks from an image](#looks-from-an-image)); WebMCP `lab_look_from_image` takes `dataUrl` |
   | `lab.toggleSurface(name, on?)`, `lab.setPopup(kind)` | wallpaper, windows, bar, popup, launcher, switcher, notifications, center, osd, lock, greeter, agent, authkit |
   | `lab.scene(action, index?)`, `lab.setNotifications(n)` | focus-left, focus-right, or workspace 0-3 (0: terminal, music, browser; 1: files, chat, editor; 2: calm; 3: dense); 1-4 notification cards |
@@ -508,7 +508,10 @@ has an accessible name.
    `agent-browser open http://localhost:5173`, then `agent-browser snapshot -i`.
 2. **Colors**: the **Seeds** tab: fill `seed.base` and `seed.accent`,
    set the `seed.contrast` slider (focus it, then the arrow keys), press
-   **Apply to A**.
+   **Apply to A**, and wait for the `Seeds result` status to start with
+   `Applied to A`. The look's wallpaper scene is redrawn in the new
+   colors, so a look exported now (step 6, from the **File** tab's
+   **Download bundle (.zip)**) is already whole.
 3. **Other parts**: the **Look** tab names each field by its token path
    (`shape.radius`, `fonts.ui`, `opacity.bar`, `effects.shadow`, ...); the
    **Apps** tab holds the bar, launcher and notification keys
@@ -527,7 +530,9 @@ has an accessible name.
    or check it with `scoot look validate scoot-looks/NAME`.
 
 `scripts/agent-look.mjs` runs these steps end to end with agent-browser
-(`AGENT_BROWSER=<binary> node scripts/agent-look.mjs URL OUTDIR [NAME]`),
+(`AGENT_BROWSER=<binary> node scripts/agent-look.mjs URL OUTDIR [NAME]`;
+add `direct` after NAME to skip step 4 and export from the File tab, which
+also checks that the zip's wallpaper is not the base look's shipped file),
 and `scripts/agent-look-native.sh OUTDIR/NAME.zip OUTDIR` validates the
 export with `scoot look validate` and takes scoot's own default-desktop
 screenshot with it applied, to compare with the lab's
@@ -1848,6 +1853,14 @@ scene spec:
    cursor's `accent` to the new accent, and the lab's color tokens
    (`lab.agent-color`, `lab.ring-gradient`, `lab.wallpaper-gradient`)
    from the new palette, so no color of the base look is left.
+   **Apply** in the Seeds tab also draws the look's wallpaper scene again
+   in the new colors, without its pins, and makes that picture the
+   slot's wallpaper (`wallpaper-<hash>.webp`), so a seeded look never
+   shows or exports its base look's baked file. A redraw refused like a
+   Keep (the raster budget, the 2 s ceiling, no WebGL2) keeps the old
+   picture, and the note under the buttons gives the reason. A look whose
+   wallpaper is an image (a photo) keeps it, and the note says so: only a
+   scene can be redrawn.
 3. **Variants**: 4 or 8 seeds from the first seed, **Shuffle** for random
    seeds, or **One parameter** (composition, horizon, grain, or a layer's
    numeric or enum param) with its values. **Generate** sweeps them

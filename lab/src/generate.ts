@@ -7,7 +7,9 @@
 // lab.composeWallpaper. Nothing here draws; only keepVariant changes a look.
 
 import type { Slot } from "./edit"
-import { composeWallpaper, seedLook, slotOf, target } from "./design"
+import { composeWallpaper, seedLook, slotOf, target, unpin } from "./design"
+
+export { unpin }
 import { state } from "./state"
 import { clip } from "./clip"
 import { PRESETS } from "./tokens/presets"
@@ -214,15 +216,6 @@ export function seedRun(seed: number, n: number): number[] {
 }
 
 // --- the spec -----------------------------------------------------------------------------
-
-/**
- * The scene without its pinned roles, so every color follows the palette it
- * is drawn with (a look's scene pins some roles to that look's hexes:
- * afterglow's sky and glow). Pure.
- */
-export function unpin(spec: SceneSpec): SceneSpec {
-  return Object.keys(spec.pin ?? {}).length ? { ...spec, pin: {} } : spec
-}
 
 /**
  * Whether the scene `from` names keeps its pinned roles on slot `slot`:

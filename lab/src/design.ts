@@ -237,6 +237,39 @@ export function seedLook(seeds: unknown, slot: Slot = "a") {
   return { ok: true as const, palette: look.palette, errors: validateLook(look) }
 }
 
+/**
+ * The scene without its pinned roles, so every color follows the palette it
+ * is drawn with (a look's scene pins some roles to that look's hexes:
+ * afterglow's sky and glow). Pure.
+ */
+export function unpin(spec: SceneSpec): SceneSpec {
+  return Object.keys(spec.pin ?? {}).length ? { ...spec, pin: {} } : spec
+}
+
+/**
+ * Repaint a slot from seeds, and its wallpaper with them: a scene is drawn
+ * again in the new palette (its pinned roles dropped, as they were the old
+ * look's hexes) and composed as the slot's wallpaper, so the page and every
+ * export show the new picture, never the base look's baked file. The redraw
+ * goes through composeWallpaper: refused (the raster budget, the 2 s
+ * ceiling, no WebGL2), the slot keeps its old picture and `wallpaperNote`
+ * says why. An image wallpaper (a photo) is kept, and `wallpaperNote` says
+ * so: only a scene can be redrawn.
+ */
+export async function reseedLook(seeds: unknown, slot: Slot = "a") {
+  const r = seedLook(seeds, slot)
+  if (!r.ok) return r
+  const t = target(slot)!
+  const scene = t.look.lab?.["wallpaper-scene"]
+  if (!scene) {
+    const image = t.look.wallpaper?.image
+    return { ...r, wallpaper: null, ...(image ? { wallpaperNote: `the wallpaper ${image} is an image, not a scene, so it is kept as it is: only a scene can be redrawn in the new colors` } : {}) }
+  }
+  const c = await composeWallpaper(unpin(scene), slot)
+  if (!c.ok) return { ...r, wallpaper: null, wallpaperNote: `the wallpaper keeps its old picture: ${c.error}${c.errors?.length ? `: ${c.errors.join("; ")}` : ""}` }
+  return { ...r, wallpaper: c }
+}
+
 /** Build a whole look in slot A: a base look (or a clean start), seeded colors, a name and a wallpaper. */
 export function generateLook(opts: unknown) {
   if (!opts || typeof opts !== "object" || Array.isArray(opts)) return fail("options must be { seeds, name, title?, description?, wallpaperSpec?, from? }")
@@ -256,7 +289,9 @@ export function generateLook(opts: unknown) {
   const base = typeof from === "string" ? presetByName(from) : undefined
   if (!base) return fail(`from must name a preset (${PRESETS.map((p) => p.name).join(", ")}) or be null for a clean start`)
   // Check the spec before changing anything.
-  const specIn = o.wallpaperSpec ?? (clean ? undefined : base.look.lab?.["wallpaper-scene"])
+  // The base's own scene is drawn in the seeded palette alone: its pins were the base's hexes.
+  const baseScene = clean ? undefined : base.look.lab?.["wallpaper-scene"]
+  const specIn = o.wallpaperSpec ?? (baseScene ? unpin(baseScene) : undefined)
   const v = specIn === undefined ? null : validateSpec(specIn)
   if (v && !v.spec) return fail("the wallpaper spec was refused", v.errors)
   if (v?.spec && usesGl(v.spec) && glSupport() === false) return fail(NO_WEBGL)

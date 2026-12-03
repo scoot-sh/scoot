@@ -27,7 +27,7 @@ import { resolveLook } from "./tokens/resolve"
 import { hasOwn } from "./tokens/grammar"
 import { importLook } from "./tokens/toml"
 import { validateLook } from "./tokens/validate"
-import { composeWallpaper, critique, exportBundle, generateLook, seedLook, wallpaperFile, wallpaperIdMap, type IdMapOptions } from "./design"
+import { composeWallpaper, critique, exportBundle, generateLook, reseedLook, wallpaperFile, wallpaperIdMap, type IdMapOptions } from "./design"
 import { describeCatalog, sceneJsonSchema, usesGl, validateSpec } from "./wallpaper/spec.ts"
 import { SCENES, sceneByName } from "./wallpaper/library.ts"
 import { glSupport, NO_WEBGL } from "./wallpaper/gl/bitmaps.ts"
@@ -135,10 +135,10 @@ export const lab = {
   lookFromImage(opts: { file?: Blob; dataUrl?: string; polarity?: "dark" | "light"; name?: string; slot?: Slot; base?: string | null; from?: string | null }) {
     return lookFromImage(opts)
   },
-  /** Repaint a slot from three seeds; keeps fonts, shape, effects, wallpaper. */
-  generateFromSeeds(seeds: { base: string; accent: string; contrast?: number }, slot: Slot = "a") {
+  /** Repaint a slot from three seeds; keeps fonts, shape and effects, and redraws a scene wallpaper in the new colors. */
+  async generateFromSeeds(seeds: { base: string; accent: string; contrast?: number }, slot: Slot = "a") {
     if (slot !== "a" && slot !== "b") return { ok: false, error: 'slot must be "a" or "b"' }
-    return seedLook(seeds, slot)
+    return reseedLook(seeds, slot)
   },
   /** Show, hide or flip a surface. */
   toggleSurface(name: SurfaceKey, on?: boolean) {
@@ -823,7 +823,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
     },
     run: (i) => lab.lookFromImage({ dataUrl: i.dataUrl as string, polarity: i.polarity as "dark" | "light" | undefined, name: i.name as string | undefined, slot: (i.slot as Slot) ?? "a", base: i.base as string | null | undefined }),
   },
-  { name: "lab_generate_from_seeds", description: "Repaint a look from three seeds (base, accent hex; contrast 30-100) in OKLCH, keeping fonts, shape and wallpaper.", inputSchema: { type: "object", properties: { base: { type: "string" }, accent: { type: "string" }, contrast: { type: "number" }, slot: { enum: ["a", "b"] } }, required: ["base", "accent"] }, run: (i) => lab.generateFromSeeds({ base: String(i.base), accent: String(i.accent), contrast: Number(i.contrast ?? 60) }, (i.slot as Slot) ?? "a") },
+  { name: "lab_generate_from_seeds", description: "Repaint a look from three seeds (base, accent hex; contrast 30-100) in OKLCH, keeping fonts, shape and effects. A scene wallpaper is drawn again in the new colors (wallpaper: the compose result; refused, the old picture stays and wallpaperNote says why); an image wallpaper is kept (wallpaperNote says so).", inputSchema: { type: "object", properties: { base: { type: "string" }, accent: { type: "string" }, contrast: { type: "number" }, slot: { enum: ["a", "b"] } }, required: ["base", "accent"] }, run: (i) => lab.generateFromSeeds({ base: String(i.base), accent: String(i.accent), contrast: Number(i.contrast ?? 60) }, (i.slot as Slot) ?? "a") },
   { name: "lab_toggle_surface", description: `Show or hide a surface: ${SURFACES.join(", ")}.`, inputSchema: { type: "object", properties: { name: { enum: [...SURFACES] }, on: { type: "boolean" } }, required: ["name"] }, run: (i) => lab.toggleSurface(i.name as SurfaceKey, i.on as boolean | undefined) },
   { name: "lab_set_fidelity", description: "native = only what scoot draws today; aspirational = also draw (badged) gap effects.", inputSchema: { type: "object", properties: { mode: { enum: ["native", "aspirational"] } }, required: ["mode"] }, run: (i) => lab.setFidelity(i.mode as "native" | "aspirational") },
   { name: "lab_bar_schema", description: "The JSON Schema of a bar design: modules per section (left, center, right, from the default bar's twelve), shape (span, islands, island), chrome (none, chips, separators), margin (gap or flush), radius, padding, spacing, opacity, the workspaces pill shape and the title's app dot. Every field is a bar.toml key native scootbar reads.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.barSchema() },
