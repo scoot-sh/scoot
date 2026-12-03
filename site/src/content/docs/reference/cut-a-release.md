@@ -85,9 +85,11 @@ notes written under Unreleased.
    merging. If a dispatch failed, run it yourself on the PR's
    `release-plz-…` branch (`gh workflow run ci.yml --ref <branch>`,
    likewise `packaging.yml`, `deb.yml`, `rpm.yml`, `arch.yml`, and
-   `release.yml` with no `tag` for its lint job), or approve the held
-   runs.
-4. Merge. release-plz pushes `vX.Y.Z`, and the release workflow builds
+   `release.yml` with no `tag` for its lint job).
+4. Approve the PR's held `pull_request` runs ("Approve workflows to run"
+   on the PR). Until they finish green the PR cannot enter the merge
+   queue, even with every dispatched check green.
+5. Merge. release-plz pushes `vX.Y.Z`, and the release workflow builds
    and publishes it, then its verify job downloads the published assets
    and runs every binary.
 
@@ -196,14 +198,16 @@ packaging gate) are the real checks. If the "Dispatch the
 release PR's checks" step failed, run them yourself on the PR's
 `release-plz-…` branch (`gh workflow run ci.yml --ref <branch>`, likewise
 `packaging.yml`, `deb.yml`, `rpm.yml`, `arch.yml`, and `release.yml`
-with no `tag`), or approve the held runs.
+with no `tag`).
 
 > **Symptom:** every check is green and auto-merge is on, but the release
 > PR never enters the merge queue.
 
-The held `pull_request` runs block it. Approve them ("Approve workflows to
-run" on the PR, or `gh api -X POST repos/scoot-sh/scoot/actions/runs/<id>/approve`
-for each). When they finish green, the PR joins the queue.
+The held `pull_request` runs block it (step 4). Approve them ("Approve
+workflows to run" on the PR, or
+`gh api -X POST repos/scoot-sh/scoot/actions/runs/<id>/approve` for each
+run whose conclusion is `action_required`). When they finish green, the PR
+joins the queue.
 
 ## Downstream bumps (try-scoot and scoot-iso)
 
