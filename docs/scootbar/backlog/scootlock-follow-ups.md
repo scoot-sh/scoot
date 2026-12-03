@@ -25,11 +25,9 @@ fallback. The auth worker's copy lives in the same kind of page. Left to do:
 fold `sys/mem.rs` onto `scootbg_mem::LockedRegion` (one implementation of the
 mlock/wipe logic, keeping the refuse-to-start check), and draw the dots from
 the field's own paint (#1061) instead of `typed_chars()` in `lock/app.rs`.
-Also open from the #1049 security review: the idle-wakeup test
-(`tests/lock.rs`, `a_locked_idle_locker_does_not_wake`) flaked once in 11
-`cargo test` runs (wait for frame callbacks instead of a fixed 500 ms settle);
-the kicker, initials, layout chip and name still use 700 where the lab uses
-600/500 (#1045 weights make this closable).
+Also open from the #1049 security review: the kicker, initials, layout chip
+and name still use 700 where the lab uses 600/500 (#1045 weights make this
+closable).
 
 ## The gap
 
