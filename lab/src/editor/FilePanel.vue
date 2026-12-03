@@ -6,10 +6,8 @@ import { lab } from "../agent"
 import { state } from "../state"
 import { exportLook } from "../tokens/toml"
 import { validateLook } from "../tokens/validate"
-import { bundleEntries, exportBundle, wallpaperBytes } from "../design"
-import { PRESETS } from "../tokens/presets"
-import { SCENES, sceneByName } from "../wallpaper/library.ts"
-import { storeZip } from "../tokens/zip"
+import { exportBundle } from "../design"
+import { downloadBundle } from "./download"
 
 const withLab = ref(true)
 const text = computed(() => exportLook(state.look, { lab: withLab.value }))
@@ -35,59 +33,8 @@ function download() {
 const bundle = computed(() => exportBundle("a"))
 const nix = computed(() => (bundle.value.ok ? bundle.value.nix : ""))
 const bundleNote = ref("")
-async function downloadBundle() {
-  const b = exportBundle("a")
-  if (!b.ok) return
-  bundleNote.value = ""
-  let image: Uint8Array | null = null
-  if (b.wallpaper) {
-    // The image's own bytes (an upload stays the file it was), or the scene's WebP.
-    const w = await wallpaperBytes("a")
-    if (w.ok) image = w.data
-    else bundleNote.value = `wallpaper not included: ${w.error}`
-  }
-  // Entries carry the folder look.nix expects, so unzipping beside home.nix is the whole setup.
-  const a = document.createElement("a")
-  a.href = URL.createObjectURL(new Blob([storeZip(bundleEntries(b, image))], { type: "application/zip" }))
-  a.download = `${b.name}.zip`
-  a.click()
-  URL.revokeObjectURL(a.href)
-}
-
-// Generate wallpaper: a scene from a lab look (or the current one), reseeded, in this look's palette.
-const scenes = computed(() => PRESETS.filter((p) => p.look.lab?.["wallpaper-scene"]).map((p) => p.name))
-// Library scenes (src/scenes/) as "lib:<name>", after the looks' own.
-const library = SCENES.map((s) => ({ value: `lib:${s.name}`, label: `${s.title}${s.gl ? " (WebGL)" : ""}` }))
-const sceneFrom = ref(state.look.lab?.["wallpaper-scene"] ? "current" : (scenes.value[0] ?? ""))
-const seed = ref(1)
-const genNote = ref("")
-async function generate() {
-  const from = sceneFrom.value
-  const base =
-    from === "current"
-      ? state.look.lab?.["wallpaper-scene"]
-      : from.startsWith("lib:")
-        ? sceneByName(from.slice(4))?.scene
-        : PRESETS.find((p) => p.name === from)?.look.lab?.["wallpaper-scene"]
-  if (!base) {
-    genNote.value = "no scene to start from"
-    return
-  }
-  genNote.value = "Rendering…"
-  const r = await lab.composeWallpaper({ ...base, seed: Math.max(0, Math.round(seed.value)) })
-  genNote.value = r.ok ? `Wallpaper ${r.file}: ${r.layers} layers, ${r.elements} elements` : `${r.error}${r.errors ? `: ${r.errors.join("; ")}` : ""}`
-}
-async function downloadWallpaper() {
-  const w = await wallpaperBytes("a")
-  if (!w.ok) {
-    genNote.value = w.error
-    return
-  }
-  const a = document.createElement("a")
-  a.href = URL.createObjectURL(new Blob([w.data as Uint8Array<ArrayBuffer>]))
-  a.download = w.name
-  a.click()
-  URL.revokeObjectURL(a.href)
+async function saveBundle() {
+  bundleNote.value = await downloadBundle("a")
 }
 
 const copied = ref(false)
@@ -128,24 +75,9 @@ async function copy() {
       </p>
       <pre class="code">{{ nix }}</pre>
       <div class="actions">
-        <button type="button" class="l-chip l-primary" @click="downloadBundle">Download bundle (.zip)</button>
+        <button type="button" class="l-chip l-primary" @click="saveBundle">Download bundle (.zip)</button>
       </div>
       <p v-if="bundleNote" class="bad">{{ bundleNote }}</p>
-    </section>
-    <section class="card">
-      <h3>Generate wallpaper</h3>
-      <p>Draws a scene in this look's palette and makes it the wallpaper. Change the seed for a new arrangement.</p>
-      <div class="actions">
-        <select v-model="sceneFrom" aria-label="Scene">
-          <option v-if="state.look.lab?.['wallpaper-scene']" value="current">current scene</option>
-          <option v-for="n in scenes" :key="n" :value="n">{{ n }} scene</option>
-          <option v-for="s in library" :key="s.value" :value="s.value">{{ s.label }}</option>
-        </select>
-        <label class="opt">seed <input v-model.number="seed" type="number" min="0" max="2147483647" aria-label="Seed" /></label>
-        <button type="button" class="l-chip l-primary" @click="generate">Generate wallpaper</button>
-        <button type="button" class="l-chip" @click="downloadWallpaper">Download WebP</button>
-      </div>
-      <p v-if="genNote">{{ genNote }}</p>
     </section>
     <section class="card">
       <h3>Import</h3>

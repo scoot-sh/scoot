@@ -155,11 +155,11 @@ describe("agent bridge: the greeter", () => {
 })
 
 describe("agent bridge: never throws", () => {
-  it("seed and token setters refuse bad input with { ok: false }", () => {
+  it("seed and token setters refuse bad input with { ok: false }", async () => {
     for (const r of [
-      lab.generateFromSeeds({ base: "zz", accent: "#ff0000" }),
-      lab.generateFromSeeds({ base: "#101010", accent: "#ff0000", contrast: Number.NaN }),
-      lab.generateFromSeeds(null as never),
+      await lab.generateFromSeeds({ base: "zz", accent: "#ff0000" }),
+      await lab.generateFromSeeds({ base: "#101010", accent: "#ff0000", contrast: Number.NaN }),
+      await lab.generateFromSeeds(null as never),
       lab.setTokens(null as never),
       lab.setTokens([] as never),
       lab.importLook(42 as never),

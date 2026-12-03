@@ -1,18 +1,21 @@
 <script setup lang="ts">
 // The editor sheet: tabs for the look's tokens, per-app keys and desktop
-// config, gap tokens, the seed generator, contrast and the file.
+// config, gap tokens, the seed generator, the wallpaper generator, contrast
+// and the file.
 import { Tabs, TabsList, TabsPanel, TabsTab, TabsIndicator } from "@ui-sdk/vue/tabs"
 import { state } from "../state"
 import LookPanel from "./LookPanel.vue"
 import AppsPanel from "./AppsPanel.vue"
 import GapsPanel from "./GapsPanel.vue"
 import SeedsPanel from "./SeedsPanel.vue"
+import GeneratePanel from "./GeneratePanel.vue"
 import ContrastPanel from "./ContrastPanel.vue"
 import FilePanel from "./FilePanel.vue"
 
 const TABS = [
   { value: "look", label: "Look" },
   { value: "seeds", label: "Seeds" },
+  { value: "generate", label: "Generate" },
   { value: "contrast", label: "Contrast" },
   { value: "apps", label: "Apps" },
   { value: "gaps", label: "Gaps" },
@@ -36,6 +39,7 @@ const TABS = [
       <div class="scroll">
         <TabsPanel value="look"><LookPanel /></TabsPanel>
         <TabsPanel value="seeds"><SeedsPanel /></TabsPanel>
+        <TabsPanel value="generate"><GeneratePanel /></TabsPanel>
         <TabsPanel value="contrast"><ContrastPanel /></TabsPanel>
         <TabsPanel value="apps"><AppsPanel /></TabsPanel>
         <TabsPanel value="gaps"><GapsPanel /></TabsPanel>
@@ -81,6 +85,8 @@ h2 {
   position: relative;
   display: flex;
   width: 100%;
+  min-width: 0;
+  gap: 2px;
   justify-content: space-between;
   background: var(--lab-2);
   backdrop-filter: none;
@@ -100,7 +106,8 @@ h2 {
 }
 .tab {
   position: relative;
-  padding: 0 11px;
+  padding: 0 5px;
+  font-size: 13.5px;
   background: transparent !important;
 }
 .scroll {

@@ -27,7 +27,10 @@ should not refuse a scene or ship the wrong wallpaper.
    carry no slot, so it renders slot A (the image branch does honor the
    slot). Latent: both call sites (`lab/src/editor/FilePanel.vue`) pass
    `"a"`, but `wallpaperBytes("b")` on a scene look would bundle A's
-   wallpaper under B's name.
+   wallpaper under B's name. **Done 2026-12-03** with the lab's Generate
+   tab (`lab-wallpaper-generator-done.md`), which exports slot B:
+   `wallpaperBytes` passes the slot, pinned by `lab/tests/generate.test.ts`
+   ("exporting slot b").
 3. **Bundle gate edge cases** (`lab/scripts/check-bundle.mjs`). It fails
    `data:image/<type>;base64,` plus 16 or more base64 characters. Two forms
    pass that Vite 8.4.0 never emits, so neither is a practical leak today:

@@ -27,7 +27,7 @@ import { resolveLook } from "./tokens/resolve"
 import { hasOwn } from "./tokens/grammar"
 import { importLook } from "./tokens/toml"
 import { validateLook } from "./tokens/validate"
-import { composeWallpaper, critique, exportBundle, generateLook, seedLook, wallpaperFile, wallpaperIdMap, type IdMapOptions } from "./design"
+import { composeWallpaper, critique, exportBundle, generateLook, reseedLook, wallpaperFile, wallpaperIdMap, type IdMapOptions } from "./design"
 import { describeCatalog, sceneJsonSchema, usesGl, validateSpec } from "./wallpaper/spec.ts"
 import { SCENES, sceneByName } from "./wallpaper/library.ts"
 import { glSupport, NO_WEBGL } from "./wallpaper/gl/bitmaps.ts"
@@ -35,6 +35,9 @@ import { describeTokens, fontWarning } from "./tokens/describe"
 import { CHUNK_MAX } from "./design"
 import { preview, sweep, SWEEP_MAX, SWEEP_TOP_KEYS, type PreviewOptions, type SweepOptions } from "./critique/loop"
 import { PREVIEW } from "./critique/picture"
+import { generateScene, STYLES, type GenerateSceneOptions } from "./generate"
+import { SHAPES } from "./wallpaper/gl/shapes.ts"
+import { HOURS } from "./wallpaper/gl/light.ts"
 import { clip } from "./clip"
 import { lookFromImage } from "./look-from-image"
 import { clearPhoto, photoFromUrl } from "./photo/photo"
@@ -132,10 +135,10 @@ export const lab = {
   lookFromImage(opts: { file?: Blob; dataUrl?: string; polarity?: "dark" | "light"; name?: string; slot?: Slot; base?: string | null; from?: string | null }) {
     return lookFromImage(opts)
   },
-  /** Repaint a slot from three seeds; keeps fonts, shape, effects, wallpaper. */
-  generateFromSeeds(seeds: { base: string; accent: string; contrast?: number }, slot: Slot = "a") {
+  /** Repaint a slot from three seeds; keeps fonts, shape and effects, and redraws a scene wallpaper in the new colors. */
+  async generateFromSeeds(seeds: { base: string; accent: string; contrast?: number }, slot: Slot = "a") {
     if (slot !== "a" && slot !== "b") return { ok: false, error: 'slot must be "a" or "b"' }
-    return seedLook(seeds, slot)
+    return reseedLook(seeds, slot)
   },
   /** Show, hide or flip a surface. */
   toggleSurface(name: SurfaceKey, on?: boolean) {
@@ -451,6 +454,10 @@ export const lab = {
   sweep(opts: SweepOptions) {
     return sweep(opts ?? {})
   },
+  /** The Generate tab's spec: a start scene restyled (flat, duotone, lineart, pixel), its terrain's shape and hour, a seed; validated, never applied. */
+  generateScene(opts: GenerateSceneOptions) {
+    return generateScene(opts ?? {})
+  },
   /** The wallpaper as an image: the whole data URL, or with offset/length a base64 chunk. */
   wallpaperFile(opts: { slot?: Slot; type?: "webp" | "png"; width?: number; offset?: number; length?: number } = {}) {
     return wallpaperFile(opts ?? {})
@@ -702,11 +709,39 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
         images: { type: "boolean", default: true, description: "include each variant's desktop preview PNG" },
         layout: { enum: ["empty", "one-window", "two-columns"], default: "one-window" },
         slot: { enum: ["a", "b"] },
+        palette: {
+          type: "object",
+          additionalProperties: false,
+          description: "seeds, as lab_generate_from_seeds takes them: draw every variant with the slot's look repainted from them (never applied)",
+          properties: { base: { type: "string" }, accent: { type: "string" }, contrast: { type: "number", minimum: 30, maximum: 100 } },
+          required: ["base", "accent"],
+        },
       },
       required: ["spec"],
     },
     readOnly: true,
     run: (i) => lab.sweep(i as SweepOptions),
+  },
+  {
+    name: "lab_generate_scene",
+    description:
+      "The spec the Generate tab sweeps, without drawing or applying it: a scene to start from (from: \"current\", the slot's own; a look's name; or a library scene's name, lab_list_scenes; or give spec), restyled with one of lab_describe_catalog's style recipes (own keeps the scene's filters; flat keeps its subjects over two flat fills; duotone, lineart and pixel replace its filters with a duotone, an outline or a color pixelate), every terrain3d layer given a shape and hour, and a seed. Returns the validated spec, its raster cost and element count, whether it needs WebGL2, warnings, and twin: the look whose own wallpaper it is (the same picture and seed), or null. A refusal (keep-clear, the raster budget, no WebGL2) returns the reason. Pass the spec to lab_sweep, then lab_compose_wallpaper.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        from: { type: "string" },
+        spec: { type: "object" },
+        style: { enum: [...STYLES] },
+        shape: { enum: [...SHAPES] },
+        hour: { enum: [...HOURS] },
+        seed: { type: "integer", minimum: 0, maximum: 2147483647 },
+        slot: { enum: ["a", "b"] },
+        pins: { enum: ["keep", "drop"], description: "drop the scene's pinned roles so it is drawn in the palette alone; by default kept only for style own from a scene whose look's palette the slot still has, else dropped" },
+      },
+    },
+    readOnly: true,
+    run: (i) => lab.generateScene(i as GenerateSceneOptions),
   },
   { name: "lab_preset_scene", description: "A wallpaper scene spec to read and remix before lab_compose_wallpaper (defaults filled): a look's own (by look name) or a library scene's (lab_list_scenes).", inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] }, readOnly: true, run: (i) => lab.presetScene(String(i.name)) },
   { name: "lab_list_scenes", description: "Every scene to start from: each look's own and the library's, with titles and whether it has a shader, terrain3d or scene3d layer (gl: needs WebGL2; webgl says whether this page has it).", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.listScenes() },
@@ -788,7 +823,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
     },
     run: (i) => lab.lookFromImage({ dataUrl: i.dataUrl as string, polarity: i.polarity as "dark" | "light" | undefined, name: i.name as string | undefined, slot: (i.slot as Slot) ?? "a", base: i.base as string | null | undefined }),
   },
-  { name: "lab_generate_from_seeds", description: "Repaint a look from three seeds (base, accent hex; contrast 30-100) in OKLCH, keeping fonts, shape and wallpaper.", inputSchema: { type: "object", properties: { base: { type: "string" }, accent: { type: "string" }, contrast: { type: "number" }, slot: { enum: ["a", "b"] } }, required: ["base", "accent"] }, run: (i) => lab.generateFromSeeds({ base: String(i.base), accent: String(i.accent), contrast: Number(i.contrast ?? 60) }, (i.slot as Slot) ?? "a") },
+  { name: "lab_generate_from_seeds", description: "Repaint a look from three seeds (base, accent hex; contrast 30-100) in OKLCH, keeping fonts, shape and effects. A scene the slot shows is drawn again in the new colors (wallpaper: the compose result; refused, the old picture stays and wallpaperNote says why); an image or solid-color wallpaper stays (wallpaperNote says so).", inputSchema: { type: "object", properties: { base: { type: "string" }, accent: { type: "string" }, contrast: { type: "number" }, slot: { enum: ["a", "b"] } }, required: ["base", "accent"] }, run: (i) => lab.generateFromSeeds({ base: String(i.base), accent: String(i.accent), contrast: Number(i.contrast ?? 60) }, (i.slot as Slot) ?? "a") },
   { name: "lab_toggle_surface", description: `Show or hide a surface: ${SURFACES.join(", ")}.`, inputSchema: { type: "object", properties: { name: { enum: [...SURFACES] }, on: { type: "boolean" } }, required: ["name"] }, run: (i) => lab.toggleSurface(i.name as SurfaceKey, i.on as boolean | undefined) },
   { name: "lab_set_fidelity", description: "native = only what scoot draws today; aspirational = also draw (badged) gap effects.", inputSchema: { type: "object", properties: { mode: { enum: ["native", "aspirational"] } }, required: ["mode"] }, run: (i) => lab.setFidelity(i.mode as "native" | "aspirational") },
   { name: "lab_bar_schema", description: "The JSON Schema of a bar design: modules per section (left, center, right, from the default bar's twelve), shape (span, islands, island), chrome (none, chips, separators), margin (gap or flush), radius, padding, spacing, opacity, the workspaces pill shape and the title's app dot. Every field is a bar.toml key native scootbar reads.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.barSchema() },

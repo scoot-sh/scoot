@@ -153,7 +153,8 @@ pin in `nix/design-lab.nix`.
   fallbacks; per-app keys (`apps.<app>`, the scoot-look allowlist); the
   desktop config around a look (gap, bar geometry, animation), which is user
   config and never exported in look.toml; a three-seed generator (base,
-  accent, contrast in OKLCH); WCAG and APCA contrast per pair, with scoot's
+  accent, contrast in OKLCH); a wallpaper generator (the Generate tab, see
+  [Generating a wallpaper](#generating-a-wallpaper)); WCAG and APCA contrast per pair, with scoot's
   refusing pairs marked; look.toml import and export; A/B compare.
   Switching looks keeps your edits to each one (the look menu shows
   "edited"); Revert drops them.
@@ -239,7 +240,7 @@ in a browser with WebMCP (`document.modelContext`), as tools (see
   | `lab.importLook(toml, slot?)` | look.toml in; returns `errors` (refused) and `warnings` |
   | `lab.describeTokens()` | every settable path (look leaves, `apps.<app>.<key>`, `lab.*`, `desktop.*`) with its type, range or options and fallback; the palette roles and what each falls back to; the bundled fonts |
   | `lab.setToken(path, value, slot?)`, `lab.setTokens({...})` | `palette.accent`, `apps.scootbar.bar.padding`, `lab.hairline`, `desktop.layout.gap`; `null` unsets; refused values return the reason; a font the lab does not bundle is set but returns a warning (scoot uses it if fontconfig finds it, the lab draws a fallback) |
-  | `lab.generateFromSeeds({ base, accent, contrast }, slot?)` | repaint from three seeds, keeping fonts, shape and wallpaper |
+  | `await lab.generateFromSeeds({ base, accent, contrast }, slot?)` | repaint from three seeds, keeping fonts, shape and effects (the wallpaper's fill, glow and solid color, the cursor's accent and body hexes and the lab's color tokens take the new colors); a scene the slot shows is drawn again in the new colors without its pins (`wallpaper`: the compose result), an image or solid color stays, and a refused redraw keeps the old picture (`wallpaperNote` says which) |
   | `await lab.lookFromImage({ file \| dataUrl, polarity?, name?, base?, slot? })` | a whole look from an image, as `scoot look new NAME --from-image PATH` makes it (see [Looks from an image](#looks-from-an-image)); WebMCP `lab_look_from_image` takes `dataUrl` |
   | `lab.toggleSurface(name, on?)`, `lab.setPopup(kind)` | wallpaper, windows, bar, popup, launcher, switcher, notifications, center, osd, lock, greeter, agent, authkit |
   | `lab.scene(action, index?)`, `lab.setNotifications(n)` | focus-left, focus-right, or workspace 0-3 (0: terminal, music, browser; 1: files, chat, editor; 2: calm; 3: dense); 1-4 notification cards |
@@ -260,7 +261,8 @@ in a browser with WebMCP (`document.modelContext`), as tools (see
   | `await lab.transition({ kind?, from, to, t?, play?, durationMs?, feather?, origin?, angle?, glow?, photo? })`, `lab.seekTransition(t)` | play a wallpaper transition on slot A as scootbg draws it (`src/transition/field.ts`, twin `crates/scootbg/src/transition/field.rs`): `fade`, `wipe`, `grow` (both feathered, `feather` px, 0 hard), `bloom` (from the look's subject `position`, else the picture's brightest region, its front following the light), `dawn`/`dusk` (led by the incoming picture's light) or `curtain` (from an edge, the top by default); without `kind`, the incoming look's own, with its duration, position and glow. The bar and window chrome cross-fade in OKLab, as scoot and scootbar do (the remaining differences are in `LAB_APPROXIMATIONS`). `t` (eased progress) freezes a frame; without it, it plays. Slot A ends on `to`; `photo` brings your own incoming picture; `null` ends a frozen one. Also in the Gaps tab |
   | `await lab.wallpaperIdMap({ spec?, slot?, width?, view? })` | a scene's [G-buffer](#the-g-buffer) as a PNG (`view: "color"`, the default, or `"raw"`), with every ID, its layer, type, sub-index count, depth span and share of the canvas; WebMCP `lab_wallpaper_id_map` |
   | `await lab.preview({ slot?, width?, layout? })` | the whole desktop (the wallpaper, a default layout's windows, the bar) and the wallpaper alone as small PNGs, in native mode; see [The critique loop](#the-critique-loop) |
-  | `await lab.sweep({ spec, seeds? \| param?, width?, images?, layout?, slot? })` | render a spec at up to 8 seeds, or 8 values of one parameter, and score each variant without applying any; see [The critique loop](#the-critique-loop) |
+  | `await lab.sweep({ spec, seeds? \| param?, width?, images?, layout?, slot?, palette? })` | render a spec at up to 8 seeds, or 8 values of one parameter, and score each variant without applying any; see [The critique loop](#the-critique-loop) |
+  | `lab.generateScene({ from \| spec, style?, shape?, hour?, seed?, slot?, pins? })` | the Generate tab's spec, validated and never applied; see [Generating a wallpaper](#generating-a-wallpaper) |
   | `lab.barSchema()`, `lab.validateBar(spec)` | the bar design's JSON Schema; a dry-run check: `errors` (each naming its field), coherence `warnings`, or the clean `design` |
   | `lab.generateBar({ seed, mood?, look? }, slot?)`, `lab.composeBar(spec, slot?)`, `lab.exportBar(slot?)` | a seeded bar design drawn in a slot, a design of your own drawn in a slot, and the slot's composed bar as bar.toml; see [Designing a bar](#designing-a-bar) |
   | `lab.setBadges(on)` | hide the gap badges for a clean capture |
@@ -494,6 +496,56 @@ node lab/scripts/gap-measure.mjs /tmp/shots/busy
 
 `GAP=16` on `default-desktop-shot.sh` writes `[layout] gap = 16` to the
 run's scoot config, to compare a gap with the default.
+
+## Make your own look with an agent
+
+An agent that drives the page through its accessibility tree (such as
+[agent-browser](https://github.com/vercel-labs/agent-browser)) can make a
+whole look with the page's own controls: every control the steps below use
+has an accessible name.
+
+1. Serve the lab and open it: `pnpm dev` serves `http://localhost:5173`,
+   `pnpm build && pnpm preview` serves `http://localhost:4173`. Then
+   `agent-browser open http://localhost:5173` (or `:4173`) and
+   `agent-browser snapshot -i`.
+2. **Colors**: the **Seeds** tab: fill `seed.base` and `seed.accent`,
+   set the `seed.contrast` slider (focus it, then the arrow keys), press
+   **Apply to A**, and wait for the `Seeds result` status to start with
+   `Applied to A`. The look's wallpaper scene is redrawn in the new
+   colors, so a look exported now (step 6, from the **File** tab's
+   **Download bundle (.zip)**) is already whole.
+3. **Other parts**: the **Look** tab names each field by its token path
+   (`shape.radius`, `fonts.ui`, `opacity.bar`, `effects.shadow`, ...); the
+   **Apps** tab holds the bar, launcher and notification keys
+   (`apps.scootbar.bar.padding`, ...) and the desktop config around the
+   look (`desktop.layout.gap`, `desktop.bar.height`, ...), which is user
+   config and not part of the export.
+4. **Wallpaper**: the **Generate** tab (see
+   [Generating a wallpaper](#generating-a-wallpaper)): pick
+   `Generate start scene` and `Generate style`, press **Generate variants**,
+   read each variant's critique, press **Keep variant N**. The variants
+   stay while you visit other tabs (step 5 and back).
+5. **Name**: the **Look** tab's About section: `name` (`[a-z0-9-]`, the
+   folder name), `title` and `description`.
+6. **Export**: in the **Generate** tab,
+   `agent-browser download <ref of "Generate download bundle"> NAME.zip`.
+   Unzip it beside home.nix ([Use this look with Nix](#use-this-look-with-nix)),
+   or check it with `scoot look validate scoot-looks/NAME`.
+
+`scripts/agent-look.mjs` runs these steps end to end with agent-browser
+(`AGENT_BROWSER=<binary> node scripts/agent-look.mjs URL OUTDIR [NAME]`;
+add `direct` after NAME to skip step 4 and export from the File tab, which
+also checks that the zip's wallpaper is not the base look's shipped file),
+and `BIN=<dir> sh scripts/agent-look-native.sh OUTDIR/NAME.zip OUTDIR`
+validates the export with `scoot look validate` (it stops there if the
+look is invalid) and takes scoot's own default-desktop screenshot with it
+applied, `OUTDIR/NAME-desktop.png`, to compare with the lab's
+`OUTDIR/lab-desktop.png`. `BIN` is the directory holding `scoot`,
+`scoot-look`, `scootbg`, `scootbar`, `scootnotify` and `scootlaunch`
+(default: the repository's `target/debug`, after `cargo build -p scoot
+-p scoot-look -p scootbg -p scootbar -p scootnotify -p scootlaunch`). It
+also needs `python3`, `foot`, `busctl` and `dbus-daemon` on `PATH`;
+`devenv shell` has them all.
 
 ## Designing with an agent
 
@@ -1626,7 +1678,7 @@ Wallpapers that belong to no look live in
 [`src/scenes/<name>.scene.json`](src/scenes/). They name only roles, so
 each re-themes with whatever look applies it. `lab.listScenes()` lists them
 after the looks' own scenes, `lab.presetScene(name)` returns one, and the
-File tab's **Generate wallpaper** menu offers them. Composing one into a
+Generate tab's scene menu offers them. Composing one into a
 look and exporting it is how it reaches scoot, as that look's WebP;
 `node scripts/wallpapers.cjs --scenes DIR` bakes each under afterglow and
 linen. [LOOKS.md](LOOKS.md#the-scene-library) describes each one.
@@ -1741,9 +1793,12 @@ lightness). Palette drift is at most 2.8 across all of them.
 `lab/scripts/critique-calibrate.cjs` prints the table. The metrics add
 about 15 to 25 ms to a critique.
 
-**`lab.sweep({ spec, seeds?, param?, width?, images?, layout?, slot? })`**
+**`lab.sweep({ spec, seeds?, param?, width?, images?, layout?, slot?, palette? })`**
 renders `spec` with the slot's look in native mode once per variant and
-never applies one. Give one axis:
+never applies one. `palette: { base, accent, contrast? }` draws every
+variant with the slot's look repainted from those seeds, as
+`lab.generateFromSeeds` would repaint it, without changing the slot. Give
+one axis:
 
 - `seeds`: 1 to 8 seeds;
 - `param: { layer?, key, values }`: 1 to 8 values of one parameter.
@@ -1779,6 +1834,92 @@ other, and run `critique()` on the one you compose.
 Eight seeds of a look's scene at 480 px take 0.4 to 0.7 s
 with previews (about 0.3 s without), and eight of a scene with two terrain3d
 layers about 0.9 s, in headless Chromium on a 4 vCPU machine.
+
+### Generating a wallpaper
+
+The editor's **Generate** tab makes a new wallpaper without writing a
+scene spec:
+
+1. **Start**: pick a scene (the slot's own, a look's, or a library scene;
+   one marked WebGL cannot be picked in a browser without WebGL2) and a
+   style. **the scene's own** keeps it as drawn; `flat`, `duotone`,
+   `lineart` and `pixel` follow `lab.describeCatalog().styles`' recipes
+   (flat keeps the scene's subjects over two flat fills; the other three
+   replace the scene's filters with a duotone of ground and glow, an ink
+   outline, or a color pixelate). A scene with a `terrain3d` layer also
+   takes a **terrain shape** and **terrain hour**. A look's scene can pin
+   some roles to that look's hexes (afterglow pins its sky and glow); the
+   pins stay only for the scene's own style on its own, unrepainted look,
+   so anywhere else every color comes from the palette the variant is
+   drawn with. The line under the menus
+   shows the raster cost against the budget, or why the spec is refused
+   (keep-clear, the raster budget, no WebGL2).
+2. **Palette**: the slot (A or B; choosing B turns compare on) and either
+   its look or three seeds (base, accent, contrast), as the Seeds tab
+   takes them. Seeds draw the variants only; they repaint the slot when
+   you keep one. Repainting from seeds (here or in the Seeds tab) also
+   sets the wallpaper's `fill` and a solid wallpaper `color` to the new
+   background, its `glow` to the new accent, the lab's color tokens
+   (`lab.agent-color`, `lab.ring-gradient`, `lab.wallpaper-gradient`)
+   from the new palette, and the cursor: an `accent` hex takes the new
+   accent (`"none"` stays none), and a `body` hex takes the new
+   background or foreground, whichever side of the old palette it was on.
+   No color of the base look is left.
+   **Apply** in the Seeds tab also draws the slot's wallpaper scene again
+   in the new colors, without its pins, and makes that picture the
+   slot's wallpaper (`wallpaper-<hash>.webp`), so a seeded look never
+   shows or exports its base look's baked file. That happens only when
+   the slot shows its scene: the image is the scene's own file or the
+   base look's own baked file of that scene. A redraw refused like a
+   Keep (the raster budget, the 2 s ceiling, no WebGL2) keeps the old
+   picture, and the note under the buttons gives the reason. A slot
+   whose wallpaper is an image you set (a photo) keeps it, and the export
+   ships that image; a solid color stays a solid color. The note says
+   which: only a scene can be redrawn.
+3. **Variants**: 4 or 8 seeds from the first seed, **Shuffle** for random
+   seeds, or **One parameter** (composition, horizon, grain, or a layer's
+   numeric or enum param) with its values. **Generate** sweeps them
+   (`lab.sweep`, four per call so every preview fits) on the default
+   desktop, one window open. Each variant shows its critique (`clean`, or
+   its issues as sentences), its raster cost, and a note when it is a
+   look's own wallpaper (the same scene and seed); a refused variant shows
+   the reason. Shuffle never deals a seed that gives a look's own
+   wallpaper back.
+4. **Keep** composes the variant into the slot (`lab.generateFromSeeds`
+   first with seeds, then `lab.composeWallpaper`). A scene that takes over
+   2 s to rasterize is refused with that reason, and the seeds' repaint is
+   undone, so a refused keep changes nothing.
+5. **Export** saves the slot's bundle (look.toml, look.nix, the scene JSON
+   and the 1920-wide WebP, as [Use this look with Nix](#use-this-look-with-nix)
+   describes) or the wallpaper alone as WebP or PNG.
+
+Every control is a ui-sdk component with a name (`Generate start scene`,
+`Generate style`, `Generate variants`, `Shuffle seeds`, `Keep variant 2`,
+`Generate download bundle`, ...), so `agent.act` and accessibility-tree
+tools reach them. An agent building the same spec calls
+`lab.generateScene({ from, style?, shape?, hour?, seed?, slot?, pins? })`
+(`lab_generate_scene`; `pins: "keep"` or `"drop"`; by default kept only
+for style `own` from a `from` scene whose look's palette the slot still
+has, and dropped for a `spec`, a restyle or a repainted slot): it returns the validated `spec`, its `raster`
+and `elements`, `gl`, `warnings` and `twin` (the look whose own wallpaper
+it is, or null), and applies nothing. scoot gets what you keep as the
+baked WebP, exactly as the lab drew it; scoot itself does not generate
+(`LAB_APPROXIMATIONS`, `generate-in-the-lab`).
+
+`scripts/generate-check.cjs` checks this in a real Chromium on the built
+lab (`CHROME=<chromium> node lab/scripts/generate-check.cjs lab/dist`, as
+for [the WebMCP check](#the-browser-check); CI's `lab` job runs it). Seeds
+must keep an image or a solid color on a scene look, and the export must
+ship that image. Seeds applied to slots A and B at once must redraw both.
+The variants must survive a tab switch, and the slot control must be
+disabled while a sweep is in flight. Untouched seed fields must show the
+slot's look's colors and follow it when another look is applied.
+
+An exported scene is named after the look (its title) and loses the base
+scene's description, unless it is a shipped look's own scene exported
+under that look's name. The name is part of the scene's hash, so the
+exported `wallpaper-<hash>.webp` follows it. The slot itself keeps its
+file name.
 
 ### The wallpaper file
 

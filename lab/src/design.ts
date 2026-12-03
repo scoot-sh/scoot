@@ -15,8 +15,8 @@ import { bakedWebp, geometryOf, prerasterize, renderComplete, renderFor, wallPal
 import { glSupport, NO_WEBGL } from "./wallpaper/gl/bitmaps.ts"
 import { RASTER_CEILING_MS, refuse, refusedMs } from "./scene/raster"
 import { allPairs } from "./tokens/contrast"
-import { isHex } from "./tokens/color"
-import { isName } from "./tokens/grammar"
+import { contrastRatio, isHex } from "./tokens/color"
+import { hasOwn, isName } from "./tokens/grammar"
 import { clip } from "./clip"
 import { activeGaps, type LabExt } from "./tokens/lab-ext"
 import { lookNix } from "./tokens/nix"
@@ -33,7 +33,7 @@ import { SUBJECT_TYPES } from "./wallpaper/catalog.ts"
 import { addGrainPixels, GRAIN_SEED, sceneHash } from "./wallpaper/grain.ts"
 import { barBand, CRITIQUE_W, measure, metricIssues, type ImageMetrics } from "./critique/score"
 import { frameOf, stageOf } from "./critique/picture"
-import { LIMITS, specFile, specHash, usesGl, validateSpec, type SceneSpec } from "./wallpaper/spec.ts"
+import { legacySpecFile, LIMITS, specFile, specHash, usesGl, validateSpec, type SceneSpec } from "./wallpaper/spec.ts"
 import { styleRaster } from "./wallpaper/chain/validate.ts"
 import { idView } from "./wallpaper/chain/gbuffer.ts"
 
@@ -81,7 +81,7 @@ export async function composeWallpaper(spec: unknown, slot: unknown = "a") {
   if (!r) return fail("render failed")
   if (r.errors.length) return fail("the scene failed to render", r.errors)
   // Rasterize before anything changes: the bitmap the page will show.
-  const gen = ++composing
+  const gen = ++composing[s]
   const look = target(s)!.look
   let pre: Awaited<ReturnType<typeof prerasterize>>
   try {
@@ -94,13 +94,13 @@ export async function composeWallpaper(spec: unknown, slot: unknown = "a") {
     refuse(v.spec, pre.ms)
     return fail(tooSlow(pre.ms, v.raster))
   }
-  if (gen !== composing) return fail("a later compose replaced this one; nothing changed")
+  if (gen !== composing[s]) return fail("a later compose replaced this one; nothing changed")
   if (target(s)?.look !== look) return fail("the look changed while composing; nothing changed")
   return atomically(() => composeInto(v.spec, s))
 }
 
-/** The latest compose; an earlier one still rasterizing does not commit. */
-let composing = 0
+/** The latest compose per slot; an earlier one into the same slot still rasterizing does not commit. */
+const composing: Record<Slot, number> = { a: 0, b: 0 }
 
 const tooSlow = (ms: number, raster: number) =>
   `too slow to rasterize: the scene took ${ms} ms to draw here, over the ${RASTER_CEILING_MS} ms ceiling (its estimate was ${raster} of the ${LIMITS.raster}-pass budget), so nothing changed and this spec is refused for the rest of this page session; simplify it`
@@ -192,23 +192,126 @@ export function checkSeeds(seeds: unknown): string | null {
   return null
 }
 
+/**
+ * A look repainted from seeds (checked already), keeping its fonts, shape,
+ * effects and wallpaper (its fill and glow recolored to the new background
+ * and accent): a new object, `current` untouched. seedLook applies
+ * it; lab.sweep's `palette` draws variants with it and applies nothing.
+ */
+export function seededLook(seeds: { base: string; accent: string; contrast?: number }, current: Look): Look {
+  const { look, surfaces } = generateFromSeeds({ base: seeds.base, accent: seeds.accent, contrast: seeds.contrast ?? 60 }, current.name, current)
+  look.title = current.title
+  look.description = current.description
+  // Drop app color overrides that would fight the new palette.
+  for (const table of Object.values(look.apps)) for (const k of Object.keys(table)) if (/color|^colors\./.test(k)) delete table[k]
+  // generateFromSeeds sets every palette role, so background, accent and hover are there.
+  const p = look.palette as Required<Look["palette"]>
+  if (look.lab) {
+    const lab: LabExt = { ...look.lab, "surface-2": surfaces[1], "surface-3": surfaces[2] }
+    // The lab's other color tokens were the base look's hexes: repaint them from the seeds.
+    if (lab["agent-color"] !== undefined) lab["agent-color"] = look.terminal?.colors?.[13] ?? p.accent
+    if (lab["ring-gradient"] !== undefined) lab["ring-gradient"] = [p.accent, p.hover]
+    if (lab["wallpaper-gradient"] !== undefined) lab["wallpaper-gradient"] = [p.background, p.surface, p.accent]
+    look.lab = lab
+  }
+  // The wallpaper's own colors follow the seeds too: the fill behind the
+  // picture is the background, and a transition's glow the accent, never
+  // the base look's.
+  // A solid-color wallpaper stays a solid color, in the new background.
+  if (look.wallpaper) {
+    if (look.wallpaper.fill !== undefined) look.wallpaper.fill = p.background
+    if (look.wallpaper.glow !== undefined) look.wallpaper.glow = p.accent
+    if (look.wallpaper.color !== undefined) look.wallpaper.color = p.background
+  }
+  // A cursor accent hex takes the new accent ("none", no accent, stays none).
+  if (look.cursor?.accent !== undefined && isHex(look.cursor.accent)) look.cursor.accent = p.accent
+  // A body hex was set against the old palette, dark on a light look or
+  // light on a dark one: it takes the new background or foreground, the
+  // side it was on.
+  if (look.cursor?.body !== undefined && isHex(look.cursor.body)) look.cursor.body = sideOf(look.cursor.body, current.palette) === "background" ? p.background : p.foreground
+  return look
+}
+
+/** Whether a color sits nearer a palette's background than its foreground (by contrast ratio). */
+function sideOf(hex: string, palette: Look["palette"]): "background" | "foreground" {
+  const bg = palette.background, fg = palette.foreground
+  if (!bg || !isHex(bg)) return "foreground"
+  if (!fg || !isHex(fg)) return "background"
+  return contrastRatio(hex, bg) <= contrastRatio(hex, fg) ? "background" : "foreground"
+}
+
+/**
+ * Whether the slot's wallpaper is its scene: no solid color, and the image
+ * is the scene's own file (wallpaper-<hash>.webp) or the base look's own
+ * baked file of this same scene (afterglow's wallpaper.webp under afterglow's
+ * scene). An upload (a photo) under the base file's name is not the scene. Only
+ * then is the scene what the slot shows, what Seeds may redraw, and what an
+ * export renders; otherwise the image is the picture.
+ */
+export function showsScene(look: Look, basePreset: string): boolean {
+  const scene = look.lab?.["wallpaper-scene"]
+  const image = look.wallpaper?.image
+  if (!scene || !image || look.wallpaper?.color !== undefined) return false
+  // A compose files the scene's own render under its hash name in state.uploads too.
+  if (image === specFile(scene) || image === legacySpecFile(scene)) return true
+  if (hasOwn(state.uploads, image)) return false
+  const p = presetByName(basePreset)
+  const own = p?.look.lab?.["wallpaper-scene"]
+  return !!p && !!own && p.look.wallpaper?.image === image && !!p.assets && hasOwn(p.assets, image) && specHash(own) === specHash(scene)
+}
+
 /** Repaint a slot from seeds, keeping fonts, shape, effects and wallpaper. */
 export function seedLook(seeds: unknown, slot: Slot = "a") {
   const bad = checkSeeds(seeds)
   if (bad) return fail(bad)
   const t = target(slot)
   if (!t) return fail("no look B: turn compare on first")
-  const s = seeds as { base: string; accent: string; contrast?: number }
-  const current = t.look
-  const { look, surfaces } = generateFromSeeds({ base: s.base, accent: s.accent, contrast: s.contrast ?? 60 }, current.name, current)
-  look.title = current.title
-  look.description = current.description
-  // Drop app color overrides that would fight the new palette.
-  for (const table of Object.values(look.apps)) for (const k of Object.keys(table)) if (/color|^colors\./.test(k)) delete table[k]
-  if (look.lab) look.lab = { ...look.lab, "surface-2": surfaces[1], "surface-3": surfaces[2] }
+  const look = seededLook(seeds as { base: string; accent: string; contrast?: number }, t.look)
   if (slot === "a") state.look = look
   else state.compare!.look = look
   return { ok: true as const, palette: look.palette, errors: validateLook(look) }
+}
+
+/**
+ * The scene without its pinned roles, so every color follows the palette it
+ * is drawn with (a look's scene pins some roles to that look's hexes:
+ * afterglow's sky and glow). Pure.
+ */
+export function unpin(spec: SceneSpec): SceneSpec {
+  return Object.keys(spec.pin ?? {}).length ? { ...spec, pin: {} } : spec
+}
+
+/**
+ * Repaint a slot from seeds, and its wallpaper with them: the scene the
+ * slot shows (showsScene) is drawn again in the new palette (its pinned roles dropped, as they were the old
+ * look's hexes) and composed as the slot's wallpaper, so the page and every
+ * export show the new picture, never the base look's baked file. The redraw
+ * goes through composeWallpaper: refused (the raster budget, the 2 s
+ * ceiling, no WebGL2), the slot keeps its old picture and `wallpaperNote`
+ * says why. An image the slot shows instead (a photo, even on a look that
+ * has a scene) is kept, and so is a solid color (in the new background);
+ * `wallpaperNote` says which: only a scene can be redrawn.
+ */
+export async function reseedLook(seeds: unknown, slot: Slot = "a") {
+  const before = target(slot)
+  // Asked before the repaint: whether the slot shows its scene does not depend on the colors.
+  const shows = before ? showsScene(before.look, before.basePreset) : false
+  const r = seedLook(seeds, slot)
+  if (!r.ok) return r
+  const t = target(slot)!
+  const scene = t.look.lab?.["wallpaper-scene"]
+  if (!shows || !scene) {
+    const wp = t.look.wallpaper
+    const note = wp?.color !== undefined
+      ? `the wallpaper is a solid color, so it stays one, in the new background (${wp.color})`
+      : wp?.image
+        ? `the wallpaper ${wp.image} is an image, not a scene, so it is kept as it is: only a scene can be redrawn in the new colors`
+        : undefined
+    return { ...r, wallpaper: null, ...(note ? { wallpaperNote: note } : {}) }
+  }
+  const c = await composeWallpaper(unpin(scene), slot)
+  if (!c.ok) return { ...r, wallpaper: null, wallpaperNote: `the wallpaper keeps its old picture: ${c.error}${c.errors?.length ? `: ${c.errors.join("; ")}` : ""}` }
+  return { ...r, wallpaper: c }
 }
 
 /** Build a whole look in slot A: a base look (or a clean start), seeded colors, a name and a wallpaper. */
@@ -230,7 +333,9 @@ export function generateLook(opts: unknown) {
   const base = typeof from === "string" ? presetByName(from) : undefined
   if (!base) return fail(`from must name a preset (${PRESETS.map((p) => p.name).join(", ")}) or be null for a clean start`)
   // Check the spec before changing anything.
-  const specIn = o.wallpaperSpec ?? (clean ? undefined : base.look.lab?.["wallpaper-scene"])
+  // The base's own scene is drawn in the seeded palette alone: its pins were the base's hexes.
+  const baseScene = clean ? undefined : base.look.lab?.["wallpaper-scene"]
+  const specIn = o.wallpaperSpec ?? (baseScene ? unpin(baseScene) : undefined)
   const v = specIn === undefined ? null : validateSpec(specIn)
   if (v && !v.spec) return fail("the wallpaper spec was refused", v.errors)
   if (v?.spec && usesGl(v.spec) && glSupport() === false) return fail(NO_WEBGL)
@@ -586,9 +691,12 @@ export const EXPORT_WALLPAPER_WIDTH = 1920
  * `output` is the lab's output size: the exported WebP is
  * EXPORT_WALLPAPER_WIDTH wide at its aspect (1920x1200 at 1280x800).
  */
-export function bundleOf(look: Look, desktop: DesktopConfig, output: { w: number; h: number } = OUTPUTS["1920x1080"]): LookBundle {
+export function bundleOf(look: Look, desktop: DesktopConfig, output: { w: number; h: number } = OUTPUTS["1920x1080"], basePreset: string = look.name): LookBundle {
   const fileW = EXPORT_WALLPAPER_WIDTH
   const fileH = Math.round((fileW * output.h) / output.w)
+  // Decided on the look as the slot has it: an uploaded photo under a scene look is the photo.
+  const rendered = showsScene(look, basePreset)
+  look = withSceneNamed(look)
   const spec = look.lab?.["wallpaper-scene"] as SceneSpec | undefined
   const labLines = Object.entries(look.lab ?? {})
     .filter(([k]) => k !== "wallpaper-scene")
@@ -606,7 +714,7 @@ export function bundleOf(look: Look, desktop: DesktopConfig, output: { w: number
     nix: lookNix(look, desktop, { dir, labLines }),
     wallpaper: look.wallpaper?.image ?? null,
     wallpaperFile:
-      spec && look.wallpaper?.image
+      rendered && look.wallpaper?.image
         ? {
             name: look.wallpaper.image,
             options: { type: "webp", width: fileW },
@@ -618,13 +726,40 @@ export function bundleOf(look: Look, desktop: DesktopConfig, output: { w: number
   }
 }
 
+/**
+ * The look as it exports, its scene named for it: a scene's name and
+ * description were written for the look it came from ("Afterglow: a poster
+ * sun ..."), and a seeded, restyled or renamed look's scene is not that
+ * picture any more. So unless the look is a shipped look exporting its own
+ * scene, the scene is named after the look (its title, else its name) and
+ * its description dropped. The name is part of the scene's hash, so an
+ * image that was the scene's own file (wallpaper-<hash>.webp) is renamed to
+ * match, and the export stays the scene's own file. Pure.
+ */
+export function withSceneNamed(look: Look): Look {
+  const spec = look.lab?.["wallpaper-scene"] as SceneSpec | undefined
+  if (!spec) return look
+  const shipped = PRESETS.find((p) => p.name === look.name && p.origin === "shipped")?.look.lab?.["wallpaper-scene"]
+  if (shipped && specHash(shipped) === specHash(spec)) return look
+  const { description: _d, ...rest } = spec
+  const named: SceneSpec = { ...rest, name: (look.title || look.name).slice(0, 200) }
+  if (specHash(named) === specHash(spec)) return look
+  const image = look.wallpaper?.image
+  const ownFile = !!image && (image === specFile(spec) || image === legacySpecFile(spec))
+  return {
+    ...look,
+    lab: { ...look.lab, "wallpaper-scene": named },
+    ...(ownFile ? { wallpaper: { ...look.wallpaper, image: specFile(named) } } : {}),
+  }
+}
+
 /** look.toml + scene JSON + look.nix for a slot. */
 export function exportBundle(slot: unknown = "a"): LookBundle | Fail {
   const s = slotOf(slot)
   if (!s) return fail('slot must be "a" or "b"')
   const t = target(s)
   if (!t) return fail("no look B: turn compare on first")
-  return bundleOf(t.look, t.desktop, OUTPUTS[state.output])
+  return bundleOf(t.look, t.desktop, OUTPUTS[state.output], t.basePreset)
 }
 
 /**
@@ -657,12 +792,13 @@ export async function urlBytes(url: string): Promise<Uint8Array> {
  * (an upload, a preset's file) read back byte for byte, never re-encoded,
  * so a JPEG stays the JPEG its name says, at its full size.
  */
-export async function wallpaperBytes(slot: unknown = "a"): Promise<{ ok: true; name: string; data: Uint8Array } | Fail> {
+export async function wallpaperBytes(slot: unknown = "a", file: typeof wallpaperFile = wallpaperFile): Promise<{ ok: true; name: string; data: Uint8Array } | Fail> {
   const b = exportBundle(slot)
   if (!b.ok) return b
   if (!b.wallpaper) return fail("the look names no wallpaper image")
   if (b.wallpaperFile) {
-    const w = await wallpaperFile(b.wallpaperFile.options)
+    // The slot's own scene: the recipe's options name no slot, and slot a is wallpaperFile's default.
+    const w = await file({ ...b.wallpaperFile.options, slot: slotOf(slot) ?? "a" })
     if (!w.ok) return w
     if (!("dataUrl" in w)) return fail("no image")
     return { ok: true, name: b.wallpaper, data: Uint8Array.from(atob(w.dataUrl.split(",")[1] ?? ""), (c) => c.charCodeAt(0)) }
@@ -754,8 +890,10 @@ export async function wallpaperFile(opts: WallpaperOptions = {}): Promise<Wallpa
   const w = opts.width ?? out.w
   const h = Math.round((w * out.h) / out.w)
   const type = opts.type ?? "webp"
-  const spec = t.look.lab?.["wallpaper-scene"]
-  const name = t.look.wallpaper?.image ?? null
+  // The scene only when the slot shows it: an uploaded photo or a solid color under a scene look is the picture.
+  const spec = showsScene(t.look, target(s)!.basePreset) ? t.look.lab?.["wallpaper-scene"] : undefined
+  // The name the export gives it (withSceneNamed), so a download and the bundle agree.
+  const name = withSceneNamed(t.look).wallpaper?.image ?? null
   const key = sceneHash({ spec: spec ? specHash(spec) : null, palette: t.r.palette, src: spec ? null : t.wallpaperUrl, w, h, type, output: state.output, bar: geometryOf(t).barBottom, renderer: __RENDERER__ })
   if (fileCache?.key !== key) {
     const made = await makeFile(t, spec, w, h, type)

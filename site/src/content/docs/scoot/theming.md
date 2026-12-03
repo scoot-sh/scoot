@@ -73,7 +73,9 @@ the WebP, so a changed scene takes effect once it is baked again. The
 [design lab](https://www.scoot.sh/lab/) draws a changed scene in the
 browser, and its export carries a WebP 1920 pixels wide at the aspect
 of the lab's output (1920x1080, or 1920x1200 at 1280x800), with nothing
-to install.
+to install. To make a new wallpaper there without writing a scene, use
+the editor's **Generate** tab: pick a scene and a style, compare scored
+variants on the default desktop, keep one, and download the look's bundle.
 
 The 2560x1440 file a shipped look carries is baked from a checkout of the
 repository. That bake needs Node 22.18 or later and a Chromium with WebGL

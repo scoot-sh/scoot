@@ -2,7 +2,7 @@
 // lab/src/scenes/<name>.scene.json. Colored by palette roles like every
 // scene, so each re-themes with whatever look applies it. The lab offers
 // them next to the looks' own scenes (lab.listScenes, lab.presetScene, the
-// File tab's Generate wallpaper); composing one into a look and exporting
+// Generate tab); composing one into a look and exporting
 // it is how one reaches scoot (as that look's baked WebP), and
 // `node scripts/wallpapers.cjs --scenes DIR` bakes each under the default
 // looks. A bad file is reported on the console and skipped.

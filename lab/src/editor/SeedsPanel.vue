@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Three seeds → a whole palette (Linear's base/accent/contrast in OKLCH,
 // Rune's lightness-stepped layers and contrast floors). Preview first; apply
-// to A or B. Fonts, shape, effects and wallpaper are kept.
+// to A or B. Fonts, shape and effects are kept; a scene wallpaper is drawn
+// again in the new colors (an image wallpaper is kept, and the note says so).
 import { computed, ref } from "vue"
 import { Slider, SliderControl, SliderIndicator, SliderThumb, SliderTrack } from "@ui-sdk/vue/slider"
 import { lab } from "../agent"
@@ -20,9 +21,22 @@ const preview = computed(() => generateFromSeeds({ base: base.value, accent: acc
 const pal = computed(() => derivePalette(preview.value.look.palette))
 const pairs = computed(() => scootPairs(resolveLook(preview.value.look)).filter((p) => p.refuses))
 const ROLES = ["background", "surface", "foreground", "dim", "accent", "hover", "focus", "border", "urgent", "accent-fg"] as const
-function apply(slot: "a" | "b") {
+const busy = ref(false)
+const note = ref("")
+async function apply(slot: "a" | "b") {
+  if (busy.value) return
   if (slot === "b" && !state.compare) lab.compare(state.basePreset)
-  lab.generateFromSeeds({ base: base.value, accent: accent.value, contrast: contrast.value }, slot)
+  busy.value = true
+  note.value = `Applying to ${slot.toUpperCase()}…`
+  try {
+    const r = await lab.generateFromSeeds({ base: base.value, accent: accent.value, contrast: contrast.value }, slot)
+    const to = `Applied to ${slot.toUpperCase()}`
+    if (!r.ok) note.value = `Not applied: ${"error" in r ? r.error : "the seeds were refused"}`
+    else if ("wallpaper" in r && r.wallpaper?.ok) note.value = `${to}; the wallpaper scene is drawn again in these colors (${r.wallpaper.file}).`
+    else note.value = `${to}; ${"wallpaperNote" in r && r.wallpaperNote ? r.wallpaperNote : "the look has no wallpaper image"}.`
+  } finally {
+    busy.value = false
+  }
 }
 </script>
 
@@ -62,9 +76,10 @@ function apply(slot: "a" | "b") {
       <span v-for="p in pairs" :key="p.name" :class="{ ok: p.passWcag }">{{ p.passWcag ? "✓" : "✕" }} {{ p.name }} {{ formatRatio(p.ratio) }}</span>
     </div>
     <div class="actions">
-      <button type="button" class="l-chip l-primary" @click="apply('a')">Apply to A</button>
-      <button type="button" class="l-chip" @click="apply('b')">Apply to B</button>
+      <button type="button" class="l-chip l-primary" :disabled="busy" @click="apply('a')">Apply to A</button>
+      <button type="button" class="l-chip" :disabled="busy" @click="apply('b')">Apply to B</button>
     </div>
+    <p class="note" role="status" aria-label="Seeds result">{{ note }}</p>
   </div>
 </template>
 
@@ -152,6 +167,13 @@ function apply(slot: "a" | "b") {
 .actions {
   display: flex;
   gap: 8px;
+}
+.note {
+  margin: 0;
+  min-height: 1lh;
+  font-size: 12.5px;
+  color: var(--lab-dim, inherit);
+  overflow-wrap: anywhere;
 }
 </style>
 
