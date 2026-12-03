@@ -363,17 +363,61 @@ fn a_locked_idle_locker_does_not_wake() {
     let _child = Reaper(child);
     wait("locked", || locked(&session));
     wait_drawn(&session, 2);
-    // Let the first frames' callbacks and releases land.
-    std::thread::sleep(Duration::from_millis(500));
-    let before = scootui::test_support::wakeups(pid);
-    std::thread::sleep(Duration::from_secs(3));
-    let after = scootui::test_support::wakeups(pid);
-    // The clock may tick once in the window (a minute boundary).
-    assert!(
-        after - before <= 2,
-        "{} wakeups in 3 s idle",
-        after - before
-    );
+    // The clock wakes the locker at every minute boundary: the timer,
+    // then each output's buffer release and frame callback, in as many
+    // wakeups as the compositor's replies are spread over. Nothing else
+    // may. A window that a boundary falls in proves nothing, so it is
+    // measured again in the next minute; the minute is read before the
+    // settle, so a tick that lands while settling is retried too. A
+    // settle is bounded by `PATIENCE`, well under a minute, so the second
+    // try cannot meet the next boundary.
+    for _ in 0..2 {
+        let minute = wall_minute();
+        settle_wakeups(pid);
+        let before = scootui::test_support::wakeups(pid);
+        std::thread::sleep(Duration::from_secs(3));
+        let after = scootui::test_support::wakeups(pid);
+        if wall_minute() == minute {
+            assert_eq!(after, before, "{} wakeups in 3 s idle", after - before);
+            return;
+        }
+    }
+    panic!("two idle windows in a row crossed a minute boundary");
+}
+
+/// How long the wakeup count must stand still to call a locker idle.
+const QUIET: Duration = Duration::from_secs(1);
+
+/// Wait until `pid`'s wakeup count has not moved for [`QUIET`]: the
+/// startup frames' callbacks and releases (the card is drawn again once
+/// `locked` and the keyboard focus arrive, after the first frame the
+/// screenshot sees) land late on a loaded machine. A locker that never
+/// goes quiet fails here.
+fn settle_wakeups(pid: u32) {
+    let deadline = Instant::now() + PATIENCE;
+    let mut last = scootui::test_support::wakeups(pid);
+    let mut quiet_since = Instant::now();
+    while quiet_since.elapsed() < QUIET {
+        assert!(
+            Instant::now() < deadline,
+            "the locker never went {QUIET:?} without waking"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+        let now = scootui::test_support::wakeups(pid);
+        if now != last {
+            last = now;
+            quiet_since = Instant::now();
+        }
+    }
+}
+
+/// The wall clock's minute (the locker's clock timer is `CLOCK_REALTIME`).
+fn wall_minute() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        / 60
 }
 
 /// The shipped binary authenticates through PAM only: `main` calls
