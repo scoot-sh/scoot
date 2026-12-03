@@ -19,6 +19,11 @@
 // and, before the allowlist, names a reason for the usual suspects (a `.md`,
 // a source map, a dotfile, a reference/research/notes/screenshots directory).
 //
+// index.html may carry `<meta http-equiv="origin-trial">` tokens, and only
+// the ones origin-trial.mjs records: each must decode, for its trial's
+// feature and origin, with the expiry recorded there. A token near or past
+// its expiry is a warning on stderr, not a failure.
+//
 // vite.config.ts inlines fonts only, so an image imported as a URL is a file
 // this gate sees. An image imported with `?inline` still lands inside the JS
 // or CSS as a base64 data: URL, so index.html, the JS and the CSS must not
@@ -40,6 +45,7 @@ import { createHash } from "node:crypto"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative, sep } from "node:path"
 import { pathToFileURL } from "node:url"
+import { checkOriginTrials, ORIGIN_TRIALS } from "../origin-trial.mjs"
 
 const DENY = [
   [/(^|\/)\./, "a dotfile"],
@@ -78,12 +84,21 @@ export function shippedWallpapers(...looksDirs) {
   return hashes
 }
 
-/** Every reason the bundle at `dist` must not be published, one string per file; empty when clean. */
-export function checkBundle(dist, wallpapers) {
+/**
+ * Every reason the bundle at `dist` must not be published, one string per
+ * file; empty when clean. Origin-trial warnings (a token to renew) go into
+ * `warnings` when given.
+ */
+export function checkBundle(dist, wallpapers, { trials = ORIGIN_TRIALS, now = new Date(), warnings = [] } = {}) {
   if (!existsSync(dist) || !statSync(dist).isDirectory()) return [`${dist}: no bundle directory`]
   const failures = []
   const files = walk(dist)
   if (!files.some((f) => relative(dist, f) === "index.html")) failures.push("index.html: missing")
+  else {
+    const trial = checkOriginTrials(readFileSync(join(dist, "index.html"), "utf8"), trials, now)
+    failures.push(...trial.failures)
+    warnings.push(...trial.warnings)
+  }
   for (const file of files) {
     const rel = relative(dist, file).split(sep).join("/")
     const denied = DENY.find(([re]) => re.test(rel))
@@ -113,7 +128,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     console.error("usage: check-bundle.mjs DIST LOOKS_DIR...")
     process.exit(2)
   }
-  const failures = checkBundle(dist, shippedWallpapers(...looks))
+  const warnings = []
+  const failures = checkBundle(dist, shippedWallpapers(...looks), { warnings })
+  for (const w of warnings) console.error(`check-bundle: warning: ${w}`)
   if (failures.length) {
     console.error(`check-bundle: FAIL (${failures.length})\n${failures.map((f) => `  - ${f}`).join("\n")}`)
     process.exit(1)

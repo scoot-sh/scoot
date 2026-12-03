@@ -37,7 +37,9 @@ beforeEach(() => {
 
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 
-const check = () => checkBundle(dist, shippedWallpapers(looks, proposals))
+// No trials: the fixture page carries no token (tests/origin-trial.test.ts
+// checks the trials against a page).
+const check = () => checkBundle(dist, shippedWallpapers(looks, proposals), { trials: [] })
 
 describe("check-bundle: what the published lab may carry", () => {
   it("passes a clean bundle", () => {
