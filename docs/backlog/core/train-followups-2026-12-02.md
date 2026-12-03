@@ -1,5 +1,5 @@
 ---
-title: "Follow-ups from the 2026-12-02 merge train: held password dots, glow-fade bench, chip lettering, scootlock idle-test flake"
+title: "Follow-ups from the 2026-12-02 merge train: held password dots, glow-fade bench, chip lettering"
 status: "open"
 area: "core"
 priority: "low"
@@ -30,13 +30,6 @@ Filed 2026-12-02. Non-blocking findings from the re-reviews of #1049,
    redraws `4 × (full_reach + radius)²` pixels per fade frame; the bench
    (`chrome_fade_frame_cost`) covers radius 12 only and predates the
    rebase. Add a row at `MAX_GLOW_RADIUS` and scale 2 and record the numbers.
-4. **scootlock `a_locked_idle_locker_does_not_wake` flakes (#1049 review).**
-   `crates/scootlock/tests/lock.rs:356-377` allows at most 2 voluntary
-   context switches in 3 s after a fixed 500 ms settle. It failed once in 11
-   local `cargo test` runs, and on main at `6bd8e6d9` (CI run, scootlock job,
-   `lock.rs:372`), turning `ci-ok` red; the next commit's run passed. Wait
-   for the frame callbacks to settle instead of sleeping. Until then a red
-   scootlock job on this test is this flake, not a regression.
 
 ## Not in this ticket
 
