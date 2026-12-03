@@ -1,9 +1,10 @@
 ---
 title: "Lab: a first-class wallpaper generator (generate, compare, keep new backgrounds)"
-status: "open"
-area: "core"
-priority: "medium"
+status: "resolved"
+area: "resolved"
+priority: null
 blocked: null
+resolved: "2026-12-03"
 ---
 
 # Lab: a first-class wallpaper generator (generate, compare, keep new backgrounds)
@@ -62,3 +63,24 @@ export from slot b.
 
 Image-model generation (text to picture), a native generator, and new
 catalog primitives (those are the per-family wallpaper entries).
+
+## Resolution (2026-12-03)
+
+The editor's **Generate** tab (`lab/src/editor/GeneratePanel.vue`, logic in
+`lab/src/generate.ts`, also `lab.generateScene` / `lab_generate_scene`):
+start scene (the slot's own, a look's, a library scene; WebGL scenes
+disabled without WebGL2), style (own, flat, duotone, lineart, pixel, after
+the catalog's recipes), terrain shape and hour, palette from the slot's look
+or seeds (`lab.sweep` gained `palette`), seeds with shuffle (never dealing a
+shipped look's own seed for its scene) or one parameter; a grid of
+`lab.sweep` variants with critique, raster cost and refusal reasons; keep
+into slot A or B (seeds, then `lab.composeWallpaper`, undone on refusal);
+export of the slot's bundle, WebP or PNG. Exporting slot B used to bundle
+slot A's WebP (`wallpaperBytes` passed no slot); fixed. Every control has a
+ui-sdk name; `lab/scripts/agent-look.mjs` drives seeds, a generated
+wallpaper, naming and export through agent-browser, and
+`lab/scripts/agent-look-native.sh` validates the export with
+`scoot look validate` and shoots scoot's default desktop with it. Tests:
+`lab/tests/generate.test.ts`. Docs: lab/README.md "Generating a
+wallpaper" and "Make your own look with an agent"; `LAB_APPROXIMATIONS`
+`generate-in-the-lab`.

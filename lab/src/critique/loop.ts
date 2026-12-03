@@ -7,7 +7,7 @@
 // changes the looks.
 
 import type { Slot } from "../edit"
-import { CHUNK_MAX, slotOf, target } from "../design"
+import { checkSeeds, CHUNK_MAX, seededLook, slotOf, target } from "../design"
 import { OUTPUTS, state } from "../state"
 import { buildTheme } from "../scene/theme"
 import type { LayoutName } from "../scene/visibility"
@@ -36,9 +36,11 @@ function sizeOf(width: unknown): { w: number; h: number } | string {
   return { w, h: Math.max(1, Math.round((w * out.h) / out.w)) }
 }
 
-function themeOf(slot: Slot) {
+/** The slot's theme in native mode; with `palette` (seeds, checked), its look repainted from them first, the slot untouched. */
+function themeOf(slot: Slot, palette?: { base: string; accent: string; contrast?: number }) {
   const t = target(slot)
-  return t ? buildTheme(t.look, t.desktop, t.basePreset, "native") : null
+  if (!t) return null
+  return buildTheme(palette ? seededLook(palette, t.look) : t.look, t.desktop, t.basePreset, "native")
 }
 
 // --- preview -------------------------------------------------------------------
@@ -124,6 +126,8 @@ export interface SweepOptions {
   images?: unknown
   layout?: unknown
   slot?: unknown
+  /** Seeds ({ base, accent, contrast? }, as lab.generateFromSeeds takes them): draw with the slot's look repainted from them, never applied. */
+  palette?: unknown
 }
 
 export interface Variant {
@@ -245,7 +249,7 @@ function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
  * One sweep at a time.
  */
 export async function sweep(o: SweepOptions = {}): Promise<Sweep | Fail> {
-  if (!isPlain(o)) return fail("options must be { spec, seeds? | param?, width?, images?, layout?, slot? }")
+  if (!isPlain(o)) return fail("options must be { spec, seeds? | param?, width?, images?, layout?, slot?, palette? }")
   const v = sweepVariants(o)
   if (!v.ok) return v
   const s = slotOf(o.slot)
@@ -254,7 +258,9 @@ export async function sweep(o: SweepOptions = {}): Promise<Sweep | Fail> {
   if (typeof size === "string") return fail(size)
   if (o.images !== undefined && typeof o.images !== "boolean") return fail("images must be true or false")
   if (o.layout !== undefined && !LAYOUTS.includes(o.layout as LayoutName)) return fail(`layout must be ${LAYOUTS.join(", ")}`)
-  const t = themeOf(s)
+  const badPalette = o.palette === undefined ? null : checkSeeds(o.palette)
+  if (badPalette) return fail(badPalette.replace(/^seeds/, "palette"))
+  const t = themeOf(s, o.palette as { base: string; accent: string; contrast?: number } | undefined)
   if (!t) return fail("no look B: turn compare on first")
   if (!hasCanvas()) return fail("needs a browser")
   if (sweeping) return fail("a sweep is already running; wait for it")

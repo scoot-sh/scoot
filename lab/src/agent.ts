@@ -35,6 +35,9 @@ import { describeTokens, fontWarning } from "./tokens/describe"
 import { CHUNK_MAX } from "./design"
 import { preview, sweep, SWEEP_MAX, SWEEP_TOP_KEYS, type PreviewOptions, type SweepOptions } from "./critique/loop"
 import { PREVIEW } from "./critique/picture"
+import { generateScene, STYLES, type GenerateSceneOptions } from "./generate"
+import { SHAPES } from "./wallpaper/gl/shapes.ts"
+import { HOURS } from "./wallpaper/gl/light.ts"
 import { clip } from "./clip"
 import { lookFromImage } from "./look-from-image"
 import { clearPhoto, photoFromUrl } from "./photo/photo"
@@ -451,6 +454,10 @@ export const lab = {
   sweep(opts: SweepOptions) {
     return sweep(opts ?? {})
   },
+  /** The Generate tab's spec: a start scene restyled (flat, duotone, lineart, pixel), its terrain's shape and hour, a seed; validated, never applied. */
+  generateScene(opts: GenerateSceneOptions) {
+    return generateScene(opts ?? {})
+  },
   /** The wallpaper as an image: the whole data URL, or with offset/length a base64 chunk. */
   wallpaperFile(opts: { slot?: Slot; type?: "webp" | "png"; width?: number; offset?: number; length?: number } = {}) {
     return wallpaperFile(opts ?? {})
@@ -702,11 +709,38 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
         images: { type: "boolean", default: true, description: "include each variant's desktop preview PNG" },
         layout: { enum: ["empty", "one-window", "two-columns"], default: "one-window" },
         slot: { enum: ["a", "b"] },
+        palette: {
+          type: "object",
+          additionalProperties: false,
+          description: "seeds, as lab_generate_from_seeds takes them: draw every variant with the slot's look repainted from them (never applied)",
+          properties: { base: { type: "string" }, accent: { type: "string" }, contrast: { type: "number", minimum: 30, maximum: 100 } },
+          required: ["base", "accent"],
+        },
       },
       required: ["spec"],
     },
     readOnly: true,
     run: (i) => lab.sweep(i as SweepOptions),
+  },
+  {
+    name: "lab_generate_scene",
+    description:
+      "The spec the Generate tab sweeps, without drawing or applying it: a scene to start from (from: \"current\", the slot's own; a look's name; or a library scene's name, lab_list_scenes; or give spec), restyled with one of lab_describe_catalog's style recipes (own keeps the scene's filters; flat keeps its subjects over two flat fills; duotone, lineart and pixel replace its filters with a duotone, an outline or a color pixelate), every terrain3d layer given a shape and hour, and a seed. Returns the validated spec, its raster cost and element count, whether it needs WebGL2, warnings, and twin: the look whose own wallpaper it is (the same picture and seed), or null. A refusal (keep-clear, the raster budget, no WebGL2) returns the reason. Pass the spec to lab_sweep, then lab_compose_wallpaper.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        from: { type: "string" },
+        spec: { type: "object" },
+        style: { enum: [...STYLES] },
+        shape: { enum: [...SHAPES] },
+        hour: { enum: [...HOURS] },
+        seed: { type: "integer", minimum: 0, maximum: 2147483647 },
+        slot: { enum: ["a", "b"] },
+      },
+    },
+    readOnly: true,
+    run: (i) => lab.generateScene(i as GenerateSceneOptions),
   },
   { name: "lab_preset_scene", description: "A wallpaper scene spec to read and remix before lab_compose_wallpaper (defaults filled): a look's own (by look name) or a library scene's (lab_list_scenes).", inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] }, readOnly: true, run: (i) => lab.presetScene(String(i.name)) },
   { name: "lab_list_scenes", description: "Every scene to start from: each look's own and the library's, with titles and whether it has a shader, terrain3d or scene3d layer (gl: needs WebGL2; webgl says whether this page has it).", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.listScenes() },

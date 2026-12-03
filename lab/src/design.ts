@@ -192,20 +192,28 @@ export function checkSeeds(seeds: unknown): string | null {
   return null
 }
 
+/**
+ * A look repainted from seeds (checked already), keeping its fonts, shape,
+ * effects and wallpaper: a new object, `current` untouched. seedLook applies
+ * it; lab.sweep's `palette` draws variants with it and applies nothing.
+ */
+export function seededLook(seeds: { base: string; accent: string; contrast?: number }, current: Look): Look {
+  const { look, surfaces } = generateFromSeeds({ base: seeds.base, accent: seeds.accent, contrast: seeds.contrast ?? 60 }, current.name, current)
+  look.title = current.title
+  look.description = current.description
+  // Drop app color overrides that would fight the new palette.
+  for (const table of Object.values(look.apps)) for (const k of Object.keys(table)) if (/color|^colors\./.test(k)) delete table[k]
+  if (look.lab) look.lab = { ...look.lab, "surface-2": surfaces[1], "surface-3": surfaces[2] }
+  return look
+}
+
 /** Repaint a slot from seeds, keeping fonts, shape, effects and wallpaper. */
 export function seedLook(seeds: unknown, slot: Slot = "a") {
   const bad = checkSeeds(seeds)
   if (bad) return fail(bad)
   const t = target(slot)
   if (!t) return fail("no look B: turn compare on first")
-  const s = seeds as { base: string; accent: string; contrast?: number }
-  const current = t.look
-  const { look, surfaces } = generateFromSeeds({ base: s.base, accent: s.accent, contrast: s.contrast ?? 60 }, current.name, current)
-  look.title = current.title
-  look.description = current.description
-  // Drop app color overrides that would fight the new palette.
-  for (const table of Object.values(look.apps)) for (const k of Object.keys(table)) if (/color|^colors\./.test(k)) delete table[k]
-  if (look.lab) look.lab = { ...look.lab, "surface-2": surfaces[1], "surface-3": surfaces[2] }
+  const look = seededLook(seeds as { base: string; accent: string; contrast?: number }, t.look)
   if (slot === "a") state.look = look
   else state.compare!.look = look
   return { ok: true as const, palette: look.palette, errors: validateLook(look) }
@@ -657,12 +665,13 @@ export async function urlBytes(url: string): Promise<Uint8Array> {
  * (an upload, a preset's file) read back byte for byte, never re-encoded,
  * so a JPEG stays the JPEG its name says, at its full size.
  */
-export async function wallpaperBytes(slot: unknown = "a"): Promise<{ ok: true; name: string; data: Uint8Array } | Fail> {
+export async function wallpaperBytes(slot: unknown = "a", file: typeof wallpaperFile = wallpaperFile): Promise<{ ok: true; name: string; data: Uint8Array } | Fail> {
   const b = exportBundle(slot)
   if (!b.ok) return b
   if (!b.wallpaper) return fail("the look names no wallpaper image")
   if (b.wallpaperFile) {
-    const w = await wallpaperFile(b.wallpaperFile.options)
+    // The slot's own scene: the recipe's options name no slot, and slot a is wallpaperFile's default.
+    const w = await file({ ...b.wallpaperFile.options, slot: slotOf(slot) ?? "a" })
     if (!w.ok) return w
     if (!("dataUrl" in w)) return fail("no image")
     return { ok: true, name: b.wallpaper, data: Uint8Array.from(atob(w.dataUrl.split(",")[1] ?? ""), (c) => c.charCodeAt(0)) }
