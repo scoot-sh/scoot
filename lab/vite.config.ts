@@ -4,6 +4,7 @@ import { fileURLToPath, URL } from "node:url"
 import vue from "@vitejs/plugin-vue"
 import { defineConfig } from "vitest/config"
 import { thirdPartyLicenses } from "./vite-licenses.ts"
+import { trialMetaTags } from "./origin-trial.mjs"
 
 // The lab reads the shipped looks straight from ../looks (and the example
 // desktops from ../docs/examples, and scootbar's built-in default bar), so
@@ -69,7 +70,8 @@ for (const f of [
 renderer.update(JSON.parse(readFileSync(fileURLToPath(new URL("./node_modules/three/package.json", import.meta.url)), "utf8")).version)
 
 export default defineConfig({
-  plugins: [vue(), thirdPartyLicenses()],
+  // origin-trial.mjs: the published page's origin-trial tokens (WebMCP).
+  plugins: [vue(), thirdPartyLicenses(), { name: "origin-trials", transformIndexHtml: () => trialMetaTags() }],
   define: { __RENDERER__: JSON.stringify(renderer.digest("hex").slice(0, 12)) },
   base: "./",
   server: { fs: { allow } },

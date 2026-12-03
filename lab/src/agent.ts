@@ -3,17 +3,20 @@
 // 1. ui-sdk's `createAgent()`: every control in the lab is a ui-sdk
 //    component named by what it sets (token paths, "Look", "scoot-native
 //    only", surface names), so `agent.snapshot()`, `agent.query()` and
-//    `agent.act()` drive the page semantically. `registerTools` hands those
-//    three to the browser's agent over WebMCP where the browser has it.
+//    `agent.act()` drive the page semantically.
 //
 // 2. `window.lab`: lab-level actions (list/apply/export/import looks, set
-//    tokens, seed a look, toggle surfaces and fidelity, take a snapshot),
-//    also registered as WebMCP tools (`lab_*`) next to ui-sdk's.
+//    tokens, seed a look, toggle surfaces and fidelity, take a snapshot).
+//
+// Both go to the browser's agent over WebMCP as tools, ui-sdk's three under
+// their own names and the lab's as `lab_*`, through one helper (webmcp.ts)
+// that reports whether the browser took them: lab.snapshot().webmcp.
 //
 // Import this before mounting the app: the bridge hears components as
 // they are created.
 
-import { createAgent, registerTools } from "@ui-sdk/vue/agent"
+import { createAgent } from "@ui-sdk/vue/agent"
+import { registerWebMcp, webmcpStatus, type ModelContext, type WebMcpTool } from "./webmcp"
 import { GAPS } from "./fidelity"
 import { getToken, setToken, type Slot } from "./edit"
 import { applyLook, applyPreset, drawnGaps, revertLook, focusColumn, focusWorkspace, OUTPUTS, state, SURFACES, type OutputKey, type PopupKind, type SurfaceKey } from "./state"
@@ -542,6 +545,10 @@ export const lab = {
       photo: state.photo?.name ?? null,
       workspace: state.activeWorkspace,
       focusedColumn: state.workspaces[state.activeWorkspace]?.focused ?? 0,
+      // Whether the browser's agent has the lab's tools: "on", "absent"
+      // (no WebMCP in this browser), "refused: <reason>", or "pending"
+      // while the browser answers.
+      webmcp: webmcpStatus(),
       a: summarize("a"),
       b: summarize("b"),
     }
@@ -572,21 +579,16 @@ declare global {
     lab: typeof lab
   }
   interface Document {
-    modelContext?: {
-      registerTool: (tool: object, options?: { signal?: AbortSignal }) => Promise<void>
-    }
+    modelContext?: ModelContext
   }
 }
 
 window.agent = agent
 window.lab = lab
 
-// WebMCP: ui-sdk's snapshot/query/act, then the lab's own tools.
-const allowAll = () => true
-const cleanup = registerTools(agent, { allow: allowAll })
 
 const LAB_TOOLS: { name: string; description: string; inputSchema: object; readOnly?: boolean; run: (i: Record<string, unknown>) => unknown }[] = [
-  { name: "lab_snapshot", description: "The design lab's state: looks in slots a/b with resolved palette, validation, contrast failures, gap effects; surfaces; fidelity mode.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.snapshot() },
+  { name: "lab_snapshot", description: "The design lab's state: looks in slots a/b with resolved palette, validation, contrast failures, gap effects; surfaces; fidelity mode; webmcp, whether the browser took these tools.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.snapshot() },
   { name: "lab_list_looks", description: "List the shipped looks (presets) and which look each slot shows.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.listLooks() },
   { name: "lab_apply_look", description: "Apply a shipped look by name to slot a (default) or b. Slot a's edits are kept as a draft; fresh: true loads the shipped file instead of its draft.", inputSchema: { type: "object", properties: { name: { type: "string" }, slot: { enum: ["a", "b"] }, fresh: { type: "boolean" } }, required: ["name"] }, run: (i) => lab.applyLook(String(i.name), (i.slot as Slot) ?? "a", { fresh: i.fresh === true }) },
   { name: "lab_revert_look", description: "Drop slot a's edits: back to its shipped look.", inputSchema: { type: "object", properties: {} }, run: () => lab.revertLook() },
@@ -616,7 +618,10 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
         name: { type: "string", pattern: "^[a-z0-9-]{1,32}$", description: "the look's name (not a preset's)" },
         title: { type: "string", maxLength: 120 },
         description: { type: "string", maxLength: 120 },
-        wallpaperSpec: { ...sceneSubschema(), description: "a scene spec (lab_wallpaper_schema); default: the base look's scene, re-themed; none for a clean start" },
+        // The spec's schema is lab_wallpaper_schema's (generateLook validates it):
+        // nested here, it made this tool's record 276 KB, past agent-browser's
+        // 256 KiB per-record cap, which blocked its whole WebMCP catalog.
+        wallpaperSpec: { type: "object", description: "a scene spec (lab_wallpaper_schema); default: the base look's scene, re-themed; none for a clean start" },
         from: { anyOf: [{ enum: PRESETS.map((p) => p.name) }, { type: "null" }], description: "the look to start from, or null for a clean start" },
         base: { anyOf: [{ enum: PRESETS.map((p) => p.name) }, { type: "null" }], description: "the same as from" },
       },
@@ -812,30 +817,42 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   { name: "lab_transition", description: "Play a wallpaper transition on slot A from look `from` to look `to`, as scootbg draws it: kind fade, wipe, grow, bloom (from the look's subject position, else the picture's brightest region, its front following the light), dawn/dusk (led by the incoming picture's light), curtain (from an edge, the top by default); absent, the incoming look's own. t (eased progress 0..1) freezes a frame; omit it to play. Options: durationMs, feather (wipe/grow soft edge in px, 0 hard), origin {x,y} px (grow, bloom), angle (wipe, curtain), glow (#rrggbb or null; absent, the look's own), photo (photo-set id or link). Bar and window chrome cross-fade in OKLab (lab-only).", inputSchema: { type: "object", properties: { kind: { enum: ["fade", "wipe", "grow", "bloom", "dawn", "dusk", "curtain"] }, from: { type: "string" }, to: { type: "string" }, t: { type: "number", minimum: 0, maximum: 1 }, play: { type: "boolean" }, durationMs: { type: "number" }, feather: { type: "number" }, origin: { type: "object", properties: { x: { type: "number" }, y: { type: "number" } } }, angle: { type: "number" }, glow: { type: ["string", "null"] }, photo: { type: "string" } }, required: ["from", "to"] }, run: (i) => lab.transition(i as unknown as TransitionOpts) },
   { name: "lab_gaps", description: "Every gap effect id with its description and CPU cost.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.gaps() },
 ]
-/** The scene schema without its document-level $schema and $id, to nest in a tool's input schema. */
-function sceneSubschema(): Record<string, unknown> {
-  const { $schema: _s, $id: _i, ...rest } = sceneJsonSchema() as Record<string, unknown>
-  return rest
-}
 
-const labTools = new AbortController()
-for (const tool of LAB_TOOLS) {
-  document.modelContext
-    ?.registerTool(
-      {
-        name: tool.name,
-        description: tool.description,
-        inputSchema: tool.inputSchema,
-        annotations: { readOnlyHint: !!tool.readOnly },
-        execute: (input: Record<string, unknown>) => tool.run(input ?? {}),
-      },
-      { signal: labTools.signal },
-    )
-    .catch(() => {})
+// ui-sdk's three tools as its own registerTools hands them over (same
+// names, schemas and annotations), but through the lab's one helper, which
+// reports a refusal where ui-sdk's drops it outside its dev build. `act`
+// and `query` go through the agent's public methods: the lab marks nothing
+// `data-agent-confirm`, so ui-sdk's extra `allow` (which answers for a
+// person on such a step) has nothing to decide.
+const AGENT_RUN: Record<string, WebMcpTool["execute"]> = {
+  snapshot: () => agent.snapshot(),
+  query: (input) => agent.query((input ?? {}) as Parameters<typeof agent.query>[0]),
+  act: (input, options) => agent.act(input as Parameters<typeof agent.act>[0], { signal: options?.signal }),
 }
+// tests/webmcp.test.ts pins agent.tools to these three names, so a ui-sdk
+// upgrade that adds a tool fails there instead of going unregistered here.
+export const AGENT_TOOLS: WebMcpTool[] = agent.tools.flatMap((t) => {
+  const execute = AGENT_RUN[t.name]
+  return execute
+    ? [{ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: { readOnlyHint: t.name === "snapshot", untrustedContentHint: true, consequentialHint: t.name === "act" }, execute }]
+    : []
+})
 
-if (import.meta.hot)
-  import.meta.hot.dispose(() => {
-    cleanup()
-    labTools.abort()
-  })
+const webmcpTools = new AbortController()
+void registerWebMcp(
+  typeof document === "undefined" ? undefined : document.modelContext,
+  [
+    ...AGENT_TOOLS,
+    ...LAB_TOOLS.map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      inputSchema: tool.inputSchema,
+      annotations: { readOnlyHint: !!tool.readOnly },
+      execute: (input: Record<string, unknown>) => tool.run(input ?? {}),
+    })),
+  ],
+  webmcpTools.signal,
+  typeof isSecureContext === "undefined" || isSecureContext,
+)
+
+if (import.meta.hot) import.meta.hot.dispose(() => webmcpTools.abort())

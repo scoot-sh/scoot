@@ -95,6 +95,8 @@ The bundle is public, so two things guard it:
   SVGs, inlined fonts and data: URLs built at run time pass. The Nix build
   and the CI `lab` job run it. Keep internal notes, reference screenshots and third-party images out
   of `src/` and out of a `public/` directory.
+- The same script checks the page's origin-trial tokens against
+  `origin-trial.mjs` (see [The origin trial token](#the-origin-trial-token)).
 - `vite-licenses.ts` writes `THIRD-PARTY-LICENSES.txt`: the license text of
   every npm package with a module in the bundle (the minifier drops their
   comments).
@@ -205,7 +207,8 @@ look already sets one).
 ## Agent bridge
 
 Two layers, both available from the page (`window.agent`, `window.lab`) and,
-in a browser with WebMCP (`document.modelContext`), as tools:
+in a browser with WebMCP (`document.modelContext`), as tools (see
+[WebMCP](#webmcp)):
 
 - **ui-sdk's `createAgent()`**: every control is a ui-sdk component named by
   what it sets, so `agent.snapshot()`, `agent.query()` and `agent.act()`
@@ -263,14 +266,113 @@ in a browser with WebMCP (`document.modelContext`), as tools:
   | `lab.setBadges(on)` | hide the gap badges for a clean capture |
   | `lab.setFidelity("native" \| "aspirational")` | the fidelity gate |
   | `lab.setOutput("1920x1080" \| "1280x800")`, `lab.compare(name \| null)`, `lab.setBarLayout("example" \| "all")` | stage |
-  | `lab.snapshot()` | state as data: resolved palette, validation, contrast and APCA failures, gap ids set and drawn |
+  | `lab.snapshot()` | state as data: resolved palette, validation, contrast and APCA failures, gap ids set and drawn; `webmcp`, whether the browser took the tools (see [WebMCP](#webmcp)) |
   | `lab.gaps()` | every gap id with its description and CPU cost |
 
   With agent-browser: `agent-browser open http://localhost:5173` then
+  `agent-browser webmcp invoke lab_snapshot '{}'`, or
   `agent-browser eval "lab.snapshot()"`.
 
   Every `lab.*` call returns `{ ok: false, error }` for a bad argument
   instead of throwing, in the page and over WebMCP.
+
+## WebMCP
+
+WebMCP lets an agent running in the browser call a page's tools directly.
+The lab registers 47 today: ui-sdk's `snapshot`, `query` and `act`, and a
+`lab_*` tool for each `lab` call in the table above except the staging
+calls (`setPhoto`, `setOutput`, `compare`, `setBarLayout`, `setPopup`,
+`setCenter`, `setBadges`, `seekTransition`) and `getToken`/`setToken`
+(use `lab_set_tokens`, and `lab_export_look` to read).
+
+### Turn it on
+
+WebMCP is experimental and only in Chrome, and only on a secure origin
+(https, or `localhost`/`127.0.0.1`). `document.modelContext` is the entry
+point (Chrome 150 and later; Chrome 152 removed `navigator.modelContext`).
+
+| Where | What to enable |
+|---|---|
+| Your own Chrome, any origin | `chrome://flags/#enable-webmcp-testing` set to Enabled, then relaunch Chrome |
+| A Chrome you launch (Playwright, scripts) | the `--enable-features=WebMCP` switch (checked on Chromium 158) |
+| agent-browser | nothing: it turns WebMCP on in the Chrome it launches; `--no-webmcp` turns it off |
+| www.scoot.sh/lab/ for every visitor | the WebMCP origin trial token, below. **None is set yet**, so visitors need the flag |
+
+### Check that it worked
+
+- `lab.snapshot().webmcp` (also in `lab_snapshot`): `"on"` when the browser
+  took every tool, `"absent"` when the browser has no WebMCP (or only
+  Chrome 149's `navigator.modelContext`), `"refused: <tool>: <error>"`
+  when it rejected a registration, and `"pending"` until the browser
+  answers. The browser has 10 seconds to answer every registration; after
+  that the status is `"refused: timeout (...)"`, and it still changes if
+  the browser answers later.
+- When it is not `"on"`, the page logs one console warning that says why.
+- In the page: `(await document.modelContext.getTools()).length` is 47.
+- With agent-browser: `agent-browser open <lab url>` names some of the
+  page's tools (it cuts a long list), and `agent-browser webmcp list --json`
+  lists all of them.
+
+> **Symptom:** `lab.snapshot().webmcp` is `"absent"` on www.scoot.sh/lab/.
+> No origin trial token is set yet. Enable the flag above.
+
+### WebMCP or the accessibility tree
+
+agent-browser can drive the lab two ways: through WebMCP
+(`agent-browser webmcp invoke lab_generate_look '{...}'`), or through
+the accessibility tree like any page (`snapshot`, `click`, `fill`).
+Use WebMCP when it is on. One `lab_*` call does a whole step (seeds to a
+palette, a scene spec to a wallpaper, a look to `look.toml`), validates
+its input and returns the reason for a refusal. Driving the controls takes
+many commands per step and can only reach what the editor shows. Use the
+accessibility tree when `webmcp` is not `"on"`, or for what only the page
+shows, like a screenshot of the stage. `agent-browser eval "lab.…()"`
+reaches the same calls without WebMCP.
+
+Tool results come back JSON-encoded (`executeTool` returns a string).
+agent-browser refuses its whole WebMCP catalog when one tool's record
+(name, description, schema) is over 256 KiB, so keep large schemas in
+their own tool, as `lab_wallpaper_schema` does; `tests/webmcp.test.ts`
+holds every record under 32 KiB.
+
+### The origin trial token
+
+To turn WebMCP on for every visitor to www.scoot.sh/lab/, the page needs a
+token from Chrome's WebMCP origin trial. The trial spans Chrome 149 to 162
+and ends 2027-03-30; the lab reports `"on"` from Chrome 150, the first
+with `document.modelContext`. Getting one needs a Google account, so a person does it:
+
+1. Register `https://www.scoot.sh` at
+   <https://developer.chrome.com/origintrials/#/view_trial/4163014905550602241>.
+   If the site moves to another origin, register that one.
+2. In `origin-trial.mjs`, set the WebMCP entry's `token` to the token and
+   `expires` to its expiry date (`YYYY-MM-DD`).
+3. Build (`pnpm build`) and run `node scripts/check-bundle.mjs dist ../looks src/looks`.
+
+`vite.config.ts` writes a `<meta http-equiv="origin-trial">` tag for each
+token into `index.html`. `scripts/check-bundle.mjs` decodes it and fails
+the bundle when the token is malformed, is for another feature or origin,
+has a different expiry than `expires`, or is missing from the page, and
+when the page has a token `origin-trial.mjs` does not list. It warns, but
+does not fail, within 30 days of the expiry and after it. Renew the token
+before it expires, and at the trial's end move to whatever Chrome ships.
+
+### The browser check
+
+`scripts/webmcp-check.cjs` runs the built lab in a real Chromium. With
+`--enable-features=WebMCP`, it lists the tools through `getTools()`, calls
+`lab_snapshot`, `lab_list_looks` and `lab_apply_look` through
+`executeTool()`, and checks the results. Without the switch, it checks that
+the page reports `"absent"` and warns once. CI's `lab` job runs it with the
+flake's Chromium:
+
+```sh
+pnpm --dir lab build
+CHROME=$(nix build --inputs-from . nixpkgs#chromium --no-link --print-out-paths)/bin/chromium \
+  node lab/scripts/webmcp-check.cjs lab/dist
+```
+
+Without `CHROME`, it uses a `playwright` package with its own browser.
 
 ## Looks from an image
 
@@ -2031,7 +2133,9 @@ src/scene/     Desktop, Wallpaper (+ wallpaper.ts), Strip, Window, clients/ (ter
                drawn.ts (the contrast pairs the scene draws, the launcher's selected row)
 src/editor/    the editor sheet and its tabs
 src/greet.ts   the greeter mock's scenarios, the field's canonical states and what each shows (pure); tokens/greet.ts its sizes and colors
-src/agent.ts   createAgent, WebMCP, window.lab
+src/agent.ts   createAgent, window.lab, the WebMCP tool list
+src/webmcp.ts  the one WebMCP registration path and its status
+origin-trial.mjs  the published page's origin-trial tokens (WebMCP)
 src/fidelity.ts  gap ids, descriptions, CPU costs; NATIVE_EFFECTS; LAB_APPROXIMATIONS
                (where the lab draws a native effect slightly differently)
 tests/         vitest

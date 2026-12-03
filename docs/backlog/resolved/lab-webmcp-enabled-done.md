@@ -1,9 +1,10 @@
 ---
 title: "Lab: WebMCP actually on in the published lab, and tested"
-status: "open"
-area: "testing"
-priority: "medium"
+status: "resolved"
+area: "resolved"
+priority: null
 blocked: null
+resolved: "2026-12-03"
 ---
 
 # Lab: WebMCP actually on in the published lab, and tested
@@ -57,3 +58,33 @@ them:
 
 New tools. The lab already exposes its whole API as `lab_*` tools, and
 gaps in that set belong to the feature that adds the call.
+
+## Resolution (2026-12-03)
+
+- **API, pinned against Chromium 158** (Playwright's 158.0.8127.36 and the
+  flake's nixpkgs 158.0.8127.88): `document.modelContext` with
+  `registerTool(tool, { signal })` returning a promise, plus `getTools()`
+  and `executeTool()`; no `navigator.modelContext`. Enabled by
+  `--enable-features=WebMCP` (the Finch name chromestatus lists), by
+  `--enable-experimental-web-platform-features`, or by
+  `chrome://flags/#enable-webmcp-testing`. The shape `agent.ts` already used
+  matched; with the switch, the old code registered all 47 tools.
+- **One path**: `lab/src/webmcp.ts` registers ui-sdk's three tools (built
+  from `agent.tools`, ui-sdk's annotations, executed through the agent's
+  public methods) and every `lab_*` tool, and settles
+  `lab.snapshot().webmcp` (`pending`, `on`, `absent`, `refused: …`) with one
+  console warning when it is not `on`. ui-sdk's own `registerTools` drops
+  refusals outside its dev build, and (read from its source) would throw
+  synchronously, failing agent.ts, on a
+  registerTool that returned no promise (Chrome 150).
+- **Real browser**: `lab/scripts/webmcp-check.cjs`, in the CI `lab` job
+  with the flake's Chromium.
+- **Found on the way**: `lab_generate_look`'s input schema nested the
+  whole scene schema (276 KB), past agent-browser's 256 KiB per-record cap,
+  so agent-browser listed and invoked none of the lab's tools. It now takes
+  `wallpaperSpec: { type: "object" }` like its siblings; a test holds each
+  record under 32 KiB.
+- **Origin trial**: `lab/origin-trial.mjs`, the meta tag from
+  `vite.config.ts`, the check in `check-bundle.mjs`. The token is a human
+  step: [lab-webmcp-origin-trial-token](../testing/lab-webmcp-origin-trial-token.md).
+

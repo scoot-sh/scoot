@@ -2123,6 +2123,23 @@ jobs:
         shell: nix shell --inputs-from . nixpkgs#nodejs_22 --command bash -euo pipefail {0}
         run: node lab/scripts/check-bundle.mjs lab/dist looks lab/src/looks
 
+      # WebMCP in a real browser: the built bundle in the flake's Chromium
+      # with --enable-features=WebMCP lists the lab's tools and runs
+      # lab_snapshot and lab_apply_look through executeTool(); without the
+      # switch the page reports "absent" and warns once.
+      - name: The pinned Chromium (the flake's nixpkgs)
+        id: chromium
+        run: |
+          out=$(nix build --inputs-from . nixpkgs#chromium --no-link --print-out-paths)
+          test -x "$out/bin/chromium"
+          echo "chrome=$out/bin/chromium" >>"$GITHUB_OUTPUT"
+
+      - name: WebMCP (lab/scripts/webmcp-check.cjs)
+        shell: nix shell --inputs-from . nixpkgs#nodejs_22 --command bash -euo pipefail {0}
+        env:
+          CHROME: ${{ steps.chromium.outputs.chrome }}
+        run: node lab/scripts/webmcp-check.cjs lab/dist
+
       - name: Parity with scoot-look validate
         shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}
         env:
