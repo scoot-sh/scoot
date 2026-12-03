@@ -82,7 +82,7 @@ pic-scale-safe = "0.1"
 [dev-dependencies]
 # The pin that the frosted backdrop's file (`crate::backdrop`) is what the
 # shell apps' reader (`scootui::backdrop`) takes. Test-only.
-scootui = { workspace = true, default-features = false, features = ["frost"] }
+scootui = { path = "../scootui", default-features = false, features = ["frost"] }
 rustix = { version = "1", default-features = false, features = ["std", "process", "fs"] }
 base64.workspace = true
 # Check tests only: scratch dirs as `TempDir` guards, so a run leaves no
