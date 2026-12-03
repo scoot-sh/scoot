@@ -154,6 +154,10 @@ jobs:
       # Every crate reports the one shared tag, so de-duplicate. Dispatch
       # only a tag that really exists on the remote, and only a vX.Y.Z one
       # (release.yml refuses anything else again, at the tag's commit).
+      # A crate new since the last tag has its own git_tag_name in
+      # release-plz.toml and is reported under it, but tagging is off for
+      # it, so that tag never exists: skip it. One that does exist is a
+      # misconfiguration and stops the job.
       - name: Dispatch release.yml on the new tag
         if: steps.gate.outputs.run == 'true' && steps.release-plz.outputs.releases_created == 'true'
         env:
@@ -163,16 +167,28 @@ jobs:
         run: |
           tags=$(printf '%s' "$RELEASES" | jq -r '[.[].tag] | unique | .[]')
           echo "release-plz reported: ${tags:-nothing}"
+          dispatched=0
           for tag in $tags; do
+            on_remote=true
+            git ls-remote --exit-code --tags "https://github.com/$REPO" "refs/tags/$tag" >/dev/null \
+              || on_remote=false
             case "$tag" in
               v[0-9]*.[0-9]*.[0-9]*) ;;
-              *) echo "::error title=Unexpected tag::release-plz reported $tag, not vX.Y.Z"; exit 1 ;;
+              *)
+                if [ "$on_remote" = true ]; then
+                  echo "::error title=Unexpected tag::release-plz pushed $tag, not vX.Y.Z"; exit 1
+                fi
+                echo "::notice title=Skipped::$tag is a new crate's untagged placeholder"
+                continue ;;
             esac
-            git ls-remote --exit-code --tags "https://github.com/$REPO" "refs/tags/$tag" >/dev/null \
+            [ "$on_remote" = true ] \
               || { echo "::error title=Tag missing::$tag is not on the remote"; exit 1; }
             gh workflow run release.yml --repo "$REPO" --ref "$tag" -f tag="$tag" -f dry_run=false
             echo "::notice title=Release dispatched::release.yml on $tag"
+            dispatched=$((dispatched + 1))
           done
+          [ "$dispatched" = 1 ] \
+            || { echo "::error title=No release::dispatched $dispatched vX.Y.Z tags, want 1"; exit 1; }
 
   release-pr:
     name: Open or update the release PR

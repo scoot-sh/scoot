@@ -198,6 +198,13 @@ release PR's checks" step failed, run them yourself on the PR's
 `packaging.yml`, `deb.yml`, `rpm.yml`, `arch.yml`, and `release.yml`
 with no `tag`), or approve the held runs.
 
+> **Symptom:** every check is green and auto-merge is on, but the release
+> PR never enters the merge queue.
+
+The held `pull_request` runs block it. Approve them ("Approve workflows to
+run" on the PR, or `gh api -X POST repos/scoot-sh/scoot/actions/runs/<id>/approve`
+for each). When they finish green, the PR joins the queue.
+
 ## Downstream bumps (try-scoot and scoot-iso)
 
 Two repos pin scoot by release tag:
