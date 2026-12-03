@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { RASTER_CEILING_MS, resetRefusals, setBitmapStore, setRasterBackend, type BitmapStore } from "../src/scene/raster"
 import { NO_WEBGL, setGlDrawer } from "../src/wallpaper/gl/bitmaps"
 import { LIGHT_KEYS } from "../src/wallpaper/gl/light"
-import { specFile, validateSpec, type SceneSpec } from "../src/wallpaper/spec"
+import { specFile, type SceneSpec } from "../src/wallpaper/spec"
 
 const saved = new Map<string, string>()
 ;(globalThis as { localStorage?: unknown }).localStorage = {
@@ -320,46 +320,132 @@ describe("a seeded look carries none of its base look's colors", () => {
       st.applyPreset(base.name, "a", { fresh: true })
       const scene = base.look.lab?.["wallpaper-scene"] as SceneSpec | undefined
       expect(scene, `${base.name} ships a scene`).toBeDefined()
+      // A look that sets a cursor accent and body hex of its own (no shipped look does yet).
+      const bp = base.look.palette
+      st.state.look.cursor = { ...st.state.look.cursor, accent: bp.accent!, body: bp.foreground! }
       const before = d.exportBundle("a") as { ok: true; wallpaper: string }
       // The base names its shipped file, which the stage shows as it is.
       expect(before.wallpaper, base.name).toBe(base.look.wallpaper?.image)
+      expect(d.showsScene(st.state.look, base.name), base.name).toBe(true)
       const r = await lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a", contrast: 65 })
       expect(r.ok, JSON.stringify(r)).toBe(true)
       expect((r as { wallpaper: { ok: boolean } }).wallpaper.ok, base.name).toBe(true)
       await nextTick()
-      const b = d.exportBundle("a") as { ok: true; toml: string; scene: string; wallpaper: string; wallpaperFile: unknown }
-      // Rendered from the slot's scene in the seeded palette, under its own name, never the base's baked file.
+      expect(st.state.look.cursor.accent, base.name).toBe(st.state.look.palette.accent)
+      expect(st.state.look.cursor.body, base.name).toBe(st.state.look.palette.foreground)
+      const b = d.exportBundle("a") as { ok: true; toml: string; scene: string; wallpaper: string; wallpaperFile: { name: string } | null }
+      // Rendered from the slot's scene in the seeded palette, never the base's baked file.
       expect(b.wallpaper, base.name).not.toBe(before.wallpaper)
-      expect(b.wallpaper, base.name).toBe(specFile(g.unpin(validateSpec(scene).spec!)))
-      expect(b.wallpaperFile, base.name).not.toBeNull()
+      expect(b.wallpaperFile?.name, base.name).toBe(b.wallpaper)
       const exported = JSON.parse(b.scene) as SceneSpec
       expect(Object.keys(exported.pin ?? {}), base.name).toEqual([])
+      // Named for the look once it is not the base's own picture (a pinned scene unpinned
+      // is another picture; an unpinned one is still the base's scene, under the base's name).
+      if (Object.keys(scene!.pin ?? {}).length) {
+        expect(exported.name, base.name).toBe(st.state.look.title)
+        expect(exported.description, base.name).toBeUndefined()
+      } else expect(exported.name, base.name).toBe(scene!.name)
+      expect(b.wallpaper, base.name).toBe(specFile(exported))
       const theirs = new Set([...hexes(base.source), ...pinsOf(scene)])
       expect([...hexes(b.toml), ...hexes(b.scene)].filter((h) => theirs.has(h)), base.name).toEqual([])
     }
   })
-  it("an image wallpaper (a photo) is kept, and the result says so", async () => {
-    st.state.look.lab = { ...st.state.look.lab, "wallpaper-scene": undefined }
-    st.state.look.wallpaper = { ...st.state.look.wallpaper, image: "beach.jpg" }
+  it("a renamed look names its exported scene, and the file follows the name", async () => {
+    await lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a" })
+    expect(lab.setTokens({ name: "my-look", title: "My look" }).ok).toBe(true)
+    const b = d.exportBundle("a") as { ok: true; toml: string; scene: string; wallpaper: string; wallpaperFile: { name: string } }
+    const exported = JSON.parse(b.scene) as SceneSpec
+    expect(exported.name).toBe("My look")
+    expect(exported.description).toBeUndefined()
+    expect(b.wallpaper).toBe(specFile(exported))
+    expect(b.wallpaperFile.name).toBe(b.wallpaper)
+    expect(b.toml).toContain(`image = "${b.wallpaper}"`)
+    // The slot itself is untouched: only the export is named.
+    expect(st.state.look.wallpaper?.image).toBe(specFile(st.state.look.lab!["wallpaper-scene"]!))
+  })
+  it("a shipped look exported as it is keeps its scene's own name and description", () => {
+    const b = d.exportBundle("a") as { ok: true; scene: string; wallpaper: string }
+    expect(JSON.parse(b.scene)).toMatchObject({ name: sceneOf("afterglow").name, description: sceneOf("afterglow").description })
+    expect(b.wallpaper).toBe("wallpaper.webp")
+  })
+  it("an uploaded photo on a scene look is kept, says so, and is what the export ships", async () => {
+    const jpeg = "data:image/jpeg;base64,/9j/4AAQSkZJRg=="
+    st.state.uploads["beach.jpg"] = jpeg
+    expect(lab.setTokens({ "wallpaper.image": "beach.jpg" }).ok).toBe(true)
+    expect(st.state.look.lab?.["wallpaper-scene"]).toBeDefined()
+    expect(d.showsScene(st.state.look, "afterglow")).toBe(false)
     const r = await lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a" })
-    expect(r.ok).toBe(true)
-    expect(r).toMatchObject({ wallpaper: null })
+    expect(r).toMatchObject({ ok: true, wallpaper: null })
     expect((r as { wallpaperNote: string }).wallpaperNote).toMatch(/beach\.jpg is an image, not a scene, so it is kept/)
     expect(st.state.look.wallpaper?.image).toBe("beach.jpg")
     expect(st.state.look.palette.background).toBe("#1b2a2f")
+    const b = d.exportBundle("a") as { ok: true; wallpaper: string; wallpaperFile: unknown }
+    expect(b.wallpaper).toBe("beach.jpg")
+    // The photo's own bytes, not the scene rendered under the photo's name.
+    expect(b.wallpaperFile).toBeNull()
+    const bytes = await d.wallpaperBytes("a", (async () => ({ ok: false, error: "the scene must not render" })) as never)
+    expect(bytes.ok, JSON.stringify(bytes)).toBe(true)
+    expect((bytes as { data: Uint8Array }).data).toEqual(Uint8Array.from(atob(jpeg.split(",")[1]!), (c) => c.charCodeAt(0)))
+  })
+  it("a photo uploaded under the base file's name is not the base's scene", () => {
+    st.state.uploads["wallpaper.webp"] = "data:image/webp;base64,AAAA"
+    try {
+      expect(d.showsScene(st.state.look, "afterglow")).toBe(false)
+    } finally {
+      delete st.state.uploads["wallpaper.webp"]
+    }
+    expect(d.showsScene(st.state.look, "afterglow")).toBe(true)
+  })
+  it("a solid-color wallpaper stays a solid color, in the new background, and is not replaced by the scene", async () => {
+    expect(lab.setTokens({ "wallpaper.color": "#336699" }).ok).toBe(true)
+    expect(d.showsScene(st.state.look, "afterglow")).toBe(false)
+    const r = await lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a" })
+    expect(r).toMatchObject({ ok: true, wallpaper: null })
+    expect((r as { wallpaperNote: string }).wallpaperNote).toMatch(/solid color, so it stays one/)
+    expect(st.state.look.wallpaper?.color).toBe("#1b2a2f")
+    expect(st.state.look.wallpaper?.image).toBeUndefined()
+    const b = d.exportBundle("a") as { ok: true; toml: string; wallpaperFile: unknown }
+    expect(b.wallpaperFile).toBeNull()
+    expect(b.toml).not.toContain("#336699")
+  })
+  it('a cursor accent of "none" stays none', () => {
+    const look = d.seededLook({ base: "#1b2a2f", accent: "#e8b04a" }, { ...st.state.look, cursor: { ...st.state.look.cursor, accent: "none", body: "#f4f1ea" } })
+    expect(look.cursor.accent).toBe("none")
+    // A light body on a dark look stays on the light side.
+    expect(look.cursor.body).toBe(look.palette.foreground)
   })
   it("a redraw that is refused keeps the old picture, repaints the colors, and gives the reason", async () => {
     setGlDrawer(async () => ({ url: "data:,", ms: 0 }), true)
     const gl = g.startScenes("a").find((s) => s.gl && s.origin === "library")!
     const spec = ok(g.generateScene({ from: gl.value })).spec
+    expect((await d.composeWallpaper(spec, "a")).ok).toBe(true)
     setGlDrawer(async () => ({ url: "data:,", ms: 0 }), false)
-    st.state.look.lab = { ...st.state.look.lab, "wallpaper-scene": spec }
     const image = st.state.look.wallpaper?.image
+    expect(image).toBe(specFile(spec))
     const r = await lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a" })
     expect(r.ok).toBe(true)
     expect((r as { wallpaperNote: string }).wallpaperNote).toBe(`the wallpaper keeps its old picture: ${NO_WEBGL}`)
     expect(st.state.look.wallpaper?.image).toBe(image)
     expect(st.state.look.palette.background).toBe("#1b2a2f")
+  })
+  it("reseeding slots a and b at once redraws both", async () => {
+    lab.compare("afterglow")
+    const [a, b] = await Promise.all([
+      lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a" }, "a"),
+      lab.generateFromSeeds({ base: "#2a1b2f", accent: "#4ae8b0" }, "b"),
+    ])
+    expect((a as { wallpaper: { ok: boolean } | null }).wallpaper?.ok, JSON.stringify(a)).toBe(true)
+    expect((b as { wallpaper: { ok: boolean } | null }).wallpaper?.ok, JSON.stringify(b)).toBe(true)
+    for (const slot of ["a", "b"] as const) {
+      const e = d.exportBundle(slot) as { ok: true; wallpaper: string; scene: string }
+      expect(e.wallpaper, slot).not.toBe("wallpaper.webp")
+      expect(JSON.parse(e.scene).pin ?? {}, slot).toEqual({})
+    }
+  })
+  it("of two composes into one slot, only the later commits", async () => {
+    const [first, second] = await Promise.all([d.composeWallpaper(sceneOf("linen"), "a"), d.composeWallpaper(sceneOf("hearth"), "a")])
+    expect(first).toMatchObject({ ok: false, error: "a later compose replaced this one; nothing changed" })
+    expect(second.ok).toBe(true)
   })
   it("for every shipped look: the exported look.toml and a generated scene name no hex of the base's", async () => {
     for (const base of shipped()) {
@@ -385,6 +471,17 @@ describe("pinned roles", () => {
     expect(Object.keys(ok(g.generateScene({ from: "afterglow" })).spec.pin).length).toBeGreaterThan(0)
     expect(ok(g.generateScene({ from: "afterglow", pins: "drop" })).spec.pin).toEqual({})
     expect(g.generateScene({ from: "afterglow", pins: "maybe" }).ok).toBe(false)
+  })
+  it("by default pins stay only where they fit: a given spec or a repainted slot drops them", async () => {
+    const pinned = (o: object) => Object.keys(ok(g.generateScene(o)).spec.pin).length > 0
+    expect(pinned({ from: "afterglow" })).toBe(true)
+    expect(pinned({ from: "current" })).toBe(true)
+    expect(pinned({ spec: sceneOf("afterglow") })).toBe(false)
+    expect(pinned({ from: "afterglow", slot: "b" }), "no slot b").toBe(false)
+    expect(pinned({ spec: sceneOf("afterglow"), pins: "keep" })).toBe(true)
+    await lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a" })
+    expect(pinned({ from: "afterglow" })).toBe(false)
+    expect(pinned({ from: "afterglow", pins: "keep" })).toBe(true)
   })
   it("pins fit only the palette they were chosen for", async () => {
     expect(g.pinsFit("current", "a")).toBe(true)

@@ -655,7 +655,7 @@ export const LAB_APPROXIMATIONS = [
   },
   {
     id: "generate-in-the-lab",
-    what: "The Generate tab (and lab.generateScene, lab.sweep's palette) is lab-only: scoot has no generator, and generating natively from a spec is docs/backlog/core/native-scene-renderer.md. Nothing it offers is lab-only in the result: a kept variant ships as the look's baked WebP plus its scene JSON (and seeds as the look's palette), and scootbg shows that file as the lab rendered it. Its variant thumbnails are the preview-desktop-model pictures, without the bake's grain. Seeds (the Seeds tab, lab.generateFromSeeds) redraw a scene wallpaper in the new colors and ship that bake; a wallpaper that is an image (a photo) has no scene to redraw, so it keeps its own colors, and the Seeds note says so.",
+    what: "The Generate tab (and lab.generateScene, lab.sweep's palette) is lab-only: scoot has no generator, and generating natively from a spec is docs/backlog/core/native-scene-renderer.md. Nothing it offers is lab-only in the result: a kept variant ships as the look's baked WebP plus its scene JSON (and seeds as the look's palette), and scootbg shows that file as the lab rendered it. Its variant thumbnails are the preview-desktop-model pictures, without the bake's grain. Seeds (the Seeds tab, lab.generateFromSeeds) redraw a scene wallpaper in the new colors and ship that bake; a wallpaper that is an image (a photo) or a solid color has no scene to redraw: the image keeps its own colors, a solid color takes the new background, and the Seeds note says which.",
   },
   {
     id: "bar-capsule-ladder",

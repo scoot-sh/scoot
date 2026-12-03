@@ -30,6 +30,13 @@ z.extractall(sys.argv[2])' "$ZIP" "$OUT/looks"
 DIR=$(ls -d "$OUT"/looks/scoot-looks/*/ | head -n 1)
 NAME=$(basename "$DIR")
 # The looks catalog is the bundle's folder: scoot-looks/ holds just this look.
-"$BIN/scoot" look validate "$DIR" 2>&1 | tee "$OUT/validate.txt"
+# Not piped through tee: a pipe's status is tee's, and an invalid look must stop here.
+status=0
+"$BIN/scoot" look validate "$DIR" >"$OUT/validate.txt" 2>&1 || status=$?
+cat "$OUT/validate.txt"
+if [ "$status" -ne 0 ]; then
+  echo "agent-look-native: scoot look validate failed ($status): $DIR" >&2
+  exit "$status"
+fi
 LOOKS_DIR=$OUT/looks/scoot-looks BIN=$BIN sh "$REPO/scripts/default-desktop-shot.sh" "$NAME" "$OUT"
 echo "native: $OUT/$NAME-desktop.png"

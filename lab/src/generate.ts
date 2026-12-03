@@ -244,9 +244,10 @@ export interface GenerateSceneOptions {
   slot?: unknown
   /**
    * "drop": the scene's pinned roles are dropped, so it is drawn in the
-   * palette alone (the default for every style but "own", and what the
-   * Generate tab asks for with a seeded palette); "keep": they stay (the
-   * default for "own": the scene as its look designed it).
+   * palette alone; "keep": they stay. The default keeps them only for the
+   * "own" style of a scene given by `from` whose look's palette the slot
+   * still has (pinsFit), and drops them otherwise: a `spec`, a restyle, or a
+   * repainted slot.
    */
   pins?: unknown
 }
@@ -293,7 +294,9 @@ export function generateScene(o: GenerateSceneOptions = {}): GeneratedScene | Fa
   const style = (o.style as GenStyle | undefined) ?? "own"
   const restyled = restyle(base, style)
   if ("ok" in restyled) return restyled
-  const styled = ((o.pins as string | undefined) ?? (style === "own" ? "keep" : "drop")) === "drop" ? unpin(restyled) : restyled
+  // By default pins stay only where they fit: the scene's own style, from a named scene whose look's palette the slot still has.
+  const keep = o.pins === undefined ? style === "own" && typeof o.from === "string" && pinsFit(o.from, slot) : o.pins === "keep"
+  const styled = keep ? restyled : unpin(restyled)
   const lit = relight(styled, { shape: o.shape as Shape | undefined, hour: o.hour as Hour | undefined })
   const seeded = o.seed === undefined ? lit : { ...lit, seed: o.seed as number }
   const v = validateSpec(seeded)
