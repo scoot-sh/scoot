@@ -167,10 +167,13 @@ So `release-plz.yml` dispatches the next step itself:
     `gh pr checks`) shows one entry per check name, and it shows the
     `pull_request` one. The dispatched results are then only on the commit's
     checks and in the Actions tab.
-  - **On a release PR, the held runs have not started, so they have no check
-    runs of those names.** The dispatched ones should then fill the list.
-    That has not been observed yet: the first release PR will show it.
-  - Approving the held runs is optional; they repeat the same jobs.
+  - **The held runs must be approved before merging.** They repeat the
+    dispatched jobs, but until they finish the merge queue will not take
+    the PR, even with `ci-ok` green from the dispatched run (seen on the
+    v0.8.0 release PR, #1074: auto-merge sat for 25 minutes and the PR
+    joined the queue once the approved runs passed). Approve them on the
+    PR or with `gh api -X POST repos/<owner>/<repo>/actions/runs/<id>/approve`;
+    that call worked for these same-repo runs.
 
 One repository setting is needed for GITHUB_TOKEN to open the PR at all:
 Settings > Actions > General > Workflow permissions > "Allow GitHub Actions to
