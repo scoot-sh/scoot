@@ -84,3 +84,11 @@ wallpaper, naming and export through agent-browser, and
 `lab/tests/generate.test.ts`. Docs: lab/README.md "Generating a
 wallpaper" and "Make your own look with an agent"; `LAB_APPROXIMATIONS`
 `generate-in-the-lab`.
+
+Follow-up in the same branch: a generated scene drops its look's pinned
+roles unless it keeps its own style on its own, unrepainted look
+(`pinsFit`, `pins` on `lab.generateScene`), so a seeded look's wallpaper is
+drawn in the seeded palette (flat on the e2e seeds: palette drift 2.12 to
+0.65); and repainting from seeds recolors `wallpaper.fill`/`glow`,
+`cursor.accent` and the lab color tokens, so an export carries no hex of
+its base look (tested for every shipped look).

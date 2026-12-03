@@ -240,7 +240,7 @@ in a browser with WebMCP (`document.modelContext`), as tools (see
   | `lab.importLook(toml, slot?)` | look.toml in; returns `errors` (refused) and `warnings` |
   | `lab.describeTokens()` | every settable path (look leaves, `apps.<app>.<key>`, `lab.*`, `desktop.*`) with its type, range or options and fallback; the palette roles and what each falls back to; the bundled fonts |
   | `lab.setToken(path, value, slot?)`, `lab.setTokens({...})` | `palette.accent`, `apps.scootbar.bar.padding`, `lab.hairline`, `desktop.layout.gap`; `null` unsets; refused values return the reason; a font the lab does not bundle is set but returns a warning (scoot uses it if fontconfig finds it, the lab draws a fallback) |
-  | `lab.generateFromSeeds({ base, accent, contrast }, slot?)` | repaint from three seeds, keeping fonts, shape and wallpaper |
+  | `lab.generateFromSeeds({ base, accent, contrast }, slot?)` | repaint from three seeds, keeping fonts, shape and wallpaper (its fill and glow, the cursor accent and the lab's color tokens take the new colors) |
   | `await lab.lookFromImage({ file \| dataUrl, polarity?, name?, base?, slot? })` | a whole look from an image, as `scoot look new NAME --from-image PATH` makes it (see [Looks from an image](#looks-from-an-image)); WebMCP `lab_look_from_image` takes `dataUrl` |
   | `lab.toggleSurface(name, on?)`, `lab.setPopup(kind)` | wallpaper, windows, bar, popup, launcher, switcher, notifications, center, osd, lock, greeter, agent, authkit |
   | `lab.scene(action, index?)`, `lab.setNotifications(n)` | focus-left, focus-right, or workspace 0-3 (0: terminal, music, browser; 1: files, chat, editor; 2: calm; 3: dense); 1-4 notification cards |
@@ -262,7 +262,7 @@ in a browser with WebMCP (`document.modelContext`), as tools (see
   | `await lab.wallpaperIdMap({ spec?, slot?, width?, view? })` | a scene's [G-buffer](#the-g-buffer) as a PNG (`view: "color"`, the default, or `"raw"`), with every ID, its layer, type, sub-index count, depth span and share of the canvas; WebMCP `lab_wallpaper_id_map` |
   | `await lab.preview({ slot?, width?, layout? })` | the whole desktop (the wallpaper, a default layout's windows, the bar) and the wallpaper alone as small PNGs, in native mode; see [The critique loop](#the-critique-loop) |
   | `await lab.sweep({ spec, seeds? \| param?, width?, images?, layout?, slot?, palette? })` | render a spec at up to 8 seeds, or 8 values of one parameter, and score each variant without applying any; see [The critique loop](#the-critique-loop) |
-  | `lab.generateScene({ from \| spec, style?, shape?, hour?, seed?, slot? })` | the Generate tab's spec, validated and never applied; see [Generating a wallpaper](#generating-a-wallpaper) |
+  | `lab.generateScene({ from \| spec, style?, shape?, hour?, seed?, slot?, pins? })` | the Generate tab's spec, validated and never applied; see [Generating a wallpaper](#generating-a-wallpaper) |
   | `lab.barSchema()`, `lab.validateBar(spec)` | the bar design's JSON Schema; a dry-run check: `errors` (each naming its field), coherence `warnings`, or the clean `design` |
   | `lab.generateBar({ seed, mood?, look? }, slot?)`, `lab.composeBar(spec, slot?)`, `lab.exportBar(slot?)` | a seeded bar design drawn in a slot, a design of your own drawn in a slot, and the slot's composed bar as bar.toml; see [Designing a bar](#designing-a-bar) |
   | `lab.setBadges(on)` | hide the gap badges for a clean capture |
@@ -1833,13 +1833,21 @@ scene spec:
    (flat keeps the scene's subjects over two flat fills; the other three
    replace the scene's filters with a duotone of ground and glow, an ink
    outline, or a color pixelate). A scene with a `terrain3d` layer also
-   takes a **terrain shape** and **terrain hour**. The line under the menus
+   takes a **terrain shape** and **terrain hour**. A look's scene can pin
+   some roles to that look's hexes (afterglow pins its sky and glow); the
+   pins stay only for the scene's own style on its own, unrepainted look,
+   so anywhere else every color comes from the palette the variant is
+   drawn with. The line under the menus
    shows the raster cost against the budget, or why the spec is refused
    (keep-clear, the raster budget, no WebGL2).
 2. **Palette**: the slot (A or B; choosing B turns compare on) and either
    its look or three seeds (base, accent, contrast), as the Seeds tab
    takes them. Seeds draw the variants only; they repaint the slot when
-   you keep one.
+   you keep one. Repainting from seeds (here or in the Seeds tab) also
+   sets the wallpaper's `fill` to the new background, its `glow` and the
+   cursor's `accent` to the new accent, and the lab's color tokens
+   (`lab.agent-color`, `lab.ring-gradient`, `lab.wallpaper-gradient`)
+   from the new palette, so no color of the base look is left.
 3. **Variants**: 4 or 8 seeds from the first seed, **Shuffle** for random
    seeds, or **One parameter** (composition, horizon, grain, or a layer's
    numeric or enum param) with its values. **Generate** sweeps them
@@ -1861,8 +1869,9 @@ Every control is a ui-sdk component with a name (`Generate start scene`,
 `Generate style`, `Generate variants`, `Shuffle seeds`, `Keep variant 2`,
 `Generate download bundle`, ...), so `agent.act` and accessibility-tree
 tools reach them. An agent building the same spec calls
-`lab.generateScene({ from, style?, shape?, hour?, seed?, slot? })`
-(`lab_generate_scene`): it returns the validated `spec`, its `raster`
+`lab.generateScene({ from, style?, shape?, hour?, seed?, slot?, pins? })`
+(`lab_generate_scene`; `pins: "keep"` or `"drop"`, by default dropped for
+every style but `own`): it returns the validated `spec`, its `raster`
 and `elements`, `gl`, `warnings` and `twin` (the look whose own wallpaper
 it is, or null), and applies nothing. scoot gets what you keep as the
 baked WebP, exactly as the lab drew it; scoot itself does not generate

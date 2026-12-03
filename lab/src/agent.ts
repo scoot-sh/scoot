@@ -737,6 +737,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
         hour: { enum: [...HOURS] },
         seed: { type: "integer", minimum: 0, maximum: 2147483647 },
         slot: { enum: ["a", "b"] },
+        pins: { enum: ["keep", "drop"], description: "drop the scene's pinned roles so it is drawn in the palette alone; default drop for every style but own" },
       },
     },
     readOnly: true,

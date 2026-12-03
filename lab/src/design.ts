@@ -194,7 +194,8 @@ export function checkSeeds(seeds: unknown): string | null {
 
 /**
  * A look repainted from seeds (checked already), keeping its fonts, shape,
- * effects and wallpaper: a new object, `current` untouched. seedLook applies
+ * effects and wallpaper (its fill and glow recolored to the new background
+ * and accent): a new object, `current` untouched. seedLook applies
  * it; lab.sweep's `palette` draws variants with it and applies nothing.
  */
 export function seededLook(seeds: { base: string; accent: string; contrast?: number }, current: Look): Look {
@@ -203,7 +204,24 @@ export function seededLook(seeds: { base: string; accent: string; contrast?: num
   look.description = current.description
   // Drop app color overrides that would fight the new palette.
   for (const table of Object.values(look.apps)) for (const k of Object.keys(table)) if (/color|^colors\./.test(k)) delete table[k]
-  if (look.lab) look.lab = { ...look.lab, "surface-2": surfaces[1], "surface-3": surfaces[2] }
+  if (look.lab) {
+    const lab: LabExt = { ...look.lab, "surface-2": surfaces[1], "surface-3": surfaces[2] }
+    // The lab's other color tokens were the base look's hexes: repaint them from the seeds.
+    // generateFromSeeds sets every palette role, so background, accent and hover are there.
+    const p = look.palette as Required<Look["palette"]>
+    if (lab["agent-color"] !== undefined) lab["agent-color"] = look.terminal?.colors?.[13] ?? p.accent
+    if (lab["ring-gradient"] !== undefined) lab["ring-gradient"] = [p.accent, p.hover]
+    if (lab["wallpaper-gradient"] !== undefined) lab["wallpaper-gradient"] = [p.background, p.surface, p.accent]
+    look.lab = lab
+  }
+  // The wallpaper's own colors follow the seeds too: the fill behind the
+  // picture is the background, and a transition's glow the accent, never
+  // the base look's.
+  if (look.wallpaper) {
+    if (look.wallpaper.fill !== undefined) look.wallpaper.fill = look.palette.background
+    if (look.wallpaper.glow !== undefined) look.wallpaper.glow = look.palette.accent
+  }
+  if (look.cursor?.accent !== undefined) look.cursor.accent = look.palette.accent
   return look
 }
 

@@ -238,7 +238,7 @@ describe("lab.sweep's palette", () => {
     const before = JSON.stringify(st.state.look)
     const look = d.seededLook({ base: "#1b2a2f", accent: "#e8b04a" }, st.state.look)
     expect(look.palette.background).toBe("#1b2a2f")
-    expect(look.wallpaper).toEqual(st.state.look.wallpaper)
+    expect(look.wallpaper).toEqual({ ...st.state.look.wallpaper, fill: look.palette.background, glow: look.palette.accent })
     expect(JSON.stringify(st.state.look)).toBe(before)
   })
 })
@@ -302,5 +302,48 @@ describe("exporting slot b", () => {
     expect((b as { name: string }).name).toBe(st.state.compare!.look.wallpaper!.image)
     await d.wallpaperBytes("a", file)
     expect(asked[1]).toMatchObject({ slot: "a" })
+  })
+})
+
+describe("a seeded look carries none of its base look's colors", () => {
+  const hexes = (text: string) => new Set((text.match(/#[0-9a-fA-F]{6}\b/g) ?? []).map((h) => h.toLowerCase()))
+  it("the wallpaper's fill and glow follow the seeds", () => {
+    const look = d.seededLook({ base: "#1b2a2f", accent: "#e8b04a" }, st.state.look)
+    expect(look.wallpaper?.fill).toBe(look.palette.background)
+    expect(look.wallpaper?.glow).toBe(look.palette.accent)
+  })
+  it("for every shipped look: the exported look.toml and a generated scene name no hex of the base's", () => {
+    for (const base of presets.PRESETS.filter((p) => p.origin === "shipped")) {
+      st.applyPreset(base.name, "a", { fresh: true })
+      const theirs = new Set([...hexes(base.source), ...Object.values(base.look.lab?.["wallpaper-scene"]?.pin ?? {}).map((h) => String(h).toLowerCase())])
+      expect(lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a", contrast: 65 }).ok).toBe(true)
+      const from = base.look.lab?.["wallpaper-scene"] ? "current" : "flat-planet"
+      // The Generate tab's choice on a repainted look: its pins do not fit, so they drop.
+      expect(g.pinsFit(from, "a"), base.name).toBe(false)
+      const spec = ok(g.generateScene({ from, style: "own", pins: "drop", seed: 7 })).spec
+      st.state.look.lab = { ...st.state.look.lab, "wallpaper-scene": spec }
+      const b = d.exportBundle("a") as { ok: true; toml: string; scene: string }
+      const left = [...hexes(b.toml), ...hexes(b.scene)].filter((h) => theirs.has(h))
+      expect(left, base.name).toEqual([])
+    }
+  })
+})
+
+describe("pinned roles", () => {
+  it("a restyled scene drops its look's pins; its own style keeps them unless asked", () => {
+    expect(Object.keys(sceneOf("afterglow").pin).length).toBeGreaterThan(0)
+    expect(ok(g.generateScene({ from: "afterglow", style: "flat" })).spec.pin).toEqual({})
+    expect(Object.keys(ok(g.generateScene({ from: "afterglow" })).spec.pin).length).toBeGreaterThan(0)
+    expect(ok(g.generateScene({ from: "afterglow", pins: "drop" })).spec.pin).toEqual({})
+    expect(g.generateScene({ from: "afterglow", pins: "maybe" }).ok).toBe(false)
+  })
+  it("pins fit only the palette they were chosen for", () => {
+    expect(g.pinsFit("current", "a")).toBe(true)
+    expect(g.pinsFit("afterglow", "a")).toBe(true)
+    expect(g.pinsFit("linen", "a")).toBe(false)
+    expect(g.pinsFit("pixel-dusk", "a")).toBe(false)
+    expect(g.pinsFit("current", "b")).toBe(false)
+    lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a" })
+    expect(g.pinsFit("current", "a")).toBe(false)
   })
 })

@@ -22,7 +22,7 @@ import { LIMITS } from "../wallpaper/spec.ts"
 import { glSupport } from "../wallpaper/gl/bitmaps.ts"
 import { HOURS } from "../wallpaper/gl/light.ts"
 import { SHAPES } from "../wallpaper/gl/shapes.ts"
-import { keepVariant, paramChoices, parseValues, SEED_MAX, seedRun, shuffleSeeds, shippedTwin, spreadValues, startScenes, STYLES, styleRecipe, type GenStyle, type Seeds } from "../generate"
+import { keepVariant, paramChoices, pinsFit, parseValues, SEED_MAX, seedRun, shuffleSeeds, shippedTwin, spreadValues, startScenes, STYLES, styleRecipe, type GenStyle, type Seeds } from "../generate"
 import { downloadBundle, downloadWallpaper } from "./download"
 import Section from "./Section.vue"
 
@@ -71,6 +71,9 @@ const generated = computed(() =>
         from: from.value,
         slot: slot.value,
         style: style.value,
+        // The scene's pinned roles stay only where they were chosen for this
+        // palette: its own style, the slot's look, and that look unrepainted.
+        pins: style.value === "own" && paletteFrom.value === "look" && pinsFit(from.value, slot.value) ? "keep" : "drop",
         ...(start.value?.terrain && shape.value !== OWN ? { shape: shape.value } : {}),
         ...(start.value?.terrain && hour.value !== OWN ? { hour: hour.value } : {}),
       })

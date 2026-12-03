@@ -215,6 +215,31 @@ export function seedRun(seed: number, n: number): number[] {
 
 // --- the spec -----------------------------------------------------------------------------
 
+/**
+ * The scene without its pinned roles, so every color follows the palette it
+ * is drawn with (a look's scene pins some roles to that look's hexes:
+ * afterglow's sky and glow). Pure.
+ */
+export function unpin(spec: SceneSpec): SceneSpec {
+  return Object.keys(spec.pin ?? {}).length ? { ...spec, pin: {} } : spec
+}
+
+/**
+ * Whether the scene `from` names keeps its pinned roles on slot `slot`:
+ * only while the slot's palette is still the one those pins were chosen
+ * for (the look the scene belongs to, unrepainted). A repainted afterglow
+ * drawing afterglow's pinned sky would carry afterglow's colors.
+ */
+export function pinsFit(from: string, slot: Slot): boolean {
+  const t = target(slot)
+  if (!t) return false
+  const owner = from === "current" ? t.basePreset : from
+  const p = withScene().find((x) => x.name === owner)?.look.palette
+  if (!p) return false
+  const key = (q: { background?: string; foreground?: string; accent?: string }) => `${q.background}|${q.foreground}|${q.accent}`.toLowerCase()
+  return key(p) === key(t.look.palette)
+}
+
 export interface GenerateSceneOptions {
   /** "current" (the slot's own scene), a look's name or a library scene's name; or give `spec`. */
   from?: unknown
@@ -224,6 +249,13 @@ export interface GenerateSceneOptions {
   hour?: unknown
   seed?: unknown
   slot?: unknown
+  /**
+   * "drop": the scene's pinned roles are dropped, so it is drawn in the
+   * palette alone (the default for every style but "own", and what the
+   * Generate tab asks for with a seeded palette); "keep": they stay (the
+   * default for "own": the scene as its look designed it).
+   */
+  pins?: unknown
 }
 
 export interface GeneratedScene {
@@ -245,13 +277,14 @@ export interface GeneratedScene {
  * this page does not have returns the reason.
  */
 export function generateScene(o: GenerateSceneOptions = {}): GeneratedScene | Fail {
-  if (!isPlain(o)) return fail("options must be { from | spec, style?, shape?, hour?, seed?, slot? }")
+  if (!isPlain(o)) return fail("options must be { from | spec, style?, shape?, hour?, seed?, slot?, pins? }")
   const slot = slotOf(o.slot)
   if (!slot) return fail('slot must be "a" or "b"')
   if ((o.from === undefined) === (o.spec === undefined)) return fail("give from or spec: one scene to start from")
   if (o.style !== undefined && !(STYLES as readonly unknown[]).includes(o.style)) return fail(`style must be ${STYLES.join(", ")}`)
   if (o.shape !== undefined && !(SHAPES as readonly unknown[]).includes(o.shape)) return fail(`shape must be ${SHAPES.join(", ")}`)
   if (o.hour !== undefined && !(HOURS as readonly unknown[]).includes(o.hour)) return fail(`hour must be ${HOURS.join(", ")}`)
+  if (o.pins !== undefined && o.pins !== "keep" && o.pins !== "drop") return fail('pins must be "keep" or "drop"')
   if (o.seed !== undefined && !(typeof o.seed === "number" && Number.isInteger(o.seed) && o.seed >= 0 && o.seed <= SEED_MAX)) return fail(`seed must be a whole number 0 to ${SEED_MAX}`)
   let base: SceneSpec
   if (o.spec !== undefined) {
@@ -264,8 +297,10 @@ export function generateScene(o: GenerateSceneOptions = {}): GeneratedScene | Fa
     base = s
   }
   if ((o.shape !== undefined || o.hour !== undefined) && !hasTerrain(base)) return fail("shape and hour apply to a terrain3d layer, and this scene has none")
-  const styled = restyle(base, (o.style as GenStyle | undefined) ?? "own")
-  if ("ok" in styled) return styled
+  const style = (o.style as GenStyle | undefined) ?? "own"
+  const restyled = restyle(base, style)
+  if ("ok" in restyled) return restyled
+  const styled = ((o.pins as string | undefined) ?? (style === "own" ? "keep" : "drop")) === "drop" ? unpin(restyled) : restyled
   const lit = relight(styled, { shape: o.shape as Shape | undefined, hour: o.hour as Hour | undefined })
   const seeded = o.seed === undefined ? lit : { ...lit, seed: o.seed as number }
   const v = validateSpec(seeded)
