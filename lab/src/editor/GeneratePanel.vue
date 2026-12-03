@@ -33,6 +33,8 @@ const paletteFrom = moduleRef<"look" | "seeds">("look")
 const seedBase = moduleRef(moduleState.look.palette.background ?? "#161616")
 const seedAccent = moduleRef(moduleState.look.palette.accent ?? "#d97757")
 const seedContrast = moduleRef<number | null>(60)
+/** Whether the seed fields were typed in: until then they follow the slot's look. */
+const seedsEdited = moduleRef(false)
 const axis = moduleRef<"seeds" | "param">("seeds")
 const seed = moduleRef<number | null>(1)
 const count = moduleRef<"4" | "8">("4")
@@ -93,6 +95,20 @@ watch(
 )
 const start = computed(() => scenes.value.find((s) => s.value === from.value))
 const recipe = computed(() => styleRecipe(style.value))
+// Untouched seed fields show the slot's look's colors: on opening the tab, and whenever that look changes.
+const lookSeeds = computed(() => {
+  const look = slot.value === "a" ? state.look : state.compare?.look
+  return look ? { base: look.palette.background ?? "#161616", accent: look.palette.accent ?? "#d97757" } : null
+})
+watch(
+  lookSeeds,
+  (p) => {
+    if (!p || seedsEdited.value) return
+    seedBase.value = p.base
+    seedAccent.value = p.accent
+  },
+  { immediate: true },
+)
 const palette = computed<Seeds | null>(() => (paletteFrom.value === "seeds" ? { base: seedBase.value, accent: seedAccent.value, contrast: seedContrast.value ?? 60 } : null))
 const paletteError = computed(() => {
   if (!palette.value) return ""
@@ -302,11 +318,11 @@ const fmt = (n: number) => (Math.round(n * 10) / 10).toString()
       <template v-if="paletteFrom === 'seeds'">
         <div class="l-field">
           <label class="l-label">base</label>
-          <Input class="l-input l-mono" aria-label="Generate seed base" :value="seedBase" spellcheck="false" @value-change="(v: string) => (seedBase = v.startsWith('#') ? v : `#${v}`)" />
+          <Input class="l-input l-mono" aria-label="Generate seed base" :value="seedBase" spellcheck="false" @value-change="(v: string) => ((seedsEdited = true), (seedBase = v.startsWith('#') ? v : `#${v}`))" />
         </div>
         <div class="l-field">
           <label class="l-label">accent</label>
-          <Input class="l-input l-mono" aria-label="Generate seed accent" :value="seedAccent" spellcheck="false" @value-change="(v: string) => (seedAccent = v.startsWith('#') ? v : `#${v}`)" />
+          <Input class="l-input l-mono" aria-label="Generate seed accent" :value="seedAccent" spellcheck="false" @value-change="(v: string) => ((seedsEdited = true), (seedAccent = v.startsWith('#') ? v : `#${v}`))" />
         </div>
         <div class="l-field">
           <label class="l-label">contrast</label>

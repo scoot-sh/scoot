@@ -14,8 +14,10 @@
 //   2. A solid-color wallpaper on a scene look: it stays a solid color.
 //   3. Seeds applied to slots a and b at once: both redraw their scene, and
 //      neither exports afterglow's wallpaper.webp or its pinned colors.
-//   4. The Generate tab's variants survive a tab switch (Look and back),
-//      and the slot control is disabled while a sweep runs.
+//   4. Untouched seed fields show the slot's look's colors, and follow it
+//      when another look is applied.
+//   5. The Generate tab's variants survive a tab switch (Look and back),
+//      and the slot control is disabled while a sweep is held in flight.
 // Prints one JSON line and exits 1 on the first failed check.
 
 "use strict"
@@ -106,10 +108,29 @@ async function wallpapers(page) {
 async function persistence(page) {
   const tiles = () => page.locator('[aria-label="Generated variants"] article').count()
   await page.getByRole("tab", { name: "Generate" }).click()
+  // Hold the sweep open: lab.sweep (the panel calls it through the same
+  // object) waits for a gate, so the slot control is read while the sweep is
+  // provably in flight, never after it ended.
+  await page.evaluate(() => {
+    const L = window.lab
+    const sweep = L.sweep
+    window.__sweepHeld = 0
+    L.sweep = (...args) =>
+      new Promise((resolve) => {
+        window.__sweepHeld++
+        window.__releaseSweep = () => {
+          L.sweep = sweep
+          resolve(sweep.apply(L, args))
+        }
+      })
+  })
   await page.getByRole("button", { name: "Generate variants" }).click()
-  // Mid-sweep the slot is fixed: its control is disabled until the sweep ends.
-  const drawing = await page.getByRole("button", { name: "Generate variants" }).textContent()
-  const slotDisabled = drawing?.includes("Drawing") ? await page.getByRole("radio", { name: "Generate in slot B" }).isDisabled() : null
+  await page.waitForFunction(() => window.__sweepHeld === 1, null, { timeout: 10_000 })
+  const slotRadio = page.getByRole("radio", { name: "Generate in slot B" })
+  await page.waitForFunction(() => document.querySelector('[aria-label="Generate in slot B"]')?.matches(":disabled, [aria-disabled=true], [data-disabled]"), null, { timeout: 5_000 }).catch(() => {})
+  const slotDisabled = await slotRadio.isDisabled()
+  const stillHeld = await page.evaluate(() => typeof window.__releaseSweep === "function" && window.__sweepHeld === 1)
+  await page.evaluate(() => window.__releaseSweep())
   await page.getByText("critique:").first().waitFor({ timeout: 60_000 })
   const before = await tiles()
   await page.getByRole("tab", { name: "Look", exact: true }).click()
@@ -121,10 +142,28 @@ async function persistence(page) {
   check(before === 4, "a sweep shows 4 variants", before)
   check(hidden === 0, "the Generate panel is not mounted while another tab shows", hidden)
   check(after === before, "the variants are still there after Look and back", { before, after })
-  check(slotDisabled !== false, "the slot control is disabled mid-sweep", slotDisabled)
+  check(stillHeld && slotDisabled === true, "the slot control is disabled while a sweep is in flight", { stillHeld, slotDisabled })
   await page.getByRole("button", { name: "Keep variant 2" }).click()
   await page.getByText("as A's wallpaper").waitFor({ timeout: 60_000 })
   return { variants: after, slotDisabledMidSweep: slotDisabled }
+}
+
+/** Untouched seed fields show the slot's look's colors, after another look is applied too. */
+async function seedFields(page) {
+  await page.getByRole("tab", { name: "Generate", exact: true }).click()
+  await page.getByRole("radio", { name: "Palette from seeds" }).click()
+  const field = () => page.getByRole("textbox", { name: "Generate seed base" }).inputValue()
+  const read = (name) => page.evaluate((n) => window.lab.exportLook("a").toml.match(new RegExp(`^${n} = "(#[0-9a-f]{6})"`, "m"))?.[1], name)
+  const first = await field()
+  const firstBg = await read("background")
+  await page.evaluate(() => window.lab.applyLook("linen", "a", { fresh: true }))
+  await page.waitForFunction((bg) => document.querySelector('[aria-label="Generate seed base"]')?.value !== bg, first, { timeout: 5_000 }).catch(() => {})
+  const second = await field()
+  const secondBg = await read("background")
+  await page.getByRole("radio", { name: "Palette from the look" }).click()
+  await page.evaluate(() => window.lab.applyLook("afterglow", "a", { fresh: true }))
+  check(first === firstBg && second === secondBg && first !== second, "untouched seed fields follow the slot's look", { first, firstBg, second, secondBg })
+  return { seedFields: [first, second] }
 }
 
 async function main() {
@@ -140,9 +179,10 @@ async function main() {
     await page.goto(url)
     await page.waitForFunction(() => window.lab, null, { timeout: 60_000 })
     const w = await wallpapers(page)
+    const f = await seedFields(page)
     const p = await persistence(page)
     check(errors.length === 0, "page errors", errors)
-    console.log(JSON.stringify({ chromium: browser.version(), ...w, ...p }))
+    console.log(JSON.stringify({ chromium: browser.version(), ...w, ...f, ...p }))
   } finally {
     await browser.close()
     server.close()

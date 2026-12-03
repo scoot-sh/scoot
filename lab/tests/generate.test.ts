@@ -477,6 +477,8 @@ describe("pinned roles", () => {
     expect(pinned({ from: "afterglow" })).toBe(true)
     expect(pinned({ from: "current" })).toBe(true)
     expect(pinned({ spec: sceneOf("afterglow") })).toBe(false)
+    // One scene at a time: a spec with a from is refused, never drawn with from's pins decision.
+    expect(g.generateScene({ spec: sceneOf("afterglow"), from: "afterglow" })).toMatchObject({ ok: false, error: "give from or spec: one scene to start from" })
     expect(pinned({ from: "afterglow", slot: "b" }), "no slot b").toBe(false)
     expect(pinned({ spec: sceneOf("afterglow"), pins: "keep" })).toBe(true)
     await lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a" })

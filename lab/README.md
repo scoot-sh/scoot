@@ -1912,7 +1912,8 @@ for [the WebMCP check](#the-browser-check); CI's `lab` job runs it). Seeds
 must keep an image or a solid color on a scene look, and the export must
 ship that image. Seeds applied to slots A and B at once must redraw both.
 The variants must survive a tab switch, and the slot control must be
-disabled during a sweep.
+disabled while a sweep is in flight. Untouched seed fields must show the
+slot's look's colors and follow it when another look is applied.
 
 An exported scene is named after the look (its title) and loses the base
 scene's description, unless it is a shipped look's own scene exported

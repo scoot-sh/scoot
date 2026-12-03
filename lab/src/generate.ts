@@ -295,7 +295,8 @@ export function generateScene(o: GenerateSceneOptions = {}): GeneratedScene | Fa
   const restyled = restyle(base, style)
   if ("ok" in restyled) return restyled
   // By default pins stay only where they fit: the scene's own style, from a named scene whose look's palette the slot still has.
-  const keep = o.pins === undefined ? style === "own" && typeof o.from === "string" && pinsFit(o.from, slot) : o.pins === "keep"
+  // A given spec is drawn, not `from`: only a scene named by `from` can fit the slot's palette.
+  const keep = o.pins === undefined ? o.spec === undefined && style === "own" && typeof o.from === "string" && pinsFit(o.from, slot) : o.pins === "keep"
   const styled = keep ? restyled : unpin(restyled)
   const lit = relight(styled, { shape: o.shape as Shape | undefined, hour: o.hour as Hour | undefined })
   const seeded = o.seed === undefined ? lit : { ...lit, seed: o.seed as number }
