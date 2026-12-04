@@ -276,15 +276,12 @@ function tabMoves(e: KeyboardEvent) {
   flex: none;
   margin-bottom: var(--gap);
   border-radius: var(--field-radius);
+  /* Always on, as natively: scootlaunch holds the keyboard while open, so
+     its entry ring never depends on where the page's focus is. */
+  box-shadow: var(--field-ring);
   background: var(--field);
   display: flex;
   align-items: center;
-}
-/* scootlaunch's accent ring is its focus indicator: the field holds the
-   keyboard while the launcher is open (it is focused on mount), and loses
-   the ring only when a key moves focus out of the mock. */
-.field:focus-within {
-  box-shadow: var(--field-ring);
 }
 .input {
   all: unset;
