@@ -6,7 +6,12 @@
 // of description, and its first wallpapers (the focused column's scrolled
 // to its focused wallpaper). The focused column carries a lift and a 2 px
 // accent ring; its focused wallpaper row the selected fill.
-import { computed } from "vue"
+//
+// For assistive tech the strip is a listbox of looks (lab chrome, nothing
+// drawn): it takes focus when the picker opens, names the focused look with
+// aria-activedescendant, and a status line says which wallpaper it wears.
+// The keys stay the picker's own (control.ts pickerKey), as natively.
+import { computed, onBeforeUnmount, onMounted, ref, useId } from "vue"
 import { state } from "../../state"
 import { PAD } from "../../tokens/surface"
 import Backdrop from "./Backdrop.vue"
@@ -58,12 +63,37 @@ const rowsOf = (i: number) => {
   return walls.slice(first, first + props.g.rows).map((w, r) => ({ w, k: first + r, r }))
 }
 const f = computed(() => field(props.g))
+const uid = useId()
+const optionId = (i: number) => `${uid}-look-${i}`
+const wallTitle = computed(() => {
+  const l = looks.value[focus.value]
+  if (!l) return ""
+  const w = wallpapersFor(l)[clampIndex(state.picker.wallpaper, wallpapersFor(l).length)]
+  return !w || state.picker.wallpaper === 0 ? "Own wallpaper" : w.title
+})
+/** The status line: the focused look's name comes from the listbox, its wallpaper from here. */
+const said = computed(() => (looks.value.length ? `Wallpaper: ${wallTitle.value}` : `No look matches ${state.picker.query}`))
+// Focus moves in on open and back to where it was on close. With two
+// desktops (compare) both draw a picker: only the first takes focus.
+const strip = ref<HTMLElement | null>(null)
+let before: HTMLElement | null = null
+onMounted(() => {
+  const active = document.activeElement
+  if (active instanceof HTMLElement && active.closest("[data-surface='picker']")) return
+  before = active instanceof HTMLElement ? active : null
+  strip.value?.focus({ preventScroll: true })
+})
+onBeforeUnmount(() => {
+  const active = document.activeElement
+  if (before?.isConnected && (!active || active === document.body || strip.value?.contains(active))) before.focus({ preventScroll: true })
+})
 const wornFor = (i: number) => (i === focus.value && state.picker.wallpaper > 0 ? wallpapersFor(looks.value[i]!)[state.picker.wallpaper] ?? null : null)
 const px = (v: number) => `${v}px`
 </script>
 
 <template>
   <div class="pane" :style="{ left: px(pane.x), top: px(pane.y), width: px(g.width), height: px(g.height) }">
+    <p class="l-sr-only" role="status" aria-label="Picker wallpaper">{{ said }}</p>
     <Backdrop :x="pane.x" :y="pane.y" :tint="tint / 255" />
     <div class="ring" />
     <span class="title" :style="{ left: px(PAD + 4), top: px(PAD), height: px(HEAD_H), fontSize: px(TITLE_PX) }">Looks</span>
@@ -77,28 +107,43 @@ const px = (v: number) => `${v}px`
         <em :style="{ marginLeft: px(CHIP_LABEL_GAP - CHIP_GAP), fontSize: px(BODY_PX) }">{{ label }}</em>
       </span>
     </div>
-    <div class="strip" :style="{ left: px(PAD), top: px(g.stripY), width: px(g.width - 2 * PAD), height: px(g.colH) }">
-      <section
+    <div
+      ref="strip"
+      class="strip"
+      role="listbox"
+      aria-label="Looks"
+      aria-orientation="horizontal"
+      tabindex="-1"
+      :aria-activedescendant="looks.length ? optionId(focus) : undefined"
+      :style="{ left: px(PAD), top: px(g.stripY), width: px(g.width - 2 * PAD), height: px(g.colH) }"
+    >
+      <div
         v-for="(l, i) in looks"
+        :id="optionId(i)"
         :key="l.name"
         class="col"
+        role="option"
+        :aria-selected="i === focus"
+        :aria-describedby="`${optionId(i)}-desc`"
         :class="{ focus: i === focus }"
         :data-picker-look="l.name"
         :style="{ left: px(columnX(g, i) - PAD), width: px(g.colW), height: px(g.colH) }"
         @click="i === focus ? keepPicker() : focusLook(i)"
       >
-        <div class="frame" :style="{ left: px(COL_PAD), top: px(thumbY(g) - g.stripY) }">
+        <!-- The option's name is its title (and Current); its description describes it; the wallpaper rows speak through the status line. -->
+        <div class="frame" aria-hidden="true" :style="{ left: px(COL_PAD), top: px(thumbY(g) - g.stripY) }">
           <LookThumb :look="l" :wall="wornFor(i)" :w="g.thumbW" :h="g.thumbH" :radius="rin" />
         </div>
         <div class="name" :style="{ left: px(COL_PAD + 4), top: px(nameY(g) - g.stripY), height: px(NAME_H), width: px(g.colW - 2 * COL_PAD - 8), fontSize: px(NAME_PX) }">
           <span class="text">{{ l.title }}</span>
           <span v-if="original === l.name" class="current" :style="{ fontSize: px(KBD_PX) }">Current</span>
         </div>
-        <div class="desc" :style="{ left: px(COL_PAD + 4), top: px(descY(g) - g.stripY), width: px(g.colW - 2 * COL_PAD - 8), fontSize: px(BODY_PX), lineHeight: px(LINE_H) }">{{ l.description }}</div>
+        <div :id="`${optionId(i)}-desc`" class="desc" aria-hidden="true" :style="{ left: px(COL_PAD + 4), top: px(descY(g) - g.stripY), width: px(g.colW - 2 * COL_PAD - 8), fontSize: px(BODY_PX), lineHeight: px(LINE_H) }">{{ l.description }}</div>
         <div
           v-for="row in rowsOf(i)"
           :key="row.w.from"
           class="wall"
+          aria-hidden="true"
           :class="{ on: i === focus && row.k === state.picker.wallpaper }"
           :data-picker-wallpaper="i === focus ? row.w.from : undefined"
           :style="{ left: px(COL_PAD), top: px(rowY(g, row.r) - g.stripY), width: px(g.colW - 2 * COL_PAD), height: px(ROW_H), fontSize: px(BODY_PX + 1) }"
@@ -107,8 +152,8 @@ const px = (v: number) => `${v}px`
           <i class="mini" :style="{ width: px(MINI_W), height: px(MINI_H), ...(row.w.url ? { backgroundImage: `url(${JSON.stringify(row.w.url)})` } : { background: row.w.fill }) }" />
           <span>{{ row.k === 0 ? "Own wallpaper" : row.w.title }}</span>
         </div>
-      </section>
-      <div v-if="!looks.length" class="empty" :style="{ top: px(Math.floor(g.colH / 3) - 10), fontSize: px(NAME_PX) }">No look matches “{{ state.picker.query }}”</div>
+      </div>
+      <div v-if="!looks.length" class="empty" aria-hidden="true" :style="{ top: px(Math.floor(g.colH / 3) - 10), fontSize: px(NAME_PX) }">No look matches “{{ state.picker.query }}”</div>
     </div>
   </div>
 </template>
@@ -192,6 +237,10 @@ em {
 .strip {
   position: absolute;
   overflow: hidden;
+}
+/* The focused column's accent ring is the focus indicator, as natively. */
+.strip:focus {
+  outline: none;
 }
 .col {
   position: absolute;

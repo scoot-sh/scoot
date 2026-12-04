@@ -157,11 +157,14 @@ pin in `nix/design-lab.nix`.
   [Generating a wallpaper](#generating-a-wallpaper)); WCAG and APCA contrast per pair, with scoot's
   refusing pairs marked; look.toml import and export; A/B compare.
   Switching looks keeps your edits to each one (the look menu shows
-  "edited"); Revert drops them.
+  "edited"); Revert drops them. A field takes each valid value as you
+  type; when the value you leave it with is refused, the reason shows
+  under the field (and is announced) once you press Enter or leave it.
 - **Keyboard** (Alt stands in for Super): Alt+h/l focus column, Alt+j/k focus
   window, Alt+Shift+h/l move column, Alt+1–9 workspace, Alt+r cycle width,
-  Alt+Return terminal, Alt+q close, Alt+d launcher, Alt+Shift+t next look,
-  Alt+Esc lock (scootlock's mock; set its state with `lab.setLock`),
+  Alt+Return terminal, Alt+q close, Alt+d launcher (Tab and Shift+Tab
+  move its selection, Esc closes), Alt+Shift+t next look, Alt+Esc lock
+  (scootlock's mock; set its state with `lab.setLock`),
   Alt+Shift+p look picker (left/right or Ctrl+h/l change look,
   up/down, Ctrl+j/k or Tab/Shift+Tab change its wallpaper, typing filters,
   Enter keeps, Esc clears the filter and then reverts). Esc backs
@@ -376,6 +379,86 @@ CHROME=$(nix build --inputs-from . nixpkgs#chromium --no-link --print-out-paths)
 
 Without `CHROME`, it uses a `playwright` package with its own browser.
 
+## Every tool gets a control
+
+Every WebMCP tool the lab registers gets a control in the page that does
+the same thing, and both meet the accessibility bar: a name that contains
+the visible label, keyboard reach with a visible focus ring, and results
+in a live region. A new tool lands with its control and its entry in
+[`src/tool-ui.ts`](src/tool-ui.ts) in the same PR. The tools that predate
+this rule and still wait for a control are pinned by name in
+`tests/tool-ui.test.ts`, and that list only shrinks.
+
+Each entry in `src/tool-ui.ts` is one of:
+
+- `ui`: the control's role and accessible name, and the steps that show it
+  (an editor tab, a surface, a `window.lab` call). `partial` says what the
+  tool can do that the control cannot yet.
+- `reference`: a read-only dump, and the readable panel that shows it
+  (`panel`). Without a panel it is pending.
+- `missing`: no control yet, and what it needs. Pending.
+- `page`: ui-sdk's `snapshot`, `query` and `act`, which work through the
+  page's own controls.
+
+`tests/tool-ui.test.ts` (in `pnpm test`) fails when:
+
+- a registered tool has no entry, or an entry names a tool that is not
+  registered;
+- a tool is pending but not on the test's `PENDING` list (a new tool
+  cannot land without its control);
+- a tool on `PENDING` is no longer pending. Remove it from the list in the
+  PR that gives it a control, so the list only shrinks.
+
+`scripts/a11y-check.cjs` runs the built lab in Chromium and checks three
+things:
+
+1. Every `ui` control and `reference` panel exists and is visible, and a
+   `ui` control is enabled and reachable with Tab. It prints how many
+   entries are pending.
+2. axe-core (pinned in `package.json`) finds no serious or critical
+   violation on the page, in any editor tab or on any surface. The
+   exclusions are in the script, each with its reason: color contrast in
+   the desktop mock (the look's own colors over its wallpaper, which the
+   Contrast tab and `lab.critique()` measure), in the Seeds preview and in
+   a Contrast row's sample. Where axe cannot decide a contrast (lab chrome
+   over a blurred or translucent background, text over a gradient), the
+   script measures it from the pixels under the text and fails it below
+   4.5:1, or 3:1 for large text. Text it cannot find on screen fails too.
+3. Tab reaches every control in each editor tab, the top capsules, the
+   bar, and the bar popup, notifications, notification center, greeter and
+   the auth kit's live focus chain. Each control must change its own
+   pixels when it takes focus. The launcher holds the keys, as
+   scootlaunch does: opened with Enter on its toggle, focus must be in the
+   search field, Tab and Shift+Tab must move the selection without moving
+   focus, and Escape must close it and return focus to the toggle. Text selection is drawn
+   transparent and a field's help tooltip is hidden, so neither counts as
+   a focus ring. Every Select in the top bar and the editor must open with
+   Enter, highlight an item from the keyboard and close with Escape back
+   to its trigger.
+
+What the keyboard pass leaves out, and why:
+
+- A number field's − and + are out of the tab order on purpose (ArrowUp
+  and ArrowDown in the field step it), and so is a palette swatch's color
+  picker (the hex field beside it sets the same value). The sixteen
+  terminal-color pickers are checked.
+- The look picker holds the keys while it is open (Tab moves its
+  wallpaper, as in scoot), so its listbox is checked by check 1 only. The
+  launcher holds them too; its check is the one above, not a focus walk.
+- The auth kit's sheet draws each component in fixed states (fields drawn
+  focused, buttons forced to hover or pressed). Only its live focus chain
+  takes keys.
+- The window switcher, OSD, lock and agent chip have nothing to press.
+
+```sh
+pnpm --dir lab build
+CHROME=$(nix build --inputs-from . nixpkgs#chromium --no-link --print-out-paths)/bin/chromium \
+  node lab/scripts/a11y-check.cjs lab/dist
+```
+
+`--report` runs all three checks instead of stopping at the first failure,
+and lists every contrast it measured. CI's `lab` job runs it.
+
 ## Looks from an image
 
 The Look tab's **Make a look from an image…** button, `lab.lookFromImage`
@@ -528,7 +611,7 @@ has an accessible name.
 5. **Name**: the **Look** tab's About section: `name` (`[a-z0-9-]`, the
    folder name), `title` and `description`.
 6. **Export**: in the **Generate** tab,
-   `agent-browser download <ref of "Generate download bundle"> NAME.zip`.
+   `agent-browser download <ref of "Download bundle (.zip) of slot A"> NAME.zip`.
    Unzip it beside home.nix ([Use this look with Nix](#use-this-look-with-nix)),
    or check it with `scoot look validate scoot-looks/NAME`.
 
@@ -1895,7 +1978,7 @@ scene spec:
 
 Every control is a ui-sdk component with a name (`Generate start scene`,
 `Generate style`, `Generate variants`, `Shuffle seeds`, `Keep variant 2`,
-`Generate download bundle`, ...), so `agent.act` and accessibility-tree
+`Download bundle (.zip) of slot A`, ...), so `agent.act` and accessibility-tree
 tools reach them. An agent building the same spec calls
 `lab.generateScene({ from, style?, shape?, hour?, seed?, slot?, pins? })`
 (`lab_generate_scene`; `pins: "keep"` or `"drop"`; by default kept only
@@ -2266,7 +2349,8 @@ scripts/       wallpapers.cjs (rasterize scene specs), bake.cjs (the bake's brow
                verify-bakes.cjs, gl-determinism.cjs, grooves-alias.cjs, raster-fuzz.cjs and
                raster-timing.cjs (the cost model's measurements), critique-calibrate.cjs
                (the image metrics' limits and timings), look-leaves.py (app
-               files from a look's palette), check-nix-export.sh/.nix
+               files from a look's palette), check-nix-export.sh/.nix, a11y-check.cjs
+               (tool-to-control coverage, axe and the keyboard pass)
 src/scene/     Desktop, Wallpaper (+ wallpaper.ts), Strip, Window, clients/ (terminal,
                editor, btop, browser, files, music, chat), bar/, Launcher,
                NotifyStack, Osd, Lock, Badges, greet/ (the greeter mock: Greeter,
@@ -2275,6 +2359,7 @@ src/scene/     Desktop, Wallpaper (+ wallpaper.ts), Strip, Window, clients/ (ter
 src/editor/    the editor sheet and its tabs
 src/greet.ts   the greeter mock's scenarios, the field's canonical states and what each shows (pure); tokens/greet.ts its sizes and colors
 src/agent.ts   createAgent, window.lab, the WebMCP tool list
+src/tool-ui.ts each WebMCP tool's control in the page (see "Every tool has a control")
 src/webmcp.ts  the one WebMCP registration path and its status
 origin-trial.mjs  the published page's origin-trial tokens (WebMCP)
 src/fidelity.ts  gap ids, descriptions, CPU costs; NATIVE_EFFECTS; LAB_APPROXIMATIONS

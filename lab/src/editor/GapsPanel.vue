@@ -47,7 +47,7 @@ const COST: Record<string, string> = { free: "free", cheap: "cheap", moderate: "
           :value="getToken(`lab.${leaf.key}`)"
           :help="leaf.help"
           clearable
-          @set="(v) => setToken(`lab.${leaf.key}`, v)"
+          :apply="(v) => setToken(`lab.${leaf.key}`, v)"
         />
         <TokenField
           v-for="leaf in LAB_LEAVES.filter((l) => leafTouches(l, g.id) && (l.kind === 'colors' || l.kind === 'color-pair'))"
@@ -58,7 +58,7 @@ const COST: Record<string, string> = { free: "free", cheap: "cheap", moderate: "
           :kind="{ type: 'text' }"
           :value="(getToken(`lab.${leaf.key}`) as string[] | undefined)?.join(', ')"
           clearable
-          @set="(v) => setToken(`lab.${leaf.key}`, v === undefined ? undefined : String(v).split(/[\s,]+/).filter(Boolean))"
+          :apply="(v) => setToken(`lab.${leaf.key}`, v === undefined ? undefined : String(v).split(/[\s,]+/).filter(Boolean))"
         />
       </div>
     </article>

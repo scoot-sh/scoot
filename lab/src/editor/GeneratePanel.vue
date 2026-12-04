@@ -134,6 +134,10 @@ const generated = computed(() =>
       })
     : null,
 )
+/** Why the options give no scene, for the status line: "" while they do. */
+const refusal = computed(() => (generated.value && !generated.value.ok ? `${generated.value.error}${generated.value.errors?.length ? `: ${generated.value.errors.join("; ")}` : ""}` : ""))
+/** The sweep's progress, for the status line: "Drawing…" while it runs, then how many came back. */
+const progress = computed(() => (busy.value ? `Drawing ${axis.value === "seeds" ? count.value : "the"} variants…` : tiles.value.length ? `${tiles.value.length} variant${tiles.value.length > 1 ? "s" : ""} drawn.` : ""))
 const choices = computed(() => (generated.value?.ok ? paramChoices(generated.value.spec) : []))
 const choice = computed(() => choices.value.find((c) => c.id === paramId.value) ?? choices.value[0])
 watch(
@@ -296,8 +300,8 @@ const fmt = (n: number) => (Math.round(n * 10) / 10).toString()
           </Select>
         </div>
       </template>
-      <p v-if="generated && !generated.ok" class="bad wide" role="status">{{ generated.error }}{{ generated.errors?.length ? `: ${generated.errors.join("; ")}` : "" }}</p>
-      <p v-else-if="generated?.ok" class="dim wide">
+      <p class="bad wide l-status" role="status" aria-label="Generate scene refusal">{{ refusal }}</p>
+      <p v-if="generated?.ok" class="dim wide">
         Raster cost {{ fmt(generated.raster) }} of {{ LIMITS.raster }} passes{{ generated.gl ? "; drawn with WebGL2, baked into the WebP" : "" }}{{ generated.twin ? `; as it stands this is ${generated.twin}'s own wallpaper` : "" }}.
       </p>
     </Section>
@@ -334,7 +338,7 @@ const fmt = (n: number) => (Math.round(n * 10) / 10).toString()
             </NumberInputGroup>
           </NumberInput>
         </div>
-        <p v-if="paletteError" class="bad wide">{{ paletteError }}</p>
+        <p class="bad wide l-status" role="status" aria-label="Seed palette problem">{{ paletteError }}</p>
       </template>
     </Section>
 
@@ -356,9 +360,9 @@ const fmt = (n: number) => (Math.round(n * 10) / 10).toString()
           <label class="l-label">first seed</label>
           <NumberInput class="l-num" :value="seed" :min="0" :max="SEED_MAX" :step="1" @value-change="(v: number | null) => (seed = v === null ? null : Math.round(v))">
             <NumberInputGroup class="l-num-group">
-              <NumberInputDecrement aria-label="Decrease generate seed" class="l-step">−</NumberInputDecrement>
-              <NumberInputControl aria-label="Generate seed" class="l-input l-mono" />
-              <NumberInputIncrement aria-label="Increase generate seed" class="l-step">+</NumberInputIncrement>
+              <NumberInputDecrement aria-label="Decrease generate first seed" class="l-step">−</NumberInputDecrement>
+              <NumberInputControl aria-label="Generate first seed" class="l-input l-mono" />
+              <NumberInputIncrement aria-label="Increase generate first seed" class="l-step">+</NumberInputIncrement>
             </NumberInputGroup>
           </NumberInput>
         </div>
@@ -382,14 +386,16 @@ const fmt = (n: number) => (Math.round(n * 10) / 10).toString()
         </div>
       </template>
       <div class="wide row">
-        <Button class="l-chip l-primary" aria-label="Generate variants" :disabled="busy" @click="() => generate()">{{ busy ? "Drawing…" : "Generate" }}</Button>
+        <!-- The label stays "Generate" (its name begins with it); the status line below says it is drawing. -->
+        <Button class="l-chip l-primary" aria-label="Generate variants" :disabled="busy" @click="() => generate()">Generate</Button>
         <Button class="l-chip" aria-label="Shuffle seeds" :disabled="busy" @click="shuffle">Shuffle</Button>
       </div>
-      <p v-if="note" class="bad wide" role="status">{{ note }}</p>
+      <p class="dim wide l-status" role="status" aria-label="Generate progress">{{ progress }}</p>
+      <p class="bad wide l-status" role="status" aria-label="Generate result">{{ note }}</p>
     </Section>
 
     <p v-if="tiles.length && swept" class="dim">Drawn for slot {{ swept.slot.toUpperCase() }}{{ swept.palette ? ", with the seeds" : ", with its look's palette" }}: Keep keeps into that slot.</p>
-    <section v-if="tiles.length" class="grid" aria-label="Generated variants">
+    <section v-if="tiles.length" class="grid" aria-label="Generated variants" :aria-busy="busy">
       <article v-for="t in tiles" :key="t.index" class="tile" :class="{ refused: !t.ok }">
         <img v-if="t.preview" :src="t.preview" :alt="`Variant ${t.index + 1}, ${t.label}: the default desktop`" />
         <div v-else class="noimg">{{ t.ok ? (t.dropped ?? "no preview") : "refused" }}</div>
@@ -408,15 +414,15 @@ const fmt = (n: number) => (Math.round(n * 10) / 10).toString()
         <Button v-if="t.ok" class="l-chip keep" @click="() => keep(t)">Keep variant {{ t.index + 1 }}</Button>
       </article>
     </section>
-    <p v-if="kept" :class="kept.startsWith('Not kept') ? 'bad' : 'good'" role="status">{{ kept }}</p>
+    <p class="l-status" :class="kept.startsWith('Not kept') ? 'bad' : 'good'" role="status" aria-label="Keep result">{{ kept }}</p>
 
     <Section title="Export" note="The slot's look as it ships: the bundle (look.toml, look.nix, the scene JSON and the WebP) or the wallpaper alone, 1920 px wide.">
       <div class="wide row">
-        <Button class="l-chip l-primary" aria-label="Generate download bundle" @click="saveBundle">Download bundle (.zip)</Button>
+        <Button class="l-chip l-primary" :aria-label="`Download bundle (.zip) of slot ${slot.toUpperCase()}`" @click="saveBundle">Download bundle (.zip)</Button>
         <Button class="l-chip" aria-label="Generate download WebP" @click="() => saveImage('webp')">WebP</Button>
         <Button class="l-chip" aria-label="Generate download PNG" @click="() => saveImage('png')">PNG</Button>
       </div>
-      <p v-if="exportNote" class="dim wide" role="status">{{ exportNote }}</p>
+      <p class="dim wide l-status" role="status" aria-label="Export result">{{ exportNote }}</p>
     </Section>
   </div>
 </template>

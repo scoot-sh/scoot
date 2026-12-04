@@ -11,7 +11,7 @@
 // app's wash across the selected row (look.rs Look::row_wash), both behind
 // `app-accent` (default on). Opens by scaling from 0.96 with a fade on the
 // look's motion.
-import { computed, nextTick, onMounted, ref } from "vue"
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue"
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandItemText, CommandList } from "@ui-sdk/vue/command"
 import { OUTPUTS, openTerminal, state } from "../state"
 import { rgba } from "../tokens/color"
@@ -181,7 +181,17 @@ const scrim = computed(() => (t.value.fx("launcher-scrim") ? (t.value.lab.scrim 
 const hints = computed(() => t.value.fx("launcher-hints") && !!t.value.lab["launcher-hints"])
 
 const input = ref<HTMLInputElement | null>(null)
-onMounted(() => nextTick(() => input.value?.focus({ preventScroll: true })))
+// Focus goes back where it was (a Surface toggle, say) once the launcher
+// closes, unless something else has taken it since.
+let before: HTMLElement | null = null
+onMounted(() => {
+  before = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  nextTick(() => input.value?.focus({ preventScroll: true }))
+})
+onBeforeUnmount(() => {
+  const now = document.activeElement
+  if (before?.isConnected && (!now || now === document.body || now === input.value)) before.focus({ preventScroll: true })
+})
 
 function run(value: string) {
   state.surfaces.launcher = false
@@ -191,6 +201,15 @@ function run(value: string) {
 function close() {
   state.surfaces.launcher = false
   state.launcherQuery = ""
+}
+// scootlaunch holds the keyboard while it is open: Tab and Shift+Tab move
+// the selection, as ArrowDown and ArrowUp do, and focus stays in the field
+// (Esc closes). The field is never left without its focus.
+function tabMoves(e: KeyboardEvent) {
+  if (e.key !== "Tab" || e.ctrlKey || e.altKey || e.metaKey) return
+  e.preventDefault()
+  e.stopPropagation()
+  e.target?.dispatchEvent(new KeyboardEvent("keydown", { key: e.shiftKey ? "ArrowUp" : "ArrowDown", bubbles: true, cancelable: true }))
 }
 </script>
 
@@ -206,6 +225,7 @@ function close() {
           placeholder="Type to search"
           class="input"
           spellcheck="false"
+          @keydown="tabMoves"
         />
       </div>
       <CommandList class="list">
@@ -256,6 +276,8 @@ function close() {
   flex: none;
   margin-bottom: var(--gap);
   border-radius: var(--field-radius);
+  /* Always on, as natively: scootlaunch holds the keyboard while open, so
+     its entry ring never depends on where the page's focus is. */
   box-shadow: var(--field-ring);
   background: var(--field);
   display: flex;

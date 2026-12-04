@@ -192,6 +192,18 @@ const keep = (key: string | number) => (el: unknown) => {
 
 /** The pointer is on this card (the lab's stand-in: state.notifyHover). */
 const hoveredId = computed(() => (state.notifyHover >= 0 ? (shown.value[state.notifyHover]?.id ?? null) : null))
+// Keyboard focus does what the pointer does (lab chrome): focus inside a
+// card rests the pointer on it, and focus inside the deck fans it out.
+const leaving = (e: FocusEvent) => !(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)
+function onCardFocus(id: Card["id"]) {
+  state.notifyHover = shown.value.findIndex((c) => c.id === id)
+}
+function onCardBlur(e: FocusEvent) {
+  if (leaving(e)) state.notifyHover = -1
+}
+function onDeckBlur(e: FocusEvent) {
+  if (leaving(e)) state.notifyFan = false
+}
 
 function cardStyle(c: Card, i: number) {
   const nn = n.value
@@ -291,12 +303,12 @@ defineExpose({ OUTPUTS })
 
 <template>
   <div class="stack" :style="stackStyle" data-surface="notifications">
-    <article v-for="(c, i) in broken" :key="c.id" :ref="keep(c.id)" class="card" :class="[c.urgency, `mark-${n.mark}`]" :style="cardStyle(c, i)">
+    <article v-for="(c, i) in broken" :key="c.id" :ref="keep(c.id)" class="card" :class="[c.urgency, `mark-${n.mark}`]" :style="cardStyle(c, i)" @focusin="onCardFocus(c.id)" @focusout="onCardBlur">
       <div v-if="frostStyle(c.id)" class="frost" aria-hidden="true"><div :style="frostStyle(c.id)!" /><i /></div>
       <NotifyCardBody :c="c" :time="times[c.id] ?? ''" :emoji="emoji" :thumb="thumb" :track="track" :accent-color="n.colors.accent" :mark="n.mark" :hovered="hoveredId === c.id" />
     </article>
-    <div class="deck" :class="{ collapsed: !fanned }" :style="deckStyle" @mouseenter="state.notifyFan = true" @mouseleave="state.notifyFan = false">
-      <article v-for="(c, i) in decked" :key="c.id" :ref="keep(c.id)" class="card" :class="[c.urgency, `mark-${n.mark}`]" :style="cardStyle(c, i)">
+    <div class="deck" :class="{ collapsed: !fanned }" :style="deckStyle" @mouseenter="state.notifyFan = true" @mouseleave="state.notifyFan = false" @focusin="state.notifyFan = true" @focusout="onDeckBlur">
+      <article v-for="(c, i) in decked" :key="c.id" :ref="keep(c.id)" class="card" :class="[c.urgency, `mark-${n.mark}`]" :style="cardStyle(c, i)" @focusin="onCardFocus(c.id)" @focusout="onCardBlur">
         <div v-if="frostStyle(c.id)" class="frost" aria-hidden="true"><div :style="frostStyle(c.id)!" /><i /></div>
         <NotifyCardBody :c="c" :time="times[c.id] ?? ''" :emoji="emoji" :thumb="thumb" :track="track" :accent-color="n.colors.accent" :mark="n.mark" :hovered="hoveredId === c.id" :hide="deck && !fanned && i > 0" />
         <div v-if="tether && c.column" class="tether" aria-hidden="true"><i v-for="k in 5" :key="k" :class="{ on: k === c.column }" /><em>Go to column {{ c.column }} →</em></div>

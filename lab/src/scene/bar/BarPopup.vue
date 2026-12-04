@@ -221,6 +221,12 @@ const railBg = computed(() => rgba(t.value.bar.colors.dim, 1))
   translate: -50% -50%;
   outline: none;
 }
+/* Lab chrome (LAB_APPROXIMATIONS keyboard-focus): a ring in the fill's
+   accent while the knob has keyboard focus (its input is hidden inside). */
+.knob:has(:focus-visible) {
+  outline: 2px solid var(--sel);
+  outline-offset: 1px;
+}
 </style>
 
 <style>

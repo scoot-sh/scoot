@@ -155,13 +155,14 @@ const basePresetTitle = computed(() => PRESETS.find((x) => x.name === state.base
             </SelectContent>
           </Select>
         </div>
-        <button type="button" class="l-chip l-capsule-btn" :aria-pressed="!editorOpen" aria-label="Hide editor" @click="editorOpen = !editorOpen">{{ editorOpen ? "Hide editor" : "Show editor" }}</button>
+        <!-- Named by its text ("Hide editor" or "Show editor"); aria-expanded says which. -->
+        <button type="button" class="l-chip l-capsule-btn" :aria-expanded="editorOpen" :data-pressed="!editorOpen || undefined" @click="editorOpen = !editorOpen">{{ editorOpen ? "Hide editor" : "Show editor" }}</button>
         <div class="l-capsule surfaces">
           <Toggle
             v-for="s in SURFACES"
             :key="s"
             v-model:pressed="state.surfaces[s]"
-            :aria-label="`Surface ${s}`"
+            :aria-label="`Surface ${SURFACE_LABEL[s].toLowerCase()}`"
             class="l-chip"
           >
             {{ SURFACE_LABEL[s] }}
@@ -191,7 +192,7 @@ const basePresetTitle = computed(() => PRESETS.find((x) => x.name === state.base
                 <SelectItem v-for="k in GREET_SCENARIOS" :key="k" :value="k" class="l-menu-item">{{ k }}</SelectItem>
               </SelectContent>
             </Select>
-            <Toggle v-model:pressed="greetList" aria-label="Greeter user list" class="l-chip">Users</Toggle>
+            <Toggle v-model:pressed="greetList" aria-label="Greeter users" class="l-chip">Users</Toggle>
             <Toggle v-model:pressed="state.greet.caps" aria-label="Greeter Caps Lock" class="l-chip">Caps</Toggle>
             <Toggle v-model:pressed="state.greet.sessionOpen" aria-label="Greeter sessions" class="l-chip">Sessions</Toggle>
           </template>

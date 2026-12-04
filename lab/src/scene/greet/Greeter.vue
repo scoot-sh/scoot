@@ -130,6 +130,7 @@ const columnW = computed(() => columnWidth(out.value.w - 2 * gap.value, gap.valu
     :data-greet-variant="g.variant"
     :data-greet-drawn="drawn"
     :data-greet-scenario="g.scenario"
+    role="region"
     aria-label="Login"
   >
     <div class="scrim" :style="backdrop" />

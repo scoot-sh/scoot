@@ -13,28 +13,32 @@ const groups = computed(() => [
 ])
 const fails = computed(() => groups.value.flatMap((g) => g.pairs).filter((p) => !p.passWcag))
 const status = (p: ContrastPair) => (p.passWcag ? "pass" : p.refuses ? "refuse" : "warn")
+/** The verdict as a word, so it never rests on color alone. */
+const VERDICT = { pass: "Pass", warn: "Warn", refuse: "Refuse" } as const
 </script>
 
 <template>
   <div class="stack">
-    <div class="summary" :data-bad="fails.some((f) => f.refuses) || undefined" :data-warn="fails.length || undefined">
+    <div class="summary" role="status" :data-bad="fails.some((f) => f.refuses) || undefined" :data-warn="fails.length || undefined">
       <b>{{ fails.length === 0 ? "Every pair passes" : `${fails.length} pair${fails.length > 1 ? "s" : ""} below the bar` }}</b>
       <span v-if="fails.some((f) => f.refuses)">· scoot would refuse this look</span>
     </div>
-    <section v-for="g in groups" :key="g.title" class="group">
+    <section v-for="g in groups" :key="g.title" class="group" :aria-label="g.title">
       <h3>{{ g.title }}</h3>
       <p>{{ g.note }}</p>
-      <div v-for="pr in g.pairs" :key="pr.name" class="pair" :data-status="status(pr)">
-        <span class="sample" :style="{ background: pr.bg, color: pr.fg }">Aa</span>
-        <div class="who">
-          <span class="name">{{ pr.name }}<i v-if="pr.refuses" class="ref">refusing</i></span>
-          <span class="where">{{ pr.where }}</span>
-        </div>
-        <div class="nums">
-          <span class="wcag">{{ formatRatio(pr.ratio) }}<small>/{{ pr.threshold }}</small></span>
-          <span class="apca" :data-ok="pr.passApca || undefined">Lc {{ pr.lc.toFixed(0) }}<small>/{{ pr.lcTarget }}</small></span>
-        </div>
-      </div>
+      <ul class="pairs" role="list">
+        <li v-for="pr in g.pairs" :key="pr.name" class="pair" :data-status="status(pr)">
+          <span class="sample" :style="{ background: pr.bg, color: pr.fg }" aria-hidden="true">Aa</span>
+          <div class="who">
+            <span class="name">{{ pr.name }}<i v-if="pr.refuses" class="ref">refusing</i></span>
+            <span class="where">{{ pr.where }}</span>
+          </div>
+          <div class="nums">
+            <span class="wcag"><b class="verdict">{{ VERDICT[status(pr)] }}</b> <span class="l-sr-only">WCAG</span>{{ formatRatio(pr.ratio) }}<small><span aria-hidden="true">/</span><span class="l-sr-only"> of </span>{{ pr.threshold }}</small></span>
+            <span class="apca" :data-ok="pr.passApca || undefined">Lc {{ pr.lc.toFixed(0) }}<small><span aria-hidden="true">/</span><span class="l-sr-only"> of </span>{{ pr.lcTarget }}</small></span>
+          </div>
+        </li>
+      </ul>
     </section>
   </div>
 </template>
@@ -73,6 +77,11 @@ p {
   margin: 4px 4px 12px;
   color: var(--lab-dim);
   font-size: 13px;
+}
+.pairs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 .pair {
   display: grid;
@@ -114,6 +123,12 @@ p {
   display: grid;
   justify-items: end;
   font: 600 13px var(--lab-mono);
+}
+.verdict {
+  font: 650 10.5px/1 var(--lab-font);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-right: 4px;
 }
 small {
   color: var(--lab-faint);

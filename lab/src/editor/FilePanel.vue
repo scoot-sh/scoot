@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Import and export look.toml. Export is valid for scoot as written; lab
 // tokens ride along as trailing comments so they survive a round trip.
-import { computed, ref } from "vue"
+import { computed, onBeforeUnmount, ref } from "vue"
 import { lab } from "../agent"
 import { state } from "../state"
 import { exportLook } from "../tokens/toml"
@@ -18,8 +18,13 @@ function load(src: string) {
   const r = lab.importLook(src)
   result.value = r.ok ? `Loaded ${state.look.name}${r.warnings?.length ? ` (${r.warnings.length} warnings)` : ""}` : r.errors.map((e) => `${e.path}: ${e.message}`).join("\n")
 }
+// The file input stays out of the tab order: its button opens it.
+const fileEl = ref<HTMLInputElement | null>(null)
 async function onFile(e: Event) {
-  const f = (e.target as HTMLInputElement).files?.[0]
+  const input = e.target as HTMLInputElement
+  const f = input.files?.[0]
+  // Cleared, so choosing the same file again loads it again.
+  input.value = ""
   if (f) load(await f.text())
 }
 function download() {
@@ -38,15 +43,22 @@ async function saveBundle() {
 }
 
 const copied = ref(false)
+/** What the last Copy did, for the status line: "" until a press. */
+const copyNote = ref("")
+let copyTimer: ReturnType<typeof setTimeout> | undefined
 async function copy() {
+  clearTimeout(copyTimer)
   try {
     await navigator.clipboard.writeText(text.value)
     copied.value = true
-    setTimeout(() => (copied.value = false), 1400)
+    copyNote.value = "Copied look.toml to the clipboard."
+    copyTimer = setTimeout(() => (copied.value = false), 1400)
   } catch {
-    /* clipboard blocked */
+    copied.value = false
+    copyNote.value = "Not copied: the browser refused the clipboard."
   }
 }
+onBeforeUnmount(() => clearTimeout(copyTimer))
 </script>
 
 <template>
@@ -58,11 +70,12 @@ async function copy() {
       </div>
       <p v-if="errors.length" class="bad">{{ errors.length }} validation issue{{ errors.length > 1 ? "s" : "" }}: {{ errors.map((e) => `${e.path} ${e.message}`).join("; ") }}</p>
       <p v-else class="good">Valid look.toml (schema 1).</p>
-      <pre class="code">{{ text }}</pre>
+      <pre class="code" tabindex="0" role="region" aria-label="look.toml">{{ text }}</pre>
       <div class="actions">
         <button type="button" class="l-chip l-primary" @click="download">Download look.toml</button>
         <button type="button" class="l-chip" @click="copy">{{ copied ? "Copied" : "Copy" }}</button>
       </div>
+      <p class="dim l-status" role="status" aria-label="Copy result">{{ copyNote }}</p>
     </section>
     <section class="card">
       <div class="head">
@@ -73,20 +86,21 @@ async function copy() {
         <code>unzip {{ state.look.name }}.zip -d ~/.config/home-manager</code> (or wherever home.nix lives), then add
         <code>imports = [ ./scoot-looks/{{ state.look.name }}/look.nix ];</code>
       </p>
-      <pre class="code">{{ nix }}</pre>
+      <pre class="code" tabindex="0" role="region" aria-label="look.nix">{{ nix }}</pre>
       <div class="actions">
         <button type="button" class="l-chip l-primary" @click="saveBundle">Download bundle (.zip)</button>
       </div>
-      <p v-if="bundleNote" class="bad">{{ bundleNote }}</p>
+      <p class="bad l-status" role="status" aria-label="Bundle result">{{ bundleNote }}</p>
     </section>
     <section class="card">
       <h3>Import</h3>
-      <textarea v-model="pasted" class="paste" placeholder="Paste a look.toml…" spellcheck="false" />
+      <textarea v-model="pasted" class="paste" aria-label="Paste a look.toml" placeholder="Paste a look.toml…" spellcheck="false" />
       <div class="actions">
         <button type="button" class="l-chip l-primary" :disabled="!pasted" @click="load(pasted)">Load</button>
-        <label class="l-chip">Open file…<input type="file" accept=".toml,text/plain" hidden @change="onFile" /></label>
+        <button type="button" class="l-chip" @click="fileEl?.click()">Open file…</button>
+        <input ref="fileEl" type="file" class="l-file" tabindex="-1" aria-hidden="true" accept=".toml,text/plain" @change="onFile" />
       </div>
-      <pre v-if="result" class="result">{{ result }}</pre>
+      <pre class="result l-status" role="status" aria-label="Import result" :tabindex="result ? 0 : undefined">{{ result }}</pre>
     </section>
   </div>
 </template>
@@ -144,6 +158,15 @@ p {
   font: 12.5px/1.55 var(--lab-mono);
   color: var(--lab-dim);
   white-space: pre;
+}
+.paste:focus-visible,
+.code:focus-visible,
+.result:focus-visible {
+  outline: 2px solid var(--lab-accent);
+  outline-offset: 1px;
+}
+.dim {
+  color: var(--lab-dim);
 }
 .paste {
   all: unset;

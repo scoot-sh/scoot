@@ -324,7 +324,7 @@ const status = computed(() => {
 </script>
 
 <template>
-  <div :ref="keepPanel" class="center" :class="[variant, edge]" :style="panelStyle" data-surface="notify-center" aria-label="Notification center">
+  <div :ref="keepPanel" class="center" :class="[variant, edge]" :style="panelStyle" data-surface="notify-center" role="region" aria-label="Notification center">
     <div v-if="frostStyle" class="frost" aria-hidden="true"><div :style="frostStyle" /><i /></div>
     <header class="title" :style="titleStyle">
       <span class="name">Notifications</span>

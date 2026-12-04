@@ -40,21 +40,21 @@ const DESKTOP: { path: string; label: string; kind: FieldKind }[] = [
   { path: "desktop.launcher.widthEm", label: "launch width_em", kind: num(10, 200) },
   { path: "desktop.notify.widthPx", label: "notify width_px", kind: num(10, 1024) },
 ]
-const margin = computed({
-  get: () => (state.desktop.bar.marginGap ? "gap" : state.desktop.bar.margin.join(", ")),
-  set: (v: string) => {
-    // "gap": follow the layout gap on every side, as scootbar's margin = "gap".
-    if (v.trim() === "gap") {
-      state.desktop.bar.marginGap = true
-      return
-    }
-    const n = v.split(/[\s,]+/).filter(Boolean).map(Number)
-    if (n.some((x) => Number.isNaN(x))) return
-    const [a = 0, b = a, c = a, d = b] = n
-    state.desktop.bar.margin = [a, b, c, d]
-    state.desktop.bar.marginGap = false
-  },
-})
+const margin = computed(() => (state.desktop.bar.marginGap ? "gap" : state.desktop.bar.margin.join(", ")))
+/** bar.margin: "gap", or one to four numbers in CSS order; the reason it was refused, or null. */
+function setMargin(v: string): string | null {
+  // "gap": follow the layout gap on every side, as scootbar's margin = "gap".
+  if (v.trim() === "gap") {
+    state.desktop.bar.marginGap = true
+    return null
+  }
+  const n = v.split(/[\s,]+/).filter(Boolean).map(Number)
+  if (n.length > 4 || n.some((x) => !Number.isFinite(x))) return "bar.margin: one to four numbers (CSS order), or gap"
+  const [a = 0, b = a, c = a, d = b] = n
+  state.desktop.bar.margin = [a, b, c, d]
+  state.desktop.bar.marginGap = false
+  return null
+}
 const layoutAll = computed({ get: () => state.barLayout === "all", set: (v: boolean) => (state.barLayout = v ? "all" : "example") })
 const layoutDefault = computed({ get: () => state.barLayout === "default", set: (v: boolean) => (state.barLayout = v ? "default" : "example") })
 </script>
@@ -69,11 +69,11 @@ const layoutDefault = computed({ get: () => state.barLayout === "default", set: 
         :label="f.label"
         :kind="f.kind"
         :value="getToken(f.path)"
-        @set="(v) => setToken(f.path, v)"
+        :apply="(v) => setToken(f.path, v)"
       />
-      <TokenField class="wide" path="desktop.bar.margin" label="bar.margin (CSS order, or gap)" :kind="{ type: 'text' }" :value="margin" @set="(v) => (margin = String(v ?? '0'))" />
-      <TokenField class="wide" path="Bar shows every module" label="bar layout: every module kind" :kind="{ type: 'bool' }" :value="layoutAll" @set="(v) => (layoutAll = !!v)" />
-      <TokenField class="wide" path="Bar is scootbar's built-in default" label="bar: no bar.toml (the built-in default)" :kind="{ type: 'bool' }" :value="layoutDefault" @set="(v) => (layoutDefault = !!v)" />
+      <TokenField class="wide" path="desktop.bar.margin" label="bar.margin (CSS order, or gap)" :kind="{ type: 'text' }" :value="margin" :apply="(v) => setMargin(String(v ?? '0'))" />
+      <TokenField class="wide" path="Bar shows every module" label="bar layout: every module kind" :kind="{ type: 'bool' }" :value="layoutAll" :apply="(v) => ((layoutAll = !!v), null)" />
+      <TokenField class="wide" path="Bar is scootbar's built-in default" label="bar: no bar.toml (the built-in default)" :kind="{ type: 'bool' }" :value="layoutDefault" :apply="(v) => ((layoutDefault = !!v), null)" />
     </Section>
     <Section v-for="a in APPS" :key="a.app" :title="`apps.${a.app}`" :note="a.note">
       <TokenField
@@ -84,7 +84,7 @@ const layoutDefault = computed({ get: () => state.barLayout === "default", set: 
         :kind="fieldKind(kind)"
         :value="getToken(`apps.${a.app}.${key}`)"
         clearable
-        @set="(v) => setToken(`apps.${a.app}.${key}`, v)"
+        :apply="(v) => setToken(`apps.${a.app}.${key}`, v)"
       />
     </Section>
   </div>
