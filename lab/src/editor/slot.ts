@@ -27,7 +27,8 @@ export const slotNote = ref("")
 
 /**
  * Edit slot A or B. Slot B is the compare look: with compare off, it turns
- * compare on with slot A's look (lab.compare(name) does the same), as
+ * compare on with slot A's shipped look, without A's edits
+ * (lab.compare(name) does the same), as
  * the Seeds, Generate and Scene tabs do.
  */
 export function setEditSlot(slot: Slot) {

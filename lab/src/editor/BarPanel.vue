@@ -106,7 +106,7 @@ function validate() {
 function compose(slot: ModuleSlot) {
   const p = parsed("compose")
   if (!p) return
-  // Slot B is the compare look: turn compare on with the current look, as the Scene tab does.
+  // Slot B is the compare look: turn compare on with slot A's shipped look (without A's edits), as the Scene tab does.
   if (slot === "b" && !state.compare) lab.compare(state.basePreset)
   const at = slot.toUpperCase()
   const r = lab.composeBar(p.value, slot)

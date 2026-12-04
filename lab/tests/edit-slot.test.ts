@@ -25,7 +25,7 @@ describe("the editor's slot switch", () => {
     expect(editDesktop.value).toBe(state.desktop)
   })
 
-  it("turns compare on with slot A's look when B is chosen, and edits B from then on", () => {
+  it("turns compare on with slot A's shipped look when B is chosen, and edits B from then on", () => {
     setEditSlot("b")
     expect(state.compare?.basePreset).toBe(state.basePreset)
     expect(editSlot.value).toBe("b")

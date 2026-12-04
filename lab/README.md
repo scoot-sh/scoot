@@ -169,7 +169,8 @@ pin in `nix/design-lab.nix`.
   your edits to that look); A/B compare. The **Editing** switch in the
   editor's head picks the slot the Look, Contrast, Apps, Gaps and File tabs
   edit: slot A, or slot B (choosing B with compare off turns compare on
-  with slot A's look; turning compare off goes back to A). The title above
+  with slot A's shipped look, without A's edits; turning compare off goes
+  back to A). The title above
   it is the edited look's, the File tab's headings name the slot, and the
   switch announces each change. Load shipped file always loads into slot
   A, and the transition player plays on slot A. The Seeds, Generate, Scene
