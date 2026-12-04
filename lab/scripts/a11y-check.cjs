@@ -17,14 +17,16 @@
 //      control or panel.
 //   2. axe (axe-core, pinned in package.json) over the page, every editor
 //      tab (the Reference tab with every card open and its read-outs drawn,
-//      the Scene tab with a scene loaded and checked) and every surface
+//      the Scene tab with a scene loaded and checked, the Bar tab with its
+//      variants generated and one composed) and every surface
 //      with its options: no serious or critical violation, outside the
 //      exclusions in EXCLUDE (each says why). Color contrast axe leaves
 //      undecided (a translucent or blurred background, text over a
 //      gradient) is measured from the pixels under the glyphs and held to
 //      4.5:1, 3:1 for large text (measureContrast).
 //   3. Keyboard. Tab walks each editor tab (the Reference tab's cards
-//      open), the top capsules, each surface's options (SURFACE_OPTIONS),
+//      open), the editor head's slot switch, the top capsules, each
+//      surface's options (SURFACE_OPTIONS),
 //      the bar and the surfaces with controls (KEYBOARD_SURFACES; the launcher, which
 //      holds the keys as scootlaunch does, by launcherKeys): every control Tab
 //      reaches shows a focus indicator (its pixels change when it takes
@@ -49,7 +51,7 @@ const DIST = path.resolve(args.find((a) => !a.startsWith("--")) ?? path.join(__d
 const LAB = path.join(__dirname, "..")
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".woff2": "font/woff2", ".woff": "font/woff", ".txt": "text/plain" }
 
-const TABS = ["Look", "Seeds", "Generate", "Scene", "Contrast", "Apps", "Gaps", "File", "Reference"]
+const TABS = ["Look", "Seeds", "Generate", "Scene", "Bar", "Contrast", "Apps", "Gaps", "File", "Reference"]
 // The surface toggles by name, after "Surface " (wallpaper, windows and bar are on already).
 const SURFACES = ["popup", "launcher", "window switcher", "notifications", "notification center", "look picker", "osd", "lock", "greeter", "agent", "auth kit"]
 // The surfaces with options in the header (src/options/), by toggle name and the group's data-surface-options.
@@ -153,8 +155,10 @@ async function pressAndWait(page, button, status, done) {
 
 /**
  * The tabs whose content shows only after a step: every Reference card
- * opened and its read-outs drawn (preview, critique, ID map), and a scene
- * loaded and checked in the Scene tab, so axe and the keyboard see them.
+ * opened and its read-outs drawn (preview, critique, ID map), a scene
+ * loaded and checked in the Scene tab, and bar variants generated, one
+ * used and composed into slot A in the Bar tab (so its export shows), so
+ * axe and the keyboard see them.
  */
 async function fill(page, t) {
   if (t === "Reference") {
@@ -165,6 +169,10 @@ async function fill(page, t) {
   } else if (t === "Scene") {
     await pressAndWait(page, "Load scene", "Scene result", /^(Loaded|Not loaded)/)
     await pressAndWait(page, "Validate scene", "Scene result", /^(Valid|Refused|Not checked)/)
+  } else if (t === "Bar") {
+    await pressAndWait(page, "Generate bar variants", "Bar variants result", /variant|Not generated/)
+    await pressAndWait(page, "Use variant 1", "Bar result", /^Variant 1/)
+    await pressAndWait(page, "Compose into A", "Bar result", /^(Composed|Not composed)/)
   }
 }
 
@@ -698,6 +706,8 @@ async function keyboardPass(page, url) {
     await fill(page, t)
     panels.push(await walk(page, `tab ${t}`, "aside [role='tabpanel']", () => page.getByRole("tab", { name: t, exact: true }).focus()))
   }
+  // The editor head's slot switch (a radio group: Tab reaches the checked one).
+  panels.push(await walk(page, "editor slot switch", "aside [role='radiogroup'][aria-label='Edit slot']", () => before("aside [role='radiogroup'][aria-label='Edit slot']")))
   panels.push(await walk(page, "top capsules", "main header.top", () => page.evaluate(() => document.activeElement?.blur())))
   // Each surface's options, walked from the control before them (the look
   // picker's too: Tab in the header moves focus while it holds the other keys).

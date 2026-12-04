@@ -266,11 +266,13 @@ const basePresetTitle = computed(() => PRESETS.find((x) => x.name === state.base
   color: var(--lab-text);
   min-width: 190px;
 }
+/* Opaque, so the glass behind it cannot lower its contrast, and the accent
+   lifted toward white: plain accent on its own tint is about 4:1. */
 .edited {
   font-size: 11px;
   font-weight: 600;
-  color: var(--lab-accent);
-  background: rgb(217 119 87 / 0.14);
+  color: color-mix(in oklab, var(--lab-accent) 70%, white);
+  background: color-mix(in srgb, var(--lab-accent) 14%, #262626);
   padding: 3px 8px;
   border-radius: 999px;
 }

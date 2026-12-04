@@ -2,7 +2,8 @@
 // Per-app look keys (apps.<app>.<key>, the scoot-look allowlist) and the
 // user's own desktop config around the look (scoot.toml, bar.toml, foot.ini):
 // the second set is not part of a look, which is why it is shown apart.
-// First, the Windows card: lab_scene's column focus, as the keys move it.
+// Both sets are the edited slot's (the head's slot switch, slot.ts). First,
+// the Windows card: lab_scene's column focus, as the keys move it.
 import { computed } from "vue"
 import { getToken, setToken } from "../edit"
 import { lab } from "../agent"
@@ -12,6 +13,7 @@ import { fieldKind } from "./fields"
 import type { FieldKind } from "./TokenField.vue"
 import Section from "./Section.vue"
 import TokenField from "./TokenField.vue"
+import { editDesktop, editSlot } from "./slot"
 
 const APPS = [
   { app: "scootbar", note: "Colors, bar shape and the workspaces pill. Never geometry or modules." },
@@ -42,19 +44,20 @@ const DESKTOP: { path: string; label: string; kind: FieldKind }[] = [
   { path: "desktop.launcher.widthEm", label: "launch width_em", kind: num(10, 200) },
   { path: "desktop.notify.widthPx", label: "notify width_px", kind: num(10, 1024) },
 ]
-const margin = computed(() => (state.desktop.bar.marginGap ? "gap" : state.desktop.bar.margin.join(", ")))
+const margin = computed(() => (editDesktop.value.bar.marginGap ? "gap" : editDesktop.value.bar.margin.join(", ")))
 /** bar.margin: "gap", or one to four numbers in CSS order; the reason it was refused, or null. */
 function setMargin(v: string): string | null {
   // "gap": follow the layout gap on every side, as scootbar's margin = "gap".
+  const bar = editDesktop.value.bar
   if (v.trim() === "gap") {
-    state.desktop.bar.marginGap = true
+    bar.marginGap = true
     return null
   }
   const n = v.split(/[\s,]+/).filter(Boolean).map(Number)
   if (n.length > 4 || n.some((x) => !Number.isFinite(x))) return "bar.margin: one to four numbers (CSS order), or gap"
   const [a = 0, b = a, c = a, d = b] = n
-  state.desktop.bar.margin = [a, b, c, d]
-  state.desktop.bar.marginGap = false
+  bar.margin = [a, b, c, d]
+  bar.marginGap = false
   return null
 }
 // lab_scene's focus-left and focus-right: the same move as Super+Left and
@@ -77,15 +80,15 @@ const layoutDefault = computed({ get: () => state.barLayout === "default", set: 
       </div>
       <p class="wide dim l-status" role="status" aria-label="Window focus">{{ focusNote }}</p>
     </Section>
-    <Section title="Desktop config" note="Your own scoot.toml, bar.toml and foot.ini around the look; each preset carries its docs/examples desktop. Not exported in look.toml.">
+    <Section title="Desktop config" note="Your own scoot.toml, bar.toml and foot.ini around the look; each preset carries its docs/examples desktop. Not exported in look.toml. The two bar layout switches are for both slots.">
       <TokenField
         v-for="f in DESKTOP"
         :key="f.path"
         :path="f.path"
         :label="f.label"
         :kind="f.kind"
-        :value="getToken(f.path)"
-        :apply="(v) => setToken(f.path, v)"
+        :value="getToken(f.path, editSlot)"
+        :apply="(v) => setToken(f.path, v, editSlot)"
       />
       <TokenField class="wide" path="desktop.bar.margin" label="bar.margin (CSS order, or gap)" :kind="{ type: 'text' }" :value="margin" :apply="(v) => setMargin(String(v ?? '0'))" />
       <TokenField class="wide" path="Bar shows every module" label="bar layout: every module kind" :kind="{ type: 'bool' }" :value="layoutAll" :apply="(v) => ((layoutAll = !!v), null)" />
@@ -98,9 +101,9 @@ const layoutDefault = computed({ get: () => state.barLayout === "default", set: 
         :path="`apps.${a.app}.${key}`"
         :label="key"
         :kind="fieldKind(kind)"
-        :value="getToken(`apps.${a.app}.${key}`)"
+        :value="getToken(`apps.${a.app}.${key}`, editSlot)"
         clearable
-        :apply="(v) => setToken(`apps.${a.app}.${key}`, v)"
+        :apply="(v) => setToken(`apps.${a.app}.${key}`, v, editSlot)"
       />
     </Section>
   </div>
