@@ -47,6 +47,8 @@ const busy = moduleRef(false)
 const note = moduleRef("")
 const kept = moduleRef("")
 const exportNote = moduleRef("")
+/** The wallpaper's export width, as the segmented control's value (a string). */
+const exportWidth = moduleRef<"1920" | "2560" | "3840">("1920")
 </script>
 
 <script setup lang="ts">
@@ -73,7 +75,7 @@ import { glSupport } from "../wallpaper/gl/bitmaps.ts"
 import { HOURS } from "../wallpaper/gl/light.ts"
 import { SHAPES } from "../wallpaper/gl/shapes.ts"
 import { keepVariant, paramChoices, pinsFit, parseValues, SEED_MAX, seedRun, shuffleSeeds, shippedTwin, spreadValues, startScenes, STYLES, styleRecipe, type Seeds } from "../generate"
-import { downloadBundle, downloadWallpaper } from "./download"
+import { downloadBundle, downloadWallpaper, EXPORT_WIDTHS, type ExportWidth } from "./download"
 import Section from "./Section.vue"
 
 /** Variants per lab.sweep call: four previews always fit one response at 480 px. */
@@ -236,7 +238,9 @@ async function saveBundle() {
   exportNote.value = (await downloadBundle(slot.value)) || `Saved ${target()}.zip`
 }
 async function saveImage(type: "webp" | "png") {
-  exportNote.value = (await downloadWallpaper(slot.value, type)) || `Saved the ${type.toUpperCase()}`
+  const w = Number(exportWidth.value) as ExportWidth
+  exportNote.value = w === 1920 ? "" : `Drawing the ${type.toUpperCase()} at ${w} px…`
+  exportNote.value = (await downloadWallpaper(slot.value, type, w)) || `Saved the ${type.toUpperCase()}, ${w} px wide`
 }
 const target = () => (slot.value === "a" ? state.look.name : (state.compare?.look.name ?? ""))
 const fmt = (n: number) => (Math.round(n * 10) / 10).toString()
@@ -416,7 +420,13 @@ const fmt = (n: number) => (Math.round(n * 10) / 10).toString()
     </section>
     <p class="l-status" :class="kept.startsWith('Not kept') ? 'bad' : 'good'" role="status" aria-label="Keep result">{{ kept }}</p>
 
-    <Section title="Export" note="The slot's look as it ships: the bundle (look.toml, look.nix, the scene JSON and the WebP) or the wallpaper alone, 1920 px wide.">
+    <Section title="Export" note="The slot's look as it ships: the bundle (look.toml, look.nix, the scene JSON and the WebP) or the wallpaper alone, 1920 px wide as the look names it, or wider for a larger output. A width is refused when the scene costs too much to draw at that size.">
+      <div class="wide row">
+        <SegmentedControl v-model="exportWidth" aria-label="Export width" class="seg">
+          <SegmentedControlIndicator class="seg-ind" />
+          <SegmentedControlItem v-for="w in EXPORT_WIDTHS" :key="w" :value="String(w)" class="l-chip" :aria-label="`${w} px wide`">{{ w }} px</SegmentedControlItem>
+        </SegmentedControl>
+      </div>
       <div class="wide row">
         <Button class="l-chip l-primary" :aria-label="`Download bundle (.zip) of slot ${slot.toUpperCase()}`" @click="saveBundle">Download bundle (.zip)</Button>
         <Button class="l-chip" aria-label="Generate download WebP" @click="() => saveImage('webp')">WebP</Button>

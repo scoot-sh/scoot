@@ -4,8 +4,9 @@
 // control and its entry here, in the same PR.
 //
 // - ui: the control, by ARIA role and accessible name (exact), after the
-//   `open` steps that reveal it. partial: what the tool can do that the
-//   control cannot yet.
+//   `open` steps that reveal it. more: the further controls that cover the
+//   rest of the tool's options (each after its own `open`, or the entry's).
+//   partial: what the tool can do that the controls cannot yet.
 // - reference: a read-only dump. `panel` names the readable region that
 //   shows it; without one the panel is still missing.
 // - missing: no control yet, and what it would take.
@@ -24,17 +25,31 @@ export interface Control {
   name: string
 }
 
-/** A step that reveals a control: an editor tab, a surface switched on (its toggle's name after "Surface "), or a window.lab call. */
-export type Reveal = { tab: string } | { surface: string } | { lab: string; args?: unknown[] }
+/**
+ * A step that reveals a control: an editor tab, a surface switched on (its
+ * toggle's name after "Surface "), a card opened (its disclosure button's
+ * name), or a window.lab call.
+ */
+export type Reveal = { tab: string } | { surface: string } | { expand: string } | { lab: string; args?: unknown[] }
+
+/** A further control for the same tool, and the steps that reveal it when they differ from the entry's. */
+export interface More {
+  ui: Control
+  open?: Reveal[]
+}
 
 export type ToolUi =
-  | { ui: Control; open?: Reveal[]; partial?: string }
+  | { ui: Control; open?: Reveal[]; more?: More[]; partial?: string }
   | { reference: string; panel?: Control; open?: Reveal[] }
   | { missing: string }
   | { page: string }
 
 const button = (name: string): Control => ({ role: "button", name })
 const combobox = (name: string): Control => ({ role: "combobox", name })
+const textbox = (name: string): Control => ({ role: "textbox", name })
+const region = (name: string): Control => ({ role: "region", name })
+/** A Reference card: the tab, then its disclosure. */
+const reference = (card: string): Reveal[] => [{ tab: "Reference" }, { expand: card }]
 const SLOT_B = "slot B (the compare look) has no editing controls"
 
 export const TOOL_UI: Record<string, ToolUi> = {
@@ -43,49 +58,111 @@ export const TOOL_UI: Record<string, ToolUi> = {
   query: { page: "finds the page's controls by role and name" },
   act: { page: "operates the page's controls" },
 
-  lab_snapshot: { reference: "the whole lab state: both slots' looks, validation, contrast failures, gap effects, surfaces, fidelity, WebMCP status" },
+  lab_snapshot: { reference: "the whole lab state: both slots' looks, validation, contrast failures, gap effects, surfaces, fidelity, WebMCP status", panel: region("Lab state"), open: reference("Lab state") },
   lab_list_looks: { ui: combobox("Look") },
-  lab_apply_look: { ui: combobox("Look"), partial: "fresh: the shipped file instead of slot A's draft (Revert does it after the fact)" },
+  lab_apply_look: { ui: combobox("Look"), more: [{ ui: button("Load shipped file"), open: [{ tab: "File" }] }] },
   lab_revert_look: { ui: button("Revert look"), open: [{ lab: "setTokens", args: [{ "palette.accent": "#3a7bd5" }] }] },
-  lab_export_look: { ui: button("Download look.toml"), open: [{ tab: "File" }], partial: SLOT_B },
+  // Slot B: the Generate tab's bundle of the slot it works in (look.toml, look.nix and the scene in one zip).
+  lab_export_look: { ui: button("Download look.toml"), open: [{ tab: "File" }], more: [{ ui: { role: "radio", name: "Generate in slot B" }, open: [{ tab: "Generate" }] }, { ui: button("Download bundle (.zip) of slot A"), open: [{ tab: "Generate" }] }] },
   lab_import_look: { ui: button("Open file…"), open: [{ tab: "File" }], partial: SLOT_B },
   lab_set_tokens: { ui: { role: "textbox", name: "palette.accent" }, open: [{ tab: "Look" }], partial: SLOT_B },
-  lab_describe_tokens: { reference: "every token path with its type, range, fallback and help; the palette roles' fallbacks; the bundled fonts" },
+  lab_describe_tokens: { reference: "every token path with its type, range, fallback and help; the palette roles' fallbacks; the bundled fonts", panel: region("Tokens"), open: reference("Tokens") },
   lab_look_from_image: { ui: button("Make a look from an image…"), open: [{ tab: "Look" }] },
   lab_generate_from_seeds: { ui: button("Apply to A"), open: [{ tab: "Seeds" }] },
-  lab_generate_look: { missing: "a whole new look from seeds: its name, the preset it starts from or a clean start, and a scene (Seeds repaints the current look only)" },
+  // title, description and wallpaperSpec are set after Create look: in Look → About and the Scene tab.
+  lab_generate_look: {
+    ui: button("Create look"),
+    open: [{ tab: "Seeds" }],
+    more: [{ ui: textbox("New look name") }, { ui: combobox("New look start") }, { ui: textbox("title"), open: [{ tab: "Look" }] }, { ui: textbox("description"), open: [{ tab: "Look" }] }, { ui: textbox("Scene JSON"), open: [{ tab: "Scene" }] }],
+  },
 
-  lab_describe_catalog: { reference: "the scene catalog: primitives and their params, palette roles, anchors, limits, filters, styles, 3D props and the style chain" },
-  lab_wallpaper_schema: { reference: "the JSON Schema of a scene spec" },
-  lab_validate_wallpaper: { missing: "a scene JSON editor with a Validate action" },
-  lab_compose_wallpaper: { missing: "a scene JSON editor with an Apply action (Generate's Keep composes only a generated variant)" },
-  lab_preset_scene: { missing: "a scene JSON editor that loads a look's or the library's scene" },
+  lab_describe_catalog: { reference: "the scene catalog: primitives and their params, palette roles, anchors, limits, filters, styles, 3D props and the style chain", panel: region("Scene catalog"), open: reference("Scene catalog") },
+  lab_wallpaper_schema: { reference: "the JSON Schema of a scene spec", panel: region("Scene schema"), open: reference("Scene schema") },
+  lab_validate_wallpaper: { ui: button("Validate scene"), open: [{ tab: "Scene" }], more: [{ ui: textbox("Scene JSON") }] },
+  lab_compose_wallpaper: { ui: button("Apply to A"), open: [{ tab: "Scene" }], more: [{ ui: button("Apply to B") }] },
+  lab_preset_scene: { ui: button("Load scene"), open: [{ tab: "Scene" }], more: [{ ui: combobox("Scene to load") }] },
   lab_list_scenes: { ui: combobox("Generate start scene"), open: [{ tab: "Generate" }] },
   lab_generate_scene: { ui: combobox("Generate style"), open: [{ tab: "Generate" }] },
   lab_sweep: { ui: button("Generate variants"), open: [{ tab: "Generate" }] },
-  lab_wallpaper_file: { ui: button("Generate download WebP"), open: [{ tab: "Generate" }], partial: "widths other than 1920 (2560, 3840) and chunked reads" },
-  lab_wallpaper_id_map: { reference: "the scene's G-buffer: a PNG of its layer IDs and every ID's type, depth and coverage" },
-  lab_preview: { missing: "a preview of the slot's desktop under scoot's default layouts (empty, one window, two columns)" },
-  lab_critique: { reference: "the critique: validation, contrast as drawn, gap effects and cost, bar calm, subject visibility and image metrics" },
+  // Chunked reads (offset, length) are how an agent's transport carries the file; a download takes it whole.
+  lab_wallpaper_file: {
+    ui: button("Generate download WebP"),
+    open: [{ tab: "Generate" }],
+    more: [{ ui: button("Generate download PNG") }, { ui: { role: "radio", name: "2560 px wide" } }, { ui: { role: "radio", name: "3840 px wide" } }],
+  },
+  lab_wallpaper_id_map: {
+    ui: button("Draw ID map"),
+    open: reference("Scene ID map"),
+    more: [{ ui: { role: "radio", name: "Raw" } }, { ui: textbox("ID map width (px)") }, { ui: button("Map this scene"), open: [{ tab: "Scene" }] }],
+  },
+  lab_preview: { ui: button("Draw preview"), open: reference("Preview"), more: [{ ui: { role: "radio", name: "Two columns" } }, { ui: textbox("Preview width (px)") }] },
+  lab_critique: { reference: "the critique: validation, contrast as drawn, gap effects and cost, bar calm, subject visibility and image metrics", panel: region("Critique"), open: reference("Critique") },
 
-  lab_scene: { ui: button("Workspace 2"), partial: "focus-left and focus-right are the Alt+H and Alt+L keys, with no control" },
+  lab_scene: { ui: button("Workspace 2"), more: [{ ui: button("Focus left"), open: [{ tab: "Apps" }] }, { ui: button("Focus right"), open: [{ tab: "Apps" }] }] },
   lab_toggle_surface: { ui: button("Surface launcher") },
   lab_set_fidelity: { ui: { role: "switch", name: "scoot-native only" } },
   lab_set_reduced_motion: { ui: { role: "switch", name: "Reduced motion" } },
   lab_gaps: { reference: "every gap effect with its description and CPU cost", panel: { role: "tabpanel", name: "Gaps" }, open: [{ tab: "Gaps" }] },
-  lab_transition: { ui: button("Play"), open: [{ tab: "Gaps" }], partial: "duration, feather, origin, angle, glow and photo" },
+  lab_transition: {
+    ui: button("Play"),
+    open: [{ tab: "Gaps" }],
+    more: ["duration (ms)", "feather (px)", "origin x (px)", "origin y (px)", "angle (°)"].map((n) => ({ ui: textbox(`Transition ${n}`) })).concat([{ ui: combobox("Transition glow") }, { ui: combobox("Transition photo") }]),
+  },
 
-  lab_set_greeter: { ui: combobox("Greeter direction"), open: [{ surface: "greeter" }], partial: "user index, session index, power confirm, lockout seconds and PAM messages" },
-  lab_describe_greeter: { reference: "the greeter's directions, scenarios, field states, user modes, sessions and power actions" },
-  lab_set_lock: { missing: "lock screen controls: variant, field state, typed characters, message, Caps Lock, layout, lockout, checking time, output and user" },
-  lab_set_picker: { ui: button("Surface look picker"), partial: "focus by name and a borrowed wallpaper are reached with the keys, one step at a time" },
+  lab_set_greeter: {
+    ui: combobox("Greeter direction"),
+    open: [{ surface: "greeter" }],
+    more: [
+      { ui: combobox("Greeter scenario") },
+      { ui: button("Greeter users") },
+      { ui: combobox("Greeter user") },
+      { ui: button("Greeter Caps Lock") },
+      { ui: button("Greeter sessions") },
+      { ui: combobox("Greeter session") },
+      { ui: combobox("Greeter power confirm") },
+      { ui: { role: "spinbutton", name: "Greeter lockout seconds" } },
+      { ui: textbox("Greeter PAM messages") },
+    ],
+  },
+  lab_describe_greeter: { reference: "the greeter's directions, scenarios, field states, user modes, sessions and power actions", panel: region("Greeter"), open: reference("Greeter") },
+  lab_set_lock: {
+    ui: combobox("Lock variant"),
+    open: [{ surface: "lock" }],
+    more: [
+      { ui: combobox("Lock state") },
+      { ui: combobox("Lock output") },
+      { ui: button("Lock Caps Lock") },
+      { ui: { role: "spinbutton", name: "Lock typed characters" } },
+      { ui: { role: "spinbutton", name: "Lock lockout seconds" } },
+      { ui: { role: "spinbutton", name: "Lock checking ms" } },
+      { ui: textbox("Lock layout") },
+      { ui: textbox("Lock user") },
+      { ui: textbox("Lock message") },
+    ],
+  },
+  lab_set_picker: { ui: button("Surface look picker"), more: [{ ui: combobox("Picker look"), open: [{ surface: "look picker" }] }, { ui: combobox("Picker wallpaper") }] },
   lab_picker_action: { ui: { role: "listbox", name: "Looks" }, open: [{ surface: "look picker" }] },
   lab_picker: { reference: "the picker's state with every column's and wallpaper's rect", panel: { role: "listbox", name: "Looks" }, open: [{ surface: "look picker" }] },
-  lab_set_notify_hover: { missing: "a Surface control for the card the pointer rests on (focus inside a card lifts it, but nothing picks a card by index)" },
-  lab_set_notify_fan: { missing: "a Surface control to fan the deck (focus inside the deck fans it, but nothing holds it open)" },
-  lab_set_notifications: { missing: "a Surface control for how many cards show (1 to 4)" },
-  lab_set_auth_kit: { missing: "auth kit controls: the view (sheet, lock, greeter) and every state it drives" },
-  lab_auth_kit_report: { reference: "the auth kit's solved scrim and every text's contrast over the pixels behind it (the sheet shows a summary and the four lowest)" },
+  lab_set_notify_hover: { ui: combobox("Notifications pointer on"), open: [{ surface: "notifications" }] },
+  lab_set_notify_fan: { ui: button("Notifications fan open"), open: [{ surface: "notifications" }] },
+  lab_set_notifications: { ui: combobox("Notifications shown"), open: [{ surface: "notifications" }] },
+  lab_set_auth_kit: {
+    ui: combobox("Auth kit view"),
+    open: [{ surface: "auth kit" }],
+    more: [
+      ...["field", "users", "picker", "armed"].map((n) => ({ ui: combobox(`Auth kit ${n}`) })),
+      ...["Caps Lock", "focused", "user menu", "session menu", "12-hour", "high contrast"].map((n) => ({ ui: button(`Auth kit ${n}`) })),
+      ...["typed characters", "lockout seconds", "sessions", "text scale"].map((n) => ({ ui: { role: "spinbutton", name: `Auth kit ${n}` } })),
+      { ui: textbox("Auth kit layout") },
+      { ui: textbox("Auth kit message") },
+      // A datetime-local field has no ARIA role of its own; Chromium exposes it as a group of spin fields.
+    ],
+  },
+  lab_auth_kit_report: {
+    reference: "the auth kit's solved scrim and every text's contrast over the pixels behind it (the sheet shows a summary and the four lowest)",
+    panel: region("Auth kit report"),
+    open: reference("Auth kit report"),
+  },
 
   lab_bar_schema: { reference: "the JSON Schema of a bar design" },
   lab_validate_bar: { missing: "a Bar tab that checks a bar design" },

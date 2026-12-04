@@ -17,29 +17,11 @@ beforeAll(async () => {
   await new Promise((r) => setTimeout(r, 0))
 })
 
-// The tools still waiting for their control or readable panel, as of the
-// manifest's first version. The list only shrinks: a tool that gets its
+// The tools still waiting for their control or readable panel (the Bar
+// tab's, next). The list only shrinks: a tool that gets its
 // control comes off it in the same PR, and no tool joins it (a new tool
 // lands with its control).
 const PENDING = [
-  "lab_snapshot",
-  "lab_describe_tokens",
-  "lab_generate_look",
-  "lab_describe_catalog",
-  "lab_wallpaper_schema",
-  "lab_validate_wallpaper",
-  "lab_compose_wallpaper",
-  "lab_preset_scene",
-  "lab_wallpaper_id_map",
-  "lab_preview",
-  "lab_critique",
-  "lab_describe_greeter",
-  "lab_set_lock",
-  "lab_set_notify_hover",
-  "lab_set_notify_fan",
-  "lab_set_notifications",
-  "lab_set_auth_kit",
-  "lab_auth_kit_report",
   "lab_bar_schema",
   "lab_validate_bar",
   "lab_generate_bar",
@@ -65,8 +47,8 @@ describe("tool-ui manifest", () => {
     for (const [name, entry] of Object.entries(TOOL_UI)) {
       const kinds = (["ui", "reference", "missing", "page"] as const).filter((k) => k in entry)
       expect(kinds, name).toHaveLength(1)
-      const control = "ui" in entry ? entry.ui : "reference" in entry ? entry.panel : undefined
-      if (control) {
+      const controls = "ui" in entry ? [entry.ui, ...(entry.more ?? []).map((m) => m.ui)] : "reference" in entry && entry.panel ? [entry.panel] : []
+      for (const control of controls) {
         expect(control.role, name).toMatch(/^[a-z]+$/)
         expect(control.name.trim(), name).not.toBe("")
       }
@@ -85,6 +67,19 @@ describe("tool-ui manifest", () => {
 
   it("keeps the pinned list to tools still pending, so it only shrinks", () => {
     expect(PENDING.filter((name) => !(name in TOOL_UI) || !pending(TOOL_UI[name]!)), "now has its control: take it off PENDING").toEqual([])
+  })
+
+  it("names each of a tool's controls once", () => {
+    for (const [name, entry] of Object.entries(TOOL_UI)) {
+      if (!("ui" in entry)) continue
+      const keys = [entry.ui, ...(entry.more ?? []).map((m) => m.ui)].map((c) => `${c.role} ${c.name}`)
+      expect(new Set(keys).size, name).toBe(keys.length)
+    }
+  })
+
+  it("leaves partial only to what slot B cannot edit yet", () => {
+    const partial = Object.entries(TOOL_UI).flatMap(([name, entry]) => ("partial" in entry && entry.partial ? [name] : []))
+    expect(partial).toEqual(["lab_import_look", "lab_set_tokens"])
   })
 
   it("counts a reference without its panel as pending", () => {

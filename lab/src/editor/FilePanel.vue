@@ -2,6 +2,8 @@
 // Import and export look.toml. Export is valid for scoot as written; lab
 // tokens ride along as trailing comments so they survive a round trip.
 import { computed, onBeforeUnmount, ref } from "vue"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/vue/select"
+import { PRESETS } from "../tokens/presets"
 import { lab } from "../agent"
 import { state } from "../state"
 import { exportLook } from "../tokens/toml"
@@ -59,6 +61,16 @@ async function copy() {
   }
 }
 onBeforeUnmount(() => clearTimeout(copyTimer))
+
+// A shipped look as its file has it (lab.applyLook with fresh): the Look
+// menu brings back your edits to a look; this drops them.
+const shipped = ref(state.basePreset)
+const shippedNote = ref("")
+function loadShipped() {
+  const r = lab.applyLook(shipped.value, "a", { fresh: true })
+  const title = PRESETS.find((p) => p.name === shipped.value)?.look.title ?? shipped.value
+  shippedNote.value = r.ok ? `Loaded ${title} as it ships into slot A; earlier edits to it are gone.` : `Not loaded: ${r.error}`
+}
 </script>
 
 <template>
@@ -91,6 +103,23 @@ onBeforeUnmount(() => clearTimeout(copyTimer))
         <button type="button" class="l-chip l-primary" @click="saveBundle">Download bundle (.zip)</button>
       </div>
       <p class="bad l-status" role="status" aria-label="Bundle result">{{ bundleNote }}</p>
+    </section>
+    <section class="card">
+      <h3>Shipped looks</h3>
+      <p class="dim">Load a look exactly as it ships, into slot A. The Look menu keeps your edits to each look as a draft; this drops that look's draft. The look you leave keeps its edits.</p>
+      <Select v-model="shipped">
+        <SelectTrigger aria-label="Shipped look" class="l-input l-select">
+          <SelectValue />
+          <span class="l-chev">▾</span>
+        </SelectTrigger>
+        <SelectContent class="l-menu">
+          <SelectItem v-for="p in PRESETS" :key="p.name" :value="p.name" class="l-menu-item">{{ p.look.title }}</SelectItem>
+        </SelectContent>
+      </Select>
+      <div class="actions">
+        <button type="button" class="l-chip l-primary" @click="loadShipped">Load shipped file</button>
+      </div>
+      <p class="dim l-status" role="status" aria-label="Shipped look result">{{ shippedNote }}</p>
     </section>
     <section class="card">
       <h3>Import</h3>

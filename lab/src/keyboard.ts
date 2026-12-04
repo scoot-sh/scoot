@@ -47,8 +47,32 @@ function inField(e: KeyboardEvent) {
   return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)
 }
 
+const targetEl = (e: KeyboardEvent): Element | null => {
+  const el = e.target as Element | null
+  return el && typeof el.closest === "function" ? el : null
+}
+
+/**
+ * A surface's options (options/, `data-own-keys`) take every key: Escape
+ * closing one of their menus must not also close the surface they set,
+ * and the look picker must not take the keys of its own options.
+ */
+const ownKeys = (e: KeyboardEvent) => !!targetEl(e)?.closest("[data-own-keys]")
+
+/**
+ * Tab, Enter and Space on the lab's own chrome (`data-lab-chrome`: the
+ * header, the editor and the key hints) do what they do on any page, even
+ * while the look picker holds the other keys: Tab moves focus, and Enter
+ * and Space press the focused control. The picker's arrows still work from
+ * there (a toggle just pressed keeps focus), and on the desktop every key
+ * stays the picker's.
+ */
+const CHROME_KEYS = new Set(["Tab", "Enter", " "])
+const chromeKey = (e: KeyboardEvent) => CHROME_KEYS.has(e.key) && !!targetEl(e)?.closest("[data-lab-chrome]")
+
 export function handleKey(e: KeyboardEvent): boolean {
-  if (!inField(e) && pickerKey(e)) return true
+  if (ownKeys(e)) return false
+  if (!inField(e) && !chromeKey(e) && pickerKey(e)) return true
   if (e.key === "Escape" && e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
     state.surfaces.lock = !state.surfaces.lock
     return true

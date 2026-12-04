@@ -153,9 +153,39 @@ pin in `nix/design-lab.nix`.
   fallbacks; per-app keys (`apps.<app>`, the scoot-look allowlist); the
   desktop config around a look (gap, bar geometry, animation), which is user
   config and never exported in look.toml; a three-seed generator (base,
-  accent, contrast in OKLCH); a wallpaper generator (the Generate tab, see
-  [Generating a wallpaper](#generating-a-wallpaper)); WCAG and APCA contrast per pair, with scoot's
-  refusing pairs marked; look.toml import and export; A/B compare.
+  accent, contrast in OKLCH), which also makes a **New look** under its own
+  name from a look or a clean start (set its title and description in
+  Look → About and its wallpaper in the Scene tab afterwards); a wallpaper generator (the Generate tab, see
+  [Generating a wallpaper](#generating-a-wallpaper)), exporting the
+  wallpaper 1920, 2560 or 3840 px wide (a width is refused when the scene
+  costs too much to draw at that size: both default looks refuse 3840); a
+  scene JSON editor (the **Scene**
+  tab: load a look's or the library's scene, edit it, **Validate**, or
+  **Apply to A** or **B**; errors, warnings and where the subjects landed show
+  below it; **Map this scene** draws its ID map without applying it); WCAG and APCA contrast per pair, with scoot's
+  refusing pairs marked; look.toml import and export, and a shipped look
+  loaded as its file has it (the File tab's **Load shipped file**, which drops
+  your edits to that look); A/B compare. The Gaps tab's transition player
+  takes every `lab.transition` option (duration, feather, origin, angle,
+  glow, an incoming photo).
+- **Reference** (the last editor tab): the lab's read-only tools laid out
+  for a person, one card each, with a **Copy JSON** of what the tool
+  returns: Lab state (`lab.snapshot`), Preview (`lab.preview`, a layout
+  and a width, and the picture), Critique (`lab.critique` for slot A or B: issues,
+  contrast as drawn, gap effects, the bar band, subjects per layout and the
+  image metrics), Scene ID map (`lab.wallpaperIdMap`, color or raw, a
+  width, the picture and a table of its IDs), Tokens and Scene catalog (each with a filter), Scene
+  schema, Greeter (`lab.describeGreeter`) and Auth kit report.
+- **Surface options**: switching on the Greeter, Lock, Notifications,
+  Auth kit or Look picker surface adds its options to a row under the
+  header, each through the `window.lab` call its tool makes: the greeter's
+  direction, scenario, user, session, power confirm, lockout and PAM
+  messages; every `lab.setLock` option; how many notification cards show,
+  the deck held fanned out and the card the pointer rests on; the auth
+  kit's view and every state it drives; the picker's focused look and the
+  wallpaper it wears. A refused value is announced and the field goes back.
+  The Apps tab's **Windows** card has **Focus left** and **Focus right**
+  (`lab.scene`), and a status naming the focused window.
   Switching looks keeps your edits to each one (the look menu shows
   "edited"); Revert drops them. A field takes each valid value as you
   type; when the value you leave it with is refused, the reason shows
@@ -167,7 +197,9 @@ pin in `nix/design-lab.nix`.
   (scootlock's mock; set its state with `lab.setLock`),
   Alt+Shift+p look picker (left/right or Ctrl+h/l change look,
   up/down, Ctrl+j/k or Tab/Shift+Tab change its wallpaper, typing filters,
-  Enter keeps, Esc clears the filter and then reverts). Esc backs
+  Enter keeps, Esc clears the filter and then reverts. In the header, the
+  editor and the key hints, Tab still moves focus and Enter and Space press
+  the focused control; a surface's options keep every key). Esc backs
   out of the greeter first (its power confirm, its session popup, then the
   greeter), else closes the launcher, popup or lock.
 
@@ -392,8 +424,10 @@ this rule and still wait for a control are pinned by name in
 Each entry in `src/tool-ui.ts` is one of:
 
 - `ui`: the control's role and accessible name, and the steps that show it
-  (an editor tab, a surface, a `window.lab` call). `partial` says what the
-  tool can do that the control cannot yet.
+  (an editor tab, a surface, a Reference card to open, a `window.lab`
+  call). `more` lists the further controls that cover the rest of the
+  tool's options. `partial` says what the tool can do that the controls
+  cannot yet.
 - `reference`: a read-only dump, and the readable panel that shows it
   (`panel`). Without a panel it is pending.
 - `missing`: no control yet, and what it needs. Pending.
@@ -412,11 +446,14 @@ Each entry in `src/tool-ui.ts` is one of:
 `scripts/a11y-check.cjs` runs the built lab in Chromium and checks three
 things:
 
-1. Every `ui` control and `reference` panel exists and is visible, and a
-   `ui` control is enabled and reachable with Tab. It prints how many
-   entries are pending.
+1. Every `ui` control (and each of its `more`) and `reference` panel
+   exists once and is visible, and a `ui` control is enabled and
+   reachable with Tab (a radio or a tab through its group). It prints how
+   many entries are pending.
 2. axe-core (pinned in `package.json`) finds no serious or critical
-   violation on the page, in any editor tab or on any surface. The
+   violation on the page, in any editor tab (the Reference tab with every
+   card open and its preview, critique and ID map drawn; the Scene tab
+   with a scene loaded and checked) or on any surface with its options. The
    exclusions are in the script, each with its reason: color contrast in
    the desktop mock (the look's own colors over its wallpaper, which the
    Contrast tab and `lab.critique()` measure), in the Seeds preview and in
@@ -424,17 +461,17 @@ things:
    over a blurred or translucent background, text over a gradient), the
    script measures it from the pixels under the text and fails it below
    4.5:1, or 3:1 for large text. Text it cannot find on screen fails too.
-3. Tab reaches every control in each editor tab, the top capsules, the
-   bar, and the bar popup, notifications, notification center, greeter and
-   the auth kit's live focus chain. Each control must change its own
+3. Tab reaches every control in each editor tab, the top capsules, each
+   surface's options, the bar, and the bar popup, notifications,
+   notification center, greeter and the auth kit's live focus chain. Each control must change its own
    pixels when it takes focus. The launcher holds the keys, as
    scootlaunch does: opened with Enter on its toggle, focus must be in the
    search field, Tab and Shift+Tab must move the selection without moving
    focus, and Escape must close it and return focus to the toggle. Text selection is drawn
    transparent and a field's help tooltip is hidden, so neither counts as
-   a focus ring. Every Select in the top bar and the editor must open with
-   Enter, highlight an item from the keyboard and close with Escape back
-   to its trigger.
+   a focus ring. Every Select in the top bar, a surface's options and the
+   editor must open with Enter, highlight an item from the keyboard and
+   close with Escape back to its trigger (the surface stays open).
 
 What the keyboard pass leaves out, and why:
 
@@ -442,13 +479,16 @@ What the keyboard pass leaves out, and why:
   and ArrowDown in the field step it), and so is a palette swatch's color
   picker (the hex field beside it sets the same value). The sixteen
   terminal-color pickers are checked.
-- The look picker holds the keys while it is open (Tab moves its
-  wallpaper, as in scoot), so its listbox is checked by check 1 only. The
+- The look picker holds the keys while it is open (on the desktop, Tab
+  moves its wallpaper, as in scoot), so its listbox is checked by check 1
+  only. Tab, Enter and Space in the lab's header, editor and key hints
+  stay theirs. The
   launcher holds them too; its check is the one above, not a focus walk.
 - The auth kit's sheet draws each component in fixed states (fields drawn
   focused, buttons forced to hover or pressed). Only its live focus chain
   takes keys.
-- The window switcher, OSD, lock and agent chip have nothing to press.
+- The window switcher, OSD, lock and agent chip have nothing to press
+  (the lock's options are in the header, and walked there).
 
 ```sh
 pnpm --dir lab build
@@ -2356,7 +2396,10 @@ src/scene/     Desktop, Wallpaper (+ wallpaper.ts), Strip, Window, clients/ (ter
                NotifyStack, Osd, Lock, Badges, greet/ (the greeter mock: Greeter,
                GreetForm, GreetField, GreetPower); layout.ts and motion.ts (pure);
                drawn.ts (the contrast pairs the scene draws, the launcher's selected row)
-src/editor/    the editor sheet and its tabs
+src/editor/    the editor sheet and its tabs; reference/ the Reference tab's cards
+               (format.ts: their pure helpers, the scene editor's JSON parse)
+src/options/   each surface's options in the header (greeter, lock, notifications,
+               auth kit, look picker)
 src/greet.ts   the greeter mock's scenarios, the field's canonical states and what each shows (pure); tokens/greet.ts its sizes and colors
 src/agent.ts   createAgent, window.lab, the WebMCP tool list
 src/tool-ui.ts each WebMCP tool's control in the page (see "Every tool has a control")

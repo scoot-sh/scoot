@@ -2,9 +2,11 @@
 // Per-app look keys (apps.<app>.<key>, the scoot-look allowlist) and the
 // user's own desktop config around the look (scoot.toml, bar.toml, foot.ini):
 // the second set is not part of a look, which is why it is shown apart.
+// First, the Windows card: lab_scene's column focus, as the keys move it.
 import { computed } from "vue"
 import { getToken, setToken } from "../edit"
-import { state } from "../state"
+import { lab } from "../agent"
+import { state, workspace } from "../state"
 import { APP_ALLOWLIST } from "../tokens/schema"
 import { fieldKind } from "./fields"
 import type { FieldKind } from "./TokenField.vue"
@@ -55,12 +57,26 @@ function setMargin(v: string): string | null {
   state.desktop.bar.marginGap = false
   return null
 }
+// lab_scene's focus-left and focus-right: the same move as Super+Left and
+// Super+Right on the desktop, named by the window it lands on.
+const focusedTitle = computed(() => {
+  const col = workspace.value.columns[workspace.value.focused]
+  return col?.windows[col.focused]?.title ?? "none"
+})
+const focusNote = computed(() => `Focused: ${focusedTitle.value} (column ${workspace.value.focused + 1} of ${workspace.value.columns.length})`)
 const layoutAll = computed({ get: () => state.barLayout === "all", set: (v: boolean) => (state.barLayout = v ? "all" : "example") })
 const layoutDefault = computed({ get: () => state.barLayout === "default", set: (v: boolean) => (state.barLayout = v ? "default" : "example") })
 </script>
 
 <template>
   <div class="stack">
+    <Section title="Windows" note="Move focus between the desktop's columns, as ⌘ h and ⌘ l do (Alt in the lab).">
+      <div class="wide focus-row">
+        <button type="button" class="l-chip" @click="lab.scene('focus-left')">Focus left</button>
+        <button type="button" class="l-chip" @click="lab.scene('focus-right')">Focus right</button>
+      </div>
+      <p class="wide dim l-status" role="status" aria-label="Window focus">{{ focusNote }}</p>
+    </Section>
     <Section title="Desktop config" note="Your own scoot.toml, bar.toml and foot.ini around the look; each preset carries its docs/examples desktop. Not exported in look.toml.">
       <TokenField
         v-for="f in DESKTOP"
@@ -94,5 +110,14 @@ const layoutDefault = computed({ get: () => state.barLayout === "default", set: 
 .stack {
   display: grid;
   gap: 14px;
+}
+.focus-row {
+  display: flex;
+  gap: 8px;
+}
+.dim {
+  margin: 0;
+  color: var(--lab-dim);
+  font-size: 13px;
 }
 </style>
