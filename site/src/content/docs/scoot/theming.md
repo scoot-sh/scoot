@@ -73,7 +73,10 @@ the WebP, so a changed scene takes effect once it is baked again. The
 [design lab](https://www.scoot.sh/lab/) draws a changed scene in the
 browser, and its export carries a WebP 1920 pixels wide at the aspect
 of the lab's output (1920x1080, or 1920x1200 at 1280x800), with nothing
-to install. To make a new wallpaper there without writing a scene, use
+to install. To edit a scene by hand, paste it into the editor's **Scene**
+tab: **Validate** lists every error and warning, and **Apply to A** draws
+it. The **Generate** tab can also save the wallpaper alone 2560 or 3840
+pixels wide. To make a new wallpaper there without writing a scene, use
 the editor's **Generate** tab: pick a scene and a style, compare scored
 variants on the default desktop, keep one, and download the look's bundle.
 

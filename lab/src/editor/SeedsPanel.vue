@@ -4,6 +4,8 @@
 // to A or B. Fonts, shape and effects are kept; a scene wallpaper is drawn
 // again in the new colors (an image wallpaper is kept, and the note says so).
 import { computed, ref } from "vue"
+import { Input } from "@ui-sdk/vue/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/vue/select"
 import { Slider, SliderControl, SliderIndicator, SliderThumb, SliderTrack } from "@ui-sdk/vue/slider"
 import { lab } from "../agent"
 import { state } from "../state"
@@ -11,6 +13,7 @@ import { contrastRatio } from "../tokens/color"
 import { scootPairs, formatRatio } from "../tokens/contrast"
 import { derivePalette, resolveLook } from "../tokens/resolve"
 import { generateFromSeeds } from "../tokens/seeds"
+import { PRESETS } from "../tokens/presets"
 import TokenField from "./TokenField.vue"
 import Section from "./Section.vue"
 
@@ -43,6 +46,26 @@ async function apply(slot: "a" | "b") {
   } finally {
     busy.value = false
   }
+}
+
+// A new look from the same seeds (lab.generateLook): its name, and the look
+// it starts from (fonts, shape, effects, desktop config) or a clean start.
+// AUTO leaves `from` out (afterglow for dark seeds, linen for light); CLEAN
+// is from: null. Neither can be a preset's name ([a-z0-9-]).
+const AUTO = "@auto"
+const CLEAN = "@clean"
+const newName = ref("")
+const newFrom = ref<string>(AUTO)
+const newNote = ref("")
+async function createLook() {
+  if (busy.value) return
+  const from = newFrom.value === AUTO ? {} : { from: newFrom.value === CLEAN ? null : newFrom.value }
+  const r = await lab.generateLook({ seeds: { base: base.value, accent: accent.value, contrast: contrast.value }, name: newName.value.trim(), ...from })
+  if (!r.ok) {
+    newNote.value = `Not created: ${r.error}${"errors" in r && r.errors?.length ? `: ${r.errors.join("; ")}` : ""}`
+    return
+  }
+  newNote.value = `Created ${r.name} in slot A, ${r.from ? `from ${r.from}` : "from a clean start"}. ${r.note}.`
 }
 </script>
 
@@ -86,6 +109,30 @@ async function apply(slot: "a" | "b") {
       <button type="button" class="l-chip" :disabled="busy" @click="apply('b')">Apply to B</button>
     </div>
     <p class="note" role="status" aria-label="Seeds result">{{ note }}</p>
+    <Section title="New look" note="A whole new look in slot A from the seeds above, under its own name. It starts from a look's fonts, shape, effects and wallpaper scene, or from scoot's defaults.">
+      <div class="l-field">
+        <label class="l-label">name</label>
+        <Input class="l-input l-mono" aria-label="New look name" placeholder="my-look" :value="newName" spellcheck="false" autocomplete="off" @value-change="(v: string) => (newName = v)" />
+      </div>
+      <div class="l-field">
+        <label class="l-label">start from</label>
+        <Select v-model="newFrom">
+          <SelectTrigger aria-label="New look start" class="l-input l-select">
+            <SelectValue />
+            <span class="l-chev">▾</span>
+          </SelectTrigger>
+          <SelectContent class="l-menu">
+            <SelectItem :value="AUTO" class="l-menu-item">afterglow or linen, by the seeds</SelectItem>
+            <SelectItem :value="CLEAN" class="l-menu-item">a clean start (scoot's defaults)</SelectItem>
+            <SelectItem v-for="p in PRESETS" :key="p.name" :value="p.name" class="l-menu-item">{{ p.look.title }}</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      <div class="wide actions">
+        <button type="button" class="l-chip l-primary" @click="createLook">Create look</button>
+      </div>
+      <p class="note wide l-status" role="status" aria-label="New look result">{{ newNote }}</p>
+    </Section>
   </div>
 </template>
 

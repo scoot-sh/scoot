@@ -47,8 +47,24 @@ function inField(e: KeyboardEvent) {
   return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)
 }
 
+const targetEl = (e: KeyboardEvent): Element | null => {
+  const el = e.target as Element | null
+  return el && typeof el.closest === "function" ? el : null
+}
+
+/**
+ * A surface's options (options/, `data-own-keys`) take every key: Escape
+ * closing one of their menus must not also close the surface they set,
+ * and the look picker must not take the keys of its own options.
+ */
+const ownKeys = (e: KeyboardEvent) => !!targetEl(e)?.closest("[data-own-keys]")
+
+/** Tab in the lab's header or editor (`data-lab-chrome`) moves focus, even while the look picker holds the other keys, so a keyboard reaches the chrome. */
+const chromeTab = (e: KeyboardEvent) => e.key === "Tab" && !!targetEl(e)?.closest("[data-lab-chrome]")
+
 export function handleKey(e: KeyboardEvent): boolean {
-  if (!inField(e) && pickerKey(e)) return true
+  if (ownKeys(e)) return false
+  if (!inField(e) && !chromeTab(e) && pickerKey(e)) return true
   if (e.key === "Escape" && e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
     state.surfaces.lock = !state.surfaces.lock
     return true

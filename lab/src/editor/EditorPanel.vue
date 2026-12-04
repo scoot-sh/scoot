@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// The editor sheet: tabs for the look's tokens, per-app keys and desktop
-// config, gap tokens, the seed generator, the wallpaper generator, contrast
-// and the file.
+// The editor sheet: tabs for the look's tokens, the seed generator, the
+// wallpaper generator, the scene JSON editor, contrast, per-app keys and
+// desktop config, gap tokens, the file, and the read-only reference.
 import { Tabs, TabsList, TabsPanel, TabsTab, TabsIndicator } from "@ui-sdk/vue/tabs"
 import { state } from "../state"
 import LookPanel from "./LookPanel.vue"
@@ -11,20 +11,24 @@ import SeedsPanel from "./SeedsPanel.vue"
 import GeneratePanel from "./GeneratePanel.vue"
 import ContrastPanel from "./ContrastPanel.vue"
 import FilePanel from "./FilePanel.vue"
+import ScenePanel from "./ScenePanel.vue"
+import ReferencePanel from "./ReferencePanel.vue"
 
 const TABS = [
   { value: "look", label: "Look" },
   { value: "seeds", label: "Seeds" },
   { value: "generate", label: "Generate" },
+  { value: "scene", label: "Scene" },
   { value: "contrast", label: "Contrast" },
   { value: "apps", label: "Apps" },
   { value: "gaps", label: "Gaps" },
   { value: "file", label: "File" },
+  { value: "reference", label: "Reference" },
 ]
 </script>
 
 <template>
-  <aside class="sheet">
+  <aside class="sheet" data-lab-chrome>
     <Tabs default-value="look" class="tabs">
       <div class="sheet-head">
         <div class="title">
@@ -40,10 +44,12 @@ const TABS = [
         <TabsPanel value="look"><LookPanel /></TabsPanel>
         <TabsPanel value="seeds"><SeedsPanel /></TabsPanel>
         <TabsPanel value="generate"><GeneratePanel /></TabsPanel>
+        <TabsPanel value="scene"><ScenePanel /></TabsPanel>
         <TabsPanel value="contrast"><ContrastPanel /></TabsPanel>
         <TabsPanel value="apps"><AppsPanel /></TabsPanel>
         <TabsPanel value="gaps"><GapsPanel /></TabsPanel>
         <TabsPanel value="file"><FilePanel /></TabsPanel>
+        <TabsPanel value="reference"><ReferencePanel /></TabsPanel>
       </div>
     </Tabs>
   </aside>
@@ -81,13 +87,16 @@ h2 {
   color: var(--lab-dim);
   font-size: 13.5px;
 }
+/* Two rows once the tabs outgrow one: each row fills the sheet's width,
+   and the indicator follows the active tab's row. */
 .tablist {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   width: 100%;
   min-width: 0;
   gap: 2px;
-  justify-content: space-between;
+  border-radius: 23px;
   background: var(--lab-2);
   backdrop-filter: none;
   box-shadow: none;
@@ -96,17 +105,20 @@ h2 {
   position: absolute;
   left: var(--active-tab-left);
   width: var(--active-tab-width);
-  top: 5px;
-  bottom: 5px;
+  top: var(--active-tab-top);
+  height: var(--active-tab-height);
   border-radius: 999px;
   background: var(--lab-4);
   transition:
     left 280ms cubic-bezier(0.3, 1.15, 0.5, 1),
+    top 280ms cubic-bezier(0.3, 1.15, 0.5, 1),
     width 280ms cubic-bezier(0.3, 1.15, 0.5, 1);
 }
 .tab {
   position: relative;
-  padding: 0 5px;
+  flex: 1 1 auto;
+  justify-content: center;
+  padding: 0 8px;
   font-size: 13.5px;
   background: transparent !important;
 }

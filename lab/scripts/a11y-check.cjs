@@ -9,26 +9,31 @@
 // DIST defaults to lab/dist; CHROME names a Chromium, as for
 // webmcp-check.cjs. Three checks, each in a fresh browser context:
 //
-//   1. Tool to UI. Every entry of src/tool-ui.ts that names a control (ui)
-//      or a readable panel (reference with a panel) resolves, after its
-//      `open` steps, to that role and exact accessible name, visible; a `ui`
-//      control is also enabled and in the tab order (or holds focus).
-//      Prints how many entries still wait for their control or panel.
+//   1. Tool to UI. Every entry of src/tool-ui.ts that names a control (ui,
+//      and each of its `more`) or a readable panel (reference with a panel)
+//      resolves, after its `open` steps, to that role and exact accessible
+//      name, visible; a `ui` control is also enabled and in the tab order
+//      (or holds focus). Prints how many entries still wait for their
+//      control or panel.
 //   2. axe (axe-core, pinned in package.json) over the page, every editor
-//      tab and every surface: no serious or critical violation, outside the
+//      tab (the Reference tab with every card open and its read-outs drawn,
+//      the Scene tab with a scene loaded and checked) and every surface
+//      with its options: no serious or critical violation, outside the
 //      exclusions in EXCLUDE (each says why). Color contrast axe leaves
 //      undecided (a translucent or blurred background, text over a
 //      gradient) is measured from the pixels under the glyphs and held to
 //      4.5:1, 3:1 for large text (measureContrast).
-//   3. Keyboard. Tab walks each editor tab, the top capsules, the bar and
-//      the surfaces with controls (KEYBOARD_SURFACES; the launcher, which
+//   3. Keyboard. Tab walks each editor tab (the Reference tab's cards
+//      open), the top capsules, each surface's options (SURFACE_OPTIONS),
+//      the bar and the surfaces with controls (KEYBOARD_SURFACES; the launcher, which
 //      holds the keys as scootlaunch does, by launcherKeys): every control Tab
 //      reaches shows a focus indicator (its pixels change when it takes
 //      focus, with text selection drawn transparent and a field's help
 //      tooltip hidden, so neither passes for one), and every focusable
-//      control there is reached. Each Select in the top bar and the editor
-//      opens with Enter, has an item highlighted from the keyboard (at once
-//      or after ArrowDown), and closes with Escape back to its trigger.
+//      control there is reached. Each Select in the top bar, a surface's
+//      options and the editor opens with Enter, has an item highlighted from
+//      the keyboard (at once or after ArrowDown), and closes with Escape
+//      back to its trigger.
 //
 // Prints one JSON line per check and exits 1 when any fails (--report runs
 // all three before exiting; by default the first failing check stops it).
@@ -44,9 +49,17 @@ const DIST = path.resolve(args.find((a) => !a.startsWith("--")) ?? path.join(__d
 const LAB = path.join(__dirname, "..")
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".woff2": "font/woff2", ".woff": "font/woff", ".txt": "text/plain" }
 
-const TABS = ["Look", "Seeds", "Generate", "Contrast", "Apps", "Gaps", "File"]
+const TABS = ["Look", "Seeds", "Generate", "Scene", "Contrast", "Apps", "Gaps", "File", "Reference"]
 // The surface toggles by name, after "Surface " (wallpaper, windows and bar are on already).
 const SURFACES = ["popup", "launcher", "window switcher", "notifications", "notification center", "look picker", "osd", "lock", "greeter", "agent", "auth kit"]
+// The surfaces with options in the header (src/options/), by toggle name and the group's data-surface-options.
+const SURFACE_OPTIONS = [
+  ["greeter", "greeter"],
+  ["lock", "lock"],
+  ["notifications", "notifications"],
+  ["auth kit", "authkit"],
+  ["look picker", "picker"],
+]
 
 // axe findings the gate does not hold the lab to, by rule and the element
 // they sit in. Each is a color the lab shows on purpose, not lab chrome.
@@ -120,6 +133,41 @@ async function tab(page, name) {
   await page.mouse.move(1, 1)
 }
 
+/** Open every card on the editor tab shown (src/editor/reference/Disclosure.vue). */
+async function expandAll(page) {
+  const closed = page.locator("aside [role='tabpanel'] [data-disclosure][aria-expanded='false']")
+  for (let n = await closed.count(); n > 0; n = await closed.count()) await closed.first().click()
+  await page.waitForTimeout(200)
+}
+
+/** Press a button and wait for a status line to say it finished (its text matching `done`). */
+async function pressAndWait(page, button, status, done) {
+  await page.getByRole("button", { name: button, exact: true }).click()
+  await page.waitForFunction(
+    ({ status, done }) => new RegExp(done).test(document.querySelector(`[role='status'][aria-label='${status}']`)?.textContent ?? ""),
+    { status, done: done.source },
+    { timeout: 60_000 },
+  )
+  await page.mouse.move(1, 1)
+}
+
+/**
+ * The tabs whose content shows only after a step: every Reference card
+ * opened and its read-outs drawn (preview, critique, ID map), and a scene
+ * loaded and checked in the Scene tab, so axe and the keyboard see them.
+ */
+async function fill(page, t) {
+  if (t === "Reference") {
+    await expandAll(page)
+    await pressAndWait(page, "Draw preview", "Preview result", /^(Drew|Not drawn)/)
+    await pressAndWait(page, "Run critique", "Critique result", /^(Slot|Not run)/)
+    await pressAndWait(page, "Draw ID map", "ID map result", /^(Drew|Not drawn)/)
+  } else if (t === "Scene") {
+    await pressAndWait(page, "Load scene", "Scene result", /^(Loaded|Not loaded)/)
+    await pressAndWait(page, "Validate scene", "Scene result", /^(Valid|Refused|Not checked)/)
+  }
+}
+
 async function surface(page, name, on) {
   const toggle = page.getByRole("button", { name: `Surface ${name}`, exact: true })
   if ((await toggle.getAttribute("aria-pressed")) !== String(on)) await toggle.click()
@@ -133,6 +181,11 @@ async function reveal(page, steps) {
   for (const s of steps ?? []) {
     if ("tab" in s) await tab(page, s.tab)
     else if ("surface" in s) await surface(page, s.surface, true)
+    else if ("expand" in s) {
+      const b = page.getByRole("button", { name: s.expand, exact: true })
+      if ((await b.getAttribute("aria-expanded")) === "false") await b.click()
+      await page.waitForTimeout(100)
+    }
     else {
       const r = await page.evaluate(({ fn, a }) => window.lab[fn](...a), { fn: s.lab, a: s.args ?? [] })
       if (r && r.ok === false) throw new Error(`lab.${s.lab}: ${r.error ?? JSON.stringify(r.errors)}`)
@@ -146,6 +199,7 @@ async function toolUi(page, url, manifest) {
   const partial = []
   const pending = []
   let checked = 0
+  let more = 0
   let dirty = true
   for (const [tool, entry] of Object.entries(manifest.TOOL_UI)) {
     if (manifest.pending(entry)) {
@@ -162,36 +216,54 @@ async function toolUi(page, url, manifest) {
     dirty = (entry.open ?? []).some((s) => !("tab" in s))
     try {
       await reveal(page, entry.open)
-      const all = page.getByRole(control.role, { name: control.name, exact: true })
-      await all.first().waitFor({ state: "attached", timeout: 3_000 }).catch(() => {})
-      const el = (await all.count()) ? all.first() : null
-      const state = el
-        ? await el.evaluate((node) => {
-            const r = node.getBoundingClientRect()
-            const cs = getComputedStyle(node)
-            return {
-              visible: r.width > 0 && r.height > 0 && cs.visibility !== "hidden" && !node.closest("[inert], [aria-hidden='true']"),
-              disabled: node.matches(":disabled, [aria-disabled='true']"),
-              tabbable: node.tabIndex >= 0,
-              focused: document.activeElement === node,
-              text: (node.textContent ?? "").trim().length,
-            }
-          })
-        : null
-      const what = `${control.role} "${control.name}"`
-      if (!state) failures.push(`${tool}: no ${what}`)
-      else if (!state.visible) failures.push(`${tool}: ${what} is not visible`)
-      else if (entry.ui && state.disabled) failures.push(`${tool}: ${what} is disabled`)
-      else if (entry.ui && !state.tabbable && !state.focused) failures.push(`${tool}: ${what} is not in the tab order`)
-      else if (entry.panel && !state.text) failures.push(`${tool}: ${what} is empty`)
-      else checked++
+      const ok = await checkControl(page, tool, control, !!entry.ui, failures)
+      for (const m of entry.ui ? (entry.more ?? []) : []) {
+        await reveal(page, m.open)
+        if (m.open?.some((st) => !("tab" in st))) dirty = true
+        if (await checkControl(page, tool, m.ui, true, failures)) more++
+      }
+      if (ok) checked++
       if (entry.partial) partial.push(`${tool}: ${entry.partial}`)
     } catch (e) {
       failures.push(`${tool}: ${e.message}`)
       dirty = true
     }
   }
-  return { check: "tool-ui", ok: failures.length === 0, tools: Object.keys(manifest.TOOL_UI).length, checked, missing: pending.length, pending, partial, failures }
+  return { check: "tool-ui", ok: failures.length === 0, tools: Object.keys(manifest.TOOL_UI).length, checked, more, missing: pending.length, pending, partial, failures }
+}
+
+/** One control: there, visible, and (a `ui` control) enabled and in the tab order; a panel not empty. Records a failure and returns false otherwise. */
+async function checkControl(page, tool, control, isUi, failures) {
+  const all = page.getByRole(control.role, { name: control.name, exact: true })
+  await all.first().waitFor({ state: "attached", timeout: 3_000 }).catch(() => {})
+  const n = await all.count()
+  const el = n ? all.first() : null
+  const state = el
+    ? await el.evaluate((node) => {
+        const r = node.getBoundingClientRect()
+        const cs = getComputedStyle(node)
+        return {
+          visible: r.width > 0 && r.height > 0 && cs.visibility !== "hidden" && !node.closest("[inert], [aria-hidden='true']"),
+          disabled: node.matches(":disabled, [aria-disabled='true']"),
+          // A roving group's member (a radio, a tab) is reached through the one member in the tab order.
+          tabbable:
+            node.tabIndex >= 0 ||
+            (["radio", "tab", "option"].includes(node.getAttribute("role") ?? "") &&
+              [...(node.closest("[role='radiogroup'], [role='tablist'], [role='listbox']") ?? node.parentElement).querySelectorAll(`[role='${node.getAttribute("role")}']`)].some((m) => m.tabIndex >= 0)),
+          focused: document.activeElement === node,
+          text: (node.textContent ?? "").trim().length,
+        }
+      })
+    : null
+  const what = `${control.role} "${control.name}"`
+  const before = failures.length
+  if (!state) failures.push(`${tool}: no ${what}`)
+  else if (n > 1) failures.push(`${tool}: ${n} controls are named ${what}`)
+  else if (!state.visible) failures.push(`${tool}: ${what} is not visible`)
+  else if (isUi && state.disabled) failures.push(`${tool}: ${what} is disabled`)
+  else if (isUi && !state.tabbable && !state.focused) failures.push(`${tool}: ${what} is not in the tab order`)
+  else if (!isUi && !state.text) failures.push(`${tool}: ${what} is empty`)
+  return failures.length === before
 }
 
 // 2. axe ----------------------------------------------------------------
@@ -248,6 +320,7 @@ async function axePass(page, url) {
   runs.push(await measure(await axe(page, "page")))
   for (const t of TABS) {
     await tab(page, t)
+    await fill(page, t)
     runs.push(await measure(await axe(page, `tab ${t}`, "aside")))
   }
   for (const s of SURFACES) {
@@ -573,9 +646,10 @@ async function launcherKeys(page) {
 async function selectMenus(page) {
   const failures = []
   let checked = 0
-  for (const t of [null, ...TABS]) {
-    if (t) await tab(page, t)
-    const root = t ? "aside [role='tabpanel']" : "main header.top"
+  for (const t of [null, ...TABS, ...SURFACE_OPTIONS.map(([name, key]) => ({ name, key }))]) {
+    if (typeof t === "string") await tab(page, t)
+    else if (t) await surface(page, t.name, true)
+    const root = typeof t === "string" ? "aside [role='tabpanel']" : t ? `[data-surface-options='${t.key}']` : "main header.top"
     const n = await page.locator(`${root} [role='combobox'][aria-haspopup='listbox'], ${root} button[aria-haspopup='listbox']`).count()
     for (let i = 0; i < n; i++) {
       const trigger = page.locator(`${root} [role='combobox'][aria-haspopup='listbox'], ${root} button[aria-haspopup='listbox']`).nth(i)
@@ -599,6 +673,7 @@ async function selectMenus(page) {
       else if (!opened.highlighted && !moved) failures.push(`${name}: no item is highlighted from the keyboard`)
       else if (!back) failures.push(`${name}: Escape does not return focus to the trigger`)
     }
+    if (t && typeof t !== "string") await surface(page, t.name, false)
   }
   return { at: "select menus", controls: checked, reached: checked - failures.length, unreached: failures, noIndicator: [] }
 }
@@ -611,19 +686,29 @@ async function keyboardPass(page, url) {
   // settled state. A field's help tooltip opens on focus-within and can
   // lie over the next control: hidden, since it is no focus ring either.
   await page.addStyleTag({ content: "::selection { background: transparent !important; color: inherit !important; } *, *::before, *::after { transition: none !important; } .l-help { display: none !important; }" })
-  for (const t of TABS) {
-    await tab(page, t)
-    panels.push(await walk(page, `tab ${t}`, "aside [role='tabpanel']", () => page.getByRole("tab", { name: t, exact: true }).focus()))
-  }
-  panels.push(await walk(page, "top capsules", "main header.top", () => page.evaluate(() => document.activeElement?.blur())))
-  // The desktop's own controls: the bar, and each surface with something
-  // to press, walked from the last control before it in document order.
+  // A region walked from the last control before it in document order.
   const before = (root) =>
     page.evaluate((root) => {
       const r = document.querySelector(root)
       const all = [...document.querySelectorAll("button, input, textarea, [tabindex]:not([tabindex='-1'])")]
       all.filter((el) => r && r.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING && !r.contains(el)).pop()?.focus()
     }, root)
+  for (const t of TABS) {
+    await tab(page, t)
+    await fill(page, t)
+    panels.push(await walk(page, `tab ${t}`, "aside [role='tabpanel']", () => page.getByRole("tab", { name: t, exact: true }).focus()))
+  }
+  panels.push(await walk(page, "top capsules", "main header.top", () => page.evaluate(() => document.activeElement?.blur())))
+  // Each surface's options, walked from the control before them (the look
+  // picker's too: Tab in the header moves focus while it holds the other keys).
+  for (const [name, key] of SURFACE_OPTIONS) {
+    const root = `[data-surface-options='${key}']`
+    await surface(page, name, true)
+    panels.push(await walk(page, `${name} options`, root, () => before(root)))
+    await surface(page, name, false)
+  }
+  // The desktop's own controls: the bar, and each surface with something
+  // to press, walked from the last control before it in document order.
   panels.push(await walk(page, "bar", "[data-side='a'] [data-surface='bar']", () => before("[data-side='a'] [data-surface='bar']")))
   for (const [name, root] of KEYBOARD_SURFACES) {
     await surface(page, name, true)

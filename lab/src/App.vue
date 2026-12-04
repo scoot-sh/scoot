@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // The lab's frame: the virtual desktop (or two, side by side) on a neutral
 // canvas, frosted capsules floating over it for the look, output, fidelity
-// and compare, a capsule of surface toggles below, and the editor sheet on
-// the right.
+// and compare, a capsule of surface toggles, the options of the surfaces
+// that are on (options/), and the editor sheet on the right.
 import { computed, onBeforeUnmount, onMounted, ref } from "vue"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/vue/select"
 import { Switch, SwitchThumb } from "@ui-sdk/vue/switch"
@@ -14,7 +14,8 @@ import { useSceneKeys, KEYMAP } from "./keyboard"
 import Desktop from "./scene/Desktop.vue"
 import EditorPanel from "./editor/EditorPanel.vue"
 import PhotoPicker from "./photo/PhotoPicker.vue"
-import { GREET_SCENARIOS, GREET_VARIANT_TITLES, GREET_VARIANTS, type GreetScenario, type GreetVariant } from "./greet"
+import SurfaceOptions from "./options/SurfaceOptions.vue"
+import { lab } from "./agent"
 
 useSceneKeys()
 const editorOpen = ref(true)
@@ -51,10 +52,6 @@ const popupKind = computed({
     state.surfaces.popup = true
   },
 })
-// The greeter's direction and conversation state (src/greet.ts), shown while the greeter is on.
-const greetVariant = computed({ get: () => state.greet.variant, set: (v: string | null) => v && (state.greet.variant = v as GreetVariant) })
-const greetScenario = computed({ get: () => state.greet.scenario, set: (v: string | null) => v && (state.greet.scenario = v as GreetScenario) })
-const greetList = computed({ get: () => state.greet.users === "list", set: (v: boolean) => (state.greet.users = v ? "list" : "typed") })
 const SURFACE_LABEL: Record<SurfaceKey, string> = {
   wallpaper: "Wallpaper",
   windows: "Windows",
@@ -97,7 +94,7 @@ const basePresetTitle = computed(() => PRESETS.find((x) => x.name === state.base
 <template>
   <div class="app" :class="{ wide: !editorOpen }">
     <main class="canvas">
-      <header class="top">
+      <header class="top" data-lab-chrome>
         <div class="l-capsule brand"><span class="mark" />scoot <span class="faint">design lab</span></div>
         <div class="l-capsule">
           <Select v-model="lookName">
@@ -175,29 +172,9 @@ const basePresetTitle = computed(() => PRESETS.find((x) => x.name === state.base
               <SelectItem v-for="k in ['volume', 'network', 'power', 'looks', 'tray', 'tooltip']" :key="k" :value="k" class="l-menu-item">{{ k }}</SelectItem>
             </SelectContent>
           </Select>
-          <template v-if="state.surfaces.greeter">
-            <Select v-model="greetVariant">
-              <SelectTrigger aria-label="Greeter direction" class="l-chip">
-                <SelectValue /><span class="l-chev">▾</span>
-              </SelectTrigger>
-              <SelectContent class="l-menu">
-                <SelectItem v-for="v in GREET_VARIANTS" :key="v" :value="v" class="l-menu-item">{{ GREET_VARIANT_TITLES[v] }}</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select v-model="greetScenario">
-              <SelectTrigger aria-label="Greeter scenario" class="l-chip">
-                <SelectValue /><span class="l-chev">▾</span>
-              </SelectTrigger>
-              <SelectContent class="l-menu">
-                <SelectItem v-for="k in GREET_SCENARIOS" :key="k" :value="k" class="l-menu-item">{{ k }}</SelectItem>
-              </SelectContent>
-            </Select>
-            <Toggle v-model:pressed="greetList" aria-label="Greeter users" class="l-chip">Users</Toggle>
-            <Toggle v-model:pressed="state.greet.caps" aria-label="Greeter Caps Lock" class="l-chip">Caps</Toggle>
-            <Toggle v-model:pressed="state.greet.sessionOpen" aria-label="Greeter sessions" class="l-chip">Sessions</Toggle>
-          </template>
         </div>
         <PhotoPicker />
+        <SurfaceOptions />
       </header>
 
       <section ref="stagesEl" class="stages" :class="{ split: comparing && !stacked, stack: comparing && stacked }">
@@ -215,6 +192,11 @@ const basePresetTitle = computed(() => PRESETS.find((x) => x.name === state.base
       </div>
       <footer class="bottom">
         <div class="keys">
+          <!-- lab_scene's focus-left and focus-right, the keys' first line as buttons. -->
+          <span class="focus-btns">
+            <button type="button" class="key-btn" @click="lab.scene('focus-left')"><span aria-hidden="true">←</span> Focus left</button>
+            <button type="button" class="key-btn" @click="lab.scene('focus-right')">Focus right <span aria-hidden="true">→</span></button>
+          </span>
           <span v-for="[k, what] in KEYMAP.slice(0, 7)" :key="k"><kbd>{{ k }}</kbd> {{ what }}</span>
           <span class="keys-note">⌘ is Super (Alt in the lab)</span>
         </div>
@@ -387,6 +369,29 @@ const basePresetTitle = computed(() => PRESETS.find((x) => x.name === state.base
   gap: 16px;
   color: var(--lab-faint);
   font-size: 12.5px;
+}
+.focus-btns {
+  display: inline-flex;
+  gap: 6px;
+}
+/* The size of a key hint (kbd below), so the footer keeps its height. */
+.key-btn {
+  all: unset;
+  font: 500 11.5px/1 var(--lab-font);
+  color: var(--lab-dim);
+  background: var(--lab-2);
+  padding: 4px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.key-btn:hover {
+  color: var(--lab-text);
+  background: var(--lab-3);
+}
+.key-btn:focus-visible {
+  color: var(--lab-text);
+  outline: 2px solid var(--lab-accent);
+  outline-offset: 1px;
 }
 kbd {
   font: 500 11.5px/1 var(--lab-mono);

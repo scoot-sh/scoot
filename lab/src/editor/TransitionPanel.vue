@@ -1,14 +1,19 @@
 <script setup lang="ts">
 // Wallpaper transitions as scootbg draws them: pick a kind (or the look's
 // own) and the look to go to, then play it or scrub its eased progress.
+// The options are lab.transition's: each left empty is the incoming
+// look's own (or scootbg's default).
 import { computed, ref } from "vue"
+import { Input } from "@ui-sdk/vue/input"
 import { Slider, SliderControl, SliderIndicator, SliderThumb, SliderTrack } from "@ui-sdk/vue/slider"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/vue/select"
 import { lab } from "../agent"
 import { state } from "../state"
 import { PRESETS } from "../tokens/presets"
 import { KINDS, type Kind } from "../transition/field"
-import { tx } from "../transition/player"
+import { tx, type TransitionOpts } from "../transition/player"
+import { PHOTO_SET } from "../photo/photo"
+import NumField from "./NumField.vue"
 import Section from "./Section.vue"
 
 /** null: the incoming look's own transition, as `look apply` runs it. */
@@ -16,12 +21,40 @@ const kind = ref<Kind | null>(null)
 const target = ref<string>(PRESETS.find((p) => p.look.polarity !== state.look.polarity)?.name ?? PRESETS[0]?.name ?? "")
 const scrub = ref(0.5)
 const error = ref("")
+const durationMs = ref<number | null>(null)
+const feather = ref<number | null>(null)
+const originX = ref<number | null>(null)
+const originY = ref<number | null>(null)
+const angle = ref<number | null>(null)
+/** OWN: the look's own glow; NONE: no glow; COLOR: glowHex. */
+const OWN = "@own"
+const NONE = "@none"
+const COLOR = "@color"
+const glowMode = ref(OWN)
+const glowHex = ref("#ffb36b")
+const photo = ref(OWN)
+/** The options as lab.transition takes them: only what is set. */
+function options(): Omit<TransitionOpts, "from" | "to"> {
+  return {
+    ...(kind.value ? { kind: kind.value } : {}),
+    ...(durationMs.value !== null ? { durationMs: durationMs.value } : {}),
+    ...(feather.value !== null ? { feather: feather.value } : {}),
+    ...(originX.value !== null && originY.value !== null ? { origin: { x: originX.value, y: originY.value } } : {}),
+    ...(angle.value !== null ? { angle: angle.value } : {}),
+    ...(glowMode.value === NONE ? { glow: null } : glowMode.value === COLOR ? { glow: glowHex.value } : {}),
+    ...(photo.value !== OWN ? { photo: photo.value } : {}),
+  }
+}
 const shown = computed(() => Math.round((tx.active ? tx.t : scrub.value) * 100) / 100)
 
 async function run(play: boolean) {
   const from = state.basePreset
   const to = target.value === from ? (PRESETS.find((p) => p.name !== from)?.name ?? from) : target.value
-  const r = await lab.transition({ ...(kind.value ? { kind: kind.value } : {}), from, to, ...(play ? { play: true } : { t: scrub.value }) })
+  if ((originX.value === null) !== (originY.value === null)) {
+    error.value = "origin needs both x and y (or neither, for the look's own)"
+    return
+  }
+  const r = await lab.transition({ ...options(), from, to, ...(play ? { play: true } : { t: scrub.value }) })
   error.value = "error" in r ? String(r.error) : ""
   // Scrubbing goes back and forth between the same two looks.
   if (r.ok && !play) target.value = from
@@ -61,6 +94,44 @@ function onScrub(v: number) {
             </SliderTrack>
           </SliderControl>
         </Slider>
+      </div>
+    </Section>
+    <Section title="Transition options" note="Each left empty is the incoming look's own, or scootbg's default. Feather sets wipe and grow's soft edge; origin is where grow and bloom open (output px, both or neither); angle turns wipe and curtain.">
+      <NumField v-model="durationMs" label="duration (ms)" name="Transition duration" :min="50" :max="10000" :step="50" placeholder="auto" />
+      <NumField v-model="feather" label="feather (px)" name="Transition feather" :min="0" :max="8192" placeholder="auto" />
+      <NumField v-model="originX" label="origin x (px)" name="Transition origin x" :min="-100000" :max="100000" placeholder="auto" />
+      <NumField v-model="originY" label="origin y (px)" name="Transition origin y" :min="-100000" :max="100000" placeholder="auto" />
+      <NumField v-model="angle" label="angle (°)" name="Transition angle" :min="-360" :max="360" placeholder="auto" />
+      <div class="l-field">
+        <label class="l-label">glow</label>
+        <Select v-model="glowMode">
+          <SelectTrigger aria-label="Transition glow" class="l-input l-select">
+            <SelectValue />
+            <span class="l-chev">▾</span>
+          </SelectTrigger>
+          <SelectContent class="l-menu">
+            <SelectItem :value="OWN" class="l-menu-item">the look's own</SelectItem>
+            <SelectItem :value="NONE" class="l-menu-item">none</SelectItem>
+            <SelectItem :value="COLOR" class="l-menu-item">a color</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      <div v-if="glowMode === COLOR" class="l-field">
+        <label class="l-label">glow color</label>
+        <Input class="l-input l-mono" aria-label="Transition glow color" :value="glowHex" spellcheck="false" @value-change="(v: string) => (glowHex = v.startsWith('#') ? v : `#${v}`)" />
+      </div>
+      <div class="l-field wide">
+        <label class="l-label">incoming picture</label>
+        <Select v-model="photo">
+          <SelectTrigger aria-label="Transition photo" class="l-input l-select">
+            <SelectValue />
+            <span class="l-chev">▾</span>
+          </SelectTrigger>
+          <SelectContent class="l-menu">
+            <SelectItem :value="OWN" class="l-menu-item">the look's own wallpaper</SelectItem>
+            <SelectItem v-for="p in PHOTO_SET" :key="p.id" :value="p.id" class="l-menu-item">photo: {{ p.what }}</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
     </Section>
     <div class="actions">
