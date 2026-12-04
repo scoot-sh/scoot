@@ -11,6 +11,7 @@ interface Shown {
 }
 const slot = moduleRef<ModuleSlot>("a")
 const layout = moduleRef<"empty" | "one-window" | "two-columns">("one-window")
+const width = moduleRef<number | null>(null)
 const shown = moduleRef<Shown | null>(null)
 const note = moduleRef("")
 const busy = moduleRef(false)
@@ -22,6 +23,8 @@ const busy = moduleRef(false)
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/vue/segmented-control"
 import { lab } from "../../agent"
 import { state } from "../../state"
+import { PREVIEW } from "../../critique/picture"
+import NumField from "../NumField.vue"
 import SlotChoice from "./SlotChoice.vue"
 
 const LAYOUTS = [
@@ -37,7 +40,7 @@ async function draw() {
   const at = slot.value
   const lay = layout.value
   try {
-    const r = await lab.preview({ slot: at, layout: lay })
+    const r = await lab.preview({ slot: at, layout: lay, ...(width.value === null ? {} : { width: width.value }) })
     if (!r.ok) {
       note.value = `Not drawn: ${r.error}`
       return
@@ -65,7 +68,8 @@ async function draw() {
       <SegmentedControlItem v-for="l in LAYOUTS" :key="l.value" :value="l.value" class="l-chip">{{ l.label }}</SegmentedControlItem>
     </SegmentedControl>
   </div>
-  <div class="l-ref-row">
+  <div class="l-ref-row end">
+    <NumField v-model="width" label="width (px)" name="Preview width (px)" :min="PREVIEW.min" :max="PREVIEW.max" :step="40" :placeholder="String(PREVIEW.width)" />
     <button type="button" class="l-chip l-primary" @click="draw">Draw preview</button>
   </div>
   <p class="l-ref-p l-status" role="status" aria-label="Preview result">{{ note }}</p>
@@ -80,6 +84,9 @@ async function draw() {
 </template>
 
 <style scoped>
+.end {
+  align-items: flex-end;
+}
 .fig {
   margin: 0;
   display: grid;

@@ -8,7 +8,7 @@ import { Input } from "@ui-sdk/vue/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/vue/select"
 import { Slider, SliderControl, SliderIndicator, SliderThumb, SliderTrack } from "@ui-sdk/vue/slider"
 import { lab } from "../agent"
-import { state } from "../state"
+import { isModified, state } from "../state"
 import { contrastRatio } from "../tokens/color"
 import { scootPairs, formatRatio } from "../tokens/contrast"
 import { derivePalette, resolveLook } from "../tokens/resolve"
@@ -59,13 +59,34 @@ const newFrom = ref<string>(AUTO)
 const newNote = ref("")
 async function createLook() {
   if (busy.value) return
+  const name = newName.value.trim()
   const from = newFrom.value === AUTO ? {} : { from: newFrom.value === CLEAN ? null : newFrom.value }
-  const r = await lab.generateLook({ seeds: { base: base.value, accent: accent.value, contrast: contrast.value }, name: newName.value.trim(), ...from })
+  // What the new look replaces: slot A starts from the shipped look, so the
+  // edits kept for that look (a draft, or slot A's own) go. When those were
+  // a look of the same name, the new look replaced it.
+  const sameName = state.look.name === name ? state.basePreset : null
+  const edited = new Set(Object.keys(state.drafts))
+  if (isModified()) edited.add(state.basePreset)
+  const r = await lab.generateLook({ seeds: { base: base.value, accent: accent.value, contrast: contrast.value }, name, ...from })
   if (!r.ok) {
     newNote.value = `Not created: ${r.error}${"errors" in r && r.errors?.length ? `: ${r.errors.join("; ")}` : ""}`
     return
   }
-  newNote.value = `Created ${r.name} in slot A, ${r.from ? `from ${r.from}` : "from a clean start"}. ${r.note}.`
+  const lost = [...edited].filter((n) => !state.drafts[n])
+  const replaced = sameName !== null && lost.includes(sameName)
+  newNote.value = createdNote(r.name, r.from, replaced, replaced ? lost.filter((n) => n !== sameName) : lost)
+}
+
+/** The New look status in the editor's words (the tool's note names its own options). */
+function createdNote(name: string, from: string | null, replaced: boolean, lost: string[]): string {
+  const start = from
+    ? `It keeps ${from}'s fonts, shape, gap effects and desktop config; choose a clean start for scoot's defaults.`
+    : "A clean start: scoot's default fonts and shape, no gap effects and the default desktop."
+  const out = [`Created ${name} in slot A.`, start]
+  if (replaced) out.push(`It replaced the look named ${name} that slot A held.`)
+  if (lost.length) out.push(`Your edits to ${lost.join(", ")} were dropped.`)
+  out.push("Set its title and description in Look → About, and its wallpaper in the Scene tab.")
+  return out.join(" ")
 }
 </script>
 

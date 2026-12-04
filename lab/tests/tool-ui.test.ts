@@ -79,7 +79,7 @@ describe("tool-ui manifest", () => {
 
   it("leaves partial only to what slot B cannot edit yet", () => {
     const partial = Object.entries(TOOL_UI).flatMap(([name, entry]) => ("partial" in entry && entry.partial ? [name] : []))
-    expect(partial).toEqual(["lab_export_look", "lab_import_look", "lab_set_tokens"])
+    expect(partial).toEqual(["lab_import_look", "lab_set_tokens"])
   })
 
   it("counts a reference without its panel as pending", () => {

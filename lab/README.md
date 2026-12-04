@@ -154,12 +154,15 @@ pin in `nix/design-lab.nix`.
   desktop config around a look (gap, bar geometry, animation), which is user
   config and never exported in look.toml; a three-seed generator (base,
   accent, contrast in OKLCH), which also makes a **New look** under its own
-  name from a look or a clean start; a wallpaper generator (the Generate tab, see
+  name from a look or a clean start (set its title and description in
+  Look → About and its wallpaper in the Scene tab afterwards); a wallpaper generator (the Generate tab, see
   [Generating a wallpaper](#generating-a-wallpaper)), exporting the
-  wallpaper 1920, 2560 or 3840 px wide; a scene JSON editor (the **Scene**
+  wallpaper 1920, 2560 or 3840 px wide (a width is refused when the scene
+  costs too much to draw at that size: both default looks refuse 3840); a
+  scene JSON editor (the **Scene**
   tab: load a look's or the library's scene, edit it, **Validate**, or
   **Apply to A** or **B**; errors, warnings and where the subjects landed show
-  below it); WCAG and APCA contrast per pair, with scoot's
+  below it; **Map this scene** draws its ID map without applying it); WCAG and APCA contrast per pair, with scoot's
   refusing pairs marked; look.toml import and export, and a shipped look
   loaded as its file has it (the File tab's **Load shipped file**, which drops
   your edits to that look); A/B compare. The Gaps tab's transition player
@@ -168,10 +171,10 @@ pin in `nix/design-lab.nix`.
 - **Reference** (the last editor tab): the lab's read-only tools laid out
   for a person, one card each, with a **Copy JSON** of what the tool
   returns: Lab state (`lab.snapshot`), Preview (`lab.preview`, a layout
-  choice and the picture), Critique (`lab.critique` for slot A or B: issues,
+  and a width, and the picture), Critique (`lab.critique` for slot A or B: issues,
   contrast as drawn, gap effects, the bar band, subjects per layout and the
-  image metrics), Scene ID map (`lab.wallpaperIdMap`, the picture and a
-  table of its IDs), Tokens and Scene catalog (each with a filter), Scene
+  image metrics), Scene ID map (`lab.wallpaperIdMap`, color or raw, a
+  width, the picture and a table of its IDs), Tokens and Scene catalog (each with a filter), Scene
   schema, Greeter (`lab.describeGreeter`) and Auth kit report.
 - **Surface options**: switching on the Greeter, Lock, Notifications,
   Auth kit or Look picker surface adds its options to a row under the
@@ -181,7 +184,8 @@ pin in `nix/design-lab.nix`.
   the deck held fanned out and the card the pointer rests on; the auth
   kit's view and every state it drives; the picker's focused look and the
   wallpaper it wears. A refused value is announced and the field goes back.
-  The footer's **Focus left** and **Focus right** move the column focus.
+  The Apps tab's **Windows** card has **Focus left** and **Focus right**
+  (`lab.scene`), and a status naming the focused window.
   Switching looks keeps your edits to each one (the look menu shows
   "edited"); Revert drops them. A field takes each valid value as you
   type; when the value you leave it with is refused, the reason shows
@@ -193,8 +197,9 @@ pin in `nix/design-lab.nix`.
   (scootlock's mock; set its state with `lab.setLock`),
   Alt+Shift+p look picker (left/right or Ctrl+h/l change look,
   up/down, Ctrl+j/k or Tab/Shift+Tab change its wallpaper, typing filters,
-  Enter keeps, Esc clears the filter and then reverts; Tab in the header
-  or the editor still moves focus, and a surface's options keep every key). Esc backs
+  Enter keeps, Esc clears the filter and then reverts. In the header, the
+  editor and the key hints, Tab still moves focus and Enter and Space press
+  the focused control; a surface's options keep every key). Esc backs
   out of the greeter first (its power confirm, its session popup, then the
   greeter), else closes the launcher, popup or lock.
 
@@ -474,8 +479,10 @@ What the keyboard pass leaves out, and why:
   and ArrowDown in the field step it), and so is a palette swatch's color
   picker (the hex field beside it sets the same value). The sixteen
   terminal-color pickers are checked.
-- The look picker holds the keys while it is open (Tab moves its
-  wallpaper, as in scoot), so its listbox is checked by check 1 only. The
+- The look picker holds the keys while it is open (on the desktop, Tab
+  moves its wallpaper, as in scoot), so its listbox is checked by check 1
+  only. Tab, Enter and Space in the lab's header, editor and key hints
+  stay theirs. The
   launcher holds them too; its check is the one above, not a focus walk.
 - The auth kit's sheet draws each component in fixed states (fields drawn
   focused, buttons forced to hover or pressed). Only its live focus chain

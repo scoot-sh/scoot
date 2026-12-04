@@ -59,12 +59,20 @@ const targetEl = (e: KeyboardEvent): Element | null => {
  */
 const ownKeys = (e: KeyboardEvent) => !!targetEl(e)?.closest("[data-own-keys]")
 
-/** Tab in the lab's header or editor (`data-lab-chrome`) moves focus, even while the look picker holds the other keys, so a keyboard reaches the chrome. */
-const chromeTab = (e: KeyboardEvent) => e.key === "Tab" && !!targetEl(e)?.closest("[data-lab-chrome]")
+/**
+ * Tab, Enter and Space on the lab's own chrome (`data-lab-chrome`: the
+ * header, the editor and the key hints) do what they do on any page, even
+ * while the look picker holds the other keys: Tab moves focus, and Enter
+ * and Space press the focused control. The picker's arrows still work from
+ * there (a toggle just pressed keeps focus), and on the desktop every key
+ * stays the picker's.
+ */
+const CHROME_KEYS = new Set(["Tab", "Enter", " "])
+const chromeKey = (e: KeyboardEvent) => CHROME_KEYS.has(e.key) && !!targetEl(e)?.closest("[data-lab-chrome]")
 
 export function handleKey(e: KeyboardEvent): boolean {
   if (ownKeys(e)) return false
-  if (!inField(e) && !chromeTab(e) && pickerKey(e)) return true
+  if (!inField(e) && !chromeKey(e) && pickerKey(e)) return true
   if (e.key === "Escape" && e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
     state.surfaces.lock = !state.surfaces.lock
     return true

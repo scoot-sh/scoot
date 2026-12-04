@@ -4,9 +4,10 @@
 // another tab.
 import { ref as moduleRef } from "vue"
 import type { Slot as ModuleSlot } from "../edit"
+import type { IdMapShown } from "./reference/idmap"
 
 interface SceneResult {
-  kind: "validate" | "apply"
+  kind: "validate" | "apply" | "map"
   ok: boolean
   summary: string
   errors: string[]
@@ -19,6 +20,8 @@ const chosen = moduleRef("")
 const result = moduleRef<SceneResult | null>(null)
 const status = moduleRef("")
 const busy = moduleRef(false)
+/** The last ID map of the text (Map this scene). */
+const idMap = moduleRef<IdMapShown | null>(null)
 </script>
 
 <script setup lang="ts">
@@ -28,15 +31,18 @@ const busy = moduleRef(false)
 // (lab.composeWallpaper): the calls lab_preset_scene,
 // lab_validate_wallpaper and lab_compose_wallpaper make. The Reference
 // tab's Scene catalog and Scene schema list what a spec may hold.
-import { computed, useId } from "vue"
+import { computed, nextTick, ref, useId } from "vue"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/vue/select"
 import { lab } from "../agent"
 import { state } from "../state"
 import { LIMITS } from "../wallpaper/spec.ts"
 import { fmt, parseSceneJson } from "./reference/format"
+import { drawIdMap, idCount } from "./reference/idmap"
+import IdMapResult from "./reference/IdMapResult.vue"
 import Section from "./Section.vue"
 
 const id = useId()
+const area = ref<HTMLTextAreaElement | null>(null)
 const listed = lab.listScenes()
 const scenes = listed.ok ? listed.scenes : []
 const noGl = listed.ok && listed.webgl === false
@@ -50,6 +56,9 @@ function load() {
   }
   text.value = JSON.stringify(r.scene, null, 2)
   result.value = null
+  idMap.value = null
+  // A new text starts at its top left, not where the old one was scrolled to.
+  void nextTick(() => area.value?.scrollTo(0, 0))
   status.value = `Loaded ${r.name}'s scene (${r.origin === "look" ? "a look's own" : "the library's"}).`
 }
 
@@ -57,8 +66,9 @@ function load() {
 function parsed(kind: SceneResult["kind"]): { ok: true; value: unknown } | null {
   const p = parseSceneJson(text.value)
   if (p.ok) return p
+  idMap.value = null
   result.value = { kind, ok: false, summary: "Not JSON", errors: [p.error], warnings: [], subjects: [], stats: [] }
-  status.value = `Not ${kind === "validate" ? "checked" : "applied"}: the text is not JSON${p.line !== null ? ` (line ${p.line}, column ${p.column})` : ""}.`
+  status.value = `Not ${kind === "validate" ? "checked" : kind === "map" ? "mapped" : "applied"}: the text is not JSON${p.line !== null ? ` (line ${p.line}, column ${p.column})` : ""}.`
   return null
 }
 
@@ -70,6 +80,7 @@ const stat = (elements: number, raster: number): [string, string][] => [
 function validate() {
   const p = parsed("validate")
   if (!p) return
+  idMap.value = null
   const r = lab.validateWallpaper(p.value)
   if (r.ok) {
     const warnings = r.warnings ?? []
@@ -90,6 +101,7 @@ async function apply(slot: ModuleSlot) {
   // Slot B is the compare look: turn compare on with the current look, as the Seeds and Generate tabs do.
   if (slot === "b" && !state.compare) lab.compare(state.basePreset)
   busy.value = true
+  idMap.value = null
   status.value = `Drawing the scene into slot ${slot.toUpperCase()}…`
   try {
     const r = await lab.composeWallpaper(p.value, slot)
@@ -101,6 +113,32 @@ async function apply(slot: ModuleSlot) {
       result.value = { kind: "apply", ok: false, summary: "Not applied", errors, warnings: [], subjects: [], stats: [] }
       status.value = `Not applied: ${r.error}${r.errors?.length ? ` (${r.errors.length} error${r.errors.length > 1 ? "s" : ""})` : ""}.`
     }
+  } finally {
+    busy.value = false
+  }
+}
+/**
+ * lab_wallpaper_id_map for the text: the layers a style chain's `layers`
+ * scope can name and where their edges fall, without applying the scene.
+ * Slot A's look colors it; the map itself does not depend on the colors.
+ */
+async function mapScene() {
+  if (busy.value) return
+  const p = parsed("map")
+  if (!p) return
+  busy.value = true
+  status.value = "Drawing the scene's ID map…"
+  try {
+    const r = await drawIdMap({ slot: "a", view: "color", width: null, spec: p.value, what: "The scene being edited" })
+    if (!r.ok) {
+      idMap.value = null
+      result.value = { kind: "map", ok: false, summary: "Not mapped", errors: [r.error], warnings: [], subjects: [], stats: [] }
+      status.value = `Not mapped: ${r.error}`
+      return
+    }
+    idMap.value = r.shown
+    result.value = null
+    status.value = `Mapped the scene: ${idCount(r.shown)}.`
   } finally {
     busy.value = false
   }
@@ -135,6 +173,7 @@ const invalid = computed(() => !!result.value && !result.value.ok)
       <p :id="`${id}-help`" class="help">A scene spec: version 1, a seed, a composition and layers of catalog primitives colored by palette roles (Reference: Scene catalog).</p>
       <textarea
         :id="`${id}-json`"
+        ref="area"
         v-model="text"
         class="json"
         rows="18"
@@ -150,6 +189,7 @@ const invalid = computed(() => !!result.value && !result.value.ok)
         <button type="button" class="l-chip l-primary" aria-label="Validate scene" @click="validate">Validate</button>
         <button type="button" class="l-chip" @click="apply('a')">Apply to A</button>
         <button type="button" class="l-chip" @click="apply('b')">Apply to B</button>
+        <button type="button" class="l-chip" @click="mapScene">Map this scene</button>
       </div>
       <p class="help l-status" role="status" aria-label="Scene result">{{ status }}</p>
       <div :id="`${id}-errors`" class="out" :aria-busy="busy || undefined">
@@ -185,6 +225,7 @@ const invalid = computed(() => !!result.value && !result.value.ok)
         </table>
         <p v-else-if="result.kind === 'apply' && result.ok" class="l-ref-p">No focal subject in this scene.</p>
       </template>
+      <IdMapResult v-if="idMap" :shown="idMap" />
     </section>
   </div>
 </template>

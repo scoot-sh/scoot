@@ -15,7 +15,6 @@ import Desktop from "./scene/Desktop.vue"
 import EditorPanel from "./editor/EditorPanel.vue"
 import PhotoPicker from "./photo/PhotoPicker.vue"
 import SurfaceOptions from "./options/SurfaceOptions.vue"
-import { lab } from "./agent"
 
 useSceneKeys()
 const editorOpen = ref(true)
@@ -190,13 +189,8 @@ const basePresetTitle = computed(() => PRESETS.find((x) => x.name === state.base
         <span class="gl-title">Drawing {{ drawn.length }} gap effect{{ drawn.length > 1 ? "s" : "" }} scoot can't ship yet</span>
         <code v-for="id in drawn" :key="id">gap:{{ id }}</code>
       </div>
-      <footer class="bottom">
+      <footer class="bottom" data-lab-chrome>
         <div class="keys">
-          <!-- lab_scene's focus-left and focus-right, the keys' first line as buttons. -->
-          <span class="focus-btns">
-            <button type="button" class="key-btn" @click="lab.scene('focus-left')"><span aria-hidden="true">←</span> Focus left</button>
-            <button type="button" class="key-btn" @click="lab.scene('focus-right')">Focus right <span aria-hidden="true">→</span></button>
-          </span>
           <span v-for="[k, what] in KEYMAP.slice(0, 7)" :key="k"><kbd>{{ k }}</kbd> {{ what }}</span>
           <span class="keys-note">⌘ is Super (Alt in the lab)</span>
         </div>
@@ -369,29 +363,6 @@ const basePresetTitle = computed(() => PRESETS.find((x) => x.name === state.base
   gap: 16px;
   color: var(--lab-faint);
   font-size: 12.5px;
-}
-.focus-btns {
-  display: inline-flex;
-  gap: 6px;
-}
-/* The size of a key hint (kbd below), so the footer keeps its height. */
-.key-btn {
-  all: unset;
-  font: 500 11.5px/1 var(--lab-font);
-  color: var(--lab-dim);
-  background: var(--lab-2);
-  padding: 4px 8px;
-  border-radius: 7px;
-  cursor: pointer;
-}
-.key-btn:hover {
-  color: var(--lab-text);
-  background: var(--lab-3);
-}
-.key-btn:focus-visible {
-  color: var(--lab-text);
-  outline: 2px solid var(--lab-accent);
-  outline-offset: 1px;
 }
 kbd {
   font: 500 11.5px/1 var(--lab-mono);

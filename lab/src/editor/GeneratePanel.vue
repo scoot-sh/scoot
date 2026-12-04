@@ -420,7 +420,7 @@ const fmt = (n: number) => (Math.round(n * 10) / 10).toString()
     </section>
     <p class="l-status" :class="kept.startsWith('Not kept') ? 'bad' : 'good'" role="status" aria-label="Keep result">{{ kept }}</p>
 
-    <Section title="Export" note="The slot's look as it ships: the bundle (look.toml, look.nix, the scene JSON and the WebP) or the wallpaper alone, 1920 px wide as the look names it, or wider for a larger output.">
+    <Section title="Export" note="The slot's look as it ships: the bundle (look.toml, look.nix, the scene JSON and the WebP) or the wallpaper alone, 1920 px wide as the look names it, or wider for a larger output. A width is refused when the scene costs too much to draw at that size.">
       <div class="wide row">
         <SegmentedControl v-model="exportWidth" aria-label="Export width" class="seg">
           <SegmentedControlIndicator class="seg-ind" />

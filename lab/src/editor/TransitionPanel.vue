@@ -97,11 +97,11 @@ function onScrub(v: number) {
       </div>
     </Section>
     <Section title="Transition options" note="Each left empty is the incoming look's own, or scootbg's default. Feather sets wipe and grow's soft edge; origin is where grow and bloom open (output px, both or neither); angle turns wipe and curtain.">
-      <NumField v-model="durationMs" label="duration (ms)" name="Transition duration" :min="50" :max="10000" :step="50" placeholder="auto" />
-      <NumField v-model="feather" label="feather (px)" name="Transition feather" :min="0" :max="8192" placeholder="auto" />
-      <NumField v-model="originX" label="origin x (px)" name="Transition origin x" :min="-100000" :max="100000" placeholder="auto" />
-      <NumField v-model="originY" label="origin y (px)" name="Transition origin y" :min="-100000" :max="100000" placeholder="auto" />
-      <NumField v-model="angle" label="angle (°)" name="Transition angle" :min="-360" :max="360" placeholder="auto" />
+      <NumField v-model="durationMs" label="duration (ms)" name="Transition duration (ms)" :min="50" :max="10000" :step="50" placeholder="auto" />
+      <NumField v-model="feather" label="feather (px)" name="Transition feather (px)" :min="0" :max="8192" placeholder="auto" />
+      <NumField v-model="originX" label="origin x (px)" name="Transition origin x (px)" :min="-100000" :max="100000" placeholder="auto" />
+      <NumField v-model="originY" label="origin y (px)" name="Transition origin y (px)" :min="-100000" :max="100000" placeholder="auto" />
+      <NumField v-model="angle" label="angle (°)" name="Transition angle (°)" :min="-360" :max="360" placeholder="auto" />
       <div class="l-field">
         <label class="l-label">glow</label>
         <Select v-model="glowMode">

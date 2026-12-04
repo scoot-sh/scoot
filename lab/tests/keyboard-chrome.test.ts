@@ -1,6 +1,7 @@
 // The look picker holds the keys while it is open, except where the lab's
 // own chrome needs them (src/keyboard.ts): a surface's options take every
-// key, and Tab in the header or the editor moves focus.
+// key, and Tab, Enter and Space in the header, the editor or the key hints
+// move focus and press the focused control.
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { handleKey } from "../src/keyboard"
 import { openPicker, cancelPicker } from "../src/scene/picker/control"
@@ -31,6 +32,22 @@ describe("the look picker's keys and the lab's chrome", () => {
     expect(handleKey(key("Tab", target("[data-lab-chrome]")))).toBe(false)
     expect(handleKey(key("Tab", target("[data-lab-chrome]"), { shiftKey: true }))).toBe(false)
     expect(state.picker.wallpaper).toBe(before)
+  })
+
+  it("leaves Enter and Space in the chrome to press the focused control", () => {
+    const keep = state.surfaces.picker
+    const filter = state.picker.query
+    for (const k of ["Enter", " "]) expect(handleKey(key(k, target("[data-lab-chrome]"))), JSON.stringify(k)).toBe(false)
+    expect(state.surfaces.picker).toBe(keep)
+    expect(state.picker.query).toBe(filter)
+  })
+
+  it("keeps Enter and Space the picker's on the desktop", () => {
+    expect(handleKey(key(" ", null))).toBe(true)
+    expect(state.picker.query).toBe(" ")
+    expect(handleKey(key("Escape", null))).toBe(true)
+    expect(handleKey(key("Enter", null))).toBe(true)
+    expect(state.surfaces.picker).toBe(false)
   })
 
   it("still takes the other keys from the header (a toggle just pressed)", () => {

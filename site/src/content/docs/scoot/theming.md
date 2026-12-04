@@ -76,9 +76,11 @@ of the lab's output (1920x1080, or 1920x1200 at 1280x800), with nothing
 to install. To edit a scene by hand, paste it into the editor's **Scene**
 tab: **Validate** lists every error and warning, and **Apply to A** draws
 it. The **Generate** tab can also save the wallpaper alone 2560 or 3840
-pixels wide. To make a new wallpaper there without writing a scene, use
-the editor's **Generate** tab: pick a scene and a style, compare scored
-variants on the default desktop, keep one, and download the look's bundle.
+pixels wide. The lab refuses a size when the scene costs too much to draw
+at it, and says so; both default looks refuse 3840. To make a new
+wallpaper there without writing a scene, use the editor's **Generate**
+tab: pick a scene and a style, compare scored variants on the default
+desktop, keep one, and download the look's bundle.
 
 The 2560x1440 file a shipped look carries is baked from a checkout of the
 repository. That bake needs Node 22.18 or later and a Chromium with WebGL

@@ -62,13 +62,19 @@ export const TOOL_UI: Record<string, ToolUi> = {
   lab_list_looks: { ui: combobox("Look") },
   lab_apply_look: { ui: combobox("Look"), more: [{ ui: button("Load shipped file"), open: [{ tab: "File" }] }] },
   lab_revert_look: { ui: button("Revert look"), open: [{ lab: "setTokens", args: [{ "palette.accent": "#3a7bd5" }] }] },
-  lab_export_look: { ui: button("Download look.toml"), open: [{ tab: "File" }], partial: SLOT_B },
+  // Slot B: the Generate tab's bundle of the slot it works in (look.toml, look.nix and the scene in one zip).
+  lab_export_look: { ui: button("Download look.toml"), open: [{ tab: "File" }], more: [{ ui: { role: "radio", name: "Generate in slot B" }, open: [{ tab: "Generate" }] }, { ui: button("Download bundle (.zip) of slot A"), open: [{ tab: "Generate" }] }] },
   lab_import_look: { ui: button("Open file…"), open: [{ tab: "File" }], partial: SLOT_B },
   lab_set_tokens: { ui: { role: "textbox", name: "palette.accent" }, open: [{ tab: "Look" }], partial: SLOT_B },
   lab_describe_tokens: { reference: "every token path with its type, range, fallback and help; the palette roles' fallbacks; the bundled fonts", panel: region("Tokens"), open: reference("Tokens") },
   lab_look_from_image: { ui: button("Make a look from an image…"), open: [{ tab: "Look" }] },
   lab_generate_from_seeds: { ui: button("Apply to A"), open: [{ tab: "Seeds" }] },
-  lab_generate_look: { ui: button("Create look"), open: [{ tab: "Seeds" }], more: [{ ui: textbox("New look name") }, { ui: combobox("New look start") }] },
+  // title, description and wallpaperSpec are set after Create look: in Look → About and the Scene tab.
+  lab_generate_look: {
+    ui: button("Create look"),
+    open: [{ tab: "Seeds" }],
+    more: [{ ui: textbox("New look name") }, { ui: combobox("New look start") }, { ui: textbox("title"), open: [{ tab: "Look" }] }, { ui: textbox("description"), open: [{ tab: "Look" }] }, { ui: textbox("Scene JSON"), open: [{ tab: "Scene" }] }],
+  },
 
   lab_describe_catalog: { reference: "the scene catalog: primitives and their params, palette roles, anchors, limits, filters, styles, 3D props and the style chain", panel: region("Scene catalog"), open: reference("Scene catalog") },
   lab_wallpaper_schema: { reference: "the JSON Schema of a scene spec", panel: region("Scene schema"), open: reference("Scene schema") },
@@ -84,11 +90,15 @@ export const TOOL_UI: Record<string, ToolUi> = {
     open: [{ tab: "Generate" }],
     more: [{ ui: button("Generate download PNG") }, { ui: { role: "radio", name: "2560 px wide" } }, { ui: { role: "radio", name: "3840 px wide" } }],
   },
-  lab_wallpaper_id_map: { reference: "the scene's G-buffer: a PNG of its layer IDs and every ID's type, depth and coverage", panel: region("Scene ID map"), open: reference("Scene ID map") },
-  lab_preview: { ui: button("Draw preview"), open: reference("Preview"), more: [{ ui: { role: "radio", name: "Two columns" } }] },
+  lab_wallpaper_id_map: {
+    ui: button("Draw ID map"),
+    open: reference("Scene ID map"),
+    more: [{ ui: { role: "radio", name: "Raw" } }, { ui: textbox("ID map width (px)") }, { ui: button("Map this scene"), open: [{ tab: "Scene" }] }],
+  },
+  lab_preview: { ui: button("Draw preview"), open: reference("Preview"), more: [{ ui: { role: "radio", name: "Two columns" } }, { ui: textbox("Preview width (px)") }] },
   lab_critique: { reference: "the critique: validation, contrast as drawn, gap effects and cost, bar calm, subject visibility and image metrics", panel: region("Critique"), open: reference("Critique") },
 
-  lab_scene: { ui: button("Workspace 2"), more: [{ ui: button("Focus left") }, { ui: button("Focus right") }] },
+  lab_scene: { ui: button("Workspace 2"), more: [{ ui: button("Focus left"), open: [{ tab: "Apps" }] }, { ui: button("Focus right"), open: [{ tab: "Apps" }] }] },
   lab_toggle_surface: { ui: button("Surface launcher") },
   lab_set_fidelity: { ui: { role: "switch", name: "scoot-native only" } },
   lab_set_reduced_motion: { ui: { role: "switch", name: "Reduced motion" } },
@@ -96,7 +106,7 @@ export const TOOL_UI: Record<string, ToolUi> = {
   lab_transition: {
     ui: button("Play"),
     open: [{ tab: "Gaps" }],
-    more: ["duration", "feather", "origin x", "origin y", "angle"].map((n) => ({ ui: textbox(`Transition ${n}`) })).concat([{ ui: combobox("Transition glow") }, { ui: combobox("Transition photo") }]),
+    more: ["duration (ms)", "feather (px)", "origin x (px)", "origin y (px)", "angle (°)"].map((n) => ({ ui: textbox(`Transition ${n}`) })).concat([{ ui: combobox("Transition glow") }, { ui: combobox("Transition photo") }]),
   },
 
   lab_set_greeter: {
