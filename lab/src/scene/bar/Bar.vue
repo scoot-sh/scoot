@@ -377,7 +377,7 @@ defineExpose({ rgba })
             </template>
           </div>
           <!-- column minimap -->
-          <div v-else-if="m.kind === 'minimap'" :ref="(el) => setRef(m.id, el)" class="module minimap" :aria-label="m.label">
+          <div v-else-if="m.kind === 'minimap'" :ref="(el) => setRef(m.id, el)" class="module minimap" role="group" :aria-label="m.label">
             <svg class="mini" :width="mini.width" :height="mini.h" aria-label="Column minimap">
               <rect
                 v-for="r in mini.rects"
@@ -400,7 +400,7 @@ defineExpose({ rgba })
             <span class="tray-icon" style="background: linear-gradient(135deg, #ffb347, #e8671c)" />
           </button>
           <!-- the bell: an unread badge cut out of the bell's top right -->
-          <button v-else-if="m.kind === 'bell'" :ref="(el) => setRef(m.id, el)" type="button" class="module bell bound" :class="[m.cls, { open: state.surfaces.center }]" :aria-label="m.label" @click="onModule(m)">
+          <button v-else-if="m.kind === 'bell'" :ref="(el) => setRef(m.id, el)" type="button" class="module bell bound" :class="[m.cls, { open: state.surfaces.center }]" :aria-label="m.badge ? `${m.label} ${m.badge}` : m.label" @click="onModule(m)">
             <span class="bell-wrap" :style="{ width: iconSize + 'px', height: iconSize + 'px' }">
               <Icon :glyph="m.icon" :size="iconSize" :style="m.badge ? bellMask(m.badge) : undefined" />
               <span v-if="m.badge" class="badge" :class="{ urgent: m.badgeUrgent, quiet: m.cls === 'muted' }">{{ m.badge }}</span>
@@ -412,9 +412,10 @@ defineExpose({ rgba })
             v-else
             :ref="(el: unknown) => setRef(m.id, (el as { $el?: unknown })?.$el ?? el)"
             :type="m.binding ? 'button' : undefined"
+            :role="m.binding ? undefined : 'group'"
             class="module"
             :class="[m.cls, { bound: m.binding }]"
-            :aria-label="m.label"
+            :aria-label="m.text ? `${m.label} ${m.text}` : m.label"
             @click="onModule(m)"
           >
             <Icon v-if="m.icon" :glyph="m.icon" :size="iconSize" />
@@ -517,6 +518,14 @@ defineExpose({ rgba })
 }
 .module.bound:hover {
   color: var(--bar-hover);
+}
+/* Lab chrome, not scootbar's: keyboard focus on a module or workspace
+   button, in the module's own ink (it reads on every bar, as the text
+   does). Nothing draws until a key moves focus there. */
+.module:focus-visible,
+.ws-item:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
 }
 /* bar.chrome = "chips": each module on its own capsule. */
 .chips .module {

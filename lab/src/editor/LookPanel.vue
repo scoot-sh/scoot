@@ -38,16 +38,14 @@ function resolvedColor(path: string): string | undefined {
   if (!path.startsWith("palette.")) return undefined
   return r.value.palette[path.slice(8) as keyof typeof r.value.palette]
 }
-const errors = computed(() => new Map<string, string>())
-function set(path: string, v: unknown) {
-  const e = setToken(path, v)
-  if (e) errors.value.set(path, e)
-}
 const terminal = computed(() => state.look.terminal?.colors ?? null)
 function setAnsi(i: number, e: Event) {
   setToken(`terminal.colors.${i}`, (e.target as HTMLInputElement).value)
 }
 const fromImageNote = ref("")
+// The file inputs stay out of the tab order: their buttons open them.
+const fromImageFile = ref<HTMLInputElement | null>(null)
+const uploadFile = ref<HTMLInputElement | null>(null)
 const fromImagePolarity = ref<"auto" | "dark" | "light">("auto")
 const fromImageBase = ref("")
 const bases = PRESETS.map((p) => p.name)
@@ -78,10 +76,8 @@ function upload(e: Event) {
 <template>
   <div class="stack">
     <Section title="From an image" note="A whole look from a picture, as `scoot look new NAME --from-image PATH` makes it: colors from the image, every contrast pair passing.">
-      <label class="upload wide">
-        <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="Make a look from an image" @change="fromImage" />
-        Make a look from an image…
-      </label>
+      <button type="button" class="upload wide" @click="fromImageFile?.click()">Make a look from an image…</button>
+      <input ref="fromImageFile" type="file" class="l-file" tabindex="-1" aria-hidden="true" accept="image/png,image/jpeg,image/webp,image/gif" @change="fromImage" />
       <label class="polarity wide">
         polarity
         <select v-model="fromImagePolarity" aria-label="from-image polarity">
@@ -98,7 +94,7 @@ function upload(e: Event) {
           <option v-for="b in bases" :key="b" :value="b">{{ b }}: keep its structure, repaint it</option>
         </select>
       </label>
-      <p v-if="fromImageNote" class="note wide" role="status">{{ fromImageNote }}</p>
+      <p class="note wide l-status" role="status" aria-label="From an image result">{{ fromImageNote }}</p>
     </Section>
     <Section v-for="g in groups" :key="g.key" :title="g.title" :note="g.note">
       <TokenField
@@ -112,12 +108,12 @@ function upload(e: Event) {
         :resolved="resolvedColor(leaf.path)"
         :help="leaf.help"
         :clearable="!leaf.required"
-        @set="(v) => set(leaf.path, v)"
+        :apply="(v) => setToken(leaf.path, v)"
       />
-      <label v-if="g.key === 'wallpaper'" class="upload wide">
-        <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" @change="upload" />
-        Use an image from this computer…
-      </label>
+      <template v-if="g.key === 'wallpaper'">
+        <button type="button" class="upload wide" @click="uploadFile?.click()">Use an image from this computer…</button>
+        <input ref="uploadFile" type="file" class="l-file" tabindex="-1" aria-hidden="true" accept="image/png,image/jpeg,image/webp,image/gif" @change="upload" />
+      </template>
       <template v-if="g.key === 'derived'">
         <div class="wide ansi-head">
           <span class="l-label">terminal.colors</span>
@@ -160,6 +156,10 @@ function upload(e: Event) {
   cursor: pointer;
   overflow: hidden;
 }
+.ansi-cell:focus-within {
+  outline: 2px solid var(--lab-accent);
+  outline-offset: 2px;
+}
 .ansi-cell input {
   position: absolute;
   inset: 0;
@@ -167,6 +167,7 @@ function upload(e: Event) {
   cursor: pointer;
 }
 .upload {
+  all: unset;
   display: block;
   padding: 11px 14px;
   border-radius: 12px;
@@ -175,11 +176,13 @@ function upload(e: Event) {
   font-size: 13.5px;
   cursor: pointer;
 }
-.upload:hover {
+.upload:hover,
+.upload:focus-visible {
   color: var(--lab-text);
 }
-.upload input {
-  display: none;
+.upload:focus-visible {
+  outline: 2px solid var(--lab-accent);
+  outline-offset: 1px;
 }
 .polarity {
   display: flex;

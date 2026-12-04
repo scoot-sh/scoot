@@ -244,7 +244,9 @@ jobs:
   #                                           every other `docs/*` path
   #                                           still runs nothing here).
   #   lab/* (the design lab, except *.md)    -> lab=true (lab job: typecheck,
-  #                                           vitest, build, and the parity
+  #                                           vitest, build, the browser
+  #                                           checks (WebMCP, Generate,
+  #                                           accessibility), and the parity
   #                                           check against a freshly built
   #                                           scoot-look). It also reads
   #                                           crates/scoot-look/ (the parity
@@ -2145,6 +2147,17 @@ jobs:
         env:
           CHROME: ${{ steps.chromium.outputs.chrome }}
         run: node lab/scripts/generate-check.cjs lab/dist
+
+      # Every WebMCP tool's control (src/tool-ui.ts) is in the page, visible
+      # and reachable with Tab; axe-core finds no serious or critical
+      # violation in any editor tab or surface; and Tab reaches every
+      # control with a visible focus indicator. Prints how many tools still
+      # wait for their control.
+      - name: Accessibility (lab/scripts/a11y-check.cjs)
+        shell: nix shell --inputs-from . nixpkgs#nodejs_22 --command bash -euo pipefail {0}
+        env:
+          CHROME: ${{ steps.chromium.outputs.chrome }}
+        run: node lab/scripts/a11y-check.cjs lab/dist
 
       - name: Parity with scoot-look validate
         shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}

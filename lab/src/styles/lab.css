@@ -15,7 +15,8 @@
   --lab-glass-strong: rgb(30 30 30 / 0.86);
   --lab-text: #ececea;
   --lab-dim: #9b9b97;
-  --lab-faint: #6c6c69;
+  /* 5.0:1 on --lab-2 and 4.5:1 on --lab-3 (WCAG AA for the small text it sets). */
+  --lab-faint: #91918d;
   --lab-accent: #d97757;
   --lab-accent-ink: #1a1210;
   --lab-good: #7fbf8e;
@@ -157,9 +158,53 @@ button {
 
 /* Token fields (TokenField.vue). */
 .l-field {
+  position: relative;
   display: grid;
   gap: 6px;
   min-width: 0;
+}
+/* Why an edit was refused: in the page always (a live region), shown only
+   while there is something to say. */
+.l-error {
+  margin: 0;
+  color: var(--lab-bad);
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.l-error:empty,
+.l-help {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* The token's help (the control's description): a card under the field
+   while it has focus or the pointer is on its label. */
+.l-field:focus-within > .l-help,
+.l-label-row:hover ~ .l-help {
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  white-space: normal;
+  margin: 6px 0 0;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--lab-glass-strong);
+  backdrop-filter: blur(28px) saturate(1.5);
+  -webkit-backdrop-filter: blur(28px) saturate(1.5);
+  box-shadow: 0 16px 40px -16px rgb(0 0 0 / 0.75);
+  color: var(--lab-text);
+  font-size: 12.5px;
+  line-height: 1.45;
+  pointer-events: none;
 }
 .l-label-row {
   display: flex;
@@ -196,6 +241,12 @@ button {
 }
 .l-clear:hover {
   color: var(--lab-text);
+}
+.l-clear:focus-visible {
+  color: var(--lab-text);
+  outline: 2px solid var(--lab-accent);
+  outline-offset: 1px;
+  border-radius: 6px;
 }
 .l-control {
   display: flex;
@@ -289,6 +340,11 @@ button {
   background: var(--lab-4);
   color: var(--lab-text);
 }
+.l-step:focus-visible {
+  color: var(--lab-text);
+  outline: 2px solid var(--lab-accent);
+  outline-offset: 1px;
+}
 .l-switch {
   all: unset;
   position: relative;
@@ -320,6 +376,24 @@ button {
 }
 .l-thumb[data-checked] {
   transform: translateX(18px);
+}
+
+/* Visually hidden, still read by a screen reader. A status line (.l-status)
+   stays in the page while empty, so a screen reader hears the text the
+   moment it appears, and takes no room until then. */
+.l-sr-only,
+.l-status:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A file input opened by its own button (the button is what has focus). */
+.l-file {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

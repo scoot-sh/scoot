@@ -69,7 +69,7 @@ function onScrub(v: number) {
       <button type="button" class="l-chip" :disabled="!tx.active" @click="lab.transition(null)">End</button>
     </div>
     <p v-if="tx.active" class="meta">{{ tx.kind }} {{ tx.fromName }} → {{ tx.toName }} · field {{ tx.fieldMs }} ms · frame {{ tx.frameMs }} ms · band {{ tx.band }} px</p>
-    <p v-if="error" class="meta err">{{ error }}</p>
+    <p class="meta err l-status" role="status" aria-label="Transition result">{{ error }}</p>
   </div>
 </template>
 

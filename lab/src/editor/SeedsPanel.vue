@@ -17,6 +17,12 @@ import Section from "./Section.vue"
 const base = ref(state.look.palette.background ?? "#161616")
 const accent = ref(state.look.palette.accent ?? "#d97757")
 const contrast = ref(60)
+/** A seed field takes any color its field passes (a #rrggbb). */
+const seeds = { base, accent }
+function seed(which: keyof typeof seeds, v: unknown): null {
+  if (typeof v === "string") seeds[which].value = v
+  return null
+}
 const preview = computed(() => generateFromSeeds({ base: base.value, accent: accent.value, contrast: contrast.value }, "preview", state.look))
 const pal = computed(() => derivePalette(preview.value.look.palette))
 const pairs = computed(() => scootPairs(resolveLook(preview.value.look)).filter((p) => p.refuses))
@@ -43,8 +49,8 @@ async function apply(slot: "a" | "b") {
 <template>
   <div class="stack">
     <Section title="Seeds" note="Base sets polarity and the neutral ladder; accent is pushed until it reaches 3:1; contrast (30–100) widens every step.">
-      <TokenField path="seed.base" label="base" :kind="{ type: 'color' }" :value="base" @set="(v) => v && (base = String(v))" />
-      <TokenField path="seed.accent" label="accent" :kind="{ type: 'color' }" :value="accent" @set="(v) => v && (accent = String(v))" />
+      <TokenField path="seed.base" label="base" :kind="{ type: 'color' }" :value="base" :apply="(v) => seed('base', v)" />
+      <TokenField path="seed.accent" label="accent" :kind="{ type: 'color' }" :value="accent" :apply="(v) => seed('accent', v)" />
       <div class="wide contrast">
         <div class="l-label-row"><span class="l-label">contrast</span><span class="val">{{ contrast }}</span></div>
         <Slider v-model="contrast" :min="30" :max="100" :step="1" class="lab-slider">
@@ -207,7 +213,9 @@ async function apply(slot: "a" | "b") {
   translate: -50% -50%;
   outline: none;
 }
-.ls-thumb:focus-visible {
+/* ui-sdk's thumb holds the focused range input. */
+.ls-thumb:focus-visible,
+.ls-thumb:has(:focus-visible) {
   box-shadow: 0 0 0 3px rgb(217 119 87 / 0.6);
 }
 </style>

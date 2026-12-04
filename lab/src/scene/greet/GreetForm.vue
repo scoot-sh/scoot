@@ -94,7 +94,7 @@ const others = computed<GreetRow[]>(() => props.view.list?.filter((u) => !u.chos
 
     <div class="under">
       <div v-if="view.sessionChip" class="chipwrap">
-        <button type="button" class="chip" :class="{ on: view.sessionOpen }" aria-label="Session" :aria-expanded="view.sessionOpen" data-greet-session>
+        <button type="button" class="chip" :class="{ on: view.sessionOpen }" :aria-label="`Session ${view.session}`" :aria-expanded="view.sessionOpen" data-greet-session>
           {{ view.session }}
           <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path :d="PATH.chevron" fill="currentColor" /></svg>
         </button>

@@ -376,6 +376,53 @@ CHROME=$(nix build --inputs-from . nixpkgs#chromium --no-link --print-out-paths)
 
 Without `CHROME`, it uses a `playwright` package with its own browser.
 
+## Every tool has a control
+
+Every WebMCP tool the lab registers has a control in the page that does
+the same thing, and both meet the accessibility bar: a name that contains
+the visible label, keyboard reach with a visible focus ring, and results
+in a live region. Adding a tool means adding its control and its entry in
+[`src/tool-ui.ts`](src/tool-ui.ts) in the same PR.
+
+Each entry in `src/tool-ui.ts` is one of:
+
+- `ui`: the control's role and accessible name, and the steps that show it
+  (an editor tab, a surface, a `window.lab` call). `partial` says what the
+  tool can do that the control cannot yet.
+- `reference`: a read-only dump, and the readable panel that shows it
+  (`panel`). Without a panel it is pending.
+- `missing`: no control yet, and what it needs. Pending.
+- `page`: ui-sdk's `snapshot`, `query` and `act`, which work through the
+  page's own controls.
+
+`tests/tool-ui.test.ts` (in `pnpm test`) fails when a registered tool has
+no entry or an entry names a tool that is not registered.
+`scripts/a11y-check.cjs` runs the built lab in Chromium and checks three
+things:
+
+1. Every `ui` control and `reference` panel exists and is visible, and a
+   `ui` control is enabled and reachable with Tab. It prints how many
+   entries are pending; that count should only go down.
+2. axe-core (pinned in `package.json`) finds no serious or critical
+   violation on the page, in any editor tab or on any surface. The
+   exclusions are in the script, each with its reason: color contrast in
+   the desktop mock (the look's own colors over its wallpaper, which the
+   Contrast tab and `lab.critique()` measure), in the Seeds preview and in
+   a Contrast row's sample.
+3. Tab reaches every control in each editor tab, the top capsules and the
+   bar, and each one shows a focus indicator. A number field's − and +
+   (ArrowUp and ArrowDown step the field) and a color swatch's picker (the
+   hex field beside it sets the same value) stay out of the tab order.
+
+```sh
+pnpm --dir lab build
+CHROME=$(nix build --inputs-from . nixpkgs#chromium --no-link --print-out-paths)/bin/chromium \
+  node lab/scripts/a11y-check.cjs lab/dist
+```
+
+`--report` runs all three checks instead of stopping at the first failure.
+CI's `lab` job runs it.
+
 ## Looks from an image
 
 The Look tab's **Make a look from an image…** button, `lab.lookFromImage`
@@ -528,7 +575,7 @@ has an accessible name.
 5. **Name**: the **Look** tab's About section: `name` (`[a-z0-9-]`, the
    folder name), `title` and `description`.
 6. **Export**: in the **Generate** tab,
-   `agent-browser download <ref of "Generate download bundle"> NAME.zip`.
+   `agent-browser download <ref of "Download bundle (.zip) of slot A"> NAME.zip`.
    Unzip it beside home.nix ([Use this look with Nix](#use-this-look-with-nix)),
    or check it with `scoot look validate scoot-looks/NAME`.
 
@@ -1895,7 +1942,7 @@ scene spec:
 
 Every control is a ui-sdk component with a name (`Generate start scene`,
 `Generate style`, `Generate variants`, `Shuffle seeds`, `Keep variant 2`,
-`Generate download bundle`, ...), so `agent.act` and accessibility-tree
+`Download bundle (.zip) of slot A`, ...), so `agent.act` and accessibility-tree
 tools reach them. An agent building the same spec calls
 `lab.generateScene({ from, style?, shape?, hour?, seed?, slot?, pins? })`
 (`lab_generate_scene`; `pins: "keep"` or `"drop"`; by default kept only
@@ -2266,7 +2313,8 @@ scripts/       wallpapers.cjs (rasterize scene specs), bake.cjs (the bake's brow
                verify-bakes.cjs, gl-determinism.cjs, grooves-alias.cjs, raster-fuzz.cjs and
                raster-timing.cjs (the cost model's measurements), critique-calibrate.cjs
                (the image metrics' limits and timings), look-leaves.py (app
-               files from a look's palette), check-nix-export.sh/.nix
+               files from a look's palette), check-nix-export.sh/.nix, a11y-check.cjs
+               (tool-to-control coverage, axe and the keyboard pass)
 src/scene/     Desktop, Wallpaper (+ wallpaper.ts), Strip, Window, clients/ (terminal,
                editor, btop, browser, files, music, chat), bar/, Launcher,
                NotifyStack, Osd, Lock, Badges, greet/ (the greeter mock: Greeter,
@@ -2275,6 +2323,7 @@ src/scene/     Desktop, Wallpaper (+ wallpaper.ts), Strip, Window, clients/ (ter
 src/editor/    the editor sheet and its tabs
 src/greet.ts   the greeter mock's scenarios, the field's canonical states and what each shows (pure); tokens/greet.ts its sizes and colors
 src/agent.ts   createAgent, window.lab, the WebMCP tool list
+src/tool-ui.ts each WebMCP tool's control in the page (see "Every tool has a control")
 src/webmcp.ts  the one WebMCP registration path and its status
 origin-trial.mjs  the published page's origin-trial tokens (WebMCP)
 src/fidelity.ts  gap ids, descriptions, CPU costs; NATIVE_EFFECTS; LAB_APPROXIMATIONS

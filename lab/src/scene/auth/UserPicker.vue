@@ -18,7 +18,7 @@
 // "Other…" is always last: a "+" tile.
 import { computed, nextTick, ref, watch } from "vue"
 import { AVATAR_SMALL, FIELD_HEIGHT, FIELD_WIDTH, LIST_FADE, USER_ROWS_SHOWN } from "../../tokens/auth"
-import { mix, rgba } from "../../tokens/color"
+import { contrastRatio, mix, rgba } from "../../tokens/color"
 import { LADDER } from "../../tokens/notify"
 import { FROSTED, RADIUS, ROW_INSET, ROW_RADIUS } from "../../tokens/surface"
 import AuthGlyph from "./AuthGlyph.vue"
@@ -147,10 +147,19 @@ const maskStyle = computed(() => {
   const m = `linear-gradient(180deg, ${top}, ${bottom})`
   return { maskImage: m, WebkitMaskImage: m }
 })
+function rowFill(i: number): string | null {
+  const A = a.value
+  return i === index.value ? A.selected : i === cursor.value ? mix(A.controlSolid, A.fg, LADDER.hover) : null
+}
 function rowStyle(i: number) {
   const A = a.value
-  const bg = i === index.value ? A.selected : i === cursor.value ? mix(A.controlSolid, A.fg, LADDER.hover) : "transparent"
-  return { height: `${row.value}px`, padding: `0 ${A.px(10)}px`, borderRadius: `${A.px(ROW_RADIUS)}px`, gap: `${A.px(12)}px`, background: bg }
+  return { height: `${row.value}px`, padding: `0 ${A.px(10)}px`, borderRadius: `${A.px(ROW_RADIUS)}px`, gap: `${A.px(12)}px`, background: rowFill(i) ?? "transparent" }
+}
+/** A row's second line: dim, unless the chosen or hovered row's fill takes it under 4.5:1 (then foreground). */
+function subInk(i: number): string {
+  const A = a.value
+  const fill = rowFill(i)
+  return fill && contrastRatio(A.dim, fill) < 4.5 ? A.fg : A.dim
 }
 
 // --- avatars ---------------------------------------------------------------------
@@ -224,7 +233,7 @@ const inputStyle = computed(() => {
         role="combobox"
         aria-haspopup="listbox"
         :aria-expanded="open"
-        :aria-controls="listId"
+        :aria-controls="open ? listId : undefined"
         :aria-activedescendant="open ? `${listId}-${cursor}` : undefined"
         :aria-label="`User ${chosen.title}`"
         data-chain
@@ -247,7 +256,7 @@ const inputStyle = computed(() => {
               <span v-else class="plus" :style="{ width: `${a.px(32)}px`, height: `${a.px(32)}px`, color: a.fg, boxShadow: `inset 0 0 0 1px ${a.hairline}` }"><AuthGlyph name="plus" :size="a.px(16)" /></span>
               <span class="names">
                 <span class="title" :style="{ fontSize: `${a.px(15)}px`, color: a.fg }">{{ e.title }}</span>
-                <span v-if="e.sub" class="sub" :style="{ fontSize: `${a.px(12)}px`, color: a.dim }">{{ e.sub }}</span>
+                <span v-if="e.sub" class="sub" :style="{ fontSize: `${a.px(12)}px`, color: subInk(i) }">{{ e.sub }}</span>
               </span>
               <AuthGlyph v-if="i === index" name="check" :size="a.px(16)" :stroke="1.8" :style="{ color: a.accent }" />
             </div>
@@ -277,13 +286,14 @@ const inputStyle = computed(() => {
           class="face"
           role="option"
           :aria-selected="i === index"
-          :aria-label="e.title"
+          :aria-label="e.user ? undefined : e.title"
           :title="e.title"
           :style="{ boxShadow: ringFor(i === index), opacity: i === index ? 1 : 0.82 }"
           @click="emit('select', e.key)"
         >
+          <!-- A user's face is named by its avatar (an img with the user's name); the other entry by its title. -->
           <Avatar v-if="e.user" :user="e.user" :size="i === index ? BIG : AVATAR_SMALL" />
-          <span v-else class="plus" :style="{ width: `${a.px(i === index ? BIG : AVATAR_SMALL)}px`, height: `${a.px(i === index ? BIG : AVATAR_SMALL)}px`, color: a.fg, boxShadow: `inset 0 0 0 1px ${a.hairline}`, background: a.controlFill }"><AuthGlyph name="plus" :size="a.px(18)" /></span>
+          <span v-else class="plus" aria-hidden="true" :style="{ width: `${a.px(i === index ? BIG : AVATAR_SMALL)}px`, height: `${a.px(i === index ? BIG : AVATAR_SMALL)}px`, color: a.fg, boxShadow: `inset 0 0 0 1px ${a.hairline}`, background: a.controlFill }"><AuthGlyph name="plus" :size="a.px(18)" /></span>
         </span>
         <!-- Keyboard focus: the shared ring around the whole row, besides the chosen face's accent ring. -->
         <FocusRing :visible="forceFocus || focusVisible" gap="transparent" :radius="`${a.px(BIG + 12) / 2}px`" class="row-ring" :style="{ inset: `-${a.px(6)}px` }" />

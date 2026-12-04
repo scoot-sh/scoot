@@ -123,7 +123,7 @@ try {
   } else {
     step(`Export: ${name}.zip`)
     click("tab", "Generate")
-    ab("download", ref("button", "Generate download bundle"), zip)
+    ab("download", ref("button", "Download bundle (.zip) of slot A"), zip)
   }
   if (!existsSync(zip) || statSync(zip).size < 1000) throw new Error(`${zip} missing or too small`)
   if (direct) notTheBase(zip)
