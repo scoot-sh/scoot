@@ -786,8 +786,8 @@ look and wallpaper it opened on.
 
 - No shipped look sets `bar.shape` or `bar.chrome` yet: every look keeps
   the full-width bar. Capsules and chips are native now (scootbar
-  `render/shape.rs`); the generated bar design (`bar-design-generator`)
-  picks per look.
+  `render/shape.rs`); the generated bar design (`bar-design-generator`,
+  the editor's Bar tab) picks per look.
 - Window glass in the lab blurs the sharp wallpaper live; it ignores the
   parallax offset, so a scrolled strip would show the glass slightly off.
   scootbg's baked product would carry the same offset as the wallpaper.

@@ -1,14 +1,15 @@
 <script setup lang="ts">
 // scoot-look's contrast report (refusing and report-only pairs, contrast.rs)
-// plus the pairs the desktop draws text with, by WCAG 2 ratio and APCA Lc.
+// plus the pairs the desktop draws text with, by WCAG 2 ratio and APCA Lc,
+// for the edited slot's look (the head's slot switch, slot.ts).
 import { computed } from "vue"
-import { state } from "../state"
+import { editLook, editSlotName } from "./slot"
 import { formatRatio, labPairs, scootPairs, type ContrastPair } from "../tokens/contrast"
 import { resolveLook } from "../tokens/resolve"
 
-const r = computed(() => resolveLook(state.look))
+const r = computed(() => resolveLook(editLook.value))
 const groups = computed(() => [
-  { title: "scoot-look report", note: "Refusing pairs stop `scoot look validate` for shipped and installed looks; the over-any-wallpaper pairs refuse shipped looks only and warn for installed ones.", pairs: scootPairs(r.value, state.look) },
+  { title: "scoot-look report", note: "Refusing pairs stop `scoot look validate` for shipped and installed looks; the over-any-wallpaper pairs refuse shipped looks only and warn for installed ones.", pairs: scootPairs(r.value, editLook.value) },
   { title: "What the desktop draws", note: "Text and state pairs from the bar, launcher and cards.", pairs: labPairs(r.value) },
 ])
 const fails = computed(() => groups.value.flatMap((g) => g.pairs).filter((p) => !p.passWcag))
@@ -20,7 +21,7 @@ const VERDICT = { pass: "Pass", warn: "Warn", refuse: "Refuse" } as const
 <template>
   <div class="stack">
     <div class="summary" role="status" :data-bad="fails.some((f) => f.refuses) || undefined" :data-warn="fails.length || undefined">
-      <b>{{ fails.length === 0 ? "Every pair passes" : `${fails.length} pair${fails.length > 1 ? "s" : ""} below the bar` }}</b>
+      <b>{{ fails.length === 0 ? `Every pair passes in ${editSlotName}` : `${fails.length} pair${fails.length > 1 ? "s" : ""} below the bar in ${editSlotName}` }}</b>
       <span v-if="fails.some((f) => f.refuses)">· scoot would refuse this look</span>
     </div>
     <section v-for="g in groups" :key="g.title" class="group" :aria-label="g.title">

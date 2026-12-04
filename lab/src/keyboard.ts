@@ -60,19 +60,73 @@ const targetEl = (e: KeyboardEvent): Element | null => {
 const ownKeys = (e: KeyboardEvent) => !!targetEl(e)?.closest("[data-own-keys]")
 
 /**
- * Tab, Enter and Space on the lab's own chrome (`data-lab-chrome`: the
- * header, the editor and the key hints) do what they do on any page, even
- * while the look picker holds the other keys: Tab moves focus, and Enter
- * and Space press the focused control. The picker's arrows still work from
- * there (a toggle just pressed keeps focus), and on the desktop every key
- * stays the picker's.
+ * The lab's own chrome (`data-lab-chrome`: the header, the editor and the
+ * key hints) keeps the keys a page gives its controls, even while the look
+ * picker holds the others:
+ *
+ * - every key the focused control handles itself (chromeTakes: an open
+ *   menu's arrows, letters and Escape, a tab's or a radio's arrows, ...) is
+ *   the control's alone: it reaches neither the picker nor the desktop's
+ *   Escape;
+ * - Tab, Enter and Space do what they do on any page: Tab moves focus,
+ *   and Enter and Space press the focused control.
+ *
+ * Any other key still drives the picker: its arrows work from a plain
+ * button (its own toggle keeps focus once pressed), and on the desktop
+ * every key stays the picker's. Text fields keep every key anywhere
+ * (inField).
  */
 const CHROME_KEYS = new Set(["Tab", "Enter", " "])
-const chromeKey = (e: KeyboardEvent) => CHROME_KEYS.has(e.key) && !!targetEl(e)?.closest("[data-lab-chrome]")
+const MOVE_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"])
+const PAGE_KEYS = new Set(["PageUp", "PageDown"])
+const LISTS = "[role='listbox'], [role='menu'], [role='menubar'], [role='tree'], [role='grid']"
+
+/**
+ * Whether a focused control takes this key itself, by its role (ui-sdk's
+ * controls are buttons with ARIA roles; a native select by its tag). Never
+ * a key with Alt, Ctrl or Meta: those are the desktop's binds (Alt stands
+ * in for Super) and the picker's Ctrl+h/j/k/l.
+ *
+ * - In an open list or menu (focus on its option or item), and on an open
+ *   Select's trigger: the arrows, Home, End, Page Up and Down, letters
+ *   (typeahead) and Escape (which closes the menu).
+ * - A closed Select's trigger: ArrowUp, ArrowDown, Home and End (they open
+ *   it) and letters (they pick an item).
+ * - A native select: the arrows, Home, End, Page Up and Down and letters.
+ * - A tab or a radio: the arrows, Home and End (they move along the group).
+ * - A slider or a spin button: those and Page Up and Down.
+ * - A focusable region (a scrolling code block): the arrows, Home, End,
+ *   Page Up and Down (they scroll it).
+ *
+ * Buttons, switches and checkboxes take only Enter and Space.
+ */
+export function chromeTakes(el: Element, e: Pick<KeyboardEvent, "key" | "altKey" | "ctrlKey" | "metaKey">): boolean {
+  if (e.altKey || e.ctrlKey || e.metaKey) return false
+  const k = e.key
+  const move = MOVE_KEYS.has(k)
+  const scroll = move || PAGE_KEYS.has(k)
+  const typed = k.length === 1 && k !== " "
+  const role = el.getAttribute("role")
+  if (el.closest(LISTS) || (role === "combobox" && el.getAttribute("aria-expanded") === "true")) return scroll || typed || k === "Escape"
+  if (role === "combobox") return k === "ArrowUp" || k === "ArrowDown" || k === "Home" || k === "End" || typed
+  if (el.tagName === "SELECT") return scroll || typed
+  if (role === "tab" || role === "radio") return move
+  if (role === "slider" || role === "spinbutton") return scroll
+  if (role === "region" && (el as HTMLElement).tabIndex >= 0) return scroll
+  return false
+}
+
+const inChrome = (e: KeyboardEvent): Element | null => {
+  const el = targetEl(e)
+  return el?.closest("[data-lab-chrome]") ? el : null
+}
 
 export function handleKey(e: KeyboardEvent): boolean {
   if (ownKeys(e)) return false
-  if (!inField(e) && !chromeKey(e) && pickerKey(e)) return true
+  const chrome = inChrome(e)
+  if (chrome && chromeTakes(chrome, e)) return false
+  const chromeKey = !!chrome && CHROME_KEYS.has(e.key)
+  if (!inField(e) && !chromeKey && pickerKey(e)) return true
   if (e.key === "Escape" && e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
     state.surfaces.lock = !state.surfaces.lock
     return true

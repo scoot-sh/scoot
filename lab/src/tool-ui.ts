@@ -50,7 +50,8 @@ const textbox = (name: string): Control => ({ role: "textbox", name })
 const region = (name: string): Control => ({ role: "region", name })
 /** A Reference card: the tab, then its disclosure. */
 const reference = (card: string): Reveal[] => [{ tab: "Reference" }, { expand: card }]
-const SLOT_B = "slot B (the compare look) has no editing controls"
+/** The editor head's slot switch: the token tabs edit slot B (the compare look). */
+const EDIT_B: More = { ui: { role: "radio", name: "Edit slot B" } }
 
 export const TOOL_UI: Record<string, ToolUi> = {
   // ui-sdk's tools: the page itself.
@@ -64,8 +65,8 @@ export const TOOL_UI: Record<string, ToolUi> = {
   lab_revert_look: { ui: button("Revert look"), open: [{ lab: "setTokens", args: [{ "palette.accent": "#3a7bd5" }] }] },
   // Slot B: the Generate tab's bundle of the slot it works in (look.toml, look.nix and the scene in one zip).
   lab_export_look: { ui: button("Download look.toml"), open: [{ tab: "File" }], more: [{ ui: { role: "radio", name: "Generate in slot B" }, open: [{ tab: "Generate" }] }, { ui: button("Download bundle (.zip) of slot A"), open: [{ tab: "Generate" }] }] },
-  lab_import_look: { ui: button("Open file…"), open: [{ tab: "File" }], partial: SLOT_B },
-  lab_set_tokens: { ui: { role: "textbox", name: "palette.accent" }, open: [{ tab: "Look" }], partial: SLOT_B },
+  lab_import_look: { ui: button("Open file…"), open: [{ tab: "File" }], more: [{ ui: textbox("Paste a look.toml") }, EDIT_B] },
+  lab_set_tokens: { ui: { role: "textbox", name: "palette.accent" }, open: [{ tab: "Look" }], more: [EDIT_B] },
   lab_describe_tokens: { reference: "every token path with its type, range, fallback and help; the palette roles' fallbacks; the bundled fonts", panel: region("Tokens"), open: reference("Tokens") },
   lab_look_from_image: { ui: button("Make a look from an image…"), open: [{ tab: "Look" }] },
   lab_generate_from_seeds: { ui: button("Apply to A"), open: [{ tab: "Seeds" }] },
@@ -164,11 +165,16 @@ export const TOOL_UI: Record<string, ToolUi> = {
     open: reference("Auth kit report"),
   },
 
-  lab_bar_schema: { reference: "the JSON Schema of a bar design" },
-  lab_validate_bar: { missing: "a Bar tab that checks a bar design" },
-  lab_generate_bar: { missing: "a Bar tab that generates bar designs" },
-  lab_compose_bar: { missing: "a Bar tab that draws a bar design in a slot" },
-  lab_export_bar: { missing: "a Bar tab that exports bar.toml" },
+  lab_bar_schema: { reference: "the JSON Schema of a bar design", panel: region("Bar schema"), open: reference("Bar schema") },
+  lab_validate_bar: { ui: button("Validate bar"), open: [{ tab: "Bar" }], more: [{ ui: textbox("Bar design JSON") }] },
+  // Variants come from the generator behind lab.generateBar; Use puts one in the design JSON, and Compose draws it in a slot (the tool's slot).
+  lab_generate_bar: {
+    ui: button("Generate bar variants"),
+    open: [{ tab: "Bar" }],
+    more: [{ ui: textbox("Bar seed") }, { ui: combobox("Bar mood") }, { ui: combobox("Bar look") }, { ui: button("Compose into B") }],
+  },
+  lab_compose_bar: { ui: button("Compose into A"), open: [{ tab: "Bar" }], more: [{ ui: button("Compose into B") }, { ui: textbox("Bar design JSON") }] },
+  lab_export_bar: { ui: button("Download bar.toml"), open: [{ tab: "Bar" }], more: [{ ui: button("Copy bar.toml") }, { ui: { role: "radio", name: "bar.toml: Slot B" } }] },
 }
 
 /** A tool's entry still waits for its control (missing) or its readable panel (a reference without one). */

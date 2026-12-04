@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// Every look leaf, grouped as the look-format reference groups them. Unset
-// leaves show the fallback scoot resolves them to.
+// Every look leaf of the edited slot (the head's slot switch, slot.ts),
+// grouped as the look-format reference groups them. Unset leaves show the
+// fallback scoot resolves them to.
 import { computed, ref } from "vue"
 import { lab } from "../agent"
 import { setToken } from "../edit"
@@ -11,8 +12,9 @@ import { LEAVES, getLeaf } from "../tokens/schema"
 import { fieldKind } from "./fields"
 import Section from "./Section.vue"
 import TokenField from "./TokenField.vue"
+import { editLook, editSlot, editSlotName } from "./slot"
 
-const r = computed(() => resolveLook(state.look))
+const r = computed(() => resolveLook(editLook.value))
 const groups = [
   { key: "palette", title: "Palette", note: "The five required roles." },
   { key: "derived", title: "Derived roles", note: "Each falls back to another role (shown) unless you set it." },
@@ -38,9 +40,9 @@ function resolvedColor(path: string): string | undefined {
   if (!path.startsWith("palette.")) return undefined
   return r.value.palette[path.slice(8) as keyof typeof r.value.palette]
 }
-const terminal = computed(() => state.look.terminal?.colors ?? null)
+const terminal = computed(() => editLook.value.terminal?.colors ?? null)
 function setAnsi(i: number, e: Event) {
-  setToken(`terminal.colors.${i}`, (e.target as HTMLInputElement).value)
+  setToken(`terminal.colors.${i}`, (e.target as HTMLInputElement).value, editSlot.value)
 }
 const fromImageNote = ref("")
 // The file inputs stay out of the tab order: their buttons open them.
@@ -59,9 +61,10 @@ async function fromImage(e: Event) {
     file,
     polarity: fromImagePolarity.value === "auto" ? undefined : fromImagePolarity.value,
     base: fromImageBase.value === "" ? undefined : fromImageBase.value === "none" ? null : fromImageBase.value,
+    slot: editSlot.value,
   })
   fromImageNote.value = r.ok
-    ? `${r.polarity} look, accent ${r.palette.accent}${"cluster" in (r.accentSource as object) ? " from the image" : ""}.${r.warnings.length ? ` Warning: ${r.warnings.join(" ")}` : ""}`
+    ? `Made a ${r.polarity} look in ${editSlotName.value}, accent ${r.palette.accent}${"cluster" in (r.accentSource as object) ? " from the image" : ""}.${r.warnings.length ? ` Warning: ${r.warnings.join(" ")}` : ""}`
     : r.error
 }
 function upload(e: Event) {
@@ -69,13 +72,13 @@ function upload(e: Event) {
   if (!file) return
   const name = file.name.replace(/[^A-Za-z0-9._-]/g, "-")
   state.uploads[name] = URL.createObjectURL(file)
-  setToken("wallpaper.image", name)
+  setToken("wallpaper.image", name, editSlot.value)
 }
 </script>
 
 <template>
   <div class="stack">
-    <Section title="From an image" note="A whole look from a picture, as `scoot look new NAME --from-image PATH` makes it: colors from the image, every contrast pair passing.">
+    <Section title="From an image" note="A whole look from a picture, as `scoot look new NAME --from-image PATH` makes it, in the slot you edit: colors from the image, every contrast pair passing.">
       <button type="button" class="upload wide" @click="fromImageFile?.click()">Make a look from an image…</button>
       <input ref="fromImageFile" type="file" class="l-file" tabindex="-1" aria-hidden="true" accept="image/png,image/jpeg,image/webp,image/gif" @change="fromImage" />
       <label class="polarity wide">
@@ -103,12 +106,12 @@ function upload(e: Event) {
         :class="{ wide: leaf.kind.type === 'text' || leaf.kind.type === 'path' }"
         :path="leaf.path"
         :kind="fieldKind(leaf.kind)"
-        :value="getLeaf(state.look, leaf.path)"
+        :value="getLeaf(editLook, leaf.path)"
         :fallback="leaf.fallback"
         :resolved="resolvedColor(leaf.path)"
         :help="leaf.help"
         :clearable="!leaf.required"
-        :apply="(v) => setToken(leaf.path, v)"
+        :apply="(v) => setToken(leaf.path, v, editSlot)"
       />
       <template v-if="g.key === 'wallpaper'">
         <button type="button" class="upload wide" @click="uploadFile?.click()">Use an image from this computer…</button>

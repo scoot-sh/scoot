@@ -162,10 +162,19 @@ pin in `nix/design-lab.nix`.
   scene JSON editor (the **Scene**
   tab: load a look's or the library's scene, edit it, **Validate**, or
   **Apply to A** or **B**; errors, warnings and where the subjects landed show
-  below it; **Map this scene** draws its ID map without applying it); WCAG and APCA contrast per pair, with scoot's
+  below it; **Map this scene** draws its ID map without applying it); a bar
+  designer (the **Bar** tab, see [Designing a bar](#designing-a-bar)); WCAG and APCA contrast per pair, with scoot's
   refusing pairs marked; look.toml import and export, and a shipped look
   loaded as its file has it (the File tab's **Load shipped file**, which drops
-  your edits to that look); A/B compare. The Gaps tab's transition player
+  your edits to that look); A/B compare. The **Editing** switch in the
+  editor's head picks the slot the Look, Contrast, Apps, Gaps and File tabs
+  edit: slot A, or slot B (choosing B with compare off turns compare on
+  with slot A's shipped look, without A's edits; turning compare off goes
+  back to A). The title above
+  it is the edited look's, the File tab's headings name the slot, and the
+  switch announces each change. Load shipped file always loads into slot
+  A, and the transition player plays on slot A. The Seeds, Generate, Scene
+  and Bar tabs name the slot on each action instead. The Gaps tab's transition player
   takes every `lab.transition` option (duration, feather, origin, angle,
   glow, an incoming photo).
 - **Reference** (the last editor tab): the lab's read-only tools laid out
@@ -175,7 +184,9 @@ pin in `nix/design-lab.nix`.
   contrast as drawn, gap effects, the bar band, subjects per layout and the
   image metrics), Scene ID map (`lab.wallpaperIdMap`, color or raw, a
   width, the picture and a table of its IDs), Tokens and Scene catalog (each with a filter), Scene
-  schema, Greeter (`lab.describeGreeter`) and Auth kit report.
+  schema, Bar schema (`lab.barSchema`: every field, its range and the
+  bar.toml key it sets, and the modules), Greeter (`lab.describeGreeter`)
+  and Auth kit report.
 - **Surface options**: switching on the Greeter, Lock, Notifications,
   Auth kit or Look picker surface adds its options to a row under the
   header, each through the `window.lab` call its tool makes: the greeter's
@@ -199,7 +210,16 @@ pin in `nix/design-lab.nix`.
   up/down, Ctrl+j/k or Tab/Shift+Tab change its wallpaper, typing filters,
   Enter keeps, Esc clears the filter and then reverts. In the header, the
   editor and the key hints, Tab still moves focus and Enter and Space press
-  the focused control; a surface's options keep every key). Esc backs
+  the focused control, and a key the focused control handles itself goes
+  to that control only, not to the picker: an open menu's arrows, Home,
+  End, Page Up and Down, letters and Escape; a closed menu's ArrowUp,
+  ArrowDown, Home, End and letters; a tab's or a radio's arrows, Home and
+  End; a slider's or spin button's arrows and paging keys; a focusable code
+  block's scrolling keys. Text fields keep every key. Other keys still
+  drive the picker, so its arrows work from its own toggle and from any
+  other button, and on the desktop every key is the picker's. Keys with
+  Alt, Ctrl or Meta are never kept. A surface's options keep every key).
+  Esc in an editor menu closes only the menu. Esc backs
   out of the greeter first (its power confirm, its session popup, then the
   greeter), else closes the launcher, popup or lock.
 
@@ -417,9 +437,8 @@ Every WebMCP tool the lab registers gets a control in the page that does
 the same thing, and both meet the accessibility bar: a name that contains
 the visible label, keyboard reach with a visible focus ring, and results
 in a live region. A new tool lands with its control and its entry in
-[`src/tool-ui.ts`](src/tool-ui.ts) in the same PR. The tools that predate
-this rule and still wait for a control are pinned by name in
-`tests/tool-ui.test.ts`, and that list only shrinks.
+[`src/tool-ui.ts`](src/tool-ui.ts) in the same PR. Every tool has its
+control: no tool is pending and none is partial.
 
 Each entry in `src/tool-ui.ts` is one of:
 
@@ -438,10 +457,10 @@ Each entry in `src/tool-ui.ts` is one of:
 
 - a registered tool has no entry, or an entry names a tool that is not
   registered;
-- a tool is pending but not on the test's `PENDING` list (a new tool
-  cannot land without its control);
-- a tool on `PENDING` is no longer pending. Remove it from the list in the
-  PR that gives it a control, so the list only shrinks.
+- a tool is pending (`missing`, or a `reference` without its panel): the
+  test's `PENDING` list is empty, so a new tool cannot land without its
+  control;
+- a tool's entry is `partial`: the `PARTIAL` list is empty too.
 
 `scripts/a11y-check.cjs` runs the built lab in Chromium and checks three
 things:
@@ -449,11 +468,12 @@ things:
 1. Every `ui` control (and each of its `more`) and `reference` panel
    exists once and is visible, and a `ui` control is enabled and
    reachable with Tab (a radio or a tab through its group). It prints how
-   many entries are pending.
+   many entries are pending and which are partial (none of either).
 2. axe-core (pinned in `package.json`) finds no serious or critical
    violation on the page, in any editor tab (the Reference tab with every
    card open and its preview, critique and ID map drawn; the Scene tab
-   with a scene loaded and checked) or on any surface with its options. The
+   with a scene loaded and checked; the Bar tab with variants generated and
+   one composed into slot A) or on any surface with its options. The
    exclusions are in the script, each with its reason: color contrast in
    the desktop mock (the look's own colors over its wallpaper, which the
    Contrast tab and `lab.critique()` measure), in the Seeds preview and in
@@ -461,7 +481,8 @@ things:
    over a blurred or translucent background, text over a gradient), the
    script measures it from the pixels under the text and fails it below
    4.5:1, or 3:1 for large text. Text it cannot find on screen fails too.
-3. Tab reaches every control in each editor tab, the top capsules, each
+3. Tab reaches every control in each editor tab, the editor head's slot
+   switch, the top capsules, each
    surface's options, the bar, and the bar popup, notifications,
    notification center, greeter and the auth kit's live focus chain. Each control must change its own
    pixels when it takes focus. The launcher holds the keys, as
@@ -482,8 +503,9 @@ What the keyboard pass leaves out, and why:
 - The look picker holds the keys while it is open (on the desktop, Tab
   moves its wallpaper, as in scoot), so its listbox is checked by check 1
   only. Tab, Enter and Space in the lab's header, editor and key hints
-  stay theirs. The
-  launcher holds them too; its check is the one above, not a focus walk.
+  stay theirs, and so does every key a focused control there handles
+  itself (see Keyboard above; `tests/keyboard-chrome.test.ts` covers it).
+  The launcher holds them too; its check is the one above, not a focus walk.
 - The auth kit's sheet draws each component in fixed states (fields drawn
   focused, buttons forced to hover or pressed). Only its live focus chain
   takes keys.
@@ -2179,6 +2201,16 @@ A bar design is the bar's structure as data: which modules sit in `left`,
 `titleDot` (the title's app-color dot). Every field is a bar.toml key that
 scootbar reads, so the exported file runs as is. `lab.barSchema()` has the
 full schema.
+
+In the editor's **Bar** tab: pick a seed, a mood and the look whose palette
+judges the chips, then **Generate variants** (up to six distinct designs
+from consecutive seeds; nothing is drawn yet). **Use** puts a variant in
+the design JSON, where you can edit it. **Validate** checks it: each error
+names its field and selects that field in the text when pressed.
+**Compose into A** or **B** draws it in that slot's bar (B turns compare on
+when it is off). **Export bar.toml** shows the chosen slot's composed bar,
+with **Download bar.toml** and **Copy**. The Reference tab's Bar schema
+card lists every field.
 
 ```js
 lab.generateBar({ seed: 1, mood: "calm" })   // [lab_generate_bar] draws it in slot a

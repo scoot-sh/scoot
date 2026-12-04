@@ -1,9 +1,14 @@
 <script setup lang="ts">
 // The editor sheet: tabs for the look's tokens, the seed generator, the
-// wallpaper generator, the scene JSON editor, contrast, per-app keys and
-// desktop config, gap tokens, the file, and the read-only reference.
+// wallpaper generator, the scene JSON editor, the bar designer, contrast,
+// per-app keys and desktop config, gap tokens, the file, and the read-only
+// reference. The head's slot switch picks the look the token tabs edit
+// (slot.ts).
+import { computed } from "vue"
 import { Tabs, TabsList, TabsPanel, TabsTab, TabsIndicator } from "@ui-sdk/vue/tabs"
-import { state } from "../state"
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/vue/segmented-control"
+import type { Slot } from "../edit"
+import { editLook, editSlot, setEditSlot, slotNote } from "./slot"
 import LookPanel from "./LookPanel.vue"
 import AppsPanel from "./AppsPanel.vue"
 import GapsPanel from "./GapsPanel.vue"
@@ -12,6 +17,7 @@ import GeneratePanel from "./GeneratePanel.vue"
 import ContrastPanel from "./ContrastPanel.vue"
 import FilePanel from "./FilePanel.vue"
 import ScenePanel from "./ScenePanel.vue"
+import BarPanel from "./BarPanel.vue"
 import ReferencePanel from "./ReferencePanel.vue"
 
 const TABS = [
@@ -19,12 +25,14 @@ const TABS = [
   { value: "seeds", label: "Seeds" },
   { value: "generate", label: "Generate" },
   { value: "scene", label: "Scene" },
+  { value: "bar", label: "Bar" },
   { value: "contrast", label: "Contrast" },
   { value: "apps", label: "Apps" },
   { value: "gaps", label: "Gaps" },
   { value: "file", label: "File" },
   { value: "reference", label: "Reference" },
 ]
+const slot = computed({ get: () => editSlot.value, set: (v: Slot | null) => v && setEditSlot(v) })
 </script>
 
 <template>
@@ -32,9 +40,21 @@ const TABS = [
     <Tabs default-value="look" class="tabs">
       <div class="sheet-head">
         <div class="title">
-          <h2>{{ state.look.title ?? state.look.name }}</h2>
-          <span>{{ state.look.description }}</span>
+          <div class="head-row">
+            <h2>{{ editLook.title ?? editLook.name }}</h2>
+            <div class="slot">
+              <span class="slot-label" aria-hidden="true">Editing</span>
+              <SegmentedControl v-model="slot" aria-label="Edit slot" class="l-seg">
+                <SegmentedControlIndicator class="l-seg-ind" />
+                <SegmentedControlItem value="a" class="l-chip" aria-label="Edit slot A">Slot A</SegmentedControlItem>
+                <SegmentedControlItem value="b" class="l-chip" aria-label="Edit slot B">Slot B</SegmentedControlItem>
+              </SegmentedControl>
+            </div>
+          </div>
+          <span>{{ editLook.description }}</span>
         </div>
+        <!-- Read out, not shown: the switch and the title show the slot. -->
+        <p class="l-sr-only" role="status" aria-label="Edit slot result">{{ slotNote }}</p>
         <TabsList aria-label="Editor" class="l-capsule tablist">
           <TabsIndicator class="tab-ind" />
           <TabsTab v-for="t in TABS" :key="t.value" :value="t.value" class="l-chip tab">{{ t.label }}</TabsTab>
@@ -45,6 +65,7 @@ const TABS = [
         <TabsPanel value="seeds"><SeedsPanel /></TabsPanel>
         <TabsPanel value="generate"><GeneratePanel /></TabsPanel>
         <TabsPanel value="scene"><ScenePanel /></TabsPanel>
+        <TabsPanel value="bar"><BarPanel /></TabsPanel>
         <TabsPanel value="contrast"><ContrastPanel /></TabsPanel>
         <TabsPanel value="apps"><AppsPanel /></TabsPanel>
         <TabsPanel value="gaps"><GapsPanel /></TabsPanel>
@@ -74,8 +95,29 @@ const TABS = [
   display: grid;
   gap: 16px;
 }
+.head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.head-row h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .title {
   padding: 0 6px;
+  min-width: 0;
+}
+.slot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.slot-label {
+  color: var(--lab-dim);
+  font-size: 12.5px;
 }
 h2 {
   margin: 0;

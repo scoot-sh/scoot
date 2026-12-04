@@ -17,17 +17,10 @@ beforeAll(async () => {
   await new Promise((r) => setTimeout(r, 0))
 })
 
-// The tools still waiting for their control or readable panel (the Bar
-// tab's, next). The list only shrinks: a tool that gets its
-// control comes off it in the same PR, and no tool joins it (a new tool
-// lands with its control).
-const PENDING = [
-  "lab_bar_schema",
-  "lab_validate_bar",
-  "lab_generate_bar",
-  "lab_compose_bar",
-  "lab_export_bar",
-]
+// The tools still waiting for their control or readable panel: none. The
+// list stays, empty, so a tool without its control fails here; it never
+// grows (a new tool lands with its control).
+const PENDING: string[] = []
 
 describe("tool-ui manifest", () => {
   it("sees the lab's tools registered", () => {
@@ -77,9 +70,11 @@ describe("tool-ui manifest", () => {
     }
   })
 
-  it("leaves partial only to what slot B cannot edit yet", () => {
+  // No tool's controls fall short of it. Like PENDING, this list never grows.
+  const PARTIAL: string[] = []
+  it("lets no tool's controls do less than the tool, past the pinned list", () => {
     const partial = Object.entries(TOOL_UI).flatMap(([name, entry]) => ("partial" in entry && entry.partial ? [name] : []))
-    expect(partial).toEqual(["lab_import_look", "lab_set_tokens"])
+    expect(partial).toEqual(PARTIAL)
   })
 
   it("counts a reference without its panel as pending", () => {

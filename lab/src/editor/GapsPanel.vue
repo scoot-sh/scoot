@@ -2,17 +2,24 @@
 // Proposed tokens, grouped by the gap effect each one switches on, with its
 // CPU cost. In "scoot-native only" mode none of them draw. The wallpaper
 // transitions (scootbg's own, with the chrome cross-fade) are driven, not
-// switched on by a token, so their player sits first.
+// switched on by a token, so their player sits first; it plays on slot A.
+// The tokens are the edited slot's (the head's slot switch, slot.ts).
 import { computed } from "vue"
 import { setToken, getToken } from "../edit"
 import { GAP_LIST as GAPS, NATIVE_EFFECTS } from "../fidelity"
-import { drawnGaps, lookGaps, state } from "../state"
-import { GAP_SAMPLE, LAB_LEAVES, leafTouches } from "../tokens/lab-ext"
+import { drawnGaps, state } from "../state"
+import { activeGaps, GAP_SAMPLE, LAB_LEAVES, leafTouches } from "../tokens/lab-ext"
 import { labFieldKind } from "./fields"
 import TokenField from "./TokenField.vue"
 import TransitionPanel from "./TransitionPanel.vue"
+import { editLook, editSlot, editSlotName } from "./slot"
 
-const drawn = computed(() => drawnGaps(state.look))
+const drawn = computed(() => drawnGaps(editLook.value))
+const lookGaps = computed(() => activeGaps(editLook.value.lab))
+/** The edited slot's lab tokens, which the two buttons set and clear. */
+function setLab(lab: typeof editLook.value.lab) {
+  editLook.value.lab = lab
+}
 const COST: Record<string, string> = { free: "free", cheap: "cheap", moderate: "moderate", expensive: "expensive" }
 </script>
 
@@ -23,10 +30,10 @@ const COST: Record<string, string> = { free: "free", cheap: "cheap", moderate: "
         <b>native</b> effects are what scootui and the compositor draw today. <b>gap</b> effects need new work in scoot; the lab draws them only in aspirational mode, badged on the desktop.
       </p>
       <div class="try">
-        <button type="button" class="l-chip l-primary" @click="state.look.lab = { ...(state.look.lab ?? {}), ...GAP_SAMPLE }">Try a sample of gap effects</button>
-        <button type="button" class="l-chip" @click="state.look.lab = undefined">Clear lab tokens</button>
+        <button type="button" class="l-chip l-primary" @click="setLab({ ...(editLook.lab ?? {}), ...GAP_SAMPLE })">Try a sample of gap effects</button>
+        <button type="button" class="l-chip" @click="setLab(undefined)">Clear lab tokens</button>
       </div>
-      <p class="mode">Now: <b>{{ state.fidelity === "native" ? "scoot-native only" : "aspirational" }}</b> · {{ lookGaps.length }} set · {{ drawn.length }} drawn</p>
+      <p class="mode">Now: <b>{{ state.fidelity === "native" ? "scoot-native only" : "aspirational" }}</b> · {{ lookGaps.length }} set · {{ drawn.length }} drawn in {{ editSlotName }}</p>
     </div>
     <TransitionPanel />
     <article v-for="g in GAPS" :key="g.id" class="gap" :data-on="(lookGaps as string[]).includes(g.id) || undefined">
@@ -44,10 +51,10 @@ const COST: Record<string, string> = { free: "free", cheap: "cheap", moderate: "
           :key="leaf.key"
           :path="`lab.${leaf.key}`"
           :kind="labFieldKind(leaf)"
-          :value="getToken(`lab.${leaf.key}`)"
+          :value="getToken(`lab.${leaf.key}`, editSlot)"
           :help="leaf.help"
           clearable
-          :apply="(v) => setToken(`lab.${leaf.key}`, v)"
+          :apply="(v) => setToken(`lab.${leaf.key}`, v, editSlot)"
         />
         <TokenField
           v-for="leaf in LAB_LEAVES.filter((l) => leafTouches(l, g.id) && (l.kind === 'colors' || l.kind === 'color-pair'))"
@@ -56,9 +63,9 @@ const COST: Record<string, string> = { free: "free", cheap: "cheap", moderate: "
           :path="`lab.${leaf.key}`"
           :label="`lab.${leaf.key} (comma-separated hex)`"
           :kind="{ type: 'text' }"
-          :value="(getToken(`lab.${leaf.key}`) as string[] | undefined)?.join(', ')"
+          :value="(getToken(`lab.${leaf.key}`, editSlot) as string[] | undefined)?.join(', ')"
           clearable
-          :apply="(v) => setToken(`lab.${leaf.key}`, v === undefined ? undefined : String(v).split(/[\s,]+/).filter(Boolean))"
+          :apply="(v) => setToken(`lab.${leaf.key}`, v === undefined ? undefined : String(v).split(/[\s,]+/).filter(Boolean), editSlot)"
         />
       </div>
     </article>

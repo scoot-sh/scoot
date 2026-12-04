@@ -780,6 +780,11 @@ Two `[bar]` keys change the bar's outline and what each module sits on.
 Both are file-only (no flag), a look may set them, and a reload applies
 them without restarting a module.
 
+To try shapes, chrome and module placement before writing the file, use
+the **Bar** tab of the [design lab](https://www.scoot.sh/lab/): it
+generates bar designs from a seed, draws the one you pick on its desktop,
+and exports it as `bar.toml`.
+
 ### `shape`: one bar, a capsule per section, or one capsule
 
 | | |

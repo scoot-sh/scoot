@@ -1,6 +1,8 @@
 <script setup lang="ts">
-// Import and export look.toml. Export is valid for scoot as written; lab
-// tokens ride along as trailing comments so they survive a round trip.
+// Import and export look.toml, for the edited slot (the head's slot switch,
+// slot.ts). Export is valid for scoot as written; lab tokens ride along as
+// trailing comments so they survive a round trip. Load shipped file always
+// loads into slot A, and says so.
 import { computed, onBeforeUnmount, ref } from "vue"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/vue/select"
 import { PRESETS } from "../tokens/presets"
@@ -10,15 +12,18 @@ import { exportLook } from "../tokens/toml"
 import { validateLook } from "../tokens/validate"
 import { exportBundle } from "../design"
 import { downloadBundle } from "./download"
+import { editLook, editSlot, editSlotName } from "./slot"
 
 const withLab = ref(true)
-const text = computed(() => exportLook(state.look, { lab: withLab.value }))
-const errors = computed(() => validateLook(state.look))
+const text = computed(() => exportLook(editLook.value, { lab: withLab.value }))
+const errors = computed(() => validateLook(editLook.value))
 const pasted = ref("")
 const result = ref<string>("")
 function load(src: string) {
-  const r = lab.importLook(src)
-  result.value = r.ok ? `Loaded ${state.look.name}${r.warnings?.length ? ` (${r.warnings.length} warnings)` : ""}` : r.errors.map((e) => `${e.path}: ${e.message}`).join("\n")
+  const r = lab.importLook(src, editSlot.value)
+  result.value = r.ok
+    ? `Loaded ${editLook.value.name} into ${editSlotName.value}${r.warnings?.length ? ` (${r.warnings.length} warnings)` : ""}`
+    : `Not loaded into ${editSlotName.value}:\n${r.errors.map((e) => `${e.path}: ${e.message}`).join("\n")}`
 }
 // The file input stays out of the tab order: its button opens it.
 const fileEl = ref<HTMLInputElement | null>(null)
@@ -37,11 +42,11 @@ function download() {
   URL.revokeObjectURL(a.href)
 }
 // look.nix: a home-manager module for ./scoot-looks/<name>/.
-const bundle = computed(() => exportBundle("a"))
+const bundle = computed(() => exportBundle(editSlot.value))
 const nix = computed(() => (bundle.value.ok ? bundle.value.nix : ""))
 const bundleNote = ref("")
 async function saveBundle() {
-  bundleNote.value = await downloadBundle("a")
+  bundleNote.value = await downloadBundle(editSlot.value)
 }
 
 const copied = ref(false)
@@ -77,7 +82,7 @@ function loadShipped() {
   <div class="stack">
     <section class="card">
       <div class="head">
-        <h3>Export</h3>
+        <h3>Export {{ editSlotName }}</h3>
         <label class="opt"><input v-model="withLab" type="checkbox" /> include lab tokens as comments</label>
       </div>
       <p v-if="errors.length" class="bad">{{ errors.length }} validation issue{{ errors.length > 1 ? "s" : "" }}: {{ errors.map((e) => `${e.path} ${e.message}`).join("; ") }}</p>
@@ -94,9 +99,9 @@ function loadShipped() {
         <h3>Use this look with Nix</h3>
       </div>
       <p>
-        The bundle unzips to <code>scoot-looks/{{ state.look.name }}/</code>. Unzip it in the folder that holds your home.nix:
-        <code>unzip {{ state.look.name }}.zip -d ~/.config/home-manager</code> (or wherever home.nix lives), then add
-        <code>imports = [ ./scoot-looks/{{ state.look.name }}/look.nix ];</code>
+        The bundle of {{ editSlotName }} unzips to <code>scoot-looks/{{ editLook.name }}/</code>. Unzip it in the folder that holds your home.nix:
+        <code>unzip {{ editLook.name }}.zip -d ~/.config/home-manager</code> (or wherever home.nix lives), then add
+        <code>imports = [ ./scoot-looks/{{ editLook.name }}/look.nix ];</code>
       </p>
       <pre class="code" tabindex="0" role="region" aria-label="look.nix">{{ nix }}</pre>
       <div class="actions">
@@ -122,7 +127,7 @@ function loadShipped() {
       <p class="dim l-status" role="status" aria-label="Shipped look result">{{ shippedNote }}</p>
     </section>
     <section class="card">
-      <h3>Import</h3>
+      <h3>Import into {{ editSlotName }}</h3>
       <textarea v-model="pasted" class="paste" aria-label="Paste a look.toml" placeholder="Paste a look.toml…" spellcheck="false" />
       <div class="actions">
         <button type="button" class="l-chip l-primary" :disabled="!pasted" @click="load(pasted)">Load</button>
