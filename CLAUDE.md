@@ -44,11 +44,16 @@ window layout OmniWM-style through the Accessibility API.
   Each visual PR posts lab and native previews side by side, and review
   checks that they match.
 - **Every lab tool has a UI.** (User, 2026-12-04.) Every WebMCP tool the
-  lab registers has a control in the page that does the same thing, and
+  lab registers gets a control in the page that does the same thing, and
   both meet the accessibility bar (keyboard reach, visible focus, names
   that match labels, results announced). A new tool lands with its
-  control and its `lab/src/tool-ui.ts` entry in the same PR;
-  `lab/scripts/a11y-check.cjs` checks both in CI.
+  control and its `lab/src/tool-ui.ts` entry in the same PR. The tools
+  that predate the rule and still wait for a control are pinned by name
+  in `lab/tests/tool-ui.test.ts`; that list only shrinks, and the test
+  fails when a tool is pending without being on it. In CI,
+  `lab/scripts/a11y-check.cjs` checks that each mapped control exists and
+  is reachable with Tab, runs axe, and walks the keyboard (see
+  `lab/README.md` for exactly what it covers).
 - **License: MIT.** niri (GPL-3.0) and OmniWM (GPL-2.0-only) may inspire
   design, but their code — including cursor-theme assets — must not be
   copied. Check licenses before borrowing from either.

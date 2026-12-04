@@ -8,7 +8,10 @@
 // `apply` sets the value and returns why it was refused (null: taken). A
 // refusal shows under the field, in a live region the control names with
 // aria-describedby and marks aria-invalid, until the field's value changes
-// (taken, set elsewhere, or another look). The token's help is the
+// (taken, set elsewhere, or another look). A typed field (text, color)
+// still applies each keystroke it can, but holds a refusal back until the
+// edit is committed (Enter or leaving the field), so a half-typed value
+// neither announces nor moves the layout. The token's help is the
 // control's description too, shown while the field has focus.
 import { computed, ref, useId, watch } from "vue"
 import { Input } from "@ui-sdk/vue/input"
@@ -43,11 +46,14 @@ const props = defineProps<{
 const text = ref("")
 /** Why the last edit was refused: what the field shows is not the look's value. */
 const error = ref<string | null>(null)
+/** A typed field's refusal, shown once the edit is committed (null: what is typed was taken). */
+const typed = ref<string | null>(null)
 watch(
   () => props.value,
   (v) => {
     text.value = v === undefined || v === null ? "" : String(v)
     error.value = null
+    typed.value = null
   },
   { immediate: true },
 )
@@ -63,9 +69,14 @@ function onText(v: string) {
   text.value = v
   if (props.kind.type === "color") {
     const hex = v.startsWith("#") ? v : `#${v}`
-    if (isHex(hex)) set(hex)
-    else error.value = v.length > 0 ? `${props.path}: not a color (#rrggbb)` : null
-  } else set(v === "" ? undefined : v)
+    typed.value = isHex(hex) ? props.apply(hex) : v.length > 0 ? `${props.path}: not a color (#rrggbb)` : null
+  } else typed.value = props.apply(v === "" ? undefined : v)
+  // Taken: nothing is wrong any more, say so at once.
+  if (!typed.value) error.value = null
+}
+/** Enter or leaving a typed field: its refusal, if any, is now the field's. */
+function commit() {
+  error.value = typed.value
 }
 function onPick(e: Event) {
   const v = (e.target as HTMLInputElement).value
@@ -97,7 +108,7 @@ const unset = computed(() => props.value === undefined || props.value === null)
         <label class="l-swatch" :style="{ background: swatch }" :class="{ 'l-derived': unset }">
           <input type="color" :value="isHex(swatch) ? swatch : '#000000'" :aria-label="`${path} picker`" tabindex="-1" @input="onPick" />
         </label>
-        <Input class="l-input l-mono" :aria-label="path" :aria-invalid="error ? true : undefined" :aria-describedby="describedBy" :value="text" :placeholder="fallback ? `= ${fallback}` : '#rrggbb'" spellcheck="false" @value-change="onText" />
+        <Input class="l-input l-mono" :aria-label="path" :aria-invalid="error ? true : undefined" :aria-describedby="describedBy" :value="text" :placeholder="fallback ? `= ${fallback}` : '#rrggbb'" spellcheck="false" @value-change="onText" @blur="commit" @keydown.enter="commit" />
       </template>
       <NumberInput v-else-if="kind.type === 'number'" class="l-num" :value="num" :min="kind.min" :max="kind.max" :step="kind.step" @value-change="onNum">
         <NumberInputGroup class="l-num-group">
@@ -119,7 +130,7 @@ const unset = computed(() => props.value === undefined || props.value === null)
       <Switch v-else-if="kind.type === 'bool'" :checked="value === true" :aria-label="path" :aria-invalid="error ? true : undefined" :aria-describedby="describedBy" class="l-switch" @checked-change="(v: boolean) => set(v)">
         <SwitchThumb class="l-thumb" />
       </Switch>
-      <Input v-else class="l-input" :aria-label="path" :aria-invalid="error ? true : undefined" :aria-describedby="describedBy" :value="text" :placeholder="fallback ? `= ${fallback}` : ''" spellcheck="false" @value-change="onText" />
+      <Input v-else class="l-input" :aria-label="path" :aria-invalid="error ? true : undefined" :aria-describedby="describedBy" :value="text" :placeholder="fallback ? `= ${fallback}` : ''" spellcheck="false" @value-change="onText" @blur="commit" @keydown.enter="commit" />
     </div>
     <!-- Always in the page, so a screen reader hears the refusal the moment it appears. -->
     <p :id="errorId" class="l-error" aria-live="polite">{{ error ?? "" }}</p>

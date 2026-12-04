@@ -155,7 +155,8 @@ const basePresetTitle = computed(() => PRESETS.find((x) => x.name === state.base
             </SelectContent>
           </Select>
         </div>
-        <button type="button" class="l-chip l-capsule-btn" :aria-pressed="!editorOpen" aria-label="Hide editor" @click="editorOpen = !editorOpen">{{ editorOpen ? "Hide editor" : "Show editor" }}</button>
+        <!-- Named by its text ("Hide editor" or "Show editor"); aria-expanded says which. -->
+        <button type="button" class="l-chip l-capsule-btn" :aria-expanded="editorOpen" :data-pressed="!editorOpen || undefined" @click="editorOpen = !editorOpen">{{ editorOpen ? "Hide editor" : "Show editor" }}</button>
         <div class="l-capsule surfaces">
           <Toggle
             v-for="s in SURFACES"

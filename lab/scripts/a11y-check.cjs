@@ -16,10 +16,18 @@
 //      Prints how many entries still wait for their control or panel.
 //   2. axe (axe-core, pinned in package.json) over the page, every editor
 //      tab and every surface: no serious or critical violation, outside the
-//      exclusions in EXCLUDE (each says why).
-//   3. Keyboard. Tab walks each editor tab, the top capsules and the bar:
-//      every control Tab reaches shows a focus indicator (its pixels change
-//      when it takes focus), and every focusable control there is reached.
+//      exclusions in EXCLUDE (each says why). Color contrast axe leaves
+//      undecided (a translucent or blurred background, text over a
+//      gradient) is measured from the pixels under the glyphs and held to
+//      4.5:1, 3:1 for large text (measureContrast).
+//   3. Keyboard. Tab walks each editor tab, the top capsules, the bar and
+//      the surfaces with controls (KEYBOARD_SURFACES): every control Tab
+//      reaches shows a focus indicator (its pixels change when it takes
+//      focus, with text selection drawn transparent and a field's help
+//      tooltip hidden, so neither passes for one), and every focusable
+//      control there is reached. Each Select in the top bar and the editor
+//      opens with Enter, has an item highlighted from the keyboard (at once
+//      or after ArrowDown), and closes with Escape back to its trigger.
 //
 // Prints one JSON line per check and exits 1 when any fails (--report runs
 // all three before exiting; by default the first failing check stops it).
@@ -193,7 +201,7 @@ async function axe(page, label, include) {
   await page.addScriptTag({ content: AXE })
   return page.evaluate(
     async ({ label, include, exclude }) => {
-      const res = await window.axe.run(include ? { include: [include] } : document, { resultTypes: ["violations"] })
+      const res = await window.axe.run(include ? { include: [include] } : document, { resultTypes: ["violations", "incomplete"] })
       const blocking = []
       const excluded = []
       for (const v of res.violations) {
@@ -204,7 +212,19 @@ async function axe(page, label, include) {
           ;(why ? excluded : blocking).push({ rule: v.id, impact: v.impact, target: node.target.join(" "), why: why?.why, summary: (node.failureSummary ?? "").split("\n").slice(1, 3).join(" ").trim() })
         }
       }
-      return { label, violations: res.violations.length, blocking, excluded: excluded.length }
+      // Contrast axe could not decide (a translucent or blurred background,
+      // a gradient, text over an image): measured from pixels below, unless
+      // an exclusion covers it.
+      const undecided = []
+      for (const v of res.incomplete) {
+        if (v.id !== "color-contrast") continue
+        for (const node of v.nodes) {
+          const target = node.target.join(" ")
+          const el = document.querySelector(target)
+          if (el && !exclude.some((x) => x.rule === v.id && el.closest(x.within))) undecided.push({ target, why: node.any[0]?.data?.messageKey ?? "" })
+        }
+      }
+      return { label, violations: res.violations.length, blocking, excluded: excluded.length, undecided }
     },
     { label, include, exclude: EXCLUDE },
   )
@@ -213,18 +233,128 @@ async function axe(page, label, include) {
 async function axePass(page, url) {
   const runs = []
   await open(page, url)
-  runs.push(await axe(page, "page"))
+  // Each undecided element once: the top bar is in every surface's run.
+  const done = new Set()
+  const measure = async (run) => {
+    run.measured = []
+    for (const u of run.undecided) {
+      if (done.has(u.target)) continue
+      done.add(u.target)
+      run.measured.push({ ...(await measureContrast(page, u.target)), why: u.why })
+    }
+    return run
+  }
+  runs.push(await measure(await axe(page, "page")))
   for (const t of TABS) {
     await tab(page, t)
-    runs.push(await axe(page, `tab ${t}`, "aside"))
+    runs.push(await measure(await axe(page, `tab ${t}`, "aside")))
   }
   for (const s of SURFACES) {
     await surface(page, s, true)
-    runs.push(await axe(page, `surface ${s}`, "main"))
+    runs.push(await measure(await axe(page, `surface ${s}`, "main")))
     await surface(page, s, false)
   }
   const blocking = runs.flatMap((r) => r.blocking.map((b) => ({ at: r.label, ...b })))
-  return { check: "axe", ok: blocking.length === 0, runs: runs.map((r) => ({ at: r.label, violations: r.violations, blocking: r.blocking.length, excluded: r.excluded })), blocking }
+  // Undecided contrast: a measured ratio under the bar blocks; one that
+  // could not be measured (nothing on screen) is listed.
+  const low = runs.flatMap((r) => r.measured.filter((m) => m.ok === false).map((m) => ({ at: r.label, rule: "color-contrast (measured)", ...m })))
+  const unmeasured = runs.flatMap((r) => r.measured.filter((m) => m.unmeasured).map((m) => ({ at: r.label, ...m })))
+  blocking.push(...low)
+  return {
+    check: "axe",
+    ok: blocking.length === 0,
+    runs: runs.map((r) => ({ at: r.label, violations: r.violations, blocking: r.blocking.length, excluded: r.excluded, measured: r.measured.filter((m) => !m.unmeasured).length })),
+    blocking,
+    unmeasured,
+    measured: REPORT ? runs.flatMap((r) => r.measured.map((m) => ({ at: r.label, ...m }))) : undefined,
+  }
+}
+
+/**
+ * The contrast axe left undecided, from the pixels. The element is shot
+ * as drawn and with its glyphs' fill made transparent (not its color: a
+ * switch thumb or a border painted in currentColor stays): the pixels that
+ * change are its glyphs, and the second shot is the background under each.
+ * The text color, with its alpha and every ancestor's opacity, composited
+ * over that background is the ink. The worst glyph pixel is the ratio,
+ * held to 4.5:1 (3:1 for large text). Pixels beside the text (a switch, a
+ * swatch) do not count.
+ */
+async function measureContrast(page, target) {
+  const at = await page.evaluate((target) => {
+    const el = document.querySelector(target)
+    if (!el) return null
+    el.scrollIntoView({ block: "center", inline: "nearest" })
+    const cs = getComputedStyle(el)
+    const r = el.getBoundingClientRect()
+    const px = (v) => parseFloat(v) || 0
+    const box = {
+      l: r.left + px(cs.borderLeftWidth) + px(cs.paddingLeft),
+      t: r.top + px(cs.borderTopWidth) + px(cs.paddingTop),
+      r: r.right - px(cs.borderRightWidth) - px(cs.paddingRight),
+      b: r.bottom - px(cs.borderBottomWidth) - px(cs.paddingBottom),
+    }
+    const l = Math.max(0, Math.round(box.l))
+    const t = Math.max(0, Math.round(box.t))
+    const w = Math.min(innerWidth, Math.round(box.r)) - l
+    const h = Math.min(innerHeight, Math.round(box.b)) - t
+    if (w < 1 || h < 1 || cs.visibility === "hidden") return { empty: true }
+    // The text color as sRGB bytes, whatever space the CSS wrote it in.
+    const g = new OffscreenCanvas(1, 1).getContext("2d")
+    g.fillStyle = cs.color
+    g.fillRect(0, 0, 1, 1)
+    const [cr, cg, cb, ca] = g.getImageData(0, 0, 1, 1).data
+    let alpha = ca / 255
+    for (let a = el; a; a = a.parentElement) alpha *= parseFloat(getComputedStyle(a).opacity)
+    const size = px(cs.fontSize)
+    const large = size >= 24 || (size >= 18.66 && Number(cs.fontWeight) >= 700)
+    el.setAttribute("data-a11y-ink", "")
+    return { clip: { x: l, y: t, width: w, height: h }, ink: [cr, cg, cb], alpha, large }
+  }, target)
+  if (!at || at.empty) return { target, unmeasured: at ? "nothing shown" : "gone" }
+  const drawn = await shot(page, at.clip)
+  const style = await page.addStyleTag({ content: "[data-a11y-ink], [data-a11y-ink] * { -webkit-text-fill-color: transparent !important; text-shadow: none !important; }" })
+  const bg = await shot(page, at.clip)
+  await style.evaluate((s) => s.remove())
+  const ratio = await page.evaluate(
+    async ({ b64, drawn64, ink, alpha }) => {
+      document.querySelector("[data-a11y-ink]")?.removeAttribute("data-a11y-ink")
+      const pixels = async (b64) => {
+        const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob())
+        const c = new OffscreenCanvas(bmp.width, bmp.height)
+        const g = c.getContext("2d")
+        g.drawImage(bmp, 0, 0)
+        return g.getImageData(0, 0, bmp.width, bmp.height).data
+      }
+      const [d, t] = await Promise.all([pixels(b64), pixels(drawn64)])
+      const lin = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+      const lum = (r, g, b) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+      let worst = Infinity
+      for (let i = 0; i < d.length; i += 4) {
+        // A glyph pixel moved from the background toward the ink: some
+        // coverage of this element's own text, not noise at a thumb's edge
+        // or a child's text in another color (measured on its own).
+        const fg = ink.map((v, k) => v * alpha + d[i + k] * (1 - alpha))
+        const v = [t[i] - d[i], t[i + 1] - d[i + 1], t[i + 2] - d[i + 2]]
+        const w = [fg[0] - d[i], fg[1] - d[i + 1], fg[2] - d[i + 2]]
+        if (Math.max(...v.map(Math.abs)) < 16) continue
+        const ww = w[0] * w[0] + w[1] * w[1] + w[2] * w[2]
+        if (!ww) continue
+        const cover = (v[0] * w[0] + v[1] * w[1] + v[2] * w[2]) / ww
+        if (cover < 0.2 || cover > 1.3 || Math.max(...v.map((x, k) => Math.abs(x - cover * w[k]))) >= 24) continue
+        const bl = lum(d[i], d[i + 1], d[i + 2])
+        const fl = lum(...fg)
+        worst = Math.min(worst, (Math.max(bl, fl) + 0.05) / (Math.min(bl, fl) + 0.05))
+      }
+      return worst === Infinity ? null : worst
+    },
+    { b64: bg.toString("base64"), drawn64: drawn.toString("base64"), ink: at.ink, alpha: at.alpha },
+  )
+  // No glyph of its color on screen: text that vanishes into its
+  // background fails like a low ratio.
+  if (ratio === null) return { target, ratio: 1, needs: at.large ? 3 : 4.5, ok: false, note: "no glyph of its color found" }
+  const needs = at.large ? 3 : 4.5
+  return { target, ratio: Math.round(ratio * 100) / 100, needs, ok: ratio >= needs }
 }
 
 // 3. Keyboard -----------------------------------------------------------
@@ -245,7 +375,7 @@ async function reachable(page, root) {
       // Kept out of the tab order on purpose: each color swatch's picker
       // (the hex field beside it sets the same value), and a number
       // field's − and + (ui-sdk; ArrowUp and ArrowDown in the field step it).
-      if (el.matches("input[type='color']")) continue
+      if (el.matches(".l-swatch input[type='color']")) continue
       const controls = el.getAttribute("aria-controls")
       if (el.tabIndex < 0 && controls && el.closest("[role='group']")?.querySelector(`[id='${CSS.escape(controls)}']`)?.tabIndex >= 0) continue
       const key = el.getAttribute("aria-label") || el.textContent.trim().slice(0, 40) || el.tagName
@@ -264,6 +394,32 @@ async function shot(page, box) {
   return page.screenshot({ clip: box, animations: "disabled", caret: "hide" })
 }
 
+// Whether two shots of the same box differ by more than raster noise: a
+// few pixels a level or two apart come and go between identical frames
+// (text and backdrop filters), so a change is at least 3 pixels with a
+// channel 16 levels apart. Decoded in the page: nothing to install.
+async function differs(page, a, b) {
+  return page.evaluate(
+    async ([a, b]) => {
+      const pixels = async (b64) => {
+        const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob())
+        const c = new OffscreenCanvas(bmp.width, bmp.height)
+        const g = c.getContext("2d")
+        g.drawImage(bmp, 0, 0)
+        return g.getImageData(0, 0, bmp.width, bmp.height).data
+      }
+      const [p, q] = await Promise.all([pixels(a), pixels(b)])
+      if (p.length !== q.length) return true
+      let n = 0
+      for (let i = 0; i < p.length; i += 4) {
+        if (Math.max(Math.abs(p[i] - q[i]), Math.abs(p[i + 1] - q[i + 1]), Math.abs(p[i + 2] - q[i + 2])) >= 16 && ++n >= 3) return true
+      }
+      return false
+    },
+    [a.toString("base64"), b.toString("base64")],
+  )
+}
+
 async function walk(page, label, root, start) {
   const targets = await reachable(page, root)
   await start()
@@ -277,8 +433,38 @@ async function walk(page, label, root, start) {
       const el = document.activeElement
       if (!el || !el.closest(root)) return null
       el.setAttribute("data-a11y-cur", "")
-      const r = el.getBoundingClientRect()
-      return { key: el.getAttribute("data-a11y-key"), name: el.getAttribute("aria-label") || el.textContent.trim().slice(0, 40) || el.tagName, box: { x: Math.max(0, r.x - 4), y: Math.max(0, r.y - 4), width: r.width + 8, height: r.height + 8 } }
+      // The clip: the control, grown by how far its own focus ring reaches
+      // outside it (outline, outer box-shadows), and by a small wrapper's
+      // ring where the focus style sits there instead (a swatch cell, a
+      // slider thumb). Never a wrapper that holds another control: a
+      // neighbour reacting to focus-within (a field row's reset ×) is not
+      // this control's indicator.
+      const reach = (node) => {
+        const cs = getComputedStyle(node)
+        let r = cs.outlineStyle !== "none" ? parseFloat(cs.outlineWidth) + Math.max(0, parseFloat(cs.outlineOffset)) : 0
+        for (const sh of cs.boxShadow === "none" ? [] : cs.boxShadow.split(/,(?![^(]*\))/)) {
+          if (/inset/.test(sh)) continue
+          const [x = 0, y = 0, blur = 0, spread = 0] = (sh.match(/-?[\d.]+px/g) ?? []).map(parseFloat)
+          r = Math.max(r, Math.max(Math.abs(x), Math.abs(y)) + blur + spread)
+        }
+        return Math.min(r, 12)
+      }
+      const own = el.getBoundingClientRect()
+      let box = { l: own.left, t: own.top, r: own.right, b: own.bottom }
+      const grow = (rect, by) => {
+        box = { l: Math.min(box.l, rect.left - by), t: Math.min(box.t, rect.top - by), r: Math.max(box.r, rect.right + by), b: Math.max(box.b, rect.bottom + by) }
+      }
+      grow(own, reach(el))
+      const area = Math.max(1, own.width * own.height)
+      for (let a = el.parentElement, k = 0; a && k < 3; a = a.parentElement, k++) {
+        const ar = a.getBoundingClientRect()
+        if (ar.width * ar.height > 4 * area) break
+        if ([...a.querySelectorAll("a[href], button, input, select, textarea, [tabindex]")].some((o) => o !== el && o.tabIndex >= 0)) break
+        grow(ar, reach(a))
+      }
+      const x = Math.max(0, Math.floor(box.l) - 1)
+      const y = Math.max(0, Math.floor(box.t) - 1)
+      return { key: el.getAttribute("data-a11y-key"), name: el.getAttribute("aria-label") || el.textContent.trim().slice(0, 40) || el.tagName, box: { x, y, width: Math.ceil(box.r) + 1 - x, height: Math.ceil(box.b) + 1 - y } }
     }, root)
     if (!cur) {
       // Focus left the region: done once something in it was reached.
@@ -295,7 +481,20 @@ async function walk(page, label, root, start) {
     // Back to it from script, not Tab: Shift+Tab from the page's first
     // control leaves the page, and Tab back would not return to it.
     const focused = await shot(page, cur.box)
+    // Shift+Tab can scroll a panel to the previous control: put every
+    // scroller back, or a shifted panel passes for an indicator.
+    await page.evaluate(() => {
+      for (let a = document.querySelector("[data-a11y-cur]")?.parentElement; a; a = a.parentElement) a.dataset.a11yScroll = `${a.scrollLeft},${a.scrollTop}`
+    })
     await page.keyboard.press("Shift+Tab")
+    await page.evaluate(() => {
+      for (const a of document.querySelectorAll("[data-a11y-scroll]")) {
+        const [l, t] = a.dataset.a11yScroll.split(",").map(Number)
+        a.scrollLeft = l
+        a.scrollTop = t
+        delete a.dataset.a11yScroll
+      }
+    })
     const before = await shot(page, cur.box)
     const back = await page.evaluate(() => {
       const el = document.querySelector("[data-a11y-cur]")
@@ -303,30 +502,91 @@ async function walk(page, label, root, start) {
       return !!el && document.activeElement === el
     })
     if (!back) throw new Error(`a11y-check: focus did not return to ${cur.name}`)
-    if (focused.equals(before)) unseen.push(cur.name)
+    if (!(await differs(page, focused, before))) unseen.push(cur.name)
   }
   const unreached = targets.filter((t) => !t.tabbable || !reached.has(t.id)).map((t) => (t.tabbable ? t.key : `${t.key} (tabindex -1)`))
   return { at: label, controls: targets.length, reached: reached.size, unreached, noIndicator: unseen }
 }
 
+// Surfaces with controls, by toggle name and root. The look picker is
+// left out: it holds the keys while open (Tab moves its wallpaper, as
+// natively) and its listbox is checked by the tool-to-UI pass. The window
+// switcher, OSD and agent chip have nothing to press.
+const KEYBOARD_SURFACES = [
+  ["popup", "[data-side='a'] [data-surface='popups']"],
+  ["launcher", "[data-side='a'] [data-surface='launcher']"],
+  ["notifications", "[data-side='a'] [data-surface='notifications']"],
+  ["notification center", "[data-side='a'] [data-surface='notify-center']"],
+  ["lock", "[data-side='a'] [data-surface='lock']"],
+  ["greeter", "[data-side='a'] [data-surface='greeter']"],
+  // The auth kit's sheet draws each component in fixed states (fields drawn
+  // focused, buttons forced to hover or pressed): pictures of states, not
+  // controls. Its live focus chain is what a key reaches.
+  ["auth kit", "[data-side='a'] [data-surface='authkit'] .chain"],
+]
+
+/** Every Select: Enter opens its menu with an item highlighted, ArrowDown moves the highlight, Escape closes it and focus is back on the trigger. */
+async function selectMenus(page) {
+  const failures = []
+  let checked = 0
+  for (const t of [null, ...TABS]) {
+    if (t) await tab(page, t)
+    const root = t ? "aside [role='tabpanel']" : "main header.top"
+    const n = await page.locator(`${root} [role='combobox'][aria-haspopup='listbox'], ${root} button[aria-haspopup='listbox']`).count()
+    for (let i = 0; i < n; i++) {
+      const trigger = page.locator(`${root} [role='combobox'][aria-haspopup='listbox'], ${root} button[aria-haspopup='listbox']`).nth(i)
+      if (!(await trigger.isVisible()) || (await trigger.isDisabled())) continue
+      const name = (await trigger.getAttribute("aria-label")) ?? (await trigger.textContent())?.trim()
+      await trigger.focus()
+      await page.keyboard.press("Enter")
+      await page.waitForTimeout(150)
+      const opened = await page.evaluate(() => {
+        const list = [...document.querySelectorAll("[role='listbox']")].find((l) => l.getBoundingClientRect().height > 0 && !l.closest("[data-surface]"))
+        const hi = list?.querySelector("[role='option'][data-highlighted]")
+        return { open: !!list, highlighted: hi?.textContent?.trim() ?? null }
+      })
+      await page.keyboard.press("ArrowDown")
+      const moved = await page.evaluate(() => document.querySelector("[role='option'][data-highlighted]")?.textContent?.trim() ?? null)
+      await page.keyboard.press("Escape")
+      await page.waitForTimeout(150)
+      const back = await trigger.evaluate((el) => document.activeElement === el)
+      checked++
+      if (!opened.open) failures.push(`${name}: Enter opens no menu`)
+      else if (!opened.highlighted && !moved) failures.push(`${name}: no item is highlighted from the keyboard`)
+      else if (!back) failures.push(`${name}: Escape does not return focus to the trigger`)
+    }
+  }
+  return { at: "select menus", controls: checked, reached: checked - failures.length, unreached: failures, noIndicator: [] }
+}
+
 async function keyboardPass(page, url) {
   const panels = []
   await open(page, url)
+  // Tabbing into a text field selects its text: the highlight must not
+  // pass for a focus ring. Transitions off, so both shots are of a
+  // settled state. A field's help tooltip opens on focus-within and can
+  // lie over the next control: hidden, since it is no focus ring either.
+  await page.addStyleTag({ content: "::selection { background: transparent !important; color: inherit !important; } *, *::before, *::after { transition: none !important; } .l-help { display: none !important; }" })
   for (const t of TABS) {
     await tab(page, t)
     panels.push(await walk(page, `tab ${t}`, "aside [role='tabpanel']", () => page.getByRole("tab", { name: t, exact: true }).focus()))
   }
   panels.push(await walk(page, "top capsules", "main header.top", () => page.evaluate(() => document.activeElement?.blur())))
-  panels.push(
-    await walk(page, "bar", "[data-side='a'] [data-surface='bar']", () =>
-      page.evaluate(() => {
-        // From the last control before the bar in document order.
-        const bar = document.querySelector("[data-side='a'] [data-surface='bar']")
-        const before = [...document.querySelectorAll("button, input, [tabindex]:not([tabindex='-1'])")].filter((el) => bar && bar.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING).pop()
-        before?.focus()
-      }),
-    ),
-  )
+  // The desktop's own controls: the bar, and each surface with something
+  // to press, walked from the last control before it in document order.
+  const before = (root) =>
+    page.evaluate((root) => {
+      const r = document.querySelector(root)
+      const all = [...document.querySelectorAll("button, input, textarea, [tabindex]:not([tabindex='-1'])")]
+      all.filter((el) => r && r.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING && !r.contains(el)).pop()?.focus()
+    }, root)
+  panels.push(await walk(page, "bar", "[data-side='a'] [data-surface='bar']", () => before("[data-side='a'] [data-surface='bar']")))
+  for (const [name, root] of KEYBOARD_SURFACES) {
+    await surface(page, name, true)
+    panels.push(await walk(page, `surface ${name}`, root, () => before(root)))
+    await surface(page, name, false)
+  }
+  panels.push(await selectMenus(page))
   const bad = panels.filter((p) => p.unreached.length || p.noIndicator.length)
   return { check: "keyboard", ok: bad.length === 0, panels }
 }

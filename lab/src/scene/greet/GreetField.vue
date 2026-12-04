@@ -47,7 +47,7 @@ const trail = computed(() => (f.value.state === "failed" ? "alert" : f.value.sta
     <span v-else class="dots" role="img" :aria-label="`${f.prompt}, hidden`"><i v-for="n in f.dots" :key="n" /></span>
     <i v-if="caret && !empty" class="caret" />
     <span class="grow" />
-    <span v-if="layout && !f.echo && f.focused && (f.state === 'typing' || f.state === 'failed')" :title="layout.name"  role="img" :aria-label="`Keyboard layout: ${layout.name}`" class="lay">{{ layout.short }}</span>
+    <span v-if="layout && !f.echo && f.focused && (f.state === 'typing' || f.state === 'failed')" :title="layout.name" role="img" :aria-label="`Keyboard layout: ${layout.name}`" class="lay">{{ layout.short }}</span>
     <span v-if="trail === 'caps'" class="trail" role="img" aria-label="Caps Lock is on"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path :d="PATH.caps" fill="currentColor" /></svg></span>
     <span v-else-if="trail === 'alert'" class="trail alert" aria-hidden="true">!</span>
     <span v-else-if="trail === 'spinner'" class="trail" aria-hidden="true"><svg viewBox="0 0 20 20" width="16" height="16" class="spin"><path d="M10 2.5A7.5 7.5 0 1 1 2.5 10" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none" /></svg></span>

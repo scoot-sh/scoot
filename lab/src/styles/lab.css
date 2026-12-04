@@ -211,6 +211,9 @@ button {
   align-items: center;
   gap: 8px;
   min-height: 18px;
+  /* Shrinks to the field, so a long name ends in an ellipsis and its
+     reset button stays in the field, not under the next column's label. */
+  min-width: 0;
 }
 .l-label {
   font: 500 12.5px/1.2 var(--lab-mono);
@@ -376,6 +379,17 @@ button {
 }
 .l-thumb[data-checked] {
   transform: translateX(18px);
+}
+
+/* Lab chrome: keyboard focus on the desktop mock's controls (a popup's,
+   the launcher's field, a notification's or the center's buttons, the
+   greeter's), in the surface's own ink. Nothing draws until a key moves
+   focus there (LAB_APPROXIMATIONS keyboard-focus). The auth kit draws its
+   own focus ring. */
+:is([data-surface="popups"], [data-surface="launcher"], [data-surface="notifications"], [data-surface="notify-center"], [data-surface="greeter"])
+  :is(button, input, textarea, [tabindex]):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
 /* Visually hidden, still read by a screen reader. A status line (.l-status)

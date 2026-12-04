@@ -157,7 +157,9 @@ pin in `nix/design-lab.nix`.
   [Generating a wallpaper](#generating-a-wallpaper)); WCAG and APCA contrast per pair, with scoot's
   refusing pairs marked; look.toml import and export; A/B compare.
   Switching looks keeps your edits to each one (the look menu shows
-  "edited"); Revert drops them.
+  "edited"); Revert drops them. A field takes each valid value as you
+  type; when the value you leave it with is refused, the reason shows
+  under the field (and is announced) once you press Enter or leave it.
 - **Keyboard** (Alt stands in for Super): Alt+h/l focus column, Alt+j/k focus
   window, Alt+Shift+h/l move column, Alt+1–9 workspace, Alt+r cycle width,
   Alt+Return terminal, Alt+q close, Alt+d launcher, Alt+Shift+t next look,
@@ -381,7 +383,7 @@ Without `CHROME`, it uses a `playwright` package with its own browser.
 Every WebMCP tool the lab registers has a control in the page that does
 the same thing, and both meet the accessibility bar: a name that contains
 the visible label, keyboard reach with a visible focus ring, and results
-in a live region. Adding a tool means adding its control and its entry in
+in a live region. A new tool lands with its control and its entry in
 [`src/tool-ui.ts`](src/tool-ui.ts) in the same PR.
 
 Each entry in `src/tool-ui.ts` is one of:
@@ -395,24 +397,51 @@ Each entry in `src/tool-ui.ts` is one of:
 - `page`: ui-sdk's `snapshot`, `query` and `act`, which work through the
   page's own controls.
 
-`tests/tool-ui.test.ts` (in `pnpm test`) fails when a registered tool has
-no entry or an entry names a tool that is not registered.
+`tests/tool-ui.test.ts` (in `pnpm test`) fails when:
+
+- a registered tool has no entry, or an entry names a tool that is not
+  registered;
+- a tool is pending but not on the test's `PENDING` list (a new tool
+  cannot land without its control);
+- a tool on `PENDING` is no longer pending. Remove it from the list in the
+  PR that gives it a control, so the list only shrinks.
+
 `scripts/a11y-check.cjs` runs the built lab in Chromium and checks three
 things:
 
 1. Every `ui` control and `reference` panel exists and is visible, and a
    `ui` control is enabled and reachable with Tab. It prints how many
-   entries are pending; that count should only go down.
+   entries are pending.
 2. axe-core (pinned in `package.json`) finds no serious or critical
    violation on the page, in any editor tab or on any surface. The
    exclusions are in the script, each with its reason: color contrast in
    the desktop mock (the look's own colors over its wallpaper, which the
    Contrast tab and `lab.critique()` measure), in the Seeds preview and in
-   a Contrast row's sample.
-3. Tab reaches every control in each editor tab, the top capsules and the
-   bar, and each one shows a focus indicator. A number field's − and +
-   (ArrowUp and ArrowDown step the field) and a color swatch's picker (the
-   hex field beside it sets the same value) stay out of the tab order.
+   a Contrast row's sample. Where axe cannot decide a contrast (lab chrome
+   over a blurred or translucent background, text over a gradient), the
+   script measures it from the pixels under the text and fails it below
+   4.5:1, or 3:1 for large text. Text it cannot find on screen fails too.
+3. Tab reaches every control in each editor tab, the top capsules, the
+   bar, and the bar popup, launcher, notifications, notification center,
+   greeter and the auth kit's live focus chain. Each control must change
+   its own pixels when it takes focus. Text selection is drawn
+   transparent and a field's help tooltip is hidden, so neither counts as
+   a focus ring. Every Select in the top bar and the editor must open with
+   Enter, highlight an item from the keyboard and close with Escape back
+   to its trigger.
+
+What the keyboard pass leaves out, and why:
+
+- A number field's − and + are out of the tab order on purpose (ArrowUp
+  and ArrowDown in the field step it), and so is a palette swatch's color
+  picker (the hex field beside it sets the same value). The sixteen
+  terminal-color pickers are checked.
+- The look picker holds the keys while it is open (Tab moves its
+  wallpaper, as in scoot), so its listbox is checked by check 1 only.
+- The auth kit's sheet draws each component in fixed states (fields drawn
+  focused, buttons forced to hover or pressed). Only its live focus chain
+  takes keys.
+- The window switcher, OSD, lock and agent chip have nothing to press.
 
 ```sh
 pnpm --dir lab build
@@ -420,8 +449,8 @@ CHROME=$(nix build --inputs-from . nixpkgs#chromium --no-link --print-out-paths)
   node lab/scripts/a11y-check.cjs lab/dist
 ```
 
-`--report` runs all three checks instead of stopping at the first failure.
-CI's `lab` job runs it.
+`--report` runs all three checks instead of stopping at the first failure,
+and lists every contrast it measured. CI's `lab` job runs it.
 
 ## Looks from an image
 

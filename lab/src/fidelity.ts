@@ -579,7 +579,7 @@ export const NATIVE_EFFECTS = [
 export const LAB_APPROXIMATIONS = [
   {
     id: "keyboard-focus",
-    what: "The lab's desktop mock takes keyboard focus where the native surfaces do not: the bar's workspace and module buttons draw a 2 px outline in the module's own ink, focus inside a notification card lifts it as the pointer would and focus inside the deck fans it, and the look picker's strip is a listbox that holds focus while it is open. scootbar's and scootnotify's surfaces ask for no keyboard (keyboard_interactivity none), and the picker's accessibility roles are lab-only. Nothing draws until a key moves focus there, so the unfocused mock is unchanged.",
+    what: "The lab's desktop mock takes keyboard focus where the native surfaces do not: the bar's workspace and module buttons, and the controls on a bar popup, the launcher's field, a notification card, the center and the greeter, draw a 2 px outline in their own ink (the volume knob's in the accent), focus inside a notification card lifts it as the pointer would and focus inside the deck fans it, and the look picker's strip is a listbox that holds focus while it is open. scootbar's and scootnotify's surfaces ask for no keyboard (keyboard_interactivity none), and the picker's accessibility roles are lab-only. Nothing draws until a key moves focus there, so the unfocused mock is unchanged.",
   },
   {
     id: "chrome-fade-lead",

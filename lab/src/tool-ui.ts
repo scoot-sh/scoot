@@ -68,7 +68,7 @@ export const TOOL_UI: Record<string, ToolUi> = {
   lab_preview: { missing: "a preview of the slot's desktop under scoot's default layouts (empty, one window, two columns)" },
   lab_critique: { reference: "the critique: validation, contrast as drawn, gap effects and cost, bar calm, subject visibility and image metrics" },
 
-  lab_scene: { ui: button("Workspace 2") },
+  lab_scene: { ui: button("Workspace 2"), partial: "focus-left and focus-right are the Alt+H and Alt+L keys, with no control" },
   lab_toggle_surface: { ui: button("Surface launcher") },
   lab_set_fidelity: { ui: { role: "switch", name: "scoot-native only" } },
   lab_set_reduced_motion: { ui: { role: "switch", name: "Reduced motion" } },

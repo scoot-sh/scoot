@@ -17,6 +17,36 @@ beforeAll(async () => {
   await new Promise((r) => setTimeout(r, 0))
 })
 
+// The tools still waiting for their control or readable panel, as of the
+// manifest's first version. The list only shrinks: a tool that gets its
+// control comes off it in the same PR, and no tool joins it (a new tool
+// lands with its control).
+const PENDING = [
+  "lab_snapshot",
+  "lab_describe_tokens",
+  "lab_generate_look",
+  "lab_describe_catalog",
+  "lab_wallpaper_schema",
+  "lab_validate_wallpaper",
+  "lab_compose_wallpaper",
+  "lab_preset_scene",
+  "lab_wallpaper_id_map",
+  "lab_preview",
+  "lab_critique",
+  "lab_describe_greeter",
+  "lab_set_lock",
+  "lab_set_notify_hover",
+  "lab_set_notify_fan",
+  "lab_set_notifications",
+  "lab_set_auth_kit",
+  "lab_auth_kit_report",
+  "lab_bar_schema",
+  "lab_validate_bar",
+  "lab_generate_bar",
+  "lab_compose_bar",
+  "lab_export_bar",
+]
+
 describe("tool-ui manifest", () => {
   it("sees the lab's tools registered", () => {
     expect(registered.length).toBeGreaterThan(40)
@@ -46,6 +76,15 @@ describe("tool-ui manifest", () => {
 
   it("keeps `page` for ui-sdk's own tools", () => {
     expect(Object.keys(TOOL_UI).filter((name) => "page" in TOOL_UI[name]!)).toEqual(["snapshot", "query", "act"])
+  })
+
+  it("lets no tool become pending that is not on the pinned list", () => {
+    const pendingNow = Object.keys(TOOL_UI).filter((name) => pending(TOOL_UI[name]!))
+    expect(pendingNow.filter((name) => !PENDING.includes(name)), "a new or existing tool without its control: give it one").toEqual([])
+  })
+
+  it("keeps the pinned list to tools still pending, so it only shrinks", () => {
+    expect(PENDING.filter((name) => !(name in TOOL_UI) || !pending(TOOL_UI[name]!)), "now has its control: take it off PENDING").toEqual([])
   })
 
   it("counts a reference without its panel as pending", () => {
