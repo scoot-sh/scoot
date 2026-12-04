@@ -12,7 +12,7 @@
 # here unchanged (the same release tarball, under the same name).
 
 Name:           scootbar
-Version:        0.8.0
+Version:        0.8.1
 Release:        1%{?dist}
 # No -debuginfo/-debugsource subpackages: see scoot.spec.
 %global         debug_package %{nil}
@@ -72,6 +72,9 @@ cd source
 %doc source/packaging/rpm/bar.toml.example
 
 %changelog
+* Fri Dec 04 2026 scoot-sh <packages@scoot.sh> - 0.8.1-1
+- Built from the v0.8.1 release tag.
+
 * Thu Dec 03 2026 scoot-sh <packages@scoot.sh> - 0.8.0-1
 - Built from the v0.8.0 release tag.
 
