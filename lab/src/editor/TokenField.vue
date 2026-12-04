@@ -43,6 +43,9 @@ const props = defineProps<{
   apply: (value: unknown) => string | null
 }>()
 
+/** The name in pieces after each dot, hyphen and underscore: a long one wraps there, whole, instead of being cut off. */
+const nameParts = computed(() => (props.label ?? props.path).split(/(?<=[._-])/))
+
 const text = ref("")
 /** Why the last edit was refused: what the field shows is not the look's value. */
 const error = ref<string | null>(null)
@@ -99,7 +102,7 @@ const unset = computed(() => props.value === undefined || props.value === null)
 <template>
   <div class="l-field" :data-unset="unset || undefined" :data-invalid="error ? true : undefined">
     <div class="l-label-row">
-      <label class="l-label">{{ label ?? path }}</label>
+      <label class="l-label"><template v-for="(part, i) in nameParts" :key="i"><wbr v-if="i" />{{ part }}</template></label>
       <span v-if="tag" class="l-tag">{{ tag }}</span>
       <button v-if="clearable && !unset" type="button" class="l-clear" :aria-label="`Reset ${path}`" title="Reset to its fallback" @click="set(undefined)">↺</button>
     </div>

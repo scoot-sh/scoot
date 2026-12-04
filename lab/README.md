@@ -162,8 +162,9 @@ pin in `nix/design-lab.nix`.
   under the field (and is announced) once you press Enter or leave it.
 - **Keyboard** (Alt stands in for Super): Alt+h/l focus column, Alt+j/k focus
   window, Alt+Shift+h/l move column, Alt+1–9 workspace, Alt+r cycle width,
-  Alt+Return terminal, Alt+q close, Alt+d launcher, Alt+Shift+t next look,
-  Alt+Esc lock (scootlock's mock; set its state with `lab.setLock`),
+  Alt+Return terminal, Alt+q close, Alt+d launcher (Tab and Shift+Tab
+  move its selection, Esc closes), Alt+Shift+t next look, Alt+Esc lock
+  (scootlock's mock; set its state with `lab.setLock`),
   Alt+Shift+p look picker (left/right or Ctrl+h/l change look,
   up/down, Ctrl+j/k or Tab/Shift+Tab change its wallpaper, typing filters,
   Enter keeps, Esc clears the filter and then reverts). Esc backs
@@ -378,13 +379,15 @@ CHROME=$(nix build --inputs-from . nixpkgs#chromium --no-link --print-out-paths)
 
 Without `CHROME`, it uses a `playwright` package with its own browser.
 
-## Every tool has a control
+## Every tool gets a control
 
-Every WebMCP tool the lab registers has a control in the page that does
+Every WebMCP tool the lab registers gets a control in the page that does
 the same thing, and both meet the accessibility bar: a name that contains
 the visible label, keyboard reach with a visible focus ring, and results
 in a live region. A new tool lands with its control and its entry in
-[`src/tool-ui.ts`](src/tool-ui.ts) in the same PR.
+[`src/tool-ui.ts`](src/tool-ui.ts) in the same PR. The tools that predate
+this rule and still wait for a control are pinned by name in
+`tests/tool-ui.test.ts`, and that list only shrinks.
 
 Each entry in `src/tool-ui.ts` is one of:
 
@@ -422,9 +425,12 @@ things:
    script measures it from the pixels under the text and fails it below
    4.5:1, or 3:1 for large text. Text it cannot find on screen fails too.
 3. Tab reaches every control in each editor tab, the top capsules, the
-   bar, and the bar popup, launcher, notifications, notification center,
-   greeter and the auth kit's live focus chain. Each control must change
-   its own pixels when it takes focus. Text selection is drawn
+   bar, and the bar popup, notifications, notification center, greeter and
+   the auth kit's live focus chain. Each control must change its own
+   pixels when it takes focus. The launcher holds the keys, as
+   scootlaunch does: opened with Enter on its toggle, focus must be in the
+   search field, Tab and Shift+Tab must move the selection without moving
+   focus, and Escape must close it and return focus to the toggle. Text selection is drawn
    transparent and a field's help tooltip is hidden, so neither counts as
    a focus ring. Every Select in the top bar and the editor must open with
    Enter, highlight an item from the keyboard and close with Escape back
@@ -437,7 +443,8 @@ What the keyboard pass leaves out, and why:
   picker (the hex field beside it sets the same value). The sixteen
   terminal-color pickers are checked.
 - The look picker holds the keys while it is open (Tab moves its
-  wallpaper, as in scoot), so its listbox is checked by check 1 only.
+  wallpaper, as in scoot), so its listbox is checked by check 1 only. The
+  launcher holds them too; its check is the one above, not a focus walk.
 - The auth kit's sheet draws each component in fixed states (fields drawn
   focused, buttons forced to hover or pressed). Only its live focus chain
   takes keys.

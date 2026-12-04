@@ -21,7 +21,8 @@
 //      gradient) is measured from the pixels under the glyphs and held to
 //      4.5:1, 3:1 for large text (measureContrast).
 //   3. Keyboard. Tab walks each editor tab, the top capsules, the bar and
-//      the surfaces with controls (KEYBOARD_SURFACES): every control Tab
+//      the surfaces with controls (KEYBOARD_SURFACES; the launcher, which
+//      holds the keys as scootlaunch does, by launcherKeys): every control Tab
 //      reaches shows a focus indicator (its pixels change when it takes
 //      focus, with text selection drawn transparent and a field's help
 //      tooltip hidden, so neither passes for one), and every focusable
@@ -508,13 +509,13 @@ async function walk(page, label, root, start) {
   return { at: label, controls: targets.length, reached: reached.size, unreached, noIndicator: unseen }
 }
 
-// Surfaces with controls, by toggle name and root. The look picker is
-// left out: it holds the keys while open (Tab moves its wallpaper, as
-// natively) and its listbox is checked by the tool-to-UI pass. The window
+// Surfaces with controls, by toggle name and root. Two hold the keys
+// while open, as natively, so focus never leaves them for an indicator to
+// mark: the look picker (Tab moves its wallpaper; its listbox is checked
+// by the tool-to-UI pass) and the launcher (launcherKeys). The window
 // switcher, OSD and agent chip have nothing to press.
 const KEYBOARD_SURFACES = [
   ["popup", "[data-side='a'] [data-surface='popups']"],
-  ["launcher", "[data-side='a'] [data-surface='launcher']"],
   ["notifications", "[data-side='a'] [data-surface='notifications']"],
   ["notification center", "[data-side='a'] [data-surface='notify-center']"],
   ["lock", "[data-side='a'] [data-surface='lock']"],
@@ -524,6 +525,49 @@ const KEYBOARD_SURFACES = [
   // controls. Its live focus chain is what a key reaches.
   ["auth kit", "[data-side='a'] [data-surface='authkit'] .chain"],
 ]
+
+/**
+ * The launcher, as scootlaunch: opened from its toggle with Enter, focus is
+ * in the search field, inside its entry ring (`.field:focus-within`; the
+ * default look's filled field draws it transparent, gap:surface-levels);
+ * Tab and Shift+Tab move the selection and leave focus there; Escape
+ * closes it and focus is back on the toggle.
+ */
+async function launcherKeys(page) {
+  const root = "[data-side='a'] [data-surface='launcher']"
+  const failures = []
+  const toggle = page.getByRole("button", { name: "Surface launcher", exact: true })
+  await toggle.focus()
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(300)
+  const at = () =>
+    page.evaluate((root) => {
+      const el = document.activeElement
+      const field = el?.closest(".field")
+      return {
+        name: el?.closest(root) ? el.getAttribute("aria-label") : null,
+        ring: field ? getComputedStyle(field).boxShadow !== "none" : false,
+        selected: document.querySelector(`${root} [data-highlighted]`)?.textContent.trim() ?? null,
+        open: !!document.querySelector(root),
+      }
+    }, root)
+  const first = await at()
+  if (first.name !== "Search applications") failures.push(`launcher: focus is not in its field on open (${first.name})`)
+  else if (!first.ring) failures.push("launcher: the field draws no entry ring while it has focus")
+  await page.keyboard.press("Tab")
+  const next = await at()
+  if (next.name !== "Search applications") failures.push("launcher: Tab moves focus out of the field")
+  else if (next.selected === first.selected) failures.push("launcher: Tab does not move the selection")
+  await page.keyboard.press("Shift+Tab")
+  const back = await at()
+  if (back.name !== "Search applications" || back.selected !== first.selected) failures.push("launcher: Shift+Tab does not move the selection back")
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(300)
+  const closed = await at()
+  if (closed.open) failures.push("launcher: Escape does not close it")
+  else if (!(await toggle.evaluate((el) => document.activeElement === el))) failures.push("launcher: focus does not return to its toggle")
+  return { at: "surface launcher (holds the keys)", controls: 1, reached: failures.length ? 0 : 1, unreached: failures, noIndicator: [] }
+}
 
 /** Every Select: Enter opens its menu with an item highlighted, ArrowDown moves the highlight, Escape closes it and focus is back on the trigger. */
 async function selectMenus(page) {
@@ -586,6 +630,7 @@ async function keyboardPass(page, url) {
     panels.push(await walk(page, `surface ${name}`, root, () => before(root)))
     await surface(page, name, false)
   }
+  panels.push(await launcherKeys(page))
   panels.push(await selectMenus(page))
   const bad = panels.filter((p) => p.unreached.length || p.noIndicator.length)
   return { check: "keyboard", ok: bad.length === 0, panels }

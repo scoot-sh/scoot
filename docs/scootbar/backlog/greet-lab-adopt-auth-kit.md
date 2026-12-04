@@ -40,6 +40,15 @@ components where they exist, and drop the matching "pending scootui component" l
 countdown comes only from the greeter's backoff, never from pam_faillock's text. Retake the
 afterglow and linen screenshots (idle, failed, lockout) and post them beside the lock screen's.
 
+## Keyboard focus (decided 2026-12-04, #1091)
+
+scootgreet is keyboard-driven, so the greeter's focus ring is design, not a lab aid. The session
+chip and each power button draw a 2 px outline in their own ink, 2 px outside, only when a key
+moves focus there (the pointer draws none); the password field keeps its ring and accent glow.
+This is item (9) of `gap:greeter` in `lab/src/fidelity.ts`. When the kit's components replace
+the placeholders, keep this ring (or the kit's own, where it draws one) and keep
+`lab/scripts/a11y-check.cjs`'s greeter walk passing; the native greeter (`greet-ui`) copies it.
+
 ## Not in this ticket
 
 The native greeter (`greet-ui`).

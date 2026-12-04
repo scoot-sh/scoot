@@ -211,16 +211,17 @@ button {
   align-items: center;
   gap: 8px;
   min-height: 18px;
-  /* Shrinks to the field, so a long name ends in an ellipsis and its
-     reset button stays in the field, not under the next column's label. */
+  /* Shrinks to the field, so a long name wraps and its reset button
+     stays in the field, not under the next column's label. */
   min-width: 0;
 }
+/* A long name wraps after a dot, hyphen or underscore (TokenField puts
+   a <wbr> there), and anywhere only if one piece is wider than the field. */
 .l-label {
   font: 500 12.5px/1.2 var(--lab-mono);
   color: var(--lab-dim);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .l-field[data-unset] .l-label {
   color: var(--lab-faint);
@@ -381,12 +382,13 @@ button {
   transform: translateX(18px);
 }
 
-/* Lab chrome: keyboard focus on the desktop mock's controls (a popup's,
-   the launcher's field, a notification's or the center's buttons, the
-   greeter's), in the surface's own ink. Nothing draws until a key moves
-   focus there (LAB_APPROXIMATIONS keyboard-focus). The auth kit draws its
-   own focus ring. */
-:is([data-surface="popups"], [data-surface="launcher"], [data-surface="notifications"], [data-surface="notify-center"], [data-surface="greeter"])
+/* Keyboard focus on the desktop mock's controls, in the surface's own
+   ink, drawn only when a key moves focus there. On a bar popup, a
+   notification and the center it is a lab-only aid (scootbar and
+   scootnotify take no keyboard: LAB_APPROXIMATIONS keyboard-focus); on
+   the greeter it is the design scootgreet copies (the greeter gap). The
+   launcher and the auth kit draw their own rings. */
+:is([data-surface="popups"], [data-surface="notifications"], [data-surface="notify-center"], [data-surface="greeter"])
   :is(button, input, textarea, [tabindex]):focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
