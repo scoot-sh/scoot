@@ -86,8 +86,8 @@ permissions:
 # `linux` job's `cargo test` step) runs on every event except
 # `pull_request`. nextest still runs on every PR; this pass repeats the
 # same suites in one process, which catches a test that breaks when it
-# shares a process with its neighbours (CLAUDE.md, "Verification and
-# evidence"). Measured on runs 46428968397, 46510554541 and 46517117096,
+# shares a process with its neighbours (CLAUDE.md,
+# "Verification"). Measured on runs 46428968397, 46510554541 and 46517117096,
 # it was 3.7-7.5 min of each of the three Linux compositor jobs, the
 # PR's critical path. The trade-off: a shared-process failure now shows
 # as a red push run on main, after the merge, not on the PR. Fail safe:
@@ -1235,7 +1235,7 @@ jobs:
       # and say so in as many words). `cargo test` runs them concurrently in
       # one process, so it catches exactly that, and cannot catch what nextest
       # catches. Since 2026-09-19 `cargo test` is no longer a required local
-      # step (`CLAUDE.md`, "Verification and evidence"), which makes this the
+      # step (`CLAUDE.md`, "Verification"), which makes this the
       # only place that coverage is still taken. Not on pull requests (see
       # SCOOT_CI_ONE_PROCESS_TESTS at the top); the other jobs take the
       # same pass through scripts/ci-cargo-test.

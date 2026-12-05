@@ -2,7 +2,7 @@
 # Zero-config full-desktop screenshots: one shipped look applied, no user
 # config file anywhere, three windows, the bar, live notification cards,
 # the launcher open, then the notification center open. "The default is
-# the product" (CLAUDE.md, Vision): a visual change is judged on these,
+# the product" (CLAUDE.md, Fixed decisions): a visual change is judged on these,
 # not on the component alone.
 #
 # Usage:
