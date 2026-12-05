@@ -170,7 +170,7 @@ backend, and a set value is ignored with a warning outside `--tty`.
 
 ---
 
-## Test 3 — connector fallback on a real unplug (issue #48)
+## Test 3 — connector fallback on a real unplug
 
 **Answer (2026-09-25): both monitors are driven at once on both tiers, and a
 physical DP-1 unplug and replug removes and re-adds its output.** Falling
