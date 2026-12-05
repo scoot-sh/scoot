@@ -496,9 +496,9 @@ jobs:
                   lab=true
                   docs_site=true ;;
                 # Needs a real `systemd --user`, which CI has none of: run by hand
-                # (dev/research/scootbar-testing.md), so a change to it alone runs nothing.
+                # (crates/scootbar/TESTING.md), so a change to it alone runs nothing.
                 # The same for the Stylix run (fetches two flakes and builds
-                # Stylix's palette generator; dev/research/scootbar-testing.md).
+                # Stylix's palette generator; crates/scootbar/TESTING.md).
                 scripts/scootbar-unit-test.sh | scripts/scootbar-stylix-test.sh) ;;
                 # The pnpm hash helper: run by hand on a Linux box after a
                 # site or lab lockfile change (dev/pnpm-deps-hash.md). Nothing in CI
