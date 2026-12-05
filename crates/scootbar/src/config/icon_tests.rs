@@ -40,7 +40,6 @@ fn a_bad_path_or_viewbox_is_refused_naming_its_key() {
             "{bad:?}: {error}"
         );
     }
-    // Longer than the bound, and not a string at all.
     let long = format!("M0 0 {}", "l1 1 ".repeat(4000));
     let error = err(&format!("[clock]\nicon-path = \"{long}\"\n"));
     assert!(error.contains("clock.icon-path"), "{error}");
@@ -52,7 +51,6 @@ fn a_bad_path_or_viewbox_is_refused_naming_its_key() {
         ));
         assert!(error.contains("clock.icon-viewbox"), "{bad:?}: {error}");
     }
-    // A viewbox beside a glyph icon is meaningless too.
     let error = err("[clock]\nicon = \"x\"\nicon-viewbox = \"0 0 24 24\"\n");
     assert!(
         error.contains("clock.icon-viewbox")
@@ -60,7 +58,6 @@ fn a_bad_path_or_viewbox_is_refused_naming_its_key() {
             && error.contains("clock.icon "),
         "{error}"
     );
-    // A viewbox for nothing.
     let error = err("[clock]\nicon-viewbox = \"0 0 24 24\"\n");
     assert!(
         error.contains("clock.icon-viewbox") && error.contains("clock.icon-path"),
@@ -95,7 +92,6 @@ fn without_the_feature_the_image_key_is_unknown() {
         error.contains("clock.icon-image") && error.contains("`icon-image` Cargo feature"),
         "{error}"
     );
-    // Unknown keys are still refused as unknown.
     let error = err("[clock]\nicon-imagee = \"/x.png\"\n");
     assert!(error.contains("unknown field"), "{error}");
 }

@@ -214,7 +214,6 @@ mod image {
                 let (dx, dy) = (x as f32 + 0.5 - 20.0, y as f32 + 0.5 - 20.0);
                 let d = dx.hypot(dy);
                 let alpha = ((18.0 - d) / 2.0).clamp(0.0, 1.0);
-                // Brighter toward the middle.
                 let value = (255.0 - d * 6.0).clamp(90.0, 255.0);
                 data.extend_from_slice(&[value as u8, (alpha * 255.0).round() as u8]);
             }

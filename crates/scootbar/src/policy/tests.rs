@@ -31,7 +31,6 @@ fn a_list_selects_exactly_its_names() {
     assert!(policy.selects(Some("DP-1")));
     assert!(policy.selects(Some("eDP-1")));
     assert!(!policy.selects(Some("DP-2")));
-    // Byte for byte: no case folding, no prefix.
     assert!(!policy.selects(Some("dp-1")));
     assert!(!policy.selects(Some("DP-1 ")));
     assert!(!policy.selects(Some("DP")));
@@ -85,7 +84,6 @@ fn an_override_for_an_output_the_list_leaves_out_is_refused() {
         policy.check(),
         Err(PolicyError::Unselected("HDMI-A-1".into()))
     );
-    // Under `all` an override for an output not plugged in is fine.
     let policy = Policy {
         select: Select::All,
         overrides: vec![over("HDMI-A-1")],
@@ -124,10 +122,8 @@ fn an_override_changes_only_what_it_names() {
     assert_eq!(own.bar.layer, bar.layer);
     assert_eq!(own.bar.margin, bar.margin);
     assert_eq!(own.layout.right, ["clock"]);
-    // A section not given is empty, and the gaps are the shared ones.
     assert!(own.layout.center.is_empty());
     assert_eq!(own.layout.padding, layout.padding);
-    // An unnamed output gets the shared values, never an override.
     assert_eq!(policy.resolve(None, &bar, 14, &layout).bar, bar);
 }
 
@@ -159,7 +155,6 @@ fn the_start_list_has_every_module_once() {
     let all = policy.to_start(&layout);
     assert_eq!(all.placed().count(), 1);
     assert_eq!(all.center, ["clock"]);
-    // Placed only in an override: still started.
     let policy = Policy {
         select: Select::All,
         overrides: vec![Override {

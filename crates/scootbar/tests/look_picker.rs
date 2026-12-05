@@ -284,7 +284,6 @@ fn picking_through_the_bar_applies() {
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     rig.wait_text(&first, "the bar shows the picked look");
-    // And the recorded choice agrees.
     let current = rig.cli(&["look", "current", "--json"]);
     assert!(current.status.success(), "{current:?}");
     let current: Value = serde_json::from_slice(&current.stdout).unwrap();

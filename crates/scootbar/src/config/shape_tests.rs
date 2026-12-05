@@ -34,7 +34,6 @@ fn every_shape_and_chrome_is_read_by_name() {
         let config = read(&format!("[bar]\nchrome = \"{name}\"\n")).unwrap();
         assert_eq!(config.style().chrome, chrome, "{name}");
     }
-    // The separator's width still applies under `separators`.
     let config = read("[bar]\nchrome = \"separators\"\nspacing = 4\nseparator = 3\n").unwrap();
     assert_eq!(config.style().separator, 3);
 }

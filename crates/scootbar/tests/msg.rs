@@ -95,12 +95,10 @@ fn query_reload_and_kill() {
     let path = session.runtime_dir().join("bar.toml");
     let mut bar = bar_with_config(&session, &path);
 
-    // The bar reserves its 28 pixels.
     session.wait_for(&mut bar.0, "the zone reserved", |session| {
         (usable_height(session) == 1000 - 28).then_some(())
     });
 
-    // `query` reads the placed clock as JSON.
     let queried = reply(&msg(&session, &["query"]));
     assert_eq!(queried["type"], "modules");
     let modules = queried["modules"].as_array().unwrap();
@@ -110,7 +108,6 @@ fn query_reload_and_kill() {
     assert!(!modules[0]["text"].as_str().unwrap().is_empty());
     assert_eq!(modules[0]["class"], "normal");
 
-    // `version` answers.
     let version = reply(&msg(&session, &["version"]));
     assert_eq!(version["type"], "version");
     assert_eq!(version["protocol"], 1);

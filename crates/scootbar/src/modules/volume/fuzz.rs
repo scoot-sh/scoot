@@ -33,7 +33,6 @@ pub fn volume(data: &[u8]) {
     // payload with no framing is checked too.
     check_payload(data);
     check_event(data);
-    // The conversions and the request encoding, on input-derived values.
     let mut raw = [0u8; 4];
     let take = data.len().min(4);
     raw[..take].copy_from_slice(&data[..take]);

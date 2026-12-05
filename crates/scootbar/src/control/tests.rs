@@ -74,7 +74,6 @@ fn paths_follow_the_display() {
     )
     .unwrap();
     assert_eq!(paths.display, "c_d");
-    // Unset and empty mean the default.
     let paths = paths::resolve("scootbar", None, Some(dir)).unwrap();
     assert_eq!(paths.display, "wayland-0");
     let paths = paths::resolve("scootbar", Some(std::ffi::OsStr::new("")), Some(dir)).unwrap();
@@ -190,7 +189,6 @@ fn a_set_without_a_value_is_refused_and_with_null_is_not() {
 
 #[test]
 fn requests_refuse_loudly() {
-    // Each case names what is wrong.
     let cases = [
         ("", "malformed"),
         ("[]", "one JSON object"),
@@ -305,7 +303,6 @@ fn roundtrip(client: &mut UnixStream, server: UnixStream, lines: &[&str]) -> Vec
     for line in lines {
         client.write_all(line.as_bytes()).unwrap();
     }
-    // Until every line is answered: readable, then drained.
     let mut handler = OkHandler;
     for _ in 0..100 {
         let status = conn.service(PollFlags::IN, &mut scratch, &mut handler);
@@ -374,7 +371,6 @@ fn an_overlong_line_is_refused_and_closed() {
     let mut saw_error = false;
     for _ in 0..100 {
         if conn.service(PollFlags::IN, &mut scratch, &mut handler) == Status::Close {
-            // Drain the reply before the close.
             let mut buf = [0u8; 4096];
             while let Ok(n) = client.read(&mut buf) {
                 if n == 0 {
@@ -396,14 +392,12 @@ fn claiming_is_exclusive_and_releases() {
     let scratch = Scratch::new("claim");
     let paths = scratch.paths();
     let mut first = Claim::acquire(&paths).unwrap();
-    // The socket is there and owner-only.
     let mode = std::fs::metadata(&paths.socket)
         .unwrap()
         .permissions()
         .mode()
         & 0o777;
     assert_eq!(mode, 0o600);
-    // A second claim refuses while the first holds the lock.
     let error = Claim::acquire(&paths).unwrap_err().to_string();
     assert!(error.contains("already running"), "{error}");
     first.release();
@@ -412,7 +406,6 @@ fn claiming_is_exclusive_and_releases() {
         paths.lock.exists(),
         "the lock file stays, as libwayland's does"
     );
-    // After the release, a new claim succeeds (no stale file left).
     let mut second = Claim::acquire(&paths).unwrap();
     second.release();
 }
@@ -492,8 +485,6 @@ fn a_client_and_a_server_exchange_one_request() {
     assert_eq!(reply, "{\"type\":\"ok\"}\n");
     assert_eq!(PROTOCOL_VERSION, 1);
 }
-
-// ---- the streaming client ----
 
 /// A daemon that reads the request, writes `bytes` (all of them, or as many
 /// as the client reads) and closes, and what `stream_to` made of it: the
@@ -618,8 +609,6 @@ fn the_dropped_line_is_json_of_that_type() {
     assert_eq!(value, serde_json::json!({"type": "dropped"}));
     assert_eq!(super::protocol::DROPPED.last(), Some(&b'\n'));
 }
-
-// ---- the write-stall deadline ----
 
 /// A handler answering every request with one `bytes`-long reply.
 struct BigHandler {

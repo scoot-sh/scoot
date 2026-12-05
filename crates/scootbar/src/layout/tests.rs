@@ -76,7 +76,6 @@ fn nothing_overlaps_and_nothing_passes_the_edge() {
         assert!(x >= end || width == 0, "overlap at {x}");
         end = end.max(x + width);
     }
-    // A bar of width 1, or 0.
     assert_eq!(spans(&[C], &[50], 0, 1), [(0, 1)]);
     assert_eq!(
         spans(&[L, C, R], &[5, 5, 5], 0, 0),
@@ -218,7 +217,6 @@ fn a_mark_needs_a_module_on_both_sides_of_its_own_section() {
         separator: 0,
         margins: Vec::new(),
     };
-    // Leading, trailing and doubled marks, each naming its section.
     assert_eq!(
         check_placement(&bad(vec![SEPARATOR, "a"], Vec::new())),
         Err((L, PlacementError::SeparatorFirst))

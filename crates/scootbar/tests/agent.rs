@@ -82,8 +82,7 @@ impl Rig {
         };
         // The bar's top-left logical pixel: (margin, margin) on a top bar,
         // (margin, 1000-margin-HEIGHT) on a bottom one (headless outputs are
-        // 1600x1000 logical). With no margin on a top bar this is (0, 0), as
-        // before.
+        // 1600x1000 logical).
         let margin_px: u32 = margin.parse().unwrap_or(0);
         let (wait_x, wait_y) = if edge == "bottom" {
             (margin_px, 1000 - margin_px - HEIGHT)
@@ -421,9 +420,7 @@ fn layout_rectangles_are_where_a_click_lands_with_a_margined_shadowed_bar() {
     // A floating bar (margin 12, soft shadow) on both edges, at 1x and 2x:
     // `layout` must report the bar's own rect (not the surface) and each
     // module's span at the surface origin (not shifted by the side room),
-    // with the module's y/h on the bar's own row. The old surface-geometry
-    // code shifted every module by +room.left and, on a bottom bar, put y/h
-    // on the surface (the centre in the shadow, clicks falling through).
+    // with the module's y/h on the bar's own row.
     for edge in ["top", "bottom"] {
         let tag = format!("agent-fidelity-margined-{edge}");
         let Some(mut rig) = Rig::start(
@@ -682,7 +679,6 @@ fn invoke_runs_the_binding_a_click_would() {
     rig.ok(&["invoke", "pad", "scroll-up", "3"]);
     let lines = rig.wait_lines("clicks", 3);
     assert_eq!(lines, ["click", "right", "up"]);
-    // Refusals are named.
     let said = rig.refused(&["invoke", "pad", "middle-click"]);
     assert!(said.contains("on-middle-click"), "{said}");
     let said = rig.refused(&["invoke", "pad", "scroll-up", "0"]);
@@ -835,11 +831,9 @@ fn a_stream_of_changes_is_told_at_the_frame_rate() {
     let mut stream = UnixStream::connect(rig.socket()).unwrap();
     // Every `set` is answered, and a connection nobody reads the answers of
     // stalls itself: the daemon stops reading requests once its socket
-    // buffer of replies is full, which is about 270 tiny replies (the kernel
-    // counts each write's overhead, not its 14 bytes). A loop of a thousand
-    // requests a second for 400 ms reaches that on a fast machine, the last
-    // `set` is never read and the test waits for it for ever (it hung one
-    // `cargo test` run in four). So the answers are read as they come.
+    // buffer of replies is full, about 270 tiny replies (the kernel counts
+    // each write's overhead, not its 14 bytes), and the test then waits for
+    // the last `set` for ever. So the answers are read as they come.
     let mut replies = stream.try_clone().unwrap();
     let drain = std::thread::spawn(move || {
         use std::io::Read;
@@ -984,7 +978,6 @@ fn only_so_many_connections_may_subscribe_and_a_slot_comes_back() {
     assert!(refused.contains("at most"), "{refused}");
     // The daemon still answers requests with every slot taken.
     assert!(rig.json(&["version"])["protocol"].is_number());
-    // One lets go and its slot is free again.
     held.pop();
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
@@ -1054,7 +1047,6 @@ fn an_idle_bar_with_subscribers_and_queries_wakes_for_nothing() {
         return;
     };
     let pid = rig.bar.0.id();
-    // Two subscribers, as an agent and a script might hold.
     let _first = Subscriber::start(&rig, &[]);
     let _second = Subscriber::start(&rig, &["module"]);
     // Past the start-up and the subscribers' first round.

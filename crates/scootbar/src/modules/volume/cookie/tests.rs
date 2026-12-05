@@ -83,7 +83,6 @@ fn a_symlink_to_a_cookie_is_followed() {
     let link = scratch.0.join("cookie");
     std::os::unix::fs::symlink(&target, &link).unwrap();
     assert_eq!(read_cookie(&link), Some(pattern()));
-    // A dangling one is a missing file.
     std::fs::remove_file(&target).unwrap();
     assert_eq!(read_cookie(&link), None);
 }

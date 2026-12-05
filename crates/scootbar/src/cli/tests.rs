@@ -81,7 +81,6 @@ fn help_json_routes_and_typos_teach() {
     assert_eq!(run(&["msg", "help"]), Ok(Command::Help(Topic::Msg)));
     assert_eq!(run(&["daemon", "help"]), Ok(Command::Help(Topic::Daemon)));
     assert!(Topic::Json.text().as_ref().contains("\"schema_version\""));
-    // A typo'd daemon flag names the flag it meant and where to read.
     assert!(matches!(
         run(&["daemon", "--heigth", "30"]),
         Err(Error::Hint { .. })
@@ -92,7 +91,6 @@ fn help_json_routes_and_typos_teach() {
         "unexpected `--heigth` for `daemon` \
          (did you mean `--height`? see `scootbar help daemon`)"
     );
-    // A typo'd msg command teaches the same way; garbage stays bare.
     assert!(matches!(run(&["msg", "qurey"]), Err(Error::Hint { .. })));
     assert_eq!(run(&["bar"]), Err(Error::Unknown("bar".into())));
     assert!(matches!(
@@ -328,7 +326,6 @@ fn a_font_path_need_not_be_utf8() {
 
 #[test]
 fn the_layout_is_what_is_listed() {
-    // The default: the clock in the center.
     let default = config(&[]).layout;
     assert_eq!(default, Layout::default());
     #[cfg(feature = "clock")]
@@ -339,7 +336,6 @@ fn the_layout_is_what_is_listed() {
         let right = config(&["--right", "clock"]).layout;
         assert_eq!(right.right, ["clock"]);
         assert!(right.center.is_empty() && right.left.is_empty());
-        // Empty is no modules at all.
         assert!(config(&["--center", ""]).layout.is_empty());
         assert_eq!(
             run(&["daemon", "--left", "clock", "--right", "clock"]),
@@ -356,7 +352,7 @@ fn the_layout_is_what_is_listed() {
             })
         );
     }
-    // A module no build has (bluetooth landed in M6): unknown everywhere.
+    // A module no build has: unknown everywhere.
     let unknown = run(&["daemon", "--left", "wifi"]);
     assert_eq!(
         unknown,
@@ -380,7 +376,6 @@ fn a_separator_mark_groups_flag_modules() {
     assert_eq!(layout.left, ["clock", "|", "workspaces"]);
     assert!(layout.has_markers(crate::layout::Section::Left));
     assert!(!layout.has_markers(crate::layout::Section::Center));
-    // A list with no marks behaves as before.
     let plain = config(&["--left", "clock,workspaces"]).layout;
     assert!(!plain.has_markers(crate::layout::Section::Left));
 }
@@ -559,7 +554,6 @@ fn the_help_matches_the_build() {
         daemon_help().contains("bluetooth.menu-command"),
         has_bluetooth
     );
-    // Bluetooth sorts after battery, so with both the list names it there.
     if has_battery && has_bluetooth {
         assert!(daemon_help().contains("battery, bluetooth"));
     }
@@ -567,8 +561,6 @@ fn the_help_matches_the_build() {
     assert_eq!(daemon_help().contains("power.lock-command"), has_power);
     // (Bare "power" collides with the bluetooth text's "adapter's power".)
     assert_eq!(daemon_help().contains("power.icon"), has_power);
-    // Power sorts after network and before tray, so with them the list
-    // names it there.
     if has_network && has_power {
         assert!(daemon_help().contains("network, power"));
     }
@@ -580,11 +572,10 @@ fn the_help_matches_the_build() {
         assert!(daemon_help().contains(flag), "{flag} is not documented");
     }
     assert!(!daemon_help().contains("wakes once a minute"));
-    // The ticket's build gate: without the `push` feature no page names a
-    // push module -- neither the main nor the daemon page ever does, and
-    // the msg page's `set` rows follow the feature. (The JSON half of the
-    // gate is `the_set_row_names_no_push_module_without_the_feature` in
-    // `help::tests`.)
+    // Without the `push` feature no page names a push module: neither the
+    // main nor the daemon page ever does, and the msg page's `set` rows
+    // follow the feature. (The JSON half is
+    // `the_set_row_names_no_push_module_without_the_feature` in `help::tests`.)
     assert!(
         !usage().contains("push"),
         "the main page names a push module"
@@ -624,7 +615,6 @@ fn the_modules_line_is_the_registry_in_order() {
         .map(|spec| spec.id)
         .collect();
     ids.sort_unstable();
-    // A build with no module says so instead of listing any.
     let help = daemon_help();
     let Some(at) = help.find("Modules: ") else {
         assert!(ids.is_empty(), "{ids:?} built, and no Modules: line");
@@ -704,7 +694,6 @@ fn msg_refusals_name_what_is_wrong() {
         .to_string();
     assert!(bad.contains("no way") && bad.contains("module id"), "{bad}");
     assert!(run(&["msg", "set", "", "{}"]).is_err());
-    // A trailing argument is unexpected, naming the command.
     let extra = run(&["msg", "query", "x", "y"]).unwrap_err().to_string();
     assert!(extra.contains("msg"), "{extra}");
     let extra = run(&["msg", "layout", "x"]).unwrap_err().to_string();
@@ -745,7 +734,6 @@ fn msg_invoke_takes_an_action_a_number_and_an_output() {
             output: Some("DP-1".into()),
         }))
     );
-    // The flag may come first.
     assert!(matches!(
         run(&["msg", "invoke", "v", "raise", "--output", "DP-1", "3"]),
         Ok(Command::Msg(Msg::Invoke {
@@ -881,7 +869,6 @@ fn flags_overlay_the_file_section_by_section() {
         assert_eq!(base.layout.left, [id]);
         assert!(base.layout.center.is_empty());
     }
-    // A flag and the file placing the same module twice is refused.
     let mut base = Config {
         layout: Layout {
             left: vec![id],
@@ -900,7 +887,6 @@ fn flags_overlay_the_file_section_by_section() {
     };
     let error = command.given.overlay(&mut base).unwrap_err().to_string();
     assert!(error.contains("twice"), "{error}");
-    // Scalars replace their own value.
     let mut base = Config::default();
     let command = match run(&["daemon", "--height", "40"]) {
         Ok(Command::Daemon(command)) => command,
@@ -945,7 +931,6 @@ fn a_layer_flag_overlays_the_files_value() {
     };
     given.overlay(&mut base).unwrap();
     assert_eq!(base.bar.layer, Layer::Overlay);
-    // Not given: the file's value stands.
     assert!(!base.bar.exclusive);
 }
 
@@ -1045,7 +1030,6 @@ fn the_flag_and_the_files_tables_are_checked_together() {
     );
     assert_eq!(overlay(&mut base, "DP-1,DP-2"), Ok(()));
     assert_eq!(overlay(&mut base, "all"), Ok(()));
-    // No flag: the file's own list stands, untouched.
     let mut base = Config::default();
     base.outputs.select = Select::Named(vec!["HDMI-A-1".into()]);
     match run(&["daemon", "--height", "30"]) {
@@ -1089,7 +1073,6 @@ fn check_is_a_switch_that_takes_no_value_and_may_come_once() {
             ..
         })
     ));
-    // Not a flag of the other commands.
     assert!(run(&["msg", "--check"]).is_err());
 }
 

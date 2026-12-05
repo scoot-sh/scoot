@@ -96,7 +96,6 @@ fn a_restyled_popup_is_remade_only_when_it_no_longer_fits() {
     ));
     // Scale 2 with an odd device width: the buffer rounds up (101 device
     // is 51 logical, 102 buffered), and the same content still fits it.
-    // The old device-size comparison remade here, at every reload.
     assert!(fits(
         Scale::Integer(2),
         &sized(101, 50),
@@ -147,7 +146,6 @@ fn the_input_region_follows_the_popup_and_keys_on_everything() {
     let mut rest = Vec::new();
     let mut moved = Vec::new();
     let mut same = Vec::new();
-    // Square: one rect at the origin.
     popup_rects(100, 50, 0, (28, 24), &mut rest);
     popup_rects(100, 50, 0, (28, 18), &mut moved);
     assert_ne!(rest, moved, "a slide moves the region");
@@ -173,9 +171,8 @@ fn a_shadowless_moving_popup_rests_at_the_pad_not_the_origin() {
     // Shadowless with motion room (the default shadow, an active timing):
     // the 16 px room sits above the popup.
     assert_eq!(rest_origin(true, 16, 16), (16, 16));
-    // Shadowed: the shadow's pad plus the same room.
     assert_eq!(rest_origin(true, 28, 24), (28, 24));
-    // Still popups without a shadow keep the surface they always had.
+    // Still popups without a shadow rest at the origin.
     assert_eq!(rest_origin(true, 0, 0), (0, 0));
     // Tooltips never move: the origin whatever the pad.
     assert_eq!(rest_origin(false, 0, 0), (0, 0));

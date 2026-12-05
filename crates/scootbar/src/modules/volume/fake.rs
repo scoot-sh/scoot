@@ -267,10 +267,6 @@ pub fn push_str(into: &mut Vec<u8>, text: &str) {
     into.push(0);
 }
 
-// ---------------------------------------------------------------------------
-// Driving the module.
-// ---------------------------------------------------------------------------
-
 pub const SINK: &str = "audio_effect.j413-convolver";
 pub const SOURCE: &str = "effect_output.j413-mic";
 pub const DESC: &str = "Convolver";

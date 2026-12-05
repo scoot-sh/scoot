@@ -27,18 +27,15 @@ pub const MAX_DATAGRAMS: usize = 32;
 /// street) fits with room; past it the socket resyncs.
 pub const READ_LEN: usize = 65536;
 
-// Message types.
 pub const NLMSG_DONE: u16 = 3;
 pub const NLMSG_ERROR: u16 = 2;
 
-// Request flags.
 const NLM_F_REQUEST: u16 = 0x01;
 const NLM_F_ACK: u16 = 0x04;
 /// The dump flag, for matching a reply's terminator to its request (and
 /// for the tests, to tell dump requests from singles).
 pub const NLM_F_DUMP: u16 = 0x300;
 
-// rtnetlink types.
 pub const RTM_NEWLINK: u16 = 16;
 pub const RTM_DELLINK: u16 = 17;
 const RTM_GETLINK: u16 = 18;
@@ -56,7 +53,6 @@ pub const RTMGRP_IPV4_ROUTE: u32 = 0x40;
 pub const RTMGRP_IPV6_IFADDR: u32 = 0x100;
 pub const RTMGRP_IPV6_ROUTE: u32 = 0x400;
 
-// Interface attributes.
 const IFLA_IFNAME: u16 = 3;
 const IFLA_OPERSTATE: u16 = 16;
 const IFLA_LINKINFO: u16 = 18;
@@ -71,16 +67,13 @@ const ARPHRD_LOOPBACK: u16 = 772;
 const ARPHRD_SIT: u16 = 776;
 const ARPHRD_NONE: u16 = 0xfffe;
 
-// Operational states.
 const IF_OPER_DOWN: u8 = 2;
 /// `IF_OPER_UP`, for the fixtures: production only tests for down.
 #[cfg(test)]
 pub const IF_OPER_UP: u8 = 6;
 
-// Address and route attributes.
 const RTA_OIF: u16 = 4;
 
-// Generic netlink.
 pub const GENL_ID_CTRL: u16 = 16;
 const CTRL_CMD_GETFAMILY: u8 = 3;
 const CTRL_ATTR_FAMILY_ID: u16 = 1;
@@ -89,7 +82,6 @@ const CTRL_ATTR_MCAST_GROUPS: u16 = 7;
 const CTRL_ATTR_MCAST_GRP_NAME: u16 = 1;
 const CTRL_ATTR_MCAST_GRP_ID: u16 = 2;
 
-// nl80211 commands.
 pub const NL80211_CMD_GET_INTERFACE: u8 = 5;
 pub const NL80211_CMD_NEW_INTERFACE: u8 = 7;
 pub const NL80211_CMD_DEL_INTERFACE: u8 = 8;
@@ -106,7 +98,6 @@ pub const NL80211_CMD_DISASSOCIATE: u8 = 40;
 pub const NL80211_CMD_ROAM: u8 = 47;
 pub const NL80211_CMD_SET_CQM: u8 = 63;
 
-// nl80211 attributes.
 pub const NL80211_ATTR_IFINDEX: u16 = 3;
 pub use NL80211_ATTR_IFINDEX as ATTR_IFINDEX;
 const NL80211_ATTR_IFNAME: u16 = 4;

@@ -28,8 +28,6 @@ fn notch(pointer: &mut Pointer, down: bool) {
     pointer.frame();
 }
 
-// ---- clicks ----
-
 #[test]
 fn a_press_and_release_on_the_same_module_is_a_click() {
     let (mut pointer, a, _) = focused();
@@ -46,11 +44,9 @@ fn a_press_says_which_trigger_it_armed_and_none_when_it_armed_nothing() {
     let (mut pointer, a, _) = focused();
     let here = target(a, 0);
     assert_eq!(pointer.press(LEFT, Some(here)), Some(Trigger::Click));
-    // A second button while one is held: a chord, nothing armed.
     assert_eq!(pointer.press(RIGHT, Some(here)), None);
     pointer.release(LEFT, Some(here));
     pointer.release(RIGHT, Some(here));
-    // Over no module, or a button the bar does not answer.
     assert_eq!(pointer.press(LEFT, None), None);
     pointer.release(LEFT, None);
     assert_eq!(pointer.press(0x113, Some(here)), None);
@@ -79,7 +75,6 @@ fn a_release_after_the_pointer_moved_to_another_module_is_nothing() {
     let (mut pointer, a, _) = focused();
     pointer.press(LEFT, Some(target(a, 0)));
     assert_eq!(pointer.release(LEFT, Some(target(a, 1))), None);
-    // And nothing stays armed: the next release alone is nothing too.
     assert_eq!(pointer.release(LEFT, Some(target(a, 0))), None);
 }
 
@@ -144,7 +139,6 @@ fn a_third_button_after_a_chord_arms_nothing_while_one_is_held() {
     pointer.press(MIDDLE, Some(here));
     assert_eq!(pointer.release(MIDDLE, Some(here)), None);
     assert_eq!(pointer.release(RIGHT, Some(here)), None);
-    // Everything up: the next press is a click again.
     pointer.press(MIDDLE, Some(here));
     assert_eq!(
         pointer.release(MIDDLE, Some(here)),
@@ -173,7 +167,6 @@ fn other_buttons_are_ignored() {
         pointer.press(code, Some(here));
         assert_eq!(pointer.release(code, Some(here)), None, "code {code:#x}");
     }
-    // They did not disturb a real press.
     pointer.press(LEFT, Some(here));
     pointer.press(0x113, Some(here));
     assert_eq!(
@@ -236,7 +229,6 @@ fn a_reload_disarms_a_press_but_the_pointer_stays_where_it_is() {
     assert_eq!(pointer.focus().map(|focus| focus.output), Some(a));
     assert_eq!(pointer.release(LEFT, Some(here)), None);
     assert!(!pointer.scroll_waiting());
-    // And it works on, with no new `enter`.
     pointer.press(LEFT, Some(here));
     assert_eq!(
         pointer.release(LEFT, Some(here)),
@@ -255,15 +247,12 @@ fn a_reload_with_a_button_held_keeps_the_chord_detection() {
     pointer.press(RIGHT, Some(here));
     assert_eq!(pointer.release(RIGHT, Some(here)), None);
     assert_eq!(pointer.release(LEFT, Some(here)), None);
-    // Both are up: a press is a plain click again.
     pointer.press(LEFT, Some(here));
     assert_eq!(
         pointer.release(LEFT, Some(here)),
         Some((Trigger::Click, here))
     );
 }
-
-// ---- touch ----
 
 #[test]
 fn touch_and_the_keyboard_never_get_a_pointer() {
@@ -274,8 +263,6 @@ fn touch_and_the_keyboard_never_get_a_pointer() {
     assert!(wants_pointer(Capability::Pointer));
     assert!(wants_pointer(Capability::Pointer | Capability::Touch));
 }
-
-// ---- scroll ----
 
 #[test]
 fn one_notch_is_one_step_even_with_both_value_kinds() {
@@ -400,7 +387,6 @@ fn a_flood_is_one_action_per_frame() {
     );
     assert_eq!(pointer.take_scroll(t0), None);
 
-    // Events keep coming, all inside one frame of the last action: held.
     for _ in 0..1000 {
         notch(&mut pointer, true);
     }
@@ -409,7 +395,6 @@ fn a_flood_is_one_action_per_frame() {
         pointer.scroll_wait(t0 + SCROLL_FRAME / 2),
         Some(SCROLL_FRAME / 2)
     );
-    // The frame passes: exactly one more action, carrying what piled up.
     assert_eq!(
         pointer.take_scroll(t0 + SCROLL_FRAME),
         Some((Trigger::ScrollDown, MAX_STEPS))
@@ -420,7 +405,6 @@ fn a_flood_is_one_action_per_frame() {
 
 #[test]
 fn a_flood_counts_actions_not_events() {
-    // 1,000 events a second for one second: at most one action per frame.
     let (mut pointer, _, _) = focused();
     let t0 = Instant::now();
     let mut actions = 0;

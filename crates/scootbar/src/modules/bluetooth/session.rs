@@ -521,7 +521,6 @@ impl Live {
                     self.set_owner(Some(owner));
                     return;
                 }
-                // An unparsable owner is no owner.
                 self.set_owner(None);
             }
             Op::Managed => {

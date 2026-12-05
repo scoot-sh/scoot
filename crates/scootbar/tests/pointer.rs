@@ -345,8 +345,7 @@ fn a_launched_command_holds_none_of_the_bars_descriptors() {
     // The bar holds the child's pidfd until its loop reaps it, a turn after
     // the command printed its last line: the count is back to what it was
     // once that turn has run, never at a fixed moment (a loaded machine
-    // makes the turn late, which failed this test about half the runs under
-    // six spinning CPUs). A leak is a count that never comes back.
+    // makes the turn late). A leak is a count that never comes back.
     let deadline = Instant::now() + PATIENCE;
     while open_fds(rig.pid()) != held {
         assert!(
@@ -521,7 +520,6 @@ fn the_pointer_is_taken_only_while_a_binding_needs_it() {
         assert!(Instant::now() < deadline, "the pointer was never released");
         std::thread::sleep(Duration::from_millis(20));
     }
-    // A click now runs nothing.
     rig.click(CLOCK, "left");
     std::thread::sleep(Duration::from_millis(300));
     assert!(rig.lines("clicks").is_empty());
@@ -554,7 +552,6 @@ fn a_reload_that_adds_a_binding_takes_the_pointer_and_a_bad_one_changes_nothing(
     );
     assert!(said.contains("clock.on-click"), "{said}");
     assert!(!rig.session.bar_stderr().contains(".get_pointer("));
-    // A good one takes the pointer.
     let dir = rig.dir.to_str().unwrap().to_owned();
     let good = config(&format!(
         "on-click = {{ exec = [\"sh\", \"-c\", \"echo reloaded >> {dir}/clicks\"] }}\n"

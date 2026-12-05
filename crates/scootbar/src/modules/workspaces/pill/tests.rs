@@ -22,7 +22,6 @@ fn the_default_is_a_square_tile() {
     assert_eq!(pill.rows(28, 16, ONE), (6, 22));
     assert_eq!(pill.rows(28, 20, ONE), (4, 24));
     assert_eq!(pill.radius(ONE), 3);
-    // Forced to the rows' height, like a circle's disc but square.
     assert_eq!(pill.extent((10, 20), (0, 100), (6, 22)), (7, 23));
 }
 
@@ -49,11 +48,9 @@ fn the_inset_is_cut_back_to_keep_the_text_line() {
     assert_eq!(inset(4, 28, 12), (4, 24));
     // A 28-high bar with a 20-high line leaves 4 a side.
     assert_eq!(inset(50, 28, 20), (4, 24));
-    // A line as tall as the bar leaves none; taller, none either.
     assert_eq!(inset(9, 28, 28), (0, 28));
     assert_eq!(inset(9, 28, 90), (0, 28));
     assert_eq!(inset(u32::MAX, 0, 0), (0, 0));
-    // The inset scales.
     let p = Pill {
         inset: 3,
         ..Pill::default()
@@ -96,7 +93,6 @@ fn a_square_forces_a_tile_but_keeps_its_radius() {
     assert_eq!(square.extent((40, 50), (0, 200), (2, 26)), (33, 57));
     // Already wider than tall (two digits): as wide as the text needs.
     assert_eq!(square.extent((40, 80), (0, 200), (2, 26)), (40, 80));
-    // The room caps it, as for a circle.
     assert_eq!(square.extent((40, 50), (35, 55), (0, 24)), (35, 55));
     // But the corners stay its own radius, not the full roundness.
     assert_eq!(square.radius(Scale::Integer(2)), 6);
@@ -110,7 +106,6 @@ fn a_circle_grows_to_its_height_centered_on_the_number() {
     // Already wider than tall (two digits): the pill is as wide as the
     // text needs, not cut to a disc.
     assert_eq!(circle.extent((40, 80), (0, 200), (2, 26)), (40, 80));
-    // Exactly its height stays.
     assert_eq!(circle.extent((40, 64), (0, 200), (2, 26)), (40, 64));
 }
 
@@ -121,9 +116,7 @@ fn a_circles_growth_stops_at_its_neighbours_and_slides_back_in() {
     assert_eq!(circle.extent((40, 50), (35, 55), (0, 24)), (35, 55));
     // Room lopsided (a neighbour close on the left): the disc slides right.
     assert_eq!(circle.extent((40, 50), (38, 80), (0, 24)), (38, 62));
-    // Against the span's start.
     assert_eq!(circle.extent((0, 10), (0, 100), (0, 24)), (0, 24));
-    // Room no wider than the item itself: the item's own extent.
     assert_eq!(circle.extent((40, 50), (40, 50), (0, 24)), (40, 50));
 }
 

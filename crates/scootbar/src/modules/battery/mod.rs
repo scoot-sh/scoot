@@ -257,12 +257,9 @@ pub fn init(settings: &super::Settings) -> Init {
 pub(super) fn stand_in(settings: &super::Settings) -> Box<dyn Module> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    // One fixture per test thread: `cargo test` shares a process across
-    // threads, and nextest does not, so the pid plus the thread id is
-    // unique either way. Left behind on purpose (four tiny files): the
-    // stand-in cannot hand a guard back through its signature, and a
-    // per-run directory is rewritten, not duplicated. (The snapshots keep
-    // the same convention under `$TMPDIR/scootbar-snapshots/`.)
+    // Unique per test thread: `cargo test` shares a process across threads
+    // and nextest does not. Left behind on purpose: the stand-in cannot
+    // hand a guard back through its signature.
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     let root = std::env::temp_dir().join(format!(
         "scootbar-battery-standin-{}-{:?}-{id}",
@@ -270,8 +267,6 @@ pub(super) fn stand_in(settings: &super::Settings) -> Box<dyn Module> {
         std::thread::current().id()
     ));
     let _ = std::fs::create_dir_all(&root);
-    // A discharging battery at half charge: every source and view below
-    // has something to work with.
     tests::write_fixture(
         &root,
         "BAT0",
@@ -628,8 +623,8 @@ fn read_one(root: &Path, name: &str) -> Option<Level> {
     if read_small(&kind_path).is_none_or(|kind| kind.text() != "Battery") {
         return None;
     }
-    // An empty slot (`present` 0) is not a battery. Missing the file, some
-    // drivers do not have it, counts as present.
+    // An empty slot (`present` 0) is not a battery. A missing file counts as
+    // present: some drivers do not have it.
     if let Some(present) = read_small(&present_path)
         && present.text() != "1"
     {

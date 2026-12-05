@@ -179,14 +179,10 @@ impl LayerObjects {
             }
         }
         layer.set_anchor(anchor);
-        // Reserve the shadow's room in the surface, never in the exclusive
-        // zone: a shadowed bar is bigger than the zone that sizes clients'
-        // windows, so the shadow overlaps windows instead of moving them.
-        // The window-facing side always grows; the sides and the anchored
-        // edge grow where the margin holds them, and the bar's own rect
-        // stays at exactly the same screen position (the margins shrink by
-        // the grown room). With no margin this is exactly the old
-        // window-facing-only room.
+        // Reserve the shadow's room in the surface, never in the exclusive zone,
+        // so the shadow overlaps windows instead of moving them. The window-facing
+        // side always grows; the sides and the anchored edge grow into the margin,
+        // which shrinks by the same room so the bar's rect stays put.
         let (_width, height) = bar.requested_size();
         let height = style.surface_height_in(height, bar.edge, bar.margin);
         layer.set_size(0, height);
@@ -214,9 +210,8 @@ impl LayerObjects {
             destination: None,
             opaque: None,
             input: None,
-            // What geometry this surface was made with: the requested height,
-            // the sent margins and the sent zone, so a reload that changes
-            // the grown shadow room remakes it (see `restyle`).
+            // Kept so a reload that changes the grown shadow room remakes the
+            // surface (see `restyle`).
             geometry: Some((height, sent, style.exclusive_zone(bar))),
         }
     }
@@ -260,8 +255,6 @@ impl State {
     /// surface that stays is the caller's to recreate.
     fn place(placement: &Placement, modules: &[Placed], entry: &mut Entry<Objects>) -> Effect {
         let resolved = placement.resolve(entry.output.info().name.as_deref());
-        // An output with no bar shows nothing (a `query` lists no module on
-        // it).
         let members = if resolved.selected {
             render::members(&resolved.layout, modules)
         } else {
@@ -271,11 +264,8 @@ impl State {
         objects.bar = resolved.bar;
         objects.font_size = resolved.font_size;
         objects.scene = Scene::with_members(&members);
-        // The shadow falls window-ward from the bar's own edge: top bars
-        // shadow below, bottom bars above. The scene paints and measures
-        // from it, so a per-output edge override reaches the shadow. The
-        // side and anchored-edge shadow room grows into the margin, so a
-        // per-output margin override reaches it the same way.
+        // The scene paints and measures the shadow from the bar's edge and
+        // margin, so per-output edge and margin overrides reach the shadow.
         objects.scene.edge = resolved.bar.edge;
         objects.scene.margin = resolved.bar.margin;
         objects.canvas.resize(members.len());
@@ -315,14 +305,10 @@ impl State {
         for entry in self.outputs.iter_mut() {
             let before = entry.objects.bar;
             let effect = Self::place(&self.placement, &self.content.modules, entry);
-            // A changed `font-size` alone resizes nothing: the surface
-            // stays, and the next draw re-measures and repaints at the new
-            // em. A changed `Bar` is made again — and so is a surface whose
-            // shadow-driven geometry changed behind a full reload (e.g. a
-            // shadow change beside a left-out module, which skips the
-            // style-only path): drawing the new shadow into the old size
-            // would shrink the bar. Anything else repaints into the surface
-            // it has.
+            // A changed `font-size` alone resizes nothing: the next draw re-measures
+            // at the new em. A changed `Bar`, or shadow-driven geometry changed behind
+            // a full reload, remakes the surface: drawing the new shadow into the old
+            // size would shrink the bar.
             let bar = entry.objects.bar;
             let wanted = Some((
                 self.content
@@ -389,12 +375,10 @@ impl State {
         self.placement = placement;
         for entry in self.outputs.iter_mut() {
             let effect = Self::place(&self.placement, &self.content.modules, entry);
-            // A shadow change resizes the surface (the window-facing room, or
-            // the side and anchored-edge room grown into the margin), even
-            // though the bar's own geometry did not move: recreate it here,
-            // the way a `Bar` change does in `replace_placement`, rather
-            // than drawing the new shadow into the old size. The exclusive
-            // zone stays the bar's height either way, so no window moves.
+            // A shadow change resizes the surface though the bar's geometry did not
+            // move: recreate it, as a `Bar` change does in `replace_placement`,
+            // rather than drawing the new shadow into the old size. The exclusive
+            // zone is unchanged, so no window moves.
             let bar = entry.objects.bar;
             let desired_h = self
                 .content
@@ -614,7 +598,6 @@ impl State {
                     layer.destroy();
                 }
                 objects.canvas.clear();
-                // A press or hover over a surface that is gone.
                 input.forget(id);
             }
             Effect::DestroyAndRetry => {
@@ -775,7 +758,6 @@ impl Dispatch<WlCallback, RoundTrip> for State {
             return;
         };
         let (RoundTrip::Settle(id) | RoundTrip::Retry(id)) = *round_trip;
-        // Removed meanwhile: nothing to do.
         let Some(entry) = state.outputs.get_mut(id) else {
             return;
         };

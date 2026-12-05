@@ -28,7 +28,6 @@ pub fn network(data: &[u8]) {
             let _ = (attr.kind, attr.payload.len());
         }
     }
-    // The request builders, on input-derived values.
     let mut out = Vec::new();
     let seq = u32::from_ne_bytes(
         data.first()
@@ -45,7 +44,6 @@ pub fn network(data: &[u8]) {
     netlink::station_request(&mut out, 30, seq, seq);
     let thresholds = [data.first().copied().map(|b| b as i8).unwrap_or(-70)];
     netlink::cqm_request(&mut out, 30, seq, seq, &thresholds);
-    // And the shaping, on an input-derived signal and SSID.
     let _ = netlink::bars_for(data.first().copied().map(|b| b as i8).unwrap_or(0));
     let _ = netlink::sanitize(data);
 }

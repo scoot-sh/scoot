@@ -285,8 +285,7 @@ fn dev_room(style: &Style, scale: Scale, edge: Edge, margin: Margin) -> Pad {
     if full.is_zero() {
         return Pad::ZERO;
     }
-    // The margin in device pixels: the room is compared in the pixels it is
-    // drawn in. 0 stays 0, as [`device`] keeps it.
+    // Device pixels: the room is compared in the pixels it is drawn in.
     let margin = Margin {
         top: device(margin.top, scale),
         right: device(margin.right, scale),
@@ -569,9 +568,7 @@ impl Scene {
         let edge = self.edge;
         // The bar's own size inside the surface: the shadow owns the room
         // where the margin holds it (the window-facing strip always, the
-        // sides and the anchored edge where there is a margin), the bar the
-        // rest. With no margin this is exactly the old window-facing-only
-        // pad, so the geometry is byte-identical.
+        // sides and the anchored edge where there is a margin), the bar the rest.
         let room = dev_room(style, scale, edge, self.margin);
         let bar_width = extent
             .width
@@ -680,7 +677,6 @@ impl Scene {
                         padding.saturating_add(extra).max(1)
                     }
                 }
-                // Nothing to show, or no font to show it with.
                 _ => 0,
             };
             resized |= width != *measured;
@@ -948,9 +944,7 @@ pub fn paint(
 ) {
     let edge = scene.edge;
     // The bar's own rect inside the surface (device pixels): the shadow
-    // owns the room where the margin holds it (the window-facing strip
-    // always, the sides and the anchored edge where there is a margin), the
-    // bar the rest. With no margin this is exactly the old rect.
+    // owns the room where the margin holds it, the bar the rest.
     let room = dev_room(style, frame.scale, edge, scene.margin);
     let bar_y = room.top.min(canvas.height());
     let bar_h = canvas
@@ -1019,9 +1013,7 @@ pub fn paint(
             if let Some(shadow) = scene.shadow.as_ref() {
                 shadow.paint(canvas, bar_rect, radius, tint);
             }
-            // The bar's own fill over its rect: solid or gradient, opaque or
-            // translucent. `fill_rounded_gradient` with equal stops is the
-            // solid path and writes the bytes the plain fill always wrote.
+            // `fill_rounded_gradient` with equal stops is the solid fill.
             canvas.fill_rounded_gradient(bar_rect, radius, top_fill, bottom_fill, style.opacity);
         }
         let mut bar_view = canvas.window(bar_y, bar_h);
@@ -1119,9 +1111,6 @@ pub fn paint(
                 if hovered { lit } else { rest },
             );
         }
-        // The modules with their own look draw themselves (the
-        // workspaces pill, a window title longer than its span); the rest
-        // draw as plain text.
         let mut custom = false;
         if let Some(placed) = scene.modules.get(index).and_then(|&m| placed.get(m)) {
             custom = placed.module.custom_draw(&mut CustomDraw {

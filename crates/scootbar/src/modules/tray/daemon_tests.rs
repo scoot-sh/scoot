@@ -225,7 +225,6 @@ fn an_app_registers_is_clicked_and_crashes() {
     });
     assert!(app.calls.iter().any(|call| call == "GetAll"));
 
-    // A click reaches the app as an `Activate` call.
     assert_eq!(
         harness.invoke(&DP1, &ModuleAction::new("activate", Some(0)), 1),
         Ok(Update::Unchanged)
@@ -495,7 +494,6 @@ fn a_name_that_changes_hands_follows_its_new_owner() {
     drive(&mut harness, &mut [&mut first, &mut second], |harness| {
         shown(harness) == ["Second"]
     });
-    // The first connection dies: the name is the second's.
     drop(first);
     for _ in 0..40 {
         let _ = harness.wait(Duration::from_millis(20));
@@ -600,7 +598,6 @@ fn a_menu_opens_clicks_and_updates_over_the_daemon() {
     drive(&mut harness, &mut [&mut app], |harness| {
         shown(harness) == ["Dished"]
     });
-    // The menu opens on the layout the item serves.
     assert_eq!(
         harness.invoke(&DP1, &ModuleAction::new("menu", Some(0)), 1),
         Ok(Update::Changed)

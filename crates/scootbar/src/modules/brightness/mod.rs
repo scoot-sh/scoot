@@ -191,12 +191,9 @@ pub fn init(settings: &super::Settings) -> Init {
 pub(super) fn stand_in(settings: &super::Settings) -> Box<dyn Module> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    // One fixture per test thread: `cargo test` shares a process across
-    // threads, and nextest does not, so the pid plus the thread id is
-    // unique either way. Left behind on purpose (a few tiny files): the
-    // stand-in cannot hand a guard back through its signature, and a
-    // per-run directory is rewritten, not duplicated. (The snapshots keep
-    // the same convention under `$TMPDIR/scootbar-snapshots/`.)
+    // Unique per test thread: `cargo test` shares a process across threads
+    // and nextest does not. Left behind on purpose: the stand-in cannot
+    // hand a guard back through its signature.
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     let root = std::env::temp_dir().join(format!(
         "scootbar-brightness-standin-{}-{:?}-{id}",
@@ -204,8 +201,6 @@ pub(super) fn stand_in(settings: &super::Settings) -> Box<dyn Module> {
         std::thread::current().id()
     ));
     let _ = std::fs::create_dir_all(&root);
-    // A panel at almost half: every source and view below has something
-    // to work with.
     tests::write_fixture(
         &root,
         "apple-panel-bl",

@@ -31,7 +31,6 @@ fn with_no_placeholder_it_shows_nothing_and_takes_no_space() {
     assert!(harness.view().is_empty());
     let _ = set(&mut harness, json!("x")).unwrap();
     assert!(!harness.view().is_empty());
-    // Cleared again.
     assert_eq!(set(&mut harness, json!(null)), Ok(Update::Changed));
     assert!(harness.view().is_empty());
 }
@@ -118,15 +117,12 @@ fn a_static_icon_is_drawn_and_an_updates_glyph_wins() {
     let _ = set(&mut harness, json!({"text": "hot", "icon": "u"})).unwrap();
     let view = harness.view();
     assert_eq!((view.text(), view.icon()), ("hot", Some('u')));
-    // A line without one falls back to the static icon.
     let _ = set(&mut harness, json!({"text": "warm"})).unwrap();
     let view = harness.view();
     assert_eq!((view.text(), view.icon()), ("warm", Some('s')));
-    // A refused icon changes nothing, static icon included.
     let before = harness.view().icon();
     assert!(set(&mut harness, json!({"icon": "two"})).is_err());
     assert_eq!(harness.view().icon(), before);
-    // The icon reaches `query` as the module's glyph.
     assert_eq!(harness.view().icon(), Some('s'));
 }
 

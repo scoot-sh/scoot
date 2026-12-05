@@ -581,7 +581,6 @@ impl Live {
                 .min();
             match oldest {
                 Some(id) => {
-                    // Not lost: it waits for a slot like any other.
                     if let Some(gone) = self.players.iter().find(|p| p.id == id) {
                         let (name, owner) = (gone.name.clone(), gone.owner.clone());
                         self.wait(name, owner, true);

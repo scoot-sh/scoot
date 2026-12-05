@@ -68,8 +68,6 @@ impl Dispatch<ExtWorkspaceManagerV1, ()> for State {
             ext_workspace_manager_v1::Event::Workspace { workspace } => {
                 shared.on_workspace(workspace);
             }
-            // The batch is whole: commit it, so the loop's next draw shows
-            // it.
             ext_workspace_manager_v1::Event::Done => shared.on_done(),
             // Mid-batch or not: the staged half is dropped, the last
             // commit stands, and nothing is sent again.

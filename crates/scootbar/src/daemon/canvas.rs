@@ -321,7 +321,6 @@ impl Canvas {
         let Some(entry) = self.slots.get_mut(index) else {
             return Ok(Drew::Stalled);
         };
-        // A free slot of the wrong size is replaced.
         if entry.as_ref().is_some_and(|slot| slot.state.dims != dims)
             && let Some(stale) = entry.take()
         {

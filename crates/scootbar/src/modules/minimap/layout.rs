@@ -115,7 +115,6 @@ pub fn plan(
     let min_block = i64::from(metrics.min_block.max(1));
     let hint = i64::from(metrics.hint);
     let per = min_block + gap;
-    // How many blocks fit at their minimum, with no hint.
     let fit = usize::try_from((inner + gap) / per)
         .unwrap_or(0)
         .min(MAX_BLOCKS);
@@ -176,7 +175,6 @@ pub fn plan(
         }
         x += width + gap;
     }
-    // The viewport, through the same blocks.
     let left = map(columns, &plan, i64::from(view_x), inner);
     let right = map(
         columns,

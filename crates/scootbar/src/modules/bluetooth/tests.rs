@@ -85,7 +85,6 @@ fn with_no_bluez_nothing_shows_and_nothing_is_enumerated() {
     assert!(!settle(&mut harness, &mut fake));
     assert_eq!(shown(&harness), "");
     assert_eq!(fake.managed_calls, 0);
-    // The four match rules went out, and nothing else was asked.
     assert_eq!(fake.matches.len(), 4);
     assert!(
         fake.matches
@@ -486,7 +485,6 @@ fn a_bluez_restart_reenumerates_and_a_leave_empties() {
     fake.managed = build::small_world();
     assert!(settle_for(&mut harness, &mut fake, 150));
     assert_eq!(shown(&harness), "Headset 72%");
-    // BlueZ leaves: nothing shows.
     fake.owner = None;
     fake.name_owner_changed(BLUEZ, "");
     assert!(settle_for(&mut harness, &mut fake, 150));
@@ -538,7 +536,6 @@ fn a_click_toggles_the_first_adapters_power() {
             powered: false,
         }]
     );
-    // With no adapter the toggle is refused, naming why.
     let (mut harness, mut fake) = up();
     empty_world(&mut fake);
     assert!(!settle(&mut harness, &mut fake));
@@ -721,7 +718,6 @@ fn an_unknown_drop_releases_every_in_flight_read() {
         body: body.take_body().unwrap(),
     });
     assert!(live.managed_in_flight);
-    // One adapter, mid-read.
     live.adapters.push(Adapter {
         id: 7,
         path: HCI0.to_owned(),

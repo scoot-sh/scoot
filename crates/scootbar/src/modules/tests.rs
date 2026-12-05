@@ -437,7 +437,6 @@ fn a_view_is_bounded_and_cut_on_a_character() {
     assert!(view.text().len() <= MAX_TEXT);
     assert!(view.text().len() >= MAX_TEXT - 1);
     assert!(view.text().chars().all(|c| c == 'é'));
-    // Further writes stop at the bound too.
     assert!(write!(view.text_mut(), "x").is_err());
     assert!(write!(view.tooltip_mut(), "{long}").is_err());
     assert!(view.tooltip().len() <= MAX_TEXT);

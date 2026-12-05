@@ -385,7 +385,6 @@ impl Module for Bell {
             .measure(None, label, height as f32 * 0.8)
             .saturating_add(height / 2)
             .max(height);
-        // The badge's right edge past the icon's.
         (badge_left(side) + width).saturating_sub(side)
     }
 

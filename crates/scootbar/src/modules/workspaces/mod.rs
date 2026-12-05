@@ -1213,10 +1213,9 @@ impl Module for Workspaces {
                 }
             }
         };
-        // The action was valid; whether anything can be sent is next. A dead
-        // manager (the compositor sent `finished`) takes no request: one
-        // past it is a protocol error, which would kill the bar. The
-        // module shows the last thing it knew, and nothing is sent.
+        // A dead manager (the compositor sent `finished`) takes no request: one
+        // past it is a protocol error, which would kill the bar. The module shows
+        // the last thing it knew, and nothing is sent.
         let (Some(manager), true) = (shared.manager.clone(), shared.live) else {
             return Ok(Update::Unchanged);
         };
@@ -1334,8 +1333,7 @@ impl Module for Workspaces {
         // The borrows end here: the draws below take the canvas and the
         // text, not the shared state.
         drop(shared);
-        // Hover wins over the configured color, which wins over the
-        // accent: the tint is the old one unless something says otherwise.
+        // Hover wins over the configured color, which wins over the accent.
         let fill = if ctx.hovered {
             ctx.theme.hover
         } else {

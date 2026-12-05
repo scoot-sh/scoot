@@ -135,7 +135,6 @@ fn underlay() {
                     return;
                 };
                 let label = format!("underlay_run{run}_{stag}_opacity{}", key(alpha));
-                // A client under the bar: spawned tiled, then floated.
                 let reply =
                     session.scoot_ipc(r#"{"type":"action","action":"spawn","command":["foot"]}"#);
                 assert_eq!(reply["type"], "ok", "{reply}");
@@ -145,7 +144,6 @@ fn underlay() {
                     r#"{{"type":"action","action":"set_floating","id":{id},"floating":true}}"#
                 ));
                 assert_eq!(reply["type"], "ok", "{reply}");
-                // Let the float settle before stepping.
                 std::thread::sleep(Duration::from_millis(500));
                 // Warm screenshots first: the first ones map buffers.
                 for _ in 0..5 {

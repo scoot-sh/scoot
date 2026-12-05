@@ -69,7 +69,7 @@ pub struct Responder<'a> {
 }
 
 impl<'a> Responder<'a> {
-    #[allow(clippy::too_many_arguments)] // The loop's one handler wiring: every reload input in one place.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         state: &'a mut State,
         conn: &'a Connection,
@@ -187,9 +187,6 @@ impl Handler for Responder<'_> {
                     Err(message) => write_reply(out, &Reply::Error { message: &message }),
                 },
             },
-            // The same scoped reload under its own verb (see
-            // [`Request::ReloadLook`]): kept beside the `scope` form so a
-            // client speaking either is answered the same way.
             Request::ReloadLook { fade } => match self.reload_scoped(fade) {
                 Ok(()) => write_reply(
                     out,
@@ -255,9 +252,8 @@ fn style_only(old: &Config, new: &Config) -> bool {
         probe.tooltip_delay = old.tooltip_delay;
     }
     probe.opacity = old.opacity;
-    // Depth and motion are style too: a shadow, fill or entrance change
-    // repaints (and remakes the surface where its room changed, in
-    // `restyle`) without restarting any module.
+    // Depth and motion are style too: changing them repaints without
+    // restarting any module.
     probe.shadow = old.shadow;
     probe.fill = old.fill;
     probe.motion = old.motion;
@@ -303,9 +299,8 @@ impl Responder<'_> {
             &features,
             state.as_deref(),
         )?;
-        // The flags over the file, as at start-up: a clash between them
-        // (a module the file and a flag place together) refuses the
-        // reload with the running bar untouched, like a bad file.
+        // The flags over the file, as at start-up: a clash between them refuses
+        // the reload and leaves the running bar untouched.
         let mut config = pending.config;
         self.given
             .overlay(&mut config)
@@ -358,8 +353,8 @@ impl Responder<'_> {
     }
 
     // `config` is mutated only to set the module links, which exist only
-    // with the `workspaces` or `window-title` feature: a minimal build
-    // (`--no-default-features`, CI's scootbar job) would warn on the `mut`.
+    // with the `workspaces` or `window-title` feature: a
+    // `--no-default-features` build would warn on the `mut`.
     #[cfg_attr(
         not(any(feature = "workspaces", feature = "window-title")),
         allow(unused_mut)
@@ -373,9 +368,6 @@ impl Responder<'_> {
             config.modules.workspaces.link = self.state.workspaces.clone();
         }
         #[cfg(feature = "window-title")]
-        // The same for the window-title link: the daemon's
-        // `wlr-foreign-toplevel-management-v1` dispatch and the module
-        // share this run's one.
         {
             config.modules.window_title.link = self.state.title.clone();
         }
@@ -457,16 +449,11 @@ impl Responder<'_> {
         // The placement is rebuilt whether or not a module was kept, so
         // subscribers are told every module.
         self.state.events.invalidate();
-        // New placement, new style, new font: every output is placed again
-        // from scratch (its bar, its modules, its scene and buffers, and
-        // whether it has a bar at all; `State::replace_placement`). The
-        // scenes are small (one short vector per module) and a reload is
-        // rare, so they are rebuilt rather than patched. Fresh scenes start
-        // at revision 0, so the old shown record could match the new state
-        // and the next turn would draw nothing until the next tick: the
-        // canvases are emptied and every output draws once (with no modules
-        // placed `stale` is always false, and the removed modules' pixels
-        // would stay as ghosts).
+        // Every output is placed again from scratch (`State::replace_placement`):
+        // scenes are small and a reload is rare, so they are rebuilt, not patched.
+        // Fresh scenes start at revision 0, so the old shown record could match
+        // and nothing would draw until the next tick: the canvases are emptied
+        // and every output draws once, or removed modules' pixels stay as ghosts.
         self.state.replace_placement(
             Placement {
                 bar: config.bar,
@@ -477,7 +464,6 @@ impl Responder<'_> {
             self.conn,
             self.qh,
         );
-        // What is placed now decides what the bar holds (`binds`).
         self.state.sync_binds(self.qh);
         Ok(())
     }

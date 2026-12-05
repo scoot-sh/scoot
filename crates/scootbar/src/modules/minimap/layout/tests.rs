@@ -66,7 +66,6 @@ fn one_half_width_column_takes_half_the_capsule() {
     assert_eq!(block.x, 0);
     // Half of the 50 (less nothing: one block), give or take rounding.
     assert!((24..=26).contains(&block.width), "{block:?}");
-    // The viewport is the whole screen: the whole capsule.
     assert_eq!(plan.viewport, (0, 50));
 }
 
@@ -93,10 +92,8 @@ fn mixed_widths_keep_their_proportions() {
     assert_sane(&plan, METRICS);
     let w: Vec<u32> = plan.blocks().iter().map(|b| b.width).collect();
     assert!(w[0] < w[1] && w[1] < w[2], "{w:?}");
-    // The strip overflows: all of the capsule is used.
     let last = plan.blocks()[2];
     assert_eq!(last.x + last.width, 50);
-    // Scrolled to the last column: the viewport sits on its block.
     assert!(plan.viewport.0 >= plan.blocks()[1].x, "{plan:?}");
     assert_eq!(plan.viewport.1, 50);
 }
@@ -126,7 +123,6 @@ fn many_columns_compress_then_clip_around_focus_with_hints() {
         assert!(shown.contains(&focused), "focus {focused} shown: {shown:?}");
         assert_eq!(plan.more_left, shown[0] > 0, "{shown:?}");
         assert_eq!(plan.more_right, *shown.last().unwrap() < 39, "{shown:?}");
-        // The hints' room is left free.
         if plan.more_left {
             assert!(plan.blocks()[0].x >= METRICS.hint);
         }
@@ -218,7 +214,6 @@ fn the_hit_test_names_the_block_or_the_nearest() {
     assert_eq!(plan.hit(blocks[0].x + blocks[0].width - 1), Some(0));
     assert_eq!(plan.hit(blocks[1].x), Some(1));
     assert_eq!(plan.hit(49), Some(1));
-    // In the gap: the nearer block.
     let gap_start = blocks[0].x + blocks[0].width;
     assert_eq!(plan.hit(gap_start), Some(0));
     assert_eq!(plan.hit(blocks[1].x - 1), Some(1));

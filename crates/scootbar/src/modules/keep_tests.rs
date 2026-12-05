@@ -167,8 +167,6 @@ fn until_running(cmdline: &str) {
     }
 }
 
-// ---- `keeps`: who continues, who starts over ----
-
 #[test]
 fn an_exec_keeps_its_own_unchanged_table_and_nothing_else() {
     let id = intern("keep-unit").unwrap();
@@ -274,8 +272,6 @@ fn a_push_starts_fresh() {
     assert!(!push.keeps(&table(id, &settings("true"))));
 }
 
-// ---- `start` with the old bar: keep, replace, drop, move ----
-
 #[test]
 fn an_unchanged_table_keeps_its_child() {
     let dir = Dir::new("pid");
@@ -357,17 +353,15 @@ fn a_changed_command_format_placeholder_or_restart_key_replaces_it() {
             now,
             "{tag}: a fresh module shows its placeholder"
         );
-        // The old child runs until its module drops.
         assert!(
             !gone(pid),
             "{tag}: the old child runs until its module drops"
         );
         drop(stale);
         until_gone(pid, "{tag}: the replaced child");
-        // The new table starts its own child: a new pid writes the file.
-        // The wait reads the shown text, with the pidfile as the identity
-        // check only (see a_respawn_wait_on_text_survives_a_slow_first_line):
-        // the child writes the pidfile before its first line.
+        // The new table starts its own child. The wait reads the shown text, with
+        // the pidfile as the identity check only: the child writes the pidfile
+        // before its first line.
         drive_placed(&mut new[0], "respawned", |p| {
             pid_in(&pidfile) != pid && text(p) == later
         });
@@ -391,8 +385,7 @@ fn a_respawn_wait_on_text_survives_a_slow_first_line() {
     drive_placed(&mut old[0], "started", |p| text(p) == "started");
     let pid = pid_in(&pidfile);
     // The replacement child writes its pidfile a whole second before its
-    // first line: the pidfile-to-pipe gap the CI flake fell into, widened
-    // from microseconds to a certainty.
+    // first line, widening the pidfile-to-pipe gap to a certainty.
     let changed = Settings {
         command: vec![
             "sh".into(),

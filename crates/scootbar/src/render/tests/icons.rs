@@ -122,12 +122,10 @@ fn an_icon_adds_its_square_and_a_space_before_the_text() {
     assert!(gap > 0);
     let side = Text::art_side(em);
     assert_eq!(side, EM);
-    // padding is both sides
     assert_eq!(width_of("12", square()), side + gap + digits + 2 * PADDING);
-    // With no text there is no gap.
     assert_eq!(width_of("", square()), side + 2 * PADDING);
-    // A glyph icon measures as before: the character and a space, in the
-    // font (the test font's '8' is a digit cell).
+    // A glyph icon measures as the character and a space, in the font
+    // (the test font's '8' is a digit cell).
     let glyph = width_of("12", Icon::Glyph('8'));
     assert_eq!(glyph, plain.measure(Some('8'), "12", em) + 2 * PADDING);
 }

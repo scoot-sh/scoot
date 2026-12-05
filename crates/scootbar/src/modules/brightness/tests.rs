@@ -31,11 +31,9 @@ pub(super) struct Fixture {
 fn unique(slug: &str) -> PathBuf {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    // Unique per call, per thread and per process: `cargo test` shares a
-    // process across threads, and nextest does not. Leaked on purpose (a
-    // few tiny files per run): the stand-in cannot hand a guard back
-    // through its signature. (The snapshots keep the same convention
-    // under `$TMPDIR/scootbar-snapshots/`.)
+    // Unique per test thread: `cargo test` shares a process across threads
+    // and nextest does not. Left behind on purpose: the stand-in cannot
+    // hand a guard back through its signature.
     std::env::temp_dir().join(format!(
         "scootbar-brightness-{slug}-{}-{:?}-{id}",
         std::process::id(),
@@ -162,9 +160,6 @@ fn a_pinned_device_that_is_missing_names_it() {
 
 #[test]
 fn unusable_entries_are_skipped_not_shown() {
-    // Every one of these is skipped: a missing brightness, a missing max,
-    // a zero range, garbage values, and an empty range file. The one good
-    // device is all the level sees.
     let root = unique("skip");
     std::fs::create_dir_all(&root).unwrap();
     write_fixture(&root, "a-missing-raw", Fixture { raw: None }, 100);
@@ -179,7 +174,6 @@ fn unusable_entries_are_skipped_not_shown() {
     // A name that could escape the class directory: never joined.
     assert!(read_level(&root, Some("../escape")).is_none());
     assert!(read_level(&root, Some("a/missing-raw")).is_none());
-    // And the one good one the level is.
     write_fixture(&root, "g-good", Fixture { raw: Some("63") }, 100);
     let (peer, ours) = socketpair();
     let harness = Harness::new(start_with(&Settings::default(), &root, Some(ours)).unwrap());
@@ -192,8 +186,6 @@ fn unusable_entries_are_skipped_not_shown() {
 fn one_bad_entry_skips_itself_not_the_directory() {
     use std::os::unix::ffi::OsStrExt;
     let (root, _peer, harness) = started_with(&Settings::default(), &[panel("251")]);
-    // A filename that is not UTF-8: the listing skips it, and the good
-    // device still reads.
     let bad = std::ffi::OsStr::from_bytes(b"\xff\xfe");
     std::fs::write(root.join(bad), "junk").unwrap();
     assert_eq!(harness.view().text(), "49%");

@@ -226,7 +226,6 @@ fn an_answer_without_a_gap_is_none_not_a_guess() {
     for reply in [
         // A scoot predating the field.
         r#"{"type":"outputs","outputs":[{"id":1,"name":"a"}]}"#,
-        // No outputs at all.
         r#"{"type":"outputs","outputs":[]}"#,
         r#"{"type":"error","message":"no"}"#,
         r#"{"type":"outputs","outputs":[{"gap":-4}]}"#,

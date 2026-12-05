@@ -162,7 +162,6 @@ fn the_list_leaves_an_output_without_a_bar_and_a_reload_moves_it() {
     assert_eq!(settled_fds(pid), fds, "a reload leaked fds");
     assert_buffers(pid, 1);
 
-    // Back to all: both.
     config(&session, "center = [\"clock\"]", "");
     assert_eq!(msg(&session, "reload")["type"], "ok");
     session.wait_for(&mut bar.0, "both bars", |session| {

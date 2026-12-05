@@ -193,7 +193,6 @@ fn a_disconnect_clears_within_the_turn() {
     assert_eq!(drive(&mut harness), Update::Changed);
     assert_eq!(harness.view().text(), "offline");
     assert_eq!(harness.source_count(), 2);
-    // Settled: nothing more to say.
     assert_eq!(harness.wait(Duration::from_millis(50)), None);
     let _ = fake.sent();
 }
@@ -306,7 +305,6 @@ fn dump_bookkeeping_releases_and_requeues() {
     poison.genl_busy = Some((23, GenlDump::Station(3)));
     poison.redump_genl(23);
     assert_eq!(poison.genl_dumps.len(), 3, "a success resets the count");
-    // The starting set, in send order.
     let mut nets = Nets {
         family: Family {
             id: 30,
@@ -342,10 +340,8 @@ fn the_multicast_mask_joins_whatever_fits() {
     // One past 32: the other still joins, but not both.
     assert_eq!(super::join_mask(33, 22), (1 << 21, false));
     assert_eq!(super::join_mask(20, 40), (1 << 19, false));
-    // Absent (id 0) joins nothing.
     assert_eq!(super::join_mask(0, 0), (0, false));
     assert_eq!(super::join_mask(0, 22), (1 << 21, false));
-    // Neither fits: nothing joins.
     assert_eq!(super::join_mask(33, 40), (0, false));
 }
 
@@ -473,7 +469,6 @@ fn only_the_shown_radio_s_scan_is_dumped() {
     route_via(&fake, WLAN0);
     assert_eq!(drive(&mut harness), Update::Changed);
     assert!(harness.view().text().starts_with("Wimbly"));
-    // The shown radio's scan went out first.
     let (_, genl) = fake.sent();
     assert_eq!(scan_targets(&genl), [WLAN0]);
     let scan = request_seq(&genl, super::netlink::NL80211_CMD_GET_SCAN);
@@ -500,7 +495,6 @@ fn only_the_shown_radio_s_scan_is_dumped() {
         targets.is_empty(),
         "no second radio's scan goes out: {targets:?}"
     );
-    // The list is the shown radio's.
     let menu = ModuleAction::new("menu", None);
     let output = crate::modules::OutputView { name: None };
     assert_eq!(harness.invoke(&output, &menu, 1), Ok(Update::Unchanged));
@@ -530,7 +524,6 @@ fn an_ap_interface_s_empty_cache_never_replaces_the_scan() {
     let scan = request_seq(&genl, super::netlink::NL80211_CMD_GET_SCAN);
     fake.genl(&fake::done_seq(scan));
     assert_eq!(drive(&mut harness), Update::Unchanged);
-    // The hotspot appears beside the station.
     fake.rt(&fake::link(16, AP, UP, 6, "wlan1", None));
     fake.rt(&fake::addr(20, AP, 2));
     fake.genl(&fake::interface_with_type(
@@ -555,7 +548,6 @@ fn an_ap_interface_s_empty_cache_never_replaces_the_scan() {
         targets.is_empty(),
         "no access point's scan goes out: {targets:?}"
     );
-    // The list is still the station's.
     let menu = ModuleAction::new("menu", None);
     let output = crate::modules::OutputView { name: None };
     assert_eq!(harness.invoke(&output, &menu, 1), Ok(Update::Unchanged));
@@ -587,7 +579,6 @@ fn the_default_route_moving_relists_the_new_radio() {
     route_via(&fake, WLAN0);
     assert_eq!(drive(&mut harness), Update::Changed);
     assert!(harness.view().text().starts_with("Wimbly"));
-    // Settle the shown scan: only its dump went out.
     let (_, genl) = fake.sent();
     assert_eq!(scan_targets(&genl), [WLAN0]);
     let scan = request_seq(&genl, super::netlink::NL80211_CMD_GET_SCAN);
@@ -609,7 +600,6 @@ fn the_default_route_moving_relists_the_new_radio() {
         targets.is_empty(),
         "nothing more is owed while the route stands: {targets:?}"
     );
-    // The route moves: the dongle's scan goes out with the move.
     route_via(&fake, DONGLE);
     assert_eq!(drive(&mut harness), Update::Changed);
     assert!(harness.view().text().starts_with("FarAway"));
@@ -646,7 +636,6 @@ fn the_shown_radio_vanishing_relists_the_survivor() {
     wifi(&fake, b"Wimbly", -54);
     assert_eq!(drive(&mut harness), Update::Changed);
     assert!(harness.view().text().starts_with("Wimbly"));
-    // Settle the shown scan and station: nothing is owed after.
     let (_, genl) = fake.sent();
     let scan = request_seq(&genl, super::netlink::NL80211_CMD_GET_SCAN);
     fake.genl(&fake::done_seq(scan));
@@ -657,7 +646,6 @@ fn the_shown_radio_vanishing_relists_the_survivor() {
     assert_eq!(drive(&mut harness), Update::Unchanged);
     let (_, genl) = fake.sent();
     assert!(scan_targets(&genl).is_empty());
-    // A second radio appears beside it: not shown, nothing is owed.
     fake.rt(&fake::link(16, DONGLE, UP, 6, "wlan1", None));
     fake.rt(&fake::addr(20, DONGLE, 2));
     fake.genl(&fake::interface(DONGLE, "wlan1", Some(b"FarAway")));
@@ -665,12 +653,10 @@ fn the_shown_radio_vanishing_relists_the_survivor() {
     // Drain whatever the arrival sent, so what follows is only the
     // vanishing's answer.
     let _ = fake.sent();
-    // The shown radio vanishes: its interface and link go away.
     fake.genl(&fake::del_interface(WLAN0));
     fake.rt(&fake::link(17, WLAN0, 0, 2, "wlan0", Some("nl80211")));
     assert_eq!(drive(&mut harness), Update::Changed);
     assert_eq!(harness.view().text(), "offline");
-    // The survivor's scan went out with the vanishing.
     let (_, genl) = fake.sent();
     assert_eq!(scan_targets(&genl), [DONGLE]);
     let scan = request_seq(&genl, super::netlink::NL80211_CMD_GET_SCAN);
@@ -700,7 +686,6 @@ fn an_idle_station_is_scanned_while_nothing_is_associated() {
         ..Settings::default()
     };
     let (mut harness, fake) = Fake::start(&settings);
-    // Up with an address but no route and no association.
     fake.rt(&fake::link(16, WLAN0, UP, 6, "wlan0", None));
     fake.rt(&fake::addr(20, WLAN0, 2));
     fake.genl(&fake::interface(WLAN0, "wlan0", None));
@@ -742,7 +727,6 @@ fn a_deauth_retargets_the_scan_to_the_surviving_station() {
     fake.genl(&fake::interface(ASSOC, "wlan1", Some(b"FarAway")));
     assert_eq!(drive(&mut harness), Update::Changed);
     assert_eq!(harness.view().text(), "eth0");
-    // Settle the associated scan and its station: nothing owed after.
     let (_, genl) = fake.sent();
     assert_eq!(scan_targets(&genl), [ASSOC]);
     let scan = request_seq(&genl, super::netlink::NL80211_CMD_GET_SCAN);
@@ -788,7 +772,6 @@ fn a_late_station_reply_keeps_the_old_target_s_signal() {
     route_via(&fake, OLD);
     assert_eq!(drive(&mut harness), Update::Changed);
     assert!(harness.view().text().starts_with("Wimbly"));
-    // The shown scan is settled; its station is now in flight.
     let (_, genl) = fake.sent();
     assert_eq!(scan_targets(&genl), [OLD]);
     let scan = request_seq(&genl, super::netlink::NL80211_CMD_GET_SCAN);
@@ -819,7 +802,6 @@ fn a_late_station_reply_keeps_the_old_target_s_signal() {
         value.get("signal").is_none(),
         "the old target's dBm must not land on the new target: {value}"
     );
-    // The new target's own cycle then reports its own signal.
     let (_, genl) = fake.sent();
     assert_eq!(scan_targets(&genl), [NEXT]);
     let scan = request_seq(&genl, super::netlink::NL80211_CMD_GET_SCAN);
@@ -918,9 +900,7 @@ fn a_vpn_is_a_state_and_a_marker() {
     fake.rt(&fake::link(16, 9, UP, 6, "wg0", Some("wireguard")));
     fake.rt(&fake::addr(20, 9, 2));
     assert_eq!(drive(&mut harness), Update::Changed);
-    // Ethernet is shown, the VPN beside it marked.
     assert_eq!(harness.view().text(), "eth0 · VPN");
-    // Routed through the tunnel, the tunnel is shown.
     route_via(&fake, 9);
     assert_eq!(drive(&mut harness), Update::Changed);
     assert_eq!(harness.view().text(), "VPN");
@@ -1019,16 +999,13 @@ fn a_flapping_link_coalesces_into_one_change() {
 #[test]
 fn the_signal_timer_runs_only_for_shown_wifi() {
     let (mut harness, fake) = Fake::start(&Settings::default());
-    // Offline: the two sockets, nothing else.
     assert_eq!(harness.source_count(), 2);
     plug(&fake);
     route_via(&fake, ETH0);
     assert_eq!(drive(&mut harness), Update::Changed);
-    // Ethernet: still no timer.
     assert_eq!(harness.source_count(), 2);
     wifi(&fake, b"Wimbly", -54);
     assert_eq!(drive(&mut harness), Update::Changed);
-    // Connected: the timer joins the poll.
     assert_eq!(harness.source_count(), 3);
     // Complete the scan dump in flight, or the timer's station queues
     // behind it, as on the wire.
@@ -1045,7 +1022,6 @@ fn the_signal_timer_runs_only_for_shown_wifi() {
         .expect("the scan dump");
     fake.genl(&fake::done_seq(scan));
     assert_eq!(drive(&mut harness), Update::Unchanged);
-    // A tick queues the station refresh and changes nothing by itself.
     assert_eq!(harness.deliver(2, PollFlags::IN), Update::Unchanged);
     let (_, genl) = fake.sent();
     let station = super::netlink::messages(&genl).any(|msg| {
@@ -1077,7 +1053,6 @@ fn signal_jitter_inside_a_level_redraws_nothing() {
     fake.genl(&fake::done_seq(station));
     assert_eq!(drive(&mut harness), Update::Unchanged);
     let _ = fake.sent();
-    // A tick queues the station refresh and changes nothing by itself.
     assert_eq!(harness.deliver(2, PollFlags::IN), Update::Unchanged);
     let (_, genl) = fake.sent();
     let station = request_seq(&genl, super::netlink::NL80211_CMD_GET_STATION);
@@ -1085,10 +1060,8 @@ fn signal_jitter_inside_a_level_redraws_nothing() {
     fake.genl(&fake::station(-50));
     fake.genl(&fake::done_seq(station));
     assert_eq!(drive(&mut harness), Update::Unchanged);
-    // The tooltip still names the exact dBm, live.
     assert_eq!(harness.view().tooltip(), "Wimbly · -50 dBm on wlan0");
     let _ = fake.sent();
-    // Across a level (-50 to -70 dBm, top to second) the bar redraws.
     assert_eq!(harness.deliver(2, PollFlags::IN), Update::Unchanged);
     let (_, genl) = fake.sent();
     let station = request_seq(&genl, super::netlink::NL80211_CMD_GET_STATION);
@@ -1105,11 +1078,9 @@ fn a_refused_query_is_asked_once() {
     plug(&fake);
     route_via(&fake, ETH0);
     assert_eq!(drive(&mut harness), Update::Changed);
-    // The newcomer eth0 draws one interface query...
     let (_, genl) = fake.sent();
     assert!(!genl.is_empty(), "the interface query");
-    // ...which the kernel refuses. A refusal stops nothing globally, but
-    // the same interface is never asked twice.
+    // A refusal stops nothing globally, but the same interface is never asked twice.
     fake.genl(&fake::error(-1));
     assert_eq!(drive(&mut harness), Update::Unchanged);
     fake.rt(&fake::link(16, 4, UP, 6, "eth1", None));
@@ -1174,7 +1145,6 @@ fn the_menu_is_fed_the_scan_and_reaped() {
     let menu = ModuleAction::new("menu", None);
     let output = crate::modules::OutputView { name: None };
     assert_eq!(harness.invoke(&output, &menu, 1), Ok(Update::Unchanged));
-    // The menu runs: one more source while it does.
     assert_eq!(harness.source_count(), 4);
     // A second click replaces it (the first already exited here, so this
     // only reaps it and opens again): still one menu source, and the
@@ -1222,10 +1192,6 @@ fn a_click_is_the_menu_and_nothing_else_is() {
     assert_eq!(input(Trigger::RightClick), None);
 }
 
-// ---------------------------------------------------------------------------
-// Icons and the icon-only mode.
-// ---------------------------------------------------------------------------
-
 #[test]
 fn icons_follow_the_state_with_a_static_fallback() {
     // A static icon plus one glyph each for ethernet and WiFi: a state
@@ -1244,13 +1210,11 @@ fn icons_follow_the_state_with_a_static_fallback() {
     assert_eq!(view.text(), "offline");
     assert_eq!(view.icon(), Some('N'));
     assert_eq!(view.class(), crate::modules::Class::Warn);
-    // Ethernet: its own glyph wins over the static one.
     route_via(&fake, ETH0);
     assert_eq!(drive(&mut harness), Update::Changed);
     let view = harness.view();
     assert_eq!(view.text(), "eth0");
     assert_eq!(view.icon(), Some('E'));
-    // WiFi: its own glyph too; the text is the SSID alone.
     wifi(&fake, b"Wimbly", -54);
     assert_eq!(drive(&mut harness), Update::Changed);
     let view = harness.view();
@@ -1300,7 +1264,6 @@ fn a_four_glyph_wifi_icon_picks_the_level() {
 
 #[test]
 fn a_single_wifi_glyph_shows_at_every_level() {
-    // Backward compatible: one glyph for every signal, as before.
     let settings = Settings {
         icon_wifi: Some(WifiIcon::One('W')),
         ..Settings::default()
@@ -1337,7 +1300,6 @@ fn icon_only_draws_the_icon_with_the_text_in_the_tooltip() {
         ..Settings::default()
     };
     let (mut harness, fake) = Fake::start(&settings);
-    // Offline: the static icon, the text kept in the tooltip.
     plug(&fake);
     assert_eq!(drive(&mut harness), Update::Changed);
     let view = harness.view();
@@ -1345,7 +1307,6 @@ fn icon_only_draws_the_icon_with_the_text_in_the_tooltip() {
     assert_eq!(view.icon(), Some('N'));
     assert_eq!(view.tooltip(), "offline · No network");
     assert_eq!(view.class(), crate::modules::Class::Warn);
-    // Ethernet beside a VPN: the static icon, both names in the tooltip.
     fake.rt(&fake::link(16, 9, UP, 6, "wg0", Some("wireguard")));
     fake.rt(&fake::addr(20, 9, 2));
     route_via(&fake, ETH0);
@@ -1362,7 +1323,6 @@ fn icon_only_draws_the_icon_with_the_text_in_the_tooltip() {
     assert_eq!(view.text(), "");
     assert_eq!(view.icon(), Some('W'));
     assert_eq!(view.tooltip(), "Wimbly · -54 dBm on wlan0 · VPN");
-    // Routed through the tunnel: the static icon, the VPN in the tooltip.
     route_via(&fake, 9);
     assert_eq!(drive(&mut harness), Update::Changed);
     let view = harness.view();
@@ -1778,10 +1738,6 @@ fn the_cqm_probe_records_the_driver_s_answer() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// The native list (`popup`) and `connect N`.
-// ---------------------------------------------------------------------------
-
 #[cfg(feature = "popup")]
 mod popup_list {
     use super::*;
@@ -1891,7 +1847,6 @@ mod popup_list {
         let (_, genl) = fake.sent();
         let targets = scan_targets(&genl);
         assert!(targets.is_empty(), "no dongle's scan goes out: {targets:?}");
-        // The open list still shows the shown radio's networks.
         let (shown, content) = content_of(&mut harness);
         assert!(shown);
         assert_eq!(content.widgets().len(), 3);
@@ -1987,7 +1942,6 @@ mod popup_list {
             harness.invoke(&output, &ModuleAction::new("connect", None), 1),
             Err(crate::modules::InvokeError::NeedsArg)
         );
-        // Past the end, and below zero, name no network.
         for bad in [1, 99, -1, i32::MIN] {
             assert_eq!(
                 harness.invoke(&output, &connect(bad), 1),
@@ -1995,7 +1949,6 @@ mod popup_list {
                 "connect {bad}"
             );
         }
-        // Nothing configured: refused naming why, and nothing runs.
         assert_eq!(
             harness.invoke(&output, &connect(0), 1),
             Err(crate::modules::InvokeError::Refused(
@@ -2062,7 +2015,6 @@ mod popup_list {
         // after it then reaps the exited child, so the count is settled.
         wait_file(&file, "Wimbly\n");
         let _ = drive(&mut harness);
-        // Reaped: no source past the sockets and the timer.
         assert_eq!(harness.source_count(), 3);
         std::fs::remove_dir_all(&dir).ok();
         let _ = fake.sent();
@@ -2145,7 +2097,6 @@ mod popup_list {
             ))
         );
         assert!(!file.exists(), "a stale row connected");
-        // Row 1 showed Beta, still there: connects to Beta.
         assert_eq!(
             harness.invoke(&output, &connect(1), 1),
             Ok(Update::Unchanged)
@@ -2221,8 +2172,6 @@ mod popup_list {
         let first = wait_pids(&dir.join("pids"), 1);
         assert_eq!(first.len(), 1);
         assert!(alive(first[0]), "the first connect runs");
-        // The replacement: the old child is ended, the new one runs in
-        // the one connect slot.
         assert_eq!(
             harness.invoke(&output, &connect(0), 1),
             Ok(Update::Unchanged)
@@ -2274,12 +2223,10 @@ mod popup_list {
 
     #[test]
     fn a_late_page_of_the_old_dump_does_not_clear_the_refill() {
-        // N2 (review of #428): menu 1 opens (reset armed, dump D1 queued
-        // and sent) → D1 page P1 arrives (reset consumed, list = P1) →
-        // menu 2 opens (fed P1, re-arms, queues D2) → D1 page P2 arrives.
-        // The late page only appends: the list is P1 and P2, not P2
-        // alone — and D1's terminator leaves it for D2's refill instead
-        // of clearing it.
+        // Menu 1 opens (reset armed, dump D1 queued and sent) → D1 page P1 arrives
+        // (reset consumed, list = P1) → menu 2 opens (fed P1, re-arms, queues D2) → D1
+        // page P2 arrives. The late page only appends: the list is P1 and P2, not P2
+        // alone, and D1's terminator leaves it for D2's refill instead of clearing it.
         let (command, dir, file) = record_menu("late-page");
         let settings = Settings {
             menu_command: command,
@@ -2308,7 +2255,6 @@ mod popup_list {
         assert!(scan_targets(&genl).is_empty());
         let menu = ModuleAction::new("menu", None);
         let output = crate::modules::OutputView { name: None };
-        // Menu 1 opens, fed the settled list; its refresh (D1) goes out.
         assert_eq!(harness.invoke(&output, &menu, 1), Ok(Update::Unchanged));
         let _ = drive(&mut harness);
         wait_file(&file, "Wimbly\n");
@@ -2317,10 +2263,8 @@ mod popup_list {
             &genl,
             crate::modules::network::netlink::NL80211_CMD_GET_SCAN,
         );
-        // D1 page P1 arrives: the reset fires, the list is P1.
         fake.genl(&fake::scan(&[(b"Alpha", -5000, true)]));
         assert_eq!(drive(&mut harness), Update::Changed);
-        // Menu 2 opens, fed P1; its refresh (D2) queues behind D1.
         assert_eq!(harness.invoke(&output, &menu, 1), Ok(Update::Unchanged));
         let _ = drive(&mut harness);
         wait_file(&file, "Alpha\n");
@@ -2365,12 +2309,10 @@ mod popup_list {
 
     #[test]
     fn a_handover_between_pages_does_not_double_a_network() {
-        // R1 (network-scan-refill-duplicates): a retarget scan D1 is in
-        // flight with pages pending; one page lands; the menu opens (arms
-        // the reset, hands it to unspent D1, queues D2); D1's next page
-        // consumes the reset. D2 still owns one of its own, or it
-        // appends its full scan after D1's tail and the handover page
-        // lists twice.
+        // A retarget scan D1 is in flight with pages pending; one page lands; the menu
+        // opens (arms the reset, hands it to unspent D1, queues D2); D1's next page
+        // consumes the reset. D2 still owns one of its own, or it appends its full scan
+        // after D1's tail and the handover page lists twice.
         const DONGLE: u32 = 4;
         let (command, dir, file) = record_menu("handover-pages");
         let settings = Settings {
@@ -2429,11 +2371,9 @@ mod popup_list {
         assert_eq!(harness.invoke(&output, &menu, 1), Ok(Update::Unchanged));
         let _ = drive(&mut harness);
         wait_file(&file, "FarAway\n");
-        // D1's next page consumes the handed reset...
         fake.genl(&fake::scan(&[(b"Elsewhere", -7000, false)]));
         let _ = drive(&mut harness);
-        // ...and D1 ends. The stations queued beside both scans complete
-        // so D2 goes out.
+        // The stations queued beside both scans complete so D2 goes out.
         fake.genl(&fake::done_seq(d1));
         let _ = drive(&mut harness);
         let (_, genl) = fake.sent();
@@ -2465,9 +2405,8 @@ mod popup_list {
 
     #[test]
     fn a_refused_handover_scan_keeps_the_queued_refill_s_reset() {
-        // R2 (network-scan-refill-duplicates): the same handover, but the
-        // kernel refuses D1: `drop_genl` cancels the reset D1 owned while
-        // D2 stays queued with nothing owed, so D2 appends onto the stale
+        // The same handover, but the kernel refuses D1: `drop_genl` cancels the reset D1
+        // owned while D2 stays queued with nothing owed, so D2 appends onto the stale
         // pre-arm list and FarAway lists twice.
         const DONGLE: u32 = 4;
         let (command, dir, file) = record_menu("handover-refused");

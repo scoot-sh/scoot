@@ -92,7 +92,6 @@ fn a_bar_comes_and_goes_with_its_output() {
         session.bar_stderr()
     );
 
-    // Down to none, then one again.
     unplug(&session, &second);
     session.wait_for(&mut bar.0, "no outputs", |session| {
         names(session).is_empty().then_some(())
@@ -153,7 +152,6 @@ fn a_hotplug_storm_leaves_one_bar_per_output_and_no_leak() {
         let name = plug(&session);
         unplug(&session, &name);
     }
-    // And the first one out from under its bar, then back.
     unplug(&session, &first[0]);
     let last = plug(&session);
     let bars = wait_all_bars(&session, &mut bar, "one bar after the storm");

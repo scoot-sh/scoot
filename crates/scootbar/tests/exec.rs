@@ -237,7 +237,6 @@ fn push_set_changes_the_bar_and_a_bad_value_changes_nothing() {
     rig.wait_text("42");
     // The query agrees with the screenshot.
     assert_eq!(rig.query()["modules"][0]["text"], "42");
-    // An object with a class.
     let set = rig.msg(&["set", "status", r#"{"text":"7","class":"urgent"}"#]);
     assert!(set.status.success(), "{}", stderr(&set));
     rig.wait_text("7");
@@ -357,7 +356,6 @@ fn a_flooding_command_costs_the_bar_no_memory_and_no_descriptors() {
         share * 100.0
     );
     assert_eq!(open_fds(pid), fds, "descriptors moved");
-    // And the bar is still alive and showing a line.
     assert!(rig.bar.0.try_wait().unwrap().is_none());
 }
 
@@ -571,7 +569,6 @@ fn a_command_that_is_not_found_is_one_warning_a_restart_naming_it() {
         stderr.contains("exit status: 127, command not found"),
         "{stderr}"
     );
-    // And the bar is up, with the module restarting.
     assert!(rig.bar.0.try_wait().unwrap().is_none());
 }
 
@@ -682,8 +679,7 @@ fn a_command_ends_with_a_bar_that_is_terminated() {
     // `SIGINT`, `SIGHUP` and a crash (`SIGABRT`, what a panic does under
     // `panic = "abort"`) are the same to the kernel; they are not tests
     // because a test harness may start with them ignored, which the bar
-    // would inherit (see
-    // `https://linear.app/yackey-labs/issue/YAC-971`, decision 7, for the measurement).
+    // would inherit.
     a_command_ends_with_a_bar_that_dies_of("exec-sigterm", rustix::process::Signal::TERM);
 }
 

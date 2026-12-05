@@ -1459,12 +1459,10 @@ impl File {
         let spacing = gap(path, "bar.spacing", bar.spacing, defaults.layout.spacing)?;
         let separator = gap(path, "bar.separator", bar.separator, 0)?;
         // The bar's depth tokens share the look's allowlist, never a copy:
-        // `[bar] shadow`/`fill` go through `check_app_value` first (the
-        // same check the look layer passes), then the typed parse. Unknown
-        // or refused tokens behave like today: reported and ignored? No —
-        // the file refuses loudly (deny_unknown_fields for tables, and
-        // here for values), while the look layer reports and ignores
-        // (#807 Constraints: the file is the user's own, the layer is not).
+        // `[bar] shadow`/`fill` go through `check_app_value` first (the same
+        // check the look layer passes), then the typed parse. The file refuses
+        // unknown or refused tokens loudly, while the look layer reports and
+        // ignores them: the file is the user's own, the layer is not.
         let mut shadow = match &bar.shadow {
             None => defaults.shadow,
             Some(v) => {
@@ -2325,8 +2323,7 @@ impl File {
         let color = |key: &'static str, text: Option<&String>, fallback: Color| {
             color_opt(path, key, text).map(|color| color.unwrap_or(fallback))
         };
-        // Unset, the tint follows a custom accent: it was the accent
-        // before it had a token of its own.
+        // Unset, the tint follows a custom accent.
         let accent = color("colors.accent", colors.accent.as_ref(), defaults.accent)?;
         let background = color(
             "colors.background",
@@ -3489,7 +3486,6 @@ fn ids(
             placed.push(SEPARATOR);
             continue;
         }
-        // A built-in module, or one the file defines (`[button.NAME]`, ...).
         let found = crate::modules::find(id)
             .map(|spec| spec.id)
             .or_else(|| known.iter().copied().find(|name| *name == id));

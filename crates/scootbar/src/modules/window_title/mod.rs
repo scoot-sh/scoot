@@ -1041,7 +1041,6 @@ impl Module for WindowTitle {
         let shown = match super::ellipsis::cut(ctx.text, full, ctx.em, available, &mut kept) {
             super::ellipsis::Cut::Fits if room == 0 => return false,
             super::ellipsis::Cut::Fits => full,
-            // Not even the ellipsis fits: leave the span blank.
             super::ellipsis::Cut::Blank => return true,
             super::ellipsis::Cut::Shown(shown) => shown,
         };

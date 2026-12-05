@@ -205,8 +205,6 @@ fn long_names_and_messages_are_cut_on_a_character_boundary() {
 
 #[test]
 fn reading_into_grown_buffers_allocates_nothing_new() {
-    // The second read of a same-sized snapshot reuses the first's buffers:
-    // the column list keeps its allocation.
     let line = encode(&Response::Columns(snapshot(20, Some(3)))).unwrap();
     let (mut strip, mut name, mut message) = (Strip::default(), String::new(), String::new());
     parse(line.as_bytes(), &mut strip, &mut name, &mut message).unwrap();

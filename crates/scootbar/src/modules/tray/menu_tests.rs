@@ -309,8 +309,7 @@ fn a_flooding_menu_is_redrawn_ten_times_a_second_at_most() {
         Ok(Update::Changed)
     );
     until_rows(&mut harness, &mut fake, &root_rows());
-    // A new label a turn, as a menu flooding updates while open is heard
-    // when the bar keeps up: a re-fill each, were they not held.
+    // Flood label updates while the menu is open: unheld, each would re-fill.
     let mut drawn = 0;
     let mut n = 0;
     let start = std::time::Instant::now();
@@ -324,16 +323,15 @@ fn a_flooding_menu_is_redrawn_ten_times_a_second_at_most() {
         }
         fake.pump();
     }
-    // One a gap: six in 600 ms, a little over for a gap's rounding,
+    // About one re-fill per gap (six in 600 ms), with slack for rounding;
     // never one per floor window.
     assert!((1..=9).contains(&drawn), "{drawn} re-fills");
-    // And the run ends on its last label, once the held one is drawn.
+    // The held update is not lost: the run ends on its last label.
     let last = format!("Row{n}");
     drive(&mut harness, &mut fake, |harness| {
         rows(harness)
             .is_some_and(|rows| rows.first().is_some_and(|row| row.ends_with(last.as_str())))
     });
-    // The held re-fill lands on the draw timer: drain, then nothing is held.
     let drained = std::time::Instant::now();
     while drained.elapsed() < Duration::from_millis(250) {
         fake.pump();
@@ -354,21 +352,17 @@ fn a_menu_opens_from_invoke_and_a_row_click_sends_clicked() {
     // The open asked for the popup surface, once.
     assert!(harness.wants_popup());
     assert!(!harness.wants_popup());
-    // `AboutToShow` went out with the first `GetLayout`: the module's
-    // queued calls flush on its own turn. (An answered `GetLayout` is
-    // not recorded, like an answered `GetAll`: the count says it went.)
+    // Queued calls flush on the module's own turn. An answered `GetLayout`
+    // is not recorded (like an answered `GetAll`), so the count checks it.
     turns(&mut harness, &mut fake, 1);
     let calls = fake.calls();
     assert!(calls.iter().any(|call| call.member == "AboutToShow"));
     assert!(fake.layout_count(SERVICE, MENU) >= 1);
     until_rows(&mut harness, &mut fake, &root_rows());
-    // A row click reaches the item as `Event clicked` and closes the
-    // menu: the popup is gone with it.
     assert_eq!(
         harness.invoke(&DP1, &ModuleAction::new("menu-select", Some(10)), 1),
         Ok(Update::Changed)
     );
-    // The click flushes on the next turn, like every call.
     turns(&mut harness, &mut fake, 1);
     assert_eq!(events(&mut fake), [10]);
     drive(&mut harness, &mut fake, |harness| rows(harness).is_none());
@@ -430,8 +424,6 @@ fn a_right_click_and_an_item_is_menu_click_open_menus() {
     // menu does the same instead of activating.
     assert_eq!(input(Trigger::RightClick, PAD + 1), action("menu", 0));
     assert_eq!(input(Trigger::Click, PAD + 1), action("activate", 0));
-    // Past the first icon: the second item. Icons are 24-device-pixel
-    // squares (`art_side` at this em) with an eighth-pixel gap.
     let side = crate::text::Text::art_side(EM);
     let stride = side + side / 8;
     assert_eq!(input(Trigger::Click, PAD + stride + 1), action("menu", 1));
@@ -446,7 +438,6 @@ fn a_submenu_drills_in_and_backs_out() {
         Ok(Update::Changed)
     );
     until_rows(&mut harness, &mut fake, &root_rows());
-    // Into the loaded submenu: a back row over its rows.
     assert_eq!(
         harness.invoke(&DP1, &ModuleAction::new("menu-drill", Some(14)), 1),
         Ok(Update::Changed)
@@ -459,14 +450,12 @@ fn a_submenu_drills_in_and_backs_out() {
             "button:menu-select:15:1:Deep",
         ],
     );
-    // Clicking through: the submenu row's own id reaches the item.
     assert_eq!(
         harness.invoke(&DP1, &ModuleAction::new("menu-select", Some(15)), 1),
         Ok(Update::Changed)
     );
     turns(&mut harness, &mut fake, 1);
     assert_eq!(events(&mut fake), [15]);
-    // Again, then back out: the root, then no menu at all.
     assert_eq!(
         harness.invoke(&DP1, &ModuleAction::new("menu", Some(0)), 1),
         Ok(Update::Changed)
@@ -523,16 +512,12 @@ fn a_level_past_the_widget_cap_drops_its_extras() {
         harness.invoke(&DP1, &ModuleAction::new("menu", Some(0)), 1),
         Ok(Update::Changed)
     );
-    // The root: the submenu row, then the first 15 leaves (16
-    // widgets); leaves 25..29 are drawn nowhere.
     let mut want = vec!["button:menu-drill:100:0:More >".to_owned()];
     for id in 10..25 {
         want.push(format!("button:menu-select:{id}:1:Row"));
     }
     let want_ref: Vec<&str> = want.iter().map(String::as_str).collect();
     until_rows(&mut harness, &mut fake, &want_ref);
-    // Into the submenu: Back plus its first 15 rows; 215..219 are
-    // drawn nowhere.
     assert_eq!(
         harness.invoke(&DP1, &ModuleAction::new("menu-drill", Some(100)), 1),
         Ok(Update::Changed)
@@ -562,7 +547,6 @@ fn a_lazy_submenu_is_asked_for_when_drilled_into() {
         ),
     );
     fake.add_menu(SERVICE, MENU, tree(1, true));
-    // The submenu's own answer, asked for by parent id.
     fake.add_menu_at(
         SERVICE,
         MENU,
@@ -582,8 +566,6 @@ fn a_lazy_submenu_is_asked_for_when_drilled_into() {
         Ok(Update::Changed)
     );
     until_rows(&mut harness, &mut fake, &root_rows());
-    // No children arrived, so drilling asks: `AboutToShow(14)` and
-    // `GetLayout(14)`.
     assert_eq!(
         harness.invoke(&DP1, &ModuleAction::new("menu-drill", Some(14)), 1),
         Ok(Update::Changed)
@@ -595,7 +577,6 @@ fn a_lazy_submenu_is_asked_for_when_drilled_into() {
         .map(|(_, _, parent)| parent)
         .collect();
     assert!(parents.contains(&14), "{parents:?}");
-    // The children filled in place: the drill shows them now.
     assert_eq!(
         harness.invoke(&DP1, &ModuleAction::new("menu-drill", Some(14)), 1),
         Ok(Update::Changed)
@@ -620,7 +601,6 @@ fn a_layout_update_refills_the_open_menu() {
     );
     until_rows(&mut harness, &mut fake, &root_rows());
     assert_eq!(fake.layout_count(SERVICE, MENU), 1);
-    // The item renames a row: the popup re-fills from the re-read layout.
     fake.add_menu(
         SERVICE,
         MENU,
@@ -635,7 +615,6 @@ fn a_layout_update_refills_the_open_menu() {
     fake.send_layout_updated(OWNER, MENU, 2);
     until_rows(&mut harness, &mut fake, &["button:menu-select:10:1:Eject"]);
     assert_eq!(fake.layout_count(SERVICE, MENU), 2);
-    // `ItemsPropertiesUpdated` re-reads the same way.
     fake.send_items_updated(OWNER, MENU);
     turns(&mut harness, &mut fake, 4);
     assert!(fake.layout_count(SERVICE, MENU) >= 3);
@@ -650,7 +629,7 @@ fn update_signals_from_anyone_else_are_ignored() {
         Ok(Update::Changed)
     );
     until_rows(&mut harness, &mut fake, &root_rows());
-    // Another peer's update names the same menu: not the owner, nothing.
+    // Updates from a peer that is not the owner are ignored.
     fake.send_layout_updated(":9.99", MENU, 2);
     fake.send_items_updated(":9.99", MENU);
     turns(&mut harness, &mut fake, 4);
@@ -662,7 +641,6 @@ fn update_signals_from_anyone_else_are_ignored() {
 fn a_hostile_menu_loses_only_itself() {
     let (mut harness, mut fake) = started();
     until_shown(&mut harness, &mut fake);
-    // Deeper than the bound: the menu closes, the item stays shown.
     fake.add_menu(SERVICE, MENU, deep_tree(1, 12));
     assert_eq!(
         harness.invoke(&DP1, &ModuleAction::new("menu", Some(0)), 1),
@@ -670,14 +648,12 @@ fn a_hostile_menu_loses_only_itself() {
     );
     drive(&mut harness, &mut fake, |harness| rows(harness).is_none());
     assert!(events(&mut fake).is_empty());
-    // Wider than the cap: the same.
     fake.add_menu(SERVICE, MENU, wide_tree(1, 70));
     assert_eq!(
         harness.invoke(&DP1, &ModuleAction::new("menu", Some(0)), 1),
         Ok(Update::Changed)
     );
     drive(&mut harness, &mut fake, |harness| rows(harness).is_none());
-    // Truncated bytes: the same.
     let mut cut = tree(1, false);
     cut.truncate(cut.len() / 2);
     fake.add_menu(SERVICE, MENU, cut);
@@ -686,7 +662,6 @@ fn a_hostile_menu_loses_only_itself() {
         Ok(Update::Changed)
     );
     drive(&mut harness, &mut fake, |harness| rows(harness).is_none());
-    // The bar is alive: the item still shown, clicks still work.
     assert_eq!(
         harness
             .value_on(None)
@@ -810,8 +785,6 @@ fn an_item_without_a_menu_falls_back_to_context_menu() {
         harness.invoke(&DP1, &ModuleAction::new("menu", Some(0)), 1),
         Ok(Update::Unchanged)
     );
-    // No popup asked for, no layout read: the fallback went out on the
-    // next turn.
     assert!(!harness.wants_popup());
     turns(&mut harness, &mut fake, 1);
     let calls = fake.calls();
@@ -831,7 +804,6 @@ fn an_item_without_a_menu_falls_back_to_context_menu() {
 fn menu_actions_refuse_loudly() {
     let (mut harness, mut fake) = started();
     until_shown(&mut harness, &mut fake);
-    // No such item; nothing open; nothing to drill or back out of.
     assert_eq!(
         harness.invoke(&DP1, &ModuleAction::new("menu", Some(7)), 1),
         Err(InvokeError::Refused("no such tray item"))
@@ -856,8 +828,6 @@ fn menu_actions_refuse_loudly() {
         harness.invoke(&DP1, &ModuleAction::new("menu-select", None), 1),
         Err(InvokeError::NeedsArg)
     );
-    // Open, then refuse what is not a live row: the separator, the
-    // disabled row, a drill of a leaf, a click on a submenu parent.
     assert_eq!(
         harness.invoke(&DP1, &ModuleAction::new("menu", Some(0)), 1),
         Ok(Update::Changed)
@@ -895,8 +865,6 @@ fn a_menu_follows_its_item_across_a_name_change() {
         Ok(Update::Changed)
     );
     until_rows(&mut harness, &mut fake, &root_rows());
-    // The well-known name changes hands: the open menu follows the new
-    // owner (one re-read), and only the new owner's updates move it.
     fake.send_name_owner_changed(SERVICE, OWNER, ":1.60");
     drive(&mut harness, &mut fake, |harness| rows(harness).is_some());
     turns(&mut harness, &mut fake, 3);
@@ -920,7 +888,6 @@ fn an_item_vanishing_closes_its_menu() {
         Ok(Update::Changed)
     );
     until_rows(&mut harness, &mut fake, &root_rows());
-    // The owner is gone without unregistering: the item and its menu go.
     fake.send_name_owner_changed(SERVICE, OWNER, "");
     drive(&mut harness, &mut fake, |harness| rows(harness).is_none());
 }
@@ -963,8 +930,6 @@ fn opening_a_second_menu_replaces_the_first() {
         Ok(Update::Changed)
     );
     until_rows(&mut harness, &mut fake, &["button:menu-select:10:1:Open"]);
-    // The second menu replaces the first: one layout in flight, one
-    // popup, and a click reaches the second item.
     assert_eq!(
         harness.invoke(&DP1, &ModuleAction::new("menu", Some(1)), 1),
         Ok(Update::Changed)

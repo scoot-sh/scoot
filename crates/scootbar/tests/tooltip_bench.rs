@@ -156,7 +156,6 @@ fn idle() {
     report("clock_only_pointer_resting", pid, window);
     drop((session, bar));
 
-    // A push module with a tooltip, the pointer away.
     let Some((session, bar, x)) = rig("tbench-idle-tip", "tip") else {
         return;
     };
@@ -173,7 +172,6 @@ fn idle() {
         .unwrap();
     assert!(set.status.success());
     report("tip_pointer_away", pid, window);
-    // The pointer resting on it, the tooltip shown.
     move_to(&session, x, 20);
     let mut bar = bar;
     session.wait_for(&mut bar.0, "the tooltip shown", |session| {

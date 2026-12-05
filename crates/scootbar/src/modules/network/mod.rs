@@ -1376,16 +1376,13 @@ impl Network {
         match dump {
             GenlDump::Interfaces => netlink::interface_request(&mut out, id, seq, 0),
             GenlDump::Scan(index) => {
-                // The list resets on this dump's first page — or on its
-                // terminator where it found nothing — never here: what is
-                // kept stays listed until the refill arrives (a second menu
-                // is fed what the first one was), while any reply arriving
-                // from here on belongs to this dump (dumps go out one at a
-                // time). The reset binds here, to this dump: a mid-refill
-                // dump's late pages arriving after a second re-dump was
-                // queued only append. A move to another radio resets at
-                // once, as before: no stale radio's list outlives its
-                // target.
+                // The list resets on this dump's first page (or on its terminator where it found
+                // nothing), never here: what is kept stays listed until the refill arrives (a
+                // second menu is fed what the first one was), while any reply arriving from here
+                // on belongs to this dump (dumps go out one at a time). The reset binds here, to
+                // this dump: a mid-refill dump's late pages arriving after a second re-dump was
+                // queued only append. A move to another radio resets at once: no stale radio's
+                // list outlives its target.
                 if self.nets.scan_reset {
                     self.nets.scan_reset_live = true;
                 }
@@ -2258,7 +2255,6 @@ impl Module for Network {
         }
         let state = self.state();
         let selected = self.nets.selected(self.interface.as_deref());
-        // The WiFi icon's level follows the shown signal.
         let signal = selected.and_then(|iface| iface.signal);
         if let Some(icon) = self.icon_for(state, signal) {
             view.show_icon(&icon);

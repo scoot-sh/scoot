@@ -229,7 +229,6 @@ fn suspend_calls_logind_with_interactive_true() {
     let mut harness = up(&daemon, &settings());
     let mut logind = Peer::logind(&daemon);
     settle(&mut harness, &mut logind);
-    // Arm, then perform: the call reaches logind.
     assert_eq!(
         harness.invoke(&DP1, &action("suspend"), 1),
         Ok(Update::Changed)
@@ -240,7 +239,6 @@ fn suspend_calls_logind_with_interactive_true() {
     );
     assert!(settle(&mut harness, &mut logind));
     assert_eq!(logind.actions, vec![("Suspend".to_owned(), true)]);
-    // Answered cleanly: no error kept.
     let value = harness.value_on(None).expect("a value");
     assert!(value.get("error").is_none(), "{value}");
     assert!(value.get("armed").is_none(), "{value}");
@@ -280,11 +278,10 @@ fn malformed_and_errored_can_answers_keep_the_row() {
     };
     let mut harness = up(&daemon, &settings());
     let mut logind = Peer::logind(&daemon);
-    // A wrong shape first...
     logind.malformed_can = true;
     ask(&mut harness, &mut logind);
     assert!(rows(&harness).contains(&"suspend".to_owned()));
-    // ...then an error, then a word logind never sends: shown throughout.
+    // A wrong shape, an error, then a word logind never sends: shown throughout.
     logind.malformed_can = false;
     logind.can_error = Some("org.freedesktop.DBus.Error.UnknownMethod".to_owned());
     ask(&mut harness, &mut logind);

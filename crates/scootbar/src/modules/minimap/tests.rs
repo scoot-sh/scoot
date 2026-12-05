@@ -106,7 +106,6 @@ fn pump(harness: &mut Harness) -> Option<Update> {
 fn each_output_shows_its_own_snapshot() {
     let (mut harness, mut scoot) = started();
     assert_eq!(harness.source_count(), 1);
-    // Nothing known yet: no room on either output.
     assert_eq!(measure_on(&harness, DP1), 0);
     send(&mut scoot, snapshot("DP-1", &[936, 936], Some(1)));
     assert_eq!(pump(&mut harness), Some(Update::Changed));
@@ -137,7 +136,6 @@ fn an_unchanged_snapshot_does_not_redraw() {
     // the same strip again changes nothing.
     send(&mut scoot, snapshot("DP-1", &[936, 936], Some(1)));
     assert_eq!(pump(&mut harness), Some(Update::Unchanged));
-    // A focus move does.
     send(&mut scoot, snapshot("DP-1", &[936, 936], Some(0)));
     assert_eq!(pump(&mut harness), Some(Update::Changed));
 }
@@ -281,7 +279,6 @@ fn a_dropped_subscription_reconnects_for_a_fresh_baseline() {
     assert!(harness.value_on(Some("DP-1")).is_none());
     let mut scoot = listener.accept();
     assert_eq!(harness.source_count(), 1);
-    // The fresh baseline draws again.
     send(&mut scoot, snapshot("DP-1", &[900], Some(0)));
     assert_eq!(pump(&mut harness), Some(Update::Changed));
     assert_eq!(
@@ -304,7 +301,6 @@ fn a_connection_that_never_worked_backs_off_instead_of_spinning() {
     assert_eq!(harness.source_count(), 1, "the reconnect timer");
     listener.listener.set_nonblocking(true).unwrap();
     assert!(listener.listener.accept().is_err(), "no immediate retry");
-    // Quiet until the first backoff, then one reconnect.
     assert_eq!(wakeups_over(&mut harness, 600), 0);
     assert_eq!(
         harness.wait(super::RETRY_FIRST * 2),
@@ -452,13 +448,10 @@ fn the_focused_block_is_the_accent_and_the_rest_a_tint_over_the_bar() {
     let left = at(PAD + 3 + 6, middle);
     assert_ne!(left, rgb(theme.background));
     assert_ne!(left, rgb(theme.accent));
-    // Right block (focused): the accent.
     let right = at(PAD + super::DEFAULT_MAX_WIDTH - 3 - 6, middle);
     assert_eq!(right, rgb(theme.accent));
-    // Outside the capsule: untouched bar.
     assert_eq!(at(1, middle), rgb(theme.background));
     assert_eq!(at(PAD + 10, 1), rgb(theme.background), "above the capsule");
-    // The outline is `dim`, the hover outline `hover`.
     let edge = (PAD + super::DEFAULT_MAX_WIDTH / 2, {
         let text = text();
         let m = text.metrics(EM);
@@ -546,7 +539,6 @@ fn a_click_names_the_block_and_scroll_steps() {
         click(&harness, PAD + super::DEFAULT_MAX_WIDTH - 5, Trigger::Click),
         focus(2)
     );
-    // Left of the capsule's inner area: nothing.
     assert_eq!(click(&harness, 2, Trigger::Click), None);
     assert_eq!(
         click(&harness, 20, Trigger::ScrollDown),

@@ -1726,7 +1726,6 @@ pub(super) fn setup(conn: Conn) -> Live {
         // from the start in owner mode.
         hosts: Vec::new(),
         said_full: false,
-        // No menu open, and none asked for: both start shut.
         menu: None,
         #[cfg(feature = "popup")]
         menu_popup: false,

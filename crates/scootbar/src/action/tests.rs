@@ -240,8 +240,6 @@ fn scoot_actions_parse_by_their_config_name() {
 
 #[test]
 fn carrying_out_a_module_action_allocates_nothing() {
-    // The click and scroll path for a module action: the lookup of the
-    // binding, the call, the revision.
     let mut probe = Probe::default();
     probe.invoked.reserve(400);
     let mut revision = 0;
@@ -277,7 +275,6 @@ fn the_popup_action_is_the_bars_to_carry_out_not_the_modules() {
     let action = Action::Module(ModuleAction::new(POPUP, None));
     perform(&mut probe, &mut revision, &OUT, &action, None, &mut effects).unwrap();
     assert_eq!(effects.popups, 1);
-    // The module never saw it, and nothing else went out.
     assert!(probe.invoked.is_empty());
     assert_eq!(revision, 7);
     assert!(effects.execs.is_empty() && effects.scoots.is_empty());

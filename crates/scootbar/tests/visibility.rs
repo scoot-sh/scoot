@@ -171,7 +171,6 @@ fn a_burst_of_toggles_settles_on_the_net_result() {
     for child in &mut children {
         assert!(child.wait().unwrap().success());
     }
-    // 40 toggles: shown again.
     wait_usable(&session, &mut bar, (28, 972), "shown after an even burst");
     wait_shot(&session, &mut bar, "drawn", |s| s.at(0, 0) == rgb(BAR));
     assert!(shm_mappings(pid) > 0);
@@ -253,7 +252,6 @@ fn a_round_trip_does_not_make_windows_jump() {
     assert_eq!(reply["type"], "ok", "{reply}");
     let with_bar = session.wait_for(&mut bar.0, "a window mapped", window_rect);
     assert!(with_bar.1 >= 28, "{with_bar:?}");
-    // Let the window settle at its slot.
     std::thread::sleep(Duration::from_millis(300));
     let with_bar = window_rect(&session).unwrap();
 

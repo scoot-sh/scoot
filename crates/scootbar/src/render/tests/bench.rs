@@ -227,8 +227,6 @@ impl Rig {
 fn opacity_repaint_cost() {
     // Interleaved sampling: one rig per alpha, all five timed in rotation,
     // so a frequency swing lands on every config instead of biasing one.
-    // Consecutive sampling (300 of one alpha, then the next) let a swing
-    // move whole configs against each other on this VM.
     struct Cell {
         rig: Rig,
         pixels: Vec<u8>,
@@ -288,7 +286,6 @@ fn opacity_repaint_cost() {
                 ALPHAS.iter().map(|_| Vec::with_capacity(iters)).collect();
             for round in 0..rounds {
                 for slot in 0..ALPHAS.len() {
-                    // Rotate who goes first each round.
                     let slot = (slot + round) % ALPHAS.len();
                     let cell = &mut cells[slot];
                     for _ in 0..per_round {
@@ -549,7 +546,6 @@ fn warm_frames_allocate_nothing_once_tables_are_cached() {
             );
         }
     }
-    // `shadow = "none"` builds nothing: no tables even on the first paint.
     {
         let mut rig = Rig::new(Scale::Integer(1), 255);
         rig.update();

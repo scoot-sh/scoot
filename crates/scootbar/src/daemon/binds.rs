@@ -287,7 +287,6 @@ impl State {
             if let Some(seat) = self.globals.seat.take() {
                 seat.release();
             }
-            // No seat is bound, so none is kept for `activate` either.
             #[cfg(feature = "window-title")]
             self.title.0.borrow_mut().clear_seat();
         }
