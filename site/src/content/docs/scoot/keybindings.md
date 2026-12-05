@@ -43,9 +43,9 @@ The whole map on one card:
 | <kbd>Super</kbd>+<kbd>comma</kbd> / <kbd>period</kbd> | Focus output left / right (wraps) | `focus-output-left\|right` |
 | <kbd>Super</kbd>+<kbd>Space</kbd> | Move focus between floating windows and the strip | `toggle-floating-focus` |
 
-Targeting a workspace that doesn't exist yet does nothing: it neither
-creates one nor falls back. Empty workspaces are dropped, so an index
-is only valid against the list it was read from.
+Targeting a workspace that doesn't exist yet does nothing. Empty
+workspaces are dropped, so an index is only valid against the list it was
+read from.
 
 ## Switch windows
 
@@ -58,11 +58,9 @@ Release the modifier to switch. The keys that work while it is open, and
 the `[switcher]` settings, are on [Windows](./windows.md#window-switcher).
 Two more actions take no key by default: `focus-recent N` switches straight
 to the Nth most recent window (`1` is the previous one), and `switcher
-commit` / `switcher cancel` close an open switcher. On a `switcher`
-or `focus-recent` bind, `repeat` and `allow_when_locked` are ignored with a
-warning: a switcher step already repeats while its key is held, and neither
-works while the screen is locked. Neither can be a scroll bind: the bind is
-skipped with a reason in `scoot msg binds`.
+commit` / `switcher cancel` close an open switcher. `repeat` and
+`allow_when_locked` are ignored on these binds, and they cannot be scroll
+binds.
 
 ## Move windows
 
@@ -101,10 +99,9 @@ skipped with a reason in `scoot msg binds`.
 | <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>t</kbd> | Next look (wraps through the catalog) | `spawn scoot look next` |
 | <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>p</kbd> | Choose a look and its wallpaper in the [look picker](../scootlaunch/looks.md) | `spawn scoot look pick` |
 
-Both binds do nothing while the session is locked. The desktop visibly
-changes on each step; `scoot look current` names the active look. See
-[Looks](../looks/index.md#cycle-and-preview) for `prev`, `random` and
-timed previews.
+Both binds do nothing while the session is locked; `scoot look current`
+names the active look. See [Looks](../looks/index.md#cycle-and-preview) for
+`prev`, `random` and timed previews.
 
 Quit is <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>e</kbd> rather than
 <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>q</kbd>, so a slipped Shift cannot
@@ -127,39 +124,27 @@ path survives a bad config.
 
 ## Show the keymap
 
-<kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>/</kbd> opens the
-live keymap in a terminal: every combo the running session binds, where
-each came from, and the config binds that were skipped with their reasons.
-It is the same answer `scoot msg binds` prints:
+<kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>/</kbd> opens the live keymap in a
+terminal: every combo the running session binds, where each came from, and
+the config binds that were skipped with their reasons. `scoot msg binds`
+prints the same:
 
 ```sh
 scoot msg binds
 scoot msg binds --json
 ```
 
-The table is the default view, grouped the way this page groups it;
-`--json` is the same reply as JSON, for agents and scripts. Config rows
-sort by combo, so the JSON order is stable from run to run. Either way it
-is the live merged result (defaults, your `[binds]`, and `--tty`'s VT
-switches), never a re-read of the file. The bind itself never fires while
-the session is locked, like any other non-hardware bind.
-
-Which terminal opens follows your setup, in this order: `xdg-terminal-exec`
-when it is on `PATH` (the desktop-preferred terminal); otherwise the
-`Super+Return` bind's terminal when that bind is a `spawn`: rebind
-`Super+Return` to `ghostty` and the keymap opens in ghostty too, with its
-own arguments; otherwise `foot`, the default terminal. Inside, the
-keymap pages through `less` when it is installed, and prints plainly and
-waits for Enter when it is not. With no terminal to open,
-the compositor logs one warning naming what it tried and does nothing.
+It is the live merged result (defaults, your `[binds]`, and `--tty`'s VT
+switches), never a re-read of the file. The terminal is
+`xdg-terminal-exec` when it is on `PATH`, else the `Super+Return` bind's
+terminal when that bind is a `spawn`, else `foot`. It pages through `less`
+when installed. The bind does nothing while the session is locked.
 
 ## Change one binding
 
-Bindings live in `[binds]` in `~/.config/scoot/config.toml`: `"combo" =
-"action string"`. Combos are `modifier+modifier+...+key`
-(`super+shift+h`); names are case-insensitive; a capital letter names the
-*unshifted* key, so Shift chords spell Shift out. To open a different
-terminal:
+Bindings live in `[binds]` in `~/.config/scoot/config.toml`, as `"combo" =
+"action string"` ([the bind grammar](#the-bind-grammar)). To open a
+different terminal:
 
 ```toml
 [binds]
@@ -172,87 +157,60 @@ Then apply it without restarting:
 scoot msg reload
 ```
 
-Keybindings reload live, like the layout, outputs, appearance, floating
-rules and autostart. Only `[tty] gpu`, `[renderer] backend`,
-`[xwayland] enabled` and `[virtual_input]` need a restart, and a reload
-names them instead of silently ignoring them. A mistake never stops
-scoot from starting: it logs the problem and uses the default.
-
-Want the whole commented file? `scoot --print-default-config --write`
-writes it once (and refuses rather than overwriting).
+Keybindings reload live; see [Reloading the
+config](./configure.md#reloading-the-config) for what needs a restart. A
+mistake never stops scoot from starting: it logs the problem and uses the
+default. `scoot --print-default-config --write` writes the whole commented
+file once (it refuses to overwrite).
 
 ## The bind grammar
 
 A `[binds]` entry is `"combo" = "action string"`. A combo is
 `modifier+modifier+...+key` (`super+shift+h`), or a bare key with no
-modifier (`"Return" = "close"` is legal and intercepts every press of that
-key with no modifier held). Whitespace around `+` is ignored. Modifier
-names are case-insensitive: `ctrl`/`control`, `shift`, `alt`,
-`super`/`logo`/`meta`/`cmd`. The key is an xkb keysym name, tried
-exactly then case-insensitively (or one of the four [scroll directions](#scroll-binds)) — and binds match a key's *unshifted*
-symbol, so `"A"` means plain `a`, exactly like `"a"`: write
-`"shift+a"` for the Shift chord.
+modifier (`"Return" = "close"` intercepts every unmodified press of that
+key). Whitespace around `+` is ignored. Modifier names are
+case-insensitive: `ctrl`/`control`, `shift`, `alt`,
+`super`/`logo`/`meta`/`cmd`. The key is an xkb keysym name, matched
+exactly then case-insensitively, or one of the four [scroll
+directions](#scroll-binds). Binds match a key's *unshifted* symbol, so
+`"A"` means plain `a`: write `"shift+a"` for the Shift chord.
 
-Two failure behaviors, both degrading rather than failing
-startup: a bind that doesn't parse is skipped with a warning naming just
-that bind (everything else still loads, and `scoot msg binds` lists it
-with its reason); and two combo strings resolving to the same combination
-(`"Super+H"` vs `"super+h"`) are *both* skipped ("last one wins" would be
-run-to-run-unstable, so the colliding group is dropped instead).
+A bind that doesn't parse is skipped with a warning, and `scoot msg binds`
+lists it with its reason; everything else still loads. Two combo strings
+that resolve to the same combination (`"Super+H"` and `"super+h"`) are
+*both* skipped.
 
-To remove a default outright instead of rebinding its combo, unbind it:
+To remove a default instead of rebinding its combo, unbind it:
 
 ```toml
 [binds]
 "super+h" = "none"
 ```
 
-`none` is not an action, so it cannot collide with a real bind. It works
-in the string form and the table form (`{ action = "none" }`; flags
-beside it are ignored). The combo goes unbound: the key forwards to the
-client like any other unbound key, and the bind stops firing. Removing
-the line falls back to the default. `scoot msg binds` shows the removal as
+The key then reaches the focused app like any other unbound key. Removing
+the line brings the default back. `scoot msg binds` shows the removal as
 `config (unbinds default: <old action>)`; an unbind with nothing to remove
-warns and is listed as skipped. Unbinding is additive: no existing
-config changes meaning.
+warns and is listed as skipped. The table form takes it too (`{ action =
+"none" }`).
 
-A bind can also be a table with the action under `action` plus two
-opt-ins, so one entry carries everything about one combo:
+A bind can also be a table with the action under `action` and two opt-ins:
 
 ```toml
 [binds]
 "XF86AudioRaiseVolume" = { action = "spawn wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+", repeat = true, allow_when_locked = true }
 ```
 
-To hold volume-up and have it keep stepping: `repeat = true`. To have
-the key work on the lock screen too: `allow_when_locked = true` beside it.
+| Field | Type | Default | Effect |
+|---|---|---|---|
+| `action` | string | required | The action string. |
+| `repeat` | bool | `false` | Re-fire while the key is held: after 200 ms, then 25 times a second. `quit` and `close` never repeat; flagging them warns and runs the bind once. |
+| `allow_when_locked` | bool | `false` | Let a `spawn` bind fire while the session is locked (volume, brightness and media keys on the lock screen). Ignored on any other action. `scoot msg action ...` stays refused while locked. |
 
-- **`repeat` re-fires the bind while its key is held**, after a 200 ms
-  delay, then 25 times a second (the seat keyboard's own rate, so
-  binds step exactly the way a held key repeats in a terminal). The
-  timer exists only while such a key is held. `quit` and `close`
-  never repeat, even when flagged: holding quit must never end the
-  session. Flagging either warns and runs the bind once.
-- **`allow_when_locked` lets a `spawn` bind fire while the session is
-  locked**: volume, brightness and media keys from the lock screen.
-  Anything else is refused even when flagged, and `scoot
-  msg action ...` stays refused while locked too: an IPC request
-  carries an arbitrary command from whoever sent it, while a bind can
-  only run its config-pinned command.
+A table missing its `action`, or with a non-boolean flag, warns and falls
+back; an unknown field warns and is ignored.
 
-Both default off, so a plain `"combo" = "action"` string fires once and
-never while the session is locked. A table entry missing its `action`,
-or a non-boolean flag, warns and falls back; an unknown field warns
-and is ignored, while the rest of the entry applies.
-
-`Super+f` covers the whole output
-while its column is focused, gaps, ring and a bar's reserved strip
-included, keeping its place in the strip (focus away and the view
-scrolls on; focus back and it covers again). Surfaces on the `top`
-layer hide under it; `overlay` and the lock screen stay above.
-`Super+m` fills the usable area instead (bar visible, gaps and ring
-kept). Both restore the layout exactly on leave; moving the window, or
-focusing a window stacked in the same column, ends them.
+What `Super+f` (fullscreen) and `Super+m` (maximize) do to the layout is on
+[Protocols](./protocols.md#fullscreen).
 
 ## Scroll binds
 
@@ -268,141 +226,84 @@ A bind can name a scroll direction instead of a key: `scroll-left`,
 ```
 
 This is how a mouse wheel, a tilt wheel or a two-finger touchpad scroll
-moves the strip. It works anywhere scoot sees an ordinary pointer: a
-VM guest (vfkit, UTM, QEMU) gets the host trackpad as a plain pointer with
-no multi-finger gestures, but its two-finger scroll arrives. A remote
-desktop served through wayvnc sends its scrolls through a virtual pointer
-instead, which needs `[virtual_input] binds = true` (the
-"Virtual pointers" note below). Scroll binds reload live.
+moves the strip, including in a VM guest (vfkit, UTM, QEMU), which gets
+two-finger scrolls but no multi-finger gestures. No scroll binds are set by
+default, and the desktop profile adds none. Scroll binds reload live.
 
-- **Direction is what the apps see.** `scroll-down` is the direction that
-  scrolls your apps down, with your natural-scroll setting already
-  applied. There is no second switch here: if scrolling feels backwards, fix
-  the device setting, or swap the two binds.
-- **Steps.** A wheel fires once per click; a high-resolution wheel that
-  reports fractions of a click adds them up to a click. A touchpad (or any
-  source that reports motion, not clicks) fires once per `step` units
-  of motion, `60` by default; see [`[scroll]`](./configure.md#scroll). What is
-  left after a step carries into the next, so a long swipe fires at an even
-  pace. One event fires at most 8 steps, and `close`, `quit` and
-  `show-keymap` at most one, so a fast flick cannot run away.
-- **Starting over.** The partial step is dropped when the direction
-  reverses, when an event matches no bind (the modifier let go, or the
-  other direction), when a touchpad scroll ends, and after 300 ms
-  without an event.
-- **The client never sees a scroll a bind took.** With the modifier held
-  and a bind for that direction, the event is removed before any window
-  receives it. With no matching bind, the scroll reaches the window
-  unchanged, so a bind on `super+scroll-down` leaves plain scrolling
-  alone. A scroll that moves both ways is taken one axis at a time: bind
-  only the vertical directions and the sideways half still reaches the
-  window.
-- **A touchpad scroll is all or nothing.** One that a bind took is taken
-  to its end, even if you let go of the modifier or reverse partway, so
-  the window never sees the middle of a scroll it did not see begin. One
-  that already reached the window is never taken partway when you press
-  the modifier mid-scroll.
-- **Not while locked.** Like other binds, scroll binds do nothing on a
-  locked session; the scroll goes to the lock screen. A `spawn` bind with
-  `allow_when_locked = true` still fires.
-- **Virtual pointers.** A scroll from a virtual pointer (wayvnc and other
-  remote-control tools) runs scroll binds only with
-  `[virtual_input] binds = true`, the same switch that lets virtual
-  keyboards run key binds.
-- **Flags.** `repeat` is ignored on a scroll bind (a warning says so);
-  it already fires once per step.
-- **Bare scroll binds.** `"scroll-down" = "..."` with no modifier takes
-  every downward scroll everywhere; legal, rarely what you want.
+- **Direction is what the apps see**, with your natural-scroll setting
+  applied. If it feels backwards, fix the device setting or swap the binds.
+- **Steps.** A wheel fires once per click. A touchpad fires once per
+  [`[scroll] step`](./configure.md#scroll) units of motion (`60` by
+  default), carrying the remainder over. One event fires at most 8 steps,
+  and `close`, `quit` and `show-keymap` at most one. The partial step is
+  dropped when the direction reverses, the modifier is let go, a touchpad
+  scroll ends, or 300 ms pass without an event.
+- **A scroll a bind takes never reaches the window.** With no matching bind
+  the scroll reaches the window unchanged, one axis at a time: bind only
+  the vertical directions and sideways scrolling still reaches the window.
+  A touchpad scroll is taken or left whole, even if you let go of the
+  modifier partway.
+- **Not while locked**, except a `spawn` bind with `allow_when_locked`.
+- **Virtual pointers** (wayvnc and other remote-control tools) run scroll
+  binds only with `[virtual_input] binds = true`.
+- **`repeat` is ignored** on a scroll bind, with a warning.
+- **A bare scroll bind** (`"scroll-down" = "..."`) takes every downward
+  scroll everywhere; legal, rarely what you want.
 
-A bad direction name (`"super+scroll-sideways"`) is skipped with a
-warning naming the four valid ones, and listed in `scoot msg binds`. The
-four names are not key names, so `scoot msg key super+scroll-down` is
-refused as an unknown key. `scoot msg binds` lists scroll binds with
-the combos spelled the same way. `scoot msg pointer scroll 0 15` is one
-wheel click for testing; it holds no modifier, so over IPC only a bind
-with no modifier can be driven.
-
-No scroll binds are set by default, and the desktop profile adds none:
-plain scrolling is the first thing apps need, and the right modifier for
-sideways movement depends on what else your setup already puts on
-<kbd>Super</kbd>.
+A bad direction name is skipped with a warning naming the four valid ones.
+`scoot msg pointer scroll 0 15` is one wheel click for testing; it holds no
+modifier, so over IPC only a bind with no modifier can be driven.
 
 ## Touchpad gestures
 
-A swipe with three fingers (the default; `swipe_fingers` in
-[`[gestures]`](./configure.md#gestures) makes it four) moves the strip.
-Two-finger scrolling is not a gesture and stays the window's. A swipe with
-any other number of fingers is not scoot's. By default nothing hands those to
-windows, so they do nothing; with
-[`client_gestures = true`](./configure.md#gestures) the window under the
-pointer receives them, along with pinch and hold, through the
-pointer-gestures protocol.
+A three-finger swipe (four with `swipe_fingers` in
+[`[gestures]`](./configure.md#gestures)) moves the strip. Two-finger
+scrolling is not a gesture and stays the window's. Swipes with another
+number of fingers do nothing, unless
+[`client_gestures = true`](./configure.md#gestures) hands them, with pinch
+and hold, to the window under the pointer.
 
-- **Sideways.** The strip follows your fingers one to one, with the columns
-  that were off screen sliding in. Lift and the nearest column takes the
-  focus, aligned so its left edge sits at the usable edge (clamped to the
-  strip, like every other scroll). A quick flick goes one column further in
-  its direction, however short. The view then eases into place with your
-  [`[animation]`](./configure.md#animation) curve (spring included); with
-  animation off it snaps. Past the first or last column the strip stretches
-  and springs back.
-- **Up and down.** One step when the swipe ends, if it travelled far enough:
-  the next or previous workspace, or window in the column, as `vertical`
-  says. Nothing tracks the fingers.
-- **One direction per swipe.** The first bit of travel decides whether it is
-  sideways or vertical, and the other direction is ignored for the rest of
-  the swipe.
-- **`natural`.** With the default `true` the content follows the fingers: swipe
-  left and the columns to the right come into view. `natural = false`
-  reverses both directions. This is separate from the device's own
-  natural-scroll setting, which governs two-finger scrolling only.
-- **Whole swipes only.** A swipe is scoot's or the window's from its first
-  touch to the last. Changing `swipe_fingers`, turning a direction off or
-  locking the session mid-swipe never gives a window half of one. A claimed
-  swipe that is cut short (a finger lifted early) settles back to where it
-  began and changes nothing. With `client_gestures` on, a window that is
-  handed a gesture gets all of it: if the pointer leaves the window
-  mid-gesture, that window receives a cancelled end, and the window the pointer
-  lands on receives nothing of it.
-- **Not while locked, not over a fullscreen window.** On a locked session a
-  swipe goes to the lock screen and nothing moves. With a fullscreen window
-  covering the output, scoot leaves the swipe alone. By default nothing
-  happens; with `client_gestures = true` the fullscreen window receives it.
-- **What is drawn is not where the windows are.** While you swipe, and
-  while the view settles, the windows are drawn shifted. Clicks, `scoot msg
-  windows` and focus go by where the windows will be once it settles.
-- **The settle lands on the column.** The release fires `scroll-view-to-column`:
-  the settled column takes the focus and the view lines up with its left edge,
-  clamped to the strip's end like every other scroll.
+- **Sideways**, the strip follows your fingers. Lift and the nearest column
+  takes the focus, its left edge at the usable edge; a quick flick goes one
+  column further. The view eases into place with your
+  [`[animation]`](./configure.md#animation) curve, or snaps with animation
+  off.
+- **Up and down**, one step when the swipe ends, if it travelled far
+  enough: the next or previous workspace, or window in the column, as
+  `vertical` says.
+- **One direction per swipe**, decided by the first bit of travel.
+- **`natural`** (default `true`): the content follows the fingers. `false`
+  reverses both directions. It is separate from the device's natural-scroll
+  setting, which governs two-finger scrolling only.
+- **Whole swipes only.** A swipe is scoot's or the window's from first touch
+  to last. One cut short settles back and changes nothing.
+- **Not while locked, not over a fullscreen window** (with
+  `client_gestures`, the fullscreen window receives it).
+- **While the view moves, clicks and `scoot msg windows` go by where the
+  windows will settle**, not where they are drawn.
 
 > **Symptom:** nothing happens on a swipe in a VM or over remote desktop.
-> The host keeps multi-finger swipes, so the guest never receives them (a
-> vfkit, UTM or VNC guest sees a plain pointer). Use
-> [scroll binds](#scroll-binds) there.
+> The host keeps multi-finger swipes, so the guest never receives them.
+> Use [scroll binds](#scroll-binds) there.
 
 Swipes come from libinput on `--tty`. A `--nested` scoot gets them from its
-host instead, when the host offers `zwp_pointer_gestures_v1` (an outer scoot
-does with `client_gestures = true`). Then
-`[gestures]` works the same inside the window, including the client
-forwarding. A host without the protocol sends nothing, and scoot starts
-without a message; use [scroll binds](#scroll-binds) there. Details:
-[Nested sessions](./backends.md#gestures-in-a-nested-session).
+host when the host offers `zwp_pointer_gestures_v1` (an outer scoot does
+with `client_gestures = true`); see [Nested
+sessions](./backends.md#gestures-in-a-nested-session).
 
 ## Global shortcuts
 
-Some apps want a key that works no matter which window holds focus: a
-push-to-talk key, a record toggle. Those live outside `[binds]`: the app
-registers its shortcut over IPC, and *you* assign the chord, in
-`[global_shortcuts]` keyed by `app-id:shortcut-id`:
+Some apps want a key that works whichever window has focus: push-to-talk, a
+record toggle. The app registers its shortcut over IPC, and *you* assign
+the chord, in `[global_shortcuts]` keyed by `app-id:shortcut-id`:
 
 ```toml
 [global_shortcuts]
 "org.example.recorder:toggle-record" = "super+ctrl+r"
 ```
 
-The app's own preferred trigger is a hint only, stored and listed, never
-auto-bound. Nothing fires until you bind it, either here or with
-`scoot msg shortcut-bind`:
+The app's preferred trigger is only a hint, never bound for you. Nothing
+fires until you bind it, here or with `scoot msg shortcut-bind`:
 
 ```sh
 scoot msg shortcuts
@@ -411,58 +312,37 @@ scoot msg shortcut-bind org.example.recorder toggle-record reset
 scoot msg subscribe global-shortcut
 ```
 
-Rules, in one place: compositor binds always win (a chord the live
-keymap holds stays listed but `conflicted` and never fires; two
-registrations sharing one chord collide the same way, and the loser stays
-listed but `conflicted` and never fires); nothing
-fires while the session is locked (a press while locked is forwarded, no
-`Activated`; a release pairing a pre-lock press still closes with
-`Deactivated`); key repeat never re-fires; and a
-release is always swallowed for a press that was intercepted, even
-across a focus change. Registrations die with the connection that made
-them, so a dead app's chords go quiet on disconnect. A reload
-re-resolves the file's chords against the live registrations (reported
-as `global_shortcuts`) and tells subscribers to re-list.
-
-Bounded: at most 64 shortcuts per connection and 512 compositor-wide,
-`preferred_trigger` at most 256 bytes and `description` at most 1024
-bytes. Past any of those, `shortcut-register` is refused with an
-ordinary error and nothing is stored. The caps also bound the `shortcuts`
-list reply: the fullest possible reply fits under the 1 MiB IPC line.
-Re-registering an id you already own is an upsert and never counts against
-the count caps. `shortcut-bind` and `shortcut-unregister`
-check the id exists but not that the caller owns it: any same-user
-connection can bind or drop any registration, and any same-user
-connection can subscribe to `global-shortcut` and receive presses. The
-portal backend does not change that: it is the same user, not a sandbox
-boundary, and an IPC client can already inject keystrokes and take
-screenshots.
+- **Compositor binds win.** A chord the keymap already holds is listed as
+  `conflicted` and never fires; so is the loser of two registrations on
+  one chord.
+- **Nothing fires while locked**, and key repeat never re-fires a shortcut.
+  The release of an intercepted press is always swallowed.
+- **Registrations die with the connection** that made them. A reload
+  re-resolves the file's chords and tells subscribers to re-list.
+- **Bounds:** 64 shortcuts per connection, 512 in all,
+  `preferred_trigger` at most 256 bytes and `description` at most 1024.
+  Past those, `shortcut-register` is refused.
+- **Any same-user connection** can bind, drop or subscribe to any
+  registration. That is the same trust boundary as the rest of IPC, which
+  can already type and take screenshots.
 
 ### Portal backend
 
-Portal clients (OBS, chat apps) do not speak scoot IPC; they speak
-`org.freedesktop.portal.GlobalShortcuts`. That side is served by
-`scoot-globalshortcuts-portal`, which owns
-`org.freedesktop.impl.portal.desktop.scoot` and turns the compositor's
-`shortcut_activated` / `shortcut_deactivated` / `shortcuts_changed`
-events into the portal's `Activated` / `Deactivated` /
-`ShortcutsChanged` signals. Install it, then bind as above; the app's
-`BindShortcuts` call registers its shortcuts and your chord arrives as
-the trigger.
+Portal clients (OBS, chat apps) speak
+`org.freedesktop.portal.GlobalShortcuts`, served by
+`scoot-globalshortcuts-portal`. Install it, then bind as above: the app's
+`BindShortcuts` call registers its shortcuts and your chord is the trigger.
 
-```sh
-# Nix (standalone; not part of the desktop profile)
-programs.scoot-globalshortcuts-portal.enable = true
-# Elsewhere: the deb, rpm and Arch packages ship the backend with its
-# user unit, D-Bus activation file and portal file
-scoot-globalshortcuts-portal --version
+```nix title="configuration.nix or home.nix"
+# standalone; not part of the desktop profile
+programs.scoot-globalshortcuts-portal.enable = true;
 ```
 
-Rules, in one place: one portal session holds one app's shortcuts, and
-a session's shortcuts die with it: closing the session or killing the
-app unregisters what the backend registered for it. If the compositor
-restarts, the backend re-registers what it remembers (your chords come
-back from `[global_shortcuts]`) and tells clients to re-list. Asking
-for the shortcut configuration UI (`ConfigureShortcuts`) is an
-acknowledged no-op: assignment lives in your config file, so edit it
-and the backend picks the change up on the next reload.
+The deb, rpm and Arch packages ship the backend with its user unit, D-Bus
+activation file and portal file.
+
+One portal session holds one app's shortcuts, and they go when the session
+closes or the app exits. If the compositor restarts, the backend registers
+them again and your chords come back from `[global_shortcuts]`. The
+portal's `ConfigureShortcuts` does nothing: assignment lives in your config
+file, picked up on the next reload.
