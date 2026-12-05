@@ -26,7 +26,7 @@
 //! `systemd1`) and `scootgreet` (which calls `login1`) share the one
 //! client. What it needed that it lacked (an error body, a reply to an
 //! over-cap call, a per-connection cap) landed with its first server
-//! consumer, `scootnotify` (`docs/scootbar/backlog/notify-server.md`):
+//! consumer, `scootnotify` (`https://linear.app/yackey-labs/issue/YAC-1039`):
 //! [`conn::Conn::reply_error_body`], [`conn::LIMITS_EXCEEDED`] (answered
 //! to an over-cap method call, so its caller never hangs), and
 //! [`conn::Conn::set_max_message`].

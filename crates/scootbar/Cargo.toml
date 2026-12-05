@@ -34,11 +34,11 @@ microphone = []
 network = []
 # The panel backlight's level, scroll to adjust: sysfs read on kernel
 # uevents, absolute writes where the bar may write
-# (docs/scootbar/backlog/brightness-module.md).
+# (`https://linear.app/yackey-labs/issue/YAC-960`).
 brightness = []
 # The batteries' charge and state: sysfs read on kernel uevents, with a
 # slow re-read while discharging for drivers whose capacity steps are
-# silent (docs/scootbar/backlog/battery-module.md).
+# silent (`https://linear.app/yackey-labs/issue/YAC-957`).
 battery = []
 # Popups: a module's declarative content (a slider, buttons) drawn in an
 # `xdg_popup` parented to the bar, opened by a click bound to `popup`. Not a
@@ -49,7 +49,7 @@ battery = []
 popup = ["scootui/widgets"]
 # The system tray: StatusNotifierItem watcher and host over the shared
 # hand-rolled D-Bus client, pixmap icons first
-# (docs/scootbar/backlog/tray.md). Themed icon names reuse the `png`
+# (`https://linear.app/yackey-labs/issue/YAC-1074`). Themed icon names reuse the `png`
 # decoder the `icon-image` feature carries (same version, same lock
 # entry, MIT OR Apache-2.0): PNG files from the icon theme, no SVG
 # renderer, no new package in the tree.
@@ -60,15 +60,15 @@ tray = ["dep:png", "scootui/tray", "scootui/png"]
 media = []
 # Adapter power and connected devices over BlueZ, on the system bus: a
 # client of the shared D-Bus client, signals only
-# (docs/scootbar/backlog/bluetooth-module.md).
+# (`https://linear.app/yackey-labs/issue/YAC-959`).
 bluetooth = []
 # Lock, log out, suspend, reboot and shut down from a popup menu with a
 # confirm step, over logind on the system bus where it applies
-# (docs/scootbar/backlog/power-menu.md).
+# (`https://linear.app/yackey-labs/issue/YAC-1047`).
 power = []
 # The active look's name, with a popup listing the catalog and applying
 # one on click through `scoot look apply`
-# (docs/scootbar/backlog/look-picker.md).
+# (`https://linear.app/yackey-labs/issue/YAC-1006`).
 looks = []
 # The three modules the config defines by name (`[button.NAME]`,
 # `[push.NAME]`, `[exec.NAME]`): extend the bar without Rust. `push` and

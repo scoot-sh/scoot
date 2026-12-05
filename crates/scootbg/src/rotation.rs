@@ -1,5 +1,5 @@
 //! A slideshow from a directory: `scootbg set DIR --every 30m [--shuffle]`
-//! (docs/scootbg/backlog/config-and-rotation.md).
+//! (`https://linear.app/yackey-labs/issue/YAC-1092`).
 //!
 //! The daemon lists the directory once, when the request arrives, and shows
 //! its regular files one after another on a single timer: the directory is

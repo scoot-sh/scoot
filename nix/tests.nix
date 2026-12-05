@@ -69,7 +69,7 @@
 #   demo is a separate derivation running the bare bar; and no input of
 #   `scootbar` names a font (its built closure is checked by
 #   .github/workflows/nix-build.yml).
-# - scootlaunch (docs/scootbar/backlog/launch-nix.md): the overlay
+# - scootlaunch (`https://linear.app/yackey-labs/issue/YAC-992`): the overlay
 #   provides `pkgs.scootlaunch` on Linux, the flake's own build; on
 #   Darwin neither the overlay nor `packages` has one; its Cargo
 #   features reach the build through `.override` the same way; the
@@ -88,7 +88,7 @@
 #   the compositor reports the lock held (never waiting for the
 #   unlock), passes scootlock's exit 3 through, and exits nonzero at
 #   its 5 s bound.
-# - scootnotify (docs/scootbar/backlog/notify-nix.md): the overlay
+# - scootnotify (`https://linear.app/yackey-labs/issue/YAC-1034`): the overlay
 #   provides `pkgs.scootnotify` on Linux, the flake's own build; on
 #   Darwin neither the overlay nor `packages` has one; the module
 #   renders only the user's `settings` (no look layer) and runs the

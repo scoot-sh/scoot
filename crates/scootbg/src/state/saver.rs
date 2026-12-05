@@ -173,7 +173,7 @@ pub fn write_atomic(file: &Path, bytes: &[u8]) -> io::Result<()> {
 /// It comes through `rustix`'s raw syscall rather than `std::process::id`,
 /// which calls libc's `getpid`: that one call alone kept another 64 KiB of
 /// libc's code resident in the idle daemon (the kernel maps a fault's
-/// neighbouring pages with it: docs/scootbg/backlog/idle-code-pages.md).
+/// neighbouring pages with it: `https://linear.app/yackey-labs/issue/YAC-1097`).
 fn temp_path(file: &Path, unique: u64) -> PathBuf {
     let dir = file.parent().unwrap_or(Path::new("/"));
     let name = file.file_name().unwrap_or_default().to_string_lossy();
